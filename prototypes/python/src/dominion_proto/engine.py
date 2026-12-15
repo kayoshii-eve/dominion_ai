@@ -311,6 +311,36 @@ def play_witch(g, p, phys, chain):
 WITCH = card("Witch", 5, ACTION | ATTACK, 10, play=play_witch)
 ATTACK_BODY[WITCH] = witch_body
 
+K_THRONE = kind("throne_room_target")
+
+
+def run_throne(g, fr):
+    hand = g.hand[fr[1]]
+    return ask(g, fr, fr[1], K_THRONE, tuple([c for c in ACTION_IDS if c in hand]) + (END,))
+
+
+def ans_throne(g, fr, a):
+    if a == END:
+        return
+    _, p, phys, chain = fr
+    g.hand[p].remove(a)
+    play = g.play[p]
+    play.append(a)
+    j = len(play) - 1
+    chain = chain + (phys,)
+    g.stack.append((OP_PLAY, p, a, j, chain))
+    ON_PLAY[a](g, p, j, chain)
+
+
+OP_THRONE = op(run_throne, ans_throne)
+
+
+def play_throne(g, p, phys, chain):
+    g.stack.append((OP_THRONE, p, phys, chain))
+
+
+THRONE_ROOM = card("Throne Room", 4, ACTION, 10, play=play_throne)
+
 
 class Game:
     __slots__ = (
