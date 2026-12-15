@@ -263,6 +263,7 @@ impl Game {
                 self.turn.actions += 2;
             }
             SMITHY => self.draw(p, 3),
+            MOAT => self.draw(p, 2),
             CELLAR => {
                 self.turn.actions += 1;
                 self.stack.push(Frame::Cellar { discarded: 0 });
