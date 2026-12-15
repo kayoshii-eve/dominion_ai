@@ -354,6 +354,30 @@ def play_caravan(g, p, phys, chain):
 
 CARAVAN = card("Caravan", 4, ACTION | DURATION, 10, play=play_caravan)
 
+K_BOM = kind("band_of_misfits_choice")
+
+
+def run_bom(g, fr):
+    sup = g.supply
+    legal = tuple([c for c in BOM_TARGETS if sup[c]])
+    if not legal:
+        return False
+    return ask(g, fr, fr[1], K_BOM, legal)
+
+
+def ans_bom(g, fr, a):
+    ON_PLAY[a](g, fr[1], fr[2], fr[3])
+
+
+OP_BOM = op(run_bom, ans_bom)
+
+
+def play_bom(g, p, phys, chain):
+    g.stack.append((OP_BOM, p, phys, chain))
+
+
+BAND_OF_MISFITS = card("Band of Misfits", 5, ACTION | COMMAND, 10, play=play_bom)
+
 
 class Game:
     __slots__ = (
@@ -531,3 +555,7 @@ NC = len(NAME)
 ACTION_IDS = tuple(c for c in range(NC) if TYPES[c] & ACTION)
 TREASURE_IDS = tuple(c for c in range(NC) if TYPES[c] & TREASURE)
 PILE_IDS = tuple(range(NC))
+BOM_TARGETS = tuple(
+    c for c in ACTION_IDS
+    if not TYPES[c] & COMMAND and COST[c] < COST[BAND_OF_MISFITS] and PCOST[c] <= PCOST[BAND_OF_MISFITS]
+)
