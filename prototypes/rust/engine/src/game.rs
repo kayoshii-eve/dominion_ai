@@ -110,6 +110,8 @@ pub struct Player {
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Turn {
     pub player: u8,
+    pub controller: u8,
+    pub possessed: bool,
     pub actions: u8,
     pub buys: u8,
     pub coins: u16,
@@ -132,6 +134,7 @@ pub struct Game {
     pub trash: Vec<Card>,
     pub turn: Turn,
     next_normal: u8,
+    extra_turns: Vec<(u8, u8)>,
     pub total_normal_turns: u16,
     stack: Vec<Frame>,
     decision: Option<Decision>,
@@ -166,6 +169,7 @@ impl Game {
             trash: Vec::new(),
             turn: Turn::default(),
             next_normal: 0,
+            extra_turns: Vec::new(),
             total_normal_turns: 0,
             stack: Vec::with_capacity(16),
             decision: None,
@@ -323,6 +327,10 @@ impl Game {
             MOAT => self.draw(p, 2),
             THRONE_ROOM => self.stack.push(Frame::ThroneRoom),
             BAND_OF_MISFITS => self.stack.push(Frame::BandOfMisfits),
+            POSSESSION => {
+                let next = (self.turn.player + 1) % PLAYERS as u8;
+                self.extra_turns.push((next, self.turn.player));
+            }
             CARAVAN => {
                 self.draw(p, 1);
                 self.turn.actions += 1;
@@ -435,7 +443,12 @@ impl Game {
             return;
         }
         self.stack.push(f);
-        self.decision = Some(Decision { player: subject as u8, subject: subject as u8, kind });
+        let player = if self.turn.possessed && subject == self.turn.player as usize {
+            self.turn.controller
+        } else {
+            subject as u8
+        };
+        self.decision = Some(Decision { player, subject: subject as u8, kind });
     }
 
     fn hand_kinds(&self, p: usize, types: u8) -> u32 {
@@ -466,7 +479,8 @@ impl Game {
         }
         self.supply[kind as usize] -= 1;
         let c = self.new_card(kind);
-        self.players[p].discard.push(c);
+        let to = if self.turn.possessed && p == self.turn.player as usize { self.turn.controller } else { p as u8 };
+        self.players[to as usize].discard.push(c);
     }
 
     fn draw(&mut self, p: usize, n: usize) {
@@ -514,15 +528,21 @@ impl Game {
             self.outcome = Outcome::Capped;
             return;
         }
+        if !self.extra_turns.is_empty() {
+            let (p, by) = self.extra_turns.remove(0);
+            self.begin_turn(p, by);
+            return;
+        }
         let p = self.next_normal;
         self.next_normal = (p + 1) % PLAYERS as u8;
         self.players[p as usize].normal_turns += 1;
         self.total_normal_turns += 1;
-        self.begin_turn(p);
+        self.begin_turn(p, p);
     }
 
-    fn begin_turn(&mut self, p: u8) {
-        self.turn = Turn { player: p, actions: 1, buys: 1, ..Turn::default() };
+    fn begin_turn(&mut self, p: u8, controller: u8) {
+        let possessed = p != controller;
+        self.turn = Turn { player: p, controller, possessed, actions: 1, buys: 1, ..Turn::default() };
         self.stack.push(Frame::Cleanup);
         self.stack.push(Frame::BuyPhase);
         self.stack.push(Frame::ActionPhase);
@@ -649,5 +669,26 @@ mod tests {
         assert_eq!(g.players[0].hand.len(), 6);
         end_turn(&mut g);
         assert!(g.players[0].play.is_empty());
+    }
+
+    #[test]
+    fn possession_gives_control_and_gains_to_possessor() {
+        let mut g = Game::new(11, true);
+        give(&mut g, 0, POSSESSION);
+        g.step(Action::Play(POSSESSION));
+        end_turn(&mut g);
+        let d = g.decision().unwrap();
+        assert_eq!((g.turn.player, d.player, d.subject), (1, 0, 1));
+        assert_eq!(g.players[1].normal_turns, 0);
+        let coppers = |pl: &Player| pl.discard.iter().filter(|c| c.kind() == COPPER).count();
+        let (before0, before1) = (coppers(&g.players[0]), coppers(&g.players[1]));
+        g.step(Action::End);
+        g.step(Action::Buy(COPPER));
+        assert_eq!(coppers(&g.players[0]), before0 + 1);
+        assert_eq!(coppers(&g.players[1]), before1);
+        g.step(Action::End);
+        let d = g.decision().unwrap();
+        assert_eq!((g.turn.player, d.player, g.turn.possessed), (1, 1, false));
+        assert_eq!((g.players[0].normal_turns, g.players[1].normal_turns), (1, 1));
     }
 }
