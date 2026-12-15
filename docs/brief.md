@@ -26,7 +26,7 @@
 | ルールの拠り所 | 公開された裁定。決まらなければユーザーに聞く | ADR 0005 |
 | カードの版 | 現行版だけを実装する | ADR 0006 |
 | 外部の資料 | `sources/` に置いて git に入れない。カードの文面を写さない | ADR 0007 |
-| 言語 | Rust が第一候補。M1 の最初に試作して測ってから決める | 決めたら新しい ADR を書く |
+| 言語 | Rust。Python からは PyO3 のバインディングで呼ぶ | ADR 0008 |
 | マージ | CI と独立したレビューを通ったら、統括がマージする | この文書 |
 | 費用 | 上限なし。マイルストーンごとに使用量を報告する | この文書 |
 
@@ -54,7 +54,7 @@
 
 ## 言語の決め方
 
-Rust を第一候補とし、Python から呼べるようにする。ユーザーも、AI 開発に必要な速度を考えて Rust を推している。ただし、M1 の最初に Rust と Python の2案を試作して測ってから決める。
+Rust と Python の2案を試作して測り、Rust に決めた（[ADR 0008](adr/0008-engine-language.md)）。Python からはバインディングを通して呼ぶ。ユーザーも、AI 開発に必要な速度を考えて Rust を推していた。以下は、試作と測定の時に決めた手順である。測った結果は [docs/research/language-prototype-measurements.md](research/language-prototype-measurements.md) にある。
 
 - 作るカード: 基本セットから数枚（Village、Smithy、Militia、Moat など）と、試金石から Throne Room と Duration の組み合わせ、Possession、他のカードとして使われるカード（Band of Misfits など）。
 - 測るもの:

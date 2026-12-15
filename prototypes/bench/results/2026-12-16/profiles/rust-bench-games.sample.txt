@@ -1,0 +1,275 @@
+Analysis of sampling bench-games (pid 37774) every 1 millisecond
+Process:         bench-games [37774]
+Path:            ~/*/bench-games
+Load Address:    0x10491c000
+Identifier:      bench-games
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  python3.12 [37773]
+Target Type:     live task
+
+Date/Time:       2026-12-16 01:11:09.929 +0900
+Launch Time:     2026-12-16 01:11:09.388 +0900
+OS Version:      macOS 26.4.1 (25E253)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         1200K
+Physical footprint (peak):  1200K
+Idle exit:                  untracked
+----
+
+Call graph:
+    3034 Thread_379914109   DispatchQueue_1: com.apple.main-thread  (serial)
+      3034 start  (in dyld) + 6992  [0x1810cfda4]
+        3034 main  (in bench-games) + 864  [0x10491e7e4]
+          3034 std::sys::backtrace::__rust_begin_short_backtrace::h43ba7fcaba64451a  (in bench-games) + 12  [0x10491e358]
+            2051 bench_games::main::h6923aac9da74b742  (in bench-games) + 3880  [0x10491d760]
+            + 1013 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 836  [0x10492628c]
+            + ! 1013 engine::game::Game::ask::hbb49e6496a6b27cc  (in bench-games) + 1404,1416,...  [0x104927544,0x104927550,...]
+            + 372 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 1816  [0x104926660]
+            + ! 372 engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 264,164,...  [0x104926f4c,0x104926ee8,...]
+            + 335 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 196,256,...  [0x10492600c,0x104926048,...]
+            + 126 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 1824  [0x104926668]
+            + ! 71 engine::game::Game::begin_turn::he001ccb98671f6fe  (in bench-games) + 76,116,...  [0x1049276e4,0x10492770c,...]
+            + ! 55 engine::game::Game::next_turn::hd8bdd3fbd0ca92ef  (in bench-games) + 92,56,...  [0x104925e6c,0x104925e48,...]
+            + 58 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 2932  [0x104926abc]
+            + ! 54 alloc::raw_vec::RawVecInner$LT$A$GT$::reserve::do_reserve_and_handle::h007fb1bdeb32d68f  (in bench-games) + 76  [0x104953824]
+            + ! : 53 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            + ! : | 45 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            + ! : | + 43 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            + ! : | + ! 13 xzm_realloc  (in libsystem_malloc.dylib) + 780  [0x1812a8e00]
+            + ! : | + ! : 7 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 256,168,...  [0x1812adfd4,0x1812adf7c,...]
+            + ! : | + ! : 4 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,164  [0x1812a8144,0x1812a8178]
+            + ! : | + ! : 2 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,24  [0x1812a88c8,0x1812a88d8]
+            + ! : | + ! 12 xzm_realloc  (in libsystem_malloc.dylib) + 876  [0x1812a8e60]
+            + ! : | + ! : 7 _xzm_free  (in libsystem_malloc.dylib) + 564,684,...  [0x1812a92a0,0x1812a9318,...]
+            + ! : | + ! : 4 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! : | + ! : | 3 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! : | + ! : | 1 _platform_memset  (in libsystem_platform.dylib) + 180  [0x1814951a4]
+            + ! : | + ! : 1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! : | + ! :   1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            + ! : | + ! 11 xzm_realloc  (in libsystem_malloc.dylib) + 328,852,...  [0x1812a8c3c,0x1812a8e48,...]
+            + ! : | + ! 6 xzm_realloc  (in libsystem_malloc.dylib) + 852  [0x1812a8e48]
+            + ! : | + ! : 6 _platform_memmove  (in libsystem_platform.dylib) + 428,204,...  [0x18149556c,0x18149548c,...]
+            + ! : | + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 1568  [0x1812a968c]
+            + ! : | + 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 72,124  [0x1812b8628,0x1812b865c]
+            + ! : | 5 _realloc  (in libsystem_malloc.dylib) + 252  [0x1812b8dc8]
+            + ! : | + 5 xzm_malloc_zone_size  (in libsystem_malloc.dylib) + 280,32,...  [0x1812b35bc,0x1812b34c4,...]
+            + ! : | 3 _realloc  (in libsystem_malloc.dylib) + 208,20  [0x1812b8d9c,0x1812b8ce0]
+            + ! : 1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 188  [0x10495367c]
+            + ! 4 alloc::raw_vec::RawVecInner$LT$A$GT$::reserve::do_reserve_and_handle::h007fb1bdeb32d68f  (in bench-games) + 76,8,...  [0x104953824,0x1049537e0,...]
+            + 55 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 408  [0x1049260e0]
+            + ! 50 _platform_memmove  (in libsystem_platform.dylib) + 452,460,...  [0x181495584,0x18149558c,...]
+            + ! 5 DYLD-STUB$$memcpy  (in bench-games) + 4  [0x104957730]
+            + 28 engine::game::Game::ask::hbb49e6496a6b27cc  (in bench-games) + 1624,1612,...  [0x104927620,0x104927614,...]
+            + 28 engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 324,320,...  [0x104926f88,0x104926f84,...]
+            + 12 engine::game::Game::next_turn::hd8bdd3fbd0ca92ef  (in bench-games) + 280,284  [0x104925f28,0x104925f2c]
+            + 9 engine::game::Game::begin_turn::he001ccb98671f6fe  (in bench-games) + 340  [0x1049277ec]
+            + 8 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 2432  [0x1049268c8]
+            + ! 8 engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 16,236,...  [0x104926e54,0x104926f30,...]
+            + 6 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 2776  [0x104926a20]
+            + ! 6 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            + !   5 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            + !   : 4 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            + !   : | 4 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            + !   : |   2 xzm_realloc  (in libsystem_malloc.dylib) + 876  [0x1812a8e60]
+            + !   : |   + 2 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + !   : |   +   2 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            + !   : |   1 default_zone_realloc  (in libsystem_malloc.dylib) + 24  [0x181281c54]
+            + !   : |   1 xzm_realloc  (in libsystem_malloc.dylib) + 1140  [0x1812a8f68]
+            + !   : 1 _realloc  (in libsystem_malloc.dylib) + 20  [0x1812b8ce0]
+            + !   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 296  [0x1049536e8]
+            + 1 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 1956  [0x1049266ec]
+            +   1 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +     1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            +       1 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            +         1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            +           1 xzm_realloc  (in libsystem_malloc.dylib) + 876  [0x1812a8e60]
+            +             1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            +               1 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 12  [0x1812c0b18]
+            856 bench_games::main::h6923aac9da74b742  (in bench-games) + 1872,1896,...  [0x10491cf88,0x10491cfa0,...]
+            47 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 2968,2972,...  [0x104926ae0,0x104926ae4,...]
+            22 bench_games::main::h6923aac9da74b742  (in bench-games) + 4844  [0x10491db24]
+            + 5 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 160  [0x10491e400]
+            + ! 2 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! : 2 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            + ! 2 _xzm_free  (in libsystem_malloc.dylib) + 564,1088  [0x1812a92a0,0x1812a94ac]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + !   1 _platform_memset  (in libsystem_platform.dylib) + 160  [0x181495190]
+            + 4 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 128  [0x10491e3e0]
+            + ! 2 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! : 2 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            + ! 1 _free  (in libsystem_malloc.dylib) + 76  [0x1812b8c98]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 776  [0x1812a9374]
+            + 4 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 256  [0x10491e460]
+            + ! 4 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + !   4 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + 2 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 32  [0x10491e380]
+            + ! 1 _free  (in libsystem_malloc.dylib) + 0  [0x1812b8c4c]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + !   1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            + 2 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 64  [0x10491e3a0]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! : 1 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 0  [0x1812a906c]
+            + 2 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 144  [0x10491e3f0]
+            + ! 2 _xzm_free  (in libsystem_malloc.dylib) + 164,264  [0x1812a9110,0x1812a9174]
+            + 1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 1 mach_absolute_time  (in libsystem_kernel.dylib) + 16  [0x1814480b0]
+            + 1 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 80  [0x10491e3b0]
+            + ! 1 _xzm_free  (in libsystem_malloc.dylib) + 960  [0x1812a942c]
+            + 1 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h9686903db7070cd5  (in bench-games) + 176  [0x10491e410]
+            +   1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            +     1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            11 bench_games::main::h6923aac9da74b742  (in bench-games) + 1220  [0x10491ccfc]
+            + 11 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +   10 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            +   ! 9 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            +   ! : 9 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            +   ! :   7 xzm_realloc  (in libsystem_malloc.dylib) + 876  [0x1812a8e60]
+            +   ! :   | 4 _xzm_free  (in libsystem_malloc.dylib) + 684,716,...  [0x1812a9318,0x1812a9338,...]
+            +   ! :   | 3 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            +   ! :   |   3 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16  [0x18144810c,0x1814480b0]
+            +   ! :   2 xzm_realloc  (in libsystem_malloc.dylib) + 780  [0x1812a8e00]
+            +   ! :     1 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 0  [0x1812a80d4]
+            +   ! :     1 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 672  [0x1812ae174]
+            +   ! 1 _realloc  (in libsystem_malloc.dylib) + 252  [0x1812b8dc8]
+            +   !   1 xzm_malloc_zone_size  (in libsystem_malloc.dylib) + 280  [0x1812b35bc]
+            +   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 44  [0x1049535ec]
+            11 bench_games::main::h6923aac9da74b742  (in bench-games) + 1608  [0x10491ce80]
+            + 10 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            + ! 5 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            + ! : 2 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            + ! : | 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            + ! : |   2 xzm_realloc  (in libsystem_malloc.dylib) + 328,924  [0x1812a8c3c,0x1812a8e90]
+            + ! : 2 _realloc  (in libsystem_malloc.dylib) + 408  [0x1812b8e64]
+            + ! : 1 _realloc  (in libsystem_malloc.dylib) + 252  [0x1812b8dc8]
+            + ! :   1 xzm_malloc_zone_size  (in libsystem_malloc.dylib) + 136  [0x1812b352c]
+            + ! 3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 280  [0x1049536d8]
+            + ! : 2 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 192,324  [0x1812a8980,0x1812a8a04]
+            + ! : 1 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 652  [0x1812ae160]
+            + ! 1 _realloc  (in libsystem_malloc.dylib) + 504  [0x1812b8ec4]
+            + ! 1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 56  [0x1049535f8]
+            + 1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 312  [0x1049536f8]
+            7 bench_games::main::h6923aac9da74b742  (in bench-games) + 4240  [0x10491d8c8]
+            + 7 engine::game::Game::vp::h4e00edf053162e41  (in bench-games) + 84,180,...  [0x104925cc8,0x104925d28,...]
+            6 bench_games::main::h6923aac9da74b742  (in bench-games) + 2472  [0x10491d1e0]
+            + 6 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +   3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            +   ! 3 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            +   !   2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+            +   !   : 1 xzm_realloc  (in libsystem_malloc.dylib) + 780  [0x1812a8e00]
+            +   !   : | 1 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 0  [0x1812a80d4]
+            +   !   : 1 xzm_realloc  (in libsystem_malloc.dylib) + 852  [0x1812a8e48]
+            +   !   :   1 _platform_memmove  (in libsystem_platform.dylib) + 436  [0x181495574]
+            +   !   1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 156  [0x1812b867c]
+            +   3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 280  [0x1049536d8]
+            +     2 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420  [0x1812ae078]
+            +     1 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 64  [0x1812b8078]
+            5 bench_games::main::h6923aac9da74b742  (in bench-games) + 832  [0x10491cb78]
+            + 5 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +   5 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 280  [0x1049536d8]
+            +     2 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 0,212  [0x1812a80d4,0x1812a81a8]
+            +     2 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 252  [0x1812adfd0]
+            +     1 DYLD-STUB$$malloc  (in bench-games) + 4  [0x104957718]
+            4 bench_games::main::h6923aac9da74b742  (in bench-games) + 1024  [0x10491cc38]
+            + 4 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +   3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+            +   ! 2 _realloc  (in libsystem_malloc.dylib) + 252  [0x1812b8dc8]
+            +   ! : 2 xzm_malloc_zone_size  (in libsystem_malloc.dylib) + 244,520  [0x1812b3598,0x1812b36ac]
+            +   ! 1 _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+            +   !   1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 156  [0x1812b867c]
+            +   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 48  [0x1049535f0]
+            4 bench_games::main::h6923aac9da74b742  (in bench-games) + 3148  [0x10491d484]
+            + 4 engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 16,144,...  [0x104926e54,0x104926ed4,...]
+            3 engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 324  [0x104926f88]
+            2 bench_games::main::h6923aac9da74b742  (in bench-games) + 456  [0x10491ca00]
+            + 2 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,56  [0x1812b8044,0x1812b8070]
+            2 bench_games::main::h6923aac9da74b742  (in bench-games) + 1628  [0x10491ce94]
+            + 2 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games) + 188,244  [0x104926004,0x10492603c]
+            2 bench_games::main::h6923aac9da74b742  (in bench-games) + 3044  [0x10491d41c]
+            + 2 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+            +   2 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 12,44  [0x1049535cc,0x1049535ec]
+            1 bench_games::main::h6923aac9da74b742  (in bench-games) + 1644  [0x10491cea4]
+              1 _platform_memmove  (in libsystem_platform.dylib) + 0  [0x1814953c0]
+
+Total number in stack (recursive counted multiple, when >=5):
+        10       _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+        9       mach_absolute_time  (in libsystem_kernel.dylib) + 0  [0x1814480a0]
+        8       _xzm_free  (in libsystem_malloc.dylib) + 0  [0x1812a906c]
+        8       alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hf0810979588ce2dd  (in bench-games) + 60  [0x1049537ac]
+        7       _realloc  (in libsystem_malloc.dylib) + 452  [0x1812b8e90]
+        7       alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 0  [0x1049535c0]
+        7       alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games) + 248  [0x1049536b8]
+        6       _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x1812b8674]
+        5       _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 0  [0x1812aded4]
+        5       engine::game::Game::draw::h976a687bb8eebb40  (in bench-games) + 0  [0x104926e44]
+
+Sort by top of stack, same collapsed (when >= 5):
+        engine::game::Game::ask::hbb49e6496a6b27cc  (in bench-games)        1041
+        bench_games::main::h6923aac9da74b742  (in bench-games)        856
+        engine::game::Game::draw::h976a687bb8eebb40  (in bench-games)        415
+        engine::game::Game::advance::h6c2033b4268a5a38  (in bench-games)        384
+        engine::game::Game::begin_turn::he001ccb98671f6fe  (in bench-games)        80
+        engine::game::Game::next_turn::hd8bdd3fbd0ca92ef  (in bench-games)        67
+        _platform_memmove  (in libsystem_platform.dylib)        58
+        _xzm_free  (in libsystem_malloc.dylib)        19
+        mach_absolute_time  (in libsystem_kernel.dylib)        17
+        xzm_realloc  (in libsystem_malloc.dylib)        14
+        _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib)        13
+        xzm_malloc_zone_size  (in libsystem_malloc.dylib)        9
+        <deduplicated_symbol>  (in libsystem_malloc.dylib)        8
+        alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-games)        8
+        _realloc  (in libsystem_malloc.dylib)        7
+        engine::game::Game::vp::h4e00edf053162e41  (in bench-games)        7
+        DYLD-STUB$$memcpy  (in bench-games)        5
+
+Binary Images:
+       0x10491c000 -        0x10496549f +bench-games (0) <2F475DC2-104F-3501-AAD0-B1970BF56EAA> ~/bench-games
+       0x181028000 -        0x18107ab4b  libobjc.A.dylib (951.7) <2E858E25-1FF6-3DA6-84F6-911630620512> /usr/lib/libobjc.A.dylib
+       0x18107b000 -        0x1810afb34  libdyld.dylib (1376.6) <2C3C5F75-3686-39A1-9202-BD4D2133379D> /usr/lib/system/libdyld.dylib
+       0x1810b0000 -        0x181155ec7  dyld (1.0.0 - 1376.6) <9F682DCF-340C-3BFA-BCDD-DD702F30313E> /usr/lib/dyld
+       0x181156000 -        0x181159228  libsystem_blocks.dylib (96) <2EA73169-CF76-3DD1-9869-F23C8B338022> /usr/lib/system/libsystem_blocks.dylib
+       0x18115a000 -        0x1811ae51f  libxpc.dylib (3102.100.102) <618039C8-9965-3782-A7D2-90FD4C3DD66F> /usr/lib/system/libxpc.dylib
+       0x1811af000 -        0x1811cf9bf  libsystem_trace.dylib (1861.100.19) <08629650-54FC-3AA6-910E-EACA563804D0> /usr/lib/system/libsystem_trace.dylib
+       0x1811d0000 -        0x18127ddaf  libcorecrypto.dylib (1922.101.2) <D1EC203E-9B2E-391B-8DE3-7C58F0589437> /usr/lib/system/libcorecrypto.dylib
+       0x18127e000 -        0x1812ce1d7  libsystem_malloc.dylib (812.100.31) <2AD21BE3-FFDB-31D5-A3D7-2F7F672D6E92> /usr/lib/system/libsystem_malloc.dylib
+       0x1812cf000 -        0x18131623f  libdispatch.dylib (1542.100.32) <E17AA23F-DB2A-3302-B14C-F6B08C540FCF> /usr/lib/system/libdispatch.dylib
+       0x181317000 -        0x181319ffb  libsystem_featureflags.dylib (103) <0DE01F76-4B36-35A2-98F9-43DD147EDD95> /usr/lib/system/libsystem_featureflags.dylib
+       0x18131a000 -        0x18139aef7  libsystem_c.dylib (1752.100.10) <66EBD321-6899-3863-BA24-5CFC3076A0CB> /usr/lib/system/libsystem_c.dylib
+       0x18139b000 -        0x18142bae7  libc++.1.dylib (2100.43) <1E9541EC-C564-38CB-BED6-46F708E8D863> /usr/lib/libc++.1.dylib
+       0x18142c000 -        0x18144675f  libc++abi.dylib (2100.43) <E8D325ED-3B97-325E-B494-B1B0FF93D133> /usr/lib/libc++abi.dylib
+       0x181447000 -        0x18148428f  libsystem_kernel.dylib (12377.101.15) <51565B39-F595-3E96-A217-FEF29815057A> /usr/lib/system/libsystem_kernel.dylib
+       0x181485000 -        0x181491b3b  libsystem_pthread.dylib (539.100.4) <E7A73008-0C09-31E3-9DD9-0C61652F0E85> /usr/lib/system/libsystem_pthread.dylib
+       0x181492000 -        0x18149a8f3  libsystem_platform.dylib (375.100.10) <D93EC420-F465-3A3A-916D-A04AF9B023EB> /usr/lib/system/libsystem_platform.dylib
+       0x18149b000 -        0x1814ca6eb  libsystem_info.dylib (600) <201FD67C-3DF6-3788-B132-A69CAA2AA3D7> /usr/lib/system/libsystem_info.dylib
+       0x185460000 -        0x185469e5f  libsystem_darwin.dylib (1752.100.10) <D5BA0CAB-F283-3620-AAA9-1EEB718E1BA8> /usr/lib/system/libsystem_darwin.dylib
+       0x1858cb000 -        0x1858dcf5b  libsystem_notify.dylib (348.100.7) <9F46F30B-B7C0-3DD7-AC38-57B78C7971FF> /usr/lib/system/libsystem_notify.dylib
+       0x187b95000 -        0x187baff5b  libsystem_networkextension.dylib (2226.101.1) <85169C7B-48DD-3542-AD38-F1B88EA2A95A> /usr/lib/system/libsystem_networkextension.dylib
+       0x187c32000 -        0x187c49fdf  libsystem_asl.dylib (406) <6427D987-7938-3278-8C14-10FB9C06BBD5> /usr/lib/system/libsystem_asl.dylib
+       0x1897ed000 -        0x1897f5387  libsystem_symptoms.dylib (2169.100.30) <28B6E34E-9C7D-3437-A3F1-A3C979DE579A> /usr/lib/system/libsystem_symptoms.dylib
+       0x18da88000 -        0x18dac025f  libsystem_containermanager.dylib (725.100.37) <14750F95-BB3A-3654-8610-A05A454643A8> /usr/lib/system/libsystem_containermanager.dylib
+       0x18ee98000 -        0x18ee9c5d7  libsystem_configuration.dylib (1405.100.8) <634F597D-F8BD-3C00-B967-86047FC15D14> /usr/lib/system/libsystem_configuration.dylib
+       0x18ee9d000 -        0x18eea38cf  libsystem_sandbox.dylib (2680.100.174) <AF76231D-EADC-3399-9414-6AD90FB4EA89> /usr/lib/system/libsystem_sandbox.dylib
+       0x1904e3000 -        0x1904e61fb  libquarantine.dylib (196.100.8) <268FEB6E-A237-3050-BFFF-AE3A66B7EAD4> /usr/lib/system/libquarantine.dylib
+       0x190c82000 -        0x190c88d03  libsystem_coreservices.dylib (191.4.5) <7129349D-04F9-3C3C-BF37-3082C1468654> /usr/lib/system/libsystem_coreservices.dylib
+       0x191207000 -        0x191244a77  libsystem_m.dylib (3312.100.1) <83B173CD-7F32-3901-8E67-C0B2676BE015> /usr/lib/system/libsystem_m.dylib
+       0x191246000 -        0x191249527  libmacho.dylib (1376.6) <9729ECEA-0A08-32E3-8BDB-B42FC15FF258> /usr/lib/system/libmacho.dylib
+       0x191263000 -        0x1912703a7  libcommonCrypto.dylib (600035) <710EC5FA-F77C-3646-A9E3-C037C42E1539> /usr/lib/system/libcommonCrypto.dylib
+       0x191271000 -        0x19127aca3  libunwind.dylib (2100.2) <FB0518B9-DF0F-3A03-A74B-AF1B21C26F8B> /usr/lib/system/libunwind.dylib
+       0x191283000 -        0x19128d7ff  libcopyfile.dylib (240) <0B7FF027-5579-3CBF-A12B-68A4FD36641C> /usr/lib/system/libcopyfile.dylib
+       0x19128e000 -        0x191291987  libcompiler_rt.dylib (103.3) <65E29E6E-7042-3F73-A1D2-F2C4EBCD7524> /usr/lib/system/libcompiler_rt.dylib
+       0x191292000 -        0x19129678b  libsystem_collections.dylib (1752.100.10) <B81193DE-3BEC-3340-86D0-DB7F3683D135> /usr/lib/system/libsystem_collections.dylib
+       0x191297000 -        0x19129a4cf  libsystem_secinit.dylib (168.100.7) <A6B77B36-195D-33F8-8058-FE0B5BFA9D37> /usr/lib/system/libsystem_secinit.dylib
+       0x19129b000 -        0x19129dbf7  libremovefile.dylib (85.100.6) <BD89B1A3-0D06-3881-B5E1-EFC6CFBDFCC1> /usr/lib/system/libremovefile.dylib
+       0x19129e000 -        0x19129ef27  libkeymgr.dylib (31) <DE8F8219-0072-35C2-8932-C065491ED15D> /usr/lib/system/libkeymgr.dylib
+       0x19129f000 -        0x1912a7e3f  libsystem_dnssd.dylib (2881.100.56.0.1) <DEC8BDD2-366C-3BF9-A123-35744DB06354> /usr/lib/system/libsystem_dnssd.dylib
+       0x1912a8000 -        0x1912ad09b  libcache.dylib (95) <4D6833A3-C910-3A76-AA8A-303F698B36BF> /usr/lib/system/libcache.dylib
+       0x1912ae000 -        0x1912afce3  libSystem.B.dylib (1356) <E05F5341-06B7-365E-8014-E9CD64C352FE> /usr/lib/libSystem.B.dylib
+       0x283b91000 -        0x283b98349  libRosetta.dylib (367.5) <2FC1EF06-04C4-35FC-8DC3-BEA1E9FBD63F> /usr/lib/libRosetta.dylib
+       0x28586e000 -        0x285871a4b  libsystem_darwindirectory.dylib (122) <CCAA2170-32DD-34BD-A927-32DF30893969> /usr/lib/system/libsystem_darwindirectory.dylib
+       0x285872000 -        0x28587b5a7  libsystem_eligibility.dylib (319.101.1) <2D19994A-87BB-34B8-A343-CB8DD47FF110> /usr/lib/system/libsystem_eligibility.dylib
+       0x28587c000 -        0x2858838db  libsystem_sanitizers.dylib (26) <FCB93D2F-4437-3089-A43F-A19BC23DD65B> /usr/lib/system/libsystem_sanitizers.dylib
+       0x285884000 -        0x285884bb7  libsystem_trial.dylib (474.2.18) <5BB81430-4E33-3160-94D2-1FFB2B614DB2> /usr/lib/system/libsystem_trial.dylib

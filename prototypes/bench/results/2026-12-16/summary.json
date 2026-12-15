@@ -1,0 +1,458 @@
+{
+  "records": 77,
+  "rounds": 7,
+  "ncpu": [
+    16
+  ],
+  "load1": {
+    "min": 3.1,
+    "max": 8.35,
+    "median": 4.84
+  },
+  "first_started": "2026-12-16T01:06:25+09:00",
+  "last_started": "2026-12-16T01:11:08+09:00",
+  "quantities": {
+    "rust/bench-games/default/decisions_per_sec": {
+      "runs": 7,
+      "median": 24406597.0,
+      "min": 22426619.0,
+      "max": 24530060.0
+    },
+    "rust/bench-games/default/games_per_sec": {
+      "runs": 7,
+      "median": 39492.9,
+      "min": 36289.0,
+      "max": 39692.7
+    },
+    "python/bench-games/default/decisions_per_sec": {
+      "runs": 7,
+      "median": 567856.3100889092,
+      "min": 548259.2426845268,
+      "max": 586067.7386369893
+    },
+    "python/bench-games/default/games_per_sec": {
+      "runs": 7,
+      "median": 917.5138004658842,
+      "min": 885.849839930928,
+      "max": 946.9389150982206
+    },
+    "rust/bench-clone/default/clone_ns_median": {
+      "runs": 7,
+      "median": 299.2,
+      "min": 294.6,
+      "max": 317.1
+    },
+    "rust/bench-clone/default/clone_ns_p95": {
+      "runs": 7,
+      "median": 347.9,
+      "min": 337.1,
+      "max": 397.5
+    },
+    "python/bench-clone/gc-on/clone_ns_median": {
+      "runs": 7,
+      "median": 2295.84,
+      "min": 2274.58,
+      "max": 2364.17
+    },
+    "python/bench-clone/gc-on/clone_ns_p95": {
+      "runs": 7,
+      "median": 4257.5,
+      "min": 4235.0,
+      "max": 4485.84
+    },
+    "rust/bench-clone/mimalloc/clone_ns_median": {
+      "runs": 7,
+      "median": 128.3,
+      "min": 127.1,
+      "max": 132.5
+    },
+    "rust/bench-clone/mimalloc/clone_ns_p95": {
+      "runs": 7,
+      "median": 143.3,
+      "min": 142.9,
+      "max": 180.4
+    },
+    "python/bench-clone/gc-off/clone_ns_median": {
+      "runs": 7,
+      "median": 1487.5,
+      "min": 1484.17,
+      "max": 1616.25
+    },
+    "python/bench-clone/gc-off/clone_ns_p95": {
+      "runs": 7,
+      "median": 1553.75,
+      "min": 1543.75,
+      "max": 1819.58
+    },
+    "rust/bench-pystep/binding/ns_per_step": {
+      "runs": 7,
+      "median": 365.3,
+      "min": 357.5,
+      "max": 399.9
+    },
+    "rust/bench-pystep/binding/native_ns_per_step": {
+      "runs": 7,
+      "median": 38.8,
+      "min": 38.3,
+      "max": 41.6
+    },
+    "rust/bench-pystep/binding/overhead_ns_per_step": {
+      "runs": 7,
+      "median": 326.9,
+      "min": 319.0,
+      "max": 358.3
+    },
+    "python/bench-pystep/default/ns_per_step": {
+      "runs": 7,
+      "median": 1877.9756087171572,
+      "min": 1822.2758375902124,
+      "max": 1933.6951422201832
+    },
+    "rust/bench-games/mimalloc/decisions_per_sec": {
+      "runs": 7,
+      "median": 25158966.0,
+      "min": 22871078.0,
+      "max": 25593388.0
+    },
+    "rust/bench-games/mimalloc/games_per_sec": {
+      "runs": 7,
+      "median": 40710.3,
+      "min": 37008.2,
+      "max": 41413.3
+    },
+    "python/micro/default/choose_randrange_ns": {
+      "runs": 7,
+      "median": 142.7,
+      "min": 141.6,
+      "max": 143.5
+    },
+    "python/micro/default/choose_random_ns": {
+      "runs": 7,
+      "median": 61.6,
+      "min": 61.4,
+      "max": 62.3
+    },
+    "python/micro/default/legal_check_in_tuple_ns": {
+      "runs": 7,
+      "median": 22.7,
+      "min": 22.3,
+      "max": 23.5
+    },
+    "rust/call-costs/binding/clone": {
+      "runs": 7,
+      "median": 317.9,
+      "min": 312.3,
+      "max": 335.5
+    },
+    "rust/call-costs/binding/legal_actions": {
+      "runs": 7,
+      "median": 113.2,
+      "min": 109.2,
+      "max": 121.4
+    },
+    "rust/call-costs/binding/randrange": {
+      "runs": 7,
+      "median": 135.3,
+      "min": 134.1,
+      "max": 137.4
+    }
+  },
+  "pairs": [
+    {
+      "pair": "decisions per second, native loop",
+      "a": "rust/bench-games/default/decisions_per_sec",
+      "b": "python/bench-games/default/decisions_per_sec",
+      "factor_in_favour_of_a": 42.98023384855697,
+      "ranges_overlap": false
+    },
+    {
+      "pair": "clone median ns, Rust default against Python GC on",
+      "a": "rust/bench-clone/default/clone_ns_median",
+      "b": "python/bench-clone/gc-on/clone_ns_median",
+      "factor_in_favour_of_a": 7.673262032085562,
+      "ranges_overlap": false
+    },
+    {
+      "pair": "clone median ns, Rust default against Python GC off",
+      "a": "rust/bench-clone/default/clone_ns_median",
+      "b": "python/bench-clone/gc-off/clone_ns_median",
+      "factor_in_favour_of_a": 4.971590909090909,
+      "ranges_overlap": false
+    },
+    {
+      "pair": "ns per step driven from Python, Rust binding against pure Python",
+      "a": "rust/bench-pystep/binding/ns_per_step",
+      "b": "python/bench-pystep/default/ns_per_step",
+      "factor_in_favour_of_a": 5.140913245872317,
+      "ranges_overlap": false
+    },
+    {
+      "pair": "clone median ns, Rust mimalloc against Rust default",
+      "a": "rust/bench-clone/mimalloc/clone_ns_median",
+      "b": "rust/bench-clone/default/clone_ns_median",
+      "factor_in_favour_of_a": 2.3320342946219794,
+      "ranges_overlap": false
+    }
+  ],
+  "derived": {
+    "rust/default": {
+      "ns_per_decision": 40.97252886176635,
+      "clone_ns": 299.2,
+      "mean_remaining_decisions": 309.0,
+      "midgame_playout_ns": 12959.711418285802,
+      "midgame_playouts_per_sec": 77162.21200643612,
+      "full_game_playouts_per_sec": 39492.9
+    },
+    "python/gc-on": {
+      "ns_per_decision": 1761.0088718454674,
+      "clone_ns": 2295.84,
+      "mean_remaining_decisions": 309.453825,
+      "midgame_playout_ns": 547246.7712515147,
+      "midgame_playouts_per_sec": 1827.3291913866767,
+      "full_game_playouts_per_sec": 917.5138004658842
+    },
+    "python/gc-off": {
+      "ns_per_decision": 1761.0088718454674,
+      "clone_ns": 1487.5,
+      "mean_remaining_decisions": 309.453825,
+      "midgame_playout_ns": 546438.4312515147,
+      "midgame_playouts_per_sec": 1830.0323381532437,
+      "full_game_playouts_per_sec": 917.5138004658842
+    },
+    "pystep": {
+      "python_driven_ns_per_step": 365.3,
+      "native_ns_per_step": 38.8,
+      "chooser_ns": 142.7,
+      "share_outside_native_step": 0.893785929373118,
+      "crossing_ns_excluding_chooser": 183.8,
+      "share_crossing_excluding_chooser": 0.5031480974541472
+    }
+  },
+  "child_cpu_over_wall": {
+    "rust/bench-games/default": {
+      "runs": 7,
+      "median": 0.9963963963963964,
+      "min": 0.9960629921259843,
+      "max": 0.9980544747081712
+    },
+    "python/bench-games/default": {
+      "runs": 7,
+      "median": 0.9993128407164781,
+      "min": 0.9980734893337092,
+      "max": 0.9999054418230817
+    },
+    "rust/bench-clone/default": {
+      "runs": 7,
+      "median": 0.9972972972972973,
+      "min": 0.9946091644204852,
+      "max": 0.9973890339425587
+    },
+    "python/bench-clone/gc-on": {
+      "runs": 7,
+      "median": 0.999234693877551,
+      "min": 0.9984981226533166,
+      "max": 0.9994877049180328
+    },
+    "rust/bench-clone/mimalloc": {
+      "runs": 7,
+      "median": 0.9887640449438202,
+      "min": 0.28818897637795277,
+      "max": 0.9940119760479041
+    },
+    "python/bench-clone/gc-off": {
+      "runs": 7,
+      "median": 0.9991189427312774,
+      "min": 0.9987971130713712,
+      "max": 0.9991649269311064
+    },
+    "rust/bench-games/mimalloc": {
+      "runs": 7,
+      "median": 0.9959677419354839,
+      "min": 0.5814220183486238,
+      "max": 0.9981617647058824
+    }
+  },
+  "same_work": {
+    "rust/bench-games/seed1": {
+      "games": 20000,
+      "mean_normal_turns_per_game": 189.41,
+      "mean_decisions_per_game": 618.0,
+      "wins_p0_share": 0.4054,
+      "wins_p1_share": 0.516,
+      "ties_share": 0.0786,
+      "capped_games": 0,
+      "final_state_checksum": "decabae8722b3790"
+    },
+    "python/bench-games/seed1": {
+      "games": 20000,
+      "mean_normal_turns_per_game": 189.55585,
+      "mean_decisions_per_game": 618.90765,
+      "wins_p0_share": 0.404,
+      "wins_p1_share": 0.5201,
+      "ties_share": 0.0759,
+      "capped_games": 0,
+      "final_state_checksum": 3075845379440964177
+    },
+    "rust/bench-games/seed2": {
+      "games": 20000,
+      "mean_normal_turns_per_game": 189.13,
+      "mean_decisions_per_game": 617.13,
+      "wins_p0_share": 0.4041,
+      "wins_p1_share": 0.51535,
+      "ties_share": 0.08055,
+      "capped_games": 0,
+      "final_state_checksum": "179519812cf32748"
+    },
+    "python/bench-games/seed2": {
+      "games": 20000,
+      "mean_normal_turns_per_game": 189.69305,
+      "mean_decisions_per_game": 618.84535,
+      "wins_p0_share": 0.40425,
+      "wins_p1_share": 0.5205,
+      "ties_share": 0.07525,
+      "capped_games": 0,
+      "final_state_checksum": 10461735613650702747
+    },
+    "rust/bench-clone/seed1": {
+      "clone_checksum": "a89094af745d427c"
+    },
+    "python/bench-clone/seed1": {
+      "clone_checksum": 13077893087520969316
+    },
+    "rust/bench-clone/seed2": {
+      "clone_checksum": "59e8375baec082fc"
+    },
+    "python/bench-clone/seed2": {
+      "clone_checksum": 2583436271198758904
+    },
+    "python/counts": {
+      "games": 20000,
+      "decisions": 12378153,
+      "mean_normal_turns_per_game": 189.55585,
+      "mean_decisions_per_game": 618.90765,
+      "mean_legal_actions": 2.1459174078717558,
+      "capped_games": 0,
+      "possession_buys": 0,
+      "possession_plays": 0,
+      "decisions_in_possessed_turns": 0,
+      "band_of_misfits_buys": 27,
+      "band_of_misfits_plays": 44
+    },
+    "rust/counts": {
+      "decisions": 12359993,
+      "possession_buys": 0,
+      "possession_plays_from_hand": 0,
+      "band_of_misfits_buys": 29,
+      "band_of_misfits_plays_from_hand": 43,
+      "moat_reveals": 103
+    },
+    "rust/counts-binding": {
+      "games": 5000,
+      "decisions": 3087061,
+      "mean_legal_actions": 2.1453437428026203
+    },
+    "seed1 relative difference in mean_normal_turns_per_game": 0.0007700227020748419,
+    "seed1 relative difference in mean_decisions_per_game": 0.0014686893203883326
+  },
+  "profiles": {
+    "python-bench-clone.pstats.txt": {
+      "profiled_seconds": 1.196,
+      "tottime_shares_top8": [
+        [
+          "engine.py:496(clone)",
+          0.599
+        ],
+        [
+          "cli.py:163(bench_clone)",
+          0.22
+        ],
+        [
+          "{built-in method __new__ of type object at 0x104c5a3f0}",
+          0.021
+        ],
+        [
+          "engine.py:52(shuffle)",
+          0.018
+        ],
+        [
+          "{built-in method builtins.len}",
+          0.018
+        ],
+        [
+          "engine.py:437(_run)",
+          0.013
+        ],
+        [
+          "engine.py:430(step)",
+          0.013
+        ],
+        [
+          "engine.py:119(run_buy)",
+          0.013
+        ]
+      ]
+    },
+    "python-bench-games.pstats.txt": {
+      "profiled_seconds": 3.1,
+      "tottime_shares_top8": [
+        [
+          "engine.py:52(shuffle)",
+          0.13
+        ],
+        [
+          "engine.py:437(_run)",
+          0.093
+        ],
+        [
+          "cli.py:116(bench_games)",
+          0.092
+        ],
+        [
+          "engine.py:430(step)",
+          0.091
+        ],
+        [
+          "engine.py:119(run_buy)",
+          0.09
+        ],
+        [
+          "{method 'append' of 'list' objects}",
+          0.063
+        ],
+        [
+          "engine.py:158(run_cleanup)",
+          0.049
+        ],
+        [
+          "engine.py:102(run_action)",
+          0.045
+        ]
+      ]
+    },
+    "rust-bench-clone.sample.txt": {
+      "samples_listed": 3046,
+      "shares": {
+        "allocator (libsystem_malloc, incl. mach_absolute_time called from _xzm_free)": 0.693,
+        "memory copy and zeroing": 0.203,
+        "bench_clone::main": 0.097,
+        "engine::game::Game::ask": 0.004,
+        "engine::game::Game::advance": 0.003
+      }
+    },
+    "rust-bench-games.sample.txt": {
+      "samples_listed": 3008,
+      "shares": {
+        "engine::game::Game::ask": 0.346,
+        "bench_games::main": 0.285,
+        "engine::game::Game::draw": 0.138,
+        "engine::game::Game::advance": 0.128,
+        "allocator (libsystem_malloc, incl. mach_absolute_time called from _xzm_free)": 0.029,
+        "engine::game::Game::begin_turn": 0.027,
+        "engine::game::Game::next_turn": 0.022,
+        "memory copy and zeroing": 0.021,
+        "alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow": 0.003,
+        "engine::game::Game::vp": 0.002
+      }
+    }
+  }
+}
