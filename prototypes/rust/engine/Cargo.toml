@@ -8,3 +8,7 @@ name = "engine"
 path = "src/lib.rs"
 
 [dependencies]
+mimalloc = { version = "0.1", optional = true }
+
+[features]
+mimalloc = ["dep:mimalloc"]

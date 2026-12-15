@@ -5,6 +5,10 @@ pub mod rng;
 pub use game::{Action, Game, Outcome};
 pub use rng::Rng;
 
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 pub fn game_seed(seed: u64, i: u64) -> u64 {
     rng::splitmix(seed ^ rng::splitmix(i))
 }
