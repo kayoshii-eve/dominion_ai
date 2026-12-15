@@ -198,6 +198,13 @@ def play_village(g, p, phys, chain):
 VILLAGE = card("Village", 3, ACTION, 10, play=play_village)
 
 
+def play_smithy(g, p, phys, chain):
+    draw(g, p, 3)
+
+
+SMITHY = card("Smithy", 4, ACTION, 10, play=play_smithy)
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
