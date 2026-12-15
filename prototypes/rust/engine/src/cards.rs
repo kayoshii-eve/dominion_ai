@@ -32,6 +32,7 @@ pub const PROVINCE: Kind = 6;
 pub const CURSE: Kind = 7;
 pub const VILLAGE: Kind = 8;
 pub const SMITHY: Kind = 9;
+pub const CELLAR: Kind = 10;
 
 pub static CARDS: &[CardDef] = &[
     CardDef { coins: 1, ..card("Copper", 0, TREASURE, 46) },
@@ -44,6 +45,7 @@ pub static CARDS: &[CardDef] = &[
     CardDef { vp: -1, ..card("Curse", 0, CURSE_TYPE, 10) },
     card("Village", 3, ACTION, 10),
     card("Smithy", 4, ACTION, 10),
+    card("Cellar", 2, ACTION, 10),
 ];
 
 pub const STARTING: [(Kind, u8); 2] = [(COPPER, 7), (ESTATE, 3)];

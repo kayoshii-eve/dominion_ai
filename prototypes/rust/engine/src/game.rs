@@ -67,6 +67,7 @@ pub fn describe(a: Action) -> String {
 pub enum DecisionKind {
     ActionPhase,
     BuyPhase,
+    CellarDiscard,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,6 +83,7 @@ enum Frame {
     BuyPhase,
     Cleanup,
     Play(Kind),
+    Cellar { discarded: u8 },
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -211,6 +213,7 @@ impl Game {
             Frame::BuyPhase => self.ask(f, p, DecisionKind::BuyPhase),
             Frame::Cleanup => self.cleanup(),
             Frame::Play(k) => self.play_effect(k),
+            Frame::Cellar { .. } => self.ask(f, p, DecisionKind::CellarDiscard),
         }
     }
 
@@ -242,6 +245,12 @@ impl Game {
                 self.gain(p, k);
                 self.stack.push(f);
             }
+            (Frame::Cellar { discarded }, Action::Pick(k)) => {
+                let c = self.take_from_hand(p, k);
+                self.players[p].discard.push(c);
+                self.stack.push(Frame::Cellar { discarded: discarded + 1 });
+            }
+            (Frame::Cellar { discarded }, Action::Decline) => self.draw(p, discarded as usize),
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
         }
     }
@@ -254,6 +263,10 @@ impl Game {
                 self.turn.actions += 2;
             }
             SMITHY => self.draw(p, 3),
+            CELLAR => {
+                self.turn.actions += 1;
+                self.stack.push(Frame::Cellar { discarded: 0 });
+            }
             _ => unreachable!("no effect for {}", CARDS[k as usize].name),
         }
     }
@@ -286,6 +299,12 @@ impl Game {
                     }
                 }
                 self.legal.push(Action::End);
+            }
+            DecisionKind::CellarDiscard => {
+                for k in bits(self.hand_kinds(subject, 0xff)) {
+                    self.legal.push(Action::Pick(k));
+                }
+                self.legal.push(Action::Decline);
             }
         }
         if self.legal.is_empty() {
