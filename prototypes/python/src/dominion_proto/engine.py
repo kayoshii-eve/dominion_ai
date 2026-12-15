@@ -391,7 +391,7 @@ POSSESSION = card("Possession", 6, ACTION, 10, pcost=1, play=play_possession)
 
 class Game:
     __slots__ = (
-        "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
+        "rng", "supply", "deck", "hand", "discard", "play", "dur", "at_start",
         "keep", "stack", "cur", "possessor", "extra_turn", "pending_extra", "next_normal",
         "actions", "buys", "coins", "potions", "bought", "turns", "total_turns",
         "decider", "kind", "legal", "done", "capped",
@@ -400,7 +400,6 @@ class Game:
     def __init__(self, seed):
         self.rng = seed & M64
         self.supply = PILE[:]
-        self.trash = []
         self.deck = [[COPPER] * 7 + [ESTATE] * 3 for _ in range(NP)]
         self.hand = [[] for _ in range(NP)]
         self.discard = [[] for _ in range(NP)]
@@ -498,7 +497,6 @@ class Game:
         g = Game.__new__(Game)
         g.rng = self.rng
         g.supply = self.supply[:]
-        g.trash = self.trash[:]
         g.deck = [z[:] for z in self.deck]
         g.hand = [z[:] for z in self.hand]
         g.discard = [z[:] for z in self.discard]
@@ -556,8 +554,6 @@ class Game:
             for z in zones:
                 for c in z:
                     t[c] += 1
-        for c in self.trash:
-            t[c] += 1
         return t
 
 
