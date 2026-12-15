@@ -232,6 +232,13 @@ def play_cellar(g, p, phys, chain):
 CELLAR = card("Cellar", 2, ACTION, 10, play=play_cellar)
 
 
+def play_moat(g, p, phys, chain):
+    draw(g, p, 2)
+
+
+MOAT = card("Moat", 2, ACTION | REACTION, 10, play=play_moat)
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
