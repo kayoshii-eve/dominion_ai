@@ -85,6 +85,8 @@ enum Frame {
     ActionPhase,
     BuyPhase,
     Cleanup,
+    Duration(Kind),
+    Host(Card),
     Play(Kind),
     Cellar { discarded: u8 },
     Attack { kind: Kind, next: u8, immune: u8, asking: u8 },
@@ -98,6 +100,8 @@ pub struct Player {
     pub hand: Vec<Card>,
     pub discard: Vec<Card>,
     pub play: Vec<Card>,
+    staying: Vec<Card>,
+    durations: Vec<Kind>,
     pub normal_turns: u16,
 }
 
@@ -219,6 +223,11 @@ impl Game {
             Frame::BuyPhase => self.ask(f, p, DecisionKind::BuyPhase),
             Frame::Cleanup => self.cleanup(),
             Frame::Play(k) => self.play_effect(k),
+            Frame::Host(_) => {}
+            Frame::Duration(k) => match k {
+                CARAVAN => self.draw(p, 1),
+                _ => unreachable!(),
+            },
             Frame::Cellar { .. } => self.ask(f, p, DecisionKind::CellarDiscard),
             Frame::Attack { kind, next, immune, .. } => {
                 if (next as usize) < PLAYERS {
@@ -251,6 +260,7 @@ impl Game {
                 self.players[p].play.push(c);
                 self.turn.actions -= 1;
                 self.stack.push(f);
+                self.stack.push(Frame::Host(c));
                 self.stack.push(Frame::Play(k));
             }
             (Frame::BuyPhase, Action::Play(k)) => {
@@ -288,8 +298,10 @@ impl Game {
             (Frame::ThroneRoom, Action::Pick(k)) => {
                 let c = self.take_from_hand(p, k);
                 self.players[p].play.push(c);
-                self.stack.push(Frame::Play(k));
-                self.stack.push(Frame::Play(k));
+                for _ in 0..2 {
+                    self.stack.push(Frame::Host(c));
+                    self.stack.push(Frame::Play(k));
+                }
             }
             (Frame::ThroneRoom, Action::Decline) => {}
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
@@ -306,6 +318,17 @@ impl Game {
             SMITHY => self.draw(p, 3),
             MOAT => self.draw(p, 2),
             THRONE_ROOM => self.stack.push(Frame::ThroneRoom),
+            CARAVAN => {
+                self.draw(p, 1);
+                self.turn.actions += 1;
+                let pl = &mut self.players[p];
+                pl.durations.push(k);
+                for f in &self.stack {
+                    if let Frame::Host(c) = *f {
+                        pl.staying.push(c);
+                    }
+                }
+            }
             MILITIA | WITCH => self.stack.push(Frame::Attack { kind: k, next: 1, immune: 0, asking: 0 }),
             CELLAR => {
                 self.turn.actions += 1;
@@ -444,9 +467,16 @@ impl Game {
 
     fn cleanup(&mut self) {
         let p = self.turn.player as usize;
-        let pl = &mut self.players[p];
-        pl.discard.append(&mut pl.hand);
-        pl.discard.append(&mut pl.play);
+        let Player { hand, discard, play, staying, .. } = &mut self.players[p];
+        discard.append(hand);
+        play.retain(|c| {
+            let stays = staying.contains(c);
+            if !stays {
+                discard.push(*c);
+            }
+            stays
+        });
+        staying.clear();
         self.draw(p, 5);
         self.next_turn();
     }
@@ -477,6 +507,9 @@ impl Game {
         self.stack.push(Frame::Cleanup);
         self.stack.push(Frame::BuyPhase);
         self.stack.push(Frame::ActionPhase);
+        while let Some(k) = self.players[p as usize].durations.pop() {
+            self.stack.push(Frame::Duration(k));
+        }
     }
 
     fn zones(&self) -> impl Iterator<Item = &Vec<Card>> {
@@ -496,6 +529,9 @@ impl Game {
             for c in zone {
                 counts[c.kind() as usize] += 1;
             }
+        }
+        for pl in &self.players {
+            assert!(pl.staying.iter().all(|c| pl.play.contains(c)), "staying card not in play");
         }
         for (k, def) in CARDS.iter().enumerate() {
             assert_eq!(counts[k], total_of(k as Kind), "card count of {} changed", def.name);
@@ -532,5 +568,48 @@ impl Game {
             return Some(if ta < tb { 0 } else { 1 });
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn give(g: &mut Game, p: usize, k: Kind) {
+        g.supply[k as usize] -= 1;
+        let c = g.new_card(k);
+        g.players[p].hand.push(c);
+        let f = g.stack.pop().unwrap();
+        g.decision = None;
+        g.run(f);
+    }
+
+    fn end_turn(g: &mut Game) {
+        g.step(Action::End);
+        g.step(Action::End);
+    }
+
+    fn kinds(zone: &[Card]) -> Vec<Kind> {
+        let mut v: Vec<Kind> = zone.iter().map(|c| c.kind()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn throne_room_caravan_stays_and_draws_twice() {
+        let mut g = Game::new(7, true);
+        give(&mut g, 0, THRONE_ROOM);
+        give(&mut g, 0, CARAVAN);
+        g.step(Action::Play(THRONE_ROOM));
+        g.step(Action::Pick(CARAVAN));
+        assert_eq!(g.players[0].hand.len(), 7);
+        assert_eq!(g.turn.actions, 2);
+        end_turn(&mut g);
+        assert_eq!(kinds(&g.players[0].play), vec![THRONE_ROOM, CARAVAN]);
+        end_turn(&mut g);
+        assert_eq!(g.turn.player, 0);
+        assert_eq!(g.players[0].hand.len(), 7);
+        end_turn(&mut g);
+        assert!(g.players[0].play.is_empty());
     }
 }
