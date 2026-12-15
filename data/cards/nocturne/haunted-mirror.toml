@@ -1,0 +1,17 @@
+id = "Haunted Mirror"
+expansion = "nocturne"
+kind = "non_supply"
+types = ["Treasure", "Heirloom"]
+
+[cost]
+coins = 0
+
+[pile]
+group = "Cemetery - Haunted Mirror"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Haunted Mirror"
+cardset_tags = ["nocturne"]

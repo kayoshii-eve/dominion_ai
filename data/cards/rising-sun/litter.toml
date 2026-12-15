@@ -1,0 +1,14 @@
+id = "Litter"
+expansion = "rising-sun"
+kind = "kingdom"
+kingdom_pile = "Litter"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Litter"
+cardset_tags = ["risingSun"]

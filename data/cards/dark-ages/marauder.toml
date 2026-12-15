@@ -1,0 +1,14 @@
+id = "Marauder"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Marauder"
+types = ["Action", "Attack", "Looter"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Marauder"
+cardset_tags = ["darkAges"]

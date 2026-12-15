@@ -1,0 +1,17 @@
+id = "Curse"
+expansion = "dominion"
+kind = "basic_supply"
+types = ["Curse"]
+
+[cost]
+coins = 0
+
+[pile]
+randomizer = false
+count = 30
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Curse"
+cardset_tags = ["base", "dominion1stEdition", "dominion2ndEdition", "intrigue1stEdition"]

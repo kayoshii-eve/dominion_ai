@@ -1,0 +1,14 @@
+id = "Investment"
+expansion = "prosperity"
+kind = "kingdom"
+kingdom_pile = "Investment"
+types = ["Treasure"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Investment"
+cardset_tags = ["prosperity2ndEdition", "prosperity2ndEditionUpgrade"]

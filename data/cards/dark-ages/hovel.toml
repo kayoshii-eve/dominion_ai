@@ -1,0 +1,18 @@
+id = "Hovel"
+expansion = "dark-ages"
+kind = "non_supply"
+types = ["Reaction", "Shelter"]
+
+[cost]
+coins = 1
+
+[pile]
+group = "Shelters"
+group_top = true
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Hovel"
+cardset_tags = ["darkAges"]

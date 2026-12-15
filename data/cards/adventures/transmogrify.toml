@@ -1,0 +1,14 @@
+id = "Transmogrify"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Transmogrify"
+types = ["Action", "Reserve"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Transmogrify"
+cardset_tags = ["adventures"]

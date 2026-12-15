@@ -1,0 +1,14 @@
+id = "Black Market"
+expansion = "promo"
+kind = "kingdom"
+kingdom_pile = "Black Market"
+types = ["Action"]
+
+[cost]
+coins = 3
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Black Market"
+cardset_tags = ["promo", "promo-bigbox2-de"]

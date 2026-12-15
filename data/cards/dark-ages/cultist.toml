@@ -1,0 +1,14 @@
+id = "Cultist"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Cultist"
+types = ["Action", "Attack", "Looter"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Cultist"
+cardset_tags = ["darkAges"]

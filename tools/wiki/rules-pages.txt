@@ -1,0 +1,250 @@
+# Titles of rule and mechanic pages on the Dominion Strategy Wiki, one per line.
+# These titles come from the author's memory of the wiki. They were not checked against the
+# wiki, which cannot be read by script (docs/adr/0007). A wrong title is harmless because
+# Special:Export skips pages that do not exist, and tools/wiki/check_export.py lists them.
+# Lines that start with # and blank lines are dropped when the list is copied.
+
+# Expansions and editions
+Base
+Dominion (Base Set)
+Intrigue
+Seaside
+Alchemy
+Prosperity
+Cornucopia
+Hinterlands
+Dark Ages
+Guilds
+Cornucopia & Guilds
+Adventures
+Empires
+Nocturne
+Renaissance
+Menagerie
+Allies
+Plunder
+Rising Sun
+Promo
+Expansion
+2nd Edition
+Update pack
+Errata
+Dominion Strategy Wiki
+Glossary
+
+# Turn structure and phases
+Turn
+Phase
+Action phase
+Buy phase
+Night phase
+Clean-up
+Cleanup
+Clean-up phase
+Start of turn
+Extra turn
+Turn order
+Take another turn
+Simultaneous effects
+Timing
+Setup
+Starting Hand
+Starting Deck
+Game end
+Ending the game
+Three-pile ending
+Tie-breaker
+
+# Piles and the supply
+Supply
+Supply pile
+Empty pile
+Kingdom
+Kingdom card
+Basic cards
+Basic Supply
+Non-Supply cards
+Non-Supply pile
+Split pile
+Mixed pile
+Pile
+Randomizer
+Bane
+Black Market deck
+Trash
+Trash pile
+Discard pile
+Draw pile
+Deck
+Hand
+In play
+Play area
+Set aside
+Aside
+Island mat
+Native Village mat
+Tavern mat
+Exile mat
+Mat
+
+# Verbs and card movement
+Gain
+Buy
+Play
+Discard
+Draw
+Reveal
+Look at
+Topdeck
+Shuffle
+Return
+Pass
+Receive
+Name
+Setup effects
+Cost
+Cost reduction
+Overpay
+Trashing
+Gaining
+Playing cards
+
+# Resources and tokens
+Action
+Actions
+Buy
+Coin
+Coins
+Coffers
+Villagers
+Potion
+Debt
+Debt token
+Favor
+Favors
+Victory point
+Victory point token
+Victory token
+Coin token
+Sun token
+Token
+Pirate Ship token
+Trade Route token
+Embargo token
+Journey token
+Minus Card token
+Minus Coin token
+Trashing token
+Estate token
+Project cube
+Cube
+Mat
+
+# Card types
+Action card
+Attack
+Reaction
+Treasure
+Victory
+Curse
+Duration
+Command
+Looter
+Knight
+Ruins
+Shelter
+Reserve
+Traveller
+Gathering
+Castle
+Prize
+Reward
+Night
+Heirloom
+Fate
+Doom
+Spirit
+Zombie
+Artifact
+Boon
+Hex
+State
+Augur
+Clash
+Fort
+Odyssey
+Townsfolk
+Wizard
+Liaison
+Loot
+Omen
+Shadow
+Card type
+Types
+
+# Landscapes and other components
+Landscape
+Event
+Landmark
+Project
+Way
+Ally
+Trait
+Prophecy
+Rising Sun prophecy
+Boons and Hexes
+Artifacts
+Split Piles
+Knights
+Castles
+Ruins
+Shelters
+Prizes
+Rewards
+Loot
+Spoils
+Madman
+Mercenary
+Horse
+Wish
+Imp
+Ghost
+Will-o'-Wisp
+
+# Rules concepts
+Reaction timing
+Attacks and Reactions
+Immunity
+Moat
+Duration effects
+Duration card
+When you gain
+When you trash
+When you discard
+While-gained
+At the start of your turn
+Start of Clean-up
+Follow-up
+Choices
+Optional
+Rules
+Rulebook
+FAQ
+Card interactions
+Interactions
+Throne Room variants
+Command cards
+Exile
+Overpay
+Ruling
+Official rulings
+Donald X. Vaccarino
+Terminology
+Types of cards
+Setup
+Shuffling
+Reshuffle
+Win conditions
+Winning the game
+Scoring
+Points

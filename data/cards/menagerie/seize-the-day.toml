@@ -1,0 +1,13 @@
+id = "Seize the Day"
+expansion = "menagerie"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Seize the Day"
+cardset_tags = ["menagerie"]

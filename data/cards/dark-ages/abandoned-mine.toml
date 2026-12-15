@@ -1,0 +1,18 @@
+id = "Abandoned Mine"
+expansion = "dark-ages"
+kind = "special_supply"
+types = ["Action", "Ruins"]
+assumed = true
+
+[cost]
+coins = 0
+
+[pile]
+group = "Ruins"
+
+[source]
+origin = "supplement"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Ruins"
+header = "Ruins"
+en_us_name_found = true

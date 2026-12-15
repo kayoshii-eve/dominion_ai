@@ -1,0 +1,14 @@
+id = "Guardian"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Guardian"
+types = ["Night", "Duration"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Guardian"
+cardset_tags = ["nocturne"]

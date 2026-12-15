@@ -1,0 +1,14 @@
+id = "Market Square"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Market Square"
+types = ["Action", "Reaction"]
+
+[cost]
+coins = 3
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Market Square"
+cardset_tags = ["darkAges"]

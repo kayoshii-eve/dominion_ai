@@ -1,0 +1,17 @@
+id = "Necropolis"
+expansion = "dark-ages"
+kind = "non_supply"
+types = ["Action", "Shelter"]
+
+[cost]
+coins = 1
+
+[pile]
+group = "Shelters"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Necropolis"
+cardset_tags = ["darkAges"]

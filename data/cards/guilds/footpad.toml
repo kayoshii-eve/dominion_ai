@@ -1,0 +1,14 @@
+id = "Footpad"
+expansion = "guilds"
+kind = "kingdom"
+kingdom_pile = "Footpad"
+types = ["Action", "Attack"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Footpad"
+cardset_tags = ["cornucopiaAndGuilds2ndEdition", "guilds2ndEditionUpgrade"]

@@ -1,0 +1,14 @@
+id = "Crystal Ball"
+expansion = "prosperity"
+kind = "kingdom"
+kingdom_pile = "Crystal Ball"
+types = ["Treasure"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Crystal Ball"
+cardset_tags = ["prosperity2ndEdition", "prosperity2ndEditionUpgrade"]

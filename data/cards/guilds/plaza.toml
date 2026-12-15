@@ -1,0 +1,14 @@
+id = "Plaza"
+expansion = "guilds"
+kind = "kingdom"
+kingdom_pile = "Plaza"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Plaza"
+cardset_tags = ["guilds1stEdition", "cornucopiaAndGuilds2ndEdition", "guilds-bigbox2-de"]

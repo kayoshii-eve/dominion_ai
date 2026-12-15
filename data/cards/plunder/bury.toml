@@ -1,0 +1,13 @@
+id = "Bury"
+expansion = "plunder"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 1
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Bury"
+cardset_tags = ["plunder"]

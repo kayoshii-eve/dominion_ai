@@ -1,0 +1,13 @@
+id = "Ride"
+expansion = "menagerie"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Ride"
+cardset_tags = ["menagerie"]

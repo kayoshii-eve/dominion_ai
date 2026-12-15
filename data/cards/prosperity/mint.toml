@@ -1,0 +1,14 @@
+id = "Mint"
+expansion = "prosperity"
+kind = "kingdom"
+kingdom_pile = "Mint"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Mint"
+cardset_tags = ["prosperity1stEdition", "prosperity2ndEdition"]

@@ -1,0 +1,19 @@
+id = "Conjurer"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Wizards"
+types = ["Action", "Duration", "Wizard"]
+
+[cost]
+coins = 4
+
+[pile]
+group = "Wizards"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Conjurer"
+cardset_tags = ["allies"]

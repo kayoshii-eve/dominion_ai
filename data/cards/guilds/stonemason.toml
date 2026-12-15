@@ -1,0 +1,15 @@
+id = "Stonemason"
+expansion = "guilds"
+kind = "kingdom"
+kingdom_pile = "Stonemason"
+types = ["Action"]
+
+[cost]
+coins = 2
+suffix = "+"
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Stonemason"
+cardset_tags = ["guilds1stEdition", "cornucopiaAndGuilds2ndEdition", "guilds-bigbox2-de"]

@@ -1,0 +1,14 @@
+id = "Outpost"
+expansion = "seaside"
+kind = "kingdom"
+kingdom_pile = "Outpost"
+types = ["Action", "Duration"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Outpost"
+cardset_tags = ["seaside1stEdition", "seaside2ndEdition"]

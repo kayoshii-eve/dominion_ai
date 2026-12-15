@@ -1,0 +1,14 @@
+id = "Search"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Search"
+types = ["Action", "Duration"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Search"
+cardset_tags = ["plunder"]

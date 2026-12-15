@@ -1,0 +1,20 @@
+id = "Fortune"
+expansion = "empires"
+kind = "kingdom"
+kingdom_pile = "Gladiator - Fortune"
+types = ["Treasure"]
+
+[cost]
+coins = 8
+debt = 8
+
+[pile]
+group = "Gladiator - Fortune"
+randomizer = false
+count = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Fortune"
+cardset_tags = ["empires"]

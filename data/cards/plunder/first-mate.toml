@@ -1,0 +1,14 @@
+id = "First Mate"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "First Mate"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "First Mate"
+cardset_tags = ["plunder"]

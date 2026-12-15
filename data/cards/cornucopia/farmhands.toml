@@ -1,0 +1,14 @@
+id = "Farmhands"
+expansion = "cornucopia"
+kind = "kingdom"
+kingdom_pile = "Farmhands"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Farmhands"
+cardset_tags = ["cornucopiaAndGuilds2ndEdition", "cornucopia2ndEditionUpgrade"]

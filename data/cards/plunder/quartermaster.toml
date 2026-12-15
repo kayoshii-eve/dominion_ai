@@ -1,0 +1,14 @@
+id = "Quartermaster"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Quartermaster"
+types = ["Action", "Duration"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Quartermaster"
+cardset_tags = ["plunder"]

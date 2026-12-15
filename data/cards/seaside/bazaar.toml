@@ -1,0 +1,14 @@
+id = "Bazaar"
+expansion = "seaside"
+kind = "kingdom"
+kingdom_pile = "Bazaar"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Bazaar"
+cardset_tags = ["seaside1stEdition", "seaside2ndEdition"]

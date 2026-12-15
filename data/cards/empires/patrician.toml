@@ -1,0 +1,19 @@
+id = "Patrician"
+expansion = "empires"
+kind = "kingdom"
+kingdom_pile = "Patrician - Emporium"
+types = ["Action"]
+
+[cost]
+coins = 2
+
+[pile]
+group = "Patrician - Emporium"
+randomizer = false
+count = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Patrician"
+cardset_tags = ["empires"]

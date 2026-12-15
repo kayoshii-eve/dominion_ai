@@ -1,0 +1,19 @@
+id = "Elder"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Townsfolk"
+types = ["Action", "Townsfolk"]
+
+[cost]
+coins = 5
+
+[pile]
+group = "Townsfolk"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Elder"
+cardset_tags = ["allies"]

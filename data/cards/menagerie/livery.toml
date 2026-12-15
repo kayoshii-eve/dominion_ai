@@ -1,0 +1,14 @@
+id = "Livery"
+expansion = "menagerie"
+kind = "kingdom"
+kingdom_pile = "Livery"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Livery"
+cardset_tags = ["menagerie"]

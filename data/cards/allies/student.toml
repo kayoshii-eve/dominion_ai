@@ -1,0 +1,19 @@
+id = "Student"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Wizards"
+types = ["Action", "Wizard"]
+
+[cost]
+coins = 3
+
+[pile]
+group = "Wizards"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Student"
+cardset_tags = ["allies"]

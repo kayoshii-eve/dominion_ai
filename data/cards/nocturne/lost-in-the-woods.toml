@@ -1,0 +1,10 @@
+id = "Lost in the Woods"
+expansion = "nocturne"
+kind = "component"
+types = ["State"]
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Lost in the Woods"
+cardset_tags = ["nocturne"]

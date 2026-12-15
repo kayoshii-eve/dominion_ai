@@ -1,0 +1,18 @@
+id = "Endless Chalice"
+expansion = "plunder"
+kind = "non_supply"
+types = ["Treasure", "Duration", "Loot"]
+assumed = true
+
+[cost]
+coins = 7
+
+[pile]
+group = "Loot"
+
+[source]
+origin = "supplement"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Loot"
+header = "Loot"
+en_us_name_found = true

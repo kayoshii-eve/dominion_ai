@@ -1,0 +1,17 @@
+id = "Goat"
+expansion = "nocturne"
+kind = "non_supply"
+types = ["Treasure", "Heirloom"]
+
+[cost]
+coins = 2
+
+[pile]
+group = "Pixie - Goat"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Goat"
+cardset_tags = ["nocturne"]

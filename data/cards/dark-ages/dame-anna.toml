@@ -1,0 +1,19 @@
+id = "Dame Anna"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Knights"
+types = ["Action", "Attack", "Knight"]
+assumed = true
+
+[cost]
+coins = 5
+
+[pile]
+group = "Knights"
+
+[source]
+origin = "supplement"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Knights"
+header = "Knights"
+en_us_name_found = false
