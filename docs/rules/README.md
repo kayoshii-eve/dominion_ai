@@ -9,6 +9,8 @@
 1. Dominion Strategy Wiki のカードのページと裁定、公式ルールブック、作者 Donald X. が公開した裁定を使う。
 2. それで決まらない時や、出典同士が食い違う時は、[open-questions.md](open-questions.md) に書いてユーザーに聞く。
 
+実際の主な出典は公式ルールブックで、Wiki は質問に答える時にユーザーが1ページずつ読む（[ADR 0009](../adr/0009-rulebooks-as-main-rule-source.md)）。
+
 dominion.games の挙動は、ルールの拠り所にしない（[ADR 0005](../adr/0005-rules-authority.md)）。
 
 ## 未決の質問の流れ
