@@ -1,0 +1,354 @@
+# Cards that dominiontabs does not list individually. Its card_db holds one sheet entry per
+# pile (Knights, Castles, Ruins, Loot) and no entry for the cards inside.
+#
+# Every value below comes from the author's memory, not from a source file, so each generated
+# card carries `assumed = true`. Verify the names, costs and types against the wiki export
+# (tools/wiki/check_export.py) and correct this file. The importer refuses to run once
+# dominiontabs gains one of these ids, so the entry is removed here instead of shadowing it.
+#
+# header   the dominiontabs sheet entry that stands for the pile
+# group    pile group recorded in [pile].group
+# kind     card kind; kingdom for the Knights and Castles piles, special_supply for Ruins,
+#          non_supply for Loot
+
+[[card]]
+id = "Dame Anna"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Dame Josephine"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Victory", "Knight"]
+
+[[card]]
+id = "Dame Molly"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Dame Natalie"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Dame Sylvia"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Sir Bailey"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Sir Destry"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Sir Martin"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 4
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Sir Michael"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Sir Vander"
+header = "Knights"
+expansion = "dark-ages"
+kind = "kingdom"
+group = "Knights"
+cost = 5
+types = ["Action", "Attack", "Knight"]
+
+[[card]]
+id = "Humble Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 3
+types = ["Treasure", "Victory", "Castle"]
+
+[[card]]
+id = "Crumbling Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 4
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Small Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 5
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Haunted Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 6
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Opulent Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 7
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Sprawling Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 8
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Grand Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 9
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "King's Castle"
+header = "Castles"
+expansion = "empires"
+kind = "kingdom"
+group = "Castles"
+cost = 10
+types = ["Victory", "Castle"]
+
+[[card]]
+id = "Abandoned Mine"
+header = "Ruins"
+expansion = "dark-ages"
+kind = "special_supply"
+group = "Ruins"
+cost = 0
+types = ["Action", "Ruins"]
+
+[[card]]
+id = "Ruined Library"
+header = "Ruins"
+expansion = "dark-ages"
+kind = "special_supply"
+group = "Ruins"
+cost = 0
+types = ["Action", "Ruins"]
+
+[[card]]
+id = "Ruined Market"
+header = "Ruins"
+expansion = "dark-ages"
+kind = "special_supply"
+group = "Ruins"
+cost = 0
+types = ["Action", "Ruins"]
+
+[[card]]
+id = "Ruined Village"
+header = "Ruins"
+expansion = "dark-ages"
+kind = "special_supply"
+group = "Ruins"
+cost = 0
+types = ["Action", "Ruins"]
+
+[[card]]
+id = "Survivors"
+header = "Ruins"
+expansion = "dark-ages"
+kind = "special_supply"
+group = "Ruins"
+cost = 0
+types = ["Action", "Ruins"]
+
+[[card]]
+id = "Amphora"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Action", "Duration", "Loot"]
+
+[[card]]
+id = "Doubloons"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Endless Chalice"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Duration", "Loot"]
+
+[[card]]
+id = "Figurehead"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Action", "Duration", "Loot"]
+
+[[card]]
+id = "Hammer"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Insignia"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Jewels"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Duration", "Loot"]
+
+[[card]]
+id = "Orb"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Action", "Attack", "Loot"]
+
+[[card]]
+id = "Prize Goat"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Puzzle Box"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Sextant"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Duration", "Loot"]
+
+[[card]]
+id = "Shield"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Reaction", "Loot"]
+
+[[card]]
+id = "Spell Scroll"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Action", "Loot"]
+
+[[card]]
+id = "Staff"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Loot"]
+
+[[card]]
+id = "Sword"
+header = "Loot"
+expansion = "plunder"
+kind = "non_supply"
+group = "Loot"
+cost = 7
+types = ["Treasure", "Attack", "Loot"]
