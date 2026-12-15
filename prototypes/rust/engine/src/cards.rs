@@ -1,0 +1,49 @@
+pub type Kind = u8;
+
+pub const MAX_KINDS: usize = 32;
+
+pub const ACTION: u8 = 1;
+pub const TREASURE: u8 = 2;
+pub const VICTORY: u8 = 4;
+pub const CURSE_TYPE: u8 = 8;
+
+pub struct CardDef {
+    pub name: &'static str,
+    pub cost: u8,
+    pub potion_cost: bool,
+    pub types: u8,
+    pub coins: u8,
+    pub potions: u8,
+    pub vp: i8,
+    pub pile: u8,
+}
+
+const fn card(name: &'static str, cost: u8, types: u8, pile: u8) -> CardDef {
+    CardDef { name, cost, potion_cost: false, types, coins: 0, potions: 0, vp: 0, pile }
+}
+
+pub const COPPER: Kind = 0;
+pub const SILVER: Kind = 1;
+pub const GOLD: Kind = 2;
+pub const POTION: Kind = 3;
+pub const ESTATE: Kind = 4;
+pub const DUCHY: Kind = 5;
+pub const PROVINCE: Kind = 6;
+pub const CURSE: Kind = 7;
+
+pub static CARDS: &[CardDef] = &[
+    CardDef { coins: 1, ..card("Copper", 0, TREASURE, 46) },
+    CardDef { coins: 2, ..card("Silver", 3, TREASURE, 40) },
+    CardDef { coins: 3, ..card("Gold", 6, TREASURE, 30) },
+    CardDef { potions: 1, ..card("Potion", 4, TREASURE, 16) },
+    CardDef { vp: 1, ..card("Estate", 2, VICTORY, 8) },
+    CardDef { vp: 3, ..card("Duchy", 5, VICTORY, 8) },
+    CardDef { vp: 6, ..card("Province", 8, VICTORY, 8) },
+    CardDef { vp: -1, ..card("Curse", 0, CURSE_TYPE, 10) },
+];
+
+pub const STARTING: [(Kind, u8); 2] = [(COPPER, 7), (ESTATE, 3)];
+
+pub fn is(kind: Kind, types: u8) -> bool {
+    CARDS[kind as usize].types & types != 0
+}

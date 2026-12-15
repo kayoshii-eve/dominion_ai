@@ -1,0 +1,404 @@
+use crate::cards::*;
+use crate::rng::Rng;
+
+pub const PLAYERS: usize = 2;
+pub const TURN_CAP: u16 = 500;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct Card(u16);
+
+impl Card {
+    fn new(kind: Kind, serial: u8) -> Card {
+        Card((kind as u16) << 8 | serial as u16)
+    }
+
+    pub fn kind(self) -> Kind {
+        (self.0 >> 8) as Kind
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    End,
+    Play(Kind),
+    Buy(Kind),
+    Pick(Kind),
+    Decline,
+    Reveal,
+}
+
+impl Action {
+    pub fn code(self) -> u16 {
+        match self {
+            Action::End => 0,
+            Action::Play(k) => 0x100 | k as u16,
+            Action::Buy(k) => 0x200 | k as u16,
+            Action::Pick(k) => 0x300 | k as u16,
+            Action::Decline => 0x400,
+            Action::Reveal => 0x500,
+        }
+    }
+
+    pub fn from_code(code: u16) -> Option<Action> {
+        let k = (code & 0xff) as Kind;
+        Some(match code >> 8 {
+            0 => Action::End,
+            1 => Action::Play(k),
+            2 => Action::Buy(k),
+            3 => Action::Pick(k),
+            4 => Action::Decline,
+            5 => Action::Reveal,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DecisionKind {
+    ActionPhase,
+    BuyPhase,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Decision {
+    pub player: u8,
+    pub subject: u8,
+    pub kind: DecisionKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Frame {
+    ActionPhase,
+    BuyPhase,
+    Cleanup,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Player {
+    pub deck: Vec<Card>,
+    pub hand: Vec<Card>,
+    pub discard: Vec<Card>,
+    pub play: Vec<Card>,
+    pub normal_turns: u16,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Turn {
+    pub player: u8,
+    pub actions: u8,
+    pub buys: u8,
+    pub coins: u16,
+    pub potions: u8,
+    pub bought: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Running,
+    Finished,
+    Capped,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Game {
+    pub players: [Player; PLAYERS],
+    pub supply: [u8; MAX_KINDS],
+    next_serial: [u8; MAX_KINDS],
+    pub trash: Vec<Card>,
+    pub turn: Turn,
+    next_normal: u8,
+    pub total_normal_turns: u16,
+    stack: Vec<Frame>,
+    decision: Option<Decision>,
+    legal: Vec<Action>,
+    rng: Rng,
+    pub outcome: Outcome,
+    pub checks: bool,
+}
+
+fn total_of(kind: Kind) -> u32 {
+    let start: u32 = STARTING.iter().filter(|s| s.0 == kind).map(|s| s.1 as u32).sum();
+    CARDS[kind as usize].pile as u32 + start * PLAYERS as u32
+}
+
+fn bits(mut mask: u32) -> impl Iterator<Item = Kind> {
+    std::iter::from_fn(move || {
+        if mask == 0 {
+            return None;
+        }
+        let k = mask.trailing_zeros() as Kind;
+        mask &= mask - 1;
+        Some(k)
+    })
+}
+
+impl Game {
+    pub fn new(seed: u64, checks: bool) -> Game {
+        let mut g = Game {
+            players: Default::default(),
+            supply: [0; MAX_KINDS],
+            next_serial: [0; MAX_KINDS],
+            trash: Vec::new(),
+            turn: Turn::default(),
+            next_normal: 0,
+            total_normal_turns: 0,
+            stack: Vec::with_capacity(16),
+            decision: None,
+            legal: Vec::with_capacity(32),
+            rng: Rng::new(seed),
+            outcome: Outcome::Running,
+            checks,
+        };
+        for (k, def) in CARDS.iter().enumerate() {
+            g.supply[k] = def.pile;
+        }
+        for p in 0..PLAYERS {
+            for &(kind, n) in STARTING.iter() {
+                for _ in 0..n {
+                    let c = g.new_card(kind);
+                    g.players[p].deck.push(c);
+                }
+            }
+            g.rng.shuffle(&mut g.players[p].deck);
+            g.draw(p, 5);
+        }
+        g.next_turn();
+        g.advance();
+        g
+    }
+
+    pub fn decision(&self) -> Option<Decision> {
+        self.decision
+    }
+
+    pub fn legal(&self) -> &[Action] {
+        &self.legal
+    }
+
+    pub fn step(&mut self, a: Action) {
+        let d = self.decision.take().expect("step after game over");
+        assert!(self.legal.contains(&a), "illegal action {a:?} for {d:?}");
+        let f = self.stack.pop().expect("decision without frame");
+        self.answer(f, d, a);
+        self.advance();
+    }
+
+    fn advance(&mut self) {
+        while self.decision.is_none() {
+            let Some(f) = self.stack.pop() else { return };
+            self.run(f);
+            if self.checks {
+                self.check_invariants();
+            }
+        }
+    }
+
+    fn run(&mut self, f: Frame) {
+        let p = self.turn.player as usize;
+        match f {
+            Frame::ActionPhase => self.ask(f, p, DecisionKind::ActionPhase),
+            Frame::BuyPhase => self.ask(f, p, DecisionKind::BuyPhase),
+            Frame::Cleanup => self.cleanup(),
+        }
+    }
+
+    fn answer(&mut self, f: Frame, d: Decision, a: Action) {
+        let p = self.turn.player as usize;
+        match (f, a) {
+            (Frame::ActionPhase | Frame::BuyPhase, Action::End) => {}
+            (Frame::BuyPhase, Action::Play(k)) => {
+                let c = self.take_from_hand(p, k);
+                self.players[p].play.push(c);
+                let def = &CARDS[k as usize];
+                self.turn.coins += def.coins as u16;
+                self.turn.potions += def.potions;
+                self.stack.push(f);
+            }
+            (Frame::BuyPhase, Action::Buy(k)) => {
+                let def = &CARDS[k as usize];
+                self.turn.coins -= def.cost as u16;
+                self.turn.potions -= def.potion_cost as u8;
+                self.turn.buys -= 1;
+                self.turn.bought = true;
+                self.gain(p, k);
+                self.stack.push(f);
+            }
+            _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
+        }
+    }
+
+    fn ask(&mut self, f: Frame, subject: usize, kind: DecisionKind) {
+        self.legal.clear();
+        match kind {
+            DecisionKind::ActionPhase => {
+                if self.turn.actions > 0 {
+                    for k in bits(self.hand_kinds(subject, ACTION)) {
+                        self.legal.push(Action::Play(k));
+                    }
+                }
+                self.legal.push(Action::End);
+            }
+            DecisionKind::BuyPhase => {
+                if !self.turn.bought {
+                    for k in bits(self.hand_kinds(subject, TREASURE)) {
+                        self.legal.push(Action::Play(k));
+                    }
+                }
+                if self.turn.buys > 0 {
+                    for (k, def) in CARDS.iter().enumerate() {
+                        if self.supply[k] > 0
+                            && def.cost as u16 <= self.turn.coins
+                            && (def.potion_cost as u8) <= self.turn.potions
+                        {
+                            self.legal.push(Action::Buy(k as Kind));
+                        }
+                    }
+                }
+                self.legal.push(Action::End);
+            }
+        }
+        if self.legal.is_empty() {
+            return;
+        }
+        self.stack.push(f);
+        self.decision = Some(Decision { player: subject as u8, subject: subject as u8, kind });
+    }
+
+    fn hand_kinds(&self, p: usize, types: u8) -> u32 {
+        let mut mask = 0u32;
+        for c in &self.players[p].hand {
+            if is(c.kind(), types) {
+                mask |= 1 << c.kind();
+            }
+        }
+        mask
+    }
+
+    fn new_card(&mut self, kind: Kind) -> Card {
+        let serial = self.next_serial[kind as usize];
+        self.next_serial[kind as usize] += 1;
+        Card::new(kind, serial)
+    }
+
+    fn take_from_hand(&mut self, p: usize, kind: Kind) -> Card {
+        let hand = &mut self.players[p].hand;
+        let i = hand.iter().position(|c| c.kind() == kind).expect("card not in hand");
+        hand.swap_remove(i)
+    }
+
+    fn gain(&mut self, p: usize, kind: Kind) {
+        if self.supply[kind as usize] == 0 {
+            return;
+        }
+        self.supply[kind as usize] -= 1;
+        let c = self.new_card(kind);
+        self.players[p].discard.push(c);
+    }
+
+    fn draw(&mut self, p: usize, n: usize) {
+        for _ in 0..n {
+            if self.players[p].deck.is_empty() {
+                if self.players[p].discard.is_empty() {
+                    return;
+                }
+                let pl = &mut self.players[p];
+                std::mem::swap(&mut pl.deck, &mut pl.discard);
+                self.rng.shuffle(&mut self.players[p].deck);
+            }
+            let c = self.players[p].deck.pop().unwrap();
+            self.players[p].hand.push(c);
+        }
+    }
+
+    fn cleanup(&mut self) {
+        let p = self.turn.player as usize;
+        let pl = &mut self.players[p];
+        pl.discard.append(&mut pl.hand);
+        pl.discard.append(&mut pl.play);
+        self.draw(p, 5);
+        self.next_turn();
+    }
+
+    fn game_over(&self) -> bool {
+        let empty = (0..CARDS.len()).filter(|&k| self.supply[k] == 0).count();
+        self.supply[PROVINCE as usize] == 0 || empty >= 3
+    }
+
+    fn next_turn(&mut self) {
+        if self.game_over() {
+            self.outcome = Outcome::Finished;
+            return;
+        }
+        if self.total_normal_turns >= TURN_CAP {
+            self.outcome = Outcome::Capped;
+            return;
+        }
+        let p = self.next_normal;
+        self.next_normal = (p + 1) % PLAYERS as u8;
+        self.players[p as usize].normal_turns += 1;
+        self.total_normal_turns += 1;
+        self.begin_turn(p);
+    }
+
+    fn begin_turn(&mut self, p: u8) {
+        self.turn = Turn { player: p, actions: 1, buys: 1, ..Turn::default() };
+        self.stack.push(Frame::Cleanup);
+        self.stack.push(Frame::BuyPhase);
+        self.stack.push(Frame::ActionPhase);
+    }
+
+    fn zones(&self) -> impl Iterator<Item = &Vec<Card>> {
+        self.players
+            .iter()
+            .flat_map(|pl| [&pl.deck, &pl.hand, &pl.discard, &pl.play])
+            .chain(std::iter::once(&self.trash))
+    }
+
+    pub fn check_invariants(&self) {
+        let mut counts = [0u32; MAX_KINDS];
+        for (k, def) in CARDS.iter().enumerate() {
+            assert!(self.supply[k] <= def.pile, "supply of {} above pile size", def.name);
+            counts[k] += self.supply[k] as u32;
+        }
+        for zone in self.zones() {
+            for c in zone {
+                counts[c.kind() as usize] += 1;
+            }
+        }
+        for (k, def) in CARDS.iter().enumerate() {
+            assert_eq!(counts[k], total_of(k as Kind), "card count of {} changed", def.name);
+        }
+    }
+
+    pub fn fingerprint(&self) -> u64 {
+        let mut h = self.turn.coins as u64 ^ (self.stack.len() as u64) << 16;
+        for zone in self.zones() {
+            h = h.wrapping_mul(31).wrapping_add(zone.len() as u64);
+            if let Some(c) = zone.first() {
+                h ^= c.0 as u64;
+            }
+        }
+        h
+    }
+
+    pub fn vp(&self, p: usize) -> i32 {
+        let pl = &self.players[p];
+        [&pl.deck, &pl.hand, &pl.discard, &pl.play]
+            .iter()
+            .flat_map(|z| z.iter())
+            .map(|c| CARDS[c.kind() as usize].vp as i32)
+            .sum()
+    }
+
+    pub fn winner(&self) -> Option<usize> {
+        let (a, b) = (self.vp(0), self.vp(1));
+        if a != b {
+            return Some(if a > b { 0 } else { 1 });
+        }
+        let (ta, tb) = (self.players[0].normal_turns, self.players[1].normal_turns);
+        if ta != tb {
+            return Some(if ta < tb { 0 } else { 1 });
+        }
+        None
+    }
+}
