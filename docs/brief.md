@@ -5,7 +5,6 @@
 - 決定の理由: [docs/adr/](adr/)
 - 調査で分かった事実と出典: [docs/research/](research/)
 - 用語: [GLOSSARY.md](../GLOSSARY.md)
-- ユーザーが最初に書いた依頼: [draft.md](../draft.md)
 
 ここに書いていないことで迷ったら、まず ADR と調査報告を読む。それでも決まらない時にユーザーに聞く。
 

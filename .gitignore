@@ -1,6 +1,9 @@
 # External sources (wiki exports, rulebook PDFs, game logs). Never commit: see docs/adr/0007.
 sources/
 
+# The user's first request note stays outside the repository
+/draft.md
+
 # Local tool state
 .serena/
 

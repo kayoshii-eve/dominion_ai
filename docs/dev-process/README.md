@@ -24,6 +24,18 @@
 - カードの文面と画像はリポジトリに入れない。載せてよいのは、名前、コスト、種別などの事実と、私たちの言葉で書いた効果の記述である（[ADR 0007](../adr/0007-external-sources-stay-local.md)、[docs/brief.md](../brief.md) の「残すもの」）。
 - ルールが公開された裁定で決まらない時は、黙って推測しない。信じる読みを選び、コードやデータの近くに仮定と明記する。そのうえで、問いを [docs/rules/open-questions.md](../rules/open-questions.md) に足す。経緯は [ADR 0005](../adr/0005-rules-authority.md) にある。
 
+## ダウンロードした資料を push しない
+
+`tools/hooks/pre-push` は、`sources/` 配下のパスか PDF（拡張子の大文字小文字を問わない）を含むコミットの push を拒否する。ルールブックの PDF、Wiki の書き出し、対戦ログはユーザーが再頒布できないためである（[ADR 0007](../adr/0007-external-sources-stay-local.md)）。CI の `00-repo-hygiene.sh` も、追跡されている PDF と `sources/` のパスを検出して落とす。
+
+clone したら、リポジトリのルートで次のコマンドを1回実行して入れる。
+
+```
+install -m 755 tools/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+```
+
+worktree は同じ `hooks/` を共有するので、1回で足りる。このリポジトリでは `git push --no-verify` と `git add -f` を使わない。フックが拒否したら、push を止めて統括に報告する。
+
 ## CI の検査を足す
 
 CI の入口は `ci/run.sh` だけである。検査を足す時は、`ci/checks/NN-名前.sh` を新しく置いて実行権限を付ける。`ci/run.sh` やワークフローは変えない。名前の付け方と前提は [ci/README.md](../../ci/README.md) に書いてある。

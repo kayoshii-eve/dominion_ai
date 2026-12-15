@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Local guard: refuse a push that would publish downloaded material.
+# Blocks any pushed commit that adds or keeps a path under sources/, or any PDF.
+# Rulebook PDFs, wiki exports, and game logs must never leave this machine (docs/adr/0007).
+set -u
+
+zero="0000000000000000000000000000000000000000"
+pattern='^sources/|\.pdf$'
+status=0
+
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+
+  in_tree="$(git ls-tree -r --name-only "$local_sha" | grep -iE "$pattern" || true)"
+
+  if [ "$remote_sha" = "$zero" ]; then
+    range_args=("$local_sha" --not --remotes)
+  else
+    range_args=("$remote_sha..$local_sha")
+  fi
+  in_history="$(git log --name-only --format= "${range_args[@]}" 2>/dev/null | grep -iE "$pattern" | sort -u || true)"
+
+  if [ -n "$in_tree" ] || [ -n "$in_history" ]; then
+    echo "pre-push: refused. These paths must not be published (docs/adr/0007):" >&2
+    printf '%s\n%s\n' "$in_tree" "$in_history" | grep -v '^$' | sort -u >&2
+    status=1
+  fi
+done
+
+exit "$status"

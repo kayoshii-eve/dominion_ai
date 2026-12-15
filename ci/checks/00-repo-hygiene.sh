@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails when sources/ is tracked, when a tracked file exceeds 1 MB, or when shellcheck finds problems.
+# Fails when sources/ or a PDF is tracked, when a tracked file exceeds 1 MB, or when shellcheck finds problems.
 set -u
 
 max_bytes=1048576
@@ -9,6 +9,13 @@ tracked_sources="$(git ls-files -- sources)"
 if [ -n "$tracked_sources" ]; then
   echo "error: files under sources/ are tracked (docs/adr/0007):"
   echo "$tracked_sources"
+  status=1
+fi
+
+tracked_pdfs="$(git ls-files | grep -iE '\.pdf$' || true)"
+if [ -n "$tracked_pdfs" ]; then
+  echo "error: PDF files are tracked (docs/adr/0007):"
+  echo "$tracked_pdfs"
   status=1
 fi
 
