@@ -253,6 +253,7 @@ impl Game {
                 self.draw(p, 1);
                 self.turn.actions += 2;
             }
+            SMITHY => self.draw(p, 3),
             _ => unreachable!("no effect for {}", CARDS[k as usize].name),
         }
     }
