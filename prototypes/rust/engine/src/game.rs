@@ -53,6 +53,16 @@ impl Action {
     }
 }
 
+pub fn describe(a: Action) -> String {
+    let name = |k: Kind| CARDS[k as usize].name;
+    match a {
+        Action::Play(k) => format!("play {}", name(k)),
+        Action::Buy(k) => format!("buy {}", name(k)),
+        Action::Pick(k) => format!("pick {}", name(k)),
+        other => format!("{other:?}"),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DecisionKind {
     ActionPhase,
@@ -71,6 +81,7 @@ enum Frame {
     ActionPhase,
     BuyPhase,
     Cleanup,
+    Play(Kind),
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -199,6 +210,7 @@ impl Game {
             Frame::ActionPhase => self.ask(f, p, DecisionKind::ActionPhase),
             Frame::BuyPhase => self.ask(f, p, DecisionKind::BuyPhase),
             Frame::Cleanup => self.cleanup(),
+            Frame::Play(k) => self.play_effect(k),
         }
     }
 
@@ -206,6 +218,13 @@ impl Game {
         let p = self.turn.player as usize;
         match (f, a) {
             (Frame::ActionPhase | Frame::BuyPhase, Action::End) => {}
+            (Frame::ActionPhase, Action::Play(k)) => {
+                let c = self.take_from_hand(p, k);
+                self.players[p].play.push(c);
+                self.turn.actions -= 1;
+                self.stack.push(f);
+                self.stack.push(Frame::Play(k));
+            }
             (Frame::BuyPhase, Action::Play(k)) => {
                 let c = self.take_from_hand(p, k);
                 self.players[p].play.push(c);
@@ -224,6 +243,17 @@ impl Game {
                 self.stack.push(f);
             }
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
+        }
+    }
+
+    fn play_effect(&mut self, k: Kind) {
+        let p = self.turn.player as usize;
+        match k {
+            VILLAGE => {
+                self.draw(p, 1);
+                self.turn.actions += 2;
+            }
+            _ => unreachable!("no effect for {}", CARDS[k as usize].name),
         }
     }
 

@@ -4,6 +4,7 @@ use std::panic::{self, AssertUnwindSafe};
 struct Check {
     replay_mismatch: bool,
     clone_mismatch: bool,
+    actions: Vec<Action>,
 }
 
 fn play_to_end(g: &mut Game, agent: &mut Rng, log: &mut Vec<Action>) {
@@ -43,7 +44,7 @@ fn check_game(gs: u64, agent: u64) -> Check {
     }
     clone_mismatch |= resumed != original;
 
-    Check { replay_mismatch: replay != original, clone_mismatch }
+    Check { replay_mismatch: replay != original, clone_mismatch, actions }
 }
 
 fn main() {
@@ -52,6 +53,7 @@ fn main() {
     let mut invariant_failures = 0u64;
     let mut replay_mismatches = 0u64;
     let mut clone_mismatches = 0u64;
+    let mut taken: std::collections::BTreeMap<String, u64> = Default::default();
     panic::set_hook(Box::new(|_| {}));
     for i in 0..games {
         let (gs, agent) = (game_seed(seed, i), agent_seed(seed, i));
@@ -59,6 +61,9 @@ fn main() {
             Ok(c) => {
                 replay_mismatches += c.replay_mismatch as u64;
                 clone_mismatches += c.clone_mismatch as u64;
+                for a in &c.actions {
+                    *taken.entry(engine::game::describe(*a)).or_default() += 1;
+                }
                 if c.replay_mismatch || c.clone_mismatch {
                     eprintln!("game {i}: replay_mismatch={} clone_mismatch={}", c.replay_mismatch, c.clone_mismatch);
                 }
@@ -76,6 +81,7 @@ fn main() {
             }
         }
     }
+    eprintln!("actions taken: {taken:?}");
     println!(
         "{{\"games\": {games}, \"invariant_failures\": {invariant_failures}, \"replay_mismatches\": {replay_mismatches}, \"clone_mismatches\": {clone_mismatches}}}"
     );
