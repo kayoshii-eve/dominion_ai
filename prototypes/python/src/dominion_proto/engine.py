@@ -190,6 +190,14 @@ OP_PLAY = op(run_play)
 OP_DRAW = op(run_draw)
 
 
+def play_village(g, p, phys, chain):
+    draw(g, p, 1)
+    g.actions += 2
+
+
+VILLAGE = card("Village", 3, ACTION, 10, play=play_village)
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
