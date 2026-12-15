@@ -204,6 +204,33 @@ def play_smithy(g, p, phys, chain):
 
 SMITHY = card("Smithy", 4, ACTION, 10, play=play_smithy)
 
+K_CELLAR = kind("cellar_discard")
+
+
+def run_cellar(g, fr):
+    return ask(g, fr, fr[1], K_CELLAR, tuple(sorted(set(g.hand[fr[1]]))) + (END,))
+
+
+def ans_cellar(g, fr, a):
+    p = fr[1]
+    if a == END:
+        draw(g, p, fr[2])
+        return
+    g.hand[p].remove(a)
+    g.discard[p].append(a)
+    g.stack.append((OP_CELLAR, p, fr[2] + 1))
+
+
+OP_CELLAR = op(run_cellar, ans_cellar)
+
+
+def play_cellar(g, p, phys, chain):
+    g.actions += 1
+    g.stack.append((OP_CELLAR, p, 0))
+
+
+CELLAR = card("Cellar", 2, ACTION, 10, play=play_cellar)
+
 
 class Game:
     __slots__ = (
