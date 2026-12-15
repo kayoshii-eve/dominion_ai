@@ -68,6 +68,8 @@ pub enum DecisionKind {
     ActionPhase,
     BuyPhase,
     CellarDiscard,
+    MoatReveal,
+    MilitiaDiscard,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +86,8 @@ enum Frame {
     Cleanup,
     Play(Kind),
     Cellar { discarded: u8 },
+    Attack { kind: Kind, next: u8, immune: u8, asking: u8 },
+    MilitiaDiscard { victim: u8 },
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -214,6 +218,24 @@ impl Game {
             Frame::Cleanup => self.cleanup(),
             Frame::Play(k) => self.play_effect(k),
             Frame::Cellar { .. } => self.ask(f, p, DecisionKind::CellarDiscard),
+            Frame::Attack { kind, next, immune, .. } => {
+                if (next as usize) < PLAYERS {
+                    let victim = (p + next as usize) % PLAYERS;
+                    let f = Frame::Attack { kind, next: next + 1, immune, asking: victim as u8 };
+                    if self.players[victim].hand.iter().any(|c| c.kind() == MOAT) {
+                        self.ask(f, victim, DecisionKind::MoatReveal);
+                    } else {
+                        self.stack.push(f);
+                    }
+                } else {
+                    self.attack_body(kind, immune);
+                }
+            }
+            Frame::MilitiaDiscard { victim } => {
+                if self.players[victim as usize].hand.len() > 3 {
+                    self.ask(f, victim as usize, DecisionKind::MilitiaDiscard);
+                }
+            }
         }
     }
 
@@ -251,6 +273,15 @@ impl Game {
                 self.stack.push(Frame::Cellar { discarded: discarded + 1 });
             }
             (Frame::Cellar { discarded }, Action::Decline) => self.draw(p, discarded as usize),
+            (Frame::Attack { kind, next, immune, asking }, Action::Reveal) => {
+                self.stack.push(Frame::Attack { kind, next, immune: immune | 1 << asking, asking });
+            }
+            (Frame::Attack { .. }, Action::Decline) => self.stack.push(f),
+            (Frame::MilitiaDiscard { victim }, Action::Pick(k)) => {
+                let c = self.take_from_hand(victim as usize, k);
+                self.players[victim as usize].discard.push(c);
+                self.stack.push(f);
+            }
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
         }
     }
@@ -264,11 +295,29 @@ impl Game {
             }
             SMITHY => self.draw(p, 3),
             MOAT => self.draw(p, 2),
+            MILITIA => self.stack.push(Frame::Attack { kind: k, next: 1, immune: 0, asking: 0 }),
             CELLAR => {
                 self.turn.actions += 1;
                 self.stack.push(Frame::Cellar { discarded: 0 });
             }
             _ => unreachable!("no effect for {}", CARDS[k as usize].name),
+        }
+    }
+
+    fn victims(&self, immune: u8) -> impl DoubleEndedIterator<Item = usize> + use<> {
+        let p = self.turn.player as usize;
+        (1..PLAYERS).map(move |i| (p + i) % PLAYERS).filter(move |v| immune & 1 << v == 0)
+    }
+
+    fn attack_body(&mut self, kind: Kind, immune: u8) {
+        match kind {
+            MILITIA => {
+                self.turn.coins += 2;
+                for v in self.victims(immune).rev() {
+                    self.stack.push(Frame::MilitiaDiscard { victim: v as u8 });
+                }
+            }
+            _ => unreachable!(),
         }
     }
 
@@ -306,6 +355,15 @@ impl Game {
                     self.legal.push(Action::Pick(k));
                 }
                 self.legal.push(Action::Decline);
+            }
+            DecisionKind::MoatReveal => {
+                self.legal.push(Action::Reveal);
+                self.legal.push(Action::Decline);
+            }
+            DecisionKind::MilitiaDiscard => {
+                for k in bits(self.hand_kinds(subject, 0xff)) {
+                    self.legal.push(Action::Pick(k));
+                }
             }
         }
         if self.legal.is_empty() {

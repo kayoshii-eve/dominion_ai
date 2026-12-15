@@ -6,6 +6,7 @@ pub const ACTION: u8 = 1;
 pub const TREASURE: u8 = 2;
 pub const VICTORY: u8 = 4;
 pub const CURSE_TYPE: u8 = 8;
+pub const ATTACK: u8 = 16;
 pub const REACTION: u8 = 32;
 
 pub struct CardDef {
@@ -35,6 +36,7 @@ pub const VILLAGE: Kind = 8;
 pub const SMITHY: Kind = 9;
 pub const CELLAR: Kind = 10;
 pub const MOAT: Kind = 11;
+pub const MILITIA: Kind = 12;
 
 pub static CARDS: &[CardDef] = &[
     CardDef { coins: 1, ..card("Copper", 0, TREASURE, 46) },
@@ -49,6 +51,7 @@ pub static CARDS: &[CardDef] = &[
     card("Smithy", 4, ACTION, 10),
     card("Cellar", 2, ACTION, 10),
     card("Moat", 2, ACTION | REACTION, 10),
+    card("Militia", 4, ACTION | ATTACK, 10),
 ];
 
 pub const STARTING: [(Kind, u8); 2] = [(COPPER, 7), (ESTATE, 3)];
