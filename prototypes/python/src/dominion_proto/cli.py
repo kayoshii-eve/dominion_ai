@@ -54,6 +54,14 @@ def play_checked(g, agent, totals, treasure_first, record=None):
     return ok
 
 
+def plain_data(snapshot):
+    try:
+        json.dumps(snapshot)
+    except TypeError:
+        return False
+    return True
+
+
 def replay(g, actions):
     try:
         for a in actions:
@@ -80,6 +88,7 @@ def selfcheck(argv=None):
         r = Game(gs)
         replay_ok = replay(r, actions[:k])
         before = r.snapshot()
+        inv_ok = plain_data(before) and inv_ok
         c1 = r.clone()
         clone_ok = c1.snapshot() == before
         clone_ok = replay(c1, actions[k:]) and c1.snapshot() == final and clone_ok
