@@ -2,7 +2,16 @@
 
 An unofficial research project to build an AI that plays Dominion at the level of top human players. The first step is a headless rules engine built for self-play and search: it pauses at every decision, clones whole game states, and exposes per-player observations.
 
-Status: planning. The plan and decisions are written in Japanese in [docs/brief.md](docs/brief.md) and [docs/adr/](docs/adr/).
+Status: M0 (setup) in progress. The plan and decisions are written in Japanese in [docs/brief.md](docs/brief.md) and [docs/adr/](docs/adr/).
+
+## Repository layout
+
+- `docs/`: the brief, decisions (`docs/adr/`), research, development process (`docs/dev-process/`), and rules rewritten in our own words (`docs/rules/`).
+- `data/cards/`: machine-readable card specifications.
+- `tools/`: developer tools.
+- `prototypes/`: throwaway language prototypes for measuring.
+- `ci/`: the CI entry point and its checks. See [ci/README.md](ci/README.md).
+- `sources/`: external material, local only and never committed ([ADR 0007](docs/adr/0007-external-sources-stay-local.md)).
 
 ## Disclaimer
 
