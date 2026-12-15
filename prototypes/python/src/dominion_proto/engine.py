@@ -238,6 +238,63 @@ def play_moat(g, p, phys, chain):
 
 MOAT = card("Moat", 2, ACTION | REACTION, 10, play=play_moat)
 
+K_MOAT = kind("moat_reveal")
+K_MILITIA = kind("militia_discard")
+ATTACK_BODY = {}
+
+
+def run_react(g, fr):
+    _, p, c, k, mask = fr
+    while k < NP:
+        t = (p + k) % NP
+        if MOAT in g.hand[t]:
+            return ask(g, (OP_REACT, p, c, k, mask), t, K_MOAT, (MOAT, END))
+        k += 1
+    ATTACK_BODY[c](g, p, mask)
+
+
+def ans_react(g, fr, a):
+    _, p, c, k, mask = fr
+    if a == MOAT:
+        mask |= 1 << ((p + k) % NP)
+    g.stack.append((OP_REACT, p, c, k + 1, mask))
+
+
+OP_REACT = op(run_react, ans_react)
+
+
+def militia_body(g, p, mask):
+    g.coins += 2
+    for k in range(NP - 1, 0, -1):
+        t = (p + k) % NP
+        if not mask >> t & 1:
+            g.stack.append((OP_MILITIA, t))
+
+
+def run_militia(g, fr):
+    hand = g.hand[fr[1]]
+    if len(hand) <= 3:
+        return False
+    return ask(g, fr, fr[1], K_MILITIA, tuple(sorted(set(hand))))
+
+
+def ans_militia(g, fr, a):
+    t = fr[1]
+    g.hand[t].remove(a)
+    g.discard[t].append(a)
+    g.stack.append(fr)
+
+
+OP_MILITIA = op(run_militia, ans_militia)
+
+
+def play_militia(g, p, phys, chain):
+    g.stack.append((OP_REACT, p, MILITIA, 1, 0))
+
+
+MILITIA = card("Militia", 4, ACTION | ATTACK, 10, play=play_militia)
+ATTACK_BODY[MILITIA] = militia_body
+
 
 class Game:
     __slots__ = (
