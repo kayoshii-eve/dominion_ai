@@ -1,7 +1,7 @@
 id = "Figurehead"
 expansion = "plunder"
 kind = "non_supply"
-types = ["Action", "Duration", "Loot"]
+types = ["Treasure", "Duration", "Loot"]
 assumed = true
 
 [cost]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -86,6 +87,15 @@ class MakePageListsTest(unittest.TestCase):
             self.assertEqual((out / "nocturne.txt").read_text(encoding="utf-8"), "Envious / Deluded\nEnvious\nDeluded\n")
             self.assertEqual((out / "rules.txt").read_text(encoding="utf-8"), "Turn\nSmithy\n")
             self.assertEqual((out / "all.txt").read_text(encoding="utf-8").splitlines(), ["Smithy", "Envious / Deluded", "Envious", "Deluded", "Turn"])
+
+    def test_alternate_upstream_name_adds_a_title_per_half(self):
+        self.assertEqual(make_page_lists.card_titles("Harem"), ["Harem", "Farm"])
+        self.assertEqual(make_page_lists.card_titles("Smithy"), ["Smithy"])
+
+    def test_every_name_variant_in_summary_is_covered(self):
+        summary = (HERE.parents[1] / "data" / "cards" / "SUMMARY.md").read_text(encoding="utf-8")
+        variants = dict(re.findall(r"^- `([^`]+)`: `([^`]+)`$", summary.split("## English name check")[1], re.M))
+        self.assertEqual({k: v for k, v in variants.items() if " / " in v}, make_page_lists.ALTERNATE_NAMES)
 
     def test_real_rules_file_has_titles_and_no_comments(self):
         titles = make_page_lists.read_titles(HERE / "rules-pages.txt")

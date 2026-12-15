@@ -30,8 +30,8 @@ bash ci/checks/10-cards.sh                                              # what C
 `sources/` is ignored by git. Running the importer twice leaves no `git diff`.
 `--print-master-sha` prints the current `master` commit of dominiontabs.
 
-CI runs the validator and the tests, not the importer. The importer needs the downloaded
-sources, and CI has no network access to them. `--check` is the reviewer's tool for confirming
+CI runs the validator and the tests, not the importer. By design CI does not use the network,
+and the importer needs the downloaded sources. `--check` is the reviewer's tool for confirming
 that the committed tree is what the importer generates from the pinned commit.
 
 ## Provenance
@@ -40,7 +40,8 @@ The source is `card_db_src/` of https://github.com/sumpfork/dominiontabs (MIT, w
 card text and images belong to Rio Grande Games). The importer reads `card_tag`, `cardset_tags`,
 `cost`, `potcost`, `debtcost`, `types`, `group_tag`, `group_top`, `randomizer` and `count` from
 `cards_db.json`, the set flags from `sets_db.json`, and the `name` of each entry in
-`cards_en_us.json`. It never reads the `description`, `extra` or `notes` fields.
+`cards_en_us.json`. The importer parses the upstream files in full, but from the language file
+it keeps only the `name`. It writes no `description`, `extra` or `notes` content.
 Every card file records the commit in `[source].sha`.
 
 ## Current-edition rule (docs/adr/0006)
@@ -116,9 +117,9 @@ cardset_tags = ["empires"]
 | `coins` | Printed coin cost. 0 for a card that costs only a potion or debt. |
 | `potion` | `true` when the card costs a potion. Absent otherwise. |
 | `debt` | Debt cost, 1 or more. Absent otherwise. |
-| `suffix` | The `+` or `*` that follows the cost in dominiontabs. Not interpreted. `+` appears on cards with overpay (Stonemason, Herald, Farrier, Infirmary). `*` appears on non-supply cards, split-pile cards, and variable costs (Peddler). Read the card spec for the meaning. |
+| `suffix` | The `+` or `*` that follows the cost in dominiontabs. Not interpreted. `+` appears on four kingdom cards with overpay (Stonemason, Herald, Farrier, Infirmary). `*` appears on 23 `non_supply` cards (Madman, Spoils, Horse and others) and on 5 single-card kingdom piles (Peddler, Destrier, Fisherman, Wayfarer, Animal Fair). It appears on no card of a split pile. Counted with a script over `data/cards`. Read the card spec for the meaning. |
 
-A landscape or component with no cost (Landmark, Ally, Trait, Prophecy, Boon, Hex, State,
+A landscape or component with no cost (Landmark, Way, Ally, Trait, Prophecy, Boon, Hex, State,
 Artifact) has no `[cost]` table. Events and Projects have one. Every other kind must have one.
 
 `[pile]` holds what dominiontabs encodes about grouping. Keys are present only when the source
@@ -144,7 +145,7 @@ has them. It is absent for landscapes, and for components whose group only names
 | `kingdom` | A card a kingdom pile is made of, including each card of a split pile, Knights and Castles. | Not a landscape or component, not basic, and either in a group with a sheet entry or `randomizer` is not `false`. |
 | `basic_supply` | Copper, Silver, Gold, Estate, Duchy, Province, Curse, Potion, Platinum, Colony. | Has the `base` set tag. |
 | `special_supply` | Ruins. In the supply when a Looter is in the kingdom, never chosen by the randomizer. | `randomizer` is `false` and types include `Ruins`. |
-| `non_supply` | Cards that start outside the supply: Prizes, Rewards, Spoils, Madman, Mercenary, Horse, Spirits, Wish, Zombies, Heirlooms, Shelters, Loot, the other Travellers. | `randomizer` is `false`, otherwise not matched above. |
+| `non_supply` | Cards that start outside the supply: Rewards, Spoils, Madman, Mercenary, Horse, Spirits, Wish, Zombies, Heirlooms, Shelters, Loot, the other Travellers. Every Prize is excluded as removed (`EXCLUDED.md`), so none is here. | `randomizer` is `false`, otherwise not matched above. |
 | `landscape` | Event, Landmark, Project, Way, Ally, Trait, Prophecy. | Types include one of these. |
 | `component` | Boon, Hex, State, Artifact. | Types include one of these. |
 
@@ -156,7 +157,7 @@ Colony and Platinum are `basic_supply` although a game may not use them.
 dominiontabs does not encode these facts, so no card file holds them. The engine will need them.
 
 - Which kingdom card brings which non-supply card into the game (Madman for Hermit, Spoils for
-  Bandit Camp, Prizes, Horse, Loot, Artifacts). `[pile].group` links some pairs without a direction.
+  Bandit Camp, Horse, Loot, Artifacts). `[pile].group` links some pairs without a direction.
 - The order of the cards inside a split pile, Knights and Castles, and the pile sizes.
 - The meaning of the `*` cost suffix, and how a variable cost such as Peddler's is computed.
 - The rules for choosing landscapes, Boons, Hexes and Shelters at setup.
@@ -170,3 +171,14 @@ sheet entry each: Knights (10), Castles (8), Ruins (5), Loot (15). Their ids, co
 were written from memory and are not verified, so each of these cards has `assumed = true`.
 Replace each card with a checked value when the wiki export is available. The importer stops
 if dominiontabs gains a card the supplement lists, so the supplement entry has to be removed.
+
+## Known doubts
+
+These values come from upstream or were assumed. They are tracked in
+https://github.com/kayoshii-eve/dominion_ai/issues/7 and will be checked against the wiki export.
+Until then the database keeps the upstream value.
+
+- The 38 supplement cards (Knights, Castles, Ruins, Loot) carry `assumed = true`.
+- Barbarian: the upstream types are Action only.
+- Ferryman: the cost.
+- Harem: the upstream English name is "Harem / Farm", while the id is `Harem`.

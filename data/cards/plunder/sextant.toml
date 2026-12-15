@@ -1,7 +1,7 @@
 id = "Sextant"
 expansion = "plunder"
 kind = "non_supply"
-types = ["Treasure", "Duration", "Loot"]
+types = ["Treasure", "Loot"]
 assumed = true
 
 [cost]

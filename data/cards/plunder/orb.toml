@@ -1,7 +1,7 @@
 id = "Orb"
 expansion = "plunder"
 kind = "non_supply"
-types = ["Action", "Attack", "Loot"]
+types = ["Treasure", "Loot"]
 assumed = true
 
 [cost]

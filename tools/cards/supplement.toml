@@ -126,7 +126,7 @@ expansion = "empires"
 kind = "kingdom"
 group = "Castles"
 cost = 5
-types = ["Victory", "Castle"]
+types = ["Action", "Victory", "Castle"]
 
 [[card]]
 id = "Haunted Castle"
@@ -144,7 +144,7 @@ expansion = "empires"
 kind = "kingdom"
 group = "Castles"
 cost = 7
-types = ["Victory", "Castle"]
+types = ["Action", "Victory", "Castle"]
 
 [[card]]
 id = "Sprawling Castle"
@@ -225,7 +225,7 @@ expansion = "plunder"
 kind = "non_supply"
 group = "Loot"
 cost = 7
-types = ["Action", "Duration", "Loot"]
+types = ["Treasure", "Duration", "Loot"]
 
 [[card]]
 id = "Doubloons"
@@ -252,7 +252,7 @@ expansion = "plunder"
 kind = "non_supply"
 group = "Loot"
 cost = 7
-types = ["Action", "Duration", "Loot"]
+types = ["Treasure", "Duration", "Loot"]
 
 [[card]]
 id = "Hammer"
@@ -288,7 +288,7 @@ expansion = "plunder"
 kind = "non_supply"
 group = "Loot"
 cost = 7
-types = ["Action", "Attack", "Loot"]
+types = ["Treasure", "Loot"]
 
 [[card]]
 id = "Prize Goat"
@@ -315,7 +315,7 @@ expansion = "plunder"
 kind = "non_supply"
 group = "Loot"
 cost = 7
-types = ["Treasure", "Duration", "Loot"]
+types = ["Treasure", "Loot"]
 
 [[card]]
 id = "Shield"
@@ -333,7 +333,7 @@ expansion = "plunder"
 kind = "non_supply"
 group = "Loot"
 cost = 7
-types = ["Action", "Loot"]
+types = ["Action", "Treasure", "Loot"]
 
 [[card]]
 id = "Staff"

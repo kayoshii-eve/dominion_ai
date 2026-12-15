@@ -10,6 +10,7 @@ Output, one page title per line:
   <out>/rules.txt            rules-pages.txt without comment and blank lines
   <out>/all.txt              every title above, de-duplicated
 A card id that holds " / " (a two-sided state card) also yields one title per side.
+A card listed in ALTERNATE_NAMES also yields one title per half of its upstream name.
 """
 
 from __future__ import annotations
@@ -20,6 +21,12 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+# The importer keeps the upstream English name only in SUMMARY.md, not in the card files.
+# Where that name differs from the id and holds " / ", the wiki has a page for each half,
+# so the export must request both. Add a card here when SUMMARY.md "English name check" lists one.
+ALTERNATE_NAMES = {"Harem": "Harem / Farm"}
 
 
 def read_titles(path: Path) -> list[str]:
@@ -37,7 +44,11 @@ def unique(titles: list[str]) -> list[str]:
 
 def card_titles(card_id: str) -> list[str]:
     parts = [p.strip() for p in card_id.split(" / ")]
-    return [card_id, *parts] if len(parts) > 1 else [card_id]
+    titles = [card_id, *parts] if len(parts) > 1 else [card_id]
+    alternate = ALTERNATE_NAMES.get(card_id)
+    if alternate and alternate != card_id and " / " in alternate:
+        titles += [p.strip() for p in alternate.split(" / ")]
+    return unique(titles)
 
 
 def expansion_titles(cards_root: Path) -> dict[str, list[str]]:

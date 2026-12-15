@@ -2,7 +2,7 @@ id = "Small Castle"
 expansion = "empires"
 kind = "kingdom"
 kingdom_pile = "Castles"
-types = ["Victory", "Castle"]
+types = ["Action", "Victory", "Castle"]
 assumed = true
 
 [cost]
