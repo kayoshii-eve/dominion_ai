@@ -379,6 +379,14 @@ def play_bom(g, p, phys, chain):
 BAND_OF_MISFITS = card("Band of Misfits", 5, ACTION | COMMAND, 10, play=play_bom)
 
 
+def play_possession(g, p, phys, chain):
+    if not g.extra_turn:
+        g.pending_extra = p
+
+
+POSSESSION = card("Possession", 6, ACTION, 10, pcost=1, play=play_possession)
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
