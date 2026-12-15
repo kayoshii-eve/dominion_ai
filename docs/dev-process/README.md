@@ -21,7 +21,7 @@
 - コード、識別子、コードのコメント、コミットメッセージ、pull request のタイトルと本文は英語で書く。`docs/` の文章は日本語で書く。
 - 課題は、このリポジトリの GitHub Issues に起票する。
 - `sources/` は手元だけに置き、git に入れない。CI の `00-repo-hygiene.sh` が、`sources/` の追跡と 1 MB を超える追跡ファイルを検出して落とす。理由は [ADR 0007](../adr/0007-external-sources-stay-local.md) にある。
-- カードの文面と画像はリポジトリに入れない。載せてよいのは、名前、コスト、種別などの事実と、私たちの言葉で書いた効果の記述である（ADR 0007）。
+- カードの文面と画像はリポジトリに入れない。載せてよいのは、名前、コスト、種別などの事実と、私たちの言葉で書いた効果の記述である（[ADR 0007](../adr/0007-external-sources-stay-local.md)、[docs/brief.md](../brief.md) の「残すもの」）。
 - ルールが公開された裁定で決まらない時は、黙って推測しない。信じる読みを選び、コードやデータの近くに仮定と明記する。そのうえで、問いを [docs/rules/open-questions.md](../rules/open-questions.md) に足す。経緯は [ADR 0005](../adr/0005-rules-authority.md) にある。
 
 ## CI の検査を足す

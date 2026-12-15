@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every executable ci/checks/*.sh in sorted name order from the repository root.
+# Runs every ci/checks/*.sh in sorted name order from the repository root.
+# A check without the executable bit counts as a failure, so it cannot be skipped silently.
 set -u
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,7 +12,8 @@ count=0
 for check in ci/checks/*.sh; do
   [ -e "$check" ] || continue
   if [ ! -x "$check" ]; then
-    echo "skip (not executable): $check"
+    echo "--- FAILED (not executable, run chmod +x): $check"
+    failed+=("$check")
     continue
   fi
   count=$((count + 1))
