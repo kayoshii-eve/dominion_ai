@@ -1,0 +1,5 @@
+# External sources (wiki exports, rulebook PDFs, game logs). Never commit: see docs/adr/0007.
+sources/
+
+# Local tool state
+.serena/
