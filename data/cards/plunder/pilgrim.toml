@@ -1,0 +1,14 @@
+id = "Pilgrim"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Pilgrim"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Pilgrim"
+cardset_tags = ["plunder"]

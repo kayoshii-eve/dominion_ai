@@ -1,0 +1,15 @@
+id = "Infirmary"
+expansion = "guilds"
+kind = "kingdom"
+kingdom_pile = "Infirmary"
+types = ["Action"]
+
+[cost]
+coins = 3
+suffix = "+"
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Infirmary"
+cardset_tags = ["cornucopiaAndGuilds2ndEdition", "guilds2ndEditionUpgrade"]

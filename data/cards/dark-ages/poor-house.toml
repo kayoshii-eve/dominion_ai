@@ -1,0 +1,14 @@
+id = "Poor House"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Poor House"
+types = ["Action"]
+
+[cost]
+coins = 1
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Poor House"
+cardset_tags = ["darkAges"]

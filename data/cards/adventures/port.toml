@@ -1,0 +1,17 @@
+id = "Port"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Port"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[pile]
+count = 12
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Port"
+cardset_tags = ["adventures"]

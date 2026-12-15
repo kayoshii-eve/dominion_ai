@@ -1,0 +1,10 @@
+id = "Haunting"
+expansion = "nocturne"
+kind = "component"
+types = ["Hex"]
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Haunting"
+cardset_tags = ["nocturne"]

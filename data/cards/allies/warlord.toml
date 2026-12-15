@@ -1,0 +1,19 @@
+id = "Warlord"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Clashes"
+types = ["Action", "Duration", "Attack", "Clash"]
+
+[cost]
+coins = 5
+
+[pile]
+group = "Clashes"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Warlord"
+cardset_tags = ["allies"]

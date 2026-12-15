@@ -1,0 +1,225 @@
+#!/usr/bin/env -S uv run
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Check every card file under data/cards against the schema in data/cards/README.md.
+
+Prints one line per problem and exits non-zero when there is any. The constants below are
+restated on purpose and not imported from the importer, so that the validator catches
+mistakes in the importer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+EXPANSIONS = {
+    "dominion", "intrigue", "seaside", "alchemy", "prosperity", "cornucopia", "hinterlands",
+    "dark-ages", "guilds", "adventures", "empires", "nocturne", "renaissance", "menagerie",
+    "allies", "plunder", "rising-sun", "promo",
+}
+KINDS = {"kingdom", "basic_supply", "special_supply", "non_supply", "landscape", "component"}
+KINDS_WITH_COST = {"kingdom", "basic_supply", "special_supply", "non_supply"}
+LANDSCAPE_TYPES = {"Event", "Landmark", "Project", "Way", "Ally", "Trait", "Prophecy"}
+COMPONENT_TYPES = {"Boon", "Hex", "State", "Artifact"}
+KNOWN_TYPES = {
+    "Action", "Ally", "Artifact", "Attack", "Augur", "Boon", "Castle", "Clash", "Command", "Curse",
+    "Doom", "Duration", "Event", "Fate", "Fort", "Gathering", "Heirloom", "Hex", "Knight",
+    "Landmark", "Liaison", "Loot", "Looter", "Night", "Odyssey", "Omen", "Prize", "Project",
+    "Prophecy", "Reaction", "Reserve", "Reward", "Ruins", "Shadow", "Shelter", "Spirit", "State",
+    "Townsfolk", "Trait", "Traveller", "Treasure", "Victory", "Way", "Wizard", "Zombie",
+}
+TOP_LEVEL_KEYS = {
+    "id", "expansion", "kind", "kingdom_pile", "types", "assumed", "name_ja", "name_ja_source",
+    "cost", "pile", "source",
+}
+RESERVED_KEYS = {"effect", "rulings"}
+FORBIDDEN_KEYS = {"description", "extra"}
+COST_KEYS = {"coins", "potion", "debt", "suffix"}
+PILE_KEYS = {"group", "group_top", "randomizer", "count"}
+SOURCE_KEYS = {"origin", "sha", "card_tag", "cardset_tags", "header", "en_us_name_found"}
+ORIGINS = {"dominiontabs", "supplement"}
+GENERATED_FILES = {"SUMMARY.md", "EXCLUDED.md", "README.md"}
+MAX_PROSE = 120
+
+
+def slugify(card_id: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", card_id.lower()).strip("-")
+
+
+def long_strings(value, path: str):
+    if isinstance(value, str):
+        if len(value) > MAX_PROSE:
+            yield f"{path} holds {len(value)} characters; fields may not hold prose over {MAX_PROSE}"
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from long_strings(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from long_strings(item, f"{path}[{index}]")
+
+
+def is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_cost(cost) -> list[str]:
+    if not isinstance(cost, dict):
+        return ["cost must be a table"]
+    problems = [f"cost has unknown key {k!r}" for k in cost.keys() - COST_KEYS]
+    if not is_int(cost.get("coins")) or cost["coins"] < 0:
+        problems.append("cost.coins must be an integer >= 0")
+    if "potion" in cost and cost["potion"] is not True:
+        problems.append("cost.potion must be true when present")
+    if "debt" in cost and (not is_int(cost["debt"]) or cost["debt"] < 1):
+        problems.append("cost.debt must be an integer >= 1 when present")
+    if "suffix" in cost and cost["suffix"] not in ("+", "*"):
+        problems.append("cost.suffix must be '+' or '*'")
+    return problems
+
+
+def check_pile(pile) -> list[str]:
+    if not isinstance(pile, dict):
+        return ["pile must be a table"]
+    problems = [f"pile has unknown key {k!r}" for k in pile.keys() - PILE_KEYS]
+    if "group" in pile and not (isinstance(pile["group"], str) and pile["group"]):
+        problems.append("pile.group must be a non-empty string")
+    if "group_top" in pile and pile["group_top"] is not True:
+        problems.append("pile.group_top must be true when present")
+    if "randomizer" in pile and not isinstance(pile["randomizer"], bool):
+        problems.append("pile.randomizer must be a boolean")
+    if "count" in pile and (not is_int(pile["count"]) or pile["count"] < 0):
+        problems.append("pile.count must be an integer >= 0")
+    return problems
+
+
+def check_source(source, assumed) -> list[str]:
+    if not isinstance(source, dict):
+        return ["source must be a table"]
+    problems = [f"source has unknown key {k!r}" for k in source.keys() - SOURCE_KEYS]
+    if source.get("origin") not in ORIGINS:
+        problems.append(f"source.origin must be one of {sorted(ORIGINS)}")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(source.get("sha", ""))):
+        problems.append("source.sha must be a 40-character commit hash")
+    if not (isinstance(source.get("card_tag"), str) and source["card_tag"]):
+        problems.append("source.card_tag must be a non-empty string")
+    if source.get("origin") == "dominiontabs" and not source.get("cardset_tags"):
+        problems.append("source.cardset_tags must list the dominiontabs set tags")
+    if (source.get("origin") == "supplement") != (assumed is True):
+        problems.append("assumed = true must be set exactly for origin = supplement")
+    return problems
+
+
+def check_card(data: dict, expansion_dir: str, stem: str) -> list[str]:
+    problems = []
+    for key in data.keys():
+        if key in FORBIDDEN_KEYS:
+            problems.append(f"field {key!r} would hold card text")
+        elif key not in TOP_LEVEL_KEYS and key not in RESERVED_KEYS:
+            problems.append(f"unknown field {key!r}")
+    card_id = data.get("id")
+    if not (isinstance(card_id, str) and card_id):
+        return problems + ["id must be a non-empty string"]
+    if slugify(card_id) != stem:
+        problems.append(f"file name {stem!r} does not match slug {slugify(card_id)!r} of id")
+    if data.get("expansion") != expansion_dir:
+        problems.append(f"expansion {data.get('expansion')!r} does not match directory {expansion_dir!r}")
+    if expansion_dir not in EXPANSIONS:
+        problems.append(f"directory {expansion_dir!r} is not a known expansion")
+    kind = data.get("kind")
+    if kind not in KINDS:
+        problems.append(f"kind must be one of {sorted(KINDS)}")
+    types = data.get("types")
+    if not (isinstance(types, list) and types and all(isinstance(t, str) for t in types)):
+        problems.append("types must be a non-empty array of strings")
+        types = []
+    problems += [f"unknown type {t!r}" for t in types if t not in KNOWN_TYPES]
+    type_set = set(types)
+    if kind == "landscape" and not type_set & LANDSCAPE_TYPES:
+        problems.append("kind landscape needs a landscape type")
+    if kind == "component" and not type_set & COMPONENT_TYPES:
+        problems.append("kind component needs a component type")
+    if kind in KINDS_WITH_COST and type_set & (LANDSCAPE_TYPES | COMPONENT_TYPES):
+        problems.append(f"kind {kind} cannot hold a landscape or component type")
+    if (kind == "kingdom") != ("kingdom_pile" in data):
+        problems.append("kingdom_pile must be present exactly when kind is kingdom")
+    if "cost" in data:
+        problems += check_cost(data["cost"])
+    elif kind in KINDS_WITH_COST:
+        problems.append(f"kind {kind} needs a cost table")
+    if "pile" in data:
+        problems += check_pile(data["pile"])
+    problems += check_source(data.get("source"), data.get("assumed"))
+    if "assumed" in data and data["assumed"] is not True:
+        problems.append("assumed must be true when present")
+    if ("name_ja" in data) != ("name_ja_source" in data):
+        problems.append("name_ja and name_ja_source must appear together")
+    for key, value in data.items():
+        if key not in RESERVED_KEYS:
+            problems += list(long_strings(value, key))
+    return problems
+
+
+def validate(root: Path) -> list[str]:
+    problems: list[str] = []
+    if not root.is_dir():
+        return [f"{root}: not a directory"]
+    ids: dict[str, str] = {}
+    shas: set[str] = set()
+    count = 0
+    for entry in sorted(root.iterdir()):
+        rel = entry.name
+        if entry.is_file():
+            if rel not in GENERATED_FILES:
+                problems.append(f"{rel}: unexpected file in the card root")
+            continue
+        for path in sorted(entry.iterdir()):
+            label = f"{rel}/{path.name}"
+            if path.suffix != ".toml" or not path.is_file():
+                problems.append(f"{label}: only .toml card files belong here")
+                continue
+            count += 1
+            try:
+                data = tomllib.loads(path.read_text(encoding="utf-8"))
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+                problems.append(f"{label}: invalid TOML: {error}")
+                continue
+            problems += [f"{label}: {p}" for p in check_card(data, entry.name, path.stem)]
+            card_id = data.get("id")
+            if isinstance(card_id, str):
+                if card_id in ids:
+                    problems.append(f"{label}: id {card_id!r} is also used by {ids[card_id]}")
+                ids.setdefault(card_id, label)
+            sha = (data.get("source") or {}).get("sha")
+            if isinstance(sha, str):
+                shas.add(sha)
+    if count == 0:
+        problems.append(f"{root}: no card files found")
+    if len(shas) > 1:
+        problems.append(f"{root}: cards cite more than one dominiontabs commit: {sorted(shas)}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=REPO_ROOT / "data" / "cards")
+    args = parser.parse_args(argv)
+    problems = validate(args.root)
+    for line in problems:
+        print(line)
+    if problems:
+        print(f"FAIL: {len(problems)} problems", file=sys.stderr)
+        return 1
+    print(f"ok: {sum(1 for _ in args.root.glob('*/*.toml'))} card files valid")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,14 @@
+id = "Old Witch"
+expansion = "renaissance"
+kind = "kingdom"
+kingdom_pile = "Old Witch"
+types = ["Action", "Attack"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Old Witch"
+cardset_tags = ["renaissance"]

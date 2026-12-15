@@ -1,0 +1,14 @@
+id = "Faithful Hound"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Faithful Hound"
+types = ["Action", "Reaction"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Faithful Hound"
+cardset_tags = ["nocturne"]

@@ -1,0 +1,19 @@
+id = "Grand Castle"
+expansion = "empires"
+kind = "kingdom"
+kingdom_pile = "Castles"
+types = ["Victory", "Castle"]
+assumed = true
+
+[cost]
+coins = 9
+
+[pile]
+group = "Castles"
+
+[source]
+origin = "supplement"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Castles"
+header = "Castles"
+en_us_name_found = false

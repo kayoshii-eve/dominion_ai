@@ -1,0 +1,17 @@
+id = "Potion"
+expansion = "alchemy"
+kind = "basic_supply"
+types = ["Treasure"]
+
+[cost]
+coins = 4
+
+[pile]
+randomizer = false
+count = 16
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Potion"
+cardset_tags = ["base", "alchemy"]

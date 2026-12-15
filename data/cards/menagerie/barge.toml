@@ -1,0 +1,14 @@
+id = "Barge"
+expansion = "menagerie"
+kind = "kingdom"
+kingdom_pile = "Barge"
+types = ["Action", "Duration"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Barge"
+cardset_tags = ["menagerie"]

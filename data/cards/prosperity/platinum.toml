@@ -1,0 +1,17 @@
+id = "Platinum"
+expansion = "prosperity"
+kind = "basic_supply"
+types = ["Treasure"]
+
+[cost]
+coins = 9
+
+[pile]
+randomizer = false
+count = 12
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Platinum"
+cardset_tags = ["base", "prosperity1stEdition", "prosperity2ndEdition"]

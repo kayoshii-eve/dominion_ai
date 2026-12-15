@@ -1,0 +1,16 @@
+id = "Colony"
+expansion = "prosperity"
+kind = "basic_supply"
+types = ["Victory"]
+
+[cost]
+coins = 11
+
+[pile]
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Colony"
+cardset_tags = ["base", "prosperity1stEdition", "prosperity2ndEdition"]

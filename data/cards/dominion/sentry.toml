@@ -1,0 +1,14 @@
+id = "Sentry"
+expansion = "dominion"
+kind = "kingdom"
+kingdom_pile = "Sentry"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Sentry"
+cardset_tags = ["dominion2ndEdition", "dominion2ndEditionUpgrade"]

@@ -1,0 +1,10 @@
+id = "Progress"
+expansion = "rising-sun"
+kind = "landscape"
+types = ["Prophecy"]
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Progress"
+cardset_tags = ["risingSun"]

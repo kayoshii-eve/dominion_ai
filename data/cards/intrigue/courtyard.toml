@@ -1,0 +1,14 @@
+id = "Courtyard"
+expansion = "intrigue"
+kind = "kingdom"
+kingdom_pile = "Courtyard"
+types = ["Action"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Courtyard"
+cardset_tags = ["intrigue1stEdition", "intrigue2ndEdition"]

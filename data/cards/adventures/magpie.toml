@@ -1,0 +1,14 @@
+id = "Magpie"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Magpie"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Magpie"
+cardset_tags = ["adventures"]

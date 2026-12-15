@@ -1,0 +1,13 @@
+id = "Ball"
+expansion = "adventures"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Ball"
+cardset_tags = ["adventures"]

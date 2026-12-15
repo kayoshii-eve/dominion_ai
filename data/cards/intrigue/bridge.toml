@@ -1,0 +1,14 @@
+id = "Bridge"
+expansion = "intrigue"
+kind = "kingdom"
+kingdom_pile = "Bridge"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Bridge"
+cardset_tags = ["intrigue1stEdition", "intrigue2ndEdition"]

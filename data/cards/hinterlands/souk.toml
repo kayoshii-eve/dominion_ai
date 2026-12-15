@@ -1,0 +1,14 @@
+id = "Souk"
+expansion = "hinterlands"
+kind = "kingdom"
+kingdom_pile = "Souk"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Souk"
+cardset_tags = ["hinterlands2ndEdition", "hinterlands2ndEditionUpgrade"]

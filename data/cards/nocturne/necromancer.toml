@@ -1,0 +1,18 @@
+id = "Necromancer"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Necromancer"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[pile]
+group = "Necromancer - Zombies"
+group_top = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Necromancer"
+cardset_tags = ["nocturne"]

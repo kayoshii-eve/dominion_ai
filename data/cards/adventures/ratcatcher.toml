@@ -1,0 +1,14 @@
+id = "Ratcatcher"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Ratcatcher"
+types = ["Action", "Reserve"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Ratcatcher"
+cardset_tags = ["adventures"]

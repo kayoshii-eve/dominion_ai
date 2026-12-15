@@ -1,0 +1,14 @@
+id = "Forge"
+expansion = "prosperity"
+kind = "kingdom"
+kingdom_pile = "Forge"
+types = ["Action"]
+
+[cost]
+coins = 7
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Forge"
+cardset_tags = ["prosperity1stEdition", "prosperity2ndEdition"]

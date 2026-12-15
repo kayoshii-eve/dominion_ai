@@ -1,0 +1,14 @@
+id = "Farmland"
+expansion = "hinterlands"
+kind = "kingdom"
+kingdom_pile = "Farmland"
+types = ["Victory"]
+
+[cost]
+coins = 6
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Farmland"
+cardset_tags = ["hinterlands1stEdition", "hinterlands2ndEdition"]

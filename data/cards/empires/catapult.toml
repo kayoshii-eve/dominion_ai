@@ -1,0 +1,19 @@
+id = "Catapult"
+expansion = "empires"
+kind = "kingdom"
+kingdom_pile = "Catapult - Rocks"
+types = ["Action", "Attack"]
+
+[cost]
+coins = 3
+
+[pile]
+group = "Catapult - Rocks"
+randomizer = false
+count = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Catapult"
+cardset_tags = ["empires"]

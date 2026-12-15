@@ -1,0 +1,15 @@
+id = "Destrier"
+expansion = "menagerie"
+kind = "kingdom"
+kingdom_pile = "Destrier"
+types = ["Action"]
+
+[cost]
+coins = 6
+suffix = "*"
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Destrier"
+cardset_tags = ["menagerie"]

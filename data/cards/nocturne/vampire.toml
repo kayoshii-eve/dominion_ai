@@ -1,0 +1,18 @@
+id = "Vampire"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Vampire"
+types = ["Night", "Attack", "Doom"]
+
+[cost]
+coins = 5
+
+[pile]
+group = "Vampire - Bat"
+group_top = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Vampire"
+cardset_tags = ["nocturne"]

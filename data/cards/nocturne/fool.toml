@@ -1,0 +1,18 @@
+id = "Fool"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Fool"
+types = ["Action", "Fate"]
+
+[cost]
+coins = 3
+
+[pile]
+group = "Fool - Lucky Coin"
+group_top = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Fool"
+cardset_tags = ["nocturne"]

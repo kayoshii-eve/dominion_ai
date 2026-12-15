@@ -1,0 +1,14 @@
+id = "Flag"
+expansion = "renaissance"
+kind = "component"
+types = ["Artifact"]
+
+[pile]
+group = "Flag Bearer - Flag"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Flag"
+cardset_tags = ["renaissance"]

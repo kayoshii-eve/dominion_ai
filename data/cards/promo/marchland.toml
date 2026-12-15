@@ -1,0 +1,14 @@
+id = "Marchland"
+expansion = "promo"
+kind = "kingdom"
+kingdom_pile = "Marchland"
+types = ["Victory"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Marchland"
+cardset_tags = ["promo"]

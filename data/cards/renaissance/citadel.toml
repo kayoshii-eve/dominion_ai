@@ -1,0 +1,13 @@
+id = "Citadel"
+expansion = "renaissance"
+kind = "landscape"
+types = ["Project"]
+
+[cost]
+coins = 8
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Citadel"
+cardset_tags = ["renaissance"]

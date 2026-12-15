@@ -1,0 +1,14 @@
+id = "Band of Misfits"
+expansion = "dark-ages"
+kind = "kingdom"
+kingdom_pile = "Band of Misfits"
+types = ["Action", "Command"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Band of Misfits"
+cardset_tags = ["darkAges"]

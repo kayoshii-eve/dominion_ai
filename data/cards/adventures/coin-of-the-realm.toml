@@ -1,0 +1,14 @@
+id = "Coin of the Realm"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Coin of the Realm"
+types = ["Treasure", "Reserve"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Coin of the Realm"
+cardset_tags = ["adventures"]

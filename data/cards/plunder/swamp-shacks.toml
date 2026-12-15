@@ -1,0 +1,14 @@
+id = "Swamp Shacks"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Swamp Shacks"
+types = ["Action"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Swamp Shacks"
+cardset_tags = ["plunder"]

@@ -1,0 +1,19 @@
+id = "Sorceress"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Augurs"
+types = ["Action", "Attack", "Augur"]
+
+[cost]
+coins = 5
+
+[pile]
+group = "Augurs"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Sorceress"
+cardset_tags = ["allies"]

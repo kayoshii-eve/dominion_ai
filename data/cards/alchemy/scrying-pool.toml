@@ -1,0 +1,15 @@
+id = "Scrying Pool"
+expansion = "alchemy"
+kind = "kingdom"
+kingdom_pile = "Scrying Pool"
+types = ["Action", "Attack"]
+
+[cost]
+coins = 2
+potion = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Scrying Pool"
+cardset_tags = ["alchemy"]
