@@ -342,6 +342,19 @@ def play_throne(g, p, phys, chain):
 THRONE_ROOM = card("Throne Room", 4, ACTION, 10, play=play_throne)
 
 
+def play_caravan(g, p, phys, chain):
+    draw(g, p, 1)
+    g.actions += 1
+    g.at_start[p].append((OP_DRAW, p, 1))
+    keep = g.keep
+    for i in chain + (phys,):
+        if i not in keep:
+            keep.append(i)
+
+
+CARAVAN = card("Caravan", 4, ACTION | DURATION, 10, play=play_caravan)
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
