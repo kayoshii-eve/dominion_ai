@@ -18,6 +18,28 @@ pub fn random_action(g: &Game, agent: &mut Rng) -> Action {
     legal[agent.below(legal.len())]
 }
 
+pub fn greedy_action(g: &Game, agent: &mut Rng) -> Action {
+    let legal = g.legal();
+    if agent.below(10) == 0 {
+        return legal[agent.below(legal.len())];
+    }
+    let score = |a: &Action, noise: usize| -> usize {
+        match *a {
+            Action::Play(_) | Action::Reveal => 100,
+            Action::Pick(_) => 50 + noise,
+            Action::Buy(k) => {
+                let def = &cards::CARDS[k as usize];
+                10 + def.cost as usize + 8 * def.potion_cost as usize + noise
+            }
+            Action::End | Action::Decline => 0,
+        }
+    };
+    let scored: Vec<usize> = legal.iter().map(|a| score(a, agent.below(4))).collect();
+    let best = *scored.iter().max().unwrap();
+    let top: Vec<usize> = (0..legal.len()).filter(|&i| scored[i] == best).collect();
+    legal[top[agent.below(top.len())]]
+}
+
 pub fn arg(name: &str) -> Option<u64> {
     let flag = format!("--{name}");
     let args: Vec<String> = std::env::args().collect();

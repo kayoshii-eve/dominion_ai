@@ -7,9 +7,12 @@ struct Check {
     actions: Vec<Action>,
 }
 
+static GREEDY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 fn play_to_end(g: &mut Game, agent: &mut Rng, log: &mut Vec<Action>) {
+    let greedy = *GREEDY.get().unwrap();
     while g.decision().is_some() {
-        let a = random_action(g, agent);
+        let a = if greedy { greedy_action(g, agent) } else { random_action(g, agent) };
         g.step(a);
         log.push(a);
     }
@@ -50,6 +53,8 @@ fn check_game(gs: u64, agent: u64) -> Check {
 fn main() {
     let games = required("games");
     let seed = required("seed");
+    let args: Vec<String> = std::env::args().collect();
+    GREEDY.set(args.windows(2).any(|w| w[0] == "--agent" && w[1] == "greedy")).unwrap();
     let mut invariant_failures = 0u64;
     let mut replay_mismatches = 0u64;
     let mut clone_mismatches = 0u64;

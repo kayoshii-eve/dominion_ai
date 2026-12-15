@@ -295,7 +295,7 @@ impl Game {
             }
             SMITHY => self.draw(p, 3),
             MOAT => self.draw(p, 2),
-            MILITIA => self.stack.push(Frame::Attack { kind: k, next: 1, immune: 0, asking: 0 }),
+            MILITIA | WITCH => self.stack.push(Frame::Attack { kind: k, next: 1, immune: 0, asking: 0 }),
             CELLAR => {
                 self.turn.actions += 1;
                 self.stack.push(Frame::Cellar { discarded: 0 });
@@ -315,6 +315,12 @@ impl Game {
                 self.turn.coins += 2;
                 for v in self.victims(immune).rev() {
                     self.stack.push(Frame::MilitiaDiscard { victim: v as u8 });
+                }
+            }
+            WITCH => {
+                self.draw(self.turn.player as usize, 2);
+                for v in self.victims(immune) {
+                    self.gain(v, CURSE);
                 }
             }
             _ => unreachable!(),
