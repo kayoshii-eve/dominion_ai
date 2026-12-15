@@ -71,6 +71,7 @@ pub enum DecisionKind {
     MoatReveal,
     MilitiaDiscard,
     ThroneRoomTarget,
+    BandOfMisfitsTarget,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,6 +93,7 @@ enum Frame {
     Attack { kind: Kind, next: u8, immune: u8, asking: u8 },
     MilitiaDiscard { victim: u8 },
     ThroneRoom,
+    BandOfMisfits,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -243,6 +245,7 @@ impl Game {
                 }
             }
             Frame::ThroneRoom => self.ask(f, p, DecisionKind::ThroneRoomTarget),
+            Frame::BandOfMisfits => self.ask(f, p, DecisionKind::BandOfMisfitsTarget),
             Frame::MilitiaDiscard { victim } => {
                 if self.players[victim as usize].hand.len() > 3 {
                     self.ask(f, victim as usize, DecisionKind::MilitiaDiscard);
@@ -304,6 +307,7 @@ impl Game {
                 }
             }
             (Frame::ThroneRoom, Action::Decline) => {}
+            (Frame::BandOfMisfits, Action::Pick(k)) => self.stack.push(Frame::Play(k)),
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
         }
     }
@@ -318,6 +322,7 @@ impl Game {
             SMITHY => self.draw(p, 3),
             MOAT => self.draw(p, 2),
             THRONE_ROOM => self.stack.push(Frame::ThroneRoom),
+            BAND_OF_MISFITS => self.stack.push(Frame::BandOfMisfits),
             CARAVAN => {
                 self.draw(p, 1);
                 self.turn.actions += 1;
@@ -401,6 +406,20 @@ impl Game {
                     self.legal.push(Action::Pick(k));
                 }
                 self.legal.push(Action::Decline);
+            }
+            DecisionKind::BandOfMisfitsTarget => {
+                let limit = CARDS[BAND_OF_MISFITS as usize].cost;
+                for (k, def) in CARDS.iter().enumerate() {
+                    let kind = k as Kind;
+                    if self.supply[k] > 0
+                        && is(kind, ACTION)
+                        && !is(kind, COMMAND)
+                        && def.cost < limit
+                        && !def.potion_cost
+                    {
+                        self.legal.push(Action::Pick(kind));
+                    }
+                }
             }
             DecisionKind::MoatReveal => {
                 self.legal.push(Action::Reveal);
@@ -609,6 +628,25 @@ mod tests {
         end_turn(&mut g);
         assert_eq!(g.turn.player, 0);
         assert_eq!(g.players[0].hand.len(), 7);
+        end_turn(&mut g);
+        assert!(g.players[0].play.is_empty());
+    }
+
+    #[test]
+    fn band_of_misfits_plays_supply_caravan_and_stays() {
+        let mut g = Game::new(9, true);
+        give(&mut g, 0, BAND_OF_MISFITS);
+        let caravans = g.supply[CARAVAN as usize];
+        g.step(Action::Play(BAND_OF_MISFITS));
+        assert!(!g.legal().contains(&Action::Pick(WITCH)));
+        assert!(!g.legal().contains(&Action::Pick(BAND_OF_MISFITS)));
+        g.step(Action::Pick(CARAVAN));
+        assert_eq!(g.supply[CARAVAN as usize], caravans);
+        assert_eq!(g.players[0].hand.len(), 6);
+        end_turn(&mut g);
+        assert_eq!(kinds(&g.players[0].play), vec![BAND_OF_MISFITS]);
+        end_turn(&mut g);
+        assert_eq!(g.players[0].hand.len(), 6);
         end_turn(&mut g);
         assert!(g.players[0].play.is_empty());
     }

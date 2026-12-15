@@ -9,6 +9,7 @@ pub const CURSE_TYPE: u8 = 8;
 pub const ATTACK: u8 = 16;
 pub const REACTION: u8 = 32;
 pub const DURATION: u8 = 64;
+pub const COMMAND: u8 = 128;
 
 pub struct CardDef {
     pub name: &'static str,
@@ -41,6 +42,7 @@ pub const MILITIA: Kind = 12;
 pub const WITCH: Kind = 13;
 pub const THRONE_ROOM: Kind = 14;
 pub const CARAVAN: Kind = 15;
+pub const BAND_OF_MISFITS: Kind = 16;
 
 pub static CARDS: &[CardDef] = &[
     CardDef { coins: 1, ..card("Copper", 0, TREASURE, 46) },
@@ -59,6 +61,7 @@ pub static CARDS: &[CardDef] = &[
     card("Witch", 5, ACTION | ATTACK, 10),
     card("Throne Room", 4, ACTION, 10),
     card("Caravan", 4, ACTION | DURATION, 10),
+    card("Band of Misfits", 5, ACTION | COMMAND, 10),
 ];
 
 pub const STARTING: [(Kind, u8); 2] = [(COPPER, 7), (ESTATE, 3)];
