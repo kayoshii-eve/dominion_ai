@@ -80,7 +80,7 @@ The machine is shared with other agents (load average 2.6 to 5.3 on 16 cores dur
 | bench-clone | `--games 200 --seed 1 --every 50 --reps 1000` | median 283.1 to 287.7 ns | 286.9 ns |
 | bench-pystep | `--games 2000 --seed 1 --native-baseline` | 362.4 to 365.0 ns per step | 363.1 ns |
 
-The game checksum was the same in all 5 bench-games runs.
+The game checksum was the same in all 5 bench-games runs. The spread inside one series is small, but the spread between series is not. Four bench-pystep runs taken 8 minutes later, at load average 5.3 to 5.7, gave 380.3 to 409.0 ns per step through Python and 38.9 to 41.4 ns natively. Compare the two prototypes only from interleaved runs.
 
 What bounds the numbers, from one run of macOS `sample` on each program (profiled runs not used for the numbers above):
 
