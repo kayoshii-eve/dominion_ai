@@ -14,7 +14,7 @@ fn main() {
         let mut agent = Rng::new(agent_seed(seed, i));
         let mut n = 0u64;
         while g.decision().is_some() {
-            if n % every == 0 {
+            if n.is_multiple_of(every) {
                 let t0 = Instant::now();
                 for _ in 0..reps {
                     let c = black_box(g.clone());
