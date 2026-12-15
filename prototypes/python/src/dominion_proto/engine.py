@@ -296,6 +296,22 @@ MILITIA = card("Militia", 4, ACTION | ATTACK, 10, play=play_militia)
 ATTACK_BODY[MILITIA] = militia_body
 
 
+def witch_body(g, p, mask):
+    draw(g, p, 2)
+    for k in range(1, NP):
+        t = (p + k) % NP
+        if not mask >> t & 1 and g.supply[CURSE]:
+            gain(g, t, CURSE)
+
+
+def play_witch(g, p, phys, chain):
+    g.stack.append((OP_REACT, p, WITCH, 1, 0))
+
+
+WITCH = card("Witch", 5, ACTION | ATTACK, 10, play=play_witch)
+ATTACK_BODY[WITCH] = witch_body
+
+
 class Game:
     __slots__ = (
         "rng", "supply", "trash", "deck", "hand", "discard", "play", "dur", "at_start",
