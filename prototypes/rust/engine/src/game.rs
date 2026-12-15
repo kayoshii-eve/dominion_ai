@@ -201,7 +201,7 @@ impl Game {
     }
 
     pub fn legal(&self) -> &[Action] {
-        &self.legal
+        if self.decision.is_some() { &self.legal } else { &[] }
     }
 
     pub fn step(&mut self, a: Action) {
