@@ -1,0 +1,14 @@
+id = "Wealthy Village"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Wealthy Village"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Wealthy Village"
+cardset_tags = ["plunder"]

@@ -1,0 +1,17 @@
+id = "Gold"
+expansion = "dominion"
+kind = "basic_supply"
+types = ["Treasure"]
+
+[cost]
+coins = 6
+
+[pile]
+randomizer = false
+count = 30
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Gold"
+cardset_tags = ["base", "dominion1stEdition", "dominion2ndEdition", "intrigue1stEdition"]

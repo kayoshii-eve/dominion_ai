@@ -1,0 +1,14 @@
+id = "King's Cache"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "King's Cache"
+types = ["Treasure"]
+
+[cost]
+coins = 7
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "King's Cache"
+cardset_tags = ["plunder"]

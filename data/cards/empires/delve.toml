@@ -1,0 +1,13 @@
+id = "Delve"
+expansion = "empires"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Delve"
+cardset_tags = ["empires"]

@@ -1,0 +1,19 @@
+id = "Sibyl"
+expansion = "allies"
+kind = "kingdom"
+kingdom_pile = "Augurs"
+types = ["Action", "Augur"]
+
+[cost]
+coins = 6
+
+[pile]
+group = "Augurs"
+randomizer = false
+count = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Sibyl"
+cardset_tags = ["allies"]

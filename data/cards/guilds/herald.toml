@@ -1,0 +1,15 @@
+id = "Herald"
+expansion = "guilds"
+kind = "kingdom"
+kingdom_pile = "Herald"
+types = ["Action"]
+
+[cost]
+coins = 4
+suffix = "+"
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Herald"
+cardset_tags = ["guilds1stEdition", "cornucopiaAndGuilds2ndEdition", "guilds-bigbox2-de"]

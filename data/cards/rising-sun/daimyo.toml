@@ -1,0 +1,15 @@
+id = "Daimyo"
+expansion = "rising-sun"
+kind = "kingdom"
+kingdom_pile = "Daimyo"
+types = ["Action", "Command"]
+
+[cost]
+coins = 0
+debt = 6
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Daimyo"
+cardset_tags = ["risingSun"]

@@ -1,0 +1,14 @@
+id = "Flagship"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Flagship"
+types = ["Action", "Duration", "Command"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Flagship"
+cardset_tags = ["plunder"]

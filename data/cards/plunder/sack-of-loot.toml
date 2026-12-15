@@ -1,0 +1,14 @@
+id = "Sack of Loot"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Sack of Loot"
+types = ["Treasure"]
+
+[cost]
+coins = 6
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Sack of Loot"
+cardset_tags = ["plunder"]

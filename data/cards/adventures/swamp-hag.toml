@@ -1,0 +1,14 @@
+id = "Swamp Hag"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Swamp Hag"
+types = ["Action", "Attack", "Duration"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Swamp Hag"
+cardset_tags = ["adventures"]

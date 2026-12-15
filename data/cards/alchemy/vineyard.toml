@@ -1,0 +1,15 @@
+id = "Vineyard"
+expansion = "alchemy"
+kind = "kingdom"
+kingdom_pile = "Vineyard"
+types = ["Victory"]
+
+[cost]
+coins = 0
+potion = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Vineyard"
+cardset_tags = ["alchemy"]

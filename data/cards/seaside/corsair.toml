@@ -1,0 +1,14 @@
+id = "Corsair"
+expansion = "seaside"
+kind = "kingdom"
+kingdom_pile = "Corsair"
+types = ["Action", "Duration", "Attack"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Corsair"
+cardset_tags = ["seaside2ndEdition", "seaside2ndEditionUpgrade"]

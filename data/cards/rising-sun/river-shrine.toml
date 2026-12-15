@@ -1,0 +1,14 @@
+id = "River Shrine"
+expansion = "rising-sun"
+kind = "kingdom"
+kingdom_pile = "River Shrine"
+types = ["Action", "Omen"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "River Shrine"
+cardset_tags = ["risingSun"]

@@ -1,0 +1,18 @@
+id = "Ghost"
+expansion = "nocturne"
+kind = "non_supply"
+types = ["Night", "Duration", "Spirit"]
+
+[cost]
+coins = 4
+suffix = "*"
+
+[pile]
+randomizer = false
+count = 6
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Ghost"
+cardset_tags = ["nocturne"]

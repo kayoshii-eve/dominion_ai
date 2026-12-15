@@ -1,0 +1,17 @@
+id = "Pasture"
+expansion = "nocturne"
+kind = "non_supply"
+types = ["Treasure", "Victory", "Heirloom"]
+
+[cost]
+coins = 2
+
+[pile]
+group = "Shepherd - Pasture"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Pasture"
+cardset_tags = ["nocturne"]

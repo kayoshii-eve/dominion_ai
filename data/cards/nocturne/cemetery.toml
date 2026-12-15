@@ -1,0 +1,18 @@
+id = "Cemetery"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Cemetery"
+types = ["Victory"]
+
+[cost]
+coins = 4
+
+[pile]
+group = "Cemetery - Haunted Mirror"
+group_top = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Cemetery"
+cardset_tags = ["nocturne"]

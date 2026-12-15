@@ -1,0 +1,14 @@
+id = "Fool's Gold"
+expansion = "hinterlands"
+kind = "kingdom"
+kingdom_pile = "Fool's Gold"
+types = ["Treasure", "Reaction"]
+
+[cost]
+coins = 2
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Fool's Gold"
+cardset_tags = ["hinterlands1stEdition", "hinterlands2ndEdition"]

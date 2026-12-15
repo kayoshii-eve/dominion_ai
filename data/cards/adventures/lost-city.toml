@@ -1,0 +1,14 @@
+id = "Lost City"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Lost City"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Lost City"
+cardset_tags = ["adventures"]

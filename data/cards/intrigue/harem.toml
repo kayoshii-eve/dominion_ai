@@ -1,0 +1,14 @@
+id = "Harem"
+expansion = "intrigue"
+kind = "kingdom"
+kingdom_pile = "Harem"
+types = ["Treasure", "Victory"]
+
+[cost]
+coins = 6
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Harem"
+cardset_tags = ["intrigue1stEdition", "intrigue2ndEdition"]

@@ -1,0 +1,14 @@
+id = "Clerk"
+expansion = "prosperity"
+kind = "kingdom"
+kingdom_pile = "Clerk"
+types = ["Action", "Reaction", "Attack"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Clerk"
+cardset_tags = ["prosperity2ndEdition", "prosperity2ndEditionUpgrade"]

@@ -1,0 +1,14 @@
+id = "Skulk"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Skulk"
+types = ["Action", "Attack", "Doom"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Skulk"
+cardset_tags = ["nocturne"]

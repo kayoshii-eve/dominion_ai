@@ -1,0 +1,14 @@
+id = "Buried Treasure"
+expansion = "plunder"
+kind = "kingdom"
+kingdom_pile = "Buried Treasure"
+types = ["Treasure", "Duration"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Buried Treasure"
+cardset_tags = ["plunder"]

@@ -1,0 +1,14 @@
+id = "Gold Mine"
+expansion = "rising-sun"
+kind = "kingdom"
+kingdom_pile = "Gold Mine"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Gold Mine"
+cardset_tags = ["risingSun"]

@@ -1,0 +1,14 @@
+id = "Rice"
+expansion = "rising-sun"
+kind = "kingdom"
+kingdom_pile = "Rice"
+types = ["Treasure"]
+
+[cost]
+coins = 7
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Rice"
+cardset_tags = ["risingSun"]

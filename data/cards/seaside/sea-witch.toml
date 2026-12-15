@@ -1,0 +1,14 @@
+id = "Sea Witch"
+expansion = "seaside"
+kind = "kingdom"
+kingdom_pile = "Sea Witch"
+types = ["Action", "Duration", "Attack"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Sea Witch"
+cardset_tags = ["seaside2ndEdition", "seaside2ndEditionUpgrade"]

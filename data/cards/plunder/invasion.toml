@@ -1,0 +1,13 @@
+id = "Invasion"
+expansion = "plunder"
+kind = "landscape"
+types = ["Event"]
+
+[cost]
+coins = 10
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Invasion"
+cardset_tags = ["plunder"]

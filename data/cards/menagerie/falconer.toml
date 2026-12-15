@@ -1,0 +1,14 @@
+id = "Falconer"
+expansion = "menagerie"
+kind = "kingdom"
+kingdom_pile = "Falconer"
+types = ["Action", "Reaction"]
+
+[cost]
+coins = 5
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Falconer"
+cardset_tags = ["menagerie"]

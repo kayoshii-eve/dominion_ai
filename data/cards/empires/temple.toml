@@ -1,0 +1,14 @@
+id = "Temple"
+expansion = "empires"
+kind = "kingdom"
+kingdom_pile = "Temple"
+types = ["Action", "Gathering"]
+
+[cost]
+coins = 4
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Temple"
+cardset_tags = ["empires"]

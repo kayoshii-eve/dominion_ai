@@ -1,0 +1,14 @@
+id = "Caravan Guard"
+expansion = "adventures"
+kind = "kingdom"
+kingdom_pile = "Caravan Guard"
+types = ["Action", "Duration", "Reaction"]
+
+[cost]
+coins = 3
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Caravan Guard"
+cardset_tags = ["adventures"]

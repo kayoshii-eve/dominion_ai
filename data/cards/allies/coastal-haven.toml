@@ -1,0 +1,10 @@
+id = "Coastal Haven"
+expansion = "allies"
+kind = "landscape"
+types = ["Ally"]
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Coastal Haven"
+cardset_tags = ["allies"]

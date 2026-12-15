@@ -1,0 +1,17 @@
+id = "Overgrown Estate"
+expansion = "dark-ages"
+kind = "non_supply"
+types = ["Victory", "Shelter"]
+
+[cost]
+coins = 1
+
+[pile]
+group = "Shelters"
+randomizer = false
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Overgrown Estate"
+cardset_tags = ["darkAges"]

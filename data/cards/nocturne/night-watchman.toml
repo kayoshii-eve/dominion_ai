@@ -1,0 +1,14 @@
+id = "Night Watchman"
+expansion = "nocturne"
+kind = "kingdom"
+kingdom_pile = "Night Watchman"
+types = ["Night"]
+
+[cost]
+coins = 3
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Night Watchman"
+cardset_tags = ["nocturne"]

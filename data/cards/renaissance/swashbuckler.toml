@@ -1,0 +1,18 @@
+id = "Swashbuckler"
+expansion = "renaissance"
+kind = "kingdom"
+kingdom_pile = "Swashbuckler"
+types = ["Action"]
+
+[cost]
+coins = 5
+
+[pile]
+group = "Swashbuckler - Treasure Chest"
+group_top = true
+
+[source]
+origin = "dominiontabs"
+sha = "b10025b1ce4a1deabe674977c82724eecabaff07"
+card_tag = "Swashbuckler"
+cardset_tags = ["renaissance"]
