@@ -27,6 +27,7 @@
 | カードの版 | 現行版だけを実装する | ADR 0006 |
 | 外部の資料 | `sources/` に置いて git に入れない。カードの文面を写さない | ADR 0007 |
 | 言語 | Rust。Python からは PyO3 のバインディングで呼ぶ | ADR 0008 |
+| ルールの主な出典 | 公式ルールブック。Wiki のまとめての書き出しはやめた | ADR 0009 |
 | マージ | CI と独立したレビューを通ったら、統括がマージする | この文書 |
 | 費用 | 上限なし。マイルストーンごとに使用量を報告する | この文書 |
 
@@ -84,33 +85,18 @@ Python の generator を使うと、決定点で止める処理は書きやす�
 
 ### 出典の優先順位
 
-1. Dominion Strategy Wiki のカードのページと裁定、公式ルールブック、作者 Donald X. が公開した裁定を使う。
-2. それで決まらない時や、出典同士が食い違う時は、`docs/rules/open-questions.md` に書いてユーザーに聞く。
+1. 公式ルールブックを主な出典にする（[ADR 0009](adr/0009-rulebooks-as-main-rule-source.md)）。Wiki の裁定と作者 Donald X. が公開した裁定も、これまでどおり拠り所である（ADR 0005）。既存のエンジンは、挙動を確かめる参考にする（ADR 0003）。
+2. ルールブックで決まらない時や、出典同士が食い違う時は、`docs/rules/open-questions.md` に書いてユーザーに聞く。答えるために、ユーザーが普通の読者として Wiki のページを1つ読んでもよい。
 
 質問はある程度ためてから、まとめて出す。答えを待つ間は、ほかのカードの作業を進める。
 
 ### Wiki とルールブックの入手
 
-Wiki は、ページも API も bot 判定（Anubis）に阻まれて、自動では取得できない。判定は回避しない。ユーザーが自分のブラウザで書き出して `sources/` に置く（`sources/` は .gitignore に入っている）。統括は、ユーザーの手間ができるだけ少なくなるよう、準備を済ませてから頼む。
+ルールブックの PDF は、[docs/research/data-and-formats.md](research/data-and-formats.md) の5節にある URL をユーザーにブラウザで開いてもらい、保存したものを `sources/rulebooks/` に置いてもらう（`sources/` は .gitignore に入っている）。この URL が今も開けるかは、まだ確かめていない。統括と子エージェントは、出版社のサイトを取得しない。
 
-統括が用意するもの:
+Wiki のまとめての書き出しは、2026-12-16 にやめた（ADR 0009）。Wiki は、ページも API も bot 判定（Anubis）に阻まれて、自動では取得できない。判定は回避しない。そこで、ユーザーが自分のブラウザの Special:Export でページを書き出す予定だった。2026-12-16 にユーザーがサインインせずに Special:Export を開くと、「Sign in required」と出て、書き出しの入力欄は出なかった。書き出せたのは 998 ページのうち 0 ページである（ユーザーの報告）。アカウントは申請して管理者の承認を待つもので、Wiki を編集する人のためにある。承認までの時間も、承認されるかどうかも分からないので、ユーザーは当面申請しないと決めた。
 
-- `sources/wiki-pages/<拡張>.txt`: 書き出すページ名の一覧。1行に1ページずつ書く。カード名は dominiontabs の card_db から作り、ルール用語のページ（Turn、Supply、Trash など）も加える。
-
-ユーザーに渡す手順の下書き:
-
-1. ブラウザで https://wiki.dominionstrategy.com/index.php/Special:Export を開く。
-2. ページ名を入れる大きな入力欄に、`sources/wiki-pages/<拡張>.txt` の中身を貼る。
-3. 「Include only the current revision, not the full history」にチェックが入っていることを確かめる。
-4. 「Include templates」にチェックを入れる。
-5. 「Save as file」にチェックを入れてから、「Export」を押す。
-6. 保存された XML を `sources/wiki/<拡張>.xml` に置く。
-
-この下書きは、MediaWiki の Special:Export の一般的な画面をもとに書いた。この Wiki の画面では確かめていない。最初の1回はユーザーと一緒に進め、画面の文言が違っていたら手順を直してから残りを頼む。まず全ページを一度に試し、失敗したら拡張ごとに分ける。
-
-ルールブックの PDF は、[docs/research/data-and-formats.md](research/data-and-formats.md) の5節にある URL をユーザーにブラウザで開いてもらい、保存したものを `sources/rulebooks/` に置いてもらう。
-
-書き出しが済んだら、統括はページ数を数え、主要なカードのページがそろっているかを確かめる。手間が大きすぎた時は、方法を見直す（[issue #1](https://github.com/kayoshii-eve/dominion_ai/issues/1)）。
+今後、Wiki はまとめても、スクリプトでも、誰も取得しない。書き出しのために作った `tools/wiki/` はリポジトリに残すが、使わない。Wiki でしか答えの出ない質問がユーザーの負担になったら、方法を見直す。この判断は [issue #1](https://github.com/kayoshii-eve/dominion_ai/issues/1) で追い、統括はマイルストーンごとにそうした質問の数を報告する。
 
 ### 人間の対局ログ
 
@@ -171,23 +157,26 @@ Wiki は、ページも API も bot 判定（Anubis）に阻まれて、自動�
 - 子エージェント: ファイルを書く子には、それぞれ別の git worktree を渡す。渡せない時は直列にする。モデルと推論の強さは、ユーザーの pstack の設定（`~/.claude/rules/pstack-models.md`）に従う。
 - PR とマージ: 子は PR を出す。GitHub Actions の CI が通り、独立したレビュー役の子が承認したら、統括が main にマージする。この権限は、2026-12-15 にユーザーが明示して与えた。ユーザーはマイルストーンごとに報告を受けて確認する。
 - 実行する場所: ユーザーの Mac の上で動かし、GitHub にはユーザーの gh の認証で書き込む。コミットのメールアドレスは、このリポジトリのローカル設定で GitHub の noreply アドレスになっている。worktree も同じ設定を使う。
-- 台帳: 台帳と status はディスクに置き、測ったことと測っていないことを分けて書く。
+- 台帳: 台帳と status はディスクに置き、測ったことと測っていないことを分けて書く。置き場所は、リポジトリの直下の `.orchestrate/dominion-engine/` で、git には入れない（.gitignore に入っている）。
 - 費用: 上限は設けない。マイルストーンごとに、親と子それぞれの使用量を記録から数えて報告する。
-- ユーザーを待たない: ルールの質問への答えや、資料の書き出しを待つ間は、ほかの作業を進める。
-- ユーザーが操作した結果（書き出し、設定の変更など）は、報告を受けたら自分で読み取って確かめてから先へ進む。
+- ユーザーを待たない: ルールの質問への答えや、ルールブックの保存を待つ間は、ほかの作業を進める。
+- ユーザーが操作した結果（ルールブックの保存、設定の変更など）は、報告を受けたら自分で読み取って確かめてから先へ進む。
 
 ## ユーザーに頼むこと
 
-- Wiki の書き出しと、ルールブックの保存（上記の手順）。
+- ルールブックの PDF の保存（上記の手順）。
 - 自分の対局のログのコピー（拡張ごとに数局）。
-- `docs/rules/open-questions.md` の質問への回答。
+- `docs/rules/open-questions.md` の質問への回答。ルールブックで決まらない裁定は、ここに来る。答えるために Wiki のページを1つ読むのはよいが、まとめて書き出すことは頼まない。
 - 人間との対戦評価のために、dominion.games の運営に協力を打診するかの判断（[issue #3](https://github.com/kayoshii-eve/dominion_ai/issues/3)）。
 
 ## まだ分かっていないこと
 
 - dominion.games のレート戦で、王国をどう決めているかの細部。ランドスケープの枚数、Colony/Platinum と Shelters の決め方、Young Witch の bane などが分かっていない。ユーザーへの最初の質問に入れる。
 - プロモカードを対象にするか。これもユーザーへの最初の質問に入れる。
-- Dominion Strategy Wiki のページ構成と、裁定がどうまとめられているか。書き出してから確かめる。
+- Dominion Strategy Wiki のページ構成と、裁定がどうまとめられているか。書き出しをやめたので、まとめては確かめない。
+- サインインせずに Wiki の記事を読めるか、サインインしたアカウントで Special:Export を使えるか、Wiki の利用規約に何が書いてあるか。どれも誰も確かめていない（ADR 0009）。
+- ルールブックの PDF が、後から変わったカードの文面を反映しているか。
+- [docs/research/data-and-formats.md](research/data-and-formats.md) の5節にあるルールブックの URL が、今も開けるか。
 - 日本語のカード名の出所。
 - Arcana の発売状況（[issue #2](https://github.com/kayoshii-eve/dominion_ai/issues/2)）。
 - 人間の対局ログを公開しているデータの入手先（[issue #4](https://github.com/kayoshii-eve/dominion_ai/issues/4)）。

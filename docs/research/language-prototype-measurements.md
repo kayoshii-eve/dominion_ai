@@ -28,6 +28,7 @@ Rust と Python で同じ小さなゲームを試作し（`prototypes/rust/`、`
 ## マシン
 
 - Apple M4 Max、16コア、メモリ 48 GiB、macOS 26.4.1 [確認 `env.json`]
+- 測ったコミットは `env.json` の `git_head` にある 9722601f7cd86e8a6708936b64d7e09c89c45bdb だが、2026-12-16 に5つのコミットの作者のメールアドレスを差し替えるため main を書き換えたので、今の main では同じツリーを持つ 4448b07d48207bb0e9a6ff4930f9608efbcef895 に当たる [確認 `git rev-parse <commit>^{tree}` が両方とも b339e05601d8ce0b825e3ae2a09da6dacf7d9480 を返す]。
 - 系列の実行は 2026-12-16 01:06:25 から 01:11:08（JST、最後の実行の開始時刻）。1分間のロードアベレージは 3.10 から 8.35、中央値 4.84 [確認 `summary.json` の `load1`]。ほかのプロセスが動いていた。止めていない。両側を交互に並べたので、同じ揺れを両方が受けている。
 - Rust 1.94.1、`[profile.release]` は `opt-level = 3`、`lto = "fat"`、`codegen-units = 1`。ビルドの記録（`build-rust.log`）で、ベンチのバイナリに `-C opt-level=3 -C lto=fat -C codegen-units=1` が渡り、`-C debug-assertions` も `-C overflow-checks` も渡っていないことを確かめた [確認]。
 - CPython 3.12.10（uv が入れたもの、`--enable-optimizations --with-lto` で組まれている）。`sys.flags.optimize` は 0、GC は有効で閾値は (700, 10, 10) [確認 `env.json`]。Python の試作と、Rust のバインディングを動かす仮想環境は、同じインタプリタの実体を指す [確認]。

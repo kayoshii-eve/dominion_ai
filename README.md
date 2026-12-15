@@ -2,7 +2,7 @@
 
 An unofficial research project to build an AI that plays Dominion at the level of top human players. The first step is a headless rules engine built for self-play and search: it pauses at every decision, clones whole game states, and exposes per-player observations.
 
-Status: M0 (setup) in progress. The plan and decisions are written in Japanese in [docs/brief.md](docs/brief.md) and [docs/adr/](docs/adr/).
+Status: M0 (setup) is done. M1 (base set and probe cards) is in progress. The plan and decisions are written in Japanese in [docs/brief.md](docs/brief.md) and [docs/adr/](docs/adr/).
 
 ## Repository layout
 
