@@ -127,8 +127,10 @@ def run_buy(g, fr):
         coins = g.coins
         pots = g.potions
         sup = g.supply
-        for c in PILE_IDS:
-            if sup[c] and COST[c] <= coins and PCOST[c] <= pots:
+        for c in BUY_ORDER:
+            if COST[c] > coins:
+                break
+            if sup[c] and PCOST[c] <= pots:
                 legal.append(BUY + c)
     legal.append(END)
     return ask(g, fr, p, K_BUY, tuple(legal))
@@ -563,6 +565,7 @@ NC = len(NAME)
 ACTION_IDS = tuple(c for c in range(NC) if TYPES[c] & ACTION)
 TREASURE_IDS = tuple(c for c in range(NC) if TYPES[c] & TREASURE)
 PILE_IDS = tuple(range(NC))
+BUY_ORDER = tuple(sorted(PILE_IDS, key=lambda c: COST[c]))
 BOM_TARGETS = tuple(
     c for c in ACTION_IDS
     if not TYPES[c] & COMMAND and COST[c] < COST[BAND_OF_MISFITS] and PCOST[c] <= PCOST[BAND_OF_MISFITS]
