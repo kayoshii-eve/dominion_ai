@@ -1,0 +1,35 @@
+Wed Dec 16 01:11:28 2026    /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/bench/results/2026-12-16/profiles/python-bench-games.prof
+
+         10897873 function calls (10896990 primitive calls) in 3.100 seconds
+
+   Ordered by: internal time
+   List reduced from 566 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    39818    0.404    0.000    0.407    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:52(shuffle)
+   619273    0.288    0.000    2.050    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:437(_run)
+        1    0.284    0.284    3.084    3.084 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/cli.py:116(bench_games)
+   618273    0.283    0.000    2.650    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:430(step)
+   376877    0.279    0.000    0.429    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:119(run_buy)
+  2349790    0.194    0.000    0.194    0.000 {method 'append' of 'list' objects}
+   189297    0.151    0.000    0.791    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:158(run_cleanup)
+   213952    0.140    0.000    0.194    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:102(run_action)
+   190297    0.127    0.000    0.249    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:446(_next_turn)
+   215919    0.127    0.000    0.581    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:63(draw)
+  1426117    0.122    0.000    0.122    0.000 {method 'pop' of 'list' objects}
+   618273    0.109    0.000    0.153    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:87(ask)
+   376877    0.102    0.000    0.166    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:139(ans_buy)
+   656984    0.077    0.000    0.077    0.000 {method 'extend' of 'list' objects}
+   189297    0.070    0.000    0.070    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:481(_game_over)
+965517/965361    0.068    0.000    0.068    0.000 {built-in method builtins.len}
+   416652    0.050    0.000    0.050    0.000 {method 'clear' of 'list' objects}
+   618273    0.049    0.000    0.049    0.000 {method 'random' of '_random.Random' objects}
+   213952    0.023    0.000    0.073    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:111(ans_action)
+   150327    0.020    0.000    0.020    0.000 {method 'remove' of 'list' objects}
+    77908    0.018    0.000    0.024    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:80(gain)
+    24655    0.016    0.000    0.048    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:95(play_from_hand)
+    27256    0.016    0.000    0.029    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:212(run_cellar)
+     4000    0.012    0.000    0.022    0.000 {built-in method builtins.sum}
+    27256    0.011    0.000    0.028    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:216(ans_cellar)
+
+

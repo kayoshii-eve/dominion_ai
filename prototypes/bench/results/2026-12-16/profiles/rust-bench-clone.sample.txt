@@ -1,0 +1,328 @@
+Analysis of sampling bench-clone (pid 38460) every 1 millisecond
+Process:         bench-clone [38460]
+Path:            /Users/USER/*/bench-clone
+Load Address:    0x1043a4000
+Identifier:      bench-clone
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  python3.12 [37773]
+Target Type:     live task
+
+Date/Time:       2026-12-16 01:11:20.287 +0900
+Launch Time:     2026-12-16 01:11:19.755 +0900
+OS Version:      macOS 26.4.1 (25E253)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         2672K
+Physical footprint (peak):  2672K
+Idle exit:                  untracked
+----
+
+Call graph:
+    3056 Thread_379915262   DispatchQueue_1: com.apple.main-thread  (serial)
+      3056 start  (in dyld) + 6992  [0x1810cfda4]
+        3056 main  (in bench-clone) + 864  [0x1043a84e4]
+          3056 std::sys::backtrace::__rust_begin_short_backtrace::hd36cf328b1c21d65  (in bench-clone) + 12  [0x1043a6d48]
+            295 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3568,3576,...  [0x1043a5628,0x1043a5630,...]
+            233 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3712  [0x1043a56b8]
+            + 91 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 91 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + 84 _xzm_free  (in libsystem_malloc.dylib) + 0,28,...  [0x1812a906c,0x1812a9088,...]
+            + 48 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 30 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! 13 _platform_memset  (in libsystem_platform.dylib) + 180,160,...  [0x1814951a4,0x181495190,...]
+            + ! 5 DYLD-STUB$$_platform_bzero  (in libsystem_malloc.dylib) + 12  [0x1812c07f8]
+            + 8 _free  (in libsystem_malloc.dylib) + 36,28,...  [0x1812b8c70,0x1812b8c68,...]
+            + 2 DYLD-STUB$$free  (in bench-clone) + 4  [0x1043e1354]
+            233 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3936  [0x1043a5798]
+            + 150 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 149 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + ! 1 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 12  [0x1812c0b18]
+            + 55 _xzm_free  (in libsystem_malloc.dylib) + 996,0,...  [0x1812a9450,0x1812a906c,...]
+            + 14 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 9 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! 5 _platform_memset  (in libsystem_platform.dylib) + 180,188  [0x1814951a4,0x1814951ac]
+            + 11 _free  (in libsystem_malloc.dylib) + 20,76,...  [0x1812b8c60,0x1812b8c98,...]
+            + 2 DYLD-STUB$$free  (in bench-clone) + 4  [0x1043e1354]
+            + 1 free  (in libsystem_malloc.dylib) + 0  [0x18127f6b8]
+            189 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3824  [0x1043a5728]
+            + 128 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 124 mach_absolute_time  (in libsystem_kernel.dylib) + 108,112,...  [0x18144810c,0x181448110,...]
+            + ! 4 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 12,8  [0x1812c0b18,0x1812c0b14]
+            + 46 _xzm_free  (in libsystem_malloc.dylib) + 28,0,...  [0x1812a9088,0x1812a906c,...]
+            + 12 _free  (in libsystem_malloc.dylib) + 0,36,...  [0x1812b8c4c,0x1812b8c70,...]
+            + 3 free  (in libsystem_malloc.dylib) + 0  [0x18127f6b8]
+            182 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3808  [0x1043a5718]
+            + 72 _xzm_free  (in libsystem_malloc.dylib) + 28,996,...  [0x1812a9088,0x1812a9450,...]
+            + 64 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 62 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + ! 2 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 12  [0x1812c0b18]
+            + 31 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 23 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! 8 _platform_memset  (in libsystem_platform.dylib) + 180,208  [0x1814951a4,0x1814951c0]
+            + 14 _free  (in libsystem_malloc.dylib) + 0,108,...  [0x1812b8c4c,0x1812b8cb8,...]
+            + 1 DYLD-STUB$$free  (in bench-clone) + 4  [0x1043e1354]
+            174 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3744  [0x1043a56d8]
+            + 65 _xzm_free  (in libsystem_malloc.dylib) + 996,0,...  [0x1812a9450,0x1812a906c,...]
+            + 62 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 60 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + ! 2 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 8,12  [0x1812c0b14,0x1812c0b18]
+            + 37 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 27 __bzero  (in libsystem_platform.dylib) + 0,24  [0x181495090,0x1814950a8]
+            + ! 8 _platform_memset  (in libsystem_platform.dylib) + 180,188,...  [0x1814951a4,0x1814951ac,...]
+            + ! 2 DYLD-STUB$$_platform_bzero  (in libsystem_malloc.dylib) + 12  [0x1812c07f8]
+            + 6 _free  (in libsystem_malloc.dylib) + 0,12,...  [0x1812b8c4c,0x1812b8c58,...]
+            + 4 DYLD-STUB$$free  (in bench-clone) + 4  [0x1043e1354]
+            152 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3952  [0x1043a57a8]
+            + 117 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 113 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + ! 4 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 0,8  [0x1812c0b0c,0x1812c0b14]
+            + 25 _xzm_free  (in libsystem_malloc.dylib) + 580,744,...  [0x1812a92b0,0x1812a9354,...]
+            + 8 _free  (in libsystem_malloc.dylib) + 64,0  [0x1812b8c8c,0x1812b8c4c]
+            + 1 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 1 _platform_memset  (in libsystem_platform.dylib) + 180  [0x1814951a4]
+            + 1 free  (in libsystem_malloc.dylib) + 0  [0x18127f6b8]
+            137 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3116  [0x1043a5464]
+            + 75 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420,256,...  [0x1812ae078,0x1812adfd4,...]
+            + 20 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,136,...  [0x1812a8144,0x1812a815c,...]
+            + 20 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,192,...  [0x1812a88c8,0x1812a8980,...]
+            + 17 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,120,...  [0x1812b8044,0x1812b80b0,...]
+            + 5 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            124 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2508  [0x1043a5204]
+            + 62 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 256,420,...  [0x1812adfd4,0x1812ae078,...]
+            + 27 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,324,...  [0x1812a88c8,0x1812a8a04,...]
+            + 18 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,44,...  [0x1812b8044,0x1812b8064,...]
+            + 15 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,136,...  [0x1812a8144,0x1812a815c,...]
+            + 2 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            124 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3840  [0x1043a5738]
+            + 81 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            + ! 79 mach_absolute_time  (in libsystem_kernel.dylib) + 108,16,...  [0x18144810c,0x1814480b0,...]
+            + ! 2 DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 12  [0x1812c0b18]
+            + 25 _xzm_free  (in libsystem_malloc.dylib) + 12,1144,...  [0x1812a9078,0x1812a94e4,...]
+            + 11 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+            + ! 7 __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+            + ! 4 _platform_memset  (in libsystem_platform.dylib) + 180  [0x1814951a4]
+            + 7 _free  (in libsystem_malloc.dylib) + 64,0  [0x1812b8c8c,0x1812b8c4c]
+            120 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2576  [0x1043a5248]
+            + 58 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 256,88,...  [0x1812adfd4,0x1812adf2c,...]
+            + 20 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,136,...  [0x1812a8144,0x1812a815c,...]
+            + 20 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,44,...  [0x1812b8044,0x1812b8064,...]
+            + 20 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 192,8,...  [0x1812a8980,0x1812a88c8,...]
+            + 2 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            111 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3200  [0x1043a54b8]
+            + 55 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420,672,...  [0x1812ae078,0x1812ae174,...]
+            + 23 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,120,...  [0x1812b8044,0x1812b80b0,...]
+            + 20 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,136,...  [0x1812a8144,0x1812a815c,...]
+            + 10 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,180,...  [0x1812a88c8,0x1812a8974,...]
+            + 3 DYLD-STUB$$malloc  (in bench-clone) + 4,0  [0x1043e1384,0x1043e1380]
+            95 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2096  [0x1043a5068]
+            + 48 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420,88,...  [0x1812ae078,0x1812adf2c,...]
+            + 19 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,120,...  [0x1812b8044,0x1812b80b0,...]
+            + 17 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,0,...  [0x1812a8144,0x1812a80d4,...]
+            + 8 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 180,192,...  [0x1812a8974,0x1812a8980,...]
+            + 3 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            94 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2632  [0x1043a5280]
+            + 43 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420,256,...  [0x1812ae078,0x1812adfd4,...]
+            + 19 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,212,...  [0x1812a8144,0x1812a81a8,...]
+            + 16 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,44,...  [0x1812b8044,0x1812b8064,...]
+            + 15 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,192,...  [0x1812a88c8,0x1812a8980,...]
+            + 1 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            76 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2156  [0x1043a50a4]
+            + 36 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 256,88,...  [0x1812adfd4,0x1812adf2c,...]
+            + 13 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,212,...  [0x1812a8144,0x1812a81a8,...]
+            + 13 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 44,12,...  [0x1812b8064,0x1812b8044,...]
+            + 11 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 180,336,...  [0x1812a8974,0x1812a8a10,...]
+            + 3 DYLD-STUB$$malloc  (in bench-clone) + 4,0  [0x1043e1384,0x1043e1380]
+            67 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3728  [0x1043a56c8]
+            + 47 _xzm_free  (in libsystem_malloc.dylib) + 996,28,...  [0x1812a9450,0x1812a9088,...]
+            + 15 _free  (in libsystem_malloc.dylib) + 0,64,...  [0x1812b8c4c,0x1812b8c8c,...]
+            + 4 DYLD-STUB$$free  (in bench-clone) + 4  [0x1043e1354]
+            + 1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+            +   1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x18144810c]
+            55 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2668  [0x1043a52a4]
+            + 49 _platform_memmove  (in libsystem_platform.dylib) + 428,452,...  [0x18149556c,0x181495584,...]
+            + 6 DYLD-STUB$$memcpy  (in bench-clone) + 4,0  [0x1043e139c,0x1043e1398]
+            54 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2548  [0x1043a522c]
+            + 49 _platform_memmove  (in libsystem_platform.dylib) + 452,428,...  [0x181495584,0x18149556c,...]
+            + 5 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            43 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2184  [0x1043a50c0]
+            + 39 _platform_memmove  (in libsystem_platform.dylib) + 428,460,...  [0x18149556c,0x18149558c,...]
+            + 4 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            37 _xzm_free  (in libsystem_malloc.dylib) + 1552,1568,...  [0x1812a967c,0x1812a968c,...]
+            36 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2032  [0x1043a5028]
+            + 23 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 420,256,...  [0x1812ae078,0x1812adfd4,...]
+            + 5 DYLD-STUB$$malloc  (in bench-clone) + 0  [0x1043e1380]
+            + 4 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 0  [0x1812a88c0]
+            + 2 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 136  [0x1812a815c]
+            + 2 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 120  [0x1812b80b0]
+            35 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3268  [0x1043a54fc]
+            + 31 _platform_memmove  (in libsystem_platform.dylib) + 180,0,...  [0x181495474,0x1814953c0,...]
+            + 4 DYLD-STUB$$memcpy  (in bench-clone) + 4,0  [0x1043e139c,0x1043e1398]
+            29 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2252  [0x1043a5104]
+            + 18 _platform_memmove  (in libsystem_platform.dylib) + 0,460,...  [0x1814953c0,0x18149558c,...]
+            + 11 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            28 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2968  [0x1043a53d0]
+            + 28 _platform_memmove  (in libsystem_platform.dylib) + 180,204,...  [0x181495474,0x18149548c,...]
+            28 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 6392  [0x1043a6130]
+            + 13 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 836  [0x1043afe74]
+            + ! 13 engine::game::Game::ask::hbb49e6496a6b27cc  (in bench-clone) + 1412,1388,...  [0x1043b1134,0x1043b111c,...]
+            + 6 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 184,196,...  [0x1043afbe8,0x1043afbf4,...]
+            + 4 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 1816  [0x1043b0248]
+            + ! 4 engine::game::Game::draw::h976a687bb8eebb40  (in bench-clone) + 220,264  [0x1043b0b08,0x1043b0b34]
+            + 4 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 1824  [0x1043b0250]
+            + ! 4 engine::game::Game::next_turn::hd8bdd3fbd0ca92ef  (in bench-clone) + 92,72,...  [0x1043afa54,0x1043afa40,...]
+            + 1 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 2932  [0x1043b06a4]
+            +   1 alloc::raw_vec::RawVecInner$LT$A$GT$::reserve::do_reserve_and_handle::h007fb1bdeb32d68f  (in bench-clone) + 76  [0x1043dd490]
+            +     1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::h9c6510fd141c1b2f  (in bench-clone) + 248  [0x1043dd324]
+            +       1 _realloc  (in libsystem_malloc.dylib) + 92  [0x1812b8d28]
+            24 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2064  [0x1043a5048]
+            + 24 _platform_memmove  (in libsystem_platform.dylib) + 428,452,...  [0x18149556c,0x181495584,...]
+            24 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2212  [0x1043a50dc]
+            + 12 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 88,256,...  [0x1812adf2c,0x1812adfd4,...]
+            + 6 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 8,192,...  [0x1812a88c8,0x1812a8980,...]
+            + 3 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,136  [0x1812a8144,0x1812a815c]
+            + 2 DYLD-STUB$$malloc  (in bench-clone) + 4  [0x1043e1384]
+            + 1 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 120  [0x1812b80b0]
+            24 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3156  [0x1043a548c]
+            + 19 _platform_memmove  (in libsystem_platform.dylib) + 460,452,...  [0x18149558c,0x181495584,...]
+            + 5 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            23 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2744  [0x1043a52f0]
+            + 12 DYLD-STUB$$memcpy  (in bench-clone) + 4,0  [0x1043e139c,0x1043e1398]
+            + 11 _platform_memmove  (in libsystem_platform.dylib) + 460,0,...  [0x18149558c,0x1814953c0,...]
+            23 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2812  [0x1043a5334]
+            + 14 _platform_memmove  (in libsystem_platform.dylib) + 460,0  [0x18149558c,0x1814953c0]
+            + 9 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            22 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2124  [0x1043a5084]
+            + 16 _platform_memmove  (in libsystem_platform.dylib) + 428,452,...  [0x18149556c,0x181495584,...]
+            + 6 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            21 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2604  [0x1043a5264]
+            + 19 _platform_memmove  (in libsystem_platform.dylib) + 452,428,...  [0x181495584,0x18149556c,...]
+            + 2 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            21 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2864  [0x1043a5368]
+            + 14 _platform_memmove  (in libsystem_platform.dylib) + 0,428,...  [0x1814953c0,0x18149556c,...]
+            + 7 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            19 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2704  [0x1043a52c8]
+            + 7 _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 96,252,...  [0x1812adf34,0x1812adfd0,...]
+            + 5 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112,164  [0x1812a8144,0x1812a8178]
+            + 4 _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 192,180,...  [0x1812a8980,0x1812a8974,...]
+            + 2 DYLD-STUB$$malloc  (in bench-clone) + 0  [0x1043e1380]
+            + 1 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12  [0x1812b8044]
+            18 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3244  [0x1043a54e4]
+            + 17 _platform_memmove  (in libsystem_platform.dylib) + 452,460,...  [0x181495584,0x18149558c,...]
+            + 1 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            17 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3024  [0x1043a5408]
+            + 11 _platform_memmove  (in libsystem_platform.dylib) + 0,460,...  [0x1814953c0,0x18149558c,...]
+            + 6 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            17 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3084  [0x1043a5444]
+            + 11 _platform_memmove  (in libsystem_platform.dylib) + 460,0,...  [0x18149558c,0x1814953c0,...]
+            + 6 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            14 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2360  [0x1043a5170]
+            + 10 _platform_memmove  (in libsystem_platform.dylib) + 428,460,...  [0x18149556c,0x18149558c,...]
+            + 4 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            14 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 2388  [0x1043a518c]
+            + 8 DYLD-STUB$$memcpy  (in bench-clone) + 4  [0x1043e139c]
+            + 6 _platform_memmove  (in libsystem_platform.dylib) + 460,428,...  [0x18149558c,0x18149556c,...]
+            14 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3760  [0x1043a56e8]
+            + 13 _xzm_free  (in libsystem_malloc.dylib) + 0,28,...  [0x1812a906c,0x1812a9088,...]
+            + 1 _free  (in libsystem_malloc.dylib) + 108  [0x1812b8cb8]
+            5 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3856  [0x1043a5748]
+            + 3 _xzm_free  (in libsystem_malloc.dylib) + 120,580,...  [0x1812a90e4,0x1812a92b0,...]
+            + 1 _free  (in libsystem_malloc.dylib) + 64  [0x1812b8c8c]
+            + 1 free  (in libsystem_malloc.dylib) + 0  [0x18127f6b8]
+            3 engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone) + 2968,2972  [0x1043b06c8,0x1043b06cc]
+            1 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 292  [0x1043a495c]
+            + 1 core::ptr::drop_in_place$LT$engine..game..Game$GT$::h518e33a8b722fa92  (in bench-clone) + 20  [0x1043a6d64]
+            +   1 _xzm_free  (in libsystem_malloc.dylib) + 1556  [0x1812a9680]
+            1 bench_clone::main::h8c4e04803b50dcc3  (in bench-clone) + 3972  [0x1043a57bc]
+              1 clock_gettime  (in libsystem_c.dylib) + 60  [0x181328d60]
+                1 clock_gettime_nsec_np  (in libsystem_c.dylib) + 240  [0x18131b0cc]
+                  1 mach_timebase_info  (in libsystem_kernel.dylib) + 32  [0x181447fec]
+
+Total number in stack (recursive counted multiple, when >=5):
+        18       _platform_memmove  (in libsystem_platform.dylib) + 0  [0x1814953c0]
+        16       DYLD-STUB$$memcpy  (in bench-clone) + 0  [0x1043e1398]
+        12       _xzm_free  (in libsystem_malloc.dylib) + 0  [0x1812a906c]
+        10       <deduplicated_symbol>  (in libsystem_malloc.dylib) + 0  [0x1812a80d4]
+        10       DYLD-STUB$$malloc  (in bench-clone) + 0  [0x1043e1380]
+        10       _free  (in libsystem_malloc.dylib) + 0  [0x1812b8c4c]
+        10       _malloc_zone_malloc  (in libsystem_malloc.dylib) + 0  [0x1812b8038]
+        10       _xzm_xzone_malloc  (in libsystem_malloc.dylib) + 0  [0x1812a88c0]
+        10       _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib) + 0  [0x1812aded4]
+        8       _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x1812a9484]
+        8       mach_absolute_time  (in libsystem_kernel.dylib) + 0  [0x1814480a0]
+        6       DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib) + 0  [0x1812c0b0c]
+        6       _platform_memset  (in libsystem_platform.dylib) + 0  [0x1814950f0]
+        6       _xzm_free  (in libsystem_malloc.dylib) + 352  [0x1812a91cc]
+        5       DYLD-STUB$$free  (in bench-clone) + 0  [0x1043e1350]
+        5       __bzero  (in libsystem_platform.dylib) + 0  [0x181495090]
+
+Sort by top of stack, same collapsed (when >= 5):
+        mach_absolute_time  (in libsystem_kernel.dylib)        679
+        _xzm_free  (in libsystem_malloc.dylib)        473
+        _xzm_xzone_malloc_tiny  (in libsystem_malloc.dylib)        419
+        _platform_memmove  (in libsystem_platform.dylib)        386
+        bench_clone::main::h8c4e04803b50dcc3  (in bench-clone)        295
+        <deduplicated_symbol>  (in libsystem_malloc.dylib)        134
+        _malloc_zone_malloc  (in libsystem_malloc.dylib)        130
+        _xzm_xzone_malloc  (in libsystem_malloc.dylib)        125
+        DYLD-STUB$$memcpy  (in bench-clone)        96
+        __bzero  (in libsystem_platform.dylib)        96
+        _free  (in libsystem_malloc.dylib)        83
+        _platform_memset  (in libsystem_platform.dylib)        39
+        DYLD-STUB$$malloc  (in bench-clone)        28
+        DYLD-STUB$$mach_absolute_time  (in libsystem_malloc.dylib)        15
+        DYLD-STUB$$free  (in bench-clone)        13
+        engine::game::Game::ask::hbb49e6496a6b27cc  (in bench-clone)        13
+        engine::game::Game::advance::h6c2033b4268a5a38  (in bench-clone)        9
+        DYLD-STUB$$_platform_bzero  (in libsystem_malloc.dylib)        7
+        free  (in libsystem_malloc.dylib)        6
+
+Binary Images:
+       0x1043a4000 -        0x1043ef47f +bench-clone (0) <B2017FF6-B341-3C09-B210-E606AEE4AE3A> /Users/*/bench-clone
+       0x181028000 -        0x18107ab4b  libobjc.A.dylib (951.7) <2E858E25-1FF6-3DA6-84F6-911630620512> /usr/lib/libobjc.A.dylib
+       0x18107b000 -        0x1810afb34  libdyld.dylib (1376.6) <2C3C5F75-3686-39A1-9202-BD4D2133379D> /usr/lib/system/libdyld.dylib
+       0x1810b0000 -        0x181155ec7  dyld (1.0.0 - 1376.6) <9F682DCF-340C-3BFA-BCDD-DD702F30313E> /usr/lib/dyld
+       0x181156000 -        0x181159228  libsystem_blocks.dylib (96) <2EA73169-CF76-3DD1-9869-F23C8B338022> /usr/lib/system/libsystem_blocks.dylib
+       0x18115a000 -        0x1811ae51f  libxpc.dylib (3102.100.102) <618039C8-9965-3782-A7D2-90FD4C3DD66F> /usr/lib/system/libxpc.dylib
+       0x1811af000 -        0x1811cf9bf  libsystem_trace.dylib (1861.100.19) <08629650-54FC-3AA6-910E-EACA563804D0> /usr/lib/system/libsystem_trace.dylib
+       0x1811d0000 -        0x18127ddaf  libcorecrypto.dylib (1922.101.2) <D1EC203E-9B2E-391B-8DE3-7C58F0589437> /usr/lib/system/libcorecrypto.dylib
+       0x18127e000 -        0x1812ce1d7  libsystem_malloc.dylib (812.100.31) <2AD21BE3-FFDB-31D5-A3D7-2F7F672D6E92> /usr/lib/system/libsystem_malloc.dylib
+       0x1812cf000 -        0x18131623f  libdispatch.dylib (1542.100.32) <E17AA23F-DB2A-3302-B14C-F6B08C540FCF> /usr/lib/system/libdispatch.dylib
+       0x181317000 -        0x181319ffb  libsystem_featureflags.dylib (103) <0DE01F76-4B36-35A2-98F9-43DD147EDD95> /usr/lib/system/libsystem_featureflags.dylib
+       0x18131a000 -        0x18139aef7  libsystem_c.dylib (1752.100.10) <66EBD321-6899-3863-BA24-5CFC3076A0CB> /usr/lib/system/libsystem_c.dylib
+       0x18139b000 -        0x18142bae7  libc++.1.dylib (2100.43) <1E9541EC-C564-38CB-BED6-46F708E8D863> /usr/lib/libc++.1.dylib
+       0x18142c000 -        0x18144675f  libc++abi.dylib (2100.43) <E8D325ED-3B97-325E-B494-B1B0FF93D133> /usr/lib/libc++abi.dylib
+       0x181447000 -        0x18148428f  libsystem_kernel.dylib (12377.101.15) <51565B39-F595-3E96-A217-FEF29815057A> /usr/lib/system/libsystem_kernel.dylib
+       0x181485000 -        0x181491b3b  libsystem_pthread.dylib (539.100.4) <E7A73008-0C09-31E3-9DD9-0C61652F0E85> /usr/lib/system/libsystem_pthread.dylib
+       0x181492000 -        0x18149a8f3  libsystem_platform.dylib (375.100.10) <D93EC420-F465-3A3A-916D-A04AF9B023EB> /usr/lib/system/libsystem_platform.dylib
+       0x18149b000 -        0x1814ca6eb  libsystem_info.dylib (600) <201FD67C-3DF6-3788-B132-A69CAA2AA3D7> /usr/lib/system/libsystem_info.dylib
+       0x185460000 -        0x185469e5f  libsystem_darwin.dylib (1752.100.10) <D5BA0CAB-F283-3620-AAA9-1EEB718E1BA8> /usr/lib/system/libsystem_darwin.dylib
+       0x1858cb000 -        0x1858dcf5b  libsystem_notify.dylib (348.100.7) <9F46F30B-B7C0-3DD7-AC38-57B78C7971FF> /usr/lib/system/libsystem_notify.dylib
+       0x187b95000 -        0x187baff5b  libsystem_networkextension.dylib (2226.101.1) <85169C7B-48DD-3542-AD38-F1B88EA2A95A> /usr/lib/system/libsystem_networkextension.dylib
+       0x187c32000 -        0x187c49fdf  libsystem_asl.dylib (406) <6427D987-7938-3278-8C14-10FB9C06BBD5> /usr/lib/system/libsystem_asl.dylib
+       0x1897ed000 -        0x1897f5387  libsystem_symptoms.dylib (2169.100.30) <28B6E34E-9C7D-3437-A3F1-A3C979DE579A> /usr/lib/system/libsystem_symptoms.dylib
+       0x18da88000 -        0x18dac025f  libsystem_containermanager.dylib (725.100.37) <14750F95-BB3A-3654-8610-A05A454643A8> /usr/lib/system/libsystem_containermanager.dylib
+       0x18ee98000 -        0x18ee9c5d7  libsystem_configuration.dylib (1405.100.8) <634F597D-F8BD-3C00-B967-86047FC15D14> /usr/lib/system/libsystem_configuration.dylib
+       0x18ee9d000 -        0x18eea38cf  libsystem_sandbox.dylib (2680.100.174) <AF76231D-EADC-3399-9414-6AD90FB4EA89> /usr/lib/system/libsystem_sandbox.dylib
+       0x1904e3000 -        0x1904e61fb  libquarantine.dylib (196.100.8) <268FEB6E-A237-3050-BFFF-AE3A66B7EAD4> /usr/lib/system/libquarantine.dylib
+       0x190c82000 -        0x190c88d03  libsystem_coreservices.dylib (191.4.5) <7129349D-04F9-3C3C-BF37-3082C1468654> /usr/lib/system/libsystem_coreservices.dylib
+       0x191207000 -        0x191244a77  libsystem_m.dylib (3312.100.1) <83B173CD-7F32-3901-8E67-C0B2676BE015> /usr/lib/system/libsystem_m.dylib
+       0x191246000 -        0x191249527  libmacho.dylib (1376.6) <9729ECEA-0A08-32E3-8BDB-B42FC15FF258> /usr/lib/system/libmacho.dylib
+       0x191263000 -        0x1912703a7  libcommonCrypto.dylib (600035) <710EC5FA-F77C-3646-A9E3-C037C42E1539> /usr/lib/system/libcommonCrypto.dylib
+       0x191271000 -        0x19127aca3  libunwind.dylib (2100.2) <FB0518B9-DF0F-3A03-A74B-AF1B21C26F8B> /usr/lib/system/libunwind.dylib
+       0x191283000 -        0x19128d7ff  libcopyfile.dylib (240) <0B7FF027-5579-3CBF-A12B-68A4FD36641C> /usr/lib/system/libcopyfile.dylib
+       0x19128e000 -        0x191291987  libcompiler_rt.dylib (103.3) <65E29E6E-7042-3F73-A1D2-F2C4EBCD7524> /usr/lib/system/libcompiler_rt.dylib
+       0x191292000 -        0x19129678b  libsystem_collections.dylib (1752.100.10) <B81193DE-3BEC-3340-86D0-DB7F3683D135> /usr/lib/system/libsystem_collections.dylib
+       0x191297000 -        0x19129a4cf  libsystem_secinit.dylib (168.100.7) <A6B77B36-195D-33F8-8058-FE0B5BFA9D37> /usr/lib/system/libsystem_secinit.dylib
+       0x19129b000 -        0x19129dbf7  libremovefile.dylib (85.100.6) <BD89B1A3-0D06-3881-B5E1-EFC6CFBDFCC1> /usr/lib/system/libremovefile.dylib
+       0x19129e000 -        0x19129ef27  libkeymgr.dylib (31) <DE8F8219-0072-35C2-8932-C065491ED15D> /usr/lib/system/libkeymgr.dylib
+       0x19129f000 -        0x1912a7e3f  libsystem_dnssd.dylib (2881.100.56.0.1) <DEC8BDD2-366C-3BF9-A123-35744DB06354> /usr/lib/system/libsystem_dnssd.dylib
+       0x1912a8000 -        0x1912ad09b  libcache.dylib (95) <4D6833A3-C910-3A76-AA8A-303F698B36BF> /usr/lib/system/libcache.dylib
+       0x1912ae000 -        0x1912afce3  libSystem.B.dylib (1356) <E05F5341-06B7-365E-8014-E9CD64C352FE> /usr/lib/libSystem.B.dylib
+       0x283b91000 -        0x283b98349  libRosetta.dylib (367.5) <2FC1EF06-04C4-35FC-8DC3-BEA1E9FBD63F> /usr/lib/libRosetta.dylib
+       0x28586e000 -        0x285871a4b  libsystem_darwindirectory.dylib (122) <CCAA2170-32DD-34BD-A927-32DF30893969> /usr/lib/system/libsystem_darwindirectory.dylib
+       0x285872000 -        0x28587b5a7  libsystem_eligibility.dylib (319.101.1) <2D19994A-87BB-34B8-A343-CB8DD47FF110> /usr/lib/system/libsystem_eligibility.dylib
+       0x28587c000 -        0x2858838db  libsystem_sanitizers.dylib (26) <FCB93D2F-4437-3089-A43F-A19BC23DD65B> /usr/lib/system/libsystem_sanitizers.dylib
+       0x285884000 -        0x285884bb7  libsystem_trial.dylib (474.2.18) <5BB81430-4E33-3160-94D2-1FFB2B614DB2> /usr/lib/system/libsystem_trial.dylib
