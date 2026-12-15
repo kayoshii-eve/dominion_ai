@@ -1,0 +1,12 @@
+[package]
+name = "dominion-proto-py"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "dominion_proto"
+crate-type = ["cdylib"]
+
+[dependencies]
+engine = { path = "../engine" }
+pyo3 = "0.30.1"
