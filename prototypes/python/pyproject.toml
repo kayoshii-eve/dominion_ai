@@ -1,0 +1,16 @@
+[project]
+name = "dominion-proto"
+version = "0.1.0"
+description = "Throwaway pure-Python prototype of a Dominion subset, used to measure Python against Rust"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.scripts]
+selfcheck = "dominion_proto.cli:selfcheck"
+bench-games = "dominion_proto.cli:bench_games"
+bench-clone = "dominion_proto.cli:bench_clone"
+bench-pystep = "dominion_proto.pystep:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
