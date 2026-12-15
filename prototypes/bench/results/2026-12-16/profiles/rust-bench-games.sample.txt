@@ -1,6 +1,6 @@
 Analysis of sampling bench-games (pid 37774) every 1 millisecond
 Process:         bench-games [37774]
-Path:            /Users/USER/*/bench-games
+Path:            ~/*/bench-games
 Load Address:    0x10491c000
 Identifier:      bench-games
 Version:         0
@@ -227,7 +227,7 @@ Sort by top of stack, same collapsed (when >= 5):
         DYLD-STUB$$memcpy  (in bench-games)        5
 
 Binary Images:
-       0x10491c000 -        0x10496549f +bench-games (0) <2F475DC2-104F-3501-AAD0-B1970BF56EAA> /Users/*/bench-games
+       0x10491c000 -        0x10496549f +bench-games (0) <2F475DC2-104F-3501-AAD0-B1970BF56EAA> ~/bench-games
        0x181028000 -        0x18107ab4b  libobjc.A.dylib (951.7) <2E858E25-1FF6-3DA6-84F6-911630620512> /usr/lib/libobjc.A.dylib
        0x18107b000 -        0x1810afb34  libdyld.dylib (1376.6) <2C3C5F75-3686-39A1-9202-BD4D2133379D> /usr/lib/system/libdyld.dylib
        0x1810b0000 -        0x181155ec7  dyld (1.0.0 - 1376.6) <9F682DCF-340C-3BFA-BCDD-DD702F30313E> /usr/lib/dyld

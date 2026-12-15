@@ -5,7 +5,7 @@ Using Python 3.12.10 environment at: bench/.build/venv-rust
 Resolved 1 package in 0.80ms
 Installed 1 package in 2ms
  + maturin==1.16.0
-🐍 Found CPython 3.12 at /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/bench/.build/venv-rust/bin/python
+🐍 Found CPython 3.12 at <repo>/prototypes/bench/.build/venv-rust/bin/python
 🔗 Found pyo3 bindings
    Compiling target-lexicon v0.13.6
    Compiling proc-macro2 v1.0.107
@@ -15,13 +15,13 @@ Installed 1 package in 2ms
    Compiling libc v0.2.191
    Compiling heck v0.5.0
    Compiling once_cell v1.21.4
-   Compiling engine v0.1.0 (/Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/rust/engine)
+   Compiling engine v0.1.0 (<repo>/prototypes/rust/engine)
    Compiling syn v3.0.10
    Compiling pyo3-build-config v0.30.1
    Compiling pyo3-ffi v0.30.1
    Compiling pyo3 v0.30.1
    Compiling pyo3-macros v0.30.1
-   Compiling dominion-proto-py v0.1.0 (/Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/rust/py)
+   Compiling dominion-proto-py v0.1.0 (<repo>/prototypes/rust/py)
     Finished `release` profile [optimized] target(s) in 11.17s
 📦 Built wheel for CPython 3.12 to /var/folders/8c/q432py0s00b_y90t3pxbnjth0000gn/T/.tmpkkgQez/dominion_proto-0.1.0-cp312-cp312-macosx_11_0_arm64.whl
 ✏️ Setting installed package as editable

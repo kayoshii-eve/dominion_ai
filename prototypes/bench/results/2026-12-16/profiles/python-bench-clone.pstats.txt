@@ -1,4 +1,4 @@
-Wed Dec 16 01:11:30 2026    /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/bench/results/2026-12-16/profiles/python-bench-clone.prof
+Wed Dec 16 01:11:30 2026    <repo>/prototypes/bench/results/2026-12-16/profiles/python-bench-clone.prof
 
          1498596 function calls (1497713 primitive calls) in 1.196 seconds
 
@@ -6,30 +6,30 @@ Wed Dec 16 01:11:30 2026    /Users/kazuki/work/dominion_ai/.claude/worktrees/age
    List reduced from 564 to 25 due to restriction <25>
 
    ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-   309400    0.717    0.000    0.741    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:496(clone)
-        1    0.263    0.263    1.180    1.180 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/cli.py:163(bench_clone)
+   309400    0.717    0.000    0.741    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:496(clone)
+        1    0.263    0.263    1.180    1.180 <repo>/prototypes/python/src/dominion_proto/cli.py:163(bench_clone)
 309592/309588    0.025    0.000    0.025    0.000 {built-in method __new__ of type object at 0x104c5a3f0}
-     1985    0.021    0.000    0.022    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:52(shuffle)
+     1985    0.021    0.000    0.022    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:52(shuffle)
 359777/359621    0.021    0.000    0.021    0.000 {built-in method builtins.len}
-    30990    0.016    0.000    0.113    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:437(_run)
-    30940    0.016    0.000    0.147    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:430(step)
-    18916    0.015    0.000    0.024    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:119(run_buy)
+    30990    0.016    0.000    0.113    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:437(_run)
+    30940    0.016    0.000    0.147    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:430(step)
+    18916    0.015    0.000    0.024    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:119(run_buy)
    122773    0.011    0.000    0.011    0.000 {method 'append' of 'list' objects}
-     9500    0.008    0.000    0.043    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:158(run_cleanup)
-    10711    0.008    0.000    0.011    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:102(run_action)
-     9550    0.007    0.000    0.014    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:446(_next_turn)
-    10814    0.007    0.000    0.031    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:63(draw)
+     9500    0.008    0.000    0.043    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:158(run_cleanup)
+    10711    0.008    0.000    0.011    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:102(run_action)
+     9550    0.007    0.000    0.014    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:446(_next_turn)
+    10814    0.007    0.000    0.031    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:63(draw)
     71475    0.007    0.000    0.007    0.000 {method 'pop' of 'list' objects}
-    30940    0.006    0.000    0.009    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:87(ask)
-    18916    0.006    0.000    0.010    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:139(ans_buy)
+    30940    0.006    0.000    0.009    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:87(ask)
+    18916    0.006    0.000    0.010    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:139(ans_buy)
     32967    0.004    0.000    0.004    0.000 {method 'extend' of 'list' objects}
-     9500    0.004    0.000    0.004    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:481(_game_over)
+     9500    0.004    0.000    0.004    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:481(_game_over)
        41    0.003    0.000    0.003    0.000 {built-in method marshal.loads}
     30940    0.003    0.000    0.003    0.000 {method 'random' of '_random.Random' objects}
     20912    0.003    0.000    0.003    0.000 {method 'clear' of 'list' objects}
-    10711    0.001    0.000    0.004    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:111(ans_action)
+    10711    0.001    0.000    0.004    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:111(ans_action)
      7542    0.001    0.000    0.001    0.000 {method 'remove' of 'list' objects}
-     3903    0.001    0.000    0.001    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:80(gain)
-     1211    0.001    0.000    0.003    0.000 /Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python/src/dominion_proto/engine.py:95(play_from_hand)
+     3903    0.001    0.000    0.001    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:80(gain)
+     1211    0.001    0.000    0.003    0.000 <repo>/prototypes/python/src/dominion_proto/engine.py:95(play_from_hand)
 
 

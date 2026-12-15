@@ -2,4 +2,4 @@ Using CPython 3.12.10
 Creating virtual environment at: .venv
 Resolved 1 package in 2ms
 Installed 1 package in 2ms
- + dominion-proto==0.1.0 (from file:///Users/kazuki/work/dominion_ai/.claude/worktrees/agent-a04646daaa57815d0/prototypes/python)
+ + dominion-proto==0.1.0 (from file://<repo>/prototypes/python)

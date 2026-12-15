@@ -1,6 +1,6 @@
 Analysis of sampling bench-clone (pid 38460) every 1 millisecond
 Process:         bench-clone [38460]
-Path:            /Users/USER/*/bench-clone
+Path:            ~/*/bench-clone
 Load Address:    0x1043a4000
 Identifier:      bench-clone
 Version:         0
@@ -280,7 +280,7 @@ Sort by top of stack, same collapsed (when >= 5):
         free  (in libsystem_malloc.dylib)        6
 
 Binary Images:
-       0x1043a4000 -        0x1043ef47f +bench-clone (0) <B2017FF6-B341-3C09-B210-E606AEE4AE3A> /Users/*/bench-clone
+       0x1043a4000 -        0x1043ef47f +bench-clone (0) <B2017FF6-B341-3C09-B210-E606AEE4AE3A> ~/bench-clone
        0x181028000 -        0x18107ab4b  libobjc.A.dylib (951.7) <2E858E25-1FF6-3DA6-84F6-911630620512> /usr/lib/libobjc.A.dylib
        0x18107b000 -        0x1810afb34  libdyld.dylib (1376.6) <2C3C5F75-3686-39A1-9202-BD4D2133379D> /usr/lib/system/libdyld.dylib
        0x1810b0000 -        0x181155ec7  dyld (1.0.0 - 1376.6) <9F682DCF-340C-3BFA-BCDD-DD702F30313E> /usr/lib/dyld
