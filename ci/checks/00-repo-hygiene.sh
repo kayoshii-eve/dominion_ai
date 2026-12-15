@@ -5,14 +5,14 @@ set -u
 max_bytes=1048576
 status=0
 
-tracked_sources="$(git ls-files -- sources)"
+tracked_sources="$(git ls-files -z -- sources | tr '\0' '\n')"
 if [ -n "$tracked_sources" ]; then
   echo "error: files under sources/ are tracked (docs/adr/0007):"
   echo "$tracked_sources"
   status=1
 fi
 
-tracked_pdfs="$(git ls-files | grep -iE '\.pdf$' || true)"
+tracked_pdfs="$(git ls-files -z -- ':(icase)*.pdf' | tr '\0' '\n')"
 if [ -n "$tracked_pdfs" ]; then
   echo "error: PDF files are tracked (docs/adr/0007):"
   echo "$tracked_pdfs"
@@ -32,7 +32,7 @@ if command -v shellcheck >/dev/null 2>&1; then
   scripts=()
   while IFS= read -r -d '' script; do
     scripts+=("$script")
-  done < <(git ls-files -z -- 'ci/*.sh')
+  done < <(git ls-files -z -- 'ci/*.sh' 'tools/hooks/*')
   if [ "${#scripts[@]}" -gt 0 ]; then
     shellcheck "${scripts[@]}" || status=1
   fi

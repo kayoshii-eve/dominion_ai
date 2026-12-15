@@ -2,27 +2,41 @@
 # Local guard: refuse a push that would publish downloaded material.
 # Blocks any pushed commit that adds or keeps a path under sources/, or any PDF.
 # Rulebook PDFs, wiki exports, and game logs must never leave this machine (docs/adr/0007).
-set -u
+set -u -o pipefail
 
 zero="0000000000000000000000000000000000000000"
 pattern='^sources/|\.pdf$'
 status=0
 
+# Paths are read NUL-separated so that git does not quote names with non-ASCII
+# characters, double quotes, or tabs. A quoted name would hide its extension.
+list_tree() {
+  git ls-tree -r -z --name-only "$1" | tr '\0' '\n'
+}
+
+list_range() {
+  git log -m -z --name-only --format= "$@" | tr '\0' '\n'
+}
+
 while read -r _local_ref local_sha _remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue
 
-  in_tree="$(git ls-tree -r --name-only "$local_sha" | grep -iE "$pattern" || true)"
-
-  if [ "$remote_sha" = "$zero" ]; then
-    range_args=("$local_sha" --not --remotes)
-  else
+  if [ "$remote_sha" != "$zero" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
     range_args=("$remote_sha..$local_sha")
+  else
+    range_args=("$local_sha" --not --remotes)
   fi
-  in_history="$(git log --name-only --format= "${range_args[@]}" 2>/dev/null | grep -iE "$pattern" | sort -u || true)"
 
-  if [ -n "$in_tree" ] || [ -n "$in_history" ]; then
+  if ! tree_paths="$(list_tree "$local_sha")" || ! range_paths="$(list_range "${range_args[@]}")"; then
+    echo "pre-push: refused. Could not list the paths being pushed." >&2
+    status=1
+    continue
+  fi
+
+  bad="$(printf '%s\n%s\n' "$tree_paths" "$range_paths" | grep -iE "$pattern" | sort -u || true)"
+  if [ -n "$bad" ]; then
     echo "pre-push: refused. These paths must not be published (docs/adr/0007):" >&2
-    printf '%s\n%s\n' "$in_tree" "$in_history" | grep -v '^$' | sort -u >&2
+    printf '%s\n' "$bad" >&2
     status=1
   fi
 done
