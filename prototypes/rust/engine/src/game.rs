@@ -70,6 +70,7 @@ pub enum DecisionKind {
     CellarDiscard,
     MoatReveal,
     MilitiaDiscard,
+    ThroneRoomTarget,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +89,7 @@ enum Frame {
     Cellar { discarded: u8 },
     Attack { kind: Kind, next: u8, immune: u8, asking: u8 },
     MilitiaDiscard { victim: u8 },
+    ThroneRoom,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -231,6 +233,7 @@ impl Game {
                     self.attack_body(kind, immune);
                 }
             }
+            Frame::ThroneRoom => self.ask(f, p, DecisionKind::ThroneRoomTarget),
             Frame::MilitiaDiscard { victim } => {
                 if self.players[victim as usize].hand.len() > 3 {
                     self.ask(f, victim as usize, DecisionKind::MilitiaDiscard);
@@ -282,6 +285,13 @@ impl Game {
                 self.players[victim as usize].discard.push(c);
                 self.stack.push(f);
             }
+            (Frame::ThroneRoom, Action::Pick(k)) => {
+                let c = self.take_from_hand(p, k);
+                self.players[p].play.push(c);
+                self.stack.push(Frame::Play(k));
+                self.stack.push(Frame::Play(k));
+            }
+            (Frame::ThroneRoom, Action::Decline) => {}
             _ => unreachable!("no handler for {f:?} {d:?} {a:?}"),
         }
     }
@@ -295,6 +305,7 @@ impl Game {
             }
             SMITHY => self.draw(p, 3),
             MOAT => self.draw(p, 2),
+            THRONE_ROOM => self.stack.push(Frame::ThroneRoom),
             MILITIA | WITCH => self.stack.push(Frame::Attack { kind: k, next: 1, immune: 0, asking: 0 }),
             CELLAR => {
                 self.turn.actions += 1;
@@ -358,6 +369,12 @@ impl Game {
             }
             DecisionKind::CellarDiscard => {
                 for k in bits(self.hand_kinds(subject, 0xff)) {
+                    self.legal.push(Action::Pick(k));
+                }
+                self.legal.push(Action::Decline);
+            }
+            DecisionKind::ThroneRoomTarget => {
+                for k in bits(self.hand_kinds(subject, ACTION)) {
                     self.legal.push(Action::Pick(k));
                 }
                 self.legal.push(Action::Decline);
