@@ -931,7 +931,38 @@ PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は�
 
 Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が勝つと書き、追加ターンには触れない。Seaside2nd の PDF 5 ページ目（Outpost の項）と Dominion-Alchemy-Rules の PDF 6 ページ目は、追加ターンを数えないと書く。wiki のページのコメント欄の回答も、追加ターンは経過したターンの数に入らないとする。エンジンは前から通常のターンだけを数える（テスト `the_possessed_turn_does_not_count_for_the_tie_breaker`）。
 
-PLACEHOLDER_RUNS
+### 確かめたこと（この回）
+
+数は、書き添えたコマンドの1回の実行の出力である。release の例は、HEAD 0132523（エンジンの最後の変更。その後はコメントと文書だけ）でビルドした写しで動かした。共有のマシンで、自己検査の前の 1 分の load average は 12.89 だった（`sysctl -n vm.loadavg`）。
+
+- 型のテスト: `cd engine && cargo test --locked --lib -- the_queue_takes an_outpost_turn --nocapture` が `extra turn model: joint_points=331 page_choices=347 outpost_not_taken=136 possessed_not_taken=24 longest_queue=3` と `outpost model: taken=178 refused=108 after_own_extra_turn=80 in_a_possessed_turn=118` を出した。
+- 自己検査（29 種）: `selfcheck 100000 2000 20261216 1000` は終了コード 0 で、`selfcheck agent=Uniform games=100000 steps=51544991 decisions=39473030 turns=11960776 capped=0 panics=0 census_failures=0 invariant_failures=0`、`selfcheck agent=Greedy games=100000 steps=39163882 decisions=27405390 turns=7308915 capped=0 panics=0 census_failures=0 invariant_failures=0`、`replay games=2000 replays_equal=2000 copies_independent=2000` を出した。
+  - 追加ターン: `extra_turns outpost=28753 possessed=155 queue_max=1 outpost_not_taken=183 possessed_not_taken=0`（Uniform）と `extra_turns outpost=137218 possessed=28638 queue_max=2 outpost_not_taken=7184 possessed_not_taken=2`（Greedy）。外れた Outpost のターンは、自分の Outpost のターンで使った Outpost のものがほとんどと読める（数えていない）。
+  - 使用（Uniform、Greedy の順、`plays` の行）: Caravan 126,801 と 339,980、Outpost 29,482 と 148,095、Possession 160 と 29,327、Potion 197,155 と 554,404。
+  - 最大と上限: `maxima stack=9 stack_bound=27 in_play_records=13 pinned_records=6 pinned_bound=51 pending=4 pending_bound=6 deck=92 cards_in_game=286`（Uniform）、`maxima stack=10 stack_bound=27 in_play_records=28 pinned_records=11 pinned_bound=51 pending=4 pending_bound=6 deck=106 cards_in_game=286`（Greedy）。追加ターンの列は最大 2 で、型の最長 3 と容量 4 の内にある。保留効果と固定の上限は、この回で変わらない。
+- 基本セットの対局は変わらない: `selfcheck 100000 2000 20261216 1000 26` と `selfcheck 50000 1000 4242 1000 26` を、この回の写しと、前の頭 ce08fc5 の写し（`git archive` で取り出してビルドした）で動かし、`seconds` の行を除いて `diff` で比べた。違いは、どちらのシードでも `extra_turns` の行に2つの欄（`outpost_not_taken=0 possessed_not_taken=0`）が加わったことだけで、`selfcheck`、`plays`、`decision_kinds`、`results`、`maxima`、`replay` の行は同じだった。4つとも終了コード 0。
+- 観測の検査（29 種）: `obscheck 3000 5 60000 20261216 1000` は終了コード 0 で、`obscheck agent=Uniform games=3000 capped=0 steps=1546041 round_trips=3098082 at_own_decision=1546041 failures=0 panics=0`、`obscheck agent=Greedy games=3000 capped=0 steps=1182990 round_trips=2371980 at_own_decision=1182990 failures=0 panics=0`、両方で `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` を出した。4つの二つの世界の検査は、どれも `equal` が `compared` と等しく `counters_differ=0` だった。
+  - `two_worlds pairs=60000 ... compared=8346419 equal=8346419`、Possession のターンの中で比べた手は `compared_possessed_as_possessor=111 compared_possessed_as_possessed=0`、Outpost のターンの中は `compared_outpost=37864`。
+  - `sampled_worlds pairs=59900 ... compared=6024079 equal=6024079`、`compared_possessed_as_possessor=57 compared_possessed_as_possessed=177`。
+  - `hand_worlds pairs=59902 ... compared=5358734 equal=5358734`、`compared_possessed_as_possessor=12 compared_possessed_as_possessed=269`。
+  - `possessed_worlds pairs=17321 ... compared=239642 equal=239642`、`compared_possessed_as_possessor=15047 compared_possessed_as_possessed=54417 compared_outpost=2135 told_apart_possessed_as_possessor=6631 told_apart_possessed_as_possessed=1047`。
+  - 新しいカードの比べた使用（見る側 / 相手、`plays_viewer/other` の行）: `two_worlds` で Caravan 17760/1672、Outpost 6471/116、Possession 657/0、Potion 2054/3019。`possessed_worlds` で Caravan 984/496、Outpost 474/217、Possession 176/212。
+- 植えた誤り: 変えた項目ごとに古い振る舞いを写しに植え、`cargo test --locked --lib` を1回ずつ動かした（未追跡の `scratch/plants.py`）。落ちたテストの数と名前。
+  - 回数を足し、制限もない（Possession の前の規則）: 6（`two_possessions_in_one_turn_give_one_possessed_turn`、`throne_room_on_possession_gives_one_possessed_turn`、`a_possessed_turn_straight_after_its_player_s_extra_turn_is_not_taken` ほか）。
+  - 回数を足すだけ（制限は残す）: 0。2人戦では制限があれば同じ対局になる（上）。
+  - Possession の制限を外す: 4（`a_possessed_turn_straight_after_its_player_s_extra_turn_is_not_taken`、`the_queue_leaves_untaken_the_turns_the_errata_do_not_allow` ほか）。
+  - 制限を、プレイヤーを問わない2回続けての追加ターンにする: 8（`possession_in_a_possessed_turn_possesses_the_possessor` ほか）。
+  - 制限を Q-0017 の選択肢 B（そのプレイヤー自身の前のターン）にする: 5（`a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn`、`possessed_turns_of_the_two_players_may_follow_each_other` ほか）。
+  - 勝利点トークンを操る人に渡す: 2（`victory_tokens_of_a_possessed_turn_stay_with_the_possessed_player`、`victory_tokens_got_in_a_possessed_turn_count_for_the_possessed_player_at_the_end`）。
+  - 獲得を頼んだ効果に操る人の獲得を返す: 1（`a_gain_redirected_to_the_possessor_tells_the_effect_its_player_gained_nothing`）。
+  - 操る人の獲得を効果が指す場所に置く: 4（Mine、Bureaucrat、Artisan のテストほか）。
+  - Outpost を Seaside2nd の版に戻す（3枚と追加ターンを条件が合う時だけ）: 2（`outpost_in_the_turn_after_its_player_s_own_turn_gives_no_turn_but_a_hand_of_three`、`outpost_in_the_turn_after_a_possessed_turn_gives_no_turn_but_a_hand_of_three`）。
+  - 取る時の Outpost の制限を外す: 6（`an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn` ほか）。
+  - 待っている追加ターンを全部予約された順に取る（Q-0011 の回答）: 4（`an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`、`the_queue_leaves_untaken_the_turns_the_errata_do_not_allow` ほか）。
+  - 往復の検査で、サンプルの `drawn` の欄の確かめの結果を捨てる、または P1 の時だけ確かめる（第4回のレビューの C6、C1a）: どちらも 1（`the_round_trip_fails_a_sample_whose_drawn_field_is_wrong_for_either_viewer`）。
+- 検査、書式、テスト（HEAD 5192f7c、エンジンは最後と同じ）: `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` は終了コード 0。`cargo test --locked` は `test result: ok. 356 passed; 0 failed` と文書テストの `test result: ok. 2 passed; 0 failed` を出した（前の頭 ce08fc5 は 341 と 2）。`./check_mutations.sh` は `mutations: 34 of 34 rejected for the stated reason` と `unit tests: 356 passed` を出した。
+- CI: 手元の `bash ci/run.sh`（shellcheck は uvx）は HEAD 5192f7c で `=== summary: 5 check(s), 0 failed` を出し、191 秒で終了コード 0 だった。GitHub の `gh pr checks 21` は 5192f7c で `ci pass 5m8s`（run 49848950917）だった。この回で CI に足したのは単体テスト 15 で、型のテストは 0.01 秒で終わる。
+- 写していないことの確かめ: 足した行とコミットの文を、2つのページと3冊のルールブックの文字起こしと比べた（未追跡の `scratch/overlap.py`、英語の 6 語、日本語の 12 文字の並び）。日本語の並びは 0。英語の並びは3つで、2つのページを指す決まった呼び名の2つと、前からあるテストの名前 `possession_is_discarded_in_the_clean_up_of_its_own_turn` である。
 
 ## M1 が動かす仕組みの通し
 
