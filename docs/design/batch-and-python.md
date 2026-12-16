@@ -456,6 +456,113 @@ skip の理由は、止まりのない `call_stall 0.0` と `sizing_stall` で�
 - GitHub の実行機の上での skip の率は測っていない。CI は 1 回通った（下のプルリクエストの記録）。
 - `obs` の競合は、段階の間に何周書いたかを数えるが、周ごとの当たり率は測っていない。
 
+## main を合わせた回（Caravan、Outpost、Possession、Potion）
+
+main（6f26ff7）は、準備が受け入れるカードに Caravan、Outpost、Possession と、Possession が要る Potion を足した。追加ターン（Outpost のターン）、ほかのプレイヤーが決めるターン（Possession のターン）、場に残る札、コストの Potion の部分である。この回は main をこのブランチに合わせ（合わせたコミット e843e91、rebase でなく合わせるコミット）、バッチの層と Python のパッケージがこれらの札の対局でも正しいかを確かめた。main が持つファイル（`turn.rs`、`observe.rs`、`zones.rs`、カード、`selfcheck.rs`、`obscheck.rs`、規則の文書）は変えていない。数はどれも1回の実行の出力で、コマンドを添える。マシンは共有の Apple M4 Max（16 コア）である。
+
+### 合わせた時の結果（何も変える前）
+
+- `cd engine` で `cargo fmt --check` と `RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo test --locked` は `test result: ok. 407 passed; 0 failed`（文書テストは `2 passed`）、`./check_mutations.sh` は `mutations: 34 of 34 rejected for the stated reason` と `unit tests: 407 passed` を出した。main は 386、このブランチが足したテストは 21 で、386 + 21 = 407 である。`cargo test --locked -- --list` の名前を3つの木で比べ、main の名前で合わせた木にないものは 0、d6361bd の名前で合わせた木にないものは 7 で、7 つとも main にもない（main が base の後で消すか名前を変えたテスト）。
+- Python のパッケージは組み立てられなかった。`uv sync --locked` が `error[E0004]: non-exhaustive patterns: &Zone::PossessedTrash(_) not covered`（`python/rust/lib.rs` の区画の名前の一覧）で止まった。main が `Zone` に `PossessedTrash` を足し、文字の衝突はないが、網羅の `match` が通らなくなった。統括の試しは `engine/` の `cargo check` だけで、`python/` を組み立てていなかった。直しは名前を1つ足すだけで（deaac58）、`ZONES` にこの区画はないので、出力は変わらない。直した後、`python/` の `cargo fmt --check` と warnings を拒む `cargo check` は 0、`cargo test --locked` は `1 passed`、`uv run --locked pytest -q -rs` は `73 passed in 35.82s`、`examples/match.py --games 10000 --rows 512 --seed 1` は下の表の値を出した。
+- 対局が変わっていないこと: main と合わせた木の release で `selfcheck 100000 2000 20261216 1000`、`selfcheck 50000 1000 4242 1000`、`obscheck 3000 5 60000 20261216 1000` を動かし、`seconds` の行と load の行を除いた出力が `diff` で同じだった（57 行。3つとも終了コード 0。load average は前が `{ 3.18 4.35 10.75 }`）。最初の行は `selfcheck agent=Uniform games=100000 steps=51544895 decisions=39472985 turns=11960754 capped=0 panics=0 census_failures=0 invariant_failures=0` である。
+- `batch check 220 25000 2000 10000 300 20261216` は終了コード 0 で、`lossless games=220 capped=0 own=114756 other=114756 over=440 differences=0`、`two_worlds sampled=25000 opening=2000 states_differ=25609 rows_equal=27000`、`actor_rows rows=64064 done=133 mismatches=0`、両方の `equivalence games=10000 equal=10000`、`reproducible calls=601 calls_equal=601 games=300 games_equal=300`、`seats_alternate games=1000000 true` を出した（load average は前が `{ 3.25 4.34 10.71 }`）。
+
+### 動いた数
+
+ランダムな王国は 29 枚から引くようになった（`accepted_kingdom_cards`、`selfcheck::KINGDOM_CARDS`）。同じ種でも対局が変わるので、種に決まる数は動く。前の節にある数は、それぞれの節が名指す頭の記録として残し、この回の値をここに書く。この回、`batch::check` の各検査と `examples/batch.rs` が王国カードの候補（`pool`、26 か 29）を取るようにした。26 枚（`selfcheck::BASE_SET`）では、カードを足す前と同じ王国を種ごとに引く。
+
+| 数（書いてある所） | 前（d6361bd） | 合わせた木、29 枚 | 26 枚で前の値になるか | 動いた理由 |
+|---|---|---|---|---|
+| `lossless` の `own`（確かめたこと、第1回と第2回の数） | 114,881 | 合わせた時 114,756、この回の検査で 105,078 | なる（`batch check 220 25000 2000 10000 300 20261216 26` が `own=114881`） | 29 枚から王国を引く。この回の検査は、4局のうち2局を Possession を入れた王国で欲張りの方策が打つ |
+| `two_worlds` の `states_differ` | 25,612 | 25,609 | なる（同じ実行が `states_differ=25612 rows_equal=27000`） | 29 枚から王国を引く |
+| `actor_rows` の `done` | 130 | 133 | なる（同じ実行が `actor_rows rows=64064 done=130 mismatches=0`） | 29 枚から王国を引く |
+| `equivalence`、`reproducible`、`seats_alternate` | 全部等しい | 全部等しい | 全部等しい | 動いていない |
+| `match.py` の表（確かめたこと、各回の数） | 先手 4,994 と 5,006、平均の点 -0.35 と 50.95 | 先手 5,002 と 4,998、平均の点 -0.37 と 50.95。勝ちは 0 と 10,000 のまま | Python の `VecEnv` は候補を選べないので、Python では測れない。同じ `VecEnv` を 26 枚で動かす Rust の検査（上の3行）は前の値を出す | どの対局の王国も 29 枚の一覧から引く |
+| `samples=` の行（確かめたこと） | `steps_from_samples=32482 differ_from_truth=9248` | `samples=10000 positions=1000 steps_from_samples=31582 differ_from_truth=9246`（`uv run --locked pytest -q -s -k samples`） | テストが `dm.kingdom_cards()`（29 枚）から王国を引くので、測れない | 同上 |
+| `selfcheck 100000 2000 20261216 1000` の最初の行（第1回と第2回の数） | `steps=51550664` | `steps=51544895` | なる（`selfcheck 100000 2000 20261216 1000 26` が `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 ...`） | main の `selfcheck` が既定で 29 枚から引く |
+
+### Possession のターンと追加ターン
+
+行が持つべきこと: どの決定でも、行は決める人（`actor`）の観測で、`seat` と `viewer` がその人である。Possession のターンでは、操る人がどの決定もする（turn-structure.md の手順 1.5）ので、行は操る人の観測、`seat` は操る人、`subject` と `turn_player` は操られる人である。
+
+数（29 枚）:
+
+- `batch check ... 20261216`（29 枚、この回の検査）の `actor_rows`（一様な方策、64 行を 1,000 回）は `actor_rows_turns possessed=0 outpost=122 actor_not_turn_player=292` だった。一様な方策は Possession をほとんど買わないので、この検査は Possession のターンを見ていない。そこで同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策（8 回に 1 回は印から一様）で動かし、`with Possession and Outpost, greedy: actor_rows rows=64064 done=190 mismatches=0` と `actor_rows_turns possessed=471 outpost=2789 actor_not_turn_player=1606` を出した。
+- 王国を 29 枚から引くだけの対局（ターンの上限の計測、下）では、20 万局の `auto_single` 真で Outpost のターンの行 509,521、Possession のターンの行 94,688 だった。
+- `lossless`（220 局）は `lossless_turns possessed_turn=1066 outpost_turn=1314 possessed_trash_not_carried=48 unreached=0` を出した。
+
+確かめる検査（どれも `batch::check` にあり、`examples/batch.rs check` が全部の大きさで、単体テストが小さく動かす）:
+
+- 決める人の観測であること: `actor_rows` は、毎回の全部の行について、`viewer`、`seat`、決定（`actor` を含む）が状態の決める人と等しいこと、行がその状態の `actor_row` と等しいこと、行がその人の観測を `encode` で符号化したものと等しいこと（`actor_row` の中の誤りも見える）、印が状態の合法手と等しいことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。単体テスト `every_row_of_a_possessed_or_outpost_turn_is_the_deciding_player_s_observation`。
+- 見えないものが行に入らないこと: `possessed_worlds` は、Possession を入れた王国を欲張りの方策で打ち、Possession のターンの決定（操る人が決める）の約 2 回に 1 回と、それより前に操られたプレイヤーの後の決定の約 4 回に 1 回で、本物の状態と、決める人の観測から `determinize` した状態の2つの `actor_row` を比べる。操る人は操られる人の手札を見るが、捨て札と見ていない山札は見ないので、2つの世界はそこで違う。`batch check ... 20261216` で `possessed_worlds games=2698 possessor=6250 possessed_later=6250 states_differ=10390 rows_equal=12500` だった。main の `obscheck::possessed_worlds` は観測が等しいことを示す。こちらは、その観測から書いた行と印が等しいことを示す。単体テスト `a_row_of_a_possessed_turn_or_after_one_holds_the_same_bytes_in_worlds_its_player_cannot_tell_apart`。
+- Python の記帳: `test_possession.py` の3つのテストと `test_readme.py` の1つのテスト（下）。
+
+植えた誤り（`scratch/plants/plant.py`、追跡しない。`git archive` した写しに1つずつ入れ、`cargo test --locked --lib batch::` と、`uv sync` の後の `pytest` の3つのファイルを動かした）:
+
+| 誤り | 落ちたテスト |
+|---|---|
+| 行を決める人でなくターンのプレイヤーの観測から書く（印は状態の合法手） | Rust 5（`every_row_is_...`、`every_row_of_a_possessed_or_outpost_turn_...`、`a_row_holds_the_same_bytes_...`、`a_row_of_a_possessed_turn_or_after_one_...`、`a_game_with_extra_turns_at_the_largest_limit_...`）、Python 4（`test_every_row_is_the_deciding_player_s_own_observation` ほか） |
+| Action の決定の印から、決める人自身の手札にない札を消す（Possession のターンで操られる人の手札が操る人の印から消える） | `every_row_of_a_possessed_or_outpost_turn_...`（`mismatches=19`、`the mask is not the game's legal choices`） |
+| Possession のターンで、操る人の行の `known` の操られる人の捨て札の欄に、本当の枚数を書く | `a_row_of_a_possessed_turn_or_after_one_...`（`rows_equal=148` of 200）と `every_row_of_a_possessed_or_outpost_turn_...`（`the row is not the deciding player's observation`） |
+| README の遷移の例が、行をターンのプレイヤーで鍵にする | `test_the_transition_example_gives_a_possessed_turn_s_decisions_to_the_possessor`、`test_the_transition_example_links_each_player_to_its_own_next_row` |
+
+2つ目と3つ目は、一様な方策の検査（`actor_rows` の一様、`two_worlds`）では捕まらなかった。Possession のターンをほとんど見ないからである。
+
+### 学習側の遷移
+
+README の例は、行を `(game, seat)` で鍵にし、`seat` は決める人である。Possession のターンでは操る人が決めるので、操る人の行が操る人の遷移になる。Possession を入れた王国と、それを買って使う方策（`tests/possession.py`）で例を動かすと、`transitions=11992 possessor: into=418 inside=692 out of=404; possessed: spanning=423` だった（`uv run --locked pytest -q -s tests/test_readme.py -k possessor`）。操る人の遷移は、自分のターンの最後の行から操られるターンの最初の行へ（418）、その中で（692）、外へ（404）続き、報酬は 0 である。同じエージェントが2つ続けて決めるターン（自分のターンと、自分が操るターン、または Outpost のターン）は、そのまま1本の列になる。操られる人はそのターンに何も決めないので、その人の遷移の1本が、そのターンをまたぐ（423）。例は直さなくてよかった。`dm.split` と `dm.act` は `seat` で行を分けるので、操るエージェントが操られるターンの行を受け取る（`test_split_and_act_give_a_possessed_turn_s_rows_to_the_possessor` が `possessed rows shown=3656 answered by agent={'a': 1855, 'b': 1801}` を出した）。`dm.play` と `dm.Tally` は終わった対局の結果を席で数え、誰が最後に決めたかを読まない（`test_play_and_tally_count_games_with_possessed_turns_by_seat_and_result`、`test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_not_by_who_decided_last`）。行から Possession のターンと分かるのは、`actor` が `turn_player` と違い、`subject` が `turn_player` と等しい行である。操る人が自分への Attack に答える決定は、ふつうの Attack と同じに見える。
+
+### ターンの上限
+
+`MAX_TURN_LIMIT` = 32,765 は、1回の `step` が始めるターンが 2 以下であることから導いた（上の「統括の決定 11」）。追加ターンと、行われずに列を出る追加ターン（2023 年のエラッタの制限）が新しい。
+
+- 測った最大: `batch turns 200000 512 20261217`（29 枚、偶数番の対局は一様、奇数番は欲張り）は、終了コード 0 で、`auto_single` 真で `turns_per_step games=200000 steps=69840384 started_0=49898860 started_1=19941517 started_2=7 started_more=0 widest=2 outpost_rows=509521 possessed_rows=94688 limited=0`、偽で `turns_per_step games=200000 steps=119070720 started_0=99143539 started_1=19927181 started_2=0 started_more=0 widest=1 outpost_rows=982716 possessed_rows=170221 limited=0` を出した（1行1回の `step` を1つと数え、始めたターンは `step` の後のターンの番号、終わった対局では最後の状態の番号から、前の番号を引いた数）。2ターンを始めた `step` は真で 7 回、3 以上は 0 回だった。偽では 2 にならない（どの決定も返るので、決定を返さないターンがない）。load average は前が `{ 3.95 4.30 8.32 }`、後が `{ 2.74 5.41 8.66 }` で、ほかの計測と同時に動いた。
+- 手で作った最悪の場合（`a_step_through_an_outpost_turn_a_lapsed_turn_and_a_possessed_turn_starts_two_turns`）: Copper と Curse の山を空にし、P1 の札をなくし、どの決定も Stop だけにする。(1) P0 のターン 1 で Village、Possession、Outpost を使う `step` は、P0 の Outpost のターン（Estate 3枚で、決定を返さない）を通り、P1 の Possession のターン（ターン 3）の最初の決定で戻る（A1）。(2) Outpost のターン（3 枚の手札）でもう一度 Outpost を使う `step` は、そのターンが予約した Outpost のターンが P0 の3回続けてのターンになって行われずに列を出て、P1 の Possession のターン（ターン 3、決定を返さない）を通り、P1 自身のターン 4 の最初の決定で戻る。どちらも始めたターンは 2 で、行われなかったターンは番号を使わない。
+- 最大の上限のテストに追加ターンを入れた: `a_game_with_extra_turns_at_the_largest_limit_ends_before_the_encoding_overflows` は、Possession と Outpost を入れた王国で、Possession、Outpost、Potion、Silver だけを決まった数まで買い、それ以外を買わない方策（山が空にならず、対局がエンジンの決まりでは終わらない）を、上限 32,765 まで進める。`calls to the largest limit with extra turns: 83221 widest step 1 rows by turn kind [51682, 13317, 18221]`（ふつう、Outpost、Possession のターンの行）を出し、符号化の誤りなしに上限で終わった。
+- 定数は変えない。2つの仮定（どのターンも番号を1つ使う、A1 がどの種類のターンにも成り立つ）は、この木の `turn.rs` と turn-structure.md の A1 の下の項（追加ターンも1つのターンに数える）で成り立つ。docstring の「Possession と追加ターンを動かすテストはない」は、上の2つのテストと `batch turns` を指す文にした。
+
+### 符号化（この回に見直した）
+
+観測が新しく持つものと、行との関係:
+
+| 観測が持つもの | 版 1 の配列にあるか | 方策は合法に答えられるか、見分けられないもの |
+|---|---|---|
+| ターンの種類と操る人（`Turn::kind`、`Turn::controller`） | ない。`turn_player`、`actor`、`subject` から、Possession のターンのほとんどの決定は分かる | 印が合法手を持つので答えられる。Outpost のターンかどうか、操る人が自分への Attack に答える決定が操られたターンの中かどうか |
+| 待っている追加ターン（`ExtraTurns`） | ない | 答えられる。この後にもう1ターンあるか |
+| Possession のターンに脇に置いた札（`Zone::PossessedTrash`） | ない。公開の読み手はあるが、`size` と `known` の区画（14）に入っていない。`lossless` の `possessed_trash_not_carried=48` は、この区画に札がある観測の数で、その札は行のどの区画にもない | 答えられる。どの札が脇で待ち、ターンの後で捨て札に戻るか |
+| 場に残る札（Caravan、Outpost、それを使った Throne Room） | 場の札（`in_play` の `size` と `known`）はある。どれが Clean-up の後も残るか、Caravan の次のターンの1枚は `Pending` にあり、ない | 答えられる。どの札が次のターンも場にあるか |
+| コストの Potion の部分と使える Potion | ない（コストはカードの性質で、行は持たない。残りの Potion は `Turn::potions`） | Buy の決定の印が、Potion のコストを含めて買えるものを持つので答えられる。いくつ Potion が残っているか |
+| `Observation::unreached` | ない | 準備が受け入れるカードのどの決定でも 0 で、`lossless` は 0 でなければ落ちる（`unreached=0`） |
+
+一覧（README と「版 1 が持たないもの」）の「追加ターンと操られるターン」の群に `Turn::controller` を足し、群の文を書き直した。ほかの群も、29 枚の今に合わせた。群は7つのままで、`test_the_list_of_what_version_1_does_not_carry_is_the_readmes` が通る。
+
+版は 1 のままである。どの欄も位置も意味も変えていない。`encode.rs` はこの回で変えていない（`git diff d6361bd HEAD -- engine/src/encode.rs` が空）。`dominion.layout` の欄（名前、位置、長さ、形、読み手、意味）、区画、フェイズ、版、行の長さ、行動の数を d6361bd と合わせた木の両方の組み立てで JSON に書き出し（`scratch/layout_dump.py`）、`diff` が空だった（249 行）。版の数のテストは `test_layout.py` と `encode::tests::the_fields_tile_the_row_in_order` で、どちらも通る。
+
+### 第4のレビューの提案
+
+1. `python/pyproject.toml` の `addopts` を `-rfEs` にした。落ちたテストが短い要約に並ぶ（植えた誤りの実行で `FAILED tests/test_readme.py::...` の行が出た）。
+2. 節 10 に、GIL のテストが示すのは窓の前半と後半のそれぞれで外していたことで、全体でないことを書いた。
+3. `test_the_readme_says_how_many_times_a_step_copies_actions` が、README の「The step copies `actions` in each layer, so twice per `VecEnv.step`」、`VecEnv` の docstring、Python の層の `np.array(actions)` が1回、ネイティブの `step` の GIL を外す前の `actions.as_slice()?.to_vec()` が1回であることを読む。
+
+### 速さ（暫定）
+
+`scratch/speed.sh`（追跡しない）が3巡、各巡で Rust の駆動（`batch speed <行の数> <2000000 / 行の数> <巡> [26|29]`）を d6361bd の release（26 枚しかない）、合わせた木の 26 枚と 29 枚の順に、続けて Python（`uv run --locked python bench/speed.py --seed <巡>`）を d6361bd と合わせた木（29 枚。Python の `VecEnv` は候補を選べないので、26 枚は測っていない）で動かした。値は3回の中央値で、括弧は最小から最大である。1分の load average は各巡の前が 2.60、6.89、3.96、終わりが 8.08 だった（`sysctl -n vm.loadavg`）。共有のマシンで、ほかの仕事が動いていた。
+
+| 行の数 | Rust d6361bd（26 枚） | Rust 合わせた木 26 枚 | Rust 合わせた木 29 枚 | Python d6361bd | Python 合わせた木 29 枚 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 208,368（208,098 から 208,409） | 205,518（205,508 から 206,455） | 202,709（187,777 から 203,364） | 41,409（41,391 から 41,822） | 41,272（40,883 から 41,294） |
+| 64 | 198,599（162,305 から 199,105） | 196,026（195,884 から 196,420） | 191,677（191,621 から 192,795） | 99,243（99,205 から 99,371） | 97,200（97,174 から 97,358） |
+| 1,024 | 174,702（174,472 から 174,978） | 171,646（171,601 から 171,949） | 168,321（168,011 から 168,377） | 94,807（88,658 から 95,108） | 92,516（81,310 から 92,774） |
+| 8,192 | 176,255（175,633 から 177,304） | 173,883（173,250 から 177,010） | 171,074（169,973 から 173,482） | 94,102（89,525 から 94,212） | 92,248（78,776 から 94,117） |
+
+単位は1秒あたりの決定である。26 枚の同じ対局（1 行で `games=5043` が両方で等しい）で、合わせた木は d6361bd より 1 から 2% 遅く、29 枚はさらに 1 から 2% 遅い。差は巡ごとの揺れ（最小と最大の幅）と同じ大きさのところがあり、どこから来るか（main のエンジンの変更か、29 枚の対局の違いか）は分けて測っていない。
+
+### 確かめきれていないこと
+
+- `possessed_worlds` は、1つの決定で本物と1つの写しを比べる。main の `obscheck::possessed_worlds` のように2つの世界を同じ答えで何手も進めて比べることはしていない。行は観測の関数なので、観測が等しいことは main の検査が示し、ここでは、その観測を書く関数（`actor_row`）が決める人の観測を書くことを示す。
+- 行から Possession のターンと分からない決定（操る人が自分への Attack に答える）がある。方策がそれを要るかは測っていない。
+- Python の `VecEnv` は王国の候補を選べないので、Python の表の前の値は Rust の検査でしか示していない。
+
 ## 速さ（暫定）
 
 共有のマシン（Apple M4 Max、16 コア）で、ほかのエージェントの仕事が動いている間に測った。`scratch/speed.sh`（追跡しない）が、Rust の駆動、行の部分、エンジンだけ、Python の順を3巡交互に回した。1巡目の前の load average は `{ 16.25 20.13 19.49 }`、3巡目の後は `{ 9.80 14.31 16.89 }` だった（`sysctl -n vm.loadavg`）。値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
