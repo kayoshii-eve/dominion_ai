@@ -1,0 +1,68 @@
+# ターンの手順（M1）
+
+エンジンが1つのターンを進める手順を、番号を振って書く。各手順に、開く窓と、その時点を書く。カーネルの単位は、この文書からテストを作る。ルールは私たちの言葉で書き、出典はルールブックのファイル名と PDF のページで示す（ページは文字起こしの改ページで数えた番号）。仮定に頼る手順には「仮定」と書き、[未決の質問](open-questions.md) の ID を添える。
+
+エンジンの型との対応は [docs/design/engine-architecture.md](../design/engine-architecture.md) と `engine/src/turn.rs` にある。ここに書く手順は設計の意図で、まだ動かしていない。
+
+## 窓の決まり
+
+窓は、同じ時点で働くトリガーと保留効果を並べ、どれから解決するかを選ぶ場である。
+
+- W1. 1人のプレイヤーに同時に起きることは、そのプレイヤーが順を選ぶ。必須のものがあっても同じである。必須のものが残る間は Stop を出さない（Dominion2nd の PDF 9 ページ目）。
+- W2. 2人に同時に起きることは、手番のプレイヤーから順に行う（Dominion2nd の PDF 9 ページ目）。
+- W3. 候補は窓が上に来るたびに状態から数え直す。候補は次のとおり。
+  - 手札、場、酒場マットの札のトリガー（`Live`）。印の持ち主の Estate は、受け継いだカードのトリガーを持つ（Dominion-Adventures-Rules の PDF 17 ページ目）。
+  - ランドスケープのトリガー（Tomb、Dominion-Empires-Rules の PDF 14 ページ目）。
+  - プレイヤーが持つ State のトリガー（Deluded、Envious、Dominion-Nocturne-Rules の PDF 10 ページ目）。
+  - その時点を待つ保留効果のうち、フレームを持ち、その出来事を望むもの。場に残すだけの項目は候補にならない（Outpost、Seaside2nd の PDF 5 ページ目）。
+- W4. 手札の Reaction は、1つの窓で種類ごとに1回だけ選べる。仮定（Q-0005）。Reaction は1枚ずつ使う（Dominion2nd の PDF 6 ページ目）。
+- W5. 酒場マットの札は、使用済みの印を付けない。呼ぶとマットを離れるので、マットの枚数だけ呼べる（Dominion-Adventures-Rules の PDF 5 ページ目）。
+- W6. 保留効果は、選ぶと1つ分だけ解決し、数が1つ減る。
+
+## 山札から札を取る時
+
+- D1. 引く、見る、公開する、捨てる、廃棄する、手札に移す動詞で、山札が足りない時は、先に山札に残る位置の種類を全部固定する。次に、捨て札をシャッフルしてその下の位置にする。その後で動詞を行う。それでも足りなければ、ある分だけで行う（Dominion2nd の PDF 8 ページ目）。
+- D2. シャッフルは `Shuffle` の窓を開く。M1 でこの窓を使うカードはない（G1 の決まりで、引く手順の途中でも止まれる形にした）。
+- D3. 山札が空でも、札を取る必要が出るまではシャッフルしない。空の山札の上に札を置くと、それが山札の全部になる（Dominion2nd の PDF 8 ページ目）。
+
+## ターン
+
+1. 次のターンを決める。
+   1. ゲームが終わっていれば、ターンを行わない。追加ターンも行わない（Dominion-Alchemy-Rules の PDF 6 ページ目）。
+   2. 追加ターンの列に項目があれば、先頭の項目のターンを行う。項目の数を1つ減らし、0 になれば外す。列の順は、予約された順である。仮定（Q-0011）。
+   3. 列が空なら、最後の通常のターンのプレイヤーの次のプレイヤーが、通常のターンを行う（Dominion2nd の PDF 4 ページ目）。
+   4. Possession のターンなら、決定は相手が行い、獲得は相手の捨て札に行く。操る人は、そのターンに動いた札と、カードの効果で見た札を見る（Dominion-Alchemy-Rules の PDF 5 ページ目）。それ以外に見るものは仮定（Q-0010）。
+2. ターンの始め。
+   1. このターンの印（`Flag`）と、種類ごとの使用の数を消す。
+   2. このプレイヤーの、場に残すだけの保留項目を消す（Outpost は次のターンの始めまで場に残る。Seaside2nd の PDF 5 ページ目）。
+   3. ターンの始めの窓（`StartOfTurn`）を開く。Duration の次のターンの効果（Caravan、Dominion-Adventures-Rules の PDF 5 ページ目）と、酒場マットの札を呼ぶこと（Ratcatcher、同 5 ページ目、14 ページ目）が並ぶ。窓の決まり W1、W3、W5。
+3. Action フェイズ。Action が 1 以上ある間、手札の Action を1枚使うか、Stop を選ぶ。使うと Action が1つ減り、手順 7 で使う（Dominion2nd の PDF 4 ページ目、7 ページ目）。Stop で手順 4 に進む。
+4. Buy フェイズの始めの窓（`BuyPhaseStart`）を、Action フェイズが終わった時、最初の財宝の決定より前に開く。Deluded と Envious はここで返され、このターンの決まりになる。財宝を出すのは Buy フェイズの中なので、Envious は全部の Silver と Gold に効く（Dominion-Nocturne-Rules の PDF 10 ページ目、Dominion2nd の PDF 5 ページ目）。
+5. 財宝。手札の財宝を1枚ずつ出すか、自動で出してよい財宝をまとめて出すか、Stop を選ぶ（Dominion2nd の PDF 5 ページ目、Q-0006 のユーザーの決定）。出した財宝は手順 7 で使う。何かを買った後は、財宝を出せない（Dominion2nd の PDF 5 ページ目、Event については Dominion-Adventures-Rules の PDF 5 ページ目）。
+6. 購入。Buy が 1 以上ある間、Supply の札か Event を買うか、Debt を返すか、Stop を選ぶ（Dominion2nd の PDF 5 ページ目、Dominion-Adventures-Rules の PDF 5 ページ目、Dominion-Empires-Rules の PDF 4 ページ目）。Debt があると買えない。Deluded の印がある間は Action を買えない（Dominion-Nocturne-Rules の PDF 10 ページ目）。買った札は手順 8 で獲得する。Event は一度だけのものがある（Inheritance、Dominion-Adventures-Rules の PDF 17 ページ目）。
+7. 1回の使用（Action、財宝、Night の札、カードが別の札を使う時も同じ）。
+   1. 札が場に出る（Dominion2nd の PDF 8 ページ目）。種類ごとの使用の数を1つ増やす。
+   2. Attack なら、他のプレイヤーごとに Attack の窓（`AttackPlayed`）を、効果の前に開く（Dominion2nd の PDF 13 ページ目）。そこで反応したプレイヤーは、この使用について影響を受けない印を得る。窓の決まり W2、W4。
+   3. 使った時の窓（`Played`）を開く（Merchant の Silver、Dominion2nd の PDF 13 ページ目）。
+   4. Way が王国にあれば、札の指示の代わりに Way を使うかを選ぶ（Dominion-Menagerie-Rules の PDF 3 ページ目、14 ページ目）。
+   5. 指示を書いた順にたどる（Dominion2nd の PDF 8 ページ目）。Trait が指示を2回たどらせる時は、1回の使用の中で2回たどる。Way を使った時は2回目はない（DomPlunder の PDF 8 ページ目）。印の持ち主の Estate は、受け継いだカードの指示をたどる（Dominion-Adventures-Rules の PDF 17 ページ目）。
+   6. 解決し終えて、札がまだ場にあれば、解決後の窓（`ActionResolved`）を開く（Royal Carriage、Dominion-Adventures-Rules の PDF 14 ページ目、15 ページ目）。
+   7. 同じ札を続けて使う指示（Throne Room）なら、1回目を完全に解決してから2回目に進む（Dominion2nd の PDF 14 ページ目）。
+8. 札の移動が開く窓。手順の途中で起きる。
+   1. 獲得は獲得の窓（`Gain`）を開く。Possession のターンでは、獲得は行き先にかかわらず操る人の捨て札に行く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
+   2. 廃棄は廃棄の窓（`Trash`）を開く。Tomb はここで働く（Dominion-Empires-Rules の PDF 14 ページ目）。何枚かを一度に廃棄する時は、全部を先に動かし、その後で札ごとに1つの廃棄の窓を開く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。札をまたいで解決の順を選べることは後の作業で、M1 では結果が変わらない。Possession のターンの持ち主の廃棄は、脇に置く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
+   3. 捨ては捨ての窓（`Discard`）を開く。何枚かを一度に捨てる時は、枚数を公開し、捨てた札の中から `Chance` が選んだ1枚を一番上として公開する。仮定（Q-0009）。ルールブックは一番上だけ見せればよいとし（Dominion2nd の PDF 7 ページ目）、どれを上にするかはプレイヤーに任せている。
+   4. 捨て札を探して札を取った後は、どの札が動いたかによらず、残りから `Chance` で一番上を決めて公開する。仮定（Q-0004）。捨て札の順番は保たなくてよい（Dominion2nd の PDF 9 ページ目）。
+9. Night フェイズ。Buy フェイズの後、手札の Night の札を何枚でも使える（Dominion-Nocturne-Rules の PDF 3 ページ目）。使う時は手順 7。Werewolf は Night に使うと Hex を1枚だけめくり、他の各プレイヤーがそれに従う（同 3 ページ目、8 ページ目）。
+10. Clean-up。
+    1. Clean-up の始めの窓（`CleanupStart`）を開く。M1 でこの窓を使うカードはない（Dominion2nd の PDF 5 ページ目の Clean-up の始まり）。
+    2. 場に残る札を決める。保留効果のホストと、残る札が残す札（`keeps`）は残る（Dominion-Adventures-Rules の PDF 5 ページ目、Seaside2nd の PDF 3 ページ目）。Duration かどうかは、印の持ち主の Estate なら受け継いだカードで判断する（Dominion-Adventures-Rules の PDF 17 ページ目）。
+    3. 手札と、残らない場の札を、一度に捨て札に置く（Dominion2nd の PDF 5 ページ目）。一番上は、捨てた札の中から `Chance` が選ぶ。プレイヤーは選ばない。仮定（Q-0004）。ルールブックは順番を問わず、手札を場の札の下に隠してもよいとしている。Reckless の札は捨て札でなく山に戻る（DomPlunder の PDF 8 ページ目）。Clean-up まで手元に置いた Boon は Boon の捨て札に戻る（Dominion-Nocturne-Rules の PDF 3 ページ目）。
+    4. 手札を引く。普通は5枚、そのターンに Outpost が効いていれば3枚（Dominion2nd の PDF 5 ページ目、Seaside2nd の PDF 5 ページ目）。山札が足りなければ D1。
+    5. ターンの終わりの窓（`TurnEnd`）を、引いた後に開く。The River's Gift の1枚はここで引く（Dominion-Nocturne-Rules の PDF 11 ページ目）。
+    6. このターンの間だけの保留効果（Merchant、The River's Gift）が消える。
+11. ターンの後。
+    1. Possession のターンなら、脇に置いた持ち主の廃棄の札を、その持ち主の捨て札に置く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
+    2. このターンに得た追加ターンを、Outpost のターン、Possession のターンの順で、列の最後に入れる。同じターンに両方を得たら Outpost のターンが先である（Dominion-Alchemy-Rules の PDF 5 ページ目）。最後の項目とプレイヤーと種類が同じなら、数を足す。別のターンに予約されたものの間の順は仮定（Q-0011）。Outpost は、そのターンに初めて使ったもので、前のターンが他のプレイヤーのものだった時だけ追加ターンを与える（Seaside2nd の PDF 5 ページ目）。
+    3. Province の山が空か、Supply の山が3つ以上空なら、ゲームが終わる（Dominion2nd の PDF 4 ページ目、6 ページ目）。同点なら、ターンの少ない方が勝つ。追加ターンは数えない（Dominion2nd の PDF 6 ページ目、Dominion-Alchemy-Rules の PDF 6 ページ目）。
+    4. 手順 1 に戻る。

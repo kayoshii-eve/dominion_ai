@@ -4,7 +4,7 @@ M1 で作るエンジンの型と骨格の設計を記録する。型、関数�
 
 ルールブックは `sources/rulebooks/text/` の文字起こしを、その場で読んだ。ページは PDF のページ順（文字起こしの改ページで数えた番号）で書く。ルールは私たちの言葉で書き、文面は写さない。
 
-この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。中身は `todo!()` で、確かめたのは型が通ること（`cargo check`）、コンパイラが拒む書き間違い（`engine/check_mutations.sh` の 22 件）、3 つのテスト（大きさの表示、手順を積む順、`Choice` の番号の往復）だけである。動かした結果として書くものには、コマンドを添える。
+この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。中身は `todo!()` で、確かめたのは次の3つだけである。型が通ること（`cargo check`）。コンパイラが拒む書き間違い（`engine/check_mutations.sh` の変異 28 件）。単体テスト 6 件（大きさの表示、手順を積む順、`Choice` の番号の往復、山札の位置の符号、登録表が `PlaysCards` の宣言を読むこと、追加ターンの列の型の探索）。変異と単体テストは別に数える。動かした結果として書くものには、コマンドを添える。この PR は型の確認だけで入り、残りはカーネルの単位がコードを動かして見つける。
 
 ## 問題
 
@@ -49,12 +49,13 @@ env.step(&actions, &mut out)?;
 
 ```rust
 // Throne Room: 手札の Action を1枚選んでよい。選んだら2回使う。
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, ThroneRoom>, me: Me) {
     h.plan().ask(Choose { me });
 }
-impl Decide for Choose {
+impl PlaysCards for ThroneRoom {}          // 札を使う手順を書くための宣言
+impl Decide<ThroneRoom> for Choose {
     type Answer = Option<Slot>;            // 「してよい」なので Stop がある
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, ThroneRoom>, a: Option<Slot>) {
         let Some(card) = a else { return };
         let owner = self.me.owner();
         h.plan().play(owner, card, Loc::Hand(owner), Some(self.me), 2);
@@ -63,14 +64,13 @@ impl Decide for Choose {
 }
 
 // Vassal: 山札の一番上を表向きに捨て、その札を続きで受け取る（B10）。
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Vassal>, me: Me) {
     let mut p = h.plan();
     p.add_coins(2);
-    p.discard_from_deck(me.owner(), 0);
-    p.after(Flipped { owner: me.owner() });
+    p.discard_from_deck(me.owner(), 0).after(Flipped { owner: me.owner() });
 }
-impl After for Flipped {
-    fn resume(self, h: Hook<'_>, did: Outcome) { /* did.card が Action なら、使うかを尋ねる */ }
+impl After<Vassal> for Flipped {
+    fn resume(self, h: Hook<'_, Vassal>, did: Outcome) { /* did.card が Action なら、使うかを尋ねる */ }
 }
 ```
 
@@ -78,36 +78,39 @@ impl After for Flipped {
 
 データの形が先にある（foundational-thinking に従う）。
 
-**状態は1つの `Copy` の値である。** `State`（`engine/src/state.rs`）は、全部の区画を固定長の配列か固定容量の列で持つ。複製は `let b = a;` のメモリコピーで、`Vec` や `Box` の欄を足すと derive が通らない（E0204）。大きさは 5,848 バイト、最大のフレームは 14 バイト（下の「サイズの測り方」）。
+**状態は1つの `Copy` の値である。** `State`（`engine/src/state.rs`）は、全部の区画を固定長の配列か固定容量の列で持つ。複製は `let b = a;` のメモリコピーで、`Vec` や `Box` の欄を足すと derive が通らない（E0204）。大きさは 5,730 バイト、最大のフレームは 14 バイト（下の「サイズの測り方」）。
 
-**区画は種類ごとの枚数で持つ。** 手札、捨て札、Supply、廃棄置き場、脇の群は `Counts`（種類ごとの枚数、64 バイト）である。山札は、1枚ごとの位置の列（下が先頭、上が末尾）で、各位置は「分かった種類と、誰が見たか」か「不明」を持つ。不明の位置の札は、誰かが引くか見る時に、`pool`（不明な位置の種類ごとの数）から `Chance` が決める。分かった札は山札のどこにでも置ける。捨て札の一番上は公開なので（Dominion2nd の PDF 9 ページ目）、`Own::discard_top` に1枚分を持つ。場のカードは1枚ずつの記録で持つ。
+**区画は種類ごとの枚数で持つ。** 手札、捨て札、Supply、廃棄置き場、脇の群は `Counts`（種類ごとの枚数、63 バイト）である。山札は、1枚ごとの位置の列（下が先頭、上が末尾）で、各位置は「分かった種類と、誰が見たか」か「不明」を持つ。不明の位置の札は、誰かが引くか見る時に、`pool`（不明な位置の種類ごとの数）から `Chance` が決める。分かった札は山札のどこにでも置ける。捨て札の一番上は公開なので（Dominion2nd の PDF 9 ページ目）、`Own::discard_top` に1枚分を持つ。場のカードは1枚ずつの記録で持つ。
 
 **乱数は状態の外から渡す。** `State::step(choice, &mut dyn Chance)`。エンジンはシャッフルしない。山札の不明な位置から1枚取る時に、`Chance` がどれかを決める。順番を誰も見ていない間は、1枚ずつ残りから一様に選ぶのと、先にシャッフルするのとは同じ分布になる。
 
-**止まった位置は、型で答えの決まった構造体である。** カードの止まった位置は `Decide`（決定を待つ）、`Selects`（集合を選ぶのを待つ）、`Then`（先の手順の後に続く）、`After`（直前の手順の結果を受け取る）、`Later`（後のタイミングで動く保留効果）のどれかを実装する。`Decide::Answer` が答えの型を決め、合法手の一覧と、呼び出し側の手の解読は、同じ `among`、`Answer::parse`、`allows` を通る。
+**止まった位置は、型で答えの決まった構造体である。** カードの止まった位置は `Decide`（決定を待つ）、`Selects`（集合を選ぶのを待つ）、`Then`（先の手順の後に続く）、`After`（直前の手順の結果を受け取る）、`Later`（後のタイミングで動く保留効果）のどれかを、そのカードについて実装する（`impl Decide<ThroneRoom> for Choose`）。`Decide::Answer` が答えの型を決め、合法手の一覧と、呼び出し側の手の解読は、同じ `among`、`Answer::parse`、`allows` を通る。
+
+**フックと手順はカードの印を持つ。** `Hook<'_, C>` と `Plan<'_, C>` は、どのカードのものかを型に持つ。あるカードのフックを別のカードのフックに渡すと型が合わず（E0308）、別のカードやエンジンの止まった位置を積むと trait の境界が満たされない（E0277）。札を使う手順（`play`、`replay`、`play_supply`、`play_aside`、`become_card`）は、カードが `PlaysCards` を宣言した時だけ `Plan` にある（E0599）。登録表はその宣言を読む（`Impl::plays_cards`）。`after` は手順が返す `Did` の関数なので、手順の直後にしか書けない。
 
 **効果は手順の列を書き、エンジンが書いた順に実行する（G1）。** フックは `Hook`（フック開始時の状態を読むだけ）を受け取り、`Hook::plan` で `Plan` に変えて手順を足す。`plan` は `Hook` を消費するので、手順を書いた後に状態を読むコードはコンパイルが通らない（E0382）。設計の意図では、フックが返ると、エンジンは手順を逆順にスタックに積み、書いた順に1つずつ、開く窓も含めて最後まで実行する。確かめたのは積む順（テスト `plan_runs_in_written_order`）だけで、スタックから取り出すループは `todo!()` である。
 
 1つの手順の流れは3ファイルで追える。`frame.rs`（実行のループ）から `cards/<カード>.rs`（フックと手順）、そして `turn.rs`（手順の実装）である。
 
-型が守る不変条件。どれも `engine/check_mutations.sh` が、破った版がコンパイルできないことを確かめている。
+型が守る不変条件。`engine/check_mutations.sh` は、それぞれを破る書き方の代表を1つずつ入れた写しがコンパイルできないことを確かめる。書き方を網羅したのではない。守るのは書き間違いで、わざと破る書き手への証明ではない（下の「検査の限界」）。
 
 - 状態にヒープがない: `#[derive(Copy)]`（E0204）。
 - 止まった位置が、自分の出した手を全部処理する: 答えの型が止まった位置ごとに決まる。モードの列挙を増やすと `match` が網羅でなくなる（E0004）。
 - 登録漏れがない: 登録表、カードの定数、種別から要るフックの確認は、`build.rs` が `data/cards` と `src/cards/` から作る。手で保つ一覧はない。
 - カードのコードが区画を直接変えない: `State` の欄は `cards/` から見えない（E0616）。
-- 選択の集合を2回使わず、偽造もしない: `Selection` は複製できず、作れるのは `card.rs` の `pick_answer` だけである（E0382、E0599、E0451）。
-- カードのコードは `Me`、`Slot`、`PlayRef` を作れず、エンジンの決定を尋ねられない（E0599、E0423、E0277。下の「カードの API の封印」）。
+- 選択の集合を2回使わず、偽造もしない: `Selection` は複製できず、作れるのは `card.rs` の `pick_answer` だけである（E0382、E0599、E0451）。`pick_answer` を呼ぶには `Steps` が要り、`Steps` を作れるのはエンジンだけである。
+- カードのコードは `Me`、`Slot`、`Player`、`CardId` を作れず、エンジンの決定を尋ねられない（E0599、E0423、E0277）。`PlayRef` を作る変異は入れていない（欄が隠れていることは `Me` と同じ仕組み）。
+- あるカードが別のカードのフックを動かせない（E0308、E0624）。札を使う手順は宣言が要る（E0599）。反応は攻撃側の札を場に留められない（E0308）。`after` は手順の後にしか書けない（E0599）。`unsafe` は書けない（`forbid(unsafe_code)`）。
 
 公開する面は小さい。`Kingdom::start`、`State::{status, decision, legal, step, observe}`、`Observation::{determinize, encode, legal}`、`Chance`、`replay`、`VecEnv`。フレームのスタック、区画の配置、誰が何を見たか、ターンの構造、窓、乱数を使う時点は、どれも外から見えない（`pub(crate)` 以下）。
 
-行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。
+行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。
 
 ## 統合の決定
 
 土台は案 B である。統括の読みと、案を伏せた審査役の点（B 24、A 21）が一致した。理由は次のとおり。
 
-- 状態は `Copy` でヒープがなく、未来（生成器、山札の順番）を持たない。大きさは案 B の 2,860 バイトに対し、案 A は 6,352 バイトだった。どちらも審査役が各案の骨格で測った値である（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`。案 B は `cargo test -- --nocapture sizes`、案 A は `cargo run --example sizes`、各 1 回）。
+- 状態は `Copy` でヒープがなく、未来（生成器、山札の順番）を持たない。大きさは案 B の 2,860 バイトに対し、案 A は 6,352 バイトだった。どちらも審査役が各案の骨格で測った値である（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`。案 B は `cargo test -- --nocapture sizes`、案 A は `cargo run --example sizes`、各 1 回）。`.orchestrate/` は git が無視する統括の作業場所で、リポジトリの読者は開けない。使った値は下の「サイズの測り方」の表に写した。
 - 情報の型は、プレイヤーごとの種類の数と「見た」印で、サンプリングは見る側の知識を守る。
 - 行動空間は全カード共通のカード番号で、番号の意味が王国によって変わらない。
 - 止まった位置ごとに型があり、答えの型が止まった位置で決まる。フックは種別に照らして確かめる。
@@ -124,7 +127,7 @@ impl After for Flipped {
 - F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。
 - F2 Reckless: 実装した。`EngineFrame::Playing { me, follow }` で、1回の使用の中で指示を2回たどる。値は Trait のカード `Reckless` の `TraitRule` が持つ。
 - F3 カード番号の固定: 実装した。`data/cards/ids.txt`、`tools/cards/validate.py`。この直しの回で、`origin/main` の写しとの比較を CI に足した（下の「レビューへの対応」）。
-- F4 容量: 実装した。下の容量の表に、到達できる状態で panic する行はない。前の回の4つの未解決は、表現を変えて消した（B4）。
+- F4 容量: 型と扱いを決めた。下の容量の表で、準備で拒否する上限のうち `stack_bound`、`pending_bound`、`pinned_bound` の3つは決まっておらず、カーネルの単位の仕事である。
 - F5 観測の型: 実装した。`Observation` は `State` と別の型で、`step` に渡せない。
 - F6 フレームに隠れたカードを持たない: 型では強制していない。Library の `Skip` のように、持ち主の決定の間だけ、相手の見ていない札をフレームが持つ。観測とサンプリングは見る側自身の決定点でだけ定義し、往復の確認（`observe(determinize(observe(s, p)), p) == observe(s, p)`）もそこで行う。
 - F7 Possession の獲得: 形だけ。`Step::Gain` の中で、Possession された人の獲得を所有者の捨て札に行き先ごと変える（Dominion-Alchemy-Rules の PDF 5 ページ目）。
@@ -133,7 +136,7 @@ impl After for Flipped {
 
 ## レビューへの対応
 
-PR 13 の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13-a.md` と `review-pr13-b.md`）への直しである。
+PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13-a.md` と `review-pr13-b.md`）への直しである。第2回は次の節にある。
 
 - A1 行動空間の番号: モードと Stop を先に、カードを後にした。`from_index` を書き、全番号の往復をテストした（`choice_index_is_stable_and_round_trips`）。Python の型の写しは、このブランチにはない（`grep` で確かめた）。
 - A2 `Selection` の偽造: 作る関数を `card.rs` の外から呼べなくし、偽造の書き間違いを `check_mutations.sh` に足した。
@@ -144,22 +147,59 @@ PR 13 の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13
 - B4 容量の panic: 下の容量の表。
 - B5 足りない手順と読み取り: 下の「M1 が動かす仕組みの通し」と、`Plan` と `State` の該当する関数。
 - B6 カードの API の封印: 下の「カードの API の封印」。
-- B7 `PLAYS_CARDS`: 手で書く定数をやめた。`build.rs` が、カードのファイルの `play`、`replay`、`play_supply`、`play_aside`、`become_card` の呼び出しから導く。
-- B8 断る答え: Stop だけにした。「してよい」の選択は `Option<Slot>` か `Option<モード>` で答え、`build.rs` は断る意味の名前（Stop、No、Pass など）のモードを拒む。
+- B7 `PLAYS_CARDS`: 第1回では `build.rs` が呼び出しの文字列から導いたが、第2回で型の宣言に替えた（次の節）。
+- B8 断る答え: Stop だけにした。「してよい」の選択は `Option<Slot>` か `Option<モード>` で答える。`build.rs` は断る意味のよくある名前（Stop、No、Pass など）のモードを拒むが、これは名前の lint で、意味は読めない。
 - B9 付属の種類: `Behavior::COMPANIONS`（Heirloom と、獲得する非 Supply の山）を、準備が読む唯一の場所にした。
-- B10 「そうしたら」と一括の手順: `Plan::after` の続きが直前の手順の `Outcome`（動いた枚数と最後の札）を受け取る。結果は手順からその続きへ直接渡り、間の窓で別の手順が走っても書き換わらない。枚数が状態で決まる移動は、一括の手順（`discard_selected`、`trash_selected`、`discard_aside`、`deck_to_discard`）か、自分を積み直す続き（Library）で書く。
+- B10 「そうしたら」と一括の手順: `after` の続きが直前の手順の `Outcome`（動いた枚数と最後の札）を受け取る。結果は手順からその続きへ直接渡り、間の窓で別の手順が走っても書き換わらない。枚数が状態で決まる移動は、一括の手順（`discard_selected`、`trash_selected`、`discard_aside`、`deck_to_discard`）か、自分を積み直す続き（Library）で書く。
 
 受け入れた提案。`Plan` に `#[must_use]` を付けた。`Autoplay` を prelude に入れた。検査の限界を下に書いた。`ids.txt` を `origin/main` の写しと比べる確認を CI に足した（`ci/checks/30-engine.sh` と `validate.py --base`）。番号の誤りは最初の1件で報告を止め、大文字小文字の違いと `build.rs` の拒否は直し方を言う。容量の表に、抜けていた行を足した。日本語を直し、用語を `GLOSSARY.md` に足した。`militia.rs` の説明を書き直した。
 
+## 第2回のレビューへの対応
+
+第2回のレビュー（`review-pr13-a-r2.md` と `review-pr13-b-r2.md`）への直しである。この回で、型を変える決定を全部決め、M1 のカードを全部ファイルにした。
+
+欠陥の直し（A の必須 1 から 7）。
+
+- 封印: `Slot`、`Boon`、`Hex`、山札の位置 `Cell` の `Default` を外した。`Player` と `CardId` の欄を `kernel` の中だけにした。`#![forbid(unsafe_code)]` を付けた。`Steps` を作る関数を `kernel` の中だけにしたので、カードのコードは `pick_answer` を呼べない（`Steps` が要る）。`Among`、`KindTable`、`DrawEvent`、`DrawPick`、脇の記録 `Aside` の欄も隠した。どれも `Slot` を手に入れる道だった。
+- 山札の位置の符号: 種類の上限 `MAX_KINDS` を 64 から 63 にした。不明の印 `0xFF` は「種類 63 を両方が見た」の符号なので、63 番の種類がなければ、どの分かった位置もこの値にならない。全部の種類と全部の「見た」の値を回すテスト `deck_cell_never_reads_as_unknown` を足した。
+- `Played::keeps`: 8 個の配列をやめ、場の記録の集合 `HostSet`（64 ビット）にした。場の記録は 64 なので、何枚の Royal Carriage が同じ札を残しても溢れない。`HostSet` はバイトの配列で持ち、`Played` と `PendingEffect` に揃えの詰め物を足さない。
+- Sentry: 見た札がその位置にある時だけ、運命を選べる（`FateOf::allows`）。山札と捨て札を合わせて1枚しかなければ、2つ目の決定は合法な手がなく終わる（Dominion2nd の PDF 8 ページ目、14 ページ目）。順番は `swap_top` をやめ、`place_known` で下の札を上に上げる。
+- 数と主張: 変異と単体テストを別に数えた（変異 28、単体テスト 6）。6 語の重なりの主張を直し、自分の走査の結果に替えた（PR の本文）。A が挙げた、ラベルのない文と誤った文（この文書の容量の節と型の不変条件、ADR の封印の文）を直した。
+- `docs/rules/open-questions.md`: Q-0004 の仮定をコードに合わせ、Q-0010 に当面の仮定を書いた。
+- 重なり: A が挙げた 7 語以上の5行と、自分の走査で 6 語以上だった行を書き直した。
+
+型か書いたルールを変える決定（B の「カーネルの前に必須」）。統括の裁定に従い、B の挙げたページと照らした。
+
+- 窓の時点: Buy フェイズの始めの窓は、Action フェイズが終わった時、最初の財宝の決定の前に開く（`ActionPhase::resume`）。ターンの終わりの窓は、Clean-up で引いた後、このターンの保留効果が消える前に開く（Dominion-Nocturne-Rules の PDF 10 ページ目、11 ページ目）。
+- 窓の源: 酒場マットの札は窓で使用済みの印を付けない。マットの枚数が上限になるので、2枚の Ratcatcher を同じ窓で呼べる（Dominion-Adventures-Rules の PDF 5 ページ目）。場に残すだけの保留効果（`hold_until_next_turn`）は窓に出ない。Outpost はこれを使い、次のターンの始めに何もしない。
+- 保留効果の名前: `Source::Pending` は保留効果の表の番号で、決定では登録したカードの番号で表す。Boon が登録した保留効果（The River's Gift）も名前を持てる。
+- Inheritance: 印の持ち主の Estate は、使う時、窓の候補、Duration の判定で、受け継いだカードのフックを使う（`State::behavior_of`）。
+- 見え方: 手札から山札の上は、いつも持ち主だけ。公開してから置く（Bureaucrat）のは別の動詞 `reveal_topdeck` にした。捨て札を探した後の新しい一番上は、どの札が動いたかによらず `Chance` で決める。何枚かを一度に捨てた時と Clean-up の一番上は、捨てた札の中から `Chance` で決める。プレイヤーの選択でも、種類の番号の最も大きい札でもない。仮定として Q-0004 と Q-0009 に書いた。ルールブック（Dominion2nd の PDF 5 ページ目、7 ページ目）は、どの札を上にするかをプレイヤーに任せている。偶然の一番上は、ルールブックが許す並べ方の1つだが、手札の札を場の札の下に隠す選択をプレイヤーから取り上げる。裁定に従い、この違いを報告した。
+- 山札: 山札から札を取る動詞は全部、山札が足りない時、残りの位置の種類を先に固定し、シャッフルした札をその下に置く（Dominion2nd の PDF 8 ページ目、`zones.rs` の説明）。
+- 追加ターン: プレイヤーと種類ごとの数をやめ、順番を持つ列（プレイヤー、種類、数）にした（`ExtraTurns`）。容量と、満杯の時の扱いは下の容量の表にある。別のターンに予約された Possession のターンの順は Q-0011 でユーザーに聞く。
+- 準備の上限: `stack_bound`、`pending_bound`、`pinned_bound` は決めない。B は今の式が M1 の正しい王国を拒むことを示した。カーネルの単位が、実際のフレームから導き、M1 の乱数の対局で深さと表の使用を測り、M1 の正しい王国を1つも拒まないようにする。
+- 2つの裁定: Trait が指示を2回たどる時、Way は2回たどらない。Way は指示の代わりなので、2回目の対象がない（DomPlunder の PDF 8 ページ目）。何枚かを一度に廃棄する時は、全部を先に動かし、廃棄で起きることをその後に解決する（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。エンジンは、全部を動かした後、札ごとに1つの廃棄の窓を開く。札をまたいで解決の順を選ぶことは後の作業で、M1 の Tomb では結果が変わらない。
+
+ターンの手順は `docs/rules/turn-structure.md` に、窓ごとに番号を振って書いた。
+
+カードの API（B の「カードの前に必須」）。
+
+- 文字列でなく型で守る: `build.rs` が呼び出しの名前で使う札を導くこと、ファイルの `Plan` の呼び出しを数えること、ループの語を拒むことをやめた。代わりにフックと手順にカードの印を付け（`Hook<'_, C>`、`Plan<'_, C>`）、札を使う手順を `PlaysCards` の宣言のある `C` にだけ置いた。登録表は宣言を読む。手順の入れ物 `Steps` は状態の外にあり複製されないので、32 個を超えるとヒープに移り、上限はない。本当の上限はフレームの積みで、`Steps::flush` が実行時に確かめる。断る名前の確認は名前の lint として残した。
+- 反応: `Fired::attack` は `AttackId` で、受け取るのは `Plan::unaffected` だけである。攻撃側の `Me` は渡さない。Royal Carriage と Merchant は `Fired::play`（`PlayId`）を読む。`AttackPlayed` の窓では `play` は空である。
+- `after`: 手順の関数が返す `Did` にだけある。手順の前にも、`ask` の後にも書けない。
+- 保留効果のフレーム: 自分の値を持たない（大きさ 0 をコンパイル時に確かめる）。持ち主は `Fired::player` から取る。保留効果の数の上限は、種類、Boon、ランドスケープ、State の `later` の変種を足し合わせる。
+- 足りなかった手順と読み取り: `add_potions`。`Behavior::KEEP_UNTIL_CLEANUP`（Boon を Clean-up まで手元に置く）。`Live::Held`（その State を持つプレイヤーに働くトリガー）、`return_state`、2面の State を1枚として扱う `take_state`。State の得点（`SCORE` を持つ人ごとに1回）。山札の公開（その場に残す）`reveal_in_place` と山札の上から手札へ `top_to_hand`。捨て札の公開 `reveal_discard` と、名前を言って捨て札から山札へ `discard_to_deck_shown`。種別で絞った一括の捨て `discard_aside_of` と、脇の群を山札に混ぜる `shuffle_aside_into_deck`。分かった札を選んだ順に戻す `place_known`。prelude に `ReceiveFn` と `StateCard`。
+
 ## カードの API の封印
 
-カードのファイルは crate の中にあるので、`pub(crate)` のものは全部カードから呼べる。そこでエンジンのモジュールを `engine/src/kernel.rs` の下にまとめ、カードに見せないものを `pub(in crate::kernel)` にした。`cards/` は `kernel` の外にある。
+カードのファイルは crate の中にあるので、`pub(crate)` のものは全部カードから呼べる。そこでエンジンのモジュールを `engine/src/kernel.rs` の下にまとめ、カードに見せないものを `pub(in crate::kernel)` にした。`cards/` は `kernel` の外にある。この封印は書き間違いを防ぐためのもので、わざと破ろうとする書き手に対する保証ではない。カードが同じ crate にある限り、`pub(crate)` のものは呼べる。カードを別の crate に移せば、この種の道は全部なくなる（後の作業）。
 
 - `Me` の欄と作る関数: カードは自分の `Me` を受け取って渡すだけで、作れない（`Me::default()` は E0599）。
-- `Slot` の中身: カードは決定、トリガー、`State::slot_of` から `Slot` を得る。番号から作れない（E0423）。
-- `PlayRef` の欄と作る関数、`State` の欄: 区画と場の記録を直接読めない（E0616）。
-- `Plan::engine`: ターンの構造の決定を積む関数で、カードからは見えない。`Plan::ask` は `frames!` に載せた構造体（`Into<CardFrame>`）しか受け取らないので、`Buys` を尋ねるとコンパイルが通らない（E0277）。
-- `Selection`: 中身も作る関数も `card.rs` の中だけにある（E0451）。
+- `Slot`、`Player`、`CardId` の中身: カードは決定、トリガー、`State::slot_of` から `Slot` を得る。番号から作れず（E0423）、`Slot::default()` もない（E0599）。`Player` は `P0`、`P1` と受け取った値だけ、`CardId` は `id::名前` だけを使う。
+- `PlayRef`、`AttackId`、`PlayId` の欄と作る関数、`State` の欄: 区画と場の記録を直接読めない（E0616）。
+- `Plan::engine` とエンジンの印 `Engine`: ターンの構造の決定は `Decide<Engine>` で、カードからは名前を書けない。`Village` の手順に `Buys` を積むと、`Buys: Decide<Village>` が満たされない（E0277）。
+- `Selection`: 中身も作る関数も `card.rs` の中だけにある（E0451）。作る `pick_answer` は `Steps` を受け取り、`Steps::new` は `kernel` の中だけにある（E0624）。
+- 別のカードのフック: 印が違うので渡せない（E0308）。登録表の `Impl::play` などは `Steps` を受け取るので、カードからは呼べない（E0624）。
 
 カードが読むのは `State` の `pub(crate)` の関数である。`count`、`size`、`any`、`known_top`、`owned`、`empty_supply_piles`、`phase`、`turn_has`、`previous_turn_was_mine`、`played_this_turn`、`slot_of`、`types_of`、`cost_of` など。
 
@@ -167,16 +207,23 @@ PR 13 の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13
 
 型と `build.rs` が捕まえないものを書く。どれもカードのテストで捕まえる。
 
+- 封印は書き間違いへの守りで、わざと破る書き手への保証ではない。A が第2回で見つけた道と、今の状態。
+  - `pick_answer` は `pub(crate)` で、`State` は `Copy` なので、カードは状態の写しを作れる。A の道は、写しと `Steps::default()` で `pick_answer` を呼び、2つ目の `Selection` を作るものだった。`Steps` の `Default` を外し、作る関数を `kernel` の中だけにしたので、この道は通らない（変異 `card_runs_a_hook_through_the_registry` が同じ壁 E0624 を確かめる）。
+  - `unsafe { core::mem::zeroed::<Selection>() }`: `#![forbid(unsafe_code)]` で通らない（変異 `unsafe_in_a_card`）。
+  - `Slot::default()`、`Boon::default()`、`Hex::default()`、`Player(9)`: `Default` を外し、欄を隠した（変異 `slot_default`、`player_from_a_number`）。
+  - 残る道: カードは同じ crate にあるので、隠していない `pub(crate)` のものは全部呼べる。カードを別の crate に移すまで、封印は網羅の証明ではない。
+- `build.rs` の断る名前の確認は名前の lint で、`Skip` や `Keep` のような別の名前は通り、本当の選択肢の `Nothing` は拒まれる。意味は読めない。
+- `PlaysCards` を宣言して札を使わないカードは、準備の上限を大きくするだけで、誤りにはならない。宣言のない札を使う手順はコンパイルが通らない。
 - crate は、カーネルの単位まで `dead_code` と `unused_variables` を許している（`engine/src/lib.rs`）。そのため `-D warnings` が通っても、`Hook` や `Me` を無視するフックや、誰も呼ばない関数は見つからない。中身を書く単位でこの許可を外す。
 - Attack と Duration の種別は、フックを要求しない。`attack_others` を呼ばない Attack や、後の効果を登録しない Duration もコンパイルが通る。
 - `plan` の前に読んだ値は、先の手順が走った後には古い。「引いた後の手札の枚数」を `plan` の前に読むと、引く前の枚数になる。コンパイラは止めない。後の値は続き（`then`、`after`）で読む。
 - `h.plan();` だけの文はコンパイルが通らないが、`let _p = h.plan();` は通る。
-- 1つのフックの手順は、ファイル全体の `Plan` の呼び出しを `build.rs` が数えて `PLAN_CAP`（16）以下に抑える。分岐の片方しか走らないカードでも全部を数えるので、上限は控えめに効く。
+- 1つのフックが書く手順の数に上限はない。`Steps` は 32 個を超えるとヒープに移る。本当の上限はフレームの積み（`STACK_CAP`）で、`Steps::flush` が実行時に確かめ、超えれば容量の表の行を名指しして止まる。準備でこれを届かなくする `stack_bound` はカーネルの単位が導き、測る。
 - 必須の `Slot` の決定に合法な手がない時、そのフレームは何もせずに終わる。その `resume` に書いた手順は走らない。決定の有無にかかわらず走らせる手順は、決定の後にフックの中で書く（Bandit の捨てる手順）。
 
 ## 移動の動詞と見た印
 
-`Zones::mv` を書く前に、動詞の全部を `engine/src/zones.rs` の `Move` に決めた（B1）。見え方は動詞が決め、カードは選ばない。
+`Zones::apply` を書く前に、動詞の全部を `engine/src/zones.rs` の `Move` に決めた（B1）。見え方は動詞が決め、カードは選ばない。見え方は前の移動によっても変わらない。
 
 | 動詞（`Plan` の関数） | 元から先 | 見え方 |
 |---|---|---|
@@ -184,39 +231,47 @@ PR 13 の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13
 | `look_top` | 山札の上（動かさない） | 持ち主 |
 | `reveal`、`reveal_hand` | 手札（動かさない） | 公開 |
 | `reveal_top` | 山札の上から表向きの脇の群 | 公開 |
+| `reveal_in_place` | 山札の上（動かさない） | 公開 |
+| `top_to_hand` | 山札の上から手札 | 公開 |
+| `reveal_discard` | 捨て札全部（動かさない） | 公開 |
 | `gain` | Supply から捨て札、手札、山札の上 | 公開 |
 | `trash`、`trash_selected`、`trash_from_deck` | どこからでも廃棄置き場 | 公開 |
 | `discard`、`discard_from_deck` | 1枚を捨て札へ | 公開 |
-| `discard_selected` | 何枚かを一度に捨て札へ | 枚数と一番上だけ公開 |
-| `discard_aside` | 表向きの脇の群を捨て札へ | 公開 |
+| `discard_selected` | 何枚かを一度に捨て札へ | 枚数が公開。一番上は捨てた札から `Chance` |
+| `discard_aside`、`discard_aside_of` | 表向きの脇の群（またはその中の1つの種別）を一度に捨て札へ | 公開。一番上は `Chance` |
+| `shuffle_aside_into_deck` | 表向きの脇の群と山札を混ぜる | どの位置かは非公開 |
 | `deck_to_discard` | 山札全部を捨て札へ | 非公開 |
-| `topdeck` | 手札から山札の上 | 持ち主（直前に `reveal` したら公開） |
-| `discard_to_deck` | 捨て札から山札の上 | 持ち主 |
+| `topdeck` | 手札から山札の上 | 持ち主（いつも） |
+| `reveal_topdeck` | 手札から山札の上、途中で見せる | 公開 |
+| `discard_to_deck` | 捨て札を探して山札の上 | 持ち主 |
+| `discard_to_deck_shown` | 名前を言った札を捨て札から山札の上 | 公開 |
 | `set_aside` | 手札から表向きの脇の群 | 公開 |
-| `swap_top` | 山札の上の分かった2枚を入れ替える | 持ち主 |
+| `place_known` | 山札の上の分かった札を上の位置へ | 持ち主 |
 | 使う、呼ぶ、酒場へ | 場への出入り | 公開 |
-| シャッフル | 捨て札を山札の不明な位置へ | 非公開 |
+| シャッフル | 捨て札を山札の不明な位置へ（固定した位置の下） | 非公開 |
 
 見た印の決まり。
 
 - 公開の移動では、両方が札を知る。見た印は札と一緒に動く（`hand_seen`、`discard_seen`、両方が見た山札の位置）。
 - 持ち主の移動では、持ち主が札を知る。Possession のターンは、ターンを操る人も知る。相手には、元からは見えない札が出て行き、先には不明な札が入る。
-- 何枚かを一度に捨てる時、枚数は公開で、最後の1枚が捨て札の一番上として公開になる。残りは持ち主の移動として扱う。Dominion2nd の PDF 12 ページ目（Cellar の説明）が、一番上以外は見せなくてよく、枚数は公開だとする。サイトのログがどうかは Q-0009 に聞いた。
+- 何枚かを一度に捨てる時と Clean-up では、枚数は公開で、捨てた札の中から `Chance` が選んだ1枚が一番上として公開になる。残りは持ち主の移動として扱う。Dominion2nd の PDF 7 ページ目と 12 ページ目が、一番上以外は見せなくてよいとする。どれを上にするかはルールブックではプレイヤーに任されている（同 5 ページ目、7 ページ目）。決定にすると毎ターン1つ増えるので、統括の裁定で偶然にした。仮定で、Q-0004 と Q-0009 に結びつけた。
 - 見た印のある区画から、相手の見ていない札が出て行く時は、印のある全部の種類の数を1つずつ下げる（0 で止まる）。出て行った札が、どの種類でもありえたからである。本当の種類だけを下げると、相手は「どの札が出たか」で違う2つの状態を見分けられてしまう。
 - シャッフルは捨て札を山札の不明な位置にし、捨て札の見た印と一番上を消す。
-- 捨て札の一番上が出て行く時（Harbinger）、新しい一番上は残りから `Chance` で決めて公開する。Q-0004 に結びつけた仮定である。
+- 捨て札を探して札を取った後（Harbinger、The Moon's Gift、Bad Omens）、新しい一番上は、どの札が動いたかによらず残りから `Chance` で決めて公開する。動いた札が一番上だった時だけ決め直すと、一番上が変わったかどうかで、相手に山札の上の種類が分かってしまう。捨て札の順番は保たなくてよい（Dominion2nd の PDF 9 ページ目）。Q-0004 に結びつけた仮定である。
+- 山札から札を取る動詞は全部、山札が足りない時、残りの位置の種類を先に `Chance` で固定し（誰も見ていない分かった位置になる）、シャッフルした捨て札をその下の不明な位置にしてから動く（Dominion2nd の PDF 8 ページ目）。不明な位置の札は1つの `pool` から決まるので、先に固定しないと、古い札と新しい札が混ざり、1枚の山札を見る Sentry がシャッフルした札を見てしまう。
 - 札が元の場所を離れた後の移動は何もせず、`Outcome::moved` を 0 にする。`Counts` は引く前に確かめるので、下に溢れることはない。
 - Library の引きは、引いた札を `after` の続きに渡す。山札を空にしてシャッフルしても、表向きの脇の群は混ぜない（Dominion2nd の PDF 13 ページ目）。
 - 山札の分かった位置は、山札のどこにあってもよい。Bureaucrat の連続や、後の拡張の途中に置く札もこの列で表せる。
 
 ## 受け入れた交換条件
 
-- 状態は 5,848 バイトで、案 B の 2,860 バイトの約 2 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、山札の位置、場の記録、保留効果、追加ターンの容量で panic しなくなり、入れ子の使用とその残る理由を表せる。複製の時間は測っていない（中身が `todo!()` のため）。
+- 状態は 5,730 バイトで、案 B の 2,860 バイトの約 2 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、設計の意図では（動かしていない）山札の位置、場の記録、保留効果、追加ターンの容量に、上限での扱いが決まり、入れ子の使用とその残る理由を表せる。複製の時間は測っていない（中身が `todo!()` のため）。
 - 同じ種類のカードを区別しない区画を受け入れる。代わりに状態が小さく、山札の順番が引くまで存在せず、ログの再生が1枚ずつの引きでできる。
 - 複数枚の選択は決定の数が増える（Militia で2枚捨てるなら2回）。代わりに行動空間が 792 の固定長で、組み合わせごとに道が1本になる。
 - 全部の効果が手順なので、フックの中で自分の手順の結果を読めない。読むには続きを登録する。代わりに、設計の意図では書いた順が実行の順になり、後の拡張で割り込みや置き換えの窓を足しても、カードの形が変わらない。
 - `State` は生成器を持たないので、呼び出し側が `Chance` を隣に持つ。代わりに、探索が本物の未来を読めず、記録、再生、シードの対局が同じ `step` を通る。
 - エンジンのモジュールを `kernel` の下に置いたので、パスが1段深い。`lib.rs` が各モジュールを crate の根に出し直すので、コードは `crate::turn::Step` のまま書ける。
+- カードの止まった位置は、どのカードのものかを型に書く（`impl Decide<ThroneRoom> for Choose`、`Hook<'_, ThroneRoom>`）。書く量は増えるが、別のカードのフックや止まった位置を使う書き間違いがコンパイルで止まる。
 
 ## 比べた別の形
 
@@ -227,34 +282,34 @@ PR 13 の2つのレビュー（`.orchestrate/dominion-engine/reports/review-pr13
 ## 未決の問いと危険
 
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
-- Clean-up の後の捨て札の一番上（Q-0004）、Reaction の再使用（Q-0005）、Overlord の文面（Q-0007）、コストの比べ方（Q-0008）、何枚かを一度に捨てた時のログ（Q-0009）、Possession の所有者に見えるもの（Q-0010）。
+- Clean-up の後の捨て札の一番上（Q-0004）、Reaction の再使用（Q-0005）、Overlord の文面（Q-0007）、コストの比べ方（Q-0008）、何枚かを一度に捨てた時のログ（Q-0009）、Possession の所有者に見えるもの（Q-0010）、別のターンに予約された追加ターンの順（Q-0011）。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）は、式を決めただけで、`Kingdom::start` と各 `*_bound` は `todo!()` である。動かして確かめるのはカーネルの単位である。
+- 準備の拒否（容量の表）のうち、`stack_bound`、`pending_bound`、`pinned_bound` は決まっていない。`Kingdom::start` と各 `*_bound` は `todo!()` で、導いて測るのはカーネルの単位である。
 
 ## 次に作るもの
 
-`zones.rs`（`Counts`、山札の位置、`Zones::apply` と見た印、`census`）と、手順の実行のループを、Village、Militia、Moat で動かし、乱数の対局で `census`、観測とサンプリングの往復、記録からの再生を毎手確かめる。その後、下の「書いたカード」の振る舞いのテストを、カードの単位ごとに書く。
+`zones.rs`（`Counts`、山札の位置、`Zones::apply` と見た印、`census`）と、手順の実行のループを、Village、Militia、Moat で動かし、乱数の対局で `census`、観測とサンプリングの往復、記録からの再生を毎手確かめる。準備の3つの上限を導いて測る。手順は `docs/rules/turn-structure.md` の番号に沿って書き、テストもその番号から作る。その後、下の「書いたカード」の振る舞いのテストを、カードの単位ごとに書く。
 
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。どれも設計の意図で、動かしていない。
 
 - Throne Room と Caravan: `ActionPhase` が Throne Room を選ばせる。`Choose`（`Option<Slot>`）で Caravan を選ぶと `Step::Play { times: 2, by: Throne Room }`。Caravan が場に入り、Throne Room が Caravan の `keeps` に入る。1回目の使用で `at_next_turn` が保留効果を登録し、2回目は同じ値なので同じ項目の数が 2 になる。Clean-up で、保留効果のホストの Caravan と、その `keeps` の Throne Room が残る。
-- Outpost: 使うと、`turn_has(Flag::OutpostPlayed)` と `previous_turn_was_mine` を読み、印を立てる。条件を満たせば `cleanup_draw(3)`、`extra_turn(Outpost)`、次のターンの始めまで場に残るための保留効果を書く（Seaside2nd の PDF 5 ページ目）。
-- Possession: `extra_turn(Possessed)`。追加ターンはプレイヤーと種類ごとの数で、Outpost の追加ターンが先に来る。そのターン、`State::actor` が所有者を返し、獲得は手順の中で所有者の捨て札に行き、廃棄は `PossessedTrash` に置かれ、Clean-up の後に戻る。Potion は `Cost::potion` と `Turn::potions`。
-- Ratcatcher と Royal Carriage: 使うと `to_tavern` で酒場マットへ。`TRIGGERS` が `Live::Tavern` で働く。窓で選ぶと、エンジンの `Step::Call` が場に出し、呼んだ札の `Me` を `Fired::me` に入れて `fire` を呼ぶ。Ratcatcher はターンの始めの窓で手札を1枚廃棄し、Royal Carriage は `When::ActionResolved` の窓（使ったカードが場に残っている時だけ）で `Plan::replay(target, me)` を書く。
-- Inheritance: 購入の答え `BuyAnswer::Event`。`Behavior::ONCE_PER_GAME` なので、`Tokens::events_used` の印が立った後は購入の候補に出ない。Supply の勝利点でない Action（4 コイン以下）を選び、`Step::Inherit` が長く脇に置く記録にして `Tokens::inherited` に種類を入れる。`types_of(Estate, Whose::Player(p))` がその種別を返す（Dominion-Adventures-Rules の PDF 17 ページ目）。
+- Outpost: 使うと、`turn_has(Flag::OutpostPlayed)` と `previous_turn_was_mine` を読み、印を立てる。条件を満たせば `cleanup_draw(3)`、`extra_turn(Outpost)`、`hold_until_next_turn(me)` を書く。最後のものは場に残すだけの項目で、窓には出ず、次のターンの始めに消える（Seaside2nd の PDF 5 ページ目）。
+- Possession: `extra_turn(Possessed)`。そのターンに得た追加ターンは、ターンが終わった時に列の最後に入る。Outpost のターンが先、Possession のターンが後である（Dominion-Alchemy-Rules の PDF 5 ページ目）。そのターン、`State::actor` が所有者を返し、獲得は手順の中で所有者の捨て札に行き、廃棄は `PossessedTrash` に置かれ、Clean-up の後に戻る。Potion は `Cost::potion` と `Turn::potions`。
+- Ratcatcher と Royal Carriage: 使うと `to_tavern` で酒場マットへ。`TRIGGERS` が `Live::Tavern` で働く。窓で選ぶと、エンジンの `Step::Call` が場に出し、呼んだ札の `Me` を `Fired::me` に入れて `fire` を呼ぶ。Ratcatcher はターンの始めの窓で手札を1枚廃棄し、Royal Carriage は `When::ActionResolved` の窓（使ったカードが場に残っている時だけ）で、`Fired::play` を的に `Plan::replay(target, me)` を書く。酒場の札は窓で使用済みにしないので、2枚目も同じ窓で呼べる。
+- Inheritance: 購入の答え `BuyAnswer::Event`。`Behavior::ONCE_PER_GAME` なので、`Tokens::events_used` の印が立った後は購入の候補に出ない。Supply の勝利点でない Action（4 コイン以下）を選び、`Step::Inherit` が長く脇に置く記録にして `Tokens::inherited` に種類を入れる。`types_of(Estate, Whose::Player(p))` がその種別を、`behavior_of(Estate, Whose::Player(p))` がそのフックを返し、使う時、窓の候補、Duration の判定はこちらを読む（Dominion-Adventures-Rules の PDF 17 ページ目）。
 - Druid: 準備で Boon の山から3つを `FateDecks::druid` に表向きに置く。答えの型は `Boon`（`BOONS` の番号）で、`Choice::Card` にその Boon のカード番号を出す。`receive_druid_boon` が受け取り、Boon は Druid の脇に残る。
 - Werewolf: `phase()` が Night なら `hex_others(me)`。Hex を1枚だけめくり、この使用で守られていない各相手がそれに従う（Dominion-Nocturne-Rules の PDF 3 ページ目）。Night でなければ3枚引く。どちらでも Attack なので Moat の窓が開く。
-- Hex から来る State と Turn の印: `take_state` が `Tokens::states` に印を立てる。Buy フェイズの始め（`When::BuyPhaseStart`）に Deluded と Envious が `Flag::NoActionBuys` と `Flag::EnviousTreasure` になり、購入の候補と、Silver と Gold が読む `turn_has` に効く（Dominion-Nocturne-Rules の PDF 10 ページ目）。
+- Hex から来る State と Turn の印: `take_state` が `Tokens::states` に印を立て、同じカードの裏の面を外す。Buy フェイズの始め（`When::BuyPhaseStart`、Action フェイズの終わりで最初の財宝の前）に、State のカード `Envious / Deluded` のトリガー（`Live::Held`）が `return_state` で返し、`Flag::NoActionBuys` か `Flag::EnviousTreasure` を立てる。購入の候補と、Silver と Gold が読む `turn_has` に効く（Dominion-Nocturne-Rules の PDF 10 ページ目）。Miserable と Twice Miserable は `SCORE` で終わりに引かれる。
 - Pooka と Cursed Gold: Pooka の `COMPANIONS` が Heirloom の Cursed Gold を名指しし、準備が初期の Copper を1枚置き換える。Cursed Gold は `Autoplay::Unsafe` で、まとめて出すモードでは出ない。
 - Way of the Mouse: 準備で Mouse の札を長く脇に置く記録にする。`ChooseWay` で Mouse を選ぶと、Way の `WAY` フックが `play_aside` を書き、その札の `PLAY` を `This::Aside` でたどる（Dominion-Menagerie-Rules の PDF 14 ページ目）。
 - Trait（Cheap、Reckless）: 各カードの `TraitRule`。Cheap は `cost_of` で 1 下げ、Reckless は `Playing { follow: 2 }` と、場から捨てる時の山への返却。
 - Band of Misfits と Overlord: F1 のとおり。Overlord を Throne Room で2回使う時、2回目は1回目に選んだ札（`acts_as`）の指示をたどる（Dominion-Empires-Rules の PDF 10 ページ目）。Debt は `Cost::debt` と `Tokens::debt`、返済は購入の答え `BuyAnswer::PayDebt`。
 - Tomb: ランドスケープの `TRIGGERS`（`When::Trash`、`Live::Table`）。`add_vp` は Possession のターンなら所有者に行く。
-- Merchant: `this_turn(owner, When::Played, FirstSilver)`。`wants` が、使った札が持ち主の Silver で、このターン初めての Silver（`played_this_turn == 1`）の時だけ働く。2枚の Merchant は同じ値なので、数 2 の1項目になる。
-- Moat、Militia、Bureaucrat、Bandit、Witch: Attack を使うと、効果の前に各相手の `Window(AttackPlayed)` を開く。Moat は `unaffected` で印を付け、`EachOther` が飛ばす。Militia は集合を選ばせ、Bureaucrat は公開してから山札の上へ（手札に勝利点が無ければ手札全部を公開）、Bandit は上の2枚を表向きの脇の群に出して選ばせ、残りを捨てる。Witch は Curse の獲得。
-- Sentry、Library、Harbinger、Vassal、Artisan: Sentry は上の2枚を見て、位置ごとに廃棄、捨てる、戻すを選び、2枚とも戻して種類が違えば順を選ぶ（`swap_top`）。Library は `draw` と `after` で1枚ずつ引き、Action なら脇に置くかを尋ねる。Harbinger は捨て札から山札の上へ。Vassal は山札の上を表向きに捨て、`after` で受け取り、Action なら使うかを尋ねる。Artisan は手札への獲得と、手札から山札の上への移動。
+- Merchant: `this_turn(owner, When::Played, FirstSilver)`。`wants` が、`Fired::play` が持ち主（`Fired::player`）の Silver で、このターン初めての Silver（`played_this_turn == 1`）の時だけ働く。2枚の Merchant は同じ値なので、数 2 の1項目になる。
+- Moat、Militia、Bureaucrat、Bandit、Witch: Attack を使うと、効果の前に各相手の `Window(AttackPlayed)` を開く。Moat は `Fired::attack` を `unaffected` に渡して印を付け、`EachOther` が飛ばす。Militia は集合を選ばせ、Bureaucrat は `reveal_topdeck` で見せながら山札の上へ（手札に勝利点が無ければ手札全部を公開）、Bandit は上の2枚を表向きの脇の群に出して選ばせ、残りを捨てる。Witch は Curse の獲得。
+- Sentry、Library、Harbinger、Vassal、Artisan: Sentry は上の2枚を見て、位置ごとに廃棄、捨てる、戻すを選び、2枚とも戻して種類が違えば順を選ぶ（`place_known`）。見た札のない位置は尋ねない。Library は `draw(..).after(..)` で1枚ずつ引き、Action なら脇に置くかを尋ねる。Harbinger は捨て札から山札の上へ。Vassal は山札の上を表向きに捨て、`after` で受け取り、Action なら使うかを尋ねる。Artisan は手札への獲得と、手札から山札の上への移動。
 - Cellar、Chapel、Poacher、Council Room、Gardens: Cellar は集合を捨ててその枚数を引く。Chapel は 4 枚までの集合を廃棄する。Poacher の集合の大きさは、選ぶ時点の空の Supply の山の数（`empty_supply_piles`）と手札の少ない方。Council Room は相手にも1枚引かせる。Gardens は `owned`（手札、山札、捨て札、場、マット、脇の札）を 10 で割る。
 
 ## 審査の9つの負荷ケース
@@ -266,46 +321,49 @@ grounding の表の行ごとに、どの型で表すかを書く。どれも設�
 3. Sentry で1枚廃棄、1枚戻した後、5枚引く途中でシャッフル: 戻した札は本人だけが知る山札の位置。引く手順は1枚ずつ取り、山札が空になった所でシャッフルの窓を通る。捨て札の見た印は消える。相手は廃棄された札だけを知る。山札の札を捨て札へ送ってからシャッフルする操作は、1枚ずつにすると結果が変わるので、そうした動詞は一括の手順にする。
 4. Library で Action を脇に置きながら山札が尽きる: 脇の札は表向きの群（数）にあり、シャッフルに入らない（Dominion2nd の PDF 13 ページ目）。引いた札は `after` の続きが受け取る。最後に `discard_aside` が群を捨てる。
 5. ターンの始めに Caravan、酒場の Ratcatcher、Reckless か Cheap の山: 窓の候補は Caravan（保留効果）と Ratcatcher（酒場の札）の2つで、本人が順を選ぶ。必須の Caravan が残る間は Stop を出さない。Reckless と Cheap はターンの始めの効果ではない。後の拡張のランドスケープや State の始めの効果も `Source` で同じ窓に並ぶ。
-6. Night の Werewolf と、山札を公開させる Hex、State を与える Hex: Hex は1枚だけめくり、各相手が従う（`hex_others`）。山札の公開は `reveal_top`、公開した群の扱いは `discard_aside` など、山札全部を捨て札へは `deck_to_discard`、手札から山札の上は `topdeck`、State は `take_state`。Deluded と Envious は Buy フェイズの始めの印になる。Hex の効果のカードは書いていない（後の単位）。
+6. Night の Werewolf と、山札を公開させる Hex、State を与える Hex: Hex は1枚だけめくり、各相手が従う（`hex_others`）。12 枚の Hex はこの回でカードのファイルにした。War は `reveal_top(..).after(..)` を繰り返し、Famine は `reveal_top`、`discard_aside_of(Action)`、`shuffle_aside_into_deck`、Bad Omens は `deck_to_discard` の後に `discard_to_deck_shown` と `reveal_discard`、Haunting は `topdeck`、Delusion と Envy と Misery は `take_state`。Deluded と Envious は Buy フェイズの始めの窓で返され、印になる。
 7. Inheritance の Estate を Throne Room で使う、Band of Misfits の対象に Estate: Throne Room の `allows` は `Whose::Player` で Estate を Action と見る。Band of Misfits は `Whose::Nobody` なので Estate の山を選べない（G6）。Inheritance 自体も書けるようになった。
 8. 後のマイルストーン: 下の「後のマイルストーンの仕組み」。
 9. AI の側: サンプリングは観測を1回コピーし、相手の見えない位置に `unknown` の数から配る。状態に未来がないので、ノードごとに新しい `Chance` で進められる。観測とサンプリングは見る側自身の決定点で定義する（F6）。費用は測っていない。
 
 ## 容量の表（F4、B4）
 
-到達できる状態で panic する行はない。「準備で拒否」は、`Kingdom::start` か `from_names` が `SetupError` を返すという意味で、式は決めたが動かしていない。
+どの行も上限での扱いを決めたが、動かしていない。「準備で拒否」は、`Kingdom::start` か `from_names` が `SetupError` を返すという意味で、式は決めたが動かしていない。「カーネルの単位」は、式も決めていない行である。
 
 | 容量 | 値 | 上限での扱い |
 |---|---:|---|
-| 区画に入る種類 `MAX_KINDS` | 64 | 準備で拒否。Boon、Hex、State、ランドスケープは数えない。山札の位置は種類を 6 ビットで持つので、64 を超えるには位置の形も変える。 |
+| 区画に入る種類 `MAX_KINDS` | 63 | 準備で拒否。Boon、Hex、State、ランドスケープは数えない。山札の位置は種類を 6 ビットで持ち、種類 63 を両方が見た値を不明の印にしたので、63 まで。テスト `deck_cell_never_reads_as_unknown` が、全部の種類と「見た」の値で、分かった位置が不明の印にならないことを確かめる。 |
 | 1種類の枚数 | 255 | ルールから。2人戦で最も多い Copper でも 60 枚。 |
 | 王国の山 `Kingdom::piles` | 11 | 準備で拒否。王国 10 と bane 1。 |
 | ランドスケープ | 6 | 準備で拒否。 |
 | Trait `Kingdom::traits`、`Landscapes::traits` | 2 | 準備で拒否。 |
 | Supply の山 | 24 | 準備で拒否。 |
 | 分割の山の種類 `PileOrder::Runs` | 4 | 準備で拒否。M1 にはない。Castles の 8 は後の作業。 |
-| 1つの決定の手 `Legal::MAX` | 128 | ルールから。64 種類 + ランドスケープ 6 + モード 8 + Stop = 79。全カードから名前を選ぶ決定は M1 になく、後の作業。 |
-| フレームの積み `STACK_CAP` | 96 | 準備で拒否。`stack_bound` は、別の札を使える札（`build.rs` が導く）の枚数に1段の費用を掛ける。1段の費用はカーネルのフレームから導き、selfcheck で最深を比べる（後の作業）。 |
-| 窓の使用済み | 64 + 8 ビット | 溢れない。区画の札は `Slot` ごと、ランドスケープは番号ごと。保留効果は印を使わず、数で消える。 |
+| 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。全カードから名前を選ぶ決定は M1 になく、後の作業。 |
+| フレームの積み `STACK_CAP` | 96 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` はカーネルの単位（決めていない）。B は、1段の費用に別の札を使う札の枚数を掛ける式が、M1 の正しい王国を拒むことを示した。 |
+| 窓の使用済み | 64 + 8 ビット | 溢れない。手札と場の札は `Slot` ごと、ランドスケープは番号ごと。酒場の札と保留効果は印を使わない（マットの枚数と項目の数で消える）。 |
 | 1つのフレーム | 16 バイト | コンパイル時の確認。実測 14 バイト。 |
-| 1つのフックの手順と登録 `PLAN_CAP` | 16 | 状態によらない。`build.rs` がファイルごとに `Plan` の呼び出しを数え、ループを拒む。`Steps` は状態の外にあり、複製の費用にならない。A が挙げた登録の 2 はこれにまとめた。 |
-| 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは持ち主の1バイト以下とコンパイル時に確かめるので、異なる値の数は「種類ごとの `later` の変種 × 2人」以下で、準備で拒否する。 |
-| 予約された追加ターン | 種類とプレイヤーごとの数 | 列がないので溢れない。数は `u8` で `saturating_add`。 |
-| 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否。1人の山札は総枚数を超えない。M1 の2人戦は 300 枚未満（B の計算、山の大きさから）。 |
-| 場の記録 `IN_PLAY_CAP` | 64 | 準備で拒否。`pinned_bound` は、持続、別の札を使う、使い直す種類の枚数に、使用中の数を足す。上限では、もう区別の要らない記録を数に落とす。 |
+| 1つのフックの手順 `Steps` | 上限なし | 32 個まで状態の外の固定の場所に、それを超えるとヒープに移る（`STEPS_INLINE`）。複製されない。テスト `plan_runs_in_written_order` が 35 個で順を確かめる。本当の上限は上のフレームの積み。 |
+| 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` はカーネルの単位で、種類、Boon、ランドスケープ、State の `later` の変種と、場に残すだけの項目を足し合わせる。 |
+| 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
+| 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら、同じプレイヤーと種類の最後の項目に数を足す（順だけが変わる）。それもなければ `dropped` に数え、そのターンは取らない。panic しない。 |
+| 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否。1人の山札は総枚数を超えない。M1 の2人戦の最大の総枚数は、数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。カーネルの単位が数える。 |
+| 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` はカーネルの単位（決めていない）。B は、持続と別の札を使う種類の全部の枚数を数える式が、M1 の正しい王国を拒むことを示した（Vassal は残らず、Outpost は1人1ターンに1枚）。上限では、もう区別の要らない記録を数に落とす。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。 |
-| 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library と Bandit）。 |
+| 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |
 | `PlayRef::gen`、`InPlay::next_seq` | `u8` で巡回 | panic しない。1つの記録が 256 回使い回されると、古い参照が一致しうる。後の作業。 |
 
-B が上限に届かせた最小の状態が、今どうなるか。
+追加ターンの列。M1 で追加ターンを与えるのは Outpost と Possession だけである。1ターンに得た追加ターンは、ターンが終わった時に、Outpost のターン、Possession のターンの順で列の最後に入り、最後の項目とプレイヤーと種類が同じなら数を足す。この手順を、2人、1ターンに Outpost を使うか使わないか、Possession を 0 から 4 回使う、という抽象の型にして、30 ターンまでの全部の並びを幅優先で調べる単体テストを書いた（`turn.rs` の `extra_turn_queue_model_never_passes_three_entries`。エンジンの中身ではなく規則の型を調べる）。最も長い列は 3 項目である。同じ型を Python で書いた下書きでは、3 項目に最短の 2 ターンで届いた（1 回）。1ターン目に P0 が Possession を2回使い、2ターン目（P1 の Possession のターン）に P1 が Outpost と Possession を1回ずつ使うと、列は（P1 の Possession のターン 1）、（P1 の Outpost のターン）、（P0 の Possession のターン）になる。容量の 4 に届く並びは、この型の中では見つからなかった。型に入れていないこと（後の拡張の追加ターン、ゲームの終わり）は調べていない。
 
-- 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う）: 25 個は全部同じ値なので、数 25 の1項目になる。
-- 追加ターン 5 個（Possession を Throne Room で重ねる）: Possession の数が 5 になる。
-- 山札の上の既知の札 17 枚（Bureaucrat を 17 回、引かずに）: 山札の位置の列に 17 個の分かった位置が積まれる。列は総枚数まで持てる。
-- 手放せない場の記録 49 個: 64 の中に収まり、準備の `pinned_bound` も M1 の最大を 49 と見積もる（B の計算）。
+B が上限に届かせた最小の状態が、今どうなるか。どれも設計の意図で、動かしていない。
 
-種類の上限を上げる費用。`Counts` は1種類につき1バイトで、状態には 23 個ある（プレイヤーごとに 9 個、Supply、廃棄置き場、場の数の部分 2 個、`Turn::played`）。上限を 64 から 128 にすると、`Counts` で約 1,470 バイト、`KindTable` で 192 バイト増え、山札の位置は 1 バイトに収まらなくなる（計算、測っていない）。
+- 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う）: 25 個は全部同じ値なので、数 25 の1項目になる設計である。
+- 追加ターン（Possession を Throne Room で重ねる）: 同じ項目の数になる設計である。別のターンに予約されたものの順は Q-0011。
+- 山札の上の既知の札 17 枚（Bureaucrat を 17 回、引かずに）: 山札の位置の列に 17 個の分かった位置が積まれる設計である。列は総枚数まで持てる。
+- 手放せない場の記録: B の計算では、今の `pinned_bound` の式は M1 の正しい王国で 64 を超える。式はカーネルの単位で決め直す。
+
+種類の上限を上げる費用。`Counts` は1種類につき1バイトで、状態には 23 個ある（プレイヤーごとに 9 個、Supply、廃棄置き場、場の数の部分 2 個、`Turn::played`）。上限を 63 から 127 にすると、`Counts` で約 1,470 バイト、`KindTable` で約 190 バイト増え、山札の位置は 1 バイトに収まらなくなる（計算、測っていない）。
 
 ## ルールの仮定の表
 
@@ -314,7 +372,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 | # | 仮定 | 結果 | 出典 | 設計への影響 |
 |---|---|---|---|---|
 | 1 | 手札の枚数、捨て札の一番上、場、廃棄置き場は公開。脇は原則として公開。自分の山札は数えられる | 確認。案 B は捨て札の一番上を持たず、Clean-up の捨て札を全部隠すとしていた | Dominion2nd p.9 | `Own::discard_top` を足した。Clean-up 後の一番上は Q-0004 |
-| 2 | 足りない時は捨て札をシャッフルして下に置いてから行う | 確認 | Dominion2nd p.8 | 1枚ずつ取り、空でシャッフルしても、残りの札は全部その操作で取られるので同じ結果。変えない |
+| 2 | 足りない時は捨て札をシャッフルして下に置いてから行う | 確認。前の回の「1枚ずつ取り、空でシャッフルしても同じ」は、見る、公開、捨てる、廃棄で誤り（B の第2回） | Dominion2nd p.8 | 山札から取る動詞全部で、残りの位置を先に固定し、シャッフルした札をその下に置く |
 | 3 | 「見る」は元の場所に戻す。脇は表向き | 確認。案 B は Sentry の2枚を脇に置いていた | Dominion2nd p.8 | Sentry は山札の上の既知の位置にした |
 | 4 | 1人に同時に起きることは本人が順を選ぶ。別の人には手番の人から | 確認 | Dominion2nd p.9、Dominion-Adventures-Rules p.8 | `Window` のまま |
 | 5 | Reaction は1枚ずつ使う。同じ Reaction を再び出せるか | 前半は確認、後半は見つからない | Dominion2nd p.6 | Q-0005。`Window::used` を集合にした |
@@ -329,7 +387,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 | 14 | Event は Buy を使う。Event を買った後は財宝を出せない | 確認 | Dominion-Adventures-Rules p.5 | `Turn::bought` |
 | 15 | Night フェイズは Buy の後 | 確認 | Dominion-Nocturne-Rules p.3 | `Phase::Night` |
 | 16 | Heirloom は初期の Copper を置き換える | 確認 | Dominion-Nocturne-Rules p.2–3 | 準備 |
-| 17 | 「他の各プレイヤーが次の Hex を受ける」は1枚の Hex に全員が従う | 確認。案 B は犠牲者ごとに Hex を引いていた | Dominion-Nocturne-Rules p.3 | `Step::HexEach` |
+| 17 | 「他の各プレイヤーが次の Hex を受ける」は1枚の Hex に全員が従う | 確認。案 B は犠牲者ごとに Hex を引いていた | Dominion-Nocturne-Rules p.3 | `Step::HexOthers` |
 | 18 | Boon、Hex、State はカードではない | 確認 | Dominion-Nocturne-Rules p.3 | 区画の種類を使わない |
 | 19 | Druid の3つの Boon は準備で表向きにし、山から外す | 確認 | Dominion-Nocturne-Rules p.6 | `FateDecks::druid` |
 | 20 | Way で Duration を使うと、自分の能力で使った時だけ残る。Mouse は脇の札を脇に置いたまま使い、それは動けない | 確認 | Dominion-Menagerie-Rules p.3、p.14 | `This::Aside` |
@@ -343,29 +401,69 @@ B が上限に届かせた最小の状態が、今どうなるか。
 | 28 | 終了は3つの山か Province の山が空 | 確認 | Dominion2nd p.4 | `EndTurn` |
 | 29 | Tomb は自分の手番でなくても働く | 確認 | Dominion-Empires-Rules p.14 | ランドスケープの `TRIGGERS` |
 | 30 | 財宝は何枚でも好きな順に出せ、出さなくてもよい | 確認 | Dominion2nd p.5 | 1枚ずつの決定と「まとめて出す」モード |
-| 31 | 何枚かを一度に捨てる時、一番上以外は見せなくてよく、枚数は公開 | 確認 | Dominion2nd p.12 | `Vis::TopOnly`。サイトのログは Q-0009 |
+| 31 | 何枚かを一度に捨てる時、一番上以外は見せなくてよく、枚数は公開 | 確認 | Dominion2nd p.7、p.12 | `Vis::TopOnly`。サイトのログは Q-0009 |
+| 32 | Buy フェイズの始めに効く State は、最初の財宝より前に効く | 確認。前の回のコードは財宝の後に窓を開いていた | Dominion-Nocturne-Rules p.10、Dominion2nd p.5 | `BuyPhaseStart` の窓を Action フェイズの終わりに開く |
+| 33 | The River's Gift の1枚は、Clean-up で次の手札を引いた後に引く | 確認。前の回のコードは保留効果を先に消していた | Dominion-Nocturne-Rules p.11 | `TurnEnd` の窓を、引いた後、保留効果が消える前に開く |
+| 34 | 酒場の札は、同じ時点に何枚でも呼べる | 確認。前の回は窓の使用済みの印が2枚目を止めていた | Dominion-Adventures-Rules p.5 | 酒場の源に使用済みの印を付けない |
+| 35 | Trait が指示を2回たどる時、Way を使ったなら Way は2回たどらない | 確認 | DomPlunder p.8 | `TraitRule::follow` は札の指示だけに効く |
+| 36 | 何枚かを一度に廃棄する時は、全部を先に動かし、起きることを後で解決する | 確認 | Dominion-Rules-DarkAges p.3、p.6 | 一括の廃棄の後、札ごとに廃棄の窓を開く。札をまたいだ順の選択は後の作業 |
+| 37 | 何枚かを一度に捨てる時と Clean-up で、どの札を上にするか | 確認。ルールブックはプレイヤーに任せ、手札を場の札の下に隠してよいとする。統括の裁定（偶然）と食い違う | Dominion2nd p.5、p.7 | 裁定に従い、捨てた札から `Chance` で選ぶ。Q-0004、Q-0009 |
+| 38 | 捨て札の順番は保たなくてよく、一番上だけが公開 | 確認 | Dominion2nd p.9 | 探した後の一番上は、どの札が動いたかによらず `Chance` |
+| 39 | Outpost と Possession を同じターンに使うと Outpost のターンが先。別のターンに予約されたものの間の順 | 前半は確認、後半は見つからない | Dominion-Alchemy-Rules p.5 | `ExtraTurns` の列。Q-0011 |
+| 40 | 2面の State は1枚で、面を変える。Deluded と Envious は効いた時に返す。Miserable は終わりに 2 点、Twice Miserable は 4 点を失う | 確認 | Dominion-Nocturne-Rules p.3、p.10、p.11 | `take_state` が裏の面を外す。`return_state`。State の `SCORE` |
+| 41 | 3つの Boon は、そのターンの Clean-up まで受けた人の前に残る | 確認 | Dominion-Nocturne-Rules p.3 | `Behavior::KEEP_UNTIL_CLEANUP` |
 
-まとめると、31 項目のうち、ルールブックで確かめたものが 28 ある（31 はこの直しの回で足した）。そのうち 8 項目（1、3、9、10、13、17、21、22）は案の仮定と食い違い、設計を変えた。一部だけ確かめ、残りが見つからないものが 2（5、23）、見つからないものが 1（26）である。見つからない部分は [docs/rules/open-questions.md](../rules/open-questions.md) の Q-0005、Q-0007、Q-0008 にした。
+まとめると、41 項目のうち、ルールブックで確かめたものが 37 ある（31 は第1回、32 から 41 は第2回の直しで足した）。そのうち 8 項目（1、3、9、10、13、17、21、22）は案の仮定と、4 項目（2、32、33、34）は前の回の設計と食い違い、設計を変えた。37 はルールブックが統括の裁定と食い違い、裁定に従って報告した。一部だけ確かめ、残りが見つからないものが 3（5、23、39）、見つからないものが 1（26）である。見つからない部分は [docs/rules/open-questions.md](../rules/open-questions.md) の Q-0005、Q-0007、Q-0008、Q-0011 にした。
 
-カードの単位で決める細部（ここでは決めない）: Way of the Mouse が脇の Duration を使った時に、Way に使った札が残るか。Harbinger で山札の上に戻した札を相手が見るか（今は持ち主だけ）。Vassal で使う札がシャッフルで動いた場合。Outpost が次のターンの始めの窓に、何もしない保留効果として並ぶこと。Cursed Gold 以外の財宝の自動の可否。
+カードの単位で決める細部（ここでは決めない）: Way of the Mouse が脇の Duration を使った時に、Way に使った札が残るか。Vassal で使う札がシャッフルで動いた場合。Sentry の2枚の捨ては1枚ずつの捨てで、それぞれ公開になる（何枚かを一度に捨てる扱いにするかは Q-0009 の答えで決める）。Cursed Gold 以外の財宝の自動の可否。
 
-## 書いたカード（37 枚、型の確認だけ）
+## 書いたカード（77 枚、型の確認だけ）
 
-`engine/src/cards/` の 37 枚は、カードを書く人が書く形で、実際の止まった位置と手順を使い、足りない操作の代わりの置き物はない（`grep -rn 'GAP\|todo!' engine/src/cards/` は何も出さない）。どれもコンパイルが通ることだけを確かめ、振る舞いは動かしていない。振る舞いのテストは、後のカードの単位に属する。効果は書く前にルールブックの文字起こしと照らし、説明は私たちの言葉で書いた。
+`engine/src/cards/` の 77 枚は、M1 のカードの全部である。カードを書く人が書く形で、実際の止まった位置と手順を使い、足りない操作の代わりの置き物はない（`grep -rn 'GAP\|todo!' engine/src/cards/` は何も出さない）。どれもコンパイルが通ることだけを確かめ、振る舞いは動かしていない。77 枚全部の振る舞いのテストは、後のカードの単位に属する。効果は書く前にルールブックの文字起こしと照らし、説明は私たちの言葉で書いた。
 
-- 前の回の 8 枚: Village、Militia、Moat、Throne Room、Caravan、Possession、Band of Misfits、Sentry。
-- この回の 29 枚: Cellar、Chapel、Library、Bureaucrat、Bandit、Mine、Remodel、Artisan、Harbinger、Vassal、Witch、Moneylender、Poacher、Council Room、Merchant、Gardens、Outpost、Ratcatcher、Royal Carriage、Inheritance、Druid、Werewolf、Pooka、Cursed Gold、Way of the Mouse、Reckless、Cheap、Overlord、Tomb。
+- 第0回の 8 枚: Village、Militia、Moat、Throne Room、Caravan、Possession、Band of Misfits、Sentry。
+- 第1回の 29 枚: Cellar、Chapel、Library、Bureaucrat、Bandit、Mine、Remodel、Artisan、Harbinger、Vassal、Witch、Moneylender、Poacher、Council Room、Merchant、Gardens、Outpost、Ratcatcher、Royal Carriage、Inheritance、Druid、Werewolf、Pooka、Cursed Gold、Way of the Mouse、Reckless、Cheap、Overlord、Tomb。
+- 第2回の 40 枚: 12 の Boon（The Earth's Gift、The Field's Gift、The Flame's Gift、The Forest's Gift、The Moon's Gift、The Mountain's Gift、The River's Gift、The Sea's Gift、The Sky's Gift、The Sun's Gift、The Swamp's Gift、The Wind's Gift）、12 の Hex（Bad Omens、Delusion、Envy、Famine、Fear、Greed、Haunting、Locusts、Misery、Plague、Poverty、War）、Hex が与える State のカード2枚（Envious / Deluded、Miserable / Twice Miserable）、Will-o'-Wisp、Copper、Silver、Gold、Estate、Duchy、Province、Curse、Potion、Workshop、Smithy、Festival、Laboratory、Market。
 
-Boon、Hex、State のカード（Druid と Werewolf が使う 24 枚）は書いていない。受け取る手順と番号の表（`BOONS`、`HEXES`、`StateCard`）だけを置いた。
+第2回の 40 枚のうち、新しい手順か読み取りが要ったもの。
+
+- Potion: `add_potions`。
+- The Field's Gift、The Forest's Gift、The River's Gift: `KEEP_UNTIL_CLEANUP`。The River's Gift はさらに `TurnEnd` の窓の保留効果で、Boon の番号で名前を持つ。
+- The Sky's Gift: 「してよい」を `Option<モード>` で聞き、その後に集合を選ぶ。3枚捨てた時だけ Gold。
+- The Sun's Gift: 山札の上の分かった位置から選ぶ集合（`Loc::DeckTop`）、一括の捨て、`place_known` で1つずつ順を決める。
+- Will-o'-Wisp: `reveal_in_place` と `top_to_hand`。
+- Bad Omens: `discard_to_deck_shown` と `reveal_discard`。
+- Famine: `discard_aside_of` と `shuffle_aside_into_deck`。
+- Delusion、Envy、Misery と2枚の State: `Live::Held`、`return_state`、裏の面を外す `take_state`、State の `SCORE`。
+- Silver と Gold: `Flag::EnviousTreasure` を読む（前の回からある）。
 
 ## 後の作業（記録だけ）
 
-この回では直さず、後の単位で扱うもの。
+直さず、後の単位で扱うもの。第2回の直しの回で、B の第2回の「待てるもの」、大きさを減らす案、最初に測るもの、A の「検証と呼ぶ前に動かすもの」を足した。
 
-- レビュー B の「待てるもの」: Castles のための `Runs` の 8（+96 バイト）。Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。全カードから名前を選ぶ決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
+- レビュー B の第1回の「待てるもの」: Castles のための `Runs` の 8（+96 バイト）。Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。全カードから名前を選ぶ決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
 - Possession の所有者に見えるもの（B の指摘）: 「所有者は所有された人が見るものを見る」を字のとおりに取ると、所有者は相手の捨て札の中身と、相手だけが見た山札の上を知ってしまう。Dominion-Alchemy-Rules の PDF 5 ページ目はそのターンに見るカードとカードの効果で見るものを、Dominion2nd の PDF 9 ページ目は捨て札を調べないことを言う。所有者はそのターンの Clean-up で相手の次の手札を見るので、その後の `hand_seen` は手札全部になる。`Vis::Owner` は操る人にも数える。Q-0010 にした。
 - 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
 - 性能の見積もり（B の見積もり、測っていない）: 単純な使用1回は、試作の 1 手 38.8 ns の 1.2 から 3 倍。窓の確認をタイミングごとの印で行えば 1.2 から 1.5 倍、種類を走査すれば 2 から 3 倍。状態で最も大きいのはフレームのスタックである。最初に測るもの: Village、Smithy、財宝の王国で、決定1回あたりの ns と、決定ごとのフレームと窓の数。実際の対局途中の `State` の `let b = a;`。窓の走査と `legal()` に使う時間の割合。
+- レビュー B の第2回の「待てるもの」:
+  - 保留効果をまとめる鍵に「熟した」印を足す。登録した時点を鍵が持たないので、持ち主のターンの始めの窓の中で登録した効果が、熟した効果とまとまり、1ターン早く動く。ターンの始めに札を使う M1 のカードはない。
+  - 保留効果のホストが持つ脇の札（Haven、Gear、Archive、Crypt、Cargo Ship）。大きさ 0 のフレームでは持てず、相手から隠す必要もある。
+  - 山札の見えない部分の「見た」数。今は、シャッフルや Famine の混ぜ込みで、相手が捨て札について知っていたことが区別のない `pool` になる。知識は失うが、漏れはない。
+  - 下の大きさを減らす案（合わせて約 1,000 バイト、保証は変わらない）。
+  - 方策が相手の決定の種類を見るなら、Library の飛ばす決定と、Sentry の自動の順は、札の種類を漏らす。
+  - 山札の `len` より後の位置を初期の値に戻す。導いた等しさは 320 個全部を比べる。
+  - 種類で持つ `Fired::moved` は札を見失えない（後の Watchtower）。
+  - 第1回の一覧はそのまま残り、急ぐものはない。Tribute と `PLAN_CAP` の問題は、`Steps` の上限をなくしたので消えた。Mint は Famine と同じ種別で絞った一括の移動を使える。
+- 大きさを減らす案（B の第2回。値は今の大きさから計算し、測っていない）:
+  - フレームのスタック 1,345 = 96 × 14 + 1。フレームが 14 バイトなのは、`Window` が 64 ビットの使用済みの集合と 8 ビットを持つからである。使用済みの集合を開いている窓ごとの小さな別の表に移すと、最大のフレームは約 11 バイト（`Step` は 9 バイトと測った）になり、スタックは 96 × 11 + 1 = 1,057 で、約 288 バイトから別の表の分を引いた分だけ減る。96 が要るかは1段の費用で決まる。
+  - 保留効果 674 = 24 × 28 + 2。項目は 14 バイトの `Frame` を丸ごと持つが、後のフレームは大きさ 0 なので、（カード、変種）の数バイトで足りる。項目が 16 バイトなら表は 24 × 16 + 1 = 385 バイトで、約 289 バイト減る。
+  - 場の記録 1,215 = 64 × 17 + 126 + 1。`live`、`busy`、`unaffected` を1バイトにまとめると 64 × 2 = 128 バイト減る。`keeps` と `settled` は要る。
+  - 1人の `Own` 892 は、`Counts`（63 バイト）8 個と 386 バイトの山札と捨て札の一番上である。`selected` と `possessed_trash` を1つにすると、2人で 126 バイト減る。
+  - M1 の対局は約 22 種類を使う。種類の上限を型の引数にして 32 にすると、23 個の `Counts` で 31 × 23 = 713 バイト、`KindTable` で約 93 バイト、合わせて約 806 バイト減る。
+  - 複製と部分の複製。`let b = a;` はいつも 5,730 バイトを写し、`Copy` は少なく写せない。見出しと生きている前の部分だけを写す別の関数は、等しさとハッシュが死んだ項目を無視する時だけ作れる。山札の `len` より後と、場の記録の割り当ては、生きている前の部分という形をしていない。
+- 最初に測るもの（B の第2回）: 実際の対局途中の `State` の `let b = a;`（5,730 バイト。審査役の代わりの速さで約 85 ns と見積もり、測っていない）。M1 の乱数の対局の決定点での、生きているスタックの深さ、場の記録、保留効果の項目、山札の長さの分布。Village、Smithy、財宝の王国で、決定1回あたりの ns を、試作の 38.8 ns と比べる。
+- 検証と呼ぶ前にカーネルの単位が動かすもの（A の第2回）: 本物のループと `Zones::apply` を乱数の対局で動かし、毎手 `census` を確かめる。見る側自身の決定点での観測とサンプリングの往復。ログからの再生。実際の王国での準備の拒否（`stack_bound`、`pending_bound`、`pinned_bound`、山札の総枚数）。77 枚の全部のフックで、書く手順の数と、それが積むスタックの深さを測る道具（`Steps` に上限がないので、測る対象はスタックの深さになる）。カードの振る舞いのテスト。複製の時間の測定（まだない。5,730 バイトの時間は測っていない）。
+- カードを別の crate に移す（B の第2回）: `pub(crate)` のものがカードから見えなくなり、封印が網羅になる。
 
 ## 財宝をまとめて出すモード
 
@@ -391,34 +489,34 @@ B の確認を受けて更新した。核の型を変えるものは最後にま
 - 動いた後の札を効果が探す: `PlayRef` の世代。数の区画で「今獲得した札」を探すには区画ごとの出口の数を足す。
 - 何種類もの追加ターン: `TurnKind` の値と、種類ごとの数。
 
-核の型を変えるもの: 手札や捨て札で同じ種類を区別するカード、64 を超える種類（ADR 0010 の見直しの条件）。混ぜた非 Supply の山（Loot、Ruins、Knights）を `Chance` で引く形は、プレイヤーに属する `DrawEvent` と `Event::Drew` を変える。Omen と Prophecy の Divine Wind は、準備で決めた種類と容量の確認を対局の途中で変える。
+核の型を変えるもの: 手札や捨て札で同じ種類を区別するカード、63 を超える種類（ADR 0010 の見直しの条件）。混ぜた非 Supply の山（Loot、Ruins、Knights）を `Chance` で引く形は、プレイヤーに属する `DrawEvent` と `Event::Drew` を変える。Omen と Prophecy の Divine Wind は、準備で決めた種類と容量の確認を対局の途中で変える。
 
 ## サイズの測り方
 
 `cd engine && cargo test --locked -- --nocapture sizes` を1回実行した出力。型が同じなら値は変わらない。
 
-| 型 | 案 B（審査役の測定） | PR 13 の前の回 | 今 |
-|---|---:|---:|---:|
-| `State` | 2,860 | 4,672 | 5,848 |
-| `Frame`（最大のフレーム） | 11 | 13 | 14 |
-| `Zones` | 1,839 | 2,547 | 3,380 |
-| `Own` | 474 | 620 | 900 |
-| `InPlay` | 481 | 945 | 1,217 |
-| `PendingEffect` | 16 | 24 | 32 |
-| `Observation` | 2,926 | 4,744 | 5,920 |
+| 型 | 案 B（審査役の測定） | 第0回 | 第1回 | 今 |
+|---|---:|---:|---:|---:|
+| `State` | 2,860 | 4,672 | 5,848 | 5,730 |
+| `Frame`（最大のフレーム） | 11 | 13 | 14 | 14 |
+| `Zones` | 1,839 | 2,547 | 3,380 | 3,360 |
+| `Own` | 474 | 620 | 900 | 892 |
+| `InPlay` | 481 | 945 | 1,217 | 1,215 |
+| `PendingEffect` | 16 | 24 | 32 | 28 |
+| `Observation` | 2,926 | 4,744 | 5,920 | 5,794 |
 
-案 B の値は審査役の報告（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`）から、前の回の値は前の回の設計文書から取った。今の値の内訳は `Deck` 386、`Played` 17、`Pending` 776、`Stack` 1,345、`KindTable` 194、`Turn` 80、`ExtraTurns` 4。
+案 B の値は審査役の報告（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`、リポジトリの外）から、第0回と第1回の値はそれぞれの回の設計文書から取った。今の値の内訳は `Deck` 386、`Played` 17、`Pending` 674、`Stack` 1,345、`KindTable` 190、`Turn` 78、`ExtraTurns` 16、`Step` 9。第1回からの変化は、種類の上限を 63 にした分（`Counts` が 1 バイトずつ小さい）、`HostSet` をバイトの配列にして揃えの詰め物がなくなった分（`PendingEffect` 32 から 28）、追加ターンを列にした分（4 から 16）である。
 
-2,860 バイトからの増分 2,988 バイトの内訳。測った型の大きさから計算した。
+2,860 バイトからの増分 2,870 バイトの内訳。測った型の大きさから計算した。
 
 | 欄 | 案 B | 今 | 差 | 理由 |
 |---|---:|---:|---:|---|
 | フレームのスタック | 353（32 × 11 + 1） | 1,345（96 × 14 + 1） | +992 | 入れ子の使用のための深さ 96。窓が `Source` と `About` を持ち、フレームが 14 バイトになった |
-| 場の記録 `InPlay` | 481 | 1,217 | +736 | 記録を 48 から 64 に（B4）。記録ごとの `keeps`（G2）。数に落とした札の `settled` |
-| 2人の `Own` | 948 | 1,800 | +852 | 山札の位置の列（1人 386 バイト、B4）。`selected`、`possessed_trash` の数。捨て札の一番上 |
-| 保留効果 | 385（24 × 16 + 1） | 776 | +391 | 数、寿命、`HostSet` の 8 バイトの揃え |
-| `Turn` ほか | 693 | 710 | +17 | `Turn::played`（64 バイト）と印。長く脇に置く記録を 16 から 4 に |
+| 場の記録 `InPlay` | 481 | 1,215 | +734 | 記録を 48 から 64 に（B4）。記録ごとの `keeps`（G2）。数に落とした札の `settled` |
+| 2人の `Own` | 948 | 1,784 | +836 | 山札の位置の列（1人 386 バイト、B4）。`selected`、`possessed_trash` の数。捨て札の一番上 |
+| 保留効果 | 385（24 × 16 + 1） | 674（24 × 28 + 2） | +289 | 数、寿命、`HostSet`、場に残すだけの項目を表す `Option` |
+| `Turn` ほか | 693 | 712 | +19 | `Turn::played`（63 バイト）と印。追加ターンの列。長く脇に置く記録を 16 から 4 に |
 
-最後の行の「ほか」は、`State` から上の4つと `Zones` の中の2人分と場の記録を引いた残りで、`KindTable`、`Landscapes`、`FateDecks`、`Tokens`、`Supply`、廃棄置き場などを含む。
+最後の行の「ほか」は、`State` から上の4つを引いた残りで、`KindTable`、`Landscapes`、`FateDecks`、`Tokens`、`Supply`、廃棄置き場などを含む。
 
 複製の時間は測っていない。中身が `todo!()` で、動く `State` を作れないためである。

@@ -27,15 +27,15 @@ pub trait Chance {
 
 /// One draw from an unknown set: whose deck, and how many of each kind remain.
 pub struct DrawEvent<'a> {
-    pub(crate) player: Player,
-    pub(crate) kinds: &'a KindTable,
-    pub(crate) pool: &'a Counts,
+    pub(in crate::kernel) player: Player,
+    pub(in crate::kernel) kinds: &'a KindTable,
+    pub(in crate::kernel) pool: &'a Counts,
 }
 
 /// An answer to a `DrawEvent`: one of its kinds. Opaque so that a source cannot name a kind
 /// the pool lacks; `DrawEvent` hands them out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DrawPick(pub(crate) Slot);
+pub struct DrawPick(pub(in crate::kernel) Slot);
 
 impl DrawEvent<'_> {
     pub fn player(&self) -> Player {

@@ -725,3 +725,57 @@ macro_rules! engine_into {
     };
 }
 engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, NightPhase => Night, Window => Window, ChooseWay => ChooseWay);
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, VecDeque};
+
+    /// The capacity row of `ExtraTurns`: a model of the queue rule, not the engine's body. A turn
+    /// of player `x` may play an Outpost that works (only when the previous turn was not `x`'s)
+    /// and 0 to 4 Possessions. At its end the Outpost entry and then the possessed entry join the
+    /// queue, each merging into the last entry when player and kind match. Every sequence of up
+    /// to 30 turns is searched; the longest queue has 3 entries, below the capacity of 4.
+    #[test]
+    fn extra_turn_queue_model_never_passes_three_entries() {
+        type Queue = Vec<(u8, bool, u8)>; // (player, is Outpost, count)
+        fn join(mut q: Queue, e: (u8, bool, u8)) -> Queue {
+            match q.last_mut() {
+                Some(last) if last.0 == e.0 && last.1 == e.1 => last.2 += e.2,
+                _ => q.push(e),
+            }
+            q
+        }
+        let mut seen: HashMap<(Queue, u8, u8), ()> = HashMap::new();
+        let mut frontier: VecDeque<(Queue, Option<u8>, u8, u8)> = VecDeque::from([(vec![], None, 0, 0)]);
+        let mut longest = 0;
+        while let Some((q, prev, next_normal, turns)) = frontier.pop_front() {
+            if turns == 30 {
+                continue;
+            }
+            let (x, rest, next_normal) = match q.split_first() {
+                Some((&(p, k, c), rest)) if c > 1 => (p, [&[(p, k, c - 1)], rest].concat(), next_normal),
+                Some((&(p, _, _), rest)) => (p, rest.to_vec(), next_normal),
+                None => (next_normal, vec![], 1 - next_normal),
+            };
+            for outpost in [false, true] {
+                if outpost && prev == Some(x) {
+                    continue;
+                }
+                for possessions in 0..=4u8 {
+                    let mut q2 = rest.clone();
+                    if outpost {
+                        q2 = join(q2, (x, true, 1));
+                    }
+                    if possessions > 0 {
+                        q2 = join(q2, (1 - x, false, possessions));
+                    }
+                    longest = longest.max(q2.len());
+                    if seen.insert((q2.clone(), x, next_normal), ()).is_none() {
+                        frontier.push_back((q2, Some(x), next_normal, turns + 1));
+                    }
+                }
+            }
+        }
+        assert_eq!(longest, 3);
+    }
+}
