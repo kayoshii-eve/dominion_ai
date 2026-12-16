@@ -133,6 +133,10 @@ expect mine_cap_listed_public "the trait bound \`ids::Cost: Public\` is not sati
   "edit src/cards/dominion/mine.rs 's/holds!\(GainTreasure \{ owner \} cards \{ cap \}\);/holds!(GainTreasure { owner, cap });/'"
 expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
   "edit src/frame.rs 's/\n            EngineFrame::Pay\(_\) => \{\}//'"
+# The probe unit's step that a possessed turn shows the possessor: its declaration in the
+# engine frames' match cannot be left out either.
+expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
+  "edit src/frame.rs 's/\n        \| Step::LookDiscard \{ player: _ \}//'"
 
 echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason"
 

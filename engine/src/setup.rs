@@ -222,13 +222,16 @@ fn kingdom_pile_size(c: CardId) -> u8 {
 fn stack_bound_of(r: &Runs, fires: usize, starts: usize) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
-    const START: usize = 3;
     let types = info(r.card).types;
     let under = if types.has(Types::TREASURE) { 3 } else { 2 };
     let opens = 2 + types.has(Types::ATTACK) as usize + fires;
     let running = if r.plan == 0 { 0 } else { r.plan - 1 + STEP_OPENS };
     (under + opens.max(running).max(r.cont)).max(CLEANUP).max(START + starts)
 }
+
+/// The frames under a later effect the start-of-turn window fires: the Action decision and
+/// `SetPhase` below the window, and the window again (`turn::start_turn`, `Window::resume`).
+const START: usize = 3;
 
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
@@ -754,6 +757,28 @@ mod tests {
         assert_eq!(bound(&["Outpost"]), 6, "three steps, the first running");
         let all = ["Throne Room", "Vassal", "Moat", "Militia", "Market"];
         assert_eq!(bound(&all), 7 + 20, "twenty card players over the deepest play");
+    }
+
+    /// The start-of-turn term of the stack bound is reached: Caravan's next-turn draw from an
+    /// empty deck pushes the shuffle window over the draw, five frames, which is `START` and
+    /// Caravan's `starts`, and the deepest the game goes from P1's Clean-up through P0's start.
+    #[test]
+    fn caravan_s_draw_at_the_start_of_a_turn_reaches_the_start_term() {
+        use crate::selfcheck::kit::{Game, P0 as ME, P1 as THEM};
+        let mut g = Game::new(&["Caravan"]);
+        g.arrange(ME, &[id::CARAVAN, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::CARAVAN);
+        g.next_turn();
+        g.arrange(ME, &[id::COPPER; 5], &[], &[], &[id::GOLD]);
+        g.arrange(THEM, &[id::COPPER; 5], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.max = crate::frame::Measure::default();
+        g.next_turn();
+        assert_eq!((g.turn().0, g.count(Loc::Hand(ME), id::GOLD)), (ME, 1), "the draw shuffled the Gold up");
+        let caravan = runs(id::CARAVAN).expect("a row");
+        assert_eq!(g.max.stack, START + caravan.starts);
+        assert_eq!(g.max.stack, 5);
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a

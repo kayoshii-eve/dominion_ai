@@ -460,4 +460,22 @@ mod tests {
         }
         assert!(asked >= 8, "{asked} decisions of the possessed turn");
     }
+
+    /// Dominion-Alchemy-Rules p.2, Dominion2nd p.5: with the Potion pile empty no Potion is
+    /// offered, and with the Possession pile empty no Possession is, whatever is in play.
+    #[test]
+    fn empty_potion_and_possession_piles_offer_neither() {
+        let mut g = Game::new(&["Possession", "Village"]);
+        g.arrange(P0, &[id::GOLD, id::GOLD, id::POTION, id::ESTATE, id::ESTATE], &[id::COPPER; 6], &[], &[]);
+        g.drain(id::POSSESSION, 10);
+        g.drain(id::POTION, 15);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        assert_eq!((g.asks().map(|a| a.1), g.coins(), g.potions()), (Some(Asker::Turn(Phase::Buy)), 6, 1));
+        for c in [id::POSSESSION, id::POTION] {
+            assert!(!g.legal().contains(&card(c)), "{}", c.name());
+            g.refused(card(c));
+        }
+    }
 }
