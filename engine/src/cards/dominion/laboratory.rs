@@ -40,4 +40,12 @@ mod tests {
         g.play(id::LABORATORY);
         assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (1, 1));
     }
+
+    /// Dominion2nd p.8, p.13: the cards Laboratory draws are seen by P0 alone. The worlds swap each
+    /// card drawn, at every position, with a card in P0's hand; P1 cannot tell them apart
+    /// through P1's next decision.
+    #[test]
+    fn the_cards_laboratory_draws_are_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Laboratory"], id::LABORATORY, 2), 1, playing(&[id::LABORATORY]));
+    }
 }

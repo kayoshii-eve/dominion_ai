@@ -104,4 +104,41 @@ mod tests {
         let g = poacher_played(&[(id::CURSE, 10), (id::ESTATE, 8), (id::DUCHY, 8)], &[id::POACHER]);
         assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Discard(P0), id::GOLD)), (0, 1));
     }
+
+    /// Dominion2nd p.8, p.13: the card Poacher draws is seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_card_poacher_draws_is_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Poacher"], id::POACHER, 1), 1, playing(&[id::POACHER]));
+    }
+
+    /// Dominion2nd p.13, p.7: of the cards Poacher discards the other player learns how many
+    /// and the top card, not the others.
+    #[test]
+    fn poacher_shows_the_number_discarded_and_the_top_card_only() {
+        let mut g = poacher_played(&[(id::CURSE, 10), (id::DUCHY, 8)], &[id::POACHER, id::COPPER, id::ESTATE]);
+        g.step(card(id::COPPER));
+        g.step(card(id::ESTATE));
+        assert_eq!(g.size(Loc::Discard(P0)), 2, "the number is public");
+        let top = g.top_of_discard(P0).expect("a top card");
+        let other = if top == id::COPPER { id::ESTATE } else { id::COPPER };
+        assert_eq!((g.seen(P1, Loc::Discard(P0), top), g.seen(P1, Loc::Discard(P0), other)), (1, 0));
+    }
+
+    /// Dominion2nd p.13, p.7: the cards Poacher leaves in hand stay hidden from the other player,
+    /// the one drawn and the ones held, though the cards discarded are not. A hand of five
+    /// Coppers keeps a mark when a private move takes one card from it, so showing the hand before
+    /// the discard would pass the check above and fail this one.
+    #[test]
+    fn poacher_leaves_the_cards_kept_in_hand_hidden_from_the_other_player() {
+        let mut hand = vec![id::POACHER, id::ESTATE, id::ESTATE];
+        hand.extend([id::COPPER; 5]);
+        let mut g = poacher_played(&[(id::CURSE, 10), (id::DUCHY, 8)], &hand);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Treasure)), "the second Estate was the only pick left");
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.count(Loc::Hand(P0), id::GOLD)), (5, 1));
+        assert_eq!(g.known(P1, Loc::Hand(P0)), 0, "P1 knows none of the cards kept");
+        assert_eq!(g.known(P1, Loc::Discard(P0)), 1, "and only the top of the discard pile");
+    }
 }

@@ -18,9 +18,9 @@ use crate::state::{Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
-/// The kingdom cards the run loop runs: the 26 of the base set (Dominion2nd p.2). A self-check
-/// kingdom is ten of them, as the rulebook asks (p.3).
-pub const KINGDOM_CARDS: [&str; 26] = [
+/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
+/// the games it played before the probe cards ran, seed for seed.
+pub const BASE_SET: [&str; 26] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -39,6 +39,41 @@ pub const KINGDOM_CARDS: [&str; 26] = [
     "Moat",
     "Moneylender",
     "Poacher",
+    "Remodel",
+    "Sentry",
+    "Smithy",
+    "Throne Room",
+    "Vassal",
+    "Village",
+    "Witch",
+    "Workshop",
+];
+
+/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5),
+/// and Possession (Dominion-Alchemy-Rules p.5). A self-check kingdom is ten of them, as the
+/// rulebook asks (Dominion2nd p.3).
+pub const KINGDOM_CARDS: [&str; 29] = [
+    "Artisan",
+    "Bandit",
+    "Bureaucrat",
+    "Caravan",
+    "Cellar",
+    "Chapel",
+    "Council Room",
+    "Festival",
+    "Gardens",
+    "Harbinger",
+    "Laboratory",
+    "Library",
+    "Market",
+    "Merchant",
+    "Militia",
+    "Mine",
+    "Moat",
+    "Moneylender",
+    "Outpost",
+    "Poacher",
+    "Possession",
     "Remodel",
     "Sentry",
     "Smithy",
@@ -68,6 +103,8 @@ pub struct Config {
     pub agent: Agent,
     /// Turns after which a game is stopped and counted as capped.
     pub turn_cap: u16,
+    /// The kingdom cards the games' kingdoms are drawn from: `KINGDOM_CARDS`, or `BASE_SET`.
+    pub pool: &'static [&'static str],
 }
 
 /// Highest values over all games, beside the bounds setup derived for them.
@@ -82,6 +119,8 @@ pub struct Maxima {
     pub pending_bound: usize,
     pub deck: usize,
     pub cards: usize,
+    /// The longest queue of extra turns waiting.
+    pub extra_turn_queue: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -107,6 +146,10 @@ pub struct Report {
     pub wins: [u64; Player::COUNT],
     pub ties: u64,
     pub maxima: Maxima,
+    /// Extra turns taken: Outpost turns, then possessed turns.
+    pub extra_turns: [u64; 2],
+    /// Extra turns not taken by the 2023 limits: Outpost turns, then possessed turns.
+    pub extra_turns_not_taken: [u64; 2],
 }
 
 impl Report {
@@ -137,6 +180,15 @@ impl fmt::Display for Report {
         let kinds: Vec<String> = self.kinds.iter().map(|(k, n)| format!("{k}={n}")).collect();
         writeln!(f, "decision_kinds {}", kinds.join(" "))?;
         writeln!(f, "results p0_wins={} p1_wins={} ties={}", self.wins[0], self.wins[1], self.ties)?;
+        writeln!(
+            f,
+            "extra_turns outpost={} possessed={} queue_max={} outpost_not_taken={} possessed_not_taken={}",
+            self.extra_turns[0],
+            self.extra_turns[1],
+            self.maxima.extra_turn_queue,
+            self.extra_turns_not_taken[0],
+            self.extra_turns_not_taken[1]
+        )?;
         write!(
             f,
             "maxima stack={} stack_bound={} in_play_records={} pinned_records={} pinned_bound={} pending={} \
@@ -152,12 +204,37 @@ impl fmt::Display for Report {
 
 /// Ten of `KINGDOM_CARDS`, each set of ten equally likely.
 pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
-    let mut names = KINGDOM_CARDS;
-    for i in 0..KINGDOM_SIZE {
+    random_kingdom_of(rng, &KINGDOM_CARDS)
+}
+
+/// `card` and nine others of `pool`, each set of nine equally likely; when `pool` lacks `card`,
+/// the same as `random_kingdom_of`. The observation checks force Possession into some of their
+/// kingdoms this way: random agents seldom buy it.
+pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom {
+    if !pool.contains(&card) {
+        return random_kingdom_of(rng, pool);
+    }
+    let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != card).collect();
+    let n = (KINGDOM_SIZE - 1).min(names.len());
+    for i in 0..n {
         let j = i + rng.below((names.len() - i) as u32) as usize;
         names.swap(i, j);
     }
-    Kingdom::from_names(&names[..KINGDOM_SIZE], &[]).expect("the cards the run loop runs")
+    names.truncate(n);
+    names.push(card);
+    Kingdom::from_names(&names, &[]).expect("the cards the run loop runs")
+}
+
+/// Ten of `pool`, each set of ten equally likely; the whole pool when it holds fewer. Over
+/// `BASE_SET` it draws the kingdoms it drew before the probe cards ran, seed for seed.
+pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
+    let mut names = pool.to_vec();
+    let n = KINGDOM_SIZE.min(names.len());
+    for i in 0..n {
+        let j = i + rng.below((names.len() - i) as u32) as usize;
+        names.swap(i, j);
+    }
+    Kingdom::from_names(&names[..n], &[]).expect("the cards the run loop runs")
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -431,7 +508,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
-    let kingdom = random_kingdom(&mut agent);
+    let kingdom = random_kingdom_of(&mut agent, cfg.pool);
     let rules = Rules { auto_single: g % 2 == 0 };
     let bounds = (kingdom.stack_bound(), kingdom.pending_bound(), kingdom.pinned_bound());
     let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
@@ -520,12 +597,19 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
                 None => {}
             }
         }
+        for (n, x) in r.extra_turns.iter_mut().zip(game.measure.extra_turns) {
+            *n += x as u64;
+        }
+        for (n, x) in r.extra_turns_not_taken.iter_mut().zip(game.measure.extra_turns_not_taken) {
+            *n += x as u64;
+        }
         let (m, x) = (&mut r.maxima, game.measure);
         m.stack = m.stack.max(x.stack);
         m.records = m.records.max(x.records);
         m.pinned = m.pinned.max(x.pinned);
         m.pending = m.pending.max(x.pending);
         m.deck = m.deck.max(x.deck);
+        m.extra_turn_queue = m.extra_turn_queue.max(x.queue);
         m.cards = m.cards.max(game.cards);
         m.stack_bound = m.stack_bound.max(game.bounds.0);
         m.pending_bound = m.pending_bound.max(game.bounds.1);
@@ -604,7 +688,7 @@ fn replay_check_with(cfg: &Config, fault: Fault) -> ReplayReport {
         r.games += 1;
         let (chance_seed, agent_seed) = seeds(cfg.seed, g);
         let mut agent = Rng::new(agent_seed);
-        let kingdom = random_kingdom(&mut agent);
+        let kingdom = random_kingdom_of(&mut agent, cfg.pool);
         let rules = Rules { auto_single: g % 2 == 0 };
         let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
         let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
@@ -688,7 +772,7 @@ mod tests {
     #[test]
     fn selfcheck_runs_clean_for_both_agents() {
         for agent in [Agent::Uniform, Agent::Greedy] {
-            let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400 });
+            let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400, pool: &KINGDOM_CARDS });
             println!("{r}");
             assert_eq!(r.failures(), 0, "{r}");
             let m = r.maxima;
@@ -696,6 +780,69 @@ mod tests {
             assert!(m.stack <= m.stack_bound, "{r}");
             assert!(r.games > r.capped, "{r}");
         }
+    }
+
+    /// The `extra_turns` line counts each extra turn under its own kind. P0 plays Outpost and
+    /// Possession, then Outpost again in its Outpost turn: one Outpost turn and one possessed
+    /// turn start, and one Outpost turn is left untaken as P0's third in a row. Over a kingdom
+    /// of Outpost alone the report counts Outpost turns and no possessed turn.
+    #[test]
+    fn the_extra_turn_counters_count_each_kind_under_its_own_name() {
+        use crate::selfcheck::kit::{Game, TurnKind, P0};
+        let mut g = Game::new(&["Possession", "Outpost", "Village"]);
+        let hand = [id::VILLAGE, id::OUTPOST, id::POSSESSION, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER, id::OUTPOST, id::COPPER, id::COPPER], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        hand[..3].iter().for_each(|&c| g.play(c));
+        g.next_turn();
+        g.action_phase();
+        g.play(id::OUTPOST);
+        while g.turn() != (P0, TurnKind::Normal, 5) {
+            g.next_turn();
+        }
+        assert_eq!((g.max.extra_turns, g.max.extra_turns_not_taken), ([1, 1], [1, 0]));
+        let r = run(&Config { games: 5, seed: 11, agent: Agent::Greedy, turn_cap: 400, pool: &["Outpost"] });
+        assert!(r.extra_turns[0] > 0 && r.extra_turns[1] == 0 && r.extra_turns_not_taken[1] == 0, "{r}");
+    }
+
+    /// The printed `extra_turns` line names each counter after the field it prints: in a report
+    /// whose five numbers differ, and in the report of a game that takes both kinds of extra
+    /// turn.
+    #[test]
+    fn the_printed_extra_turns_line_carries_each_counter_under_its_own_name() {
+        fn printed(r: &Report) -> Vec<(String, u64)> {
+            let shown = r.to_string();
+            let line = shown.lines().find(|l| l.starts_with("extra_turns ")).expect("an extra_turns line");
+            let pairs = line.split(' ').skip(1).map(|kv| kv.split_once('=').expect("name=number"));
+            pairs.map(|(k, v)| (k.to_string(), v.parse().expect("a number"))).collect()
+        }
+        let named = |r: &Report| {
+            [
+                ("outpost", r.extra_turns[0]),
+                ("possessed", r.extra_turns[1]),
+                ("queue_max", r.maxima.extra_turn_queue as u64),
+                ("outpost_not_taken", r.extra_turns_not_taken[0]),
+                ("possessed_not_taken", r.extra_turns_not_taken[1]),
+            ]
+            .map(|(k, v)| (k.to_string(), v))
+            .to_vec()
+        };
+        let by_hand = Report {
+            extra_turns: [3, 5],
+            extra_turns_not_taken: [7, 11],
+            maxima: Maxima { extra_turn_queue: 2, ..Maxima::default() },
+            ..Report::default()
+        };
+        assert_eq!(printed(&by_hand), named(&by_hand));
+        let r = run(&Config {
+            games: 6,
+            seed: 11,
+            agent: Agent::Greedy,
+            turn_cap: 400,
+            pool: &["Possession", "Outpost", "Village"],
+        });
+        assert!(r.extra_turns[0] > 0 && r.extra_turns[1] > 0, "both kinds are taken: {r}");
+        assert_eq!(printed(&r), named(&r), "{r}");
     }
 
     /// `run` checks the state setup left before the first step: with a check that fails on any
@@ -706,7 +853,7 @@ mod tests {
             Some((Failure::Invariant, "planted failure".to_string()))
         }
         let r = run_with(
-            &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 },
+            &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS },
             Checks { step: fails, ..CHECKS },
         );
         assert_eq!((r.steps, r.invariant_failures), (0, 3), "{r}");
@@ -715,14 +862,15 @@ mod tests {
     /// A game still going at the turn cap is stopped and counted as capped, not as a failure.
     #[test]
     fn run_counts_the_games_stopped_at_the_turn_cap() {
-        let r = run(&Config { games: 4, seed: 5, agent: Agent::Greedy, turn_cap: 2 });
+        let r = run(&Config { games: 4, seed: 5, agent: Agent::Greedy, turn_cap: 2, pool: &KINGDOM_CARDS });
         assert_eq!((r.capped, r.failures()), (4, 0), "{r}");
         assert!(r.turns <= 4 * 3, "{r}");
     }
 
     #[test]
     fn replays_end_equal_and_copies_are_independent() {
-        let r = replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400 });
+        let r =
+            replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS });
         println!("{r}");
         assert_eq!((r.replays_equal, r.copies_independent), (r.games, r.games), "{r}");
     }
@@ -847,7 +995,7 @@ mod tests {
     /// `first_failure` (the second review of pull request 16, S3).
     #[test]
     fn run_reports_each_check_that_fails() {
-        let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 };
+        let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
         let r = run_with(&cfg, Checks { step: census_fails_after_the_first_turn, ..CHECKS });
         assert_eq!((r.census_failures, r.invariant_failures, r.failures()), (3, 0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted census")), "{r}");
@@ -864,7 +1012,7 @@ mod tests {
     /// from the original's (the second review of pull request 16, S4).
     #[test]
     fn replay_check_reports_an_unequal_replay_and_an_unequal_step() {
-        let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400 };
+        let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
         let r = replay_check_with(&cfg, Fault::Replay);
         assert_eq!((r.replays_equal, r.copies_independent), (0, 6), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("replay ended in another state")), "{r}");
@@ -894,7 +1042,7 @@ pub(crate) mod kit {
     pub(crate) use crate::decision::{Asker, Choice, Illegal};
     pub(crate) use crate::ids::{id, CardId, Player, Slot};
     pub(crate) use crate::state::Rules;
-    pub(crate) use crate::turn::Phase;
+    pub(crate) use crate::turn::{Phase, TurnKind};
     pub(crate) use crate::zones::Loc;
 
     use super::Capped;
@@ -914,7 +1062,8 @@ pub(crate) mod kit {
     pub(crate) struct Game {
         pub(crate) s: State,
         pub(crate) rng: Capped,
-        /// The highest stack, pending, in-play and deck values seen by the steps of this test.
+        /// The highest stack, pending, in-play and deck values seen by the steps of this test,
+        /// and the extra turns started and left untaken, summed over them.
         pub(crate) max: Measure,
     }
 
@@ -987,6 +1136,18 @@ pub(crate) mod kit {
             }
         }
 
+        /// Test setup: the other player knows of `p`'s discard pile only its top card, as after a
+        /// Clean-up, which shows one card of the hand discarded.
+        pub(crate) fn hide_discard(&mut self, p: Player) {
+            let o = &mut self.s.zones.own[p.index()];
+            o.discard_seen = o.discard_top.map_or(Default::default(), |t| crate::zones::Counts::default().with(t, 1));
+        }
+
+        /// Test setup: the top `n` positions of `p`'s deck become known to both players.
+        pub(crate) fn show_top(&mut self, p: Player, n: u8) {
+            self.mv(p, Move::RevealInPlace(n));
+        }
+
         /// Test setup: `n` cards of `c` leave the Supply for the trash.
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);
@@ -1026,6 +1187,10 @@ pub(crate) mod kit {
             (x.stack, x.pending, x.records) =
                 (x.stack.max(m.stack), x.pending.max(m.pending), x.records.max(m.records));
             (x.pinned, x.deck) = (x.pinned.max(m.pinned), x.deck.max(m.deck));
+            for i in 0..2 {
+                x.extra_turns[i] += m.extra_turns[i];
+                x.extra_turns_not_taken[i] += m.extra_turns_not_taken[i];
+            }
         }
 
         /// The kingdom's bounds: stack, pending entries, pinned records.
@@ -1104,13 +1269,47 @@ pub(crate) mod kit {
             self.s.zones.seen_by(viewer, at).get(self.slot(c))
         }
 
+        /// How many cards of zone `at` `viewer` knows of, whatever their kind.
+        pub(crate) fn known(&self, viewer: Player, at: Loc) -> u16 {
+            self.s.zones.seen_by(viewer, at).total()
+        }
+
         pub(crate) fn top_of_discard(&self, p: Player) -> Option<CardId> {
             self.s.zones.discard_top(p).map(|k| self.s.id(k))
+        }
+
+        /// Who chooses now: the decision's actor, the controller in a possessed turn.
+        pub(crate) fn actor(&self) -> Option<Player> {
+            self.s.decision().map(|d| d.actor)
+        }
+
+        /// The turn in progress: its player, its kind, and its number.
+        pub(crate) fn turn(&self) -> (Player, TurnKind, u16) {
+            (self.s.turn.player, self.s.turn.kind, self.s.turn.number)
+        }
+
+        /// Answers Stop, or the first legal choice where Stop is not offered, until a later turn
+        /// than this one is in progress, and returns at its first decision.
+        pub(crate) fn next_turn(&mut self) {
+            let from = self.s.turn.number;
+            for _ in 0..STEP_CAP {
+                if self.s.turn.number > from || self.s.decision().is_none() {
+                    return;
+                }
+                let legal = self.legal();
+                self.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            }
+            panic!("no turn after turn {from} within {STEP_CAP} steps");
         }
 
         /// The turn has left its Action phase: the decision is the Treasure or the Buy one.
         pub(crate) fn past_actions(&self) -> bool {
             matches!(self.asks(), Some((_, Asker::Turn(Phase::Treasure | Phase::Buy), 0)))
+        }
+
+        /// Extra turns that did not fit in the queue (`ExtraTurns::dropped`).
+        pub(crate) fn dropped(&self) -> u8 {
+            self.s.extra.dropped
         }
 
         /// Entries in the pending table.
@@ -1126,6 +1325,10 @@ pub(crate) mod kit {
             self.s.turn.actions
         }
 
+        pub(crate) fn potions(&self) -> u8 {
+            self.s.turn.potions
+        }
+
         pub(crate) fn buys(&self) -> u8 {
             self.s.turn.buys
         }
@@ -1133,6 +1336,74 @@ pub(crate) mod kit {
 
     pub(crate) fn card(c: CardId) -> Choice {
         Choice::Card(c)
+    }
+
+    /// Two worlds that `build` makes from the same game: world A with `(x, y)`, world B with
+    /// `(y, x)`. A test swaps two cards between places `viewer` has not seen.
+    pub(crate) fn worlds(piles: &[&str], x: CardId, y: CardId, build: impl Fn(&mut Game, CardId, CardId)) -> [Game; 2] {
+        [(x, y), (y, x)].map(|(x, y)| {
+            let mut g = Game::new(piles);
+            build(&mut g, x, y);
+            g
+        })
+    }
+
+    /// Steps both worlds with the same choices, read from world A, and compares `viewer`'s
+    /// observations at every decision, through the viewer's next own decision in a turn after
+    /// `after`. Fails where the viewer tells the worlds apart or they ask differently. Returns
+    /// who asked at each decision compared. This pins a private look, draw or move: a step built
+    /// with a wider visibility shows the swapped card and fails here, though the checkers, which
+    /// read visibility from the step, pass it.
+    pub(crate) fn alike(
+        viewer: Player,
+        [mut a, mut b]: [Game; 2],
+        after: u16,
+        mut choose: impl FnMut(&Game) -> Choice,
+    ) -> Vec<Asker> {
+        let mut asked = Vec::new();
+        for n in 0..STEP_CAP {
+            assert_eq!(a.s.decision(), b.s.decision(), "the worlds ask differently at decision {n}");
+            let Some(d) = a.s.decision() else { return asked };
+            let turn = a.s.turn.number;
+            let same = a.s.observe(viewer) == b.s.observe(viewer);
+            assert!(same, "{viewer:?} told the worlds apart at decision {n}, turn {turn}: {d:?}");
+            asked.push(d.kind.asker);
+            if n > 0 && d.actor == viewer && turn > after {
+                return asked;
+            }
+            let c = choose(&a);
+            a.step(c);
+            b.step(c);
+        }
+        panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
+    }
+
+    /// The worlds for a draw of `n` cards in P0's turn: P0 holds `card`, `n` swapped cards and
+    /// three Coppers, and the other swapped card is on top of P0's deck `n` times, over Coppers.
+    /// The worlds differ at every position drawn. Once `card` has drawn them, both worlds hold
+    /// the same hand, so only the draw can tell them apart.
+    pub(crate) fn drawing(piles: &[&str], card: CardId, n: usize) -> [Game; 2] {
+        worlds(piles, id::GOLD, id::SILVER, |g, x, y| {
+            let mut hand = vec![card];
+            hand.extend(vec![x; n]);
+            hand.extend([id::COPPER; 3]);
+            let mut top = vec![y; n];
+            top.extend([id::COPPER; 16]);
+            g.arrange(P0, &hand, &top, &[], &[]);
+            g.action_phase();
+        })
+    }
+
+    /// Plays the first card of `cards` offered, else Stop, else the first legal choice.
+    pub(crate) fn playing(cards: &'static [CardId]) -> impl FnMut(&Game) -> Choice {
+        move |g| {
+            let legal = g.legal();
+            match cards.iter().find(|&&c| legal.contains(&Choice::Card(c))) {
+                Some(&c) => Choice::Card(c),
+                None if legal.contains(&Choice::Stop) => Choice::Stop,
+                None => legal[0],
+            }
+        }
     }
 
     /// The cards a legal list offers by name, in order, with `Stop` as `None`.

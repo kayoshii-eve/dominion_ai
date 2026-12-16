@@ -71,6 +71,13 @@ pub(crate) struct Measure {
     pub(crate) pinned: usize,
     pub(crate) deck: usize,
     pub(crate) short_sets: usize,
+    /// Extra turns started: Outpost turns, then possessed turns.
+    pub(crate) extra_turns: [usize; 2],
+    /// Extra turns that left the queue untaken by the 2023 limits: Outpost turns, then possessed
+    /// turns.
+    pub(crate) extra_turns_not_taken: [usize; 2],
+    /// The longest queue of extra turns waiting (`ExtraTurns::queue`, capacity 4).
+    pub(crate) queue: usize,
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -137,6 +144,34 @@ impl Steps {
         self.planned.len()
     }
 
+    /// Entries registered and not flushed yet that only keep a card in play.
+    #[cfg(test)]
+    pub(in crate::kernel) fn holds(&self) -> usize {
+        let mut d = self.deferred.inline.as_slice().to_vec();
+        d.extend(&self.deferred.more);
+        d.iter().filter(|e| e.frame.is_none()).count()
+    }
+
+    /// A turn of `kind` started. When measuring, an extra turn is counted.
+    pub(in crate::kernel) fn turn_started(&mut self, kind: crate::turn::TurnKind) {
+        if let Some(m) = &mut self.measure {
+            match kind {
+                crate::turn::TurnKind::Normal => {}
+                crate::turn::TurnKind::Outpost => m.extra_turns[0] += 1,
+                crate::turn::TurnKind::Possessed => m.extra_turns[1] += 1,
+            }
+        }
+    }
+
+    /// Extra turns left the queue untaken (`ExtraTurns::take`).
+    pub(in crate::kernel) fn extra_turns_not_taken(&mut self, n: crate::turn::NotTaken) {
+        if let Some(m) = &mut self.measure {
+            for (total, n) in m.extra_turns_not_taken.iter_mut().zip(n) {
+                *total += n as usize;
+            }
+        }
+    }
+
     /// A set pick closed holding `size` cards. When measuring, counts it if `need`, its
     /// effective minimum, is larger.
     pub(crate) fn closed_set(&mut self, size: u16, need: impl FnOnce() -> u16) {
@@ -188,6 +223,7 @@ impl Steps {
             m.records = m.records.max(records);
             m.pinned = m.pinned.max(pinned);
             m.deck = m.deck.max(deck[0]).max(deck[1]);
+            m.queue = m.queue.max(s.extra.queue.len());
         }
     }
 
@@ -263,7 +299,8 @@ pub(crate) trait Holds {
 /// Receives the fields of a frame that only some players may know, one call per field.
 pub(crate) trait Hidden {
     /// `card` is the card the `owner` just drew, which has one of `types` and is in `owner`'s
-    /// hand. Known to `owner` and to whoever controls `owner`'s turn.
+    /// hand. Known to `owner`, to whoever controls `owner`'s turn, and to a player who had seen
+    /// its deck position (`zones::Own::drawn_seen`).
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot);
     /// A field that would name a card some player may not know, in a frame that no game of the
     /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide
@@ -354,6 +391,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealInPlace { player: _, n: _ }
         | Step::TopToHand { player: _ }
         | Step::RevealDiscard { player: _ }
+        | Step::LookDiscard { player: _ }
         | Step::DiscardFromDeck { player: _, i: _ }
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardSelected { from: _ }

@@ -243,6 +243,7 @@ mod tests {
     use super::*;
     use crate::ids::id;
     use crate::selfcheck::{choose, random_kingdom, Agent};
+    use crate::setup::Kingdom;
 
     /// A recorded game of the self-check's kingdoms: its log and its final state. The chance
     /// source is `Rng::new(seed)`, so `seed` as the fallback replays it exactly.
@@ -281,6 +282,48 @@ mod tests {
             let other = GameLog { fallback_seed: seed ^ 0xffff, ..log.clone() };
             assert_eq!(replay(&other), Ok(end), "seed {seed}: a whole log needs no seed");
         }
+    }
+
+    /// Games with Outpost turns and possessed turns replay exactly from their logs, with another
+    /// fallback seed: every chance outcome is logged, and each choice of a possessed turn is
+    /// logged with its actor, the possessor, which replay asks for. The kingdoms hold Possession
+    /// and Outpost; the greedy agent buys and plays them.
+    #[test]
+    fn games_with_extra_turns_and_possessed_turns_replay_without_the_seed() {
+        let (mut outpost, mut possessed, mut possessor_choices) = (0, 0, 0);
+        for seed in 0..60 {
+            let mut pick = Rng::new(seed ^ 0x9055);
+            let mut names = vec!["Possession", "Outpost"];
+            let others = crate::selfcheck::BASE_SET;
+            while names.len() < 10 {
+                let n = others[pick.below(others.len() as u32) as usize];
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+            let kingdom = Kingdom::from_names(&names, &[]).expect("runs");
+            let rules = Rules { auto_single: seed % 2 == 0 };
+            let mut rng = Rng::new(seed);
+            let mut events = Vec::new();
+            let mut s = kingdom.start(rules, &mut Recorder { inner: &mut rng, events: &mut events }).expect("setup");
+            let mut kinds = Vec::new();
+            while let Some(d) = s.decision() {
+                assert!(s.turn.number < 1_000, "seed {seed}: a game that does not end");
+                if kinds.last() != Some(&(s.turn.number, s.turn.kind)) {
+                    kinds.push((s.turn.number, s.turn.kind));
+                }
+                possessor_choices += usize::from(d.actor != d.subject);
+                let c = choose(Agent::Greedy, d, &s.legal(), &mut pick);
+                events.push(Event::Choice { actor: d.actor, choice: c });
+                s.step(c, &mut Recorder { inner: &mut rng, events: &mut events }).expect("legal");
+            }
+            outpost += kinds.iter().filter(|k| k.1 == crate::turn::TurnKind::Outpost).count();
+            possessed += kinds.iter().filter(|k| k.1 == crate::turn::TurnKind::Possessed).count();
+            let log = GameLog { kingdom, rules, fallback_seed: seed ^ 0xffff, events };
+            assert_eq!(replay(&log), Ok(s), "seed {seed}");
+        }
+        println!("replayed turns: outpost={outpost} possessed={possessed} possessor_choices={possessor_choices}");
+        assert!(outpost >= 20 && possessed >= 20 && possessor_choices >= 100);
     }
 
     /// Every third draw left without its card: the fallback, seeded as the game was and stepped

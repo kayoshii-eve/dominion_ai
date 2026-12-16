@@ -151,4 +151,16 @@ mod tests {
         let other = if top == id::ESTATE { id::COPPER } else { id::ESTATE };
         assert_eq!((g.seen(P0, Loc::Discard(P1), top), g.seen(P0, Loc::Discard(P1), other)), (1, 0));
     }
+
+    /// Dominion2nd p.13, p.7: the cards the victim keeps stay hidden from the attacker. Three
+    /// Estates keep a mark when a private move takes one card from the hand, so showing the hand
+    /// before the discard would fail this test.
+    #[test]
+    fn militia_leaves_the_cards_kept_in_hand_hidden_from_the_attacker() {
+        let mut g = militia_played(&[id::COPPER, id::COPPER, id::ESTATE, id::ESTATE, id::ESTATE]);
+        g.step(card(id::COPPER));
+        g.step(card(id::COPPER));
+        assert_eq!((g.count(Loc::Hand(P1), id::ESTATE), g.size(Loc::Hand(P1))), (3, 3));
+        assert_eq!(g.known(P0, Loc::Hand(P1)), 0, "P0 knows none of the cards kept");
+    }
 }

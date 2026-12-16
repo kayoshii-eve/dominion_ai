@@ -285,6 +285,11 @@ pub(crate) struct Own {
     aside: Counts,
     /// Possession: the possessed player's trashed cards, set aside until after Clean-up.
     possessed_trash: Counts,
+    /// Who has seen the card this player drew last: the player, whoever controlled the turn it
+    /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
+    /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
+    /// Who saw a deck position is public, so this is too.
+    pub(in crate::kernel) drawn_seen: Seen,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
     /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it, and so does
@@ -304,6 +309,7 @@ impl Own {
         tavern: Counts([0; MAX_KINDS]),
         aside: Counts([0; MAX_KINDS]),
         possessed_trash: Counts([0; MAX_KINDS]),
+        drawn_seen: Seen::NOBODY,
         selected: Counts([0; MAX_KINDS]),
     };
 
@@ -528,6 +534,10 @@ pub(crate) enum Move {
     TopToHand,
     /// Every card in the discard pile becomes seen by both. Public.
     RevealDiscard,
+    /// The owner looks through the discard pile (Harbinger). Owner: it tells the owner nothing
+    /// new, and in a possessed turn the possessor learns every card in it
+    /// (Dominion-Alchemy-Rules p.5).
+    LookDiscard,
     /// Supply to discard pile, hand or deck top. Public.
     Gain(Slot, GainTo),
     /// Any zone to the trash. Public. In a possessed turn (`controller` is not `owner`), the
@@ -590,7 +600,12 @@ pub(crate) enum Move {
 impl Move {
     pub(crate) fn vis(self) -> Vis {
         match self {
-            Move::Draw | Move::Look(_) | Move::Topdeck(_) | Move::DiscardToDeck(_) | Move::PlaceKnown(..) => Vis::Owner,
+            Move::Draw
+            | Move::Look(_)
+            | Move::LookDiscard
+            | Move::Topdeck(_)
+            | Move::DiscardToDeck(_)
+            | Move::PlaceKnown(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
             Move::Reveal(_)
@@ -661,7 +676,11 @@ fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
 }
 
 /// Where a trashed card of `from_owner` goes: the trash, or in a possessed turn the possessed
-/// player's set-aside pile (Dominion-Alchemy-Rules p.5).
+/// player's set-aside pile (Dominion-Alchemy-Rules p.5). By the Japanese Dominion wiki's page for
+/// Possession the card is trashed and then set aside, an on-trash effect the possessor orders
+/// with the others. Setting it aside in the move, before the Trash window opens, gives the same
+/// game while no card setup accepts moves a card out of the trash; one that does (Fortress, Lich)
+/// needs the set-aside as a candidate of that window.
 fn trash_for(owner: Player, controller: Player, from_owner: Option<Player>) -> Loc {
     if controller != owner && from_owner == Some(owner) {
         Loc::PossessedTrash(owner)
@@ -723,7 +742,15 @@ impl Zones {
         let l = learners(m.vis(), owner, controller);
         let p = owner;
         match m {
-            Move::Draw => self.from_deck(p, 0, Loc::Hand(p), l, pick),
+            Move::Draw => {
+                let deck = &mut self.own[p.index()].deck;
+                let Some(ix) = deck.at(0) else { return NOTHING };
+                let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NOTHING };
+                deck.remove(ix);
+                self.put(Loc::Hand(p), card, knows);
+                self.own[p.index()].drawn_seen = knows;
+                outcome(1, Some(card))
+            }
             Move::Look(n) => self.look(p, n, l, pick),
             Move::Reveal(card) => {
                 let o = &mut self.own[p.index()];
@@ -746,6 +773,13 @@ impl Zones {
             Move::RevealDiscard => {
                 let o = &mut self.own[p.index()];
                 o.discard_seen = o.discard;
+                outcome(o.discard.total(), None)
+            }
+            Move::LookDiscard => {
+                let o = &mut self.own[p.index()];
+                if l.by(p.other()) {
+                    o.discard_seen = o.discard;
+                }
                 outcome(o.discard.total(), None)
             }
             Move::Gain(card, to) => {
@@ -882,21 +916,24 @@ impl Zones {
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
-    /// it is kept by a card that stays. A fixed point over `keeps`, computed each Clean-up. A
-    /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
+    /// it played a host directly (it is in that host's `keeps`). One step, not a closure: a
+    /// Throne Room that played the Throne Room that played a Caravan is discarded (Seaside2nd
+    /// p.3 names the card that played the Duration card; the supplied page on the 2019 rule
+    /// changes says so of a Throne Room that played another card). Every host today is the
+    /// Duration card itself. By the supplied page on the February 2025 errata, no current card
+    /// plays a Duration card without it entering play (Band of Misfits, Overlord, Inheritance
+    /// and Way of the Mouse name non-Duration cards; Necromancer and Captain already did), so a
+    /// card never hosts the effect of a Duration card it did not play, and this one-step rule
+    /// needs no mark on the pending entry. Read from the pages, not built: those cards are
+    /// outside the 29. What the next units meet instead is the 2025 rule that a Duration card,
+    /// or a card that repeated one, loses what it set up when it is not in play at the end of
+    /// the turn. A card's own Duration test reads `State::behavior_of`, so an inherited Duration
+    /// stays.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
         let live = self.live_bits();
-        let mut stay = hosts.bits() & live;
-        loop {
-            let mut next = stay;
-            for ix in bits(stay) {
-                next |= self.play.cards[ix].keeps.bits() & live;
-            }
-            if next == stay {
-                return HostSet::from_bits(stay);
-            }
-            stay = next;
-        }
+        let hosts = hosts.bits() & live;
+        let players = bits(hosts).fold(0, |k, ix| k | self.play.cards[ix].keeps.bits());
+        HostSet::from_bits(hosts | players & live)
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
@@ -1868,6 +1905,23 @@ mod tests {
         assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 3), (GOLD, 1)]));
     }
 
+    /// Row `look_discard`: the owner looks through the discard pile. The owner knew it already,
+    /// so nothing changes; in a possessed turn the possessor, the other player, learns every
+    /// card (Dominion-Alchemy-Rules p.5).
+    #[test]
+    fn row_look_discard() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 3), (GOLD, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        let before = *fx.o(P0);
+        assert_eq!(fx.apply(P0, Move::LookDiscard).moved, 4);
+        assert_eq!(*fx.o(P0), before, "its own turn: the other player learns nothing");
+        assert_eq!(fx.possessed(P0, Move::LookDiscard).moved, 4);
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 3), (GOLD, 1)]), "the possessor learns the pile");
+        assert_eq!(fx.o(P0).discard, before.discard);
+    }
+
     /// Row `gain`: Supply to discard pile (the new public top), hand, or deck top; public.
     #[test]
     fn row_gain() {
@@ -2206,9 +2260,11 @@ mod tests {
         assert_eq!(fx.z.count(Loc::Supply, s(14)), 9);
     }
 
-    /// `staying` (Clean-up): hosts, then whatever the staying cards keep, to a fixed point.
+    /// `staying` (Clean-up): the hosts, and the cards in a host's `keeps`, which played it
+    /// directly. The card that played one of those does not stay (Seaside2nd p.3, the supplied
+    /// page on the 2019 rule changes).
     #[test]
-    fn staying_follows_keeps_to_a_fixed_point() {
+    fn staying_takes_the_hosts_and_the_cards_that_played_them_directly() {
         let mut fx = Fx::new();
         let mut play =
             |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
@@ -2218,8 +2274,8 @@ mod tests {
         fx.z.keep(village, tr2);
         let stay = fx.z.staying(HostSet::of(Some(caravan))).bits();
         let bit = |r: PlayRef| 1u64 << r.ix();
-        assert_eq!(stay, bit(caravan) | bit(tr2) | bit(tr1));
-        assert_eq!(stay & (bit(village) | bit(loose)), 0);
+        assert_eq!(stay, bit(caravan) | bit(tr2), "the outer Throne Room does not stay");
+        assert_eq!(stay & (bit(village) | bit(loose) | bit(tr1)), 0);
         fx.apply(P0, Move::LeavePlay(tr2, Loc::Trash));
         assert_eq!(fx.z.staying(HostSet::of(Some(caravan))).bits(), bit(caravan), "a card gone keeps nothing");
     }
@@ -2462,8 +2518,9 @@ mod tests {
         assert_eq!(fx.o(P0).hand_seen, Counts::default(), "a drawn Gold is not known to have been the Gold");
     }
 
-    /// Positions past `len` return to `UNKNOWN`, so a deck that held cards and a deck that never
-    /// did compare equal when they hold the same positions now.
+    /// Positions past `len` return to `UNKNOWN`, so a deck that held two cards and a deck that
+    /// held one compare equal when they hold the same positions now. Both drew a card both
+    /// players had seen, so they agree on who saw the card drawn last (`Own::drawn_seen`).
     #[test]
     fn deck_positions_past_its_length_are_reset_so_equal_games_compare_equal() {
         let mut a = Fx::new();
@@ -2472,7 +2529,8 @@ mod tests {
         a.apply(P0, Move::Gain(s(GOLD), GainTo::DeckTop));
         a.apply(P0, Move::Draw);
         a.apply(P0, Move::DiscardFromDeck(0));
-        b.apply(P0, Move::Gain(s(GOLD), GainTo::Hand));
+        b.apply(P0, Move::Gain(s(GOLD), GainTo::DeckTop));
+        b.apply(P0, Move::Draw);
         b.apply(P0, Move::Gain(s(SILVER), GainTo::Discard));
         assert_eq!(a.z, b.z);
         a.apply(P1, Move::Gain(s(ESTATE), GainTo::DeckTop));

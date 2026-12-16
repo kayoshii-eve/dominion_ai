@@ -108,4 +108,12 @@ mod tests {
         g.step(Choice::Stop);
         assert_eq!(g.pending(), 0, "gone once the turn is over");
     }
+
+    /// Dominion2nd p.8, p.13: the card Merchant draws is seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_card_merchant_draws_is_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Merchant"], id::MERCHANT, 1), 1, playing(&[id::MERCHANT]));
+    }
 }

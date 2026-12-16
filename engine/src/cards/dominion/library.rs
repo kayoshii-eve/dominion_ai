@@ -139,6 +139,20 @@ mod tests {
         assert_eq!(g.seen(P1, Loc::Hand(P0), id::GOLD), 0, "a kept card stays hidden");
     }
 
+    /// Dominion2nd p.8, p.13: the cards Library draws are seen by P0 alone. The worlds swap each
+    /// card drawn, at every position, with a card in P0's hand; P1 cannot tell them apart
+    /// through P1's next decision.
+    #[test]
+    fn the_cards_library_draws_are_hidden_from_the_other_player() {
+        let w = worlds(&["Library", "Village", "Smithy"], id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![y; 3];
+            top.extend([id::COPPER; 16]);
+            g.arrange(P0, &[id::LIBRARY, x, x, x, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 1, playing(&[id::LIBRARY]));
+    }
+
     /// Dominion2nd p.13: seven cards in hand at the start: nothing drawn.
     #[test]
     fn library_with_seven_cards_in_hand_draws_nothing() {

@@ -49,4 +49,27 @@ mod tests {
         g.play(id::COUNCIL_ROOM);
         assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Hand(P1)), g.buys()), (2, 5, 2));
     }
+
+    /// Dominion2nd p.8, p.12: the four cards the player draws are seen by that player alone. The
+    /// worlds swap each card drawn, at every position, with a card in P0's hand; P1 cannot tell
+    /// them apart through P1's next decision.
+    #[test]
+    fn the_four_cards_council_room_draws_are_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Council Room"], id::COUNCIL_ROOM, 4), 1, playing(&[id::COUNCIL_ROOM]));
+    }
+
+    /// Dominion2nd p.8, p.12: the card the other player draws is seen by that player alone. The
+    /// worlds swap it with a card in P1's hand; P0 cannot tell them apart at its next decision,
+    /// after the draw.
+    #[test]
+    fn the_card_council_room_gives_the_other_player_is_hidden_from_the_player() {
+        let w = worlds(&["Council Room"], id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::COUNCIL_ROOM, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            let mut top = vec![y];
+            top.extend([id::COPPER; 16]);
+            g.arrange(P1, &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P0, w, 0, playing(&[id::COUNCIL_ROOM]));
+    }
 }

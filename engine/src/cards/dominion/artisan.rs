@@ -124,4 +124,19 @@ mod tests {
         assert_eq!((g.seen(P0, Loc::Deck(P0), id::DUCHY), g.seen(P1, Loc::Deck(P0), id::DUCHY)), (1, 0));
         assert_eq!(g.seen(P1, Loc::Hand(P0), id::DUCHY), 0);
     }
+
+    /// Dominion2nd p.12: the cards left in hand when the card goes onto the deck stay hidden
+    /// from the other player. Three Coppers keep a mark when a private move takes one card from
+    /// the hand, so showing the hand first would fail this test.
+    #[test]
+    fn artisan_leaves_the_cards_kept_in_hand_hidden_from_the_other_player() {
+        let mut g = Game::new(&["Artisan", "Market"]);
+        g.arrange(P0, &[id::ARTISAN, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::ARTISAN);
+        g.step(card(id::DUCHY));
+        g.step(card(id::DUCHY));
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.count(Loc::Hand(P0), id::DUCHY)), (3, 0));
+        assert_eq!(g.known(P1, Loc::Hand(P0)), 0, "P1 knows none of the cards kept");
+    }
 }

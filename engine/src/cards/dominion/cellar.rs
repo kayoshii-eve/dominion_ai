@@ -116,6 +116,36 @@ mod tests {
         assert_eq!((g.seen(P1, Loc::Hand(P0), id::SILVER), g.seen(P1, Loc::Hand(P0), id::GOLD)), (0, 0));
     }
 
+    /// Dominion2nd p.12, p.7: the cards Cellar leaves in hand and the ones it draws stay hidden
+    /// from the other player. A hand of five Coppers keeps a mark when a private move takes one
+    /// card from it, so showing the hand before the discard would fail this test.
+    #[test]
+    fn cellar_leaves_the_cards_kept_in_hand_hidden_from_the_other_player() {
+        let mut hand = vec![id::CELLAR, id::ESTATE, id::ESTATE];
+        hand.extend([id::COPPER; 5]);
+        let mut g = cellar_in_hand(&hand, &[id::SILVER, id::SILVER], &[]);
+        g.play(id::CELLAR);
+        g.step(card(id::ESTATE));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.count(Loc::Hand(P0), id::SILVER)), (5, 2));
+        assert_eq!(g.known(P1, Loc::Hand(P0)), 0, "P1 knows none of the cards kept or drawn");
+    }
+
+    /// Dominion2nd p.8, p.12: the cards Cellar draws are seen by P0 alone, one for each card
+    /// discarded. The worlds swap each card drawn, at every position, with a card in P0's hand;
+    /// P1 cannot tell them apart through P1's next decision.
+    #[test]
+    fn the_cards_cellar_draws_are_hidden_from_the_other_player() {
+        let w = worlds(&["Cellar"], id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![y, y];
+            top.extend([id::COPPER; 16]);
+            g.arrange(P0, &[id::CELLAR, id::ESTATE, id::ESTATE, x, x], &top, &[], &[]);
+            g.action_phase();
+        });
+        let asked = alike(P1, w, 1, playing(&[id::CELLAR, id::ESTATE]));
+        assert!(asked.contains(&Asker::Card(id::CELLAR)), "{asked:?}");
+    }
+
     /// Dominion2nd p.12, p.8: when the draw needs a shuffle, the cards just discarded are
     /// shuffled in with the rest of the discard pile. The deck is empty and a Gold waits in the
     /// discard pile: Copper and Estate go there first, the three are shuffled, two are drawn and

@@ -1,32 +1,40 @@
 //! Runs the observation check: complete games with each agent, every observation of every step
 //! round-tripped through determinization, determinized playouts, every log replayed; then the
-//! two-world checks, from the setup and from samples of one observation. Exits with status 1
-//! on any failure.
+//! two-world checks, from the setup, from samples of one observation, from worlds that share
+//! the other player's hand, and around a possessed turn. Exits with status 1 on any failure.
 //!
-//! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap]`
+//! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap] [pool]`
+//!
+//! The pool is the number of kingdom cards the kingdoms are drawn from: 26 for the base set
+//! alone, or the default, every kingdom card the engine runs.
 
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::obscheck::{hand_worlds, run, sampled_worlds, two_worlds, Config};
-use dominion_engine::selfcheck::Agent;
+use dominion_engine::obscheck::{hand_worlds, possessed_worlds, run, sampled_worlds, two_worlds, Config};
+use dominion_engine::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
 
 fn main() -> ExitCode {
     let args: Vec<u64> = std::env::args().skip(1).map(|a| a.parse().expect("numbers only")).collect();
     let arg = |i: usize, default: u64| args.get(i).copied().unwrap_or(default);
     let (games, playouts, pairs, seed) = (arg(0, 1000), arg(1, 5), arg(2, 1000), arg(3, 1));
     let turn_cap = u16::try_from(arg(4, 1000)).expect("a turn cap below 65536");
+    let pool: &'static [&'static str] = match arg(5, KINGDOM_CARDS.len() as u64) {
+        26 => &BASE_SET,
+        n if n == KINGDOM_CARDS.len() as u64 => &KINGDOM_CARDS,
+        n => panic!("a pool of 26 or {} cards, not {n}", KINGDOM_CARDS.len()),
+    };
     let mut failed = false;
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();
-        let r = run(&Config { games, seed, agent, turn_cap, playouts });
+        let r = run(&Config { games, seed, agent, turn_cap, playouts, pool });
         println!("{r}");
         println!("seconds {:.2}", t.elapsed().as_secs_f64());
         failed |= r.failed();
     }
-    for check in [two_worlds, sampled_worlds, hand_worlds] {
+    for check in [two_worlds, sampled_worlds, hand_worlds, possessed_worlds] {
         let t = Instant::now();
-        let r = check(pairs, seed);
+        let r = check(pairs, seed, pool);
         println!("{r}");
         println!("seconds {:.2}", t.elapsed().as_secs_f64());
         failed |= !r.clean();

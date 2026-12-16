@@ -247,7 +247,9 @@ impl PlayId {
 pub(crate) struct Me {
     pub(in crate::kernel) owner: Player,
     /// The in-play card that stays in play for this play's lasting effects. The played card
-    /// itself, or the Band of Misfits that played a Supply card.
+    /// itself, or the Band of Misfits that played a Supply card. Under the current wording a Band
+    /// of Misfits plays no Duration card (the supplied page on the February 2025 errata; read
+    /// from the page, not built), so it would host a lasting effect only under the older wording.
     pub(in crate::kernel) host: PlayRef,
     /// What "this" means in the instructions being followed.
     pub(in crate::kernel) this: This,
@@ -431,7 +433,7 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))
     }
 
-    /// Victory tokens (Tomb). In a possessed turn they go to the possessor.
+    /// Victory tokens (Tomb). In a possessed turn they stay with `p`, the possessed player too.
     pub(crate) fn add_vp(&mut self, p: Player, n: i8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::VpTokens(p, n)))
     }
@@ -480,6 +482,12 @@ impl<'a, C> Plan<'a, C> {
     /// Shows `p`'s whole discard pile to both players (Bad Omens, when fewer than two Coppers).
     pub(crate) fn reveal_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::RevealDiscard { player: p })
+    }
+
+    /// `p` looks through `p`'s discard pile (Harbinger): known to `p`, and in a possessed turn to
+    /// the possessor, who chooses from it (Dominion-Alchemy-Rules p.5).
+    pub(crate) fn look_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::LookDiscard { player: p })
     }
 
     pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
