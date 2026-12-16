@@ -1,9 +1,11 @@
 //! The caller's view of the engine (G4): a random playout, one iteration of a search over a
-//! determinized state, and a game recorded and replayed from its log. Runs to its end and prints
-//! what it did. The batched stepper's example comes back with the batch unit, which owns the
-//! observation's numeric encoding.
+//! determinized state, a game recorded and replayed from its log, and many games stepped
+//! together into arrays for two agents. Runs to its end and prints what it did.
 
-use dominion_engine::{replay, Choice, Event, GameLog, Kingdom, Player, Recorder, Rng, Rules, SetupError, State};
+use dominion_engine::{
+    encode, random_kingdoms, replay, Buffers, Choice, Event, GameLog, Kingdom, Player, Recorder, Rng, Rules,
+    SetupError, State, VecEnv,
+};
 
 const KINGDOM: [&str; 5] = ["Village", "Smithy", "Festival", "Laboratory", "Market"];
 
@@ -92,6 +94,47 @@ fn record_and_replay(kingdom: Kingdom, seed: u64) -> (State, usize) {
     (s, partial.events.len())
 }
 
+/// Training: one call answers every game's decision and writes one row per game, built from the
+/// deciding player's observation alone. Agent A answers the rows of its seat (`seat_a`), agent
+/// B the others; both pick uniformly from the mask here. Returns games ended and A's wins.
+fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
+    let mut env = VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms())).expect("n > 0");
+    let (mut obs, mut mask) = (vec![0i16; n * encode::LEN], vec![false; n * Choice::SPACE]);
+    let (mut seat, mut seat_a, mut game, mut done) = (vec![0u8; n], vec![0u8; n], vec![0u64; n], vec![false; n]);
+    let (mut score, mut outcome, mut ended_game, mut ended_seat_a) =
+        (vec![0i16; 2 * n], vec![0i8; 2 * n], vec![0u64; n], vec![0u8; n]);
+    let mut out = Buffers {
+        obs: &mut obs,
+        mask: &mut mask,
+        seat: &mut seat,
+        seat_a: &mut seat_a,
+        game: &mut game,
+        done: &mut done,
+        score: &mut score,
+        outcome: &mut outcome,
+        ended_game: &mut ended_game,
+        ended_seat_a: &mut ended_seat_a,
+    };
+    env.reset(&mut out).expect("random kingdoms set up");
+    let mut agents = [Rng::new(seed ^ 0xa), Rng::new(seed ^ 0xb)];
+    let (mut ended, mut a_won) = (0, 0);
+    for _ in 0..calls {
+        let actions: Vec<u16> = (0..n)
+            .map(|i| {
+                let agent = &mut agents[(out.seat[i] != out.seat_a[i]) as usize];
+                let legal: Vec<usize> = (0..Choice::SPACE).filter(|&c| out.mask[i * Choice::SPACE + c]).collect();
+                legal[agent.below(legal.len() as u32) as usize] as u16
+            })
+            .collect();
+        env.step(&actions, &mut out).expect("answers from the masks");
+        for i in (0..n).filter(|&i| out.done[i]) {
+            ended += 1;
+            a_won += (out.outcome[2 * i + out.ended_seat_a[i] as usize] == 1) as usize;
+        }
+    }
+    (ended, a_won)
+}
+
 fn main() {
     let kingdom = Kingdom::from_names(&KINGDOM, &[]).expect("known names");
     let end = random_playout(&kingdom, 1).expect("valid kingdom");
@@ -112,4 +155,8 @@ fn main() {
     let (replayed, events) = record_and_replay(kingdom, 3);
     let result = replayed.status().over().expect("the replayed game is over");
     println!("record and replay: {events} events, equal final state, turns={}", result.turns);
+
+    let (ended, a_won) = batched(16, 2000, 4);
+    assert!(ended > 0, "2,000 calls end some of 16 games");
+    println!("batched: 16 games, 2000 calls, {ended} games ended, agent A won {a_won}");
 }

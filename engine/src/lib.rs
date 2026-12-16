@@ -20,7 +20,7 @@
 //! | `setup`     | `Kingdom`, `KingdomRule`, building the first `State`, capacity checks |
 //! | `selfcheck` | complete games between simple agents, every step checked; the replay check |
 //! | `log`       | `GameLog`, `Recorder`, `Script`, `replay`: record a game, play it again |
-//! | `batch`     | `VecEnv`, the many-games stepper behind the Python training binding    |
+//! | `batch`     | `VecEnv`, the many-games stepper behind the Python binding (`python/`)  |
 //! | `encode`    | the numeric encoding of an `Observation`, and its inverse              |
 
 // Bodies are todo!() until the kernel unit, so most items have no caller and most parameters
@@ -39,7 +39,11 @@ use kernel::{batch, card, chance, decision, frame, ids, log, observe, setup, sta
 
 pub use kernel::{obscheck, selfcheck};
 
-pub use batch::{BatchError, Buffers, VecEnv};
+pub use batch::check as batchcheck;
+pub use batch::{
+    accepted_kingdom_cards, actor_row, game_seeds, outcome, random_kingdoms, BatchError, Buffers, Ended, FixedKingdom,
+    GameSeeds, Timing, VecEnv,
+};
 pub use chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 pub use decision::{Asker, Choice, Decision, DecisionKind, GameResult, Illegal, Legal, Status};
 pub use ids::{CardId, Cost, Player, Types, CARD_COUNT};
