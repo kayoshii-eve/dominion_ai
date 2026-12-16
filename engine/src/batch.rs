@@ -1419,7 +1419,7 @@ mod tests {
                 }
             }
             println!("auto_single={auto_single} widest step={widest} turns");
-            assert!(widest >= 1 && widest <= most, "auto_single={auto_single}: {widest}");
+            assert!((1..=most).contains(&widest), "auto_single={auto_single}: {widest}");
         }
     }
 
