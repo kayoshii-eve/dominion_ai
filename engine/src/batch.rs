@@ -530,11 +530,11 @@ pub mod check {
 
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
-    /// Decisions after which a check gives up on a game. No base-set game in the self-check's
+    /// Decisions after which a check gives up on a game. No game in the self-check's
     /// runs comes near it.
     const DECISION_CAP: u32 = 100_000;
     /// Calls per row per game waited for, after which a check that waits for games to end stops
-    /// and fails. A base-set game ends within a few thousand decisions, so only a game that
+    /// and fails. A game of random play ends within a few thousand decisions, so only a game that
     /// never ends, or an end the arrays do not mark, reaches it.
     const CALLS_PER_GAME: u64 = 20_000;
 
