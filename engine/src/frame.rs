@@ -73,6 +73,8 @@ pub(crate) struct Measure {
     pub(crate) short_sets: usize,
     /// Extra turns started: Outpost turns, then possessed turns.
     pub(crate) extra_turns: [usize; 2],
+    /// The longest queue of extra turns waiting (`ExtraTurns::queue`, capacity 4).
+    pub(crate) queue: usize,
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -209,6 +211,7 @@ impl Steps {
             m.records = m.records.max(records);
             m.pinned = m.pinned.max(pinned);
             m.deck = m.deck.max(deck[0]).max(deck[1]);
+            m.queue = m.queue.max(s.extra.queue.len());
         }
     }
 

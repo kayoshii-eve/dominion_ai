@@ -119,6 +119,8 @@ pub struct Maxima {
     pub pending_bound: usize,
     pub deck: usize,
     pub cards: usize,
+    /// The longest queue of extra turns waiting.
+    pub extra_turn_queue: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -176,7 +178,11 @@ impl fmt::Display for Report {
         let kinds: Vec<String> = self.kinds.iter().map(|(k, n)| format!("{k}={n}")).collect();
         writeln!(f, "decision_kinds {}", kinds.join(" "))?;
         writeln!(f, "results p0_wins={} p1_wins={} ties={}", self.wins[0], self.wins[1], self.ties)?;
-        writeln!(f, "extra_turns outpost={} possessed={}", self.extra_turns[0], self.extra_turns[1])?;
+        writeln!(
+            f,
+            "extra_turns outpost={} possessed={} queue_max={}",
+            self.extra_turns[0], self.extra_turns[1], self.maxima.extra_turn_queue
+        )?;
         write!(
             f,
             "maxima stack={} stack_bound={} in_play_records={} pinned_records={} pinned_bound={} pending={} \
@@ -594,6 +600,7 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
         m.pinned = m.pinned.max(x.pinned);
         m.pending = m.pending.max(x.pending);
         m.deck = m.deck.max(x.deck);
+        m.extra_turn_queue = m.extra_turn_queue.max(x.queue);
         m.cards = m.cards.max(game.cards);
         m.stack_bound = m.stack_bound.max(game.bounds.0);
         m.pending_bound = m.pending_bound.max(game.bounds.1);
