@@ -287,8 +287,9 @@ pub(crate) struct Own {
     possessed_trash: Counts,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
-    /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it; `observe`
-    /// clears it for the other player.
+    /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it, and so does
+    /// `Zones::clear_selected` when the pick ends without one; `observe` clears it for the other
+    /// player.
     selected: Counts,
 }
 
@@ -495,7 +496,10 @@ pub(crate) enum Move {
     Draw,
     /// Fixes the top `n` positions' kinds without moving them. Owner.
     Look(u8),
-    /// A card in hand becomes seen by both; it stays. Public.
+    /// A card in hand becomes seen by both; it stays. Public. One call marks at most one copy of
+    /// the kind: the other player cannot tell a second showing from the same card shown again,
+    /// and a mark is a lower bound of what the other player can prove. A verb that shows several
+    /// copies of one kind at once needs a count; no M1 card has one.
     Reveal(Slot),
     /// Every card in hand becomes seen by both. Public.
     RevealHand,
@@ -535,11 +539,12 @@ pub(crate) enum Move {
     /// holds what.
     PlaceKnown(Slot, u8),
     /// The owner's selected cards in one zone to the discard pile at once. TopOnly. Clears the
-    /// selection.
+    /// selection. Does nothing over `Loc::Deck`, whose move takes only the top position: a pick
+    /// among deck positions uses `Loc::DeckTop`, and no card selects from the whole deck.
     DiscardMany(Loc),
     /// The owner's selected cards in one zone to the trash at once. Public. Clears the
     /// selection. The trash windows open after all have moved, one per card
-    /// (Dominion-Rules-DarkAges p.3, p.6).
+    /// (Dominion-Rules-DarkAges p.3, p.6). Does nothing over `Loc::Deck`, as `DiscardMany`.
     TrashMany(Loc),
     /// The cards of the open set-aside group whose slot bit is set (bit `i` is slot `i`), to the
     /// discard pile at once. The step computes the bits: all, or the kinds with a type for this
@@ -558,7 +563,8 @@ pub(crate) enum Move {
     Shuffle,
     /// Clean-up: the hand and every card in play that does not stay, to the discard pile at
     /// once. The payload is the hosts of pending effects; what stays is `Zones::staying` of it.
-    /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004).
+    /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004). The whole hand
+    /// goes, so the other player's marks on it move to the discard pile.
     Cleanup(HostSet),
     /// Inheritance: a Supply card set aside for the game with the owner's Estate token. Public.
     Inherit(Slot),
@@ -701,7 +707,7 @@ impl Zones {
                 if o.hand.get(card) == 0 {
                     return NOTHING;
                 }
-                if o.hand_seen.get(card) < o.hand.get(card) {
+                if o.hand_seen.get(card) == 0 {
                     o.hand_seen.add(card);
                 }
                 outcome(1, Some(card))
@@ -919,6 +925,12 @@ impl Zones {
         &self.own[p.index()].selected
     }
 
+    /// Ends `p`'s set pick when its window closes without a bulk move taking the selection, so
+    /// a later pick counts every card again.
+    pub(in crate::kernel) fn clear_selected(&mut self, p: Player) {
+        self.own[p.index()].selected = Counts::default();
+    }
+
     /// Sum over every zone, per kind. Constant over a game; the selfcheck compares it with the
     /// setup totals after every step. A kind past 255, which `Zones::new` rules out, reads 255.
     pub(crate) fn census(&self) -> Counts {
@@ -1113,6 +1125,9 @@ impl Zones {
     /// The owner's selected cards in `from` to `to` at once. A discard shows one of them on top,
     /// drawn by `Chance`, and moves the rest for `l`; a trash shows them all (`l` is both).
     fn many(&mut self, p: Player, from: Loc, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        if matches!(from, Loc::Deck(_)) {
+            return NOTHING;
+        }
         let selected = core::mem::take(&mut self.own[p.index()].selected);
         let mut rest = Counts::default();
         for (card, n) in selected.iter() {
@@ -1242,13 +1257,12 @@ impl Zones {
         }
         self.play.settled[p.index()] = Counts::default();
         let o = &mut self.own[p.index()];
+        let known = if l.by(p.other()) { hand } else { o.hand_seen };
         o.hand = Counts::default();
         o.hand_seen = Counts::default();
         o.discard.add_all(&moving);
         o.discard_seen.add_all(&played);
-        if l.by(p.other()) {
-            o.discard_seen.add_all(&hand);
-        }
+        o.discard_seen.add_all(&known);
         o.show_top(top);
         outcome(moving.total(), Some(top))
     }
@@ -1322,6 +1336,7 @@ mod tests {
     use super::*;
     use crate::chance::Rng;
     use crate::ids::id;
+    use std::collections::BTreeMap;
 
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
@@ -1461,8 +1476,8 @@ mod tests {
         let deck = counts(&[(COPPER, 7), (ESTATE, 3)]);
         assert!(Zones::new(counts(&[(SILVER, 151), (GOLD, 150)]), [deck, deck]).is_none(), "321 cards");
         assert!(Zones::new(counts(&[(SILVER, 150), (GOLD, 150)]), [deck, deck]).is_some(), "320 cards");
-        assert!(Zones::new(counts(&[(COPPER, 249)]), [deck, deck]).is_none(), "256 Coppers");
-        assert!(Zones::new(counts(&[(COPPER, 241)]), [deck, deck]).is_some(), "255 Coppers");
+        assert!(Zones::new(counts(&[(COPPER, 242)]), [deck, deck]).is_none(), "242 + 14 = 256 Coppers");
+        assert!(Zones::new(counts(&[(COPPER, 241)]), [deck, deck]).is_some(), "241 + 14 = 255 Coppers");
     }
 
     /// The deck cap cannot be reached through moves (`Zones::new` and conservation); at the cap a
@@ -1612,7 +1627,8 @@ mod tests {
         assert_eq!(fx.cell(P0, 2), Some((s(COPPER), Seen::BOTH)), "the possessor looks too");
     }
 
-    /// Row `reveal`, `reveal_hand`: the card stays in hand and both know it.
+    /// Row `reveal`, `reveal_hand`: the card stays in hand and both know it. A reveal marks one
+    /// copy of its kind at most, however often the kind is shown.
     #[test]
     fn row_reveal_and_reveal_hand() {
         let mut fx = Fx::new();
@@ -1621,10 +1637,28 @@ mod tests {
         assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
         fx.apply(P0, Move::Reveal(s(COPPER)));
         fx.apply(P0, Move::Reveal(s(COPPER)));
-        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 2)]), "no more marks than cards");
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]), "showing a kind again proves no second copy");
+        assert_eq!(fx.apply(P0, Move::Reveal(s(GOLD))), NOTHING, "no Gold in hand");
         assert_eq!(fx.apply(P0, Move::RevealHand).moved, 3);
         assert_eq!(fx.o(P0).hand_seen, fx.o(P0).hand);
+        fx.apply(P0, Move::Reveal(s(COPPER)));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 2), (ESTATE, 1)]), "a reveal never lowers a mark");
         assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 2), (ESTATE, 1)]));
+    }
+
+    /// Two hands that differ only in how many Golds they hold, each showing a Gold twice. The
+    /// other player saw the same thing in both, so the marks must not tell the hands apart.
+    #[test]
+    fn showing_one_kind_twice_proves_one_copy_whatever_the_hand_holds() {
+        let marks = |golds: u8| {
+            let mut fx = Fx::new();
+            fx.om(P0).hand = counts(&[(GOLD, golds), (COPPER, 1)]);
+            fx.apply(P0, Move::Reveal(s(GOLD)));
+            fx.apply(P0, Move::Reveal(s(GOLD)));
+            fx.o(P0).hand_seen
+        };
+        assert_eq!(marks(1), marks(2), "one Gold in hand, then two");
+        assert_eq!(marks(2), counts(&[(GOLD, 1)]));
     }
 
     /// Row `reveal_top`: deck top to the open face-up group, public.
@@ -1738,32 +1772,36 @@ mod tests {
     }
 
     /// Row `discard_selected`: the number is public; one of the cards, drawn by `Chance`, is the
-    /// public top; the rest move as the owner's.
+    /// public top; the rest move as the owner's. Every kind has at least 3 marks, so a public
+    /// departure (one mark of its kind) and a hidden one (one mark of every kind) differ.
     #[test]
     fn row_discard_selected() {
-        for seed in 0..20 {
+        let mut tops = Counts::default();
+        for seed in 0..40 {
             let mut fx = Fx::new();
             fx.rng = Rng::new(seed);
-            fx.om(P0).hand = counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 2)]);
-            fx.om(P0).hand_seen = counts(&[(COPPER, 2), (ESTATE, 1)]);
+            fx.om(P0).hand = counts(&[(COPPER, 4), (SILVER, 3), (ESTATE, 4)]);
+            fx.om(P0).hand_seen = counts(&[(COPPER, 4), (SILVER, 3), (ESTATE, 3)]);
             for k in [COPPER, SILVER, ESTATE] {
                 fx.z.select(Loc::Hand(P0), s(k));
             }
             let o = fx.apply(P0, Move::DiscardMany(Loc::Hand(P0)));
             let top = o.card.expect("a top");
+            tops.add(top);
             assert_eq!(o.moved, 3);
-            assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1), (ESTATE, 1)]));
+            assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 3), (SILVER, 2), (ESTATE, 3)]));
             assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 1), (SILVER, 1), (ESTATE, 1)]));
             assert_eq!(fx.o(P0).discard_top, Some(top));
             assert_eq!(fx.o(P0).discard_seen, counts(&[(top.index(), 1)]), "only the top is known");
             // The top left in public, the other two hidden: its kind drops by 1 + 2, others by 2.
-            let mut expect = counts(&[(COPPER, 2), (ESTATE, 1)]);
+            let mut expect = counts(&[(COPPER, 4), (SILVER, 3), (ESTATE, 3)]);
             expect.forget(top);
             expect.forget_one_of_each();
             expect.forget_one_of_each();
-            assert_eq!(fx.o(P0).hand_seen, expect);
+            assert_eq!(fx.o(P0).hand_seen, expect, "seed {seed}, top {top:?}");
             assert_eq!(fx.o(P0).selected, Counts::default());
         }
+        assert_eq!(tops.iter().count(), 3, "each kind was the top for some seed: {tops:?}");
     }
 
     /// Row `discard_aside`, `discard_aside_of`: the open group, or its cards of the kinds the step
@@ -1797,21 +1835,29 @@ mod tests {
     }
 
     /// Row `deck_to_discard`: hidden. Only positions the other player had seen are known to have
-    /// gone; the top of the pile is drawn from the cards moved.
+    /// gone; the top of the pile is drawn from the cards moved. Two seen kinds, so whatever the
+    /// top, at least one mark comes only from the seen positions.
     #[test]
     fn row_deck_to_discard() {
-        let mut fx = Fx::new();
-        fx.deck(P0, &[(COPPER, 2)], &[(ESTATE, owner_only()), (GOLD, Seen::BOTH)]);
-        let o = fx.apply(P0, Move::DeckToDiscard);
-        assert_eq!(o.moved, 4);
-        let top = o.card.expect("a top");
-        assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (ESTATE, 1), (GOLD, 1)]));
-        let mut expect = counts(&[(GOLD, 1)]);
-        if top != s(GOLD) {
-            expect.add(top);
+        let mut tops = Counts::default();
+        for seed in 0..40 {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
+            fx.deck(P0, &[(COPPER, 2)], &[(ESTATE, owner_only()), (GOLD, Seen::BOTH), (SILVER, Seen::BOTH)]);
+            let o = fx.apply(P0, Move::DeckToDiscard);
+            assert_eq!(o.moved, 5);
+            let top = o.card.expect("a top");
+            tops.add(top);
+            assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 1), (GOLD, 1)]));
+            let mut expect = counts(&[(SILVER, 1), (GOLD, 1)]);
+            if expect.get(top) == 0 {
+                expect.add(top);
+            }
+            assert_eq!(fx.o(P0).discard_seen, expect, "seed {seed}, top {top:?}");
+            assert_eq!(fx.o(P0).discard_top, Some(top));
+            assert_eq!(fx.o(P0).deck, Deck::EMPTY);
         }
-        assert_eq!(fx.o(P0).discard_seen, expect);
-        assert_eq!(fx.o(P0).deck, Deck::EMPTY);
+        assert_eq!(tops.iter().count(), 4, "each kind was the top for some seed: {tops:?}");
     }
 
     /// Row `topdeck`: hand to deck top, seen by the owner only, always.
@@ -1954,7 +2000,8 @@ mod tests {
 
     /// Clean-up (added to the table by this unit): the hand and every card in play that does
     /// not stay, at once; the number is public, one card drawn by `Chance` is the public top,
-    /// cards from play are public, the hand's other cards move as the owner's.
+    /// cards from play are public, the hand's other cards move as the owner's. The whole hand
+    /// goes, so the other player's marks on it move to the discard pile.
     #[test]
     fn row_cleanup() {
         for seed in 0..20 {
@@ -1978,11 +2025,11 @@ mod tests {
             assert!(fx.z.find(village).is_none());
             assert!(fx.z.find(other).is_some(), "the other player's cards are not touched");
             assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (ESTATE, 1), (9, 1)]));
-            let mut expect = counts(&[(9, 1)]);
+            let mut expect = counts(&[(9, 1), (ESTATE, 1)]);
             if expect.get(top) == 0 {
                 expect.add(top);
             }
-            assert_eq!(fx.o(P0).discard_seen, expect);
+            assert_eq!(fx.o(P0).discard_seen, expect, "the played card, the marked Estate, and the top");
             assert_eq!(fx.o(P0).discard_top, Some(top));
             assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (Counts::default(), Counts::default()));
         }
@@ -2038,6 +2085,132 @@ mod tests {
         let drawn: Vec<_> = (0..3).map(|_| fx.z.apply(&fx.k, P0, P0, Move::Draw, &mut Stale).card).collect();
         assert_eq!(drawn, [Some(s(SILVER)), Some(s(ESTATE)), Some(s(ESTATE))]);
         assert_eq!(fx.z.census(), census);
+    }
+
+    // --- Bulk moves -----------------------------------------------------------------------
+
+    /// A move from `Loc::Deck` takes only the top position, so a bulk move over the whole deck
+    /// would count cards it cannot take and could show a top that never moved. Both bulk verbs
+    /// refuse it and change nothing, the selection and the chance source included.
+    #[test]
+    fn bulk_moves_over_the_whole_deck_do_nothing() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(SILVER, 3)], &[(COPPER, Seen::BOTH)]);
+        fx.z.select(Loc::Deck(P0), s(COPPER));
+        fx.z.select(Loc::Deck(P0), s(SILVER));
+        for m in [Move::DiscardMany(Loc::Deck(P0)), Move::TrashMany(Loc::Deck(P0))] {
+            let before = (fx.z, fx.rng);
+            assert_eq!(fx.apply(P0, m), NOTHING, "{m:?}");
+            assert_eq!((fx.z, fx.rng), before, "{m:?} changed nothing");
+        }
+    }
+
+    /// A pick from the window of deck positions the owner has seen (`Loc::DeckTop`). When a card
+    /// leaves the window unseen, the other player cannot tell which position it came from, so
+    /// the positions left in the window lose that player's marks. The position below the window
+    /// keeps them, because the window shrinks by each card already taken. A trash shows every
+    /// card, so it clears nothing.
+    #[test]
+    fn a_hidden_pick_from_a_seen_window_clears_the_marks_on_the_positions_left() {
+        let both = |k: usize| (k, Seen::BOTH);
+        let cells = [both(ESTATE), both(GOLD), both(SILVER), both(COPPER)];
+        let window = Loc::DeckTop(P0, 3);
+        for seed in 0..20 {
+            for (picked, left) in [(&[SILVER, COPPER][..], Some(GOLD)), (&[GOLD, SILVER, COPPER][..], None)] {
+                let mut fx = Fx::new();
+                fx.rng = Rng::new(seed);
+                fx.deck(P0, &[], &cells);
+                for &k in picked {
+                    fx.z.select(window, s(k));
+                }
+                assert_eq!(fx.apply(P0, Move::DiscardMany(window)).moved as usize, picked.len());
+                let discarded = picked.iter().fold(Counts::default(), |c, &k| c.with(s(k), 1));
+                assert_eq!(fx.o(P0).discard, discarded, "seed {seed}");
+                let below = fx.z.size(Loc::Deck(P0)) as usize - 1;
+                assert_eq!(fx.cell(P0, below), Some((s(ESTATE), Seen::BOTH)), "seed {seed}: below the window");
+                if let Some(k) = left {
+                    assert_eq!(fx.cell(P0, 0), Some((s(k), owner_only())), "seed {seed}: left in the window");
+                }
+            }
+        }
+        let mut fx = Fx::new();
+        fx.deck(P0, &[], &cells);
+        fx.z.select(window, s(SILVER));
+        fx.z.select(window, s(COPPER));
+        assert_eq!(fx.apply(P0, Move::TrashMany(window)).moved, 2);
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)), "a public pick clears nothing");
+        assert_eq!(fx.cell(P0, 1), Some((s(ESTATE), Seen::BOTH)));
+    }
+
+    /// The top after Clean-up, a several-at-once discard and a discard of the set-aside group is
+    /// drawn by `Chance` from the cards discarded, not fixed by slot (assumption, Q-0004). Each
+    /// case discards 2, 1 and 1 cards of three kinds. Over seeds 0 to 5,999, each kind must be on
+    /// top at least once and within 5 standard deviations of 6,000 times its share (binomial).
+    /// Exact binomial tails beyond that band are 5.8e-7 at p = 1/2 and 6.1e-7 at p = 1/4, so a
+    /// correct pick fails one of the 9 counts with probability below 6e-6 (union bound).
+    #[test]
+    fn the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded() {
+        const N: u32 = 6_000;
+        type Case = fn(&mut Fx) -> Option<Slot>;
+        let cases: [(&str, [(usize, u32); 3], Case); 3] = [
+            ("cleanup", [(COPPER, 2), (ESTATE, 1), (9, 1)], |fx| {
+                fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 1)]);
+                fx.z.enter_play(&fx.k, P0, s(9), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+                fx.apply(P0, Move::Cleanup(HostSet::EMPTY)).card
+            }),
+            ("discard_selected", [(COPPER, 2), (SILVER, 1), (ESTATE, 1)], |fx| {
+                fx.om(P0).hand = counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 1)]);
+                for k in [COPPER, COPPER, SILVER, ESTATE] {
+                    fx.z.select(Loc::Hand(P0), s(k));
+                }
+                fx.apply(P0, Move::DiscardMany(Loc::Hand(P0))).card
+            }),
+            ("discard_aside", [(8, 2), (COPPER, 1), (SILVER, 1)], |fx| {
+                fx.om(P0).aside = counts(&[(8, 2), (COPPER, 1), (SILVER, 1)]);
+                fx.apply(P0, Move::DiscardAside(u64::MAX)).card
+            }),
+        ];
+        let within = |count: u32, p: f64| {
+            let sd = (N as f64 * p * (1.0 - p)).sqrt();
+            (count as f64 - N as f64 * p).abs() <= 5.0 * sd
+        };
+        for (name, shares, case) in cases {
+            let mut tops = [0u32; KINDS];
+            for seed in 0..N {
+                let mut fx = Fx::new();
+                fx.rng = Rng::new(u64::from(seed));
+                tops[case(&mut fx).expect("a top").index()] += 1;
+            }
+            for (k, c) in shares {
+                assert!(tops[k] > 0, "{name}: kind {k} never on top");
+                assert!(within(tops[k], c as f64 / 4.0), "{name}: kind {k} on top {} times of {N}", tops[k]);
+            }
+            assert_eq!(shares.iter().map(|&(k, _)| tops[k]).sum::<u32>(), N, "{name}: only discarded kinds");
+        }
+    }
+
+    /// A pick window that ends without a bulk move: `clear_selected` drops the owner's
+    /// selection, so a later pick counts every card again; nothing moves, and the other
+    /// player's selection stays.
+    #[test]
+    fn clear_selected_ends_a_pick_and_leaves_every_card_in_place() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        fx.om(P1).hand = counts(&[(SILVER, 1)]);
+        fx.z.select(Loc::Hand(P0), s(COPPER));
+        fx.z.select(Loc::Hand(P1), s(SILVER));
+        let unselected = |z: &Zones| {
+            let mut v = Vec::new();
+            z.kinds_in(Loc::Hand(P0), Slot::FIRST, &mut |k| v.push(k.index()));
+            v
+        };
+        assert_eq!(unselected(&fx.z), [ESTATE]);
+        let before = fx.z;
+        fx.z.clear_selected(P0);
+        assert_eq!(fx.z.selected(P0), &Counts::default());
+        assert_eq!(unselected(&fx.z), [COPPER, ESTATE]);
+        assert_eq!(fx.z.selected(P1), &counts(&[(SILVER, 1)]), "the other player's pick stays");
+        assert_eq!((fx.o(P0).hand, fx.z.census()), (before.own[0].hand, before.census()));
     }
 
     // --- Deck rules -----------------------------------------------------------------------
@@ -2184,6 +2357,72 @@ mod tests {
             }
         }
         assert_eq!(pair[GOLD][GOLD], 0);
+    }
+
+    /// The lazy draw keeps the distribution of a shuffle when looks, a top-deck and a reshuffle
+    /// come between draws. An unknown deck of 3 Copper, 2 Silver and 1 Estate; a discard pile of
+    /// 2 Gold, 1 Silver and 1 Estate; a hand of 1 Gold and 1 Estate. Look at 2, draw, top-deck the
+    /// Gold, look at 3, draw twice, discard the Estate in public, draw twice, shuffle with 2 cards
+    /// left, look at 4, draw 7. Each look must equal what the later draws return. A physical deck
+    /// makes each of the 60 orders of the first 6 cards and the 30 of the 5 reshuffled ones
+    /// equally likely, so each of the 1,800 outcomes (the 4 unknown cards drawn first, then the
+    /// last 7 draws) has probability 1/1800. 360,000 trials from one fixed seed: every outcome
+    /// occurs, no other does, and each count is within 6 standard deviations of 200. The exact
+    /// binomial tail beyond that band is 9.2e-9, so a correct draw fails one of the 1,800 counts
+    /// with probability below 1.7e-5 (union bound).
+    #[test]
+    fn looks_a_topdeck_and_a_reshuffle_between_draws_keep_the_distribution_of_a_shuffle() {
+        const N: u32 = 360_000;
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 3), (SILVER, 2), (ESTATE, 1)], &[]);
+        fx.om(P0).hand = counts(&[(GOLD, 1), (ESTATE, 1)]);
+        fx.om(P0).discard = counts(&[(GOLD, 2), (SILVER, 1), (ESTATE, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        let template = fx.z;
+        fx.rng = Rng::new(0xc0ffee);
+        let draw = |fx: &mut Fx| fx.apply(P0, Move::Draw).card.expect("a card").index() as u8;
+        let known = |fx: &Fx, i: u8| fx.z.known_top(P0, i).expect("looked at").index() as u8;
+        let mut tally: BTreeMap<[u8; 11], u32> = BTreeMap::new();
+        for _ in 0..N {
+            fx.z = template;
+            let mut out = [0u8; 11];
+            fx.apply(P0, Move::Look(2));
+            let looked = [known(&fx, 0), known(&fx, 1)];
+            out[0] = draw(&mut fx);
+            assert_eq!(out[0], looked[0]);
+            fx.apply(P0, Move::Topdeck(s(GOLD)));
+            fx.apply(P0, Move::Look(3));
+            assert_eq!([known(&fx, 0), known(&fx, 1)], [GOLD as u8, looked[1]]);
+            let third = known(&fx, 2);
+            assert_eq!(draw(&mut fx), GOLD as u8);
+            out[1] = draw(&mut fx);
+            assert_eq!(out[1], looked[1]);
+            assert_eq!(fx.apply(P0, Move::Discard(s(ESTATE), Loc::Hand(P0))).moved, 1);
+            out[2] = draw(&mut fx);
+            assert_eq!(out[2], third);
+            out[3] = draw(&mut fx);
+            assert_eq!(fx.z.size(Loc::Deck(P0)), 2);
+            assert_eq!(fx.apply(P0, Move::Shuffle).moved, 5);
+            fx.apply(P0, Move::Look(4));
+            let four: Vec<u8> = (0..4).map(|i| known(&fx, i)).collect();
+            for k in &mut out[4..] {
+                *k = draw(&mut fx);
+            }
+            assert_eq!(out[4..8], four[..]);
+            assert!(fx.z.deck_empty(P0));
+            *tally.entry(out).or_insert(0) += 1;
+        }
+        assert_eq!(tally.len(), 1800, "every one of 60 * 30 outcomes occurs, and no other");
+        let expect = N as f64 / 1800.0;
+        let sd = (expect * (1.0 - 1.0 / 1800.0)).sqrt();
+        let mut worst = 0.0f64;
+        for (out, &n) in &tally {
+            let dev = (n as f64 - expect).abs() / sd;
+            worst = worst.max(dev);
+            assert!(dev <= 6.0, "{out:?} drawn {n} times, expected {expect:.1}, sd {sd:.2}");
+        }
+        println!("mixed draws: 1800 outcomes over {N} trials, worst deviation {worst:.2} sd");
     }
 
     // --- Conservation ---------------------------------------------------------------------
@@ -2531,9 +2770,10 @@ mod tests {
     }
 
     /// What every state must satisfy besides the census: marks never exceed the cards they
-    /// mark, the deck's unknown positions match its pool and positions past its length are
-    /// reset, and the discard pile has a top exactly when it has cards, one it holds.
-    fn check(z: &Zones) {
+    /// mark, the deck's unknown positions match its pool, positions past its length are reset
+    /// and the length is within the cap, and the discard pile has a top exactly when it has
+    /// cards, one it holds.
+    fn check_any(z: &Zones) {
         for o in &z.own {
             for (k, n) in o.hand_seen.iter() {
                 assert!(n <= o.hand.get(k), "hand marks {k:?}");
@@ -2543,9 +2783,17 @@ mod tests {
             }
             let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
             assert_eq!(unknown, o.deck.pool.total() as usize, "unknown positions match the pool");
+            assert!(o.deck.len() <= DECK_CAP);
             assert!(o.deck.cells[o.deck.len()..].iter().all(|&c| c == Cell::UNKNOWN), "reset past the length");
             assert_eq!(o.discard_top.is_some(), o.discard.total() > 0, "a top exactly when there are cards");
             assert!(o.discard_top.is_none_or(|t| o.discard.get(t) > 0));
+        }
+    }
+
+    /// `check_any`, and no selection outlives the bulk move that takes it.
+    fn check(z: &Zones) {
+        check_any(z);
+        for o in &z.own {
             assert_eq!(o.selected, Counts::default(), "no selection outlives its bulk move");
         }
     }
@@ -2604,5 +2852,468 @@ mod tests {
             println!("  {name}: {n}");
             assert!(n >= 100, "{name} tried {n} times");
         }
+    }
+
+    /// A second way of choosing moves, unlike `Walk`: games of 3 to 6 kinds with tiny decks, any
+    /// verb with any argument (legal or not, any zone of either player, a random controller and
+    /// random hosts), random selections and entries into play between moves, runs of one verb,
+    /// and the rarer verbs weighted up.
+    struct Anything {
+        fx: Fx,
+        pick: Rng,
+        refs: Vec<PlayRef>,
+        n_kinds: usize,
+    }
+
+    impl Anything {
+        fn new(seed: u64) -> Anything {
+            let mut pick = Rng::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x55);
+            let n_kinds = 3 + pick.below(4) as usize;
+            let mut supply = Counts::default();
+            let mut decks = [Counts::default(); Player::COUNT];
+            for k in 0..n_kinds {
+                supply = supply.with(s(k), pick.below(6) as u8);
+                for d in &mut decks {
+                    *d = d.with(s(k), pick.below(3) as u8);
+                }
+            }
+            let z = Zones::new(supply, decks).expect("a small game");
+            Anything { fx: Fx { z, k: kinds(), rng: Rng::new(seed ^ 0xab_cdef) }, pick, refs: Vec::new(), n_kinds }
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            self.pick.below(n as u32) as usize
+        }
+
+        fn player(&mut self) -> Player {
+            if self.below(2) == 0 {
+                P0
+            } else {
+                P1
+            }
+        }
+
+        fn kind(&mut self) -> Slot {
+            s(self.below(self.n_kinds))
+        }
+
+        fn loc(&mut self) -> Loc {
+            let q = self.player();
+            let n = self.below(6) as u8;
+            let at = [
+                Loc::Hand(q),
+                Loc::Deck(q),
+                Loc::DeckTop(q, n),
+                Loc::Discard(q),
+                Loc::InPlay(q),
+                Loc::Tavern(q),
+                Loc::Aside(q),
+                Loc::PossessedTrash(q),
+                Loc::Supply,
+                Loc::Trash,
+            ];
+            at[self.below(at.len())]
+        }
+
+        /// A kind present at `at` three times in four, otherwise any kind of the game.
+        fn near(&mut self, at: Loc) -> Slot {
+            let present: Vec<Slot> = Slot::all().filter(|&k| self.fx.z.count(at, k) > 0).collect();
+            if present.is_empty() || self.below(4) == 0 {
+                self.kind()
+            } else {
+                present[self.below(present.len())]
+            }
+        }
+
+        /// A handle from the ones handed out, stale or live.
+        fn handle(&mut self) -> Option<PlayRef> {
+            if self.refs.is_empty() || self.below(8) == 0 {
+                return self.refs.last().copied();
+            }
+            let i = self.below(self.refs.len());
+            Some(self.refs[i])
+        }
+
+        fn any_move(&mut self, verb: &str, p: Player) -> Option<Move> {
+            let at = self.loc();
+            let card = match verb {
+                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" => self.near(Loc::Hand(p)),
+                "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
+                "Gain" | "Inherit" => self.near(Loc::Supply),
+                "Trash" | "Discard" => self.near(at),
+                _ => self.kind(),
+            };
+            let n = 1 + self.below(5) as u8;
+            let to = [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)];
+            Some(match verb {
+                "Draw" => Move::Draw,
+                "Look" => Move::Look(n),
+                "Reveal" => Move::Reveal(card),
+                "RevealHand" => Move::RevealHand,
+                "RevealTop" => Move::RevealTop,
+                "RevealInPlace" => Move::RevealInPlace(n),
+                "TopToHand" => Move::TopToHand,
+                "RevealDiscard" => Move::RevealDiscard,
+                "Gain" => Move::Gain(card, to),
+                "Trash" => Move::Trash(card, at),
+                "Discard" => Move::Discard(card, at),
+                "Topdeck" => Move::Topdeck(card),
+                "RevealTopdeck" => Move::RevealTopdeck(card),
+                "DiscardToDeck" => Move::DiscardToDeck(card),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(card),
+                "SetAside" => Move::SetAside(card),
+                "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
+                "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
+                "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
+                "DiscardMany" => Move::DiscardMany(at),
+                "TrashMany" => Move::TrashMany(at),
+                "DiscardAside" => Move::DiscardAside(self.pick.next_u64()),
+                "ShuffleAsideIntoDeck" => Move::ShuffleAsideIntoDeck,
+                "DeckToDiscard" => Move::DeckToDiscard,
+                "LeavePlay" => Move::LeavePlay(self.handle()?, at),
+                "Shuffle" => Move::Shuffle,
+                "Cleanup" => Move::Cleanup(HostSet::from_bits(self.pick.next_u64() & self.pick.next_u64())),
+                "Inherit" => Move::Inherit(card),
+                _ => return None,
+            })
+        }
+    }
+
+    /// Conservation under `Anything`: 4,000 seeds, 160 steps each; the census and `check_any`
+    /// after every move. Bulk moves over `Loc::Deck` are included and refused.
+    #[test]
+    fn conservation_holds_under_any_verb_with_any_argument() {
+        const RARE: [&str; 9] = [
+            "DiscardAside",
+            "ShuffleAsideIntoDeck",
+            "DeckToDiscard",
+            "LeavePlay",
+            "Shuffle",
+            "Cleanup",
+            "Inherit",
+            "PlaceKnown",
+            "RevealInPlace",
+        ];
+        let (mut moves, mut moved) = (0u32, 0u32);
+        for seed in 0..4000 {
+            let mut w = Anything::new(seed);
+            let totals = w.fx.z.census();
+            let mut verb = VERBS[w.below(VERBS.len())];
+            for step in 0..160 {
+                match w.below(10) {
+                    0 | 1 => verb = RARE[w.below(RARE.len())],
+                    2 | 3 => verb = VERBS[w.below(VERBS.len())],
+                    _ => {}
+                }
+                if w.below(6) == 0 {
+                    let (at, k) = (w.loc(), w.kind());
+                    w.fx.z.select(at, k);
+                }
+                if w.below(9) == 0 {
+                    let (p, from, k) = (w.player(), w.loc(), w.kind());
+                    let hosts = HostSet::from_bits(w.pick.next_u64() & w.pick.next_u64());
+                    let idle = w.below(2) == 0;
+                    let fx = &mut w.fx;
+                    if let Some(r) = fx.z.enter_play(&fx.k, p, k, from, hosts, &mut fx.rng) {
+                        fx.z.set_busy(r, !idle);
+                        w.refs.push(r);
+                    }
+                }
+                let p = w.player();
+                let Some(m) = w.any_move(verb, p) else { continue };
+                let controller = if w.below(8) == 0 { p.other() } else { p };
+                let fx = &mut w.fx;
+                let o = fx.z.apply(&fx.k, p, controller, m, &mut fx.rng);
+                moves += 1;
+                moved += u32::from(o.moved > 0);
+                assert_eq!(
+                    fx.z.census(),
+                    totals,
+                    "seed {seed} step {step}: {m:?} by {p:?}, controlled by {controller:?}"
+                );
+                check_any(&fx.z);
+            }
+        }
+        println!("any verb, any argument: {moves} moves applied, {moved} moved or showed a card");
+        assert!(moves >= 200_000);
+    }
+
+    // --- What the other player can tell ---------------------------------------------------
+
+    /// What P1 can observe of P0's side and the shared zones: P0's hand and discard pile sizes,
+    /// the deck positions P1 has seen (the length included), the open zones, and the top of
+    /// P0's discard pile.
+    #[derive(PartialEq, Debug)]
+    struct Visible {
+        hand: u16,
+        discard: u16,
+        deck: Vec<Option<Slot>>,
+        play: Counts,
+        tavern: Counts,
+        aside: Counts,
+        possessed_trash: Counts,
+        trash: Counts,
+        supply: Counts,
+        top: Option<Slot>,
+        kept: Vec<(Slot, Option<Player>)>,
+    }
+
+    fn visible_to_p1(z: &Zones) -> Visible {
+        let o = &z.own[P0.index()];
+        Visible {
+            hand: o.hand.total(),
+            discard: o.discard.total(),
+            deck: o.deck.cells().iter().map(|c| c.card().filter(|(_, s)| s.by(P1)).map(|(k, _)| k)).collect(),
+            play: z.in_play(P0),
+            tavern: o.tavern,
+            aside: o.aside,
+            possessed_trash: o.possessed_trash,
+            trash: z.trash,
+            supply: z.supply.counts,
+            top: o.discard_top,
+            kept: z.kept_aside.as_slice().iter().map(|a| (a.card, a.owner)).collect(),
+        }
+    }
+
+    /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
+    /// top 3 deck positions.
+    const TWO_WORLD_VERBS: [&str; 26] = [
+        "Draw",
+        "Look",
+        "Reveal",
+        "RevealHand",
+        "RevealTop",
+        "RevealInPlace",
+        "TopToHand",
+        "RevealDiscard",
+        "Gain",
+        "Trash",
+        "Discard",
+        "Topdeck",
+        "RevealTopdeck",
+        "DiscardToDeck",
+        "DiscardToDeckShown",
+        "SetAside",
+        "DiscardFromDeck",
+        "TrashFromDeck",
+        "PlaceKnown",
+        "DiscardMany",
+        "DiscardManyFromTop",
+        "DiscardAside",
+        "ShuffleAsideIntoDeck",
+        "DeckToDiscard",
+        "Shuffle",
+        "Cleanup",
+    ];
+
+    /// Verbs that show the card they move: both worlds must make the same move, and a different
+    /// card tells the worlds apart.
+    const SHOWS_ITS_CARD: [&str; 12] = [
+        "Reveal",
+        "RevealTop",
+        "RevealInPlace",
+        "TopToHand",
+        "Gain",
+        "Trash",
+        "Discard",
+        "RevealTopdeck",
+        "DiscardToDeckShown",
+        "SetAside",
+        "DiscardFromDeck",
+        "TrashFromDeck",
+    ];
+
+    /// One of two games with the same public history and different hidden cards.
+    struct World {
+        fx: Fx,
+        pick: Rng,
+    }
+
+    impl World {
+        fn new(seed: u64, k: KindTable) -> World {
+            let supply = counts(&[(COPPER, 20), (SILVER, 20), (GOLD, 20), (ESTATE, 9), (4, 9), (5, 9)]);
+            let deck = counts(&[(COPPER, 7), (SILVER, 5)]);
+            let z = Zones::new(supply, [deck, deck]).expect("170 cards fit");
+            World { fx: Fx { z, k, rng: Rng::new(seed) }, pick: Rng::new(seed ^ 0x77) }
+        }
+
+        fn one_in(&mut self, at: Loc) -> Option<Slot> {
+            let present: Vec<Slot> = Slot::all().filter(|&k| self.fx.z.count(at, k) > 0).collect();
+            (!present.is_empty()).then(|| present[self.pick.below(present.len() as u32) as usize])
+        }
+
+        /// Selects `want` cards at `at`, at random, if it can.
+        fn select_some(&mut self, at: Loc, want: u16) {
+            for _ in 0..50 {
+                if self.fx.z.selected(P0).total() >= want {
+                    return;
+                }
+                if let Some(k) = self.one_in(at) {
+                    self.fx.z.select(at, k);
+                }
+            }
+        }
+
+        /// A move of `verb` for P0. `lead` is the other world's move when the verb shows its card.
+        fn two_world_move(&mut self, verb: &str, lead: Option<Move>, (n, at, to): (u8, usize, usize)) -> Option<Move> {
+            if let Some(m) = lead {
+                return Some(m);
+            }
+            let hand = Loc::Hand(P0);
+            let deck = self.fx.z.size(Loc::Deck(P0)) as usize;
+            let from_deck = (at % deck.max(1)).min(3) as u8;
+            Some(match verb {
+                "Draw" => Move::Draw,
+                "Look" => Move::Look(n),
+                "Reveal" => Move::Reveal(self.one_in(hand)?),
+                "RevealHand" => Move::RevealHand,
+                "RevealTop" => Move::RevealTop,
+                "RevealInPlace" => Move::RevealInPlace(n),
+                "TopToHand" => Move::TopToHand,
+                "RevealDiscard" => Move::RevealDiscard,
+                "Gain" => Move::Gain(self.one_in(Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][to]),
+                "Trash" => Move::Trash(self.one_in(hand)?, hand),
+                "Discard" => Move::Discard(self.one_in(hand)?, hand),
+                "Topdeck" => Move::Topdeck(self.one_in(hand)?),
+                "RevealTopdeck" => Move::RevealTopdeck(self.one_in(hand)?),
+                "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?),
+                "SetAside" => Move::SetAside(self.one_in(hand)?),
+                "DiscardFromDeck" => Move::DiscardFromDeck(from_deck),
+                "TrashFromDeck" => Move::TrashFromDeck(from_deck),
+                "PlaceKnown" => {
+                    let a = at % 3;
+                    let d = &self.fx.o(P0).deck;
+                    let seen: Vec<Slot> = (0..d.len().saturating_sub(a))
+                        .filter_map(|i| d.cells[i].card())
+                        .filter(|(_, s)| s.by(P0))
+                        .map(|(k, _)| k)
+                        .collect();
+                    let k = *seen.get(self.pick.below(seen.len() as u32) as usize)?;
+                    Move::PlaceKnown(k, a as u8)
+                }
+                "DiscardMany" => {
+                    let total = self.fx.z.size(hand);
+                    if total == 0 {
+                        return None;
+                    }
+                    self.select_some(hand, 1 + u16::from(n) % total.min(4));
+                    Move::DiscardMany(hand)
+                }
+                "DiscardManyFromTop" => {
+                    let known = (0..3).filter(|&i| self.fx.z.known_top(P0, i).is_some()).count() as u16;
+                    if known == 0 {
+                        return None;
+                    }
+                    let window = Loc::DeckTop(P0, 3);
+                    self.select_some(window, 1 + u16::from(n) % known.min(2));
+                    Move::DiscardMany(window)
+                }
+                "DiscardAside" => Move::DiscardAside(u64::MAX),
+                "ShuffleAsideIntoDeck" => Move::ShuffleAsideIntoDeck,
+                "DeckToDiscard" => Move::DeckToDiscard,
+                "Shuffle" => Move::Shuffle,
+                "Cleanup" => Move::Cleanup(HostSet::EMPTY),
+                _ => return None,
+            })
+        }
+    }
+
+    /// Two worlds with the same public history and different hidden cards: P0's decks hold the
+    /// same cards in different orders. After every move, whatever P1 can observe is compared
+    /// (`Visible`, the moved count, a shown card, a revealed hand or pile); once it differs, P1
+    /// can tell the worlds apart and the trial ends. While it is equal, P1's marks on P0's hand
+    /// and discard pile must be equal too, or they carry what P1 did not observe. 20,000 trials of
+    /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
+    #[test]
+    fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
+        const WEIGHTED: [&str; 23] = [
+            "Draw",
+            "Draw",
+            "Look",
+            "Look",
+            "Reveal",
+            "Reveal",
+            "Topdeck",
+            "Topdeck",
+            "DiscardToDeck",
+            "PlaceKnown",
+            "Gain",
+            "Discard",
+            "Trash",
+            "SetAside",
+            "RevealTopdeck",
+            "DiscardMany",
+            "DiscardManyFromTop",
+            "DiscardManyFromTop",
+            "Shuffle",
+            "DeckToDiscard",
+            "ShuffleAsideIntoDeck",
+            "Cleanup",
+            "RevealInPlace",
+        ];
+        let k = kinds();
+        let mut choose = Rng::new(0xbad_c0de);
+        let (mut compared, mut ended, mut long) = (0u32, 0u32, 0u32);
+        let mut per_verb = [0u32; TWO_WORLD_VERBS.len()];
+        for trial in 0..20_000u64 {
+            let (mut a, mut b) = (World::new(trial * 2 + 1, k), World::new(trial * 2 + 1_000_003, k));
+            for w in [&mut a, &mut b] {
+                for _ in 0..5 {
+                    w.fx.apply(P0, Move::Draw);
+                }
+            }
+            let mut steps = 0;
+            for step in 0..40 {
+                let v = if choose.below(10) < 8 {
+                    let name = WEIGHTED[choose.below(WEIGHTED.len() as u32) as usize];
+                    TWO_WORLD_VERBS.iter().position(|&n| n == name).expect("a listed verb")
+                } else {
+                    choose.below(TWO_WORLD_VERBS.len() as u32) as usize
+                };
+                let verb = TWO_WORLD_VERBS[v];
+                let arg = (1 + choose.below(3) as u8, choose.below(1000) as usize, choose.below(3) as usize);
+                let Some(ma) = a.two_world_move(verb, None, arg) else { continue };
+                let shows = SHOWS_ITS_CARD.contains(&verb);
+                let Some(mb) = b.two_world_move(verb, shows.then_some(ma), arg) else {
+                    ended += 1;
+                    break;
+                };
+                let (oa, ob) = (a.fx.apply(P0, ma), b.fx.apply(P0, mb));
+                let (pa, pb) = (a.fx.o(P0), b.fx.o(P0));
+                let told_apart = oa.moved != ob.moved
+                    || (shows && oa.card != ob.card)
+                    || (ma == Move::RevealHand && pa.hand != pb.hand)
+                    || (ma == Move::RevealDiscard && pa.discard != pb.discard)
+                    || visible_to_p1(&a.fx.z) != visible_to_p1(&b.fx.z);
+                if told_apart {
+                    ended += 1;
+                    break;
+                }
+                compared += 1;
+                steps += 1;
+                per_verb[v] += 1;
+                assert_eq!(
+                    (pa.hand_seen, pa.discard_seen),
+                    (pb.hand_seen, pb.discard_seen),
+                    "trial {trial} step {step}: {ma:?} and {mb:?}: P1's marks tell apart two worlds it cannot\n\
+                     hands {:?} and {:?}, discard piles {:?} and {:?}",
+                    pa.hand,
+                    pb.hand,
+                    pa.discard,
+                    pb.discard
+                );
+            }
+            long += u32::from(steps >= 20);
+        }
+        println!(
+            "two worlds: {compared} moves compared, {ended} trials ended by a visible difference, \
+             {long} trials ran 20 or more comparable moves"
+        );
+        for (name, n) in TWO_WORLD_VERBS.iter().zip(per_verb) {
+            println!("  {name}: {n}");
+            assert!(n >= 300, "{name} compared {n} times");
+        }
+        assert!(compared > 20_000, "only {compared} comparable moves");
     }
 }

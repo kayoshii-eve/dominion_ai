@@ -224,6 +224,144 @@ mod tests {
         }
     }
 
+    /// `next_u64` and `Rng::below` against an independent Python implementation of SplitMix64
+    /// (64-bit masking, the steps of Vigna's `splitmix64.c`) and of Lemire's method as published,
+    /// written from the descriptions and not from this file: 5 values from each of 5 seeds, and
+    /// 8 values of `below(n)` from seed 12345 for 9 values of `n`.
+    #[test]
+    fn rng_and_below_match_an_independent_reference() {
+        let seeds: [(u64, [u64; 5]); 5] = [
+            (
+                0,
+                [
+                    16294208416658607535,
+                    7960286522194355700,
+                    487617019471545679,
+                    17909611376780542444,
+                    1961750202426094747,
+                ],
+            ),
+            (
+                1,
+                [
+                    10451216379200822465,
+                    13757245211066428519,
+                    17911839290282890590,
+                    8196980753821780235,
+                    8195237237126968761,
+                ],
+            ),
+            (
+                42,
+                [
+                    13679457532755275413,
+                    2949826092126892291,
+                    5139283748462763858,
+                    6349198060258255764,
+                    701532786141963250,
+                ],
+            ),
+            (
+                1477776061723855037,
+                [
+                    1985237415132408290,
+                    2979275885539914483,
+                    13511426838097143398,
+                    8488337342461049707,
+                    15141737807933549159,
+                ],
+            ),
+            (
+                16045690984503098046,
+                [
+                    972095092378118610,
+                    5268643614968304703,
+                    4787937682015542909,
+                    15477334834514230341,
+                    12885830976614912075,
+                ],
+            ),
+        ];
+        for (seed, values) in seeds {
+            let mut rng = Rng::new(seed);
+            for (i, v) in values.into_iter().enumerate() {
+                assert_eq!(rng.next_u64(), v, "seed {seed} value {i}");
+            }
+        }
+        let below: [(u32, [u32; 8]); 9] = [
+            (1, [0, 0, 0, 0, 0, 0, 0, 0]),
+            (2, [0, 0, 0, 0, 1, 0, 0, 0]),
+            (3, [0, 0, 0, 0, 1, 1, 0, 1]),
+            (7, [0, 1, 0, 1, 3, 2, 0, 3]),
+            (10, [1, 2, 1, 1, 5, 3, 1, 4]),
+            (65536, [8721, 13422, 7834, 11542, 33218, 22087, 8038, 28276]),
+            (4294967295, [571572824, 879680741, 513431484, 756420222, 2177033948, 1447552346, 526787251, 1853100463]),
+            (3221225472, [428679618, 659760556, 385073613, 567315166, 1632775461, 1085664260, 395090439, 1389825348]),
+            (2147483648, [285786412, 439840370, 256715742, 378210111, 1088516974, 723776173, 263393626, 926550232]),
+        ];
+        for (n, values) in below {
+            let mut rng = Rng::new(12345);
+            let got: Vec<u32> = (0..8).map(|_| rng.below(n)).collect();
+            assert_eq!(got, values, "Rng::below({n}) from seed 12345");
+        }
+    }
+
+    /// The seed whose first `next_u64` is `x`. SplitMix64's output step is a bijection: each
+    /// xor-shift is undone by repeating it, each odd multiplier by its inverse modulo 2^64
+    /// (Newton's iteration), and the seed is the state before the first increment.
+    fn seed_whose_first_value_is(x: u64) -> u64 {
+        let unshift = |y: u64, k: u32| (0..64 / k + 1).fold(y, |z, _| y ^ (z >> k));
+        let inverse = |c: u64| (0..6).fold(c, |i: u64, _| i.wrapping_mul(2u64.wrapping_sub(c.wrapping_mul(i))));
+        let mut z = unshift(x, 31).wrapping_mul(inverse(0x94d0_49bb_1331_11eb));
+        z = unshift(z, 27).wrapping_mul(inverse(0xbf58_476d_1ce4_e5b9));
+        unshift(z, 30).wrapping_sub(0x9e37_79b9_7f4a_7c15)
+    }
+
+    /// The rejection edges of `Rng::below`, through the public method: a seed is built so that
+    /// the first value is the chosen input, whose product with `n` has a low half at 0, below,
+    /// at, and above the threshold `2^64 mod n`, at `n - 1` or `n`. Each case gives the result
+    /// and the number of values read, from the independent Python implementation; a rejected
+    /// first value makes the result come from the seed's second value.
+    #[test]
+    fn below_rejects_exactly_the_inputs_lemire_s_method_rejects() {
+        // (n, first value, result, values read). Low half of the product, then the threshold.
+        const CASES: [(u32, u64, u32, usize); 22] = [
+            (3, 0, 2, 2),                                      // 0, 1
+            (3, 12297829382473034411, 2, 1),                   // 1, 1
+            (3, 6148914691236517206, 1, 1),                    // 2, 1
+            (3, 1, 0, 1),                                      // 3, 1
+            (7, 0, 6, 2),                                      // 0, 2
+            (7, 7905747460161236407, 1, 2),                    // 1, 2
+            (7, 15811494920322472814, 6, 1),                   // 2, 2
+            (7, 5270498306774157605, 2, 1),                    // 3, 2
+            (7, 10540996613548315210, 4, 1),                   // 6, 2
+            (7, 1, 0, 1),                                      // 7, 2
+            (4294967295, 0, 3793791032, 2),                    // 0, 1
+            (4294967295, 18446744069414584319, 4294967294, 1), // 1, 1
+            (4294967295, 18446744065119617022, 4294967293, 1), // 2, 1
+            (4294967295, 4294967298, 1, 1),                    // n - 1, 1
+            (4294967295, 1, 0, 1),                             // n, 1
+            (3221225472, 0, 2845343275, 2),                    // 0, 2^30
+            (3221225472, 12297829382473034411, 2147483648, 1), // 2^30, 2^30
+            (3221225472, 1, 0, 1),                             // n, 2^30
+            (2147483648, 0, 0, 1),                             // 0, 0
+            (2147483648, 1, 0, 1),                             // n, 0
+            (1, 0, 0, 1),                                      // 0, 0
+            (1, 1, 0, 1),                                      // 1, 0
+        ];
+        for (n, x, result, read) in CASES {
+            let seed = seed_whose_first_value_is(x);
+            assert_eq!(Rng::new(seed).next_u64(), x, "seed {seed} starts with {x}");
+            let mut rng = Rng::new(seed);
+            assert_eq!(rng.below(n), result, "n {n}, first value {x}");
+            let mut after = Rng::new(seed);
+            for _ in 0..read {
+                after.next_u64();
+            }
+            assert_eq!(rng, after, "n {n}, first value {x}: {read} values read");
+        }
+    }
+
     #[test]
     fn same_seed_same_sequence() {
         let (mut a, mut b, mut c) = (Rng::new(7), Rng::new(7), Rng::new(8));
@@ -314,6 +452,19 @@ mod tests {
         }
         assert_eq!(nth_bit(0b1010_0100, 0), 2);
         assert_eq!(nth_bit(0b1010_0100, 2), 7);
+    }
+
+    /// Boon and Hex draws stay inside the set for every non-empty subset of the 12 indices,
+    /// 4 draws each.
+    #[test]
+    fn fate_on_every_subset_of_twelve_stays_inside_the_set() {
+        let mut rng = Rng::new(9);
+        for set in 1u16..1 << 12 {
+            for _ in 0..4 {
+                let i = rng.fate(FateDeck::Hexes, set);
+                assert!(set >> i & 1 == 1, "set {set:#014b} gave {i}");
+            }
+        }
     }
 
     fn table() -> KindTable {

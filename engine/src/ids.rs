@@ -26,9 +26,7 @@ impl CardId {
     /// Parses an English card name, the `id` field of `data/cards`. A retired number is not a
     /// card any more, so its name does not parse.
     pub fn by_name(name: &str) -> Option<CardId> {
-        let i = INFO.iter().position(|info| info.name == name && info.class != Class::Retired)?;
-        // INFO has CARD_COUNT entries, and CARD_COUNT fits a u16 (the action space is 792).
-        u16::try_from(i).ok().map(CardId)
+        number_in(&INFO, name)
     }
 
     pub const fn index(self) -> u16 {
@@ -159,6 +157,14 @@ pub(crate) struct Info {
     pub(crate) cost: Option<Cost>,
 }
 
+/// The number of the line of `table` named `name`, skipping retired numbers: a card that comes
+/// back after its number was retired has a new number.
+fn number_in(table: &[Info], name: &str) -> Option<CardId> {
+    let i = table.iter().position(|info| info.name == name && info.class != Class::Retired)?;
+    // INFO has CARD_COUNT entries, and CARD_COUNT fits a u16 (the action space is 792).
+    u16::try_from(i).ok().map(CardId)
+}
+
 pub(crate) fn info(id: CardId) -> &'static Info {
     // In range: a `CardId` comes from the generated `id` constants and tables, or from
     // `Choice::from_index`, which checks `CARD_COUNT`; card code cannot build one.
@@ -228,3 +234,67 @@ impl StateCard {
 }
 
 include!(concat!(env!("OUT_DIR"), "/card_table.rs"));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::KindTable;
+
+    fn cost(coins: u8, potion: bool, debt: u8) -> Cost {
+        Cost { coins, potion, debt }
+    }
+
+    /// "Up to" holds when every component is at most the other's (Dominion-Alchemy-Rules p.2;
+    /// Debt by the same reading, Q-0008). Each component in each direction.
+    #[test]
+    fn a_cost_is_up_to_another_when_each_component_is() {
+        let cases = [
+            (cost(3, false, 0), cost(4, false, 0), true, "fewer coins"),
+            (cost(4, false, 0), cost(3, false, 0), false, "more coins"),
+            (cost(4, false, 0), cost(4, false, 0), true, "equal"),
+            (cost(2, true, 0), cost(5, false, 0), false, "a Potion is never up to no Potion"),
+            (cost(2, false, 0), cost(2, true, 0), true, "no Potion is up to a Potion"),
+            (cost(2, true, 0), cost(2, true, 0), true, "a Potion and a Potion"),
+            (cost(3, true, 0), cost(2, true, 0), false, "more coins with a Potion each"),
+            (cost(0, false, 4), cost(0, false, 8), true, "less Debt"),
+            (cost(0, false, 8), cost(0, false, 4), false, "more Debt"),
+            (cost(4, false, 0), cost(4, false, 2), true, "no Debt is up to Debt"),
+            (cost(4, false, 2), cost(4, false, 0), false, "Debt is not up to no Debt"),
+        ];
+        for (a, b, le, why) in cases {
+            assert_eq!(a.le(b), le, "{a:?} up to {b:?}: {why}");
+            assert_eq!(a.lt(b), le && a != b, "{a:?} less than {b:?}: {why}");
+        }
+        assert_eq!(cost(3, false, 0).plus(2), cost(5, false, 0));
+        assert_eq!(cost(254, true, 1).plus(9), cost(255, true, 1), "coins stop at 255");
+    }
+
+    /// Lookup by name: every card in the table round-trips, names are exact, and a retired
+    /// number does not answer, even when a card of the same name came back under a new one.
+    #[test]
+    fn a_name_finds_its_number_and_never_a_retired_one() {
+        for (i, entry) in INFO.iter().enumerate() {
+            if entry.class != Class::Retired {
+                assert_eq!(CardId::by_name(entry.name).map(CardId::index), Some(i as u16), "{}", entry.name);
+            }
+        }
+        assert_eq!(CardId::by_name("Copper"), Some(id::COPPER));
+        assert_eq!(CardId::by_name("copper"), None, "exact case");
+        assert_eq!(CardId::by_name("No Such Card"), None);
+        let line = |name: &'static str, class: Class| Info { name, class, types: Types(0), cost: None };
+        let table = [line("Old", Class::Retired), line("Kept", Class::Kingdom), line("Old", Class::Kingdom)];
+        assert_eq!(number_in(&table, "Old"), Some(CardId(2)), "the new number, not the retired one");
+        assert_eq!(number_in(&table, "Kept"), Some(CardId(1)));
+        assert_eq!(number_in(&table[..1], "Old"), None, "only a retired number");
+    }
+
+    /// The kind table holds up to `MAX_KINDS` kinds and refuses more, and refuses none.
+    #[test]
+    fn the_kind_table_refuses_more_kinds_than_the_limit() {
+        assert!(KindTable::new(&[id::COPPER; MAX_KINDS]).is_some(), "{MAX_KINDS} kinds");
+        assert!(KindTable::new(&[id::COPPER; MAX_KINDS + 1]).is_none(), "{} kinds", MAX_KINDS + 1);
+        assert!(KindTable::new(&[]).is_none(), "no kind");
+        let t = KindTable::new(&[id::COPPER, id::GOLD]).expect("two kinds");
+        assert_eq!(Slot::all().take(2).map(|s| t.id_of(s)).collect::<Vec<_>>(), [id::COPPER, id::GOLD]);
+    }
+}
