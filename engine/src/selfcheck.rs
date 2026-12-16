@@ -18,12 +18,44 @@ use crate::state::{Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
-/// The kingdom cards the run loop runs: the 26 of the base set (Dominion2nd p.2). A self-check
-/// kingdom is ten of them, as the rulebook asks (p.3).
-pub const KINGDOM_CARDS: [&str; 26] = [
+/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
+/// the games it played before the probe cards ran, seed for seed.
+pub const BASE_SET: [&str; 26] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
+    "Cellar",
+    "Chapel",
+    "Council Room",
+    "Festival",
+    "Gardens",
+    "Harbinger",
+    "Laboratory",
+    "Library",
+    "Market",
+    "Merchant",
+    "Militia",
+    "Mine",
+    "Moat",
+    "Moneylender",
+    "Poacher",
+    "Remodel",
+    "Sentry",
+    "Smithy",
+    "Throne Room",
+    "Vassal",
+    "Village",
+    "Witch",
+    "Workshop",
+];
+
+/// The kingdom cards the run loop runs: the base set, Caravan (Seaside2nd p.4). A self-check
+/// kingdom is ten of them, as the rulebook asks (Dominion2nd p.3).
+pub const KINGDOM_CARDS: [&str; 27] = [
+    "Artisan",
+    "Bandit",
+    "Bureaucrat",
+    "Caravan",
     "Cellar",
     "Chapel",
     "Council Room",
@@ -68,6 +100,8 @@ pub struct Config {
     pub agent: Agent,
     /// Turns after which a game is stopped and counted as capped.
     pub turn_cap: u16,
+    /// The kingdom cards the games' kingdoms are drawn from: `KINGDOM_CARDS`, or `BASE_SET`.
+    pub pool: &'static [&'static str],
 }
 
 /// Highest values over all games, beside the bounds setup derived for them.
@@ -152,12 +186,19 @@ impl fmt::Display for Report {
 
 /// Ten of `KINGDOM_CARDS`, each set of ten equally likely.
 pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
-    let mut names = KINGDOM_CARDS;
-    for i in 0..KINGDOM_SIZE {
+    random_kingdom_of(rng, &KINGDOM_CARDS)
+}
+
+/// Ten of `pool`, each set of ten equally likely; the whole pool when it holds fewer. Over
+/// `BASE_SET` it draws the kingdoms it drew before the probe cards ran, seed for seed.
+pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
+    let mut names = pool.to_vec();
+    let n = KINGDOM_SIZE.min(names.len());
+    for i in 0..n {
         let j = i + rng.below((names.len() - i) as u32) as usize;
         names.swap(i, j);
     }
-    Kingdom::from_names(&names[..KINGDOM_SIZE], &[]).expect("the cards the run loop runs")
+    Kingdom::from_names(&names[..n], &[]).expect("the cards the run loop runs")
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -431,7 +472,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
-    let kingdom = random_kingdom(&mut agent);
+    let kingdom = random_kingdom_of(&mut agent, cfg.pool);
     let rules = Rules { auto_single: g % 2 == 0 };
     let bounds = (kingdom.stack_bound(), kingdom.pending_bound(), kingdom.pinned_bound());
     let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
@@ -604,7 +645,7 @@ fn replay_check_with(cfg: &Config, fault: Fault) -> ReplayReport {
         r.games += 1;
         let (chance_seed, agent_seed) = seeds(cfg.seed, g);
         let mut agent = Rng::new(agent_seed);
-        let kingdom = random_kingdom(&mut agent);
+        let kingdom = random_kingdom_of(&mut agent, cfg.pool);
         let rules = Rules { auto_single: g % 2 == 0 };
         let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
         let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
@@ -688,7 +729,7 @@ mod tests {
     #[test]
     fn selfcheck_runs_clean_for_both_agents() {
         for agent in [Agent::Uniform, Agent::Greedy] {
-            let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400 });
+            let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400, pool: &KINGDOM_CARDS });
             println!("{r}");
             assert_eq!(r.failures(), 0, "{r}");
             let m = r.maxima;
@@ -706,7 +747,7 @@ mod tests {
             Some((Failure::Invariant, "planted failure".to_string()))
         }
         let r = run_with(
-            &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 },
+            &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS },
             Checks { step: fails, ..CHECKS },
         );
         assert_eq!((r.steps, r.invariant_failures), (0, 3), "{r}");
@@ -715,14 +756,15 @@ mod tests {
     /// A game still going at the turn cap is stopped and counted as capped, not as a failure.
     #[test]
     fn run_counts_the_games_stopped_at_the_turn_cap() {
-        let r = run(&Config { games: 4, seed: 5, agent: Agent::Greedy, turn_cap: 2 });
+        let r = run(&Config { games: 4, seed: 5, agent: Agent::Greedy, turn_cap: 2, pool: &KINGDOM_CARDS });
         assert_eq!((r.capped, r.failures()), (4, 0), "{r}");
         assert!(r.turns <= 4 * 3, "{r}");
     }
 
     #[test]
     fn replays_end_equal_and_copies_are_independent() {
-        let r = replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400 });
+        let r =
+            replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS });
         println!("{r}");
         assert_eq!((r.replays_equal, r.copies_independent), (r.games, r.games), "{r}");
     }
@@ -847,7 +889,7 @@ mod tests {
     /// `first_failure` (the second review of pull request 16, S3).
     #[test]
     fn run_reports_each_check_that_fails() {
-        let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 };
+        let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
         let r = run_with(&cfg, Checks { step: census_fails_after_the_first_turn, ..CHECKS });
         assert_eq!((r.census_failures, r.invariant_failures, r.failures()), (3, 0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted census")), "{r}");
@@ -864,7 +906,7 @@ mod tests {
     /// from the original's (the second review of pull request 16, S4).
     #[test]
     fn replay_check_reports_an_unequal_replay_and_an_unequal_step() {
-        let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400 };
+        let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
         let r = replay_check_with(&cfg, Fault::Replay);
         assert_eq!((r.replays_equal, r.copies_independent), (0, 6), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("replay ended in another state")), "{r}");
@@ -894,7 +936,7 @@ pub(crate) mod kit {
     pub(crate) use crate::decision::{Asker, Choice, Illegal};
     pub(crate) use crate::ids::{id, CardId, Player, Slot};
     pub(crate) use crate::state::Rules;
-    pub(crate) use crate::turn::Phase;
+    pub(crate) use crate::turn::{Phase, TurnKind};
     pub(crate) use crate::zones::Loc;
 
     use super::Capped;
@@ -1106,6 +1148,30 @@ pub(crate) mod kit {
 
         pub(crate) fn top_of_discard(&self, p: Player) -> Option<CardId> {
             self.s.zones.discard_top(p).map(|k| self.s.id(k))
+        }
+
+        /// Who chooses now: the decision's actor, the controller in a possessed turn.
+        pub(crate) fn actor(&self) -> Option<Player> {
+            self.s.decision().map(|d| d.actor)
+        }
+
+        /// The turn in progress: its player, its kind, and its number.
+        pub(crate) fn turn(&self) -> (Player, TurnKind, u16) {
+            (self.s.turn.player, self.s.turn.kind, self.s.turn.number)
+        }
+
+        /// Answers Stop, or the first legal choice where Stop is not offered, until a later turn
+        /// than this one is in progress, and returns at its first decision.
+        pub(crate) fn next_turn(&mut self) {
+            let from = self.s.turn.number;
+            for _ in 0..STEP_CAP {
+                if self.s.turn.number > from || self.s.decision().is_none() {
+                    return;
+                }
+                let legal = self.legal();
+                self.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            }
+            panic!("no turn after turn {from} within {STEP_CAP} steps");
         }
 
         /// The turn has left its Action phase: the decision is the Treasure or the Buy one.

@@ -15,7 +15,7 @@ use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
 use crate::ids::{id, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
-use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
+use crate::selfcheck::{choose, random_kingdom_of, Agent, Capped};
 use crate::state::{Rules, State, Whose};
 use crate::turn::{EngineFrame, Phase, Step};
 use crate::zones::{Cell, Counts, Loc, DECK_CAP};
@@ -29,6 +29,8 @@ pub struct Config {
     pub turn_cap: u16,
     /// Determinized playouts started from each game, at decisions drawn at random.
     pub playouts: u64,
+    /// The kingdom cards the games' kingdoms are drawn from.
+    pub pool: &'static [&'static str],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -313,7 +315,7 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report, checks: Checks) -> Result<(), 
     let (chance_seed, agent_seed, det_seed) = seeds(cfg.seed, g);
     let mut agent = Rng::new(agent_seed);
     let mut det = Rng::new(det_seed);
-    let kingdom = random_kingdom(&mut agent);
+    let kingdom = random_kingdom_of(&mut agent, cfg.pool);
     let rules = Rules { auto_single: g % 2 == 0 };
     let mut chance = Capped::new(chance_seed, cap(cfg.turn_cap));
     let mut events = Vec::new();
@@ -1034,12 +1036,12 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
 /// `pairs` pairs of games stepped from their setup. Each pair has one kingdom, one rule set and
 /// one viewer; the other player's deck cards come from each world's own stream (`WorldChance`),
 /// so the worlds differ in the other player's hidden cards from the first draw.
-pub fn two_worlds(pairs: u64, seed: u64) -> TwoWorlds {
+pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "two_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         r.pairs += 1;
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let kingdom = random_kingdom(&mut agent);
+        let kingdom = random_kingdom_of(&mut agent, pool);
         let rules = Rules { auto_single: i % 4 == 3 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 3 == 0 { Agent::Uniform } else { Agent::Greedy };
@@ -1057,11 +1059,11 @@ pub fn two_worlds(pairs: u64, seed: u64) -> TwoWorlds {
 /// from, and steps the two samples as `two_worlds` does. The samples start mid-game with the
 /// other player's hidden cards, their unseen deck positions and the viewer's own unseen
 /// positions dealt apart, which a pair stepped from its setup reaches only by its own draws.
-pub fn sampled_worlds(pairs: u64, seed: u64) -> TwoWorlds {
+pub fn sampled_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "sampled_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5a3b_1ed0);
-        let kingdom = random_kingdom(&mut agent);
+        let kingdom = random_kingdom_of(&mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
@@ -1148,11 +1150,11 @@ fn dealt_again_but_the_hand(s: &State, viewer: Player, rng: &mut Rng) -> State {
 /// worlds then play that turn alike for as long as the other player plays from the shared hand,
 /// which worlds whose hands differ rarely do, so the other player's plays reach the comparison.
 /// The checks are those of `two_worlds`.
-pub fn hand_worlds(pairs: u64, seed: u64) -> TwoWorlds {
+pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "hand_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x4a1d_0b5e);
-        let kingdom = random_kingdom(&mut agent);
+        let kingdom = random_kingdom_of(&mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
@@ -1207,7 +1209,7 @@ mod tests {
     /// suggestion 2). `cargo test --release -- --nocapture two_worlds` prints the report.
     #[test]
     fn two_worlds_the_viewer_cannot_tell_apart_observe_the_same() {
-        let r = two_worlds(1_200, 0x2_0bd5);
+        let r = two_worlds(1_200, 0x2_0bd5, &KINGDOM_CARDS);
         println!("{r}");
         assert_eq!(r.first_failure, None, "{r}");
         assert!(r.pairs >= 1_000 && r.compared >= 100_000, "{r}");
@@ -1240,7 +1242,7 @@ mod tests {
     /// more pairs.
     #[test]
     fn two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart() {
-        let r = sampled_worlds(PAIRS, 0x5_a3b1);
+        let r = sampled_worlds(PAIRS, 0x5_a3b1, &KINGDOM_CARDS);
         println!("{r}");
         assert!(r.clean(), "{r}");
         assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= COMPARED, "{r}");
@@ -1252,7 +1254,7 @@ mod tests {
     /// with the other player's plays compared.
     #[test]
     fn two_worlds_sharing_the_other_player_s_hand_observe_the_same_until_told_apart() {
-        let r = hand_worlds(PAIRS, 0x4a_1d);
+        let r = hand_worlds(PAIRS, 0x4a_1d, &KINGDOM_CARDS);
         println!("{r}");
         assert!(r.clean(), "{r}");
         assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= 30_000, "{r}");
@@ -1267,7 +1269,7 @@ mod tests {
     #[test]
     fn obscheck_runs_clean_for_both_agents() {
         for agent in [Agent::Uniform, Agent::Greedy] {
-            let r = run(&Config { games: 12, seed: 3, agent, turn_cap: 400, playouts: 2 });
+            let r = run(&Config { games: 12, seed: 3, agent, turn_cap: 400, playouts: 2, pool: &KINGDOM_CARDS });
             println!("{r}");
             assert_eq!((r.failures, r.panics), (0, 0), "{r}");
             assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
@@ -1301,7 +1303,7 @@ mod tests {
     /// the example's verdict (`Report::failed`) is a failure for each.
     #[test]
     fn run_reports_each_check_that_fails() {
-        let cfg = Config { games: 3, seed: 7, agent: Agent::Uniform, turn_cap: 400, playouts: 1 };
+        let cfg = Config { games: 3, seed: 7, agent: Agent::Uniform, turn_cap: 400, playouts: 1, pool: &KINGDOM_CARDS };
         let plants = [
             (Checks { round_trip: planted_round_trip, ..CHECKS }, "planted round trip"),
             (Checks { start: planted_start, ..CHECKS }, "playout start: planted start"),
@@ -1358,7 +1360,9 @@ mod tests {
     /// `counter_differing` names each public counter on its own (suggestion 4).
     #[test]
     fn each_public_counter_is_named_when_it_alone_differs() {
-        let s = random_kingdom(&mut Rng::new(1)).start(Rules::default(), &mut Rng::new(2)).expect("setup");
+        let s = crate::selfcheck::random_kingdom(&mut Rng::new(1))
+            .start(Rules::default(), &mut Rng::new(2))
+            .expect("setup");
         let changes: [(&str, fn(&mut State)); 7] = [
             ("turn", |t| t.turn.coins += 1),
             ("extra", |t| t.extra.dropped += 1),
@@ -1380,7 +1384,9 @@ mod tests {
     /// place too many in the other player's hand (suggestion 5).
     #[test]
     fn the_identity_check_fails_on_one_card_or_place_off() {
-        let s = random_kingdom(&mut Rng::new(3)).start(Rules::default(), &mut Rng::new(4)).expect("setup");
+        let s = crate::selfcheck::random_kingdom(&mut Rng::new(3))
+            .start(Rules::default(), &mut Rng::new(4))
+            .expect("setup");
         let (obs, totals) = (s.observe(Player::P0), s.zones.census());
         assert_eq!(accounts_for_every_card(&s, &obs, &totals), Ok(()));
         let k = s.kinds.slots().next().expect("a kind");
@@ -1443,7 +1449,9 @@ mod tests {
     #[test]
     fn a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip() {
         use crate::turn::{About, GainTo, Outcome, Source, When, Window};
-        let s = random_kingdom(&mut Rng::new(5)).start(Rules::default(), &mut Rng::new(6)).expect("setup");
+        let s = crate::selfcheck::random_kingdom(&mut Rng::new(5))
+            .start(Rules::default(), &mut Rng::new(6))
+            .expect("setup");
         let (k, p) = (s.kinds.slots().next().expect("a kind"), Player::P1);
         let window = |when: When, about: About| {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
