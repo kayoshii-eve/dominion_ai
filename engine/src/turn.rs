@@ -310,6 +310,11 @@ pub(crate) enum Step {
     RevealDiscard {
         player: Player,
     },
+    /// The player looks through their discard pile: seen by the player, and by whoever controls
+    /// the player's turn.
+    LookDiscard {
+        player: Player,
+    },
     Gain {
         player: Player,
         card: Slot,
@@ -1373,6 +1378,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::Reveal { player, card } => apply(s, player, Move::Reveal(card), chance),
         Step::RevealHand { player } => apply(s, player, Move::RevealHand, chance),
         Step::RevealDiscard { player } => apply(s, player, Move::RevealDiscard, chance),
+        Step::LookDiscard { player } => apply(s, player, Move::LookDiscard, chance),
         Step::Gain { player, card, to } => {
             // F7: a possessed player's gains go to the possessor's discard pile, wherever they
             // were headed (Dominion-Alchemy-Rules p.5).
@@ -2222,5 +2228,83 @@ mod rules {
             g.step(choice);
         }
         assert_eq!(seen, [Phase::Action, Phase::Action, Phase::Treasure, Phase::Buy]);
+    }
+
+    /// Turn-structure A1 with extra turns. A possessed or Outpost turn is a turn: when one
+    /// returns no decision, the first decision of the next turn is returned even with one legal
+    /// choice, to that turn's actor. P0 plays two Possessions; P1's first possessed turn has no
+    /// card and returns nothing; the first decision of the second possessed turn comes back to
+    /// P0, its controller, with Stop alone. Every `step` returns within two turns.
+    #[test]
+    fn a_turn_after_a_possessed_turn_that_returned_nothing_returns_its_first_decision() {
+        let mut g = Game::new(&["Possession", "Village"], Rules::default());
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        for p in [P0, P1] {
+            g.hand(p, &[]);
+            while g.s.size(Loc::Deck(p)) > 0 {
+                g.mv(p, Move::TrashFromDeck(0));
+            }
+        }
+        g.hand(P0, &[(id::VILLAGE, 1), (id::POSSESSION, 2)]);
+        g.action_phase();
+        g.step(g.card(id::VILLAGE));
+        g.step(g.card(id::POSSESSION));
+        g.step(g.card(id::POSSESSION));
+        let d = g.s.decision().expect("returned");
+        assert_eq!((g.s.turn.number, g.s.turn.kind, d.actor, d.subject), (3, TurnKind::Possessed, P0, P1));
+        assert_eq!(g.s.legal().as_slice(), [Choice::Stop], "one legal choice, returned: turn 2 returned nothing");
+        g.step(Choice::Stop);
+        assert!(g.s.turn.number <= 5, "within two turns");
+    }
+
+    /// The same with an Outpost turn: P0's Outpost turn holds no card and returns nothing; P1's
+    /// turn after it returns its first decision with one legal choice.
+    #[test]
+    fn a_turn_after_an_outpost_turn_that_returned_nothing_returns_its_first_decision() {
+        let mut g = Game::new(&["Outpost", "Village"], Rules::default());
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        for p in [P0, P1] {
+            g.hand(p, &[]);
+            while g.s.size(Loc::Deck(p)) > 0 {
+                g.mv(p, Move::TrashFromDeck(0));
+            }
+        }
+        g.hand(P0, &[(id::OUTPOST, 1)]);
+        g.action_phase();
+        g.step(g.card(id::OUTPOST));
+        let d = g.s.decision().expect("returned");
+        assert_eq!((g.s.turn.number, d.actor), (3, P1), "the Outpost turn, turn 2, returned nothing");
+        assert_eq!(g.s.legal().as_slice(), [Choice::Stop]);
+    }
+
+    /// Dominion-Alchemy-Rules p.5: victory tokens the possessed player would get go to the
+    /// possessor; outside a possessed turn they stay with the player. No card the engine runs
+    /// gives tokens, so the step runs on its own.
+    #[test]
+    fn victory_tokens_of_a_possessed_turn_go_to_the_possessor() {
+        let mut g = Game::new(&["Possession"], Rules::default());
+        let token = Step::Counter(Counter::VpTokens(P1, 2));
+        run_step(token, &mut g.s, &mut Steps::new(), &mut g.rng);
+        assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (0, 2), "P0's turn: P1 keeps them");
+        g.s.turn.kind = TurnKind::Possessed;
+        (g.s.turn.player, g.s.turn.controller) = (P1, P0);
+        run_step(token, &mut g.s, &mut Steps::new(), &mut g.rng);
+        assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (2, 2), "P1 possessed by P0: P0 gets them");
+    }
+
+    /// `listens` with a real listener: a pending Caravan effect waits for the start of its
+    /// owner's turn, so that timing listens and the bulk-move timings do not; without it nothing
+    /// listens at the start of a turn.
+    #[test]
+    fn a_waiting_caravan_listens_at_the_start_of_a_turn_only() {
+        let mut g = Game::new(&["Caravan"], Rules::default());
+        assert!(!listens(&g.s, When::StartOfTurn));
+        g.hand(P0, &[(id::CARAVAN, 1)]);
+        g.action_phase();
+        g.step(g.card(id::CARAVAN));
+        assert!(listens(&g.s, When::StartOfTurn));
+        assert!(!listens(&g.s, When::Discard) && !listens(&g.s, When::Trash));
     }
 }

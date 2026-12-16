@@ -482,6 +482,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::RevealDiscard { player: p })
     }
 
+    /// `p` looks through `p`'s discard pile (Harbinger): known to `p`, and in a possessed turn to
+    /// the possessor, who chooses from it (Dominion-Alchemy-Rules p.5).
+    pub(crate) fn look_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::LookDiscard { player: p })
+    }
+
     pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
         self.step(Step::Gain { player: p, card, to })
     }

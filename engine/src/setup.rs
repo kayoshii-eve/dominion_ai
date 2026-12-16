@@ -102,7 +102,7 @@ impl Runs {
 /// it needs (Dominion-Alchemy-Rules p.2, p.5). A kingdom that needs any other card is refused at
 /// setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached.
 /// Those units add their cards here.
-const RUNS: [Runs; 35] = [
+const RUNS: [Runs; 37] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -110,6 +110,7 @@ const RUNS: [Runs; 35] = [
     row(id::DUCHY, 0, 0, 0),
     row(id::PROVINCE, 0, 0, 0),
     row(id::CURSE, 0, 0, 0),
+    row(id::POTION, 1, 0, 0),
     // Answer: the gain, then its window under the put-back ask; then the topdeck.
     row(id::ARTISAN, 2, 2, 0),
     // Victim: reveal (with a shuffle window and itself again) over the ask and the discard: 4.
@@ -125,7 +126,8 @@ const RUNS: [Runs; 35] = [
     row(id::COUNCIL_ROOM, 3, 0, 0),
     row(id::FESTIVAL, 3, 0, 0),
     row(id::GARDENS, 0, 0, 0),
-    row(id::HARBINGER, 3, 1, 0),
+    // The draw, the Action, the look through the discard pile, the ask.
+    row(id::HARBINGER, 4, 1, 0),
     row(id::LABORATORY, 2, 0, 0),
     // `Next`: the draw (a shuffle window and itself again) over `Drew`: 3.
     row(id::LIBRARY, 1, 3, 0),
@@ -142,6 +144,8 @@ const RUNS: [Runs; 35] = [
     // in play until its owner's next turn starts.
     row(id::OUTPOST, 3, 0, 0).pins(1).holds(),
     row(id::POACHER, 4, 1, 0),
+    // The extra turn of the other player.
+    row(id::POSSESSION, 1, 0, 0),
     row(id::REMODEL, 1, 2, 0),
     // Answer: a trash or discard from the deck, its window under the next ask: 2.
     row(id::SENTRY, 4, 2, 0),
@@ -171,6 +175,10 @@ const BASE: [(CardId, u8); 7] = [
     (id::PROVINCE, 8),
     (id::CURSE, 10),
 ];
+
+/// The Potion pile joins the Supply when a kingdom card has a Potion in its cost, with all 16
+/// Potions whatever the number of players (Dominion-Alchemy-Rules p.2).
+const POTIONS: (CardId, u8) = (id::POTION, 16);
 
 /// Each player's starting deck: 7 Coppers and 3 Estates (Dominion2nd p.3). The Estates do not
 /// come out of the Estate pile, which keeps its 8.
@@ -274,9 +282,14 @@ impl Kingdom {
         Ok(())
     }
 
-    /// The kinds of this game in slot order: the base cards, then the kingdom piles as given.
+    /// The kinds of this game in slot order: the base cards, the Potion pile when a kingdom pile
+    /// costs a Potion, then the kingdom piles as given. A kingdom without one has the slots it
+    /// had before Potion ran.
     fn kinds(&self) -> Vec<CardId> {
-        BASE.iter().map(|&(c, _)| c).chain(self.piles.as_slice().iter().copied()).collect()
+        let piles = self.piles.as_slice();
+        let potion = piles.iter().any(|&c| info(c).cost.is_some_and(|cost| cost.potion));
+        let base = BASE.iter().chain(potion.then_some(&POTIONS)).map(|&(c, _)| c);
+        base.chain(piles.iter().copied()).collect()
     }
 
     /// The first state. Nothing is shuffled: a starting deck is an unknown multiset, and the
@@ -310,7 +323,7 @@ impl Kingdom {
         let mut deck = Counts::default();
         for s in kinds.slots() {
             let c = kinds.id_of(s);
-            let size = BASE.iter().find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
+            let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
             supply = supply.with(s, size);
             if c == id::COPPER {
                 deck = deck.with(s, STARTING_COPPER);
@@ -558,8 +571,8 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        assert_eq!(accepted.len(), 28, "the whole base set, Caravan and Outpost");
-        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Possession", "Werewolf"] {
+        assert_eq!(accepted.len(), 29, "the whole base set, Caravan, Outpost and Possession");
+        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -587,13 +600,18 @@ mod tests {
     }
 
     /// The `plan` column of `RUNS`, which the stack bound reads, is the number of frames each
-    /// kind's `PLAY` hook writes: each hook runs on a card put into play, and its frames are
-    /// counted.
+    /// kind's `PLAY` hook writes, and the `holds` column whether it registers an entry that only
+    /// keeps the card in play: each hook runs on a card put into play, and its frames and
+    /// entries are counted. Potion runs in a kingdom with Possession, which brings its pile.
     #[test]
     fn each_hook_writes_the_frames_setup_counts() {
         for r in &RUNS {
-            let pile = [r.card.name()];
-            let mut s = start(if info(r.card).class == Class::Kingdom { &pile } else { &[] }, 5);
+            let pile = match info(r.card).class {
+                Class::Kingdom => vec![r.card.name()],
+                _ if r.card == id::POTION => vec!["Possession"],
+                _ => vec![],
+            };
+            let mut s = start(&pile, 5);
             let k = slot(&s, r.card);
             let mut rng = Rng::new(9);
             s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
@@ -602,6 +620,7 @@ mod tests {
             let me = Me::new(P0, host, This::InPlay(host), k);
             s.behavior_of(k, Whose::Player(P0)).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
+            assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
         }
     }
 
@@ -750,7 +769,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 25, "every Action the engine runs but the two card players");
+        assert_eq!(lines.len(), 26, "every Action the engine runs but the two card players");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

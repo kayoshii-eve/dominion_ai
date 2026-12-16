@@ -1,6 +1,8 @@
-//! One card and one more Action; then the player may move any card from the discard pile to
-//! the top of the deck (Dominion2nd p.12). The moved card is shown to the owner only, and a new
-//! top of the discard pile is drawn whichever card moved (assumption, Q-0004).
+//! One card and one more Action; then the player looks through the discard pile and may move any
+//! card from it to the top of the deck (Dominion2nd p.12). The moved card is shown to the owner
+//! only, and a new top of the discard pile is drawn whichever card moved (assumption, Q-0004).
+//! The look is a step: in a possessed turn the possessor sees the pile it chooses from
+//! (Dominion-Alchemy-Rules p.5).
 
 use crate::card::prelude::*;
 
@@ -15,6 +17,7 @@ fn play(h: Hook<'_, Harbinger>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 1);
     p.add_actions(1);
+    p.look_discard(me.owner());
     p.ask(FromDiscard { owner: me.owner() });
 }
 

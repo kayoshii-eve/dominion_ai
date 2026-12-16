@@ -528,6 +528,10 @@ pub(crate) enum Move {
     TopToHand,
     /// Every card in the discard pile becomes seen by both. Public.
     RevealDiscard,
+    /// The owner looks through the discard pile (Harbinger). Owner: it tells the owner nothing
+    /// new, and in a possessed turn the possessor learns every card in it
+    /// (Dominion-Alchemy-Rules p.5).
+    LookDiscard,
     /// Supply to discard pile, hand or deck top. Public.
     Gain(Slot, GainTo),
     /// Any zone to the trash. Public. In a possessed turn (`controller` is not `owner`), the
@@ -590,7 +594,12 @@ pub(crate) enum Move {
 impl Move {
     pub(crate) fn vis(self) -> Vis {
         match self {
-            Move::Draw | Move::Look(_) | Move::Topdeck(_) | Move::DiscardToDeck(_) | Move::PlaceKnown(..) => Vis::Owner,
+            Move::Draw
+            | Move::Look(_)
+            | Move::LookDiscard
+            | Move::Topdeck(_)
+            | Move::DiscardToDeck(_)
+            | Move::PlaceKnown(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
             Move::Reveal(_)
@@ -746,6 +755,13 @@ impl Zones {
             Move::RevealDiscard => {
                 let o = &mut self.own[p.index()];
                 o.discard_seen = o.discard;
+                outcome(o.discard.total(), None)
+            }
+            Move::LookDiscard => {
+                let o = &mut self.own[p.index()];
+                if l.by(p.other()) {
+                    o.discard_seen = o.discard;
+                }
                 outcome(o.discard.total(), None)
             }
             Move::Gain(card, to) => {
@@ -1866,6 +1882,23 @@ mod tests {
         assert_eq!(fx.apply(P0, Move::RevealDiscard).moved, 4);
         assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 3), (GOLD, 1)]));
         assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 3), (GOLD, 1)]));
+    }
+
+    /// Row `look_discard`: the owner looks through the discard pile. The owner knew it already,
+    /// so nothing changes; in a possessed turn the possessor, the other player, learns every
+    /// card (Dominion-Alchemy-Rules p.5).
+    #[test]
+    fn row_look_discard() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 3), (GOLD, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        let before = *fx.o(P0);
+        assert_eq!(fx.apply(P0, Move::LookDiscard).moved, 4);
+        assert_eq!(*fx.o(P0), before, "its own turn: the other player learns nothing");
+        assert_eq!(fx.possessed(P0, Move::LookDiscard).moved, 4);
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 3), (GOLD, 1)]), "the possessor learns the pile");
+        assert_eq!(fx.o(P0).discard, before.discard);
     }
 
     /// Row `gain`: Supply to discard pile (the new public top), hand, or deck top; public.

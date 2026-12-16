@@ -139,6 +139,14 @@ impl Steps {
         self.planned.len()
     }
 
+    /// Entries registered and not flushed yet that only keep a card in play.
+    #[cfg(test)]
+    pub(in crate::kernel) fn holds(&self) -> usize {
+        let mut d = self.deferred.inline.as_slice().to_vec();
+        d.extend(&self.deferred.more);
+        d.iter().filter(|e| e.frame.is_none()).count()
+    }
+
     /// A turn of `kind` started. When measuring, an extra turn is counted.
     pub(in crate::kernel) fn turn_started(&mut self, kind: crate::turn::TurnKind) {
         if let Some(m) = &mut self.measure {
@@ -367,6 +375,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealInPlace { player: _, n: _ }
         | Step::TopToHand { player: _ }
         | Step::RevealDiscard { player: _ }
+        | Step::LookDiscard { player: _ }
         | Step::DiscardFromDeck { player: _, i: _ }
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardSelected { from: _ }

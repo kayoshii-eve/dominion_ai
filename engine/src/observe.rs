@@ -6,7 +6,8 @@
 //!
 //! What the viewer knows (design document, "観測、サンプリング、ログ（観測の単位）", the table):
 //! - Public zones in full: the Supply (Dominion2nd p.3), the trash, every card in play, the
-//!   face-up set-aside groups and records, the Tavern mats, the cards a possessed turn set aside,
+//!   face-up set-aside groups and records, the Tavern mats, the cards a possessed turn set aside
+//!   (`Zone::PossessedTrash`),
 //!   and the top of each discard pile (Dominion2nd p.8, p.9). So are the turn, its counters,
 //!   tokens, States, the pending effects, the extra turns queued, the landscapes, the Boon and Hex
 //!   piles, and the result: every event that changes them is public.
@@ -79,6 +80,9 @@ pub enum Zone {
     Aside(Player),
     Supply,
     Trash,
+    /// The cards a possessed player trashed in the possessed turn, set aside until after its
+    /// Clean-up (Dominion-Alchemy-Rules p.5). Public.
+    PossessedTrash(Player),
 }
 
 /// One deck position as the viewer knows it.
@@ -478,6 +482,7 @@ impl Observation {
             Zone::Aside(p) => Loc::Aside(p),
             Zone::Supply => Loc::Supply,
             Zone::Trash => Loc::Trash,
+            Zone::PossessedTrash(p) => Loc::PossessedTrash(p),
         }
     }
 }

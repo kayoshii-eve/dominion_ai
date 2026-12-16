@@ -49,9 +49,10 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5).
-/// A self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3).
-pub const KINGDOM_CARDS: [&str; 28] = [
+/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5),
+/// and Possession (Dominion-Alchemy-Rules p.5). A self-check kingdom is ten of them, as the
+/// rulebook asks (Dominion2nd p.3).
+pub const KINGDOM_CARDS: [&str; 29] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -72,6 +73,7 @@ pub const KINGDOM_CARDS: [&str; 28] = [
     "Moneylender",
     "Outpost",
     "Poacher",
+    "Possession",
     "Remodel",
     "Sentry",
     "Smithy",
@@ -191,6 +193,24 @@ impl fmt::Display for Report {
 /// Ten of `KINGDOM_CARDS`, each set of ten equally likely.
 pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
     random_kingdom_of(rng, &KINGDOM_CARDS)
+}
+
+/// `card` and nine others of `pool`, each set of nine equally likely; when `pool` lacks `card`,
+/// the same as `random_kingdom_of`. The observation checks force Possession into some of their
+/// kingdoms this way: random agents seldom buy it.
+pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom {
+    if !pool.contains(&card) {
+        return random_kingdom_of(rng, pool);
+    }
+    let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != card).collect();
+    let n = (KINGDOM_SIZE - 1).min(names.len());
+    for i in 0..n {
+        let j = i + rng.below((names.len() - i) as u32) as usize;
+        names.swap(i, j);
+    }
+    names.truncate(n);
+    names.push(card);
+    Kingdom::from_names(&names, &[]).expect("the cards the run loop runs")
 }
 
 /// Ten of `pool`, each set of ten equally likely; the whole pool when it holds fewer. Over
@@ -1036,6 +1056,13 @@ pub(crate) mod kit {
             }
         }
 
+        /// Test setup: the other player knows of `p`'s discard pile only its top card, as after a
+        /// Clean-up, which shows one card of the hand discarded.
+        pub(crate) fn hide_discard(&mut self, p: Player) {
+            let o = &mut self.s.zones.own[p.index()];
+            o.discard_seen = o.discard_top.map_or(Default::default(), |t| crate::zones::Counts::default().with(t, 1));
+        }
+
         /// Test setup: `n` cards of `c` leave the Supply for the trash.
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);
@@ -1197,6 +1224,10 @@ pub(crate) mod kit {
 
         pub(crate) fn actions(&self) -> u8 {
             self.s.turn.actions
+        }
+
+        pub(crate) fn potions(&self) -> u8 {
+            self.s.turn.potions
         }
 
         pub(crate) fn buys(&self) -> u8 {

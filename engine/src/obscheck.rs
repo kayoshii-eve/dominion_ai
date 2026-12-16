@@ -15,9 +15,9 @@ use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
 use crate::ids::{id, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
-use crate::selfcheck::{choose, random_kingdom_of, Agent, Capped};
+use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent, Capped};
 use crate::state::{Rules, State, Whose};
-use crate::turn::{EngineFrame, Phase, Step};
+use crate::turn::{EngineFrame, Phase, Step, TurnKind};
 use crate::zones::{Cell, Counts, Loc, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +124,16 @@ fn seeds(seed: u64, g: u64) -> (u64, u64, u64) {
     (r.next_u64(), r.next_u64(), r.next_u64())
 }
 
+/// The kingdom of game or pair `i`: every third one holds Possession when the pool has it, which
+/// random agents seldom buy otherwise; the others are ten of the pool.
+fn kingdom_of(i: u64, rng: &mut Rng, pool: &[&str]) -> crate::setup::Kingdom {
+    if i % 3 == 1 {
+        random_kingdom_with(rng, pool, "Possession")
+    } else {
+        random_kingdom_of(rng, pool)
+    }
+}
+
 /// The draw cap of a game, as the self-check sets it: every card in the game per turn.
 fn cap(turn_cap: u16) -> u64 {
     (turn_cap as u64 + 2) * DECK_CAP as u64
@@ -145,6 +155,7 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
             Zone::InPlay(p),
             Zone::Tavern(p),
             Zone::Aside(p),
+            Zone::PossessedTrash(p),
         ]);
     }
     let mut unplaced = 0u16;
@@ -315,7 +326,7 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report, checks: Checks) -> Result<(), 
     let (chance_seed, agent_seed, det_seed) = seeds(cfg.seed, g);
     let mut agent = Rng::new(agent_seed);
     let mut det = Rng::new(det_seed);
-    let kingdom = random_kingdom_of(&mut agent, cfg.pool);
+    let kingdom = kingdom_of(g, &mut agent, cfg.pool);
     let rules = Rules { auto_single: g % 2 == 0 };
     let mut chance = Capped::new(chance_seed, cap(cfg.turn_cap));
     let mut events = Vec::new();
@@ -432,10 +443,17 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    let own = [Loc::Hand(viewer), Loc::Discard(viewer)]
+    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
+    // The possessor sees the possessed player's cards for the whole turn (Dominion-Alchemy-Rules
+    // p.5): the hand, and the cards picked so far.
+    let other = viewer.other();
+    if s.turn.kind == TurnKind::Possessed && s.turn.player == other && s.turn.controller == viewer {
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Hand(other), k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.selected(other).get(k)));
+    }
     let decision = s.decision();
     Visible {
         decision,
@@ -534,6 +552,14 @@ pub struct TwoWorlds {
     /// Pairs in which, at such a step, no two choices kept what the viewer reads equal: each
     /// world then took one at random, and the pair went on.
     pub unmatched: u64,
+    /// Compared steps inside possessed turns, with the viewer as the possessor and as the
+    /// possessed player, and inside Outpost turns.
+    pub possessed_compared: [u64; 2],
+    pub outpost_compared: u64,
+    /// Pairs told apart inside a possessed turn, with the viewer as the possessor (worlds that
+    /// differ in cards the possessor sees, such as the possessed hand) and as the possessed
+    /// player.
+    pub possessed_told_apart: [u64; 2],
     /// Compared steps by decision kind and by whether the viewer was deciding.
     pub by_kind: BTreeMap<(String, bool), u64>,
     /// Cards named by the choice taken at a compared step.
@@ -573,6 +599,16 @@ impl fmt::Display for TwoWorlds {
             self.finished,
             self.own_choices,
             self.unmatched
+        )?;
+        writeln!(
+            f,
+            "extra_turns compared_possessed_as_possessor={} compared_possessed_as_possessed={} compared_outpost={} \
+             told_apart_possessed_as_possessor={} told_apart_possessed_as_possessed={}",
+            self.possessed_compared[0],
+            self.possessed_compared[1],
+            self.outpost_compared,
+            self.possessed_told_apart[0],
+            self.possessed_told_apart[1]
         )?;
         let kinds: Vec<String> = self
             .by_kind
@@ -705,7 +741,19 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         c
     };
+    // In a possessed turn the possessor learns what the possessed player alone would: the cards
+    // drawn, and the discard pile looked through (Dominion-Alchemy-Rules p.5).
+    let possessed = |p: Player| {
+        let t = &before.turn;
+        t.kind == TurnKind::Possessed && t.player == p && t.controller != p
+    };
     let (verb, player, cards) = match st {
+        Step::Draw { player, .. } if possessed(player) => {
+            ("drawn under possession", player, arrived(before, after, Loc::Hand(player)))
+        }
+        Step::LookDiscard { player } if possessed(player) => {
+            ("look at the discard pile", player, all(Loc::Discard(player)))
+        }
         Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
@@ -930,8 +978,12 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             fail(r, format!("a frame field the observation left in place, at {at} after {last}"));
             break;
         }
+        let possessed = (a.turn.kind == TurnKind::Possessed).then(|| usize::from(a.turn.player == viewer));
         if visible(&a, viewer) != visible(&b, viewer) || read_a != read_b {
             r.told_apart += 1;
+            if let Some(role) = possessed {
+                r.possessed_told_apart[role] += 1;
+            }
             if oa != ob {
                 r.observations_differ += 1;
             } else if visible(&a, viewer) == visible(&b, viewer) && forgotten(&read_a) == forgotten(&read_b) {
@@ -947,6 +999,10 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             break;
         }
         r.compared += 1;
+        if let Some(role) = possessed {
+            r.possessed_compared[role] += 1;
+        }
+        r.outpost_compared += u64::from(a.turn.kind == TurnKind::Outpost);
         if oa == ob {
             r.equal += 1;
         } else {
@@ -1041,7 +1097,7 @@ pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     for i in 0..pairs {
         r.pairs += 1;
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let kingdom = random_kingdom_of(&mut agent, pool);
+        let kingdom = kingdom_of(i, &mut agent, pool);
         let rules = Rules { auto_single: i % 4 == 3 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 3 == 0 { Agent::Uniform } else { Agent::Greedy };
@@ -1063,7 +1119,7 @@ pub fn sampled_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "sampled_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5a3b_1ed0);
-        let kingdom = random_kingdom_of(&mut agent, pool);
+        let kingdom = kingdom_of(i, &mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
@@ -1154,7 +1210,7 @@ pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "hand_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x4a1d_0b5e);
-        let kingdom = random_kingdom_of(&mut agent, pool);
+        let kingdom = kingdom_of(i, &mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
@@ -1193,6 +1249,56 @@ pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     r
 }
 
+/// `pairs` pairs of worlds around a possessed turn. Each pair plays a kingdom with Possession
+/// with the greedy agent, which buys and plays it, until the first decision inside a possessed
+/// turn (pairs that reach none within 400 turns are skipped). Half the pairs sample the viewer's
+/// observation there, where the possessor already sees the possessed player's hand, so the worlds
+/// differ only in cards the possessor may not know; the other half sample it at the last
+/// decision before that turn, so the worlds also differ in the hand the possessor is about to
+/// see. The viewer is the possessor in half of each, the possessed player in the other half. The
+/// checks are those of `two_worlds`. An empty report for a pool without Possession.
+pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+    let mut r = TwoWorlds { check: "possessed_worlds", ..TwoWorlds::default() };
+    if !pool.contains(&"Possession") {
+        return r;
+    }
+    for i in 0..pairs {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x9055_e55e);
+        let kingdom = random_kingdom_with(&mut agent, pool, "Possession");
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let inside = i % 4 >= 2;
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let (mut before, mut depth) = (real, 0);
+        while let Some(d) = real.decision() {
+            if real.turn.kind == TurnKind::Possessed || real.turn.number > 400 {
+                break;
+            }
+            before = real;
+            let c = choose(Agent::Greedy, d, &real.legal(), &mut agent);
+            real.step(c, &mut chance).expect("a legal choice");
+            depth += 1;
+        }
+        if real.turn.kind != TurnKind::Possessed || real.decision().is_none() {
+            continue;
+        }
+        let viewer = if i % 2 == 0 { real.turn.controller } else { real.turn.player };
+        let start = if inside { real } else { before };
+        r.pairs += 1;
+        r.depth += depth;
+        let obs = start.observe(viewer);
+        let a = obs.determinize(&mut Rng::new(agent.next_u64()));
+        let b = obs.determinize(&mut Rng::new(agent.next_u64()));
+        if a.observe(viewer) != obs || b.observe(viewer) != obs {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a sample observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick: Agent::Greedy }, &mut agent, &mut r);
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1204,7 +1310,9 @@ mod tests {
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
     /// pairs, every decision kind with each player deciding, every card the engine runs named
-    /// by a choice, and at every first visible difference the observations differ. Most pairs
+    /// by a choice (100 times; Possession, which random agents buy late and pairs seldom reach,
+    /// 20 times, and `possessed_worlds` covers its turns), and at every first visible difference
+    /// the observations differ. Most pairs
     /// start as different worlds, and some are told apart (the second review of pull request 18,
     /// suggestion 2). `cargo test --release -- --nocapture two_worlds` prints the report.
     #[test]
@@ -1225,7 +1333,10 @@ mod tests {
             }
         }
         let base = [id::COPPER, id::SILVER, id::GOLD, id::ESTATE, id::DUCHY, id::PROVINCE, id::CURSE];
-        for c in base.into_iter().chain(KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"))) {
+        let kingdom = KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"));
+        let possession = r.by_card.get(&id::POSSESSION).copied().unwrap_or(0);
+        assert!(possession >= 20, "Possession, which random agents reach late, named {possession} times\n{r}");
+        for c in base.into_iter().chain(kingdom).filter(|&c| c != id::POSSESSION) {
             assert!(
                 r.by_card.get(&c).copied().unwrap_or(0) >= 100,
                 "{} named {:?} times\n{r}",
@@ -1233,6 +1344,22 @@ mod tests {
                 r.by_card.get(&c)
             );
         }
+    }
+
+    /// Pairs around a possessed turn: the same checks, with every compared step equal, and
+    /// compared steps inside possessed turns with the viewer as the possessor and as the
+    /// possessed player. Pairs sampled before the turn are told apart inside it when the
+    /// possessor sees a hand that differs. The possessor sees every card the possessed player
+    /// draws, so pairs with the possessor as the viewer are told apart at the first draw.
+    #[test]
+    fn worlds_around_a_possessed_turn_observe_the_same_until_told_apart() {
+        let r = possessed_worlds(PAIRS, 0x9055, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(r.clean(), "{r}");
+        assert!(r.pairs * 4 >= PAIRS, "{r}");
+        assert!(r.possessed_compared[0] >= 50 && r.possessed_compared[1] >= 300, "{r}");
+        assert!(r.possessed_told_apart[0] >= 20, "{r}");
+        assert!(possessed_worlds(10, 1, &crate::selfcheck::BASE_SET).pairs == 0, "no Possession in the base set");
     }
 
     /// Two samples of one mid-game observation, stepped alike, observe the same while the
