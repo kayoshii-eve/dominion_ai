@@ -115,28 +115,32 @@ fn kingdom(names: &[String]) -> PyResult<Kingdom> {
     Ok(k)
 }
 
-/// The exception for an error of `reset` or of a call that moved no game. A game that cannot be
-/// set up leaves the games of a failed `reset` where they were, so its text says nothing about
-/// which games run.
+/// What a set-up failure says. A failed `reset` starts no game and leaves the games that ran, so
+/// it says nothing about which games run; a failed `step` fails after the other games moved, and
+/// the environment holds no games until `reset`.
+fn setup_text(game: u64, error: &SetupError, games_moved: bool) -> String {
+    let reason = format!("game {game} could not be set up ({})", setup_message(error));
+    if games_moved {
+        format!("{reason}; no games are running: call reset first")
+    } else {
+        reason
+    }
+}
+
+/// The exception for an error of `reset` or of a call that moved no game.
 fn batch_error(e: BatchError) -> PyErr {
     match e {
         BatchError::Illegal { .. } => IllegalActionError::new_err(e.to_string()),
-        BatchError::Setup { game, error } => {
-            PyValueError::new_err(format!("game {game} could not be set up ({})", setup_message(&error)))
-        }
+        BatchError::Setup { game, error } => PyValueError::new_err(setup_text(game, &error, false)),
         BatchError::Encode { .. } | BatchError::NotReset => PyRuntimeError::new_err(e.to_string()),
         BatchError::Shape { .. } | BatchError::TurnLimit { .. } => PyValueError::new_err(e.to_string()),
     }
 }
 
-/// The exception for an error of `step`. A game that cannot be set up fails after the other
-/// games moved, so the environment holds no games until `reset`.
+/// The exception for an error of `step`.
 fn step_error(e: BatchError) -> PyErr {
     match e {
-        BatchError::Setup { game, error } => PyValueError::new_err(format!(
-            "game {game} could not be set up ({}); no games are running: call reset first",
-            setup_message(&error)
-        )),
+        BatchError::Setup { game, error } => PyValueError::new_err(setup_text(game, &error, true)),
         e => batch_error(e),
     }
 }
@@ -564,4 +568,21 @@ mod core_module {
     const DEFAULT_TURN_LIMIT: u16 = dominion_engine::DEFAULT_TURN_LIMIT;
     #[pymodule_export]
     const MAX_TURN_LIMIT: u16 = dominion_engine::MAX_TURN_LIMIT;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_up_error_names_the_games_that_run_only_after_a_step_moved_them() {
+        let error = SetupError::RuleUnknown;
+        let reset = setup_text(2, &error, false);
+        assert_eq!(reset, "game 2 could not be set up (the rule that chooses kingdoms is not known)");
+        assert_eq!(
+            setup_text(2, &error, true),
+            "game 2 could not be set up (the rule that chooses kingdoms is not known); no games are running: call reset first"
+        );
+        assert!(!reset.contains("no games are running"), "after a failed reset the old games stay");
+    }
 }
