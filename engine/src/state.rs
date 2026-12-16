@@ -3,7 +3,7 @@
 use crate::cards::Impl;
 use crate::decision::GameResult;
 use crate::frame::Frame;
-use crate::ids::{CardId, Cost, Player, Slot, StateCard, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
 use crate::zones::{Loc, PlayRef, Zones};
 
@@ -91,23 +91,52 @@ impl State {
     /// p.17). The one place that answers for playing a card, for listing it in a trigger window,
     /// and for the Duration test, as `types_of` is for types.
     pub(crate) fn behavior_of(&self, s: Slot, whose: Whose) -> Impl {
-        todo!("tokens[p].inherited when whose is Player(p) and s is Estate, else behavior(s): {s:?} {whose:?}")
+        match self.inherited_by(s, whose) {
+            Some(k) => self.behavior(k),
+            None => self.behavior(s),
+        }
+    }
+
+    /// The card an owner's Estate follows under Inheritance, when `s` is that owner's Estate.
+    pub(in crate::kernel) fn inherited_by(&self, s: Slot, whose: Whose) -> Option<Slot> {
+        match whose {
+            Whose::Player(p) if self.id(s) == id::ESTATE => self.tokens[p.index()].inherited,
+            _ => None,
+        }
     }
 
     /// The slot of a kind in this game, if it is in the game.
     pub(crate) fn slot_of(&self, c: CardId) -> Option<Slot> {
-        todo!("linear scan of kinds.ids[..len]: {c:?}")
+        let i = self.kinds.ids[..self.kinds.len as usize].iter().position(|&k| k == c)?;
+        Slot::new(i)
     }
 
     /// Types right now of a card of kind `s` that belongs to `whose`. The one place that
-    /// answers: printed types, then the owner's Inheritance, then an Overlord's chosen card.
+    /// answers: printed types, then the owner's Inheritance (an Estate keeps its own types and
+    /// gains the inherited card's, Dominion-Adventures-Rules p.17). An Overlord's chosen card is
+    /// a property of one play, not of a kind: `acting_as` answers it.
     pub(crate) fn types_of(&self, s: Slot, whose: Whose) -> Types {
-        todo!("info(id(s)).types, plus the inherited card's types when whose is the token owner and s is Estate: {s:?} {whose:?}")
+        let printed = info(self.id(s)).types;
+        match self.inherited_by(s, whose) {
+            Some(k) => printed.with(info(self.id(k)).types),
+            None => printed,
+        }
     }
 
-    /// Cost right now: printed cost, then Traits (Cheap), then reductions in effect this turn.
+    /// Cost right now: printed cost, then a Trait on its pile (Cheap, never below 0). No card
+    /// this engine runs reduces costs for a turn yet.
     pub(crate) fn cost_of(&self, s: Slot) -> Cost {
-        todo!("{s:?}")
+        let printed = info(self.id(s)).cost.unwrap_or_default();
+        let cheaper = self
+            .landscapes
+            .traits
+            .as_slice()
+            .iter()
+            .filter(|&&(pile, _)| pile == s)
+            .filter_map(|&(_, i)| Impl::of(self.landscape_id(i)).and_then(Impl::trait_rule))
+            .map(|t| t.cheaper)
+            .fold(0u8, u8::saturating_add);
+        Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
     }
 
     pub(crate) fn whose(&self, at: Loc) -> Whose {
@@ -116,7 +145,9 @@ impl State {
 
     /// Whether some kind present in `at` passes `f` (Bureaucrat: a Victory card in hand).
     pub(crate) fn any(&self, at: Loc, f: &dyn Fn(Slot) -> bool) -> bool {
-        todo!("zones.kinds_in(at, ..) until f holds: {at:?}")
+        let mut found = false;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| found |= f(k));
+        found
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
@@ -135,13 +166,13 @@ impl State {
     /// Every card `p` has, wherever it is: hand, deck, discard pile, in play, Tavern mat, set
     /// aside with an owner, Inheritance's card. For end-of-game counts (Gardens).
     pub(crate) fn owned(&self, p: Player) -> u16 {
-        todo!("sum of zones.size over p's locations plus kept_aside records owned by p: {p:?}")
+        self.zones.owned(p).total()
     }
 
     /// Empty Supply piles. A pile counts once however many kinds it holds; kinds outside the
     /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
     pub(crate) fn empty_supply_piles(&self) -> u8 {
-        todo!("zones.supply piles with in_supply and no cards")
+        self.zones.empty_supply_piles()
     }
 
     pub(crate) fn phase(&self) -> Phase {
@@ -164,7 +195,7 @@ impl State {
 
     /// The kind an in-play card is acting as (Overlord), if any.
     pub(crate) fn acting_as(&self, r: PlayRef) -> Option<Slot> {
-        todo!("{r:?}")
+        self.zones.find(r).and_then(|played| played.acts_as())
     }
 
     pub(crate) fn landscape_id(&self, i: u8) -> CardId {
@@ -188,7 +219,7 @@ impl State {
 
     /// Cards picked so far by `p`'s set pick in progress.
     pub(crate) fn selected_count(&self, p: Player) -> u8 {
-        todo!("zones.selected(p).total(): {p:?}")
+        u8::try_from(self.zones.selected(p).total()).unwrap_or(u8::MAX)
     }
 }
 
@@ -200,6 +231,11 @@ pub(crate) struct KindTable {
     /// Behavior per slot, resolved once at setup. Setup refuses a kingdom with an
     /// unimplemented card, so the engine never meets a kind without behavior.
     pub(in crate::kernel) impls: [Impl; MAX_KINDS],
+    /// Some kind has a trigger. Without one, a window lists no card source and skips the scan
+    /// of the zones.
+    pub(in crate::kernel) triggers: bool,
+    /// Some kind is a Night card, so the turn has a Night phase decision.
+    pub(in crate::kernel) night: bool,
 }
 
 impl KindTable {
@@ -210,12 +246,29 @@ impl KindTable {
         if ids.len() > MAX_KINDS {
             return None;
         }
-        let mut t = KindTable { len: ids.len() as u8, ids: [first; MAX_KINDS], impls: [Impl::of(first)?; MAX_KINDS] };
+        let mut t = KindTable {
+            len: ids.len() as u8,
+            ids: [first; MAX_KINDS],
+            impls: [Impl::of(first)?; MAX_KINDS],
+            triggers: false,
+            night: false,
+        };
         for (i, &id) in ids.iter().enumerate() {
             t.ids[i] = id;
             t.impls[i] = Impl::of(id)?;
+            t.triggers |= t.impls[i].trigger(0).is_some();
+            t.night |= info(id).types.has(Types::NIGHT);
         }
         Some(t)
+    }
+
+    pub(in crate::kernel) fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// The slots of this game's kinds, ascending.
+    pub(in crate::kernel) fn slots(&self) -> impl Iterator<Item = Slot> {
+        Slot::all().take(self.len())
     }
 
     pub(in crate::kernel) fn id_of(&self, s: Slot) -> CardId {
@@ -271,6 +324,8 @@ pub(crate) struct PendingEffect {
 pub(crate) struct Pending(Inline<PendingEffect, PENDING_CAP>);
 
 impl Pending {
+    /// Merges into the entry with equal (player, timing, lifetime, frame), or adds one. Setup's
+    /// `pending_bound` keeps the table from filling; a full table here means that bound is wrong.
     pub(crate) fn add(
         &mut self,
         player: Player,
@@ -279,16 +334,56 @@ impl Pending {
         host: Option<PlayRef>,
         frame: Option<Frame>,
     ) {
-        todo!("merge into the entry with equal (player, when, next_turn, frame): hosts |= HostSet::of(host), count += 1; else push: {player:?} {when:?} {next_turn} {host:?} {frame:?}")
+        let hosts = HostSet::of(host);
+        let same =
+            |e: &PendingEffect| e.player == player && e.when == when && e.next_turn == next_turn && e.frame == frame;
+        if let Some(e) = self.0.as_mut_slice().iter_mut().find(|e| same(e)) {
+            e.hosts = HostSet::from_bits(e.hosts.bits() | hosts.bits());
+            e.count = e.count.saturating_add(1);
+            return;
+        }
+        assert!(
+            !self.0.is_full(),
+            "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
+        );
+        self.0.push(PendingEffect { player, when, next_turn, count: 1, hosts, frame });
     }
 
+    /// Every in-play card a pending effect keeps in play.
     pub(crate) fn hosts(&self) -> HostSet {
-        todo!()
+        HostSet::from_bits(self.0.as_slice().iter().fold(0, |b, e| b | e.hosts.bits()))
     }
 
-    /// The card that registered entry `i`.
+    /// The card that registered entry `i`. Only an entry with a frame is named in a window.
     pub(crate) fn card_id(&self, i: u8) -> CardId {
-        todo!("the CardFrame's card_id of entry {i}")
+        match self.0.as_slice()[i as usize].frame {
+            Some(Frame::Card(c)) => c.card_id(),
+            Some(Frame::Engine(_)) | None => unreachable!("a window names only entries with a card's frame"),
+        }
+    }
+
+    pub(crate) fn entries(&self) -> &[PendingEffect] {
+        self.0.as_slice()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// One copy of entry `i` resolves: the count drops, and the entry goes at zero.
+    pub(in crate::kernel) fn take_one(&mut self, i: usize) -> PendingEffect {
+        let e = self.0.as_mut_slice()[i];
+        if e.count > 1 {
+            self.0.as_mut_slice()[i].count -= 1;
+        } else {
+            self.0.remove(i);
+        }
+        e
+    }
+
+    /// Drops the entries `keep` refuses, keeping the order of the rest.
+    pub(in crate::kernel) fn retain(&mut self, keep: impl Fn(&PendingEffect) -> bool) {
+        self.0.retain(keep);
     }
 }
 
@@ -303,6 +398,11 @@ pub(crate) struct Landscapes {
     /// Traits on kingdom piles, set at setup: (pile's kind, landscape index). Setup refuses a
     /// kingdom with more (`SetupError::Capacity`).
     pub(crate) traits: Inline<(Slot, u8), 2>,
+}
+
+impl Landscapes {
+    pub(in crate::kernel) const NONE: Landscapes =
+        Landscapes { ids: Inline::filled(CardId(0)), mouse: None, traits: Inline::filled((Slot::FIRST, 0)) };
 }
 
 /// Boons and Hexes are not cards (Dominion-Nocturne-Rules p.3), so they take no `Slot`.
@@ -355,8 +455,19 @@ impl<T: Copy + Default, const N: usize> Default for Inline<T, N> {
 impl<T: Copy, const N: usize> Inline<T, N> {
     const FITS_U8: () = assert!(N <= u8::MAX as usize);
 
+    /// An empty list whose unused items are `fill`, for item types without a `Default`. Equal
+    /// lists compare equal when they are built with the same `fill`.
+    pub(crate) const fn filled(fill: T) -> Self {
+        Inline { len: 0, items: [fill; N] }
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.len as usize
+    }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        let len = self.len();
+        &mut self.items[..len]
     }
 
     pub(crate) fn is_full(&self) -> bool {
@@ -386,5 +497,26 @@ impl<T: Copy + Default, const N: usize> Inline<T, N> {
         let i = self.len().checked_sub(1)?;
         self.len -= 1;
         Some(core::mem::take(&mut self.items[i]))
+    }
+
+    /// Removes item `i`, which must be live, keeping the order of the rest.
+    pub(crate) fn remove(&mut self, i: usize) -> T {
+        let len = self.len();
+        let x = self.items[i];
+        self.items.copy_within(i + 1..len, i);
+        self.len -= 1;
+        self.items[len - 1] = T::default();
+        x
+    }
+
+    pub(crate) fn retain(&mut self, keep: impl Fn(&T) -> bool) {
+        let mut i = 0;
+        while i < self.len() {
+            if keep(&self.items[i]) {
+                i += 1;
+            } else {
+                self.remove(i);
+            }
+        }
     }
 }

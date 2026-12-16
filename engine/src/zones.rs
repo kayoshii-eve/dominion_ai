@@ -390,6 +390,18 @@ pub(crate) struct Played {
 }
 
 impl Played {
+    pub(crate) fn acts_as(&self) -> Option<Slot> {
+        self.acts_as
+    }
+
+    pub(crate) fn owner(&self) -> Player {
+        self.owner
+    }
+
+    pub(crate) fn card(&self) -> Slot {
+        self.card
+    }
+
     pub(in crate::kernel) const EMPTY: Played = Played {
         live: false,
         gen: 0,
@@ -956,6 +968,100 @@ impl Zones {
             *n = u8::try_from(total).unwrap_or(u8::MAX);
         }
         c
+    }
+
+    /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most 24 piles
+    /// (capacity table), which setup checks before it adds them.
+    pub(in crate::kernel) fn add_pile(&mut self, kind: Slot, in_supply: bool) {
+        self.supply.piles.push(Pile { order: PileOrder::Uniform(kind), in_supply, tokens: [0; 2] });
+    }
+
+    /// Whether a pile of the Supply holds kind `k`: only those can be bought (Dominion2nd p.5).
+    pub(crate) fn in_supply(&self, k: Slot) -> bool {
+        self.supply.piles.as_slice().iter().any(|p| {
+            p.in_supply
+                && match p.order {
+                    PileOrder::Uniform(u) => u == k,
+                    PileOrder::Runs(ks) => ks.as_slice().contains(&k),
+                    PileOrder::Shuffled { .. } => false,
+                }
+        })
+    }
+
+    /// Supply piles with no card left, each pile once however many kinds it holds.
+    pub(crate) fn empty_supply_piles(&self) -> u8 {
+        let empty = |p: &&Pile| match p.order {
+            PileOrder::Uniform(k) => self.supply.counts.get(k) == 0,
+            PileOrder::Runs(ks) => ks.as_slice().iter().all(|&k| self.supply.counts.get(k) == 0),
+            PileOrder::Shuffled { top } => top.is_none(),
+        };
+        self.supply.piles.as_slice().iter().filter(|p| p.in_supply).filter(empty).count() as u8
+    }
+
+    /// Every card `p` has: hand, deck, discard pile, in play, Tavern mat, the open set-aside
+    /// group, a possessed turn's set-aside trash, and the kept-aside records `p` owns. For
+    /// scoring at game end (Dominion2nd p.6) and Gardens.
+    pub(crate) fn owned(&self, p: Player) -> Counts {
+        let o = &self.own[p.index()];
+        let mut c = o.hand;
+        for z in [&o.deck.contents(), &o.discard, &o.tavern, &o.aside, &o.possessed_trash, &self.in_play(p)] {
+            c.add_all(z);
+        }
+        for a in self.kept_aside.as_slice().iter().filter(|a| a.owner == Some(p)) {
+            c.add(a.card);
+        }
+        c
+    }
+
+    /// Live in-play records, and those of them that cannot settle into counts now: busy, kept
+    /// by or keeping another record, a host of `pending_hosts`, or acting as another card. For
+    /// the self-check's measurements.
+    pub(in crate::kernel) fn records(&self, pending_hosts: HostSet) -> (usize, usize) {
+        let live = self.play.cards.iter().filter(|c| c.live).count();
+        let kept: u64 = self.play.cards.iter().filter(|c| c.live).fold(0, |k, c| k | c.keeps.bits());
+        let pinned = kept | pending_hosts.bits();
+        let fixed = self
+            .play
+            .cards
+            .iter()
+            .enumerate()
+            .filter(|(ix, c)| {
+                c.live && (c.busy || c.keeps != HostSet::EMPTY || pinned >> ix & 1 != 0 || c.acts_as.is_some())
+            })
+            .count();
+        (live, fixed)
+    }
+
+    /// The first broken zone invariant, for the self-check: marks never exceed the cards they
+    /// mark, the deck's unknown positions match its pool, positions past its length are reset,
+    /// the length is within the cap, the discard pile has a top exactly when it holds cards and
+    /// the top is one of them, and `keeps` names only live records.
+    pub(in crate::kernel) fn violation(&self) -> Option<String> {
+        for (p, o) in self.own.iter().enumerate() {
+            if let Some((k, _)) = o.hand_seen.iter().find(|&(k, n)| n > o.hand.get(k)) {
+                return Some(format!("P{p} hand marks {k:?} past the hand"));
+            }
+            if let Some((k, _)) = o.discard_seen.iter().find(|&(k, n)| n > o.discard.get(k)) {
+                return Some(format!("P{p} discard marks {k:?} past the pile"));
+            }
+            let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
+            if unknown != o.deck.pool.total() as usize {
+                return Some(format!("P{p} deck: {unknown} unknown positions, pool of {}", o.deck.pool.total()));
+            }
+            if o.deck.len() > DECK_CAP || o.deck.cells[o.deck.len()..].iter().any(|&c| c != Cell::UNKNOWN) {
+                return Some(format!("P{p} deck positions past its length are not reset"));
+            }
+            if o.discard_top.is_some() != (o.discard.total() > 0)
+                || o.discard_top.is_some_and(|t| o.discard.get(t) == 0)
+            {
+                return Some(format!("P{p} discard top {:?} with {} cards", o.discard_top, o.discard.total()));
+            }
+        }
+        let live = self.live_bits();
+        if self.play.cards.iter().any(|c| c.live && c.keeps.bits() & !live != 0) {
+            return Some("a record keeps a record that left play".to_string());
+        }
+        None
     }
 }
 
@@ -2190,12 +2296,13 @@ mod tests {
     }
 
     /// A pick window that ends without a bulk move: `clear_selected` drops the owner's
-    /// selection, so a later pick counts every card again; nothing moves, and the other
-    /// player's selection stays.
+    /// selection, so a later pick counts every card again; nothing moves, the other player's
+    /// marks on the hand stay, and the other player's selection stays.
     #[test]
     fn clear_selected_ends_a_pick_and_leaves_every_card_in_place() {
         let mut fx = Fx::new();
         fx.om(P0).hand = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        fx.om(P0).hand_seen = counts(&[(ESTATE, 1)]);
         fx.om(P1).hand = counts(&[(SILVER, 1)]);
         fx.z.select(Loc::Hand(P0), s(COPPER));
         fx.z.select(Loc::Hand(P1), s(SILVER));
@@ -2211,6 +2318,7 @@ mod tests {
         assert_eq!(unselected(&fx.z), [COPPER, ESTATE]);
         assert_eq!(fx.z.selected(P1), &counts(&[(SILVER, 1)]), "the other player's pick stays");
         assert_eq!((fx.o(P0).hand, fx.z.census()), (before.own[0].hand, before.census()));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(ESTATE, 1)]), "the other player's marks stay");
     }
 
     // --- Deck rules -----------------------------------------------------------------------
@@ -2367,9 +2475,10 @@ mod tests {
     /// makes each of the 60 orders of the first 6 cards and the 30 of the 5 reshuffled ones
     /// equally likely, so each of the 1,800 outcomes (the 4 unknown cards drawn first, then the
     /// last 7 draws) has probability 1/1800. 360,000 trials from one fixed seed: every outcome
-    /// occurs, no other does, and each count is within 6 standard deviations of 200. The exact
-    /// binomial tail beyond that band is 9.2e-9, so a correct draw fails one of the 1,800 counts
-    /// with probability below 1.7e-5 (union bound).
+    /// occurs, no other does, and each count is within 5 standard deviations of 200. The exact
+    /// binomial tail beyond that band is 1.1e-6, so a correct draw fails one of the 1,800 counts
+    /// with probability below 2.0e-3 (union bound). A band of 6 let a 1 percent bias pass (second
+    /// review of pull request 15).
     #[test]
     fn looks_a_topdeck_and_a_reshuffle_between_draws_keep_the_distribution_of_a_shuffle() {
         const N: u32 = 360_000;
@@ -2420,7 +2529,7 @@ mod tests {
         for (out, &n) in &tally {
             let dev = (n as f64 - expect).abs() / sd;
             worst = worst.max(dev);
-            assert!(dev <= 6.0, "{out:?} drawn {n} times, expected {expect:.1}, sd {sd:.2}");
+            assert!(dev <= 5.0, "{out:?} drawn {n} times, expected {expect:.1}, sd {sd:.2}");
         }
         println!("mixed draws: 1800 outcomes over {N} trials, worst deviation {worst:.2} sd");
     }

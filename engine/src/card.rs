@@ -806,8 +806,25 @@ macro_rules! frames {
                     $( $F::$V(x) => $crate::card::frames!(@wants $how x s f $card), )*
                 }
             }
+
+            fn is_after(&self) -> bool {
+                match *self {
+                    $( $F::$V(_) => $crate::card::frames!(@is_after $how), )*
+                }
+            }
+
+            fn is_pick(&self) -> bool {
+                match *self {
+                    $( $F::$V(_) => $crate::card::frames!(@is_pick $how), )*
+                }
+            }
         }
     };
+
+    (@is_after after) => { true };
+    (@is_after $how:ident) => { false };
+    (@is_pick pick) => { true };
+    (@is_pick $how:ident) => { false };
 
     (@size later $T:ty) => {
         const _: () = assert!(
@@ -1017,6 +1034,12 @@ macro_rules! registry {
             }
             fn wants(&self, s: &$crate::state::State, fired: &$crate::card::Fired) -> bool {
                 match self { $( CardFrame::$Name(f) => f.wants(s, fired) ),* }
+            }
+            fn is_after(&self) -> bool {
+                match self { $( CardFrame::$Name(f) => f.is_after() ),* }
+            }
+            fn is_pick(&self) -> bool {
+                match self { $( CardFrame::$Name(f) => f.is_pick() ),* }
             }
         }
     };

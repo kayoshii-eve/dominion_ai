@@ -17,7 +17,7 @@ use crate::card::{Hook, Selection, Spent};
 use crate::cards::CardFrame;
 use crate::ids::{Boon, CardId, Player, Slot, CARD_COUNT};
 use crate::state::State;
-use crate::turn::{Outcome, Phase, Source};
+use crate::turn::{Outcome, Phase, Source, Window};
 use crate::zones::Loc;
 
 /// The action vocabulary. Fixed for the life of the project: the `MAX_MODES` mode indices, then
@@ -139,13 +139,30 @@ impl Legal {
         self.len as usize
     }
 
-    pub(crate) fn push(&mut self, c: Choice) {
-        todo!()
+    pub(crate) const EMPTY: Legal = Legal { len: 0, items: [Choice::Stop; Legal::MAX] };
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
-    /// Writes a 0/1 mask over `Choice::SPACE`, for the batched binding.
+    pub fn contains(&self, c: Choice) -> bool {
+        self.as_slice().contains(&c)
+    }
+
+    /// A decision offers at most `MAX` choices (above), so a full list is a wrong bound.
+    pub(crate) fn push(&mut self, c: Choice) {
+        assert!(self.len() < Legal::MAX, "a decision offered more than Legal::MAX choices");
+        self.items[self.len()] = c;
+        self.len += 1;
+    }
+
+    /// Writes a 0/1 mask over `Choice::SPACE`, for the batched binding. `out` holds at least
+    /// `Choice::SPACE` entries; the rest are left alone.
     pub fn write_mask(&self, out: &mut [u8]) {
-        todo!()
+        out[..Choice::SPACE].fill(0);
+        for c in self.as_slice() {
+            out[c.index() as usize] = 1;
+        }
     }
 }
 
@@ -283,7 +300,12 @@ impl Answer for Slot {
     type Among = Among;
 
     fn each(among: Among, s: &State, f: &mut dyn FnMut(Slot)) {
-        todo!("kinds present in the place, >= floor")
+        match among.place {
+            Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
+            Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, f),
+            // Landscapes are not kinds: they take no `Slot`, so a `Slot` answer lists none.
+            Place::Buyable | Place::Ways => {}
+        }
     }
 
     fn choice(self, s: &State) -> Choice {
@@ -291,7 +313,11 @@ impl Answer for Slot {
     }
 
     fn parse(among: Among, s: &State, c: Choice) -> Option<Slot> {
-        todo!("Card(id) -> slot, present in the place, >= floor; anything else -> None")
+        let Choice::Card(id) = c else { return None };
+        let slot = s.slot_of(id)?;
+        let mut offered = false;
+        Self::each(among, s, &mut |k| offered |= k == slot);
+        offered.then_some(slot)
     }
 }
 
@@ -300,7 +326,8 @@ impl Answer for Option<Slot> {
     type Among = Among;
 
     fn each(among: Among, s: &State, f: &mut dyn FnMut(Option<Slot>)) {
-        todo!("f(None), then every Slot candidate")
+        f(None);
+        <Slot as Answer>::each(among, s, &mut |k| f(Some(k)));
     }
 
     fn choice(self, s: &State) -> Choice {
@@ -323,7 +350,9 @@ impl Answer for Boon {
     type Among = ();
 
     fn each(_: (), s: &State, f: &mut dyn FnMut(Boon)) {
-        todo!("the three Boons in s.fate.druid")
+        for b in s.fate.druid.into_iter().flatten() {
+            f(b);
+        }
     }
 
     fn choice(self, s: &State) -> Choice {
@@ -331,18 +360,40 @@ impl Answer for Boon {
     }
 
     fn parse(_: (), s: &State, c: Choice) -> Option<Boon> {
-        todo!("Card(id) -> the Druid Boon with that id")
+        let Choice::Card(id) = c else { return None };
+        s.fate.druid.into_iter().flatten().find(|b| b.id() == id)
     }
 }
 
 /// A trigger window's pick: the source of the next effect, or Stop when every waiting effect
 /// is optional. A source is named by its card number, whether it is a card in a zone, a
-/// landscape, a State, or a pending effect (B2).
+/// landscape, a State, or a pending effect (B2). Sources that share a card number are one
+/// choice, the first listed. A window with no source offers nothing, not even Stop, so it
+/// closes without a decision.
 impl Answer for Option<Source> {
-    type Among = ();
+    type Among = Window;
 
-    fn each(_: (), s: &State, f: &mut dyn FnMut(Option<Source>)) {
-        todo!("f(None) when all optional, then each live source not yet used in the window")
+    fn each(w: Window, s: &State, f: &mut dyn FnMut(Option<Source>)) {
+        let mut all_optional = true;
+        let mut any = false;
+        w.sources(s, &mut |_, optional| {
+            any = true;
+            all_optional &= optional;
+        });
+        if !any {
+            return;
+        }
+        if all_optional {
+            f(None);
+        }
+        let mut named = Legal::EMPTY;
+        w.sources(s, &mut |src, _| {
+            let c = Choice::Card(s.source_id(src));
+            if !named.contains(c) {
+                named.push(c);
+                f(Some(src));
+            }
+        });
     }
 
     fn choice(self, s: &State) -> Choice {
@@ -352,8 +403,14 @@ impl Answer for Option<Source> {
         }
     }
 
-    fn parse(_: (), s: &State, c: Choice) -> Option<Option<Source>> {
-        todo!("Stop -> None; Card(id) -> the live source with that id")
+    fn parse(w: Window, s: &State, c: Choice) -> Option<Option<Source>> {
+        let mut found = None;
+        Self::each(w, s, &mut |a| {
+            if found.is_none() && a.choice(s) == c {
+                found = Some(a);
+            }
+        });
+        found
     }
 }
 

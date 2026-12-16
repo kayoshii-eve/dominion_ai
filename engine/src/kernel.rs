@@ -23,6 +23,8 @@ pub(crate) mod ids;
 pub(crate) mod log;
 #[path = "observe.rs"]
 pub(crate) mod observe;
+#[path = "selfcheck.rs"]
+pub mod selfcheck;
 #[path = "setup.rs"]
 pub(crate) mod setup;
 #[path = "state.rs"]

@@ -288,6 +288,23 @@ mod tests {
         assert_eq!(number_in(&table[..1], "Old"), None, "only a retired number");
     }
 
+    /// The public `CardId::by_name` keeps the retired-number rule whatever `data/cards` holds:
+    /// for the name of every line, retired or not, it answers a line of that name that is not
+    /// retired, and answers one exactly when such a line exists.
+    #[test]
+    fn by_name_never_answers_a_retired_number_whatever_the_data() {
+        for entry in INFO.iter() {
+            let live = INFO.iter().any(|e| e.name == entry.name && e.class != Class::Retired);
+            match CardId::by_name(entry.name) {
+                Some(c) => {
+                    let found = &INFO[c.index() as usize];
+                    assert!(found.name == entry.name && found.class != Class::Retired, "{}", entry.name);
+                }
+                None => assert!(!live, "{} has a live line", entry.name),
+            }
+        }
+    }
+
     /// The kind table holds up to `MAX_KINDS` kinds and refuses more, and refuses none.
     #[test]
     fn the_kind_table_refuses_more_kinds_than_the_limit() {

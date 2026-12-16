@@ -17,6 +17,7 @@
 //! | `turn`      | turn structure, `Step` (the closed list of effects), extra turns, control |
 //! | `observe`   | `Observation` for one player, and determinization back to a `State`   |
 //! | `setup`     | `Kingdom`, `KingdomRule`, building the first `State`, capacity checks |
+//! | `selfcheck` | complete games between simple agents, every step checked; the replay check |
 //! | `log`       | `GameLog`, `Recorder`, `Script`, `replay`                              |
 //! | `batch`     | `VecEnv`, the many-games stepper behind the Python training binding    |
 
@@ -32,6 +33,8 @@ mod cards;
 mod kernel;
 
 use kernel::{batch, card, chance, decision, frame, ids, log, observe, setup, state, turn, zones};
+
+pub use kernel::selfcheck;
 
 pub use batch::{BatchError, Buffers, VecEnv};
 pub use chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
