@@ -53,7 +53,9 @@ def test_play_stops_when_no_game_ends():
 
 
 def test_step_releases_the_gil():
-    env = dm.VecEnv(4096, 3)
+    """Another Python thread keeps running through a long step: with the GIL held, its ticks
+    would stop for the whole call."""
+    env = dm.VecEnv(8192, 3)
     batch = env.reset()
     actions = Uniform(1)(batch.obs, batch.mask)
     ticks = []
@@ -73,6 +75,7 @@ def test_step_releases_the_gil():
     finally:
         stop.set()
         t.join()
-    during = [x for x in ticks if start < x < end]
-    assert end - start > 0.005
-    assert len(during) > 100, f"the other thread ran {len(during)} times in {end - start:.3f} s of step"
+    during = np.array([x for x in ticks if start <= x <= end] + [end])
+    longest = np.diff(np.concatenate([[start], during])).max()
+    assert end - start > 0.02, f"a step of {end - start:.3f} s is too short to tell"
+    assert longest < (end - start) / 2, f"the other thread stopped for {longest:.3f} s of a {end - start:.3f} s step"
