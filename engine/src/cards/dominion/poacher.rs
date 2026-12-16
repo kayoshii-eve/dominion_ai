@@ -83,6 +83,18 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 1);
     }
 
+    /// Dominion2nd p.13: two empty piles, two discards, whichever cards are picked first. A hand
+    /// of three kinds gives three sets of two, one way each.
+    #[test]
+    fn every_way_of_picking_discards_one_card_per_empty_pile() {
+        let g = poacher_played(&[(id::CURSE, 10), (id::DUCHY, 8)], &[id::POACHER, id::COPPER, id::SILVER]);
+        let ends = g.every_end(Asker::Card(id::POACHER));
+        for e in &ends {
+            assert_eq!((e.size(Loc::Hand(P0)), e.size(Loc::Discard(P0))), (1, 2));
+        }
+        assert_eq!(ends.len(), 3);
+    }
+
     /// Dominion2nd p.13: more empty piles than cards in hand: the whole hand goes.
     #[test]
     fn poacher_discards_the_whole_hand_when_it_is_short() {

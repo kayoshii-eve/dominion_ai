@@ -1021,6 +1021,24 @@ pub(crate) mod kit {
             }
         }
 
+        /// Every state the decisions of `asker` lead to from here: each legal choice is taken in
+        /// turn, and the search goes on while `asker` still asks.
+        pub(crate) fn every_end(&self, asker: Asker) -> Vec<Game> {
+            let (mut ends, mut open) = (Vec::new(), vec![*self]);
+            while let Some(g) = open.pop() {
+                if g.asks().map(|a| a.1) != Some(asker) {
+                    ends.push(g);
+                    continue;
+                }
+                for c in g.legal() {
+                    let mut next = g;
+                    next.step(c);
+                    open.push(next);
+                }
+            }
+            ends
+        }
+
         /// Answers Stop until `p` faces the decision of `phase`.
         pub(crate) fn until(&mut self, p: Player, phase: Phase) {
             for _ in 0..STEP_CAP {

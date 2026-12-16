@@ -101,6 +101,18 @@ mod tests {
         g.refused(Choice::Stop);
     }
 
+    /// Dominion2nd p.13: whichever cards the victim picks, in whatever order the picks allow,
+    /// the hand ends at three. Five cards of four kinds give seven sets of two, one way each.
+    #[test]
+    fn every_way_the_victim_picks_ends_with_three_cards() {
+        let g = militia_played(&[id::COPPER, id::COPPER, id::SILVER, id::ESTATE, id::DUCHY]);
+        let ends = g.every_end(Asker::Card(id::MILITIA));
+        for e in &ends {
+            assert_eq!((e.size(Loc::Hand(P1)), e.size(Loc::Discard(P1))), (3, 2));
+        }
+        assert_eq!(ends.len(), 7);
+    }
+
     /// Dominion2nd p.13: three or fewer cards, nothing to discard and no decision; an empty hand
     /// the same.
     #[test]
