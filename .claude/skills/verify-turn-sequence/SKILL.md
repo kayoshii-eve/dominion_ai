@@ -79,11 +79,13 @@ git diff --stat 6f26ff77f515ce7d7f621519a0ac35ff201b94cb -- engine/src/turn.rs e
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs four tests. About 30 seconds in release on an Apple M4 Max under load; the build comes
-first. Every one must pass.
+It runs four tests: 23.5 seconds in release, once, on a shared Apple M4 Max with a load average of
+18, after the build. Without `--release` the same command took 508 seconds. Every one must
+pass.
 
 - `the_turn_sequence_holds_in_the_reduced_scope`: the same plays with 3 witnesses per key. It is
-  the one that plain `cargo test` (and so CI) runs, about 8 seconds in the test profile.
+  the one that plain `cargo test` (and so CI) runs: its two explorations printed `seconds=2.8` and
+  `seconds=4.4` in the test profile.
 - `the_turn_sequence_holds_for_every_order_of_plays`: the full run, 64 witnesses per key.
 - `the_check_catches_each_component_left_out_of_the_key`: leaves out each key component in turn
   and requires the check to fail.
