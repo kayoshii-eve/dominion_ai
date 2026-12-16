@@ -71,6 +71,8 @@ pub(crate) struct Measure {
     pub(crate) pinned: usize,
     pub(crate) deck: usize,
     pub(crate) short_sets: usize,
+    /// Extra turns started: Outpost turns, then possessed turns.
+    pub(crate) extra_turns: [usize; 2],
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -135,6 +137,17 @@ impl Steps {
     /// Frames planned and not flushed yet.
     pub(in crate::kernel) fn planned(&self) -> usize {
         self.planned.len()
+    }
+
+    /// A turn of `kind` started. When measuring, an extra turn is counted.
+    pub(in crate::kernel) fn turn_started(&mut self, kind: crate::turn::TurnKind) {
+        if let Some(m) = &mut self.measure {
+            match kind {
+                crate::turn::TurnKind::Normal => {}
+                crate::turn::TurnKind::Outpost => m.extra_turns[0] += 1,
+                crate::turn::TurnKind::Possessed => m.extra_turns[1] += 1,
+            }
+        }
     }
 
     /// A set pick closed holding `size` cards. When measuring, counts it if `need`, its

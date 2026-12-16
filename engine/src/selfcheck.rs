@@ -49,9 +49,9 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The kingdom cards the run loop runs: the base set, Caravan (Seaside2nd p.4). A self-check
-/// kingdom is ten of them, as the rulebook asks (Dominion2nd p.3).
-pub const KINGDOM_CARDS: [&str; 27] = [
+/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5).
+/// A self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3).
+pub const KINGDOM_CARDS: [&str; 28] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -70,6 +70,7 @@ pub const KINGDOM_CARDS: [&str; 27] = [
     "Mine",
     "Moat",
     "Moneylender",
+    "Outpost",
     "Poacher",
     "Remodel",
     "Sentry",
@@ -141,6 +142,8 @@ pub struct Report {
     pub wins: [u64; Player::COUNT],
     pub ties: u64,
     pub maxima: Maxima,
+    /// Extra turns taken: Outpost turns, then possessed turns.
+    pub extra_turns: [u64; 2],
 }
 
 impl Report {
@@ -171,6 +174,7 @@ impl fmt::Display for Report {
         let kinds: Vec<String> = self.kinds.iter().map(|(k, n)| format!("{k}={n}")).collect();
         writeln!(f, "decision_kinds {}", kinds.join(" "))?;
         writeln!(f, "results p0_wins={} p1_wins={} ties={}", self.wins[0], self.wins[1], self.ties)?;
+        writeln!(f, "extra_turns outpost={} possessed={}", self.extra_turns[0], self.extra_turns[1])?;
         write!(
             f,
             "maxima stack={} stack_bound={} in_play_records={} pinned_records={} pinned_bound={} pending={} \
@@ -560,6 +564,9 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
                 Some(None) => r.ties += 1,
                 None => {}
             }
+        }
+        for (n, x) in r.extra_turns.iter_mut().zip(game.measure.extra_turns) {
+            *n += x as u64;
         }
         let (m, x) = (&mut r.maxima, game.measure);
         m.stack = m.stack.max(x.stack);

@@ -1152,6 +1152,7 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
         let t = &mut s.tokens[player.index()];
         t.normal_turns = t.normal_turns.saturating_add(1);
     }
+    steps.turn_started(kind);
     s.pending.retain(|e| !(e.frame.is_none() && e.player == player));
     steps.push(Frame::Engine(window(When::StartOfTurn, player, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));

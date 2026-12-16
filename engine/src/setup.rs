@@ -102,7 +102,7 @@ impl Runs {
 /// it needs (Dominion-Alchemy-Rules p.2, p.5). A kingdom that needs any other card is refused at
 /// setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached.
 /// Those units add their cards here.
-const RUNS: [Runs; 34] = [
+const RUNS: [Runs; 35] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -138,6 +138,9 @@ const RUNS: [Runs; 34] = [
     // The reaction writes a reveal and the unaffected mark: 2 frames.
     row(id::MOAT, 1, 0, 2),
     row(id::MONEYLENDER, 1, 2, 0),
+    // The flag, then the three-card Clean-up and the extra turn when it works; it holds itself
+    // in play until its owner's next turn starts.
+    row(id::OUTPOST, 3, 0, 0).pins(1).holds(),
     row(id::POACHER, 4, 1, 0),
     row(id::REMODEL, 1, 2, 0),
     // Answer: a trash or discard from the deck, its window under the next ask: 2.
@@ -555,8 +558,8 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        assert_eq!(accepted.len(), 27, "the whole base set and Caravan");
-        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Outpost", "Possession", "Werewolf"] {
+        assert_eq!(accepted.len(), 28, "the whole base set, Caravan and Outpost");
+        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Possession", "Werewolf"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -621,20 +624,21 @@ mod tests {
         assert_eq!(bound(&["Library", "Sentry"]), 7, "Sentry's four frames over a shuffle");
         assert_eq!(bound(&["Throne Room"]), 5 + 10, "ten copies, a level each");
         assert_eq!(bound(&["Caravan"]), 5, "its next-turn draw over a shuffle reaches a Treasure's five");
+        assert_eq!(bound(&["Outpost"]), 6, "three steps, the first running");
         let all = ["Throne Room", "Vassal", "Moat", "Militia", "Market"];
         assert_eq!(bound(&all), 7 + 20, "twenty card players over the deepest play");
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
-    /// Throne Room 2, a Vassal 1, a Caravan 1. With every such pile in the kingdom it stays under
+    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1. With every such pile in the kingdom it stays under
     /// the 64 records of `IN_PLAY_CAP`.
     #[test]
     fn each_copy_pins_the_records_of_its_row() {
         let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();
         assert_eq!((pinned(&["Throne Room"]), pinned(&["Vassal"]), pinned(&["Caravan"])), (21, 11, 11));
         assert_eq!(pinned(&["Throne Room", "Vassal"]), 31);
-        let all = ["Throne Room", "Vassal", "Caravan"];
-        assert_eq!(pinned(&all), 41);
+        let all = ["Throne Room", "Vassal", "Caravan", "Outpost"];
+        assert_eq!(pinned(&all), 51);
         assert!(pinned(&all) <= IN_PLAY_CAP);
     }
 
@@ -746,7 +750,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 24, "every Action the engine runs but the two card players");
+        assert_eq!(lines.len(), 25, "every Action the engine runs but the two card players");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
@@ -786,6 +790,8 @@ mod tests {
         assert_eq!((k.pending_bound(), k.pinned_bound()), (2, 1));
         let k = Kingdom::from_names(&["Merchant", "Caravan"], &[]).expect("runs");
         assert_eq!((k.pending_bound(), k.pinned_bound()), (4, 11));
+        let k = Kingdom::from_names(&["Merchant", "Caravan", "Outpost"], &[]).expect("runs");
+        assert_eq!((k.pending_bound(), k.pinned_bound()), (6, 21), "Outpost's hold is one entry per player");
     }
 
     /// The pending and pinned bounds of kingdoms without a card that plays cards or registers a
