@@ -2,7 +2,7 @@
 
 エンジンが動かす Alchemy のカード2種の裁定を、カードごとに短く書く。出典は `sources/rulebooks/text/Dominion-Alchemy-Rules.txt` で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。カードの文面は写さず、私たちの言葉で書いた。ルールブックで決まらない読みは「仮定」と書き、[未決の質問](../open-questions.md) の ID を添える。
 
-Possession の効果は、2023 年に出たエラッタで変わった。手元の Alchemy のルールブックは変わる前の版で、オンラインの対局は変わった後の規則で動く。リポジトリは現行版だけを実装する（[ADR 0006](../../adr/0006-current-edition-only.md)）。そのため Possession は、ユーザーが 2026-12-16 に貼った日本語のドミニオン wiki の Possession のページ（2026-11-14 の版。以下「wiki のページ」）に従う。このページはリポジトリに入れない（`sources/` の下、[ADR 0007](../../adr/0007-external-sources-stay-local.md)）。wiki のページとルールブックが食い違う所は、wiki のページが今の規則として優先する。
+Possession の効果は、2023 年に出たエラッタで変わった。手元の Alchemy のルールブックは変わる前の版で、オンラインの対局は変わった後の規則で動く。リポジトリは現行版だけを実装する（[ADR 0006](../../adr/0006-current-edition-only.md)）。そのため Possession は、ユーザーが 2026-12-16 に貼った日本語のドミニオン wiki の Possession のページ（2026-11-14 の版。以下「wiki のページ」）に従う。このページはリポジトリに入れない（`sources/` の下、[ADR 0007](../../adr/0007-external-sources-stay-local.md)）。wiki のページは公式の文書ではなく、遊ぶ人たちが今の規則をまとめた説明である。今の版の規則としてそれに従うのは、ユーザーの指示による。そのため、wiki のページとルールブックが食い違う所では、エンジンは wiki のページの方を実装する。
 
 各カードのテストは、そのカードのファイル `engine/src/cards/alchemy/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。ターンの手順は [turn-structure.md](../turn-structure.md) にある。
 
