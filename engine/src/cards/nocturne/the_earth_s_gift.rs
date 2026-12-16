@@ -72,3 +72,5 @@ frames!(TheEarthsGift => enum Frame {
     ask DiscardTreasure(DiscardTreasure),
     ask GainUpTo(GainUpTo),
 });
+holds!(DiscardTreasure { owner });
+holds!(GainUpTo { owner });

@@ -70,3 +70,5 @@ frames!(Locusts => enum Frame {
     after Trashed(Trashed),
     ask GainCheaper(GainCheaper),
 });
+holds!(Trashed { owner });
+holds!(GainCheaper { owner } cards { was });

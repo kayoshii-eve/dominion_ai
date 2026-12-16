@@ -66,6 +66,8 @@ frames!(Bureaucrat => enum Frame {
     then Each(EachOther<Hit>),
     ask PutBack(PutBack),
 });
+holds!(Hit {});
+holds!(PutBack { victim });
 
 #[cfg(test)]
 mod tests {

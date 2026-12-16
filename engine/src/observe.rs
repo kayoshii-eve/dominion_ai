@@ -25,16 +25,17 @@
 //! - In a turn the viewer controls (Possession), the possessed player's hand: the possessor sees
 //!   that player's cards for the whole turn (Dominion-Alchemy-Rules p.5).
 //! - The paused position: the decision (actor, subject, kind) for both players, an assumption
-//!   (Q-0012), and the legal choices for its actor only. The frame stack is copied as it is: no
-//!   frame that a game on this engine reaches holds a card hidden from the other player at that
-//!   player's decision (design document F6). Library's `Skip` would: it is refused at setup.
-//!   A prediction, not run: the two-world checks in `obscheck.rs` fail once it is reachable and
-//!   leaks.
+//!   (Q-0012), and the legal choices for its actor only. The frame stack and the pending effects
+//!   are copied with every field a frame declares hidden from the viewer (`frame::Holds`)
+//!   replaced: the card Library just drew is known to its owner alone (Dominion2nd p.13, p.9).
+//!   `determinize` deals that field a hidden card of the owner's hand with the declared types.
+//!   A field declared as one no game reaches at a decision is counted (`unreached`), not hidden.
 
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
-use crate::ids::{CardId, Player, Slot};
-use crate::state::State;
+use crate::frame::{Hidden, Holds};
+use crate::ids::{CardId, Player, Slot, Types};
+use crate::state::{State, Whose};
 use crate::turn::{Phase, TurnKind};
 use crate::zones::{Cell, Counts, Deck, Loc};
 
@@ -61,6 +62,9 @@ pub struct Observation {
     hidden_discard: u16,
     /// The kinds of the viewer's own deck positions that the viewer has not seen.
     own_unseen: Counts,
+    /// Frame fields the viewer may not know that the observation left in place: each is in a
+    /// frame declared as one no game of the cards setup accepts holds at a decision.
+    unreached: u8,
 }
 
 /// A zone, as an observation names it.
@@ -87,6 +91,50 @@ pub enum Position {
 /// Whether `viewer` makes `owner`'s decisions in this turn, and so sees `owner`'s cards.
 fn controls(s: &State, viewer: Player, owner: Player) -> bool {
     s.turn.kind == TurnKind::Possessed && s.turn.player == owner && s.turn.controller == viewer
+}
+
+/// Whether `viewer` sees what `owner` alone sees: its own cards, or those of a turn it controls.
+fn sees_as(s: &State, viewer: Player, owner: Player) -> bool {
+    viewer == owner || controls(s, viewer, owner)
+}
+
+/// Replaces each frame field `viewer` may not know with `HIDDEN`.
+struct Mask<'a> {
+    s: &'a State,
+    viewer: Player,
+    unreached: u8,
+}
+
+impl Hidden for Mask<'_> {
+    fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
+        if !sees_as(self.s, self.viewer, owner) {
+            *card = HIDDEN;
+        }
+    }
+
+    fn unreached(&mut self, what: &'static str) {
+        self.unreached = self.unreached.saturating_add(1);
+    }
+}
+
+impl Mask<'_> {
+    /// Masks the stack in place. A pending effect's frame cannot be rewritten in the table, so
+    /// one that masking would change counts as unreached; `frames!` makes every `later` frame
+    /// zero-sized, so none holds a card.
+    fn frames(&mut self, masked: &mut State) {
+        for f in masked.stack.as_mut_slice() {
+            f.hidden(self);
+        }
+        for e in self.s.pending.entries() {
+            if let Some(f) = e.frame {
+                let mut copy = f;
+                copy.hidden(self);
+                if copy != f {
+                    self.unreached = self.unreached.saturating_add(1);
+                }
+            }
+        }
+    }
 }
 
 fn plus(c: Counts, k: Slot) -> Counts {
@@ -147,7 +195,17 @@ impl State {
             o.hand = o.hand_seen;
             o.selected = Counts::default();
         }
-        Observation { viewer, masked, unknown, hidden_hand, hidden_discard: discard.total(), own_unseen }
+        let mut mask = Mask { s: self, viewer, unreached: 0 };
+        mask.frames(&mut masked);
+        Observation {
+            viewer,
+            masked,
+            unknown,
+            hidden_hand,
+            hidden_discard: discard.total(),
+            own_unseen,
+            unreached: mask.unreached,
+        }
     }
 }
 
@@ -179,6 +237,40 @@ impl Dealer<'_> {
     }
 }
 
+/// Deals each frame field `Mask` hid. A drawn card is one of the hidden cards of its owner's hand
+/// with the declared types: it is dealt first, from the unknown cards of those types, and the
+/// rest of the hand after it. Every deal of the distinct unknown cards in which the drawn card
+/// has its types is then equally likely.
+struct Fill<'a, 'b, 'c> {
+    s: &'a State,
+    viewer: Player,
+    deal: &'b mut Dealer<'c>,
+    left: &'a mut Counts,
+    /// The cards dealt to the owner's hand.
+    hand: Counts,
+}
+
+impl Hidden for Fill<'_, '_, '_> {
+    fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
+        if sees_as(self.s, self.viewer, owner) {
+            return;
+        }
+        let mut of_types = Counts::default();
+        for (k, n) in self.left.iter() {
+            if self.s.types_of(k, Whose::Player(owner)).has(types) {
+                of_types = of_types.with(k, n);
+            }
+        }
+        assert!(of_types.total() > 0, "the drawn card's types match no hidden card of its owner");
+        let k = self.deal.one(self.s, owner, &mut of_types);
+        *self.left = self.left.with(k, self.left.get(k) - 1);
+        self.hand = plus(self.hand, k);
+        *card = k;
+    }
+
+    fn unreached(&mut self, what: &'static str) {}
+}
+
 impl Observation {
     pub fn viewer(&self) -> Player {
         self.viewer
@@ -202,7 +294,16 @@ impl Observation {
         let mut left = self.own_unseen;
         deal.positions(&mut s, v, v, &mut left);
         let mut left = self.unknown;
-        for _ in 0..self.hidden_hand {
+        let mut stack = s.stack;
+        let mut fill = Fill { s: &s, viewer: v, deal: &mut deal, left: &mut left, hand: Counts::default() };
+        for f in stack.as_mut_slice() {
+            f.hidden(&mut fill);
+        }
+        let drawn = fill.hand;
+        assert!(drawn.total() <= self.hidden_hand, "a hidden frame card with no hidden card in hand to be");
+        s.stack = stack;
+        s.zones.own[o.index()].hand = sum(s.zones.own[o.index()].hand, &drawn);
+        for _ in drawn.total()..self.hidden_hand {
             let k = deal.one(&s, o, &mut left);
             s.zones.own[o.index()].hand = plus(s.zones.own[o.index()].hand, k);
         }
@@ -300,6 +401,54 @@ impl Observation {
         &self.masked
     }
 
+    /// Frame fields the viewer may not know that this observation could not hide (`Mask`). 0 at
+    /// every decision of a game of the cards setup accepts; the observation check fails otherwise.
+    pub(crate) fn unreached(&self) -> u8 {
+        self.unreached
+    }
+
+    /// The first part of two observations of one viewer that differs, by name, for a failure
+    /// message.
+    pub(crate) fn first_difference(&self, other: &Observation) -> Option<String> {
+        let (a, b) = (&self.masked, &other.masked);
+        let mut parts: Vec<(String, bool)> = vec![
+            ("viewer".into(), self.viewer != other.viewer),
+            ("unknown".into(), self.unknown != other.unknown),
+            ("hidden_hand".into(), self.hidden_hand != other.hidden_hand),
+            ("hidden_discard".into(), self.hidden_discard != other.hidden_discard),
+            ("own_unseen".into(), self.own_unseen != other.own_unseen),
+            ("unreached".into(), self.unreached != other.unreached),
+        ];
+        for p in [Player::P0, Player::P1] {
+            let (x, y) = (&a.zones.own[p.index()], &b.zones.own[p.index()]);
+            let n = p.index();
+            parts.extend([
+                (format!("P{n} hand"), x.hand != y.hand),
+                (format!("P{n} hand marks"), x.hand_seen != y.hand_seen),
+                (format!("P{n} discard"), x.discard != y.discard),
+                (format!("P{n} discard marks"), x.discard_seen != y.discard_seen),
+                (format!("P{n} discard top"), x.discard_top != y.discard_top),
+                (format!("P{n} deck"), x.deck != y.deck),
+                (format!("P{n} selection"), x.selected != y.selected),
+            ]);
+        }
+        let (sa, sb) = (a.stack.as_slice(), b.stack.as_slice());
+        let at = sa.iter().zip(sb).position(|(x, y)| x != y).unwrap_or(sa.len().min(sb.len()));
+        parts.extend([
+            ("zones".into(), a.zones != b.zones),
+            (format!("the frame stack at {at}: {:?} against {:?}", sa.get(at), sb.get(at)), a.stack != b.stack),
+            ("pending".into(), a.pending != b.pending),
+            ("turn".into(), a.turn != b.turn),
+            ("extra".into(), a.extra != b.extra),
+            ("tokens".into(), a.tokens != b.tokens),
+            ("landscapes".into(), a.landscapes != b.landscapes),
+            ("fate".into(), a.fate != b.fate),
+            ("result".into(), a.result != b.result),
+            ("rules or kinds".into(), a.rules != b.rules || a.kinds != b.kinds),
+        ]);
+        parts.into_iter().find_map(|(name, differs)| differs.then_some(name))
+    }
+
     fn loc(&self, zone: Zone) -> Loc {
         match zone {
             Zone::Hand(p) => Loc::Hand(p),
@@ -311,6 +460,16 @@ impl Observation {
             Zone::Supply => Loc::Supply,
             Zone::Trash => Loc::Trash,
         }
+    }
+}
+
+#[cfg(test)]
+impl Observation {
+    /// One hidden card more in the other player's hand than the observation leaves unplaced: an
+    /// observation off by one, for the identity check's test (`obscheck.rs`).
+    pub(crate) fn with_hidden_hand_off_by_one(mut self) -> Observation {
+        self.hidden_hand += 1;
+        self
     }
 }
 
@@ -572,6 +731,188 @@ mod tests {
         }
         assert_eq!(village.s.observe(P1), smithy.s.observe(P1), "P1 did not see which Action was drawn");
         assert_ne!(village.s.observe(P0), smithy.s.observe(P0), "P0 drew it");
+    }
+
+    /// A small game paused at P0's Library decision: P0 held Library and four Coppers, every card
+    /// hidden from P1, over a deck of Village, Smithy, Silver, Estate and Gold in an order nobody
+    /// knows. The first seed whose draws reach an Action.
+    fn library_paused() -> crate::selfcheck::kit::Game {
+        use crate::selfcheck::kit::Game;
+        let mut g = Game::new(&["Library", "Village", "Smithy"]);
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[], &[id::VILLAGE, id::SMITHY, id::SILVER, id::ESTATE, id::GOLD], &[]);
+        g.action_phase();
+        (0..40)
+            .map(|seed| {
+                let mut w = g;
+                w.rng = Capped::test(seed);
+                w.play(id::LIBRARY);
+                w
+            })
+            .find(|w| w.asks() == Some((P0, crate::decision::Asker::Card(id::LIBRARY), 2)))
+            .expect("a seed whose draws reach an Action")
+    }
+
+    /// The card a Library decision offers, which is the card its frame holds.
+    fn offered_card(s: &State) -> Slot {
+        let legal = s.legal();
+        let [crate::decision::Choice::Stop, crate::decision::Choice::Card(c)] = legal.as_slice() else {
+            panic!("Library offers Stop and the drawn card: {legal:?}")
+        };
+        s.slot_of(*c).expect("in the game")
+    }
+
+    /// Acceptance of the integration unit, item 2: a state sampled from P1's observation at P0's
+    /// Library decision observes as the source, holds the same cards, breaks no zone invariant,
+    /// offers P0 the same decision with a drawn card that is an Action in P0's hand, and steps
+    /// with each of P0's choices.
+    #[test]
+    fn a_sample_at_the_other_player_s_library_decision_round_trips_and_steps() {
+        let g = library_paused();
+        let view = g.s.observe(P1);
+        let mut rng = crate::chance::Rng::new(3);
+        for _ in 0..2_000 {
+            let det = view.determinize(&mut rng);
+            assert_eq!(det.observe(P1), view);
+            assert_eq!((det.zones.census(), det.zones.violation()), (g.s.zones.census(), None));
+            assert_eq!(det.decision(), g.s.decision());
+            let k = offered_card(&det);
+            assert!(det.types_of(k, Whose::Player(P0)).has(Types::ACTION), "{}", det.id(k).name());
+            assert!(det.count(Loc::Hand(P0), k) > 0, "the drawn card is in hand");
+            for c in det.legal().as_slice() {
+                det.clone().step(*c, &mut rng.clone()).expect("each of P0's choices steps");
+            }
+        }
+    }
+
+    /// `n` choose `k`.
+    fn binomial(n: u16, k: u16) -> f64 {
+        (0..k).map(|i| f64::from(n - i) / f64::from(i + 1)).product()
+    }
+
+    /// Acceptance of the integration unit, item 2: at P0's Library decision, P1 knows that one of
+    /// P0's hidden hand cards, the one just drawn, is an Action. Taking the hidden cards as
+    /// distinct, every assignment of them to the drawn card, the rest of the hand and the deck in
+    /// which the drawn card is an Action is equally likely. So the drawn kind is `A` with the
+    /// share of Action cards of kind `A` among the unknown cards, and the rest of the hand is a
+    /// uniform draw without replacement from the others (multivariate hypergeometric). Over
+    /// 120,000 determinizations every allowed deal appears, no other does, and each count lies
+    /// within 5 standard deviations of its expected count.
+    #[test]
+    fn determinize_deals_the_drawn_card_and_the_hand_uniformly() {
+        let g = library_paused();
+        let view = g.s.observe(P1);
+        let (unknown, h) = (view.unknown, view.hidden_hand);
+        let action = |k: Slot| g.s.types_of(k, Whose::Player(P0)).has(Types::ACTION);
+        let actions: u16 = unknown.iter().filter(|&(k, _)| action(k)).map(|(_, n)| u16::from(n)).sum();
+        let mut expected: BTreeMap<String, f64> = BTreeMap::new();
+        for (a, na) in unknown.iter().filter(|&(k, _)| action(k)) {
+            let rest = unknown.with(a, na - 1);
+            for r in multisets(rest, h - 1) {
+                let p = f64::from(na) / f64::from(actions)
+                    * r.iter().map(|(k, n)| binomial(rest.get(k).into(), n.into())).product::<f64>()
+                    / binomial(rest.total(), h - 1);
+                let key = format!("{:?}", (a, plus(r, a), minus(rest, &r)));
+                *expected.entry(key).or_insert(0.0) += p;
+            }
+        }
+        assert!((expected.values().sum::<f64>() - 1.0).abs() < 1e-9);
+        let n = 120_000u32;
+        let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+        let mut rng = crate::chance::Rng::new(0xd1ce);
+        for _ in 0..n {
+            let det = view.determinize(&mut rng);
+            let o = &det.zones.own[P0.index()];
+            let key = format!("{:?}", (offered_card(&det), minus(o.hand, &o.hand_seen), o.deck.pool));
+            assert!(expected.contains_key(&key), "a deal the observation does not allow: {key}");
+            *seen.entry(key).or_default() += 1;
+        }
+        println!("library deals: {} allowed, {} seen over {n} determinizations", expected.len(), seen.len());
+        assert!(expected.len() >= 10, "{} deals: the game is too small to test", expected.len());
+        for (key, p) in &expected {
+            let count = seen.get(key).copied().unwrap_or(0) as f64;
+            let (mean, sd) = (n as f64 * p, (n as f64 * p * (1.0 - p)).sqrt());
+            assert!((count - mean).abs() <= 5.0 * sd, "deal {key}: {count} times, expected {mean:.1} sd {sd:.1}");
+        }
+    }
+
+    /// A viewer who controls P0's turn sees the card Library drew; a sample keeps it.
+    #[test]
+    fn the_possessor_sees_the_card_library_drew() {
+        let mut g = library_paused();
+        g.s.turn.controller = P1;
+        g.s.turn.kind = TurnKind::Possessed;
+        let view = g.s.observe(P1);
+        let det = view.determinize(&mut crate::chance::Rng::new(5));
+        assert_eq!(offered_card(&det), offered_card(&g.s));
+        assert_eq!(det.zones.own[P0.index()].hand, g.s.zones.own[P0.index()].hand);
+    }
+
+    /// The two marks of the forced-decision rule (`Turn::returned`, `Turn::return_first`) follow
+    /// from which decisions were returned, which both players see (the decision is public,
+    /// Q-0012): each is in both players' observations, and a sample keeps it.
+    #[test]
+    fn the_marks_of_the_forced_decision_rule_are_public_and_kept_by_a_sample() {
+        let (s, _) = game(15);
+        for (returned, return_first) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut t = s;
+            (t.turn.returned, t.turn.return_first) = (returned, return_first);
+            for viewer in [P0, P1] {
+                let view = t.observe(viewer);
+                assert_eq!((view.public().turn.returned, view.public().turn.return_first), (returned, return_first));
+                let det = view.determinize(&mut crate::chance::Rng::new(1));
+                assert_eq!((det.turn.returned, det.turn.return_first), (returned, return_first));
+            }
+        }
+        let mut t = s;
+        t.turn.returned = !s.turn.returned;
+        assert_ne!(t.observe(P1), s.observe(P1), "returned");
+        let mut t = s;
+        t.turn.return_first = !s.turn.return_first;
+        assert_ne!(t.observe(P1), s.observe(P1), "return_first");
+    }
+
+    /// While P0 picks the cards Militia makes it discard, P1's observation has no selection and
+    /// neither has a sample of it, which steps through the rest of the pick; P0's own sample, and
+    /// one by a viewer who controls P0's turn, keep the selection.
+    #[test]
+    fn a_sample_of_another_player_s_selection_in_progress_starts_it_again() {
+        use crate::selfcheck::kit::Game;
+        let mut g = Game::new(&["Militia"]);
+        g.arrange(P0, &[id::COPPER, id::COPPER, id::ESTATE, id::SILVER, id::DUCHY], &[], &[], &[]);
+        let k = g.slot(id::COPPER);
+        g.s.zones.select(Loc::Hand(P0), k);
+        for viewer in [P0, P1] {
+            let det = g.s.observe(viewer).determinize(&mut crate::chance::Rng::new(9));
+            let kept = if viewer == P0 { 1 } else { 0 };
+            assert_eq!(det.zones.selected(P0).get(k), kept, "P{}", viewer.index());
+            assert_eq!(det.zones.violation(), None);
+        }
+        let mut possessed = g.s;
+        possessed.turn.controller = P1;
+        possessed.turn.kind = TurnKind::Possessed;
+        let det = possessed.observe(P1).determinize(&mut crate::chance::Rng::new(9));
+        assert_eq!(det.zones.selected(P0).get(k), 1, "the possessor sees the pick");
+        let mut m = Game::new(&["Militia"]);
+        m.arrange(P1, &[id::COPPER, id::COPPER, id::ESTATE, id::SILVER, id::DUCHY], &[], &[], &[]);
+        m.arrange(P0, &[id::MILITIA], &[], &[], &[]);
+        m.action_phase();
+        m.play(id::MILITIA);
+        assert_eq!(m.asks().map(|a| a.0), Some(P1));
+        m.step(m.legal()[0]);
+        assert_eq!(m.s.zones.selected(P1).total(), 1, "one card picked of two");
+        let view = m.s.observe(P0);
+        let mut rng = crate::chance::Rng::new(4);
+        for _ in 0..200 {
+            let mut det = view.determinize(&mut rng);
+            assert_eq!(det.zones.selected(P1).total(), 0);
+            assert_eq!(det.observe(P0), view);
+            while det.decision().is_some_and(|d| d.actor == P1) {
+                let c = det.legal().as_slice()[0];
+                det.step(c, &mut rng).expect("the pick goes on");
+            }
+            assert_eq!(det.size(Loc::Hand(P1)), 3, "the sample's pick discards down to three");
+        }
     }
 
     /// Dominion2nd p.9: the Supply, the trash, the cards in play and the cards set aside face up

@@ -53,3 +53,4 @@ impl Decide<Ratcatcher> for TrashOne {
 frames!(Ratcatcher => enum Frame {
     ask TrashOne(TrashOne),
 });
+holds!(TrashOne { owner });

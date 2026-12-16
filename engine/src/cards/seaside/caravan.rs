@@ -30,3 +30,4 @@ impl Later<Caravan> for NextTurn {
 frames!(Caravan => enum Frame {
     later NextTurn(NextTurn),
 });
+holds!(NextTurn {});

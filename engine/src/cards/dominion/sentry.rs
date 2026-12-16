@@ -102,6 +102,8 @@ frames!(Sentry => enum Frame {
     ask FateOf(FateOf),
     ask Order(Order),
 });
+holds!(FateOf { me, i, back });
+holds!(Order { me });
 
 #[cfg(test)]
 mod tests {

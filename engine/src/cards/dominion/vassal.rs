@@ -70,6 +70,8 @@ frames!(Vassal => enum Frame {
     after Flipped(Flipped),
     ask PlayIt(PlayIt),
 });
+holds!(Flipped { owner });
+holds!(PlayIt { owner } cards { card });
 
 #[cfg(test)]
 mod tests {

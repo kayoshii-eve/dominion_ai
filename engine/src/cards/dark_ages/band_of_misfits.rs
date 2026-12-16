@@ -52,3 +52,4 @@ impl Decide<BandOfMisfits> for Choose {
 frames!(BandOfMisfits => enum Frame {
     ask Choose(Choose),
 });
+holds!(Choose { me });

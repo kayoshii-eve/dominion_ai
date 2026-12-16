@@ -29,3 +29,4 @@ impl Later<TheRiversGift> for DrawAtEnd {
 frames!(TheRiversGift => enum Frame {
     later DrawAtEnd(DrawAtEnd),
 });
+holds!(DrawAtEnd {});

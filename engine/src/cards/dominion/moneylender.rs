@@ -45,6 +45,7 @@ impl Decide<Moneylender> for TrashCopper {
 frames!(Moneylender => enum Frame {
     ask TrashCopper(TrashCopper),
 });
+holds!(TrashCopper { owner });
 
 #[cfg(test)]
 mod tests {

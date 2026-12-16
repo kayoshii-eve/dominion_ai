@@ -44,6 +44,7 @@ impl Selects<Poacher> for DiscardPerEmpty {
 frames!(Poacher => enum Frame {
     pick DiscardPerEmpty(DiscardPerEmpty),
 });
+holds!(DiscardPerEmpty { owner });
 
 #[cfg(test)]
 mod tests {

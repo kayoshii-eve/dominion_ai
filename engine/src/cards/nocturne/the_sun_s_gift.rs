@@ -94,3 +94,6 @@ frames!(TheSunsGift => enum Frame {
     then Arrange(Arrange),
     ask Place(Place),
 });
+holds!(DiscardLooked { owner });
+holds!(Arrange { owner, at, kept });
+holds!(Place { owner, at, kept });

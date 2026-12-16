@@ -94,6 +94,9 @@ frames!(Library => enum Frame {
     after Drew(Drew),
     ask Skip(Skip),
 });
+holds!(Next { owner });
+holds!(Drew { owner });
+holds!(Skip { owner } drawn { card: owner, Types::ACTION });
 
 #[cfg(test)]
 mod tests {

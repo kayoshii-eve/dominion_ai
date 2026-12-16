@@ -47,3 +47,4 @@ impl Decide<Inheritance> for Choose {
 frames!(Inheritance => enum Frame {
     ask Choose(Choose),
 });
+holds!(Choose { buyer });

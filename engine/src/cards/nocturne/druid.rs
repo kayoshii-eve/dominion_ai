@@ -41,3 +41,4 @@ impl Decide<Druid> for ChooseBoon {
 frames!(Druid => enum Frame {
     ask ChooseBoon(ChooseBoon),
 });
+holds!(ChooseBoon { owner });

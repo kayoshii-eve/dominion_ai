@@ -39,3 +39,4 @@ impl Decide<TheFlamesGift> for TrashOne {
 frames!(TheFlamesGift => enum Frame {
     ask TrashOne(TrashOne),
 });
+holds!(TrashOne { owner });

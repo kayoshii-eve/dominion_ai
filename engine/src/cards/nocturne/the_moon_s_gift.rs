@@ -41,3 +41,4 @@ impl Decide<TheMoonsGift> for FromDiscard {
 frames!(TheMoonsGift => enum Frame {
     ask FromDiscard(FromDiscard),
 });
+holds!(FromDiscard { owner });

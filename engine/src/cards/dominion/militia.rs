@@ -54,6 +54,8 @@ frames!(Militia => enum Frame {
     then Each(EachOther<Hit>),
     pick Discard(DiscardDown),
 });
+holds!(Hit {});
+holds!(DiscardDown { victim, excess });
 
 #[cfg(test)]
 mod tests {

@@ -45,3 +45,4 @@ impl After<War> for Revealed {
 frames!(War => enum Frame {
     after Revealed(Revealed),
 });
+holds!(Revealed { owner });

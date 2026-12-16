@@ -47,3 +47,4 @@ impl Decide<Overlord> for Choose {
 frames!(Overlord => enum Frame {
     ask Choose(Choose),
 });
+holds!(Choose { me });

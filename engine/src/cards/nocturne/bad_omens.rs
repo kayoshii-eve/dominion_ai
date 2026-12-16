@@ -42,3 +42,4 @@ impl Then<BadOmens> for Coppers {
 frames!(BadOmens => enum Frame {
     then Coppers(Coppers),
 });
+holds!(Coppers { owner });

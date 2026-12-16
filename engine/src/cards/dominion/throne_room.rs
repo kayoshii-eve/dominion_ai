@@ -47,6 +47,7 @@ impl Decide<ThroneRoom> for Choose {
 frames!(ThroneRoom => enum Frame {
     ask Choose(Choose),
 });
+holds!(Choose { me });
 
 #[cfg(test)]
 mod tests {

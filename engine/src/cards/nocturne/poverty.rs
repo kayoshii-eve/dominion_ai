@@ -40,3 +40,4 @@ impl Selects<Poverty> for DiscardDown {
 frames!(Poverty => enum Frame {
     pick DiscardDown(DiscardDown),
 });
+holds!(DiscardDown { owner, excess });

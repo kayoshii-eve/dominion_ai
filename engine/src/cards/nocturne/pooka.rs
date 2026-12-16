@@ -49,3 +49,4 @@ impl Decide<Pooka> for TrashTreasure {
 frames!(Pooka => enum Frame {
     ask TrashTreasure(TrashTreasure),
 });
+holds!(TrashTreasure { owner });

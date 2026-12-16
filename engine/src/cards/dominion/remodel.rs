@@ -68,6 +68,8 @@ frames!(Remodel => enum Frame {
     ask TrashOne(TrashOne),
     ask GainUpTo(GainUpTo),
 });
+holds!(TrashOne { owner });
+holds!(GainUpTo { owner } cards { cap });
 
 #[cfg(test)]
 mod tests {

@@ -39,3 +39,4 @@ impl Selects<TheWindsGift> for DiscardTwo {
 frames!(TheWindsGift => enum Frame {
     pick DiscardTwo(DiscardTwo),
 });
+holds!(DiscardTwo { owner });

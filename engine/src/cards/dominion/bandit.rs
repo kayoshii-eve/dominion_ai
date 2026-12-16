@@ -62,6 +62,8 @@ frames!(Bandit => enum Frame {
     then Each(EachOther<Hit>),
     ask TrashOne(TrashOne),
 });
+holds!(Hit {});
+holds!(TrashOne { victim });
 
 #[cfg(test)]
 mod tests {

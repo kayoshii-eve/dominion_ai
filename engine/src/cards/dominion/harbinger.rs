@@ -44,6 +44,7 @@ impl Decide<Harbinger> for FromDiscard {
 frames!(Harbinger => enum Frame {
     ask FromDiscard(FromDiscard),
 });
+holds!(FromDiscard { owner });
 
 #[cfg(test)]
 mod tests {

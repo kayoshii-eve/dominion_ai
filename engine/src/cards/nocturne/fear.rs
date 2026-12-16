@@ -52,3 +52,4 @@ impl Decide<Fear> for DiscardOne {
 frames!(Fear => enum Frame {
     ask DiscardOne(DiscardOne),
 });
+holds!(DiscardOne { owner });

@@ -332,6 +332,17 @@ where
     }
 }
 
+/// The attack loop holds the attacker's play, the players left to visit, and the card's victim
+/// part, which declares its own fields.
+impl<V: crate::frame::Holds> crate::frame::Holds for EachOther<V> {
+    fn hidden(&mut self, v: &mut dyn crate::frame::Hidden) {
+        let EachOther { attacker, left, victim } = self;
+        crate::frame::public(attacker);
+        crate::frame::public(left);
+        victim.hidden(v);
+    }
+}
+
 /// Read access for one hook of card `C`, as the state is when the hook starts.
 #[must_use = "a hook that ignores its Hook writes no steps"]
 pub(crate) struct Hook<'a, C> {
@@ -855,6 +866,14 @@ macro_rules! frames {
                 }
             }
         }
+
+        impl $crate::frame::Holds for $F {
+            fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
+                match *self {
+                    $( $F::$V(ref mut x) => $crate::frame::Holds::hidden(x, v), )*
+                }
+            }
+        }
     };
 
     (@is_after after) => { true };
@@ -1085,15 +1104,42 @@ macro_rules! registry {
                 match self { $( CardFrame::$Name(f) => f.is_pick() ),* }
             }
         }
+
+        impl $crate::frame::Holds for CardFrame {
+            fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
+                match self { $( CardFrame::$Name(f) => $crate::frame::Holds::hidden(f, v) ),* }
+            }
+        }
     };
 }
 pub(crate) use registry;
 
+/// Declares what a pause struct holds (`frame::Holds`). Every field is named once: in the first
+/// list when its type tells every player the same thing (`frame::Public`); in `cards` when it
+/// names a card, or depends on one, that every player knows; in `drawn` (`field: owner, types`)
+/// when it is the card that the player in the `owner` field just drew, which has one of `types`.
+/// The pattern names every field, so a field added later does not compile until it is declared
+/// here. Each `cards` and `drawn` field has a row in the design document's table.
+macro_rules! holds {
+    ($T:ident { $($f:ident),* $(,)? }
+        $(cards { $($c:ident),* $(,)? })?
+        $(drawn { $($d:ident : $o:ident, $t:expr);* $(;)? })?) => {
+        impl $crate::frame::Holds for $T {
+            fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
+                let $T { $($f,)* $($($c: _,)*)? $($($d,)*)? } = self;
+                $( $crate::frame::public($f); )*
+                $($( v.drawn(*$o, $t, $d); )*)?
+            }
+        }
+    };
+}
+pub(crate) use holds;
+
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlaysCards, ReceiveFn,
-        ScoreFn, Selection, Spent, TraitRule, Trigger, Victim,
+        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlaysCards,
+        ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};

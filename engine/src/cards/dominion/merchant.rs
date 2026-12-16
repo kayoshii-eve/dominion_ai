@@ -38,6 +38,7 @@ impl Later<Merchant> for FirstSilver {
 frames!(Merchant => enum Frame {
     later FirstSilver(FirstSilver),
 });
+holds!(FirstSilver {});
 
 #[cfg(test)]
 mod tests {

@@ -67,6 +67,8 @@ frames!(Artisan => enum Frame {
     ask GainToHand(GainToHand),
     ask PutBack(PutBack),
 });
+holds!(GainToHand { owner });
+holds!(PutBack { owner });
 
 #[cfg(test)]
 mod tests {

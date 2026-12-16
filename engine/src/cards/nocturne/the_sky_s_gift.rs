@@ -71,3 +71,5 @@ frames!(TheSkysGift => enum Frame {
     ask Offer(Offer),
     pick DiscardThree(DiscardThree),
 });
+holds!(Offer { owner });
+holds!(DiscardThree { owner });

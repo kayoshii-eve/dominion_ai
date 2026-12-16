@@ -4,13 +4,15 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::Fired;
+use crate::card::{Fired, Me};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
-use crate::ids::{CardId, Player, Slot};
+use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Inline, State, STACK_CAP};
-use crate::turn::{EngineFrame, Outcome, When};
+use crate::turn::{
+    About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step, Treasures, When, Window,
+};
 use crate::zones::PlayRef;
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
@@ -244,6 +246,147 @@ pub(crate) trait Paused: Copy {
     /// A `pick` frame, which completes with what it holds when no pick is legal (G3).
     fn is_pick(&self) -> bool {
         false
+    }
+}
+
+/// What a frame holds that some player may not know (design document, "フレームが持つ札").
+/// Every frame type implements it: `frames!` dispatches to each pause struct of a card, the
+/// registry to each card, and `EngineFrame` matches every variant and every step. A pause struct
+/// implements it with `holds!`, whose pattern names every field, so neither a pause struct nor a
+/// field added to one compiles until it is declared. The observation hides what the declaration
+/// says (`observe.rs`), and determinization fills it back.
+pub(crate) trait Holds {
+    /// Hands `v` each field that names a card only some players may know.
+    fn hidden(&mut self, v: &mut dyn Hidden);
+}
+
+/// Receives the fields of a frame that only some players may know, one call per field.
+pub(crate) trait Hidden {
+    /// `card` is the card the `owner` just drew, which has one of `types` and is in `owner`'s
+    /// hand. Known to `owner` and to whoever controls `owner`'s turn.
+    fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot);
+    /// A field that would name a card some player may not know, in a frame that no game of the
+    /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide
+    /// it, and counts it.
+    fn unreached(&mut self, what: &'static str);
+}
+
+/// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field
+/// of either is declared in `holds!` as a known card or a drawn one.
+pub(crate) trait Public {}
+
+impl Public for Player {}
+
+impl Public for u8 {}
+
+impl Public for bool {}
+
+/// A play: the card is in play, face up, so every player knows what it is and follows.
+impl Public for Me {}
+
+/// Used by `holds!` on each field of its first list.
+pub(crate) fn public<T: Public>(_: &mut T) {}
+
+impl Holds for Frame {
+    fn hidden(&mut self, v: &mut dyn Hidden) {
+        match self {
+            Frame::Engine(f) => f.hidden(v),
+            Frame::Card(f) => f.hidden(v),
+        }
+    }
+}
+
+/// The engine's frames (`turn.rs`). Every variant and every step is matched by its fields, so a
+/// new one does not compile until it is declared here. A step that names a card is planned and
+/// not run yet; the steps a hook plans run before the next decision unless the hook planned a
+/// decision ahead of them, and no card setup accepts does that with a step that names a card.
+impl Holds for EngineFrame {
+    fn hidden(&mut self, v: &mut dyn Hidden) {
+        match self {
+            EngineFrame::Idle
+            | EngineFrame::StartTurn
+            | EngineFrame::Cleanup
+            | EngineFrame::EndTurn
+            | EngineFrame::UseAction
+            | EngineFrame::CleanupDiscard
+            | EngineFrame::SetPhase(_)
+            | EngineFrame::PlayAll(_)
+            | EngineFrame::ActionPhase(ActionPhase { player: _ })
+            | EngineFrame::Treasures(Treasures { player: _ })
+            | EngineFrame::Buys(Buys { player: _ })
+            | EngineFrame::Night(NightPhase { player: _ })
+            | EngineFrame::ChooseWay(ChooseWay { me: _ })
+            | EngineFrame::Playing { me: _, follow: _ }
+            | EngineFrame::Resolved { me: _, plays_left: _ }
+            | EngineFrame::NextPlay { me: _, plays_left: _ } => {}
+            // A bought card is public (Dominion2nd p.5).
+            EngineFrame::Pay(_) => {}
+            // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
+            // shows itself as it resolves. A window about a moved card follows a gain, a trash or
+            // a discard of one card, which every player sees, or a discard of several cards at
+            // once, whose cards are hidden; those windows open only when a card listens to
+            // discards, and none that setup accepts does.
+            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
+                About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
+                About::Moved(_) | About::Play(_) | About::Nothing => {}
+            },
+            EngineFrame::Fire(source) => match source {
+                Source::Card(_) => v.unreached("a fired source's card"),
+                Source::Landscape(_) | Source::State(_) | Source::Pending(_) => {}
+            },
+            EngineFrame::Deliver(Outcome { moved: _, card }) => {
+                if card.is_some() {
+                    v.unreached("a delivered outcome's card");
+                }
+            }
+            EngineFrame::Step(st) => step_holds(st, v),
+        }
+    }
+}
+
+fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
+    match st {
+        Step::Counter(_)
+        | Step::Draw { player: _, left: _ }
+        | Step::Look { player: _, n: _ }
+        | Step::RevealHand { player: _ }
+        | Step::RevealTop { player: _, n: _ }
+        | Step::RevealInPlace { player: _, n: _ }
+        | Step::TopToHand { player: _ }
+        | Step::RevealDiscard { player: _ }
+        | Step::DiscardFromDeck { player: _, i: _ }
+        | Step::TrashFromDeck { player: _, i: _ }
+        | Step::DiscardSelected { from: _ }
+        | Step::TrashSelected { from: _ }
+        | Step::DiscardAside { player: _, only: _ }
+        | Step::ShuffleAsideIntoDeck { player: _ }
+        | Step::DeckToDiscard { player: _ }
+        | Step::Replay { target: _, by: _ }
+        | Step::PlayAside { me: _ }
+        | Step::ToTavern(_)
+        | Step::ExtraTurn { player: _, kind: _ }
+        | Step::SetFlag(_)
+        | Step::CleanupDraw(_)
+        | Step::ReceiveBoon { player: _, boon: _, druid: _ }
+        | Step::HexOthers { attack: _ }
+        | Step::ReceiveHex { player: _, hex: _ }
+        | Step::TakeState { player: _, state: _ }
+        | Step::ReturnState { player: _, state: _ }
+        | Step::Unaffected { player: _, attack: _ } => {}
+        Step::Reveal { player: _, card: _ }
+        | Step::Gain { player: _, card: _, to: _ }
+        | Step::Trash { player: _, card: _, from: _ }
+        | Step::Discard { player: _, card: _, from: _ }
+        | Step::Topdeck { player: _, card: _ }
+        | Step::RevealTopdeck { player: _, card: _ }
+        | Step::DiscardToDeck { player: _, card: _, shown: _ }
+        | Step::SetAside { player: _, card: _ }
+        | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::Play { owner: _, card: _, from: _, by: _, times: _ }
+        | Step::PlaySupply { card: _, me: _ }
+        | Step::Become { me: _, card: _ }
+        | Step::Call { owner: _, card: _ }
+        | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
     }
 }
 

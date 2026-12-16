@@ -74,6 +74,8 @@ frames!(Mine => enum Frame {
     ask TrashTreasure(TrashTreasure),
     ask GainTreasure(GainTreasure),
 });
+holds!(TrashTreasure { owner });
+holds!(GainTreasure { owner } cards { cap });
 
 #[cfg(test)]
 mod tests {

@@ -41,6 +41,7 @@ impl Decide<Workshop> for GainUpTo {
 frames!(Workshop => enum Frame {
     ask GainUpTo(GainUpTo),
 });
+holds!(GainUpTo { owner });
 
 #[cfg(test)]
 mod tests {

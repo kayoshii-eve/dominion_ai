@@ -29,6 +29,7 @@ impl Victim<Witch> for Hit {
 frames!(Witch => enum Frame {
     then Each(EachOther<Hit>),
 });
+holds!(Hit {});
 
 #[cfg(test)]
 mod tests {

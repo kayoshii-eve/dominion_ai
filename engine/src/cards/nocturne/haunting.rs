@@ -40,3 +40,4 @@ impl Decide<Haunting> for PutBack {
 frames!(Haunting => enum Frame {
     ask PutBack(PutBack),
 });
+holds!(PutBack { owner });

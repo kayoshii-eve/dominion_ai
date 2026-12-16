@@ -37,3 +37,4 @@ impl After<WillOWisp> for Shown {
 frames!(WillOWisp => enum Frame {
     after Shown(Shown),
 });
+holds!(Shown { owner });

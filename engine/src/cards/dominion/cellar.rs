@@ -45,6 +45,7 @@ impl Selects<Cellar> for Discard {
 frames!(Cellar => enum Frame {
     pick Discard(Discard),
 });
+holds!(Discard { owner });
 
 #[cfg(test)]
 mod tests {

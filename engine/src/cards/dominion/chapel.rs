@@ -35,6 +35,7 @@ impl Selects<Chapel> for Trash {
 frames!(Chapel => enum Frame {
     pick Trash(Trash),
 });
+holds!(Trash { owner });
 
 #[cfg(test)]
 mod tests {
