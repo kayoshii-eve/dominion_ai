@@ -140,11 +140,11 @@ s.step(int(s.legal_mask().argmax()))
 | `seat_a` | (n,) | uint8 | この対局でエージェント A が座る席 |
 | `game` | (n,) | uint64 | 行が見せる対局の、種の列の中の番号 |
 | `done` | (n,) | bool | この `step` で行の対局が終わり、新しい対局が入った |
-| `score` | (n, 2) | int16 | 終わった対局の席ごとの勝利点 |
-| `outcome` | (n, 2) | int8 | 終わった対局の席ごとの勝ち 1、引き分け 0、負け -1 |
+| `score` | (n, 2) | int16 | 終わった対局の席ごとの勝利点。`ended_limit` が真の行では 0 で、結果なしの意味 |
+| `outcome` | (n, 2) | int8 | 終わった対局の席ごとの勝ち 1、引き分け 0、負け -1。`ended_limit` が真の行では 0 で、結果なしの意味（引き分けではない） |
 | `ended_game` | (n,) | uint64 | 終わった対局の番号 |
 | `ended_seat_a` | (n,) | uint8 | 終わった対局で A が座った席 |
-| `ended_limit` | (n,) | bool | 終わった対局はターンの上限を超えて終わった。点を持たない |
+| `ended_limit` | (n,) | bool | 終わった対局はターンの上限を超えて終わった。結果を持たない（`score` と `outcome` の 0 は引き分けでも 0 点でもない） |
 
 `Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
