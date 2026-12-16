@@ -96,6 +96,22 @@ mod tests {
         assert_eq!(g.seen(P1, Loc::Discard(P0), id::GOLD), 0);
     }
 
+    /// Dominion2nd p.9, p.12: the other player knows of the discard pile only its top card, at
+    /// Harbinger's decision and after the move of a card from it; showing the pile before the
+    /// move would leave every card of it known.
+    #[test]
+    fn harbinger_shows_the_other_player_only_the_top_of_the_discard_pile() {
+        let mut g = Game::new(&["Harbinger"]);
+        g.arrange(P0, &[id::HARBINGER], &[id::COPPER], &[], &[id::GOLD, id::ESTATE, id::COPPER, id::SILVER]);
+        g.hide_discard(P0);
+        g.action_phase();
+        g.play(id::HARBINGER);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::HARBINGER), 0)));
+        assert_eq!(g.known(P1, Loc::Discard(P0)), 1, "the top card, at the decision");
+        g.step(card(id::GOLD));
+        assert_eq!(g.known(P1, Loc::Discard(P0)), 1, "the top card, after the move");
+    }
+
     /// Dominion2nd p.12, p.9: in its owner's own turn the look through the discard pile is the
     /// owner's alone. The worlds swap a card under the top of P0's discard pile with one deep in
     /// P0's deck; P1 cannot tell them apart at Harbinger's decision or after it, through P1's
@@ -126,6 +142,6 @@ mod tests {
     /// P1's next decision.
     #[test]
     fn the_card_harbinger_draws_is_hidden_from_the_other_player() {
-        alike(P1, drawing(&["Harbinger"], id::HARBINGER), 1, playing(&[id::HARBINGER]));
+        alike(P1, drawing(&["Harbinger"], id::HARBINGER, 1), 1, playing(&[id::HARBINGER]));
     }
 }
