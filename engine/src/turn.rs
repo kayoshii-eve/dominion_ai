@@ -1446,7 +1446,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             Outcome { moved: 1, card: Some(card) }
         }
         Step::ToTavern(me) => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),
-        Step::ExtraTurn { kind, .. } => {
+        Step::ExtraTurn { player, kind } => {
+            // With two players the queue derives whose extra turn it is from the turn player
+            // (`ExtraTurns::end_turn`): an Outpost turn is the turn player's, a possessed turn the
+            // other player's. A step that names another player would be dropped silently.
+            let whose = if kind == TurnKind::Possessed { s.turn.player.other() } else { s.turn.player };
+            assert_eq!(player, whose, "an extra turn of {kind:?} for {player:?} in a turn of {:?}", s.turn.player);
             let earned = &mut s.extra.this_turn;
             match kind {
                 TurnKind::Outpost => earned.outpost = true,

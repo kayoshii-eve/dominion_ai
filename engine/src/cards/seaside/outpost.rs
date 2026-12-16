@@ -90,6 +90,22 @@ mod tests {
         assert_eq!([id::THRONE_ROOM, id::OUTPOST].map(|c| g.count(Loc::Discard(P0), c)), [1, 1]);
     }
 
+    /// Seaside2nd p.5, p.3: of two Outposts played in one turn, the second does nothing, so it
+    /// has nothing left to do and is discarded in this turn's Clean-up while the first stays.
+    #[test]
+    fn of_two_outposts_in_one_turn_only_the_first_stays() {
+        let hand = [id::VILLAGE, id::OUTPOST, id::OUTPOST, id::COPPER, id::COPPER];
+        let mut g = outpost_ready(Rules::default(), &hand, &[id::SILVER; 16]);
+        g.play(id::VILLAGE);
+        g.play(id::OUTPOST);
+        g.play(id::OUTPOST);
+        g.next_turn();
+        assert_eq!((g.turn().1, g.size(Loc::Hand(P0))), (TurnKind::Outpost, 3));
+        assert_eq!((g.count(Loc::InPlay(P0), id::OUTPOST), g.count(Loc::Discard(P0), id::OUTPOST)), (1, 1));
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Normal, 3), "one extra turn");
+    }
+
     /// Seaside2nd p.5: Outpost played in the turn after the player's own turn (the extra turn
     /// itself) does nothing: no other extra turn, a hand of five, and it is discarded at once.
     #[test]
