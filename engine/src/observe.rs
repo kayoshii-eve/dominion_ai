@@ -173,8 +173,11 @@ fn hide_unseen(deck: &mut Deck, viewer: Player) -> Counts {
 
 impl State {
     /// The observation of `viewer`: everything `viewer` may know and nothing else (module
-    /// documentation). Defined at every decision; at the other player's decision the frame stack
-    /// is as public as the frames the engine reaches (F6).
+    /// documentation). Defined at every decision. Each frame declares what it holds
+    /// (`frame::Holds`), and the observation hides what `viewer` may not know: the card Library
+    /// just drew is replaced for a viewer who is neither its owner nor the controller of the
+    /// owner's turn. A field declared as unreached (one no accepted game holds at a decision) is
+    /// left in place and counted in `Observation::unreached`.
     pub fn observe(&self, viewer: Player) -> Observation {
         let other = viewer.other();
         let mut masked = *self;

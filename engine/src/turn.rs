@@ -94,8 +94,10 @@ pub(crate) enum About {
 
 /// What a step did, delivered to an `After` continuation (B10). `moved` counts the cards the
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
-/// Hidden from the other player when the move was: the outcome lives only for the instant
-/// between the step and its continuation, never at a decision point (design document F6).
+/// The outcome lives only for the instant between the step and its continuation, so no game that
+/// setup accepts holds one at a decision point. Its `card` may name a card the other player may
+/// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
+/// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
     pub(crate) moved: u8,

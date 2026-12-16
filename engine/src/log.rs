@@ -9,6 +9,15 @@
 //! answer of 2026-12-16, Q-0003). The script answers such an event with its fallback generator.
 //! The fallback is stepped at every chance outcome, logged or not, so a log recorded from a
 //! generator with seed `s` replays exactly when `fallback_seed` is `s`, whatever it leaves out.
+//!
+//! A log is the full record of a game, never what a player knows. Whole, or with the cards of
+//! its draws left out, it holds every choice of both players: the answers a player gives in
+//! private (a reaction declined, a card kept at a question about it, the cards discarded beyond
+//! the top, a card put on the deck from the hand or the discard pile) and the choices at
+//! decisions that pass without a public act. It is for replay and for a developer reading a game.
+//! Give a player or an agent an `Observation` and nothing else as what that player knows. A log
+//! one player may see is not defined here: the unit that first needs one defines it and tests it
+//! with pairs of worlds the viewer cannot tell apart.
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Choice, Illegal};
@@ -18,6 +27,7 @@ use crate::state::{Rules, State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// A choice of `actor`, whoever may see it at a table: a private answer is a `Choice` too.
     Choice {
         actor: Player,
         choice: Choice,
@@ -39,6 +49,15 @@ pub enum Event {
     },
 }
 
+/// The full record of one game: the kingdom, the rules, and every event in order.
+///
+/// This is not a view of any player. It holds the choices of both players, including private
+/// answers and choices at decisions that pass without a public act, and with the cards of the
+/// draws left out (`card: None`) it still holds them. Two games that one player cannot tell apart
+/// from what that player has seen have different logs (a declined reaction, a card kept at
+/// Library's question, discards beyond the top, a card put on the deck). Use it to replay a game
+/// and to read one as a developer. Never hand it to a player or to an agent as what that player
+/// knows: that is an `Observation`. A log a player may see is not defined in this unit.
 #[derive(Clone, Debug)]
 pub struct GameLog {
     pub kingdom: Kingdom,
@@ -49,7 +68,8 @@ pub struct GameLog {
     pub events: Vec<Event>,
 }
 
-/// Wraps a `Chance` and appends each outcome to a log.
+/// Wraps a `Chance` and appends each outcome to a log. The caller appends the choices. What it
+/// builds is the full record of the game (`GameLog`), not a view of any player.
 pub struct Recorder<'a> {
     pub inner: &'a mut dyn Chance,
     pub events: &'a mut Vec<Event>,
@@ -196,6 +216,7 @@ pub enum Mismatch {
 }
 
 /// Plays the log's game again and returns its final state, or the first event that does not fit.
+/// The final state is the real one, which holds every player's cards: it is not for a player.
 pub fn replay(log: &GameLog) -> Result<State, Mismatch> {
     let mut script = Script::new(&log.events, Rng::new(log.fallback_seed));
     let start = log.kingdom.start(log.rules, &mut script);
