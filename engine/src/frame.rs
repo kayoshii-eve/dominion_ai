@@ -487,3 +487,106 @@ mod tests {
         assert_eq!(popped, (0..n).map(counter).collect::<Vec<_>>());
     }
 }
+
+/// The run loop's paths that no card the loop runs takes yet: a set pick, a card's own
+/// decision, and an `after` frame receiving its step's outcome. Cellar and Vassal exercise them
+/// in games built without setup's check; this tests the loop, not those cards.
+#[cfg(test)]
+mod paths {
+    use super::*;
+    use crate::chance::Rng;
+    use crate::decision::Asker;
+    use crate::ids::id;
+    use crate::setup::Kingdom;
+    use crate::state::Rules;
+    use crate::turn::{ActionPhase, GainTo, Phase, When};
+    use crate::zones::{Loc, Move};
+
+    const P0: Player = Player::P0;
+
+    fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Rng) {
+        let mut k = Kingdom::EMPTY;
+        for &c in cards {
+            k.piles.push(c);
+        }
+        let mut rng = Rng::new(21);
+        let mut s = k.build(Rules::default(), &mut rng).expect("built");
+        let slot = |s: &State, c: CardId| s.slot_of(c).expect("in the game");
+        for k in s.kinds.slots() {
+            while s.count(Loc::Hand(P0), k) > 0 {
+                s.zones.apply(&s.kinds, P0, P0, Move::Trash(k, Loc::Hand(P0)), &mut rng);
+            }
+        }
+        for &(c, n) in hand {
+            for _ in 0..n {
+                let k = slot(&s, c);
+                s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, GainTo::Hand), &mut rng);
+            }
+        }
+        s.stack.pop();
+        s.turn.phase = Phase::Action;
+        s.stack.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player: P0 })));
+        s.run(&mut rng);
+        (s, rng)
+    }
+
+    fn kind(s: &State) -> (Asker, u8) {
+        let d = s.decision().expect("a decision");
+        (d.kind.asker, d.kind.step)
+    }
+
+    /// G3: a set is picked one kind per decision, never below the previous pick, with Stop once
+    /// the minimum is met; a pick below the floor is refused and changes nothing; the set
+    /// completes when no pick is left and reaches `take` once, whose bulk discard clears the
+    /// selection.
+    #[test]
+    fn a_set_pick_runs_one_kind_per_decision_in_non_decreasing_order() {
+        let (mut s, mut rng) = game(&[id::CELLAR], &[(id::CELLAR, 1), (id::COPPER, 2), (id::ESTATE, 2)]);
+        s.step(Choice::Card(id::CELLAR), &mut rng).expect("play Cellar");
+        assert_eq!(kind(&s), (Asker::Card(id::CELLAR), 0));
+        assert_eq!(s.legal().as_slice(), [Choice::Stop, Choice::Card(id::COPPER), Choice::Card(id::ESTATE)]);
+        s.step(Choice::Card(id::ESTATE), &mut rng).expect("one Estate");
+        assert_eq!(s.legal().as_slice(), [Choice::Stop, Choice::Card(id::ESTATE)], "nothing below the last pick");
+        let before = s;
+        let below = Choice::Card(id::COPPER);
+        assert_eq!(s.clone().step(below, &mut rng.clone()), Err(Illegal::NotOffered(below)));
+        assert_eq!(s, before);
+        let discard = s.size(Loc::Discard(P0));
+        s.step(Choice::Card(id::ESTATE), &mut rng).expect("the other Estate");
+        assert_eq!(s.size(Loc::Discard(P0)), discard + 2, "no pick left: the set completed");
+        assert_eq!(s.count(Loc::Discard(P0), s.slot_of(id::ESTATE).expect("in the game")), 2);
+        assert_eq!(s.size(Loc::Hand(P0)), 2 + 2, "two Coppers and two cards drawn");
+        assert_eq!(s.zones.selected(P0).total(), 0, "the bulk discard took the selection");
+    }
+
+    /// B10: Vassal's discard from the deck hands the card it moved to the `after` frame below
+    /// it, which asks a card's own decision; the answer plays the card from the discard pile.
+    #[test]
+    fn an_after_frame_receives_the_outcome_of_the_step_above_it() {
+        let (mut s, mut rng) = game(&[id::VASSAL, id::VILLAGE], &[(id::VASSAL, 1), (id::COPPER, 4)]);
+        let village = s.slot_of(id::VILLAGE).expect("in the game");
+        s.zones.apply(&s.kinds, P0, P0, Move::Gain(village, GainTo::DeckTop), &mut rng);
+        s.step(Choice::Card(id::VASSAL), &mut rng).expect("play Vassal");
+        assert_eq!(kind(&s), (Asker::Card(id::VASSAL), 1), "Flipped got the Village and asks");
+        assert_eq!(s.legal().as_slice(), [Choice::Stop, Choice::Card(id::VILLAGE)]);
+        assert_eq!(s.turn.coins, 2);
+        s.step(Choice::Card(id::VILLAGE), &mut rng).expect("play the Village");
+        assert_eq!(s.count(Loc::InPlay(P0), village), 1);
+        assert_eq!(s.count(Loc::Discard(P0), village), 0);
+        assert_eq!(s.turn.actions, 2, "the Village played by Vassal used no Action");
+        assert_eq!(s.played_this_turn(village), 1);
+    }
+
+    /// Deferred effects enter the pending table in the order they were registered (the third
+    /// review of pull request 13, KERNEL UNIT INPUT 5).
+    #[test]
+    fn deferred_effects_enter_the_table_in_registration_order() {
+        let (mut s, _) = game(&[], &[]);
+        let mut steps = Steps::new();
+        steps.defer(Player::P1, None, When::StartOfTurn, true, None);
+        steps.defer(P0, None, When::StartOfTurn, true, None);
+        steps.flush(&mut s);
+        let players: Vec<Player> = s.pending.entries().iter().map(|e| e.player).collect();
+        assert_eq!(players, [Player::P1, P0]);
+    }
+}

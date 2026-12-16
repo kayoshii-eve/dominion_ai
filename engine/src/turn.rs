@@ -1505,6 +1505,84 @@ mod tests {
         }
         assert_eq!(longest, 3);
     }
+
+    type Model = Vec<(u8, bool, u8)>;
+
+    fn model_join(mut q: Model, e: (u8, bool, u8)) -> Model {
+        match q.last_mut() {
+            Some(last) if last.0 == e.0 && last.1 == e.1 => last.2 += e.2,
+            _ => q.push(e),
+        }
+        q
+    }
+
+    fn queue_of(e: &super::ExtraTurns) -> Model {
+        e.queue.as_slice().iter().map(|t| (t.player.0, t.kind == super::TurnKind::Outpost, t.count)).collect()
+    }
+
+    /// `ExtraTurns::end_turn` and `take` against the model above, over 2,000 random sequences of
+    /// 30 turns from one seed (a working Outpost or not, 0 to 4 Possessions a turn): after every
+    /// turn the engine's queue equals the model's, and nothing is dropped.
+    #[test]
+    fn end_turn_follows_the_queue_model() {
+        use super::{ExtraTurns, Player};
+        let mut rng = crate::chance::Rng::new(5);
+        for _ in 0..2000 {
+            let (mut e, mut model, mut prev, mut next) = (ExtraTurns::default(), Model::new(), None, 0u8);
+            for _ in 0..30 {
+                let x = match e.take() {
+                    Some((p, _)) => p.0,
+                    None => {
+                        next = 1 - next;
+                        1 - next
+                    }
+                };
+                match model.first_mut() {
+                    Some(head) if head.2 > 1 => head.2 -= 1,
+                    Some(_) => {
+                        model.remove(0);
+                    }
+                    None => {}
+                }
+                let outpost = prev != Some(x) && rng.below(2) == 1;
+                let possessions = rng.below(5) as u8;
+                e.this_turn.outpost = outpost;
+                e.this_turn.possessed = possessions;
+                e.end_turn(Player(x));
+                if outpost {
+                    model = model_join(model, (x, true, 1));
+                }
+                if possessions > 0 {
+                    model = model_join(model, (1 - x, false, possessions));
+                }
+                assert_eq!(queue_of(&e), model);
+                assert_eq!(e.dropped, 0);
+                prev = Some(x);
+            }
+        }
+    }
+
+    /// The full-queue branch, which no sequence of the model reaches: a turn that matches no
+    /// last entry joins the last entry anywhere with its player and kind, and with no such entry
+    /// it is counted in `dropped`.
+    #[test]
+    fn a_full_queue_joins_a_matching_entry_or_counts_the_turn_dropped() {
+        use super::{ExtraTurn, ExtraTurns, Player, TurnKind};
+        let (p0, p1) = (Player::P0, Player::P1);
+        let mut e = ExtraTurns::default();
+        for (player, kind) in
+            [(p0, TurnKind::Outpost), (p1, TurnKind::Possessed), (p1, TurnKind::Outpost), (p0, TurnKind::Outpost)]
+        {
+            e.queue.push(ExtraTurn { player, kind, count: 1 });
+        }
+        e.this_turn.possessed = 2;
+        e.end_turn(p0);
+        assert_eq!(queue_of(&e), [(0, true, 1), (1, false, 3), (1, true, 1), (0, true, 1)]);
+        e.this_turn.possessed = 1;
+        e.end_turn(p1);
+        assert_eq!(e.dropped, 1, "no entry for P0's possessed turn");
+        assert_eq!(e.queue.len(), 4);
+    }
 }
 
 /// The turn and game end, checked against the rulebook; and every decision this engine can

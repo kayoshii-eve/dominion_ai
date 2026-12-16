@@ -186,6 +186,20 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
     }
 }
 
+/// The plays counted from a choice against the engine's own count of plays this turn, when the
+/// step stayed in one turn.
+fn plays_match(s: &State, before: &crate::turn::Turn, plays: &BTreeMap<CardId, u64>) -> Option<(Failure, String)> {
+    if s.turn.number != before.number {
+        return None;
+    }
+    s.kinds.slots().find_map(|k| {
+        let engine = (s.turn.played.get(k) - before.played.get(k)) as u64;
+        let counted = plays.get(&s.id(k)).copied().unwrap_or(0);
+        (engine != counted)
+            .then(|| (Failure::Invariant, format!("{} played {engine} times, counted {counted}", s.id(k).name())))
+    })
+}
+
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result.
 fn recount(s: &State) -> [i16; Player::COUNT] {
@@ -271,11 +285,16 @@ fn play_one(cfg: &Config, g: u64) -> Game {
         }
         let legal = s.legal();
         let c = choose(cfg.agent, d, &legal, &mut agent);
-        plays_of(&s, d, c, &mut game.plays);
+        let mut plays = BTreeMap::new();
+        plays_of(&s, d, c, &mut plays);
+        let before = s.turn;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
-        game.failure = check(&s, &totals, bounds);
+        game.failure = check(&s, &totals, bounds).or_else(|| plays_match(&s, &before, &plays));
+        for (c, n) in plays {
+            *game.plays.entry(c).or_default() += n;
+        }
     }
     if let (None, Some(r)) = (&game.failure, s.status().over()) {
         if r.vp != recount(&s) {
