@@ -40,8 +40,9 @@ pub struct State {
     /// Effects that run later. Each holds the paused computation to resume and the in-play
     /// cards that stay in play while it waits.
     pub(in crate::kernel) pending: Pending,
-    /// The paused position (ADR 0004). Frames hold no hidden card identity at a decision of the
-    /// other player (design document F6).
+    /// The paused position (ADR 0004). A frame can hold a card some player does not know, such as
+    /// the card Library drew. Each frame type declares what it holds (`frame::Holds`), and the
+    /// observation hides what the declaration says (design document, "フレームが持つ札").
     pub(in crate::kernel) stack: Stack,
     pub(in crate::kernel) landscapes: Landscapes,
     pub(in crate::kernel) fate: FateDecks,
