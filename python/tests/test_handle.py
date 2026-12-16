@@ -1,0 +1,96 @@
+"""The single-game handle for search (design rule 9)."""
+
+import numpy as np
+
+import dominion as dm
+from dominion import layout
+from dominion.policies import PLAY_ALL, Uniform
+
+KINGDOM = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Bureaucrat"]
+
+
+def arrays(g: dm.Game, viewer: int) -> bytes:
+    obs, mask = g.observe(viewer)
+    return obs.tobytes() + mask.tobytes()
+
+
+def advance(g: dm.Game, policy, decisions: int) -> None:
+    for _ in range(decisions):
+        if g.over:
+            return
+        g.step(int(policy(None, g.legal_mask()[None])[0]))
+
+
+def test_a_handle_replays_from_its_kingdom_and_seed():
+    a, b = dm.Game(KINGDOM, 5), dm.Game(KINGDOM, 5)
+    advance(a, Uniform(1), 200)
+    advance(b, Uniform(1), 200)
+    assert a.debug_true_state() == b.debug_true_state()
+    assert arrays(a, 0) == arrays(b, 0)
+
+
+def test_a_clone_steps_without_moving_the_original():
+    g = dm.Game(KINGDOM, 6)
+    advance(g, Uniform(2), 60)
+    before = (g.debug_true_state(), arrays(g, 0), arrays(g, 1), g.decision)
+    c = g.clone(99)
+    assert c.debug_true_state() == before[0]
+    advance(c, Uniform(3), 50)
+    assert c.debug_true_state() != before[0]
+    assert (g.debug_true_state(), arrays(g, 0), arrays(g, 1), g.decision) == before
+
+
+def test_a_copy_of_a_batch_game_observes_as_its_row():
+    env = dm.VecEnv(8, 11)
+    batch = env.reset()
+    for _ in range(30):
+        batch = env.step(Uniform(4)(batch.obs, batch.mask))
+    for i in range(8):
+        g = env.game(i, seed=i)
+        obs, mask = g.observe(int(batch.seat[i]))
+        assert (obs == batch.obs[i]).all() and (mask == batch.mask[i]).all()
+        assert (g.legal_mask() == batch.mask[i]).all()
+        assert g.decision[0] == batch.seat[i]
+
+
+def test_samples_observe_back_to_the_source_and_step_on_every_legal_action():
+    rng = np.random.default_rng(12)
+    cards = dm.kingdom_cards()
+    samples = steps = differ = 0
+    position = 0
+    while samples < 10_000:
+        kingdom = [str(c) for c in rng.choice(cards, 10, replace=False)]
+        g = dm.Game(kingdom, int(rng.integers(2**63)), auto_single=bool(position % 2))
+        advance(g, Uniform(position), int(rng.integers(0, 200)))
+        position += 1
+        if g.over:
+            continue
+        for viewer in (0, 1):
+            source, other = arrays(g, viewer), arrays(g, 1 - viewer)
+            for _ in range(5):
+                s = g.determinize(viewer, int(rng.integers(2**63)))
+                samples += 1
+                assert arrays(s, viewer) == source, f"position {position} viewer {viewer}"
+                differ += arrays(s, 1 - viewer) != other
+                for a in np.flatnonzero(s.legal_mask()):
+                    s.clone(int(a)).step(int(a))
+                    steps += 1
+    print(f"samples={samples} positions={position} steps_from_samples={steps} differ_from_truth={differ}")
+    assert differ > samples // 2, "most samples deal the other player's cards differently"
+
+
+def test_play_all_is_mode_zero_of_the_treasure_decision():
+    treasures = [dm.card_number(c) for c in ("Copper", "Silver", "Gold")]
+    g = dm.Game(KINGDOM, 8)
+    while g.decision[2:4] != (0, layout.PHASES.index("treasure")):
+        advance(g, Uniform(5), 1)
+    viewer = g.decision[0]
+    assert g.legal_mask()[PLAY_ALL]
+    g.step(PLAY_ALL)
+    obs, _ = g.observe(viewer)
+    k = layout.get(obs, "kinds")
+    cards = layout.get(obs, "card")[:k].tolist()
+    hand = layout.get(obs, "known")[layout.ZONES.index(f"hand{viewer}")]
+    in_play = layout.get(obs, "known")[layout.ZONES.index(f"in_play{viewer}")]
+    assert all(hand[cards.index(t)] == 0 for t in treasures)
+    assert sum(in_play[cards.index(t)] for t in treasures) > 0

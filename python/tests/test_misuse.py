@@ -1,0 +1,135 @@
+"""Misuse raises the documented exception and leaves the environment usable."""
+
+import hashlib
+
+import numpy as np
+import pytest
+
+import dominion as dm
+from dominion.policies import Uniform
+
+SEED = 3
+KINGDOM = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Mine"]
+
+
+def digest(batch: dm.Batch) -> str:
+    return hashlib.sha256(b"".join(a.tobytes() for a in batch.arrays())).hexdigest()
+
+
+def first_legal(batch: dm.Batch) -> np.ndarray:
+    return batch.mask.argmax(axis=1)
+
+
+def test_an_illegal_action_names_its_row_and_game_and_moves_nothing():
+    env = dm.VecEnv(4, SEED)
+    batch = env.reset()
+    before = [env.debug_true_state(i) for i in range(4)]
+    actions = first_legal(batch)
+    actions[2] = int(np.flatnonzero(~batch.mask[2])[0])
+    with pytest.raises(dm.IllegalActionError, match=rf"row 2 \(game {batch.game[2]}\): action {actions[2]} "):
+        env.step(actions, out=dm.Batch.empty(4))
+    assert [env.debug_true_state(i) for i in range(4)] == before
+    good = env.step(first_legal(batch))
+    fresh = dm.VecEnv(4, SEED)
+    assert digest(good) == digest(fresh.step(first_legal(fresh.reset()))), "the refused call left no trace"
+    assert issubclass(dm.IllegalActionError, ValueError)
+
+
+def test_actions_of_the_wrong_length_shape_or_range_are_refused():
+    env = dm.VecEnv(3, SEED)
+    batch = env.reset()
+    before = digest(batch)
+    with pytest.raises(ValueError, match=r"actions has shape \(2,\), needs \(3,\)"):
+        env.step(first_legal(batch)[:2])
+    with pytest.raises(ValueError, match="needs"):
+        env.step(np.zeros((3, 1), np.int64))
+    with pytest.raises(ValueError, match=r"in 0\.\.792"):
+        env.step(np.array([-1, 0, 0]))
+    with pytest.raises(ValueError, match=r"in 0\.\.792"):
+        env.step(np.array([792, 0, 0]))
+    assert digest(batch) == before
+    env.step(first_legal(batch))
+
+
+def test_actions_of_a_non_integer_dtype_are_refused():
+    env = dm.VecEnv(3, SEED)
+    batch = env.reset()
+    with pytest.raises(TypeError, match="actions must be integers"):
+        env.step(first_legal(batch).astype(np.float64))
+    with pytest.raises(TypeError, match="actions must be integers"):
+        env.step(np.ones(3, np.bool_))
+    env.step(first_legal(batch).astype(np.uint16))
+
+
+def test_out_arrays_of_the_wrong_dtype_or_shape_are_refused():
+    env = dm.VecEnv(3, SEED)
+    batch = env.reset()
+    wrong = dm.Batch.empty(3)
+    wrong.obs = wrong.obs.astype(np.int32)
+    with pytest.raises(TypeError, match="out.obs"):
+        env.step(first_legal(batch), out=wrong)
+    short = dm.Batch.empty(3)
+    short.mask = short.mask[:2]
+    with pytest.raises(ValueError, match="out.mask"):
+        env.step(first_legal(batch), out=short)
+    strided = dm.Batch.empty(3)
+    strided.score = np.zeros((3, 4), np.int16)[:, ::2]
+    with pytest.raises(ValueError, match="C-contiguous"):
+        env.step(first_legal(batch), out=strided)
+    env.step(first_legal(batch))
+
+
+def test_the_native_layer_refuses_a_wrong_dtype_itself():
+    native = dm.VecEnv(2, SEED)._env
+    out = dm.Batch.empty(2)
+    native.reset(*out.arrays())
+    arrays = out.arrays()
+    with pytest.raises(TypeError):
+        native.step(np.zeros(2, np.int64), *arrays)
+    arrays[0] = np.zeros((2, dm.OBS_LEN), np.int32)
+    with pytest.raises(TypeError):
+        native.step(np.zeros(2, np.uint16), *arrays)
+
+
+def test_step_before_reset_and_bad_construction():
+    env = dm.VecEnv(2, SEED)
+    with pytest.raises(RuntimeError, match="before reset"):
+        env.step(np.zeros(2, np.int64))
+    with pytest.raises(ValueError):
+        dm.VecEnv(0, SEED)
+    with pytest.raises(ValueError, match="UnknownName"):
+        dm.VecEnv(2, SEED, kingdom=["Village", "No Such Card"])
+    with pytest.raises(ValueError, match="NotAKingdomPile"):
+        dm.VecEnv(2, SEED, kingdom=["Inheritance"])
+    env.reset()
+
+
+def test_a_finished_game_refuses_a_step_and_stays_readable():
+    g = dm.Game(KINGDOM, SEED)
+    policy = Uniform(1)
+    while not g.over:
+        g.step(int(policy(None, g.legal_mask()[None])[0]))
+    with pytest.raises(dm.GameOverError):
+        g.step(dm.STOP)
+    with pytest.raises(dm.GameOverError):
+        g.legal_mask()
+    assert g.decision is None
+    (s0, s1), (o0, o1), turns = g.result
+    assert o0 + o1 == 0 or o0 == o1 == 0
+    obs, mask = g.observe(0)
+    assert obs[0] == dm.ENCODING_VERSION and not mask.any()
+    assert issubclass(dm.GameOverError, RuntimeError)
+
+
+def test_a_handle_refuses_an_illegal_action_and_stays_where_it_was():
+    g = dm.Game(KINGDOM, SEED)
+    before = g.debug_true_state()
+    illegal = int(np.flatnonzero(~g.legal_mask())[0])
+    with pytest.raises(dm.IllegalActionError):
+        g.step(illegal)
+    with pytest.raises(dm.IllegalActionError):
+        g.step(5000)
+    with pytest.raises(ValueError):
+        g.observe(2)
+    assert g.debug_true_state() == before
+    g.step(int(np.flatnonzero(g.legal_mask())[0]))

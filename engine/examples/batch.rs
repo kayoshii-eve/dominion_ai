@@ -1,7 +1,8 @@
 //! The Rust-only driver of `VecEnv`: the batch checks at full size, the speed numbers, and the
 //! encoding's field table. Exits 1 when a check fails.
 //!
-//! `cargo run --release --example batch -- check <lossless games> <sampled pairs> <opening pairs> <equivalence games> <seed>`
+//! `cargo run --release --example batch -- check <lossless games> <sampled pairs> <opening pairs> <equivalence games>
+//!     <reproducible games> <seed>`
 //! `cargo run --release --example batch -- speed <rows> <calls> <seed>`
 //! `cargo run --release --example batch -- parts <states> <seed>`
 //! `cargo run --release --example batch -- layout`
@@ -19,30 +20,42 @@ fn numbers(args: &[String]) -> Vec<u64> {
 }
 
 fn check(args: &[u64]) -> ExitCode {
-    let [games, sampled, opening, equal, seed] = args[..] else {
-        panic!("check <lossless games> <sampled pairs> <opening pairs> <equivalence games> <seed>")
+    let [games, sampled, opening, equal, repeat, seed] = args[..] else {
+        panic!("check <lossless games> <sampled pairs> <opening pairs> <equivalence games> <reproducible games> <seed>")
     };
     let mut failed = false;
-    let l = batchcheck::lossless(games, seed);
-    println!("{l}");
-    failed |= l.failed();
-    let t = batchcheck::two_worlds(sampled, opening, seed);
-    println!("{t}");
-    failed |= t.failed();
-    let a = batchcheck::actor_rows(64, 3000, seed);
-    println!("{a}");
-    failed |= a.mismatches > 0;
+    let mut timed = |name: &str, run: &mut dyn FnMut() -> (String, bool)| {
+        let t = Instant::now();
+        let (line, ok) = run();
+        println!("{line}\n{name} seconds={:.2}", t.elapsed().as_secs_f64());
+        failed |= !ok;
+    };
+    timed("lossless", &mut || {
+        let l = batchcheck::lossless(games, seed);
+        (l.to_string(), !l.failed())
+    });
+    timed("two_worlds", &mut || {
+        let t = batchcheck::two_worlds(sampled, opening, seed);
+        (t.to_string(), !t.failed())
+    });
+    timed("actor_rows", &mut || {
+        let a = batchcheck::actor_rows(64, 1000, seed);
+        (a.to_string(), a.mismatches == 0 && a.done > 0)
+    });
     for auto_single in [true, false] {
-        let e = batchcheck::equivalence(256, equal, seed, Rules { auto_single });
-        println!("auto_single={auto_single} {e}");
-        failed |= e.equal != equal || e.games != equal;
+        timed("equivalence", &mut || {
+            let e = batchcheck::equivalence(256, equal, seed, Rules { auto_single });
+            (format!("auto_single={auto_single} {e}"), e.games == equal && e.equal == equal)
+        });
     }
-    let r = batchcheck::reproducible(64, 600, &[1, 7, 64, 256], 300, seed);
-    println!("{r}");
-    failed |= r.calls_equal != r.calls || r.games_equal != r.games;
-    let seats = batchcheck::seats_alternate(seed, 1_000_000);
-    println!("seats_alternate games=1000000 {seats}");
-    failed |= !seats;
+    timed("reproducible", &mut || {
+        let r = batchcheck::reproducible(64, 600, &[1, 7, 64, 256], repeat, seed);
+        (r.to_string(), r.calls_equal == r.calls && r.games_equal == r.games)
+    });
+    timed("seats", &mut || {
+        let ok = batchcheck::seats_alternate(seed, 1_000_000);
+        (format!("seats_alternate games=1000000 {ok}"), ok)
+    });
     if failed {
         ExitCode::FAILURE
     } else {

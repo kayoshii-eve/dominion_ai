@@ -1,0 +1,36 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "dominion"
+version = "0.1.0"
+description = "Batched self-play and single-game search over the Dominion research engine"
+requires-python = ">=3.12"
+authors = [{ name = "kayoshii-eve", email = "193315198+kayoshii-eve@users.noreply.github.com" }]
+license = "MIT"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["numpy>=2.2"]
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.maturin]
+module-name = "dominion._core"
+python-source = "src"
+profile = "release"
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust/**/*.rs" },
+    { file = "../engine/Cargo.toml" },
+    { file = "../engine/build.rs" },
+    { file = "../engine/src/**/*.rs" },
+    { file = "../data/cards/**/*" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
