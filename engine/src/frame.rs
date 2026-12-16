@@ -284,7 +284,8 @@ pub(crate) trait Holds {
 /// Receives the fields of a frame that only some players may know, one call per field.
 pub(crate) trait Hidden {
     /// `card` is the card the `owner` just drew, which has one of `types` and is in `owner`'s
-    /// hand. Known to `owner` and to whoever controls `owner`'s turn.
+    /// hand. Known to `owner`, to whoever controls `owner`'s turn, and to a player who had seen
+    /// its deck position (`zones::Own::drawn_seen`).
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot);
     /// A field that would name a card some player may not know, in a frame that no game of the
     /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide

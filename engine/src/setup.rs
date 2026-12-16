@@ -55,7 +55,8 @@ pub enum SetupError {
     RuleUnknown,
 }
 
-/// A kind the engine runs, with what setup's stack bound reads of it.
+/// A kind the engine runs, with what setup's bounds read of it.
+#[derive(Clone, Copy)]
 struct Runs {
     card: CardId,
     /// Frames one run of its `PLAY` hook writes (0 without one). The test
@@ -160,7 +161,11 @@ const RUNS: [Runs; 37] = [
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
-    RUNS.iter().find(|r| r.card == c)
+    find(&RUNS, c)
+}
+
+fn find(table: &[Runs], c: CardId) -> Option<&Runs> {
+    table.iter().find(|r| r.card == c)
 }
 
 /// The base piles of a two-player game, always in the Supply, and their sizes: every Copper,
@@ -368,8 +373,12 @@ impl Kingdom {
     /// another keeps only its `Resolved` frame below the play it starts (Throne Room's answer
     /// and Vassal's `Flipped` write nothing after the play), so each level costs one frame.
     pub(crate) fn stack_bound(&self) -> usize {
+        self.stack_bound_in(&RUNS)
+    }
+
+    fn stack_bound_in(&self, table: &[Runs]) -> usize {
         let kinds = self.kinds();
-        let rows = || kinds.iter().filter_map(|&c| runs(c));
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let starts = rows().map(|r| r.starts).max().unwrap_or(0);
         rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0) + card_players(&kinds)
@@ -381,9 +390,13 @@ impl Kingdom {
     /// that only keep a card in play are one value per player whatever card registered them, so
     /// a kingdom with a kind that holds (Outpost) adds one per player.
     pub(crate) fn pending_bound(&self) -> usize {
+        self.pending_bound_in(&RUNS)
+    }
+
+    fn pending_bound_in(&self, table: &[Runs]) -> usize {
         let kinds = self.kinds();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
-        let holds = kinds.iter().filter_map(|&c| runs(c)).any(|r| r.holds) as usize;
+        let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
         (later + holds) * Player::COUNT
     }
 
@@ -402,8 +415,13 @@ impl Kingdom {
     ///   form one chain of nested plays whose only card that plays nothing is the innermost one:
     ///   1 per copy, and the innermost play is the 1 above.
     pub(crate) fn pinned_bound(&self) -> usize {
+        self.pinned_bound_in(&RUNS)
+    }
+
+    fn pinned_bound_in(&self, table: &[Runs]) -> usize {
+        let kinds = self.kinds();
         let pins: usize =
-            self.kinds().iter().filter_map(|&c| runs(c).map(|r| r.pins * kingdom_pile_size(c) as usize)).sum();
+            kinds.iter().filter_map(|&c| find(table, c).map(|r| r.pins * kingdom_pile_size(c) as usize)).sum();
         1 + pins
     }
 }
@@ -622,6 +640,96 @@ mod tests {
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
         }
+    }
+
+    /// Each value of each `RUNS` row either sets a bound in some kingdom or is slack in every
+    /// kingdom. A copy of the table with that one value lowered by one is compared with the
+    /// table on the kingdom of the row's card alone (the base piles alone for a basic card, and
+    /// Possession's kingdom for Potion). The stack bound is the deepest row's term plus the card
+    /// players: a kingdom with more kinds adds competing terms and can raise the kingdom-wide
+    /// `fires` and `starts`, which raises every row's window term, so a value slack in its own
+    /// card's kingdom is slack in every kingdom. The pending and pinned bounds are sums, so their
+    /// columns set them wherever their card is. The test prints each value and pins the slack
+    /// ones: most are below the five frames of a Treasure's play from "play all", which every
+    /// kingdom has (Copper), or below the window term of their own play.
+    #[test]
+    fn each_runs_value_sets_a_bound_or_is_slack() {
+        let mut slack = Vec::new();
+        let mut lines = Vec::new();
+        for (i, r) in RUNS.iter().enumerate() {
+            let piles = match info(r.card).class {
+                Class::Kingdom => vec![r.card.name()],
+                _ if r.card == id::POTION => vec!["Possession"],
+                _ => vec![],
+            };
+            let k = Kingdom::from_names(&piles, &[]).expect("runs");
+            let columns: [(&str, usize, fn(&mut Runs)); 6] = [
+                ("plan", r.plan, |r| r.plan -= 1),
+                ("cont", r.cont, |r| r.cont -= 1),
+                ("fires", r.fires, |r| r.fires -= 1),
+                ("starts", r.starts, |r| r.starts -= 1),
+                ("pins", r.pins, |r| r.pins -= 1),
+                ("holds", r.holds as usize, |r| r.holds = false),
+            ];
+            for (name, value, lower) in columns.into_iter().filter(|c| c.1 > 0) {
+                let mut table = RUNS;
+                lower(&mut table[i]);
+                let bounds = |t: &[Runs]| (k.stack_bound_in(t), k.pending_bound_in(t), k.pinned_bound_in(t));
+                let (was, now) = (bounds(&RUNS), bounds(&table));
+                let what = if was == now {
+                    slack.push(format!("{} {name}", r.card.name()));
+                    "slack".to_string()
+                } else {
+                    format!("sets {:?} to {:?} in {{{}}}", now, was, piles.join(", "))
+                };
+                lines.push(format!("{} {name} {value}: {what}", r.card.name()));
+            }
+        }
+        println!("{}", lines.join("\n"));
+        let expected = [
+            "Copper plan",
+            "Silver plan",
+            "Gold plan",
+            "Potion plan",
+            "Artisan plan",
+            "Artisan cont",
+            "Bandit plan",
+            "Bureaucrat plan",
+            "Bureaucrat cont",
+            "Caravan plan",
+            "Caravan starts",
+            "Cellar plan",
+            "Cellar cont",
+            "Chapel plan",
+            "Chapel cont",
+            "Harbinger cont",
+            "Laboratory plan",
+            "Library plan",
+            "Library cont",
+            "Merchant plan",
+            "Militia plan",
+            "Militia cont",
+            "Mine plan",
+            "Mine cont",
+            "Moat plan",
+            "Moneylender plan",
+            "Moneylender cont",
+            "Poacher cont",
+            "Possession plan",
+            "Remodel plan",
+            "Remodel cont",
+            "Sentry cont",
+            "Smithy plan",
+            "Throne Room plan",
+            "Throne Room cont",
+            "Vassal cont",
+            "Village plan",
+            "Witch plan",
+            "Witch cont",
+            "Workshop plan",
+            "Workshop cont",
+        ];
+        assert_eq!(slack, expected, "the slack values");
     }
 
     /// The derived stack bound: the deepest kind decides. A kingdom of the base piles alone

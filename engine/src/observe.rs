@@ -102,6 +102,12 @@ fn sees_as(s: &State, viewer: Player, owner: Player) -> bool {
     viewer == owner || controls(s, viewer, owner)
 }
 
+/// Whether `viewer` knows the card `owner` drew last: it sees as `owner`, or it saw the card,
+/// having seen its deck position or controlled the turn it was drawn in (`Own::drawn_seen`).
+fn knows_drawn(s: &State, viewer: Player, owner: Player) -> bool {
+    sees_as(s, viewer, owner) || s.zones.own[owner.index()].drawn_seen.by(viewer)
+}
+
 /// Replaces each frame field `viewer` may not know with `HIDDEN`.
 struct Mask<'a> {
     s: &'a State,
@@ -111,7 +117,7 @@ struct Mask<'a> {
 
 impl Hidden for Mask<'_> {
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
-        if !sees_as(self.s, self.viewer, owner) {
+        if !knows_drawn(self.s, self.viewer, owner) {
             *card = HIDDEN;
         }
     }
@@ -259,7 +265,7 @@ struct Fill<'a, 'b, 'c> {
 
 impl Hidden for Fill<'_, '_, '_> {
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
-        if sees_as(self.s, self.viewer, owner) {
+        if knows_drawn(self.s, self.viewer, owner) {
             return;
         }
         let mut of_types = Counts::default();
@@ -424,9 +430,11 @@ impl Observation {
         &self.masked
     }
 
-    /// Frame fields the viewer may not know that this observation could not hide (`Mask`). 0 at
-    /// every decision of a game of the cards setup accepts; the observation check fails otherwise.
-    pub(crate) fn unreached(&self) -> u8 {
+    /// Frame fields the viewer may not know that this observation could not hide (`Mask`), and
+    /// that it and every sample of it therefore hold. 0 at every decision of a game of the cards
+    /// setup accepts, and the observation check fails otherwise. Public, so that a caller that
+    /// hands observations to an agent can refuse one that is not 0.
+    pub fn unreached(&self) -> u8 {
         self.unreached
     }
 
@@ -870,10 +878,22 @@ mod tests {
     /// within 5 standard deviations of its expected count.
     #[test]
     fn determinize_deals_the_drawn_card_and_the_hand_uniformly() {
-        let g = library_paused();
-        let view = g.s.observe(P1);
+        drawn_card_and_hand_dealt_uniformly(P0);
+    }
+
+    /// The same with the players swapped: P1 owns the Library decision and P0 samples it. A
+    /// sampler that deals the first allowed kind for one viewer only passed the test above
+    /// (the fourth review of pull request 17, plant U1).
+    #[test]
+    fn determinize_deals_the_drawn_card_and_the_hand_uniformly_with_the_players_swapped() {
+        drawn_card_and_hand_dealt_uniformly(P1);
+    }
+
+    fn drawn_card_and_hand_dealt_uniformly(owner: Player) {
+        let g = library_paused_by(owner);
+        let view = g.s.observe(owner.other());
         let (unknown, h) = (view.unknown, view.hidden_hand);
-        let action = |k: Slot| g.s.types_of(k, Whose::Player(P0)).has(Types::ACTION);
+        let action = |k: Slot| g.s.types_of(k, Whose::Player(owner)).has(Types::ACTION);
         let actions: u16 = unknown.iter().filter(|&(k, _)| action(k)).map(|(_, n)| u16::from(n)).sum();
         let mut expected: BTreeMap<String, f64> = BTreeMap::new();
         for (a, na) in unknown.iter().filter(|&(k, _)| action(k)) {
@@ -889,10 +909,10 @@ mod tests {
         assert!((expected.values().sum::<f64>() - 1.0).abs() < 1e-9);
         let n = 120_000u32;
         let mut seen: BTreeMap<String, u32> = BTreeMap::new();
-        let mut rng = crate::chance::Rng::new(0xd1ce);
+        let mut rng = crate::chance::Rng::new(0xd1ce ^ owner.index() as u64);
         for _ in 0..n {
             let det = view.determinize(&mut rng);
-            let o = &det.zones.own[P0.index()];
+            let o = &det.zones.own[owner.index()];
             let key = format!("{:?}", (offered_card(&det), minus(o.hand, &o.hand_seen), o.deck.pool));
             assert!(expected.contains_key(&key), "a deal the observation does not allow: {key}");
             *seen.entry(key).or_default() += 1;
@@ -957,6 +977,32 @@ mod tests {
         let det = view.determinize(&mut crate::chance::Rng::new(5));
         assert_eq!(offered_card(&det), offered_card(&g.s));
         assert_eq!(det.zones.own[P0.index()].hand, g.s.zones.own[P0.index()].hand);
+    }
+
+    /// A drawn card whose deck position the viewer saw. P1 puts a Village on its deck, shown to
+    /// both on the way (a gain and a shown topdeck), and its Library draws that Village first.
+    /// P0 knows the card the frame holds: the observation keeps it, and every sample of it
+    /// holds that Village, which P0 knows is in P1's hand.
+    #[test]
+    fn a_drawn_card_whose_deck_position_the_viewer_saw_is_kept() {
+        let mut g = library_turn(P1, &[id::COPPER; 6]);
+        let village = g.slot(id::VILLAGE);
+        for m in [Move::Gain(village, crate::turn::GainTo::Hand), Move::RevealTopdeck(village)] {
+            g.s.zones.apply(&g.s.kinds, P1, P1, m, &mut g.rng);
+        }
+        g.play(id::LIBRARY);
+        assert_eq!(g.asks(), Some((P1, crate::decision::Asker::Card(id::LIBRARY), 2)));
+        assert_eq!(offered_card(&g.s), village);
+        let view = g.s.observe(P0);
+        assert_eq!(view.known(Zone::Hand(P1), id::VILLAGE), 1);
+        let mut rng = crate::chance::Rng::new(4);
+        for _ in 0..200 {
+            let det = view.determinize(&mut rng);
+            assert_eq!(det.observe(P0), view);
+            assert_eq!(offered_card(&det), village, "the sample's frame holds the Village P0 saw");
+        }
+        let unseen = library_paused_by(P1);
+        assert_ne!(unseen.s.observe(P0).public().stack, unseen.s.stack, "a card P0 did not see stays hidden");
     }
 
     /// The two marks of the forced-decision rule (`Turn::returned`, `Turn::return_first`) follow
@@ -1413,6 +1459,94 @@ mod tests {
         assert_eq!(found.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
         for (key, p) in &found {
             assert!((p - expected[key]).abs() < 1e-12, "{key}: {p} built, {} derived", expected[key]);
+        }
+    }
+
+    /// `small_game` made P1's possessed turn, with P0 its controller, paused at P1's Treasure
+    /// decision, which P0 answers.
+    fn small_possessed_game() -> State {
+        let mut s = small_game();
+        (s.turn.kind, s.turn.player, s.turn.controller) = (TurnKind::Possessed, P1, P0);
+        s.stack.pop();
+        let treasures = crate::turn::Treasures { player: P1 };
+        s.stack.push(crate::frame::Frame::Engine(crate::turn::EngineFrame::Treasures(treasures)));
+        s
+    }
+
+    /// Uniformity in a possessed turn, enumerated by hand. P0 controls P1's turn, so P0 sees P1's
+    /// whole hand (Dominion-Alchemy-Rules p.5); the hidden places are P1's discard pile under its
+    /// top, P1's deck positions P0 has not seen and its pool, and P0's own positions a shuffle
+    /// fixed. Every completion of the real state over those places is built and kept when P0
+    /// observes it as the real state; each kept deal's probability is its share of the orders
+    /// of the hidden cards. Those deals are the ones `allowed` derives from the observation, and
+    /// over 120,000 determinizations each appears within 5 standard deviations of its expected
+    /// count, and no other appears.
+    #[test]
+    fn determinize_in_a_possessed_turn_deals_every_consistent_assignment_uniformly() {
+        let s = small_possessed_game();
+        assert_eq!(s.decision().map(|d| (d.actor, d.subject)), Some((P0, P1)));
+        let view = s.observe(P0);
+        let o = &s.zones.own[P1.index()];
+        assert_eq!((view.hidden_hand, view.masked.zones.own[P1.index()].hand), (0, o.hand), "P0 sees P1's hand");
+        assert!(view.hidden_discard > 0 && view.own_unseen.total() == 2);
+        let unseen = |p: Player| -> Vec<usize> {
+            let d = &s.zones.own[p.index()].deck;
+            (0..d.len as usize).filter(|&ix| d.cells[ix].card().is_some_and(|(_, seen)| !seen.by(P0))).collect()
+        };
+        let (theirs, mine) = (unseen(P1), unseen(P0));
+        let kind_at = |p: Player, ix: usize| s.zones.own[p.index()].deck.cells[ix].card().expect("a fixed position");
+        let discard = minus(o.discard, &o.discard_seen);
+        let cards = theirs.iter().fold(sum(discard, &o.deck.pool), |c, &ix| plus(c, kind_at(P1, ix).0));
+        let own = mine.iter().fold(Counts::default(), |c, &ix| plus(c, kind_at(P0, ix).0));
+        let kinds: Vec<Slot> = s.kinds.slots().collect();
+        let mut built = BTreeMap::new();
+        for d in multisets(cards, discard.total()) {
+            let rest = minus(cards, &d);
+            for cells in sequences(&kinds, theirs.len()) {
+                let need = cells.iter().fold(Counts::default(), |c, &k| plus(c, k));
+                if kinds.iter().any(|&k| need.get(k) > rest.get(k)) {
+                    continue;
+                }
+                let pool = minus(rest, &need);
+                for own_cells in sequences(&kinds, mine.len()) {
+                    let mut t = s;
+                    let to = &mut t.zones.own[P1.index()];
+                    (to.discard, to.deck.pool) = (sum(to.discard_seen, &d), pool);
+                    for (p, at, ks) in [(P1, &theirs, &cells), (P0, &mine, &own_cells)] {
+                        for (&ix, &k) in at.iter().zip(ks) {
+                            t.zones.own[p.index()].deck.cells[ix] = Cell::known(k, kind_at(p, ix).1);
+                        }
+                    }
+                    if t.zones.violation().is_some() || t.zones.census() != s.zones.census() || t.observe(P0) != view {
+                        continue;
+                    }
+                    let p = orderings(&d) * orderings(&pool) / orderings(&cards) / orderings(&own);
+                    built.insert(format!("{:?}", deal_of(&t, &view)), p);
+                }
+            }
+        }
+        let expected = allowed(&view);
+        assert_eq!(built.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
+        for (key, p) in &built {
+            assert!((p - expected[key]).abs() < 1e-12, "{key}: {p} built, {} derived", expected[key]);
+        }
+        let n = 120_000u32;
+        let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+        let mut rng = crate::chance::Rng::new(0x9055);
+        for _ in 0..n {
+            let det = view.determinize(&mut rng);
+            assert_eq!(det.legal(), s.legal(), "the possessor's choices");
+            let key = format!("{:?}", deal_of(&det, &view));
+            assert!(built.contains_key(&key), "a deal the observation does not allow: {key}");
+            *seen.entry(key).or_default() += 1;
+        }
+        println!("possessed deals: {} allowed, {} seen over {n} determinizations", built.len(), seen.len());
+        assert!(built.len() >= 6, "{} deals: the game is too small to test", built.len());
+        for (key, p) in &built {
+            let count = seen.get(key).copied().unwrap_or(0) as f64;
+            let (mean, sd) = (n as f64 * p, (n as f64 * p * (1.0 - p)).sqrt());
+            assert!(count > 0.0, "deal never seen: {key}");
+            assert!((count - mean).abs() <= 5.0 * sd, "deal {key}: {count} times, expected {mean:.1} sd {sd:.1}");
         }
     }
 

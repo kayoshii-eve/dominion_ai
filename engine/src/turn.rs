@@ -2307,4 +2307,45 @@ mod rules {
         assert!(listens(&g.s, When::StartOfTurn));
         assert!(!listens(&g.s, When::Discard) && !listens(&g.s, When::Trash));
     }
+
+    /// An Action played from the Action decision always finds an in-play record. When every
+    /// record is live, `enter_play` settles one that nothing pins; the records pinned are at
+    /// most `pinned_bound` less the play that enters, and setup refuses a kingdom whose bound
+    /// passes `IN_PLAY_CAP`. The deepest kingdom of the cards the engine runs holds every kind
+    /// that pins (Throne Room, Vassal, Caravan, Outpost): 51 of 64. Here all 64 records are live
+    /// and none pinned, and the Village is played: in play, its Action used, out of the hand
+    /// (Dominion2nd p.8: a played card goes into play).
+    #[test]
+    fn an_action_played_from_the_decision_always_finds_an_in_play_record() {
+        let worst = [
+            "Throne Room",
+            "Vassal",
+            "Caravan",
+            "Outpost",
+            "Merchant",
+            "Moat",
+            "Militia",
+            "Sentry",
+            "Poacher",
+            "Market",
+        ];
+        let k = Kingdom::from_names(&worst, &[]).expect("runs");
+        assert_eq!(k.pinned_bound(), 51);
+        assert!(k.pinned_bound() < crate::zones::IN_PLAY_CAP);
+        let mut g = Game::new(&["Village"], Rules::default());
+        g.hand(P0, &[(id::VILLAGE, 1), (id::COPPER, 4)]);
+        let (silver, gold) = (g.slot(id::SILVER), g.slot(id::GOLD));
+        for _ in 0..crate::zones::IN_PLAY_CAP {
+            let k = if g.s.count(Loc::Supply, silver) > 0 { silver } else { gold };
+            g.mv(P0, Move::Gain(k, GainTo::Hand));
+            let r = g.s.zones.enter_play(&g.s.kinds, P0, k, Loc::Hand(P0), crate::state::HostSet::EMPTY, &mut g.rng);
+            g.s.zones.set_busy(r.expect("a free record"), false);
+        }
+        assert_eq!(g.s.zones.records(crate::state::HostSet::EMPTY), (64, 0));
+        g.action_phase();
+        g.step(g.card(id::VILLAGE));
+        let village = g.slot(id::VILLAGE);
+        assert_eq!((g.s.count(Loc::InPlay(P0), village), g.s.count(Loc::Hand(P0), village)), (1, 0));
+        assert_eq!(g.s.turn.actions, 2, "one used, two given");
+    }
 }

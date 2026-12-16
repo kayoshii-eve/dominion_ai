@@ -285,6 +285,11 @@ pub(crate) struct Own {
     aside: Counts,
     /// Possession: the possessed player's trashed cards, set aside until after Clean-up.
     possessed_trash: Counts,
+    /// Who has seen the card this player drew last: the player, whoever controlled the turn it
+    /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
+    /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
+    /// Who saw a deck position is public, so this is too.
+    pub(in crate::kernel) drawn_seen: Seen,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
     /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it, and so does
@@ -304,6 +309,7 @@ impl Own {
         tavern: Counts([0; MAX_KINDS]),
         aside: Counts([0; MAX_KINDS]),
         possessed_trash: Counts([0; MAX_KINDS]),
+        drawn_seen: Seen::NOBODY,
         selected: Counts([0; MAX_KINDS]),
     };
 
@@ -732,7 +738,15 @@ impl Zones {
         let l = learners(m.vis(), owner, controller);
         let p = owner;
         match m {
-            Move::Draw => self.from_deck(p, 0, Loc::Hand(p), l, pick),
+            Move::Draw => {
+                let deck = &mut self.own[p.index()].deck;
+                let Some(ix) = deck.at(0) else { return NOTHING };
+                let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NOTHING };
+                deck.remove(ix);
+                self.put(Loc::Hand(p), card, knows);
+                self.own[p.index()].drawn_seen = knows;
+                outcome(1, Some(card))
+            }
             Move::Look(n) => self.look(p, n, l, pick),
             Move::Reveal(card) => {
                 let o = &mut self.own[p.index()];
@@ -2495,8 +2509,9 @@ mod tests {
         assert_eq!(fx.o(P0).hand_seen, Counts::default(), "a drawn Gold is not known to have been the Gold");
     }
 
-    /// Positions past `len` return to `UNKNOWN`, so a deck that held cards and a deck that never
-    /// did compare equal when they hold the same positions now.
+    /// Positions past `len` return to `UNKNOWN`, so a deck that held two cards and a deck that
+    /// held one compare equal when they hold the same positions now. Both drew a card both
+    /// players had seen, so they agree on who saw the card drawn last (`Own::drawn_seen`).
     #[test]
     fn deck_positions_past_its_length_are_reset_so_equal_games_compare_equal() {
         let mut a = Fx::new();
@@ -2505,7 +2520,8 @@ mod tests {
         a.apply(P0, Move::Gain(s(GOLD), GainTo::DeckTop));
         a.apply(P0, Move::Draw);
         a.apply(P0, Move::DiscardFromDeck(0));
-        b.apply(P0, Move::Gain(s(GOLD), GainTo::Hand));
+        b.apply(P0, Move::Gain(s(GOLD), GainTo::DeckTop));
+        b.apply(P0, Move::Draw);
         b.apply(P0, Move::Gain(s(SILVER), GainTo::Discard));
         assert_eq!(a.z, b.z);
         a.apply(P1, Move::Gain(s(ESTATE), GainTo::DeckTop));

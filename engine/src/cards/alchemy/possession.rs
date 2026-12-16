@@ -428,4 +428,36 @@ mod tests {
         assert_eq!((g.turn().1, g.actor(), g.size(Loc::Hand(P1))), (TurnKind::Normal, Some(P1), 6));
         assert_eq!(g.count(Loc::InPlay(P1), id::CARAVAN), 1);
     }
+
+    /// Dominion-Alchemy-Rules p.5, through the public API: a caller that plays two agents asks
+    /// whose decision it is (`Decision::actor`) and observes that player. At every decision of
+    /// the possessed turn the actor is the possessor, its observation offers exactly the real
+    /// choices and holds the possessed player's whole hand, and the agent chooses from the
+    /// observation alone. The turn has Library, Sentry, Harbinger, Militia and Chapel to play.
+    #[test]
+    fn a_caller_asks_the_possessor_and_its_observation_holds_what_it_may_know() {
+        let theirs = [id::VILLAGE, id::LIBRARY, id::SENTRY, id::HARBINGER, id::CHAPEL];
+        let top = [id::MILITIA, id::VILLAGE, id::ESTATE, id::GOLD, id::MINE, id::COPPER, id::COPPER, id::SILVER];
+        let mut g = possessed(&PILES, &theirs, &top, &[id::DUCHY, id::BANDIT]);
+        let mut rng = crate::chance::Rng::new(11);
+        let mut asked = 0;
+        while g.turn().1 == TurnKind::Possessed {
+            let d = g.s.decision().expect("the game goes on");
+            let obs = g.s.observe(d.actor);
+            if d.subject == P1 {
+                assert_eq!(d.actor, P0, "the possessor answers for P1");
+                asked += 1;
+            }
+            let legal = obs.legal().expect("the actor's observation holds the choices");
+            assert_eq!(legal, g.s.legal());
+            for name in PILES.iter().chain(&["Copper", "Silver", "Gold", "Estate", "Duchy"]) {
+                let c = CardId::by_name(name).expect("a card");
+                assert_eq!(obs.known(crate::observe::Zone::Hand(P1), c), g.count(Loc::Hand(P1), c), "{name}");
+            }
+            let plays: Vec<Choice> = legal.as_slice().iter().copied().filter(|&c| c != Choice::Stop).collect();
+            let c = if plays.is_empty() { Choice::Stop } else { plays[rng.below(plays.len() as u32) as usize] };
+            g.step(c);
+        }
+        assert!(asked >= 8, "{asked} decisions of the possessed turn");
+    }
 }
