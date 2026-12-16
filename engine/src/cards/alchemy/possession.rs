@@ -3,7 +3,6 @@
 //! `State::actor`, the gain step, the trash step, `State::observe`.
 
 use crate::card::prelude::*;
-use crate::turn::TurnKind;
 
 pub(crate) struct Possession;
 
@@ -13,8 +12,7 @@ impl Behavior for Possession {
 }
 
 fn play(h: Hook<'_>, me: Me) {
-    let kind = TurnKind::Possessed { by: me.owner };
-    h.plan().extra_turn(ExtraTurn { player: me.owner.other(), kind });
+    h.plan().extra_turn(me.owner().other(), TurnKind::Possessed);
 }
 
 frames!(Possession => enum Frame {});

@@ -11,7 +11,6 @@ pub(crate) struct BandOfMisfits;
 impl Behavior for BandOfMisfits {
     const ID: CardId = id::BAND_OF_MISFITS;
     const PLAY: Option<PlayFn> = Some(play);
-    const PLAYS_CARDS: bool = true;
 }
 
 fn play(h: Hook<'_>, me: Me) {
@@ -28,7 +27,7 @@ impl Decide for Choose {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
-        self.me.owner
+        self.me.owner()
     }
 
     fn among(&self, s: &State) -> Among {
@@ -39,7 +38,7 @@ impl Decide for Choose {
     /// make the Estate pile eligible (G6).
     fn allows(&self, s: &State, card: Slot) -> bool {
         let t = s.types_of(card, Whose::Nobody);
-        t.has(Types::ACTION) && !t.has(Types::COMMAND) && s.cost_of(card).lt(s.cost_of(self.me.card))
+        t.has(Types::ACTION) && !t.has(Types::COMMAND) && s.cost_of(card).lt(s.cost_of(self.me.card()))
     }
 
     fn resume(self, h: Hook<'_>, card: Slot) {

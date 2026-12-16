@@ -4,16 +4,21 @@
 //! is a run of such decisions that the engine owns (G3): the card asks once for a set, with a
 //! filter and bounds, and receives the whole `Selection` once. Within the run each pick may not
 //! name a kind below the previous pick, so every multiset of cards has exactly one path.
+//!
+//! "No" has one encoding: Stop (B8). An optional pick answers `Option<Slot>`, an optional mode
+//! answers `Option<M>`; a `modes!` enum never has a variant that means "decline" (`build.rs`
+//! refuses the usual names).
 
 use crate::card::{Hook, Selection, Spent};
-use crate::frame::Frame;
-use crate::ids::{CardId, Player, Slot, CARD_COUNT};
+use crate::cards::CardFrame;
+use crate::ids::{Boon, CardId, Player, Slot, CARD_COUNT};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{Outcome, Phase, Source};
 use crate::zones::Loc;
 
-/// The action vocabulary. Fixed for the life of the project: every named thing in
-/// `data/cards`, then `MAX_MODES` mode indices, then Stop.
+/// The action vocabulary. Fixed for the life of the project: the `MAX_MODES` mode indices, then
+/// Stop, then every named thing in `data/cards` by its card number. Modes and Stop come first,
+/// so appending a card to `data/cards/ids.txt` moves no existing index (A1).
 ///
 /// Within one decision each `Choice` has one meaning; the decision kind says which
 /// (play this card, buy this card, discard this card, receive this Boon, ...).
@@ -28,19 +33,28 @@ pub enum Choice {
 pub const MAX_MODES: usize = 8;
 
 impl Choice {
-    /// Size of the policy's output: 783 + 8 + 1 = 792 today.
-    pub const SPACE: usize = CARD_COUNT + MAX_MODES + 1;
+    /// Index of Stop. Mode `m` is `m`.
+    pub const STOP: u16 = MAX_MODES as u16;
+    /// Index of card number 0. Card number `c` is `FIRST_CARD + c`.
+    pub const FIRST_CARD: u16 = MAX_MODES as u16 + 1;
+    /// Size of the policy's output: 8 + 1 + 783 = 792 today. Grows only at the end.
+    pub const SPACE: usize = MAX_MODES + 1 + CARD_COUNT;
 
     pub fn index(self) -> u16 {
         match self {
-            Choice::Card(c) => c.0,
-            Choice::Mode(m) => CARD_COUNT as u16 + m as u16,
-            Choice::Stop => (CARD_COUNT + MAX_MODES) as u16,
+            Choice::Mode(m) => m as u16,
+            Choice::Stop => Self::STOP,
+            Choice::Card(c) => Self::FIRST_CARD + c.0,
         }
     }
 
     pub fn from_index(i: u16) -> Option<Choice> {
-        todo!()
+        match i {
+            _ if i < Self::STOP => Some(Choice::Mode(i as u8)),
+            Self::STOP => Some(Choice::Stop),
+            _ if ((i - Self::FIRST_CARD) as usize) < CARD_COUNT => Some(Choice::Card(CardId(i - Self::FIRST_CARD))),
+            _ => None,
+        }
     }
 }
 
@@ -102,7 +116,8 @@ pub enum Illegal {
 }
 
 /// Legal choices of one decision, inline. A decision offers at most the kinds in one zone
-/// (`MAX_KINDS`, 64), the landscapes (6), the modes (8), and Stop: 79, under `MAX`.
+/// (`MAX_KINDS`, 64), the landscapes (6), the modes (8), and Stop: 79, under `MAX`. A decision
+/// that names any card (later expansions) needs a different shape (design document, later work).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Legal {
     len: u16,
@@ -138,7 +153,10 @@ impl Legal {
 /// `Answer::parse` and `allows`, the same two functions that produced the legal list, so a
 /// pause can never be resumed with a choice it does not handle, and the match inside
 /// `resume` is exhaustive over exactly the choices it offered.
-pub(crate) trait Decide: Copy + Into<Frame> {
+///
+/// `Plan::ask` takes only pauses listed in a card's `frames!` (`Into<CardFrame>`); the turn
+/// structure's own pauses implement this trait too, but card code cannot ask them (B6).
+pub(crate) trait Decide: Copy {
     type Answer: Answer;
 
     /// Whose decision under the rules. The actor is derived from this and turn control.
@@ -156,15 +174,35 @@ pub(crate) trait Decide: Copy + Into<Frame> {
 }
 
 /// A pause that waits for the steps planned before it to finish, then continues (Throne
-/// Room's second play, a Duration's next-turn half). It reads the state as those steps left it.
-pub(crate) trait Then: Copy + Into<Frame> {
+/// Room's second play, Library's next card). It reads the state as those steps left it.
+pub(crate) trait Then: Copy {
     fn resume(self, h: Hook<'_>);
+}
+
+/// A continuation that receives what the step written just before it did: "if you did",
+/// "the card you drew" (B10). The outcome reaches it directly from the step, so another step
+/// run in between by a window cannot overwrite it.
+pub(crate) trait After: Copy {
+    fn resume(self, h: Hook<'_>, did: Outcome);
+}
+
+/// An effect that runs later, when `when` happens: a Duration's next turn, a delayed trigger
+/// for the rest of this turn (Merchant). The engine keeps it in `State::pending` and merges
+/// identical copies with a count (F4, B4). It may hold at most one byte, its owner, so the
+/// number of distinct values is bounded by the kinds in the game (`frames!` checks the size).
+pub(crate) trait Later: Copy {
+    /// Whether this event concerns the effect. The window lists the effect only when it does.
+    fn wants(&self, s: &State, f: &crate::card::Fired) -> bool {
+        true
+    }
+
+    fn resume(self, h: Hook<'_>, f: crate::card::Fired);
 }
 
 /// A pause that asks for a set of cards (G3). The engine runs the picks, one card kind or Stop
 /// per decision in non-decreasing kind order, marks the picked cards, and calls `take` once
 /// with the whole selection.
-pub(crate) trait Selects: Copy + Into<Frame> {
+pub(crate) trait Selects: Copy + Into<CardFrame> {
     fn subject(&self) -> Player;
     fn set(&self, s: &State) -> SetSpec;
     fn allows(&self, s: &State, card: Slot) -> bool {
@@ -175,7 +213,8 @@ pub(crate) trait Selects: Copy + Into<Frame> {
     fn take(self, h: Hook<'_>, sel: Selection) -> Spent;
 }
 
-/// Where a set pick takes cards from, and how many.
+/// Where a set pick takes cards from, and how many. Evaluated when the pick is reached, so
+/// bounds read after the steps planned before it (Poacher's empty piles).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct SetSpec {
     pub(crate) from: Loc,
@@ -203,25 +242,21 @@ pub(crate) struct Among {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Place {
     Zone(Loc),
-    /// Supply piles whose top card can be taken (buy, gain, Band of Misfits).
+    /// Supply piles whose top card can be taken (buy, gain, Band of Misfits, Overlord).
     SupplyTops,
     /// Events and other landscapes that can be bought.
     Buyable,
     /// Ways in the game (Way of the Mouse).
     Ways,
-    /// Druid's three set-aside Boons.
-    DruidBoons,
-    /// Sources of the effects waiting in the current trigger window.
-    Window,
 }
 
 impl Among {
     pub(crate) fn hand(p: Player) -> Among {
-        Among { place: Place::Zone(Loc::Hand(p)), floor: Slot::FIRST }
+        Among::zone(Loc::Hand(p))
     }
 
-    pub(crate) fn aside(p: Player) -> Among {
-        Among { place: Place::Zone(Loc::Aside(p)), floor: Slot::FIRST }
+    pub(crate) fn zone(at: Loc) -> Among {
+        Among { place: Place::Zone(at), floor: Slot::FIRST }
     }
 
     pub(crate) fn supply() -> Among {
@@ -273,31 +308,105 @@ impl Answer for Option<Slot> {
     }
 }
 
+/// Druid's set-aside Boons: the Boon's card number is the choice.
+impl Answer for Boon {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(Boon)) {
+        todo!("the three Boons in s.fate.druid")
+    }
+
+    fn choice(self, s: &State) -> Choice {
+        Choice::Card(self.id())
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<Boon> {
+        todo!("Card(id) -> the Druid Boon with that id")
+    }
+}
+
+/// A trigger window's pick: the source of the next effect, or Stop when every waiting effect
+/// is optional. A source is named by its card number, whether it is a card in a zone, a
+/// landscape, a State, or a pending effect (B2).
+impl Answer for Option<Source> {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(Option<Source>)) {
+        todo!("f(None) when all optional, then each live source not yet used in the window")
+    }
+
+    fn choice(self, s: &State) -> Choice {
+        match self {
+            Some(src) => Choice::Card(s.source_id(src)),
+            None => Choice::Stop,
+        }
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<Option<Source>> {
+        todo!("Stop -> None; Card(id) -> the live source with that id")
+    }
+}
+
+/// A `modes!` enum. Implemented only by the macro.
+pub(crate) trait Modes: Copy + 'static {
+    const ALL: &'static [Self];
+    fn index(self) -> u8;
+}
+
+impl<M: Modes> Answer for M {
+    type Among = ();
+
+    fn each(_: (), _: &State, f: &mut dyn FnMut(M)) {
+        for &m in M::ALL {
+            f(m);
+        }
+    }
+
+    fn choice(self, _: &State) -> Choice {
+        Choice::Mode(self.index())
+    }
+
+    fn parse(_: (), _: &State, c: Choice) -> Option<M> {
+        match c {
+            Choice::Mode(i) => M::ALL.get(i as usize).copied(),
+            _ => None,
+        }
+    }
+}
+
+/// An optional mode: Stop resumes with `None` (B8).
+impl<M: Modes> Answer for Option<M> {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(Option<M>)) {
+        f(None);
+        <M as Answer>::each((), s, &mut |m| f(Some(m)));
+    }
+
+    fn choice(self, s: &State) -> Choice {
+        self.map_or(Choice::Stop, |m| m.choice(s))
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<Option<M>> {
+        match c {
+            Choice::Stop => Some(None),
+            other => <M as Answer>::parse((), s, other).map(Some),
+        }
+    }
+}
+
 /// Declares a card's own answer enum ("trash, discard, or put back"). Each variant is one
-/// `Choice::Mode`. At most `MAX_MODES` variants.
+/// `Choice::Mode`. At most `MAX_MODES` variants. For "or decline", answer `Option<ThisEnum>`.
 macro_rules! modes {
     ($vis:vis enum $M:ident { $($V:ident),+ $(,)? }) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         $vis enum $M { $($V),+ }
 
-        impl $crate::decision::Answer for $M {
-            type Among = ();
-
-            fn each(_: (), _: &$crate::state::State, f: &mut dyn FnMut(Self)) {
-                $( f($M::$V); )+
-            }
-
-            fn choice(self, _: &$crate::state::State) -> $crate::decision::Choice {
-                $crate::decision::Choice::Mode(self as u8)
-            }
-
-            fn parse(_: (), _: &$crate::state::State, c: $crate::decision::Choice) -> Option<Self> {
-                const ALL: &[$M] = &[$($M::$V),+];
-                const _: () = assert!(ALL.len() <= $crate::decision::MAX_MODES);
-                match c {
-                    $crate::decision::Choice::Mode(i) => ALL.get(i as usize).copied(),
-                    _ => None,
-                }
+        impl $crate::decision::Modes for $M {
+            const ALL: &'static [$M] = &[$($M::$V),+];
+            fn index(self) -> u8 {
+                const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() <= $crate::decision::MAX_MODES);
+                self as u8
             }
         }
     };
@@ -322,4 +431,23 @@ pub(crate) fn answer<D: Decide>(d: D, h: Hook<'_>, c: Choice) -> Result<(), Ille
     let a = D::Answer::parse(among, s, c).filter(|a| d.allows(s, *a)).ok_or(Illegal::NotOffered(c))?;
     d.resume(h, a);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A1: modes and Stop sit before the cards, so their indices do not depend on how many
+    /// cards `ids.txt` holds, and every index decodes back to the same choice.
+    #[test]
+    fn choice_index_is_stable_and_round_trips() {
+        assert_eq!(Choice::Mode(0).index(), 0);
+        assert_eq!(Choice::Stop.index(), MAX_MODES as u16);
+        assert_eq!(Choice::Card(CardId(0)).index(), MAX_MODES as u16 + 1);
+        for i in 0..Choice::SPACE as u16 {
+            let c = Choice::from_index(i).expect("every index below SPACE decodes");
+            assert_eq!(c.index(), i);
+        }
+        assert_eq!(Choice::from_index(Choice::SPACE as u16), None);
+    }
 }

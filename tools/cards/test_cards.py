@@ -297,6 +297,47 @@ class ValidatorTest(unittest.TestCase):
         (self.root / validate.IDS_FILE).write_text(validate.freeze("\n".join(lines) + "\n"), encoding="utf-8")
         self.assertEqual(self.problems(), [])
 
+    def test_a_deleted_line_reports_one_numbering_problem(self):
+        lines = self.ids_lines()
+        first = next(i for i, line in enumerate(lines) if line.startswith("0\t"))
+        del lines[first + 1]
+        self.write_ids(lines)
+        self.assertEqual(sum("numbers count up from 0" in p for p in self.problems()), 1)
+
+    def test_a_case_change_says_to_fix_the_spelling(self):
+        lines = [line.replace("\tSmithy", "\tsmithy") for line in self.ids_lines()]
+        (self.root / validate.IDS_FILE).write_text(validate.freeze("\n".join(lines) + "\n"), encoding="utf-8")
+        problems = self.problems()
+        self.assertTrue(any("fix the spelling" in p for p in problems))
+        self.assertFalse(any("has no number" in p for p in problems))
+
+    def test_reorder_then_refreeze_is_caught_by_the_base_file(self):
+        base = self.root.parent / f"{self.root.name}-ids-base.txt"
+        base.write_text((self.root / validate.IDS_FILE).read_text(encoding="utf-8"), encoding="utf-8")
+        try:
+            lines = self.ids_lines()
+            first = next(i for i, line in enumerate(lines) if line.startswith("0\t"))
+            a, b = lines[first].split("\t")[1], lines[first + 1].split("\t")[1]
+            lines[first], lines[first + 1] = f"0\t{b}", f"1\t{a}"
+            self.write_ids(lines)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                validate.main(["--root", str(self.root), "--freeze"])
+            self.assertEqual(self.problems(), [], "the re-pinned file passes on its own")
+            self.assertTrue(any("in the base file" in p for p in validate.validate(self.root, base)))
+        finally:
+            base.unlink()
+
+    def test_appending_and_retiring_keep_the_base_prefix(self):
+        base = self.root.parent / f"{self.root.name}-ids-base.txt"
+        base.write_text((self.root / validate.IDS_FILE).read_text(encoding="utf-8"), encoding="utf-8")
+        try:
+            lines = [line + "\tretired" if line.endswith("\tSmithy") else line for line in self.ids_lines()]
+            count = sum(1 for line in lines if line and not line.startswith("#"))
+            self.write_ids(lines + [f"{count}\tForge"])
+            self.assertEqual(validate.check_base(self.root / validate.IDS_FILE, base), [])
+        finally:
+            base.unlink()
+
     def test_main_exit_codes(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(validate.main(["--root", str(self.root)]), 0)

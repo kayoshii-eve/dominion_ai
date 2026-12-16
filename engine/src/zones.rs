@@ -1,31 +1,59 @@
 //! Where every card is, who has seen it, and the only functions that move cards.
 //!
 //! Representation, by zone:
-//! - Hand, discard pile, trash, supply, the unknown part of a deck, set-aside groups: a
-//!   multiset of kinds (`Counts`). Copies of one kind are interchangeable there.
+//! - Hand, discard pile, trash, supply, set-aside groups: a multiset of kinds (`Counts`).
+//!   Copies of one kind are interchangeable there.
 //! - The discard pile also records its top card, which is public (Dominion2nd p.9).
-//! - The deck: known cards on top, a `Counts` pool whose order nobody knows, known cards at the
-//!   bottom. The pool's order is not stored because it does not exist yet: the next card is
-//!   chosen by `Chance` when someone draws or looks at it.
+//! - The deck: a stack of positions, one per card, top last. A position is either a known kind
+//!   with who has seen it, or unknown. Unknown positions take their card from the `pool`
+//!   multiset when someone draws or looks at them: the order nobody knows is not stored,
+//!   because it does not exist yet. A known card can sit anywhere in the deck (B4).
 //! - In play: one record per card that needs identity, with a generation counter for
 //!   lose-track rules; cards that no longer need one are settled into counts (F4).
 //!
 //! Conservation by construction: no function here changes one zone alone. Every change is a
-//! move with a source and a destination, cards are created only at setup, and card code cannot
-//! reach these fields (they are private to this module).
+//! `Move` with a source and a destination, cards are created only at setup, and card code cannot
+//! reach these fields (they are hidden from `cards/`).
+//!
+//! Who learns what (B1). Each move is one verb of `Move`, and the verb fixes its visibility;
+//! card code never chooses it. Seen marks are lower bounds the other player can prove:
+//! - Public: both players learn the card. Its seen mark travels with it (`hand_seen`,
+//!   `discard_seen`, or a deck position seen by both).
+//! - Owner: the owner learns the card; so does the controller of a possessed turn. For the other
+//!   player it is a hidden departure from the source and an unknown arrival.
+//! - TopOnly (several cards discarded at once): the number moved is public and the last one
+//!   becomes the public top of the discard pile; the others move as Owner. Assumption pending
+//!   the user's answer (Q-0009, Dominion2nd p.12).
+//! - Hidden: nobody learns which cards moved (a whole deck put into the discard pile).
+//! - A hidden departure from a zone with seen marks lowers the seen count of every kind it could
+//!   have been by one, saturating at zero, not only the true kind's. Otherwise the other player
+//!   could tell apart two states that differ only in which card left.
+//! - A shuffle turns the discard pile into unknown deck positions and clears its seen marks and
+//!   its top.
+//! - When the top card of the discard pile leaves, the new top is drawn by `Chance` from the
+//!   rest and becomes public (assumption, Q-0004).
+//! - A move whose card has left its source does nothing and reports `moved: 0`. `Counts`
+//!   checks before it subtracts, so an underflow is not reachable.
 
 use crate::chance::Chance;
 use crate::ids::{Player, Slot};
 use crate::state::{HostSet, Inline, MAX_KINDS};
+use crate::turn::Outcome;
 
 /// A multiset of kinds, indexed by `Slot`. A count fits a `u8`: no kind has more than 60
 /// copies in a two-player game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Counts([u8; MAX_KINDS]);
 
+impl Default for Counts {
+    fn default() -> Counts {
+        Counts([0; MAX_KINDS])
+    }
+}
+
 impl Counts {
     pub(crate) fn get(&self, s: Slot) -> u8 {
-        self.0[s.0 as usize]
+        self.0[s.index()]
     }
 
     pub(crate) fn total(&self) -> u16 {
@@ -33,11 +61,25 @@ impl Counts {
     }
 
     fn add(&mut self, s: Slot) {
-        self.0[s.0 as usize] += 1;
+        self.0[s.index()] += 1;
     }
 
-    fn remove(&mut self, s: Slot) {
-        self.0[s.0 as usize] -= 1;
+    /// `false`, and no change, when there is no such card.
+    fn remove(&mut self, s: Slot) -> bool {
+        match self.0[s.index()].checked_sub(1) {
+            Some(n) => {
+                self.0[s.index()] = n;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The hidden-departure rule: every kind with a seen mark loses one.
+    fn forget_one_of_each(&mut self) {
+        for n in &mut self.0 {
+            *n = n.saturating_sub(1);
+        }
     }
 }
 
@@ -58,24 +100,35 @@ impl Seen {
     }
 }
 
-/// A card whose position in a deck is fixed, and who knows which card it is.
+/// One deck position: `UNKNOWN`, or a kind in the low 6 bits (`MAX_KINDS` is 64) with who has
+/// seen it in the high 2 bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct Placed {
-    pub(crate) card: Slot,
-    pub(crate) seen: Seen,
-}
+pub(crate) struct Cell(u8);
 
-/// Known deck-top positions per player. See the capacity table (F4).
-pub(crate) const TOP_CAP: usize = 16;
+impl Cell {
+    pub(crate) const UNKNOWN: Cell = Cell(0xFF);
+
+    pub(crate) fn known(card: Slot, seen: Seen) -> Cell {
+        Cell(card.0 | (seen.0 << 6))
+    }
+
+    pub(crate) fn card(self) -> Option<(Slot, Seen)> {
+        (self != Cell::UNKNOWN).then_some((Slot(self.0 & 0x3F), Seen(self.0 >> 6)))
+    }
+}
+const _: () = assert!(MAX_KINDS <= 64, "a deck Cell keeps the kind in 6 bits");
+
+/// Most cards one deck can hold. Setup refuses a game with more cards than this, since one
+/// player could end up holding them all in the deck (capacity table).
+pub(crate) const DECK_CAP: usize = 320;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Deck {
-    /// Known cards on top, top first.
-    top: Inline<Placed, TOP_CAP>,
-    /// Cards whose order nobody knows.
+    /// Positions, bottom first, top last.
+    cells: [Cell; DECK_CAP],
+    len: u16,
+    /// The kinds of the `UNKNOWN` positions; their total equals the number of such positions.
     pool: Counts,
-    /// Known cards at the bottom, bottom first.
-    bottom: Inline<Placed, 4>,
 }
 
 /// One player's zones.
@@ -89,18 +142,21 @@ pub(crate) struct Own {
     /// The part of `discard` the other player saw arrive.
     discard_seen: Counts,
     /// The top card of the discard pile, public. Assumption (Q-0004): after Clean-up the top is
-    /// the last card moved there, and Clean-up moves the hand after the cards in play, in
-    /// ascending `Slot` order, so the hand's highest kind ends on top.
+    /// the last card moved there, and Clean-up moves the hand first and the cards in play
+    /// last, each in ascending `Slot` order, so a card in play ends on top whenever anything was
+    /// played. Moving the hand last would show the highest kind held, and so tell the other
+    /// player which kinds were not in the hand (B3).
     discard_top: Option<Slot>,
     /// Reserve cards on the Tavern mat. Public.
     tavern: Counts,
     /// Cards set aside face up by the effect now resolving (Library's skipped Actions, the cards
-    /// Bandit reveals). Public. One open group per player at a time (design document F4).
+    /// Bandit reveals). Public. One open group per player at a time (capacity table).
     aside: Counts,
     /// Possession: the possessed player's trashed cards, set aside until after Clean-up.
     possessed_trash: Counts,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
+    /// Cleared when the pick completes; `observe` clears it for the other player.
     selected: Counts,
 }
 
@@ -109,8 +165,11 @@ pub(crate) struct Own {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PileOrder {
     Uniform(Slot),
+    /// Split and rotating piles. Castles need 8 (later work, capacity table).
     Runs(Inline<Slot, 4>),
-    Shuffled { top: Option<Slot> },
+    Shuffled {
+        top: Option<Slot>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,15 +186,23 @@ pub(crate) struct Pile {
 }
 
 /// A handle to a card in play. `gen` changes when the card leaves play, so an effect that
-/// looks for "this" after the card moved finds nothing (the lose-track rule).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// looks for "this" after the card moved finds nothing (the lose-track rule). Made only here:
+/// card code cannot build one (B6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PlayRef {
-    pub(crate) ix: u8,
-    pub(crate) gen: u8,
+    ix: u8,
+    gen: u8,
 }
 
-/// In-play records. `HostSet` is a `u64`, so at most 64.
-pub(crate) const IN_PLAY_CAP: usize = 48;
+impl PlayRef {
+    pub(crate) fn ix(self) -> u8 {
+        self.ix
+    }
+}
+
+/// In-play records. `HostSet` is a `u64`, so at most 64. Setup refuses a kingdom where more
+/// records could be pinned at once (capacity table, B4).
+pub(crate) const IN_PLAY_CAP: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Played {
@@ -178,6 +245,7 @@ pub(crate) struct Zones {
     supply: Supply,
     trash: Counts,
     play: InPlay,
+    /// Bounded by the rules: one Mouse card, one Inheritance card per player (capacity table).
     kept_aside: Inline<Aside, 4>,
 }
 
@@ -185,9 +253,11 @@ pub(crate) struct Zones {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Loc {
     Hand(Player),
-    DeckTop(Player),
-    DeckBottom(Player),
+    /// The whole deck, for counts; the top for a move.
+    Deck(Player),
     Discard(Player),
+    /// Cards `p` has in play, with or without an identity record.
+    InPlay(Player),
     Tavern(Player),
     /// The open face-up set-aside group of a player.
     Aside(Player),
@@ -201,9 +271,9 @@ impl Loc {
     pub(crate) fn owner(self) -> Option<Player> {
         match self {
             Loc::Hand(p)
-            | Loc::DeckTop(p)
-            | Loc::DeckBottom(p)
+            | Loc::Deck(p)
             | Loc::Discard(p)
+            | Loc::InPlay(p)
             | Loc::Tavern(p)
             | Loc::Aside(p)
             | Loc::PossessedTrash(p) => Some(p),
@@ -212,46 +282,107 @@ impl Loc {
     }
 }
 
-/// Who sees a move. Fixed by the rule a step implements, never chosen by card code.
+/// Who sees a move. Fixed by the verb, never chosen by card code.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Vis {
-    /// Both players see which card moved (gains, plays, reveals, attack discards).
     Public,
-    /// The owner sees it; so does whoever controls the owner's turn (Possession).
     Owner,
-    /// Nobody learns which card it was.
+    TopOnly,
     Hidden,
 }
 
+/// The closed list of moves, each with its source, destination and visibility (B1). Every
+/// `Step` that moves a card is one of these; `Zones::apply` is the one function that performs
+/// them. "Deck top" means the top position; a known position keeps its seen mark when it moves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Move {
+    /// Deck top to hand. Owner. Shuffles first through the draw step when the deck is empty.
+    Draw,
+    /// Fixes the top `n` positions' kinds without moving them. Owner.
+    Look(u8),
+    /// A card in hand becomes seen by both; it stays. Public.
+    Reveal(Slot),
+    /// Every card in hand becomes seen by both. Public.
+    RevealHand,
+    /// Deck top to the open set-aside group, face up. Public.
+    RevealTop,
+    /// Supply to discard pile, hand or deck top. Public.
+    Gain(Slot, crate::turn::GainTo),
+    /// Any zone to the trash. Public.
+    Trash(Slot, Loc),
+    /// Hand or another zone to the discard pile, one card. Public.
+    Discard(Slot, Loc),
+    /// Hand to deck top. Owner; a card revealed just before keeps its public mark.
+    Topdeck(Slot),
+    /// Discard pile to deck top. Owner.
+    DiscardToDeck(Slot),
+    /// Hand to the open set-aside group. Public.
+    SetAside(Slot),
+    /// The `i`-th deck position to the discard pile or the trash. Public.
+    DiscardFromDeck(u8),
+    TrashFromDeck(u8),
+    /// The top two known positions change places. Owner.
+    SwapTop,
+    /// Several cards from one zone to the discard pile. TopOnly.
+    DiscardMany(Loc),
+    /// Several cards from one zone to the trash. Public.
+    TrashMany(Loc),
+    /// The open set-aside group to the discard pile. Public: it was face up.
+    DiscardAside,
+    /// The whole deck to the discard pile. Hidden; the new top is drawn by `Chance`.
+    DeckToDiscard,
+    /// Hand, discard pile, deck top, Tavern mat or the Supply into play. Public.
+    EnterPlay(Slot, Loc),
+    /// Play to the Tavern mat, the discard pile, a pile, or the trash. Public.
+    LeavePlay(PlayRef, Loc),
+    /// The discard pile becomes the unknown part of the deck.
+    Shuffle,
+}
+
+impl Move {
+    pub(crate) fn vis(self) -> Vis {
+        match self {
+            Move::Draw | Move::Look(_) | Move::Topdeck(_) | Move::DiscardToDeck(_) | Move::SwapTop => Vis::Owner,
+            Move::DiscardMany(_) => Vis::TopOnly,
+            Move::DeckToDiscard | Move::Shuffle => Vis::Hidden,
+            Move::Reveal(_)
+            | Move::RevealHand
+            | Move::RevealTop
+            | Move::Gain(..)
+            | Move::Trash(..)
+            | Move::Discard(..)
+            | Move::SetAside(_)
+            | Move::DiscardFromDeck(_)
+            | Move::TrashFromDeck(_)
+            | Move::TrashMany(_)
+            | Move::DiscardAside
+            | Move::EnterPlay(..)
+            | Move::LeavePlay(..) => Vis::Public,
+        }
+    }
+}
+
 impl Zones {
-    /// Moves one card. Updates seen marks and the discard pile's public top card.
-    pub(crate) fn mv(&mut self, owner: Player, card: Slot, from: Loc, to: Loc, vis: Vis) {
-        todo!("{owner:?} {card:?} {from:?} {to:?} {vis:?}")
+    /// Performs one move for `owner` and updates seen marks and the public discard top as the
+    /// module documentation says. `controller` also learns what `owner` learns (Possession).
+    pub(crate) fn apply(&mut self, owner: Player, controller: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
+        todo!("{owner:?} {controller:?} {m:?}")
     }
 
-    /// Takes the top card of `owner`'s deck to `to`. Returns `None` when the deck is empty: the
-    /// caller (the draw step) shuffles first, because a shuffle is a step a later card can
-    /// react to (G1). Drawing one card at a time and shuffling when empty has the same outcome
-    /// as the rulebook's "shuffle first when more cards are needed than are left"
-    /// (Dominion2nd p.8), because every card left in the deck is taken by that operation.
-    pub(crate) fn take_top(&mut self, owner: Player, to: Loc, vis: Vis, chance: &mut dyn Chance) -> Option<Slot> {
-        todo!("top, then pool via chance, then bottom: {owner:?} {to:?} {vis:?}")
+    /// Whether the deck is empty, so the draw step must shuffle first. A shuffle is a step a
+    /// later card can react to (G1). Drawing one card at a time and shuffling when empty has
+    /// the same outcome as the rulebook's "shuffle first when more cards are needed than are
+    /// left" (Dominion2nd p.8), because every card left in the deck is taken by that operation.
+    /// It differs for an operation that sends deck cards to the discard pile before the shuffle;
+    /// no M1 verb does that one card at a time.
+    pub(crate) fn deck_empty(&self, owner: Player) -> bool {
+        self.own[owner.index()].deck.len == 0
     }
 
-    /// The discard pile becomes the deck's pool. Seen marks of the discard pile are cleared.
-    pub(crate) fn shuffle(&mut self, owner: Player) {
-        todo!("{owner:?}")
-    }
-
-    /// Looks at the `i`-th card from the top without moving it: fixes its identity (via
-    /// `chance` if it was in the pool) and records it in `top` with `seen`. "Look at" leaves
-    /// the card where it was (Dominion2nd p.8).
-    pub(crate) fn peek_top(&mut self, owner: Player, i: u8, lookers: Seen, chance: &mut dyn Chance) -> Option<Slot> {
-        todo!("{owner:?} {i} {lookers:?}")
-    }
-
-    pub(crate) fn top_at(&self, owner: Player, i: u8) -> Option<Placed> {
-        self.own[owner.index()].deck.top.as_slice().get(i as usize).copied()
+    pub(crate) fn known_top(&self, owner: Player, i: u8) -> Option<Slot> {
+        let deck = &self.own[owner.index()].deck;
+        let at = (deck.len as usize).checked_sub(1 + i as usize)?;
+        deck.cells[at].card().map(|(card, _)| card)
     }
 
     /// Moves a card from a zone into play and returns its handle. When every record is in use,
@@ -268,11 +399,6 @@ impl Zones {
     /// `host` stays in play as long as `r` stays (G2).
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
         todo!("{r:?} {host:?}")
-    }
-
-    /// Moves a card out of play. Bumps its generation, so old `PlayRef`s stop resolving.
-    pub(crate) fn leave_play(&mut self, r: PlayRef, to: Loc) {
-        todo!("{r:?} {to:?}")
     }
 
     /// `None` when the card has left play since `r` was taken.

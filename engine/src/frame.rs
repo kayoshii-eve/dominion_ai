@@ -4,17 +4,18 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::{completed, Hook, Me};
+use crate::card::Fired;
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Player};
-use crate::state::{HostSet, Inline, PendingEffect, State};
-use crate::turn::{EngineFrame, When};
+use crate::state::{Inline, State};
+use crate::turn::{EngineFrame, Outcome, When};
+use crate::zones::PlayRef;
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
 /// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
-/// not listed in its card's `frames!` has no `Into<Frame>` and cannot be planned.
+/// not listed in its card's `frames!` has no `Into<CardFrame>` and cannot be planned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Frame {
     Engine(EngineFrame),
@@ -32,22 +33,26 @@ impl Default for Frame {
 pub(crate) const FRAME_MAX: usize = 16;
 const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
 
-/// Most steps one hook may write. A hook's step count is fixed by its code path, so the
-/// bound is checked by each card's tests, not by game state (design document F4).
-pub(crate) const PLAN_CAP: usize = 8;
+/// Most steps and deferrals one hook may write. `Steps` lives outside the state, so the cap
+/// costs nothing in a clone. A hook's count is fixed by its code: `build.rs` refuses a card
+/// file whose `Plan` calls, counted over the whole file, exceed this, and refuses loops in card
+/// files, so no game state can make a hook write more (capacity table, B10).
+pub(crate) const PLAN_CAP: usize = 16;
 
-/// The steps one hook wrote, in order, and the deferred effects it registered. Lives outside
-/// the state, for the duration of one hook.
+/// The steps one hook wrote, in order, and the later effects it registered. Lives outside the
+/// state, for the duration of one hook.
 #[derive(Default)]
 pub(crate) struct Steps {
     planned: Inline<Frame, PLAN_CAP>,
-    deferred: Inline<Deferred, 2>,
+    deferred: Inline<Deferred, PLAN_CAP>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Deferred {
-    me: Me,
+    owner: Player,
+    host: Option<PlayRef>,
     when: When,
+    next_turn: bool,
     frame: Frame,
 }
 
@@ -56,17 +61,23 @@ impl Steps {
         self.planned.push(f);
     }
 
-    pub(crate) fn defer(&mut self, me: Me, when: When, frame: Frame) {
-        self.deferred.push(Deferred { me, when, frame });
+    pub(crate) fn defer(
+        &mut self,
+        owner: Player,
+        host: Option<PlayRef>,
+        when: When,
+        next_turn: bool,
+        frame: CardFrame,
+    ) {
+        self.deferred.push(Deferred { owner, host, when, next_turn, frame: Frame::Card(frame) });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
-    /// each hosted by `me.host`.
+    /// merging each with an identical one already there (`Pending::add`).
     pub(crate) fn flush(&mut self, s: &mut State) {
         self.flush_planned(&mut s.stack);
         while let Some(d) = self.deferred.pop() {
-            let hosts = HostSet(1 << d.me.host.ix);
-            s.pending.push(PendingEffect { player: d.me.owner, when: d.when, hosts, frame: d.frame });
+            s.pending.add(d.owner, d.when, d.next_turn, d.host, d.frame);
         }
     }
 
@@ -74,6 +85,30 @@ impl Steps {
     fn flush_planned<const N: usize>(&mut self, stack: &mut Inline<Frame, N>) {
         while let Some(f) = self.planned.pop() {
             stack.push(f);
+        }
+    }
+}
+
+/// What a continuation receives from the engine: a step's outcome (`After`) or a firing
+/// (`Later`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Delivery {
+    Outcome(Outcome),
+    Fired(Fired),
+}
+
+impl Delivery {
+    pub(crate) fn outcome(self) -> Outcome {
+        match self {
+            Delivery::Outcome(o) => o,
+            Delivery::Fired(_) => unreachable!("the engine delivers an Outcome to an After frame"),
+        }
+    }
+
+    pub(crate) fn fired(self) -> Fired {
+        match self {
+            Delivery::Fired(f) => f,
+            Delivery::Outcome(_) => unreachable!("the engine delivers Fired to a Later frame"),
         }
     }
 }
@@ -86,6 +121,10 @@ pub(crate) trait Paused: Copy {
     fn legal(&self, s: &State, out: &mut Legal);
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal>;
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance);
+    /// Resumes an `After` or `Later` frame with what the engine hands it.
+    fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
+        unreachable!("engine frames receive no delivery")
+    }
 }
 
 /// After an answer: the frame is done, or it stays for another pick of a set (G3).
@@ -107,20 +146,10 @@ pub(crate) fn pick_legal<P: Selects>(p: &P, s: &State, out: &mut Legal) {
     todo!("from p.set(s), s.zones.selected(subject), s.zones.kinds_in")
 }
 
-/// Applies one pick. A kind marks one card and the frame stays; Stop, or reaching `max` or
-/// running out of candidates, completes the set and calls `take` once with the selection.
-pub(crate) fn pick_answer<P: Selects>(p: P, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
-    let spec = p.set(s);
-    if !apply_pick(&p, s, c)? {
-        return Ok(Answered::MorePicks);
-    }
-    let count = s.zones.selected(p.subject()).total() as u8;
-    let _spent = p.take(Hook::new(&*s, steps), completed(spec.from, count));
-    Ok(Answered::Done)
-}
-
 /// Validates `c` against `pick_legal` and marks the picked card. `true` when the set is complete.
-fn apply_pick<P: Selects>(p: &P, s: &mut State, c: Choice) -> Result<bool, Illegal> {
+/// A pick frame completes (and calls `take`) whenever no pick is legal under `allows`, so the
+/// marks in `Own::selected` never outlive it.
+pub(crate) fn apply_pick<P: Selects>(p: &P, s: &mut State, c: Choice) -> Result<bool, Illegal> {
     todo!("on a kind: s.zones.select(p.set(s).from, kind); Stop, max reached, or none left: complete")
 }
 
@@ -150,6 +179,13 @@ impl Paused for Frame {
         match self {
             Frame::Engine(f) => f.proceed(s, steps, chance),
             Frame::Card(f) => f.proceed(s, steps, chance),
+        }
+    }
+
+    fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
+        match self {
+            Frame::Engine(f) => f.deliver(s, steps, d),
+            Frame::Card(f) => f.deliver(s, steps, d),
         }
     }
 }
@@ -191,13 +227,17 @@ impl State {
     ///       None => top.proceed(self, &mut steps, chance),   // a step, a Then, a turn phase
     ///       Some(_) => {
     ///         count legal choices, stopping at 2
-    ///         0 => {}                                          // nothing to choose: it ends
+    ///         0 => a pick frame completes with what it has; any other frame ends
     ///         1 if rules.auto_single => top.answer(the only choice)   // G7; not logged
     ///         _ => { stack.push(top); return }                 // the caller decides
     ///       }
     ///     }
-    ///     steps.flush(&mut stack); move steps' deferred effects into pending
+    ///     steps.flush(self)
     ///   }
+    ///
+    /// A step whose next frame below is an `after` continuation pushes `Deliver(outcome)` under
+    /// the windows the step opens, so the outcome reaches its continuation after those windows
+    /// and no other step can replace it (B10).
     pub(crate) fn run(&mut self, chance: &mut dyn Chance) {
         todo!()
     }
@@ -224,6 +264,7 @@ mod tests {
     }
 
     /// G1: the step written first is on top of the stack after a flush, so it runs first.
+    /// Only the flush is tested; the loop that pops the stack is todo!() until the kernel unit.
     #[test]
     fn plan_runs_in_written_order() {
         let mut steps = Steps::default();

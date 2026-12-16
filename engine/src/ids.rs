@@ -6,7 +6,8 @@
 //!   append-only, so a number never changes meaning when cards are added.
 //! - `Slot` is per game: the index of a card kind in `State::kinds`. Zones are arrays indexed by
 //!   `Slot`. Only kinds that can sit in a zone take a slot; landscapes, Boons, Hexes and States
-//!   are named by `CardId` and their own small indices, never by `Slot`.
+//!   are named by `CardId` and their own small indices (`Boon`, `Hex`, `StateCard`), never by
+//!   `Slot`.
 
 /// One named thing in `data/cards`. Its number is its line in `data/cards/ids.txt`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -28,11 +29,19 @@ impl CardId {
 }
 
 /// A kind's index in one game's kind table. Never part of the public API.
+///
+/// Only the engine makes one (setup, the zone walks, the decoding of a `Choice`): the field is
+/// hidden from `cards/`, so card code gets a `Slot` from a decision, a trigger, or
+/// `State::slot_of`, never by numbering kinds itself (B6).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
-pub(crate) struct Slot(pub(crate) u8);
+pub(crate) struct Slot(pub(in crate::kernel) u8);
 
 impl Slot {
-    pub(crate) const FIRST: Slot = Slot(0);
+    pub(in crate::kernel) const FIRST: Slot = Slot(0);
+
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Two players only (ADR 0001).
@@ -72,6 +81,15 @@ impl Cost {
     pub fn lt(self, other: Cost) -> bool {
         self.le(other) && self != other
     }
+
+    /// `self` with `n` more coins: the cap of "costing up to N more than" (Remodel, Mine).
+    pub(crate) fn plus(self, n: u8) -> Cost {
+        Cost { coins: self.coins.saturating_add(n), ..self }
+    }
+
+    pub(crate) const fn coins(n: u8) -> Cost {
+        Cost { coins: n, potion: false, debt: 0 }
+    }
 }
 
 /// Card types as a bit set. The constants are generated from the types in `data/cards`.
@@ -110,6 +128,53 @@ pub(crate) struct Info {
 
 pub(crate) fn info(id: CardId) -> &'static Info {
     &INFO[id.0 as usize]
+}
+
+/// A Boon by its index in `BOONS` (generated: the cards of type Boon in `CardId` order). Boons
+/// are not cards (Dominion-Nocturne-Rules p.3), so they take no `Slot`; a Boon deck is a 12-bit
+/// set of these indices.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Boon(pub(in crate::kernel) u8);
+
+/// A Hex by its index in `HEXES`, as `Boon` is for Boons.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Hex(pub(in crate::kernel) u8);
+
+impl Boon {
+    pub(crate) fn id(self) -> CardId {
+        BOONS[self.0 as usize]
+    }
+}
+
+impl Hex {
+    pub(crate) fn id(self) -> CardId {
+        HEXES[self.0 as usize]
+    }
+}
+
+/// A State a player can hold. States are not cards and take no `Slot`. A two-sided State card
+/// in `data/cards` gives two values here; `card` names the `data/cards` entry.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum StateCard {
+    Deluded,
+    Envious,
+    Miserable,
+    TwiceMiserable,
+    LostInTheWoods,
+}
+
+impl StateCard {
+    pub(crate) const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
+    pub(crate) fn card(self) -> CardId {
+        match self {
+            StateCard::Deluded | StateCard::Envious => id::ENVIOUS_DELUDED,
+            StateCard::Miserable | StateCard::TwiceMiserable => id::MISERABLE_TWICE_MISERABLE,
+            StateCard::LostInTheWoods => id::LOST_IN_THE_WOODS,
+        }
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/card_table.rs"));

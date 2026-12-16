@@ -13,7 +13,7 @@ fn play(h: Hook<'_>, me: Me) {
     p.attack_others(me, Hit);
 }
 
-/// One victim's part: discard down to 3 cards in hand.
+/// Per victim: a hand above three cards is cut back to three by discarding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hit;
 

@@ -1,12 +1,19 @@
 //! Generates the card table and the card registry, so that neither is a hand-kept list.
 //!
 //! - `card_table.rs`: `CARD_COUNT`, the `Types` bits, `INFO` (name, class, types, cost per
-//!   `CardId`), and one `id::NAME` constant per card. Numbers come from `data/cards/ids.txt`,
-//!   the append-only index that `tools/cards/validate.py` checks, so adding a card never
-//!   renumbers another one.
+//!   `CardId`), one `id::NAME` constant per card, and the `BOONS` and `HEXES` index tables.
+//!   Numbers come from `data/cards/ids.txt`, the append-only index that
+//!   `tools/cards/validate.py` checks, so adding a card never renumbers another one.
 //! - `cards.rs`: one module per file under `src/cards/<expansion>/<slug>.rs`, the `registry!`
 //!   call, and one `const` assertion per hook that the card's types in `data/cards` require.
 //!   A card file with no matching `data/cards/<expansion>/<slug>.toml` stops the build.
+//!
+//! It also reads each card file and refuses the shapes that would break a bound the engine
+//! relies on (design document, capacity table):
+//! - whether the card plays other cards is derived from its calls (B7), never declared;
+//! - the `Plan` calls in one file may not exceed `PLAN_CAP`, and a card file may not loop, so no
+//!   game state can make one hook write more steps than `Steps` holds (B10);
+//! - a `modes!` enum may not carry a variant that means "decline": that is Stop (B8).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -20,18 +27,26 @@ struct Card {
     cost: Option<(i64, bool, i64)>,
 }
 
+/// `Plan` methods that play a card.
+const PLAYS: [&str; 5] = ["play", "replay", "play_supply", "play_aside", "become_card"];
+/// Mode names that would be a second encoding of Stop.
+const DECLINE_NAMES: [&str; 7] = ["Stop", "No", "Decline", "Pass", "Nothing", "None", "Done"];
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let data = manifest.join("../data/cards");
     let cards_src = manifest.join("src/cards");
     println!("cargo:rerun-if-changed={}", data.display());
     println!("cargo:rerun-if-changed={}", cards_src.display());
+    println!("cargo:rerun-if-changed=src/card.rs");
+    println!("cargo:rerun-if-changed=src/frame.rs");
 
     let index = read_index(&data.join("ids.txt"));
     let cards = read_cards(&data);
+    let plan = PlanApi::read(&manifest.join("src"));
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     fs::write(out.join("card_table.rs"), card_table(&index, &cards)).unwrap();
-    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &cards)).unwrap();
+    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &cards, &plan)).unwrap();
 }
 
 fn read_index(path: &Path) -> Vec<(String, bool)> {
@@ -39,7 +54,11 @@ fn read_index(path: &Path) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let fields: Vec<&str> = line.split('\t').collect();
-        assert_eq!(fields[0], out.len().to_string(), "ids.txt: numbers must run 0, 1, 2, ...");
+        assert_eq!(
+            fields[0],
+            out.len().to_string(),
+            "ids.txt: numbers must run 0, 1, 2, ...; run `uv run tools/cards/validate.py` for the first wrong line"
+        );
         out.push((fields[1].to_string(), fields.get(2) == Some(&"retired")));
     }
     out
@@ -76,6 +95,13 @@ fn card_table(index: &[(String, bool)], cards: &BTreeMap<(String, String), Card>
     assert!(all_types.len() <= 64, "more than 64 card types: Types is a u64");
     let bit: BTreeMap<&str, usize> = all_types.iter().enumerate().map(|(i, t)| (*t, i)).collect();
 
+    let missing: Vec<&str> = by_id.keys().copied().filter(|id| !index.iter().any(|(i, _)| i == id)).collect();
+    assert!(
+        missing.is_empty(),
+        "cards with no number in data/cards/ids.txt: {missing:?}. Append one line per card at the end, \
+         '<next number><TAB><id>', then run `uv run tools/cards/validate.py`"
+    );
+
     let mut s = String::new();
     writeln!(s, "pub const CARD_COUNT: usize = {};", index.len()).unwrap();
     s.push_str("impl Types {\n");
@@ -84,12 +110,20 @@ fn card_table(index: &[(String, bool)], cards: &BTreeMap<(String, String), Card>
     }
     s.push_str("}\n");
     s.push_str("pub(crate) static INFO: [Info; CARD_COUNT] = [\n");
-    for (id, retired) in index {
+    let mut boons = Vec::new();
+    let mut hexes = Vec::new();
+    for (n, (id, retired)) in index.iter().enumerate() {
         let Some(card) = by_id.get(id.as_str()).filter(|_| !retired) else {
-            assert!(*retired, "ids.txt names {id:?}, which has no card file and is not retired");
+            assert!(*retired, "ids.txt names {id:?}, which has no card file; mark the line retired instead");
             writeln!(s, "    Info {{ name: {id:?}, class: Class::Retired, types: Types(0), cost: None }},").unwrap();
             continue;
         };
+        if card.types.iter().any(|t| t == "Boon") {
+            boons.push(n);
+        }
+        if card.types.iter().any(|t| t == "Hex") {
+            hexes.push(n);
+        }
         let types: u64 = card.types.iter().map(|t| 1u64 << bit[t.as_str()]).sum();
         let cost = match card.cost {
             Some((coins, potion, debt)) => format!("Some(Cost {{ coins: {coins}, potion: {potion}, debt: {debt} }})"),
@@ -108,6 +142,13 @@ fn card_table(index: &[(String, bool)], cards: &BTreeMap<(String, String), Card>
             .unwrap();
     }
     s.push_str("];\n");
+    assert_eq!(boons.len(), 12, "a Boon deck is a 12-bit set");
+    assert_eq!(hexes.len(), 12, "a Hex deck is a 12-bit set");
+    let list = |v: &[usize]| v.iter().map(|n| format!("CardId({n})")).collect::<Vec<_>>().join(", ");
+    writeln!(s, "/// The Boons, in card-number order. A `Boon` is an index here.").unwrap();
+    writeln!(s, "pub(crate) const BOONS: [CardId; 12] = [{}];", list(&boons)).unwrap();
+    writeln!(s, "/// The Hexes, in card-number order. A `Hex` is an index here.").unwrap();
+    writeln!(s, "pub(crate) const HEXES: [CardId; 12] = [{}];", list(&hexes)).unwrap();
     s.push_str("pub(crate) mod id {\n    use super::CardId;\n");
     let mut names = BTreeSet::new();
     for (n, (id, _)) in index.iter().enumerate() {
@@ -116,8 +157,6 @@ fn card_table(index: &[(String, bool)], cards: &BTreeMap<(String, String), Card>
         writeln!(s, "    pub(crate) const {name}: CardId = CardId({n});").unwrap();
     }
     s.push_str("}\n");
-    let missing: Vec<&str> = by_id.keys().copied().filter(|id| !index.iter().any(|(i, _)| i == id)).collect();
-    assert!(missing.is_empty(), "cards with no number in data/cards/ids.txt: {missing:?}");
     s
 }
 
@@ -137,6 +176,12 @@ fn required_hooks(types: &[String]) -> Vec<(&'static str, &'static str)> {
     if has("Event") || has("Project") {
         out.push(("BUY.is_some()", "BUY"));
     }
+    if has("Way") {
+        out.push(("WAY.is_some()", "WAY"));
+    }
+    if has("Trait") {
+        out.push(("TRAIT.is_some()", "TRAIT"));
+    }
     if has("Boon") || has("Hex") {
         out.push(("RECEIVE.is_some()", "RECEIVE"));
     }
@@ -146,10 +191,80 @@ fn required_hooks(types: &[String]) -> Vec<(&'static str, &'static str)> {
     out
 }
 
-fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -> String {
+/// The method names of `impl Plan` in `card.rs` and `PLAN_CAP` from `frame.rs`.
+struct PlanApi {
+    methods: Vec<String>,
+    cap: usize,
+}
+
+impl PlanApi {
+    fn read(src: &Path) -> PlanApi {
+        let card = fs::read_to_string(src.join("card.rs")).unwrap();
+        let body = card.split("impl Plan<'_> {").nth(1).expect("card.rs has impl Plan<'_>");
+        let body = &body[..body.find("\n}\n").expect("impl Plan ends")];
+        let methods = body
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("pub(crate) fn "))
+            .map(|rest| rest.split(['(', '<']).next().unwrap().to_string())
+            .collect();
+        let frame = fs::read_to_string(src.join("frame.rs")).unwrap();
+        let cap = frame
+            .lines()
+            .find_map(|l| l.strip_prefix("pub(crate) const PLAN_CAP: usize = "))
+            .and_then(|v| v.trim_end_matches(';').parse().ok())
+            .expect("frame.rs defines PLAN_CAP");
+        PlanApi { methods, cap }
+    }
+
+    fn calls(&self, code: &str) -> usize {
+        self.methods.iter().map(|m| code.matches(&format!(".{m}(")).count()).sum()
+    }
+}
+
+/// The card file without comments, for the shape checks.
+fn code_of(text: &str) -> String {
+    text.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n")
+}
+
+fn has_word(code: &str, word: &str) -> bool {
+    code.match_indices(word).any(|(i, _)| {
+        let before = code[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+        let after = code[i + word.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+        before && after
+    })
+}
+
+fn shape_errors(file: &Path, code: &str, plan: &PlanApi) -> Vec<String> {
+    let mut errors = Vec::new();
+    let name = file.display();
+    let calls = plan.calls(code);
+    if calls > plan.cap {
+        errors.push(format!(
+            "{name}: {calls} Plan calls, more than PLAN_CAP ({}); split the effect into continuations",
+            plan.cap
+        ));
+    }
+    let loops = ["while", "loop", "for_each"].iter().any(|w| has_word(code, w))
+        || code.lines().any(|l| has_word(l, "for") && has_word(l, "in"));
+    if loops {
+        errors.push(format!(
+            "{name}: a card file may not loop; use a bulk step, a set pick, or a continuation that plans itself again"
+        ));
+    }
+    for decl in code.split("modes!(").skip(1) {
+        let variants = decl.split('{').nth(1).and_then(|v| v.split('}').next()).unwrap_or("");
+        for v in variants.split(',').map(str::trim).filter(|v| DECLINE_NAMES.contains(v)) {
+            errors.push(format!("{name}: mode {v} means decline; answer Option<..> so that Stop declines (B8)"));
+        }
+    }
+    errors
+}
+
+fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>, plan: &PlanApi) -> String {
     let mut mods = String::new();
     let mut entries = String::new();
     let mut checks = String::new();
+    let mut errors = Vec::new();
     for dir in sorted_entries(src).into_iter().filter(|p| p.is_dir()) {
         let module = stem(&dir);
         writeln!(mods, "mod {module} {{").unwrap();
@@ -163,9 +278,12 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
                     data.join(&key.0).join(format!("{}.toml", key.1)).display()
                 )
             });
+            let code = code_of(&fs::read_to_string(&file).unwrap());
+            errors.extend(shape_errors(&file, &code, plan));
+            let plays = PLAYS.iter().any(|m| code.contains(&format!(".{m}(")));
             let name = camel(&card.id);
             writeln!(mods, "    #[path = {:?}]\n    pub(crate) mod {slug};", file.display().to_string()).unwrap();
-            writeln!(entries, "    {name} => {module}::{slug},").unwrap();
+            writeln!(entries, "    {name} => {module}::{slug} [plays_cards: {plays}],").unwrap();
             let msg = |what: &str| format!("{} has types {:?} and so needs {what}", card.id, card.types);
             writeln!(
                 checks,
@@ -184,6 +302,7 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
         }
         mods.push_str("}\n");
     }
+    assert!(errors.is_empty(), "card files break a shape rule:\n{}", errors.join("\n"));
     format!("{mods}\nregistry! {{\n{entries}}}\n\n{checks}")
 }
 

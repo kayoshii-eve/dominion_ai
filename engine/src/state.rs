@@ -1,11 +1,11 @@
-//! The whole game as one `Copy` value.
+//! The whole game as one `Copy` value, and the reads card code may make of it.
 
 use crate::cards::Impl;
 use crate::decision::GameResult;
 use crate::frame::Frame;
-use crate::ids::{CardId, Cost, Player, Slot, Types};
-use crate::turn::{ExtraTurns, Turn, When};
-use crate::zones::{Loc, Zones};
+use crate::ids::{CardId, Cost, Player, Slot, StateCard, Types};
+use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
+use crate::zones::{Loc, PlayRef, Zones};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count.
@@ -13,31 +13,38 @@ pub(crate) const MAX_KINDS: usize = 64;
 /// Deepest stack of paused computations. Setup refuses a kingdom whose bound exceeds it
 /// (`Kingdom::stack_bound`, design document F4).
 pub(crate) const STACK_CAP: usize = 96;
-/// Deferred effects alive at once (Durations, delayed triggers).
+/// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
+/// so the bound is the number of distinct (owner, timing, frame) values, which setup computes
+/// from the kinds in the game and refuses past this (B4).
 pub(crate) const PENDING_CAP: usize = 24;
+
+pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 
 /// One game. `Copy`, so `let b = a;` is the whole-state clone and it is a `memcpy`.
 ///
 /// No field owns heap memory, enforced by the derive: a `Vec` or `Box` field is not `Copy`.
 /// No field holds a random generator or a deck order: every random outcome is pulled from the
 /// `Chance` passed to `step`, so a clone or a determinized state carries no hidden future.
+///
+/// The fields are hidden from `cards/` (B6); card code reads through the methods below.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct State {
-    pub(crate) kinds: KindTable,
+    pub(in crate::kernel) kinds: KindTable,
     /// Every card in the game and where it is. The only owner of card locations.
-    pub(crate) zones: Zones,
-    pub(crate) turn: Turn,
-    pub(crate) extra: ExtraTurns,
+    pub(in crate::kernel) zones: Zones,
+    pub(in crate::kernel) turn: Turn,
+    pub(in crate::kernel) extra: ExtraTurns,
     /// Effects that run later. Each holds the paused computation to resume and the in-play
     /// cards that stay in play while it waits.
-    pub(crate) pending: Inline<PendingEffect, PENDING_CAP>,
-    /// The paused position (ADR 0004). Frames hold no hidden card identity (design document F6).
-    pub(crate) stack: Inline<Frame, STACK_CAP>,
-    pub(crate) landscapes: Landscapes,
-    pub(crate) fate: FateDecks,
-    pub(crate) tokens: [Tokens; Player::COUNT],
-    pub(crate) rules: Rules,
-    pub(crate) result: Option<GameResult>,
+    pub(in crate::kernel) pending: Pending,
+    /// The paused position (ADR 0004). Frames hold no hidden card identity at a decision of the
+    /// other player (design document F6).
+    pub(in crate::kernel) stack: Stack,
+    pub(in crate::kernel) landscapes: Landscapes,
+    pub(in crate::kernel) fate: FateDecks,
+    pub(in crate::kernel) tokens: [Tokens; Player::COUNT],
+    pub(in crate::kernel) rules: Rules,
+    pub(in crate::kernel) result: Option<GameResult>,
 }
 
 /// Options that are part of a game's identity: a log stores them and replay uses them.
@@ -64,13 +71,20 @@ pub(crate) enum Whose {
     Nobody,
 }
 
+/// Reads for card code. Each answers from the true state; what a player may know is the
+/// business of `observe`, and a card asks only on behalf of the player whose effect it runs.
 impl State {
     pub(crate) fn id(&self, s: Slot) -> CardId {
-        self.kinds.ids[s.0 as usize]
+        self.kinds.ids[s.index()]
     }
 
     pub(crate) fn behavior(&self, s: Slot) -> Impl {
-        self.kinds.impls[s.0 as usize]
+        self.kinds.impls[s.index()]
+    }
+
+    /// The slot of a kind in this game, if it is in the game.
+    pub(crate) fn slot_of(&self, c: CardId) -> Option<Slot> {
+        todo!("linear scan of kinds.ids[..len]: {c:?}")
     }
 
     /// Types right now of a card of kind `s` that belongs to `whose`. The one place that
@@ -84,12 +98,83 @@ impl State {
         todo!("{s:?}")
     }
 
-    pub(crate) fn slot_of(&self, c: CardId) -> Option<Slot> {
-        todo!("linear scan of kinds.ids[..len]: {c:?}")
-    }
-
     pub(crate) fn whose(&self, at: Loc) -> Whose {
         at.owner().map_or(Whose::Nobody, Whose::Player)
+    }
+
+    /// Whether some kind present in `at` passes `f` (Bureaucrat: a Victory card in hand).
+    pub(crate) fn any(&self, at: Loc, f: &dyn Fn(Slot) -> bool) -> bool {
+        todo!("zones.kinds_in(at, ..) until f holds: {at:?}")
+    }
+
+    pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
+        self.zones.count(at, card)
+    }
+
+    pub(crate) fn size(&self, at: Loc) -> u16 {
+        self.zones.size(at)
+    }
+
+    /// The `i`-th card from the top of `p`'s deck when `p` knows it (after a look or a reveal).
+    pub(crate) fn known_top(&self, p: Player, i: u8) -> Option<Slot> {
+        self.zones.known_top(p, i)
+    }
+
+    /// Every card `p` has, wherever it is: hand, deck, discard pile, in play, Tavern mat, set
+    /// aside with an owner, Inheritance's card. For end-of-game counts (Gardens).
+    pub(crate) fn owned(&self, p: Player) -> u16 {
+        todo!("sum of zones.size over p's locations plus kept_aside records owned by p: {p:?}")
+    }
+
+    /// Empty Supply piles. A pile counts once however many kinds it holds; kinds outside the
+    /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
+    pub(crate) fn empty_supply_piles(&self) -> u8 {
+        todo!("zones.supply piles with in_supply and no cards")
+    }
+
+    pub(crate) fn phase(&self) -> Phase {
+        self.turn.phase
+    }
+
+    pub(crate) fn turn_has(&self, f: Flag) -> bool {
+        self.turn.has(f)
+    }
+
+    /// Whether the turn before this one was taken by the same player (Outpost).
+    pub(crate) fn previous_turn_was_mine(&self) -> bool {
+        self.turn.previous_was_mine
+    }
+
+    /// Plays of kind `card` this turn so far, the current play included.
+    pub(crate) fn played_this_turn(&self, card: Slot) -> u8 {
+        self.turn.played.get(card)
+    }
+
+    /// The kind an in-play card is acting as (Overlord), if any.
+    pub(crate) fn acting_as(&self, r: PlayRef) -> Option<Slot> {
+        todo!("{r:?}")
+    }
+
+    pub(crate) fn landscape_id(&self, i: u8) -> CardId {
+        self.landscapes.ids.as_slice()[i as usize]
+    }
+
+    /// The card number that names `src` in a decision.
+    pub(crate) fn source_id(&self, src: Source) -> CardId {
+        match src {
+            Source::Card(c) | Source::Pending(c) => self.id(c),
+            Source::Landscape(i) => self.landscape_id(i),
+            Source::State(st) => st.card(),
+        }
+    }
+
+    pub(crate) fn holds_state(&self, p: Player, st: StateCard) -> bool {
+        self.tokens[p.index()].states & st.bit() != 0
+    }
+
+    /// Cards picked so far by `p`'s set pick in progress.
+    pub(crate) fn selected_count(&self, p: Player) -> u8 {
+        todo!("zones.selected(p).total(): {p:?}")
     }
 }
 
@@ -107,14 +192,40 @@ pub(crate) struct KindTable {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct HostSet(pub(crate) u64);
 
-/// A deferred effect: run `frame` for `player` at `when`. The cards in `hosts` stay in play
-/// while it waits (a Duration, and through each card's `keeps`, whatever played it).
+impl HostSet {
+    pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
+        HostSet(r.map_or(0, |r| 1 << r.ix()))
+    }
+}
+
+/// A later effect: run `frame` for `player` at `when`, `count` times. The cards in `hosts` stay
+/// in play while it waits (a Duration, and through each card's `keeps`, whatever played it).
+/// `next_turn`: a Duration's half that waits for its owner's next turn; otherwise it lasts until
+/// this turn's Clean-up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct PendingEffect {
     pub(crate) player: Player,
     pub(crate) when: When,
+    pub(crate) next_turn: bool,
+    pub(crate) count: u8,
     pub(crate) hosts: HostSet,
     pub(crate) frame: Frame,
+}
+
+/// The pending effects. Two registrations with the same player, timing, lifetime and frame are
+/// one entry: their hosts are united and the count goes up. They run in the same window and
+/// release their hosts at the same Clean-up, so nothing is lost by merging (B4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Pending(Inline<PendingEffect, PENDING_CAP>);
+
+impl Pending {
+    pub(crate) fn add(&mut self, player: Player, when: When, next_turn: bool, host: Option<PlayRef>, frame: Frame) {
+        todo!("merge into the entry with equal (player, when, next_turn, frame): hosts |= HostSet::of(host), count += 1; else push. Setup's bound keeps it from filling: {player:?} {when:?} {next_turn} {host:?} {frame:?}")
+    }
+
+    pub(crate) fn hosts(&self) -> HostSet {
+        todo!()
+    }
 }
 
 /// Landscapes in this game (Events, Landmarks, Ways, Traits, ...) and their state. Named by
@@ -125,13 +236,14 @@ pub(crate) struct Landscapes {
     /// Way of the Mouse's set-aside card. The card itself is an identity record in the
     /// set-aside zone, seen by both players.
     pub(crate) mouse: Option<Slot>,
-    /// Traits on kingdom piles, set at setup: (pile's kind, landscape index).
+    /// Traits on kingdom piles, set at setup: (pile's kind, landscape index). Setup refuses a
+    /// kingdom with more (`SetupError::Capacity`).
     pub(crate) traits: Inline<(Slot, u8), 2>,
 }
 
 /// Boons and Hexes are not cards (Dominion-Nocturne-Rules p.3), so they take no `Slot`.
-/// Each deck holds one of each of 12, so a deck is a 12-bit set; drawing from it is a
-/// chance event like drawing a card.
+/// Each deck holds one of each of 12, so a deck is a 12-bit set of `Boon` or `Hex` indices;
+/// drawing from it is a chance event like drawing a card.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct FateDecks {
     pub(crate) boons: u16,
@@ -139,7 +251,7 @@ pub(crate) struct FateDecks {
     pub(crate) hexes: u16,
     pub(crate) hexes_discard: u16,
     /// Druid's three Boons, dealt face up at setup and out of the Boon deck for the game.
-    pub(crate) druid: Option<[u8; 3]>,
+    pub(crate) druid: Option<[crate::ids::Boon; 3]>,
 }
 
 /// Per-player counters that are not cards.
@@ -148,7 +260,7 @@ pub(crate) struct Tokens {
     pub(crate) vp: i16,
     /// Having any blocks buying cards and Events (Dominion-Empires-Rules p.4).
     pub(crate) debt: u8,
-    /// States held, a bit each. States are not cards and take no `Slot`.
+    /// States held, a bit per `StateCard`.
     pub(crate) states: u8,
     /// Boons kept until Clean-up, a bit per Boon.
     pub(crate) kept_boons: u16,
@@ -190,10 +302,11 @@ impl<T: Copy, const N: usize> Inline<T, N> {
         &self.items[..self.len()]
     }
 
-    /// Callers check `is_full` or hold a bound that makes it impossible (design document F4).
+    /// Callers hold a bound that makes a full list impossible: each use names its row in the
+    /// design document's capacity table. The assertion is the last line of defence.
     pub(crate) fn push(&mut self, x: T) {
         let () = Self::FITS_U8;
-        assert!(!self.is_full(), "Inline capacity {N} exceeded: a bound in F4 is wrong");
+        assert!(!self.is_full(), "Inline capacity {N} exceeded: a bound in the capacity table is wrong");
         self.items[self.len()] = x;
         self.len += 1;
     }

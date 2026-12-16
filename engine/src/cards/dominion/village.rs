@@ -9,7 +9,7 @@ impl Behavior for Village {
 
 fn play(h: Hook<'_>, me: Me) {
     let mut p = h.plan();
-    p.draw(me.owner, 1);
+    p.draw(me.owner(), 1);
     p.add_actions(2);
 }
 

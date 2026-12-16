@@ -174,7 +174,7 @@ def check_card(data: dict, expansion_dir: str, stem: str) -> list[str]:
     return problems
 
 
-def validate(root: Path) -> list[str]:
+def validate(root: Path, base: Path | None = None) -> list[str]:
     problems: list[str] = []
     if not root.is_dir():
         return [f"{root}: not a directory"]
@@ -213,6 +213,8 @@ def validate(root: Path) -> list[str]:
         problems.append(f"{root}: cards cite more than one dominiontabs commit: {sorted(shas)}")
     if count:
         problems += check_ids(root / IDS_FILE, set(ids))
+    if base is not None:
+        problems += check_base(root / IDS_FILE, base)
     return problems
 
 
@@ -251,6 +253,7 @@ def check_ids(path: Path, card_ids: set[str]) -> list[str]:
     data: list[str] = []
     active: dict[str, int] = {}
     seen: set[str] = set()
+    misnumbered = False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("# frozen "):
             parts = line.split()
@@ -267,8 +270,13 @@ def check_ids(path: Path, card_ids: set[str]) -> list[str]:
         if len(fields) not in (2, 3) or (len(fields) == 3 and fields[2] != "retired"):
             problems.append(f"{label}: line for number {number} must be '<number>\\t<id>' or end in '\\tretired'")
             continue
-        if fields[0] != str(number):
-            problems.append(f"{label}: expected number {number}, found {fields[0]!r}; numbers are append-only")
+        if fields[0] != str(number) and not misnumbered:
+            misnumbered = True
+            problems.append(
+                f"{label}: line {number + 1} of the numbered lines says {fields[0]!r} but must say {number}; "
+                "numbers count up from 0 without gaps. Restore the deleted or moved line; "
+                "later lines are not checked until this one is fixed"
+            )
         card_id = fields[1]
         if card_id in seen:
             problems.append(f"{label}: {card_id!r} has two numbers")
@@ -287,22 +295,62 @@ def check_ids(path: Path, card_ids: set[str]) -> list[str]:
                 f"{label}: the first {count} numbered lines changed; numbers are append-only, "
                 "so a new card goes at the end and a removed card is marked retired"
             )
+    by_folded = {card_id.casefold(): card_id for card_id in seen}
     for card_id in sorted(card_ids - active.keys() - (seen - active.keys())):
-        problems.append(f"{label}: {card_id!r} has no number; append it at the end")
+        listed = by_folded.get(card_id.casefold())
+        if listed is not None:
+            problems.append(
+                f"{label}: lists {listed!r} where the card file says {card_id!r}; fix the spelling in {label} "
+                "and keep its number"
+            )
+        else:
+            problems.append(f"{label}: {card_id!r} has no number; append '<next number>\\t{card_id}' at the end")
+    folded_cards = {card_id.casefold() for card_id in card_ids}
     for card_id in sorted(active.keys() - card_ids):
-        problems.append(f"{label}: {card_id!r} has no card file; mark it retired instead of deleting the line")
+        if card_id.casefold() not in folded_cards:
+            problems.append(f"{label}: {card_id!r} has no card file; mark it retired instead of deleting the line")
     return problems
+
+
+def numbered(text: str) -> list[tuple[str, str]]:
+    """(number, id) of each numbered line, ignoring a trailing retired column."""
+    out = []
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            fields = line.split("\t")
+            out.append((fields[0], fields[1] if len(fields) > 1 else ""))
+    return out
+
+
+def check_base(path: Path, base: Path) -> list[str]:
+    """Every numbered line of the base file (origin/main's) must still be there, in place.
+
+    The frozen line lives in the file it protects, so `--freeze` can re-pin a renumbering; the
+    base file is the copy no branch can edit (docs/adr/0010).
+    """
+    if not path.is_file():
+        return []
+    ours = numbered(path.read_text(encoding="utf-8"))
+    for i, line in enumerate(numbered(base.read_text(encoding="utf-8"))):
+        if i >= len(ours) or ours[i] != line:
+            found = ours[i] if i < len(ours) else "nothing"
+            return [
+                f"{IDS_FILE}: number {line[0]} is {line[1]!r} in the base file {base} but {found!r} here; "
+                "numbers are append-only, so restore that line and add new cards at the end"
+            ]
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO_ROOT / "data" / "cards")
     parser.add_argument("--freeze", action="store_true", help=f"move the frozen line of {IDS_FILE} to cover every line")
+    parser.add_argument("--base", type=Path, help=f"an older {IDS_FILE} whose numbered lines must be a prefix of this one")
     args = parser.parse_args(argv)
     if args.freeze:
         path = args.root / IDS_FILE
         path.write_text(freeze(path.read_text(encoding="utf-8")), encoding="utf-8")
-    problems = validate(args.root)
+    problems = validate(args.root, args.base)
     for line in problems:
         print(line)
     if problems:
