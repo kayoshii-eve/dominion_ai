@@ -47,3 +47,36 @@ def test_the_zone_order_sentence_matches_the_layout():
         word, *player = part.split(" ")
         zones.append(ZONE_WORDS[word] + (player[0][1] if player else ""))
     assert zones == layout.ZONES
+
+
+README = Path(__file__).resolve().parents[2] / "README.md"
+
+
+def bullets(path: Path, heading: str) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    start = text.index(heading) + len(heading)
+    section = re.split(r"^#{2,3} ", text[start:], maxsplit=1, flags=re.MULTILINE)[0]
+    return [line for line in section.splitlines() if line.startswith("- ")]
+
+
+def test_the_list_of_what_version_1_does_not_carry_is_the_readmes():
+    """The README and the design document name the same seven groups, each by the same engine
+    types: a group added to one and not the other fails here."""
+    readme = bullets(README, "### What encoding version 1 does not carry")
+    design = bullets(DESIGN, "## 版 1 が持たないもの")
+    assert len(readme) == len(design) == 7
+    names = [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in readme]
+    assert [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in design] == names
+    assert all(names), "every group names the engine's own types"
+    assert {"Own::selected", "Seen", "own_unseen", "Stack", "unreached", "ExtraTurns", "TurnKind"} <= set().union(*names)
+    assert {"possessed_trash", "FateDecks", "Tokens", "Pending", "Landscapes", "returned", "return_first"} <= set().union(*names)
+
+
+def test_the_readme_says_which_manifest_states_rust_version():
+    python = (README.parent / "python" / "Cargo.toml").read_text(encoding="utf-8")
+    engine = (README.parent / "engine" / "Cargo.toml").read_text(encoding="utf-8")
+    (version,) = re.findall(r'^rust-version = "([0-9.]+)"', python, re.MULTILINE)
+    assert "rust-version" not in engine
+    text = README.read_text(encoding="utf-8")
+    assert f"`python/Cargo.toml` states `rust-version = \"{version}\"`" in text
+    assert "`engine/Cargo.toml` states none" in text

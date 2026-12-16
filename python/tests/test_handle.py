@@ -156,3 +156,31 @@ def test_a_search_steps_a_non_actor_sample_by_the_sample_s_own_mask():
         s = g.determinize(viewer, seed)
         for a in np.flatnonzero(s.legal_mask()):
             s.clone(int(a)).step(int(a))
+
+
+def test_a_sample_s_chance_stream_continues_after_the_deal():
+    """``sample_game(i, seed)`` deals the hidden cards from ``Rng(seed)`` and goes on drawing from
+    the same stream. ``clone(seed)`` starts the stream again from ``seed``. So the sample and its
+    clone agree where nothing is drawn and part ways at the first draw after the deal, which
+    would not happen if the sample's source restarted. ``determinize`` is the same."""
+    env = dm.VecEnv(8, 21)
+    batch = env.reset()
+    policy = Uniform(9)
+    compared = parted = 0
+    for call in range(60):
+        if call % 3 == 0:
+            for i in range(8):
+                actor = int(batch.seat[i])
+                for sample in (env.sample_game(i, 7000 + i), env.debug_true_game(i, 0).determinize(actor, 7000 + i)):
+                    again = env.sample_game(i, 7000 + i)
+                    restarted = sample.clone(7000 + i)
+                    assert sample.debug_true_state() == restarted.debug_true_state() == again.debug_true_state()
+                    advance(sample, Uniform(1), 80)
+                    advance(restarted, Uniform(1), 80)
+                    advance(again, Uniform(1), 80)
+                    assert sample.debug_true_state() == again.debug_true_state(), "one seed, one future"
+                    compared += 1
+                    parted += sample.debug_true_state() != restarted.debug_true_state()
+        batch = env.step(policy(batch.obs, batch.mask), out=batch)
+    print(f"sample stream: compared={compared} parted_from_a_restart={parted}")
+    assert parted > compared * 0.9, "the sample's stream is not the restarted one"

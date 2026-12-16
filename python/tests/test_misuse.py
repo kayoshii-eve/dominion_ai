@@ -43,12 +43,34 @@ def test_actions_of_the_wrong_length_shape_or_range_are_refused():
         env.step(first_legal(batch)[:2])
     with pytest.raises(ValueError, match="needs"):
         env.step(np.zeros((3, 1), np.int64))
-    with pytest.raises(ValueError, match=r"in 0\.\.792"):
-        env.step(np.array([-1, 0, 0]))
-    with pytest.raises(ValueError, match=r"in 0\.\.792"):
-        env.step(np.array([792, 0, 0]))
     assert digest(batch) == before
     env.step(first_legal(batch))
+
+
+def test_an_action_outside_the_action_space_raises_what_a_handle_raises():
+    env = dm.VecEnv(3, SEED)
+    batch = env.reset()
+    before = digest(batch)
+    g = dm.Game(KINGDOM, SEED)
+    for bad in (-1, 792, 5000, 70000):
+        with pytest.raises(dm.IllegalActionError, match=rf"^row 1: action {bad} is outside 0\.\.792$"):
+            env.step(np.array([0, bad, 0]))
+        with pytest.raises(dm.IllegalActionError, match=rf"^action {bad} is outside 0\.\.792"):
+            g.step(bad)
+    assert digest(batch) == before
+    env.step(first_legal(batch))
+
+
+def test_a_bool_is_not_an_integer_argument():
+    g = dm.Game(KINGDOM, SEED)
+    before = g.debug_true_state()
+    for call in (lambda: g.step(True), lambda: g.observe(False), lambda: g.clone(True), lambda: dm.card_name(True)):
+        with pytest.raises(TypeError, match="must be an integer, not a bool"):
+            call()
+    with pytest.raises(TypeError, match="not a bool"):
+        dm.VecEnv(True, SEED)
+    assert g.debug_true_state() == before
+    g.step(int(np.flatnonzero(g.legal_mask())[0]))
 
 
 def test_actions_of_a_non_integer_dtype_are_refused():

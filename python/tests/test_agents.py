@@ -1,3 +1,5 @@
+import functools
+import hashlib
 import threading
 import time
 
@@ -6,6 +8,10 @@ import pytest
 
 import dominion as dm
 from dominion.policies import BigMoney, Uniform
+
+
+def never_buy(obs, mask):
+    return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
 
 
 def test_split_and_join_route_each_row_to_its_agent():
@@ -44,31 +50,138 @@ def test_big_money_beats_uniform_and_seats_alternate():
     assert abs(tally.first[0] - tally.first[1]) <= 30, tally.table()
 
 
-def test_play_stops_when_no_game_ends():
-    def never_buy(obs, mask):
-        return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
+def cells(table: str, label: str) -> list[str]:
+    (line,) = [x for x in table.splitlines() if x.startswith(label + " ")]
+    return line[len(label) :].split()
 
+
+def test_the_table_divides_by_the_scored_games_only():
+    """Reviewer's case: at turn limit 40 nearly every game is cut off. Win rate and mean points
+    are over the games that were scored, which the test counts from the arrays by itself."""
+    env = dm.VecEnv(256, 1, turn_limit=40)
+    a, b = BigMoney(2), Uniform(3)
+    batch = env.reset()
+    games = scored = wins = 0
+    points = np.zeros(2, np.int64)
+    while games < 2000:
+        batch = env.step(dm.act(batch, a, b), out=batch)
+        for i in np.flatnonzero(batch.done):
+            if games < 2000:
+                games += 1
+                if not batch.ended_limit[i]:
+                    scored += 1
+                    wins += batch.agent_outcome[i, 0] == 1
+                    points += batch.agent_score[i]
+    tally = dm.play(dm.VecEnv(256, 1, turn_limit=40), BigMoney(2), Uniform(3), 2000)
+    assert (tally.games, tally.scored, tally.limited) == (2000, scored, 2000 - scored) and 0 < scored < 100
+    table = tally.table(("BigMoney", "Uniform"))
+    assert cells(table, "win rate") == [f"{wins / scored:.4f}", f"{(scored - wins) / scored:.4f}"], table
+    assert cells(table, "mean points") == [f"{points[0] / scored:.2f}", f"{points[1] / scored:.2f}"], table
+    assert cells(table, "ended at the turn limit") == [str(2000 - scored)] * 2
+    assert table.splitlines()[0] == f"games 2000, {scored} scored"
+
+
+def test_a_table_of_limited_games_only_prints_no_rate():
+    t = dm.Tally()
+    for _ in range(3):
+        t.add(np.zeros(2, np.int16), np.zeros(2, np.int8), 0, limited=True)
+    table = t.table()
+    assert cells(table, "win rate") == ["-", "-"] and cells(table, "mean points") == ["-", "-"], table
+    assert (t.games, t.scored, t.wins, t.ties, t.points) == (3, 0, [0, 0], 0, [0, 0])
+    assert cells(table, "ended at the turn limit") == ["3", "3"]
+    assert cells(dm.Tally().table(), "win rate") == ["-", "-"], "no games, no rate"
+    t.add(np.array([20, 10], np.int16), np.array([1, -1], np.int8), 0)
+    table = t.table()
+    assert cells(table, "win rate") == ["1.0000", "0.0000"] and cells(table, "mean points") == ["20.00", "10.00"], table
+
+
+def test_play_stops_when_no_game_ends():
     with pytest.raises(RuntimeError, match="no game ended in 50 calls"):
         dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1, patience=50)
 
 
-def sized_step(target: float) -> tuple[dm.VecEnv, dm.Batch, np.ndarray]:
-    """An environment whose next step takes at least ``target`` seconds on this machine."""
-    n = 4096
+MAX_ROWS = 1 << 16
+STEP_TARGET = 0.15
+STEP_FLOOR = 0.05
+
+
+def prepared(n: int) -> tuple[dm.VecEnv, dm.Batch, np.ndarray]:
+    """``n`` games after one step, with the answers of the second step ready: the step the
+    threaded tests measure. Two calls with the same ``n`` build the same games and answers."""
+    env = dm.VecEnv(n, 3)
+    batch = env.reset()
+    batch = env.step(Uniform(1)(batch.obs, batch.mask), out=batch)
+    return env, batch, Uniform(2)(batch.obs, batch.mask).astype(np.uint16)
+
+
+@functools.cache
+def sized_rows(target: float = STEP_TARGET) -> tuple[int, float]:
+    """The number of games at which the measured step, the second one, takes ``target`` seconds
+    or more on this machine, found by timing that very step on an identical environment, and the
+    seconds the engine spent in the step's apply loop. Found once and kept for the session."""
+    n = 2048
     while True:
-        env = dm.VecEnv(n, 3)
-        batch = env.reset()
+        env, batch, actions = prepared(n)
+        before = env.timing()["engine_ns"]
         start = time.perf_counter()
-        batch = env.step(Uniform(1)(batch.obs, batch.mask), out=batch)
-        if time.perf_counter() - start >= target or n >= 1 << 18:
-            return env, batch, Uniform(2)(batch.obs, batch.mask)
+        env.step(actions, out=batch)
+        took = time.perf_counter() - start
+        if took >= target:
+            return n, (env.timing()["engine_ns"] - before) / 1e9
+        assert n < MAX_ROWS, f"a step of {MAX_ROWS} games takes {took:.3f} s here, under the target {target} s"
         n *= 2
 
 
+def sized_step() -> tuple[dm.VecEnv, dm.Batch, np.ndarray, float]:
+    """A fresh environment of ``sized_rows`` games, ready for the test to take the sized step,
+    and the seconds the engine spends applying the answers in it."""
+    n, applying = sized_rows()
+    return (*prepared(n), applying)
+
+
+def digest(batch: dm.Batch) -> str:
+    return hashlib.sha256(b"".join(a.tobytes() for a in batch.arrays())).hexdigest()
+
+
+class Scribbler:
+    """A thread that rewrites one array again and again from ``delay`` seconds after ``go()``,
+    and records the time its first complete pass ended, so a test can show a write landed while
+    a call was running."""
+
+    def __init__(self, write, delay: float):
+        self.write, self.delay = write, delay
+        self.landed: float | None = None
+        self._go, self._stop = threading.Event(), threading.Event()
+        self._thread = threading.Thread(target=self._run)
+
+    def _run(self):
+        self._go.wait()
+        time.sleep(self.delay)
+        while not self._stop.is_set():
+            self.write()
+            if self.landed is None:
+                self.landed = time.perf_counter()
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def go(self):
+        self._go.set()
+
+    def __exit__(self, *exc):
+        self._go.set()
+        self._stop.set()
+        self._thread.join()
+
+
 def test_step_releases_the_gil():
-    """Another Python thread keeps running through a long step: with the GIL held, its ticks
-    would stop for the whole call. The step is sized to take 0.05 s or more."""
-    env, batch, actions = sized_step(0.05)
+    """A second Python thread counts ticks while one ``step`` runs. The step is sized by timing
+    that same step on an identical environment until it takes ``STEP_TARGET`` seconds, three
+    times the floor ``STEP_FLOOR`` the test requires. With the GIL held the thread gets no tick
+    until the step ends, so its longest stop equals the step; with the GIL released it stops
+    for a small part of it. The test needs the longest stop under half the step."""
+    env, batch, actions, _ = sized_step()
     ticks = []
     stop = threading.Event()
 
@@ -89,8 +202,57 @@ def test_step_releases_the_gil():
     during = np.array([x for x in ticks if start <= x <= end] + [end])
     longest = np.diff(np.concatenate([[start], during])).max()
     print(f"gil rows={env.n} step={end - start:.3f}s longest_stop={longest:.4f}s")
-    assert end - start > 0.02, f"a step of {end - start:.3f} s is too short to tell"
+    assert end - start > STEP_FLOOR, f"a step of {end - start:.3f} s is too short to tell"
     assert longest < (end - start) / 2, f"the other thread stopped for {longest:.3f} s of a {end - start:.3f} s step"
+
+
+@pytest.mark.parametrize("layer", ["python", "native"])
+def test_a_thread_writing_actions_during_a_step_cannot_make_it_apply_what_it_did_not_check(layer):
+    """Writing ``actions`` during the call is forbidden. If a thread does it, in the middle of
+    the engine's apply loop, the step still applies the answers it checked: it copied them
+    first. The scribbler writes a choice no row offers; the step must return, and every array
+    must equal that of the same step taken with nobody writing."""
+    env, batch, actions, applying = sized_step()
+    control_env, control_batch, control_actions = prepared(env.n)
+    control_env.step(control_actions, out=control_batch)
+    bad = batch.mask.argmin(axis=1).astype(np.uint16)
+    assert not batch.mask[np.arange(env.n), bad].any(), "the scribbled answers are all illegal"
+    delay = applying / 4
+    step = env.step if layer == "python" else lambda a, out: env._env.step(a, *out.arrays())
+
+    def write():
+        actions[:] = bad
+
+    with Scribbler(write, delay) as scribbler:
+        start = time.perf_counter()
+        scribbler.go()
+        step(actions, out=batch)
+        end = time.perf_counter()
+    assert scribbler.landed is not None and start + delay <= scribbler.landed <= end, "a write landed during the step"
+    assert (actions == bad).all(), "the caller's array holds what the other thread wrote"
+    assert digest(batch) == digest(control_batch), "the step applied the checked answers"
+    print(f"{layer}: rows={env.n} step={end - start:.3f}s write landed at +{scribbler.landed - start:.3f}s")
+
+
+def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts():
+    """Writing the arrays during a step is forbidden; if a thread does it anyway, the answers
+    the next step accepts still come from the engine's own legal lists, not from ``obs``. The
+    test shows a write landed while the step ran."""
+    env, batch, actions, _ = sized_step()
+    legal_len = dm.layout.FIELDS["legal_len"].offset
+
+    def write():
+        batch.obs[:, legal_len] = 0
+
+    with Scribbler(write, 0.0) as scribbler:
+        start = time.perf_counter()
+        scribbler.go()
+        env.step(actions, out=batch)
+        end = time.perf_counter()
+    assert scribbler.landed is not None and start <= scribbler.landed <= end, "a write landed during the step"
+    scribbled = int((batch.obs[:, legal_len] == 0).sum())
+    env.step(batch.mask.argmax(axis=1), out=batch)
+    print(f"rows={env.n} step={end - start:.3f}s first pass landed at +{scribbler.landed - start:.3f}s: {scribbled} rows read 0")
 
 
 def test_act_can_pass_each_policy_its_rows_and_game_numbers():
@@ -127,27 +289,3 @@ def test_the_per_agent_result_follows_each_agent_across_seats():
             assert batch.agent_outcome[i, 0] == 1, "money-buying agent A wins from either seat"
     assert (batch.agent_outcome[~batch.done] == 0).all()
     assert batch.agent_outcome.dtype == np.int8 and batch.agent_score.dtype == np.int16
-
-
-def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts():
-    """Writing the arrays during a step is forbidden; if a thread does it anyway, the answers
-    the next step accepts still come from the engine's own legal lists, not from ``obs``."""
-    env, batch, actions = sized_step(0.05)
-    legal_len = dm.layout.FIELDS["legal_len"].offset
-    stop = threading.Event()
-
-    def scribble():
-        while not stop.is_set():
-            batch.obs[:, legal_len] = 0
-
-    t = threading.Thread(target=scribble)
-    t.start()
-    try:
-        env.step(actions, out=batch)
-    finally:
-        stop.set()
-        t.join()
-    scribbled = int((batch.obs[:, legal_len] == 0).sum())
-    env.step(batch.mask.argmax(axis=1), out=batch)
-    print(f"rows whose legal_len another thread overwrote during the step: {scribbled} of {env.n}")
-    assert scribbled > 0

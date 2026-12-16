@@ -46,6 +46,22 @@ def test_the_transition_example_links_each_player_to_its_own_next_row():
     print(f"transitions={len(transitions)} final={len(final)}")
 
 
+def test_the_transition_example_makes_no_final_transition_for_a_game_cut_off_by_the_turn_limit():
+    """With a limit of 15 turns no game of random play ends by its rules, so no game has a
+    result: the example must not turn the cut-off games into transitions that end with reward 0
+    and no next observation, which reads as a tie."""
+    (code,) = [c for c in examples() if "transitions = []" in c]
+    assert "dm.VecEnv(n=8, seed=4)" in code
+    limited = code.replace("dm.VecEnv(n=8, seed=4)", "dm.VecEnv(n=8, seed=4, turn_limit=15)")
+    space: dict = {}
+    exec(compile(limited, str(README), "exec"), space)
+    transitions = space["transitions"]
+    assert space["env"].turn_limit == 15 and len(transitions) > 50, "the example still makes transitions"
+    assert [t for t in transitions if t[3] is None] == [], "no transition of a cut-off game ends the game"
+    assert all(t[2] == 0 for t in transitions)
+    assert not space["pending"] or len(space["pending"]) <= 2 * 8, "no entry is kept for a game that ended"
+
+
 def test_the_memory_example_keys_by_game_number():
     space = run("class Remembers")
     a, b, batch = space["a"], space["b"], space["batch"]

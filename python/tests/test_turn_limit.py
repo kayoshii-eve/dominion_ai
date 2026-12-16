@@ -79,3 +79,29 @@ def test_the_limit_reaches_handles_taken_from_a_batch():
     env = dm.VecEnv(2, 5, turn_limit=7)
     env.reset()
     assert env.sample_game(0, 1).turn_limit == 7 and env.debug_true_game(1, 1).turn_limit == 7
+
+
+def test_reset_into_out_clears_every_result_array_including_ended_limit():
+    env = dm.VecEnv(4, 1, turn_limit=7)
+    batch = env.reset()
+    while not batch.ended_limit.any():
+        batch = env.step(never_buy(batch.obs, batch.mask), out=batch)
+    assert batch.done.any() and batch.ended_limit.any() and batch.ended_game.any()
+    batch = env.reset(out=batch)
+    assert not batch.done.any() and not batch.ended_limit.any()
+    assert not batch.score.any() and not batch.outcome.any() and not batch.ended_game.any()
+    assert not batch.ended_seat_a.any() and batch.game.tolist() == [0, 1, 2, 3]
+    garbage = dm.Batch.empty(4)
+    for a in garbage.arrays():
+        a[...] = 1
+    garbage = env.reset(out=garbage)
+    assert not garbage.done.any() and not garbage.ended_limit.any(), "reset overwrites what was in out"
+
+
+def test_the_turn_limit_and_the_row_count_are_read_from_the_native_environment():
+    env = dm.VecEnv(3, 1, turn_limit=7)
+    assert (env.turn_limit, env.n) == (7, 3) == (env._env.turn_limit, env._env.n)
+    assert dm.VecEnv(2, 1).turn_limit == dm.DEFAULT_TURN_LIMIT
+    assert dm.VecEnv(2, 1, turn_limit=dm.MAX_TURN_LIMIT).turn_limit == dm.MAX_TURN_LIMIT
+    env.reset()
+    assert env.sample_game(0, 1).turn_limit == 7
