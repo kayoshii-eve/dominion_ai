@@ -4,7 +4,7 @@ M1 で作るエンジンの型と骨格の設計を記録する。型、関数�
 
 ルールブックは `sources/rulebooks/text/` の文字起こしを、その場で読んだ。ページは PDF のページ順（文字起こしの改ページで数えた番号）で書く。ルールは私たちの言葉で書き、文面は写さない。
 
-この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。動かしたものは次の順に入った。PR 13 は型の確認だけで入った（`cargo check`、`engine/check_mutations.sh` の変異 28 件、単体テスト 6 件）。区画と乱数（`zones.rs`、`chance.rs`、`ids.rs`）は PR 15 で中身を書いて動かし、「区画と乱数で確かめたこと」の節に書いた。準備、実行のループ、決定、手順の実行、ターンは、実行のループの単位（ブランチ `m1/kernel-loop`、PR 16）で書き、基本カード7種と王国カード5種で対局を最後まで動かした。確かめたことと決めたことは「実行のループとターンで確かめたこと」と「実行のループの単位で決めたこと」の節にある。観測とログ（`observe.rs`、`log.rs`）は観測の単位（ブランチ `m1/observe`、PR 18）で書き、「観測、サンプリング、ログ（観測の単位）」の節に書いた。基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした（「基本セットの単位で確かめたこと」と「基本セットの単位で決めたこと」の節）。`turn.rs` に残る `todo!()` には、準備がほかのカードを名指しして拒むので、どの対局も届かない。`card.rs` の `todo!()` はなくなった。まとめて進める環境（`batch.rs`）は、まだ `todo!()` である。動かした結果として書くものには、コマンドを添える。
+この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。動かしたものは次の順に入った。PR 13 は型の確認だけで入った（`cargo check`、`engine/check_mutations.sh` の変異 28 件、単体テスト 6 件）。区画と乱数（`zones.rs`、`chance.rs`、`ids.rs`）は PR 15 で中身を書いて動かし、「区画と乱数で確かめたこと」の節に書いた。準備、実行のループ、決定、手順の実行、ターンは、実行のループの単位（ブランチ `m1/kernel-loop`、PR 16）で書き、基本カード7種と王国カード5種で対局を最後まで動かした。確かめたことと決めたことは「実行のループとターンで確かめたこと」と「実行のループの単位で決めたこと」の節にある。観測とログ（`observe.rs`、`log.rs`）は観測の単位（ブランチ `m1/observe`、PR 18）で書き、「観測、サンプリング、ログ（観測の単位）」の節に書いた。基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした（「基本セットの単位で確かめたこと」と「基本セットの単位で決めたこと」の節）。2つの単位を合わせた木で両方の検査を動かした結果は「観測の単位と基本セットの単位を合わせた木で確かめたこと」の節にある。`turn.rs` に残る `todo!()` には、準備がほかのカードを名指しして拒むので、どの対局も届かない。`card.rs` の `todo!()` はなくなった。まとめて進める環境（`batch.rs`）は、まだ `todo!()` である。動かした結果として書くものには、コマンドを添える。
 
 ## 問題
 
@@ -501,6 +501,26 @@ PR 17 の2つのレビュー（A はエンジンの道、上限、自己検査�
   - `replay games=2000 replays_equal=2000 copies_independent=2000`
   - 使用の最小は Uniform で Artisan の 7,365、Greedy で Bandit の 150,924。決定の種類は前と同じ 16 種のカードの 20 の位置。`maxima` は Uniform で `stack=9 ... in_play_records=18 pinned_records=6 ... pending=1 ... deck=93 cards_in_game=270`、Greedy で `stack=11 ... in_play_records=28 pinned_records=11 ... pending=1 ... deck=104 cards_in_game=270`（上限は `stack_bound=27 pinned_bound=61 pending_bound=2`）。
 - `state.rs` は `Rules::auto_single` の説明だけを変えた。`zones.rs` と `chance.rs` は変えていない。
+
+## 観測の単位と基本セットの単位を合わせた木で確かめたこと
+
+main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージした木で、2つの単位の検査を初めて一緒に動かした。観測の検査（`obscheck.rs`）は王国を自己検査の `random_kingdom` から引くので、この木では基本セットの 26 種から 10 種を選んだ王国で動く。前の 12 種だけの王国では、検査を書き換えずには動かせない。数はどれも1回の実行の出力である。
+
+- 通ったもの:
+  - `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` と `cargo fmt --check` は終了コード 0。`./check_mutations.sh` は `mutations: 28 of 28 rejected for the stated reason` を出した。
+  - シードの対局は変わらない。`./target/release/examples/selfcheck 100000 2000 20261216 1000` と `selfcheck 50000 1000 4242 1000` を、この木と bbac226 の写し（`git archive`）で1回ずつ実行し、時間の行を除く 11 行ずつが `diff` で同じだった。シード 20261216 の行は「PR 17 のレビューの後で直したこと」の行と同じである。
+  - 往復、サンプルの対局、ログ: `./target/release/examples/obscheck 1500 5 2000 20261216 1000` は `obscheck agent=Uniform games=1500 capped=0 steps=768786 round_trips=1540572 at_own_decision=768786 failures=0 panics=0` と `obscheck agent=Greedy games=1500 capped=0 steps=591386 round_trips=1185772 at_own_decision=591386 failures=0 panics=0`、`playouts from determinized states=7500 steps=3407535 capped=0` と `=7493 steps=3566035 capped=0`、両方で `replays=1500 equal=1500 partial_replays=1500 partial_equal=1500` を出した。
+  - `./target/release/examples/caller` は最後まで動いた（`record and replay: 1172 events, equal final state, turns=123`）。
+- 通らなかったもの: マージした時点で `cargo test --locked` の 4 つが落ちた。
+  - ログの2つのテストは、どの対局にもない札として Moat を使っていた。Moat は基本セットで王国のカードになったので、この版のどの単位も動かさない Baron に替えた。
+  - 二つの世界の2つのテスト（`two_worlds_the_viewer_cannot_tell_apart_observe_the_same`、`two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart`）は、`selfcheck.rs` の `choose` で `index out of bounds: the len is 0 but the index is 0` の panic を起こす。release の例も、二つの世界に入った所で同じ panic で止まる。この木では CI が落ちる。
+- 二つの世界が落ちる理由。`obscheck.rs` に、組を止める行と違った欄を出す行を一時的に足し（コミットしていない）、`two_worlds` と `sampled_worlds` を 3,000 組ずつ、シード 777 で1回実行して調べた。
+  - 相手の決定で、二つの世界の合法手に共通の手がない（`two_worlds` で 75 組、`sampled_worlds` で 52 組）。Militia の相手が捨てる札がほとんどで、Bureaucrat の相手が戻す札、Poacher と Remodel の選択もある。手札が世界ごとに違うので起きる。組を同じ手で進めるという検査の前提が、相手にカードの決定があると成り立たない。そこまでの観測は等しかった。
+  - 相手の Merchant の窓（`Treasure/1`、`auto_single` が無効の時）には Stop がないが、`other_choice` は Treasure フェイズで Stop を選ぶことがある（2つの検査を 1,200 組ずつ、シード 0x2_0bd5 で1回実行して 15 回。出力を読んだ 10 回は、どれも Merchant の窓だった）。
+  - 上の2つの所で組を止めると、見える区画（`visible`）が等しいのに観測が違う手が出た。`two_worlds` で比べた 424,735 手のうち 78、`sampled_worlds` で 323,131 手のうち 53。131 のうち 130 は、見る側が使った Bandit（相手の山札の上2枚を公開する）か Bureaucrat（相手が勝利点カードを公開して戻すか、手札を全部公開する）の後で、違う欄は、相手の手札か捨て札（観測では印の分だけ）、その見た印、`unknown` だけだった。公開された札の印なので漏れではなく、`visible` がこの公開を持たないので検査が厳しすぎる（`visible` の説明が書いていたとおり）。
+  - 残りの1つは漏れである。相手が Library で引いた Action を脇に置くかの決定（`Library/2`）で、観測の `masked` のフレームのスタックにある `Skip` が、引いた札の種類を持つ。見る側に分かるのは、それが Action であることまでである。上の「決めたことと限界」の Library の予測が起きた。
+  - `Turn` の2つの印（A1）と、選んでいる途中の札（`selected`）で違った観測はなかった（`counters_differ=0`。違った欄に `turn` と `selected` はなかった）。
+- 後の単位がすること: 相手の観測で Library の `Skip` の札を隠す。`visible` に Bandit と Bureaucrat の公開を足す。相手の手に共通の手がない組と、Stop のない窓の扱いを二つの世界の検査に入れる。それまで CI はこの木で落ちる。
 
 ## M1 が動かす仕組みの通し
 
