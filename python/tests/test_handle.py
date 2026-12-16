@@ -40,6 +40,34 @@ def test_a_clone_steps_without_moving_the_original():
     assert (g.debug_true_state(), arrays(g, 0), arrays(g, 1), g.decision) == before
 
 
+def test_a_copy_draws_from_its_own_seed_not_from_the_original_s_future():
+    g = dm.Game(KINGDOM, 6)
+    advance(g, Uniform(2), 20)
+    a, b, again = g.clone(1), g.clone(2), g.clone(1)
+    for h in (a, b, again):
+        advance(h, Uniform(3), 120)
+    assert a.debug_true_state() == again.debug_true_state()
+    assert a.debug_true_state() != b.debug_true_state(), "two seeds deal two futures"
+    env = dm.VecEnv(2, 4)
+    env.reset()
+    x, y = env.game(0, 1), env.game(0, 2)
+    advance(x, Uniform(3), 120)
+    advance(y, Uniform(3), 120)
+    assert x.debug_true_state() != y.debug_true_state()
+
+
+def test_only_the_deciding_player_s_observation_lists_legal_choices():
+    g = dm.Game(KINGDOM, 7)
+    for _ in range(100):
+        actor = g.decision[0]
+        _, own = g.observe(actor)
+        other_obs, other = g.observe(1 - actor)
+        assert own.any() and (own == g.legal_mask()).all()
+        assert not other.any()
+        assert layout.get(other_obs, "listed") == 0 and (layout.get(other_obs, "legal") == -1).all()
+        advance(g, Uniform(8), 1)
+
+
 def test_a_copy_of_a_batch_game_observes_as_its_row():
     env = dm.VecEnv(8, 11)
     batch = env.reset()
