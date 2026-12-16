@@ -333,6 +333,25 @@ mod tests {
         assert_eq!((r.vp, r.winner, r.turns), ([0, 0], None, 3));
     }
 
+    /// The reading of Q-0017 with Outpost: P0 takes its Outpost turn, then P1 in its own turn
+    /// plays Possession. P1's turn breaks the row, so P0's possessed turn is taken although
+    /// P0's turn before it was an extra turn.
+    #[test]
+    fn a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn() {
+        let mut g = Game::new(&["Possession", "Outpost"]);
+        g.arrange(P0, &[id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::OUTPOST);
+        g.next_turn();
+        assert_eq!(g.turn(), (P0, TurnKind::Outpost, 2));
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Normal, 3));
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!((g.turn(), g.actor()), ((P0, TurnKind::Possessed, 4), Some(P1)));
+    }
+
     /// Dominion-Alchemy-Rules p.6, and the page: the game-end check falls at the end of each
     /// turn, so when the turn that played Possession ends the game, no possessed turn follows.
     #[test]
