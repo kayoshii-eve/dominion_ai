@@ -44,6 +44,14 @@ def test_big_money_beats_uniform_and_seats_alternate():
     assert abs(tally.first[0] - tally.first[1]) <= 30, tally.table()
 
 
+def test_play_stops_when_no_game_ends():
+    def never_buy(obs, mask):
+        return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
+
+    with pytest.raises(RuntimeError, match="no game ended in 50 calls"):
+        dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1, patience=50)
+
+
 def test_step_releases_the_gil():
     env = dm.VecEnv(4096, 3)
     batch = env.reset()

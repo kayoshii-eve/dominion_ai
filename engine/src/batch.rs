@@ -388,6 +388,14 @@ pub mod check {
     /// Decisions after which a check gives up on a game. No base-set game in the self-check's
     /// runs comes near it.
     const DECISION_CAP: u32 = 100_000;
+    /// Calls per row per game waited for, after which a check that waits for games to end stops
+    /// and fails. A base-set game ends within a few thousand decisions, so only a game that
+    /// never ends, or an end the arrays do not mark, reaches it.
+    const CALLS_PER_GAME: u64 = 20_000;
+
+    fn call_cap(games: u64, n: usize) -> u64 {
+        (games / n as u64 + 2) * CALLS_PER_GAME
+    }
     const FNV: u64 = 0xcbf2_9ce4_8422_2325;
 
     fn mix(x: u64) -> u64 {
@@ -816,7 +824,9 @@ pub mod check {
         let mut policy = PerGame::new(seed, n);
         let mut answers: HashMap<u64, Vec<u16>> = HashMap::new();
         let mut finals: Vec<(u64, State)> = Vec::new();
-        while (finals.len() as u64) < games {
+        let mut calls = 0;
+        while (finals.len() as u64) < games && calls < call_cap(games, n) {
+            calls += 1;
             let actions: Vec<u16> = (0..n).map(|i| policy.answer(i, a.game[i], a.mask(i))).collect();
             for (i, &x) in actions.iter().enumerate() {
                 answers.entry(a.game[i]).or_default().push(x);
@@ -902,7 +912,7 @@ pub mod check {
                 fnv(g, a.seat_a[i] as u64);
             }
             call += 1;
-            if call > calls && (0..until_game).all(|g| ended.contains(&g)) {
+            if call > calls && (0..until_game).all(|g| ended.contains(&g)) || call > calls + call_cap(until_game, n) {
                 break;
             }
             let actions: Vec<u16> = (0..n).map(|i| policy.answer(i, a.game[i], a.mask(i))).collect();

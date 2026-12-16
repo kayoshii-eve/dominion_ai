@@ -88,14 +88,20 @@ class Tally:
         return "\n".join(lines)
 
 
-def play(env: VecEnv, policy_a: Policy, policy_b: Policy, games: int) -> Tally:
+def play(env: VecEnv, policy_a: Policy, policy_b: Policy, games: int, patience: int = 100_000) -> Tally:
     """Plays until ``games`` games have ended and tallies the first ``games``, in the order they
-    ended (by call, then by row)."""
+    ended (by call, then by row). Raises ``RuntimeError`` when ``patience`` calls pass with no
+    game ending, as when both agents never buy."""
     tally = Tally()
     batch = env.reset()
+    quiet = 0
     while tally.games < games:
         batch = env.step(act(batch, policy_a, policy_b), out=batch)
-        for i in np.flatnonzero(batch.done):
+        ended = np.flatnonzero(batch.done)
+        quiet = 0 if len(ended) else quiet + 1
+        if quiet > patience:
+            raise RuntimeError(f"no game ended in {patience} calls")
+        for i in ended:
             if tally.games < games:
                 tally.add(batch.score[i], batch.outcome[i], int(batch.ended_seat_a[i]))
     return tally
