@@ -19,7 +19,7 @@ Status: M0 (setup) is done. M1 (base set and probe cards) is in progress. The pl
 
 ### Build and test
 
-You need a Rust toolchain, version 1.85 or later (`cargo`; `rust-version` in both manifests), and [uv](https://docs.astral.sh/uv/); uv installs Python 3.12, NumPy, pytest and maturin itself. From a fresh clone:
+You need a Rust toolchain, version 1.85 or later (`cargo`), and [uv](https://docs.astral.sh/uv/); uv installs Python 3.12, NumPy, pytest and maturin itself. `python/Cargo.toml` states `rust-version = "1.85"`. `engine/Cargo.toml` states none, but the engine needs the same compiler: its build dependency `toml` declares 1.85. Measured: `cargo +1.85 check --locked --all-targets` passes in both `engine/` and `python/` (`rustc 1.85.1`); a compiler older than 1.85 was not tried. From a fresh clone:
 
 ```
 git clone https://github.com/kayoshii-eve/dominion_ai.git
@@ -53,12 +53,12 @@ What these arrays mean, and how not to corrupt a training signal with them:
 
 - `out=batch` reuses and overwrites the arrays of the previous call. Copy what you keep (`batch.obs.copy()`) before the next call; without `out=`, every call returns new arrays.
 - A row with `done` already holds the next game's first decision: the finished game's last observation is never returned. Its result is in `score` and `outcome` (by seat: seat 0 took the first turn) and in `agent_score` and `agent_outcome` (column 0 is agent A); use the per-agent arrays rather than indexing by seat.
-- Every game ends. A game whose turn number passes `turn_limit` (default 1000) ends there with `ended_limit` set. Such a game has no result yet: its score and outcome are 0, which is not a tie, because the engine gives no public reader of the points of a game in progress.
+- Every game ends. A game whose turn number passes `turn_limit` (default 1000) ends there with `ended_limit` set. Such a game has no result: its `score` and `outcome` are 0, which means "no result", not a tie and not zero points, because the engine gives no public reader of the points of a game in progress. Never sum, average or compare the `score` or `outcome` of a row with `ended_limit` set, as a reward or as a statistic. Select `done & ~ended_limit` first; `dm.Tally` already counts such games in their own row.
 - `env.reset()` and `dm.play()` start games 0 to n-1 of the seed stream again; a second run replays the same games.
-- `dm.act` hands each policy a different subset of rows on every call: position `j` of its arguments is not the same game from one call to the next. A policy with memory keys it by game number.
+- `dm.act` hands each policy a different subset of rows on every call: position `j` of its arguments is not the same game from one call to the next. A policy with memory keys it by game number. That number (`batch.game`, `with_ids=True`) is a key for memory and never a model input: with the run's seed, `dm.game_seeds` and a second `reset` replay the same games, so a model that sees the number can memorize those deals instead of learning to play.
 - Never give a policy another player's observation, a true-state handle (below), or the number of calls between its rows: that count tells how many decisions the other player made, which the player may not know.
 
-Transitions (observation, action, reward, next observation) for each player, across `done` rows. A player's next observation is its own next row in the same game, which may come several calls later; the rows in between belong to the other player:
+Transitions (observation, action, reward, next observation) for each player, across `done` rows. A player's next observation is its own next row in the same game, which may come several calls later; the rows in between belong to the other player. A game cut off by the turn limit has no result and its last observation is not returned, so the last transition of each player in such a game is dropped: with a reward of 0 and no next observation it would read as a tie. Its earlier transitions stay:
 
 ```python
 import dominion as dm
@@ -78,8 +78,8 @@ for _ in range(1500):
             for seat in (0, 1):
                 if (key := (int(batch.ended_game[i]), seat)) in pending:
                     obs, action = pending.pop(key)
-                    reward = 0 if batch.ended_limit[i] else int(batch.outcome[i, seat])
-                    transitions.append((obs, action, reward, None))
+                    if not batch.ended_limit[i]:  # cut off by the turn limit: no result, so no final transition
+                        transitions.append((obs, action, int(batch.outcome[i, seat]), None))
         if (key := (int(batch.game[i]), int(batch.seat[i]))) in pending:
             obs, action = pending.pop(key)
             transitions.append((obs, action, 0, batch.obs[i].copy()))
@@ -111,16 +111,23 @@ for _ in range(100):
 
 `dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
 
+### Threads
+
+Use one environment from one thread. `VecEnv.reset` and `VecEnv.step` release the GIL while the engine runs, so another thread of yours keeps running. The arrays passed to a call (`actions`, and every array of `out`) must not be written by another thread until the call returns. If one is, nothing unsafe happens and no game becomes inconsistent: `step` works from its own copy of `actions`, taken before it checks the answers, and from its own record of the legal answers, never from the `obs` or `mask` you hold. What is not guaranteed is what the arrays hold afterwards: a write that lands during the call can be overwritten by the engine's row or can survive it, and an `actions` array another thread is writing can be copied half old and half new, in which case `step` raises `IllegalActionError` and moves nothing, or runs the copy it checked.
+
 ### What encoding version 1 does not carry
 
-The row holds what the observation's public readers return (the table in the design document). It does not hold, and so a policy without memory cannot know from the row:
+The row holds what the observation's public readers return (the table in the design document). The engine's observation holds more than those readers give, and the row does not carry it. A policy without memory cannot know any of the following from the row alone; a policy with memory can only rebuild some of it from the rows it saw. Each group names the engine's own types in brackets.
 
-- the turn's counters: Actions, Buys and coins left, and Potions. Only the Buy decision's mask shows what is affordable;
-- tokens, effects waiting for a later time, and landscapes;
-- the actor's own selection in progress during a set pick (Cellar, Chapel): after picking a card the next row can be byte-equal to the one before, so the policy cannot tell what it has already picked;
-- who has seen which deck position, and what the other player knows of the viewer's own cards.
+- The turn (`Turn`, `returned`, `return_first`): the Actions, Buys, coins and Potions left, and the marks of rule A1 that tell whether the turn before returned no decision. Only the Buy decision's mask shows what is affordable, so a policy infers what is left from the cards in play and the decisions it has answered.
+- Tokens and effects waiting (`Tokens`, `Pending`, `Landscapes`): victory point tokens, Debt, States, the card set aside by Inheritance, effects that run at a later time, and landscape cards. A policy cannot see that a debt blocks its buy or that an effect will fire at the start of its next turn. Base-set games have none of these.
+- The selection in progress (`Own::selected`): the cards the actor has already picked in a set pick such as Cellar or Chapel. After picking a card the next row can be byte-equal to the one before it, so a policy without memory cannot tell what it has already picked.
+- What is known about the decks and about the viewer's own cards (`Seen`, `own_unseen`): who has seen each deck position, what the other player knows of the viewer's own hand and discard pile, and how the viewer's own deck splits between cards with no fixed order yet and positions already fixed by a shuffle that nobody has seen. A policy cannot tell which of its own cards the other player has seen, so it cannot tell what that player may infer about its hand.
+- The frames (`Stack`, `unreached`): the public fields of the paused card effects, and a count of the frame fields the observation could not hide. A policy sees the decision being asked (`asker`, `step`) but not what the effect that asked it has stored.
+- Extra turns and controlled turns (`ExtraTurns`, `TurnKind`, `possessed_trash`): the queue of extra turns, the kind of the current turn and who controls it, and the cards a controlled turn set aside. A policy cannot see that it will take another turn after this one, or that another player decides this turn. The 26 kingdom cards setup accepts today never create them.
+- Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. The 26 kingdom cards setup accepts today never use them.
 
-Version 2 is planned to add these; it will move fields, which is why `obs` is read through `dm.layout` by name.
+Version 2 is planned to add these, and it will move fields, which is why `obs` is read through `dm.layout` by name and never by fixed position.
 
 ### Search and the referee
 
