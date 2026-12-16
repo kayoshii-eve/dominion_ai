@@ -89,9 +89,11 @@ s.step(int(s.legal_mask().argmax()))
 ### 10. スレッド
 
 - `VecEnv.reset` と `VecEnv.step` は、配列を借りた後で GIL を外して進める（`Python::detach`）。スレッドのプールは作らない。速さは1スレッドで測った。1局の取っ手の呼び出しは短いので GIL を外さない。
-- テスト `test_step_releases_the_gil` がすること: 別の Python のスレッドが、1回の `step` の間、時刻を数え続ける。`step` は、同じ `step` を同じ大きさの別の環境で先に時間を測り、0.15 秒以上かかる行の数まで増やして決める（`sized_step`。測る `step` は2回目の `step` で、1回目の `step` と方策の時間を測らない）。0.15 秒は、テストが求める下限 0.05 秒の3倍である。GIL を持ったままなら、別のスレッドは `step` が終わるまで一度も進めず、最長の停止は `step` の長さに等しい。外していれば、停止は `step` の一部である。テストは、最長の停止が `step` の半分より短いことを求める。前の版は最初の `step` と方策の時間で大きさを決め、測る `step` が 0.027 から 0.047 秒（10回、第2のレビュー）で、docstring の「0.05 秒以上」と食い違っていた。
-- 使い方の決まり: 1つの環境は1つのスレッドから使う。呼び出しに渡す配列（`actions` と `out` の全部）は、呼び出しが返るまで別のスレッドから書いてはいけない。書かれた時の保証: メモリの安全と、対局の一貫性（`step` は、答えを確かめる前に1回だけ写した `actions` と、`VecEnv` が自分で持つ合法手の写し（`Offered`）だけから進めるので、呼び出し側の配列を書かれても、確かめた答えと進めた答えは同じである。`obs` と `mask` を書かれても、次の `step` が受け入れる答えは変わらない）。保証しないもの: 書かれた後の `out` の中身（エンジンの行が上書きするか、書かれた値が残るか）、写す最中に書かれた `actions` がどの値の組になるか（合法でない行があれば `IllegalActionError` で何も動かさず、全部が合法ならその写しで進める）。
-- `actions` を呼び出しの中で書く別のスレッドの再現: 第2のレビューは、確かめた後で呼び出し側の配列を読み直して進めていた（`PanicException`、6回中6回）。この回の直しは、`NativeVecEnv.step` が最初に答えを `Vec` に写す（Python の層も `np.array` で写してから確かめる）。テスト `test_a_thread_writing_actions_during_a_step_cannot_make_it_apply_what_it_did_not_check` が、エンジンが進める間に書く別のスレッドの書き込みが、`step` の間に着いたことを時刻で示し、`step` が返り、全部の配列が誰も書かない `step` と等しいことを確かめる。
+- テスト `test_step_releases_the_gil` がすること（第3回の直しで作り直した）: 別の Python のスレッド（`Ticker`）が時刻を数え続け、主スレッドが `step` を1回呼ぶ。`step` の壁の時間 `[start, end]` は使わない。エンジンが自分で数えた時間（`env.timing()` の `engine_ns`、`start_ns`、`write_ns` の増え、`native`）を使う。`native` は、呼び出しの中で GIL を外している部分の長さの下限である。呼び出しのそれ以外の時間 `slack = (end - start) - native`（写し、確かめ、GIL を取り戻す待ち、主スレッドが呼び出しの前後で止まった時間）を両端から引いた窓 `[start + slack, end - slack]` は、主スレッドがどこで止まっても、GIL を外している部分の中に入る。GIL を持ったままの実装では、この窓に別のスレッドの印は1つも打てない。窓の前半と後半の両方に印があれば、GIL を外している証拠で、最初にそういう `step` があれば通る。印がなく、直後に主スレッドが同じ長さだけ眠るだけの対照（同じ窓の幅）では同じスレッドが前半と後半の両方に印を打った時は「空振り」で、4回空振りして通る `step` がなければ落ちる。窓が 0.02 秒より短い `step`（主スレッドが呼び出しの前後で止まった）と、対照でもスレッドが走らなかった `step`（機械がスレッドを動かさなかった）は決める材料にならず、10回で決まらなければ、種類を数えて 出す skip になる。大きさは `sized_rows` が、1つの環境の3回の `step` の中央値が 0.15 秒以上になる行数まで 2 倍にして決める（1回の止まりでは決まらない）。65,536 行でも届かない速いマシンは、中央値が 0.05 秒以上ならそのまま測り、それ未満なら skip する。落とさない。
+- 使い方の決まり: 1つの環境は1つのスレッドから使う。呼び出しに渡す配列（`actions` と `out` の全部）は、呼び出しが返るまで別のスレッドから書いてはいけない。書くことは、このパッケージの対応の外である。エンジンは出力の配列を可変のスライスとして持つので、2つめの書き手は Rust のメモリモデルではデータ競合で、結果を約束しない。測ったこと（約束ではない）: テストで、別のスレッドが `actions` や `obs` の列を `step` の間ずっと書いても、落ちることも、対局が食い違うことも見なかった（`step` は、答えを確かめる前に層ごとに写した `actions`、つまり Python の層で1回、ネイティブの層でもう1回（1回の `VecEnv.step` で2回）と、`VecEnv` が自分で持つ合法手の写し（`Offered`）だけから進めるので、確かめた答えと進めた答えは同じだった。`obs` と `mask` を書かれても、次の `step` が受け入れる答えは変わらなかった）。保証しないもの: 書かれた後の `out` の中身（エンジンの行が上書きするか、書かれた値が残るか）、写す最中に書かれた `actions` がどの値の組になるか（合法でない行があれば `IllegalActionError` で何も動かさず、全部が合法ならその写しで進める）。「何も安全でないことは起きない」とは書かない（第3のレビュー、提案 6）。
+- `actions` を呼び出しの中で書く別のスレッドの再現: 第2のレビューは、確かめた後で呼び出し側の配列を読み直して進めていた（`PanicException`、6回中6回）。直しは、`NativeVecEnv.step` が最初に答えを `Vec` に写し、Python の層も `np.array` で写してから確かめる。写しが呼び出し側の配列と別であることは、Python の層では競合なしで示せる（`test_the_checked_actions_are_a_private_copy_of_the_callers_array`）。ネイティブの層では競合なしに示せない。写しと適用の間は GIL を外した Rust の中で、Python からそこに挟める場所がない（`python/rust/lib.rs` に呼び出しの間に走るものを足せば示せるが、足さない）。呼び出しが返った後に配列を書き換えても、写しが先にあったことは見えない。だから、2つの競合のテスト `test_a_thread_writing_actions_during_a_step_cannot_make_it_apply_what_it_did_not_check[python|native]` は、書き込みが効く時間に着いたかを、その回に測ったもので決める。(1) `step` が `IllegalActionError` を返した: 書き込みが写しより前に着き、写しが半分書き換わった。正しいコードの正しい挙動で、書くスレッドが `step` の終わりまでに書き始めていたことを確かめた上で skip する（書いていないのに断ったなら、落ちる）。(2) `step` が返った: 書くスレッドの最初の1周が終わった時刻 `landed` が `start` にエンジンが適用に使った秒（`engine_ns` の増え）を足した時刻以下なら、最後の行はその後で適用された。呼び出し側の配列を読み直す実装は、その行に書かれた答えを適用して panic する。この時だけ、全部の配列が誰も書かない `step` と等しいことを確かめて通る。それより遅い書き込みは skip し、時刻を出す。
+- `obs` を書く競合のテスト `test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts`: 「`Offered` を符号化の直後に行から読み直す」誤りは、書き込みが行ごとの短い間（符号化してから読み直すまで）に当たった時だけ現れる。書くスレッドが行の書き込みの間に終えた完全な1周の数が `OBS_PASSES`（60）に届いた時だけ、次の `step` が受け入れる答えを確かめる。行の書き込みの間は、`end` からエンジンの書き込みの秒を引いた時刻と、`start` に適用と書き込みの秒を足した時刻の間で、呼び出しの中の書き込みの段階に必ず入る。それより周が少なければ skip し、数を出す。植えた誤りの上で同じ本体を12回繰り返すと（`scratch/calibrate_obs.py 12`、追跡しない）、行の書き込みの間の周は 1,712 から 2,830 で、12回中12回、次の `step` が行 0 から 579 のどれかで断った（周の数と断った行の番号の関係は、周ごとには測っていない）。60 周は、その 2% から 4% である。このテストが示すのは、その段階の間ずっと書いていたスレッドが次の `step` の答えを変えなかったことで、あらゆる瞬間に書いたことではない。それはどのテストにも示せない。`step` が返った後で書いても `Offered` が変わらないことは、競合のない `test_answers_are_checked_against_what_the_engine_offered_not_the_caller_s_arrays` が示す。
+- skip が意味すること: この3種のテストは、別のスレッドが正しい時に動くことを要る。機械がそれを与えなかった時（止まったプロセス、動かなかったスレッド、短すぎる `step`）は、決めずに skip し、測ったものを理由に出す。skip は「正しい」でも「誤り」でもない。CI の Python の確かめは `pytest -q` で、`pyproject.toml` の `addopts = "-rs"` が skip の理由を行ごとに印字する。静かなマシンで1回の実行に skip が出たら、そのテストは役目を果たしていない。直す。
 
 ## 種類の欄
 
@@ -174,7 +176,7 @@ s.step(int(s.legal_mask().argmax()))
 - `State::step` との等しさ（受け入れ 5）: 同じ実行が `auto_single=true equivalence games=10000 equal=10000` と `auto_single=false equivalence games=10000 equal=10000` を出した。256 局を並べて進め、対局ごとに記録した答えで、`game_seeds` から1局ずつ `State::step` で進めた最後の状態と比べた。
 - 再現（受け入れ 6 の Rust 側）: 同じ実行が `reproducible calls=601 calls_equal=601 games=300 games_equal=300` と `seats_alternate games=1000000 true` を出した。64 局の2回の実行で 601 回の呼び出しの配列が全部同じで、対局 0 から 299 の行の並びと結果が、行の数 1、7、64、256 で同じだった。Python 側は `test_the_same_seed_writes_the_same_bytes_at_every_call`（16 局、400 回）と `test_each_game_plays_the_same_at_every_batch_size`（行の数 1、5、16 で対局 0 から 11）である。
 - 1局の取っ手（受け入れ 8）: `test_samples_observe_back_to_the_source_and_step_on_every_legal_action` は、1,000 の局面で両方の見る人について5回ずつ、合わせて 10,000 回 `determinize` し、どの写しも見る人の配列が元とバイト単位で等しく、写しの全部の合法手で `step` できることを確かめる（`uv run --locked pytest -q -s -k samples` が `samples=10000 positions=1000 steps_from_samples=32482 differ_from_truth=9248` を出した）。写しの複製が元を動かさないことは `test_a_clone_steps_without_moving_the_original` が確かめる。
-- 誤った使い方（受け入れ 9）: `test_misuse.py` の8つのテストが、合法でない行動（`IllegalActionError`、行と対局の番号）、長さと形と範囲の違う行動（`ValueError`）、整数でない行動と型の違う出力の配列（`TypeError`）、`reset` の前の `step`（`RuntimeError`）、終わった取っ手の `step`（`GameOverError`）を確かめ、どの時も後で正しい呼び出しが通ることを確かめる。
+- 誤った使い方（受け入れ 9）: `test_misuse.py` の8つのテストが、合法でない行動（`IllegalActionError`、行と対局の番号）、長さと形と範囲の違う行動（`ValueError`。ただし 77480b3 より後は、`VecEnv.step` の範囲外の行動は `IllegalActionError` で、`Game.step` と同じである。長さと形の違いは今も `ValueError`。さらに第3回の直しの後は、`i128` に入らない大きさの整数も `Game.step` で `IllegalActionError` になる）、整数でない行動と型の違う出力の配列（`TypeError`）、`reset` の前の `step`（`RuntimeError`）、終わった取っ手の `step`（`GameOverError`）を確かめ、どの時も後で正しい呼び出しが通ることを確かめる。
 - Python の例（受け入れ 7）: 新しく clone した木で `cd python && uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1` を1回実行した。Uniform は `wins 0`、BigMoney は `wins 10000`、引き分けは 0、先手の局数は Uniform 4,994 と BigMoney 5,006 だった（終わった順に 10,000 局を数えるので、対局の番号どおりの半々にはならない）。平均の点は -0.35 と 50.95 である。
 - エンジンの検査（受け入れ 1）: `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets`、`cargo fmt --check`、`cargo test --locked`、`./check_mutations.sh` を 6b3d310 で続けて実行し、どれも終了コード 0 で、`test result: ok. 290 passed; 0 failed`（文書テストは `2 passed`）、`mutations: 33 of 33 rejected for the stated reason`、`unit tests: 290 passed` を出した。足したテストは 14 で、`batch` に 11、`encode` に 3 である。main（306fd6a）では `276 passed` と `33 of 33` だった（engine-architecture.md の第3回の直しの数）。`python/` の crate でも `cargo fmt --check` と `RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo test --locked` は `test result: ok. 0 passed` だった（テストは Python の側にある）。
 - Python のテスト（受け入れ 2）: 新しく clone した木（92d3a63。`python/` に `target` も `.venv` もない）で README のとおり `cd python && uv sync --locked && uv run --locked pytest -q` を実行し、`34 passed in 6.16s` を出した。
@@ -342,6 +344,117 @@ s.step(int(s.legal_mask().argmax()))
 | `Offered` を符号化の後に行から読み直す | `test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts`（10 回中 10 回） |
 | 失敗した `reset` が走っている対局を捨てる | `a_reset_that_fails_to_set_up_a_game_leaves_the_running_games_alone` |
 | 失敗した `reset` の文言が「対局は走っていない」と言う（呼び出し側の旗の誤り） | 捕まらない。Python から届かない道で、文言を作る純粋な関数 `setup_text` はテストする（`a_set_up_error_names_the_games_that_run_only_after_a_step_moved_them`）が、呼び出しの側の旗は試せない |
+
+## 第3回のレビューの直し
+
+プルリクエスト 19 の第3のレビュー（d7d6b0d を見たもの）は、対局が変わっていないこと、方策に何も新しく渡らないこと、第2回の7つの直しを認めた。直すよう求めたのは、スレッドの時刻に頼る3種のテスト（GIL、`actions` を書く2つ、`obs` を書く1つ）だけである。負荷の下で正しいコードで落ち（GIL のテストが 12 並列と 48 の busy loop で 36 回中 6 回、主スレッドの 20 ms の止まりで競合の2つ、2.1 倍速いマシンで大きさ決め）、誤ったコードで通った（GIL を持ったままが 12 回中 1 回、ネイティブの層だけの `actions` の読み直しが 12 回中 2 回）。テストが正しいコードで落ちると、本当に壊れた日に無視される。この回は3種のテストを作り直し、提案を直した。`engine/` は変えない。
+
+### 3種のテストの決め方
+
+どれも、別のスレッドが正しい時に動くことを要る。作る前の決め方（壁の時間に対する割合）は、機械が止まるとそれだけで落ち、または通った。今は、その回に測ったもので「効く状況が作れたか」を決め、作れなければ理由を出して skip する。決まりは3つである。通るのは、状況を見て、コードが正しく振る舞った時だけ。落ちるのは、状況を見て、コードが誤って振る舞った時だけ。状況が作れなかった時は skip し、測ったものを理由に出す。skip は通ったことにならず、落ちたことにもならない。CI は `pytest -q` を動かし、`python/pyproject.toml` の `addopts = "-rs"` が skip の行を理由付きで印字する。
+
+| テスト | 状況 | 通る | 落ちる | skip |
+|---|---|---|---|---|
+| `test_step_releases_the_gil` | エンジン自身の時間（`env.timing()` の差）の中に、呼び出しの外の時間を両端から引いた窓を取る。窓は主スレッドがどこで止まっても GIL を外した部分の中に入る | 窓の前半と後半に別のスレッドの印がある（GIL を持ったままなら印は打てない） | 窓に印がなく、直後に主スレッドが眠るだけの対照では同じスレッドが前半と後半に印を打つ step が4回 | 窓が 0.02 秒未満、対照でもスレッドが動かなかった、10回で決まらない |
+| `...cannot_make_it_apply_what_it_did_not_check[python\|native]` | 書くスレッドの最初の1周の終わりが、`start` にエンジンの適用の秒を足した時刻以下（最後の行はその後で適用された） | `step` が返り、全部の配列が誰も書かない `step` と等しい | `step` が返らない（`PanicException`）、配列が違う、書いていないのに断った | 書き込みが写しより前に着いた（`step` が `IllegalActionError`）、書き込みが遅れた、書かなかった |
+| `...writing_obs_during_a_step...` | 書くスレッドの完全な1周が、行の書き込みの段階に 60 以上入った | 次の `step` が `obs` を書かれる前の答えを受け入れる | 次の `step` が `IllegalActionError`（`Offered` を行から読み直している） | 周が 60 未満 |
+
+各テストの説明は節 10 にある。GIL のテストの窓は、エンジンが数えた時間の中に入ることだけを根拠にし、印を打つスレッドがいつ動いたかには依らない。
+
+競合なしに示せること、示せないこと。(1) Python の層の写しは競合なしに示せる（`test_the_checked_actions_are_a_private_copy_of_the_callers_array`）。(2) ネイティブの層の写しは競合なしに示せない。写しと適用の間は GIL を外した Rust の中で、Python からそこに挟める処理がない。呼び出しが返った後に配列を書き換えても、写しが先にあったことは見えない。`python/rust/lib.rs` に呼び出しの間に走る処理を足せば示せるが、足さない。(3) `Offered` を符号化の直後に行から読み直す誤りは、行ごとの短い間に当たる書き込みでしか現れず、競合なしには示せない。呼び出しの後で `obs` と `mask` を書いても `Offered` が変わらないことは、競合なしの `test_answers_are_checked_against_what_the_engine_offered_not_the_caller_s_arrays` が示す。示せないものは、書くスレッドが段階の間ずっと書いていたことを数えて、その上で示す。
+
+### 直したこと（提案を含む）
+
+1. 3種のテスト: 上の表。大きさは `sized_rows` が、1つの環境の3回の `step` の中央値で決める。速いマシンで 65,536 行でも 0.15 秒に届かない時は、中央値が 0.05 秒以上ならそのまま測り、それ未満なら skip する。落とさない。
+2. `Tally.add` の `limited` は必須の引数で、名前でしか渡せず、既定の値がない。呼ぶ側は `play` と2つのテストで、直した。
+3. `Tally.table` の行「games going first」は、点のついた対局を数える「scored games going first」にした（`Tally.scored_first`）。`Tally.first` は今も全部の対局を数える。表の行は、点のついた対局で数えるか、見出しの `games N, S scored` と専用の行でそうでないと言うか、のどちらかである。点のついた対局がない見出し（`games N`）のテストを足した。
+4. `Game.step` に `i128` に入らない整数を渡すと、`IllegalActionError`（以前は `ValueError`）。`2**127`、`-(2**127) - 1`、`2**200`、`-(2**200)`、`10**5000` を `test_out_of_range_integers_raise_the_batch_calls_exceptions` に足した。変えたのは `python/rust/lib.rs` の `action_arg` だけである。
+5. README と `VecEnv` の docstring: 「何も安全でないことは起きない」と書くのをやめ、測ったこと（落ちず、対局が食い違うことも見なかった）と、渡した配列を書くことは対応の外であることを書いた。`actions` は層ごとに写す（`VecEnv.step` で2回）と書いた。
+6. この節の前の「誤った使い方」の項（`test_misuse.py` の説明）に、`VecEnv.step` の範囲外の行動が 77480b3 より後は `IllegalActionError` であることを足した。
+7. プルリクエストの本文を頭に合わせた。
+
+### この回の数
+
+コマンドは `scratch/`（追跡しない）の台本である。`scripts/runs.sh <python のディレクトリ> <名前> <回数> <並列> <-k の式>` は、回ごとに `.venv/bin/python -m pytest -v -s -rs --junitxml=... tests/test_agents.py -k "releases_the_gil or writing"` を1つの処理で動かし、前後に `sysctl -n vm.loadavg` を読む。`scripts/burn.sh start 48` は `yes > /dev/null` を 48 本起こし、`scripts/burn.sh stop` はその処理番号で止める。`scripts/stall_runs.sh <ディレクトリ> <名前> <回数> <並列> <止まりの種類>` は、第3のレビューの `inject.py` を新しいテストに合わせた `scripts/inject.py` を動かす。数は `scripts/parse_runs.py` と `scripts/parse_stalls.py` が junit の XML と出力から数えた。テストは 115434a（これ以後はテストの変更なし）。load は `sysctl -n vm.loadavg` の1分値で、共有のマシンの値である（重い条件の最小は、busy loop を起こす前に読んだ値）。
+
+正しいコード（頭、各テスト）:
+
+| 条件 | テスト | 回数 | 通る | skip | 落ちる | 1分の load（最小 / 中央 / 最大） |
+|---|---|---|---|---|---|---|
+| 順に1回ずつ（`runs.sh head/python correct_quiet 30 1`） | GIL | 30 | 30 | 0 | 0 | 4.0 / 4.9 / 24.2 |
+| 順に1回ずつ（`runs.sh head/python correct_quiet 30 1`） | actions[python] | 30 | 30 | 0 | 0 | 4.0 / 4.9 / 24.2 |
+| 順に1回ずつ（`runs.sh head/python correct_quiet 30 1`） | actions[native] | 30 | 30 | 0 | 0 | 4.0 / 4.9 / 24.2 |
+| 順に1回ずつ（`runs.sh head/python correct_quiet 30 1`） | obs | 30 | 30 | 0 | 0 | 4.0 / 4.9 / 24.2 |
+| 12 並列と `yes` 48 本（`runs.sh head/python correct_heavy 72 12` の前に `burn.sh start 48`） | GIL | 72 | 69 | 3 | 0 | 4.3 / 81.3 / 134.8 |
+| 12 並列と `yes` 48 本（`runs.sh head/python correct_heavy 72 12` の前に `burn.sh start 48`） | actions[python] | 72 | 53 | 19 | 0 | 4.3 / 81.3 / 134.8 |
+| 12 並列と `yes` 48 本（`runs.sh head/python correct_heavy 72 12` の前に `burn.sh start 48`） | actions[native] | 72 | 56 | 16 | 0 | 4.3 / 81.3 / 134.8 |
+| 12 並列と `yes` 48 本（`runs.sh head/python correct_heavy 72 12` の前に `burn.sh start 48`） | obs | 72 | 68 | 4 | 0 | 4.3 / 81.3 / 134.8 |
+
+止まりを入れた正しいコード（`scripts/stall_runs.sh head/python <名前> 12 6 <種類>`、`fast_machine` は並列 4）:
+
+| 入れた止まり | テスト | 回数 | 通る | skip | 落ちる |
+|---|---|---|---|---|---|
+| `sizing_stall`（大きさ決めの 1 回の `step` に 0.2 秒） | gil | 12 | 12 | 0 | 0 |
+| `sizing_stall`（大きさ決めの 1 回の `step` に 0.2 秒） | obs | 12 | 12 | 0 | 0 |
+| `sizing_stall`（大きさ決めの 1 回の `step` に 0.2 秒） | race[native] | 12 | 12 | 0 | 0 |
+| `sizing_stall`（大きさ決めの 1 回の `step` に 0.2 秒） | race[python] | 12 | 11 | 1 | 0 |
+| `call_stall 0.0` | race[native] | 12 | 10 | 2 | 0 |
+| `call_stall 0.0` | race[python] | 12 | 11 | 1 | 0 |
+| `call_stall 0.01` | race[native] | 12 | 12 | 0 | 0 |
+| `call_stall 0.01` | race[python] | 12 | 12 | 0 | 0 |
+| `call_stall 0.02` | race[native] | 12 | 10 | 2 | 0 |
+| `call_stall 0.02` | race[python] | 12 | 9 | 3 | 0 |
+| `call_stall 0.05` | race[native] | 12 | 0 | 12 | 0 |
+| `call_stall 0.05` | race[python] | 12 | 0 | 12 | 0 |
+| `fast_machine`（目標 0.5 秒） | gil | 12 | 12 | 0 | 0 |
+| `fast_machine`（目標 0.5 秒） | obs | 12 | 12 | 0 | 0 |
+| `fast_machine`（目標 0.5 秒） | race[native] | 12 | 12 | 0 | 0 |
+| `fast_machine`（目標 0.5 秒） | race[python] | 12 | 12 | 0 | 0 |
+| `pre_stall 0.05`（呼び出しの中、ネイティブの前） | gil | 12 | 12 | 0 | 0 |
+| `pre_stall 0.05`（呼び出しの中、ネイティブの前） | race[python] | 12 | 0 | 12 | 0 |
+| `post_stall 0.05`（呼び出しの中、ネイティブの後） | gil | 12 | 12 | 0 | 0 |
+| `post_stall 0.05`（呼び出しの中、ネイティブの後） | race[python] | 12 | 12 | 0 | 0 |
+| GIL を持ったままの誤りに `pre_stall 0.05` | gil | 12 | 0 | 0 | 12 |
+| GIL を持ったままの誤りに `pre_stall 0.05` | race[python] | 12 | 0 | 12 | 0 |
+
+skip の理由は、止まりのない `call_stall 0.0` と `sizing_stall` では、書き込みが適用の終わりより遅れたか（5件）、写しより前に着いたか（1件）のどちらかだった。`call_stall 0.05` と `pre_stall 0.05` の競合は、書き込みが写しより前に着き、`step` が `IllegalActionError` を返し、書くスレッドが書き始めていたことを確かめた上で、12回とも skip した。
+
+### この回の植えた誤り
+
+どれも `git archive` した写しに1つずつ入れた（`scratch/make_plants.sh`、追跡しない）。各行は、その誤りに効くテストだけを動かした（`-k` の式は `writing_actions`、`releases_the_gil`、`writing_obs`）。
+
+| 誤り | 条件 | テスト | 回数 | 通る | skip | 落ちる | 1分の load（最小 / 中央 / 最大） |
+|---|---|---|---|---|---|---|---|
+| `actions` を確かめた後で読み直す（Python の層もネイティブの層も） | 2 並列 | actions[python] | 12 | 0 | 0 | 12 | 13.3 / 39.2 / 46.3 |
+| `actions` を確かめた後で読み直す（Python の層もネイティブの層も） | 2 並列 | actions[native] | 12 | 0 | 0 | 12 | 13.3 / 39.2 / 46.3 |
+| `actions` を確かめた後で読み直す（Python の層もネイティブの層も） | 12 並列と `yes` 48 本 | actions[python] | 12 | 0 | 1 | 11 | 41.7 / 47.6 / 53.6 |
+| `actions` を確かめた後で読み直す（Python の層もネイティブの層も） | 12 並列と `yes` 48 本 | actions[native] | 12 | 0 | 2 | 10 | 41.7 / 47.6 / 53.6 |
+| 同じ、ネイティブの層だけ | 2 並列 | actions[python] | 12 | 11 | 1 | 0 | 41.8 / 50.9 / 59.7 |
+| 同じ、ネイティブの層だけ | 2 並列 | actions[native] | 12 | 0 | 2 | 10 | 41.8 / 50.9 / 59.7 |
+| 同じ、ネイティブの層だけ | 12 並列と `yes` 48 本 | actions[python] | 12 | 12 | 0 | 0 | 53.6 / 56.8 / 60.1 |
+| 同じ、ネイティブの層だけ | 12 並列と `yes` 48 本 | actions[native] | 12 | 0 | 1 | 11 | 53.6 / 56.8 / 60.1 |
+| `step` が GIL を持ったまま進める | 2 並列 | GIL | 12 | 0 | 0 | 12 | 47.1 / 54.4 / 62.4 |
+| `step` が GIL を持ったまま進める | 12 並列と `yes` 48 本 | GIL | 12 | 0 | 0 | 12 | 60.1 / 62.2 / 66.3 |
+| `Offered` を符号化の後に `obs` から読み直す | 2 並列 | obs | 12 | 0 | 0 | 12 | 42.4 / 43.8 / 54.2 |
+| `Offered` を符号化の後に `obs` から読み直す | 12 並列と `yes` 48 本 | obs | 12 | 0 | 0 | 12 | 66.3 / 67.9 / 69.4 |
+
+`actions` の誤りでネイティブの層だけを古くした行の `[python]` は、通るのが正しい。Python の層の写しが守るからで、その層のコードは誤っていない（`[native]` が落ちる）。`scratch/scripts/runs.sh plants/<名前>/python plant_<名前>_<条件> 12 <並列> <-k の式>`。誤りの入れ方: `scratch/make_plants.sh`（`lib.rs` の `to_vec()` を消す、`py.detach` を外す、`batch.rs` の `Offered::of` を `obs` から作る、`batch.py` の `np.array` を `np.asarray` にする）。2 並列の行も、その時の機械は静かでなく（1分の load は右の欄）、静かな条件は作れなかった。
+
+提案の誤りを、`git archive` した別の写し（`scratch/scripts/plant2.py <名前>`、`pytest -q -rf`）に1つずつ入れた。
+
+| 誤り | 落ちたテスト |
+|---|---|
+| `Tally.add` の `limited` に既定の値 `False` を戻す | `test_limited_is_required_and_keyword_only` |
+| 表の行が全部の対局（`first`）を数える | `test_the_table_divides_by_the_scored_games_only`、`test_a_table_of_limited_games_only_prints_no_rate` |
+| `scored_first` が上限で終わった対局も数える | 同じ2つと `test_the_header_of_a_table_with_no_limited_game_names_no_scored_count` |
+| 見出しがいつも `games N, S scored` | `test_the_header_of_a_table_with_no_limited_game_names_no_scored_count`（第3のレビューが捕まらないとした誤り） |
+| 大きすぎる整数が `ValueError` | `test_out_of_range_integers_raise_the_batch_calls_exceptions` |
+
+### 確かめきれていないこと
+
+- GIL のテストの窓の根拠は、エンジンの `timing()` の3つの秒が呼び出しの中で GIL を外した部分に入ることである。`timing()` が実際より長く数える誤りは、このテストでは見えない（窓が実際の GIL を外した部分からはみ出し、誤った通りが出うる。推測で、測っていない）。
+- GitHub の実行機の上での skip の率は測っていない。CI は 1 回通った（下のプルリクエストの記録）。
+- `obs` の競合は、段階の間に何周書いたかを数えるが、周ごとの当たり率は測っていない。
 
 ## 速さ（暫定）
 
