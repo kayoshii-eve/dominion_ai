@@ -73,25 +73,42 @@ def test_the_memory_example_keys_by_game_number():
 def test_the_transition_example_gives_a_possessed_turn_s_decisions_to_the_possessor():
     """In a possessed turn the possessor decides: the row is the possessor's, and the example
     keys it by ``seat``, the deciding player, so the transition is the possessor's own, from its
-    last row before to its next row after. A key by the turn's player would pair a possessor's
-    row with the possessed player's next row."""
+    last row before to its next row after. The possessed player decides nothing in that turn, so
+    one of its transitions spans it. A key by the turn's player would pair a possessor's row with
+    the possessed player's next row. The game number of each transition is recorded beside it,
+    without changing what the example appends."""
     from possession import KINGDOM, Possessor, possessed
 
     (code,) = [c for c in examples() if "transitions = []" in c]
     code = code.replace("dm.VecEnv(n=8, seed=4)", f"dm.VecEnv(n=8, seed=4, kingdom={KINGDOM!r})")
     code = code.replace("dm.policies.Uniform(seed=5)", "Possessor(5)")
+    code = code.replace("transitions = []", "transitions = []\ngames = []")
+    final = "transitions.append((obs, action, int(batch.outcome[i, seat]), None))"
+    step = "transitions.append((obs, action, 0, batch.obs[i].copy()))"
+    assert code.count(final) == code.count(step) == 1
+    code = code.replace(final, final + "; games.append(int(batch.ended_game[i]))")
+    code = code.replace(step, step + "; games.append(int(batch.game[i]))")
     space: dict = {"Possessor": Possessor}
     exec(compile(code, str(README), "exec"), space)
-    transitions = space["transitions"]
-    into, out_of, inside = 0, 0, 0
-    for obs, _, reward, after in transitions:
+    transitions, games = space["transitions"], space["games"]
+    assert len(transitions) == len(games)
+    possessed_turns = set()
+    for (obs, _, _, after), g in zip(transitions, games):
+        for row in (obs,) if after is None else (obs, after):
+            if possessed(row):
+                possessed_turns.add((g, int(layout.get(row, "turn_player")), int(layout.get(row, "turn_number"))))
+    into, out_of, inside, spanning = 0, 0, 0, 0
+    for (obs, _, reward, after), g in zip(transitions, games):
         assert layout.get(obs, "actor") == layout.get(obs, "viewer"), "a row is its decider's"
         if after is None:
             continue
-        assert layout.get(after, "viewer") == layout.get(obs, "viewer"), "the same player's next row"
+        viewer = int(layout.get(obs, "viewer"))
+        assert layout.get(after, "viewer") == viewer, "the same player's next row"
         before_possessed, after_possessed = bool(possessed(obs)), bool(possessed(after))
         inside += before_possessed and after_possessed
         into += not before_possessed and after_possessed
         out_of += before_possessed and not after_possessed
-    print(f"transitions={len(transitions)} into a possessed turn={into} inside={inside} out of={out_of}")
-    assert into > 0 and inside > 0 and out_of > 0
+        t0, t1 = int(layout.get(obs, "turn_number")), int(layout.get(after, "turn_number"))
+        spanning += any((g, viewer, t) in possessed_turns for t in range(t0 + 1, t1))
+    print(f"transitions={len(transitions)} possessor: into={into} inside={inside} out of={out_of}; possessed: spanning={spanning}")
+    assert into > 0 and inside > 0 and out_of > 0 and spanning > 0
