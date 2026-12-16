@@ -283,11 +283,27 @@ impl Observation {
     /// dealt in a uniformly random order into the hidden places of their hand, their discard
     /// pile, the deck positions the viewer has not seen, and the unknown part of their deck; and
     /// the viewer's own unseen positions get a uniformly random order of `own_unseen`. Every
-    /// deal consistent with the sizes, the marks and the seen positions is equally likely. The
-    /// sample ignores everything a real posterior would weigh: the other player's past choices,
-    /// and how likely each deal made the public chance outcomes (which card `Chance` showed on top
-    /// of a discard pile).
+    /// deal consistent with the sizes, the marks, the seen positions, the frame fields hidden
+    /// from the viewer (a card Library drew has its types), and the paused decision is equally
+    /// likely. The paused decision of the other player has a legal choice in the real game, so a
+    /// deal that leaves it none (a Moat window with no Moat in hand, Bureaucrat with no Victory
+    /// card) is dealt again: rejection keeps the deals that remain equally likely. The sample
+    /// ignores everything a real posterior would weigh: the other player's past choices, how
+    /// likely each deal made the public chance outcomes (which card `Chance` showed on top of a
+    /// discard pile), and that with `Rules::auto_single` a returned decision offered two choices
+    /// or more unless it was the first of its turn (design document, the decisions the other
+    /// player sees).
     pub fn determinize(&self, chance: &mut dyn Chance) -> State {
+        for _ in 0..1_000_000 {
+            let s = self.deal(chance);
+            if s.decision().is_none_or(|_| !s.legal().is_empty()) {
+                return s;
+            }
+        }
+        panic!("no deal of the hidden cards in a million gives the paused decision a legal choice")
+    }
+
+    fn deal(&self, chance: &mut dyn Chance) -> State {
         let (v, o) = (self.viewer, self.viewer.other());
         let mut s = self.masked;
         let mut deal = Dealer { chance };
@@ -834,6 +850,46 @@ mod tests {
             let (mean, sd) = (n as f64 * p, (n as f64 * p * (1.0 - p)).sqrt());
             assert!((count - mean).abs() <= 5.0 * sd, "deal {key}: {count} times, expected {mean:.1} sd {sd:.1}");
         }
+    }
+
+    /// P0 plays Militia; P1 holds a Moat, so P1's reaction window asks. The window exists only
+    /// because P1's hand holds a Reaction, so every sample of P0's observation must hold one, or
+    /// P1 would have no legal choice. Rejection keeps the samples uniform: of P1's ten unknown
+    /// cards, two Moats among them and five in hand, the share of samples with both Moats in
+    /// hand is C(8,3) / (C(2,1) C(8,4) + C(8,3)) = 56 / 196, within 5 standard deviations over
+    /// 40,000 samples.
+    #[test]
+    fn a_sample_at_the_other_player_s_reaction_window_holds_a_reaction() {
+        use crate::selfcheck::kit::Game;
+        let mut g = Game::new(&["Militia", "Moat"]);
+        g.arrange(
+            P1,
+            &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[],
+            &[id::MOAT, id::ESTATE, id::ESTATE, id::ESTATE, id::SILVER],
+            &[],
+        );
+        g.arrange(P0, &[id::MILITIA, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::MILITIA);
+        assert_eq!(g.asks(), Some((P1, crate::decision::Asker::Turn(Phase::Action), 1)));
+        let view = g.s.observe(P0);
+        assert_eq!((view.hidden_hand, view.unknown.total()), (5, 10));
+        let moat = slot(&g.s, id::MOAT);
+        let (n, mut both) = (40_000u32, 0u32);
+        let mut rng = crate::chance::Rng::new(0xa5);
+        for _ in 0..n {
+            let det = view.determinize(&mut rng);
+            let held = det.count(Loc::Hand(P1), moat);
+            assert!(held >= 1 && !det.legal().is_empty(), "a sample with no Moat in hand: {held}");
+            both += u32::from(held == 2);
+        }
+        let p = 56.0 / 196.0;
+        let (mean, sd) = (f64::from(n) * p, (f64::from(n) * p * (1.0 - p)).sqrt());
+        assert!(
+            (f64::from(both) - mean).abs() <= 5.0 * sd,
+            "{both} samples with both Moats, expected {mean:.0} sd {sd:.0}"
+        );
     }
 
     /// A viewer who controls P0's turn sees the card Library drew; a sample keeps it.
