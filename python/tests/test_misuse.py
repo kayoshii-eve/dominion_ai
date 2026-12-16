@@ -93,13 +93,13 @@ def test_the_native_layer_refuses_a_wrong_dtype_itself():
 
 def test_step_before_reset_and_bad_construction():
     env = dm.VecEnv(2, SEED)
-    with pytest.raises(RuntimeError, match="before reset"):
+    with pytest.raises(RuntimeError, match="call reset first"):
         env.step(np.zeros(2, np.int64))
     with pytest.raises(ValueError):
         dm.VecEnv(0, SEED)
-    with pytest.raises(ValueError, match="UnknownName"):
+    with pytest.raises(ValueError, match="^kingdom: no card named 'No Such Card'$"):
         dm.VecEnv(2, SEED, kingdom=["Village", "No Such Card"])
-    with pytest.raises(ValueError, match="NotAKingdomPile"):
+    with pytest.raises(ValueError, match="^kingdom: Inheritance is not a kingdom pile$"):
         dm.VecEnv(2, SEED, kingdom=["Inheritance"])
     env.reset()
 
@@ -114,8 +114,9 @@ def test_a_finished_game_refuses_a_step_and_stays_readable():
     with pytest.raises(dm.GameOverError):
         g.legal_mask()
     assert g.decision is None
-    (s0, s1), (o0, o1), turns = g.result
+    (s0, s1), (o0, o1), turns, limited = g.result
     assert o0 + o1 == 0 or o0 == o1 == 0
+    assert not limited
     obs, mask = g.observe(0)
     assert obs[0] == dm.ENCODING_VERSION and not mask.any()
     assert issubclass(dm.GameOverError, RuntimeError)
@@ -133,3 +134,83 @@ def test_a_handle_refuses_an_illegal_action_and_stays_where_it_was():
         g.observe(2)
     assert g.debug_true_state() == before
     g.step(int(np.flatnonzero(g.legal_mask())[0]))
+
+
+def test_every_call_before_reset_works_or_raises_runtime_error():
+    env = dm.VecEnv(2, SEED)
+    for call in (
+        lambda: env.step(np.zeros(2, np.int64)),
+        lambda: env.debug_true_game(0, 1),
+        lambda: env.sample_game(0, 1),
+        lambda: env.debug_true_state(0),
+    ):
+        with pytest.raises(RuntimeError, match="^no games are running: call reset first$"):
+            call()
+    assert env.timing()["steps"] == 0 and env.n == 2 and env.turn_limit == dm.DEFAULT_TURN_LIMIT
+    with pytest.raises(ValueError, match=r"^row 2 is outside 0\.\.2$"):
+        env.reset() and env.sample_game(2, 1)
+    env.sample_game(1, 1)
+
+
+def test_the_true_state_handle_has_a_debug_name_only():
+    env = dm.VecEnv(2, SEED)
+    env.reset()
+    assert not hasattr(env, "game") and not hasattr(env._env, "game")
+    assert isinstance(env.debug_true_game(0, 1), dm.Game)
+
+
+def test_out_of_range_integers_raise_the_batch_calls_exceptions():
+    g = dm.Game(KINGDOM, SEED)
+    before = g.debug_true_state()
+    for action in (-1, dm.ACTIONS, 65536, 2**70):
+        with pytest.raises(dm.IllegalActionError, match=rf"^action {action} is outside 0\.\.792"):
+            g.step(action)
+    for viewer in (-1, 2, 256, 2**70):
+        with pytest.raises(ValueError, match=r"^viewer "):
+            g.observe(viewer)
+        with pytest.raises(ValueError, match=r"^viewer "):
+            g.determinize(viewer, 1)
+    for seed in (-1, 2**64):
+        with pytest.raises(ValueError, match=r"^seed "):
+            g.clone(seed)
+        with pytest.raises(ValueError, match=r"^seed "):
+            dm.Game(KINGDOM, seed)
+        with pytest.raises(ValueError, match=r"^seed "):
+            dm.VecEnv(2, seed)
+    for number in (-1, 783, 2**70):
+        with pytest.raises(ValueError, match=r"^card number "):
+            dm.card_name(number)
+    for n in (-1, 0):
+        with pytest.raises(ValueError, match=r"^n "):
+            dm.VecEnv(n, SEED)
+    for limit in (0, -1, dm.MAX_TURN_LIMIT + 1):
+        with pytest.raises(ValueError, match=r"^turn_limit "):
+            dm.VecEnv(2, SEED, turn_limit=limit)
+        with pytest.raises(ValueError, match=r"^turn_limit "):
+            dm.Game(KINGDOM, SEED, turn_limit=limit)
+    with pytest.raises(ValueError, match=r"^game "):
+        dm.game_seeds(1, -1)
+    with pytest.raises(TypeError):
+        g.step(1.5)
+    assert g.debug_true_state() == before
+    assert dm.card_name(0) == dm.card_name(np.int64(0))
+    g.step(int(np.flatnonzero(g.legal_mask())[0]))
+
+
+def test_a_kingdom_names_ten_cards():
+    for names in ([], KINGDOM[:9], KINGDOM + ["Gardens"]):
+        with pytest.raises(ValueError, match=rf"^kingdom: names {len(names)} kingdom cards, not ten$"):
+            dm.Game(names, SEED)
+        with pytest.raises(ValueError, match="not ten"):
+            dm.VecEnv(2, SEED, kingdom=names)
+    with pytest.raises(ValueError, match="^kingdom: Village is named twice$"):
+        dm.Game(KINGDOM[:9] + ["Village"], SEED)
+
+
+def test_join_refuses_answers_that_are_not_integers():
+    batch = dm.VecEnv(8, SEED).reset()
+    rows_a, rows_b = dm.split(batch)
+    with pytest.raises(TypeError, match="answers must be integers"):
+        dm.join(8, rows_a, np.full(len(rows_a), 1.9), rows_b, np.zeros(len(rows_b), np.int64))
+    with pytest.raises(TypeError, match="answers must be integers"):
+        dm.act(batch, lambda obs, mask: mask.argmax(axis=1) + 0.5, lambda obs, mask: mask.argmax(axis=1))

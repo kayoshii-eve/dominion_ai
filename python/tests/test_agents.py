@@ -17,7 +17,7 @@ def test_split_and_join_route_each_row_to_its_agent():
     actions = dm.join(32, rows_a, np.full(len(rows_a), 1), rows_b, np.full(len(rows_b), 2))
     assert (actions[rows_a] == 1).all() and (actions[rows_b] == 2).all()
     with pytest.raises(ValueError):
-        dm.join(32, rows_a, np.zeros(len(rows_a)), rows_a, np.zeros(len(rows_a)))
+        dm.join(32, rows_a, np.zeros(len(rows_a), np.int64), rows_a, np.zeros(len(rows_a), np.int64))
 
 
 def test_each_policy_sees_only_the_rows_of_its_seat():

@@ -50,7 +50,7 @@ def test_a_copy_draws_from_its_own_seed_not_from_the_original_s_future():
     assert a.debug_true_state() != b.debug_true_state(), "two seeds deal two futures"
     env = dm.VecEnv(2, 4)
     env.reset()
-    x, y = env.game(0, 1), env.game(0, 2)
+    x, y = env.debug_true_game(0, 1), env.debug_true_game(0, 2)
     advance(x, Uniform(3), 120)
     advance(y, Uniform(3), 120)
     assert x.debug_true_state() != y.debug_true_state()
@@ -74,7 +74,7 @@ def test_a_copy_of_a_batch_game_observes_as_its_row():
     for _ in range(30):
         batch = env.step(Uniform(4)(batch.obs, batch.mask))
     for i in range(8):
-        g = env.game(i, seed=i)
+        g = env.debug_true_game(i, seed=i)
         obs, mask = g.observe(int(batch.seat[i]))
         assert (obs == batch.obs[i]).all() and (mask == batch.mask[i]).all()
         assert (g.legal_mask() == batch.mask[i]).all()
