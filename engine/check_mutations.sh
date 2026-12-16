@@ -6,7 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 crate=$(pwd)
 data=$(cd ../data && pwd)
-work=$(mktemp -d)
+work="$crate/target/mutation-copies"
+rm -rf "$work"
+mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$crate/target/mutations"
 failures=0

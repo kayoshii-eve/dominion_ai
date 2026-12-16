@@ -31,7 +31,7 @@ pub enum Phase {
 pub(crate) enum When {
     #[default]
     StartOfTurn,
-    /// Another player played an Attack: before it does anything (Dominion2nd p.13).
+    /// Another player played an Attack: the window opens ahead of that Attack's effects (Dominion2nd p.13).
     AttackPlayed,
     /// An Action resolved and is still in play (Royal Carriage, Dominion-Adventures-Rules p.14).
     ActionResolved,

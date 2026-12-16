@@ -17,7 +17,7 @@ fn play(h: Hook<'_>, me: Me) {
     h.plan().draw(me.owner, 2);
 }
 
-/// Revealed when another player plays an Attack, before the Attack does anything.
+/// Shown from hand in reply to another player's Attack, ahead of that Attack's effects.
 fn react(h: Hook<'_>, f: Fired) {
     let mut p = h.plan();
     p.reveal(f.player, f.source);

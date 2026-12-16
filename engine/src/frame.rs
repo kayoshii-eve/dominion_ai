@@ -47,7 +47,7 @@ pub(crate) struct Steps {
 #[derive(Clone, Copy, Default)]
 struct Deferred {
     me: Me,
-    when: Option<When>,
+    when: When,
     frame: Frame,
 }
 
@@ -57,7 +57,7 @@ impl Steps {
     }
 
     pub(crate) fn defer(&mut self, me: Me, when: When, frame: Frame) {
-        self.deferred.push(Deferred { me, when: Some(when), frame });
+        self.deferred.push(Deferred { me, when, frame });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -65,9 +65,8 @@ impl Steps {
     pub(crate) fn flush(&mut self, s: &mut State) {
         self.flush_planned(&mut s.stack);
         while let Some(d) = self.deferred.pop() {
-            let when = d.when.expect("deferred effects are made by Steps::defer");
             let hosts = HostSet(1 << d.me.host.ix);
-            s.pending.push(PendingEffect { player: d.me.owner, when, hosts, frame: d.frame });
+            s.pending.push(PendingEffect { player: d.me.owner, when: d.when, hosts, frame: d.frame });
         }
     }
 

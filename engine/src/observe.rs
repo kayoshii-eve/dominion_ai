@@ -5,7 +5,6 @@
 //! a `State`, and the only way back to a `State` is `determinize`.
 
 use crate::chance::Chance;
-use crate::decision::Choice;
 use crate::ids::{CardId, Player};
 use crate::state::State;
 use crate::zones::Counts;
@@ -60,8 +59,4 @@ impl Observation {
     }
 
     pub const FEATURES: usize = 0;
-
-    pub(crate) fn last_choice(&self) -> Option<Choice> {
-        None
-    }
 }

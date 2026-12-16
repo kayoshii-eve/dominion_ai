@@ -145,7 +145,7 @@ pub(crate) struct Played {
     seq: u8,
     owner: Player,
     card: Slot,
-    /// Overlord (Empires rulebook wording): the card this one is until it leaves play.
+    /// Overlord (Empires rulebook wording, Q-0007): the kind this card has taken on while in play.
     acts_as: Option<Slot>,
     /// The cards that stay in play as long as this one stays: the Throne Room, Royal Carriage or
     /// Band of Misfits that played it adds itself (G2). Never derived from the frame stack.

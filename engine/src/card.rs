@@ -242,7 +242,8 @@ impl Plan<'_> {
         self.step(Step::PlaySupply { card, me });
     }
 
-    /// Overlord, as the Empires rulebook in sources words it (Q-0007): `me` is `card` until it leaves play, then plays.
+    /// Overlord, as the Empires rulebook in sources has it (Q-0007): `me` takes on `card`'s identity while in play, then
+    /// follows its instructions.
     pub(crate) fn become_card(&mut self, me: Me, card: Slot) {
         self.step(Step::Become { me, card });
     }

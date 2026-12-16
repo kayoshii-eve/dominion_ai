@@ -1,7 +1,8 @@
-//! Current wording (Dominion-Rules-DarkAges p.5): plays a non-Command Action card from the
-//! Supply that costs less than this. The played card stays in the Supply and is not in play;
-//! "this" in its instructions is that Supply card, which cannot be moved. Band of Misfits stays
-//! in play as long as the card it played would have.
+//! Current wording (Dominion-Rules-DarkAges p.5), in our words: the player names an Action pile
+//! in the Supply whose card is not a Command card and is cheaper than this one, and follows the
+//! instructions of that pile's top card without moving it. That card is not in play, and an
+//! instruction to move it does nothing. This card stays in play for as long as the card it
+//! followed would have.
 
 use crate::card::prelude::*;
 
