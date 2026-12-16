@@ -411,7 +411,7 @@ impl State {
         self.run_with(chance, &mut Steps::new());
     }
 
-    /// `run` with a `Steps` that the loop empties at every turn and so reuses.
+    /// `run` with a `Steps` that each pass of the loop empties, so one serves the whole run.
     pub(in crate::kernel) fn run_with(&mut self, chance: &mut dyn Chance, steps: &mut Steps) {
         loop {
             if self.result.is_some() {
