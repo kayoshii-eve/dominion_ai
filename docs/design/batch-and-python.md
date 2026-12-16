@@ -238,6 +238,47 @@ s.step(int(s.legal_mask().argmax()))
 8. Rust の最小の版: 依存の木の `rust-version` は 1.85（`cargo metadata --format-version 1 --locked --offline` を `python/` で読んだ。pyo3-macros、toml など）。`rustup toolchain install 1.85` の後、`cargo +1.85 check --locked --all-targets` が `engine/` と `python/` の両方で通った（`rustc 1.85.1`）。`python/Cargo.toml` に `rust-version = "1.85"` を書いた。`engine/Cargo.toml` はこの単位の範囲の外なので書いていない。
 9. テスト: 設計文書の表の位置、形、読み手と区画の順の文（`test_design_document.py`）、`game_seeds` の返す順（`test_game_seeds_gives_the_chance_seed_second`）、GIL のテストは `step` が 0.05 秒以上かかる行の数まで行を増やす。
 
+### この回の数
+
+どれも1回の実行の出力で、コマンドを添える。エンジンの検査は 256c723 で動かした（この後のエンジンの変更は `lib.rs` の公開の名前を2つ減らしただけで、CI がもう一度動かす）。
+
+- `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` も 0、`cargo test --locked` は `test result: ok. 295 passed; 0 failed`（前は 290。足したテストは `batch` に4つ、`encode` に1つ）、`./check_mutations.sh` は `mutations: 33 of 33 rejected for the stated reason` と `unit tests: 295 passed` を出した。
+- 対局が変わっていないこと: `./target/release/examples/selfcheck 100000 2000 20261216 1000`、`selfcheck 50000 1000 4242 1000`、`obscheck 3000 5 60000 20261216 1000` の出力は、`seconds` の行を除いた 11 行、11 行、20 行が、第1のレビューが 1b307a4 で記録した出力と `diff` で同じだった。最初の行は `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0` である。`./target/release/examples/batch check 220 25000 2000 10000 300 20261216` は終了コード 0 で、`seconds` の行を除いて前の作業の記録と同じ7行（`lossless games=220 capped=0 own=114881 other=114881 over=440 differences=0` から `seats_alternate games=1000000 true` まで）を出した。load average は前が `{ 3.60 3.52 3.74 }`、後が `{ 12.63 13.13 12.01 }` だった。
+- 新しく `git archive` した写し（`target` も `.venv` もない）で README のとおり `cd python && uv sync --locked && uv run --locked pytest -q` を実行し、`58 passed in 9.42s` を出した（前は 34）。続く `uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1` は前と同じ表（Uniform `wins 0`、BigMoney `wins 10000`、引き分け 0、先手 4,994 と 5,006、平均の点 -0.35 と 50.95）と `ended at the turn limit  0  0` を出した。同じ写しの `python/` で `cargo fmt --check` と `RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は通った。
+- 上限 20: `uv run --locked python examples/match.py --games 2000 --rows 256 --seed 1 --turn-limit 20` は `ended at the turn limit  2000  2000` を出した。20 ターンでは BigMoney も対局を終えないので、2,000 局の全部が上限で終わり、点を持たない。
+- レビューの再現（`scratch/after_repro.py`、追跡しない）: 何も買わない2人の `dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1)` は 0.1 秒で返り、上限で終わった1局を数えた（前は 2.0 秒後に `PanicException`）。`VecEnv(3, 1)` を何も買わずに進めると、2,000 回の呼び出しで3局が上限で終わり、次の `step` も通った（前は 65,533 回目から毎回 panic）。Stop を答え続ける取っ手は 2,000 回の `step` で終わり、`result` は `((0, 0), (0, 0), 1001, True)`、その後の `step` と `observe` は `GameOverError` だった（前は 65,534 回の `step` の後に panic）。`reset` の前の `debug_true_game`、`sample_game`、`debug_true_state` は `RuntimeError: no games are running: call reset first` だった（前は `game` と `debug_true_state` が panic）。`Game.step(-1)` と `step(65536)` は `IllegalActionError`、`observe(256)`、`card_name(-1)`、`VecEnv(-1, 1)`、`VecEnv(2, 2**64)` は `ValueError` だった（前は `OverflowError`）。
+- 別のプロジェクトへの入れ方: `uv venv --python 3.12 .venv` の後 `uv pip install --python .venv/bin/python -e <clone>/python` が 5.6 秒で終わり、`import dominion as dm` で `dm.layout` と `dm.policies` が読めた。
+- 1局の取っ手の速さ（暫定、共有のマシン、前の load average `{ 13.13 9.85 6.67 }`）: `uv run --locked python bench/speed.py --sizes 64 --decisions 640000 --handle 400000 --seed 1` は `ns_per_step=1827.4`、`ns_per_observe=2979.8`、`ns_per_determinize=1375.1` を出した。`step` が上の表の 1,389.7 ns より長いのは、上限を確かめるために毎回観測を1つ作るからと読むが、部分を分けて測ってはいない。同じ実行の 64 行の `VecEnv` は1秒あたり 95,930 決定だった。
+- CI: f859d34 の実行 49844536732 は `gh pr checks 19` で `ci pass 4m9s` だった。ログの時刻で `30-engine.sh` は 16:21:01 から 16:23:50 の 169 秒（`295 passed ... finished in 60.73s`）、`40-python.sh` は 16:23:50 から 16:24:16 の 26 秒（`58 passed in 5.05s`）である。前の頭 1b307a4 の実行は 5m2s で、`40-python.sh` は 33 秒だった（第2のレビューの記録）。この文書の後の頭の実行は、プルリクエストの本文に書く。
+
+### この回の植えた誤り
+
+19 の誤りを、この回で足したテストでない行に1つずつ植えた。`scratch/plants.py`（追跡しない）が `git archive` した写しに入れ、エンジンの誤りは `cargo test --locked --lib -- batch:: encode::`、Python とバインディングの誤りは `uv sync` で組み直して `pytest -q -x` を動かした（両方に効く誤りは、Rust で捕まらなければ Python も動かした）。1つは最初は捕まらず、テストを足して捕まった。
+
+| 誤り | 落ちたテスト |
+|---|---|
+| 上限を1つ早く確かめる（上限のターンで終える） | `a_game_past_the_turn_limit_ends_there_with_the_mark_and_no_result`、`a_game_at_the_largest_limit_ends_before_the_encoding_overflows` |
+| 終わった行のどれにも `ended_limit` を立てる | `every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results` |
+| 対局が動いた後の誤りで行を捨てない | `a_step_that_fails_after_games_moved_leaves_no_game_until_reset` |
+| 上限の範囲を1つ広げる | `the_turn_limit_is_checked_at_construction` |
+| 答えを呼び出し側の `obs` の合法手で確かめる | `test_every_row_is_the_deciding_player_s_own_observation` |
+| `Offered` を符号化の後に呼び出し側の `obs` から読み直す | 最初は捕まらなかった（ほかのスレッドが書かなければ同じ値になる）。`test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts` を足し、捕まった。この誤りの上で10回動かして10回落ち、直した木で10回動かして10回通った |
+| 符号化のあふれを panic にする | `a_turn_number_past_the_encoding_is_an_error` |
+| `sample_game` が本当の状態を返す | `test_a_sample_of_a_row_observes_as_the_row_steps_on_its_legal_actions_and_rarely_is_the_truth` |
+| `sample_game` が相手の観測から配る | 同上 |
+| `debug_true_game` を古い名前 `game` でも呼べる | `test_the_true_state_handle_has_a_debug_name_only` |
+| 取っ手が上限を確かめない | `test_a_handle_past_its_limit_is_over_and_says_why` |
+| `reset` の前の呼び出しが `ValueError` になる | `test_every_call_before_reset_works_or_raises_runtime_error` |
+| 範囲の外の行動が `ValueError` になる | `test_a_handle_refuses_an_illegal_action_and_stays_where_it_was` |
+| 何枚の王国でも受け入れる（11枚以上だけ断る） | `test_a_kingdom_names_ten_cards` |
+| 準備の誤りを Rust の `Debug` の文字列で書く | `test_step_before_reset_and_bad_construction` |
+| エージェントごとの結果を席の順のまま返す | `test_the_per_agent_result_follows_each_agent_across_seats` |
+| `Tally` が上限で終わった対局を引き分けに数える | `test_play_ends_games_that_nobody_buys_in_and_counts_them` |
+| `join` が小数の答えを受け入れる | `test_join_refuses_answers_that_are_not_integers` |
+| `with_ids` が全部の行の対局の番号を渡す | `test_act_can_pass_each_policy_its_rows_and_game_numbers` |
+
+統括が挙げた「上限で終えた対局をいつも引き分けにする」は、この回の作りでは上限で終えた対局が点を持たないので、植える場所がない。代わりに `Tally` が引き分けに数える誤りを植えた。
+
 ## 速さ（暫定）
 
 共有のマシン（Apple M4 Max、16 コア）で、ほかのエージェントの仕事が動いている間に測った。`scratch/speed.sh`（追跡しない）が、Rust の駆動、行の部分、エンジンだけ、Python の順を3巡交互に回した。1巡目の前の load average は `{ 16.25 20.13 19.49 }`、3巡目の後は `{ 9.80 14.31 16.89 }` だった（`sysctl -n vm.loadavg`）。値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
