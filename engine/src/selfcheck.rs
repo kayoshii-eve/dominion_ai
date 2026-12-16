@@ -782,6 +782,29 @@ mod tests {
         }
     }
 
+    /// The `extra_turns` line counts each extra turn under its own kind. P0 plays Outpost and
+    /// Possession, then Outpost again in its Outpost turn: one Outpost turn and one possessed
+    /// turn start, and one Outpost turn is left untaken as P0's third in a row. Over a kingdom
+    /// of Outpost alone the report counts Outpost turns and no possessed turn.
+    #[test]
+    fn the_extra_turn_counters_count_each_kind_under_its_own_name() {
+        use crate::selfcheck::kit::{Game, TurnKind, P0};
+        let mut g = Game::new(&["Possession", "Outpost", "Village"]);
+        let hand = [id::VILLAGE, id::OUTPOST, id::POSSESSION, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER, id::OUTPOST, id::COPPER, id::COPPER], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        hand[..3].iter().for_each(|&c| g.play(c));
+        g.next_turn();
+        g.action_phase();
+        g.play(id::OUTPOST);
+        while g.turn() != (P0, TurnKind::Normal, 5) {
+            g.next_turn();
+        }
+        assert_eq!((g.max.extra_turns, g.max.extra_turns_not_taken), ([1, 1], [1, 0]));
+        let r = run(&Config { games: 5, seed: 11, agent: Agent::Greedy, turn_cap: 400, pool: &["Outpost"] });
+        assert!(r.extra_turns[0] > 0 && r.extra_turns[1] == 0 && r.extra_turns_not_taken[1] == 0, "{r}");
+    }
+
     /// `run` checks the state setup left before the first step: with a check that fails on any
     /// state, every game fails before its first step.
     #[test]
@@ -999,7 +1022,8 @@ pub(crate) mod kit {
     pub(crate) struct Game {
         pub(crate) s: State,
         pub(crate) rng: Capped,
-        /// The highest stack, pending, in-play and deck values seen by the steps of this test.
+        /// The highest stack, pending, in-play and deck values seen by the steps of this test,
+        /// and the extra turns started and left untaken, summed over them.
         pub(crate) max: Measure,
     }
 
@@ -1118,6 +1142,10 @@ pub(crate) mod kit {
             (x.stack, x.pending, x.records) =
                 (x.stack.max(m.stack), x.pending.max(m.pending), x.records.max(m.records));
             (x.pinned, x.deck) = (x.pinned.max(m.pinned), x.deck.max(m.deck));
+            for i in 0..2 {
+                x.extra_turns[i] += m.extra_turns[i];
+                x.extra_turns_not_taken[i] += m.extra_turns_not_taken[i];
+            }
         }
 
         /// The kingdom's bounds: stack, pending entries, pinned records.
@@ -1227,6 +1255,11 @@ pub(crate) mod kit {
         /// The turn has left its Action phase: the decision is the Treasure or the Buy one.
         pub(crate) fn past_actions(&self) -> bool {
             matches!(self.asks(), Some((_, Asker::Turn(Phase::Treasure | Phase::Buy), 0)))
+        }
+
+        /// Extra turns that did not fit in the queue (`ExtraTurns::dropped`).
+        pub(crate) fn dropped(&self) -> u8 {
+            self.s.extra.dropped
         }
 
         /// Entries in the pending table.

@@ -182,7 +182,11 @@ pub(crate) enum TurnKind {
 /// order reserved, the user's answer to Q-0011, differs once Outpost's 2023 limit applies.
 ///
 /// Capacity 4. The same model test finds 3 as the longest queue. If an entry would still not
-/// fit, `dropped` counts it and the turn is not taken. Nothing panics.
+/// fit, `dropped` counts it and the turn is not taken. Nothing panics. The bound holds for one
+/// entry per kind and turn: a rule that reserved one entry per play would fill the queue with
+/// possessed turns that lapse and drop a valid Outpost turn, as in reviewer A's three-turn game
+/// (`possessions_played_twice_in_three_turns_drop_no_turn`). A unit that adds extra-turn cards
+/// or another counting rule derives the capacity again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ExtraTurns {
     pub(crate) queue: Inline<ExtraTurn, 4>,
@@ -1172,7 +1176,12 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
 }
 
 /// Whether the turn before a turn of `player` was `player`'s, whatever its kind; a possessed turn
-/// is its possessed player's. Outpost works only when it was not (Seaside2nd p.5).
+/// is its possessed player's. The queue reads it for Outpost's limit under the 2023 errata (page
+/// on the 2023 errata about extra turns, supplied by the user): an Outpost turn is not taken as
+/// its player's third turn in a row. Outpost reads it to decide whether it stays in play. That
+/// the two coincide with two players, Outpost and Possession is what the model test
+/// `an_outpost_turn_is_taken_exactly_when_the_turn_before_the_play_was_another_player_s` shows;
+/// the rule itself is the errata's limit, not the older condition of Seaside2nd p.5.
 fn previous_was_mine(prev: &Turn, player: Player) -> bool {
     prev.number > 0 && prev.player == player
 }

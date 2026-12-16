@@ -347,6 +347,36 @@ mod tests {
         assert_eq!(order, [(P1, TurnKind::Possessed), (P1, TurnKind::Normal), (P0, TurnKind::Normal)]);
     }
 
+    /// The 2023 errata give one possessed turn per turn however often Possession is played.
+    /// Reviewer A's three-turn game: P0 plays Outpost and Possession twice; in its Outpost turn
+    /// P0 plays Possession twice; in P1's possessed turn P1 plays Outpost and Possession twice.
+    /// P1's Outpost turn comes next, then P0's possessed turn, and no turn is dropped. A queue
+    /// that reserved a possessed turn per play would hold four that lapse here and drop P1's
+    /// Outpost turn.
+    #[test]
+    fn possessions_played_twice_in_three_turns_drop_no_turn() {
+        let mut g = Game::new(&["Possession", "Outpost", "Village"]);
+        let five = [id::VILLAGE, id::VILLAGE, id::OUTPOST, id::POSSESSION, id::POSSESSION];
+        let three = [id::VILLAGE, id::POSSESSION, id::POSSESSION];
+        g.arrange(P0, &five, &[id::COPPER; 3], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        five.iter().for_each(|&c| g.play(c));
+        g.next_turn();
+        assert_eq!(g.turn(), (P0, TurnKind::Outpost, 2));
+        g.arrange(P0, &three, &[id::COPPER; 5], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        three.iter().for_each(|&c| g.play(c));
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Possessed, 3));
+        g.arrange(P1, &five, &[id::COPPER; 3], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        five.iter().for_each(|&c| g.play(c));
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Outpost, 4));
+        g.next_turn();
+        assert_eq!((g.turn(), g.dropped()), ((P0, TurnKind::Possessed, 5), 0));
+    }
+
     /// Dominion-Alchemy-Rules p.6: Possession played in a possessed turn makes the possessed
     /// player possess the next player, here the possessor.
     #[test]
