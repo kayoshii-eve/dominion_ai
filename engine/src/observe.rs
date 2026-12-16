@@ -730,11 +730,22 @@ mod tests {
     /// card to P1 in the frame stack.
     #[test]
     fn the_card_library_drew_is_hidden_from_the_other_player() {
+        the_card_library_drew_is_hidden_from(P0);
+    }
+
+    /// The same with the players swapped: P1 draws and P0 is the viewer. A hole in the hiding
+    /// or the filling for one viewer is seen only from the other seat.
+    #[test]
+    fn the_card_library_drew_is_hidden_from_the_other_player_with_the_players_swapped() {
+        the_card_library_drew_is_hidden_from(P1);
+    }
+
+    /// Two games that differ only in which Action `owner` drew with Library observe the same for
+    /// the other player and differently for `owner`.
+    fn the_card_library_drew_is_hidden_from(owner: Player) {
         use crate::selfcheck::kit::Game;
-        let mut g = Game::new(&["Library", "Village", "Smithy"]);
-        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
-        g.arrange(P0, &hand, &[], &[id::VILLAGE, id::SMITHY], &[]);
-        g.action_phase();
+        let viewer = owner.other();
+        let g = library_turn(owner, &[id::VILLAGE, id::SMITHY]);
         let worlds: Vec<Game> = (0..20)
             .map(|seed| {
                 let mut w = g;
@@ -743,24 +754,47 @@ mod tests {
                 w
             })
             .collect();
-        let drew = |c: CardId| *worlds.iter().find(|w| w.count(Loc::Hand(P0), c) == 1).expect("a seed draws it first");
+        let drew =
+            |c: CardId| *worlds.iter().find(|w| w.count(Loc::Hand(owner), c) == 1).expect("a seed draws it first");
         let (village, smithy) = (drew(id::VILLAGE), drew(id::SMITHY));
         for w in [village, smithy] {
-            assert_eq!(w.asks(), Some((P0, crate::decision::Asker::Card(id::LIBRARY), 2)));
+            assert_eq!(w.asks(), Some((owner, crate::decision::Asker::Card(id::LIBRARY), 2)));
         }
-        assert_eq!(village.s.observe(P1), smithy.s.observe(P1), "P1 did not see which Action was drawn");
-        assert_ne!(village.s.observe(P0), smithy.s.observe(P0), "P0 drew it");
+        assert_eq!(
+            village.s.observe(viewer),
+            smithy.s.observe(viewer),
+            "P{} did not see which Action was drawn",
+            viewer.index()
+        );
+        assert_ne!(village.s.observe(owner), smithy.s.observe(owner), "P{} drew it", owner.index());
+    }
+
+    /// A game at the Action decision of `owner`'s turn, whose hand is Library and four Coppers
+    /// and whose deck holds `deck`, the first card first, over cards nobody knows. For P1 the
+    /// turn before it is answered with Stop, and P1's first decision (the Treasure phase, since
+    /// no Action is in its hand) is put back to the Action phase by `action_phase`.
+    fn library_turn(owner: Player, deck: &[CardId]) -> crate::selfcheck::kit::Game {
+        use crate::selfcheck::kit::Game;
+        let mut g = Game::new(&["Library", "Village", "Smithy"]);
+        if owner == P1 {
+            g.until(P1, Phase::Treasure);
+        }
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(owner, &hand, &[], deck, &[]);
+        g.action_phase();
+        g
     }
 
     /// A small game paused at P0's Library decision: P0 held Library and four Coppers, every card
     /// hidden from P1, over a deck of Village, Smithy, Silver, Estate and Gold in an order nobody
     /// knows. The first seed whose draws reach an Action.
     fn library_paused() -> crate::selfcheck::kit::Game {
-        use crate::selfcheck::kit::Game;
-        let mut g = Game::new(&["Library", "Village", "Smithy"]);
-        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
-        g.arrange(P0, &hand, &[], &[id::VILLAGE, id::SMITHY, id::SILVER, id::ESTATE, id::GOLD], &[]);
-        g.action_phase();
+        library_paused_by(P0)
+    }
+
+    /// The same game paused at `owner`'s Library decision, the other player being the viewer.
+    fn library_paused_by(owner: Player) -> crate::selfcheck::kit::Game {
+        let g = library_turn(owner, &[id::VILLAGE, id::SMITHY, id::SILVER, id::ESTATE, id::GOLD]);
         (0..40)
             .map(|seed| {
                 let mut w = g;
@@ -768,7 +802,7 @@ mod tests {
                 w.play(id::LIBRARY);
                 w
             })
-            .find(|w| w.asks() == Some((P0, crate::decision::Asker::Card(id::LIBRARY), 2)))
+            .find(|w| w.asks() == Some((owner, crate::decision::Asker::Card(id::LIBRARY), 2)))
             .expect("a seed whose draws reach an Action")
     }
 
@@ -787,19 +821,31 @@ mod tests {
     /// with each of P0's choices.
     #[test]
     fn a_sample_at_the_other_player_s_library_decision_round_trips_and_steps() {
-        let g = library_paused();
-        let view = g.s.observe(P1);
+        a_sample_at_library_round_trips_and_steps(P0);
+    }
+
+    /// The same with the players swapped: P1 owns the decision and P0, the viewer, samples it.
+    /// Every Library test used to have P0 as the owner, and a drawn field left unfilled for the
+    /// viewer P0 passed them all.
+    #[test]
+    fn a_sample_at_the_other_player_s_library_decision_round_trips_and_steps_with_the_players_swapped() {
+        a_sample_at_library_round_trips_and_steps(P1);
+    }
+
+    fn a_sample_at_library_round_trips_and_steps(owner: Player) {
+        let (g, viewer) = (library_paused_by(owner), owner.other());
+        let view = g.s.observe(viewer);
         let mut rng = crate::chance::Rng::new(3);
         for _ in 0..2_000 {
             let det = view.determinize(&mut rng);
-            assert_eq!(det.observe(P1), view);
+            assert_eq!(det.observe(viewer), view);
             assert_eq!((det.zones.census(), det.zones.violation()), (g.s.zones.census(), None));
             assert_eq!(det.decision(), g.s.decision());
             let k = offered_card(&det);
-            assert!(det.types_of(k, Whose::Player(P0)).has(Types::ACTION), "{}", det.id(k).name());
-            assert!(det.count(Loc::Hand(P0), k) > 0, "the drawn card is in hand");
+            assert!(det.types_of(k, Whose::Player(owner)).has(Types::ACTION), "{}", det.id(k).name());
+            assert!(det.count(Loc::Hand(owner), k) > 0, "the drawn card is in hand");
             for c in det.legal().as_slice() {
-                det.clone().step(*c, &mut rng.clone()).expect("each of P0's choices steps");
+                det.clone().step(*c, &mut rng.clone()).expect("each of the owner's choices steps");
             }
         }
     }

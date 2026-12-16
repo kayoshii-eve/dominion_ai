@@ -11,12 +11,12 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
-use crate::frame::{Answered, Frame, Paused, Steps};
-use crate::ids::{id, CardId, Player, Slot};
+use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
+use crate::ids::{id, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
-use crate::state::{Rules, State};
+use crate::state::{Rules, State, Whose};
 use crate::turn::{EngineFrame, Phase, Step};
 use crate::zones::{Cell, Counts, Loc, DECK_CAP};
 
@@ -170,10 +170,46 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
     Ok(())
 }
 
+/// Checks each frame field a state declares as a drawn card: it names a card that has the
+/// declared types and is in its owner's hand. A sample that leaves a field the observation
+/// masked unfilled holds a card that is not in the hand, and no observation of it shows that,
+/// because the observation hides the field again.
+struct DrawnFields<'a> {
+    s: &'a State,
+    err: Option<String>,
+}
+
+impl Hidden for DrawnFields<'_> {
+    fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
+        let kind = self.s.id(*card);
+        let right_types = self.s.types_of(*card, Whose::Player(owner)).has(types);
+        let in_hand = self.s.count(Loc::Hand(owner), *card) > 0;
+        if self.err.is_none() && !(right_types && in_hand) {
+            self.err = Some(format!(
+                "a drawn card of the frame stack is {} (declared types held: {right_types}, in P{}'s hand: {in_hand})",
+                kind.name(),
+                owner.index()
+            ));
+        }
+    }
+
+    fn unreached(&mut self, what: &'static str) {}
+}
+
+fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
+    let mut check = DrawnFields { s, err: None };
+    let mut stack = s.stack;
+    for f in stack.as_mut_slice() {
+        f.hidden(&mut check);
+    }
+    check.err.map_or(Ok(()), Err)
+}
+
 /// The checks of one state as `viewer` sees it: the observation accounts for every card, the
-/// determinized state holds the same cards (census) and breaks no zone invariant, its
-/// observation is the one it came from, and at the viewer's own decision it offers the real
-/// legal choices, as does the observation.
+/// determinized state holds the same cards (census) and breaks no zone invariant, each drawn
+/// field of its frames is a card of its declared types in its owner's hand, its observation is
+/// the one it came from, and at the viewer's own decision it offers the real legal choices, as
+/// does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     let obs = s.observe(viewer);
     if obs.unreached() > 0 {
@@ -190,6 +226,7 @@ fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Resu
     if let Some(e) = det.zones.violation() {
         return Err(format!("P{} determinized: {e}", viewer.index()));
     }
+    drawn_fields_are_cards_in_hand(&det).map_err(|e| format!("P{} determinized: {e}", viewer.index()))?;
     if det.observe(viewer) != obs {
         return Err(format!("P{} determinized: its observation differs from the one it came from", viewer.index()));
     }
@@ -1354,6 +1391,52 @@ mod tests {
         assert!(e.as_ref().is_err_and(|e| e.contains("places it cannot fill")), "{e:?}");
     }
 
+    /// A sample whose frame holds a drawn card that is not an Action of its owner's hand, which a
+    /// `Fill` that skipped the field would leave (the masked slot), fails the check; a real
+    /// state, and every sample of its observation for either viewer, passes it.
+    #[test]
+    fn a_drawn_field_that_is_no_card_of_its_types_in_its_owner_s_hand_fails_the_round_trip() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        struct Set(Slot);
+        impl Hidden for Set {
+            fn drawn(&mut self, _: Player, _: Types, card: &mut Slot) {
+                *card = self.0;
+            }
+            fn unreached(&mut self, what: &'static str) {}
+        }
+        let mut g = Game::new(&["Library", "Village", "Smithy"]);
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[], &[id::VILLAGE, id::SMITHY, id::SILVER, id::ESTATE, id::GOLD], &[]);
+        g.action_phase();
+        let paused = (0..40)
+            .map(|seed| {
+                let mut w = g;
+                w.rng = Capped::test(seed);
+                w.play(id::LIBRARY);
+                w
+            })
+            .find(|w| w.asks() == Some((P0, Asker::Card(id::LIBRARY), 2)))
+            .expect("a seed whose draws reach an Action");
+        let s = paused.s;
+        assert_eq!(drawn_fields_are_cards_in_hand(&s), Ok(()));
+        for viewer in [P0, P1] {
+            let rt = round_trip(&s, viewer, &s.zones.census(), &mut Rng::new(7));
+            assert_eq!(rt, Ok(viewer == P0), "P{}", viewer.index());
+        }
+        let in_hand = |c: CardId| s.count(Loc::Hand(P0), paused.slot(c)) > 0;
+        let not_an_action = paused.slot(id::COPPER);
+        let an_action_not_in_hand = [id::VILLAGE, id::SMITHY].into_iter().find(|&c| !in_hand(c)).expect("one left");
+        for (name, card) in [("a Copper", not_an_action), ("an Action not in hand", paused.slot(an_action_not_in_hand))]
+        {
+            let mut bad = s;
+            for f in bad.stack.as_mut_slice() {
+                f.hidden(&mut Set(card));
+            }
+            let err = drawn_fields_are_cards_in_hand(&bad).expect_err(name);
+            assert!(err.contains("a drawn card of the frame stack"), "{name}: {err}");
+        }
+    }
+
     /// Frames that no game of the cards setup accepts holds at a decision, put below one by hand:
     /// each field declared as unreached is counted by the observation, and the round trip fails
     /// on it. A frame with no such field counts nothing.
@@ -1523,5 +1606,34 @@ mod tests {
         let shown = step_seen(&mut s, Choice::Card(id::SILVER), &mut chance).expect("gain");
         let silver = counts(&g, &[id::SILVER]);
         assert_eq!(shown, [ev("gain", P0, silver), ev(TOP, P0, silver)]);
+
+        let mut g = Game::new(&["Bureaucrat", "Moat"]);
+        g.arrange(P1, &[id::COPPER, id::SILVER, id::GOLD, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        g.arrange(P0, &[id::BUREAUCRAT], &[], &[], &[]);
+        g.action_phase();
+        let (mut s, mut chance) = (g.s, g.rng);
+        let mut shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
+        assert_eq!(
+            s.decision().map(|d| d.actor),
+            Some(P1),
+            "two Victory kinds in hand: P1 chooses the one to put back"
+        );
+        shown.extend(step_seen(&mut s, Choice::Card(id::ESTATE), &mut chance).expect("put back"));
+        let estate = counts(&g, &[id::ESTATE]);
+        assert!(shown.contains(&ev("reveal onto the deck", P1, estate)), "{shown:?}");
+        assert!(!verbs(&shown).contains(&("reveal the hand", P1)), "{shown:?}");
+
+        let mut g = Game::new(&["Militia", "Moat"]);
+        g.arrange(P1, &[id::COPPER, id::SILVER, id::GOLD, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
+        g.action_phase();
+        let (mut s, mut chance) = (g.s, g.rng);
+        let mut shown = step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance).expect("Militia");
+        while s.decision().is_some_and(|d| d.actor == P1) {
+            let pick = s.legal().as_slice()[0];
+            shown.extend(step_seen(&mut s, pick, &mut chance).expect("P1 picks"));
+        }
+        let together = Shown { verb: TOGETHER, player: P1, cards: Counts::default(), moved: 2 };
+        assert_eq!(shown.iter().filter(|e| e.verb == TOGETHER).collect::<Vec<_>>(), [&together], "{shown:?}");
     }
 }
