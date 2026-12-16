@@ -120,4 +120,12 @@ mod tests {
         assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Treasure)));
         assert_eq!(g.size(Loc::Deck(P0)), 0);
     }
+
+    /// Dominion2nd p.8, p.12: the card Harbinger draws is seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_card_harbinger_draws_is_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Harbinger"], id::HARBINGER), 1, playing(&[id::HARBINGER]));
+    }
 }

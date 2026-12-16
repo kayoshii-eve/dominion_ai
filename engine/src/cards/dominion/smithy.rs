@@ -42,4 +42,12 @@ mod tests {
         assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Hand(P0), id::COPPER)), (1, 1));
         assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (0, 0));
     }
+
+    /// Dominion2nd p.8, p.14: the cards Smithy draws are seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_cards_smithy_draws_are_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Smithy"], id::SMITHY), 1, playing(&[id::SMITHY]));
+    }
 }

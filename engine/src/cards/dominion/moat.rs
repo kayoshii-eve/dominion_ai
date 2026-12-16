@@ -141,4 +141,12 @@ mod tests {
         g.play(id::MOAT);
         assert_ne!(g.asks().map(|a| a.0), Some(P1));
     }
+
+    /// Dominion2nd p.8, p.13: the cards Moat draws are seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_cards_moat_draws_are_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Moat"], id::MOAT), 1, playing(&[id::MOAT]));
+    }
 }

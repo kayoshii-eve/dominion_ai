@@ -41,4 +41,12 @@ mod tests {
         g.play(id::MARKET);
         assert_eq!((g.actions(), g.coins(), g.buys(), g.size(Loc::Hand(P0))), (1, 1, 2, 0));
     }
+
+    /// Dominion2nd p.8, p.13: the card Market draws is seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_card_market_draws_is_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Market"], id::MARKET), 1, playing(&[id::MARKET]));
+    }
 }

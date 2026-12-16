@@ -244,4 +244,12 @@ mod tests {
         g.next_turn();
         assert_eq!((g.turn().0, g.size(Loc::Hand(P1)), g.pending()), (P1, 6, 0));
     }
+
+    /// Dominion2nd p.8, Seaside2nd p.4: the card Caravan draws when played is seen by P0 alone.
+    /// The worlds swap a card in P0's hand with the one on top of its deck; P1 cannot tell
+    /// them apart through P1's next decision.
+    #[test]
+    fn the_card_caravan_draws_when_played_is_hidden_from_the_other_player() {
+        alike(P1, drawing(&PILES, id::CARAVAN), 1, playing(&[id::CARAVAN]));
+    }
 }

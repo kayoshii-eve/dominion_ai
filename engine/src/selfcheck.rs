@@ -1328,6 +1328,18 @@ pub(crate) mod kit {
         panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
     }
 
+    /// The worlds for a draw in P0's turn: P0 holds `card`, one swapped card and Coppers, and
+    /// the other swapped card is on top of P0's deck, over Coppers. Once `card` has drawn it,
+    /// both worlds hold the same hand, so only the draw can tell them apart.
+    pub(crate) fn drawing(piles: &[&str], card: CardId) -> [Game; 2] {
+        worlds(piles, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![y];
+            top.extend([id::COPPER; 16]);
+            g.arrange(P0, &[card, x, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        })
+    }
+
     /// Plays the first card of `cards` offered, else Stop, else the first legal choice.
     pub(crate) fn playing(cards: &'static [CardId]) -> impl FnMut(&Game) -> Choice {
         move |g| {

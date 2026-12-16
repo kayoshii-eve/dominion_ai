@@ -61,4 +61,12 @@ mod tests {
         let g = witch_played(0);
         assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Discard(P1), id::CURSE)), (2, 0));
     }
+
+    /// Dominion2nd p.8, p.14: the cards Witch draws are seen by P0 alone. The worlds swap a
+    /// card in P0's hand with the one on top of its deck; P1 cannot tell them apart through
+    /// P1's next decision.
+    #[test]
+    fn the_cards_witch_draws_are_hidden_from_the_other_player() {
+        alike(P1, drawing(&["Witch"], id::WITCH), 1, playing(&[id::WITCH]));
+    }
 }
