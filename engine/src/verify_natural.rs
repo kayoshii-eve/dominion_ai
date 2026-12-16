@@ -246,7 +246,7 @@ struct Game {
 
 impl Game {
     fn fail(&self, t: &mut Tally, what: &'static str, detail: String) {
-        let tail = &self.path[self.path.len().saturating_sub(6)..];
+        let tail = &self.path[self.path.len().saturating_sub(4)..];
         let story = format!(
             "game {} ({:?}, auto_single {}){}: {}; then {detail}",
             self.g,
