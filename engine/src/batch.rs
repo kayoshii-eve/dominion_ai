@@ -938,7 +938,7 @@ pub mod check {
         for g in 0..games {
             r.games += 1;
             let first = runs[0].1.get(&g);
-            if runs.iter().all(|(_, h)| h.get(&g) == first) {
+            if first.is_some() && runs.iter().all(|(_, h)| h.get(&g) == first) {
                 r.games_equal += 1;
             } else if r.first_failure.is_none() {
                 let sizes: Vec<String> = runs.iter().map(|(k, h)| format!("{k}:{:?}", h.get(&g))).collect();

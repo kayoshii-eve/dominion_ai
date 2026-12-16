@@ -43,7 +43,9 @@ def per_game(n: int, seed: int, games: int) -> dict[int, str]:
     streams: dict[int, np.random.Generator] = {}
     rows: dict = {}
     ended: dict[int, str] = {}
-    while not all(g in ended for g in range(games)):
+    for _ in range(200_000):
+        if all(g in ended for g in range(games)):
+            break
         actions = np.zeros(n, np.int64)
         for i, g in enumerate(batch.game.tolist()):
             h = rows.setdefault(g, hashlib.sha256())
@@ -55,9 +57,10 @@ def per_game(n: int, seed: int, games: int) -> dict[int, str]:
             g = int(batch.ended_game[i])
             rows[g].update(batch.score[i].tobytes() + batch.outcome[i].tobytes())
             ended[g] = rows[g].hexdigest()
-    return {g: ended[g] for g in range(games)}
+    return {g: ended.get(g) for g in range(games)}
 
 
 def test_each_game_plays_the_same_at_every_batch_size():
     runs = [per_game(n, SEED, 12) for n in (1, 5, 16)]
+    assert None not in runs[0].values(), "every game awaited ended"
     assert runs[0] == runs[1] == runs[2]
