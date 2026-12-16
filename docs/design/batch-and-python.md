@@ -8,18 +8,16 @@
 
 ```python
 import dominion as dm
-from dominion.policies import BigMoney, Uniform
 
 env = dm.VecEnv(n=512, seed=1)            # 王国は対局ごとに、準備が受け入れるカードから10枚
 batch = env.reset()
-a, b = BigMoney(seed=2), Uniform(seed=3)
+a, b = dm.policies.BigMoney(seed=2), dm.policies.Uniform(seed=3)
 while True:
     actions = dm.act(batch, a, b)          # 各エージェントは自分が決める行だけを受け取る
     batch = env.step(actions, out=batch)   # 全部の対局を1手ずつ進め、同じ配列に書く
     ...                                    # batch.done の行で対局が終わり、新しい対局が入った
 
-g = env.game(0, seed=7)                    # 0 行目の対局の写し。探索に使う
-s = g.determinize(viewer=g.decision[0], seed=8)  # 見えない札を配り直した写し
+s = env.sample_game(0, seed=7)             # 0 行目の決める人が知ることから配った対局。探索はここから
 s.step(int(s.legal_mask().argmax()))
 ```
 
@@ -30,12 +28,12 @@ s.step(int(s.legal_mask().argmax()))
 ### 1. 方策が受け取るものは観測だけから作る
 
 - 符号化 `encode::encode` は `&Observation` を受け取り、`&State` を受け取らない。読むのは観測の公開の読み手（`viewer`、`decision`、`legal`、`result`、`phase`、`turn_player`、`turn_number`、`size`、`known`、`discard_top`、`deck_position`、`unknown`）だけである。`encode.rs` は `crate::kernel` の外に置いたので、`pub(in crate::kernel)` のものは見えない。
-- 行を書く関数は `batch::actor_row` の1つだけで、`VecEnv` も1局の取っ手（`Game.legal_mask`）もこれを通る。止まった決定の `actor`（選ぶ人）を読み、その人の観測を符号化し、合法手の印はその行が並べた合法手から作る。相手のための観測は作らない。
+- `VecEnv` が書く行は全部、`batch::actor_row` を通る。1局の取っ手の `Game.legal_mask` も通る。`actor_row` は止まった決定の `actor`（選ぶ人）を読み、その人の観測を符号化し、合法手の印と `VecEnv` が答えを確かめる写し（`Offered`）を、その観測が並べた合法手から作る。相手のための観測は作らない。`Game.observe(viewer)` は `actor_row` を通らず、呼び出し側が渡す見る人の観測を符号化する（下の 9）。
 - 行の種類の表（`Kinds`）も観測から作る（下の「種類の欄」）。
 
 ### 2. ログは方策に渡さない
 
-`GameLog` も、その一部も、Python に渡らない。完全な記録を開発者が読む関数は、この単位では作っていない。本当の状態を Python から読む道は、名前が `debug_` で始まる `VecEnv.debug_true_state(i)` と `Game.debug_true_state()`（Rust の `Debug` の文字列）だけである。
+`GameLog` も、その一部も、Python に渡らない。完全な記録を開発者が読む関数は、この単位では作っていない。本当の状態を Python から読む道は、名前が `debug_` で始まる `VecEnv.debug_true_state(i)` と `Game.debug_true_state()`（Rust の `Debug` の文字列）、`VecEnv.debug_true_game(i, seed)`（本当の状態を持つ取っ手）と、王国と種から作る `Game(kingdom, seed)` である。後の2つは審判の持ち物で、持つ人は各エージェントにそのエージェント自身の席の `observe` だけを渡す（下の 9）。
 
 ### 3. 符号化（版 1）
 
@@ -77,13 +75,15 @@ s.step(int(s.legal_mask().argmax()))
 
 `dominion.Game` は、状態、自分の偶然の源、種類の表を持つ。
 
-- 作る: `Game(kingdom, seed, auto_single=True)`、または `VecEnv.game(i, seed)`（`i` 行目の対局の写し）。
-- `clone(seed)`: 写し。偶然の源は `seed` から新しく作る。本当の対局の偶然の源を写さないので、写しを進めても本当の対局の未来の引きは読めない。`VecEnv.game` も同じ理由で種を取る。
+- 作る: `Game(kingdom, seed, auto_single=True, turn_limit=1000)`、`VecEnv.debug_true_game(i, seed)`（`i` 行目の対局の本当の状態の写し）、`VecEnv.sample_game(i, seed)`（`i` 行目の決める人が知ることから見えない札を配った対局。`determinize` と同じ配り方）。探索は `sample_game` から始める。
+- 王国と種から作った取っ手と `debug_true_game` の取っ手は本当の状態を持つ。審判の持ち物で、持つ人は各エージェントにそのエージェント自身の席の `observe` だけを渡す。
+- `clone(seed)`: 写し。偶然の源は `seed` から新しく作る。本当の対局の偶然の源を写さないので、写しを進めても本当の対局の未来の引きは読めない。`debug_true_game` と `sample_game` も同じ理由で種を取る。
 - `observe(viewer)`: 行と同じ配列 `(obs, mask)`。`mask` は `viewer` が決める人の時だけ印を持つ。
 - `legal_mask()`: 決める人の合法手。決める人自身の観測が並べるものである。
-- `step(action)`: 合法でなければ `IllegalActionError`、終わった対局なら `GameOverError`（`RuntimeError` の下位）。どちらの時も状態は変わらない。
-- `determinize(viewer, seed)`: `viewer` の観測から見えない札を一様に配った新しい取っ手。進められる。その偶然の源は、配った後の `seed` の列の続きである。
-- 本当の状態の見えない札を Python に出すのは `debug_true_state()` だけである。ただし、本当の状態を持つ取っ手は、どちらの `viewer` の観測も作れる。ある見る人のための探索は、`determinize` した取っ手の上で行う。
+- `step(action)`: 合法でなければ、または行動の空間の外の整数なら `IllegalActionError`、終わった対局なら `GameOverError`（`RuntimeError` の下位）。どちらの時も状態は変わらない。進めた後でターンの番号が `turn_limit` を超えたら、取っ手はそこで終わる（下の「第1回のレビューの直し」）。
+- `result`: 終わった後は `((席ごとの点), (席ごとの勝ち負け), ターン, ended_limit)`。上限で終わった対局は `((0, 0), (0, 0), 上限を超えたターンの番号, True)` で、点を持たない。
+- `determinize(viewer, seed)`: `viewer` の観測から見えない札を一様に配った新しい取っ手。進められる。その偶然の源は、配った後の `seed` の列の続きである。`viewer` が決める人でない時、写しの合法手は本当の対局と違うことがある。探索は写し自身の `legal_mask()` で進める（第2のレビューの計数では、決めない見る人の写し 600 のうち 419 で本当の合法手と等しく、本当の合法手で写しを進めると 40,112 回のうち 1,430 回が合法でなかった）。
+- 本当の状態の見えない札は、`debug_true_state()` のほか、本当の状態を持つ取っ手の `observe` でも読める。どちらの `viewer` の観測も作れるからである。ある見る人のための探索は、`sample_game` か `determinize` した取っ手の上で行う。
 
 ### 10. スレッド
 
@@ -140,6 +140,9 @@ s.step(int(s.legal_mask().argmax()))
 | `outcome` | (n, 2) | int8 | 終わった対局の席ごとの勝ち 1、引き分け 0、負け -1 |
 | `ended_game` | (n,) | uint64 | 終わった対局の番号 |
 | `ended_seat_a` | (n,) | uint8 | 終わった対局で A が座った席 |
+| `ended_limit` | (n,) | bool | 終わった対局はターンの上限を超えて終わった。点を持たない |
+
+`Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
 ## 配列の受け渡しと写し
 
@@ -206,6 +209,35 @@ s.step(int(s.legal_mask().argmax()))
 
 このほか、植えた誤りを動かす途中で、確かめる道具の誤りを2つ見つけて直した。`done` を立てない誤りで、再現の検査は終わりを待ち続けて止まらなかった（1087295 で呼び出しの上限を足した）。その後、同じ誤りで再現の検査は通った。どの行の数でも記録のない対局を、等しいと数えていた（a17ca42 で、全部の行の数で終わった対局だけを数えるように直した）。
 
+## 第1回のレビューの直し
+
+プルリクエスト 19 の2つのレビュー（1b307a4 を見たもの）が求めた直しである。方策に渡すものは変えていない（統括の決定 1 と 2）。
+
+### 統括の決定 11: ターンの上限
+
+- `VecEnv` と `Game` は `turn_limit` を取る。両方のプレイヤーのターンを合わせた番号の上限で、既定は 1,000（`dominion.DEFAULT_TURN_LIMIT`）、取れる範囲は 1 から `MAX_TURN_LIMIT` = 32,765 である。範囲の外は作る時に断る（Rust は `BatchError::TurnLimit`、Python は `ValueError`）。
+- 上限の導き方: 行の `turn_number` と `turns` は `int16` で、32,767（`encode::MAX_TURN`）まで持てる。行を書くのはターンの番号が上限以下の対局だけである。1回の `step` はターンを多くて2つ進めて返る（規則 A1）ので、上限を確かめる時の対局はターン「上限 + 2」以下にいる。上限 + 2 ≤ 32,767 から、上限は 32,765 までである。テスト `a_game_at_the_largest_limit_ends_before_the_encoding_overflows`（Rust）と `test_a_handle_at_the_largest_limit_ends_before_the_encoding_overflows`（Python）が、上限 32,765 で何も買わない対局を上限まで進め、符号化の誤りなしに上限で終わることを確かめる。それでも、符号化があふれた時は panic でなく値（`encode::EncodeError`）を返す（`a_turn_number_past_the_encoding_is_an_error`）。
+- 終わり方: `step` で進めた後、対局がエンジンの決まりで終わっていなければ、決める人の観測のターンの番号を読み、上限を超えていればそこで終える。その行は `done` が真、`ended_limit` が真で、次の対局の最初の決定を持つ。`Ended::limit` も真になる。上限を確かめるのは進めた後だけで、新しい対局の最初の決定はそのまま書く。
+- 点: 決定は「終わった対局と同じ決まり（点、それから同点の決まり）で付ける」だった。この単位は付けていない。進行中の対局の点を返す公開の読み手がエンジンにない（`turn::score` は `pub(crate)` で、`turn.rs` は別のプルリクエストの範囲）からである。`pub(crate)` に手を伸ばさない約束（統括の指示）に従い、上限で終えた対局の `score` と `outcome` は 0 とし、`ended_limit` で印を付けた。この 0 は引き分けではない。`dominion.Tally` は上限で終わった対局を `limited` に数え、勝ち、引き分け、点に入れない。`Game.result` は `((0, 0), (0, 0), 上限を超えたターンの番号, True)` を返す。
+- 置き換え方: エンジンに `State` の今の点を返す公開の読み手（例えば `GameResult` を返すもの）ができれば、`batch.rs` の `write_stepped` の上限の枝と、取っ手の `result` の2か所でそれを呼ぶ。Python の形（`turn_limit`、`ended_limit`、`score`、`outcome`、`agent_outcome`、`result` の4つ組）は変わらず、値が入るだけである。エンジンの `Rules` に上限が入れば、上限を超えた対局はエンジンが終わった対局として返す。その時 `VecEnv` と `Game` は自分の確かめをやめ、`turn_limit` を `Rules` に渡し、`ended_limit` はエンジンが返す印から書く。変わりようのない対局を証明して終える決まりも、同じ `done` の行で返せる。印を分けるなら `Batch` に欄を足す（名前の追加で、今ある名前は変わらない）。
+- 1局の取っ手: `Game.step` も進めた後に同じ確かめをする。上限で終わった取っ手は `over` が真、`decision` が `None` で、`step`、`legal_mask`、`observe` は `GameOverError` を返す。`clone` と `determinize` は印を写す。この確かめのため、取っ手の `step` は毎回、決める人の観測を1つ作る（下の数）。
+
+### 統括の決定 12: 本当の状態の名前
+
+`VecEnv.game(i, seed)` は `VecEnv.debug_true_game(i, seed)` になった。古い名前はない（`test_the_true_state_handle_has_a_debug_name_only`）。`VecEnv.sample_game(i, seed)` を足した。`i` 行目の決める人の観測から `determinize` と同じ配り方で見えない札を配った取っ手で、探索はここから始める。王国と種から作る `Game` は審判の持ち物で、持つ人は各エージェントにそのエージェント自身の席の `observe` だけを渡す。README、docstring、型の stub に同じことを書いた。
+
+### 直したこと
+
+1. `reset` の前: `debug_true_game`、`sample_game`、`debug_true_state` は `step` と同じ `RuntimeError`（「no games are running: call reset first」）を返す。前は Rust の panic（`PanicException`、`BaseException` の下位）だった。`VecEnv::state` と `VecEnv::kinds` は対局のない行で `None` を返す。`n`、`turn_limit`、`timing` は `reset` の前も働く（`test_every_call_before_reset_works_or_raises_runtime_error`）。終わった取っ手は、前のとおり `step` と `legal_mask` が `GameOverError`、`observe`、`clone`、`determinize`、`result` は値を返す。
+2. エラーの後の一貫性: `Illegal`、`Shape`、`NotReset` は何も動かす前に返り、状態も配列も変わらない（`an_illegal_action_names_its_row_and_game_and_moves_nothing` が状態と全配列の FNV を前後で比べる）。`Setup` と `Encode` は対局が動いた後に起きうるので、その時 `VecEnv` は全部の対局を捨て、`reset` まで `NotReset` を返す。古い `Offered` で答えを確かめる道はない（`a_step_that_fails_after_games_moved_leaves_no_game_until_reset`。3局目の準備で失敗する王国の決め方を使う）。
+3. `Offered` は観測の合法手の並び（`Observation::legal`）から作り、呼び出し側の `obs` を読み直さない。`actor_row` が `Written` として返す。`step` の間に別のスレッドが `obs` を書いても、次の `step` が受け入れる答えは変わらない（`test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts`）。
+4. 例外: 範囲の外の整数は、`Game.step` では `IllegalActionError`、`Game.observe`、`Game.determinize`、`card_name`、`game_seeds`、作る時の `n`、`seed`、`turn_limit` では `ValueError` になる（前は `OverflowError` が混ざった）。整数でないものは `TypeError` のままである。準備の誤りは、Rust の `Debug` の文字列でなく、カードの名前と文で書く（例「kingdom: the engine does not run Possession yet」）。
+5. 王国は10枚を名前で挙げる。ほかの枚数は `ValueError` で断る（`test_a_kingdom_names_ten_cards`）。
+6. `dominion.join` は整数でない答えを `TypeError` で断る。`dominion.act(..., with_ids=True)` は方策に行の番号と対局の番号も渡す。`Batch.agent_outcome` と `Batch.agent_score` はエージェントの順の結果である。`import dominion as dm` で `dm.layout` と `dm.policies` が使える。
+7. README: `out=` が前の配列を上書きすること、`done` の行が次の対局を持つこと、プレイヤーごとの遷移の作り方（例はテスト `test_readme.py` が実行する）、`reset` と `play` が同じ対局を始め直すこと、記憶を持つ方策の例、版 1 が持たないもの、方策に渡してはいけないもの、Rust の最小の版、別のプロジェクトへの入れ方。
+8. Rust の最小の版: 依存の木の `rust-version` は 1.85（`cargo metadata --format-version 1 --locked --offline` を `python/` で読んだ。pyo3-macros、toml など）。`rustup toolchain install 1.85` の後、`cargo +1.85 check --locked --all-targets` が `engine/` と `python/` の両方で通った（`rustc 1.85.1`）。`python/Cargo.toml` に `rust-version = "1.85"` を書いた。`engine/Cargo.toml` はこの単位の範囲の外なので書いていない。
+9. テスト: 設計文書の表の位置、形、読み手と区画の順の文（`test_design_document.py`）、`game_seeds` の返す順（`test_game_seeds_gives_the_chance_seed_second`）、GIL のテストは `step` が 0.05 秒以上かかる行の数まで行を増やす。
+
 ## 速さ（暫定）
 
 共有のマシン（Apple M4 Max、16 コア）で、ほかのエージェントの仕事が動いている間に測った。`scratch/speed.sh`（追跡しない）が、Rust の駆動、行の部分、エンジンだけ、Python の順を3巡交互に回した。1巡目の前の load average は `{ 16.25 20.13 19.49 }`、3巡目の後は `{ 9.80 14.31 16.89 }` だった（`sysctl -n vm.loadavg`）。値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
@@ -261,13 +293,16 @@ Python（`cd python && uv run --locked python bench/speed.py --seed <巡>`）。
 - 対局の種類の一覧。今は全部のカード番号を調べる（上の「種類の欄」）。
 - 区画ごとの全種類の枚数をまとめて返す読み手。今は種類ごと、区画ごとに `known` を呼ぶ。符号化は行を書く時間で最も大きい部分である（上の速さ）。そのうち `known` の呼び出しの分は、呼び出しが inline されて `sample` のプロファイル（1回、報告していない）でも分けられず、測っていない。
 - 財宝の決定のまとめて出すモードの番号（`TreasureAnswer::PLAY_ALL_MODE`、今は `pub(crate)`）。Python の `dominion.policies.PLAY_ALL` は 0 を書き、テストが意味を確かめる。
+- 集合を選ぶ決定で、決める人がすでに選んだもの（`Own::selected`）。第1のレビューは、Cellar と Chapel の選び直しの 14,215 回のうち 7,055 回で、選ぶ前と後の行がバイト単位で等しいことを測った。記憶のない方策は、何を選んだかを行から知れない。
+- フレームの公開の欄、山札の位置を相手が見たかどうか、見る人自身の手札と捨て札のうち相手が知っているもの（印）。
+- 進行中の対局の点（`turn::score` は `pub(crate)`）。ターンの上限で終えた対局に点を付けるのに要る（下の「第1回のレビューの直し」）。
 
 ## 限界と次の単位へ
 
 - 呼び出しの間隔は、上の節のとおり方策が使ってはいけない情報である。守るのは方策を書く人で、型も検査も守らない。
-- 行は、観測の公開の読み手が返すものだけを持つ。ターンの数、トークン、保留効果、ランドスケープは持たない（上の「エンジンに足りない読み手」）。
+- 行は、観測の公開の読み手が返すものだけを持つ。ターンの数、トークン、保留効果、ランドスケープ、選んでいる途中の集合、相手が見た位置、自分の札の印は持たない（上の「エンジンに足りない読み手」）。方策にとっては、残りの Action、Buy、コインを、場の札と Buy の決定の合法手から推すしかないこと、集合を選ぶ途中で何を選んだかを覚えておく必要があることを意味する。符号化の版 2 でこれらを足す予定で、欄が動く。行は `dominion.layout` で名前から読み、決まった位置で読まない。
 - 2人戦を前提にした形: `vp`、`discard_top`、`deck_position` の 2、区画の 14（プレイヤーごとの6区画の2人分と、Supply と廃棄置き場）、`seat`、`seat_a`、`score` と `outcome` の 2。エンジンも `Player::COUNT` が 2 である（ADR 0001）。3人以上を扱う時は、版を上げて形を変える。
 - 試金石の単位が変えること: 準備が受け入れるカードが増えると、`random_kingdoms` の候補（`accepted_kingdom_cards`）は何もしなくても増え、Potion や Heirloom のような種類も `Kinds::of` が見つける。準備は種類が 63 を超える王国を拒む（ADR 0010）ので、行の欄は足りる。ランドスケープ、Boon、Hex、State は種類でないので、今の行に出ない。酒場マットと脇の区画の欄はすでにある。Possession のターンでは、行は選ぶ人（操る人）の観測で、`subject` が操られる人である。準備がまだ Possession を受け入れないので、この道は動かしていない。`batch::check` の `lossless` と `two_worlds` の対局は `selfcheck::random_kingdom`（基本セットの王国カード 26 種）から王国を作るので、二つの単位を合わせた木では、候補を試金石のカードまで広げて動かす必要がある。
-- 終わらない対局: エンジンにターンの上限はない。両方が何も買わなければ対局は終わらない。`VecEnv` はそれを止めない。`dominion.play` は、決まった回数の呼び出しのあいだどの対局も終わらなければ `RuntimeError` にする（テスト `test_play_stops_when_no_game_ends`）。`turn_number` が `int16` に入らなくなると（32,767 を超えると）`encode` は panic する。
+- 終わらない対局: エンジンにターンの上限はない。両方が何も買わなければ、エンジンの決まりでは対局は終わらない。`VecEnv` と `Game` はターンの上限（`turn_limit`、既定 1,000）でその対局を終える（下の「第1回のレビューの直し」）。上限で終わった対局は点を持たない。`dominion.play` は、決まった回数の呼び出しのあいだどの対局も終わらなければ `RuntimeError` にする（テスト `test_play_stops_when_no_game_ends`）。上限があるので、この誤りは `patience` が上限に比べて小さい時だけ起きる。
 - 速さの単位へ: 行を書く時間の大半は、観測を作ることと、種類ごと区画ごとに `known` を呼ぶ符号化である（上の速さ）。区画ごとの枚数をまとめて返す読み手と、種類の一覧の読み手があれば縮む。`determinize` が見る人自身の決定でも合法手を確かめること（前の単位の申し送り）は、この単位でも変えていない。
 - 一人のプレイヤーが見てよいログは、この単位でも定義していない。履歴をモデルに渡す単位が定義し、第3回のレビューの組で確かめる。
