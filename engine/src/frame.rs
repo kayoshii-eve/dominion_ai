@@ -39,6 +39,14 @@ const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
 /// (`STACK_CAP`), checked there at run time (B10).
 pub(crate) const STEPS_INLINE: usize = 32;
 
+/// In test builds, the passes one run of the loop may make before it fails. A loop that never
+/// reaches a decision (a forced-decision rule that never fires, an attack loop that never ends, a
+/// play that never happens) then fails its test instead of hanging the run. The draw cap of the
+/// tests' chance source (`selfcheck::Capped`) sees such a loop only while it keeps drawing. One
+/// step covers at most two turns (A1), and every test passes with a cap of 500.
+#[cfg(test)]
+const TEST_PASSES: u32 = 10_000;
+
 /// The steps one hook wrote, in order, and the later effects it registered. Lives outside the
 /// state, for the duration of one hook. Only the engine makes one (`Steps::new` is hidden from
 /// `cards/`), so card code cannot run a hook or `pick_answer` on its own.
@@ -446,7 +454,17 @@ impl State {
 
     /// `run` with a `Steps` that each pass of the loop empties, so one serves the whole run.
     pub(in crate::kernel) fn run_with(&mut self, chance: &mut dyn Chance, steps: &mut Steps) {
+        #[cfg(test)]
+        let mut passes = 0u32;
         loop {
+            #[cfg(test)]
+            {
+                passes += 1;
+                assert!(
+                    passes <= TEST_PASSES,
+                    "the run loop made {TEST_PASSES} passes without a decision: it never returns"
+                );
+            }
             if self.result.is_some() {
                 return;
             }

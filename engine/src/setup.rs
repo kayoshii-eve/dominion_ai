@@ -590,11 +590,12 @@ mod tests {
         assert!(pinned(&["Throne Room", "Vassal"]) <= IN_PLAY_CAP);
     }
 
-    /// The deepest plays the base set makes, driven and measured: Throne Room playing Throne
+    /// Two depth samples, driven and measured, not the deepest plays: Throne Room playing Throne
     /// Room on two Militias, each of the four Attacks answered by Moat, and Library setting aside
-    /// every card. Each maximum stays within the bound setup derived for the kingdom.
+    /// every card. Each maximum is above zero and stays within the bound setup derived for the
+    /// kingdom. The deepest play is `the_deepest_chain_reaches_the_stack_bound`.
     #[test]
-    fn the_deepest_plays_stay_within_the_derived_bounds() {
+    fn depth_samples_stay_within_the_derived_bounds() {
         use crate::selfcheck::kit::{card, Game, P0 as ME, P1 as THEM};
         let piles = ["Throne Room", "Militia", "Moat", "Library", "Village"];
         let mut g = Game::new(&piles);
@@ -626,8 +627,75 @@ mod tests {
         println!("Throne Room on Throne Room on Militia with Moat: {attack:?}");
         println!("Library with every card set aside: {:?}", lib.max);
         for m in [attack, lib.max] {
+            assert!(m.stack > 0 && m.pinned > 0 && m.records > 0, "measured: {m:?}");
             assert!(m.stack <= stack && m.pending <= pending && m.pinned <= pinned, "{m:?}");
         }
+    }
+
+    /// The deepest chain of plays the base set allows (the first review of pull request 17
+    /// built it): a Throne Room plays a Vassal, which turns up a Throne Room and plays it, and so
+    /// on through ten of each, the last Vassal turning up `leaf`; an Attack leaf is answered by
+    /// Moat. Every card player is one level and the leaf's own play the deepest kind, so for each
+    /// of the four Attacks the measured stack equals the bound setup derived; for any other leaf
+    /// it stays within it. The pending and pinned measurements stay within their bounds.
+    #[test]
+    fn the_deepest_chain_reaches_the_stack_bound() {
+        use crate::selfcheck::kit::{card, Choice, Game, P0 as ME, P1 as THEM};
+        let fillers = ["Market", "Village", "Festival", "Laboratory", "Smithy", "Cellar", "Chapel"];
+        let attacks = [id::MILITIA, id::WITCH, id::BANDIT, id::BUREAUCRAT];
+        let actions = crate::selfcheck::KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"));
+        let leaves = actions.filter(|&c| info(c).types.has(Types::ACTION) && c != id::THRONE_ROOM && c != id::VASSAL);
+        let mut lines = Vec::new();
+        for leaf in leaves {
+            let mut piles = vec!["Throne Room", "Vassal", "Moat"];
+            if leaf != id::MOAT {
+                piles.push(leaf.name());
+            }
+            for f in fillers.into_iter().filter(|&f| f != leaf.name()) {
+                if piles.len() < 10 {
+                    piles.push(f);
+                }
+            }
+            let mut g = Game::new(&piles);
+            let (stack, pending, pinned) = g.bounds(&piles);
+            let hand: Vec<CardId> = [id::THRONE_ROOM].into_iter().chain([id::VASSAL; 10]).collect();
+            let top: Vec<CardId> = [id::THRONE_ROOM; 9].into_iter().chain([leaf]).collect();
+            g.arrange(ME, &hand, &top, &[id::COPPER; 6], &[]);
+            g.arrange(THEM, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[id::COPPER; 3], &[]);
+            g.action_phase();
+            g.play(id::THRONE_ROOM);
+            let back = |g: &Game| matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == ME);
+            for _ in 0..1000 {
+                if back(&g) {
+                    break;
+                }
+                let legal = g.legal();
+                let first = legal.iter().copied().find(|&c| c != Choice::Stop).unwrap_or(Choice::Stop);
+                let vassal = card(id::VASSAL);
+                let throne_room_picks = g.asks().map(|a| a.1) == Some(Asker::Card(id::THRONE_ROOM));
+                g.step(if throne_room_picks && legal.contains(&vassal) { vassal } else { first });
+            }
+            assert!(back(&g), "{}: the chain ended at a phase decision of its player", leaf.name());
+            let m = g.max;
+            lines.push(format!(
+                "{:12} stack {}/{stack} pinned {}/{pinned} pending {}/{pending}",
+                leaf.name(),
+                m.stack,
+                m.pinned,
+                m.pending
+            ));
+            assert!(m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{}: {m:?}", leaf.name());
+            if attacks.contains(&leaf) {
+                assert_eq!(
+                    m.stack,
+                    stack,
+                    "{}: the Attack answered at the bottom of the chain reaches the bound",
+                    leaf.name()
+                );
+            }
+        }
+        println!("{}", lines.join("\n"));
+        assert_eq!(lines.len(), 23, "every Action of the base set but the two card players");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

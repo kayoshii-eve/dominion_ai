@@ -691,9 +691,33 @@ mod tests {
             let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400 });
             println!("{r}");
             assert_eq!(r.failures(), 0, "{r}");
-            assert!(r.maxima.stack <= r.maxima.stack_bound, "{r}");
+            let m = r.maxima;
+            assert!(m.stack > 0 && m.records > 0 && m.pinned > 0 && m.deck > 0, "the maxima are measured: {r}");
+            assert!(m.stack <= m.stack_bound, "{r}");
             assert!(r.games > r.capped, "{r}");
         }
+    }
+
+    /// `run` checks the state setup left before the first step: with a check that fails on any
+    /// state, every game fails before its first step.
+    #[test]
+    fn run_checks_the_first_state_before_any_step() {
+        fn fails(_: &State, _: &Counts, _: Bounds) -> Found {
+            Some((Failure::Invariant, "planted failure".to_string()))
+        }
+        let r = run_with(
+            &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 },
+            Checks { step: fails, ..CHECKS },
+        );
+        assert_eq!((r.steps, r.invariant_failures), (0, 3), "{r}");
+    }
+
+    /// A game still going at the turn cap is stopped and counted as capped, not as a failure.
+    #[test]
+    fn run_counts_the_games_stopped_at_the_turn_cap() {
+        let r = run(&Config { games: 4, seed: 5, agent: Agent::Greedy, turn_cap: 2 });
+        assert_eq!((r.capped, r.failures()), (4, 0), "{r}");
+        assert!(r.turns <= 4 * 3, "{r}");
     }
 
     #[test]
