@@ -1,35 +1,179 @@
 //! What one player may know, and building a full state back from it.
 //!
 //! Knowledge is tracked in the zones as seen marks, by the one function that moves cards
-//! (`Zones::mv`). An observation is its own type (F5): no engine function accepts it in place of
-//! a `State`, and the only way back to a `State` is `determinize`.
+//! (`Zones::apply`). An observation is its own type (F5): no engine function accepts it in place
+//! of a `State`, and the only way back to a `State` is `determinize`.
+//!
+//! What the viewer knows (design document, "観測、サンプリング、ログ（観測の単位）", the table):
+//! - Public zones in full: the Supply (Dominion2nd p.3), the trash, every card in play, the
+//!   face-up set-aside groups and records, the Tavern mats, the cards a possessed turn set aside,
+//!   and the top of each discard pile (Dominion2nd p.8, p.9). So are the turn, its counters,
+//!   tokens, States, the pending effects, the extra turns queued, the landscapes, the Boon and Hex
+//!   piles, and the result: every event that changes them is public.
+//! - Every size. Dominion2nd p.9 lets a player count the own deck only, but
+//!   each size follows from public counts of the moves, so a player who remembers knows it.
+//!   Assumption (Q-0012).
+//! - The viewer's own hand, discard pile and deck contents in full: each card the viewer owns
+//!   arrived where the viewer saw it, or as a multiset the viewer already knew (a shuffle, a whole
+//!   deck put into the discard pile). An assumption of perfect recall (Q-0012).
+//! - Of every deck, the positions the viewer has seen, and for each position who has seen it:
+//!   that a player looked is public, what they saw is not. A position fixed by a shuffle and seen
+//!   by nobody is unknown to both players; for the viewer's own deck the multiset of such
+//!   positions is known (`own_unseen`).
+//! - Of the other player's hand and discard pile, the cards the seen marks prove, which are a
+//!   lower bound of what the viewer can prove (`Zones`), and how many more there are.
+//! - In a turn the viewer controls (Possession), the possessed player's hand: the possessor sees
+//!   that player's cards for the whole turn (Dominion-Alchemy-Rules p.5).
+//! - The paused position: the decision (actor, subject, kind) for both players, an assumption
+//!   (Q-0012), and the legal choices for its actor only. The frame stack is copied as it is: no frame that a game on this engine reaches holds a card hidden from the
+//!   other player at that player's decision (design document F6). Library's `Skip` would: it is
+//!   refused at setup, and the two-world test fails the day it is reachable and leaks.
 
-use crate::chance::Chance;
-use crate::ids::{CardId, Player};
+use crate::chance::{Chance, DrawEvent, DrawKind};
+use crate::decision::{Decision, GameResult, Legal};
+use crate::ids::{CardId, Player, Slot};
 use crate::state::State;
-use crate::zones::Counts;
+use crate::turn::{Phase, TurnKind};
+use crate::zones::{Cell, Counts, Deck, Loc};
+
+/// The kind a masked deck position shows when the viewer has not seen it. The position keeps
+/// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
+const HIDDEN: Slot = Slot::FIRST;
 
 /// One player's view. `Copy`, fixed size, no heap.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Observation {
-    pub(crate) viewer: Player,
-    /// The state with the other player's hidden cards removed: their hand, discard pile and
-    /// unseen deck positions keep only sizes, seen marks, and the public top of the discard
-    /// pile; the other player's `selected` marks are cleared. Private so that it cannot be
-    /// handed to `step`.
+    viewer: Player,
+    /// The state with what the viewer may not know taken out. The other player's hand and
+    /// discard pile hold only the cards the marks prove, and their selection is cleared (unless
+    /// the viewer controls their turn); every deck position the viewer has not seen shows
+    /// `HIDDEN` with its seen bits; the other player's deck has no pool. Private, so that it
+    /// cannot be handed to `step`.
     masked: State,
-    /// The other player's cards whose place among hand, discard pile and unseen deck positions
-    /// the viewer cannot tell apart.
-    pub(crate) unknown: Counts,
+    /// The other player's cards whose place among their hand, discard pile and deck positions
+    /// the viewer cannot tell apart: the hand and discard pile less the marks, the deck positions
+    /// the viewer has not seen, and the unknown part of their deck.
+    unknown: Counts,
+    /// How many of `unknown` sit in the other player's hand and discard pile.
+    hidden_hand: u16,
+    hidden_discard: u16,
+    /// The kinds of the viewer's own deck positions that the viewer has not seen.
+    own_unseen: Counts,
+}
+
+/// A zone, as an observation names it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Zone {
+    Hand(Player),
+    Deck(Player),
+    Discard(Player),
+    InPlay(Player),
+    Tavern(Player),
+    /// The face-up set-aside group of the effect now resolving.
+    Aside(Player),
+    Supply,
+    Trash,
+}
+
+/// One deck position as the viewer knows it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Position {
+    Known(CardId),
+    Unknown,
+}
+
+/// Whether `viewer` makes `owner`'s decisions in this turn, and so sees `owner`'s cards.
+fn controls(s: &State, viewer: Player, owner: Player) -> bool {
+    s.turn.kind == TurnKind::Possessed && s.turn.player == owner && s.turn.controller == viewer
+}
+
+fn plus(c: Counts, k: Slot) -> Counts {
+    c.with(k, c.get(k) + 1)
+}
+
+/// `a` less `b`, kind by kind, never below zero.
+fn minus(a: Counts, b: &Counts) -> Counts {
+    let mut out = a;
+    for (k, n) in a.iter() {
+        out = out.with(k, n.saturating_sub(b.get(k)));
+    }
+    out
+}
+
+fn sum(a: Counts, b: &Counts) -> Counts {
+    let mut out = a;
+    for (k, n) in b.iter() {
+        out = out.with(k, out.get(k) + n);
+    }
+    out
+}
+
+/// Replaces the kind of every position `viewer` has not seen with `HIDDEN` and returns the
+/// kinds replaced.
+fn hide_unseen(deck: &mut Deck, viewer: Player) -> Counts {
+    let mut kinds = Counts::default();
+    for cell in &mut deck.cells[..deck.len as usize] {
+        if let Some((k, seen)) = cell.card().filter(|(_, seen)| !seen.by(viewer)) {
+            kinds = plus(kinds, k);
+            *cell = Cell::known(HIDDEN, seen);
+        }
+    }
+    kinds
 }
 
 impl State {
-    /// The observation of `viewer`, defined at `viewer`'s own decision: a frame may hold a card
-    /// only its owner has seen while the owner decides (Library's skip, design document F6).
-    /// During a possessed turn the possessor sees what the turn's moves show the possessed
-    /// player (Dominion-Alchemy-Rules p.5); what else, such as earlier private looks, is Q-0010.
+    /// The observation of `viewer`: everything `viewer` may know and nothing else (module
+    /// documentation). Defined at every decision; at the other player's decision the frame stack
+    /// is as public as the frames the engine reaches (F6).
     pub fn observe(&self, viewer: Player) -> Observation {
-        todo!()
+        let other = viewer.other();
+        let mut masked = *self;
+        let own_unseen = hide_unseen(&mut masked.zones.own[viewer.index()].deck, viewer);
+        let sees_hand = controls(self, viewer, other);
+        let o = &mut masked.zones.own[other.index()];
+        let mut unknown = hide_unseen(&mut o.deck, viewer);
+        unknown = sum(unknown, &o.deck.pool);
+        o.deck.pool = Counts::default();
+        let discard = minus(o.discard, &o.discard_seen);
+        unknown = sum(unknown, &discard);
+        o.discard = o.discard_seen;
+        let mut hidden_hand = 0;
+        if !sees_hand {
+            let hand = minus(o.hand, &o.hand_seen);
+            hidden_hand = hand.total();
+            unknown = sum(unknown, &hand);
+            o.hand = o.hand_seen;
+            o.selected = Counts::default();
+        }
+        Observation { viewer, masked, unknown, hidden_hand, hidden_discard: discard.total(), own_unseen }
+    }
+}
+
+/// Deals cards out of a multiset through `Chance`, one at a time, each card left equally likely.
+struct Dealer<'a> {
+    chance: &'a mut dyn Chance,
+}
+
+impl Dealer<'_> {
+    /// One card of `left` for `player`, taken out of `left`. `left` is not empty: `determinize`
+    /// asks exactly as many cards as the multiset holds.
+    fn one(&mut self, s: &State, player: Player, left: &mut Counts) -> Slot {
+        let ev = DrawEvent { player, kind: DrawKind::Deck, kinds: &s.kinds, pool: left };
+        let pick = self.chance.card(&ev).0;
+        let k = if left.get(pick) > 0 { pick } else { left.iter().next().expect("a card left to deal").0 };
+        *left = left.with(k, left.get(k) - 1);
+        k
+    }
+
+    /// Gives each position of `player`'s deck that `viewer` has not seen a card of `left`.
+    fn positions(&mut self, s: &mut State, player: Player, viewer: Player, left: &mut Counts) {
+        for ix in 0..s.zones.own[player.index()].deck.len as usize {
+            let cell = s.zones.own[player.index()].deck.cells[ix];
+            if let Some((_, seen)) = cell.card().filter(|(_, seen)| !seen.by(viewer)) {
+                let k = self.one(s, player, left);
+                s.zones.own[player.index()].deck.cells[ix] = Cell::known(k, seen);
+            }
+        }
     }
 }
 
@@ -38,28 +182,613 @@ impl Observation {
         self.viewer
     }
 
-    /// One complete state that agrees with this observation: the `unknown` cards dealt by
-    /// `chance` into the other player's unseen hand slots, unseen discard slots and unseen deck
-    /// positions, the rest left in their deck pool. The result holds no generator.
+    /// One complete state that agrees with this observation, which the caller steps with its own
+    /// `Chance`. The result holds no generator and none of the real game's hidden cards.
+    ///
+    /// Uniform in this sense: the other player's `unknown` cards, taken as distinct cards, are
+    /// dealt in a uniformly random order into the hidden places of their hand, their discard
+    /// pile, the deck positions the viewer has not seen, and the unknown part of their deck; and
+    /// the viewer's own unseen positions get a uniformly random order of `own_unseen`. Every
+    /// deal consistent with the sizes, the marks and the seen positions is equally likely. The
+    /// sample ignores everything a real posterior would weigh: the other player's past choices,
+    /// and how likely each deal made the public chance outcomes (which card `Chance` showed on top
+    /// of a discard pile).
     pub fn determinize(&self, chance: &mut dyn Chance) -> State {
-        todo!()
+        let (v, o) = (self.viewer, self.viewer.other());
+        let mut s = self.masked;
+        let mut deal = Dealer { chance };
+        let mut left = self.own_unseen;
+        deal.positions(&mut s, v, v, &mut left);
+        let mut left = self.unknown;
+        for _ in 0..self.hidden_hand {
+            let k = deal.one(&s, o, &mut left);
+            s.zones.own[o.index()].hand = plus(s.zones.own[o.index()].hand, k);
+        }
+        for _ in 0..self.hidden_discard {
+            let k = deal.one(&s, o, &mut left);
+            s.zones.own[o.index()].discard = plus(s.zones.own[o.index()].discard, k);
+        }
+        deal.positions(&mut s, o, v, &mut left);
+        s.zones.own[o.index()].deck.pool = left;
+        s
     }
 
-    /// The legal choices of the pending decision, when the viewer is the one deciding. The
-    /// frames are public (a frame never holds a hidden card), so this needs no hidden data.
-    pub fn legal(&self) -> Option<crate::decision::Legal> {
-        todo!()
+    /// The decision in progress: who decides, for whom, and its kind. `None` when the game is
+    /// over.
+    pub fn decision(&self) -> Option<Decision> {
+        self.masked.decision()
     }
 
-    /// Fixed-length features for a policy network. Counts per kind are laid out by `CardId`, so
-    /// a feature means the same card in every game.
-    pub fn encode(&self, out: &mut [f32]) {
-        todo!()
+    /// The legal choices, when the viewer is the one deciding.
+    pub fn legal(&self) -> Option<Legal> {
+        self.decision().filter(|d| d.actor == self.viewer).map(|_| self.masked.legal())
     }
 
-    pub fn kind_count(&self, card: CardId) -> u8 {
-        todo!()
+    pub fn result(&self) -> Option<GameResult> {
+        self.masked.result
     }
 
-    pub const FEATURES: usize = 0;
+    pub fn phase(&self) -> Phase {
+        self.masked.turn.phase
+    }
+
+    /// Who takes the turn in progress.
+    pub fn turn_player(&self) -> Player {
+        self.masked.turn.player
+    }
+
+    pub fn turn_number(&self) -> u16 {
+        self.masked.turn.number
+    }
+
+    /// Cards in `zone`. Every size is in the observation.
+    pub fn size(&self, zone: Zone) -> u16 {
+        let other = self.viewer.other();
+        match zone {
+            Zone::Hand(p) if p == other => self.masked.zones.size(Loc::Hand(p)) + self.hidden_hand,
+            Zone::Discard(p) if p == other => self.masked.zones.size(Loc::Discard(p)) + self.hidden_discard,
+            _ => self.masked.zones.size(self.loc(zone)),
+        }
+    }
+
+    /// Cards of `card` in `zone` that the viewer knows are there: all of them in the viewer's
+    /// own zones and in the public ones; the ones the marks prove in the other player's hand and
+    /// discard pile; the positions the viewer has seen in the other player's deck. 0 for a card
+    /// not in this game.
+    pub fn known(&self, zone: Zone, card: CardId) -> u8 {
+        let Some(k) = self.masked.slot_of(card) else { return 0 };
+        match zone {
+            Zone::Deck(p) => {
+                let deck = &self.masked.zones.own[p.index()].deck;
+                let seen = deck.cells[..deck.len as usize]
+                    .iter()
+                    .filter(|c| matches!(c.card(), Some((kind, seen)) if kind == k && seen.by(self.viewer)))
+                    .count() as u8;
+                let unseen = if p == self.viewer { deck.pool.get(k) + self.own_unseen.get(k) } else { 0 };
+                seen + unseen
+            }
+            _ => self.masked.zones.count(self.loc(zone), k),
+        }
+    }
+
+    pub fn discard_top(&self, p: Player) -> Option<CardId> {
+        self.masked.zones.own[p.index()].discard_top.map(|k| self.masked.id(k))
+    }
+
+    /// Position `i` from the top of `p`'s deck (0 is the top); `None` past its end.
+    pub fn deck_position(&self, p: Player, i: u16) -> Option<Position> {
+        let deck = &self.masked.zones.own[p.index()].deck;
+        let ix = (deck.len as usize).checked_sub(i as usize + 1)?;
+        Some(match deck.cells[ix].card() {
+            Some((k, seen)) if seen.by(self.viewer) => Position::Known(self.masked.id(k)),
+            _ => Position::Unknown,
+        })
+    }
+
+    /// The other player's cards of `card` whose place among their hand, discard pile and deck
+    /// the viewer cannot tell.
+    pub fn unknown(&self, card: CardId) -> u8 {
+        self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
+    }
+
+    /// The public part of the game for in-crate readers (the turn, tokens, pending effects,
+    /// landscapes). Its hidden zones hold only what the viewer knows; read those through
+    /// `size`, `known`, `deck_position` and `unknown`.
+    pub(crate) fn public(&self) -> &State {
+        &self.masked
+    }
+
+    fn loc(&self, zone: Zone) -> Loc {
+        match zone {
+            Zone::Hand(p) => Loc::Hand(p),
+            Zone::Deck(p) => Loc::Deck(p),
+            Zone::Discard(p) => Loc::Discard(p),
+            Zone::InPlay(p) => Loc::InPlay(p),
+            Zone::Tavern(p) => Loc::Tavern(p),
+            Zone::Aside(p) => Loc::Aside(p),
+            Zone::Supply => Loc::Supply,
+            Zone::Trash => Loc::Trash,
+        }
+    }
+}
+
+/// The observation is not a state: no function that steps a game takes one.
+///
+/// ```
+/// use dominion_engine::{Choice, Kingdom, Player, Rng, Rules};
+/// let mut rng = Rng::new(1);
+/// let mut s = Kingdom::from_names(&[], &[]).unwrap().start(Rules::default(), &mut rng).unwrap();
+/// let _view = s.observe(Player::P0);
+/// s.step(Choice::Stop, &mut rng).unwrap();
+/// ```
+///
+/// ```compile_fail
+/// use dominion_engine::{Choice, Kingdom, Player, Rng, Rules};
+/// let mut rng = Rng::new(1);
+/// let s = Kingdom::from_names(&[], &[]).unwrap().start(Rules::default(), &mut rng).unwrap();
+/// let mut view = s.observe(Player::P0);
+/// view.step(Choice::Stop, &mut rng).unwrap();
+/// ```
+#[cfg(doc)]
+pub struct NotAState;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::ids::id;
+    use crate::selfcheck::Capped;
+    use crate::setup::Kingdom;
+    use crate::state::{HostSet, Rules};
+    use crate::turn::Outcome;
+    use crate::zones::Move;
+
+    const P0: Player = Player::P0;
+    const P1: Player = Player::P1;
+
+    /// A game of the base piles, Village and Smithy at P0's first decision, with `auto_single`
+    /// off so that every phase asks.
+    fn game(seed: u64) -> (State, Capped) {
+        let mut rng = Capped::test(seed);
+        let k = Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
+        let s = k.start(Rules { auto_single: false }, &mut rng).expect("setup");
+        (s, rng)
+    }
+
+    fn mv(s: &mut State, rng: &mut Capped, owner: Player, m: Move) -> Outcome {
+        let kinds = s.kinds;
+        s.zones.apply(&kinds, owner, owner, m, rng)
+    }
+
+    fn slot(s: &State, c: CardId) -> Slot {
+        s.slot_of(c).expect("in the game")
+    }
+
+    fn all_cards(s: &State) -> Vec<CardId> {
+        s.kinds.slots().map(|k| s.id(k)).collect()
+    }
+
+    /// A state the same to every player but `p`: one card of `p`'s hand traded with a card of
+    /// another kind from the unknown part of `p`'s deck. `None` when no such trade exists.
+    fn traded(s: &State, p: Player) -> Option<State> {
+        let mut t = *s;
+        let o = &mut t.zones.own[p.index()];
+        let (give, _) = o.hand.iter().find(|&(k, n)| n > o.hand_seen.get(k))?;
+        let (take, _) = o.deck.pool.iter().find(|&(k, _)| k != give)?;
+        o.hand = plus(o.hand.with(give, o.hand.get(give) - 1), take);
+        o.deck.pool = plus(o.deck.pool.with(take, o.deck.pool.get(take) - 1), give);
+        Some(t)
+    }
+
+    #[test]
+    fn the_viewer_s_own_hand_in_full() {
+        let (s, _) = game(1);
+        let view = s.observe(P0);
+        for c in all_cards(&s) {
+            assert_eq!(view.known(Zone::Hand(P0), c), s.count(Loc::Hand(P0), slot(&s, c)), "{}", c.name());
+        }
+        assert_eq!(view.size(Zone::Hand(P0)), 5);
+    }
+
+    /// Dominion2nd p.9: a player may count the own deck; the contents follow from what the player
+    /// saw move (perfect recall). A position the owner looked at is known.
+    #[test]
+    fn the_viewer_s_own_deck_its_size_contents_and_the_positions_it_has_seen() {
+        let (mut s, mut rng) = game(2);
+        mv(&mut s, &mut rng, P0, Move::Look(2));
+        let view = s.observe(P0);
+        assert_eq!(view.size(Zone::Deck(P0)), 5);
+        for c in all_cards(&s) {
+            assert_eq!(view.known(Zone::Deck(P0), c), s.count(Loc::Deck(P0), slot(&s, c)), "{}", c.name());
+        }
+        for i in 0..2u8 {
+            let top = s.known_top(P0, i).map(|k| s.id(k)).expect("looked at");
+            assert_eq!(view.deck_position(P0, i as u16), Some(Position::Known(top)));
+            assert_eq!(
+                s.observe(P1).deck_position(P0, i as u16),
+                Some(Position::Unknown),
+                "the other player did not look"
+            );
+        }
+        assert_eq!(view.deck_position(P0, 2), Some(Position::Unknown));
+        assert_eq!(view.deck_position(P0, 5), None);
+    }
+
+    #[test]
+    fn the_viewer_s_own_discard_pile_in_full_and_the_other_s_size() {
+        let (mut s, mut rng) = game(3);
+        for p in [P0, P1] {
+            mv(&mut s, &mut rng, p, Move::Cleanup(HostSet::EMPTY));
+        }
+        let view = s.observe(P0);
+        for c in all_cards(&s) {
+            assert_eq!(view.known(Zone::Discard(P0), c), s.count(Loc::Discard(P0), slot(&s, c)), "{}", c.name());
+        }
+        for p in [P0, P1] {
+            for (zone, at) in
+                [(Zone::Hand(p), Loc::Hand(p)), (Zone::Deck(p), Loc::Deck(p)), (Zone::Discard(p), Loc::Discard(p))]
+            {
+                assert_eq!(view.size(zone), s.size(at), "{zone:?}");
+            }
+        }
+    }
+
+    /// Dominion2nd p.9: every pile's uppermost discarded card is public.
+    #[test]
+    fn the_top_of_each_discard_pile() {
+        let (mut s, mut rng) = game(4);
+        for p in [P0, P1] {
+            mv(&mut s, &mut rng, p, Move::Cleanup(HostSet::EMPTY));
+        }
+        for viewer in [P0, P1] {
+            let view = s.observe(viewer);
+            for p in [P0, P1] {
+                let top = s.zones.own[p.index()].discard_top.map(|k| s.id(k));
+                assert!(top.is_some());
+                assert_eq!(view.discard_top(p), top);
+            }
+        }
+    }
+
+    /// Dominion2nd p.8: a revealed card is seen by every player. What the marks prove of the other
+    /// player's hand and discard pile is in the observation.
+    #[test]
+    fn the_cards_the_marks_prove_in_the_other_player_s_hand_and_discard_pile() {
+        let (mut s, mut rng) = game(5);
+        mv(&mut s, &mut rng, P1, Move::RevealHand);
+        let view = s.observe(P0);
+        for c in all_cards(&s) {
+            assert_eq!(view.known(Zone::Hand(P1), c), s.count(Loc::Hand(P1), slot(&s, c)), "{}", c.name());
+            assert_eq!(view.unknown(c), s.count(Loc::Deck(P1), slot(&s, c)), "{}: only the deck is unknown", c.name());
+        }
+        let estate = slot(&s, id::ESTATE);
+        mv(&mut s, &mut rng, P1, Move::Gain(estate, crate::turn::GainTo::Discard));
+        assert_eq!(s.observe(P0).known(Zone::Discard(P1), id::ESTATE), 1, "a public gain to the pile");
+    }
+
+    /// A position the other player revealed and left in place is known to the viewer; one the
+    /// other player only looked at is not, though the viewer knows it was looked at.
+    #[test]
+    fn the_positions_of_the_other_player_s_deck_the_viewer_has_seen() {
+        let (mut s, mut rng) = game(6);
+        mv(&mut s, &mut rng, P1, Move::RevealInPlace(1));
+        mv(&mut s, &mut rng, P1, Move::Look(3));
+        let view = s.observe(P0);
+        let top = s.known_top(P1, 0).map(|k| s.id(k)).expect("revealed");
+        assert_eq!(view.deck_position(P1, 0), Some(Position::Known(top)));
+        assert_eq!(view.known(Zone::Deck(P1), top), 1, "only the revealed position");
+        for i in 1..3 {
+            assert_eq!(view.deck_position(P1, i), Some(Position::Unknown));
+            let cell = view.masked.zones.own[P1.index()].deck.cells[s.size(Loc::Deck(P1)) as usize - 1 - i as usize];
+            assert!(cell.card().is_some_and(|(_, seen)| seen.by(P1) && !seen.by(P0)), "who looked is public");
+        }
+    }
+
+    /// Dominion2nd p.9: the Supply, the trash, the cards in play and the cards set aside face up
+    /// are public.
+    #[test]
+    fn the_public_zones_in_full() {
+        let (mut s, mut rng) = game(7);
+        let hand: Vec<Slot> = s.kinds.slots().filter(|&k| s.count(Loc::Hand(P1), k) > 0).collect();
+        mv(&mut s, &mut rng, P1, Move::Trash(hand[0], Loc::Hand(P1)));
+        if let Some(&k) = hand.get(1) {
+            mv(&mut s, &mut rng, P1, Move::SetAside(k));
+        }
+        let kinds = s.kinds;
+        let first = s.kinds.slots().find(|&k| s.count(Loc::Hand(P1), k) > 0).expect("a card left");
+        s.zones.enter_play(&kinds, P1, first, Loc::Hand(P1), HostSet::EMPTY, &mut rng).expect("room in play");
+        let view = s.observe(P0);
+        for c in all_cards(&s) {
+            let k = slot(&s, c);
+            for (zone, at) in [
+                (Zone::Supply, Loc::Supply),
+                (Zone::Trash, Loc::Trash),
+                (Zone::InPlay(P1), Loc::InPlay(P1)),
+                (Zone::Aside(P1), Loc::Aside(P1)),
+                (Zone::Tavern(P1), Loc::Tavern(P1)),
+            ] {
+                assert_eq!(view.known(zone, c), s.count(at, k), "{zone:?} {}", c.name());
+            }
+        }
+        assert_eq!(view.size(Zone::Trash), 1);
+        assert_eq!(view.size(Zone::InPlay(P1)), 1);
+    }
+
+    /// The turn, its phase and counters, tokens, the extra turns queued, the pending effects,
+    /// the landscapes, the Boon and Hex piles and the rules are public.
+    #[test]
+    fn the_turn_its_counters_tokens_and_the_extra_turns_queued() {
+        let (mut s, _) = game(8);
+        s.turn.coins = 3;
+        s.turn.buys = 2;
+        s.tokens[P1.index()].vp = 4;
+        s.extra.queue.push(crate::turn::ExtraTurn { player: P1, kind: TurnKind::Outpost, count: 1 });
+        let view = s.observe(P0);
+        let public = view.public();
+        assert_eq!(
+            (public.turn, public.extra, public.tokens, public.pending, public.landscapes, public.fate, public.rules),
+            (s.turn, s.extra, s.tokens, s.pending, s.landscapes, s.fate, s.rules)
+        );
+        assert_eq!((view.phase(), view.turn_player(), view.turn_number()), (s.turn.phase, P0, 1));
+    }
+
+    /// Both players see who decides and the kind of decision; only its actor sees the legal
+    /// choices, and they are the real ones.
+    #[test]
+    fn the_decision_for_both_and_its_legal_choices_for_its_actor() {
+        let (s, _) = game(9);
+        let d = s.decision().expect("P0 decides");
+        assert_eq!(d.actor, P0);
+        for viewer in [P0, P1] {
+            assert_eq!(s.observe(viewer).decision(), Some(d));
+        }
+        assert_eq!(s.observe(P0).legal(), Some(s.legal()));
+        assert_eq!(s.observe(P1).legal(), None);
+    }
+
+    #[test]
+    fn the_result_once_the_game_is_over() {
+        let (mut s, _) = game(10);
+        let r = crate::turn::score(&s);
+        s.result = Some(r);
+        assert_eq!(s.observe(P1).result(), Some(r));
+        assert_eq!(s.observe(P1).decision(), None);
+    }
+
+    /// Dominion-Alchemy-Rules p.5: during a possessed turn the possessor is shown everything of
+    /// the possessed player, hand included.
+    #[test]
+    fn the_possessor_sees_the_possessed_player_s_hand() {
+        let (mut s, _) = game(11);
+        s.turn.player = P1;
+        s.turn.controller = P0;
+        s.turn.kind = TurnKind::Possessed;
+        let view = s.observe(P0);
+        for c in all_cards(&s) {
+            assert_eq!(view.known(Zone::Hand(P1), c), s.count(Loc::Hand(P1), slot(&s, c)), "{}", c.name());
+        }
+        assert_eq!(view.hidden_hand, 0);
+        s.turn.kind = TurnKind::Normal;
+        s.turn.controller = P1;
+        assert_eq!(s.observe(P0).hidden_hand, 5, "not in an ordinary turn");
+    }
+
+    /// A position a shuffle fixed is seen by nobody: unknown to the other player and to its owner,
+    /// whose observation still counts its card in the deck's contents. Two games that differ only
+    /// in which cards the shuffle fixed there observe the same, for both players.
+    #[test]
+    fn a_position_a_shuffle_fixed_is_unknown_to_both_players() {
+        let (mut s, mut rng) = game(12);
+        for p in [P0, P1] {
+            mv(&mut s, &mut rng, p, Move::Cleanup(HostSet::EMPTY));
+            for _ in 0..3 {
+                mv(&mut s, &mut rng, p, Move::Draw);
+            }
+        }
+        let fixed_by = |seed: u64| {
+            let mut t = s;
+            let mut r = Capped::test(seed);
+            for p in [P0, P1] {
+                mv(&mut t, &mut r, p, Move::Shuffle);
+            }
+            t
+        };
+        let a = fixed_by(100);
+        let b = (101..200)
+            .map(fixed_by)
+            .find(|b| b.zones.own != a.zones.own)
+            .expect("another order of the fixed positions");
+        for p in [P0, P1] {
+            for viewer in [P0, P1] {
+                let view = a.observe(viewer);
+                for i in 0..2 {
+                    assert_eq!(
+                        view.deck_position(p, i),
+                        Some(Position::Unknown),
+                        "P{} position {i} to P{}",
+                        p.index(),
+                        viewer.index()
+                    );
+                }
+            }
+        }
+        for viewer in [P0, P1] {
+            assert_eq!(a.observe(viewer), b.observe(viewer), "P{}", viewer.index());
+            for c in all_cards(&a) {
+                assert_eq!(a.observe(viewer).known(Zone::Deck(viewer), c), a.count(Loc::Deck(viewer), slot(&a, c)));
+            }
+        }
+    }
+
+    /// Two states the viewer cannot tell apart observe the same; once the other player shows the
+    /// hand, or plays a card, the observations differ.
+    #[test]
+    fn the_observation_changes_when_the_viewer_learns_something() {
+        let mut found = 0;
+        for seed in 0..40 {
+            let (s, mut rng) = game(20 + seed);
+            let Some(t) = traded(&s, P1) else { continue };
+            found += 1;
+            assert_eq!(s.observe(P0), t.observe(P0), "seed {seed}: a hidden trade");
+            assert_ne!(s.observe(P1), t.observe(P1), "seed {seed}: the owner knows the hand");
+            let (mut s2, mut t2) = (s, t);
+            mv(&mut s2, &mut rng.clone(), P1, Move::RevealHand);
+            mv(&mut t2, &mut rng.clone(), P1, Move::RevealHand);
+            assert_ne!(s2.observe(P0), t2.observe(P0), "seed {seed}: a revealed hand");
+            let differ =
+                s.kinds.slots().find(|&k| s.count(Loc::Hand(P1), k) != t.count(Loc::Hand(P1), k)).expect("a trade");
+            let (mut s3, mut t3) = (s, t);
+            let (in_s, in_t) = (s.count(Loc::Hand(P1), differ) > 0, t.count(Loc::Hand(P1), differ) > 0);
+            let kinds = s.kinds;
+            let other = |x: &State| x.kinds.slots().find(|&k| x.count(Loc::Hand(P1), k) > 0).expect("a card");
+            let (ks, kt) = (if in_s { differ } else { other(&s) }, if in_t { differ } else { other(&t) });
+            if ks != kt {
+                s3.zones.enter_play(&kinds, P1, ks, Loc::Hand(P1), HostSet::EMPTY, &mut rng).expect("room");
+                t3.zones.enter_play(&kinds, P1, kt, Loc::Hand(P1), HostSet::EMPTY, &mut rng).expect("room");
+                assert_ne!(s3.observe(P0), t3.observe(P0), "seed {seed}: different cards played");
+            }
+        }
+        assert!(found >= 20, "{found} states with a hidden trade");
+    }
+
+    /// The multiset permutations of `c`, as sequences of slots.
+    fn arrangements(c: Counts) -> Vec<Vec<Slot>> {
+        if c.total() == 0 {
+            return vec![Vec::new()];
+        }
+        let mut out = Vec::new();
+        for (k, _) in c.iter() {
+            for mut rest in arrangements(c.with(k, c.get(k) - 1)) {
+                rest.insert(0, k);
+                out.push(rest);
+            }
+        }
+        out
+    }
+
+    /// One deal of the hidden places, as `determinize` fills them: the other player's hand, their
+    /// discard pile, their unseen deck positions from the top down, their deck's pool, and the
+    /// viewer's own unseen positions from the top down.
+    type Deal = (Counts, Counts, Vec<Slot>, Counts, Vec<Slot>);
+
+    fn deal_of(s: &State, view: &Observation) -> Deal {
+        let (v, o) = (view.viewer, view.viewer.other());
+        let unseen = |p: Player| -> Vec<Slot> {
+            let d = &s.zones.own[p.index()].deck;
+            d.cells[..d.len as usize]
+                .iter()
+                .rev()
+                .filter_map(|c| c.card().filter(|(_, seen)| !seen.by(v)).map(|(k, _)| k))
+                .collect()
+        };
+        let own = &s.zones.own[o.index()];
+        (own.hand, own.discard, unseen(o), own.deck.pool, unseen(v))
+    }
+
+    /// The deals an observation allows, each with its probability when the hidden cards, taken
+    /// as distinct, are dealt in a uniformly random order: every arrangement of the multiset
+    /// counted once, since each stands for the same number of orders of the distinct cards.
+    fn allowed(view: &Observation) -> BTreeMap<String, f64> {
+        let o = view.viewer.other();
+        let masked = &view.masked.zones.own[o.index()];
+        let positions = |p: Player| {
+            let d = &view.masked.zones.own[p.index()].deck;
+            d.cells[..d.len as usize].iter().filter(|c| c.card().is_some_and(|(_, seen)| !seen.by(view.viewer))).count()
+        };
+        let (h, d, f) = (view.hidden_hand as usize, view.hidden_discard as usize, positions(o));
+        let others = arrangements(view.unknown);
+        let owns = arrangements(view.own_unseen);
+        assert_eq!(owns[0].len(), positions(view.viewer));
+        let total = (others.len() * owns.len()) as f64;
+        let mut out = BTreeMap::new();
+        for seq in &others {
+            let add = |base: Counts, part: &[Slot]| part.iter().fold(base, |c, &k| plus(c, k));
+            let deal_head =
+                (add(masked.hand, &seq[..h]), add(masked.discard, &seq[h..h + d]), seq[h + d..h + d + f].to_vec());
+            let pool = add(Counts::default(), &seq[h + d + f..]);
+            for own in &owns {
+                let key = format!("{:?}", (deal_head.0, deal_head.1, &deal_head.2, pool, own));
+                *out.entry(key).or_insert(0.0) += 1.0 / total;
+            }
+        }
+        out
+    }
+
+    /// A small game in which every kind of hidden place holds cards: the other player's hand,
+    /// their discard pile under a public top, a deck position a shuffle fixed, their deck's pool,
+    /// and two positions of the viewer's own deck that a shuffle fixed.
+    fn small_game() -> State {
+        let mut rng = Capped::test(31);
+        let mut s =
+            Kingdom::from_names(&[], &[]).expect("base piles").start(Rules::default(), &mut rng).expect("setup");
+        for p in [P1, P0] {
+            mv(&mut s, &mut rng, p, Move::Cleanup(HostSet::EMPTY));
+            for _ in 0..3 {
+                mv(&mut s, &mut rng, p, Move::Draw);
+            }
+            mv(&mut s, &mut rng, p, Move::Shuffle);
+        }
+        mv(&mut s, &mut rng, P1, Move::Draw);
+        for _ in 0..2 {
+            let k = s.kinds.slots().filter(|&k| s.count(Loc::Hand(P1), k) > s.zones.selected(P1).get(k)).last();
+            s.zones.select(Loc::Hand(P1), k.expect("a card to pick"));
+        }
+        mv(&mut s, &mut rng, P1, Move::DiscardMany(Loc::Hand(P1)));
+        s
+    }
+
+    /// Acceptance 5. The observation of P0 in `small_game` allows the deals `allowed` lists. Over
+    /// 120,000 determinizations from fixed seeds, every allowed deal appears, no other deal
+    /// appears, and each deal's count lies within 5 standard deviations of its expected count
+    /// (binomial). Under the normal approximation one count leaves its band with probability
+    /// 5.7e-7, so a correct sampler fails this test with probability below 5.7e-7 times the
+    /// number of deals (printed), from the seed alone.
+    #[test]
+    fn determinize_deals_every_consistent_assignment_uniformly() {
+        let s = small_game();
+        let view = s.observe(P0);
+        assert!(view.hidden_hand > 0 && view.hidden_discard > 0 && view.own_unseen.total() == 2);
+        let expected = allowed(&view);
+        let n = 120_000u32;
+        let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+        let mut rng = crate::chance::Rng::new(0xd1ce);
+        for _ in 0..n {
+            let det = view.determinize(&mut rng);
+            let key = format!("{:?}", deal_of(&det, &view));
+            assert!(expected.contains_key(&key), "a deal the observation does not allow: {key}");
+            *seen.entry(key).or_default() += 1;
+        }
+        println!("uniform deals: {} allowed, {} seen over {n} determinizations", expected.len(), seen.len());
+        assert!(expected.len() >= 10, "{} deals: the game is too small to test", expected.len());
+        for (key, p) in &expected {
+            let count = seen.get(key).copied().unwrap_or(0) as f64;
+            let (mean, sd) = (n as f64 * p, (n as f64 * p * (1.0 - p)).sqrt());
+            assert!(count > 0.0, "deal never seen: {key}");
+            assert!((count - mean).abs() <= 5.0 * sd, "deal {key}: {count} times, expected {mean:.1} sd {sd:.1}");
+        }
+    }
+
+    /// A determinized state holds what the viewer knows where the viewer knows it: the other
+    /// player's marked cards stay in their zones, the public top stays on the pile, the viewer's
+    /// own cards and seen positions are untouched, and the census holds.
+    #[test]
+    fn determinize_keeps_every_card_the_viewer_knows_in_place() {
+        let s = small_game();
+        let view = s.observe(P0);
+        let mut rng = crate::chance::Rng::new(7);
+        for _ in 0..2_000 {
+            let det = view.determinize(&mut rng);
+            let (o, v) = (&det.zones.own[P1.index()], &det.zones.own[P0.index()]);
+            for k in s.kinds.slots() {
+                assert!(o.hand.get(k) >= o.hand_seen.get(k) && o.discard.get(k) >= o.discard_seen.get(k));
+            }
+            assert_eq!(o.discard_top, s.zones.own[P1.index()].discard_top);
+            let real = &s.zones.own[P0.index()];
+            assert_eq!((v.hand, v.discard, v.deck.pool), (real.hand, real.discard, real.deck.pool));
+            assert_eq!(det.zones.census(), s.zones.census());
+            assert_eq!(det.zones.violation(), None);
+            assert_eq!(det.observe(P0), view);
+        }
+    }
 }

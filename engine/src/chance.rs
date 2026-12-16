@@ -26,11 +26,25 @@ pub trait Chance {
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8;
 }
 
-/// One draw from an unknown set: whose deck, and how many of each kind remain.
+/// One draw from an unknown set: whose cards, what the card is for, and how many of each kind
+/// remain.
 pub struct DrawEvent<'a> {
     pub(in crate::kernel) player: Player,
+    pub(in crate::kernel) kind: DrawKind,
     pub(in crate::kernel) kinds: &'a KindTable,
     pub(in crate::kernel) pool: &'a Counts,
+}
+
+/// What a `DrawEvent` picks a card for. A log keeps the two apart, so a script cannot answer
+/// one with the other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DrawKind {
+    /// A deck position nobody has seen: a draw, a look, a reveal, a move from the deck, or a
+    /// position a shuffle fixes.
+    Deck,
+    /// The card shown on top of a discard pile: out of the cards discarded together, or out of
+    /// what is left after a card left the pile.
+    Top,
 }
 
 /// An answer to a `DrawEvent`: one of its kinds. Opaque so that a source cannot name a kind
@@ -42,6 +56,10 @@ pub struct DrawPick(pub(in crate::kernel) Slot);
 impl DrawEvent<'_> {
     pub fn player(&self) -> Player {
         self.player
+    }
+
+    pub fn kind(&self) -> DrawKind {
+        self.kind
     }
 
     /// Cards left in the set.
@@ -480,9 +498,10 @@ mod tests {
     fn a_draw_event_lays_its_cards_out_by_slot() {
         let kinds = table();
         let pool = Counts::default().with(slot(0), 2).with(slot(2), 3);
-        let ev = DrawEvent { player: Player::P1, kinds: &kinds, pool: &pool };
+        let ev = DrawEvent { player: Player::P1, kind: DrawKind::Top, kinds: &kinds, pool: &pool };
         assert_eq!(ev.total(), 5);
         assert_eq!(ev.player(), Player::P1);
+        assert_eq!(ev.kind(), DrawKind::Top);
         let laid: Vec<usize> = (0..5).map(|r| ev.nth(r).0.index()).collect();
         assert_eq!(laid, [0, 0, 2, 2, 2]);
         assert_eq!(ev.nth(9), DrawPick(slot(2)), "past the end: the last kind");

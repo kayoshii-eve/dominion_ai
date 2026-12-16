@@ -21,6 +21,8 @@ pub(crate) mod frame;
 pub(crate) mod ids;
 #[path = "log.rs"]
 pub(crate) mod log;
+#[path = "obscheck.rs"]
+pub mod obscheck;
 #[path = "observe.rs"]
 pub(crate) mod observe;
 #[path = "selfcheck.rs"]

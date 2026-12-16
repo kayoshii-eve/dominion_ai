@@ -1,20 +1,42 @@
 //! Recording and replay.
 //!
-//! A game is its kingdom, its choices, and its chance outcomes. Forced decisions are not logged
-//! because the engine answers them itself. With chance outcomes recorded, replay needs no seed;
-//! with a seed instead, replay re-draws them from `Rng`.
+//! A game is its kingdom, its rules, its choices, and its chance outcomes, in the order they
+//! happened. Forced decisions are not logged: the engine answers them itself, and `Rules` (part
+//! of the log) says when. With every chance outcome recorded, replay needs no seed.
+//!
+//! A log may leave an outcome out: a `Drew` or `Top` event without its card says that the engine
+//! picked a card there, not which (the other player's ordinary draws in a site log, the user's
+//! answer of 2026-12-16, Q-0003). The script answers such an event with its fallback generator.
+//! The fallback is stepped at every chance outcome, logged or not, so a log recorded from a
+//! generator with seed `s` replays exactly when `fallback_seed` is `s`, whatever it leaves out.
 
-use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
+use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Choice, Illegal};
 use crate::ids::{CardId, Player};
 use crate::setup::{Kingdom, SetupError};
 use crate::state::{Rules, State};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    Choice { actor: Player, choice: Choice },
-    Drew { player: Player, card: CardId },
-    Fate { deck: FateDeck, index: u8 },
+    Choice {
+        actor: Player,
+        choice: Choice,
+    },
+    /// A card out of `player`'s deck (`DrawKind::Deck`). `None`: the log does not show which.
+    Drew {
+        player: Player,
+        card: Option<CardId>,
+    },
+    /// The card shown on top of `player`'s discard pile (`DrawKind::Top`). `None`: the log does
+    /// not show which.
+    Top {
+        player: Player,
+        card: Option<CardId>,
+    },
+    Fate {
+        deck: FateDeck,
+        index: u8,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -22,10 +44,7 @@ pub struct GameLog {
     pub kingdom: Kingdom,
     /// Part of the game: replay must take single-choice decisions the same way (G7).
     pub rules: Rules,
-    /// Players whose ordinary draws the log does not show. The site's log shows the other
-    /// player's draws only when they were public (the user's answer, 2026-12-16).
-    pub unlogged_draws: [bool; Player::COUNT],
-    /// Draws the log does not show are made with this generator (G5).
+    /// Seeds the generator that answers the outcomes the log leaves out (G5).
     pub fallback_seed: u64,
     pub events: Vec<Event>,
 }
@@ -38,65 +57,132 @@ pub struct Recorder<'a> {
 
 impl Chance for Recorder<'_> {
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
-        todo!("pick = inner.card(ev); push Drew; pick")
+        let pick = self.inner.card(ev);
+        // The kind the engine takes: a pick the set lacks takes its lowest kind (`DrawPick`).
+        let taken = if ev.pool.get(pick.0) > 0 { pick.0 } else { ev.pool.iter().next().map_or(pick.0, |(k, _)| k) };
+        let (player, card) = (ev.player, Some(ev.kinds.id_of(taken)));
+        self.events.push(match ev.kind {
+            DrawKind::Deck => Event::Drew { player, card },
+            DrawKind::Top => Event::Top { player, card },
+        });
+        pick
     }
 
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
-        todo!()
+        let index = self.inner.fate(deck, remaining);
+        self.events.push(Event::Fate { deck, index });
+        index
     }
 }
 
-/// Answers chance from a log, in order. A human log's draw lines become `Drew` events through a
-/// parser outside the engine (a developer tool).
+/// Answers chance from a log, in order, and records the first event that does not fit. A
+/// human log's lines become events through a parser outside the engine (a developer tool).
 pub struct Script<'a> {
     events: &'a [Event],
     at: usize,
     mismatch: Option<Mismatch>,
-    /// Answers the draws of players in `unlogged` that the log does not show (G5).
+    /// Answers the outcomes the log leaves out. Stepped at every outcome (module documentation).
     fallback: Rng,
-    unlogged: [bool; Player::COUNT],
 }
 
 impl<'a> Script<'a> {
-    pub fn new(events: &'a [Event]) -> Script<'a> {
-        Script::with_fallback(events, [false; Player::COUNT], Rng::new(0))
+    pub fn new(events: &'a [Event], fallback: Rng) -> Script<'a> {
+        Script { events, at: 0, mismatch: None, fallback }
     }
 
-    /// A script for a log that omits some players' draws: those draws come from `fallback`, and
-    /// a later event that shows such a card is checked against what the engine holds.
-    pub fn with_fallback(events: &'a [Event], unlogged: [bool; Player::COUNT], fallback: Rng) -> Script<'a> {
-        Script { events, at: 0, mismatch: None, fallback, unlogged }
+    /// The position of the next event.
+    pub fn at(&self) -> usize {
+        self.at
     }
 
-    /// The next logged choice, skipping chance events (they are consumed by `card`).
-    pub fn next_choice(&mut self) -> Option<Choice> {
-        todo!()
+    /// The next event, which must be a choice of `actor`.
+    pub fn next_choice(&mut self, actor: Player) -> Result<Choice, Mismatch> {
+        let at = self.at;
+        match self.events.get(at) {
+            Some(&Event::Choice { actor: a, choice }) if a == actor => {
+                self.at += 1;
+                Ok(choice)
+            }
+            Some(_) => Err(Mismatch::Event { at }),
+            None => Err(Mismatch::Length { at }),
+        }
     }
 
     pub fn mismatch(&self) -> Option<&Mismatch> {
         self.mismatch.as_ref()
     }
+
+    fn fail(&mut self, m: Mismatch) {
+        self.mismatch.get_or_insert(m);
+    }
 }
 
-/// `Chance` cannot fail, so a script that cannot answer records the mismatch, answers with any
-/// card the pool holds, and the replay loop stops at its next check.
+/// `Chance` cannot fail, so a script that cannot answer records the mismatch, answers with its
+/// fallback, and the replay loop stops at its next check.
 impl Chance for Script<'_> {
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
-        todo!("next event Drew for ev.player() with a card ev.find() accepts; an unlogged player's draw without one: fallback")
+        let fallback = self.fallback.card(ev);
+        let at = self.at;
+        let logged = match (self.events.get(at), ev.kind) {
+            (Some(&Event::Drew { player, card }), DrawKind::Deck)
+            | (Some(&Event::Top { player, card }), DrawKind::Top)
+                if player == ev.player =>
+            {
+                card
+            }
+            (Some(_), _) => {
+                self.fail(Mismatch::Event { at });
+                return fallback;
+            }
+            (None, _) => {
+                self.fail(Mismatch::Length { at });
+                return fallback;
+            }
+        };
+        self.at += 1;
+        match logged.map(|c| (c, ev.find(c))) {
+            None => fallback,
+            Some((_, Some(pick))) => pick,
+            Some((card, None)) => {
+                self.fail(Mismatch::Draw { at, logged: card });
+                fallback
+            }
+        }
     }
 
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
-        todo!()
+        let fallback = self.fallback.fate(deck, remaining);
+        let at = self.at;
+        match self.events.get(at) {
+            Some(&Event::Fate { deck: d, index }) if d == deck && index < 16 && remaining >> index & 1 == 1 => {
+                self.at += 1;
+                index
+            }
+            Some(_) => {
+                self.fail(Mismatch::Event { at });
+                fallback
+            }
+            None => {
+                self.fail(Mismatch::Length { at });
+                fallback
+            }
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mismatch {
     Setup(SetupError),
-    /// The log's card is not in the deck the engine draws from.
+    /// The set the engine picks from lacks the log's card.
     Draw {
         at: usize,
         logged: CardId,
+    },
+    /// The log's event is not what the engine asks for there: a draw where a top card was asked
+    /// or the other way round, another player's card, a chance outcome where the engine asks for
+    /// a choice or the other way round, a choice by another actor, a Boon or Hex not left.
+    Event {
+        at: usize,
     },
     /// The log's choice is not legal at that point.
     Choice {
@@ -109,16 +195,200 @@ pub enum Mismatch {
     },
 }
 
+/// Plays the log's game again and returns its final state, or the first event that does not fit.
 pub fn replay(log: &GameLog) -> Result<State, Mismatch> {
-    let mut script = Script::with_fallback(&log.events, log.unlogged_draws, Rng::new(log.fallback_seed));
-    let mut s = log.kingdom.start(log.rules, &mut script).map_err(Mismatch::Setup)?;
-    while s.decision().is_some() {
-        let at = script.at;
-        let c = script.next_choice().ok_or(Mismatch::Length { at })?;
+    let mut script = Script::new(&log.events, Rng::new(log.fallback_seed));
+    let start = log.kingdom.start(log.rules, &mut script);
+    if let Some(m) = script.mismatch() {
+        return Err(m.clone());
+    }
+    let mut s = start.map_err(Mismatch::Setup)?;
+    while let Some(d) = s.decision() {
+        let at = script.at();
+        let c = script.next_choice(d.actor)?;
         s.step(c, &mut script).map_err(|illegal| Mismatch::Choice { at, illegal })?;
         if let Some(m) = script.mismatch() {
             return Err(m.clone());
         }
     }
+    if script.at() < log.events.len() {
+        return Err(Mismatch::Length { at: script.at() });
+    }
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::id;
+    use crate::selfcheck::{choose, random_kingdom, Agent};
+
+    /// A recorded game of the self-check's kingdoms: its log and its final state. The chance
+    /// source is `Rng::new(seed)`, so `seed` as the fallback replays it exactly.
+    fn recorded(seed: u64, agent: Agent) -> (GameLog, State) {
+        let mut pick = Rng::new(seed ^ 0xa9e);
+        let kingdom = random_kingdom(&mut pick);
+        let rules = Rules { auto_single: seed % 2 == 0 };
+        let mut rng = Rng::new(seed);
+        let mut events = Vec::new();
+        let mut s = kingdom.start(rules, &mut Recorder { inner: &mut rng, events: &mut events }).expect("setup");
+        while let Some(d) = s.decision() {
+            assert!(s.turn.number < 1_000, "seed {seed}: a game that does not end");
+            let c = choose(agent, d, &s.legal(), &mut pick);
+            events.push(Event::Choice { actor: d.actor, choice: c });
+            s.step(c, &mut Recorder { inner: &mut rng, events: &mut events }).expect("legal");
+        }
+        (GameLog { kingdom, rules, fallback_seed: seed, events }, s)
+    }
+
+    fn with(log: &GameLog, at: usize, e: Event) -> GameLog {
+        let mut events = log.events.clone();
+        events[at] = e;
+        GameLog { events, ..log.clone() }
+    }
+
+    fn positions(log: &GameLog, f: impl Fn(&Event) -> bool) -> Vec<usize> {
+        log.events.iter().enumerate().filter(|(_, e)| f(e)).map(|(i, _)| i).collect()
+    }
+
+    #[test]
+    fn a_recorded_game_replays_to_the_same_final_state() {
+        for seed in 0..40 {
+            let (log, end) = recorded(seed, if seed % 3 == 0 { Agent::Greedy } else { Agent::Uniform });
+            assert!(log.events.iter().any(|e| matches!(e, Event::Top { .. })), "seed {seed}: tops are logged");
+            assert_eq!(replay(&log), Ok(end), "seed {seed}");
+            let other = GameLog { fallback_seed: seed ^ 0xffff, ..log.clone() };
+            assert_eq!(replay(&other), Ok(end), "seed {seed}: a whole log needs no seed");
+        }
+    }
+
+    /// Every third draw left without its card: the fallback, seeded as the game was and stepped
+    /// at every outcome, deals the same cards again.
+    #[test]
+    fn a_log_with_one_draw_in_three_left_out_replays() {
+        for seed in 0..40 {
+            let (log, end) = recorded(seed, Agent::Uniform);
+            let mut n = 0;
+            let mut left_out = 0;
+            let events = log
+                .events
+                .iter()
+                .map(|&e| match e {
+                    Event::Drew { player, .. } => {
+                        n += 1;
+                        if n % 3 == 0 {
+                            left_out += 1;
+                            Event::Drew { player, card: None }
+                        } else {
+                            e
+                        }
+                    }
+                    other => other,
+                })
+                .collect();
+            assert!(left_out * 3 + 2 >= n && left_out > 10, "seed {seed}: {left_out} of {n} draws left out");
+            assert_eq!(replay(&GameLog { events, ..log }), Ok(end), "seed {seed}");
+        }
+    }
+
+    /// A draw changed to a card the deck does not hold at that point is reported at its position:
+    /// a card outside the game anywhere, and a Silver among the first hands, which come from the
+    /// starting decks of Coppers and Estates.
+    #[test]
+    fn a_changed_draw_is_reported_at_its_position() {
+        for seed in 0..20 {
+            let (log, _) = recorded(seed, Agent::Uniform);
+            let draws = positions(&log, |e| matches!(e, Event::Drew { card: Some(_), .. }));
+            let mut pick = Rng::new(seed);
+            for _ in 0..5 {
+                let at = draws[pick.below(draws.len() as u32) as usize];
+                let Event::Drew { player, .. } = log.events[at] else { unreachable!() };
+                let moat = Event::Drew { player, card: Some(id::MOAT) };
+                assert_eq!(replay(&with(&log, at, moat)), Err(Mismatch::Draw { at, logged: id::MOAT }), "seed {seed}");
+            }
+            let at = draws[pick.below(10) as usize];
+            assert!(at < 10, "the setup's draws come first");
+            let Event::Drew { player, .. } = log.events[at] else { unreachable!() };
+            let silver = Event::Drew { player, card: Some(id::SILVER) };
+            assert_eq!(replay(&with(&log, at, silver)), Err(Mismatch::Draw { at, logged: id::SILVER }), "seed {seed}");
+        }
+    }
+
+    /// A top card logged as a draw, or a draw logged as a top card, is reported at its position;
+    /// so is an outcome of the other player.
+    #[test]
+    fn a_draw_where_a_top_card_was_asked_is_reported() {
+        for seed in 0..20 {
+            let (log, _) = recorded(seed, Agent::Uniform);
+            let at = positions(&log, |e| matches!(e, Event::Top { .. }))[0];
+            let Event::Top { player, card } = log.events[at] else { unreachable!() };
+            assert_eq!(replay(&with(&log, at, Event::Drew { player, card })), Err(Mismatch::Event { at }));
+            assert_eq!(
+                replay(&with(&log, at, Event::Top { player: player.other(), card })),
+                Err(Mismatch::Event { at })
+            );
+            let at = *positions(&log, |e| matches!(e, Event::Drew { .. })).last().expect("draws");
+            let Event::Drew { player, card } = log.events[at] else { unreachable!() };
+            assert_eq!(replay(&with(&log, at, Event::Top { player, card })), Err(Mismatch::Event { at }));
+        }
+    }
+
+    /// A choice the engine does not offer, or one logged for another actor, is reported at its
+    /// position; a chance outcome where a choice is due too.
+    #[test]
+    fn a_choice_that_does_not_fit_is_reported() {
+        for seed in 0..20 {
+            let (log, _) = recorded(seed, Agent::Uniform);
+            let choices = positions(&log, |e| matches!(e, Event::Choice { .. }));
+            let at = choices[choices.len() / 2];
+            let Event::Choice { actor, .. } = log.events[at] else { unreachable!() };
+            let bad = Choice::Card(id::MOAT);
+            assert_eq!(
+                replay(&with(&log, at, Event::Choice { actor, choice: bad })),
+                Err(Mismatch::Choice { at, illegal: Illegal::NotOffered(bad) })
+            );
+            let Event::Choice { choice, .. } = log.events[at] else { unreachable!() };
+            assert_eq!(
+                replay(&with(&log, at, Event::Choice { actor: actor.other(), choice })),
+                Err(Mismatch::Event { at })
+            );
+            let fate = Event::Fate { deck: FateDeck::Boons, index: 0 };
+            assert_eq!(replay(&with(&log, at, fate)), Err(Mismatch::Event { at }));
+        }
+    }
+
+    #[test]
+    fn a_log_that_ends_early_or_goes_on_is_reported() {
+        let (log, _) = recorded(3, Agent::Uniform);
+        let n = log.events.len();
+        let short = GameLog { events: log.events[..n - 1].to_vec(), ..log.clone() };
+        assert!(matches!(replay(&short), Err(Mismatch::Length { at }) if at == n - 1), "{:?}", replay(&short));
+        let mut events = log.events.clone();
+        events.push(Event::Choice { actor: Player::P0, choice: Choice::Stop });
+        assert_eq!(replay(&GameLog { events, ..log.clone() }), Err(Mismatch::Length { at: n }));
+        let none = GameLog { events: Vec::new(), ..log };
+        assert_eq!(replay(&none), Err(Mismatch::Length { at: 0 }));
+    }
+
+    /// Boon and Hex outcomes: a logged one still in the pile is the answer; one not in the pile,
+    /// or of the other pile, is reported. No card the engine runs asks yet, so the script is
+    /// asked directly.
+    #[test]
+    fn a_boon_or_hex_is_answered_from_the_log_and_a_wrong_one_is_reported() {
+        let events = [Event::Fate { deck: FateDeck::Boons, index: 3 }, Event::Fate { deck: FateDeck::Hexes, index: 5 }];
+        let mut script = Script::new(&events, Rng::new(1));
+        assert_eq!(script.fate(FateDeck::Boons, 0b1000), 3);
+        assert_eq!(script.fate(FateDeck::Hexes, 0b10_0000), 5);
+        assert_eq!(script.mismatch(), None);
+        let mut script = Script::new(&events, Rng::new(1));
+        script.fate(FateDeck::Boons, 0b0111);
+        assert_eq!(script.mismatch(), Some(&Mismatch::Event { at: 0 }));
+        let mut script = Script::new(&events[1..], Rng::new(1));
+        script.fate(FateDeck::Boons, 0b10_0000);
+        assert_eq!(script.mismatch(), Some(&Mismatch::Event { at: 0 }));
+        let mut recorded = Vec::new();
+        let mut rng = Rng::new(9);
+        let index = Recorder { inner: &mut rng, events: &mut recorded }.fate(FateDeck::Hexes, 0b1010);
+        assert_eq!(recorded, [Event::Fate { deck: FateDeck::Hexes, index }]);
+    }
 }
