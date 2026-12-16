@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
-from dominion._core import ACTIONS, DEFAULT_TURN_LIMIT, OBS_LEN, Game, NativeVecEnv
+from dominion._core import ACTIONS, DEFAULT_TURN_LIMIT, OBS_LEN, Game, IllegalActionError, NativeVecEnv
 
 
 @dataclass
@@ -20,9 +20,11 @@ class Batch:
     ``agent_score`` and ``agent_outcome`` give the same by agent (column 0 is agent A).
 
     A game whose turn number passed the environment's ``turn_limit`` ends there: its row is
-    ``done`` with ``ended_limit`` true, and its ``score`` and ``outcome`` are 0. That 0 is no
-    tie: encoding version 1's engine gives no public reader of the points of a game in progress,
-    so such a game has no result yet.
+    ``done`` with ``ended_limit`` true, and its ``score`` and ``outcome`` are 0. That 0 means
+    "no result", not a tie and not zero points: the engine gives no public reader of the points
+    of a game in progress, so such a game was not scored. Never sum, average or compare the
+    ``score`` or ``outcome`` of a row with ``ended_limit`` true; select ``done & ~ended_limit``
+    first.
 
     The arrays belong to the call that wrote them. A call given ``out=batch`` overwrites them in
     place, so copy what you keep (``batch.obs.copy()``) before the next call.
@@ -34,11 +36,11 @@ class Batch:
     seat_a: np.ndarray  # (n,) uint8, the seat agent A takes in this game
     game: np.ndarray  # (n,) uint64, the game's number in the run's seed stream
     done: np.ndarray  # (n,) bool, the step ended this row's game; a new game is shown
-    score: np.ndarray  # (n, 2) int16, final points by seat of the game that ended
-    outcome: np.ndarray  # (n, 2) int8, 1 win, 0 tie, -1 loss by seat of the game that ended
+    score: np.ndarray  # (n, 2) int16, final points by seat of the game that ended; 0 and no result if ended_limit
+    outcome: np.ndarray  # (n, 2) int8, 1 win, 0 tie, -1 loss by seat; 0 and no result if ended_limit
     ended_game: np.ndarray  # (n,) uint64, the number of the game that ended
     ended_seat_a: np.ndarray  # (n,) uint8, the seat agent A took in the game that ended
-    ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit and has no result
+    ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit: score and outcome are no result
 
     @staticmethod
     def empty(n: int) -> Batch:
@@ -72,13 +74,15 @@ class Batch:
     @property
     def agent_outcome(self) -> np.ndarray:
         """(n, 2) int8: the outcome of the game that ended in each row, column 0 for agent A and
-        column 1 for agent B; 0 where ``done`` is false or ``ended_limit`` is true."""
+        column 1 for agent B. 0 where ``done`` is false, and 0 where ``ended_limit`` is true,
+        where it means no result and not a tie."""
         return self._by_agent(self.outcome)
 
     @property
     def agent_score(self) -> np.ndarray:
         """(n, 2) int16: the final points of the game that ended in each row by agent, as
-        ``agent_outcome``."""
+        ``agent_outcome``: 0 where ``done`` is false, and 0 meaning no result where
+        ``ended_limit`` is true."""
         return self._by_agent(self.score)
 
 
@@ -95,13 +99,16 @@ def _check_out(out: Batch, n: int) -> None:
 
 
 def _actions(actions: object, n: int) -> np.ndarray:
-    a = np.asarray(actions)
+    """A private ``uint16`` copy of the caller's answers, checked after it is copied: the check
+    and the step read the same values whatever another thread writes to the caller's array."""
+    a = np.array(actions)
     if a.dtype.kind not in "iu":
         raise TypeError(f"actions must be integers, got {a.dtype}")
     if a.shape != (n,):
         raise ValueError(f"actions has shape {a.shape}, needs ({n},)")
     if n and (a.min() < 0 or a.max() >= ACTIONS):
-        raise ValueError(f"actions must be in 0..{ACTIONS}")
+        row = int(np.flatnonzero((a < 0) | (a >= ACTIONS))[0])
+        raise IllegalActionError(f"row {row}: action {int(a[row])} is outside 0..{ACTIONS}")
     return np.ascontiguousarray(a, dtype=np.uint16)
 
 
@@ -117,8 +124,15 @@ class VecEnv:
 
     ``reset`` and ``step`` return a fresh ``Batch`` unless ``out`` is given, in which case they
     write into ``out`` (no allocation), overwriting what the previous call wrote there, and
-    return it. The engine writes straight into the arrays with the GIL released; only
-    ``actions`` of another integer type is copied to uint16.
+    return it. The engine writes straight into the arrays with the GIL released. ``step`` copies
+    ``actions`` once, before it checks them.
+
+    Threads: use one environment from one thread. The arrays passed to a call (``actions`` and
+    every array of ``out``) must not be written by another thread until the call returns. If
+    one is, nothing unsafe happens and no game becomes inconsistent: ``step`` works from its
+    copy of ``actions`` and from its own record of the legal answers, and the arrays hold
+    whatever the two writers left. What is not guaranteed is the content of ``out`` after such a
+    call, and which of the two writers' values a read in the middle of the call sees.
 
     A ``done`` row already shows the first decision of the next game; the last position of the
     game that ended is never returned. ``debug_true_game`` and ``debug_true_state`` hold the
@@ -135,21 +149,32 @@ class VecEnv:
         turn_limit: int = DEFAULT_TURN_LIMIT,
     ):
         self._env = NativeVecEnv(n, seed, list(kingdom) if kingdom is not None else None, auto_single, turn_limit)
-        self.n = n
         self.seed = seed
-        self.turn_limit = turn_limit
+
+    @property
+    def n(self) -> int:
+        """The number of games, one per row."""
+        return self._env.n
+
+    @property
+    def turn_limit(self) -> int:
+        """The turn limit the engine applies, read from the native environment."""
+        return self._env.turn_limit
 
     def reset(self, out: Batch | None = None) -> Batch:
         """Starts games 0 to n - 1 of the seed stream and returns their first decisions. Every
         call starts the same games again: a second ``reset`` (or a second ``dominion.play``,
-        which calls it) replays them. Raises ``ValueError`` when a game cannot be set up."""
+        which calls it) replays them. With ``out`` it clears every array of ``out``, ``done``,
+        ``ended_limit``, ``score`` and ``outcome`` included. Raises ``ValueError`` when a game
+        cannot be set up; the games that ran before the call then stay."""
         out = self._out(out)
         self._env.reset(*out.arrays())
         return out
 
     def step(self, actions: object, out: Batch | None = None) -> Batch:
         """Answers row ``i`` with ``actions[i]`` and returns every row's next decision. Raises
-        ``IllegalActionError`` naming the row and game, ``ValueError`` or ``TypeError`` for a
+        ``IllegalActionError`` for an action the decision does not offer (naming the row and game)
+        and for one outside ``0..ACTIONS`` (naming the row), ``ValueError`` or ``TypeError`` for a
         wrong shape or dtype, ``RuntimeError`` before ``reset``; nothing moves then. A
         ``ValueError`` for a game that cannot be set up comes after games moved: the environment
         then holds no games and raises ``RuntimeError`` until ``reset``."""

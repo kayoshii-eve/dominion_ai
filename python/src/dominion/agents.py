@@ -66,7 +66,9 @@ def act(batch: Batch, policy_a: Policy, policy_b: Policy, *, with_ids: bool = Fa
 @dataclass
 class Tally:
     """Results of complete games for agents A and B. A game ended at the turn limit counts in
-    ``games``, ``first`` and ``limited``, and in no win, tie or points: it has no result."""
+    ``games``, ``first`` and ``limited``, and in no win, tie or points: it has no result, and its
+    zeros in ``Batch.score`` and ``Batch.outcome`` are not a tie. ``wins``, ``ties``,
+    ``points``, ``wins_first`` and the rates of ``table`` are over the ``scored`` games only."""
 
     games: int = 0
     limited: int = 0
@@ -76,7 +78,13 @@ class Tally:
     wins_first: list[int] = field(default_factory=lambda: [0, 0])
     points: list[int] = field(default_factory=lambda: [0, 0])
 
+    @property
+    def scored(self) -> int:
+        """The games that ended by the rules of the game, with a result."""
+        return self.games - self.limited
+
     def add(self, score: np.ndarray, outcome: np.ndarray, seat_a: int, limited: bool = False) -> None:
+        """Counts one ended game. With ``limited`` its ``score`` and ``outcome`` are not read."""
         seats = (seat_a, 1 - seat_a)
         self.games += 1
         self.first[seats.index(0)] += 1
@@ -91,21 +99,28 @@ class Tally:
         self.ties += int(outcome[0] == 0)
 
     def table(self, names: tuple[str, str] = ("A", "B")) -> str:
-        g = max(self.games, 1)
+        """The result table. ``win rate`` and ``mean points`` divide by the scored games and show
+        ``-`` when there are none; games ended at the turn limit show only in their own row."""
+        scored = self.scored
+
+        def per_scored(value: float, digits: int) -> str:
+            return f"{value / scored:.{digits}f}" if scored else "-"
+
         rows = [
             ("agent", names[0], names[1]),
             ("wins", self.wins[0], self.wins[1]),
             ("ties", self.ties, self.ties),
             ("losses", self.wins[1], self.wins[0]),
-            ("win rate", f"{self.wins[0] / g:.4f}", f"{self.wins[1] / g:.4f}"),
+            ("win rate", per_scored(self.wins[0], 4), per_scored(self.wins[1], 4)),
             ("games going first", self.first[0], self.first[1]),
             ("wins going first", self.wins_first[0], self.wins_first[1]),
             ("wins going second", self.wins[0] - self.wins_first[0], self.wins[1] - self.wins_first[1]),
-            ("mean points", f"{self.points[0] / g:.2f}", f"{self.points[1] / g:.2f}"),
+            ("mean points", per_scored(self.points[0], 2), per_scored(self.points[1], 2)),
             ("ended at the turn limit", self.limited, self.limited),
         ]
         width = max(len(str(c)) for r in rows for c in r) + 2
-        lines = [f"games {self.games}"] + ["".join(str(c).ljust(width) for c in r).rstrip() for r in rows]
+        head = f"games {self.games}" + (f", {scored} scored" if self.limited else "")
+        lines = [head] + ["".join(str(c).ljust(width) for c in r).rstrip() for r in rows]
         return "\n".join(lines)
 
 
@@ -113,9 +128,9 @@ def play(env: VecEnv, policy_a: Policy, policy_b: Policy, games: int, patience: 
     """Starts the environment's games again (``env.reset``), plays until ``games`` games have
     ended, and tallies the first ``games`` in the order they ended (by call, then by row). Every
     game ends: a game in which neither agent ever buys ends when its turn number passes the
-    environment's ``turn_limit`` and counts in ``Tally.limited``. Raises ``RuntimeError`` when
-    ``patience`` calls pass with no game ending, which a turn limit too large for ``patience``
-    allows."""
+    environment's ``turn_limit`` and counts in ``Tally.limited`` with no result. Raises
+    ``RuntimeError`` when ``patience`` calls pass with no game ending, which a turn limit too
+    large for ``patience`` allows."""
     tally = Tally()
     batch = env.reset()
     quiet = 0

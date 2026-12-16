@@ -2,9 +2,10 @@
 //! arrays. The Python package (`src/dominion/`) wraps it; the design is in
 //! `docs/design/batch-and-python.md`.
 //!
-//! Arrays cross without a copy: `VecEnv.step` borrows the caller's arrays and the engine writes
-//! into them with the GIL released; `Game.observe` allocates its arrays in NumPy and writes them
-//! in place.
+//! Arrays cross without a copy, except the caller's `actions`: `VecEnv.step` borrows the output
+//! arrays and the engine writes into them with the GIL released, but it copies the answers once
+//! first, so what it checks is what it applies. `Game.observe` allocates its arrays in NumPy and
+//! writes them in place.
 
 use dominion_engine::encode::{self, Kinds};
 use dominion_engine::{
@@ -14,14 +15,19 @@ use dominion_engine::{
 };
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadwriteArray1, PyReadwriteArray2};
 use pyo3::create_exception;
-use pyo3::exceptions::{PyOverflowError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyBool;
 
 create_exception!(_core, IllegalActionError, PyValueError, "An action the decision does not offer.");
 create_exception!(_core, GameOverError, PyRuntimeError, "A call that needs a decision on a game that has ended.");
 
-/// A Python integer, or `ValueError` when it is too large for any argument here.
+/// A Python integer, `ValueError` when it is too large for any argument here, `TypeError` for a
+/// `bool` (which Python counts as an integer) and for anything else that is not an integer.
 fn int(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<i128> {
+    if obj.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err(format!("{what} must be an integer, not a bool")));
+    }
     obj.extract::<i128>().map_err(|e| {
         if e.is_instance_of::<PyOverflowError>(obj.py()) {
             PyValueError::new_err(format!("{what} is out of range"))
@@ -109,15 +115,29 @@ fn kingdom(names: &[String]) -> PyResult<Kingdom> {
     Ok(k)
 }
 
+/// The exception for an error of `reset` or of a call that moved no game. A game that cannot be
+/// set up leaves the games of a failed `reset` where they were, so its text says nothing about
+/// which games run.
 fn batch_error(e: BatchError) -> PyErr {
     match e {
         BatchError::Illegal { .. } => IllegalActionError::new_err(e.to_string()),
+        BatchError::Setup { game, error } => {
+            PyValueError::new_err(format!("game {game} could not be set up ({})", setup_message(&error)))
+        }
+        BatchError::Encode { .. } | BatchError::NotReset => PyRuntimeError::new_err(e.to_string()),
+        BatchError::Shape { .. } | BatchError::TurnLimit { .. } => PyValueError::new_err(e.to_string()),
+    }
+}
+
+/// The exception for an error of `step`. A game that cannot be set up fails after the other
+/// games moved, so the environment holds no games until `reset`.
+fn step_error(e: BatchError) -> PyErr {
+    match e {
         BatchError::Setup { game, error } => PyValueError::new_err(format!(
             "game {game} could not be set up ({}); no games are running: call reset first",
             setup_message(&error)
         )),
-        BatchError::Encode { .. } | BatchError::NotReset => PyRuntimeError::new_err(e.to_string()),
-        BatchError::Shape { .. } | BatchError::TurnLimit { .. } => PyValueError::new_err(e.to_string()),
+        e => batch_error(e),
     }
 }
 
@@ -207,7 +227,9 @@ impl NativeVecEnv {
         mut ended_seat_a: PyReadwriteArray1<'_, u8>,
         mut ended_limit: PyReadwriteArray1<'_, bool>,
     ) -> PyResult<()> {
-        let actions = actions.as_slice()?;
+        // One copy of the caller's answers: the check and the apply below both read it, so a
+        // thread that writes the caller's array during the call cannot make them differ.
+        let actions = actions.as_slice()?.to_vec();
         let mut out = Buffers {
             obs: obs.as_slice_mut()?,
             mask: mask.as_slice_mut()?,
@@ -222,7 +244,7 @@ impl NativeVecEnv {
             ended_limit: ended_limit.as_slice_mut()?,
         };
         let env = &mut self.env;
-        py.detach(|| env.step(actions, &mut out)).map_err(batch_error)
+        py.detach(|| env.step(&actions, &mut out)).map_err(step_error)
     }
 
     /// A handle on a copy of the game in row `i`, holding its true state, hidden cards and all,
@@ -350,8 +372,9 @@ impl Game {
     }
 
     /// `((score by seat), (outcome by seat), turns, ended_limit)` once the game has ended, else
-    /// `None`. A game ended at the turn limit has no score: `(0, 0), (0, 0)`, its turn number
-    /// past the limit, and `True`.
+    /// `None`. A game ended at the turn limit has no result: `(0, 0), (0, 0)`, its turn number
+    /// past the limit, and `True`. Those zeros are not a tie and not zero points, and no caller
+    /// may sum, average or compare them as a result.
     #[getter]
     #[allow(clippy::type_complexity)]
     fn result(&self) -> Option<((i16, i16), (i8, i8), u16, bool)> {

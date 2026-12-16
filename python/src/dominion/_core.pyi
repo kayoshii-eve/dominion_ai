@@ -77,10 +77,16 @@ class Game:
     def turn_limit(self) -> int: ...
     @property
     def result(self) -> tuple[tuple[int, int], tuple[int, int], int, bool] | None:
-        """((score by seat), (outcome by seat), turns, ended_limit) once the game has ended."""
+        """((score by seat), (outcome by seat), turns, ended_limit) once the game has ended, else
+        None. When ended_limit is true the game was cut off at the turn limit: its zeros in score
+        and outcome mean no result, not a tie and not zero points, and turns is the turn number
+        past the limit. Never sum, average or compare those zeros as a result."""
     def observe(self, viewer: int) -> tuple[npt.NDArray[np.int16], npt.NDArray[np.bool_]]: ...
     def legal_mask(self) -> npt.NDArray[np.bool_]: ...
-    def step(self, action: int) -> None: ...
+    def step(self, action: int) -> None:
+        """Raises IllegalActionError for an action the decision does not offer or an integer
+        outside 0..ACTIONS, TypeError for anything that is not an integer (a bool included),
+        GameOverError once the game has ended."""
     def clone(self, seed: int) -> Game: ...
     def determinize(self, viewer: int, seed: int) -> Game:
         """A sample dealt from viewer's observation; step it by its own legal_mask()."""

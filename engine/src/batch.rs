@@ -28,6 +28,14 @@ pub const DEFAULT_TURN_LIMIT: u16 = 1000;
 /// limit, and one step runs at most two turns before it returns (rule A1), so a game stands at
 /// turn `limit + 2` at most when the limit is checked; the encoding holds turn numbers up to
 /// `encode::MAX_TURN`.
+///
+/// Two assumptions hold the bound up, and a unit that adds turn kinds must recheck both:
+/// - Every turn of any kind (a normal turn, an extra turn, a turn another player controls) takes
+///   one turn number and no turn takes two, so the number rises by one per turn.
+/// - Rule A1 holds for every kind of turn: a step passes at most one turn that returns no
+///   decision before it returns, so it runs two turns at most. `a_step_runs_at_most_two_turns_...`
+///   measures the base set with `auto_single` on and off; no test here forces a two-turn step or
+///   runs Possession or extra turns.
 pub const MAX_TURN_LIMIT: u16 = encode::MAX_TURN - 2;
 
 /// Whether `limit` is a turn limit `VecEnv` and the single-game handle accept.
@@ -143,7 +151,8 @@ pub enum BatchError {
     /// A turn limit outside `1..=MAX_TURN_LIMIT`.
     TurnLimit { got: u16 },
     /// Game `game` could not be set up. Inside `step`, games had already moved: the environment
-    /// holds no games until `reset`.
+    /// holds no games until `reset`. Inside `reset`, nothing was started and the games that ran
+    /// before the call stay.
     Setup { game: u64, error: SetupError },
     /// Row `row`'s game could not be encoded. Games had moved: the environment holds no games
     /// until `reset`. No game within the turn limit reaches it.
@@ -348,7 +357,9 @@ impl VecEnv {
     }
 
     /// Starts games 0 to n - 1 of the seed stream, the same games every time, and writes their
-    /// first decisions. On `Err` the games in the rows before the call stay.
+    /// first decisions. On `Shape` or `Setup` nothing was started or written and the games in the
+    /// rows before the call stay. On `Encode` the new games had started: the environment holds no
+    /// games until the next `reset`.
     pub fn reset(&mut self, out: &mut Buffers<'_>) -> Result<(), BatchError> {
         out.check(self.n)?;
         let t = Instant::now();
@@ -1382,6 +1393,51 @@ mod tests {
         let mut fine = VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), 4).expect("n > 0");
         fine.reset(&mut a.buffers()).expect("set up");
         fine.step(&[never_buy(&a, 0), never_buy(&a, 1)], &mut a.buffers()).expect("legal");
+    }
+
+    /// `MAX_TURN_LIMIT` assumes a step runs two turns at most (rule A1), and one with `auto_single`
+    /// off. Uniform play over random kingdoms: no row's turn number rises by more than that
+    /// between calls. A step that runs two turns needs a turn that returns no decision, which
+    /// base-set play almost never gives, so this run may not reach two; the bound itself rests
+    /// on rule A1 (`docs/rules/turn-structure.md`).
+    #[test]
+    fn a_step_runs_at_most_two_turns_with_auto_single_on_and_off() {
+        for (auto_single, most) in [(true, 2), (false, 1)] {
+            let n = 16;
+            let mut e = VecEnv::new(n, SEED, Rules { auto_single }, Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT)
+                .expect("n > 0");
+            let mut a = Arrays::new(n);
+            e.reset(&mut a.buffers()).expect("set up");
+            let mut rng = Rng::new(SEED);
+            let mut widest = 0;
+            for _ in 0..600 {
+                let before: Vec<u16> = (0..n).map(|i| turn(&a, i)).collect();
+                let actions: Vec<u16> = (0..n).map(|i| check::uniform(a.mask(i), &mut rng)).collect();
+                e.step(&actions, &mut a.buffers()).expect("legal");
+                for i in (0..n).filter(|&i| !a.done[i]) {
+                    widest = widest.max(turn(&a, i) - before[i]);
+                }
+            }
+            println!("auto_single={auto_single} widest step={widest} turns");
+            assert!(widest >= 1 && widest <= most, "auto_single={auto_single}: {widest}");
+        }
+    }
+
+    /// A `reset` that cannot set up a game starts none: the games that ran before it stay, and the
+    /// next step works.
+    #[test]
+    fn a_reset_that_fails_to_set_up_a_game_leaves_the_running_games_alone() {
+        let n = 2;
+        let rule = FailsAfter { calls: 0.into(), after: n as u32 };
+        let mut e = VecEnv::new(n, SEED, Rules::default(), Box::new(rule), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        e.reset(&mut a.buffers()).expect("the first n games set up");
+        let (rows_before, states_before) =
+            (a.obs.clone(), (0..n).map(|i| *e.state(i).expect("a game")).collect::<Vec<_>>());
+        assert!(matches!(e.reset(&mut a.buffers()), Err(BatchError::Setup { game: 0, .. })));
+        assert_eq!(a.obs, rows_before, "the arrays were not touched");
+        assert!((0..n).all(|i| e.state(i) == Some(&states_before[i])), "the games stayed");
+        e.step(&[first_legal(&a, 0), first_legal(&a, 1)], &mut a.buffers()).expect("the old games still step");
     }
 
     /// The rulebook's rule (Dominion2nd p.6), read from points and the final turn number: most

@@ -97,7 +97,9 @@ fn record_and_replay(kingdom: Kingdom, seed: u64) -> (State, usize) {
 /// Training: one call answers every game's decision and writes one row per game, built from the
 /// deciding player's observation alone. Agent A answers the rows of its seat (`seat_a`), agent
 /// B the others; both pick uniformly from the mask here. Returns games ended and A's wins.
-fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
+/// `(games ended by the rules, games ended at the turn limit, games agent A won)`: a game cut off
+/// at the limit has no result, so it is in neither of the other counts.
+fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize, usize) {
     let mut env =
         VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
     let (mut obs, mut mask) = (vec![0i16; n * encode::LEN], vec![false; n * Choice::SPACE]);
@@ -120,7 +122,7 @@ fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
     };
     env.reset(&mut out).expect("random kingdoms set up");
     let mut agents = [Rng::new(seed ^ 0xa), Rng::new(seed ^ 0xb)];
-    let (mut ended, mut a_won) = (0, 0);
+    let (mut ended, mut limited, mut a_won) = (0, 0, 0);
     for _ in 0..calls {
         let actions: Vec<u16> = (0..n)
             .map(|i| {
@@ -131,11 +133,15 @@ fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
             .collect();
         env.step(&actions, &mut out).expect("answers from the masks");
         for i in (0..n).filter(|&i| out.done[i]) {
+            if out.ended_limit[i] {
+                limited += 1;
+                continue;
+            }
             ended += 1;
             a_won += (out.outcome[2 * i + out.ended_seat_a[i] as usize] == 1) as usize;
         }
     }
-    (ended, a_won)
+    (ended, limited, a_won)
 }
 
 fn main() {
@@ -159,7 +165,9 @@ fn main() {
     let result = replayed.status().over().expect("the replayed game is over");
     println!("record and replay: {events} events, equal final state, turns={}", result.turns);
 
-    let (ended, a_won) = batched(16, 2000, 4);
+    let (ended, limited, a_won) = batched(16, 2000, 4);
     assert!(ended > 0, "2,000 calls end some of 16 games");
-    println!("batched: 16 games, 2000 calls, {ended} games ended, agent A won {a_won}");
+    println!(
+        "batched: 16 games, 2000 calls, {ended} games ended, {limited} cut off at the turn limit, agent A won {a_won}"
+    );
 }
