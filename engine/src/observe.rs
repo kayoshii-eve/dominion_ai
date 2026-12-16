@@ -25,9 +25,11 @@
 //! - In a turn the viewer controls (Possession), the possessed player's hand: the possessor sees
 //!   that player's cards for the whole turn (Dominion-Alchemy-Rules p.5).
 //! - The paused position: the decision (actor, subject, kind) for both players, an assumption
-//!   (Q-0012), and the legal choices for its actor only. The frame stack is copied as it is: no frame that a game on this engine reaches holds a card hidden from the
-//!   other player at that player's decision (design document F6). Library's `Skip` would: it is
-//!   refused at setup, and the two-world test fails the day it is reachable and leaks.
+//!   (Q-0012), and the legal choices for its actor only. The frame stack is copied as it is: no
+//!   frame that a game on this engine reaches holds a card hidden from the other player at that
+//!   player's decision (design document F6). Library's `Skip` would: it is refused at setup.
+//!   A prediction, not run: the two-world checks in `obscheck.rs` fail once it is reachable and
+//!   leaks.
 
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
@@ -485,6 +487,65 @@ mod tests {
         }
     }
 
+    /// Dominion2nd p.8: a card a player looks at is seen by that player alone. Two games that
+    /// differ only in the card at a position the other player looked at observe the same.
+    #[test]
+    fn a_position_only_the_other_player_looked_at_hides_its_card() {
+        let mut found = 0;
+        for seed in 0..40 {
+            let (mut s, mut rng) = game(40 + seed);
+            mv(&mut s, &mut rng, P1, Move::Look(1));
+            let mut t = s;
+            let d = &mut t.zones.own[P1.index()].deck;
+            let top = d.len as usize - 1;
+            let (k, seen) = d.cells[top].card().expect("looked at");
+            let Some((j, _)) = d.pool.iter().find(|&(j, _)| j != k) else { continue };
+            d.cells[top] = Cell::known(j, seen);
+            d.pool = plus(d.pool.with(j, d.pool.get(j) - 1), k);
+            found += 1;
+            assert_eq!(t.zones.violation(), None);
+            assert_eq!(s.observe(P0), t.observe(P0), "seed {seed}: a card only P1 looked at");
+            assert_ne!(s.observe(P1), t.observe(P1), "seed {seed}: the one who looked knows");
+        }
+        assert!(found >= 10, "{found} games with another kind under the looked-at card");
+    }
+
+    /// Dominion2nd p.9: every hand's size is public, its cards are not. The other player's hand
+    /// and discard pile count the cards the viewer cannot see.
+    #[test]
+    fn the_size_of_the_other_player_s_hand_and_discard_pile_counts_their_hidden_cards() {
+        let (mut s, mut rng) = game(13);
+        discard_unmarked(&mut s, &mut rng, 2);
+        let shown = s.kinds.slots().find(|&k| s.count(Loc::Hand(P1), k) > 0).expect("a card in hand");
+        mv(&mut s, &mut rng, P1, Move::Reveal(shown));
+        let view = s.observe(P0);
+        let known = |zone: Zone| all_cards(&s).into_iter().map(|c| view.known(zone, c) as u16).sum::<u16>();
+        assert_eq!((view.size(Zone::Hand(P1)), known(Zone::Hand(P1))), (3, 1), "one shown, two hidden");
+        assert_eq!((view.size(Zone::Discard(P1)), known(Zone::Discard(P1))), (2, 1), "the top shown");
+        assert_eq!(view.size(Zone::Hand(P1)), s.size(Loc::Hand(P1)));
+        assert_eq!(view.size(Zone::Discard(P1)), s.size(Loc::Discard(P1)));
+    }
+
+    /// Dominion2nd p.7: of the cards discarded at once only the top one is shown, so the cards
+    /// the other player is picking stay hidden; their owner sees them, and so does a viewer who
+    /// controls the owner's turn (Dominion-Alchemy-Rules p.5).
+    #[test]
+    fn the_other_player_s_selection_is_hidden_unless_the_viewer_controls_the_turn() {
+        let (s, _) = game(14);
+        let mut picking = s;
+        let k = s.kinds.slots().find(|&k| s.count(Loc::Hand(P1), k) > 0).expect("a card in hand");
+        picking.zones.select(Loc::Hand(P1), k);
+        assert_eq!(s.observe(P0), picking.observe(P0), "the viewer does not see the pick");
+        assert_ne!(s.observe(P1), picking.observe(P1), "the owner sees it");
+        let possessed = |mut x: State| {
+            x.turn.player = P1;
+            x.turn.controller = P0;
+            x.turn.kind = TurnKind::Possessed;
+            x
+        };
+        assert_ne!(possessed(s).observe(P0), possessed(picking).observe(P0), "the possessor sees it");
+    }
+
     /// Dominion2nd p.9: the Supply, the trash, the cards in play and the cards set aside face up
     /// are public.
     #[test]
@@ -715,27 +776,49 @@ mod tests {
         out
     }
 
-    /// A small game in which every kind of hidden place holds cards: the other player's hand,
-    /// their discard pile under a public top, a deck position a shuffle fixed, their deck's pool,
-    /// and two positions of the viewer's own deck that a shuffle fixed.
-    fn small_game() -> State {
-        let mut rng = Capped::test(31);
-        let mut s =
-            Kingdom::from_names(&[], &[]).expect("base piles").start(Rules::default(), &mut rng).expect("setup");
-        for p in [P1, P0] {
-            mv(&mut s, &mut rng, p, Move::Cleanup(HostSet::EMPTY));
-            for _ in 0..3 {
-                mv(&mut s, &mut rng, p, Move::Draw);
-            }
-            mv(&mut s, &mut rng, p, Move::Shuffle);
-        }
-        mv(&mut s, &mut rng, P1, Move::Draw);
-        for _ in 0..2 {
-            let k = s.kinds.slots().filter(|&k| s.count(Loc::Hand(P1), k) > s.zones.selected(P1).get(k)).last();
+    /// `n` cards of P1's hand that no mark proves, discarded at once: only the top is shown.
+    fn discard_unmarked(s: &mut State, rng: &mut Capped, n: usize) {
+        for _ in 0..n {
+            let free = |k: Slot| s.count(Loc::Hand(P1), k) - s.zones.own[P1.index()].hand_seen.get(k);
+            let k = s.kinds.slots().filter(|&k| free(k) > s.zones.selected(P1).get(k)).last();
             s.zones.select(Loc::Hand(P1), k.expect("a card to pick"));
         }
-        mv(&mut s, &mut rng, P1, Move::DiscardMany(Loc::Hand(P1)));
+        mv(s, rng, P1, Move::DiscardMany(Loc::Hand(P1)));
+    }
+
+    /// A small game in which every kind of hidden place holds cards, next to the places the
+    /// viewer knows: the other player's hand holds a card a mark proves and hidden cards, their
+    /// discard pile hidden cards under a public top, their deck a position both players have
+    /// seen, a position a shuffle fixed and a pool; the viewer's own deck two positions a
+    /// shuffle fixed.
+    fn small_game() -> State {
+        let mut rng = Capped::test(0x5eed);
+        let mut s =
+            Kingdom::from_names(&[], &[]).expect("base piles").start(Rules::default(), &mut rng).expect("setup");
+        discard_unmarked(&mut s, &mut rng, 3);
+        for _ in 0..3 {
+            mv(&mut s, &mut rng, P1, Move::Draw);
+        }
+        mv(&mut s, &mut rng, P1, Move::Shuffle);
+        mv(&mut s, &mut rng, P1, Move::RevealInPlace(1));
+        discard_unmarked(&mut s, &mut rng, 2);
+        let shown = s.kinds.slots().find(|&k| s.count(Loc::Hand(P1), k) > 0).expect("a card in hand");
+        mv(&mut s, &mut rng, P1, Move::Reveal(shown));
+        mv(&mut s, &mut rng, P0, Move::Cleanup(HostSet::EMPTY));
+        for _ in 0..3 {
+            mv(&mut s, &mut rng, P0, Move::Draw);
+        }
+        mv(&mut s, &mut rng, P0, Move::Shuffle);
         s
+    }
+
+    /// The cells of `p`'s deck that `viewer` has seen, with their index.
+    fn seen_cells(s: &State, p: Player, viewer: Player) -> Vec<(usize, Cell)> {
+        let d = &s.zones.own[p.index()].deck;
+        (0..d.len as usize)
+            .map(|ix| (ix, d.cells[ix]))
+            .filter(|(_, c)| c.card().is_some_and(|(_, seen)| seen.by(viewer)))
+            .collect()
     }
 
     /// Acceptance 5. The observation of P0 in `small_game` allows the deals `allowed` lists. Over
@@ -749,6 +832,7 @@ mod tests {
         let s = small_game();
         let view = s.observe(P0);
         assert!(view.hidden_hand > 0 && view.hidden_discard > 0 && view.own_unseen.total() == 2);
+        assert!(!seen_cells(&s, P1, P0).is_empty() && s.zones.own[P1.index()].hand_seen.total() > 0);
         let expected = allowed(&view);
         let n = 120_000u32;
         let mut seen: BTreeMap<String, u32> = BTreeMap::new();
@@ -769,19 +853,109 @@ mod tests {
         }
     }
 
+    /// Every sub-multiset of `from` with `n` cards.
+    fn multisets(from: Counts, n: u16) -> Vec<Counts> {
+        let Some((k, have)) = from.iter().next() else {
+            return if n == 0 { vec![Counts::default()] } else { Vec::new() };
+        };
+        let rest = from.with(k, 0);
+        (0..=n.min(have as u16))
+            .flat_map(|x| multisets(rest, n - x).into_iter().map(move |m| m.with(k, x as u8)))
+            .collect()
+    }
+
+    /// Every sequence of `n` kinds out of `kinds`.
+    fn sequences(kinds: &[Slot], n: usize) -> Vec<Vec<Slot>> {
+        (0..n).fold(vec![Vec::new()], |out, _| {
+            out.iter().flat_map(|seq| kinds.iter().map(move |&k| [seq.as_slice(), &[k]].concat())).collect()
+        })
+    }
+
+    /// The distinct orders of a multiset: n! over the product of each kind's count factorial.
+    fn orderings(c: &Counts) -> f64 {
+        let fact = |n: u16| (1..=n).map(f64::from).product::<f64>();
+        c.iter().fold(fact(c.total()), |acc, (_, n)| acc / fact(n.into()))
+    }
+
+    /// The deals `allowed` derives from the observation's fields are exactly the completions of
+    /// the real state that observe the same, found by building every candidate state from the
+    /// real one; and each deal's probability is the share of the orders of the hidden cards that
+    /// make it. An oracle for the uniformity test that does not read `unknown`, `hidden_hand` or
+    /// `hidden_discard`.
+    #[test]
+    fn the_deals_allowed_are_the_completions_that_observe_the_same() {
+        let s = small_game();
+        let view = s.observe(P0);
+        let unseen = |p: Player| -> Vec<usize> {
+            let d = &s.zones.own[p.index()].deck;
+            (0..d.len as usize).filter(|&ix| d.cells[ix].card().is_some_and(|(_, seen)| !seen.by(P0))).collect()
+        };
+        let (theirs, mine) = (unseen(P1), unseen(P0));
+        let kind_at = |p: Player, ix: usize| s.zones.own[p.index()].deck.cells[ix].card().expect("a fixed position");
+        let o = &s.zones.own[P1.index()];
+        let (hand, discard) = (minus(o.hand, &o.hand_seen), minus(o.discard, &o.discard_seen));
+        let cards = theirs.iter().fold(sum(sum(hand, &discard), &o.deck.pool), |c, &ix| plus(c, kind_at(P1, ix).0));
+        let own = mine.iter().fold(Counts::default(), |c, &ix| plus(c, kind_at(P0, ix).0));
+        let kinds: Vec<Slot> = s.kinds.slots().collect();
+        let mut found = BTreeMap::new();
+        for h in multisets(cards, hand.total()) {
+            let after_hand = minus(cards, &h);
+            for d in multisets(after_hand, discard.total()) {
+                let rest = minus(after_hand, &d);
+                for cells in sequences(&kinds, theirs.len()) {
+                    let need = cells.iter().fold(Counts::default(), |c, &k| plus(c, k));
+                    if kinds.iter().any(|&k| need.get(k) > rest.get(k)) {
+                        continue;
+                    }
+                    let pool = minus(rest, &need);
+                    for own_cells in sequences(&kinds, mine.len()) {
+                        let mut t = s;
+                        let to = &mut t.zones.own[P1.index()];
+                        (to.hand, to.discard, to.deck.pool) = (sum(to.hand_seen, &h), sum(to.discard_seen, &d), pool);
+                        for (p, at, ks) in [(P1, &theirs, &cells), (P0, &mine, &own_cells)] {
+                            for (&ix, &k) in at.iter().zip(ks) {
+                                t.zones.own[p.index()].deck.cells[ix] = Cell::known(k, kind_at(p, ix).1);
+                            }
+                        }
+                        if t.zones.violation().is_some()
+                            || t.zones.census() != s.zones.census()
+                            || t.observe(P0) != view
+                        {
+                            continue;
+                        }
+                        let p = orderings(&h) * orderings(&d) * orderings(&pool) / orderings(&cards) / orderings(&own);
+                        found.insert(format!("{:?}", deal_of(&t, &view)), p);
+                    }
+                }
+            }
+        }
+        let expected = allowed(&view);
+        assert_eq!(found.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
+        for (key, p) in &found {
+            assert!((p - expected[key]).abs() < 1e-12, "{key}: {p} built, {} derived", expected[key]);
+        }
+    }
+
     /// A determinized state holds what the viewer knows where the viewer knows it: the other
-    /// player's marked cards stay in their zones, the public top stays on the pile, the viewer's
-    /// own cards and seen positions are untouched, and the census holds.
+    /// player's marked cards stay in their zones with their marks, the public top stays on the
+    /// pile, every deck position the viewer has seen keeps its card, the viewer's own cards are
+    /// untouched, and the census holds.
     #[test]
     fn determinize_keeps_every_card_the_viewer_knows_in_place() {
         let s = small_game();
         let view = s.observe(P0);
+        let real = &s.zones.own[P1.index()];
+        assert!(real.hand_seen.total() > 0);
         let mut rng = crate::chance::Rng::new(7);
         for _ in 0..2_000 {
             let det = view.determinize(&mut rng);
             let (o, v) = (&det.zones.own[P1.index()], &det.zones.own[P0.index()]);
+            assert_eq!((o.hand_seen, o.discard_seen), (real.hand_seen, real.discard_seen));
             for k in s.kinds.slots() {
                 assert!(o.hand.get(k) >= o.hand_seen.get(k) && o.discard.get(k) >= o.discard_seen.get(k));
+            }
+            for p in [P0, P1] {
+                assert_eq!(seen_cells(&det, p, P0), seen_cells(&s, p, P0), "P{}", p.index());
             }
             assert_eq!(o.discard_top, s.zones.own[P1.index()].discard_top);
             let real = &s.zones.own[P0.index()];

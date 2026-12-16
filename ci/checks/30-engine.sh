@@ -10,11 +10,12 @@ cd "$(dirname "$0")/../../engine"
 cargo fmt --check
 RUSTFLAGS="-D warnings" cargo check --locked --all-targets
 cargo test --locked -- --nocapture
-./check_mutations.sh
+# The unit tests ran on the line above; the script checks only its mutations.
+./check_mutations.sh --no-unit-tests
 # 2,000 games per agent and 200 replays, every step checked; exits non-zero on any failure.
 cargo run --quiet --release --locked --example selfcheck -- 2000 200 1 1000
 # 500 games per agent with every observation round-tripped, 5 determinized playouts per game,
-# every log replayed, and 1,000 pairs of the two-world check; exits non-zero on any failure.
+# every log replayed, and 1,000 pairs of each two-world check; exits non-zero on any failure.
 cargo run --quiet --release --locked --example obscheck -- 500 5 1000 1 1000
 # The caller's example runs to its end: a playout, a search over determinized states, a replay.
 cargo run --quiet --release --locked --example caller

@@ -1,13 +1,14 @@
 //! Runs the observation check: complete games with each agent, every observation of every step
 //! round-tripped through determinization, determinized playouts, every log replayed; then the
-//! two-world check. Exits with status 1 on any failure.
+//! two-world checks, from the setup and from samples of one observation. Exits with status 1
+//! on any failure.
 //!
 //! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap]`
 
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::obscheck::{run, two_worlds, Config};
+use dominion_engine::obscheck::{run, sampled_worlds, two_worlds, Config};
 use dominion_engine::selfcheck::Agent;
 
 fn main() -> ExitCode {
@@ -26,11 +27,13 @@ fn main() -> ExitCode {
             || r.partial_equal != r.partial_replays
             || r.replays + r.capped != r.games;
     }
-    let t = Instant::now();
-    let r = two_worlds(pairs, seed);
-    println!("{r}");
-    println!("seconds {:.2}", t.elapsed().as_secs_f64());
-    failed |= r.first_failure.is_some() || r.equal != r.compared || r.observations_differ != r.told_apart;
+    for check in [two_worlds, sampled_worlds] {
+        let t = Instant::now();
+        let r = check(pairs, seed);
+        println!("{r}");
+        println!("seconds {:.2}", t.elapsed().as_secs_f64());
+        failed |= !r.clean();
+    }
     if failed {
         ExitCode::FAILURE
     } else {

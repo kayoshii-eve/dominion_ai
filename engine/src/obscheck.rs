@@ -10,9 +10,10 @@ use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
-use crate::decision::{Asker, Choice, Decision, GameResult, Legal};
+use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{CardId, Player, Slot};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
+use crate::observe::{Observation, Zone};
 use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
 use crate::state::{Rules, State};
 use crate::turn::Phase;
@@ -48,10 +49,16 @@ pub struct Report {
     /// Logs with every third draw left out, replayed with the game's own seed as the fallback.
     pub partial_replays: u64,
     pub partial_equal: u64,
-    /// The same logs with another fallback seed: games that still ended equal, and games that
-    /// stopped at a choice the different cards made illegal. Reported, not checked.
+    /// The same logs with another fallback seed: games that still ended equal, and where the
+    /// others stopped: a logged card the sampled deck did not hold (`Mismatch::Draw`), a
+    /// logged choice the different cards made illegal (`Mismatch::Choice`), a logged event of
+    /// another kind than the one due (`Mismatch::Event`), or anything else. Reported, not
+    /// checked.
     pub other_seed_equal: u64,
-    pub other_seed_choice_mismatch: u64,
+    pub other_seed_draw: u64,
+    pub other_seed_choice: u64,
+    pub other_seed_event: u64,
+    pub other_seed_otherwise: u64,
     pub failures: u64,
     pub panics: u64,
     pub first_failure: Option<String>,
@@ -76,16 +83,19 @@ impl fmt::Display for Report {
             "playouts from determinized states={} steps={} capped={}",
             self.playouts, self.playout_steps, self.playouts_capped
         )?;
+        writeln!(
+            f,
+            "replays={} equal={} partial_replays={} partial_equal={}",
+            self.replays, self.replays_equal, self.partial_replays, self.partial_equal
+        )?;
         write!(
             f,
-            "replays={} equal={} partial_replays={} partial_equal={} other_seed_equal={} \
-             other_seed_choice_mismatch={}",
-            self.replays,
-            self.replays_equal,
-            self.partial_replays,
-            self.partial_equal,
+            "other_seed equal={} stopped_at_draw={} stopped_at_choice={} stopped_at_event={} otherwise={}",
             self.other_seed_equal,
-            self.other_seed_choice_mismatch
+            self.other_seed_draw,
+            self.other_seed_choice,
+            self.other_seed_event,
+            self.other_seed_otherwise
         )?;
         if let Some(e) = &self.first_failure {
             write!(f, "\nfirst_failure {e}")?;
@@ -105,11 +115,56 @@ fn cap(turn_cap: u16) -> u64 {
     (turn_cap as u64 + 2) * DECK_CAP as u64
 }
 
-/// The checks of one state as `viewer` sees it: the determinized state holds the same cards
-/// (census) and breaks no zone invariant, its observation is the one it came from, and at the
-/// viewer's own decision it offers the real legal choices, as does the observation.
+/// The observation's readers account for every card of the game: for each kind, the cards
+/// `known` places in some zone and the cards `unknown` leaves unplaced add up to the census,
+/// and the unplaced cards fill exactly the places of the other player's hand, deck and discard
+/// pile that `size` counts and `known` does not. A reader that encodes an observation sees one
+/// consistent picture.
+fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Result<(), String> {
+    let (v, o) = (obs.viewer(), obs.viewer().other());
+    let mut zones = vec![Zone::Supply, Zone::Trash];
+    for p in [Player::P0, Player::P1] {
+        zones.extend([
+            Zone::Hand(p),
+            Zone::Deck(p),
+            Zone::Discard(p),
+            Zone::InPlay(p),
+            Zone::Tavern(p),
+            Zone::Aside(p),
+        ]);
+    }
+    let mut unplaced = 0u16;
+    for k in s.kinds.slots() {
+        let c = s.id(k);
+        let placed: u16 = zones.iter().map(|&z| u16::from(obs.known(z, c))).sum();
+        if placed + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
+            return Err(format!(
+                "P{} observes {placed} {} placed and {} unplaced of {}",
+                v.index(),
+                c.name(),
+                obs.unknown(c),
+                totals.get(k)
+            ));
+        }
+        unplaced += u16::from(obs.unknown(c));
+    }
+    let places: u16 = [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o)]
+        .into_iter()
+        .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
+        .sum();
+    if places != unplaced {
+        return Err(format!("P{} observes {places} places it cannot fill and {unplaced} unplaced cards", v.index()));
+    }
+    Ok(())
+}
+
+/// The checks of one state as `viewer` sees it: the observation accounts for every card, the
+/// determinized state holds the same cards (census) and breaks no zone invariant, its
+/// observation is the one it came from, and at the viewer's own decision it offers the real
+/// legal choices, as does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     let obs = s.observe(viewer);
+    accounts_for_every_card(s, &obs, totals)?;
     let det = obs.determinize(rng);
     if det.zones.census() != *totals {
         return Err(format!("P{} determinized: the census differs", viewer.index()));
@@ -220,11 +275,13 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
         Ok(end) if end == s => r.partial_equal += 1,
         other => return Err(format!("replay with draws left out: {:?}", other.map(|_| "another final state"))),
     }
-    match replay(&GameLog { fallback_seed: chance_seed ^ 0x5eed, ..partial }) {
-        Ok(end) if end == s => r.other_seed_equal += 1,
-        Err(Mismatch::Choice { .. }) => r.other_seed_choice_mismatch += 1,
-        _ => {}
-    }
+    *match replay(&GameLog { fallback_seed: chance_seed ^ 0x5eed, ..partial }) {
+        Ok(end) if end == s => &mut r.other_seed_equal,
+        Err(Mismatch::Draw { .. }) => &mut r.other_seed_draw,
+        Err(Mismatch::Choice { .. }) => &mut r.other_seed_choice,
+        Err(Mismatch::Event { .. }) => &mut r.other_seed_event,
+        _ => &mut r.other_seed_otherwise,
+    } += 1;
     Ok(())
 }
 
@@ -250,25 +307,18 @@ pub fn run(cfg: &Config) -> Report {
     r
 }
 
-/// What the viewer can see of a game, read from the true state without `observe`: the decision
-/// and, at the viewer's own decision, its legal choices; the turn, the extra turns, the
-/// tokens, the pending effects, the landscapes, the Boons and Hexes, the result; every zone's
-/// size; the public zones; the tops of the discard piles; the viewer's own hand and discard
-/// pile; and of every deck, who has seen each position and the kind of those the viewer has
-/// seen. The seen marks are left out on purpose: they are what is under test. Complete for the
-/// cards the engine runs on main, whose only public chance outcomes are the tops of discard
-/// piles; a card that shows a card from a hand and returns it needs its showing added here.
+/// What the viewer can see of the zones, read from the true state without `observe`: the
+/// decision and, at the viewer's own decision, its legal choices; every zone's size; the public
+/// zones; the tops of the discard piles; the viewer's own hand and discard pile; and of every
+/// deck, who has seen each position and the kind of those the viewer has seen. The seen marks
+/// are left out on purpose: they are what is under test. Complete for the cards the engine runs
+/// on main, whose only public chance outcomes are the tops of discard piles; a card that shows a
+/// card from a hand and returns it needs its showing added here. The public counters are read
+/// apart, by `counter_differing`.
 #[derive(PartialEq, Debug)]
 struct Visible {
     decision: Option<Decision>,
     legal: Option<Legal>,
-    result: Option<GameResult>,
-    turn: crate::turn::Turn,
-    extra: crate::turn::ExtraTurns,
-    tokens: [crate::state::Tokens; Player::COUNT],
-    pending: crate::state::Pending,
-    landscapes: crate::state::Landscapes,
-    fate: crate::state::FateDecks,
     sizes: Vec<u16>,
     public: Vec<u8>,
     tops: [Option<Slot>; Player::COUNT],
@@ -305,19 +355,30 @@ fn visible(s: &State, viewer: Player) -> Visible {
     Visible {
         decision,
         legal: decision.filter(|d| d.actor == viewer).map(|_| s.legal()),
-        result: s.result,
-        turn: s.turn,
-        extra: s.extra,
-        tokens: s.tokens,
-        pending: s.pending,
-        landscapes: s.landscapes,
-        fate: s.fate,
         sizes,
         public,
         tops: players.map(|p| s.zones.own[p.index()].discard_top),
         own,
         decks,
     }
+}
+
+/// The first public counter on which two states differ: the turn, the extra turns, the tokens,
+/// the pending effects, the landscapes, the Boons and Hexes, the result. Each changes only
+/// through public events, so two worlds whose zones look the same to the viewer agree on every
+/// one; a difference is a hidden card read into a public field, which the observation copies.
+fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
+    [
+        ("turn", a.turn != b.turn),
+        ("extra", a.extra != b.extra),
+        ("tokens", a.tokens != b.tokens),
+        ("pending", a.pending != b.pending),
+        ("landscapes", a.landscapes != b.landscapes),
+        ("fate", a.fate != b.fate),
+        ("result", a.result != b.result),
+    ]
+    .into_iter()
+    .find_map(|(field, differs)| differs.then_some(field))
 }
 
 /// The chance of one world of a pair. The viewer's cards come from a stream both worlds share,
@@ -329,6 +390,16 @@ struct WorldChance {
     viewer: Player,
     shared: Rng,
     own: Rng,
+}
+
+impl WorldChance {
+    /// The chances of the two worlds of a pair, seeded from `agent`.
+    fn pair(viewer: Player, agent: &mut Rng) -> (WorldChance, WorldChance) {
+        let shared = Rng::new(agent.next_u64());
+        let a = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
+        let b = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
+        (a, b)
+    }
 }
 
 impl Chance for WorldChance {
@@ -347,7 +418,11 @@ impl Chance for WorldChance {
 
 #[derive(Clone, Debug, Default)]
 pub struct TwoWorlds {
+    /// The check that built the pairs: `two_worlds` or `sampled_worlds`.
+    pub check: &'static str,
     pub pairs: u64,
+    /// Pairs whose two worlds were different states at their first step.
+    pub differ_at_start: u64,
     /// Steps at which the two worlds looked the same to the viewer and their observations were
     /// compared.
     pub compared: u64,
@@ -356,6 +431,9 @@ pub struct TwoWorlds {
     /// whose observations differed there.
     pub told_apart: u64,
     pub observations_differ: u64,
+    /// Pairs that ended on a public counter that differed while the zones the viewer sees were
+    /// equal: each is a failure.
+    pub counters_differ: u64,
     /// Pairs whose games both finished without the viewer telling them apart.
     pub finished: u64,
     /// Compared steps by decision kind and by whether the viewer was deciding.
@@ -365,12 +443,32 @@ pub struct TwoWorlds {
     pub first_failure: Option<String>,
 }
 
+impl TwoWorlds {
+    /// Every compared step equal, every pair told apart with differing observations, no
+    /// counter difference, no other failure.
+    pub fn clean(&self) -> bool {
+        self.first_failure.is_none()
+            && self.equal == self.compared
+            && self.observations_differ == self.told_apart
+            && self.counters_differ == 0
+    }
+}
+
 impl fmt::Display for TwoWorlds {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "two_worlds pairs={} compared={} equal={} told_apart={} observations_differ={} finished={}",
-            self.pairs, self.compared, self.equal, self.told_apart, self.observations_differ, self.finished
+            "{} pairs={} differ_at_start={} compared={} equal={} told_apart={} observations_differ={} \
+             counters_differ={} finished={}",
+            self.check,
+            self.pairs,
+            self.differ_at_start,
+            self.compared,
+            self.equal,
+            self.told_apart,
+            self.observations_differ,
+            self.counters_differ,
+            self.finished
         )?;
         let kinds: Vec<String> = self
             .by_kind
@@ -420,13 +518,70 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
     }
 }
 
-/// `pairs` pairs of games. Each pair has one kingdom, one rule set and one viewer, and the
-/// same choices are taken in both worlds: the viewer's from its legal list, the other player's
-/// from the choices legal in both worlds. At every step the two states are read with `visible`;
-/// while they agree the observations must be equal, and at the first step where they do not,
-/// the observations must differ.
+/// The two worlds of pair `i`, and how to step them.
+struct Pair {
+    i: u64,
+    worlds: [State; 2],
+    chances: (WorldChance, WorldChance),
+    viewer: Player,
+    pick: Agent,
+}
+
+/// Steps both worlds of `pair` with the same choices: the viewer's from its legal list, the
+/// other player's from the choices legal in both worlds. At every step the worlds are read with
+/// `visible` and `counter_differing`. While the viewer sees the same zones, every public counter
+/// and the observations must be equal; at the first step where the viewer sees a difference, the
+/// observations must differ.
+fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
+    let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick } = pair;
+    r.differ_at_start += u64::from(a != b);
+    loop {
+        if visible(&a, viewer) != visible(&b, viewer) {
+            r.told_apart += 1;
+            if a.observe(viewer) != b.observe(viewer) {
+                r.observations_differ += 1;
+            } else {
+                r.first_failure.get_or_insert_with(|| format!("pair {i}: the viewer can tell, the observations agree"));
+            }
+            break;
+        }
+        if let Some(field) = counter_differing(&a, &b) {
+            r.counters_differ += 1;
+            r.first_failure.get_or_insert_with(|| {
+                format!("pair {i}: the public counter `{field}` differs while the zones the viewer sees are equal")
+            });
+            break;
+        }
+        r.compared += 1;
+        if a.observe(viewer) == b.observe(viewer) {
+            r.equal += 1;
+        } else {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: the observations tell apart two worlds"));
+            break;
+        }
+        let Some(d) = a.decision() else {
+            r.finished += 1;
+            break;
+        };
+        if a.turn.number > 400 {
+            break;
+        }
+        let legal = common(&a.legal(), &b.legal());
+        let c = if d.actor == viewer { choose(pick, d, &legal, agent) } else { other_choice(pick, d, &legal, agent) };
+        *r.by_kind.entry((kind_name(&d), d.actor == viewer)).or_default() += 1;
+        if let Choice::Card(id) = c {
+            *r.by_card.entry(id).or_default() += 1;
+        }
+        a.step(c, &mut ca).expect("legal in both worlds");
+        b.step(c, &mut cb).expect("legal in both worlds");
+    }
+}
+
+/// `pairs` pairs of games stepped from their setup. Each pair has one kingdom, one rule set and
+/// one viewer; the other player's deck cards come from each world's own stream (`WorldChance`),
+/// so the worlds differ in the other player's hidden cards from the first draw.
 pub fn two_worlds(pairs: u64, seed: u64) -> TwoWorlds {
-    let mut r = TwoWorlds::default();
+    let mut r = TwoWorlds { check: "two_worlds", ..TwoWorlds::default() };
     for i in 0..pairs {
         r.pairs += 1;
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -434,49 +589,48 @@ pub fn two_worlds(pairs: u64, seed: u64) -> TwoWorlds {
         let rules = Rules { auto_single: i % 4 == 3 };
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 3 == 0 { Agent::Uniform } else { Agent::Greedy };
-        let shared = Rng::new(agent.next_u64());
-        let mut ca = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        let mut cb = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        let mut a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
-        let mut b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
-        loop {
-            if visible(&a, viewer) != visible(&b, viewer) {
-                r.told_apart += 1;
-                if a.observe(viewer) != b.observe(viewer) {
-                    r.observations_differ += 1;
-                } else {
-                    r.first_failure
-                        .get_or_insert_with(|| format!("pair {i}: the viewer can tell, the observations agree"));
-                }
-                break;
-            }
-            r.compared += 1;
-            if a.observe(viewer) == b.observe(viewer) {
-                r.equal += 1;
-            } else {
-                r.first_failure.get_or_insert_with(|| format!("pair {i}: the observations tell apart two worlds"));
-                break;
-            }
-            let Some(d) = a.decision() else {
-                r.finished += 1;
-                break;
-            };
-            if a.turn.number > 400 {
-                break;
-            }
-            let legal = common(&a.legal(), &b.legal());
-            let c = if d.actor == viewer {
-                choose(pick, d, &legal, &mut agent)
-            } else {
-                other_choice(pick, d, &legal, &mut agent)
-            };
-            *r.by_kind.entry((kind_name(&d), d.actor == viewer)).or_default() += 1;
-            if let Choice::Card(id) = c {
-                *r.by_card.entry(id).or_default() += 1;
-            }
-            a.step(c, &mut ca).expect("legal in both worlds");
-            b.step(c, &mut cb).expect("legal in both worlds");
+        let (mut ca, mut cb) = WorldChance::pair(viewer, &mut agent);
+        let a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
+        let b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
+        step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick }, &mut agent, &mut r);
+    }
+    r
+}
+
+/// `pairs` pairs of worlds sampled from one observation. Each pair plays one game to a decision
+/// drawn at random (up to 159 decisions in), observes it for one viewer, determinizes that
+/// observation with two seeds, checks that each sample observes as the observation it came
+/// from, and steps the two samples as `two_worlds` does. The samples start mid-game with the
+/// other player's hidden cards, their unseen deck positions and the viewer's own unseen
+/// positions dealt apart, which a pair stepped from its setup reaches only by its own draws.
+pub fn sampled_worlds(pairs: u64, seed: u64) -> TwoWorlds {
+    let mut r = TwoWorlds { check: "sampled_worlds", ..TwoWorlds::default() };
+    for i in 0..pairs {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5a3b_1ed0);
+        let kingdom = random_kingdom(&mut agent);
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
+        let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        for _ in 0..agent.below(160) {
+            let Some(d) = real.decision() else { break };
+            let c = choose(pick, d, &real.legal(), &mut agent);
+            real.step(c, &mut chance).expect("a legal choice");
         }
+        if real.decision().is_none() {
+            continue;
+        }
+        r.pairs += 1;
+        let obs = real.observe(viewer);
+        let a = obs.determinize(&mut Rng::new(agent.next_u64()));
+        let b = obs.determinize(&mut Rng::new(agent.next_u64()));
+        if a.observe(viewer) != obs || b.observe(viewer) != obs {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a sample observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick }, &mut agent, &mut r);
     }
     r
 }
@@ -486,6 +640,9 @@ mod tests {
     use super::*;
     use crate::ids::id;
     use crate::selfcheck::KINGDOM_CARDS;
+
+    const PAIRS: u64 = 300;
+    const COMPARED: u64 = 40_000;
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
     /// pairs, every decision kind with each player deciding, every card the engine runs named
@@ -499,6 +656,7 @@ mod tests {
         assert!(r.pairs >= 1_000 && r.compared >= 100_000, "{r}");
         assert_eq!(r.equal, r.compared, "{r}");
         assert_eq!(r.observations_differ, r.told_apart, "{r}");
+        assert_eq!(r.counters_differ, 0, "{r}");
         for phase in [Phase::Action, Phase::Treasure, Phase::Buy] {
             for own in [true, false] {
                 let n = r.by_kind.get(&(format!("{phase:?}/0"), own)).copied().unwrap_or(0);
@@ -514,6 +672,19 @@ mod tests {
                 r.by_card.get(&c)
             );
         }
+    }
+
+    /// Two samples of one mid-game observation, stepped with the same choices, observe the same
+    /// while the viewer sees the same zones, agree on every public counter meanwhile, and observe
+    /// differently from the first step at which the viewer can tell them apart. The release
+    /// example runs more pairs.
+    #[test]
+    fn two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart() {
+        let r = sampled_worlds(PAIRS, 0x5_a3b1);
+        println!("{r}");
+        assert!(r.clean(), "{r}");
+        assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= COMPARED, "{r}");
+        assert!(r.differ_at_start * 2 >= r.pairs, "most samples start apart\n{r}");
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release
