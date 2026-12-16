@@ -546,6 +546,34 @@ mod tests {
         assert_ne!(possessed(s).observe(P0), possessed(picking).observe(P0), "the possessor sees it");
     }
 
+    /// Library's set-aside decision holds the card just drawn, which only its owner saw
+    /// (Dominion2nd p.13, p.9). Two games that differ only in which Action P0 drew observe the
+    /// same for P1, and differently for P0. The merged tree of pull requests 17 and 18 showed the
+    /// card to P1 in the frame stack.
+    #[test]
+    fn the_card_library_drew_is_hidden_from_the_other_player() {
+        use crate::selfcheck::kit::Game;
+        let mut g = Game::new(&["Library", "Village", "Smithy"]);
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[], &[id::VILLAGE, id::SMITHY], &[]);
+        g.action_phase();
+        let worlds: Vec<Game> = (0..20)
+            .map(|seed| {
+                let mut w = g;
+                w.rng = Capped::test(seed);
+                w.play(id::LIBRARY);
+                w
+            })
+            .collect();
+        let drew = |c: CardId| *worlds.iter().find(|w| w.count(Loc::Hand(P0), c) == 1).expect("a seed draws it first");
+        let (village, smithy) = (drew(id::VILLAGE), drew(id::SMITHY));
+        for w in [village, smithy] {
+            assert_eq!(w.asks(), Some((P0, crate::decision::Asker::Card(id::LIBRARY), 2)));
+        }
+        assert_eq!(village.s.observe(P1), smithy.s.observe(P1), "P1 did not see which Action was drawn");
+        assert_ne!(village.s.observe(P0), smithy.s.observe(P0), "P0 drew it");
+    }
+
     /// Dominion2nd p.9: the Supply, the trash, the cards in play and the cards set aside face up
     /// are public.
     #[test]
