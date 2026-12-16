@@ -80,3 +80,21 @@ def test_the_readme_says_which_manifest_states_rust_version():
     text = README.read_text(encoding="utf-8")
     assert f"`python/Cargo.toml` states `rust-version = \"{version}\"`" in text
     assert "`engine/Cargo.toml` states none" in text
+
+
+def test_the_readme_says_how_many_times_a_step_copies_actions():
+    """The README, the docstring and the code agree: the Python layer copies the caller's array
+    once and checks the copy, and the native call copies that again before it releases the GIL."""
+    import inspect
+
+    import dominion as dm
+    from dominion import batch
+
+    text = " ".join(README.read_text(encoding="utf-8").split())
+    assert "The step copies `actions` in each layer, so twice per `VecEnv.step`" in text
+    doc = " ".join((dm.VecEnv.__doc__ or "").split())
+    assert "copies ``actions`` in each layer, once here and once in the native call" in doc
+    assert inspect.getsource(batch._actions).count("np.array(actions)") == 1
+    native = (README.parent / "python" / "rust" / "lib.rs").read_text(encoding="utf-8")
+    step = native[native.index("    fn step(\n") : native.index("py.detach(|| env.step(&actions")]
+    assert step.count("actions.as_slice()?.to_vec()") == 1, "one native copy, made before the GIL is released"

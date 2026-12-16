@@ -34,4 +34,4 @@ cache-keys = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-rs"
+addopts = "-rfEs"
