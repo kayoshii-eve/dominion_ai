@@ -499,6 +499,7 @@ fn zones() -> Vec<String> {
             Zone::Aside(p) => format!("aside{}", p.index()),
             Zone::Supply => "supply".to_string(),
             Zone::Trash => "trash".to_string(),
+            Zone::PossessedTrash(p) => format!("possessed_trash{}", p.index()),
         })
         .collect()
 }
