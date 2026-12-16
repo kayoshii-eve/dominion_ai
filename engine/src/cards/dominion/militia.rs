@@ -53,3 +53,73 @@ frames!(Militia => enum Frame {
     then Each(EachOther<Hit>),
     pick Discard(DiscardDown),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn militia_played(p1_hand: &[CardId]) -> Game {
+        let mut g = Game::new(&["Militia"]);
+        g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
+        g.arrange(P1, p1_hand, &[], &[], &[]);
+        g.action_phase();
+        g.play(id::MILITIA);
+        g
+    }
+
+    /// Dominion2nd p.13: two coins for the player, then the opponent cuts the hand to three cards,
+    /// picking the cards; the set goes to the discard pile at once.
+    #[test]
+    fn militia_gives_two_coins_then_the_opponent_keeps_three_cards() {
+        let mut g = militia_played(&[id::COPPER, id::COPPER, id::COPPER, id::ESTATE, id::DUCHY]);
+        assert_eq!(g.coins(), 2, "the coins come first");
+        assert_eq!(g.asks(), Some((P1, Asker::Card(id::MILITIA), 1)));
+        assert_eq!(g.s.decision().map(|d| d.actor), Some(P1), "the other player chooses");
+        g.step(card(id::COPPER));
+        assert_eq!(g.size(Loc::Hand(P1)), 5, "nothing moves until the set is complete");
+        g.step(card(id::ESTATE));
+        assert_eq!((g.size(Loc::Hand(P1)), g.count(Loc::Hand(P1), id::COPPER)), (3, 2));
+        assert_eq!((g.count(Loc::Discard(P1), id::COPPER), g.count(Loc::Discard(P1), id::ESTATE)), (1, 1));
+        let mut last = militia_played(&[id::COPPER, id::COPPER, id::COPPER, id::ESTATE, id::DUCHY]);
+        last.step(card(id::ESTATE));
+        assert_eq!(last.count(Loc::Hand(P1), id::DUCHY), 0, "after Estate only Duchy is left: the engine took it");
+    }
+
+    /// The pick is required: no Stop until it is complete; each kind in hand from the last pick
+    /// up; a card not in hand is refused.
+    #[test]
+    fn militia_offers_the_hand_and_no_stop() {
+        let mut g = militia_played(&[id::COPPER, id::COPPER, id::SILVER, id::ESTATE, id::DUCHY]);
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver"), Some("Estate"), Some("Duchy")]);
+        for c in [Choice::Stop, card(id::GOLD), card(id::MILITIA), Choice::Mode(0)] {
+            g.refused(c);
+        }
+        g.accepted(&g.legal());
+        g.step(card(id::SILVER));
+        assert_eq!(offered(&g.legal()), [Some("Estate"), Some("Duchy")], "Copper is below the last pick");
+        g.refused(Choice::Stop);
+    }
+
+    /// Dominion2nd p.13: three or fewer cards, nothing to discard and no decision; an empty hand
+    /// the same.
+    #[test]
+    fn militia_leaves_a_hand_of_three_or_fewer_alone() {
+        for hand in [&[id::COPPER, id::COPPER, id::ESTATE][..], &[]] {
+            let g = militia_played(hand);
+            assert!(g.past_actions(), "{hand:?}");
+            assert_eq!((g.size(Loc::Hand(P1)), g.size(Loc::Discard(P1)), g.coins()), (hand.len() as u16, 0, 2));
+        }
+    }
+
+    /// Dominion2nd p.7, assumption (Q-0009): the attacker learns how many were discarded and
+    /// the top card, not the other one.
+    #[test]
+    fn militia_shows_the_number_discarded_and_the_top_card_only() {
+        let mut g = militia_played(&[id::COPPER, id::COPPER, id::COPPER, id::ESTATE, id::DUCHY]);
+        g.step(card(id::COPPER));
+        g.step(card(id::ESTATE));
+        let top = g.top_of_discard(P1).expect("a top card");
+        let other = if top == id::ESTATE { id::COPPER } else { id::ESTATE };
+        assert_eq!((g.seen(P0, Loc::Discard(P1), top), g.seen(P0, Loc::Discard(P1), other)), (1, 0));
+    }
+}

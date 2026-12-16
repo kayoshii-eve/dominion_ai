@@ -20,8 +20,10 @@ use crate::zones::{Counts, Loc, DECK_CAP};
 
 /// The kingdom cards the run loop runs: the 26 of the base set (Dominion2nd p.2). A self-check
 /// kingdom is ten of them, as the rulebook asks (p.3).
-pub const KINGDOM_CARDS: [&str; 16] = [
+pub const KINGDOM_CARDS: [&str; 22] = [
     "Artisan",
+    "Bandit",
+    "Bureaucrat",
     "Cellar",
     "Chapel",
     "Council Room",
@@ -30,12 +32,16 @@ pub const KINGDOM_CARDS: [&str; 16] = [
     "Harbinger",
     "Laboratory",
     "Market",
+    "Merchant",
+    "Militia",
     "Mine",
+    "Moat",
     "Moneylender",
     "Poacher",
     "Remodel",
     "Smithy",
     "Village",
+    "Witch",
     "Workshop",
 ];
 
@@ -232,6 +238,12 @@ pub fn choose(agent: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choice
     }
 }
 
+/// Whether "play all" plays `p`'s cards of kind `k`: a Treasure marked safe.
+fn autoplays(s: &State, p: Player, k: crate::ids::Slot) -> bool {
+    let safe = s.behavior_of(k, crate::state::Whose::Player(p)).autoplay() == crate::card::Autoplay::Safe;
+    safe && info(s.id(k)).types.has(Types::TREASURE)
+}
+
 /// The cards a choice plays: an Action or a Treasure by name, every Treasure in hand that
 /// "play all" plays, a card Throne Room plays twice (Dominion2nd p.14), or the card Vassal
 /// turned up and plays (p.14).
@@ -249,8 +261,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         }
         (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
             for k in s.kinds.slots() {
-                let safe = s.behavior_of(k, crate::state::Whose::Player(p)).autoplay() == crate::card::Autoplay::Safe;
-                if safe && info(s.id(k)).types.has(Types::TREASURE) {
+                if autoplays(s, p, k) {
                     let n = s.zones.count(Loc::Hand(p), k) as u64;
                     if n > 0 {
                         *out.entry(s.id(k)).or_default() += n;
@@ -263,11 +274,22 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
 }
 
 /// Plays the stack still owes, by kind: the plays left of a repeated play (`Resolved`,
-/// `NextPlay`) and play steps not run yet. A Throne Room's second play waits there while the
-/// first one pauses at a decision.
+/// `NextPlay`), play steps not run yet, and the Treasures "play all" has yet to play. A Throne
+/// Room's second play waits there while the first one pauses at a decision, and "play all"
+/// waits while a Silver's window asks for Merchant's coin.
 fn owed(s: &State) -> Counts {
     let mut owed = Counts::default();
     for f in s.stack.as_slice() {
+        if let Frame::Engine(EngineFrame::PlayAll(p)) = *f {
+            for k in s.kinds.slots() {
+                if autoplays(s, p, k) {
+                    for _ in 0..s.zones.count(Loc::Hand(p), k) {
+                        owed.bump(k);
+                    }
+                }
+            }
+            continue;
+        }
         let (card, n) = match *f {
             Frame::Engine(EngineFrame::Resolved { me, plays_left } | EngineFrame::NextPlay { me, plays_left }) => {
                 (s.zones.find(me.host).map_or(me.card(), |r| r.card()), plays_left)
@@ -1006,6 +1028,11 @@ pub(crate) mod kit {
         /// The turn has left its Action phase: the decision is the Treasure or the Buy one.
         pub(crate) fn past_actions(&self) -> bool {
             matches!(self.asks(), Some((_, Asker::Turn(Phase::Treasure | Phase::Buy), 0)))
+        }
+
+        /// Entries in the pending table.
+        pub(crate) fn pending(&self) -> usize {
+            self.s.pending.len()
         }
 
         pub(crate) fn coins(&self) -> u16 {

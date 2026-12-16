@@ -77,7 +77,7 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
 /// The kinds the run loop runs: the seven basic cards and the kingdom cards of the base set
 /// (Dominion2nd p.2) done so far. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later work cannot be reached.
-const RUNS: [Runs; 23] = [
+const RUNS: [Runs; 29] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -87,6 +87,10 @@ const RUNS: [Runs; 23] = [
     row(id::CURSE, 0, 0, 0),
     // Answer: the gain, then its window under the put-back ask; then the topdeck.
     row(id::ARTISAN, 2, 2, 0),
+    // Victim: reveal (with a shuffle window and itself again) over the ask and the discard: 4.
+    row(id::BANDIT, 2, 4, 0),
+    // Victim: the ask or the hand reveal, then the topdeck: 1.
+    row(id::BUREAUCRAT, 2, 1, 0),
     // Pick: the bulk discard over the draw, which may shuffle: 2.
     row(id::CELLAR, 2, 2, 0),
     row(id::CHAPEL, 1, 1, 0),
@@ -96,13 +100,19 @@ const RUNS: [Runs; 23] = [
     row(id::HARBINGER, 3, 1, 0),
     row(id::LABORATORY, 2, 0, 0),
     row(id::MARKET, 4, 0, 0),
+    // The later effect adds a coin: 1 frame.
+    row(id::MERCHANT, 2, 0, 1),
+    row(id::MILITIA, 2, 1, 0),
     // Answer: the trash, then its window under the gain ask; then the gain and its window.
     row(id::MINE, 1, 2, 0),
+    // The reaction writes a reveal and the unaffected mark: 2 frames.
+    row(id::MOAT, 1, 0, 2),
     row(id::MONEYLENDER, 1, 2, 0),
     row(id::POACHER, 4, 1, 0),
     row(id::REMODEL, 1, 2, 0),
     row(id::SMITHY, 1, 0, 0),
     row(id::VILLAGE, 2, 0, 0),
+    row(id::WITCH, 2, 1, 0),
     row(id::WORKSHOP, 1, 1, 0),
 ];
 
@@ -492,7 +502,7 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        for name in ["Throne Room", "Militia", "Moat", "Merchant", "Royal Carriage", "Band of Misfits", "Overlord"] {
+        for name in ["Throne Room", "Vassal", "Library", "Sentry", "Royal Carriage", "Band of Misfits", "Overlord"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -550,6 +560,18 @@ mod tests {
         assert_eq!(bound(&["Market", "Village"]), 7);
         assert_eq!(bound(&["Poacher"]), 7, "four frames: the draw's shuffle under three more");
         assert_eq!(bound(&["Remodel", "Chapel", "Cellar"]), 5, "their continuations stay within the Treasure's 5");
+        assert_eq!(bound(&["Militia"]), 5, "an Attack opens three frames; nothing reacts");
+        assert_eq!(bound(&["Moat", "Militia"]), 7, "Moat answers: the window again, a reveal and the mark");
+        assert_eq!(bound(&["Merchant"]), 6, "a Silver's window fires Merchant's coin");
+        assert_eq!(bound(&["Bandit"]), 6, "the victim's reveal shuffles under the ask and the discard");
+    }
+
+    /// Merchant registers one later effect, so each player can hold one entry: 2. It registers
+    /// no host and plays no card, so one record is pinned.
+    #[test]
+    fn merchant_needs_one_pending_entry_per_player() {
+        let k = Kingdom::from_names(&["Merchant", "Moat", "Militia"], &[]).expect("runs");
+        assert_eq!((k.pending_bound(), k.pinned_bound()), (2, 1));
     }
 
     /// The pending and pinned bounds of kingdoms without a card that plays cards or registers a

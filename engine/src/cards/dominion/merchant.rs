@@ -38,3 +38,73 @@ impl Later<Merchant> for FirstSilver {
 frames!(Merchant => enum Frame {
     later FirstSilver(FirstSilver),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn merchants_played(n: usize, rules: Rules) -> Game {
+        let mut g = Game::with(&["Merchant"], rules, 17);
+        let mut hand = vec![id::MERCHANT; n];
+        hand.extend([id::SILVER, id::SILVER]);
+        g.arrange(P0, &hand, &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        for _ in 0..n {
+            g.play(id::MERCHANT);
+        }
+        g.until(P0, Phase::Treasure);
+        g
+    }
+
+    /// Dominion2nd p.13: one card and one more Action when played; the first Silver played
+    /// this turn brings one coin more; a second Silver does not.
+    #[test]
+    fn merchant_adds_a_coin_to_the_first_silver_only() {
+        let mut g = merchants_played(1, Rules::default());
+        assert_eq!((g.actions(), g.count(Loc::Hand(P0), id::COPPER)), (1, 1));
+        g.step(card(id::SILVER));
+        assert_eq!(g.coins(), 3);
+        g.step(card(id::SILVER));
+        assert_eq!(g.coins(), 5);
+    }
+
+    /// Dominion2nd p.13: two Merchants each add a coin to the first Silver, and nothing to the
+    /// second.
+    #[test]
+    fn two_merchants_add_two_coins_to_the_first_silver() {
+        let mut g = merchants_played(2, Rules::default());
+        g.step(card(id::SILVER));
+        assert_eq!(g.coins(), 4);
+        g.step(card(id::SILVER));
+        assert_eq!(g.coins(), 6);
+    }
+
+    /// The coin is required, not offered with Stop: with `auto_single` off the Silver's window
+    /// is returned with Merchant's effect as its one choice. "Play all" stops there and goes on.
+    #[test]
+    fn merchants_coin_is_a_required_effect_of_the_silvers_window() {
+        let mut g = merchants_played(1, Rules { auto_single: false });
+        g.step(Choice::Mode(0));
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Treasure), 1)));
+        assert_eq!(g.legal(), [card(id::MERCHANT)]);
+        g.refused(Choice::Stop);
+        g.step(card(id::MERCHANT));
+        assert_eq!(g.coins(), 2 + 1 + 2 + 1, "Silver, Merchant, Silver, Copper");
+    }
+
+    /// No Silver this turn: nothing; the effect ends with the turn, so a Silver next turn
+    /// brings two coins.
+    #[test]
+    fn merchants_effect_ends_with_the_turn() {
+        let mut g = Game::new(&["Merchant"]);
+        g.arrange(P0, &[id::MERCHANT], &[id::COPPER], &[], &[]);
+        g.action_phase();
+        g.play(id::MERCHANT);
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::COPPER));
+        assert_eq!(g.coins(), 1);
+        g.until(P0, Phase::Buy);
+        g.step(Choice::Stop);
+        assert_eq!(g.pending(), 0, "gone once the turn is over");
+    }
+}

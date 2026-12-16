@@ -29,3 +29,35 @@ impl Victim<Witch> for Hit {
 frames!(Witch => enum Frame {
     then Each(EachOther<Hit>),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn witch_played(curses: u8) -> Game {
+        let mut g = Game::new(&["Witch"]);
+        g.drain(id::CURSE, 10 - curses);
+        g.arrange(P0, &[id::WITCH], &[id::GOLD, id::SILVER], &[], &[]);
+        g.action_phase();
+        g.play(id::WITCH);
+        g
+    }
+
+    /// Dominion2nd p.14: two cards, then the opponent receives a Curse, taken from the Supply into the
+    /// discard pile, seen by both; nobody decides anything.
+    #[test]
+    fn witch_draws_two_and_curses_the_opponent() {
+        let g = witch_played(10);
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Hand(P0), id::SILVER)), (1, 1));
+        assert_eq!((g.count(Loc::Discard(P1), id::CURSE), g.count(Loc::Supply, id::CURSE)), (1, 9));
+        assert_eq!((g.top_of_discard(P1), g.seen(P0, Loc::Discard(P1), id::CURSE)), (Some(id::CURSE), 1));
+        assert!(g.past_actions(), "no decision on the way");
+    }
+
+    /// Dominion2nd p.14: with the Curses gone, Witch still draws two.
+    #[test]
+    fn witch_with_no_curse_left_still_draws_two() {
+        let g = witch_played(0);
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Discard(P1), id::CURSE)), (2, 0));
+    }
+}
