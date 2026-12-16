@@ -172,18 +172,16 @@ pub(crate) enum TurnKind {
 /// Extra turns waiting, in the order they will be taken. They run after the current turn is
 /// completely over (Dominion-Alchemy-Rules p.5).
 ///
-/// During a turn, `ExtraTurn` steps only count into `this_turn`. When the turn is over its
-/// extra turns join the end of `queue`: the turn player's Outpost turn first, then the other
-/// player's possessed turns, because an Outpost and a Possession played in one turn give the
-/// Outpost turn first (Dominion-Alchemy-Rules p.5). Turns queued in different turns are taken
-/// in the order they were queued: an assumption (Q-0011). An entry joins the last one when
-/// player and kind match, which keeps the order.
+/// During a turn, `ExtraTurn` steps only mark `this_turn`. When the turn is over its extra turns
+/// join the end of `queue`: the turn player's Outpost turn first, then the other player's
+/// possessed turn (Dominion-Alchemy-Rules p.5). Taking the queue in order is also the rule of the
+/// Japanese Dominion wiki's page for Possession (waiting turns of the player who had the last
+/// turn first, that player choosing among several): with two players, Outpost and Possession
+/// under the 2023 errata, both give the same turn at every reachable point (Q-0011; the model
+/// test `the_queue_takes_the_turn_the_page_s_rule_takes`).
 ///
-/// Capacity 4. With Outpost and Possession, the only M1 cards that give extra turns, the queue
-/// never holds more than 3 entries: a search over every turn sequence up to 30 turns finds 3 as
-/// the longest (design document, capacity table). If an entry would still not fit, the turn
-/// joins the last entry with the same player and kind, which keeps the count and changes only
-/// the order; if there is none, `dropped` counts it and the turn is not taken. Nothing panics.
+/// Capacity 4. The same model test finds 3 as the longest queue. If an entry would still not
+/// fit, `dropped` counts it and the turn is not taken. Nothing panics.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ExtraTurns {
     pub(crate) queue: Inline<ExtraTurn, 4>,
@@ -191,57 +189,53 @@ pub(crate) struct ExtraTurns {
     pub(crate) dropped: u8,
 }
 
-/// `count` turns of `kind` for `player`, in a row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ExtraTurn {
     pub(crate) player: Player,
     pub(crate) kind: TurnKind,
-    pub(crate) count: u8,
 }
 
 /// The extra turns the turn in progress has earned so far.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ThisTurn {
-    /// An Outpost turn for the turn player (at most one: only the first Outpost works).
+    /// An Outpost turn for the turn player (only the first Outpost works).
     pub(crate) outpost: bool,
-    /// Possessed turns for the other player, one per Possession play (cumulative, p.6).
-    pub(crate) possessed: u8,
+    /// A possessed turn for the other player: one, however many times Possession was played
+    /// this turn (2023 errata).
+    pub(crate) possessed: bool,
 }
 
 impl ExtraTurns {
     /// Called once the turn is over, before the next turn is chosen.
     pub(crate) fn end_turn(&mut self, player: Player) {
         let earned = core::mem::take(&mut self.this_turn);
-        if earned.outpost {
-            self.join(ExtraTurn { player, kind: TurnKind::Outpost, count: 1 });
-        }
-        if earned.possessed > 0 {
-            self.join(ExtraTurn { player: player.other(), kind: TurnKind::Possessed, count: earned.possessed });
-        }
-    }
-
-    fn join(&mut self, e: ExtraTurn) {
-        let same = |l: &&mut ExtraTurn| l.player == e.player && l.kind == e.kind;
-        if let Some(last) = self.queue.as_mut_slice().last_mut().filter(same) {
-            last.count = last.count.saturating_add(e.count);
-        } else if !self.queue.is_full() {
-            self.queue.push(e);
-        } else if let Some(m) = self.queue.as_mut_slice().iter_mut().rev().find(same) {
-            m.count = m.count.saturating_add(e.count);
-        } else {
-            self.dropped = self.dropped.saturating_add(e.count);
+        let outpost = earned.outpost.then_some(ExtraTurn { player, kind: TurnKind::Outpost });
+        let possessed = earned.possessed.then_some(ExtraTurn { player: player.other(), kind: TurnKind::Possessed });
+        for e in [outpost, possessed].into_iter().flatten() {
+            if self.queue.is_full() {
+                self.dropped = self.dropped.saturating_add(1);
+            } else {
+                self.queue.push(e);
+            }
         }
     }
 
-    /// Takes one turn from the head of the queue.
-    fn take(&mut self) -> Option<(Player, TurnKind)> {
-        let head = *self.queue.as_slice().first()?;
-        if head.count > 1 {
-            self.queue.as_mut_slice()[0].count -= 1;
-        } else {
+    /// The next extra turn after the turn `prev`, and how many possessed turns left the queue
+    /// untaken on the way. A possessed turn is not taken when it would be its player's second
+    /// extra turn in a row, that is when `prev` is an extra turn of the same player (2023
+    /// errata). A turn of the other player in between breaks the row: the reading of Q-0017.
+    fn take(&mut self, prev: &Turn) -> (Option<(Player, TurnKind)>, u8) {
+        let mut not_taken = 0;
+        while let Some(&head) = self.queue.as_slice().first() {
             self.queue.remove(0);
+            let in_a_row = prev.kind != TurnKind::Normal && prev.player == head.player;
+            if head.kind == TurnKind::Possessed && in_a_row {
+                not_taken += 1;
+                continue;
+            }
+            return (Some((head.player, head.kind)), not_taken);
         }
-        Some((head.player, head.kind))
+        (None, not_taken)
     }
 }
 
@@ -261,8 +255,9 @@ pub(crate) enum Counter {
     Coins(u8),
     /// Potions to spend (`Turn::potions`).
     Potions(u8),
-    /// Victory tokens for a player. The step gives them to the possessor in a possessed turn
-    /// (Dominion-Alchemy-Rules p.5).
+    /// Victory tokens for a player. In a possessed turn the possessed player keeps them: of the
+    /// tokens that player would get, only Debt goes to the possessor (Dominion-Alchemy-Rules p.5,
+    /// and the 2023 errata).
     VpTokens(Player, i8),
 }
 
@@ -1134,7 +1129,9 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
             Player::P1
         }
     };
-    let (player, kind) = s.extra.take().unwrap_or_else(|| (normal(), TurnKind::Normal));
+    let (taken, not_taken) = s.extra.take(&prev);
+    steps.possessed_not_taken(not_taken);
+    let (player, kind) = taken.unwrap_or_else(|| (normal(), TurnKind::Normal));
     s.turn = Turn {
         player,
         controller: if kind == TurnKind::Possessed { player.other() } else { player },
@@ -1147,7 +1144,7 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
         bought: false,
         cleanup_draw: 5,
         flags: 0,
-        previous_was_mine: prev.number > 0 && prev.player == player,
+        previous_was_mine: previous_was_mine(&prev, player),
         played: Counts::default(),
         number: prev.number.saturating_add(1),
         returned: false,
@@ -1164,6 +1161,12 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
     steps.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
 }
 
+/// Whether the turn before a turn of `player` was `player`'s, whatever its kind; a possessed turn
+/// is its possessed player's. Outpost works only when it was not (Seaside2nd p.5).
+fn previous_was_mine(prev: &Turn, player: Player) -> bool {
+    prev.number > 0 && prev.player == player
+}
+
 /// The cost of a bought card leaves the turn's coins and Potions, a Buy is used, and no Treasure
 /// may be played after (Dominion2nd p.5). A Debt cost becomes Debt (Dominion-Empires-Rules p.4).
 fn pay(s: &mut State, card: Slot) {
@@ -1173,6 +1176,8 @@ fn pay(s: &mut State, card: Slot) {
     t.potions = t.potions.saturating_sub(cost.potion as u8);
     t.buys = t.buys.saturating_sub(1);
     t.bought = true;
+    // In a possessed turn this Debt belongs to the possessor (2023 errata). No card that setup
+    // accepts costs Debt; the unit that runs Debt redirects it here and in `BuyAnswer::PayDebt`.
     let tokens = &mut s.tokens[t.player.index()];
     tokens.debt = tokens.debt.saturating_add(cost.debt);
 }
@@ -1207,6 +1212,8 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
     s.pending.retain(|e| e.next_turn);
     let p = s.turn.player;
+    // Not a discard: no Discard window opens, so nothing can react to the return (the Japanese
+    // Dominion wiki's page for Possession).
     if s.turn.kind == TurnKind::Possessed {
         let set_aside = Loc::PossessedTrash(p);
         for k in s.kinds.slots() {
@@ -1315,8 +1322,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 Counter::Coins(n) => t.coins = t.coins.saturating_add(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
                 Counter::VpTokens(p, n) => {
-                    let to = if t.kind == TurnKind::Possessed && p == t.player { t.controller } else { p };
-                    let vp = &mut s.tokens[to.index()].vp;
+                    let vp = &mut s.tokens[p.index()].vp;
                     *vp = vp.saturating_add(n as i16);
                 }
             }
@@ -1380,11 +1386,20 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealDiscard { player } => apply(s, player, Move::RevealDiscard, chance),
         Step::LookDiscard { player } => apply(s, player, Move::LookDiscard, chance),
         Step::Gain { player, card, to } => {
-            // F7: a possessed player's gains go to the possessor's discard pile, wherever they
-            // were headed (Dominion-Alchemy-Rules p.5).
+            // F7: what a possessed player would gain, the possessor gains, at the card's own gain
+            // place and not the one the effect names (Dominion-Alchemy-Rules p.5, the Japanese
+            // Dominion wiki's page for Possession). Every card setup accepts is gained to the
+            // discard pile; a card with its own place (Nomad Camp, Den of Sin) needs it here. The
+            // Gain window is the possessor's. The effect that asked learns that its player gained
+            // nothing.
             let possessed = s.turn.kind == TurnKind::Possessed && player == s.turn.player;
-            let (owner, to) = if possessed { (s.turn.controller, GainTo::Discard) } else { (player, to) };
-            moved_with_window(s, steps, chance, owner, Move::Gain(card, to), When::Gain)
+            if possessed {
+                let possessor = s.turn.controller;
+                moved_with_window(s, steps, chance, possessor, Move::Gain(card, GainTo::Discard), When::Gain);
+                none
+            } else {
+                moved_with_window(s, steps, chance, player, Move::Gain(card, to), When::Gain)
+            }
         }
         Step::Trash { player, card, from } => {
             moved_with_window(s, steps, chance, player, Move::Trash(card, from), When::Trash)
@@ -1455,7 +1470,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             let earned = &mut s.extra.this_turn;
             match kind {
                 TurnKind::Outpost => earned.outpost = true,
-                TurnKind::Possessed => earned.possessed = earned.possessed.saturating_add(1),
+                TurnKind::Possessed => earned.possessed = true,
                 TurnKind::Normal => {}
             }
             none
@@ -1534,133 +1549,235 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, VecDeque};
+    use super::{previous_was_mine, ExtraTurn, ExtraTurns, Player, ThisTurn, Turn, TurnKind};
+    use std::collections::{BTreeSet, HashSet, VecDeque};
 
-    /// The capacity row of `ExtraTurns`: a model of the queue rule, not the engine's body. A turn
-    /// of player `x` may play an Outpost that works (only when the previous turn was not `x`'s)
-    /// and 0 to 4 Possessions. At its end the Outpost entry and then the possessed entry join the
-    /// queue, each merging into the last entry when player and kind match. Every sequence of up
-    /// to 30 turns is searched; the longest queue has 3 entries, below the capacity of 4.
-    #[test]
-    fn extra_turn_queue_model_never_passes_three_entries() {
-        type Queue = Vec<(u8, bool, u8)>; // (player, is Outpost, count)
-        fn join(mut q: Queue, e: (u8, bool, u8)) -> Queue {
-            match q.last_mut() {
-                Some(last) if last.0 == e.0 && last.1 == e.1 => last.2 += e.2,
-                _ => q.push(e),
-            }
-            q
+    const N: u8 = 0;
+    const O: u8 = 1;
+    const P: u8 = 2;
+
+    /// A turn of the model: its player and its kind (`N`, `O` or `P`).
+    type T = (u8, u8);
+
+    fn kind(k: TurnKind) -> u8 {
+        match k {
+            TurnKind::Normal => N,
+            TurnKind::Outpost => O,
+            TurnKind::Possessed => P,
         }
-        let mut seen: HashMap<(Queue, u8, u8), ()> = HashMap::new();
-        let mut frontier: VecDeque<(Queue, Option<u8>, u8, u8)> = VecDeque::from([(vec![], None, 0, 0)]);
-        let mut longest = 0;
-        while let Some((q, prev, next_normal, turns)) = frontier.pop_front() {
-            if turns == 30 {
+    }
+
+    fn turn_kind(k: u8) -> TurnKind {
+        [TurnKind::Normal, TurnKind::Outpost, TurnKind::Possessed][k as usize]
+    }
+
+    /// A point between two turns: the turn before (`None` before the first), the waiting extra
+    /// turns in the engine's order, and the player of the last normal turn.
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    struct Between {
+        prev: Option<T>,
+        waiting: Vec<T>,
+        last_normal: Option<u8>,
+    }
+
+    /// What the engine does at a point between turns.
+    struct Next {
+        /// The extra turn `ExtraTurns::take` takes, if any.
+        taken: Option<T>,
+        /// The turn that starts: that extra turn, or the next normal turn.
+        turn: T,
+        not_taken: u8,
+        queue: ExtraTurns,
+    }
+
+    impl Between {
+        fn prev_turn(&self) -> Turn {
+            self.prev.map_or(Turn::default(), |(p, k)| Turn {
+                player: Player(p),
+                kind: turn_kind(k),
+                number: 1,
+                ..Turn::default()
+            })
+        }
+
+        fn next(&self) -> Next {
+            let mut queue = ExtraTurns::default();
+            for &(p, k) in &self.waiting {
+                queue.queue.push(ExtraTurn { player: Player(p), kind: turn_kind(k) });
+            }
+            let (taken, not_taken) = queue.take(&self.prev_turn());
+            let taken = taken.map(|(p, k)| (p.0, kind(k)));
+            let turn = taken.unwrap_or((self.last_normal.map_or(0, |p| 1 - p), N));
+            Next { taken, turn, not_taken, queue }
+        }
+
+        /// Outpost works in `turn` (the engine's `previous_was_mine`, Seaside2nd p.5).
+        fn outpost_works(&self, turn: T) -> bool {
+            !previous_was_mine(&self.prev_turn(), Player(turn.0))
+        }
+
+        /// The point after the next turn, in which its player plays a working Outpost or not
+        /// and Possession (any number of times) or not.
+        fn after(&self, outpost: bool, possessed: bool) -> (Between, u8) {
+            let Next { turn, mut queue, .. } = self.next();
+            queue.this_turn = ThisTurn { outpost, possessed };
+            queue.end_turn(Player(turn.0));
+            let waiting = queue.queue.as_slice().iter().map(|e| (e.player.0, kind(e.kind))).collect();
+            let last_normal = if turn.1 == N { Some(turn.0) } else { self.last_normal };
+            (Between { prev: Some(turn), waiting, last_normal }, queue.dropped)
+        }
+    }
+
+    /// Every point between turns that two players reach with Outpost and Possession under the
+    /// 2023 errata, the engine's `ExtraTurns` keeping the queue. The state space is finite, so
+    /// the search ends without a turn limit.
+    fn reachable() -> Vec<Between> {
+        let start = Between { prev: None, waiting: Vec::new(), last_normal: None };
+        let (mut seen, mut open, mut all) = (HashSet::from([start.clone()]), VecDeque::from([start]), Vec::new());
+        while let Some(b) = open.pop_front() {
+            let turn = b.next().turn;
+            for outpost in [false, true].into_iter().filter(|&o| !o || b.outpost_works(turn)) {
+                for possessed in [false, true] {
+                    let (a, dropped) = b.after(outpost, possessed);
+                    assert_eq!(dropped, 0, "the queue overflowed");
+                    if seen.insert(a.clone()) {
+                        open.push_back(a);
+                    }
+                }
+            }
+            all.push(b);
+        }
+        all
+    }
+
+    /// The page's rule for the waiting turns (Japanese Dominion wiki, page for Possession): the
+    /// waiting turns of the player who had the turn before go first, that player choosing among
+    /// them, then the other player's. A possessed turn that would be its player's second extra
+    /// turn in a row is not taken. Every turn that may come next; `None` when none does.
+    fn page_next(prev: Option<T>, waiting: &[T]) -> BTreeSet<Option<T>> {
+        let mut next = BTreeSet::new();
+        let mut open = vec![waiting.to_vec()];
+        while let Some(pool) = open.pop() {
+            let Some(prev) = prev else {
+                next.insert(pool.first().copied());
                 continue;
-            }
-            let (x, rest, next_normal) = match q.split_first() {
-                Some((&(p, k, c), rest)) if c > 1 => (p, [&[(p, k, c - 1)], rest].concat(), next_normal),
-                Some((&(p, _, _), rest)) => (p, rest.to_vec(), next_normal),
-                None => (next_normal, vec![], 1 - next_normal),
             };
-            for outpost in [false, true] {
-                if outpost && prev == Some(x) {
-                    continue;
-                }
-                for possessions in 0..=4u8 {
-                    let mut q2 = rest.clone();
-                    if outpost {
-                        q2 = join(q2, (x, true, 1));
-                    }
-                    if possessions > 0 {
-                        q2 = join(q2, (1 - x, false, possessions));
-                    }
-                    longest = longest.max(q2.len());
-                    if seen.insert((q2.clone(), x, next_normal), ()).is_none() {
-                        frontier.push_back((q2, Some(x), next_normal, turns + 1));
-                    }
+            let mine: Vec<T> = pool.iter().copied().filter(|t| t.0 == prev.0).collect();
+            let first = if mine.is_empty() { pool.clone() } else { mine };
+            if first.is_empty() {
+                next.insert(None);
+            }
+            for t in first {
+                if t.1 == P && prev.1 != N && prev.0 == t.0 {
+                    let mut rest = pool.clone();
+                    rest.remove(rest.iter().position(|&u| u == t).expect("in the pool"));
+                    open.push(rest);
+                } else {
+                    next.insert(Some(t));
                 }
             }
         }
+        next
+    }
+
+    /// Q-0011 under the 2023 errata, two players, Outpost and Possession. At every point the
+    /// search reaches, the turn the engine's queue takes (the order the turns were reserved,
+    /// Outpost first within a turn) is the only turn the page's rule allows: the two rules never
+    /// differ, and the page's choice among one player's turns never changes which turn comes.
+    /// The queue never holds more than 3 entries, below the capacity of 4.
+    #[test]
+    fn the_queue_takes_the_turn_the_page_s_rule_takes() {
+        let all = reachable();
+        let (mut two_or_more, mut not_taken, mut longest) = (0, 0, 0);
+        for b in &all {
+            let next = b.next();
+            assert_eq!(
+                page_next(b.prev, &b.waiting),
+                BTreeSet::from([next.taken]),
+                "waiting {:?} after {:?}",
+                b.waiting,
+                b.prev
+            );
+            two_or_more += usize::from(b.waiting.len() >= 2);
+            not_taken += next.not_taken as usize;
+            longest = longest.max(b.waiting.len());
+        }
+        println!(
+            "extra turn model: points={} two_or_more_waiting={two_or_more} possessed_not_taken={not_taken} longest_queue={longest}",
+            all.len()
+        );
         assert_eq!(longest, 3);
+        assert!(two_or_more > 0 && not_taken > 0, "the search reaches the cases the rules could split on");
     }
 
-    type Model = Vec<(u8, bool, u8)>;
-
-    fn model_join(mut q: Model, e: (u8, bool, u8)) -> Model {
-        match q.last_mut() {
-            Some(last) if last.0 == e.0 && last.1 == e.1 => last.2 += e.2,
-            _ => q.push(e),
-        }
-        q
-    }
-
-    fn queue_of(e: &super::ExtraTurns) -> Model {
-        e.queue.as_slice().iter().map(|t| (t.player.0, t.kind == super::TurnKind::Outpost, t.count)).collect()
-    }
-
-    /// `ExtraTurns::end_turn` and `take` against the model above, over 2,000 random sequences of
-    /// 30 turns from one seed (a working Outpost or not, 0 to 4 Possessions a turn): after every
-    /// turn the engine's queue equals the model's, and nothing is dropped.
+    /// Outpost's limit, two players. The engine's rule is Seaside2nd p.5's wording: the previous
+    /// turn was not this player's (a possessed turn is its possessed player's). The Japanese
+    /// Dominion wiki's page for Possession words it as: not when the extra turn would make three
+    /// turns in a row of one player. At every reachable point both say the same, including the
+    /// normal turn straight after the player's own possessed turn, because a working Outpost's
+    /// turn is always the very next turn. The page's footnote wording (no two extra turns in a
+    /// row) differs in exactly one kind of case, an Outpost played in a possessed turn, where
+    /// Seaside2nd and Dominion-Alchemy-Rules p.5 give the turn.
     #[test]
-    fn end_turn_follows_the_queue_model() {
-        use super::{ExtraTurns, Player};
-        let mut rng = crate::chance::Rng::new(5);
-        for _ in 0..2000 {
-            let (mut e, mut model, mut prev, mut next) = (ExtraTurns::default(), Model::new(), None, 0u8);
-            for _ in 0..30 {
-                let x = match e.take() {
-                    Some((p, _)) => p.0,
-                    None => {
-                        next = 1 - next;
-                        1 - next
-                    }
-                };
-                match model.first_mut() {
-                    Some(head) if head.2 > 1 => head.2 -= 1,
-                    Some(_) => {
-                        model.remove(0);
-                    }
-                    None => {}
+    fn outpost_s_rule_is_both_wordings_of_its_limit() {
+        let (mut after_own_possessed, mut in_a_possessed_turn, mut granted) = (0, 0, 0);
+        for b in reachable() {
+            let turn = b.next().turn;
+            let works = b.outpost_works(turn);
+            let seaside = b.prev.is_none_or(|p| p.0 != turn.0);
+            let in_a_row = 2 + u8::from(b.prev.is_some_and(|p| p.0 == turn.0));
+            assert_eq!((works, works), (seaside, in_a_row < 3), "{:?} then {turn:?}", b.prev);
+            if b.prev == Some((turn.0, P)) && turn.1 == N {
+                assert!(!works);
+                after_own_possessed += 1;
+            }
+            if works {
+                granted += 1;
+                for possessed in [false, true] {
+                    let (a, _) = b.after(true, possessed);
+                    assert_eq!(a.next().taken, Some((turn.0, O)), "the Outpost turn comes straight after");
                 }
-                let outpost = prev != Some(x) && rng.below(2) == 1;
-                let possessions = rng.below(5) as u8;
-                e.this_turn.outpost = outpost;
-                e.this_turn.possessed = possessions;
-                e.end_turn(Player(x));
-                if outpost {
-                    model = model_join(model, (x, true, 1));
+                if turn.1 != N {
+                    assert_eq!(turn.1, P, "the footnote wording differs only in a possessed turn");
+                    in_a_possessed_turn += 1;
                 }
-                if possessions > 0 {
-                    model = model_join(model, (1 - x, false, possessions));
-                }
-                assert_eq!(queue_of(&e), model);
-                assert_eq!(e.dropped, 0);
-                prev = Some(x);
             }
         }
+        println!("outpost model: granted={granted} after_own_possessed={after_own_possessed} in_a_possessed_turn={in_a_possessed_turn}");
+        assert!(after_own_possessed > 0 && in_a_possessed_turn > 0);
     }
 
-    /// The full-queue branch, which no sequence of the model reaches: a turn that matches no
-    /// last entry joins the last entry anywhere with its player and kind, and with no such entry
-    /// it is counted in `dropped`.
+    /// The full-queue branch, which no point of the model reaches: a turn that does not fit is
+    /// counted in `dropped`.
     #[test]
-    fn a_full_queue_joins_a_matching_entry_or_counts_the_turn_dropped() {
-        use super::{ExtraTurn, ExtraTurns, Player, TurnKind};
+    fn a_full_queue_counts_the_turn_dropped() {
         let (p0, p1) = (Player::P0, Player::P1);
         let mut e = ExtraTurns::default();
         for (player, kind) in
             [(p0, TurnKind::Outpost), (p1, TurnKind::Possessed), (p1, TurnKind::Outpost), (p0, TurnKind::Outpost)]
         {
-            e.queue.push(ExtraTurn { player, kind, count: 1 });
+            e.queue.push(ExtraTurn { player, kind });
         }
-        e.this_turn.possessed = 2;
+        e.this_turn = ThisTurn { outpost: true, possessed: true };
         e.end_turn(p0);
-        assert_eq!(queue_of(&e), [(0, true, 1), (1, false, 3), (1, true, 1), (0, true, 1)]);
-        e.this_turn.possessed = 1;
-        e.end_turn(p1);
-        assert_eq!(e.dropped, 1, "no entry for P0's possessed turn");
-        assert_eq!(e.queue.len(), 4);
+        assert_eq!((e.dropped, e.queue.len()), (2, 4));
+    }
+
+    /// The limit on its own: after P1's possessed turn, P1's next possessed turn leaves the
+    /// queue untaken and P0's possessed turn behind it is taken; after P0's normal turn, P1's
+    /// possessed turn is taken.
+    #[test]
+    fn a_second_extra_turn_in_a_row_is_not_taken_when_it_is_a_possessed_turn() {
+        let (p0, p1) = (Player::P0, Player::P1);
+        let mut e = ExtraTurns::default();
+        for (player, kind) in [(p1, TurnKind::Possessed), (p0, TurnKind::Possessed)] {
+            e.queue.push(ExtraTurn { player, kind });
+        }
+        let possessed = Turn { player: p1, kind: TurnKind::Possessed, number: 2, ..Turn::default() };
+        assert_eq!(e.take(&possessed), (Some((p0, TurnKind::Possessed)), 1));
+        e.queue.push(ExtraTurn { player: p1, kind: TurnKind::Possessed });
+        let normal = Turn { player: p0, number: 3, ..Turn::default() };
+        assert_eq!(e.take(&normal), (Some((p1, TurnKind::Possessed)), 0));
     }
 }
 
@@ -2237,9 +2354,8 @@ mod rules {
 
     /// Turn-structure A1 with extra turns. A possessed or Outpost turn is a turn: when one
     /// returns no decision, the first decision of the next turn is returned even with one legal
-    /// choice, to that turn's actor. P0 plays two Possessions; P1's first possessed turn has no
-    /// card and returns nothing; the first decision of the second possessed turn comes back to
-    /// P0, its controller, with Stop alone. Every `step` returns within two turns.
+    /// choice, to that turn's actor. P0 plays Possession; P1's possessed turn has no card and
+    /// returns nothing; the first decision of P1's own turn comes back to P1 with Stop alone.
     #[test]
     fn a_turn_after_a_possessed_turn_that_returned_nothing_returns_its_first_decision() {
         let mut g = Game::new(&["Possession", "Village"], Rules::default());
@@ -2251,16 +2367,46 @@ mod rules {
                 g.mv(p, Move::TrashFromDeck(0));
             }
         }
-        g.hand(P0, &[(id::VILLAGE, 1), (id::POSSESSION, 2)]);
+        g.hand(P0, &[(id::VILLAGE, 1), (id::POSSESSION, 1)]);
         g.action_phase();
         g.step(g.card(id::VILLAGE));
         g.step(g.card(id::POSSESSION));
-        g.step(g.card(id::POSSESSION));
         let d = g.s.decision().expect("returned");
-        assert_eq!((g.s.turn.number, g.s.turn.kind, d.actor, d.subject), (3, TurnKind::Possessed, P0, P1));
+        assert_eq!((g.s.turn.number, g.s.turn.kind, d.actor, d.subject), (3, TurnKind::Normal, P1, P1));
         assert_eq!(g.s.legal().as_slice(), [Choice::Stop], "one legal choice, returned: turn 2 returned nothing");
         g.step(Choice::Stop);
         assert!(g.s.turn.number <= 5, "within two turns");
+    }
+
+    /// The same into a possessed turn: P0 plays Possession and Outpost; its Outpost turn holds
+    /// three Estates and returns nothing; the first decision of P1's possessed turn comes back
+    /// to P0, its actor, with Stop alone.
+    #[test]
+    fn a_possessed_turn_after_a_turn_that_returned_nothing_returns_its_first_decision_to_the_possessor() {
+        let mut g = Game::new(&["Possession", "Outpost", "Village"], Rules::default());
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        for p in [P0, P1] {
+            g.hand(p, &[]);
+            while g.s.size(Loc::Deck(p)) > 0 {
+                g.mv(p, Move::TrashFromDeck(0));
+            }
+        }
+        for _ in 0..3 {
+            g.mv(P0, Move::Gain(g.slot(id::ESTATE), GainTo::DeckTop));
+        }
+        g.hand(P0, &[(id::VILLAGE, 1), (id::POSSESSION, 1), (id::OUTPOST, 1)]);
+        g.action_phase();
+        g.step(g.card(id::VILLAGE));
+        g.step(g.card(id::POSSESSION));
+        g.step(g.card(id::OUTPOST));
+        let d = g.s.decision().expect("returned");
+        assert_eq!((g.s.turn.number, g.s.turn.kind, d.actor, d.subject), (3, TurnKind::Possessed, P0, P1));
+        assert_eq!(
+            g.s.legal().as_slice(),
+            [Choice::Stop],
+            "one legal choice, returned: the Outpost turn returned nothing"
+        );
     }
 
     /// The same with an Outpost turn: P0's Outpost turn holds no card and returns nothing; P1's
@@ -2284,11 +2430,12 @@ mod rules {
         assert_eq!(g.s.legal().as_slice(), [Choice::Stop]);
     }
 
-    /// Dominion-Alchemy-Rules p.5: victory tokens the possessed player would get go to the
-    /// possessor; outside a possessed turn they stay with the player. No card the engine runs
-    /// gives tokens, so the step runs on its own.
+    /// Dominion-Alchemy-Rules p.5 and the 2023 errata: victory tokens a player gets stay with
+    /// that player, in a possessed turn too; of the tokens the possessed player would get, only
+    /// Debt goes to the possessor. No card setup accepts gives tokens, so the step runs on its
+    /// own, in P0's turn and then in P1's turn possessed by P0.
     #[test]
-    fn victory_tokens_of_a_possessed_turn_go_to_the_possessor() {
+    fn victory_tokens_of_a_possessed_turn_stay_with_the_possessed_player() {
         let mut g = Game::new(&["Possession"], Rules::default());
         let token = Step::Counter(Counter::VpTokens(P1, 2));
         run_step(token, &mut g.s, &mut Steps::new(), &mut g.rng);
@@ -2296,7 +2443,46 @@ mod rules {
         g.s.turn.kind = TurnKind::Possessed;
         (g.s.turn.player, g.s.turn.controller) = (P1, P0);
         run_step(token, &mut g.s, &mut Steps::new(), &mut g.rng);
-        assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (2, 2), "P1 possessed by P0: P0 gets them");
+        assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (0, 4), "P1 possessed by P0: P1 keeps them");
+    }
+
+    /// The same on a game path: P0 plays Possession, and in P1's possessed turn a step gives P1
+    /// two victory tokens, as a card played there would. After the turn P1 holds them, and they
+    /// count for P1 when the game ends.
+    #[test]
+    fn victory_tokens_got_in_a_possessed_turn_count_for_the_possessed_player_at_the_end() {
+        let mut g = Game::new(&["Possession", "Village"], Rules::default());
+        g.hand(P0, &[(id::POSSESSION, 1)]);
+        g.action_phase();
+        g.step(g.card(id::POSSESSION));
+        g.until(P1, Phase::Treasure);
+        assert_eq!((g.s.turn.kind, g.s.decision().map(|d| d.actor)), (TurnKind::Possessed, Some(P0)));
+        g.s.stack.push(step(Step::Counter(Counter::VpTokens(P1, 2))));
+        g.s.run(&mut g.rng);
+        g.drain(id::PROVINCE, 8);
+        g.until(P1, Phase::Buy);
+        g.step(Choice::Stop);
+        let r = g.s.status().over().expect("no Province left: over at the end of the possessed turn");
+        assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (0, 2));
+        assert_eq!(r.vp[1] - r.vp[0], 2, "the tokens count for P1, the Estates are equal");
+    }
+
+    /// The 2023 errata: what the possessed player would gain, the possessor gains, and the
+    /// effect that asked for the gain learns that its player gained nothing (an effect that then
+    /// reads the gained card, as Ironworks does, gets nothing). Outside a possessed turn the
+    /// step reports the card it gained.
+    #[test]
+    fn a_gain_redirected_to_the_possessor_tells_the_effect_its_player_gained_nothing() {
+        let mut g = Game::new(&["Possession"], Rules::default());
+        let silver = g.slot(id::SILVER);
+        let gain = Step::Gain { player: P1, card: silver, to: GainTo::Hand };
+        let own = run_step(gain, &mut g.s, &mut Steps::new(), &mut g.rng);
+        assert_eq!((own, g.s.count(Loc::Hand(P1), silver)), (Some(Outcome { moved: 1, card: Some(silver) }), 1));
+        g.s.turn.kind = TurnKind::Possessed;
+        (g.s.turn.player, g.s.turn.controller) = (P1, P0);
+        let possessed = run_step(gain, &mut g.s, &mut Steps::new(), &mut g.rng);
+        assert_eq!(possessed, Some(Outcome::default()), "P1 gained nothing");
+        assert_eq!((g.s.count(Loc::Hand(P1), silver), g.s.count(Loc::Discard(P0), silver)), (1, 1));
     }
 
     /// `listens` with a real listener: a pending Caravan effect waits for the start of its

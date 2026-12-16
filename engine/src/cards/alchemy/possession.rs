@@ -170,10 +170,11 @@ mod tests {
         assert_eq!((g.count(Loc::Discard(P0), id::POSSESSION), g.potions()), (1, 0));
     }
 
-    /// Dominion-Alchemy-Rules p.6: Possession is cumulative. Two plays give two possessed
-    /// turns in a row, then P1's own turn.
+    /// The 2023 errata (Japanese Dominion wiki, page for Possession, supplied by the user):
+    /// however many times Possession is played in a turn, it gives one possessed turn. Two plays:
+    /// one possessed turn, then P1's own turn. The Alchemy rulebook (p.6) still gives two.
     #[test]
-    fn two_possessions_give_two_possessed_turns() {
+    fn two_possessions_in_one_turn_give_one_possessed_turn() {
         let mut g = Game::new(&PILES);
         let hand = [id::VILLAGE, id::POSSESSION, id::POSSESSION, id::COPPER, id::COPPER];
         g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
@@ -181,16 +182,16 @@ mod tests {
         g.play(id::VILLAGE);
         g.play(id::POSSESSION);
         g.play(id::POSSESSION);
-        for (number, kind) in [(2, TurnKind::Possessed), (3, TurnKind::Possessed), (4, TurnKind::Normal)] {
+        for (number, kind) in [(2, TurnKind::Possessed), (3, TurnKind::Normal)] {
             g.next_turn();
             assert_eq!(g.turn(), (P1, kind, number));
         }
     }
 
-    /// Dominion-Alchemy-Rules p.6, Dominion2nd p.14: Throne Room on Possession plays it twice:
-    /// two possessed turns.
+    /// The 2023 errata, with Dominion2nd p.14: Throne Room plays Possession twice, which gives
+    /// one possessed turn, and nothing keeps the Throne Room in play.
     #[test]
-    fn throne_room_on_possession_gives_two_possessed_turns() {
+    fn throne_room_on_possession_gives_one_possessed_turn() {
         let mut g = Game::new(&["Possession", "Throne Room"]);
         let hand = [id::THRONE_ROOM, id::POSSESSION, id::COPPER, id::COPPER, id::COPPER];
         g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
@@ -199,9 +200,63 @@ mod tests {
         g.step(card(id::POSSESSION));
         g.next_turn();
         assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
-        g.next_turn();
-        assert_eq!(g.turn(), (P1, TurnKind::Possessed, 3));
         assert_eq!(g.count(Loc::Discard(P0), id::THRONE_ROOM), 1, "nothing kept it in play");
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Normal, 3));
+    }
+
+    /// The 2023 errata: a possessed turn is not taken when it would be its player's second extra
+    /// turn in a row. P0 plays Village, Outpost and Possession, then Possession again in its
+    /// Outpost turn: P1's first possessed turn is taken, the second would follow it straight away
+    /// and is not, and P1's own turn comes next.
+    #[test]
+    fn a_possessed_turn_straight_after_its_player_s_extra_turn_is_not_taken() {
+        let mut g = Game::new(&["Possession", "Outpost", "Village"]);
+        let hand = [id::VILLAGE, id::OUTPOST, id::POSSESSION, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER, id::POSSESSION, id::COPPER, id::COPPER], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.play(id::OUTPOST);
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!(g.turn(), (P0, TurnKind::Outpost, 2));
+        g.action_phase();
+        g.play(id::POSSESSION);
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            g.next_turn();
+            order.push((g.turn().0, g.turn().1));
+        }
+        assert_eq!(order, [(P1, TurnKind::Possessed), (P1, TurnKind::Normal), (P0, TurnKind::Normal)]);
+    }
+
+    /// The 2023 errata, read as in Q-0017: "in a row" counts turns as they follow each other, so
+    /// a turn of the other player in between breaks the row (the page's three-player example has
+    /// one player's possessed turn straight after another's). P1, possessed, possesses P0, who,
+    /// possessed, possesses P1 again: three possessed turns, then P1's own turn.
+    #[test]
+    fn possessed_turns_of_the_two_players_may_follow_each_other() {
+        let mut g = Game::new(&PILES);
+        let coppers = [id::COPPER; 4];
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[&[id::POSSESSION][..], &coppers].concat(), &[id::COPPER; 6], &[]);
+        g.arrange(P1, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        let mut order = Vec::new();
+        for _ in 0..4 {
+            g.next_turn();
+            order.push((g.turn().0, g.turn().1, g.actor()));
+            if g.turn().1 == TurnKind::Possessed && g.legal().contains(&card(id::POSSESSION)) {
+                g.play(id::POSSESSION);
+            }
+        }
+        let expected = [
+            (P1, TurnKind::Possessed, Some(P0)),
+            (P0, TurnKind::Possessed, Some(P1)),
+            (P1, TurnKind::Possessed, Some(P0)),
+            (P1, TurnKind::Normal, Some(P1)),
+        ];
+        assert_eq!(order, expected);
     }
 
     /// Dominion-Alchemy-Rules p.5: Possession and Outpost in one turn: the Outpost turn first.
@@ -276,6 +331,21 @@ mod tests {
         g.next_turn();
         let r = g.s.status().over().expect("no Province left: over at the end of P1's turn");
         assert_eq!((r.vp, r.winner, r.turns), ([0, 0], None, 3));
+    }
+
+    /// Dominion-Alchemy-Rules p.6, and the page: the game-end check falls at the end of each
+    /// turn, so when the turn that played Possession ends the game, no possessed turn follows.
+    #[test]
+    fn no_possessed_turn_follows_the_turn_that_ends_the_game() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.drain(id::PROVINCE, 8);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.until(P0, Phase::Buy);
+        g.step(Choice::Stop);
+        let r = g.s.status().over().expect("over at the end of P0's turn");
+        assert_eq!((r.turns, g.turn().1), (1, TurnKind::Normal), "the possessed turn was not taken");
     }
 
     /// Dominion-Alchemy-Rules p.5, p.6: the game ends inside a possessed turn when it takes the
@@ -412,6 +482,67 @@ mod tests {
         g.step(card(id::ESTATE));
         g.step(card(id::VILLAGE));
         assert_eq!((g.count(Loc::PossessedTrash(P1), id::ESTATE), g.count(Loc::Discard(P0), id::VILLAGE)), (1, 1));
+    }
+
+    /// Dominion-Alchemy-Rules p.5, Dominion2nd p.12, and the 2023 errata: Artisan in a possessed
+    /// turn. The Silver P1 would gain to its hand goes to the possessor's discard pile, the
+    /// card's own gain place, so P1 then puts one of its own cards on its deck: the Silver is not
+    /// among them.
+    #[test]
+    fn artisan_in_a_possessed_turn_gains_for_the_possessor_and_puts_back_one_of_p1_s_cards() {
+        let piles = ["Possession", "Artisan"];
+        let theirs = [id::ARTISAN, id::ESTATE, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = possessed(&piles, &theirs, &[id::COPPER; 12], &[]);
+        g.play(id::ARTISAN);
+        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::ARTISAN), 0)), Some(P0)));
+        g.step(card(id::SILVER));
+        assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.count(Loc::Hand(P1), id::SILVER)), (1, 0));
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Estate")], "P1's own cards only");
+        g.step(card(id::ESTATE));
+        assert_eq!(g.seen(P0, Loc::Deck(P1), id::ESTATE), 1, "the possessor saw where it went");
+    }
+
+    /// Dominion-Alchemy-Rules p.5, Dominion2nd p.12: Bureaucrat in a possessed turn. The Silver
+    /// P1 would gain onto its deck goes to the possessor's discard pile; the Attack hits the
+    /// possessor, who puts a Victory card from its own hand onto its own deck.
+    #[test]
+    fn bureaucrat_in_a_possessed_turn_gains_for_the_possessor_and_hits_it() {
+        let mut g = Game::new(&["Possession", "Bureaucrat"]);
+        let next = [id::ESTATE, id::DUCHY, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &next, &[id::COPPER; 6], &[]);
+        g.arrange(P1, &[id::BUREAUCRAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        g.play(id::BUREAUCRAT);
+        assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.count(Loc::Deck(P1), id::SILVER)), (1, 0));
+        assert_eq!((g.asks(), g.actor()), (Some((P0, Asker::Card(id::BUREAUCRAT), 1)), Some(P0)));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Hand(P0), id::ESTATE), g.seen(P1, Loc::Deck(P0), id::ESTATE)), (0, 1));
+    }
+
+    /// Dominion-Alchemy-Rules p.5: Workshop in a possessed turn; the card gained goes to the
+    /// possessor.
+    #[test]
+    fn workshop_in_a_possessed_turn_gains_for_the_possessor() {
+        let piles = ["Possession", "Workshop", "Village"];
+        let theirs = [id::WORKSHOP, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = possessed(&piles, &theirs, &REST, &[]);
+        g.play(id::WORKSHOP);
+        g.step(card(id::VILLAGE));
+        assert_eq!((g.count(Loc::Discard(P0), id::VILLAGE), g.count(Loc::Discard(P1), id::VILLAGE)), (1, 0));
+    }
+
+    /// Dominion-Alchemy-Rules p.5, Dominion2nd p.14: Witch in a possessed turn. P1 draws two; the
+    /// Curse goes to the other player, the possessor, as its own gain.
+    #[test]
+    fn witch_in_a_possessed_turn_curses_the_possessor() {
+        let piles = ["Possession", "Witch"];
+        let theirs = [id::WITCH, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = possessed(&piles, &theirs, &REST, &[]);
+        g.play(id::WITCH);
+        assert_eq!(g.size(Loc::Hand(P1)), 6);
+        assert_eq!((g.count(Loc::Discard(P0), id::CURSE), g.count(Loc::Discard(P1), id::CURSE)), (1, 0));
     }
 
     /// Seaside2nd p.4, Dominion-Alchemy-Rules p.5: Caravan played in a possessed turn is the

@@ -73,6 +73,9 @@ pub(crate) struct Measure {
     pub(crate) short_sets: usize,
     /// Extra turns started: Outpost turns, then possessed turns.
     pub(crate) extra_turns: [usize; 2],
+    /// Possessed turns that left the queue untaken, each being its player's second extra turn
+    /// in a row.
+    pub(crate) possessed_not_taken: usize,
     /// The longest queue of extra turns waiting (`ExtraTurns::queue`, capacity 4).
     pub(crate) queue: usize,
 }
@@ -157,6 +160,13 @@ impl Steps {
                 crate::turn::TurnKind::Outpost => m.extra_turns[0] += 1,
                 crate::turn::TurnKind::Possessed => m.extra_turns[1] += 1,
             }
+        }
+    }
+
+    /// `n` possessed turns left the queue untaken (`ExtraTurns::take`).
+    pub(in crate::kernel) fn possessed_not_taken(&mut self, n: u8) {
+        if let Some(m) = &mut self.measure {
+            m.possessed_not_taken += n as usize;
         }
     }
 

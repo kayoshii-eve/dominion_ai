@@ -1110,7 +1110,7 @@ mod tests {
         s.turn.coins = 3;
         s.turn.buys = 2;
         s.tokens[P1.index()].vp = 4;
-        s.extra.queue.push(crate::turn::ExtraTurn { player: P1, kind: TurnKind::Outpost, count: 1 });
+        s.extra.queue.push(crate::turn::ExtraTurn { player: P1, kind: TurnKind::Outpost });
         let view = s.observe(P0);
         let public = view.public();
         assert_eq!(

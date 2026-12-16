@@ -431,7 +431,7 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))
     }
 
-    /// Victory tokens (Tomb). In a possessed turn they go to the possessor.
+    /// Victory tokens (Tomb). In a possessed turn they stay with `p`, the possessed player too.
     pub(crate) fn add_vp(&mut self, p: Player, n: i8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::VpTokens(p, n)))
     }
