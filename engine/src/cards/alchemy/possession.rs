@@ -304,10 +304,12 @@ mod tests {
         assert_eq!(g.count(Loc::InPlay(P1), id::OUTPOST), 0);
     }
 
-    /// Dominion-Alchemy-Rules p.5: after a possessed turn the possessed player still takes the
-    /// normal turn, and an Outpost there gives nothing, the previous turn having been theirs.
+    /// Dominion-Alchemy-Rules p.5 and the 2023 errata: after a possessed turn the possessed
+    /// player still takes the normal turn. An Outpost played there gives no turn, which would be
+    /// the player's third turn in a row (a possessed turn is the possessed player's), but the
+    /// next hand is three cards.
     #[test]
-    fn outpost_in_the_turn_after_a_possessed_turn_does_nothing() {
+    fn outpost_in_the_turn_after_a_possessed_turn_gives_no_turn_but_a_hand_of_three() {
         let piles = ["Possession", "Outpost"];
         let mut g = possessed(&piles, &COPPERS, &[id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[]);
         g.next_turn();
@@ -316,6 +318,33 @@ mod tests {
         g.play(id::OUTPOST);
         g.next_turn();
         assert_eq!(g.turn().0, P0, "no extra turn for P1");
+        assert_eq!(g.size(Loc::Hand(P1)), 3);
+    }
+
+    /// The 2023 errata: the turn player's waiting turns resolve first. P0 plays Outpost and
+    /// Possession, then Outpost again in its Outpost turn. P0's second Outpost turn resolves
+    /// next and lapses, as P0's third turn in a row; P1's possessed turn follows, then P1's own
+    /// turn. Taken in the order reserved (Q-0011's answer), the possessed turn would come first
+    /// and P0's Outpost turn after it, no longer a third in a row.
+    #[test]
+    fn an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn() {
+        let mut g = Game::new(&["Possession", "Outpost", "Village"]);
+        let hand = [id::VILLAGE, id::OUTPOST, id::POSSESSION, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER, id::OUTPOST, id::COPPER, id::COPPER], &[id::COPPER; 10], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.play(id::OUTPOST);
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!(g.turn(), (P0, TurnKind::Outpost, 2));
+        g.action_phase();
+        g.play(id::OUTPOST);
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            g.next_turn();
+            order.push((g.turn().0, g.turn().1));
+        }
+        assert_eq!(order, [(P1, TurnKind::Possessed), (P1, TurnKind::Normal), (P0, TurnKind::Normal)]);
     }
 
     /// Dominion-Alchemy-Rules p.6: Possession played in a possessed turn makes the possessed

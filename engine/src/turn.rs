@@ -169,16 +169,17 @@ pub(crate) enum TurnKind {
     Possessed,
 }
 
-/// Extra turns waiting, in the order they will be taken. They run after the current turn is
+/// Extra turns waiting, in the order they were reserved. They run after the current turn is
 /// completely over (Dominion-Alchemy-Rules p.5).
 ///
 /// During a turn, `ExtraTurn` steps only mark `this_turn`. When the turn is over its extra turns
 /// join the end of `queue`: the turn player's Outpost turn first, then the other player's
-/// possessed turn (Dominion-Alchemy-Rules p.5). Taking the queue in order is also the rule of the
-/// Japanese Dominion wiki's page for Possession (waiting turns of the player who had the last
-/// turn first, that player choosing among several): with two players, Outpost and Possession
-/// under the 2023 errata, both give the same turn at every reachable point (Q-0011; the model
-/// test `the_queue_takes_the_turn_the_page_s_rule_takes`).
+/// possessed turn. `take` follows the rule of the Japanese Dominion wiki's pages for Possession
+/// and for the 2023 errata on extra turns: the waiting turns of the player who had the last turn
+/// go first, then the other player's; each in the order reserved, which with two players,
+/// Outpost and Possession takes the same turns as every order that player could choose (the
+/// model test `the_queue_takes_the_turn_the_page_s_rule_takes`). Taking the whole queue in the
+/// order reserved, the user's answer to Q-0011, differs once Outpost's 2023 limit applies.
 ///
 /// Capacity 4. The same model test finds 3 as the longest queue. If an entry would still not
 /// fit, `dropped` counts it and the turn is not taken. Nothing panics.
@@ -195,15 +196,20 @@ pub(crate) struct ExtraTurn {
     pub(crate) kind: TurnKind,
 }
 
-/// The extra turns the turn in progress has earned so far.
+/// The extra turns the turn in progress has earned so far: one of each kind, however many
+/// times Outpost or Possession was played this turn. A second Outpost turn from one turn would
+/// always be its player's third turn in a row, a second possessed turn its player's second extra
+/// turn in a row, so neither is ever taken (2023 errata).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ThisTurn {
-    /// An Outpost turn for the turn player (only the first Outpost works).
+    /// An Outpost turn for the turn player.
     pub(crate) outpost: bool,
-    /// A possessed turn for the other player: one, however many times Possession was played
-    /// this turn (2023 errata).
+    /// A possessed turn for the other player.
     pub(crate) possessed: bool,
 }
+
+/// Extra turns that left the queue untaken: Outpost turns, then possessed turns.
+pub(crate) type NotTaken = [u8; 2];
 
 impl ExtraTurns {
     /// Called once the turn is over, before the next turn is chosen.
@@ -220,20 +226,24 @@ impl ExtraTurns {
         }
     }
 
-    /// The next extra turn after the turn `prev`, and how many possessed turns left the queue
-    /// untaken on the way. A possessed turn is not taken when it would be its player's second
-    /// extra turn in a row, that is when `prev` is an extra turn of the same player (2023
-    /// errata). A turn of the other player in between breaks the row: the reading of Q-0017.
-    fn take(&mut self, prev: &Turn) -> (Option<(Player, TurnKind)>, u8) {
-        let mut not_taken = 0;
-        while let Some(&head) = self.queue.as_slice().first() {
-            self.queue.remove(0);
-            let in_a_row = prev.kind != TurnKind::Normal && prev.player == head.player;
-            if head.kind == TurnKind::Possessed && in_a_row {
-                not_taken += 1;
-                continue;
+    /// The next extra turn after the turn `prev`, and the turns that left the queue untaken on
+    /// the way. The 2023 errata limit both kinds when they would be taken: an Outpost turn is not
+    /// taken as its player's third turn in a row (`prev` and the turn before it are that
+    /// player's), a possessed turn not as its player's second extra turn in a row (`prev` is an
+    /// extra turn of that player). A turn of the other player in between breaks a row: for
+    /// Possession the reading of Q-0017.
+    fn take(&mut self, prev: &Turn) -> (Option<(Player, TurnKind)>, NotTaken) {
+        let mut not_taken = [0; 2];
+        for who in [prev.player, prev.player.other()] {
+            while let Some(i) = self.queue.as_slice().iter().position(|e| e.player == who) {
+                let e = self.queue.remove(i);
+                let mine = prev.number > 0 && prev.player == e.player;
+                match e.kind {
+                    TurnKind::Outpost if mine && prev.previous_was_mine => not_taken[0] += 1,
+                    TurnKind::Possessed if mine && prev.kind != TurnKind::Normal => not_taken[1] += 1,
+                    _ => return (Some((e.player, e.kind)), not_taken),
+                }
             }
-            return (Some((head.player, head.kind)), not_taken);
         }
         (None, not_taken)
     }
@@ -1130,7 +1140,7 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
         }
     };
     let (taken, not_taken) = s.extra.take(&prev);
-    steps.possessed_not_taken(not_taken);
+    steps.extra_turns_not_taken(not_taken);
     let (player, kind) = taken.unwrap_or_else(|| (normal(), TurnKind::Normal));
     s.turn = Turn {
         player,
@@ -1549,7 +1559,7 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
-    use super::{previous_was_mine, ExtraTurn, ExtraTurns, Player, ThisTurn, Turn, TurnKind};
+    use super::{ExtraTurn, ExtraTurns, NotTaken, Player, ThisTurn, Turn, TurnKind};
     use std::collections::{BTreeSet, HashSet, VecDeque};
 
     const N: u8 = 0;
@@ -1571,10 +1581,11 @@ mod tests {
         [TurnKind::Normal, TurnKind::Outpost, TurnKind::Possessed][k as usize]
     }
 
-    /// A point between two turns: the turn before (`None` before the first), the waiting extra
-    /// turns in the engine's order, and the player of the last normal turn.
+    /// A point between two turns: the last two turns (`None` before the game has had them), the
+    /// waiting extra turns in the engine's order, and the player of the last normal turn.
     #[derive(Clone, PartialEq, Eq, Hash)]
     struct Between {
+        before: Option<T>,
         prev: Option<T>,
         waiting: Vec<T>,
         last_normal: Option<u8>,
@@ -1586,18 +1597,19 @@ mod tests {
         taken: Option<T>,
         /// The turn that starts: that extra turn, or the next normal turn.
         turn: T,
-        not_taken: u8,
+        not_taken: NotTaken,
         queue: ExtraTurns,
     }
 
     impl Between {
+        fn start() -> Between {
+            Between { before: None, prev: None, waiting: Vec::new(), last_normal: None }
+        }
+
         fn prev_turn(&self) -> Turn {
-            self.prev.map_or(Turn::default(), |(p, k)| Turn {
-                player: Player(p),
-                kind: turn_kind(k),
-                number: 1,
-                ..Turn::default()
-            })
+            let Some((p, k)) = self.prev else { return Turn::default() };
+            let previous_was_mine = self.before.is_some_and(|b| b.0 == p);
+            Turn { player: Player(p), kind: turn_kind(k), number: 2, previous_was_mine, ..Turn::default() }
         }
 
         fn next(&self) -> Next {
@@ -1611,35 +1623,114 @@ mod tests {
             Next { taken, turn, not_taken, queue }
         }
 
-        /// Outpost works in `turn` (the engine's `previous_was_mine`, Seaside2nd p.5).
-        fn outpost_works(&self, turn: T) -> bool {
-            !previous_was_mine(&self.prev_turn(), Player(turn.0))
-        }
-
-        /// The point after the next turn, in which its player plays a working Outpost or not
-        /// and Possession (any number of times) or not.
+        /// The point after the next turn, in which its player plays Outpost (any number of
+        /// times) or not, and Possession (any number of times) or not.
         fn after(&self, outpost: bool, possessed: bool) -> (Between, u8) {
             let Next { turn, mut queue, .. } = self.next();
             queue.this_turn = ThisTurn { outpost, possessed };
             queue.end_turn(Player(turn.0));
             let waiting = queue.queue.as_slice().iter().map(|e| (e.player.0, kind(e.kind))).collect();
             let last_normal = if turn.1 == N { Some(turn.0) } else { self.last_normal };
-            (Between { prev: Some(turn), waiting, last_normal }, queue.dropped)
+            (Between { before: self.prev, prev: Some(turn), waiting, last_normal }, queue.dropped)
         }
     }
 
-    /// Every point between turns that two players reach with Outpost and Possession under the
-    /// 2023 errata, the engine's `ExtraTurns` keeping the queue. The state space is finite, so
-    /// the search ends without a turn limit.
+    /// Whether the 2023 errata let turn `t` follow `before` and `prev` (Japanese Dominion wiki,
+    /// pages for Possession and on the 2023 errata about extra turns): an Outpost turn not as its
+    /// player's third turn in a row, a possessed turn not as its player's second extra turn in a
+    /// row.
+    fn allowed(before: Option<T>, prev: Option<T>, t: T) -> bool {
+        let mine = |x: Option<T>| x.is_some_and(|x| x.0 == t.0);
+        match t.1 {
+            O => !(mine(prev) && mine(before)),
+            P => !(mine(prev) && prev.is_some_and(|p| p.1 != N)),
+            _ => true,
+        }
+    }
+
+    /// The pages' rule for the waiting turns: those of the player who had the turn before go
+    /// first, that player choosing among them, then the other player's; a turn the errata do not
+    /// allow resolves to nothing. Each turn that may come next (`None` when none does), with the
+    /// turns still waiting after it, one per choice.
+    fn page_next(before: Option<T>, prev: Option<T>, waiting: &[T]) -> BTreeSet<(Option<T>, Vec<T>)> {
+        let mut next = BTreeSet::new();
+        let mut open = vec![waiting.to_vec()];
+        while let Some(pool) = open.pop() {
+            let mover = prev.map_or(0, |p| p.0);
+            let mine: Vec<T> = pool.iter().copied().filter(|t| t.0 == mover).collect();
+            let first = if mine.is_empty() { pool.clone() } else { mine };
+            if first.is_empty() {
+                next.insert((None, Vec::new()));
+            }
+            for t in first {
+                let mut rest = pool.clone();
+                rest.remove(rest.iter().position(|&u| u == t).expect("in the pool"));
+                if allowed(before, prev, t) {
+                    next.insert((Some(t), rest));
+                } else {
+                    open.push(rest);
+                }
+            }
+        }
+        next
+    }
+
+    /// Q-0011 under the 2023 errata, two players, Outpost and Possession. The engine's queue and
+    /// the pages' rule run side by side with the same plays: each turn plays Outpost 0, 1 or 2
+    /// times (the pages' rule reserving a turn per play, the engine one) and Possession or not;
+    /// the pages' rule follows every order its player could choose. At every step of every path
+    /// every choice takes the turn the engine takes. The queue never holds more than 3 entries.
+    /// (The order reserved, the user's answer to Q-0011, does take other turns: the game test
+    /// `an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`.)
+    #[test]
+    fn the_queue_takes_the_turn_the_page_s_rule_takes() {
+        let start = (Between::start(), Vec::new());
+        let (mut seen, mut open) = (HashSet::from([start.clone()]), VecDeque::from([start]));
+        let (mut joint, mut choices, mut not_taken, mut longest) = (0, 0, [0; 2], 0);
+        while let Some((b, pool)) = open.pop_front() {
+            joint += 1;
+            let next = b.next();
+            for (n, x) in not_taken.iter_mut().zip(next.not_taken) {
+                *n += x as usize;
+            }
+            longest = longest.max(b.waiting.len());
+            for (taken, rest) in page_next(b.before, b.prev, &pool) {
+                choices += 1;
+                assert_eq!(taken, next.taken, "waiting {:?} after {:?}, {:?}", b.waiting, b.before, b.prev);
+                for outposts in 0..=2 {
+                    for possessed in [false, true] {
+                        let (a, dropped) = b.after(outposts > 0, possessed);
+                        assert_eq!(dropped, 0, "the queue overflowed");
+                        let mut pool = rest.clone();
+                        pool.extend(std::iter::repeat_n((next.turn.0, O), outposts));
+                        pool.extend(possessed.then_some((1 - next.turn.0, P)));
+                        pool.sort();
+                        if seen.insert((a.clone(), pool.clone())) {
+                            open.push_back((a, pool));
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "extra turn model: joint_points={joint} page_choices={choices} \
+             outpost_not_taken={} possessed_not_taken={} longest_queue={longest}",
+            not_taken[0], not_taken[1]
+        );
+        assert_eq!(longest, 3);
+        assert!(
+            choices > joint && not_taken[0] > 0 && not_taken[1] > 0,
+            "the search reaches the cases the rules split on"
+        );
+    }
+
+    /// Every point between turns the engine reaches in the model above.
     fn reachable() -> Vec<Between> {
-        let start = Between { prev: None, waiting: Vec::new(), last_normal: None };
-        let (mut seen, mut open, mut all) = (HashSet::from([start.clone()]), VecDeque::from([start]), Vec::new());
+        let (mut seen, mut open, mut all) = (HashSet::new(), VecDeque::from([Between::start()]), Vec::new());
         while let Some(b) = open.pop_front() {
-            let turn = b.next().turn;
-            for outpost in [false, true].into_iter().filter(|&o| !o || b.outpost_works(turn)) {
+            for outpost in [false, true] {
                 for possessed in [false, true] {
-                    let (a, dropped) = b.after(outpost, possessed);
-                    assert_eq!(dropped, 0, "the queue overflowed");
+                    let (a, _) = b.after(outpost, possessed);
                     if seen.insert(a.clone()) {
                         open.push_back(a);
                     }
@@ -1650,114 +1741,41 @@ mod tests {
         all
     }
 
-    /// The page's rule for the waiting turns (Japanese Dominion wiki, page for Possession): the
-    /// waiting turns of the player who had the turn before go first, that player choosing among
-    /// them, then the other player's. A possessed turn that would be its player's second extra
-    /// turn in a row is not taken. Each turn that may come next (`None` when none does), with the
-    /// turns still waiting after it, one per choice.
-    fn page_next(prev: Option<T>, waiting: &[T]) -> BTreeSet<(Option<T>, Vec<T>)> {
-        let mut next = BTreeSet::new();
-        let mut open = vec![waiting.to_vec()];
-        while let Some(pool) = open.pop() {
-            let Some(prev) = prev else {
-                next.insert((pool.first().copied(), pool.iter().skip(1).copied().collect()));
-                continue;
-            };
-            let mine: Vec<T> = pool.iter().copied().filter(|t| t.0 == prev.0).collect();
-            let first = if mine.is_empty() { pool.clone() } else { mine };
-            if first.is_empty() {
-                next.insert((None, Vec::new()));
-            }
-            for t in first {
-                let mut rest = pool.clone();
-                rest.remove(rest.iter().position(|&u| u == t).expect("in the pool"));
-                if t.1 == P && prev.1 != N && prev.0 == t.0 {
-                    open.push(rest);
-                } else {
-                    next.insert((Some(t), rest));
-                }
-            }
-        }
-        next
-    }
-
-    /// Q-0011 under the 2023 errata, two players, Outpost and Possession. The engine's queue
-    /// (the order the turns were reserved, Outpost first within a turn) and the page's rule run
-    /// side by side with the same plays, the page's rule following every choice its player could
-    /// make. At every step of every path, every choice takes the turn the queue takes: the two
-    /// rules never differ. The queue never holds more than 3 entries, below the capacity of 4.
+    /// Outpost's 2023 limit (the player's third turn in a row) is checked when its turn would be
+    /// taken. With two players, Outpost and Possession, an Outpost turn is taken, and taken as
+    /// the very next turn, exactly when the turn before the one that played Outpost was another
+    /// player's: the condition Seaside2nd p.5 checked on play, which the card still uses to keep
+    /// itself in play. Otherwise it leaves the queue untaken at once. So the turn after the
+    /// player's own Outpost turn or own possessed turn gives no Outpost turn, and a possessed turn
+    /// does. The Possession page's footnote, which forbids two extra turns in a row for Outpost
+    /// too, would refuse that last case.
     #[test]
-    fn the_queue_takes_the_turn_the_page_s_rule_takes() {
-        let start = (Between { prev: None, waiting: Vec::new(), last_normal: None }, Vec::new());
-        let (mut seen, mut open) = (HashSet::from([start.clone()]), VecDeque::from([start]));
-        let (mut joint, mut choices, mut two_or_more, mut not_taken, mut longest) = (0, 0, 0, 0, 0);
-        while let Some((b, pool)) = open.pop_front() {
-            joint += 1;
-            let next = b.next();
-            two_or_more += usize::from(b.waiting.len() >= 2);
-            not_taken += next.not_taken as usize;
-            longest = longest.max(b.waiting.len());
-            for (taken, rest) in page_next(b.prev, &pool) {
-                choices += 1;
-                assert_eq!(taken, next.taken, "waiting {:?} after {:?}", b.waiting, b.prev);
-                for outpost in [false, true].into_iter().filter(|&o| !o || b.outpost_works(next.turn)) {
-                    for possessed in [false, true] {
-                        let (a, dropped) = b.after(outpost, possessed);
-                        assert_eq!(dropped, 0, "the queue overflowed");
-                        let mut pool = rest.clone();
-                        let earned = usize::from(outpost) + usize::from(possessed);
-                        pool.extend(&a.waiting[a.waiting.len() - earned..]);
-                        pool.sort();
-                        if seen.insert((a.clone(), pool.clone())) {
-                            open.push_back((a, pool));
-                        }
-                    }
-                }
-            }
-        }
-        println!(
-            "extra turn model: joint_points={joint} page_choices={choices} two_or_more_waiting={two_or_more} \
-             possessed_not_taken={not_taken} longest_queue={longest}"
-        );
-        assert_eq!(longest, 3);
-        assert!(two_or_more > 0 && not_taken > 0, "the search reaches the cases the rules could split on");
-    }
-
-    /// Outpost's limit, two players. The engine's rule is Seaside2nd p.5's wording: the previous
-    /// turn was not this player's (a possessed turn is its possessed player's). The Japanese
-    /// Dominion wiki's page for Possession words it as: not when the extra turn would make three
-    /// turns in a row of one player. At every reachable point both say the same, including the
-    /// normal turn straight after the player's own possessed turn, because a working Outpost's
-    /// turn is always the very next turn. The page's footnote wording (no two extra turns in a
-    /// row) differs in exactly one kind of case, an Outpost played in a possessed turn, where
-    /// Seaside2nd and Dominion-Alchemy-Rules p.5 give the turn.
-    #[test]
-    fn outpost_s_rule_is_both_wordings_of_its_limit() {
-        let (mut after_own_possessed, mut in_a_possessed_turn, mut granted) = (0, 0, 0);
+    fn an_outpost_turn_is_taken_exactly_when_the_turn_before_the_play_was_another_player_s() {
+        let (mut taken, mut refused, mut after_own_extra, mut in_a_possessed_turn) = (0, 0, 0, 0);
         for b in reachable() {
             let turn = b.next().turn;
-            let works = b.outpost_works(turn);
-            let seaside = b.prev.is_none_or(|p| p.0 != turn.0);
-            let in_a_row = 2 + u8::from(b.prev.is_some_and(|p| p.0 == turn.0));
-            assert_eq!((works, works), (seaside, in_a_row < 3), "{:?} then {turn:?}", b.prev);
-            if b.prev == Some((turn.0, P)) && turn.1 == N {
-                assert!(!works);
-                after_own_possessed += 1;
-            }
-            if works {
-                granted += 1;
-                for possessed in [false, true] {
-                    let (a, _) = b.after(true, possessed);
-                    assert_eq!(a.next().taken, Some((turn.0, O)), "the Outpost turn comes straight after");
-                }
-                if turn.1 != N {
-                    assert_eq!(turn.1, P, "the footnote wording differs only in a possessed turn");
-                    in_a_possessed_turn += 1;
+            let other_before = b.prev.is_none_or(|p| p.0 != turn.0);
+            for possessed in [false, true] {
+                let (a, _) = b.after(true, possessed);
+                let next = a.next();
+                assert_eq!(next.taken == Some((turn.0, O)), other_before, "{:?} then {turn:?}", b.prev);
+                assert!(!next
+                    .queue
+                    .queue
+                    .as_slice()
+                    .iter()
+                    .any(|e| e.player.0 == turn.0 && e.kind == TurnKind::Outpost));
+                if other_before {
+                    taken += 1;
+                    in_a_possessed_turn += usize::from(turn.1 == P);
+                } else {
+                    refused += 1;
+                    after_own_extra += usize::from(b.prev.is_some_and(|p| p.1 != N));
                 }
             }
         }
-        println!("outpost model: granted={granted} after_own_possessed={after_own_possessed} in_a_possessed_turn={in_a_possessed_turn}");
-        assert!(after_own_possessed > 0 && in_a_possessed_turn > 0);
+        println!("outpost model: taken={taken} refused={refused} after_own_extra_turn={after_own_extra} in_a_possessed_turn={in_a_possessed_turn}");
+        assert!(after_own_extra > 0 && in_a_possessed_turn > 0);
     }
 
     /// The full-queue branch, which no point of the model reaches: a turn that does not fit is
@@ -1776,21 +1794,29 @@ mod tests {
         assert_eq!((e.dropped, e.queue.len()), (2, 4));
     }
 
-    /// The limit on its own: after P1's possessed turn, P1's next possessed turn leaves the
-    /// queue untaken and P0's possessed turn behind it is taken; after P0's normal turn, P1's
-    /// possessed turn is taken.
+    /// The limits on their own. After P1's possessed turn, P1's next possessed turn leaves the
+    /// queue untaken and P0's behind it is taken; after P0's normal turn, P1's is taken. After
+    /// P0's normal turn and P0's Outpost turn, P0's next Outpost turn is not taken and P1's
+    /// possessed turn is.
     #[test]
-    fn a_second_extra_turn_in_a_row_is_not_taken_when_it_is_a_possessed_turn() {
+    fn the_queue_leaves_untaken_the_turns_the_errata_do_not_allow() {
         let (p0, p1) = (Player::P0, Player::P1);
+        let push = |e: &mut ExtraTurns, turns: &[(Player, TurnKind)]| {
+            for &(player, kind) in turns {
+                e.queue.push(ExtraTurn { player, kind });
+            }
+        };
         let mut e = ExtraTurns::default();
-        for (player, kind) in [(p1, TurnKind::Possessed), (p0, TurnKind::Possessed)] {
-            e.queue.push(ExtraTurn { player, kind });
-        }
+        push(&mut e, &[(p1, TurnKind::Possessed), (p0, TurnKind::Possessed)]);
         let possessed = Turn { player: p1, kind: TurnKind::Possessed, number: 2, ..Turn::default() };
-        assert_eq!(e.take(&possessed), (Some((p0, TurnKind::Possessed)), 1));
-        e.queue.push(ExtraTurn { player: p1, kind: TurnKind::Possessed });
+        assert_eq!(e.take(&possessed), (Some((p0, TurnKind::Possessed)), [0, 1]));
+        push(&mut e, &[(p1, TurnKind::Possessed)]);
         let normal = Turn { player: p0, number: 3, ..Turn::default() };
-        assert_eq!(e.take(&normal), (Some((p1, TurnKind::Possessed)), 0));
+        assert_eq!(e.take(&normal), (Some((p1, TurnKind::Possessed)), [0, 0]));
+        push(&mut e, &[(p1, TurnKind::Possessed), (p0, TurnKind::Outpost)]);
+        let outpost =
+            Turn { player: p0, kind: TurnKind::Outpost, number: 2, previous_was_mine: true, ..Turn::default() };
+        assert_eq!(e.take(&outpost), (Some((p1, TurnKind::Possessed)), [1, 0]));
     }
 }
 

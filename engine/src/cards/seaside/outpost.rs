@@ -1,6 +1,7 @@
-//! Works only on the first Outpost play of a turn, and only when the turn before was another
-//! player's. Then the Clean-up draws three cards instead of five and the player takes an extra
-//! turn after this one; Outpost stays in play until that turn starts (Seaside2nd p.5).
+//! The 2023 errata (Japanese Dominion wiki, page on the 2023 errata about extra turns, supplied
+//! by the user): the next hand is three cards whenever Outpost is played, and an extra turn
+//! follows this one unless it would be the player's third turn in a row, a limit the queue
+//! applies when the turn would be taken (`ExtraTurns::take`). Seaside2nd p.5 predates it.
 
 use crate::card::prelude::*;
 
@@ -11,14 +12,19 @@ impl Behavior for Outpost {
     const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
+/// Outpost stays in play until its extra turn starts (Seaside2nd p.3, Q-0016) only when that
+/// turn will be taken: it is the turn's first Outpost and the turn before this one was not the
+/// player's. With two players, Outpost and Possession that is exactly when the queue takes the
+/// Outpost turn, as the very next turn (the model test `an_outpost_turn_is_taken_exactly_when_
+/// the_turn_before_the_play_was_another_player_s`). Any other Outpost has nothing left to do.
 fn play(h: Hook<'_, Outpost>, me: Me) {
     let s = h.state();
-    let works = !s.turn_has(Flag::OutpostPlayed) && !s.previous_turn_was_mine();
+    let stays = !s.turn_has(Flag::OutpostPlayed) && !s.previous_turn_was_mine();
     let mut p = h.plan();
     p.set_flag(Flag::OutpostPlayed);
-    if works {
-        p.cleanup_draw(3);
-        p.extra_turn(me.owner(), TurnKind::Outpost);
+    p.cleanup_draw(3);
+    p.extra_turn(me.owner(), TurnKind::Outpost);
+    if stays {
         p.hold_until_next_turn(me);
     }
 }
@@ -41,9 +47,9 @@ mod tests {
 
     const HAND: [CardId; 5] = [id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
 
-    /// Seaside2nd p.5: the first Outpost of a turn whose previous turn was another player's
-    /// (here the first turn of the game) gives an extra turn after this one, with a hand of 3.
-    /// The extra turn is P0's, a turn like any other but for the hand; P1's turn follows it.
+    /// The 2023 errata and Seaside2nd p.5: Outpost in a turn whose previous turn was another
+    /// player's (here the first turn of the game) gives an extra turn after this one, with a
+    /// hand of 3. The extra turn is P0's, a turn like any other but for the hand; P1's follows.
     #[test]
     fn outpost_gives_an_extra_turn_with_a_hand_of_three() {
         let mut g = outpost_ready(Rules::default(), &HAND, &[id::SILVER; 12]);
@@ -73,8 +79,9 @@ mod tests {
         assert_eq!((g.count(Loc::InPlay(P0), id::OUTPOST), g.count(Loc::Discard(P0), id::OUTPOST)), (0, 1));
     }
 
-    /// Seaside2nd p.5: only the first Outpost played in a turn does anything. Throne Room on
-    /// Outpost plays it twice: one extra turn, and the Throne Room stays with it (p.3).
+    /// The 2023 errata: Throne Room on Outpost plays it twice; the second extra turn would be
+    /// P0's third turn in a row, so one extra turn, and the Throne Room stays with the Outpost
+    /// (Seaside2nd p.3).
     #[test]
     fn a_second_outpost_play_in_one_turn_does_nothing_more() {
         let hand = [id::THRONE_ROOM, id::OUTPOST, id::COPPER, id::COPPER, id::COPPER];
@@ -90,8 +97,9 @@ mod tests {
         assert_eq!([id::THRONE_ROOM, id::OUTPOST].map(|c| g.count(Loc::Discard(P0), c)), [1, 1]);
     }
 
-    /// Seaside2nd p.5, p.3: of two Outposts played in one turn, the second does nothing, so it
-    /// has nothing left to do and is discarded in this turn's Clean-up while the first stays.
+    /// The 2023 errata, Seaside2nd p.3: of two Outposts played in one turn, the second's extra
+    /// turn would be P0's third turn in a row, so it has nothing left to do and is discarded in
+    /// this turn's Clean-up while the first stays (Q-0016's reading).
     #[test]
     fn of_two_outposts_in_one_turn_only_the_first_stays() {
         let hand = [id::VILLAGE, id::OUTPOST, id::OUTPOST, id::COPPER, id::COPPER];
@@ -106,10 +114,11 @@ mod tests {
         assert_eq!(g.turn(), (P1, TurnKind::Normal, 3), "one extra turn");
     }
 
-    /// Seaside2nd p.5: Outpost played in the turn after the player's own turn (the extra turn
-    /// itself) does nothing: no other extra turn, a hand of five, and it is discarded at once.
+    /// The 2023 errata: Outpost played in the extra turn after the player's own turn gives no
+    /// turn, its extra turn being the player's third in a row, but the next hand is still three
+    /// cards. That Outpost is discarded at once. Seaside2nd p.5, older, drew five here.
     #[test]
-    fn outpost_in_the_turn_after_its_player_s_own_turn_does_nothing() {
+    fn outpost_in_the_turn_after_its_player_s_own_turn_gives_no_turn_but_a_hand_of_three() {
         let mut top = vec![id::OUTPOST, id::COPPER, id::COPPER];
         top.extend([id::SILVER; 10]);
         let mut g = outpost_ready(Rules::default(), &HAND, &top);
@@ -120,8 +129,10 @@ mod tests {
         g.play(id::OUTPOST);
         g.next_turn();
         assert_eq!(g.turn(), (P1, TurnKind::Normal, 3));
-        assert_eq!(g.size(Loc::Hand(P0)), 5);
+        assert_eq!(g.size(Loc::Hand(P0)), 3, "a hand of three without the turn");
         assert_eq!((g.count(Loc::InPlay(P0), id::OUTPOST), g.count(Loc::Discard(P0), id::OUTPOST)), (0, 2));
+        g.next_turn();
+        assert_eq!((g.turn(), g.size(Loc::Hand(P0))), ((P0, TurnKind::Normal, 4), 3));
     }
 
     /// Seaside2nd p.5: extra turns do not count for the tie-breaker. P0 takes two turns to P1's

@@ -148,8 +148,8 @@ pub struct Report {
     pub maxima: Maxima,
     /// Extra turns taken: Outpost turns, then possessed turns.
     pub extra_turns: [u64; 2],
-    /// Possessed turns not taken, each being its player's second extra turn in a row.
-    pub possessed_not_taken: u64,
+    /// Extra turns not taken by the 2023 limits: Outpost turns, then possessed turns.
+    pub extra_turns_not_taken: [u64; 2],
 }
 
 impl Report {
@@ -182,8 +182,12 @@ impl fmt::Display for Report {
         writeln!(f, "results p0_wins={} p1_wins={} ties={}", self.wins[0], self.wins[1], self.ties)?;
         writeln!(
             f,
-            "extra_turns outpost={} possessed={} queue_max={} possessed_not_taken={}",
-            self.extra_turns[0], self.extra_turns[1], self.maxima.extra_turn_queue, self.possessed_not_taken
+            "extra_turns outpost={} possessed={} queue_max={} outpost_not_taken={} possessed_not_taken={}",
+            self.extra_turns[0],
+            self.extra_turns[1],
+            self.maxima.extra_turn_queue,
+            self.extra_turns_not_taken[0],
+            self.extra_turns_not_taken[1]
         )?;
         write!(
             f,
@@ -596,7 +600,9 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
         for (n, x) in r.extra_turns.iter_mut().zip(game.measure.extra_turns) {
             *n += x as u64;
         }
-        r.possessed_not_taken += game.measure.possessed_not_taken as u64;
+        for (n, x) in r.extra_turns_not_taken.iter_mut().zip(game.measure.extra_turns_not_taken) {
+            *n += x as u64;
+        }
         let (m, x) = (&mut r.maxima, game.measure);
         m.stack = m.stack.max(x.stack);
         m.records = m.records.max(x.records);
