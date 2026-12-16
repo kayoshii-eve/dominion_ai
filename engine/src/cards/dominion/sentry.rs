@@ -201,18 +201,17 @@ mod tests {
     /// next decision.
     #[test]
     fn the_card_sentry_draws_is_hidden_from_the_other_player() {
-        alike(P1, drawing(&["Sentry"], id::SENTRY), 1, playing(&[id::SENTRY]));
+        alike(P1, drawing(&["Sentry"], id::SENTRY, 1), 1, playing(&[id::SENTRY]));
     }
 
     /// Dominion2nd p.8, p.14: the cards Sentry looks at and puts back stay P0's alone. The
-    /// worlds swap the second looked-at card with one deep in P0's deck; P0 keeps both and puts
-    /// the second on top, and P1 cannot tell the worlds apart through P1's next decision.
-    #[test]
-    fn the_order_of_the_cards_sentry_puts_back_is_hidden_from_the_other_player() {
+    /// worlds swap each of the two looked-at cards with a card deep in P0's deck; P0 keeps both
+    /// and puts `on_top` on top, and P1 cannot tell the worlds apart through P1's next decision.
+    fn the_cards_sentry_puts_back_are_hidden_from(on_top: Choice) {
         let w = worlds(&["Sentry"], id::GOLD, id::SILVER, |g, x, y| {
-            let mut top = vec![id::COPPER, id::ESTATE, x];
+            let mut top = vec![id::COPPER, x, y];
             top.extend([id::COPPER; 5]);
-            top.push(y);
+            top.extend([y, x]);
             top.extend([id::COPPER; 6]);
             g.arrange(P0, &[id::SENTRY, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
             g.action_phase();
@@ -220,10 +219,22 @@ mod tests {
         let mut play = playing(&[id::SENTRY]);
         let asked = alike(P1, w, 1, |g| match g.asks() {
             Some((_, Asker::Card(c), 0)) if c == id::SENTRY => BACK,
-            Some((_, Asker::Card(c), 1)) if c == id::SENTRY => SECOND,
+            Some((_, Asker::Card(c), 1)) if c == id::SENTRY => on_top,
             _ => play(g),
         });
         assert!(asked.contains(&Asker::Card(id::SENTRY)), "{asked:?}");
+    }
+
+    /// The second card looked at goes on top: the engine moves it, with the first.
+    #[test]
+    fn the_order_of_the_cards_sentry_puts_back_is_hidden_from_the_other_player() {
+        the_cards_sentry_puts_back_are_hidden_from(SECOND);
+    }
+
+    /// The first card looked at stays on top: the engine moves nothing.
+    #[test]
+    fn the_cards_sentry_puts_back_in_their_order_are_hidden_from_the_other_player() {
+        the_cards_sentry_puts_back_are_hidden_from(FIRST);
     }
 
     /// Dominion2nd p.8, p.14: P1 had seen both cards Sentry looks at (shown by test setup).

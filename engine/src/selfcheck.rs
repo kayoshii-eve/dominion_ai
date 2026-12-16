@@ -805,6 +805,46 @@ mod tests {
         assert!(r.extra_turns[0] > 0 && r.extra_turns[1] == 0 && r.extra_turns_not_taken[1] == 0, "{r}");
     }
 
+    /// The printed `extra_turns` line names each counter after the field it prints: in a report
+    /// whose five numbers differ, and in the report of a game that takes both kinds of extra
+    /// turn.
+    #[test]
+    fn the_printed_extra_turns_line_carries_each_counter_under_its_own_name() {
+        fn printed(r: &Report) -> Vec<(String, u64)> {
+            let shown = r.to_string();
+            let line = shown.lines().find(|l| l.starts_with("extra_turns ")).expect("an extra_turns line");
+            let pairs = line.split(' ').skip(1).map(|kv| kv.split_once('=').expect("name=number"));
+            pairs.map(|(k, v)| (k.to_string(), v.parse().expect("a number"))).collect()
+        }
+        let named = |r: &Report| {
+            [
+                ("outpost", r.extra_turns[0]),
+                ("possessed", r.extra_turns[1]),
+                ("queue_max", r.maxima.extra_turn_queue as u64),
+                ("outpost_not_taken", r.extra_turns_not_taken[0]),
+                ("possessed_not_taken", r.extra_turns_not_taken[1]),
+            ]
+            .map(|(k, v)| (k.to_string(), v))
+            .to_vec()
+        };
+        let by_hand = Report {
+            extra_turns: [3, 5],
+            extra_turns_not_taken: [7, 11],
+            maxima: Maxima { extra_turn_queue: 2, ..Maxima::default() },
+            ..Report::default()
+        };
+        assert_eq!(printed(&by_hand), named(&by_hand));
+        let r = run(&Config {
+            games: 6,
+            seed: 11,
+            agent: Agent::Greedy,
+            turn_cap: 400,
+            pool: &["Possession", "Outpost", "Village"],
+        });
+        assert!(r.extra_turns[0] > 0 && r.extra_turns[1] > 0, "both kinds are taken: {r}");
+        assert_eq!(printed(&r), named(&r), "{r}");
+    }
+
     /// `run` checks the state setup left before the first step: with a check that fails on any
     /// state, every game fails before its first step.
     #[test]
@@ -1229,6 +1269,11 @@ pub(crate) mod kit {
             self.s.zones.seen_by(viewer, at).get(self.slot(c))
         }
 
+        /// How many cards of zone `at` `viewer` knows of, whatever their kind.
+        pub(crate) fn known(&self, viewer: Player, at: Loc) -> u16 {
+            self.s.zones.seen_by(viewer, at).total()
+        }
+
         pub(crate) fn top_of_discard(&self, p: Player) -> Option<CardId> {
             self.s.zones.discard_top(p).map(|k| self.s.id(k))
         }
@@ -1333,14 +1378,18 @@ pub(crate) mod kit {
         panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
     }
 
-    /// The worlds for a draw in P0's turn: P0 holds `card`, one swapped card and Coppers, and
-    /// the other swapped card is on top of P0's deck, over Coppers. Once `card` has drawn it,
-    /// both worlds hold the same hand, so only the draw can tell them apart.
-    pub(crate) fn drawing(piles: &[&str], card: CardId) -> [Game; 2] {
+    /// The worlds for a draw of `n` cards in P0's turn: P0 holds `card`, `n` swapped cards and
+    /// three Coppers, and the other swapped card is on top of P0's deck `n` times, over Coppers.
+    /// The worlds differ at every position drawn. Once `card` has drawn them, both worlds hold
+    /// the same hand, so only the draw can tell them apart.
+    pub(crate) fn drawing(piles: &[&str], card: CardId, n: usize) -> [Game; 2] {
         worlds(piles, id::GOLD, id::SILVER, |g, x, y| {
-            let mut top = vec![y];
+            let mut hand = vec![card];
+            hand.extend(vec![x; n]);
+            hand.extend([id::COPPER; 3]);
+            let mut top = vec![y; n];
             top.extend([id::COPPER; 16]);
-            g.arrange(P0, &[card, x, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.arrange(P0, &hand, &top, &[], &[]);
             g.action_phase();
         })
     }

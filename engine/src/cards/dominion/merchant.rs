@@ -114,6 +114,6 @@ mod tests {
     /// P1's next decision.
     #[test]
     fn the_card_merchant_draws_is_hidden_from_the_other_player() {
-        alike(P1, drawing(&["Merchant"], id::MERCHANT), 1, playing(&[id::MERCHANT]));
+        alike(P1, drawing(&["Merchant"], id::MERCHANT, 1), 1, playing(&[id::MERCHANT]));
     }
 }

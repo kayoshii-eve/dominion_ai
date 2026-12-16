@@ -47,6 +47,6 @@ mod tests {
     /// P1's next decision.
     #[test]
     fn the_card_market_draws_is_hidden_from_the_other_player() {
-        alike(P1, drawing(&["Market"], id::MARKET), 1, playing(&[id::MARKET]));
+        alike(P1, drawing(&["Market"], id::MARKET, 1), 1, playing(&[id::MARKET]));
     }
 }
