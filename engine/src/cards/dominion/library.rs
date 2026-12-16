@@ -3,8 +3,8 @@
 //! the middle does not take them in (Dominion2nd p.13). With seven or more in hand at the start,
 //! nothing is drawn.
 //!
-//! `Skip` holds the drawn card, which the other player has not seen. It is the owner's own
-//! decision, and observation is defined at the viewer's decision (design document F6).
+//! `Skip` holds the drawn card, which only its owner has seen (p.13, p.9). Its `holds!` line
+//! declares that, so the other player's observation hides the card (`observe.rs`).
 
 use crate::card::prelude::*;
 

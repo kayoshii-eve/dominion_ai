@@ -886,6 +886,7 @@ mod tests {
         }
         let p = 56.0 / 196.0;
         let (mean, sd) = (f64::from(n) * p, (f64::from(n) * p * (1.0 - p)).sqrt());
+        println!("reaction window: {both} of {n} samples hold both Moats, expected {mean:.1} sd {sd:.1}");
         assert!(
             (f64::from(both) - mean).abs() <= 5.0 * sd,
             "{both} samples with both Moats, expected {mean:.0} sd {sd:.0}"
