@@ -1,3 +1,4 @@
+import array
 import functools
 import hashlib
 import threading
@@ -130,6 +131,17 @@ def test_play_stops_when_no_game_ends():
 MAX_ROWS = 1 << 16
 STEP_TARGET = 0.15
 STEP_FLOOR = 0.05
+WINDOW_FLOOR = 0.02
+GIL_ATTEMPTS = 8
+GIL_BLANKS = 3
+OBS_PASSES = 60
+
+# The tests below run a second thread against a running ``step``. Each decides from what it
+# measured in that very run, and has three ends. It passes only when it saw the situation it
+# tests and the code behaved. It fails only when it saw the situation and the code misbehaved.
+# It skips, printing what it measured, when the machine did not give it the situation (a stalled
+# process, a thread that never ran, a step too short to tell). It never passes without the
+# situation, and it never fails for want of it.
 
 
 def prepared(n: int) -> tuple[dm.VecEnv, dm.Batch, np.ndarray]:
@@ -141,28 +153,47 @@ def prepared(n: int) -> tuple[dm.VecEnv, dm.Batch, np.ndarray]:
     return env, batch, Uniform(2)(batch.obs, batch.mask).astype(np.uint16)
 
 
+def native_seconds(env: dm.VecEnv, before: dict[str, int], *keys: str) -> float:
+    """Seconds the engine itself counted in ``keys`` since ``before``, from ``env.timing()``:
+    time spent inside the native call, with the GIL released, whatever the other threads did."""
+    after = env.timing()
+    return sum(after[k] - before[k] for k in keys) / 1e9
+
+
+STEP_PARTS = ("engine_ns", "start_ns", "write_ns")
+
+
 @functools.cache
-def sized_rows(target: float = STEP_TARGET) -> tuple[int, float]:
-    """The number of games at which the measured step, the second one, takes ``target`` seconds
-    or more on this machine, found by timing that very step on an identical environment, and the
-    seconds the engine spent in the step's apply loop. Found once and kept for the session."""
+def sized_rows(target: float = STEP_TARGET) -> tuple[int, float, float]:
+    """The number of games at which a step takes ``target`` seconds or more on this machine,
+    the seconds the engine spent applying the answers in such a step, and the seconds the step
+    took. Each size is judged by the median of three timed steps of one environment, so a stall
+    in one of them does not size the tests. At ``MAX_ROWS`` games the sizing stops with what it
+    measured, which a fast machine finds under the target; the tests judge the floor."""
     n = 2048
     while True:
         env, batch, actions = prepared(n)
-        before = env.timing()["engine_ns"]
-        start = time.perf_counter()
-        env.step(actions, out=batch)
-        took = time.perf_counter() - start
-        if took >= target:
-            return n, (env.timing()["engine_ns"] - before) / 1e9
-        assert n < MAX_ROWS, f"a step of {MAX_ROWS} games takes {took:.3f} s here, under the target {target} s"
+        took, applying = [], []
+        for k in range(3):
+            before = env.timing()
+            start = time.perf_counter()
+            env.step(actions, out=batch)
+            took.append(time.perf_counter() - start)
+            applying.append(native_seconds(env, before, "engine_ns"))
+            actions = Uniform(10 + k)(batch.obs, batch.mask).astype(np.uint16)
+        step, apply_loop = float(np.median(took)), float(np.median(applying))
+        if step >= target or n >= MAX_ROWS:
+            return n, apply_loop, step
         n *= 2
 
 
 def sized_step() -> tuple[dm.VecEnv, dm.Batch, np.ndarray, float]:
     """A fresh environment of ``sized_rows`` games, ready for the test to take the sized step,
-    and the seconds the engine spends applying the answers in it."""
-    n, applying = sized_rows()
+    and the seconds the engine spends applying the answers in it. Skips when the machine runs
+    even the largest environment's step in under ``STEP_FLOOR``: it is too fast to tell."""
+    n, applying, step = sized_rows()
+    if step < STEP_FLOOR:
+        pytest.skip(f"a step of {n} games takes {step:.4f} s here, under the floor {STEP_FLOOR} s")
     return (*prepared(n), applying)
 
 
@@ -171,23 +202,29 @@ def digest(batch: dm.Batch) -> str:
 
 
 class Scribbler:
-    """A thread that rewrites one array again and again from ``delay`` seconds after ``go()``,
-    and records the time its first complete pass ended, so a test can show a write landed while
-    a call was running."""
+    """A thread that rewrites one array again and again from ``delay`` seconds after ``go()``.
+    It records the time before its first write (``began``) and the time after each complete pass
+    (``ends``), so a test can show from what it measured whether a write landed in the part of a
+    call that matters. ``landed`` is the end of the first complete pass."""
 
     def __init__(self, write, delay: float):
         self.write, self.delay = write, delay
-        self.landed: float | None = None
+        self.began: float | None = None
+        self.ends: list[float] = []
         self._go, self._stop = threading.Event(), threading.Event()
         self._thread = threading.Thread(target=self._run)
+
+    @property
+    def landed(self) -> float | None:
+        return self.ends[0] if self.ends else None
 
     def _run(self):
         self._go.wait()
         time.sleep(self.delay)
+        self.began = time.perf_counter()
         while not self._stop.is_set():
             self.write()
-            if self.landed is None:
-                self.landed = time.perf_counter()
+            self.ends.append(time.perf_counter())
 
     def __enter__(self):
         self._thread.start()
@@ -202,69 +239,161 @@ class Scribbler:
         self._thread.join()
 
 
-def test_step_releases_the_gil():
-    """A second Python thread counts ticks while one ``step`` runs. The step is sized by timing
-    that same step on an identical environment until it takes ``STEP_TARGET`` seconds, three
-    times the floor ``STEP_FLOOR`` the test requires. With the GIL held the thread gets no tick
-    until the step ends, so its longest stop equals the step; with the GIL released it stops
-    for a small part of it. The test needs the longest stop under half the step."""
-    env, batch, actions, _ = sized_step()
-    ticks = []
-    stop = threading.Event()
+class Ticker:
+    """A thread that records the time again and again. Every record needs the GIL, so a record
+    made while another thread sits in a native call proves that call let go of the GIL."""
 
-    def count():
-        while not stop.is_set():
+    def __init__(self):
+        self.ticks = array.array("d")
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run)
+
+    def _run(self):
+        ticks = self.ticks
+        while not self._stop.is_set():
             ticks.append(time.perf_counter())
 
-    t = threading.Thread(target=count)
-    t.start()
-    try:
-        time.sleep(0.05)
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+
+    def in_both_halves(self, lo: float, hi: float) -> tuple[int, int]:
+        """The ticks in the first and in the second half of ``[lo, hi]``."""
+        ticks, mid = np.frombuffer(self.ticks, dtype=np.float64), (lo + hi) / 2
+        return int(((ticks >= lo) & (ticks < mid)).sum()), int(((ticks >= mid) & (ticks <= hi)).sum())
+
+
+def gil_attempt(env: dm.VecEnv, batch: dm.Batch, actions: np.ndarray) -> dict:
+    """One step with a ticker beside it, then the same ticker while this thread only sleeps (the
+    control). The native call is the engine's own time in the step, ``native``. It lies inside
+    ``[start, end]``, so the window from ``start + slack`` to ``end - slack``, with ``slack`` the
+    time outside the native part, lies inside the native call whatever the main thread did
+    before it and after it. A tick in each half of that window cannot come from code that kept
+    the GIL. The control asks whether the ticker would have run in a window of that width."""
+    with Ticker() as ticker:
+        time.sleep(0.02)
+        before = env.timing()
         start = time.perf_counter()
         env.step(actions, out=batch)
         end = time.perf_counter()
-    finally:
-        stop.set()
-        t.join()
-    during = np.array([x for x in ticks if start <= x <= end] + [end])
-    longest = np.diff(np.concatenate([[start], during])).max()
-    print(f"gil rows={env.n} step={end - start:.3f}s longest_stop={longest:.4f}s")
-    assert end - start > STEP_FLOOR, f"a step of {end - start:.3f} s is too short to tell"
-    assert longest < (end - start) / 2, f"the other thread stopped for {longest:.3f} s of a {end - start:.3f} s step"
+        native = native_seconds(env, before, *STEP_PARTS)
+        time.sleep(end - start)
+    wall, slack = end - start, end - start - native
+    lo, hi = start + slack, end - slack
+    result = {"wall": wall, "native": native, "slack": slack, "width": hi - lo}
+    if hi - lo < WINDOW_FLOOR:
+        return result | {"kind": "short"}
+    result["ticks"] = ticker.in_both_halves(lo, hi)
+    result["control"] = ticker.in_both_halves(end + slack, end + slack + (hi - lo))
+    if min(result["ticks"]) > 0:
+        return result | {"kind": "ticked"}
+    return result | {"kind": "blank" if min(result["control"]) > 0 else "starved"}
+
+
+def test_step_releases_the_gil():
+    """A second Python thread records ticks while one ``step`` runs. The window of the call that
+    certainly lies inside the engine's own time is cut from the step's wall interval by the
+    seconds the call spent outside it (``gil_attempt``). Ticks in each half of that window prove
+    the GIL was released: the test passes at the first such step. Code that keeps the GIL gives
+    no tick there however the threads are scheduled, so a step with none, while the same thread
+    ticked in the same width of time after the step, is a blank; ``GIL_BLANKS`` blanks and no
+    passing step fail the test. A step too short in that window, or a ticker the machine did not
+    run, count for nothing; with too few counted steps the test skips and prints what it saw."""
+    env, batch, actions, _ = sized_step()
+    seen = []
+    for attempt in range(GIL_ATTEMPTS):
+        r = gil_attempt(env, batch, actions)
+        seen.append(r)
+        print(
+            f"gil rows={env.n} attempt={attempt} {r['kind']} step={r['wall']:.3f}s native={r['native']:.3f}s "
+            f"window={r['width']:.3f}s ticks(halves)={r.get('ticks')} control(halves)={r.get('control')}"
+        )
+        if r["kind"] == "ticked":
+            return
+        if sum(x["kind"] == "blank" for x in seen) == GIL_BLANKS:
+            raise AssertionError(
+                f"{GIL_BLANKS} steps showed no tick of the other thread in a window of the call that lies "
+                f"inside the native part, while it ticked in the same width of time after each: step keeps the GIL"
+            )
+        actions = Uniform(20 + attempt)(batch.obs, batch.mask).astype(np.uint16)
+    kinds = [x["kind"] for x in seen]
+    pytest.skip(f"no step decided in {GIL_ATTEMPTS} attempts: {kinds}, widest window {max(x['width'] for x in seen):.3f} s")
+
+
+def write_window(env: dm.VecEnv, batch: dm.Batch, actions: np.ndarray, scribbler: Scribbler, step) -> dict:
+    """Takes one step beside a running scribbler and returns what the test needs to judge it:
+    when the call started and ended, the engine's seconds applying the answers and writing the
+    rows, and the error ``IllegalActionError`` the step raised, if it did."""
+    before = env.timing()
+    scribbler.go()
+    start = time.perf_counter()
+    refused = None
+    try:
+        step(actions, out=batch)
+    except dm.IllegalActionError as e:
+        refused = e
+    end = time.perf_counter()
+    return {
+        "start": start,
+        "end": end,
+        "refused": refused,
+        "applying": native_seconds(env, before, "engine_ns"),
+        "writing": native_seconds(env, before, "start_ns", "write_ns"),
+    }
 
 
 @pytest.mark.parametrize("layer", ["python", "native"])
 def test_a_thread_writing_actions_during_a_step_cannot_make_it_apply_what_it_did_not_check(layer):
     """Writing ``actions`` during the call is forbidden. If a thread does it, in the middle of
     the engine's apply loop, the step still applies the answers it checked: it copied them
-    first. The scribbler writes a choice no row offers; the step must return, and every array
-    must equal that of the same step taken with nobody writing."""
+    first. The scribbler writes a choice no row offers. Two things can happen, and the test judges
+    each from what it measured. The write lands before the copy is made: the step refuses the
+    torn answers with ``IllegalActionError`` (proof of a write that began before the call
+    ended), and the test skips, because the write did not land in the part of the call that it
+    tests. Or the step returns: then the write is conclusive only if its first complete pass
+    ended before the apply loop could have ended (``start`` plus the engine's own apply seconds),
+    so the last row was applied after it; code that read the caller's array again would then have
+    applied the scribbled answer to that row and panicked. A later write skips with its time.
+    Where it counts, every array must equal that of the same step taken with nobody writing."""
     env, batch, actions, applying = sized_step()
     control_env, control_batch, control_actions = prepared(env.n)
     control_env.step(control_actions, out=control_batch)
     bad = batch.mask.argmin(axis=1).astype(np.uint16)
     assert not batch.mask[np.arange(env.n), bad].any(), "the scribbled answers are all illegal"
-    delay = applying / 4
     step = env.step if layer == "python" else lambda a, out: env._env.step(a, *out.arrays())
 
     def write():
         actions[:] = bad
 
-    with Scribbler(write, delay) as scribbler:
-        start = time.perf_counter()
-        scribbler.go()
-        step(actions, out=batch)
-        end = time.perf_counter()
-    assert scribbler.landed is not None and start + delay <= scribbler.landed <= end, "a write landed during the step"
+    with Scribbler(write, applying / 4) as scribbler:
+        r = write_window(env, batch, actions, scribbler, step)
+    start, end, landed = r["start"], r["end"], scribbler.landed
+    where = f"{layer}: rows={env.n} step={end - start:.3f}s applying={r['applying']:.3f}s"
+    if r["refused"] is not None:
+        assert scribbler.began is not None and scribbler.began <= end, f"{where}: refused legal answers: {r['refused']}"
+        pytest.skip(f"{where}: the write began at {scribbler.began - start:+.4f} s, before the copy was made, and the step refused it")
+    if landed is None or landed > start + r["applying"]:
+        when = "never" if landed is None else f"at {landed - start:+.4f} s"
+        pytest.skip(f"{where}: the first complete write landed {when}, after the apply loop could have ended")
     assert (actions == bad).all(), "the caller's array holds what the other thread wrote"
     assert digest(batch) == digest(control_batch), "the step applied the checked answers"
-    print(f"{layer}: rows={env.n} step={end - start:.3f}s write landed at +{scribbler.landed - start:.3f}s")
+    print(f"{where} write landed at +{landed - start:.3f}s")
 
 
 def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts():
     """Writing the arrays during a step is forbidden; if a thread does it anyway, the answers
-    the next step accepts still come from the engine's own legal lists, not from ``obs``. The
-    test shows a write landed while the step ran."""
+    the next step accepts still come from the engine's own legal lists, not from ``obs``. Code
+    that read a row's legal list back from ``obs`` right after writing it would be wrong only if
+    a write hit that cell in between, so the test needs many complete passes of the scribbler
+    inside the engine's row-writing phase. That phase certainly covers the time from ``end``
+    minus the engine's writing seconds to ``start`` plus its apply and writing seconds; the test
+    counts the scribbler's complete passes there, and skips, printing the count, with fewer
+    than ``OBS_PASSES``. It proves a scribbler that wrote throughout that phase did not change
+    the next step's answers. It does not prove a write in every instant of it, which no test can."""
     env, batch, actions, _ = sized_step()
     legal_len = dm.layout.FIELDS["legal_len"].offset
 
@@ -272,14 +401,18 @@ def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_acc
         batch.obs[:, legal_len] = 0
 
     with Scribbler(write, 0.0) as scribbler:
-        start = time.perf_counter()
-        scribbler.go()
-        env.step(actions, out=batch)
-        end = time.perf_counter()
-    assert scribbler.landed is not None and start <= scribbler.landed <= end, "a write landed during the step"
+        r = write_window(env, batch, actions, scribbler, env.step)
+    start, end = r["start"], r["end"]
+    assert r["refused"] is None, f"the step refused its own answers: {r['refused']}"
+    lo, hi = end - r["writing"], start + r["applying"] + r["writing"]
+    ends = np.array(scribbler.ends)
+    passes = max(int(((ends >= lo) & (ends <= hi)).sum()) - 1, 0)
+    where = f"rows={env.n} step={end - start:.3f}s writing={r['writing']:.3f}s"
+    if passes < OBS_PASSES:
+        pytest.skip(f"{where}: {passes} complete passes of the scribbler in the rows' writing phase, under {OBS_PASSES}")
     scribbled = int((batch.obs[:, legal_len] == 0).sum())
     env.step(batch.mask.argmax(axis=1), out=batch)
-    print(f"rows={env.n} step={end - start:.3f}s first pass landed at +{scribbler.landed - start:.3f}s: {scribbled} rows read 0")
+    print(f"{where} passes={passes}: {scribbled} rows read 0")
 
 
 def test_act_can_pass_each_policy_its_rows_and_game_numbers():
