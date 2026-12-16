@@ -15,8 +15,8 @@ impl Behavior for Outpost {
 /// Outpost stays in play until its extra turn starts (Seaside2nd p.3, Q-0016) only when that
 /// turn will be taken: it is the turn's first Outpost and the turn before this one was not the
 /// player's. With two players, Outpost and Possession that is exactly when the queue takes the
-/// Outpost turn, as the very next turn (the model test `an_outpost_turn_is_taken_exactly_when_
-/// the_turn_before_the_play_was_another_player_s`). Any other Outpost has nothing left to do.
+/// Outpost turn, as the very next turn (a model test in `turn.rs` shows it). Any other Outpost
+/// does nothing in a later turn.
 fn play(h: Hook<'_, Outpost>, me: Me) {
     let s = h.state();
     let stays = !s.turn_has(Flag::OutpostPlayed) && !s.previous_turn_was_mine();
@@ -48,8 +48,8 @@ mod tests {
     const HAND: [CardId; 5] = [id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
 
     /// The 2023 errata and Seaside2nd p.5: Outpost in a turn whose previous turn was another
-    /// player's (here the first turn of the game) gives an extra turn after this one, with a
-    /// hand of 3. The extra turn is P0's, a turn like any other but for the hand; P1's follows.
+    /// player's (here the first turn of the game) gives P0 the next turn too, with a hand of 3.
+    /// The extra turn is P0's, a turn like any other but for the hand; P1's follows.
     #[test]
     fn outpost_gives_an_extra_turn_with_a_hand_of_three() {
         let mut g = outpost_ready(Rules::default(), &HAND, &[id::SILVER; 12]);
@@ -98,7 +98,7 @@ mod tests {
     }
 
     /// The 2023 errata, Seaside2nd p.3: of two Outposts played in one turn, the second's extra
-    /// turn would be P0's third turn in a row, so it has nothing left to do and is discarded in
+    /// turn would be P0's third turn in a row, so it does nothing later and is discarded in
     /// this turn's Clean-up while the first stays (Q-0016's reading).
     #[test]
     fn of_two_outposts_in_one_turn_only_the_first_stays() {

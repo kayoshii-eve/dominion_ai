@@ -1,6 +1,6 @@
 # Seaside の試金石のカード（M1）
 
-エンジンが動かす Seaside 第2版のカード2種の裁定を、カードごとに短く書く。出典は `sources/rulebooks/text/Seaside2nd.txt` で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。カードの文面は写さず、私たちの言葉で書いた。ルールブックで決まらない読みは「仮定」と書き、[未決の質問](../open-questions.md) の ID を添える。
+エンジンが動かす Seaside 第2版のカード2種の裁定を、カードごとに短く書く。Outpost は 2023 年のエラッタに従う（下）。出典は `sources/rulebooks/text/Seaside2nd.txt` で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。カードの文面は写さず、私たちの言葉で書いた。ルールブックで決まらない読みは「仮定」と書き、[未決の質問](../open-questions.md) の ID を添える。
 
 各カードのテストは、そのカードのファイル `engine/src/cards/seaside/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。ターンの手順と窓は [turn-structure.md](../turn-structure.md) にある。
 
@@ -13,5 +13,10 @@
 ## カード
 
 - **Caravan**（PDF 4 ページ目、3 ページ目）: 使うと1枚引き、+1 アクション。持ち主の次のターンの始めに1枚引く。次のターンは持ち主のターンなら種類を問わない（Outpost のターンでも、Possession で操られるターンでもよい）。その時に引く札は持ち主だけが知る（Possession のターンなら操る人も知る）。引く札がなくても場に残り、次のターンに何も引かずに、そのターンの Clean-up で捨てる。Throne Room で使うと、今2枚、次のターンに2枚引き、Throne Room も残る。
-- **Outpost**（PDF 5 ページ目、3 ページ目）: そのターンに初めて使った Outpost で、前のターンが他のプレイヤーのものだった時だけ働く。働くと、このターンの Clean-up で3枚だけ引き、このターンの後に追加ターンを1回行う。追加ターンは手札の枚数のほかは普通のターンで、同点の判定に数えない。働いた Outpost は追加ターンが始まるまで場に残す項目を持ち、追加ターンの Clean-up で捨てる（PDF 3 ページ目の Duration の決まりからの読み）。働かなかった Outpost（2枚目、追加ターンの中で使ったもの）は、そのターンの Clean-up で捨てる。Throne Room で使うと追加ターンは1回で、Throne Room も追加ターンの Clean-up まで残る。ゲームが終わるターンに使っても、追加ターンは行わない（Dominion-Alchemy-Rules の PDF 6 ページ目）。
-  - 条件の言い方: 日本語のドミニオン wiki の Possession のページ（2026-11-14 の版、ユーザーが提供）は、Outpost の条件を、1人のターンが3つ以上続くことになるなら追加ターンを得ない、と言い換えている。2人戦で Outpost と Possession だけなら、働いた Outpost のターンはいつも、使ったターンのすぐ次に行われる。そのため「前のターンが自分のものでない」と「3つ続かない」は、どの場面でも同じ答えになる。自分の Possession のターンの直後の自分の普通のターンで使った Outpost は、どちらでも働かない（型のテスト `outpost_s_rule_is_both_wordings_of_its_limit`、`engine/src/turn.rs`）。同じページの脚注は、Outpost も追加ターンを続けて得られない、と書く。この言い方は、Possession のターンに使った Outpost だけで違う答えを出す（Seaside2nd と Dominion-Alchemy-Rules の PDF 5 ページ目は働くとする）。エンジンは Seaside2nd に従う。
+- **Outpost**: Outpost の効果は、2023 年 9 月のエラッタで変わった。Seaside2nd（2022 年の版）はその前の版で、オンラインの対局は変わった後の規則で動く。リポジトリは現行版だけを実装する（ADR 0006）ので、Outpost は、ユーザーが提供した日本語のドミニオン wiki の、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版。以下「エラッタのページ」。リポジトリには入れない）に従う。
+  - 使うと、このターンの Clean-up で3枚だけ引く。追加ターンが来るかどうかによらない。そして、このターンの後に追加ターンを1回予約する。そのターンが、そのプレイヤーの3回続けてのターンになる時は行わない（エラッタのページ）。続けてのターンは、ターンが行われる順で数え、Possession のターンは操られた人のターンに数える。判定は、待っている追加ターンを取る時に行う（[turn-structure.md](../turn-structure.md) の手順 1.2）。
+  - 前の版との違い: Seaside2nd の PDF 5 ページ目は、そのターンに初めて使った Outpost で、前のターンが他のプレイヤーのものだった時だけ、3枚の手札と追加ターンを与えた。今は、条件が合わない時も手札は3枚になる。そのターンの2枚目の Outpost も3枚にするが、その追加ターンは必ず3回続けてのターンになるので、追加ターンは1回である（Throne Room で使っても同じ）。
+  - 2人戦で Outpost と Possession だけなら、Outpost の追加ターンは、使ったターンの前のターンが他のプレイヤーのものだった時に限って、しかも使ったターンのすぐ次に行われる。それ以外の時は、取る時にすぐ外れる（型のテスト `an_outpost_turn_is_taken_exactly_when_the_turn_before_the_play_was_another_player_s`、`engine/src/turn.rs`）。そのため、自分の追加ターン（Outpost のターン、Possession のターン）の直後の自分のターンで使った Outpost は、追加ターンを与えず、次の手札だけを3枚にする。操られたターンで使った Outpost は、前のターンが操る人のものなので追加ターンを与える（Dominion-Alchemy-Rules の PDF 5 ページ目とも合う）。Possession のページの脚注は、Outpost についても追加ターンが続く時は得られないとまとめているが、この最後の場合だけ答えが違い、エンジンはエラッタのページに従う。
+  - 追加ターンは手札の枚数のほかは普通のターンで、同点の判定に数えない（PDF 5 ページ目）。ゲームが終わるターンに使っても、追加ターンは行わない（Dominion-Alchemy-Rules の PDF 6 ページ目）。
+  - 場に残るか: 追加ターンが来る Outpost（そのターンの最初の Outpost で、前のターンが他のプレイヤーのもの）は、追加ターンが始まるまで場に残す項目を持ち、追加ターンの Clean-up で捨てる（PDF 3 ページ目の Duration の決まりからの読み、Q-0016）。追加ターンが来ない Outpost（そのターンの2枚目、続けてのターンの中で使ったもの）は、後のターンにすることがないので、そのターンの Clean-up で捨てる（同じ読み）。Throne Room で使うと、Throne Room も追加ターンの Clean-up まで残る。
+  - テスト（`engine/src/cards/seaside/outpost.rs`、`engine/src/cards/alchemy/possession.rs`）: `outpost_gives_an_extra_turn_with_a_hand_of_three`、`outpost_in_the_turn_after_its_player_s_own_turn_gives_no_turn_but_a_hand_of_three`、`of_two_outposts_in_one_turn_only_the_first_stays`、`a_second_outpost_play_in_one_turn_does_nothing_more`（Throne Room）、`outpost_in_the_turn_after_a_possessed_turn_gives_no_turn_but_a_hand_of_three`、`outpost_in_a_possessed_turn_gives_the_possessed_player_an_extra_turn_of_their_own`、`an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`。
