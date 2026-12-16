@@ -1,5 +1,5 @@
-//! One card and one more Action now; for the rest of the turn, the first Silver the player
-//! plays brings one extra coin. Several Merchants each add a coin to that same first Silver;
+//! One card and one more Action now; until the turn ends, the player's first Silver play
+//! brings one extra coin. Several Merchants each add a coin to that same first Silver;
 //! a later Silver brings nothing (Dominion2nd p.13).
 
 use crate::card::prelude::*;

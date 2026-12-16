@@ -95,7 +95,7 @@ pub(crate) struct TraitRule {
     pub(crate) follow: u8,
     /// Coins taken off the cost, never below 0 (Cheap: 1, DomPlunder p.7).
     pub(crate) cheaper: u8,
-    /// Return to the pile instead of the discard pile when discarded from play (Reckless).
+    /// At Clean-up, back to its pile instead of the discard pile (Reckless).
     pub(crate) return_from_play: bool,
 }
 
@@ -382,7 +382,8 @@ impl Plan<'_> {
         self.step(Step::Play { owner, card, from, by, times });
     }
 
-    /// Plays a card that is still in play again (Royal Carriage), `by` staying for it.
+    /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
+    /// it.
     pub(crate) fn replay(&mut self, target: Me, by: Me) {
         self.step(Step::Replay { target: target.host, by: by.host });
     }
@@ -393,8 +394,8 @@ impl Plan<'_> {
         self.step(Step::PlaySupply { card, me });
     }
 
-    /// Way of the Mouse: plays the set-aside card instead of `me`'s instructions, leaving it
-    /// set aside.
+    /// Way of the Mouse: in place of `me`'s instructions, plays the card put aside at setup;
+    /// that card does not move.
     pub(crate) fn play_aside(&mut self, me: Me) {
         self.step(Step::PlayAside { me });
     }

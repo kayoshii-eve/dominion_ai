@@ -207,7 +207,9 @@ pub(crate) struct PendingEffect {
     pub(crate) player: Player,
     pub(crate) when: When,
     pub(crate) next_turn: bool,
-    pub(crate) count: u8,
+    /// Copies merged into this entry. A `u16` sits in the padding before `hosts`, and plays of
+    /// one kind in one turn stay far below its limit.
+    pub(crate) count: u16,
     pub(crate) hosts: HostSet,
     pub(crate) frame: Frame,
 }

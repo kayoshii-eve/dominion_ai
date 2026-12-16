@@ -1,5 +1,6 @@
-//! The player may trash a Treasure from hand other than a Cursed Gold; if so, four cards. Each
-//! player starts with a Cursed Gold in place of a Copper (Dominion-Nocturne-Rules p.2, p.7).
+//! Optionally the player puts a Treasure in hand, not a Cursed Gold, into the trash; if so, four
+//! cards. Each player starts with a Cursed Gold in place of a Copper
+//! (Dominion-Nocturne-Rules p.2, p.7).
 
 use crate::card::prelude::*;
 

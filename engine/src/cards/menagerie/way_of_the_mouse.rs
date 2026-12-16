@@ -1,6 +1,6 @@
-//! A Way. At setup an unused Action kingdom card costing two or three coins is set aside. Using
-//! this Way instead of a played card's instructions plays that set-aside card, which stays set
-//! aside and cannot move itself (Dominion-Menagerie-Rules p.14).
+//! A Way. At setup a kingdom Action left out of this game's kingdom, priced at two or three
+//! coins, is put aside. Choosing this Way in place of a played card's own instructions plays the card put
+//! aside, which does not move and cannot move itself (Dominion-Menagerie-Rules p.14).
 
 use crate::card::prelude::*;
 

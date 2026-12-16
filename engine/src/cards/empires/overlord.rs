@@ -1,6 +1,6 @@
 //! As the Empires rulebook in sources has it (Q-0007): the player picks an Action card on top of
-//! a Supply pile costing at most five coins, and this card becomes that card until it leaves
-//! play, following its instructions. A later play of the same Overlord, through Throne Room,
+//! a Supply pile costing at most five coins, and this card takes on that card's identity while
+//! in play, following its instructions. A later play of the same Overlord, through Throne Room,
 //! follows the card picked the first time without asking again (Dominion-Empires-Rules p.10).
 
 use crate::card::prelude::*;

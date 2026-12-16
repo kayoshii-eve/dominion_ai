@@ -92,7 +92,8 @@ pub(crate) enum Flag {
     OutpostPlayed,
     /// Deluded took hold at the start of this Buy phase: no Action may be bought.
     NoActionBuys,
-    /// Envious took hold at the start of this Buy phase: Silver and Gold make 1 coin.
+    /// Envious took hold at the start of this Buy phase: Silver's and Gold's coin output drops
+    /// to one each.
     EnviousTreasure,
 }
 
@@ -120,7 +121,8 @@ pub(crate) struct Turn {
     pub(crate) cleanup_draw: u8,
     pub(crate) flags: u8,
     pub(crate) previous_was_mine: bool,
-    /// Plays this turn per kind (Merchant's first Silver). Cleared at the start of each turn.
+    /// Plays this turn per kind (Merchant's first Silver), counted with `Counts::bump`. Cleared
+    /// at the start of each turn.
     pub(crate) played: crate::zones::Counts,
     pub(crate) number: u16,
 }
@@ -275,7 +277,7 @@ pub(crate) enum Step {
         card: Slot,
         me: Me,
     },
-    /// Way of the Mouse: plays the set-aside card, leaving it set aside.
+    /// Way of the Mouse: plays the card put aside at setup, which does not move.
     PlayAside {
         me: Me,
     },

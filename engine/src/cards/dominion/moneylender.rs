@@ -1,4 +1,4 @@
-//! The player may trash a Copper from hand; only then three coins (Dominion2nd p.13).
+//! Optionally a Copper in hand goes to the trash; only then three coins (Dominion2nd p.13).
 
 use crate::card::prelude::*;
 

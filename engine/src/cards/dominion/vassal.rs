@@ -1,4 +1,4 @@
-//! Two coins; the top deck card goes face up to the discard pile, and if it is an Action the
+//! Two coins; the top deck card goes face up to the discard pile, and when that card is an Action the
 //! player may play it from there. That play uses no Action, and Vassal does not stay in play
 //! for it (Dominion2nd p.14).
 

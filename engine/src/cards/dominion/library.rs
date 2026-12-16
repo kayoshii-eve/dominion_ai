@@ -1,5 +1,5 @@
 //! Draws one card at a time until the hand holds seven. A drawn Action may be put aside face up
-//! instead of kept; the cards put aside go to the discard pile at the end, and a reshuffle in
+//! instead of kept; the cards put aside go to the discard pile once drawing stops, and a reshuffle in
 //! the middle does not take them in (Dominion2nd p.13). With seven or more in hand at the start,
 //! nothing is drawn.
 //!

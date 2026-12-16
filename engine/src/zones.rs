@@ -19,8 +19,9 @@
 //! card code never chooses it. Seen marks are lower bounds the other player can prove:
 //! - Public: both players learn the card. Its seen mark travels with it (`hand_seen`,
 //!   `discard_seen`, or a deck position seen by both).
-//! - Owner: the owner learns the card; so does the controller of a possessed turn. For the other
-//!   player it is a hidden departure from the source and an unknown arrival.
+//! - Owner: the owner learns the card; so does the controller of a possessed turn (what else the
+//!   possessor sees is Q-0010). For the other player it is a hidden departure from the source
+//!   and an unknown arrival.
 //! - TopOnly (several cards discarded at once): the number moved is public and the last one
 //!   becomes the public top of the discard pile; the others move as Owner. Assumption pending
 //!   the user's answer (Q-0009, Dominion2nd p.12).
@@ -62,6 +63,12 @@ impl Counts {
 
     fn add(&mut self, s: Slot) {
         self.0[s.index()] += 1;
+    }
+
+    /// For per-turn play counts (`Turn::played`): stops at 255, which only ever answers
+    /// "first play or not".
+    pub(crate) fn bump(&mut self, s: Slot) {
+        self.0[s.index()] = self.0[s.index()].saturating_add(1);
     }
 
     /// `false`, and no change, when there is no such card.

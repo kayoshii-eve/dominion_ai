@@ -1,6 +1,6 @@
 //! Played: one more Action, then onto the Tavern mat. Right after one of its owner's Actions
-//! has resolved and is still in play, it may be called to play that Action again; it then stays
-//! in play as long as that card does (Dominion-Adventures-Rules p.14-15).
+//! has resolved without leaving play, it may be called to play that Action again; it then
+//! remains in play while the replayed card remains (Dominion-Adventures-Rules p.14-15).
 
 use crate::card::prelude::*;
 

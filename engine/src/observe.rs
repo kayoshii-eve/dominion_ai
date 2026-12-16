@@ -15,7 +15,8 @@ pub struct Observation {
     pub(crate) viewer: Player,
     /// The state with the other player's hidden cards removed: their hand, discard pile and
     /// unseen deck positions keep only sizes, seen marks, and the public top of the discard
-    /// pile. Private so that it cannot be handed to `step`.
+    /// pile; the other player's `selected` marks are cleared. Private so that it cannot be
+    /// handed to `step`.
     masked: State,
     /// The other player's cards whose place among hand, discard pile and unseen deck positions
     /// the viewer cannot tell apart.
@@ -23,8 +24,10 @@ pub struct Observation {
 }
 
 impl State {
-    /// The observation of `viewer`. During a possessed turn the possessor also sees what the
-    /// possessed player sees (Dominion-Alchemy-Rules p.5).
+    /// The observation of `viewer`, defined at `viewer`'s own decision: a frame may hold a card
+    /// only its owner has seen while the owner decides (Library's skip, design document F6).
+    /// During a possessed turn the possessor sees what the turn's moves show the possessed
+    /// player (Dominion-Alchemy-Rules p.5); what else, such as earlier private looks, is Q-0010.
     pub fn observe(&self, viewer: Player) -> Observation {
         todo!()
     }

@@ -1,5 +1,6 @@
 //! A Trait. A play of a card from its pile follows the instructions twice, as one play; when
-//! such a card is discarded from play it goes back to its pile instead (DomPlunder p.8, F2).
+//! such a card would move from play to the discard pile, it returns to its pile instead
+//! (DomPlunder p.8, F2).
 
 use crate::card::prelude::*;
 

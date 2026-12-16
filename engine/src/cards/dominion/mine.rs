@@ -1,5 +1,5 @@
-//! The player may trash a Treasure from hand; if so, gains into hand a Treasure from the Supply
-//! whose cost is at most three coins above it. No trash, no gain (Dominion2nd p.13).
+//! Optionally the player puts a Treasure in hand into the trash; if so, gains into hand a Supply
+//! Treasure whose cost is at most three coins above it. No trash, no gain (Dominion2nd p.13).
 
 use crate::card::prelude::*;
 

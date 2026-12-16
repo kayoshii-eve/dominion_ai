@@ -1,4 +1,4 @@
-//! Two cards; every other player gains a Curse, in turn order (Dominion2nd p.9).
+//! Two cards; the opponent gains a Curse.
 
 use crate::card::prelude::*;
 

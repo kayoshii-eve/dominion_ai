@@ -1,4 +1,4 @@
-//! One more Action; the player picks any number of cards from hand, discards them as one set,
+//! One more Action; the player picks a set of hand cards of any size, discards them together,
 //! then draws as many. Only the number and the top card are shown to the other player
 //! (Dominion2nd p.12; Q-0009).
 
