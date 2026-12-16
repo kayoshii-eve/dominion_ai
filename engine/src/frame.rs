@@ -120,6 +120,11 @@ impl Steps {
         self.measure
     }
 
+    /// Frames planned and not flushed yet.
+    pub(in crate::kernel) fn planned(&self) -> usize {
+        self.planned.len()
+    }
+
     pub(crate) fn push(&mut self, f: Frame) {
         self.planned.push(f);
     }

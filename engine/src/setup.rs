@@ -140,7 +140,7 @@ fn stack_bound_of(r: &Runs) -> usize {
 }
 
 impl Kingdom {
-    const EMPTY: Kingdom = Kingdom {
+    pub(in crate::kernel) const EMPTY: Kingdom = Kingdom {
         piles: Inline::filled(CardId(0)),
         landscapes: Inline::filled(CardId(0)),
         colony: false,
@@ -199,6 +199,12 @@ impl Kingdom {
     /// takes the first turn; which agent sits at `P0` is the caller's random choice.
     pub fn start(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         self.check()?;
+        self.build(rules, chance)
+    }
+
+    /// `start` without the check that the engine runs every card: for tests that need a card
+    /// the loop does not run in a zone (an unsafe Treasure in hand).
+    pub(in crate::kernel) fn build(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         let ids = self.kinds();
         if ids.len() > MAX_KINDS {
             return Err(SetupError::TooManyKinds { need: ids.len(), max: MAX_KINDS });
@@ -329,5 +335,168 @@ impl KingdomRule for UniformKingdom {
         }
         let names: Vec<&str> = pool[..n].iter().map(|c| c.name()).collect();
         Kingdom::from_names(&names, &[])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::card::{Me, This};
+    use crate::decision::Asker;
+    use crate::frame::Steps;
+    use crate::ids::Slot;
+    use crate::state::Whose;
+    use crate::turn::Phase;
+    use crate::zones::Loc;
+
+    const P0: Player = Player::P0;
+    const P1: Player = Player::P1;
+
+    fn start(piles: &[&str], seed: u64) -> State {
+        Kingdom::from_names(piles, &[])
+            .expect("cards the loop runs")
+            .start(Rules::default(), &mut Rng::new(seed))
+            .expect("setup")
+    }
+
+    fn slot(s: &State, c: CardId) -> Slot {
+        s.slot_of(c).expect("in the game")
+    }
+
+    /// Dominion2nd p.3: each player starts with 7 Coppers and 3 Estates; p.4: each draws a
+    /// first hand of 5. `P0` takes the first turn, and its first decision is the Treasure one,
+    /// since a starting hand holds no Action and the Action decision has one choice.
+    #[test]
+    fn starting_decks_and_first_hands() {
+        for seed in 0..20 {
+            let s = start(&["Village"], seed);
+            for p in [P0, P1] {
+                let owned = s.zones.owned(p);
+                assert_eq!(owned.get(slot(&s, id::COPPER)), 7);
+                assert_eq!(owned.get(slot(&s, id::ESTATE)), 3);
+                assert_eq!(owned.total(), 10);
+                let sizes = [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p)].map(|at| s.size(at));
+                assert_eq!(sizes, [5, 5, 0, 0], "hand, deck, discard pile, in play of {p:?}");
+            }
+            let d = s.decision().expect("the game is on");
+            assert_eq!((d.actor, d.subject, d.kind.asker), (P0, P0, Asker::Turn(Phase::Treasure)));
+            assert_eq!((s.turn.number, s.turn.actions, s.turn.buys, s.turn.coins), (1, 1, 1, 0));
+        }
+    }
+
+    /// Dominion2nd p.2 and p.3 with two players: Copper 60 less the 14 the players start with,
+    /// Silver 40, Gold 30, Estate, Duchy and Province 8 each, Curse 10, a kingdom pile 10 and a
+    /// Victory kingdom pile 8.
+    #[test]
+    fn two_player_pile_sizes() {
+        let s = start(&["Village", "Smithy", "Festival", "Laboratory", "Market"], 3);
+        let expect = [
+            (id::COPPER, 46),
+            (id::SILVER, 40),
+            (id::GOLD, 30),
+            (id::ESTATE, 8),
+            (id::DUCHY, 8),
+            (id::PROVINCE, 8),
+            (id::CURSE, 10),
+            (id::VILLAGE, 10),
+            (id::SMITHY, 10),
+            (id::FESTIVAL, 10),
+            (id::LABORATORY, 10),
+            (id::MARKET, 10),
+        ];
+        for (c, n) in expect {
+            assert_eq!(s.count(Loc::Supply, slot(&s, c)), n, "{}", c.name());
+        }
+        assert_eq!(s.zones.census().total(), 150 + 50 + 20);
+        assert_eq!(s.empty_supply_piles(), 0);
+        assert_eq!(kingdom_pile_size(id::GARDENS), 8, "a Victory kingdom pile");
+        assert_eq!(kingdom_pile_size(id::VILLAGE), 10);
+    }
+
+    /// Every card with a card file that the loop does not run is refused by name, so no game
+    /// reaches a body that waits for a later unit: a kingdom card as a pile, a landscape as a
+    /// landscape. The other card files (Boons, Hexes, States, Potion, Heirlooms, non-Supply
+    /// piles) cannot be named in a kingdom at all, and only refused kingdom cards bring them.
+    #[test]
+    fn setup_refuses_every_card_the_loop_does_not_run_by_name() {
+        let mut refused = 0;
+        for i in 0..crate::ids::CARD_COUNT as u16 {
+            let c = CardId(i);
+            if Impl::of(c).is_none() || runs(c).is_some() {
+                continue;
+            }
+            let got = match info(c).class {
+                Class::Kingdom => Kingdom::from_names(&[c.name()], &[]).map(|_| ()),
+                Class::Landscape => Kingdom::from_names(&[], &[c.name()]).map(|_| ()),
+                _ => {
+                    assert_eq!(Kingdom::from_names(&[c.name()], &[]), Err(SetupError::NotAKingdomPile(c)));
+                    continue;
+                }
+            };
+            assert_eq!(got, Err(SetupError::NotRunYet(c)), "{}", c.name());
+            refused += 1;
+            let mut k = Kingdom::EMPTY;
+            k.piles.push(c);
+            assert!(k.start(Rules::default(), &mut Rng::new(0)).is_err(), "start checks too: {}", c.name());
+        }
+        println!("refused at setup: {refused} cards");
+        assert!(refused >= 30, "{refused}");
+        for name in ["Throne Room", "Militia", "Moat", "Merchant", "Royal Carriage", "Band of Misfits", "Overlord"] {
+            let c = CardId::by_name(name).expect("a card");
+            assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
+        }
+        for name in ["Way of the Mouse", "Inheritance", "Reckless", "Tomb"] {
+            let c = CardId::by_name(name).expect("a landscape");
+            assert_eq!(Kingdom::from_names(&["Village"], &[name]), Err(SetupError::NotRunYet(c)), "{name}");
+        }
+    }
+
+    #[test]
+    fn names_are_parsed_and_checked() {
+        assert_eq!(Kingdom::from_names(&["Vilage"], &[]), Err(SetupError::UnknownName("Vilage".to_string())));
+        assert_eq!(Kingdom::from_names(&["Village", "Village"], &[]), Err(SetupError::Duplicate(id::VILLAGE)));
+        assert_eq!(Kingdom::from_names(&["Copper"], &[]), Err(SetupError::NotAKingdomPile(id::COPPER)));
+        assert_eq!(Kingdom::from_names(&[], &["Village"]), Err(SetupError::NotALandscape(id::VILLAGE)));
+        assert!(Kingdom::from_names(&[], &[]).is_ok(), "the base piles alone");
+        assert_eq!(RatedKingdom.generate(&mut Rng::new(1)), Err(SetupError::RuleUnknown));
+        let pool = UniformKingdom { pool: [id::VILLAGE, id::SMITHY, id::MARKET].to_vec() };
+        let k = pool.generate(&mut Rng::new(2)).expect("three cards the loop runs");
+        let mut piles = k.piles.as_slice().to_vec();
+        let mut want = vec![id::VILLAGE, id::SMITHY, id::MARKET];
+        piles.sort();
+        want.sort();
+        assert_eq!(piles, want);
+    }
+
+    /// The `plan` column of `RUNS`, which the stack bound reads, is the number of frames each
+    /// kind's `PLAY` hook writes: each hook runs on a card put into play, and its frames are
+    /// counted.
+    #[test]
+    fn each_hook_writes_the_frames_setup_counts() {
+        let names: Vec<&str> = crate::selfcheck::KINGDOM_CARDS.to_vec();
+        let s0 = start(&names, 5);
+        for r in &RUNS {
+            let mut s = s0;
+            let k = slot(&s, r.card);
+            let mut rng = Rng::new(9);
+            s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
+            let host = s.zones.enter_play(&s.kinds, P0, k, Loc::Hand(P0), s.pending.hosts(), &mut rng).expect("room");
+            let mut steps = Steps::new();
+            let me = Me::new(P0, host, This::InPlay(host), k);
+            s.behavior_of(k, Whose::Player(P0)).play(&s, &mut steps, me);
+            assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
+        }
+    }
+
+    /// The derived stack bound: the deepest kind decides. A kingdom of the base piles alone
+    /// reaches 5 (a Treasure played by "play all"), one with Market 7.
+    #[test]
+    fn the_stack_bound_follows_the_deepest_kind() {
+        let bound = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").stack_bound();
+        assert_eq!(bound(&[]), 5);
+        assert_eq!(bound(&["Smithy"]), 5);
+        assert_eq!(bound(&["Village"]), 5);
+        assert_eq!(bound(&["Festival"]), 6);
+        assert_eq!(bound(&["Market", "Village"]), 7);
     }
 }

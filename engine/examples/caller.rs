@@ -1,23 +1,14 @@
-//! The caller's view of the engine, type-checked by `cargo check --all-targets` (G4). The
-//! engine's bodies are todo!() until the kernel unit, so this compiles but does not run yet.
+//! The caller's view of the engine, type-checked by `cargo check --all-targets` (G4). Setup,
+//! the run loop and the turn run for the cards setup accepts, so `random_playout` runs; the
+//! observation, log replay and batch bodies wait for later units, so `main` does not run to
+//! its end yet.
 
 use dominion_engine::{
     replay, Buffers, Choice, Event, GameLog, Kingdom, Observation, Player, Recorder, Rng, Rules, SetupError, State,
     UniformKingdom, VecEnv,
 };
 
-const KINGDOM: [&str; 10] = [
-    "Village",
-    "Militia",
-    "Moat",
-    "Throne Room",
-    "Caravan",
-    "Possession",
-    "Band of Misfits",
-    "Sentry",
-    "Library",
-    "Witch",
-];
+const KINGDOM: [&str; 5] = ["Village", "Smithy", "Festival", "Laboratory", "Market"];
 
 /// A random playout. The same `Rng` picks the moves and decides which cards are drawn, so a
 /// seed replays the game.
