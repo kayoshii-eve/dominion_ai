@@ -1222,7 +1222,7 @@ mod tests {
         assert!(r.depth >= 40 * r.pairs, "samples taken deep enough in\n{r}");
         let other: u64 =
             r.plays.iter().filter(|((c, own), _)| !own && !info(*c).types.has(Types::TREASURE)).map(|(_, n)| n).sum();
-        assert!(other >= r.pairs, "the other player plays an Action in most pairs: {other}\n{r}");
+        assert!(other >= r.pairs, "most pairs compare an Action of the other player: {other}\n{r}");
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release
