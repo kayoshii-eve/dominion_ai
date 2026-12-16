@@ -8,7 +8,7 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::obscheck::{run, sampled_worlds, two_worlds, Config};
+use dominion_engine::obscheck::{hand_worlds, run, sampled_worlds, two_worlds, Config};
 use dominion_engine::selfcheck::Agent;
 
 fn main() -> ExitCode {
@@ -22,12 +22,9 @@ fn main() -> ExitCode {
         let r = run(&Config { games, seed, agent, turn_cap, playouts });
         println!("{r}");
         println!("seconds {:.2}", t.elapsed().as_secs_f64());
-        failed |= r.failures + r.panics > 0
-            || r.replays_equal != r.replays
-            || r.partial_equal != r.partial_replays
-            || r.replays + r.capped != r.games;
+        failed |= r.failed();
     }
-    for check in [two_worlds, sampled_worlds] {
+    for check in [two_worlds, sampled_worlds, hand_worlds] {
         let t = Instant::now();
         let r = check(pairs, seed);
         println!("{r}");

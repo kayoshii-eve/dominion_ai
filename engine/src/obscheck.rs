@@ -10,14 +10,15 @@ use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
-use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::ids::{CardId, Player, Slot};
+use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
+use crate::frame::{Answered, Frame, Paused, Steps};
+use crate::ids::{id, CardId, Player, Slot};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
 use crate::state::{Rules, State};
-use crate::turn::Phase;
-use crate::zones::{Counts, Loc, DECK_CAP};
+use crate::turn::{EngineFrame, Phase, Step};
+use crate::zones::{Cell, Counts, Loc, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -62,6 +63,17 @@ pub struct Report {
     pub failures: u64,
     pub panics: u64,
     pub first_failure: Option<String>,
+}
+
+impl Report {
+    /// The example's verdict on one agent's games: a check failed or panicked, a log did not
+    /// replay to its game's end, or a game was neither replayed nor stopped at the turn cap.
+    pub fn failed(&self) -> bool {
+        self.failures + self.panics > 0
+            || self.replays_equal != self.replays
+            || self.partial_equal != self.partial_replays
+            || self.replays + self.capped != self.games
+    }
 }
 
 impl fmt::Display for Report {
@@ -164,6 +176,12 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
 /// legal choices, as does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     let obs = s.observe(viewer);
+    if obs.unreached() > 0 {
+        return Err(format!(
+            "P{} observes a frame field it may not know that the observation left in place",
+            viewer.index()
+        ));
+    }
     accounts_for_every_card(s, &obs, totals)?;
     let det = obs.determinize(rng);
     if det.zones.census() != *totals {
@@ -224,7 +242,37 @@ fn every_third_draw_left_out(events: &[Event]) -> Vec<Event> {
         .collect()
 }
 
-fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
+/// The checks `play_one` calls, as values, so that a test can put in one that fails and see the
+/// failure counted (the second review of pull request 18, suggestion 1).
+#[derive(Clone, Copy)]
+struct Checks {
+    round_trip: fn(&State, Player, &Counts, &mut Rng) -> Result<bool, String>,
+    /// A playout's first state, sampled from `real`, observes as `real` for the viewer.
+    start: fn(&State, &State, Player) -> Result<(), String>,
+    playout: fn(State, &Counts, u64, u16, &mut Report) -> Result<(), String>,
+    /// A log replays to the game's final state, whole and with draws left out.
+    replay: fn(&GameLog, &State) -> Result<(), String>,
+    partial: fn(&GameLog, &State) -> Result<(), String>,
+}
+
+const CHECKS: Checks = Checks { round_trip, start: starts_as, playout, replay: replays_to, partial: replays_to };
+
+fn starts_as(real: &State, start: &State, viewer: Player) -> Result<(), String> {
+    if start.observe(viewer) == real.observe(viewer) {
+        Ok(())
+    } else {
+        Err("its observation differs".to_string())
+    }
+}
+
+fn replays_to(log: &GameLog, end: &State) -> Result<(), String> {
+    match replay(log) {
+        Ok(x) if x == *end => Ok(()),
+        other => Err(format!("{:?}", other.map(|_| "another final state"))),
+    }
+}
+
+fn play_one(cfg: &Config, g: u64, r: &mut Report, checks: Checks) -> Result<(), String> {
     let (chance_seed, agent_seed, det_seed) = seeds(cfg.seed, g);
     let mut agent = Rng::new(agent_seed);
     let mut det = Rng::new(det_seed);
@@ -241,7 +289,7 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
     loop {
         for p in [Player::P0, Player::P1] {
             r.round_trips += 1;
-            r.at_own_decision += round_trip(&s, p, &totals, &mut det)? as u64;
+            r.at_own_decision += (checks.round_trip)(&s, p, &totals, &mut det)? as u64;
         }
         let Some(d) = s.decision() else { break };
         if s.turn.number > cfg.turn_cap {
@@ -250,11 +298,9 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
         }
         for _ in playout_at.iter().filter(|&&at| at == step) {
             let start = s.observe(d.actor).determinize(&mut det);
-            if start.observe(d.actor) != s.observe(d.actor) {
-                return Err("playout start: its observation differs".to_string());
-            }
+            (checks.start)(&s, &start, d.actor).map_err(|e| format!("playout start: {e}"))?;
             r.playouts += 1;
-            playout(start, &totals, det.next_u64(), cfg.turn_cap, r)?;
+            (checks.playout)(start, &totals, det.next_u64(), cfg.turn_cap, r)?;
         }
         let legal = s.legal();
         let c = choose(cfg.agent, d, &legal, &mut agent);
@@ -265,16 +311,12 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
     }
     let log = GameLog { kingdom, rules, fallback_seed: chance_seed, events };
     r.replays += 1;
-    match replay(&log) {
-        Ok(end) if end == s => r.replays_equal += 1,
-        other => return Err(format!("replay: {:?}", other.map(|_| "another final state"))),
-    }
+    (checks.replay)(&log, &s).map_err(|e| format!("replay: {e}"))?;
+    r.replays_equal += 1;
     let partial = GameLog { events: every_third_draw_left_out(&log.events), ..log };
     r.partial_replays += 1;
-    match replay(&partial) {
-        Ok(end) if end == s => r.partial_equal += 1,
-        other => return Err(format!("replay with draws left out: {:?}", other.map(|_| "another final state"))),
-    }
+    (checks.partial)(&partial, &s).map_err(|e| format!("replay with draws left out: {e}"))?;
+    r.partial_equal += 1;
     *match replay(&GameLog { fallback_seed: chance_seed ^ 0x5eed, ..partial }) {
         Ok(end) if end == s => &mut r.other_seed_equal,
         Err(Mismatch::Draw { .. }) => &mut r.other_seed_draw,
@@ -287,10 +329,14 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report) -> Result<(), String> {
 
 /// Plays `cfg.games` games and checks every step.
 pub fn run(cfg: &Config) -> Report {
+    run_with(cfg, CHECKS)
+}
+
+fn run_with(cfg: &Config, checks: Checks) -> Report {
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
     for g in 0..cfg.games {
         r.games += 1;
-        match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, &mut r))) {
+        match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, &mut r, checks))) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 r.failures += 1;
@@ -311,10 +357,10 @@ pub fn run(cfg: &Config) -> Report {
 /// decision and, at the viewer's own decision, its legal choices; every zone's size; the public
 /// zones; the tops of the discard piles; the viewer's own hand and discard pile; and of every
 /// deck, who has seen each position and the kind of those the viewer has seen. The seen marks
-/// are left out on purpose: they are what is under test. Complete for the cards the engine runs
-/// on main, whose only public chance outcomes are the tops of discard piles; a card that shows a
-/// card from a hand and returns it needs its showing added here. The public counters are read
-/// apart, by `counter_differing`.
+/// of hands and discard piles are left out on purpose: they are what is under test. What a
+/// step showed and then hid again (a card revealed and returned, a hand shown, cards revealed
+/// and discarded) is read apart, from the steps themselves (`step_seen`), and the public
+/// counters by `counter_differing`.
 #[derive(PartialEq, Debug)]
 struct Visible {
     decision: Option<Decision>,
@@ -386,6 +432,7 @@ fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
 /// world's own stream, so their hand and deck differ; the card shown on top of the other
 /// player's discard pile is the lowest kind discarded, so that a pair that differs only in
 /// hidden cards often shows the same top and stays comparable.
+#[derive(Clone)]
 struct WorldChance {
     viewer: Player,
     shared: Rng,
@@ -423,6 +470,9 @@ pub struct TwoWorlds {
     pub pairs: u64,
     /// Pairs whose two worlds were different states at their first step.
     pub differ_at_start: u64,
+    /// Decisions the game of each pair had played before its worlds were sampled, summed over
+    /// the pairs (0 for `two_worlds`, which starts at the setup).
+    pub depth: u64,
     /// Steps at which the two worlds looked the same to the viewer and their observations were
     /// compared.
     pub compared: u64,
@@ -436,10 +486,18 @@ pub struct TwoWorlds {
     pub counters_differ: u64,
     /// Pairs whose games both finished without the viewer telling them apart.
     pub finished: u64,
+    /// Steps at which the other player's legal choices differed between the worlds, so each
+    /// world took a choice of its own (`step_both`).
+    pub own_choices: u64,
+    /// Pairs in which, at such a step, no two choices kept what the viewer reads equal: each
+    /// world then took one at random, and the pair went on.
+    pub unmatched: u64,
     /// Compared steps by decision kind and by whether the viewer was deciding.
     pub by_kind: BTreeMap<(String, bool), u64>,
     /// Cards named by the choice taken at a compared step.
     pub by_card: BTreeMap<CardId, u64>,
+    /// Compared steps whose choice played the card, by whether the viewer played it.
+    pub plays: BTreeMap<(CardId, bool), u64>,
     pub first_failure: Option<String>,
 }
 
@@ -458,17 +516,20 @@ impl fmt::Display for TwoWorlds {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "{} pairs={} differ_at_start={} compared={} equal={} told_apart={} observations_differ={} \
-             counters_differ={} finished={}",
+            "{} pairs={} differ_at_start={} depth={} compared={} equal={} told_apart={} observations_differ={} \
+             counters_differ={} finished={} own_choices={} unmatched={}",
             self.check,
             self.pairs,
             self.differ_at_start,
+            self.depth,
             self.compared,
             self.equal,
             self.told_apart,
             self.observations_differ,
             self.counters_differ,
-            self.finished
+            self.finished,
+            self.own_choices,
+            self.unmatched
         )?;
         let kinds: Vec<String> = self
             .by_kind
@@ -477,7 +538,13 @@ impl fmt::Display for TwoWorlds {
             .collect();
         writeln!(f, "kinds {}", kinds.join(" "))?;
         let cards: Vec<String> = self.by_card.iter().map(|(c, n)| format!("{}={n}", c.name())).collect();
-        write!(f, "cards {}", cards.join(" "))?;
+        writeln!(f, "cards {}", cards.join(" "))?;
+        let mut played: BTreeMap<CardId, [u64; 2]> = BTreeMap::new();
+        for (&(c, own), &n) in &self.plays {
+            played.entry(c).or_default()[usize::from(!own)] += n;
+        }
+        let plays: Vec<String> = played.iter().map(|(c, [v, o])| format!("{}={v}/{o}", c.name())).collect();
+        write!(f, "plays_viewer/other {}", plays.join(" "))?;
         if let Some(e) = &self.first_failure {
             write!(f, "\nfirst_failure {e}")?;
         }
@@ -492,29 +559,224 @@ fn kind_name(d: &Decision) -> String {
     }
 }
 
-/// The choices legal in both worlds, in the first world's order.
-fn common(a: &Legal, b: &Legal) -> Legal {
-    let mut out = Legal::EMPTY;
-    for &c in a.as_slice().iter().filter(|&&c| b.contains(c)) {
-        out.push(c);
-    }
-    out
-}
-
-/// The other player's choice among those legal in both worlds. Playing every Treasure at once
-/// would play hands that differ, so Treasures are played one by one; buys follow the agent.
+/// The other player's choice when both worlds offer the same choices. Playing every Treasure
+/// at once would play hands that differ, so at the Action and Treasure decisions a card is
+/// played one at a time and Stop comes one time in eight; elsewhere the agent chooses. Only a
+/// choice of `legal` is returned.
 fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choice {
     match d.kind.asker {
-        Asker::Turn(Phase::Treasure | Phase::Action) => {
+        Asker::Turn(Phase::Treasure | Phase::Action) if d.kind.step == 0 => {
             let plays: Vec<Choice> =
                 legal.as_slice().iter().copied().filter(|c| matches!(c, Choice::Card(_))).collect();
-            if plays.is_empty() || rng.below(8) == 0 {
+            let stop = legal.contains(Choice::Stop);
+            if stop && (plays.is_empty() || rng.below(8) == 0) {
                 Choice::Stop
+            } else if plays.is_empty() {
+                choose(pick, d, legal, rng)
             } else {
                 plays[rng.below(plays.len() as u32) as usize]
             }
         }
         _ => choose(pick, d, legal, rng),
+    }
+}
+
+/// What the viewer read in one step beside the zones: the answer, when it is a public one, and
+/// what the step's moves showed.
+#[derive(Clone, PartialEq, Debug, Default)]
+struct Read {
+    answer: Option<Choice>,
+    shown: Vec<Shown>,
+}
+
+/// What one step showed the viewer and hid again: the cards a public move took out of a hidden
+/// place, read from the step and from the zones' counts before and after it, never from the
+/// seen marks or the observation.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Shown {
+    verb: &'static str,
+    player: Player,
+    cards: Counts,
+}
+
+/// The cards of `at` that are in `after` and were not in `before`.
+fn arrived(before: &State, after: &State, at: Loc) -> Counts {
+    let mut c = Counts::default();
+    for k in after.kinds.slots() {
+        let (x, y) = (before.zones.count(at, k), after.zones.count(at, k));
+        if y > x {
+            c = c.with(k, y - x);
+        }
+    }
+    c
+}
+
+fn one(c: Slot) -> Counts {
+    Counts::default().with(c, 1)
+}
+
+/// The public event of step `st`, which turned `before` into `after`, for the verbs whose card
+/// leaves or stays in a hidden place (`zones::Move::vis`). A step that shuffled and runs again
+/// shows nothing in that pass. Plays, gains to the discard pile and moves into the trash also
+/// change public zones, which `visible` reads; they are kept here too.
+fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
+    let in_hand = |p: Player, c: Slot| if before.zones.count(Loc::Hand(p), c) > 0 { one(c) } else { Counts::default() };
+    let all = |at: Loc| {
+        let mut c = Counts::default();
+        for k in before.kinds.slots() {
+            c = c.with(k, before.zones.count(at, k));
+        }
+        c
+    };
+    let trashed = |p: Player| {
+        let (t, q) = (arrived(before, after, Loc::Trash), arrived(before, after, Loc::PossessedTrash(p)));
+        let mut c = t;
+        for (k, n) in q.iter() {
+            c = c.with(k, c.get(k) + n);
+        }
+        c
+    };
+    let (verb, player, cards) = match st {
+        Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
+        Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
+        Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
+        Step::RevealTop { player, .. } => ("reveal from the deck", player, arrived(before, after, Loc::Aside(player))),
+        Step::RevealInPlace { player, n } => {
+            let deck = &after.zones.own[player.index()].deck;
+            let mut c = Counts::default();
+            if after.zones.size(Loc::Discard(player)) == before.zones.size(Loc::Discard(player)) {
+                for ix in (deck.len as usize).saturating_sub(n as usize)..deck.len as usize {
+                    if let Some((k, _)) = deck.cells[ix].card() {
+                        c = c.with(k, c.get(k) + 1);
+                    }
+                }
+            }
+            ("reveal in place", player, c)
+        }
+        Step::TopToHand { player } => ("reveal into the hand", player, arrived(before, after, Loc::Hand(player))),
+        Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
+        Step::DiscardToDeck { player, card, shown: true } => {
+            let had = before.zones.count(Loc::Discard(player), card) > 0;
+            ("reveal onto the deck", player, if had { one(card) } else { Counts::default() })
+        }
+        Step::Gain { player, .. } => {
+            let mut c = Counts::default();
+            for k in before.kinds.slots() {
+                let (x, y) = (before.zones.count(Loc::Supply, k), after.zones.count(Loc::Supply, k));
+                if x > y {
+                    c = c.with(k, x - y);
+                }
+            }
+            ("gain", player, c)
+        }
+        Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
+        Step::TrashSelected { from } => {
+            let player = from.owner()?;
+            ("trash", player, trashed(player))
+        }
+        Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
+            ("discard face up", player, arrived(before, after, Loc::Discard(player)))
+        }
+        Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
+        _ => return None,
+    };
+    (cards.total() > 0).then_some(Shown { verb, player, cards })
+}
+
+/// `State::step`, run one frame at a time as the engine's run loop runs them, so that each step
+/// frame can be read as it runs (`shown_by`). `world_step` checks that the state it ends in is
+/// the one `State::step` reaches.
+fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Shown>, Illegal> {
+    if s.result.is_some() {
+        return Err(Illegal::GameOver);
+    }
+    let mut steps = Steps::new();
+    let top = s.stack.pop().expect("a game in progress is paused at a decision");
+    match top.answer(s, &mut steps, c) {
+        Err(e) => {
+            s.stack.push(top);
+            return Err(e);
+        }
+        Ok(Answered::MorePicks) => s.stack.push(top),
+        Ok(Answered::Done) => {}
+    }
+    steps.flush(s);
+    let mut shown = Vec::new();
+    loop {
+        if s.result.is_some() {
+            return Ok(shown);
+        }
+        let Some(top) = s.stack.pop() else {
+            s.stack.push(Frame::Engine(EngineFrame::StartTurn));
+            continue;
+        };
+        if top.asking(s).is_none() {
+            match top {
+                Frame::Engine(EngineFrame::Step(st)) => {
+                    let before = *s;
+                    top.proceed(s, &mut steps, chance);
+                    shown.extend(shown_by(st, &before, s));
+                }
+                _ => top.proceed(s, &mut steps, chance),
+            }
+        } else {
+            let mut legal = Legal::EMPTY;
+            top.legal(s, &mut legal);
+            match legal.as_slice() {
+                [] if top.is_pick() => {
+                    let _ = top.answer(s, &mut steps, Choice::Stop);
+                }
+                [] => {}
+                &[only] if s.rules.auto_single && !s.turn.return_first => {
+                    let answered = top.answer(s, &mut steps, only).expect("the only legal choice is accepted");
+                    if answered == Answered::MorePicks {
+                        s.stack.push(top);
+                    }
+                }
+                _ => {
+                    s.stack.push(top);
+                    s.turn.returned = true;
+                    s.turn.return_first = false;
+                    return Ok(shown);
+                }
+            }
+        }
+        steps.flush(s);
+    }
+}
+
+/// One world stepped with `c`: its next state, its chance after the step, and what the step
+/// showed. An error when `c` is not offered or the frame-by-frame run ends elsewhere than
+/// `State::step`.
+type Stepped = (State, WorldChance, Vec<Shown>);
+
+fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, String> {
+    let (mut x, mut xc) = (*s, chance.clone());
+    let shown = step_seen(&mut x, c, &mut xc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
+    let (mut y, mut yc) = (*s, chance.clone());
+    y.step(c, &mut yc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
+    if x != y {
+        return Err(format!("{c:?}: the frame-by-frame run ends elsewhere than State::step"));
+    }
+    Ok((x, xc, shown))
+}
+
+/// The answer to a phase's own decision, which every player sees given: a card played, every
+/// Treasure played at once, a card bought, or the phase ended. The engine pauses inside "play
+/// all" for a Silver's window, so at that pause the answer is not yet shown by the cards in
+/// play. Other answers show only through what their steps move.
+fn public_answer(d: &Decision, c: Choice) -> Option<Choice> {
+    (matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0).then_some(c)
+}
+
+/// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, or the
+/// card Vassal turned up.
+fn played(d: &Decision, c: Choice) -> Option<CardId> {
+    match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(Phase::Action | Phase::Treasure), 0, Choice::Card(card)) => Some(card),
+        (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM => Some(card),
+        (Asker::Card(by), 1, Choice::Card(card)) if by == id::VASSAL => Some(card),
+        _ => None,
     }
 }
 
@@ -527,36 +789,56 @@ struct Pair {
     pick: Agent,
 }
 
-/// Steps both worlds of `pair` with the same choices: the viewer's from its legal list, the
-/// other player's from the choices legal in both worlds. At every step the worlds are read with
-/// `visible` and `counter_differing`. While the viewer sees the same zones, every public counter
-/// and the observations must be equal; at the first step where the viewer sees a difference, the
-/// observations must differ.
+/// Steps both worlds of `pair`. At every step the worlds are read with `visible`, with what the
+/// last step showed (`Shown`), and with `counter_differing`. While the viewer reads the same,
+/// every public counter and the observations must be equal; at the first step where the viewer
+/// reads a difference, the observations must differ. The viewer's legal choices are the same in
+/// both worlds, or the viewer could tell them apart; so are the other player's when the worlds
+/// offer the same, and then both take one choice. When the other player's choices differ (their
+/// hands differ), each world takes its own: every pair of choices is tried, and one is taken
+/// among those after which the viewer reads the same; with none, a pair at random, and the pair
+/// counts as unmatched.
 fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
     let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick } = pair;
     r.differ_at_start += u64::from(a != b);
+    let (mut read_a, mut read_b): (Read, Read) = (Read::default(), Read::default());
+    let mut unmatched = false;
+    let mut last = String::from("the setup");
+    let fail = |r: &mut TwoWorlds, what: String| {
+        r.first_failure.get_or_insert_with(|| format!("pair {i}: {what}"));
+    };
     loop {
-        if visible(&a, viewer) != visible(&b, viewer) {
+        let (oa, ob) = (a.observe(viewer), b.observe(viewer));
+        let at = a.decision().map_or_else(|| "the end".to_string(), |d| kind_name(&d));
+        if oa.unreached() + ob.unreached() > 0 {
+            fail(r, format!("a frame field the observation left in place, at {at} after {last}"));
+            break;
+        }
+        if visible(&a, viewer) != visible(&b, viewer) || read_a != read_b {
             r.told_apart += 1;
-            if a.observe(viewer) != b.observe(viewer) {
+            if oa != ob {
                 r.observations_differ += 1;
             } else {
-                r.first_failure.get_or_insert_with(|| format!("pair {i}: the viewer can tell, the observations agree"));
+                fail(r, format!("the viewer can tell, the observations agree, at {at} after {last}"));
             }
             break;
         }
         if let Some(field) = counter_differing(&a, &b) {
             r.counters_differ += 1;
-            r.first_failure.get_or_insert_with(|| {
-                format!("pair {i}: the public counter `{field}` differs while the zones the viewer sees are equal")
-            });
+            fail(r, format!("the public counter `{field}` differs while the zones the viewer sees are equal"));
             break;
         }
         r.compared += 1;
-        if a.observe(viewer) == b.observe(viewer) {
+        if oa == ob {
             r.equal += 1;
         } else {
-            r.first_failure.get_or_insert_with(|| format!("pair {i}: the observations tell apart two worlds"));
+            let field = oa.first_difference(&ob).unwrap_or_default();
+            fail(
+                r,
+                format!(
+                    "the observations differ where the viewer reads no difference, at {at} after {last}, in {field}"
+                ),
+            );
             break;
         }
         let Some(d) = a.decision() else {
@@ -566,15 +848,71 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
         if a.turn.number > 400 {
             break;
         }
-        let legal = common(&a.legal(), &b.legal());
-        let c = if d.actor == viewer { choose(pick, d, &legal, agent) } else { other_choice(pick, d, &legal, agent) };
-        *r.by_kind.entry((kind_name(&d), d.actor == viewer)).or_default() += 1;
+        let (la, lb) = (a.legal(), b.legal());
+        let own = d.actor == viewer;
+        let next = if la == lb {
+            let c = if own { choose(pick, d, &la, agent) } else { other_choice(pick, d, &la, agent) };
+            match (world_step(&a, &ca, c), world_step(&b, &cb, c)) {
+                (Ok(x), Ok(y)) => (c, (x, public_answer(&d, c)), (y, public_answer(&d, c))),
+                (Err(e), _) | (_, Err(e)) => {
+                    fail(r, format!("at {at}: {e}"));
+                    break;
+                }
+            }
+        } else if own {
+            fail(r, format!("the viewer's legal choices differ at {at} while it reads no difference"));
+            break;
+        } else {
+            r.own_choices += 1;
+            let mut options = [Vec::new(), Vec::new()];
+            for (out, (s, chance, legal)) in options.iter_mut().zip([(&a, &ca, &la), (&b, &cb, &lb)]) {
+                for &c in legal.as_slice() {
+                    match world_step(s, chance, c) {
+                        Ok(x) => out.push((c, x)),
+                        Err(e) => fail(r, format!("at {at}: {e}")),
+                    }
+                }
+            }
+            if r.first_failure.is_some() {
+                break;
+            }
+            let reads = |(c, x): &(Choice, Stepped)| {
+                (visible(&x.0, viewer), Read { answer: public_answer(&d, *c), shown: x.2.clone() })
+            };
+            let reads_b: Vec<_> = options[1].iter().map(reads).collect();
+            let mut matching = Vec::new();
+            for (ia, xa) in options[0].iter().enumerate() {
+                let reads_a = reads(xa);
+                for (ib, (_, y)) in options[1].iter().enumerate() {
+                    if reads_a == reads_b[ib] && counter_differing(&xa.1 .0, &y.0).is_none() {
+                        matching.push((ia, ib));
+                    }
+                }
+            }
+            let (ia, ib) = if matching.is_empty() {
+                unmatched = true;
+                (agent.below(options[0].len() as u32) as usize, agent.below(options[1].len() as u32) as usize)
+            } else {
+                matching[agent.below(matching.len() as u32) as usize]
+            };
+            let [mut xs, mut ys] = options;
+            let (c, x) = xs.swap_remove(ia);
+            let (cy, y) = ys.swap_remove(ib);
+            (c, (x, public_answer(&d, c)), (y, public_answer(&d, cy)))
+        };
+        let (c, ((na, nca, sa), answer_a), ((nb, ncb, sb), answer_b)) = next;
+        *r.by_kind.entry((kind_name(&d), own)).or_default() += 1;
         if let Choice::Card(id) = c {
             *r.by_card.entry(id).or_default() += 1;
         }
-        a.step(c, &mut ca).expect("legal in both worlds");
-        b.step(c, &mut cb).expect("legal in both worlds");
+        if let Some(card) = played(&d, c) {
+            *r.plays.entry((card, own)).or_default() += 1;
+        }
+        last = format!("{} {c:?}", kind_name(&d));
+        (a, ca, b, cb) = (na, nca, nb, ncb);
+        (read_a, read_b) = (Read { answer: answer_a, shown: sa }, Read { answer: answer_b, shown: sb });
     }
+    r.unmatched += u64::from(unmatched);
 }
 
 /// `pairs` pairs of games stepped from their setup. Each pair has one kingdom, one rule set and
@@ -613,15 +951,18 @@ pub fn sampled_worlds(pairs: u64, seed: u64) -> TwoWorlds {
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
         let mut chance = Capped::new(agent.next_u64(), cap(400));
         let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let mut depth = 0;
         for _ in 0..agent.below(160) {
             let Some(d) = real.decision() else { break };
             let c = choose(pick, d, &real.legal(), &mut agent);
             real.step(c, &mut chance).expect("a legal choice");
+            depth += 1;
         }
         if real.decision().is_none() {
             continue;
         }
         r.pairs += 1;
+        r.depth += depth;
         let obs = real.observe(viewer);
         let a = obs.determinize(&mut Rng::new(agent.next_u64()));
         let b = obs.determinize(&mut Rng::new(agent.next_u64()));
@@ -635,19 +976,119 @@ pub fn sampled_worlds(pairs: u64, seed: u64) -> TwoWorlds {
     r
 }
 
+/// One card of `cards`, each card equally likely, taken out.
+fn take_one(rng: &mut Rng, cards: &mut Counts) -> Slot {
+    let mut n = rng.below(u32::from(cards.total()));
+    let (k, _) = cards
+        .iter()
+        .find(|&(_, c)| {
+            let here = n < u32::from(c);
+            n = n.saturating_sub(u32::from(c));
+            here
+        })
+        .expect("a card left");
+    *cards = cards.with(k, cards.get(k) - 1);
+    k
+}
+
+/// `s` with the other player's hidden cards outside the hand dealt again at random: the hidden
+/// part of the discard pile, the deck positions the viewer has not seen, and the unknown part
+/// of the deck. The viewer observes it as it observes `s`.
+fn dealt_again_but_the_hand(s: &State, viewer: Player, rng: &mut Rng) -> State {
+    let mut t = *s;
+    let o = &mut t.zones.own[viewer.other().index()];
+    let mut cards = o.deck.pool;
+    let mut add = |k: Slot, n: u8| cards = cards.with(k, cards.get(k) + n);
+    for (k, n) in o.discard.iter() {
+        add(k, n - o.discard_seen.get(k));
+    }
+    let unseen: Vec<usize> = (0..o.deck.len as usize)
+        .filter(|&ix| o.deck.cells[ix].card().is_some_and(|(_, seen)| !seen.by(viewer)))
+        .collect();
+    for &ix in &unseen {
+        if let Some((k, _)) = o.deck.cells[ix].card() {
+            add(k, 1);
+        }
+    }
+    let hidden_discard = o.discard.total() - o.discard_seen.total();
+    o.discard = o.discard_seen;
+    for _ in 0..hidden_discard {
+        let k = take_one(rng, &mut cards);
+        o.discard = o.discard.with(k, o.discard.get(k) + 1);
+    }
+    for ix in unseen {
+        if let Some((_, seen)) = o.deck.cells[ix].card() {
+            o.deck.cells[ix] = Cell::known(take_one(rng, &mut cards), seen);
+        }
+    }
+    o.deck.pool = cards;
+    t
+}
+
+/// `pairs` pairs of worlds that share the other player's hand. Each pair plays one game to a
+/// decision drawn at random (up to 159 decisions in) and on to the next Action decision of the
+/// other player that can play a card, determinizes the viewer's observation there, and deals the other player's hidden
+/// cards outside the hand again for the second world (`dealt_again_but_the_hand`). The two
+/// worlds then play that turn alike for as long as the other player plays from the shared hand,
+/// which worlds whose hands differ rarely do, so the other player's plays reach the comparison.
+/// The checks are those of `two_worlds`.
+pub fn hand_worlds(pairs: u64, seed: u64) -> TwoWorlds {
+    let mut r = TwoWorlds { check: "hand_worlds", ..TwoWorlds::default() };
+    for i in 0..pairs {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x4a1d_0b5e);
+        let kingdom = random_kingdom(&mut agent);
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
+        let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let other_acts = |s: &State| {
+            let action =
+                |d: Decision| d.actor != viewer && d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
+            s.decision().is_some_and(action) && s.legal().as_slice().iter().any(|c| matches!(c, Choice::Card(_)))
+        };
+        let (mut left, mut depth) = (agent.below(160), 0);
+        while let Some(d) = real.decision() {
+            if (left == 0 && other_acts(&real)) || real.turn.number > 400 {
+                break;
+            }
+            left = left.saturating_sub(1);
+            let c = choose(pick, d, &real.legal(), &mut agent);
+            real.step(c, &mut chance).expect("a legal choice");
+            depth += 1;
+        }
+        if !other_acts(&real) {
+            continue;
+        }
+        r.pairs += 1;
+        r.depth += depth;
+        let obs = real.observe(viewer);
+        let a = obs.determinize(&mut Rng::new(agent.next_u64()));
+        let b = dealt_again_but_the_hand(&a, viewer, &mut agent);
+        if a.observe(viewer) != obs || b.observe(viewer) != obs || b.zones.violation().is_some() {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a world observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick }, &mut agent, &mut r);
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::id;
+    use crate::ids::{info, Types};
     use crate::selfcheck::KINGDOM_CARDS;
 
-    const PAIRS: u64 = 300;
+    const PAIRS: u64 = 400;
     const COMPARED: u64 = 40_000;
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
     /// pairs, every decision kind with each player deciding, every card the engine runs named
-    /// by a choice, and at every first visible difference the observations differ.
-    /// `cargo test --release -- --nocapture two_worlds` prints the report.
+    /// by a choice, and at every first visible difference the observations differ. Most pairs
+    /// start as different worlds, and some are told apart (the second review of pull request 18,
+    /// suggestion 2). `cargo test --release -- --nocapture two_worlds` prints the report.
     #[test]
     fn two_worlds_the_viewer_cannot_tell_apart_observe_the_same() {
         let r = two_worlds(1_200, 0x2_0bd5);
@@ -657,6 +1098,7 @@ mod tests {
         assert_eq!(r.equal, r.compared, "{r}");
         assert_eq!(r.observations_differ, r.told_apart, "{r}");
         assert_eq!(r.counters_differ, 0, "{r}");
+        assert!(r.differ_at_start * 2 >= r.pairs && r.told_apart > 0, "the worlds differ\n{r}");
         for phase in [Phase::Action, Phase::Treasure, Phase::Buy] {
             for own in [true, false] {
                 let n = r.by_kind.get(&(format!("{phase:?}/0"), own)).copied().unwrap_or(0);
@@ -674,10 +1116,11 @@ mod tests {
         }
     }
 
-    /// Two samples of one mid-game observation, stepped with the same choices, observe the same
-    /// while the viewer sees the same zones, agree on every public counter meanwhile, and observe
-    /// differently from the first step at which the viewer can tell them apart. The release
-    /// example runs more pairs.
+    /// Two samples of one mid-game observation, stepped alike, observe the same while the
+    /// viewer reads the same, agree on every public counter meanwhile, and observe differently
+    /// from the first step at which the viewer can tell them apart. The samples are taken at
+    /// least 40 decisions into the game on average (suggestion 3). The release example runs
+    /// more pairs.
     #[test]
     fn two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart() {
         let r = sampled_worlds(PAIRS, 0x5_a3b1);
@@ -685,6 +1128,21 @@ mod tests {
         assert!(r.clean(), "{r}");
         assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= COMPARED, "{r}");
         assert!(r.differ_at_start * 2 >= r.pairs, "most samples start apart\n{r}");
+        assert!(r.depth >= 40 * r.pairs, "samples taken deep enough in\n{r}");
+    }
+
+    /// Two worlds that share the other player's hand at its Action decision: the same checks,
+    /// with the other player's plays compared.
+    #[test]
+    fn two_worlds_sharing_the_other_player_s_hand_observe_the_same_until_told_apart() {
+        let r = hand_worlds(PAIRS, 0x4a_1d);
+        println!("{r}");
+        assert!(r.clean(), "{r}");
+        assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= 30_000, "{r}");
+        assert!(r.depth >= 40 * r.pairs, "samples taken deep enough in\n{r}");
+        let other: u64 =
+            r.plays.iter().filter(|((c, own), _)| !own && !info(*c).types.has(Types::TREASURE)).map(|(_, n)| n).sum();
+        assert!(other >= r.pairs, "the other player plays an Action in most pairs: {other}\n{r}");
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release
@@ -697,6 +1155,260 @@ mod tests {
             assert_eq!((r.failures, r.panics), (0, 0), "{r}");
             assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
             assert!(r.replays > 0 && r.playouts > 0, "{r}");
+            assert!(!r.failed(), "{r}");
         }
+    }
+
+    fn planted_round_trip(_: &State, _: Player, _: &Counts, _: &mut Rng) -> Result<bool, String> {
+        Err("planted round trip".to_string())
+    }
+
+    fn planted_start(_: &State, _: &State, _: Player) -> Result<(), String> {
+        Err("planted start".to_string())
+    }
+
+    fn planted_playout(_: State, _: &Counts, _: u64, _: u16, _: &mut Report) -> Result<(), String> {
+        Err("planted playout".to_string())
+    }
+
+    fn planted_replay(_: &GameLog, _: &State) -> Result<(), String> {
+        Err("planted replay".to_string())
+    }
+
+    fn panicking_round_trip(_: &State, _: Player, _: &Counts, _: &mut Rng) -> Result<bool, String> {
+        panic!("planted panic")
+    }
+
+    /// `run` counts what each check it calls reports (suggestion 1): a planted failure of each
+    /// ends every game as a failure that names it, a planted panic is counted as a panic, and
+    /// the example's verdict (`Report::failed`) is a failure for each.
+    #[test]
+    fn run_reports_each_check_that_fails() {
+        let cfg = Config { games: 3, seed: 7, agent: Agent::Uniform, turn_cap: 400, playouts: 1 };
+        let plants = [
+            (Checks { round_trip: planted_round_trip, ..CHECKS }, "planted round trip"),
+            (Checks { start: planted_start, ..CHECKS }, "playout start: planted start"),
+            (Checks { playout: planted_playout, ..CHECKS }, "planted playout"),
+            (Checks { replay: planted_replay, ..CHECKS }, "replay: planted replay"),
+            (Checks { partial: planted_replay, ..CHECKS }, "replay with draws left out: planted replay"),
+        ];
+        for (checks, name) in plants {
+            let r = run_with(&cfg, checks);
+            assert_eq!((r.failures, r.panics), (3, 0), "{name}\n{r}");
+            assert!(r.first_failure.as_deref().is_some_and(|e| e.ends_with(name)), "{name}\n{r}");
+            assert!(r.failed(), "{name}\n{r}");
+        }
+        let r = run_with(&cfg, Checks { round_trip: panicking_round_trip, ..CHECKS });
+        assert_eq!((r.failures, r.panics), (0, 3), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted panic")) && r.failed(), "{r}");
+        assert!(!run_with(&cfg, CHECKS).failed());
+    }
+
+    /// The example's two verdicts read each of their terms (suggestion 1).
+    #[test]
+    fn the_verdicts_read_each_term() {
+        let ok = Report {
+            games: 4,
+            capped: 1,
+            replays: 3,
+            replays_equal: 3,
+            partial_replays: 3,
+            partial_equal: 3,
+            ..Report::default()
+        };
+        assert!(!ok.failed());
+        for bad in [
+            Report { failures: 1, ..ok.clone() },
+            Report { panics: 1, ..ok.clone() },
+            Report { replays_equal: 2, ..ok.clone() },
+            Report { partial_equal: 2, ..ok.clone() },
+            Report { capped: 0, ..ok.clone() },
+        ] {
+            assert!(bad.failed(), "{bad:?}");
+        }
+        let clean = TwoWorlds { compared: 5, equal: 5, told_apart: 2, observations_differ: 2, ..TwoWorlds::default() };
+        assert!(clean.clean());
+        for bad in [
+            TwoWorlds { first_failure: Some(String::new()), ..clean.clone() },
+            TwoWorlds { equal: 4, ..clean.clone() },
+            TwoWorlds { observations_differ: 1, ..clean.clone() },
+            TwoWorlds { counters_differ: 1, ..clean.clone() },
+        ] {
+            assert!(!bad.clean(), "{bad:?}");
+        }
+    }
+
+    /// `counter_differing` names each public counter on its own (suggestion 4).
+    #[test]
+    fn each_public_counter_is_named_when_it_alone_differs() {
+        let s = random_kingdom(&mut Rng::new(1)).start(Rules::default(), &mut Rng::new(2)).expect("setup");
+        let changes: [(&str, fn(&mut State)); 7] = [
+            ("turn", |t| t.turn.coins += 1),
+            ("extra", |t| t.extra.dropped += 1),
+            ("tokens", |t| t.tokens[1].vp += 1),
+            ("pending", |t| t.pending.add(Player::P1, crate::turn::When::TurnEnd, false, None, None)),
+            ("landscapes", |t| t.landscapes.mouse = Some(Slot::FIRST)),
+            ("fate", |t| t.fate.boons += 1),
+            ("result", |t| t.result = Some(crate::turn::score(t))),
+        ];
+        assert_eq!(counter_differing(&s, &s), None);
+        for (name, change) in changes {
+            let mut t = s;
+            change(&mut t);
+            assert_eq!(counter_differing(&s, &t), Some(name));
+        }
+    }
+
+    /// The identity check fails on one card too many or too few of a kind, and on one hidden
+    /// place too many in the other player's hand (suggestion 5).
+    #[test]
+    fn the_identity_check_fails_on_one_card_or_place_off() {
+        let s = random_kingdom(&mut Rng::new(3)).start(Rules::default(), &mut Rng::new(4)).expect("setup");
+        let (obs, totals) = (s.observe(Player::P0), s.zones.census());
+        assert_eq!(accounts_for_every_card(&s, &obs, &totals), Ok(()));
+        let k = s.kinds.slots().next().expect("a kind");
+        for off in [totals.with(k, totals.get(k) + 1), totals.with(k, totals.get(k) - 1)] {
+            assert!(accounts_for_every_card(&s, &obs, &off).is_err());
+        }
+        let e = accounts_for_every_card(&s, &obs.with_hidden_hand_off_by_one(), &totals);
+        assert!(e.as_ref().is_err_and(|e| e.contains("places it cannot fill")), "{e:?}");
+    }
+
+    /// Frames that no game of the cards setup accepts holds at a decision, put below one by hand:
+    /// each field declared as unreached is counted by the observation, and the round trip fails
+    /// on it. A frame with no such field counts nothing.
+    #[test]
+    fn a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip() {
+        use crate::turn::{About, GainTo, Outcome, Source, When, Window};
+        let s = random_kingdom(&mut Rng::new(5)).start(Rules::default(), &mut Rng::new(6)).expect("setup");
+        let (k, p) = (s.kinds.slots().next().expect("a kind"), Player::P1);
+        let window = |when: When, about: About| {
+            EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
+        };
+        let unreached = [
+            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
+            window(When::Discard, About::Moved(k)),
+            EngineFrame::Fire(Source::Card(k)),
+            EngineFrame::Step(Step::Reveal { player: p, card: k }),
+            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
+            EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
+            EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
+            EngineFrame::Step(Step::Topdeck { player: p, card: k }),
+            EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
+            EngineFrame::Step(Step::DiscardToDeck { player: p, card: k, shown: false }),
+            EngineFrame::Step(Step::SetAside { player: p, card: k }),
+            EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0 }),
+            EngineFrame::Step(Step::Play { owner: p, card: k, from: Loc::Hand(p), by: None, times: 1 }),
+            EngineFrame::Step(Step::Call { owner: p, card: k }),
+            EngineFrame::Step(Step::Inherit { player: p, card: k }),
+        ];
+        let counted = [
+            EngineFrame::Deliver(Outcome { moved: 1, card: None }),
+            window(When::Gain, About::Moved(k)),
+            window(When::AttackPlayed, About::Nothing),
+            EngineFrame::Fire(Source::Pending(0)),
+            EngineFrame::Step(Step::Draw { player: p, left: 1 }),
+            EngineFrame::Pay(k),
+        ];
+        let below = |f: EngineFrame| {
+            let mut t = s;
+            let top = t.stack.pop().expect("a decision");
+            t.stack.push(Frame::Engine(f));
+            t.stack.push(top);
+            t
+        };
+        for (frames, n) in [(&unreached[..], 1), (&counted[..], 0)] {
+            for &f in frames {
+                let t = below(f);
+                for viewer in [Player::P0, Player::P1] {
+                    assert_eq!(t.observe(viewer).unreached(), n, "{f:?}");
+                    let rt = round_trip(&t, viewer, &t.zones.census(), &mut Rng::new(1));
+                    assert_eq!(rt.is_err(), n > 0, "{f:?}: {rt:?}");
+                }
+            }
+        }
+    }
+
+    /// At a decision where the other player's choices hold no Stop (a Silver's window that
+    /// Merchant opened), the other player's choice is one the decision offers (point b).
+    #[test]
+    fn the_other_player_s_choice_is_one_the_decision_offers() {
+        let mut legal = Legal::EMPTY;
+        legal.push(Choice::Mode(0));
+        let window = Decision {
+            actor: Player::P1,
+            subject: Player::P1,
+            kind: crate::decision::DecisionKind { asker: Asker::Turn(Phase::Treasure), step: 1 },
+        };
+        let mut rng = Rng::new(8);
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            for _ in 0..64 {
+                assert_eq!(other_choice(agent, window, &legal, &mut rng), Choice::Mode(0));
+            }
+        }
+    }
+
+    /// What `step_seen` reads from the steps, card by card: a hand shown, a card shown as a
+    /// Reaction, cards revealed from the deck then trashed and discarded, a card set aside and
+    /// discarded, a card gained; and a hidden draw shows nothing (point c).
+    #[test]
+    fn the_reading_of_the_steps_holds_each_public_event_of_the_base_set() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let counts = |g: &Game, cards: &[CardId]| {
+            cards.iter().fold(Counts::default(), |c, &x| {
+                let k = g.slot(x);
+                c.with(k, c.get(k) + 1)
+            })
+        };
+        let verbs = |shown: &[Shown]| shown.iter().map(|e| (e.verb, e.player)).collect::<Vec<_>>();
+        let mut g = Game::new(&["Bureaucrat", "Moat", "Bandit", "Library", "Workshop", "Village"]);
+        g.arrange(P1, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER], &[id::GOLD, id::COPPER], &[], &[]);
+        g.arrange(P0, &[id::BUREAUCRAT, id::BANDIT, id::VILLAGE], &[], &[], &[]);
+        g.action_phase();
+        let mut chance = g.rng;
+        let mut s = g.s;
+        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("Village");
+        assert!(shown.is_empty(), "a draw shows nothing: {shown:?}");
+        let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
+        let hand = counts(&g, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER]);
+        assert!(shown.contains(&Shown { verb: "reveal the hand", player: P1, cards: hand }), "{shown:?}");
+        assert!(verbs(&shown).contains(&("gain", P0)), "{shown:?}");
+        let shown = step_seen(&mut s, Choice::Card(id::BANDIT), &mut chance).expect("Bandit");
+        let both = counts(&g, &[id::GOLD, id::COPPER]);
+        assert!(shown.contains(&Shown { verb: "reveal from the deck", player: P1, cards: both }), "{shown:?}");
+        assert!(shown.contains(&Shown { verb: "trash", player: P1, cards: counts(&g, &[id::GOLD]) }), "{shown:?}");
+        assert!(
+            shown.contains(&Shown { verb: "discard face up", player: P1, cards: counts(&g, &[id::COPPER]) }),
+            "{shown:?}"
+        );
+
+        let mut g = Game::new(&["Militia", "Moat", "Library", "Workshop", "Village"]);
+        g.arrange(P1, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+        g.arrange(
+            P0,
+            &[id::MILITIA, id::LIBRARY, id::WORKSHOP],
+            &[id::VILLAGE, id::SILVER, id::SILVER, id::SILVER, id::SILVER],
+            &[],
+            &[],
+        );
+        g.s.turn.actions = 3;
+        g.action_phase();
+        let (mut s, mut chance) = (g.s, g.rng);
+        step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance).expect("Militia");
+        let moat = g.slot(id::MOAT);
+        let reveal = s.legal().as_slice()[1];
+        let shown = step_seen(&mut s, reveal, &mut chance).expect("Moat");
+        assert!(shown.contains(&Shown { verb: "reveal", player: P1, cards: one(moat) }), "{shown:?}");
+        while s.decision().is_some_and(|d| d.actor == P1) {
+            step_seen(&mut s, Choice::Stop, &mut chance).expect("Stop");
+        }
+        step_seen(&mut s, Choice::Card(id::LIBRARY), &mut chance).expect("Library");
+        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("set aside");
+        let village = counts(&g, &[id::VILLAGE]);
+        assert!(shown.contains(&Shown { verb: "set aside", player: P0, cards: village }), "{shown:?}");
+        assert!(shown.contains(&Shown { verb: "discard face up", player: P0, cards: village }), "{shown:?}");
+        step_seen(&mut s, Choice::Card(id::WORKSHOP), &mut chance).expect("Workshop");
+        let shown = step_seen(&mut s, Choice::Card(id::SILVER), &mut chance).expect("gain");
+        assert_eq!(shown, [Shown { verb: "gain", player: P0, cards: counts(&g, &[id::SILVER]) }]);
     }
 }
