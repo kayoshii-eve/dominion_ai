@@ -251,3 +251,17 @@ def test_answers_are_checked_against_what_the_engine_offered_not_the_caller_s_ar
     actions[1] = illegal
     with pytest.raises(dm.IllegalActionError, match=rf"row 1 \(game 1\): action {illegal} "):
         env.step(actions, out=batch)
+
+
+def test_the_checked_actions_are_a_private_copy_of_the_callers_array():
+    """The array the step reads is not the caller's: a thread writing the caller's array cannot
+    change it after the check, whatever its dtype (a uint16 array is the case that needs no
+    conversion, so only an explicit copy separates the two)."""
+    from dominion.batch import _actions
+
+    for dtype in (np.uint16, np.int64):
+        mine = np.zeros(5, dtype)
+        checked = _actions(mine, 5)
+        assert checked.dtype == np.uint16 and not np.shares_memory(checked, mine)
+        mine[:] = 5000
+        assert (checked == 0).all()
