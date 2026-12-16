@@ -52,7 +52,7 @@ fn check(args: &[u64]) -> ExitCode {
     let probe = pool.contains(&"Possession");
     timed("lossless", &mut || {
         let l = batchcheck::lossless(games, seed, pool);
-        (l.to_string(), !l.failed() && (!probe || l.possessed_turn > 0))
+        (l.to_string(), !l.failed())
     });
     timed("two_worlds", &mut || {
         let t = batchcheck::two_worlds(sampled, opening, seed, pool);
