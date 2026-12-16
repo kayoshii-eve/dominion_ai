@@ -82,6 +82,18 @@ mod tests {
         assert_eq!(g.pending(), 0);
     }
 
+    /// Dominion-Alchemy-Rules p.5, and the page: Possession is no Attack, so P1's Moat is not
+    /// offered when P0 plays it; P0 goes on to its Treasures.
+    #[test]
+    fn possession_is_no_attack_and_opens_no_reaction_window() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &REST, &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Treasure), 0)));
+    }
+
     /// Dominion-Alchemy-Rules p.5: the possessor gains every card the possessed player would
     /// have gained, to the possessor's discard pile: a buy here, paid with P1's coins.
     #[test]
