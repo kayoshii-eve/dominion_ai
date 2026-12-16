@@ -4,7 +4,7 @@ M1 で作るエンジンの型と骨格の設計を記録する。型、関数�
 
 ルールブックは `sources/rulebooks/text/` の文字起こしを、その場で読んだ。ページは PDF のページ順（文字起こしの改ページで数えた番号）で書く。ルールは私たちの言葉で書き、文面は写さない。
 
-この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。動かしたものは次の順に入った。PR 13 は型の確認だけで入った（`cargo check`、`engine/check_mutations.sh` の変異 28 件、単体テスト 6 件）。区画と乱数（`zones.rs`、`chance.rs`、`ids.rs`）は PR 15 で中身を書いて動かし、「区画と乱数で確かめたこと」の節に書いた。準備、実行のループ、決定、手順の実行、ターンは、実行のループの単位（ブランチ `m1/kernel-loop`、PR 16）で書き、基本カード7種と王国カード5種で対局を最後まで動かした。確かめたことと決めたことは「実行のループとターンで確かめたこと」と「実行のループの単位で決めたこと」の節にある。基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした（「基本セットの単位で確かめたこと」と「基本セットの単位で決めたこと」の節）。`turn.rs` に残る `todo!()` には、準備がほかのカードを名指しして拒むので、どの対局も届かない。`card.rs` の `todo!()` はなくなった。観測、ログ、まとめて進める環境（`observe.rs`、`log.rs`、`batch.rs`）は、まだ `todo!()` である。動かした結果として書くものには、コマンドを添える。
+この文書が書くエンジンの振る舞いは、断りがない限り設計の意図であり、まだ動かしていない。動かしたものは次の順に入った。PR 13 は型の確認だけで入った（`cargo check`、`engine/check_mutations.sh` の変異 28 件、単体テスト 6 件）。区画と乱数（`zones.rs`、`chance.rs`、`ids.rs`）は PR 15 で中身を書いて動かし、「区画と乱数で確かめたこと」の節に書いた。準備、実行のループ、決定、手順の実行、ターンは、実行のループの単位（ブランチ `m1/kernel-loop`、PR 16）で書き、基本カード7種と王国カード5種で対局を最後まで動かした。確かめたことと決めたことは「実行のループとターンで確かめたこと」と「実行のループの単位で決めたこと」の節にある。観測とログ（`observe.rs`、`log.rs`）は観測の単位（ブランチ `m1/observe`、PR 18）で書き、「観測、サンプリング、ログ（観測の単位）」の節に書いた。基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした（「基本セットの単位で確かめたこと」と「基本セットの単位で決めたこと」の節）。`turn.rs` に残る `todo!()` には、準備がほかのカードを名指しして拒むので、どの対局も届かない。`card.rs` の `todo!()` はなくなった。まとめて進める環境（`batch.rs`）は、まだ `todo!()` である。動かした結果として書くものには、コマンドを添える。
 
 ## 問題
 
@@ -18,7 +18,7 @@ M1 で作るエンジンの型と骨格の設計を記録する。型、関数�
 
 ## 使い方（呼び出し側から見た形）
 
-型より先に書き、型をこれに合わせた。同じコードが `engine/examples/caller.rs` にあり、`cargo check --all-targets` で型を確かめている（G4）。動かしてはいない。
+型より先に書き、型をこれに合わせた。同じコードが `engine/examples/caller.rs` にあり（G4）、観測の単位から CI が最後まで動かす。まとめて進める環境の部分は、数値の符号化を持つ単位が例に戻す。
 
 ```rust
 // 乱数の対局。同じ Rng が手と引くカードを決めるので、シードで再生できる。
@@ -39,7 +39,7 @@ let mut s = real.observe(viewer).determinize(rng);
 
 // 記録と再生
 let mut s = kingdom.start(rules, &mut Recorder { inner: &mut rng, events: &mut events })?;
-let replayed = replay(&GameLog { kingdom, rules, unlogged_draws, fallback_seed, events })?;
+let replayed = replay(&GameLog { kingdom, rules, fallback_seed, events })?;
 
 // 学習: 1回の呼び出しで全部の対局を1手ずつ進め、呼び出し側の配列に書く。
 env.step(&actions, &mut out)?;
@@ -102,7 +102,7 @@ impl After<Vassal> for Flipped {
 - カードのコードは `Me`、`Slot`、`Player`、`CardId` を作れず、エンジンの決定を尋ねられない（E0599、E0423、E0277）。`PlayRef` を作る変異は入れていない（欄が隠れていることは `Me` と同じ仕組み）。
 - あるカードが別のカードのフックを動かせない（E0308、E0624）。札を使う手順は宣言が要る（E0599）。反応は攻撃側の札を場に留められない（E0308）。`after` は手順の後にしか書けない（E0599）。`unsafe` は書けない（`forbid(unsafe_code)`）。
 
-公開する面は小さい。`Kingdom::start`、`State::{status, decision, legal, step, observe}`、`Observation::{determinize, encode, legal}`、`Chance`、`replay`、`VecEnv`。フレームのスタック、区画の配置、誰が何を見たか、ターンの構造、窓、乱数を使う時点は、どれも外から見えない（`pub(crate)` 以下）。
+公開する面は小さい。`Kingdom::start`、`State::{status, decision, legal, step, observe}`、`Observation::{determinize, legal, decision, size, known, deck_position, unknown}`、`Chance`、`replay`、`VecEnv`。フレームのスタック、区画の配置、誰が何を見たか、ターンの構造、窓、乱数を使う時点は、どれも外から見えない（`pub(crate)` 以下）。
 
 行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。
 
@@ -121,7 +121,7 @@ impl After<Vassal> for Flipped {
 - G2 場に残る理由: 実装した。場の記録ごとの `keeps`（その札が残る限り残る札の集合）と、保留効果ごとの `hosts`。Throne Room、Royal Carriage、Band of Misfits は `Plan::play` などに自分を渡して、明示的に登録する。スタックからは導かない。Vassal は自分を渡さないので残らない。
 - G3 複数枚の選択: 実装した。呼び出し側には、1種類か Stop を1つずつ、非減少の順で出す。ループはエンジンが持ち、カードは `Selects` で集合を頼み、`Selection` を1回だけ受け取る。集合が届かなければならない枚数（実効の最小）は、`min` と、源にあって `allows` が認める札の数の、小さい方である。`max` に達していない間、ある種類を出すのは、その種類以上でまだ選んでいない認められた札（その種類を含む）で、実効の最小に届く時だけである。Stop は、集合が実効の最小に達してから出す。だから、どの選び方でも集合は実効の最小より小さくは閉じず、大きさが実効の最小から `max` までの認められた札の集合には、どれもちょうど1つの選び方で届く（`frame.rs` の `pick_legal`。テスト `the_legal_lists_reach_each_set_of_allowed_size_once` が、ランダムな源、最小、最大、`allows` でこれを確かめる）。PR 17 の最初の版は、最も高い種類を先に選ぶと最小より少ない枚数で閉じた（PR 17 のレビュー B。Militia と Poacher で再現した）。自己検査は、閉じた集合が実効の最小より小さければ失敗にする（`Steps::closed_set` が数え、`check_end` が報告する）。
 - G4 呼び出し側の例: 実装した。`engine/examples/caller.rs`。
-- G5 引きの抜けたログの再生: 形だけ。`GameLog::unlogged_draws` と `fallback_seed`、`Script::with_fallback`。これだけではサイトのログを再生できない（後の作業の「再生」）。
+- G5 引きの抜けたログの再生: 観測の単位で実装した。札のない `Drew` と `Top` を `fallback_seed` の乱数で答える（「観測、サンプリング、ログ（観測の単位）」）。これだけではサイトのログを再生できない（後の作業の「再生」）。
 - G6 場所による種別: 実装した。`State::types_of(slot, Whose)`。
 - G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。有効でも、決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。1ターンに多くて1回で、`step` は2ターン以内に戻る（`docs/rules/turn-structure.md` の A1）。
 - F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。
@@ -352,6 +352,102 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - `zones.rs` に、ループと自己検査のための読み取りを足した: `add_pile`、`in_supply`、`empty_supply_piles`、`owned`、`records`、`violation`、`Played` の読み取り。移動の振る舞いは変えていない。
 - `engine/src/lib.rs` の `dead_code` と `unused_variables` の許可は残した。外すと、この単位の範囲の外のカードのファイルで、使わないフックの引数が警告になる。
 
+## 観測、サンプリング、ログ（観測の単位）
+
+観測の単位（ブランチ `m1/observe`）で、`observe.rs` と `log.rs` の中身を書き、検査の `obscheck.rs` と例 `examples/obscheck.rs` を足した。`examples/caller.rs` は最後まで動き、CI でも動かす。
+
+### 見えるもの
+
+`State::observe(viewer)` が見る側（viewer）に見せるものを、事実ごとに書く。ページは、断りがなければ Dominion2nd の PDF のページである。どの事実にも、観測がそれを持つことを確かめるテストが `engine/src/observe.rs` にある。
+
+| 事実 | 観測 | 出典か仮定 |
+|---|---|---|
+| 自分の手札の中身 | 見える | 自分の札（前提） |
+| 各プレイヤーの手札の枚数 | 見える | p.9 |
+| 各捨て札の一番上 | 見える | p.9 |
+| 場の札と廃棄置き場 | 見える | p.8、p.9 |
+| Supply | 見える | p.3（表向きの山） |
+| 表向きに脇に置いた札、酒場マット、Possession のターンに脇に置いた廃棄の札 | 見える | p.8（脇は表向き）、p.9 |
+| 自分の山札の枚数 | 見える | p.9（自分の山札は数えてよい） |
+| 相手の山札の枚数、両方の捨て札の枚数 | 見える | 仮定。p.9 はこれらを数えることを許さないが、移動した枚数はどれも公開なので、覚えていれば分かる。Q-0012 |
+| 自分の山札と捨て札の中身（種類ごとの枚数） | 見える | 仮定（全部を覚えている）。p.9 は自分の捨て札を調べることを許さないが、入った札は全部本人が見た。Q-0012 |
+| 山札の位置の札 | 見た人だけに見える | p.8（見るのは本人だけ、公開は全員） |
+| 山札の位置を誰が見たか | 両方に見える | 見る、公開するカードを使ったことは公開（p.8） |
+| シャッフルで固定され、誰も見ていない山札の位置 | どちらにも見えない。持ち主には、そうした位置の種類ごとの枚数だけが分かる | p.8（シャッフルした札を下に置く）、`zones.rs` |
+| 相手の手札と捨て札の中身 | 見た印が証明する札と、残りの枚数だけ | p.9（手札と捨て札の中身は非公開）。印は証明できることの下限（`zones.rs`） |
+| 相手の山札の、見る側が見ていない位置と未知の部分 | 見えない | p.9 |
+| 相手が見ただけの位置 | 札は見えない。見たことは見える | p.8 |
+| Possession のターンに操る相手の手札 | 見える | Dominion-Alchemy-Rules p.5 |
+| ターン、フェイズ、Action と Buy とコインの数、トークン、State、保留効果、追加ターンの列、ランドスケープ、Boon と Hex の山、結果 | 見える | これらを変える出来事（札を使う、得る、捨てる）はどれも公開（p.8、p.9） |
+| 止まった決定（誰が、誰のために、何の決定か） | 両方に見える | 仮定。Q-0012 |
+| 合法手 | 決めるプレイヤーだけに見える | 合法手は手札を映す |
+| 相手が選んでいる途中の札（`selected`） | 見えない。相手のターンを操る時は見える | p.7（何枚かを一度に捨てる時、見せるのは一番上だけ） |
+
+### 観測の形
+
+`Observation` は、見えないものを抜いた `State`（`masked`）と、次の4つを持つ。大きさは 5,864 バイトである。
+
+- `unknown`: 相手の札のうち、手札、捨て札、山札のどこにあるかが見る側に分からないもの（種類ごとの枚数）。手札と捨て札から印の分を引いたものと、見る側が見ていない山札の位置と、山札の未知の部分の合計である。これは公開の出来事だけで決まる。相手の手札、山札、捨て札を合わせた中身は、出入りが全部公開なので見る側に分かり、`unknown` はそこから印と見た位置を引いた残りだからである。
+- `hidden_hand` と `hidden_discard`: そのうち手札と捨て札にある枚数。
+- `own_unseen`: 自分の山札のうち、自分が見ていない位置（シャッフルで固定された位置）の種類ごとの枚数。
+
+`masked` では、相手の手札と捨て札は印の分だけ、相手の `selected` は空、相手の山札の未知の部分は空になり、見る側が見ていない山札の位置は、誰が見たかを残して種類を番号 0 に置き換える。読む側は `size`、`known`、`deck_position`、`unknown` で読み、置き換えた種類を読まない。`step` は `State` しか受け取らず、`masked` は外から読めないので、観測を進めることはできない（`observe.rs` の `compile_fail` の文書テスト）。数値の符号化は、まとめて進める環境の単位が持つので、`encode` と `FEATURES` は外した。
+
+### サンプリングの「一様」の意味
+
+`Observation::determinize(chance)` は、`unknown` の札を1枚ずつ区別できる札とみなし、一様な順で、相手の手札の空き、捨て札の空き、見る側が見ていない山札の位置（上から）、山札の未知の部分へ配る。自分の見ていない位置には、`own_unseen` を一様な順で配る。観測と矛盾しない配り方は、札を区別した時、どれも同じ確率になる。1枚配るたびに、`Chance::card` に残りの札を聞く（`DrawKind::Deck`）。
+
+サンプルが無視する知識は2つある。相手の過去の選択から推せること（範囲の外）と、公開された偶然の結果（`Chance` が捨て札の一番上に選んだ札）が、配り方ごとにどれだけ起きやすいかである。本当の事後分布なら、どちらにも重みを付ける。
+
+### ログと再生
+
+- `Event` は、選択（`Choice`）、山札の札（`Drew`）、捨て札の一番上（`Top`）、Boon と Hex（`Fate`）である。`Chance::card` は `DrawEvent::kind`（`DrawKind::Deck` と `DrawKind::Top`）で2つを分けて聞く。`Script` は、一番上を聞かれた時に山札の札を答えず、`Mismatch::Event` にする。
+- `Drew` と `Top` は札を持たなくてよい（`card: None`）。札のない出来事は、そこで札が決まったことだけを言い、`Script` は別の乱数（`fallback_seed`）で答える。別の乱数は、ログにある結果でも毎回1回進める。そのため、シード `s` の乱数で記録したログは、`fallback_seed` が `s` なら、どの結果を抜いても同じ対局に戻る。別のシードでは、ほぼ最後まで届かない。PR 18 のレビュー役が、引きの3つに1つの札を抜き、別のシードで再生した 2,000 局は、1 局も最後まで届かなかった。止まった所は、ログの札が埋めた山札にない（`Mismatch::Draw`）が 1,492 局、選択が合法でなくなった（`Mismatch::Choice`）が 473 局、出来事の種類が合わない（`Mismatch::Event`）が 35 局だった（レビュー役の追跡しないテスト、シード 70000 から 71999）。この単位の数は下の「確かめたこと」にある。
+- 前の形の `GameLog::unlogged_draws` と `Script::with_fallback` は外した。痕跡なしに抜けた引きは、同じプレイヤーの次の引きと区別できない。人の対局のログは、再生の前に、相手の見えない引き1枚ごとに `Drew` を1つ置き、その札を後の公開の出来事（使った札、捨て札の一番上、公開）から埋める必要がある。別の乱数で埋めると、上のとおり、ログにある札を山札が持たずに止まる。別の乱数は、シードで記録したログを、札を抜いても再生できるようにするだけである。サイトのログを読む道具は後の作業である。
+- `replay` は、最初に合わないところを、`events` の中の位置で返す。ログの札がその時点の山札にない（`Mismatch::Draw`）、出来事の種類、プレイヤー、決める人が違う（`Event`）、選択が合法でない（`Choice`）、ログと対局の長さが違う（`Length`）。
+- 乱数の源は `DrawEvent::kind` を新しく読めるが、`Rng` は読まない。同じシードの対局は前と同じになる（下の自己検査の数）。
+
+### 確かめたこと
+
+数はどれも1回の実行の出力で、コマンドを添える。テストはシードを固定しているので、同じ結果になる。
+
+- 往復: `cd engine && cargo run --release --locked --example obscheck -- 1500 5 2000 20261216 1000` を HEAD 2f4ae8a で1回実行した。Uniform と Greedy で 1,500 局ずつ、合わせて 3,000 局を最後まで進めた。毎手、両方の見る側について、観測から determinize した状態の census が準備の数と等しいこと、区画の不変条件を破らないこと、その状態の観測がもとの観測と等しいことを確かめた。見る側自身の決定点では、決定と合法手も本物と比べた。出力は `obscheck agent=Uniform games=1500 capped=0 steps=711402 round_trips=1425804 at_own_decision=711402 failures=0 panics=0` と `obscheck agent=Greedy games=1500 capped=0 steps=292244 round_trips=587488 at_own_decision=292244 failures=0 panics=0` である。
+- サンプルの対局: 同じ実行で、1局につき乱数で選んだ 5 か所の決定点から、決めるプレイヤーの観測を determinize した状態を最後まで進め、毎手 census と不変条件を確かめた。始めの状態の観測が、もとの観測と等しいことも確かめた。Greedy の短い対局では、選んだ位置に届かないものがある。出力は `playouts from determinized states=7500 steps=3098329 capped=0` と `playouts from determinized states=7094 steps=2885628 capped=0` で、合わせて 14,594 回、panic と失敗は上の行の 0 に入る。
+- ログ: 同じ実行で、3,000 局の全部を記録して再生し、最後の状態が等しかった。3 つに 1 つの引きの札を抜いたログも、全部が等しかった。出力は `replays=1500 equal=1500 partial_replays=1500 partial_equal=1500` で、Uniform と Greedy で同じだった。抜いた札を別のシードで埋めた再生は、止まった所を3種類とも数える。レビューの後の HEAD で同じコマンドを1回実行し、`other_seed equal=0 stopped_at_draw=1276 stopped_at_choice=196 stopped_at_event=28 otherwise=0`（Uniform）と `other_seed equal=0 stopped_at_draw=747 stopped_at_choice=753 stopped_at_event=0 otherwise=0`（Greedy）を出した。3,000 局のどれも最後まで届かなかった。書き換えた札、種類の違う出来事、合わない選択、長さの違うログを位置つきで報告することは、`log.rs` のテストが確かめる。
+- 二つの世界（漏れがないこと）: 各組は王国、ルール、見る側を共有し、両方の世界で同じ手を選ぶ。見る側の札は両方の世界に共通の乱数から、相手の山札の札は世界ごとの乱数から来るので、相手の手札と山札の並びが違う。相手の手は、両方の世界で合法なものから選ぶ。相手の捨て札の一番上は、捨てた札の中で最も小さい種類にした（比べられる手数を延ばすため）。`obscheck.rs` の `visible` が `observe` を使わずに本物の状態から読む見える区画が等しい間、観測が等しいことを確かめ、最初に違った所で観測も違うことを確かめる。ターン、トークン、保留効果などの公開の数（`counter_differing`）は、区画とは別に読む。これらは公開の出来事でしか変わらないので、見える区画が等しい間に1つでも違えば、隠れた札が公開の数に入ったことになり、検査はその数の名前を挙げて落ちる（下の植えた誤りで確かめた）。レビューの前は、こうした違いを「見る側に見分けられる違い」として数え、落ちなかった。テスト `two_worlds_the_viewer_cannot_tell_apart_observe_the_same` は `two_worlds pairs=1200 compared=252348 equal=252348 told_apart=1033 observations_differ=1033 finished=167` を出した（`cd engine && cargo test --locked -- --nocapture two_worlds_the_viewer`）。上の例の実行では `two_worlds pairs=2000 compared=433315 equal=433315 told_apart=1728 observations_differ=1728 finished=272` だった。公開の数を別に読むようにした後も、同じコマンドは同じ数と `counters_differ=0` を出した。比べた手は、3 種類の決定（Action、財宝、購入）を、見る側が決める時と相手が決める時の両方で通り、12 種のカードの全部が選択に出た（テストが 1,000 回と 100 回を下限に確かめ、出力の `kinds` と `cards` の行が数を出す）。
+- 一つの観測から引いた二つの世界: `obscheck.rs` の `sampled_worlds` は、対局を 0 から 159 手のどこかまで進め、一方の観測を2つのシードで determinize し、どちらの観測ももとの観測と等しいことを確かめてから、2つを上と同じやり方で進める（PR 18 のレビュー役のテストを取り込んだ）。相手の隠れた札、相手の見ていない位置、自分の見ていない位置が、初めから配り分けられている。`cd engine && ./target/release/examples/obscheck 1500 5 2000 20261216 1000` は `sampled_worlds pairs=1962 differ_at_start=1723 compared=366433 equal=366433 told_apart=1577 observations_differ=1577 counters_differ=0 finished=385` を出した（1回）。終わった対局で止まった組は数えない（2,000 組のうち 38 組）。テスト `two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart` は 300 組で同じことを確かめる。
+- 観測の読み手が全部の札を数えること: 往復の検査は、毎手、両方の見る側について、`known` が区画に置く札と `unknown` が置かない札の和が種類ごとに準備の数と等しいこと、置かない札の数が、相手の手札、山札、捨て札で `size` が数えて `known` が置かない場所の数と等しいことを確かめる（レビュー役の恒等式を取り込んだ）。Possession の廃棄の札を読む `Zone` はまだなく、今のカードでは出ないので、この式に入れていない。
+- 何も隠さないこと: 上の表の事実ごとに、観測がそれを持つことを確かめるテストが `observe.rs` にある（名前は `the_` で始まり、事実を言う）。相手の手札と捨て札の枚数に隠れた札が入ること（`the_size_of_the_other_player_s_hand_and_discard_pile_counts_their_hidden_cards`）、相手が選んでいる途中の札が見えず、持ち主と、そのターンを操る見る側には見えること（`the_other_player_s_selection_is_hidden_unless_the_viewer_controls_the_turn`）、相手だけが見た位置の札が見えないこと（`a_position_only_the_other_player_looked_at_hides_its_card`）は、レビューの後に足した。相手が手札を見せた時と、違う札を使った時に観測が変わることも確かめる（`the_observation_changes_when_the_viewer_learns_something`）。シャッフルで固定された位置は、両方のプレイヤーに見えない（`a_position_a_shuffle_fixed_is_unknown_to_both_players`）。
+- 一様であること: テスト `determinize_deals_every_consistent_assignment_uniformly` は、相手の手札、捨て札、固定された山札の位置、山札の未知の部分、自分の固定された位置のどれにも隠れた札があり、相手の手札に印のある札が、相手の山札に見る側が見た位置がある小さな対局で、観測が許す配り方を全部数え上げ、札を区別した時の確率を求める。固定したシードで 120,000 回 determinize し、`uniform deals: 16 allowed, 16 seen over 120000 determinizations` を出した。16 通りの全部が出て、どれも期待値から標準偏差の 5 倍以内にあり、許されない配り方は1回も出なかった。正しい実装がこのテストに落ちる確率は、正規近似で1つの数あたり 5.7e-7、和の上界で 16 × 5.7e-7 = 9.1e-6 以下である（計算、シードの選び方についての値）。許される配り方の一覧は、観測の `unknown` などから数える。テスト `the_deals_allowed_are_the_completions_that_observe_the_same` は、本物の状態から候補の状態を全部作り、観測が等しくなるものを集め、一覧と確率が一致することを確かめる。
+- 乱数のシードの対局が前と同じこと: `cd engine && cargo run --release --locked --example selfcheck -- 50000 1000 20261216 1000` と、シードを 4242 にした同じコマンドを、分岐点 925a82f と HEAD 2f4ae8a で1回ずつ実行した。`seconds` と load average の行を除く 18 行が、`diff` で全部同じだった。分岐点の行は、PR 16 の作業者とレビュー役の報告の行と同じである。
+- 植えた誤り: 9 つを1つずつ、追跡しない写しに入れて `cargo test --locked --lib` を HEAD 2f4ae8a で実行した。どれも1つ以上のテストが落ちた。下のテストの名前は、その時の PR 18 の本文（PR の編集の履歴に残る）が挙げたものから1つずつ選んだ。
+  - 相手の本当の手札を写す: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`
+  - 相手の本当の捨て札を写す: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`
+  - 誰も見ていない山札の位置の札を見せる: `a_position_a_shuffle_fixed_is_unknown_to_both_players`
+  - 公開の捨て札の一番上を隠す: `the_top_of_each_discard_pile`
+  - 見る側の手札を隠す: `the_viewer_s_own_hand_in_full`
+  - 見る側が知っている札を相手の手札に配る: 本文は次の誤りと合わせて `determinize_deals_every_consistent_assignment_uniformly` と `determinize_keeps_every_card_the_viewer_knows_in_place` を挙げ、どちらの誤りでどちらが落ちたかを書いていない。
+  - determinize が相手の手札の印を無視する: 前の行と同じ2つのテスト。どちらで落ちたかの記録はない。
+  - 捨て札の一番上を聞かれた所で、山札から引いた札を答える（`Script`）: `a_draw_where_a_top_card_was_asked_is_reported`
+  - 再生が食い違いを無視する: `a_changed_draw_is_reported_at_its_position`
+- PR 18 のレビュー役は 36 を植え、どのテストも落ちないものが5つあった（相手の選んでいる途中の札を隠さない、相手だけが見た位置の札を見せる、determinize が見る側の見た位置に配る、determinize が相手の手札の印を消す、相手の手札の枚数が隠れた札を数えない）。公開の数を隠れた札から決める誤りは、二つの世界のテストを床の数で落としただけだった。レビューの後、この6つを1つずつ入れて `cargo test --locked --lib` を実行し、どれも1つ以上のテストが落ちた（作業者は 31b37f7 で、2回目のレビュー役は 423e388 で実行した）。下のテストの名前は、2回目のレビュー役の出力から1つずつ選んだ。
+  - 相手の選んでいる途中の札を隠さない: `the_other_player_s_selection_is_hidden_unless_the_viewer_controls_the_turn`
+  - 相手だけが見た位置の札を見せる: `a_position_only_the_other_player_looked_at_hides_its_card`
+  - determinize が見る側の見た位置に配る: `determinize_deals_every_consistent_assignment_uniformly`
+  - determinize が相手の手札の印を消す: `determinize_keeps_every_card_the_viewer_knows_in_place`
+  - 相手の手札の枚数が隠れた札を数えない: `the_size_of_the_other_player_s_hand_and_discard_pile_counts_their_hidden_cards`
+  - ターンを始めるコードが公開の数 `tokens` を手札から決める: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`（数の名前を挙げて落ちた）
+- 大きさと時間（暫定）: `Observation` は 5,864 バイトである（`cd engine && cargo test --locked -- --nocapture sizes`）。共有のマシン（Apple M4 Max）で `cd engine && cargo run --release --locked --example speed -- 10000 10000000 1000000` を HEAD 2f4ae8a で1回実行した。最初の対局の 200 手目の状態について、観測 1 回は 100 万回で 283.9 ns、determinize 1 回は 100 万回で 245.3 ns だった。直前と直後の 1 分の load average は 3.41 と 3.30（`sysctl -n vm.loadavg`）。ほかの測定とは比べていない。
+
+### 決めたことと限界
+
+- 止まった決定の種類は、両方に見える。`Rules::auto_single` が有効だと、相手の決定があること自体が手札を映す（Action の決定があれば、手札に Action がある）。これはルールではなくエンジンの決まりから来る。二つの世界の検査は、決定の違いを見る側に見える違いとして扱う。まとめて進める環境の単位が、相手の決定点で観測を作るかを決める。
+- フレームのスタックはそのまま写す。今のエンジンが届くフレームは、相手の決定の間に、見る側の知らない札を持たない（F6）。Library の `Skip` は持つ。基本セットの単位が Library を動かす時、相手から見た観測でその札を隠す。予測（実行していない）: 二つの世界で同じ `Skip` の決定に違う札が来れば、二つの世界の検査が落ちる。
+- 印は、相手が証明できることの下限である。シャッフルは、相手が捨て札について知っていたことを未知に戻す（区画の単位の「待てるもの」）。そのため、覚えていれば分かることを観測が持たないことがある。漏れはない。
+- 自分の山札の、シャッフルで固定された位置が何回かのシャッフルにまたがる時、どの位置がどの回のものかは区別しない（エンジンが持たない）。今のカードでは、固定された位置は同じ引きの中で全部引かれ、決定点に残らない。
+- Possession のターンに操る人が相手の手札を見ることは、観測が直接決める。区画の印は、ターンの始めの手札に付かない。
+- 二つの世界の検査の「見えるもの」（`obscheck.rs` の `visible`）は、今のカードには足りる。今のカードで公開される偶然の結果は、捨て札の一番上だけだからである。手札の札を見せて戻すカードが入る時は、見せた出来事を足す。
+
 ## 基本セットの単位で確かめたこと
 
 基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした。準備は 26 種を受け入れ、ほかのカードを名指しして拒む。`cd engine && cargo test --locked --lib setup_refuses_every_card -- --nocapture` は `accepted at setup: 26 kingdom cards; refused: 15 cards` と表示した。`turn.rs` に残る `todo!()` は 14 個で、どれも試金石のカードを待つ（Event の購入、Debt、Way、酒場マットの札、ランドスケープと State の源、Reckless、Royal Carriage、Band of Misfits、Way of the Mouse、Overlord、Boon、Hex、State）。`card.rs` には残っていない。
@@ -378,7 +474,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 ## 基本セットの単位で決めたこと
 
 - 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。酒場マットの札、ランドスケープ、State の源は試金石の単位の `todo!()` で、準備がそれらを持つカードを拒むので届かない。
-- Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない（推論、Q-0012）。
+- Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない（推論、Q-0013）。
 - 1つしか手のない決定のループ（`docs/rules/turn-structure.md` の A1）: 決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。統括の裁定に従った。`Turn` に2つの印を足した。状態だけで決まるので、再生は変わらない。
 - 何枚かを一度に動かす手順の窓（同 W8）: その時点で働きうるものが対局にある時だけ、札ごとの窓を開く（`turn.rs` の `listens`）。基本セットには捨てる時と廃棄する時に働くものがないので、Cellar が何枚捨ててもフレームは増えない。
 - 準備の3つの上限（容量の表）: `RUNS` の行に、フックが書くフレームの数（`plan`、テストがフックを動かして数える）、続きが積むフレームの数（`cont`、行のコメントに導き方）、窓で解決された時に書くフレームの数（`fires`）を持たせた。別の札を使う種類は、札1枚ごとに、フレームの積みに1段、固定される場の記録に3つを足す。保留効果の上限は `later` の変種の数にプレイヤーの数を掛ける。`later` の数は `frames!` が数えるので、手で数えない。
@@ -440,7 +536,7 @@ grounding の表の行ごとに、どの型で表すかを書く。どれも設�
 6. Night の Werewolf と、山札を公開させる Hex、State を与える Hex: Hex は1枚だけめくり、各相手が従う（`hex_others`）。12 枚の Hex はこの回でカードのファイルにした。War は `reveal_top(..).after(..)` を繰り返し、Famine は `reveal_top`、`discard_aside_of(Action)`、`shuffle_aside_into_deck`、Bad Omens は `deck_to_discard` の後に `discard_to_deck_shown` と `reveal_discard`、Haunting は `topdeck`、Delusion と Envy と Misery は `take_state`。Deluded と Envious は Buy フェイズの始めの窓で返され、印になる。
 7. Inheritance の Estate を Throne Room で使う、Band of Misfits の対象に Estate: Throne Room の `allows` は `Whose::Player` で Estate を Action と見る。Band of Misfits は `Whose::Nobody` なので Estate の山を選べない（G6）。Inheritance 自体も書けるようになった。
 8. 後のマイルストーン: 下の「後のマイルストーンの仕組み」。
-9. AI の側: サンプリングは観測を1回コピーし、相手の見えない位置に `unknown` の数から配る。状態に未来がないので、ノードごとに新しい `Chance` で進められる。観測とサンプリングは見る側自身の決定点で定義する（F6）。費用は測っていない。
+9. AI の側: サンプリングは観測を1回コピーし、相手の見えない位置に `unknown` の数から配る。状態に未来がないので、ノードごとに新しい `Chance` で進められる。観測とサンプリングは見る側自身の決定点で定義する（F6）。観測の単位では、どの決定点でも両方の見る側について往復を確かめた。費用は暫定で測った（「観測、サンプリング、ログ（観測の単位）」）。
 
 ## 容量の表（F4、B4）
 
@@ -559,7 +655,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 
 - レビュー B の第1回の「待てるもの」: Castles のための `Runs` の 8（+96 バイト）。Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。全カードから名前を選ぶ決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
 - Possession の所有者に見えるもの（B の指摘）: 「所有者は所有された人が見るものを見る」を字のとおりに取ると、所有者は相手の捨て札の中身と、相手だけが見た山札の上を知ってしまう。Dominion-Alchemy-Rules の PDF 5 ページ目はそのターンに見るカードとカードの効果で見るものを、Dominion2nd の PDF 9 ページ目は捨て札を調べないことを言う。所有者はそのターンの Clean-up で相手の次の手札を見るので、その後の `hand_seen` は手札全部になる。`Vis::Owner` は操る人にも数える。Q-0010 にした。
-- 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
+- 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。観測の単位で、抜けた結果は札のない出来事として位置を残す形にした（`Event::Drew { card: None }`）。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
 - 性能の見積もり（B の見積もり、測っていない）: 単純な使用1回は、試作の 1 手 38.8 ns の 1.2 から 3 倍。窓の確認をタイミングごとの印で行えば 1.2 から 1.5 倍、種類を走査すれば 2 から 3 倍。状態で最も大きいのはフレームのスタックである。最初に測るもの: Village、Smithy、財宝の王国で、決定1回あたりの ns と、決定ごとのフレームと窓の数。実際の対局途中の `State` の `let b = a;`。窓の走査と `legal()` に使う時間の割合。
 - レビュー B の第2回の「待てるもの」:
   - 保留効果をまとめる鍵に「熟した」印を足す。登録した時点を鍵が持たないので、持ち主のターンの始めの窓の中で登録した効果が、熟した効果とまとまり、1ターン早く動く。ターンの始めに札を使う M1 のカードはない。
@@ -578,7 +674,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
   - M1 の対局は約 22 種類を使う。種類の上限を型の引数にして 32 にすると、23 個の `Counts` で 31 × 23 = 713 バイト、`KindTable` で約 93 バイト、合わせて約 806 バイト減る。
   - 複製と部分の複製。`let b = a;` はいつも 5,734 バイトを写し、`Copy` は少なく写せない。見出しと生きている前の部分だけを写す別の関数は、等しさとハッシュが死んだ項目を無視する時だけ作れる。山札の `len` より後と、場の記録の割り当ては、生きている前の部分という形をしていない。
 - 最初に測るもの（B の第2回）: 実際の対局途中の `State` の `let b = a;`（5,732 バイト。審査役の代わりの速さで約 85 ns と見積もり、測っていない。実行のループの単位で、その複製を共有のマシンで暫定に 1 回 53.9 ns と測った）。M1 の乱数の対局の決定点での、生きているスタックの深さ、場の記録、保留効果の項目、山札の長さの分布。Village、Smithy、財宝の王国で、決定1回あたりの ns を、試作の 38.8 ns と比べる。
-- 検証と呼ぶ前にカーネルの単位が動かすもの（A の第2回）: 本物のループと `Zones::apply` を乱数の対局で動かし、毎手 `census` を確かめる。見る側自身の決定点での観測とサンプリングの往復。ログからの再生。実際の王国での準備の拒否（`stack_bound`、`pending_bound`、`pinned_bound`、山札の総枚数）。77 枚の全部のフックで、書く手順の数と、それが積むスタックの深さを測る道具（`Steps` に上限がないので、測る対象はスタックの深さになる）。カードの振る舞いのテスト。複製の時間の測定。実行のループの単位で、本物のループと毎手の `census`、シードと手からの再生、準備の上限、複製の時間（暫定）を、準備が受け入れる 12 種について動かした。観測とサンプリング、ログからの再生、カードの振る舞いのテストは残る。
+- 検証と呼ぶ前にカーネルの単位が動かすもの（A の第2回）: 本物のループと `Zones::apply` を乱数の対局で動かし、毎手 `census` を確かめる。見る側自身の決定点での観測とサンプリングの往復。ログからの再生。実際の王国での準備の拒否（`stack_bound`、`pending_bound`、`pinned_bound`、山札の総枚数）。77 枚の全部のフックで、書く手順の数と、それが積むスタックの深さを測る道具（`Steps` に上限がないので、測る対象はスタックの深さになる）。カードの振る舞いのテスト。複製の時間の測定。実行のループの単位で、本物のループと毎手の `census`、シードと手からの再生、準備の上限、複製の時間（暫定）を、準備が受け入れる 12 種について動かした。観測とサンプリングの往復とログからの再生は、観測の単位で動かした。カードの振る舞いのテストは残る。
 - PR 16 のレビューが後の単位に残したもの:
   - `auto_single` が有効で、両方のプレイヤーのどの決定にも合法手が1つしかない対局では、実行のループが `step` から戻らない。この単位の 12 種では起きない（どの山札にも初期の Copper 7 枚が残り、何も廃棄されない）。初期の Copper を廃棄できるカードが入ると届く。エンジンは、この時に永久に回らない形を持つ必要がある。テストと自己検査の引く回数の上限は、この形を見つけて失敗にするだけで、エンジンの決まりではない。基本セットの単位で直した（`docs/rules/turn-structure.md` の A1）。
   - エンジンは、いつも P0 から始める（「実行のループの単位で決めたこと」）。まとめて進める環境は、エージェントの席を自分で無作為に決める必要がある。
@@ -623,9 +719,9 @@ B の確認を受けて更新した。核の型を変えるものは最後にま
 | `Own` | 474 | 620 | 900 | 892 |
 | `InPlay` | 481 | 945 | 1,217 | 1,215 |
 | `PendingEffect` | 16 | 24 | 32 | 28 |
-| `Observation` | 2,926 | 4,744 | 5,920 | 5,798 |
+| `Observation` | 2,926 | 4,744 | 5,920 | 5,866 |
 
-案 B の値は審査役の報告（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`、リポジトリの外）から、第0回と第1回の値はそれぞれの回の設計文書から取った。今の値の内訳は `Deck` 386、`Played` 17、`Pending` 674、`Stack` 1,345、`KindTable` 192、`Turn` 80、`ExtraTurns` 16、`Step` 9。第1回からの変化は、種類の上限を 63 にした分（`Counts` が 1 バイトずつ小さい）、`HostSet` をバイトの配列にして揃えの詰め物がなくなった分（`PendingEffect` 32 から 28）、追加ターンを列にした分（4 から 16）である。実行のループの単位で、`KindTable` に2つの印（窓の候補を数えるかと、Night フェイズの決定を置くか）を足し、190 から 192 になった。基本セットの単位で、`Turn` に2つの印（このターンに決定を返したかと、このターンの最初の決定を返すか、A1）を足し、`Turn` が 78 から 80、`State` が 5,732 から 5,734 になった。
+案 B の値は審査役の報告（`.orchestrate/dominion-engine/reports/m1-arch-judge.md`、リポジトリの外）から、第0回と第1回の値はそれぞれの回の設計文書から取った。今の値の内訳は `Deck` 386、`Played` 17、`Pending` 674、`Stack` 1,345、`KindTable` 192、`Turn` 80、`ExtraTurns` 16、`Step` 9。第1回からの変化は、種類の上限を 63 にした分（`Counts` が 1 バイトずつ小さい）、`HostSet` をバイトの配列にして揃えの詰め物がなくなった分（`PendingEffect` 32 から 28）、追加ターンを列にした分（4 から 16）である。実行のループの単位で、`KindTable` に2つの印（窓の候補を数えるかと、Night フェイズの決定を置くか）を足し、190 から 192 になった。観測の単位で、`Observation` に、相手の手札と捨て札の隠れた枚数（2 バイトずつ）と、自分の山札の見ていない位置の種類ごとの枚数（63 バイト）を足し、5,796 から 5,864 になった。基本セットの単位で、`Turn` に2つの印（このターンに決定を返したかと、このターンの最初の決定を返すか、A1）を足し、`Turn` が 78 から 80、`State` が 5,732 から 5,734 になった。2つの単位を合わせた木で、`Observation` は 5,866 である（`State` の2バイトの分）。
 
 2,860 バイトからの増分 2,872 バイトの内訳。測った型の大きさから計算した。
 

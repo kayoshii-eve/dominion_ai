@@ -1,12 +1,9 @@
-//! The caller's view of the engine, type-checked by `cargo check --all-targets` (G4). Setup,
-//! the run loop and the turn run for the cards setup accepts, so `random_playout` runs; the
-//! observation, log replay and batch bodies wait for later units, so `main` does not run to
-//! its end yet.
+//! The caller's view of the engine (G4): a random playout, one iteration of a search over a
+//! determinized state, and a game recorded and replayed from its log. Runs to its end and prints
+//! what it did. The batched stepper's example comes back with the batch unit, which owns the
+//! observation's numeric encoding.
 
-use dominion_engine::{
-    replay, Buffers, Choice, Event, GameLog, Kingdom, Observation, Player, Recorder, Rng, Rules, SetupError, State,
-    UniformKingdom, VecEnv,
-};
+use dominion_engine::{replay, Choice, Event, GameLog, Kingdom, Player, Recorder, Rng, Rules, SetupError, State};
 
 const KINGDOM: [&str; 5] = ["Village", "Smithy", "Festival", "Laboratory", "Market"];
 
@@ -30,24 +27,37 @@ fn child(node: &State, c: Choice, rng: &mut Rng) -> State {
     next
 }
 
-/// One sampled playout for `viewer` from the real game: hidden cards are dealt from the
-/// observation, and the sample holds no generator and no deck order, so it cannot read the
-/// real game's future.
-fn sampled_value(real: &State, viewer: Player, rng: &mut Rng) -> i32 {
-    let view: Observation = real.observe(viewer);
-    let mut s = view.determinize(rng);
+/// The points `viewer` ends ahead after `c`, in one random playout of a state dealt from
+/// `viewer`'s observation. The sample holds no generator and none of the real game's hidden
+/// cards, so it cannot read the real game's future.
+fn sampled_value(real: &State, viewer: Player, c: Choice, rng: &mut Rng) -> i32 {
+    let sample = real.observe(viewer).determinize(rng);
+    let mut s = child(&sample, c, rng);
     while s.decision().is_some() {
         let legal = s.legal();
-        let c = legal.as_slice()[rng.below(legal.len() as u32) as usize];
-        s = child(&s, c, rng);
+        let next = legal.as_slice()[rng.below(legal.len() as u32) as usize];
+        s = child(&s, next, rng);
     }
     let Some(result) = s.status().over() else { unreachable!("the loop ends when the game is over") };
-    let me = result.vp[viewer.index()] as i32;
-    me - result.vp[viewer.other().index()] as i32
+    result.vp[viewer.index()] as i32 - result.vp[viewer.other().index()] as i32
 }
 
-/// Record a game, then replay it from the log alone.
-fn record_and_replay(kingdom: Kingdom, seed: u64) -> State {
+/// A flat Monte Carlo choice at the real game's decision: every legal choice tried on
+/// `samples` determinized states.
+fn search(real: &State, samples: u32, rng: &mut Rng) -> (Choice, f64) {
+    let actor = real.decision().expect("a decision").actor;
+    let view = real.observe(actor);
+    let legal = view.legal().expect("the actor sees its legal choices");
+    let mean = |c: Choice, rng: &mut Rng| {
+        (0..samples).map(|_| sampled_value(real, actor, c, rng) as f64).sum::<f64>() / samples as f64
+    };
+    let scored: Vec<(Choice, f64)> = legal.as_slice().iter().map(|&c| (c, mean(c, rng))).collect();
+    scored.into_iter().fold((Choice::Stop, f64::MIN), |best, x| if x.1 > best.1 { x } else { best })
+}
+
+/// Record a game, then replay it from the log alone, whole and with every other draw left out
+/// (the fallback, seeded as the game was, deals those again).
+fn record_and_replay(kingdom: Kingdom, seed: u64) -> (State, usize) {
     let mut events = Vec::new();
     let mut rng = Rng::new(seed);
     let mut picker = Rng::new(seed ^ 1);
@@ -59,46 +69,47 @@ fn record_and_replay(kingdom: Kingdom, seed: u64) -> State {
         events.push(Event::Choice { actor: d.actor, choice: c });
         s.step(c, &mut Recorder { inner: &mut rng, events: &mut events }).expect("legal");
     }
-    let log = GameLog { kingdom, rules, unlogged_draws: [false; Player::COUNT], fallback_seed: 0, events };
-    let replayed = replay(&log).expect("a recorded game replays");
-    assert_eq!(replayed, s);
-    replayed
-}
-
-/// The Rust side of the batched training loop: one call steps every game once and writes into
-/// caller-owned arrays (NumPy arrays in the Python binding).
-fn batched(n: usize, steps: usize) {
-    let pool =
-        UniformKingdom { pool: KINGDOM.iter().map(|name| dominion_engine::CardId::by_name(name).unwrap()).collect() };
-    let mut env = VecEnv::new(n, 7, Rules::default(), Box::new(pool));
-    let mut obs = vec![0.0; n * Observation::FEATURES];
-    let mut mask = vec![0u8; n * Choice::SPACE];
-    let (mut actor, mut kind) = (vec![0u8; n], vec![0u32; n]);
-    let (mut reward, mut done) = (vec![0.0f32; n], vec![0u8; n]);
-    let mut out = Buffers {
-        obs: &mut obs,
-        mask: &mut mask,
-        actor: &mut actor,
-        kind: &mut kind,
-        reward: &mut reward,
-        done: &mut done,
-    };
-    env.reset(&mut out).expect("shapes match");
-    let mut actions = vec![0u16; n];
-    for _ in 0..steps {
-        for (i, a) in actions.iter_mut().enumerate() {
-            let row = &out.mask[i * Choice::SPACE..(i + 1) * Choice::SPACE];
-            *a = row.iter().position(|&m| m == 1).expect("every decision has a legal choice") as u16;
-        }
-        env.step(&actions, &mut out).expect("actions come from the mask");
-    }
+    let log = GameLog { kingdom, rules, fallback_seed: seed, events };
+    assert_eq!(replay(&log).expect("a recorded game replays"), s);
+    let mut n = 0;
+    let events = log
+        .events
+        .iter()
+        .map(|&e| match e {
+            Event::Drew { player, .. } => {
+                n += 1;
+                if n % 2 == 0 {
+                    Event::Drew { player, card: None }
+                } else {
+                    e
+                }
+            }
+            other => other,
+        })
+        .collect();
+    let partial = GameLog { events, ..log };
+    assert_eq!(replay(&partial).expect("a log with draws left out replays"), s);
+    (s, partial.events.len())
 }
 
 fn main() {
     let kingdom = Kingdom::from_names(&KINGDOM, &[]).expect("known names");
     let end = random_playout(&kingdom, 1).expect("valid kingdom");
+    let result = end.status().over().expect("the playout ran to the end");
+    println!("playout: turns={} vp={:?} winner={:?}", result.turns, result.vp, result.winner);
+
     let mut rng = Rng::new(2);
-    println!("{}", sampled_value(&end, Player::P0, &mut rng));
-    record_and_replay(kingdom, 3);
-    batched(64, 100);
+    let mut real = kingdom.start(Rules::default(), &mut rng).expect("valid kingdom");
+    for _ in 0..40 {
+        let legal = real.legal();
+        let c = legal.as_slice()[rng.below(legal.len() as u32) as usize];
+        real.step(c, &mut rng).expect("legal");
+    }
+    let d = real.decision().expect("the game goes past 40 decisions");
+    let (best, value) = search(&real, 20, &mut rng);
+    println!("search: P{} at {:?}, best choice {best:?}, mean points ahead {value:.2}", d.actor.index(), d.kind);
+
+    let (replayed, events) = record_and_replay(kingdom, 3);
+    let result = replayed.status().over().expect("the replayed game is over");
+    println!("record and replay: {events} events, equal final state, turns={}", result.turns);
 }

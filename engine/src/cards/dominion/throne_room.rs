@@ -131,7 +131,7 @@ mod tests {
 
     /// Dominion2nd p.14, p.13: on Militia, two Attacks: each opens the reaction window, so Moat
     /// is offered again for the second play; shown only to the first, the second reaches its
-    /// holder (an inference from those pages, assumption Q-0012).
+    /// holder (an inference from those pages, assumption Q-0013).
     #[test]
     fn throne_room_on_militia_attacks_twice_and_moat_answers_each_play() {
         let mut g = throne_room_ready(&[id::THRONE_ROOM, id::MILITIA], &[]);

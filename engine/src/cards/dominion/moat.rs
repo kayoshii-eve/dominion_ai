@@ -20,7 +20,7 @@ fn play(h: Hook<'_, Moat>, me: Me) {
 /// Shown from hand in reply to another player's Attack, ahead of that Attack's effects
 /// (Dominion2nd p.13). Each play of an Attack is answered on its own, so an Attack played twice
 /// by Throne Room can be answered twice: inferred from p.13 and p.14, which do not name that case
-/// (assumption, Q-0012). One window offers each Reaction kind once (assumption, Q-0005).
+/// (assumption, Q-0013). One window offers each Reaction kind once (assumption, Q-0005).
 fn react(h: Hook<'_, Moat>, f: Fired) {
     let Some(moat) = f.card() else { return };
     let mut p = h.plan();

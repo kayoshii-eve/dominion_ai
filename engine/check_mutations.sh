@@ -3,8 +3,13 @@
 # reject it with the expected error, then runs the crate's unit tests. Prints the number of
 # mutations and the number of unit tests separately. Each copy sits next to a link to the
 # repository's data/, which build.rs reads. Exit status: the number of mutations that compiled,
-# plus one if the unit tests failed.
+# plus one if the unit tests failed. With --no-unit-tests, a caller that has just run the unit
+# tests itself (ci/checks/30-engine.sh) skips the second run.
 set -euo pipefail
+unit_tests=yes
+if [[ "${1:-}" == --no-unit-tests ]]; then
+  unit_tests=no
+fi
 cd "$(dirname "$0")"
 crate=$(pwd)
 data=$(cd ../data && pwd)
@@ -121,6 +126,10 @@ echo "mutations: $((mutations - failures)) of $mutations rejected for the stated
 # Two effects written in one hook in an order the engine would run differently cannot be
 # written: steps run in the order the hook wrote them, by construction. The unit test
 # frame::tests::plan_runs_in_written_order checks the one place that turns a plan into stack order.
+if [[ $unit_tests == no ]]; then
+  echo "unit tests: skipped, the caller ran them"
+  exit "$failures"
+fi
 tests_out=$(cargo test --quiet --locked --lib 2>&1 || true)
 passed=$(grep -Eo '[0-9]+ passed' <<<"$tests_out" | head -1 | cut -d' ' -f1)
 if grep -q 'test result: ok' <<<"$tests_out"; then

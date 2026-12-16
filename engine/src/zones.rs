@@ -51,7 +51,7 @@
 //! - A move whose card has left its source does nothing and reports `moved: 0`. `Counts`
 //!   checks before it subtracts, so an underflow is not reachable.
 
-use crate::chance::{Chance, DrawEvent};
+use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::ids::{Player, Slot};
 use crate::state::{HostSet, Inline, KindTable, MAX_KINDS};
 use crate::turn::{GainTo, Outcome};
@@ -191,10 +191,10 @@ pub(crate) const DECK_CAP: usize = 320;
 pub(crate) struct Deck {
     /// Positions, bottom first, top last. `UNKNOWN` past `len`, so that two decks holding the
     /// same positions compare equal.
-    cells: [Cell; DECK_CAP],
-    len: u16,
+    pub(in crate::kernel) cells: [Cell; DECK_CAP],
+    pub(in crate::kernel) len: u16,
     /// The kinds of the `UNKNOWN` positions; their total equals the number of such positions.
-    pool: Counts,
+    pub(in crate::kernel) pool: Counts,
 }
 
 // Every index into `cells` here is below `len` (from `at`, `find_seen`, or a loop to `len`), or
@@ -266,18 +266,18 @@ impl Deck {
 /// One player's zones.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Own {
-    hand: Counts,
+    pub(in crate::kernel) hand: Counts,
     /// The part of `hand` the other player knows. A lower bound, never read from the true hand.
-    hand_seen: Counts,
-    deck: Deck,
-    discard: Counts,
+    pub(in crate::kernel) hand_seen: Counts,
+    pub(in crate::kernel) deck: Deck,
+    pub(in crate::kernel) discard: Counts,
     /// The part of `discard` the other player saw arrive.
-    discard_seen: Counts,
+    pub(in crate::kernel) discard_seen: Counts,
     /// The top card of the discard pile, public. Assumption (Q-0004, Q-0009): after Clean-up,
     /// and after any several-at-once discard, the top is drawn by `Chance` from the cards
     /// discarded together (hand and in-play cards alike at Clean-up). A fixed order would show
     /// the highest kind and so tell the other player which kinds were not there (B3).
-    discard_top: Option<Slot>,
+    pub(in crate::kernel) discard_top: Option<Slot>,
     /// Reserve cards on the Tavern mat. Public.
     tavern: Counts,
     /// Cards set aside face up by the effect now resolving (Library's skipped Actions, the cards
@@ -290,7 +290,7 @@ pub(crate) struct Own {
     /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it, and so does
     /// `Zones::clear_selected` when the pick ends without one; `observe` clears it for the other
     /// player.
-    selected: Counts,
+    pub(in crate::kernel) selected: Counts,
 }
 
 impl Own {
@@ -445,7 +445,7 @@ impl Default for Aside {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
-    own: [Own; Player::COUNT],
+    pub(in crate::kernel) own: [Own; Player::COUNT],
     supply: Supply,
     trash: Counts,
     play: InPlay,
@@ -635,14 +635,20 @@ struct Picker<'a> {
 
 impl Picker<'_> {
     /// A kind of `set`, which stays in the set; `None` for an empty set, without asking.
-    fn peek(&mut self, player: Player, set: &Counts) -> Option<Slot> {
+    fn peek(&mut self, player: Player, kind: DrawKind, set: &Counts) -> Option<Slot> {
         let (first, _) = set.iter().next()?;
-        let pick = self.chance.card(&DrawEvent { player, kinds: self.kinds, pool: set }).0;
+        let pick = self.chance.card(&DrawEvent { player, kind, kinds: self.kinds, pool: set }).0;
         Some(if set.get(pick) > 0 { pick } else { first })
     }
 
+    /// The card shown on top of a discard pile, out of `set`, which keeps it.
+    fn top(&mut self, player: Player, set: &Counts) -> Option<Slot> {
+        self.peek(player, DrawKind::Top, set)
+    }
+
+    /// The card of a deck position, out of the deck's unknown cards.
     fn take(&mut self, player: Player, set: &mut Counts) -> Option<Slot> {
-        let s = self.peek(player, set)?;
+        let s = self.peek(player, DrawKind::Deck, set)?;
         set.remove(s);
         Some(s)
     }
@@ -1176,7 +1182,7 @@ impl Zones {
                     o.discard_seen.forget_one_of_each();
                 }
                 o.discard_top = None;
-                if let Some(t) = pick.peek(p, &o.discard) {
+                if let Some(t) = pick.top(p, &o.discard) {
                     o.show_top(t);
                 }
                 Some(l)
@@ -1289,7 +1295,7 @@ impl Zones {
         for (card, n) in selected.iter() {
             rest = rest.with(card, n.min(self.count(from, card)));
         }
-        let top = if matches!(to, Loc::Discard(_)) { pick.peek(p, &rest) } else { None };
+        let top = if matches!(to, Loc::Discard(_)) { pick.top(p, &rest) } else { None };
         let (mut done, mut last) = (0u16, None);
         if let Some(t) = top {
             rest.remove(t);
@@ -1333,7 +1339,7 @@ impl Zones {
         for (card, n) in o.aside.iter().filter(|&(s, _)| mask >> s.index() & 1 != 0) {
             moving = moving.with(card, n);
         }
-        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NOTHING };
         for (card, n) in moving.iter() {
             o.aside = o.aside.with(card, o.aside.get(card) - n);
         }
@@ -1360,7 +1366,7 @@ impl Zones {
     fn deck_to_discard(&mut self, p: Player, pick: &mut Picker<'_>) -> Outcome {
         let o = &mut self.own[p.index()];
         let moving = o.deck.contents();
-        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NOTHING };
         for cell in o.deck.cells() {
             if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(p.other())) {
                 o.discard_seen.add(card);
@@ -1407,7 +1413,7 @@ impl Zones {
         let hand = self.own[p.index()].hand;
         let mut moving = hand;
         moving.add_all(&played);
-        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NOTHING };
         for ix in bits(leaving) {
             self.release(ix);
         }
