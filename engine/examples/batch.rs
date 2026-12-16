@@ -2,27 +2,46 @@
 //! encoding's field table. Exits 1 when a check fails.
 //!
 //! `cargo run --release --example batch -- check <lossless games> <sampled pairs> <opening pairs> <equivalence games>
-//!     <reproducible games> <seed>`
-//! `cargo run --release --example batch -- speed <rows> <calls> <seed>`
+//!     <reproducible games> <seed> [pool]`
+//! `cargo run --release --example batch -- turns <games> <rows> <seed> [pool]`
+//! `cargo run --release --example batch -- speed <rows> <calls> <seed> [pool]`
 //! `cargo run --release --example batch -- parts <states> <seed>`
 //! `cargo run --release --example batch -- layout`
+//!
+//! The pool is the number of kingdom cards random kingdoms are drawn from: 26 for the base set
+//! alone, which plays the games of the units before the probe cards seed for seed, or the
+//! default, every kingdom card the engine runs (29).
 
 use std::hint::black_box;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::batchcheck::{self, Arrays};
+use dominion_engine::batchcheck::{self, Arrays, WithCards};
 use dominion_engine::encode::{self, Kinds};
-use dominion_engine::{random_kingdoms, Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
+use dominion_engine::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+use dominion_engine::{Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
 
 fn numbers(args: &[String]) -> Vec<u64> {
     args.iter().map(|a| a.parse().expect("numbers only")).collect()
 }
 
+/// The pool named by its size, `KINGDOM_CARDS` when none is given.
+fn pool(arg: Option<&u64>) -> &'static [&'static str] {
+    match arg.copied().unwrap_or(KINGDOM_CARDS.len() as u64) {
+        26 => &BASE_SET,
+        n if n == KINGDOM_CARDS.len() as u64 => &KINGDOM_CARDS,
+        n => panic!("a pool of 26 or {} cards, not {n}", KINGDOM_CARDS.len()),
+    }
+}
+
 fn check(args: &[u64]) -> ExitCode {
-    let [games, sampled, opening, equal, repeat, seed] = args[..] else {
-        panic!("check <lossless games> <sampled pairs> <opening pairs> <equivalence games> <reproducible games> <seed>")
+    let [games, sampled, opening, equal, repeat, seed] = args[..args.len().min(6)] else {
+        panic!(
+            "check <lossless games> <sampled pairs> <opening pairs> <equivalence games> <reproducible games> <seed> [pool]"
+        )
     };
+    let pool = pool(args.get(6));
+    println!("pool {}", pool.len());
     let mut failed = false;
     let mut timed = |name: &str, run: &mut dyn FnMut() -> (String, bool)| {
         let t = Instant::now();
@@ -30,26 +49,41 @@ fn check(args: &[u64]) -> ExitCode {
         println!("{line}\n{name} seconds={:.2}", t.elapsed().as_secs_f64());
         failed |= !ok;
     };
+    let probe = pool.contains(&"Possession");
     timed("lossless", &mut || {
-        let l = batchcheck::lossless(games, seed);
-        (l.to_string(), !l.failed())
+        let l = batchcheck::lossless(games, seed, pool);
+        (l.to_string(), !l.failed() && (!probe || l.possessed_turn > 0))
     });
     timed("two_worlds", &mut || {
-        let t = batchcheck::two_worlds(sampled, opening, seed);
+        let t = batchcheck::two_worlds(sampled, opening, seed, pool);
         (t.to_string(), !t.failed())
     });
+    if probe {
+        timed("possessed_worlds", &mut || {
+            let p = batchcheck::possessed_worlds(sampled / 2, seed, pool);
+            (p.to_string(), !p.failed() && p.possessor > 0 && p.possessed_later > 0)
+        });
+    }
     timed("actor_rows", &mut || {
-        let a = batchcheck::actor_rows(64, 1000, seed);
+        let a = batchcheck::actor_rows(64, 1000, seed, Box::new(batchcheck::pool_kingdoms(pool)), Agent::Uniform);
         (a.to_string(), a.mismatches == 0 && a.done > 0)
     });
+    if probe {
+        timed("actor_rows", &mut || {
+            let rule = WithCards { pool, cards: &["Possession", "Outpost"] };
+            let a = batchcheck::actor_rows(64, 1000, seed, Box::new(rule), Agent::Greedy);
+            let looked = a.possessed > 0 && a.outpost > 0 && a.actor_not_turn_player > a.possessed;
+            (format!("with Possession and Outpost, greedy: {a}"), a.mismatches == 0 && a.done > 0 && looked)
+        });
+    }
     for auto_single in [true, false] {
         timed("equivalence", &mut || {
-            let e = batchcheck::equivalence(256, equal, seed, Rules { auto_single });
+            let e = batchcheck::equivalence(256, equal, seed, Rules { auto_single }, pool);
             (format!("auto_single={auto_single} {e}"), e.games == equal && e.equal == equal)
         });
     }
     timed("reproducible", &mut || {
-        let r = batchcheck::reproducible(64, 600, &[1, 7, 64, 256], repeat, seed);
+        let r = batchcheck::reproducible(64, 600, &[1, 7, 64, 256], repeat, seed, pool);
         (r.to_string(), r.calls_equal == r.calls && r.games_equal == r.games)
     });
     timed("seats", &mut || {
@@ -63,12 +97,32 @@ fn check(args: &[u64]) -> ExitCode {
     }
 }
 
+/// The turns each step starts, with `auto_single` on and off: fails when a step starts more than
+/// two, the bound `MAX_TURN_LIMIT` rests on.
+fn turns(args: &[u64]) -> ExitCode {
+    let [games, rows, seed] = args[..args.len().min(3)] else { panic!("turns <games> <rows> <seed> [pool]") };
+    let pool = pool(args.get(3));
+    let mut failed = false;
+    for auto_single in [true, false] {
+        let t = Instant::now();
+        let r = batchcheck::turns_per_step(rows as usize, games, seed, Rules { auto_single }, pool);
+        println!("pool {} auto_single={auto_single} {r}\nseconds={:.2}", pool.len(), t.elapsed().as_secs_f64());
+        failed |= r.widest > 2 || r.games < games;
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 /// `VecEnv` with a uniform policy that reads only the masks, timed by part.
 fn speed(args: &[u64]) {
-    let [rows, calls, seed] = args[..] else { panic!("speed <rows> <calls> <seed>") };
+    let [rows, calls, seed] = args[..args.len().min(3)] else { panic!("speed <rows> <calls> <seed> [pool]") };
+    let pool = pool(args.get(3));
     let n = rows as usize;
-    let mut env =
-        VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("rows > 0");
+    let rule = Box::new(batchcheck::pool_kingdoms(pool));
+    let mut env = VecEnv::new(n, seed, Rules::default(), rule, DEFAULT_TURN_LIMIT).expect("rows > 0");
     let mut a = Arrays::new(n);
     env.reset(&mut a.buffers()).expect("set up");
     let mut pick = Rng::new(seed);
@@ -194,6 +248,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check") => check(&numbers(&args[1..])),
+        Some("turns") => turns(&numbers(&args[1..])),
         Some("speed") => {
             speed(&numbers(&args[1..]));
             ExitCode::SUCCESS
@@ -206,6 +261,6 @@ fn main() -> ExitCode {
             layout();
             ExitCode::SUCCESS
         }
-        _ => panic!("check | speed | parts | layout"),
+        _ => panic!("check | turns | speed | parts | layout"),
     }
 }
