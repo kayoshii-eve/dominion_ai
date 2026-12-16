@@ -420,7 +420,23 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - 何も隠さないこと: 上の表の事実ごとに、観測がそれを持つことを確かめるテストが `observe.rs` にある（名前は `the_` で始まり、事実を言う）。相手の手札と捨て札の枚数に隠れた札が入ること（`the_size_of_the_other_player_s_hand_and_discard_pile_counts_their_hidden_cards`）、相手が選んでいる途中の札が見えず、持ち主と、そのターンを操る見る側には見えること（`the_other_player_s_selection_is_hidden_unless_the_viewer_controls_the_turn`）、相手だけが見た位置の札が見えないこと（`a_position_only_the_other_player_looked_at_hides_its_card`）は、レビューの後に足した。相手が手札を見せた時と、違う札を使った時に観測が変わることも確かめる（`the_observation_changes_when_the_viewer_learns_something`）。シャッフルで固定された位置は、両方のプレイヤーに見えない（`a_position_a_shuffle_fixed_is_unknown_to_both_players`）。
 - 一様であること: テスト `determinize_deals_every_consistent_assignment_uniformly` は、相手の手札、捨て札、固定された山札の位置、山札の未知の部分、自分の固定された位置のどれにも隠れた札があり、相手の手札に印のある札が、相手の山札に見る側が見た位置がある小さな対局で、観測が許す配り方を全部数え上げ、札を区別した時の確率を求める。固定したシードで 120,000 回 determinize し、`uniform deals: 16 allowed, 16 seen over 120000 determinizations` を出した。16 通りの全部が出て、どれも期待値から標準偏差の 5 倍以内にあり、許されない配り方は1回も出なかった。正しい実装がこのテストに落ちる確率は、正規近似で1つの数あたり 5.7e-7、和の上界で 16 × 5.7e-7 = 9.1e-6 以下である（計算、シードの選び方についての値）。許される配り方の一覧は、観測の `unknown` などから数える。テスト `the_deals_allowed_are_the_completions_that_observe_the_same` は、本物の状態から候補の状態を全部作り、観測が等しくなるものを集め、一覧と確率が一致することを確かめる。
 - 乱数のシードの対局が前と同じこと: `cd engine && cargo run --release --locked --example selfcheck -- 50000 1000 20261216 1000` と、シードを 4242 にした同じコマンドを、分岐点 925a82f と HEAD 2f4ae8a で1回ずつ実行した。`seconds` と load average の行を除く 18 行が、`diff` で全部同じだった。分岐点の行は、PR 16 の作業者とレビュー役の報告の行と同じである。
-- 植えた誤り: 9 つを1つずつ、追跡しない写しに入れて `cargo test --locked --lib` を実行した。どれも1つ以上のテストが落ちた。一覧は PR の本文にある。PR 18 のレビュー役は 36 を植え、どのテストも落ちないものが5つあった（相手の選んでいる途中の札を隠さない、相手だけが見た位置の札を見せる、determinize が見る側の見た位置に配る、determinize が相手の手札の印を消す、相手の手札の枚数が隠れた札を数えない）。公開の数を隠れた札から決める誤りは、二つの世界のテストを床の数で落としただけだった。レビューの後、この6つを1つずつ入れて `cargo test --locked --lib` を実行し、どれも1つ以上のテストが落ちた。一覧は PR の本文にある。
+- 植えた誤り: 9 つを1つずつ、追跡しない写しに入れて `cargo test --locked --lib` を HEAD 2f4ae8a で実行した。どれも1つ以上のテストが落ちた。下のテストの名前は、その時の PR 18 の本文（PR の編集の履歴に残る）が挙げたものから1つずつ選んだ。
+  - 相手の本当の手札を写す: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`
+  - 相手の本当の捨て札を写す: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`
+  - 誰も見ていない山札の位置の札を見せる: `a_position_a_shuffle_fixed_is_unknown_to_both_players`
+  - 公開の捨て札の一番上を隠す: `the_top_of_each_discard_pile`
+  - 見る側の手札を隠す: `the_viewer_s_own_hand_in_full`
+  - 見る側が知っている札を相手の手札に配る: 本文は次の誤りと合わせて `determinize_deals_every_consistent_assignment_uniformly` と `determinize_keeps_every_card_the_viewer_knows_in_place` を挙げ、どちらの誤りでどちらが落ちたかを書いていない。
+  - determinize が相手の手札の印を無視する: 前の行と同じ2つのテスト。どちらで落ちたかの記録はない。
+  - 捨て札の一番上を聞かれた所で、山札から引いた札を答える（`Script`）: `a_draw_where_a_top_card_was_asked_is_reported`
+  - 再生が食い違いを無視する: `a_changed_draw_is_reported_at_its_position`
+- PR 18 のレビュー役は 36 を植え、どのテストも落ちないものが5つあった（相手の選んでいる途中の札を隠さない、相手だけが見た位置の札を見せる、determinize が見る側の見た位置に配る、determinize が相手の手札の印を消す、相手の手札の枚数が隠れた札を数えない）。公開の数を隠れた札から決める誤りは、二つの世界のテストを床の数で落としただけだった。レビューの後、この6つを1つずつ入れて `cargo test --locked --lib` を実行し、どれも1つ以上のテストが落ちた（作業者は 31b37f7 で、2回目のレビュー役は 423e388 で実行した）。下のテストの名前は、2回目のレビュー役の出力から1つずつ選んだ。
+  - 相手の選んでいる途中の札を隠さない: `the_other_player_s_selection_is_hidden_unless_the_viewer_controls_the_turn`
+  - 相手だけが見た位置の札を見せる: `a_position_only_the_other_player_looked_at_hides_its_card`
+  - determinize が見る側の見た位置に配る: `determinize_deals_every_consistent_assignment_uniformly`
+  - determinize が相手の手札の印を消す: `determinize_keeps_every_card_the_viewer_knows_in_place`
+  - 相手の手札の枚数が隠れた札を数えない: `the_size_of_the_other_player_s_hand_and_discard_pile_counts_their_hidden_cards`
+  - ターンを始めるコードが公開の数 `tokens` を手札から決める: `two_worlds_the_viewer_cannot_tell_apart_observe_the_same`（数の名前を挙げて落ちた）
 - 大きさと時間（暫定）: `Observation` は 5,864 バイトである（`cd engine && cargo test --locked -- --nocapture sizes`）。共有のマシン（Apple M4 Max）で `cd engine && cargo run --release --locked --example speed -- 10000 10000000 1000000` を HEAD 2f4ae8a で1回実行した。最初の対局の 200 手目の状態について、観測 1 回は 100 万回で 283.9 ns、determinize 1 回は 100 万回で 245.3 ns だった。直前と直後の 1 分の load average は 3.41 と 3.30（`sysctl -n vm.loadavg`）。ほかの測定とは比べていない。
 
 ### 決めたことと限界
