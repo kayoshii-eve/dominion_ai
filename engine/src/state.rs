@@ -53,7 +53,10 @@ pub struct State {
 /// Options that are part of a game's identity: a log stores them and replay uses them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Rules {
-    /// The engine takes a decision that has exactly one legal choice and does not return it.
+    /// The engine takes a decision that has exactly one legal choice and does not return it,
+    /// with one exception: the first decision of a turn that follows a turn which returned no
+    /// decision is returned even when it has one legal choice, so `step` returns within two
+    /// turns. That happens at most once per turn (rule A1 in `docs/rules/turn-structure.md`).
     /// On by default. A decision with no legal choice is never returned either way.
     pub auto_single: bool,
 }

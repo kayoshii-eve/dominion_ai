@@ -1482,7 +1482,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
 /// `Resolved`. Each play counts in the turn's plays of its kind.
 fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8) {
     s.turn.played.bump(played);
-    // A reaction answers one play: the second play of a repeated Attack can be answered again.
+    // A reaction answers one play: the second play of a repeated Attack can be answered again
+    // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0012).
     s.zones.clear_unaffected(me.host);
     if s.types_of(played, Whose::Player(me.owner)).has(Types::ATTACK) {
         steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
