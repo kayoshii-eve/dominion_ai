@@ -1,0 +1,656 @@
+//! The numeric encoding of one `Observation`: a fixed-length row of `i16`.
+//!
+//! Built from the observation's public readers and nothing else, so a row can hold no more than
+//! the viewer may know (design document `docs/design/batch-and-python.md`). Lossless for those
+//! readers: `difference` rebuilds every reader's value from a row and names the first one that
+//! does not match. Counts stay integers; normalising, embedding and dropping fields is the
+//! learning side's work.
+//!
+//! Cards are laid out per kind of the game, not per card of the whole card list: slot `j` of
+//! every per-kind block is the `j`-th kind of the game by ascending card number, and the `card`
+//! block says which card number that is. A game holds at most 63 kinds (ADR 0010).
+
+use crate::{Asker, CARD_COUNT};
+use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
+
+/// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
+pub const VERSION: i16 = 1;
+/// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
+/// the unknown marker).
+pub const KINDS: usize = 63;
+/// Positions one deck can hold. The engine refuses a game with more cards than this at setup.
+pub const DECK: usize = 320;
+
+const P0: Player = Player::P0;
+const P1: Player = Player::P1;
+
+/// The zones in the order of the `size` and `known` blocks.
+pub const ZONES: [Zone; 14] = [
+    Zone::Hand(P0),
+    Zone::Hand(P1),
+    Zone::Deck(P0),
+    Zone::Deck(P1),
+    Zone::Discard(P0),
+    Zone::Discard(P1),
+    Zone::InPlay(P0),
+    Zone::InPlay(P1),
+    Zone::Tavern(P0),
+    Zone::Tavern(P1),
+    Zone::Aside(P0),
+    Zone::Aside(P1),
+    Zone::Supply,
+    Zone::Trash,
+];
+
+/// Phase numbers in the `asker` and `phase` fields.
+pub const PHASES: [Phase; 6] = [Phase::Start, Phase::Action, Phase::Treasure, Phase::Buy, Phase::Night, Phase::Cleanup];
+
+/// A deck position the viewer has not seen.
+pub const UNKNOWN_POSITION: i16 = -1;
+/// A position past the end of the deck.
+pub const NO_POSITION: i16 = -2;
+
+/// One block of the row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub name: &'static str,
+    pub offset: usize,
+    pub len: usize,
+    pub shape: &'static str,
+    /// The `Observation` reader the values come from.
+    pub reader: &'static str,
+    pub meaning: &'static str,
+}
+
+impl Field {
+    const fn after(
+        prev: &Field,
+        name: &'static str,
+        len: usize,
+        shape: &'static str,
+        reader: &'static str,
+        meaning: &'static str,
+    ) -> Field {
+        Field { name, offset: prev.offset + prev.len, len, shape, reader, meaning }
+    }
+
+    fn of<'a>(&self, row: &'a [i16]) -> &'a [i16] {
+        &row[self.offset..self.offset + self.len]
+    }
+
+    fn at(&self, row: &[i16]) -> i16 {
+        row[self.offset]
+    }
+}
+
+/// The layout. Each field starts where the one before it ends; `FIELDS` lists them in order.
+pub mod field {
+    use super::{Field, DECK, KINDS, ZONES};
+    use crate::Legal;
+
+    pub const VERSION: Field = Field {
+        name: "version",
+        offset: 0,
+        len: 1,
+        shape: "()",
+        reader: "encode::VERSION",
+        meaning: "encoding version",
+    };
+    pub const VIEWER: Field = Field::after(&VERSION, "viewer", 1, "()", "viewer", "player whose observation this is");
+    pub const DECIDING: Field =
+        Field::after(&VIEWER, "deciding", 1, "()", "decision", "1 when a decision is pending, 0 when the game is over");
+    pub const ACTOR: Field = Field::after(&DECIDING, "actor", 1, "()", "decision", "player who chooses; -1 when none");
+    pub const SUBJECT: Field = Field::after(
+        &ACTOR,
+        "subject",
+        1,
+        "()",
+        "decision",
+        "player whose decision it is under the rules; -1 when none",
+    );
+    pub const ASKER_KIND: Field = Field::after(
+        &SUBJECT,
+        "asker_kind",
+        1,
+        "()",
+        "decision",
+        "0 when the turn structure asks, 1 when a card asks; -1 when none",
+    );
+    pub const ASKER: Field = Field::after(
+        &ASKER_KIND,
+        "asker",
+        1,
+        "()",
+        "decision",
+        "phase number when the turn structure asks, card number when a card asks; -1 when none",
+    );
+    pub const STEP: Field = Field::after(
+        &ASKER,
+        "step",
+        1,
+        "()",
+        "decision",
+        "which decision of the asker (DecisionKind::step); -1 when none",
+    );
+    pub const LISTED: Field = Field::after(
+        &STEP,
+        "listed",
+        1,
+        "()",
+        "legal",
+        "1 when the viewer is the actor and the legal choices are listed, else 0",
+    );
+    pub const LEGAL_LEN: Field = Field::after(&LISTED, "legal_len", 1, "()", "legal", "number of legal choices listed");
+    pub const OVER: Field = Field::after(&LEGAL_LEN, "over", 1, "()", "result", "1 when the game is over");
+    pub const VP: Field =
+        Field::after(&OVER, "vp", 2, "(2,)", "result", "final victory points by player; 0 before the end");
+    pub const WINNER: Field =
+        Field::after(&VP, "winner", 1, "()", "result", "winning player; -1 for a tie and before the end");
+    pub const TURNS: Field =
+        Field::after(&WINNER, "turns", 1, "()", "result", "turn number at the end; 0 before the end");
+    pub const PHASE: Field = Field::after(&TURNS, "phase", 1, "()", "phase", "phase number of the turn in progress");
+    pub const TURN_PLAYER: Field =
+        Field::after(&PHASE, "turn_player", 1, "()", "turn_player", "player whose turn is in progress");
+    pub const TURN_NUMBER: Field = Field::after(&TURN_PLAYER, "turn_number", 1, "()", "turn_number", "turn number");
+    pub const DISCARD_TOP: Field = Field::after(
+        &TURN_NUMBER,
+        "discard_top",
+        2,
+        "(2,)",
+        "discard_top",
+        "card number on top of each player's discard pile; -1 when none",
+    );
+    pub const KIND_COUNT: Field =
+        Field::after(&DISCARD_TOP, "kinds", 1, "()", "known, unknown", "number of kinds in the game");
+    pub const SIZE: Field = Field::after(&KIND_COUNT, "size", ZONES.len(), "(14,)", "size", "cards in each zone");
+    pub const CARD: Field = Field::after(
+        &SIZE,
+        "card",
+        KINDS,
+        "(63,)",
+        "known, unknown",
+        "card number of each kind slot, ascending; -1 past `kinds`",
+    );
+    pub const KNOWN: Field = Field::after(
+        &CARD,
+        "known",
+        ZONES.len() * KINDS,
+        "(14, 63)",
+        "known",
+        "cards of each kind slot the viewer knows are in each zone",
+    );
+    pub const UNKNOWN: Field = Field::after(
+        &KNOWN,
+        "unknown",
+        KINDS,
+        "(63,)",
+        "unknown",
+        "the other player's cards of each kind slot whose place the viewer cannot tell",
+    );
+    pub const DECK_POSITION: Field = Field::after(
+        &UNKNOWN,
+        "deck_position",
+        2 * DECK,
+        "(2, 320)",
+        "deck_position",
+        "each deck from the top: card number when known, -1 when not, -2 past its end",
+    );
+    pub const LEGAL: Field = Field::after(
+        &DECK_POSITION,
+        "legal",
+        Legal::MAX,
+        "(128,)",
+        "legal",
+        "the legal choices as action indices, in the engine's order; -1 past `legal_len`",
+    );
+
+    pub const ALL: [Field; 25] = [
+        VERSION,
+        VIEWER,
+        DECIDING,
+        ACTOR,
+        SUBJECT,
+        ASKER_KIND,
+        ASKER,
+        STEP,
+        LISTED,
+        LEGAL_LEN,
+        OVER,
+        VP,
+        WINNER,
+        TURNS,
+        PHASE,
+        TURN_PLAYER,
+        TURN_NUMBER,
+        DISCARD_TOP,
+        KIND_COUNT,
+        SIZE,
+        CARD,
+        KNOWN,
+        UNKNOWN,
+        DECK_POSITION,
+        LEGAL,
+    ];
+}
+
+/// Every field in row order.
+pub const FIELDS: [Field; 25] = field::ALL;
+/// Entries in one row.
+pub const LEN: usize = field::LEGAL.offset + field::LEGAL.len;
+
+/// The kinds of one game, ascending by card number. A game's kinds never change, so a caller
+/// finds them once, from the game's first observation, and passes them to every `encode` of
+/// that game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Kinds {
+    len: u8,
+    ids: [CardId; KINDS],
+}
+
+/// The card with number `n`, `n < CARD_COUNT`.
+fn card(n: usize) -> CardId {
+    match Choice::from_index(Choice::FIRST_CARD + n as u16) {
+        Some(Choice::Card(c)) => c,
+        _ => unreachable!("every number below CARD_COUNT is a card choice"),
+    }
+}
+
+impl Kinds {
+    /// Every card number the observation places or counts somewhere. Every card of the game is
+    /// in some zone or among the other player's `unknown` cards, and every kind starts with a
+    /// pile, so a kind of the game always shows up here.
+    pub fn of(obs: &Observation) -> Kinds {
+        let mut zones = [Zone::Supply; ZONES.len()];
+        let mut live = 0;
+        for z in ZONES {
+            if obs.size(z) > 0 {
+                zones[live] = z;
+                live += 1;
+            }
+        }
+        let mut k = Kinds { len: 0, ids: [card(0); KINDS] };
+        for n in 0..CARD_COUNT {
+            let c = card(n);
+            if obs.unknown(c) > 0 || zones[..live].iter().any(|&z| obs.known(z, c) > 0) {
+                assert!((k.len as usize) < KINDS, "a game with more than {KINDS} kinds");
+                k.ids[k.len as usize] = c;
+                k.len += 1;
+            }
+        }
+        k
+    }
+
+    pub fn as_slice(&self) -> &[CardId] {
+        &self.ids[..self.len as usize]
+    }
+}
+
+fn int(v: impl TryInto<i16>, what: &str) -> i16 {
+    v.try_into().unwrap_or_else(|_| panic!("{what} does not fit encoding version {VERSION}"))
+}
+
+fn player_number(p: Player) -> i16 {
+    p.index() as i16
+}
+
+fn phase_number(p: Phase) -> i16 {
+    match p {
+        Phase::Start => 0,
+        Phase::Action => 1,
+        Phase::Treasure => 2,
+        Phase::Buy => 3,
+        Phase::Night => 4,
+        Phase::Cleanup => 5,
+    }
+}
+
+fn card_number(c: CardId) -> i16 {
+    c.index() as i16
+}
+
+/// Writes `obs` into `row`, which holds exactly `LEN` entries. `kinds` are the kinds of the
+/// observed game (`Kinds::of`).
+pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
+    use field as f;
+    assert_eq!(row.len(), LEN, "an encoded row holds encode::LEN entries");
+    row[f::VERSION.offset] = VERSION;
+    row[f::VIEWER.offset] = player_number(obs.viewer());
+
+    let d = obs.decision();
+    row[f::DECIDING.offset] = d.is_some() as i16;
+    let (actor, subject, asker_kind, asker, step) = match d {
+        Some(d) => {
+            let (kind, asker) = match d.kind.asker {
+                Asker::Turn(p) => (0, phase_number(p)),
+                Asker::Card(c) => (1, card_number(c)),
+            };
+            (player_number(d.actor), player_number(d.subject), kind, asker, d.kind.step as i16)
+        }
+        None => (-1, -1, -1, -1, -1),
+    };
+    row[f::ACTOR.offset] = actor;
+    row[f::SUBJECT.offset] = subject;
+    row[f::ASKER_KIND.offset] = asker_kind;
+    row[f::ASKER.offset] = asker;
+    row[f::STEP.offset] = step;
+
+    let legal = obs.legal();
+    let choices = legal.as_ref().map_or(&[][..], Legal::as_slice);
+    row[f::LISTED.offset] = legal.is_some() as i16;
+    row[f::LEGAL_LEN.offset] = choices.len() as i16;
+    let out = &mut row[f::LEGAL.offset..f::LEGAL.offset + f::LEGAL.len];
+    out.fill(-1);
+    for (o, c) in out.iter_mut().zip(choices) {
+        *o = c.index() as i16;
+    }
+
+    let r = obs.result();
+    row[f::OVER.offset] = r.is_some() as i16;
+    let vp = r.map_or([0; 2], |r| r.vp);
+    row[f::VP.offset] = vp[0];
+    row[f::VP.offset + 1] = vp[1];
+    row[f::WINNER.offset] = r.and_then(|r| r.winner).map_or(-1, player_number);
+    row[f::TURNS.offset] = int(r.map_or(0, |r| r.turns), "the final turn number");
+    row[f::PHASE.offset] = phase_number(obs.phase());
+    row[f::TURN_PLAYER.offset] = player_number(obs.turn_player());
+    row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number");
+    for (i, p) in [P0, P1].into_iter().enumerate() {
+        row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
+    }
+
+    let ids = kinds.as_slice();
+    row[f::KIND_COUNT.offset] = ids.len() as i16;
+    let cards = &mut row[f::CARD.offset..f::CARD.offset + KINDS];
+    cards.fill(-1);
+    for (o, &c) in cards.iter_mut().zip(ids) {
+        *o = card_number(c);
+    }
+    row[f::KNOWN.offset..f::KNOWN.offset + f::KNOWN.len].fill(0);
+    for (z, zone) in ZONES.into_iter().enumerate() {
+        let size = obs.size(zone);
+        row[f::SIZE.offset + z] = int(size, "a zone's size");
+        if size == 0 {
+            continue;
+        }
+        let known = &mut row[f::KNOWN.offset + z * KINDS..f::KNOWN.offset + (z + 1) * KINDS];
+        for (o, &c) in known.iter_mut().zip(ids) {
+            *o = obs.known(zone, c) as i16;
+        }
+    }
+    let unknown = &mut row[f::UNKNOWN.offset..f::UNKNOWN.offset + KINDS];
+    unknown.fill(0);
+    for (o, &c) in unknown.iter_mut().zip(ids) {
+        *o = obs.unknown(c) as i16;
+    }
+
+    for (i, p) in [P0, P1].into_iter().enumerate() {
+        let at = f::DECK_POSITION.offset + i * DECK;
+        let positions = &mut row[at..at + DECK];
+        let len = obs.size(Zone::Deck(p)) as usize;
+        assert!(len <= DECK, "a deck longer than encode::DECK");
+        for (depth, o) in positions[..len].iter_mut().enumerate() {
+            *o = match obs.deck_position(p, depth as u16) {
+                Some(Position::Known(c)) => card_number(c),
+                Some(Position::Unknown) => UNKNOWN_POSITION,
+                None => unreachable!("a position above the deck's size"),
+            };
+        }
+        positions[len..].fill(NO_POSITION);
+    }
+}
+
+/// The action indices an encoded row lists as legal, in the engine's order; empty when the
+/// viewer is not the one deciding.
+pub fn legal_indices(row: &[i16]) -> &[i16] {
+    &field::LEGAL.of(row)[..field::LEGAL_LEN.at(row) as usize]
+}
+
+/// The readers of `Observation`, answered from an encoded row alone.
+#[derive(Clone, Copy, Debug)]
+pub struct Decoded<'a> {
+    row: &'a [i16],
+}
+
+fn player(v: i16) -> Player {
+    match v {
+        0 => P0,
+        1 => P1,
+        _ => panic!("player number {v} in an encoded row"),
+    }
+}
+
+impl<'a> Decoded<'a> {
+    pub fn new(row: &'a [i16]) -> Decoded<'a> {
+        assert_eq!(row.len(), LEN, "an encoded row holds encode::LEN entries");
+        assert_eq!(row[0], VERSION, "a row of another encoding version");
+        Decoded { row }
+    }
+
+    pub fn viewer(&self) -> Player {
+        player(field::VIEWER.at(self.row))
+    }
+
+    pub fn decision(&self) -> Option<Decision> {
+        use field as f;
+        if f::DECIDING.at(self.row) == 0 {
+            return None;
+        }
+        let asker = match f::ASKER_KIND.at(self.row) {
+            0 => Asker::Turn(PHASES[f::ASKER.at(self.row) as usize]),
+            _ => Asker::Card(card(f::ASKER.at(self.row) as usize)),
+        };
+        Some(Decision {
+            actor: player(f::ACTOR.at(self.row)),
+            subject: player(f::SUBJECT.at(self.row)),
+            kind: DecisionKind { asker, step: f::STEP.at(self.row) as u8 },
+        })
+    }
+
+    /// The legal choices in the engine's order, when the viewer is the actor.
+    pub fn legal(&self) -> Option<Vec<Choice>> {
+        use field as f;
+        if f::LISTED.at(self.row) == 0 {
+            return None;
+        }
+        let n = f::LEGAL_LEN.at(self.row) as usize;
+        Some(
+            f::LEGAL.of(self.row)[..n]
+                .iter()
+                .map(|&i| Choice::from_index(i as u16).expect("an action index"))
+                .collect(),
+        )
+    }
+
+    pub fn result(&self) -> Option<GameResult> {
+        use field as f;
+        if f::OVER.at(self.row) == 0 {
+            return None;
+        }
+        let vp = f::VP.of(self.row);
+        let winner = f::WINNER.at(self.row);
+        Some(GameResult {
+            vp: [vp[0], vp[1]],
+            winner: (winner >= 0).then(|| player(winner)),
+            turns: f::TURNS.at(self.row) as u16,
+        })
+    }
+
+    pub fn phase(&self) -> Phase {
+        PHASES[field::PHASE.at(self.row) as usize]
+    }
+
+    pub fn turn_player(&self) -> Player {
+        player(field::TURN_PLAYER.at(self.row))
+    }
+
+    pub fn turn_number(&self) -> u16 {
+        field::TURN_NUMBER.at(self.row) as u16
+    }
+
+    pub fn size(&self, zone: Zone) -> u16 {
+        field::SIZE.of(self.row)[zone_index(zone)] as u16
+    }
+
+    fn slot(&self, c: CardId) -> Option<usize> {
+        let n = field::KIND_COUNT.at(self.row) as usize;
+        field::CARD.of(self.row)[..n].iter().position(|&x| x == card_number(c))
+    }
+
+    pub fn known(&self, zone: Zone, c: CardId) -> u8 {
+        let Some(j) = self.slot(c) else { return 0 };
+        field::KNOWN.of(self.row)[zone_index(zone) * KINDS + j] as u8
+    }
+
+    pub fn unknown(&self, c: CardId) -> u8 {
+        self.slot(c).map_or(0, |j| field::UNKNOWN.of(self.row)[j] as u8)
+    }
+
+    pub fn discard_top(&self, p: Player) -> Option<CardId> {
+        let v = field::DISCARD_TOP.of(self.row)[p.index()];
+        (v >= 0).then(|| card(v as usize))
+    }
+
+    pub fn deck_position(&self, p: Player, i: u16) -> Option<Position> {
+        let deck = &field::DECK_POSITION.of(self.row)[p.index() * DECK..(p.index() + 1) * DECK];
+        match *deck.get(i as usize)? {
+            NO_POSITION => None,
+            UNKNOWN_POSITION => Some(Position::Unknown),
+            c => Some(Position::Known(card(c as usize))),
+        }
+    }
+}
+
+fn zone_index(zone: Zone) -> usize {
+    ZONES.iter().position(|&z| z == zone).expect("every zone is in ZONES")
+}
+
+/// The first reader of `obs` whose value `row` does not give back, by name: every reader, every
+/// zone, every card number, every deck position up to `DECK`. `None` when the row is lossless.
+pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
+    let d = Decoded::new(row);
+    let mut first: Option<String> = None;
+    let mut check = |what: &dyn Fn() -> String, same: bool| {
+        if !same && first.is_none() {
+            first = Some(what());
+        }
+    };
+    check(&|| "viewer".into(), d.viewer() == obs.viewer());
+    check(&|| format!("decision {:?} against {:?}", d.decision(), obs.decision()), d.decision() == obs.decision());
+    let legal = obs.legal().map(|l| l.as_slice().to_vec());
+    check(&|| format!("legal {:?} against {:?}", d.legal(), legal), d.legal() == legal);
+    check(&|| format!("result {:?} against {:?}", d.result(), obs.result()), d.result() == obs.result());
+    check(&|| "phase".into(), d.phase() == obs.phase());
+    check(&|| "turn_player".into(), d.turn_player() == obs.turn_player());
+    check(&|| "turn_number".into(), d.turn_number() == obs.turn_number());
+    for p in [P0, P1] {
+        check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
+        for i in 0..=DECK as u16 {
+            check(&|| format!("deck_position {i} of {p:?}"), d.deck_position(p, i) == obs.deck_position(p, i));
+        }
+    }
+    for zone in ZONES {
+        check(&|| format!("size of {zone:?}"), d.size(zone) == obs.size(zone));
+    }
+    for n in 0..CARD_COUNT {
+        let c = card(n);
+        check(&|| format!("unknown {}", c.name()), d.unknown(c) == obs.unknown(c));
+        for zone in ZONES {
+            check(&|| format!("known {} in {zone:?}", c.name()), d.known(zone, c) == obs.known(zone, c));
+        }
+    }
+    first
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Kingdom, Rng, Rules, State};
+
+    fn game(seed: u64, decisions: usize) -> (State, Kinds) {
+        let mut rng = Rng::new(seed);
+        let k = Kingdom::from_names(&["Village", "Smithy", "Library", "Militia", "Moat"], &[]).expect("base set");
+        let mut s = k.start(Rules::default(), &mut rng).expect("set up");
+        let kinds = Kinds::of(&s.observe(P0));
+        for _ in 0..decisions {
+            if s.decision().is_none() {
+                break;
+            }
+            let legal = s.legal();
+            s.step(legal.as_slice()[rng.below(legal.len() as u32) as usize], &mut rng).expect("legal");
+        }
+        (s, kinds)
+    }
+
+    #[test]
+    fn the_fields_tile_the_row_in_order() {
+        let mut at = 0;
+        for f in FIELDS {
+            assert_eq!(f.offset, at, "{} starts where the field before it ends", f.name);
+            at += f.len;
+        }
+        assert_eq!(at, LEN);
+        let names: std::collections::HashSet<&str> = FIELDS.iter().map(|f| f.name).collect();
+        assert_eq!(names.len(), FIELDS.len());
+        assert_eq!(field::KNOWN.len, ZONES.len() * KINDS);
+        assert_eq!(field::LEGAL.len, Legal::MAX);
+        println!("encode::LEN {LEN} bytes {}", LEN * 2);
+    }
+
+    #[test]
+    fn the_kinds_are_the_basic_and_kingdom_cards_by_card_number() {
+        let (s, kinds) = game(3, 0);
+        let mut want: Vec<CardId> = ["Copper", "Silver", "Gold", "Estate", "Duchy", "Province", "Curse"]
+            .iter()
+            .chain(&["Village", "Smithy", "Library", "Militia", "Moat"])
+            .map(|n| CardId::by_name(n).expect("a card"))
+            .collect();
+        want.sort();
+        assert_eq!(kinds.as_slice(), want.as_slice());
+        let (later, _) = game(3, 150);
+        assert_eq!(Kinds::of(&later.observe(P1)), kinds, "a game's kinds do not change");
+        assert_eq!(Kinds::of(&s.observe(P1)), kinds, "both players see the same kinds");
+    }
+
+    /// The comparison sees a change in any field: a row with one entry changed is not lossless.
+    #[test]
+    fn a_changed_entry_is_a_difference() {
+        let (s, kinds) = game(5, 120);
+        let viewer = s.decision().expect("in progress").actor;
+        let view = s.observe(viewer);
+        let mut row = vec![0i16; LEN];
+        encode(&view, &kinds, &mut row);
+        assert_eq!(difference(&view, &row), None);
+        let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
+        let changes: [(&str, usize, i16); 16] = [
+            ("viewer", field::VIEWER.offset, 1 - row[field::VIEWER.offset]),
+            ("actor", field::ACTOR.offset, 1 - row[field::ACTOR.offset]),
+            ("step", field::STEP.offset, row[field::STEP.offset] + 1),
+            ("asker", field::ASKER.offset, row[field::ASKER.offset] + 1),
+            ("listed", field::LISTED.offset, 0),
+            ("legal", field::LEGAL.offset, row[field::LEGAL.offset] + 1),
+            ("over", field::OVER.offset, 1),
+            ("phase", field::PHASE.offset, (row[field::PHASE.offset] + 1) % 6),
+            ("turn_number", field::TURN_NUMBER.offset, row[field::TURN_NUMBER.offset] + 1),
+            ("discard_top", field::DISCARD_TOP.offset, -1 - row[field::DISCARD_TOP.offset]),
+            ("kinds", field::KIND_COUNT.offset, row[field::KIND_COUNT.offset] - 1),
+            ("size", field::SIZE.offset + supply, row[field::SIZE.offset + supply] + 1),
+            ("card", field::CARD.offset, row[field::CARD.offset + 1]),
+            ("known", field::KNOWN.offset + supply * KINDS, row[field::KNOWN.offset + supply * KINDS] + 1),
+            ("unknown", field::UNKNOWN.offset, row[field::UNKNOWN.offset] + 1),
+            ("deck_position", field::DECK_POSITION.offset, {
+                let v = row[field::DECK_POSITION.offset];
+                if v >= 0 {
+                    UNKNOWN_POSITION
+                } else {
+                    row[field::CARD.offset]
+                }
+            }),
+        ];
+        for (name, at, v) in changes {
+            let mut changed = row.clone();
+            assert_ne!(changed[at], v, "{name}: the change changes the entry");
+            changed[at] = v;
+            assert!(difference(&view, &changed).is_some(), "{name} changed and the row still compares equal");
+        }
+    }
+}

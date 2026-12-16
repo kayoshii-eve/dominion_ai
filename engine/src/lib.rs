@@ -21,6 +21,7 @@
 //! | `selfcheck` | complete games between simple agents, every step checked; the replay check |
 //! | `log`       | `GameLog`, `Recorder`, `Script`, `replay`: record a game, play it again |
 //! | `batch`     | `VecEnv`, the many-games stepper behind the Python training binding    |
+//! | `encode`    | the numeric encoding of an `Observation`, and its inverse              |
 
 // Bodies are todo!() until the kernel unit, so most items have no caller and most parameters
 // are unread. While these allows stand, a green `-D warnings` build does not notice a hook that
@@ -31,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 mod cards;
+pub mod encode;
 mod kernel;
 
 use kernel::{batch, card, chance, decision, frame, ids, log, observe, setup, state, turn, zones};
