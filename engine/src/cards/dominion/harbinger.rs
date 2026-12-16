@@ -96,6 +96,23 @@ mod tests {
         assert_eq!(g.seen(P1, Loc::Discard(P0), id::GOLD), 0);
     }
 
+    /// Dominion2nd p.12, p.9: in its owner's own turn the look through the discard pile is the
+    /// owner's alone. The worlds swap a card under the top of P0's discard pile with one deep in
+    /// P0's deck; P1 cannot tell them apart at Harbinger's decision or after it, through P1's
+    /// next decision.
+    #[test]
+    fn the_other_player_learns_nothing_from_the_look_through_the_discard_pile() {
+        let w = worlds(&["Harbinger"], id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![id::COPPER; 10];
+            top.push(y);
+            g.arrange(P0, &[id::HARBINGER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[id::ESTATE, x, id::COPPER]);
+            g.hide_discard(P0);
+            g.action_phase();
+        });
+        let asked = alike(P1, w, 1, playing(&[id::HARBINGER]));
+        assert!(asked.contains(&Asker::Card(id::HARBINGER)), "{asked:?}");
+    }
+
     /// An empty discard pile: Stop only, which the engine takes.
     #[test]
     fn harbinger_moves_nothing_when_the_discard_pile_is_empty() {

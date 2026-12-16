@@ -1255,6 +1255,58 @@ pub(crate) mod kit {
         Choice::Card(c)
     }
 
+    /// Two worlds that `build` makes from the same game: world A with `(x, y)`, world B with
+    /// `(y, x)`. A test swaps two cards between places `viewer` has not seen.
+    pub(crate) fn worlds(piles: &[&str], x: CardId, y: CardId, build: impl Fn(&mut Game, CardId, CardId)) -> [Game; 2] {
+        [(x, y), (y, x)].map(|(x, y)| {
+            let mut g = Game::new(piles);
+            build(&mut g, x, y);
+            g
+        })
+    }
+
+    /// Steps both worlds with the same choices, read from world A, and compares `viewer`'s
+    /// observations at every decision, through the viewer's next own decision in a turn after
+    /// `after`. Fails where the viewer tells the worlds apart or they ask differently. Returns
+    /// who asked at each decision compared. This pins a private look, draw or move: a step built
+    /// with a wider visibility shows the swapped card and fails here, though the checkers, which
+    /// read visibility from the step, pass it.
+    pub(crate) fn alike(
+        viewer: Player,
+        [mut a, mut b]: [Game; 2],
+        after: u16,
+        mut choose: impl FnMut(&Game) -> Choice,
+    ) -> Vec<Asker> {
+        let mut asked = Vec::new();
+        for n in 0..STEP_CAP {
+            assert_eq!(a.s.decision(), b.s.decision(), "the worlds ask differently at decision {n}");
+            let Some(d) = a.s.decision() else { return asked };
+            let turn = a.s.turn.number;
+            let same = a.s.observe(viewer) == b.s.observe(viewer);
+            assert!(same, "{viewer:?} told the worlds apart at decision {n}, turn {turn}: {d:?}");
+            asked.push(d.kind.asker);
+            if n > 0 && d.actor == viewer && turn > after {
+                return asked;
+            }
+            let c = choose(&a);
+            a.step(c);
+            b.step(c);
+        }
+        panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
+    }
+
+    /// Plays the first card of `cards` offered, else Stop, else the first legal choice.
+    pub(crate) fn playing(cards: &'static [CardId]) -> impl FnMut(&Game) -> Choice {
+        move |g| {
+            let legal = g.legal();
+            match cards.iter().find(|&&c| legal.contains(&Choice::Card(c))) {
+                Some(&c) => Choice::Card(c),
+                None if legal.contains(&Choice::Stop) => Choice::Stop,
+                None => legal[0],
+            }
+        }
+    }
+
     /// The cards a legal list offers by name, in order, with `Stop` as `None`.
     pub(crate) fn offered(legal: &[Choice]) -> Vec<Option<&'static str>> {
         legal
