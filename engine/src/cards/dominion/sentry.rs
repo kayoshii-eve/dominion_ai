@@ -1,6 +1,7 @@
 //! A card-defined answer enum (`Fate`), and cards one player has seen and the other has not.
 //! Looking leaves the cards on the deck (Dominion2nd p.8): they become known deck positions
-//! seen by the owner, and the frames hold positions, never the cards.
+//! seen by the owner, and the frames hold positions, never the cards. Each card discarded goes
+//! alone and is public; whether two discards should go together is Q-0009 (assumption).
 
 use crate::card::prelude::*;
 

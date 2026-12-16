@@ -1,5 +1,6 @@
 //! One card, one more Action, one coin; then one discard per empty Supply pile, or the whole
-//! hand when it is smaller. The draw comes first (Dominion2nd p.13).
+//! hand when it is smaller. The draw comes first (Dominion2nd p.13). The discards go together:
+//! the number and the top card are public (assumption, Q-0009).
 
 use crate::card::prelude::*;
 

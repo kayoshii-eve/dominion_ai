@@ -28,7 +28,8 @@ impl Victim<Militia> for Hit {
 }
 
 /// The victim picks the cards to discard: one kind per decision, then the engine hands the
-/// whole set over once.
+/// whole set over once. They go together: the number and the top card are public, the rest
+/// hidden (assumption, Q-0009).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct DiscardDown {
     victim: Player,

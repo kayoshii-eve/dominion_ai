@@ -4,7 +4,7 @@
 
 エンジンの型との対応は [docs/design/engine-architecture.md](../design/engine-architecture.md) と `engine/src/turn.rs` にある。
 
-実行のループの単位（ブランチ `m1/kernel-loop`）で、準備が受け入れる 12 種のカード（基本カード 7 種と、Village、Smithy、Festival、Laboratory、Market）について、手順 1 から 11 と窓を開く時点を書いて動かした。確かめたテストの名前を、該当する手順の後に「テスト」として書いた。テストは `cd engine && cargo test --locked` で動く。準備はそれ以外のカードを名指しして拒む（テスト `setup_refuses_every_card_the_loop_does_not_run_by_name`）。そのため、窓の源の解決、Reaction、保留効果、Possession、追加ターン、Event、Debt、Night の札、Way、Trait は、書いた形のまま動かしていない。
+実行のループの単位（ブランチ `m1/kernel-loop`）で、準備が受け入れる 12 種のカード（基本カード 7 種と、Village、Smithy、Festival、Laboratory、Market）について、手順 1 から 11 と窓を開く時点を書いて動かした。基本セットの単位（ブランチ `m1/base-set`）で、準備は基本セットの王国カード 26 種を全部受け入れ、窓の源のうち手札の札のトリガー（Moat）と保留効果（Merchant）の解決、Attack の相手のループ、札が別の札を使うこと（Throne Room、Vassal）を動かした。確かめたテストの名前を、該当する手順の後に「テスト」として書いた。テストは `cd engine && cargo test --locked` で動く。準備はそれ以外のカードを名指しして拒む（テスト `setup_refuses_every_card_the_loop_does_not_run_by_name`）。そのため、ランドスケープと State の源、酒場マットの札、場に残る札、Possession、追加ターン、Event、Debt、Night の札、Way、Trait は、書いた形のまま動かしていない。基本セットのカードごとの裁定は [cards/dominion.md](cards/dominion.md) にある。
 
 ## 窓の決まり
 
@@ -17,10 +17,15 @@
   - ランドスケープのトリガー（Tomb、Dominion-Empires-Rules の PDF 14 ページ目）。
   - プレイヤーが持つ State のトリガー（Deluded、Envious、Dominion-Nocturne-Rules の PDF 10 ページ目）。
   - その時点を待つ保留効果のうち、フレームを持ち、その出来事を望むもの。場に残すだけの項目は候補にならない（Outpost、Seaside2nd の PDF 5 ページ目）。
-- W4. 手札の Reaction は、1つの窓で種類ごとに1回だけ選べる。仮定（Q-0005）。Reaction は1枚ずつ使う（Dominion2nd の PDF 6 ページ目）。
+- W4. 手札の Reaction は、1つの窓で種類ごとに1回だけ選べる。仮定（Q-0005）。Reaction は1枚ずつ使う（Dominion2nd の PDF 6 ページ目）。Attack の使用ごとに窓が開くので、Throne Room で2回使われた Attack には、どちらの使用にも見せられる（同 13 ページ目）。テスト `two_moats_are_offered_once_to_one_attack`、`throne_room_on_militia_attacks_twice_and_moat_answers_each_play`。
 - W5. 酒場マットの札は、使用済みの印を付けない。呼ぶとマットを離れるので、マットの枚数だけ呼べる（Dominion-Adventures-Rules の PDF 5 ページ目）。
-- W6. 保留効果は、選ぶと1つ分だけ解決し、数が1つ減る。
-- W7. 候補のない窓は、Stop も出さずに閉じる。決定にならず、呼び出し側には見えない。候補が全部任意の時だけ Stop を出す。
+- W6. 保留効果は、選ぶと1つ分だけ解決し、数が1つ減る。テスト `two_merchants_add_two_coins_to_the_first_silver`。
+- W7. 候補のない窓は、Stop も出さずに閉じる。決定にならず、呼び出し側には見えない。候補が全部任意の時だけ Stop を出す。必須の候補だけの窓は、`auto_single` が無効なら手が1つでも決定として返る（テスト `merchants_coin_is_a_required_effect_of_the_silvers_window`）。
+- W8. 何枚かを一度に動かす手順（`discard_selected`、`trash_selected`）は、その時点に働きうるもの（その時点のトリガーを持つ種類、ランドスケープ、持たれた State、その時点を待つ保留効果）が対局にある時だけ、札ごとの窓を開く。ない時の窓は、開いてもすぐ閉じる（W7）。札ごとの窓を毎回積むと、1回の移動が札の枚数だけフレームを積み、準備の上限を導けない。基本セットにはこれらの時点で働くものがないので、基本セットの対局では開かない。
+
+## エンジンが自分で答える決定
+
+- A1. `Rules::auto_single` が有効な時、エンジンは合法手が1つの決定に自分で答え、呼び出し側に返さない。ただし、あるターンに呼び出し側へ返した決定が1つもなければ、次のターンの最初の決定は、合法手が1つでも返す。どのターンにも Action フェイズの決定があるので、`step` は2ターン以内に必ず戻る。両方のプレイヤーのどの決定にも手が1つしかない対局（Chapel で山札を空にし、0 コインで買える山が尽きた時など）でも止まらずに戻る。この決まりは状態（`Turn::returned` と `Turn::return_first`）だけで決まるので、シードと記録した手からの再生は変わらない。テスト `a_game_of_forced_choices_returns_to_the_caller_and_replays`。
 
 ## 山札から札を取る時
 
@@ -47,12 +52,12 @@
 6. 購入。Buy が 1 以上ある間、Supply の札（山に札が残り、コインで払えるもの）か Event を買うか、Debt を返すか、Stop を選ぶ（Dominion2nd の PDF 5 ページ目、Dominion-Adventures-Rules の PDF 5 ページ目、Dominion-Empires-Rules の PDF 4 ページ目）。Debt があると買えない。Deluded の印がある間は Action を買えない（Dominion-Nocturne-Rules の PDF 10 ページ目）。買った札は手順 8 で獲得する。Event は一度だけのものがある（Inheritance、Dominion-Adventures-Rules の PDF 17 ページ目）。買うと、Buy が1つとコストの分のコインが減る。テスト `the_buy_decision`、`actions_buys_and_coins_over_a_turn`。
 7. 1回の使用（Action、財宝、Night の札、カードが別の札を使う時も同じ）。
    1. 札が場に出る（Dominion2nd の PDF 8 ページ目）。種類ごとの使用の数を1つ増やす。
-   2. Attack なら、他のプレイヤーごとに Attack の窓（`AttackPlayed`）を、効果の前に開く（Dominion2nd の PDF 13 ページ目）。そこで反応したプレイヤーは、この使用について影響を受けない印を得る。窓の決まり W2、W4。
-   3. 使った時の窓（`Played`）を開く（Merchant の Silver、Dominion2nd の PDF 13 ページ目）。
+   2. Attack なら、他のプレイヤーごとに Attack の窓（`AttackPlayed`）を、効果の前に開く（Dominion2nd の PDF 13 ページ目）。そこで反応したプレイヤーは、この使用について影響を受けない印を得る。印は使用ごとに消すので、同じ札の2回目の使用には効かない。Attack の相手のループは印のあるプレイヤーを飛ばす。窓の決まり W2、W4。テスト `moat_against_each_attack_shown_and_not_shown`、`throne_room_on_militia_attacks_twice_and_moat_answers_each_play`。
+   3. 使った時の窓（`Played`）を開く（Merchant の Silver、Dominion2nd の PDF 13 ページ目）。テスト `merchant_adds_a_coin_to_the_first_silver_only`。
    4. Way が王国にあれば、札の指示の代わりに Way を使うかを選ぶ（Dominion-Menagerie-Rules の PDF 3 ページ目、14 ページ目）。
    5. 指示を書いた順にたどる（Dominion2nd の PDF 8 ページ目）。Trait が指示を2回たどらせる時は、1回の使用の中で2回たどる。Way を使った時は2回目はない（DomPlunder の PDF 8 ページ目）。印の持ち主の Estate は、受け継いだカードの指示をたどる（Dominion-Adventures-Rules の PDF 17 ページ目）。
    6. 解決し終えて、札がまだ場にあれば、解決後の窓（`ActionResolved`）を開く（Royal Carriage、Dominion-Adventures-Rules の PDF 14 ページ目、15 ページ目）。
-   7. 同じ札を続けて使う指示（Throne Room）なら、1回目を完全に解決してから2回目に進む（Dominion2nd の PDF 14 ページ目）。
+   7. 同じ札を続けて使う指示（Throne Room）なら、1回目を完全に解決してから2回目に進む（Dominion2nd の PDF 14 ページ目）。テスト `throne_room_resolves_the_first_play_before_the_second`、`throne_room_on_throne_room_plays_two_actions_twice_each`。別の札が使う札（Vassal）は、アクションを使わない（同 8 ページ目、14 ページ目。テスト `vassal_turns_up_an_action_and_plays_it`）。
 8. 札の移動が開く窓。手順の途中で起きる。
    1. 獲得は獲得の窓（`Gain`）を開く。Possession のターンでは、獲得は行き先にかかわらず操る人の捨て札に行く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
    2. 廃棄は廃棄の窓（`Trash`）を開く。Tomb はここで働く（Dominion-Empires-Rules の PDF 14 ページ目）。何枚かを一度に廃棄する時は、全部を先に動かし、その後で札ごとに1つの廃棄の窓を開く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。札をまたいで解決の順を選べることは後の作業で、M1 では結果が変わらない。Possession のターンの持ち主の廃棄は、脇に置く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
@@ -69,5 +74,5 @@
 11. ターンの後。
     1. Possession のターンなら、脇に置いた持ち主の廃棄の札を、その持ち主の捨て札に置く（Dominion-Alchemy-Rules の PDF 5 ページ目）。
     2. このターンに得た追加ターンを、Outpost のターン、Possession のターンの順で、列の最後に入れる。同じターンに両方を得たら Outpost のターンが先である（Dominion-Alchemy-Rules の PDF 5 ページ目）。最後の項目とプレイヤーと種類が同じなら、数を足す。別のターンに予約されたものの間の順は仮定（Q-0011）。Outpost は、そのターンに初めて使ったもので、前のターンが他のプレイヤーのものだった時だけ追加ターンを与える（Seaside2nd の PDF 5 ページ目）。
-    3. Province の山が空か、Supply の山が3つ以上空なら、ゲームが終わる（Dominion2nd の PDF 4 ページ目、6 ページ目）。山が空になった時点ではなく、そのターンの終わりに判定する。基本カードの山も数える。得点は、手札、山札、捨て札、場、脇を含む、そのプレイヤーの全部の札と勝利点トークンで数える。同点なら、ターンの少ない方が勝つ。追加ターンは数えない（Dominion2nd の PDF 6 ページ目、Dominion-Alchemy-Rules の PDF 6 ページ目）。ターンも同じなら、勝ちを分け合う（`GameResult::winner` が `None`）。テスト `the_game_ends_after_the_turn_that_empties_the_provinces`、`three_empty_supply_piles_end_the_game_and_two_do_not`、`scoring_and_the_tie_rule`。
+    3. Province の山が空か、Supply の山が3つ以上空なら、ゲームが終わる（Dominion2nd の PDF 4 ページ目、6 ページ目）。山が空になった時点ではなく、そのターンの終わりに判定する。終わるターンでも、Clean-up で次の手札を引き、ターンの終わりの窓を開いた後で判定する（テスト `the_turn_that_ends_the_game_draws_its_next_hand_and_runs_the_end_of_turn_window_first`）。基本カードの山も数える。得点は、手札、山札、捨て札、場、脇を含む、そのプレイヤーの全部の札と勝利点トークンで数える。同点なら、ターンの少ない方が勝つ。追加ターンは数えない（Dominion2nd の PDF 6 ページ目、Dominion-Alchemy-Rules の PDF 6 ページ目）。ターンも同じなら、勝ちを分け合う（`GameResult::winner` が `None`）。テスト `the_game_ends_after_the_turn_that_empties_the_provinces`、`three_empty_supply_piles_end_the_game_and_two_do_not`、`scoring_and_the_tie_rule`。
     4. 手順 1 に戻る。
