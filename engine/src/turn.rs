@@ -1653,58 +1653,71 @@ mod tests {
     /// The page's rule for the waiting turns (Japanese Dominion wiki, page for Possession): the
     /// waiting turns of the player who had the turn before go first, that player choosing among
     /// them, then the other player's. A possessed turn that would be its player's second extra
-    /// turn in a row is not taken. Every turn that may come next; `None` when none does.
-    fn page_next(prev: Option<T>, waiting: &[T]) -> BTreeSet<Option<T>> {
+    /// turn in a row is not taken. Each turn that may come next (`None` when none does), with the
+    /// turns still waiting after it, one per choice.
+    fn page_next(prev: Option<T>, waiting: &[T]) -> BTreeSet<(Option<T>, Vec<T>)> {
         let mut next = BTreeSet::new();
         let mut open = vec![waiting.to_vec()];
         while let Some(pool) = open.pop() {
             let Some(prev) = prev else {
-                next.insert(pool.first().copied());
+                next.insert((pool.first().copied(), pool.iter().skip(1).copied().collect()));
                 continue;
             };
             let mine: Vec<T> = pool.iter().copied().filter(|t| t.0 == prev.0).collect();
             let first = if mine.is_empty() { pool.clone() } else { mine };
             if first.is_empty() {
-                next.insert(None);
+                next.insert((None, Vec::new()));
             }
             for t in first {
+                let mut rest = pool.clone();
+                rest.remove(rest.iter().position(|&u| u == t).expect("in the pool"));
                 if t.1 == P && prev.1 != N && prev.0 == t.0 {
-                    let mut rest = pool.clone();
-                    rest.remove(rest.iter().position(|&u| u == t).expect("in the pool"));
                     open.push(rest);
                 } else {
-                    next.insert(Some(t));
+                    next.insert((Some(t), rest));
                 }
             }
         }
         next
     }
 
-    /// Q-0011 under the 2023 errata, two players, Outpost and Possession. At every point the
-    /// search reaches, the turn the engine's queue takes (the order the turns were reserved,
-    /// Outpost first within a turn) is the only turn the page's rule allows: the two rules never
-    /// differ, and the page's choice among one player's turns never changes which turn comes.
-    /// The queue never holds more than 3 entries, below the capacity of 4.
+    /// Q-0011 under the 2023 errata, two players, Outpost and Possession. The engine's queue
+    /// (the order the turns were reserved, Outpost first within a turn) and the page's rule run
+    /// side by side with the same plays, the page's rule following every choice its player could
+    /// make. At every step of every path, every choice takes the turn the queue takes: the two
+    /// rules never differ. The queue never holds more than 3 entries, below the capacity of 4.
     #[test]
     fn the_queue_takes_the_turn_the_page_s_rule_takes() {
-        let all = reachable();
-        let (mut two_or_more, mut not_taken, mut longest) = (0, 0, 0);
-        for b in &all {
+        let start = (Between { prev: None, waiting: Vec::new(), last_normal: None }, Vec::new());
+        let (mut seen, mut open) = (HashSet::from([start.clone()]), VecDeque::from([start]));
+        let (mut joint, mut choices, mut two_or_more, mut not_taken, mut longest) = (0, 0, 0, 0, 0);
+        while let Some((b, pool)) = open.pop_front() {
+            joint += 1;
             let next = b.next();
-            assert_eq!(
-                page_next(b.prev, &b.waiting),
-                BTreeSet::from([next.taken]),
-                "waiting {:?} after {:?}",
-                b.waiting,
-                b.prev
-            );
             two_or_more += usize::from(b.waiting.len() >= 2);
             not_taken += next.not_taken as usize;
             longest = longest.max(b.waiting.len());
+            for (taken, rest) in page_next(b.prev, &pool) {
+                choices += 1;
+                assert_eq!(taken, next.taken, "waiting {:?} after {:?}", b.waiting, b.prev);
+                for outpost in [false, true].into_iter().filter(|&o| !o || b.outpost_works(next.turn)) {
+                    for possessed in [false, true] {
+                        let (a, dropped) = b.after(outpost, possessed);
+                        assert_eq!(dropped, 0, "the queue overflowed");
+                        let mut pool = rest.clone();
+                        let earned = usize::from(outpost) + usize::from(possessed);
+                        pool.extend(&a.waiting[a.waiting.len() - earned..]);
+                        pool.sort();
+                        if seen.insert((a.clone(), pool.clone())) {
+                            open.push_back((a, pool));
+                        }
+                    }
+                }
+            }
         }
         println!(
-            "extra turn model: points={} two_or_more_waiting={two_or_more} possessed_not_taken={not_taken} longest_queue={longest}",
-            all.len()
+            "extra turn model: joint_points={joint} page_choices={choices} two_or_more_waiting={two_or_more} \
+             possessed_not_taken={not_taken} longest_queue={longest}"
         );
         assert_eq!(longest, 3);
         assert!(two_or_more > 0 && not_taken > 0, "the search reaches the cases the rules could split on");
