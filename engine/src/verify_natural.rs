@@ -353,7 +353,7 @@ fn play(g: u64, agent: Agent, t: &mut Tally) {
         let exact = !(auto_single && tracker.nested);
         let played = std::mem::take(&mut tracker).finish();
         game.spec.reserve(&played);
-        game.path.push(format!("{} {played}", words(game.spec.now)));
+        game.path.push(format!("{} (turn {number}) {played}", words(game.spec.now)));
         if !boundary(&mut game, t, x, &played, started, set_aside, exact) {
             return;
         }
