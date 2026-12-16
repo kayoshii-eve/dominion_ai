@@ -125,14 +125,17 @@ class VecEnv:
     ``reset`` and ``step`` return a fresh ``Batch`` unless ``out`` is given, in which case they
     write into ``out`` (no allocation), overwriting what the previous call wrote there, and
     return it. The engine writes straight into the arrays with the GIL released. ``step`` copies
-    ``actions`` once, before it checks them.
+    ``actions`` in each layer, once here and once in the native call, and checks and applies the
+    copy.
 
     Threads: use one environment from one thread. The arrays passed to a call (``actions`` and
-    every array of ``out``) must not be written by another thread until the call returns. If
-    one is, nothing unsafe happens and no game becomes inconsistent: ``step`` works from its
-    copy of ``actions`` and from its own record of the legal answers, and the arrays hold
-    whatever the two writers left. What is not guaranteed is the content of ``out`` after such a
-    call, and which of the two writers' values a read in the middle of the call sees.
+    every array of ``out``) must not be written by another thread until the call returns, and
+    writing them is outside what the package supports (a second writer is a data race in Rust's
+    memory model). In the tests, a thread writing them during a step caused no crash and no
+    inconsistent game that was observed: the step works from its copy of ``actions`` and from its
+    own record of the legal answers. Nothing is promised: the content of ``out`` after such a
+    call is not guaranteed, nor which of the two writers' values a read in the middle of the call
+    sees.
 
     A ``done`` row already shows the first decision of the next game; the last position of the
     game that ended is never returned. ``debug_true_game`` and ``debug_true_state`` hold the

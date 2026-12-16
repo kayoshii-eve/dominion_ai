@@ -25,7 +25,7 @@ You need a Rust toolchain, version 1.85 or later (`cargo`), and [uv](https://doc
 git clone https://github.com/kayoshii-eve/dominion_ai.git
 cd dominion_ai/python
 uv sync --locked
-uv run --locked pytest -q
+uv run --locked pytest -q -rs
 uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1
 ```
 
@@ -113,7 +113,11 @@ for _ in range(100):
 
 ### Threads
 
-Use one environment from one thread. `VecEnv.reset` and `VecEnv.step` release the GIL while the engine runs, so another thread of yours keeps running. The arrays passed to a call (`actions`, and every array of `out`) must not be written by another thread until the call returns. If one is, nothing unsafe happens and no game becomes inconsistent: `step` works from its own copy of `actions`, taken before it checks the answers, and from its own record of the legal answers, never from the `obs` or `mask` you hold. What is not guaranteed is what the arrays hold afterwards: a write that lands during the call can be overwritten by the engine's row or can survive it, and an `actions` array another thread is writing can be copied half old and half new, in which case `step` raises `IllegalActionError` and moves nothing, or runs the copy it checked.
+Use one environment from one thread. `VecEnv.reset` and `VecEnv.step` release the GIL while the engine runs, so another thread of yours keeps running. The arrays passed to a call (`actions`, and every array of `out`) must not be written by another thread until the call returns. Writing them is outside what the package supports: the engine holds the output arrays as mutable slices, so a second writer is a data race in Rust's memory model, and the package promises nothing about the result.
+
+What was measured, not promised. In the repository's tests, a second thread wrote `actions` or a column of `obs` for the whole length of a step of tens of thousands of games, and no crash and no inconsistent game were observed: the arrays equal those of the same step with nobody writing, or the step refused the answers it had copied half old and half new with `IllegalActionError`, moving nothing. The step copies `actions` in each layer, so twice per `VecEnv.step`: the Python method copies and checks the copy, and the native call copies again before it releases the GIL. It checks and applies that copy, and it takes the legal answers from its own record, never from the `obs` or `mask` you hold. What is not guaranteed is what the arrays hold afterwards: a write that lands during the call can be overwritten by the engine's row or can survive it.
+
+These tests need a second thread to run at the right moment, so each decides from what it measured in its own run. It passes when it saw the situation it tests and the code behaved, fails when it saw the situation and the code misbehaved, and is skipped, with the reason printed by `pytest -rs`, when the machine did not give it the situation (a stalled process, a thread that never ran). A skipped run proves nothing about the code. The design document says what each decides from.
 
 ### What encoding version 1 does not carry
 
