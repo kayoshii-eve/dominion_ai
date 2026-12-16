@@ -132,8 +132,8 @@ MAX_ROWS = 1 << 16
 STEP_TARGET = 0.15
 STEP_FLOOR = 0.05
 WINDOW_FLOOR = 0.02
-GIL_ATTEMPTS = 8
-GIL_BLANKS = 3
+GIL_ATTEMPTS = 10
+GIL_BLANKS = 4
 OBS_PASSES = 60
 
 # The tests below run a second thread against a running ``step``. Each decides from what it
