@@ -62,6 +62,7 @@ def test_the_table_divides_by_the_scored_games_only():
     a, b = BigMoney(2), Uniform(3)
     batch = env.reset()
     games = scored = wins = 0
+    scored_first = np.zeros(2, np.int64)
     points = np.zeros(2, np.int64)
     while games < 2000:
         batch = env.step(dm.act(batch, a, b), out=batch)
@@ -70,6 +71,7 @@ def test_the_table_divides_by_the_scored_games_only():
                 games += 1
                 if not batch.ended_limit[i]:
                     scored += 1
+                    scored_first[int(batch.ended_seat_a[i])] += 1
                     wins += batch.agent_outcome[i, 0] == 1
                     points += batch.agent_score[i]
     tally = dm.play(dm.VecEnv(256, 1, turn_limit=40), BigMoney(2), Uniform(3), 2000)
@@ -79,6 +81,8 @@ def test_the_table_divides_by_the_scored_games_only():
     assert cells(table, "mean points") == [f"{points[0] / scored:.2f}", f"{points[1] / scored:.2f}"], table
     assert cells(table, "ended at the turn limit") == [str(2000 - scored)] * 2
     assert table.splitlines()[0] == f"games 2000, {scored} scored"
+    assert cells(table, "scored games going first") == [str(scored_first[0]), str(scored_first[1])], table
+    assert sum(scored_first) == scored and sum(tally.first) == 2000, "the row counts scored games, first all"
 
 
 def test_a_table_of_limited_games_only_prints_no_rate():
@@ -90,9 +94,32 @@ def test_a_table_of_limited_games_only_prints_no_rate():
     assert (t.games, t.scored, t.wins, t.ties, t.points) == (3, 0, [0, 0], 0, [0, 0])
     assert cells(table, "ended at the turn limit") == ["3", "3"]
     assert cells(dm.Tally().table(), "win rate") == ["-", "-"], "no games, no rate"
-    t.add(np.array([20, 10], np.int16), np.array([1, -1], np.int8), 0)
+    t.add(np.array([20, 10], np.int16), np.array([1, -1], np.int8), 0, limited=False)
     table = t.table()
     assert cells(table, "win rate") == ["1.0000", "0.0000"] and cells(table, "mean points") == ["20.00", "10.00"], table
+    assert cells(table, "scored games going first") == ["1", "0"] and t.first == [4, 0], table
+
+
+def test_the_header_of_a_table_with_no_limited_game_names_no_scored_count():
+    t = dm.Tally()
+    assert t.table().splitlines()[0] == "games 0"
+    for seat_a in (0, 1, 0):
+        t.add(np.array([30, 20], np.int16), np.array([1, -1], np.int8), seat_a, limited=False)
+    table = t.table()
+    assert table.splitlines()[0] == "games 3", table
+    assert cells(table, "scored games going first") == ["2", "1"] and cells(table, "ended at the turn limit") == ["0", "0"], table
+    t.add(np.zeros(2, np.int16), np.zeros(2, np.int8), 1, limited=True)
+    assert t.table().splitlines()[0] == "games 4, 3 scored"
+
+
+def test_limited_is_required_and_keyword_only():
+    t = dm.Tally()
+    score, outcome = np.array([30, 20], np.int16), np.array([1, -1], np.int8)
+    with pytest.raises(TypeError, match="limited"):
+        t.add(score, outcome, 0)
+    with pytest.raises(TypeError):
+        t.add(score, outcome, 0, True)
+    assert t.games == 0
 
 
 def test_play_stops_when_no_game_ends():

@@ -68,13 +68,15 @@ class Tally:
     """Results of complete games for agents A and B. A game ended at the turn limit counts in
     ``games``, ``first`` and ``limited``, and in no win, tie or points: it has no result, and its
     zeros in ``Batch.score`` and ``Batch.outcome`` are not a tie. ``wins``, ``ties``,
-    ``points``, ``wins_first`` and the rates of ``table`` are over the ``scored`` games only."""
+    ``points``, ``scored_first``, ``wins_first`` and the rates of ``table`` are over the
+    ``scored`` games only; ``first`` counts every game."""
 
     games: int = 0
     limited: int = 0
     wins: list[int] = field(default_factory=lambda: [0, 0])
     ties: int = 0
     first: list[int] = field(default_factory=lambda: [0, 0])
+    scored_first: list[int] = field(default_factory=lambda: [0, 0])
     wins_first: list[int] = field(default_factory=lambda: [0, 0])
     points: list[int] = field(default_factory=lambda: [0, 0])
 
@@ -83,14 +85,17 @@ class Tally:
         """The games that ended by the rules of the game, with a result."""
         return self.games - self.limited
 
-    def add(self, score: np.ndarray, outcome: np.ndarray, seat_a: int, limited: bool = False) -> None:
-        """Counts one ended game. With ``limited`` its ``score`` and ``outcome`` are not read."""
+    def add(self, score: np.ndarray, outcome: np.ndarray, seat_a: int, *, limited: bool) -> None:
+        """Counts one ended game. ``limited`` is ``Batch.ended_limit`` of its row and has no
+        default, so a caller cannot leave it out; when it is true ``score`` and ``outcome`` are
+        not read."""
         seats = (seat_a, 1 - seat_a)
         self.games += 1
         self.first[seats.index(0)] += 1
         if limited:
             self.limited += 1
             return
+        self.scored_first[seats.index(0)] += 1
         for agent, seat in enumerate(seats):
             self.points[agent] += int(score[seat])
             if outcome[seat] == 1:
@@ -100,7 +105,8 @@ class Tally:
 
     def table(self, names: tuple[str, str] = ("A", "B")) -> str:
         """The result table. ``win rate`` and ``mean points`` divide by the scored games and show
-        ``-`` when there are none; games ended at the turn limit show only in their own row."""
+        ``-`` when there are none; every other row counts scored games too, and games ended at the
+        turn limit show only in the header and in their own row."""
         scored = self.scored
 
         def per_scored(value: float, digits: int) -> str:
@@ -112,7 +118,7 @@ class Tally:
             ("ties", self.ties, self.ties),
             ("losses", self.wins[1], self.wins[0]),
             ("win rate", per_scored(self.wins[0], 4), per_scored(self.wins[1], 4)),
-            ("games going first", self.first[0], self.first[1]),
+            ("scored games going first", self.scored_first[0], self.scored_first[1]),
             ("wins going first", self.wins_first[0], self.wins_first[1]),
             ("wins going second", self.wins[0] - self.wins_first[0], self.wins[1] - self.wins_first[1]),
             ("mean points", per_scored(self.points[0], 2), per_scored(self.points[1], 2)),
@@ -142,5 +148,6 @@ def play(env: VecEnv, policy_a: Policy, policy_b: Policy, games: int, patience: 
             raise RuntimeError(f"no game ended in {patience} calls")
         for i in ended:
             if tally.games < games:
-                tally.add(batch.score[i], batch.outcome[i], int(batch.ended_seat_a[i]), bool(batch.ended_limit[i]))
+                limited = bool(batch.ended_limit[i])
+                tally.add(batch.score[i], batch.outcome[i], int(batch.ended_seat_a[i]), limited=limited)
     return tally
