@@ -22,19 +22,22 @@ use pyo3::types::PyBool;
 create_exception!(_core, IllegalActionError, PyValueError, "An action the decision does not offer.");
 create_exception!(_core, GameOverError, PyRuntimeError, "A call that needs a decision on a game that has ended.");
 
-/// A Python integer, `ValueError` when it is too large for any argument here, `TypeError` for a
-/// `bool` (which Python counts as an integer) and for anything else that is not an integer.
-fn int(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<i128> {
+/// A Python integer, or `None` when it does not fit in an `i128`. `TypeError` for a `bool` (which
+/// Python counts as an integer) and for anything else that is not an integer.
+fn big_int(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<Option<i128>> {
     if obj.is_instance_of::<PyBool>() {
         return Err(PyTypeError::new_err(format!("{what} must be an integer, not a bool")));
     }
-    obj.extract::<i128>().map_err(|e| {
-        if e.is_instance_of::<PyOverflowError>(obj.py()) {
-            PyValueError::new_err(format!("{what} is out of range"))
-        } else {
-            e
-        }
-    })
+    match obj.extract::<i128>() {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.is_instance_of::<PyOverflowError>(obj.py()) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A Python integer, `ValueError` when it is too large for any argument here.
+fn int(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<i128> {
+    big_int(obj, what)?.ok_or_else(|| PyValueError::new_err(format!("{what} is out of range")))
 }
 
 /// An integer argument in `lo..=hi`; `ValueError` outside, `TypeError` for a non-integer.
@@ -69,13 +72,17 @@ fn viewer_arg(obj: &Bound<'_, PyAny>) -> PyResult<Player> {
     }
 }
 
-/// An action index; `IllegalActionError` for an integer outside the action space.
+/// An action index; `IllegalActionError` for an integer outside the action space, however large.
 fn action_arg(obj: &Bound<'_, PyAny>) -> PyResult<u16> {
-    let v = int(obj, "action")?;
-    u16::try_from(v)
-        .ok()
-        .filter(|&a| (a as usize) < Choice::SPACE)
-        .ok_or_else(|| IllegalActionError::new_err(format!("action {v} is outside 0..{}", Choice::SPACE)))
+    let outside =
+        |v: &dyn std::fmt::Display| IllegalActionError::new_err(format!("action {v} is outside 0..{}", Choice::SPACE));
+    match big_int(obj, "action")? {
+        None => {
+            let text = obj.str().map_or_else(|_| "(too many digits to print)".to_string(), |s| s.to_string());
+            Err(outside(&text))
+        }
+        Some(v) => u16::try_from(v).ok().filter(|&a| (a as usize) < Choice::SPACE).ok_or_else(|| outside(&v)),
+    }
 }
 
 fn game_arg(obj: &Bound<'_, PyAny>) -> PyResult<u64> {

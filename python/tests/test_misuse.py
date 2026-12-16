@@ -184,9 +184,11 @@ def test_the_true_state_handle_has_a_debug_name_only():
 def test_out_of_range_integers_raise_the_batch_calls_exceptions():
     g = dm.Game(KINGDOM, SEED)
     before = g.debug_true_state()
-    for action in (-1, dm.ACTIONS, 65536, 2**70):
+    for action in (-1, dm.ACTIONS, 65536, 2**70, 2**127, -(2**127) - 1, 2**200, -(2**200)):
         with pytest.raises(dm.IllegalActionError, match=rf"^action {action} is outside 0\.\.792"):
             g.step(action)
+    with pytest.raises(dm.IllegalActionError, match=r"^action .* is outside 0\.\.792"):
+        g.step(10**5000)
     for viewer in (-1, 2, 256, 2**70):
         with pytest.raises(ValueError, match=r"^viewer "):
             g.observe(viewer)
