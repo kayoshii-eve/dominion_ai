@@ -115,15 +115,36 @@ mod tests {
         assert_eq!((g.seen(P1, Loc::Hand(P0), id::SILVER), g.seen(P1, Loc::Hand(P0), id::GOLD)), (0, 0));
     }
 
-    /// Dominion2nd p.12: when the draw needs a shuffle, the cards just discarded are shuffled in.
+    /// Dominion2nd p.12, p.8: when the draw needs a shuffle, the cards just discarded are
+    /// shuffled in with the rest of the discard pile. The deck is empty and a Gold waits in the
+    /// discard pile: Copper and Estate go there first, the three are shuffled, two are drawn and
+    /// one stays in the deck.
     #[test]
     fn cellar_shuffles_in_the_cards_it_discarded_when_the_deck_runs_short() {
-        let mut g = cellar_in_hand(&[id::CELLAR, id::COPPER, id::ESTATE, id::ESTATE], &[], &[]);
+        let mut g = cellar_in_hand(&[id::CELLAR, id::COPPER, id::ESTATE, id::SILVER], &[], &[id::GOLD]);
         g.play(id::CELLAR);
         g.step(card(id::COPPER));
         g.step(card(id::ESTATE));
-        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.count(Loc::Hand(P0), id::ESTATE)), (1, 2));
-        assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (0, 0));
+        assert!(g.past_actions(), "no card above Estate is left: the set completed");
+        assert_eq!([Loc::Hand(P0), Loc::Deck(P0), Loc::Discard(P0)].map(|at| g.size(at)), [3, 1, 0]);
+        assert_eq!(g.count(Loc::Hand(P0), id::SILVER), 1, "the card kept");
+        for c in [id::COPPER, id::ESTATE, id::GOLD] {
+            assert_eq!(g.count(Loc::Hand(P0), c) + g.count(Loc::Deck(P0), c), 1, "{} shuffled in", c.name());
+        }
+    }
+
+    /// Dominion2nd p.12, p.8: a card already in the deck is drawn before the discarded cards,
+    /// which are shuffled under it only when the deck runs out.
+    #[test]
+    fn cellar_draws_the_card_left_in_the_deck_before_the_cards_it_discarded() {
+        let mut g = cellar_in_hand(&[id::CELLAR, id::COPPER, id::ESTATE], &[id::GOLD], &[]);
+        g.play(id::CELLAR);
+        g.step(card(id::COPPER));
+        g.step(card(id::ESTATE));
+        assert_eq!([Loc::Hand(P0), Loc::Deck(P0), Loc::Discard(P0)].map(|at| g.size(at)), [2, 1, 0]);
+        assert_eq!(g.count(Loc::Hand(P0), id::GOLD), 1, "the old deck card first");
+        let discarded = [id::COPPER, id::ESTATE].map(|c| (g.count(Loc::Hand(P0), c), g.count(Loc::Deck(P0), c)));
+        assert!(discarded == [(1, 0), (0, 1)] || discarded == [(0, 1), (1, 0)], "{discarded:?}");
     }
 
     /// An empty hand after playing it: the pick has Stop only, which the engine takes, and

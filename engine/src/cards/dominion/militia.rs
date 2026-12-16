@@ -114,6 +114,19 @@ mod tests {
         assert_eq!(ends.len(), 7);
     }
 
+    /// Dominion2nd p.13: a hand of exactly four loses one card, which the victim picks; no Stop
+    /// before it.
+    #[test]
+    fn militia_cuts_a_hand_of_four_to_three() {
+        let mut g = militia_played(&[id::COPPER, id::COPPER, id::SILVER, id::ESTATE]);
+        assert_eq!(g.asks(), Some((P1, Asker::Card(id::MILITIA), 1)));
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver"), Some("Estate")]);
+        g.refused(Choice::Stop);
+        g.step(card(id::ESTATE));
+        assert_eq!((g.size(Loc::Hand(P1)), g.count(Loc::Discard(P1), id::ESTATE)), (3, 1));
+        assert!(g.past_actions());
+    }
+
     /// Dominion2nd p.13: three or fewer cards, nothing to discard and no decision; an empty hand
     /// the same.
     #[test]
