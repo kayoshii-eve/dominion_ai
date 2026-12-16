@@ -450,12 +450,13 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
 mod tests {
     use super::*;
 
-    /// A short run of each agent, every step checked: no panic, no broken census or invariant,
-    /// and the stack within its bound. `cargo test -- --nocapture selfcheck` prints the reports.
+    /// A short run of each agent in a debug build, every step checked: no panic, no broken
+    /// census or invariant, and the stack within its bound. The CI check runs the release
+    /// example over thousands of games. `cargo test -- --nocapture selfcheck` prints the reports.
     #[test]
     fn selfcheck_runs_clean_for_both_agents() {
         for agent in [Agent::Uniform, Agent::Greedy] {
-            let r = run(&Config { games: 200, seed: 7, agent, turn_cap: 400 });
+            let r = run(&Config { games: 50, seed: 7, agent, turn_cap: 400 });
             println!("{r}");
             assert_eq!(r.failures(), 0, "{r}");
             assert!(r.maxima.stack <= r.maxima.stack_bound, "{r}");
@@ -465,7 +466,7 @@ mod tests {
 
     #[test]
     fn replays_end_equal_and_copies_are_independent() {
-        let r = replay_check(&Config { games: 100, seed: 11, agent: Agent::Uniform, turn_cap: 400 });
+        let r = replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400 });
         println!("{r}");
         assert_eq!((r.replays_equal, r.copies_independent), (r.games, r.games), "{r}");
     }
