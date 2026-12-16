@@ -1,0 +1,788 @@
+# Stable card numbers: the engine's CardId and the policy's action index.
+# Append only. A new card gets the next number at the end. Never renumber or delete a line;
+# mark a card that left data/cards with a third column: retired.
+# The frozen line pins the first N lines; tools/cards/validate.py --freeze moves it to the end.
+# frozen 783 70d8da0f36f32d5340fdd6514981ffa5ccaca044bd19f00e64e2e28c4b063f3c
+0	Artisan
+1	Bandit
+2	Bureaucrat
+3	Cellar
+4	Chapel
+5	Copper
+6	Council Room
+7	Curse
+8	Duchy
+9	Estate
+10	Festival
+11	Gardens
+12	Gold
+13	Harbinger
+14	Laboratory
+15	Library
+16	Market
+17	Merchant
+18	Militia
+19	Mine
+20	Moat
+21	Moneylender
+22	Poacher
+23	Province
+24	Remodel
+25	Sentry
+26	Silver
+27	Smithy
+28	Throne Room
+29	Vassal
+30	Village
+31	Witch
+32	Workshop
+33	Baron
+34	Bridge
+35	Conspirator
+36	Courtier
+37	Courtyard
+38	Diplomat
+39	Duke
+40	Harem
+41	Ironworks
+42	Lurker
+43	Masquerade
+44	Mill
+45	Mining Village
+46	Minion
+47	Nobles
+48	Patrol
+49	Pawn
+50	Replace
+51	Secret Passage
+52	Shanty Town
+53	Steward
+54	Swindler
+55	Torturer
+56	Trading Post
+57	Upgrade
+58	Wishing Well
+59	Astrolabe
+60	Bazaar
+61	Blockade
+62	Caravan
+63	Corsair
+64	Cutpurse
+65	Fishing Village
+66	Haven
+67	Island
+68	Lighthouse
+69	Lookout
+70	Merchant Ship
+71	Monkey
+72	Native Village
+73	Outpost
+74	Pirate
+75	Sailor
+76	Salvager
+77	Sea Chart
+78	Sea Witch
+79	Smugglers
+80	Tactician
+81	Tide Pools
+82	Treasure Map
+83	Treasury
+84	Warehouse
+85	Wharf
+86	Alchemist
+87	Apothecary
+88	Apprentice
+89	Familiar
+90	Golem
+91	Herbalist
+92	Philosopher's Stone
+93	Possession
+94	Potion
+95	Scrying Pool
+96	Transmute
+97	University
+98	Vineyard
+99	Anvil
+100	Bank
+101	Bishop
+102	Charlatan
+103	City
+104	Clerk
+105	Collection
+106	Colony
+107	Crystal Ball
+108	Expand
+109	Forge
+110	Grand Market
+111	Hoard
+112	Investment
+113	King's Court
+114	Magnate
+115	Mint
+116	Monument
+117	Peddler
+118	Platinum
+119	Quarry
+120	Rabble
+121	Tiara
+122	Vault
+123	War Chest
+124	Watchtower
+125	Worker's Village
+126	Carnival
+127	Coronet
+128	Courser
+129	Demesne
+130	Fairgrounds
+131	Farmhands
+132	Ferryman
+133	Hamlet
+134	Horn of Plenty
+135	Housecarl
+136	Huge Turnip
+137	Hunting Party
+138	Jester
+139	Joust
+140	Menagerie
+141	Remake
+142	Renown
+143	Shop
+144	Young Witch
+145	Berserker
+146	Border Village
+147	Cartographer
+148	Cauldron
+149	Crossroads
+150	Develop
+151	Farmland
+152	Fool's Gold
+153	Guard Dog
+154	Haggler
+155	Highway
+156	Inn
+157	Jack of All Trades
+158	Margrave
+159	Nomads
+160	Oasis
+161	Scheme
+162	Souk
+163	Spice Merchant
+164	Stables
+165	Trader
+166	Trail
+167	Tunnel
+168	Weaver
+169	Wheelwright
+170	Witch's Hut
+171	Abandoned Mine
+172	Altar
+173	Armory
+174	Band of Misfits
+175	Bandit Camp
+176	Beggar
+177	Catacombs
+178	Count
+179	Counterfeit
+180	Cultist
+181	Dame Anna
+182	Dame Josephine
+183	Dame Molly
+184	Dame Natalie
+185	Dame Sylvia
+186	Death Cart
+187	Feodum
+188	Forager
+189	Fortress
+190	Graverobber
+191	Hermit
+192	Hovel
+193	Hunting Grounds
+194	Ironmonger
+195	Junk Dealer
+196	Madman
+197	Marauder
+198	Market Square
+199	Mercenary
+200	Mystic
+201	Necropolis
+202	Overgrown Estate
+203	Pillage
+204	Poor House
+205	Procession
+206	Rats
+207	Rebuild
+208	Rogue
+209	Ruined Library
+210	Ruined Market
+211	Ruined Village
+212	Sage
+213	Scavenger
+214	Sir Bailey
+215	Sir Destry
+216	Sir Martin
+217	Sir Michael
+218	Sir Vander
+219	Spoils
+220	Squire
+221	Storeroom
+222	Survivors
+223	Urchin
+224	Vagrant
+225	Wandering Minstrel
+226	Advisor
+227	Baker
+228	Butcher
+229	Candlestick Maker
+230	Farrier
+231	Footpad
+232	Herald
+233	Infirmary
+234	Journeyman
+235	Merchant Guild
+236	Plaza
+237	Soothsayer
+238	Stonemason
+239	Alms
+240	Amulet
+241	Artificer
+242	Ball
+243	Bonfire
+244	Borrow
+245	Bridge Troll
+246	Caravan Guard
+247	Champion
+248	Coin of the Realm
+249	Disciple
+250	Distant Lands
+251	Dungeon
+252	Duplicate
+253	Expedition
+254	Ferry
+255	Fugitive
+256	Gear
+257	Giant
+258	Guide
+259	Haunted Woods
+260	Hero
+261	Hireling
+262	Inheritance
+263	Lost Arts
+264	Lost City
+265	Magpie
+266	Messenger
+267	Miser
+268	Mission
+269	Page
+270	Pathfinding
+271	Peasant
+272	Pilgrimage
+273	Plan
+274	Port
+275	Quest
+276	Raid
+277	Ranger
+278	Ratcatcher
+279	Raze
+280	Relic
+281	Royal Carriage
+282	Save
+283	Scouting Party
+284	Seaway
+285	Soldier
+286	Storyteller
+287	Swamp Hag
+288	Teacher
+289	Trade
+290	Training
+291	Transmogrify
+292	Travelling Fair
+293	Treasure Hunter
+294	Treasure Trove
+295	Warrior
+296	Wine Merchant
+297	Advance
+298	Annex
+299	Aqueduct
+300	Archive
+301	Arena
+302	Bandit Fort
+303	Banquet
+304	Basilica
+305	Baths
+306	Battlefield
+307	Bustling Village
+308	Capital
+309	Catapult
+310	Chariot Race
+311	Charm
+312	City Quarter
+313	Colonnade
+314	Conquest
+315	Crown
+316	Crumbling Castle
+317	Defiled Shrine
+318	Delve
+319	Dominate
+320	Donate
+321	Emporium
+322	Encampment
+323	Enchantress
+324	Engineer
+325	Farmers' Market
+326	Fortune
+327	Forum
+328	Fountain
+329	Gladiator
+330	Grand Castle
+331	Groundskeeper
+332	Haunted Castle
+333	Humble Castle
+334	Keep
+335	King's Castle
+336	Labyrinth
+337	Legionary
+338	Mountain Pass
+339	Museum
+340	Obelisk
+341	Opulent Castle
+342	Orchard
+343	Overlord
+344	Palace
+345	Patrician
+346	Plunder
+347	Ritual
+348	Rocks
+349	Royal Blacksmith
+350	Sacrifice
+351	Salt the Earth
+352	Settlers
+353	Small Castle
+354	Sprawling Castle
+355	Tax
+356	Temple
+357	Tomb
+358	Tower
+359	Triumph
+360	Triumphal Arch
+361	Villa
+362	Wall
+363	Wedding
+364	Wild Hunt
+365	Windfall
+366	Wolf Den
+367	Bad Omens
+368	Bard
+369	Bat
+370	Blessed Village
+371	Cemetery
+372	Changeling
+373	Cobbler
+374	Conclave
+375	Crypt
+376	Cursed Gold
+377	Cursed Village
+378	Delusion
+379	Den of Sin
+380	Devil's Workshop
+381	Druid
+382	Envious / Deluded
+383	Envy
+384	Exorcist
+385	Faithful Hound
+386	Famine
+387	Fear
+388	Fool
+389	Ghost
+390	Ghost Town
+391	Goat
+392	Greed
+393	Guardian
+394	Haunted Mirror
+395	Haunting
+396	Idol
+397	Imp
+398	Leprechaun
+399	Locusts
+400	Lost in the Woods
+401	Lucky Coin
+402	Magic Lamp
+403	Miserable / Twice Miserable
+404	Misery
+405	Monastery
+406	Necromancer
+407	Night Watchman
+408	Pasture
+409	Pixie
+410	Plague
+411	Pooka
+412	Pouch
+413	Poverty
+414	Raider
+415	Sacred Grove
+416	Secret Cave
+417	Shepherd
+418	Skulk
+419	The Earth's Gift
+420	The Field's Gift
+421	The Flame's Gift
+422	The Forest's Gift
+423	The Moon's Gift
+424	The Mountain's Gift
+425	The River's Gift
+426	The Sea's Gift
+427	The Sky's Gift
+428	The Sun's Gift
+429	The Swamp's Gift
+430	The Wind's Gift
+431	Tormentor
+432	Tracker
+433	Tragic Hero
+434	Vampire
+435	War
+436	Werewolf
+437	Will-o'-Wisp
+438	Wish
+439	Zombie Apprentice
+440	Zombie Mason
+441	Zombie Spy
+442	Academy
+443	Acting Troupe
+444	Barracks
+445	Border Guard
+446	Canal
+447	Capitalism
+448	Cargo Ship
+449	Cathedral
+450	Citadel
+451	City Gate
+452	Crop Rotation
+453	Ducat
+454	Experiment
+455	Exploration
+456	Fair
+457	Flag
+458	Flag Bearer
+459	Fleet
+460	Guildhall
+461	Hideout
+462	Horn
+463	Improve
+464	Innovation
+465	Inventor
+466	Key
+467	Lackeys
+468	Lantern
+469	Mountain Village
+470	Old Witch
+471	Pageant
+472	Patron
+473	Piazza
+474	Priest
+475	Recruiter
+476	Research
+477	Road Network
+478	Scepter
+479	Scholar
+480	Sculptor
+481	Seer
+482	Sewers
+483	Silk Merchant
+484	Silos
+485	Sinister Plot
+486	Spices
+487	Star Chart
+488	Swashbuckler
+489	Treasure Chest
+490	Treasurer
+491	Villain
+492	Alliance
+493	Animal Fair
+494	Banish
+495	Bargain
+496	Barge
+497	Black Cat
+498	Bounty Hunter
+499	Camel Train
+500	Cardinal
+501	Cavalry
+502	Commerce
+503	Coven
+504	Delay
+505	Demand
+506	Desperation
+507	Destrier
+508	Displace
+509	Enclave
+510	Enhance
+511	Falconer
+512	Fisherman
+513	Gamble
+514	Gatekeeper
+515	Goatherd
+516	Groom
+517	Horse
+518	Hostelry
+519	Hunting Lodge
+520	Invest
+521	Kiln
+522	Livery
+523	March
+524	Mastermind
+525	Paddock
+526	Populate
+527	Pursue
+528	Reap
+529	Ride
+530	Sanctuary
+531	Scrap
+532	Seize the Day
+533	Sheepdog
+534	Sleigh
+535	Snowy Village
+536	Stampede
+537	Stockpile
+538	Supplies
+539	Toil
+540	Transport
+541	Village Green
+542	Way of the Butterfly
+543	Way of the Camel
+544	Way of the Chameleon
+545	Way of the Frog
+546	Way of the Goat
+547	Way of the Horse
+548	Way of the Mole
+549	Way of the Monkey
+550	Way of the Mouse
+551	Way of the Mule
+552	Way of the Otter
+553	Way of the Owl
+554	Way of the Ox
+555	Way of the Pig
+556	Way of the Rat
+557	Way of the Seal
+558	Way of the Sheep
+559	Way of the Squirrel
+560	Way of the Turtle
+561	Way of the Worm
+562	Wayfarer
+563	Acolyte
+564	Archer
+565	Architects' Guild
+566	Band of Nomads
+567	Barbarian
+568	Battle Plan
+569	Bauble
+570	Blacksmith
+571	Broker
+572	Capital City
+573	Carpenter
+574	Cave Dwellers
+575	Circle of Witches
+576	City-state
+577	Coastal Haven
+578	Conjurer
+579	Contract
+580	Courier
+581	Crafters' Guild
+582	Desert Guides
+583	Distant Shore
+584	Elder
+585	Emissary
+586	Family of Inventors
+587	Fellowship of Scribes
+588	Forest Dwellers
+589	Galleria
+590	Gang of Pickpockets
+591	Garrison
+592	Guildmaster
+593	Herb Gatherer
+594	Highwayman
+595	Hill Fort
+596	Hunter
+597	Importer
+598	Innkeeper
+599	Island Folk
+600	League of Bankers
+601	League of Shopkeepers
+602	Lich
+603	Market Towns
+604	Marquis
+605	Merchant Camp
+606	Miller
+607	Modify
+608	Mountain Folk
+609	Old Map
+610	Order of Astrologers
+611	Order of Masons
+612	Peaceful Cult
+613	Plateau Shepherds
+614	Royal Galley
+615	Sentinel
+616	Sibyl
+617	Skirmisher
+618	Sorcerer
+619	Sorceress
+620	Specialist
+621	Stronghold
+622	Student
+623	Sunken Treasure
+624	Swap
+625	Sycophant
+626	Tent
+627	Territory
+628	Town
+629	Town Crier
+630	Trappers' Lodge
+631	Underling
+632	Voyage
+633	Warlord
+634	Woodworkers' Guild
+635	Abundance
+636	Amphora
+637	Avoid
+638	Buried Treasure
+639	Bury
+640	Cabin Boy
+641	Cage
+642	Cheap
+643	Crew
+644	Crucible
+645	Cursed
+646	Cutthroat
+647	Deliver
+648	Doubloons
+649	Endless Chalice
+650	Enlarge
+651	Fated
+652	Fawning
+653	Figurehead
+654	Figurine
+655	First Mate
+656	Flagship
+657	Foray
+658	Fortune Hunter
+659	Friendly
+660	Frigate
+661	Gondola
+662	Grotto
+663	Hammer
+664	Harbor Village
+665	Hasty
+666	Inherited
+667	Insignia
+668	Inspiring
+669	Invasion
+670	Jewelled Egg
+671	Jewels
+672	Journey
+673	King's Cache
+674	Landing Party
+675	Launch
+676	Longship
+677	Looting
+678	Maelstrom
+679	Mapmaker
+680	Maroon
+681	Mining Road
+682	Mirror
+683	Nearby
+684	Orb
+685	Patient
+686	Pendant
+687	Peril
+688	Pickaxe
+689	Pilgrim
+690	Pious
+691	Prepare
+692	Prize Goat
+693	Prosper
+694	Puzzle Box
+695	Quartermaster
+696	Reckless
+697	Rich
+698	Rope
+699	Rush
+700	Sack of Loot
+701	Scrounge
+702	Search
+703	Secluded Shrine
+704	Sextant
+705	Shaman
+706	Shield
+707	Shy
+708	Silver Mine
+709	Siren
+710	Spell Scroll
+711	Staff
+712	Stowaway
+713	Swamp Shacks
+714	Sword
+715	Taskmaster
+716	Tireless
+717	Tools
+718	Trickster
+719	Wealthy Village
+720	Alley
+721	Amass
+722	Approaching Army
+723	Aristocrat
+724	Artist
+725	Asceticism
+726	Biding Time
+727	Bureaucracy
+728	Change
+729	Continue
+730	Craftsman
+731	Credit
+732	Daimyo
+733	Divine Wind
+734	Enlightenment
+735	Fishmonger
+736	Flourishing Trade
+737	Foresight
+738	Gather
+739	Gold Mine
+740	Good Harvest
+741	Great Leader
+742	Growth
+743	Harsh Winter
+744	Imperial Envoy
+745	Kind Emperor
+746	Kintsugi
+747	Kitsune
+748	Litter
+749	Mountain Shrine
+750	Ninja
+751	Panic
+752	Poet
+753	Practice
+754	Progress
+755	Rapid Expansion
+756	Receive Tribute
+757	Rice
+758	Rice Broker
+759	River Shrine
+760	Riverboat
+761	Ronin
+762	Root Cellar
+763	Rustic Village
+764	Samurai
+765	Sea Trade
+766	Sickness
+767	Snake Witch
+768	Tanuki
+769	Tea House
+770	Avanto
+771	Black Market
+772	Captain
+773	Church
+774	Dismantle
+775	Envoy
+776	Governor
+777	Marchland
+778	Prince
+779	Sauna
+780	Stash
+781	Summon
+782	Walled Village

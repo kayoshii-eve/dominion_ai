@@ -13,6 +13,7 @@ mistakes in the importer.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 import tomllib
@@ -46,7 +47,13 @@ COST_KEYS = {"coins", "potion", "debt", "suffix"}
 PILE_KEYS = {"group", "group_top", "randomizer", "count"}
 SOURCE_KEYS = {"origin", "sha", "card_tag", "cardset_tags", "header", "en_us_name_found"}
 ORIGINS = {"dominiontabs", "supplement"}
-GENERATED_FILES = {"SUMMARY.md", "EXCLUDED.md", "README.md"}
+IDS_FILE = "ids.txt"
+ROOT_FILES = {"SUMMARY.md", "EXCLUDED.md", "README.md", IDS_FILE}
+EXPANSION_ORDER = [
+    "dominion", "intrigue", "seaside", "alchemy", "prosperity", "cornucopia", "hinterlands",
+    "dark-ages", "guilds", "adventures", "empires", "nocturne", "renaissance", "menagerie",
+    "allies", "plunder", "rising-sun", "promo",
+]
 MAX_PROSE = 120
 
 
@@ -177,7 +184,7 @@ def validate(root: Path) -> list[str]:
     for entry in sorted(root.iterdir()):
         rel = entry.name
         if entry.is_file():
-            if rel not in GENERATED_FILES:
+            if rel not in ROOT_FILES:
                 problems.append(f"{rel}: unexpected file in the card root")
             continue
         for path in sorted(entry.iterdir()):
@@ -204,13 +211,97 @@ def validate(root: Path) -> list[str]:
         problems.append(f"{root}: no card files found")
     if len(shas) > 1:
         problems.append(f"{root}: cards cite more than one dominiontabs commit: {sorted(shas)}")
+    if count:
+        problems += check_ids(root / IDS_FILE, set(ids))
+    return problems
+
+
+def ids_digest(lines: list[str]) -> str:
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def render_ids(card_ids: list[str]) -> str:
+    """A fresh index numbering `card_ids` in the given order, frozen over every line."""
+    lines = [f"{n}\t{card_id}" for n, card_id in enumerate(card_ids)]
+    return freeze(IDS_HEADER + "\n".join(lines) + "\n")
+
+
+IDS_HEADER = (
+    "# Stable card numbers: the engine's CardId and the policy's action index.\n"
+    "# Append only. A new card gets the next number at the end. Never renumber or delete a line;\n"
+    "# mark a card that left data/cards with a third column: retired.\n"
+    "# The frozen line pins the first N lines; tools/cards/validate.py --freeze moves it to the end.\n"
+)
+
+
+def freeze(text: str) -> str:
+    kept = [line for line in text.splitlines() if not line.startswith("# frozen ")]
+    data = [line for line in kept if line and not line.startswith("#")]
+    head = [line for line in kept if line.startswith("#")]
+    body = [line for line in kept if line and not line.startswith("#")]
+    return "\n".join(head + [f"# frozen {len(data)} {ids_digest(data)}"] + body) + "\n"
+
+
+def check_ids(path: Path, card_ids: set[str]) -> list[str]:
+    label = IDS_FILE
+    if not path.is_file():
+        return [f"{label}: missing; every card needs a stable number (docs/adr/0010)"]
+    problems: list[str] = []
+    frozen: list[tuple[int, str]] = []
+    data: list[str] = []
+    active: dict[str, int] = {}
+    seen: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("# frozen "):
+            parts = line.split()
+            if len(parts) != 4 or not parts[2].isdigit():
+                problems.append(f"{label}: malformed frozen line {line!r}")
+            else:
+                frozen.append((int(parts[2]), parts[3]))
+            continue
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        number = len(data)
+        data.append(line)
+        if len(fields) not in (2, 3) or (len(fields) == 3 and fields[2] != "retired"):
+            problems.append(f"{label}: line for number {number} must be '<number>\\t<id>' or end in '\\tretired'")
+            continue
+        if fields[0] != str(number):
+            problems.append(f"{label}: expected number {number}, found {fields[0]!r}; numbers are append-only")
+        card_id = fields[1]
+        if card_id in seen:
+            problems.append(f"{label}: {card_id!r} has two numbers")
+        seen.add(card_id)
+        if len(fields) == 3:
+            if card_id in card_ids:
+                problems.append(f"{label}: {card_id!r} is retired but still has a card file")
+        else:
+            active[card_id] = number
+    if len(frozen) != 1:
+        problems.append(f"{label}: needs exactly one '# frozen <count> <sha256>' line")
+    else:
+        count, digest = frozen[0]
+        if count > len(data) or ids_digest(data[:count]) != digest:
+            problems.append(
+                f"{label}: the first {count} numbered lines changed; numbers are append-only, "
+                "so a new card goes at the end and a removed card is marked retired"
+            )
+    for card_id in sorted(card_ids - active.keys() - (seen - active.keys())):
+        problems.append(f"{label}: {card_id!r} has no number; append it at the end")
+    for card_id in sorted(active.keys() - card_ids):
+        problems.append(f"{label}: {card_id!r} has no card file; mark it retired instead of deleting the line")
     return problems
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO_ROOT / "data" / "cards")
+    parser.add_argument("--freeze", action="store_true", help=f"move the frozen line of {IDS_FILE} to cover every line")
     args = parser.parse_args(argv)
+    if args.freeze:
+        path = args.root / IDS_FILE
+        path.write_text(freeze(path.read_text(encoding="utf-8")), encoding="utf-8")
     problems = validate(args.root)
     for line in problems:
         print(line)

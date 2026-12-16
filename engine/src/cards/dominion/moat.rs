@@ -1,0 +1,29 @@
+use crate::card::prelude::*;
+
+pub(crate) struct Moat;
+
+impl Behavior for Moat {
+    const ID: CardId = id::MOAT;
+    const PLAY: Option<PlayFn> = Some(play);
+    const TRIGGERS: &'static [Trigger] = &[Trigger {
+        when: When::AttackPlayed,
+        live: Live::Hand,
+        optional: true,
+        fire: react,
+    }];
+}
+
+fn play(h: Hook<'_>, me: Me) {
+    h.plan().draw(me.owner, 2);
+}
+
+/// Revealed when another player plays an Attack, before the Attack does anything.
+fn react(h: Hook<'_>, f: Fired) {
+    let mut p = h.plan();
+    p.reveal(f.player, f.source);
+    if let Some(attack) = f.about {
+        p.unaffected(f.player, attack);
+    }
+}
+
+frames!(Moat => enum Frame {});

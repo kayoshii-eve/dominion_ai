@@ -1,0 +1,16 @@
+[package]
+name = "dominion-engine"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Dominion rules engine (docs/design/engine-architecture.md). Bodies are todo!() until the kernel unit."
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[build-dependencies]
+toml = "1"
+
+# Standalone: not a member of any other workspace in the repository.
+[workspace]

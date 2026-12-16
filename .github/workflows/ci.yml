@@ -25,4 +25,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            prototypes/rust
+            engine
       - run: ci/run.sh

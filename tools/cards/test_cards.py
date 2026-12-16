@@ -189,6 +189,8 @@ class ValidatorTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         imp.write_tree(self.root, imp.render_tree(build()))
+        card_ids = sorted(tomllib.loads(path.read_text(encoding="utf-8"))["id"] for path in self.root.glob("*/*.toml"))
+        (self.root / validate.IDS_FILE).write_text(validate.render_ids(card_ids), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -248,6 +250,52 @@ class ValidatorTest(unittest.TestCase):
     def test_stray_file_in_card_root(self):
         (self.root / "notes.txt").write_text("x", encoding="utf-8")
         self.assertTrue(any("unexpected file" in p for p in self.problems()))
+
+    def ids_lines(self):
+        return (self.root / validate.IDS_FILE).read_text(encoding="utf-8").splitlines()
+
+    def write_ids(self, lines):
+        (self.root / validate.IDS_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_missing_index_is_rejected(self):
+        (self.root / validate.IDS_FILE).unlink()
+        self.assertTrue(any("ids.txt: missing" in p for p in self.problems()))
+
+    def test_new_card_needs_a_number_and_appending_keeps_the_index_valid(self):
+        text = (self.root / "dominion" / "smithy.toml").read_text(encoding="utf-8")
+        (self.root / "dominion" / "forge.toml").write_text(text.replace('"Smithy"', '"Forge"'), encoding="utf-8")
+        self.assertTrue(any("'Forge' has no number" in p for p in self.problems()))
+        lines = self.ids_lines()
+        count = sum(1 for line in lines if line and not line.startswith("#"))
+        self.write_ids(lines + [f"{count}\tForge"])
+        self.assertEqual(self.problems(), [])
+
+    def test_renumbering_is_rejected(self):
+        lines = self.ids_lines()
+        first = next(i for i, line in enumerate(lines) if line.startswith("0\t"))
+        a, b = lines[first].split("\t")[1], lines[first + 1].split("\t")[1]
+        lines[first], lines[first + 1] = f"0\t{b}", f"1\t{a}"
+        self.write_ids(lines)
+        self.assertTrue(any("append-only" in p for p in self.problems()))
+
+    def test_insertion_in_the_middle_is_rejected_even_when_refrozen_numbers_are_kept_contiguous(self):
+        lines = self.ids_lines()
+        first = next(i for i, line in enumerate(lines) if line.startswith("0\t"))
+        body = [line.split("\t")[1] for line in lines[first:]]
+        body.insert(1, "Forge")
+        text = (self.root / "dominion" / "smithy.toml").read_text(encoding="utf-8")
+        (self.root / "dominion" / "forge.toml").write_text(text.replace('"Smithy"', '"Forge"'), encoding="utf-8")
+        self.write_ids(lines[:first] + [f"{n}\t{card_id}" for n, card_id in enumerate(body)])
+        self.assertTrue(any("first" in p and "changed" in p for p in self.problems()))
+
+    def test_removed_card_must_be_retired_not_deleted(self):
+        (self.root / "dominion" / "smithy.toml").unlink()
+        self.assertTrue(any("'Smithy' has no card file" in p for p in self.problems()))
+        lines = [line + "\tretired" if line.endswith("\tSmithy") else line for line in self.ids_lines()]
+        self.write_ids(lines)
+        self.assertTrue(any("first" in p and "changed" in p for p in self.problems()))
+        (self.root / validate.IDS_FILE).write_text(validate.freeze("\n".join(lines) + "\n"), encoding="utf-8")
+        self.assertEqual(self.problems(), [])
 
     def test_main_exit_codes(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
