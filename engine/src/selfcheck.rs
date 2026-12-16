@@ -1103,6 +1103,11 @@ pub(crate) mod kit {
             o.discard_seen = o.discard_top.map_or(Default::default(), |t| crate::zones::Counts::default().with(t, 1));
         }
 
+        /// Test setup: the top `n` positions of `p`'s deck become known to both players.
+        pub(crate) fn show_top(&mut self, p: Player, n: u8) {
+            self.mv(p, Move::RevealInPlace(n));
+        }
+
         /// Test setup: `n` cards of `c` leave the Supply for the trash.
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);

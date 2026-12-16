@@ -922,7 +922,8 @@ impl Zones {
     /// changes says so of a Throne Room that played another card). Every host today is the
     /// Duration card itself. A later card that hosts the effect of a card played without
     /// entering play (Band of Misfits) must not bring in the card that played it, by the same
-    /// page: that unit marks such hosts on the pending entry and leaves `keeps` as it is.
+    /// page: that unit marks such hosts on the pending entry and leaves `keeps` as it is. A
+    /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
         let live = self.live_bits();
         let hosts = hosts.bits() & live;

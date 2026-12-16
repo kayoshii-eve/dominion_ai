@@ -204,7 +204,7 @@ mod tests {
         alike(P1, drawing(&["Sentry"], id::SENTRY), 1, playing(&[id::SENTRY]));
     }
 
-    /// Dominion2nd p.8, p.14: the order P0 puts the two kept cards back in is P0's alone. The
+    /// Dominion2nd p.8, p.14: the cards Sentry looks at and puts back stay P0's alone. The
     /// worlds swap the second looked-at card with one deep in P0's deck; P0 keeps both and puts
     /// the second on top, and P1 cannot tell the worlds apart through P1's next decision.
     #[test]
@@ -224,5 +224,23 @@ mod tests {
             _ => play(g),
         });
         assert!(asked.contains(&Asker::Card(id::SENTRY)), "{asked:?}");
+    }
+
+    /// Dominion2nd p.8, p.14: P1 had seen both cards Sentry looks at (shown by test setup).
+    /// Once P0 puts them back in the order it chooses, P1 no longer knows which position holds
+    /// which.
+    #[test]
+    fn the_other_player_loses_track_of_the_cards_sentry_puts_back_in_order() {
+        let mut g = Game::new(&["Sentry"]);
+        g.arrange(P0, &[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[], &[]);
+        g.show_top(P0, 3);
+        g.action_phase();
+        g.play(id::SENTRY);
+        assert_eq!((g.seen(P1, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::ESTATE)), (1, 1));
+        g.step(BACK);
+        g.step(BACK);
+        g.step(SECOND);
+        assert_eq!(g.s.known_top(P0, 0), g.s.slot_of(id::ESTATE));
+        assert_eq!((g.seen(P1, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::ESTATE)), (0, 0));
     }
 }
