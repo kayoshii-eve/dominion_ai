@@ -412,12 +412,16 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
     broken.map(|e| (Failure::Invariant, e))
 }
 
-/// The checks at the end of a game: the engine's points against a recount from the cards, and
-/// the pinned in-play records measured against their bound.
+/// The checks at the end of a game: the engine's points against a recount from the cards, the
+/// pinned in-play records measured against their bound, and no set pick of the game closed
+/// below its effective minimum (counted when the set closed, `Steps::closed_set`).
 fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
+    }
+    if measure.short_sets > 0 {
+        return Some((Failure::Invariant, format!("{} set picks closed below their minimum", measure.short_sets)));
     }
     (measure.pinned > pinned_bound)
         .then(|| (Failure::Invariant, format!("{} pinned records past the bound {pinned_bound}", measure.pinned)))
@@ -790,6 +794,17 @@ mod tests {
         failed(check_end(&s, &measure, pinned), Failure::Invariant, "pinned records past the bound");
     }
 
+    /// A set pick that closed below its effective minimum, as `Steps::closed_set` counts it,
+    /// fails the end check.
+    #[test]
+    fn the_end_check_reports_a_set_pick_closed_below_its_minimum() {
+        let (mut s, _, (_, _, pinned)) = fixture();
+        s.result = Some(score(&s));
+        assert_eq!(check_end(&s, &Measure::default(), pinned), None);
+        let measure = Measure { short_sets: 1, ..Measure::default() };
+        failed(check_end(&s, &measure, pinned), Failure::Invariant, "set picks closed below their minimum");
+    }
+
     fn census_fails_after_the_first_turn(s: &State, _: &Counts, _: Bounds) -> Found {
         (s.turn.number >= 2).then(|| (Failure::Census, "planted census failure".to_string()))
     }
@@ -979,8 +994,10 @@ pub(crate) mod kit {
             self.keep(&steps);
         }
 
+        /// Also fails the test when a set pick of the step closed below its effective minimum.
         fn keep(&mut self, steps: &Steps) {
             let m = steps.measured().unwrap_or_default();
+            assert_eq!(m.short_sets, 0, "a set pick closed below its effective minimum");
             let x = &mut self.max;
             (x.stack, x.pending, x.records) =
                 (x.stack.max(m.stack), x.pending.max(m.pending), x.records.max(m.records));

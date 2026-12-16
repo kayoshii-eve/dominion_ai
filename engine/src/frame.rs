@@ -51,7 +51,8 @@ pub(crate) struct Steps {
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
-/// records (`Zones::records`), and the longest deck.
+/// records (`Zones::records`), and the longest deck. And the set picks that closed below their
+/// effective minimum (`pick_legal`), which the self-check reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Measure {
     pub(crate) stack: usize,
@@ -59,6 +60,7 @@ pub(crate) struct Measure {
     pub(crate) records: usize,
     pub(crate) pinned: usize,
     pub(crate) deck: usize,
+    pub(crate) short_sets: usize,
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -123,6 +125,16 @@ impl Steps {
     /// Frames planned and not flushed yet.
     pub(in crate::kernel) fn planned(&self) -> usize {
         self.planned.len()
+    }
+
+    /// A set pick closed holding `size` cards. When measuring, counts it if `need`, its
+    /// effective minimum, is larger.
+    pub(crate) fn closed_set(&mut self, size: u16, need: impl FnOnce() -> u16) {
+        if let Some(m) = &mut self.measure {
+            if size < need() {
+                m.short_sets += 1;
+            }
+        }
     }
 
     pub(crate) fn push(&mut self, f: Frame) {
@@ -240,22 +252,41 @@ pub(crate) struct Asking {
     pub(crate) kind: DecisionKind,
 }
 
-/// Legal picks of a set in progress: kinds in the source not yet selected, from the highest
-/// selected kind up, that `allows`; plus Stop once `min` are picked.
+/// Legal picks of a set in progress (G3): one kind per decision, never below the last pick, so
+/// each set has one sequence. A set must reach its effective minimum, the smaller of `min` and
+/// the cards in the source that `allows` admits. Below `max`, a kind is offered only when the
+/// admitted cards not yet picked at or above it, itself included, can still bring the set to
+/// that minimum; Stop is offered once the set holds it. So no sequence closes a set below its
+/// effective minimum, and every set of admitted cards whose size lies between that minimum and
+/// `max` is reached by exactly one sequence.
 pub(crate) fn pick_legal<C, P: Selects<C>>(p: &P, s: &State, out: &mut Legal) {
     let spec = p.set(s);
     let selected = s.zones.selected(p.subject());
     let picked = selected.total();
-    if picked >= spec.min as u16 {
+    let floor = selected.iter().last().map_or(Slot::FIRST, |(k, _)| k);
+    let mut left = [0u16; crate::state::MAX_KINDS];
+    let (mut below, mut above) = (0u16, 0u16);
+    for k in s.kinds.slots().filter(|&k| p.allows(s, k)) {
+        let n = s.zones.count(spec.from, k).saturating_sub(selected.get(k)) as u16;
+        if k < floor {
+            below += n;
+        } else {
+            left[k.index()] = n;
+            above += n;
+        }
+    }
+    let need = (spec.min as u16).min(picked + below + above);
+    if picked >= need {
         out.push(Choice::Stop);
     }
     if picked < spec.max as u16 {
-        let floor = selected.iter().last().map_or(Slot::FIRST, |(k, _)| k);
-        s.zones.kinds_in(spec.from, floor, &mut |k| {
-            if p.allows(s, k) {
-                out.push(Choice::Card(s.id(k)));
+        for k in s.kinds.slots().filter(|&k| k >= floor && left[k.index()] > 0) {
+            if picked + above < need {
+                break;
             }
-        });
+            out.push(Choice::Card(s.id(k)));
+            above -= left[k.index()];
+        }
     }
 }
 
@@ -489,6 +520,148 @@ mod tests {
         steps.flush_planned(&mut stack);
         let popped: Vec<Frame> = core::iter::from_fn(|| stack.pop()).collect();
         assert_eq!(popped, (0..n).map(counter).collect::<Vec<_>>());
+    }
+
+    /// A measuring `Steps` counts a set that closed below its effective minimum and no other; a
+    /// plain one does not compute the minimum at all.
+    #[test]
+    fn a_set_closed_below_its_minimum_is_counted_when_measuring() {
+        let mut steps = Steps::measuring();
+        steps.closed_set(2, || 2);
+        steps.closed_set(3, || 2);
+        assert_eq!(steps.measured().map(|m| m.short_sets), Some(0));
+        steps.closed_set(1, || 2);
+        assert_eq!(steps.measured().map(|m| m.short_sets), Some(1));
+        Steps::new().closed_set(0, || unreachable!("not measuring"));
+    }
+}
+
+/// G3 as a property over random sets: the real `pick_legal` and `apply_pick` driven through a
+/// pause with a random source, minimum, maximum and `allows` filter. It is never planned, so it
+/// never becomes a `CardFrame`.
+#[cfg(test)]
+mod set_picks {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::card::{Hook, Selection, Spent};
+    use crate::cards::Cellar;
+    use crate::chance::Rng;
+    use crate::decision::SetSpec;
+    use crate::selfcheck::kit::{Game, P0};
+    use crate::zones::Loc;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    struct Spec {
+        from: Loc,
+        min: u8,
+        max: u8,
+        /// Bit `k` admits slot `k`.
+        allows: u64,
+    }
+
+    impl From<Spec> for CardFrame {
+        fn from(_: Spec) -> CardFrame {
+            unreachable!("the property drives the pick functions directly")
+        }
+    }
+
+    impl Selects<Cellar> for Spec {
+        fn subject(&self) -> Player {
+            P0
+        }
+
+        fn set(&self, s: &State) -> SetSpec {
+            SetSpec { from: self.from, min: self.min, max: self.max }
+        }
+
+        fn allows(&self, s: &State, card: Slot) -> bool {
+            self.allows >> card.index() & 1 == 1
+        }
+
+        fn take(self, h: Hook<'_, Cellar>, sel: Selection) -> Spent {
+            h.plan().discard_selected(sel)
+        }
+    }
+
+    /// The selection as counts per slot: the key of a set.
+    fn key(s: &State) -> Vec<u8> {
+        s.kinds.slots().map(|k| s.zones.selected(P0).get(k)).collect()
+    }
+
+    /// Walks every sequence the legal lists allow from `s`, counting the sequences that close
+    /// each set. At each decision Stop must be offered exactly when the set holds `need`.
+    fn walk(p: &Spec, s: State, need: u16, sets: &mut BTreeMap<Vec<u8>, u32>, decisions: &mut u64) {
+        let mut legal = Legal::EMPTY;
+        pick_legal::<Cellar, Spec>(p, &s, &mut legal);
+        let picked = s.zones.selected(P0).total();
+        if legal.is_empty() {
+            *sets.entry(key(&s)).or_default() += 1;
+            return;
+        }
+        *decisions += 1;
+        assert_eq!(legal.contains(Choice::Stop), picked >= need, "{p:?} picked {picked} need {need}");
+        for &c in legal.as_slice() {
+            let mut next = s;
+            if apply_pick::<Cellar, Spec>(p, &mut next, c).expect("an offered pick is accepted") {
+                *sets.entry(key(&next)).or_default() += 1;
+            } else {
+                walk(p, next, need, sets, decisions);
+            }
+        }
+    }
+
+    /// Every multiset of the admitted cards in the source whose size lies in `need..=max`.
+    fn expected(source: &[u8], p: &Spec, need: u16) -> Vec<Vec<u8>> {
+        let mut all = vec![Vec::new()];
+        for (k, &n) in source.iter().enumerate() {
+            let top = if p.allows >> k & 1 == 1 { n } else { 0 };
+            all =
+                all.into_iter().flat_map(|v: Vec<u8>| (0..=top).map(move |i| [v.as_slice(), &[i]].concat())).collect();
+        }
+        let size = |v: &Vec<u8>| v.iter().map(|&n| n as u16).sum::<u16>();
+        all.into_iter().filter(|v| (need..=p.max as u16).contains(&size(v))).collect()
+    }
+
+    /// The sets reachable through the legal lists are exactly the multisets of admitted cards
+    /// whose size lies between the effective minimum (the smaller of `min` and the admitted
+    /// cards in the source) and `max`, each reached by one sequence.
+    #[test]
+    fn the_legal_lists_reach_each_set_of_allowed_size_once() {
+        let piles = ["Village", "Smithy", "Cellar"];
+        let mut rng = Rng::new(20261216);
+        let (mut sets, mut decisions, mut short_sources) = (0usize, 0u64, 0u32);
+        const TRIALS: u32 = 3000;
+        for _ in 0..TRIALS {
+            let mut g = Game::new(&piles);
+            let kinds = g.s.kinds.slots().count() as u32;
+            let cards: Vec<_> = (0..rng.below(9))
+                .map(|_| g.s.id(Slot::all().nth(rng.below(kinds) as usize).expect("a slot")))
+                .collect();
+            let in_hand = rng.below(2) == 0;
+            let (hand, discard) = if in_hand { (&cards[..], &[][..]) } else { (&[][..], &cards[..]) };
+            g.arrange(P0, hand, &[], &[], discard);
+            let min = rng.below(6) as u8;
+            let p = Spec {
+                from: if in_hand { Loc::Hand(P0) } else { Loc::Discard(P0) },
+                min,
+                max: min + rng.below(5) as u8,
+                allows: rng.next_u64(),
+            };
+            let source: Vec<u8> = g.s.kinds.slots().map(|k| g.s.zones.count(p.from, k)).collect();
+            let admitted: u16 =
+                source.iter().enumerate().filter(|&(k, _)| p.allows >> k & 1 == 1).map(|(_, &n)| n as u16).sum();
+            let need = (min as u16).min(admitted);
+            short_sources += (need < min as u16) as u32;
+            let mut reached = BTreeMap::new();
+            walk(&p, g.s, need, &mut reached, &mut decisions);
+            assert!(reached.values().all(|&n| n == 1), "{p:?}: a set reached twice: {reached:?}");
+            let mut want = expected(&source, &p, need);
+            want.sort();
+            assert_eq!(reached.keys().cloned().collect::<Vec<_>>(), want, "{p:?} source {source:?}");
+            sets += want.len();
+        }
+        println!("set picks: trials={TRIALS} sets={sets} decisions={decisions} sources_below_min={short_sources}");
     }
 }
 

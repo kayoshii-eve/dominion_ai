@@ -70,13 +70,15 @@ mod tests {
 
     /// Dominion2nd p.13: one discard per empty Supply pile, the base piles included; the card
     /// just drawn can be one of them. The pick is required, so Stop is refused until the set is
-    /// complete.
+    /// complete, and Duchy, the highest kind, is not a first pick: nothing above it could be the
+    /// second discard.
     #[test]
     fn poacher_discards_once_for_each_empty_pile_after_drawing() {
         let mut g = poacher_played(&[(id::CURSE, 10), (id::ESTATE, 8)], &[id::POACHER, id::COPPER, id::DUCHY]);
         assert_eq!(g.asks(), Some((P0, Asker::Card(id::POACHER), 0)));
-        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Gold"), Some("Duchy")]);
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Gold")]);
         g.refused(Choice::Stop);
+        g.refused(card(id::DUCHY));
         g.step(card(id::GOLD));
         assert_eq!(g.size(Loc::Discard(P0)), 2, "the second pick had one choice, which the engine took");
         assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.count(Loc::Discard(P0), id::DUCHY)), (1, 1));

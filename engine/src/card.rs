@@ -747,6 +747,10 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
         return Ok(Answered::MorePicks);
     }
     let count = s.selected_count(p.subject());
+    steps.closed_set(count as u16, || {
+        let admitted = s.kinds.slots().filter(|&k| p.allows(s, k)).map(|k| s.zones.count(spec.from, k) as u16).sum();
+        (spec.min as u16).min(admitted)
+    });
     let _spent = p.take(Hook::new(&*s, steps), Selection { from: spec.from, count });
     Ok(Answered::Done)
 }

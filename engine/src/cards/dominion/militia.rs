@@ -87,12 +87,13 @@ mod tests {
     }
 
     /// The pick is required: no Stop until it is complete; each kind in hand from the last pick
-    /// up; a card not in hand is refused.
+    /// up that still leaves enough cards at or above it, so Duchy, the highest kind, is not a
+    /// first pick when two cards must go; a card not in hand is refused.
     #[test]
     fn militia_offers_the_hand_and_no_stop() {
         let mut g = militia_played(&[id::COPPER, id::COPPER, id::SILVER, id::ESTATE, id::DUCHY]);
-        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver"), Some("Estate"), Some("Duchy")]);
-        for c in [Choice::Stop, card(id::GOLD), card(id::MILITIA), Choice::Mode(0)] {
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver"), Some("Estate")]);
+        for c in [Choice::Stop, card(id::DUCHY), card(id::GOLD), card(id::MILITIA), Choice::Mode(0)] {
             g.refused(c);
         }
         g.accepted(&g.legal());
