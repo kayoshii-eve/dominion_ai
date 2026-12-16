@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use dominion_engine::batchcheck::{self, Arrays};
 use dominion_engine::encode::{self, Kinds};
-use dominion_engine::{random_kingdoms, Choice, Observation, Player, Rng, Rules, State, VecEnv};
+use dominion_engine::{random_kingdoms, Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
 
 fn numbers(args: &[String]) -> Vec<u64> {
     args.iter().map(|a| a.parse().expect("numbers only")).collect()
@@ -67,7 +67,8 @@ fn check(args: &[u64]) -> ExitCode {
 fn speed(args: &[u64]) {
     let [rows, calls, seed] = args[..] else { panic!("speed <rows> <calls> <seed>") };
     let n = rows as usize;
-    let mut env = VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms())).expect("rows > 0");
+    let mut env =
+        VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("rows > 0");
     let mut a = Arrays::new(n);
     env.reset(&mut a.buffers()).expect("set up");
     let mut pick = Rng::new(seed);
@@ -151,7 +152,7 @@ fn parts(args: &[u64]) {
     let mut row = vec![0i16; encode::LEN];
     let t = Instant::now();
     for (v, k) in &views {
-        encode::encode(black_box(v), k, &mut row);
+        encode::encode(black_box(v), k, &mut row).expect("fits");
         black_box(&row);
     }
     let encoding = t.elapsed().as_nanos() as f64 / n;
@@ -159,7 +160,7 @@ fn parts(args: &[u64]) {
         .iter()
         .map(|(v, k)| {
             let mut row = vec![0i16; encode::LEN];
-            encode::encode(v, k, &mut row);
+            encode::encode(v, k, &mut row).expect("fits");
             row
         })
         .collect();

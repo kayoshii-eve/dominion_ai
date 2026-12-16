@@ -10,6 +10,8 @@
 //! every per-kind block is the `j`-th kind of the game by ascending card number, and the `card`
 //! block says which card number that is. A game holds at most 63 kinds (ADR 0010).
 
+use core::fmt;
+
 use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
@@ -20,6 +22,8 @@ pub const VERSION: i16 = 1;
 pub const KINDS: usize = 63;
 /// Positions one deck can hold. The engine refuses a game with more cards than this at setup.
 pub const DECK: usize = 320;
+/// The largest turn number a row holds: `turn_number` and `turns` are `int16`.
+pub const MAX_TURN: u16 = i16::MAX as u16;
 
 const P0: Player = Player::P0;
 const P1: Player = Player::P1;
@@ -285,8 +289,23 @@ impl Kinds {
     }
 }
 
-fn int(v: impl TryInto<i16>, what: &str) -> i16 {
-    v.try_into().unwrap_or_else(|_| panic!("{what} does not fit encoding version {VERSION}"))
+/// A value of an observation that its field cannot hold in this version. Nothing in a game the
+/// batch environment runs reaches it: its turn limit stays below `MAX_TURN`, and setup refuses a
+/// deck past `DECK`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncodeError {
+    pub field: &'static str,
+    pub value: u16,
+}
+
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {} does not fit encoding version {VERSION}", self.field, self.value)
+    }
+}
+
+fn int(value: u16, field: &'static str) -> Result<i16, EncodeError> {
+    i16::try_from(value).map_err(|_| EncodeError { field, value })
 }
 
 fn player_number(p: Player) -> i16 {
@@ -309,8 +328,8 @@ fn card_number(c: CardId) -> i16 {
 }
 
 /// Writes `obs` into `row`, which holds exactly `LEN` entries. `kinds` are the kinds of the
-/// observed game (`Kinds::of`).
-pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
+/// observed game (`Kinds::of`). On `Err` the row is partly written.
+pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), EncodeError> {
     use field as f;
     assert_eq!(row.len(), LEN, "an encoded row holds encode::LEN entries");
     row[f::VERSION.offset] = VERSION;
@@ -350,10 +369,10 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
     row[f::VP.offset] = vp[0];
     row[f::VP.offset + 1] = vp[1];
     row[f::WINNER.offset] = r.and_then(|r| r.winner).map_or(-1, player_number);
-    row[f::TURNS.offset] = int(r.map_or(0, |r| r.turns), "the final turn number");
+    row[f::TURNS.offset] = int(r.map_or(0, |r| r.turns), "the final turn number")?;
     row[f::PHASE.offset] = phase_number(obs.phase());
     row[f::TURN_PLAYER.offset] = player_number(obs.turn_player());
-    row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number");
+    row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number")?;
     for (i, p) in [P0, P1].into_iter().enumerate() {
         row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
     }
@@ -368,7 +387,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
     row[f::KNOWN.offset..f::KNOWN.offset + f::KNOWN.len].fill(0);
     for (z, zone) in ZONES.into_iter().enumerate() {
         let size = obs.size(zone);
-        row[f::SIZE.offset + z] = int(size, "a zone's size");
+        row[f::SIZE.offset + z] = int(size, "a zone's size")?;
         if size == 0 {
             continue;
         }
@@ -386,8 +405,11 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
     for (i, p) in [P0, P1].into_iter().enumerate() {
         let at = f::DECK_POSITION.offset + i * DECK;
         let positions = &mut row[at..at + DECK];
-        let len = obs.size(Zone::Deck(p)) as usize;
-        assert!(len <= DECK, "a deck longer than encode::DECK");
+        let size = obs.size(Zone::Deck(p));
+        let len = size as usize;
+        if len > DECK {
+            return Err(EncodeError { field: "a deck's size", value: size });
+        }
         for (depth, o) in positions[..len].iter_mut().enumerate() {
             *o = match obs.deck_position(p, depth as u16) {
                 Some(Position::Known(c)) => card_number(c),
@@ -397,6 +419,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) {
         }
         positions[len..].fill(NO_POSITION);
     }
+    Ok(())
 }
 
 /// The action indices an encoded row lists as legal, in the engine's order; empty when the
@@ -614,6 +637,23 @@ mod tests {
         assert_eq!(Kinds::of(&s.observe(P1)), kinds, "both players see the same kinds");
     }
 
+    /// A turn number past `MAX_TURN` is an error value, not a panic.
+    #[test]
+    fn a_turn_number_past_the_encoding_is_an_error() {
+        let (mut s, kinds) = game(9, 0);
+        let mut rng = Rng::new(9);
+        let mut row = vec![0i16; LEN];
+        while s.observe(P0).turn_number() <= MAX_TURN {
+            let legal = s.legal();
+            let stop = legal.as_slice().iter().copied().find(|&c| c == Choice::Stop).unwrap_or(legal.as_slice()[0]);
+            s.step(stop, &mut rng).expect("legal");
+        }
+        let actor = s.decision().expect("a game that never buys goes on").actor;
+        let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
+        assert_eq!(e.field, "the turn number");
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 1", MAX_TURN as u32 + 1));
+    }
+
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.
     #[test]
     fn a_changed_entry_is_a_difference() {
@@ -621,7 +661,7 @@ mod tests {
         let viewer = s.decision().expect("in progress").actor;
         let view = s.observe(viewer);
         let mut row = vec![0i16; LEN];
-        encode(&view, &kinds, &mut row);
+        encode(&view, &kinds, &mut row).expect("fits");
         assert_eq!(difference(&view, &row), None);
         let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
         let changes: [(&str, usize, i16); 16] = [

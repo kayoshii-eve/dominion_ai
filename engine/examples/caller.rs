@@ -4,7 +4,7 @@
 
 use dominion_engine::{
     encode, random_kingdoms, replay, Buffers, Choice, Event, GameLog, Kingdom, Player, Recorder, Rng, Rules,
-    SetupError, State, VecEnv,
+    SetupError, State, VecEnv, DEFAULT_TURN_LIMIT,
 };
 
 const KINGDOM: [&str; 5] = ["Village", "Smithy", "Festival", "Laboratory", "Market"];
@@ -98,11 +98,13 @@ fn record_and_replay(kingdom: Kingdom, seed: u64) -> (State, usize) {
 /// deciding player's observation alone. Agent A answers the rows of its seat (`seat_a`), agent
 /// B the others; both pick uniformly from the mask here. Returns games ended and A's wins.
 fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
-    let mut env = VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms())).expect("n > 0");
+    let mut env =
+        VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
     let (mut obs, mut mask) = (vec![0i16; n * encode::LEN], vec![false; n * Choice::SPACE]);
     let (mut seat, mut seat_a, mut game, mut done) = (vec![0u8; n], vec![0u8; n], vec![0u64; n], vec![false; n]);
     let (mut score, mut outcome, mut ended_game, mut ended_seat_a) =
         (vec![0i16; 2 * n], vec![0i8; 2 * n], vec![0u64; n], vec![0u8; n]);
+    let mut ended_limit = vec![false; n];
     let mut out = Buffers {
         obs: &mut obs,
         mask: &mut mask,
@@ -114,6 +116,7 @@ fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize) {
         outcome: &mut outcome,
         ended_game: &mut ended_game,
         ended_seat_a: &mut ended_seat_a,
+        ended_limit: &mut ended_limit,
     };
     env.reset(&mut out).expect("random kingdoms set up");
     let mut agents = [Rng::new(seed ^ 0xa), Rng::new(seed ^ 0xb)];
