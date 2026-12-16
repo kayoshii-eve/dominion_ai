@@ -637,11 +637,14 @@ mod tests {
     /// on through ten of each, the last Vassal turning up `leaf`; an Attack leaf is answered by
     /// Moat. Every card player is one level and the leaf's own play the deepest kind, so for each
     /// of the four Attacks the measured stack equals the bound setup derived; for any other leaf
-    /// it stays within it. The pending and pinned measurements stay within their bounds.
+    /// it stays within it. The pending and pinned measurements stay within their bounds. The
+    /// fillers are cards whose own rows stay below the Attacks' and Moat's (not Market, Sentry or
+    /// Poacher, whose plan rows alone reach seven frames), so the Attack and Reaction rows set
+    /// the bound and lowering one of them by one fails the equality.
     #[test]
     fn the_deepest_chain_reaches_the_stack_bound() {
         use crate::selfcheck::kit::{card, Choice, Game, P0 as ME, P1 as THEM};
-        let fillers = ["Market", "Village", "Festival", "Laboratory", "Smithy", "Cellar", "Chapel"];
+        let fillers = ["Village", "Festival", "Laboratory", "Smithy", "Cellar", "Chapel", "Workshop"];
         let attacks = [id::MILITIA, id::WITCH, id::BANDIT, id::BUREAUCRAT];
         let actions = crate::selfcheck::KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"));
         let leaves = actions.filter(|&c| info(c).types.has(Types::ACTION) && c != id::THRONE_ROOM && c != id::VASSAL);
