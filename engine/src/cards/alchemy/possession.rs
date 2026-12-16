@@ -237,9 +237,9 @@ mod tests {
     #[test]
     fn possessed_turns_of_the_two_players_may_follow_each_other() {
         let mut g = Game::new(&PILES);
-        let coppers = [id::COPPER; 4];
-        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[&[id::POSSESSION][..], &coppers].concat(), &[id::COPPER; 6], &[]);
-        g.arrange(P1, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 10], &[], &[]);
+        let hand = [id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &hand, &[id::COPPER; 6], &[]);
+        g.arrange(P1, &hand, &[id::COPPER; 10], &[], &[]);
         g.action_phase();
         g.play(id::POSSESSION);
         let mut order = Vec::new();
