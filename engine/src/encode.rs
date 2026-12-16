@@ -593,6 +593,9 @@ mod tests {
         assert_eq!(names.len(), FIELDS.len());
         assert_eq!(field::KNOWN.len, ZONES.len() * KINDS);
         assert_eq!(field::LEGAL.len, Legal::MAX);
+        for (i, &p) in PHASES.iter().enumerate() {
+            assert_eq!(phase_number(p), i as i16, "PHASES lists the phases by their number");
+        }
         println!("encode::LEN {LEN} bytes {}", LEN * 2);
     }
 

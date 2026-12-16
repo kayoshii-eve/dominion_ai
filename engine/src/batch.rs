@@ -756,6 +756,7 @@ pub mod check {
                     let ended = env.ended().iter().find(|e| e.row == i);
                     let ok = ended.and_then(|e| Some((e, e.state.status().over()?))).is_some_and(|(e, res)| {
                         a.ended_game[i] == e.game
+                            && a.ended_seat_a[i] == game_seeds(seed, e.game).seat_a.index() as u8
                             && a.game[i] > e.game
                             && a.score[2 * i..2 * i + 2] == res.vp
                             && a.outcome[2 * i..2 * i + 2] == outcome(&res)
@@ -988,6 +989,35 @@ mod tests {
         println!("{r}");
         assert!(!r.failed(), "{r}");
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
+    }
+
+    /// At the end of a game between a buyer and a uniform player, the uniform player often owns no
+    /// Province while every Province hides in the buyer's hand, deck and discard pile: a kind
+    /// only `unknown` counts. `Kinds::of` must still list it.
+    #[test]
+    fn the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown() {
+        use crate::encode::{Kinds, ZONES};
+        use crate::selfcheck::{choose, Agent};
+        let mut pick = Rng::new(SEED);
+        let mut only_unknown = 0;
+        for _ in 0..40 {
+            let mut chance = Rng::new(pick.next_u64());
+            let k = crate::selfcheck::random_kingdom(&mut pick);
+            let mut s = k.start(Rules::default(), &mut chance).expect("set up");
+            let kinds = Kinds::of(&s.observe(Player::P0));
+            while let Some(d) = s.decision() {
+                let agent = if d.actor == Player::P0 { Agent::Greedy } else { Agent::Uniform };
+                s.step(choose(agent, d, &s.legal(), &mut pick), &mut chance).expect("legal");
+            }
+            let view = s.observe(Player::P1);
+            assert_eq!(Kinds::of(&view), kinds);
+            only_unknown += kinds
+                .as_slice()
+                .iter()
+                .filter(|&&c| view.unknown(c) > 0 && ZONES.iter().all(|&z| view.known(z, c) == 0))
+                .count();
+        }
+        assert!(only_unknown > 0, "some game ends with a kind the viewer can only count as unknown");
     }
 
     #[test]
