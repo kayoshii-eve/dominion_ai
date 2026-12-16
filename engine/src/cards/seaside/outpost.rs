@@ -155,7 +155,7 @@ mod tests {
         assert_eq!((g.turn(), g.size(Loc::Hand(P0))), ((P0, TurnKind::Normal, 4), 3));
     }
 
-    /// Seaside2nd p.5: extra turns do not count for the tie-breaker. P0 takes two turns to P1's
+    /// Seaside2nd p.5: a tie is broken on normal turns only. P0 takes two turns to P1's
     /// one, with three Estates each: a tie on turns counted, so the win is shared.
     #[test]
     fn the_extra_turn_does_not_count_for_the_tie_breaker() {

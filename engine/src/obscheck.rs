@@ -458,8 +458,8 @@ fn visible(s: &State, viewer: Player) -> Visible {
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
-    // The possessor sees the possessed player's cards for the whole turn (Dominion-Alchemy-Rules
-    // p.5): the hand, and the cards picked so far.
+    // While P1's turn is controlled, P1's hand and the cards picked so far are open to the
+    // controller (Dominion-Alchemy-Rules p.5).
     let other = viewer.other();
     if s.turn.kind == TurnKind::Possessed && s.turn.player == other && s.turn.controller == viewer {
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Hand(other), k)));

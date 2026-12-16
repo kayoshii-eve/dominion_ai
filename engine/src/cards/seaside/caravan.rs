@@ -63,9 +63,9 @@ mod tests {
         assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::GOLD)), (6, 1), "five, then Caravan's card");
     }
 
-    /// Seaside2nd p.3: a Duration stays in play until the Clean-up of the last turn it does
-    /// something in: through its own turn's Clean-up and the other player's turn, then
-    /// discarded in the Clean-up of the turn its card was drawn.
+    /// Seaside2nd p.3: a Duration card is kept out of the discard pile while an effect of it is
+    /// still to come. Caravan survives its own turn's Clean-up and the other player's turn, and
+    /// is discarded in that later turn's Clean-up, once its second card is drawn.
     #[test]
     fn caravan_stays_in_play_until_the_clean_up_of_the_turn_it_draws_in() {
         let mut g = caravan_ready(Rules::default(), &FOUR_COPPERS, &[id::COPPER; 12]);
@@ -120,8 +120,8 @@ mod tests {
         assert_eq!(g.count(Loc::Discard(P0), id::CARAVAN), 2);
     }
 
-    /// Seaside2nd p.3: a Throne Room that plays a Duration twice stays in play as long as the
-    /// Duration does. Throne Room on Caravan: two cards and two Actions now, both cards stay,
+    /// Seaside2nd p.3: the Throne Room that played a Duration card twice is kept with it until
+    /// that card goes. Throne Room on Caravan: two cards and two Actions now, both cards stay,
     /// two cards next turn, both discarded in that turn's Clean-up.
     #[test]
     fn throne_room_on_caravan_stays_with_it_and_draws_two_next_turn() {

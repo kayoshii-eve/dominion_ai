@@ -131,8 +131,8 @@ mod tests {
         assert_eq!((g.count(Loc::Hand(P1), id::COPPER), g.size(Loc::Hand(P1))), (0, 5));
     }
 
-    /// Dominion-Alchemy-Rules p.5: the possessor sees the possessed player's cards for the whole
-    /// turn and makes every decision: P0's observation holds P1's hand and the legal choices,
+    /// Dominion-Alchemy-Rules p.5: through the controlled turn P0 knows P1's cards and answers
+    /// each of P1's decisions: P0's observation holds P1's hand and the legal choices,
     /// P1's holds the decision but not its choices.
     #[test]
     fn the_possessor_sees_the_possessed_hand_and_holds_the_choices() {
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(g.turn(), (P1, TurnKind::Normal, 4));
     }
 
-    /// Dominion-Alchemy-Rules p.6: possessed turns do not count for the tie-breaker. P1 takes a
+    /// Dominion-Alchemy-Rules p.6: a tie is broken on normal turns only. P1 takes a
     /// possessed turn and a normal one to P0's one: equal points, equal turns counted, a shared
     /// win.
     #[test]
@@ -635,9 +635,9 @@ mod tests {
         assert_eq!((g.count(Loc::Discard(P0), id::CURSE), g.count(Loc::Discard(P1), id::CURSE)), (1, 0));
     }
 
-    /// Seaside2nd p.4, Dominion-Alchemy-Rules p.5: Caravan played in a possessed turn is the
-    /// possessed player's. It draws for that player now and at the start of that player's next
-    /// turn, its own, which that player decides.
+    /// Seaside2nd p.4, Dominion-Alchemy-Rules p.5: Caravan played in a possessed turn belongs to
+    /// P1. P1 draws one card now and one more when P1's following turn begins, a turn P1 decides
+    /// itself.
     #[test]
     fn caravan_in_a_possessed_turn_draws_for_the_possessed_player_next_turn() {
         let piles = ["Possession", "Caravan"];

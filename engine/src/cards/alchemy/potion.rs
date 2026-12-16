@@ -48,7 +48,7 @@ mod tests {
         assert_eq!((g.potions(), g.coins(), g.asks().map(|a| a.1)), (1, 2, Some(Asker::Turn(Phase::Buy))));
     }
 
-    /// Dominion-Alchemy-Rules p.2: a Potion left unspent is lost at the end of the turn.
+    /// Dominion-Alchemy-Rules p.2: Potions not spent this turn do not carry over to the next.
     #[test]
     fn an_unspent_potion_is_gone_at_the_next_turn() {
         let mut g = potion_ready(&[id::POTION, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE]);

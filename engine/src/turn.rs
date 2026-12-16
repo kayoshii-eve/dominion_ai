@@ -2534,8 +2534,8 @@ mod rules {
     }
 
     /// `listens` with a real listener: a pending Caravan effect waits for the start of its
-    /// owner's turn, so that timing listens and the bulk-move timings do not; without it nothing
-    /// listens at the start of a turn.
+    /// owner's turn, so that timing listens and the bulk-move timings do not; with no such
+    /// entry, the turn-start timing has no listener either.
     #[test]
     fn a_waiting_caravan_listens_at_the_start_of_a_turn_only() {
         let mut g = Game::new(&["Caravan"], Rules::default());
