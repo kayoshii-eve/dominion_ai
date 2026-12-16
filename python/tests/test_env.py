@@ -112,3 +112,22 @@ def test_out_reuses_the_arrays():
     obs = out.obs
     batch = env.step(Uniform(5)(batch.obs, batch.mask), out=out)
     assert batch.obs is obs
+
+
+def test_game_seeds_gives_the_chance_seed_second():
+    """``game_seeds(seed, g)`` is ``(kingdom seed, chance seed, seat of agent A)``: a handle of
+    the batch's kingdom started from the second value replays game ``g`` row for row."""
+    names = ["Cellar", "Market", "Merchant", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop"]
+    env = dm.VecEnv(6, SEED, kingdom=names)
+    batch = env.reset()
+    handles = [dm.Game(names, dm.game_seeds(SEED, g)[1]) for g in range(6)]
+    policy = Uniform(6)
+    for _ in range(40):
+        for i, h in enumerate(handles):
+            assert int(batch.game[i]) == i and not batch.done[i]
+            obs, mask = h.observe(int(batch.seat[i]))
+            assert (obs == batch.obs[i]).all() and (mask == batch.mask[i]).all()
+        actions = policy(batch.obs, batch.mask)
+        for i, h in enumerate(handles):
+            h.step(int(actions[i]))
+        batch = env.step(actions, out=batch)

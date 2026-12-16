@@ -52,12 +52,23 @@ def test_play_stops_when_no_game_ends():
         dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1, patience=50)
 
 
+def sized_step(target: float) -> tuple[dm.VecEnv, dm.Batch, np.ndarray]:
+    """An environment whose next step takes at least ``target`` seconds on this machine."""
+    n = 4096
+    while True:
+        env = dm.VecEnv(n, 3)
+        batch = env.reset()
+        start = time.perf_counter()
+        batch = env.step(Uniform(1)(batch.obs, batch.mask), out=batch)
+        if time.perf_counter() - start >= target or n >= 1 << 18:
+            return env, batch, Uniform(2)(batch.obs, batch.mask)
+        n *= 2
+
+
 def test_step_releases_the_gil():
     """Another Python thread keeps running through a long step: with the GIL held, its ticks
-    would stop for the whole call."""
-    env = dm.VecEnv(8192, 3)
-    batch = env.reset()
-    actions = Uniform(1)(batch.obs, batch.mask)
+    would stop for the whole call. The step is sized to take 0.05 s or more."""
+    env, batch, actions = sized_step(0.05)
     ticks = []
     stop = threading.Event()
 
@@ -77,5 +88,42 @@ def test_step_releases_the_gil():
         t.join()
     during = np.array([x for x in ticks if start <= x <= end] + [end])
     longest = np.diff(np.concatenate([[start], during])).max()
+    print(f"gil rows={env.n} step={end - start:.3f}s longest_stop={longest:.4f}s")
     assert end - start > 0.02, f"a step of {end - start:.3f} s is too short to tell"
     assert longest < (end - start) / 2, f"the other thread stopped for {longest:.3f} s of a {end - start:.3f} s step"
+
+
+def test_act_can_pass_each_policy_its_rows_and_game_numbers():
+    batch = dm.VecEnv(24, 8).reset()
+    calls = {}
+
+    def recorder(name):
+        def policy(obs, mask, rows, games):
+            calls[name] = (obs.copy(), rows.copy(), games.copy())
+            return mask.argmax(axis=1)
+
+        return policy
+
+    actions = dm.act(batch, recorder("a"), recorder("b"), with_ids=True)
+    rows_a, rows_b = dm.split(batch)
+    for name, rows in (("a", rows_a), ("b", rows_b)):
+        obs, got_rows, games = calls[name]
+        assert (got_rows == rows).all() and (games == batch.game[rows]).all() and (obs == batch.obs[rows]).all()
+    assert (actions == batch.mask.argmax(axis=1)).all()
+
+
+def test_the_per_agent_result_follows_each_agent_across_seats():
+    env = dm.VecEnv(32, 2)
+    a, b = BigMoney(3), Uniform(4)
+    batch = env.reset()
+    ended = 0
+    while ended < 60:
+        batch = env.step(dm.act(batch, a, b), out=batch)
+        for i in np.flatnonzero(batch.done):
+            ended += 1
+            seat_a = int(batch.ended_seat_a[i])
+            assert tuple(batch.agent_outcome[i]) == (batch.outcome[i, seat_a], batch.outcome[i, 1 - seat_a])
+            assert tuple(batch.agent_score[i]) == (batch.score[i, seat_a], batch.score[i, 1 - seat_a])
+            assert batch.agent_outcome[i, 0] == 1, "money-buying agent A wins from either seat"
+    assert (batch.agent_outcome[~batch.done] == 0).all()
+    assert batch.agent_outcome.dtype == np.int8 and batch.agent_score.dtype == np.int16

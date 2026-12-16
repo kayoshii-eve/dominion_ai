@@ -122,3 +122,37 @@ def test_play_all_is_mode_zero_of_the_treasure_decision():
     in_play = layout.get(obs, "known")[layout.ZONES.index(f"in_play{viewer}")]
     assert all(hand[cards.index(t)] == 0 for t in treasures)
     assert sum(in_play[cards.index(t)] for t in treasures) > 0
+
+
+def test_a_sample_of_a_row_observes_as_the_row_steps_on_its_legal_actions_and_rarely_is_the_truth():
+    env = dm.VecEnv(16, 21)
+    batch = env.reset()
+    policy = Uniform(9)
+    samples = steps = equal_to_truth = 0
+    for call in range(120):
+        if call % 4 == 0:
+            for i in range(16):
+                actor = int(batch.seat[i])
+                s = env.sample_game(i, 1000 * call + i)
+                truth = env.debug_true_game(i, 0)
+                samples += 1
+                obs, mask = s.observe(actor)
+                assert obs.tobytes() == batch.obs[i].tobytes() and mask.tobytes() == batch.mask[i].tobytes()
+                assert (s.legal_mask() == batch.mask[i]).all() and s.decision == truth.decision
+                equal_to_truth += arrays(s, 1 - actor) == arrays(truth, 1 - actor)
+                for a in np.flatnonzero(s.legal_mask()):
+                    s.clone(int(a)).step(int(a))
+                    steps += 1
+        batch = env.step(policy(batch.obs, batch.mask), out=batch)
+    print(f"sample_game samples={samples} steps_from_samples={steps} other_view_equal_to_truth={equal_to_truth}")
+    assert equal_to_truth < samples // 4, "a sample is the truth only by chance"
+
+
+def test_a_search_steps_a_non_actor_sample_by_the_sample_s_own_mask():
+    g = dm.Game(KINGDOM, 31)
+    advance(g, Uniform(4), 40)
+    viewer = 1 - g.decision[0]
+    for seed in range(50):
+        s = g.determinize(viewer, seed)
+        for a in np.flatnonzero(s.legal_mask()):
+            s.clone(int(a)).step(int(a))
