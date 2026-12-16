@@ -121,6 +121,19 @@ expect unsafe_in_a_card "usage of an \`unsafe\` block" \
 expect plays_without_declaring "error[E0599]" \
   "edit src/cards/dominion/smithy.rs 's/h.plan\(\).draw\(me.owner\(\), 3\);/h.plan().play(me.owner(), me.card(), Loc::Hand(me.owner()), None, 1);/'"
 
+# The integration unit (frame::Holds): every frame type declares what it holds, field by field,
+# and a card drawn is hidden from the other player unless the declaration says who knows it.
+expect library_holds_removed "the trait bound \`library::Skip: Holds\` is not satisfied" \
+  "edit src/cards/dominion/library.rs 's/\nholds!\(Skip \{ owner \} drawn \{ card: owner, Types::ACTION \}\);//'"
+expect frame_field_not_declared "pattern requires \`..\` due to inaccessible fields" \
+  "edit src/cards/dominion/library.rs 's/    owner: Player,\n    card: Slot,\n\}/    owner: Player,\n    card: Slot,\n    seen: u8,\n}/'"
+expect drawn_card_listed_public "the trait bound \`ids::Slot: Public\` is not satisfied" \
+  "edit src/cards/dominion/library.rs 's/holds!\(Skip \{ owner \} drawn \{ card: owner, Types::ACTION \}\);/holds!(Skip { owner, card });/'"
+expect mine_cap_listed_public "the trait bound \`ids::Cost: Public\` is not satisfied" \
+  "edit src/cards/dominion/mine.rs 's/holds!\(GainTreasure \{ owner \} cards \{ cap \}\);/holds!(GainTreasure { owner, cap });/'"
+expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
+  "edit src/frame.rs 's/\n            EngineFrame::Pay\(_\) => \{\}//'"
+
 echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason"
 
 # Two effects written in one hook in an order the engine would run differently cannot be
