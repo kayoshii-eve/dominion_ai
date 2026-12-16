@@ -15,7 +15,7 @@ list_tree() {
 }
 
 list_range() {
-  git log -m -z --name-only --format= "$@" | tr '\0' '\n'
+  git log --root -m -z --name-only --format= "$@" | tr '\0' '\n'
 }
 
 while read -r _local_ref local_sha _remote_ref remote_sha; do
