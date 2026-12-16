@@ -283,6 +283,66 @@ s.step(int(s.legal_mask().argmax()))
 
 統括が挙げた「上限で終えた対局をいつも引き分けにする」は、この回の作りでは上限で終えた対局が点を持たないので、植える場所がない。代わりに `Tally` が引き分けに数える誤りを植えた。
 
+## 第2回のレビューの直し
+
+プルリクエスト 19 の第2のレビュー（77480b3 を見たもの）が求めた7つの直しと、提案である。方策に渡すものは変えていない（統括の決定 1 と 2、11 と 12 も変えていない）。
+
+### 直したこと
+
+1. 上限で終わった対局を引き分けや点のついた対局と読ませない。README のプレイヤーごとの遷移の例は、上限で終わった対局の最後の遷移を作らない。以前は `(obs, action, 0, None)` を作り、引き分けの終わりと同じ形だった（上限 20 で `final=414 final with reward 0=414`）。`Tally.table` は勝率と平均の点を点のついた対局で割り、上限で終わった対局は専用の行にだけ出し、点のついた対局がなければ `-` と出す（上限 40 の 2,000 局で以前は `win rate 0.0020`、`mean points 0.10 0.00`、今は点のついた4局で `1.0000`、`51.00 0.75`）。`Game.result` の stub と、`Batch`、`Tally`、`play`、`caller.rs` の文言も直した。
+2. `actions` を読むのは1回だけ。`NativeVecEnv.step` は答えを `Vec` に写してから確かめて進める。Python の層も `np.array` で写してから確かめる。前は、確かめた後で呼び出し側の配列を読み直して進めたので、別のスレッドが書くと `PanicException: an offered choice is legal` になった（`py_actions_race.py 65536 6` で6回中6回）。今は同じ呼び出しが6回とも返る。
+3. README の `rust-version` の行を、本当のことに直した（`python/Cargo.toml` が書く。`engine/Cargo.toml` は書かないが、build 依存の `toml` が 1.85 を宣言する）。
+4. GIL のテストは、測る `step` そのものを 0.15 秒以上に大きさを決める（前は最初の `step` と方策の時間で決め、測る `step` は 0.027 から 0.047 秒だった）。節 10 に、テストがすることを書いた。
+5. README の「What encoding version 1 does not carry」を、7群の全部の一覧にした。この文書の「版 1 が持たないもの」と、括弧の型の名前が等しいことをテストが確かめる。
+6. 提案: `reset(out=)` が `ended_limit` を消すテスト、サンプルの偶然の源が配った後も続くテスト、`VecEnv.turn_limit` と `n` をネイティブの環境から読む、到達できない経路の2つの誤った文（`reset` の文書、`Setup` の文）、`Game.step(True)` を断る、`VecEnv.step` の範囲外の行動を `IllegalActionError` にそろえる、`with_ids` の対局の番号が記憶の鍵でありモデルの入力でないことの README の1文、`MAX_TURN_LIMIT` の2つの仮定（コードとこの文書）。
+7. この節と、プルリクエストの本文。
+
+### 上限で終わった対局の 0 を結果と読みうる場所（調べたところ）
+
+`git diff origin/main...HEAD` の足した行から、`score`、`outcome`、`vp`、`wins`、`ties`、`points` を読む場所を全部調べた。結果と読ませない直しを入れたのは次である。README のプレイヤーごとの遷移の例、`Tally.table`（勝率と平均の点）、`Game.result` の stub、`Batch` と `Batch.agent_outcome`、`agent_score` の docstring、`Tally` と `play` の docstring、`engine/examples/caller.rs`（上限で終わった対局を「終わった対局」と「Aが勝った」に数えていたので、別に数える）。変えなくてよかったのは次である。`Tally.add`（上限で終わった対局は点にも勝ちにも引き分けにも足さない）、`batch::check` の各検査（既定の上限では上限で終わる対局がなく、`actor_rows` は `ended_limit` の行が結果を持たないことを確かめる）、`bench/speed.py`（結果を読まない）、`examples/match.py`（`Tally.table` を印字する）、`policies.py`（結果を読まない）、符号化の欄 `over`、`vp`、`winner`、`turns`（上限で終わった対局の観測は返さないので、この欄に 0 は入らない）。
+
+### この回の数
+
+どれも1回の実行の出力で、コマンドを添える。load average は共有のマシンの値である。
+
+- `cd engine && cargo clean`（`Removed 1219 files, 313.5MiB total`）の後、`RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` は 0、`cargo test --locked` は `test result: ok. 297 passed; 0 failed`（前は 295。足したテストは `a_step_runs_at_most_two_turns_with_auto_single_on_and_off` と `a_reset_that_fails_to_set_up_a_game_leaves_the_running_games_alone`）、`./check_mutations.sh` は `mutations: 33 of 33 rejected for the stated reason` と `unit tests: 297 passed` を出した。`python/` の `cargo fmt --check` と `RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は 0 だった。
+- 対局が変わっていないこと: `selfcheck 100000 2000 20261216 1000`、`selfcheck 50000 1000 4242 1000`、`obscheck 3000 5 60000 20261216 1000` の出力は、`seconds` の行を除いた 11 行、11 行、20 行が、第2のレビューの記録と `diff` で空だった。`batch check 220 25000 2000 10000 300 20261216` は終了コード 0 で、`seconds` の行を除いて前の作業の記録と同じだった（`lossless games=220 capped=0 own=114881 other=114881 over=440 differences=0` から `seats_alternate games=1000000 true`）。load average は前が `{ 10.42 9.28 10.72 }`、後が `{ 15.38 13.49 10.73 }` だった。
+- 新しく `git archive` した写し（`target` も `.venv` もない）で README のとおり `uv sync --locked`、`uv run --locked pytest -q`（`70 passed in 33.33s`。前は 58。この後に1つ足して、最後の頭は 71）、`uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1` を実行した。表は前と同じ（Uniform `wins 0`、BigMoney `wins 10000`、先手 4,994 と 5,006、`mean points -0.35 50.95`）で、`ended at the turn limit  0  0` だった。
+- 直しの再現（第2のレビューの手順を前と後で）:
+  - 上限 20 の README の遷移の例（`scratch/repro_readme.py`）: 前は `final=414 final with reward 0=414 rewards=[0]`、後は `final=0 final with reward 0=0 rewards=[]`。
+  - 上限 40 の 2,000 局の表（BigMoney 対 Uniform、256 行、種 1）: 前は `win rate 0.0020`、`mean points 0.10 0.00`、後は `games 2000, 4 scored`、`win rate 1.0000 0.0000`、`mean points 51.00 0.75`、`ended at the turn limit  1996  1996`。
+  - `py_actions_race.py 65536 6`: 前は 6 回中 6 回 `PanicException (Exception: False): an offered choice is legal`、後は 6 回中 6 回 `returned`（0.325 から 0.329 秒）。
+- 競合のテスト（`test_a_thread_writing_actions_during_a_step_cannot_make_it_apply_what_it_did_not_check`）: 頭で 10 回動かして 10 回通った。古い作り（Python の層も写さず、ネイティブの層も借りる）に戻して 10 回動かすと、`[python]` と `[native]` の両方が 10 回とも落ちた。ネイティブの層だけを古くすると `[native]` が 10 回落ち、`[python]` は 10 回通った（Python の層の写しが先に守る）。書き込みが `step` の間に着いたことは、書くスレッドの最初の1周が終わった時刻（`step` の開始から約 0.02 秒、`step` は約 0.16 秒）で示した。
+- GIL のテスト（`test_step_releases_the_gil`）: 頭で 10 回動かして 10 回通った。`step` は 0.164 から 0.513 秒（32,768 局）、最長の停止は 0.0001 から 0.0428 秒だった。`py.detach` を外して GIL を持ったまま進める誤りでは 10 回とも落ち、`step` は 0.164 から 0.171 秒、最長の停止は 0.156 から 0.159 秒だった。
+- obs を書く競合のテスト（`test_a_thread_writing_obs_...`）は、「`Offered` を符号化の後に呼び出し側の `obs` から読み直す」誤りの上で 10 回落ち（`IllegalActionError: row 2 (game 2): action 0 is not legal there`）、頭で 10 回通った。前の版の `scribbled > 0` の確かめは、書くスレッドが `step` の後も書き続けるので、いつも真だった。今は最初の1周が終わった時刻が `step` の中にあることを確かめる。
+
+### この回の植えた誤り
+
+直した行に1つずつ植えた（`scratch/plants.py`、追跡しない）。`git archive` した写しに入れ、Rust を変える誤りは `uv sync --locked` で組み直して `uv run --locked pytest -q` を、エンジンの Rust の誤りは `cargo test --locked --lib batch::` を動かした。20 を植え、18 が捕まり、2 は捕まらなかった。捕まらなかった1つ（Python の層が写さない）にはテスト `test_the_checked_actions_are_a_private_copy_of_the_callers_array` を足し、足した後で入れ直すと捕まった。残る1つは Python から届かない道の文言で、捕まらない。
+
+| 誤り | 落ちたテスト |
+|---|---|
+| `Tally` が全部の局で割る | `test_the_table_divides_by_the_scored_games_only` |
+| 点のついた対局がない時に `0` と出す | `test_a_table_of_limited_games_only_prints_no_rate` |
+| `Tally` が上限で終わった対局を勝ちと引き分けに数える（`return` を消す） | 同上 |
+| README の例が上限で終わった対局の最後の遷移を報酬 0 で作る | `test_the_transition_example_makes_no_final_transition_for_a_game_cut_off_by_the_turn_limit` |
+| m13: `VecEnv.turn_limit` がいつも既定の値 | `test_the_turn_limit_and_the_row_count_are_read_from_the_native_environment` と上の README のテスト |
+| `VecEnv.step` の範囲外の行動が `ValueError` | `test_an_action_outside_the_action_space_raises_what_a_handle_raises` |
+| Python の層が呼び出し側の配列を写さない | 最初は捕まらず（ネイティブの層が写す）、`test_the_checked_actions_are_a_private_copy_of_the_callers_array` を足して捕まる |
+| README が「両方の manifest に `rust-version`」と書く | `test_the_readme_says_which_manifest_states_rust_version` |
+| `engine/Cargo.toml` に `rust-version` を足す | 同上 |
+| README の一覧の1群の型の名前が変わる | `test_the_list_of_what_version_1_does_not_carry_is_the_readmes` |
+| この文書の一覧の型の名前が変わる | 同上 |
+| m4: `reset` が `ended_limit` を消さない | `test_reset_into_out_clears_every_result_array_including_ended_limit` |
+| m11: `sample_game` の偶然の源が配った後に始めに戻る | `test_a_sample_s_chance_stream_continues_after_the_deal` |
+| 確かめた後で呼び出し側の `actions` を読み直す（ネイティブの層だけ） | `...cannot_make_it_apply_what_it_did_not_check[native]`（10 回中 10 回） |
+| 同上、Python の層も（前の作り） | 同上の `[python]` と `[native]`（10 回中 10 回） |
+| `bool` を整数として受け入れる | `test_a_bool_is_not_an_integer_argument` |
+| `step` が GIL を持ったまま進める | `test_step_releases_the_gil`（10 回中 10 回） |
+| `Offered` を符号化の後に行から読み直す | `test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts`（10 回中 10 回） |
+| 失敗した `reset` が走っている対局を捨てる | `a_reset_that_fails_to_set_up_a_game_leaves_the_running_games_alone` |
+| 失敗した `reset` の文言が「対局は走っていない」と言う（呼び出し側の旗の誤り） | 捕まらない。Python から届かない道で、文言を作る純粋な関数 `setup_text` はテストする（`a_set_up_error_names_the_games_that_run_only_after_a_step_moved_them`）が、呼び出しの側の旗は試せない |
+
 ## 速さ（暫定）
 
 共有のマシン（Apple M4 Max、16 コア）で、ほかのエージェントの仕事が動いている間に測った。`scratch/speed.sh`（追跡しない）が、Rust の駆動、行の部分、エンジンだけ、Python の順を3巡交互に回した。1巡目の前の load average は `{ 16.25 20.13 19.49 }`、3巡目の後は `{ 9.80 14.31 16.89 }` だった（`sysctl -n vm.loadavg`）。値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
