@@ -68,3 +68,60 @@ frames!(Remodel => enum Frame {
     ask TrashOne(TrashOne),
     ask GainUpTo(GainUpTo),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn remodel_in_hand(hand: &[CardId]) -> Game {
+        let mut g = Game::new(&["Remodel", "Market", "Smithy"]);
+        g.arrange(P0, hand, &[], &[], &[]);
+        g.action_phase();
+        g
+    }
+
+    /// Dominion2nd p.14: a card from hand to the trash first, then a gain costing up to two more
+    /// into the discard pile.
+    #[test]
+    fn remodel_trashes_then_gains_one_at_most_two_dearer() {
+        let mut g = remodel_in_hand(&[id::REMODEL, id::SILVER, id::ESTATE]);
+        let trash = g.count(Loc::Trash, id::SILVER);
+        g.play(id::REMODEL);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::REMODEL), 0)));
+        g.step(card(id::SILVER));
+        assert_eq!(g.count(Loc::Trash, id::SILVER), trash + 1, "trashed before the gain is asked");
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::REMODEL), 1)));
+        g.step(card(id::MARKET));
+        assert_eq!((g.count(Loc::Discard(P0), id::MARKET), g.count(Loc::Hand(P0), id::ESTATE)), (1, 1));
+    }
+
+    /// Dominion2nd p.14: the trash is required and offers each kind in hand, not the Remodel
+    /// itself and no Stop; the gain offers any Supply card at most two dearer, the trashed kind
+    /// included, and refuses dearer ones.
+    #[test]
+    fn remodel_offers_each_card_in_hand_then_each_card_at_most_two_dearer() {
+        let mut g = remodel_in_hand(&[id::REMODEL, id::SILVER, id::ESTATE]);
+        g.play(id::REMODEL);
+        assert_eq!(offered(&g.legal()), [Some("Silver"), Some("Estate")]);
+        for c in [Choice::Stop, card(id::REMODEL), card(id::GOLD)] {
+            g.refused(c);
+        }
+        g.step(card(id::SILVER));
+        let five = ["Copper", "Silver", "Estate", "Duchy", "Curse", "Remodel", "Market", "Smithy"].map(Some);
+        assert_eq!(offered(&g.legal()), five);
+        for c in [card(id::GOLD), card(id::PROVINCE), Choice::Stop] {
+            g.refused(c);
+        }
+        g.accepted(&g.legal());
+    }
+
+    /// Dominion2nd p.14: with no card to trash, nothing is gained.
+    #[test]
+    fn remodel_with_an_empty_hand_gains_nothing() {
+        let mut g = remodel_in_hand(&[id::REMODEL]);
+        let discard = g.size(Loc::Discard(P0));
+        g.play(id::REMODEL);
+        assert!(g.past_actions());
+        assert_eq!(g.size(Loc::Discard(P0)), discard);
+    }
+}

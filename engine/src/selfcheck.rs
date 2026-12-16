@@ -11,16 +11,36 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::frame::{Measure, Steps};
+use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
-use crate::turn::{Phase, TreasureAnswer};
-use crate::zones::{Loc, DECK_CAP};
+use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer};
+use crate::zones::{Counts, Loc, DECK_CAP};
 
-/// The kingdom cards the run loop runs. A self-check kingdom is a non-empty subset of them:
-/// the rulebook asks for ten kingdom piles (Dominion2nd p.3), and no more kinds run yet.
-pub const KINGDOM_CARDS: [&str; 5] = ["Village", "Smithy", "Festival", "Laboratory", "Market"];
+/// The kingdom cards the run loop runs: the 26 of the base set (Dominion2nd p.2). A self-check
+/// kingdom is ten of them, as the rulebook asks (p.3).
+pub const KINGDOM_CARDS: [&str; 16] = [
+    "Artisan",
+    "Cellar",
+    "Chapel",
+    "Council Room",
+    "Festival",
+    "Gardens",
+    "Harbinger",
+    "Laboratory",
+    "Market",
+    "Mine",
+    "Moneylender",
+    "Poacher",
+    "Remodel",
+    "Smithy",
+    "Village",
+    "Workshop",
+];
+
+/// Kingdom piles in a self-check game (Dominion2nd p.3).
+const KINGDOM_SIZE: usize = 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Agent {
@@ -72,6 +92,8 @@ pub struct Report {
     pub first_failure: Option<String>,
     /// Plays per card, counted from the choices that play cards.
     pub plays: BTreeMap<CardId, u64>,
+    /// Steps per decision kind: the asker (a phase or a card) and the pause's position.
+    pub kinds: BTreeMap<String, u64>,
     pub wins: [u64; Player::COUNT],
     pub ties: u64,
     pub maxima: Maxima,
@@ -102,6 +124,8 @@ impl fmt::Display for Report {
         )?;
         let plays: Vec<String> = self.plays.iter().map(|(c, n)| format!("{}={n}", c.name())).collect();
         writeln!(f, "plays {}", plays.join(" "))?;
+        let kinds: Vec<String> = self.kinds.iter().map(|(k, n)| format!("{k}={n}")).collect();
+        writeln!(f, "decision_kinds {}", kinds.join(" "))?;
         writeln!(f, "results p0_wins={} p1_wins={} ties={}", self.wins[0], self.wins[1], self.ties)?;
         write!(
             f,
@@ -116,12 +140,14 @@ impl fmt::Display for Report {
     }
 }
 
-/// A non-empty subset of `KINGDOM_CARDS`, each subset equally likely.
+/// Ten of `KINGDOM_CARDS`, each set of ten equally likely.
 pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
-    let mask = 1 + rng.below((1 << KINGDOM_CARDS.len()) - 1);
-    let names: Vec<&str> =
-        KINGDOM_CARDS.iter().enumerate().filter(|(i, _)| mask >> i & 1 != 0).map(|(_, n)| *n).collect();
-    Kingdom::from_names(&names, &[]).expect("the cards the run loop runs")
+    let mut names = KINGDOM_CARDS;
+    for i in 0..KINGDOM_SIZE {
+        let j = i + rng.below((names.len() - i) as u32) as usize;
+        names.swap(i, j);
+    }
+    Kingdom::from_names(&names[..KINGDOM_SIZE], &[]).expect("the cards the run loop runs")
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -206,12 +232,19 @@ pub fn choose(agent: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choice
     }
 }
 
-/// The cards a choice plays: an Action or a Treasure by name, or every Treasure in hand that
-/// "play all" plays.
+/// The cards a choice plays: an Action or a Treasure by name, every Treasure in hand that
+/// "play all" plays, a card Throne Room plays twice (Dominion2nd p.14), or the card Vassal
+/// turned up and plays (p.14).
 fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) {
     let p = d.subject;
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night), 0, Choice::Card(id)) => {
+            *out.entry(id).or_default() += 1;
+        }
+        (Asker::Card(by), 0, Choice::Card(id)) if by == id::THRONE_ROOM => {
+            *out.entry(id).or_default() += 2;
+        }
+        (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
             *out.entry(id).or_default() += 1;
         }
         (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
@@ -229,31 +262,59 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
     }
 }
 
-/// The plays counted from a choice against the engine's own count of plays this turn, when the
-/// step stayed in one turn.
-fn plays_match(s: &State, before: &crate::turn::Turn, plays: &BTreeMap<CardId, u64>) -> Option<(Failure, String)> {
-    if s.turn.number != before.number {
+/// Plays the stack still owes, by kind: the plays left of a repeated play (`Resolved`,
+/// `NextPlay`) and play steps not run yet. A Throne Room's second play waits there while the
+/// first one pauses at a decision.
+fn owed(s: &State) -> Counts {
+    let mut owed = Counts::default();
+    for f in s.stack.as_slice() {
+        let (card, n) = match *f {
+            Frame::Engine(EngineFrame::Resolved { me, plays_left } | EngineFrame::NextPlay { me, plays_left }) => {
+                (s.zones.find(me.host).map_or(me.card(), |r| r.card()), plays_left)
+            }
+            Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, .. })) => (card, times),
+            _ => continue,
+        };
+        for _ in 0..n {
+            owed.bump(card);
+        }
+    }
+    owed
+}
+
+/// The plays counted from a choice against the engine's own count, when the step stayed in one
+/// turn: the plays the engine made this step, plus what the stack owes now less what it owed
+/// before, equal the plays the choice asked for.
+fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Option<(Failure, String)> {
+    if s.turn.number != before.turn.number {
         return None;
     }
+    let (owed_now, owed_before) = (owed(s), owed(before));
     s.kinds.slots().find_map(|k| {
-        let engine = (s.turn.played.get(k) - before.played.get(k)) as u64;
-        let counted = plays.get(&s.id(k)).copied().unwrap_or(0);
+        let engine = s.turn.played.get(k) as i64 - before.turn.played.get(k) as i64 + owed_now.get(k) as i64
+            - owed_before.get(k) as i64;
+        let counted = plays.get(&s.id(k)).copied().unwrap_or(0) as i64;
         (engine != counted)
             .then(|| (Failure::Invariant, format!("{} played {engine} times, counted {counted}", s.id(k).name())))
     })
 }
 
 /// Victory points recounted from the cards each player has, with the printed values of the
-/// cards the run loop runs, for comparison with the engine's result.
+/// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
+/// per full ten cards its owner has (Dominion2nd p.12).
 fn recount(s: &State) -> [i16; Player::COUNT] {
-    let value = |c: CardId| match c {
+    let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
         c if c == id::DUCHY => 3,
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
+        c if c == id::GARDENS => (cards / 10) as i16,
         _ => 0,
     };
-    [Player::P0, Player::P1].map(|p| s.zones.owned(p).iter().map(|(k, n)| value(s.id(k)) * n as i16).sum())
+    [Player::P0, Player::P1].map(|p| {
+        let owned = s.zones.owned(p);
+        owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum()
+    })
 }
 
 /// What one game found.
@@ -263,10 +324,35 @@ struct Game {
     capped: bool,
     failure: Option<(Failure, String)>,
     plays: BTreeMap<CardId, u64>,
+    kinds: BTreeMap<String, u64>,
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
     cards: usize,
+}
+
+type Bounds = (usize, usize, usize);
+type Found = Option<(Failure, String)>;
+
+/// The checks a game runs: after every step, on the plays of every step, and at the end. `run`
+/// uses `CHECKS`; a test passes failing ones to show that `run` calls each and counts what it
+/// reports.
+#[derive(Clone, Copy)]
+struct Checks {
+    step: fn(&State, &Counts, Bounds) -> Found,
+    plays: fn(&State, &State, &BTreeMap<CardId, u64>) -> Found,
+    end: fn(&State, &Measure, usize) -> Found,
+}
+
+const CHECKS: Checks = Checks { step: check, plays: plays_match, end: check_end };
+
+/// The name of a decision kind in the report: the phase or the card that asks, and the pause's
+/// position in its frame list.
+fn kind_name(d: Decision) -> String {
+    match d.kind.asker {
+        Asker::Turn(phase) => format!("{phase:?}/{}", d.kind.step),
+        Asker::Card(c) => format!("{}/{}", c.name(), d.kind.step),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -276,19 +362,20 @@ enum Failure {
 }
 
 /// The checks after every step: the census against the setup totals, the zone invariants, the
-/// stack bound, no pending effect past its bound, no selection left over (no kind the run loop
-/// runs picks a set), and a decision with a legal choice.
-fn check(s: &State, totals: &crate::zones::Counts, bounds: (usize, usize, usize)) -> Option<(Failure, String)> {
+/// stack bound, no pending effect past its bound, no selection marks except the subject's of a
+/// set pick in progress, and a decision with a legal choice.
+fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
     if s.zones.census() != *totals {
         return Some((Failure::Census, "the census differs from the setup totals".to_string()));
     }
+    let picking = s.stack.last().filter(|f| f.is_pick()).and_then(|f| f.asking(s)).map(|a| a.subject);
     let broken = s.zones.violation().or_else(|| {
         let (stack_bound, pending_bound, _) = bounds;
         if s.stack.len() > stack_bound {
             Some(format!("stack {} past its bound {stack_bound}", s.stack.len()))
         } else if s.pending.len() > pending_bound {
             Some(format!("{} pending entries past the bound {pending_bound}", s.pending.len()))
-        } else if [Player::P0, Player::P1].iter().any(|&p| s.zones.selected(p).total() > 0) {
+        } else if [Player::P0, Player::P1].iter().any(|&p| s.zones.selected(p).total() > 0 && picking != Some(p)) {
             Some("a selection outlived its pick".to_string())
         } else if s.decision().is_some() && s.legal().is_empty() {
             Some("a decision with no legal choice".to_string())
@@ -301,7 +388,7 @@ fn check(s: &State, totals: &crate::zones::Counts, bounds: (usize, usize, usize)
 
 /// The checks at the end of a game: the engine's points against a recount from the cards, and
 /// the pinned in-play records measured against their bound.
-fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Option<(Failure, String)> {
+fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
@@ -310,7 +397,7 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Option<(Failu
         .then(|| (Failure::Invariant, format!("{} pinned records past the bound {pinned_bound}", measure.pinned)))
 }
 
-fn play_one(cfg: &Config, g: u64) -> Game {
+fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
@@ -324,8 +411,9 @@ fn play_one(cfg: &Config, g: u64) -> Game {
         steps: 0,
         decisions: 0,
         capped: false,
-        failure: check(&s, &totals, bounds),
+        failure: (checks.step)(&s, &totals, bounds),
         plays: BTreeMap::new(),
+        kinds: BTreeMap::new(),
         end: None,
         measure: Measure::default(),
         bounds,
@@ -341,18 +429,19 @@ fn play_one(cfg: &Config, g: u64) -> Game {
         let c = choose(cfg.agent, d, &legal, &mut agent);
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
-        let before = s.turn;
+        let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
-        game.failure = check(&s, &totals, bounds).or_else(|| plays_match(&s, &before, &plays));
+        *game.kinds.entry(kind_name(d)).or_default() += 1;
+        game.failure = (checks.step)(&s, &totals, bounds).or_else(|| (checks.plays)(&s, &before, &plays));
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
     }
     game.measure = steps.measured().unwrap_or_default();
     if game.failure.is_none() {
-        game.failure = check_end(&s, &game.measure, bounds.2);
+        game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     game.end = Some(s);
     game
@@ -360,10 +449,14 @@ fn play_one(cfg: &Config, g: u64) -> Game {
 
 /// Plays `cfg.games` games and checks every step.
 pub fn run(cfg: &Config) -> Report {
+    run_with(cfg, CHECKS)
+}
+
+fn run_with(cfg: &Config, checks: Checks) -> Report {
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
     for g in 0..cfg.games {
         r.games += 1;
-        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g))) {
+        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks))) {
             Ok(game) => game,
             Err(e) => {
                 r.panics += 1;
@@ -385,6 +478,9 @@ pub fn run(cfg: &Config) -> Report {
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
+        }
+        for (k, n) in game.kinds {
+            *r.kinds.entry(k).or_default() += n;
         }
         if let Some(end) = &game.end {
             r.turns += end.turn.number as u64;
@@ -453,7 +549,26 @@ fn play_copy(mut s: State, mut chance: Capped, first: Choice, rng: &mut Rng, tur
 /// original after its own step; and play another copy to its end from another choice, then
 /// compare the original with a copy saved before. Finally replay the seed and the choices and
 /// compare the end states.
+///
+/// What it proves: a step is a function of the state and the chance source (no hidden global,
+/// no dependence on iteration order), and a game is a function of its seed and its choices. It
+/// does not prove that copies are independent: `State` is `Copy` and holds no reference, so
+/// the comparison of the original with the copy saved before cannot fail in safe code.
 pub fn replay_check(cfg: &Config) -> ReplayReport {
+    replay_check_with(cfg, Fault::None)
+}
+
+/// A fault a test plants in `replay_check_with` to show that it reports what it compares.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Fault {
+    None,
+    /// The replay draws from another seed.
+    Replay,
+    /// The copy is stepped with another chance source.
+    Step,
+}
+
+fn replay_check_with(cfg: &Config, fault: Fault) -> ReplayReport {
     let mut r = ReplayReport::default();
     for g in 0..cfg.games {
         r.games += 1;
@@ -478,6 +593,9 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
                 play_copy(s, chance, other, &mut Rng::new(agent_seed ^ 1), cfg.turn_cap);
                 independent &= s == saved;
                 let (mut copy, mut copy_chance) = (s, chance);
+                if fault == Fault::Step {
+                    copy_chance = Capped::for_turns(chance_seed ^ 1, cfg.turn_cap);
+                }
                 copy.step(c, &mut copy_chance).expect("legal");
                 (copy, copy_chance)
             });
@@ -487,7 +605,8 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
                 independent &= (s, chance) == same;
             }
         }
-        let mut again_chance = Capped::for_turns(chance_seed, cfg.turn_cap);
+        let replay_seed = if fault == Fault::Replay { chance_seed ^ 1 } else { chance_seed };
+        let mut again_chance = Capped::for_turns(replay_seed, cfg.turn_cap);
         let mut again = kingdom.start(rules, &mut again_chance).expect("the same kingdom");
         for &c in &choices {
             if again.step(c, &mut again_chance).is_err() {
@@ -513,10 +632,7 @@ mod tests {
     use super::*;
     use crate::frame::Frame;
     use crate::ids::Slot;
-    use crate::turn::{score, About, EngineFrame, When, Window};
-    use crate::zones::Counts;
-
-    type Bounds = (usize, usize, usize);
+    use crate::turn::{score, About, When, Window};
 
     /// A game of the base piles and Village at its first decision, its census as the setup
     /// totals, and its bounds.
@@ -620,7 +736,7 @@ mod tests {
         let (mut s, _, _) = fixture();
         let d = s.decision().expect("the first decision");
         assert_eq!(d.kind.asker, Asker::Turn(Phase::Treasure));
-        let before = s.turn;
+        let before = s;
         let c = Choice::Card(id::COPPER);
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
@@ -648,6 +764,50 @@ mod tests {
         failed(check_end(&s, &measure, pinned), Failure::Invariant, "pinned records past the bound");
     }
 
+    fn census_fails_after_the_first_turn(s: &State, _: &Counts, _: Bounds) -> Found {
+        (s.turn.number >= 2).then(|| (Failure::Census, "planted census failure".to_string()))
+    }
+
+    fn plays_fail(_: &State, _: &State, _: &BTreeMap<CardId, u64>) -> Found {
+        Some((Failure::Invariant, "planted play-count failure".to_string()))
+    }
+
+    fn end_fails(_: &State, _: &Measure, _: usize) -> Found {
+        Some((Failure::Invariant, "planted end failure".to_string()))
+    }
+
+    /// `run` calls each check after the steps of every game and counts what it reports: a
+    /// planted failure in the per-step check (only once a game has left its first turn), in the
+    /// play count, and in the end check is counted once per game under its kind and named in
+    /// `first_failure` (the second review of pull request 16, S3).
+    #[test]
+    fn run_reports_each_check_that_fails() {
+        let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400 };
+        let r = run_with(&cfg, Checks { step: census_fails_after_the_first_turn, ..CHECKS });
+        assert_eq!((r.census_failures, r.invariant_failures, r.failures()), (3, 0, 3), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted census")), "{r}");
+        let r = run_with(&cfg, Checks { plays: plays_fail, ..CHECKS });
+        assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted play-count")), "{r}");
+        let r = run_with(&cfg, Checks { end: end_fails, ..CHECKS });
+        assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted end")), "{r}");
+        assert_eq!(run_with(&cfg, CHECKS).failures(), 0);
+    }
+
+    /// `replay_check` reports a replay that ends in another state, and a copy whose step parts
+    /// from the original's (the second review of pull request 16, S4).
+    #[test]
+    fn replay_check_reports_an_unequal_replay_and_an_unequal_step() {
+        let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400 };
+        let r = replay_check_with(&cfg, Fault::Replay);
+        assert_eq!((r.replays_equal, r.copies_independent), (0, 6), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("replay ended in another state")), "{r}");
+        let r = replay_check_with(&cfg, Fault::Step);
+        assert_eq!((r.replays_equal, r.copies_independent), (6, 0), "{r}");
+        assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("a copy and the original parted")), "{r}");
+    }
+
     /// The step cap of the tests: a game in which no one ever buys does not end, and it fails
     /// at the draw cap with a message instead of running on.
     #[test]
@@ -658,5 +818,221 @@ mod tests {
         for _ in 0..10_000 {
             s.step(Choice::Stop, &mut chance).expect("Stop is always legal here");
         }
+    }
+}
+
+/// Test support for the rule tests of the cards: a game built by setup, with a player's hand,
+/// deck and discard pile arranged by moves that tell the other player nothing a test does not
+/// ask for, and the decision helpers the tests share.
+#[cfg(test)]
+pub(crate) mod kit {
+    pub(crate) use crate::decision::{Asker, Choice, Illegal};
+    pub(crate) use crate::ids::{id, CardId, Player, Slot};
+    pub(crate) use crate::state::Rules;
+    pub(crate) use crate::turn::Phase;
+    pub(crate) use crate::zones::Loc;
+
+    use super::Capped;
+    use crate::frame::{Frame, Paused};
+    use crate::setup::Kingdom;
+    use crate::state::State;
+    use crate::turn::{ActionPhase, EngineFrame, GainTo, Outcome};
+    use crate::zones::Move;
+
+    pub(crate) const P0: Player = Player::P0;
+    pub(crate) const P1: Player = Player::P1;
+
+    /// Steps a helper takes to reach a decision before it fails instead of running on.
+    const STEP_CAP: usize = 60;
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct Game {
+        pub(crate) s: State,
+        pub(crate) rng: Capped,
+    }
+
+    impl Game {
+        /// The base piles and `piles`, through setup's checks, at P0's first decision.
+        pub(crate) fn new(piles: &[&str]) -> Game {
+            Game::with(piles, Rules::default(), 17)
+        }
+
+        pub(crate) fn with(piles: &[&str], rules: Rules, seed: u64) -> Game {
+            let mut rng = Capped::test(seed);
+            let s =
+                Kingdom::from_names(piles, &[]).expect("cards the loop runs").start(rules, &mut rng).expect("setup");
+            Game { s, rng }
+        }
+
+        pub(crate) fn slot(&self, c: CardId) -> Slot {
+            self.s.slot_of(c).expect("in the game")
+        }
+
+        fn mv(&mut self, p: Player, m: Move) -> Outcome {
+            self.s.zones.apply(&self.s.kinds, p, p, m, &mut self.rng)
+        }
+
+        fn gain(&mut self, p: Player, c: CardId, to: GainTo) {
+            let k = self.slot(c);
+            assert_eq!(self.mv(p, Move::Gain(k, to)).moved, 1, "the Supply has a {}", c.name());
+        }
+
+        /// Test setup, not a game move: `p` holds `hand`; its deck is `top` (the top card first)
+        /// over `rest` in an order nobody knows; its discard pile is `discard`, the last card on
+        /// top. The cards are taken from the Supply and the old ones go to the trash. The hand and the
+        /// top cards reach their places through the deck, so only `p` knows them; the discard
+        /// pile is public, as any gain is.
+        pub(crate) fn arrange(
+            &mut self,
+            p: Player,
+            hand: &[CardId],
+            top: &[CardId],
+            rest: &[CardId],
+            discard: &[CardId],
+        ) {
+            for k in self.s.kinds.slots() {
+                while self.s.count(Loc::Hand(p), k) > 0 {
+                    self.mv(p, Move::Trash(k, Loc::Hand(p)));
+                }
+                while self.s.count(Loc::Discard(p), k) > 0 {
+                    self.mv(p, Move::Trash(k, Loc::Discard(p)));
+                }
+            }
+            while self.s.size(Loc::Deck(p)) > 0 {
+                self.mv(p, Move::TrashFromDeck(0));
+            }
+            for &c in rest {
+                self.gain(p, c, GainTo::Discard);
+            }
+            if !rest.is_empty() {
+                self.mv(p, Move::Shuffle);
+            }
+            for &c in top.iter().rev().chain(hand.iter().rev()) {
+                self.gain(p, c, GainTo::Hand);
+                let k = self.slot(c);
+                self.mv(p, Move::Topdeck(k));
+            }
+            for _ in hand {
+                self.mv(p, Move::Draw);
+            }
+            for &c in discard {
+                self.gain(p, c, GainTo::Discard);
+            }
+        }
+
+        /// Test setup: `n` cards of `c` leave the Supply for the trash.
+        pub(crate) fn drain(&mut self, c: CardId, n: u8) {
+            let k = self.slot(c);
+            for _ in 0..n {
+                self.mv(P0, Move::Trash(k, Loc::Supply));
+            }
+        }
+
+        /// Victory points of each player now (`turn::score`).
+        pub(crate) fn vp(&self) -> [i16; 2] {
+            crate::turn::score(&self.s).vp
+        }
+
+        /// Test setup: the turn in progress goes back to its Action decision, as if it had
+        /// started with the zones `arrange` set.
+        pub(crate) fn action_phase(&mut self) {
+            let player = self.s.turn.player;
+            assert!(self.s.stack.pop().is_some_and(|f| f.asking(&self.s).is_some()));
+            self.s.turn.phase = Phase::Action;
+            self.s.stack.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
+            self.s.run(&mut self.rng);
+        }
+
+        pub(crate) fn step(&mut self, c: Choice) {
+            self.s.step(c, &mut self.rng).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+        }
+
+        pub(crate) fn play(&mut self, c: CardId) {
+            self.step(Choice::Card(c));
+        }
+
+        pub(crate) fn legal(&self) -> Vec<Choice> {
+            self.s.legal().as_slice().to_vec()
+        }
+
+        /// Who decides now, and which pause asks: the card (or phase) and the pause's position.
+        pub(crate) fn asks(&self) -> Option<(Player, Asker, u8)> {
+            self.s.decision().map(|d| (d.subject, d.kind.asker, d.kind.step))
+        }
+
+        /// Steps `c` on a copy and expects a refusal that leaves the state as it was.
+        pub(crate) fn refused(&self, c: Choice) {
+            let (mut s, mut rng) = (self.s, self.rng);
+            assert_eq!(s.step(c, &mut rng), Err(Illegal::NotOffered(c)), "{c:?}");
+            assert_eq!(s, self.s, "{c:?} changed the state");
+        }
+
+        /// Steps each choice on a copy and expects it accepted.
+        pub(crate) fn accepted(&self, legal: &[Choice]) {
+            for &c in legal {
+                let (mut s, mut rng) = (self.s, self.rng);
+                assert_eq!(s.step(c, &mut rng), Ok(()), "{c:?}");
+            }
+        }
+
+        /// Answers Stop until `p` faces the decision of `phase`.
+        pub(crate) fn until(&mut self, p: Player, phase: Phase) {
+            for _ in 0..STEP_CAP {
+                if self.asks() == Some((p, Asker::Turn(phase), 0)) {
+                    return;
+                }
+                self.step(Choice::Stop);
+            }
+            panic!("{p:?} did not face the {phase:?} decision within {STEP_CAP} steps");
+        }
+
+        pub(crate) fn count(&self, at: Loc, c: CardId) -> u8 {
+            self.s.count(at, self.slot(c))
+        }
+
+        pub(crate) fn size(&self, at: Loc) -> u16 {
+            self.s.size(at)
+        }
+
+        /// Cards of `c` in zone `at` that `viewer` knows of (`Zones::seen_by`).
+        pub(crate) fn seen(&self, viewer: Player, at: Loc, c: CardId) -> u8 {
+            self.s.zones.seen_by(viewer, at).get(self.slot(c))
+        }
+
+        pub(crate) fn top_of_discard(&self, p: Player) -> Option<CardId> {
+            self.s.zones.discard_top(p).map(|k| self.s.id(k))
+        }
+
+        /// The turn has left its Action phase: the decision is the Treasure or the Buy one.
+        pub(crate) fn past_actions(&self) -> bool {
+            matches!(self.asks(), Some((_, Asker::Turn(Phase::Treasure | Phase::Buy), 0)))
+        }
+
+        pub(crate) fn coins(&self) -> u16 {
+            self.s.turn.coins
+        }
+
+        pub(crate) fn actions(&self) -> u8 {
+            self.s.turn.actions
+        }
+
+        pub(crate) fn buys(&self) -> u8 {
+            self.s.turn.buys
+        }
+    }
+
+    pub(crate) fn card(c: CardId) -> Choice {
+        Choice::Card(c)
+    }
+
+    /// The cards a legal list offers by name, in order, with `Stop` as `None`.
+    pub(crate) fn offered(legal: &[Choice]) -> Vec<Option<&'static str>> {
+        legal
+            .iter()
+            .map(|c| match c {
+                Choice::Card(id) => Some(id.name()),
+                _ => None,
+            })
+            .collect()
     }
 }

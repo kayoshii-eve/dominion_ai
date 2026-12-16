@@ -14,3 +14,30 @@ fn play(h: Hook<'_, Laboratory>, me: Me) {
 }
 
 frames!(Laboratory => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    /// Dominion2nd p.13: two cards and one more Action.
+    #[test]
+    fn laboratory_draws_two_and_gives_an_action() {
+        let mut g = Game::new(&["Laboratory"]);
+        g.arrange(P0, &[id::LABORATORY, id::LABORATORY], &[id::GOLD, id::SILVER], &[], &[]);
+        g.action_phase();
+        g.play(id::LABORATORY);
+        assert_eq!(g.actions(), 1);
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Hand(P0), id::SILVER)), (1, 1));
+        assert_eq!(offered(&g.legal()), [None, Some("Laboratory")]);
+    }
+
+    /// Dominion2nd p.8: one card left and an empty discard pile: one card drawn.
+    #[test]
+    fn laboratory_draws_what_is_left() {
+        let mut g = Game::new(&["Laboratory"]);
+        g.arrange(P0, &[id::LABORATORY], &[id::GOLD], &[], &[]);
+        g.action_phase();
+        g.play(id::LABORATORY);
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (1, 1));
+    }
+}

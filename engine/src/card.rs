@@ -298,9 +298,37 @@ pub(crate) struct EachOther<V> {
     victim: V,
 }
 
-impl<C, V: Victim<C>> Then<C> for EachOther<V> {
+impl<C, V: Victim<C>> Then<C> for EachOther<V>
+where
+    EachOther<V>: Into<CardFrame>,
+{
+    /// The next victim in turn order from the attacker's left, skipping a player a reaction made
+    /// unaffected by this play; that victim's part runs, then the rest of the loop. With two
+    /// players there is one victim at most, so the rest is never planned.
     fn resume(self, h: Hook<'_, C>) {
-        todo!("next victim in `left` not unaffected: plan self minus that victim after victim.hit")
+        let Hook { s, steps, .. } = h;
+        let attacker = self.attacker.owner;
+        let unaffected = |p: Player| s.zones.find(self.attacker.host).is_some_and(|r| r.unaffected(p));
+        let mut left = self.left;
+        let mut victim = attacker;
+        let next = loop {
+            victim = victim.other();
+            if victim == attacker {
+                break None;
+            }
+            if left >> victim.index() & 1 == 0 {
+                continue;
+            }
+            left &= !(1 << victim.index());
+            if !unaffected(victim) {
+                break Some(victim);
+            }
+        };
+        let Some(victim) = next else { return };
+        self.victim.hit(Hook::new(s, steps), self.attacker, victim);
+        if left != 0 {
+            steps.push(Frame::Card(EachOther { left, ..self }.into()));
+        }
     }
 }
 
@@ -749,6 +777,10 @@ macro_rules! frames {
         )*
 
         impl $F {
+            /// The `later` structs in this list: the distinct later effects one player can
+            /// register through this card, which setup's pending bound sums.
+            pub(crate) const LATER_FRAMES: usize = 0 $( + $crate::card::frames!(@is_later $how) )*;
+
             #[allow(unused_mut, unused_assignments, unreachable_code)]
             fn step_index(&self) -> u8 {
                 let mut i = 0u8;
@@ -823,6 +855,8 @@ macro_rules! frames {
 
     (@is_after after) => { true };
     (@is_after $how:ident) => { false };
+    (@is_later later) => { 1 };
+    (@is_later $how:ident) => { 0 };
     (@is_pick pick) => { true };
     (@is_pick $how:ident) => { false };
 
@@ -1003,6 +1037,11 @@ macro_rules! registry {
 
             pub(crate) fn companions(self) -> &'static [$crate::card::Companion] {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COMPANIONS ),* }
+            }
+
+            /// The `later` structs in the card's `frames!` list.
+            pub(crate) fn later_frames(self) -> usize {
+                match self { $( Impl::$Name => $($seg)::+ :: Frame::LATER_FRAMES ),* }
             }
         }
 

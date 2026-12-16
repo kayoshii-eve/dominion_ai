@@ -74,3 +74,72 @@ frames!(Mine => enum Frame {
     ask TrashTreasure(TrashTreasure),
     ask GainTreasure(GainTreasure),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn mine_in_hand(piles: &[&str], hand: &[CardId]) -> Game {
+        let mut g = Game::new(piles);
+        g.arrange(P0, hand, &[], &[], &[]);
+        g.action_phase();
+        g
+    }
+
+    /// Dominion2nd p.13: a Copper trashed for a Silver into hand, which can be played the same
+    /// turn.
+    #[test]
+    fn mine_trashes_a_treasure_and_gains_one_up_to_three_dearer_into_hand() {
+        let mut g = mine_in_hand(&["Mine"], &[id::MINE, id::COPPER, id::ESTATE]);
+        let trash = g.count(Loc::Trash, id::COPPER);
+        g.play(id::MINE);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::MINE), 0)));
+        g.step(card(id::COPPER));
+        assert_eq!(g.count(Loc::Trash, id::COPPER), trash + 1, "trashed before the gain is asked");
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver")]);
+        g.refused(card(id::GOLD));
+        g.refused(Choice::Stop);
+        g.step(card(id::SILVER));
+        assert_eq!(g.count(Loc::Hand(P0), id::SILVER), 1);
+        assert_eq!(g.seen(P1, Loc::Hand(P0), id::SILVER), 1, "a gain is public");
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Treasure), 0)));
+        assert!(g.legal().contains(&card(id::SILVER)), "playable this turn");
+    }
+
+    /// Dominion2nd p.13: the trash is optional and only a Treasure; a Silver reaches a Gold;
+    /// the gain refuses a card that is no Treasure.
+    #[test]
+    fn mine_offers_stop_and_treasures_only() {
+        let mut g = mine_in_hand(&["Mine", "Market"], &[id::MINE, id::SILVER, id::ESTATE]);
+        g.play(id::MINE);
+        assert_eq!(offered(&g.legal()), [None, Some("Silver")]);
+        for c in [card(id::ESTATE), card(id::MINE), card(id::GOLD), Choice::Mode(0)] {
+            g.refused(c);
+        }
+        let mut stop = g;
+        stop.step(Choice::Stop);
+        assert_eq!(stop.count(Loc::Hand(P0), id::SILVER), 1, "Stop trashes nothing");
+        g.step(card(id::SILVER));
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Silver"), Some("Gold")]);
+        g.refused(card(id::MARKET));
+    }
+
+    /// Dominion2nd p.13: no Treasure to trash, no gain: the decision has Stop only.
+    #[test]
+    fn mine_without_a_treasure_gains_nothing() {
+        let mut g = mine_in_hand(&["Mine"], &[id::MINE, id::ESTATE]);
+        g.play(id::MINE);
+        assert!(g.past_actions());
+        assert_eq!(g.size(Loc::Hand(P0)), 1);
+    }
+
+    /// An empty Silver pile: a Copper reaches only a Copper.
+    #[test]
+    fn mine_does_not_offer_an_empty_pile() {
+        let mut g = mine_in_hand(&["Mine"], &[id::MINE, id::COPPER]);
+        g.drain(id::SILVER, 40);
+        g.play(id::MINE);
+        g.step(card(id::COPPER));
+        assert_eq!(g.count(Loc::Hand(P0), id::COPPER), 1, "the only choice, which the engine takes");
+    }
+}

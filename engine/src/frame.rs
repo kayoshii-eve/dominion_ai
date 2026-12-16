@@ -400,9 +400,11 @@ impl State {
     /// The run loop. Pops the top frame until a decision needs the caller or the game is over.
     /// A frame that asks nothing proceeds (a step, a `then`, a turn phase). A frame that asks
     /// with no legal choice ends, except a pick, which completes with what it holds; with one
-    /// legal choice and `Rules::auto_single`, the engine answers it and nothing records it (G7);
-    /// otherwise the frame goes back on top and the loop returns. An empty stack starts the
-    /// next turn. After each frame, the steps it planned go on the stack in written order.
+    /// legal choice and `Rules::auto_single`, the engine answers it and nothing records it (G7),
+    /// unless the turn before this one returned no decision (`Turn::return_first`); otherwise
+    /// the frame goes back on top and the loop returns. Every turn asks the Action decision, so
+    /// the loop returns within two turns however many choices are forced. An empty stack starts
+    /// the next turn. After each frame, the steps it planned go on the stack in written order.
     ///
     /// A step whose next frame below is an `after` continuation pushes `Deliver(outcome)` under
     /// the windows the step opens, so the outcome reaches its continuation after those windows
@@ -431,7 +433,7 @@ impl State {
                         let _ = top.answer(self, steps, Choice::Stop);
                     }
                     [] => {}
-                    &[only] if self.rules.auto_single => {
+                    &[only] if self.rules.auto_single && !self.turn.return_first => {
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
                         if answered == Answered::MorePicks {
                             self.stack.push(top);
@@ -439,6 +441,8 @@ impl State {
                     }
                     _ => {
                         self.stack.push(top);
+                        self.turn.returned = true;
+                        self.turn.return_first = false;
                         return;
                     }
                 }

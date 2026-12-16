@@ -8,7 +8,7 @@
 
 use core::cmp::Ordering;
 
-use crate::card::{AttackId, Autoplay, Fired, Hook, Live, Me, PlayId, PlaysCards, This};
+use crate::card::{AttackId, Autoplay, Fired, Hook, Live, Me, PlayId, PlaysCards, This, TriggerSpec};
 use crate::cards::Impl;
 use crate::chance::Chance;
 use crate::decision::{
@@ -142,6 +142,12 @@ pub(crate) struct Turn {
     /// at the start of each turn.
     pub(crate) played: crate::zones::Counts,
     pub(crate) number: u16,
+    /// A decision of this turn was returned to the caller.
+    pub(crate) returned: bool,
+    /// The turn before this one returned no decision: the first decision of this turn is
+    /// returned even with one legal choice, so `step` cannot run on for ever when every choice
+    /// is forced (`docs/rules/turn-structure.md`, A1).
+    pub(crate) return_first: bool,
 }
 
 impl Turn {
@@ -849,6 +855,20 @@ impl Window {
         self.used[k.index() / 8] >> (k.index() % 8) & 1 == 0
     }
 
+    /// The trigger this window offers for the player's card of kind `k`, with its index: the
+    /// first of the card's triggers at this timing whose `Live` zone holds the card.
+    fn card_trigger(&self, s: &State, k: Slot) -> Option<(usize, TriggerSpec)> {
+        let p = self.player;
+        let here = |live: Live| match live {
+            Live::Hand => self.unused(k) && s.count(Loc::Hand(p), k) > 0,
+            Live::InPlay => self.unused(k) && s.count(Loc::InPlay(p), k) > 0,
+            Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
+            Live::Table | Live::Held(_) => false,
+        };
+        let imp = s.behavior_of(k, Whose::Player(p));
+        (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == self.when && here(t.live))
+    }
+
     /// The effects waiting in this window for its player, each with whether it is optional
     /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
     /// effects with a frame that want this event (a pending effect is mandatory).
@@ -859,13 +879,7 @@ impl Window {
         };
         if s.kinds.triggers {
             for k in s.kinds.slots() {
-                let here = |live: Live| match live {
-                    Live::Hand => self.unused(k) && s.count(Loc::Hand(p), k) > 0,
-                    Live::InPlay => self.unused(k) && s.count(Loc::InPlay(p), k) > 0,
-                    Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
-                    Live::Table | Live::Held(_) => false,
-                };
-                if let Some(t) = triggers(s.behavior_of(k, Whose::Player(p)), &here) {
+                if let Some((_, t)) = self.card_trigger(s, k) {
                     f(Source::Card(k), t.optional);
                 }
             }
@@ -1044,10 +1058,7 @@ impl Paused for EngineFrame {
                     }
                 }
             }
-            EngineFrame::Fire(src) => todo!(
-                "firing window source {src:?}: the base-set unit (Moat, Merchant) and the probe unit (Durations, \
-                 Reserve, Tomb, States)"
-            ),
+            EngineFrame::Fire(src) => fire(s, steps, src),
             EngineFrame::Idle => {}
             EngineFrame::ActionPhase(_)
             | EngineFrame::Treasures(_)
@@ -1061,6 +1072,47 @@ impl Paused for EngineFrame {
 
 fn step(st: Step) -> Frame {
     Frame::Engine(EngineFrame::Step(st))
+}
+
+/// Resolves the source a window picked. The window, with that source marked used, is the frame
+/// below (`Window::resume`). `Fired` is built from it now, at the moment of firing. A card source
+/// runs the trigger the window offered for it; a pending effect gives up one copy and runs.
+fn fire(s: &mut State, steps: &mut Steps, src: Source) {
+    let Some(&Frame::Engine(EngineFrame::Window(w))) = s.stack.last() else {
+        unreachable!("Fire is planned above the window it fires from")
+    };
+    let fired = w.fired(s, src, None);
+    match src {
+        Source::Card(k) => {
+            let offered = Window { used: [0; 8], ..w };
+            let (i, t) = offered.card_trigger(s, k).expect("a card source the window listed has its trigger");
+            if t.live == Live::Tavern {
+                todo!("calling a Reserve card from the Tavern mat: the probe unit (Ratcatcher, Royal Carriage)")
+            }
+            s.behavior_of(k, Whose::Player(w.player)).fire(i, &*s, steps, fired);
+        }
+        Source::Pending(i) => {
+            if let Some(f) = s.pending.take_one(i as usize).frame {
+                f.deliver(&*s, steps, Delivery::Fired(fired));
+            }
+        }
+        Source::Landscape(_) | Source::State(_) => {
+            todo!("firing a landscape or a State: the probe unit (Tomb, Deluded, Envious)")
+        }
+    }
+}
+
+/// Whether anything in the game can put an effect into a window at `when`: a kind's trigger at
+/// that timing, a landscape's, a held State's, or a pending effect waiting for it. A bulk move
+/// opens its windows, one per card moved, only then. Otherwise each would close at once (W7),
+/// and one move would put a frame per card on the stack, past any bound setup can derive.
+fn listens(s: &State, when: When) -> bool {
+    let at = |imp: Impl| (0..).map_while(|i| imp.trigger(i)).any(|t| t.when == when);
+    let held = |st: StateCard| [Player::P0, Player::P1].into_iter().any(|p| s.holds_state(p, st));
+    s.kinds.triggers && s.kinds.slots().any(|k| at(s.behavior(k)))
+        || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
+        || STATES.into_iter().filter(|&st| held(st)).filter_map(|st| Impl::of(st.card())).any(at)
+        || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
 }
 
 /// Turn-structure 1 and 2: the next turn, its counters, the player's hold-only entries used
@@ -1091,6 +1143,8 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
         previous_was_mine: prev.number > 0 && prev.player == player,
         played: Counts::default(),
         number: prev.number.saturating_add(1),
+        returned: false,
+        return_first: prev.number > 0 && !prev.returned,
     };
     if kind == TurnKind::Normal {
         let t = &mut s.tokens[player.index()];
@@ -1347,7 +1401,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             let o = apply(s, p, m, chance);
             s.zones.clear_selected(p);
             // Every card moves first; then one window per card (Dominion-Rules-DarkAges p.3, p.6).
-            if o.moved > 0 {
+            if o.moved > 0 && listens(s, w) {
                 for (k, n) in picked.iter() {
                     for _ in 0..n {
                         steps.push(Frame::Engine(window(w, p, About::Moved(k))));
@@ -1420,6 +1474,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
 /// `Resolved`. Each play counts in the turn's plays of its kind.
 fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8) {
     s.turn.played.bump(played);
+    // A reaction answers one play: the second play of a repeated Attack can be answered again.
+    s.zones.clear_unaffected(me.host);
     if s.types_of(played, Whose::Player(me.owner)).has(Types::ATTACK) {
         steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
     }
@@ -1931,6 +1987,83 @@ mod rules {
         g.step(Choice::Stop);
         g.until(P1, Phase::Treasure);
         assert_eq!(g.counters(), (1, 1, 0), "P1 starts with one Action, one Buy and no coins");
+    }
+
+    /// Dominion2nd p.5: coins and Buys left after a purchase are gone when the turn ends too. P0
+    /// buys a Silver with 9 coins and 3 Buys, keeps 6 coins and 2 Buys unspent, and stops; P1's
+    /// turn starts at 1, 1 and 0 (the second review of pull request 16, S1).
+    #[test]
+    fn coins_and_buys_left_after_a_purchase_are_gone_at_the_next_turn() {
+        let mut g = Game::new(&["Festival", "Market"], Rules::default());
+        g.hand(P0, &[(id::FESTIVAL, 1), (id::MARKET, 1), (id::GOLD, 3)]);
+        g.action_phase();
+        g.step(g.card(id::FESTIVAL));
+        g.step(g.card(id::MARKET));
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+        g.until(P0, Phase::Buy);
+        let coins = g.counters().2;
+        assert!(coins >= 9, "{coins}");
+        g.step(g.card(id::SILVER));
+        assert_eq!((g.counters().1, g.counters().2), (2, coins - 3), "a purchase that leaves coins and Buys");
+        assert_eq!(g.phase(), Some((P0, Phase::Buy, 0)));
+        g.step(Choice::Stop);
+        g.until(P1, Phase::Treasure);
+        assert_eq!((g.s.turn.player, g.counters()), (P1, (1, 1, 0)));
+    }
+
+    /// Dominion2nd p.5, p.6: the game ends once the turn is over, so the turn that takes the last
+    /// Province still draws its next hand in Clean-up and runs the end-of-turn window before the
+    /// end check: the hand holds 5 cards, nothing is left in play, and no frame of the turn is
+    /// left (the second review of pull request 16, S2).
+    #[test]
+    fn the_turn_that_ends_the_game_draws_its_next_hand_and_runs_the_end_of_turn_window_first() {
+        let mut g = Game::new(&["Market"], Rules::default());
+        g.drain(id::PROVINCE, 7);
+        g.hand(P0, &[(id::GOLD, 4)]);
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+        g.until(P0, Phase::Buy);
+        g.step(g.card(id::PROVINCE));
+        assert!(g.s.status().over().is_some());
+        assert_eq!([Loc::Hand(P0), Loc::InPlay(P0)].map(|at| g.s.size(at)), [5, 0], "the Clean-up draw ran");
+        assert_eq!(g.s.stack.len(), 0, "the end-of-turn window and the turn's end ran: no frame is left");
+    }
+
+    /// A game in which every decision of both players has one legal choice: nothing in any hand,
+    /// deck or discard pile, and the Copper and Curse piles empty, so no card can be bought. With
+    /// `auto_single` the engine would take every decision itself and `step` would never return;
+    /// after a turn that returned no decision, the first decision of the next turn is returned
+    /// (turn-structure A1). Each `step` returns after two turns, and the game replays from the
+    /// same state, chance source and choices to an equal state.
+    #[test]
+    fn a_game_of_forced_choices_returns_to_the_caller_and_replays() {
+        let mut g = Game::new(&["Chapel"], Rules::default());
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        for p in [P0, P1] {
+            g.hand(p, &[]);
+            while g.s.size(Loc::Deck(p)) > 0 {
+                g.mv(p, Move::TrashFromDeck(0));
+            }
+        }
+        assert_eq!(g.phase(), Some((P0, Phase::Treasure, 0)));
+        let (start, rng) = (g.s, g.rng);
+        let mut choices = Vec::new();
+        for _ in 0..20 {
+            let turn = g.s.turn.number;
+            assert_eq!(g.s.legal().as_slice(), [Choice::Stop], "one legal choice");
+            g.step(Choice::Stop);
+            choices.push(Choice::Stop);
+            assert_eq!(g.phase(), Some((P0, Phase::Action, 0)), "returned at P0's Action decision");
+            assert!(g.s.turn.number <= turn + 2, "within two turns");
+        }
+        assert_eq!(g.s.turn.number, 41);
+        let (mut again, mut again_rng) = (start, rng);
+        for &c in &choices {
+            again.step(c, &mut again_rng).expect("the recorded choice");
+        }
+        assert_eq!((again, again_rng), (g.s, g.rng));
     }
 
     /// Dominion2nd p.5: a card may be bought when the coins cover its cost. With 5 coins a

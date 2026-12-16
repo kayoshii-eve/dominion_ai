@@ -16,3 +16,29 @@ fn play(h: Hook<'_, Market>, me: Me) {
 }
 
 frames!(Market => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    /// Dominion2nd p.13: one card, one more Action, one coin and one more Buy.
+    #[test]
+    fn market_draws_one_and_gives_an_action_a_coin_and_a_buy() {
+        let mut g = Game::new(&["Market"]);
+        g.arrange(P0, &[id::MARKET, id::MARKET], &[id::GOLD], &[], &[]);
+        g.action_phase();
+        g.play(id::MARKET);
+        assert_eq!((g.actions(), g.coins(), g.buys()), (1, 1, 2));
+        assert_eq!(g.count(Loc::Hand(P0), id::GOLD), 1);
+    }
+
+    /// Dominion2nd p.8: nothing to draw; the counters still come.
+    #[test]
+    fn market_with_nothing_to_draw_gives_its_counters() {
+        let mut g = Game::new(&["Market"]);
+        g.arrange(P0, &[id::MARKET], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::MARKET);
+        assert_eq!((g.actions(), g.coins(), g.buys(), g.size(Loc::Hand(P0))), (1, 1, 2, 0));
+    }
+}

@@ -43,3 +43,49 @@ impl Selects<Poacher> for DiscardPerEmpty {
 frames!(Poacher => enum Frame {
     pick DiscardPerEmpty(DiscardPerEmpty),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn poacher_played(empty: &[(CardId, u8)], hand: &[CardId]) -> Game {
+        let mut g = Game::new(&["Poacher"]);
+        for &(c, n) in empty {
+            g.drain(c, n);
+        }
+        g.arrange(P0, hand, &[id::GOLD], &[], &[]);
+        g.action_phase();
+        g.play(id::POACHER);
+        g
+    }
+
+    /// Dominion2nd p.13: the card is drawn before the discard; no empty pile, no discard.
+    #[test]
+    fn poacher_draws_and_gives_an_action_and_a_coin_and_discards_nothing_without_an_empty_pile() {
+        let g = poacher_played(&[], &[id::POACHER, id::ESTATE]);
+        assert_eq!((g.actions(), g.coins()), (1, 1));
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Discard(P0))), (1, 0));
+    }
+
+    /// Dominion2nd p.13: one discard per empty Supply pile, the base piles included; the card
+    /// just drawn can be one of them. The pick is required, so Stop is refused until the set is
+    /// complete.
+    #[test]
+    fn poacher_discards_once_for_each_empty_pile_after_drawing() {
+        let mut g = poacher_played(&[(id::CURSE, 10), (id::ESTATE, 8)], &[id::POACHER, id::COPPER, id::DUCHY]);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::POACHER), 0)));
+        assert_eq!(offered(&g.legal()), [Some("Copper"), Some("Gold"), Some("Duchy")]);
+        g.refused(Choice::Stop);
+        g.step(card(id::GOLD));
+        assert_eq!(g.size(Loc::Discard(P0)), 2, "the second pick had one choice, which the engine took");
+        assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.count(Loc::Discard(P0), id::DUCHY)), (1, 1));
+        assert_eq!(g.size(Loc::Hand(P0)), 1);
+    }
+
+    /// Dominion2nd p.13: more empty piles than cards in hand: the whole hand goes.
+    #[test]
+    fn poacher_discards_the_whole_hand_when_it_is_short() {
+        let g = poacher_played(&[(id::CURSE, 10), (id::ESTATE, 8), (id::DUCHY, 8)], &[id::POACHER]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Discard(P0), id::GOLD)), (0, 1));
+    }
+}

@@ -402,6 +402,11 @@ impl Played {
         self.card
     }
 
+    /// Whether a reaction made `p` unaffected by the current play of this card (Moat).
+    pub(crate) fn unaffected(&self, p: Player) -> bool {
+        self.unaffected >> p.index() & 1 != 0
+    }
+
     pub(in crate::kernel) const EMPTY: Played = Played {
         live: false,
         gen: 0,
@@ -863,6 +868,13 @@ impl Zones {
         }
     }
 
+    /// A new play of `r` starts: no player is unaffected by it yet.
+    pub(in crate::kernel) fn clear_unaffected(&mut self, r: PlayRef) {
+        if let Some(ix) = self.live(r) {
+            self.play.cards[ix].unaffected = 0;
+        }
+    }
+
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
     /// it is kept by a card that stays. A fixed point over `keeps`, computed each Clean-up. A
     /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
@@ -1069,6 +1081,37 @@ impl Zones {
     #[cfg(test)]
     pub(in crate::kernel) fn break_discard_top(&mut self, p: Player, top: Slot) {
         self.own[p.index()].discard_top = Some(top);
+    }
+
+    /// Test only: what `viewer` knows of zone `at`, by kind. The other player's hand and discard
+    /// pile are their seen marks; a deck is its positions `viewer` has seen; every other zone is
+    /// public. For the card tests of who learns what.
+    #[cfg(test)]
+    pub(in crate::kernel) fn seen_by(&self, viewer: Player, at: Loc) -> Counts {
+        let mut c = Counts::default();
+        match at {
+            Loc::Hand(p) if p != viewer => c = self.own[p.index()].hand_seen,
+            Loc::Discard(p) if p != viewer => c = self.own[p.index()].discard_seen,
+            Loc::Deck(p) => {
+                for cell in self.own[p.index()].deck.cells() {
+                    if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(viewer)) {
+                        c.add(card);
+                    }
+                }
+            }
+            _ => {
+                for s in Slot::all() {
+                    c.0[s.index()] = self.count(at, s);
+                }
+            }
+        }
+        c
+    }
+
+    /// Test only: the public top of `p`'s discard pile.
+    #[cfg(test)]
+    pub(in crate::kernel) fn discard_top(&self, p: Player) -> Option<Slot> {
+        self.own[p.index()].discard_top
     }
 }
 

@@ -44,3 +44,59 @@ impl Decide<Harbinger> for FromDiscard {
 frames!(Harbinger => enum Frame {
     ask FromDiscard(FromDiscard),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn harbinger_played(discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Harbinger"]);
+        g.arrange(P0, &[id::HARBINGER], &[id::COPPER], &[], discard);
+        g.action_phase();
+        g.play(id::HARBINGER);
+        g
+    }
+
+    /// Dominion2nd p.12: the card and the Action first; then a card from the discard pile onto
+    /// the deck.
+    #[test]
+    fn harbinger_draws_then_puts_a_card_from_the_discard_pile_onto_the_deck() {
+        let mut g = harbinger_played(&[id::GOLD, id::ESTATE]);
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.actions()), (1, 1), "drawn before the ask");
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::HARBINGER), 0)));
+        g.step(card(id::GOLD));
+        assert_eq!(g.s.known_top(P0, 0), g.s.slot_of(id::GOLD));
+        assert_eq!((g.size(Loc::Discard(P0)), g.count(Loc::Discard(P0), id::ESTATE)), (1, 1));
+    }
+
+    /// Dominion2nd p.12: optional; any kind in the discard pile. A card elsewhere is refused.
+    #[test]
+    fn harbinger_offers_stop_and_each_kind_in_the_discard_pile() {
+        let mut g = harbinger_played(&[id::GOLD, id::ESTATE]);
+        assert_eq!(offered(&g.legal()), [None, Some("Gold"), Some("Estate")]);
+        for c in [card(id::COPPER), card(id::SILVER), Choice::Mode(0)] {
+            g.refused(c);
+        }
+        g.step(Choice::Stop);
+        assert_eq!((g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))), (2, 0));
+    }
+
+    /// Dominion2nd p.8, p.9: the card goes onto the deck known to its owner only; the other
+    /// player sees a new top of the discard pile, drawn by chance whichever card moved (Q-0004).
+    #[test]
+    fn harbinger_hides_the_card_and_shows_a_new_top() {
+        let mut g = harbinger_played(&[id::GOLD, id::ESTATE]);
+        g.step(card(id::GOLD));
+        assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0));
+        assert_eq!(g.top_of_discard(P0), Some(id::ESTATE));
+        assert_eq!(g.seen(P1, Loc::Discard(P0), id::GOLD), 0);
+    }
+
+    /// An empty discard pile: Stop only, which the engine takes.
+    #[test]
+    fn harbinger_moves_nothing_when_the_discard_pile_is_empty() {
+        let g = harbinger_played(&[]);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Treasure)));
+        assert_eq!(g.size(Loc::Deck(P0)), 0);
+    }
+}
