@@ -123,7 +123,7 @@ impl After<Vassal> for Flipped {
 - G4 呼び出し側の例: 実装した。`engine/examples/caller.rs`。
 - G5 引きの抜けたログの再生: 形だけ。`GameLog::unlogged_draws` と `fallback_seed`、`Script::with_fallback`。これだけではサイトのログを再生できない（後の作業の「再生」）。
 - G6 場所による種別: 実装した。`State::types_of(slot, Whose)`。
-- G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。
+- G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。有効でも、決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。1ターンに多くて1回で、`step` は2ターン以内に戻る（`docs/rules/turn-structure.md` の A1）。
 - F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。
 - F2 Reckless: 実装した。`EngineFrame::Playing { me, follow }` で、1回の使用の中で指示を2回たどる。値は Trait のカード `Reckless` の `TraitRule` が持つ。
 - F3 カード番号の固定: 実装した。`data/cards/ids.txt`、`tools/cards/validate.py`。この直しの回で、`origin/main` の写しとの比較を CI に足した（下の「レビューへの対応」）。
@@ -334,7 +334,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
   - ルール（`turn.rs` の `rules`）: 使わなかった Action、Buy、コインが次のターンに残らないこと（`unused_actions_buys_and_coins_are_gone_at_the_next_turn`）。コストと等しいコインで買え、1 少ないと買えないこと（`a_card_is_bought_with_coins_equal_to_its_cost_and_not_one_less`）。Province が1枚残るターンでは続き、0 枚で終わること（`one_province_left_goes_on_and_none_left_ends_the_game`）。Copper の山も空の山に数えること（`the_copper_pile_counts_among_the_three_empty_piles`）。Night の決定は Night の種類がある時だけ出ること（`the_night_decision_appears_only_with_a_night_kind`。準備の確認を通さずに Werewolf を入れて作り、使わない）。
   - 決定: `Legal::write_mask` が、届く3種類の決定で、行動の空間の全部の番号について合法手の一覧と答えの道に一致し、空間の外に書かないこと（`the_mask_matches_the_legal_list_and_the_answer_path`）。
   - 自己検査（`selfcheck.rs`）: 確認ごとに、壊した状態を渡すと失敗を報告すること。census の不一致、区画の不変条件、スタックと保留効果の上限、残った選択、合法手のない決定、使用の数の不一致、得点の数え直し、固定される場の記録の上限。区画の不変条件はどの動詞でも壊せないので、`zones.rs` にテスト専用の `break_discard_top` を足した。複製の確認は、写しと元を同じ手で進めて比べ、別の手で最後まで進めた写しの後に元を保存した写しと比べる形に替えた（PR 16 のレビューの copy_same）。`State` は `Copy` なので、前の確認は失敗できなかった。`cd engine && cargo run --quiet --release --locked --example selfcheck -- 0 1000 20261216 1000` の出力は `replay games=1000 replays_equal=1000 copies_independent=1000` だった。
-  - 引く回数の上限: 終わらない対局は、実行のループの中で回り続け、`step` が戻らない。テストと自己検査は、引く回数に上限を持つ乱数（`selfcheck::Capped`）を使い、上限を超えるとメッセージ付きで panic する。上限はテストの値（10,000 枚）と、自己検査の値（打ち切りのターン数 + 2 に `DECK_CAP` を掛けた数）で、エンジンの決まりではない。ターンを進めるテストの補助（`until`）も、50 手で失敗する。この上限が終わらない対局を捕まえるのは、引き続ける間だけである（PR 16 の第2回のレビューの S6）。引かずに回り続ける対局は、基本セットの単位で入れたエンジンの決まり（`docs/rules/turn-structure.md` の A1）で `step` が2ターン以内に戻るようになり、自己検査の打ち切りのターン数が捕まえる。1つのターンの中で引かずに回り続ける形は、基本セットにはない。
+  - 引く回数の上限: 終わらない対局は、実行のループの中で回り続け、`step` が戻らない。テストと自己検査は、引く回数に上限を持つ乱数（`selfcheck::Capped`）を使い、上限を超えるとメッセージ付きで panic する。上限はテストの値（10,000 枚）と、自己検査の値（打ち切りのターン数 + 2 に `DECK_CAP` を掛けた数）で、エンジンの決まりではない。ターンを進めるテストの補助（`until`）も、50 手で失敗する。この上限が終わらない対局を捕まえるのは、引き続ける間だけである（PR 16 の第2回のレビューの S6）。引かずに回り続ける対局は、基本セットの単位で入れたエンジンの決まり（`docs/rules/turn-structure.md` の A1）で `step` が2ターン以内に戻るようになり、自己検査の打ち切りのターン数が捕まえる。テストのビルドでは、実行のループの1回の実行が 10,000 回回っても呼び出し側への決定に届かなければ、メッセージ付きで panic する（`frame.rs` の `TEST_PASSES`）。A1 が働かない、Attack のループが相手を何度も回る、といった引かずに回り続ける誤りは、テストを止めずに失敗させる。全部のテストは上限 500 でも通った（`TEST_PASSES` を 500 にして `cargo test --locked --lib` を1回）。release のビルドの自己検査には入らない。
   - 植えた誤りを1つずつ入れて `cd engine && cargo test --locked --lib` を実行し、戻した。どれも1つ以上のテストが落ち、実行は通常と同じ約 20 秒で終わった。結果の一覧は PR 16 の本文にある。新しいテストが見つけたエンジンの誤りはない。
 - 確かめていないこと: 窓に候補がある時の決定と解決（受け入れるカードに窓の源がない）。Possession のターンの操る人への見え方。観測、サンプリング、ログからの再生、まとめて進める環境（この単位の範囲の外）。
 
@@ -356,21 +356,21 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 
 基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした。準備は 26 種を受け入れ、ほかのカードを名指しして拒む。`cd engine && cargo test --locked --lib setup_refuses_every_card -- --nocapture` は `accepted at setup: 26 kingdom cards; refused: 15 cards` と表示した。`turn.rs` に残る `todo!()` は 14 個で、どれも試金石のカードを待つ（Event の購入、Debt、Way、酒場マットの札、ランドスケープと State の源、Reckless、Royal Carriage、Band of Misfits、Way of the Mouse、Overlord、Boon、Hex、State）。`card.rs` には残っていない。
 
-- 自己検査: 王国は 26 種から 10 種を一様に選ぶ。`cd engine && cargo run --release --locked --example selfcheck -- 100000 2000 20261216 1000` を HEAD 6f3e2c7 で1回実行した（release でビルドした同じ例を直接動かした）。
+- 自己検査: 王国は 26 種から 10 種を一様に選ぶ。`cd engine && cargo run --release --locked --example selfcheck -- 100000 2000 20261216 1000` を HEAD 6f3e2c7 で1回実行した（release でビルドした同じ例を直接動かした）。下の数はこの時のもので、集合の選択を直した後の数は「PR 17 のレビューの後で直したこと」にある。
   - Uniform: 100,000 局。`step` は 51,525,883 回、2つ以上の手がある決定は 39,624,299 回。打ち切り 0、panic 0、census の不一致 0、不変条件の破れ 0。
   - Greedy: 100,000 局。`step` は 38,707,223 回、決定は 27,322,350 回。打ち切り 0、panic 0、census の不一致 0、不変条件の破れ 0。
   - カードごとの使用（Uniform、Greedy の順）の最小は、Artisan の 7,339 と 249,544 で、どのカードも少なくとも一方で 1,000 回を超えた。Gardens は使えるカードではないので数に出ない。全部の数は PR 17 の本文と、同じコマンドの出力の `plays` の行にある。
-  - 決定の種類ごとの数は、出力の `decision_kinds` の行にある。基本セットの決定は、フェイズの決定（Action、Treasure、Buy）、窓（Action フェイズの Attack の窓、Treasure フェイズの Silver の窓）と、カード 13 種の止まった位置である。
+  - 決定の種類ごとの数は、出力の `decision_kinds` の行にある。基本セットの決定は、フェイズの決定（Action、Treasure、Buy）、窓（Action フェイズの Attack の窓、Treasure フェイズの Silver の窓）と、カード 16 種の 20 の止まった位置である（`decision_kinds` の行の `カード名/位置` を数えた。PR 17 のレビュー A も同じ数を数えた）。
   - 再生: 2,000 局（`auto_single` の有効と無効が半分ずつ）のすべてで、シードと記録した手から再生した最後の状態が元と等しかった（`replay games=2000 replays_equal=2000 copies_independent=2000`）。
 - 準備の上限と測った最大（同じ実行の `maxima` の行。Uniform、Greedy の順）:
   - フレームの積み: 導いた上限は王国によって違い、最大は 27。測った最大は 9 と 11。自己検査は毎手、その王国の上限と比べ、超えた手はなかった（不変条件の破れ 0）。
   - 保留効果: 上限 2（Merchant のある王国）、測った最大 1。Merchant の効果はそのターンの間だけなので、同時に持つのは手番の人だけである。
   - 固定される場の記録: 上限は王国によって違い、最大は 61。測った最大は 6 と 9 で、対局の終わりにその王国の上限と比べた。生きている記録の最大は 18 と 28。
   - 山札の長さの最大は 95 と 106、1局の札の総数は 270（基本の山 150、初期の山札 20、王国の山 100）。どれも `DECK_CAP` の 320 より小さい。
-  - 最も深い使用の測定: テスト `the_deepest_plays_stay_within_the_derived_bounds` は、Throne Room で Throne Room を使って2枚の Militia をそれぞれ2回使い、4回とも Moat で答える対局と、Library で引いた札を全部脇に置く対局を動かす。`cd engine && cargo test --locked --lib the_deepest_plays -- --nocapture` は、上限（スタック 17、保留効果 0、固定 31）に対し、前者で `stack: 9`、`pinned: 4`、後者で `stack: 5`、`pinned: 1` と表示した。
+  - 深さの見本（最も深い使用ではない）: テスト `depth_samples_stay_within_the_derived_bounds` は、Throne Room で Throne Room を使って2枚の Militia をそれぞれ2回使い、4回とも Moat で答える対局と、Library で引いた札を全部脇に置く対局を動かす。`cd engine && cargo test --locked --lib depth_samples -- --nocapture` は、上限（スタック 17、保留効果 0、固定 31）に対し、前者で `stack: 9`、`pinned: 4`、後者で `stack: 5`、`pinned: 1` と表示した。最も深い使用は、下の「PR 17 のレビューの後で直したこと」の連鎖のテストが測る。
   - 準備はどの基本セットの王国も上限で拒まない。最も深い王国（Throne Room、Vassal、Merchant、Moat、Militia、Bandit、Sentry、Poacher、Market、Library）の上限は `worst kingdom bounds: stack 27 pending 2 pinned 61` と表示され、容量の 96、24、64 より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。
 - ルールのテスト: 26 種の各カードのファイルに、確かめたルールブックのページをコメントに書いたテストがある（合わせて 98 個。`grep -c '#\[test\]' engine/src/cards/dominion/*.rs`）。書いた順の効果、各決定の合法手と拒む手、見る、公開する、隠す札について誰が何を知るか、山札、捨て札、手札、Supply の山が空か足りない時を確かめる。カードをまたぐテストは、Throne Room を Throne Room、Militia、Library、Sentry、Vassal、Moat に使うもの、Moat を4つの Attack それぞれに見せる時と見せない時、手札や山札が空の相手への Attack、2枚の Merchant と最初の Silver、Vassal がアクションとアクションでない札をめくる時、Library の途中で山札が尽きる時、勝利点カードのない手札への Bureaucrat、財宝を 0、1、2 枚めくる Bandit、9、10、29 枚の Gardens である。
-- 1つしか手のない決定のループ（A1）: テスト `a_game_of_forced_choices_returns_to_the_caller_and_replays` は、両方のプレイヤーの札が1枚もなく、Copper と Curse の山が空の対局で、`step` が毎回2ターン以内に戻り、同じ状態、乱数、手から再生すると等しい状態になることを確かめる。A1 を外した写しでは、このテストは 60 秒を超えて戻らなかった（`cargo test` の `has been running for over 60 seconds` の表示を見て止めた。1回）。
+- 1つしか手のない決定のループ（A1）: テスト `a_game_of_forced_choices_returns_to_the_caller_and_replays` は、両方のプレイヤーの札が1枚もなく、Copper と Curse の山が空の対局で、`step` が毎回2ターン以内に戻り、同じ状態、乱数、手から再生すると等しい状態になることを確かめる。A1 を外した写しでは、このテストは 60 秒を超えて戻らなかった（`cargo test` の `has been running for over 60 seconds` の表示を見て止めた。1回）。PR 17 のレビューの後、テストのビルドの実行のループの回数の上限で、A1 が働かない写しでもこのテストは止まらずに失敗する（下の「PR 17 のレビューの後で直したこと」の植えた誤り）。
 - PR 16 の第2回のレビューの提案 S1 から S6: S1 はテスト `coins_and_buys_left_after_a_purchase_are_gone_at_the_next_turn`、S2 はテスト `the_turn_that_ends_the_game_draws_its_next_hand_and_runs_the_end_of_turn_window_first`、S3 はテスト `run_reports_each_check_that_fails`、S4 はテスト `replay_check_reports_an_unequal_replay_and_an_unequal_step`、S5 は `replay_check` の説明、S6 は「実行のループとターンで確かめたこと」の引く回数の上限の項に書いた。
 - 速さ（暫定）: 共有のマシン（Apple M4 Max、16 コア）で、`cd engine && ./target/release/examples/speed 10000 10000000`（`cargo build --release --locked --example speed` でビルド）を HEAD 6f3e2c7 で1回実行した。直前と直後の 1 分の load average は 4.49 と 4.29（`sysctl -n vm.loadavg`）。前の単位と同じ5種の王国で、10,000 局、3,609,448 回の決定を 3.842 秒で進めた（1秒あたり 2,603 局、939,447 回の決定）。5,734 バイトの状態の複製は、1,000 万回で 0.562 秒、1回 56.2 ns だった。決定の数は前の単位の行と同じなので、同じ仕事を測った。どれも1回の測定で、ほかの測定とは比べていない。
 - 確かめていないこと: 観測とサンプリング、ログからの再生、まとめて進める環境（別の単位）。酒場マット、ランドスケープ、State の源の解決。場に残る札。Possession のターンの操る人。3人以上の Attack のループ（2人戦だけを扱う）。
@@ -378,13 +378,33 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 ## 基本セットの単位で決めたこと
 
 - 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。酒場マットの札、ランドスケープ、State の源は試金石の単位の `todo!()` で、準備がそれらを持つカードを拒むので届かない。
-- Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない。
+- Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない（推論、Q-0012）。
 - 1つしか手のない決定のループ（`docs/rules/turn-structure.md` の A1）: 決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。統括の裁定に従った。`Turn` に2つの印を足した。状態だけで決まるので、再生は変わらない。
 - 何枚かを一度に動かす手順の窓（同 W8）: その時点で働きうるものが対局にある時だけ、札ごとの窓を開く（`turn.rs` の `listens`）。基本セットには捨てる時と廃棄する時に働くものがないので、Cellar が何枚捨ててもフレームは増えない。
 - 準備の3つの上限（容量の表）: `RUNS` の行に、フックが書くフレームの数（`plan`、テストがフックを動かして数える）、続きが積むフレームの数（`cont`、行のコメントに導き方）、窓で解決された時に書くフレームの数（`fires`）を持たせた。別の札を使う種類は、札1枚ごとに、フレームの積みに1段、固定される場の記録に3つを足す。保留効果の上限は `later` の変種の数にプレイヤーの数を掛ける。`later` の数は `frames!` が数えるので、手で数えない。
 - 自己検査: 王国は 26 種から 10 種を一様に選ぶ（Dominion2nd の PDF 3 ページ目の 10 山）。得点の数え直しに Gardens を入れた。使用の数の確認は、手から数えた数と、エンジンの使用の数にスタックがまだ負っている使用（Throne Room の2回目、まとめて出すモードがまだ出していない財宝）を足した数を比べる。確認の関数を差し替えられるようにし、`run` が各確認を呼んで数えることと、`replay_check` が等しくない再生と等しくない1手を報告することをテストした（PR 16 の第2回のレビューの S3、S4）。`replay_check` の説明に、確かめるのは1手が状態と乱数の関数であることで、写しの独立ではないと書いた（S5）。
 - テストの道具（`selfcheck.rs` の `kit`）: カードのテストは、準備を通した対局で、手札、山札の上、山札の残り、捨て札を移動で並べる。手札と山札の上は山札を通して置くので、相手には見えない。区画の見た印は、テスト専用の読み取り（`Zones::seen_by`、`Zones::discard_top`）で確かめる。
 - `zones.rs` に足したもの: `Played::unaffected`（読み取り）、`Zones::clear_unaffected`、テスト専用の `Zones::seen_by` と `Zones::discard_top`。移動の振る舞いは変えていない。`state.rs` と `chance.rs` は変えていない。
+
+## PR 17 のレビューの後で直したこと
+
+PR 17 の2つのレビュー（A はエンジンの道、上限、自己検査。B はカードとルールブック）の後の修正である。
+
+- 集合の選択が最小に届かずに閉じる欠陥（レビュー B）: 前の `pick_legal` は、前に選んだ種類以上の種類を全部出し、それ以上の種類が残らなければ集合を閉じた。最も高い種類を先に選ぶと、最小より少ない枚数で閉じた。テスト `every_way_the_victim_picks_ends_with_three_cards`（Militia の相手の手札 Copper 2 枚、Silver、Estate、Duchy）と `every_way_of_picking_discards_one_card_per_empty_pile`（空の山 2 つの Poacher）は、合法手のどの並びでも決まった枚数を捨てることを確かめる。直す前の e9e6b3e では、それぞれ `left: (4, 1) right: (3, 2)` と `left: (2, 1) right: (1, 2)` で落ちた（`cargo test --locked --lib -- every_way` を1回）。直し方は G3 の項に書いた。前の振る舞いを書き留めていた2つのテスト（`militia_offers_the_hand_and_no_stop`、`poacher_discards_once_for_each_empty_pile_after_drawing`）は、Duchy を最初の選択として拒むように直した。
+  - 性質のテスト `the_legal_lists_reach_each_set_of_allowed_size_once` は、本物の `pick_legal` と `apply_pick` を、ランダムな源（手札か捨て札、0 から 8 枚）、最小、最大、`allows` で動かす。`cargo test --locked --lib the_legal_lists_reach -- --nocapture` は `set picks: trials=3000 sets=9350 decisions=8540 sources_below_min=1515` と表示した（源の認められた札が最小より少ない試行が 1,515）。
+  - 自己検査は、閉じた集合の枚数が実効の最小より少なければ、対局の終わりに失敗にする（`Steps::closed_set` が数え、`check_end` が報告する。テスト `the_end_check_reports_a_set_pick_closed_below_its_minimum`、`a_set_closed_below_its_minimum_is_counted_when_measuring`）。カードのテストの道具（`kit`）は、毎手これを確かめる。`kit::Game::every_end` は、あるカードの決定の合法手を全部たどった終わりの状態を返す。
+  - `Selects` を実装する 77 枚のカードのファイルの中の型は 8 つで、最小が 0 より大きいのは Militia（`excess`）、Poacher（空の山の数と手札の少ない方）、Poverty（`excess`）、The Sky's Gift（手札と 3 の少ない方）、The Wind's Gift（手札と 2 の少ない方）の 5 つである。どれも最小が 2 以上になりうるので、前の `pick_legal` では早く閉じえた。Cellar、Chapel、The Sun's Gift は最小が 0 で、早く閉じることはない。`allows` を上書きする `Selects` はない。どれも同じ `pick_legal` を通るので、直しは全部に効く。基本セットの外のカードの振る舞いは確かめていない。
+- まとめて出すモード（レビュー A）: 場の記録に空きがなく `Step::Play` が札を場に出せない時、前は `PlayAll` が同じ札を選び直して回り続けた。今は、その使用の下で待つ `PlayAll` を取り除き、財宝を手札に残して `step` が戻る（テスト `play_all_stops_when_no_in_play_record_is_free`。レビュー A と同じく、64 の記録を手で埋めた）。
+- 回り続けるテストの失敗（レビュー A の植えた誤り 10 と 30）: テストのビルドでは、実行のループの1回の実行の回数に上限を置いた（「実行のループとターンで確かめたこと」の引く回数の上限の項）。
+- 最も深い連鎖: テスト `the_deepest_chain_reaches_the_stack_bound` は、レビュー A が作った連鎖を、基本セットのアクション 23 種（Throne Room と Vassal を除く）それぞれを葉にして動かす。Throne Room が Vassal を使い、Vassal がめくった Throne Room を使い、これを 10 枚ずつ繰り返し、最後の Vassal が葉をめくる。Attack の葉には相手が Moat で答える。`cargo test --locked --lib the_deepest_chain -- --nocapture` は、Militia、Witch、Bandit、Bureaucrat で `stack 27/27`、ほかの葉で 24 から 26 の `/27`、固定される記録はどれも `21/61`、保留効果は Merchant で `1/2`、ほかで 0 と表示した。4つの Attack では測ったスタックが導いた上限と等しいことを、ほかでは上限以内であることを確かめる。
+- ほかのテスト: Cellar のシャッフルのテストは選択を閉じ、捨て札にあった Gold と捨てた2枚が混ざることを確かめる。山札に残っていた札が捨てた札より先に引かれるテスト、ちょうど 4 枚の手札への Militia のテストを足した。自己検査の `run` が最初の手の前の状態を確かめること（`run_checks_the_first_state_before_any_step`）、打ち切った対局を数えること（`run_counts_the_games_stopped_at_the_turn_cap`）、測った最大が 0 より大きいこと（`selfcheck_runs_clean_for_both_agents`、`depth_samples_stay_within_the_derived_bounds`）を確かめる。
+- 植えた誤り: 1つずつ HEAD の写しに植えて `cargo test --locked --lib` を1回ずつ走らせ、戻した（`git archive` の写しで、未追跡のスクリプト）。どれも 1 つ以上のテストが失敗し、どの実行も 22 秒以内に終わった。前の `pick_legal` は7つ（2つのカードのテスト、前の振る舞いを書き留めていた2つ、性質のテスト、自己検査の2つ）、Cellar が捨てる前に引く誤りは Cellar の2つ、Militia が 5 枚以上でだけ働く誤りは `militia_cuts_a_hand_of_four_to_three`、A1 が働かない誤りは `a_game_of_forced_choices_returns_to_the_caller_and_replays`、Attack のループが相手を何度も回る誤りは 24、最も深い王国でスタックの上限を1つ下げる誤りは `the_stack_bound_follows_the_deepest_kind` と `the_deepest_chain_reaches_the_stack_bound`、最初の手の前の確認を外す誤り、打ち切りを数えない誤り、測ったスタックや固定される記録をいつも 0 にする誤り、集合の大きさの確認を外す誤り、それを数えない誤り、まとめて出すモードが止まらない誤りも、それぞれのテストが落とした。
+- 自己検査（修正の後）: 合法手の一覧が変わったので、上の 6f3e2c7 の行とは数が違う。`cd engine && ./target/release/examples/selfcheck 100000 2000 20261216 1000` を HEAD a97dbe8 で1回実行した。
+  - `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0`
+  - `selfcheck agent=Greedy games=100000 steps=38855106 decisions=27427153 turns=7169144 capped=0 panics=0 census_failures=0 invariant_failures=0`
+  - `replay games=2000 replays_equal=2000 copies_independent=2000`
+  - 使用の最小は Uniform で Artisan の 7,365、Greedy で Bandit の 150,924。決定の種類は前と同じ 16 種のカードの 20 の位置。`maxima` は Uniform で `stack=9 ... in_play_records=18 pinned_records=6 ... pending=1 ... deck=93 cards_in_game=270`、Greedy で `stack=11 ... in_play_records=28 pinned_records=11 ... pending=1 ... deck=104 cards_in_game=270`（上限は `stack_bound=27 pinned_bound=61 pending_bound=2`）。
+- `state.rs` は `Rules::auto_single` の説明だけを変えた。`zones.rs` と `chance.rs` は変えていない。
 
 ## M1 が動かす仕組みの通し
 
@@ -443,7 +463,7 @@ grounding の表の行ごとに、どの型で表すかを書く。どれも設�
 | 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。Boon、ランドスケープ、State、場に残すだけの項目は、それを受け入れる単位が足す。 |
 | 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら、同じプレイヤーと種類の最後の項目に数を足す（順だけが変わる）。それもなければ `dropped` に数え、そのターンは取らない。panic しない。 |
-| 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 220 と測った（基本の山 150、初期の山札 20、王国の山 50）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
+| 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
 | 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` は、決定からの使用の 1 に、別の札を使う種類の札1枚ごとに 3 を足す。その札は1ターンに2回まで使われ（手札か捨て札から1回、または Throne Room から2回）、1回の使用で1枚を使う。Throne Room は使った札を Clean-up まで固定し、Vassal は自分と使った札を解決の間だけ固定するので、1枚ごとに自分と2枚で 3 である。Throne Room と Vassal が両方ある王国で 61 で、64 より小さい。B は、持続と別の札を使う種類の全部の枚数を数える式が、M1 の正しい王国を拒むことを示した（Vassal は残らず、Outpost は1人1ターンに1枚）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`）。その時に札を使わない扱いにするかは、ターンの単位が決める。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
