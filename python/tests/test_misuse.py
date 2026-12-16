@@ -214,3 +214,18 @@ def test_join_refuses_answers_that_are_not_integers():
         dm.join(8, rows_a, np.full(len(rows_a), 1.9), rows_b, np.zeros(len(rows_b), np.int64))
     with pytest.raises(TypeError, match="answers must be integers"):
         dm.act(batch, lambda obs, mask: mask.argmax(axis=1) + 0.5, lambda obs, mask: mask.argmax(axis=1))
+
+
+def test_answers_are_checked_against_what_the_engine_offered_not_the_caller_s_arrays():
+    env = dm.VecEnv(4, SEED)
+    batch = env.reset()
+    illegal = int(np.flatnonzero(~batch.mask[1])[-1])
+    legal_at = dm.layout.FIELDS["legal"].offset
+    batch.obs[1, dm.layout.FIELDS["legal_len"].offset] = 1
+    batch.obs[1, legal_at] = illegal
+    batch.mask[1] = False
+    batch.mask[1, illegal] = True
+    actions = first_legal(dm.VecEnv(4, SEED).reset())
+    actions[1] = illegal
+    with pytest.raises(dm.IllegalActionError, match=rf"row 1 \(game 1\): action {illegal} "):
+        env.step(actions, out=batch)
