@@ -69,3 +69,67 @@ frames!(Vassal => enum Frame {
     after Flipped(Flipped),
     ask PlayIt(PlayIt),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    fn vassal_played(top: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Vassal", "Village", "Smithy"]);
+        g.arrange(P0, &[id::VASSAL], top, &[], discard);
+        g.action_phase();
+        g.play(id::VASSAL);
+        g
+    }
+
+    /// Dominion2nd p.14: two coins; the top card goes face up to the discard pile; an Action may
+    /// then be played from there, using no Action and following its instructions.
+    #[test]
+    fn vassal_turns_up_an_action_and_plays_it() {
+        let mut g = vassal_played(&[id::VILLAGE, id::GOLD], &[id::SMITHY]);
+        assert_eq!(g.coins(), 2);
+        assert_eq!((g.top_of_discard(P0), g.seen(P1, Loc::Discard(P0), id::VILLAGE)), (Some(id::VILLAGE), 1));
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::VASSAL), 1)));
+        assert_eq!(offered(&g.legal()), [None, Some("Village")]);
+        for c in [card(id::SMITHY), card(id::GOLD), card(id::VASSAL), Choice::Mode(0)] {
+            g.refused(c);
+        }
+        g.step(card(id::VILLAGE));
+        assert_eq!((g.count(Loc::InPlay(P0), id::VILLAGE), g.count(Loc::Discard(P0), id::VILLAGE)), (1, 0));
+        assert_eq!((g.actions(), g.count(Loc::Hand(P0), id::GOLD)), (2, 1), "no Action used; Village drew");
+    }
+
+    /// Dominion2nd p.14: playing it is optional; Stop leaves it in the discard pile.
+    #[test]
+    fn vassal_may_leave_the_action_in_the_discard_pile() {
+        let mut g = vassal_played(&[id::SMITHY], &[]);
+        g.step(Choice::Stop);
+        assert_eq!((g.count(Loc::Discard(P0), id::SMITHY), g.size(Loc::InPlay(P0))), (1, 1));
+    }
+
+    /// A card that is no Action is discarded and asks nothing.
+    #[test]
+    fn vassal_turns_up_a_non_action_and_only_discards_it() {
+        let g = vassal_played(&[id::GOLD], &[]);
+        assert!(g.past_actions());
+        assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.coins()), (1, 2));
+    }
+
+    /// Dominion2nd p.8: an empty deck shuffles the discard pile first; with nothing in either,
+    /// nothing is turned up.
+    #[test]
+    fn vassal_shuffles_for_its_card_and_turns_up_nothing_from_nothing() {
+        let g = vassal_played(&[], &[id::GOLD]);
+        assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.size(Loc::Deck(P0))), (1, 0));
+        let g = vassal_played(&[], &[]);
+        assert_eq!((g.size(Loc::Discard(P0)), g.coins()), (0, 2));
+    }
+
+    /// Dominion2nd p.14: a Vassal turned up and played turns up a card in turn.
+    #[test]
+    fn vassal_plays_a_vassal_it_turns_up() {
+        let mut g = vassal_played(&[id::VASSAL, id::GOLD], &[]);
+        g.step(card(id::VASSAL));
+        assert_eq!((g.coins(), g.count(Loc::Discard(P0), id::GOLD), g.size(Loc::InPlay(P0))), (4, 1, 2));
+    }
+}

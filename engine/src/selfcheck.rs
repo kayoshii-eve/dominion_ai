@@ -20,7 +20,7 @@ use crate::zones::{Counts, Loc, DECK_CAP};
 
 /// The kingdom cards the run loop runs: the 26 of the base set (Dominion2nd p.2). A self-check
 /// kingdom is ten of them, as the rulebook asks (p.3).
-pub const KINGDOM_CARDS: [&str; 22] = [
+pub const KINGDOM_CARDS: [&str; 26] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -31,6 +31,7 @@ pub const KINGDOM_CARDS: [&str; 22] = [
     "Gardens",
     "Harbinger",
     "Laboratory",
+    "Library",
     "Market",
     "Merchant",
     "Militia",
@@ -39,7 +40,10 @@ pub const KINGDOM_CARDS: [&str; 22] = [
     "Moneylender",
     "Poacher",
     "Remodel",
+    "Sentry",
     "Smithy",
+    "Throne Room",
+    "Vassal",
     "Village",
     "Witch",
     "Workshop",
@@ -855,7 +859,7 @@ pub(crate) mod kit {
     pub(crate) use crate::zones::Loc;
 
     use super::Capped;
-    use crate::frame::{Frame, Paused};
+    use crate::frame::{Frame, Measure, Paused, Steps};
     use crate::setup::Kingdom;
     use crate::state::State;
     use crate::turn::{ActionPhase, EngineFrame, GainTo, Outcome};
@@ -871,6 +875,8 @@ pub(crate) mod kit {
     pub(crate) struct Game {
         pub(crate) s: State,
         pub(crate) rng: Capped,
+        /// The highest stack, pending, in-play and deck values seen by the steps of this test.
+        pub(crate) max: Measure,
     }
 
     impl Game {
@@ -883,7 +889,7 @@ pub(crate) mod kit {
             let mut rng = Capped::test(seed);
             let s =
                 Kingdom::from_names(piles, &[]).expect("cards the loop runs").start(rules, &mut rng).expect("setup");
-            Game { s, rng }
+            Game { s, rng, max: Measure::default() }
         }
 
         pub(crate) fn slot(&self, c: CardId) -> Slot {
@@ -962,11 +968,29 @@ pub(crate) mod kit {
             assert!(self.s.stack.pop().is_some_and(|f| f.asking(&self.s).is_some()));
             self.s.turn.phase = Phase::Action;
             self.s.stack.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
-            self.s.run(&mut self.rng);
+            let mut steps = Steps::measuring();
+            self.s.run_with(&mut self.rng, &mut steps);
+            self.keep(&steps);
         }
 
         pub(crate) fn step(&mut self, c: Choice) {
-            self.s.step(c, &mut self.rng).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            let mut steps = Steps::measuring();
+            self.s.step_with(c, &mut self.rng, &mut steps).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            self.keep(&steps);
+        }
+
+        fn keep(&mut self, steps: &Steps) {
+            let m = steps.measured().unwrap_or_default();
+            let x = &mut self.max;
+            (x.stack, x.pending, x.records) =
+                (x.stack.max(m.stack), x.pending.max(m.pending), x.records.max(m.records));
+            (x.pinned, x.deck) = (x.pinned.max(m.pinned), x.deck.max(m.deck));
+        }
+
+        /// The kingdom's bounds: stack, pending entries, pinned records.
+        pub(crate) fn bounds(&self, piles: &[&str]) -> (usize, usize, usize) {
+            let k = Kingdom::from_names(piles, &[]).expect("cards the loop runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
         }
 
         pub(crate) fn play(&mut self, c: CardId) {

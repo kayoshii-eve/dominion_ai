@@ -74,10 +74,11 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
     Runs { card, plan, cont, fires }
 }
 
-/// The kinds the run loop runs: the seven basic cards and the kingdom cards of the base set
-/// (Dominion2nd p.2) done so far. A kingdom that needs any other card is refused at setup with
-/// `NotRunYet`, so the unfinished bodies that wait for later work cannot be reached.
-const RUNS: [Runs; 29] = [
+/// The kinds the run loop runs: the seven basic cards and the 26 kingdom cards of the base set
+/// (Dominion2nd p.2). A kingdom that needs any other card is refused at setup with `NotRunYet`,
+/// so the unfinished bodies that wait for the probe unit cannot be reached. That unit adds its
+/// cards here.
+const RUNS: [Runs; 33] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -99,6 +100,8 @@ const RUNS: [Runs; 29] = [
     row(id::GARDENS, 0, 0, 0),
     row(id::HARBINGER, 3, 1, 0),
     row(id::LABORATORY, 2, 0, 0),
+    // `Next`: the draw (a shuffle window and itself again) over `Drew`: 3.
+    row(id::LIBRARY, 1, 3, 0),
     row(id::MARKET, 4, 0, 0),
     // The later effect adds a coin: 1 frame.
     row(id::MERCHANT, 2, 0, 1),
@@ -110,7 +113,13 @@ const RUNS: [Runs; 29] = [
     row(id::MONEYLENDER, 1, 2, 0),
     row(id::POACHER, 4, 1, 0),
     row(id::REMODEL, 1, 2, 0),
+    // Answer: a trash or discard from the deck, its window under the next ask: 2.
+    row(id::SENTRY, 4, 2, 0),
     row(id::SMITHY, 1, 0, 0),
+    // Answer: the play, which is the nested play's own level (`Kingdom::stack_bound`).
+    row(id::THRONE_ROOM, 1, 1, 0),
+    // `Flipped`: the ask, then the play, the nested play's own level.
+    row(id::VASSAL, 3, 1, 0),
     row(id::VILLAGE, 2, 0, 0),
     row(id::WITCH, 2, 1, 0),
     row(id::WORKSHOP, 1, 1, 0),
@@ -502,7 +511,8 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        for name in ["Throne Room", "Vassal", "Library", "Sentry", "Royal Carriage", "Band of Misfits", "Overlord"] {
+        assert_eq!(accepted.len(), 26, "the whole base set");
+        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Caravan", "Outpost", "Possession", "Werewolf"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -564,6 +574,88 @@ mod tests {
         assert_eq!(bound(&["Moat", "Militia"]), 7, "Moat answers: the window again, a reveal and the mark");
         assert_eq!(bound(&["Merchant"]), 6, "a Silver's window fires Merchant's coin");
         assert_eq!(bound(&["Bandit"]), 6, "the victim's reveal shuffles under the ask and the discard");
+        assert_eq!(bound(&["Library", "Sentry"]), 7, "Sentry's four frames over a shuffle");
+        assert_eq!(bound(&["Throne Room"]), 5 + 10, "ten copies, a level each");
+        let all = ["Throne Room", "Vassal", "Moat", "Militia", "Market"];
+        assert_eq!(bound(&all), 7 + 20, "twenty card players over the deepest play");
+    }
+
+    /// Throne Room and Vassal each pin at most three records a copy; with both piles in the
+    /// kingdom the bound is 61, under the 64 records of `IN_PLAY_CAP`.
+    #[test]
+    fn card_players_pin_three_records_a_copy() {
+        let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();
+        assert_eq!((pinned(&["Throne Room"]), pinned(&["Vassal"])), (31, 31));
+        assert_eq!(pinned(&["Throne Room", "Vassal"]), 61);
+        assert!(pinned(&["Throne Room", "Vassal"]) <= IN_PLAY_CAP);
+    }
+
+    /// The deepest plays the base set makes, driven and measured: Throne Room playing Throne
+    /// Room on two Militias, each of the four Attacks answered by Moat, and Library setting aside
+    /// every card. Each maximum stays within the bound setup derived for the kingdom.
+    #[test]
+    fn the_deepest_plays_stay_within_the_derived_bounds() {
+        use crate::selfcheck::kit::{card, Game, P0 as ME, P1 as THEM};
+        let piles = ["Throne Room", "Militia", "Moat", "Library", "Village"];
+        let mut g = Game::new(&piles);
+        let (stack, pending, pinned) = g.bounds(&piles);
+        g.arrange(ME, &[id::THRONE_ROOM, id::THRONE_ROOM, id::MILITIA, id::MILITIA], &[], &[], &[]);
+        g.arrange(THEM, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::THRONE_ROOM));
+        for _ in 0..2 {
+            g.step(card(id::MILITIA));
+            for _ in 0..2 {
+                assert_eq!(g.asks().map(|a| a.0), Some(THEM), "a reaction window for each Militia play");
+                g.step(card(id::MOAT));
+            }
+        }
+        assert_eq!((g.coins(), g.size(Loc::Hand(THEM))), (8, 5));
+        let attack = g.max;
+        let mut lib = Game::new(&piles);
+        lib.arrange(ME, &[id::LIBRARY], &[id::VILLAGE; 6], &[], &[id::MILITIA, id::MILITIA]);
+        lib.action_phase();
+        lib.play(id::LIBRARY);
+        while lib.asks().map(|a| a.1) == Some(Asker::Card(id::LIBRARY)) {
+            let drawn = lib.legal()[1];
+            lib.step(drawn);
+        }
+        assert_eq!(lib.size(Loc::Discard(ME)), 8, "every card set aside, then discarded");
+        println!("bounds: stack {stack} pending {pending} pinned {pinned}");
+        println!("Throne Room on Throne Room on Militia with Moat: {attack:?}");
+        println!("Library with every card set aside: {:?}", lib.max);
+        for m in [attack, lib.max] {
+            assert!(m.stack <= stack && m.pending <= pending && m.pinned <= pinned, "{m:?}");
+        }
+    }
+
+    /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
+    /// players, Merchant, Moat and an Attack.
+    #[test]
+    fn no_kingdom_of_the_base_set_is_refused_for_a_bound() {
+        let worst = [
+            "Throne Room",
+            "Vassal",
+            "Merchant",
+            "Moat",
+            "Militia",
+            "Bandit",
+            "Sentry",
+            "Poacher",
+            "Market",
+            "Library",
+        ];
+        let k = Kingdom::from_names(&worst, &[]).expect("runs");
+        let bounds = (k.stack_bound(), k.pending_bound(), k.pinned_bound());
+        println!("worst kingdom bounds: stack {} pending {} pinned {}", bounds.0, bounds.1, bounds.2);
+        assert!(bounds.0 <= STACK_CAP && bounds.1 <= PENDING_CAP && bounds.2 <= IN_PLAY_CAP, "{bounds:?}");
+        assert!(k.start(Rules::default(), &mut Rng::new(1)).is_ok());
+        let mut rng = Rng::new(3);
+        for _ in 0..2000 {
+            let k = crate::selfcheck::random_kingdom(&mut rng);
+            assert!(k.start(Rules::default(), &mut Rng::new(1)).is_ok());
+        }
     }
 
     /// Merchant registers one later effect, so each player can hold one entry: 2. It registers

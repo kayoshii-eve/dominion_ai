@@ -101,3 +101,95 @@ frames!(Sentry => enum Frame {
     ask FateOf(FateOf),
     ask Order(Order),
 });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    const TRASH: Choice = Choice::Mode(0);
+    const DISCARD: Choice = Choice::Mode(1);
+    const BACK: Choice = Choice::Mode(2);
+    const FIRST: Choice = Choice::Mode(0);
+    const SECOND: Choice = Choice::Mode(1);
+
+    fn sentry_played(top: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Sentry"]);
+        g.arrange(P0, &[id::SENTRY], top, &[], discard);
+        g.action_phase();
+        g.play(id::SENTRY);
+        g
+    }
+
+    /// Dominion2nd p.14: a card and an Action first, then a look at the next two, each trashed,
+    /// discarded, or put back; the fates are modes, with no Stop.
+    #[test]
+    fn sentry_draws_then_decides_the_fate_of_the_top_two() {
+        let mut g = sentry_played(&[id::COPPER, id::ESTATE, id::CURSE, id::GOLD], &[]);
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.actions()), (1, 1));
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::SENTRY), 0)));
+        assert_eq!(g.legal(), [TRASH, DISCARD, BACK]);
+        for c in [Choice::Stop, Choice::Mode(3), card(id::ESTATE)] {
+            g.refused(c);
+        }
+        let trash = g.count(Loc::Trash, id::ESTATE);
+        g.step(TRASH);
+        g.step(DISCARD);
+        assert_eq!((g.count(Loc::Trash, id::ESTATE), g.count(Loc::Discard(P0), id::CURSE)), (trash + 1, 1));
+        assert_eq!((g.size(Loc::Deck(P0)), g.count(Loc::Deck(P0), id::GOLD)), (1, 1), "the Gold below stays");
+    }
+
+    /// Dominion2nd p.14: the six ways of the two cards. Both put back ask for the order unless
+    /// they are one kind.
+    #[test]
+    fn sentry_allows_each_combination_of_fates() {
+        let top = [id::COPPER, id::ESTATE, id::CURSE, id::GOLD];
+        for (first, second) in [(TRASH, TRASH), (DISCARD, DISCARD), (TRASH, DISCARD), (TRASH, BACK), (DISCARD, BACK)] {
+            let mut g = sentry_played(&top, &[]);
+            g.step(first);
+            g.step(second);
+            let kept = u16::from(first == BACK) + u16::from(second == BACK);
+            assert_eq!(g.size(Loc::Deck(P0)), 1 + kept, "{first:?} {second:?}");
+            assert!(g.past_actions(), "{first:?} {second:?}");
+        }
+        let mut g = sentry_played(&top, &[]);
+        g.step(BACK);
+        g.step(BACK);
+        assert_eq!((g.asks(), g.legal()), (Some((P0, Asker::Card(id::SENTRY), 1)), vec![FIRST, SECOND]));
+        let mut kept = g;
+        kept.step(FIRST);
+        assert_eq!([0, 1].map(|i| kept.s.known_top(P0, i)), [g.s.slot_of(id::ESTATE), g.s.slot_of(id::CURSE)]);
+        g.step(SECOND);
+        assert_eq!([0, 1].map(|i| g.s.known_top(P0, i)), [g.s.slot_of(id::CURSE), g.s.slot_of(id::ESTATE)]);
+        let mut same = sentry_played(&[id::COPPER, id::ESTATE, id::ESTATE], &[]);
+        same.step(BACK);
+        same.step(BACK);
+        assert!(same.past_actions(), "one kind: one order, which the engine takes");
+    }
+
+    /// Dominion2nd p.8: looking shows the cards to their owner only; a card trashed or discarded
+    /// is public; a card put back stays known to its owner only.
+    #[test]
+    fn sentry_shows_the_owner_only_the_cards_it_keeps() {
+        let mut g = sentry_played(&[id::COPPER, id::ESTATE, id::GOLD], &[]);
+        assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0));
+        g.step(DISCARD);
+        g.step(BACK);
+        assert_eq!(g.seen(P1, Loc::Discard(P0), id::ESTATE), 1);
+        assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0));
+    }
+
+    /// Dominion2nd p.8, p.14: one card left in deck and discard pile together after the draw:
+    /// one fate; none left: no fate at all.
+    #[test]
+    fn sentry_with_a_short_deck_decides_only_the_cards_there_are() {
+        let mut g = sentry_played(&[id::COPPER, id::GOLD], &[]);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::SENTRY), 0)));
+        g.step(TRASH);
+        assert!(g.past_actions(), "the second fate has no card");
+        let g = sentry_played(&[id::COPPER], &[]);
+        assert!(g.past_actions(), "nothing to look at");
+        let mut g = sentry_played(&[id::COPPER], &[id::GOLD, id::ESTATE]);
+        g.step(TRASH);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::SENTRY), 0)), "the discard pile shuffled in for the look");
+    }
+}
