@@ -60,7 +60,7 @@ const PROPERTIES: [&str; 8] = [
     "P4 Outpost gives a three-card hand; the possessor decides the possessed turn",
     "P5 what stays in play after each Clean-up is what the documents say",
     "P6 every step returns a decision or the end, starting at most two turns",
-    "P7 the game ends at the end of the turn its condition holds in, and no turn follows",
+    "P7 the game is over once the turn that met its end condition is over, and no turn follows",
     "P8 the tie rule counts normal turns only",
 ];
 
@@ -880,10 +880,16 @@ fn transition(
     }
     let dropped = r.s.extra.dropped;
     let matched = paths.iter().find(|(_, s)| s.now == w && s.waiting == queue).cloned();
-    let named: Vec<String> = paths
+    let mut named: Vec<String> = paths
         .iter()
         .map(|(v, s)| format!("{}{}", v.map_or(String::new(), |v| words(v) + " then "), words(s.now)))
         .collect();
+    if named.is_empty() {
+        named.push(format!(
+            "only {} first, but a turn of another kind came before it",
+            turns.iter().map(|&t| words(t)).collect::<Vec<_>>().join(" or ")
+        ));
+    }
     r.v.check(3, paths.iter().any(|(_, s)| s.now == w), || {
         format!("the engine took {} where the documents name {}", words(w), named.join(" or "))
     });
