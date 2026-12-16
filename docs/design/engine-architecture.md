@@ -121,7 +121,7 @@ impl After<Vassal> for Flipped {
 - G2 場に残る理由: 実装した。場の記録ごとの `keeps`（その札が残る限り残る札の集合）と、保留効果ごとの `hosts`。Throne Room、Royal Carriage、Band of Misfits は `Plan::play` などに自分を渡して、明示的に登録する。スタックからは導かない。Vassal は自分を渡さないので残らない。
 - G3 複数枚の選択: 実装した。呼び出し側には、1種類か Stop を1つずつ、非減少の順で出す。ループはエンジンが持ち、カードは `Selects` で集合を頼み、`Selection` を1回だけ受け取る。集合が届かなければならない枚数（実効の最小）は、`min` と `max` と、源にあって `allows` が認める札の数の、一番小さいものである。`max` に達していない間、ある種類を出すのは、その種類以上でまだ選んでいない認められた札（その種類を含む）で、`min` と認められた札の数の小さい方（`pick_legal` の `need`）に届く時だけである。Stop は、集合が `need` に達してから出す。`min` が `max` 以下なら `need` が実効の最小で、どの選び方でも集合は実効の最小より小さくは閉じず、大きさが実効の最小から `max` までの認められた札の集合には、どれもちょうど1つの選び方で届く（`frame.rs` の `pick_legal`。テスト `the_legal_lists_reach_each_set_of_allowed_size_once` が、ランダムな源、最小、最大、`allows` でこれを確かめる）。PR 17 の最初の版は、最も高い種類を先に選ぶと最小より少ない枚数で閉じた（PR 17 のレビュー B。Militia と Poacher で再現した）。自己検査は、閉じた集合が実効の最小より小さければ失敗にする（`Steps::closed_set` が数え、`check_end` が報告する）。`min` が `max` を超える仕様をもつカードはない。そのときも `need` は `min` を読むので、Stop は出さず、集合は `max` で、`min` に届かずに閉じる。届くのは、どの選びも `need` 枚を手の届く所に残す、`max` 枚の集合だけである（Copper、Estate、Smithy 2 枚の手札、`min` 3、`max` 2 では、Smithy 2 枚の集合に届かない）。自己検査は、この閉じ方を最小に届かないものとして数える（動かすカードがないので失敗にならない）。`min` が 1 以上で源に認められた札がない時、合法手は空ではなく `[Stop]` になる。決定が呼び出し側に戻りうる（`auto_single` を無効にした時と、最初の決定を手が1つでも返す規則の時）。基本セットのカードはここに届かない（Militia は手札が3枚を超える時だけ、Poacher の `min` は手札の枚数で抑えられる）。テスト `no_admitted_card_leaves_only_stop` がこれを固定している。
 - G4 呼び出し側の例: 実装した。`engine/examples/caller.rs`。
-- G5 引きの抜けたログの再生: 観測の単位で実装した。札のない `Drew` と `Top` を `fallback_seed` の乱数で答える（「観測、サンプリング、ログ（観測の単位）」）。これだけではサイトのログを再生できない（後の作業の「再生」）。
+- G5 引きの抜けたログの再生: 観測の単位で実装した。札のない `Drew` と `Top` を `fallback_seed` の乱数で答える（「観測、サンプリング、ログ（観測の単位）」）。これだけではサイトのログを再生できない（後の作業の「再生」）。引きの抜けたログは、全部の選択を持つ記録から札だけを抜いたもので、一人のプレイヤーの視点のログではない（「ログと再生」の最初の項）。
 - G6 場所による種別: 実装した。`State::types_of(slot, Whose)`。
 - G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。有効でも、決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。1ターンに多くて1回で、`step` は2ターン以内に戻る（`docs/rules/turn-structure.md` の A1）。
 - F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。
@@ -384,6 +384,8 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 | 相手が選んでいる途中の札（`selected`） | 見えない。相手のターンを操る時は見える | p.7（何枚かを一度に捨てる時、見せるのは一番上だけ） |
 | フレームが持つ札（Library が引いたばかりの札） | 持ち主と、持ち主のターンを操る人だけに見える | p.13、p.9。統合の単位の表（「フレームが持つ札と二つの世界の検査」） |
 
+プレイヤーが知ってよいことは、観測だけである。`GameLog` は観測の元にならず、プレイヤーにもエージェントにも、そのプレイヤーが知っていることとして渡さない。ログには、観測が忘れることが残る（下の「ログと再生」の最初の項）。
+
 ### 観測の形
 
 `Observation` は、見えないものを抜いた `State`（`masked`）と、次のものを持つ。大きさは観測の単位で 5,864 バイト、マージした木と統合の単位で 5,866 バイトである。
@@ -403,9 +405,17 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 
 ### ログと再生
 
+- ログの位置づけ（PR 17 の3回目のレビューの必須の変更 1。調整役の判断）: `GameLog` は、全部の形も、引いた札を抜いた形（`card: None`）も、対局の完全な記録である。両方のプレイヤーの選択を全部持つ。プレイヤーが人に見せずに答えたことと、公開の行いなしに過ぎる決定での選択も入る。再生と、開発者が対局を読むために使う。プレイヤーにも、エージェントにも、そのプレイヤーが知っていることとして渡さない。プレイヤーが知ってよいことは `Observation` だけである。一人のプレイヤーが見てよいログは、この単位で定義しない。それを最初に要る単位（履歴をモデルに渡す単位、またはサイトのログと合わせる単位）が定義し、下の世界の組で確かめる。
+  - 私的な情報を持つ出来事の種類（カードの文面は書かない）。どれも、観測は同じで、ログだけが違う世界の組がある。
+    - 反応を出さなかった答え。反応の札を持つが見せなかった世界と、持たない世界で、観測は同じだが、ログには反応の窓での相手の選択（Stop）が片方にだけある。
+    - 引いた Action を手札に残した答え（Library の問いでの Stop）。山札の一番上が Action の世界と、そうでない世界で、観測は同じだが、ログには持ち主の選択が片方にだけある。
+    - 何枚かを一度に捨てる時の、一番上より下の札（Militia と Cellar）。一番上が同じで、下が違う世界で、観測は同じだが、ログには捨てた札の名前がある。
+    - 手札や捨て札から山札の上へ置いた札（Harbinger と Artisan）。置いた札が違う世界で、観測は同じだが、ログには札の名前がある。
+  - 上の組は、PR 17 のレビュー役（コメント 7770970329、第3回）が、同じ札の集まりを違う置き方にして作り、見る側の次の自分の決定まで同じ答えで進めたものである。この組はこの単位で再実行していない（レビューから読んだ）。
+  - 観測が忘れることとログが覚えることの違いは、上の「止まった決定が相手に教えること」の表の、決定があること自体が示すことと同じ源から来る。まとめて進める環境の単位が、観測を作る決定点を選ぶ時、見てよいログにも同じ規則が要る。
 - `Event` は、選択（`Choice`）、山札の札（`Drew`）、捨て札の一番上（`Top`）、Boon と Hex（`Fate`）である。`Chance::card` は `DrawEvent::kind`（`DrawKind::Deck` と `DrawKind::Top`）で2つを分けて聞く。`Script` は、一番上を聞かれた時に山札の札を答えず、`Mismatch::Event` にする。
 - `Drew` と `Top` は札を持たなくてよい（`card: None`）。札のない出来事は、そこで札が決まったことだけを言い、`Script` は別の乱数（`fallback_seed`）で答える。別の乱数は、ログにある結果でも毎回1回進める。そのため、シード `s` の乱数で記録したログは、`fallback_seed` が `s` なら、どの結果を抜いても同じ対局に戻る。別のシードでは、ほぼ最後まで届かない。PR 18 のレビュー役が、引きの3つに1つの札を抜き、別のシードで再生した 2,000 局は、1 局も最後まで届かなかった。止まった所は、ログの札が埋めた山札にない（`Mismatch::Draw`）が 1,492 局、選択が合法でなくなった（`Mismatch::Choice`）が 473 局、出来事の種類が合わない（`Mismatch::Event`）が 35 局だった（レビュー役の追跡しないテスト、シード 70000 から 71999）。この単位の数は下の「確かめたこと」にある。
-- 前の形の `GameLog::unlogged_draws` と `Script::with_fallback` は外した。痕跡なしに抜けた引きは、同じプレイヤーの次の引きと区別できない。人の対局のログは、再生の前に、相手の見えない引き1枚ごとに `Drew` を1つ置き、その札を後の公開の出来事（使った札、捨て札の一番上、公開）から埋める必要がある。別の乱数で埋めると、上のとおり、ログにある札を山札が持たずに止まる。別の乱数は、シードで記録したログを、札を抜いても再生できるようにするだけである。サイトのログを読む道具は後の作業である。
+- 前の形の `GameLog::unlogged_draws` と `Script::with_fallback` は外した。痕跡なしに抜けた引きは、同じプレイヤーの次の引きと区別できない。人の対局のログは一人のプレイヤーの視点で書かれたログで、`GameLog` とは別のものである。再生の前に、相手の見えない引き1枚ごとに `Drew` を1つ置き、その札を後の公開の出来事（使った札、捨て札の一番上、公開）から埋める必要がある。別の乱数で埋めると、上のとおり、ログにある札を山札が持たずに止まる。別の乱数は、シードで記録したログを、札を抜いても再生できるようにするだけである。サイトのログを読む道具は後の作業である。
 - `replay` は、最初に合わないところを、`events` の中の位置で返す。ログの札がその時点の山札にない（`Mismatch::Draw`）、出来事の種類、プレイヤー、決める人が違う（`Event`）、選択が合法でない（`Choice`）、ログと対局の長さが違う（`Length`）。
 - 乱数の源は `DrawEvent::kind` を新しく読めるが、`Rng` は読まない。同じシードの対局は前と同じになる（下の自己検査の数）。
 
@@ -443,6 +453,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 
 ### 決めたことと限界
 
+- ログは観測ではない。`GameLog` は両方のプレイヤーの全部の選択を持ち、観測が忘れる私的な答えを覚えている。プレイヤーにもエージェントにも渡さない（上の「ログと再生」）。
 - 止まった決定の種類は、両方に見える。`Rules::auto_single` が有効だと、相手の決定があること自体が手札を映す（Action の決定があれば、手札に Action がある）。これはルールではなくエンジンの決まりから来る。二つの世界の検査は、決定の違いを見る側に見える違いとして扱う。まとめて進める環境の単位が、相手の決定点で観測を作るかを決める。
 - 観測の単位では、フレームのスタックをそのまま写した。届くフレームは相手の決定の間に見る側の知らない札を持たない、という前提（F6）による。マージした木で Library の `Skip` がこの前提を破り、二つの世界の検査が予測どおりに落ちた。統合の単位で、フレームが欄ごとに見せる相手を宣言する形に替えた（下の「フレームが持つ札と二つの世界の検査（統合の単位）」）。
 - 印は、相手が証明できることの下限である。シャッフルは、相手が捨て札について知っていたことを未知に戻す（区画の単位の「待てるもの」）。そのため、覚えていれば分かることを観測が持たないことがある。漏れはない。
@@ -698,6 +709,54 @@ PR 17 の第2回のレビュー（HEAD bbac226）の提案と、統合の単位�
 - 数: `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` は終了コード 0。`cargo test --locked` は `test result: ok. 273 passed; 0 failed`（前の 269 に、足した4つのテスト。文書テストは `2 passed`）。`State` の大きさは `cargo test --locked --lib -- --nocapture print_sizes` が `State 5734`、`Observation 5866` と表示し、`turn.rs` の `todo!(...)` の本体は `grep -c 'todo!' src/turn.rs` が 14 と表示した。
 - 対局は変わらない: release でビルドした例を、`cd engine && ./target/release/examples/selfcheck 100000 2000 20261216 1000` と `selfcheck 50000 1000 4242 1000`、`./target/release/examples/obscheck 3000 5 60000 20261216 1000` で動かした。`selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0` と Greedy の `steps=38855106 decisions=27427153 turns=7169144`、シード 4242 の `steps=25832183 decisions=19867152 turns=5945654`（Uniform）と `steps=19470396 decisions=13737452 turns=3587145`（Greedy）は、統合の単位の出力と同じ数だった（時間の行を除く）。`obscheck` は終了コード 0 で、`steps=1547110 round_trips=3100220` と `steps=1168302 round_trips=2342604`、`two_worlds ... compared=7885707 equal=7885707`、`sampled_worlds ... compared=5615825 equal=5615825`、`hand_worlds ... compared=5123431 equal=5123431` も同じだった。
 
+## PR 17 の3回目のレビューの後で直したこと（第3回の直し）
+
+PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は、観測とサンプルからの漏れも、変わった対局も見つけなかった。必須の変更は3つの文面で、提案のうち、植えた誤りが全部の検査を通った2つをこの回で閉じた。エンジンの振る舞いは変えていない。変えたのはテスト、コメント、検査の台本、文書で、HEAD d727caf からの差の、`engine/src` のテストの外の行は、コメントの行だけである（`git diff -U0 d727caf..HEAD -- engine/src/observe.rs engine/src/log.rs engine/src/turn.rs` の行から、テストの節と `//` で始まる行を除くと、残る行は 0 だった。未追跡の awk）。数は、書き添えたコマンドの1回の実行の出力である。
+
+### 3つの文面
+
+- ログの位置づけ（必須の変更 1）: 上の「ログと再生」の最初の項と、観測の節の「見えるもの」の表の後の段落、「決めたことと限界」の1項、後の作業の1項に書いた。`GameLog`（`log.rs`）と `Event`、`Recorder`、`replay` の説明にも同じことを書いた。レビュー役が挙げた組（コメント 7770970329 の REQUIRED CHANGES 1）は、ログの種類として文書に書いた。この単位ではテストに足していない（見てよいログを定義しないので、確かめる対象がない）。引きの抜けたログを一人の視点のログと読める文を直した（G5 の項と、「ログと再生」の「前の形の」で始まる項の、人のログの文）。
+- `State::observe` の説明（必須の変更 2、`observe.rs`）: 「相手の決定のスタックは、エンジンが届くフレームと同じく公開」と言っていた古い前提（F6）を、今成り立つことに書き換えた。フレームは持つ札を `frame::Holds` で宣言し、観測は見る側が知ってはならないものを隠し、届かないと宣言した欄は隠さずに数える。`grep -rn 'F6' engine/src docs/design` は、これを直す前に 6 行を出した。`engine/src` の 2 行（`observe.rs`、`turn.rs`）を直し、文書の 4 行は、前の前提をやめたと書く F6 の項、前の形として書く「決めたことと限界」と統合の単位の「前提を置き換えた」、`state.rs` の説明の直しの記録なので、そのままにした。`turn.rs` の `Outcome` の説明は、F6 を引くのをやめ、`EngineFrame::Deliver` の届かない宣言（`Hidden::unreached`）を指す。
+- Q-0014 の分かっていること 3 行目（必須の変更 3）: 場の札が示すのは出した財宝の種類で、まとめて出したことではない。まとめて出したことは、出す財宝が手札に残っていないことも示す。観測が答えを持ち続けないので、観測に違いが出るのが窓で止まった間だけ、という結論は変わらない。理由だけを書き換えた。
+
+### 閉じた2つの穴
+
+- サンプルの欄の検査（提案、植えた誤り O25）: レビュー役の O25（`Fill` が、見る側が P0 の時に引いた札の欄を埋めない）は、前の 269 のテストと例を全部通った。観測は欄を隠し直すので、サンプルを観測し直しても違いが出ない。
+  - `obscheck.rs` の往復に、`drawn_fields_are_cards_in_hand` を足した。サンプルのフレームのスタックの引いた札の欄は、どれも、宣言した型を持つ札で、持ち主の手札にあることを確かめる。失敗は `P0 determinized: a drawn card of the frame stack is Copper (declared types held: false, in P1's hand: true)` のように、見る側と札を挙げる。テスト `a_drawn_field_that_is_no_card_of_its_types_in_its_owner_s_hand_fails_the_round_trip` は、本物の状態と、両方の見る側の往復が通ること、欄を Copper や手札にない Action に書き換えると落ちることを確かめる。
+  - `observe.rs` の Library のテストに、持ち主を P1、見る側を P0 に入れ替えた2つを足した。`the_card_library_drew_is_hidden_from_the_other_player_with_the_players_swapped` と `a_sample_at_the_other_player_s_library_decision_round_trips_and_steps_with_the_players_swapped` である。元の2つは持ち主を引数にした共通の関数を P0 で呼び、足した2つが P1 で呼ぶ。P1 の番は、P0 の番を Stop で進めて作る（`library_turn`）。
+  - 植えた誤り（`git archive` の写しに1つずつ入れ、`cargo test --locked --lib` と `cargo run --release --locked --example obscheck -- 200 2 3000 31415926 1000` を1回ずつ実行した。未追跡の `plant.py`。元の木は変えていない）:
+    - O25: 単体テストが 2 つ落ちた（`test result: FAILED. 274 passed; 2 failed`）。`a_sample_at_the_other_player_s_library_decision_round_trips_and_steps_with_the_players_swapped`（`observe.rs:845`、panic の文は `Copper`）と `obscheck_runs_clean_for_both_agents` である。例は終了コード 1 で、`obscheck agent=Uniform games=200 ... failures=10`、`first_failure game 20: P0 determinized: a drawn card of the frame stack is Copper (declared types held: false, in P1's hand: true)`、Greedy は `failures=37` を出した。
+    - O24（引いた札を見る側が P1 の時だけ隠す）: 3 つ落ちた（`273 passed; 3 failed`）。入れ替えた2つと `obscheck_runs_clean_for_both_agents` である。入れ替えた隠す方のテストは `P0 did not see which Action was drawn` で落ちた。例は終了コード 1 で、`failures=6`（Uniform）、`first_failure game 44: P0 determinized: its observation differs from the one it came from`、Greedy は `failures=32`。前の木では、レビュー役が読んだとおり、`obscheck_runs_clean_for_both_agents` だけが落ちた（レビューから読んだ。この単位で再実行していない）。
+- 読みのテスト（提案、植えた誤り R3 と R10）: `the_reading_of_the_steps_holds_each_public_event_of_the_base_set` に2つの場面を足した。Bureaucrat が、手札に Estate と Duchy を持つ相手に、Estate を山札の上へ戻させる場面は、`reveal onto the deck` を相手の読みに持つこと（`RevealTopdeck`）を確かめ、手札の公開を持たないことも確かめる。Militia が、手札に 5 種類を持つ相手に 2 枚を捨てさせる場面は、`discard together` が、相手に 2 枚動いた1つの読みだけを出すことを確かめる。
+  - R3（`reveal onto the deck` の札を空にする）: 読みのテストだけが落ちた（`275 passed; 1 failed`、`obscheck.rs:1623`）。例は終了コード 0 で、レビュー役の記録と同じである。
+  - R10（何枚かを一度に捨てた枚数の読みを外す）: 読みのテストだけが落ちた（`275 passed; 1 failed`、`obscheck.rs:1638`）。例は終了コード 0。
+  - R3 と R10 を植えても例が通る理由は、この単位で測っていない。レビュー役は、読みの動詞を外す植えは検査を厳しくする向きにしか働かず、漏れの見逃しにならないと読んでいる（CHECKER (c)）。多くは、`visible` が出来事の着く区画をすでに読むので、例に出ない。
+
+### レビューが測ったこと（読んだ。この単位で再実行していない）
+
+コメント 7770970329 から読んだ数である。この単位で再実行したものには、そのコマンドを書いた。
+
+- 手で作った組: 98 の走り、25 の決定の種類（49 組を各 2 つの世界で。レビュー役の追跡しないテスト `cargo test --release --lib zz_pairs -- --ignored --nocapture`）。観測が違うべき組は違い、等しいべき組は等しかった。ログだけが違う組は、上の「ログと再生」に書いた。
+- 届かない欄の走査: 4 つの設定（2 つの手の選び方と `auto_single` の両方）で 5,416,053 の決定を調べ、届かない欄を持つ観測は 0 だった（`ZZ_GAMES=3000 ZZ_DET_GAMES=300 ZZ_SEED=7700123 cargo test --release --lib zz_scan -- --ignored --nocapture` が `zz decisions 5416053 unreached_nonzero_observations 0`）。2つ目のシード（`ZZ_SEED=99000123`）は 1,804,838 の決定で 0 だった。
+- 棄却の配り直しの回数（相手の決定での determinize）: `samples=542295 redraws_sum=1431 mean=0.0026 max=28`（シード 7700123）と `samples=449253 redraws_sum=1370 mean=0.0030 max=26`（シード 99000123）。最大は Action/1 だった。
+- determinize の時間（暫定、共有のマシン）: レビュー役が main（367235a）と HEAD を交互に 3 回ずつ動かした `speed 10000 10000000 1000000` は、main が `ns_per_determinization` 248.3、254.5、251.8、HEAD が 416.1、414.0、420.3 だった（約 250 ns に対して約 417 ns）。観測と複製は変わらない（`ns_per_observation` は HEAD が 285.9 から 290.3、main が 289.4 から 292.3）。理由は、`determinize` が配るたびに止まった決定の `legal()` を呼ぶことで、テストのビルドの分割（`ns_per_deal=415.7 ns_per_determinize=526.0 ns_per_legal=108.5`）では、約 110 ns がその確認だった。測った状態は見る側自身の Action の決定で、そこでは確認が棄却しない。この単位で1回測った値（暫定）は、`./target/release/examples/speed 10000 10000000 1000000` が `ns_per_determinization=416.0`、`ns_per_observation=291.2` で、前後の load average は `{ 5.68 5.89 6.91 }` と `{ 6.48 6.66 7.00 }`（`sysctl -n vm.loadavg`）。この単位は main を測っていない。
+- 決定があること自体が相手に教えることの表: 25 種の行を1つずつ確かめた（`zz_scan`、シード 7700123）。表が「教える」とする 14 行（Action/1 と Bureaucrat/1 の両方の設定、`auto_single` が有効な時の Action/0、Treasure/0、Moneylender/0、Throne Room/0、Mine/0、Militia/1、Remodel/0、Poacher/0、Sentry/1、Artisan/1）は、配り直しで除かれる配り方があり、その述語は除かれた配り方と1つ残らず一致し、本物の状態では成り立った。残りの 35 行は 0 だった。見る側の次の自分の決定の観測には、何も残らない。残るのはログだけである（上の「ログと再生」）。
+- 公開の数: 大きさは `State` 5,734、`Observation` 5,866 のままである（`cargo test --locked --lib -- --nocapture print_sizes`）。
+
+### 数（この単位）
+
+- `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` は終了コード 0。`cargo test --locked` は `test result: ok. 276 passed; 0 failed`（前の 273 に足した 3 つ。文書テストは `2 passed`）。`./check_mutations.sh` は `mutations: 33 of 33 rejected for the stated reason` と `unit tests: 276 passed` を出した。
+- 対局は変わらない（release の例）: `selfcheck 100000 2000 20261216 1000` は `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0` と Greedy の `steps=38855106 decisions=27427153 turns=7169144`、`selfcheck 50000 1000 4242 1000` は `steps=25832183 decisions=19867152 turns=5945654`（Uniform）と `steps=19470396 decisions=13737452 turns=3587145`（Greedy）を出し、第2回の直しの出力と同じだった。`obscheck 3000 5 60000 20261216 1000` は終了コード 0 で、`steps=1547110 round_trips=3100220`、`steps=1168302 round_trips=2342604`、`two_worlds ... compared=7885707 equal=7885707`、`sampled_worlds ... compared=5615825 equal=5615825`、`hand_worlds ... compared=5123431 equal=5123431` を出した。足した検査は、通れば何も出さず、落ちると `failures` を数える。
+
+### 次の単位へ（この回でしないこと）
+
+- 見る側自身の決定で `determinize` の合法手の確認を省く（上の約 110 ns の大部分）。
+- `WorldChance` が相手の捨て札に見せる一番上を、最も小さい種類のままにせず変える（レビュー役の植えた誤り U2 は、4 つの単体テストだけが捕まえる）。
+- 届かない欄に届いた時、release の呼び出し側にそれが見えるようにする（`Observation::unreached` は今 `pub(crate)`。サンプルはその札を写す）。
+- `drawn` の宣言は、見る側がその札を見ていないことを前提とする。基本セットの外のカードが、山札の上に Action を置き、見る側がその位置を見ると、観測は欄を隠し、`determinize` は別の Action を配るか、手札の隠れた札がなければ panic する。レビュー役がコードから読んだもので、動かしていない。
+- 相手の Library の脇に置く道は、二つの世界の検査でほとんど動かない（レビュー役の計数）。相手の山札の一番上を共有する組が要る。
+- まとめて進める環境の単位は、決定の存在の表から、観測を作る決定点を選ぶ。どれを選んでも、見てよいログに同じ規則が要る。
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。どれも設計の意図で、動かしていない。
@@ -852,6 +911,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 - レビュー B の第1回の「待てるもの」: Castles のための `Runs` の 8（+96 バイト）。Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。全カードから名前を選ぶ決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
 - Possession の所有者に見えるもの（B の指摘）: 「所有者は所有された人が見るものを見る」を字のとおりに取ると、所有者は相手の捨て札の中身と、相手だけが見た山札の上を知ってしまう。Dominion-Alchemy-Rules の PDF 5 ページ目はそのターンに見るカードとカードの効果で見るものを、Dominion2nd の PDF 9 ページ目は捨て札を調べないことを言う。所有者はそのターンの Clean-up で相手の次の手札を見るので、その後の `hand_seen` は手札全部になる。`Vis::Owner` は操る人にも数える。Q-0010 にした。
 - 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。観測の単位で、抜けた結果は札のない出来事として位置を残す形にした（`Event::Drew { card: None }`）。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
+- 一人のプレイヤーが見てよいログ（PR 17 の3回目のレビュー）: この版は定義しない。履歴をモデルに渡す単位、またはサイトのログと合わせる単位が、相手の決定点での選択を持たず、私的な答えが示す札の名前を持たない形を定義し、「ログと再生」の最初の項の組で確かめる。
 - 性能の見積もり（B の見積もり、測っていない）: 単純な使用1回は、試作の 1 手 38.8 ns の 1.2 から 3 倍。窓の確認をタイミングごとの印で行えば 1.2 から 1.5 倍、種類を走査すれば 2 から 3 倍。状態で最も大きいのはフレームのスタックである。最初に測るもの: Village、Smithy、財宝の王国で、決定1回あたりの ns と、決定ごとのフレームと窓の数。実際の対局途中の `State` の `let b = a;`。窓の走査と `legal()` に使う時間の割合。
 - レビュー B の第2回の「待てるもの」:
   - 保留効果をまとめる鍵に「熟した」印を足す。登録した時点を鍵が持たないので、持ち主のターンの始めの窓の中で登録した効果が、熟した効果とまとまり、1ターン早く動く。ターンの始めに札を使う M1 のカードはない。
