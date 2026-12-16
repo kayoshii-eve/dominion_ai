@@ -1419,7 +1419,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::DeckToDiscard { player } => apply(s, player, Move::DeckToDiscard, chance),
         Step::Play { owner, card, from, by, times } => {
             let hosts = s.pending.hosts();
-            let Some(host) = s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance) else { return Some(none) };
+            let Some(host) = s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance) else {
+                // No free in-play record, which a pinned bound too small would cause: nothing is
+                // played, and a "play all" waiting below stops instead of picking the same card
+                // again forever.
+                if s.stack.last() == Some(&Frame::Engine(EngineFrame::PlayAll(owner))) {
+                    s.stack.pop();
+                }
+                return Some(none);
+            };
             if let Some(by) = by {
                 s.zones.keep(host, by);
             }
@@ -1882,6 +1890,28 @@ mod rules {
         assert_eq!(g.s.count(Loc::Hand(P0), cursed), 1);
         assert_eq!(g.s.legal().as_slice(), [Choice::Stop, Choice::Card(id::CURSED_GOLD)], "no play-all left");
         assert_eq!(g.s.played_this_turn(g.slot(id::COPPER)), 2);
+    }
+
+    /// "Play all" stops when its play does not happen. Every in-play record is held busy by hand
+    /// (more than any pinned bound allows; the first review of pull request 17 built it), so no
+    /// Silver can enter play: `step` returns at the Treasure decision with the hand as it was,
+    /// instead of pushing "play all" again without end.
+    #[test]
+    fn play_all_stops_when_no_in_play_record_is_free() {
+        let mut g = Game::new(&["Village"], Rules::default());
+        g.hand(P0, &[(id::SILVER, 5)]);
+        let (copper, gold, silver) = (g.slot(id::COPPER), g.slot(id::GOLD), g.slot(id::SILVER));
+        for _ in 0..crate::zones::IN_PLAY_CAP {
+            let k = if g.s.count(Loc::Supply, copper) > 0 { copper } else { gold };
+            g.mv(P0, Move::Gain(k, GainTo::Hand));
+            let busy = g.s.zones.enter_play(&g.s.kinds, P0, k, Loc::Hand(P0), crate::state::HostSet::EMPTY, &mut g.rng);
+            assert!(busy.is_some(), "a free record");
+        }
+        g.action_phase();
+        assert_eq!(g.phase(), Some((P0, Phase::Treasure, 0)));
+        g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+        assert_eq!(g.phase(), Some((P0, Phase::Treasure, 0)), "step returned");
+        assert_eq!((g.s.count(Loc::Hand(P0), silver), g.counters().2), (5, 0), "no Silver played");
     }
 
     /// Steps `c` on a copy and expects a refusal that leaves the state as it was.
