@@ -478,9 +478,12 @@ pub struct TwoWorlds {
     pub compared: u64,
     pub equal: u64,
     /// Pairs that ended because the viewer could tell the worlds apart, and of those the ones
-    /// whose observations differed there.
+    /// whose observations differed there, and the ones whose observations agreed because the only
+    /// difference was cards shown on their way to a discard pile that a shuffle in the same step
+    /// put into the deck (`forgotten`).
     pub told_apart: u64,
     pub observations_differ: u64,
+    pub forgotten: u64,
     /// Pairs that ended on a public counter that differed while the zones the viewer sees were
     /// equal: each is a failure.
     pub counters_differ: u64,
@@ -502,12 +505,12 @@ pub struct TwoWorlds {
 }
 
 impl TwoWorlds {
-    /// Every compared step equal, every pair told apart with differing observations, no
-    /// counter difference, no other failure.
+    /// Every compared step equal, every pair told apart with differing observations or with
+    /// only forgotten cards between them, no counter difference, no other failure.
     pub fn clean(&self) -> bool {
         self.first_failure.is_none()
             && self.equal == self.compared
-            && self.observations_differ == self.told_apart
+            && self.observations_differ + self.forgotten == self.told_apart
             && self.counters_differ == 0
     }
 }
@@ -517,7 +520,7 @@ impl fmt::Display for TwoWorlds {
         writeln!(
             f,
             "{} pairs={} differ_at_start={} depth={} compared={} equal={} told_apart={} observations_differ={} \
-             counters_differ={} finished={} own_choices={} unmatched={}",
+             forgotten={} counters_differ={} finished={} own_choices={} unmatched={}",
             self.check,
             self.pairs,
             self.differ_at_start,
@@ -526,6 +529,7 @@ impl fmt::Display for TwoWorlds {
             self.equal,
             self.told_apart,
             self.observations_differ,
+            self.forgotten,
             self.counters_differ,
             self.finished,
             self.own_choices,
@@ -582,11 +586,34 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 }
 
 /// What the viewer read in one step beside the zones: the answer, when it is a public one, and
-/// what the step's moves showed.
-#[derive(Clone, PartialEq, Debug, Default)]
+/// what the step's moves showed. Two reads are the same when they hold the same answer and
+/// show the same cards for each verb and player: the order in which one step showed them (two
+/// plays of Bandit turning up the same four cards two by two in either order) leaves the viewer
+/// knowing the same of the zones.
+#[derive(Clone, Debug, Default)]
 struct Read {
     answer: Option<Choice>,
     shown: Vec<Shown>,
+}
+
+impl Read {
+    fn summary(&self) -> BTreeMap<(&'static str, usize), (Counts, u16)> {
+        let mut out: BTreeMap<(&'static str, usize), (Counts, u16)> = BTreeMap::new();
+        for e in &self.shown {
+            let (c, moved) = out.entry((e.verb, e.player.index())).or_default();
+            for (k, n) in e.cards.iter() {
+                *c = c.with(k, c.get(k) + n);
+            }
+            *moved += e.moved;
+        }
+        out
+    }
+}
+
+impl PartialEq for Read {
+    fn eq(&self, other: &Read) -> bool {
+        self.answer == other.answer && self.summary() == other.summary()
+    }
 }
 
 /// What one step showed the viewer and hid again: the cards a public move took out of a hidden
@@ -597,6 +624,9 @@ struct Shown {
     verb: &'static str,
     player: Player,
     cards: Counts,
+    /// Cards a several-at-once discard moved face down: their number is public, the cards are
+    /// not.
+    moved: u16,
 }
 
 /// The cards of `at` that are in `after` and were not in `before`.
@@ -674,13 +704,18 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let player = from.owner()?;
             ("trash", player, trashed(player))
         }
+        Step::DiscardSelected { from } => {
+            let moved = before.zones.size(from).saturating_sub(after.zones.size(from));
+            let player = from.owner()?;
+            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved });
+        }
         Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         _ => return None,
     };
-    (cards.total() > 0).then_some(Shown { verb, player, cards })
+    (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
 }
 
 /// `State::step`, run one frame at a time as the engine's run loop runs them, so that each step
@@ -710,6 +745,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
             s.stack.push(Frame::Engine(EngineFrame::StartTurn));
             continue;
         };
+        let piles = [Player::P0, Player::P1]
+            .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
@@ -741,8 +778,48 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 }
             }
         }
+        for (p, (deck, discard, top)) in [Player::P0, Player::P1].into_iter().zip(piles) {
+            let (now, size) = (s.zones.own[p.index()].discard_top, s.zones.size(Loc::Discard(p)));
+            if let Some(t) = now.filter(|&t| Some(t) != top || size != discard) {
+                shown.push(Shown { verb: TOP, player: p, cards: one(t), moved: 0 });
+            }
+            if discard > 0 && size == 0 && s.zones.size(Loc::Deck(p)) > deck {
+                shown.push(Shown { verb: SHUFFLE, player: p, cards: Counts::default(), moved: 0 });
+            }
+        }
         steps.flush(s);
     }
+}
+
+/// The marker `step_seen` puts where a player's discard pile went into the deck.
+const SHUFFLE: &str = "shuffle";
+
+/// Several cards discarded at once: the number shows, and one card on top (`TOP`).
+const TOGETHER: &str = "discard together";
+
+/// The card shown on top of a discard pile after a frame changed the pile. A shuffle in the
+/// same step can take it away before `visible` reads the pile.
+const TOP: &str = "top of the discard pile";
+
+/// `read` without what the observation's marks keep no trace of: the cards of a player shown on
+/// their way to the discard pile before a shuffle in the same step put that pile into the deck.
+/// The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
+/// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
+/// does not say.
+fn forgotten(read: &Read) -> Read {
+    let mut shown = read.shown.clone();
+    for (j, e) in read.shown.iter().enumerate().rev() {
+        if e.verb == SHUFFLE {
+            let mut i = 0;
+            shown.retain(|x| {
+                i += 1;
+                !(i - 1 < j
+                    && x.player == e.player
+                    && matches!(x.verb, "reveal from the deck" | "discard face up" | TOP | TOGETHER))
+            });
+        }
+    }
+    Read { answer: read.answer, shown }
 }
 
 /// One world stepped with `c`: its next state, its chance after the step, and what the step
@@ -818,6 +895,8 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             r.told_apart += 1;
             if oa != ob {
                 r.observations_differ += 1;
+            } else if visible(&a, viewer) == visible(&b, viewer) && forgotten(&read_a) == forgotten(&read_b) {
+                r.forgotten += 1;
             } else {
                 fail(r, format!("the viewer can tell, the observations agree, at {at} after {last}"));
             }
@@ -1081,7 +1160,7 @@ mod tests {
     use crate::ids::{info, Types};
     use crate::selfcheck::KINGDOM_CARDS;
 
-    const PAIRS: u64 = 400;
+    const PAIRS: u64 = 500;
     const COMPARED: u64 = 40_000;
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
@@ -1096,7 +1175,8 @@ mod tests {
         assert_eq!(r.first_failure, None, "{r}");
         assert!(r.pairs >= 1_000 && r.compared >= 100_000, "{r}");
         assert_eq!(r.equal, r.compared, "{r}");
-        assert_eq!(r.observations_differ, r.told_apart, "{r}");
+        assert_eq!(r.observations_differ + r.forgotten, r.told_apart, "{r}");
+        assert!(r.forgotten * 5 <= r.told_apart, "{r}");
         assert_eq!(r.counters_differ, 0, "{r}");
         assert!(r.differ_at_start * 2 >= r.pairs && r.told_apart > 0, "the worlds differ\n{r}");
         for phase in [Phase::Action, Phase::Treasure, Phase::Buy] {
@@ -1348,6 +1428,41 @@ mod tests {
         }
     }
 
+    fn ev(verb: &'static str, player: Player, cards: Counts) -> Shown {
+        Shown { verb, player, cards, moved: 0 }
+    }
+
+    /// A shuffle in a step ends the proof of what its player showed on the way to the discard
+    /// pile before it, and only that; reads compare the cards each verb showed, in any order.
+    #[test]
+    fn a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it() {
+        use crate::selfcheck::kit::{P0, P1};
+        let c = one(Slot::FIRST);
+        let together = Shown { verb: TOGETHER, player: P0, cards: Counts::default(), moved: 2 };
+        let shuffle = ev(SHUFFLE, P0, Counts::default());
+        let read = Read {
+            answer: None,
+            shown: vec![
+                ev("reveal from the deck", P0, c),
+                ev("discard face up", P0, c),
+                ev(TOP, P0, c),
+                together,
+                ev("reveal the hand", P0, c),
+                ev("discard face up", P1, c),
+                shuffle,
+                ev("discard face up", P0, c),
+            ],
+        };
+        let kept =
+            vec![ev("reveal the hand", P0, c), ev("discard face up", P1, c), shuffle, ev("discard face up", P0, c)];
+        assert_eq!(forgotten(&read).shown, kept);
+        let mut reordered = read.clone();
+        reordered.shown.reverse();
+        assert_eq!(reordered, read);
+        reordered.shown.pop();
+        assert_ne!(reordered, read);
+    }
+
     /// What `step_seen` reads from the steps, card by card: a hand shown, a card shown as a
     /// Reaction, cards revealed from the deck then trashed and discarded, a card set aside and
     /// discarded, a card gained; and a hidden draw shows nothing (point c).
@@ -1371,16 +1486,13 @@ mod tests {
         assert!(shown.is_empty(), "a draw shows nothing: {shown:?}");
         let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
         let hand = counts(&g, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER]);
-        assert!(shown.contains(&Shown { verb: "reveal the hand", player: P1, cards: hand }), "{shown:?}");
+        assert!(shown.contains(&ev("reveal the hand", P1, hand)), "{shown:?}");
         assert!(verbs(&shown).contains(&("gain", P0)), "{shown:?}");
         let shown = step_seen(&mut s, Choice::Card(id::BANDIT), &mut chance).expect("Bandit");
         let both = counts(&g, &[id::GOLD, id::COPPER]);
-        assert!(shown.contains(&Shown { verb: "reveal from the deck", player: P1, cards: both }), "{shown:?}");
-        assert!(shown.contains(&Shown { verb: "trash", player: P1, cards: counts(&g, &[id::GOLD]) }), "{shown:?}");
-        assert!(
-            shown.contains(&Shown { verb: "discard face up", player: P1, cards: counts(&g, &[id::COPPER]) }),
-            "{shown:?}"
-        );
+        assert!(shown.contains(&ev("reveal from the deck", P1, both)), "{shown:?}");
+        assert!(shown.contains(&ev("trash", P1, counts(&g, &[id::GOLD]))), "{shown:?}");
+        assert!(shown.contains(&ev("discard face up", P1, counts(&g, &[id::COPPER]))), "{shown:?}");
 
         let mut g = Game::new(&["Militia", "Moat", "Library", "Workshop", "Village"]);
         g.arrange(P1, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
@@ -1398,17 +1510,18 @@ mod tests {
         let moat = g.slot(id::MOAT);
         let reveal = s.legal().as_slice()[1];
         let shown = step_seen(&mut s, reveal, &mut chance).expect("Moat");
-        assert!(shown.contains(&Shown { verb: "reveal", player: P1, cards: one(moat) }), "{shown:?}");
+        assert!(shown.contains(&ev("reveal", P1, one(moat))), "{shown:?}");
         while s.decision().is_some_and(|d| d.actor == P1) {
             step_seen(&mut s, Choice::Stop, &mut chance).expect("Stop");
         }
         step_seen(&mut s, Choice::Card(id::LIBRARY), &mut chance).expect("Library");
         let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("set aside");
         let village = counts(&g, &[id::VILLAGE]);
-        assert!(shown.contains(&Shown { verb: "set aside", player: P0, cards: village }), "{shown:?}");
-        assert!(shown.contains(&Shown { verb: "discard face up", player: P0, cards: village }), "{shown:?}");
+        assert!(shown.contains(&ev("set aside", P0, village)), "{shown:?}");
+        assert!(shown.contains(&ev("discard face up", P0, village)), "{shown:?}");
         step_seen(&mut s, Choice::Card(id::WORKSHOP), &mut chance).expect("Workshop");
         let shown = step_seen(&mut s, Choice::Card(id::SILVER), &mut chance).expect("gain");
-        assert_eq!(shown, [Shown { verb: "gain", player: P0, cards: counts(&g, &[id::SILVER]) }]);
+        let silver = counts(&g, &[id::SILVER]);
+        assert_eq!(shown, [ev("gain", P0, silver), ev(TOP, P0, silver)]);
     }
 }
