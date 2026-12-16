@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The engine crate: formatting, a warning-free check of every target, the tests (which print
-# the state and frame sizes), the mutations that the compiler must reject, and the card
-# numbers against main's copy.
+# the state and frame sizes), the mutations that the compiler must reject, a short self-check
+# of complete games, and the card numbers against main's copy.
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")/../../engine"
@@ -10,6 +10,8 @@ cargo fmt --check
 RUSTFLAGS="-D warnings" cargo check --locked --all-targets
 cargo test --locked -- --nocapture
 ./check_mutations.sh
+# 2,000 games per agent and 200 replays, every step checked; exits non-zero on any failure.
+cargo run --quiet --release --locked --example selfcheck -- 2000 200 1 1000
 
 # The frozen line of ids.txt lives in the file it protects, so a branch can re-pin a
 # renumbering with --freeze. main's copy is the one a branch cannot edit: every numbered line

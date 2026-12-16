@@ -491,7 +491,7 @@ pub(crate) enum EngineFrame {
         me: Me,
         plays_left: u8,
     },
-    /// Clean-up: hand and play to the discard pile, then the draw and the end of the turn
+    /// Clean-up: hand and play to the discard pile, then the draw, the window and `EndTurn`
     /// (`docs/rules/turn-structure.md` 10.2 to 10.5).
     CleanupDiscard,
     /// Resolves the source a window picked. The window is the frame below.
@@ -767,8 +767,9 @@ impl Decide<Engine> for NightPhase {
         a.is_none_or(|c| s.types_of(c, Whose::Player(self.player)).has(Types::NIGHT))
     }
 
-    /// Any number of Night cards (Dominion-Nocturne-Rules p.3). Stop leaves the phase: what
-    /// follows it is already below on the stack.
+    /// Night cards, each by its own decision, as many as the player likes
+    /// (Dominion-Nocturne-Rules p.3). Stop leaves the phase: what follows it is already below on
+    /// the stack.
     fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
         if let Some(c) = a {
             let mut p = h.plan();
@@ -1138,9 +1139,9 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 }
 
 /// Turn-structure 10.6 and 11: this turn's pending effects expire, a possessed player's set-aside
-/// trash goes to their discard pile, the turn's extra turns join the queue, and the game ends
-/// at the end of a turn when the Province pile or any three Supply piles are empty
-/// (Dominion2nd p.4, p.6).
+/// trash goes to their discard pile, the turn's extra turns join the queue, and the game is
+/// over once no Province is left in the Supply or a third Supply pile has run out; the check
+/// waits for the turn to finish (Dominion2nd p.4, p.6).
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
     s.pending.retain(|e| e.next_turn);
     let p = s.turn.player;
@@ -1161,7 +1162,7 @@ fn end_turn(s: &mut State, chance: &mut dyn Chance) {
 
 /// Victory points of every card a player has, wherever it is, plus tokens and the States held,
 /// each State card once (Dominion2nd p.6, Dominion-Nocturne-Rules p.11). On a tie the player
-/// with fewer turns wins; extra turns do not count (Dominion2nd p.6, Dominion-Alchemy-Rules
+/// with fewer turns wins, counting no extra turn (Dominion2nd p.6, Dominion-Alchemy-Rules
 /// p.6); equal turns share the win.
 pub(crate) fn score(s: &State) -> GameResult {
     let mut vp = [0i16; Player::COUNT];
@@ -1506,7 +1507,7 @@ mod tests {
     }
 }
 
-/// The turn and the end of the game, against the rulebook; and every decision this engine can
+/// The turn and game end, checked against the rulebook; and every decision this engine can
 /// reach, with its legal list, a refused choice, and each legal choice accepted.
 #[cfg(test)]
 mod rules {
@@ -1611,11 +1612,11 @@ mod rules {
         assert_eq!(g.phase(), Some((P0, Phase::Action, 0)));
         assert_eq!(g.counters(), (1, 1, 0));
         g.step(g.card(id::VILLAGE));
-        assert_eq!(g.counters(), (2, 1, 0), "Village: +2 Actions, one used");
+        assert_eq!(g.counters(), (2, 1, 0), "Village gives two Actions, and playing it used one");
         g.step(g.card(id::FESTIVAL));
-        assert_eq!(g.counters(), (3, 2, 2), "Festival: +2 Actions, +1 Buy, +2 coins");
+        assert_eq!(g.counters(), (3, 2, 2), "Festival gives two Actions, a Buy and two coins");
         g.step(g.card(id::MARKET));
-        assert_eq!(g.counters(), (3, 3, 3), "Market: +1 Action, +1 Buy, +1 coin");
+        assert_eq!(g.counters(), (3, 3, 3), "Market gives an Action, a Buy and a coin");
         assert_eq!(g.s.played_this_turn(g.slot(id::MARKET)), 1);
         g.until(P0, Phase::Treasure);
         g.step(g.card(id::SILVER));
@@ -1654,8 +1655,8 @@ mod rules {
         assert_eq!(g.s.size(Loc::Discard(P0)), 0);
     }
 
-    /// Dominion2nd p.4, p.6: the game ends at the end of the turn in which the Province pile
-    /// runs out, not at the moment it does; the player with the most points wins.
+    /// Dominion2nd p.4, p.6: play stops once the turn that took the last Province is over, not
+    /// when the pile runs out; more points wins.
     #[test]
     fn the_game_ends_after_the_turn_that_empties_the_provinces() {
         let mut g = Game::new(&["Market"], Rules::default());
@@ -1670,12 +1671,12 @@ mod rules {
         assert_eq!(g.s.count(Loc::Supply, g.slot(id::PROVINCE)), 0);
         assert_eq!(g.phase(), Some((P0, Phase::Buy, 0)), "the turn goes on with a Buy left");
         g.step(Choice::Stop);
-        let r = g.s.status().over().expect("over at the end of the turn");
+        let r = g.s.status().over().expect("over once the turn is over");
         assert_eq!((r.vp, r.winner, r.turns), ([9, 3], Some(P0), 1));
     }
 
-    /// Dominion2nd p.6: three empty Supply piles of any kind end the game at the end of a turn;
-    /// two do not.
+    /// Dominion2nd p.6: three empty Supply piles of any kind finish the game once the turn is
+    /// over; two do not.
     #[test]
     fn three_empty_supply_piles_end_the_game_and_two_do_not() {
         let mut g = Game::new(&["Village"], Rules::default());
