@@ -127,3 +127,27 @@ def test_the_per_agent_result_follows_each_agent_across_seats():
             assert batch.agent_outcome[i, 0] == 1, "money-buying agent A wins from either seat"
     assert (batch.agent_outcome[~batch.done] == 0).all()
     assert batch.agent_outcome.dtype == np.int8 and batch.agent_score.dtype == np.int16
+
+
+def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_accepts():
+    """Writing the arrays during a step is forbidden; if a thread does it anyway, the answers
+    the next step accepts still come from the engine's own legal lists, not from ``obs``."""
+    env, batch, actions = sized_step(0.05)
+    legal_len = dm.layout.FIELDS["legal_len"].offset
+    stop = threading.Event()
+
+    def scribble():
+        while not stop.is_set():
+            batch.obs[:, legal_len] = 0
+
+    t = threading.Thread(target=scribble)
+    t.start()
+    try:
+        env.step(actions, out=batch)
+    finally:
+        stop.set()
+        t.join()
+    scribbled = int((batch.obs[:, legal_len] == 0).sum())
+    env.step(batch.mask.argmax(axis=1), out=batch)
+    print(f"rows whose legal_len another thread overwrote during the step: {scribbled} of {env.n}")
+    assert scribbled > 0
