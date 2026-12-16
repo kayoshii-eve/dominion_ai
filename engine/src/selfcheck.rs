@@ -9,14 +9,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::chance::Rng;
+use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Measure, Steps};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::{Phase, TreasureAnswer};
-use crate::zones::Loc;
+use crate::zones::{Loc, DECK_CAP};
 
 /// The kingdom cards the run loop runs. A self-check kingdom is a non-empty subset of them:
 /// the rulebook asks for ten kingdom piles (Dominion2nd p.3), and no more kinds run yet.
@@ -124,6 +124,49 @@ pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
     Kingdom::from_names(&names, &[]).expect("the cards the run loop runs")
 }
 
+/// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
+/// the run loop, where no step returns to the caller, but it keeps drawing; past the cap a draw
+/// panics with a message, so the game fails instead of hanging. The cap belongs to the tests
+/// and the self-check, not to the engine's rules.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Capped {
+    rng: Rng,
+    cap: u64,
+    drawn: u64,
+}
+
+impl Capped {
+    pub(crate) fn new(seed: u64, cap: u64) -> Capped {
+        Capped { rng: Rng::new(seed), cap, drawn: 0 }
+    }
+
+    /// The cap for a self-check game: in this unit no card goes back to a deck during a turn,
+    /// so a player draws at most every card in the game per turn (`DECK_CAP`); the setup draws
+    /// and the turn the cap stops in are the two turns added.
+    fn for_turns(seed: u64, turn_cap: u16) -> Capped {
+        Capped::new(seed, (turn_cap as u64 + 2) * DECK_CAP as u64)
+    }
+
+    /// A unit test's source: the games tests build by hand last a few turns, far below 10,000
+    /// draws.
+    #[cfg(test)]
+    pub(crate) fn test(seed: u64) -> Capped {
+        Capped::new(seed, 10_000)
+    }
+}
+
+impl Chance for Capped {
+    fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+        assert!(self.drawn < self.cap, "{} cards drawn and the game goes on: a game that does not end", self.cap);
+        self.drawn += 1;
+        self.rng.card(ev)
+    }
+
+    fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
+        self.rng.fate(deck, remaining)
+    }
+}
+
 /// The seeds of game `g`: the chance source's and the agent's, apart.
 fn seeds(seed: u64, g: u64) -> (u64, u64) {
     let mut r = Rng::new(seed ^ g.wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -226,7 +269,7 @@ struct Game {
     cards: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Failure {
     Census,
     Invariant,
@@ -256,9 +299,20 @@ fn check(s: &State, totals: &crate::zones::Counts, bounds: (usize, usize, usize)
     broken.map(|e| (Failure::Invariant, e))
 }
 
+/// The checks at the end of a game: the engine's points against a recount from the cards, and
+/// the pinned in-play records measured against their bound.
+fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Option<(Failure, String)> {
+    let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
+    if let Some(vp) = recounted {
+        return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
+    }
+    (measure.pinned > pinned_bound)
+        .then(|| (Failure::Invariant, format!("{} pinned records past the bound {pinned_bound}", measure.pinned)))
+}
+
 fn play_one(cfg: &Config, g: u64) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
-    let mut chance = Rng::new(chance_seed);
+    let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
     let kingdom = random_kingdom(&mut agent);
     let rules = Rules { auto_single: g % 2 == 0 };
@@ -296,15 +350,9 @@ fn play_one(cfg: &Config, g: u64) -> Game {
             *game.plays.entry(c).or_default() += n;
         }
     }
-    if let (None, Some(r)) = (&game.failure, s.status().over()) {
-        if r.vp != recount(&s) {
-            game.failure = Some((Failure::Invariant, format!("result {:?}, recount {:?}", r.vp, recount(&s))));
-        }
-    }
     game.measure = steps.measured().unwrap_or_default();
-    if game.failure.is_none() && game.measure.pinned > bounds.2 {
-        game.failure =
-            Some((Failure::Invariant, format!("{} pinned records past the bound {}", game.measure.pinned, bounds.2)));
+    if game.failure.is_none() {
+        game.failure = check_end(&s, &game.measure, bounds.2);
     }
     game.end = Some(s);
     game
@@ -366,8 +414,9 @@ pub struct ReplayReport {
     /// Games whose replay from the seed and the recorded choices ended in a state equal to the
     /// original's.
     pub replays_equal: u64,
-    /// Games in which a copy taken at a random decision and stepped with other choices left the
-    /// original equal to what it was.
+    /// Games in which, at a decision drawn at random, a copy stepped with the original's choice
+    /// ended equal to the original stepped with it, and a copy stepped with another choice and
+    /// played to its end left the original equal to a copy saved before.
     pub copies_independent: u64,
     pub first_failure: Option<String>,
 }
@@ -386,10 +435,24 @@ impl fmt::Display for ReplayReport {
     }
 }
 
-/// For each game: play it while recording the choices; at one decision drawn at random, copy
-/// the state and the chance source and play the copy to its end with other choices, then check
-/// that the original is unchanged; finally replay the seed and the choices and compare the end
-/// states.
+/// Plays a copy of `s` from its decision to the end or the turn cap: `first`, then uniform
+/// choices.
+fn play_copy(mut s: State, mut chance: Capped, first: Choice, rng: &mut Rng, turn_cap: u16) {
+    s.step(first, &mut chance).expect("legal");
+    while let Some(d) = s.decision() {
+        if s.turn.number > turn_cap {
+            break;
+        }
+        let legal = s.legal();
+        s.step(choose(Agent::Uniform, d, &legal, rng), &mut chance).expect("legal");
+    }
+}
+
+/// For each game: play it while recording the choices. At one decision drawn at random, step a
+/// copy of the state and the chance source with the original's choice, and compare it with the
+/// original after its own step; and play another copy to its end from another choice, then
+/// compare the original with a copy saved before. Finally replay the seed and the choices and
+/// compare the end states.
 pub fn replay_check(cfg: &Config) -> ReplayReport {
     let mut r = ReplayReport::default();
     for g in 0..cfg.games {
@@ -398,7 +461,7 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
         let mut agent = Rng::new(agent_seed);
         let kingdom = random_kingdom(&mut agent);
         let rules = Rules { auto_single: g % 2 == 0 };
-        let mut chance = Rng::new(chance_seed);
+        let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
         let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
         let fork_at = agent.below(64) as u64;
         let mut choices = Vec::new();
@@ -407,25 +470,24 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
             if s.turn.number > cfg.turn_cap {
                 break;
             }
-            if choices.len() as u64 == fork_at {
-                let before = s;
-                let (mut copy, mut copy_chance, mut other) = (s, chance, Rng::new(agent_seed ^ 1));
-                while let Some(cd) = copy.decision() {
-                    if copy.turn.number > cfg.turn_cap {
-                        break;
-                    }
-                    let legal = copy.legal();
-                    let c = choose(Agent::Uniform, cd, &legal, &mut other);
-                    copy.step(c, &mut copy_chance).expect("legal");
-                }
-                independent &= s == before;
-            }
             let legal = s.legal();
             let c = choose(cfg.agent, d, &legal, &mut agent);
+            let same = (choices.len() as u64 == fork_at).then(|| {
+                let saved = s;
+                let other = legal.as_slice().iter().copied().find(|&o| o != c).unwrap_or(c);
+                play_copy(s, chance, other, &mut Rng::new(agent_seed ^ 1), cfg.turn_cap);
+                independent &= s == saved;
+                let (mut copy, mut copy_chance) = (s, chance);
+                copy.step(c, &mut copy_chance).expect("legal");
+                (copy, copy_chance)
+            });
             choices.push(c);
             s.step(c, &mut chance).expect("legal");
+            if let Some(same) = same {
+                independent &= (s, chance) == same;
+            }
         }
-        let mut again_chance = Rng::new(chance_seed);
+        let mut again_chance = Capped::for_turns(chance_seed, cfg.turn_cap);
         let mut again = kingdom.start(rules, &mut again_chance).expect("the same kingdom");
         for &c in &choices {
             if again.step(c, &mut again_chance).is_err() {
@@ -440,7 +502,7 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
         if independent {
             r.copies_independent += 1;
         } else {
-            r.first_failure.get_or_insert_with(|| format!("game {g}: stepping a copy changed the original"));
+            r.first_failure.get_or_insert_with(|| format!("game {g}: a copy and the original parted"));
         }
     }
     r
@@ -449,6 +511,30 @@ pub fn replay_check(cfg: &Config) -> ReplayReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Frame;
+    use crate::ids::Slot;
+    use crate::turn::{score, About, EngineFrame, When, Window};
+    use crate::zones::Counts;
+
+    type Bounds = (usize, usize, usize);
+
+    /// A game of the base piles and Village at its first decision, its census as the setup
+    /// totals, and its bounds.
+    fn fixture() -> (State, Counts, Bounds) {
+        let k = Kingdom::from_names(&["Village"], &[]).expect("runs");
+        let s = k.start(Rules::default(), &mut Capped::test(3)).expect("setup");
+        (s, s.zones.census(), (k.stack_bound(), k.pending_bound(), k.pinned_bound()))
+    }
+
+    fn slot(s: &State, c: CardId) -> Slot {
+        s.slot_of(c).expect("in the game")
+    }
+
+    fn failed(f: Option<(Failure, String)>, kind: Failure, says: &str) {
+        let (k, e) = f.unwrap_or_else(|| panic!("no failure reported; expected one that says {says:?}"));
+        assert_eq!(k, kind, "{e}");
+        assert!(e.contains(says), "{e:?} does not say {says:?}");
+    }
 
     /// A short run of each agent in a debug build, every step checked: no panic, no broken
     /// census or invariant, and the stack within its bound. The CI check runs the release
@@ -469,5 +555,108 @@ mod tests {
         let r = replay_check(&Config { games: 50, seed: 11, agent: Agent::Uniform, turn_cap: 400 });
         println!("{r}");
         assert_eq!((r.replays_equal, r.copies_independent), (r.games, r.games), "{r}");
+    }
+
+    /// The baseline of the tests below: a state as setup left it passes every check.
+    #[test]
+    fn the_checks_pass_a_state_as_setup_left_it() {
+        let (s, totals, bounds) = fixture();
+        assert_eq!(check(&s, &totals, bounds), None);
+        assert_eq!(check_end(&s, &Measure::default(), bounds.2), None);
+    }
+
+    /// The census: a state whose zones hold the cards of another kingdom, ten Smithies more.
+    #[test]
+    fn the_check_reports_a_census_that_differs_from_the_setup_totals() {
+        let (mut s, totals, bounds) = fixture();
+        let other = Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
+        s.zones = other.start(Rules::default(), &mut Capped::test(3)).expect("setup").zones;
+        failed(check(&s, &totals, bounds), Failure::Census, "census");
+    }
+
+    #[test]
+    fn the_check_reports_a_zone_invariant_broken() {
+        let (mut s, totals, bounds) = fixture();
+        let estate = slot(&s, id::ESTATE);
+        s.zones.break_discard_top(Player::P1, estate);
+        failed(check(&s, &totals, bounds), Failure::Invariant, "discard top");
+    }
+
+    /// The stack bound: at the bound passes, one frame past it fails. The same for pending
+    /// entries.
+    #[test]
+    fn the_check_reports_a_stack_or_pending_table_past_its_bound() {
+        let (mut s, totals, (_, _, pinned)) = fixture();
+        let depth = s.stack.len();
+        assert_eq!(check(&s, &totals, (depth, 0, pinned)), None);
+        failed(check(&s, &totals, (depth - 1, 0, pinned)), Failure::Invariant, "past its bound");
+        s.pending.add(Player::P0, When::StartOfTurn, true, None, None);
+        assert_eq!(check(&s, &totals, (depth, 1, pinned)), None);
+        failed(check(&s, &totals, (depth, 0, pinned)), Failure::Invariant, "pending entries past the bound");
+    }
+
+    #[test]
+    fn the_check_reports_a_selection_left_over() {
+        let (mut s, totals, bounds) = fixture();
+        let copper = slot(&s, id::COPPER);
+        s.zones.select(Loc::Hand(Player::P0), copper);
+        failed(check(&s, &totals, bounds), Failure::Invariant, "selection");
+    }
+
+    /// A window with nothing in it asks with no legal choice; the run loop closes such a window,
+    /// so a state paused at one is broken.
+    #[test]
+    fn the_check_reports_a_decision_with_no_legal_choice() {
+        let (mut s, totals, bounds) = fixture();
+        s.stack.push(Frame::Engine(EngineFrame::Window(Window::new(When::StartOfTurn, Player::P0, About::Nothing))));
+        assert!(s.decision().is_some() && s.legal().is_empty());
+        failed(check(&s, &totals, (s.stack.len(), bounds.1, bounds.2)), Failure::Invariant, "no legal choice");
+    }
+
+    /// The plays counted from the choices against the engine's own count: a Copper played and
+    /// counted once passes; counted none or twice fails.
+    #[test]
+    fn the_play_count_check_reports_a_mismatch() {
+        let (mut s, _, _) = fixture();
+        let d = s.decision().expect("the first decision");
+        assert_eq!(d.kind.asker, Asker::Turn(Phase::Treasure));
+        let before = s.turn;
+        let c = Choice::Card(id::COPPER);
+        let mut plays = BTreeMap::new();
+        plays_of(&s, d, c, &mut plays);
+        s.step(c, &mut Capped::test(4)).expect("a Copper is in the first hand");
+        assert_eq!(plays_match(&s, &before, &plays), None);
+        for wrong in [0, 2] {
+            plays.insert(id::COPPER, wrong);
+            failed(plays_match(&s, &before, &plays), Failure::Invariant, "Copper played 1 times");
+        }
+    }
+
+    /// The end checks: a result whose points differ from the recount fails, and so do pinned
+    /// records past their bound.
+    #[test]
+    fn the_end_check_reports_a_wrong_score_and_pinned_records_past_the_bound() {
+        let (mut s, _, (_, _, pinned)) = fixture();
+        let mut r = score(&s);
+        s.result = Some(r);
+        assert_eq!(check_end(&s, &Measure::default(), pinned), None);
+        r.vp[1] += 1;
+        s.result = Some(r);
+        failed(check_end(&s, &Measure::default(), pinned), Failure::Invariant, "recount");
+        s.result = Some(score(&s));
+        let measure = Measure { pinned: pinned + 1, ..Measure::default() };
+        failed(check_end(&s, &measure, pinned), Failure::Invariant, "pinned records past the bound");
+    }
+
+    /// The step cap of the tests: a game in which no one ever buys does not end, and it fails
+    /// at the draw cap with a message instead of running on.
+    #[test]
+    #[should_panic(expected = "a game that does not end")]
+    fn a_game_that_never_ends_stops_at_the_draw_cap() {
+        let mut chance = Capped::new(5, 1_000);
+        let mut s = Kingdom::from_names(&[], &[]).expect("runs").start(Rules::default(), &mut chance).expect("setup");
+        for _ in 0..10_000 {
+            s.step(Choice::Stop, &mut chance).expect("Stop is always legal here");
+        }
     }
 }

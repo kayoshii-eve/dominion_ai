@@ -1063,6 +1063,13 @@ impl Zones {
         }
         None
     }
+
+    /// Test only: names a top card for `p`'s discard pile without moving one, which no verb
+    /// can do, so that the self-check's test sees `violation` reported.
+    #[cfg(test)]
+    pub(in crate::kernel) fn break_discard_top(&mut self, p: Player, top: Slot) {
+        self.own[p.index()].discard_top = Some(top);
+    }
 }
 
 /// The set bits of `b`, ascending.

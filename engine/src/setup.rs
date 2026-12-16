@@ -355,7 +355,7 @@ mod tests {
     fn start(piles: &[&str], seed: u64) -> State {
         Kingdom::from_names(piles, &[])
             .expect("cards the loop runs")
-            .start(Rules::default(), &mut Rng::new(seed))
+            .start(Rules::default(), &mut crate::selfcheck::Capped::test(seed))
             .expect("setup")
     }
 

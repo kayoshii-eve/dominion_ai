@@ -1590,22 +1590,25 @@ mod tests {
 #[cfg(test)]
 mod rules {
     use super::*;
-    use crate::chance::Rng;
     use crate::ids::CardId;
+    use crate::selfcheck::Capped;
     use crate::setup::Kingdom;
     use crate::state::Rules;
 
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
 
+    /// Steps a test takes to reach a decision before it fails instead of running on.
+    const STEP_CAP: usize = 50;
+
     struct Game {
         s: State,
-        rng: Rng,
+        rng: Capped,
     }
 
     impl Game {
         fn new(piles: &[&str], rules: Rules) -> Game {
-            let mut rng = Rng::new(17);
+            let mut rng = Capped::test(17);
             let s = Kingdom::from_names(piles, &[]).expect("runs").start(rules, &mut rng).expect("setup");
             Game { s, rng }
         }
@@ -1667,11 +1670,15 @@ mod rules {
             }
         }
 
-        /// Answers Stop until `p` faces the decision of `phase`.
+        /// Answers Stop until `p` faces the decision of `phase`, for at most `STEP_CAP` steps.
         fn until(&mut self, p: Player, phase: Phase) {
-            while self.phase() != Some((p, phase, 0)) {
+            for _ in 0..STEP_CAP {
+                if self.phase() == Some((p, phase, 0)) {
+                    return;
+                }
                 self.step(Choice::Stop);
             }
+            panic!("{p:?} did not face the {phase:?} decision within {STEP_CAP} steps");
         }
 
         fn counters(&self) -> (u8, u8, u16) {
@@ -1806,7 +1813,7 @@ mod rules {
     fn play_all_plays_exactly_the_treasures_marked_safe() {
         let mut k = Kingdom::EMPTY;
         k.piles.push(id::CURSED_GOLD);
-        let mut rng = Rng::new(3);
+        let mut rng = Capped::test(3);
         let s = k.build(Rules::default(), &mut rng).expect("built");
         let mut g = Game { s, rng };
         g.hand(P0, &[(id::COPPER, 2), (id::SILVER, 1), (id::GOLD, 1), (id::CURSED_GOLD, 1), (id::ESTATE, 1)]);
@@ -1903,5 +1910,150 @@ mod rules {
         accepted(&g, &legal);
         g.step(g.card(id::SILVER));
         assert_eq!(g.phase(), Some((P1, Phase::Treasure, 0)), "no Buy left: the engine took Stop");
+    }
+
+    /// Dominion2nd p.5: Actions, Buys and coins left unused are gone when the turn ends. P0
+    /// ends with 2 Actions, 3 Buys and at least 10 coins unspent (Market's draw may add a
+    /// Treasure); P1's turn starts at 1, 1 and 0.
+    #[test]
+    fn unused_actions_buys_and_coins_are_gone_at_the_next_turn() {
+        let mut g = Game::new(&["Festival", "Market"], Rules::default());
+        g.hand(P0, &[(id::FESTIVAL, 1), (id::MARKET, 1), (id::GOLD, 2), (id::COPPER, 1)]);
+        g.action_phase();
+        g.step(g.card(id::FESTIVAL));
+        g.step(g.card(id::MARKET));
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+        g.until(P0, Phase::Buy);
+        let (actions, buys, coins) = g.counters();
+        assert_eq!((actions, buys), (2, 3));
+        assert!(coins >= 10, "{coins}");
+        g.step(Choice::Stop);
+        g.until(P1, Phase::Treasure);
+        assert_eq!(g.counters(), (1, 1, 0), "P1 starts with one Action, one Buy and no coins");
+    }
+
+    /// Dominion2nd p.5: a card may be bought when the coins cover its cost. With 5 coins a
+    /// 5-cost card is offered and a 6-cost one is not; with 4 the 5-cost card is not.
+    #[test]
+    fn a_card_is_bought_with_coins_equal_to_its_cost_and_not_one_less() {
+        let buy_with = |hand: &[(CardId, u8)], coins: u16| {
+            let mut g = Game::new(&["Market", "Smithy"], Rules::default());
+            g.hand(P0, hand);
+            g.action_phase();
+            g.until(P0, Phase::Treasure);
+            g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+            g.until(P0, Phase::Buy);
+            assert_eq!(g.counters(), (1, 1, coins));
+            g
+        };
+        let g = buy_with(&[(id::SILVER, 2), (id::COPPER, 1)], 5);
+        let five = [id::COPPER, id::SILVER, id::ESTATE, id::DUCHY, id::CURSE, id::MARKET, id::SMITHY];
+        let legal: Vec<Choice> = [Choice::Stop].into_iter().chain(five.map(Choice::Card)).collect();
+        assert_eq!(g.s.legal().as_slice(), legal, "Duchy and Market cost exactly 5");
+        refused(&g, g.card(id::GOLD));
+        accepted(&g, &[g.card(id::MARKET), g.card(id::DUCHY)]);
+        let g = buy_with(&[(id::SILVER, 2)], 4);
+        let four = [id::COPPER, id::SILVER, id::ESTATE, id::CURSE, id::SMITHY];
+        let legal: Vec<Choice> = [Choice::Stop].into_iter().chain(four.map(Choice::Card)).collect();
+        assert_eq!(g.s.legal().as_slice(), legal, "Smithy costs exactly 4");
+        for c in [id::MARKET, id::DUCHY] {
+            refused(&g, g.card(c));
+        }
+    }
+
+    /// Dominion2nd p.6: the game ends when the Province pile is empty, not before. A turn that
+    /// leaves one Province does not end it; the turn that takes the last one does.
+    #[test]
+    fn one_province_left_goes_on_and_none_left_ends_the_game() {
+        let mut g = Game::new(&["Market"], Rules::default());
+        g.drain(id::PROVINCE, 6);
+        let buy_province = |g: &mut Game, p: Player| {
+            g.until(p, Phase::Treasure);
+            g.hand(p, &[(id::GOLD, 3)]);
+            g.step(Choice::Mode(TreasureAnswer::PLAY_ALL_MODE));
+            g.until(p, Phase::Buy);
+            g.step(g.card(id::PROVINCE));
+        };
+        buy_province(&mut g, P0);
+        assert_eq!(g.s.count(Loc::Supply, g.slot(id::PROVINCE)), 1);
+        assert_eq!(g.s.status().over(), None, "one Province left: the game goes on");
+        assert_eq!(g.s.turn.player, P1);
+        buy_province(&mut g, P1);
+        assert_eq!(g.s.count(Loc::Supply, g.slot(id::PROVINCE)), 0);
+        assert_eq!(g.s.status().over().map(|r| r.turns), Some(2), "no Province left: the game is over");
+    }
+
+    /// Dominion2nd p.6: every Supply pile counts toward the three empty piles, the base piles
+    /// too. Copper, Curse and Estate run out, and the game ends with that turn.
+    #[test]
+    fn the_copper_pile_counts_among_the_three_empty_piles() {
+        let mut g = Game::new(&["Village"], Rules::default());
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        g.drain(id::ESTATE, 8);
+        assert_eq!(g.s.empty_supply_piles(), 3);
+        assert_eq!(g.phase(), Some((P0, Phase::Treasure, 0)));
+        g.step(Choice::Stop);
+        assert!(g.s.status().over().is_some(), "Copper, Curse and Estate empty: the game is over");
+    }
+
+    /// Turn-structure step 9: the Night decision is pushed only when a Night kind is in the
+    /// game. With `auto_single` off every decision is returned, so after the Buy decision a game
+    /// with a Night kind asks P0 for Night and a game without one goes on to P1's turn. Werewolf
+    /// is not run by the loop, so these games are built without setup's check, and none is
+    /// played.
+    #[test]
+    fn the_night_decision_appears_only_with_a_night_kind() {
+        for (piles, next) in
+            [(&[id::WEREWOLF][..], (P0, Phase::Night, 0)), (&[id::VILLAGE][..], (P1, Phase::Action, 0))]
+        {
+            let mut k = Kingdom::EMPTY;
+            for &c in piles {
+                k.piles.push(c);
+            }
+            let mut rng = Capped::test(8);
+            let s = k.build(Rules { auto_single: false }, &mut rng).expect("built");
+            let mut g = Game { s, rng };
+            g.until(P0, Phase::Buy);
+            g.step(Choice::Stop);
+            assert_eq!(g.phase(), Some(next), "{:?}", piles.iter().map(|c| c.name()).collect::<Vec<_>>());
+        }
+    }
+
+    /// `Legal::write_mask` on each decision kind this engine reaches: over the whole action
+    /// space the mask is 1 exactly at the legal choices, the answer path accepts exactly those
+    /// indices and a refused one changes nothing, and nothing past the space is written.
+    #[test]
+    fn the_mask_matches_the_legal_list_and_the_answer_path() {
+        let mut g = Game::new(&["Village", "Smithy", "Market"], Rules::default());
+        g.hand(P0, &[(id::VILLAGE, 1), (id::SMITHY, 1), (id::SILVER, 1), (id::COPPER, 2)]);
+        g.action_phase();
+        let mut seen = Vec::new();
+        for (choice, phase) in [
+            (g.card(id::VILLAGE), Phase::Action),
+            (Choice::Stop, Phase::Action),
+            (Choice::Mode(TreasureAnswer::PLAY_ALL_MODE), Phase::Treasure),
+            (Choice::Stop, Phase::Buy),
+        ] {
+            assert_eq!(g.phase(), Some((P0, phase, 0)));
+            let legal = g.s.legal();
+            let mut mask = vec![7u8; Choice::SPACE + 16];
+            legal.write_mask(&mut mask);
+            assert!(mask[Choice::SPACE..].iter().all(|&m| m == 7), "{phase:?}: written past the space");
+            for i in 0..Choice::SPACE {
+                let c = Choice::from_index(i as u16).expect("every index below SPACE decodes");
+                assert_eq!(mask[i], legal.contains(c) as u8, "{phase:?} index {i} {c:?}");
+                let (mut s, mut rng) = (g.s, g.rng);
+                let answered = s.step(c, &mut rng);
+                assert_eq!(answered.is_ok(), mask[i] == 1, "{phase:?} index {i} {c:?}: {answered:?}");
+                if answered.is_err() {
+                    assert_eq!(s, g.s, "{phase:?} index {i}: a refused choice changed the state");
+                }
+            }
+            seen.push(phase);
+            g.step(choice);
+        }
+        assert_eq!(seen, [Phase::Action, Phase::Action, Phase::Treasure, Phase::Buy]);
     }
 }

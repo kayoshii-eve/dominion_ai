@@ -494,9 +494,9 @@ mod tests {
 #[cfg(test)]
 mod paths {
     use super::*;
-    use crate::chance::Rng;
     use crate::decision::Asker;
     use crate::ids::id;
+    use crate::selfcheck::Capped;
     use crate::setup::Kingdom;
     use crate::state::Rules;
     use crate::turn::{ActionPhase, GainTo, Phase, When};
@@ -504,12 +504,12 @@ mod paths {
 
     const P0: Player = Player::P0;
 
-    fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Rng) {
+    fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Capped) {
         let mut k = Kingdom::EMPTY;
         for &c in cards {
             k.piles.push(c);
         }
-        let mut rng = Rng::new(21);
+        let mut rng = Capped::test(21);
         let mut s = k.build(Rules::default(), &mut rng).expect("built");
         let slot = |s: &State, c: CardId| s.slot_of(c).expect("in the game");
         for k in s.kinds.slots() {
