@@ -2257,9 +2257,11 @@ mod tests {
         assert_eq!(fx.z.count(Loc::Supply, s(14)), 9);
     }
 
-    /// `staying` (Clean-up): hosts, then whatever the staying cards keep, to a fixed point.
+    /// `staying` (Clean-up): the hosts, and the cards in a host's `keeps`, which played it
+    /// directly. The card that played one of those does not stay (Seaside2nd p.3, the supplied
+    /// page on the 2019 rule changes).
     #[test]
-    fn staying_follows_keeps_to_a_fixed_point() {
+    fn staying_takes_the_hosts_and_the_cards_that_played_them_directly() {
         let mut fx = Fx::new();
         let mut play =
             |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
@@ -2269,8 +2271,8 @@ mod tests {
         fx.z.keep(village, tr2);
         let stay = fx.z.staying(HostSet::of(Some(caravan))).bits();
         let bit = |r: PlayRef| 1u64 << r.ix();
-        assert_eq!(stay, bit(caravan) | bit(tr2) | bit(tr1));
-        assert_eq!(stay & (bit(village) | bit(loose)), 0);
+        assert_eq!(stay, bit(caravan) | bit(tr2), "the outer Throne Room does not stay");
+        assert_eq!(stay & (bit(village) | bit(loose) | bit(tr1)), 0);
         fx.apply(P0, Move::LeavePlay(tr2, Loc::Trash));
         assert_eq!(fx.z.staying(HostSet::of(Some(caravan))).bits(), bit(caravan), "a card gone keeps nothing");
     }

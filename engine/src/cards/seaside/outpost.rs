@@ -97,6 +97,26 @@ mod tests {
         assert_eq!([id::THRONE_ROOM, id::OUTPOST].map(|c| g.count(Loc::Discard(P0), c)), [1, 1]);
     }
 
+    /// Seaside2nd p.3 and the supplied page on the 2019 rule changes: a Throne Room plays a Throne
+    /// Room, which plays Outpost twice and Village twice. The inner Throne Room played the
+    /// Outpost and stays with it through the extra turn; the outer one is discarded at once.
+    #[test]
+    fn throne_room_on_throne_room_on_outpost_keeps_the_inner_one_only() {
+        let hand = [id::THRONE_ROOM, id::THRONE_ROOM, id::OUTPOST, id::VILLAGE, id::COPPER];
+        let mut g = outpost_ready(Rules::default(), &hand, &[id::SILVER; 16]);
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::OUTPOST));
+        g.step(card(id::VILLAGE));
+        g.next_turn();
+        assert_eq!((g.turn().1, g.size(Loc::Hand(P0))), (TurnKind::Outpost, 3));
+        assert_eq!([id::THRONE_ROOM, id::OUTPOST].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
+        assert_eq!([id::THRONE_ROOM, id::VILLAGE].map(|c| g.count(Loc::Discard(P0), c)), [1, 1]);
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Normal, 3));
+        assert_eq!([id::THRONE_ROOM, id::OUTPOST].map(|c| g.count(Loc::Discard(P0), c)), [2, 1]);
+    }
+
     /// The 2023 errata, Seaside2nd p.3: of two Outposts played in one turn, the second's extra
     /// turn would be P0's third turn in a row, so it does nothing later and is discarded in
     /// this turn's Clean-up while the first stays (Q-0016's reading).

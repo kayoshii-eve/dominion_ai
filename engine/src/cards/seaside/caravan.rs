@@ -139,11 +139,13 @@ mod tests {
         assert_eq!(g.size(Loc::InPlay(P0)), 0);
     }
 
-    /// Seaside2nd p.3 through a repeated play: a Throne Room plays a Throne Room, which plays
-    /// Caravan twice and Village twice. The Caravan stays, so the Throne Room that played it
-    /// stays, and so does the Throne Room that played that one; the Village goes.
+    /// Seaside2nd p.3 names the card that played the Duration card itself; the supplied page on
+    /// the 2019 rule changes (section on Duration cards played without entering play) says a
+    /// Throne Room that played another card, not the Duration card, is discarded as usual. A
+    /// Throne Room plays a Throne Room, which plays Caravan twice and Village twice: the inner
+    /// Throne Room stays with the Caravan, the outer one and the Village go.
     #[test]
-    fn a_throne_room_on_a_throne_room_stays_with_the_caravan_its_throne_room_played() {
+    fn of_two_throne_rooms_only_the_one_that_played_the_caravan_stays() {
         let hand = [id::THRONE_ROOM, id::THRONE_ROOM, id::CARAVAN, id::VILLAGE, id::COPPER];
         let mut g = caravan_ready(Rules::default(), &hand, &[id::COPPER; 16]);
         g.play(id::THRONE_ROOM);
@@ -152,10 +154,48 @@ mod tests {
         g.step(card(id::VILLAGE));
         g.next_turn();
         let stayed = [id::THRONE_ROOM, id::CARAVAN, id::VILLAGE].map(|c| g.count(Loc::InPlay(P0), c));
-        assert_eq!(stayed, [2, 1, 0], "both Throne Rooms and the Caravan stay; the Village is discarded");
-        assert_eq!(g.count(Loc::Discard(P0), id::VILLAGE), 1);
+        assert_eq!(stayed, [1, 1, 0], "the inner Throne Room and the Caravan stay");
+        assert_eq!([id::THRONE_ROOM, id::VILLAGE].map(|c| g.count(Loc::Discard(P0), c)), [1, 1]);
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P0)), 7, "two cards for the two Caravan plays");
+        g.next_turn();
+        assert_eq!((g.size(Loc::InPlay(P0)), g.count(Loc::Discard(P0), id::THRONE_ROOM)), (0, 2));
         let (_, _, pinned) = g.bounds(&PILES);
         assert!(g.max.pinned <= pinned, "{:?} against {pinned}", g.max);
+    }
+
+    /// The same pages: a Throne Room plays a Throne Room, which plays two Caravans twice each.
+    /// The inner Throne Room played both, so it stays with them; four cards next turn.
+    #[test]
+    fn throne_room_on_throne_room_on_two_caravans_keeps_the_inner_one_with_both() {
+        let hand = [id::THRONE_ROOM, id::THRONE_ROOM, id::CARAVAN, id::CARAVAN, id::COPPER];
+        let mut g = caravan_ready(Rules::default(), &hand, &[id::COPPER; 20]);
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::CARAVAN));
+        g.step(card(id::CARAVAN));
+        g.next_turn();
+        assert_eq!([id::THRONE_ROOM, id::CARAVAN].map(|c| g.count(Loc::InPlay(P0), c)), [1, 2]);
+        assert_eq!(g.count(Loc::Discard(P0), id::THRONE_ROOM), 1, "the outer Throne Room");
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P0)), 9, "five, then four for the four Caravan plays");
+        g.next_turn();
+        assert_eq!(g.size(Loc::InPlay(P0)), 0);
+    }
+
+    /// Dominion2nd p.14, Seaside2nd p.3: a Throne Room on a Throne Room on Village and Smithy
+    /// plays no Duration card, so nothing stays.
+    #[test]
+    fn throne_room_on_throne_room_on_village_and_smithy_keeps_nothing() {
+        let hand = [id::THRONE_ROOM, id::THRONE_ROOM, id::VILLAGE, id::SMITHY, id::COPPER];
+        let mut g = caravan_ready(Rules::default(), &hand, &[id::COPPER; 20]);
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::VILLAGE));
+        g.step(card(id::SMITHY));
+        g.next_turn();
+        assert_eq!(g.size(Loc::InPlay(P0)), 0);
+        assert_eq!([id::THRONE_ROOM, id::VILLAGE, id::SMITHY].map(|c| g.count(Loc::Discard(P0), c)), [2, 1, 1]);
     }
 
     /// Seaside2nd p.3, Dominion2nd p.8: with no card to draw, Caravan still gives its Action and
