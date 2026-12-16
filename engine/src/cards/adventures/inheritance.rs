@@ -9,11 +9,11 @@ pub(crate) struct Inheritance;
 
 impl Behavior for Inheritance {
     const ID: CardId = id::INHERITANCE;
-    const BUY: Option<BuyFn> = Some(buy);
+    const BUY: Option<BuyFn<Self>> = Some(buy);
     const ONCE_PER_GAME: bool = true;
 }
 
-fn buy(h: Hook<'_>, buyer: Player) {
+fn buy(h: Hook<'_, Inheritance>, buyer: Player) {
     h.plan().ask(Choose { buyer });
 }
 
@@ -23,7 +23,7 @@ pub(crate) struct Choose {
     buyer: Player,
 }
 
-impl Decide for Choose {
+impl Decide<Inheritance> for Choose {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -39,7 +39,7 @@ impl Decide for Choose {
         t.has(Types::ACTION) && !t.has(Types::VICTORY) && s.cost_of(card).le(Cost::coins(4))
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Inheritance>, card: Slot) {
         h.plan().inherit(self.buyer, card);
     }
 }

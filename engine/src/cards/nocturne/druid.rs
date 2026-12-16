@@ -8,12 +8,12 @@ pub(crate) struct Druid;
 
 impl Behavior for Druid {
     const ID: CardId = id::DRUID;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
     /// The Swamp's Gift, one possible Druid Boon, gains from this pile.
     const COMPANIONS: &'static [Companion] = &[Companion::Pile(id::WILL_O_WISP)];
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Druid>, me: Me) {
     let mut p = h.plan();
     p.add_buys(1);
     p.ask(ChooseBoon { owner: me.owner() });
@@ -24,7 +24,7 @@ pub(crate) struct ChooseBoon {
     owner: Player,
 }
 
-impl Decide for ChooseBoon {
+impl Decide<Druid> for ChooseBoon {
     type Answer = Boon;
 
     fn subject(&self) -> Player {
@@ -33,7 +33,7 @@ impl Decide for ChooseBoon {
 
     fn among(&self, s: &State) {}
 
-    fn resume(self, h: Hook<'_>, boon: Boon) {
+    fn resume(self, h: Hook<'_, Druid>, boon: Boon) {
         h.plan().receive_druid_boon(self.owner, boon);
     }
 }

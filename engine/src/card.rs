@@ -3,7 +3,7 @@
 //! A card is one file, `cards/<expansion>/<slug>.rs`, named after its `data/cards` entry. It has:
 //! - a unit struct implementing `Behavior` (its id and its hooks, as `const` function pointers);
 //! - one struct per place its effect can pause, each implementing `Decide`, `Selects`, `Then`,
-//!   `After`, `Later`, or `Victim`;
+//!   `After`, `Later`, or `Victim` for that card;
 //! - one `frames!` line listing those structs.
 //!
 //! The order of effects (G1). A hook never changes the game. It receives a `Hook`: read access
@@ -13,30 +13,40 @@
 //! engine runs the steps in the order they were written, each to completion with every window
 //! it opens, before the next one starts. `Hook::plan` consumes the `Hook`, so after the first
 //! step a hook has no way to read the state. A later read goes through a continuation
-//! (`Plan::then`, `Plan::after`, `Plan::ask`), which receives a fresh `Hook` after the earlier
+//! (`Plan::then`, `Did::after`, `Plan::ask`), which receives a fresh `Hook` after the earlier
 //! steps resolved.
+//!
+//! The brand. `Hook<'_, C>` and `Plan<'_, C>` carry the card `C` they belong to, and the pause
+//! traits take it as a parameter (`impl Decide<ThroneRoom> for Choose`). A hook of one card
+//! cannot be passed to another card's hook, a card cannot plan another card's pauses or the
+//! engine's, and the steps that play a card exist only on `Plan<'_, C>` where `C: PlaysCards`,
+//! the marker the card declares and the registry reads.
 //!
 //! What the compiler does not catch: a value read from the `Hook` before `plan` and used to
 //! decide a later step is the value from before the earlier steps ran. Reading "hand size after
 //! drawing" that way gives the size before drawing. Card tests catch it, not the compiler.
 //!
-//! What card code cannot reach (B6): the constructors of `Me`, `Slot`, `PlayRef` and
-//! `Selection`, the engine's own pauses, and the state's fields. They are `pub(in crate::kernel)`
-//! and `cards/` is outside `kernel`.
+//! What card code cannot reach (B6): the constructors of `Me`, `Slot`, `Player`, `CardId`,
+//! `PlayRef`, `AttackId`, `PlayId`, `Selection` and `Steps`, the engine's own pauses, and the
+//! state's fields. They are `pub(in crate::kernel)` and `cards/` is outside `kernel`. This guards
+//! against mistakes. It is not a proof against an author who sets out to break it: card files
+//! are in the same crate, so a `pub(crate)` item is theirs to call (design document, "検査の限界").
+
+use core::marker::PhantomData;
 
 use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard};
+use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard, Types};
 use crate::state::State;
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Loc, PlayRef};
 
-pub(crate) type PlayFn = for<'a> fn(Hook<'a>, Me);
-pub(crate) type BuyFn = for<'a> fn(Hook<'a>, Player);
-pub(crate) type ReceiveFn = for<'a> fn(Hook<'a>, Player);
+pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
+pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
+pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
-pub(crate) type FireFn = for<'a> fn(Hook<'a>, Fired);
+pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
 
 /// What a named thing does. Every hook has a default of "none".
 ///
@@ -45,33 +55,67 @@ pub(crate) type FireFn = for<'a> fn(Hook<'a>, Fired);
 /// a Reaction without `TRIGGERS`, a Way without `WAY` or a Trait without `TRAIT` fails to
 /// compile. Attack and Duration require no hook: an Attack that never calls `attack_others`, or
 /// a Duration that never registers a later effect, compiles (design document, "検査の限界").
-///
-/// Whether a card plays other cards is not declared here: `build.rs` derives it from the card
-/// file's calls to `Plan::play`, `replay`, `play_supply`, `play_aside` and `become_card` (B7).
-pub(crate) trait Behavior {
+pub(crate) trait Behavior: Sized + 'static {
     const ID: CardId;
     /// Action, Treasure, Night: what playing it does.
-    const PLAY: Option<PlayFn> = None;
+    const PLAY: Option<PlayFn<Self>> = None;
     /// Treasure: whether "play all Treasures" may play it (the user's decision, 2026-12-16).
     const AUTOPLAY: Autoplay = Autoplay::Unset;
     /// Event, Project: what buying it does.
-    const BUY: Option<BuyFn> = None;
+    const BUY: Option<BuyFn<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
     const ONCE_PER_GAME: bool = false;
     /// Way: what using it instead of a card's instructions does. Receives the play's `Me`.
-    const WAY: Option<PlayFn> = None;
+    const WAY: Option<PlayFn<Self>> = None;
     /// Trait: how it changes the cards of its pile.
     const TRAIT: Option<TraitRule> = None;
     /// Boon, Hex: what receiving it does.
-    const RECEIVE: Option<ReceiveFn> = None;
-    /// Victory, Curse: the points one copy is worth to its owner at game end.
+    const RECEIVE: Option<ReceiveFn<Self>> = None;
+    /// Boon: after it is received it stays in front of its receiver until that turn's Clean-up,
+    /// instead of going to the Boon discard pile (Dominion-Nocturne-Rules p.3). A Boon received
+    /// through Druid stays with Druid either way (p.6).
+    const KEEP_UNTIL_CLEANUP: bool = false;
+    /// Victory, Curse: the points one copy is worth to its owner at game end. State: the points
+    /// to a player who holds it, counted once per player (Miserable).
     const SCORE: Option<ScoreFn> = None;
-    /// Reactions, Reserve calls, Landmark triggers.
-    const TRIGGERS: &'static [Trigger] = &[];
+    /// Reactions, Reserve calls, Landmark triggers, the start-of-Buy-phase rule of a State.
+    const TRIGGERS: &'static [Trigger<Self>] = &[];
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
     const COMPANIONS: &'static [Companion] = &[];
 }
+
+/// Declared by a card whose hooks play cards (Throne Room, Vassal, Band of Misfits). The steps
+/// that play a card are methods of `Plan<'_, C>` only where `C: PlaysCards`, so a card that
+/// plays one without the declaration does not compile, and the registry reads the declaration
+/// (`Impl::plays_cards`) for setup's bounds. A declaration on a card that never plays one only
+/// makes the bound larger.
+pub(crate) trait PlaysCards {}
+
+/// Reads whether `C` declares `PlaysCards`, for the registry. The two traits below give a
+/// method of one name; method lookup takes the first, which needs the declaration, before the
+/// second, which needs one more reference.
+pub(crate) struct Probe<C>(PhantomData<fn() -> C>);
+
+impl<C> Probe<C> {
+    pub(crate) const NEW: Probe<C> = Probe(PhantomData);
+}
+
+pub(crate) trait Declared {
+    fn plays_cards(&self) -> bool {
+        true
+    }
+}
+
+impl<C: PlaysCards> Declared for Probe<C> {}
+
+pub(crate) trait Undeclared {
+    fn plays_cards(&self) -> bool {
+        false
+    }
+}
+
+impl<C> Undeclared for &Probe<C> {}
 
 /// Whether "play all Treasures" plays this Treasure. `Unsafe` when playing it can hurt its
 /// owner or needs a decision (Cursed Gold gains a Curse). Required for every Treasure.
@@ -91,7 +135,9 @@ impl Autoplay {
 /// A Trait's effect on the cards of its pile, read by the engine where it applies.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct TraitRule {
-    /// Times a play follows the card's instructions (Reckless: 2, one play, F2).
+    /// Times a play follows the card's instructions (Reckless: 2, one play, F2). A Way used in
+    /// place of the instructions is followed once: the extra pass repeats the card's own
+    /// instructions only (DomPlunder p.8).
     pub(crate) follow: u8,
     /// Coins taken off the cost, never below 0 (Cheap: 1, DomPlunder p.7).
     pub(crate) cheaper: u8,
@@ -108,12 +154,25 @@ pub(crate) enum Companion {
 }
 
 /// "When `when` happens, while this is in `live`, `fire` may (or must) run."
-#[derive(Clone, Copy)]
-pub(crate) struct Trigger {
+pub(crate) struct Trigger<C> {
     pub(crate) when: When,
     pub(crate) live: Live,
     pub(crate) optional: bool,
-    pub(crate) fire: FireFn,
+    pub(crate) fire: FireFn<C>,
+}
+
+impl<C> Trigger<C> {
+    pub(crate) const fn spec(&self) -> TriggerSpec {
+        TriggerSpec { when: self.when, live: self.live, optional: self.optional }
+    }
+}
+
+/// A trigger without its hook, as a window lists it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct TriggerSpec {
+    pub(crate) when: When,
+    pub(crate) live: Live,
+    pub(crate) optional: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,18 +183,23 @@ pub(crate) enum Live {
     Tavern,
     /// Landscapes in the game (Tomb).
     Table,
+    /// A State, for a player who holds this side of it (Deluded, Envious).
+    Held(StateCard),
 }
 
 /// What a trigger or a pending effect receives. Built by the engine when it fires; never stored
 /// in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Fired {
-    /// Whose trigger: the reacting player, the trasher for Tomb.
+    /// Whose trigger: the reacting player, the trasher for Tomb, the player of a pending effect.
     pub(crate) player: Player,
     pub(crate) source: Source,
-    /// The play the window is about: the Attack for Moat, the resolved Action for Royal
-    /// Carriage, the played card for Merchant.
-    pub(crate) about: Option<Me>,
+    /// `AttackPlayed`: the Attack the reaction answers. Only `Plan::unaffected` takes it, so a
+    /// reaction cannot pin, move or replay the attacker's card.
+    pub(crate) attack: Option<AttackId>,
+    /// `Played`, `ActionResolved`: the play the window is about (Merchant's Silver, the Action
+    /// Royal Carriage replays). `None` in an `AttackPlayed` window.
+    pub(crate) play: Option<PlayId>,
     /// The card the window's move moved, for gain, trash and discard timings (B2).
     pub(crate) moved: Option<Slot>,
     /// The called card's own play, for a Reserve card the engine called from the Tavern mat.
@@ -152,6 +216,31 @@ impl Fired {
     }
 }
 
+/// The play an `AttackPlayed` window answers. Made only by the engine.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct AttackId {
+    pub(in crate::kernel) host: PlayRef,
+}
+
+/// A play a window is about, by owner and kind. Made only by the engine. `Plan::replay` takes
+/// it as its target.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct PlayId {
+    pub(in crate::kernel) owner: Player,
+    pub(in crate::kernel) card: Slot,
+    pub(in crate::kernel) host: PlayRef,
+}
+
+impl PlayId {
+    pub(crate) fn owner(self) -> Player {
+        self.owner
+    }
+
+    pub(crate) fn card(self) -> Slot {
+        self.card
+    }
+}
+
 /// One play being resolved (F1). Made only by the engine: its fields and constructor are
 /// hidden from `cards/`, so a card cannot invent a host to register itself under (B6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,7 +251,8 @@ pub(crate) struct Me {
     pub(in crate::kernel) host: PlayRef,
     /// What "this" means in the instructions being followed.
     pub(in crate::kernel) this: This,
-    /// The kind whose instructions run.
+    /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
+    /// follows, or the card an owner's Estate inherited (`State::behavior_of`).
     pub(in crate::kernel) card: Slot,
 }
 
@@ -186,16 +276,16 @@ impl Me {
 pub(crate) enum This {
     /// The card in play.
     InPlay(PlayRef),
-    /// The top card of a Supply pile, played by Band of Misfits and left there: moving "this"
+    /// A Supply pile's top card that Band of Misfits plays and leaves in the pile: moving "this"
     /// fails, and it is not in play (Dominion-Rules-DarkAges p.5).
     Supply(Slot),
     /// A set-aside card played by Way of the Mouse and left set aside (Dominion-Menagerie-Rules p.14).
     Aside,
 }
 
-/// One victim's part of an attack.
-pub(crate) trait Victim: Copy + Eq + core::fmt::Debug {
-    fn hit(self, h: Hook<'_>, attacker: Me, victim: Player);
+/// One victim's part of an attack, for card `C`.
+pub(crate) trait Victim<C>: Copy + Eq + core::fmt::Debug {
+    fn hit(self, h: Hook<'_, C>, attacker: Me, victim: Player);
 }
 
 /// The engine's attack loop, carrying the card's per-victim part. Visits the other players in
@@ -208,22 +298,25 @@ pub(crate) struct EachOther<V> {
     victim: V,
 }
 
-impl<V: Victim> Then for EachOther<V> {
-    fn resume(self, h: Hook<'_>) {
+impl<C, V: Victim<C>> Then<C> for EachOther<V> {
+    fn resume(self, h: Hook<'_, C>) {
         todo!("next victim in `left` not unaffected: plan self minus that victim after victim.hit")
     }
 }
 
-/// Read access for one hook, as the state is when the hook starts.
+/// Read access for one hook of card `C`, as the state is when the hook starts.
 #[must_use = "a hook that ignores its Hook writes no steps"]
-pub(crate) struct Hook<'a> {
+pub(crate) struct Hook<'a, C> {
     s: &'a State,
     steps: &'a mut Steps,
+    card: PhantomData<fn() -> C>,
 }
 
-impl<'a> Hook<'a> {
-    pub(crate) fn new(s: &'a State, steps: &'a mut Steps) -> Hook<'a> {
-        Hook { s, steps }
+impl<'a, C> Hook<'a, C> {
+    /// Called by the engine and by the `frames!` and `registry!` expansions. Card code has no
+    /// `Steps` to pass: only the engine can make one.
+    pub(crate) fn new(s: &'a State, steps: &'a mut Steps) -> Hook<'a, C> {
+        Hook { s, steps, card: PhantomData }
     }
 
     /// Borrowed from the `Hook`, so it cannot be used after `plan`. The reads card code may
@@ -237,21 +330,39 @@ impl<'a> Hook<'a> {
     }
 
     /// Ends reading and starts writing steps.
-    pub(crate) fn plan(self) -> Plan<'a> {
-        Plan { steps: self.steps }
+    pub(crate) fn plan(self) -> Plan<'a, C> {
+        Plan { steps: self.steps, card: PhantomData }
     }
 }
 
-/// The steps of one hook, run in the order written. Each method appends one step. A plan that
-/// is created and dropped as a statement (`h.plan();`) fails to compile.
+/// The steps of one hook of card `C`, run in the order written. Each step method appends one
+/// step and returns a `Did`. A plan that is created and dropped as a statement (`h.plan();`)
+/// fails to compile.
 #[must_use = "a Plan holds the hook's steps; write them with its methods"]
-pub(crate) struct Plan<'a> {
+pub(crate) struct Plan<'a, C> {
     steps: &'a mut Steps,
+    card: PhantomData<fn() -> C>,
 }
 
-impl Plan<'_> {
-    fn step(&mut self, s: Step) {
+/// Returned by every step. Borrows the plan, so `after` follows its step directly: no other
+/// step can be written in between, and there is no `after` without a step before it (B10).
+pub(crate) struct Did<'p, 'a, C> {
+    plan: &'p mut Plan<'a, C>,
+}
+
+impl<C> Did<'_, '_, C> {
+    /// Runs `a` with what this step did: the cards moved and the last card (B10). The outcome
+    /// reaches `a` directly from the step, so a step that a window runs in between cannot
+    /// overwrite it.
+    pub(crate) fn after<A: After<C> + Into<CardFrame>>(self, a: A) {
+        self.plan.card(a.into());
+    }
+}
+
+impl<'a, C> Plan<'a, C> {
+    fn step(&mut self, s: Step) -> Did<'_, 'a, C> {
         self.steps.push(Frame::Engine(EngineFrame::Step(s)));
+        Did { plan: self }
     }
 
     fn card(&mut self, f: CardFrame) {
@@ -264,99 +375,150 @@ impl Plan<'_> {
         self.steps.push(Frame::Engine(f));
     }
 
-    pub(crate) fn add_actions(&mut self, n: u8) {
-        self.step(Step::Counter(Counter::Actions(n)));
+    pub(crate) fn add_actions(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Actions(n)))
     }
 
-    pub(crate) fn add_buys(&mut self, n: u8) {
-        self.step(Step::Counter(Counter::Buys(n)));
+    pub(crate) fn add_buys(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Buys(n)))
     }
 
-    pub(crate) fn add_coins(&mut self, n: u8) {
-        self.step(Step::Counter(Counter::Coins(n)));
+    pub(crate) fn add_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Coins(n)))
+    }
+
+    /// Potions to spend this turn (Potion, Dominion-Alchemy-Rules p.2).
+    pub(crate) fn add_potions(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Potions(n)))
     }
 
     /// Victory tokens (Tomb). In a possessed turn they go to the possessor.
-    pub(crate) fn add_vp(&mut self, p: Player, n: i8) {
-        self.step(Step::Counter(Counter::VpTokens(p, n)));
+    pub(crate) fn add_vp(&mut self, p: Player, n: i8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::VpTokens(p, n)))
     }
 
-    // --- Moves. The verb fixes who sees the card (`zones::Move`, B1). ---------------------
+    // --- Moves. The verb fixes who sees the card (`zones::Move`, B1). Each verb that takes
+    // cards from a deck that is too short first fixes every card left in it, then puts the
+    // shuffled discard pile beneath them (Dominion2nd p.8). ----------------------------------
 
     /// One step for `n` cards, seen by the owner. It can pause in the middle: a shuffle is a
-    /// point other cards can react to (G1). Follow it with `after` to learn the last card drawn.
-    pub(crate) fn draw(&mut self, p: Player, n: u8) {
-        self.step(Step::Draw { player: p, left: n });
+    /// point other cards can react to (G1). `after` receives the last card drawn.
+    pub(crate) fn draw(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Draw { player: p, left: n })
     }
 
     /// Looks at the top `n` cards of `p`'s deck. They stay on the deck, known to `p`.
-    pub(crate) fn look_top(&mut self, p: Player, n: u8) {
-        self.step(Step::Look { player: p, n });
+    pub(crate) fn look_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Look { player: p, n })
     }
 
     /// Reveals a card in hand to both players. It stays in hand.
-    pub(crate) fn reveal(&mut self, p: Player, card: Slot) {
-        self.step(Step::Reveal { player: p, card });
+    pub(crate) fn reveal(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Reveal { player: p, card })
     }
 
-    pub(crate) fn reveal_hand(&mut self, p: Player) {
-        self.step(Step::RevealHand { player: p });
+    pub(crate) fn reveal_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::RevealHand { player: p })
     }
 
     /// Reveals the top `n` cards of `p`'s deck into `p`'s open set-aside group, face up.
-    pub(crate) fn reveal_top(&mut self, p: Player, n: u8) {
-        self.step(Step::RevealTop { player: p, n });
+    pub(crate) fn reveal_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::RevealTop { player: p, n })
     }
 
-    pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) {
-        self.step(Step::Gain { player: p, card, to });
+    /// Reveals the top `n` cards of `p`'s deck to both players. They stay where they are.
+    /// `after` receives the top one.
+    pub(crate) fn reveal_in_place(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::RevealInPlace { player: p, n })
     }
 
-    pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) {
-        self.step(Step::Trash { player: p, card, from });
+    /// The top card of `p`'s deck to `p`'s hand, shown to both (Will-o'-Wisp, after
+    /// `reveal_in_place`).
+    pub(crate) fn top_to_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::TopToHand { player: p })
     }
 
-    pub(crate) fn discard(&mut self, p: Player, card: Slot, from: Loc) {
-        self.step(Step::Discard { player: p, card, from });
+    /// Shows `p`'s whole discard pile to both players (Bad Omens, when fewer than two Coppers).
+    pub(crate) fn reveal_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::RevealDiscard { player: p })
     }
 
-    /// Hand to the top of the deck, seen by the owner (by both after `reveal`).
-    pub(crate) fn topdeck(&mut self, p: Player, card: Slot) {
-        self.step(Step::Topdeck { player: p, card });
+    pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::Gain { player: p, card, to })
     }
 
-    /// Discard pile to the top of the deck, seen by the owner.
-    pub(crate) fn discard_to_deck(&mut self, p: Player, card: Slot) {
-        self.step(Step::DiscardToDeck { player: p, card });
+    pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
+        self.step(Step::Trash { player: p, card, from })
+    }
+
+    pub(crate) fn discard(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
+        self.step(Step::Discard { player: p, card, from })
+    }
+
+    /// Hand to the top of the deck. Always seen by the owner only.
+    pub(crate) fn topdeck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Topdeck { player: p, card })
+    }
+
+    /// Hand to the top of the deck, shown to both on the way (Bureaucrat). One verb, so the
+    /// visibility never depends on what happened before.
+    pub(crate) fn reveal_topdeck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::RevealTopdeck { player: p, card })
+    }
+
+    /// Discard pile to the top of the deck after a search of the pile, seen by the owner.
+    pub(crate) fn discard_to_deck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToDeck { player: p, card, shown: false })
+    }
+
+    /// Discard pile to the top of the deck, a card the effect names, so both players know it
+    /// (Bad Omens' Coppers).
+    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToDeck { player: p, card, shown: true })
     }
 
     /// Hand to the open set-aside group, face up.
-    pub(crate) fn set_aside(&mut self, p: Player, card: Slot) {
-        self.step(Step::SetAside { player: p, card });
+    pub(crate) fn set_aside(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::SetAside { player: p, card })
     }
 
     /// Discards the `i`-th card from the top of `p`'s deck, face up.
-    pub(crate) fn discard_from_deck(&mut self, p: Player, i: u8) {
-        self.step(Step::DiscardFromDeck { player: p, i });
+    pub(crate) fn discard_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardFromDeck { player: p, i })
     }
 
-    pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) {
-        self.step(Step::TrashFromDeck { player: p, i });
+    pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
+        self.step(Step::TrashFromDeck { player: p, i })
     }
 
-    /// Swaps the two known cards on top of `p`'s deck.
-    pub(crate) fn swap_top(&mut self, p: Player) {
-        self.step(Step::SwapTop { player: p });
+    /// Among the known top positions of `p`'s deck from position `at` down, moves a card of
+    /// kind `card` up to position `at` (0 is the top). Seen by the owner. Repeated for
+    /// `at = 0, 1, ...`, it puts several known cards back in a chosen order (Sentry, The Sun's
+    /// Gift).
+    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8) -> Did<'_, 'a, C> {
+        self.step(Step::PlaceKnown { player: p, card, at })
     }
 
     /// Discards `p`'s whole open set-aside group.
-    pub(crate) fn discard_aside(&mut self, p: Player) {
-        self.step(Step::DiscardAside { player: p });
+    pub(crate) fn discard_aside(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardAside { player: p, only: None })
+    }
+
+    /// Discards, at once, the cards of `p`'s open set-aside group that have type `t` (Famine's
+    /// Actions); the rest stay in the group. `t` is one type, such as `Types::ACTION`.
+    pub(crate) fn discard_aside_of(&mut self, p: Player, t: Types) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardAside { player: p, only: Some(t.lowest()) })
+    }
+
+    /// Shuffles `p`'s open set-aside group into `p`'s deck: every card of the deck and the group
+    /// becomes an unknown position (Famine).
+    pub(crate) fn shuffle_aside_into_deck(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ShuffleAsideIntoDeck { player: p })
     }
 
     /// Puts `p`'s whole deck into the discard pile, unseen.
-    pub(crate) fn deck_to_discard(&mut self, p: Player) {
-        self.step(Step::DeckToDiscard { player: p });
+    pub(crate) fn deck_to_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::DeckToDiscard { player: p })
     }
 
     pub(crate) fn discard_selected(&mut self, sel: Selection) -> Spent {
@@ -371,114 +533,82 @@ impl Plan<'_> {
         Spent::of(sel)
     }
 
-    // --- Plays. -----------------------------------------------------------------------------
-
-    /// Plays `card` from `from` `times` times in a row: one play each, each resolved completely
-    /// before the next (Dominion2nd p.14). `by`: the card that plays it adds itself to the
-    /// played card's `keeps`, so it stays in play as long as that card does (G2). A card that
-    /// plays another without staying for it (Vassal) passes `None`.
-    pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) {
-        let by = by.map(|m| m.host);
-        self.step(Step::Play { owner, card, from, by, times });
-    }
-
-    /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
-    /// it.
-    pub(crate) fn replay(&mut self, target: Me, by: Me) {
-        self.step(Step::Replay { target: target.host, by: by.host });
-    }
-
-    /// Band of Misfits: plays the top card of `card`'s Supply pile and leaves it there. `me`
-    /// stays in play as long as the played card would have.
-    pub(crate) fn play_supply(&mut self, card: Slot, me: Me) {
-        self.step(Step::PlaySupply { card, me });
-    }
-
-    /// Way of the Mouse: in place of `me`'s instructions, plays the card put aside at setup;
-    /// that card does not move.
-    pub(crate) fn play_aside(&mut self, me: Me) {
-        self.step(Step::PlayAside { me });
-    }
-
-    /// Overlord, as the Empires rulebook in sources has it (Q-0007): `me` takes on `card`'s
-    /// identity while in play, then follows its instructions.
-    pub(crate) fn become_card(&mut self, me: Me, card: Slot) {
-        self.step(Step::Become { me, card });
-    }
-
     /// Moves `me` from play to its owner's Tavern mat (Reserve cards).
-    pub(crate) fn to_tavern(&mut self, me: Me) {
-        self.step(Step::ToTavern(me));
+    pub(crate) fn to_tavern(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::ToTavern(me))
     }
 
     // --- Turn and other effects. ----------------------------------------------------------
 
-    pub(crate) fn extra_turn(&mut self, p: Player, kind: TurnKind) {
-        self.step(Step::ExtraTurn { player: p, kind });
+    pub(crate) fn extra_turn(&mut self, p: Player, kind: TurnKind) -> Did<'_, 'a, C> {
+        self.step(Step::ExtraTurn { player: p, kind })
     }
 
-    pub(crate) fn set_flag(&mut self, f: Flag) {
-        self.step(Step::SetFlag(f));
+    pub(crate) fn set_flag(&mut self, f: Flag) -> Did<'_, 'a, C> {
+        self.step(Step::SetFlag(f))
     }
 
     /// Cards drawn in this turn's Clean-up (Outpost: 3).
-    pub(crate) fn cleanup_draw(&mut self, n: u8) {
-        self.step(Step::CleanupDraw(n));
+    pub(crate) fn cleanup_draw(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::CleanupDraw(n))
     }
 
     /// Druid: receives one of its set-aside Boons, which stays set aside.
-    pub(crate) fn receive_druid_boon(&mut self, p: Player, boon: Boon) {
-        self.step(Step::ReceiveBoon { player: p, boon, druid: true });
+    pub(crate) fn receive_druid_boon(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveBoon { player: p, boon, druid: true })
     }
 
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
     /// one Hex (Dominion-Nocturne-Rules p.3).
-    pub(crate) fn hex_others(&mut self, attack: Me) {
-        self.step(Step::HexOthers { attack: attack.host });
+    pub(crate) fn hex_others(&mut self, attack: Me) -> Did<'_, 'a, C> {
+        self.step(Step::HexOthers { attack: attack.host })
     }
 
-    pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) {
-        self.step(Step::ReceiveHex { player: p, hex });
+    pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveHex { player: p, hex })
     }
 
-    pub(crate) fn take_state(&mut self, p: Player, state: StateCard) {
-        self.step(Step::TakeState { player: p, state });
+    /// `p` takes this side of a State. A two-sided State is one card, so the other side goes
+    /// (Misery turns Miserable into Twice Miserable).
+    pub(crate) fn take_state(&mut self, p: Player, state: StateCard) -> Did<'_, 'a, C> {
+        self.step(Step::TakeState { player: p, state })
+    }
+
+    /// `p` returns a State it holds (Deluded and Envious at the start of the Buy phase).
+    pub(crate) fn return_state(&mut self, p: Player, state: StateCard) -> Did<'_, 'a, C> {
+        self.step(Step::ReturnState { player: p, state })
     }
 
     /// Inheritance: sets the Supply card aside for the game under `p`'s Estate token.
-    pub(crate) fn inherit(&mut self, p: Player, card: Slot) {
-        self.step(Step::Inherit { player: p, card });
+    pub(crate) fn inherit(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Inherit { player: p, card })
     }
 
-    /// Marks `p` unaffected by the current play of `attack` (Moat).
-    pub(crate) fn unaffected(&mut self, p: Player, attack: Me) {
-        self.step(Step::Unaffected { player: p, attack: attack.host });
+    /// Marks `p` unaffected by the attack a reaction answers (Moat).
+    pub(crate) fn unaffected(&mut self, p: Player, attack: AttackId) -> Did<'_, 'a, C> {
+        self.step(Step::Unaffected { player: p, attack: attack.host })
     }
 
-    // --- Pauses and continuations. Each takes only structs listed in the card's `frames!`. --
+    // --- Pauses and continuations. Each takes only structs listed in the card's `frames!`
+    // and implemented for this card. ----------------------------------------------------------
 
     /// Pauses on a decision.
-    pub(crate) fn ask<D: Decide + Into<CardFrame>>(&mut self, d: D) {
+    pub(crate) fn ask<D: Decide<C> + Into<CardFrame>>(&mut self, d: D) {
         self.card(d.into());
     }
 
     /// Asks `p.subject()` for a set of cards (G3).
-    pub(crate) fn pick<P: Selects>(&mut self, p: P) {
+    pub(crate) fn pick<P: Selects<C>>(&mut self, p: P) {
         self.card(p.into());
     }
 
     /// Runs `t` after the steps written before it have resolved.
-    pub(crate) fn then<T: Then + Into<CardFrame>>(&mut self, t: T) {
+    pub(crate) fn then<T: Then<C> + Into<CardFrame>>(&mut self, t: T) {
         self.card(t.into());
     }
 
-    /// Runs `a` with what the step written just before it did (B10).
-    pub(crate) fn after<A: After + Into<CardFrame>>(&mut self, a: A) {
-        self.card(a.into());
-    }
-
     /// Runs `victim.hit` for each other player not made unaffected by a reaction to this play.
-    pub(crate) fn attack_others<V: Victim>(&mut self, attacker: Me, victim: V)
+    pub(crate) fn attack_others<V: Victim<C>>(&mut self, attacker: Me, victim: V)
     where
         EachOther<V>: Into<CardFrame>,
     {
@@ -486,17 +616,64 @@ impl Plan<'_> {
         self.card(EachOther { attacker, left, victim }.into());
     }
 
+    // --- Later effects. Registering is not a step: no card can react to it, and nothing can
+    // observe it before the hook returns. A later frame carries nothing of its own; it takes
+    // its player from `Fired::player` (`frames!` checks that it is zero-sized). --------------
+
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
-    /// stays in play until it has run. Registering is not a step: no card can react to it, and
-    /// nothing can observe it before the hook returns.
-    pub(crate) fn at_next_turn<L: Later + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, t.into());
+    /// stays in play until it has run.
+    pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
     }
 
-    /// A delayed effect for the rest of this turn, with no card kept in play: run `t` each time
-    /// `when` happens and `t.wants` it (Merchant). It expires at Clean-up.
-    pub(crate) fn this_turn<L: Later + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
-        self.steps.defer(owner, None, when, false, t.into());
+    /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
+    /// else: the entry is never offered in a window, and it is used up when that turn starts
+    /// (Outpost, Seaside2nd p.5).
+    pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, None);
+    }
+
+    /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
+    /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
+    /// expires once this turn is over, after the `TurnEnd` window.
+    pub(crate) fn this_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
+        self.steps.defer(owner, None, when, false, Some(t.into()));
+    }
+}
+
+/// The steps that play a card: only for a card that declares `PlaysCards` (and the engine).
+impl<'a, C: PlaysCards> Plan<'a, C> {
+    /// Plays `card` from `from` `times` times in a row: one play each, each resolved completely
+    /// before the next (Dominion2nd p.14). `by`: the card that plays it adds itself to the
+    /// played card's `keeps`, so it leaves play no earlier than that card (G2). A card that
+    /// plays another without staying for it (Vassal) passes `None`.
+    pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) -> Did<'_, 'a, C> {
+        let by = by.map(|m| m.host);
+        self.step(Step::Play { owner, card, from, by, times })
+    }
+
+    /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
+    /// it.
+    pub(crate) fn replay(&mut self, target: PlayId, by: Me) -> Did<'_, 'a, C> {
+        self.step(Step::Replay { target: target.host, by: by.host })
+    }
+
+    /// Band of Misfits: plays the top card of `card`'s Supply pile and leaves it there. `me`
+    /// leaves play no earlier than the followed card would have.
+    pub(crate) fn play_supply(&mut self, card: Slot, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::PlaySupply { card, me })
+    }
+
+    /// Way of the Mouse: in place of `me`'s instructions, plays the card put aside at setup;
+    /// that card does not move.
+    pub(crate) fn play_aside(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::PlayAside { me })
+    }
+
+    /// Overlord, as the Empires rulebook in sources has it (Q-0007): `me` takes on `card`'s
+    /// identity while in play, then follows its instructions.
+    pub(crate) fn become_card(&mut self, me: Me, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Become { me, card })
     }
 }
 
@@ -529,15 +706,16 @@ impl Spent {
 
 /// Applies one pick of a set. A kind marks one card and the frame stays; Stop, reaching `max`,
 /// or running out of candidates completes the set and calls `take` once with the selection.
-/// Here, beside `Selection`, because it is the only place a `Selection` is made (A2).
-pub(crate) fn pick_answer<P: Selects>(
+/// Here, beside `Selection`, because it is the only place a `Selection` is made (A2). It needs a
+/// `Steps`, which only the engine can make, so card code cannot call it to make a second one.
+pub(crate) fn pick_answer<C, P: Selects<C>>(
     p: P,
     s: &mut State,
     steps: &mut Steps,
     c: crate::decision::Choice,
 ) -> Result<Answered, crate::decision::Illegal> {
     let spec = p.set(s);
-    if !crate::frame::apply_pick(&p, s, c)? {
+    if !crate::frame::apply_pick::<C, P>(&p, s, c)? {
         return Ok(Answered::MorePicks);
     }
     let count = s.selected_count(p.subject());
@@ -551,8 +729,9 @@ pub(crate) fn pick_answer<P: Selects>(
 /// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
-///   `after`, `later`), with `DecisionKind` = (card id, position in this list);
-/// - for each `later` struct, a check that it holds at most one byte (B4).
+///   `after`, `later`) through the pause trait implemented for this card, with
+///   `DecisionKind` = (card id, position in this list);
+/// - for each `later` struct, a check that it is zero-sized (B4).
 macro_rules! frames {
     ($card:ident => enum $F:ident { $( $how:ident $V:ident($T:ty) ),* $(,)? }) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -590,7 +769,7 @@ macro_rules! frames {
 
             fn legal(&self, s: &$crate::state::State, out: &mut $crate::decision::Legal) {
                 match *self {
-                    $( $F::$V(x) => $crate::card::frames!(@legal $how x s out), )*
+                    $( $F::$V(x) => $crate::card::frames!(@legal $how x s out $card), )*
                 }
             }
 
@@ -601,7 +780,7 @@ macro_rules! frames {
                 c: $crate::decision::Choice,
             ) -> Result<$crate::frame::Answered, $crate::decision::Illegal> {
                 match self {
-                    $( $F::$V(x) => $crate::card::frames!(@answer $how x s steps c), )*
+                    $( $F::$V(x) => $crate::card::frames!(@answer $how x s steps c $card), )*
                 }
             }
 
@@ -612,65 +791,88 @@ macro_rules! frames {
                 _chance: &mut dyn $crate::chance::Chance,
             ) {
                 match self {
-                    $( $F::$V(x) => $crate::card::frames!(@proceed $how x s steps), )*
+                    $( $F::$V(x) => $crate::card::frames!(@proceed $how x s steps $card), )*
                 }
             }
 
             fn deliver(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, d: $crate::frame::Delivery) {
                 match self {
-                    $( $F::$V(x) => $crate::card::frames!(@deliver $how x s steps d), )*
+                    $( $F::$V(x) => $crate::card::frames!(@deliver $how x s steps d $card), )*
+                }
+            }
+
+            fn wants(&self, s: &$crate::state::State, f: &$crate::card::Fired) -> bool {
+                match *self {
+                    $( $F::$V(x) => $crate::card::frames!(@wants $how x s f $card), )*
                 }
             }
         }
     };
 
     (@size later $T:ty) => {
-        const _: () = assert!(::core::mem::size_of::<$T>() <= 1, "a `later` frame holds at most its owner");
+        const _: () = assert!(
+            ::core::mem::size_of::<$T>() == 0,
+            "a `later` frame carries nothing of its own; it takes its player from `Fired::player`"
+        );
     };
     (@size $how:ident $T:ty) => {};
     (@asking ask $x:ident $step:expr, $card:ident) => {
         Some($crate::frame::Asking {
-            subject: $crate::decision::Decide::subject(&$x),
+            subject: $crate::decision::Decide::<$crate::cards::$card>::subject(&$x),
             kind: $crate::frame::card_kind(<$crate::cards::$card as $crate::card::Behavior>::ID, $step),
         })
     };
     (@asking pick $x:ident $step:expr, $card:ident) => {
         Some($crate::frame::Asking {
-            subject: $crate::decision::Selects::subject(&$x),
+            subject: $crate::decision::Selects::<$crate::cards::$card>::subject(&$x),
             kind: $crate::frame::card_kind(<$crate::cards::$card as $crate::card::Behavior>::ID, $step),
         })
     };
     (@asking $how:ident $x:ident $step:expr, $card:ident) => { None };
-    (@legal ask $x:ident $s:ident $out:ident) => { $crate::decision::legal_of(&$x, $s, $out) };
-    (@legal pick $x:ident $s:ident $out:ident) => { $crate::frame::pick_legal(&$x, $s, $out) };
-    (@legal $how:ident $x:ident $s:ident $out:ident) => { () };
-    (@answer ask $x:ident $s:ident $steps:ident $c:ident) => {
-        $crate::decision::answer($x, $crate::card::Hook::new(&*$s, $steps), $c).map(|()| $crate::frame::Answered::Done)
+    (@legal ask $x:ident $s:ident $out:ident $card:ident) => {
+        $crate::decision::legal_of::<$crate::cards::$card, _>(&$x, $s, $out)
     };
-    (@answer pick $x:ident $s:ident $steps:ident $c:ident) => { $crate::card::pick_answer($x, $s, $steps, $c) };
-    (@answer $how:ident $x:ident $s:ident $steps:ident $c:ident) => { Err($crate::decision::Illegal::NotOffered($c)) };
-    (@proceed then $x:ident $s:ident $steps:ident) => {
-        $crate::decision::Then::resume($x, $crate::card::Hook::new(&*$s, $steps))
+    (@legal pick $x:ident $s:ident $out:ident $card:ident) => {
+        $crate::frame::pick_legal::<$crate::cards::$card, _>(&$x, $s, $out)
     };
-    (@proceed $how:ident $x:ident $s:ident $steps:ident) => {
+    (@legal $how:ident $x:ident $s:ident $out:ident $card:ident) => { () };
+    (@answer ask $x:ident $s:ident $steps:ident $c:ident $card:ident) => {
+        $crate::decision::answer::<$crate::cards::$card, _>($x, $crate::card::Hook::new(&*$s, $steps), $c)
+            .map(|()| $crate::frame::Answered::Done)
+    };
+    (@answer pick $x:ident $s:ident $steps:ident $c:ident $card:ident) => {
+        $crate::card::pick_answer::<$crate::cards::$card, _>($x, $s, $steps, $c)
+    };
+    (@answer $how:ident $x:ident $s:ident $steps:ident $c:ident $card:ident) => {
+        Err($crate::decision::Illegal::NotOffered($c))
+    };
+    (@proceed then $x:ident $s:ident $steps:ident $card:ident) => {
+        $crate::decision::Then::<$crate::cards::$card>::resume($x, $crate::card::Hook::new(&*$s, $steps))
+    };
+    (@proceed $how:ident $x:ident $s:ident $steps:ident $card:ident) => {
         unreachable!("ask and pick frames are answered; after and later frames are delivered to")
     };
-    (@deliver after $x:ident $s:ident $steps:ident $d:ident) => {
-        $crate::decision::After::resume($x, $crate::card::Hook::new($s, $steps), $d.outcome())
+    (@deliver after $x:ident $s:ident $steps:ident $d:ident $card:ident) => {
+        $crate::decision::After::<$crate::cards::$card>::resume($x, $crate::card::Hook::new($s, $steps), $d.outcome())
     };
-    (@deliver later $x:ident $s:ident $steps:ident $d:ident) => {
-        $crate::decision::Later::resume($x, $crate::card::Hook::new($s, $steps), $d.fired())
+    (@deliver later $x:ident $s:ident $steps:ident $d:ident $card:ident) => {
+        $crate::decision::Later::<$crate::cards::$card>::resume($x, $crate::card::Hook::new($s, $steps), $d.fired())
     };
-    (@deliver $how:ident $x:ident $s:ident $steps:ident $d:ident) => {
+    (@deliver $how:ident $x:ident $s:ident $steps:ident $d:ident $card:ident) => {
         unreachable!("only after and later frames receive a delivery")
     };
+    (@wants later $x:ident $s:ident $f:ident $card:ident) => {
+        $crate::decision::Later::<$crate::cards::$card>::wants(&$x, $s, $f)
+    };
+    (@wants $how:ident $x:ident $s:ident $f:ident $card:ident) => { true };
 }
 pub(crate) use frames;
 
 /// The registry. `build.rs` writes the one call from the files under `cards/`. Generates `Impl`,
-/// `CardFrame`, and the hook tables.
+/// `CardFrame`, and the dispatch from a kind to its hooks. Each dispatch takes a `Steps`, so only
+/// the engine can run a hook through it.
 macro_rules! registry {
-    ($( $Name:ident => $($seg:ident)::+ [plays_cards: $plays:literal] ),* $(,)?) => {
+    ($( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
         /// Every implemented card, landscape, and component.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum Impl { $( $Name ),* }
@@ -681,27 +883,105 @@ macro_rules! registry {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum CardFrame { $( $Name($($seg)::+ :: Frame) ),* }
 
+        impl CardFrame {
+            /// The card whose pause this is: names a pending effect in a window (B2).
+            pub(crate) fn card_id(&self) -> $crate::ids::CardId {
+                match self { $( CardFrame::$Name(_) => <$Name as $crate::card::Behavior>::ID ),* }
+            }
+        }
+
         impl Impl {
             pub(crate) fn of(id: $crate::ids::CardId) -> Option<Impl> {
                 $( if id == <$Name as $crate::card::Behavior>::ID { return Some(Impl::$Name); } )*
                 None
             }
 
-            pub(crate) fn play(self) -> Option<$crate::card::PlayFn> {
-                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::PLAY ),* }
+            pub(crate) fn id(self) -> $crate::ids::CardId {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ID ),* }
+            }
+
+            pub(crate) fn has_play(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::PLAY.is_some() ),* }
+            }
+
+            /// Runs the kind's `PLAY` hook with `me`. `false` when it has none.
+            pub(crate) fn play(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, me: $crate::card::Me) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::PLAY {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), me); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
+            /// Runs the kind's `WAY` hook in place of the played card's instructions.
+            pub(crate) fn way(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, me: $crate::card::Me) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::WAY {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), me); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
+            pub(crate) fn buy(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::BUY {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), p); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
+            pub(crate) fn receive(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::RECEIVE {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), p); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
+            /// The `i`-th trigger, without its hook, for a window's candidate list.
+            pub(crate) fn trigger(self, i: usize) -> Option<$crate::card::TriggerSpec> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
+            }
+
+            /// Runs the `i`-th trigger's hook.
+            pub(crate) fn fire(self, i: usize, s: &$crate::state::State, steps: &mut $crate::frame::Steps, f: $crate::card::Fired) {
+                match self {
+                    $( Impl::$Name => {
+                        let t = &<$Name as $crate::card::Behavior>::TRIGGERS[i];
+                        (t.fire)($crate::card::Hook::new(s, steps), f)
+                    } ),*
+                }
             }
 
             pub(crate) fn autoplay(self) -> $crate::card::Autoplay {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::AUTOPLAY ),* }
             }
 
-            /// Derived by `build.rs` from the card file's calls (B7), never declared by hand.
-            pub(crate) fn plays_cards(self) -> bool {
-                match self { $( Impl::$Name => $plays ),* }
+            pub(crate) fn keep_until_cleanup(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::KEEP_UNTIL_CLEANUP ),* }
             }
 
-            pub(crate) fn triggers(self) -> &'static [$crate::card::Trigger] {
-                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS ),* }
+            pub(crate) fn once_per_game(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ONCE_PER_GAME ),* }
+            }
+
+            pub(crate) fn trait_rule(self) -> Option<$crate::card::TraitRule> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRAIT ),* }
+            }
+
+            pub(crate) fn score(self) -> Option<$crate::card::ScoreFn> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::SCORE ),* }
+            }
+
+            /// Whether the card declares `PlaysCards` (B7): read from the declaration, which the
+            /// compiler requires of every card whose hooks play a card.
+            pub(crate) fn plays_cards(self) -> bool {
+                use $crate::card::{Declared as _, Undeclared as _};
+                match self { $( Impl::$Name => (&$crate::card::Probe::<$Name>::NEW).plays_cards() ),* }
             }
 
             pub(crate) fn companions(self) -> &'static [$crate::card::Companion] {
@@ -735,6 +1015,9 @@ macro_rules! registry {
             fn deliver(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, d: $crate::frame::Delivery) {
                 match self { $( CardFrame::$Name(f) => f.deliver(s, steps, d) ),* }
             }
+            fn wants(&self, s: &$crate::state::State, fired: &$crate::card::Fired) -> bool {
+                match self { $( CardFrame::$Name(f) => f.wants(s, fired) ),* }
+            }
         }
     };
 }
@@ -743,12 +1026,37 @@ pub(crate) use registry;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, ScoreFn, Selection,
-        Spent, TraitRule, Trigger, Victim,
+        frames, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlaysCards, ReceiveFn,
+        ScoreFn, Selection, Spent, TraitRule, Trigger, Victim,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
-    pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, Types};
+    pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::{State, Whose};
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};
     pub(crate) use crate::zones::Loc;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cards::Impl;
+
+    /// B7: the registry reads the `PlaysCards` declaration, which the compiler requires of every
+    /// card that plays a card. Exactly the six declaring cards answer true.
+    #[test]
+    fn registry_reads_the_plays_cards_declaration() {
+        let declared = [
+            Impl::ThroneRoom,
+            Impl::Vassal,
+            Impl::BandOfMisfits,
+            Impl::Overlord,
+            Impl::RoyalCarriage,
+            Impl::WayOfTheMouse,
+        ];
+        for i in declared {
+            assert!(i.plays_cards(), "{i:?} declares PlaysCards");
+        }
+        for i in [Impl::Village, Impl::Smithy, Impl::Militia, Impl::Caravan, Impl::TheSunsGift] {
+            assert!(!i.plays_cards(), "{i:?} declares nothing");
+        }
+    }
 }

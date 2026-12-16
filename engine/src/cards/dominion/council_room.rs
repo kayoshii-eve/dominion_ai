@@ -7,10 +7,10 @@ pub(crate) struct CouncilRoom;
 
 impl Behavior for CouncilRoom {
     const ID: CardId = id::COUNCIL_ROOM;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, CouncilRoom>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 4);
     p.add_buys(1);

@@ -26,6 +26,7 @@
 // The kernel unit removes them as the bodies land.
 #![allow(dead_code, unused_variables, private_interfaces, private_bounds)]
 #![deny(unused_must_use)]
+#![forbid(unsafe_code)]
 
 mod cards;
 mod kernel;

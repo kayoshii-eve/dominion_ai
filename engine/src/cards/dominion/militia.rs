@@ -4,10 +4,10 @@ pub(crate) struct Militia;
 
 impl Behavior for Militia {
     const ID: CardId = id::MILITIA;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Militia>, me: Me) {
     let mut p = h.plan();
     p.add_coins(2);
     p.attack_others(me, Hit);
@@ -17,8 +17,8 @@ fn play(h: Hook<'_>, me: Me) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hit;
 
-impl Victim for Hit {
-    fn hit(self, h: Hook<'_>, attacker: Me, victim: Player) {
+impl Victim<Militia> for Hit {
+    fn hit(self, h: Hook<'_, Militia>, attacker: Me, victim: Player) {
         let n = h.hand_size(victim);
         if n > 3 {
             let excess = (n - 3) as u8;
@@ -35,7 +35,7 @@ pub(crate) struct DiscardDown {
     excess: u8,
 }
 
-impl Selects for DiscardDown {
+impl Selects<Militia> for DiscardDown {
     fn subject(&self) -> Player {
         self.victim
     }
@@ -44,7 +44,7 @@ impl Selects for DiscardDown {
         SetSpec { from: Loc::Hand(self.victim), min: self.excess, max: self.excess }
     }
 
-    fn take(self, h: Hook<'_>, sel: Selection) -> Spent {
+    fn take(self, h: Hook<'_, Militia>, sel: Selection) -> Spent {
         h.plan().discard_selected(sel)
     }
 }

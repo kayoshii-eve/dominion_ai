@@ -8,8 +8,8 @@ pub(crate) struct Ratcatcher;
 
 impl Behavior for Ratcatcher {
     const ID: CardId = id::RATCATCHER;
-    const PLAY: Option<PlayFn> = Some(play);
-    const TRIGGERS: &'static [Trigger] = &[Trigger {
+    const PLAY: Option<PlayFn<Self>> = Some(play);
+    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
         when: When::StartOfTurn,
         live: Live::Tavern,
         optional: true,
@@ -17,7 +17,7 @@ impl Behavior for Ratcatcher {
     }];
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Ratcatcher>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 1);
     p.add_actions(1);
@@ -25,7 +25,7 @@ fn play(h: Hook<'_>, me: Me) {
 }
 
 /// Runs after the engine's call step has put the card into play.
-fn call(h: Hook<'_>, f: Fired) {
+fn call(h: Hook<'_, Ratcatcher>, f: Fired) {
     h.plan().ask(TrashOne { owner: f.player });
 }
 
@@ -34,7 +34,7 @@ pub(crate) struct TrashOne {
     owner: Player,
 }
 
-impl Decide for TrashOne {
+impl Decide<Ratcatcher> for TrashOne {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -45,7 +45,7 @@ impl Decide for TrashOne {
         Among::hand(self.owner)
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Ratcatcher>, card: Slot) {
         h.plan().trash(self.owner, card, Loc::Hand(self.owner));
     }
 }

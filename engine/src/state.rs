@@ -8,14 +8,17 @@ use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
 use crate::zones::{Loc, PlayRef, Zones};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
-/// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count.
-pub(crate) const MAX_KINDS: usize = 64;
-/// Deepest stack of paused computations. Setup refuses a kingdom whose bound exceeds it
-/// (`Kingdom::stack_bound`, design document F4).
+/// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
+/// a deck `Cell` keeps the kind in 6 bits, and the value of slot 63 seen by both players is its
+/// unknown marker (`zones::Cell`).
+pub(crate) const MAX_KINDS: usize = 63;
+/// Deepest stack of paused computations. `Steps::flush` checks it at run time. The setup
+/// bound (`Kingdom::stack_bound`) is the kernel unit's work: derived from the real frames and
+/// measured, not settled here (design document, capacity table).
 pub(crate) const STACK_CAP: usize = 96;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
-/// so the bound is the number of distinct (owner, timing, frame) values, which setup computes
-/// from the kinds in the game and refuses past this (B4).
+/// so the bound is the number of distinct (player, timing, frame) values. The setup bound
+/// (`Kingdom::pending_bound`) is the kernel unit's work.
 pub(crate) const PENDING_CAP: usize = 24;
 
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
@@ -78,8 +81,17 @@ impl State {
         self.kinds.ids[s.index()]
     }
 
+    /// The printed kind's behavior. For a card in a player's possession use `behavior_of`.
     pub(crate) fn behavior(&self, s: Slot) -> Impl {
         self.kinds.impls[s.index()]
+    }
+
+    /// Behavior right now of a card of kind `s` that belongs to `whose`: the printed kind's,
+    /// except that the token owner's Estates follow the inherited card (Dominion-Adventures-Rules
+    /// p.17). The one place that answers for playing a card, for listing it in a trigger window,
+    /// and for the Duration test, as `types_of` is for types.
+    pub(crate) fn behavior_of(&self, s: Slot, whose: Whose) -> Impl {
+        todo!("tokens[p].inherited when whose is Player(p) and s is Estate, else behavior(s): {s:?} {whose:?}")
     }
 
     /// The slot of a kind in this game, if it is in the game.
@@ -159,10 +171,12 @@ impl State {
         self.landscapes.ids.as_slice()[i as usize]
     }
 
-    /// The card number that names `src` in a decision.
+    /// The card number that names `src` in a decision. A pending effect is named by the card
+    /// whose code registered it: a kind, a Boon, a landscape or a State (B2).
     pub(crate) fn source_id(&self, src: Source) -> CardId {
         match src {
-            Source::Card(c) | Source::Pending(c) => self.id(c),
+            Source::Card(c) => self.id(c),
+            Source::Pending(i) => self.pending.card_id(i),
             Source::Landscape(i) => self.landscape_id(i),
             Source::State(st) => st.card(),
         }
@@ -181,27 +195,33 @@ impl State {
 /// The card kinds in one game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct KindTable {
-    pub(crate) len: u8,
-    pub(crate) ids: [CardId; MAX_KINDS],
+    pub(in crate::kernel) len: u8,
+    pub(in crate::kernel) ids: [CardId; MAX_KINDS],
     /// Behavior per slot, resolved once at setup. Setup refuses a kingdom with an
     /// unimplemented card, so the engine never meets a kind without behavior.
-    pub(crate) impls: [Impl; MAX_KINDS],
+    pub(in crate::kernel) impls: [Impl; MAX_KINDS],
 }
 
-/// A set of in-play records, by index. `InPlay` has 64 records, so a `u64` holds any set.
+/// A set of in-play records, by index. `InPlay` has 64 records, so 64 bits hold any set. Kept as
+/// bytes, not a `u64`, so that it adds no alignment to `Played` and `PendingEffect`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct HostSet(pub(crate) u64);
+pub(crate) struct HostSet(pub(in crate::kernel) [u8; 8]);
 
 impl HostSet {
+    pub(in crate::kernel) const EMPTY: HostSet = HostSet([0; 8]);
+
     pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
-        HostSet(r.map_or(0, |r| 1 << r.ix()))
+        HostSet(r.map_or(0u64, |r| 1 << r.ix()).to_le_bytes())
     }
 }
 
 /// A later effect: run `frame` for `player` at `when`, `count` times. The cards in `hosts` stay
 /// in play while it waits (a Duration, and through each card's `keeps`, whatever played it).
 /// `next_turn`: a Duration's half that waits for its owner's next turn; otherwise it lasts until
-/// this turn's Clean-up.
+/// the end of this turn, after the `TurnEnd` window.
+///
+/// `frame: None` is an entry that only keeps its hosts in play (Outpost). It is never offered
+/// in a window, and the start of its player's next turn uses it up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct PendingEffect {
     pub(crate) player: Player,
@@ -211,22 +231,35 @@ pub(crate) struct PendingEffect {
     /// one kind in one turn stay far below its limit.
     pub(crate) count: u16,
     pub(crate) hosts: HostSet,
-    pub(crate) frame: Frame,
+    pub(crate) frame: Option<Frame>,
 }
 
 /// The pending effects. Two registrations with the same player, timing, lifetime and frame are
 /// one entry: their hosts are united and the count goes up. They run in the same window and
-/// release their hosts at the same Clean-up, so nothing is lost by merging (B4).
+/// release their hosts at the same Clean-up, so nothing is lost by merging (B4). In a window an
+/// entry is named by its index (`Source::Pending`), shown as the card that registered it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Pending(Inline<PendingEffect, PENDING_CAP>);
 
 impl Pending {
-    pub(crate) fn add(&mut self, player: Player, when: When, next_turn: bool, host: Option<PlayRef>, frame: Frame) {
-        todo!("merge into the entry with equal (player, when, next_turn, frame): hosts |= HostSet::of(host), count += 1; else push. Setup's bound keeps it from filling: {player:?} {when:?} {next_turn} {host:?} {frame:?}")
+    pub(crate) fn add(
+        &mut self,
+        player: Player,
+        when: When,
+        next_turn: bool,
+        host: Option<PlayRef>,
+        frame: Option<Frame>,
+    ) {
+        todo!("merge into the entry with equal (player, when, next_turn, frame): hosts |= HostSet::of(host), count += 1; else push: {player:?} {when:?} {next_turn} {host:?} {frame:?}")
     }
 
     pub(crate) fn hosts(&self) -> HostSet {
         todo!()
+    }
+
+    /// The card that registered entry `i`.
+    pub(crate) fn card_id(&self, i: u8) -> CardId {
+        todo!("the CardFrame's card_id of entry {i}")
     }
 }
 
@@ -264,7 +297,8 @@ pub(crate) struct Tokens {
     pub(crate) debt: u8,
     /// States held, a bit per `StateCard`.
     pub(crate) states: u8,
-    /// Boons kept until Clean-up, a bit per Boon.
+    /// Boons kept until Clean-up (`Behavior::KEEP_UNTIL_CLEANUP`), a bit per Boon. Clean-up
+    /// returns them to the Boon discard pile.
     pub(crate) kept_boons: u16,
     /// Inheritance: the kind set aside under this player's Estate token.
     pub(crate) inherited: Option<Slot>,

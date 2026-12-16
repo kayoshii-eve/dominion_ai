@@ -1,0 +1,43 @@
+//! The receiver searches their discard pile and may move one card from it to the top of the
+//! deck, seen by the owner only. With an empty pile nothing happens (Dominion-Nocturne-Rules
+//! p.11). A new top of the discard pile is drawn whichever card moved (Q-0004).
+
+use crate::card::prelude::*;
+
+pub(crate) struct TheMoonsGift;
+
+impl Behavior for TheMoonsGift {
+    const ID: CardId = id::THE_MOONS_GIFT;
+    const RECEIVE: Option<ReceiveFn<Self>> = Some(receive);
+}
+
+fn receive(h: Hook<'_, TheMoonsGift>, p: Player) {
+    h.plan().ask(FromDiscard { owner: p });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct FromDiscard {
+    owner: Player,
+}
+
+impl Decide<TheMoonsGift> for FromDiscard {
+    type Answer = Option<Slot>;
+
+    fn subject(&self) -> Player {
+        self.owner
+    }
+
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::Discard(self.owner))
+    }
+
+    fn resume(self, h: Hook<'_, TheMoonsGift>, a: Option<Slot>) {
+        if let Some(card) = a {
+            h.plan().discard_to_deck(self.owner, card);
+        }
+    }
+}
+
+frames!(TheMoonsGift => enum Frame {
+    ask FromDiscard(FromDiscard),
+});

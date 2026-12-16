@@ -10,10 +10,13 @@ pub(crate) struct BandOfMisfits;
 
 impl Behavior for BandOfMisfits {
     const ID: CardId = id::BAND_OF_MISFITS;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for BandOfMisfits {}
+
+fn play(h: Hook<'_, BandOfMisfits>, me: Me) {
     h.plan().ask(Choose { me });
 }
 
@@ -23,7 +26,7 @@ pub(crate) struct Choose {
     me: Me,
 }
 
-impl Decide for Choose {
+impl Decide<BandOfMisfits> for Choose {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -41,7 +44,7 @@ impl Decide for Choose {
         t.has(Types::ACTION) && !t.has(Types::COMMAND) && s.cost_of(card).lt(s.cost_of(self.me.card()))
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, BandOfMisfits>, card: Slot) {
         h.plan().play_supply(card, self.me);
     }
 }

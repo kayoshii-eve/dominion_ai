@@ -7,7 +7,7 @@ pub(crate) struct Tomb;
 
 impl Behavior for Tomb {
     const ID: CardId = id::TOMB;
-    const TRIGGERS: &'static [Trigger] = &[Trigger {
+    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
         when: When::Trash,
         live: Live::Table,
         optional: false,
@@ -15,7 +15,7 @@ impl Behavior for Tomb {
     }];
 }
 
-fn fire(h: Hook<'_>, f: Fired) {
+fn fire(h: Hook<'_, Tomb>, f: Fired) {
     h.plan().add_vp(f.player, 1);
 }
 

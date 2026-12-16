@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Applies one card-author mistake at a time to a copy of the crate and requires the build to
-# reject it with the expected error. Each copy sits next to a link to the repository's data/,
-# which build.rs reads. Exit status: the number of mistakes that compiled.
+# reject it with the expected error, then runs the crate's unit tests. Prints the number of
+# mutations and the number of unit tests separately. Each copy sits next to a link to the
+# repository's data/, which build.rs reads. Exit status: the number of mutations that compiled,
+# plus one if the unit tests failed.
 set -euo pipefail
 cd "$(dirname "$0")"
 crate=$(pwd)
@@ -12,10 +14,12 @@ mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$crate/target/mutations"
 failures=0
+mutations=0
 
 expect() {
   local name=$1 pattern=$2 edit=$3
   local dir="$work/$name"
+  mutations=$((mutations + 1))
   mkdir -p "$dir/engine"
   cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
   ln -s "$data" "$dir/data"
@@ -48,7 +52,7 @@ edit() {
 expect card_not_registered "has no card in" \
   "cp src/cards/dominion/village.rs src/cards/dominion/vilage.rs"
 expect answer_type_not_produced "error[E0053]" \
-  "edit src/cards/dominion/throne_room.rs 's/fn resume\(self, h: Hook<'\"'\"'_>, a: Option<Slot>\)/fn resume(self, h: Hook<'\"'\"'_>, a: Slot)/'"
+  "edit src/cards/dominion/throne_room.rs 's/fn resume\(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Option<Slot>\)/fn resume(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Slot)/'"
 expect mode_not_handled "error[E0004]" \
   "edit src/cards/dominion/sentry.rs 's/enum Fate \{ Trash, Discard, Back \}/enum Fate { Trash, Discard, Back, Exile }/'"
 expect pause_not_in_frames "error[E0277]" \
@@ -56,9 +60,9 @@ expect pause_not_in_frames "error[E0277]" \
 expect heap_field_in_state "error[E0204]" \
   "edit src/state.rs 's/pub\(in crate::kernel\) result: Option<GameResult>,/pub(in crate::kernel) result: Option<GameResult>,\n    pub(in crate::kernel) log: Vec<u8>,/'"
 expect action_without_play "error[E0080]" \
-  "edit src/cards/seaside/caravan.rs 's/\n    const PLAY: Option<PlayFn> = Some\(play\);//'"
+  "edit src/cards/seaside/caravan.rs 's/\n    const PLAY: Option<PlayFn<Self>> = Some\(play\);//'"
 expect reaction_without_trigger "error[E0080]" \
-  "edit src/cards/dominion/moat.rs 's/const TRIGGERS: &.static \[Trigger\] = &\[Trigger \{.*?\}\];/const TRIGGERS: &'\"'\"'static [Trigger] = &[];/s'"
+  "edit src/cards/dominion/moat.rs 's/const TRIGGERS: &.static \[Trigger<Self>\] = &\[Trigger \{.*?\}\];/const TRIGGERS: &'\"'\"'static [Trigger<Self>] = &[];/s'"
 expect card_changes_a_zone "error[E0616]" \
   "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let zones = \&h.state().zones;\n    let mut p = h.plan();/'"
 expect selection_used_twice "error[E0382]" \
@@ -70,10 +74,9 @@ expect hook_reads_its_own_step "error[E0382]" \
 expect oversized_frame "error[E0080]" \
   "edit src/cards/dominion/militia.rs 's/pub\(crate\) struct DiscardDown \{/pub(crate) struct DiscardDown {\n    pad: [u8; 16],/; s/DiscardDown \{ victim, excess \}/DiscardDown { pad: [0; 16], victim, excess }/'"
 
-# B4: a later effect may hold only its owner, so identical registrations merge and setup can
-# bound the pending list by the kinds in the game.
-expect later_frame_holds_more_than_its_owner "a \`later\` frame holds at most its owner" \
-  "edit src/cards/seaside/caravan.rs 's/pub\(crate\) struct NextTurn \{/pub(crate) struct NextTurn {\n    drawn: u8,/; s/NextTurn \{ owner: me.owner\(\) \}/NextTurn { drawn: 0, owner: me.owner() }/'"
+# B4: a later effect carries nothing of its own, so identical registrations merge.
+expect later_frame_carries_data "a \`later\` frame carries nothing of its own" \
+  "edit src/cards/seaside/caravan.rs 's/pub\(crate\) struct NextTurn;/pub(crate) struct NextTurn(u8);/; s/p.at_next_turn\(me, NextTurn\);/p.at_next_turn(me, NextTurn(0));/'"
 
 # A2, B6: card code cannot make a Selection, ask an engine pause, make a Me, or number a Slot.
 expect selection_forged "error[E0451]" \
@@ -91,19 +94,40 @@ expect treasure_without_autoplay "error[E0080]" \
 expect plan_dropped "unused \`Plan\` that must be used" \
   "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);\n    p.draw\(me.owner\(\), 1\);\n    p.add_actions\(2\);/h.plan();/'"
 
-# B8, B10: build.rs refuses a loop in a card file and a mode that means decline.
-expect card_file_loops "a card file may not loop" \
-  "edit src/cards/dominion/council_room.rs 's/p.add_buys\(1\);/p.add_buys(1);\n    for _ in 0..2 {\n        p.add_coins(1);\n    }/'"
-expect decline_as_a_mode "means decline" \
+# B8: the decline-name lint in build.rs (a name lint; it cannot read meaning).
+expect decline_as_a_mode "reads as decline" \
   "edit src/cards/dominion/sentry.rs 's/enum OnTop \{ First, Second \}/enum OnTop { First, Second, Pass }/'"
 
-# Two effects written in one hook in an order the engine would run differently: this cannot be
-# written. Steps run in the order the hook wrote them (card.rs), by construction; the test below
-# checks the one place that turns a plan into stack order.
-if cargo test --quiet --lib plan_runs_in_written_order >/dev/null 2>&1; then
-  echo "ok   effect_order: enforced by construction (test frame::tests::plan_runs_in_written_order passes)"
+# Round 2 (A required change 1, B required before cards 1 and 2, B7).
+expect slot_default "error[E0599]" \
+  "edit src/cards/dominion/village.rs 's/p.add_actions\(2\);/p.add_actions(2);\n    p.trash(me.owner(), Slot::default(), Loc::Hand(me.owner()));/'"
+expect player_from_a_number "error[E0423]" \
+  "edit src/cards/dominion/village.rs 's/p.draw\(me.owner\(\), 1\);/p.draw(Player(9), 1);/'"
+expect card_runs_another_cards_hook "error[E0308]" \
+  "edit src/cards/dominion/throne_room.rs 's/    h.plan\(\).ask\(Choose \{ me \}\);/    if let Some(f) = <crate::cards::Village as Behavior>::PLAY {\n        f(h, me)\n    }/'"
+expect card_runs_a_hook_through_the_registry "error[E0624]" \
+  "edit src/cards/dominion/throne_room.rs 's/    h.plan\(\).ask\(Choose \{ me \}\);/    let s = *h.state();\n    crate::cards::Impl::Village.play(\&s, \&mut crate::frame::Steps::new(), me);/'"
+expect reaction_pins_the_attacker "error[E0308]" \
+  "edit src/cards/dominion/moat.rs 's/p.unaffected\(f.player, attack\);/p.at_next_turn(attack, Hold);/; s/frames!\(Moat => enum Frame \{\}\);/#[derive(Clone, Copy, PartialEq, Eq, Debug)]\npub(crate) struct Hold;\n\nimpl Later<Moat> for Hold {\n    fn resume(self, h: Hook<'\"'\"'_, Moat>, f: Fired) {}\n}\n\nframes!(Moat => enum Frame { later Hold(Hold) });/'"
+expect after_without_a_step "error[E0599]" \
+  "edit src/cards/dominion/library.rs 's/p.draw\(self.owner, 1\).after\(Drew \{ owner: self.owner \}\);/p.after(Drew { owner: self.owner });/'"
+expect unsafe_in_a_card "usage of an \`unsafe\` block" \
+  "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let _ = unsafe { core::mem::zeroed::<u8>() };\n    let mut p = h.plan();/'"
+expect plays_without_declaring "error[E0599]" \
+  "edit src/cards/dominion/smithy.rs 's/h.plan\(\).draw\(me.owner\(\), 3\);/h.plan().play(me.owner(), me.card(), Loc::Hand(me.owner()), None, 1);/'"
+
+echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason"
+
+# Two effects written in one hook in an order the engine would run differently cannot be
+# written: steps run in the order the hook wrote them, by construction. The unit test
+# frame::tests::plan_runs_in_written_order checks the one place that turns a plan into stack order.
+tests_out=$(cargo test --quiet --locked --lib 2>&1 || true)
+passed=$(grep -Eo '[0-9]+ passed' <<<"$tests_out" | head -1 | cut -d' ' -f1)
+if grep -q 'test result: ok' <<<"$tests_out"; then
+  echo "unit tests: ${passed:-0} passed"
 else
-  echo "FAIL effect_order: frame::tests::plan_runs_in_written_order failed"
+  echo "FAIL unit tests"
+  tail -20 <<<"$tests_out"
   failures=$((failures + 1))
 fi
 

@@ -7,10 +7,10 @@ pub(crate) struct Remodel;
 
 impl Behavior for Remodel {
     const ID: CardId = id::REMODEL;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Remodel>, me: Me) {
     h.plan().ask(TrashOne { owner: me.owner() });
 }
 
@@ -19,7 +19,7 @@ pub(crate) struct TrashOne {
     owner: Player,
 }
 
-impl Decide for TrashOne {
+impl Decide<Remodel> for TrashOne {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -30,7 +30,7 @@ impl Decide for TrashOne {
         Among::hand(self.owner)
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Remodel>, card: Slot) {
         let cap = h.state().cost_of(card).plus(2);
         let mut p = h.plan();
         p.trash(self.owner, card, Loc::Hand(self.owner));
@@ -44,7 +44,7 @@ pub(crate) struct GainUpTo {
     cap: Cost,
 }
 
-impl Decide for GainUpTo {
+impl Decide<Remodel> for GainUpTo {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -59,7 +59,7 @@ impl Decide for GainUpTo {
         s.cost_of(card).le(self.cap)
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Remodel>, card: Slot) {
         h.plan().gain(self.owner, card, GainTo::Discard);
     }
 }

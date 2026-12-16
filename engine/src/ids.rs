@@ -10,8 +10,11 @@
 //!   `Slot`.
 
 /// One named thing in `data/cards`. Its number is its line in `data/cards/ids.txt`.
+///
+/// Only the engine makes one (the generated table, the decoding of a `Choice`): the field is
+/// hidden from `cards/`, so card code names a card by its `id::NAME` constant.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct CardId(pub(crate) u16);
+pub struct CardId(pub(in crate::kernel) u16);
 
 impl CardId {
     pub fn name(self) -> &'static str {
@@ -23,7 +26,7 @@ impl CardId {
         todo!("search INFO by name: {name}")
     }
 
-    pub fn index(self) -> u16 {
+    pub const fn index(self) -> u16 {
         self.0
     }
 }
@@ -31,9 +34,9 @@ impl CardId {
 /// A kind's index in one game's kind table. Never part of the public API.
 ///
 /// Only the engine makes one (setup, the zone walks, the decoding of a `Choice`): the field is
-/// hidden from `cards/`, so card code gets a `Slot` from a decision, a trigger, or
-/// `State::slot_of`, never by numbering kinds itself (B6).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+/// hidden from `cards/`, and there is no `Default`, so card code gets a `Slot` from a decision,
+/// a trigger, or `State::slot_of`, never by numbering kinds itself (B6).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Slot(pub(in crate::kernel) u8);
 
 impl Slot {
@@ -44,9 +47,11 @@ impl Slot {
     }
 }
 
-/// Two players only (ADR 0001).
+/// Two players only (ADR 0001). Card code takes a `Player` from `Me`, a frame or `Fired`, or names
+/// `P0` and `P1`; the field is hidden from `cards/`, so no value outside `0..COUNT` can be built
+/// there. `Default` is `P0`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Player(pub(crate) u8);
+pub struct Player(pub(in crate::kernel) u8);
 
 impl Player {
     pub const COUNT: usize = 2;
@@ -104,6 +109,12 @@ impl Types {
     pub const fn with(self, t: Types) -> Types {
         Types(self.0 | t.0)
     }
+
+    /// The lowest type in the set, as a bit index (64 for none), so a step can carry one type
+    /// in a byte.
+    pub(crate) const fn lowest(self) -> u8 {
+        self.0.trailing_zeros() as u8
+    }
 }
 
 /// The `kind` column of `data/cards`, plus `Retired` for a number whose card left the database.
@@ -132,12 +143,12 @@ pub(crate) fn info(id: CardId) -> &'static Info {
 
 /// A Boon by its index in `BOONS` (generated: the cards of type Boon in `CardId` order). Boons
 /// are not cards (Dominion-Nocturne-Rules p.3), so they take no `Slot`; a Boon deck is a 12-bit
-/// set of these indices.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// set of these indices. No `Default`: card code gets a `Boon` from a decision.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Boon(pub(in crate::kernel) u8);
 
 /// A Hex by its index in `HEXES`, as `Boon` is for Boons.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hex(pub(in crate::kernel) u8);
 
 impl Boon {
@@ -153,7 +164,8 @@ impl Hex {
 }
 
 /// A State a player can hold. States are not cards and take no `Slot`. A two-sided State card
-/// in `data/cards` gives two values here; `card` names the `data/cards` entry.
+/// in `data/cards` gives two values here, its sides; `card` names the `data/cards` entry, and a
+/// player holds at most one side of each card (Dominion-Nocturne-Rules p.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum StateCard {
     Deluded,
@@ -173,6 +185,18 @@ impl StateCard {
             StateCard::Deluded | StateCard::Envious => id::ENVIOUS_DELUDED,
             StateCard::Miserable | StateCard::TwiceMiserable => id::MISERABLE_TWICE_MISERABLE,
             StateCard::LostInTheWoods => id::LOST_IN_THE_WOODS,
+        }
+    }
+
+    /// Both sides of this side's card, as bits: taking one side returns the other (Misery turns
+    /// Miserable into Twice Miserable).
+    pub(crate) const fn card_bits(self) -> u8 {
+        match self {
+            StateCard::Deluded | StateCard::Envious => StateCard::Deluded.bit() | StateCard::Envious.bit(),
+            StateCard::Miserable | StateCard::TwiceMiserable => {
+                StateCard::Miserable.bit() | StateCard::TwiceMiserable.bit()
+            }
+            StateCard::LostInTheWoods => StateCard::LostInTheWoods.bit(),
         }
     }
 }

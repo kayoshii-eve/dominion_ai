@@ -58,9 +58,7 @@ impl Kingdom {
     ///   capacity checks, each Err(Capacity) past its limit (capacity table):
     ///     kinds <= MAX_KINDS; landscapes <= 6; traits <= 2; piles <= 11
     ///     cards in the game <= DECK_CAP
-    ///     stack_bound() <= STACK_CAP
-    ///     pending_bound() <= PENDING_CAP
-    ///     pinned_bound() <= IN_PLAY_CAP
+    ///     stack_bound, pending_bound, pinned_bound: the kernel unit's work (below)
     ///   each player: deck pool = 7 Copper + 3 Estate, each Heirloom companion replacing a
     ///     Copper (Dominion-Nocturne-Rules p.2)
     ///   draw 5 each; push StartTurn; run to the first decision
@@ -68,29 +66,31 @@ impl Kingdom {
         todo!()
     }
 
-    /// The deepest the frame stack can get in this kingdom: a fixed base for the turn frames
-    /// and windows, plus a per-level cost for each nested play, and nested plays are bounded by
-    /// the physical cards that can play another card (`Impl::plays_cards`, derived by `build.rs`
-    /// from the card files, B7). Kinds that can take on a card-playing kind count too: Estates
-    /// when Inheritance can pick one, every Action card when the Mouse's card plays cards,
-    /// Overlord and Band of Misfits when the Supply holds one they can follow. The per-level
-    /// cost comes from the kernel's frames (`Resolved`, `Playing`, windows, the unrun steps of
-    /// the outer plan); the selfcheck compares the deepest stack seen with this bound.
+    /// Not settled. The kernel unit derives it from the real per-level frames (`Playing`,
+    /// `Resolved`, windows, the unrun steps of the outer plan), measures stack depth in random
+    /// M1 games, and must refuse no legal M1 kingdom. Review B round 2 showed that the formula
+    /// "per-level cost times every card that can play cards" refuses legal M1 kingdoms (the
+    /// five card-playing kinds have 50 cards). The inputs it may use: `Impl::plays_cards` (the
+    /// declared marker), kinds that can take on a card-playing kind (Estates under
+    /// Inheritance, the Mouse's card, the Supply piles Overlord and Band of Misfits can follow).
+    /// Until then the run-time check in `Steps::flush` is the guard.
     pub(crate) fn stack_bound(&self) -> usize {
-        todo!("BASE + PER_LEVEL * physical cards that can play cards")
+        todo!("kernel unit: derived from the real frames and measured")
     }
 
-    /// Distinct pending effects: for each kind, its `later` frame variants (each at most one
-    /// byte, its owner), times the two players (B4).
+    /// Not settled (kernel unit). Distinct pending entries are (player, timing, lifetime, later
+    /// variant), since a later frame is zero-sized. The sum runs over the `later` variants of
+    /// every kind, Boon, landscape and State in the game, plus one host-only entry per player.
     pub(crate) fn pending_bound(&self) -> usize {
-        todo!("2 * sum over kinds of the later variants in their frames! list")
+        todo!("kernel unit: sum over kinds, Boons, landscapes and States, measured in random M1 games")
     }
 
-    /// In-play records that can be pinned at once (busy, a host, a keeper, or acting as
-    /// another card): the physical cards of kinds that are Durations, play cards, or replay a
-    /// card, plus the plays in progress the stack allows (B4).
+    /// Not settled (kernel unit). In-play records that can be pinned at once (busy, a host, a
+    /// keeper, or acting as another card). Review B round 2 showed that counting every card of
+    /// the Durations and card-playing kinds refuses legal M1 kingdoms; Vassal never keeps, and
+    /// at most one Outpost per player per turn holds. To be derived and measured.
     pub(crate) fn pinned_bound(&self) -> usize {
-        todo!("pile sizes of those kinds + stack_bound / 2")
+        todo!("kernel unit: derived and measured")
     }
 }
 

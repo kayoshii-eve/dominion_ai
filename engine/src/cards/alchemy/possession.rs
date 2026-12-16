@@ -8,10 +8,10 @@ pub(crate) struct Possession;
 
 impl Behavior for Possession {
     const ID: CardId = id::POSSESSION;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Possession>, me: Me) {
     h.plan().extra_turn(me.owner().other(), TurnKind::Possessed);
 }
 

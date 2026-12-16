@@ -8,10 +8,10 @@ pub(crate) struct Bureaucrat;
 
 impl Behavior for Bureaucrat {
     const ID: CardId = id::BUREAUCRAT;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Bureaucrat>, me: Me) {
     let silver = h.state().slot_of(id::SILVER);
     let mut p = h.plan();
     if let Some(silver) = silver {
@@ -23,8 +23,8 @@ fn play(h: Hook<'_>, me: Me) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hit;
 
-impl Victim for Hit {
-    fn hit(self, h: Hook<'_>, attacker: Me, victim: Player) {
+impl Victim<Bureaucrat> for Hit {
+    fn hit(self, h: Hook<'_, Bureaucrat>, attacker: Me, victim: Player) {
         let s = h.state();
         let holds_victory = s.any(Loc::Hand(victim), &|c| s.types_of(c, Whose::Player(victim)).has(Types::VICTORY));
         let mut p = h.plan();
@@ -41,7 +41,7 @@ pub(crate) struct PutBack {
     victim: Player,
 }
 
-impl Decide for PutBack {
+impl Decide<Bureaucrat> for PutBack {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -56,11 +56,9 @@ impl Decide for PutBack {
         s.types_of(card, Whose::Player(self.victim)).has(Types::VICTORY)
     }
 
-    /// Shown first, so the deck position it lands on is seen by both players.
-    fn resume(self, h: Hook<'_>, card: Slot) {
-        let mut p = h.plan();
-        p.reveal(self.victim, card);
-        p.topdeck(self.victim, card);
+    /// Shown on the way, so the deck position it lands on is seen by both players.
+    fn resume(self, h: Hook<'_, Bureaucrat>, card: Slot) {
+        h.plan().reveal_topdeck(self.victim, card);
     }
 }
 

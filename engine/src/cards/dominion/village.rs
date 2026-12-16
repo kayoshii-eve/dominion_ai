@@ -4,10 +4,10 @@ pub(crate) struct Village;
 
 impl Behavior for Village {
     const ID: CardId = id::VILLAGE;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Village>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 1);
     p.add_actions(2);

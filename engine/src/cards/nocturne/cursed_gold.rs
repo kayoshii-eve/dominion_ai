@@ -7,11 +7,11 @@ pub(crate) struct CursedGold;
 
 impl Behavior for CursedGold {
     const ID: CardId = id::CURSED_GOLD;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
     const AUTOPLAY: Autoplay = Autoplay::Unsafe;
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, CursedGold>, me: Me) {
     let curse = h.state().slot_of(id::CURSE);
     let mut p = h.plan();
     p.add_coins(3);

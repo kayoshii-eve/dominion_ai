@@ -9,7 +9,7 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Player};
-use crate::state::{Inline, State};
+use crate::state::{Inline, State, STACK_CAP};
 use crate::turn::{EngineFrame, Outcome, When};
 use crate::zones::PlayRef;
 
@@ -33,18 +33,46 @@ impl Default for Frame {
 pub(crate) const FRAME_MAX: usize = 16;
 const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
 
-/// Most steps and deferrals one hook may write. `Steps` lives outside the state, so the cap
-/// costs nothing in a clone. A hook's count is fixed by its code: `build.rs` refuses a card
-/// file whose `Plan` calls, counted over the whole file, exceed this, and refuses loops in card
-/// files, so no game state can make a hook write more (capacity table, B10).
-pub(crate) const PLAN_CAP: usize = 16;
+/// Steps one hook writes before `Steps` spills to the heap. `Steps` lives outside the state and
+/// is never cloned, so it has no hard limit: a hook that writes more (a loop over a zone) moves
+/// to a `Vec` and costs one allocation. The bound that matters is the frame stack after `flush`
+/// (`STACK_CAP`), checked there at run time (B10).
+pub(crate) const STEPS_INLINE: usize = 32;
 
 /// The steps one hook wrote, in order, and the later effects it registered. Lives outside the
-/// state, for the duration of one hook.
-#[derive(Default)]
+/// state, for the duration of one hook. Only the engine makes one (`Steps::new` is hidden from
+/// `cards/`), so card code cannot run a hook or `pick_answer` on its own.
 pub(crate) struct Steps {
-    planned: Inline<Frame, PLAN_CAP>,
-    deferred: Inline<Deferred, PLAN_CAP>,
+    planned: Spill<Frame>,
+    deferred: Spill<Deferred>,
+}
+
+/// An inline list that moves on to a `Vec` when full.
+struct Spill<T: Copy + Default> {
+    inline: Inline<T, STEPS_INLINE>,
+    more: Vec<T>,
+}
+
+impl<T: Copy + Default> Spill<T> {
+    fn new() -> Spill<T> {
+        Spill { inline: Inline::default(), more: Vec::new() }
+    }
+
+    fn len(&self) -> usize {
+        self.inline.len() + self.more.len()
+    }
+
+    fn push(&mut self, x: T) {
+        if self.inline.is_full() {
+            self.more.push(x);
+        } else {
+            self.inline.push(x);
+        }
+    }
+
+    fn pop(&mut self) -> Option<T> {
+        self.more.pop().or_else(|| self.inline.pop())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -53,10 +81,15 @@ struct Deferred {
     host: Option<PlayRef>,
     when: When,
     next_turn: bool,
-    frame: Frame,
+    /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
+    frame: Option<Frame>,
 }
 
 impl Steps {
+    pub(in crate::kernel) fn new() -> Steps {
+        Steps { planned: Spill::new(), deferred: Spill::new() }
+    }
+
     pub(crate) fn push(&mut self, f: Frame) {
         self.planned.push(f);
     }
@@ -67,14 +100,23 @@ impl Steps {
         host: Option<PlayRef>,
         when: When,
         next_turn: bool,
-        frame: CardFrame,
+        frame: Option<CardFrame>,
     ) {
-        self.deferred.push(Deferred { owner, host, when, next_turn, frame: Frame::Card(frame) });
+        self.deferred.push(Deferred { owner, host, when, next_turn, frame: frame.map(Frame::Card) });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
     /// merging each with an identical one already there (`Pending::add`).
+    ///
+    /// The run-time check of the stack bound lives here: before pushing, the stack must have
+    /// room for every planned step. Setup's `stack_bound` is meant to make a failure
+    /// unreachable; until the kernel unit derives it from the real frames and measures it, this
+    /// assertion is the guard, and it names the capacity table row.
     pub(crate) fn flush(&mut self, s: &mut State) {
+        assert!(
+            s.stack.len() + self.planned.len() <= STACK_CAP,
+            "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
+        );
         self.flush_planned(&mut s.stack);
         while let Some(d) = self.deferred.pop() {
             s.pending.add(d.owner, d.when, d.next_turn, d.host, d.frame);
@@ -125,6 +167,10 @@ pub(crate) trait Paused: Copy {
     fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
         unreachable!("engine frames receive no delivery")
     }
+    /// For a `later` frame in `State::pending`: whether the window's event concerns it.
+    fn wants(&self, s: &State, f: &Fired) -> bool {
+        true
+    }
 }
 
 /// After an answer: the frame is done, or it stays for another pick of a set (G3).
@@ -142,14 +188,14 @@ pub(crate) struct Asking {
 
 /// Legal picks of a set in progress: kinds in the source not yet selected, from the highest
 /// selected kind up, that `allows`; plus Stop once `min` are picked.
-pub(crate) fn pick_legal<P: Selects>(p: &P, s: &State, out: &mut Legal) {
+pub(crate) fn pick_legal<C, P: Selects<C>>(p: &P, s: &State, out: &mut Legal) {
     todo!("from p.set(s), s.zones.selected(subject), s.zones.kinds_in")
 }
 
 /// Validates `c` against `pick_legal` and marks the picked card. `true` when the set is complete.
 /// A pick frame completes (and calls `take`) whenever no pick is legal under `allows`, so the
 /// marks in `Own::selected` never outlive it.
-pub(crate) fn apply_pick<P: Selects>(p: &P, s: &mut State, c: Choice) -> Result<bool, Illegal> {
+pub(crate) fn apply_pick<C, P: Selects<C>>(p: &P, s: &mut State, c: Choice) -> Result<bool, Illegal> {
     todo!("on a kind: s.zones.select(p.set(s).from, kind); Stop, max reached, or none left: complete")
 }
 
@@ -188,6 +234,13 @@ impl Paused for Frame {
             Frame::Card(f) => f.deliver(s, steps, d),
         }
     }
+
+    fn wants(&self, s: &State, f: &Fired) -> bool {
+        match self {
+            Frame::Engine(_) => true,
+            Frame::Card(c) => c.wants(s, f),
+        }
+    }
 }
 
 impl State {
@@ -222,7 +275,7 @@ impl State {
     ///   loop {
     ///     if game over: return
     ///     let Some(top) = stack.pop() else { push the next turn's frames; continue }
-    ///     let mut steps = Steps::default();
+    ///     let mut steps = Steps::new();
     ///     match top.asking(self) {
     ///       None => top.proceed(self, &mut steps, chance),   // a step, a Then, a turn phase
     ///       Some(_) => {
@@ -265,15 +318,17 @@ mod tests {
 
     /// G1: the step written first is on top of the stack after a flush, so it runs first.
     /// Only the flush is tested; the loop that pops the stack is todo!() until the kernel unit.
+    /// Past `STEPS_INLINE` the plan spills to the heap and keeps its order.
     #[test]
     fn plan_runs_in_written_order() {
-        let mut steps = Steps::default();
-        for n in 1..=3 {
-            steps.push(counter(n));
+        let n = STEPS_INLINE as u8 + 3;
+        let mut steps = Steps::new();
+        for i in 0..n {
+            steps.push(counter(i));
         }
-        let mut stack: Inline<Frame, 4> = Inline::default();
+        let mut stack: Inline<Frame, 64> = Inline::default();
         steps.flush_planned(&mut stack);
         let popped: Vec<Frame> = core::iter::from_fn(|| stack.pop()).collect();
-        assert_eq!(popped, vec![counter(1), counter(2), counter(3)]);
+        assert_eq!(popped, (0..n).map(counter).collect::<Vec<_>>());
     }
 }

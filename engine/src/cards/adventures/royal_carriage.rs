@@ -8,8 +8,8 @@ pub(crate) struct RoyalCarriage;
 
 impl Behavior for RoyalCarriage {
     const ID: CardId = id::ROYAL_CARRIAGE;
-    const PLAY: Option<PlayFn> = Some(play);
-    const TRIGGERS: &'static [Trigger] = &[Trigger {
+    const PLAY: Option<PlayFn<Self>> = Some(play);
+    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
         when: When::ActionResolved,
         live: Live::Tavern,
         optional: true,
@@ -17,16 +17,19 @@ impl Behavior for RoyalCarriage {
     }];
 }
 
-fn play(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for RoyalCarriage {}
+
+fn play(h: Hook<'_, RoyalCarriage>, me: Me) {
     let mut p = h.plan();
     p.add_actions(1);
     p.to_tavern(me);
 }
 
-/// `f.me` is this card's own play, made by the engine's call step (B2); `f.about` is the
+/// `f.me` is this card's own play, made by the engine's call step (B2); `f.play` is the
 /// resolved Action. The window lists this trigger only while that Action is in play.
-fn call(h: Hook<'_>, f: Fired) {
-    if let (Some(target), Some(me)) = (f.about, f.me) {
+fn call(h: Hook<'_, RoyalCarriage>, f: Fired) {
+    if let (Some(target), Some(me)) = (f.play, f.me) {
         h.plan().replay(target, me);
     }
 }

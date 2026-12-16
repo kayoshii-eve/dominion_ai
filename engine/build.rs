@@ -8,12 +8,10 @@
 //!   call, and one `const` assertion per hook that the card's types in `data/cards` require.
 //!   A card file with no matching `data/cards/<expansion>/<slug>.toml` stops the build.
 //!
-//! It also reads each card file and refuses the shapes that would break a bound the engine
-//! relies on (design document, capacity table):
-//! - whether the card plays other cards is derived from its calls (B7), never declared;
-//! - the `Plan` calls in one file may not exceed `PLAN_CAP`, and a card file may not loop, so no
-//!   game state can make one hook write more steps than `Steps` holds (B10);
-//! - a `modes!` enum may not carry a variant that means "decline": that is Stop (B8).
+//! One text check of card files remains, and it is a name lint, not a guarantee: a `modes!` enum
+//! may not carry a variant with one of a few names that usually mean "decline" (B8). It cannot
+//! read meaning, so another name for "no" passes. Whether a card plays other cards is the
+//! `PlaysCards` declaration, which the compiler checks (card.rs), not text here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -27,9 +25,7 @@ struct Card {
     cost: Option<(i64, bool, i64)>,
 }
 
-/// `Plan` methods that play a card.
-const PLAYS: [&str; 5] = ["play", "replay", "play_supply", "play_aside", "become_card"];
-/// Mode names that would be a second encoding of Stop.
+/// Mode names that usually mean "decline", a second encoding of Stop (name lint).
 const DECLINE_NAMES: [&str; 7] = ["Stop", "No", "Decline", "Pass", "Nothing", "None", "Done"];
 
 fn main() {
@@ -38,15 +34,12 @@ fn main() {
     let cards_src = manifest.join("src/cards");
     println!("cargo:rerun-if-changed={}", data.display());
     println!("cargo:rerun-if-changed={}", cards_src.display());
-    println!("cargo:rerun-if-changed=src/card.rs");
-    println!("cargo:rerun-if-changed=src/frame.rs");
 
     let index = read_index(&data.join("ids.txt"));
     let cards = read_cards(&data);
-    let plan = PlanApi::read(&manifest.join("src"));
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     fs::write(out.join("card_table.rs"), card_table(&index, &cards)).unwrap();
-    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &cards, &plan)).unwrap();
+    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &cards)).unwrap();
 }
 
 fn read_index(path: &Path) -> Vec<(String, bool)> {
@@ -191,76 +184,27 @@ fn required_hooks(types: &[String]) -> Vec<(&'static str, &'static str)> {
     out
 }
 
-/// The method names of `impl Plan` in `card.rs` and `PLAN_CAP` from `frame.rs`.
-struct PlanApi {
-    methods: Vec<String>,
-    cap: usize,
-}
-
-impl PlanApi {
-    fn read(src: &Path) -> PlanApi {
-        let card = fs::read_to_string(src.join("card.rs")).unwrap();
-        let body = card.split("impl Plan<'_> {").nth(1).expect("card.rs has impl Plan<'_>");
-        let body = &body[..body.find("\n}\n").expect("impl Plan ends")];
-        let methods = body
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix("pub(crate) fn "))
-            .map(|rest| rest.split(['(', '<']).next().unwrap().to_string())
-            .collect();
-        let frame = fs::read_to_string(src.join("frame.rs")).unwrap();
-        let cap = frame
-            .lines()
-            .find_map(|l| l.strip_prefix("pub(crate) const PLAN_CAP: usize = "))
-            .and_then(|v| v.trim_end_matches(';').parse().ok())
-            .expect("frame.rs defines PLAN_CAP");
-        PlanApi { methods, cap }
-    }
-
-    fn calls(&self, code: &str) -> usize {
-        self.methods.iter().map(|m| code.matches(&format!(".{m}(")).count()).sum()
-    }
-}
-
-/// The card file without comments, for the shape checks.
+/// The card file without line comments, for the name lint.
 fn code_of(text: &str) -> String {
     text.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n")
 }
 
-fn has_word(code: &str, word: &str) -> bool {
-    code.match_indices(word).any(|(i, _)| {
-        let before = code[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
-        let after = code[i + word.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_');
-        before && after
-    })
-}
-
-fn shape_errors(file: &Path, code: &str, plan: &PlanApi) -> Vec<String> {
+/// The decline-name lint (B8): names only, see the module documentation.
+fn decline_names(file: &Path, code: &str) -> Vec<String> {
     let mut errors = Vec::new();
-    let name = file.display();
-    let calls = plan.calls(code);
-    if calls > plan.cap {
-        errors.push(format!(
-            "{name}: {calls} Plan calls, more than PLAN_CAP ({}); split the effect into continuations",
-            plan.cap
-        ));
-    }
-    let loops = ["while", "loop", "for_each"].iter().any(|w| has_word(code, w))
-        || code.lines().any(|l| has_word(l, "for") && has_word(l, "in"));
-    if loops {
-        errors.push(format!(
-            "{name}: a card file may not loop; use a bulk step, a set pick, or a continuation that plans itself again"
-        ));
-    }
     for decl in code.split("modes!(").skip(1) {
         let variants = decl.split('{').nth(1).and_then(|v| v.split('}').next()).unwrap_or("");
         for v in variants.split(',').map(str::trim).filter(|v| DECLINE_NAMES.contains(v)) {
-            errors.push(format!("{name}: mode {v} means decline; answer Option<..> so that Stop declines (B8)"));
+            errors.push(format!(
+                "{}: mode {v} reads as decline; answer Option<..> so that Stop declines (B8, a name lint)",
+                file.display()
+            ));
         }
     }
     errors
 }
 
-fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>, plan: &PlanApi) -> String {
+fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -> String {
     let mut mods = String::new();
     let mut entries = String::new();
     let mut checks = String::new();
@@ -278,16 +222,14 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>, p
                     data.join(&key.0).join(format!("{}.toml", key.1)).display()
                 )
             });
-            let code = code_of(&fs::read_to_string(&file).unwrap());
-            errors.extend(shape_errors(&file, &code, plan));
-            let plays = PLAYS.iter().any(|m| code.contains(&format!(".{m}(")));
+            errors.extend(decline_names(&file, &code_of(&fs::read_to_string(&file).unwrap())));
             let name = camel(&card.id);
             writeln!(mods, "    #[path = {:?}]\n    pub(crate) mod {slug};", file.display().to_string()).unwrap();
-            writeln!(entries, "    {name} => {module}::{slug} [plays_cards: {plays}],").unwrap();
+            writeln!(entries, "    {name} => {module}::{slug},").unwrap();
             let msg = |what: &str| format!("{} has types {:?} and so needs {what}", card.id, card.types);
             writeln!(
                 checks,
-                "const _: () = assert!(<{name} as Behavior>::ID.0 == crate::ids::id::{}.0, {:?});",
+                "const _: () = assert!(<{name} as Behavior>::ID.index() == crate::ids::id::{}.index(), {:?});",
                 screaming(&card.id),
                 format!("{name}::ID is not the id of {}", card.id)
             )
@@ -302,7 +244,7 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>, p
         }
         mods.push_str("}\n");
     }
-    assert!(errors.is_empty(), "card files break a shape rule:\n{}", errors.join("\n"));
+    assert!(errors.is_empty(), "card files fail the decline-name lint:\n{}", errors.join("\n"));
     format!("{mods}\nregistry! {{\n{entries}}}\n\n{checks}")
 }
 

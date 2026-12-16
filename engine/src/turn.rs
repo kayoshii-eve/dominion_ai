@@ -1,15 +1,23 @@
 //! The turn structure, the engine's steps and decisions, extra turns, and turn control.
 //!
 //! The engine's frames are the same kind of data as card frames and pair with their answers the
-//! same way (`Decide`). Only engine code can push them: `Plan::engine` is hidden from `cards/`.
+//! same way (`Decide`). Only engine code can push them: `Plan::engine` is hidden from `cards/`,
+//! and they are `Decide<Engine>`, a brand card code cannot name.
+//!
+//! The turn as a numbered procedure, with every window, is `docs/rules/turn-structure.md`.
 
-use crate::card::{Fired, Hook, Me};
+use crate::card::{Fired, Hook, Me, PlaysCards};
 use crate::chance::Chance;
 use crate::decision::{Among, Answer, Choice, Decide, Illegal, Legal, Place};
 use crate::frame::{Answered, Asking, Paused, Steps};
 use crate::ids::{Boon, Hex, Player, Slot, StateCard};
-use crate::state::State;
+use crate::state::{Inline, State};
 use crate::zones::{Loc, PlayRef};
+
+/// The brand of the turn structure's own hooks and pauses. Hidden from `cards/`.
+pub(in crate::kernel) struct Engine;
+
+impl PlaysCards for Engine {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Phase {
@@ -36,16 +44,19 @@ pub(crate) enum When {
     AttackPlayed,
     /// A card was played: after it entered play, before its instructions (Merchant's Silver).
     Played,
-    /// An Action resolved and is still in play (Royal Carriage, Dominion-Adventures-Rules p.14).
+    /// An Action has finished resolving and remains in play (Royal Carriage,
+    /// Dominion-Adventures-Rules p.14).
     ActionResolved,
-    /// The Buy phase starts: Deluded and Envious take hold (Dominion-Nocturne-Rules p.10).
+    /// The Buy phase starts: when the Action phase ends, before the first Treasure decision.
+    /// Deluded and Envious take hold here (Dominion-Nocturne-Rules p.10, Dominion2nd p.5).
     BuyPhaseStart,
     Gain,
     Trash,
     Discard,
     Shuffle,
     CleanupStart,
-    /// After the Clean-up draw, before the next turn (The River's Gift, Dominion-Nocturne-Rules p.11).
+    /// After the Clean-up draw and before this turn's pending effects expire (The River's Gift,
+    /// Dominion-Nocturne-Rules p.11).
     TurnEnd,
 }
 
@@ -57,10 +68,11 @@ pub(crate) enum Source {
     Card(Slot),
     /// A landscape by its index in `Landscapes::ids` (Tomb; later Projects, Allies).
     Landscape(u8),
-    /// A State a player holds (Lost in the Woods later).
+    /// A State a player holds (Deluded, Envious).
     State(StateCard),
-    /// A pending effect, named by the kind that registered it (Caravan, Merchant).
-    Pending(Slot),
+    /// A pending effect, by its index in `State::pending`. Shown in a decision as the card that
+    /// registered it, which may be a kind, a Boon, a landscape or a State (B2).
+    Pending(u8),
 }
 
 /// What a window is about, beside its timing.
@@ -144,15 +156,50 @@ pub(crate) enum TurnKind {
     Possessed,
 }
 
-/// Extra turns waiting, as counts per player and kind (B4): no list to overflow. They run after
-/// the current turn is completely over, an Outpost turn before a Possession turn
-/// (Dominion-Alchemy-Rules p.5). A count cannot pass 255: every queued Possession turn needs a
-/// play of a Possession, and plays per turn are bounded by the cards in the game (design
-/// document, capacity table); `saturating_add` keeps even a wrong bound from panicking.
+/// Extra turns waiting, in the order they will be taken. They run after the current turn is
+/// completely over (Dominion-Alchemy-Rules p.5).
+///
+/// During a turn, `ExtraTurn` steps only count into `this_turn`. When the turn is over its
+/// extra turns join the end of `queue`: the turn player's Outpost turn first, then the other
+/// player's possessed turns, because an Outpost and a Possession played in one turn give the
+/// Outpost turn first (Dominion-Alchemy-Rules p.5). Turns queued in different turns are taken
+/// in the order they were queued: an assumption (Q-0011). An entry joins the last one when
+/// player and kind match, which keeps the order.
+///
+/// Capacity 4. With Outpost and Possession, the only M1 cards that give extra turns, the queue
+/// never holds more than 3 entries: a search over every turn sequence up to 30 turns finds 3 as
+/// the longest (design document, capacity table). If an entry would still not fit, the turn
+/// joins the last entry with the same player and kind, which keeps the count and changes only
+/// the order; if there is none, `dropped` counts it and the turn is not taken. Nothing panics.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ExtraTurns {
-    pub(crate) outpost: [u8; Player::COUNT],
-    pub(crate) possessed: [u8; Player::COUNT],
+    pub(crate) queue: Inline<ExtraTurn, 4>,
+    pub(crate) this_turn: ThisTurn,
+    pub(crate) dropped: u8,
+}
+
+/// `count` turns of `kind` for `player`, in a row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct ExtraTurn {
+    pub(crate) player: Player,
+    pub(crate) kind: TurnKind,
+    pub(crate) count: u8,
+}
+
+/// The extra turns the turn in progress has earned so far.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct ThisTurn {
+    /// An Outpost turn for the turn player (at most one: only the first Outpost works).
+    pub(crate) outpost: bool,
+    /// Possessed turns for the other player, one per Possession play (cumulative, p.6).
+    pub(crate) possessed: u8,
+}
+
+impl ExtraTurns {
+    /// Called once the turn is over, before the next turn is chosen.
+    pub(crate) fn end_turn(&mut self, player: Player) {
+        todo!("append Outpost then possessed entries, joining the last matching entry; full: join the last match anywhere or count in dropped: {player:?}")
+    }
 }
 
 /// Where a gain puts the card. The gain procedure may override it: a possessed player's gains
@@ -169,6 +216,8 @@ pub(crate) enum Counter {
     Actions(u8),
     Buys(u8),
     Coins(u8),
+    /// Potions to spend (`Turn::potions`).
+    Potions(u8),
     /// Victory tokens for a player. The step gives them to the possessor in a possessed turn
     /// (Dominion-Alchemy-Rules p.5).
     VpTokens(Player, i8),
@@ -205,6 +254,19 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
+    /// Reveals the top `n` cards of the deck; they stay.
+    RevealInPlace {
+        player: Player,
+        n: u8,
+    },
+    /// Deck top to hand, shown.
+    TopToHand {
+        player: Player,
+    },
+    /// Shows the whole discard pile.
+    RevealDiscard {
+        player: Player,
+    },
     Gain {
         player: Player,
         card: Slot,
@@ -220,15 +282,22 @@ pub(crate) enum Step {
         card: Slot,
         from: Loc,
     },
-    /// Hand to the top of the deck. Seen by the owner, or by both after a `Reveal`.
+    /// Hand to the top of the deck. Seen by the owner only.
     Topdeck {
         player: Player,
         card: Slot,
     },
-    /// Discard pile to the top of the deck (Harbinger).
+    /// Hand to the top of the deck, shown to both (Bureaucrat).
+    RevealTopdeck {
+        player: Player,
+        card: Slot,
+    },
+    /// Discard pile to the top of the deck: after a search (Harbinger), or a named card shown
+    /// to both (`shown`, Bad Omens).
     DiscardToDeck {
         player: Player,
         card: Slot,
+        shown: bool,
     },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
@@ -244,9 +313,11 @@ pub(crate) enum Step {
         player: Player,
         i: u8,
     },
-    /// Swaps the top two known cards of the deck (Sentry's order).
-    SwapTop {
+    /// Moves a known card of kind `card` from position `at` or below up to position `at`.
+    PlaceKnown {
         player: Player,
+        card: Slot,
+        at: u8,
     },
     /// Bulk moves: one step whatever the number of cards (B10).
     DiscardSelected {
@@ -255,13 +326,21 @@ pub(crate) enum Step {
     TrashSelected {
         from: Loc,
     },
+    /// The open set-aside group, or its cards that have the type whose bit index is `only`
+    /// (`Types::lowest`), discarded at once.
     DiscardAside {
+        player: Player,
+        only: Option<u8>,
+    },
+    ShuffleAsideIntoDeck {
         player: Player,
     },
     DeckToDiscard {
         player: Player,
     },
-    /// Plays `card` from `from`, `times` plays in a row. `by` is added to its `keeps`.
+    /// Plays `card` from `from`, `times` plays in a row. `by` is added to its `keeps`. The hooks
+    /// that run are `State::behavior_of(card, owner)`: an owner's Estate with an inherited card
+    /// runs that card's instructions (Dominion-Adventures-Rules p.17).
     Play {
         owner: Player,
         card: Slot,
@@ -313,7 +392,12 @@ pub(crate) enum Step {
         player: Player,
         hex: Hex,
     },
+    /// Takes a side of a State; the other side of the same card goes.
     TakeState {
+        player: Player,
+        state: StateCard,
+    },
+    ReturnState {
         player: Player,
         state: StateCard,
     },
@@ -365,7 +449,7 @@ pub(crate) struct ActionPhase {
     pub(crate) player: Player,
 }
 
-impl Decide for ActionPhase {
+impl Decide<Engine> for ActionPhase {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -380,8 +464,10 @@ impl Decide for ActionPhase {
         todo!("None always; Some(c) if actions > 0 and c is an Action for this player now")
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
-        todo!("None: p.engine(Treasures). Some(c): -1 Action, play c from hand, p.engine(ActionPhase)")
+    /// Stop ends the Action phase: the start-of-Buy-phase window opens here, before the first
+    /// Treasure decision, so Envious lowers Silver and Gold (Dominion-Nocturne-Rules p.10).
+    fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
+        todo!("None: Window(BuyPhaseStart), then Treasures. Some(c): -1 Action, play c from hand, ActionPhase")
     }
 }
 
@@ -424,7 +510,7 @@ pub(crate) struct Treasures {
     pub(crate) player: Player,
 }
 
-impl Decide for Treasures {
+impl Decide<Engine> for Treasures {
     type Answer = TreasureAnswer;
 
     fn subject(&self) -> Player {
@@ -435,8 +521,8 @@ impl Decide for Treasures {
         Among::hand(self.player)
     }
 
-    fn resume(self, h: Hook<'_>, a: TreasureAnswer) {
-        todo!("Card: play it, Treasures again. PlayAll: play each safe Treasure in Slot order. Stop: BuyPhaseStart window, Buys")
+    fn resume(self, h: Hook<'_, Engine>, a: TreasureAnswer) {
+        todo!("Card: play it, Treasures again. PlayAll: play each safe Treasure in Slot order. Stop: Buys")
     }
 }
 
@@ -481,7 +567,7 @@ pub(crate) struct Buys {
     pub(crate) player: Player,
 }
 
-impl Decide for Buys {
+impl Decide<Engine> for Buys {
     type Answer = BuyAnswer;
 
     fn subject(&self) -> Player {
@@ -492,7 +578,7 @@ impl Decide for Buys {
 
     /// An Event with `Behavior::ONCE_PER_GAME` is offered only while its bit in
     /// `Tokens::events_used` is clear; buying it sets the bit (Inheritance, B5).
-    fn resume(self, h: Hook<'_>, a: BuyAnswer) {
+    fn resume(self, h: Hook<'_, Engine>, a: BuyAnswer) {
         todo!()
     }
 }
@@ -502,7 +588,7 @@ pub(crate) struct NightPhase {
     pub(crate) player: Player,
 }
 
-impl Decide for NightPhase {
+impl Decide<Engine> for NightPhase {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -513,7 +599,7 @@ impl Decide for NightPhase {
         Among::hand(self.player)
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
         todo!()
     }
 }
@@ -521,7 +607,12 @@ impl Decide for NightPhase {
 /// A trigger window. Candidates are recomputed from the state each time the window is on top,
 /// so the window stores no list that could go stale. The player picks which source resolves
 /// next, even when some are mandatory (Dominion2nd p.9); same-kind sources are one choice.
-/// When effects of both players wait, the player whose turn it is goes first (Dominion2nd p.9).
+/// When effects of both players wait, the turn's player resolves first (Dominion2nd p.9).
+///
+/// Candidates: the triggers of cards in the zones their `Live` names, listed by
+/// `State::behavior_of` (an owner's Estate with an inherited Moat reacts); landscapes; the
+/// States the player holds; pending entries that have a frame and `wants` the event. An entry
+/// that only keeps a card in play is never a candidate.
 ///
 /// Picking a Tavern card calls it first (`Step::Call`); picking a pending effect resolves one
 /// copy and lowers its count. `Fired` is built here, at the moment of firing, and passed to the
@@ -531,15 +622,17 @@ pub(crate) struct Window {
     pub(crate) when: When,
     pub(crate) player: Player,
     pub(crate) about: About,
-    /// Card sources already used in this window, a bit per `Slot`. Assumption (Q-0005): each
-    /// reaction kind is offered once per window. Pending effects are not marked: each copy
-    /// resolves once and is gone. A bit set cannot overflow.
+    /// Hand and in-play sources already used in this window, a bit per `Slot`. Assumption
+    /// (Q-0005): each reaction kind in hand is offered once per window. Tavern sources are not
+    /// marked: calling one moves it off the mat, so the mat count limits it and a second copy
+    /// can be called in the same window (Dominion-Adventures-Rules p.5). Pending effects are not
+    /// marked either: each copy resolves once and is gone. A bit set cannot overflow.
     pub(crate) used: [u8; 8],
     /// Landscape sources already used, a bit per landscape index.
     pub(crate) used_landscapes: u8,
 }
 
-impl Decide for Window {
+impl Decide<Engine> for Window {
     type Answer = Option<Source>;
 
     fn subject(&self) -> Player {
@@ -548,8 +641,8 @@ impl Decide for Window {
 
     fn among(&self, s: &State) {}
 
-    fn resume(self, h: Hook<'_>, a: Option<Source>) {
-        todo!("mark used; Card on the Tavern: plan Call then fire with Fired::me; Pending: take one copy, resume with Fired; then this window again")
+    fn resume(self, h: Hook<'_, Engine>, a: Option<Source>) {
+        todo!("mark used unless Tavern; Card on the Tavern: plan Call then fire with Fired::me; Pending: take one copy, resume with Fired; then this window again")
     }
 }
 
@@ -559,7 +652,7 @@ pub(crate) struct ChooseWay {
     pub(crate) me: Me,
 }
 
-impl Decide for ChooseWay {
+impl Decide<Engine> for ChooseWay {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -570,7 +663,9 @@ impl Decide for ChooseWay {
         Among { place: Place::Ways, ..Among::hand(self.me.owner()) }
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    /// A Way replaces the card's instructions for this play, so a Trait that follows the
+    /// instructions twice does not run the Way twice (DomPlunder p.8).
+    fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
         todo!("Some(way): run the Way's WAY hook with self.me (Way of the Mouse plans PlayAside)")
     }
 }
@@ -588,19 +683,23 @@ impl Paused for EngineFrame {
         todo!("Decide variants: decision::answer")
     }
 
-    /// The turn procedure and the steps.
+    /// The turn procedure and the steps (`docs/rules/turn-structure.md` numbers each step).
     ///
-    /// StartTurn: the first queued extra turn (Outpost before Possession) whose rules allow it,
-    ///   else the next player's turn. Clear `flags` and `played`. Possessed: controller = the
-    ///   other player, who sees what the possessed player sees (`Vis::Owner` credits the
-    ///   controller). Plan the start-of-turn window, then ActionPhase.
+    /// StartTurn: the first entry of the extra-turn queue, else the next player's turn. Clear
+    ///   `flags` and `played`. Possessed: controller = the other player, who sees what the
+    ///   possessed player sees (`Vis::Owner` credits the controller). The player's host-only
+    ///   pending entries are used up. Plan the start-of-turn window, then ActionPhase.
     /// Cleanup: the CleanupStart window; stay = zones.staying(hosts of pending effects); the
-    ///   hand, then every other in-play card, to the discard pile, so that a public in-play card
-    ///   ends on top whenever anything was played (B3, assumption Q-0004); a Reckless card
-    ///   returns to its pile instead (Plunder p.8); draw `cleanup_draw`; this turn's pending
-    ///   effects expire.
-    /// EndTurn: a possessed player's set-aside trashed cards go to their discard pile; game end
-    ///   (Province pile empty, or three Supply piles empty; Dominion2nd p.4); next turn.
+    ///   hand and every other in-play card to the discard pile at once, with the top drawn by
+    ///   `Chance` from them (assumption Q-0004); a Reckless card returns to its pile instead
+    ///   (DomPlunder p.8); kept Boons return to the Boon discard pile; draw `cleanup_draw`; the
+    ///   TurnEnd window; then this turn's pending effects expire.
+    /// EndTurn: a possessed player's set-aside trashed cards go to their discard pile;
+    ///   `ExtraTurns::end_turn`; game end (Province pile empty, or three Supply piles empty;
+    ///   Dominion2nd p.4, p.6), and no extra turn is taken after it (Dominion-Alchemy-Rules p.6);
+    ///   next turn.
+    /// Step::TrashSelected: every selected card moves first, then one Trash window per card
+    ///   (Dominion-Rules-DarkAges p.3, p.6).
     /// Step::Gain: the destination override for a possessed gainer happens here, before the move.
     /// Step::Play: the kind whose instructions run is the card's `acts_as` when it has one, so a
     ///   second play of an Overlord through Throne Room follows the card chosen the first time

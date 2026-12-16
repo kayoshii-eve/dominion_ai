@@ -9,10 +9,10 @@ pub(crate) struct Werewolf;
 
 impl Behavior for Werewolf {
     const ID: CardId = id::WEREWOLF;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Werewolf>, me: Me) {
     let night = h.state().phase() == Phase::Night;
     let mut p = h.plan();
     if night {

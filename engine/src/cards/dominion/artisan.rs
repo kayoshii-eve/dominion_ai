@@ -7,10 +7,10 @@ pub(crate) struct Artisan;
 
 impl Behavior for Artisan {
     const ID: CardId = id::ARTISAN;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Artisan>, me: Me) {
     let mut p = h.plan();
     p.ask(GainToHand { owner: me.owner() });
     p.ask(PutBack { owner: me.owner() });
@@ -21,7 +21,7 @@ pub(crate) struct GainToHand {
     owner: Player,
 }
 
-impl Decide for GainToHand {
+impl Decide<Artisan> for GainToHand {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -36,7 +36,7 @@ impl Decide for GainToHand {
         s.cost_of(card).le(Cost::coins(5))
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Artisan>, card: Slot) {
         h.plan().gain(self.owner, card, GainTo::Hand);
     }
 }
@@ -47,7 +47,7 @@ pub(crate) struct PutBack {
     owner: Player,
 }
 
-impl Decide for PutBack {
+impl Decide<Artisan> for PutBack {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -58,7 +58,7 @@ impl Decide for PutBack {
         Among::hand(self.owner)
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Artisan>, card: Slot) {
         h.plan().topdeck(self.owner, card);
     }
 }

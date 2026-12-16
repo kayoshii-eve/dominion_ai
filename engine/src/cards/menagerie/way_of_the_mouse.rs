@@ -8,10 +8,13 @@ pub(crate) struct WayOfTheMouse;
 
 impl Behavior for WayOfTheMouse {
     const ID: CardId = id::WAY_OF_THE_MOUSE;
-    const WAY: Option<PlayFn> = Some(way);
+    const WAY: Option<PlayFn<Self>> = Some(way);
 }
 
-fn way(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for WayOfTheMouse {}
+
+fn way(h: Hook<'_, WayOfTheMouse>, me: Me) {
     h.plan().play_aside(me);
 }
 

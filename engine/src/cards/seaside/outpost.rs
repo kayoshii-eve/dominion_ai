@@ -8,10 +8,10 @@ pub(crate) struct Outpost;
 
 impl Behavior for Outpost {
     const ID: CardId = id::OUTPOST;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Outpost>, me: Me) {
     let s = h.state();
     let works = !s.turn_has(Flag::OutpostPlayed) && !s.previous_turn_was_mine();
     let mut p = h.plan();
@@ -19,18 +19,8 @@ fn play(h: Hook<'_>, me: Me) {
     if works {
         p.cleanup_draw(3);
         p.extra_turn(me.owner(), TurnKind::Outpost);
-        p.at_next_turn(me, Stay);
+        p.hold_until_next_turn(me);
     }
 }
 
-/// Holds Outpost in play until the extra turn begins; does nothing itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Stay;
-
-impl Later for Stay {
-    fn resume(self, h: Hook<'_>, f: Fired) {}
-}
-
-frames!(Outpost => enum Frame {
-    later Stay(Stay),
-});
+frames!(Outpost => enum Frame {});

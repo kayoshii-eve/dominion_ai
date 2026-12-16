@@ -7,10 +7,10 @@ pub(crate) struct Poacher;
 
 impl Behavior for Poacher {
     const ID: CardId = id::POACHER;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Poacher>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 1);
     p.add_actions(1);
@@ -24,7 +24,7 @@ pub(crate) struct DiscardPerEmpty {
     owner: Player,
 }
 
-impl Selects for DiscardPerEmpty {
+impl Selects<Poacher> for DiscardPerEmpty {
     fn subject(&self) -> Player {
         self.owner
     }
@@ -35,7 +35,7 @@ impl Selects for DiscardPerEmpty {
         SetSpec { from: Loc::Hand(self.owner), min: n, max: n }
     }
 
-    fn take(self, h: Hook<'_>, sel: Selection) -> Spent {
+    fn take(self, h: Hook<'_, Poacher>, sel: Selection) -> Spent {
         h.plan().discard_selected(sel)
     }
 }

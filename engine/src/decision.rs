@@ -6,8 +6,12 @@
 //! name a kind below the previous pick, so every multiset of cards has exactly one path.
 //!
 //! "No" has one encoding: Stop (B8). An optional pick answers `Option<Slot>`, an optional mode
-//! answers `Option<M>`; a `modes!` enum never has a variant that means "decline" (`build.rs`
-//! refuses the usual names).
+//! answers `Option<M>`. A `modes!` enum should not have a variant that means "decline";
+//! `build.rs` refuses a few usual names, which is a name lint and cannot read meaning.
+//!
+//! Every pause trait takes the card `C` it belongs to (`impl Decide<ThroneRoom> for Choose`),
+//! so its hook is `Hook<'_, C>` (card.rs, "The brand"). The turn structure's pauses are
+//! implemented for `turn::Engine`, which card code cannot name.
 
 use crate::card::{Hook, Selection, Spent};
 use crate::cards::CardFrame;
@@ -116,7 +120,7 @@ pub enum Illegal {
 }
 
 /// Legal choices of one decision, inline. A decision offers at most the kinds in one zone
-/// (`MAX_KINDS`, 64), the landscapes (6), the modes (8), and Stop: 79, under `MAX`. A decision
+/// (`MAX_KINDS`, 63), the landscapes (6), the modes (8), and Stop: 78, under `MAX`. A decision
 /// that names any card (later expansions) needs a different shape (design document, later work).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Legal {
@@ -147,16 +151,17 @@ impl Legal {
 
 // --- The pairing of a pause with its answer -------------------------------------------------
 
-/// A pause that waits for a decision. The answer type is fixed by the pause: a Throne Room
+/// A pause of card `C` that waits for a decision. The answer type is fixed by the pause: a Throne Room
 /// target resumes with `Option<Slot>`, a Militia discard with `Slot`, a Sentry fate with the
 /// card's own `Fate` enum. The engine decodes the caller's `Choice` into `Self::Answer` through
 /// `Answer::parse` and `allows`, the same two functions that produced the legal list, so a
 /// pause can never be resumed with a choice it does not handle, and the match inside
 /// `resume` is exhaustive over exactly the choices it offered.
 ///
-/// `Plan::ask` takes only pauses listed in a card's `frames!` (`Into<CardFrame>`); the turn
-/// structure's own pauses implement this trait too, but card code cannot ask them (B6).
-pub(crate) trait Decide: Copy {
+/// `Plan::<C>::ask` takes only pauses implemented for `C` and listed in a card's `frames!`
+/// (`Into<CardFrame>`); the turn structure's own pauses are `Decide<Engine>`, so card code
+/// cannot ask them (B6).
+pub(crate) trait Decide<C>: Copy {
     type Answer: Answer;
 
     /// Whose decision under the rules. The actor is derived from this and turn control.
@@ -170,39 +175,42 @@ pub(crate) trait Decide: Copy {
         true
     }
 
-    fn resume(self, h: Hook<'_>, a: Self::Answer);
+    fn resume(self, h: Hook<'_, C>, a: Self::Answer);
 }
 
-/// A pause that waits for the steps planned before it to finish, then continues (Throne
-/// Room's second play, Library's next card). It reads the state as those steps left it.
-pub(crate) trait Then: Copy {
-    fn resume(self, h: Hook<'_>);
+/// A pause that waits for the steps planned before it to finish, then continues (Library's
+/// next card). It reads the state as those steps left it.
+pub(crate) trait Then<C>: Copy {
+    fn resume(self, h: Hook<'_, C>);
 }
 
-/// A continuation that receives what the step written just before it did: "if you did",
-/// "the card you drew" (B10). The outcome reaches it directly from the step, so another step
-/// run in between by a window cannot overwrite it.
-pub(crate) trait After: Copy {
-    fn resume(self, h: Hook<'_>, did: Outcome);
+/// A continuation that receives what the step just before it did: "if you did", "the card
+/// you drew" (B10). Planned only through `Did::after`, which a step returns, so it always
+/// follows a step. The outcome reaches it directly from the step, so another step run in
+/// between by a window cannot overwrite it.
+pub(crate) trait After<C>: Copy {
+    fn resume(self, h: Hook<'_, C>, did: Outcome);
 }
 
 /// An effect that runs later, when `when` happens: a Duration's next turn, a delayed trigger
-/// for the rest of this turn (Merchant). The engine keeps it in `State::pending` and merges
-/// identical copies with a count (F4, B4). It may hold at most one byte, its owner, so the
-/// number of distinct values is bounded by the kinds in the game (`frames!` checks the size).
-pub(crate) trait Later: Copy {
+/// for the rest of this turn (Merchant, The River's Gift). The engine keeps it in
+/// `State::pending` and merges identical copies with a count (F4, B4). It carries nothing of its
+/// own (`frames!` checks that it is zero-sized) and reads its player from `Fired::player`, so the
+/// number of distinct entries is bounded by the `later` variants of the kinds, Boons,
+/// landscapes and States in the game.
+pub(crate) trait Later<C>: Copy {
     /// Whether this event concerns the effect. The window lists the effect only when it does.
     fn wants(&self, s: &State, f: &crate::card::Fired) -> bool {
         true
     }
 
-    fn resume(self, h: Hook<'_>, f: crate::card::Fired);
+    fn resume(self, h: Hook<'_, C>, f: crate::card::Fired);
 }
 
 /// A pause that asks for a set of cards (G3). The engine runs the picks, one card kind or Stop
 /// per decision in non-decreasing kind order, marks the picked cards, and calls `take` once
 /// with the whole selection.
-pub(crate) trait Selects: Copy + Into<CardFrame> {
+pub(crate) trait Selects<C>: Copy + Into<CardFrame> {
     fn subject(&self) -> Player;
     fn set(&self, s: &State) -> SetSpec;
     fn allows(&self, s: &State, card: Slot) -> bool {
@@ -210,7 +218,7 @@ pub(crate) trait Selects: Copy + Into<CardFrame> {
     }
     /// Must consume `sel` exactly once: only `Plan`'s `*_selected` methods take a `Selection`
     /// and only they return `Spent`.
-    fn take(self, h: Hook<'_>, sel: Selection) -> Spent;
+    fn take(self, h: Hook<'_, C>, sel: Selection) -> Spent;
 }
 
 /// Where a set pick takes cards from, and how many. Evaluated when the pick is reached, so
@@ -231,12 +239,14 @@ pub(crate) trait Answer: Copy {
 }
 
 /// Candidate cards: the kinds present in `place`, ascending by slot, starting at `floor`.
+///
+/// The fields are hidden from `cards/`: card code builds one with `hand`, `zone` or `supply`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Among {
-    pub(crate) place: Place,
+    pub(in crate::kernel) place: Place,
     /// For unordered multi-card picks: the previous pick. Equal kinds may repeat; lower kinds
     /// may not, so the run of picks is non-decreasing and each multiset has one path.
-    pub(crate) floor: Slot,
+    pub(in crate::kernel) floor: Slot,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -263,7 +273,7 @@ impl Among {
         Among { place: Place::SupplyTops, floor: Slot::FIRST }
     }
 
-    pub(crate) fn from(self, floor: Slot) -> Among {
+    pub(in crate::kernel) fn from(self, floor: Slot) -> Among {
         Among { floor, ..self }
     }
 }
@@ -415,7 +425,7 @@ pub(crate) use modes;
 
 /// Lists the legal choices of a `Decide` pause. Generic over the pause, so the listing and the
 /// validation in `answer` go through the same `among`, `each`, `parse`, and `allows`.
-pub(crate) fn legal_of<D: Decide>(d: &D, s: &State, out: &mut Legal) {
+pub(crate) fn legal_of<C, D: Decide<C>>(d: &D, s: &State, out: &mut Legal) {
     let among = d.among(s);
     D::Answer::each(among, s, &mut |a| {
         if d.allows(s, a) {
@@ -425,7 +435,7 @@ pub(crate) fn legal_of<D: Decide>(d: &D, s: &State, out: &mut Legal) {
 }
 
 /// Decodes `c` for pause `d` and resumes it. `Err` if `d` did not offer `c`.
-pub(crate) fn answer<D: Decide>(d: D, h: Hook<'_>, c: Choice) -> Result<(), Illegal> {
+pub(crate) fn answer<C, D: Decide<C>>(d: D, h: Hook<'_, C>, c: Choice) -> Result<(), Illegal> {
     let s = h.state();
     let among = d.among(s);
     let a = D::Answer::parse(among, s, c).filter(|a| d.allows(s, *a)).ok_or(Illegal::NotOffered(c))?;
@@ -438,12 +448,15 @@ mod tests {
     use super::*;
 
     /// A1: modes and Stop sit before the cards, so their indices do not depend on how many
-    /// cards `ids.txt` holds, and every index decodes back to the same choice.
+    /// cards `ids.txt` holds, and every index decodes back to the same choice. The last card
+    /// of today's `ids.txt` is pinned too, so renumbering the vocabulary fails here.
     #[test]
     fn choice_index_is_stable_and_round_trips() {
         assert_eq!(Choice::Mode(0).index(), 0);
         assert_eq!(Choice::Stop.index(), MAX_MODES as u16);
         assert_eq!(Choice::Card(CardId(0)).index(), MAX_MODES as u16 + 1);
+        assert_eq!(Choice::Card(CardId(782)).index(), 791);
+        assert_eq!(Choice::from_index(791), Some(Choice::Card(CardId(782))));
         for i in 0..Choice::SPACE as u16 {
             let c = Choice::from_index(i).expect("every index below SPACE decodes");
             assert_eq!(c.index(), i);

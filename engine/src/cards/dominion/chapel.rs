@@ -6,10 +6,10 @@ pub(crate) struct Chapel;
 
 impl Behavior for Chapel {
     const ID: CardId = id::CHAPEL;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Chapel>, me: Me) {
     h.plan().pick(Trash { owner: me.owner() });
 }
 
@@ -18,7 +18,7 @@ pub(crate) struct Trash {
     owner: Player,
 }
 
-impl Selects for Trash {
+impl Selects<Chapel> for Trash {
     fn subject(&self) -> Player {
         self.owner
     }
@@ -27,7 +27,7 @@ impl Selects for Trash {
         SetSpec { from: Loc::Hand(self.owner), min: 0, max: 4 }
     }
 
-    fn take(self, h: Hook<'_>, sel: Selection) -> Spent {
+    fn take(self, h: Hook<'_, Chapel>, sel: Selection) -> Spent {
         h.plan().trash_selected(sel)
     }
 }

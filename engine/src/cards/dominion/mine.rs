@@ -7,10 +7,10 @@ pub(crate) struct Mine;
 
 impl Behavior for Mine {
     const ID: CardId = id::MINE;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Mine>, me: Me) {
     h.plan().ask(TrashTreasure { owner: me.owner() });
 }
 
@@ -19,7 +19,7 @@ pub(crate) struct TrashTreasure {
     owner: Player,
 }
 
-impl Decide for TrashTreasure {
+impl Decide<Mine> for TrashTreasure {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -35,7 +35,7 @@ impl Decide for TrashTreasure {
     }
 
     /// The cap is read before the trash step, from the card still in hand.
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, Mine>, a: Option<Slot>) {
         let Some(card) = a else { return };
         let cap = h.state().cost_of(card).plus(3);
         let mut p = h.plan();
@@ -50,7 +50,7 @@ pub(crate) struct GainTreasure {
     cap: Cost,
 }
 
-impl Decide for GainTreasure {
+impl Decide<Mine> for GainTreasure {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -65,7 +65,7 @@ impl Decide for GainTreasure {
         s.types_of(card, Whose::Nobody).has(Types::TREASURE) && s.cost_of(card).le(self.cap)
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Mine>, card: Slot) {
         h.plan().gain(self.owner, card, GainTo::Hand);
     }
 }

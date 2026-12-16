@@ -8,10 +8,10 @@ pub(crate) struct Bandit;
 
 impl Behavior for Bandit {
     const ID: CardId = id::BANDIT;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Bandit>, me: Me) {
     let gold = h.state().slot_of(id::GOLD);
     let mut p = h.plan();
     if let Some(gold) = gold {
@@ -23,9 +23,9 @@ fn play(h: Hook<'_>, me: Me) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hit;
 
-impl Victim for Hit {
+impl Victim<Bandit> for Hit {
     /// The discard is written after the ask, so it runs whether or not the ask had a choice.
-    fn hit(self, h: Hook<'_>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Bandit>, attacker: Me, victim: Player) {
         let mut p = h.plan();
         p.reveal_top(victim, 2);
         p.ask(TrashOne { victim });
@@ -38,7 +38,7 @@ pub(crate) struct TrashOne {
     victim: Player,
 }
 
-impl Decide for TrashOne {
+impl Decide<Bandit> for TrashOne {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -53,7 +53,7 @@ impl Decide for TrashOne {
         s.types_of(card, Whose::Player(self.victim)).has(Types::TREASURE) && s.id(card) != id::COPPER
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Bandit>, card: Slot) {
         h.plan().trash(self.victim, card, Loc::Aside(self.victim));
     }
 }

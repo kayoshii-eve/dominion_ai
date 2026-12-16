@@ -8,11 +8,11 @@ pub(crate) struct Pooka;
 
 impl Behavior for Pooka {
     const ID: CardId = id::POOKA;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
     const COMPANIONS: &'static [Companion] = &[Companion::Heirloom(id::CURSED_GOLD)];
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Pooka>, me: Me) {
     h.plan().ask(TrashTreasure { owner: me.owner() });
 }
 
@@ -21,7 +21,7 @@ pub(crate) struct TrashTreasure {
     owner: Player,
 }
 
-impl Decide for TrashTreasure {
+impl Decide<Pooka> for TrashTreasure {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -38,7 +38,7 @@ impl Decide for TrashTreasure {
         })
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, Pooka>, a: Option<Slot>) {
         let Some(card) = a else { return };
         let mut p = h.plan();
         p.trash(self.owner, card, Loc::Hand(self.owner));

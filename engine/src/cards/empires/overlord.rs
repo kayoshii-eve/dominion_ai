@@ -9,10 +9,13 @@ pub(crate) struct Overlord;
 
 impl Behavior for Overlord {
     const ID: CardId = id::OVERLORD;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for Overlord {}
+
+fn play(h: Hook<'_, Overlord>, me: Me) {
     h.plan().ask(Choose { me });
 }
 
@@ -21,7 +24,7 @@ pub(crate) struct Choose {
     me: Me,
 }
 
-impl Decide for Choose {
+impl Decide<Overlord> for Choose {
     type Answer = Slot;
 
     fn subject(&self) -> Player {
@@ -36,7 +39,7 @@ impl Decide for Choose {
         s.types_of(card, Whose::Nobody).has(Types::ACTION) && s.cost_of(card).le(Cost::coins(5))
     }
 
-    fn resume(self, h: Hook<'_>, card: Slot) {
+    fn resume(self, h: Hook<'_, Overlord>, card: Slot) {
         h.plan().become_card(self.me, card);
     }
 }

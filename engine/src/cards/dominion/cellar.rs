@@ -8,10 +8,10 @@ pub(crate) struct Cellar;
 
 impl Behavior for Cellar {
     const ID: CardId = id::CELLAR;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Cellar>, me: Me) {
     let mut p = h.plan();
     p.add_actions(1);
     p.pick(Discard { owner: me.owner() });
@@ -22,7 +22,7 @@ pub(crate) struct Discard {
     owner: Player,
 }
 
-impl Selects for Discard {
+impl Selects<Cellar> for Discard {
     fn subject(&self) -> Player {
         self.owner
     }
@@ -33,7 +33,7 @@ impl Selects for Discard {
     }
 
     /// The number to draw is the selection's size, known before the discard runs.
-    fn take(self, h: Hook<'_>, sel: Selection) -> Spent {
+    fn take(self, h: Hook<'_, Cellar>, sel: Selection) -> Spent {
         let n = sel.len();
         let mut p = h.plan();
         let spent = p.discard_selected(sel);

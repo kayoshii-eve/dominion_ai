@@ -4,10 +4,13 @@ pub(crate) struct ThroneRoom;
 
 impl Behavior for ThroneRoom {
     const ID: CardId = id::THRONE_ROOM;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for ThroneRoom {}
+
+fn play(h: Hook<'_, ThroneRoom>, me: Me) {
     h.plan().ask(Choose { me });
 }
 
@@ -17,7 +20,7 @@ pub(crate) struct Choose {
     me: Me,
 }
 
-impl Decide for Choose {
+impl Decide<ThroneRoom> for Choose {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -33,8 +36,8 @@ impl Decide for Choose {
     }
 
     /// Two plays in a row, the second after the first has resolved completely. The Throne Room
-    /// passes itself, so it stays in play as long as the played card does.
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    /// passes itself, so it leaves play no earlier than the played card.
+    fn resume(self, h: Hook<'_, ThroneRoom>, a: Option<Slot>) {
         let Some(card) = a else { return };
         let owner = self.me.owner();
         h.plan().play(owner, card, Loc::Hand(owner), Some(self.me), 2);

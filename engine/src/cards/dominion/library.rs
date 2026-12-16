@@ -12,10 +12,10 @@ pub(crate) struct Library;
 
 impl Behavior for Library {
     const ID: CardId = id::LIBRARY;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+fn play(h: Hook<'_, Library>, me: Me) {
     h.plan().then(Next { owner: me.owner() });
 }
 
@@ -25,15 +25,14 @@ pub(crate) struct Next {
     owner: Player,
 }
 
-impl Then for Next {
-    fn resume(self, h: Hook<'_>) {
+impl Then<Library> for Next {
+    fn resume(self, h: Hook<'_, Library>) {
         let full = h.hand_size(self.owner) >= 7;
         let mut p = h.plan();
         if full {
             p.discard_aside(self.owner);
         } else {
-            p.draw(self.owner, 1);
-            p.after(Drew { owner: self.owner });
+            p.draw(self.owner, 1).after(Drew { owner: self.owner });
         }
     }
 }
@@ -44,13 +43,15 @@ pub(crate) struct Drew {
     owner: Player,
 }
 
-impl After for Drew {
-    fn resume(self, h: Hook<'_>, did: Outcome) {
+impl After<Library> for Drew {
+    fn resume(self, h: Hook<'_, Library>, did: Outcome) {
         let owner = self.owner;
         let action = did.card.filter(|&c| h.state().types_of(c, Whose::Player(owner)).has(Types::ACTION));
         let mut p = h.plan();
         match (did.card, action) {
-            (None, _) => p.discard_aside(owner),
+            (None, _) => {
+                p.discard_aside(owner);
+            }
             (Some(_), Some(card)) => p.ask(Skip { owner, card }),
             (Some(_), None) => p.then(Next { owner }),
         }
@@ -64,7 +65,7 @@ pub(crate) struct Skip {
     card: Slot,
 }
 
-impl Decide for Skip {
+impl Decide<Library> for Skip {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -79,7 +80,7 @@ impl Decide for Skip {
         a.is_none_or(|c| c == self.card)
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, Library>, a: Option<Slot>) {
         let mut p = h.plan();
         if let Some(card) = a {
             p.set_aside(self.owner, card);

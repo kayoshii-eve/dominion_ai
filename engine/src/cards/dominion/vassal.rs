@@ -8,14 +8,16 @@ pub(crate) struct Vassal;
 
 impl Behavior for Vassal {
     const ID: CardId = id::VASSAL;
-    const PLAY: Option<PlayFn> = Some(play);
+    const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_>, me: Me) {
+/// Its hooks play a card.
+impl PlaysCards for Vassal {}
+
+fn play(h: Hook<'_, Vassal>, me: Me) {
     let mut p = h.plan();
     p.add_coins(2);
-    p.discard_from_deck(me.owner(), 0);
-    p.after(Flipped { owner: me.owner() });
+    p.discard_from_deck(me.owner(), 0).after(Flipped { owner: me.owner() });
 }
 
 /// Receives the discarded card; nothing when the deck and discard pile were both empty.
@@ -24,8 +26,8 @@ pub(crate) struct Flipped {
     owner: Player,
 }
 
-impl After for Flipped {
-    fn resume(self, h: Hook<'_>, did: Outcome) {
+impl After<Vassal> for Flipped {
+    fn resume(self, h: Hook<'_, Vassal>, did: Outcome) {
         let owner = self.owner;
         let action = did.card.filter(|&c| h.state().types_of(c, Whose::Player(owner)).has(Types::ACTION));
         if let Some(card) = action {
@@ -41,7 +43,7 @@ pub(crate) struct PlayIt {
     card: Slot,
 }
 
-impl Decide for PlayIt {
+impl Decide<Vassal> for PlayIt {
     type Answer = Option<Slot>;
 
     fn subject(&self) -> Player {
@@ -56,7 +58,7 @@ impl Decide for PlayIt {
         a.is_none_or(|c| c == self.card)
     }
 
-    fn resume(self, h: Hook<'_>, a: Option<Slot>) {
+    fn resume(self, h: Hook<'_, Vassal>, a: Option<Slot>) {
         if let Some(card) = a {
             h.plan().play(self.owner, card, Loc::Discard(self.owner), None, 1);
         }
