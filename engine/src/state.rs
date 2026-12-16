@@ -202,6 +202,27 @@ pub(crate) struct KindTable {
     pub(in crate::kernel) impls: [Impl; MAX_KINDS],
 }
 
+impl KindTable {
+    /// The kinds in slot order. `None` for no kind, more than `MAX_KINDS`, or a card without a
+    /// card file. Slots past `len` repeat the first kind, so equal kind lists give equal tables.
+    pub(in crate::kernel) fn new(ids: &[CardId]) -> Option<KindTable> {
+        let first = *ids.first()?;
+        if ids.len() > MAX_KINDS {
+            return None;
+        }
+        let mut t = KindTable { len: ids.len() as u8, ids: [first; MAX_KINDS], impls: [Impl::of(first)?; MAX_KINDS] };
+        for (i, &id) in ids.iter().enumerate() {
+            t.ids[i] = id;
+            t.impls[i] = Impl::of(id)?;
+        }
+        Some(t)
+    }
+
+    pub(in crate::kernel) fn id_of(&self, s: Slot) -> CardId {
+        self.ids[s.index()]
+    }
+}
+
 /// A set of in-play records, by index. `InPlay` has 64 records, so 64 bits hold any set. Kept as
 /// bytes, not a `u64`, so that it adds no alignment to `Played` and `PendingEffect`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -212,6 +233,14 @@ impl HostSet {
 
     pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
         HostSet(r.map_or(0u64, |r| 1 << r.ix()).to_le_bytes())
+    }
+
+    pub(in crate::kernel) fn bits(self) -> u64 {
+        u64::from_le_bytes(self.0)
+    }
+
+    pub(in crate::kernel) fn from_bits(bits: u64) -> HostSet {
+        HostSet(bits.to_le_bytes())
     }
 }
 

@@ -9,6 +9,8 @@
 //!   are named by `CardId` and their own small indices (`Boon`, `Hex`, `StateCard`), never by
 //!   `Slot`.
 
+use crate::state::MAX_KINDS;
+
 /// One named thing in `data/cards`. Its number is its line in `data/cards/ids.txt`.
 ///
 /// Only the engine makes one (the generated table, the decoding of a `Choice`): the field is
@@ -21,9 +23,12 @@ impl CardId {
         info(self).name
     }
 
-    /// Parses an English card name, the `id` field of `data/cards`.
+    /// Parses an English card name, the `id` field of `data/cards`. A retired number is not a
+    /// card any more, so its name does not parse.
     pub fn by_name(name: &str) -> Option<CardId> {
-        todo!("search INFO by name: {name}")
+        let i = INFO.iter().position(|info| info.name == name && info.class != Class::Retired)?;
+        // INFO has CARD_COUNT entries, and CARD_COUNT fits a u16 (the action space is 792).
+        u16::try_from(i).ok().map(CardId)
     }
 
     pub const fn index(self) -> u16 {
@@ -34,13 +39,30 @@ impl CardId {
 /// A kind's index in one game's kind table. Never part of the public API.
 ///
 /// Only the engine makes one (setup, the zone walks, the decoding of a `Choice`): the field is
-/// hidden from `cards/`, and there is no `Default`, so card code gets a `Slot` from a decision,
+/// private to this file, and there is no `Default`, so card code gets a `Slot` from a decision,
 /// a trigger, or `State::slot_of`, never by numbering kinds itself (B6).
+///
+/// Every `Slot` is below `MAX_KINDS`: `new` refuses the rest. So every array indexed by a slot
+/// has room for it, and no deck `Cell` can encode the unknown marker (`zones::Cell`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct Slot(pub(in crate::kernel) u8);
+pub(crate) struct Slot(u8);
 
 impl Slot {
     pub(in crate::kernel) const FIRST: Slot = Slot(0);
+
+    /// `None` at or above `MAX_KINDS`.
+    pub(in crate::kernel) const fn new(i: usize) -> Option<Slot> {
+        if i < MAX_KINDS {
+            Some(Slot(i as u8))
+        } else {
+            None
+        }
+    }
+
+    /// Every slot a game can have, ascending.
+    pub(in crate::kernel) fn all() -> impl Iterator<Item = Slot> {
+        (0..MAX_KINDS as u8).map(Slot)
+    }
 
     pub(crate) fn index(self) -> usize {
         self.0 as usize
@@ -79,7 +101,7 @@ pub struct Cost {
 
 impl Cost {
     pub fn le(self, other: Cost) -> bool {
-        todo!("coins <= coins && (!potion || other.potion) && debt <= debt: {other:?}")
+        self.coins <= other.coins && (!self.potion || other.potion) && self.debt <= other.debt
     }
 
     /// "Costs less than": up to and not equal. Assumption (Q-0008).
@@ -138,6 +160,8 @@ pub(crate) struct Info {
 }
 
 pub(crate) fn info(id: CardId) -> &'static Info {
+    // In range: a `CardId` comes from the generated `id` constants and tables, or from
+    // `Choice::from_index`, which checks `CARD_COUNT`; card code cannot build one.
     &INFO[id.0 as usize]
 }
 
@@ -151,6 +175,8 @@ pub(crate) struct Boon(pub(in crate::kernel) u8);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Hex(pub(in crate::kernel) u8);
 
+// In range: a `Boon` or `Hex` index names a bit of a 12-bit fate deck (`Chance::fate`), and card
+// code cannot build one.
 impl Boon {
     pub(crate) fn id(self) -> CardId {
         BOONS[self.0 as usize]

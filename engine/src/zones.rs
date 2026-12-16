@@ -12,8 +12,9 @@
 //!   lose-track rules; cards that no longer need one are settled into counts (F4).
 //!
 //! Conservation by construction: no function here changes one zone alone. Every change is a
-//! `Move` with a source and a destination, cards are created only at setup, and card code cannot
-//! reach these fields (they are hidden from `cards/`).
+//! `Move` with a source and a destination, or an entry into play (`Zones::enter_play`); cards are
+//! created only by `Zones::new`, and card code cannot reach these fields (they are hidden from
+//! `cards/`).
 //!
 //! Who learns what (B1). Each move is one verb of `Move`, and the verb fixes its visibility;
 //! card code never chooses it, and it never depends on an earlier move. Seen marks are lower
@@ -36,25 +37,27 @@
 //!   could tell apart two states that differ only in which card left.
 //! - A shuffle turns the discard pile into unknown deck positions and clears its seen marks and
 //!   its top.
-//! - After any card leaves the discard pile through a search of it (Harbinger, The Moon's Gift,
-//!   Bad Omens), the new top is drawn by `Chance` from what is left and becomes public, whichever
-//!   card moved: the pile's order need not be kept (Dominion2nd p.9), and a rule that redraws only
-//!   when the top moved would tell the other player whether it did (assumption, Q-0004).
+//! - After any card leaves the discard pile (a search of it: Harbinger, The Moon's Gift, Bad
+//!   Omens; or a play or trash from it), the new top is drawn by `Chance` from what is left and
+//!   becomes public, whichever card moved: the pile's order need not be kept (Dominion2nd p.9),
+//!   and a rule that redraws only when the top moved would tell the other player whether it did
+//!   (assumption, Q-0004).
 //! - A deck that is too short for a verb that takes cards from it (draw, look, reveal, discard,
-//!   trash, move to hand): first every position left in it is fixed (an unknown position gets its
-//!   kind from `pool` through `Chance`, seen by nobody), then the shuffled discard pile becomes
-//!   the unknown positions beneath them, then the verb runs (Dominion2nd p.8). Fixing first keeps
-//!   the old cards above the new ones although the pool is one multiset.
+//!   trash, move to hand): the step applies `Move::Shuffle` first, which fixes every position
+//!   left (an unknown position gets its kind from `pool` through `Chance`, seen by nobody), then
+//!   makes the discard pile the unknown positions beneath them; then the verb runs
+//!   (Dominion2nd p.8). Fixing first keeps the old cards above the new ones although the pool is
+//!   one multiset. No verb shuffles by itself, so the step can open the shuffle window (G1).
 //! - A move whose card has left its source does nothing and reports `moved: 0`. `Counts`
 //!   checks before it subtracts, so an underflow is not reachable.
 
-use crate::chance::Chance;
+use crate::chance::{Chance, DrawEvent};
 use crate::ids::{Player, Slot};
-use crate::state::{HostSet, Inline, MAX_KINDS};
-use crate::turn::Outcome;
+use crate::state::{HostSet, Inline, KindTable, MAX_KINDS};
+use crate::turn::{GainTo, Outcome};
 
-/// A multiset of kinds, indexed by `Slot`. A count fits a `u8`: no kind has more than 60
-/// copies in a two-player game.
+/// A multiset of kinds, indexed by `Slot`. A count fits a `u8`: `Zones::new` refuses more than
+/// 255 cards of one kind, and no kind has more than 60 copies in a two-player game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Counts([u8; MAX_KINDS]);
 
@@ -64,6 +67,7 @@ impl Default for Counts {
     }
 }
 
+// Every index here is a `Slot`, which is below `MAX_KINDS` (ids.rs), the array's length.
 impl Counts {
     pub(crate) fn get(&self, s: Slot) -> u8 {
         self.0[s.index()]
@@ -73,8 +77,16 @@ impl Counts {
         self.0.iter().map(|&n| n as u16).sum()
     }
 
+    /// Cannot pass 255: a zone holds at most the census of a kind, which `Zones::new` caps at
+    /// 255, and seen marks and picks never pass the count they mark.
     fn add(&mut self, s: Slot) {
         self.0[s.index()] += 1;
+    }
+
+    fn add_all(&mut self, other: &Counts) {
+        for (s, n) in other.iter() {
+            self.0[s.index()] += n;
+        }
     }
 
     /// For per-turn play counts (`Turn::played`): stops at 255, which only ever answers
@@ -94,11 +106,27 @@ impl Counts {
         }
     }
 
+    /// A seen card of this kind left in public: one mark fewer, stopping at zero.
+    fn forget(&mut self, s: Slot) {
+        self.0[s.index()] = self.0[s.index()].saturating_sub(1);
+    }
+
     /// The hidden-departure rule: every kind with a seen mark loses one.
     fn forget_one_of_each(&mut self) {
         for n in &mut self.0 {
             *n = n.saturating_sub(1);
         }
+    }
+
+    /// The kinds present, ascending by slot, with their counts.
+    pub(in crate::kernel) fn iter(&self) -> impl Iterator<Item = (Slot, u8)> + '_ {
+        Slot::all().zip(self.0.iter().copied()).filter(|&(_, n)| n > 0)
+    }
+
+    /// This multiset with `n` cards of kind `s`.
+    pub(in crate::kernel) fn with(mut self, s: Slot, n: u8) -> Counts {
+        self.0[s.index()] = n;
+        self
     }
 }
 
@@ -111,18 +139,27 @@ impl Seen {
     pub(crate) const BOTH: Seen = Seen(0b11);
 
     pub(crate) const fn only(p: Player) -> Seen {
-        Seen(1 << p.0)
+        Seen(1 << p.index())
     }
 
     pub(crate) fn by(self, p: Player) -> bool {
-        self.0 & (1 << p.0) != 0
+        self.0 & (1 << p.index()) != 0
+    }
+
+    fn and(self, other: Seen) -> Seen {
+        Seen(self.0 | other.0)
+    }
+
+    fn without(self, p: Player) -> Seen {
+        Seen(self.0 & !(1 << p.index()))
     }
 }
 
 /// One deck position: `UNKNOWN`, or a kind in the low 6 bits with who has seen it in the high 2
-/// bits. `UNKNOWN` is the bit pattern of slot 63 seen by both, and `MAX_KINDS` is 63, so no
-/// known position can take it. A known position may be seen by nobody: a kind fixed before a
-/// shuffle goes beneath it. No `Default`: an empty deck's cells are `UNKNOWN` past `len`.
+/// bits. `UNKNOWN` is the bit pattern of slot 63 seen by both. A `Slot` is below `MAX_KINDS`,
+/// which is 63, so no known position can take it, and every pattern whose low 6 bits are 63
+/// reads as unknown. A known position may be seen by nobody: a kind fixed before a shuffle goes
+/// beneath it. No `Default`: an empty deck's cells are `UNKNOWN` past `len`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Cell(u8);
 
@@ -130,26 +167,100 @@ impl Cell {
     pub(in crate::kernel) const UNKNOWN: Cell = Cell(0xFF);
 
     pub(in crate::kernel) fn known(card: Slot, seen: Seen) -> Cell {
-        Cell(card.0 | (seen.0 << 6))
+        Cell(card.index() as u8 | seen.0 << 6)
     }
 
     pub(in crate::kernel) fn card(self) -> Option<(Slot, Seen)> {
-        (self != Cell::UNKNOWN).then_some((Slot(self.0 & 0x3F), Seen(self.0 >> 6)))
+        Slot::new((self.0 & 0x3F) as usize).map(|s| (s, Seen(self.0 >> 6)))
+    }
+
+    fn without(self, p: Player) -> Cell {
+        match self.card() {
+            Some((card, seen)) => Cell::known(card, seen.without(p)),
+            None => self,
+        }
     }
 }
 const _: () = assert!(MAX_KINDS < 64, "slot 63 is the unknown marker of a deck Cell");
 
-/// Most cards one deck can hold. Setup refuses a game with more cards than this, since one
-/// player could end up holding them all in the deck (capacity table).
+/// Most cards one deck can hold. `Zones::new` refuses a game with more cards than this, and
+/// moves conserve cards, so no deck reaches it; a move that would pass it does nothing.
 pub(crate) const DECK_CAP: usize = 320;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Deck {
-    /// Positions, bottom first, top last.
+    /// Positions, bottom first, top last. `UNKNOWN` past `len`, so that two decks holding the
+    /// same positions compare equal.
     cells: [Cell; DECK_CAP],
     len: u16,
     /// The kinds of the `UNKNOWN` positions; their total equals the number of such positions.
     pool: Counts,
+}
+
+// Every index into `cells` here is below `len` (from `at`, `find_seen`, or a loop to `len`), or
+// is `len` itself in `push` and `remove`; `len` never passes `DECK_CAP` (`push` checks, and the
+// moves that grow a deck at once check `len + n` first).
+impl Deck {
+    const EMPTY: Deck = Deck { cells: [Cell::UNKNOWN; DECK_CAP], len: 0, pool: Counts([0; MAX_KINDS]) };
+
+    fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// The index in `cells` of the position `i` from the top (0 is the top).
+    fn at(&self, i: usize) -> Option<usize> {
+        self.len().checked_sub(i + 1)
+    }
+
+    fn cells(&self) -> &[Cell] {
+        &self.cells[..self.len()]
+    }
+
+    /// `false`, and no change, when the deck is full.
+    fn push(&mut self, c: Cell) -> bool {
+        let len = self.len();
+        let Some(top) = self.cells.get_mut(len) else { return false };
+        *top = c;
+        self.len += 1;
+        true
+    }
+
+    fn remove(&mut self, ix: usize) {
+        let len = self.len();
+        self.cells.copy_within(ix + 1..len, ix);
+        self.len -= 1;
+        self.cells[self.len()] = Cell::UNKNOWN;
+    }
+
+    /// The kind at `ix`, drawn from the pool by `Chance` when the position is unknown, now known
+    /// to `learners` as well as to whoever knew it before.
+    fn fix(&mut self, ix: usize, learners: Seen, pick: &mut Picker<'_>, owner: Player) -> Option<(Slot, Seen)> {
+        let (card, seen) = match self.cells[ix].card() {
+            Some((card, seen)) => (card, seen.and(learners)),
+            None => (pick.take(owner, &mut self.pool)?, learners),
+        };
+        self.cells[ix] = Cell::known(card, seen);
+        Some((card, seen))
+    }
+
+    /// Every card in the deck, known positions and pool.
+    fn contents(&self) -> Counts {
+        let mut c = self.pool;
+        for cell in self.cells() {
+            if let Some((card, _)) = cell.card() {
+                c.add(card);
+            }
+        }
+        c
+    }
+
+    /// The index of the nearest position to the top, from top position `from` down to `to`
+    /// (both counted from the top, `to` exclusive), that `p` has seen holding `card`.
+    fn find_seen(&self, p: Player, card: Slot, from: usize, to: usize) -> Option<usize> {
+        let hi = self.at(from)?;
+        let lo = self.len().saturating_sub(to);
+        (lo..=hi).rev().find(|&ix| matches!(self.cells[ix].card(), Some((c, s)) if c == card && s.by(p)))
+    }
 }
 
 /// One player's zones.
@@ -176,8 +287,32 @@ pub(crate) struct Own {
     possessed_trash: Counts,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
-    /// Cleared when the pick completes; `observe` clears it for the other player.
+    /// The bulk move that takes the selection (`DiscardMany`, `TrashMany`) clears it; `observe`
+    /// clears it for the other player.
     selected: Counts,
+}
+
+impl Own {
+    const EMPTY: Own = Own {
+        hand: Counts([0; MAX_KINDS]),
+        hand_seen: Counts([0; MAX_KINDS]),
+        deck: Deck::EMPTY,
+        discard: Counts([0; MAX_KINDS]),
+        discard_seen: Counts([0; MAX_KINDS]),
+        discard_top: None,
+        tavern: Counts([0; MAX_KINDS]),
+        aside: Counts([0; MAX_KINDS]),
+        possessed_trash: Counts([0; MAX_KINDS]),
+        selected: Counts([0; MAX_KINDS]),
+    };
+
+    /// `t` is now the public top of the discard pile, so the other player knows one is there.
+    fn show_top(&mut self, t: Slot) {
+        self.discard_top = Some(t);
+        if self.discard_seen.get(t) == 0 {
+            self.discard_seen.add(t);
+        }
+    }
 }
 
 /// A supply pile. M1 piles are all `Uniform`; the other orders let split piles, Knights,
@@ -205,6 +340,13 @@ pub(crate) struct Pile {
     tokens: [u8; 2],
 }
 
+/// The value of an unused entry of `Supply::piles`.
+impl Default for Pile {
+    fn default() -> Pile {
+        Pile { order: PileOrder::Uniform(Slot::FIRST), in_supply: false, tokens: [0; 2] }
+    }
+}
+
 /// A handle to a card in play. `gen` changes when the card leaves play, so an effect that
 /// looks for "this" after the card moved finds nothing (the lose-track rule). Made only here:
 /// card code cannot build one (B6).
@@ -220,11 +362,11 @@ impl PlayRef {
     }
 }
 
-/// In-play records. `HostSet` is a `u64`, so at most 64. Setup refuses a kingdom where more
-/// records could be pinned at once (capacity table, B4).
+/// In-play records. `HostSet` is a `u64`, so at most 64. When every record is pinned,
+/// `enter_play` refuses the card (capacity table, B4).
 pub(crate) const IN_PLAY_CAP: usize = 64;
 
-/// No `Default`: an unused record is `Played::EMPTY`.
+/// No `Default`: an unused record is `Played::EMPTY` with its own `gen`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Played {
     live: bool,
@@ -276,6 +418,13 @@ pub(crate) struct Aside {
     pub(in crate::kernel) seen: Seen,
 }
 
+/// The value of an unused entry of `Zones::kept_aside`.
+impl Default for Aside {
+    fn default() -> Aside {
+        Aside { card: Slot::FIRST, owner: None, seen: Seen::NOBODY }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
     own: [Own; Player::COUNT],
@@ -283,6 +432,7 @@ pub(crate) struct Zones {
     trash: Counts,
     play: InPlay,
     /// Bounded by the rules: one Mouse card, one Inheritance card per player (capacity table).
+    /// `Move::Inherit` does nothing when it is full.
     kept_aside: Inline<Aside, 4>,
 }
 
@@ -290,10 +440,11 @@ pub(crate) struct Zones {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Loc {
     Hand(Player),
-    /// The whole deck, for counts; the top for a move.
+    /// The whole deck, for counts; for a move, the top position, which must be known.
     Deck(Player),
     /// The top `n` positions of the deck, for a set pick among cards the owner has looked at
-    /// (The Sun's Gift). Fewer when the deck is shorter.
+    /// (The Sun's Gift): only known positions the owner has seen count. Fewer when the deck is
+    /// shorter.
     DeckTop(Player, u8),
     Discard(Player),
     /// Cards `p` has in play, with or without an identity record.
@@ -333,10 +484,11 @@ pub(crate) enum Vis {
 }
 
 /// The closed list of moves, each with its source, destination and visibility (B1). Every
-/// `Step` that moves a card is one of these; `Zones::apply` is the one function that performs
-/// them. "Deck top" means the top position; a known position keeps its seen mark when it moves.
-/// Every verb that takes cards from the deck follows the short-deck rule of the module
-/// documentation.
+/// `Step` that moves a card is one of these or an entry into play (`Zones::enter_play`);
+/// `Zones::apply` is the one function that performs them. "Deck top" means the top position; a
+/// known position keeps its seen mark when it moves. No verb shuffles by itself: the step that
+/// needs `n` cards from a deck holding fewer applies `Shuffle` first, which fixes every
+/// position left before putting the shuffled cards beneath them (module documentation).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Move {
     /// Deck top to hand. Owner.
@@ -356,10 +508,12 @@ pub(crate) enum Move {
     /// Every card in the discard pile becomes seen by both. Public.
     RevealDiscard,
     /// Supply to discard pile, hand or deck top. Public.
-    Gain(Slot, crate::turn::GainTo),
-    /// Any zone to the trash. Public.
+    Gain(Slot, GainTo),
+    /// Any zone to the trash. Public. In a possessed turn (`controller` is not `owner`), the
+    /// owner's cards go to `Loc::PossessedTrash` instead (Dominion-Alchemy-Rules p.5); so for
+    /// every verb that trashes.
     Trash(Slot, Loc),
-    /// Hand or another zone to the discard pile, one card. Public.
+    /// Hand or another zone to the owner's discard pile, one card. Public.
     Discard(Slot, Loc),
     /// Hand to deck top. Owner, always.
     Topdeck(Slot),
@@ -373,37 +527,48 @@ pub(crate) enum Move {
     DiscardToDeckShown(Slot),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
-    /// The `i`-th deck position to the discard pile or the trash. Public.
+    /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
-    /// A known position from `at` down moves up to `at`. Owner.
+    /// The nearest known position the owner has seen holding the kind, from top position `at`
+    /// down, moves up to `at`. Owner: the other player forgets which of the positions it passed
+    /// holds what.
     PlaceKnown(Slot, u8),
-    /// Several cards from one zone to the discard pile at once. TopOnly.
+    /// The owner's selected cards in one zone to the discard pile at once. TopOnly. Clears the
+    /// selection.
     DiscardMany(Loc),
-    /// Several cards from one zone to the trash at once. Public. The trash windows open after
-    /// all have moved, one per card (Dominion-Rules-DarkAges p.3, p.6).
+    /// The owner's selected cards in one zone to the trash at once. Public. Clears the
+    /// selection. The trash windows open after all have moved, one per card
+    /// (Dominion-Rules-DarkAges p.3, p.6).
     TrashMany(Loc),
-    /// The open set-aside group, or its cards of one type (a bit index), to the discard pile at
-    /// once. Public: the cards were face up; the top is drawn by `Chance` as for TopOnly.
-    DiscardAside(Option<u8>),
+    /// The cards of the open set-aside group whose slot bit is set (bit `i` is slot `i`), to the
+    /// discard pile at once. The step computes the bits: all, or the kinds with a type for this
+    /// player (`State::types_of`, Famine). Public: the cards were face up; the top is drawn by
+    /// `Chance` as for TopOnly.
+    DiscardAside(u64),
     /// The open set-aside group and every deck position become the deck's unknown positions.
     /// The group's cards were public; which position each took is hidden.
     ShuffleAsideIntoDeck,
     /// The whole deck to the discard pile. Hidden; the new top is drawn by `Chance`.
     DeckToDiscard,
-    /// Hand, discard pile, deck top, Tavern mat or the Supply into play. Public.
-    EnterPlay(Slot, Loc),
     /// Play to the Tavern mat, the discard pile, a pile, or the trash. Public.
     LeavePlay(PlayRef, Loc),
-    /// The discard pile becomes the unknown part of the deck, beneath its fixed positions.
+    /// The discard pile becomes the unknown part of the deck, beneath its other positions, which
+    /// are fixed first (seen by nobody). Hidden.
     Shuffle,
+    /// Clean-up: the hand and every card in play that does not stay, to the discard pile at
+    /// once. The payload is the hosts of pending effects; what stays is `Zones::staying` of it.
+    /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004).
+    Cleanup(HostSet),
+    /// Inheritance: a Supply card set aside for the game with the owner's Estate token. Public.
+    Inherit(Slot),
 }
 
 impl Move {
     pub(crate) fn vis(self) -> Vis {
         match self {
             Move::Draw | Move::Look(_) | Move::Topdeck(_) | Move::DiscardToDeck(_) | Move::PlaceKnown(..) => Vis::Owner,
-            Move::DiscardMany(_) => Vis::TopOnly,
+            Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
             Move::Reveal(_)
             | Move::RevealHand
@@ -421,87 +586,333 @@ impl Move {
             | Move::TrashFromDeck(_)
             | Move::TrashMany(_)
             | Move::DiscardAside(_)
-            | Move::EnterPlay(..)
-            | Move::LeavePlay(..) => Vis::Public,
+            | Move::LeavePlay(..)
+            | Move::Inherit(_) => Vis::Public,
         }
     }
 }
 
+/// Who learns the card a move carries: everybody, the owner and whoever controls the owner's
+/// turn, or nobody. A TopOnly move shows its top card to both and moves the rest as Owner.
+fn learners(vis: Vis, owner: Player, controller: Player) -> Seen {
+    match vis {
+        Vis::Public => Seen::BOTH,
+        Vis::Owner | Vis::TopOnly => Seen::only(owner).and(Seen::only(controller)),
+        Vis::Hidden => Seen::NOBODY,
+    }
+}
+
+/// Takes one card out of a multiset whose order nobody knows, as `Chance` decides. A pick that
+/// names a kind the set lacks (a source that kept a `DrawPick` from an earlier event) takes the
+/// lowest kind the set holds.
+struct Picker<'a> {
+    kinds: &'a KindTable,
+    chance: &'a mut dyn Chance,
+}
+
+impl Picker<'_> {
+    /// A kind of `set`, which stays in the set; `None` for an empty set, without asking.
+    fn peek(&mut self, player: Player, set: &Counts) -> Option<Slot> {
+        let (first, _) = set.iter().next()?;
+        let pick = self.chance.card(&DrawEvent { player, kinds: self.kinds, pool: set }).0;
+        Some(if set.get(pick) > 0 { pick } else { first })
+    }
+
+    fn take(&mut self, player: Player, set: &mut Counts) -> Option<Slot> {
+        let s = self.peek(player, set)?;
+        set.remove(s);
+        Some(s)
+    }
+}
+
+const NOTHING: Outcome = Outcome { moved: 0, card: None };
+
+fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
+    Outcome { moved: u8::try_from(moved).unwrap_or(u8::MAX), card }
+}
+
+/// Where a trashed card of `from_owner` goes: the trash, or in a possessed turn the possessed
+/// player's set-aside pile (Dominion-Alchemy-Rules p.5).
+fn trash_for(owner: Player, controller: Player, from_owner: Option<Player>) -> Loc {
+    if controller != owner && from_owner == Some(owner) {
+        Loc::PossessedTrash(owner)
+    } else {
+        Loc::Trash
+    }
+}
+
+// Indexing in both `impl Zones` blocks is by a `Player` (0 or 1: only `P0`, `P1` and `other`
+// make one), by a `Slot` (below `MAX_KINDS`, ids.rs), by a deck index below `len` (at most
+// `DECK_CAP`, see `impl Deck`), or by a record index below `IN_PLAY_CAP` (from `live`, `bits`, or a
+// search of the records). Each is within the array it indexes.
 impl Zones {
+    /// The zones at the start of a game: `supply` in the Supply, each player's `decks` as an
+    /// unknown deck. `None` when the game would hold more than `DECK_CAP` cards, or more than 255
+    /// of one kind: then no zone can overflow, because moves conserve cards. Piles and the cards
+    /// set aside for the game are setup's to add.
+    pub(in crate::kernel) fn new(supply: Counts, decks: [Counts; Player::COUNT]) -> Option<Zones> {
+        let mut per_kind = [0u16; MAX_KINDS];
+        for c in decks.iter().chain([&supply]) {
+            for (s, n) in c.iter() {
+                per_kind[s.index()] += n as u16;
+            }
+        }
+        if per_kind.iter().sum::<u16>() as usize > DECK_CAP || per_kind.iter().any(|&n| n > u8::MAX as u16) {
+            return None;
+        }
+        let mut z = Zones {
+            own: [Own::EMPTY; Player::COUNT],
+            supply: Supply { counts: supply, piles: Inline::default() },
+            trash: Counts::default(),
+            play: InPlay {
+                cards: [Played::EMPTY; IN_PLAY_CAP],
+                next_seq: 0,
+                settled: [Counts::default(); Player::COUNT],
+            },
+            kept_aside: Inline::default(),
+        };
+        for (own, deck) in z.own.iter_mut().zip(decks) {
+            own.deck.pool = deck;
+            own.deck.len = deck.total();
+        }
+        Some(z)
+    }
+
     /// Performs one move for `owner` and updates seen marks and the public discard top as the
-    /// module documentation says. `controller` also learns what `owner` learns (Possession).
-    pub(crate) fn apply(&mut self, owner: Player, controller: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
-        todo!("{owner:?} {controller:?} {m:?}")
+    /// module documentation says. `controller` is whoever makes `owner`'s decisions in this
+    /// turn: `owner`, except for the possessed player's moves in a possessed turn, where it is
+    /// the possessor, who learns what `owner` learns. `kinds` names the slots for `Chance`.
+    pub(crate) fn apply(
+        &mut self,
+        kinds: &KindTable,
+        owner: Player,
+        controller: Player,
+        m: Move,
+        chance: &mut dyn Chance,
+    ) -> Outcome {
+        let pick = &mut Picker { kinds, chance };
+        let l = learners(m.vis(), owner, controller);
+        let p = owner;
+        match m {
+            Move::Draw => self.from_deck(p, 0, Loc::Hand(p), l, pick),
+            Move::Look(n) => self.look(p, n, l, pick),
+            Move::Reveal(card) => {
+                let o = &mut self.own[p.index()];
+                if o.hand.get(card) == 0 {
+                    return NOTHING;
+                }
+                if o.hand_seen.get(card) < o.hand.get(card) {
+                    o.hand_seen.add(card);
+                }
+                outcome(1, Some(card))
+            }
+            Move::RevealHand => {
+                let o = &mut self.own[p.index()];
+                o.hand_seen = o.hand;
+                outcome(o.hand.total(), None)
+            }
+            Move::RevealTop => self.from_deck(p, 0, Loc::Aside(p), l, pick),
+            Move::RevealInPlace(n) => self.look(p, n, l, pick),
+            Move::TopToHand => self.from_deck(p, 0, Loc::Hand(p), l, pick),
+            Move::RevealDiscard => {
+                let o = &mut self.own[p.index()];
+                o.discard_seen = o.discard;
+                outcome(o.discard.total(), None)
+            }
+            Move::Gain(card, to) => {
+                let to = match to {
+                    GainTo::Discard => Loc::Discard(p),
+                    GainTo::Hand => Loc::Hand(p),
+                    GainTo::DeckTop => Loc::Deck(p),
+                };
+                self.mv(Loc::Supply, card, to, l, pick)
+            }
+            Move::Trash(card, from) => self.mv(from, card, trash_for(p, controller, from.owner()), l, pick),
+            Move::Discard(card, from) => self.mv(from, card, Loc::Discard(p), l, pick),
+            Move::Topdeck(card) | Move::RevealTopdeck(card) => self.mv(Loc::Hand(p), card, Loc::Deck(p), l, pick),
+            Move::DiscardToDeck(card) | Move::DiscardToDeckShown(card) => {
+                self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick)
+            }
+            Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
+            Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
+            Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
+            Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
+            Move::DiscardMany(from) => self.many(p, from, Loc::Discard(p), l, pick),
+            Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
+            Move::DiscardAside(mask) => self.discard_aside(p, mask, pick),
+            Move::ShuffleAsideIntoDeck => self.shuffle_aside_into_deck(p),
+            Move::DeckToDiscard => self.deck_to_discard(p, pick),
+            Move::LeavePlay(r, to) => {
+                let Some(ix) = self.live(r) else { return NOTHING };
+                if !self.has_room(to) {
+                    return NOTHING;
+                }
+                let rec = self.play.cards[ix];
+                self.release(ix);
+                let to = if to == Loc::Trash { trash_for(p, controller, Some(rec.owner)) } else { to };
+                self.put(to, rec.card, Seen::BOTH);
+                outcome(1, Some(rec.card))
+            }
+            Move::Shuffle => self.shuffle(p, pick),
+            Move::Cleanup(hosts) => self.cleanup(p, hosts, l, pick),
+            Move::Inherit(card) => {
+                if self.kept_aside.is_full() || !self.supply.counts.remove(card) {
+                    return NOTHING;
+                }
+                // Not full, checked above.
+                self.kept_aside.push(Aside { card, owner: Some(p), seen: Seen::BOTH });
+                outcome(1, Some(card))
+            }
+        }
     }
 
     /// Whether the deck is empty, so the draw step must shuffle first. A shuffle is a step a
     /// later card can react to (G1). For a verb that needs `n` cards from a deck holding fewer,
-    /// the step fixes every position left, then shuffles, then runs the verb on `n` cards
-    /// (module documentation, Dominion2nd p.8).
+    /// the step applies `Move::Shuffle`, which fixes every position left and puts the shuffled
+    /// cards beneath them, then runs the verb on `n` cards (module documentation,
+    /// Dominion2nd p.8).
     pub(crate) fn deck_empty(&self, owner: Player) -> bool {
         self.own[owner.index()].deck.len == 0
     }
 
+    /// The `i`-th card from the top of `owner`'s deck, when `owner` has seen it. A position
+    /// fixed by a shuffle and seen by nobody is not shown.
     pub(crate) fn known_top(&self, owner: Player, i: u8) -> Option<Slot> {
         let deck = &self.own[owner.index()].deck;
-        let at = (deck.len as usize).checked_sub(1 + i as usize)?;
-        deck.cells[at].card().map(|(card, _)| card)
+        let at = deck.at(i as usize)?;
+        deck.cells[at].card().filter(|&(_, seen)| seen.by(owner)).map(|(card, _)| card)
     }
 
-    /// Moves a card from a zone into play and returns its handle. When every record is in use,
-    /// first settles one that needs no identity (F4).
-    pub(crate) fn enter_play(&mut self, owner: Player, card: Slot, from: Loc) -> PlayRef {
-        todo!("{owner:?} {card:?} {from:?}")
+    /// Moves a card from a zone into play with an identity record and returns its handle; the
+    /// record is busy until `set_busy` clears it. When every record is in use, first settles one
+    /// that needs no identity (F4); `pending_hosts` are the hosts of pending effects, which keep
+    /// theirs. `None`, and no change, when the card is not at `from` or every record is pinned
+    /// (capacity table).
+    pub(crate) fn enter_play(
+        &mut self,
+        kinds: &KindTable,
+        owner: Player,
+        card: Slot,
+        from: Loc,
+        pending_hosts: HostSet,
+        chance: &mut dyn Chance,
+    ) -> Option<PlayRef> {
+        let (ix, settle) = match self.play.cards.iter().position(|c| !c.live) {
+            Some(ix) => (ix, false),
+            None => (self.settleable(pending_hosts)?, true),
+        };
+        self.take(from, card, Seen::BOTH, &mut Picker { kinds, chance })?;
+        if settle {
+            self.settle(ix);
+        }
+        let gen = self.play.cards[ix].gen;
+        self.play.cards[ix] =
+            Played { live: true, gen, seq: self.play.next_seq, owner, card, busy: true, ..Played::EMPTY };
+        self.play.next_seq = self.play.next_seq.wrapping_add(1);
+        Some(PlayRef { ix: ix as u8, gen })
+    }
+
+    /// A play of `r` is in progress or its after-play window is open (`true`), or neither.
+    pub(in crate::kernel) fn set_busy(&mut self, r: PlayRef, busy: bool) {
+        if let Some(ix) = self.live(r) {
+            self.play.cards[ix].busy = busy;
+        }
     }
 
     /// Overlord: the card takes another kind's identity until it leaves play.
     pub(crate) fn act_as(&mut self, r: PlayRef, card: Slot) {
-        todo!("{r:?} {card:?}")
+        if let Some(ix) = self.live(r) {
+            self.play.cards[ix].acts_as = Some(card);
+        }
     }
 
     /// `host` leaves play no earlier than `r` (G2).
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
-        todo!("{r:?} {host:?}")
+        if let (Some(ix), Some(h)) = (self.live(r), self.live(host)) {
+            let keeps = &mut self.play.cards[ix].keeps;
+            *keeps = HostSet::from_bits(keeps.bits() | 1 << h);
+        }
     }
 
     /// `None` when the card has left play since `r` was taken.
     pub(crate) fn find(&self, r: PlayRef) -> Option<&Played> {
-        todo!("{r:?}")
+        self.live(r).map(|ix| &self.play.cards[ix])
     }
 
     pub(crate) fn mark_unaffected(&mut self, r: PlayRef, p: Player) {
-        todo!("{r:?} {p:?}")
+        if let Some(ix) = self.live(r) {
+            self.play.cards[ix].unaffected |= 1 << p.index();
+        }
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
     /// it is kept by a card that stays. A fixed point over `keeps`, computed each Clean-up. A
     /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
-        todo!("{hosts:?}")
-    }
-
-    /// A record can be settled when it is not busy, keeps nothing, is kept by nothing, is not
-    /// a host of a pending effect, and acts as no other card.
-    fn settle_one(&mut self, pending_hosts: HostSet) -> bool {
-        todo!("{pending_hosts:?}")
+        let live = self.live_bits();
+        let mut stay = hosts.bits() & live;
+        loop {
+            let mut next = stay;
+            for ix in bits(stay) {
+                next |= self.play.cards[ix].keeps.bits() & live;
+            }
+            if next == stay {
+                return HostSet::from_bits(stay);
+            }
+            stay = next;
+        }
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
-        todo!("{at:?} {card:?}")
+        let n = match at {
+            Loc::Hand(p) => self.own[p.index()].hand.get(card) as u16,
+            Loc::Deck(p) => {
+                let deck = &self.own[p.index()].deck;
+                deck.pool.get(card) as u16
+                    + deck.cells().iter().filter(|c| matches!(c.card(), Some((k, _)) if k == card)).count() as u16
+            }
+            Loc::DeckTop(p, n) => self.deck_top(p, n).get(card) as u16,
+            Loc::Discard(p) => self.own[p.index()].discard.get(card) as u16,
+            Loc::InPlay(p) => self.in_play(p).get(card) as u16,
+            Loc::Tavern(p) => self.own[p.index()].tavern.get(card) as u16,
+            Loc::Aside(p) => self.own[p.index()].aside.get(card) as u16,
+            Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.get(card) as u16,
+            Loc::Supply => self.supply.counts.get(card) as u16,
+            Loc::Trash => self.trash.get(card) as u16,
+        };
+        u8::try_from(n).unwrap_or(u8::MAX)
     }
 
     pub(crate) fn size(&self, at: Loc) -> u16 {
-        todo!("{at:?}")
+        match at {
+            Loc::Hand(p) => self.own[p.index()].hand.total(),
+            Loc::Deck(p) => self.own[p.index()].deck.len,
+            Loc::DeckTop(p, n) => self.deck_top(p, n).total(),
+            Loc::Discard(p) => self.own[p.index()].discard.total(),
+            Loc::InPlay(p) => self.in_play(p).total(),
+            Loc::Tavern(p) => self.own[p.index()].tavern.total(),
+            Loc::Aside(p) => self.own[p.index()].aside.total(),
+            Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.total(),
+            Loc::Supply => self.supply.counts.total(),
+            Loc::Trash => self.trash.total(),
+        }
     }
 
     /// Kinds present in `at` and not yet selected, ascending by slot, from `floor`.
     pub(crate) fn kinds_in(&self, at: Loc, floor: Slot, f: &mut dyn FnMut(Slot)) {
-        todo!("{at:?} {floor:?}")
+        for card in Slot::all().filter(|&s| s >= floor) {
+            if self.unselected(at, card) > 0 {
+                f(card);
+            }
+        }
     }
 
-    /// Marks one card of `card` in `at` as selected by the set pick in progress.
+    /// Marks one card of `card` in `at` as selected by the set pick in progress. Nothing when
+    /// every such card is already selected, or `at` belongs to no player.
     pub(crate) fn select(&mut self, at: Loc, card: Slot) {
-        todo!("{at:?} {card:?}")
+        if let (Some(p), true) = (at.owner(), self.unselected(at, card) > 0) {
+            self.own[p.index()].selected.add(card);
+        }
     }
 
     pub(crate) fn selected(&self, p: Player) -> &Counts {
@@ -509,27 +920,1689 @@ impl Zones {
     }
 
     /// Sum over every zone, per kind. Constant over a game; the selfcheck compares it with the
-    /// setup totals after every step.
+    /// setup totals after every step. A kind past 255, which `Zones::new` rules out, reads 255.
     pub(crate) fn census(&self) -> Counts {
-        todo!()
+        let mut sum = [0u16; MAX_KINDS];
+        let mut add = |c: &Counts| {
+            for (s, n) in c.iter() {
+                sum[s.index()] += n as u16;
+            }
+        };
+        for (p, o) in [Player::P0, Player::P1].into_iter().zip(&self.own) {
+            for c in [&o.hand, &o.deck.contents(), &o.discard, &o.tavern, &o.aside, &o.possessed_trash] {
+                add(c);
+            }
+            add(&self.in_play(p));
+        }
+        add(&self.supply.counts);
+        add(&self.trash);
+        for a in self.kept_aside.as_slice() {
+            sum[a.card.index()] += 1;
+        }
+        let mut c = Counts::default();
+        for (n, total) in c.0.iter_mut().zip(sum) {
+            *n = u8::try_from(total).unwrap_or(u8::MAX);
+        }
+        c
+    }
+}
+
+/// The set bits of `b`, ascending.
+fn bits(b: u64) -> impl Iterator<Item = usize> {
+    (0..64).filter(move |&i| b >> i & 1 != 0)
+}
+
+impl Zones {
+    fn has_room(&self, to: Loc) -> bool {
+        match to {
+            Loc::Deck(p) | Loc::DeckTop(p, _) => self.own[p.index()].deck.len() < DECK_CAP,
+            _ => true,
+        }
+    }
+
+    /// Takes one `card` out of `from`. `l` learn which card left; the result is everybody who
+    /// knows it, including a player who had seen that deck position. `None`, and no change, when
+    /// the card is not there.
+    fn take(&mut self, from: Loc, card: Slot, l: Seen, pick: &mut Picker<'_>) -> Option<Seen> {
+        match from {
+            Loc::Hand(p) => {
+                let o = &mut self.own[p.index()];
+                if !o.hand.remove(card) {
+                    return None;
+                }
+                if l.by(p.other()) {
+                    o.hand_seen.forget(card);
+                } else {
+                    o.hand_seen.forget_one_of_each();
+                }
+                Some(l)
+            }
+            Loc::Deck(p) => {
+                let deck = &mut self.own[p.index()].deck;
+                let ix = deck.at(0)?;
+                let (_, seen) = deck.cells[ix].card().filter(|&(k, _)| k == card)?;
+                deck.remove(ix);
+                Some(seen.and(l))
+            }
+            Loc::DeckTop(p, n) => {
+                let deck = &mut self.own[p.index()].deck;
+                let ix = deck.find_seen(p, card, 0, n as usize)?;
+                let base = deck.len().saturating_sub(n as usize);
+                deck.remove(ix);
+                if !l.by(p.other()) {
+                    let len = deck.len();
+                    for c in &mut deck.cells[base..len] {
+                        *c = c.without(p.other());
+                    }
+                }
+                Some(l)
+            }
+            Loc::Discard(p) => {
+                let o = &mut self.own[p.index()];
+                if !o.discard.remove(card) {
+                    return None;
+                }
+                if l.by(p.other()) {
+                    o.discard_seen.forget(card);
+                } else {
+                    o.discard_seen.forget_one_of_each();
+                }
+                o.discard_top = None;
+                if let Some(t) = pick.peek(p, &o.discard) {
+                    o.show_top(t);
+                }
+                Some(l)
+            }
+            Loc::InPlay(p) => {
+                if !self.play.settled[p.index()].remove(card) {
+                    let ix = self.play.cards.iter().position(|c| c.live && c.owner == p && c.card == card)?;
+                    self.release(ix);
+                }
+                Some(Seen::BOTH)
+            }
+            Loc::Tavern(p) => self.own[p.index()].tavern.remove(card).then_some(Seen::BOTH),
+            Loc::Aside(p) => self.own[p.index()].aside.remove(card).then_some(Seen::BOTH),
+            Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.remove(card).then_some(Seen::BOTH),
+            Loc::Supply => self.supply.counts.remove(card).then_some(Seen::BOTH),
+            Loc::Trash => self.trash.remove(card).then_some(Seen::BOTH),
+        }
+    }
+
+    /// Puts `card` into `to`, known to `knows`. A deck must have room (`has_room`).
+    fn put(&mut self, to: Loc, card: Slot, knows: Seen) {
+        match to {
+            Loc::Hand(p) => {
+                let o = &mut self.own[p.index()];
+                o.hand.add(card);
+                if knows.by(p.other()) {
+                    o.hand_seen.add(card);
+                }
+            }
+            Loc::Deck(p) | Loc::DeckTop(p, _) => {
+                // Room was checked before the card left its source.
+                let _ = self.own[p.index()].deck.push(Cell::known(card, knows));
+            }
+            Loc::Discard(p) => {
+                let o = &mut self.own[p.index()];
+                o.discard.add(card);
+                // Only a card the other player sees arrive becomes the top; a several-at-once
+                // discard shows its own top afterwards.
+                if knows.by(p.other()) {
+                    o.discard_seen.add(card);
+                    o.discard_top = Some(card);
+                }
+            }
+            Loc::InPlay(p) => self.play.settled[p.index()].add(card),
+            Loc::Tavern(p) => self.own[p.index()].tavern.add(card),
+            Loc::Aside(p) => self.own[p.index()].aside.add(card),
+            Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.add(card),
+            Loc::Supply => self.supply.counts.add(card),
+            Loc::Trash => self.trash.add(card),
+        }
+    }
+
+    fn mv(&mut self, from: Loc, card: Slot, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        if !self.has_room(to) {
+            return NOTHING;
+        }
+        let Some(knows) = self.take(from, card, l, pick) else { return NOTHING };
+        self.put(to, card, knows);
+        outcome(1, Some(card))
+    }
+
+    /// The deck position `i` from the top, fixed if unknown, to `to`. Its position is public, so
+    /// whoever had seen it knows the card that left.
+    fn from_deck(&mut self, p: Player, i: usize, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        let deck = &mut self.own[p.index()].deck;
+        let Some(ix) = deck.at(i) else { return NOTHING };
+        let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NOTHING };
+        deck.remove(ix);
+        self.put(to, card, knows);
+        outcome(1, Some(card))
+    }
+
+    /// Fixes the top `n` positions for `l`. The outcome's card is the top one.
+    fn look(&mut self, p: Player, n: u8, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        let deck = &mut self.own[p.index()].deck;
+        let mut top = None;
+        let mut done = 0;
+        for i in 0..n as usize {
+            let Some(ix) = deck.at(i) else { break };
+            let Some((card, _)) = deck.fix(ix, l, pick, p) else { break };
+            top = top.or(Some(card));
+            done += 1;
+        }
+        outcome(done, top)
+    }
+
+    fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Outcome {
+        let deck = &mut self.own[p.index()].deck;
+        let Some(to) = deck.at(at) else { return NOTHING };
+        let Some(from) = deck.find_seen(p, card, at, deck.len()) else { return NOTHING };
+        if from < to {
+            deck.cells[from..=to].rotate_left(1);
+            if !l.by(p.other()) {
+                for c in &mut deck.cells[from..=to] {
+                    *c = c.without(p.other());
+                }
+            }
+        }
+        outcome(1, Some(card))
+    }
+
+    /// The owner's selected cards in `from` to `to` at once. A discard shows one of them on top,
+    /// drawn by `Chance`, and moves the rest for `l`; a trash shows them all (`l` is both).
+    fn many(&mut self, p: Player, from: Loc, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        let selected = core::mem::take(&mut self.own[p.index()].selected);
+        let mut rest = Counts::default();
+        for (card, n) in selected.iter() {
+            rest = rest.with(card, n.min(self.count(from, card)));
+        }
+        let top = if matches!(to, Loc::Discard(_)) { pick.peek(p, &rest) } else { None };
+        let (mut done, mut last) = (0u16, None);
+        if let Some(t) = top {
+            rest.remove(t);
+            if self.take_one(from, done, t, Seen::BOTH, to, pick) {
+                done += 1;
+            }
+        }
+        for (card, n) in rest.iter() {
+            for _ in 0..n {
+                if self.take_one(from, done, card, l, to, pick) {
+                    done += 1;
+                    last = Some(card);
+                }
+            }
+        }
+        if let Some(t) = top.filter(|_| done > 0) {
+            self.own[p.index()].show_top(t);
+            last = Some(t);
+        }
+        outcome(done, last)
+    }
+
+    /// One card of a bulk move, the `done`-th: a window of deck positions shrinks by the cards
+    /// already taken from it, so that its lowest position stays put.
+    fn take_one(&mut self, from: Loc, done: u16, card: Slot, l: Seen, to: Loc, pick: &mut Picker<'_>) -> bool {
+        let from = match from {
+            Loc::DeckTop(q, n) => Loc::DeckTop(q, n.saturating_sub(u8::try_from(done).unwrap_or(u8::MAX))),
+            other => other,
+        };
+        if !self.has_room(to) {
+            return false;
+        }
+        let Some(knows) = self.take(from, card, l, pick) else { return false };
+        self.put(to, card, knows);
+        true
+    }
+
+    fn discard_aside(&mut self, p: Player, mask: u64, pick: &mut Picker<'_>) -> Outcome {
+        let o = &mut self.own[p.index()];
+        let mut moving = Counts::default();
+        for (card, n) in o.aside.iter().filter(|&(s, _)| mask >> s.index() & 1 != 0) {
+            moving = moving.with(card, n);
+        }
+        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        for (card, n) in moving.iter() {
+            o.aside = o.aside.with(card, o.aside.get(card) - n);
+        }
+        o.discard.add_all(&moving);
+        o.discard_seen.add_all(&moving);
+        o.show_top(top);
+        outcome(moving.total(), Some(top))
+    }
+
+    fn shuffle_aside_into_deck(&mut self, p: Player) -> Outcome {
+        let o = &mut self.own[p.index()];
+        let n = o.aside.total() as usize;
+        let len = o.deck.len();
+        if n == 0 && o.deck.cells().iter().all(|c| c.card().is_none()) || len + n > DECK_CAP {
+            return NOTHING;
+        }
+        let mut pool = o.deck.contents();
+        pool.add_all(&o.aside);
+        o.aside = Counts::default();
+        o.deck = Deck { pool, len: (len + n) as u16, ..Deck::EMPTY };
+        outcome(n as u16, None)
+    }
+
+    fn deck_to_discard(&mut self, p: Player, pick: &mut Picker<'_>) -> Outcome {
+        let o = &mut self.own[p.index()];
+        let moving = o.deck.contents();
+        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        for cell in o.deck.cells() {
+            if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(p.other())) {
+                o.discard_seen.add(card);
+            }
+        }
+        o.deck = Deck::EMPTY;
+        o.discard.add_all(&moving);
+        o.show_top(top);
+        outcome(moving.total(), Some(top))
+    }
+
+    /// Fixes every position left (seen by nobody), then puts the discard pile beneath them as
+    /// unknown positions. The discard pile's seen marks and top go with it.
+    fn shuffle(&mut self, p: Player, pick: &mut Picker<'_>) -> Outcome {
+        let o = &mut self.own[p.index()];
+        let n = o.discard.total() as usize;
+        let len = o.deck.len();
+        if n == 0 || len + n > DECK_CAP {
+            return NOTHING;
+        }
+        for ix in 0..len {
+            if o.deck.fix(ix, Seen::NOBODY, pick, p).is_none() {
+                return NOTHING;
+            }
+        }
+        o.deck.cells.copy_within(0..len, n);
+        o.deck.cells[..n].fill(Cell::UNKNOWN);
+        o.deck.len = (len + n) as u16;
+        o.deck.pool = o.discard;
+        o.discard = Counts::default();
+        o.discard_seen = Counts::default();
+        o.discard_top = None;
+        outcome(n as u16, None)
+    }
+
+    fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+        let stay = self.staying(hosts).bits();
+        let leaving: u64 =
+            bits(self.live_bits() & !stay).filter(|&ix| self.play.cards[ix].owner == p).map(|ix| 1 << ix).sum();
+        let mut played = self.play.settled[p.index()];
+        for ix in bits(leaving) {
+            played.add(self.play.cards[ix].card);
+        }
+        let hand = self.own[p.index()].hand;
+        let mut moving = hand;
+        moving.add_all(&played);
+        let Some(top) = pick.peek(p, &moving) else { return NOTHING };
+        for ix in bits(leaving) {
+            self.release(ix);
+        }
+        self.play.settled[p.index()] = Counts::default();
+        let o = &mut self.own[p.index()];
+        o.hand = Counts::default();
+        o.hand_seen = Counts::default();
+        o.discard.add_all(&moving);
+        o.discard_seen.add_all(&played);
+        if l.by(p.other()) {
+            o.discard_seen.add_all(&hand);
+        }
+        o.show_top(top);
+        outcome(moving.total(), Some(top))
+    }
+
+    /// What `p` has in play by kind: settled counts and live records.
+    fn in_play(&self, p: Player) -> Counts {
+        let mut c = self.play.settled[p.index()];
+        for r in self.play.cards.iter().filter(|r| r.live && r.owner == p) {
+            c.add(r.card);
+        }
+        c
+    }
+
+    /// Known positions `p` has seen among the top `n`, by kind.
+    fn deck_top(&self, p: Player, n: u8) -> Counts {
+        let deck = &self.own[p.index()].deck;
+        let mut c = Counts::default();
+        for cell in &deck.cells()[deck.len().saturating_sub(n as usize)..] {
+            if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(p)) {
+                c.add(card);
+            }
+        }
+        c
+    }
+
+    fn unselected(&self, at: Loc, card: Slot) -> u8 {
+        let selected = at.owner().map_or(0, |p| self.own[p.index()].selected.get(card));
+        self.count(at, card).saturating_sub(selected)
+    }
+
+    fn live(&self, r: PlayRef) -> Option<usize> {
+        let ix = r.ix as usize;
+        self.play.cards.get(ix).filter(|c| c.live && c.gen == r.gen).map(|_| ix)
+    }
+
+    fn live_bits(&self) -> u64 {
+        self.play.cards.iter().enumerate().filter(|(_, c)| c.live).map(|(ix, _)| 1u64 << ix).sum()
+    }
+
+    /// The record leaves play: its handles go stale and nothing keeps it any more.
+    fn release(&mut self, ix: usize) {
+        let gen = self.play.cards[ix].gen.wrapping_add(1);
+        self.play.cards[ix] = Played { gen, ..Played::EMPTY };
+        for c in &mut self.play.cards {
+            c.keeps = HostSet::from_bits(c.keeps.bits() & !(1 << ix));
+        }
+    }
+
+    /// A record that can lose its identity: not busy, keeps nothing, is kept by nothing, is not
+    /// a host of a pending effect, and acts as no other card. The oldest slot first.
+    fn settleable(&self, pending_hosts: HostSet) -> Option<usize> {
+        let kept: u64 = self.play.cards.iter().filter(|c| c.live).fold(0, |k, c| k | c.keeps.bits());
+        let pinned = kept | pending_hosts.bits();
+        self.play.cards.iter().enumerate().position(|(ix, c)| {
+            c.live && !c.busy && c.keeps == HostSet::EMPTY && pinned >> ix & 1 == 0 && c.acts_as.is_none()
+        })
+    }
+
+    /// The record's card stays in play as a count, without identity.
+    fn settle(&mut self, ix: usize) {
+        let c = self.play.cards[ix];
+        if c.live {
+            self.play.settled[c.owner.index()].add(c.card);
+            self.release(ix);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chance::Rng;
+    use crate::ids::id;
+
+    const P0: Player = Player::P0;
+    const P1: Player = Player::P1;
+
+    fn s(i: usize) -> Slot {
+        Slot::new(i).expect("a test slot below MAX_KINDS")
+    }
+    const COPPER: usize = 0;
+    const SILVER: usize = 1;
+    const GOLD: usize = 2;
+    const ESTATE: usize = 3;
+    const KINDS: usize = 24;
+
+    /// 24 kinds with card files, in slot order.
+    fn kinds() -> KindTable {
+        KindTable::new(&[
+            id::COPPER,
+            id::SILVER,
+            id::GOLD,
+            id::ESTATE,
+            id::DUCHY,
+            id::PROVINCE,
+            id::CURSE,
+            id::POTION,
+            id::VILLAGE,
+            id::SMITHY,
+            id::FESTIVAL,
+            id::LABORATORY,
+            id::MARKET,
+            id::MILITIA,
+            id::MOAT,
+            id::THRONE_ROOM,
+            id::CELLAR,
+            id::CHAPEL,
+            id::LIBRARY,
+            id::BUREAUCRAT,
+            id::BANDIT,
+            id::MINE,
+            id::REMODEL,
+            id::ARTISAN,
+        ])
+        .expect("24 kinds with card files")
+    }
+
+    fn counts(of: &[(usize, u8)]) -> Counts {
+        of.iter().fold(Counts::default(), |c, &(k, n)| c.with(s(k), n))
+    }
+
+    /// A two-player game: each deck 7 Copper and 3 Estate, unknown; the Supply holds the rest,
+    /// 305 cards in all.
+    fn start() -> Zones {
+        let mut supply =
+            counts(&[(COPPER, 46), (SILVER, 20), (GOLD, 15), (ESTATE, 8), (4, 8), (5, 8), (6, 10), (7, 10)]);
+        for k in 8..KINDS {
+            supply = supply.with(s(k), 10);
+        }
+        let deck = counts(&[(COPPER, 7), (ESTATE, 3)]);
+        Zones::new(supply, [deck, deck]).expect("305 cards fit")
+    }
+
+    struct Fx {
+        z: Zones,
+        k: KindTable,
+        rng: Rng,
+    }
+
+    impl Fx {
+        fn new() -> Fx {
+            Fx { z: start(), k: kinds(), rng: Rng::new(1) }
+        }
+
+        fn apply(&mut self, owner: Player, m: Move) -> Outcome {
+            self.z.apply(&self.k, owner, owner, m, &mut self.rng)
+        }
+
+        fn possessed(&mut self, owner: Player, m: Move) -> Outcome {
+            self.z.apply(&self.k, owner, owner.other(), m, &mut self.rng)
+        }
+
+        fn o(&self, p: Player) -> &Own {
+            &self.z.own[p.index()]
+        }
+
+        fn om(&mut self, p: Player) -> &mut Own {
+            &mut self.z.own[p.index()]
+        }
+
+        /// Sets `p`'s deck to these positions, bottom first, and an unknown pool beneath them.
+        fn deck(&mut self, p: Player, pool: &[(usize, u8)], cells: &[(usize, Seen)]) {
+            let pool = counts(pool);
+            let mut d = Deck { pool, len: pool.total(), ..Deck::EMPTY };
+            for &(k, seen) in cells {
+                assert!(d.push(Cell::known(s(k), seen)));
+            }
+            self.om(p).deck = d;
+        }
+
+        fn cell(&self, p: Player, from_top: usize) -> Option<(Slot, Seen)> {
+            let d = &self.o(p).deck;
+            d.cells[d.at(from_top)?].card()
+        }
+    }
+
+    fn owner_only() -> Seen {
+        Seen::only(P0)
+    }
+
+    // --- Limits ---------------------------------------------------------------------------
 
     /// A2 (round 2): no known position equals `UNKNOWN`, for every slot a game can have and every
     /// set of players who saw it, and each decodes back to itself.
     #[test]
     fn deck_cell_never_reads_as_unknown() {
-        for slot in 0..MAX_KINDS as u8 {
+        for slot in Slot::all() {
             for seen in 0..4u8 {
-                let cell = Cell::known(Slot(slot), Seen(seen));
-                assert_ne!(cell, Cell::UNKNOWN, "slot {slot} seen {seen:#b}");
-                assert_eq!(cell.card(), Some((Slot(slot), Seen(seen))));
+                let cell = Cell::known(slot, Seen(seen));
+                assert_ne!(cell, Cell::UNKNOWN, "slot {slot:?} seen {seen:#b}");
+                assert_eq!(cell.card(), Some((slot, Seen(seen))));
             }
         }
         assert_eq!(Cell::UNKNOWN.card(), None);
+    }
+
+    /// A cell takes a `Slot`, and no `Slot` exists at or above the kind limit: the refusal is
+    /// at `Slot::new`, so slot 63, whose pattern seen by both is `UNKNOWN`, cannot be encoded.
+    #[test]
+    fn a_cell_cannot_be_built_for_a_slot_at_or_above_the_kind_limit() {
+        for i in 0..=usize::from(u8::MAX) + 1 {
+            assert_eq!(Slot::new(i).is_some(), i < MAX_KINDS, "slot {i}");
+        }
+        assert_eq!(Slot::all().count(), MAX_KINDS);
+        assert!(Slot::new(MAX_KINDS).is_none());
+    }
+
+    #[test]
+    fn zones_new_refuses_more_cards_than_a_deck_holds_or_255_of_one_kind() {
+        let deck = counts(&[(COPPER, 7), (ESTATE, 3)]);
+        assert!(Zones::new(counts(&[(SILVER, 151), (GOLD, 150)]), [deck, deck]).is_none(), "321 cards");
+        assert!(Zones::new(counts(&[(SILVER, 150), (GOLD, 150)]), [deck, deck]).is_some(), "320 cards");
+        assert!(Zones::new(counts(&[(COPPER, 249)]), [deck, deck]).is_none(), "256 Coppers");
+        assert!(Zones::new(counts(&[(COPPER, 241)]), [deck, deck]).is_some(), "255 Coppers");
+    }
+
+    /// The deck cap cannot be reached through moves (`Zones::new` and conservation); at the cap a
+    /// move into the deck does nothing.
+    #[test]
+    fn a_full_deck_refuses_every_move_into_it() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 200), (ESTATE, 120)], &[]);
+        assert_eq!(fx.z.size(Loc::Deck(P0)) as usize, DECK_CAP);
+        fx.om(P0).hand = counts(&[(SILVER, 1)]);
+        fx.om(P0).discard = counts(&[(GOLD, 1)]);
+        fx.om(P0).aside = counts(&[(ESTATE, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        let r = fx.z.enter_play(&fx.k, P0, s(SILVER), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let before = (fx.z, fx.rng);
+        for m in [
+            Move::Gain(s(SILVER), GainTo::DeckTop),
+            Move::Topdeck(s(SILVER)),
+            Move::RevealTopdeck(s(SILVER)),
+            Move::DiscardToDeck(s(GOLD)),
+            Move::DiscardToDeckShown(s(GOLD)),
+            Move::Shuffle,
+            Move::ShuffleAsideIntoDeck,
+            Move::LeavePlay(r, Loc::Deck(P0)),
+        ] {
+            assert_eq!(fx.apply(P0, m), NOTHING, "{m:?}");
+            assert_eq!((fx.z, fx.rng), before, "{m:?} changed nothing");
+        }
+    }
+
+    fn fill_play(fx: &mut Fx, busy: bool) -> Vec<PlayRef> {
+        let mut refs = Vec::new();
+        for i in 0..IN_PLAY_CAP {
+            let r =
+                fx.z.enter_play(&fx.k, P0, s(i % KINDS), Loc::Supply, HostSet::EMPTY, &mut fx.rng)
+                    .expect("free record");
+            fx.z.set_busy(r, busy);
+            refs.push(r);
+        }
+        refs
+    }
+
+    /// Capacity row of the in-play records: when all 64 are pinned (busy, or a pending host),
+    /// `enter_play` refuses and nothing changes; once one can be settled, it is.
+    #[test]
+    fn enter_play_settles_a_record_or_refuses_when_every_record_is_pinned() {
+        let mut fx = Fx::new();
+        let refs = fill_play(&mut fx, true);
+        let before = (fx.z, fx.rng);
+        assert_eq!(fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, HostSet::EMPTY, &mut fx.rng), None);
+        assert_eq!((fx.z, fx.rng), before, "all busy: nothing moved");
+
+        fx.z.set_busy(refs[5], false);
+        let hosts = HostSet::of(Some(refs[5]));
+        assert_eq!(
+            fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, hosts, &mut fx.rng),
+            None,
+            "a pending host is pinned"
+        );
+        fx.z.keep(refs[6], refs[5]);
+        fx.z.set_busy(refs[6], false);
+        assert_eq!(
+            fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, HostSet::EMPTY, &mut fx.rng),
+            None,
+            "kept or keeping"
+        );
+
+        let census = fx.z.census();
+        fx.z.set_busy(refs[9], false);
+        let r = fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, hosts, &mut fx.rng).expect("record 9 settles");
+        assert_eq!(r.ix(), 9);
+        assert!(fx.z.find(refs[9]).is_none(), "the settled record's handle is stale");
+        assert_eq!(fx.z.play.settled[0], counts(&[(9, 1)]));
+        assert_eq!(fx.z.size(Loc::InPlay(P0)), 65);
+        assert_eq!(fx.z.count(Loc::InPlay(P0), s(GOLD)), 4, "records 2, 26, 50 and the new one");
+        assert_eq!(fx.z.census(), census);
+    }
+
+    /// Capacity row of the records set aside for the game: 4, then `Inherit` does nothing.
+    #[test]
+    fn inherit_refuses_when_the_kept_aside_records_are_full() {
+        let mut fx = Fx::new();
+        for _ in 0..4 {
+            assert_eq!(fx.apply(P0, Move::Inherit(s(8))).moved, 1);
+        }
+        let before = fx.z;
+        assert_eq!(fx.apply(P1, Move::Inherit(s(8))), NOTHING);
+        assert_eq!(fx.z, before);
+    }
+
+    /// `PlayRef::gen` wraps after 256 uses of one record: no panic, and a fresh handle works.
+    #[test]
+    fn a_record_used_more_than_256_times_wraps_its_generation() {
+        let mut fx = Fx::new();
+        for _ in 0..300 {
+            let r = fx.z.enter_play(&fx.k, P0, s(SILVER), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("record 0");
+            assert_eq!(r.ix(), 0);
+            assert_eq!(fx.apply(P0, Move::LeavePlay(r, Loc::Supply)).moved, 1);
+            assert!(fx.z.find(r).is_none());
+        }
+    }
+
+    #[test]
+    fn outcome_counts_stop_at_255() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 200), (SILVER, 100)]);
+        assert_eq!(fx.apply(P0, Move::RevealDiscard).moved, 255);
+    }
+
+    // --- The verb table (design document, 移動の動詞と見た印): one test per row, named by the
+    // row's first column. Each checks source, destination, who learns the card, and the seen
+    // marks of both zones afterwards.
+
+    /// Row `draw`: deck top to hand, seen by the owner. The other player learns the card only
+    /// when they had seen that position, or control the turn.
+    #[test]
+    fn row_draw() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 2)], &[(GOLD, Seen::BOTH), (SILVER, owner_only())]);
+        let o = fx.apply(P0, Move::Draw);
+        assert_eq!(o, outcome(1, Some(s(SILVER))));
+        assert_eq!(fx.o(P0).hand, counts(&[(SILVER, 1)]));
+        assert_eq!(fx.o(P0).hand_seen, Counts::default(), "P1 never saw the Silver");
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 3);
+        fx.apply(P0, Move::Draw);
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(GOLD, 1)]), "P1 had seen the Gold on top");
+        let o = fx.apply(P0, Move::Draw);
+        assert_eq!(o.card, Some(s(COPPER)), "an unknown position is drawn from the pool");
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(GOLD, 1)]));
+        fx.possessed(P0, Move::Draw);
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(GOLD, 1), (COPPER, 1)]), "the possessor sees the draw");
+    }
+
+    /// Row `look_top`: the top positions are fixed and known to the owner; nothing moves.
+    #[test]
+    fn row_look_top() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 3)], &[(GOLD, Seen::BOTH)]);
+        assert_eq!(fx.apply(P0, Move::Look(2)), outcome(2, Some(s(GOLD))));
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)));
+        assert_eq!(fx.cell(P0, 1), Some((s(COPPER), owner_only())));
+        assert_eq!(fx.cell(P0, 2), None, "the third position is still unknown");
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 4);
+        assert_eq!(fx.o(P0).deck.pool, counts(&[(COPPER, 2)]));
+        assert_eq!(fx.z.known_top(P0, 1), Some(s(COPPER)));
+        fx.possessed(P0, Move::Look(3));
+        assert_eq!(fx.cell(P0, 2), Some((s(COPPER), Seen::BOTH)), "the possessor looks too");
+    }
+
+    /// Row `reveal`, `reveal_hand`: the card stays in hand and both know it.
+    #[test]
+    fn row_reveal_and_reveal_hand() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 1)]);
+        assert_eq!(fx.apply(P0, Move::Reveal(s(COPPER))), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
+        fx.apply(P0, Move::Reveal(s(COPPER)));
+        fx.apply(P0, Move::Reveal(s(COPPER)));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 2)]), "no more marks than cards");
+        assert_eq!(fx.apply(P0, Move::RevealHand).moved, 3);
+        assert_eq!(fx.o(P0).hand_seen, fx.o(P0).hand);
+        assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 2), (ESTATE, 1)]));
+    }
+
+    /// Row `reveal_top`: deck top to the open face-up group, public.
+    #[test]
+    fn row_reveal_top() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(ESTATE, 1)], &[(SILVER, owner_only())]);
+        assert_eq!(fx.apply(P0, Move::RevealTop), outcome(1, Some(s(SILVER))));
+        assert_eq!(fx.o(P0).aside, counts(&[(SILVER, 1)]));
+        assert_eq!(fx.apply(P0, Move::RevealTop).card, Some(s(ESTATE)));
+        assert_eq!(fx.o(P0).aside, counts(&[(SILVER, 1), (ESTATE, 1)]));
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 0);
+    }
+
+    /// Row `reveal_in_place`: the top positions become known to both and stay.
+    #[test]
+    fn row_reveal_in_place() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 2)], &[(GOLD, owner_only())]);
+        assert_eq!(fx.apply(P0, Move::RevealInPlace(2)), outcome(2, Some(s(GOLD))));
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)));
+        assert_eq!(fx.cell(P0, 1), Some((s(COPPER), Seen::BOTH)));
+        assert_eq!(fx.cell(P0, 2), None);
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 3);
+    }
+
+    /// Row `top_to_hand`: deck top to hand, shown, so the hand mark goes up.
+    #[test]
+    fn row_top_to_hand() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 1)], &[]);
+        assert_eq!(fx.apply(P0, Move::TopToHand), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1)]));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
+    }
+
+    /// Row `reveal_discard`: every card in the discard pile becomes seen by both.
+    #[test]
+    fn row_reveal_discard() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 3), (GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        assert_eq!(fx.apply(P0, Move::RevealDiscard).moved, 4);
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 3), (GOLD, 1)]));
+        assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 3), (GOLD, 1)]));
+    }
+
+    /// Row `gain`: Supply to discard pile (the new public top), hand, or deck top; public.
+    #[test]
+    fn row_gain() {
+        let mut fx = Fx::new();
+        assert_eq!(fx.apply(P0, Move::Gain(s(GOLD), GainTo::Discard)), outcome(1, Some(s(GOLD))));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(GOLD, 1)]));
+        assert_eq!(fx.o(P0).discard_top, Some(s(GOLD)));
+        fx.apply(P0, Move::Gain(s(SILVER), GainTo::Hand));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(SILVER, 1)]));
+        fx.apply(P0, Move::Gain(s(SILVER), GainTo::DeckTop));
+        assert_eq!(fx.cell(P0, 0), Some((s(SILVER), Seen::BOTH)));
+        assert_eq!(fx.z.count(Loc::Supply, s(SILVER)), 18);
+        assert_eq!(fx.z.count(Loc::Supply, s(GOLD)), 14);
+    }
+
+    /// Row `trash`, `trash_selected`, `trash_from_deck`: any zone to the trash, public. In a
+    /// possessed turn the owner's cards are set aside instead.
+    #[test]
+    fn row_trash_trash_selected_trash_from_deck() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 2)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        assert_eq!(fx.apply(P0, Move::Trash(s(COPPER), Loc::Hand(P0))), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(ESTATE, 1)]), "a public departure drops only its own kind");
+        assert_eq!(fx.z.count(Loc::Trash, s(COPPER)), 1);
+
+        fx.z.select(Loc::Hand(P0), s(COPPER));
+        fx.z.select(Loc::Hand(P0), s(ESTATE));
+        fx.z.select(Loc::Hand(P0), s(ESTATE));
+        fx.z.select(Loc::Hand(P0), s(ESTATE));
+        assert_eq!(fx.z.selected(P0), &counts(&[(COPPER, 1), (ESTATE, 2)]), "no more marks than cards");
+        assert_eq!(fx.apply(P0, Move::TrashMany(Loc::Hand(P0))).moved, 3);
+        assert_eq!(fx.z.count(Loc::Trash, s(ESTATE)), 2);
+        assert_eq!(fx.o(P0).hand, Counts::default());
+        assert_eq!(fx.o(P0).hand_seen, Counts::default());
+        assert_eq!(fx.o(P0).selected, Counts::default(), "the bulk move takes the selection");
+
+        fx.deck(P0, &[(COPPER, 1)], &[(GOLD, owner_only()), (SILVER, Seen::BOTH)]);
+        assert_eq!(fx.apply(P0, Move::TrashFromDeck(1)), outcome(1, Some(s(GOLD))));
+        assert_eq!(fx.cell(P0, 0), Some((s(SILVER), Seen::BOTH)), "the position above keeps its place");
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 2);
+        assert_eq!(fx.z.count(Loc::Trash, s(GOLD)), 1);
+
+        fx.possessed(P0, Move::TrashFromDeck(0));
+        assert_eq!(fx.o(P0).possessed_trash, counts(&[(SILVER, 1)]), "set aside in a possessed turn");
+        assert_eq!(fx.z.count(Loc::Trash, s(SILVER)), 0);
+    }
+
+    /// Row `discard`, `discard_from_deck`: one card to the discard pile, public; it is the top.
+    #[test]
+    fn row_discard_discard_from_deck() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        assert_eq!(fx.apply(P0, Move::Discard(s(ESTATE), Loc::Hand(P0))), outcome(1, Some(s(ESTATE))));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(ESTATE, 1)]));
+        assert_eq!(fx.o(P0).discard_top, Some(s(ESTATE)));
+        fx.deck(P0, &[(GOLD, 1)], &[]);
+        assert_eq!(fx.apply(P0, Move::DiscardFromDeck(0)), outcome(1, Some(s(GOLD))));
+        assert_eq!(fx.o(P0).discard, counts(&[(ESTATE, 1), (GOLD, 1)]));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(ESTATE, 1), (GOLD, 1)]));
+        assert_eq!(fx.o(P0).discard_top, Some(s(GOLD)));
+    }
+
+    /// Row `discard_selected`: the number is public; one of the cards, drawn by `Chance`, is the
+    /// public top; the rest move as the owner's.
+    #[test]
+    fn row_discard_selected() {
+        for seed in 0..20 {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
+            fx.om(P0).hand = counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 2)]);
+            fx.om(P0).hand_seen = counts(&[(COPPER, 2), (ESTATE, 1)]);
+            for k in [COPPER, SILVER, ESTATE] {
+                fx.z.select(Loc::Hand(P0), s(k));
+            }
+            let o = fx.apply(P0, Move::DiscardMany(Loc::Hand(P0)));
+            let top = o.card.expect("a top");
+            assert_eq!(o.moved, 3);
+            assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1), (ESTATE, 1)]));
+            assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 1), (SILVER, 1), (ESTATE, 1)]));
+            assert_eq!(fx.o(P0).discard_top, Some(top));
+            assert_eq!(fx.o(P0).discard_seen, counts(&[(top.index(), 1)]), "only the top is known");
+            // The top left in public, the other two hidden: its kind drops by 1 + 2, others by 2.
+            let mut expect = counts(&[(COPPER, 2), (ESTATE, 1)]);
+            expect.forget(top);
+            expect.forget_one_of_each();
+            expect.forget_one_of_each();
+            assert_eq!(fx.o(P0).hand_seen, expect);
+            assert_eq!(fx.o(P0).selected, Counts::default());
+        }
+    }
+
+    /// Row `discard_aside`, `discard_aside_of`: the open group, or its cards of the kinds the step
+    /// names, to the discard pile at once; public; the top drawn from them.
+    #[test]
+    fn row_discard_aside_discard_aside_of() {
+        let mut fx = Fx::new();
+        fx.om(P0).aside = counts(&[(8, 2), (COPPER, 1)]);
+        let o = fx.apply(P0, Move::DiscardAside(1 << 8));
+        assert_eq!(o, outcome(2, Some(s(8))));
+        assert_eq!(fx.o(P0).aside, counts(&[(COPPER, 1)]));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(8, 2)]));
+        assert_eq!(fx.o(P0).discard_top, Some(s(8)));
+        assert_eq!(fx.apply(P0, Move::DiscardAside(u64::MAX)).moved, 1);
+        assert_eq!(fx.o(P0).discard, counts(&[(8, 2), (COPPER, 1)]));
+        assert_eq!(fx.o(P0).aside, Counts::default());
+    }
+
+    /// Row `shuffle_aside_into_deck`: the group and every deck position become unknown positions.
+    #[test]
+    fn row_shuffle_aside_into_deck() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 2)], &[(GOLD, Seen::BOTH)]);
+        fx.om(P0).aside = counts(&[(SILVER, 2)]);
+        assert_eq!(fx.apply(P0, Move::ShuffleAsideIntoDeck).moved, 2);
+        let d = fx.o(P0).deck;
+        assert_eq!(d.len(), 5);
+        assert!(d.cells().iter().all(|c| c.card().is_none()), "every position unknown");
+        assert_eq!(d.pool, counts(&[(COPPER, 2), (SILVER, 2), (GOLD, 1)]));
+        assert_eq!(fx.o(P0).aside, Counts::default());
+    }
+
+    /// Row `deck_to_discard`: hidden. Only positions the other player had seen are known to have
+    /// gone; the top of the pile is drawn from the cards moved.
+    #[test]
+    fn row_deck_to_discard() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 2)], &[(ESTATE, owner_only()), (GOLD, Seen::BOTH)]);
+        let o = fx.apply(P0, Move::DeckToDiscard);
+        assert_eq!(o.moved, 4);
+        let top = o.card.expect("a top");
+        assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (ESTATE, 1), (GOLD, 1)]));
+        let mut expect = counts(&[(GOLD, 1)]);
+        if top != s(GOLD) {
+            expect.add(top);
+        }
+        assert_eq!(fx.o(P0).discard_seen, expect);
+        assert_eq!(fx.o(P0).deck, Deck::EMPTY);
+    }
+
+    /// Row `topdeck`: hand to deck top, seen by the owner only, always.
+    #[test]
+    fn row_topdeck() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (GOLD, 1)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 2), (GOLD, 1)]);
+        assert_eq!(fx.apply(P0, Move::Topdeck(s(GOLD))), outcome(1, Some(s(GOLD))));
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), owner_only())));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]), "every kind it could have been drops");
+        fx.possessed(P0, Move::Topdeck(s(COPPER)));
+        assert_eq!(fx.cell(P0, 0), Some((s(COPPER), Seen::BOTH)), "the possessor sees it");
+    }
+
+    /// Row `reveal_topdeck`: hand to deck top, shown on the way.
+    #[test]
+    fn row_reveal_topdeck() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 1)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 1), (ESTATE, 1)]);
+        fx.apply(P0, Move::RevealTopdeck(s(ESTATE)));
+        assert_eq!(fx.cell(P0, 0), Some((s(ESTATE), Seen::BOTH)));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
+        assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 2)]));
+    }
+
+    /// Row `discard_to_deck`: discard pile to deck top, seen by the owner; the new top of the
+    /// pile is drawn from what is left, whichever card moved.
+    #[test]
+    fn row_discard_to_deck() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 3), (GOLD, 1)]);
+        fx.om(P0).discard_seen = counts(&[(COPPER, 2), (GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        assert_eq!(fx.apply(P0, Move::DiscardToDeck(s(COPPER))), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.cell(P0, 0), Some((s(COPPER), owner_only())));
+        assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (GOLD, 1)]));
+        let top = fx.o(P0).discard_top.expect("a new top");
+        assert!(fx.o(P0).discard.get(top) > 0);
+        let mut expect = counts(&[(COPPER, 1)]);
+        if expect.get(top) == 0 {
+            expect.add(top);
+        }
+        assert_eq!(fx.o(P0).discard_seen, expect, "hidden departure, then the new top");
+    }
+
+    /// Row `discard_to_deck_shown`: a named card from the discard pile to deck top, public.
+    #[test]
+    fn row_discard_to_deck_shown() {
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 2)]);
+        fx.om(P0).discard_seen = counts(&[(COPPER, 2)]);
+        fx.om(P0).discard_top = Some(s(COPPER));
+        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER)));
+        assert_eq!(fx.cell(P0, 0), Some((s(COPPER), Seen::BOTH)));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 1)]));
+        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER)));
+        assert_eq!(fx.o(P0).discard_top, None, "an empty pile has no top");
+        assert_eq!(fx.o(P0).discard_seen, Counts::default());
+    }
+
+    /// Row `set_aside`: hand to the open face-up group, public.
+    #[test]
+    fn row_set_aside() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(8, 1), (COPPER, 1)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 1)]);
+        assert_eq!(fx.apply(P0, Move::SetAside(s(8))), outcome(1, Some(s(8))));
+        assert_eq!(fx.o(P0).aside, counts(&[(8, 1)]));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]), "a public departure keeps other marks");
+    }
+
+    /// Row `place_known`: a known card moves up to a position; the other player forgets which
+    /// of the passed positions holds what.
+    #[test]
+    fn row_place_known() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 1)], &[(ESTATE, Seen::BOTH), (GOLD, Seen::BOTH), (SILVER, owner_only())]);
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)), outcome(1, Some(s(ESTATE))));
+        assert_eq!(fx.cell(P0, 0), Some((s(ESTATE), owner_only())));
+        assert_eq!(fx.cell(P0, 1), Some((s(SILVER), owner_only())));
+        assert_eq!(fx.cell(P0, 2), Some((s(GOLD), owner_only())));
+        assert_eq!(fx.cell(P0, 3), None, "the unknown position below is untouched");
+        let before = fx.z;
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)).moved, 1, "already there");
+        assert_eq!(fx.z, before);
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 1)), NOTHING, "not at or below position 1");
+    }
+
+    /// Row `使う、呼ぶ、酒場へ` (play, call, to the Tavern): into and out of play, public, with an
+    /// identity record whose handle goes stale when the card leaves.
+    #[test]
+    fn row_play_call_to_tavern() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(8, 1), (COPPER, 1)]);
+        fx.om(P0).hand_seen = counts(&[(COPPER, 1)]);
+        let r = fx.z.enter_play(&fx.k, P0, s(8), Loc::Hand(P0), HostSet::EMPTY, &mut fx.rng).expect("played");
+        assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1)]));
+        assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]), "a public departure");
+        assert_eq!(fx.z.find(r).map(|c| (c.card, c.owner, c.busy)), Some((s(8), P0, true)));
+        assert_eq!(fx.apply(P0, Move::LeavePlay(r, Loc::Tavern(P0))), outcome(1, Some(s(8))));
+        assert!(fx.z.find(r).is_none());
+        assert_eq!(fx.apply(P0, Move::LeavePlay(r, Loc::Trash)), NOTHING, "a stale handle moves nothing");
+        assert_eq!(fx.o(P0).tavern, counts(&[(8, 1)]));
+        let called = fx.z.enter_play(&fx.k, P0, s(8), Loc::Tavern(P0), HostSet::EMPTY, &mut fx.rng).expect("called");
+        assert_ne!(called, r);
+        fx.apply(P0, Move::LeavePlay(called, Loc::Discard(P0)));
+        assert_eq!((fx.o(P0).discard_seen, fx.o(P0).discard_top), (counts(&[(8, 1)]), Some(s(8))));
+        let back =
+            fx.z.enter_play(&fx.k, P0, s(8), Loc::Discard(P0), HostSet::EMPTY, &mut fx.rng).expect("from the pile");
+        assert_eq!((fx.o(P0).discard_seen, fx.o(P0).discard_top), (Counts::default(), None));
+        fx.possessed(P0, Move::LeavePlay(back, Loc::Trash));
+        assert_eq!(fx.o(P0).possessed_trash, counts(&[(8, 1)]));
+    }
+
+    /// Row `シャッフル` (shuffle): the positions left are fixed first, seen by nobody, and the
+    /// discard pile becomes unknown positions beneath them; its marks and top go.
+    #[test]
+    fn row_shuffle() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(GOLD, 2)], &[(SILVER, owner_only())]);
+        fx.om(P0).discard = counts(&[(COPPER, 4)]);
+        fx.om(P0).discard_seen = counts(&[(COPPER, 2)]);
+        fx.om(P0).discard_top = Some(s(COPPER));
+        assert_eq!(fx.apply(P0, Move::Shuffle), outcome(4, None));
+        assert_eq!(fx.cell(P0, 0), Some((s(SILVER), owner_only())));
+        assert_eq!(fx.cell(P0, 1), Some((s(GOLD), Seen::NOBODY)));
+        assert_eq!(fx.cell(P0, 2), Some((s(GOLD), Seen::NOBODY)));
+        for i in 3..7 {
+            assert_eq!(fx.cell(P0, i), None, "position {i} is a shuffled card");
+        }
+        assert_eq!(fx.o(P0).deck.pool, counts(&[(COPPER, 4)]));
+        assert_eq!(fx.z.known_top(P0, 1), None, "fixed but not seen by the owner");
+        assert_eq!(
+            (fx.o(P0).discard, fx.o(P0).discard_seen, fx.o(P0).discard_top),
+            (Counts::default(), Counts::default(), None)
+        );
+    }
+
+    /// Clean-up (added to the table by this unit): the hand and every card in play that does
+    /// not stay, at once; the number is public, one card drawn by `Chance` is the public top,
+    /// cards from play are public, the hand's other cards move as the owner's.
+    #[test]
+    fn row_cleanup() {
+        for seed in 0..20 {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
+            fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 1)]);
+            fx.om(P0).hand_seen = counts(&[(ESTATE, 1)]);
+            let mut play = |k: usize| {
+                fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record")
+            };
+            let throne = play(15);
+            let caravan = play(8);
+            let village = play(9);
+            let other = fx.z.enter_play(&fx.k, P1, s(10), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+            fx.z.keep(caravan, throne);
+            let o = fx.apply(P0, Move::Cleanup(HostSet::of(Some(caravan))));
+            let top = o.card.expect("a top");
+            assert_eq!(o.moved, 4, "the hand and the Village");
+            assert!([COPPER, ESTATE, 9].contains(&top.index()));
+            assert!(fx.z.find(caravan).is_some() && fx.z.find(throne).is_some(), "the host and what keeps it stay");
+            assert!(fx.z.find(village).is_none());
+            assert!(fx.z.find(other).is_some(), "the other player's cards are not touched");
+            assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (ESTATE, 1), (9, 1)]));
+            let mut expect = counts(&[(9, 1)]);
+            if expect.get(top) == 0 {
+                expect.add(top);
+            }
+            assert_eq!(fx.o(P0).discard_seen, expect);
+            assert_eq!(fx.o(P0).discard_top, Some(top));
+            assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (Counts::default(), Counts::default()));
+        }
+    }
+
+    /// Inherit (added to the table by this unit): a Supply card set aside for the game, public.
+    #[test]
+    fn row_inherit() {
+        let mut fx = Fx::new();
+        assert_eq!(fx.apply(P1, Move::Inherit(s(14))), outcome(1, Some(s(14))));
+        assert_eq!(fx.z.kept_aside.as_slice(), &[Aside { card: s(14), owner: Some(P1), seen: Seen::BOTH }]);
+        assert_eq!(fx.z.count(Loc::Supply, s(14)), 9);
+    }
+
+    /// `staying` (Clean-up): hosts, then whatever the staying cards keep, to a fixed point.
+    #[test]
+    fn staying_follows_keeps_to_a_fixed_point() {
+        let mut fx = Fx::new();
+        let mut play =
+            |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let (tr1, tr2, caravan, village, loose) = (play(15), play(15), play(8), play(9), play(10));
+        fx.z.keep(tr2, tr1);
+        fx.z.keep(caravan, tr2);
+        fx.z.keep(village, tr2);
+        let stay = fx.z.staying(HostSet::of(Some(caravan))).bits();
+        let bit = |r: PlayRef| 1u64 << r.ix();
+        assert_eq!(stay, bit(caravan) | bit(tr2) | bit(tr1));
+        assert_eq!(stay & (bit(village) | bit(loose)), 0);
+        fx.apply(P0, Move::LeavePlay(tr2, Loc::Trash));
+        assert_eq!(fx.z.staying(HostSet::of(Some(caravan))).bits(), bit(caravan), "a card gone keeps nothing");
+    }
+
+    /// A source that answers every draw with a kind the set lacks.
+    struct Stale;
+
+    impl Chance for Stale {
+        fn card(&mut self, _: &DrawEvent<'_>) -> crate::chance::DrawPick {
+            crate::chance::DrawPick(s(40))
+        }
+
+        fn fate(&mut self, _: crate::chance::FateDeck, _: u16) -> u8 {
+            0
+        }
+    }
+
+    /// A pick kept from another event cannot create a card: the lowest kind the set holds is
+    /// taken instead.
+    #[test]
+    fn a_pick_the_set_lacks_takes_its_lowest_kind() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(SILVER, 1), (ESTATE, 2)], &[]);
+        let census = fx.z.census();
+        let drawn: Vec<_> = (0..3).map(|_| fx.z.apply(&fx.k, P0, P0, Move::Draw, &mut Stale).card).collect();
+        assert_eq!(drawn, [Some(s(SILVER)), Some(s(ESTATE)), Some(s(ESTATE))]);
+        assert_eq!(fx.z.census(), census);
+    }
+
+    // --- Deck rules -----------------------------------------------------------------------
+
+    #[test]
+    fn a_draw_takes_known_top_positions_in_order() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 3)], &[(ESTATE, owner_only()), (GOLD, Seen::NOBODY), (SILVER, Seen::BOTH)]);
+        let drawn: Vec<_> = (0..4).map(|_| fx.apply(P0, Move::Draw).card).collect();
+        assert_eq!(drawn, [Some(s(SILVER)), Some(s(GOLD)), Some(s(ESTATE)), Some(s(COPPER))]);
+    }
+
+    #[test]
+    fn a_look_fixes_a_position_and_a_later_draw_returns_that_card() {
+        for seed in 0..200 {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
+            fx.deck(P0, &[(COPPER, 3), (SILVER, 3), (GOLD, 3), (ESTATE, 3)], &[]);
+            fx.apply(P0, Move::Look(3));
+            let looked: Vec<_> = (0..3).map(|i| fx.z.known_top(P0, i)).collect();
+            assert!(looked.iter().all(Option::is_some));
+            fx.apply(P1, Move::Draw);
+            let drawn: Vec<_> = (0..3).map(|_| fx.apply(P0, Move::Draw).card).collect();
+            assert_eq!(drawn, looked, "seed {seed}");
+        }
+    }
+
+    /// For every verb that takes cards from a deck: a deck of 2 asked for 4 first fixes the 2,
+    /// then the shuffled discard pile goes beneath, so the 2 old cards come first. The old cards
+    /// are Gold and the discard pile is Copper, so the order shows whatever the draws.
+    #[test]
+    fn a_short_deck_fixes_what_is_left_and_puts_the_shuffled_cards_beneath() {
+        type Take = fn(&mut Fx) -> Vec<Option<Slot>>;
+        let verbs: [(&str, Take); 8] = [
+            ("draw", |fx| (0..4).map(|_| fx.apply(P0, Move::Draw).card).collect()),
+            ("reveal_top", |fx| (0..4).map(|_| fx.apply(P0, Move::RevealTop).card).collect()),
+            ("top_to_hand", |fx| (0..4).map(|_| fx.apply(P0, Move::TopToHand).card).collect()),
+            ("discard_from_deck", |fx| (0..4).map(|_| fx.apply(P0, Move::DiscardFromDeck(0)).card).collect()),
+            ("trash_from_deck", |fx| (0..4).map(|_| fx.apply(P0, Move::TrashFromDeck(0)).card).collect()),
+            ("look_top", |fx| {
+                fx.apply(P0, Move::Look(4));
+                (0..4).map(|i| fx.z.known_top(P0, i)).collect()
+            }),
+            ("reveal_in_place", |fx| {
+                fx.apply(P0, Move::RevealInPlace(4));
+                (0..4).map(|i| fx.cell(P0, i).map(|(k, _)| k)).collect()
+            }),
+            ("place_known", |fx| {
+                fx.apply(P0, Move::Look(4));
+                fx.apply(P0, Move::PlaceKnown(s(COPPER), 0));
+                (0..4).map(|i| fx.z.known_top(P0, i)).collect()
+            }),
+        ];
+        for (name, take) in verbs {
+            for seed in 0..20 {
+                let mut fx = Fx::new();
+                fx.rng = Rng::new(seed);
+                fx.deck(P0, &[(GOLD, 2)], &[]);
+                fx.om(P0).discard = counts(&[(COPPER, 5)]);
+                fx.om(P0).discard_top = Some(s(COPPER));
+                fx.apply(P0, Move::Shuffle);
+                assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::NOBODY)), "{name}: fixed before the shuffle");
+                assert_eq!(fx.cell(P0, 2), None, "{name}: shuffled beneath");
+                let got = take(&mut fx);
+                let expect =
+                    if name == "place_known" { [COPPER, GOLD, GOLD, COPPER] } else { [GOLD, GOLD, COPPER, COPPER] };
+                assert_eq!(got, expect.map(|k| Some(s(k))), "{name} seed {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reshuffle_clears_what_the_other_player_saw_of_the_discard_pile() {
+        let mut fx = Fx::new();
+        fx.deck(P0, &[], &[]);
+        fx.apply(P0, Move::Gain(s(GOLD), GainTo::Discard));
+        fx.apply(P0, Move::Gain(s(SILVER), GainTo::Discard));
+        fx.om(P0).discard = fx.o(P0).discard.with(s(COPPER), 3);
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(GOLD, 1), (SILVER, 1)]));
+        fx.apply(P0, Move::Shuffle);
+        assert_eq!(fx.o(P0).discard_seen, Counts::default());
+        assert_eq!(fx.o(P0).discard_top, None);
+        assert!(fx.o(P0).deck.cells().iter().all(|c| c.card().is_none()), "no position is known to anyone");
+        fx.apply(P0, Move::Draw);
+        assert_eq!(fx.o(P0).hand_seen, Counts::default(), "a drawn Gold is not known to have been the Gold");
+    }
+
+    /// Positions past `len` return to `UNKNOWN`, so a deck that held cards and a deck that never
+    /// did compare equal when they hold the same positions now.
+    #[test]
+    fn deck_positions_past_its_length_are_reset_so_equal_games_compare_equal() {
+        let mut a = Fx::new();
+        let mut b = Fx::new();
+        a.apply(P0, Move::Gain(s(SILVER), GainTo::DeckTop));
+        a.apply(P0, Move::Gain(s(GOLD), GainTo::DeckTop));
+        a.apply(P0, Move::Draw);
+        a.apply(P0, Move::DiscardFromDeck(0));
+        b.apply(P0, Move::Gain(s(GOLD), GainTo::Hand));
+        b.apply(P0, Move::Gain(s(SILVER), GainTo::Discard));
+        assert_eq!(a.z, b.z);
+        a.apply(P1, Move::Gain(s(ESTATE), GainTo::DeckTop));
+        a.apply(P1, Move::TrashFromDeck(0));
+        b.apply(P1, Move::Trash(s(ESTATE), Loc::Supply));
+        assert_eq!(a.z, b.z);
+    }
+
+    /// The lazy draw has the distribution of a shuffle. A deck of 3 Copper, 2 Silver and 1 Gold,
+    /// all unknown, is drawn out 60,000 times from one fixed seed. For each position, and for
+    /// each pair of kinds at positions 0 and 1, the count must be within 5 standard deviations
+    /// of N p (binomial). Under a correct shuffle, each of the 18 + 9 counts leaves that band
+    /// with probability about 5.7e-7, so the test raises a false alarm with probability below
+    /// 27 * 5.7e-7 = 1.6e-5 (union bound). Deterministic: the seed is fixed.
+    #[test]
+    fn the_lazy_draw_has_the_distribution_of_a_shuffle() {
+        const N: u32 = 60_000;
+        let c = [3.0, 2.0, 1.0];
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(COPPER, 3), (SILVER, 2), (GOLD, 1)], &[]);
+        let template = fx.z;
+        let mut at = [[0u32; 3]; 6];
+        let mut pair = [[0u32; 3]; 3];
+        fx.rng = Rng::new(0x0dd_ba11);
+        for _ in 0..N {
+            fx.z = template;
+            let order: Vec<usize> = (0..6).map(|_| fx.apply(P0, Move::Draw).card.expect("6 cards").index()).collect();
+            for (i, &k) in order.iter().enumerate() {
+                at[i][k] += 1;
+            }
+            pair[order[0]][order[1]] += 1;
+        }
+        let within = |count: u32, p: f64| {
+            let sd = (N as f64 * p * (1.0 - p)).sqrt();
+            (count as f64 - N as f64 * p).abs() <= 5.0 * sd
+        };
+        for (i, row) in at.iter().enumerate() {
+            for k in 0..3 {
+                assert!(within(row[k], c[k] / 6.0), "kind {k} at position {i}: {}", row[k]);
+            }
+        }
+        for a in 0..3 {
+            for b in 0..3 {
+                let p = c[a] * (c[b] - if a == b { 1.0 } else { 0.0 }) / 30.0;
+                assert!(within(pair[a][b], p), "kinds {a} then {b}: {}", pair[a][b]);
+            }
+        }
+        assert_eq!(pair[GOLD][GOLD], 0);
+    }
+
+    // --- Conservation ---------------------------------------------------------------------
+
+    /// Every verb of `Move`, plus `enter_play`, by name.
+    const VERBS: [&str; 29] = [
+        "Draw",
+        "Look",
+        "Reveal",
+        "RevealHand",
+        "RevealTop",
+        "RevealInPlace",
+        "TopToHand",
+        "RevealDiscard",
+        "Gain",
+        "Trash",
+        "Discard",
+        "Topdeck",
+        "RevealTopdeck",
+        "DiscardToDeck",
+        "DiscardToDeckShown",
+        "SetAside",
+        "DiscardFromDeck",
+        "TrashFromDeck",
+        "PlaceKnown",
+        "DiscardMany",
+        "TrashMany",
+        "DiscardAside",
+        "ShuffleAsideIntoDeck",
+        "DeckToDiscard",
+        "LeavePlay",
+        "Shuffle",
+        "Cleanup",
+        "Inherit",
+        "enter_play",
+    ];
+
+    /// A random game in progress: the zones, the engine's chance source, the walk's own
+    /// generator for choosing moves, and the handles of cards put into play.
+    struct Walk {
+        fx: Fx,
+        pick: Rng,
+        refs: Vec<PlayRef>,
+        stale: Vec<PlayRef>,
+    }
+
+    impl Walk {
+        fn new(seed: u64) -> Walk {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed ^ 0x9e37_79b9);
+            Walk { fx, pick: Rng::new(seed), refs: Vec::new(), stale: Vec::new() }
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            self.pick.below(n as u32) as usize
+        }
+
+        fn one_of<T: Copy>(&mut self, xs: &[T]) -> Option<T> {
+            (!xs.is_empty()).then(|| xs[self.below(xs.len())])
+        }
+
+        /// Kinds a move from `at` can take one of. For `Loc::Deck`, the top position when known.
+        fn present(&self, at: Loc) -> Vec<Slot> {
+            if let Loc::Deck(p) = at {
+                let d = &self.fx.o(p).deck;
+                return d.at(0).and_then(|ix| d.cells[ix].card()).map(|(k, _)| k).into_iter().collect();
+            }
+            Slot::all().filter(|&k| self.fx.z.count(at, k) > 0).collect()
+        }
+
+        fn absent(&self, at: Loc) -> Vec<Slot> {
+            let present = self.present(at);
+            Slot::all().filter(|k| !present.contains(k)).collect()
+        }
+
+        fn zone(&mut self, p: Player) -> Loc {
+            let zones = [
+                Loc::Hand(p),
+                Loc::Deck(p),
+                Loc::Discard(p),
+                Loc::InPlay(p),
+                Loc::Tavern(p),
+                Loc::Aside(p),
+                Loc::PossessedTrash(p),
+                Loc::Supply,
+            ];
+            zones[self.below(zones.len())]
+        }
+
+        fn live(&mut self) -> Option<PlayRef> {
+            let z = self.fx.z;
+            self.refs.retain(|&r| z.find(r).is_some());
+            self.one_of(&self.refs.clone())
+        }
+
+        /// Seen positions of `p`'s deck from position `at` down, by kind.
+        fn seen_from(&self, p: Player, at: usize) -> Vec<Slot> {
+            let d = &self.fx.o(p).deck;
+            (0..d.len().saturating_sub(at))
+                .filter_map(|i| d.cells[i].card())
+                .filter(|(_, s)| s.by(p))
+                .map(|(k, _)| k)
+                .collect()
+        }
+
+        /// A random legal move of verb `v` (its card is at its source), applied; `false` when
+        /// the state offers none.
+        fn legal(&mut self, v: usize) -> bool {
+            let p = if self.below(2) == 0 { P0 } else { P1 };
+            let controller = if self.below(10) == 0 { p.other() } else { p };
+            let deck = self.fx.z.size(Loc::Deck(p)) as usize;
+            let m = match VERBS[v] {
+                "Draw" if deck > 0 => Move::Draw,
+                "Look" if deck > 0 => Move::Look(1 + self.below(4) as u8),
+                "Reveal" => match self.one_of(&self.present(Loc::Hand(p))) {
+                    Some(k) => Move::Reveal(k),
+                    None => return false,
+                },
+                "RevealHand" if self.fx.z.size(Loc::Hand(p)) > 0 => Move::RevealHand,
+                "RevealTop" if deck > 0 => Move::RevealTop,
+                "RevealInPlace" if deck > 0 => Move::RevealInPlace(1 + self.below(3) as u8),
+                "TopToHand" if deck > 0 => Move::TopToHand,
+                "RevealDiscard" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::RevealDiscard,
+                "Gain" => {
+                    let to = [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)];
+                    match self.one_of(&self.present(Loc::Supply)) {
+                        Some(k) => Move::Gain(k, to),
+                        None => return false,
+                    }
+                }
+                "Trash" | "Discard" => {
+                    let from = self.zone(p);
+                    let Some(k) = self.one_of(&self.present(from)) else { return false };
+                    if VERBS[v] == "Trash" {
+                        Move::Trash(k, from)
+                    } else {
+                        Move::Discard(k, from)
+                    }
+                }
+                "Topdeck" | "RevealTopdeck" | "SetAside" => {
+                    let Some(k) = self.one_of(&self.present(Loc::Hand(p))) else { return false };
+                    match VERBS[v] {
+                        "Topdeck" => Move::Topdeck(k),
+                        "RevealTopdeck" => Move::RevealTopdeck(k),
+                        _ => Move::SetAside(k),
+                    }
+                }
+                "DiscardToDeck" | "DiscardToDeckShown" => {
+                    let Some(k) = self.one_of(&self.present(Loc::Discard(p))) else { return false };
+                    if VERBS[v] == "DiscardToDeck" {
+                        Move::DiscardToDeck(k)
+                    } else {
+                        Move::DiscardToDeckShown(k)
+                    }
+                }
+                "DiscardFromDeck" if deck > 0 => Move::DiscardFromDeck(self.below(deck.min(4)) as u8),
+                "TrashFromDeck" if deck > 0 => Move::TrashFromDeck(self.below(deck.min(4)) as u8),
+                "PlaceKnown" => {
+                    let at = self.below(3);
+                    let Some(k) = self.one_of(&self.seen_from(p, at)) else { return false };
+                    Move::PlaceKnown(k, at as u8)
+                }
+                "DiscardMany" | "TrashMany" => {
+                    let from = if self.below(3) == 0 { Loc::DeckTop(p, 1 + self.below(4) as u8) } else { Loc::Hand(p) };
+                    for _ in 0..1 + self.below(4) {
+                        if let Some(k) = self.one_of(&self.present(from)) {
+                            self.fx.z.select(from, k);
+                        }
+                    }
+                    if self.fx.z.selected(p).total() == 0 {
+                        return false;
+                    }
+                    if VERBS[v] == "DiscardMany" {
+                        Move::DiscardMany(from)
+                    } else {
+                        Move::TrashMany(from)
+                    }
+                }
+                "DiscardAside" => {
+                    let aside = self.present(Loc::Aside(p));
+                    let mask = if self.below(2) == 0 { u64::MAX } else { self.pick.next_u64() };
+                    if !aside.iter().any(|k| mask >> k.index() & 1 != 0) {
+                        return false;
+                    }
+                    Move::DiscardAside(mask)
+                }
+                "ShuffleAsideIntoDeck" if self.fx.z.size(Loc::Aside(p)) > 0 => Move::ShuffleAsideIntoDeck,
+                "DeckToDiscard" if deck > 0 => Move::DeckToDiscard,
+                "LeavePlay" => {
+                    let Some(r) = self.live() else { return false };
+                    let owner = self.fx.z.find(r).map_or(p, |c| c.owner);
+                    let to = [Loc::Discard(owner), Loc::Tavern(owner), Loc::Supply, Loc::Trash, Loc::Hand(owner)]
+                        [self.below(5)];
+                    self.stale.push(r);
+                    return self.run(owner, controller, Move::LeavePlay(r, to));
+                }
+                "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
+                "Cleanup" => {
+                    let mut hosts = 0u64;
+                    for &r in &self.refs.clone() {
+                        if self.below(3) == 0 {
+                            hosts |= 1 << r.ix();
+                        }
+                    }
+                    let z = &self.fx.z;
+                    let stay = z.staying(HostSet::from_bits(hosts)).bits();
+                    let leaving = bits(z.live_bits() & !stay).filter(|&ix| z.play.cards[ix].owner == p).count();
+                    if z.size(Loc::Hand(p)) + z.play.settled[p.index()].total() + leaving as u16 == 0 {
+                        return false;
+                    }
+                    Move::Cleanup(HostSet::from_bits(hosts))
+                }
+                "Inherit" if !self.fx.z.kept_aside.is_full() => match self.one_of(&self.present(Loc::Supply)) {
+                    Some(k) => Move::Inherit(k),
+                    None => return false,
+                },
+                "enter_play" => {
+                    let from =
+                        [Loc::Hand(p), Loc::Discard(p), Loc::Tavern(p), Loc::Supply, Loc::Aside(p)][self.below(5)];
+                    let Some(k) = self.one_of(&self.present(from)) else { return false };
+                    let hosts = HostSet::from_bits(self.pick.next_u64() & self.pick.next_u64());
+                    let fx = &mut self.fx;
+                    let Some(r) = fx.z.enter_play(&fx.k, p, k, from, hosts, &mut fx.rng) else { return false };
+                    if self.below(2) == 0 {
+                        self.fx.z.set_busy(r, false);
+                    }
+                    if let Some(h) = self.live() {
+                        if self.below(4) == 0 {
+                            self.fx.z.keep(r, h);
+                        }
+                    }
+                    self.refs.push(r);
+                    return true;
+                }
+                _ => return false,
+            };
+            self.run(p, controller, m)
+        }
+
+        /// Applies a legal move, which must move or show at least one card.
+        fn run(&mut self, p: Player, controller: Player, m: Move) -> bool {
+            let fx = &mut self.fx;
+            let o = fx.z.apply(&fx.k, p, controller, m, &mut fx.rng);
+            assert!(o.moved > 0, "legal {m:?} did nothing");
+            true
+        }
+
+        /// Tries a move of verb `v` whose card is not at its source, when the state allows one,
+        /// and checks that it changes nothing, not even the chance source.
+        fn gone(&mut self, v: usize) -> bool {
+            let Some((p, m)) = self.gone_move(v) else { return false };
+            let before = (self.fx.z, self.fx.rng);
+            let fx = &mut self.fx;
+            let o = match m {
+                Gone::Move(m) => fx.z.apply(&fx.k, p, p, m, &mut fx.rng),
+                Gone::EnterPlay(k, from) => {
+                    assert_eq!(fx.z.enter_play(&fx.k, p, k, from, HostSet::EMPTY, &mut fx.rng), None);
+                    NOTHING
+                }
+            };
+            assert_eq!(o, NOTHING, "{m:?}");
+            assert_eq!((self.fx.z, self.fx.rng), before, "{m:?} changed the game");
+            true
+        }
+
+        fn gone_move(&mut self, v: usize) -> Option<(Player, Gone)> {
+            let p = if self.below(2) == 0 { P0 } else { P1 };
+            let z = self.fx.z;
+            let deck = z.size(Loc::Deck(p)) as usize;
+            let any = |w: &mut Walk, at: Loc| {
+                let absent = w.absent(at);
+                w.one_of(&absent)
+            };
+            let m = match VERBS[v] {
+                "Draw" if deck == 0 => Move::Draw,
+                "Look" if deck == 0 => Move::Look(1 + self.below(4) as u8),
+                "RevealTop" if deck == 0 => Move::RevealTop,
+                "RevealInPlace" if deck == 0 => Move::RevealInPlace(2),
+                "TopToHand" if deck == 0 => Move::TopToHand,
+                "DeckToDiscard" if deck == 0 => Move::DeckToDiscard,
+                "DiscardFromDeck" => Move::DiscardFromDeck((deck + self.below(3)) as u8),
+                "TrashFromDeck" => Move::TrashFromDeck((deck + self.below(3)) as u8),
+                "Reveal" => Move::Reveal(any(self, Loc::Hand(p))?),
+                "Topdeck" => Move::Topdeck(any(self, Loc::Hand(p))?),
+                "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
+                "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
+                "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
+                "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
+                "Shuffle" if z.size(Loc::Discard(p)) == 0 => Move::Shuffle,
+                "Gain" => {
+                    Move::Gain(any(self, Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)])
+                }
+                "Inherit" => Move::Inherit(any(self, Loc::Supply)?),
+                "Trash" | "Discard" => {
+                    let from = self.zone(p);
+                    let k = any(self, from)?;
+                    if VERBS[v] == "Trash" {
+                        Move::Trash(k, from)
+                    } else {
+                        Move::Discard(k, from)
+                    }
+                }
+                "DiscardToDeck" => Move::DiscardToDeck(any(self, Loc::Discard(p))?),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(any(self, Loc::Discard(p))?),
+                "PlaceKnown" => {
+                    let at = self.below(3);
+                    let seen = self.seen_from(p, at);
+                    let k = self.one_of(&Slot::all().filter(|k| !seen.contains(k)).collect::<Vec<_>>())?;
+                    Move::PlaceKnown(k, at as u8)
+                }
+                "DiscardMany" => Move::DiscardMany(Loc::Hand(p)),
+                "TrashMany" => Move::TrashMany(Loc::DeckTop(p, 3)),
+                "DiscardAside" => {
+                    let aside: u64 = self.present(Loc::Aside(p)).iter().map(|k| 1u64 << k.index()).sum();
+                    Move::DiscardAside(self.pick.next_u64() & !aside)
+                }
+                "ShuffleAsideIntoDeck"
+                    if z.size(Loc::Aside(p)) == 0 && z.own[p.index()].deck.pool.total() as usize == deck =>
+                {
+                    Move::ShuffleAsideIntoDeck
+                }
+                "LeavePlay" => {
+                    let stale: Vec<PlayRef> = self.stale.iter().copied().filter(|&r| z.find(r).is_none()).collect();
+                    let r = self.one_of(&stale)?;
+                    Move::LeavePlay(r, [Loc::Discard(p), Loc::Trash, Loc::Supply][self.below(3)])
+                }
+                "Cleanup" if z.size(Loc::Hand(p)) + z.size(Loc::InPlay(p)) == 0 => {
+                    Move::Cleanup(HostSet::from_bits(u64::MAX))
+                }
+                "enter_play" => {
+                    let from =
+                        [Loc::Hand(p), Loc::Discard(p), Loc::Tavern(p), Loc::Supply, Loc::Aside(p)][self.below(5)];
+                    return Some((p, Gone::EnterPlay(any(self, from)?, from)));
+                }
+                _ => return None,
+            };
+            Some((p, Gone::Move(m)))
+        }
+    }
+
+    #[derive(Debug)]
+    enum Gone {
+        Move(Move),
+        EnterPlay(Slot, Loc),
+    }
+
+    /// What every state must satisfy besides the census: marks never exceed the cards they
+    /// mark, the deck's unknown positions match its pool and positions past its length are
+    /// reset, and the discard pile has a top exactly when it has cards, one it holds.
+    fn check(z: &Zones) {
+        for o in &z.own {
+            for (k, n) in o.hand_seen.iter() {
+                assert!(n <= o.hand.get(k), "hand marks {k:?}");
+            }
+            for (k, n) in o.discard_seen.iter() {
+                assert!(n <= o.discard.get(k), "discard marks {k:?}");
+            }
+            let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
+            assert_eq!(unknown, o.deck.pool.total() as usize, "unknown positions match the pool");
+            assert!(o.deck.cells[o.deck.len()..].iter().all(|&c| c == Cell::UNKNOWN), "reset past the length");
+            assert_eq!(o.discard_top.is_some(), o.discard.total() > 0, "a top exactly when there are cards");
+            assert!(o.discard_top.is_none_or(|t| o.discard.get(t) > 0));
+            assert_eq!(o.selected, Counts::default(), "no selection outlives its bulk move");
+        }
+    }
+
+    /// Acceptance 3. 1,000 seeds, 120 legal moves each, every verb of `Move` and `enter_play`;
+    /// after every move the census equals the setup totals.
+    #[test]
+    fn random_legal_moves_conserve_every_card() {
+        let mut per_verb = [0u32; VERBS.len()];
+        let mut moves = 0u32;
+        for seed in 0..1000 {
+            let mut w = Walk::new(seed);
+            let totals = w.fx.z.census();
+            assert_eq!(totals.total(), 305);
+            let mut done = 0;
+            while done < 120 {
+                let v = w.below(VERBS.len());
+                if !w.legal(v) {
+                    continue;
+                }
+                done += 1;
+                per_verb[v] += 1;
+                assert_eq!(w.fx.z.census(), totals, "seed {seed} after {} ({done})", VERBS[v]);
+                check(&w.fx.z);
+            }
+            moves += done;
+        }
+        println!("conservation: {moves} legal moves over 1000 seeds");
+        for (name, n) in VERBS.iter().zip(per_verb) {
+            println!("  {name}: {n}");
+            assert!(n >= 1000, "{name} ran {n} times");
+        }
+        assert!(moves >= 100_000);
+    }
+
+    /// Acceptance 3, second half: a move whose card is not at its source changes nothing, not
+    /// even the chance source, and reports nothing moved. A legal move between attempts keeps
+    /// the game going.
+    #[test]
+    fn moves_whose_card_is_gone_change_nothing() {
+        let mut per_verb = [0u32; VERBS.len()];
+        for seed in 0..1000 {
+            let mut w = Walk::new(seed);
+            for _ in 0..80 {
+                let v = w.below(VERBS.len());
+                if w.gone(v) {
+                    per_verb[v] += 1;
+                }
+                let v = w.below(VERBS.len());
+                w.legal(v);
+            }
+        }
+        let tried: u32 = per_verb.iter().sum();
+        println!("moves whose card is gone: {tried}");
+        for (name, n) in VERBS.iter().zip(per_verb) {
+            println!("  {name}: {n}");
+            assert!(n >= 100, "{name} tried {n} times");
+        }
     }
 }
