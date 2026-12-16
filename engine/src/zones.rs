@@ -1531,6 +1531,15 @@ impl Zones {
 }
 
 #[cfg(test)]
+impl Zones {
+    /// Test setup for `verify_turns`, not a game move: the Supply count of `k` becomes `n`, so
+    /// the cards its exploration hands out never run a pile out.
+    pub(in crate::kernel) fn set_supply(&mut self, k: Slot, n: u8) {
+        self.supply.counts = self.supply.counts.with(k, n);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chance::Rng;
