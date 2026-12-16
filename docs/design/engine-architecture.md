@@ -964,6 +964,95 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 - CI: 手元の `bash ci/run.sh`（shellcheck は uvx）は HEAD 5192f7c で `=== summary: 5 check(s), 0 failed` を出し、191 秒で終了コード 0 だった。GitHub の `gh pr checks 21` は 5192f7c で `ci pass 5m8s`（run 49848950917）だった。この回で CI に足したのは単体テスト 15 で、型のテストは 0.01 秒で終わる。
 - 写していないことの確かめ: 足した行とコミットの文を、2つのページと3冊のルールブックの文字起こしと比べた（未追跡の `scratch/overlap.py`、英語の 6 語、日本語の 12 文字の並び）。日本語の並びは 0。英語の並びは3つで、2つのページを指す決まった呼び名の2つと、前からあるテストの名前 `possession_is_discarded_in_the_clean_up_of_its_own_turn` である。
 
+## PR 21 のレビューの後で直したこと
+
+PR 21 の2つのレビュー（A は仕組みと観測、B は規則）の求めに応じた回である。どちらも、基本セットの対局が変わらないこと、ターンの並びが独立に作った型と合うこと、どの上限も正しい王国で超えないことを確かめた。直したのは、規則の誤り1つ（何が場に残るか）、どのテストも捕まえない漏れの種類1つ（私的に見る手順を公開の手順で書くこと）、誤った文と出典のない文である。数は、書き添えたコマンドの1回の実行の出力である。
+
+### 場に残る札
+
+- 規則: Duration を直接使った札だけが、その Duration と一緒に残る（Seaside2nd の PDF 3 ページ目、ユーザーが提供した 2019 年の規則の変更を集めたページの、場に出さずに使った持続カードの節。[cards/seaside.md](../rules/cards/seaside.md) の共通の決まり）。前の `Zones::staying` は `keeps` を不動点までたどったので、Throne Room が使った Throne Room が Duration を使うと、外側の Throne Room も残った。
+- 表し方: `keeps` は「この札を直接使った札」のままにし、Clean-up はホストから1段だけたどる（ホストと、ホストの `keeps`）。次の群（今の文面の Band of Misfits、Way of the Mouse のように、場に出さない Duration の効果を別の札がホストとして持つもの）で要る区別は、「ホストがその Duration 自身か、代わりに効果を持つ札か」である。これは保留効果の項目の側の性質で、同じ札が自分の効果と代わりの効果を両方持つこともある。`keeps` の項目ごとの印では表せない（Throne Room は Band of Misfits を直接使っている）。そのため、その群は保留効果の項目に「代わりに持つ」印を足し、その項目のホストからは `keeps` をたどらないようにすればよく、今の `keeps` と1段の決まりは取り消さずに残る。次の群の振る舞いは作っていない（`zones.rs` の `staying` の説明に書いた）。
+- B の3つの場合を、直す前に落ちるテストにした（コミット 7bac17d）。`cargo test --locked --lib -- throne_room_on_throne_room of_two_throne_rooms staying_takes throne_room_on_caravan_stays a_second_outpost_play` は、直す前に `test result: FAILED. 4 passed; 4 failed` を出し、`left: [2, 1, 0] right: [1, 1, 0]`（Caravan と Village）、`left: [2, 2] right: [1, 2]`（2枚の Caravan）、`left: [2, 1] right: [1, 1]`（Outpost と Village）と、区画のテストの `left: 7 right: 6` で落ちた。直した後（コミット 85d62ab）、同じ名前に `row_cleanup` を足したコマンドは `test result: ok. 9 passed` を出した（Throne Room と Caravan、Throne Room と Outpost、Throne Room で Throne Room を使った Village と Smithy の3つのテストを含む。どれも前と同じ振る舞い）。「どちらも残る」を固定していた2つのテストは、名前と確かめる値を直した（`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`staying_takes_the_hosts_and_the_cards_that_played_them_directly`）。
+- 不動点に戻す植え: `Zones::staying` を前の不動点に戻すと、`cargo test --locked --lib` は `test result: FAILED. 370 passed; 4 failed` を出し、`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`throne_room_on_throne_room_on_two_caravans_keeps_the_inner_one_with_both`、`throne_room_on_throne_room_on_outpost_keeps_the_inner_one_only`、`staying_takes_the_hosts_and_the_cards_that_played_them_directly` が落ちた（未追跡の `scratch/plants.py` の `staying_fixed_point`）。
+- 固定の上限: 動かない。上限の式は、ターンの間に1つの Throne Room の木が固定する記録を数える。ターンの間の振る舞いは変わらず、Clean-up の後に残る記録が減るだけなので、測る最大は増えず、導いた値も同じである（`each_copy_pins_the_records_of_its_row` など、上限のテストは全部の実行で通った）。
+
+### 文の直し
+
+- 設計文書の、重ねた Possession の項（「別のターンに予約されたものは予約された順に行う」）: エンジンは直前のターンのプレイヤーのものから行い、Q-0011 の回答には従わない、と直した（レビュー A の求め 1）。ルールの仮定の表の 39 も同じ。
+- 回数を足す決まりを植えても同じ対局になる、という文（2023 年のエラッタの回の2か所）: 列の容量が 4 なので同じではない、と直した。レビュー A の3ターンの対局をテスト `possessions_played_twice_in_three_turns_drop_no_turn` にした（レビュー A の求め 3）。
+- `turn.rs` の `previous_was_mine` の説明: 古い Seaside2nd の条件を今の規則として書いていた。2023 年のエラッタの制限が規則で、2人戦で Outpost と Possession だけなら古い条件と同じになることを型のテストが示す、と直した（レビュー B の求め 2）。
+- 前の回の古い行: 植えた誤りの P19、大きさの `State 5738`、`drawn_seen` が `State` を増やしたという文、大きさの表（下）。
+- Q-0011 の 203 と 40（と、エラッタの前の 65 と 0）: ブランチの外の下書きの型の数なので外した。
+
+### 私的に見る手順を私的なまま固定する
+
+観測の検査は、エンジンが手順に付けた見え方を読んで比べるので、私的な手順を公開の手順で書いたフックは、どの検査も通る（レビュー A の植え R22 は 356 のテストと2つの検査を通った）。テストの道具 `selfcheck::kit` に、2つの世界の検査を足した。`worlds` は、見る側が見ていない2つの場所の札を入れ替えた2つの対局を作り、`alike` は同じ手で両方を進め、見る側の次の自分の決定まで、決定ごとに見る側の観測を比べる。`drawing` は、引く札と手札の札を入れ替えた世界を作る（引いた後は2つの世界の手札が同じなので、引く手順だけが世界を見分けさせうる）。
+
+受け入れる 29 種のフックのうち、持ち主だけか持ち主と操る人が見る手順（`Vis::Owner` の `draw`、`look_top`、`look_discard`、`discard_to_deck`、`topdeck`、`place_known`）か、一番上だけを見せる手順（`Vis::TopOnly` の `discard_selected`）を使うものを `rg` で全部挙げ、それぞれを公開の兄弟の手順（`top_to_hand`、`reveal_in_place`、`reveal_discard`、`discard_to_deck_shown`、`reveal_topdeck`）に替えるか、見え方を公開に広げる植えを1つずつ入れて、`cargo test --locked --lib` を動かした（未追跡の `scratch/plants.py`）。
+
+| カード | フック | 手順 | 植え | 落ちるカードのテスト（落ちたテストの数） |
+|---|---|---|---|---|
+| Caravan | `play` | `draw` | `top_to_hand` | `the_card_caravan_draws_when_played_is_hidden_from_the_other_player`（1） |
+| Caravan | `NextTurn` | `draw` | `top_to_hand` | `the_next_turn_draw_shuffles_when_the_deck_is_empty_and_only_its_owner_sees_it`（1） |
+| Village | `play` | `draw` | `top_to_hand` | `the_card_village_draws_is_hidden_from_the_other_player`（1） |
+| Smithy | `play` | `draw` | `top_to_hand` 3 回 | `the_cards_smithy_draws_are_hidden_from_the_other_player`（2） |
+| Market | `play` | `draw` | `top_to_hand` | `the_card_market_draws_is_hidden_from_the_other_player`（1） |
+| Laboratory | `play` | `draw` | `top_to_hand` 2 回 | `the_cards_laboratory_draws_are_hidden_from_the_other_player`（2） |
+| Moat | `play` | `draw` | `top_to_hand` 2 回 | `the_cards_moat_draws_are_hidden_from_the_other_player`（2） |
+| Witch | `play` | `draw` | `top_to_hand` 2 回 | `the_cards_witch_draws_are_hidden_from_the_other_player`（2） |
+| Merchant | `play` | `draw` | `top_to_hand` | `the_card_merchant_draws_is_hidden_from_the_other_player`（1） |
+| Council Room | `play`（自分） | `draw` | `top_to_hand` 4 回 | `council_room_draws_four_gives_a_buy_and_the_other_player_draws_one`（3） |
+| Council Room | `play`（相手） | `draw` | `top_to_hand` | `council_room_draws_four_gives_a_buy_and_the_other_player_draws_one`（1） |
+| Harbinger | `play` | `draw` | `top_to_hand` | `the_card_harbinger_draws_is_hidden_from_the_other_player`（1） |
+| Harbinger | `play` | `look_discard` | `reveal_discard` | `the_other_player_learns_nothing_from_the_look_through_the_discard_pile`（1） |
+| Harbinger | `play` | `look_discard` | `Plan::look_discard` が `RevealDiscard` を作る（R22） | `the_other_player_learns_nothing_from_the_look_through_the_discard_pile`（1） |
+| Harbinger | `FromDiscard` | `discard_to_deck` | `discard_to_deck_shown` | `harbinger_hides_the_card_and_shows_a_new_top`（1） |
+| Poacher | `play` | `draw` | `top_to_hand` | `the_card_poacher_draws_is_hidden_from_the_other_player`（1） |
+| Poacher | `DiscardPerEmpty` | `discard_selected` | `Move::DiscardMany` を公開に | `poacher_shows_the_number_discarded_and_the_top_card_only`（13） |
+| Cellar | `Discard` | `discard_selected` | `Move::DiscardMany` を公開に | `cellar_shows_the_number_discarded_and_the_top_card_only`（13） |
+| Cellar | `Discard` | `draw` | `top_to_hand` を枚数だけ | `cellar_shows_the_number_discarded_and_the_top_card_only`（1） |
+| Militia | `DiscardDown` | `discard_selected` | `Move::DiscardMany` を公開に | `militia_shows_the_number_discarded_and_the_top_card_only`（13） |
+| Sentry | `play` | `draw` | `top_to_hand` | `the_card_sentry_draws_is_hidden_from_the_other_player`（1） |
+| Sentry | `play` | `look_top` | `reveal_in_place` | `sentry_shows_the_owner_only_the_cards_it_keeps`, `the_order_of_the_cards_sentry_puts_back_is_hidden_from_the_other_player`（2） |
+| Sentry | `Order` | `place_known` | `Move::PlaceKnown` を公開に | `the_other_player_loses_track_of_the_cards_sentry_puts_back_in_order`（2） |
+| Library | `Next` | `draw` | `top_to_hand` | `library_may_set_aside_each_action_and_discards_them_after`（8） |
+| Library | `Skip` の欄 | `holds!` の `drawn` | 欄を公開の札として宣言 | `a_sample_at_the_other_player_s_library_decision_round_trips_and_steps`, `a_sample_at_the_other_player_s_library_decision_round_trips_and_steps_with_the_players_swapped`, `the_card_library_drew_is_hidden_from_the_other_player`, `the_card_library_drew_is_hidden_from_the_other_player_with_the_players_swapped`（10） |
+| Artisan | `PutBack` | `topdeck` | `reveal_topdeck` | `the_card_artisan_puts_back_is_hidden_from_the_other_player`（1） |
+
+落ちたテストの数には、カードのテストでないものも入る（引く枚数を変える植えは、フックが書く手順の数を確かめる `each_hook_writes_the_frames_setup_counts` も落とす）。`Move::DiscardMany` と `Move::PlaceKnown` には公開の兄弟の手順がないので、見え方を広げた。29 種でそれを使うのは表のフックだけである。`place_known` を広げても、相手が前から見ていた位置の印が消えなくなるだけで、相手が見ていない位置では何も変わらない。そのため2つの世界の検査では見分けられず、両方の札を相手に見せてから並べ直すカードのテスト `the_other_player_loses_track_of_the_cards_sentry_puts_back_in_order` を足した（区画のテスト `row_place_known` も落ちる）。
+
+何枚かを一度に捨てる手順と、同じ札を山札に置く手順は、同じ手なら2つの世界で同じ札が動くので、2つの世界の検査では見分けられない。この2つは、他の見る側が知る札を直接確かめるテストで固定した（Poacher には `poacher_shows_the_number_discarded_and_the_top_card_only` を足した）。
+
+### 足したテスト
+
+- 自己検査の `extra_turns` の数え方: `the_extra_turn_counters_count_each_kind_under_its_own_name`（`selfcheck.rs`）。1つの対局で Outpost のターン 1、Possession のターン 1、外れた Outpost のターン 1 を数え、Outpost だけの王国で Possession のターンが 0 であることを確かめる（レビュー A の植え R21 は、Outpost のターンを Possession のターンとして数えても何も落ちなかった）。R21 を植えると `test result: FAILED. 373 passed; 1 failed` で、このテストが落ちる。
+- 列の容量と数える決まり: 上のレビュー A の3ターンの対局のテスト。回数を足す決まり（レビュー A の `cumulative_only`）を植えると `373 passed; 1 failed` でこのテストが落ち、列の容量を 2 にする植え（R08）では、これと `the_queue_takes_the_turn_the_page_s_rule_takes` の2つが落ちる。`ExtraTurns` の容量の説明に、追加ターンのカードや別の数える決まりを足す単位は容量を導き直す、と書いた。
+
+### 同じ値になる植え（レビューで見つかったもの）
+
+- R02（Possession の制限を、同じ人の Possession のターンの直後だけにする）: 2人戦で Outpost と Possession だけなら、Possession のターンが同じ人の Outpost のターンの直後に来ることはない。レビュー A の型の閉包で違いが 0、自己検査の行も同じだった。
+- R04（`mine` から最初のターンの確かめを外す）: 最初のターンの前は列が空なので、確かめが働く場面がない。
+- R24（Outpost が場に残る時だけ追加ターンを予約する）: 残らない Outpost の追加ターンは取る時に必ず外れるので、行われるターンは同じで、変わるのは `outpost_not_taken` の数だけである（レビュー A の `selfcheck 2000 200 1 1000`）。
+- P19（Possession のターンを Outpost のターンより先に列に入れる）: 列は直前のターンのプレイヤーの項目から取るので、1つのターンから入る2つの項目（ターンのプレイヤーの Outpost のターンと、相手の Possession のターン）の列の中の順は、どちらが先に行われるかを変えない（レビュー A の再植えで、どのテストも落ちなかった）。
+
+### 写していないことの確かめ
+
+`python3 -I scratch/overlap.py origin/main...HEAD`（未追跡。足した行、コミットの文、PR の本文を、9冊のルールブックの文字起こしと、`sources/wiki-jp/` の 12 のページと比べる。英語の6語、日本語の12文字の並び）。この回の前の頭 dc731a4 では、足した行 2,930 のうち英語の並びのある行が 25、日本語は 0 だった（レビュー A の数と同じ）。B が挙げた 10 行（`caravan.rs`、`possession.rs`、`potion.rs`、`outpost.rs`、`obscheck.rs`、`turn.rs` のコメント）と、この回に足した行で並びのあったものを、私たちの言葉に書き直した。この回の頭では、足した行（`git diff origin/main...HEAD` の 3,416 行）のうち、英語の並びのある行が 15、日本語の並びのある行が 0、コミットの文は 0 だった。15 行は、2つのページを指す決まった呼び名の2行と、テストの名前の 13 行（関数の宣言 6、文書がその名前を書いた 7）である。テストの名前は、確かめる振る舞いをゲームのふつうの言い方（場に残る、Clean-up、ターンの始め）で述べた識別子なので残した。この回に足した文書の行のうち、2019 年のページの題と同じ 12 文字の並びになった呼び方と、手元のページと同じ 12 文字の並びになったもう1か所は、書き直した。
+
+### 確かめたこと（この回）
+
+release の例は、`git archive` で取り出した origin/main（57ebff9）、前の頭 dc731a4、この回の頭 13726e0（エンジンのコードは最後の頭と同じ。その後はテストと文書だけ）の写しでビルドし、1回ずつ動かした（未追跡の `scratch/rel/run.sh`。3つを並べて動かし、最初の 1 分の load average は 20.06）。比べる時は `seconds` と `load` の行を除いて `diff` した。
+
+- 検査、書式、テスト（HEAD c948cee）: `cd engine && cargo clean` の後、`RUSTFLAGS="-D warnings" cargo check --locked --all-targets` と `cargo fmt --check` は終了コード 0。`cargo test --locked` は `test result: ok. 375 passed; 0 failed` と文書テストの `test result: ok. 2 passed; 0 failed` を出した（前の頭は 356 と 2）。`./check_mutations.sh` は `mutations: 34 of 34 rejected for the stated reason` と `unit tests: 375 passed` を出した。
+- 植えた誤り: `python3 -I scratch/plants.py 3`（未追跡）で 28 の植えを1つずつ写しに入れ、`cargo test --locked --lib` を1回ずつ動かした。28 とも1つ以上のテストが落ちた。Sentry の2つは、`the_other_player_loses_track_of_the_cards_sentry_puts_back_in_order` を足した後に植え直した。表と各段の行は上にある。
+- レビュー A のターンの並びの型（A の未追跡の `review_turns.rs` を、この回の頭の未追跡の写しに入れた）: `cargo test --release --locked --lib review_turn_model -- --nocapture` が `closure: nodes=433 transitions=41568 ends=20784 differences=0 choice_dependent=0 remaining_differs=0 longest_queue=3 dropped=0 ... stay_wrong=0 outpost_kept_without_turn=0 no_next_step=0 ...` と `paths: nodes=2353 transitions=225888 ends=112944 differences=0 ...` を出した。A の報告の行と同じである。
+- 基本セットの対局は変わらない（origin/main と比べた）: `selfcheck 100000 2000 20261216 1000 26`、`selfcheck 50000 1000 4242 1000 26`、`obscheck 3000 5 60000 20261216 1000 26` は、どれも終了コード 0。違いは、レビュー A が説明したものだけだった。`maxima` の `pinned_bound` が 61 から 31（上限の式を前の回で決め直した）、シード 20261216 の Uniform の `stack` が 9 から 10（Harbinger の捨て札を調べる手順）、値が 0 の新しい `extra_turns` の行、観測の検査の 0 の新しい行と `possessed_worlds pairs=0`。前の頭 dc731a4 とは、3つとも全部の行が同じだった。この回の頭の基本セットの行は `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0` と `selfcheck agent=Greedy games=100000 steps=38855106 decisions=27427153 turns=7169144 capped=0 panics=0 census_failures=0 invariant_failures=0` である。
+- 29 種: `selfcheck 100000 2000 20261216 1000` は終了コード 0 で、`selfcheck agent=Uniform games=100000 steps=51544895 decisions=39472985 turns=11960754 capped=0 panics=0 census_failures=0 invariant_failures=0`、`selfcheck agent=Greedy games=100000 steps=39163369 decisions=27405015 turns=7308832 capped=0 panics=0 census_failures=0 invariant_failures=0`、`extra_turns outpost=28753 possessed=155 queue_max=1 outpost_not_taken=183 possessed_not_taken=0`（Uniform）、`extra_turns outpost=137202 possessed=28637 queue_max=2 outpost_not_taken=7182 possessed_not_taken=2`（Greedy）、`replay games=2000 replays_equal=2000 copies_independent=2000` を出した。前の頭 dc731a4 の同じコマンドの出力（2023 年のエラッタの回の行と同じ）と比べると、両方のエージェントの `selfcheck`、`plays`、`decision_kinds` の行と、Greedy の `results` と `extra_turns` の行が違い、`maxima`、Uniform の `extra_turns`、`replay` の行は同じだった。Throne Room で使った Throne Room が Caravan か Outpost を使う対局で、外側の Throne Room が早く捨て札に行くためと読める。
+- 変わったのがその対局だけであることの確かめ: 自己検査と同じ `run` を、29 種から Throne Room を除いた 28 種で動かす未追跡の例（`scratch/nothrone.rs`、`nothrone 100000 20261216`）を、前の頭とこの回の頭の写しでビルドして動かした。2つの出力は `seconds` と `load` の行を除いて全部同じで（`pool 28 cards`、`selfcheck agent=Uniform games=100000 steps=51375113 decisions=39384067 turns=11908702 capped=0 panics=0 census_failures=0 invariant_failures=0`、`selfcheck agent=Greedy games=100000 steps=38693245 decisions=27120890 turns=7242142 capped=0 panics=0 census_failures=0 invariant_failures=0` ほか）、どちらも終了コード 0 だった。Throne Room のない王国の対局は、この回で1つも変わっていない。
+- 観測の検査（29 種）: `obscheck 3000 5 60000 20261216 1000` は終了コード 0 で、両方のエージェントで `failures=0 panics=0` と `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` を出した。4つの二つの世界の検査は、どれも `equal` が `compared` と等しく `counters_differ=0` だった（`two_worlds pairs=60000 ... compared=8346426 equal=8346426`、`sampled_worlds pairs=59900 ... compared=6023777 equal=6023777`、`hand_worlds pairs=59902 ... compared=5358693 equal=5358693`、`possessed_worlds pairs=17322 ... compared=239651 equal=239651`、その中で Possession のターンに比べた手は `compared_possessed_as_possessor=15047 compared_possessed_as_possessed=54416`）。
+- 大きさ: `cargo test --locked --lib print_sizes -- --nocapture` は `State 5734`、`Zones 3364`、`Own 894`、`ExtraTurns 12`、`Observation 5866` を出した。
+- CI: 手元の `bash ci/run.sh`（shellcheck は uvx の shim）は HEAD c948cee で `=== summary: 5 check(s), 0 failed` を出し、194 秒で終了コード 0 だった。GitHub の `gh pr checks 21` は、この回の途中の頭 a4ec9dc で `ci pass 3m39s`（run 49872568368、エンジンの検査は 18:30:42Z から 18:33:51Z）だった。最後の頭の結果は PR の本文に書く。
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
