@@ -224,6 +224,17 @@ fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
 /// the one it came from, and at the viewer's own decision it offers the real legal choices, as
 /// does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
+    round_trip_with(s, viewer, totals, rng, |obs, rng| obs.determinize(rng))
+}
+
+/// `round_trip` with the sampler given, so that a test can hand it a wrong one.
+fn round_trip_with(
+    s: &State,
+    viewer: Player,
+    totals: &Counts,
+    rng: &mut Rng,
+    sample: impl Fn(&Observation, &mut Rng) -> State,
+) -> Result<bool, String> {
     let obs = s.observe(viewer);
     if obs.unreached() > 0 {
         return Err(format!(
@@ -232,7 +243,7 @@ fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Resu
         ));
     }
     accounts_for_every_card(s, &obs, totals)?;
-    let det = obs.determinize(rng);
+    let det = sample(&obs, rng);
     if det.zones.census() != *totals {
         return Err(format!("P{} determinized: the census differs", viewer.index()));
     }
@@ -1567,6 +1578,41 @@ mod tests {
             }
             let err = drawn_fields_are_cards_in_hand(&bad).expect_err(name);
             assert!(err.contains("a drawn card of the frame stack"), "{name}: {err}");
+        }
+    }
+
+    /// The round trip checks the drawn fields of each sample, for either viewer: a sampler that
+    /// deals a Copper into the drawn field fails it for P0 and for P1 (the fourth review of pull
+    /// request 17, plants C1a, C1b, C6, which weakened that call with no test failing).
+    #[test]
+    fn the_round_trip_fails_a_sample_whose_drawn_field_is_wrong_for_either_viewer() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        struct Set(Slot);
+        impl Hidden for Set {
+            fn drawn(&mut self, _: Player, _: Types, card: &mut Slot) {
+                *card = self.0;
+            }
+            fn unreached(&mut self, what: &'static str) {}
+        }
+        let mut g = Game::new(&["Library", "Village", "Smithy"]);
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::VILLAGE, id::SILVER], &[id::ESTATE, id::GOLD], &[]);
+        g.action_phase();
+        g.play(id::LIBRARY);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::LIBRARY), 2)));
+        let copper = g.slot(id::COPPER);
+        let wrong = |obs: &Observation, rng: &mut Rng| {
+            let mut det = obs.determinize(rng);
+            for f in det.stack.as_mut_slice() {
+                f.hidden(&mut Set(copper));
+            }
+            det
+        };
+        for viewer in [P0, P1] {
+            let totals = g.s.zones.census();
+            assert_eq!(round_trip(&g.s, viewer, &totals, &mut Rng::new(3)), Ok(viewer == P0));
+            let err = round_trip_with(&g.s, viewer, &totals, &mut Rng::new(3), wrong).expect_err("a wrong drawn field");
+            assert!(err.contains("a drawn card of the frame stack"), "P{}: {err}", viewer.index());
         }
     }
 
