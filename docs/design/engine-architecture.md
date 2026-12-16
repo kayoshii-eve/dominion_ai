@@ -118,13 +118,13 @@ impl After<Vassal> for Flipped {
 案 A から移したもの（G）と、土台の直し（F）。「実装した」は型と関数の形を置いたという意味で、振る舞いは動かしていない。
 
 - G1 効果の順番: 実装した。フックは状態を読むだけで、`Plan` に手順を足す。引く、捨てる、公開する、見る、獲得する、廃棄する、使う、脇に置く、尋ねる、と +アクション などの数の増減も手順である。数も手順にしたのは、後の拡張で数の増減に割り込むもの（-1 コインのトークン、Possession で所有者に回る Debt）があるからと、全部を手順にすると「書いた順が実行の順」に例外がなくなるからである。引く手順は途中のシャッフルで止まれる（`When::Shuffle` の窓）。持続の効果の登録だけは手順にしない。誰も割り込めず、フックが返るまで誰にも見えないからである。`#![deny(unused_must_use)]` を付けた。
-- G2 場に残る理由: 実装した。場の記録ごとの `keeps`（その札が残る限り残る札の集合）と、保留効果ごとの `hosts`。Throne Room、Royal Carriage、Band of Misfits は `Plan::play` などに自分を渡して、明示的に登録する。スタックからは導かない。Vassal は自分を渡さないので残らない。
+- G2 場に残る理由: 実装した。場の記録ごとの `keeps`（その札が残る限り残る札の集合）と、保留効果ごとの `hosts`。Throne Room、Royal Carriage、Band of Misfits は `Plan::play` などに自分を渡して、明示的に登録する。スタックからは導かない。Vassal は自分を渡さないので残らない。（2025 年 2 月のエラッタのページによれば、現行の Band of Misfits は持続カードを使えず、持続カードの効果のホストにならない。ページから読んだことで、作っていない。下の「PR 21 の第2回のレビューの後で直したこと」）
 - G3 複数枚の選択: 実装した。呼び出し側には、1種類か Stop を1つずつ、非減少の順で出す。ループはエンジンが持ち、カードは `Selects` で集合を頼み、`Selection` を1回だけ受け取る。集合が届かなければならない枚数（実効の最小）は、`min` と `max` と、源にあって `allows` が認める札の数の、一番小さいものである。`max` に達していない間、ある種類を出すのは、その種類以上でまだ選んでいない認められた札（その種類を含む）で、`min` と認められた札の数の小さい方（`pick_legal` の `need`）に届く時だけである。Stop は、集合が `need` に達してから出す。`min` が `max` 以下なら `need` が実効の最小で、どの選び方でも集合は実効の最小より小さくは閉じず、大きさが実効の最小から `max` までの認められた札の集合には、どれもちょうど1つの選び方で届く（`frame.rs` の `pick_legal`。テスト `the_legal_lists_reach_each_set_of_allowed_size_once` が、ランダムな源、最小、最大、`allows` でこれを確かめる）。PR 17 の最初の版は、最も高い種類を先に選ぶと最小より少ない枚数で閉じた（PR 17 のレビュー B。Militia と Poacher で再現した）。自己検査は、閉じた集合が実効の最小より小さければ失敗にする（`Steps::closed_set` が数え、`check_end` が報告する）。`min` が `max` を超える仕様をもつカードはない。そのときも `need` は `min` を読むので、Stop は出さず、集合は `max` で、`min` に届かずに閉じる。届くのは、どの選びも `need` 枚を手の届く所に残す、`max` 枚の集合だけである（Copper、Estate、Smithy 2 枚の手札、`min` 3、`max` 2 では、Smithy 2 枚の集合に届かない）。自己検査は、この閉じ方を最小に届かないものとして数える（動かすカードがないので失敗にならない）。`min` が 1 以上で源に認められた札がない時、合法手は空ではなく `[Stop]` になる。決定が呼び出し側に戻りうる（`auto_single` を無効にした時と、最初の決定を手が1つでも返す規則の時）。基本セットのカードはここに届かない（Militia は手札が3枚を超える時だけ、Poacher の `min` は手札の枚数で抑えられる）。テスト `no_admitted_card_leaves_only_stop` がこれを固定している。
 - G4 呼び出し側の例: 実装した。`engine/examples/caller.rs`。
 - G5 引きの抜けたログの再生: 観測の単位で実装した。札のない `Drew` と `Top` を `fallback_seed` の乱数で答える（「観測、サンプリング、ログ（観測の単位）」）。これだけではサイトのログを再生できない（後の作業の「再生」）。引きの抜けたログは、全部の選択を持つ記録から札だけを抜いたもので、一人のプレイヤーの視点のログではない（「ログと再生」の最初の項）。
 - G6 場所による種別: 実装した。`State::types_of(slot, Whose)`。
 - G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。有効でも、決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。1ターンに多くて1回で、`step` は2ターン以内に戻る（`docs/rules/turn-structure.md` の A1）。
-- F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。
+- F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。2025 年 2 月のエラッタのページは、現行の Band of Misfits と Overlord が選べるのを持続でないカードだけにする（Q-0007 に記録。ページから読んだことで、作っていない）。
 - F2 Reckless: 実装した。`EngineFrame::Playing { me, follow }` で、1回の使用の中で指示を2回たどる。値は Trait のカード `Reckless` の `TraitRule` が持つ。
 - F3 カード番号の固定: 実装した。`data/cards/ids.txt`、`tools/cards/validate.py`。この直しの回で、`origin/main` の写しとの比較を CI に足した（下の「レビューへの対応」）。
 - F4 容量: 型と扱いを決めた。下の容量の表で、準備で拒否する上限のうち `stack_bound`、`pending_bound`、`pinned_bound` の3つは、実行のループの単位が、準備の受け入れる種類について導いて測った（容量の表）。
@@ -892,7 +892,7 @@ PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は�
 ### 次の単位へ
 
 - まとめて進める環境の単位: 席を選ぶのは `Decision::actor` で、`subject` ではない。Possession のターンには、操る人のエージェントが操られた人の決定に答え、その観測（操る人の `observe`）を受け取る。観測を数値にする時、`Zone::PossessedTrash` と、操る人に見える相手の手札を落とさない。`Observation::unreached` が 0 でない観測は捨てるか数える。
-- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`Step::Call`、`PlaySupply`、`Become`、`Inherit` は、まだ届かない欄である。Band of Misfits が Caravan を使う時のホストと `pins`、Royal Carriage の `keeps` は、場の記録の式に足す。
+- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`Step::Call`、`PlaySupply`、`Become`、`Inherit` は、まだ届かない欄である。Royal Carriage の `keeps` は、場の記録の式に足す。Band of Misfits が Supply の Caravan を使う場合は、2025 年 2 月のエラッタのページによれば現行の文面では起きない（持続カードを使えない。ページから読んだことで、作っていない）ので、そのホストと `pins` は足さない。旧い文面（Dark Ages のルールブック 2020 年版）を採ることになった時だけ足す。
 - Nocturne の群: Boon と The River's Gift の保留効果、`KEEP_UNTIL_CLEANUP` は保留効果の上限に足す。Night フェイズのある Possession のターンは、操る人が Night の決定にも答える。
 - 速さの単位: 下の暫定の値を参照。`Own::drawn_seen` で `Own` は 2 バイト増えたが、`ExtraTurns` が 4 バイト減り、`State` は origin/main と同じ 5,734 バイトである（PR 21 のレビューの後の回の `print_sizes`）。
 
@@ -971,7 +971,7 @@ PR 21 の2つのレビュー（A は仕組みと観測、B は規則）の求め
 ### 場に残る札
 
 - 規則: Duration を直接使った札だけが、その Duration と一緒に残る（Seaside2nd の PDF 3 ページ目、ユーザーが提供した 2019 年の規則の変更を集めたページの、場に出さずに使った持続カードの節。[cards/seaside.md](../rules/cards/seaside.md) の共通の決まり）。前の `Zones::staying` は `keeps` を不動点までたどったので、Throne Room が使った Throne Room が Duration を使うと、外側の Throne Room も残った。
-- 表し方: `keeps` は「この札を直接使った札」のままにし、Clean-up はホストから1段だけたどる（ホストと、ホストの `keeps`）。次の群（今の文面の Band of Misfits、Way of the Mouse のように、場に出さない Duration の効果を別の札がホストとして持つもの）で要る区別は、「ホストがその Duration 自身か、代わりに効果を持つ札か」である。これは保留効果の項目の側の性質で、同じ札が自分の効果と代わりの効果を両方持つこともある。`keeps` の項目ごとの印では表せない（Throne Room は Band of Misfits を直接使っている）。そのため、その群は保留効果の項目に「代わりに持つ」印を足し、その項目のホストからは `keeps` をたどらないようにすればよく、今の `keeps` と1段の決まりは取り消さずに残る。次の群の振る舞いは作っていない（`zones.rs` の `staying` の説明に書いた）。
+- 表し方: `keeps` は「この札を直接使った札」のままにし、Clean-up はホストから1段だけたどる（ホストと、ホストの `keeps`）。この回のレビューの前の版は、次の群（今の文面の Band of Misfits と Way of the Mouse）が場に出さない Duration の効果を代わりに持つと書き、保留効果の項目に印を足す計画を立てていた。これは誤りだった（第2回のレビューの求め 1）。2025 年 2 月のエラッタのページの表では、Band of Misfits、Overlord、Inheritance、Way of the Mouse が選べるのは持続でないカードだけで、Necromancer と Captain は前から持続でないカードだけを使う。ここまでに読んだページでは、場に出さずに持続カードを使う札は今はなく、保留効果のホストはいつもその持続カード自身である。そのため、1段の決まりに印は要らず、保留効果の項目はそのままでよい（ページから読んだことで、29 枚の外の札は作っていない）。次の群が扱うのは、2025 年のルール（持続カードか、それを再使用した札がターンの終わりに場にないと、その分の使用時効果を失う）である。
 - B の3つの場合を、直す前に落ちるテストにした（コミット 7bac17d）。`cargo test --locked --lib -- throne_room_on_throne_room of_two_throne_rooms staying_takes throne_room_on_caravan_stays a_second_outpost_play` は、直す前に `test result: FAILED. 4 passed; 4 failed` を出し、`left: [2, 1, 0] right: [1, 1, 0]`（Caravan と Village）、`left: [2, 2] right: [1, 2]`（2枚の Caravan）、`left: [2, 1] right: [1, 1]`（Outpost と Village）と、区画のテストの `left: 7 right: 6` で落ちた。直した後（コミット 85d62ab）、同じ名前に `row_cleanup` を足したコマンドは `test result: ok. 9 passed` を出した（Throne Room と Caravan、Throne Room と Outpost、Throne Room で Throne Room を使った Village と Smithy の3つのテストを含む。どれも前と同じ振る舞い）。「どちらも残る」を固定していた2つのテストは、名前と確かめる値を直した（`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`staying_takes_the_hosts_and_the_cards_that_played_them_directly`）。
 - 不動点に戻す植え: `Zones::staying` を前の不動点に戻すと、`cargo test --locked --lib` は `test result: FAILED. 370 passed; 4 failed` を出し、`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`throne_room_on_throne_room_on_two_caravans_keeps_the_inner_one_with_both`、`throne_room_on_throne_room_on_outpost_keeps_the_inner_one_only`、`staying_takes_the_hosts_and_the_cards_that_played_them_directly` が落ちた（未追跡の `scratch/plants.py` の `staying_fixed_point`）。
 - 固定の上限: 動かない。上限の式は、ターンの間に1つの Throne Room の木が固定する記録を数える。ターンの間の振る舞いは変わらず、Clean-up の後に残る記録が減るだけなので、測る最大は増えず、導いた値も同じである（`each_copy_pins_the_records_of_its_row` など、上限のテストは全部の実行で通った）。
@@ -1121,7 +1121,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 B が上限に届かせた最小の状態が、今どうなるか。どれも設計の意図で、動かしていない。
 
-- 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う）: 25 個は全部同じ値なので、数 25 の1項目になる設計である。同じ値の Caravan の項目がまとまることは、試金石の第1群の単位で動かした（テスト `two_caravans_draw_two_cards_next_turn_one_at_a_time`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`）。Band of Misfits は動かしていない。
+- 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う。後の5枚は、現行の文面では起きない。2025 年 2 月のエラッタのページによる。旧い文面の見積りとして残す）: 25 個は全部同じ値なので、数 25 の1項目になる設計である。同じ値の Caravan の項目がまとまることは、試金石の第1群の単位で動かした（テスト `two_caravans_draw_two_cards_next_turn_one_at_a_time`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`）。Band of Misfits は動かしていない。
 - 追加ターン（Possession を Throne Room で重ねる）: 2023 年のエラッタで、重ねても Possession のターンは1つである。別のターンに予約されたものは、直前のターンのプレイヤーのものから行う（`ExtraTurns::take`、[turn-structure.md](../rules/turn-structure.md) の手順 1.2）。Q-0011 のユーザーの回答は予約された順だが、エンジンはそれに従わず、2つの wiki のページの決まりに従う。違いの最小の例は Q-0011 にある。
 - 山札の上の既知の札 17 枚（Bureaucrat を 17 回、引かずに）: 山札の位置の列に 17 個の分かった位置が積まれる設計である。列は総枚数まで持てる。
 - 手放せない場の記録: B の計算では、前の `pinned_bound` の式は M1 の正しい王国で 64 を超える。試金石の第1群の単位で、式を種類ごとの `pins` の和に決め直した（容量の表の場の記録の行）。受け入れる 29 種の最も深い王国で 51 である。
@@ -1155,7 +1155,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 | 19 | Druid の3つの Boon は準備で表向きにし、山から外す | 確認 | Dominion-Nocturne-Rules p.6 | `FateDecks::druid` |
 | 20 | Way で Duration を使うと、自分の能力で使った時だけ残る。Mouse は脇の札を脇に置いたまま使い、それは動けない | 確認 | Dominion-Menagerie-Rules p.3、p.14 | `This::Aside` |
 | 21 | Trait は王国の Action か財宝の山に1つ。Cheap は 1 コイン下げ、0 未満にしない。Reckless は1回の使用で指示を2回たどり、場から捨てる時に山へ戻す | 確認。案 B は Reckless を「2回使う」としていた | DomPlunder p.3–4、p.7–8 | F2 |
-| 22 | Band of Misfits は Supply の札を Supply に置いたまま使い、それは場にない。Band of Misfits はその札が残る間残る。Command は選べない | 確認。案 B は「その札になる」としていた | Dominion-Rules-DarkAges p.5 | F1 |
+| 22 | Band of Misfits は Supply の札を Supply に置いたまま使い、それは場にない。Command は選べない。Band of Misfits はその札が残る間残る（旧い文面。2025 年 2 月のエラッタのページは、現行の文面で持続カードを選べなくした。ページから読んだことで、作っていない） | 確認。案 B は「その札になる」としていた | Dominion-Rules-DarkAges p.5 | F1 |
 | 23 | Overlord は選んだ札に場を離れるまでなる。Command の制限 | 前半は確認（手元の版）、後半は見つからない | Dominion-Empires-Rules p.10 | Q-0007。`become_card` |
 | 24 | Debt があると購入できない。Buy フェイズに返し、Buy を使わない | 確認 | Dominion-Empires-Rules p.4 | `BuyAnswer::PayDebt` |
 | 25 | Potion を含むコストの比べ方 | 確認 | Dominion-Alchemy-Rules p.2 | `Cost::le` |
@@ -1178,7 +1178,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 
 まとめると、41 項目のうち、ルールブックで確かめたものが 37 ある（31 は第1回、32 から 41 は第2回の直しで足した）。そのうち 8 項目（1、3、9、10、13、17、21、22）は案の仮定と、4 項目（2、32、33、34）は前の回の設計と食い違い、設計を変えた。37 はルールブックが統括の裁定と食い違い、裁定に従って報告した。一部だけ確かめ、残りが見つからないものが 3（5、23、39）、見つからないものが 1（26）である。見つからない部分は [docs/rules/open-questions.md](../rules/open-questions.md) の Q-0005、Q-0007、Q-0008、Q-0011 にした。
 
-カードの単位で決める細部（ここでは決めない）: Way of the Mouse が脇の Duration を使った時に、Way に使った札が残るか。Vassal で使う札がシャッフルで動いた場合。Sentry の2枚の捨ては1枚ずつの捨てで、それぞれ公開になる（何枚かを一度に捨てる扱いにするかは Q-0009 の答えで決める）。Cursed Gold 以外の財宝の自動の可否。
+カードの単位で決める細部（ここでは決めない）: 2025 年のルールで、持続カードか、それを再使用した札がターンの終わりに場にない時に、使用時効果を失うこと（2025 年 2 月のエラッタのページ。持続カードを使う札を重ねた時の、再使用した分だけを失うことを含む。ページから読んだことで、作っていない）。Vassal で使う札がシャッフルで動いた場合。Sentry の2枚の捨ては1枚ずつの捨てで、それぞれ公開になる（何枚かを一度に捨てる扱いにするかは Q-0009 の答えで決める）。Cursed Gold 以外の財宝の自動の可否。
 
 ## 書いたカード（77 枚、型の確認だけ）
 

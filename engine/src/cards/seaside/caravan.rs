@@ -7,8 +7,10 @@ impl Behavior for Caravan {
     const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-/// Each play registers its own next-turn half, hosted by `me`'s host: this Caravan, or the Band
-/// of Misfits that played it from the Supply. A Throne Room that played it is in its `keeps`.
+/// Each play registers its own next-turn half, hosted by this Caravan. A Throne Room that played
+/// it is in its `keeps`. By the supplied page on the February 2025 errata no current card plays
+/// a Duration card without it entering play, so no other card hosts the half (read from the
+/// pages, not built).
 /// Two plays register the same value, which the engine keeps as one entry with a count of two.
 fn play(h: Hook<'_, Caravan>, me: Me) {
     let mut p = h.plan();
@@ -250,6 +252,6 @@ mod tests {
     /// them apart through P1's next decision.
     #[test]
     fn the_card_caravan_draws_when_played_is_hidden_from_the_other_player() {
-        alike(P1, drawing(&PILES, id::CARAVAN), 1, playing(&[id::CARAVAN]));
+        alike(P1, drawing(&PILES, id::CARAVAN, 1), 1, playing(&[id::CARAVAN]));
     }
 }

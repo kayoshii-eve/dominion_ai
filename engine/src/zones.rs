@@ -920,10 +920,15 @@ impl Zones {
     /// Throne Room that played the Throne Room that played a Caravan is discarded (Seaside2nd
     /// p.3 names the card that played the Duration card; the supplied page on the 2019 rule
     /// changes says so of a Throne Room that played another card). Every host today is the
-    /// Duration card itself. A later card that hosts the effect of a card played without
-    /// entering play (Band of Misfits) must not bring in the card that played it, by the same
-    /// page: that unit marks such hosts on the pending entry and leaves `keeps` as it is. A
-    /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
+    /// Duration card itself. By the supplied page on the February 2025 errata, no current card
+    /// plays a Duration card without it entering play (Band of Misfits, Overlord, Inheritance
+    /// and Way of the Mouse name non-Duration cards; Necromancer and Captain already did), so a
+    /// card never hosts the effect of a Duration card it did not play, and this one-step rule
+    /// needs no mark on the pending entry. Read from the pages, not built: those cards are
+    /// outside the 29. What the next units meet instead is the 2025 rule that a Duration card,
+    /// or a card that repeated one, loses what it set up when it is not in play at the end of
+    /// the turn. A card's own Duration test reads `State::behavior_of`, so an inherited Duration
+    /// stays.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
         let live = self.live_bits();
         let hosts = hosts.bits() & live;

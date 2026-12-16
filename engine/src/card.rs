@@ -247,7 +247,9 @@ impl PlayId {
 pub(crate) struct Me {
     pub(in crate::kernel) owner: Player,
     /// The in-play card that stays in play for this play's lasting effects. The played card
-    /// itself, or the Band of Misfits that played a Supply card.
+    /// itself, or the Band of Misfits that played a Supply card. Under the current wording a Band
+    /// of Misfits plays no Duration card (the supplied page on the February 2025 errata; read
+    /// from the page, not built), so it would host a lasting effect only under the older wording.
     pub(in crate::kernel) host: PlayRef,
     /// What "this" means in the instructions being followed.
     pub(in crate::kernel) this: This,
