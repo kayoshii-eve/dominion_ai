@@ -916,21 +916,18 @@ impl Zones {
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
-    /// it is kept by a card that stays. A fixed point over `keeps`, computed each Clean-up. A
-    /// card's own Duration test reads `State::behavior_of`, so an inherited Duration stays.
+    /// it played a host directly (it is in that host's `keeps`). One step, not a closure: a
+    /// Throne Room that played the Throne Room that played a Caravan is discarded (Seaside2nd
+    /// p.3 names the card that played the Duration card; the supplied page on the 2019 rule
+    /// changes says so of a Throne Room that played another card). Every host today is the
+    /// Duration card itself. A later card that hosts the effect of a card played without
+    /// entering play (Band of Misfits) must not bring in the card that played it, by the same
+    /// page: that unit marks such hosts on the pending entry and leaves `keeps` as it is.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
         let live = self.live_bits();
-        let mut stay = hosts.bits() & live;
-        loop {
-            let mut next = stay;
-            for ix in bits(stay) {
-                next |= self.play.cards[ix].keeps.bits() & live;
-            }
-            if next == stay {
-                return HostSet::from_bits(stay);
-            }
-            stay = next;
-        }
+        let hosts = hosts.bits() & live;
+        let players = bits(hosts).fold(0, |k, ix| k | self.play.cards[ix].keeps.bits());
+        HostSet::from_bits(hosts | players & live)
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
