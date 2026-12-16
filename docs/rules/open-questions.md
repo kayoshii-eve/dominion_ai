@@ -104,6 +104,7 @@
 - 分かっていること:
   - 手元の Empires のルールブックでは、Overlord は選んだカードに場を離れるまでなる。自分を動かす効果は Overlord を動かす。Throne Room で複数回使うと、選ぶのは1回目だけである。Command についての記述はない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 10 ページ目]
   - 手元の Dark Ages のルールブック（2020 年版）では、Band of Misfits は Supply のカードを Supply に置いたまま使い、そのカードは場に出ない。Command のカードは選べない。[確認: sources/rulebooks/text/Dominion-Rules-DarkAges.txt の PDF 5 ページ目]
+  - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ。29 枚の外の札で、作っていない]
   - `data/cards/empires/overlord.toml` は Overlord に Command の種別を付けている（dominiontabs の現行版の情報）。Empires のルールブックが後の改訂を反映していない可能性がある。[未確認]
   - エンジンは両方の形を表せる（`Plan::become_card` と `Plan::play_supply`）。Overlord のカードの単位で、この答えに合わせて選ぶ。
 - 回答:
@@ -166,7 +167,7 @@
   - 2つの決まりを比べた（2026-12-17、ブランチ `m1/probe-turns`。回答の後に分かった事実）。
     - ページの決まりの中では、2人戦で各ターンに Outpost（0 回から 2 回）と Possession（使うか使わないか）を全部選んで進めると、1人に複数のターンが待つ時にその人がどの順を選んでも、行うターンは同じだった。エンジン（直前のターンのプレイヤーの項目を予約された順に取る）と、ページの決まりの選び方を全部、同じ手で並べて進めた。`cd engine && cargo test --locked --lib the_queue_takes -- --nocapture` が `extra turn model: joint_points=331 page_choices=347 outpost_not_taken=136 possessed_not_taken=24 longest_queue=3` と表示した。
     - 予約された順の決まり（回答）とページの決まりは、Outpost の 2023 年の制限があると違うターンを選ぶことがある。最小の例は下の「確かめたいこと」にある。どれだけの場合で分かれるかを数えた型はブランチの外の下書きで、リポジトリから動かし直せないので、その数は書かない。
-  - エンジンの今: ページの決まりを実装している（`engine/src/turn.rs` の `ExtraTurns::take`、テスト `an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`）。1ターンに得た追加ターンは、ターンが終わった時に、Outpost のターン、Possession のターンの順で列の最後に入る。2026-12-17 までは、予約された順に行っていた。
+  - エンジンの今: ページの決まりを実装している（`engine/src/turn.rs` の `ExtraTurns::take`、テスト `an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`）。「続けて」は Q-0017 の選択肢 A（ターンの順で、直前のターンだけを見る）で数える。1ターンに得た追加ターンは、ターンが終わった時に、Outpost のターン、Possession のターンの順で列の最後に入る。2026-12-17 までは、予約された順に行っていた。
 - 選択肢:
   - A. 予約された順に行う（先に予約されたものが先）。
   - B. 後に予約されたものを先に行う。
@@ -253,6 +254,10 @@
 - 選択肢:
   - A. 追加ターンの Clean-up まで残る（エンジンの今の読み）。
   - B. 与えたターンの Clean-up で捨てる。
+- 確かめたいこと（2026-12-17、1ターンに使った2枚目の Outpost。よく起きる場合）: 2023 年のエラッタの後、1ターンに得る追加ターンは1つで、2枚目の Outpost の追加ターンは、あなたの3回続けてのターンになるので来ない。次の手札はどちらの Outpost でも3枚になる。最小の例: Village を使い、手札の Outpost を2枚使う。
+  - エンジンの今: 1枚目の Outpost は追加ターンの Clean-up まで場に残り、2枚目の Outpost は使ったターンの Clean-up で捨てる（テスト `of_two_outposts_in_one_turn_only_the_first_stays`、`engine/src/cards/seaside/outpost.rs`）。
+  - もう1つの答え: 2枚とも追加ターンの Clean-up まで場に残る。
+  - 違いは、2枚目の Outpost が1ターンの間あなたの山札の巡りの外にあるかだけである。どちらがよいか。
 - 確かめたいこと（2026-12-17、追加ターンが来ない Outpost）: 2023 年のエラッタの後は、追加ターンが来ない時も Outpost を使える（次の手札は3枚になる）。最小の例: あなたの Possession のターン（相手が操る）の直後のあなたの普通のターンに、あなたが Outpost を使う。その追加ターンはあなたの3回続けてのターンになるので来ない。次の手札は3枚である。
   - エンジンの今: この Outpost は、使ったターンの Clean-up で捨てる。後のターンにすることがないので、Seaside2nd の PDF 3 ページ目の Duration の決まりから、そう読んだ。Outpost について直接書いた出典はない。
   - もう1つの答え: あなたの次のターンの Clean-up まで場に残る。
@@ -270,7 +275,8 @@
   - 同じページのコメント欄に、ターンの順で読む前提の例を書いた投稿がある。それを確かめた回答はない。[確認]
   - 追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版、ユーザーが提供）のコメント欄には、2人戦で、2人の Possession のターンの間に操る人のターンが挟まれば制限にかからない、という書き込みがある。ターンの順で読む選択肢 A に合う。同じコメント欄の、同じ人に Possession のターンと Outpost のターンが待つ例も、取る時にターンの順で数えている。[確認]
   - 上の最小の例をはっきり書いた所は、どちらのページにも手元のルールブックにもない。[未確認]
-  - エンジンは当面、ターンの順で読む（選択肢 A）。`engine/src/turn.rs` の `ExtraTurns::take` と、2つの例のテスト `a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn`、`possessed_turns_of_the_two_players_may_follow_each_other`（`engine/src/cards/alchemy/possession.rs`）に、この質問の ID を書いた。Q-0011 の比べ方は、どちらの読みでも2つの順の決まりが同じになることを、下書きの型（ブランチの外）で確かめた。
+  - エンジンは当面、ターンの順で読む（選択肢 A）。`engine/src/turn.rs` の `ExtraTurns::take` と、2つの例のテスト `a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn`、`possessed_turns_of_the_two_players_may_follow_each_other`（`engine/src/cards/alchemy/possession.rs`）に、この質問の ID を書いた。
+  - Q-0011 との関係: 待っている追加ターンを取る時、エンジンは Possession のターンの「2回続け」と Outpost のターンの「3回続け」を、どちらも直前のターンから見る（`ExtraTurns::take`）。Q-0011 でエンジンが従うページの決まりも、直前のターンを行ったプレイヤーのものから取るので、この読みの上に立つ。B を選ぶと Possession のターンを取るかどうかの数え方が変わるので、Q-0011 の例で行うターンが変わるかもしれない。変わる場合の数は測っていない [未測定]。
 - 選択肢:
   - A. ターンの順で、直前のターンだけを見る（エンジンの今の読み）。
   - B. そのプレイヤー自身のターンの並びで見る。
@@ -287,11 +293,12 @@
 - 質問: 相手に操られたあなたのターンに、あなたが Outpost を使う。その直後にあなたの Outpost のターンを行うか。
 - 分かっていること:
   - 2023 年のエラッタの Outpost は、追加ターンがそのプレイヤーの3回続けてのターンになる時だけ行わない。操られたターンはあなたのターンに数える（Dominion-Alchemy-Rules の PDF 5 ページ目）。操られたターンの前は相手のターンなので、Outpost のターンは2回続けてで、行う。[確認: 追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版、ユーザーが提供、リポジトリには入れない）、Dominion-Alchemy-Rules の PDF 5 ページ目]
-  - Possession のページ（2026-11-14 の版、ユーザーが提供、リポジトリには入れない）の脚注は、追加のターンを生むカードについて、追加ターンの直後の追加ターンは得られないとまとめている。字のとおりに取ると、この Outpost のターンは行わない。[確認]
+  - Possession のページ（2026-11-14 の版、ユーザーが提供、リポジトリには入れない）の本文（他の追加ターンを与える効果との相互作用の節）は、支配ターンを被支配者のターンに数え、Outpost などが追加ターンを得られないのは「1つ前のターンが支配ターンである場合」と書く。操られたターンの1つ前は操る人のターンなので、本文の字のとおりに取ると、この Outpost のターンは行う。同じ節は、支配ターンの中で得た追加ターンも、ふつうに予約されると書く。[確認]
+  - 同じページの脚注は、追加のターンを生むカードについて、追加ターンの直後の追加ターンは得られないとまとめている。字のとおりに取ると、この Outpost のターンは行わない。[確認]
   - 最小の例: 相手が普通のターンに Possession を使う。あなたの操られたターンに、あなたが Outpost を使う（決めるのは相手）。
     - エンジンの今（A）: その直後にあなたの Outpost のターンを行い、あなたが自分で決める。その後にあなたの普通のターンが来る。あなたは3ターン続けて行い、初めの2つが追加ターンである。テスト `outpost_in_a_possessed_turn_gives_the_possessed_player_an_extra_turn_of_their_own`（`engine/src/cards/alchemy/possession.rs`）。
     - もう1つの答え（B）: Outpost のターンは行わない（次の手札は3枚のまま）。操られたターンの後は、あなたの普通のターンになる。
-  - エンジンはエラッタのページの Outpost の文面と Dominion-Alchemy-Rules の PDF 5 ページ目に従い、A を選んでいる。脚注は要約と読んだ。
+  - エンジンはエラッタのページの Outpost の文面、Possession のページの本文、Dominion-Alchemy-Rules の PDF 5 ページ目に従い、A を選んでいる。脚注は要約と読んだ。
 - 選択肢:
   - A. 行う（エンジンの今）。
   - B. 行わない。

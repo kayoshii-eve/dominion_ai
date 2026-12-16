@@ -184,8 +184,8 @@ pub(crate) enum TurnKind {
 /// Capacity 4. The same model test finds 3 as the longest queue. If an entry would still not
 /// fit, `dropped` counts it and the turn is not taken. Nothing panics. The bound holds for one
 /// entry per kind and turn: a rule that reserved one entry per play would fill the queue with
-/// possessed turns that lapse and drop a valid Outpost turn, as in reviewer A's three-turn game
-/// (`possessions_played_twice_in_three_turns_drop_no_turn`). A unit that adds extra-turn cards
+/// possessed turns that lapse and drop a valid Outpost turn, as in the three-turn game of
+/// `possessions_played_twice_in_three_turns_drop_no_turn`. A unit that adds extra-turn cards
 /// or another counting rule derives the capacity again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct ExtraTurns {

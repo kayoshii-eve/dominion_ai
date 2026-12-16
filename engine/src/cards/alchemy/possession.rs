@@ -348,7 +348,7 @@ mod tests {
     }
 
     /// The 2023 errata give one possessed turn per turn however often Possession is played.
-    /// Reviewer A's three-turn game: P0 plays Outpost and Possession twice; in its Outpost turn
+    /// A three-turn game: P0 plays Outpost and Possession twice; in its Outpost turn
     /// P0 plays Possession twice; in P1's possessed turn P1 plays Outpost and Possession twice.
     /// P1's Outpost turn comes next, then P0's possessed turn, and no turn is dropped. A queue
     /// that reserved a possessed turn per play would hold four that lapse here and drop P1's
