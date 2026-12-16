@@ -4,10 +4,14 @@
 //! Explicit-state exploration. A node is a real `State` at the first decision a turn returns.
 //! An action plays one turn there with real card plays and runs `State::step` until a later
 //! turn returns a decision or the game is over. Nodes whose `Key` is equal are merged, and the
-//! exploration runs until no new key appears: the properties then hold for plays of any length
-//! within the scope. Each key keeps up to `witnesses` concrete states reached by different
-//! paths, and every action runs from each of them: their outcomes must be equal, which checks
-//! that the key holds everything a later turn depends on.
+//! exploration runs until no new key appears. Each key keeps up to `witnesses` concrete states
+//! reached by different paths, chosen to differ in `shade`, and every action runs from each of
+//! them: their outcomes must be equal. Before each turn, `Run::prep` arranges the state (hands,
+//! decks, discard piles, Actions, the Supply). So a pass holds for plays of any length within
+//! the scope only for code that reads nothing outside the key and the parts `shade` varies; the
+//! turn number, natural hands, decks and discard piles, the Supply, other tokens and the
+//! possessed player's set-aside cards are never varied. The oracle over natural games
+//! (`natural`) reaches those, along the games it plays.
 //!
 //! `Spec` is the documents' turn sequence (`docs/rules/turn-structure.md` 1.2, 1.3, 11.2),
 //! written from the documents and not from `ExtraTurns`. The checks compare the engine with it
@@ -26,6 +30,9 @@ use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::{ActionPhase, EngineFrame, GainTo, Phase, TurnKind, When};
 use crate::zones::{Loc, Move};
+
+#[path = "verify_natural.rs"]
+mod natural;
 
 const N: u8 = 0;
 const O: u8 = 1;
@@ -98,6 +105,17 @@ impl Plays {
     /// Throne Rooms that played a Caravan directly.
     fn caravan_thrones(self) -> u8 {
         [0, 0, 1, 1][self.caravan as usize]
+    }
+
+    fn played(self) -> Played {
+        Played {
+            outposts: self.outposts().into(),
+            outpost_by_throne: self.outpost == 3,
+            possessions: self.possessions().into(),
+            caravans: self.caravans().into(),
+            caravan_plays: self.caravan_plays().into(),
+            thrones_on_caravans: self.caravan_thrones().into(),
+        }
     }
 
     fn cards(self) -> Vec<CardId> {
@@ -174,10 +192,26 @@ impl fmt::Display for Action {
     }
 }
 
-/// The documents' turn sequence. `now` is the turn in progress, `prev_mine` whether the turn
-/// before it was the same player's, `waiting` the extra turns reserved and neither taken nor
-/// lapsed, sorted (the order reserved does not enter the rule), `last_normal` the player of the
-/// last normal turn.
+/// What one turn played, as the documents' rule reads it. Built from `Plays` by the exploration
+/// and from the decisions of a game by the natural-games oracle (`natural`).
+#[derive(Clone, Copy, Default, Debug)]
+struct Played {
+    outposts: u16,
+    /// The turn's first Outpost was played by a Throne Room.
+    outpost_by_throne: bool,
+    possessions: u16,
+    /// Caravan cards played, and the plays of them (each play draws a card at the next turn).
+    caravans: u16,
+    caravan_plays: u16,
+    /// Throne Rooms that played a Caravan directly.
+    thrones_on_caravans: u16,
+}
+
+/// The documents' turn sequence, the one statement of it that the exploration and the
+/// natural-games oracle both compare the engine with: a changed reading is changed here once.
+/// `now` is the turn in progress, `prev_mine` whether the turn before it was the same player's,
+/// `waiting` the extra turns reserved and neither taken nor lapsed, sorted (the order reserved
+/// does not enter the rule), `last_normal` the player of the last normal turn.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Spec {
     now: T,
@@ -189,7 +223,9 @@ struct Spec {
 impl Spec {
     /// Turn-structure 1.2: an Outpost turn is not taken as its player's third turn in a row,
     /// a possessed turn not as its player's second extra turn in a row; a row is counted in the
-    /// order turns are taken (Q-0017, option A).
+    /// order turns are taken (Q-0017, option A). A possessed turn is its possessed player's turn,
+    /// so that player's Outpost turn right after it is a second turn in a row and is taken
+    /// (Q-0018, option A).
     fn allowed(&self, t: T) -> bool {
         let mine = self.now.0 == t.0;
         match t.1 {
@@ -200,12 +236,13 @@ impl Spec {
     }
 
     /// Turn-structure 11.2: one Outpost turn for the player and one possessed turn for the other
-    /// player, however many times each card was played.
-    fn reserve(&mut self, plays: Plays) {
-        if plays.outposts() > 0 {
+    /// player, however many times each card was played. An Outpost played in a possessed turn
+    /// gives the possessed player the Outpost turn (Q-0018, option A).
+    fn reserve(&mut self, played: &Played) {
+        if played.outposts > 0 {
             self.waiting.push((self.now.0, O));
         }
-        if plays.possessions() > 0 {
+        if played.possessions > 0 {
             self.waiting.push((1 - self.now.0, P));
         }
         self.waiting.sort();
@@ -213,8 +250,9 @@ impl Spec {
 
     /// Turn-structure 1.2 and 1.3: every turn that may come next, with the turns left waiting.
     /// The last turn's player's waiting turns go first, in any order that player chooses, then
-    /// the other player's; a turn the limits refuse leaves; with none left, the player after the
-    /// last normal turn's takes a normal turn.
+    /// the other player's (the pages' rule; the user's answer to Q-0011, the whole queue in the
+    /// order reserved, would change this one place); a turn the limits refuse leaves; with none
+    /// left, the player after the last normal turn's takes a normal turn.
     fn next(&self) -> BTreeSet<(T, Vec<T>)> {
         let mut out = BTreeSet::new();
         let mut open = vec![self.waiting.clone()];
@@ -243,6 +281,53 @@ impl Spec {
             prev_mine: t.0 == self.now.0,
             waiting: rest,
             last_normal: if t.1 == N { t.0 } else { self.last_normal },
+        }
+    }
+
+    /// Who answers a decision about `subject` during the turn `now`: the possessor for the
+    /// possessed player in a possessed turn, the subject otherwise (alchemy.md, Possession).
+    fn actor(now: T, subject: u8) -> u8 {
+        if now.1 == P && subject == now.0 {
+            1 - subject
+        } else {
+            subject
+        }
+    }
+
+    /// Turn-structure 10.4 and seaside.md: the next hand is three cards after a turn that played
+    /// Outpost, five otherwise.
+    fn hand(played: &Played) -> u8 {
+        if played.outposts > 0 {
+            3
+        } else {
+            5
+        }
+    }
+
+    /// What stays in play after the Clean-up of `player`'s turn that played `played`, when `next`
+    /// is the turn after it, as Outpost, Caravan and Throne Room cards. The turn's first Outpost
+    /// stays only when its own turn comes next, until that turn's Clean-up (Q-0016, option A,
+    /// with the two cases that question lists); each Caravan stays; a Throne Room stays only when
+    /// it played directly a Duration card that stays (seaside.md), not when it played a Throne
+    /// Room that did.
+    fn in_play_after(player: u8, next: T, played: &Played) -> [u16; 3] {
+        let outpost = played.outposts > 0 && next == (player, O);
+        [
+            u16::from(outpost),
+            played.caravans,
+            u16::from(outpost && played.outpost_by_throne) + played.thrones_on_caravans,
+        ]
+    }
+
+    /// Turn-structure 11.2 and the tie rule: more points win; on a tie the player with fewer
+    /// normal turns wins, extra turns not counted, and equal turns share the win. Normal turns
+    /// alternate from P0, so P0 is one ahead exactly when it had the last one.
+    fn winner(&self, vp: [i16; 2]) -> Option<u8> {
+        match vp[0].cmp(&vp[1]) {
+            core::cmp::Ordering::Greater => Some(0),
+            core::cmp::Ordering::Less => Some(1),
+            core::cmp::Ordering::Equal if self.last_normal == 0 => Some(1),
+            core::cmp::Ordering::Equal => None,
         }
     }
 }
@@ -398,9 +483,9 @@ impl Run {
     fn answer(&mut self, c: Choice) {
         let d: Decision = self.s.decision().expect("harness: a decision to answer");
         let possessed = self.now.1 == P;
-        let want = if possessed && d.subject.0 == self.now.0 { d.subject.other() } else { d.subject };
+        let want = Spec::actor(self.now, d.subject.0);
         self.possessed_decisions += u64::from(possessed);
-        self.v.check(4, d.actor == want, || {
+        self.v.check(4, d.actor.0 == want, || {
             format!("{:?} for P{} was answered by P{} in {}", d.kind.asker, d.subject.0, d.actor.0, words(self.now))
         });
         let before = self.s.turn.number;
@@ -798,11 +883,11 @@ fn transition(
     t.longest_queue = t.longest_queue.max(r.longest_queue);
     t.possessed_decisions += r.possessed_decisions;
     let mut after = node.spec.clone();
-    after.reserve(a.plays);
+    after.reserve(&a.plays.played());
     if a.end {
         let over = r.s.result;
         let hand = r.s.size(Loc::Hand(x));
-        let drawn = if a.plays.outposts() > 0 { 3 } else { 5 };
+        let drawn = Spec::hand(&a.plays.played()) as u16;
         r.v.check(7, over.is_some() && r.s.turn.number == number && r.s.decision().is_none() && hand > 0, || {
             format!(
                 "the Province pile ran out and after the turn: over={}, turn {} (was {number}), P{}'s next hand {hand}",
@@ -823,12 +908,7 @@ fn transition(
         let mut winner = None;
         if let Some(res) = over {
             winner = res.winner.map(|p| p.0);
-            let want = match res.vp[0].cmp(&res.vp[1]) {
-                core::cmp::Ordering::Greater => Some(0),
-                core::cmp::Ordering::Less => Some(1),
-                core::cmp::Ordering::Equal if node.spec.last_normal == 0 => Some(1),
-                core::cmp::Ordering::Equal => None,
-            };
+            let want = node.spec.winner(res.vp);
             t.ties += u64::from(res.vp[0] == res.vp[1]);
             r.v.check(8, winner == want, || {
                 format!(
@@ -923,15 +1003,15 @@ fn transition(
         let (tt, pl) = seq[i];
         let following = seq.get(i + 1).map_or(w, |f| f.0);
         let draws = if w.0 == p.0 { pl.caravan_plays() as i32 - r.start_draws_waiting(p) as i32 } else { 0 };
-        let base = if pl.outposts() > 0 { 3 } else { 5 };
+        let base = Spec::hand(&pl.played()) as i32;
         let hand = r.s.size(Loc::Hand(p)) as i32;
         r.v.check(4, hand == base + draws, || {
             format!("after {} P{}'s hand is {hand} cards, where {base} were drawn and {draws} more at the start of its turn", words(tt), p.0)
         });
-        let stays = pl.outposts() > 0 && following == (p.0, O);
-        let want = [u8::from(stays), pl.caravans(), u8::from(pl.outpost == 3 && stays) + pl.caravan_thrones(), 0, 0];
+        let [o, c, tr] = Spec::in_play_after(p.0, following, &pl.played());
+        let want = [o, c, tr, 0, 0];
         let cards = [id::OUTPOST, id::CARAVAN, id::THRONE_ROOM, id::POSSESSION, id::VILLAGE];
-        let got = cards.map(|c| r.count(Loc::InPlay(p), c));
+        let got = cards.map(|c| u16::from(r.count(Loc::InPlay(p), c)));
         r.v.check(5, got == want, || {
             format!(
                 "after the Clean-up of {} P{} has in play Outpost, Caravan, Throne Room, Possession, Village {got:?}, the documents {want:?}",
@@ -1174,13 +1254,14 @@ fn verify(name: &str, caravans: &'static [u8], witnesses: usize) {
 mod tests {
     use super::*;
 
-    /// The reduced scope that `cargo test` runs: no Throne Room on Throne Room.
+    /// What plain `cargo test` (and so CI) runs: all 64 sets of plays, Throne Room on Throne Room
+    /// included, with at most 3 witnesses per key.
     #[test]
     fn the_turn_sequence_holds_in_the_reduced_scope() {
         verify("reduced", &[0, 1, 2, 3], 3);
     }
 
-    /// The full scope, three witnesses per key. Run in release:
+    /// The same 64 sets of plays with at most 64 witnesses per key. Run in release:
     /// `cargo test --release --locked --lib verify_turns -- --ignored --nocapture`.
     #[test]
     #[ignore = "the full run; see the skill verify-turn-sequence"]
