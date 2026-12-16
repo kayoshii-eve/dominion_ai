@@ -292,8 +292,8 @@ mod tests {
     }
 
     /// A draw changed to a card the deck does not hold at that point is reported at its position:
-    /// a card outside the game anywhere, and a Silver among the first hands, which come from the
-    /// starting decks of Coppers and Estates.
+    /// a card outside every game the engine runs, and a Silver among the first hands, which come
+    /// from the starting decks of Coppers and Estates.
     #[test]
     fn a_changed_draw_is_reported_at_its_position() {
         for seed in 0..20 {
@@ -303,8 +303,12 @@ mod tests {
             for _ in 0..5 {
                 let at = draws[pick.below(draws.len() as u32) as usize];
                 let Event::Drew { player, .. } = log.events[at] else { unreachable!() };
-                let moat = Event::Drew { player, card: Some(id::MOAT) };
-                assert_eq!(replay(&with(&log, at, moat)), Err(Mismatch::Draw { at, logged: id::MOAT }), "seed {seed}");
+                let baron = Event::Drew { player, card: Some(id::BARON) };
+                assert_eq!(
+                    replay(&with(&log, at, baron)),
+                    Err(Mismatch::Draw { at, logged: id::BARON }),
+                    "seed {seed}"
+                );
             }
             let at = draws[pick.below(10) as usize];
             assert!(at < 10, "the setup's draws come first");
@@ -342,7 +346,7 @@ mod tests {
             let choices = positions(&log, |e| matches!(e, Event::Choice { .. }));
             let at = choices[choices.len() / 2];
             let Event::Choice { actor, .. } = log.events[at] else { unreachable!() };
-            let bad = Choice::Card(id::MOAT);
+            let bad = Choice::Card(id::BARON);
             assert_eq!(
                 replay(&with(&log, at, Event::Choice { actor, choice: bad })),
                 Err(Mismatch::Choice { at, illegal: Illegal::NotOffered(bad) })
