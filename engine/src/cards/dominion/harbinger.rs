@@ -98,11 +98,16 @@ mod tests {
 
     /// Dominion2nd p.9, p.12: the other player knows of the discard pile only its top card, at
     /// Harbinger's decision and after the move of a card from it; showing the pile before the
-    /// move would leave every card of it known.
+    /// move would leave every card of it known; a pile of several of each kind keeps a mark when
+    /// a private move takes one card from it.
     #[test]
     fn harbinger_shows_the_other_player_only_the_top_of_the_discard_pile() {
         let mut g = Game::new(&["Harbinger"]);
-        g.arrange(P0, &[id::HARBINGER], &[id::COPPER], &[], &[id::GOLD, id::ESTATE, id::COPPER, id::SILVER]);
+        let mut discard = vec![id::GOLD];
+        discard.extend([id::ESTATE; 3]);
+        discard.extend([id::COPPER; 3]);
+        discard.push(id::SILVER);
+        g.arrange(P0, &[id::HARBINGER], &[id::COPPER], &[], &discard);
         g.hide_discard(P0);
         g.action_phase();
         g.play(id::HARBINGER);
