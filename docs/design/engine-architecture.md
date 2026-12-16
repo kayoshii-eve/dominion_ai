@@ -1053,6 +1053,78 @@ release の例は、`git archive` で取り出した origin/main（57ebff9）、
 - 大きさ: `cargo test --locked --lib print_sizes -- --nocapture` は `State 5734`、`Zones 3364`、`Own 894`、`ExtraTurns 12`、`Observation 5866` を出した。
 - CI: 手元の `bash ci/run.sh`（shellcheck は uvx の shim）は HEAD c948cee で `=== summary: 5 check(s), 0 failed` を出し、194 秒で終了コード 0 だった。GitHub の `gh pr checks 21` は、この回の途中の頭 a4ec9dc で `ci pass 3m39s`（run 49872568368、エンジンの検査は 18:30:42Z から 18:33:51Z）だった。最後の頭の結果は PR の本文に書く。
 
+## PR 21 の第2回のレビューの後で直したこと
+
+PR 21 の第2回のレビュー（頭 950dfee、求め 2、提案 6）の求めに応じた回である。エンジンの振る舞いは変えない。変えたのは、コメント、文書、テスト、テストの道具だけである。数は、書き添えたコマンドの1回の実行の出力である。
+
+### 場に出さずに持続カードを使う札
+
+- 誤りだった文: 前の回の文は、今の文面の Band of Misfits と Way of the Mouse が、場に出さない Duration の効果を別の札がホストとして持つ札だとし、次の単位が保留効果の項目に印を足すと書いた。ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表は、Band of Misfits、Overlord、Inheritance、Way of the Mouse が選べるのを持続でないカードに限る。Necromancer と Captain は前から持続でないカードだけを使う（Dominion-Nocturne-Rules の PDF 7 ページ目、Band of Misfits のページの関連カードの一覧）。ここまでに読んだページでは、場に出さずに持続カードを使う札は今はない。保留効果のホストは、いつもその持続カード自身である。そのため、1段の決まりに印は要らず、`keeps` も保留効果の項目もそのままでよい。ページから読んだことで、29 枚の外の札は作っていない。
+- 直した所: `engine/src/zones.rs` の `Zones::staying` の説明、`engine/src/card.rs` の `Me::host` の説明、`engine/src/cards/seaside/caravan.rs` の `play` の説明。本書の G2（121 行）、F1（127 行）、予約の欄（895 行）、上の「表し方」、容量の最悪ケース（保留効果 25 個）、ルールの仮定の表 22、カードの単位で決める細部（Way of the Mouse の1文を、2025 年のルールに替えた）。`docs/rules/open-questions.md` の Q-0007 に、2025 年の表を足した。
+- 探した語（`git grep -n -i -E "band of misfits|way of the mouse|misfits|stand-in|代わりに持つ|場に出さず|without entering play|ホストとして"`、`sources/` と `data/` を除く）。直さなかった所は、この PR が触らない文書である。`GLOSSARY.md` の「保留効果のホスト」の項（Supply の札を使った Band of Misfits と書く）、`docs/adr/0008-engine-language.md` と `docs/research/language-prototype-measurements.md` と `prototypes/` の M0 の試作（その試作の取り決めは、旧い文面の Band of Misfits が Supply の Caravan を使う）。範囲の外なので統括に知らせる。
+- 次の単位が扱うこと: 2025 年のルール。持続カードか、それを再使用した札（Throne Room など）がターンの終わりに場にない時、その分の使用時効果は失われる（2025 年 2 月のエラッタのページの「持続に関するルール変更」）。
+
+### 先に見せてから私的に動かす植え
+
+- 第2回のレビューの H12（Poacher が手札を先に見せてから捨てる）は、375 のテストを通り、持ち主が手札に残す札を全部、相手に見せた。この回の最初のテストも H12 を通した。原因は、私的な手順が手札から札を出す時の印の扱いにある。見せていない手順で札が手札を出ると、相手の印は、手札の各種類から1枚ずつ減る（`Zones::take` の `forget_one_of_each`）。手札が各種類1枚なら、1回の捨てで印が全部消える。そのため、残る札の確かめは、捨てる枚数より多い同じ種類を残す手札で行う。Poacher、Cellar、Militia、Artisan のテストはそうした。
+- 確かめ方: 残した札を `Game::known(viewer, at)`（見る側が知るその区画の札の数）で数え、0 を求める。
+- 第1回の直しの表の 24 のフックのそれぞれに、「手順が札を取る区画を、先に見せる」植えを入れた（未追跡の `scratch/plants.py` の RF01 から RF24。引く手順は山札の上、`look_top` と `place_known` は山札の上、`look_discard` と `discard_to_deck` は捨て札、`discard_selected` と `topdeck` は手札）。`cargo test --locked --lib` を1回ずつ動かした。落ちたテストは、見せる側の確かめだけを書く（`each_hook_writes_the_frames_setup_counts` は手順の数を数えるので、全ての引く手順の植えでも落ちるが、見え方の確かめではない）。
+
+| カード、フック | 手順 | 植え（先に見せる） | 落ちるテスト（落ちた数） |
+|---|---|---|---|
+| Artisan `PutBack` | `topdeck` | 手札を見せてから置く | `artisan_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`（4） |
+| Cellar `Discard` | `discard_selected` | 手札を見せてから捨てる | `cellar_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`（5） |
+| Cellar `Discard` | `draw` | 山札の上を見せてから引く | `the_cards_cellar_draws_are_hidden_from_the_other_player`（3） |
+| Council Room（自分） | `draw` | 同上 | `the_four_cards_council_room_draws_are_hidden_from_the_other_player`（3） |
+| Council Room（相手） | `draw` | 同上 | `the_card_council_room_gives_the_other_player_is_hidden_from_the_player`（3） |
+| Harbinger `play` | `draw` | 同上 | `the_card_harbinger_draws_is_hidden_from_the_other_player`（2） |
+| Harbinger `play` | `look_discard` | 捨て札を見せてから見る | `harbinger_shows_the_other_player_only_the_top_of_the_discard_pile`（3） |
+| Harbinger `FromDiscard` | `discard_to_deck` | 捨て札を見せてから山札へ | `harbinger_shows_the_other_player_only_the_top_of_the_discard_pile`（1） |
+| Laboratory | `draw` | 山札の上を見せてから引く | `the_cards_laboratory_draws_are_hidden_from_the_other_player`（2） |
+| Library `Next` | `draw` | 同上 | `the_cards_library_draws_are_hidden_from_the_other_player`（8） |
+| Market | `draw` | 同上 | `the_card_market_draws_is_hidden_from_the_other_player`（2） |
+| Merchant | `draw` | 同上 | `the_card_merchant_draws_is_hidden_from_the_other_player`（2） |
+| Militia `DiscardDown` | `discard_selected` | 手札を見せてから捨てる | `militia_leaves_the_cards_kept_in_hand_hidden_from_the_attacker`（3） |
+| Moat | `draw` | 山札の上を見せてから引く | `the_cards_moat_draws_are_hidden_from_the_other_player`（2） |
+| Poacher `play` | `draw` | 同上 | `the_card_poacher_draws_is_hidden_from_the_other_player`（2） |
+| Poacher `DiscardPerEmpty` | `discard_selected` | 手札を見せてから捨てる（レビューの H12） | `poacher_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`（1） |
+| Sentry `play` | `draw` | 山札の上を見せてから引く | `the_card_sentry_draws_is_hidden_from_the_other_player`（2） |
+| Sentry `play` | `look_top` | 上の2枚を見せてから見る | `the_order_of_the_cards_sentry_puts_back_is_hidden_from_the_other_player`（4） |
+| Sentry `Order` | `place_known` | 上の2枚を、二番目を上に置く時だけ先に見せる | 落ちない（同じ値。下） |
+| Sentry `Order` | `place_known` | 上の2枚を、どの答えでも先に見せる | `the_cards_sentry_puts_back_in_their_order_are_hidden_from_the_other_player`（1） |
+| Smithy | `draw` | 山札の上を見せてから引く | `the_cards_smithy_draws_are_hidden_from_the_other_player`（2） |
+| Village | `draw` | 同上 | `the_card_village_draws_is_hidden_from_the_other_player`（2） |
+| Witch | `draw` | 同上 | `the_cards_witch_draws_are_hidden_from_the_other_player`（2） |
+| Caravan `play` | `draw` | 同上 | `the_card_caravan_draws_when_played_is_hidden_from_the_other_player`（2） |
+| Caravan `NextTurn` | `draw` | 同上 | `the_next_turn_draw_shuffles_when_the_deck_is_empty_and_only_its_owner_sees_it`（2） |
+
+- 落ちない植えは1つ（RF19）。Sentry の `Order` で、二番目を上に置く時だけ先に上の2枚を見せる植えは、同じ値である。`place_known` が動かす範囲（元の位置から上の位置まで）の相手の印を外すので、見せた印は同じ手順の中で消える。どの答えでも先に見せる植え（RF19b）は、一番目を上に置く答えのテストで落ちる。
+- 最初の実行で、2つの植えが落ちなかった。Harbinger の `discard_to_deck`（RF08）と Poacher（RF16）である。Harbinger は、各種類1枚の捨て札で確かめていたので、私的な移動の印の減りで消えた。手札と捨て札に同じ種類を複数枚持たせて直し、植え直して落ちることを確かめた。
+
+### テストの道具と、足したテスト
+
+- `selfcheck::kit::drawing(piles, card, n)`: 引く枚数 `n` を取り、引く位置ごとに2つの世界で違う札を置く（手札の `n` 枚と山札の上の `n` 枚を入れ替える）。第2回のレビューの H11（Smithy の2枚目以降を公開にする）は、前は手順の数を数えるテストだけが落ちた。今は `the_cards_smithy_draws_are_hidden_from_the_other_player` が落ちる。引く札の Smithy（3）、Laboratory（2）、Moat（2）、Witch（2）の呼び出しは枚数を渡す。
+- Sentry: 見る2枚をどちらも深い札と入れ替え、二番目を上に置く答えと一番目を上に置く答えで1回ずつ動かす（`the_order_of_the_cards_sentry_puts_back_is_hidden_from_the_other_player`、`the_cards_sentry_puts_back_in_their_order_are_hidden_from_the_other_player`）。H05（一番目に見た札を公開にする）は、前はフレームの数のテストだけが落ちた。今は、この2つのテストが落ちる。
+- 足した二つの世界のテスト: Council Room の自分の4枚（`the_four_cards_council_room_draws_are_hidden_from_the_other_player`）と相手の1枚（`the_card_council_room_gives_the_other_player_is_hidden_from_the_player`）、Cellar（`the_cards_cellar_draws_are_hidden_from_the_other_player`）、Library（`the_cards_library_draws_are_hidden_from_the_other_player`）。
+- 足した残る札のテスト: `poacher_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`、`cellar_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`、`militia_leaves_the_cards_kept_in_hand_hidden_from_the_attacker`、`artisan_leaves_the_cards_kept_in_hand_hidden_from_the_other_player`、`harbinger_shows_the_other_player_only_the_top_of_the_discard_pile`。
+- 自己検査の `extra_turns` の行: `the_printed_extra_turns_line_carries_each_counter_under_its_own_name`。5つの数が全部違う `Report` と、Outpost と Possession の両方を行う6局の `run` の報告で、印刷した各名前の数を、対応する欄と比べる。第2回のレビューの K03（2つの数を入れ替えて印刷する）を植えると、このテストだけが落ちる。
+
+### 問いと文の整理
+
+- Q-0017: 下書きの型に頼った最後の文を外し、Q-0011 との関係を書いた。エンジンは、Possession の「2回続け」と Outpost の「3回続け」を、どちらも直前のターンから見る。Q-0011 でエンジンが従うページの決まりも、その読みの上に立つ。B を選んだ時に Q-0011 の例が変わるかは測っていない。Q-0011 の「エンジンの今」にも、「続けて」を Q-0017 の A で数えると書いた。
+- Q-0016: よく起きる場合（1ターンに使った2枚目の Outpost）を、最小の例（Village の後に Outpost を2枚）と、エンジンの今（1枚目だけ残る。テスト `of_two_outposts_in_one_turn_only_the_first_stays`）ともう1つの答え（2枚とも残る）で、先に書いた。
+- Q-0018: Possession のページの本文（他の追加ターンを与える効果との相互作用の節）を、脚注と並べて書いた。本文の字のとおりなら、操られたターンの後の Outpost のターンは行う。
+- `ExtraTurns` の容量の説明と、`possession.rs` のテストの説明から、レビューの名前を外した。
+
+### 確かめたこと（この回）
+
+release の例は、`git archive` で取り出した前の頭 950dfee と、この回の頭 72071dc の写しでビルドし、1回ずつ動かした（未追跡の `scratch/rel950`、`scratch/relhead`。他の作業と同じ機械で動かしたので、`seconds` の行は参考にしない）。比べる時は `seconds` の行を除いて `diff` した。
+
+- 検査、書式、テスト（HEAD 72071dc。この回の後の頭はエンジンのコードが同じ）: `cd engine && cargo clean` の後、`RUSTFLAGS="-D warnings" cargo check --locked --all-targets` は終了コード 0、`cargo fmt --check` は終了コード 0。`cargo test --locked` は `test result: ok. 386 passed; 0 failed` と文書テストの `test result: ok. 2 passed; 0 failed` を出した（前の頭は 375 と 2。足したテストは 11）。`./check_mutations.sh` は `mutations: 34 of 34 rejected for the stated reason` と `unit tests: 386 passed` を出した。
+- エンジンの振る舞いが変わっていないこと: `git diff 950dfee..HEAD -- engine/src` が触る 20 のファイルについて、テストの部分（最初の行頭の `#[cfg(test)]` から最後まで）と `//` で始まる行を取り除いて比べた（未追跡の `scratch/nobehavior.py 950dfee HEAD`）。`files=20 different=0` を出した。`selfcheck 100000 2000 20261216 1000` と `obscheck 3000 5 60000 20261216 1000` を950dfee の写しとこの回の写しで動かし、`seconds` の行を除いて `diff` した。どちらも差がなく、終了コード 0 だった。`selfcheck agent=Uniform games=100000 steps=51544895 decisions=39472985 turns=11960754 capped=0 panics=0 census_failures=0 invariant_failures=0`、`selfcheck agent=Greedy games=100000 steps=39163369 decisions=27405015 turns=7308832 capped=0 panics=0 census_failures=0 invariant_failures=0`、`obscheck agent=Uniform games=3000 capped=0 steps=1546041 ... failures=0 panics=0`、`two_worlds pairs=60000 ... compared=8346426 equal=8346426`、`sampled_worlds pairs=59900 ... compared=6023777 equal=6023777`、`hand_worlds pairs=59902 ... compared=5358693 equal=5358693`、`possessed_worlds pairs=17322 ... compared=239651 equal=239651`。
+- 植えた誤り: `python3 -I scratch/plants.py 4`（未追跡）で、29 の植えを1つずつ写しに入れ、`cargo test --locked --lib` を1回ずつ動かした。表の 24 の行（RF01 から RF24）に、RF19b と、レビューの H05、H11、H12、K03 を足した。RF19 を除く 28 で、1つ以上のテストが落ちた。RF07、RF08、RF19b は、Harbinger の確かめを直した後に3つだけ動かし直した。
+- 写していないことの確かめ（`python3 -I scratch/overlap.py origin/main...HEAD --body <本文>`）: 数は PR の本文に書く。
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
