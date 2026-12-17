@@ -1537,10 +1537,11 @@ mod tests {
         assert_eq!(run_with(&cfg, CHECKS, 3).failures(), 0);
     }
 
-    /// Fails some games and not others: with one card (`> 0`) every one of the 23 games of the test
-    /// below fails in the 31-card pool, which has more cards that trash.
-    fn fails_once_two_cards_are_trashed(s: &State, _: &Counts, _: Bounds) -> Found {
-        (s.size(Loc::Trash) > 1).then(|| (Failure::Invariant, "planted trash".to_string()))
+    /// Fails some games and not others: of the 23 games of the test below, 11 fail with more than
+    /// ten cards trashed and 12 do not. A smaller number fails nearly all of them (22 at more than
+    /// one card), and a report merged wrongly then hides behind the one game that passes.
+    fn fails_once_eleven_cards_are_trashed(s: &State, _: &Counts, _: Bounds) -> Found {
+        (s.size(Loc::Trash) > 10).then(|| (Failure::Invariant, "planted trash".to_string()))
     }
 
     /// The report of games on several threads is the report one thread builds, with the first
@@ -1549,15 +1550,16 @@ mod tests {
     #[test]
     fn games_on_several_threads_report_what_one_thread_reports() {
         let cfg = Config { games: 23, seed: 9, agent: Agent::Greedy, turn_cap: 400, pool: &KINGDOM_CARDS };
-        for checks in [CHECKS, Checks { step: fails_once_two_cards_are_trashed, ..CHECKS }] {
+        for checks in [CHECKS, Checks { step: fails_once_eleven_cards_are_trashed, ..CHECKS }] {
             let one = run_range(&cfg, checks, 0..cfg.games);
             for threads in [1, 2, 3, 7] {
                 let r = run_with(&cfg, checks, threads);
                 assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{threads} threads");
             }
         }
-        let failing = run_range(&cfg, Checks { step: fails_once_two_cards_are_trashed, ..CHECKS }, 0..cfg.games);
-        assert!(failing.failures() > 0 && failing.failures() < cfg.games, "{failing}");
+        let failing = run_range(&cfg, Checks { step: fails_once_eleven_cards_are_trashed, ..CHECKS }, 0..cfg.games);
+        let fails = failing.failures();
+        assert!((5..=cfg.games - 5).contains(&fails), "{fails} of {} games fail: {failing}", cfg.games);
         for fault in [Fault::None, Fault::Replay, Fault::Step] {
             let one = replay_range(&cfg, fault, 0..cfg.games);
             for threads in [1, 2, 3, 7] {
@@ -1588,6 +1590,44 @@ mod tests {
         for threads in [2, 3, 7] {
             assert_eq!(run_with(&cfg, CHECKS, threads).misfits, m, "{threads} threads");
         }
+    }
+
+    /// The maxima merge keeps the larger value of every field. Each field of the first tally is
+    /// the larger, so a field merged as the later tally's value (or as a sum) reads smaller here.
+    /// Both tallies are built with every field named, so a field added to `Maxima` does not
+    /// compile until this test gives it a value.
+    #[test]
+    fn the_maxima_merge_keeps_the_larger_value_of_every_field() {
+        let larger = Maxima {
+            stack: 20,
+            stack_bound: 21,
+            records: 22,
+            pinned: 23,
+            pinned_bound: 24,
+            pending: 25,
+            pending_bound: 26,
+            deck: 27,
+            cards: 28,
+            extra_turn_queue: 29,
+        };
+        let smaller = Maxima {
+            stack: 1,
+            stack_bound: 2,
+            records: 3,
+            pinned: 4,
+            pinned_bound: 5,
+            pending: 6,
+            pending_bound: 7,
+            deck: 8,
+            cards: 9,
+            extra_turn_queue: 10,
+        };
+        let mut merged = larger;
+        merged.absorb(smaller);
+        assert_eq!(merged, larger, "the larger tally first, the smaller merged after it");
+        let mut merged = smaller;
+        merged.absorb(larger);
+        assert_eq!(merged, larger, "the smaller tally first, the larger merged after it");
     }
 
     /// `replay_check` reports a replay that ends in another state, and a copy whose step parts

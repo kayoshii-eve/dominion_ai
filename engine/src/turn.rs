@@ -2877,35 +2877,34 @@ mod play_in_place {
 
     /// A play of a Supply card runs inside its host's own play, so it leaves the host's record
     /// busy until the host's last play resolves (the `pins(1)` row of Band of Misfits in setup
-    /// assumes it). Band of Misfits is played twice with nothing keeping its record (Throne Room
-    /// would keep it, which counts it whether or not it is busy; a Royal Carriage's replay will
-    /// not). Its record is the one live record and it cannot settle at every decision of both
-    /// plays, after an inner Village included. Only the mark itself and this count show it:
-    /// settling happens at the 64-record cap, which no hand reaches.
+    /// assumes it). With today's cards: the first Band of Misfits plays the Supply Throne Room,
+    /// which plays the second Band of Misfits from the hand twice. Nothing keeps the second one
+    /// (the Supply Throne Room is not in play), so its record is busy only by this mark, and both
+    /// live records must stay busy at each of its decisions, after an inner Village included.
+    /// Settling happens at the 64-record cap, which no hand reaches, so only the mark itself and
+    /// this count show it.
     #[test]
     fn an_inner_play_leaves_its_host_s_record_busy() {
-        let mut g = Game::new(&["Band of Misfits", "Village", "Workshop"]);
-        let hand = [id::BAND_OF_MISFITS, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = Game::new(&["Band of Misfits", "Throne Room", "Village", "Workshop"]);
+        let hand = [id::BAND_OF_MISFITS, id::BAND_OF_MISFITS, id::COPPER, id::COPPER, id::COPPER];
         g.arrange(P0, &hand, &[id::COPPER; 6], &[], &[]);
         g.action_phase();
         let records = |g: &Game| g.s.zones.records(g.s.pending.hosts());
-        let play = crate::turn::Step::Play {
-            owner: P0,
-            card: g.slot(id::BAND_OF_MISFITS),
-            from: Loc::Hand(P0),
-            by: None,
-            times: 2,
-            repeats_last: true,
-        };
-        g.s.stack.push(Frame::Engine(EngineFrame::Step(play)));
-        g.s.run(&mut g.rng);
-        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::BAND_OF_MISFITS)));
-        assert_eq!(records(&g), (1, 1), "the first play's choice");
+        let asked = |g: &Game, by: CardId| assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(by)));
+        g.step(card(id::BAND_OF_MISFITS));
+        asked(&g, id::BAND_OF_MISFITS);
+        assert_eq!(records(&g), (1, 1), "the first Band of Misfits's choice");
+        g.step(card(id::THRONE_ROOM));
+        asked(&g, id::THRONE_ROOM);
+        assert_eq!(records(&g), (1, 1), "the Supply Throne Room's choice");
+        g.step(card(id::BAND_OF_MISFITS));
+        asked(&g, id::BAND_OF_MISFITS);
+        assert_eq!(records(&g), (2, 2), "the second Band of Misfits's first choice");
         g.step(card(id::VILLAGE));
-        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::BAND_OF_MISFITS)), "asked again");
-        assert_eq!(records(&g), (1, 1), "the second play's choice, after an inner play");
+        asked(&g, id::BAND_OF_MISFITS);
+        assert_eq!(records(&g), (2, 2), "its second choice, after an inner Village");
         g.step(card(id::WORKSHOP));
-        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::WORKSHOP)));
-        assert_eq!(records(&g), (1, 1), "the inner Workshop's decision");
+        asked(&g, id::WORKSHOP);
+        assert_eq!(records(&g), (2, 2), "the inner Workshop's decision");
     }
 }
