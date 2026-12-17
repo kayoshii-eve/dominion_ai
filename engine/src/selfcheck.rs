@@ -234,7 +234,8 @@ impl Reserve {
     }
 }
 
-/// Band of Misfits' cases, counted from the choices. Printed only when one was played.
+/// Band of Misfits' cases, counted from the choices, those the run loop answers itself
+/// (`Steps::take_auto`) included. Printed only when one was played.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Misfits {
     pub played_games: u64,
@@ -1339,6 +1340,24 @@ mod tests {
         let returned = r.kinds.get("Band of Misfits/0").copied().unwrap_or(0);
         let played = r.plays.get(&id::BAND_OF_MISFITS).copied().unwrap_or(0);
         assert!(returned < played, "the run loop made some choices: {r}");
+    }
+
+    /// The Band of Misfits counters count the choices the run loop makes itself too. With Throne
+    /// Room the only pile Band of Misfits may choose (the other Actions cost 5), the choice of it
+    /// is forced; games with `auto_single` do not return it, and the counter still counts every
+    /// choice, so it is more than the decisions returned and no more than the plays.
+    #[test]
+    fn the_misfits_counters_count_a_choice_the_run_loop_makes_itself() {
+        let pool = &["Band of Misfits", "Throne Room", "Laboratory", "Market", "Festival"];
+        let r = run(&Config { games: 20, seed: 3, agent: Agent::Greedy, turn_cap: 400, pool });
+        assert_eq!(r.failures(), 0, "{r}");
+        let returned = r.kinds.get("Band of Misfits/0").copied().unwrap_or(0);
+        let played = r.plays.get(&id::BAND_OF_MISFITS).copied().unwrap_or(0);
+        let counted = r.misfits.supply_throne_rooms;
+        assert!(
+            returned < counted && counted <= played,
+            "returned {returned}, counted {counted}, played {played}: {r}"
+        );
     }
 
     /// `run` checks the state setup left before the first step: with a check that fails on any

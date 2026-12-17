@@ -1222,6 +1222,27 @@ mod tests {
         assert_eq!((t.start_trashes, t.owed_draws, t.short_caravan_draws, t.possessed_turns), (1, 1, 1, 1));
     }
 
+    /// Q-0020 B (dark_ages.md, Band of Misfits): P0's Band of Misfits plays the Supply Throne
+    /// Room, which plays Caravan twice. The Throne Room is not in play at the end of the turn, so
+    /// the second play's draw at the next turn is lost: P0 owes one draw, not two (the oracle
+    /// reads the choices; the engine's next hand is five cards and that draw). Only this case and
+    /// the full run reach it; the small run's games seldom do.
+    #[test]
+    fn a_supply_throne_room_s_second_caravan_play_owes_no_draw() {
+        let t = scripted(
+            &["Band of Misfits", "Throne Room", "Caravan"],
+            false,
+            |g| g.arrange(Player::P0, &[id::BAND_OF_MISFITS, id::CARAVAN, C, C, C], &[C; 12], &[], &[]),
+            3,
+            &[
+                (1, ACT, id::BAND_OF_MISFITS),
+                (1, Asker::Card(id::BAND_OF_MISFITS), id::THRONE_ROOM),
+                (1, Asker::Card(id::THRONE_ROOM), id::CARAVAN),
+            ],
+        );
+        assert_eq!((t.owed_draws, t.short_caravan_draws), (1, 0));
+    }
+
     /// The size that plain `cargo test` (and so CI) runs.
     #[test]
     fn the_turn_sequence_holds_in_natural_games() {

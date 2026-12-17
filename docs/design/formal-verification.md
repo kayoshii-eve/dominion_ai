@@ -93,7 +93,7 @@
 
 `engine/src/verify_natural.rs`（`verify_turns` の子のモジュール `natural`、テストだけ）は、手で置かない対局でエンジンを同じ `Spec` と比べる。
 
-- 対局: 自己検査（`selfcheck`）の 30 種の王国のカードから 10 種を選ぶ。対局の番号を 4 で割った余りで、Outpost と Possession の両方、Outpost だけ、Possession だけを入れ、余りが 3 の時はどちらも入れない。残りは等しい確からしさで選ぶ。手は自己検査の `Uniform` と `Greedy` が選び、`auto_single` は対局ごとに入れる時と切る時を交互にする。1,000 ターンを超えた対局は打ち切って `capped` に数える。
+- 対局: 自己検査（`selfcheck`）の 31 種の王国のカードから 10 種を選ぶ。対局の番号を 4 で割った余りで、Outpost と Possession の両方、Outpost だけ、Possession だけを入れ、余りが 3 の時はどちらも入れない。残りは等しい確からしさで選ぶ。手は自己検査の `Uniform` と `Greedy` が選び、`auto_single` は対局ごとに入れる時と切る時を交互にする。1,000 ターンを超えた対局は打ち切って `capped` に数える。
 - ターンの境目ごとに比べること: 次のターンと待つターン（`Spec::next`。1回の `step` が2ターン始めたら、間のターンも開く。待つターンは並びを問わずに比べる）、終わったターンのプレイヤーの手札（次のターンが他のプレイヤーのものなら、次の決定で `Spec::drawn` と比べる）、次のターンのプレイヤーの手札（そのターンの始めの窓を過ぎた最初の決定で、上の性質 4 のとおりに比べる）、場に残る札（`Spec::in_play_after`。ほかの札が残っていないことも見る）、ゲームの終わり（条件を満たしたターンで終わり、その前の境目では満たしていない）、同点の決まり（`Spec::winner`）、各決定に答える人（`Spec::actor`）。1回の `step` が始めたターンが 3 以上でも落とす。
 - 1ターンに何を使ったかは、決定の流れから数える（行動フェイズで使う札、Throne Room が選ぶ札、Vassal が使う札）。Throne Room で Throne Room を使い、`auto_single` を入れた時は、強制された選択が返らないので、どの Throne Room が何を使ったか分からない。その境目では Throne Room の枚数を比べない（`thrones_unseen`）。
 - 数え: 対局、境目、Outpost のターン、Possession のターン、行われずに消えたターン（`lapsed`）、終わり、ターンが待ったままの終わり、同点、Clean-up の手札（`hands`）、足りなかった手札、ターンの始めの手札（`start_hands`）、そのうち引く枚数が 1 以上のもの（`owed_draws`）とその中で間に他のプレイヤーのターンがあったもの（`owed_after_another_turn`）、比べなかったターンの始め（`start_hands_unseen`）、場、決定、Possession のターンの決定。3行目に、境目で見た最も遅いターン（`max_turn`）、最も多い捨て札（`max_discard`）、最も少ない山札（`min_deck`）を出す。違いは種類ごとに数、その種類が破る性質、その性質の文が立つ未決の質問、最初の例を出す。4行目に、下の「3回目のレビューの直し」の表の場合ごとに、出会った数を出す。ゲームの最初の決定では、両方の手札が5枚かも比べる。テストは、違いが1つでもあれば落ちる。どれかが 0 なら落ちる数（ガード）は、下の「3回目のレビューの直し」に書く。
@@ -362,7 +362,7 @@ P0 が Possession を使い、P1 の Possession のターンで P0 が P1 の Ca
 照合が比べずに数えるもの:
 
 - `start_hands_unseen`: 他のプレイヤーの Start か Action のフェイズの決定から1回の `step` でターンが始まった時と、決定を返さないターンの後。前の回と同じで、見えないまま手札が変わりうる。
-- `set_aside_unseen`（新しい数え）: Start か Action のフェイズの決定からの `step` で終わった Possession のターンの後の手札。その `step` が、照合が最後に読んだ後で札を脇に置いたかもしれず（Chapel の4枚目など）、脇に置いた枚数が分からない。Treasure や Buy のフェイズの決定からの `step` では、30 種の札は何も脇に置かないので、読んだ枚数で足りる。
+- `set_aside_unseen`（新しい数え）: Start か Action のフェイズの決定からの `step` で終わった Possession のターンの後の手札。その `step` が、照合が最後に読んだ後で札を脇に置いたかもしれず（Chapel の4枚目など）、脇に置いた枚数が分からない。Treasure や Buy のフェイズの決定からの `step` では、31 種の札は何も脇に置かないので、読んだ枚数で足りる。
 
 ### 手札が外れる場合の表
 
@@ -388,7 +388,7 @@ P0 が Possession を使い、P1 の Possession のターンで P0 が P1 の Ca
 | ターンの始めの窓で呼び出した Ratcatcher が手札の札を廃棄する | `a_ratcatcher_called_at_a_turn_s_start_trashes_a_card_of_the_hand_it_held` | `spec_ignores_the_trash`（`Spec::start_hand` が廃棄を引かない。PR 27 の作業者の植え） | `... then at the first decision of P0's normal turn (turn 3) P0's hand is 4 cards with 6 in its deck, 5 in its discard pile and 0 set aside, where it held 5 (when the turn began), was owed 0 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 5` |
 | 空の手札で、Caravan の引きの前に呼び出す（何も廃棄しない。Q-0023） | `a_ratcatcher_called_with_an_empty_hand_before_a_caravan_draw_trashes_nothing` | `o1_oracle_counts_a_trash_from_an_empty_hand`（照合が空の手札での呼び出しも廃棄に数える。PR 27 のレビューの植え） | `... then at the first decision of P0's normal turn (turn 3) P0's hand is 1 cards with 0 in its deck, 0 in its discard pile and 0 set aside, where it held 0 (when the turn began), was owed 1 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 0` |
 | Possession のターンで呼び出し、廃棄した札は脇に置かれる。Caravan の引きが足りず、山札と捨て札の枚数で手札が決まる | `a_ratcatcher_called_in_a_possessed_turn_while_a_caravan_draw_comes_up_short` | `o2_oracle_forgets_the_possessed_set_aside`（照合が脇に置いた札を和から引かない。PR 27 のレビューの植え）、`spec_ignores_the_trash` | どちらも `... then at the first decision of P1's possessed turn (P0 decides) (turn 4) P1's hand is 2 cards with 0 in its deck, 0 in its discard pile and 1 set aside, where it held 3 (when the turn began), was owed 1 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 3` |
-| 手札を変える Reaction | なし | なし | 起こらない。30 種の Reaction は Moat だけで、Moat は見せるだけで手札を離れない。Moat が攻撃を防いだ時の手札は、照合が最後の決定で読む。 |
+| 手札を変える Reaction | なし | なし | 起こらない。31 種の Reaction は Moat だけで、Moat は見せるだけで手札を離れない。Moat が攻撃を防いだ時の手札は、照合が最後の決定で読む。 |
 | 他のプレイヤーの Start か Action のフェイズからの `step` で始まったターン（Council Room の引き、自動で答えた攻撃） | `a_turn_begun_from_the_other_player_s_action_phase_is_counted_unseen` | 比べない（`start_hands_unseen`） | 見えないまま手札が変わりうるので比べず、数える。この所の植え `c3_draw_lost_when_the_step_left_another_player_s_action_phase` は照合を通り、探索が P4 で落とす（下の表）。 |
 | 決定を返さないターンの後 | `the_hands_after_a_silent_turn_are_counted_unseen` | 比べない（`start_hands_unseen`） | 間のターンの Clean-up が見えないので比べず、数える。`c3_draw_lost_after_a_silent_turn` は照合を通り、探索が P4 で落とす。 |
 | 最後の `step` で札を脇に置いたかもしれない Possession のターンの後 | `a_possessed_turn_that_sets_cards_aside_in_its_last_step_is_counted_unseen` | 比べない（`set_aside_unseen`） | 脇に置いた枚数が分からないので比べず、数える。偏らせない全部の実行では 0 回、偏らせた実行では 106 から 128 回。 |
