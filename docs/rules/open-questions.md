@@ -303,3 +303,81 @@
   - A. 行う（エンジンの今）。
   - B. 行わない。
 - 回答:
+
+## Q-0019 Way of the Mouse の札の使用に、もう一度 Way を使えるか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: Way of the Mouse を使って脇の札を使う時、その脇の札の使用にも Way（Way of the Mouse を含む）を使えるか。あわせて、Band of Misfits や Overlord が Supply から使った札、Inheritance の Estate が使った脇の札の使用に Way を使えるか。
+  - 最小の例: Way of the Mouse の脇の札が Village で、手札の Smithy を使う時に Way of the Mouse を選ぶ。脇の Village が使われる。この Village の使用で、もう一度 Way of the Mouse を選べるか。
+  - 答え A（使えない）: 脇の Village は自分の指示に従い、+1 カード、+2 Action になる。Smithy の使用と Village の使用の2回で終わる。
+  - 答え B（使える）: Village の使用で Way of the Mouse を選ぶと、また脇の Village を使い、その使用でもまた選べる。プレイヤーが Village の指示を選ぶまで続き、そのたびに Action の使用の数が増える。エンジンはこの繰り返しに上限を置くか、繰り返しを手から外す必要がある。
+- 分かっていること:
+  - Way は Action の札の使用ごとに、札の指示の代わりに選べる。何回か使われる札は使用ごとに選ぶ。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の p.3]
+  - Way of the Mouse は脇の札を脇に置いたまま使う。脇の札は 2 か 3 コインの、王国にない Action で、2025 年 2 月から Duration でないもの。[確認: 同 p.14、ユーザーが提供した 2025 年 2 月のエラッタのページ]
+  - 脇の札の使用に Way を使えるかを書いた所は、手元のルールブックとページにない。[未確認]
+  - Band of Misfits のページの使い方の節は、Band of Misfits が使った札に Way of the Horse を使う使い方を挙げる。規則の節ではない。[確認: 日本語のドミニオン wiki の Band of Misfits のページ（2026-12-07 の版、ユーザーが提供、リポジトリには入れない）]
+  - モデルは当面、A とし、置いたまま使う他の札の使用には Way を出すとする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `WayLegal`（1つの式）。B にすると、変種 `LoopMouse.cfg` が示すとおり、使用の入れ子が止まらない（`docs/design/play-in-place.md` の「誤った変種」）。その時は性質 P1 を「プレイヤーが止められる」に書き直し、エンジンの上限を決める。
+- 選択肢:
+  - A. 使えない（モデルの今の仮定）。
+  - B. Way of the Mouse を含め、使える。
+  - C. Way of the Mouse 以外の Way なら使える。
+- 回答:
+
+## Q-0020 Supply の Throne Room が手札の Duration を2回使う時、Band of Misfits は残るか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: Band of Misfits（または Overlord、Inheritance の Estate）が Supply の Throne Room を使い、その Throne Room が手札の Duration を2回使う。2025 年 2 月の Duration の規則の変更のもとで、Band of Misfits は Duration と一緒に次のターンまで残り、2回目の使用の効果も残るか。
+  - 最小の例: 手札の Band of Misfits を使い、Supply の Throne Room を選び、手札の Caravan を2回使う。
+  - 答え A（Band of Misfits が Throne Room の代わりに残る）: Caravan と Band of Misfits が次のターンまで場に残り、次のターンの始めに 2 枚引く。
+  - 答え B（2025 年の規則が Supply の Throne Room に効く）: Throne Room がターンの終わりに場にないので、2回目の使用の分の効果を失う。Caravan は残って次のターンに 1 枚引き、Band of Misfits はこのターンの Clean-up で捨てる。
+- 分かっていること:
+  - Band of Misfits は、使った札が場に出ていたら離れたはずの Clean-up まで残る。Supply の Throne Room が Duration を2回使えば、その Throne Room が残ったはずの間だけ残る。[確認: sources/rulebooks/text/Dominion-Rules-DarkAges.txt の p.5（2020 年の版）、Band of Misfits のページの、場から捨てられる時期の節]
+  - 2025 年 2 月の規則の変更: Duration か、それを使い直した札がターンの終わりに場にないと、その分の使用時の効果を失う。[確認: ユーザーが提供した 2025 年 2 月のエラッタのページの、Duration の規則の変更の節]
+  - Band of Misfits のページの、置いたまま使う意味の節は、置いたまま使う札と Duration を使い直す札の組み合わせに注意が要るとし、詳細を別のページ（Duration のページ）に回している。そのページは手元にない。[未確認]
+  - 同じエラッタのページのコメント欄に、ちょうどこの場合を尋ねた書き込みがあり、答えはない。[確認]
+  - モデルは当面、A とする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps`（1つの式）。エンジンでは `engine/src/cards/dominion/throne_room.rs` の `Choose::resume` が `self.me` を渡し、置いたまま使う Throne Room の `me.host` が Band of Misfits なので、A の形になる。B なら、Duration の保留効果の項目に「使い直した札が場にないので失う」印が要る。
+- 選択肢:
+  - A. Band of Misfits が Throne Room の代わりに残り、効果も残る（モデルの今の仮定）。
+  - B. 2回目の効果を失い、Band of Misfits はこのターンに捨てる。
+  - C. ユーザーが Duration のページを提供し、それに従う。
+- 回答:
+
+## Q-0021 Debt はいつ返せるか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: 2024 年の規則の変更で、Debt は自分のターンの中ならいつでも返せる。エンジンは、どの決定の時に返す手を出せばよいか。とくに、カードの指示を解決している途中（カードの決定の時）にも返せるか。
+  - 最小の例: Debt が 2 あり、Action フェイズに +2 コインのカードを使った。次の Action を使う前に Debt を 2 返せるか（答え A でも B でも返せる）。次に、コインの数を読むカード（たとえば「持っているコインを全部払い、払った数だけ引く」カード）の指示の途中で、払う前に Debt を返せるか。
+  - 答え A（フェイズの決定の時だけ）: Action フェイズの決定（次の Action を選ぶ時）、財宝の決定、購入の決定、Night の決定で返せる。カードの指示の途中では返せない。上の例の後半は返せない。
+  - 答え B（どの決定の時でも）: カードが尋ねる決定の時にも返せる。上の例の後半でも返せ、引く枚数が変わる。
+- 分かっていること:
+  - Debt があるとカードも Event も買えない。1 コインで1つ返し、Buy を使わない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の p.4]
+  - 2024 年の変更で、自分のターンの中ならいつでも返せる。[確認: ユーザーが提供した 2024 年のエラッタのページの、Debt の規則の変更の節]
+  - 自分のターンでない時に返す機会を与えていた Capital の文は 2025 年 2 月に外れた。[確認: 2025 年 2 月のエラッタのページの、Debt の変更に伴う文面の節]
+  - 「いつでも」がカードの指示の途中を含むかは書いていない。[未確認]
+  - エンジンの今の宣言は、返すことを購入の答え `BuyAnswer::PayDebt` だけに置く（`engine/src/turn.rs`、`todo!()`）。モデルには Debt を入れていない。当面の仮定は A で、仮定の場所はエンジンのフェイズの決定の合法手の一覧（`ActionPhase`、`Treasures`、`Buys`、`Night`）である。
+- 選択肢:
+  - A. フェイズの決定の時だけ（仮定）。
+  - B. どの決定の時でも。
+- 回答:
+
+## Q-0022 Adventures のトークンは、Inheritance の脇の札の使用に働くか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: Supply の山に置いたプレイヤーのトークン（+1 カード、+1 Action など）は、その山の札を使った時に働く。Inheritance の Estate が脇の札を使う時、その札の山にある自分のトークンは働くか。
+  - 最小の例: Village を Inheritance で脇に置き、自分の +1 カードのトークンを Village の山に置いている。Estate を使い、脇の Village を使う。
+  - 答え A（働く）: +1 カードを得てから Village の指示に従う。Band of Misfits が Supply の Village を使った時と同じになる。
+  - 答え B（働かない）: 脇の Village は山から使ったのではないので、トークンは働かない。Band of Misfits と Estate で結果が違う。
+- 分かっていること:
+  - トークンは、その持ち主が「その山の札」を使う時に、先にボーナスを与える。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.6]
+  - Band of Misfits が Supply の札を使う時は、その札の山のトークンも働く。[確認: Band of Misfits のページの詳細なルールの例 2]
+  - Inheritance の脇の札について書いた所は、手元のページとルールブックにない。[未確認]
+  - Way of the Mouse の脇の札は王国にない札なので、その山は Supply になく、トークンを置けない。[確認: Dominion-Menagerie-Rules の p.14 からの読み]
+  - モデルにはトークンを入れていない。答えが B なら、`docs/design/play-in-place.md` の性質 P7 の「出典が言う違い」に足す。M1 の群にトークンを置くカード（Teacher、Lost Arts など）はないので、急がない。
+- 選択肢:
+  - A. 働く。
+  - B. 働かない。
+- 回答:
