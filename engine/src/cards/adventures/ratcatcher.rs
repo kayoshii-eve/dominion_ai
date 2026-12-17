@@ -343,6 +343,21 @@ mod tests {
         assert_eq!(result.vp[0], 1, "Gardens counts the card on the mat");
     }
 
+    /// Dominion-Adventures-Rules p.5: the card on the mat is one of its owner's cards at the end,
+    /// counted once like any other. P0 holds eight cards, Gardens among them, and one Ratcatcher
+    /// on the mat: nine cards, so Gardens is worth nothing (Dominion2nd p.12). Counted twice the
+    /// mat would make ten cards and one point; left out, eight cards.
+    #[test]
+    fn a_ratcatcher_on_the_mat_is_counted_once_at_the_end() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::GARDENS, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 3], &[], &[]);
+        g.to_mat(P0, id::RATCATCHER);
+        g.drain(id::PROVINCE, 8);
+        g.next_turn();
+        let result = g.s.status().over().expect("the game is over");
+        assert_eq!((g.s.owned(P0), result.vp[0]), (9, 0), "eight cards and the one on the mat, once");
+    }
+
     /// Two worlds that `build` makes from the same game with `auto_single` off, so that every
     /// decision is returned in both: world A with `(x, y)`, world B with `(y, x)`.
     fn worlds_returning(x: CardId, y: CardId, build: impl Fn(&mut Game, CardId, CardId)) -> [Game; 2] {
