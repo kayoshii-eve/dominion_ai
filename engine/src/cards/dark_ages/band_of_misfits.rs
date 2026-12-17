@@ -358,7 +358,13 @@ mod tests {
     fn the_play_in_place_shows_its_owner_nothing_of_the_other_player_s_cards() {
         let [mut a, mut b] = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
             g.arrange(P0, &HAND, &[id::COPPER; 8], &[], &[]);
-            g.arrange(P1, &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER, y], &[id::COPPER; 6], &[]);
+            g.arrange(
+                P1,
+                &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[id::COPPER, y],
+                &[id::COPPER; 6],
+                &[],
+            );
             g.action_phase();
         });
         let mut pick = playing(&[id::BAND_OF_MISFITS, id::SMITHY]);
