@@ -14,8 +14,14 @@ concurrency:
 
 jobs:
   ci:
-    name: ci
+    # One job per part of the checks (ci/run.sh); every check is in exactly one part, and the
+    # run fails unless the checks name as many parts as this matrix has jobs.
+    name: ci (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, engine-runs, python, rest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,8 +32,9 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.part }}
           workspaces: |
             prototypes/rust
             engine
             python
-      - run: ci/run.sh
+      - run: ci/run.sh --part ${{ matrix.part }} --parts ${{ strategy.job-total }}
