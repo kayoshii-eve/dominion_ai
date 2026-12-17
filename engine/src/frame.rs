@@ -11,7 +11,8 @@ use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Sel
 use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Inline, State, STACK_CAP};
 use crate::turn::{
-    About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step, Treasures, When, Window,
+    About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When,
+    Window,
 };
 use crate::zones::PlayRef;
 
@@ -59,8 +60,19 @@ pub(crate) struct Steps {
     /// measuring changes no game.
     measure: Option<Measure>,
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
-    /// and their answers, since the last `take_auto`, for the self-check's count of plays.
-    auto: Vec<(Decision, Choice)>,
+    /// and their answers, since the last `take_auto`, for the self-check's counts.
+    auto: Vec<Auto>,
+}
+
+/// A decision the run loop answered itself, with what the self-check's counters read of the
+/// state it was asked in.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Auto {
+    pub decision: Decision,
+    pub choice: Choice,
+    pub turn: TurnKind,
+    /// The play whose card asked it (`State::deciding_play`).
+    pub play: Option<Me>,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -143,7 +155,7 @@ impl Steps {
     }
 
     /// The decisions the run loop answered itself since the last call, with their answers.
-    pub(in crate::kernel) fn take_auto(&mut self) -> Vec<(Decision, Choice)> {
+    pub(in crate::kernel) fn take_auto(&mut self) -> Vec<Auto> {
         std::mem::take(&mut self.auto)
     }
 
@@ -695,7 +707,8 @@ impl State {
                         if steps.measure.is_some() {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
-                                steps.auto.push((d, only));
+                                let (turn, play) = (self.turn.kind, self.deciding_play());
+                                steps.auto.push(Auto { decision: d, choice: only, turn, play });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
@@ -713,6 +726,14 @@ impl State {
             }
             steps.flush(self);
         }
+    }
+
+    /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it.
+    pub(crate) fn deciding_play(&self) -> Option<Me> {
+        self.stack.as_slice().iter().rev().find_map(|f| match *f {
+            Frame::Engine(EngineFrame::Resolved { me, .. }) => Some(me),
+            _ => None,
+        })
     }
 
     /// Who chooses for `subject` now: the controller of the current turn when `subject` is the

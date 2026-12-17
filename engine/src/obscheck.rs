@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
@@ -15,6 +16,7 @@ use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
+use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent, Capped};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State, Whose};
@@ -69,6 +71,56 @@ pub struct Report {
 }
 
 impl Report {
+    /// Adds the report of the games after this one's: every count is a sum, and the first
+    /// failure stays the earlier one's.
+    fn absorb(&mut self, later: Report) {
+        let Report {
+            agent: _,
+            games,
+            capped,
+            steps,
+            round_trips,
+            at_own_decision,
+            playouts,
+            playout_steps,
+            playouts_capped,
+            replays,
+            replays_equal,
+            partial_replays,
+            partial_equal,
+            other_seed_equal,
+            other_seed_draw,
+            other_seed_choice,
+            other_seed_event,
+            other_seed_otherwise,
+            failures,
+            panics,
+            first_failure,
+        } = later;
+        self.games += games;
+        self.capped += capped;
+        self.steps += steps;
+        self.round_trips += round_trips;
+        self.at_own_decision += at_own_decision;
+        self.playouts += playouts;
+        self.playout_steps += playout_steps;
+        self.playouts_capped += playouts_capped;
+        self.replays += replays;
+        self.replays_equal += replays_equal;
+        self.partial_replays += partial_replays;
+        self.partial_equal += partial_equal;
+        self.other_seed_equal += other_seed_equal;
+        self.other_seed_draw += other_seed_draw;
+        self.other_seed_choice += other_seed_choice;
+        self.other_seed_event += other_seed_event;
+        self.other_seed_otherwise += other_seed_otherwise;
+        self.failures += failures;
+        self.panics += panics;
+        if self.first_failure.is_none() {
+            self.first_failure = first_failure;
+        }
+    }
+
     /// The example's verdict on one agent's games: a check failed or panicked, a log did not
     /// replay to its game's end, or a game was neither replayed nor stopped at the turn cap.
     pub fn failed(&self) -> bool {
@@ -389,14 +441,26 @@ fn play_one(cfg: &Config, g: u64, r: &mut Report, checks: Checks) -> Result<(), 
     Ok(())
 }
 
-/// Plays `cfg.games` games and checks every step.
+/// Plays `cfg.games` games and checks every step, on `par::threads()` threads: the report is the
+/// one a single thread would build.
 pub fn run(cfg: &Config) -> Report {
-    run_with(cfg, CHECKS)
+    run_with(cfg, CHECKS, par::threads())
 }
 
-fn run_with(cfg: &Config, checks: Checks) -> Report {
+fn run_with(cfg: &Config, checks: Checks, threads: usize) -> Report {
+    let ranges = par::ranges(cfg.games, threads);
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
-    for g in 0..cfg.games {
+    for part in par::map(&ranges, threads, |range| run_range(cfg, checks, range)) {
+        r.absorb(part);
+    }
+    r
+}
+
+/// The games of `range`. A game's counts reach the report as far as it got, also when it failed
+/// or panicked, and the next game starts from nothing the last one left.
+fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
+    let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
+    for g in range {
         r.games += 1;
         match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, &mut r, checks))) {
             Ok(Ok(())) => {}
@@ -1169,8 +1233,11 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
 /// one viewer; the other player's deck cards come from each world's own stream (`WorldChance`),
 /// so the worlds differ in the other player's hidden cards from the first draw.
 pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
-    let mut r = TwoWorlds { check: "two_worlds", ..TwoWorlds::default() };
-    for i in 0..pairs {
+    worlds(Worlds::Two, par::threads(), pairs, seed, pool)
+}
+
+fn two_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    for i in range {
         r.pairs += 1;
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let kingdom = kingdom_of(i, &mut agent, pool);
@@ -1180,9 +1247,8 @@ pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
         let (mut ca, mut cb) = WorldChance::pair(viewer, &mut agent);
         let a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
         let b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
-        step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick, script: Vec::new() }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick, script: Vec::new() }, &mut agent, r);
     }
-    r
 }
 
 /// `pairs` pairs of worlds sampled from one observation. Each pair plays one game to a decision
@@ -1192,8 +1258,11 @@ pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
 /// other player's hidden cards, their unseen deck positions and the viewer's own unseen
 /// positions dealt apart, which a pair stepped from its setup reaches only by its own draws.
 pub fn sampled_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
-    let mut r = TwoWorlds { check: "sampled_worlds", ..TwoWorlds::default() };
-    for i in 0..pairs {
+    worlds(Worlds::Sampled, par::threads(), pairs, seed, pool)
+}
+
+fn sampled_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5a3b_1ed0);
         let kingdom = kingdom_of(i, &mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
@@ -1221,9 +1290,8 @@ pub fn sampled_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, r);
     }
-    r
 }
 
 /// One card of `cards`, each card equally likely, taken out.
@@ -1283,8 +1351,11 @@ fn dealt_again_but_the_hand(s: &State, viewer: Player, rng: &mut Rng) -> State {
 /// which worlds whose hands differ rarely do, so the other player's plays reach the comparison.
 /// The checks are those of `two_worlds`.
 pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
-    let mut r = TwoWorlds { check: "hand_worlds", ..TwoWorlds::default() };
-    for i in 0..pairs {
+    worlds(Worlds::Hand, par::threads(), pairs, seed, pool)
+}
+
+fn hand_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x4a1d_0b5e);
         let kingdom = kingdom_of(i, &mut agent, pool);
         let rules = Rules { auto_single: i % 3 == 0 };
@@ -1320,9 +1391,8 @@ pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, r);
     }
-    r
 }
 
 /// `pairs` pairs of worlds around a possessed turn. Each pair plays a kingdom with Possession
@@ -1334,11 +1404,14 @@ pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
 /// see. The viewer is the possessor in half of each, the possessed player in the other half. The
 /// checks are those of `two_worlds`. An empty report for a pool without Possession.
 pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
-    let mut r = TwoWorlds { check: "possessed_worlds", ..TwoWorlds::default() };
+    worlds(Worlds::Possessed, par::threads(), pairs, seed, pool)
+}
+
+fn possessed_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
     if !pool.contains(&"Possession") {
-        return r;
+        return;
     }
-    for i in 0..pairs {
+    for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x9055_e55e);
         let kingdom = random_kingdom_with(&mut agent, pool, "Possession");
         let rules = Rules { auto_single: i % 3 == 0 };
@@ -1371,9 +1444,8 @@ pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
         }
         let chances = WorldChance::pair(viewer, &mut agent);
         let pair = Pair { i, worlds: [a, b], chances, viewer, pick: Agent::Greedy, script: Vec::new() };
-        step_both(pair, &mut agent, &mut r);
+        step_both(pair, &mut agent, r);
     }
-    r
 }
 
 /// `s` with the other player's deck positions that the viewer has not seen and whose kind is
@@ -1415,13 +1487,16 @@ fn reordered(s: &State, viewer: Player, rng: &mut Rng) -> State {
 /// Both worlds play Throne Room on the target first (`Pair::script`) and go on as in
 /// `two_worlds`, with its checks.
 pub fn throne_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
-    let mut r = TwoWorlds { check: "throne_worlds", ..TwoWorlds::default() };
+    worlds(Worlds::Throne, par::threads(), pairs, seed, pool)
+}
+
+fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
     let action = |n: &&str| CardId::by_name(n).is_some_and(|c| info(c).types.has(Types::ACTION));
     let targets: Vec<&str> = pool.iter().copied().filter(action).collect();
     if !targets.contains(&"Throne Room") {
-        return r;
+        return;
     }
-    for i in 0..pairs {
+    for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x7e70_2e00);
         let target = targets[(i / 4) as usize % targets.len()];
         let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != target && n != "Throne Room").collect();
@@ -1484,7 +1559,141 @@ pub fn throne_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, r);
+    }
+}
+
+impl TwoWorlds {
+    /// Adds the tally of the pairs after this one's: counts are sums, the maps are summed by
+    /// key (their printed order is the keys', not the order they were filled in), and the first
+    /// failure stays the earlier one's.
+    fn absorb(&mut self, later: TwoWorlds) {
+        let TwoWorlds {
+            check: _,
+            pairs,
+            differ_at_start,
+            depth,
+            compared,
+            equal,
+            told_apart,
+            observations_differ,
+            forgotten,
+            counters_differ,
+            finished,
+            own_choices,
+            unmatched,
+            possessed_compared,
+            outpost_compared,
+            possessed_told_apart,
+            by_kind,
+            by_card,
+            plays,
+            throned,
+            first_failure,
+        } = later;
+        self.pairs += pairs;
+        self.differ_at_start += differ_at_start;
+        self.depth += depth;
+        self.compared += compared;
+        self.equal += equal;
+        self.told_apart += told_apart;
+        self.observations_differ += observations_differ;
+        self.forgotten += forgotten;
+        self.counters_differ += counters_differ;
+        self.finished += finished;
+        self.own_choices += own_choices;
+        self.unmatched += unmatched;
+        for (n, x) in self.possessed_compared.iter_mut().zip(possessed_compared) {
+            *n += x;
+        }
+        self.outpost_compared += outpost_compared;
+        for (n, x) in self.possessed_told_apart.iter_mut().zip(possessed_told_apart) {
+            *n += x;
+        }
+        for (k, n) in by_kind {
+            *self.by_kind.entry(k).or_default() += n;
+        }
+        for (k, n) in by_card {
+            *self.by_card.entry(k).or_default() += n;
+        }
+        for (k, n) in plays {
+            *self.plays.entry(k).or_default() += n;
+        }
+        for (k, n) in throned {
+            *self.throned.entry(k).or_default() += n;
+        }
+        if self.first_failure.is_none() {
+            self.first_failure = first_failure;
+        }
+    }
+}
+
+/// The checks that step pairs of worlds.
+#[derive(Clone, Copy, Debug)]
+enum Worlds {
+    Two,
+    Sampled,
+    Hand,
+    Possessed,
+    Throne,
+}
+
+impl Worlds {
+    fn name(self) -> &'static str {
+        match self {
+            Worlds::Two => "two_worlds",
+            Worlds::Sampled => "sampled_worlds",
+            Worlds::Hand => "hand_worlds",
+            Worlds::Possessed => "possessed_worlds",
+            Worlds::Throne => "throne_worlds",
+        }
+    }
+
+    fn play(self, range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+        match self {
+            Worlds::Two => two_worlds_in(range, seed, pool, r),
+            Worlds::Sampled => sampled_worlds_in(range, seed, pool, r),
+            Worlds::Hand => hand_worlds_in(range, seed, pool, r),
+            Worlds::Possessed => possessed_worlds_in(range, seed, pool, r),
+            Worlds::Throne => throne_worlds_in(range, seed, pool, r),
+        }
+    }
+}
+
+fn worlds(which: Worlds, threads: usize, pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+    sharded(which.name(), threads, pairs, |range, r| which.play(range, seed, pool, r))
+}
+
+/// The tally of `pairs` pairs played by `play`, which adds the pairs of a range to a tally, on
+/// `threads` threads: the tally one thread would build.
+///
+/// A pair's own steps read nothing of the pairs before it, with one exception: `step_both` stops
+/// a pair at its first step where the two worlds took choices of their own once the tally holds
+/// a failure, whichever pair it came from (`r.first_failure.is_some()`). The ranges are first
+/// played as if no pair before them had failed. If one holds a failure, the ranges after the
+/// first such one are played again from a tally that holds a failure already (a placeholder:
+/// the merge never reads it, because the failure that is there comes from an earlier range).
+/// The ranges up to and including that one were played from the tally they would have had.
+fn sharded(
+    check: &'static str,
+    threads: usize,
+    pairs: u64,
+    play: impl Fn(Range<u64>, &mut TwoWorlds) + Sync,
+) -> TwoWorlds {
+    let ranges = par::ranges(pairs, threads);
+    let tally = |range: Range<u64>, failed_before: bool| {
+        let mut r = TwoWorlds { check, first_failure: failed_before.then(String::new), ..TwoWorlds::default() };
+        play(range, &mut r);
+        r
+    };
+    let mut parts = par::map(&ranges, threads, |range| tally(range, false));
+    if let Some(first) = parts.iter().position(|p| p.first_failure.is_some()) {
+        parts.truncate(first + 1);
+        parts.extend(par::map(&ranges[first + 1..], threads, |range| tally(range, true)));
+    }
+    let mut r = TwoWorlds { check, ..TwoWorlds::default() };
+    for part in parts {
+        r.absorb(part);
     }
     r
 }
@@ -1648,15 +1857,80 @@ mod tests {
             (Checks { partial: planted_replay, ..CHECKS }, "replay with draws left out: planted replay"),
         ];
         for (checks, name) in plants {
-            let r = run_with(&cfg, checks);
+            let r = run_with(&cfg, checks, 2);
             assert_eq!((r.failures, r.panics), (3, 0), "{name}\n{r}");
             assert!(r.first_failure.as_deref().is_some_and(|e| e.ends_with(name)), "{name}\n{r}");
             assert!(r.failed(), "{name}\n{r}");
         }
-        let r = run_with(&cfg, Checks { round_trip: panicking_round_trip, ..CHECKS });
+        let r = run_with(&cfg, Checks { round_trip: panicking_round_trip, ..CHECKS }, 2);
         assert_eq!((r.failures, r.panics), (0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted panic")) && r.failed(), "{r}");
-        assert!(!run_with(&cfg, CHECKS).failed());
+        assert!(!run_with(&cfg, CHECKS, 2).failed());
+    }
+
+    fn sometimes_fails_a_round_trip(_: &State, _: Player, _: &Counts, det: &mut Rng) -> Result<bool, String> {
+        if det.next_u64() % 600 == 0 {
+            Err("planted round trip".to_string())
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// The report of games on several threads is the report one thread builds, with the first
+    /// failure of the lowest game, whatever the thread count and whether or not it divides the
+    /// games (`par`).
+    #[test]
+    fn games_on_several_threads_report_what_one_thread_reports() {
+        let cfg =
+            Config { games: 23, seed: 11, agent: Agent::Greedy, turn_cap: 400, playouts: 1, pool: &KINGDOM_CARDS };
+        for checks in [CHECKS, Checks { round_trip: sometimes_fails_a_round_trip, ..CHECKS }] {
+            let one = run_range(&cfg, checks, 0..cfg.games);
+            for threads in [1, 2, 3, 7] {
+                let r = run_with(&cfg, checks, threads);
+                assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{threads} threads");
+            }
+        }
+        let failing = run_range(&cfg, Checks { round_trip: sometimes_fails_a_round_trip, ..CHECKS }, 0..cfg.games);
+        assert!(failing.failures > 0 && failing.failures < cfg.games, "{failing}");
+    }
+
+    /// The tallies of every pair check on several threads are the tallies one thread builds, for
+    /// a size that the thread count does not divide and one below it.
+    #[test]
+    fn pairs_on_several_threads_tally_what_one_thread_tallies() {
+        for which in [Worlds::Two, Worlds::Sampled, Worlds::Hand, Worlds::Possessed, Worlds::Throne] {
+            for pairs in [23, 2] {
+                let mut one = TwoWorlds { check: which.name(), ..TwoWorlds::default() };
+                which.play(0..pairs, 5, &KINGDOM_CARDS, &mut one);
+                for threads in [1, 2, 3, 7] {
+                    let r = worlds(which, threads, pairs, 5, &KINGDOM_CARDS);
+                    assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{which:?} {pairs} {threads}");
+                }
+            }
+        }
+    }
+
+    /// A failure in one range changes what the ranges after it tally (`step_both` stops a pair at
+    /// its first choice of its own once the tally holds a failure): the sum over threads must
+    /// still be the one thread's.
+    #[test]
+    fn a_failure_reaches_the_ranges_after_it() {
+        let play = |range: Range<u64>, r: &mut TwoWorlds| {
+            for i in range {
+                r.pairs += 1;
+                r.own_choices += u64::from(r.first_failure.is_some());
+                if i == 37 || i == 80 {
+                    r.first_failure.get_or_insert_with(|| format!("pair {i}"));
+                }
+            }
+        };
+        let mut one = TwoWorlds { check: "synthetic", ..TwoWorlds::default() };
+        play(0..100, &mut one);
+        assert_eq!((one.own_choices, one.first_failure.as_deref()), (62, Some("pair 37")));
+        for threads in [1, 2, 3, 7] {
+            let r = sharded("synthetic", threads, 100, play);
+            assert_eq!(format!("{r:?}"), format!("{one:?}"), "{threads} threads");
+        }
     }
 
     /// The example's two verdicts read each of their terms (suggestion 1).

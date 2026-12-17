@@ -605,8 +605,8 @@ impl Game {
             let phase = self.s.turn.phase;
             let mut steps = Steps::measuring();
             self.s.step_with(c, chance, &mut steps).expect("a legal choice");
-            for (d, only) in steps.take_auto() {
-                tracker.record(d.kind.asker, d.kind.step, only);
+            for a in steps.take_auto() {
+                tracker.record(a.decision.kind.asker, a.decision.kind.step, a.choice);
             }
             let started = self.s.turn.number - number;
             if started == 0 && self.s.result.is_none() {

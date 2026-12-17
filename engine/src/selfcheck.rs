@@ -7,14 +7,16 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::card::{Live, This};
+use crate::card::{Live, Me, This};
 use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Types};
+use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
@@ -249,16 +251,22 @@ pub struct Misfits {
 
 impl Misfits {
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        self.count(s.turn.kind, s.deciding_play(), d, c);
+    }
+
+    /// Counts a choice made in a turn of `turn`, asked by the card of the play `play`: those
+    /// the agent made and those the run loop made itself (`Steps::take_auto`).
+    fn count(&mut self, turn: TurnKind, play: Option<Me>, d: Decision, c: Choice) {
         let Choice::Card(id) = c else { return };
         match d.kind.asker {
             Asker::Card(by) if by == id::BAND_OF_MISFITS => {
                 self.supply_throne_rooms += u64::from(id == id::THRONE_ROOM);
                 self.supply_ratcatchers += u64::from(id == id::RATCATCHER);
-                self.possessed_choices += u64::from(s.turn.kind == TurnKind::Possessed);
+                self.possessed_choices += u64::from(turn == TurnKind::Possessed);
             }
             Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => {
                 self.throne_room_plays += u64::from(id == id::BAND_OF_MISFITS);
-                let in_place = deciding_play(s).is_some_and(|me| matches!(me.this, This::Supply(_)));
+                let in_place = play.is_some_and(|me| matches!(me.this, This::Supply(_)));
                 self.supply_throne_room_durations += u64::from(in_place && info(id).types.has(Types::DURATION));
             }
             _ => {}
@@ -275,15 +283,136 @@ impl Misfits {
     }
 }
 
-/// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it.
-fn deciding_play(s: &State) -> Option<crate::card::Me> {
-    s.stack.as_slice().iter().rev().find_map(|f| match *f {
-        Frame::Engine(EngineFrame::Resolved { me, .. }) => Some(me),
-        _ => None,
-    })
+impl Maxima {
+    /// The higher of each pair of values.
+    fn absorb(&mut self, other: Maxima) {
+        let Maxima {
+            stack,
+            stack_bound,
+            records,
+            pinned,
+            pinned_bound,
+            pending,
+            pending_bound,
+            deck,
+            cards,
+            extra_turn_queue,
+        } = other;
+        self.stack = self.stack.max(stack);
+        self.stack_bound = self.stack_bound.max(stack_bound);
+        self.records = self.records.max(records);
+        self.pinned = self.pinned.max(pinned);
+        self.pinned_bound = self.pinned_bound.max(pinned_bound);
+        self.pending = self.pending.max(pending);
+        self.pending_bound = self.pending_bound.max(pending_bound);
+        self.deck = self.deck.max(deck);
+        self.cards = self.cards.max(cards);
+        self.extra_turn_queue = self.extra_turn_queue.max(extra_turn_queue);
+    }
+}
+
+impl Misfits {
+    /// Adds the counts of the games after this one's.
+    fn absorb_report(&mut self, later: &Misfits) {
+        let Misfits {
+            played_games,
+            supply_throne_rooms,
+            supply_ratcatchers,
+            throne_room_plays,
+            supply_throne_room_durations,
+            possessed_choices,
+        } = *later;
+        self.played_games += played_games;
+        self.supply_throne_rooms += supply_throne_rooms;
+        self.supply_ratcatchers += supply_ratcatchers;
+        self.throne_room_plays += throne_room_plays;
+        self.supply_throne_room_durations += supply_throne_room_durations;
+        self.possessed_choices += possessed_choices;
+    }
+}
+
+impl Reserve {
+    /// Adds the counts of the games after this one's. `turn` follows a game in progress and is
+    /// not part of a report.
+    fn absorb_report(&mut self, later: &Reserve) {
+        let Reserve {
+            played_games,
+            called_games,
+            calls,
+            turns_with_two_calls,
+            possessed_calls,
+            empty_hand_calls,
+            throne_room_plays,
+            turn: _,
+        } = *later;
+        self.played_games += played_games;
+        self.called_games += called_games;
+        self.calls += calls;
+        self.turns_with_two_calls += turns_with_two_calls;
+        self.possessed_calls += possessed_calls;
+        self.empty_hand_calls += empty_hand_calls;
+        self.throne_room_plays += throne_room_plays;
+    }
 }
 
 impl Report {
+    /// Adds the report of the games after this one's: counts are sums, the maps are summed by
+    /// key (printed in the keys' order, not the order they were filled in), the maxima are
+    /// maxima, and the first failure stays the earlier one's.
+    fn absorb(&mut self, later: Report) {
+        let Report {
+            agent: _,
+            games,
+            steps,
+            decisions,
+            turns,
+            capped,
+            panics,
+            census_failures,
+            invariant_failures,
+            first_failure,
+            plays,
+            kinds,
+            wins,
+            ties,
+            maxima,
+            extra_turns,
+            extra_turns_not_taken,
+            reserve,
+            misfits,
+        } = later;
+        self.games += games;
+        self.steps += steps;
+        self.decisions += decisions;
+        self.turns += turns;
+        self.capped += capped;
+        self.panics += panics;
+        self.census_failures += census_failures;
+        self.invariant_failures += invariant_failures;
+        if self.first_failure.is_none() {
+            self.first_failure = first_failure;
+        }
+        for (c, n) in plays {
+            *self.plays.entry(c).or_default() += n;
+        }
+        for (k, n) in kinds {
+            *self.kinds.entry(k).or_default() += n;
+        }
+        for (n, x) in self.wins.iter_mut().zip(wins) {
+            *n += x;
+        }
+        self.ties += ties;
+        self.maxima.absorb(maxima);
+        for (n, x) in self.extra_turns.iter_mut().zip(extra_turns) {
+            *n += x;
+        }
+        for (n, x) in self.extra_turns_not_taken.iter_mut().zip(extra_turns_not_taken) {
+            *n += x;
+        }
+        self.reserve.absorb_report(&reserve);
+        self.misfits.absorb_report(&misfits);
+    }
+
     pub fn failures(&self) -> u64 {
         self.panics + self.census_failures + self.invariant_failures
     }
@@ -725,8 +854,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
-        for (d, only) in steps.take_auto() {
-            plays_of(&s, d, only, &mut plays);
+        for a in steps.take_auto() {
+            plays_of(&s, a.decision, a.choice, &mut plays);
+            game.misfits.count(a.turn, a.play, a.decision, a.choice);
         }
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
@@ -744,14 +874,24 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     game
 }
 
-/// Plays `cfg.games` games and checks every step.
+/// Plays `cfg.games` games and checks every step, on `par::threads()` threads: the report is the
+/// one a single thread would build.
 pub fn run(cfg: &Config) -> Report {
-    run_with(cfg, CHECKS)
+    run_with(cfg, CHECKS, par::threads())
 }
 
-fn run_with(cfg: &Config, checks: Checks) -> Report {
+fn run_with(cfg: &Config, checks: Checks, threads: usize) -> Report {
+    let ranges = par::ranges(cfg.games, threads);
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
-    for g in 0..cfg.games {
+    for part in par::map(&ranges, threads, |range| run_range(cfg, checks, range)) {
+        r.absorb(part);
+    }
+    r
+}
+
+fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
+    let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
+    for g in range {
         r.games += 1;
         let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks))) {
             Ok(game) => game,
@@ -824,6 +964,19 @@ pub struct ReplayReport {
     pub first_failure: Option<String>,
 }
 
+impl ReplayReport {
+    /// Adds the report of the games after this one's.
+    fn absorb(&mut self, later: ReplayReport) {
+        let ReplayReport { games, replays_equal, copies_independent, first_failure } = later;
+        self.games += games;
+        self.replays_equal += replays_equal;
+        self.copies_independent += copies_independent;
+        if self.first_failure.is_none() {
+            self.first_failure = first_failure;
+        }
+    }
+}
+
 impl fmt::Display for ReplayReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -862,7 +1015,7 @@ fn play_copy(mut s: State, mut chance: Capped, first: Choice, rng: &mut Rng, tur
 /// does not prove that copies are independent: `State` is `Copy` and holds no reference, so
 /// the comparison of the original with the copy saved before cannot fail in safe code.
 pub fn replay_check(cfg: &Config) -> ReplayReport {
-    replay_check_with(cfg, Fault::None)
+    replay_check_with(cfg, Fault::None, par::threads())
 }
 
 /// A fault a test plants in `replay_check_with` to show that it reports what it compares.
@@ -875,9 +1028,18 @@ enum Fault {
     Step,
 }
 
-fn replay_check_with(cfg: &Config, fault: Fault) -> ReplayReport {
+fn replay_check_with(cfg: &Config, fault: Fault, threads: usize) -> ReplayReport {
+    let ranges = par::ranges(cfg.games, threads);
     let mut r = ReplayReport::default();
-    for g in 0..cfg.games {
+    for part in par::map(&ranges, threads, |range| replay_range(cfg, fault, range)) {
+        r.absorb(part);
+    }
+    r
+}
+
+fn replay_range(cfg: &Config, fault: Fault, range: Range<u64>) -> ReplayReport {
+    let mut r = ReplayReport::default();
+    for g in range {
         r.games += 1;
         let (chance_seed, agent_seed) = seeds(cfg.seed, g);
         let mut agent = Rng::new(agent_seed);
@@ -1189,6 +1351,7 @@ mod tests {
         let r = run_with(
             &Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS },
             Checks { step: fails, ..CHECKS },
+            2,
         );
         assert_eq!((r.steps, r.invariant_failures), (0, 3), "{r}");
     }
@@ -1343,16 +1506,67 @@ mod tests {
     #[test]
     fn run_reports_each_check_that_fails() {
         let cfg = Config { games: 3, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
-        let r = run_with(&cfg, Checks { step: census_fails_after_the_first_turn, ..CHECKS });
+        let r = run_with(&cfg, Checks { step: census_fails_after_the_first_turn, ..CHECKS }, 3);
         assert_eq!((r.census_failures, r.invariant_failures, r.failures()), (3, 0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted census")), "{r}");
-        let r = run_with(&cfg, Checks { plays: plays_fail, ..CHECKS });
+        let r = run_with(&cfg, Checks { plays: plays_fail, ..CHECKS }, 3);
         assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted play-count")), "{r}");
-        let r = run_with(&cfg, Checks { end: end_fails, ..CHECKS });
+        let r = run_with(&cfg, Checks { end: end_fails, ..CHECKS }, 3);
         assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted end")), "{r}");
-        assert_eq!(run_with(&cfg, CHECKS).failures(), 0);
+        assert_eq!(run_with(&cfg, CHECKS, 3).failures(), 0);
+    }
+
+    fn fails_once_something_is_trashed(s: &State, _: &Counts, _: Bounds) -> Found {
+        (s.size(Loc::Trash) > 0).then(|| (Failure::Invariant, "planted trash".to_string()))
+    }
+
+    /// The report of games on several threads is the report one thread builds, with the first
+    /// failure of the lowest game, whatever the thread count and whether or not it divides the
+    /// games (`par`); so is the replay check's.
+    #[test]
+    fn games_on_several_threads_report_what_one_thread_reports() {
+        let cfg = Config { games: 23, seed: 9, agent: Agent::Greedy, turn_cap: 400, pool: &KINGDOM_CARDS };
+        for checks in [CHECKS, Checks { step: fails_once_something_is_trashed, ..CHECKS }] {
+            let one = run_range(&cfg, checks, 0..cfg.games);
+            for threads in [1, 2, 3, 7] {
+                let r = run_with(&cfg, checks, threads);
+                assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{threads} threads");
+            }
+        }
+        let failing = run_range(&cfg, Checks { step: fails_once_something_is_trashed, ..CHECKS }, 0..cfg.games);
+        assert!(failing.failures() > 0 && failing.failures() < cfg.games, "{failing}");
+        for fault in [Fault::None, Fault::Replay, Fault::Step] {
+            let one = replay_range(&cfg, fault, 0..cfg.games);
+            for threads in [1, 2, 3, 7] {
+                let r = replay_check_with(&cfg, fault, threads);
+                assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{fault:?} {threads} threads");
+            }
+        }
+    }
+
+    /// Every Band of Misfits counter is a sum over the games, so the threads' reports merge to the
+    /// one thread's: a counter left out of `Report::absorb` (or maxed, not summed) fails here, in a
+    /// kingdom pool where each of them is nonzero.
+    #[test]
+    fn the_misfits_counters_on_several_threads_are_the_one_thread_s() {
+        let pool = &["Band of Misfits", "Throne Room", "Ratcatcher", "Caravan", "Possession", "Village", "Market"];
+        let cfg = Config { games: 60, seed: 4, agent: Agent::Greedy, turn_cap: 400, pool };
+        let one = run_range(&cfg, CHECKS, 0..cfg.games);
+        let m = one.misfits;
+        let counters = [
+            m.played_games,
+            m.supply_throne_rooms,
+            m.supply_ratcatchers,
+            m.throne_room_plays,
+            m.supply_throne_room_durations,
+            m.possessed_choices,
+        ];
+        assert!(counters.iter().all(|&n| n >= 2), "a counter too small to tell a sum from a maximum: {m:?}");
+        for threads in [2, 3, 7] {
+            assert_eq!(run_with(&cfg, CHECKS, threads).misfits, m, "{threads} threads");
+        }
     }
 
     /// `replay_check` reports a replay that ends in another state, and a copy whose step parts
@@ -1360,10 +1574,10 @@ mod tests {
     #[test]
     fn replay_check_reports_an_unequal_replay_and_an_unequal_step() {
         let cfg = Config { games: 6, seed: 11, agent: Agent::Uniform, turn_cap: 400, pool: &KINGDOM_CARDS };
-        let r = replay_check_with(&cfg, Fault::Replay);
+        let r = replay_check_with(&cfg, Fault::Replay, 3);
         assert_eq!((r.replays_equal, r.copies_independent), (0, 6), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("replay ended in another state")), "{r}");
-        let r = replay_check_with(&cfg, Fault::Step);
+        let r = replay_check_with(&cfg, Fault::Step, 2);
         assert_eq!((r.replays_equal, r.copies_independent), (6, 0), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("a copy and the original parted")), "{r}");
     }

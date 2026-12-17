@@ -25,6 +25,8 @@ pub(crate) mod log;
 pub mod obscheck;
 #[path = "observe.rs"]
 pub(crate) mod observe;
+#[path = "par.rs"]
+pub(crate) mod par;
 #[path = "selfcheck.rs"]
 pub mod selfcheck;
 #[path = "setup.rs"]

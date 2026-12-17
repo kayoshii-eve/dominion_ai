@@ -24,9 +24,12 @@ targets="$crate/target/mutations"
 failures=0
 names=()
 patterns=()
+filters=()
 
+# expect NAME PATTERN EDIT [TEST FILTERS]: with test filters, the copy is built and those unit
+# tests run instead of cargo check, and the output must hold PATTERN (a failing test).
 expect() {
-  local name=$1 pattern=$2 edit=$3
+  local name=$1 pattern=$2 edit=$3 filter=${4:-}
   local dir="$work/$name"
   if [[ -e "$dir" ]]; then
     echo "check_mutations: two mutations are named $name" >&2
@@ -34,6 +37,7 @@ expect() {
   fi
   names+=("$name")
   patterns+=("$pattern")
+  filters+=("$filter")
   mkdir -p "$dir/engine"
   cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
   ln -s "$data" "$dir/data"
@@ -44,10 +48,15 @@ expect() {
 }
 
 check() {
-  local name=${names[$1]} pattern=${patterns[$1]}
+  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
   local dir="$work/$name" out
   [[ -e "$dir.result" ]] && return
-  out=$(cd "$dir/engine" && cargo check --quiet --locked --all-targets 2>&1 || true)
+  if [[ -n $filter ]]; then
+    # shellcheck disable=SC2086 # the filters are separate words
+    out=$(cd "$dir/engine" && cargo test --quiet --locked --lib -- $filter 2>&1 || true)
+  else
+    out=$(cd "$dir/engine" && cargo check --quiet --locked --all-targets 2>&1 || true)
+  fi
   if grep -qF -- "$pattern" <<<"$out"; then
     echo "ok   $name: rejected with $pattern" >"$dir.result"
   else
@@ -174,6 +183,20 @@ expect in_place_fired_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, host: None \}\)\),//'"
 expect card_reads_a_play_s_record "error[E0616]" \
   "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
+
+# The parallel checks (par.rs): a tally's merge names every field, so a new field that the merge
+# does not add cannot compile; the split of the indices and the second pass over the ranges
+# after a failure are held by unit tests that compare the tallies at several thread counts.
+expect tally_field_not_merged "error[E0027]" \
+  "edit src/obscheck.rs 's/    pub unmatched: u64,\n/    pub unmatched: u64,\n    pub unread: u64,\n/'"
+expect report_field_not_merged "error[E0027]" \
+  "edit src/selfcheck.rs 's/    pub ties: u64,\n/    pub ties: u64,\n    pub unread: u64,\n/'"
+expect split_ends_one_early "test result: FAILED" \
+  "edit src/par.rs 's/\(\(k \+ 1\) \* size\)\.min\(n\)/((k + 1) * size).min(n).saturating_sub(1)/'" \
+  "par:: several_threads"
+expect ranges_after_a_failure_not_replayed "test result: FAILED" \
+  "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
+  "reaches_the_ranges several_threads"
 
 workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 for ((w = 0; w < workers; w++)); do
