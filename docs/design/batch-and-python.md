@@ -121,7 +121,7 @@ s.step(int(s.legal_mask().argmax()))
 | `turns` | 14 | () | 終わった時のターンの番号。終わる前は 0 | `result` |
 | `phase` | 15 | () | 進行中のターンのフェイズの番号 | `phase` |
 | `turn_player` | 16 | () | 進行中のターンのプレイヤー | `turn_player` |
-| `turn_number` | 17 | () | ターンの番号（最初のターンが 1） | `turn_number` |
+| `turn_number` | 17 | () | ターンの番号（最初のターンが 1）。Outpost の追加ターンと、ほかのプレイヤーが操るターンも、1つずつ番号を使う。番号の偶奇は誰のターンかを示さない | `turn_number` |
 | `discard_top` | 18 | (2,) | 各プレイヤーの捨て札の一番上のカード番号。なければ -1 | `discard_top` |
 | `kinds` | 20 | () | 対局の種類の数 | `known`、`unknown` |
 | `size` | 21 | (14,) | 区画ごとの枚数 | `size` |
@@ -563,7 +563,78 @@ README の例は、行を `(game, seat)` で鍵にし、`seat` は決める人�
 - 行から Possession のターンと分からない決定（操る人が自分への Attack に答える）がある。方策がそれを要るかは測っていない。
 - Python の `VecEnv` は王国の候補を選べないので、Python の表の前の値は Rust の検査でしか示していない。
 
+## 第5のレビューの直し（Python のテスト）
+
+プルリクエスト 19 の第5のレビュー（ce44c54 を見たもの）は、エンジンとバッチの層を認め、Python のテストに穴があると指摘した。Rust の検査は束縛（`python/rust/lib.rs`）を動かさず、Python のテストは、操られるターンの行を1つも見ていなかった。Python の層だけに入れた4つの変更（束縛か純 Python の `VecEnv.step` が、操られる人の見え方を操る人の行に書く N1 と Y6。`act` が操られるターンの行を操られる人のエージェントに渡す Y2。`play` が操られる行のあとで `Tally` の席を入れ替える Y3）が、78 のテストを全部通った。この回はテストと文書だけを変える。`engine/`、`python/src/`、`python/rust/` は変えていない（`git diff --name-only ce44c54..HEAD`）。
+
+### 足したテスト
+
+どれも `python/tests/possession.py` の `TurnKinds` を使う。行は自分がどの種類のターンのものかを持たないので、`VecEnv.debug_true_state` の文字列から、対局とターンの番号ごとに1回読む（全部のターンを読む `checking=True` と、行だけで普通のターンと決まる所を読まない既定は、2つの王国の 12,800 行で食い違いが 0 だった。`scratch/verify_kinds.py`、追跡しない。既定は 1.04 秒と 0.83 秒、全部読む方は 3.12 秒と 2.74 秒）。`Reach` は見た行を種類ごとに数え、`need` で下限を決める。
+
+| テスト | 比べるもの | 届いた行（この種で、`-s` で印字） | 下限と決め方 |
+|---|---|---|---|
+| `test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes[possession, attacks]` | 操られるターンと Outpost のターンの全部の行と mask を、`sample_game(i, seed).observe(seat)` と `debug_true_game(i, 0).observe(seat)` とバイトで比べる。もう一人の人の観測が合法手を並べないことも見る | possession（16 行、400 回）: Outpost 1297、操られる人のための 417、操る人自身のための 0。attacks（32 行、300 回）: 1828、539、49 | Outpost 800、操られる人のための 250、操る人自身のための 30（attacks だけ）。届いた数のおよそ 6 割。種が同じなら対局は毎回同じなので、下限は「その種が届く数を割らない」ことを守る |
+| `test_act_split_and_join_give_every_row_to_the_agent_that_decides_it[possession, attacks]` | `act(..., with_ids=True)` の方策の中で、渡された行が `actor` の席を持つエージェントのものだけ（操られるターンは操る人の方）であること、行番号、対局番号、配列。あとで返った行動が各エージェントの答えと同じ行に入っていること、`split` と `join` が同じであること | possession の A と B: Outpost 618 と 631、操られる人のための 226 と 253。attacks: 920 と 876、300 と 171、操る人自身のための 29 と 21 | 各エージェントで Outpost 300、操られる人のための 100、操る人自身のための 12（attacks） |
+| `test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays` | `play` の `Tally` を、結果の配列と `game_seeds` の席だけから数えた `Tally` と比べる（勝ち、引き分け、先手、点、先手の勝ち） | 300 局のうち、操られる行で終わった対局 39、操られる行を持った対局 272、Outpost のターンを持った対局 299 | 20、150、150（届いた数のおよそ半分）。Outpost は行だけから推した（自分のターンの次が自分のターンで、どちらも操られていない） |
+
+`attacks` の王国は Possession、Outpost、Militia、Moat、Bureaucrat、Bandit、Witch、Sentry、Library、Harbinger で、方策 `AttackBuyer` は攻撃のカードを買って使う。操る人が操られるターンの中で自分への攻撃に答える行（`possessed` が見つけられない行）はここでしか届かない。
+
+### ほかのテストの届き
+
+`scratch/reach_plugin.py` と同じ働きの `python/tests/reach_report.py`（pytest のプラグイン）が、各テストが見せられた行と `observe` の呼び出しを、ターンの種類ごとに数える（`cd python && PYTHONPATH=tests REACH_OUT=<file> uv run --locked pytest -q -p reach_report -p no:cacheprovider --deselect tests/test_agents.py::test_step_releases_the_gil`）。数えるのは「見せられた」行で、テストが調べる行の上限である（4回に1回だけ調べるテストは、調べる行の4倍を見せられる）。0 は正確である。足す前（ce44c54 の木に同じ働きの scratch 版を入れた）は `77 passed, 1 deselected in 439.95s`、足した後（2608c8c の木）は `94 passed, 1 deselected in 771.43s` だった。足す前に、行や観測や配線や結果を調べると名乗るテストで、操られるターンの行に届くものはなかった（Outpost は偶然の 5 から 316 行）。
+
+| テスト | 足す前の行（Outpost、操られる） | 足した後 |
+|---|---|---|
+| `test_env.py::test_every_row_is_the_deciding_player_s_own_observation` | 9632（6、0） | 王国を足した2つで 4816（935、348）と（936、213）。もとの1つは 9632（6、0）のまま |
+| `test_env.py::test_a_done_row_carries_the_ended_game_and_shows_the_next` | 24032（21、0） | possession で 9632（1810、874）、終わった 32 局のうち 29 局が両方のターンを通った |
+| `test_env.py::test_a_decision_with_one_legal_choice_passes_through` | 6416（0 か 7、0） | possession で `auto_single` の真 6416（1173、563）、偽 6416（1244、449） |
+| `test_env.py::test_game_seeds_gives_the_chance_seed_second`（取っ手が行を再生する） | 246（0、0）、観測 240 | possession で 1458（285、149）、観測 1452（284、149） |
+| `test_handle.py::test_a_sample_of_a_row_observes_as_the_row_steps_...` | 1936（5、0）、観測 1440（0、0） | possession で 3856（800、263）、観測 2880（585、186） |
+| `test_handle.py::test_a_sample_s_chance_stream_continues_after_the_deal` | 488（0、0） | possession で 1208（217、59） |
+| `test_handle.py::test_samples_of_a_possessed_or_an_outpost_turn_observe_back_to_the_source`（新） | なし | 観測 3980（3040、940）。操られるターンでは、操られる人の見る人からも標本を作る |
+| `test_reproducible.py` の2つ（同じ種は同じバイト、対局ごとの再現） | 12832（0、0）、17590（0、0） | 操られるターンと Outpost のターンの版を足した（9632（1822、828）、12294（2458、903）） |
+| `test_turn_limit.py::test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted`（新） | なし | 2312（448、87） |
+| `test_possession.py::test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_...` | 48016（9412、4033）、`agent_outcome` だけ | 16016（3139、1327）、`agent_score` も見る。Outpost も通った対局が下限 10 を超える |
+| `test_readme.py::test_the_transition_example_continues_a_player_s_rows_after_an_outpost_turn`（新） | なし | 12008（2314、1110）。自分のターンの次が自分のターンへの遷移 990 |
+
+変えなかったテストのうち、行、観測、配線、結果の主張を持つものの docstring に、届かないことと、その主張を操られるターンと Outpost のターンで調べるテストの名前を書いた。`test_handle.py` の取っ手のテスト（`Possession` と `Outpost` のない王国）、`test_agents.py` の先頭の行だけを見るテスト、`test_the_table_divides_by_the_scored_games_only`（行 416,256、Outpost 316、操られる 0）、`test_env.py` の座席と対局番号のテスト、`test_turn_limit.py` の買わない対局のテスト、`test_readme.py` のランダムな王国の例が該当する。`test_misuse.py` は拒む道を調べ、行の中身を調べると名乗らない。
+
+### 植えた誤り
+
+どれも `git archive ce44c54` の別の写しに、第5のレビューの定義（`scratch/plants.py`、追跡しない）で1つずつ入れ、そこに足したテストを入れて `uv run --locked pytest -q -p no:cacheprovider` を動かした。P1 と P2 はこの回の自分の誤りである。
+
+| 誤り | 落ちたテスト |
+|---|---|
+| N1 束縛が操られる行の `known` と `deck_position` に操られる人の見え方を書く | `test_every_row_of_a_possessed_or_outpost_turn_is_...[possession, attacks]`、`test_a_sample_of_a_row_...[possession]`、`test_game_seeds_gives_the_chance_seed_second[possession]`（4つ） |
+| Y6 純 Python の `VecEnv.step` が同じことを書く | 同じ4つ |
+| Y2 `act` だけが操られる行を操られる人のエージェントへ渡す | `test_act_split_and_join_give_every_row_to_the_agent_that_decides_it[possession, attacks]`（2つ） |
+| Y3 `play` が操られる行で終わった対局の席を入れ替える | `test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays`（1つ） |
+| P1 `split` がターンの番号の偶奇で席を決める（Outpost と Possession で誤る） | `test_act_split_and_join_give_every_row_...[possession, attacks]`、`test_split_and_act_give_a_possessed_turn_s_rows_to_the_possessor`（3つ） |
+| P2 `VecEnv.step` が `seat` にそのターンのプレイヤーを書く | 15 のテスト。ce44c54 のテストだけでは 5 つ（`test_env.py::test_every_row_is_the_deciding_player_s_own_observation`、`test_handle.py::test_a_sample_of_a_row_...`、`test_possession.py::test_split_and_act_give_...`、README の2つ。`HEAD_TESTS=1` で足す前のテストだけを入れて動かした） |
+| Y1 `split` が操られる行を操られる人のエージェントへ | `test_act_split_and_join_...[possession, attacks]`、`test_split_and_act_give_a_possessed_turn_s_rows_to_the_possessor`（3つ） |
+| Y4 `agent_outcome` が新しい対局の `seat_a` を使う | `test_the_per_agent_result_follows_each_agent_across_seats`、`test_the_table_divides_by_the_scored_games_only`、`test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_...`（3つ） |
+| Y5 README の例が行をターンのプレイヤーで引く | README の3つ（`test_the_transition_example_*`） |
+| B1 エンジンの行がターンのプレイヤーの観測から作られる | 14 のテスト。ce44c54 のテストだけでは P2 と同じ 5 つ（第5のレビューも 5 つと書いた） |
+
+### 確かめきれていないこと
+
+- 行は、操る人が自分への攻撃に答える行（操られるターンの中）を `possessed` で見つけられない。`TurnKinds` は真の状態を読んで見つけるが、`attacks` の王国の 49 行（`possession` では 0 行）にしか届かない。
+- `TurnKinds` の既定は、行だけで普通と決まる所を読まない。2つの王国の 12,800 行で全部読む版と同じだったが、ほかの方策で同じかは測っていない。
+- 足す前の `reach` の数は、同じ働きの scratch 版（追跡しない）で測った。追跡する `reach_report.py` で足す前の木を測り直してはいない。
+- 追加のテストの時間は、下の「この回の数」にある。
+
+### この回の数
+
+`git archive` した写しで `cd python && uv sync --locked && uv run --locked pytest -q -rs -p no:cacheprovider` を動かした。
+
+- ce44c54（足す前）: `78 passed in 42.02s`、skip の行なし。前後の load average は `{ 9.71 13.96 12.12 }` と `{ 14.44 14.36 12.38 }`。
+- 2608c8c（足した後）: `95 passed in 79.01s (0:01:19)`、skip の行なし。前後の load average は `{ 14.49 14.38 12.39 }` と `{ 14.09 13.79 12.33 }`。
+- 足したのは 17 のテスト（`pytest --collect-only -q` が 78 から 95）で、同じ負荷のもとで約 37 秒である。足したテストは、真の状態を読んで行の種類を決める `TurnKinds`、行ごとに 2 つの取っ手を作る比べ、操られるターンまで対局を進めること、の3つで時間を使う。足す前の 41.39 秒（第5のレビュー、ローカル）と GitHub の実行機の 27.6 秒に対し、実行機の値は足した後で測っていない（CI の記録はプルリクエストの本文）。
+- どのテストが時間を使うかは `uv run --locked pytest -q --durations=25` が示す。足したテストは、長いものでも数秒である。
+
 ## 速さ（暫定）
+
+この節の数が測った木は、6b3d310 のコードである（推した値で、測った時の木は元の文書に書いていない）。根拠は2つ。`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出し、Python の表を測った `bench/speed.py` はそこで入った。この節を足したコミット 92d3a63 は、`git diff --stat 92d3a63~1 92d3a63` が README、この文書、`test_design_document.py` の3つだけを示し、コードを変えていない。main を合わせた後の木（ce44c54）で測り直した値は、上の「main を合わせた回」の「速さ（暫定）」にある。
 
 共有のマシン（Apple M4 Max、16 コア）で、ほかのエージェントの仕事が動いている間に測った。`scratch/speed.sh`（追跡しない）が、Rust の駆動、行の部分、エンジンだけ、Python の順を3巡交互に回した。1巡目の前の load average は `{ 16.25 20.13 19.49 }`、3巡目の後は `{ 9.80 14.31 16.89 }` だった（`sysctl -n vm.loadavg`）。値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
 
