@@ -928,8 +928,8 @@ impl Zones {
     /// plays a Duration card without it entering play (Band of Misfits, Overlord, Inheritance
     /// and Way of the Mouse name non-Duration cards; Necromancer and Captain already did), so a
     /// card never hosts the effect of a Duration card it did not play, and this one-step rule
-    /// needs no mark on the pending entry. Read from the pages, not built: those cards are
-    /// outside the 29. What the next units meet instead is the 2025 rule that a Duration card,
+    /// needs no mark on the pending entry. Read from the pages, not built: setup refuses those
+    /// cards (`NotRunYet`). What the next units meet instead is the 2025 rule that a Duration card,
     /// or a card that repeated one, loses what it set up when it is not in play at the end of
     /// the turn. A card's own Duration test reads `State::behavior_of`, so an inherited Duration
     /// stays.

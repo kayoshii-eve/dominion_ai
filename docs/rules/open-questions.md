@@ -105,7 +105,7 @@
 - 分かっていること:
   - 手元の Empires のルールブックでは、Overlord は選んだカードに場を離れるまでなる。自分を動かす効果は Overlord を動かす。Throne Room で複数回使うと、選ぶのは1回目だけである。Command についての記述はない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 10 ページ目]
   - 手元の Dark Ages のルールブック（2020 年版）では、Band of Misfits は Supply のカードを Supply に置いたまま使い、そのカードは場に出ない。Command のカードは選べない。[確認: sources/rulebooks/text/Dominion-Rules-DarkAges.txt の PDF 5 ページ目]
-  - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ。29 枚の外の札で、作っていない]
+  - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ。どれも準備が受け入れない札で、作っていない]
   - `data/cards/empires/overlord.toml` は Overlord に Command の種別を付けている（dominiontabs の現行版の情報）。Empires のルールブックが後の改訂を反映していない可能性がある。[未確認]
   - エンジンは両方の形を表せる（`Plan::become_card` と `Plan::play_supply`）。Overlord のカードの単位で、この答えに合わせて選ぶ。
 - 回答（2026-12-17、出典から）: Overlord はコスト 8 Debt の Action と Command である。使うたびに（Throne Room や Royal Carriage で使い直す時も選び直して）、Supply の山の一番上の札から、Action で、Command でも Duration でもなく、コストが 5 コイン以下（Potion も Debt もない）の札を1枚選び、その札を山に置いたまま使う。選んだ札に「なる」ことはなく、選んだ札の自分を動かす指示は失敗する。EM p.10 の規則は 2019 年のエラッタで置き換わった。出典: 日本語のドミニオン wiki の Overlord のページ（2026-12-09 の版）の表とその下のエラッタの注、詳細なルールの節。2019 年のエラッタのページのエラッタの表。2025 年 2 月のエラッタのページの、Duration に関わるエラッタの表。Band of Misfits のページの詳細なルールの節（Overlord のページがそこを指す）。どれもユーザーが提供し、リポジトリには入れない。
