@@ -170,6 +170,7 @@ pub struct Report {
     /// Extra turns not taken by the 2023 limits: Outpost turns, then possessed turns.
     pub extra_turns_not_taken: [u64; 2],
     pub reserve: Reserve,
+    pub misfits: Misfits,
 }
 
 /// Whether `c` is a Reserve card the engine calls: a trigger of it is live on the Tavern mat.
@@ -231,6 +232,57 @@ impl Reserve {
     }
 }
 
+/// Band of Misfits' cases, counted from the choices. Printed only when one was played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Misfits {
+    pub played_games: u64,
+    /// Its choices of the Supply Throne Room, and of the Supply Ratcatcher.
+    pub supply_throne_rooms: u64,
+    pub supply_ratcatchers: u64,
+    /// Throne Room's choices of one from hand, by a Throne Room in play or in the Supply.
+    pub throne_room_plays: u64,
+    /// A Supply Throne Room's choices of a Duration card from hand, which it plays twice.
+    pub supply_throne_room_durations: u64,
+    /// Its choices in a possessed turn.
+    pub possessed_choices: u64,
+}
+
+impl Misfits {
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let Choice::Card(id) = c else { return };
+        match d.kind.asker {
+            Asker::Card(by) if by == id::BAND_OF_MISFITS => {
+                self.supply_throne_rooms += u64::from(id == id::THRONE_ROOM);
+                self.supply_ratcatchers += u64::from(id == id::RATCATCHER);
+                self.possessed_choices += u64::from(s.turn.kind == TurnKind::Possessed);
+            }
+            Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => {
+                self.throne_room_plays += u64::from(id == id::BAND_OF_MISFITS);
+                let in_place = deciding_play(s).is_some_and(|me| matches!(me.this, This::Supply(_)));
+                self.supply_throne_room_durations += u64::from(in_place && info(id).types.has(Types::DURATION));
+            }
+            _ => {}
+        }
+    }
+
+    fn absorb(&mut self, game: &Misfits, played: bool) {
+        self.played_games += u64::from(played);
+        self.supply_throne_rooms += game.supply_throne_rooms;
+        self.supply_ratcatchers += game.supply_ratcatchers;
+        self.throne_room_plays += game.throne_room_plays;
+        self.supply_throne_room_durations += game.supply_throne_room_durations;
+        self.possessed_choices += game.possessed_choices;
+    }
+}
+
+/// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it.
+fn deciding_play(s: &State) -> Option<crate::card::Me> {
+    s.stack.as_slice().iter().rev().find_map(|f| match *f {
+        Frame::Engine(EngineFrame::Resolved { me, .. }) => Some(me),
+        _ => None,
+    })
+}
+
 impl Report {
     pub fn failures(&self) -> u64 {
         self.panics + self.census_failures + self.invariant_failures
@@ -281,6 +333,20 @@ impl fmt::Display for Report {
                 r.possessed_calls,
                 r.empty_hand_calls,
                 r.throne_room_plays
+            )?;
+        }
+        let x = &self.misfits;
+        if x.played_games > 0 {
+            writeln!(
+                f,
+                "misfits played_games={} supply_throne_rooms={} supply_ratcatchers={} throne_room_plays={} \
+                 supply_throne_room_durations={} possessed_choices={}",
+                x.played_games,
+                x.supply_throne_rooms,
+                x.supply_ratcatchers,
+                x.throne_room_plays,
+                x.supply_throne_room_durations,
+                x.possessed_choices
             )?;
         }
         write!(
@@ -531,6 +597,7 @@ struct Game {
     plays: BTreeMap<CardId, u64>,
     kinds: BTreeMap<String, u64>,
     reserve: Reserve,
+    misfits: Misfits,
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
@@ -636,6 +703,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         plays: BTreeMap::new(),
         kinds: BTreeMap::new(),
         reserve: Reserve::default(),
+        misfits: Misfits::default(),
         end: None,
         measure: Measure::default(),
         bounds,
@@ -652,6 +720,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
         game.reserve.see(&s, d, c);
+        game.misfits.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         game.steps += 1;
@@ -701,6 +770,7 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
         }
         let reserve_played = game.plays.iter().any(|(&c, &n)| n > 0 && on_the_mat(c));
         r.reserve.absorb(&game.reserve, reserve_played);
+        r.misfits.absorb(&game.misfits, game.plays.get(&id::BAND_OF_MISFITS).is_some_and(|&n| n > 0));
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
         }
@@ -1046,6 +1116,47 @@ mod tests {
         x.absorb(&seen, true);
         let counts = [x.played_games, x.called_games, x.calls, x.turns_with_two_calls, x.possessed_calls];
         assert_eq!((counts, x.empty_hand_calls, x.throne_room_plays), ([1, 1, 3, 1, 1], 1, 1));
+    }
+
+    /// Each Band of Misfits counter counts its own case from the choices, and the printed line
+    /// names each after its field. P0's Band of Misfits plays the Supply Throne Room, which plays
+    /// a second Band of Misfits from hand: the Supply Ratcatcher, then the Supply Throne Room
+    /// again, which plays Caravan. In P1's possessed turn a Throne Room from hand plays Caravan
+    /// (not a Supply one: not counted) and P0 chooses for P1's Band of Misfits.
+    #[test]
+    fn the_misfits_counters_count_each_case_from_the_choices() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Band of Misfits", "Throne Room", "Ratcatcher", "Caravan", "Possession"]);
+        let mut seen = Misfits::default();
+        let mut step = |g: &mut Game, c: CardId| {
+            seen.see(&g.s, g.s.decision().expect("a decision"), card(c));
+            g.step(card(c));
+        };
+        let hand = [id::BAND_OF_MISFITS, id::BAND_OF_MISFITS, id::CARAVAN, id::POSSESSION, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER; 3], &[id::COPPER; 9], &[]);
+        let theirs = [id::THRONE_ROOM, id::CARAVAN, id::BAND_OF_MISFITS, id::COPPER, id::COPPER];
+        g.arrange(P1, &theirs, &[id::COPPER; 5], &[id::COPPER; 9], &[]);
+        g.action_phase();
+        for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::BAND_OF_MISFITS, id::RATCATCHER, id::THRONE_ROOM] {
+            step(&mut g, c);
+        }
+        step(&mut g, id::CARAVAN);
+        step(&mut g, id::POSSESSION);
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, crate::turn::TurnKind::Possessed, 2));
+        for c in [id::THRONE_ROOM, id::CARAVAN, id::BAND_OF_MISFITS, id::RATCATCHER] {
+            step(&mut g, c);
+        }
+        let mut x = Misfits::default();
+        x.absorb(&seen, true);
+        let counts = [x.played_games, x.supply_throne_rooms, x.supply_ratcatchers, x.throne_room_plays];
+        assert_eq!((counts, x.supply_throne_room_durations, x.possessed_choices), ([1, 2, 2, 1], 1, 1));
+        let shown = Report { misfits: x, ..Report::default() }.to_string();
+        let line = shown.lines().find(|l| l.starts_with("misfits ")).expect("the line");
+        let expected = "misfits played_games=1 supply_throne_rooms=2 supply_ratcatchers=2 throne_room_plays=1 \
+                        supply_throne_room_durations=1 possessed_choices=1";
+        assert_eq!(line, expected);
+        assert!(!Report::default().to_string().contains("misfits"), "no line when none was played");
     }
 
     /// `run` checks the state setup left before the first step: with a check that fails on any
