@@ -2,6 +2,7 @@
 a possessed turn: the tests of possessed and extra turns share them."""
 
 import re
+from collections import Counter
 
 import numpy as np
 
@@ -25,7 +26,11 @@ class Possessor:
         self.buys = [choice_of(c) for c in self.BUYS]
 
     def __call__(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        actions = self.uniform(obs, mask)
+        return self.prefer(obs, mask, self.uniform(obs, mask))
+
+    def prefer(self, obs: np.ndarray, mask: np.ndarray, actions: np.ndarray) -> np.ndarray:
+        """``actions`` with the plays and buys this policy prefers put in where a row allows them,
+        so a caller that draws the other answers itself (one stream per game) can use it."""
         turn = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "step") == 0)
         phase = layout.get(obs, "asker")
         for name, choices in (("action", self.plays), ("buy", self.buys)):
@@ -37,6 +42,13 @@ class Possessor:
         treasure = turn & (phase == layout.PHASES.index("treasure")) & mask[:, PLAY_ALL]
         actions[treasure] = PLAY_ALL
         return actions
+
+
+class NeverEnds(Possessor):
+    """``Possessor`` that never buys a Province, so that a game with its extra turns ends only at
+    the turn limit."""
+
+    BUYS = ("Possession", "Gold", "Outpost", "Potion", "Silver")
 
 
 class AttackBuyer(Possessor):
@@ -52,14 +64,19 @@ class AttackBuyer(Possessor):
         self.attacks = [choice_of(c) for c in self.ATTACKS]
         self.potion = choice_of("Potion")
 
-    def __call__(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        actions = super().__call__(obs, mask)
+    def prefer(self, obs: np.ndarray, mask: np.ndarray, actions: np.ndarray) -> np.ndarray:
+        actions = super().prefer(obs, mask, actions)
         instead = (actions == self.potion) & (self.uniform.rng.random(len(mask)) < 0.4)
         for c in self.attacks:
             take = instead & mask[:, c]
             actions[take] = c
             instead &= ~take
         return actions
+
+
+SCENARIOS = {"possession": (KINGDOM, Possessor), "attacks": (ATTACKS, AttackBuyer)}
+"""Kingdoms that always hold Possession and Outpost and the policy that plays them: the second
+makes the possessor answer an attack on itself inside a possessed turn."""
 
 
 def possessed(obs: np.ndarray) -> np.ndarray:
@@ -78,21 +95,53 @@ class TurnKinds:
     """The kind of the turn each row of a batch is in (``NORMAL``, ``OUTPOST`` or ``POSSESSED``).
     A row does not carry it, so it is read from the true state through ``VecEnv.debug_true_state``
     (a developer's handle, never a policy's), once per game and turn number: every turn takes a
-    number and keeps its kind. Make a new one after every ``env.reset``, which replays games
+    number and keeps its kind. The read is skipped, as too slow to repeat for every turn, where
+    the rows alone settle it: a turn whose player decides and whose previous turn (the number
+    before) was the other player's is a normal turn, since a possessed turn is decided by the
+    other player and an Outpost turn follows its player's own turn. ``checking=True`` reads the
+    state for every turn instead. Make a new one after every ``env.reset``, which replays games
     with the same numbers. A row that ``possessed`` finds must be in a possessed turn; the rows
     it cannot find, where the possessor answers an attack on itself, are found here."""
 
-    def __init__(self, env):
-        self.env, self.known = env, {}
+    def __init__(self, env, checking: bool = False):
+        self.env, self.checking, self.known, self.last = env, checking, {}, {}
 
     def of(self, batch) -> np.ndarray:
-        numbers = layout.get(batch.obs, "turn_number")
+        numbers, players = layout.get(batch.obs, "turn_number"), layout.get(batch.obs, "turn_player")
+        deciders = layout.get(batch.obs, "actor")
         kinds = np.empty(len(batch.game), np.int8)
-        for i, (game, number) in enumerate(zip(batch.game.tolist(), numbers.tolist())):
+        for i, (game, number, player, decider) in enumerate(
+            zip(batch.game.tolist(), numbers.tolist(), players.tolist(), deciders.tolist())
+        ):
             if (game, number) not in self.known:
-                kind = _KIND.search(self.env.debug_true_state(i))
-                assert kind, "the true state names the kind of its turn"
-                self.known[game, number] = ("Normal", "Outpost", "Possessed").index(kind.group(1))
+                before = self.last.get(game)
+                if not self.checking and decider == player and before is not None and before == (number - 1, 1 - player):
+                    self.known[game, number] = NORMAL
+                else:
+                    kind = _KIND.search(self.env.debug_true_state(i))
+                    assert kind, "the true state names the kind of its turn"
+                    self.known[game, number] = ("Normal", "Outpost", "Possessed").index(kind.group(1))
+                self.last[game] = (number, player)
             kinds[i] = self.known[game, number]
         assert (kinds[possessed(batch.obs)] == POSSESSED).all(), "a row that shows a possessed turn is in one"
         return kinds
+
+
+class Reach:
+    """What a test looked at: the rows it was shown, by the turn they are in. A test that says it
+    checks rows of possessed and Outpost turns ends with ``need``, so that it cannot pass without
+    having reached them."""
+
+    def __init__(self, env):
+        self.kinds, self.rows = TurnKinds(env), Counter()
+
+    def see(self, batch) -> np.ndarray:
+        kinds = self.kinds.of(batch)
+        self.rows["rows"] += len(kinds)
+        self.rows["outpost"] += int((kinds == OUTPOST).sum())
+        self.rows["possessed"] += int((kinds == POSSESSED).sum())
+        return kinds
+
+    def need(self, label: str, possessed: int, outpost: int) -> None:
+        print(f"{label}: {dict(self.rows)}")
+        assert self.rows["possessed"] > possessed and self.rows["outpost"] > outpost, dict(self.rows)

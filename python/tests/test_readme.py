@@ -112,3 +112,29 @@ def test_the_transition_example_gives_a_possessed_turn_s_decisions_to_the_posses
         spanning += any((g, viewer, t) in possessed_turns for t in range(t0 + 1, t1))
     print(f"transitions={len(transitions)} possessor: into={into} inside={inside} out of={out_of}; possessed: spanning={spanning}")
     assert into > 0 and inside > 0 and out_of > 0 and spanning > 0
+
+
+def test_the_transition_example_continues_a_player_s_rows_after_an_outpost_turn():
+    """After an Outpost turn the same player's rows simply continue: the example, run in the fixed
+    kingdom of Possession and Outpost with a policy that plays them, links a row to the same
+    player's next row, with reward 0, also where that row is in the player's own next turn. Such
+    a pair of rows (the same turn player, turn numbers one apart, neither row in a possessed turn)
+    can only come from an Outpost turn, since turns otherwise alternate: this is inferred from the
+    turn numbers, not read from the state, and the test needs many of them."""
+    from possession import KINGDOM, Possessor, possessed
+
+    (code,) = [c for c in examples() if "transitions = []" in c]
+    code = code.replace("dm.VecEnv(n=8, seed=4)", f"dm.VecEnv(n=8, seed=4, kingdom={KINGDOM!r})")
+    code = code.replace("dm.policies.Uniform(seed=5)", "Possessor(5)")
+    space: dict = {"Possessor": Possessor}
+    exec(compile(code, str(README), "exec"), space)
+    own_next_turn = 0
+    for obs, _, reward, after in space["transitions"]:
+        if after is None:
+            continue
+        assert reward == 0 and layout.get(after, "viewer") == layout.get(obs, "viewer")
+        viewer, t0, t1 = int(layout.get(obs, "viewer")), int(layout.get(obs, "turn_number")), int(layout.get(after, "turn_number"))
+        own = layout.get(obs, "turn_player") == viewer and layout.get(after, "turn_player") == viewer
+        own_next_turn += bool(own and t1 == t0 + 1 and not possessed(obs) and not possessed(after))
+    print(f"transitions={len(space['transitions'])} into the player's own next turn={own_next_turn}")
+    assert own_next_turn > 30, own_next_turn

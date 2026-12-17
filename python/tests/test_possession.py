@@ -6,12 +6,9 @@ import pytest
 
 import dominion as dm
 from dominion import layout
-from possession import ATTACKS, KINGDOM, NORMAL, OUTPOST, POSSESSED, AttackBuyer, Possessor, TurnKinds, possessed
+from possession import KINGDOM, OUTPOST, POSSESSED, SCENARIOS, Possessor, Reach, TurnKinds, possessed
 
-SCENARIOS = {
-    "possession": (KINGDOM, Possessor, 16, 400),
-    "attacks": (ATTACKS, AttackBuyer, 32, 300),
-}
+SIZES = {"possession": (16, 400), "attacks": (32, 300)}
 
 
 def test_split_and_act_give_a_possessed_turn_s_rows_to_the_possessor():
@@ -49,11 +46,16 @@ def test_play_and_tally_count_games_with_possessed_turns_by_seat_and_result():
 
 
 def test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_not_by_who_decided_last():
+    """Results and scores by agent in games that went through a possessed turn and an Outpost turn:
+    each agent's column is that of its seat, whoever decided the game's last row."""
     env = dm.VecEnv(16, 13, kingdom=KINGDOM)
     a, b = Possessor(5), Possessor(6)
+    reach, went_through = Reach(env), {}
     batch = env.reset()
-    possessed_games, checked = set(), 0
-    for _ in range(3000):
+    possessed_games, checked, with_both = set(), 0, 0
+    for _ in range(1000):
+        for game, kind in zip(batch.game.tolist(), reach.see(batch).tolist()):
+            went_through.setdefault(game, set()).add(kind)
         for i in np.flatnonzero(possessed(batch.obs)):
             possessed_games.add(int(batch.game[i]))
         batch = env.step(dm.act(batch, a, b), out=batch)
@@ -61,9 +63,12 @@ def test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_not_by_who_deci
             if int(batch.ended_game[i]) in possessed_games:
                 seat_a = int(batch.ended_seat_a[i])
                 assert (batch.agent_outcome[i] == batch.outcome[i, [seat_a, 1 - seat_a]]).all()
+                assert (batch.agent_score[i] == batch.score[i, [seat_a, 1 - seat_a]]).all()
                 assert batch.outcome[i].sum() == 0
                 checked += 1
-    assert checked > 10, checked
+                with_both += {OUTPOST, POSSESSED} <= went_through[int(batch.ended_game[i])]
+    assert checked > 10 and with_both > 10, (checked, with_both)
+    reach.need("pays by seat", 780, 1850)
 
 
 def rows_by_kind(kinds: np.ndarray, batch: dm.Batch) -> dict[str, np.ndarray]:
@@ -78,17 +83,19 @@ def rows_by_kind(kinds: np.ndarray, batch: dm.Batch) -> dict[str, np.ndarray]:
     }
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("scenario", SIZES)
 def test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes(scenario):
     """At every row written in a possessed or an Outpost turn, the row and its mask equal, byte
-    for byte, what two other paths give the deciding player: a game dealt at random from what it
+    for byte, what two other paths give the deciding player (and the other player's observation of that
+    game lists no choice): a game dealt at random from what it
     knows (``sample_game``) and the true state (``debug_true_game``), each observed by the
     player the row is for. A leak of the possessed player's cards into the possessor's row, or
     the turn player's view in a row of its other turn, differs from both. A seed gives the same
     games on every run, so each floor is about 60 percent of the count this seed reaches (printed
     with ``-s``): the loop cannot stop reaching such rows unnoticed. The second scenario has the
     possessor buy and play attacks, so that it answers one for itself inside a possessed turn."""
-    kingdom, policy, n, calls = SCENARIOS[scenario]
+    kingdom, policy = SCENARIOS[scenario]
+    n, calls = SIZES[scenario]
     env = dm.VecEnv(n, 21, kingdom=kingdom)
     policy, kinds = policy(9), TurnKinds(env)
     batch = env.reset()
@@ -102,6 +109,8 @@ def test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes(s
                     assert obs.tobytes() == batch.obs[i].tobytes(), f"{kind}: call {call} row {i}"
                     assert mask.tobytes() == batch.mask[i].tobytes(), f"{kind}: call {call} row {i}"
                     assert g.decision[0] == seat
+                    other_obs, other_mask = g.observe(1 - seat)
+                    assert not other_mask.any() and layout.get(other_obs, "listed") == 0, f"{kind}: call {call} row {i}"
                 checked[kind] += 1
         batch = env.step(policy(batch.obs, batch.mask), out=batch)
     print(f"{scenario}: rows checked {checked}")
@@ -112,7 +121,7 @@ def test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes(s
         assert checked[kind] > floor, (kind, checked)
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("scenario", SIZES)
 def test_act_split_and_join_give_every_row_to_the_agent_that_decides_it(scenario):
     """Each policy, called through ``act(..., with_ids=True)``, checks inside the call that it got
     exactly the rows its player decides (the row's ``actor`` is the seat of agent A for A and the
@@ -120,7 +129,8 @@ def test_act_split_and_join_give_every_row_to_the_agent_that_decides_it(scenario
     never the possessed player's), their game numbers and their arrays. Afterwards the actions
     ``act`` returned are each agent's answers in that agent's rows, and ``split`` and ``join``
     do the same by hand."""
-    kingdom, policy, n, calls = SCENARIOS[scenario]
+    kingdom, policy = SCENARIOS[scenario]
+    n, calls = SIZES[scenario]
     env = dm.VecEnv(n, 11, kingdom=kingdom)
     kinds, batch = TurnKinds(env), env.reset()
     holder: dict = {}
@@ -167,17 +177,26 @@ def test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_
     """``play``'s ``Tally`` equals a count made from the result arrays and the seed alone: the
     seat of agent A from ``game_seeds``, not from the batch, and the results by seat. It covers
     games whose last decision is made inside a possessed turn, where a player's result must go to
-    the agent of its seat, not to the agent that decided last. The floors are the counts this
-    seed reaches (39 and 272 at the time of writing), about half of them."""
+    the agent of its seat, not to the agent that decided last, and games with Outpost turns (found
+    from the rows alone: a player's own turn right after its own turn, neither possessed). The
+    floors are about half the counts this seed reaches (39, 272 and 299, printed with ``-s``)."""
     games, seed = 300, 12
     tally = dm.play(dm.VecEnv(32, seed, kingdom=KINGDOM), Possessor(3), Possessor(4), games)
     env, a, b = dm.VecEnv(32, seed, kingdom=KINGDOM), Possessor(3), Possessor(4)
     batch = env.reset()
-    n, ending_on_possessed, with_possessed, seen = 0, 0, 0, set()
+    n, ending_on_possessed, with_possessed, with_outpost, seen, outposts = 0, 0, 0, 0, set(), set()
+    last: dict[int, tuple[int, int, bool]] = {}
     want = dm.Tally()
     while n < games:
         was = possessed(batch.obs)
         seen.update(batch.game[was].tolist())
+        for g, t, p, w in zip(
+            batch.game.tolist(), layout.get(batch.obs, "turn_number").tolist(), layout.get(batch.obs, "turn_player").tolist(), was.tolist()
+        ):
+            if g in last and last[g][0] + 1 == t and last[g][1] == p and not last[g][2] and not w:
+                outposts.add(g)
+            if g not in last or last[g][0] != t:
+                last[g] = (t, p, w)
         batch = env.step(dm.act(batch, a, b), out=batch)
         for i in np.flatnonzero(batch.done):
             if n == games:
@@ -185,6 +204,7 @@ def test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_
             n += 1
             ending_on_possessed += bool(was[i])
             with_possessed += int(batch.ended_game[i]) in seen
+            with_outpost += int(batch.ended_game[i]) in outposts
             seat_a = dm.game_seeds(seed, int(batch.ended_game[i]))[2]
             assert seat_a == batch.ended_seat_a[i]
             if batch.ended_limit[i]:
@@ -200,7 +220,8 @@ def test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_
                 want.first[agent] += int(mine == 0)
                 want.scored_first[agent] += int(mine == 0)
             want.ties += int(outcome[0] == 0)
-    print(f"tally {tally}; games ending on a possessed row {ending_on_possessed}; with possessed rows {with_possessed}")
+    print(f"tally {tally}; games ending on a possessed row {ending_on_possessed}; with possessed rows {with_possessed}; with an Outpost turn {with_outpost}")
     assert tally == want
     assert ending_on_possessed > 20 and with_possessed > 150, (ending_on_possessed, with_possessed)
     assert tally.limited == 0 and tally.games == games
+    assert with_outpost > 150, with_outpost

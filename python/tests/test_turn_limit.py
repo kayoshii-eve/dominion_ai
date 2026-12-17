@@ -6,6 +6,8 @@ import pytest
 import dominion as dm
 from dominion import layout
 from dominion.policies import BigMoney, Uniform
+from possession import KINGDOM as POSSESSION_KINGDOM
+from possession import NeverEnds, Reach
 
 KINGDOM = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Mine"]
 
@@ -35,6 +37,33 @@ def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
             assert (batch.agent_outcome[i] == 0).all()
             highest[i] = 0
     print(f"limit={limit} games ended at the limit={limited}")
+
+
+def test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted():
+    """A possessed turn and an Outpost turn take a turn number like any other, so a game that buys
+    them and no Province ends at the limit as the others do: its rows show a number at most the
+    limit, it ends marked with no result, and the last turn shown is the limit's. The test needs
+    rows of possessed and Outpost turns on the way."""
+    limit, n = 60, 8
+    env = dm.VecEnv(n, 3, kingdom=POSSESSION_KINGDOM, turn_limit=limit)
+    policy, reach, batch = NeverEnds(1), Reach(env), env.reset()
+    highest, limited, calls = np.zeros(n, np.int64), 0, 0
+    while limited < 16 and calls < 20_000:
+        reach.see(batch)
+        shown = layout.get(batch.obs, "turn_number").astype(np.int64)
+        playing = batch.game.copy()
+        batch = env.step(policy(batch.obs, batch.mask), out=batch)
+        calls += 1
+        highest = np.maximum(highest, shown)
+        assert (layout.get(batch.obs, "turn_number") <= limit).all()
+        for i in np.flatnonzero(batch.done):
+            limited += 1
+            assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
+            assert highest[i] == limit, "the game was shown at the limit's turn, never after"
+            assert (batch.score[i] == 0).all() and (batch.outcome[i] == 0).all()
+            highest[i] = 0
+    assert limited == 16, f"{limited} games ended in {calls} calls"
+    reach.need("limit", 50, 250)
 
 
 def test_play_ends_games_that_nobody_buys_in_and_counts_them():

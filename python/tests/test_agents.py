@@ -16,6 +16,8 @@ def never_buy(obs, mask):
 
 
 def test_split_and_join_route_each_row_to_its_agent():
+    """The first rows of 32 random games, all of turn 1. Rows of possessed and Outpost turns:
+    test_possession.py::test_act_split_and_join_give_every_row_to_the_agent_that_decides_it."""
     batch = dm.VecEnv(32, 5).reset()
     rows_a, rows_b = dm.split(batch)
     assert sorted(rows_a.tolist() + rows_b.tolist()) == list(range(32))
@@ -28,6 +30,8 @@ def test_split_and_join_route_each_row_to_its_agent():
 
 
 def test_each_policy_sees_only_the_rows_of_its_seat():
+    """One call of `act` on the first rows of random games. Rows of possessed and Outpost turns:
+    test_possession.py::test_act_split_and_join_give_every_row_to_the_agent_that_decides_it."""
     seen = {"a": [], "b": []}
 
     def watcher(name):
@@ -45,6 +49,10 @@ def test_each_policy_sees_only_the_rows_of_its_seat():
 
 
 def test_big_money_beats_uniform_and_seats_alternate():
+    """Results and seats of 300 games in random kingdoms, no Possession or Outpost played on
+    purpose (Outpost rows by chance: not counted). Results of games with possessed and Outpost
+    turns: test_possession.py::
+    test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays."""
     tally = dm.play(dm.VecEnv(64, 1), BigMoney(1), Uniform(2), 300)
     assert tally.games == 300
     assert tally.wins[0] >= 285, tally.table()
@@ -416,6 +424,9 @@ def test_a_thread_writing_obs_during_a_step_cannot_change_what_the_next_step_acc
 
 
 def test_act_can_pass_each_policy_its_rows_and_game_numbers():
+    """One call of `act(with_ids=True)` on the first rows of random games. Rows of possessed and
+    Outpost turns with ids:
+    test_possession.py::test_act_split_and_join_give_every_row_to_the_agent_that_decides_it."""
     batch = dm.VecEnv(24, 8).reset()
     calls = {}
 
@@ -435,6 +446,9 @@ def test_act_can_pass_each_policy_its_rows_and_game_numbers():
 
 
 def test_the_per_agent_result_follows_each_agent_across_seats():
+    """Results by agent in random kingdoms against Uniform, 60 games. Results by agent in games
+    with possessed and Outpost turns: test_possession.py::
+    test_a_game_with_possessed_turns_pays_each_agent_by_its_seat_not_by_who_decided_last."""
     env = dm.VecEnv(32, 2)
     a, b = BigMoney(3), Uniform(4)
     batch = env.reset()
