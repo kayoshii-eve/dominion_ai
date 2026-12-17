@@ -1986,6 +1986,48 @@ mod tests {
         assert!(apart > 0, "no seed left the discard piles apart");
     }
 
+    /// Found by `throne_worlds` (`obscheck 3000 5 60000 20261236 1000`, pair 8702) once a step's
+    /// reading was split at each shuffle. P0 controls P1's turn with Possession and sees P1's
+    /// draws. P1's deck holds one card and the discard pile two under a Copper on top, which P0
+    /// has not seen: Copper in the deck and Estate under the top in one world, Estate and Copper
+    /// in the other. Library, played from five cards, draws one card at a time up to seven: the
+    /// deck's card, then after a shuffle the other two, so the worlds end in one state, though one draws Copper before the shuffle and the other Estate.
+    /// Drawn cards stay in the hand whatever the shuffle does, so the viewer reads them alike.
+    #[test]
+    fn draws_on_either_side_of_a_shuffle_into_one_hand_read_the_same() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let worlds = [(id::COPPER, id::ESTATE), (id::ESTATE, id::COPPER)].map(|(top, under)| {
+            let mut g = Game::new(&["Possession", "Library"]);
+            g.arrange(
+                P0,
+                &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[id::COPPER; 12],
+                &[],
+                &[],
+            );
+            g.arrange(
+                P1,
+                &[id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[top],
+                &[],
+                &[under, id::COPPER],
+            );
+            g.hide_discard(P1);
+            g.action_phase();
+            g.play(id::POSSESSION);
+            g.next_turn();
+            assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
+            g.s
+        });
+        assert_ne!(worlds[0], worlds[1]);
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the possessor cannot tell the worlds apart before");
+        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::LIBRARY)], 1);
+        assert_eq!((a.size(Loc::Deck(P1)), a.size(Loc::Discard(P1))), (0, 0), "every card drawn");
+        assert_eq!(a, b, "the worlds end in one state");
+        assert_eq!(a.observe(P0), b.observe(P0));
+        assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+    }
+
     /// The same split by the two plays of Bandit reached through Vassal, which turns up Throne
     /// Room and plays it (P0 the viewer, P1 the victim), and in a turn of P1 that P0 controls
     /// with Possession, where P1's Throne Room plays Bandit against P0 (P1 the viewer, who has
