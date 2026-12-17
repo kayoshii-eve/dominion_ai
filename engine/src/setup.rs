@@ -786,6 +786,7 @@ mod tests {
         assert_eq!(bound(&["Caravan"]), 5, "its next-turn draw over a shuffle reaches a Treasure's five");
         assert_eq!(bound(&["Outpost"]), 6, "three steps, the first running");
         assert_eq!(bound(&["Ratcatcher"]), 6, "three steps, the draw shuffling under two more");
+        assert_eq!(bound(&["Band of Misfits"]), 5 + 20, "ten copies, two levels each: its own and its play in place");
         let all = ["Throne Room", "Vassal", "Moat", "Militia", "Market"];
         assert_eq!(bound(&all), 7 + 20, "twenty card players over the deepest play");
     }
@@ -832,15 +833,16 @@ mod tests {
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
-    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1. With every such pile in the kingdom it stays under
-    /// the 64 records of `IN_PLAY_CAP`.
+    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1, a Band of Misfits 1. With every such
+    /// pile in the kingdom it stays under the 64 records of `IN_PLAY_CAP`.
     #[test]
     fn each_copy_pins_the_records_of_its_row() {
         let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();
         assert_eq!((pinned(&["Throne Room"]), pinned(&["Vassal"]), pinned(&["Caravan"])), (21, 11, 11));
         assert_eq!(pinned(&["Throne Room", "Vassal"]), 31);
-        let all = ["Throne Room", "Vassal", "Caravan", "Outpost"];
-        assert_eq!(pinned(&all), 51);
+        assert_eq!(pinned(&["Band of Misfits"]), 11);
+        let all = ["Throne Room", "Vassal", "Caravan", "Outpost", "Band of Misfits"];
+        assert_eq!(pinned(&all), 61);
         assert!(pinned(&all) <= IN_PLAY_CAP);
     }
 

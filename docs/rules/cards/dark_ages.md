@@ -2,7 +2,7 @@
 
 Band of Misfits の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。手元の Dark Ages のルールブック（2020 年の版、以下 DA）は 2025 年の変更の前の版なので、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが、ルールブックと違う所では今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)、[ADR 0009](../../adr/0009-rulebooks-as-main-rule-source.md)）。ページはリポジトリに入れない（`sources/` の下）。
 
-出典の記号（BM詳細、E25表など）は、[play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にファイル名と節（行番号）で並べた。ルールブックのページは、文字起こしに印刷されたページ番号である。出典で決まらないことは「読み」か「問い」と書き、問いには [未決の質問](../open-questions.md) の ID を添える。手順と性質のモデルは [play-in-place.md](../../design/play-in-place.md) にある。エンジンはまだこのカードを動かさない（`engine/src/turn.rs` の `Step::PlaySupply` は `todo!()`）。
+出典の記号（BM詳細、E25表など）は、[play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にファイル名と節（行番号）で並べた。ルールブックのページは、文字起こしに印刷されたページ番号である。出典で決まらないことは「読み」か「問い」と書き、問いには [未決の質問](../open-questions.md) の ID を添える。手順と性質のモデルは [play-in-place.md](../../design/play-in-place.md) にある。エンジンは単位 2 からこのカードを動かす（`engine/src/turn.rs` の `Step::PlaySupply`、`engine/src/cards/dark_ages/band_of_misfits.rs`。仕組みは [engine-architecture.md](../../design/engine-architecture.md) の「Band of Misfits の単位」）。
 
 ## Band of Misfits
 
@@ -41,10 +41,19 @@ Band of Misfits の今の規則を、私たちの言葉で短く書く。カー�
 ### 場を離れる時
 
 - この札は、選んだ札が場に出ていたら場を離れたはずのターンの Clean-up まで場に残る（BM離れ、DA p.5）。
-- 選んだ札が Throne Room で、その Throne Room が手札の Duration を2回使った時は、この札は、その Throne Room が残ったはずの間だけ残る（BM離れ、DA p.5）。
 - 何回か使った時は、使った札のうち最も遅く場を離れたはずの札に合わせる（DA p.5）。
-- 2025 年 2 月のエラッタで、この札は Duration を直接使えなくなった（E25表、BM離れ）。2025 年の Duration の規則の変更（Duration か、それを使い直した札がターンの終わりに場にないと、その分の効果を失う。E25持続）と、Supply の Throne Room が手札の Duration を使う場合の関係は、BM置く が別のページ（手元にない）を指していて決まらない。問い Q-0020。
+- 2025 年 2 月のエラッタで、この札は Duration を直接使えなくなった（E25表、BM離れ）。そのため、使った札が場に出ていたら残ったはずの場合は、今はどれも Clean-up で場を離れる。
+- 選んだ札が Throne Room で、その Throne Room が手札の Duration を2回使った時: DA p.5 と BM離れ は、この札が、その Throne Room が残ったはずの間だけ残ると書く。2025 年の Duration の規則（Duration か、それを使い直した札がターンの終わりに場にないと、その分の効果を失う。E25持続）との関係は Q-0020 にした。ユーザーは 2026-12-17 に、この札は残らず、そのターンの Clean-up で捨て札になると答えた（Q-0020 の答え B）。
+  - Duration そのものは、手札から使った Duration と同じく残る。
+  - Supply の Throne Room はターンの終わりに場にないので、それが使い直した分、つまり2回目の使用が後のターンのために残したものは失う。Caravan なら、このターンに 2 枚引いて Action が 2 増え、次のターンの始めには 1 枚だけ引く。これは統括の読みで、ユーザーの答えと E25持続 を合わせたもの（直接書いた出典はない）。1回目の使用を Throne Room の使い直しでないと数える点も読みである。エンジンでこれを決めるのは `engine/src/card.rs` の `Plan::play` の1つの `match` で、読みが違えばそこを直す。
 
 ### Possession のターン
 
-- 決定は操る人が行い、カードの「あなた」は操られた人を指す（PO詳細）。この札が Supply から選ぶことは獲得でも廃棄でもないので、Possession の獲得と廃棄の扱いは関係しない（PO詳細からの読み）。
+- 決定は操る人が行い、カードの「あなた」は操られた人を指す（PO詳細）。この札が Supply から選ぶことは獲得でも廃棄でもないので、Possession の獲得と廃棄の扱いは関係しない（PO詳細からの読み）。選んだ札が獲得や廃棄をすれば、それは Possession の扱いに従う（たとえば Workshop が獲得した札は操る人のものになる。テスト `in_a_possessed_turn_the_possessor_chooses_the_pile_and_gains_what_it_gains`）。
+
+### エンジンでの形
+
+- 選ぶ決定は `Choose` で、答えは Supply の山（カードの手）である。合法手は `eligible`（Action で、Command でも Duration でもなく、コストが全部の部分で小さい）を満たし、Supply に札が残る山だけで、止める手はない。
+- 選んだ札の使用は、その札の種類の使用として `Turn::played` に数え、`Played` の窓はその使用を「場に記録のない、その種類の使用」として名指す。使用の後に `ActionResolved` の窓は開かない。
+- 選んだ札の「この札」は `This::Supply` で、自分を動かす指示（今は酒場マットへの移動だけ）は何も動かさない。
+- Way の決定は、手札から使う使用と同じ所（`plan_play`）で出る。Way の札は単位 5 まで受け入れないので、まだ確かめていない。
