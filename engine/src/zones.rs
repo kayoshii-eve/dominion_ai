@@ -2378,22 +2378,23 @@ mod tests {
     /// Q-0004), and nothing else P0 holds unseen by P1 moves it. Each case discards 2, 1 and 1
     /// cards of three kinds, in two worlds that differ only in P0's hidden cards that stay where
     /// they are: the hand (Clean-up discards the whole hand, so there the hand is the case's
-    /// own), the discard pile under one public top, and the deck. One world's hand and pile hold
-    /// kinds of the set-aside group, the other's do not; the observation check reads no top that
-    /// a face-up discard showed, so this test is what guards that rule. Over seeds 0 to 5,999 in each
-    /// world, each kind's count must agree between the worlds within 5 standard deviations of
-    /// the difference (`sqrt(2 * 6,000 * p * (1 - p))`), and be on top at least once and within 5
-    /// standard deviations of 6,000 times its share (binomial). Exact tails beyond those bands
-    /// are at most 6.1e-7 per count, so a correct pick fails one of the 27 counts with
-    /// probability below 2e-5 (union bound).
+    /// own), the discard pile under one public top, and the deck, each of one size in both. The
+    /// first world holds kinds of the set-aside group in each of the three, the second in none;
+    /// the observation check reads no top that a face-up discard showed, so this test is what
+    /// guards that rule. Over seeds 0 to 5,999 in each world, each kind's count must agree
+    /// between the worlds within 5 standard deviations of the difference
+    /// (`sqrt(2 * 6,000 * p * (1 - p))`), and be on top at least once and within 5 standard
+    /// deviations of 6,000 times its share (binomial). Exact tails beyond those bands are at most
+    /// 6.1e-7 per count, so a correct pick fails one of the 27 counts with probability below 2e-5
+    /// (union bound).
     #[test]
     fn the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded() {
         const N: u32 = 6_000;
         type Case = fn(&mut Fx);
         type Hidden = [[(usize, u8); 2]; 3];
         let worlds: [Hidden; 2] = [
-            [[(COPPER, 1), (8, 1)], [(ESTATE, 1), (GOLD, 1)], [(SILVER, 2), (ESTATE, 1)]],
-            [[(GOLD, 1), (ESTATE, 1)], [(ESTATE, 1), (COPPER, 1)], [(8, 1), (COPPER, 2)]],
+            [[(COPPER, 1), (8, 1)], [(ESTATE, 1), (COPPER, 1)], [(SILVER, 2), (ESTATE, 1)]],
+            [[(GOLD, 1), (ESTATE, 1)], [(ESTATE, 1), (GOLD, 1)], [(GOLD, 2), (ESTATE, 1)]],
         ];
         let hide = |fx: &mut Fx, [hand, pile, deck]: &Hidden| {
             fx.om(P0).hand = counts(hand);
