@@ -1886,11 +1886,12 @@ mod tests {
         assert_ne!(reordered, read);
     }
 
-    /// Two worlds stepped alike with the choices given, as `step_both` steps them; the states
-    /// and what the last step showed the viewer.
-    fn stepped(worlds: [State; 2], viewer: Player, choices: &[Choice]) -> ([State; 2], [Read; 2]) {
+    /// Two worlds stepped alike with the choices given, as `step_both` steps them, with the
+    /// chances `WorldChance::pair` draws from `seed`; the states and what the last step showed
+    /// the viewer.
+    fn stepped(worlds: [State; 2], viewer: Player, choices: &[Choice], seed: u64) -> ([State; 2], [Read; 2]) {
         let [mut a, mut b] = worlds;
-        let (mut ca, mut cb) = WorldChance::pair(viewer, &mut Rng::new(1));
+        let (mut ca, mut cb) = WorldChance::pair(viewer, &mut Rng::new(seed));
         let mut reads = [Read::default(), Read::default()];
         for &c in choices {
             let d = a.decision().expect("a decision");
@@ -1924,12 +1925,51 @@ mod tests {
         });
         assert_ne!(worlds[0], worlds[1]);
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
-        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)]);
+        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], 1);
         assert_eq!((a.size(Loc::Discard(P1)), b.size(Loc::Discard(P1))), (4, 4), "both pairs discarded");
         assert_eq!(a, b, "the worlds end in one state");
         assert_eq!(visible(&a, P0), visible(&b, P0));
         assert_eq!(a.observe(P0), b.observe(P0));
         assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+    }
+
+    /// Found by `throne_worlds` (`obscheck 3000 5 60000 20261219 1000`, pair 788) once the
+    /// tops above were no longer read. P1's deck holds three cards P1 has looked at, Estate,
+    /// Estate, Copper from the top in one world and Copper, Estate, Estate in the other, and the
+    /// discard pile four Coppers. P0 plays Throne Room on Bandit: the first play turns up two and
+    /// discards them; the second shuffles the discard pile under the last card and turns that up
+    /// with one card of the shuffled pile. Both worlds may turn up the same four cards in all,
+    /// but the pair discarded before the shuffle is in the deck and the pair after it is in the
+    /// discard pile, so the viewer knows the discard pile. For each of sixteen seeds of the worlds' chances the check's
+    /// verdict holds: a step read alike observes alike, and one read apart observes apart or
+    /// differs only in what the shuffle took (`forgotten`). Some seed's second play turns up
+    /// Estate in one world and Copper in the other, which leaves the piles apart.
+    #[test]
+    fn a_bandit_play_after_a_shuffle_is_read_apart_from_the_play_before_it() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let orders = [[id::ESTATE, id::ESTATE, id::COPPER], [id::COPPER, id::ESTATE, id::ESTATE]];
+        let worlds = orders.map(|top| {
+            let mut g = Game::new(&["Throne Room", "Bandit"]);
+            g.arrange(P1, &[], &top, &[], &[id::COPPER; 4]);
+            g.arrange(P0, &[id::THRONE_ROOM, id::BANDIT], &[], &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
+        let mut apart = 0;
+        for seed in 0..16 {
+            let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], seed);
+            let observed_apart = a.observe(P0) != b.observe(P0);
+            apart += u32::from(observed_apart);
+            let seen_alike = visible(&a, P0) == visible(&b, P0);
+            if seen_alike && read_a == read_b {
+                assert!(!observed_apart, "seed {seed}: the observations differ where the viewer reads no difference");
+            } else if !observed_apart {
+                let only_forgotten = seen_alike && forgotten(&read_a) == forgotten(&read_b);
+                assert!(only_forgotten, "seed {seed}: the viewer can tell, the observations agree");
+            }
+        }
+        assert!(apart > 0, "no seed left the discard piles apart");
     }
 
     /// The same split by the two plays of Bandit reached through Vassal, which turns up Throne
@@ -1968,7 +2008,7 @@ mod tests {
             assert_ne!(worlds[0], worlds[1]);
             assert_eq!(worlds[0].observe(viewer), worlds[1].observe(viewer), "P{} cannot tell", viewer.index());
             let left = worlds[0].size(Loc::Deck(victim)) - 4;
-            let ([a, b], [read_a, read_b]) = stepped(worlds, viewer, &choices);
+            let ([a, b], [read_a, read_b]) = stepped(worlds, viewer, &choices, 1);
             assert_eq!(a.size(Loc::Deck(victim)), left, "both pairs turned up");
             assert_eq!(a, b, "the worlds end in one state");
             assert_eq!(a.observe(viewer), b.observe(viewer));
