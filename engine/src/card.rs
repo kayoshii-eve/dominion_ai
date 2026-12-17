@@ -233,7 +233,9 @@ pub(crate) struct AttackId {
 pub(crate) struct PlayId {
     pub(in crate::kernel) owner: Player,
     pub(in crate::kernel) card: Slot,
-    pub(in crate::kernel) host: PlayRef,
+    /// The played card's record in play; `None` for a card played where it lies (a Supply card
+    /// Band of Misfits plays), which no record names.
+    pub(in crate::kernel) host: Option<PlayRef>,
 }
 
 impl PlayId {
@@ -251,10 +253,12 @@ impl PlayId {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Me {
     pub(in crate::kernel) owner: Player,
-    /// The in-play card that stays in play for this play's lasting effects. The played card
-    /// itself, or the Band of Misfits that played a Supply card. Under the current wording a Band
-    /// of Misfits plays no Duration card (the supplied page on the February 2025 errata; read
-    /// from the page, not built), so it would host a lasting effect only under the older wording.
+    /// The in-play card that stays in play for this play: the played card itself, or the Band
+    /// of Misfits that played a Supply card. Under the current wording a Band of Misfits plays
+    /// no Duration card (the supplied page on the February 2025 errata), so it never hosts a
+    /// pending effect. Nor does it join the `keeps` of a Duration card that a Supply Throne Room
+    /// it played plays from hand: it leaves play at that turn's Clean-up (Q-0020, answered by the
+    /// user; `Plan::play`). Reactions to an Attack played where it lies are marked on it.
     pub(in crate::kernel) host: PlayRef,
     /// What "this" means in the instructions being followed.
     pub(in crate::kernel) this: This,
@@ -285,7 +289,6 @@ pub(crate) enum This {
     InPlay(PlayRef),
     /// A Supply pile's top card that Band of Misfits plays and leaves in the pile: moving "this"
     /// fails, and it is not in play (Dominion-Rules-DarkAges p.5).
-    #[expect(dead_code, reason = "built when Band of Misfits plays a Supply card: a later probe unit")]
     Supply(Slot),
     /// A set-aside card played by Way of the Mouse and left set aside (Dominion-Menagerie-Rules p.14).
     #[expect(dead_code, reason = "built when Way of the Mouse plays its set-aside card: a later probe unit")]
@@ -704,9 +707,21 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
     /// before the next (Dominion2nd p.14). `by`: the card that plays it adds itself to the
     /// played card's `keeps`, so it leaves play no earlier than that card (G2). A card that
     /// plays another without staying for it (Vassal) passes `None`.
+    ///
+    /// When `by` was itself played where it lies (a Supply Throne Room that Band of Misfits
+    /// played), no card in play repeated the plays: nothing joins the `keeps`, so the Band of
+    /// Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the
+    /// plays after the first lose what they set up for a later turn (the supplied page on the
+    /// February 2025 errata: a repeated Duration's later part is lost when the card that
+    /// repeated it is not in play at the end of the turn; applying it here is a reading). This
+    /// match is the one place both are decided.
     pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) -> Did<'_, 'a, C> {
-        let by = by.map(|m| m.host);
-        self.step(Step::Play { owner, card, from, by, times })
+        let (by, repeats_last) = match by.map(|m| (m.host, m.this)) {
+            Some((host, This::InPlay(_))) => (Some(host), true),
+            Some((_, This::Supply(_) | This::Aside)) => (None, false),
+            None => (None, true),
+        };
+        self.step(Step::Play { owner, card, from, by, times, repeats_last })
     }
 
     /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
@@ -715,8 +730,9 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
         self.step(Step::Replay { target: target.host, by: by.host })
     }
 
-    /// Band of Misfits: plays the top card of `card`'s Supply pile and leaves it there. `me`
-    /// leaves play no earlier than the followed card would have.
+    /// Band of Misfits: plays the top card of `card`'s Supply pile and leaves it there, one play
+    /// of `card` with `me`'s record as its host. `me` leaves play no earlier than the followed
+    /// card would have.
     pub(crate) fn play_supply(&mut self, card: Slot, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::PlaySupply { card, me })
     }

@@ -1403,7 +1403,7 @@ mod tests {
 
     #[test]
     fn every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results() {
-        let r = check::actor_rows(16, 400, SEED, Box::new(random_kingdoms()), Agent::Uniform);
+        let r = check::actor_rows(16, 500, SEED, Box::new(random_kingdoms()), Agent::Uniform);
         println!("{r}");
         assert_eq!(r.mismatches, 0, "{r}");
         assert!(r.done >= 5, "the run ends games: {r}");
@@ -1448,11 +1448,14 @@ mod tests {
     fn the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown() {
         use crate::encode::{Kinds, ZONES};
         use crate::selfcheck::{choose, Agent};
+        // The 30 cards before Band of Misfits: the case is rare (none in 60 games of the 31-card
+        // pool at this seed, 3 in 80), and the kingdoms of this pool are the ones it was found in.
+        let pool = crate::selfcheck::pool(30).expect("a pool");
         let mut pick = Rng::new(SEED);
         let mut only_unknown = 0;
         for _ in 0..40 {
             let mut chance = Rng::new(pick.next_u64());
-            let k = crate::selfcheck::random_kingdom(&mut pick);
+            let k = crate::selfcheck::random_kingdom_of(&mut pick, pool);
             let mut s = k.start(Rules::default(), &mut chance).expect("set up");
             let kinds = Kinds::of(&s.observe(Player::P0));
             while let Some(d) = s.decision() {

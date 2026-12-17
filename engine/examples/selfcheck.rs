@@ -5,7 +5,8 @@
 //!
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, which plays the games of the units before the probe cards seed for seed,
-//! 29 for the cards before Ratcatcher, or the default, every kingdom card the engine runs.
+//! 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default, every
+//! kingdom card the engine runs.
 
 use std::process::ExitCode;
 use std::time::Instant;

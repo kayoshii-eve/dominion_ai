@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::card::Live;
+use crate::card::{Live, This};
 use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
@@ -53,10 +53,11 @@ pub const BASE_SET: [&str; 26] = [
 
 /// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
-/// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14). A
+/// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
+/// Band of Misfits (Dominion-Rules-DarkAges p.5). A
 /// self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
 /// every shorter prefix (`pool`) drawing the kingdoms it drew before the cards after it ran.
-pub const KINGDOM_CARDS: [&str; 30] = [
+pub const KINGDOM_CARDS: [&str; 31] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -87,6 +88,7 @@ pub const KINGDOM_CARDS: [&str; 30] = [
     "Witch",
     "Workshop",
     "Ratcatcher",
+    "Band of Misfits",
 ];
 
 /// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
@@ -418,8 +420,9 @@ fn autoplays(s: &State, p: Player, k: crate::ids::Slot) -> bool {
 }
 
 /// The cards a choice plays: an Action or a Treasure by name, every Treasure in hand that
-/// "play all" plays, a card Throne Room plays twice (Dominion2nd p.14), or the card Vassal
-/// turned up and plays (p.14).
+/// "play all" plays, a card Throne Room plays twice (Dominion2nd p.14), the card Vassal
+/// turned up and plays (p.14), or the Supply card Band of Misfits plays once where it lies
+/// (Dominion-Rules-DarkAges p.5).
 fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) {
     let p = d.subject;
     match (d.kind.asker, d.kind.step, c) {
@@ -430,6 +433,9 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
             *out.entry(id).or_default() += 2;
         }
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
+            *out.entry(id).or_default() += 1;
+        }
+        (Asker::Card(by), 0, Choice::Card(id)) if by == id::BAND_OF_MISFITS => {
             *out.entry(id).or_default() += 1;
         }
         (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
@@ -464,9 +470,13 @@ fn owed(s: &State) -> Counts {
             continue;
         }
         let (card, n) = match *f {
-            Frame::Engine(EngineFrame::Resolved { me, plays_left } | EngineFrame::NextPlay { me, plays_left }) => {
-                (s.zones.find(me.host).map_or(me.card(), |r| r.card()), plays_left)
-            }
+            Frame::Engine(
+                EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
+            ) => match me.this {
+                This::InPlay(r) => (s.zones.find(r).map_or(me.card(), |c| c.card()), plays_left),
+                This::Supply(card) => (card, plays_left),
+                This::Aside => (me.card(), plays_left),
+            },
             Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, .. })) => (card, times),
             _ => continue,
         };

@@ -88,6 +88,9 @@ pub(crate) enum About {
     /// A play: the Attack for Moat, the resolved Action for Royal Carriage, the played card for
     /// Merchant.
     Play(PlayRef),
+    /// A play of a card where it lies, by kind: it has no record in play (Band of Misfits'
+    /// Supply card). Only its `Played` window is about it.
+    InPlace(Slot),
     /// The card a gain, trash or discard moved, by kind (Tomb, later Watchtower and Trader).
     Moved(Slot),
 }
@@ -397,18 +400,22 @@ pub(crate) enum Step {
     },
     /// Plays `card` from `from`, `times` plays in a row. `by` is added to its `keeps`. The hooks
     /// that run are `State::behavior_of(card, owner)`: an owner's Estate with an inherited card
-    /// runs that card's instructions (Dominion-Adventures-Rules p.17).
+    /// runs that card's instructions (Dominion-Adventures-Rules p.17). `repeats_last`: the plays
+    /// after the first keep what they set up for later turns (`Plan::play` decides).
     Play {
         owner: Player,
         card: Slot,
         from: Loc,
         by: Option<PlayRef>,
         times: u8,
+        repeats_last: bool,
     },
+    /// `target`: `None` for a play in place, which has no card in play to play again.
     Replay {
-        target: PlayRef,
+        target: Option<PlayRef>,
         by: PlayRef,
     },
+    /// Band of Misfits (`me`) plays the top card of `card`'s Supply pile where it lies.
     PlaySupply {
         card: Slot,
         me: Me,
@@ -481,16 +488,19 @@ pub(crate) enum EngineFrame {
     Window(Window),
     /// One play of `me`: the reaction window if it is an Attack (once per play), the `Played`
     /// window, the Way choice, then its instructions `follow` times (Reckless: twice, still one
-    /// play, F2), then `Resolved`.
+    /// play, F2), then `Resolved`. `lasts`: what the instructions set up for a later turn is
+    /// kept; when not, it is dropped as the hook writes it (`Steps::drop_lasting`).
     Playing {
         me: Me,
         follow: u8,
+        lasts: bool,
     },
     ChooseWay(ChooseWay),
     /// After `me` resolved: the `ActionResolved` window, then the next play of a `times` play.
     Resolved {
         me: Me,
         plays_left: u8,
+        repeats_last: bool,
     },
     /// Hands `Outcome` to the `After` continuation directly below it (B10).
     Deliver(Outcome),
@@ -509,6 +519,7 @@ pub(crate) enum EngineFrame {
     NextPlay {
         me: Me,
         plays_left: u8,
+        repeats_last: bool,
     },
     /// Clean-up: hand and play to the discard pile, then the draw, the window and `EndTurn`
     /// (`docs/rules/turn-structure.md` 10.2 to 10.5).
@@ -922,12 +933,15 @@ impl Window {
     pub(crate) fn fired(&self, s: &State, source: Source, me: Option<Me>) -> Fired {
         let (attack, play) = match self.about {
             About::Play(host) if self.when == When::AttackPlayed => (Some(AttackId { host }), None),
-            About::Play(host) => (None, s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), host })),
+            About::Play(host) => {
+                (None, s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), host: Some(host) }))
+            }
+            About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, host: None })),
             About::Nothing | About::Moved(_) => (None, None),
         };
         let moved = match self.about {
             About::Moved(k) => Some(k),
-            About::Nothing | About::Play(_) => None,
+            About::Nothing | About::Play(_) | About::InPlace(_) => None,
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
@@ -954,6 +968,8 @@ fn window(when: When, player: Player, about: About) -> EngineFrame {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ChooseWay {
     pub(crate) me: Me,
+    /// As `EngineFrame::Playing::lasts`, for the card's own instructions when no Way is used.
+    pub(crate) lasts: bool,
 }
 
 impl Decide<Engine> for ChooseWay {
@@ -1029,31 +1045,50 @@ impl Paused for EngineFrame {
             EngineFrame::Pay(card) => pay(s, card),
             EngineFrame::PlayAll(p) => {
                 if let Some(t) = safe_treasure(s, p) {
-                    steps.push(step(Step::Play { owner: p, card: t, from: Loc::Hand(p), by: None, times: 1 }));
+                    steps.push(step(Step::Play {
+                        owner: p,
+                        card: t,
+                        from: Loc::Hand(p),
+                        by: None,
+                        times: 1,
+                        repeats_last: true,
+                    }));
                     steps.push(Frame::Engine(EngineFrame::PlayAll(p)));
                 }
             }
-            EngineFrame::Playing { me, follow } => {
+            EngineFrame::Playing { me, follow, lasts } => {
                 s.behavior(me.card).play(&*s, steps, me);
+                if !lasts {
+                    steps.drop_lasting();
+                }
                 if follow > 1 {
-                    steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow - 1 }));
+                    steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow - 1, lasts }));
                 }
             }
-            EngineFrame::Resolved { me, plays_left } => {
-                let action = s.zones.find(me.host).map(|r| s.types_of(r.card(), Whose::Player(me.owner)));
-                if action.is_some_and(|t| t.has(Types::ACTION)) {
-                    steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(me.host))));
+            EngineFrame::Resolved { me, plays_left, repeats_last } => {
+                // The window is for an Action in play: a card played where it lies is not, and
+                // its host's own play has not resolved yet (Dominion-Adventures-Rules p.14).
+                if let This::InPlay(r) = me.this {
+                    let action = s.zones.find(r).map(|c| s.types_of(c.card(), Whose::Player(me.owner)));
+                    if action.is_some_and(|t| t.has(Types::ACTION)) {
+                        steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
+                    }
                 }
-                steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left }));
+                steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left, repeats_last }));
             }
-            EngineFrame::NextPlay { me, plays_left } => {
-                if plays_left > 0 {
-                    let played = s.zones.find(me.host).map_or(me.card, |r| r.card());
-                    plan_play(s, steps, me, played, plays_left - 1);
-                } else {
-                    s.zones.set_busy(me.host, false);
+            EngineFrame::NextPlay { me, plays_left, repeats_last } => match me.this {
+                This::InPlay(r) if plays_left > 0 => {
+                    let played = s.zones.find(r).map_or(me.card, |c| c.card());
+                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);
                 }
-            }
+                This::InPlay(r) => s.zones.set_busy(r, false),
+                This::Supply(card) if plays_left > 0 => {
+                    plan_play(s, steps, me, card, plays_left - 1, repeats_last, repeats_last);
+                }
+                // The host's own play is still in progress: its busy mark stays.
+                This::Supply(_) => {}
+                This::Aside => todo!("Way of the Mouse's set-aside card: the probe unit"),
+            },
             EngineFrame::Cleanup => {
                 let p = s.turn.player;
                 steps.push(Frame::Engine(window(When::CleanupStart, p, About::Nothing)));
@@ -1475,7 +1510,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::ShuffleAsideIntoDeck { player } => apply(s, player, Move::ShuffleAsideIntoDeck, chance),
         Step::DeckToDiscard { player } => apply(s, player, Move::DeckToDiscard, chance),
-        Step::Play { owner, card, from, by, times } => {
+        Step::Play { owner, card, from, by, times, repeats_last } => {
             let hosts = s.pending.hosts();
             let Some(host) = s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance) else {
                 // No free in-play record, which a pinned bound too small would cause: nothing is
@@ -1491,7 +1526,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
             let me = Me::new(owner, host, This::InPlay(host), runs);
-            plan_play(s, steps, me, card, times.saturating_sub(1));
+            plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card) }
         }
         Step::ToTavern(me) => match me.this {
@@ -1532,7 +1567,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         Step::Replay { .. } => todo!("Royal Carriage's replay: the probe unit"),
-        Step::PlaySupply { .. } => todo!("Band of Misfits playing a Supply card: the probe unit"),
+        Step::PlaySupply { card, me } => {
+            plan_play(s, steps, Me::new(me.owner, me.host, This::Supply(card), card), card, 0, true, true);
+            none
+        }
         Step::PlayAside { .. } => todo!("Way of the Mouse's set-aside card: the probe unit"),
         Step::Become { .. } => todo!("Overlord taking on a card: the probe unit"),
         Step::ReceiveBoon { .. } => todo!("receiving a Boon: the probe unit (Druid)"),
@@ -1542,10 +1580,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
     Some(o)
 }
 
-/// Turn-structure 7.2 to 7.6 for one play of `me`, whose record holds `played`: the Attack
-/// window of the other player, the `Played` window, the instructions (or the Way choice), then
-/// `Resolved`. Each play counts in the turn's plays of its kind.
-fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8) {
+/// Turn-structure 7.2 to 7.6 for one play of `me`, a play of `played` (its record's kind, or the
+/// card played where it lies): the Attack window of the other player, the `Played` window, the
+/// instructions (or the Way choice), then `Resolved`. Each play counts in the turn's plays of
+/// its kind. The Attack window names `me.host`, whose record holds who is unaffected. `lasts`:
+/// this play keeps what it sets up for a later turn; `repeats_last`: the plays left will.
+fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8, repeats_last: bool, lasts: bool) {
     s.turn.played.bump(played);
     // A reaction answers one play: the second play of a repeated Attack can be answered again
     // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0013).
@@ -1553,14 +1593,18 @@ fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left:
     if s.types_of(played, Whose::Player(me.owner)).has(Types::ATTACK) {
         steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
     }
-    steps.push(Frame::Engine(window(When::Played, me.owner, About::Play(me.host))));
+    let about = match me.this {
+        This::InPlay(r) => About::Play(r),
+        This::Supply(_) | This::Aside => About::InPlace(played),
+    };
+    steps.push(Frame::Engine(window(When::Played, me.owner, about)));
     let way = s.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY));
     if way {
-        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me })));
+        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, lasts })));
     } else {
-        steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow(s, played) }));
+        steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow(s, played), lasts }));
     }
-    steps.push(Frame::Engine(EngineFrame::Resolved { me, plays_left }));
+    steps.push(Frame::Engine(EngineFrame::Resolved { me, plays_left, repeats_last }));
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).

@@ -75,14 +75,17 @@ struct Runs {
     starts: usize,
     /// In-play records one copy can keep pinned (`Kingdom::pinned_bound`): a Duration that hosts
     /// its later effect pins itself; Throne Room pins itself and, over a chain of Throne Rooms,
-    /// one card it played; Vassal pins itself while its play resolves.
+    /// one card it played; Vassal and Band of Misfits pin themselves while their plays resolve.
     pins: usize,
     /// Its hook registers an entry that only keeps it in play (Outpost).
     holds: bool,
+    /// Its hook plays a Supply card where it lies (Band of Misfits): in a chain of plays that
+    /// play is a level of its own, below whatever the Supply card plays.
+    in_place: bool,
 }
 
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
-    Runs { card, plan, cont, fires, starts: 0, pins: 0, holds: false }
+    Runs { card, plan, cont, fires, starts: 0, pins: 0, holds: false, in_place: false }
 }
 
 impl Runs {
@@ -97,15 +100,19 @@ impl Runs {
     const fn holds(self) -> Runs {
         Runs { holds: true, ..self }
     }
+
+    const fn in_place(self) -> Runs {
+        Runs { in_place: true, ..self }
+    }
 }
 
 /// The kinds the run loop runs: the seven basic cards, the 26 kingdom cards of the base set
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
-/// needs (Dominion-Alchemy-Rules p.2, p.5), and Ratcatcher (Dominion-Adventures-Rules p.5,
-/// p.14). A kingdom that needs any other card is refused at setup with `NotRunYet`, so the
-/// unfinished bodies that wait for later units cannot be reached. Those units add their cards
-/// here.
-const RUNS: [Runs; 38] = [
+/// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher (Dominion-Adventures-Rules p.5, p.14), and
+/// Band of Misfits (Dominion-Rules-DarkAges p.5). A kingdom that needs any other card is refused
+/// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
+/// reached. Those units add their cards here.
+const RUNS: [Runs; 39] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -120,6 +127,9 @@ const RUNS: [Runs; 38] = [
     row(id::BANDIT, 2, 4, 0),
     // Victim: the ask or the hand reveal, then the topdeck: 1.
     row(id::BUREAUCRAT, 2, 1, 0),
+    // The ask; its answer is the play in place, a level of its own. Pins itself while its play
+    // is in progress; nothing it plays keeps it (`Plan::play`).
+    row(id::BAND_OF_MISFITS, 1, 1, 0).pins(1).in_place(),
     // The draw and the Action; the later effect is a registration, not a step. At its owner's
     // next turn it draws one card: the draw, or the shuffle window over the draw again (2).
     row(id::CARAVAN, 2, 0, 0).starts(2).pins(1),
@@ -241,10 +251,14 @@ const START: usize = 3;
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
 /// up a Throne Room), and no card is twice in one chain: Throne Room plays from hand and Vassal
-/// from the discard pile, and a card being resolved is in play.
-fn card_players(kinds: &[CardId]) -> usize {
+/// from the discard pile, and a card being resolved is in play. A copy that plays a Supply card
+/// where it lies is two levels, its own and that play's: the same Supply card can be played in
+/// place again further down the chain (Band of Misfits plays a Supply Throne Room, which plays
+/// another Band of Misfits from hand).
+fn card_players(kinds: &[CardId], table: &[Runs]) -> usize {
     let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
-    kinds.iter().filter(|&&c| plays(c)).map(|&c| kingdom_pile_size(c) as usize).sum()
+    let levels = |c: CardId| 1 + find(table, c).is_some_and(|r| r.in_place) as usize;
+    kinds.iter().filter(|&&c| plays(c)).map(|&c| levels(c) * kingdom_pile_size(c) as usize).sum()
 }
 
 impl Kingdom {
@@ -389,7 +403,7 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let starts = rows().map(|r| r.starts).max().unwrap_or(0);
-        rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0) + card_players(&kinds)
+        rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0) + card_players(&kinds, table)
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -421,7 +435,10 @@ impl Kingdom {
     ///   tree at a time: 2 per copy;
     /// - Vassal keeps nothing; it is busy while the card it plays resolves, and the busy records
     ///   form one chain of nested plays whose only card that plays nothing is the innermost one:
-    ///   1 per copy, and the innermost play is the 1 above.
+    ///   1 per copy, and the innermost play is the 1 above;
+    /// - Band of Misfits keeps nothing and nothing keeps it: a Supply Throne Room it plays adds
+    ///   no record to the `keeps` of the card it plays (`Plan::play`). It is busy while the card
+    ///   it plays where it lies resolves, one link of the chain above: 1 per copy.
     pub(crate) fn pinned_bound(&self) -> usize {
         self.pinned_bound_in(&RUNS)
     }
@@ -597,8 +614,12 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        assert_eq!(accepted.len(), 30, "the whole base set, Caravan, Outpost, Possession and Ratcatcher");
-        for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Werewolf", "Druid", "Pooka"] {
+        assert_eq!(
+            accepted.len(),
+            31,
+            "the whole base set, Caravan, Outpost, Possession, Ratcatcher and Band of Misfits"
+        );
+        for name in ["Royal Carriage", "Overlord", "Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -671,13 +692,14 @@ mod tests {
                 _ => vec![],
             };
             let k = Kingdom::from_names(&piles, &[]).expect("runs");
-            let columns: [(&str, usize, fn(&mut Runs)); 6] = [
+            let columns: [(&str, usize, fn(&mut Runs)); 7] = [
                 ("plan", r.plan, |r| r.plan -= 1),
                 ("cont", r.cont, |r| r.cont -= 1),
                 ("fires", r.fires, |r| r.fires -= 1),
                 ("starts", r.starts, |r| r.starts -= 1),
                 ("pins", r.pins, |r| r.pins -= 1),
                 ("holds", r.holds as usize, |r| r.holds = false),
+                ("in_place", r.in_place as usize, |r| r.in_place = false),
             ];
             for (name, value, lower) in columns.into_iter().filter(|c| c.1 > 0) {
                 let mut table = RUNS;
@@ -704,6 +726,8 @@ mod tests {
             "Bandit plan",
             "Bureaucrat plan",
             "Bureaucrat cont",
+            "Band of Misfits plan",
+            "Band of Misfits cont",
             "Caravan plan",
             "Caravan starts",
             "Cellar plan",
@@ -928,7 +952,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 27, "every Action the engine runs but the two card players");
+        assert_eq!(lines.len(), 28, "every Action the engine runs but Throne Room and Vassal");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

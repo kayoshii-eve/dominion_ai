@@ -1840,7 +1840,14 @@ mod tests {
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k, shown: false }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0 }),
-            EngineFrame::Step(Step::Play { owner: p, card: k, from: Loc::Hand(p), by: None, times: 1 }),
+            EngineFrame::Step(Step::Play {
+                owner: p,
+                card: k,
+                from: Loc::Hand(p),
+                by: None,
+                times: 1,
+                repeats_last: true,
+            }),
             EngineFrame::Step(Step::Inherit { player: p, card: k }),
         ];
         let counted = [

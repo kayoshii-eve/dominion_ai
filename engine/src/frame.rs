@@ -187,6 +187,15 @@ impl Steps {
         self.planned.push(f);
     }
 
+    /// Drops the entries registered since the last flush that wait for a later turn: a play
+    /// repeated by a card that is not in play loses them at the end of the turn (the supplied
+    /// page on the February 2025 errata). Entries for this turn stay; they expire with it.
+    pub(crate) fn drop_lasting(&mut self) {
+        for d in self.deferred.drain_in_order().filter(|d| !d.next_turn).collect::<Vec<_>>() {
+            self.deferred.push(d);
+        }
+    }
+
     pub(crate) fn defer(
         &mut self,
         owner: Player,
@@ -353,10 +362,10 @@ impl Holds for EngineFrame {
             | EngineFrame::Treasures(Treasures { player: _ })
             | EngineFrame::Buys(Buys { player: _ })
             | EngineFrame::Night(NightPhase { player: _ })
-            | EngineFrame::ChooseWay(ChooseWay { me: _ })
-            | EngineFrame::Playing { me: _, follow: _ }
-            | EngineFrame::Resolved { me: _, plays_left: _ }
-            | EngineFrame::NextPlay { me: _, plays_left: _ } => {}
+            | EngineFrame::ChooseWay(ChooseWay { me: _, lasts: _ })
+            | EngineFrame::Playing { me: _, follow: _, lasts: _ }
+            | EngineFrame::Resolved { me: _, plays_left: _, repeats_last: _ }
+            | EngineFrame::NextPlay { me: _, plays_left: _, repeats_last: _ } => {}
             // A bought card is public (Dominion2nd p.5).
             EngineFrame::Pay(_) => {}
             // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
@@ -366,7 +375,8 @@ impl Holds for EngineFrame {
             // discards, and none that setup accepts does.
             EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
                 About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
-                About::Moved(_) | About::Play(_) | About::Nothing => {}
+                // A card played where it lies is a Supply pile's top card, which every player sees.
+                About::Moved(_) | About::Play(_) | About::InPlace(_) | About::Nothing => {}
             },
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
@@ -421,7 +431,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
-        | Step::Play { owner: _, card: _, from: _, by: _, times: _ }
+        | Step::Play { owner: _, card: _, from: _, by: _, times: _, repeats_last: _ }
         | Step::PlaySupply { card: _, me: _ }
         | Step::Become { me: _, card: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
