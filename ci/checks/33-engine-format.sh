@@ -12,6 +12,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
 
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "33-engine-format: cannot list the Rust files: $root is not inside a git repository"
+  exit 1
+fi
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
 status=0
 for crate in engine python; do
   edition="$(sed -n 's/^edition *= *"\([0-9]*\)".*/\1/p' "$crate/Cargo.toml" | head -1)"
@@ -20,16 +27,42 @@ for crate in engine python; do
     exit 1
   fi
 
-  # A file git still lists but that is gone from the working tree (deleted, not yet committed) is not read.
-  tree=""
-  while IFS= read -r file; do
-    if [ -f "$file" ]; then tree+="$file"$'\n'; fi
-  done < <(git ls-files --cached --others --exclude-standard -- "$crate/*.rs" | LC_ALL=C sort -u)
-  tree="${tree%$'\n'}"
-  if [ -z "$tree" ]; then
+  # The list is read NUL-delimited (`-z`), so git does not quote a path with a non-ASCII character.
+  # Every path git lists must be a regular file (or a symlink to one) that rustfmt can read, or the
+  # check fails naming it. The one exception is a tracked file deleted from the working tree: there
+  # is nothing to format, and it is counted in the printed line. A name with a newline in it cannot
+  # be compared with cargo fmt's line-based output, so it fails too.
+  listing="$scratch/list"
+  git ls-files -z --cached --others --exclude-standard -- "$crate/*.rs" >"$listing"
+  git ls-files -z --deleted -- "$crate/*.rs" >"$scratch/deleted"
+  files=()
+  skipped=0
+  unreadable=0
+  while IFS= read -r -d '' file; do
+    case "$file" in
+    *$'\n'*)
+      echo "33-engine-format: cannot check a path with a newline in its name: ${file//$'\n'/\\n}"
+      unreadable=1
+      continue
+      ;;
+    esac
+    if [ -f "$file" ]; then
+      files+=("$file")
+    elif [ ! -e "$file" ] && [ ! -L "$file" ] && grep -qxFz -- "$file" "$scratch/deleted"; then
+      skipped=$((skipped + 1))
+    else
+      echo "33-engine-format: git lists $file but it is not a file rustfmt can read"
+      unreadable=1
+    fi
+  done < <(LC_ALL=C sort -zu "$listing")
+  if [ "$unreadable" -ne 0 ]; then
+    exit 1
+  fi
+  if [ "${#files[@]}" -eq 0 ]; then
     echo "33-engine-format: no Rust file under $crate/"
     exit 1
   fi
+  tree="$(printf '%s\n' "${files[@]}")"
   reached="$(cd "$crate" && { cargo fmt --check -- -v 2>&1 || true; } | sed -n "s|^Formatting $root/$crate/||p" | sed "s|^|$crate/|" | LC_ALL=C sort -u)"
   total="$(grep -c . <<<"$tree")"
   have="$(grep -c . <<<"$reached" || true)"
@@ -40,10 +73,8 @@ for crate in engine python; do
     echo "$stray"
     exit 1
   fi
-  echo "33-engine-format: $crate: $total Rust files in the tree, cargo fmt reaches $have, the other $((total - have)) are checked here"
+  echo "33-engine-format: $crate: $total Rust files in the tree, cargo fmt reaches $have, the other $((total - have)) are checked here, $skipped tracked but deleted from the working tree"
 
-  files=()
-  while IFS= read -r file; do files+=("$file"); done <<<"$tree"
   if ! rustfmt --edition "$edition" --check "${files[@]}"; then
     status=1
   fi
