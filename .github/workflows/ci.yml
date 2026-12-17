@@ -29,4 +29,5 @@ jobs:
           workspaces: |
             prototypes/rust
             engine
+            python
       - run: ci/run.sh

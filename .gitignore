@@ -23,3 +23,7 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# The Python package's native module, built into its source tree by an editable install
+python/src/dominion/*.so
+python/src/dominion/*.pyd

@@ -1,0 +1,141 @@
+"""Every game ends: a game whose turn number passes the turn limit ends there, marked."""
+
+import numpy as np
+import pytest
+
+import dominion as dm
+from dominion import layout
+from dominion.policies import BigMoney, Uniform
+from possession import KINGDOM as POSSESSION_KINGDOM
+from possession import NeverEnds, Reach
+
+KINGDOM = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Mine"]
+
+
+def never_buy(obs, mask):
+    return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
+
+
+def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
+    """Games in which nobody buys, so no Outpost or Possession is ever in a deck: no extra turn is
+    reached; the limit with extra turns is test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted."""
+    limit, n = 20, 4
+    env = dm.VecEnv(n, 1, turn_limit=limit)
+    batch = env.reset()
+    highest = np.zeros(n, np.int64)
+    limited = 0
+    while limited < 12:
+        shown = layout.get(batch.obs, "turn_number").astype(np.int64)
+        playing = batch.game.copy()
+        batch = env.step(never_buy(batch.obs, batch.mask), out=batch)
+        highest = np.maximum(highest, shown)
+        assert (layout.get(batch.obs, "turn_number") <= limit).all()
+        assert not batch.ended_limit[~batch.done].any()
+        for i in np.flatnonzero(batch.done):
+            limited += 1
+            assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
+            assert highest[i] == limit, "the game was shown at the limit's turn, never after"
+            assert (batch.score[i] == 0).all() and (batch.outcome[i] == 0).all()
+            assert (batch.agent_outcome[i] == 0).all()
+            highest[i] = 0
+    print(f"limit={limit} games ended at the limit={limited}")
+
+
+def test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted():
+    """A possessed turn and an Outpost turn take a turn number like any other, so a game that buys
+    them and no Province ends at the limit as the others do: its rows show a number at most the
+    limit, it ends marked with no result, and the last turn shown is the limit's. The test needs
+    rows of possessed and Outpost turns on the way."""
+    limit, n = 60, 8
+    env = dm.VecEnv(n, 3, kingdom=POSSESSION_KINGDOM, turn_limit=limit)
+    policy, reach, batch = NeverEnds(1), Reach(env), env.reset()
+    highest, limited, calls = np.zeros(n, np.int64), 0, 0
+    while limited < 16 and calls < 20_000:
+        reach.see(batch)
+        shown = layout.get(batch.obs, "turn_number").astype(np.int64)
+        playing = batch.game.copy()
+        batch = env.step(policy(batch.obs, batch.mask), out=batch)
+        calls += 1
+        highest = np.maximum(highest, shown)
+        assert (layout.get(batch.obs, "turn_number") <= limit).all()
+        for i in np.flatnonzero(batch.done):
+            limited += 1
+            assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
+            assert highest[i] == limit, "the game was shown at the limit's turn, never after"
+            assert (batch.score[i] == 0).all() and (batch.outcome[i] == 0).all()
+            highest[i] = 0
+    assert limited == 16, f"{limited} games ended in {calls} calls"
+    reach.need("limit", 50, 250)
+
+
+def test_play_ends_games_that_nobody_buys_in_and_counts_them():
+    """Games in which nobody buys: no extra turn is reached (the tally of games with extra turns is in
+    test_possession.py)."""
+    tally = dm.play(dm.VecEnv(2, 1, turn_limit=30), never_buy, never_buy, 5)
+    assert (tally.games, tally.limited, tally.ties, tally.wins) == (5, 5, 0, [0, 0])
+    assert "ended at the turn limit" in tally.table()
+    tally = dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1)
+    assert (tally.games, tally.limited) == (1, 1), "the default limit ends the game before any overflow"
+
+
+def test_no_game_of_big_money_against_uniform_reaches_the_default_limit():
+    """Random kingdoms, Big Money against Uniform: no possessed turn and Outpost turns only by chance."""
+    tally = dm.play(dm.VecEnv(64, 1), BigMoney(1), Uniform(2), 300)
+    assert tally.limited == 0, tally.table()
+
+
+def test_a_handle_past_its_limit_is_over_and_says_why():
+    g = dm.Game(KINGDOM, 3, turn_limit=12)
+    assert g.turn_limit == 12 and g.result is None
+    steps = 0
+    while not g.over:
+        g.step(int(never_buy(None, g.legal_mask()[None])[0]))
+        steps += 1
+    (score, outcome, turns, limited) = g.result
+    assert limited and score == (0, 0) and outcome == (0, 0) and 12 < turns <= 14
+    assert g.decision is None
+    for call in (lambda: g.step(dm.STOP), g.legal_mask, lambda: g.observe(0)):
+        with pytest.raises(dm.GameOverError, match="turn limit 12"):
+            call()
+    assert g.clone(1).over and g.determinize(0, 1).result == g.result
+    print(f"steps to the limit of 12 turns: {steps}")
+
+
+def test_a_handle_at_the_largest_limit_ends_before_the_encoding_overflows():
+    g = dm.Game(KINGDOM, 4, turn_limit=dm.MAX_TURN_LIMIT)
+    while not g.over:
+        mask = g.legal_mask()
+        g.step(dm.STOP if mask[dm.STOP] else int(mask.argmax()))
+    assert g.result[3] and dm.MAX_TURN_LIMIT < g.result[2] <= np.iinfo(np.int16).max
+
+
+def test_the_limit_reaches_handles_taken_from_a_batch():
+    env = dm.VecEnv(2, 5, turn_limit=7)
+    env.reset()
+    assert env.sample_game(0, 1).turn_limit == 7 and env.debug_true_game(1, 1).turn_limit == 7
+
+
+def test_reset_into_out_clears_every_result_array_including_ended_limit():
+    env = dm.VecEnv(4, 1, turn_limit=7)
+    batch = env.reset()
+    while not batch.ended_limit.any():
+        batch = env.step(never_buy(batch.obs, batch.mask), out=batch)
+    assert batch.done.any() and batch.ended_limit.any() and batch.ended_game.any()
+    batch = env.reset(out=batch)
+    assert not batch.done.any() and not batch.ended_limit.any()
+    assert not batch.score.any() and not batch.outcome.any() and not batch.ended_game.any()
+    assert not batch.ended_seat_a.any() and batch.game.tolist() == [0, 1, 2, 3]
+    garbage = dm.Batch.empty(4)
+    for a in garbage.arrays():
+        a[...] = 1
+    garbage = env.reset(out=garbage)
+    assert not garbage.done.any() and not garbage.ended_limit.any(), "reset overwrites what was in out"
+
+
+def test_the_turn_limit_and_the_row_count_are_read_from_the_native_environment():
+    env = dm.VecEnv(3, 1, turn_limit=7)
+    assert (env.turn_limit, env.n) == (7, 3) == (env._env.turn_limit, env._env.n)
+    assert dm.VecEnv(2, 1).turn_limit == dm.DEFAULT_TURN_LIMIT
+    assert dm.VecEnv(2, 1, turn_limit=dm.MAX_TURN_LIMIT).turn_limit == dm.MAX_TURN_LIMIT
+    env.reset()
+    assert env.sample_game(0, 1).turn_limit == 7

@@ -13,6 +13,135 @@ Status: M0 (setup) is done. M1 (base set and probe cards) is in progress. The pl
 - `ci/`: the CI entry point and its checks. See [ci/README.md](ci/README.md).
 - `sources/`: external material, local only and never committed ([ADR 0007](docs/adr/0007-external-sources-stay-local.md)).
 
+## Python package
+
+`python/` holds the package `dominion`: many games stepped per call into NumPy arrays for self-play, and a single-game handle for search. The design, the encoding table and the measurements are in [docs/design/batch-and-python.md](docs/design/batch-and-python.md) (Japanese).
+
+### Build and test
+
+You need a Rust toolchain, version 1.85 or later (`cargo`), and [uv](https://docs.astral.sh/uv/); uv installs Python 3.12, NumPy, pytest and maturin itself. `python/Cargo.toml` states `rust-version = "1.85"`. `engine/Cargo.toml` states none, but the engine needs the same compiler: its build dependency `toml` declares 1.85. Measured: `cargo +1.85 check --locked --all-targets` passes in both `engine/` and `python/` (`rustc 1.85.1`); a compiler older than 1.85 was not tried. From a fresh clone:
+
+```
+git clone https://github.com/kayoshii-eve/dominion_ai.git
+cd dominion_ai/python
+uv sync --locked
+uv run --locked pytest -q -rs
+uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1
+```
+
+`uv sync` builds the engine and the binding in release mode with maturin and installs the package into `python/.venv`. The last line plays a uniform random agent against a money-buying agent over 10,000 complete games with seats alternating, and prints the result table.
+
+To use the package from another project, install it into that project's environment: `uv pip install --python <project>/.venv/bin/python -e <clone>/python` (the build needs the same Rust toolchain). Then `import dominion as dm` gives `dm.VecEnv`, `dm.Game`, `dm.act`, `dm.play`, `dm.layout` and `dm.policies`.
+
+### Two agents in one batch
+
+```python
+import dominion as dm
+
+env = dm.VecEnv(n=64, seed=1)  # ten random kingdom cards per game; kingdom=[...] fixes them
+a, b = dm.policies.BigMoney(seed=2), dm.policies.Uniform(seed=3)
+batch = env.reset()
+for _ in range(200):
+    # each agent receives only the obs and mask rows of the games where it decides
+    batch = env.step(dm.act(batch, a, b), out=batch)
+    wins_a = (batch.agent_outcome[batch.done & ~batch.ended_limit, 0] == 1).sum()
+```
+
+A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION`, and version 2 is planned.
+
+What these arrays mean, and how not to corrupt a training signal with them:
+
+- `out=batch` reuses and overwrites the arrays of the previous call. Copy what you keep (`batch.obs.copy()`) before the next call; without `out=`, every call returns new arrays.
+- A row with `done` already holds the next game's first decision: the finished game's last observation is never returned. Its result is in `score` and `outcome` (by seat: seat 0 took the first turn) and in `agent_score` and `agent_outcome` (column 0 is agent A); use the per-agent arrays rather than indexing by seat.
+- Every game ends. A game whose turn number passes `turn_limit` (default 1000) ends there with `ended_limit` set. Such a game has no result: its `score` and `outcome` are 0, which means "no result", not a tie and not zero points, because the engine gives no public reader of the points of a game in progress. Never sum, average or compare the `score` or `outcome` of a row with `ended_limit` set, as a reward or as a statistic. Select `done & ~ended_limit` first; `dm.Tally` already counts such games in their own row.
+- `env.reset()` and `dm.play()` start games 0 to n-1 of the seed stream again; a second run replays the same games.
+- `dm.act` hands each policy a different subset of rows on every call: position `j` of its arguments is not the same game from one call to the next. A policy with memory keys it by game number. That number (`batch.game`, `with_ids=True`) is a key for memory and never a model input: with the run's seed, `dm.game_seeds` and a second `reset` replay the same games, so a model that sees the number can memorize those deals instead of learning to play.
+- Never give a policy another player's observation, a true-state handle (below), or the number of calls between its rows: that count tells how many decisions the other player made, which the player may not know.
+- In a turn possessed by the other player (Possession), the possessor makes every decision: the row is the possessor's observation, `seat` is the possessor, `dm.act` asks the possessor's agent, and `subject` and `turn_player` name the possessed player. Results stay by seat: what the possessor gains in that turn counts for the possessor.
+
+Transitions (observation, action, reward, next observation) for each player, across `done` rows. A player's next observation is its own next row in the same game, which may come several calls later; the rows in between belong to the other player. A game cut off by the turn limit has no result and its last observation is not returned, so the last transition of each player in such a game is dropped: with a reward of 0 and no next observation it would read as a tie. Its earlier transitions stay. The example keys a row by `seat`, the deciding player, so turns of other kinds need nothing more: after an Outpost turn the same player's rows simply continue; a player who possesses the other has transitions from its own turn into the possessed turn and back out, with reward 0, and the possessed player, who decides nothing in that turn, has one transition that spans it:
+
+```python
+import dominion as dm
+
+env = dm.VecEnv(n=8, seed=4)
+policy = dm.policies.Uniform(seed=5)
+batch = env.reset()
+pending = {}  # (game, seat) -> (obs, action) waiting for that player's next row
+transitions = []
+for _ in range(1500):
+    actions = policy(batch.obs, batch.mask)
+    for i in range(env.n):
+        pending[(int(batch.game[i]), int(batch.seat[i]))] = (batch.obs[i].copy(), int(actions[i]))
+    batch = env.step(actions, out=batch)
+    for i in range(env.n):
+        if batch.done[i]:  # neither player has a next observation of the game that ended
+            for seat in (0, 1):
+                if (key := (int(batch.ended_game[i]), seat)) in pending:
+                    obs, action = pending.pop(key)
+                    if not batch.ended_limit[i]:  # cut off by the turn limit: no result, so no final transition
+                        transitions.append((obs, action, int(batch.outcome[i, seat]), None))
+        if (key := (int(batch.game[i]), int(batch.seat[i]))) in pending:
+            obs, action = pending.pop(key)
+            transitions.append((obs, action, 0, batch.obs[i].copy()))
+```
+
+A policy that remembers each game, with row and game numbers passed by `act`:
+
+```python
+import numpy as np
+import dominion as dm
+
+
+class Remembers:
+    def __init__(self):
+        self.seen = {}  # game number -> decisions this agent made in that game
+
+    def __call__(self, obs, mask, rows, games):
+        for g in games.tolist():
+            self.seen[g] = self.seen.get(g, 0) + 1
+        return mask.argmax(axis=1)
+
+
+env = dm.VecEnv(n=16, seed=6)
+a, b = Remembers(), Remembers()
+batch = env.reset()
+for _ in range(100):
+    batch = env.step(dm.act(batch, a, b, with_ids=True), out=batch)
+```
+
+`dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
+
+### Threads
+
+Use one environment from one thread. `VecEnv.reset` and `VecEnv.step` release the GIL while the engine runs, so another thread of yours keeps running. The arrays passed to a call (`actions`, and every array of `out`) must not be written by another thread until the call returns. Writing them is outside what the package supports: the engine holds the output arrays as mutable slices, so a second writer is a data race in Rust's memory model, and the package promises nothing about the result.
+
+What was measured, not promised. In the repository's tests, a second thread wrote `actions`, or a column of `obs`, from early in a step of 8,192 to 32,768 games until it ended, and no crash and no inconsistent game were observed. With `actions` written, every array equals that of the same step with nobody writing, or the step refused the copy it had made half old and half new with `IllegalActionError` and moved nothing. With `obs` written, the next step still accepted the answers the engine had offered. The step copies `actions` in each layer, so twice per `VecEnv.step`: the Python method copies and checks the copy, and the native call copies again before it releases the GIL. It checks and applies that copy, and it takes the legal answers from its own record, never from the `obs` or `mask` you hold. What is not guaranteed is what the arrays hold afterwards: a write that lands during the call can be overwritten by the engine's row or can survive it.
+
+These tests need a second thread to run at the right moment, so each decides from what it measured in its own run. It passes when it saw the situation it tests and the code behaved, fails when it saw the situation and the code misbehaved, and is skipped, with the reason printed by `pytest -rs`, when the machine did not give it the situation (a stalled process, a thread that never ran). A skipped run proves nothing about the code. The design document says what each decides from.
+
+### What encoding version 1 does not carry
+
+The row holds what the observation's public readers return (the table in the design document). The engine's observation holds more than those readers give, and the row does not carry it. A policy without memory cannot know any of the following from the row alone; a policy with memory can only rebuild some of it from the rows it saw. Each group names the engine's own types in brackets.
+
+- The turn (`Turn`, `returned`, `return_first`): the Actions, Buys, coins and Potions left, and the marks of rule A1 that tell whether the turn before returned no decision. Only the Buy decision's mask shows what is affordable, Potion costs included (the row holds no card's cost and no Potion left to spend), so a policy infers what is left from the cards in play and the decisions it has answered.
+- Tokens and effects waiting (`Tokens`, `Pending`, `Landscapes`): victory point tokens, Debt, States, the card set aside by Inheritance, effects that run at a later time, and landscape cards. The cards in play are in the row, but not which of them stay through the Clean-up (Caravan, Outpost, and a Throne Room that played one) or that Caravan draws a card at the start of its owner's next turn. A policy cannot see that a debt blocks its buy or that an effect will fire at the start of its next turn. Of the 29 kingdom cards setup accepts, Merchant, Caravan and Outpost make waiting entries; none makes tokens or landscapes.
+- The selection in progress (`Own::selected`): the cards the actor has already picked in a set pick such as Cellar or Chapel. After picking a card the next row can be byte-equal to the one before it, so a policy without memory cannot tell what it has already picked.
+- What is known about the decks and about the viewer's own cards (`Seen`, `own_unseen`): who has seen each deck position, what the other player knows of the viewer's own hand and discard pile, and how the viewer's own deck splits between cards with no fixed order yet and positions already fixed by a shuffle that nobody has seen. A policy cannot tell which of its own cards the other player has seen, so it cannot tell what that player may infer about its hand.
+- The frames (`Stack`, `unreached`): the public fields of the paused card effects, and a count of the frame fields the observation could not hide (`Observation::unreached`, 0 at every decision of the cards setup accepts; the batch check fails otherwise). A policy sees the decision being asked (`asker`, `step`) but not what the effect that asked it has stored.
+- Extra turns and controlled turns (`ExtraTurns`, `TurnKind`, `Turn::controller`, `possessed_trash`): the queue of extra turns waiting, the kind of the current turn and who controls it, and the cards the possessed player trashed in a possessed turn, set aside until after its Clean-up (`Zone::PossessedTrash`, a public reader with no field in version 1: they are in no zone of the row). Outpost and Possession make them. Every mask still lists exactly the legal choices, so a policy acts legally; what it cannot tell from one row is whether it will take another turn after this one, whether the turn is an Outpost turn, which cards wait set aside, and, when the possessor answers an attack on itself, whether the turn is possessed. A row whose `actor` differs from `turn_player` while `subject` equals it is a decision of a possessed turn.
+- Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. The 29 kingdom cards setup accepts today never use them.
+
+Version 2 is planned to add these, and it will move fields, which is why `obs` is read through `dm.layout` by name and never by fixed position.
+
+### Search and the referee
+
+`env.sample_game(i, seed)` returns a handle on a game dealt at random from what the deciding player of row `i` knows: what a search for that player starts from. Its observation for that player equals the row. A handle has `clone(seed)`, `observe(viewer)`, `legal_mask()`, `step(action)`, `determinize(viewer, seed)`, `over` and `result`; it ends at its `turn_limit` as a batch game does.
+
+`dm.Game(kingdom, seed)` and `env.debug_true_game(i, seed)` hold the true state, hidden cards and all. That is the referee's object: whoever holds it gives each agent only `observe` of that agent's own seat. After `determinize` or `sample_game` for a viewer who is not deciding, step the sample by its own `legal_mask()`, not the true game's.
+
+Every row of `VecEnv` and `Game.legal_mask` go through one function, `batch::actor_row`, which observes for the deciding player. `Game.observe(viewer)` encodes the viewer its caller names.
+
 ## Disclaimer
 
 This is an unofficial, non-commercial research project. It is not affiliated with, endorsed by, or sponsored by Rio Grande Games, Donald X. Vaccarino, or Shuffle iT. Dominion is a trademark of its respective owner. This repository does not contain card text or card images, and it does not include a client for humans to play the game.

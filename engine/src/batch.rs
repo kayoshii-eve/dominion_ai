@@ -1,72 +1,1947 @@
-//! Many games stepped per call, for the Python training loop.
+//! Many games stepped per call, for the Python training loop (`python/`).
 //!
-//! One Python call steps every game once and writes the results into caller-owned arrays. The
-//! PyO3 crate (not in this sketch) borrows NumPy arrays as the slices below and releases the
-//! GIL for the duration of `step`. Measured per-step crossing cost in the prototype was 184 to
-//! 191 ns; here it is paid once per batch, not once per decision.
+//! One call answers the decision of every game, runs each to its next decision, replaces the
+//! games that ended, and writes one row per game into caller-owned arrays. Each row is built
+//! from the observation of the player who decides in that game, at that decision, and from
+//! nothing else (`actor_row`): no other player's observation and no log is ever written.
+//!
+//! Seeds: game `g` of a run takes its kingdom, its chance outcomes and its seats from
+//! `game_seeds(seed, g)` alone, so its play does not depend on the batch size or on the row it
+//! lands in. Rows ask for new games in ascending row order, so with the same seed and the same
+//! answers a whole run repeats byte for byte.
+//!
+//! The binding borrows NumPy arrays as the slices of `Buffers` and releases the GIL for `step`.
+
+use std::fmt;
+use std::time::Instant;
 
 use crate::chance::Rng;
-use crate::setup::KingdomRule;
+use crate::decision::{Choice, GameResult, Legal};
+use crate::encode::{self, EncodeError, Kinds};
+use crate::ids::{CardId, Player, CARD_COUNT};
+use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
 use crate::state::{Rules, State};
 
-pub struct VecEnv {
-    games: Vec<Env>,
-    rule: Box<dyn KingdomRule + Send>,
-    /// Draws seeds for new games, so the whole run replays from one seed.
-    seeds: Rng,
+/// The turn limit a caller gets without choosing one.
+pub const DEFAULT_TURN_LIMIT: u16 = 1000;
+/// The largest turn limit. A row is written only for a game whose turn number is at most the
+/// limit, and one step runs at most two turns before it returns (rule A1), so a game stands at
+/// turn `limit + 2` at most when the limit is checked; the encoding holds turn numbers up to
+/// `encode::MAX_TURN`.
+///
+/// Two assumptions hold the bound up, and a unit that adds turn kinds must recheck both:
+/// - Every turn of any kind (a normal turn, an Outpost turn, a possessed turn) takes one turn
+///   number and no turn takes two, so the number rises by one per turn; an extra turn that lapses
+///   under the 2023 limits is not taken and takes no number.
+/// - Rule A1 holds for every kind of turn: a step passes at most one turn that returns no
+///   decision before it returns, so it starts two turns at most. Checked on the tree that runs
+///   Caravan, Outpost and Possession: `a_step_through_an_outpost_turn_a_lapsed_turn_and_a_possessed_turn_starts_two_turns`
+///   builds the longest runs by hand, `a_game_with_extra_turns_at_the_largest_limit_...` plays
+///   Outpost and possessed turns up to this limit, and `batch turns` counts the turns each step
+///   starts over random kingdoms of the 29 cards.
+pub const MAX_TURN_LIMIT: u16 = encode::MAX_TURN - 2;
+
+/// Whether `limit` is a turn limit `VecEnv` and the single-game handle accept.
+pub fn turn_limit_ok(limit: u16) -> bool {
+    (1..=MAX_TURN_LIMIT).contains(&limit)
 }
 
-/// One game and its own chance source. The `Rng` sits next to the state, not inside it, so
-/// `State` stays free of any future while `VecEnv` still replays from its seed.
-struct Env {
+pub struct VecEnv {
+    /// Empty before the first `reset` and after a step that failed once games had moved.
+    rows: Vec<Row>,
+    n: usize,
+    rule: Box<dyn KingdomRule + Send + Sync>,
+    rules: Rules,
+    turn_limit: u16,
+    seed: u64,
+    next_game: u64,
+    ended: Vec<Ended>,
+    timing: Timing,
+}
+
+/// One game, its own chance source, and what the last row written for it offered. The `Rng`
+/// sits next to the state, not inside it, so `State` holds no future.
+struct Row {
     state: State,
     chance: Rng,
+    kinds: Kinds,
+    game: u64,
+    seat_a: Player,
+    offered: Offered,
 }
 
-/// Output arrays, one row per game. Lengths: `obs` n * Observation::FEATURES, `mask`
-/// n * Choice::SPACE, the rest n (`reward` n * 2).
+/// The action indices of the decision last written for a row, so that answers are checked
+/// against what the row offered whatever the caller did to its copy of the mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offered([u64; Choice::SPACE.div_ceil(64)]);
+
+impl Offered {
+    const NONE: Offered = Offered([0; Choice::SPACE.div_ceil(64)]);
+
+    fn of(legal: &Legal) -> Offered {
+        let mut o = Offered::NONE;
+        for c in legal.as_slice() {
+            let i = c.index() as usize;
+            o.0[i / 64] |= 1 << (i % 64);
+        }
+        o
+    }
+
+    pub fn has(&self, action: u16) -> bool {
+        let i = action as usize;
+        i < Choice::SPACE && self.0[i / 64] >> (i % 64) & 1 == 1
+    }
+}
+
+/// Output arrays, one row per game, laid out row-major. Lengths: `obs` n * `encode::LEN`,
+/// `mask` n * `Choice::SPACE`, `score` and `outcome` n * 2, the rest n.
 pub struct Buffers<'a> {
-    pub obs: &'a mut [f32],
-    pub mask: &'a mut [u8],
-    /// The player deciding in each game, whose view `obs` is.
-    pub actor: &'a mut [u8],
-    /// `DecisionKind` packed as u32: asker index << 8 | step.
-    pub kind: &'a mut [u32],
-    /// Final score difference, set on the step that ends a game, else 0.
-    pub reward: &'a mut [f32],
-    /// 1 on the step that ended a game. That game has already been replaced by a new one, whose
-    /// first decision is what `obs` and `mask` now show.
-    pub done: &'a mut [u8],
+    /// The observation of the deciding player (`encode`).
+    pub obs: &'a mut [i16],
+    /// The deciding player's legal choices over the action space.
+    pub mask: &'a mut [bool],
+    /// The deciding player: 0 is the player who took the first turn.
+    pub seat: &'a mut [u8],
+    /// The seat agent A takes in this row's game (`game_seeds`); agent B takes the other.
+    pub seat_a: &'a mut [u8],
+    /// The game number in the run's seed stream of the game the row shows.
+    pub game: &'a mut [u64],
+    /// The step ended this row's game; the row now shows the first decision of a new game.
+    pub done: &'a mut [bool],
+    /// By seat, the final victory points of the game that ended; 0 where `done` is false, and 0
+    /// where `ended_limit` is true (no public reader gives the points of a game in progress).
+    pub score: &'a mut [i16],
+    /// By seat, 1 win, 0 tie, -1 loss in the game that ended; 0 where `done` is false, and 0
+    /// where `ended_limit` is true, which is no tie: that game has no result.
+    pub outcome: &'a mut [i8],
+    /// The game number of the game that ended; 0 where `done` is false.
+    pub ended_game: &'a mut [u64],
+    /// The seat agent A took in the game that ended; 0 where `done` is false.
+    pub ended_seat_a: &'a mut [u8],
+    /// The game that ended passed the turn limit; false where `done` is false.
+    pub ended_limit: &'a mut [bool],
+}
+
+impl Buffers<'_> {
+    fn check(&self, n: usize) -> Result<(), BatchError> {
+        let want = [
+            ("obs", self.obs.len(), n * encode::LEN),
+            ("mask", self.mask.len(), n * Choice::SPACE),
+            ("seat", self.seat.len(), n),
+            ("seat_a", self.seat_a.len(), n),
+            ("game", self.game.len(), n),
+            ("done", self.done.len(), n),
+            ("score", self.score.len(), n * 2),
+            ("outcome", self.outcome.len(), n * 2),
+            ("ended_game", self.ended_game.len(), n),
+            ("ended_seat_a", self.ended_seat_a.len(), n),
+            ("ended_limit", self.ended_limit.len(), n),
+        ];
+        match want.into_iter().find(|&(_, got, expected)| got != expected) {
+            Some((what, got, expected)) => Err(BatchError::Shape { what, expected, got }),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BatchError {
-    /// Game `game` was given a choice its mask did not allow.
-    Illegal {
-        game: usize,
-        choice: u16,
-    },
-    Shape(&'static str),
+    /// Row `row`, which shows game `game`, was answered with an action its decision did not
+    /// offer. No game was stepped.
+    Illegal { row: usize, game: u64, action: u16 },
+    /// An array of the wrong length. Nothing was changed.
+    Shape { what: &'static str, expected: usize, got: usize },
+    /// A turn limit outside `1..=MAX_TURN_LIMIT`.
+    TurnLimit { got: u16 },
+    /// Game `game` could not be set up. Inside `step`, games had already moved: the environment
+    /// holds no games until `reset`. Inside `reset`, nothing was started and the games that ran
+    /// before the call stay.
+    Setup { game: u64, error: SetupError },
+    /// Row `row`'s game could not be encoded. Games had moved: the environment holds no games
+    /// until `reset`. No game within the turn limit reaches it.
+    Encode { row: usize, game: u64, error: EncodeError },
+    /// `step` with no games: before the first `reset`, or after a `step` that failed once games
+    /// had moved.
+    NotReset,
+}
+
+/// A game that ended in the last `step`, with its final state, for a developer and for tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Ended {
+    pub row: usize,
+    pub game: u64,
+    pub state: State,
+    /// The game passed the turn limit; its state is the first decision past it.
+    pub limit: bool,
+}
+
+/// Where the time of the calls so far went: stepping the engine, starting new games, and
+/// writing rows (observing, encoding, the mask).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timing {
+    pub steps: u64,
+    pub rows_written: u64,
+    pub games_started: u64,
+    pub engine_ns: u64,
+    pub start_ns: u64,
+    pub write_ns: u64,
+}
+
+/// What game `g` of a run takes from the run's seed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameSeeds {
+    /// Seeds the `Rng` handed to `KingdomRule::generate`.
+    pub kingdom: u64,
+    /// Seeds the game's chance source.
+    pub chance: u64,
+    /// The seat agent A takes. Seats alternate from one game number to the next, starting from
+    /// a bit of the run's seed, so agent A goes first in every other game.
+    pub seat_a: Player,
+}
+
+fn mix(x: u64) -> u64 {
+    Rng::new(x).next_u64()
+}
+
+pub fn game_seeds(seed: u64, game: u64) -> GameSeeds {
+    let run = mix(seed);
+    let mut r = Rng::new(mix(run ^ mix(game)));
+    let kingdom = r.next_u64();
+    let chance = r.next_u64();
+    let seat_a = if (game ^ run) & 1 == 0 { Player::P0 } else { Player::P1 };
+    GameSeeds { kingdom, chance, seat_a }
+}
+
+/// One kingdom for every game.
+pub struct FixedKingdom(pub Kingdom);
+
+impl KingdomRule for FixedKingdom {
+    fn generate(&self, _rng: &mut Rng) -> Result<Kingdom, SetupError> {
+        Ok(self.0)
+    }
+}
+
+/// The kingdom cards setup accepts today: each one alone makes a valid kingdom.
+pub fn accepted_kingdom_cards() -> Vec<CardId> {
+    (0..CARD_COUNT as u16)
+        .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
+            Some(Choice::Card(c)) => Some(c),
+            _ => None,
+        })
+        .filter(|c| Kingdom::from_names(&[c.name()], &[]).is_ok())
+        .collect()
+}
+
+/// Ten kingdom cards at random from those setup accepts, each set of ten equally likely.
+pub fn random_kingdoms() -> UniformKingdom {
+    UniformKingdom { pool: accepted_kingdom_cards() }
+}
+
+/// What `actor_row` wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The deciding player, whose observation the row is.
+    pub actor: Player,
+    /// The turn number of the observation.
+    pub turn: u16,
+    /// The choices the row lists, built from the observation's legal list, not from the row.
+    pub offered: Offered,
+}
+
+/// Writes the observation of the player deciding in `state`, at that decision, into `obs`
+/// (`encode::LEN` entries) and its legal choices into `mask` (`Choice::SPACE` entries): the
+/// mask marks the choices the observation lists. Every row `VecEnv` writes and the single-game
+/// handle's `legal_mask` go through it; the handle's `observe` encodes the viewer its caller
+/// names. `Ok(None)`, writing nothing, when the game is over.
+pub fn actor_row(
+    state: &State,
+    kinds: &Kinds,
+    obs: &mut [i16],
+    mask: &mut [bool],
+) -> Result<Option<Written>, EncodeError> {
+    let Some(d) = state.decision() else { return Ok(None) };
+    let view = state.observe(d.actor);
+    encode::encode(&view, kinds, obs)?;
+    let legal = view.legal().expect("the deciding player's observation lists its legal choices");
+    mask.fill(false);
+    for c in legal.as_slice() {
+        mask[c.index() as usize] = true;
+    }
+    Ok(Some(Written { actor: d.actor, turn: view.turn_number(), offered: Offered::of(&legal) }))
+}
+
+/// By seat: 1 for the winner, -1 for the loser, 0 for both on a tie. The winner is the engine's
+/// (`GameResult::winner`): most points, then fewer turns, else shared (Dominion2nd p.6).
+pub fn outcome(r: &GameResult) -> [i8; Player::COUNT] {
+    match r.winner {
+        Some(w) => {
+            let mut o = [-1; Player::COUNT];
+            o[w.index()] = 1;
+            o
+        }
+        None => [0; Player::COUNT],
+    }
+}
+
+/// How the game in a row stands after a step.
+enum After {
+    /// At a decision within the turn limit; the row is written.
+    Decide(Written),
+    /// Over by its own rules.
+    Over(GameResult),
+    /// At a decision past the turn limit.
+    Limit,
+}
+
+impl fmt::Display for BatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BatchError::Illegal { row, game, action } => {
+                write!(f, "row {row} (game {game}): action {action} is not legal there")
+            }
+            BatchError::Shape { what, expected, got } => write!(f, "{what}: {got} entries where {expected} are needed"),
+            BatchError::TurnLimit { got } => write!(f, "turn limit {got} is outside 1..={MAX_TURN_LIMIT}"),
+            BatchError::Setup { game, .. } => write!(f, "game {game} could not be set up; reset before stepping"),
+            BatchError::Encode { row, game, error } => {
+                write!(f, "row {row} (game {game}): {error}; reset before stepping")
+            }
+            BatchError::NotReset => write!(f, "no games are running: call reset first"),
+        }
+    }
 }
 
 impl VecEnv {
-    pub fn new(n: usize, seed: u64, rules: Rules, rule: Box<dyn KingdomRule + Send>) -> VecEnv {
-        todo!()
+    /// `n` games stepped together. `rules` applies to every game, `rule` chooses each game's
+    /// kingdom. A game whose turn number passes `turn_limit` after a step ends there. No game
+    /// starts before `reset`.
+    pub fn new(
+        n: usize,
+        seed: u64,
+        rules: Rules,
+        rule: Box<dyn KingdomRule + Send + Sync>,
+        turn_limit: u16,
+    ) -> Result<VecEnv, BatchError> {
+        if n == 0 {
+            return Err(BatchError::Shape { what: "games", expected: 1, got: 0 });
+        }
+        if !turn_limit_ok(turn_limit) {
+            return Err(BatchError::TurnLimit { got: turn_limit });
+        }
+        Ok(VecEnv {
+            rows: Vec::new(),
+            n,
+            rule,
+            rules,
+            turn_limit,
+            seed,
+            next_game: 0,
+            ended: Vec::new(),
+            timing: Timing::default(),
+        })
     }
 
-    /// Starts every game and writes the first decisions.
+    /// Games stepped together, one per row.
+    pub fn rows(&self) -> usize {
+        self.n
+    }
+
+    pub fn turn_limit(&self) -> u16 {
+        self.turn_limit
+    }
+
+    fn start(&self, game: u64) -> Result<Row, BatchError> {
+        let s = game_seeds(self.seed, game);
+        let setup = |error| BatchError::Setup { game, error };
+        let kingdom = self.rule.generate(&mut Rng::new(s.kingdom)).map_err(setup)?;
+        let mut chance = Rng::new(s.chance);
+        let state = kingdom.start(self.rules, &mut chance).map_err(setup)?;
+        let kinds = Kinds::of(&state.observe(Player::P0));
+        Ok(Row { state, chance, kinds, game, seat_a: s.seat_a, offered: Offered::NONE })
+    }
+
+    /// Starts games 0 to n - 1 of the seed stream, the same games every time, and writes their
+    /// first decisions. On `Shape` or `Setup` nothing was started or written and the games in the
+    /// rows before the call stay. On `Encode` the new games had started: the environment holds no
+    /// games until the next `reset`.
     pub fn reset(&mut self, out: &mut Buffers<'_>) -> Result<(), BatchError> {
-        todo!()
+        out.check(self.n)?;
+        let t = Instant::now();
+        let rows = (0..self.n as u64).map(|g| self.start(g)).collect::<Result<_, _>>()?;
+        self.rows = rows;
+        self.timing.start_ns += t.elapsed().as_nanos() as u64;
+        self.timing.games_started += self.n as u64;
+        self.next_game = self.n as u64;
+        self.ended.clear();
+        let t = Instant::now();
+        let written = (0..self.n).try_for_each(|i| {
+            out.done[i] = false;
+            out.ended_limit[i] = false;
+            out.score[2 * i..2 * i + 2].fill(0);
+            out.outcome[2 * i..2 * i + 2].fill(0);
+            out.ended_game[i] = 0;
+            out.ended_seat_a[i] = 0;
+            self.write_new(i, out)
+        });
+        self.timing.rows_written += self.n as u64;
+        self.timing.write_ns += t.elapsed().as_nanos() as u64;
+        written.inspect_err(|_| self.rows.clear())
     }
 
-    /// Applies `actions[i]` (a `Choice::index`) to game `i`, runs each to its next real decision,
-    /// replaces finished games, and writes every row of `out`.
+    /// Applies `actions[i]` (a `Choice::index`) to the game in row `i`, runs each game to its
+    /// next decision, ends the games that are over or whose turn number passed the turn limit,
+    /// replaces them with the next games of the seed stream, and writes every row. Every action
+    /// is checked before any game moves: on `Illegal`, `Shape` or `NotReset` nothing changed.
+    /// On `Setup` or `Encode` games had moved, and the environment holds no games until `reset`.
     pub fn step(&mut self, actions: &[u16], out: &mut Buffers<'_>) -> Result<(), BatchError> {
-        todo!()
+        if self.rows.is_empty() {
+            return Err(BatchError::NotReset);
+        }
+        if actions.len() != self.n {
+            return Err(BatchError::Shape { what: "actions", expected: self.n, got: actions.len() });
+        }
+        out.check(self.n)?;
+        if let Some((row, (r, &action))) =
+            self.rows.iter().zip(actions).enumerate().find(|(_, (r, &a))| !r.offered.has(a))
+        {
+            return Err(BatchError::Illegal { row, game: r.game, action });
+        }
+        self.ended.clear();
+        let t = Instant::now();
+        for (row, &action) in self.rows.iter_mut().zip(actions) {
+            let c = Choice::from_index(action).expect("an offered index names a choice");
+            row.state.step(c, &mut row.chance).expect("an offered choice is legal");
+        }
+        self.timing.engine_ns += t.elapsed().as_nanos() as u64;
+        self.timing.steps += 1;
+        let t = Instant::now();
+        let before = self.timing.start_ns;
+        let written = (0..self.n).try_for_each(|i| self.write_stepped(i, out));
+        self.timing.rows_written += self.n as u64;
+        self.timing.write_ns += (t.elapsed().as_nanos() as u64).saturating_sub(self.timing.start_ns - before);
+        written.inspect_err(|_| self.rows.clear())
     }
 
-    /// The state of game `i`, for debugging and for search seeded from a training position.
-    pub fn state(&self, i: usize) -> &State {
-        &self.games[i].state
+    /// Writes row `i` after a step: its game's next decision, or the end of its game and the
+    /// first decision of the next game of the seed stream.
+    fn write_stepped(&mut self, i: usize, out: &mut Buffers<'_>) -> Result<(), BatchError> {
+        let row = &self.rows[i];
+        let (obs, mask) = row_slices(out, i);
+        let encoded = |error| BatchError::Encode { row: i, game: row.game, error };
+        let after = match actor_row(&row.state, &row.kinds, obs, mask).map_err(encoded)? {
+            Some(w) if w.turn <= self.turn_limit => After::Decide(w),
+            Some(_) => After::Limit,
+            None => After::Over(row.state.status().over().expect("a game with no decision is over")),
+        };
+        let (result, limit) = match after {
+            After::Decide(w) => {
+                out.done[i] = false;
+                out.ended_limit[i] = false;
+                out.score[2 * i..2 * i + 2].fill(0);
+                out.outcome[2 * i..2 * i + 2].fill(0);
+                out.ended_game[i] = 0;
+                out.ended_seat_a[i] = 0;
+                self.mark(i, w, out);
+                return Ok(());
+            }
+            After::Over(r) => (Some(r), false),
+            After::Limit => (None, true),
+        };
+        let row = &self.rows[i];
+        out.done[i] = true;
+        out.ended_limit[i] = limit;
+        out.score[2 * i..2 * i + 2].copy_from_slice(&result.map_or([0; 2], |r| r.vp));
+        out.outcome[2 * i..2 * i + 2].copy_from_slice(&result.map_or([0; 2], |r| outcome(&r)));
+        out.ended_game[i] = row.game;
+        out.ended_seat_a[i] = row.seat_a.index() as u8;
+        self.ended.push(Ended { row: i, game: row.game, state: row.state, limit });
+        let t = Instant::now();
+        self.rows[i] = self.start(self.next_game)?;
+        self.next_game += 1;
+        self.timing.games_started += 1;
+        self.timing.start_ns += t.elapsed().as_nanos() as u64;
+        self.write_new(i, out)
+    }
+
+    /// Writes the first decision of the game just started in row `i`. The turn limit is checked
+    /// after steps, so a game's first decision is shown whatever its turn number.
+    fn write_new(&mut self, i: usize, out: &mut Buffers<'_>) -> Result<(), BatchError> {
+        let row = &self.rows[i];
+        let (obs, mask) = row_slices(out, i);
+        let w = actor_row(&row.state, &row.kinds, obs, mask)
+            .map_err(|error| BatchError::Encode { row: i, game: row.game, error })?
+            .expect("setup returns a game at its first decision");
+        self.mark(i, w, out);
+        Ok(())
+    }
+
+    fn mark(&mut self, i: usize, w: Written, out: &mut Buffers<'_>) {
+        let row = &mut self.rows[i];
+        row.offered = w.offered;
+        out.seat[i] = w.actor.index() as u8;
+        out.seat_a[i] = row.seat_a.index() as u8;
+        out.game[i] = row.game;
+    }
+
+    /// The true state of the game in row `i`, hidden cards and all: for a developer, and to copy
+    /// a training position into a search. Never a policy's input. `None` when no game runs in
+    /// row `i` (before `reset`, after a failed `step`, or `i` past the rows).
+    pub fn state(&self, i: usize) -> Option<&State> {
+        self.rows.get(i).map(|r| &r.state)
+    }
+
+    /// The kinds of the game in row `i`, for encoding its observations elsewhere; `None` as for
+    /// `state`.
+    pub fn kinds(&self, i: usize) -> Option<&Kinds> {
+        self.rows.get(i).map(|r| &r.kinds)
+    }
+
+    /// The games that ended in the last `step`, with their final states.
+    pub fn ended(&self) -> &[Ended] {
+        &self.ended
+    }
+
+    pub fn timing(&self) -> Timing {
+        self.timing
+    }
+}
+
+fn row_slices<'b>(out: &'b mut Buffers<'_>, i: usize) -> (&'b mut [i16], &'b mut [bool]) {
+    let (len, space) = (encode::LEN, Choice::SPACE);
+    (&mut out.obs[i * len..(i + 1) * len], &mut out.mask[i * space..(i + 1) * space])
+}
+
+/// The checks behind the design document's claims, driven through the public API only. Each
+/// returns counts and the first failure; `examples/batch.rs check` runs them at full size and
+/// the unit tests at a small one.
+pub mod check {
+    use std::collections::HashMap;
+    use std::fmt;
+
+    use super::{accepted_kingdom_cards, actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
+    use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
+    use crate::decision::{Choice, Decision};
+    use crate::encode::{self, Decoded, Kinds};
+    use crate::ids::Player;
+    use crate::observe::Zone;
+    use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent};
+    use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
+    use crate::state::{Rules, State};
+    use crate::turn::TurnKind;
+
+    const P0: Player = Player::P0;
+    const P1: Player = Player::P1;
+    /// Decisions after which a check gives up on a game. No game in the self-check's
+    /// runs comes near it.
+    const DECISION_CAP: u32 = 100_000;
+    /// Calls per row per game waited for, after which a check that waits for games to end stops
+    /// and fails. A game of random play ends within a few thousand decisions, so only a game that
+    /// never ends, or an end the arrays do not mark, reaches it.
+    const CALLS_PER_GAME: u64 = 20_000;
+
+    fn call_cap(games: u64, n: usize) -> u64 {
+        (games / n as u64 + 2) * CALLS_PER_GAME
+    }
+    const FNV: u64 = 0xcbf2_9ce4_8422_2325;
+
+    fn mix(x: u64) -> u64 {
+        Rng::new(x).next_u64()
+    }
+
+    fn fnv(h: &mut u64, v: u64) {
+        *h = (*h ^ v).wrapping_mul(0x100_0000_01b3);
+    }
+
+    /// A uniform pick among the entries `mask` allows, as a policy reading the arrays would.
+    pub fn uniform(mask: &[bool], rng: &mut Rng) -> u16 {
+        let n = mask.iter().filter(|&&m| m).count() as u32;
+        assert!(n > 0, "a row with no legal choice");
+        let k = rng.below(n) as usize;
+        mask.iter().enumerate().filter(|(_, &m)| m).nth(k).map(|(i, _)| i as u16).expect("k < n")
+    }
+
+    /// The kingdom cards setup accepts among `pool`, ten at random per game. Over
+    /// `selfcheck::BASE_SET` it draws, seed for seed, the kingdoms `random_kingdoms` drew while
+    /// setup accepted those 26 cards alone.
+    pub fn pool_kingdoms(pool: &[&str]) -> UniformKingdom {
+        UniformKingdom { pool: accepted_kingdom_cards().into_iter().filter(|c| pool.contains(&c.name())).collect() }
+    }
+
+    /// `cards` in every game and the rest of ten from `pool`, each set equally likely: the games
+    /// of a check that must reach the turns those cards make (Possession, Outpost), which a
+    /// kingdom drawn from the whole pool seldom holds.
+    pub struct WithCards {
+        pub pool: &'static [&'static str],
+        pub cards: &'static [&'static str],
+    }
+
+    impl KingdomRule for WithCards {
+        fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            let mut names: Vec<&str> = self.pool.iter().copied().filter(|n| !self.cards.contains(n)).collect();
+            let n = (10 - self.cards.len()).min(names.len());
+            for i in 0..n {
+                let j = i + rng.below((names.len() - i) as u32) as usize;
+                names.swap(i, j);
+            }
+            names.truncate(n);
+            names.extend_from_slice(self.cards);
+            Kingdom::from_names(&names, &[])
+        }
+    }
+
+    /// The answer of a policy that reads its row: uniform over the mask, or the self-check's
+    /// greedy agent on the decision the row names, with one answer in eight uniform so that
+    /// every legal answer is tried.
+    fn answer(agent: Agent, row: &[i16], mask: &[bool], s: &State, rng: &mut Rng) -> u16 {
+        if agent == Agent::Uniform || rng.below(8) == 0 {
+            return uniform(mask, rng);
+        }
+        let d: Decision = Decoded::new(row).decision().expect("a row at a decision");
+        choose(Agent::Greedy, d, &s.legal(), rng).index()
+    }
+
+    /// Owned arrays for `n` rows, lent to `VecEnv` as `Buffers`.
+    pub struct Arrays {
+        pub obs: Vec<i16>,
+        pub mask: Vec<bool>,
+        pub seat: Vec<u8>,
+        pub seat_a: Vec<u8>,
+        pub game: Vec<u64>,
+        pub done: Vec<bool>,
+        pub score: Vec<i16>,
+        pub outcome: Vec<i8>,
+        pub ended_game: Vec<u64>,
+        pub ended_seat_a: Vec<u8>,
+        pub ended_limit: Vec<bool>,
+    }
+
+    impl Arrays {
+        pub fn new(n: usize) -> Arrays {
+            Arrays {
+                obs: vec![0; n * encode::LEN],
+                mask: vec![false; n * Choice::SPACE],
+                seat: vec![0; n],
+                seat_a: vec![0; n],
+                game: vec![0; n],
+                done: vec![false; n],
+                score: vec![0; 2 * n],
+                outcome: vec![0; 2 * n],
+                ended_game: vec![0; n],
+                ended_seat_a: vec![0; n],
+                ended_limit: vec![false; n],
+            }
+        }
+
+        pub fn buffers(&mut self) -> Buffers<'_> {
+            Buffers {
+                obs: &mut self.obs,
+                mask: &mut self.mask,
+                seat: &mut self.seat,
+                seat_a: &mut self.seat_a,
+                game: &mut self.game,
+                done: &mut self.done,
+                score: &mut self.score,
+                outcome: &mut self.outcome,
+                ended_game: &mut self.ended_game,
+                ended_seat_a: &mut self.ended_seat_a,
+                ended_limit: &mut self.ended_limit,
+            }
+        }
+
+        pub fn obs(&self, i: usize) -> &[i16] {
+            &self.obs[i * encode::LEN..(i + 1) * encode::LEN]
+        }
+
+        pub fn mask(&self, i: usize) -> &[bool] {
+            &self.mask[i * Choice::SPACE..(i + 1) * Choice::SPACE]
+        }
+
+        /// FNV-1a over every array, for comparing runs byte for byte.
+        pub fn hash(&self, h: &mut u64) {
+            self.obs.iter().for_each(|&v| fnv(h, v as u16 as u64));
+            self.mask.iter().for_each(|&v| fnv(h, v as u64));
+            self.seat.iter().for_each(|&v| fnv(h, v as u64));
+            self.seat_a.iter().for_each(|&v| fnv(h, v as u64));
+            self.game.iter().for_each(|&v| fnv(h, v));
+            self.done.iter().for_each(|&v| fnv(h, v as u64));
+            self.score.iter().for_each(|&v| fnv(h, v as u16 as u64));
+            self.outcome.iter().for_each(|&v| fnv(h, v as u8 as u64));
+            self.ended_game.iter().for_each(|&v| fnv(h, v));
+            self.ended_seat_a.iter().for_each(|&v| fnv(h, v as u64));
+            self.ended_limit.iter().for_each(|&v| fnv(h, v as u64));
+        }
+    }
+
+    /// Losslessness: every reader of every observation equals its value rebuilt from the row.
+    #[derive(Clone, Debug, Default)]
+    pub struct Lossless {
+        pub games: u64,
+        pub capped: u64,
+        /// Observations of the deciding player at its decision.
+        pub own: u64,
+        /// Observations of the other player at the same decisions.
+        pub other: u64,
+        /// Observations of either player after the end.
+        pub over: u64,
+        pub differences: u64,
+        /// Observations taken in a possessed turn, and in an Outpost turn.
+        pub possessed_turn: u64,
+        pub outpost_turn: u64,
+        /// Observations whose `Zone::PossessedTrash` holds cards. Version 1 has no field for that
+        /// zone, so the row does not give those cards back (README, what version 1 does not carry).
+        pub possessed_trash: u64,
+        /// Observations whose `unreached` is not 0; the row has no field for it, and it is 0 in
+        /// every game of the cards setup accepts, so any is a failure.
+        pub unreached: u64,
+        pub first: Option<String>,
+    }
+
+    impl Lossless {
+        pub fn failed(&self) -> bool {
+            self.differences > 0 || self.capped > 0 || self.unreached > 0
+        }
+    }
+
+    impl fmt::Display for Lossless {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "lossless games={} capped={} own={} other={} over={} differences={}",
+                self.games, self.capped, self.own, self.other, self.over, self.differences
+            )?;
+            write!(
+                f,
+                "\nlossless_turns possessed_turn={} outpost_turn={} possessed_trash_not_carried={} unreached={}",
+                self.possessed_turn, self.outpost_turn, self.possessed_trash, self.unreached
+            )?;
+            if let Some(e) = &self.first {
+                write!(f, "\nfirst_difference {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    /// Random games over random kingdoms of `pool`, `Rules::auto_single` on in even games and off
+    /// in odd ones. Games 0 and 1 of every four draw from the whole pool and choose uniformly;
+    /// games 2 and 3 hold Possession, when the pool has it, and the greedy agent plays them, so
+    /// that possessed turns occur. At every decision both players' observations are encoded and
+    /// compared with the row, and both again after the end. Over `selfcheck::BASE_SET` these are
+    /// the games the check played before the probe cards ran.
+    pub fn lossless(games: u64, seed: u64, pool: &[&str]) -> Lossless {
+        let mut r = Lossless { games, ..Lossless::default() };
+        let mut row = vec![0i16; encode::LEN];
+        for g in 0..games {
+            let mut pick = Rng::new(mix(seed ^ mix(g)));
+            let mut chance = Rng::new(pick.next_u64());
+            let greedy = g % 4 >= 2 && pool.contains(&"Possession");
+            let kingdom = if greedy {
+                random_kingdom_with(&mut pick, pool, "Possession")
+            } else {
+                random_kingdom_of(&mut pick, pool)
+            };
+            let rules = Rules { auto_single: g % 2 == 0 };
+            let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of the pool");
+            let kinds = Kinds::of(&s.observe(P0));
+            let mut decisions = 0;
+            loop {
+                let actor = s.decision().map(|d| d.actor);
+                for viewer in [P0, P1] {
+                    let view = s.observe(viewer);
+                    encode::encode(&view, &kinds, &mut row).expect("a game within the decision cap fits");
+                    match actor {
+                        None => r.over += 1,
+                        Some(a) if a == viewer => r.own += 1,
+                        Some(_) => r.other += 1,
+                    }
+                    r.possessed_turn += u64::from(s.turn.kind == TurnKind::Possessed);
+                    r.outpost_turn += u64::from(s.turn.kind == TurnKind::Outpost);
+                    let aside = [P0, P1].map(|p| view.size(Zone::PossessedTrash(p)));
+                    r.possessed_trash += u64::from(aside != [0, 0]);
+                    if view.unreached() > 0 {
+                        r.unreached += 1;
+                        r.first.get_or_insert_with(|| format!("game {g} decision {decisions}: unreached fields"));
+                    }
+                    if let Some(d) = encode::difference(&view, &row) {
+                        r.differences += 1;
+                        r.first.get_or_insert_with(|| format!("game {g} decision {decisions} viewer {viewer:?}: {d}"));
+                    }
+                }
+                if actor.is_none() {
+                    if Kinds::of(&s.observe(P1)) != kinds {
+                        r.differences += 1;
+                        r.first.get_or_insert_with(|| format!("game {g}: the kinds at the end differ from the start"));
+                    }
+                    break;
+                }
+                if decisions == DECISION_CAP {
+                    r.capped += 1;
+                    break;
+                }
+                let legal = s.legal();
+                let c = match s.decision() {
+                    Some(d) if greedy => choose(Agent::Greedy, d, &legal, &mut pick),
+                    _ => legal.as_slice()[pick.below(legal.len() as u32) as usize],
+                };
+                s.step(c, &mut chance).expect("legal");
+                decisions += 1;
+            }
+        }
+        r
+    }
+
+    /// No hidden information at the level of the arrays.
+    #[derive(Clone, Debug, Default)]
+    pub struct TwoWorlds {
+        /// Pairs compared: a real state and a state dealt from the deciding player's observation.
+        pub sampled: u64,
+        /// Pairs compared: two games whose first player drew the same cards and whose second
+        /// player drew different ones, at the first decision.
+        pub opening: u64,
+        /// Pairs whose two states differ.
+        pub states_differ: u64,
+        /// Pairs whose rows and masks are byte-equal.
+        pub rows_equal: u64,
+        pub first_failure: Option<String>,
+    }
+
+    impl TwoWorlds {
+        pub fn failed(&self) -> bool {
+            self.rows_equal != self.sampled + self.opening
+        }
+    }
+
+    impl fmt::Display for TwoWorlds {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "two_worlds sampled={} opening={} states_differ={} rows_equal={}",
+                self.sampled, self.opening, self.states_differ, self.rows_equal
+            )?;
+            if let Some(e) = &self.first_failure {
+                write!(f, "\nfirst_failure {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    /// A chance source with one stream per player, so two worlds can share one player's cards.
+    struct PerPlayer {
+        p0: Rng,
+        p1: Rng,
+    }
+
+    impl Chance for PerPlayer {
+        fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+            if ev.player() == P0 { &mut self.p0 } else { &mut self.p1 }.card(ev)
+        }
+
+        fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
+            self.p0.fate(deck, remaining)
+        }
+    }
+
+    fn rows_of(s: &State, kinds: &Kinds) -> Option<(Player, Vec<i16>, Vec<bool>)> {
+        let mut obs = vec![0i16; encode::LEN];
+        let mut mask = vec![false; Choice::SPACE];
+        let w = actor_row(s, kinds, &mut obs, &mut mask).expect("fits the encoding")?;
+        Some((w.actor, obs, mask))
+    }
+
+    fn compare(r: &mut TwoWorlds, what: &dyn Fn() -> String, a: &State, b: &State, kinds: &Kinds) {
+        r.states_differ += (a != b) as u64;
+        let (x, y) = (rows_of(a, kinds), rows_of(b, kinds));
+        if x.is_some() && x == y {
+            r.rows_equal += 1;
+            return;
+        }
+        if r.first_failure.is_some() {
+            return;
+        }
+        let at = match (&x, &y) {
+            (Some(x), Some(y)) => (0..encode::LEN).find(|&i| x.1[i] != y.1[i]).map_or_else(
+                || "the masks".to_string(),
+                |i| {
+                    let f = encode::FIELDS.iter().find(|f| (f.offset..f.offset + f.len).contains(&i));
+                    format!("entry {i} of field {}", f.map_or("?", |f| f.name))
+                },
+            ),
+            _ => "a game over".to_string(),
+        };
+        r.first_failure = Some(format!("{}: the rows differ at {at}", what()));
+    }
+
+    /// `sampled` pairs: random games over random kingdoms of `pool`; at about one decision in
+    /// eight, the real state and a state dealt by `determinize` from the deciding player's
+    /// observation. The two differ only in what that player cannot know, so `actor_row` must
+    /// write the same bytes for both. `opening` pairs: one per game, two games of one kingdom
+    /// whose first player's cards come from one stream and second player's from two.
+    pub fn two_worlds(sampled: u64, opening: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+        let mut r = TwoWorlds::default();
+        let mut g = 0u64;
+        while r.sampled < sampled {
+            let mut pick = Rng::new(mix(seed ^ mix(g)));
+            let mut chance = Rng::new(pick.next_u64());
+            let mut deal = Rng::new(pick.next_u64());
+            let kingdom = random_kingdom_of(&mut pick, pool);
+            let mut s = kingdom.start(Rules { auto_single: g % 2 == 0 }, &mut chance).expect("a kingdom of the pool");
+            let kinds = Kinds::of(&s.observe(P0));
+            let mut decisions = 0;
+            while let Some(d) = s.decision() {
+                if pick.below(8) == 0 && r.sampled < sampled {
+                    let sample = s.observe(d.actor).determinize(&mut deal);
+                    r.sampled += 1;
+                    compare(&mut r, &|| format!("game {g} decision {decisions}"), &s, &sample, &kinds);
+                }
+                if decisions == DECISION_CAP {
+                    break;
+                }
+                let legal = s.legal();
+                s.step(legal.as_slice()[pick.below(legal.len() as u32) as usize], &mut chance).expect("legal");
+                decisions += 1;
+            }
+            g += 1;
+        }
+        for g in 0..opening {
+            let mut pick = Rng::new(mix(seed ^ mix(g) ^ 0x0be1));
+            let kingdom = random_kingdom_of(&mut pick, pool);
+            let rules = Rules { auto_single: g % 2 == 0 };
+            let shared = pick.next_u64();
+            let mut one = PerPlayer { p0: Rng::new(shared), p1: Rng::new(pick.next_u64()) };
+            let mut two = PerPlayer { p0: Rng::new(shared), p1: Rng::new(pick.next_u64()) };
+            let a = kingdom.start(rules, &mut one).expect("a kingdom of the pool");
+            let b = kingdom.start(rules, &mut two).expect("a kingdom of the pool");
+            r.opening += 1;
+            compare(&mut r, &|| format!("opening {g}"), &a, &b, &Kinds::of(&a.observe(P0)));
+        }
+        r
+    }
+
+    /// No hidden information in the rows of possessed turns and after them.
+    #[derive(Clone, Debug, Default)]
+    pub struct PossessedWorlds {
+        pub games: u64,
+        /// Pairs taken at a decision of a possessed turn, where the possessor decides.
+        pub possessor: u64,
+        /// Pairs taken at a later decision of a player who was possessed earlier in the game.
+        pub possessed_later: u64,
+        pub worlds: TwoWorlds,
+    }
+
+    impl PossessedWorlds {
+        pub fn failed(&self) -> bool {
+            self.worlds.rows_equal != self.possessor + self.possessed_later
+        }
+    }
+
+    impl fmt::Display for PossessedWorlds {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            let w = &self.worlds;
+            write!(
+                f,
+                "possessed_worlds games={} possessor={} possessed_later={} states_differ={} rows_equal={}",
+                self.games, self.possessor, self.possessed_later, w.states_differ, w.rows_equal
+            )?;
+            if let Some(e) = &w.first_failure {
+                write!(f, "\nfirst_failure {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    /// `pairs` pairs, half of them in possessed turns, the other half later: games of kingdoms
+    /// with Possession from `pool`, played by the greedy agent, which buys and plays it. At about
+    /// one decision in two of a possessed turn (the possessor decides) and one in four of a
+    /// player possessed earlier in the game, the real state and a state dealt by `determinize`
+    /// from the deciding player's observation: `actor_row` must write the same bytes for both.
+    /// The possessor sees the possessed player's hand and not that player's discard pile or
+    /// unseen deck, so those differ between the two. An empty report for a pool without
+    /// Possession.
+    pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> PossessedWorlds {
+        let mut r = PossessedWorlds::default();
+        if !pool.contains(&"Possession") {
+            return r;
+        }
+        let half = pairs / 2;
+        let mut g = 0u64;
+        while (r.possessor < half || r.possessed_later < pairs - half) && g < pairs.max(1) * 100 {
+            let mut pick = Rng::new(mix(seed ^ mix(g) ^ 0x9055));
+            let mut chance = Rng::new(pick.next_u64());
+            let mut deal = Rng::new(pick.next_u64());
+            let kingdom = random_kingdom_with(&mut pick, pool, "Possession");
+            let mut s = kingdom.start(Rules { auto_single: g % 2 == 0 }, &mut chance).expect("a kingdom of the pool");
+            let kinds = Kinds::of(&s.observe(P0));
+            let mut was_possessed = [false; 2];
+            r.games += 1;
+            let mut decisions = 0;
+            while let Some(d) = s.decision() {
+                if s.turn.number > 400 {
+                    break;
+                }
+                let inside = s.turn.kind == TurnKind::Possessed;
+                if inside {
+                    was_possessed[s.turn.player.index()] = true;
+                }
+                let possessor = inside && d.actor == s.turn.controller && r.possessor < half;
+                let later = !inside && was_possessed[d.actor.index()] && r.possessed_later < pairs - half;
+                if (possessor && pick.below(2) == 0) || (later && pick.below(4) == 0) {
+                    let sample = s.observe(d.actor).determinize(&mut deal);
+                    if possessor {
+                        r.possessor += 1;
+                    } else {
+                        r.possessed_later += 1;
+                    }
+                    let what = || format!("game {g} decision {decisions} turn {} possessed {inside}", s.turn.number);
+                    compare(&mut r.worlds, &what, &s, &sample, &kinds);
+                }
+                let c = choose(Agent::Greedy, d, &s.legal(), &mut pick);
+                s.step(c, &mut chance).expect("legal");
+                decisions += 1;
+            }
+            g += 1;
+        }
+        r.worlds.sampled = r.possessor + r.possessed_later;
+        r
+    }
+
+    /// Every row a `VecEnv` writes is the observation of the player deciding in that row's game.
+    #[derive(Clone, Debug, Default)]
+    pub struct ActorRows {
+        pub rows: u64,
+        pub done: u64,
+        pub mismatches: u64,
+        /// Rows written in a possessed turn, all of them the possessor's.
+        pub possessed: u64,
+        /// Rows written in an Outpost turn.
+        pub outpost: u64,
+        /// Rows whose deciding player is not the turn's player: a possessed turn, an attack, a
+        /// reaction.
+        pub actor_not_turn_player: u64,
+        pub first: Option<String>,
+    }
+
+    impl fmt::Display for ActorRows {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "actor_rows rows={} done={} mismatches={}", self.rows, self.done, self.mismatches)?;
+            write!(
+                f,
+                "\nactor_rows_turns possessed={} outpost={} actor_not_turn_player={}",
+                self.possessed, self.outpost, self.actor_not_turn_player
+            )?;
+            if let Some(e) = &self.first {
+                write!(f, "\nfirst_mismatch {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    fn fail(r: &mut ActorRows, e: String) {
+        r.mismatches += 1;
+        r.first.get_or_insert(e);
+    }
+
+    /// Steps `n` games of kingdoms from `rule` `steps` times, `agent` answering from each row
+    /// (`Agent::Uniform` reads the mask alone). After every call, each row must name the deciding
+    /// player of its game as viewer and as seat, equal a fresh `actor_row` of the game's state
+    /// and the encoding of that player's observation, mark exactly the game's legal choices, and,
+    /// where `done`, carry the results of the game that ended in it. In a possessed turn the
+    /// deciding player is the possessor, so the row is the possessor's.
+    pub fn actor_rows(
+        n: usize,
+        steps: u64,
+        seed: u64,
+        rule: Box<dyn KingdomRule + Send + Sync>,
+        agent: Agent,
+    ) -> ActorRows {
+        let mut r = ActorRows::default();
+        let mut env = VecEnv::new(n, seed, Rules::default(), rule, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        env.reset(&mut a.buffers()).expect("the kingdoms set up");
+        let mut pick = Rng::new(mix(seed));
+        let mut view = vec![0i16; encode::LEN];
+        for step in 0..=steps {
+            if step > 0 {
+                let actions: Vec<u16> = (0..n)
+                    .map(|i| answer(agent, a.obs(i), a.mask(i), env.state(i).expect("a game"), &mut pick))
+                    .collect();
+                env.step(&actions, &mut a.buffers()).expect("answers from the masks");
+            }
+            for i in 0..n {
+                r.rows += 1;
+                let s = env.state(i).expect("a game in every row");
+                let actor = s.decision().expect("a row's game is at a decision").actor;
+                r.possessed += u64::from(s.turn.kind == TurnKind::Possessed);
+                r.outpost += u64::from(s.turn.kind == TurnKind::Outpost);
+                r.actor_not_turn_player += u64::from(actor != s.turn.player);
+                let row = Decoded::new(a.obs(i));
+                if row.viewer() != actor || a.seat[i] != actor.index() as u8 || row.decision() != s.decision() {
+                    let e =
+                        format!("step {step} row {i}: viewer {:?} seat {} actor {actor:?}", row.viewer(), a.seat[i]);
+                    fail(&mut r, e);
+                }
+                let kinds = env.kinds(i).expect("a game");
+                let fresh = rows_of(s, kinds).expect("at a decision");
+                if fresh.1 != a.obs(i) || fresh.2 != a.mask(i) {
+                    fail(&mut r, format!("step {step} row {i}: the row is not its game's actor_row"));
+                }
+                encode::encode(&s.observe(actor), kinds, &mut view).expect("fits");
+                if view != a.obs(i) {
+                    fail(&mut r, format!("step {step} row {i}: the row is not the deciding player's observation"));
+                }
+                let mut legal = vec![false; Choice::SPACE];
+                s.legal().as_slice().iter().for_each(|c| legal[c.index() as usize] = true);
+                if legal != a.mask(i) {
+                    fail(&mut r, format!("step {step} row {i}: the mask is not the game's legal choices"));
+                }
+                if a.ended_limit[i] && !a.done[i] {
+                    fail(&mut r, format!("step {step} row {i}: ended_limit on a row that is not done"));
+                }
+                if a.done[i] {
+                    r.done += 1;
+                    let ended = env.ended().iter().find(|e| e.row == i);
+                    let ok = ended.and_then(|e| Some((e, e.state.status().over()?))).is_some_and(|(e, res)| {
+                        !a.ended_limit[i]
+                            && !e.limit
+                            && a.ended_game[i] == e.game
+                            && a.ended_seat_a[i] == game_seeds(seed, e.game).seat_a.index() as u8
+                            && a.game[i] > e.game
+                            && a.score[2 * i..2 * i + 2] == res.vp
+                            && a.outcome[2 * i..2 * i + 2] == outcome(&res)
+                    });
+                    if !ok {
+                        fail(&mut r, format!("step {step} row {i}: done without the ended game's results"));
+                    }
+                } else if a.score[2 * i..2 * i + 2] != [0, 0] || a.outcome[2 * i..2 * i + 2] != [0, 0] {
+                    fail(&mut r, format!("step {step} row {i}: results on a row that is not done"));
+                }
+            }
+            let ended_rows = a.done.iter().filter(|&&d| d).count();
+            if step > 0 && ended_rows != env.ended().len() {
+                fail(&mut r, format!("step {step}: {ended_rows} rows done, {} games ended", env.ended().len()));
+            }
+        }
+        r
+    }
+
+    /// Answers drawn per game: each game's answers come from its own stream, keyed by the run's
+    /// seed and the game number, and read only that game's rows. A policy of this kind gives
+    /// every game the same answers whatever the batch size.
+    struct PerGame {
+        seed: u64,
+        streams: Vec<(u64, Rng)>,
+    }
+
+    impl PerGame {
+        fn new(seed: u64, n: usize) -> PerGame {
+            PerGame { seed, streams: vec![(u64::MAX, Rng::new(0)); n] }
+        }
+
+        fn answer(&mut self, i: usize, game: u64, mask: &[bool]) -> u16 {
+            if self.streams[i].0 != game {
+                self.streams[i] = (game, Rng::new(mix(self.seed ^ 0xa45e ^ mix(game))));
+            }
+            uniform(mask, &mut self.streams[i].1)
+        }
+    }
+
+    /// `VecEnv` against `State::step`, game by game.
+    #[derive(Clone, Debug, Default)]
+    pub struct Equivalence {
+        pub games: u64,
+        pub equal: u64,
+        pub first_failure: Option<String>,
+    }
+
+    impl fmt::Display for Equivalence {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "equivalence games={} equal={}", self.games, self.equal)?;
+            if let Some(e) = &self.first_failure {
+                write!(f, "\nfirst_failure {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    /// Steps `n` games of random kingdoms of `pool` until `games` have ended, recording each
+    /// game's answers; then plays each ended game alone from `game_seeds` with `State::step` and
+    /// the same answers, and compares the final states.
+    pub fn equivalence(n: usize, games: u64, seed: u64, rules: Rules, pool: &[&str]) -> Equivalence {
+        let mut env = VecEnv::new(n, seed, rules, Box::new(pool_kingdoms(pool)), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        env.reset(&mut a.buffers()).expect("random kingdoms set up");
+        let mut policy = PerGame::new(seed, n);
+        let mut answers: HashMap<u64, Vec<u16>> = HashMap::new();
+        let mut finals: Vec<(u64, State)> = Vec::new();
+        let mut calls = 0;
+        while (finals.len() as u64) < games && calls < call_cap(games, n) {
+            calls += 1;
+            let actions: Vec<u16> = (0..n).map(|i| policy.answer(i, a.game[i], a.mask(i))).collect();
+            for (i, &x) in actions.iter().enumerate() {
+                answers.entry(a.game[i]).or_default().push(x);
+            }
+            env.step(&actions, &mut a.buffers()).expect("answers from the masks");
+            finals.extend(env.ended().iter().map(|e| (e.game, e.state)));
+        }
+        let rule = pool_kingdoms(pool);
+        let mut r = Equivalence::default();
+        for (game, end) in finals.into_iter().take(games as usize) {
+            r.games += 1;
+            let s = game_seeds(seed, game);
+            let kingdom = rule.generate(&mut Rng::new(s.kingdom)).expect("the same kingdom");
+            let mut chance = Rng::new(s.chance);
+            let mut alone = kingdom.start(rules, &mut chance).expect("set up");
+            for &x in &answers[&game] {
+                alone.step(Choice::from_index(x).expect("an index"), &mut chance).expect("the same answers are legal");
+            }
+            if alone == end {
+                r.equal += 1;
+            } else if r.first_failure.is_none() {
+                r.first_failure = Some(format!("game {game}: the final states differ"));
+            }
+        }
+        r
+    }
+
+    /// One seed, one run.
+    #[derive(Clone, Debug, Default)]
+    pub struct Reproducible {
+        /// Calls of two runs with the same seed and size whose arrays hashed the same.
+        pub calls_equal: u64,
+        pub calls: u64,
+        /// Games whose rows hashed the same at every batch size.
+        pub games_equal: u64,
+        pub games: u64,
+        pub first_failure: Option<String>,
+    }
+
+    impl fmt::Display for Reproducible {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "reproducible calls={} calls_equal={} games={} games_equal={}",
+                self.calls, self.calls_equal, self.games, self.games_equal
+            )?;
+            if let Some(e) = &self.first_failure {
+                write!(f, "\nfirst_failure {e}")?;
+            }
+            Ok(())
+        }
+    }
+
+    /// Per call, the hash of every array; per game, the hash of its rows in order and its results.
+    fn run(n: usize, seed: u64, calls: u64, until_game: u64, pool: &[&str]) -> (Vec<u64>, HashMap<u64, u64>) {
+        let rule = Box::new(pool_kingdoms(pool));
+        let mut env = VecEnv::new(n, seed, Rules::default(), rule, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        env.reset(&mut a.buffers()).expect("random kingdoms set up");
+        let mut policy = PerGame::new(seed, n);
+        let mut per_call = Vec::new();
+        let mut per_game: HashMap<u64, u64> = HashMap::new();
+        let mut ended: Vec<u64> = Vec::new();
+        let mut call = 0;
+        loop {
+            let mut h = FNV;
+            a.hash(&mut h);
+            per_call.push(h);
+            for i in 0..n {
+                if a.done[i] {
+                    let g = per_game.entry(a.ended_game[i]).or_insert(FNV);
+                    for v in [a.score[2 * i], a.score[2 * i + 1]] {
+                        fnv(g, v as u16 as u64);
+                    }
+                    for v in [a.outcome[2 * i], a.outcome[2 * i + 1]] {
+                        fnv(g, v as u8 as u64);
+                    }
+                    ended.push(a.ended_game[i]);
+                }
+                let g = per_game.entry(a.game[i]).or_insert(FNV);
+                a.obs(i).iter().for_each(|&v| fnv(g, v as u16 as u64));
+                a.mask(i).iter().for_each(|&m| fnv(g, m as u64));
+                fnv(g, a.seat[i] as u64);
+                fnv(g, a.seat_a[i] as u64);
+            }
+            call += 1;
+            if call > calls && (0..until_game).all(|g| ended.contains(&g)) || call > calls + call_cap(until_game, n) {
+                break;
+            }
+            let actions: Vec<u16> = (0..n).map(|i| policy.answer(i, a.game[i], a.mask(i))).collect();
+            env.step(&actions, &mut a.buffers()).expect("answers from the masks");
+        }
+        per_game.retain(|g, _| ended.contains(g));
+        (per_call, per_game)
+    }
+
+    /// Two runs of `n` rows with the same seed write the same bytes at every call. Games
+    /// `0..games` play the same at every size in `sizes`: the same rows in the same order and the
+    /// same results, when each game's answers depend on that game alone.
+    pub fn reproducible(n: usize, calls: u64, sizes: &[usize], games: u64, seed: u64, pool: &[&str]) -> Reproducible {
+        let mut r = Reproducible::default();
+        let (one, _) = run(n, seed, calls, 0, pool);
+        let (two, _) = run(n, seed, calls, 0, pool);
+        r.calls = one.len().min(two.len()) as u64;
+        r.calls_equal = one.iter().zip(&two).filter(|(x, y)| x == y).count() as u64;
+        if r.calls_equal != r.calls || one.len() != two.len() {
+            r.first_failure = Some(format!("same seed, {n} rows: the arrays differ between two runs"));
+        }
+        let runs: Vec<(usize, HashMap<u64, u64>)> =
+            sizes.iter().map(|&k| (k, run(k, seed, 0, games, pool).1)).collect();
+        for g in 0..games {
+            r.games += 1;
+            let first = runs[0].1.get(&g);
+            if first.is_some() && runs.iter().all(|(_, h)| h.get(&g) == first) {
+                r.games_equal += 1;
+            } else if r.first_failure.is_none() {
+                let sizes: Vec<String> = runs.iter().map(|(k, h)| format!("{k}:{:?}", h.get(&g))).collect();
+                r.first_failure = Some(format!("game {g} differs across batch sizes: {}", sizes.join(" ")));
+            }
+        }
+        r
+    }
+
+    /// Seats: agent A's seat flips from each game number to the next, so over consecutive games
+    /// agent A goes first exactly every other time.
+    pub fn seats_alternate(seed: u64, games: u64) -> bool {
+        (0..games).all(|g| game_seeds(seed, g).seat_a != game_seeds(seed, g + 1).seat_a)
+    }
+
+    /// How many turns one `step` starts, for `MAX_TURN_LIMIT`.
+    #[derive(Clone, Debug, Default)]
+    pub struct TurnsPerStep {
+        pub games: u64,
+        /// Row steps, one per row per call.
+        pub steps: u64,
+        /// Row steps by the turns they started: 0, 1, 2, and more than 2.
+        pub started: [u64; 4],
+        pub widest: u16,
+        /// Rows shown in an Outpost turn and in a possessed turn.
+        pub outpost_rows: u64,
+        pub possessed_rows: u64,
+        pub limited: u64,
+    }
+
+    impl fmt::Display for TurnsPerStep {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            let s = &self.started;
+            write!(
+                f,
+                "turns_per_step games={} steps={} started_0={} started_1={} started_2={} started_more={} widest={} \
+                 outpost_rows={} possessed_rows={} limited={}",
+                self.games,
+                self.steps,
+                s[0],
+                s[1],
+                s[2],
+                s[3],
+                self.widest,
+                self.outpost_rows,
+                self.possessed_rows,
+                self.limited
+            )
+        }
+    }
+
+    /// Steps `n` games of random kingdoms of `pool` until `games` have ended, games of even
+    /// number answered uniformly and the others by the greedy agent, and counts the turns each
+    /// row's step started: the turn number after it (the final state's for a game that ended)
+    /// less the turn number before it.
+    pub fn turns_per_step(n: usize, games: u64, seed: u64, rules: Rules, pool: &[&str]) -> TurnsPerStep {
+        let mut r = TurnsPerStep::default();
+        let mut env = VecEnv::new(n, seed, rules, Box::new(pool_kingdoms(pool)), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        env.reset(&mut a.buffers()).expect("the kingdoms set up");
+        let mut pick = Rng::new(mix(seed ^ 0x7e57));
+        let mut calls = 0;
+        while r.games < games && calls < call_cap(games, n) {
+            calls += 1;
+            let before: Vec<u16> = (0..n).map(|i| env.state(i).expect("a game").turn.number).collect();
+            let actions: Vec<u16> = (0..n)
+                .map(|i| {
+                    let agent = if a.game[i] % 2 == 0 { Agent::Uniform } else { Agent::Greedy };
+                    answer(agent, a.obs(i), a.mask(i), env.state(i).expect("a game"), &mut pick)
+                })
+                .collect();
+            env.step(&actions, &mut a.buffers()).expect("answers from the masks");
+            for i in 0..n {
+                let after = match env.ended().iter().find(|e| e.row == i) {
+                    Some(e) => e.state.turn.number,
+                    None => env.state(i).expect("a game").turn.number,
+                };
+                let w = after - before[i];
+                r.steps += 1;
+                r.started[usize::from(w.min(3))] += 1;
+                r.widest = r.widest.max(w);
+                let s = env.state(i).expect("a game");
+                r.outpost_rows += u64::from(s.turn.kind == TurnKind::Outpost);
+                r.possessed_rows += u64::from(s.turn.kind == TurnKind::Possessed);
+            }
+            r.games += env.ended().len() as u64;
+            r.limited += env.ended().iter().filter(|e| e.limit).count() as u64;
+        }
+        r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check::{self, Arrays, WithCards};
+    use super::*;
+    use crate::decision::Status;
+    use crate::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+    use crate::turn::TurnKind;
+
+    const SEED: u64 = 20261216;
+
+    fn env(n: usize, seed: u64) -> (VecEnv, Arrays) {
+        let mut env =
+            VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        env.reset(&mut a.buffers()).expect("set up");
+        (env, a)
+    }
+
+    fn first_legal(a: &Arrays, i: usize) -> u16 {
+        a.mask(i).iter().position(|&m| m).expect("a legal choice") as u16
+    }
+
+    #[test]
+    fn every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results() {
+        let r = check::actor_rows(16, 400, SEED, Box::new(random_kingdoms()), Agent::Uniform);
+        println!("{r}");
+        assert_eq!(r.mismatches, 0, "{r}");
+        assert!(r.done >= 5, "the run ends games: {r}");
+    }
+
+    /// Kingdoms with Possession and Outpost, played by the greedy agent: rows of possessed turns
+    /// (the possessor's), of Outpost turns, and of decisions another player than the turn's
+    /// makes, each the deciding player's observation with exactly its legal choices marked.
+    #[test]
+    fn every_row_of_a_possessed_or_outpost_turn_is_the_deciding_player_s_observation() {
+        let rule = WithCards { pool: &KINGDOM_CARDS, cards: &["Possession", "Outpost"] };
+        let r = check::actor_rows(16, 600, SEED, Box::new(rule), Agent::Greedy);
+        println!("{r}");
+        assert_eq!(r.mismatches, 0, "{r}");
+        assert!(r.done >= 5 && r.possessed > 0 && r.outpost > 0 && r.actor_not_turn_player > r.possessed, "{r}");
+    }
+
+    #[test]
+    fn a_row_gives_back_every_reader_of_both_players_observations() {
+        let r = check::lossless(2, SEED, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(!r.failed(), "{r}");
+        assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
+    }
+
+    /// Games 2 and 3 hold Possession and the greedy agent plays them: observations of possessed
+    /// turns compare too, and the check counts those whose set-aside cards the row cannot hold.
+    #[test]
+    fn a_row_gives_back_every_reader_it_carries_in_possessed_turns() {
+        let r = check::lossless(4, SEED, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(!r.failed(), "{r}");
+        assert!(r.possessed_turn > 0, "{r}");
+    }
+
+    /// At the end of a game between a buyer and a uniform player, the uniform player often owns no
+    /// Province while every Province hides in the buyer's hand, deck and discard pile: a kind
+    /// only `unknown` counts. `Kinds::of` must still list it.
+    #[test]
+    fn the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown() {
+        use crate::encode::{Kinds, ZONES};
+        use crate::selfcheck::{choose, Agent};
+        let mut pick = Rng::new(SEED);
+        let mut only_unknown = 0;
+        for _ in 0..40 {
+            let mut chance = Rng::new(pick.next_u64());
+            let k = crate::selfcheck::random_kingdom(&mut pick);
+            let mut s = k.start(Rules::default(), &mut chance).expect("set up");
+            let kinds = Kinds::of(&s.observe(Player::P0));
+            while let Some(d) = s.decision() {
+                let agent = if d.actor == Player::P0 { Agent::Greedy } else { Agent::Uniform };
+                s.step(choose(agent, d, &s.legal(), &mut pick), &mut chance).expect("legal");
+            }
+            let view = s.observe(Player::P1);
+            assert_eq!(Kinds::of(&view), kinds);
+            only_unknown += kinds
+                .as_slice()
+                .iter()
+                .filter(|&&c| view.unknown(c) > 0 && ZONES.iter().all(|&z| view.known(z, c) == 0))
+                .count();
+        }
+        assert!(only_unknown > 0, "some game ends with a kind the viewer can only count as unknown");
+    }
+
+    #[test]
+    fn vec_env_plays_each_game_as_state_step_does() {
+        for auto_single in [true, false] {
+            let r = check::equivalence(8, 30, SEED, Rules { auto_single }, &KINGDOM_CARDS);
+            println!("{r}");
+            assert_eq!((r.games, r.equal), (30, 30), "{r}");
+        }
+    }
+
+    #[test]
+    fn one_seed_repeats_the_run_and_each_game_at_every_batch_size() {
+        let r = check::reproducible(6, 40, &[1, 4, 9], 10, SEED, &KINGDOM_CARDS);
+        println!("{r}");
+        assert_eq!(r.calls_equal, r.calls, "{r}");
+        assert!(r.calls > 40);
+        assert_eq!((r.games, r.games_equal), (10, 10), "{r}");
+    }
+
+    #[test]
+    fn a_row_holds_the_same_bytes_in_worlds_its_player_cannot_tell_apart() {
+        let r = check::two_worlds(300, 30, SEED, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(!r.failed(), "{r}");
+        assert!(r.states_differ * 2 > r.sampled + r.opening, "most pairs are different states: {r}");
+    }
+
+    /// The possessor's rows in a possessed turn, and the possessed player's rows after it, hold
+    /// the same bytes in a world dealt from that player's observation.
+    #[test]
+    fn a_row_of_a_possessed_turn_or_after_one_holds_the_same_bytes_in_worlds_its_player_cannot_tell_apart() {
+        let r = check::possessed_worlds(200, SEED, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(!r.failed(), "{r}");
+        assert_eq!((r.possessor, r.possessed_later), (100, 100), "{r}");
+        assert!(r.worlds.states_differ * 2 > r.possessor + r.possessed_later, "most pairs are different states: {r}");
+        assert_eq!(check::possessed_worlds(10, SEED, &BASE_SET).possessor, 0, "no Possession in the base set");
+    }
+
+    #[test]
+    fn an_illegal_action_names_its_row_and_game_and_moves_nothing() {
+        let (mut e, mut a) = env(4, SEED);
+        let before: Vec<State> = (0..4).map(|i| *e.state(i).expect("reset")).collect();
+        let mut actions: Vec<u16> = (0..4).map(|i| first_legal(&a, i)).collect();
+        let bad = a.mask(2).iter().position(|&m| !m).expect("an action not offered") as u16;
+        actions[2] = bad;
+        let game = a.game[2];
+        let mut arrays_before = 0;
+        a.hash(&mut arrays_before);
+        assert_eq!(e.step(&actions, &mut a.buffers()), Err(BatchError::Illegal { row: 2, game, action: bad }));
+        assert!((0..4).all(|i| *e.state(i).expect("reset") == before[i]), "no game moved");
+        let mut arrays_after = 0;
+        a.hash(&mut arrays_after);
+        assert_eq!(arrays_before, arrays_after, "no array was written");
+        actions[2] = Choice::SPACE as u16;
+        assert!(matches!(e.step(&actions, &mut a.buffers()), Err(BatchError::Illegal { row: 2, .. })));
+        actions[2] = first_legal(&a, 2);
+        e.step(&actions, &mut a.buffers()).expect("the legal answers step");
+        let (mut fresh, mut b) = env(4, SEED);
+        fresh.step(&actions, &mut b.buffers()).expect("legal");
+        let (mut h1, mut h2) = (0, 0);
+        a.hash(&mut h1);
+        b.hash(&mut h2);
+        assert_eq!(h1, h2, "the refused calls left no trace");
+    }
+
+    #[test]
+    fn wrong_lengths_are_refused_before_anything_moves() {
+        let mut e =
+            VecEnv::new(3, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(3);
+        assert_eq!(e.step(&[0, 0, 0], &mut a.buffers()), Err(BatchError::NotReset));
+        let mut short = Arrays::new(2);
+        assert!(matches!(e.reset(&mut short.buffers()), Err(BatchError::Shape { what: "obs", .. })));
+        e.reset(&mut a.buffers()).expect("set up");
+        let before: Vec<State> = (0..3).map(|i| *e.state(i).expect("reset")).collect();
+        assert_eq!(
+            e.step(&[first_legal(&a, 0)], &mut a.buffers()),
+            Err(BatchError::Shape { what: "actions", expected: 3, got: 1 })
+        );
+        let actions: Vec<u16> = (0..3).map(|i| first_legal(&a, i)).collect();
+        let mut b = Arrays::new(3);
+        b.score.pop();
+        assert_eq!(e.step(&actions, &mut b.buffers()), Err(BatchError::Shape { what: "score", expected: 6, got: 5 }));
+        assert!((0..3).all(|i| *e.state(i).expect("reset") == before[i]));
+        assert!(matches!(
+            VecEnv::new(0, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT),
+            Err(BatchError::Shape { .. })
+        ));
+    }
+
+    #[test]
+    fn a_setup_error_names_the_game() {
+        let mut e = VecEnv::new(2, SEED, Rules::default(), Box::new(crate::setup::RatedKingdom), DEFAULT_TURN_LIMIT)
+            .expect("n > 0");
+        let mut a = Arrays::new(2);
+        assert_eq!(
+            e.reset(&mut a.buffers()),
+            Err(BatchError::Setup { game: 0, error: crate::setup::SetupError::RuleUnknown })
+        );
+    }
+
+    #[test]
+    fn each_game_has_its_own_seeds_and_seats_alternate() {
+        let seeds: std::collections::HashSet<u64> =
+            (0..10_000).flat_map(|g| [game_seeds(SEED, g).kingdom, game_seeds(SEED, g).chance]).collect();
+        assert_eq!(seeds.len(), 20_000, "no two games share a kingdom or chance seed");
+        assert!(check::seats_alternate(SEED, 1000));
+        assert!(check::seats_alternate(0, 1000));
+        assert_ne!(game_seeds(1, 0).seat_a, game_seeds(2, 0).seat_a, "the first seat follows the seed");
+        let (e, a) = env(16, SEED);
+        assert!((0..16).all(|i| a.seat_a[i] == game_seeds(SEED, a.game[i]).seat_a.index() as u8));
+        let distinct: std::collections::HashSet<&[i16]> = (0..16).map(|i| a.obs(i)).collect();
+        assert!(distinct.len() > 8, "games of one batch differ: {} distinct first rows", distinct.len());
+        assert_eq!((0..16).map(|i| a.game[i]).collect::<Vec<_>>(), (0..16).collect::<Vec<_>>());
+        assert_eq!(e.rows(), 16);
+    }
+
+    /// Stop where it is offered, else the first legal entry: plays nothing and buys nothing, so a
+    /// game never ends by its own rules.
+    fn never_buy(a: &Arrays, i: usize) -> u16 {
+        if a.mask(i)[Choice::STOP as usize] {
+            Choice::STOP
+        } else {
+            first_legal(a, i)
+        }
+    }
+
+    fn turn(a: &Arrays, i: usize) -> u16 {
+        encode::Decoded::new(a.obs(i)).turn_number()
+    }
+
+    #[test]
+    fn a_game_past_the_turn_limit_ends_there_with_the_mark_and_no_result() {
+        let limit = 20;
+        let n = 3;
+        let mut e = VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), limit).expect("n > 0");
+        let mut a = Arrays::new(n);
+        e.reset(&mut a.buffers()).expect("set up");
+        let mut last_turn = vec![0u16; n];
+        let mut limited = 0;
+        for _ in 0..2000 {
+            let actions: Vec<u16> = (0..n).map(|i| never_buy(&a, i)).collect();
+            let shown: Vec<(u64, u16)> = (0..n).map(|i| (a.game[i], turn(&a, i))).collect();
+            e.step(&actions, &mut a.buffers()).expect("legal");
+            for i in 0..n {
+                assert!(turn(&a, i) <= limit || a.done[i], "no row shows a turn past the limit");
+                last_turn[i] = last_turn[i].max(shown[i].1);
+                if !a.done[i] {
+                    assert!(!a.ended_limit[i], "ended_limit only on done rows");
+                    continue;
+                }
+                limited += 1;
+                assert!(a.ended_limit[i], "a game of a policy that never buys ends only by the limit");
+                assert_eq!(a.ended_game[i], shown[i].0);
+                assert_eq!(last_turn[i], limit, "the game was shown at the limit's turn and not after it");
+                assert_eq!((&a.score[2 * i..2 * i + 2], &a.outcome[2 * i..2 * i + 2]), (&[0i16, 0][..], &[0i8, 0][..]));
+                let ended = e.ended().iter().find(|x| x.row == i).expect("an Ended");
+                assert!(ended.limit && ended.state.status().over().is_none());
+                let past = ended.state.observe(Player::P0).turn_number();
+                assert!(past > limit && past <= limit + 2, "it ended at the first decision past the limit: {past}");
+                assert_eq!(turn(&a, i), 1, "the row shows the next game's first decision");
+                last_turn[i] = 0;
+            }
+        }
+        println!("limited games {limited}");
+        assert!(limited >= 3 * n, "{limited}");
+    }
+
+    #[test]
+    fn the_turn_limit_is_checked_at_construction() {
+        let new = |limit| VecEnv::new(1, SEED, Rules::default(), Box::new(random_kingdoms()), limit).map(|_| ());
+        assert_eq!(new(0), Err(BatchError::TurnLimit { got: 0 }));
+        assert_eq!(new(MAX_TURN_LIMIT + 1), Err(BatchError::TurnLimit { got: MAX_TURN_LIMIT + 1 }));
+        assert_eq!(new(1), Ok(()));
+        assert_eq!(new(MAX_TURN_LIMIT), Ok(()));
+        assert_eq!(MAX_TURN_LIMIT as usize + 2, i16::MAX as usize);
+    }
+
+    /// The largest limit: a game that never ends by its own rules is stopped before its turn
+    /// number leaves the encoding, and every row on the way is written.
+    #[test]
+    fn a_game_at_the_largest_limit_ends_before_the_encoding_overflows() {
+        let mut e = VecEnv::new(1, SEED, Rules::default(), Box::new(random_kingdoms()), MAX_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(1);
+        e.reset(&mut a.buffers()).expect("set up");
+        let mut calls = 0u32;
+        while !a.done[0] {
+            e.step(&[never_buy(&a, 0)], &mut a.buffers()).expect("no error on the way to the limit");
+            calls += 1;
+        }
+        println!("calls to the largest limit: {calls}");
+        assert!(a.ended_limit[0]);
+        let past = e.ended()[0].state.observe(Player::P0).turn_number();
+        assert!(past > MAX_TURN_LIMIT && past <= encode::MAX_TURN, "{past}");
+    }
+
+    struct FailsAfter {
+        calls: std::sync::atomic::AtomicU32,
+        after: u32,
+    }
+
+    impl KingdomRule for FailsAfter {
+        fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            if self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= self.after {
+                return Err(SetupError::RuleUnknown);
+            }
+            random_kingdoms().generate(rng)
+        }
+    }
+
+    /// A step that fails once games have moved leaves no game behind: the next step refuses
+    /// before reading any stale offer, and `reset` starts over.
+    #[test]
+    fn a_step_that_fails_after_games_moved_leaves_no_game_until_reset() {
+        let n = 2;
+        let rule = FailsAfter { calls: 0.into(), after: n as u32 };
+        let mut e = VecEnv::new(n, SEED, Rules::default(), Box::new(rule), 4).expect("n > 0");
+        assert!(e.state(0).is_none() && e.kinds(0).is_none(), "no game before reset");
+        let mut a = Arrays::new(n);
+        e.reset(&mut a.buffers()).expect("the first n games set up");
+        let err = loop {
+            let actions: Vec<u16> = (0..n).map(|i| never_buy(&a, i)).collect();
+            if let Err(err) = e.step(&actions, &mut a.buffers()) {
+                break err;
+            }
+        };
+        assert!(matches!(err, BatchError::Setup { game: 2, .. }), "{err:?}");
+        assert!(e.state(0).is_none() && e.state(1).is_none());
+        assert_eq!(e.step(&[0, 0], &mut a.buffers()), Err(BatchError::NotReset));
+        assert!(matches!(e.reset(&mut a.buffers()), Err(BatchError::Setup { .. })), "the rule still fails");
+        let mut fine = VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), 4).expect("n > 0");
+        fine.reset(&mut a.buffers()).expect("set up");
+        fine.step(&[never_buy(&a, 0), never_buy(&a, 1)], &mut a.buffers()).expect("legal");
+    }
+
+    /// `MAX_TURN_LIMIT` assumes a step runs two turns at most (rule A1), and one with `auto_single`
+    /// off. Uniform play over random kingdoms of the 29 cards: no row's turn number rises by more
+    /// than that between calls. A step that runs two turns needs a turn that returns no decision,
+    /// which random play almost never gives, so this run may not reach two; the hand-built test
+    /// above does, and the bound rests on rule A1 (`docs/rules/turn-structure.md`).
+    #[test]
+    fn a_step_runs_at_most_two_turns_with_auto_single_on_and_off() {
+        for (auto_single, most) in [(true, 2), (false, 1)] {
+            let n = 16;
+            let mut e = VecEnv::new(n, SEED, Rules { auto_single }, Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT)
+                .expect("n > 0");
+            let mut a = Arrays::new(n);
+            e.reset(&mut a.buffers()).expect("set up");
+            let mut rng = Rng::new(SEED);
+            let mut widest = 0;
+            for _ in 0..600 {
+                let before: Vec<u16> = (0..n).map(|i| turn(&a, i)).collect();
+                let actions: Vec<u16> = (0..n).map(|i| check::uniform(a.mask(i), &mut rng)).collect();
+                e.step(&actions, &mut a.buffers()).expect("legal");
+                for i in (0..n).filter(|&i| !a.done[i]) {
+                    widest = widest.max(turn(&a, i) - before[i]);
+                }
+            }
+            println!("auto_single={auto_single} widest step={widest} turns");
+            assert!((1..=most).contains(&widest), "auto_single={auto_single}: {widest}");
+        }
+    }
+
+    /// The longest runs of turns one `State::step` can pass, built by hand with every choice but
+    /// one forced (no Copper or Curse left to buy, nothing in the other player's cards). First:
+    /// the step that plays Outpost in P0's turn 1 runs P0's Outpost turn, three Estates that
+    /// return nothing, and stops at the first decision of P1's possessed turn (A1). Second: the
+    /// step that plays Outpost again in that Outpost turn passes the Outpost turn it reserves,
+    /// which lapses as P0's third turn in a row, runs P1's possessed turn, which returns nothing,
+    /// and stops at the first decision of P1's own turn. Each starts two turns and no more, so a
+    /// row's turn number rises by two at most between calls, extra and lapsed turns included.
+    #[test]
+    fn a_step_through_an_outpost_turn_a_lapsed_turn_and_a_possessed_turn_starts_two_turns() {
+        use crate::selfcheck::kit::{id, Game, Loc, P0, P1};
+        let forced = || {
+            let mut g = Game::with(&["Possession", "Outpost", "Village"], Rules::default(), 17);
+            g.drain(id::COPPER, 46);
+            g.drain(id::CURSE, 10);
+            g.arrange(P1, &[], &[], &[], &[]);
+            g
+        };
+        let mut g = forced();
+        let top = [id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &[id::VILLAGE, id::POSSESSION, id::OUTPOST], &top, &[], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.play(id::POSSESSION);
+        g.play(id::OUTPOST);
+        assert_eq!(
+            g.turn(),
+            (P1, TurnKind::Possessed, 3),
+            "turn 2, P0's Outpost turn of three Estates, returned nothing"
+        );
+        assert_eq!((g.actor(), g.legal()), (Some(P0), vec![Choice::Stop]), "A1: the possessor gets the first decision");
+        assert_eq!(g.max.extra_turns, [1, 1]);
+
+        let mut g = forced();
+        let top = [id::ESTATE, id::OUTPOST, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &[id::VILLAGE, id::POSSESSION, id::OUTPOST], &top, &[], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.play(id::POSSESSION);
+        g.play(id::OUTPOST);
+        assert_eq!((g.turn(), g.size(Loc::Hand(P0))), ((P0, TurnKind::Outpost, 2), 3));
+        let before = (g.max.extra_turns, g.max.extra_turns_not_taken);
+        assert_eq!(before, ([1, 0], [0, 0]));
+        g.play(id::OUTPOST);
+        assert_eq!(g.turn(), (P1, TurnKind::Normal, 4), "turns 3 and 4 started, the lapsed turn between took none");
+        assert_eq!((g.actor(), g.legal()), (Some(P1), vec![Choice::Stop]), "A1: turn 3 returned nothing");
+        assert_eq!(
+            (g.max.extra_turns, g.max.extra_turns_not_taken),
+            ([1, 1], [1, 0]),
+            "a possessed turn ran, an Outpost turn lapsed"
+        );
+        assert!(g.s.turn.number <= 2 + 2 && MAX_TURN_LIMIT + 2 == encode::MAX_TURN);
+    }
+
+    /// The row's policy for the largest limit with extra turns: plays an Action whenever it can,
+    /// Possession and Outpost first; plays every Treasure; buys up to two Potions, four Possessions,
+    /// four Outposts and eight Silvers in the whole game and nothing else, so no pile runs out, no
+    /// Province is bought, and the game never ends by its rules; answers anything else with its
+    /// first legal choice.
+    struct ExtraTurnPolicy {
+        bought: std::collections::HashMap<CardId, u8>,
+    }
+
+    impl ExtraTurnPolicy {
+        fn answer(&mut self, row: &[i16]) -> u16 {
+            use crate::decision::Asker;
+            use crate::turn::Phase;
+            let d = encode::Decoded::new(row);
+            let legal = d.legal().expect("the row's player decides");
+            let card = |name: &str| Choice::Card(CardId::by_name(name).expect("a card"));
+            let asker = d.decision().expect("a decision").kind;
+            let pick = match (asker.asker, asker.step) {
+                (Asker::Turn(Phase::Action), 0) => ["Possession", "Outpost"]
+                    .iter()
+                    .map(|n| card(n))
+                    .chain(legal.iter().copied().filter(|c| matches!(c, Choice::Card(_))))
+                    .find(|c| legal.contains(c)),
+                (Asker::Turn(Phase::Treasure), 0) => Some(Choice::Mode(0)).filter(|c| legal.contains(c)),
+                (Asker::Turn(Phase::Buy), 0) => {
+                    let caps = [("Possession", 4), ("Outpost", 4), ("Potion", 2), ("Silver", 8)];
+                    let c = caps.iter().find(|&&(n, cap)| {
+                        let id = CardId::by_name(n).expect("a card");
+                        legal.contains(&card(n)) && self.bought.get(&id).copied().unwrap_or(0) < cap
+                    });
+                    c.map(|&(n, _)| {
+                        *self.bought.entry(CardId::by_name(n).expect("a card")).or_default() += 1;
+                        card(n)
+                    })
+                    .or(Some(Choice::Stop))
+                }
+                _ => None,
+            };
+            pick.unwrap_or(legal[0]).index()
+        }
+    }
+
+    /// The largest limit with extra turns in the game: a game of Possession and Outpost that
+    /// never ends by its rules runs to `MAX_TURN_LIMIT` with Outpost and possessed turns all the
+    /// way, no step starts more than two turns, every row on the way is written, and the game ends
+    /// at the limit before its turn number leaves the encoding.
+    #[test]
+    fn a_game_with_extra_turns_at_the_largest_limit_ends_before_the_encoding_overflows() {
+        let names = [
+            "Possession",
+            "Outpost",
+            "Village",
+            "Smithy",
+            "Moat",
+            "Merchant",
+            "Market",
+            "Festival",
+            "Laboratory",
+            "Library",
+        ];
+        let kingdom = Kingdom::from_names(&names, &[]).expect("cards setup accepts");
+        let mut e =
+            VecEnv::new(1, SEED, Rules::default(), Box::new(FixedKingdom(kingdom)), MAX_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(1);
+        e.reset(&mut a.buffers()).expect("set up");
+        let mut policy = ExtraTurnPolicy { bought: Default::default() };
+        let (mut calls, mut widest, mut kinds) = (0u32, 0u16, [0u64; 3]);
+        while !a.done[0] {
+            let before = e.state(0).expect("a game").turn.number;
+            let action = policy.answer(a.obs(0));
+            e.step(&[action], &mut a.buffers()).expect("no error on the way to the limit");
+            calls += 1;
+            let after =
+                e.ended().first().map_or_else(|| e.state(0).expect("a game").turn.number, |x| x.state.turn.number);
+            widest = widest.max(after - before);
+            if !a.done[0] {
+                kinds[e.state(0).expect("a game").turn.kind as usize] += 1;
+            }
+        }
+        println!(
+            "calls to the largest limit with extra turns: {calls} widest step {widest} rows by turn kind {kinds:?}"
+        );
+        assert!(a.ended_limit[0]);
+        let past = e.ended()[0].state.turn.number;
+        assert!(past > MAX_TURN_LIMIT && past <= encode::MAX_TURN, "{past}");
+        assert!(widest <= 2, "{widest}");
+        assert!(kinds[TurnKind::Outpost as usize] > 1000 && kinds[TurnKind::Possessed as usize] > 1000, "{kinds:?}");
+    }
+
+    /// A `reset` that cannot set up a game starts none: the games that ran before it stay, and the
+    /// next step works.
+    #[test]
+    fn a_reset_that_fails_to_set_up_a_game_leaves_the_running_games_alone() {
+        let n = 2;
+        let rule = FailsAfter { calls: 0.into(), after: n as u32 };
+        let mut e = VecEnv::new(n, SEED, Rules::default(), Box::new(rule), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = Arrays::new(n);
+        e.reset(&mut a.buffers()).expect("the first n games set up");
+        let (rows_before, states_before) =
+            (a.obs.clone(), (0..n).map(|i| *e.state(i).expect("a game")).collect::<Vec<_>>());
+        assert!(matches!(e.reset(&mut a.buffers()), Err(BatchError::Setup { game: 0, .. })));
+        assert_eq!(a.obs, rows_before, "the arrays were not touched");
+        assert!((0..n).all(|i| e.state(i) == Some(&states_before[i])), "the games stayed");
+        e.step(&[first_legal(&a, 0), first_legal(&a, 1)], &mut a.buffers()).expect("the old games still step");
+    }
+
+    /// The rulebook's rule (Dominion2nd p.6, Dominion-Alchemy-Rules p.6), read from points and
+    /// each player's normal turns: most points wins; on equal points the player with fewer turns
+    /// wins, extra turns (Outpost, possessed) not counted; equal turns share.
+    fn rulebook(r: &GameResult, normal: [u16; 2]) -> [i8; 2] {
+        match (r.vp[0].cmp(&r.vp[1]), normal[0].cmp(&normal[1])) {
+            (core::cmp::Ordering::Greater, _) => [1, -1],
+            (core::cmp::Ordering::Less, _) => [-1, 1],
+            (_, core::cmp::Ordering::Less) => [1, -1],
+            (_, core::cmp::Ordering::Greater) => [-1, 1],
+            _ => [0, 0],
+        }
+    }
+
+    /// Over the 29 kingdom cards, and in kingdoms with Outpost and Possession played by the greedy
+    /// agent, where the final turn number counts extra turns and the normal turns do not.
+    #[test]
+    fn the_outcome_is_the_rulebook_s_including_ties_broken_by_turns() {
+        let mut seen = [0u32; 4];
+        let mut pick = Rng::new(SEED);
+        let mut g = 0;
+        let with = WithCards { pool: &KINGDOM_CARDS, cards: &["Possession", "Outpost"] };
+        while seen[1] == 0 || seen[2] == 0 || seen[3] == 0 {
+            g += 1;
+            assert!(g < 20_000, "no game with equal points in 20,000: {seen:?}");
+            let mut chance = Rng::new(pick.next_u64());
+            let greedy = g % 2 == 0;
+            let k = if greedy {
+                with.generate(&mut pick).expect("set up")
+            } else {
+                crate::selfcheck::random_kingdom(&mut pick)
+            };
+            let mut s = k.start(Rules::default(), &mut chance).expect("set up");
+            let mut extra = false;
+            while let Status::Decide(d) = s.status() {
+                extra |= s.turn.kind != TurnKind::Normal;
+                let legal = s.legal();
+                let agent = if greedy { Agent::Greedy } else { Agent::Uniform };
+                s.step(crate::selfcheck::choose(agent, d, &legal, &mut pick), &mut chance).expect("legal");
+            }
+            let r = s.status().over().expect("over");
+            let normal = [0, 1].map(|p| s.tokens[p].normal_turns);
+            assert_eq!(outcome(&r), rulebook(&r, normal), "game {g}: {r:?} normal turns {normal:?}");
+            seen[0] += 1;
+            seen[3] += u32::from(extra);
+            if r.vp[0] == r.vp[1] {
+                seen[if normal[0] != normal[1] { 1 } else { 2 }] += 1;
+            }
+        }
+        println!(
+            "outcomes checked: games={} equal points, fewer normal turns={} equal turns={} games with extra turns={}",
+            seen[0], seen[1], seen[2], seen[3]
+        );
     }
 }
