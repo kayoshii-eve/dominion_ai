@@ -763,10 +763,10 @@ fn env(name: &str) -> Option<u64> {
 
 /// Plays `games` games per agent (`NATURAL_GAMES` replaces it in the full run) from `SEED` or
 /// `NATURAL_SEED`, prints every count, and fails on any difference from the documents or on a
-/// kind of boundary the games never reached. The small run requires only the kinds that each of
-/// six seeds (`SEED`, 1 to 5) reached at least ten times at its size, so that a change in the
-/// games alone does not fail it; the others rest on a few cases there, and only the full run
-/// requires them.
+/// kind of boundary the games never reached. The small run requires only the kinds whose count
+/// was never below 9 over sixteen seeds (`SEED`, 1 to 15) at its size, so that a change in the
+/// games alone does not fail it; the others fell to 0, 1 or 2 there, and only the full run
+/// requires them. `NATURAL_BIAS` (nonzero) makes the full run's games the biased ones of `play`.
 fn verify(name: &str, games: u64, full: bool) {
     let base = env("NATURAL_SEED").unwrap_or(SEED);
     let games = if full { env("NATURAL_GAMES").unwrap_or(games) } else { games };
@@ -791,6 +791,8 @@ fn verify(name: &str, games: u64, full: bool) {
         ("owed_draws", all.owed_draws, true),
         ("owed_after_another_turn", all.owed_after_another_turn, true),
         ("short_hands", all.short_hands, false),
+        ("changed_before_start", all.changed_before_start, true),
+        ("set_aside_returns", all.set_aside_returns, false),
     ];
     for (what, n, small) in reached {
         assert!(n > 0 || !(full || small), "{name}: no {what} in these games, so the check says nothing about them");
