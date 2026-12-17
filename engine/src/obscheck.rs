@@ -960,15 +960,19 @@ enum Apart {
 
 /// The verdict on worlds `a` and `b` after a step the viewer reads apart (`visible`, or the
 /// step's reads). With the observations equal and more than forgotten cards between the reads,
-/// it fails: the viewer can tell and the observations agree; or, when the two states are equal,
-/// the checker's reading is at fault, because nothing later can tell equal states apart.
+/// it fails: the viewer can tell and the observations agree. When the two states are equal, the
+/// message says only what was seen, because either side can be at fault: the reading may read
+/// something no state keeps, or the engine may have shown something during the step, or failed
+/// to record what it showed, that the equal states no longer carry.
 fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
     if a.observe(viewer) != b.observe(viewer) {
         Ok(Apart::Observed)
     } else if visible(a, viewer) == visible(b, viewer) && forgotten(read_a) == forgotten(read_b) {
         Ok(Apart::Forgotten)
     } else if a == b {
-        Err("the reading differs on equal states, a defect of the checker (nothing later can tell equal states apart)")
+        Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
+             engine showed something or failed to record something during the step: read the pair before deciding \
+             what to fix)")
     } else {
         Err("the viewer can tell, the observations agree")
     }
