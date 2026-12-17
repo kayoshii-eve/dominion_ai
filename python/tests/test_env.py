@@ -89,6 +89,8 @@ def test_a_done_row_carries_the_ended_game_and_shows_the_next(scenario):
 
 
 def test_new_games_come_from_the_seed_stream_in_row_order():
+    """Game numbers of done rows in random kingdoms, which do not depend on the kind of a turn;
+    the done rows of possessed and Outpost turns are in test_a_done_row_carries_the_ended_game_and_shows_the_next[possession]."""
     env = dm.VecEnv(8, SEED)
     batch = env.reset()
     assert batch.game.tolist() == list(range(8))
@@ -103,6 +105,8 @@ def test_new_games_come_from_the_seed_stream_in_row_order():
 
 
 def test_agent_a_takes_alternate_seats_from_the_seed():
+    """The seat of agent A comes from the seed and the game number alone, so no turn of any kind
+    enters; the first rows are all this reads."""
     seats = [dm.game_seeds(SEED, g)[2] for g in range(1000)]
     assert all(a != b for a, b in zip(seats, seats[1:]))
     assert {dm.game_seeds(s, 0)[2] for s in range(20)} == {0, 1}

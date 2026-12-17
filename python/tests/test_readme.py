@@ -27,12 +27,16 @@ def test_the_readme_has_its_three_examples():
 
 
 def test_the_two_agent_example_runs():
+    """Random kingdoms: runs the example as written, which reaches no possessed turn; its routing
+    in possessed and Outpost turns is test_possession.py::test_act_split_and_join_...."""
     space = run("dm.act(batch, a, b)")
     assert space["batch"].obs.shape == (64, dm.OBS_LEN)
     assert dm.layout is layout and dm.policies.BigMoney is not None
 
 
 def test_the_transition_example_links_each_player_to_its_own_next_row():
+    """Random kingdoms played uniformly: no possessed turn and almost no Outpost turn. The same
+    claims in a Possession kingdom are the two tests below that run it there."""
     space = run("transitions = []")
     transitions = space["transitions"]
     final = [t for t in transitions if t[3] is None]
@@ -49,7 +53,10 @@ def test_the_transition_example_links_each_player_to_its_own_next_row():
 def test_the_transition_example_makes_no_final_transition_for_a_game_cut_off_by_the_turn_limit():
     """With a limit of 15 turns no game of random play ends by its rules, so no game has a
     result: the example must not turn the cut-off games into transitions that end with reward 0
-    and no next observation, which reads as a tie."""
+    and no next observation, which reads as a tie.
+    With 15 turns of uniform play in random kingdoms, no possessed turn is reached, and no Outpost
+    turn but by chance: a game cut off inside a possessed turn is not covered by this test.
+    """
     (code,) = [c for c in examples() if "transitions = []" in c]
     assert "dm.VecEnv(n=8, seed=4)" in code
     limited = code.replace("dm.VecEnv(n=8, seed=4)", "dm.VecEnv(n=8, seed=4, turn_limit=15)")
@@ -63,6 +70,8 @@ def test_the_transition_example_makes_no_final_transition_for_a_game_cut_off_by_
 
 
 def test_the_memory_example_keys_by_game_number():
+    """Random kingdoms: the game numbers a policy keys its memory by do not depend on the kind of
+    a turn; no possessed turn is reached."""
     space = run("class Remembers")
     a, b, batch = space["a"], space["b"], space["batch"]
     assert set(a.seen) | set(b.seen) <= set(range(int(batch.game.max()) + 1))

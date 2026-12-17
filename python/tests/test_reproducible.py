@@ -28,6 +28,8 @@ def call_hashes(n: int, seed: int, calls: int) -> list[str]:
 
 
 def test_the_same_seed_writes_the_same_bytes_at_every_call():
+    """Random kingdoms played uniformly: almost no Outpost turn and no possessed turn is reached;
+    the same promise in possessed and Outpost turns is the next test."""
     one, two = call_hashes(16, SEED, 400), call_hashes(16, SEED, 400)
     assert one == two
     assert len(set(one)) == len(one)
@@ -87,6 +89,8 @@ def per_game(n: int, seed: int, games: int, kingdom=None, prefer=None, reaches: 
 
 
 def test_each_game_plays_the_same_at_every_batch_size():
+    """Random kingdoms: almost no Outpost turn and no possessed turn is reached; the same promise
+    in possessed and Outpost turns is the last test of this file."""
     runs = [per_game(n, SEED, 12) for n in (1, 5, 16)]
     assert None not in runs[0].values(), "every game awaited ended"
     assert runs[0] == runs[1] == runs[2]

@@ -17,6 +17,8 @@ def never_buy(obs, mask):
 
 
 def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
+    """Games in which nobody buys, so no Outpost or Possession is ever in a deck: no extra turn is
+    reached; the limit with extra turns is test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted."""
     limit, n = 20, 4
     env = dm.VecEnv(n, 1, turn_limit=limit)
     batch = env.reset()
@@ -67,6 +69,8 @@ def test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted
 
 
 def test_play_ends_games_that_nobody_buys_in_and_counts_them():
+    """Games in which nobody buys: no extra turn is reached (the tally of games with extra turns is in
+    test_possession.py)."""
     tally = dm.play(dm.VecEnv(2, 1, turn_limit=30), never_buy, never_buy, 5)
     assert (tally.games, tally.limited, tally.ties, tally.wins) == (5, 5, 0, [0, 0])
     assert "ended at the turn limit" in tally.table()
@@ -75,6 +79,7 @@ def test_play_ends_games_that_nobody_buys_in_and_counts_them():
 
 
 def test_no_game_of_big_money_against_uniform_reaches_the_default_limit():
+    """Random kingdoms, Big Money against Uniform: no possessed turn and Outpost turns only by chance."""
     tally = dm.play(dm.VecEnv(64, 1), BigMoney(1), Uniform(2), 300)
     assert tally.limited == 0, tally.table()
 

@@ -66,7 +66,10 @@ def cells(table: str, label: str) -> list[str]:
 
 def test_the_table_divides_by_the_scored_games_only():
     """Reviewer's case: at turn limit 40 nearly every game is cut off. Win rate and mean points
-    are over the games that were scored, which the test counts from the arrays by itself."""
+    are over the games that were scored, which the test counts from the arrays by itself.
+    Random kingdoms, Big Money against Uniform: no possessed turn is reached, and Outpost turns
+    only by chance. The tally of games with them is in test_possession.py.
+    """
     env = dm.VecEnv(256, 1, turn_limit=40)
     a, b = BigMoney(2), Uniform(3)
     batch = env.reset()
