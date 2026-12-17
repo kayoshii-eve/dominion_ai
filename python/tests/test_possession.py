@@ -91,9 +91,12 @@ def test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes(s
     knows (``sample_game``) and the true state (``debug_true_game``), each observed by the
     player the row is for. A leak of the possessed player's cards into the possessor's row, or
     the turn player's view in a row of its other turn, differs from both. A seed gives the same
-    games on every run, so each floor is about 60 percent of the count this seed reaches (printed
-    with ``-s``): the loop cannot stop reaching such rows unnoticed. The second scenario has the
-    possessor buy and play attacks, so that it answers one for itself inside a possessed turn."""
+    games on every run, so each floor is a share of the count this seed reaches (printed with
+    ``-s``): in the possession scenario 800 of 1,297 Outpost rows and 250 of 417 rows for the
+    possessed player (62 and 60 percent); in the attacks scenario 800 of 1,828 and 250 of 539 (44
+    and 46 percent), and 30 of 49 rows where the possessor answers for itself (61 percent). The
+    loop cannot stop reaching such rows unnoticed. The second scenario has the possessor buy and
+    play attacks, so that it answers one for itself inside a possessed turn."""
     kingdom, policy = SCENARIOS[scenario]
     n, calls = SIZES[scenario]
     env = dm.VecEnv(n, 21, kingdom=kingdom)

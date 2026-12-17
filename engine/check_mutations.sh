@@ -2,9 +2,11 @@
 # Applies one card-author mistake at a time to a copy of the crate and requires the build to
 # reject it with the expected error, then runs the crate's unit tests. Prints the number of
 # mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. Exit status: the number of mutations that compiled,
-# plus one if the unit tests failed. With --no-unit-tests, a caller that has just run the unit
-# tests itself (ci/checks/30-engine.sh) skips the second run.
+# repository's data/, which build.rs reads. The copies are checked by as many workers as the
+# machine has cores (MUTATION_JOBS overrides), each with its own target directory; the results
+# print in the order below. Exit status: the number of mutations that compiled, plus one if the
+# unit tests failed. With --no-unit-tests, a caller that has run the unit tests itself
+# (ci/checks/30-engine.sh) skips the second run.
 set -euo pipefail
 unit_tests=yes
 if [[ "${1:-}" == --no-unit-tests ]]; then
@@ -17,31 +19,34 @@ work="$crate/target/mutation-copies"
 rm -rf "$work"
 mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
-export CARGO_TARGET_DIR="$crate/target/mutations"
+targets="$crate/target/mutations"
 failures=0
-mutations=0
+names=()
+patterns=()
 
 expect() {
   local name=$1 pattern=$2 edit=$3
   local dir="$work/$name"
-  mutations=$((mutations + 1))
+  names+=("$name")
+  patterns+=("$pattern")
   mkdir -p "$dir/engine"
   cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
   ln -s "$data" "$dir/data"
   (cd "$dir/engine" && eval "$edit")
   if diff -rq src "$dir/engine/src" >/dev/null; then
-    echo "FAIL $name: the edit changed nothing"
-    failures=$((failures + 1))
-    return
+    echo "FAIL $name: the edit changed nothing" >"$dir.result"
   fi
-  local out
+}
+
+check() {
+  local name=${names[$1]} pattern=${patterns[$1]}
+  local dir="$work/$name" out
+  [[ -e "$dir.result" ]] && return
   out=$(cd "$dir/engine" && cargo check --quiet --locked --all-targets 2>&1 || true)
   if grep -qF -- "$pattern" <<<"$out"; then
-    echo "ok   $name: rejected with $pattern"
+    echo "ok   $name: rejected with $pattern" >"$dir.result"
   else
-    echo "FAIL $name: expected $pattern"
-    head -20 <<<"$out"
-    failures=$((failures + 1))
+    { echo "FAIL $name: expected $pattern"; head -20 <<<"$out"; } >"$dir.result"
   fi
 }
 
@@ -138,7 +143,26 @@ expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
 expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
   "edit src/frame.rs 's/\n        \| Step::LookDiscard \{ player: _ \}//'"
 
-echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason"
+workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
+for ((w = 0; w < workers; w++)); do
+  (
+    export CARGO_TARGET_DIR="$targets/$w"
+    for ((i = w; i < ${#names[@]}; i += workers)); do
+      check "$i"
+    done
+  ) &
+done
+wait
+mutations=${#names[@]}
+for name in "${names[@]}"; do
+  if [[ -e "$work/$name.result" ]]; then
+    cat "$work/$name.result"
+  else
+    echo "FAIL $name: no result"
+  fi
+  grep -q '^ok ' "$work/$name.result" 2>/dev/null || failures=$((failures + 1))
+done
+echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason ($workers workers)"
 
 # Two effects written in one hook in an order the engine would run differently cannot be
 # written: steps run in the order the hook wrote them, by construction. The unit test

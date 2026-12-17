@@ -12,6 +12,11 @@ path = "src/lib.rs"
 [build-dependencies]
 toml = "1"
 
+# The tests are optimised: unoptimised, the long ones made the test run several times longer
+# than building it optimised. Debug assertions and overflow checks stay on, as in `dev`.
+[profile.test]
+opt-level = 1
+
 # Standalone: not a member of any other workspace in the repository.
 [workspace]
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ci-part: python
 # The Python package (python/): the binding crate's format, warning-free check and tests, the
 # package built by maturin through uv, its tests, a short match of the two reference policies,
 # and the engine's batch checks at a small size. A uv-managed CPython is used throughout, so the

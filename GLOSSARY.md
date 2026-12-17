@@ -53,7 +53,7 @@ _Avoid_: タイミング（窓を開く時点のことは、タイミングと�
 後のタイミングで動くように登録した効果。Duration の次のターンの効果や、このターンの間だけ働く効果（Merchant）。同じ値の登録は、数をまとめて1つに持つ。
 
 **ホスト (Host)**:
-保留効果が待つ間、場に残る札。Duration 自身か、Supply の札を使った Band of Misfits。
+保留効果が待つ間、場に残る札。今の規則では、いつもその Duration 自身である。2025 年 2 月のエラッタで、Band of Misfits、Overlord、Inheritance、Way of the Mouse が選べるのは持続でないカードだけになり、場に出さずに Duration を使う札はなくなった。
 _Avoid_: 親、持ち主（持ち主はカードを持つプレイヤーのこと）
 
 **止まった位置 (Frame)**:
@@ -64,7 +64,7 @@ _Avoid_: callback, continuation stack
 複数枚を選ぶ効果に、エンジンが選び終わった後で1回だけ渡すカードの集合。プレイヤーは1枚ずつの決定で選ぶ。
 
 **残る理由 (Keeps)**:
-場のカードが、別のカードが場に残る限り自分も残る、という関係。Throne Room や Royal Carriage が、使ったカードに自分を登録する。
+場のカードが、自分が直接使ったホストが場に残る限り自分も残る、という関係。Throne Room や Royal Carriage が、使ったカードに自分を登録する。たどるのは1段だけで、Throne Room で使った Throne Room が Duration を使った時、残るのは内側の Throne Room だけである。
 
 **カードの印 (Card brand)**:
 フック、手順の列、止まった位置が、どのカードのものかを型に持つこと（`Hook<'_, ThroneRoom>`）。別のカードのフックや止まった位置を使う書き間違いが、コンパイルで止まる。
