@@ -25,7 +25,7 @@ pub(crate) struct Hit;
 
 impl Victim<Bandit> for Hit {
     /// The discard is written after the ask, so it runs whether or not the ask had a choice.
-    fn hit(self, h: Hook<'_, Bandit>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Bandit>, _attacker: Me, victim: Player) {
         let mut p = h.plan();
         p.reveal_top(victim, 2);
         p.ask(TrashOne { victim });
@@ -45,7 +45,7 @@ impl Decide<Bandit> for TrashOne {
         self.victim
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::zone(Loc::Aside(self.victim))
     }
 
@@ -119,7 +119,10 @@ mod tests {
     #[test]
     fn bandit_reveals_to_both_players() {
         let g = bandit_played(&[id::SILVER, id::ESTATE], &[]);
-        assert_eq!((g.seen(P0, Loc::Discard(P1), id::ESTATE), g.seen(P0, Loc::Trash, id::SILVER)), (1, g.count(Loc::Trash, id::SILVER)));
+        assert_eq!(
+            (g.seen(P0, Loc::Discard(P1), id::ESTATE), g.seen(P0, Loc::Trash, id::SILVER)),
+            (1, g.count(Loc::Trash, id::SILVER))
+        );
     }
 
     /// Dominion2nd p.8: one card in the deck and a discard pile: the pile is shuffled under it

@@ -136,7 +136,11 @@ mod tests {
         hand.extend([id::COPPER; 5]);
         let mut g = poacher_played(&[(id::CURSE, 10), (id::DUCHY, 8)], &hand);
         g.step(card(id::ESTATE));
-        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Treasure)), "the second Estate was the only pick left");
+        assert_eq!(
+            g.asks().map(|a| a.1),
+            Some(Asker::Turn(Phase::Treasure)),
+            "the second Estate was the only pick left"
+        );
         assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.count(Loc::Hand(P0), id::GOLD)), (5, 1));
         assert_eq!(g.known(P1, Loc::Hand(P0)), 0, "P1 knows none of the cards kept");
         assert_eq!(g.known(P1, Loc::Discard(P0)), 1, "and only the top of the discard pile");

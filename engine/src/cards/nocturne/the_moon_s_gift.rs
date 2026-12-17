@@ -27,7 +27,7 @@ impl Decide<TheMoonsGift> for FromDiscard {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::zone(Loc::Discard(self.owner))
     }
 

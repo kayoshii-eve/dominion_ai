@@ -30,7 +30,7 @@ impl Later<Merchant> for FirstSilver {
         })
     }
 
-    fn resume(self, h: Hook<'_, Merchant>, f: Fired) {
+    fn resume(self, h: Hook<'_, Merchant>, _f: Fired) {
         h.plan().add_coins(1);
     }
 }

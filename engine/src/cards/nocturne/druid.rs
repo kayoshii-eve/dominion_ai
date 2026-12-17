@@ -31,7 +31,7 @@ impl Decide<Druid> for ChooseBoon {
         self.owner
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
     fn resume(self, h: Hook<'_, Druid>, boon: Boon) {
         h.plan().receive_druid_boon(self.owner, boon);

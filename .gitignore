@@ -11,8 +11,10 @@ sources/
 .orchestrate/
 .claude/worktrees/
 
-# Rust
-target/
+# Rust build directories: each crate's own, not any directory named target
+/engine/target/
+/python/target/
+/prototypes/rust/target/
 
 # Python
 __pycache__/

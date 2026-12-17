@@ -10,7 +10,7 @@ impl Behavior for Silver {
     const AUTOPLAY: Autoplay = Autoplay::Safe;
 }
 
-fn play(h: Hook<'_, Silver>, me: Me) {
+fn play(h: Hook<'_, Silver>, _me: Me) {
     let coins = if h.state().turn_has(Flag::EnviousTreasure) { 1 } else { 2 };
     h.plan().add_coins(coins);
 }

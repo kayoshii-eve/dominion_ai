@@ -26,7 +26,7 @@ impl Decide<Remodel> for TrashOne {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 
@@ -51,7 +51,7 @@ impl Decide<Remodel> for GainUpTo {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 

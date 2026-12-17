@@ -207,7 +207,7 @@ impl Hidden for DrawnFields<'_> {
         }
     }
 
-    fn unreached(&mut self, what: &'static str) {}
+    fn unreached(&mut self, _what: &'static str) {}
 }
 
 fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
@@ -1705,7 +1705,7 @@ mod tests {
             fn drawn(&mut self, _: Player, _: Types, card: &mut Slot) {
                 *card = self.0;
             }
-            fn unreached(&mut self, what: &'static str) {}
+            fn unreached(&mut self, _what: &'static str) {}
         }
         let mut g = Game::new(&["Library", "Village", "Smithy"]);
         let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
@@ -1751,7 +1751,7 @@ mod tests {
             fn drawn(&mut self, _: Player, _: Types, card: &mut Slot) {
                 *card = self.0;
             }
-            fn unreached(&mut self, what: &'static str) {}
+            fn unreached(&mut self, _what: &'static str) {}
         }
         let mut g = Game::new(&["Library", "Village", "Smithy"]);
         let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];

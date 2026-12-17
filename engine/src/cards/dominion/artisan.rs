@@ -28,7 +28,7 @@ impl Decide<Artisan> for GainToHand {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 
@@ -54,7 +54,7 @@ impl Decide<Artisan> for PutBack {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 

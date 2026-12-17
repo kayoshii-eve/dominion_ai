@@ -178,6 +178,10 @@ pub(crate) struct TriggerSpec {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Live {
     Hand,
+    #[expect(
+        dead_code,
+        reason = "no card declares a trigger that is live while it is in play yet; a later card unit will"
+    )]
     InPlay,
     /// On the Tavern mat. Choosing it calls the card into play first (`Step::Call`).
     Tavern,
@@ -280,8 +284,10 @@ pub(crate) enum This {
     InPlay(PlayRef),
     /// A Supply pile's top card that Band of Misfits plays and leaves in the pile: moving "this"
     /// fails, and it is not in play (Dominion-Rules-DarkAges p.5).
+    #[expect(dead_code, reason = "built when Band of Misfits plays a Supply card: a later probe unit")]
     Supply(Slot),
     /// A set-aside card played by Way of the Mouse and left set aside (Dominion-Menagerie-Rules p.14).
+    #[expect(dead_code, reason = "built when Way of the Mouse plays its set-aside card: a later probe unit")]
     Aside,
 }
 
@@ -611,6 +617,7 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::HexOthers { attack: attack.host })
     }
 
+    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
     pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) -> Did<'_, 'a, C> {
         self.step(Step::ReceiveHex { player: p, hex })
     }
@@ -805,6 +812,11 @@ macro_rules! frames {
             pub(crate) const LATER_FRAMES: usize = 0 $( + $crate::card::frames!(@is_later $how) )*;
 
             #[allow(unused_mut, unused_assignments, unreachable_code)]
+            #[allow(
+                unused_variables,
+                dead_code,
+                reason = "only a frame that asks or picks reads its index, and an empty list has no variant to count"
+            )]
             fn step_index(&self) -> u8 {
                 let mut i = 0u8;
                 $(
@@ -815,6 +827,7 @@ macro_rules! frames {
             }
         }
 
+        #[allow(unused_variables, reason = "each dispatch arm reads only what its tag needs, and an empty list has no arm")]
         impl $crate::frame::Paused for $F {
             fn asking(&self, s: &$crate::state::State) -> Option<$crate::frame::Asking> {
                 match *self {
@@ -875,6 +888,7 @@ macro_rules! frames {
             }
         }
 
+        #[allow(unused_variables, reason = "an empty list has no arm that reads the visitor")]
         impl $crate::frame::Holds for $F {
             fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
                 match *self {
@@ -963,6 +977,7 @@ macro_rules! registry {
 
         /// One variant per implemented card, holding that card's pause enum.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[expect(dead_code, reason = "a variant is built only for a card whose pause is planned; most cards have none yet")]
         pub(crate) enum CardFrame { $( $Name($($seg)::+ :: Frame) ),* }
 
         impl CardFrame {
@@ -978,10 +993,12 @@ macro_rules! registry {
                 None
             }
 
+            #[expect(dead_code, reason = "no caller; a candidate for deletion if the next unit that touches the registry does not need it")]
             pub(crate) fn id(self) -> $crate::ids::CardId {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ID ),* }
             }
 
+            #[expect(dead_code, reason = "no caller; a candidate for deletion if the next unit that touches the registry does not need it")]
             pub(crate) fn has_play(self) -> bool {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::PLAY.is_some() ),* }
             }
@@ -997,6 +1014,7 @@ macro_rules! registry {
             }
 
             /// Runs the kind's `WAY` hook in place of the played card's instructions.
+            #[expect(dead_code, reason = "called when a Way replaces a played card's instructions: a later probe unit (Way of the Mouse)")]
             pub(crate) fn way(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, me: $crate::card::Me) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::WAY {
@@ -1006,6 +1024,7 @@ macro_rules! registry {
                 }
             }
 
+            #[expect(dead_code, reason = "called when a card runs on being bought: a later card unit")]
             pub(crate) fn buy(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::BUY {
@@ -1015,6 +1034,7 @@ macro_rules! registry {
                 }
             }
 
+            #[expect(dead_code, reason = "called when a Boon or Hex is received: a later probe unit (Druid, Werewolf)")]
             pub(crate) fn receive(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::RECEIVE {
@@ -1043,6 +1063,7 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::AUTOPLAY ),* }
             }
 
+            #[expect(dead_code, reason = "read by Clean-up for a received Boon: a later probe unit (Druid, the Gifts)")]
             pub(crate) fn keep_until_cleanup(self) -> bool {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::KEEP_UNTIL_CLEANUP ),* }
             }
@@ -1066,6 +1087,7 @@ macro_rules! registry {
                 match self { $( Impl::$Name => (&$crate::card::Probe::<$Name>::NEW).plays_cards() ),* }
             }
 
+            #[expect(dead_code, reason = "read by setup for the Heirlooms and non-Supply piles of a kingdom: a later probe unit (Pooka, Druid)")]
             pub(crate) fn companions(self) -> &'static [$crate::card::Companion] {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COMPANIONS ),* }
             }
@@ -1132,6 +1154,7 @@ macro_rules! holds {
     ($T:ident { $($f:ident),* $(,)? }
         $(cards { $($c:ident),* $(,)? })?
         $(drawn { $($d:ident : $o:ident, $t:expr);* $(;)? })?) => {
+        #[allow(unused_variables, reason = "a struct with no `drawn` field never reads the visitor")]
         impl $crate::frame::Holds for $T {
             fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
                 let $T { $($f,)* $($($c: _,)*)? $($($d,)*)? } = self;

@@ -26,7 +26,7 @@ impl Decide<Mine> for TrashTreasure {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 
@@ -57,7 +57,7 @@ impl Decide<Mine> for GainTreasure {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 

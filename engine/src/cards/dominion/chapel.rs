@@ -23,7 +23,7 @@ impl Selects<Chapel> for Trash {
         self.owner
     }
 
-    fn set(&self, s: &State) -> SetSpec {
+    fn set(&self, _s: &State) -> SetSpec {
         SetSpec { from: Loc::Hand(self.owner), min: 0, max: 4 }
     }
 

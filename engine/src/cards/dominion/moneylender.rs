@@ -25,7 +25,7 @@ impl Decide<Moneylender> for TrashCopper {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 

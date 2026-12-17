@@ -26,6 +26,11 @@ if [ "$#" -gt 0 ]; then
   exit 2
 fi
 
+if [ -n "$parts" ] && ! [[ $parts =~ ^[1-9][0-9]{0,3}$ ]]; then
+  echo "--- FAILED: --parts must be a positive integer of one to four digits, got: $parts"
+  exit 2
+fi
+
 part_of() {
   local name
   name="$(sed -n 's/^# ci-part: *\([a-z0-9-]*\) *$/\1/p' "$1" | head -1)"

@@ -30,7 +30,7 @@ impl Decide<Inheritance> for Choose {
         self.buyer
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 
