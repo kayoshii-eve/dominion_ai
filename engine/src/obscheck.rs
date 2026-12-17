@@ -684,11 +684,12 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 
 /// What the viewer read in one step beside the zones: the answer, when it is a public one, and
 /// what the step's moves showed. Two reads are the same when they hold the same answer and
-/// show the same cards for each verb and player between the same shuffles of that player's
-/// discard pile: the order in which one step showed them (two plays of Bandit turning up the
-/// same four cards two by two in either order) leaves the viewer knowing the same of the zones,
-/// but a card shown on its way to the pile before a shuffle went into the deck with it and one
-/// shown after stays in the pile.
+/// show the same cards for each verb and player, in any order: two plays of Bandit turning up
+/// the same four cards two by two in either order leave the viewer knowing the same of the
+/// zones. The cards shown on their way to a discard pile are compared between the same
+/// shuffles of that pile: one discarded before a shuffle went into the deck with it, one
+/// discarded after stays in the pile. Other cards stay where they went (a drawn card in the
+/// hand) whichever side of a shuffle they were shown on.
 #[derive(Clone, Debug, Default)]
 struct Read {
     answer: Option<Choice>,
@@ -696,13 +697,15 @@ struct Read {
 }
 
 impl Read {
-    /// The cards shown and the number moved, by verb, player, and the player's shuffles before.
+    /// The cards shown and the number moved, by verb and player, and for the cards shown on
+    /// their way to the discard pile by the player's shuffles before.
     fn summary(&self) -> BTreeMap<(&'static str, usize, u16), (Counts, u16)> {
         let mut out: BTreeMap<(&'static str, usize, u16), (Counts, u16)> = BTreeMap::new();
         let mut shuffles = [0u16; Player::COUNT];
         for e in &self.shown {
             let p = e.player.index();
-            let (c, moved) = out.entry((e.verb, p, shuffles[p])).or_default();
+            let to_the_pile = matches!(e.verb, "discard face up" | TOP | TOGETHER);
+            let (c, moved) = out.entry((e.verb, p, if to_the_pile { shuffles[p] } else { 0 })).or_default();
             for (k, n) in e.cards.iter() {
                 *c = c.with(k, c.get(k) + n);
             }
@@ -1862,9 +1865,10 @@ mod tests {
     }
 
     /// A shuffle in a step ends the proof of what its player showed on the way to the discard
-    /// pile before it, and only that. Reads compare the cards each verb showed in any order
-    /// between that player's shuffles, and not across one: the same discard before and after
-    /// the shuffle is another read.
+    /// pile before it, and only that. Reads compare the cards each verb showed in any order, and
+    /// the cards on their way to the discard pile only between that player's shuffles: the same
+    /// discard before and after the shuffle is another read, a card revealed from the deck is
+    /// not.
     #[test]
     fn a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it() {
         use crate::selfcheck::kit::{P0, P1};
@@ -1891,8 +1895,12 @@ mod tests {
         reordered.shown[..6].reverse();
         assert_eq!(reordered, read, "reordered before the shuffle");
         let mut across = read.clone();
-        across.shown.rotate_left(1);
-        assert_ne!(across, read, "a card revealed from the deck moved after the shuffle");
+        let discard = across.shown.remove(1);
+        across.shown.push(discard);
+        assert_ne!(across, read, "a discard moved after the shuffle");
+        let mut revealed_across = read.clone();
+        revealed_across.shown.rotate_left(1);
+        assert_eq!(revealed_across, read, "a card revealed from the deck moved after the shuffle");
         let mut across_other = read.clone();
         across_other.shown.swap(5, 6);
         assert_eq!(across_other, read, "another player's discard moved across P0's shuffle");
