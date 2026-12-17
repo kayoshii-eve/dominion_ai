@@ -43,20 +43,30 @@ Each property, with the harm if it breaks:
 3. The next turn is one that `docs/rules/turn-structure.md` 1.2 and 1.3 name: the last turn's
    player's waiting turns first, then the other player's, then the normal order. Harm: the wrong
    player moves.
-4. A turn that plays Outpost draws a next hand of three, five otherwise; at its owner's next
-   turn, of whatever kind and whoever took the turns between, each play of Caravan draws one
-   more card; fewer only when deck and discard pile are both empty. Every decision of a possessed
-   turn is answered by the possessor. Harm: wrong hand sizes; the possessed player controls their
-   own turn. What each check compares:
+4. The Clean-up draws three cards after a turn that played Outpost, five otherwise, or every
+   card deck and discard pile hold when they hold fewer; cards a possessed turn set aside are not
+   there yet, and come back after that Clean-up (`Spec::drawn`). At its owner's next turn, of
+   whatever kind and whoever took the turns between, each play of Caravan draws one more card
+   while deck and discard pile hold one, returned cards included (`Spec::start_hand`). Both
+   players hold five at the game's first decision (`Spec::FIRST_HAND`). Every decision of a
+   possessed turn is answered by the possessor. Harm: wrong hand sizes; the possessed player
+   controls their own turn. Each comparison is for equality, with the counts of hand, deck,
+   discard pile and set-aside cards read at the moment it compares (draws only move cards among
+   them). What each check compares:
    - The Clean-up hand, at the next decision, when the next turn is another player's: both.
    - The hand at the first decision of a turn past its start-of-turn window (Caravan's draws are
-     made by then), against what the player held when the turn began plus the draws its own
-     record of plays says it is owed (`Spec::owed`), never the engine's pending entries. What it
-     held: its Clean-up hand when the turn before was its own; otherwise, in the exploration, its
-     hand as the harness left it that transition (`Node::owed` carries the draws), and in the
-     oracle, its hand at the last decision before the turn began. The oracle skips the turns that
-     began from a step out of another player's Action phase, which may have changed the hand
-     unseen (`start_hands_unseen`, 24 in the full run), and the turns after a silent one.
+     made by then), against `Spec::start_hand` of what the player held when the turn began and
+     the draws its own record of plays says it is owed (`Spec::owed`), never the engine's pending
+     entries. What it held: its Clean-up hand (`Spec::drawn`) when the turn before was its own;
+     otherwise, in the exploration, its hand as the harness left it that transition (`Node::owed`
+     carries the draws), and in the oracle, its hand at the last decision before the turn began.
+   - The oracle skips, and counts, three kinds of hand it cannot know: a turn that began from a
+     step out of another player's Start or Action phase, which may have changed the hand unseen
+     (`start_hands_unseen`, 24 in the full run); the turns after a silent one (also
+     `start_hands_unseen`); and the hands after a possessed turn whose last step left its Start or
+     Action phase, which may have set cards aside after the oracle last counted them
+     (`set_aside_unseen`, 0 in the full run). The cases a hand can differ by, each with a test
+     built from plays and a planted break, are in the design document's table.
    - Who answers: both.
 5. After each Clean-up, the turn player has in play what the documents say stays: an Outpost
    exactly when its turn comes next, each Caravan, and each Throne Room once when it played
@@ -121,7 +131,7 @@ Coverage record. Run the checks when a diff from the sync commit touches any of 
 | 1 | `engine/src/turn.rs`: `ExtraTurns`, `ExtraTurns::end_turn`, `ExtraTurns::take`, `ThisTurn`, `Step::ExtraTurn` in `run_step`; `engine/src/cards/alchemy/possession.rs`: `play`; `engine/src/state.rs`: `Inline` | exploration, oracle, Kani |
 | 2 | `turn.rs`: `ExtraTurns::take`, `previous_was_mine`, `start_turn` | exploration, oracle, Kani (`take` only) |
 | 3 | `turn.rs`: `ExtraTurns::take`, `start_turn` (the normal player from `Tokens::normal_turns`), `end_turn`; `possession.rs`: `play` | exploration, oracle, Kani (`take` only) |
-| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn`, `Window`; `engine/src/frame.rs`: `State::actor` | exploration, oracle |
+| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `Step::Draw` in `run_step` and `shuffle_first` (D1), `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn` (the set-aside cards' return), `Window`, `trash_for` in `zones.rs`; `engine/src/frame.rs`: `State::actor`; `engine/src/setup.rs`: the first hands | exploration, oracle |
 | 5 | `engine/src/zones.rs`: `Zones::staying`, `Zones::cleanup`; `outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`; `engine/src/cards/dominion/throne_room.rs`: `Choose::resume`; `turn.rs`: `Step::Play` in `run_step`, `start_turn`, `end_turn` | exploration, oracle |
 | 6 | `frame.rs`: `State::step`, `State::run_with`; `turn.rs`: `start_turn` (`Turn::return_first`) | exploration |
 | 7 | `turn.rs`: `end_turn`; `frame.rs`: `State::run_with` | exploration, oracle |
@@ -151,7 +161,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat 2d7ce8131c71a9293658e11b544f8dee254c7f17 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs
+git diff --stat b16148f42eb7859977e0d67293f24d53e0945b3b -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs
 ```
 
 ## The commands
@@ -162,9 +172,12 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs ten tests. Once, after `cargo clean`, on a shared Apple M4 Max at a load average of 7.6
-to 9.0 (one minute), it printed `finished in 29.87s` and `/usr/bin/time -p` printed `real 39.11`
-with the release build; the oracle's full run is most of it (`seconds=29.9`). Every one must pass.
+It runs 24 tests. Once, after `cargo clean`, on a shared Apple M4 Max at a load average of 16.7
+to 16.9 (one minute), it printed `finished in 37.99s` and `/usr/bin/time -p` printed `real 46.99`
+with the release build; the oracle's full run is most of it (`seconds=38.0`). Every one must pass.
+Plain `cargo test` builds tests at `opt-level = 1` (`[profile.test]` in `engine/Cargo.toml`); there
+the reduced exploration printed `seconds=0.3` and `0.5` and the small oracle `seconds=0.1`, with
+the same counts as in release. Keep `--release` for this command: the full runs are sized for it.
 
 - `the_turn_sequence_holds_in_the_reduced_scope`: all 64 sets of plays with at most 3 witnesses
   per key. Plain `cargo test` (and so CI) runs it.
@@ -178,6 +191,12 @@ with the release build; the oracle's full run is most of it (`seconds=29.9`). Ev
 - `natural::tests::the_turn_sequence_holds_in_many_natural_games`: 20,000 games per agent.
 - Four `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans): what
   `Tracker` reads and `Spec::in_play_after` says stays against what the engine keeps.
+- Fourteen `natural::tests` that run the oracle's own loop (`Game::run`) over a game they build
+  with `selfcheck::kit::Game` and scripted choices (`scripted`), one per way a hand at a turn's
+  first decision can differ (the design document's table): short Clean-up hands, Outpost's three
+  from a short deck, Caravan draws that shuffle or find nothing, cards set aside and returned,
+  a Caravan played in a possessed turn, Militia, Bureaucrat, Harbinger and Artisan before a
+  turn, and the three skips. Plain `cargo test` runs them.
 
 Each exploration prints `keys`, `witnesses`, `transitions`, `key_mismatches` and `seconds`, then
 one line per property with `checked=` and `violations=`. Each oracle run prints its seed, then
@@ -185,13 +204,19 @@ per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_tur
 `possessed_turns`, `lapsed`, `ends`, `ends_with_turns_waiting`, `ties`, `wrong`; then `hands`,
 `short_hands`, `start_hands`, `owed_draws`, `owed_after_another_turn`, `start_hands_unseen`,
 `in_play`, `thrones_unseen`, `decisions`, `possessed_decisions`; then `max_turn`,
-`max_discard`, `min_deck`. It fails on any difference, and on a zero in a count that says the
-games never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
-`possessed_turns`, `possessed_decisions`, `owed_draws` and `owed_after_another_turn`: over six
-seeds (`NATURAL_SEED` unset and 1 to 5) at 40 games per agent, their smallest values were 80,
-7733, 110, 12, 41, 117 and 115. `lapsed`, `ends_with_turns_waiting`, `ties` and `short_hands`
-fell to 2, 0, 3 and 0 there (seed 3 had no end with turns waiting), so only the full run requires
-them; in the full run each was at least 93 on all six seeds.
+`max_discard`, `min_deck`; then how often each case of the design document's table occurred:
+`short_outpost_hands`, `short_caravan_draws`, `short_several_draws`, `set_aside_returns`,
+`short_with_set_aside`, `draws_from_returned`, `owed_from_possessed`, `changed_before_start`,
+`set_aside_unseen`. It fails on any difference, and on a zero in a count that says the games
+never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
+`possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
+`changed_before_start`: over sixteen seeds (`NATURAL_SEED` unset and 1 to 15) at 40 games per
+agent, their smallest values were 80, 7525, 106, 9 (seed 8), 28, 97, 92 and 204, so the
+smallest margin above the guard's zero is `possessed_turns`' 9. `lapsed`, `ends_with_turns_waiting`,
+`ties`, `short_hands` and `set_aside_returns` fell to 2, 0, 1, 0 and 0 there, so only the full run
+requires them. `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
+Outpost, Militia and Throne Room, with Chapel trashing whenever it may, to search the short-hand
+cases (the design document gives three seeds of it).
 
 The Kani proofs, run by hand (CI does not run them: the runner has no Kani):
 
@@ -200,8 +225,9 @@ cd engine && cargo kani
 ```
 
 Kani 0.68.0 is installed on this machine (`.orchestrate/tools/README.md`); do not install it
-anywhere else. Once, at 2d7ce81, it printed `Verification Time: 43.957367s` for `take` and
-`9.267269s` for `end_turn`, and `real 60.53`. Each harness must print `VERIFICATION:- SUCCESSFUL`,
+anywhere else. Once, after the merge of main 9e42a5d, at a load average of 17.0 to 18.7, it
+printed `Verification Time: 53.519497s` for `take` and `12.392693s` for `end_turn`, and
+`real 75.85`. Each harness must print `VERIFICATION:- SUCCESSFUL`,
 and the summary `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` A run of one harness:
 `cargo kani --harness take_hands_out_only_what_the_limits_allow`.
 
@@ -290,7 +316,7 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`2d7ce8131c71a9293658e11b544f8dee254c7f17`, the last commit that changed the covered code or the
+`b16148f42eb7859977e0d67293f24d53e0945b3b`, the last commit that changed the covered code or the
 checks, at which the three checks were read against the code and passed. The commits after it
 on the same branch change only this skill, the design document, and files outside the diff
 command's list (the merge of main); a commit cannot name its own hash, so the sync commit is
