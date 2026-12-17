@@ -2373,50 +2373,88 @@ mod tests {
         assert_eq!(fx.cell(P0, 1), Some((s(ESTATE), Seen::BOTH)));
     }
 
-    /// The top after Clean-up, a several-at-once discard and a discard of the set-aside group is
-    /// drawn by `Chance` from the cards discarded, not fixed by slot (assumption, Q-0004). Each
-    /// case discards 2, 1 and 1 cards of three kinds. Over seeds 0 to 5,999, each kind must be on
-    /// top at least once and within 5 standard deviations of 6,000 times its share (binomial).
-    /// Exact binomial tails beyond that band are 5.8e-7 at p = 1/2 and 6.1e-7 at p = 1/4, so a
-    /// correct pick fails one of the 9 counts with probability below 6e-6 (union bound).
+    /// The pile's top after Clean-up, a several-at-once discard and a discard of the set-aside
+    /// group is drawn by `Chance` from the cards discarded, not fixed by slot (assumption,
+    /// Q-0004), and nothing else P0 holds unseen by P1 moves it. Each case discards 2, 1 and 1
+    /// cards of three kinds, in two worlds that differ only in P0's hidden cards that stay where
+    /// they are: the hand (Clean-up discards the whole hand, so there the hand is the case's
+    /// own), the discard pile under one public top, and the deck. One world's hand and pile hold
+    /// kinds of the set-aside group, the other's do not; the observation check reads no top that
+    /// a face-up discard showed, so this test is what guards that rule. Over seeds 0 to 5,999 in each
+    /// world, each kind's count must agree between the worlds within 5 standard deviations of
+    /// the difference (`sqrt(2 * 6,000 * p * (1 - p))`), and be on top at least once and within 5
+    /// standard deviations of 6,000 times its share (binomial). Exact tails beyond those bands
+    /// are at most 6.1e-7 per count, so a correct pick fails one of the 27 counts with
+    /// probability below 2e-5 (union bound).
     #[test]
     fn the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded() {
         const N: u32 = 6_000;
-        type Case = fn(&mut Fx) -> Option<Slot>;
+        type Case = fn(&mut Fx);
+        type Hidden = [[(usize, u8); 2]; 3];
+        let worlds: [Hidden; 2] = [
+            [[(COPPER, 1), (8, 1)], [(ESTATE, 1), (GOLD, 1)], [(SILVER, 2), (ESTATE, 1)]],
+            [[(GOLD, 1), (ESTATE, 1)], [(ESTATE, 1), (COPPER, 1)], [(8, 1), (COPPER, 2)]],
+        ];
+        let hide = |fx: &mut Fx, [hand, pile, deck]: &Hidden| {
+            fx.om(P0).hand = counts(hand);
+            fx.om(P0).discard = counts(pile);
+            fx.om(P0).discard_seen = counts(&[(ESTATE, 1)]);
+            fx.om(P0).discard_top = Some(s(ESTATE));
+            fx.deck(P0, deck, &[]);
+        };
         let cases: [(&str, [(usize, u32); 3], Case); 3] = [
             ("cleanup", [(COPPER, 2), (ESTATE, 1), (9, 1)], |fx| {
                 fx.om(P0).hand = counts(&[(COPPER, 2), (ESTATE, 1)]);
                 fx.z.enter_play(&fx.k, P0, s(9), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
-                fx.apply(P0, Move::Cleanup(HostSet::EMPTY)).card
+                fx.apply(P0, Move::Cleanup(HostSet::EMPTY));
             }),
             ("discard_selected", [(COPPER, 2), (SILVER, 1), (ESTATE, 1)], |fx| {
-                fx.om(P0).hand = counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 1)]);
+                fx.om(P0).hand.add_all(&counts(&[(COPPER, 2), (SILVER, 1), (ESTATE, 1)]));
                 for k in [COPPER, COPPER, SILVER, ESTATE] {
                     fx.z.select(Loc::Hand(P0), s(k));
                 }
-                fx.apply(P0, Move::DiscardMany(Loc::Hand(P0))).card
+                fx.apply(P0, Move::DiscardMany(Loc::Hand(P0)));
             }),
             ("discard_aside", [(8, 2), (COPPER, 1), (SILVER, 1)], |fx| {
                 fx.om(P0).aside = counts(&[(8, 2), (COPPER, 1), (SILVER, 1)]);
-                fx.apply(P0, Move::DiscardAside(u64::MAX)).card
+                fx.apply(P0, Move::DiscardAside(u64::MAX));
             }),
         ];
         let within = |count: u32, p: f64| {
             let sd = (N as f64 * p * (1.0 - p)).sqrt();
             (count as f64 - N as f64 * p).abs() <= 5.0 * sd
         };
+        let alike =
+            |a: u32, b: u32, p: f64| (a as f64 - b as f64).abs() <= 5.0 * (2.0 * N as f64 * p * (1.0 - p)).sqrt();
         for (name, shares, case) in cases {
-            let mut tops = [0u32; KINDS];
-            for seed in 0..N {
-                let mut fx = Fx::new();
-                fx.rng = Rng::new(u64::from(seed));
-                tops[case(&mut fx).expect("a top").index()] += 1;
+            let mut tops = [[0u32; KINDS]; 2];
+            for (tops, hidden) in tops.iter_mut().zip(&worlds) {
+                for seed in 0..N {
+                    let mut fx = Fx::new();
+                    hide(&mut fx, hidden);
+                    fx.rng = Rng::new(u64::from(seed));
+                    case(&mut fx);
+                    tops[fx.o(P0).discard_top.expect("a top").index()] += 1;
+                }
             }
-            for (k, c) in shares {
-                assert!(tops[k] > 0, "{name}: kind {k} never on top");
-                assert!(within(tops[k], c as f64 / 4.0), "{name}: kind {k} on top {} times of {N}", tops[k]);
+            for k in 0..KINDS {
+                let p = shares.iter().find(|&&(x, _)| x == k).map_or(0.0, |&(_, c)| c as f64 / 4.0);
+                let [a, b] = tops.map(|t| t[k]);
+                assert!(
+                    alike(a, b, p),
+                    "{name}: the top depends on P0's hidden cards: kind {k} on top {a} and {b} times of {N} in two \
+                     worlds that differ only in them"
+                );
             }
-            assert_eq!(shares.iter().map(|&(k, _)| tops[k]).sum::<u32>(), N, "{name}: only discarded kinds");
+            for (w, tops) in tops.iter().enumerate() {
+                for (k, c) in shares {
+                    assert!(tops[k] > 0, "{name}, world {w}: kind {k} never on top");
+                    let n = tops[k];
+                    assert!(within(n, c as f64 / 4.0), "{name}, world {w}: kind {k} on top {n} times of {N}");
+                }
+                let only = shares.iter().map(|&(k, _)| tops[k]).sum::<u32>();
+                assert_eq!(only, N, "{name}, world {w}: only discarded kinds");
+            }
         }
     }
 
