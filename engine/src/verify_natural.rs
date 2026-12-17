@@ -16,6 +16,7 @@ use std::time::Instant;
 use super::{code, sorted, words, Played, Spec, Throne, N, O, P, READINGS, T};
 use crate::chance::Rng;
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Steps;
 use crate::ids::{id, CardId, Player};
 use crate::selfcheck::{choose, pool, Agent, Capped, KINGDOM_CARDS};
 use crate::setup::Kingdom;
@@ -62,6 +63,9 @@ fn kingdom(g: u64, rng: &mut Rng, bias: bool, cards: &[&str]) -> Kingdom {
 struct Tracker {
     played: Played,
     asks: Vec<u8>,
+    /// For each entry of `asks`, its Throne Room in `played.thrones`, or `None` for a Supply
+    /// Throne Room Band of Misfits played where it lies, which is not in play.
+    entry: Vec<Option<usize>>,
     /// Throne Rooms that still ask, the latest last.
     asking: Vec<usize>,
     /// A Throne Room played a Throne Room. With `auto_single`, a forced answer of the inner one
@@ -89,7 +93,34 @@ impl Tracker {
             self.nested |= times > 1;
             p.thrones.push(Throne::default());
             self.asks.push(times as u8);
+            self.entry.push(Some(p.thrones.len() - 1));
             self.asking.push(self.asks.len() - 1);
+        }
+    }
+
+    /// Band of Misfits plays `c` where it lies, once. A Supply Throne Room then asks once; it is
+    /// not in play, so nothing it plays stays for it.
+    fn in_place(&mut self, c: crate::ids::CardId) {
+        if c == id::THRONE_ROOM {
+            self.asks.push(1);
+            self.entry.push(None);
+            self.asking.push(self.asks.len() - 1);
+        }
+    }
+
+    /// The card a Throne Room's ask plays twice. A Supply Throne Room is not in play at the end
+    /// of the turn, so the second play's draw at the next turn is lost (Q-0020, answered B by the
+    /// user, with the supplied page on the February 2025 errata; a reading).
+    fn by_throne_room(&mut self, card: crate::ids::CardId) {
+        match self.asker().map(|i| self.entry[i]) {
+            Some(Some(t)) => self.card(card, 2, Some(t)),
+            Some(None) => {
+                self.card(card, 2, None);
+                if card == id::CARAVAN {
+                    self.played.caravan_plays -= 1;
+                }
+            }
+            None => self.card(card, 2, None),
         }
     }
 
@@ -107,15 +138,13 @@ impl Tracker {
     }
 
     /// The cards a choice plays: an Action from hand, a card Throne Room plays twice
-    /// (Dominion2nd p.14), the card Vassal turned up.
+    /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits plays.
     fn record(&mut self, asker: Asker, step: u8, c: Choice) {
         let throne = asker == Asker::Card(id::THRONE_ROOM) && step == 0;
         match c {
             Choice::Card(card) if asker == Asker::Turn(Phase::Action) && step == 0 => self.card(card, 1, None),
-            Choice::Card(card) if throne => {
-                let by = self.asker();
-                self.card(card, 2, by);
-            }
+            Choice::Card(card) if throne => self.by_throne_room(card),
+            Choice::Card(card) if asker == Asker::Card(id::BAND_OF_MISFITS) && step == 0 => self.in_place(card),
             Choice::Card(card) if asker == Asker::Card(id::VASSAL) && step == 1 => self.card(card, 1, None),
             _ if throne => {
                 self.asker();
@@ -574,7 +603,11 @@ impl Game {
             let number = self.s.turn.number;
             let held = [Player::P0, Player::P1].map(|p| self.s.size(Loc::Hand(p)));
             let phase = self.s.turn.phase;
-            self.s.step(c, chance).expect("a legal choice");
+            let mut steps = Steps::measuring();
+            self.s.step_with(c, chance, &mut steps).expect("a legal choice");
+            for (d, only) in steps.take_auto() {
+                tracker.record(d.kind.asker, d.kind.step, only);
+            }
             let started = self.s.turn.number - number;
             if started == 0 && self.s.result.is_none() {
                 continue;
