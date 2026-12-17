@@ -13,7 +13,7 @@ Three checks, each covering a gap the others leave. None is complete alone.
   eight properties on every transition. It reaches every order of plays in its scope, silent
   turns and the longest queue, but it arranges every state it explores (see "The arrangement").
 - **The oracle over natural games** (`engine/src/verify_natural.rs`, module
-  `verify_turns::natural`) plays the self-check's games over all 30 accepted kingdom cards, with
+  `verify_turns::natural`) plays the self-check's games over all 31 accepted kingdom cards, with
   both agents and both `auto_single` settings, and compares the engine at every turn boundary
   with the same `Spec`. It sees what the arrangement fixes, but only along the games its seeds
   play: in its full run no turn returned nothing (`jumps=0`), and a planted queue capacity of 2
@@ -56,7 +56,7 @@ Each property, with the harm if it breaks:
    controls their own turn. Each comparison is for equality, with the counts of hand, deck,
    discard pile and set-aside cards read at the moment it compares. Draws only move cards among
    them. At a turn's start the oracle also takes off the cards set aside since the turn began
-   (a call's trash in a possessed turn; no other card of the 30 sets one aside before the window
+   (a call's trash in a possessed turn; no other card of the 31 sets one aside before the window
    closes) and adds back the cards the calls trashed, so that the sum is what the player had
    when the turn began. What each check compares:
    - The Clean-up hand, at the next decision, when the next turn is another player's: both.
@@ -70,7 +70,7 @@ Each property, with the harm if it breaks:
      carries the draws), and in the oracle, its hand at the last decision before the turn began.
    - The oracle skips, and counts, three kinds of hand it cannot know: a turn that began from a
      step out of another player's Start or Action phase, which may have changed the hand unseen
-     (`start_hands_unseen`, 27 in the full run over the 30 cards, 24 over the 29 before Ratcatcher);
+     (`start_hands_unseen`, 15 in the full run over the 31 cards, 27 over the 30 before Band of Misfits, 24 over the 29 before Ratcatcher);
      the turns after a silent one (also
      `start_hands_unseen`); and the hands after a possessed turn whose last step left its Start or
      Action phase, which may have set cards aside after the oracle last counted them
@@ -97,7 +97,7 @@ Caravans. Any turn may end the game by emptying the Province pile. With `auto_si
 hands either hold a Village (the next turn returns its Action decision) or not (the next turn
 answers every choice itself and returns nothing).
 
-Oracle: two players, ten of the 30 cards in `selfcheck::KINGDOM_CARDS` per game, Outpost and
+Oracle: two players, ten of the 31 cards in `selfcheck::KINGDOM_CARDS` per game, Outpost and
 Possession forced in three games of four; the agents `Uniform` and `Greedy`; any play order the
 agents choose. It checks properties 1 (the queue against `Spec`, not the capacity), 2 and 3 (the
 next turn and the turns left waiting), 4, 5, 7 and 8, and that one step starts at most two turns.
@@ -170,7 +170,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat 7d38c68d9de7190daa80d2b265af53f46bc6431b -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
+git diff --stat c407a27a7f640dd5a9faf853d27ddfeb985642ba -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
 ```
 
 ## The commands
@@ -181,7 +181,7 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs 27 tests. Once, at 27be577 after `cargo clean`, with the release build already made, on
+It runs 28 tests. Once, at 27be577 after `cargo clean`, with the release build already made, on
 a shared Apple M4 Max at a load average of 7.9 to 8.7 (one minute; three other runs were going),
 it printed `finished in 38.10s` and `/usr/bin/time -p` printed `real 38.45`; the oracle's full
 run is most of it (`seconds=38.1`). Every one must pass.
@@ -333,19 +333,7 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`7d38c68d9de7190daa80d2b265af53f46bc6431b`, on the Reserve unit's branch (pull request 27,
-its second fix round): the last commit that changed the covered code or the checks, at which
-the three checks were read against the code and passed. Since the previous sync commit
-(`27be577`), the listed files changed only in `zones.rs`, by a test-only helper
-(`Zones::keep_aside_unowned`, `#[cfg(test)]`, for the self-check's test) and a reworded
-comment, and the oracle's small run now requires `start_trashes` when the pool holds
-Ratcatcher; no code a check covers changed. Between `b16148f` and `27be577`, the covered code
-changed in the start-of-turn window (`Window::resume`
-marks a source by the zone of the trigger it offered), in `fire` and `call` (a Tavern card is
-called from the window) and in `Step::ToTavern`; the oracle gained the trash term of property 4
-and its three scripted cases; the other changes to the listed files are setup's row for
-Ratcatcher, formatting, lint attributes and tests. The exploration and the proofs were unchanged and still describe the
-code: neither reads the Tavern mat. The commits after it on the same branch change only this
+`c407a27a7f640dd5a9faf853d27ddfeb985642ba`, on the Band of Misfits unit's branch (pull request 28, its first fix round, after the merge of `origin/main` at `ee6d950`): the last commit that changed the covered code or the checks, at which the three checks were read against the code and passed. Since the previous sync commit (`7d38c68`), the listed files changed in `frame.rs`, `setup.rs` and `turn.rs`: Band of Misfits' play of a Supply card where it lies (`Step::PlaySupply`, `This::Supply`, `About::InPlace`), the flags `lasts` and `repeats_last` that drop what a repeated play of a card not in play sets up for a later turn (`Steps::drop_lasting`), the rows of setup for Band of Misfits, and in this round the arm of `NextPlay` that cannot be reached, now `unreachable!`. No change touches the queue of extra turns, the start or the end of a turn, or the Kani proofs. The oracle's `Tracker` reads Band of Misfits' choices (a Supply Throne Room's single ask, and the second Caravan play it loses, Q-0020 B), and a scripted case of the small run reaches that reading: it fails under the old `Tracker` and under the new one that keeps the second draw. The exploration and the proofs were unchanged and still describe the code: none of them reads a card played where it lies. The commits after it on the same branch change only this
 skill, the design documents, and files outside the diff command's list; a commit cannot name its
 own hash, so the sync commit is never the head that records it. Move it forward only after you have read every change to the covered code since this
 commit, confirmed that `Spec`, the properties, `Key` and the proofs still describe the code at the
