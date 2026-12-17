@@ -2,7 +2,11 @@
 
 Not a test. Run it beside the tests, from ``python/``:
 
-    PYTHONPATH=tests uv run --locked pytest -q -p reach_report -p no:cacheprovider
+    PYTHONPATH=tests uv run --locked pytest -q -p reach_report -p no:cacheprovider \
+        --deselect tests/test_agents.py::test_step_releases_the_gil
+
+The GIL test is deselected, as in the design document's command: it times a step, and the
+plugin wraps every step.
 
 It prints one line per test that was shown a row or looked at an observation: ``rows`` are the
 rows every ``VecEnv.reset`` and ``VecEnv.step`` returned to the test, ``observes`` the calls of
