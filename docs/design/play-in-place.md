@@ -248,8 +248,8 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 | `PEst` | 今は `Step::Play` が `State::inherited_by` で Estate の代わりに脇の札の指示をたどる | Estate の使用（Command）が、脇の札を `Step::PlayAside` で置いたまま使う |
 | `PTR`、`PTRIn`、`PTRCall` | `ThroneRoom::Choose::resume`、`Plan::play(.., Some(me), 2)`、`Step::Play { by }` | そのまま。置いたまま使う Throne Room の `me.host` は、それを使った場の札である |
 | `PArm` | `Plan::gain`、`Step::Gain` | そのまま |
-| `PSimple` の自分を動かす指示 | `Step::ToTavern(me)` は `me.host` を動かす | `me.this` を動かし、`This::InPlay` でなければ何もしない（`moved: 0`） |
-| `PRC`、`PRCWin`、`PRCGo`、`PRCCall` | `EngineFrame::Resolved` が `me.host` の札で `ActionResolved` の窓を開く。Royal Carriage の `call`、`Step::Call`、`Plan::replay`、`Step::Replay`（`todo!()`） | 窓は `me.this` が場の札で、その札がまだ場にある時だけ開く |
+| `PSimple` の自分を動かす指示 | `Step::ToTavern(me)` は、単位 1（PR 27）から `me.this` を読み、`This::InPlay(r)` の記録 `r` だけを動かす。記録が場を離れていれば何もしない。`This::Supply`、`This::Aside` でも何もしない（`moved: 0`） | Band of Misfits の `Me` に `This::Supply` を作る。ほかの自分を動かす動詞も同じ決まりで書く（下の 4） |
+| `PRC`、`PRCWin`、`PRCGo`、`PRCCall` | `EngineFrame::Resolved` が `me.host` の札で `ActionResolved` の窓を開く。呼ぶことは、窓が酒場マットの札を選んだ時に `turn::fire` が `call` で行う（マットから場へ出し、呼んだ札の記録を `Fired::me` に入れる。単位 1、PR 27。呼ぶための `Step` はない）。その後で Royal Carriage のトリガー `call` が動き、`Plan::replay`、`Step::Replay`（`todo!()`）に進む | 窓は `me.this` が場の札で、その札がまだ場にある時だけ開く |
 | Clean-up の判定（`MechStay`） | `Zones::staying`（`keeps` と保留効果の `hosts`、1段） | そのまま |
 
 ### モデルの変数からエンジンの状態へ
@@ -310,7 +310,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 1. `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`: Overlord が選んだ札に「なる」規則は 2019 年に消えた（E19表、OL表）。今の Overlord は `play_supply` を使う。消してよい。変種 `OverlordBecomes` は、この形で Overlord が自分を廃棄し、使用の数が1つ少なくなることを示す。
 2. `Step::Play` の `inherited_by`、`State::behavior_of(Estate, Whose::Player(owner))`、`types_of(Estate, Whose::Player(owner))`: AD p.17 の旧い規則（持ち主の Estate が脇の札の種別と能力を得る）を実装している。今は、Inheritance を買った人のターンに、誰の Estate でもどこにあっても Command の Action で、使うと Estate の使用と脇の札の使用の2回になり、脇の札の「この札」は脇の札である（IN屋敷、IN表）。種別は手番のプレイヤーで決まり、Estate の持ち主では決まらない。[turn-structure.md](../rules/turn-structure.md) の W3（Estate が受け継いだ札のトリガーを持つ）、7.5（Estate が受け継いだ札の指示をたどる）、10.2（Duration かどうかを受け継いだ札で判断する）も旧い規則で、直す必要がある（この単位はそのファイルを変えない）。変種 `OldEstate` は、この形で Estate が自分を廃棄し、使用の数が1つ少なくなることを示す。
 3. `This::Aside` は、どの脇の札かを持たない。Way of the Mouse の札と、各プレイヤーの Inheritance の札があるので、長く脇に置く記録を名指す形（たとえば `This::Aside(記録)`）が要る。`Step::PlayAside { me }` も同じ。
-4. `Step::ToTavern(me)` は `me.host` を動かす。Overlord が Supply の Royal Carriage を使うと、Overlord が酒場マットへ動く。`me.this` を動かし、場の札でなければ失敗させる。後の単位が足す自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）も同じ決まりにする。変種 `ThisIsHost` が害を示す。
+4. 自分を動かす指示。`origin/main` の `Step::ToTavern(me)` は `me.host` を動かし、Overlord が Supply の Royal Carriage を使うと、Overlord が酒場マットへ動く。変種 `ThisIsHost` が害を示す。単位 1（PR 27）が `Step::ToTavern(me)` を `me.this` を読む形に変えた。`This::InPlay(r)` の記録 `r` だけを動かし、記録が場を離れていれば、場に同じ種類の別の札があっても何もしない。`This::Supply` と `This::Aside` でも何もしない。単位 2 に残るのは、Band of Misfits の `Me` に `This::Supply(card)` を作ること（そうすれば、置いたまま使った Ratcatcher は何も動かさない）と、後の単位が足す自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）を同じ決まりで書くことである。
 5. `EngineFrame::Resolved` と `About::Play(me.host)`: 置いたまま使う札の使用が解決した時、`me.host` は場の札（Band of Misfits）なので、`ActionResolved` の窓が開き、Royal Carriage が場の札を早すぎる時に使い直せてしまう。変種 `RcOnHost` が示す。同じく `Played` の窓と `Fired::play`（`PlayId`）は場の記録でしか使用を名指せないので、置いたまま使う札の使用を「その札の種類の、場にない使用」として名指す形が要る（Merchant のような「使った時」の効果が、Band of Misfits でなく使った札を見るため）。
 6. 合法手の式: Band of Misfits の `allows` に Duration の除外がない。Overlord の `allows` に Command と Duration の除外がない。Inheritance の `allows` は「勝利点でない」で、今の「Command でも Duration でもない」（勝利点の Action は選べる）と違う（E25表、IN詳細）。変種 `EngineFilters` と `EngineInherit` が示す。
 7. `BuyAnswer::PayDebt`: Debt を返すのが購入の答えだけにある。2024 年の規則では自分のターンならいつでも返せる（E24負債）。どの決定に返す手を足すかは Q-0021。[turn-structure.md](../rules/turn-structure.md) の手順 6（Debt を返すのは購入の決定の中だけ）も旧い規則で、直す必要がある。
@@ -338,7 +338,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 | Inheritance で脇に置く札 | 両方。Estate トークンを乗せて、プレイヤーの場の近くに置く | Supply と、まだ買っていないこと | AD p.6、IN詳細 |
 | Way を使うか | 両方。Way を使った札は向きを変えて示す | Way of the Mouse の札が何か（公開）、手札 | ME p.3、ME p.14 |
 | Way of the Mouse の脇の札 | 両方。準備で表向きに脇に置く | なし（準備で決まる） | ME p.14、仮定の表 1（脇は原則として公開） |
-| 酒場マット | 両方。マットの札は表向きと読む（AD p.5 は表か裏かを書かない。[engine-architecture.md](engine-architecture.md) の 597 行目の読みに従う）。呼ぶと場に出る | 自分のマットの札、解決した札が何で、まだ場にあるか | AD p.5、engine-architecture.md の 597 行目の読み |
+| 酒場マット | 両方。マットの札は表向きと読む（AD p.5 は表か裏かを書かない。[engine-architecture.md](engine-architecture.md) の「見えるもの」の表の読みに従う。Q-0025）。呼ぶと場に出る | 自分のマットの札、解決した札が何で、まだ場にあるか | AD p.5、engine-architecture.md の「見えるもの」の表の読み |
 | Royal Carriage を呼ぶか | 両方（呼んだ札が場に出る） | 上と同じ | AD p.5、RC詳細 |
 | Debt トークン | 両方。数は公開と読む（勝利点トークンは誰でも数えてよいと EM p.3 が書き、Debt について書いた所はない） | 自分の Debt の数と、今のコイン | EM p.3、EM p.4 |
 | Debt を返すか | 両方（コインと Debt の数が変わる） | 上と同じ | E24負債 |
@@ -360,8 +360,8 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 | 単位 | 中身 | 宣言の消すものと形を変えるもの（上の「今の宣言では表せない規則」の番号） | 使い始める、消す expect の項目 | 足すエンジンのテスト | 前に答えが要る問い |
 |---|---|---|---|---|---|
-| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | `Step::Call` を動かす | `Step::Call` を使い始める（単位 1 は `Step::Call` を消し、呼ぶことを `fire` に入れた） | P1、P5、P6 の全部の探索に Ratcatcher を入れる。P2 の土台（場の Ratcatcher は酒場マットへ動く） | なし |
-| 2 | Band of Misfits と、置いたまま使う1つの手順（`Step::PlaySupply`、使用の数、`Played` の窓、Way の決定の場所、`ActionResolved` の窓を開かないこと、自分を動かす動詞の失敗、`keeps` の登録） | 4（`Step::ToTavern` が `me.this` を動かし、場の札でなければ失敗する）、5（置いたまま使う札の使用の名指し方と窓）、6 のうち Band of Misfits の `allows`（Duration の除外）、`Me::host` の説明 | `This::Supply` を使い始める | P2 と P3（Band of Misfits で Supply の Ratcatcher を使う）、P4（上の T1、T3 と Caravan の行）、P5、P6、P8（T5）、P10（T4、T6）、T8 のうち Band of Misfits の分 | Q-0020（Supply の Throne Room が手札の Duration を使う時の残り方。この単位が `keeps` の登録を書く） |
+| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | 計画は `Step::Call` を動かすこと。単位 1（PR 27）は `Step::Call` を消し、呼ぶことを `turn::fire` と `call` に入れた。4 のうち `Step::ToTavern` が `me.this` を読む所も単位 1 が作った | `Step::Call` を使い始める計画だった。単位 1 は使い始めずに消した | 単位 1 が足したもの: `ratcatcher.rs` の組んだテスト（使用と呼ぶこと、1つの窓で2枚を呼ぶこと、空の手札、Caravan の引きとの順、Throne Room で1回だけマットへ動き呼んだ札は動かないこと（P2 の土台）、Possession のターン、Outpost のターン、ゲームの終わりの数え方を2つ、見え方を5つ）、`setup.rs` の `ratcatcher_s_call_reaches_the_start_term`、自己検査の `reserve` の数えとそのテスト、照合の始めの廃棄の項と組んだ3つの場合、`check_mutations.sh` の4行、Python の `test_reserve.py`。P1、P5、P6 の全部の探索（上の「全部の探索の範囲と鍵」）はまだなく、単位 1 は足していない | なし |
+| 2 | Band of Misfits と、置いたまま使う1つの手順（`Step::PlaySupply`、使用の数、`Played` の窓、Way の決定の場所、`ActionResolved` の窓を開かないこと、自分を動かす動詞の失敗、`keeps` の登録） | 4 の残り（`Step::ToTavern` は単位 1 で `me.this` を読むようになった。Band of Misfits の `Me` に `This::Supply` を作り、ほかの自分を動かす動詞を同じ決まりで書く）、5（置いたまま使う札の使用の名指し方と窓）、6 のうち Band of Misfits の `allows`（Duration の除外）、`Me::host` の説明 | `This::Supply` を使い始める | P2 と P3（Band of Misfits で Supply の Ratcatcher を使う）、P4（上の T1、T3 と Caravan の行）、P5、P6、P8（T5）、P10（T4、T6）、T8 のうち Band of Misfits の分 | Q-0020（Supply の Throne Room が手札の Duration を使う時の残り方。この単位が `keeps` の登録を書く） |
 | 3 | Royal Carriage と `Step::Replay`、窓の規則（呼べるのは `me.this` が場にある時だけ） | 5（`EngineFrame::Resolved` が `me.this` で窓を開く） | なし | P4（Royal Carriage で Caravan を使い直すと Royal Carriage も残る）、P6（置いたまま使った札の後に呼ぶ手が出ない）、P1（使い直しの繰り返しが積みを伸ばさない） | なし |
 | 4 | Overlord と Debt の返済 | 1（`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消し、`play_supply` に移す）、6 のうち Overlord の `allows`（Command と Duration の除外）、7（`PayDebt` を返せる決定に置く。turn-structure の手順 6） | `State::acting_as` と `Zones::act_as` を消す | P6（Overlord の合法な手）、P7（Band of Misfits と Overlord の双子）、T9 のうち作ったコストでの単体、Debt の返済の単体 | Q-0021（Debt をどの決定で返せるか） |
 | 5 | Inheritance と Way of the Mouse | 2（`inherited_by`、`behavior_of` と `types_of` の Estate の扱い。turn-structure の W3、7.5、10.2）、3（`This::Aside` と `Step::PlayAside` が脇の記録を名指す）、6 のうち Inheritance の `allows` | `This::Aside`（形を変える）、`Impl::way`、`Impl::buy`、`Place::Buyable` を使い始める | P7（Estate と Way of the Mouse の双子）、P9（T7）、P2（脇の記録が残る）、P4（T2）、T8 のうち Estate の分、Q-0019 の答えに合わせた P1 | Q-0019（Way of the Mouse の札の使用の Way）、Q-0022（Adventures のトークン） |

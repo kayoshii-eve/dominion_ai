@@ -22,8 +22,9 @@ fn play(h: Hook<'_, RoyalCarriage>, me: Me) {
     p.to_tavern(me);
 }
 
-/// `f.me` is this card's own play, made by the engine's call step (B2); `f.play` is the
-/// resolved Action. The window lists this trigger only while that Action is in play.
+/// `f.me` names this copy in play: `turn::fire` called it from the Tavern mat (`call`), which is
+/// not a play of it. `f.play` is the resolved Action. The window lists this trigger only while
+/// that Action is in play.
 fn call(h: Hook<'_, RoyalCarriage>, f: Fired) {
     if let (Some(target), Some(me)) = (f.play, f.me) {
         h.plan().replay(target, me);
