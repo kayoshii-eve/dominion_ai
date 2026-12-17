@@ -170,7 +170,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat c407a27a7f640dd5a9faf853d27ddfeb985642ba -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
+git diff --stat 56e3e28dba7d990344225f8c935c42b9a2b2df20 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
 ```
 
 ## The commands
@@ -181,10 +181,10 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs 28 tests. Once, at 27be577 after `cargo clean`, with the release build already made, on
-a shared Apple M4 Max at a load average of 7.9 to 8.7 (one minute; three other runs were going),
-it printed `finished in 38.10s` and `/usr/bin/time -p` printed `real 38.45`; the oracle's full
-run is most of it (`seconds=38.1`). Every one must pass.
+It runs 28 tests. Once, at 56e3e28, with the release build already made, on a shared Apple M4 Max
+at a one-minute load average of 20.2 at the start and 15.1 at the end (other jobs were running;
+the engine gate allowed 8 threads), it printed `finished in 30.15s` and `/usr/bin/time -p` printed
+`real 30.47`; the oracle's full run is most of it (`seconds=30.1`). Every one must pass.
 Plain `cargo test` builds tests at `opt-level = 1` (`[profile.test]` in `engine/Cargo.toml`); there
 the reduced exploration printed `seconds=0.3` and `0.5` and the small oracle `seconds=0.1`, with
 the same counts as in release. Keep `--release` for this command: the full runs are sized for it.
@@ -333,7 +333,7 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`c407a27a7f640dd5a9faf853d27ddfeb985642ba`, on the Band of Misfits unit's branch (pull request 28, its first fix round, after the merge of `origin/main` at `ee6d950`): the last commit that changed the covered code or the checks, at which the three checks were read against the code and passed. Since the previous sync commit (`7d38c68`), the listed files changed in `frame.rs`, `setup.rs` and `turn.rs`: Band of Misfits' play of a Supply card where it lies (`Step::PlaySupply`, `This::Supply`, `About::InPlace`), the flags `lasts` and `repeats_last` that drop what a repeated play of a card not in play sets up for a later turn (`Steps::drop_lasting`), the rows of setup for Band of Misfits, and in this round the arm of `NextPlay` that cannot be reached, now `unreachable!`. No change touches the queue of extra turns, the start or the end of a turn, or the Kani proofs. The oracle's `Tracker` reads Band of Misfits' choices (a Supply Throne Room's single ask, and the second Caravan play it loses, Q-0020 B), and a scripted case of the small run reaches that reading: it fails under the old `Tracker` and under the new one that keeps the second draw. The exploration and the proofs were unchanged and still describe the code: none of them reads a card played where it lies. The commits after it on the same branch change only this
+`56e3e28dba7d990344225f8c935c42b9a2b2df20`, on the Band of Misfits unit's branch (pull request 28, its second fix round): the last commit that changed a file of the diff command's list. Since the previous sync commit (`c407a27`), the only listed file that changed is `turn.rs`, and only its test module `play_in_place`: the busy-mark test now walks real cards (Band of Misfits plays the Supply Throne Room, which plays a second Band of Misfits twice). No non-test code changed, so the queue of extra turns, the start and the end of a turn, and the Kani proofs are as they were at `c407a27`, whose reading stands: the oracle's `Tracker` reads Band of Misfits' choices (a Supply Throne Room's single ask, and the second Caravan play it loses, Q-0020 B), and a scripted case of the small run reaches that reading (it fails under the old `Tracker` and under the one that keeps the second draw); none of the exploration and the proofs reads a card played where it lies. At `56e3e28` the 28 tests of `verify_turns` passed with `wrong=0` and `cargo kani` printed `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` The commits after it on the same branch change only this
 skill, the design documents, and files outside the diff command's list; a commit cannot name its
 own hash, so the sync commit is never the head that records it. Move it forward only after you have read every change to the covered code since this
 commit, confirmed that `Spec`, the properties, `Key` and the proofs still describe the code at the
