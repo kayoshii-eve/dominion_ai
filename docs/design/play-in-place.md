@@ -166,31 +166,41 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 
 コマンドは [models/play-in-place/README.md](models/play-in-place/README.md) のとおりで、どれも1回の実行の出力である。TLC は 4 つのワーカー（`-workers 4`）で動かした。この機械は 16 コアで、他のエージェントと共有しているので、時間は参考の値である。負荷は各実行の終わりに `uptime` が表示した1分の平均である。
 
-| 実行 | TLC の結論（表示した行） | 生成した状態 | 異なる状態 | 深さ | 反例の状態の数 | 時間（TLC の表示） | 終了コード | 負荷（終了時の1分平均） |
-|---|---|---:|---:|---:|---:|---|---:|---:|
-| `Commands` | `Model checking completed. No error has been found.` | 17,884,571 | 16,920,307 | 125 |  | 01min 49s | 0 | 9.82 |
-| `Inherit` | `Model checking completed. No error has been found.` | 284,587 | 267,652 | 95 |  | 02s | 0 | 9.82 |
-| `Mouse` | `Model checking completed. No error has been found.` | 553,851 | 522,956 | 110 |  | 05s | 0 | 9.52 |
-| `InheritWide` | `Model checking completed. No error has been found.` | 5,375,562 | 5,044,374 | 112 |  | 33s | 0 | 9.84 |
-| `MouseWide` | `Model checking completed. No error has been found.` | 11,404,988 | 10,759,405 | 132 |  | 01min 10s | 0 | 11.67 |
-| `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 90 |  | 00s | 0 | 11.67 |
-| `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 91 |  | 00s | 0 | 11.69 |
-| `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 131 |  | 00s | 0 | 11.69 |
-| `LoopCommand` | `Error: Invariant PlaysEnd is violated.` | 82 | 78 | 44 | 31 | 00s | 12 | 11.69 |
-| `LoopMouse` | `Error: Invariant PlaysEnd is violated.` | 132 | 124 | 44 | 22 | 00s | 12 | 11.69 |
-| `MovesInPlace` | `Error: Invariant NotMovedWhenNotInPlay is violated.` | 34 | 31 | 22 | 13 | 00s | 12 | 11.69 |
-| `ThisIsHost` | `Error: Invariant ThisIsThePlayedCard is violated.` | 18 | 16 | 13 | 13 | 00s | 12 | 11.69 |
-| `HostNotKept` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 72 | 68 | 42 | 42 | 00s | 12 | 11.69 |
-| `ChargePile` | `Error: Invariant PileChangesOnlyByGains is violated.` | 13 | 11 | 8 | 8 | 00s | 12 | 11.69 |
-| `EngineFilters` | `Error: Invariant OfferedIsLegal is violated.` | 13 | 11 | 8 | 8 | 00s | 12 | 11.16 |
-| `EngineInherit` | `Error: Invariant OfferedIsLegal is violated by the initial state:` | 表示なし | 表示なし | 表示なし | 1 | 00s | 12 | 11.16 |
-| `RcOnHost` | `Error: Invariant OfferedIsLegal is violated.` | 20 | 18 | 15 | 15 | 00s | 12 | 11.16 |
-| `OldEstate` | `Error: Invariant SameResultAnyHost is violated.` | 28 | 28 | 28 | 28 | 00s | 12 | 11.16 |
-| `OverlordBecomes` | `Error: Invariant SameResultAnyHost is violated.` | 29 | 29 | 29 | 29 | 00s | 12 | 11.16 |
+| 実行 | TLC の結論（表示した行） | 生成した状態 | 異なる状態 | 歴史を除いた異なる状態（`VIEW ProcView`） | 深さ | 反例の状態の数 | 時間（TLC の表示） | 終了コード | 負荷（終了時の1分平均） |
+|---|---|---:|---:|---:|---:|---:|---|---:|---:|
+| `Commands` | `Model checking completed. No error has been found.` | 24,174,431 | 22,896,458 | 16,920,307 | 125 |  | 10min 09s | 0 | 114.32 |
+| `Inherit` | `Model checking completed. No error has been found.` | 343,864 | 324,050 | 267,652 | 95 |  | 07s | 0 | 110.81 |
+| `Mouse` | `Model checking completed. No error has been found.` | 756,290 | 715,780 | 522,956 | 110 |  | 14s | 0 | 65.27 |
+| `InheritWide` | `Model checking completed. No error has been found.` | 7,909,080 | 7,445,196 | 5,044,374 | 112 |  | 02min 31s | 0 | 75.59 |
+| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 | 10,759,405 | 132 |  | 07min 53s | 0 | 70.28 |
+| `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 513 | 90 |  | 00s | 0 | 67.13 |
+| `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 527 | 91 |  | 00s | 0 | 65.92 |
+| `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 1,783 | 131 |  | 01s | 0 | 65.92 |
+| `MouseReadsA` | `Model checking completed. No error has been found.` | 152 | 140 |  | 35 |  | 01s | 0 | 65.27 |
+| `LoopCommand` | `Error: Invariant PlaysEnd is violated.` | 82 | 78 |  | 44 | 31 | 00s | 12 | 72.50 |
+| `LoopMouse` | `Error: Invariant PlaysEnd is violated.` | 132 | 124 |  | 44 | 22 | 00s | 12 | 72.50 |
+| `MovesInPlace` | `Error: Invariant NotMovedWhenNotInPlay is violated.` | 34 | 31 |  | 22 | 13 | 00s | 12 | 70.28 |
+| `ThisIsHost` | `Error: Invariant ThisIsThePlayedCard is violated.` | 18 | 16 |  | 13 | 13 | 00s | 12 | 67.13 |
+| `HostNotKept` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 72 | 68 |  | 42 | 42 | 00s | 12 | 112.53 |
+| `HostStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 27 | 25 |  | 22 | 22 | 00s | 12 | 112.53 |
+| `KeepsTransitive` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 623 | 602 |  | 71 | 63 | 00s | 12 | 75.59 |
+| `DurWayStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 195 | 188 |  | 36 | 20 | 00s | 12 | 114.32 |
+| `ChargePile` | `Error: Invariant PileChangesOnlyByGains is violated.` | 13 | 11 |  | 8 | 8 | 01s | 12 | 78.22 |
+| `EngineFilters` | `Error: Invariant OfferedIsLegal is violated.` | 13 | 11 |  | 8 | 8 | 00s | 12 | 114.32 |
+| `EngineInherit` | `Error: Invariant OfferedIsLegal is violated by the initial state:` | 表示なし | 表示なし |  | 表示なし | 1 | 00s | 12 | 112.53 |
+| `RcOnHost` | `Error: Invariant OfferedIsLegal is violated.` | 20 | 18 |  | 15 | 15 | 00s | 12 | 67.13 |
+| `OldEstate` | `Error: Invariant SameResultAnyHost is violated.` | 28 | 28 |  | 28 | 28 | 00s | 12 | 70.28 |
+| `OverlordBecomes` | `Error: Invariant SameResultAnyHost is violated.` | 29 | 29 |  | 29 | 29 | 00s | 12 | 70.28 |
+| `CountOnce` | `Error: Invariant EveryPlayCounted is violated.` | 42 | 40 |  | 22 | 22 | 00s | 12 | 114.32 |
+| `EstateAnyTurn` | `Error: Invariant EstateOnlyInInheritorsTurn is violated.` | 30 | 27 |  | 16 | 7 | 00s | 12 | 112.53 |
+| `SkipAfterEmpty` | `Error: Invariant ThroneRoomPlaysTwice is violated.` | 68 | 64 |  | 33 | 33 | 00s | 12 | 67.13 |
+| `MouseReadsB` | `Error: Invariant ReadsAtMostThreePlays is violated.` | 1,000 | 974 |  | 44 | 29 | 00s | 12 | 65.27 |
 
-- 本体と双子の組と広げた組の 8 つは `No error has been found` を表示し、変種の 11 は狙った性質の `is violated` を表示した。どの実行も 5 分より短い。最も長いのは `Commands` である。
-- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（`sed 's/MaxDepth = 8/MaxDepth = N/' Commands.cfg` などで作った一時のファイル）で測った: `Commands` は 6（`MaxDepth = 5` で `PlaysEnd` が落ち、6 で通った。6 の実行は `Finished in 02min 40s`）、`Inherit` と `Mouse` は 5（4 で落ち、5 で通った）。どれも上限の 8 より浅い。
-- 構文: `tla2sany.SANY MC.tla` は `SANY2 Version 2.2 created 08 July 2020` を表示し、エラーも警告も出さなかった（`grep -c -i warning` が 0）。
+- 実行は head `7c9c7b2` のモデルのファイルを `git archive` で取り出した、作業ツリーの外の写しで行った（README の繰り返しに、各実行の後の `uptime` を足し、`$out` を消せる場所に置いた。それ以外は README のとおり）。全体は `total_seconds=1282`。本体と双子の組と広げた組の 8 つと `MouseReadsA` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。最も長いのは `Commands`（10min 09s）である。この機械はこの間、他のエージェントの仕事で負荷が 65 から 114 あり、時間は前の版（負荷 10 前後）より長い。
+- 反例を出す実行の状態の数は、4 つのワーカーの順で実行ごとに少し変わる（`DurWayStays` は別の実行で 185、`KeepsTransitive` は 598、`MouseReadsB` は 1,037 だった）。反例の状態の数（TLC が表示した `State N:` の数）も同じ。
+- 歴史（`log`、`open`）を足したので、本体と広げた組の「異なる状態」は増えた（`Commands` は 16,920,307 から 22,896,458）。同じ手順の状態に、違う歴史で届く道があるからである。歴史は手順が読まないので、手順の動きは変わらないはずである。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で同じ8つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。8つとも「異なる状態」と深さが、歴史を足す前の数（上の表の右の列。前の版の表と同じ）とちょうど同じだった。たとえば `Commands` は `17884571 states generated, 16920307 distinct states found`、深さ 125。双子の組は歴史を足しても数が変わらない。
+- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ちた（9,769 状態）。COMMANDS6 どれも上限の 8 より浅く、前の版の 6、5、5 と同じである。
+- 構文: `tla2sany.SANY MC.tla` は終了コード 0 で、出力の `grep -c -i -E 'warning|error'` は 0 だった。
 
 ## 誤った変種
 
