@@ -24,8 +24,8 @@ Three checks, each covering a gap the others leave. None is complete alone.
   Clean-up, A1, the end or which turns the documents leave waiting.
 
 `Spec` in `verify_turns.rs` is the one statement of the documents' rule that the exploration and
-the oracle both compare with: the next turn and what stays waiting, the hand drawn, what stays in
-play, the tie rule and who answers in a possessed turn. The design, the numbers and the planted
+the oracle both compare with: the next turn and what stays waiting, the hand drawn, the Caravan
+draws owed, what stays in play, the tie rule and who answers in a possessed turn. The design, the numbers and the planted
 breaks are in `docs/design/formal-verification.md` (Japanese).
 
 ## What it promises
@@ -43,12 +43,25 @@ Each property, with the harm if it breaks:
 3. The next turn is one that `docs/rules/turn-structure.md` 1.2 and 1.3 name: the last turn's
    player's waiting turns first, then the other player's, then the normal order. Harm: the wrong
    player moves.
-4. A turn that plays Outpost draws a next hand of three (five otherwise, plus Caravan's draws,
-   fewer only when deck and discard pile are both empty); every decision of a possessed turn is
-   answered by the possessor. Harm: wrong hand sizes; the possessed player controls their own turn.
+4. A turn that plays Outpost draws a next hand of three, five otherwise; at its owner's next
+   turn, of whatever kind and whoever took the turns between, each play of Caravan draws one
+   more card; fewer only when deck and discard pile are both empty. Every decision of a possessed
+   turn is answered by the possessor. Harm: wrong hand sizes; the possessed player controls their
+   own turn. What each check compares:
+   - The Clean-up hand, at the next decision, when the next turn is another player's: both.
+   - The hand at the first decision of a turn past its start-of-turn window (Caravan's draws are
+     made by then), against what the player held when the turn began plus the draws its own
+     record of plays says it is owed (`Spec::owed`), never the engine's pending entries. What it
+     held: its Clean-up hand when the turn before was its own; otherwise, in the exploration, its
+     hand as the harness left it that transition (`Node::owed` carries the draws), and in the
+     oracle, its hand at the last decision before the turn began. The oracle skips the turns that
+     began from a step out of another player's Action phase, which may have changed the hand
+     unseen (`start_hands_unseen`, 24 in the full run), and the turns after a silent one.
+   - Who answers: both.
 5. After each Clean-up, the turn player has in play what the documents say stays: an Outpost
-   exactly when its turn comes next, each Caravan, and a Throne Room only when it played a
-   Duration card directly that stays. Harm: cards leave the deck cycle, or come back early.
+   exactly when its turn comes next, each Caravan, and each Throne Room once when it played
+   directly at least one Duration card that stays (whatever else it played; not when it played
+   only a Throne Room that did). Harm: cards leave the deck cycle, or come back early.
 6. Every `step` returns a decision or the end of the game, and starts at most two turns (rule A1).
    Harm: a caller hangs, or misses a turn's decisions.
 7. The game is over once the turn that met its end condition is over, whatever turns wait, and no
@@ -108,7 +121,7 @@ Coverage record. Run the checks when a diff from the sync commit touches any of 
 | 1 | `engine/src/turn.rs`: `ExtraTurns`, `ExtraTurns::end_turn`, `ExtraTurns::take`, `ThisTurn`, `Step::ExtraTurn` in `run_step`; `engine/src/cards/alchemy/possession.rs`: `play`; `engine/src/state.rs`: `Inline` | exploration, oracle, Kani |
 | 2 | `turn.rs`: `ExtraTurns::take`, `previous_was_mine`, `start_turn` | exploration, oracle, Kani (`take` only) |
 | 3 | `turn.rs`: `ExtraTurns::take`, `start_turn` (the normal player from `Tokens::normal_turns`), `end_turn`; `possession.rs`: `play` | exploration, oracle, Kani (`take` only) |
-| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `start_turn` (`Turn::controller`); `engine/src/frame.rs`: `State::actor` | exploration, oracle |
+| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn`, `Window`; `engine/src/frame.rs`: `State::actor` | exploration, oracle |
 | 5 | `engine/src/zones.rs`: `Zones::staying`, `Zones::cleanup`; `outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`; `engine/src/cards/dominion/throne_room.rs`: `Choose::resume`; `turn.rs`: `Step::Play` in `run_step`, `start_turn`, `end_turn` | exploration, oracle |
 | 6 | `frame.rs`: `State::step`, `State::run_with`; `turn.rs`: `start_turn` (`Turn::return_first`) | exploration |
 | 7 | `turn.rs`: `end_turn`; `frame.rs`: `State::run_with` | exploration, oracle |
@@ -127,15 +140,18 @@ pull request:
   exploration then covers it.
 - A part the arrangement writes (hands, decks, discard piles, Actions, the Supply) or the turn
   number: the exploration cannot vary it without dropping the arrangement. Rely on the oracle,
-  run its full size, and check in its output that the games reach the case (for example
-  `short_hands`, or a turn number past the one the code tests). If they do not, add a unit test
-  that builds the case with `selfcheck::kit::Game`.
+  run its full size, and check in its output that the games reach the case: its third line
+  prints `max_turn` (the latest turn), `max_discard` (the largest discard pile) and `min_deck`
+  (the shortest deck) seen at any boundary, and its second `short_hands`. To search more games,
+  set `NATURAL_SEED` (decimal or `0x` hexadecimal; the default is `0x7475726e`) and, for the
+  full run, `NATURAL_GAMES` (games per agent). If they do not reach it, add a unit test that
+  builds the case with `selfcheck::kit::Game`, as `natural::tests` does for nested Throne Rooms.
 
 The diff below compares the working tree, uncommitted edits included, with the sync commit.
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat 7022ef0974f11679ebd25aa9cee502e570566575 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs
+git diff --stat 2d7ce8131c71a9293658e11b544f8dee254c7f17 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs
 ```
 
 ## The commands
@@ -146,9 +162,9 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs six tests. Once, after the build, on a shared Apple M4 Max at a load average of 9.5 to
-10.2, it printed `finished in 29.64s` and `/usr/bin/time -p` printed `real 30.02`; the oracle's
-full run is most of it (`seconds=29.6`). Every one must pass.
+It runs ten tests. Once, after `cargo clean`, on a shared Apple M4 Max at a load average of 7.6
+to 9.0 (one minute), it printed `finished in 29.87s` and `/usr/bin/time -p` printed `real 39.11`
+with the release build; the oracle's full run is most of it (`seconds=29.9`). Every one must pass.
 
 - `the_turn_sequence_holds_in_the_reduced_scope`: all 64 sets of plays with at most 3 witnesses
   per key. Plain `cargo test` (and so CI) runs it.
@@ -160,14 +176,22 @@ full run is most of it (`seconds=29.6`). Every one must pass.
 - `natural::tests::the_turn_sequence_holds_in_natural_games`: 40 games per agent. Plain
   `cargo test` (and so CI) runs it.
 - `natural::tests::the_turn_sequence_holds_in_many_natural_games`: 20,000 games per agent.
+- Four `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans): what
+  `Tracker` reads and `Spec::in_play_after` says stays against what the engine keeps.
 
 Each exploration prints `keys`, `witnesses`, `transitions`, `key_mismatches` and `seconds`, then
-one line per property with `checked=` and `violations=`. Each oracle run prints, per agent and for
-both, `games`, `boundaries`, `jumps`, `outpost_turns`, `possessed_turns`, `lapsed`, `ends`,
-`ends_with_turns_waiting`, `ties` and `wrong`, then `hands`, `short_hands`, `in_play` and
-`possessed_decisions`. It fails on any difference, and on a zero in `games`, `boundaries`,
-`outpost_turns`, `possessed_turns`, `lapsed`, `ends_with_turns_waiting`, `ties` or
-`possessed_decisions` (and `short_hands` in the full run).
+one line per property with `checked=` and `violations=`. Each oracle run prints its seed, then
+per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_turns`,
+`possessed_turns`, `lapsed`, `ends`, `ends_with_turns_waiting`, `ties`, `wrong`; then `hands`,
+`short_hands`, `start_hands`, `owed_draws`, `owed_after_another_turn`, `start_hands_unseen`,
+`in_play`, `thrones_unseen`, `decisions`, `possessed_decisions`; then `max_turn`,
+`max_discard`, `min_deck`. It fails on any difference, and on a zero in a count that says the
+games never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
+`possessed_turns`, `possessed_decisions`, `owed_draws` and `owed_after_another_turn`: over six
+seeds (`NATURAL_SEED` unset and 1 to 5) at 40 games per agent, their smallest values were 80,
+7733, 110, 12, 41, 117 and 115. `lapsed`, `ends_with_turns_waiting`, `ties` and `short_hands`
+fell to 2, 0, 3 and 0 there (seed 3 had no end with turns waiting), so only the full run requires
+them; in the full run each was at least 93 on all six seeds.
 
 The Kani proofs, run by hand (CI does not run them: the runner has no Kani):
 
@@ -176,17 +200,17 @@ cd engine && cargo kani
 ```
 
 Kani 0.68.0 is installed on this machine (`.orchestrate/tools/README.md`); do not install it
-anywhere else. Once, after `cargo clean`, it printed `Verification Time: 41.509075s` for `take`
-and `9.007509s` for `end_turn`, and `real 57.64` with the build. Each harness must print `VERIFICATION:- SUCCESSFUL`, and the
-summary `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` A run of one harness:
+anywhere else. Once, at 2d7ce81, it printed `Verification Time: 43.957367s` for `take` and
+`9.267269s` for `end_turn`, and `real 60.53`. Each harness must print `VERIFICATION:- SUCCESSFUL`,
+and the summary `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` A run of one harness:
 `cargo kani --harness take_hands_out_only_what_the_limits_allow`.
 
 ## Reading a failure
 
-The exploration prints `counterexample:`, a sequence of turns in the game's words, for example
+The exploration prints `counterexample (<readings>):`, a sequence of turns in the game's words, for example
 `P0's normal turn plays Outpost, Possession; P0's Outpost turn plays nothing; then ...`. The oracle
 prints one line per kind of difference (`the next turn`, `the turns left waiting`, `the hand`,
-`what stays in play`, `the end`, `the tie rule`, `who answers`, `turns per step`) with its count
+`the hand at a turn's start`, `what stays in play`, `the end`, `the tie rule`, `who answers`, `turns per step`) with its count
 and the first game: its number, agent, `auto_single`, its last four turns with their numbers, and what differed. Replay
 either as a unit test with `selfcheck::kit::Game` before deciding anything. Kani prints
 `VERIFICATION:- FAILED` and `Failed Checks:` with the assertion message that failed;
@@ -201,15 +225,28 @@ with the values of a failing case (the flag is unstable in Kani 0.68.0 and needs
   documents (or an ADR or an answered question) and its tests. Then update `Spec`, the property
   or the proof from the new text, cite it in the commit, and plant the new rule's break to show
   the check still fails on it.
-- Four open questions are encoded as readings, each in one place:
-  - Q-0011 (the order of waiting turns): `Spec::next`, the last turn's player's turns first.
-    The proof's "previous player first" assertion in `take_hands_out_only_what_the_limits_allow`
-    states the same reading.
-  - Q-0016 (Outpost stays until its turn's Clean-up): `Spec::in_play_after`.
-  - Q-0017 (a row counted in the order turns are taken): `Spec::allowed`, and `forbidden` in the
-    proofs.
-  - Q-0018 (a possessed turn is its player's turn, so an Outpost turn after it is taken):
-    `Spec::allowed` and `Spec::reserve`.
+- Every failure names the open questions its property's statement rests on: the exploration's
+  `counterexample (...)`, each oracle line's `(P<n>, ...)` (`READINGS` in `verify_turns.rs`, the
+  oracle's `KINDS`), and the Kani messages `(reading of Q-0011)` and
+  `(readings of Q-0017, Q-0018)`. A failure that names none is not about a reading.
+- Four open questions are encoded as readings. Each reading was flipped in a copy of `engine/`
+  (`scratch/tools/plants3.py` of the unit that wrote this, untracked), with what failed:
+
+  | Question and the reading flipped | Places edited | What failed (reduced exploration; oracle at 40 / 20,000 games per agent) |
+  |---|---|---|
+  | Q-0011 (order of waiting turns), to the user's answer: the whole queue in the order reserved | 1: `first` in `Spec::next` is the head of `pool` alone | P1 576 and 576 violations (off, on), P3 576 (on); oracle passes at 40, `the turns left waiting` 1 at 20,000 |
+  | Q-0016 (Outpost stays until its turn's Clean-up), to B: it leaves at its own Clean-up | 1: `outpost` in `Spec::in_play_after` | P5 864 and 864; `what stays in play` 141 / 66864 |
+  | Q-0017 (a row counted in the order turns are taken), to B: in the player's own turns | 4, all in `Spec`: a field `last: [u8; 2]`, its value in `Spec::start`, its update in `Spec::then`, and `P => self.last[t.0 as usize] == N` in `Spec::allowed` | P2 216 and 864, P3 216 and 1080; `the next turn` 1 / 413 |
+  | Q-0018 (a possessed turn is its player's turn), to B: no Outpost turn right after its player's possessed turn | 1: the `O` arm of `Spec::allowed` | P2 864 and 864, P3 864 and 1728; `the next turn` 1 / 449 |
+
+  Q-0017 cannot be one place: the record of each player's last turn is not part of the state
+  under the current reading, and kept there it makes witnesses that the key rightly merges
+  differ. With only the record added (the first three edits, reading A), the full exploration
+  printed `key_mismatches=10695` and `9101`. Under B the engine would need such a record too
+  (inferred, not built), and `Key` with it.
+
+  The Kani proofs state Q-0011 in the "previous player first" assertion and Q-0017 and Q-0018 in
+  `forbidden`; flipping a reading there is a change to the proofs too.
 - `panicked` under P6 names the engine's or the harness's panic. A `harness:` message means the
   turn could not be played as the scope says (a decision did not come); read it as a change in
   the turn's decisions, not as a pass.
@@ -253,9 +290,10 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`7022ef0974f11679ebd25aa9cee502e570566575`, the last commit that changed the engine, at which the
-three checks were read against the code and passed. The commits after it on the same branch change
-only this skill and the design document; a commit cannot name its own hash, so the sync commit is
+`2d7ce8131c71a9293658e11b544f8dee254c7f17`, the last commit that changed the covered code or the
+checks, at which the three checks were read against the code and passed. The commits after it
+on the same branch change only this skill, the design document, and files outside the diff
+command's list (the merge of main); a commit cannot name its own hash, so the sync commit is
 never the head that records it. Move it forward only after you have read every change to the covered code since this
 commit, confirmed that `Spec`, the properties, `Key` and the proofs still describe the code at the
 new commit, and seen the commands pass there. When covered code changed without these checks, use

@@ -9,7 +9,7 @@
 - 1つの節点は、あるターンが最初に返した決定で止まった本物の `State` である。
 - 1つの遷移は、その節点から1ターンを本物のカードの使用で進め、`State::step` を、後のターンが決定を返すかゲームが終わるまで呼ぶ。
 - 状態は鍵（下の「鍵」）で合わせ、新しい鍵が出なくなるまでたどる。深さの上限はない。たどり着く鍵の集まりが閉じるので、範囲の中のどれだけ長い遊び方にも性質が成り立つと言える。ただしそれは、確かめるコードが、鍵と、証人が変える部分の外を読まない時に限る（下の「鍵」の「通った時に言えること」）。
-- 各遷移で8つの性質を確かめる。比べる相手は、文書から書いた次のターンの決まり（`Spec`）と、性質の文そのものである。`Spec` は `ExtraTurns` を写したものではない。手札の枚数、場に残る札、同点の決まり、操られたターンで答える人も `Spec` に書き、探索と自然な対局の照合が同じものを使う。読みを変える時は1か所を変える。
+- 各遷移で8つの性質を確かめる。比べる相手は、文書から書いた次のターンの決まり（`Spec`）と、性質の文そのものである。`Spec` は `ExtraTurns` を写したものではない。手札の枚数、Caravan が次のターンに引く枚数、場に残る札、同点の決まり、操られたターンで答える人も `Spec` に書き、探索と自然な対局の照合が同じものを使う。未決の質問の読みを変える時に書き換える所は、下の「2回目のレビューの直し」の表にある。
 
 答えないこと: 範囲の外のカード、3人以上、1ターンの中での使う順、手で置いた状態（下の「手で置いたもの」）の外で起きること。鍵が足りることは、各鍵に残した証人の状態で確かめた（下）。証人にならなかった状態については、その確かめを通した推論である。手で置いた部分が効く変更は、探索では見えない。それを自然な対局の照合が補う。
 
@@ -41,8 +41,11 @@
 1. 追加ターンを1つも落とさず、列は文書が待たせるターンだけをちょうど持つ。害: 規則が与える追加ターンを失うか、与えないターンを得る。コード: `turn.rs` の `ExtraTurns`、`ExtraTurns::end_turn`、`ExtraTurns::take`、`ThisTurn`、`run_step` の `Step::ExtraTurn`、`cards/alchemy/possession.rs` の `play`。確かめ方: 各遷移で `ExtraTurns::dropped` が 0 で、列の中身が文書の待つターンと等しい。列がいちばん長くなった時の長さも測る（`Measure::queue`）。探索が示すのは、落ちるターンがないことと、範囲の中で列がいちばん長くて 3 であることである。容量が 3 でもこの確かめは通るので、容量 4 そのものは確かめていない。容量 4 を超えないことと、入りきらないターンを `dropped` がちょうど数えることは、Kani の証明が示す（下）。
 2. Possession のターンはそのプレイヤーの2回続けての追加ターンにならず、Outpost のターンはそのプレイヤーの3回続けてのターンにならない（Q-0017 の選択肢 A、ターンが行われる順で数える）。害: エラッタが許さないターンを得る。コード: `ExtraTurns::take`、`previous_was_mine`、`start_turn`。確かめ方: 実際に行われたターンの並びで、各ターンを直前の2つと比べる。
 3. 次のターンは文書の決まりが名指すものである。直前のターンのプレイヤーの待つターンが先、次に相手の待つターン、なければ通常の順。1人に複数待つ時はその人がどの順を選んでもよいとして、次のターンについては選べる順を全部比べる。その先は、エンジンが残した列だけをたどる（選ばなかった順の残りはたどらない）。害: 違うプレイヤーが動く。コード: `ExtraTurns::take`、`start_turn`（通常のターンのプレイヤーを `Tokens::normal_turns` で選ぶ）、`end_turn`、`possession.rs` の `play`。選ぶ順がその後のターンも変えないことは、この探索では示していない。PR 22 のレビューが、文書の決まりだけの型で確かめた（レビューの作業木にある未追跡の道具 `scratch/tools/orders.py` の出力、`abstract states=45 transitions=180 next_turn_depends_on_order=0 remainder_depends_on_order=8 later_turns_depend_on_order=0`）。選ぶ順で残りの列が変わる場合は 8 あるが、その後に行うターンはどの順でも同じだった。
-4. Outpost を使ったターンの次の手札は3枚で、Possession のターンの決定は全部、操る人が答える。害: 手札の枚数が違う。操られた人が自分のターンを決める。コード: `cards/seaside/outpost.rs` の `play`、`cleanup_discard`、`Step::CleanupDraw`、`start_turn` の `Turn::controller`、`frame.rs` の `State::actor`。獲得が操る人に行くことは、範囲のカードが獲得しないので確かめていない。
-5. 各 Clean-up の後、ターンのプレイヤーの場には文書が残すと言う札だけがある。Outpost はそのターンが次に来る時だけ、Caravan は全部、Throne Room は残る Duration を直接使ったものだけ（Throne Room で使った Throne Room は残らない）。害: 札が山札の巡りから外れる、または早く戻る。コード: `zones.rs` の `Zones::staying` と Clean-up の移動、`outpost.rs` の `play`、`cards/seaside/caravan.rs` の `play`、`cards/dominion/throne_room.rs` の `Choose::resume`、`run_step` の `Step::Play`（`keeps`）、`start_turn`、`end_turn`。
+4. Outpost を使ったターンの次の手札は3枚、ほかは5枚で、Caravan を1回使うごとに、持ち主の次のターン（種類を問わず、間に誰のターンがあっても）の始めに1枚多く引く。少なくてよいのは、山札と捨て札がどちらも空の時だけである。Possession のターンの決定は全部、操る人が答える。害: 手札の枚数が違う。操られた人が自分のターンを決める。コード: `cards/seaside/outpost.rs` の `play`、`cards/seaside/caravan.rs` の `play` と `NextTurn::resume`、`cleanup_discard`、`Step::CleanupDraw`、`start_turn`（`Turn::controller`、残す保留効果、ターンの始めの窓）、`end_turn`、`Window`、`frame.rs` の `State::actor`。獲得が操る人に行くことは、範囲のカードが獲得しないので確かめていない。確かめ方は、比べるものごとに次のとおり。
+   - Clean-up の手札（3枚か5枚）: 次のターンが他のプレイヤーのものなら、次の決定で比べる。探索と照合の両方。
+   - 次のターンの手札: そのターンの始めの窓を過ぎた最初の決定で（Caravan の引きはそこまでに済む）、ターンが始まった時に持っていた枚数と、自分の使った記録から数えた引く枚数（`Spec::owed`）の和と比べる。エンジンの保留効果は読まない。持っていた枚数は、前のターンが自分のものならその Clean-up の手札である。そうでなければ、探索では、その遷移で手で置いた後の手札（引く枚数は節点の `owed` が運ぶ）、照合では、ターンが始まる前の最後の決定での手札である。照合は、他のプレイヤーの Action のフェイズの決定から1回の `step` でターンが始まった時には比べない。その `step` の中で、見えないまま手札が変わりうるからである（`start_hands_unseen`、全部の実行で 24）。決定を返さないターンの後も比べない。探索では、ターンの始めの選択で止まった節点の写しに Village を1枚手札に入れてから（数えない）始めの選択に答え、`auto_single` を入れた時もターンが Action の決定で止まるようにする。
+   - 答える人: 探索と照合の両方。
+5. 各 Clean-up の後、ターンのプレイヤーの場には文書が残すと言う札だけがある。Outpost はそのターンが次に来る時だけ、Caravan は全部、Throne Room は、残る Duration を少なくとも1枚直接使ったものが1枚ずつ（ほかに何を使っても1枚。Throne Room だけを使い、その Throne Room が Duration を使った時は残らない）。害: 札が山札の巡りから外れる、または早く戻る。コード: `zones.rs` の `Zones::staying` と Clean-up の移動、`outpost.rs` の `play`、`cards/seaside/caravan.rs` の `play`、`cards/dominion/throne_room.rs` の `Choose::resume`、`run_step` の `Step::Play`（`keeps`）、`start_turn`、`end_turn`。
 6. どの `step` も決定かゲームの終わりを返し、その間に始めるターンは 2 以下である（A1）。害: 呼び出し側が止まる、またはターンの決定を見落とす。コード: `frame.rs` の `State::step` と `State::run_with`、`start_turn` の `Turn::return_first`。確かめ方: 各 `step` の後、止まった位置か結果があり、ターンの番号の増えが 2 以下である。返らない `step` は、`Draws` が1遷移で 1,000 枚を引いた所で止め、P6 の違反に数える。
 7. ゲームは終わりの条件が成り立ったターンの終わりに終わり、待つターンがあっても、その後にターンは始まらない。害: 終わった後の追加ターンが結果を変える。コード: `end_turn`、`State::run_with`。確かめ方: 終わりの遷移で結果があり、ターンの番号が増えず、決定がなく、次の手札は引いてある。
 8. 同点の決まりは通常のターンだけを数える。害: 同点で違うプレイヤーが勝つ。コード: `score`、`start_turn`。確かめ方: 両方 28 点なので、勝者は `Spec` が数えた通常のターンの数で決まる（P0 が1つ多ければ P1、同じなら分け合う）。
@@ -90,9 +93,10 @@
 `engine/src/verify_natural.rs`（`verify_turns` の子のモジュール `natural`、テストだけ）は、手で置かない対局でエンジンを同じ `Spec` と比べる。
 
 - 対局: 自己検査（`selfcheck`）の 29 種の王国のカードから 10 種を選ぶ。対局の番号を 4 で割った余りで、Outpost と Possession の両方、Outpost だけ、Possession だけを入れ、余りが 3 の時はどちらも入れない。残りは等しい確からしさで選ぶ。手は自己検査の `Uniform` と `Greedy` が選び、`auto_single` は対局ごとに入れる時と切る時を交互にする。1,000 ターンを超えた対局は打ち切って `capped` に数える。
-- ターンの境目ごとに比べること: 次のターンと待つターン（`Spec::next`。1回の `step` が2ターン始めたら、間のターンも開く）、終わったターンのプレイヤーの手札（`Spec::hand` の 3 枚か 5 枚に、もう引いた Caravan の枚数を足す。少なくてよいのは、山札が空で、捨て札が、Possession のターンで脇に置かれて Clean-up の後に戻った札の数以下の時だけ）、場に残る札（`Spec::in_play_after`。ほかの札が残っていないことも見る）、ゲームの終わり（条件を満たしたターンで終わり、その前の境目では満たしていない）、同点の決まり（`Spec::winner`）、各決定に答える人（`Spec::actor`）。1回の `step` が始めたターンが 3 以上でも落とす。
+- ターンの境目ごとに比べること: 次のターンと待つターン（`Spec::next`。1回の `step` が2ターン始めたら、間のターンも開く。待つターンは並びを問わずに比べる）、終わったターンのプレイヤーの手札（次のターンが他のプレイヤーのものなら、次の決定で `Spec::hand` の 3 枚か 5 枚と比べる。少なくてよいのは、山札が空で、捨て札が、Possession のターンで脇に置かれて Clean-up の後に戻った札の数以下の時だけ）、次のターンのプレイヤーの手札（そのターンの始めの窓を過ぎた最初の決定で、上の性質 4 のとおりに比べる）、場に残る札（`Spec::in_play_after`。ほかの札が残っていないことも見る）、ゲームの終わり（条件を満たしたターンで終わり、その前の境目では満たしていない）、同点の決まり（`Spec::winner`）、各決定に答える人（`Spec::actor`）。1回の `step` が始めたターンが 3 以上でも落とす。
 - 1ターンに何を使ったかは、決定の流れから数える（行動フェイズで使う札、Throne Room が選ぶ札、Vassal が使う札）。Throne Room で Throne Room を使い、`auto_single` を入れた時は、強制された選択が返らないので、どの Throne Room が何を使ったか分からない。その境目では Throne Room の枚数を比べない（`thrones_unseen`）。
-- 数え: 対局、境目、Outpost のターン、Possession のターン、行われずに消えたターン（`lapsed`）、終わり、ターンが待ったままの終わり、同点、手札、足りなかった手札、場、決定、Possession のターンの決定。違いは種類ごとに数と最初の例を出す。テストは、違いが1つでもあるか、`games`、`boundaries`、`outpost_turns`、`possessed_turns`、`lapsed`、`ends_with_turns_waiting`、`ties`、`possessed_decisions` のどれかが 0 なら落ちる（全部の実行では `short_hands` も）。
+- 数え: 対局、境目、Outpost のターン、Possession のターン、行われずに消えたターン（`lapsed`）、終わり、ターンが待ったままの終わり、同点、Clean-up の手札（`hands`）、足りなかった手札、ターンの始めの手札（`start_hands`）、そのうち引く枚数が 1 以上のもの（`owed_draws`）とその中で間に他のプレイヤーのターンがあったもの（`owed_after_another_turn`）、比べなかったターンの始め（`start_hands_unseen`）、場、決定、Possession のターンの決定。3行目に、境目で見た最も遅いターン（`max_turn`）、最も多い捨て札（`max_discard`）、最も少ない山札（`min_deck`）を出す。違いは種類ごとに数、その種類が破る性質、その性質の文が立つ未決の質問、最初の例を出す。テストは、違いが1つでもあれば落ちる。どれかが 0 なら落ちる数（ガード）は、下の「2回目のレビューの直し」に書く。
+- 種: `NATURAL_SEED`（10進か `0x` の16進。既定は `0x7475726e`）で対局の種を変えられ、全部の実行では `NATURAL_GAMES` で手ごとの対局の数も変えられる。違いを探す時に使う。
 
 大きさは2つ。ふつうの `cargo test`（CI も）が動かす `the_turn_sequence_holds_in_natural_games` は、手ごとに 40 局である。スキルのコマンドが動かす `the_turn_sequence_holds_in_many_natural_games`（`#[ignore]`）は、手ごとに 20,000 局である。数は下の「数」の節にある。
 
@@ -112,6 +116,8 @@
 範囲の中で、今のコードはどの性質も破らない。下の実行で、探索の8つの性質の違反は全部 0、鍵の食い違いも 0、自然な対局の照合の違いも 0 で、Kani の2つの証明はどちらも通った。
 
 ## 数
+
+この節の数は 7022ef0 のものである。照合の Throne Room と Caravan の比べを直した後の数は、下の「2回目のレビューの直し」の「この回の数」にある。
 
 HEAD 7022ef0 で、`cargo clean` の後、`cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture` を1回動かした（ビルドは別に済ませた）。6つのテストが通り（`test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 386 filtered out; finished in 29.64s`）、`/usr/bin/time -p` は `real 30.02` を出した。前後の load average は 9.51 と 10.20 だった（`sysctl -n vm.loadavg`、16 コアの Apple M4 Max を他の作業と分け合う）。時間は参考の値である。探索の数は、bf4ee1d の時と同じだった。
 
@@ -234,6 +240,104 @@ PR 22 のレビューが探索を通ると示した3つ（`turn.rs` の `start_t
 - Kani だけが落とす変更: `ExtraTurns::end_turn` の空きの確かめを外す（`if false`）。スキルのコマンドは `test result: ok. 6 passed` で通り、`cargo kani` は `end_turn_keeps_every_turn_earned_or_counts_it_dropped` で `Failed Checks: "Inline capacity {N} exceeded: a bound in the capacity table is wrong"` と `Complete - 1 successfully verified harnesses, 1 failures, 2 total.` を出した。スキルに書いた値の取り出し（`--concrete-playback=print`）は Kani 0.68.0 では `-Z concrete-playback` が要ると断られたので、スキルのコマンドを直した。直したコマンドは、落ちる値を組んだ単体テストを出した。
 - どちらも、変更を戻すと `git diff --exit-code engine/src/turn.rs` は何も出さなかった。
 
+## 2回目のレビューの直し（PR 22）
+
+PR 22 の2回目のレビューは、確かめの側に3つの穴を見つけた。エンジンの振る舞いは変えていない。
+
+### 照合が正しいエンジンに出した違い
+
+Throne Room で Throne Room を使い、内側の Throne Room が、そのターンの最初の Outpost と Caravan を使うと、照合は内側の Throne Room を2回数え、Outpost のターンの前に場に残る Throne Room を 2 枚とした。エンジンと seaside.md では 1 枚である。`Played` が、最初の Outpost を Throne Room が使ったかと、Caravan を使った Throne Room の数を別々に持ち、同じ Throne Room が両方に入ったためである。レビューが自分の変更を入れた対局（対局 17585）で出会い、組んだ場合で `[1, 1, 2]` を出した。
+
+直し: `Played` は、使った Throne Room を1枚ずつ、直接使った札のうち場に残りうるもの（そのターンの最初の Outpost、Caravan）とともに持つ（`Throne`）。`Spec::in_play_after` は、残る Duration を少なくとも1枚直接使った Throne Room を、1枚につき1回数える。1枚の Throne Room が最初の Outpost を2度選ぶことはない。Throne Room は使うたびに手札から札を選び、最初の Outpost は選ばれた時に場に出るので、2度目に選べる Outpost は別の札で、それは残らない。
+
+この場合と隣の場合を、手で組んだ対局で、照合と同じく決定から `Played` を読んで確かめるテストを足した（`natural::tests`、`auto_single` は切る）。どれも、次は P0 の Outpost のターンである。
+
+| テスト | 使う順 | 文書（Outpost、Caravan、Throne Room） | エンジン |
+|---|---|---|---|
+| `an_inner_throne_room_on_the_first_outpost_and_a_caravan_stays_once`（レビューの場合） | Throne Room、Throne Room、Outpost、Caravan | `[1, 1, 1]` | `[1, 1, 1]` |
+| `an_inner_throne_room_on_a_second_outpost_and_a_caravan_stays_for_the_caravan` | Village、Outpost、Throne Room、Throne Room、Outpost、Caravan | `[1, 1, 1]` | `[1, 1, 1]` |
+| `an_inner_throne_room_on_two_outposts_stays_once` | Throne Room、Throne Room、Outpost、Outpost | `[1, 0, 1]` | `[1, 0, 1]` |
+| `two_inner_throne_rooms_each_on_one_duration_card_both_stay` | Throne Room、Throne Room、Outpost、Throne Room、Caravan、Village | `[1, 1, 2]` | `[1, 1, 2]` |
+
+ほかに違いを出す所がないかを、照合の全部の実行を、PR の種のほかに種 1 から 5 で（手ごとに 20,000 局）、PR の種で1回、手ごとに 100,000 局で動かして探した。どれも `wrong=0` だった（`NATURAL_SEED=<種> cargo test --release --locked --lib natural::tests::the_turn_sequence_holds -- --include-ignored --nocapture` を種ごとに1回、`NATURAL_GAMES=100000` で1回）。
+
+| 種 | 全部の実行の1行目（両方の手） |
+|---|---|
+| 1 | `games=40000 capped=0 boundaries=3910767 jumps=0 ... wrong=0` |
+| 2 | `games=40000 capped=0 boundaries=3915922 jumps=0 ... wrong=0` |
+| 3 | `games=40000 capped=0 boundaries=3912734 jumps=0 ... wrong=0` |
+| 4 | `games=40000 capped=0 boundaries=3915927 jumps=2 ... wrong=0` |
+| 5 | `games=40000 capped=0 boundaries=3914737 jumps=2 ... wrong=0` |
+| PR の種、手ごとに 100,000 局 | `games=200000 capped=0 boundaries=19579222 jumps=1 outpost_turns=336166 possessed_turns=56924 lapsed=16283 ends=200000 ends_with_turns_waiting=4759 ties=10820 wrong=0 seconds=217.2` |
+
+100,000 局の実行は、ほかに `start_hands=19379117 owed_draws=389142 owed_after_another_turn=376216 start_hands_unseen=105 thrones_unseen=6141` と `max_turn=205 max_discard=103 min_deck=0` を出した。種 4、5 と 100,000 局では、決定を返さないターンにも出会った（`jumps`）。
+
+### Caravan の次のターンの引き
+
+性質 4 は Caravan の引きを含むと言いながら、照合も探索も、引く枚数をエンジンの保留効果から読んでいた。そのため、間に相手のターンがあり `auto_single` を切った時に、持ち主の普通のターンの始めの引きを失う植えが、どの確かめも通った。今は、持ち主の次のターンの始めの窓を過ぎた最初の決定で、ターンが始まった時の手札と、自分の使った記録から数えた引く枚数（`Spec::owed`）の和と比べる。比べ方は上の性質 4 にある。照合の全部の実行（PR の種）では、`start_hands=3875140 owed_draws=76162 owed_after_another_turn=73631 start_hands_unseen=24` だった。引く枚数が 1 以上のターンの始めのうち 73,631 は、間に他のプレイヤーのターンがあったものである。
+
+### 未決の質問の読み
+
+4つの読みを、写しで1つずつ反対の選択肢に変えた（下の植えの表と同じ実行）。
+
+| 質問と変えた読み | 書き換えた所 | 落ちたもの（縮めた探索、照合 40 局 / 20,000 局） |
+|---|---|---|
+| Q-0011、ユーザーの回答（列全部を予約された順に） | 1 か所: `Spec::next` の `first` を `pool` の先頭だけにする | P1 が切った時 576、入れた時 576、P3 が入れた時 576。照合は 40 局で通り、20,000 局で `the turns left waiting` 1 |
+| Q-0016 の B（Outpost は自分のターンの Clean-up で捨てる） | 1 か所: `Spec::in_play_after` の `outpost` | P5 が 864 と 864。`what stays in play` 141 / 66864 |
+| Q-0017 の B（そのプレイヤー自身のターンの並びで数える） | 4 か所、どれも `Spec` の中: 欄 `last: [u8; 2]`、`Spec::start` の初めの値、`Spec::then` の更新、`Spec::allowed` の `P => self.last[t.0 as usize] == N` | P2 が 216 と 864、P3 が 216 と 1080。`the next turn` 1 / 413 |
+| Q-0018 の B（操られたターンの直後の Outpost のターンは行わない） | 1 か所: `Spec::allowed` の `O` の行 | P2 が 864 と 864、P3 が 864 と 1728。`the next turn` 1 / 449 |
+
+Q-0011 を1か所にするため、`Spec` は待つターンを予約された順のまま持ち、エンジンの列と比べる時は両方を並べ替える（`sorted`）。P2 も `Spec::allowed` で判定するようにしたので、Q-0017 と Q-0018 を変えると P2 も落ちる。Q-0017 は1か所にできなかった。各プレイヤーの最後のターンの記録は、今の読み（A）では文書の状態に入らないので、それを `Spec` に置くと、鍵が正しく合わせる証人どうしで `Spec` が違ってしまう。記録だけを足した写し（上の4か所のうち前の3つ、読みは A のまま）で、全部の範囲の探索は `key_mismatches=10695` と `9101`（文書の状態の違い）で落ちた。B にする時はエンジンにも同じ記録が要り、それを `Key` にも入れることになる。
+
+違いの行は、その違いが破る性質と、その性質の文が立つ未決の質問を名指す。探索は `counterexample (Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)): ...` の形、照合は `the next turn (413; P3, Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)): ...` の形である（`READINGS` と照合の `KINDS`）。読みに立たない性質（P4、P6、P7、P8）は `no open question` と出す。
+
+### 出力とガード
+
+- 照合の出力の3行目に、境目で見た最も遅いターン（`max_turn`）、最も多い捨て札（`max_discard`）、最も少ない山札（`min_deck`）を出す。スキルの「対局がその場合に届いたかを出力で見る」は、これでできる。PR の種の全部の実行では `max_turn=202 max_discard=94 min_deck=0` だった。
+- ガード（どれかが 0 なら落ちる数）を、小さい実行と全部の実行で分けた。PR の種と種 1 から 5 の6つで、手ごとに 40 局の実行の数の最小は、`games` 80、`boundaries` 7733、`outpost_turns` 110、`possessed_turns` 12、`possessed_decisions` 41、`owed_draws` 117、`owed_after_another_turn` 115、`lapsed` 2、`ties` 3、`ends_with_turns_waiting` 0（種 3）、`short_hands` 0 だった。最小が 10 以上の前の7つだけを小さい実行のガードにし、後の4つは全部の実行だけのガードにした。種 3 では、前のガードのままなら、小さい実行が `natural: no ends_with_turns_waiting in these games` で落ちた（エンジンの誤りなしに CI が落ちる例）。全部の実行（手ごとに 20,000 局）では、6つの種のどれでも、どの数も 93 以上だった（最小は種 3 の `short_hands=93`）。
+- `end_turn` の証明は、入った項目を `new.get(joined)` で読む。容量を 3 にする植えは、添字の範囲外ではなく、名のある契約 `an earned turn joins the end, the Outpost turn first` で落ちる（下の植え）。
+- Kani の2つの assert の文は、読みの質問を名指す（`(reading of Q-0011)`、`(readings of Q-0017, Q-0018)`）。
+
+### この回の植え
+
+植えは、2回目のレビューが使った植え（1回目の 36 と2回目のエンジンの5つ）と、この回の植え（Caravan の3つ、読みの4つ、記録だけを足す1つ）を、632d0fb の写しに1つずつ入れ、探索の縮めた実行（通れば全部の範囲）、照合の 40 局と 20,000 局、`natural::tests` の Throne Room の4つのテストを release で動かした（未追跡の `scratch/tools/plants3.py`。読みの植えは `scratch/tools/plants3.py` の中にある）。照合の数は `both agents` の行の `wrong=` である。2d7ce81 で小さい実行のガードを減らしたが、照合の 40 局が違いなしに（`wrong=0` で）落ちた植えは、Possession を王国から外す植えだけで、それが頼る `possessed_turns` のガードは残した。
+
+この回の植え:
+
+| 植え | 書き換えた所 | 探索（縮めた） | 照合 40 局 | 照合 20,000 局 | 最初の例（照合、印字のまま、前のターンを略す） |
+|---|---|---|---|---|---|
+| 相手のターンの後の普通のターンで、`auto_single` を切った時だけ Caravan の引きを失う（レビューの植え） | `start_turn` の保留効果を残す条件 | P4 で落ちる（44） | 落ちる（80） | 落ちる（40588） | `... P0's normal turn (turn 105) plays Caravan; P1's normal turn (turn 106) plays no Outpost, Possession or Caravan; then at the first decision of P0's normal turn (turn 107) P0's hand is 5 cards with 37 in its deck and 6 in its discard pile, where it held 5 (when the turn began) and was owed 1 Caravan draws` |
+| Possession のターンの次のターンだけ Caravan の引きを失う | 同じ所 | P4 で落ちる（1124、1736） | 落ちる（2） | 落ちる（488） | `... P0's possessed turn (P1 decides) (turn 53) plays Caravan; then at the first decision of P0's normal turn (turn 54) P0's hand is 5 cards ...` |
+| Caravan の次のターンの引きを2枚にする | `caravan.rs` の `NextTurn::resume` | P4 で落ちる（2196、3694） | 落ちる（165） | 落ちる（73920） | `... then at the first decision of P0's normal turn (turn 107) P0's hand is 7 cards ...` |
+| ターンの始めの窓を相手のものにする（引きが違うプレイヤーのターンに起きる） | `start_turn` の窓 | P4 と P5 で落ちる | 落ちる（252） | 落ちる（114573） | `... P1's normal turn (turn 56) plays Caravan; then P1's hand is 6 cards with 18 in its deck and 6 in its discard pile, where the documents draw 5` |
+| Throne Room の連なりを不動点までたどって残す（直接 Duration を使っていない外側も残す） | `zones.rs` の `Zones::staying` | P5 で落ちる（960、1524） | 通る | 落ちる（28） | Throne Room のテスト4つが全部落ちる。レビューの場合は `left: ([1, 1, 1], [1, 1, 2])`、`right: ([1, 1, 1], [1, 1, 1])`（左がエンジン） |
+| どの札を使った Throne Room も残す | `Zones::staying` | P5 で落ちる（2220、4785） | 落ちる（34） | 落ちる（21074） | 同じく4つが落ち、レビューの場合は同じ印字 |
+
+レビューの偽の違いを、レビューと同じ形の変更（Clean-up の捨て札が 15 枚以上なら、Outpost の後も5枚引く）で、前の HEAD（07d593b）とこの HEAD の写しに入れ、照合の全部の実行で比べた（未追跡の `scratch/tools/rev15.py`）。前の HEAD は `the hand` のほかに `what stays in play (1): game 17585 (Greedy, auto_single false) ... P1's normal turn (turn 57) plays Outpost 2 times, Caravan 2 times; then before P1's Outpost turn P1 has in play Outpost, Caravan, Throne Room [1, 1, 1] of 3 cards, the documents [1, 1, 2]` を出した。この HEAD は同じ対局（どちらも `boundaries=3904044`）で `the hand` と `the hand at a turn's start` だけを出し、`what stays in play` は出さなかった。
+
+読みの植えは上の「未決の質問の読み」の表にある。
+
+前の植えの結果は、Caravan の引きを失う3つを除いて、レビューの表と同じだった（落ちるか通るか、落ちた時の `wrong=` と違反の数）。その3つは、今の比べで強く落ちる。
+
+- 相手のターンの後の普通のターンで、`auto_single` を切った時だけ引きを失う植え: 前はどの確かめも通った。今は探索の縮めた実行（44）と照合の両方の大きさが落とす（上の表）。
+- 同じで `auto_single` を問わない植え: 前は探索だけが落とした。今は照合も 40 局で 151、20,000 局で 75450 を出す。
+- 普通のターンで引きを失う植え: 前は照合の 20,000 局だけが落とした（448）。今は 40 局で 151、20,000 局で 75759 を出す。
+
+照合をどちらの大きさでも通る植えは9つである。探索が落とすもの: 列の容量 2、Possession の制限を外す、A1 を外す、行わなかったターンを行ったと数える、`dropped` を数えず容量 2、`return_first` を普通のターンだけにする。Kani だけが落とすもの: 制限が番号を読まない。どれも落とさないもの: 容量 3 と `dropped` を数えない植え（範囲の中で振る舞いを変えない。容量 3 は Kani の `k_capacity_three` が落とす）。
+
+Kani の植え（2回目のレビューの `kani_plants2.py` の 11 を、この HEAD の写しに向けた未追跡の `scratch/tools/kani_plants3.py`）は、どれも1つの証明で `VERIFICATION:- FAILED` になった。容量を 3 にする植えは、前は証明の中の添字で落ちたが、今は `Failed Checks: "an earned turn joins the end, the Outpost turn first"` で落ちる。番号を読まない制限は `a turn left untaken that was allowed (readings of Q-0017, Q-0018)`、相手の待つターンを先に探す植えは `the other player's turn before the previous player's (reading of Q-0011)` で落ちた。
+
+### この回の数
+
+HEAD 2d7ce81 で、`cargo clean` の後に次を動かした（数は1回の実行の出力。16 コアの Apple M4 Max を他の作業と分け合い、時間は参考の値）。
+
+- `RUSTFLAGS="-D warnings" cargo check --locked --all-targets` と `cargo fmt --check` はどちらも終了コード 0。`cargo test --locked -- --nocapture` は `test result: ok. 392 passed; 0 failed; 4 ignored; ... finished in 80.86s` を出した（388 に Throne Room のテスト 4 つを足した数）。`./check_mutations.sh` は `mutations: 34 of 34 rejected for the stated reason` と `unit tests: 392 passed` を出した。
+- スキルのコマンドは `test result: ok. 10 passed; ... finished in 29.87s`、`/usr/bin/time -p` は `real 39.11`（release のビルドを含む）を出した。前後の load average は `{ 9.04 19.89 18.02 }` と `{ 7.63 18.15 17.47 }`。
+  - 探索の鍵の行は、全部の範囲、縮めた実行、レビュー A の鍵、鍵の成分を外した実行のどれも 7022ef0 の時と同じ（`keys=20 witnesses=1280 transitions=163840 ... key_mismatches=0`、`keys=20 witnesses=1208 transitions=231936 ... key_mismatches=0`、`reviewer key: keys=433 ... transitions=41568`、外した実行の `key_mismatches` は 8392/10392、6500/7616、80/69、1715/3492、20640/21616）。
+  - 性質ごとの `checked` は、P4 だけが変わった。切った時 1561472 から 1609600、入れた時 1287545 から 1384729。ターンの始めの手札の比べが加わり、次のターンが自分のものの時の Clean-up の手札の比べがそこに移ったためである。ほかの性質の `checked` と、全部の `violations=0` は同じ。
+  - 照合の全部の実行は `natural full both agents: games=40000 capped=0 boundaries=3915164 jumps=0 outpost_turns=66864 possessed_turns=11283 lapsed=3091 ends=40000 ends_with_turns_waiting=963 ties=2200 wrong=0 seconds=29.9`、`hands=3837819 short_hands=166 start_hands=3875140 owed_draws=76162 owed_after_another_turn=73631 start_hands_unseen=24 in_play=3875164 thrones_unseen=1242 decisions=18145995 possessed_decisions=53455`、`max_turn=202 max_discard=94 min_deck=0` を出した。対局の数え（1行目）は前と同じ。`hands` が 3915164 から減ったのは、次のターンが自分のものの時の手札を `start_hands` で比べるようにしたためで、`short_hands` が 158 から 166 に増えたのは、ターンの始めの比べでも足りなかった手札を数えるためである。
+- `cargo kani` は `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` を出した。`take_hands_out_only_what_the_limits_allow` は `** 0 of 560 failed (4 unreachable)` と `Verification Time: 43.957367s`、`end_turn_keeps_every_turn_earned_or_counts_it_dropped` は `** 0 of 317 failed (1 unreachable)` と `Verification Time: 9.267269s`（確かめの数が 286 から 317 に増えたのは、`get` で読むようにしたため）、`real 60.53`、後の load average は `{ 6.42 15.93 16.68 }`。
+
 ## 手で作った型との比べ
 
 - PR 21 のレビュー A の型（`review_turns.rs`、ブランチの外）は、同じ遊び方（Throne Room で Throne Room を使う組を除く 48 通り、`auto_single` は切った時）を、細かい鍵（この検証の鍵に、通常のターンの数の差、各プレイヤーの場の札、保留効果、前のターン、文書の待つターンを足したもの）で合わせ、`closure: nodes=433 transitions=41568 ends=20784` を出した。この検証の手の置き方で同じ鍵を使うと（`reviewer_a_s_closure_in_this_harness`）、`reviewer key: keys=433 witnesses=433 transitions=41568 keys_with_several_witnesses=0 witness_pairs=0 outcomes_compared=0 key_mismatches=0 panics=0 seconds=0.6` と `reviewer key: longest_queue=3 ends=20784 ...`（上の実行の同じ回） を出した。節点と遷移の数は同じである。この検証の鍵では、同じ範囲が 20 の鍵に閉じる。レビュー A の鍵の残りの部分のうち、場の札と保留効果がターンの並びに効かないことは、上の証人の比べで確かめた。前のターンの種類は証人を選ぶ組に入れていない。
@@ -247,7 +351,8 @@ PR 22 のレビューが探索を通ると示した3つ（`turn.rs` の `start_t
 - 証人にならなかった状態。鍵が足りることは、各鍵の最大 64 の証人と全部の遷移で確かめた。
 - 文書の規則そのものが正しいか（Q-0011、Q-0016、Q-0017、Q-0018 はユーザーに確かめ中）。この検証は、エンジンが文書の読みどおりに動くことを確かめる。
 - 探索が手で置く部分（上の「通った時に言えること」）は、自然な対局の照合が、対局が出会った場合だけを確かめる。照合は決定を返さないターンと3つ待つ列に出会わず、その2つは探索だけが確かめる。
-- 照合は、1ターンに何を使ったかを決定の流れから数える。`auto_single` を入れた対局で Throne Room が Throne Room を使った境目（`thrones_unseen=1242`）では、Throne Room の枚数を比べていない。決定を返さないターンを挟んだ境目では、手札と場を比べていない（全部の実行では 0 回）。
+- 照合は、1ターンに何を使ったかを決定の流れから数える。`auto_single` を入れた対局で Throne Room が Throne Room を使った境目（`thrones_unseen=1242`）では、Throne Room の枚数を比べていない。決定を返さないターンを挟んだ境目では、手札と場を比べていない（PR の種の全部の実行では 0 回、種 4 と 5 では `jumps=2`）。ターンの始めの手札は、他のプレイヤーの Action のフェイズの決定から1回の `step` で始まったターンでは比べていない（`start_hands_unseen`、PR の種の全部の実行で 24）。その `step` の中で、相手の攻撃などで見えないまま手札が変わりうるからである。
+- 探索では、ターンの始めの手札を、節点の写しで始めの選択に答えて見る。決定を返さないターン（`auto_single` を入れた時）の始めの引きは、そのターンの Clean-up で手札ごと捨てられるので、見えない。
 - Kani の証明は、列の2つの関数だけについてである。入力の列は 4 項目まで（容量）、`dropped` は 254 未満から始める（255 で止まる数え方なので）。どのターンを文書が待たせるか、カードの使用、Clean-up、A1、終わりは言わない。CI は Kani を動かさない。
 
 ## 次の対象の候補
