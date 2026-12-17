@@ -1286,7 +1286,7 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 - 窓の使用済みの印: 前の版の `Window::resume` は、源の札が手札か場にあれば印を付けた。酒場の札を手札に同じ種類があるまま呼ぶと印が付き、相手に見える窓の欄が手札の中身を示した。今は、窓が出したトリガーの区画が酒場マットでない時だけ印を付ける。基本セットの源（手札の Moat）の印は前と同じである。
 - 準備の上限: Ratcatcher の `RUNS` の行は `plan` 3（引く、+1 Action、酒場へ）と `starts` 1（呼んだ後の廃棄の決定。答えると廃棄の手順、その後に廃棄の窓が、一度に1つずつ立つ）。`pins` は 0（呼んだ札の記録は使用中でなく、何も残さない）。Ratcatcher だけの王国の `stack_bound` は 6 である（テスト `the_stack_bound_follows_the_deepest_kind`）。
 - 検査の組: `selfcheck::KINGDOM_CARDS` の最後に Ratcatcher を足した（30 種）。札を並びの最後に足すので、`selfcheck::pool(n)` は短い組（基本セットの 26 種、Ratcatcher の前の 29 種）を、その時の並びのまま出す。各例（`selfcheck`、`obscheck`、`batch`）の組の引数は 26、29、30 を取り、既定は 30 になった（上の節の「26 か 29、既定は 29」はその時のもの）。自己検査は Reserve の札が使われた時だけ行 `reserve` を出す（使った対局、呼んだ対局、呼んだ回数、2枚を呼んだターン、Possession のターンの呼び出し、手札が空の呼び出し、Throne Room で使った回数）。
-- 照合（`verify_turns::natural`）: 照合の対局の王国も 30 種から選ぶ。Ratcatcher を呼ぶと、ターンの始めの手札が1枚減る。`Spec::start_hand` に、手札がある時の呼び出しの数を引く項を足した（`Spec::trashes`）。比べる時点を「ターンの始めの窓でない最初の決定」から「Start のフェイズでない最初の決定」に替えた（廃棄の決定は Start のフェイズの中で尋ねる）。Ratcatcher のない対局では、どちらも同じ時点である。`NATURAL_POOL` で組を選べ、新しい数え `start_trashes` を出す。全部の実行は、組に Ratcatcher がある時 `start_trashes` が 0 でないことを求める。
+- 照合（`verify_turns::natural`）: 照合の対局の王国も 30 種から選ぶ。Ratcatcher を呼ぶと、ターンの始めの手札が1枚減る。`Spec::start_hand` に、手札がある時の呼び出しの数を引く項を足した（`Spec::trashes`）。比べる時点を「ターンの始めの窓でない最初の決定」から「Start のフェイズでない最初の決定」に替えた（廃棄の決定は Start のフェイズの中で尋ねる）。Ratcatcher のない対局では、どちらも同じ時点である。`NATURAL_POOL` で組を選べ、新しい数え `start_trashes` を出す。組に Ratcatcher がある時、全部の実行も、CI が動かす小さい実行も、`start_trashes` が 0 でないことを求める（小さい実行は PR 27 の2回目の直しから）。
 
 ### Ratcatcher の単位で確かめたこと
 
@@ -1306,6 +1306,7 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 
 - ゲームの終わりの数え方: レビューは、プレイヤーの札（`Zones::owned`）が酒場マットを2回数える植え（r07）を、どのテストも照合も自己検査も通すと示した。Gardens のテストは 9 枚とマットの 1 枚で、10 枚と 11 枚はどちらも 1 点である。自己検査の得点の数え直し（`recount`）も `owned` を読むので、得点と一緒にずれる。`ratcatcher.rs` に、8 枚とマットの 1 枚で 9 枚、0 点になり、2回数えると 1 点、数え落とすと 8 枚になるテスト `a_ratcatcher_on_the_mat_is_counted_once_at_the_end` を足した。自己検査の終わりの確かめ（`check_end`）には、両方のプレイヤーの `owned` の枚数と Supply と廃棄置き場の枚数の和が census の枚数と等しいことを足した。census は区画を `owned` と別に読むので、`owned` がある区画を2回数えても数え落としても和がずれる。長く脇に置く記録は、今はどれも持ち主がある（`Move::Inherit`）ので `owned` に入る。持ち主のない記録を作る札が入る時は、この和も直す。`selfcheck 5000 200 9100777 1000` は、植えのない頭で両方のエージェントとも `invariant_failures=0`、r07 で `792` と `711`（最初の例 `the players own 79 cards, the Supply holds 151 and the trash 41, the census 270`）、マットを数え落とす植えでも `792` と `711` を出した。足す前の確かめでは、2つの植えとも `0` と `0` だった（未追跡の `.scratch/scplants.py`、植えを1つずつ入れて release でビルドして動かし、戻した）。2つの植えでは、CI が動かす `selfcheck_runs_clean_for_both_agents` と `the_printed_reserve_line_carries_each_counter_under_its_own_name` も落ちる。
 - 照合の始めの廃棄の項: 組んだ3つの場合と植えを [formal-verification.md](formal-verification.md) の「手札が外れる場合の表」に足した。
+- 2回目のレビューの後: 和の比べだけを確かめるテスト `the_end_check_reports_a_card_only_the_census_counts` を足した。Supply の Silver を持ち主のない長く脇に置く記録に移す（テストだけの `Zones::keep_aside_unowned`）と、census は準備の合計のままで `check_end` が和のずれを報告し、`!=` を `>` にした植えではこのテストが落ちる（逆向きの `<` を落とす状態は、`owned` か census に誤りがなければ作れない）。比べるのは枚数の合計なので、札が違う区画にあることや、ある種類を別の種類として数える誤りは、この比べには見えない。
 
 ## M1 が動かす仕組みの通し
 

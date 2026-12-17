@@ -170,7 +170,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat 27be5774501d26ac9a1ad2af464f7de778855482 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
+git diff --stat 7d38c68d9de7190daa80d2b265af53f46bc6431b -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
 ```
 
 ## The commands
@@ -223,13 +223,13 @@ per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_tur
 trashed). It fails on any difference, and on a zero in a count that says the games
 never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
 `possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
-`changed_before_start`: over sixteen seeds (`NATURAL_SEED` unset and 1 to 15) at 40 games per
-agent over the 30 cards, their smallest values were 80, 7440, 103, 12 (seed 11), 58, 102, 97
-and 251, so the smallest margin above the guard's zero is `possessed_turns`' 12 (it was 9, seed
-8, over the 29 cards before Ratcatcher). `lapsed`, `ends_with_turns_waiting`, `ties`,
-`short_hands` and `set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run
-requires them, and the full run also requires a nonzero `start_trashes` when the pool holds
-Ratcatcher. `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
+`changed_before_start`, and `start_trashes` when the pool holds Ratcatcher: over sixteen seeds
+(`NATURAL_SEED` unset and 1 to 15) at 40 games per agent over the 30 cards, their smallest
+values were 80, 7440, 103, 12 (seed 11), 58, 102, 97, 251 and 168 (seed 3), so the smallest
+margin above the guard's zero is `possessed_turns`' 12 (it was 9, seed 8, over the 29 cards
+before Ratcatcher). `lapsed`, `ends_with_turns_waiting`, `ties`, `short_hands` and
+`set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run requires them.
+`NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
 Outpost, Militia and Throne Room, with Chapel trashing whenever it may, to search the short-hand
 cases (the design document gives three seeds of it). `NATURAL_POOL=29` draws every kingdom from
 the 29 cards accepted before Ratcatcher, so that both runs play the games the units before it
@@ -333,10 +333,14 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`27be5774501d26ac9a1ad2af464f7de778855482`, the merge of pull request 26's branch into the
-Reserve unit's branch (pull request 27): the last commit that changed the covered code or the
-checks, at which the three checks were read against the code and passed. Since the previous
-sync commit (`b16148f`), the covered code changed in the start-of-turn window (`Window::resume`
+`7d38c68d9de7190daa80d2b265af53f46bc6431b`, on the Reserve unit's branch (pull request 27,
+its second fix round): the last commit that changed the covered code or the checks, at which
+the three checks were read against the code and passed. Since the previous sync commit
+(`27be577`), the listed files changed only in `zones.rs`, by a test-only helper
+(`Zones::keep_aside_unowned`, `#[cfg(test)]`, for the self-check's test) and a reworded
+comment, and the oracle's small run now requires `start_trashes` when the pool holds
+Ratcatcher; no code a check covers changed. Between `b16148f` and `27be577`, the covered code
+changed in the start-of-turn window (`Window::resume`
 marks a source by the zone of the trigger it offered), in `fire` and `call` (a Tavern card is
 called from the window) and in `Step::ToTavern`; the oracle gained the trash term of property 4
 and its three scripted cases; the other changes to the listed files are setup's row for
