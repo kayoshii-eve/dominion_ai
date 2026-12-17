@@ -2633,7 +2633,9 @@ mod proofs {
     }
 
     /// The 2023 limits: the turn before is `who`'s, and the turn is an Outpost turn after two of
-    /// `who`'s turns in a row, or a possessed turn after an extra turn of `who`'s.
+    /// `who`'s turns in a row, or a possessed turn after an extra turn of `who`'s. Rows are
+    /// counted in the order turns are taken (Q-0017, option A), and a possessed turn is its
+    /// possessed player's (Q-0018, option A).
     fn forbidden(prev: &Turn, who: Player, kind: TurnKind) -> bool {
         prev.number > 0
             && prev.player == who
@@ -2667,7 +2669,7 @@ mod proofs {
         let mut not_fitting = 0;
         for e in earned.into_iter().flatten() {
             if joined < 4 {
-                assert!(new[joined] == e, "an earned turn joins the end, the Outpost turn first");
+                assert!(new.get(joined) == Some(&e), "an earned turn joins the end, the Outpost turn first");
                 joined += 1;
             } else {
                 not_fitting += 1;
@@ -2695,11 +2697,11 @@ mod proofs {
         match next {
             Some((who, kind)) => {
                 assert!(kind != TurnKind::Normal, "a normal turn from the queue");
-                assert!(!forbidden(&prev, who, kind), "a turn the 2023 limits forbid");
+                assert!(!forbidden(&prev, who, kind), "a turn the 2023 limits forbid (readings of Q-0017, Q-0018)");
                 assert!(old.contains(&ExtraTurn { player: who, kind }), "a turn that was not waiting");
                 assert!(
                     who == prev.player || !new.iter().any(|e| e.player == prev.player),
-                    "the other player's turn before the previous player's"
+                    "the other player's turn before the previous player's (reading of Q-0011)"
                 );
             }
             None => assert!(new.is_empty(), "no turn taken while turns wait"),
@@ -2714,7 +2716,7 @@ mod proofs {
                 let taken = usize::from(next == Some((who, kind)));
                 assert!(
                     of(old) == of(new) + taken || forbidden(&prev, who, kind),
-                    "a turn left untaken that was allowed"
+                    "a turn left untaken that was allowed (readings of Q-0017, Q-0018)"
                 );
             }
         }
