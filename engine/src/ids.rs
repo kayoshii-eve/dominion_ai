@@ -240,7 +240,7 @@ impl StateCard {
 
 #[expect(
     dead_code,
-    reason = "the generated card table holds one id constant per card in data/cards/ids.txt, and most of them are named by no card file or test yet; remove this attribute when every card is implemented"
+    reason = "the generated card table holds one id constant per card in data/cards/ids.txt, and most of them are named by no card file or test yet; remove this attribute when every generated constant is used"
 )]
 mod table {
     use super::*;

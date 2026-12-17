@@ -216,7 +216,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - `PlaysCards` を宣言して札を使わないカードは、準備の上限を大きくするだけで、誤りにはならない。宣言のない札を使う手順はコンパイルが通らない。
 - crate の `dead_code` と `unused_variables` の許可は `m1-hygiene-2` で外した。`-D warnings` は、`Hook` や `Me` を無視するフック、誰も呼ばない関数、使わない変数・import・フィールド・列挙子を落とす（PR 24 のレビューが、カードのファイル、`turn.rs`、テストモジュールに置いて確かめた）。まだ見つからないものが4つある。
   - 書き手が `_` を付けた引数。
-  - `#[expect(dead_code)]` の下のもの。項目に付けたものと、`ids.rs` の生成したカード表の全体を1つで覆うものがある。`expect` を付けた項目を使い始めると「this lint expectation is unfulfilled」でビルドが落ちるので、属性を外す単位は、そのときにビルドが教える。
+  - `#[expect(dead_code)]` の下のもの。項目に付けたものと、`ids.rs` の生成したカード表の全体を1つで覆うものがある。`expect` を付けた項目を使い始めると「this lint expectation is unfulfilled」で、警告を拒む check（`-D warnings`）が落ちる（それなしでは警告だけ）ので、属性を外す単位は、そのときにビルドが教える。
   - `holds!( .. drawn { field: owner, EXPR })` の `EXPR` の中の未使用の変数。
   - `card.rs` のマクロの4つの狭い `allow(unused_variables ..)` の下の、マクロ内部の引数。
 - Attack と Duration の種別は、フックを要求しない。`attack_others` を呼ばない Attack や、後の効果を登録しない Duration もコンパイルが通る。
