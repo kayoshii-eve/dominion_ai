@@ -214,7 +214,11 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
   - 残る道: カードは同じ crate にあるので、隠していない `pub(crate)` のものは全部呼べる。カードを別の crate に移すまで、封印は網羅の証明ではない。
 - `build.rs` の断る名前の確認は名前の lint で、`Skip` や `Keep` のような別の名前は通り、本当の選択肢の `Nothing` は拒まれる。意味は読めない。
 - `PlaysCards` を宣言して札を使わないカードは、準備の上限を大きくするだけで、誤りにはならない。宣言のない札を使う手順はコンパイルが通らない。
-- crate は、カーネルの単位まで `dead_code` と `unused_variables` を許している（`engine/src/lib.rs`）。そのため `-D warnings` が通っても、`Hook` や `Me` を無視するフックや、誰も呼ばない関数は見つからない。中身を書く単位でこの許可を外す。
+- crate の `dead_code` と `unused_variables` の許可は `m1-hygiene-2` で外した。`-D warnings` は、`Hook` や `Me` を無視するフック、誰も呼ばない関数、使わない変数・import・フィールド・列挙子を落とす（PR 24 のレビューが、カードのファイル、`turn.rs`、テストモジュールに置いて確かめた）。まだ見つからないものが4つある。
+  - 書き手が `_` を付けた引数。
+  - `#[expect(dead_code)]` の下のもの。項目に付けたものと、`ids.rs` の生成したカード表の全体を1つで覆うものがある。`expect` を付けた項目を使い始めると「this lint expectation is unfulfilled」で、警告を拒む check（`-D warnings`）が落ちる（それなしでは警告だけ）ので、属性を外す単位は、そのときにビルドが教える。
+  - `holds!( .. drawn { field: owner, EXPR })` の `EXPR` の中の未使用の変数。
+  - `card.rs` のマクロの4つの狭い `allow(unused_variables ..)` の下の、マクロ内部の引数。
 - Attack と Duration の種別は、フックを要求しない。`attack_others` を呼ばない Attack や、後の効果を登録しない Duration もコンパイルが通る。
 - `plan` の前に読んだ値は、先の手順が走った後には古い。「引いた後の手札の枚数」を `plan` の前に読むと、引く前の枚数になる。コンパイラは止めない。後の値は続き（`then`、`after`）で読む。
 - `h.plan();` だけの文はコンパイルが通らないが、`let _p = h.plan();` は通る。
@@ -350,7 +354,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - 保留効果は、登録した順に表に入る。前は `Steps::flush` が逆順に入れていた（第3回のレビューの KERNEL UNIT INPUT の5）。
 - `KingdomRule::generate` は `Result` を返す。`RatedKingdom` は、Q-0001 が答えられるまで `SetupError::RuleUnknown` を返す。`SetupError` に `NotRunYet`、`NotALandscape`、`Duplicate`、`RuleUnknown` を足した。
 - `zones.rs` に、ループと自己検査のための読み取りを足した: `add_pile`、`in_supply`、`empty_supply_piles`、`owned`、`records`、`violation`、`Played` の読み取り。移動の振る舞いは変えていない。
-- `engine/src/lib.rs` の `dead_code` と `unused_variables` の許可は残した。外すと、この単位の範囲の外のカードのファイルで、使わないフックの引数が警告になる。
+- `engine/src/lib.rs` の `dead_code` と `unused_variables` の許可は残した。外すと、この単位の範囲の外のカードのファイルで、使わないフックの引数が警告になる。（`m1-hygiene-2` で外した。上の「検査の限界」を見る。）
 
 ## 観測、サンプリング、ログ（観測の単位）
 

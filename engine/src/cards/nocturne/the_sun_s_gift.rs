@@ -74,7 +74,7 @@ impl Decide<TheSunsGift> for Place {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::zone(Loc::DeckTop(self.owner, self.kept))
     }
 

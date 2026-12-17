@@ -20,8 +20,19 @@ fn play(h: Hook<'_, Sentry>, me: Me) {
     p.ask(FateOf { me, i: 0, back: 0 });
 }
 
-modes!(pub(crate) enum Fate { Trash, Discard, Back });
-modes!(pub(crate) enum OnTop { First, Second });
+modes!(
+    pub(crate) enum Fate {
+        Trash,
+        Discard,
+        Back,
+    }
+);
+modes!(
+    pub(crate) enum OnTop {
+        First,
+        Second,
+    }
+);
 
 /// The fate of the `i`-th looked-at card. `back` counts the cards kept on top so far, which is
 /// also the deck position of the card being decided. Offered only while a looked-at card is
@@ -41,9 +52,9 @@ impl Decide<Sentry> for FateOf {
         self.me.owner()
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
-    fn allows(&self, s: &State, a: Fate) -> bool {
+    fn allows(&self, s: &State, _a: Fate) -> bool {
         s.known_top(self.me.owner(), self.back).is_some()
     }
 
@@ -82,7 +93,7 @@ impl Decide<Sentry> for Order {
         self.me.owner()
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, a: OnTop) -> bool {
         let owner = self.me.owner();

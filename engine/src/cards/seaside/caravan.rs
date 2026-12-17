@@ -76,7 +76,11 @@ mod tests {
         assert_eq!((g.count(Loc::InPlay(P0), id::CARAVAN), g.count(Loc::Discard(P0), id::CARAVAN)), (1, 0));
         assert_eq!(g.pending(), 1);
         g.next_turn();
-        assert_eq!((g.turn().0, g.count(Loc::InPlay(P0), id::CARAVAN), g.pending()), (P0, 1, 0), "drawn, still in play");
+        assert_eq!(
+            (g.turn().0, g.count(Loc::InPlay(P0), id::CARAVAN), g.pending()),
+            (P0, 1, 0),
+            "drawn, still in play"
+        );
         g.next_turn();
         assert_eq!((g.count(Loc::InPlay(P0), id::CARAVAN), g.count(Loc::Discard(P0), id::CARAVAN)), (0, 1));
     }

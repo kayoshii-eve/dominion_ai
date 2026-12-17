@@ -7,12 +7,8 @@ pub(crate) struct Tomb;
 
 impl Behavior for Tomb {
     const ID: CardId = id::TOMB;
-    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
-        when: When::Trash,
-        live: Live::Table,
-        optional: false,
-        fire,
-    }];
+    const TRIGGERS: &'static [Trigger<Self>] =
+        &[Trigger { when: When::Trash, live: Live::Table, optional: false, fire }];
 }
 
 fn fire(h: Hook<'_, Tomb>, f: Fired) {

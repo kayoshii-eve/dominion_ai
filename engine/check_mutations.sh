@@ -5,7 +5,8 @@
 # repository's data/, which build.rs reads. The copies are checked by as many workers as the
 # machine has cores (MUTATION_JOBS overrides), each with its own target directory; the results
 # print in the order below. Exit status: the number of mutations that compiled, plus one if the
-# unit tests failed. With --no-unit-tests, a caller that has run the unit tests itself
+# unit tests failed. Two mutations with one name stop the script with status 64 before anything
+# runs. With --no-unit-tests, a caller that has run the unit tests itself
 # (ci/checks/30-engine.sh) skips the second run.
 set -euo pipefail
 unit_tests=yes
@@ -27,6 +28,10 @@ patterns=()
 expect() {
   local name=$1 pattern=$2 edit=$3
   local dir="$work/$name"
+  if [[ -e "$dir" ]]; then
+    echo "check_mutations: two mutations are named $name" >&2
+    exit 64
+  fi
   names+=("$name")
   patterns+=("$pattern")
   mkdir -p "$dir/engine"
@@ -64,7 +69,7 @@ expect card_not_registered "has no card in" \
 expect answer_type_not_produced "error[E0053]" \
   "edit src/cards/dominion/throne_room.rs 's/fn resume\(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Option<Slot>\)/fn resume(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Slot)/'"
 expect mode_not_handled "error[E0004]" \
-  "edit src/cards/dominion/sentry.rs 's/enum Fate \{ Trash, Discard, Back \}/enum Fate { Trash, Discard, Back, Exile }/'"
+  "edit src/cards/dominion/sentry.rs 's/enum Fate \{\n        Trash,\n        Discard,\n        Back,\n/enum Fate {\n        Trash,\n        Discard,\n        Back,\n        Exile,\n/'"
 expect pause_not_in_frames "error[E0277]" \
   "edit src/cards/dominion/sentry.rs 's/\n    ask Order\(Order\),//'"
 expect heap_field_in_state "error[E0204]" \
@@ -72,7 +77,7 @@ expect heap_field_in_state "error[E0204]" \
 expect action_without_play "error[E0080]" \
   "edit src/cards/seaside/caravan.rs 's/\n    const PLAY: Option<PlayFn<Self>> = Some\(play\);//'"
 expect reaction_without_trigger "error[E0080]" \
-  "edit src/cards/dominion/moat.rs 's/const TRIGGERS: &.static \[Trigger<Self>\] = &\[Trigger \{.*?\}\];/const TRIGGERS: &'\"'\"'static [Trigger<Self>] = &[];/s'"
+  "edit src/cards/dominion/moat.rs 's/const TRIGGERS: &.static \[Trigger<Self>\] =\s*&\[Trigger \{.*?\}\];/const TRIGGERS: &'\"'\"'static [Trigger<Self>] = &[];/s'"
 expect card_changes_a_zone "error[E0616]" \
   "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let zones = \&h.state().zones;\n    let mut p = h.plan();/'"
 expect selection_used_twice "error[E0382]" \
@@ -106,7 +111,7 @@ expect plan_dropped "unused \`Plan\` that must be used" \
 
 # B8: the decline-name lint in build.rs (a name lint; it cannot read meaning).
 expect decline_as_a_mode "reads as decline" \
-  "edit src/cards/dominion/sentry.rs 's/enum OnTop \{ First, Second \}/enum OnTop { First, Second, Pass }/'"
+  "edit src/cards/dominion/sentry.rs 's/enum OnTop \{\n        First,\n        Second,\n/enum OnTop {\n        First,\n        Second,\n        Pass,\n/'"
 
 # Round 2 (A required change 1, B required before cards 1 and 2, B7).
 expect slot_default "error[E0599]" \

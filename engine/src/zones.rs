@@ -328,7 +328,9 @@ impl Own {
 pub(crate) enum PileOrder {
     Uniform(Slot),
     /// Split and rotating piles. Castles need 8 (later work, capacity table).
+    #[expect(dead_code, reason = "built for split and rotating piles: later work (the capacity table names Castles)")]
     Runs(Inline<Slot, 4>),
+    #[expect(dead_code, reason = "built for Knights and Ruins piles: later work")]
     Shuffled {
         top: Option<Slot>,
     },
@@ -834,6 +836,7 @@ impl Zones {
     /// the step applies `Move::Shuffle`, which fixes every position left and puts the shuffled
     /// cards beneath them, then runs the verb on `n` cards (module documentation,
     /// Dominion2nd p.8).
+    #[cfg(test)]
     pub(crate) fn deck_empty(&self, owner: Player) -> bool {
         self.own[owner.index()].deck.len == 0
     }
@@ -883,6 +886,7 @@ impl Zones {
     }
 
     /// Overlord: the card takes another kind's identity until it leaves play.
+    #[expect(dead_code, reason = "called when a card takes another kind's identity: a later probe unit (Overlord)")]
     pub(crate) fn act_as(&mut self, r: PlayRef, card: Slot) {
         if let Some(ix) = self.live(r) {
             self.play.cards[ix].acts_as = Some(card);

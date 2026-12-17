@@ -7,7 +7,7 @@ impl Behavior for Duchy {
     const SCORE: Option<ScoreFn> = Some(score);
 }
 
-fn score(s: &State, p: Player) -> i16 {
+fn score(_s: &State, _p: Player) -> i16 {
     3
 }
 

@@ -143,6 +143,7 @@ impl State {
         Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
     }
 
+    #[expect(dead_code, reason = "no caller; a candidate for deletion if no card needs to ask whose a location is")]
     pub(crate) fn whose(&self, at: Loc) -> Whose {
         at.owner().map_or(Whose::Nobody, Whose::Player)
     }
@@ -198,6 +199,7 @@ impl State {
     }
 
     /// The kind an in-play card is acting as (Overlord), if any.
+    #[expect(dead_code, reason = "read when a card acts as another kind: a later probe unit (Overlord)")]
     pub(crate) fn acting_as(&self, r: PlayRef) -> Option<Slot> {
         self.zones.find(r).and_then(|played| played.acts_as())
     }

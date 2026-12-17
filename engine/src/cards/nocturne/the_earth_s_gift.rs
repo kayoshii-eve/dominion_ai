@@ -27,7 +27,7 @@ impl Decide<TheEarthsGift> for DiscardTreasure {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 
@@ -55,7 +55,7 @@ impl Decide<TheEarthsGift> for GainUpTo {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 

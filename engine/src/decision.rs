@@ -188,7 +188,7 @@ pub(crate) trait Decide<C>: Copy {
     fn among(&self, s: &State) -> <Self::Answer as Answer>::Among;
 
     /// The filter. Shared by legal-choice listing and by validation of the caller's choice.
-    fn allows(&self, s: &State, a: Self::Answer) -> bool {
+    fn allows(&self, _s: &State, _a: Self::Answer) -> bool {
         true
     }
 
@@ -217,7 +217,7 @@ pub(crate) trait After<C>: Copy {
 /// landscapes and States in the game.
 pub(crate) trait Later<C>: Copy {
     /// Whether this event concerns the effect. The window lists the effect only when it does.
-    fn wants(&self, s: &State, f: &crate::card::Fired) -> bool {
+    fn wants(&self, _s: &State, _f: &crate::card::Fired) -> bool {
         true
     }
 
@@ -230,7 +230,7 @@ pub(crate) trait Later<C>: Copy {
 pub(crate) trait Selects<C>: Copy + Into<CardFrame> {
     fn subject(&self) -> Player;
     fn set(&self, s: &State) -> SetSpec;
-    fn allows(&self, s: &State, card: Slot) -> bool {
+    fn allows(&self, _s: &State, _card: Slot) -> bool {
         true
     }
     /// Must consume `sel` exactly once: only `Plan`'s `*_selected` methods take a `Selection`
@@ -272,6 +272,7 @@ pub(crate) enum Place {
     /// Supply piles whose top card can be taken (buy, gain, Band of Misfits, Overlord).
     SupplyTops,
     /// Events and other landscapes that can be bought.
+    #[expect(dead_code, reason = "offered when an Event can be bought: a later probe unit (Inheritance)")]
     Buyable,
     /// Ways in the game (Way of the Mouse).
     Ways,
@@ -290,6 +291,7 @@ impl Among {
         Among { place: Place::SupplyTops, floor: Slot::FIRST }
     }
 
+    #[expect(dead_code, reason = "no caller; a candidate for deletion if no pick needs to set its floor")]
     pub(in crate::kernel) fn from(self, floor: Slot) -> Among {
         Among { floor, ..self }
     }
@@ -355,7 +357,7 @@ impl Answer for Boon {
         }
     }
 
-    fn choice(self, s: &State) -> Choice {
+    fn choice(self, _s: &State) -> Choice {
         Choice::Card(self.id())
     }
 

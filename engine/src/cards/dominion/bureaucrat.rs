@@ -24,7 +24,7 @@ fn play(h: Hook<'_, Bureaucrat>, me: Me) {
 pub(crate) struct Hit;
 
 impl Victim<Bureaucrat> for Hit {
-    fn hit(self, h: Hook<'_, Bureaucrat>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Bureaucrat>, _attacker: Me, victim: Player) {
         let s = h.state();
         let holds_victory = s.any(Loc::Hand(victim), &|c| s.types_of(c, Whose::Player(victim)).has(Types::VICTORY));
         let mut p = h.plan();
@@ -48,7 +48,7 @@ impl Decide<Bureaucrat> for PutBack {
         self.victim
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.victim)
     }
 

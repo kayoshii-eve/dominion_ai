@@ -7,7 +7,7 @@ impl Behavior for Festival {
     const PLAY: Option<PlayFn<Self>> = Some(play);
 }
 
-fn play(h: Hook<'_, Festival>, me: Me) {
+fn play(h: Hook<'_, Festival>, _me: Me) {
     let mut p = h.plan();
     p.add_actions(2);
     p.add_buys(1);

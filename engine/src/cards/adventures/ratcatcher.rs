@@ -9,12 +9,8 @@ pub(crate) struct Ratcatcher;
 impl Behavior for Ratcatcher {
     const ID: CardId = id::RATCATCHER;
     const PLAY: Option<PlayFn<Self>> = Some(play);
-    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
-        when: When::StartOfTurn,
-        live: Live::Tavern,
-        optional: true,
-        fire: call,
-    }];
+    const TRIGGERS: &'static [Trigger<Self>] =
+        &[Trigger { when: When::StartOfTurn, live: Live::Tavern, optional: true, fire: call }];
 }
 
 fn play(h: Hook<'_, Ratcatcher>, me: Me) {
@@ -41,7 +37,7 @@ impl Decide<Ratcatcher> for TrashOne {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 

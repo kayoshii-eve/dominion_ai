@@ -64,7 +64,8 @@ mod tests {
     /// decision and P0 its actor.
     #[test]
     fn possession_gives_a_turn_after_this_one_that_the_possessor_decides() {
-        let mut g = possessed(&PILES, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::SILVER; 12], &[]);
+        let mut g =
+            possessed(&PILES, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::SILVER; 12], &[]);
         assert_eq!(g.size(Loc::Hand(P0)), 5, "P0's turn was over: discarded and drawn");
         assert_eq!((g.actor(), g.asks()), (Some(P0), Some((P1, Asker::Turn(Phase::Action), 0))));
         g.next_turn();
@@ -98,9 +99,13 @@ mod tests {
     /// have gained, to the possessor's discard pile: a buy here, paid with P1's coins.
     #[test]
     fn a_card_bought_in_the_possessed_turn_goes_to_the_possessor() {
-        let mut g = possessed(&PILES, &[id::GOLD, id::GOLD, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[]);
+        let mut g =
+            possessed(&PILES, &[id::GOLD, id::GOLD, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[]);
         let golds = |g: &Game, p: Player| {
-            [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p)].map(|at| g.count(at, id::GOLD)).iter().sum::<u8>()
+            [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p)]
+                .map(|at| g.count(at, id::GOLD))
+                .iter()
+                .sum::<u8>()
         };
         let supply = g.count(Loc::Supply, id::GOLD);
         g.until(P1, Phase::Treasure);
@@ -154,7 +159,10 @@ mod tests {
         let mut g = possessed(&PILES, &COPPERS, &top, &[]);
         g.next_turn();
         assert_eq!((g.turn().0, g.turn().1), (P1, TurnKind::Normal));
-        let marks: u8 = [id::SILVER, id::GOLD, id::DUCHY, id::ESTATE, id::COPPER].map(|c| g.seen(P0, Loc::Hand(P1), c)).iter().sum();
+        let marks: u8 = [id::SILVER, id::GOLD, id::DUCHY, id::ESTATE, id::COPPER]
+            .map(|c| g.seen(P0, Loc::Hand(P1), c))
+            .iter()
+            .sum();
         assert_eq!(marks, 5, "every card of P1's hand is known to P0");
         assert_eq!(g.s.observe(P0).known(crate::observe::Zone::Hand(P1), id::GOLD), 1);
     }
@@ -294,7 +302,8 @@ mod tests {
     #[test]
     fn outpost_in_a_possessed_turn_gives_the_possessed_player_an_extra_turn_of_their_own() {
         let piles = ["Possession", "Outpost"];
-        let mut g = possessed(&piles, &[id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::SILVER; 12], &[]);
+        let mut g =
+            possessed(&piles, &[id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::SILVER; 12], &[]);
         g.play(id::OUTPOST);
         g.next_turn();
         assert_eq!((g.turn().0, g.turn().1, g.size(Loc::Hand(P1))), (P1, TurnKind::Outpost, 3));
@@ -486,7 +495,13 @@ mod tests {
     #[test]
     fn the_possessor_answers_the_attack_with_its_own_moat() {
         let mut g = Game::new(&PILES);
-        g.arrange(P0, &[id::POSSESSION, id::MOAT, id::COPPER, id::COPPER, id::COPPER], &[id::MOAT; 1], &[id::COPPER; 12], &[]);
+        g.arrange(
+            P0,
+            &[id::POSSESSION, id::MOAT, id::COPPER, id::COPPER, id::COPPER],
+            &[id::MOAT; 1],
+            &[id::COPPER; 12],
+            &[],
+        );
         g.arrange(P1, &[id::MILITIA, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &REST, &[], &[]);
         g.action_phase();
         g.play(id::POSSESSION);
@@ -532,7 +547,13 @@ mod tests {
     #[test]
     fn bandit_in_a_possessed_turn_gives_the_possessor_the_gold_and_trashes_its_treasure() {
         let mut g = Game::new(&PILES);
-        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 5], &[id::SILVER, id::ESTATE], &[]);
+        g.arrange(
+            P0,
+            &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 5],
+            &[id::SILVER, id::ESTATE],
+            &[],
+        );
         g.arrange(P1, &[id::BANDIT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &REST, &[], &[]);
         g.action_phase();
         g.play(id::POSSESSION);

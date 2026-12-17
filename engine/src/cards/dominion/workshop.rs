@@ -25,7 +25,7 @@ impl Decide<Workshop> for GainUpTo {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::supply()
     }
 
