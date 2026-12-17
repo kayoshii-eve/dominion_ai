@@ -2790,3 +2790,87 @@ mod proofs {
         assert!(kept == new.len(), "the turns left waiting keep their order");
     }
 }
+
+#[cfg(test)]
+mod play_in_place {
+    use super::{About, EngineFrame, Source, When};
+    use crate::decision::Legal;
+    use crate::frame::{Frame, Paused, Steps};
+    use crate::selfcheck::kit::*;
+    use crate::state::State;
+
+    /// A window frame by timing, with the kind it is about and whether that play has a record.
+    fn window(s: &State, f: Frame) -> Option<(When, CardId, bool)> {
+        let Frame::Engine(EngineFrame::Window(w)) = f else { return None };
+        match w.about {
+            About::Play(r) => s.zones.find(r).map(|c| (w.when, s.id(c.card()), true)),
+            About::InPlace(k) => Some((w.when, s.id(k), false)),
+            About::Nothing | About::Moved(_) => None,
+        }
+    }
+
+    /// Runs the loop frame by frame from P0's Action decision, as `State::run_with` does, giving
+    /// `answers` in turn at the decisions, and records every window as it is reached, those that
+    /// nothing listens to and that close at once included, until the next Action decision.
+    /// `check` sees each window frame.
+    fn windows(g: &mut Game, answers: &[Choice], mut check: impl FnMut(&State, Frame)) -> Vec<(When, CardId, bool)> {
+        let (mut steps, mut answers, mut seen) = (Steps::new(), answers.iter(), Vec::new());
+        loop {
+            let top = g.s.stack.pop().expect("a frame");
+            if let Some(w) = window(&g.s, top) {
+                check(&g.s, top);
+                seen.push(w);
+            }
+            if top.asking(&g.s).is_none() {
+                top.proceed(&mut g.s, &mut steps, &mut g.rng);
+            } else {
+                let mut legal = Legal::EMPTY;
+                top.legal(&g.s, &mut legal);
+                if !legal.as_slice().is_empty() {
+                    let Some(&c) = answers.next() else {
+                        g.s.stack.push(top);
+                        return seen;
+                    };
+                    top.answer(&mut g.s, &mut steps, c).expect("a legal answer");
+                }
+            }
+            steps.flush(&mut g.s);
+        }
+    }
+
+    /// Dominion-Adventures-Rules p.14 and the supplied Band of Misfits page: a card played where
+    /// it lies is not in play, so after it resolves no `ActionResolved` window opens for it, and
+    /// none for Band of Misfits before its own play ends. Its `Played` window names a play of the
+    /// Supply card's kind with no record, so a "when you play" effect sees the Village (no card
+    /// setup accepts has such an effect for an Action; Merchant's reads the same `Fired` for a
+    /// Silver).
+    #[test]
+    fn the_inner_play_opens_its_played_window_only() {
+        let mut g = Game::new(&["Band of Misfits", "Village", "Merchant"]);
+        g.arrange(
+            P0,
+            &[id::BAND_OF_MISFITS, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 6],
+            &[],
+            &[],
+        );
+        g.action_phase();
+        let merchant = g.slot(id::MERCHANT);
+        let mut plays = Vec::new();
+        let seen = windows(&mut g, &[card(id::BAND_OF_MISFITS), card(id::VILLAGE)], |s, f| {
+            if let Frame::Engine(EngineFrame::Window(w)) = f {
+                if let Some(p) = w.fired(s, Source::Card(merchant), None).play {
+                    plays.push((w.when, p.owner(), s.id(p.card()), p.host.is_some()));
+                }
+            }
+        });
+        let expected = vec![
+            (When::Played, id::BAND_OF_MISFITS, true),
+            (When::Played, id::VILLAGE, false),
+            (When::ActionResolved, id::BAND_OF_MISFITS, true),
+        ];
+        assert_eq!(seen, expected);
+        assert_eq!(plays[1], (When::Played, P0, id::VILLAGE, false), "the Fired of the inner play");
+        assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Turn(Phase::Action), 0)), 2));
+    }
+}
