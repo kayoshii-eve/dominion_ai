@@ -285,7 +285,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 ### モデルが確かめない規則と、カードの単位が足すテスト
 
-どの性質も落とさない規則を並べる。レビューの変種を今のモデルで動かして確かめた（下の数）。どれも、規則が手順の1か所に書いてあり、それを変えても性質の読むものが一緒に変わる。カードの単位は次のテストを足す。どのテストも、その札が準備で受け入れられてから書ける。今は `Kingdom::from_names` が Band of Misfits、Overlord、Royal Carriage、Way of the Mouse、Inheritance、Ratcatcher を `NotRunYet` で断る（`engine/src/setup.rs` の `check`。断ることを確かめるテストが同じファイルにある）。
+どの性質も落とさない規則を並べる。レビューの変種を今のモデルで動かして確かめた（下の数）。どれも、規則が手順の1か所に書いてあり、それを変えても性質の読むものが一緒に変わる。カードの単位は次のテストを足す。どのテストも、その札が準備で受け入れられてから書ける。今は `Kingdom::from_names` が Band of Misfits、Overlord、Royal Carriage、Way of the Mouse、Inheritance を `NotRunYet` で断る（`engine/src/setup.rs` の `check`。断ることを確かめるテストが同じファイルにある）。Ratcatcher は単位 1 で受け入れた。
 
 | # | 規則（出典） | モデルで | テストの名前、使う札、期待 | 単位 |
 |---|---|---|---|---|
@@ -318,11 +318,11 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 ### 使われ始める `#[expect(dead_code)]` の項目
 
-`origin/main` の `13d174f` には 23 項目ある。`git grep -n -B1 'dead_code' 13d174f -- engine/src | grep -c 'expect('` が `23` を表示した。22 項目は `#[expect(dead_code, ...)]` で、`turn.rs` の `Step::Call` だけは `#[cfg_attr(not(test), expect(dead_code, ...))]` である。`card.rs` の `step_index` は `#[allow(dead_code)]` なので数えない。PR 24 の head `1aaedd7` にあった `Steps::planned`、`Observation::public`、`Zones::deck_empty` は、PR 24 の最後の回で `#[cfg(test)]` になり、この数に入らない。
+`origin/main` の `13d174f` には 23 項目ある。`git grep -n -B1 'dead_code' 13d174f -- engine/src | grep -c 'expect('` が `23` を表示した。22 項目は `#[expect(dead_code, ...)]` で、`turn.rs` の `Step::Call` だけは `#[cfg_attr(not(test), expect(dead_code, ...))]` である。単位 1 は `Step::Call` を使い始めずに消し（呼ぶことは `turn::fire` に入れた）、22 項目になった（単位 1 の作業ツリーで `grep -rn -B1 'dead_code' engine/src | grep -c 'expect('` が `22` を表示した）。`card.rs` の `step_index` は `#[allow(dead_code)]` なので数えない。PR 24 の head `1aaedd7` にあった `Steps::planned`、`Observation::public`、`Zones::deck_empty` は、PR 24 の最後の回で `#[cfg(test)]` になり、この数に入らない。
 
-この群の単位が使い始めるもの（6 項目。どの単位かは下の「単位の切り方」）:
+この群の単位が使い始めるもの（単位 1 の前は 6 項目、今は 5 項目。どの単位かは下の「単位の切り方」）:
 
-- `turn.rs` の `Step::Call`（Reserve の札を呼ぶ）。
+- `turn.rs` の `Step::Call`（Reserve の札を呼ぶ）。単位 1 で使い始めずに消した。
 - `card.rs` の `This::Supply`（Band of Misfits と Overlord が Supply の札を使う）。
 - `card.rs` の `This::Aside`（上の 3 のとおり形を変える）、`Impl::way`（Way の選択）、`Impl::buy` と `decision.rs` の `Place::Buyable`（Inheritance を Event として買う）。
 
@@ -360,7 +360,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 | 単位 | 中身 | 宣言の消すものと形を変えるもの（上の「今の宣言では表せない規則」の番号） | 使い始める、消す expect の項目 | 足すエンジンのテスト | 前に答えが要る問い |
 |---|---|---|---|---|---|
-| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | `Step::Call` を動かす | `Step::Call` を使い始める | P1、P5、P6 の全部の探索に Ratcatcher を入れる。P2 の土台（場の Ratcatcher は酒場マットへ動く） | なし |
+| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | `Step::Call` を動かす | `Step::Call` を使い始める（単位 1 は `Step::Call` を消し、呼ぶことを `fire` に入れた） | P1、P5、P6 の全部の探索に Ratcatcher を入れる。P2 の土台（場の Ratcatcher は酒場マットへ動く） | なし |
 | 2 | Band of Misfits と、置いたまま使う1つの手順（`Step::PlaySupply`、使用の数、`Played` の窓、Way の決定の場所、`ActionResolved` の窓を開かないこと、自分を動かす動詞の失敗、`keeps` の登録） | 4（`Step::ToTavern` が `me.this` を動かし、場の札でなければ失敗する）、5（置いたまま使う札の使用の名指し方と窓）、6 のうち Band of Misfits の `allows`（Duration の除外）、`Me::host` の説明 | `This::Supply` を使い始める | P2 と P3（Band of Misfits で Supply の Ratcatcher を使う）、P4（上の T1、T3 と Caravan の行）、P5、P6、P8（T5）、P10（T4、T6）、T8 のうち Band of Misfits の分 | Q-0020（Supply の Throne Room が手札の Duration を使う時の残り方。この単位が `keeps` の登録を書く） |
 | 3 | Royal Carriage と `Step::Replay`、窓の規則（呼べるのは `me.this` が場にある時だけ） | 5（`EngineFrame::Resolved` が `me.this` で窓を開く） | なし | P4（Royal Carriage で Caravan を使い直すと Royal Carriage も残る）、P6（置いたまま使った札の後に呼ぶ手が出ない）、P1（使い直しの繰り返しが積みを伸ばさない） | なし |
 | 4 | Overlord と Debt の返済 | 1（`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消し、`play_supply` に移す）、6 のうち Overlord の `allows`（Command と Duration の除外）、7（`PayDebt` を返せる決定に置く。turn-structure の手順 6） | `State::acting_as` と `Zones::act_as` を消す | P6（Overlord の合法な手）、P7（Band of Misfits と Overlord の双子）、T9 のうち作ったコストでの単体、Debt の返済の単体 | Q-0021（Debt をどの決定で返せるか） |

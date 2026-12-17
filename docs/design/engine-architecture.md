@@ -142,7 +142,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - A2 `Selection` の偽造: 作る関数を `card.rs` の外から呼べなくし、偽造の書き間違いを `check_mutations.sh` に足した。
 - A3 動かしていない振る舞いの書き方: この文書と ADR 0010 で、意図と結果を分けた。2,860 と 6,352 の出典を書いた。
 - B1 移動の動詞: 下の「移動の動詞と見た印」。
-- B2 トリガーの名前: 窓の答えと `Fired` は `Source`（区画の札、ランドスケープ、State、保留効果）で名前を持つ。酒場マットの札は、エンジンの `Step::Call` が場に出してから `fire` を呼び、呼んだ札自身の `Me` を `Fired::me` に入れる。獲得、廃棄、捨てる時の窓は、動いた札を `Fired::moved` に入れる。
+- B2 トリガーの名前: 窓の答えと `Fired` は `Source`（区画の札、ランドスケープ、State、保留効果）で名前を持つ。酒場マットの札は、窓が選ぶと `fire` が呼ぶ。札をマットから場に、自分の場の記録を持たせて出し、その `Me` を `Fired::me` に入れてトリガーを動かす（Ratcatcher の単位で動かした。前の版の計画の手順 `Step::Call` は作らずに消した。下の「Ratcatcher の単位で決めたこと」）。獲得、廃棄、捨てる時の窓は、動いた札を `Fired::moved` に入れる。
 - B3 Clean-up の後の捨て札の一番上: 第1回では手札を先に、場の札を後に捨てる取り決めにした。何も場から捨てないターンに手札の最も大きい種類が見える穴があり、第2回で、捨てた札から `Chance` で選ぶ取り決めに替えた（次の節）。Q-0004 に結びつけた仮定である。
 - B4 容量の panic: 下の容量の表。
 - B5 足りない手順と読み取り: 下の「M1 が動かす仕組みの通し」と、`Plan` と `State` の該当する関数。
@@ -293,11 +293,11 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - Clean-up の後の捨て札の一番上（Q-0004）、Reaction の再使用（Q-0005）、Overlord の文面（Q-0007）、コストの比べ方（Q-0008）、何枚かを一度に捨てた時のログ（Q-0009）、Possession の「2回続けての追加ターン」の数え方（Q-0017）。Possession の所有者に見えるもの（Q-0010）と、別のターンに予約された追加ターンの順（Q-0011）は、2026-12-16 にユーザーが答えた。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）のうち、`stack_bound`、`pending_bound`、`pinned_bound` は、基本セットの 33 種と試金石の第1群の4種（Caravan、Outpost、Possession、Potion）について導いた。場に残る種類と場に残すだけの項目は、試金石の第1群の単位が式を広げて測り直した。酒場マットの札、ランドスケープのトリガーを受け入れる時に、その単位が式を広げて測り直す。
+- 準備の拒否（容量の表）のうち、`stack_bound`、`pending_bound`、`pinned_bound` は、基本セットの 33 種と試金石の第1群の4種（Caravan、Outpost、Possession、Potion）について導いた。場に残る種類と場に残すだけの項目は、試金石の第1群の単位が式を広げて測り直した。酒場マットの札は Ratcatcher の単位が `RUNS` の `starts` に入れて測った（下の「Ratcatcher の単位で確かめたこと」）。ランドスケープのトリガーを受け入れる時に、その単位が式を広げて測り直す。
 
 ## 次に作るもの
 
-区画、実行のループとターン、基本セットの全部の王国カードは動く（下の節）。試金石のうち Duration、追加ターン、Possession は第1群の単位で動かした。次は、残りの試金石の仕組み（Reserve、別の札として使うカード、Way、Trait、Boon と Hex と State、Event と Debt）を、準備の `RUNS` に足しながら動かす。そのたびに準備の3つの上限の式を広げ、自己検査で測り直す。観測とサンプリング、ログからの再生、まとめて進める環境は、それぞれの単位で書く。
+区画、実行のループとターン、基本セットの全部の王国カードは動く（下の節）。試金石のうち Duration、追加ターン、Possession は第1群の単位で、酒場マットの札を呼ぶこと（Reserve）は Ratcatcher の単位で動かした。次は、残りの試金石の仕組み（Royal Carriage の使い直し、別の札として使うカード、Way、Trait、Boon と Hex と State、Event と Debt）を、準備の `RUNS` に足しながら動かす。そのたびに準備の3つの上限の式を広げ、自己検査で測り直す。観測とサンプリング、ログからの再生、まとめて進める環境は、それぞれの単位で書く。
 
 ## 区画と乱数で確かめたこと
 
@@ -490,7 +490,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
 
 ## 基本セットの単位で決めたこと
 
-- 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。酒場マットの札、ランドスケープ、State の源は試金石の単位の `todo!()` で、準備がそれらを持つカードを拒むので届かない。
+- 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。ランドスケープと State の源は試金石の単位の `todo!()` で、準備がそれらを持つカードを拒むので届かない。酒場マットの札の源は、Ratcatcher の単位で書いた（「Ratcatcher の単位で決めたこと」）。
 - Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない（推論、Q-0013）。
 - 1つしか手のない決定のループ（`docs/rules/turn-structure.md` の A1）: 決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。統括の裁定に従った。`Turn` に2つの印を足した。状態だけで決まるので、再生は変わらない。
 - 何枚かを一度に動かす手順の窓（同 W8）: その時点で働きうるものが対局にある時だけ、札ごとの窓を開く（`turn.rs` の `listens`）。基本セットには捨てる時と廃棄する時に働くものがないので、Cellar が何枚捨ててもフレームは増えない。
@@ -598,8 +598,8 @@ main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージし
 - Locusts の `GainCheaper::was`: 廃棄した札として `cards`（全員が知る）にした。山札の上から廃棄する時の公開を、カードを動かす時に確かめる。
 - The Sun's Gift の `Arrange` と `Place` の `at`、`kept`: 見た札を戻す位置と枚数で、型 `u8` なので公開になる。見た札のうち捨てた枚数から決まるとして公開としたが、確かめていない。
 - War の `Revealed` と Will-o'-Wisp の `Shown`: 公開の手順の結果を受け取る `after` のフレームで、結果は `Deliver` が運ぶ。`Deliver` の札は届かない欄なので、公開の時に働く札が入って、間に窓が開くようになったら決め直す。
-- Ratcatcher と Royal Carriage（酒場マットの札）、手札の Reaction で自分を公開しないもの: 窓が選んだ源（`Fire` の `Source::Card`）を届かない欄にした。酒場の札は公開だが、源が決定を尋ねるカードが入る時に決め直す。窓の `used` も、手札の源が自分を公開しない時は隠す必要がある。
-- `Step::Call`、`PlaySupply`、`Become`、`Inherit` の札: 計画したまま動いていない手順の札として届かない欄にした。
+- Ratcatcher と Royal Carriage（酒場マットの札）、手札の Reaction で自分を公開しないもの: 窓が選んだ源（`Fire` の `Source::Card`）を届かない欄にした。Ratcatcher の単位で決め直した。Ratcatcher の源は決定（廃棄する札）を尋ねるが、その時 `Fire` のフレームはもうスタックにない（`Fire` は動くとトリガーのフレームに替わる）ので、届かない欄のままでよい。窓の `used` も、手札の源が自分を公開しない時は隠す必要がある。酒場の源には印を付けず、印を付けるかを手札の中身で決めないので、`used` は手札について何も示さない（同じ単位で直した。「Ratcatcher の単位で決めたこと」）。
+- `PlaySupply`、`Become`、`Inherit` の札: 計画したまま動いていない手順の札として届かない欄にした。`Step::Call` は Ratcatcher の単位で消した。
 - 捨てる時に働くカード（基本セットにはない）: 何枚かを一度に捨てた時の札ごとの窓は、札を名指すので隠す必要がある。今は届かない欄である。
 - Possession: 操る人は、持ち主と同じく `drawn` の欄を見る（`sees_as`）。Possession の廃棄の札は `Zone::PossessedTrash` で読む（試金石の第1群の単位）。
 
@@ -896,7 +896,7 @@ PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は�
 ### 次の単位へ
 
 - まとめて進める環境の単位: 席を選ぶのは `Decision::actor` で、`subject` ではない。Possession のターンには、操る人のエージェントが操られた人の決定に答え、その観測（操る人の `observe`）を受け取る。観測を数値にする時、`Zone::PossessedTrash` と、操る人に見える相手の手札を落とさない。`Observation::unreached` が 0 でない観測は捨てるか数える。
-- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`Step::Call`、`PlaySupply`、`Become`、`Inherit` は、まだ届かない欄である。Royal Carriage の `keeps` は、場の記録の式に足す。Band of Misfits が Supply の Caravan を使う場合は、2025 年 2 月のエラッタのページによれば現行の文面では起きない（持続カードを使えない。ページから読んだことで、作っていない）ので、そのホストと `pins` は足さない。旧い文面（Dark Ages のルールブック 2020 年版）を採ることになった時だけ足す。
+- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`PlaySupply`、`Become`、`Inherit` は、まだ届かない欄である（Ratcatcher の単位で、酒場の源の決定がこの欄に届かないことを確かめた。`Step::Call` は消した）。Royal Carriage の `keeps` は、場の記録の式に足す。Band of Misfits が Supply の Caravan を使う場合は、2025 年 2 月のエラッタのページによれば現行の文面では起きない（持続カードを使えない。ページから読んだことで、作っていない）ので、そのホストと `pins` は足さない。旧い文面（Dark Ages のルールブック 2020 年版）を採ることになった時だけ足す。
 - Nocturne の群: Boon と The River's Gift の保留効果、`KEEP_UNTIL_CLEANUP` は保留効果の上限に足す。Night フェイズのある Possession のターンは、操る人が Night の決定にも答える。
 - 速さの単位: 下の暫定の値を参照。`Own::drawn_seen` で `Own` は 2 バイト増えたが、`ExtraTurns` が 4 バイト減り、`State` は origin/main と同じ 5,734 バイトである（PR 21 のレビューの後の回の `print_sizes`）。
 
@@ -1229,6 +1229,25 @@ Throne Room が使える 28 種（29 種のうち Gardens は Action でない�
   - 観測が Bandit の表向きの捨てを覚えない（`zones.rs` の `discard_aside` から `discard_seen.add_all` を外す）: `429 passed; 8 failed`。`two_worlds` は組 28 で `the viewer can tell, the observations agree, at Action/0 after Action/0 Card(CardId(1))` を出した。読みを直した後も、表向きの捨てを覚えない観測は捕まる。
 - 元のコマンドと 20 のシード（頭 37c1139 の写し、`obscheck 3000 5 60000 <シード> 1000` を 20261218 から 20261238 まで1回ずつ）: 21 のどれも終了コード 0 で、`first_failure` の行はなかった。往復の行は 42 行とも `failures=0 panics=0`、ログの再生は 42 行とも `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` だった。20261218 は `two_worlds pairs=60000 differ_at_start=38517 depth=0 compared=8324906 equal=8324906 told_apart=58498 observations_differ=53088 forgotten=5410 counters_differ=0` と `throne_worlds pairs=59901 ... compared=5569315 equal=5569315 told_apart=58404 observations_differ=53167 forgotten=5237 counters_differ=0` で、`sampled_worlds`、`hand_worlds`、`possessed_worlds` の行は 2c6bfee の出力と同じ数だった。`two_worlds` の `compared` が 2c6bfee の 7737055 より多いのは、組 55057 が落ちなくなり、その後の組が途中で止められなくなったからである。
 
+## Ratcatcher の単位（酒場マットの札を呼ぶこと）
+
+ブランチ `m1/reserve-call`。PR 26 の頭（`5d42872`）から切った。準備は Ratcatcher を受け入れる。規則は [adventures.md](../rules/cards/adventures.md) の「Reserve の札（共通の決まり）」と「Ratcatcher」の節にある。
+
+### Ratcatcher の単位で決めたこと
+
+- 呼ぶこと: 窓が酒場マットの札を選ぶと、`turn::fire` が `call` で呼ぶ。札をマットから場に、新しい場の記録を持たせて出し（`Zones::enter_play`）、その記録を「この札」にした `Me` を `Fired::me` に入れて、窓が出したトリガーを動かす。使用の数、`Played` の窓、Action の数は動かさない。記録は使用中にしないので、ほかの場の札と同じく数に落とせる。記録が取れない時は何も動かさないが、準備の固定の上限（`pinned_bound`）がそれを起こさない。
+- `Step::Call` は作らずに消した。トリガーは窓から作る `Fired` を受け取り、`Fired` はフレームに持たない（B2）。計画した手順にすると、場に出した後でトリガーに `Fired` を渡す道がない。そこで、呼ぶことは `fire` の中の一続きの動きにした。`#[expect(dead_code)]` の項目は 23 から 22 になった（[play-in-place.md](play-in-place.md) の一覧）。
+- 自分を動かす指示: `Step::ToTavern(me)` は `me.this` を読む。`This::InPlay(r)` なら `Move::LeavePlay(r, 酒場マット)` で、`PlayRef` は札が場を離れると世代が変わるので、場を離れた札の移動は何もしない（DA p.4 の移動阻止ルール）。種類の数で動かさないので、同じ種類の別の札（呼んで場にある札）は動かない。`This::Supply` と `This::Aside` では何もしない。区画を種類の数で持つ形を変えずに済み、変えたのは移動が読む欄だけである。
+- 単位 2（Band of Misfits）に残したこと: Supply の札を置いたまま使う `Me` の `this` を `This::Supply` で作ること（そうすれば Supply の Ratcatcher の酒場への移動は上の決まりで失敗する）。ほかの自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）を同じ決まりで書くこと。`EngineFrame::Resolved` の窓を `me.this` で開くこと（[play-in-place.md](play-in-place.md) の「今の宣言では表せない規則」の 4 と 5）。
+- 窓の使用済みの印: 前の版の `Window::resume` は、源の札が手札か場にあれば印を付けた。酒場の札を手札に同じ種類があるまま呼ぶと印が付き、相手に見える窓の欄が手札の中身を示した。今は、窓が出したトリガーの区画が酒場マットでない時だけ印を付ける。基本セットの源（手札の Moat）の印は前と同じである。
+- 準備の上限: Ratcatcher の `RUNS` の行は `plan` 3（引く、+1 Action、酒場へ）と `starts` 1（呼んだ後の廃棄の決定。答えると廃棄の手順、その後に廃棄の窓が、一度に1つずつ立つ）。`pins` は 0（呼んだ札の記録は使用中でなく、何も残さない）。Ratcatcher だけの王国の `stack_bound` は 6 である（テスト `the_stack_bound_follows_the_deepest_kind`）。
+- 検査の組: `selfcheck::KINGDOM_CARDS` の最後に Ratcatcher を足した（30 種）。札を並びの最後に足すので、`selfcheck::pool(n)` は短い組（基本セットの 26 種、Ratcatcher の前の 29 種）を、その時の並びのまま出す。各例（`selfcheck`、`obscheck`、`batch`）の組の引数は 26、29、30 を取り、既定は 30 になった（上の節の「26 か 29、既定は 29」はその時のもの）。自己検査は Reserve の札が使われた時だけ行 `reserve` を出す（使った対局、呼んだ対局、呼んだ回数、2枚を呼んだターン、Possession のターンの呼び出し、手札が空の呼び出し、Throne Room で使った回数）。
+- 照合（`verify_turns::natural`）: 照合の対局の王国も 30 種から選ぶ。Ratcatcher を呼ぶと、ターンの始めの手札が1枚減る。`Spec::start_hand` に、手札がある時の呼び出しの数を引く項を足した（`Spec::trashes`）。比べる時点を「ターンの始めの窓でない最初の決定」から「Start のフェイズでない最初の決定」に替えた（廃棄の決定は Start のフェイズの中で尋ねる）。Ratcatcher のない対局では、どちらも同じ時点である。`NATURAL_POOL` で組を選べ、新しい数え `start_trashes` を出す。全部の実行は、組に Ratcatcher がある時 `start_trashes` が 0 でないことを求める。
+
+### Ratcatcher の単位で確かめたこと
+
+（Ratcatcher の単位の報告と PR の本文に数を書く。）
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
@@ -1236,7 +1255,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - Throne Room と Caravan: `ActionPhase` が Throne Room を選ばせる。`Choose`（`Option<Slot>`）で Caravan を選ぶと `Step::Play { times: 2, by: Throne Room }`。Caravan が場に入り、Throne Room が Caravan の `keeps` に入る。1回目の使用で `at_next_turn` が保留効果を登録し、2回目は同じ値なので同じ項目の数が 2 になる。Clean-up で、保留効果のホストの Caravan と、その `keeps` の Throne Room が残る。
 - Outpost: 使うと、印を立て、`cleanup_draw(3)` と `extra_turn(Outpost)` をいつも書く（2023 年のエラッタ）。`turn_has(Flag::OutpostPlayed)` と `previous_turn_was_mine` を読み、そのターンの最初の Outpost で前のターンが自分のものでなければ `hold_until_next_turn(me)` も書く。これは場に残すだけの項目で、窓には出ず、次のターンの始めに消える（Seaside2nd の PDF 3 ページ目、5 ページ目）。追加ターンを行うかは、列が取る時に決める。
 - Possession: `extra_turn(Possessed)`。そのターンに得た追加ターンは、ターンが終わった時に列の最後に入る。Outpost のターンが先、Possession のターンが後である（Dominion-Alchemy-Rules の PDF 5 ページ目）。Possession のターンは1ターンに1つで、同じ人の追加ターンの直後なら取らずに列から外す（2023 年のエラッタ）。そのターン、`State::actor` が所有者を返し、獲得は手順の中で所有者の捨て札に行き、廃棄は `PossessedTrash` に置かれ、Clean-up の後に戻る。Potion は `Cost::potion` と `Turn::potions`。
-- Ratcatcher と Royal Carriage: 使うと `to_tavern` で酒場マットへ。`TRIGGERS` が `Live::Tavern` で働く。窓で選ぶと、エンジンの `Step::Call` が場に出し、呼んだ札の `Me` を `Fired::me` に入れて `fire` を呼ぶ。Ratcatcher はターンの始めの窓で手札を1枚廃棄し、Royal Carriage は `When::ActionResolved` の窓（使ったカードが場に残っている時だけ）で、`Fired::play` を的に `Plan::replay(target, me)` を書く。酒場の札は窓で使用済みにしないので、2枚目も同じ窓で呼べる。
+- Ratcatcher と Royal Carriage: 使うと `to_tavern` で酒場マットへ。`TRIGGERS` が `Live::Tavern` で働く。窓で選ぶと、`fire` が札を場に出し、呼んだ札の `Me` を `Fired::me` に入れてトリガーを動かす（Ratcatcher の単位で動かした）。Ratcatcher はターンの始めの窓で手札を1枚廃棄し、Royal Carriage は `When::ActionResolved` の窓（使ったカードが場に残っている時だけ）で、`Fired::play` を的に `Plan::replay(target, me)` を書く。酒場の札は窓で使用済みにしないので、2枚目も同じ窓で呼べる。
 - Inheritance: 購入の答え `BuyAnswer::Event`。`Behavior::ONCE_PER_GAME` なので、`Tokens::events_used` の印が立った後は購入の候補に出ない。Supply の勝利点でない Action（4 コイン以下）を選び、`Step::Inherit` が長く脇に置く記録にして `Tokens::inherited` に種類を入れる。`types_of(Estate, Whose::Player(p))` がその種別を、`behavior_of(Estate, Whose::Player(p))` がそのフックを返し、使う時、窓の候補、Duration の判定はこちらを読む（Dominion-Adventures-Rules の PDF 17 ページ目）。
 - Druid: 準備で Boon の山から3つを `FateDecks::druid` に表向きに置く。答えの型は `Boon`（`BOONS` の番号）で、`Choice::Card` にその Boon のカード番号を出す。`receive_druid_boon` が受け取り、Boon は Druid の脇に残る。
 - Werewolf: `phase()` が Night なら `hex_others(me)`。Hex を1枚だけめくり、この使用で守られていない各相手がそれに従う（Dominion-Nocturne-Rules の PDF 3 ページ目）。Night でなければ3枚引く。どちらでも Attack なので Moat の窓が開く。
@@ -1259,7 +1278,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 2. Possession のターンに Militia、所有者の Moat、Band of Misfits、獲得: 決定は所有者が答える。Militia の窓は所有者のもので、所有者が自分の Moat を出す（Dominion-Alchemy-Rules の PDF 5 ページ目）。Band of Misfits は `Whose::Nobody` で Supply を見る。獲得は所有者の捨て札へ行き先ごと変わる（F7）。勝利点トークンは操られた人に残り、Debt だけが所有者に行く（2023 年のエラッタ）。
 3. Sentry で1枚廃棄、1枚戻した後、5枚引く途中でシャッフル: 戻した札は本人だけが知る山札の位置。引く手順は1枚ずつ取り、山札が空になった所でシャッフルの窓を通る。捨て札の見た印は消える。相手は廃棄された札だけを知る。山札の札を捨て札へ送ってからシャッフルする操作は、1枚ずつにすると結果が変わるので、そうした動詞は一括の手順にする。
 4. Library で Action を脇に置きながら山札が尽きる: 脇の札は表向きの群（数）にあり、シャッフルに入らない（Dominion2nd の PDF 13 ページ目）。引いた札は `after` の続きが受け取る。最後に `discard_aside` が群を捨てる。
-5. ターンの始めに Caravan、酒場の Ratcatcher、Reckless か Cheap の山: 窓の候補は Caravan（保留効果）と Ratcatcher（酒場の札）の2つで、本人が順を選ぶ。必須の Caravan が残る間は Stop を出さない。Reckless と Cheap はターンの始めの効果ではない。後の拡張のランドスケープや State の始めの効果も `Source` で同じ窓に並ぶ。
+5. ターンの始めに Caravan、酒場の Ratcatcher、Reckless か Cheap の山: 窓の候補は Caravan（保留効果）と Ratcatcher（酒場の札）の2つで、本人が順を選ぶ。必須の Caravan が残る間は Stop を出さない。Caravan と Ratcatcher の分は Ratcatcher の単位で動かした（テスト `with_caravan_s_draw_waiting_the_player_orders_the_call_and_the_draw`）。Reckless と Cheap はターンの始めの効果ではない。後の拡張のランドスケープや State の始めの効果も `Source` で同じ窓に並ぶ。
 6. Night の Werewolf と、山札を公開させる Hex、State を与える Hex: Hex は1枚だけめくり、各相手が従う（`hex_others`）。12 枚の Hex はこの回でカードのファイルにした。War は `reveal_top(..).after(..)` を繰り返し、Famine は `reveal_top`、`discard_aside_of(Action)`、`shuffle_aside_into_deck`、Bad Omens は `deck_to_discard` の後に `discard_to_deck_shown` と `reveal_discard`、Haunting は `topdeck`、Delusion と Envy と Misery は `take_state`。Deluded と Envious は Buy フェイズの始めの窓で返され、印になる。
 7. Inheritance の Estate を Throne Room で使う、Band of Misfits の対象に Estate: Throne Room の `allows` は `Whose::Player` で Estate を Action と見る。Band of Misfits は `Whose::Nobody` なので Estate の山を選べない（G6）。Inheritance 自体も書けるようになった。
 8. 後のマイルストーン: 下の「後のマイルストーンの仕組み」。
