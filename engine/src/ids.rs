@@ -238,7 +238,10 @@ impl StateCard {
     }
 }
 
-#[expect(dead_code, reason = "x")]
+#[expect(
+    dead_code,
+    reason = "the generated card table holds one id constant per card in data/cards/ids.txt, and most of them are named by no card file or test yet; remove this attribute when every card is implemented"
+)]
 mod table {
     use super::*;
     include!(concat!(env!("OUT_DIR"), "/card_table.rs"));
