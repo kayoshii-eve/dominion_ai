@@ -1155,7 +1155,7 @@ release の例は、`git archive` で取り出した前の頭 950dfee と、こ�
 
 - 縮めたテストを、検査を変えたコミットとその前で1回ずつ動かした（未追跡の `scratch/bisect-one.sh`。各コミットを `git archive` で取り出し、テストを足して `cargo test --locked --lib throne_room_bandit_splitting` を動かす）。15f49df（手の中の出来事を読み始めたコミット。比べ方は順まで比べた）、5fde909、adf258d、e483e9a、bde3201、8e566ba、5612019、f574bd1、2eb04d1、2c6bfee（15f49df から後に検査を変えたコミットと、main の頭）の 10 のどれでも、`the viewer can tell, the observations agree` で落ちた。その前の c9b16bf には読みがなく（`cannot find type Read`）、区画だけを比べるので、同じ状態に行き着く組では落ちえない。持ち込んだのは PR 17 の統合の単位（ブランチ `m1/integration`）である。
 - 15f49df は読みの順まで比べた。adf258d（同じ単位）は、シード 20261216 の組 12661（Throne Room の Bandit が同じ4枚を逆の順で公開した組）で落ちたのを見て、比べ方を順を問わない数えにし、同じコミットで一番上の読みを足した。2回の捨てが同じ2組を入れ替えるだけなら、一番上の数えも入れ替わるだけで等しいが、4枚の分け方が違うと等しくない。入れ替えの1例から一般化し、分け方の違いを考えなかった。
-- レビューは、植えた誤りで観測の漏れと欠けを確かめた。植えはどれも観測かエンジンを変え、検査が見分けすぎる側の誤りは植えていない。読みのテスト（`the_reading_of_the_steps_holds_each_public_event_of_the_base_set`）は Bandit を1回だけ使い、手で作った組に Throne Room で2回の捨てをするものはなかった。シード 20261216 と 777001 の 60,000 組では、この形が起きなかった。
+- レビューが見落とした理由: PR 17 の3回目のレビューは、検査に見すぎる読みを植え（Bureaucrat の戻しと Moat の公開を手札全部として読む植え R13 と R14）、Throne Room で Bandit を使う組も手で作った（その報告による）。ただし、手で作った組では観測とログを比べただけで、一つの状態に2つの道で行き着く組に、検査自身の読み（`Read`）を当てたレビューはなかった。読みのテスト（`the_reading_of_the_steps_holds_each_public_event_of_the_base_set`）は Bandit を1回だけ使う。60,000 組の例を動かしたのはシード 20261216 と 777001 の2つで、どちらも通った。いま測ると、main は 31 のシードのうち 10 で落ちる。内訳は、この単位の最初の作業の 21 のシード（20261218 から 20261238、下の「起きる頻度」）のうち 6 と、PR 26 のレビューの 10 のシード（7300001 から 7300010、main の c4ad55e の写しで `obscheck 3000 5 60000 <シード> 1000` を1回ずつ）のうち 4 である。レビューの4つは `two_worlds`、`sampled_worlds`、`hand_worlds` に分かれ、どれも `the viewer can tell, the observations agree, at Action/0 after Throne Room/0 Card(CardId(1))` だった（その報告による）。
 - 起きる頻度: main（2c6bfee の写しに、失敗を1行ずつ書き出す一時の出力を足した）で、20261219 から 20261238 の 20 のシードに `obscheck 3000 5 60000 <シード> 1000` を1回ずつ動かした。終了コード 1 は 5 つ（20261219、20261220、20261231、20261235、20261236）で、ほかの 15 は 0 だった。往復、サンプルの対局、ログの再生と、`sampled_worlds`、`hand_worlds`、`possessed_worlds` は、20 のどれでも落ちなかった。`step_both` は、組が1つ落ちると、後の組を相手の手が二つの世界で違う最初の手で止めるので、落ちたシードの2つ目からの失敗を数えきれない。止めずに `two_worlds` だけを動かす写しで数え直すと、失敗した組は 20261218 が1、20261219 が1、20261220 が2、20261231 が1、20261235 が1、20261236 が2だった。20 のシードの 120 万組で 7 組で、どれも `the viewer can tell, the observations agree` の、Throne Room が Bandit を選んだ手（`Throne Room/0 Card(CardId(1))`）の直後で、次の決定は Action/0 が 6 組、Throne Room/0 が 1 組だった。20261218 の組を合わせた 8 組を一時の出力で1組ずつ読み、どれも、違いは相手の捨て札の一番上の数えだけだった。
 
 ### 直し
@@ -1164,7 +1164,10 @@ release の例は、`git archive` で取り出した前の頭 950dfee と、こ�
 
 - 誰に何が変わるか: 変えたのは検査の読みだけで、観測、`determinize`、見た印、合法手、符号化した行（`encode.rs`、`dominion.layout`）は変えていない。行の版は上げない。
 - 対局が変わらないこと: エンジンのコードは変えていないが、release の例を 13d174f の写しと頭の写しで1回ずつ動かし、`seconds` の行を除いて `diff` した（頭の写しは 5e86e02。その後のコミット 73aa272 が変えたのは検査の読みだけで、例 `selfcheck` と `batch` は検査の読みを使わない）。`selfcheck 100000 2000 20261216 1000` は 14 行が同じで（`selfcheck agent=Uniform games=100000 steps=51544895 decisions=39472985 turns=11960754 capped=0 panics=0 census_failures=0 invariant_failures=0`、Greedy は `steps=39163369 decisions=27405015 turns=7308832`）、`batch check 5 2000 200 200 20 1`（CI の大きさ）と `batch check 220 25000 2000 10000 300 20261216` もそれぞれ 14 行が同じで、どれも終了コード 0 だった（大きい方は `lossless games=220 capped=0 own=105078 other=105078 over=440 differences=0` と `two_worlds sampled=25000 opening=2000 states_differ=25609 rows_equal=27000` など）。
-- 検査が弱くなっていないこと: 観測が Bandit の表向きの捨てを覚えない誤り（`zones.rs` の `discard_aside` から `discard_seen.add_all` を外す）を、最初の直しの後の頭 5e86e02 の写しに植えて `cargo test --locked --lib` を1回動かした。7 のテストが落ち、`throne_worlds` は組 4 で、`two_worlds` は組 142 で `the viewer can tell, the observations agree` を出した。表向きの捨てを読む力は残っている。
+- 検査の何が変わったか: 読みを粗くすると、見る側が見分けられるのに観測が等しい誤り（観測の欠け）を見る力が弱まり、見分けられないのに観測が違う誤り（漏れ）を比べる組が増える。細かくすると逆になる。
+  - 1つ目の直し（b6d9622）は読みを減らすだけなので、1か所で粗くなった。表向きに捨てた札の中から一番上を選ぶ決まりの誤りで、同じ手の後のフレームがその一番上を覆うものは、どの二つの世界の検査でも見えなくなった。PR 26 のレビューの植え P17（表向きに捨てた札のうち、隠れた手札にもある種類を一番上にする）は、古い読みでは約 120,000 組に1組で見え、新しい読みでは見えない（`throne_worlds` だけを 60,000 組、シード 3 と 7300001 で、失敗した組を全部数える写しで1回ずつ。古い読みは植えありで 19 組と 15 組、植えなしで 19 組と 14 組、新しい読みはどれも 0 組。動いた組は2つのシードで 119,831 組。その報告による）。この決まりは、下の「一番上の選び方の見張り」の区画のテストが守る。
+  - 2つ目と3つ目の直し（73aa272、37c1139）は、捨て札に向かう札（`discard face up`、捨て札の一番上、`discard together`）の読みだけを、シャッフルの前と後で分けて細かくした。新たに見分ける組では、漏れを比べなくなる。
+  - 何を動かしたか（PR 26 のレビュー、その報告による）: 17 の植え（P01 から P17）を main と頭の写しに1つずつ入れ、`cargo test --locked --lib` と、例 `obscheck 200 2 4000 3 400`（どの検査も 4,000 組）を動かした。main が捕まえた植えは、頭もすべて捕まえた。頭だけが捕まえたのは P02（`discard_aside` が空の捨て札にだけ一番上を置く）で、`throne_worlds` と2つの縮めたテストが落ちた。どちらも捕まえなかったのは P10（Bandit の2回目の捨ての後、隠れた手札の1枚を印なしで捨て札へ動かす）と P17 である。P02 と P17 は、この回に広げた区画のテストが捕まえる（下の「一番上の選び方の見張り」）。
 
 ### 同じ原因の仲間と、届くようにした検査
 
@@ -1180,13 +1183,13 @@ Throne Room が使える 28 種（29 種のうち Gardens は Action でない�
 組み立てたテスト:
 
 - `throne_room_bandit_splitting_the_same_four_cards_otherwise_reads_the_same`: 上の縮めた対局。
-- `the_bandit_split_reads_the_same_through_vassal_and_in_a_possessed_turn`: Vassal が Throne Room をめくって使い、Throne Room が Bandit を2回使う組（見る側は使う人）と、Possession で P0 が操る P1 のターンに、P1 の Throne Room が P0 に Bandit を2回使う組（見る側は操られる P1）。どちらも一つの状態に行き着き、読みも等しい。直しを外すと、どちらも `can tell, the observations agree` で落ちる（1組ずつ外して確かめた）。
+- `the_bandit_split_reads_the_same_through_vassal_and_in_a_possessed_turn`: Vassal が Throne Room をめくって使い、Throne Room が Bandit を2回使う組（見る側は使う人）と、Possession で P0 が操る P1 のターンに、P1 の Throne Room が P0 に Bandit を2回使う組（見る側は操られる P1）。どちらも一つの状態に行き着き、読みも等しい。最初の作業では、直しを外すと、どちらも `can tell, the observations agree` で落ちた（1組ずつ外して確かめた）。2回目の直しの後は、等しい状態で読みが違うので、検査自身の誤りを名指す文で落ちる（下の「検査が自分の誤りを名指すこと」）。
 - `a_bandit_play_after_a_shuffle_is_read_apart_from_the_play_before_it` と `draws_on_either_side_of_a_shuffle_into_one_hand_read_the_same`: 下の「2つ目の誤り」と「3つ目の誤り」の縮めた対局。2回の使用の間にシャッフルが入る形は、Bandit のほか、表向きか一度に捨て、そのあと山札から取る札（Vassal、Cellar、Sentry、Poacher、Library）でも起きうる。直しは、捨て札に向かう札の読みを、どの札が動かしたかによらずシャッフルで分けるので、どの札にも同じに効く。
 
-届くようにした検査 `throne_worlds`（`obscheck.rs`、例 `obscheck` の最後の検査）: 組ごとに、Throne Room が使える札を順に1つ選び、Throne Room とその札を含む王国で対局を進め、Action が残る Action の決定で、手番の人の手札に Throne Room とその札を公開で加える（Throne Room 自身なら2枚）。見る側でない人が山札の上の2、4、6、8枚のどれかを見る。見る側は、半分の組で決める人、半分で相手である。第1の世界は見る側の観測のサンプル、第2の世界は、各札の組の半分で、見る側の見ていない山札の位置に同じ札を別の順に置き（`reordered`）、残りの半分で相手の手札の外の隠れた札を配り直す。両方の世界は、最初に Throne Room でその札を使い（`Pair::script`）、そのあとは `two_worlds` と同じ検査で進む。
+届くようにした検査 `throne_worlds`（`obscheck.rs`、例 `obscheck` の最後の検査）: 組ごとに、Throne Room が使える札を順に1つ選び、Throne Room とその札とほかの8種の王国（10種。その札が Throne Room 自身なら9種）で対局を進め、Action が残る Action の決定で、手番の人の手札に Throne Room とその札を公開で加える（Throne Room 自身なら2枚）。見る側でない人が山札の上の2、4、6、8枚のどれかを見る。見る側は、半分の組で決める人、半分で相手である。第1の世界は見る側の観測のサンプル、第2の世界は、各札の組の半分で、見る側の見ていない山札の位置に同じ札を別の順に置き（`reordered`）、残りの半分で相手の手札の外の隠れた札を配り直す。両方の世界は、最初に Throne Room でその札を使い（`Pair::script`）、そのあとは `two_worlds` と同じ検査で進む。
 
 - テスト `throne_room_on_each_card_it_plays_observes_the_same_until_told_apart`（1,120 組）: `cargo test --locked --lib throne_room_on_each_card_it_plays -- --nocapture` は `throne_worlds pairs=1119 differ_at_start=816 depth=92272 compared=104430 equal=104430 told_apart=1093 observations_differ=984 forgotten=109 counters_differ=0` を出し、Throne Room が使った回数は、28 種のどれも見る側が使う時と相手が使う時の両方で 20 回以上だった（`throned_viewer/other` の行。最小は Possession の 20/20）。テストは 15 回を下限に確かめる。1 組は、Supply に札がなく飛ばした。
-- 古い読みはこの検査にすぐ落ちる: 直しを外した写しで同じテストを動かすと、`first_failure pair 564: the viewer can tell, the observations agree, at Treasure/0 after Throne Room/0 Card(CardId(1))` で落ちた（564 組目、テスト全体で 6.36 秒、`cargo test --locked --lib` の1回）。
+- 古い読みがこの検査に落ちる頻度: `throne_worlds` の約 3,000 組から 4,300 組に1組である（PR 26 のレビューが、最初の直しを外し、失敗した組を全部数える頭の写しで、`throne_worlds` だけを 60,000 組、1回ずつ動かした。シード 3 は 19 組で最初は組 4260、シード 7300001 は 14 組で最初は組 564。その報告による）。単体テストのシードでは早く落ち、直しを外した写しで同じテストを動かすと、`first_failure pair 564: the viewer can tell, the observations agree, at Treasure/0 after Throne Room/0 Card(CardId(1))` で落ちた（564 組目、テスト全体で 6.36 秒、`cargo test --locked --lib` の1回）。一方、例 `obscheck 200 2 4000 3 400`（4,000 組）は、同じ写しで終了コード 0 だった（同じ報告）。
 
 ### 届くようにした検査が見つけた2つ目の誤り（シャッフルをまたぐ読み）
 
@@ -1205,9 +1208,37 @@ Throne Room が使える 28 種（29 種のうち Gardens は Action でない�
 - 縮めたテスト `draws_on_either_side_of_a_shuffle_into_one_hand_read_the_same`: P0 が Possession で P1 のターンを操り、P1 の山札に1枚、捨て札に2枚（上は Copper。P0 は下の1枚を見ていない）。世界 A は山札が Copper で捨て札の下が Estate、世界 B はその逆である。P1 の Library が5枚から7枚まで1枚ずつ引くと、二つの世界は一つの状態に行き着く。73aa272 にこのテストを足したコミット c1890be で、`the viewer can tell, the observations agree` で落ちた。
 - 直し（コミット 37c1139）: シャッフルで分けるのを、捨て札に向かう札（`discard face up`、捨て札の一番上、`discard together`）の読みだけにした。ほかの動詞（引いた札、公開して脇に置いた札、公開した手札など）は、行き先がシャッフルで変わらないので、前のとおり手の全体で順を問わずに比べる。`a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it` には、山札から公開した札をシャッフルの後に動かしても等しい、という確かめを足した。
 
+### 検査が自分の誤りを名指すこと（2回目の直し）
+
+PR 26 のレビューの勧めを受けて足した（コミット b9f35ec）。二つの世界の手の後の `State` が等しい（`==`。エンジンの型はどれも `PartialEq` を導くので、全部の欄を比べる）のに手の読みが違う時、検査は `the reading differs on equal states, a defect of the checker (nothing later can tell equal states apart)` で落ちる。等しい状態は後のどの手でも見分けられないので、この違いは見る側が知ることではなく、検査の読みの誤りである。
+
+- 判定の順（`read_apart`）: 観測が違えば通る。観測が等しく、違いがシャッフルの持っていった札だけ（`forgotten`）なら、前のとおり通る。そのほかで、状態が等しければ新しい文で落ち、状態が違えば前のとおり `the viewer can tell, the observations agree` で落ちる。通る組と落ちる組は前と同じで、変わるのは等しい状態で落ちる時の文だけである。縮めたテストも `step_both` と同じ `read_apart` を使う。
+- 直しのある頭では、この文はどの実行にも出なかった（下の「確かめたこと（2回目の直し）」）。
+- この文が名指すのは読みの矛盾で、直す所が検査だとは限らない。読みは、表向きの捨ての後の一番上が捨てた札の中にあるというエンジンの決まりに依る（Q-0004）ので、その決まりを破るエンジンの誤りもこの文で出る。植え P02（空でない捨て札では一番上を変えない）を入れた頭の写しでは、`throne_room_on_each_card_it_plays_observes_the_same_until_told_apart` が組 116 でこの文で落ちた（`cargo test --locked --lib` を1回）。同じ組を一時の出力で読むと、一方の世界では2回目の捨てに入らなかった古い一番上（Copper）を読み、他方では2回目の捨てに入ったので読まず、手の後の状態は等しかった。この文で落ちたら、組を読んで、検査とエンジンのどちらを直すかを決める。
+- 最初の直しを外した写し（d652a91 に PR 26 のレビューの植え P00 を入れた。`cargo test --locked --lib` を1回）: `434 passed; 3 failed`。縮めたテスト `throne_room_bandit_splitting_the_same_four_cards_otherwise_reads_the_same` と `the_bandit_split_reads_the_same_through_vassal_and_in_a_possessed_turn` は `left: Err("the reading differs on equal states, ...")` で落ちた。`throne_room_on_each_card_it_plays_observes_the_same_until_told_apart` は、前のとおり組 564 で `the viewer can tell, the observations agree` だった。3つ目の直しを外した写し（どの動詞もシャッフルで分ける）では、`draws_on_either_side_of_a_shuffle_into_one_hand_read_the_same` が新しい文で落ちた。
+- 失敗した組を全部数える写し（同じく最初の直しを外し、`step_both` が組ごとに失敗を書き出し、前の組の失敗で後の組を止めない。未追跡の `scratch/countpatch.py`）で、60,000 組を1回ずつ動かした。`throne_worlds` のシード 3 は 19 組が落ち、新しい文が 17 組、前の文が 2 組（組 5270、57574）だった。シード 7300001 は 14 組で、新しい文が 11 組、前の文が 3 組（組 1012、46484、56230）だった。どちらの数も PR 26 のレビューの数え（19 組と 14 組）と同じである。`hand_worlds` のシード 7300001 は1組（組 12155）で、新しい文だった。PR 26 のレビューが main で読んだ、手の前と後で状態が等しい組である。
+- 前の文の5組は、状態が手の前から違い、手の後も同じ所だけが違う組だった。同じ写しに、落ちた手の前と後で二つの状態の違う欄を書き出す一時の出力を足し（未追跡の `scratch/tracepatch.py`）、組を1つずつ動かした。組 5270、1012（見る側 P0）と 46484（見る側 P1）は、前も後も相手の山札（`P1.deck` または `P0.deck`）だけが違い、組 57574 と 56230 は相手の山札と捨て札（見た印と一番上は等しい）だけが違った。手の前の観測は等しかったので、どれも見る側に見えない所である。同じ出力で、新しい文の組 4260 は、前は `P1.deck` が違い、後は等しかった。
+- 等しい状態で `forgotten` として終わる組: 数える写しは、二つの状態が等しいのに、シャッフルが持っていった札だけの違いで終わった組も書き出す。最初の直しを外した写しで、`throne_worlds` のシード 3 は 144 組、シード 7300001 は 148 組、`hand_worlds` のシード 7300001 は 129 組だった。直しのある写し（b9f35ec に同じ数える出力だけを足した）でも、`throne_worlds` のシード 3 は 144 組、`hand_worlds` のシード 7300001 は 129 組で、失敗はどちらも 0 組だった。これらは前のとおり通る（見る側は札を見たが、状態はそれを残さない）。ただし、等しい状態の組はそこで比べるのをやめるので、その後の手はその組では調べない。
+
+### 一番上の選び方の見張り（2回目の直し）
+
+最初の直しの後、表向きに捨てた札の中から選ぶ一番上は、二つの世界の検査では読まない。この決まり（Q-0004 で採った、捨てた札の中から `Chance` が選び、隠れた札によらない）は、区画のテスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded`（`zones.rs`）が守る。前のテストは世界が1つで、手札と捨て札が空だったので、P17 を捕まえなかった（PR 26 のレビュー）。
+
+- 広げたテスト（コミット c1d56cf と d652a91）: 3つの場合（Clean-up、何枚かを一度に捨てる、脇の群の表向きの捨て）を、P0 の隠れた札だけが違う二つの世界で、6,000 のシードずつ動かす。隠れた札は、手札（Clean-up は手札を全部捨てるので、そこではその場合の札だけ）、公開の一番上の下の捨て札、山札で、手札、捨て札、山札の枚数と捨て札の一番上は二つの世界で同じである。第1の世界は、脇の群の種類を手札、捨て札、山札のどれにも持ち、第2の世界はどれにも持たない。一番上は、動きが返した札ではなく、捨て札の一番上（`discard_top`）から読む。種類ごとの回数が二つの世界の間で差の 5 標準偏差の内にあること、各世界で割合の 5 標準偏差の内にあること、捨てた種類だけが一番上に来ることを確かめる。正しい選び方が 27 の数のどれかで落ちる確率は 2e-5 未満である（未追跡の `scratch/tails.py` で、二項分布と二つの二項分布の差の、5 標準偏差の外の確率を数えた。1つの数で多くて 6.08e-7）。
+- 植えた誤り（頭の写しに1つずつ入れ、`cargo test --locked --lib the_top_after_a_bulk_discard` を1回ずつ）: P17 は `discard_aside: the top depends on P0's hidden cards: kind 0 on top 6000 and 1515 times of 6000 in two worlds that differ only in them` で落ちた。P17 を入れた写しで `cargo test --locked --lib` を動かすと、落ちたのはこのテストだけだった（`436 passed; 1 failed`）。P01（脇の群でない種類を一番上にする）と P02（空の捨て札にだけ一番上を置く）は `discard_aside, world 0: kind 8 never on top` で落ちた。P02 は広げる前のテストを通っていた（PR 26 のレビュー）。
+
+### 検査がまだ読まないこと
+
+二つの世界の検査が示すのは、動かした組で失敗が出なかったことだけで、漏れがないことの証明ではない。いまの読みについて分かっている穴は次のとおりである。
+
+- 同じ手の後のフレームが覆う一番上: 表向きに捨てた札の中から選んだ一番上は読まない。後のフレームが覆うと状態にも残らないので、その選び方の誤り（P17）は、どの二つの世界の検査にも見えない。手の終わりまで残った一番上は `visible` が読むが、エンジンが見せた札を観測が写すので、選び方の誤りはそこでも見えない。守るのは区画のテストだけである（上の「一番上の選び方の見張り」）。
+- シャッフルで分ける読み: 分けるのは捨て札に向かう札（`discard face up`、捨て札の一番上、`discard together`）の読みだけである。獲得（`gain`）の読みは分けない。ただし、捨て札への獲得の後の一番上は読み、それはシャッフルで分ける。
+- `throne_worlds` の届かない所: 相手の手札を二つの世界で同じに保ち、Vassal を通した Throne Room を作らず、操られたターンには偶然でしか入らない。手札が違う時にだけ見える誤りは `two_worlds` などに任されるが、そこでは Throne Room で Bandit を使う形がまれである。植え P10（Bandit の2回目の捨ての後、隠れた手札の1枚を印なしで捨て札へ動かす）は、main の検査も頭の検査も捕まえなかった（上の「検査の何が変わったか」）。
+- プレイヤーごとのログ（計画中）: 公開の順と途中の一番上を持つので、二つの世界で違ってよい。この検査の読みは観測（いまの状態について知ること）に合わせたもので、ログを方策に渡す時は、順まで比べる別の比べ方が要る。
+
 ### Python
 
-行と合法手の印（mask）は変わらない。Python の `Game.observe` は `state.observe(viewer)` を `encode::encode` で行にし、mask はその観測の `legal()` から作る（`python/rust/lib.rs` の `observe`）。どちらも観測だけの関数で、縮めた対局の二つの世界は同じ状態に行き着く（`assert_eq!(a, b)` が通る）。直しが触るのは `engine/src/obscheck.rs` と `engine/examples/obscheck.rs` だけで（`git diff --name-only origin/main...HEAD`）、行と mask を作るコードには入らない。そのため Python のテストは足していない。`uv run --locked pytest -q -rs` は `95 passed` を出した（5e86e02 での1回と、頭の `ci/run.sh` の中）。
+行と合法手の印（mask）は変わらない。Python の `Game.observe` は `state.observe(viewer)` を `encode::encode` で行にし、mask はその観測の `legal()` から作る（`python/rust/lib.rs` の `observe`）。どちらも観測だけの関数で、縮めた対局の二つの世界は同じ状態に行き着く（`assert_eq!(a, b)` が通る）。直しが触るのは `engine/src/obscheck.rs` と `engine/examples/obscheck.rs` と、`engine/src/zones.rs` のテストのモジュールだけで（`git diff --name-only origin/main...HEAD`）、行と mask を作るコードには入らない。そのため Python のテストは足していない。`uv run --locked pytest -q -rs` は `95 passed` を出した（5e86e02 での1回と、頭の `ci/run.sh` の中）。
 
 ### CI
 
@@ -1228,6 +1259,14 @@ Throne Room が使える 28 種（29 種のうち Gardens は Action でない�
   - 3つ目の直しを外す（どの動詞もシャッフルで分ける）: `435 passed; 2 failed`。`the viewer can tell, the observations agree`（Library の引きのテスト）と `a card revealed from the deck moved after the shuffle`。
   - 観測が Bandit の表向きの捨てを覚えない（`zones.rs` の `discard_aside` から `discard_seen.add_all` を外す）: `429 passed; 8 failed`。`two_worlds` は組 28 で `the viewer can tell, the observations agree, at Action/0 after Action/0 Card(CardId(1))` を出した。読みを直した後も、表向きの捨てを覚えない観測は捕まる。
 - 元のコマンドと 20 のシード（頭 37c1139 の写し、`obscheck 3000 5 60000 <シード> 1000` を 20261218 から 20261238 まで1回ずつ）: 21 のどれも終了コード 0 で、`first_failure` の行はなかった。往復の行は 42 行とも `failures=0 panics=0`、ログの再生は 42 行とも `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` だった。20261218 は `two_worlds pairs=60000 differ_at_start=38517 depth=0 compared=8324906 equal=8324906 told_apart=58498 observations_differ=53088 forgotten=5410 counters_differ=0` と `throne_worlds pairs=59901 ... compared=5569315 equal=5569315 told_apart=58404 observations_differ=53167 forgotten=5237 counters_differ=0` で、`sampled_worlds`、`hand_worlds`、`possessed_worlds` の行は 2c6bfee の出力と同じ数だった。`two_worlds` の `compared` が 2c6bfee の 7737055 より多いのは、組 55057 が落ちなくなり、その後の組が途中で止められなくなったからである。
+
+### 確かめたこと（2回目の直し）
+
+PR 26 のレビューに答えた回の確かめである。数はどれも1回の実行の出力で、共有の機械で動かした（各実行の終わりの1分の load average は 5.4 から 26.2）。エンジンのコードは b9f35ec の後、`zones.rs` のテストのモジュールだけが変わった（d652a91）。検査、書式、テストの数と CI の結果は PR 26 の本文に書く。
+
+- 60,000 組の例（b9f35ec の写し、`obscheck 3000 5 60000 <シード> 1000`、4つずつ並べて1回ずつ）: main で落ちたシード 20261218、7300001、7300002、7300006、7300010 と、誰も動かしていないシード 5511001、5511002、5511003 の8つとも終了コード 0 で、`first_failure` の行も、等しい状態の文もなかった。どれも、往復の行2つが `failures=0 panics=0`、ログの再生の行2つが `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` で、二つの世界の検査の行は5つあった。`throne_worlds` の行は、たとえば 7300001 で `throne_worlds pairs=59908 differ_at_start=43174 depth=4930314 compared=5577631 equal=5577631 told_apart=58398 observations_differ=53169 forgotten=5229 counters_differ=0`、5511001 で `throne_worlds pairs=59908 differ_at_start=43205 depth=4938605 compared=5554972 equal=5554972 told_apart=58478 observations_differ=53333 forgotten=5145 counters_differ=0` だった。20261218 の `two_worlds` と `throne_worlds` の行は、上の 37c1139 の行と同じ数だった。
+- 対局が変わらないこと（b9f35ec の写しと main c4ad55e の写し、release の例を1回ずつ、`seconds` を含む行を除いて `diff`）: `selfcheck 100000 2000 20261216 1000` は 13 行が同じ（`selfcheck agent=Uniform games=100000 steps=51544895 decisions=39472985 turns=11960754 capped=0 panics=0 census_failures=0 invariant_failures=0` など）、`batch check 220 25000 2000 10000 300 20261216` も 13 行が同じ（`lossless games=220 capped=0 own=105078 other=105078 over=440 differences=0` など）で、4つとも終了コード 0 だった。
+- 植え（d652a91 の写しに1つずつ、`cargo test --locked --lib`）: P17 は `436 passed; 1 failed`（区画のテストだけ）。P02 は `433 passed; 4 failed`（区画のテスト、2つの縮めたテスト、`throne_worlds` のテスト）。最初の直しを外す植え P00 は `434 passed; 3 failed`、3つ目の直しを外す植えは `435 passed; 2 failed`（`draws_on_either_side_of_a_shuffle_into_one_hand_read_the_same` は新しい文）。P00 で Vassal と Possession のテストの操られたターンの組を先に動かすと、それも新しい文で落ちた（`P1 reads the worlds alike`）。
 
 ## M1 が動かす仕組みの通し
 
