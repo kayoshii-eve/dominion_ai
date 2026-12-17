@@ -845,12 +845,15 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
         };
         let piles = [Player::P0, Player::P1]
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
+        let mut face_up = None;
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
-                    shown.extend(shown_by(st, &before, s));
+                    let e = shown_by(st, &before, s);
+                    face_up = e.filter(|e| e.verb == "discard face up");
+                    shown.extend(e);
                 }
                 _ => top.proceed(s, &mut steps, chance),
             }
@@ -878,7 +881,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
         }
         for (p, (deck, discard, top)) in [Player::P0, Player::P1].into_iter().zip(piles) {
             let (now, size) = (s.zones.own[p.index()].discard_top, s.zones.size(Loc::Discard(p)));
-            if let Some(t) = now.filter(|&t| Some(t) != top || size != discard) {
+            let discarded_face_up = |t: Slot| face_up.is_some_and(|e: Shown| e.player == p && e.cards.get(t) > 0);
+            if let Some(t) = now.filter(|&t| (Some(t) != top || size != discard) && !discarded_face_up(t)) {
                 shown.push(Shown { verb: TOP, player: p, cards: one(t), moved: 0 });
             }
             if discard > 0 && size == 0 && s.zones.size(Loc::Deck(p)) > deck {
@@ -896,7 +900,10 @@ const SHUFFLE: &str = "shuffle";
 const TOGETHER: &str = "discard together";
 
 /// The card shown on top of a discard pile after a frame changed the pile. A shuffle in the
-/// same step can take it away before `visible` reads the pile.
+/// same step can take it away before `visible` reads the pile. Not read when the frame
+/// discarded that card face up: the top then shows no card the frame did not show, and which
+/// of the cards lies on top after two such discards in one step depends on how the step split
+/// the cards between them (Throne Room on Bandit), which the zones do not keep.
 const TOP: &str = "top of the discard pile";
 
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
