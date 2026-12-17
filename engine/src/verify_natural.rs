@@ -829,6 +829,8 @@ mod tests {
     type Script<'a> = &'a [(u16, Asker, CardId)];
 
     const ACT: Asker = Asker::Turn(Phase::Action);
+    const START: Asker = Asker::Turn(Phase::Start);
+    const TRASH: Asker = Asker::Card(id::RATCATCHER);
     const C: CardId = id::COPPER;
     const E: CardId = id::ESTATE;
 
@@ -1124,6 +1126,66 @@ mod tests {
             ],
         );
         assert_eq!((t.set_aside_unseen, t.start_hands), (1, 1));
+    }
+
+    /// Adventures.md, Ratcatcher: P0 plays Ratcatcher in turn 1; at the start of turn 3 it calls
+    /// it and trashes the Estate of the five cards its Clean-up drew, so the turn goes on with
+    /// four.
+    #[test]
+    fn a_ratcatcher_called_at_a_turn_s_start_trashes_a_card_of_the_hand_it_held() {
+        let t = scripted(
+            &["Ratcatcher"],
+            false,
+            |g| g.arrange(Player::P0, &[id::RATCATCHER, C, C, C, C], &[C, E, C, C, C, C], &[C; 6], &[]),
+            3,
+            &[(1, ACT, id::RATCATCHER), (3, START, id::RATCATCHER), (3, TRASH, E)],
+        );
+        assert_eq!((t.start_hands, t.start_trashes), (3, 1));
+    }
+
+    /// Q-0023 (adventures.md, Ratcatcher): a call with an empty hand trashes nothing. P0 plays
+    /// Ratcatcher and Caravan with nothing left to draw, so its Clean-up draws nothing; P1's
+    /// Witch gives it a Curse. At the start of turn 3 P0 calls first, from an empty hand, and
+    /// Caravan's draw then shuffles the Curse and draws it: one card.
+    #[test]
+    fn a_ratcatcher_called_with_an_empty_hand_before_a_caravan_draw_trashes_nothing() {
+        let t = scripted(
+            &["Ratcatcher", "Caravan", "Witch"],
+            false,
+            |g| {
+                g.arrange(Player::P0, &[id::RATCATCHER, id::CARAVAN], &[], &[], &[]);
+                g.arrange(Player::P1, &[id::WITCH, C, C, C, C], &[C; 10], &[], &[]);
+            },
+            3,
+            &[(1, ACT, id::RATCATCHER), (1, ACT, id::CARAVAN), (2, ACT, id::WITCH), (3, START, id::RATCATCHER)],
+        );
+        assert_eq!((t.start_trashes, t.owed_draws, t.short_caravan_draws), (0, 1, 0));
+    }
+
+    /// Alchemy.md, Possession, with adventures.md, Ratcatcher, and seaside.md, Caravan: P1 plays
+    /// Ratcatcher and Caravan in turn 2 with nothing left to draw, and its Clean-up draws the
+    /// three cards it has. In P1's possessed turn P0 calls P1's Ratcatcher and trashes an Estate
+    /// of P1's hand, which is set aside, and Caravan's draw finds no card: the set-aside Estate
+    /// is not drawn. Two cards.
+    #[test]
+    fn a_ratcatcher_called_in_a_possessed_turn_while_a_caravan_draw_comes_up_short() {
+        let t = scripted(
+            &["Ratcatcher", "Caravan", "Possession"],
+            false,
+            |g| {
+                g.arrange(Player::P0, &[C; 5], &[id::POSSESSION, C, C, C, C], &[C; 12], &[]);
+                g.arrange(Player::P1, &[id::RATCATCHER, id::CARAVAN, C, E, E], &[], &[], &[]);
+            },
+            4,
+            &[
+                (2, ACT, id::RATCATCHER),
+                (2, ACT, id::CARAVAN),
+                (3, ACT, id::POSSESSION),
+                (4, START, id::RATCATCHER),
+                (4, TRASH, E),
+            ],
+        );
+        assert_eq!((t.start_trashes, t.owed_draws, t.short_caravan_draws, t.possessed_turns), (1, 1, 1, 1));
     }
 
     /// The size that plain `cargo test` (and so CI) runs.
