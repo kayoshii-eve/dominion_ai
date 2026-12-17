@@ -1170,6 +1170,19 @@ mod tests {
         failed(check_end(&s, &measure, pinned), Failure::Invariant, "set picks closed below their minimum");
     }
 
+    /// A card that the census counts and no player, the Supply or the trash holds fails the end
+    /// check, though the census still equals the setup totals: a Silver of the Supply moved into
+    /// a kept-aside record with no owner, as a zone left out of `Zones::owned` would read.
+    #[test]
+    fn the_end_check_reports_a_card_only_the_census_counts() {
+        let (mut s, totals, (_, _, pinned)) = fixture();
+        assert_eq!(check_end(&s, &Measure::default(), pinned), None);
+        let silver = slot(&s, id::SILVER);
+        s.zones.keep_aside_unowned(silver);
+        assert_eq!(s.zones.census(), totals, "moved, not made");
+        failed(check_end(&s, &Measure::default(), pinned), Failure::Invariant, "the players own");
+    }
+
     fn census_fails_after_the_first_turn(s: &State, _: &Counts, _: Bounds) -> Found {
         (s.turn.number >= 2).then(|| (Failure::Census, "planted census failure".to_string()))
     }

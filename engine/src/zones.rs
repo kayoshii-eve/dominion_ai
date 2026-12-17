@@ -1130,6 +1130,15 @@ impl Zones {
         self.own[p.index()].discard_top = Some(top);
     }
 
+    /// Test only: moves `card` from the Supply into a kept-aside record with no owner, which no
+    /// verb writes (`Move::Inherit` names one), so that the self-check's test sees a card that
+    /// only the census counts.
+    #[cfg(test)]
+    pub(in crate::kernel) fn keep_aside_unowned(&mut self, card: Slot) {
+        assert!(self.supply.counts.remove(card), "a card of the Supply");
+        self.kept_aside.push(Aside { card, owner: None, seen: Seen::BOTH });
+    }
+
     /// Test only: what `viewer` knows of zone `at`, by kind. The other player's hand and discard
     /// pile are their seen marks; a deck is its positions `viewer` has seen; every other zone is
     /// public. For the card tests of who learns what.
