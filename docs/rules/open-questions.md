@@ -387,3 +387,39 @@
   - A. 働く。
   - B. 働かない。
 - 回答:
+
+## Q-0023 手札が空の時に Ratcatcher を呼べるか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: Ratcatcher を呼ぶと、手札の札を1枚廃棄する。ターンの始めに手札が空の時、Ratcatcher を呼べるか。
+  - 最小の例: 前のターンの Clean-up で山札と捨て札が尽き、手札が 0 枚でターンが始まった。酒場マットに Ratcatcher がある。
+  - 答え A（呼べる）: Ratcatcher は場に出て、何も廃棄しない。そのターンの Clean-up で捨て札に行き、山札の巡りに戻る。
+  - 答え B（呼べない）: Ratcatcher はマットに残る。
+- 分かっていること:
+  - 呼ぶことは任意で、札ごとに決まった時に行う。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.5]
+  - Ratcatcher の注は、手札が空の場合を書かない。[確認: 同 p.14]
+  - 呼ぶと手札を1枚廃棄する別の Reserve の札（Transmogrify）の注は、廃棄する札がない時の続きを書いている。手札が空でも呼べることを前提にしていると読める。[確認: 同 p.15、読み]
+  - エンジンは A で動く。窓は手札の枚数を見ずに Ratcatcher を出し、廃棄の決定は手がなければ何もしない（`engine/src/turn.rs` の `Window::card_trigger`、テスト `a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`）。
+- 選択肢:
+  - A. 呼べ、何も廃棄しない（仮定）。
+  - B. 呼べない。
+- 回答:
+
+## Q-0024 Possession のターンに、どちらの酒場マットの札を呼べるか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: P0 が P1 を操るターンの始めに、P1 の酒場マットの Ratcatcher は呼べるか。呼べるなら誰が決めるか。P0 自身の酒場マットの Ratcatcher は呼べるか。
+  - 最小の例: P0 が Possession を使った。P1 の酒場マットにも P0 の酒場マットにも Ratcatcher が1枚ある。P1 の手札は Estate と Copper 4枚。
+  - 答え A（操られた人のマット、決めるのは操る人）: P1 のマットの Ratcatcher を呼べ、P0 が呼ぶかと廃棄する札を決める。廃棄した札は脇に置き、Clean-up の後に P1 の捨て札に戻る。P0 のマットの札はこのターンに呼べない。
+  - 答え B（操る人のマット）: P0 のマットの Ratcatcher を呼び、P1 の手札から廃棄する、または P0 の手札から廃棄する。
+- 分かっていること:
+  - 操られたターンは操られた人のターンで、操る人がその人の決定を全部行う。操られた人が廃棄する札は脇に置き、Clean-up の後に戻る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の p.5、Possession のページの詳細なルール]
+  - Ratcatcher は持ち主のターンの始めに呼ぶ。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.14]
+  - 酒場マットの札を Possession のターンに呼ぶことを直接書いた所は、手元のルールブックとページにない。[未確認]
+  - エンジンは A で動く。窓はターンのプレイヤーのマットを読み、決定は操る人に行く（`engine/src/turn.rs` の `Window::card_trigger`、`State::actor`。テスト `in_a_possessed_turn_the_possessor_calls_from_the_possessed_player_s_mat`、`the_possessor_s_own_mat_offers_nothing_in_the_possessed_turn`）。Royal Carriage の節（[cards/adventures.md](cards/adventures.md)）も同じ読みである。
+- 選択肢:
+  - A. 操られた人のマットの札を、操る人が呼ぶ（仮定）。
+  - B. 操る人のマットの札を呼ぶ。
+- 回答:
