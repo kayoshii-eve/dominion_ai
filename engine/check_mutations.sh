@@ -160,6 +160,20 @@ expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
   "edit src/cards/adventures/ratcatcher.rs 's/    h.plan\(\).ask\(TrashOne \{ owner: f.player \}\);/    let _ = crate::turn::call;\n    h.plan().ask(TrashOne { owner: f.player });/'"
+# Band of Misfits' play in place: every place that reads what "this" is must say what a card
+# played where it lies does (its Played window, whether a card it plays keeps it, the end of its
+# play), a window's play must say what it names when no record does, and card code cannot read
+# which record a play has.
+expect in_place_window_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n        This::Supply\(_\) \| This::Aside => About::InPlace\(played\),//'"
+expect in_place_keeper_unhandled "error[E0004]" \
+  "edit src/card.rs 's/\n            Some\(\(_, This::Supply\(_\) \| This::Aside\)\) => \(None, false\),//'"
+expect in_place_play_end_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n                This::Supply\(_\) => \{\}//'"
+expect in_place_fired_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, host: None \}\)\),//'"
+expect card_reads_a_play_s_record "error[E0616]" \
+  "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
 
 workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 for ((w = 0; w < workers; w++)); do
