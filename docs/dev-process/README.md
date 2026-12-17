@@ -40,9 +40,24 @@ install -m 755 tools/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre
 
 worktree は同じ `hooks/` を共有するので、1回で足りる。このリポジトリでは `git push --no-verify` と `git add -f` を使わない。フックが拒否したら、push を止めて統括に報告する。
 
-## CI の検査を足す
+## CI
 
-CI の入口は `ci/run.sh` だけである。検査を足す時は、`ci/checks/NN-名前.sh` を新しく置いて実行権限を付ける。`ci/run.sh` やワークフローは変えない。名前の付け方と前提は [ci/README.md](../../ci/README.md) に書いてある。
+CI の入口は `ci/run.sh` だけである。pull request と main への push のたびに、GitHub Actions の `ci` が4つのジョブを並べて走らせる。ジョブは検査の「組」に1つずつあり、`ci/run.sh --part <組> --parts 4` を実行する。検査は、`# ci-part: <組>` の行で自分の組を名乗る。名乗らない検査は `rest` に入る。
+
+| ジョブ | 検査 |
+| --- | --- |
+| `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる |
+| `ci (engine-runs)` | `31-engine-mutations.sh`: コンパイラが拒むべき書き間違い。`32-engine-games.sh`: release ビルドの self-check、観測の検査、呼び出し側の例 |
+| `ci (python)` | `40-python.sh`: Python パッケージ |
+| `ci (rest)` | `00-repo-hygiene.sh`、`10-cards.sh`、`20-prototype-rust.sh`、`21-prototype-python.sh` |
+
+- どの検査もちょうど1つの組に入る。検査が名乗る組の数がワークフローのジョブの数と違うと、どのジョブも落ちる。どの検査も入らない組のジョブも落ちる。だから、どのジョブも走らせない検査は生まれない。
+- エンジンのテストは `[profile.test]` の `opt-level = 1` でビルドする。debug assertions と overflow checks は `dev` と同じく有効である。
+- 書き間違いの検査（`engine/check_mutations.sh`）は、コアの数だけ並べて走らせる。`MUTATION_JOBS` で数を変えられる。
+- 目安: 1回の実行（最初のジョブの始まりから最後のジョブの終わりまで）を5分以内に保つ。合否の条件ではなく、待ち時間の目安である。ランナーの速さは実行ごとに大きく変わる（同じテストが2倍近く遅い実行があった）。
+- 手元では、全部を `bash ci/run.sh` で、1つの組を `bash ci/run.sh --part engine` で、1つの検査を `bash ci/checks/30-engine.sh` で走らせる。
+
+検査を足す時は、`ci/checks/NN-名前.sh` を新しく置いて実行権限を付ける。組を名乗らなければ `rest` に入るので、`ci/run.sh` やワークフローは変えなくてよい。長い検査を別のジョブにする時は、新しい組を名乗らせ、ワークフローの `matrix.part` に同じ名前を足す。名前の付け方と前提は [ci/README.md](../../ci/README.md) に書いてある。
 
 ## 検証の書き方
 
