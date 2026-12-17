@@ -947,6 +947,33 @@ fn forgotten(read: &Read) -> Read {
     Read { answer: read.answer, shown }
 }
 
+/// How a pair ends without a failure at the first step where the viewer reads its two worlds
+/// apart.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Apart {
+    /// The observations differ.
+    Observed,
+    /// The observations agree, and the reads differ only in what a shuffle in the step took into
+    /// the deck (`forgotten`).
+    Forgotten,
+}
+
+/// The verdict on worlds `a` and `b` after a step the viewer reads apart (`visible`, or the
+/// step's reads). With the observations equal and more than forgotten cards between the reads,
+/// it fails: the viewer can tell and the observations agree; or, when the two states are equal,
+/// the checker's reading is at fault, because nothing later can tell equal states apart.
+fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
+    if a.observe(viewer) != b.observe(viewer) {
+        Ok(Apart::Observed)
+    } else if visible(a, viewer) == visible(b, viewer) && forgotten(read_a) == forgotten(read_b) {
+        Ok(Apart::Forgotten)
+    } else if a == b {
+        Err("the reading differs on equal states, a defect of the checker (nothing later can tell equal states apart)")
+    } else {
+        Err("the viewer can tell, the observations agree")
+    }
+}
+
 /// One world stepped with `c`: its next state, its chance after the step, and what the step
 /// showed. An error when `c` is not offered or the frame-by-frame run ends elsewhere than
 /// `State::step`.
@@ -996,12 +1023,12 @@ struct Pair {
 /// Steps both worlds of `pair`. At every step the worlds are read with `visible`, with what the
 /// last step showed (`Shown`), and with `counter_differing`. While the viewer reads the same,
 /// every public counter and the observations must be equal; at the first step where the viewer
-/// reads a difference, the observations must differ. The viewer's legal choices are the same in
-/// both worlds, or the viewer could tell them apart; so are the other player's when the worlds
-/// offer the same, and then both take one choice. When the other player's choices differ (their
-/// hands differ), each world takes its own: every pair of choices is tried, and one is taken
-/// among those after which the viewer reads the same; with none, a pair at random, and the pair
-/// counts as unmatched.
+/// reads a difference, the observations must differ (`read_apart`). The viewer's legal choices
+/// are the same in both worlds, or the viewer could tell them apart; so are the other player's
+/// when the worlds offer the same, and then both take one choice. When the other player's
+/// choices differ (their hands differ), each world takes its own: every pair of choices is
+/// tried, and one is taken among those after which the viewer reads the same; with none, a pair
+/// at random, and the pair counts as unmatched.
 fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
     let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick, mut script } = pair;
     r.differ_at_start += u64::from(a != b);
@@ -1024,12 +1051,10 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             if let Some(role) = possessed {
                 r.possessed_told_apart[role] += 1;
             }
-            if oa != ob {
-                r.observations_differ += 1;
-            } else if visible(&a, viewer) == visible(&b, viewer) && forgotten(&read_a) == forgotten(&read_b) {
-                r.forgotten += 1;
-            } else {
-                fail(r, format!("the viewer can tell, the observations agree, at {at} after {last}"));
+            match read_apart(&a, &b, viewer, &read_a, &read_b) {
+                Ok(Apart::Observed) => r.observations_differ += 1,
+                Ok(Apart::Forgotten) => r.forgotten += 1,
+                Err(what) => fail(r, format!("{what}, at {at} after {last}")),
             }
             break;
         }
@@ -1372,18 +1397,19 @@ fn reordered(s: &State, viewer: Player, rng: &mut Rng) -> State {
 /// `pairs` pairs of worlds at a play of Throne Room on each card it can play, which the pairs
 /// above reach only by luck (the one failure of seed 20261218 in 60,000 pairs was Throne Room on
 /// Bandit). Pair `i` targets the Actions of the pool in turn, Throne Room on Throne Room
-/// included; its kingdom holds Throne Room, the target and others of the pool, ten in all. The
-/// game is played to a decision drawn at random (up to 159 decisions in) and on to the next
-/// Action decision with an Action left. Throne Room and the target are gained into the hand of
-/// the player whose turn it is, in public. The viewer is the player deciding in half of the
-/// pairs and the other player in the other half; the player who is not the viewer looks at the
-/// top two, four, six or eight cards of the deck, in private. The first world samples the
-/// viewer's observation. In half the pairs of each target the second holds the same cards in
-/// those deck positions in another order (`reordered`), so that the two plays turn up, draw or
-/// look at the same cards split otherwise, as in the failure; in the other half it deals the
-/// other player's hidden cards outside the hand again (`dealt_again_but_the_hand`), so that the
-/// plays meet other cards. Both worlds play Throne Room on the target first (`Pair::script`)
-/// and go on as in `two_worlds`, with its checks.
+/// included; its kingdom holds Throne Room, the target and eight others of the pool: ten cards,
+/// or nine when the target is Throne Room itself. The game is played to a decision drawn at
+/// random (up to 159 decisions in) and on to the next Action decision with an Action left.
+/// Throne Room and the target are gained into the hand of the player whose turn it is, in
+/// public. The viewer is the player deciding in half of the pairs and the other player in the
+/// other half; the player who is not the viewer looks at the top two, four, six or eight cards
+/// of the deck, in private. The first world samples the viewer's observation. In half the pairs
+/// of each target the second holds the same cards in those deck positions in another order
+/// (`reordered`), so that the two plays turn up, draw or look at the same cards split
+/// otherwise, as in the failure; in the other half it deals the other player's hidden cards
+/// outside the hand again (`dealt_again_but_the_hand`), so that the plays meet other cards.
+/// Both worlds play Throne Room on the target first (`Pair::script`) and go on as in
+/// `two_worlds`, with its checks.
 pub fn throne_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     let mut r = TwoWorlds { check: "throne_worlds", ..TwoWorlds::default() };
     let action = |n: &&str| CardId::by_name(n).is_some_and(|c| info(c).types.has(Types::ACTION));
@@ -1927,6 +1953,24 @@ mod tests {
         ([a, b], reads)
     }
 
+    /// The verdict `step_both` gives after the last step of `stepped`, the public counters left
+    /// out: `None` while the viewer reads the worlds alike and they observe alike, how the pair
+    /// ends once it reads them apart, or the failure.
+    fn verdict(
+        a: &State,
+        b: &State,
+        viewer: Player,
+        [read_a, read_b]: &[Read; 2],
+    ) -> Result<Option<Apart>, &'static str> {
+        if visible(a, viewer) != visible(b, viewer) || read_a != read_b {
+            read_apart(a, b, viewer, read_a, read_b).map(Some)
+        } else if a.observe(viewer) == b.observe(viewer) {
+            Ok(None)
+        } else {
+            Err("the observations differ where the viewer reads no difference")
+        }
+    }
+
     /// The reduced game of `obscheck 3000 5 60000 20261218 1000`, pair 55057 of `two_worlds`:
     /// P0, the viewer, plays Throne Room on Bandit, and its two plays turn up P1's four deck cards
     /// two at a time and discard each pair face up. The worlds hold the same four cards in
@@ -1947,12 +1991,10 @@ mod tests {
         });
         assert_ne!(worlds[0], worlds[1]);
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
-        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], 1);
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], 1);
         assert_eq!((a.size(Loc::Discard(P1)), b.size(Loc::Discard(P1))), (4, 4), "both pairs discarded");
         assert_eq!(a, b, "the worlds end in one state");
-        assert_eq!(visible(&a, P0), visible(&b, P0));
-        assert_eq!(a.observe(P0), b.observe(P0));
-        assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None), "the worlds read alike");
     }
 
     /// Found by `throne_worlds` (`obscheck 3000 5 60000 20261219 1000`, pair 788) once the
@@ -1980,16 +2022,10 @@ mod tests {
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
         let mut apart = 0;
         for seed in 0..16 {
-            let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], seed);
-            let observed_apart = a.observe(P0) != b.observe(P0);
-            apart += u32::from(observed_apart);
-            let seen_alike = visible(&a, P0) == visible(&b, P0);
-            if seen_alike && read_a == read_b {
-                assert!(!observed_apart, "seed {seed}: the observations differ where the viewer reads no difference");
-            } else if !observed_apart {
-                let only_forgotten = seen_alike && forgotten(&read_a) == forgotten(&read_b);
-                assert!(only_forgotten, "seed {seed}: the viewer can tell, the observations agree");
-            }
+            let ([a, b], reads) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)], seed);
+            let v = verdict(&a, &b, P0, &reads);
+            assert!(v.is_ok(), "seed {seed}: {v:?}");
+            apart += u32::from(v == Ok(Some(Apart::Observed)));
         }
         assert!(apart > 0, "no seed left the discard piles apart");
     }
@@ -2029,11 +2065,10 @@ mod tests {
         });
         assert_ne!(worlds[0], worlds[1]);
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the possessor cannot tell the worlds apart before");
-        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::LIBRARY)], 1);
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::LIBRARY)], 1);
         assert_eq!((a.size(Loc::Deck(P1)), a.size(Loc::Discard(P1))), (0, 0), "every card drawn");
         assert_eq!(a, b, "the worlds end in one state");
-        assert_eq!(a.observe(P0), b.observe(P0));
-        assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None), "the worlds read alike");
     }
 
     /// The same split by the two plays of Bandit reached through Vassal, which turns up Throne
@@ -2072,11 +2107,10 @@ mod tests {
             assert_ne!(worlds[0], worlds[1]);
             assert_eq!(worlds[0].observe(viewer), worlds[1].observe(viewer), "P{} cannot tell", viewer.index());
             let left = worlds[0].size(Loc::Deck(victim)) - 4;
-            let ([a, b], [read_a, read_b]) = stepped(worlds, viewer, &choices, 1);
+            let ([a, b], reads) = stepped(worlds, viewer, &choices, 1);
             assert_eq!(a.size(Loc::Deck(victim)), left, "both pairs turned up");
             assert_eq!(a, b, "the worlds end in one state");
-            assert_eq!(a.observe(viewer), b.observe(viewer));
-            assert_eq!(read_a, read_b, "P{} can tell, the observations agree", viewer.index());
+            assert_eq!(verdict(&a, &b, viewer, &reads), Ok(None), "P{} reads the worlds alike", viewer.index());
         }
     }
 
