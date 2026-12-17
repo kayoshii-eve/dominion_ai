@@ -610,8 +610,10 @@ fn env(name: &str) -> Option<u64> {
 
 /// Plays `games` games per agent (`NATURAL_GAMES` replaces it in the full run) from `SEED` or
 /// `NATURAL_SEED`, prints every count, and fails on any difference from the documents or on a
-/// kind of boundary the games never reached. The small run requires only the kinds that every
-/// one of six seeds reached at least twice; the full run requires them all.
+/// kind of boundary the games never reached. The small run requires only the kinds that each of
+/// six seeds (`SEED`, 1 to 5) reached at least ten times at its size, so that a change in the
+/// games alone does not fail it; the others rest on a few cases there, and only the full run
+/// requires them.
 fn verify(name: &str, games: u64, full: bool) {
     let base = env("NATURAL_SEED").unwrap_or(SEED);
     let games = if full { env("NATURAL_GAMES").unwrap_or(games) } else { games };
@@ -628,9 +630,9 @@ fn verify(name: &str, games: u64, full: bool) {
         ("boundaries", all.boundaries, true),
         ("outpost_turns", all.outpost_turns, true),
         ("possessed_turns", all.possessed_turns, true),
-        ("lapsed", all.lapsed, true),
-        ("ends_with_turns_waiting", all.ends_with_turns_waiting, true),
-        ("ties", all.ties, true),
+        ("lapsed", all.lapsed, false),
+        ("ends_with_turns_waiting", all.ends_with_turns_waiting, false),
+        ("ties", all.ties, false),
         ("possessed_decisions", all.possessed_decisions, true),
         ("owed_draws", all.owed_draws, true),
         ("owed_after_another_turn", all.owed_after_another_turn, true),

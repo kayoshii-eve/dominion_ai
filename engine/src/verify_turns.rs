@@ -236,7 +236,8 @@ struct Throne {
 }
 
 /// The documents' turn sequence, the one statement of it that the exploration and the
-/// natural-games oracle both compare the engine with: a changed reading is changed here once.
+/// natural-games oracle both compare the engine with: a changed reading is changed in `Spec`
+/// alone (the skill's "Reading a failure" lists what each open question's other reading edits).
 /// `now` is the turn in progress, `prev_mine` whether the turn before it was the same player's,
 /// `waiting` the extra turns reserved and neither taken nor lapsed, in the order reserved,
 /// `last_normal` the player of the last normal turn.
@@ -264,9 +265,10 @@ impl Spec {
 
     /// Turn-structure 1.2: an Outpost turn is not taken as its player's third turn in a row,
     /// a possessed turn not as its player's second extra turn in a row; a row is counted in the
-    /// order turns are taken (Q-0017, option A). A possessed turn is its possessed player's turn,
-    /// so that player's Outpost turn right after it is a second turn in a row and is taken
-    /// (Q-0018, option A).
+    /// order turns are taken (Q-0017, option A; option B, a row in the player's own turns, needs a
+    /// record of each player's last turn: a field, kept in `start` and `then`, read here). A
+    /// possessed turn is its possessed player's turn, so that player's Outpost turn right after it
+    /// is a second turn in a row and is taken (Q-0018, option A).
     fn allowed(&self, t: T) -> bool {
         let mine = self.now.0 == t.0;
         match t.1 {
