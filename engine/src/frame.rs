@@ -58,6 +58,9 @@ pub(crate) struct Steps {
     /// The self-check's measurements, taken at each flush when present. Outside the state, so
     /// measuring changes no game.
     measure: Option<Measure>,
+    /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
+    /// and their answers, since the last `take_auto`, for the self-check's count of plays.
+    auto: Vec<(Decision, Choice)>,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -127,7 +130,7 @@ struct Deferred {
 
 impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
-        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None }
+        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None, auto: Vec::new() }
     }
 
     /// A `Steps` that records the highest values the self-check reports.
@@ -137,6 +140,11 @@ impl Steps {
 
     pub(in crate::kernel) fn measured(&self) -> Option<Measure> {
         self.measure
+    }
+
+    /// The decisions the run loop answered itself since the last call, with their answers.
+    pub(in crate::kernel) fn take_auto(&mut self) -> Vec<(Decision, Choice)> {
+        std::mem::take(&mut self.auto)
     }
 
     /// Frames planned and not flushed yet.
@@ -684,6 +692,12 @@ impl State {
                     }
                     [] => {}
                     &[only] if self.rules.auto_single && !self.turn.return_first => {
+                        if steps.measure.is_some() {
+                            if let Some(a) = top.asking(self) {
+                                let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
+                                steps.auto.push((d, only));
+                            }
+                        }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
                         if answered == Answered::MorePicks {
                             self.stack.push(top);

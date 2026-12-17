@@ -723,6 +723,11 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.misfits.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
+        // A choice with one legal answer is made by the run loop inside the step: Band of
+        // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
+        for (d, only) in steps.take_auto() {
+            plays_of(&s, d, only, &mut plays);
+        }
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
@@ -1157,6 +1162,21 @@ mod tests {
                         supply_throne_room_durations=1 possessed_choices=1";
         assert_eq!(line, expected);
         assert!(!Report::default().to_string().contains("misfits"), "no line when none was played");
+    }
+
+    /// With Village the only pile Band of Misfits may choose, the run loop makes the choice
+    /// itself (it returns it only at the first decision of a turn after one that returned
+    /// nothing); the plays are still counted from that choice,
+    /// so the count of Village plays matches the engine's (the 100,000-game run at seed 20261216
+    /// failed this before the run loop's own answers were counted).
+    #[test]
+    fn a_choice_the_run_loop_makes_itself_is_counted() {
+        let pool = &["Band of Misfits", "Village", "Laboratory", "Market", "Festival"];
+        let r = run(&Config { games: 20, seed: 3, agent: Agent::Greedy, turn_cap: 400, pool });
+        assert_eq!(r.failures(), 0, "{r}");
+        let returned = r.kinds.get("Band of Misfits/0").copied().unwrap_or(0);
+        let played = r.plays.get(&id::BAND_OF_MISFITS).copied().unwrap_or(0);
+        assert!(returned < played, "the run loop made some choices: {r}");
     }
 
     /// `run` checks the state setup left before the first step: with a check that fails on any
