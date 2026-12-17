@@ -1518,8 +1518,10 @@ mod tests {
         assert_eq!(run_with(&cfg, CHECKS, 3).failures(), 0);
     }
 
-    fn fails_once_something_is_trashed(s: &State, _: &Counts, _: Bounds) -> Found {
-        (s.size(Loc::Trash) > 0).then(|| (Failure::Invariant, "planted trash".to_string()))
+    /// Fails some games and not others: with one card (`> 0`) every one of the 23 games of the test
+    /// below fails in the 31-card pool, which has more cards that trash.
+    fn fails_once_two_cards_are_trashed(s: &State, _: &Counts, _: Bounds) -> Found {
+        (s.size(Loc::Trash) > 1).then(|| (Failure::Invariant, "planted trash".to_string()))
     }
 
     /// The report of games on several threads is the report one thread builds, with the first
@@ -1528,14 +1530,14 @@ mod tests {
     #[test]
     fn games_on_several_threads_report_what_one_thread_reports() {
         let cfg = Config { games: 23, seed: 9, agent: Agent::Greedy, turn_cap: 400, pool: &KINGDOM_CARDS };
-        for checks in [CHECKS, Checks { step: fails_once_something_is_trashed, ..CHECKS }] {
+        for checks in [CHECKS, Checks { step: fails_once_two_cards_are_trashed, ..CHECKS }] {
             let one = run_range(&cfg, checks, 0..cfg.games);
             for threads in [1, 2, 3, 7] {
                 let r = run_with(&cfg, checks, threads);
                 assert_eq!(format!("{r}\n{r:?}"), format!("{one}\n{one:?}"), "{threads} threads");
             }
         }
-        let failing = run_range(&cfg, Checks { step: fails_once_something_is_trashed, ..CHECKS }, 0..cfg.games);
+        let failing = run_range(&cfg, Checks { step: fails_once_two_cards_are_trashed, ..CHECKS }, 0..cfg.games);
         assert!(failing.failures() > 0 && failing.failures() < cfg.games, "{failing}");
         for fault in [Fault::None, Fault::Replay, Fault::Step] {
             let one = replay_range(&cfg, fault, 0..cfg.games);

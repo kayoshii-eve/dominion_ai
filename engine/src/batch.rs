@@ -1448,14 +1448,12 @@ mod tests {
     fn the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown() {
         use crate::encode::{Kinds, ZONES};
         use crate::selfcheck::{choose, Agent};
-        // The 30 cards before Band of Misfits: the case is rare (none in 60 games of the 31-card
-        // pool at this seed, 3 in 80), and the kingdoms of this pool are the ones it was found in.
-        let pool = crate::selfcheck::pool(30).expect("a pool");
+        // The case is rare in the full pool, so the run is 80 games.
         let mut pick = Rng::new(SEED);
         let mut only_unknown = 0;
-        for _ in 0..40 {
+        for _ in 0..80 {
             let mut chance = Rng::new(pick.next_u64());
-            let k = crate::selfcheck::random_kingdom_of(&mut pick, pool);
+            let k = crate::selfcheck::random_kingdom(&mut pick);
             let mut s = k.start(Rules::default(), &mut chance).expect("set up");
             let kinds = Kinds::of(&s.observe(Player::P0));
             while let Some(d) = s.decision() {

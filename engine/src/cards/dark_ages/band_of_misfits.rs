@@ -270,6 +270,26 @@ mod tests {
         assert_eq!((g.size(Loc::InPlay(P0)), g.count(Loc::Discard(P0), id::CARAVAN)), (0, 1));
     }
 
+    /// Q-0020 B drops only what a repeated play sets up for a later turn. What it sets up for this
+    /// turn stays, from the second play too: Band of Misfits plays a Supply Throne Room, which
+    /// plays a Merchant from hand twice, and each play adds a coin to the first Silver this turn
+    /// (Dominion2nd p.13), so the Silver is worth 2 + 1 + 1 coins. A first play alone, or the
+    /// second play's entry dropped, gives 3.
+    #[test]
+    fn a_supply_throne_room_s_second_merchant_play_keeps_its_bonus_for_this_turn() {
+        let mut g = Game::new(&["Band of Misfits", "Throne Room", "Merchant"]);
+        let hand = [id::BAND_OF_MISFITS, id::MERCHANT, id::SILVER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::BAND_OF_MISFITS);
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::MERCHANT));
+        assert_eq!(played(&g, id::MERCHANT), 2);
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::SILVER));
+        assert_eq!(g.coins(), 4);
+    }
+
     /// Dominion-Rules-DarkAges p.5: with no pile allowed, nothing more happens and nothing is
     /// asked; Band of Misfits is discarded at Clean-up. Caravan is cheaper but a Duration.
     #[test]
