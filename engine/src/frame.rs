@@ -424,7 +424,6 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::Play { owner: _, card: _, from: _, by: _, times: _ }
         | Step::PlaySupply { card: _, me: _ }
         | Step::Become { me: _, card: _ }
-        | Step::Call { owner: _, card: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
     }
 }

@@ -421,20 +421,10 @@ pub(crate) enum Step {
         me: Me,
         card: Slot,
     },
+    /// "This" (`me`'s `This`) from play to its owner's Tavern mat. Moves nothing when "this" is
+    /// not in play: the card left play since this play began, even if another copy of its kind
+    /// is in play now, or it was played where it lay.
     ToTavern(Me),
-    /// Calls a Reserve card: Tavern mat to play. The engine plans it ahead of the card's `fire`,
-    /// which then gets the called card's own `Me` in `Fired::me` (B2).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "built when a Reserve card is called from the Tavern mat: a later probe unit (Ratcatcher, Royal Carriage)"
-        )
-    )]
-    Call {
-        owner: Player,
-        card: Slot,
-    },
     ExtraTurn {
         player: Player,
         kind: TurnKind,
@@ -818,9 +808,9 @@ impl Decide<Engine> for NightPhase {
 /// States the player holds; pending entries that have a frame and `wants` the event. An entry
 /// that only keeps a card in play is never a candidate.
 ///
-/// Picking a Tavern card calls it first (`Step::Call`); picking a pending effect resolves one
-/// copy and lowers its count. `Fired` is built here, at the moment of firing, and passed to the
-/// trigger directly: it is never stored in a frame.
+/// Picking a Tavern card calls it first (`fire`); picking a pending effect resolves one copy and
+/// lowers its count. `Fired` is built here, at the moment of firing, and passed to the trigger
+/// directly: it is never stored in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Window {
     pub(crate) when: When,
@@ -849,14 +839,15 @@ impl Decide<Engine> for Window {
 
     /// Stop closes the window. A source resolves (`Fire`), and the window opens again with that
     /// source marked used, unless it is a Tavern card or a pending effect, which leave by
-    /// resolving.
+    /// resolving. The mark follows the zone of the trigger the window offered, not the hand: a
+    /// mark set because a copy of a called Tavern card is in hand would show that copy to the
+    /// other player, who sees the window.
     fn resume(self, h: Hook<'_, Engine>, a: Option<Source>) {
         let Some(src) = a else { return };
         let mut again = self;
         match src {
             Source::Card(k) => {
-                let p = self.player;
-                if h.state().count(Loc::Hand(p), k) > 0 || h.state().count(Loc::InPlay(p), k) > 0 {
+                if self.card_trigger(h.state(), k).is_some_and(|(_, t)| t.live != Live::Tavern) {
                     again.used[k.index() / 8] |= 1 << (k.index() % 8);
                 }
             }
@@ -1081,7 +1072,7 @@ impl Paused for EngineFrame {
                     }
                 }
             }
-            EngineFrame::Fire(src) => fire(s, steps, src),
+            EngineFrame::Fire(src) => fire(s, steps, src, chance),
             EngineFrame::Idle => {}
             EngineFrame::ActionPhase(_)
             | EngineFrame::Treasures(_)
@@ -1099,8 +1090,9 @@ fn step(st: Step) -> Frame {
 
 /// Resolves the source a window picked. The window, with that source marked used, is the frame
 /// below (`Window::resume`). `Fired` is built from it now, at the moment of firing. A card source
-/// runs the trigger the window offered for it; a pending effect gives up one copy and runs.
-fn fire(s: &mut State, steps: &mut Steps, src: Source) {
+/// runs the trigger the window offered for it, a Tavern card once it is called; a pending effect
+/// gives up one copy and runs.
+fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) {
     let Some(&Frame::Engine(EngineFrame::Window(w))) = s.stack.last() else {
         unreachable!("Fire is planned above the window it fires from")
     };
@@ -1109,10 +1101,14 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source) {
         Source::Card(k) => {
             let offered = Window { used: [0; 8], ..w };
             let (i, t) = offered.card_trigger(s, k).expect("a card source the window listed has its trigger");
-            if t.live == Live::Tavern {
-                todo!("calling a Reserve card from the Tavern mat: the probe unit (Ratcatcher, Royal Carriage)")
-            }
-            s.behavior_of(k, Whose::Player(w.player)).fire(i, &*s, steps, fired);
+            let me = match t.live {
+                Live::Tavern => match call(s, w.player, k, chance) {
+                    Some(me) => Some(me),
+                    None => return,
+                },
+                Live::Hand | Live::InPlay | Live::Table | Live::Held(_) => None,
+            };
+            s.behavior_of(k, Whose::Player(w.player)).fire(i, &*s, steps, Fired { me, ..fired });
         }
         Source::Pending(i) => {
             if let Some(f) = s.pending.take_one(i as usize).frame {
@@ -1123,6 +1119,18 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source) {
             todo!("firing a landscape or a State: the probe unit (Tomb, Deluded, Envious)")
         }
     }
+}
+
+/// Calls `owner`'s Reserve card of kind `card`: Tavern mat to play, with a record of its own, so
+/// that its trigger names this copy (`Fired::me`) and no other. Calling is not playing: no play is
+/// counted, no `Played` window opens and no Action is used, and the card is in play until the
+/// turn's Clean-up discards it (Dominion-Adventures-Rules p.5). Its record is not busy, so it can
+/// settle into counts like any card in play. `None`, and nothing moved, when no record is free,
+/// which the pinned bound rules out.
+fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Option<Me> {
+    let host = s.zones.enter_play(&s.kinds, owner, card, Loc::Tavern(owner), s.pending.hosts(), chance)?;
+    s.zones.set_busy(host, false);
+    Some(Me::new(owner, host, This::InPlay(host), card))
 }
 
 /// Whether anything in the game can put an effect into a window at `when`: a kind's trigger at
@@ -1486,7 +1494,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, me, card, times.saturating_sub(1));
             Outcome { moved: 1, card: Some(card) }
         }
-        Step::ToTavern(me) => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),
+        Step::ToTavern(me) => match me.this {
+            This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, Loc::Tavern(me.owner)), chance),
+            This::Supply(_) | This::Aside => none,
+        },
         Step::ExtraTurn { player, kind } => {
             // With two players the queue derives whose extra turn it is from the turn player
             // (`ExtraTurns::end_turn`): an Outpost turn is the turn player's, a possessed turn the
@@ -1524,7 +1535,6 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::PlaySupply { .. } => todo!("Band of Misfits playing a Supply card: the probe unit"),
         Step::PlayAside { .. } => todo!("Way of the Mouse's set-aside card: the probe unit"),
         Step::Become { .. } => todo!("Overlord taking on a card: the probe unit"),
-        Step::Call { .. } => todo!("calling a Reserve card from the Tavern mat: the probe unit"),
         Step::ReceiveBoon { .. } => todo!("receiving a Boon: the probe unit (Druid)"),
         Step::HexOthers { .. } | Step::ReceiveHex { .. } => todo!("Hexes: the probe unit (Werewolf)"),
         Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),

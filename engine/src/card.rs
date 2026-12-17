@@ -183,7 +183,7 @@ pub(crate) enum Live {
         reason = "no card declares a trigger that is live while it is in play yet; a later card unit will"
     )]
     InPlay,
-    /// On the Tavern mat. Choosing it calls the card into play first (`Step::Call`).
+    /// On the Tavern mat. Choosing it calls the card into play first (`turn::fire`).
     Tavern,
     /// Landscapes in the game (Tomb).
     Table,
@@ -206,7 +206,8 @@ pub(crate) struct Fired {
     pub(crate) play: Option<PlayId>,
     /// The card the window's move moved, for gain, trash and discard timings (B2).
     pub(crate) moved: Option<Slot>,
-    /// The called card's own play, for a Reserve card the engine called from the Tavern mat.
+    /// The called card in play, for a Reserve card the engine called from the Tavern mat: its
+    /// own record, not a play (calling is not playing).
     pub(crate) me: Option<Me>,
 }
 
@@ -586,7 +587,9 @@ impl<'a, C> Plan<'a, C> {
         Spent::of(sel)
     }
 
-    /// Moves `me` from play to its owner's Tavern mat (Reserve cards).
+    /// Moves this card, the one `me` played, from play to its owner's Tavern mat (Reserve
+    /// cards). Nothing moves once it has left play, even when a copy of its kind is in play again
+    /// (Dominion-Rules-DarkAges p.4).
     pub(crate) fn to_tavern(&mut self, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::ToTavern(me))
     }
