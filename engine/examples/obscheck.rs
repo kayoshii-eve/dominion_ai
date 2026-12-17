@@ -1,7 +1,8 @@
 //! Runs the observation check: complete games with each agent, every observation of every step
 //! round-tripped through determinization, determinized playouts, every log replayed; then the
 //! two-world checks, from the setup, from samples of one observation, from worlds that share
-//! the other player's hand, and around a possessed turn. Exits with status 1 on any failure.
+//! the other player's hand, around a possessed turn, and at Throne Room's play of each card.
+//! Exits with status 1 on any failure.
 //!
 //! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap] [pool]`
 //!
@@ -11,7 +12,9 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::obscheck::{hand_worlds, possessed_worlds, run, sampled_worlds, two_worlds, Config};
+use dominion_engine::obscheck::{
+    hand_worlds, possessed_worlds, run, sampled_worlds, throne_worlds, two_worlds, Config,
+};
 use dominion_engine::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
 
 fn main() -> ExitCode {
@@ -32,7 +35,7 @@ fn main() -> ExitCode {
         println!("seconds {:.2}", t.elapsed().as_secs_f64());
         failed |= r.failed();
     }
-    for check in [two_worlds, sampled_worlds, hand_worlds, possessed_worlds] {
+    for check in [two_worlds, sampled_worlds, hand_worlds, possessed_worlds, throne_worlds] {
         let t = Instant::now();
         let r = check(pairs, seed, pool);
         println!("{r}");

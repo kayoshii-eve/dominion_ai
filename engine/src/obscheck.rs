@@ -12,13 +12,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
 use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
-use crate::ids::{id, CardId, Player, Slot, Types};
+use crate::ids::{id, info, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent, Capped};
+use crate::setup::Kingdom;
 use crate::state::{Rules, State, Whose};
-use crate::turn::{EngineFrame, Phase, Step, TurnKind};
-use crate::zones::{Cell, Counts, Loc, DECK_CAP};
+use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
+use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -577,6 +578,8 @@ pub struct TwoWorlds {
     pub by_card: BTreeMap<CardId, u64>,
     /// Compared steps whose choice played the card, by whether the viewer played it.
     pub plays: BTreeMap<(CardId, bool), u64>,
+    /// Of those, the steps in which Throne Room played the card.
+    pub throned: BTreeMap<(CardId, bool), u64>,
     pub first_failure: Option<String>,
 }
 
@@ -635,6 +638,14 @@ impl fmt::Display for TwoWorlds {
         }
         let plays: Vec<String> = played.iter().map(|(c, [v, o])| format!("{}={v}/{o}", c.name())).collect();
         write!(f, "plays_viewer/other {}", plays.join(" "))?;
+        if !self.throned.is_empty() {
+            let mut throned: BTreeMap<CardId, [u64; 2]> = BTreeMap::new();
+            for (&(c, own), &n) in &self.throned {
+                throned.entry(c).or_default()[usize::from(!own)] += n;
+            }
+            let throned: Vec<String> = throned.iter().map(|(c, [v, o])| format!("{}={v}/{o}", c.name())).collect();
+            write!(f, "\nthroned_viewer/other {}", throned.join(" "))?;
+        }
         if let Some(e) = &self.first_failure {
             write!(f, "\nfirst_failure {e}")?;
         }
@@ -962,13 +973,15 @@ fn played(d: &Decision, c: Choice) -> Option<CardId> {
     }
 }
 
-/// The two worlds of pair `i`, and how to step them.
+/// The two worlds of pair `i`, and how to step them. `script` holds choices taken before the
+/// agent's, each at the first decision whose choices are the same in both worlds and include it.
 struct Pair {
     i: u64,
     worlds: [State; 2],
     chances: (WorldChance, WorldChance),
     viewer: Player,
     pick: Agent,
+    script: Vec<Choice>,
 }
 
 /// Steps both worlds of `pair`. At every step the worlds are read with `visible`, with what the
@@ -981,7 +994,7 @@ struct Pair {
 /// among those after which the viewer reads the same; with none, a pair at random, and the pair
 /// counts as unmatched.
 fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
-    let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick } = pair;
+    let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick, mut script } = pair;
     r.differ_at_start += u64::from(a != b);
     let (mut read_a, mut read_b): (Read, Read) = (Read::default(), Read::default());
     let mut unmatched = false;
@@ -1043,7 +1056,11 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
         let (la, lb) = (a.legal(), b.legal());
         let own = d.actor == viewer;
         let next = if la == lb {
-            let c = if own { choose(pick, d, &la, agent) } else { other_choice(pick, d, &la, agent) };
+            let c = match script.first() {
+                Some(&c) if la.contains(c) => script.remove(0),
+                _ if own => choose(pick, d, &la, agent),
+                _ => other_choice(pick, d, &la, agent),
+            };
             match (world_step(&a, &ca, c), world_step(&b, &cb, c)) {
                 (Ok(x), Ok(y)) => (c, (x, public_answer(&d, c)), (y, public_answer(&d, c))),
                 (Err(e), _) | (_, Err(e)) => {
@@ -1099,6 +1116,9 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
         }
         if let Some(card) = played(&d, c) {
             *r.plays.entry((card, own)).or_default() += 1;
+            if d.kind.asker == Asker::Card(id::THRONE_ROOM) {
+                *r.throned.entry((card, own)).or_default() += 1;
+            }
         }
         last = format!("{} {c:?}", kind_name(&d));
         (a, ca, b, cb) = (na, nca, nb, ncb);
@@ -1122,7 +1142,7 @@ pub fn two_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
         let (mut ca, mut cb) = WorldChance::pair(viewer, &mut agent);
         let a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
         let b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
-        step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick, script: Vec::new() }, &mut agent, &mut r);
     }
     r
 }
@@ -1163,7 +1183,7 @@ pub fn sampled_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, &mut r);
     }
     r
 }
@@ -1262,7 +1282,7 @@ pub fn hand_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick }, &mut agent, &mut r);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script: Vec::new() }, &mut agent, &mut r);
     }
     r
 }
@@ -1312,7 +1332,120 @@ pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
-        step_both(Pair { i, worlds: [a, b], chances, viewer, pick: Agent::Greedy }, &mut agent, &mut r);
+        let pair = Pair { i, worlds: [a, b], chances, viewer, pick: Agent::Greedy, script: Vec::new() };
+        step_both(pair, &mut agent, &mut r);
+    }
+    r
+}
+
+/// `s` with the other player's deck positions that the viewer has not seen and whose kind is
+/// fixed holding the same cards in another order, drawn at random. The viewer observes it as it
+/// observes `s`.
+fn reordered(s: &State, viewer: Player, rng: &mut Rng) -> State {
+    let mut t = *s;
+    let deck = &mut t.zones.own[viewer.other().index()].deck;
+    let unseen: Vec<usize> =
+        (0..deck.len as usize).filter(|&ix| deck.cells[ix].card().is_some_and(|(_, seen)| !seen.by(viewer))).collect();
+    let mut cards = Counts::default();
+    for &ix in &unseen {
+        if let Some((k, _)) = deck.cells[ix].card() {
+            cards = cards.with(k, cards.get(k) + 1);
+        }
+    }
+    for ix in unseen {
+        if let Some((_, seen)) = deck.cells[ix].card() {
+            deck.cells[ix] = Cell::known(take_one(rng, &mut cards), seen);
+        }
+    }
+    t
+}
+
+/// `pairs` pairs of worlds at a play of Throne Room on each card it can play, which the pairs
+/// above reach only by luck (the one failure of seed 20261218 in 60,000 pairs was Throne Room on
+/// Bandit). Pair `i` targets the Actions of the pool in turn, Throne Room on Throne Room
+/// included; its kingdom holds Throne Room, the target and others of the pool, ten in all. The
+/// game is played to a decision drawn at random (up to 159 decisions in) and on to the next
+/// Action decision with an Action left. Throne Room and the target are gained into the hand of
+/// the player whose turn it is, in public. The viewer is the player deciding in half of the
+/// pairs and the other player in the other half; the player who is not the viewer looks at the
+/// top two, four, six or eight cards of the deck, in private. The first world samples the
+/// viewer's observation. In half the pairs of each target the second holds the same cards in
+/// those deck positions in another order (`reordered`), so that the two plays turn up, draw or
+/// look at the same cards split otherwise, as in the failure; in the other half it deals the
+/// other player's hidden cards outside the hand again (`dealt_again_but_the_hand`), so that the
+/// plays meet other cards. Both worlds play Throne Room on the target first (`Pair::script`)
+/// and go on as in `two_worlds`, with its checks.
+pub fn throne_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+    let mut r = TwoWorlds { check: "throne_worlds", ..TwoWorlds::default() };
+    let action = |n: &&str| CardId::by_name(n).is_some_and(|c| info(c).types.has(Types::ACTION));
+    let targets: Vec<&str> = pool.iter().copied().filter(action).collect();
+    if !targets.contains(&"Throne Room") {
+        return r;
+    }
+    for i in 0..pairs {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x7e70_2e00);
+        let target = targets[(i / 4) as usize % targets.len()];
+        let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != target && n != "Throne Room").collect();
+        let n = 8.min(names.len());
+        for j in 0..n {
+            let k = j + agent.below((names.len() - j) as u32) as usize;
+            names.swap(j, k);
+        }
+        names.truncate(n);
+        names.push("Throne Room");
+        if target != "Throne Room" {
+            names.push(target);
+        }
+        let kingdom = Kingdom::from_names(&names, &[]).expect("the cards the run loop runs");
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let acts = |s: &State| {
+            let action = |d: Decision| d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
+            s.turn.actions > 0 && s.decision().is_some_and(action)
+        };
+        let (mut left, mut depth) = (agent.below(160), 0);
+        while let Some(d) = real.decision() {
+            if (left == 0 && acts(&real)) || real.turn.number > 400 {
+                break;
+            }
+            left = left.saturating_sub(1);
+            let c = choose(pick, d, &real.legal(), &mut agent);
+            real.step(c, &mut chance).expect("a legal choice");
+            depth += 1;
+        }
+        let Some(d) = real.decision().filter(|_| acts(&real)) else { continue };
+        let script: Vec<Choice> =
+            [id::THRONE_ROOM, CardId::by_name(target).expect("a card")].map(Choice::Card).to_vec();
+        let gained = script.iter().all(|&c| {
+            let Choice::Card(card) = c else { return false };
+            let Some(k) = real.slot_of(card) else { return false };
+            let gain = Move::Gain(k, GainTo::Hand);
+            real.zones.apply(&real.kinds, d.subject, d.actor, gain, &mut chance).moved == 1
+        });
+        if !gained {
+            continue;
+        }
+        let viewer = if i % 2 == 0 { d.actor } else { d.actor.other() };
+        let other = viewer.other();
+        let look = Move::Look(2 + 2 * agent.below(4) as u8);
+        real.zones.apply(&real.kinds, other, other, look, &mut chance);
+        r.pairs += 1;
+        r.depth += depth;
+        let obs = real.observe(viewer);
+        let a = obs.determinize(&mut Rng::new(agent.next_u64()));
+        let b = if i / 2 % 2 == 0 {
+            reordered(&a, viewer, &mut agent)
+        } else {
+            dealt_again_but_the_hand(&a, viewer, &mut agent)
+        };
+        if a.observe(viewer) != obs || b.observe(viewer) != obs || b.zones.violation().is_some() {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a world observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, &mut r);
     }
     r
 }
@@ -1320,7 +1453,6 @@ pub fn possessed_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{info, Types};
     use crate::selfcheck::KINGDOM_CARDS;
 
     const PAIRS: u64 = 500;
@@ -1362,6 +1494,26 @@ mod tests {
                 r.by_card.get(&c)
             );
         }
+    }
+
+    /// Throne Room on each card it can play, with the viewer playing it and watching it: every
+    /// compared step equal, every pair told apart with differing observations or only forgotten
+    /// cards, and each target played by Throne Room 15 times or more in each role. Reading the
+    /// top a face-up discard showed, as before seed 20261218's fix, fails this at pair 564 (Throne
+    /// Room on Bandit).
+    #[test]
+    fn throne_room_on_each_card_it_plays_observes_the_same_until_told_apart() {
+        let r = throne_worlds(1_120, 0x7e70, &KINGDOM_CARDS);
+        println!("{r}");
+        assert!(r.clean(), "{r}");
+        let actions = KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"));
+        for c in actions.filter(|&c| info(c).types.has(Types::ACTION)) {
+            for own in [true, false] {
+                let n = r.throned.get(&(c, own)).copied().unwrap_or(0);
+                assert!(n >= 15, "Throne Room played {} {n} times with the viewer deciding {own}\n{r}", c.name());
+            }
+        }
+        assert!(throne_worlds(10, 1, &["Village", "Smithy"]).pairs == 0, "no Throne Room in the pool");
     }
 
     /// Pairs around a possessed turn: the same checks, with every compared step equal, and
@@ -1734,8 +1886,8 @@ mod tests {
         assert_ne!(reordered, read);
     }
 
-    /// Two worlds of P1's deck, stepped alike with the choices given, as `step_both` steps them;
-    /// the states and what the last step showed the viewer.
+    /// Two worlds stepped alike with the choices given, as `step_both` steps them; the states
+    /// and what the last step showed the viewer.
     fn stepped(worlds: [State; 2], viewer: Player, choices: &[Choice]) -> ([State; 2], [Read; 2]) {
         let [mut a, mut b] = worlds;
         let (mut ca, mut cb) = WorldChance::pair(viewer, &mut Rng::new(1));
@@ -1778,6 +1930,50 @@ mod tests {
         assert_eq!(visible(&a, P0), visible(&b, P0));
         assert_eq!(a.observe(P0), b.observe(P0));
         assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+    }
+
+    /// The same split by the two plays of Bandit reached through Vassal, which turns up Throne
+    /// Room and plays it (P0 the viewer, P1 the victim), and in a turn of P1 that P0 controls
+    /// with Possession, where P1's Throne Room plays Bandit against P0 (P1 the viewer, who has
+    /// not seen P0's deck). Each ends in one state, read alike.
+    #[test]
+    fn the_bandit_split_reads_the_same_through_vassal_and_in_a_possessed_turn() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let orders = [[id::COPPER, id::CURSE, id::COPPER, id::ESTATE], [id::ESTATE, id::CURSE, id::COPPER, id::COPPER]];
+        let piles = ["Throne Room", "Bandit", "Vassal", "Possession"];
+        let vassal = orders.map(|top| {
+            let mut g = Game::new(&piles);
+            g.arrange(P1, &[], &top, &[], &[]);
+            g.arrange(P0, &[id::VASSAL, id::BANDIT], &[id::THRONE_ROOM], &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        let possessed = orders.map(|top| {
+            let mut g = Game::new(&piles);
+            let mut p0_top = vec![id::COPPER; 5];
+            p0_top.extend(top);
+            g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &p0_top, &[], &[]);
+            g.arrange(P1, &[id::THRONE_ROOM, id::BANDIT, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+            g.action_phase();
+            g.play(id::POSSESSION);
+            g.next_turn();
+            assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
+            g.s
+        });
+        let cases = [
+            (vassal, P0, P1, vec![card(id::VASSAL), card(id::THRONE_ROOM), card(id::BANDIT)]),
+            (possessed, P1, P0, vec![card(id::THRONE_ROOM), card(id::BANDIT)]),
+        ];
+        for (worlds, viewer, victim, choices) in cases {
+            assert_ne!(worlds[0], worlds[1]);
+            assert_eq!(worlds[0].observe(viewer), worlds[1].observe(viewer), "P{} cannot tell", viewer.index());
+            let left = worlds[0].size(Loc::Deck(victim)) - 4;
+            let ([a, b], [read_a, read_b]) = stepped(worlds, viewer, &choices);
+            assert_eq!(a.size(Loc::Deck(victim)), left, "both pairs turned up");
+            assert_eq!(a, b, "the worlds end in one state");
+            assert_eq!(a.observe(viewer), b.observe(viewer));
+            assert_eq!(read_a, read_b, "P{} can tell, the observations agree", viewer.index());
+        }
     }
 
     /// What `step_seen` reads from the steps, card by card: a hand shown, a card shown as a
