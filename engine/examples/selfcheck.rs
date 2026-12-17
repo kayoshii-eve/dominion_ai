@@ -6,6 +6,10 @@
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, which plays the games of the units before the probe cards seed for seed,
 //! 29 for the cards before Ratcatcher, or the default, every kingdom card the engine runs.
+//!
+//! The games run on `CHECK_THREADS` threads (default: the machine's available parallelism, at
+//! most 12). The printed lines, apart from `seconds`, and the exit status do not depend on the
+//! thread count.
 
 use std::process::ExitCode;
 use std::time::Instant;

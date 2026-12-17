@@ -30,7 +30,7 @@ mod cards;
 pub mod encode;
 mod kernel;
 
-use kernel::{batch, card, chance, decision, frame, ids, log, observe, setup, state, turn, zones};
+use kernel::{batch, card, chance, decision, frame, ids, log, observe, par, setup, state, turn, zones};
 
 pub use kernel::{obscheck, selfcheck};
 
