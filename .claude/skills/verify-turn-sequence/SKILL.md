@@ -13,7 +13,7 @@ Three checks, each covering a gap the others leave. None is complete alone.
   eight properties on every transition. It reaches every order of plays in its scope, silent
   turns and the longest queue, but it arranges every state it explores (see "The arrangement").
 - **The oracle over natural games** (`engine/src/verify_natural.rs`, module
-  `verify_turns::natural`) plays the self-check's games over all 29 accepted kingdom cards, with
+  `verify_turns::natural`) plays the self-check's games over all 30 accepted kingdom cards, with
   both agents and both `auto_single` settings, and compares the engine at every turn boundary
   with the same `Spec`. It sees what the arrangement fixes, but only along the games its seeds
   play: in its full run no turn returned nothing (`jumps=0`), and a planted queue capacity of 2
@@ -25,7 +25,8 @@ Three checks, each covering a gap the others leave. None is complete alone.
 
 `Spec` in `verify_turns.rs` is the one statement of the documents' rule that the exploration and
 the oracle both compare with: the next turn and what stays waiting, the hand drawn, the Caravan
-draws owed, what stays in play, the tie rule and who answers in a possessed turn. The design, the numbers and the planted
+draws owed, the cards Ratcatchers trash at a turn's start, what stays in play, the tie rule and
+who answers in a possessed turn. The design, the numbers and the planted
 breaks are in `docs/design/formal-verification.md` (Japanese).
 
 ## What it promises
@@ -47,22 +48,30 @@ Each property, with the harm if it breaks:
    card deck and discard pile hold when they hold fewer; cards a possessed turn set aside are not
    there yet, and come back after that Clean-up (`Spec::drawn`). At its owner's next turn, of
    whatever kind and whoever took the turns between, each play of Caravan draws one more card
-   while deck and discard pile hold one, returned cards included (`Spec::start_hand`). Both
+   while deck and discard pile hold one, returned cards included, and each Ratcatcher the
+   player calls in that turn's start-of-turn window while its hand holds a card trashes one, in
+   whatever order the player puts the calls and the draws (`Spec::start_hand`). Both
    players hold five at the game's first decision (`Spec::FIRST_HAND`). Every decision of a
    possessed turn is answered by the possessor. Harm: wrong hand sizes; the possessed player
    controls their own turn. Each comparison is for equality, with the counts of hand, deck,
-   discard pile and set-aside cards read at the moment it compares (draws only move cards among
-   them). What each check compares:
+   discard pile and set-aside cards read at the moment it compares. Draws only move cards among
+   them. At a turn's start the oracle also takes off the cards set aside since the turn began
+   (a call's trash in a possessed turn; no other card of the 30 sets one aside before the window
+   closes) and adds back the cards the calls trashed, so that the sum is what the player had
+   when the turn began. What each check compares:
    - The Clean-up hand, at the next decision, when the next turn is another player's: both.
-   - The hand at the first decision of a turn past its start-of-turn window (Caravan's draws are
-     made by then), against `Spec::start_hand` of what the player held when the turn began and
-     the draws its own record of plays says it is owed (`Spec::owed`), never the engine's pending
-     entries. What it held: its Clean-up hand (`Spec::drawn`) when the turn before was its own;
+   - The hand at the first decision of a turn past its start-of-turn window (Caravan's draws and
+     Ratcatcher's calls are made by then), against `Spec::start_hand` of what the player held
+     when the turn began, the draws its own record of plays says it is owed (`Spec::owed`),
+     never the engine's pending entries, and the calls the oracle saw trash a card
+     (`Spec::trashes`, counted when the hand held a card at the call). What it held: its
+     Clean-up hand (`Spec::drawn`) when the turn before was its own;
      otherwise, in the exploration, its hand as the harness left it that transition (`Node::owed`
      carries the draws), and in the oracle, its hand at the last decision before the turn began.
    - The oracle skips, and counts, three kinds of hand it cannot know: a turn that began from a
      step out of another player's Start or Action phase, which may have changed the hand unseen
-     (`start_hands_unseen`, 24 in the full run); the turns after a silent one (also
+     (`start_hands_unseen`, 27 in the full run over the 30 cards, 24 over the 29 before Ratcatcher);
+     the turns after a silent one (also
      `start_hands_unseen`); and the hands after a possessed turn whose last step left its Start or
      Action phase, which may have set cards aside after the oracle last counted them
      (`set_aside_unseen`, 0 in the full run). The cases a hand can differ by, each with a test
@@ -88,7 +97,7 @@ Caravans. Any turn may end the game by emptying the Province pile. With `auto_si
 hands either hold a Village (the next turn returns its Action decision) or not (the next turn
 answers every choice itself and returns nothing).
 
-Oracle: two players, ten of the 29 cards in `selfcheck::KINGDOM_CARDS` per game, Outpost and
+Oracle: two players, ten of the 30 cards in `selfcheck::KINGDOM_CARDS` per game, Outpost and
 Possession forced in three games of four; the agents `Uniform` and `Greedy`; any play order the
 agents choose. It checks properties 1 (the queue against `Spec`, not the capacity), 2 and 3 (the
 next turn and the turns left waiting), 4, 5, 7 and 8, and that one step starts at most two turns.
@@ -131,7 +140,7 @@ Coverage record. Run the checks when a diff from the sync commit touches any of 
 | 1 | `engine/src/turn.rs`: `ExtraTurns`, `ExtraTurns::end_turn`, `ExtraTurns::take`, `ThisTurn`, `Step::ExtraTurn` in `run_step`; `engine/src/cards/alchemy/possession.rs`: `play`; `engine/src/state.rs`: `Inline` | exploration, oracle, Kani |
 | 2 | `turn.rs`: `ExtraTurns::take`, `previous_was_mine`, `start_turn` | exploration, oracle, Kani (`take` only) |
 | 3 | `turn.rs`: `ExtraTurns::take`, `start_turn` (the normal player from `Tokens::normal_turns`), `end_turn`; `possession.rs`: `play` | exploration, oracle, Kani (`take` only) |
-| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `Step::Draw` in `run_step` and `shuffle_first` (D1), `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn` (the set-aside cards' return), `Window`, `trash_for` in `zones.rs`; `engine/src/frame.rs`: `State::actor`; `engine/src/setup.rs`: the first hands | exploration, oracle |
+| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `engine/src/cards/adventures/ratcatcher.rs`: `call`, `TrashOne`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `Step::Draw` in `run_step` and `shuffle_first` (D1), `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn` (the set-aside cards' return), `Window`, `fire` and `call` (a Tavern card called from the window), `trash_for` in `zones.rs`; `engine/src/frame.rs`: `State::actor`; `engine/src/setup.rs`: the first hands | exploration, oracle (Ratcatcher: oracle only) |
 | 5 | `engine/src/zones.rs`: `Zones::staying`, `Zones::cleanup`; `outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`; `engine/src/cards/dominion/throne_room.rs`: `Choose::resume`; `turn.rs`: `Step::Play` in `run_step`, `start_turn`, `end_turn` | exploration, oracle |
 | 6 | `frame.rs`: `State::step`, `State::run_with`; `turn.rs`: `start_turn` (`Turn::return_first`) | exploration |
 | 7 | `turn.rs`: `end_turn`; `frame.rs`: `State::run_with` | exploration, oracle |
@@ -161,7 +170,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat b16148f42eb7859977e0d67293f24d53e0945b3b -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs
+git diff --stat 27be5774501d26ac9a1ad2af464f7de778855482 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
 ```
 
 ## The commands
@@ -172,9 +181,10 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs 24 tests. Once, after `cargo clean`, on a shared Apple M4 Max at a load average of 16.7
-to 16.9 (one minute), it printed `finished in 37.99s` and `/usr/bin/time -p` printed `real 46.99`
-with the release build; the oracle's full run is most of it (`seconds=38.0`). Every one must pass.
+It runs 27 tests. Once, at 27be577 after `cargo clean`, with the release build already made, on
+a shared Apple M4 Max at a load average of 7.9 to 8.7 (one minute; three other runs were going),
+it printed `finished in 38.10s` and `/usr/bin/time -p` printed `real 38.45`; the oracle's full
+run is most of it (`seconds=38.1`). Every one must pass.
 Plain `cargo test` builds tests at `opt-level = 1` (`[profile.test]` in `engine/Cargo.toml`); there
 the reduced exploration printed `seconds=0.3` and `0.5` and the small oracle `seconds=0.1`, with
 the same counts as in release. Keep `--release` for this command: the full runs are sized for it.
@@ -191,12 +201,14 @@ the same counts as in release. Keep `--release` for this command: the full runs 
 - `natural::tests::the_turn_sequence_holds_in_many_natural_games`: 20,000 games per agent.
 - Four `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans): what
   `Tracker` reads and `Spec::in_play_after` says stays against what the engine keeps.
-- Fourteen `natural::tests` that run the oracle's own loop (`Game::run`) over a game they build
+- Seventeen `natural::tests` that run the oracle's own loop (`Game::run`) over a game they build
   with `selfcheck::kit::Game` and scripted choices (`scripted`), one per way a hand at a turn's
   first decision can differ (the design document's table): short Clean-up hands, Outpost's three
   from a short deck, Caravan draws that shuffle or find nothing, cards set aside and returned,
   a Caravan played in a possessed turn, Militia, Bureaucrat, Harbinger and Artisan before a
-  turn, and the three skips. Plain `cargo test` runs them.
+  turn, a Ratcatcher called at a turn's start that trashes a card, one called from an empty
+  hand before a Caravan draw, one called in a possessed turn while a Caravan draw comes up
+  short, and the three skips. Plain `cargo test` runs them.
 
 Each exploration prints `keys`, `witnesses`, `transitions`, `key_mismatches` and `seconds`, then
 one line per property with `checked=` and `violations=`. Each oracle run prints its seed, then
@@ -207,16 +219,21 @@ per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_tur
 `max_discard`, `min_deck`; then how often each case of the design document's table occurred:
 `short_outpost_hands`, `short_caravan_draws`, `short_several_draws`, `set_aside_returns`,
 `short_with_set_aside`, `draws_from_returned`, `owed_from_possessed`, `changed_before_start`,
-`set_aside_unseen`. It fails on any difference, and on a zero in a count that says the games
+`set_aside_unseen`, and `start_trashes` (cards Ratcatchers called at a compared turn's start
+trashed). It fails on any difference, and on a zero in a count that says the games
 never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
 `possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
 `changed_before_start`: over sixteen seeds (`NATURAL_SEED` unset and 1 to 15) at 40 games per
-agent, their smallest values were 80, 7525, 106, 9 (seed 8), 28, 97, 92 and 204, so the
-smallest margin above the guard's zero is `possessed_turns`' 9. `lapsed`, `ends_with_turns_waiting`,
-`ties`, `short_hands` and `set_aside_returns` fell to 2, 0, 1, 0 and 0 there, so only the full run
-requires them. `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
+agent over the 30 cards, their smallest values were 80, 7440, 103, 12 (seed 11), 58, 102, 97
+and 251, so the smallest margin above the guard's zero is `possessed_turns`' 12 (it was 9, seed
+8, over the 29 cards before Ratcatcher). `lapsed`, `ends_with_turns_waiting`, `ties`,
+`short_hands` and `set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run
+requires them, and the full run also requires a nonzero `start_trashes` when the pool holds
+Ratcatcher. `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
 Outpost, Militia and Throne Room, with Chapel trashing whenever it may, to search the short-hand
-cases (the design document gives three seeds of it).
+cases (the design document gives three seeds of it). `NATURAL_POOL=29` draws every kingdom from
+the 29 cards accepted before Ratcatcher, so that both runs play the games the units before it
+played; a change that does not touch Ratcatcher must leave their count lines as they were.
 
 The Kani proofs, run by hand (CI does not run them: the runner has no Kani):
 
@@ -225,9 +242,9 @@ cd engine && cargo kani
 ```
 
 Kani 0.68.0 is installed on this machine (`.orchestrate/tools/README.md`); do not install it
-anywhere else. Once, after the merge of main 9e42a5d, at a load average of 17.0 to 18.7, it
-printed `Verification Time: 53.519497s` for `take` and `12.392693s` for `end_turn`, and
-`real 75.85`. Each harness must print `VERIFICATION:- SUCCESSFUL`,
+anywhere else. Once, at 27be577 after `cargo clean`, at a load average of 9.6 to 7.3 (other
+runs of this unit were going), it printed `Verification Time: 42.024147s` for `take` and
+`9.014655s` for `end_turn`, and `real 60.75`. Each harness must print `VERIFICATION:- SUCCESSFUL`,
 and the summary `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` A run of one harness:
 `cargo kani --harness take_hands_out_only_what_the_limits_allow`.
 
@@ -316,11 +333,17 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`b16148f42eb7859977e0d67293f24d53e0945b3b`, the last commit that changed the covered code or the
-checks, at which the three checks were read against the code and passed. The commits after it
-on the same branch change only this skill, the design document, and files outside the diff
-command's list (the merge of main); a commit cannot name its own hash, so the sync commit is
-never the head that records it. Move it forward only after you have read every change to the covered code since this
+`27be5774501d26ac9a1ad2af464f7de778855482`, the merge of pull request 26's branch into the
+Reserve unit's branch (pull request 27): the last commit that changed the covered code or the
+checks, at which the three checks were read against the code and passed. Since the previous
+sync commit (`b16148f`), the covered code changed in the start-of-turn window (`Window::resume`
+marks a source by the zone of the trigger it offered), in `fire` and `call` (a Tavern card is
+called from the window) and in `Step::ToTavern`; the oracle gained the trash term of property 4
+and its three scripted cases; the other changes to the listed files are setup's row for
+Ratcatcher, formatting, lint attributes and tests. The exploration and the proofs were unchanged and still describe the
+code: neither reads the Tavern mat. The commits after it on the same branch change only this
+skill, the design documents, and files outside the diff command's list; a commit cannot name its
+own hash, so the sync commit is never the head that records it. Move it forward only after you have read every change to the covered code since this
 commit, confirmed that `Spec`, the properties, `Key` and the proofs still describe the code at the
 new commit, and seen the commands pass there. When covered code changed without these checks, use
 the pstack skill `/maintain-formal-verification-skill`.
