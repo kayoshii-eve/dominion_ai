@@ -392,7 +392,7 @@
 ## Q-0023 手札が空の時に Ratcatcher を呼べるか
 
 - 質問した日: 2026-12-17
-- 状態: 未回答
+- 状態: 回答済み（2026-12-17、ルールブックから答えが出た。ユーザーの回答ではない）
 - 質問: Ratcatcher を呼ぶと、手札の札を1枚廃棄する。ターンの始めに手札が空の時、Ratcatcher を呼べるか。
   - 最小の例: 前のターンの Clean-up で山札と捨て札が尽き、手札が 0 枚でターンが始まった。酒場マットに Ratcatcher がある。
   - 答え A（呼べる）: Ratcatcher は場に出て、何も廃棄しない。そのターンの Clean-up で捨て札に行き、山札の巡りに戻る。
@@ -401,11 +401,14 @@
   - 呼ぶことは任意で、札ごとに決まった時に行う。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.5]
   - Ratcatcher の注は、手札が空の場合を書かない。[確認: 同 p.14]
   - 呼ぶと手札を1枚廃棄する別の Reserve の札（Transmogrify）の注は、廃棄する札がない時の続きを書いている。手札が空でも呼べることを前提にしていると読める。[確認: 同 p.15、読み]
+  - 書いたことを全部はできない札も使え、できることだけを行う。[確認: sources/rulebooks/text/Dominion2nd.txt の p.4]
   - エンジンは A で動く。窓は手札の枚数を見ずに Ratcatcher を出し、廃棄の決定は手がなければ何もしない（`engine/src/turn.rs` の `Window::card_trigger`、テスト `a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`）。
 - 選択肢:
   - A. 呼べ、何も廃棄しない（仮定）。
   - B. 呼べない。
-- 回答:
+- 回答（2026-12-17、出典から）: A。手札が空でも Ratcatcher を呼べ、札は場に出て、何も廃棄しない。そのターンの Clean-up で捨て札に行く。出典: Dominion-Adventures-Rules の p.15（Transmogrify の注が、廃棄する札がない時の呼び出しの続きを書く）と、Dominion2nd の p.4（できることだけを行う）。PR 27 のレビューが出典を読んで A を支えると報告し、統括が出典から閉じた。
+  - エンジンで合っているもの: 窓が手札の枚数を見ないこと、廃棄の決定が手のない時に何もしないこと（テスト `a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`）。照合も空の手札での呼び出しを廃棄に数えない（`Spec::trashes`、テスト `a_ratcatcher_called_with_an_empty_hand_before_a_caravan_draw_trashes_nothing`）。
+  - エンジンで変えるもの: なし。
 
 ## Q-0024 Possession のターンに、どちらの酒場マットの札を呼べるか
 
@@ -417,10 +420,32 @@
   - 答え B（操る人のマット）: P0 のマットの Ratcatcher を呼び、P1 の手札から廃棄する、または P0 の手札から廃棄する。
 - 分かっていること:
   - 操られたターンは操られた人のターンで、操る人がその人の決定を全部行う。操られた人が廃棄する札は脇に置き、Clean-up の後に戻る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の p.5、Possession のページの詳細なルール]
+  - そのターンのカードの「あなた」は操られた人を指す。同じページは、操る人がそのターンに操られた人のマット（Native Village）の札を見ること、Supply の山にある操られた人のプレイヤートークンが働き、操る人のものは働かないことを書く。[確認: Possession のページの詳細なルールの節とトークンの節]
   - Ratcatcher は持ち主のターンの始めに呼ぶ。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.14]
   - 酒場マットの札を Possession のターンに呼ぶことを直接書いた所は、手元のルールブックとページにない。[未確認]
+  - 上の出典は答え A の読みを支える（「あなたのターンの始め」と「あなたの酒場マット」は操られた人を指す）が、Reserve の札を呼ぶことを名指ししない。そのため、出典から閉じずに読みのまま開けておく（2026-12-17、PR 27 のレビューを受けた統括の決定）。
   - エンジンは A で動く。窓はターンのプレイヤーのマットを読み、決定は操る人に行く（`engine/src/turn.rs` の `Window::card_trigger`、`State::actor`。テスト `in_a_possessed_turn_the_possessor_calls_from_the_possessed_player_s_mat`、`the_possessor_s_own_mat_offers_nothing_in_the_possessed_turn`）。Royal Carriage の節（[cards/adventures.md](cards/adventures.md)）も同じ読みである。
 - 選択肢:
   - A. 操られた人のマットの札を、操る人が呼ぶ（仮定）。
   - B. 操る人のマットの札を呼ぶ。
+- 回答:
+
+## Q-0025 酒場マットの札は相手に見えるか
+
+- 質問した日: 2026-12-17
+- 状態: 未回答
+- 質問: 酒場マットに置いた札は、相手にどの札か見えるか。それとも、札があることと枚数だけが見えるか。
+  - 最小の例: P0 の酒場マットに Ratcatcher が1枚ある。P1 には、それが Ratcatcher だと分かるか、札が1枚あることだけが分かるか。
+  - 答え A（札が見える）: 両方のプレイヤーが、マットの札の種類を見る。
+  - 答え B（枚数だけ）: 相手にはマットの札の枚数だけが見え、種類は持ち主だけが見る。
+- 分かっていること:
+  - Reserve の札は、使うと指示の一部としてその札を持ち主の酒場マットに置く。マットの札が表向きか裏向きかは書かれていない。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.5]
+  - ほかの拡張のマットは決まりが分かれる。追放マットの札は表向きで公開である。Island のマットの札は表向きで、誰でも見てよい。Native Village のマットの札は裏向きで、持ち主だけが見てよい。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の p.3、sources/rulebooks/text/Seaside2nd.txt の p.4 と p.5]
+  - 見えるものについてのユーザーの回答（Q-0003、Q-0010）は、マットに触れない。サイトの画面で何が見えるかを聞いた Q-0012 は未回答である。
+  - エンジンは A として扱う。酒場マットは両方の観測に入る（`Zone::Tavern`。[engine-architecture.md](../design/engine-architecture.md) の「見えるもの」の表）。
+  - Ratcatcher では、答えで何も変わらない。Ratcatcher がマットに来るのは使った時に場からだけで、マットを離れるのは呼んだ時に場へだけである。どちらの移動も公開なので、全部を覚えているプレイヤーは、どちらの答えでもマットの札を知っている。[読み]
+  - 答えが効くのは、見せずにマットに来る札が後の単位で入る時である。その時は、答えに合わせて観測を決める。
+- 選択肢:
+  - A. 札が見える（エンジンの今の仮定）。観測は今のまま。
+  - B. 枚数だけが見える。相手の観測の `Zone::Tavern` は枚数だけを持ち、種類は持ち主の観測だけが持つ。見せて置いた札（今の Reserve の札は全部）は、覚えているプレイヤーには A と同じに見える。
 - 回答:
