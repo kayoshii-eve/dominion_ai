@@ -71,6 +71,20 @@ const PROPERTIES: [&str; 8] = [
     "P8 the tie rule counts normal turns only",
 ];
 
+/// For each property, the open questions (`docs/rules/open-questions.md`) whose reading in `Spec`
+/// its statement rests on. Every failure prints them, so that a reading changed on purpose is
+/// told from a fault of the engine.
+const READINGS: [&str; 8] = [
+    "Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)",
+    "Q-0017 and Q-0018 (Spec::allowed)",
+    "Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)",
+    "no open question",
+    "Q-0016 (Spec::in_play_after)",
+    "no open question",
+    "no open question",
+    "no open question",
+];
+
 /// What one turn plays, in this order: the Outpost part, the Possession part, the Caravan part.
 /// `outpost` and `possession`: 0, 1 or 2 cards, or 3 for Throne Room on one. `caravan`: 0, 1,
 /// 2 for Throne Room on one, 3 for Throne Room on Throne Room on two Caravans (the inner Throne
@@ -102,19 +116,25 @@ impl Plays {
         [0, 1, 1, 2][self.caravan as usize]
     }
 
-    /// Throne Rooms that played a Caravan directly.
-    fn caravan_thrones(self) -> u8 {
-        [0, 0, 1, 1][self.caravan as usize]
-    }
-
     fn played(self) -> Played {
+        let mut thrones = Vec::new();
+        if self.outpost == 3 {
+            thrones.push(Throne { first_outpost: true, caravan: false });
+        }
+        if self.possession == 3 {
+            thrones.push(Throne::default());
+        }
+        match self.caravan {
+            2 => thrones.push(Throne { first_outpost: false, caravan: true }),
+            3 => thrones.extend([Throne::default(), Throne { first_outpost: false, caravan: true }]),
+            _ => {}
+        }
         Played {
             outposts: self.outposts().into(),
-            outpost_by_throne: self.outpost == 3,
             possessions: self.possessions().into(),
             caravans: self.caravans().into(),
             caravan_plays: self.caravan_plays().into(),
-            thrones_on_caravans: self.caravan_thrones().into(),
+            thrones,
         }
     }
 
@@ -194,24 +214,32 @@ impl fmt::Display for Action {
 
 /// What one turn played, as the documents' rule reads it. Built from `Plays` by the exploration
 /// and from the decisions of a game by the natural-games oracle (`natural`).
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Default, Debug)]
 struct Played {
     outposts: u16,
-    /// The turn's first Outpost was played by a Throne Room.
-    outpost_by_throne: bool,
     possessions: u16,
     /// Caravan cards played, and the plays of them (each play draws a card at the next turn).
     caravans: u16,
     caravan_plays: u16,
-    /// Throne Rooms that played a Caravan directly.
-    thrones_on_caravans: u16,
+    /// Every Throne Room played, in the order played.
+    thrones: Vec<Throne>,
+}
+
+/// What one Throne Room played directly that can stay in play. A Throne Room it played counts
+/// for neither: that one has its own entry. One Throne Room cannot play the turn's first Outpost
+/// twice over: each of its plays chooses a card from hand, and the first Outpost is in play once
+/// chosen, so a second Outpost it chooses is another card, one that does not stay.
+#[derive(Clone, Copy, Default, Debug)]
+struct Throne {
+    first_outpost: bool,
+    caravan: bool,
 }
 
 /// The documents' turn sequence, the one statement of it that the exploration and the
 /// natural-games oracle both compare the engine with: a changed reading is changed here once.
 /// `now` is the turn in progress, `prev_mine` whether the turn before it was the same player's,
-/// `waiting` the extra turns reserved and neither taken nor lapsed, sorted (the order reserved
-/// does not enter the rule), `last_normal` the player of the last normal turn.
+/// `waiting` the extra turns reserved and neither taken nor lapsed, in the order reserved,
+/// `last_normal` the player of the last normal turn.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Spec {
     now: T,
@@ -220,7 +248,20 @@ struct Spec {
     last_normal: u8,
 }
 
+/// `T`s sorted, to compare a queue with the documents' waiting turns whatever their order: the
+/// order is the rule's to choose (`Spec::next`), not the comparison's.
+fn sorted(q: &[T]) -> Vec<T> {
+    let mut q = q.to_vec();
+    q.sort();
+    q
+}
+
 impl Spec {
+    /// P0's turn 1.
+    fn start() -> Spec {
+        Spec { now: (0, N), prev_mine: false, waiting: Vec::new(), last_normal: 0 }
+    }
+
     /// Turn-structure 1.2: an Outpost turn is not taken as its player's third turn in a row,
     /// a possessed turn not as its player's second extra turn in a row; a row is counted in the
     /// order turns are taken (Q-0017, option A). A possessed turn is its possessed player's turn,
@@ -245,14 +286,14 @@ impl Spec {
         if played.possessions > 0 {
             self.waiting.push((1 - self.now.0, P));
         }
-        self.waiting.sort();
     }
 
-    /// Turn-structure 1.2 and 1.3: every turn that may come next, with the turns left waiting.
-    /// The last turn's player's waiting turns go first, in any order that player chooses, then
-    /// the other player's (the pages' rule; the user's answer to Q-0011, the whole queue in the
-    /// order reserved, would change this one place); a turn the limits refuse leaves; with none
-    /// left, the player after the last normal turn's takes a normal turn.
+    /// Turn-structure 1.2 and 1.3: every turn that may come next, with the turns left waiting in
+    /// the order reserved. The last turn's player's waiting turns go first, in any order that
+    /// player chooses, then the other player's (Q-0011, the pages' rule; the user's answer, the
+    /// whole queue in the order reserved, is `first` = the head of `pool` alone, and changes
+    /// nothing else); a turn the limits refuse leaves; with none left, the player after the last
+    /// normal turn's takes a normal turn.
     fn next(&self) -> BTreeSet<(T, Vec<T>)> {
         let mut out = BTreeSet::new();
         let mut open = vec![self.waiting.clone()];
@@ -304,19 +345,23 @@ impl Spec {
         }
     }
 
+    /// Seaside.md, Caravan: each play draws one card at the start of its owner's next turn, of
+    /// whatever kind, whoever took the turns between. The owner is the player of the turn that
+    /// played it, possessed or not.
+    fn owed(played: &Played) -> u16 {
+        played.caravan_plays
+    }
+
     /// What stays in play after the Clean-up of `player`'s turn that played `played`, when `next`
     /// is the turn after it, as Outpost, Caravan and Throne Room cards. The turn's first Outpost
     /// stays only when its own turn comes next, until that turn's Clean-up (Q-0016, option A,
-    /// with the two cases that question lists); each Caravan stays; a Throne Room stays only when
-    /// it played directly a Duration card that stays (seaside.md), not when it played a Throne
-    /// Room that did.
+    /// with the two cases that question lists); each Caravan stays; each Throne Room stays once
+    /// when it played directly at least one Duration card that stays, whatever else it played,
+    /// and not when it played only a Throne Room that did (seaside.md).
     fn in_play_after(player: u8, next: T, played: &Played) -> [u16; 3] {
         let outpost = played.outposts > 0 && next == (player, O);
-        [
-            u16::from(outpost),
-            played.caravans,
-            u16::from(outpost && played.outpost_by_throne) + played.thrones_on_caravans,
-        ]
+        let thrones = played.thrones.iter().filter(|t| t.caravan || t.first_outpost && outpost).count();
+        [u16::from(outpost), played.caravans, thrones as u16]
     }
 
     /// Turn-structure 11.2 and the tie rule: more points win; on a tie the player with fewer
@@ -477,6 +522,33 @@ impl Run {
         let waiting =
             |e: &&crate::state::PendingEffect| e.player == p && e.when == When::StartOfTurn && e.frame.is_some();
         self.s.pending.entries().iter().filter(waiting).map(|e| e.count).sum()
+    }
+
+    /// `p`'s hand at the first decision of the turn in progress past its start-of-turn window,
+    /// where the Caravan draws owed have been made; reached on a copy, so the turn's own plays
+    /// still start from its first decision. Test setup on the copy, not counted: when the turn
+    /// waits at a start-of-turn choice, `p` gains a Village to hand first, so that with
+    /// `auto_single` the turn stops at its Action decision instead of running on unseen.
+    fn hand_after_start(&self, p: Player) -> u16 {
+        let mut s = self.s;
+        let mut ch = Draws::new();
+        let number = s.turn.number;
+        let starts = |s: &State| s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Start));
+        if !starts(&s) {
+            return s.size(Loc::Hand(p));
+        }
+        let village = s.slot_of(id::VILLAGE).expect("in the kingdom");
+        assert_eq!(
+            s.zones.apply(&s.kinds, p, p, Move::Gain(village, GainTo::Hand), &mut ch).moved,
+            1,
+            "harness: a Village"
+        );
+        while starts(&s) {
+            let c = s.legal().as_slice()[0];
+            s.step(c, &mut ch).unwrap_or_else(|e| panic!("harness: {c:?} refused at the start of a turn: {e:?}"));
+        }
+        assert_eq!(s.turn.number, number, "harness: the start-of-turn choices ended the turn");
+        s.size(Loc::Hand(p)) - 1
     }
 
     /// Answers the decision with `c`: P4 checks who answers it, P6 what the step leaves.
@@ -664,6 +736,9 @@ struct Node {
     spec: Spec,
     /// The turn before the one in progress, for `Config::reviewer`.
     before: Option<T>,
+    /// The Caravan draws each player other than the turn's is owed at its next turn, from the
+    /// plays the transitions made (`Spec::owed`).
+    owed: [u16; 2],
     path: Vec<String>,
 }
 
@@ -754,7 +829,7 @@ impl Tally {
         for (i, p) in PROPERTIES.iter().enumerate() {
             println!("{name}: {p}: checked={} violations={}", self.checked[i], self.violations[i]);
             if let Some(e) = &self.examples[i] {
-                println!("  counterexample: {e}");
+                println!("  counterexample ({}): {e}", READINGS[i]);
             }
         }
         for (what, (n, e)) in &self.mismatches {
@@ -847,8 +922,7 @@ fn first_node(auto_single: bool) -> (Node, Vec<(Slot, u8)>) {
     r.s.stack.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player: Player::P0 })));
     r.s.run(&mut r.ch);
     assert_eq!(r.asks(), Some(Asker::Turn(Phase::Action)), "harness: P0's Action decision of turn 1");
-    let spec = Spec { now: (0, N), prev_mine: false, waiting: Vec::new(), last_normal: 0 };
-    (Node { s: r.s, spec, before: None, path: Vec::new() }, supply)
+    (Node { s: r.s, spec: Spec::start(), before: None, owed: [0, 0], path: Vec::new() }, supply)
 }
 
 /// One action from `node`: the turn, the checks at the turn boundaries it crosses, and the next
@@ -874,6 +948,7 @@ fn transition(
     let number = r.s.turn.number;
     let x = Player(node.spec.now.0);
     r.prep(a.plays, a.village, supply);
+    let held = [Player::P0, Player::P1].map(|p| r.s.size(Loc::Hand(p)));
     if a.end {
         r.empty_provinces();
     }
@@ -923,8 +998,8 @@ fn transition(
         return (Outcome::End { winner, failed: r.v.failed_bits() }, None);
     }
     let w = turn_of(&r.s);
-    let mut queue: Vec<T> = r.s.extra.queue.as_slice().iter().map(|e| (e.player.0, code(e.kind))).collect();
-    queue.sort();
+    let queue: Vec<T> =
+        sorted(&r.s.extra.queue.as_slice().iter().map(|e| (e.player.0, code(e.kind))).collect::<Vec<_>>());
     let nothing = r.started == 2;
     t.turns_with_no_decision += u64::from(nothing);
     let between = nothing.then(|| {
@@ -959,7 +1034,7 @@ fn transition(
         }
     }
     let dropped = r.s.extra.dropped;
-    let matched = paths.iter().find(|(_, s)| s.now == w && s.waiting == queue).cloned();
+    let matched = paths.iter().find(|(_, s)| s.now == w && sorted(&s.waiting) == queue).cloned();
     let mut named: Vec<String> = paths
         .iter()
         .map(|(v, s)| format!("{}{}", v.map_or(String::new(), |v| words(v) + " then "), words(s.now)))
@@ -974,7 +1049,7 @@ fn transition(
         format!("the engine took {} where the documents name {}", words(w), named.join(" or "))
     });
     r.v.check(1, dropped == 0 && (matched.is_some() || !paths.iter().any(|(_, s)| s.now == w)), || {
-        let want: Vec<&Vec<T>> = paths.iter().filter(|(_, s)| s.now == w).map(|(_, s)| &s.waiting).collect();
+        let want: Vec<Vec<T>> = paths.iter().filter(|(_, s)| s.now == w).map(|(_, s)| sorted(&s.waiting)).collect();
         format!("{dropped} extra turns dropped; waiting {queue:?} where the documents leave {want:?}")
     });
     let v_turn = matched.as_ref().and_then(|m| m.0);
@@ -982,32 +1057,29 @@ fn transition(
     if let Some(v) = v_turn {
         seq.push((v, Plays::NOTHING));
     }
-    let mut row: Vec<(bool, T)> = vec![(node.spec.prev_mine, node.spec.now)];
+    let mut at = node.spec.clone();
     for tt in seq.iter().skip(1).map(|s| s.0).chain([w]) {
-        let prev = row[row.len() - 1].1;
-        row.push((prev.0 == tt.0, tt));
-    }
-    for pair in row.windows(2) {
-        let ((prev_mine, prev), (_, next)) = (pair[0], pair[1]);
-        let third = next.1 == O && prev.0 == next.0 && prev_mine;
-        let second_extra = next.1 == P && prev.0 == next.0 && prev.1 != N;
-        r.v.check(2, !third && !second_extra, || {
+        let (prev, prev_mine) = (at.now, at.prev_mine);
+        r.v.check(2, at.allowed(tt), || {
             let row = if prev_mine { ", which itself followed a turn of the same player" } else { "" };
-            format!("{} followed {}{row}", words(next), words(prev))
+            format!("{} followed {}{row}", words(tt), words(prev))
         });
+        at = at.then(tt, Vec::new());
     }
+    let last_of = |p: u8| seq.iter().rposition(|(tt, _)| tt.0 == p).map(|i| (seq[i].0, seq[i].1.played()));
     // With a turn in between that the documents' rule does not name, the boundaries are not known.
     let boundaries = if nothing && v_turn.is_none() { [].as_slice() } else { [Player::P0, Player::P1].as_slice() };
     for &p in boundaries {
         let Some(i) = seq.iter().rposition(|(tt, _)| tt.0 == p.0) else { continue };
         let (tt, pl) = seq[i];
         let following = seq.get(i + 1).map_or(w, |f| f.0);
-        let draws = if w.0 == p.0 { pl.caravan_plays() as i32 - r.start_draws_waiting(p) as i32 } else { 0 };
-        let base = Spec::hand(&pl.played()) as i32;
-        let hand = r.s.size(Loc::Hand(p)) as i32;
-        r.v.check(4, hand == base + draws, || {
-            format!("after {} P{}'s hand is {hand} cards, where {base} were drawn and {draws} more at the start of its turn", words(tt), p.0)
-        });
+        let base = Spec::hand(&pl.played()) as u16;
+        let hand = r.s.size(Loc::Hand(p));
+        if following.0 != p.0 {
+            r.v.check(4, hand == base, || {
+                format!("after {} P{}'s hand is {hand} cards, where {base} were drawn", words(tt), p.0)
+            });
+        }
         let [o, c, tr] = Spec::in_play_after(p.0, following, &pl.played());
         let want = [o, c, tr, 0, 0];
         let cards = [id::OUTPOST, id::CARAVAN, id::THRONE_ROOM, id::POSSESSION, id::VILLAGE];
@@ -1020,9 +1092,31 @@ fn transition(
             )
         });
     }
+    if !boundaries.is_empty() {
+        let q = Player(w.0);
+        let (before, owed, from) = match last_of(q.0) {
+            Some((tt, pl)) => {
+                (Spec::hand(&pl) as u16, Spec::owed(&pl), format!("drawn in the Clean-up of {}", words(tt)))
+            }
+            None => (held[q.index()], node.owed[q.index()], "as the harness left it".to_string()),
+        };
+        let hand = r.hand_after_start(q);
+        r.v.check(4, hand == before + owed, || {
+            format!(
+                "at the first decision of {} past its start, P{}'s hand is {hand} cards, where it held {before} ({from}) and was owed {owed} Caravan draws",
+                words(w),
+                q.0
+            )
+        });
+    }
     if seq.len() == 2 && seq[1].0 .0 == seq[0].0 .0 {
         t.boundaries_unobserved += 1;
     }
+    let owed = [0, 1].map(|p| match last_of(p) {
+        _ if p == w.0 => 0,
+        Some((_, pl)) => Spec::owed(&pl),
+        None => node.owed[p as usize],
+    });
     let mut desc = format!("{} {}", words(node.spec.now), a);
     if let Some(v) = v_turn {
         desc.push_str(&format!("; {} plays nothing, every choice forced", words(v)));
@@ -1032,7 +1126,7 @@ fn transition(
     let next = matched.as_ref().filter(|_| failed == 0).map(|(_, spec)| {
         let mut path = node.path.clone();
         path.push(desc);
-        Node { s: r.s, spec: spec.clone(), before: Some(v_turn.unwrap_or(node.spec.now)), path }
+        Node { s: r.s, spec: spec.clone(), before: Some(v_turn.unwrap_or(node.spec.now)), owed, path }
     });
     (Outcome::Next { turn: w, key: key(&r.s, drop), spec: matched.map(|m| m.1), failed }, next)
 }
