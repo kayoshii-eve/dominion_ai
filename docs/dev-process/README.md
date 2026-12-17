@@ -46,7 +46,7 @@ CI の入口は `ci/run.sh` だけである。pull request と main への push 
 
 | ジョブ | 検査 |
 | --- | --- |
-| `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる。`33-engine-format.sh`: `engine/` と `python/` の全部の Rust ファイルの書式（`cargo fmt` が届かないカードのファイルも含む） |
+| `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる。`33-engine-format.sh`: `engine/` と `python/` の、git が追跡する Rust ファイルと、追跡していないが無視されていない Rust ファイルの書式（`cargo fmt` が届かないカードのファイルも含む。ビルドの出力は `.gitignore` が無視するので読まない） |
 | `ci (engine-runs)` | `31-engine-mutations.sh`: コンパイラが拒むべき書き間違い。`32-engine-games.sh`: release ビルドの self-check、観測の検査、呼び出し側の例 |
 | `ci (python)` | `40-python.sh`: Python パッケージ |
 | `ci (rest)` | `00-repo-hygiene.sh`、`10-cards.sh`、`20-prototype-rust.sh`、`21-prototype-python.sh` |
@@ -55,6 +55,7 @@ CI の入口は `ci/run.sh` だけである。pull request と main への push 
 - エンジンのテストは `[profile.test]` の `opt-level = 1` でビルドする。debug assertions と overflow checks は `dev` と同じく有効である。
 - 書き間違いの検査（`engine/check_mutations.sh`）は、コアの数だけ並べて走らせる。`MUTATION_JOBS` で数を変えられる。
 - 目安: 1回の実行（最初のジョブの始まりから最後のジョブの終わりまで）を5分以内に保つ。合否の条件ではなく、待ち時間の目安である。ランナーの速さは実行ごとに大きく変わる（同じテストが2倍近く遅い実行があった）。
+- CI は現在の stable コンパイラでビルドする（固定していない）。警告を拒む check（`RUSTFLAGS="-D warnings" cargo check --locked --all-targets`）は、新しいコンパイラが使われていないコードをもっと見つけると、コードを変えなくても落ち始めることがある。README が示す最小の版 1.85 では、普通の `cargo check` は通るが、警告を拒む check は通らない（PR 24 のレビューが測った: `is_set`（`card.rs`）と `FRAME_MAX`（`frame.rs`）の2つが使われていないと判定される。1.85 は `const` の検査の中だけで使われた項目を使われていないと数える）。この単位ではコンパイラを固定しない。
 - 手元では、全部を `bash ci/run.sh` で、1つの組を `bash ci/run.sh --part engine` で、1つの検査を `bash ci/checks/30-engine.sh` で走らせる。
 
 検査を足す時は、`ci/checks/NN-名前.sh` を新しく置いて実行権限を付ける。組を名乗らなければ `rest` に入るので、`ci/run.sh` やワークフローは変えなくてよい。長い検査を別のジョブにする時は、新しい組を名乗らせ、ワークフローの `matrix.part` に同じ名前を足す。名前の付け方と前提は [ci/README.md](../../ci/README.md) に書いてある。
