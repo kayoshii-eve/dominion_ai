@@ -7,3 +7,4 @@
 - A check exits non-zero on failure and prints why. It may assume `uv`, `python3`, `cargo`, and `rustc` on PATH, and it runs from the repository root.
 - Add a check by adding a new file. Do not edit `ci/run.sh` or `.github/workflows/ci.yml` for it.
 - Run all checks with `bash ci/run.sh`, or one with `bash ci/checks/<name>.sh`.
+- With `--part NAME`, `ci/run.sh` runs only the checks that name that part in a `# ci-part: NAME` line (the workflow runs one job per part); the CI section of [docs/dev-process/README.md](../docs/dev-process/README.md) says how the parts work and what must pass before a merge.

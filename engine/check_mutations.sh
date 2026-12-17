@@ -5,7 +5,8 @@
 # repository's data/, which build.rs reads. The copies are checked by as many workers as the
 # machine has cores (MUTATION_JOBS overrides), each with its own target directory; the results
 # print in the order below. Exit status: the number of mutations that compiled, plus one if the
-# unit tests failed. With --no-unit-tests, a caller that has run the unit tests itself
+# unit tests failed. Two mutations with one name stop the script with status 64 before anything
+# runs. With --no-unit-tests, a caller that has run the unit tests itself
 # (ci/checks/30-engine.sh) skips the second run.
 set -euo pipefail
 unit_tests=yes
@@ -27,6 +28,10 @@ patterns=()
 expect() {
   local name=$1 pattern=$2 edit=$3
   local dir="$work/$name"
+  if [[ -e "$dir" ]]; then
+    echo "check_mutations: two mutations are named $name" >&2
+    exit 64
+  fi
   names+=("$name")
   patterns+=("$pattern")
   mkdir -p "$dir/engine"

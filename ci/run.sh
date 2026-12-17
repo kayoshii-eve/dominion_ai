@@ -26,6 +26,17 @@ if [ "$#" -gt 0 ]; then
   exit 2
 fi
 
+case "$parts" in
+  *[!0-9]*)
+    echo "--- FAILED: --parts must be a positive integer, got: $parts"
+    exit 2
+    ;;
+esac
+if [ -n "$parts" ] && [ "$parts" -lt 1 ]; then
+  echo "--- FAILED: --parts must be a positive integer, got: $parts"
+  exit 2
+fi
+
 part_of() {
   local name
   name="$(sed -n 's/^# ci-part: *\([a-z0-9-]*\) *$/\1/p' "$1" | head -1)"

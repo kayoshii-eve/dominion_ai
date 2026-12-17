@@ -12,7 +12,7 @@
 
 1. 作業者は、ブランチを main から切り、そこにコミットして push する。
 2. main に対する pull request を1本出す。ready の状態で出し、draft にはしない。タイトルは Conventional Commits の形にする。本文は [.github/pull_request_template.md](../../.github/pull_request_template.md) の見出し順に書く。
-3. GitHub Actions の `ci` が通る。落ちたら、同じブランチに新しいコミットを足して直す。push 済みのコミットは force-push も rebase もしない。
+3. GitHub Actions の4つの検査 `ci (engine)`、`ci (engine-runs)`、`ci (python)`、`ci (rest)` がすべて pass する。`gh pr checks <番号>` で4つを読む。1つでも欠けているか、取り消された（cancelled）なら、失敗として扱う。落ちたら、同じブランチに新しいコミットを足して直す。push 済みのコミットは force-push も rebase もしない。
 4. 変更を書いていない別のレビュー役のエージェントが、判定を pull request のコメントに書く。
 5. CI が通り、レビュー役が承認したら、統括が、承認された head のコミットそのものを fast-forward の push で main に入れる。統括は main のチェックアウトで `git push origin <head の SHA>:refs/heads/main` を実行する。main が head の祖先でない時は、先にブランチへ main をマージし、CI とレビュー役の承認をやり直す。入るのは、いつもレビュー役が承認した SHA である。作業者は自分の pull request をマージしない。
    - push の前に、統括は入れる範囲のコミットの作者とコミッターのアドレスを読み、noreply のアドレス（`<id>+<account>@users.noreply.github.com` の形）以外が1つでもあれば止める。同じ範囲に `sources/` 配下のパスと PDF がないことも確かめる。
@@ -46,7 +46,7 @@ CI の入口は `ci/run.sh` だけである。pull request と main への push 
 
 | ジョブ | 検査 |
 | --- | --- |
-| `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる |
+| `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる。`33-engine-format.sh`: `engine/` と `python/` の全部の Rust ファイルの書式（`cargo fmt` が届かないカードのファイルも含む） |
 | `ci (engine-runs)` | `31-engine-mutations.sh`: コンパイラが拒むべき書き間違い。`32-engine-games.sh`: release ビルドの self-check、観測の検査、呼び出し側の例 |
 | `ci (python)` | `40-python.sh`: Python パッケージ |
 | `ci (rest)` | `00-repo-hygiene.sh`、`10-cards.sh`、`20-prototype-rust.sh`、`21-prototype-python.sh` |
