@@ -12,6 +12,7 @@ Way of the Mouse と、Way の一般の規則のうちこの群に効くもの�
 - 何回か使われる札は、使用ごとに Way を使うかを選ぶ。Duration は、少なくとも1回は自分の指示で使われた時だけ場に残る（ME p.3）。
 - 「最初に」働く能力（Moat や Kiln）の後で Way を選ぶ（ME p.3）。
 - Adventures のトークンは、Way を使った使用にも働く（ME p.3）。
+- Band of Misfits や Overlord が Supply の札を置いたまま使う使用、Inheritance の Estate が脇の札を置いたまま使う使用にも、Way を使える。ME p.3 は Action の札の使用ごとに Way を選べるとし、使う時期や回数が普通でない使用も含め、例外を置かない。置いたまま使う札の使用も Action の札の使用である（DA p.5 の Band of Misfits の項、AD p.7 の「使う」の項。札を場に動かせなくても指示に従う）。BM利用 が Band of Misfits の使った札に Way of the Horse を使う例を挙げるのは、この規則の例である。
 - Way of the Chameleon 以外の Way は、札の指示を置き換えるもので、札の指示に従ったことにはならない（R23詳細）。
 
 ## Way of the Mouse
@@ -20,9 +21,9 @@ Way of the Mouse と、Way の一般の規則のうちこの群に効くもの�
 - Way として使うと、脇の札を、脇に置いたまま使う（ME p.14、E25表）。
 - 脇の札は場にないので、自分を動かす指示は失敗する（ME p.14 の Embargo の例）。区切り線の下の文（準備を除く）は何もしない（ME p.14）。
 - Way に使った札（手札から使った札）は場に出ている。その使用は、その札の使用として数える。脇の札の使用も1回の使用である（ME p.3 と ME p.14 からの読み。直接書いた出典はない）。
+- Possession のターン: Way を使うかは、操られた人の使用ごとに操る人が選ぶ。脇の札は対局に1枚で、誰のものでもない（PO詳細 と ME p.3、ME p.14 からの読み。直接書いた出典はない）。
 - 脇の札が Command であることはない。ME p.14 の条件（2 か 3 コイン）に当てはまる Command の王国の札は、手元のページの Command の一覧にない（`band_of_misfits.txt` の 174 行目と `overlord.txt` の 91 行目の一覧）。
 
 ## 決まらないこと
 
-- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way of the Mouse を使えるか。使えるなら、プレイヤーは同じ脇の札を何回でも続けて使え、使用の入れ子が止まらない。手元の出典に書いた所はない。問い Q-0019。モデルは当面、その使用には Way を出さないとする（`PlayInPlace.tla` の `WayLegal`）。
-- Band of Misfits や Overlord が Supply から使った札、Estate が使った脇の札の使用に Way を使えるか。BM利用 は、Band of Misfits が使った札に Way of the Horse を使う使い方を挙げ、Band of Misfits 自身に使わないよう注意している（使い方の節で、規則の節ではない）。モデルは当面、使えるとする（同じ `WayLegal`）。問い Q-0019 に含めた。
+- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way（Way of the Mouse を含む）を使えるか。ME p.3 の一般の規則を字のとおりに取ると使える（その使用も Action の札の使用で、例外がない）。モデルとエンジンは当面、使えないとする。使用がいつも終わるように置いた、規則からの外れである（`PlayInPlace.tla` の `WayLegal`）。問い Q-0019 が、使えるとした時にプレイヤーが得るものを書く。

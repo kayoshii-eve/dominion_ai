@@ -44,3 +44,4 @@ Inheritance と Royal Carriage の今の規則を、私たちの言葉で短く�
 - 使い直しの扱いは Throne Room の規則による（RC詳細）。そのため、Band of Misfits や Overlord を使い直すと、使うたびに選び直す（RC詳細と BM詳細 からの読み）。Way のある対局では、使い直すたびに Way を使うかを選ぶ（Dominion-Menagerie-Rules p.3 からの読み）。
 - Duration を使い直した Royal Carriage は、その Duration が場を離れるまで残る。Duration が場を離れたターン（多くは次のターン）の Clean-up で捨てる（RC詳細、AD p.15）。Duration の後のターンの効果の時には呼べない（RC詳細）。使い直しに Way を使って Duration が場を離れた時は、そのターンの Clean-up で捨てる（RC詳細）。
 - Duration でない札を使い直した Royal Carriage は、その札が残る理由を持たないので、呼んだターンの Clean-up で捨てる（RCコメント の 2026-05 の答えと、それに合わせて直した RC詳細。E19持続）。
+- Possession のターン: 呼ぶのは操られた人の酒場マットの Royal Carriage で、呼ぶかは操る人が決める（PO詳細 と RC詳細 からの読み。直接書いた出典はない）。

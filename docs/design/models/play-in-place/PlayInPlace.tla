@@ -34,7 +34,8 @@ CONSTANTS
 
 Variants == {"correct", "noCommandRestriction", "wayOnMouseCard", "inPlaceMoves",
              "thisIsHost", "hostNotKept", "chargePile", "engineFilters", "rcOnHost",
-             "estateOldRule", "overlordBecomes"}
+             "estateOldRule", "overlordBecomes", "hostStays", "keepsTransitive", "durWayStays",
+             "countOnce", "estateAnyTurn", "skipAfterEmpty"}
 
 Kinds == {"BoM", "Ovl", "Est", "TR", "RC", "Vil", "Exp", "Dur", "Arm", "Cns", "Pot"}
 
@@ -49,7 +50,7 @@ Types(k) ==
       [] k = "Dur"            -> {"Action", "Duration"}
       [] OTHER                -> {"Action"}
 
-TypesNow(k) == IF k = "Est" /\ Inheritor THEN {"Action", "Victory", "Command"} ELSE Types(k)
+TypesNow(k) == IF k = "Est" /\ (Inheritor \/ Variant = "estateAnyTurn") THEN {"Action", "Victory", "Command"} ELSE Types(k)
 
 Coins(n) == [c |-> n, p |-> 0, d |-> 0]
 
@@ -106,7 +107,8 @@ variables
     acts = [c \in Copies |-> Actions0],
     plays = [c \in Copies |-> <<>>],
     evs = [c \in Copies |-> <<>>],
-    direct = [c \in Copies |-> {}],
+    log = [c \in Copies |-> <<>>],
+    open = [c \in Copies |-> <<>>],
     offer = [c \in Copies |-> NoOffer],
     tape = <<>>,
     cur = [c \in Copies |-> 0],
@@ -200,13 +202,40 @@ define {
 
     Recorded(c, d) == Twin /\ rec[c] /\ ~(root[c] /\ d = "way")
 
+    \* The history of plays, a ghost the procedure never reads: one entry per
+    \* play (k, card = where the played card is, by = the entry of the play or
+    \* Royal Carriage call that played it, 0 for the Action phase, own = its own
+    \* instructions ran, not a Way's) and one per Royal Carriage call.
+    \* open is the stack of entries still resolving.
+    Top(s) == IF s = <<>> THEN 0 ELSE s[Len(s)]
+    Front(s) == SubSeq(s, 1, Len(s) - 1)
+    Resolved(c) == LET o == Front(open[c]) IN IF o # <<>> /\ log[c][Top(o)].call THEN Front(o) ELSE o
+    Ents(c) == 1..Len(log[c])
+
     \* Clean-up: what stays in play.
     Recs(c) == 1..Len(recs[c])
     Durs(c) == {r \in Recs(c) : Alive(c, r) /\ recs[c][r].stay}
     \* As the procedure records it: a staying Duration and the cards in its keeps.
-    MechStay(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : q \in recs[c][r].keeps}
-    \* As the sources say it: a staying Duration and each card that directly played it.
-    SourceStay(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : <<q, r>> \in direct[c]}
+    Kept1(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : q \in recs[c][r].keeps}
+    MechStay(c) ==
+        IF Variant = "keepsTransitive"
+        THEN Kept1(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Kept1(c) : q \in recs[c][r].keeps}
+        ELSE Kept1(c)
+    \* As the sources say it, from the history alone: a Duration card in play at
+    \* least one of whose plays ran its own instructions; and the card in play
+    \* that directly played such a Duration, which for a card played in place
+    \* is the card in play that played it there.
+    SrcDur(c) == {r \in Recs(c) : Alive(c, r) /\ "Duration" \in Types(recs[c][r].k)
+                                /\ \E i \in Ents(c) : log[c][i].card = InPlay(r) /\ log[c][i].own}
+    Holder(c, i) ==
+        IF log[c][i].card.z = "inplay" THEN log[c][i].card.r
+        ELSE IF log[c][i].by > 0 /\ log[c][log[c][i].by].card.z = "inplay"
+             THEN log[c][log[c][i].by].card.r ELSE 0
+    SourceStay(c) ==
+        SrcDur(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E j \in Ents(c) :
+                          /\ log[c][j].by > 0 /\ log[c][j].card.z = "inplay"
+                          /\ log[c][j].card.r \in SrcDur(c)
+                          /\ Holder(c, log[c][j].by) = q}
 
     \* Twin runs: what a game looks like once the host's play has resolved,
     \* with the host card (record 1) named HOST and the zone of the in-place
@@ -241,7 +270,7 @@ procedure Play(k, this, of, host, become)
 variables x = "none", r2 = 0, n = 0;
 {
 PCount:
-    if (~become) { plays[self] := Append(plays[self], k) };
+    if (~become /\ (Variant # "countOnce" \/ this.z = "inplay")) { plays[self] := Append(plays[self], k) };
 PWay:
     if (become) { x := "own" }
     else {
@@ -252,6 +281,11 @@ PWay:
         }
     };
 PWayGo:
+    if (~become) {
+        log[self] := Append(log[self], [k |-> k, card |-> of, by |-> Top(open[self]), own |-> x # "way", call |-> FALSE]);
+        open[self] := Append(open[self], Len(log[self]));
+    };
+    if (Variant = "durWayStays" /\ x = "way" /\ k = "Dur" /\ this.z = "inplay") { recs[self][this.r].stay := TRUE };
     root[self] := (x = "way" /\ Twin /\ ~rec[self]);
     rec[self] := rec[self] \/ (x = "way" /\ Twin);
     if (x = "way") {
@@ -312,11 +346,12 @@ PTRIn:
         hand[self][x] := hand[self][x] - 1;
         recs[self] := Append(recs[self], [NewRec(x) EXCEPT !.keeps = TRKeeps(this, host)]);
         r2 := Len(recs[self]);
-        direct[self] := direct[self] \cup {<<host, r2>>};
         n := 2;
     };
 PTRPlay:
-    if (n > 0) { n := n - 1 } else { goto PRC };
+    if (n > 0 /\ ~(Variant = "skipAfterEmpty" /\ n = 1 /\ x \in {"BoM", "Ovl"} /\ \E p \in Piles : sup[self][p] = 0)) {
+        n := n - 1
+    } else { goto PRC };
 PTRCall:
     call Play(x, InPlay(r2), InPlay(r2), r2, FALSE);
     goto PTRPlay;
@@ -334,6 +369,7 @@ PArm:
 PSimple:
     if (k = "Vil") {
         acts[self] := acts[self] + 2;
+        if (Variant = "hostStays" /\ this.z # "inplay") { recs[self][host].stay := TRUE };
     } else if (k = "Dur") {
         coins[self] := coins[self] + 1;
         if (this.z = "inplay") {
@@ -367,6 +403,7 @@ PSimple:
         }
     };
 PRC:
+    if (~become) { open[self] := Resolved(self) };
     if (Twin /\ rec[self] /\ this = InPlay(1)) {
         snap[self] := Proj(self);
         div[self] := div[self] \/ (self # 1 /\ cur[self] # Len(tape));
@@ -387,7 +424,8 @@ PRCGo:
 PRCCall:
     tav[self] := tav[self] - 1;
     recs[self] := Append([recs[self] EXCEPT ![r2].keeps = @ \cup {Len(recs[self]) + 1}], NewRec("RC"));
-    direct[self] := direct[self] \cup {<<Len(recs[self]), r2>>};
+    log[self] := Append(log[self], [k |-> "RC", card |-> InPlay(Len(recs[self])), by |-> 0, own |-> FALSE, call |-> TRUE]);
+    open[self] := Append(open[self], Len(log[self]));
     call Play(recs[self][r2].k, InPlay(r2), InPlay(r2), r2, FALSE);
     return;
 }
@@ -427,8 +465,8 @@ Fin:
 \* BEGIN TRANSLATION
 CONSTANT defaultInitValue
 VARIABLES pc, tx, inh, mc, hand, sup, gains, trash, deck, tav, aside, recs, 
-          coins, acts, plays, evs, direct, offer, tape, cur, rec, root, div, 
-          snap, stack
+          coins, acts, plays, evs, log, open, offer, tape, cur, rec, root, 
+          div, snap, stack
 
 (* define statement *)
 Alive(c, r) == recs[c][r].alive
@@ -516,12 +554,39 @@ Choose(c, d, k, S) ==
 Recorded(c, d) == Twin /\ rec[c] /\ ~(root[c] /\ d = "way")
 
 
+
+
+
+
+Top(s) == IF s = <<>> THEN 0 ELSE s[Len(s)]
+Front(s) == SubSeq(s, 1, Len(s) - 1)
+Resolved(c) == LET o == Front(open[c]) IN IF o # <<>> /\ log[c][Top(o)].call THEN Front(o) ELSE o
+Ents(c) == 1..Len(log[c])
+
+
 Recs(c) == 1..Len(recs[c])
 Durs(c) == {r \in Recs(c) : Alive(c, r) /\ recs[c][r].stay}
 
-MechStay(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : q \in recs[c][r].keeps}
+Kept1(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : q \in recs[c][r].keeps}
+MechStay(c) ==
+    IF Variant = "keepsTransitive"
+    THEN Kept1(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Kept1(c) : q \in recs[c][r].keeps}
+    ELSE Kept1(c)
 
-SourceStay(c) == Durs(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E r \in Durs(c) : <<q, r>> \in direct[c]}
+
+
+
+SrcDur(c) == {r \in Recs(c) : Alive(c, r) /\ "Duration" \in Types(recs[c][r].k)
+                            /\ \E i \in Ents(c) : log[c][i].card = InPlay(r) /\ log[c][i].own}
+Holder(c, i) ==
+    IF log[c][i].card.z = "inplay" THEN log[c][i].card.r
+    ELSE IF log[c][i].by > 0 /\ log[c][log[c][i].by].card.z = "inplay"
+         THEN log[c][log[c][i].by].card.r ELSE 0
+SourceStay(c) ==
+    SrcDur(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E j \in Ents(c) :
+                      /\ log[c][j].by > 0 /\ log[c][j].card.z = "inplay"
+                      /\ log[c][j].card.r \in SrcDur(c)
+                      /\ Holder(c, log[c][j].by) = q}
 
 
 
@@ -542,8 +607,8 @@ Proj(c) ==
 VARIABLES k, this, of, host, become, x, r2, n, y
 
 vars == << pc, tx, inh, mc, hand, sup, gains, trash, deck, tav, aside, recs, 
-           coins, acts, plays, evs, direct, offer, tape, cur, rec, root, div, 
-           snap, stack, k, this, of, host, become, x, r2, n, y >>
+           coins, acts, plays, evs, log, open, offer, tape, cur, rec, root, 
+           div, snap, stack, k, this, of, host, become, x, r2, n, y >>
 
 ProcSet == (Copies)
 
@@ -563,7 +628,8 @@ Init == (* Global variables *)
         /\ acts = [c \in Copies |-> Actions0]
         /\ plays = [c \in Copies |-> <<>>]
         /\ evs = [c \in Copies |-> <<>>]
-        /\ direct = [c \in Copies |-> {}]
+        /\ log = [c \in Copies |-> <<>>]
+        /\ open = [c \in Copies |-> <<>>]
         /\ offer = [c \in Copies |-> NoOffer]
         /\ tape = <<>>
         /\ cur = [c \in Copies |-> 0]
@@ -586,13 +652,13 @@ Init == (* Global variables *)
         /\ pc = [self \in ProcSet |-> "Start"]
 
 PCount(self) == /\ pc[self] = "PCount"
-                /\ IF ~become[self]
+                /\ IF ~become[self] /\ (Variant # "countOnce" \/ this[self].z = "inplay")
                       THEN /\ plays' = [plays EXCEPT ![self] = Append(plays[self], k[self])]
                       ELSE /\ TRUE
                            /\ plays' = plays
                 /\ pc' = [pc EXCEPT ![self] = "PWay"]
                 /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
-                                tav, aside, recs, coins, acts, evs, direct, 
+                                tav, aside, recs, coins, acts, evs, log, open, 
                                 offer, tape, cur, rec, root, div, snap, stack, 
                                 k, this, of, host, become, x, r2, n, y >>
 
@@ -615,11 +681,20 @@ PWay(self) == /\ pc[self] = "PWay"
                                 /\ div' = [div EXCEPT ![self] = div[self] \/ w = "DIVERGE"]
               /\ pc' = [pc EXCEPT ![self] = "PWayGo"]
               /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                              aside, recs, coins, acts, plays, evs, direct, 
+                              aside, recs, coins, acts, plays, evs, log, open, 
                               rec, root, snap, stack, k, this, of, host, 
                               become, r2, n, y >>
 
 PWayGo(self) == /\ pc[self] = "PWayGo"
+                /\ IF ~become[self]
+                      THEN /\ log' = [log EXCEPT ![self] = Append(log[self], [k |-> k[self], card |-> of[self], by |-> Top(open[self]), own |-> x[self] # "way", call |-> FALSE])]
+                           /\ open' = [open EXCEPT ![self] = Append(open[self], Len(log'[self]))]
+                      ELSE /\ TRUE
+                           /\ UNCHANGED << log, open >>
+                /\ IF Variant = "durWayStays" /\ x[self] = "way" /\ k[self] = "Dur" /\ this[self].z = "inplay"
+                      THEN /\ recs' = [recs EXCEPT ![self][this[self].r].stay = TRUE]
+                      ELSE /\ TRUE
+                           /\ recs' = recs
                 /\ root' = [root EXCEPT ![self] = (x[self] = "way" /\ Twin /\ ~rec[self])]
                 /\ rec' = [rec EXCEPT ![self] = rec[self] \/ (x[self] = "way" /\ Twin)]
                 /\ IF x[self] = "way"
@@ -655,8 +730,8 @@ PWayGo(self) == /\ pc[self] = "PWayGo"
                            /\ UNCHANGED << stack, k, this, of, host, become, x, 
                                            r2, n >>
                 /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
-                                tav, aside, recs, coins, acts, plays, evs, 
-                                direct, offer, tape, cur, div, snap, y >>
+                                tav, aside, coins, acts, plays, evs, offer, 
+                                tape, cur, div, snap, y >>
 
 PCmd(self) == /\ pc[self] = "PCmd"
               /\ LET S == OrNone(CmdOffered(self, k[self])) IN
@@ -678,7 +753,7 @@ PCmd(self) == /\ pc[self] = "PCmd"
                                 /\ sup' = sup
               /\ pc' = [pc EXCEPT ![self] = "PCmdGo"]
               /\ UNCHANGED << tx, inh, mc, hand, gains, trash, deck, tav, 
-                              aside, recs, coins, acts, plays, evs, direct, 
+                              aside, recs, coins, acts, plays, evs, log, open, 
                               rec, root, snap, stack, k, this, of, host, 
                               become, r2, n, y >>
 
@@ -733,8 +808,8 @@ PCmdGo(self) == /\ pc[self] = "PCmdGo"
                                       /\ n' = [n EXCEPT ![self] = 0]
                                       /\ pc' = [pc EXCEPT ![self] = "PCount"]
                 /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
-                                tav, aside, recs, coins, acts, plays, evs, 
-                                direct, offer, tape, cur, div, snap, y >>
+                                tav, aside, recs, coins, acts, plays, evs, log, 
+                                open, offer, tape, cur, div, snap, y >>
 
 PEst(self) == /\ pc[self] = "PEst"
               /\ IF Variant = "estateOldRule"
@@ -783,7 +858,7 @@ PEst(self) == /\ pc[self] = "PEst"
                          /\ n' = [n EXCEPT ![self] = 0]
                          /\ pc' = [pc EXCEPT ![self] = "PCount"]
               /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                              aside, recs, coins, acts, plays, evs, direct, 
+                              aside, recs, coins, acts, plays, evs, log, open, 
                               offer, tape, cur, div, snap, y >>
 
 PTR(self) == /\ pc[self] = "PTR"
@@ -802,34 +877,33 @@ PTR(self) == /\ pc[self] = "PTR"
                     /\ div' = [div EXCEPT ![self] = div[self] \/ w = "DIVERGE"]
              /\ pc' = [pc EXCEPT ![self] = "PTRIn"]
              /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                             aside, recs, coins, acts, plays, evs, direct, rec, 
-                             root, snap, stack, k, this, of, host, become, r2, 
-                             n, y >>
+                             aside, recs, coins, acts, plays, evs, log, open, 
+                             rec, root, snap, stack, k, this, of, host, become, 
+                             r2, n, y >>
 
 PTRIn(self) == /\ pc[self] = "PTRIn"
                /\ IF x[self] \notin Kinds
                      THEN /\ pc' = [pc EXCEPT ![self] = "PRC"]
-                          /\ UNCHANGED << hand, recs, direct, r2, n >>
+                          /\ UNCHANGED << hand, recs, r2, n >>
                      ELSE /\ hand' = [hand EXCEPT ![self][x[self]] = hand[self][x[self]] - 1]
                           /\ recs' = [recs EXCEPT ![self] = Append(recs[self], [NewRec(x[self]) EXCEPT !.keeps = TRKeeps(this[self], host[self])])]
                           /\ r2' = [r2 EXCEPT ![self] = Len(recs'[self])]
-                          /\ direct' = [direct EXCEPT ![self] = direct[self] \cup {<<host[self], r2'[self]>>}]
                           /\ n' = [n EXCEPT ![self] = 2]
                           /\ pc' = [pc EXCEPT ![self] = "PTRPlay"]
                /\ UNCHANGED << tx, inh, mc, sup, gains, trash, deck, tav, 
-                               aside, coins, acts, plays, evs, offer, tape, 
-                               cur, rec, root, div, snap, stack, k, this, of, 
-                               host, become, x, y >>
+                               aside, coins, acts, plays, evs, log, open, 
+                               offer, tape, cur, rec, root, div, snap, stack, 
+                               k, this, of, host, become, x, y >>
 
 PTRPlay(self) == /\ pc[self] = "PTRPlay"
-                 /\ IF n[self] > 0
+                 /\ IF n[self] > 0 /\ ~(Variant = "skipAfterEmpty" /\ n[self] = 1 /\ x[self] \in {"BoM", "Ovl"} /\ \E p \in Piles : sup[self][p] = 0)
                        THEN /\ n' = [n EXCEPT ![self] = n[self] - 1]
                             /\ pc' = [pc EXCEPT ![self] = "PTRCall"]
                        ELSE /\ pc' = [pc EXCEPT ![self] = "PRC"]
                             /\ n' = n
                  /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
                                  tav, aside, recs, coins, acts, plays, evs, 
-                                 direct, offer, tape, cur, rec, root, div, 
+                                 log, open, offer, tape, cur, rec, root, div, 
                                  snap, stack, k, this, of, host, become, x, r2, 
                                  y >>
 
@@ -856,7 +930,7 @@ PTRCall(self) == /\ pc[self] = "PTRCall"
                  /\ pc' = [pc EXCEPT ![self] = "PCount"]
                  /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
                                  tav, aside, recs, coins, acts, plays, evs, 
-                                 direct, offer, tape, cur, rec, root, div, 
+                                 log, open, offer, tape, cur, rec, root, div, 
                                  snap, y >>
 
 PArm(self) == /\ pc[self] = "PArm"
@@ -880,14 +954,18 @@ PArm(self) == /\ pc[self] = "PArm"
                                 /\ UNCHANGED << sup, gains, deck >>
               /\ pc' = [pc EXCEPT ![self] = "PRC"]
               /\ UNCHANGED << tx, inh, mc, hand, trash, tav, aside, recs, 
-                              coins, acts, plays, evs, direct, rec, root, snap, 
-                              stack, k, this, of, host, become, x, r2, n, y >>
+                              coins, acts, plays, evs, log, open, rec, root, 
+                              snap, stack, k, this, of, host, become, x, r2, n, 
+                              y >>
 
 PSimple(self) == /\ pc[self] = "PSimple"
                  /\ IF k[self] = "Vil"
                        THEN /\ acts' = [acts EXCEPT ![self] = acts[self] + 2]
-                            /\ UNCHANGED << sup, trash, tav, aside, recs, 
-                                            coins, evs >>
+                            /\ IF Variant = "hostStays" /\ this[self].z # "inplay"
+                                  THEN /\ recs' = [recs EXCEPT ![self][host[self]].stay = TRUE]
+                                  ELSE /\ TRUE
+                                       /\ recs' = recs
+                            /\ UNCHANGED << sup, trash, tav, aside, coins, evs >>
                        ELSE /\ IF k[self] = "Dur"
                                   THEN /\ coins' = [coins EXCEPT ![self] = coins[self] + 1]
                                        /\ IF this[self].z = "inplay"
@@ -929,11 +1007,15 @@ PSimple(self) == /\ pc[self] = "PSimple"
                                                                              acts, 
                                                                              evs >>
                  /\ pc' = [pc EXCEPT ![self] = "PRC"]
-                 /\ UNCHANGED << tx, inh, mc, hand, gains, deck, plays, direct, 
-                                 offer, tape, cur, rec, root, div, snap, stack, 
-                                 k, this, of, host, become, x, r2, n, y >>
+                 /\ UNCHANGED << tx, inh, mc, hand, gains, deck, plays, log, 
+                                 open, offer, tape, cur, rec, root, div, snap, 
+                                 stack, k, this, of, host, become, x, r2, n, y >>
 
 PRC(self) == /\ pc[self] = "PRC"
+             /\ IF ~become[self]
+                   THEN /\ open' = [open EXCEPT ![self] = Resolved(self)]
+                   ELSE /\ TRUE
+                        /\ open' = open
              /\ IF Twin /\ rec[self] /\ this[self] = InPlay(1)
                    THEN /\ snap' = [snap EXCEPT ![self] = Proj(self)]
                         /\ div' = [div EXCEPT ![self] = div[self] \/ (self # 1 /\ cur[self] # Len(tape))]
@@ -942,9 +1024,9 @@ PRC(self) == /\ pc[self] = "PRC"
                         /\ UNCHANGED << rec, div, snap >>
              /\ pc' = [pc EXCEPT ![self] = "PRCWin"]
              /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                             aside, recs, coins, acts, plays, evs, direct, 
-                             offer, tape, cur, root, stack, k, this, of, host, 
-                             become, x, r2, n, y >>
+                             aside, recs, coins, acts, plays, evs, log, offer, 
+                             tape, cur, root, stack, k, this, of, host, become, 
+                             x, r2, n, y >>
 
 PRCWin(self) == /\ pc[self] = "PRCWin"
                 /\ LET S == RCOffered(self, this[self], host[self]) IN
@@ -962,8 +1044,8 @@ PRCWin(self) == /\ pc[self] = "PRCWin"
                        /\ div' = [div EXCEPT ![self] = div[self] \/ w = "DIVERGE"]
                 /\ pc' = [pc EXCEPT ![self] = "PRCGo"]
                 /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, 
-                                tav, aside, recs, coins, acts, plays, evs, 
-                                direct, rec, root, snap, stack, k, this, of, 
+                                tav, aside, recs, coins, acts, plays, evs, log, 
+                                open, rec, root, snap, stack, k, this, of, 
                                 host, become, r2, n, y >>
 
 PRCGo(self) == /\ pc[self] = "PRCGo"
@@ -983,13 +1065,14 @@ PRCGo(self) == /\ pc[self] = "PRCGo"
                           /\ become' = [become EXCEPT ![self] = Head(stack[self]).become]
                           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
                /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                               aside, recs, coins, acts, plays, evs, direct, 
+                               aside, recs, coins, acts, plays, evs, log, open, 
                                offer, tape, cur, rec, root, div, snap, y >>
 
 PRCCall(self) == /\ pc[self] = "PRCCall"
                  /\ tav' = [tav EXCEPT ![self] = tav[self] - 1]
                  /\ recs' = [recs EXCEPT ![self] = Append([recs[self] EXCEPT ![r2[self]].keeps = @ \cup {Len(recs[self]) + 1}], NewRec("RC"))]
-                 /\ direct' = [direct EXCEPT ![self] = direct[self] \cup {<<Len(recs'[self]), r2[self]>>}]
+                 /\ log' = [log EXCEPT ![self] = Append(log[self], [k |-> "RC", card |-> InPlay(Len(recs'[self])), by |-> 0, own |-> FALSE, call |-> TRUE])]
+                 /\ open' = [open EXCEPT ![self] = Append(open[self], Len(log'[self]))]
                  /\ /\ become' = [become EXCEPT ![self] = FALSE]
                     /\ host' = [host EXCEPT ![self] = r2[self]]
                     /\ k' = [k EXCEPT ![self] = recs'[self][r2[self]].k]
@@ -1039,8 +1122,8 @@ Start(self) == /\ pc[self] = "Start"
                           /\ UNCHANGED << hand, recs, acts, stack, k, this, of, 
                                           host, become, x, r2, n >>
                /\ UNCHANGED << tx, inh, mc, sup, gains, trash, deck, tav, 
-                               aside, coins, plays, evs, direct, offer, tape, 
-                               cur, rec, root, div, snap, y >>
+                               aside, coins, plays, evs, log, open, offer, 
+                               tape, cur, rec, root, div, snap, y >>
 
 Act(self) == /\ pc[self] = "Act"
              /\ LET S == ActLegal(self) IN
@@ -1049,7 +1132,7 @@ Act(self) == /\ pc[self] = "Act"
                     /\ y' = [y EXCEPT ![self] = w]
              /\ pc' = [pc EXCEPT ![self] = "ActGo"]
              /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                             aside, recs, coins, acts, plays, evs, direct, 
+                             aside, recs, coins, acts, plays, evs, log, open, 
                              tape, cur, rec, root, div, snap, stack, k, this, 
                              of, host, become, x, r2, n >>
 
@@ -1082,14 +1165,14 @@ ActGo(self) == /\ pc[self] = "ActGo"
                           /\ n' = [n EXCEPT ![self] = 0]
                           /\ pc' = [pc EXCEPT ![self] = "PCount"]
                /\ UNCHANGED << tx, inh, mc, sup, gains, trash, deck, tav, 
-                               aside, coins, plays, evs, direct, offer, tape, 
-                               cur, rec, root, div, snap, y >>
+                               aside, coins, plays, evs, log, open, offer, 
+                               tape, cur, rec, root, div, snap, y >>
 
 Fin(self) == /\ pc[self] = "Fin"
              /\ TRUE
              /\ pc' = [pc EXCEPT ![self] = "Done"]
              /\ UNCHANGED << tx, inh, mc, hand, sup, gains, trash, deck, tav, 
-                             aside, recs, coins, acts, plays, evs, direct, 
+                             aside, recs, coins, acts, plays, evs, log, open, 
                              offer, tape, cur, rec, root, div, snap, stack, k, 
                              this, of, host, become, x, r2, n, y >>
 
@@ -1126,7 +1209,8 @@ NotMovedWhenNotInPlay ==
 \* P3. In each play, "this" names the card the play is of.
 ThisIsThePlayedCard == \A c \in Copies : \A i \in 1..Len(evs[c]) : evs[c][i].this = evs[c][i].of
 
-\* P4. After the phase, what stays in play is what the sources say.
+\* P4. After the phase, what the procedure keeps in play (stay flags and keeps)
+\* is what the history of plays says stays.
 StaysAsTheSourcesSay == \A c \in Copies : (~Twin /\ pc[c] = "Done") => MechStay(c) = SourceStay(c)
 
 \* P5. A Supply pile changes only by the cards gained from it.
@@ -1137,10 +1221,33 @@ OfferedIsLegal ==
     /\ \A c \in Copies : offer[c].set = offer[c].legal
     /\ (Variant = "engineFilters") => InhEngine = InhLegal
 
+\* P8. Every play is counted once, under the kind of the card played: the
+\* turn's count equals the plays in the history.
+EveryPlayCounted ==
+    \A c \in Copies : pc[c] = "Done" =>
+        \A q \in Kinds : Cardinality({i \in 1..Len(plays[c]) : plays[c][i] = q})
+                       = Cardinality({i \in Ents(c) : ~log[c][i].call /\ log[c][i].k = q})
+
+\* P9. An Estate is played only in the turn of a player who bought Inheritance.
+EstateOnlyInInheritorsTurn == \A c \in Copies : \A i \in Ents(c) : log[c][i].k = "Est" => Inheritor
+
+\* P10. A Throne Room whose own instructions ran played its card twice, or
+\* played nothing.
+ThroneRoomPlaysTwice ==
+    \A c \in Copies : pc[c] = "Done" =>
+        \A i \in Ents(c) : (log[c][i].k = "TR" /\ log[c][i].own)
+                           => Cardinality({j \in Ents(c) : log[c][j].by = i}) \in {0, 2}
+
 \* P7. The same decisions give the same result whichever host plays the card.
 SameResultAnyHost ==
     Twin =>
         /\ \A c \in Copies : ~div[c]
         /\ \A c \in Copies : pc[c] = "Done" => snap[c] # NoSnap
         /\ \A c1, c2 \in Copies : (snap[c1] # NoSnap /\ snap[c2] # NoSnap) => snap[c1] = snap[c2]
+
+\* The procedure's state without the history (log, open): a VIEW for counting
+\* the states the procedure reaches (README, the projected runs).
+ProcView == << pc, tx, inh, mc, hand, sup, gains, trash, deck, tav, aside, recs,
+               coins, acts, plays, evs, offer, tape, cur, rec, root, div, snap,
+               stack, k, this, of, host, become, x, r2, n, y >>
 =============================================================================

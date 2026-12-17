@@ -99,7 +99,7 @@
 ## Q-0007 Overlord の現行の文面はどちらか
 
 - 質問した日: 2026-12-16
-- 状態: 未回答
+- 状態: 回答済み（2026-12-17、ユーザーが提供したページから答えが出た。ユーザーの回答ではない）
 - 質問: Overlord は、選んだカードに「なる」のか（場を離れるまでそのカードの名前、コスト、種別を持つ）、Band of Misfits の現行の文面のように、Supply のカードを Supply に置いたまま使うのか。また、Command のカードを選べないという制限はあるか。
 - 分かっていること:
   - 手元の Empires のルールブックでは、Overlord は選んだカードに場を離れるまでなる。自分を動かす効果は Overlord を動かす。Throne Room で複数回使うと、選ぶのは1回目だけである。Command についての記述はない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 10 ページ目]
@@ -107,18 +107,22 @@
   - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ。29 枚の外の札で、作っていない]
   - `data/cards/empires/overlord.toml` は Overlord に Command の種別を付けている（dominiontabs の現行版の情報）。Empires のルールブックが後の改訂を反映していない可能性がある。[未確認]
   - エンジンは両方の形を表せる（`Plan::become_card` と `Plan::play_supply`）。Overlord のカードの単位で、この答えに合わせて選ぶ。
-- 回答:
+- 回答（2026-12-17、出典から）: Overlord はコスト 8 Debt の Action と Command である。使うたびに（Throne Room や Royal Carriage で使い直す時も選び直して）、Supply の山の一番上の札から、Action で、Command でも Duration でもなく、コストが 5 コイン以下（Potion も Debt もない）の札を1枚選び、その札を山に置いたまま使う。選んだ札に「なる」ことはなく、選んだ札の自分を動かす指示は失敗する。EM p.10 の規則は 2019 年のエラッタで置き換わった。出典: 日本語のドミニオン wiki の Overlord のページ（2026-12-09 の版）の表とその下のエラッタの注、詳細なルールの節。2019 年のエラッタのページのエラッタの表。2025 年 2 月のエラッタのページの、Duration に関わるエラッタの表。Band of Misfits のページの詳細なルールの節（Overlord のページがそこを指す）。どれもユーザーが提供し、リポジトリには入れない。
+  - エンジンで合っているもの: `data/cards/empires/overlord.toml` の種別（Command を含む）とコスト。
+  - エンジンで変えるもの（Overlord のカードの単位。[docs/design/play-in-place.md](../design/play-in-place.md) の「今の宣言では表せない規則」の 1 と 6）: `engine/src/cards/empires/overlord.rs` は `Plan::become_card` を使い、`allows` に Command と Duration の除外がない。`play_supply` に移し、`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消す。
 
 ## Q-0008 コストの「より安い」と、Debt を含むコストの比べ方
 
 - 質問した日: 2026-12-16
-- 状態: 未回答
+- 状態: 回答済み（2026-12-17、ルールブックとユーザーが提供したページから答えが出た。ユーザーの回答ではない）
 - 質問: 「X より安いカード」は「X 以下で、X と等しくない」と読んでよいか。Debt を含むコストは、コイン、Potion、Debt のそれぞれで比べる（たとえば 8 Debt のカードは「5 コイン以下」に入らない）と読んでよいか。
 - 分かっていること:
   - Potion は、比べる側のコストに Potion がある時だけ「以下」に入る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 2 ページ目]
-  - 「より安い」の定義と、Debt の比べ方は、手元のルールブックでは見つからなかった。[未確認]
+  - 「より安い」の定義と、Debt の比べ方は、手元のルールブックでは見つからなかった。[未確認]（2026-12-17 の訂正: この項目は誤りだった。Dominion-Empires-Rules の p.4 の Debt の項が比べ方を書く。）
   - エンジンは当面、上の読みを仮定とする（`engine/src/ids.rs` の `Cost`）。Band of Misfits が選べるカードに効く。
-- 回答:
+- 回答（2026-12-17、出典から）: 読みのとおりである。コイン、Potion、Debt を別々に比べる。ある額が別の額より大きいのは、どの部分も小さくなく、少なくとも1つの部分が大きい時だけである。書いていない部分は 0 とする。そのため「X より安い」は「X 以下で X と等しくない」で、8 Debt の札は「5 コイン以下」にも「5 コインの札より安い」にも入らない。Potion の札も同じく入らない。出典: Dominion-Empires-Rules の p.4（Debt の項の比べ方）、Dominion-Alchemy-Rules の p.2（Potion）。Band of Misfits のページと Overlord のページの詳細なルールの節が、選べる範囲を「コイン 4（Overlord は 5）以下、Potion 0、Debt 0」と言い直す（ユーザーが提供したページ、リポジトリには入れない）。
+  - エンジンで合っているもの: `engine/src/ids.rs` の `Cost::le`（部分ごとの以下）と `Cost::lt`（以下で等しくない）。
+  - エンジンで変えるもの: 動きはない。`Cost` と `Cost::lt` の説明の「Assumption (Q-0008)」を、この出典を指す文に替える（`ids.rs` を次に触る単位がする。この単位は `engine/` を変えない）。
 
 ## Q-0009 何枚かを一度に捨てた時、dominion.games のログには全部の札が出るか
 
@@ -308,19 +312,21 @@
 
 - 質問した日: 2026-12-17
 - 状態: 未回答
-- 質問: Way of the Mouse を使って脇の札を使う時、その脇の札の使用にも Way（Way of the Mouse を含む）を使えるか。あわせて、Band of Misfits や Overlord が Supply から使った札、Inheritance の Estate が使った脇の札の使用に Way を使えるか。
+- 質問: Way of the Mouse を使って脇の札を使う時、その脇の札の使用にも Way（Way of the Mouse を含む）を使えるか。
   - 最小の例: Way of the Mouse の脇の札が Village で、手札の Smithy を使う時に Way of the Mouse を選ぶ。脇の Village が使われる。この Village の使用で、もう一度 Way of the Mouse を選べるか。
   - 答え A（使えない）: 脇の Village は自分の指示に従い、+1 カード、+2 Action になる。Smithy の使用と Village の使用の2回で終わる。
   - 答え B（使える）: Village の使用で Way of the Mouse を選ぶと、また脇の Village を使い、その使用でもまた選べる。プレイヤーが Village の指示を選ぶまで続き、そのたびに Action の使用の数が増える。エンジンはこの繰り返しに上限を置くか、繰り返しを手から外す必要がある。
 - 分かっていること:
-  - Way は Action の札の使用ごとに、札の指示の代わりに選べる。何回か使われる札は使用ごとに選ぶ。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の p.3]
+  - Way は Action の札の使用ごとに、札の指示の代わりに選べる。何回か使われる札は使用ごとに選ぶ。普通でない時期の使用も含め、例外を置かない。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の p.3]
   - Way of the Mouse は脇の札を脇に置いたまま使う。脇の札は 2 か 3 コインの、王国にない Action で、2025 年 2 月から Duration でないもの。[確認: 同 p.14、ユーザーが提供した 2025 年 2 月のエラッタのページ]
-  - 脇の札の使用に Way を使えるかを書いた所は、手元のルールブックとページにない。[未確認]
-  - Band of Misfits のページの使い方の節は、Band of Misfits が使った札に Way of the Horse を使う使い方を挙げる。規則の節ではない。[確認: 日本語のドミニオン wiki の Band of Misfits のページ（2026-12-07 の版、ユーザーが提供、リポジトリには入れない）]
-  - モデルは当面、A とし、置いたまま使う他の札の使用には Way を出すとする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `WayLegal`（1つの式）。B にすると、変種 `LoopMouse.cfg` が示すとおり、使用の入れ子が止まらない（`docs/design/play-in-place.md` の「誤った変種」）。その時は性質 P1 を「プレイヤーが止められる」に書き直し、エンジンの上限を決める。
+  - 脇の札の使用も Action の札の使用である。上の p.3 の規則を字のとおりに取ると、答えは B になる。A は、使用がいつも終わるようにモデルとエンジンが置いた、規則からの外れである。脇の札の使用について直接書いた所は、手元のルールブックとページにない。[確認: 同 p.3、p.14]
+  - Band of Misfits、Overlord、Inheritance の Estate が置いたまま使う札の使用には Way を使える。これは p.3 の同じ規則で決まり、この問いに含めない（[docs/rules/cards/menagerie.md](cards/menagerie.md)）。[確認: 同 p.3、Dominion-Rules-DarkAges.txt の p.5、Dominion-Adventures-Rules.txt の p.7]
+  - B なら A に比べてプレイヤーが得るもの（[確認: 下のモデルの実行と、その読み]）: B で脇の札の使用に Way を使うと、その使用は、同じ脇の札のもう1回の使用に置き換わる。どの使用も、札の指示に従うか Way を使うかのどちらかなので、繰り返しの一番内側の1回だけが札の指示に従う。A でも B でも、脇の札の指示に従うのは Way を1回選ぶごとに1回で、+カード、+Action、コインは変わらない。B で増えるのは、指示に何もしない使用の数だけである。そのため B で A に届かない結果は、このターンの Action の使用の数が大きいことと、それを読む効果（このターンに使った Action の数を数える札、Action を使うたびに働く効果）の違いである。脇の札は王国になく、Supply の山がないので、Adventures のトークンは乗らない。B は A の選択肢を全部含むので、A で届く結果は B でも届く。
+    - モデルでの確かめ: `docs/design/models/play-in-place/` の `MouseReadsA.cfg` と `MouseReadsB.cfg`。手札は Village と、このターンの使用の数を読む札（`Cns`）、脇の札は `Exp`。A では `Cns` が読む数は 3 以下で、TLC は `No error has been found` を出した。B では、Village、`Exp`、`Exp`、`Cns` の順の使用で `Cns` が 4 を読み、TLC は `Invariant ReadsAtMostThreePlays is violated` を出した。反例の `Exp` の指示に従った記録は1回だけである。数と時間は `docs/design/play-in-place.md` の「数」。
+  - モデルとエンジンは当面、A とする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `WayLegal`（1つの式）。B にすると、変種 `LoopMouse.cfg` が示すとおり、使用の入れ子に上限がなくなる。その時は性質 P1 を「プレイヤーが止めれば終わる」に書き直し、エンジンは繰り返しを「何回か」の1つの決定にするか上限を置く（上限は規則からの外れとして書く）。
 - 選択肢:
-  - A. 使えない（モデルの今の仮定）。
-  - B. Way of the Mouse を含め、使える。
+  - A. 使えない（モデルとエンジンの今の仮定。規則からの外れ）。
+  - B. Way of the Mouse を含め、使える（p.3 を字のとおりに取った答え）。
   - C. Way of the Mouse 以外の Way なら使える。
 - 回答:
 

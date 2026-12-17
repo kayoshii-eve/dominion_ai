@@ -30,4 +30,14 @@ BoMHand == One({"BoM"})
 BoMDurHand == One({"BoM", "Dur"})
 OvlHand == One({"Ovl"})
 NoHand == One({})
+TRBoMDurHand == One({"TR", "BoM", "Dur"})
+TRBoMHand == One({"TR", "BoM"})
+EstVilHand == One({"Est", "Vil"})
+TRDurHand == One({"TR", "Dur"})
+
+\* Q-0019: what answer A takes from a player if B is the rule. A Village and a
+\* card that reads the turn's play count in hand; under A the count it reads
+\* is at most 3, under B any number.
+VilCnsHand == One({"Vil", "Cns"})
+ReadsAtMostThreePlays == \A c \in Copies : \A i \in 1..Len(evs[c]) : evs[c][i].e = "read" => evs[c][i].n1 <= 3
 =============================================================================
