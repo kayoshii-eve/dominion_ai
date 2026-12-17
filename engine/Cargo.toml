@@ -19,3 +19,7 @@ opt-level = 1
 
 # Standalone: not a member of any other workspace in the repository.
 [workspace]
+
+[lints.rust]
+# Kani sets cfg(kani) for the proofs in turn.rs (`cargo kani`); declared so that other builds do not warn.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

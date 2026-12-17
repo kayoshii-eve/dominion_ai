@@ -2595,3 +2595,144 @@ mod rules {
         assert_eq!(g.s.turn.actions, 2, "one used, two given");
     }
 }
+
+/// Proofs by Kani of the extra-turn queue's own functions over every queue of up to four
+/// entries, every pair of turns earned and every previous turn, reachable or not
+/// (`docs/design/formal-verification.md`; the skill `verify-turn-sequence`). Queue entries are
+/// Outpost and possessed turns: no code puts a normal turn in the queue.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn any_player() -> Player {
+        if kani::any() {
+            Player::P0
+        } else {
+            Player::P1
+        }
+    }
+
+    fn any_extra_turn() -> ExtraTurn {
+        let kind = if kani::any() { TurnKind::Outpost } else { TurnKind::Possessed };
+        ExtraTurn { player: any_player(), kind }
+    }
+
+    fn any_queue() -> ExtraTurns {
+        let mut x = ExtraTurns::default();
+        let n: u8 = kani::any();
+        kani::assume(n <= 4);
+        for _ in 0..n {
+            x.queue.push(any_extra_turn());
+        }
+        x.this_turn = ThisTurn { outpost: kani::any(), possessed: kani::any() };
+        x.dropped = kani::any();
+        x
+    }
+
+    /// Every value of the fields of the previous turn that `take` reads.
+    fn any_turn() -> Turn {
+        let kind = match kani::any::<u8>() % 3 {
+            0 => TurnKind::Normal,
+            1 => TurnKind::Outpost,
+            _ => TurnKind::Possessed,
+        };
+        Turn { player: any_player(), kind, number: kani::any(), previous_was_mine: kani::any(), ..Turn::default() }
+    }
+
+    /// The 2023 limits: the turn before is `who`'s, and the turn is an Outpost turn after two of
+    /// `who`'s turns in a row, or a possessed turn after an extra turn of `who`'s. Rows are
+    /// counted in the order turns are taken (Q-0017, option A), and a possessed turn is its
+    /// possessed player's (Q-0018, option A).
+    fn forbidden(prev: &Turn, who: Player, kind: TurnKind) -> bool {
+        prev.number > 0
+            && prev.player == who
+            && match kind {
+                TurnKind::Outpost => prev.previous_was_mine,
+                TurnKind::Possessed => prev.kind != TurnKind::Normal,
+                TurnKind::Normal => false,
+            }
+    }
+
+    /// The turns earned this turn join the end of the queue, the Outpost turn first, while there
+    /// is room; the waiting turns stay as they were; `dropped` rises by exactly the turns that
+    /// did not fit; and nothing panics. `dropped` saturates at 255, so it starts below 254.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn end_turn_keeps_every_turn_earned_or_counts_it_dropped() {
+        let mut x = any_queue();
+        kani::assume(x.dropped < u8::MAX - 1);
+        let before = x;
+        let player = any_player();
+        x.end_turn(player);
+        let earned = [
+            before.this_turn.outpost.then_some(ExtraTurn { player, kind: TurnKind::Outpost }),
+            before.this_turn.possessed.then_some(ExtraTurn { player: player.other(), kind: TurnKind::Possessed }),
+        ];
+        let old = before.queue.as_slice();
+        let new = x.queue.as_slice();
+        assert!(new.len() <= 4, "never more than four waiting");
+        assert!(new.len() >= old.len() && new[..old.len()] == *old, "the waiting turns stay, in order");
+        let mut joined = old.len();
+        let mut not_fitting = 0;
+        for e in earned.into_iter().flatten() {
+            if joined < 4 {
+                assert!(new.get(joined) == Some(&e), "an earned turn joins the end, the Outpost turn first");
+                joined += 1;
+            } else {
+                not_fitting += 1;
+            }
+        }
+        assert!(new.len() == joined, "nothing else joins");
+        assert!(x.dropped - before.dropped == not_fitting, "dropped counts exactly the turns that did not fit");
+        assert!(x.this_turn == ThisTurn::default(), "the next turn starts with nothing earned");
+    }
+
+    /// `take` never hands out a normal turn or a turn the 2023 limits forbid, nor a turn that
+    /// was not waiting; it offers every waiting turn of the previous turn's player before any of
+    /// the other player's; what leaves the queue is, kind by kind, the turn taken and the turns
+    /// counted as not taken, and only turns the limits forbid leave untaken; the rest keeps its
+    /// order; with no turn taken the queue is empty; and nothing panics.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn take_hands_out_only_what_the_limits_allow() {
+        let mut x = any_queue();
+        let prev = any_turn();
+        let before = x;
+        let (next, not_taken) = x.take(&prev);
+        let old = before.queue.as_slice();
+        let new = x.queue.as_slice();
+        match next {
+            Some((who, kind)) => {
+                assert!(kind != TurnKind::Normal, "a normal turn from the queue");
+                assert!(!forbidden(&prev, who, kind), "a turn the 2023 limits forbid (readings of Q-0017, Q-0018)");
+                assert!(old.contains(&ExtraTurn { player: who, kind }), "a turn that was not waiting");
+                assert!(
+                    who == prev.player || !new.iter().any(|e| e.player == prev.player),
+                    "the other player's turn before the previous player's (reading of Q-0011)"
+                );
+            }
+            None => assert!(new.is_empty(), "no turn taken while turns wait"),
+        }
+        for (i, kind) in [TurnKind::Outpost, TurnKind::Possessed].into_iter().enumerate() {
+            let count = |q: &[ExtraTurn]| q.iter().filter(|e| e.kind == kind).count();
+            let taken = usize::from(next.is_some_and(|(_, k)| k == kind));
+            assert!(count(old) == count(new) + taken + not_taken[i] as usize, "what leaves is taken or counted");
+            for who in [Player::P0, Player::P1] {
+                let e = ExtraTurn { player: who, kind };
+                let of = |q: &[ExtraTurn]| q.iter().filter(|&&f| f == e).count();
+                let taken = usize::from(next == Some((who, kind)));
+                assert!(
+                    of(old) == of(new) + taken || forbidden(&prev, who, kind),
+                    "a turn left untaken that was allowed (readings of Q-0017, Q-0018)"
+                );
+            }
+        }
+        let mut kept = 0;
+        for e in old {
+            if kept < new.len() && new[kept] == *e {
+                kept += 1;
+            }
+        }
+        assert!(kept == new.len(), "the turns left waiting keep their order");
+    }
+}

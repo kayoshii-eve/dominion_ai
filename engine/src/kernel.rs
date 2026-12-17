@@ -33,5 +33,8 @@ pub(crate) mod setup;
 pub(crate) mod state;
 #[path = "turn.rs"]
 pub(crate) mod turn;
+#[cfg(test)]
+#[path = "verify_turns.rs"]
+mod verify_turns;
 #[path = "zones.rs"]
 pub(crate) mod zones;
