@@ -15,7 +15,11 @@ fn receive(h: Hook<'_, TheSkysGift>, p: Player) {
     h.plan().ask(Offer { owner: p });
 }
 
-modes!(pub(crate) enum Accept { DiscardThree });
+modes!(
+    pub(crate) enum Accept {
+        DiscardThree,
+    }
+);
 
 /// Stop declines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

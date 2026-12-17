@@ -53,7 +53,8 @@ holds!(Choose { me });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 9] = ["Throne Room", "Village", "Smithy", "Cellar", "Militia", "Moat", "Library", "Sentry", "Vassal"];
+    const PILES: [&str; 9] =
+        ["Throne Room", "Village", "Smithy", "Cellar", "Militia", "Moat", "Library", "Sentry", "Vassal"];
 
     fn throne_room_ready(hand: &[CardId], top: &[CardId]) -> Game {
         let mut g = Game::new(&PILES);

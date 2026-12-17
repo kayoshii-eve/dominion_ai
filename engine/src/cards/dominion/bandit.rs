@@ -119,7 +119,10 @@ mod tests {
     #[test]
     fn bandit_reveals_to_both_players() {
         let g = bandit_played(&[id::SILVER, id::ESTATE], &[]);
-        assert_eq!((g.seen(P0, Loc::Discard(P1), id::ESTATE), g.seen(P0, Loc::Trash, id::SILVER)), (1, g.count(Loc::Trash, id::SILVER)));
+        assert_eq!(
+            (g.seen(P0, Loc::Discard(P1), id::ESTATE), g.seen(P0, Loc::Trash, id::SILVER)),
+            (1, g.count(Loc::Trash, id::SILVER))
+        );
     }
 
     /// Dominion2nd p.8: one card in the deck and a discard pile: the pile is shuffled under it

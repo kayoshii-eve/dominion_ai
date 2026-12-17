@@ -64,7 +64,13 @@ mod tests {
     #[test]
     fn the_card_council_room_gives_the_other_player_is_hidden_from_the_player() {
         let w = worlds(&["Council Room"], id::GOLD, id::SILVER, |g, x, y| {
-            g.arrange(P0, &[id::COUNCIL_ROOM, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            g.arrange(
+                P0,
+                &[id::COUNCIL_ROOM, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[id::COPPER; 8],
+                &[],
+                &[],
+            );
             let mut top = vec![y];
             top.extend([id::COPPER; 16]);
             g.arrange(P1, &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);

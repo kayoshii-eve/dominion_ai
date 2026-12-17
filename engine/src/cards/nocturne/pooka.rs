@@ -33,9 +33,7 @@ impl Decide<Pooka> for TrashTreasure {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| {
-            s.types_of(c, Whose::Player(self.owner)).has(Types::TREASURE) && s.id(c) != id::CURSED_GOLD
-        })
+        a.is_none_or(|c| s.types_of(c, Whose::Player(self.owner)).has(Types::TREASURE) && s.id(c) != id::CURSED_GOLD)
     }
 
     fn resume(self, h: Hook<'_, Pooka>, a: Option<Slot>) {

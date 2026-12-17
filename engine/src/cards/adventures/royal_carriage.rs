@@ -9,12 +9,8 @@ pub(crate) struct RoyalCarriage;
 impl Behavior for RoyalCarriage {
     const ID: CardId = id::ROYAL_CARRIAGE;
     const PLAY: Option<PlayFn<Self>> = Some(play);
-    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
-        when: When::ActionResolved,
-        live: Live::Tavern,
-        optional: true,
-        fire: call,
-    }];
+    const TRIGGERS: &'static [Trigger<Self>] =
+        &[Trigger { when: When::ActionResolved, live: Live::Tavern, optional: true, fire: call }];
 }
 
 /// Its hooks play a card.

@@ -171,7 +171,10 @@ mod tests {
         g.step(card(id::VILLAGE));
         assert_eq!(g.size(Loc::Hand(P0)), 7, "Silver, then Gold and Duchy from the shuffle");
         assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Hand(P0), id::DUCHY)), (1, 1));
-        assert_eq!((g.count(Loc::Discard(P0), id::VILLAGE), g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))), (1, 1, 0));
+        assert_eq!(
+            (g.count(Loc::Discard(P0), id::VILLAGE), g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))),
+            (1, 1, 0)
+        );
     }
 
     /// Dominion2nd p.8: with the deck and the discard pile empty, drawing stops short of seven.

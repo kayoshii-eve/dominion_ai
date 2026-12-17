@@ -5,12 +5,8 @@ pub(crate) struct Moat;
 impl Behavior for Moat {
     const ID: CardId = id::MOAT;
     const PLAY: Option<PlayFn<Self>> = Some(play);
-    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
-        when: When::AttackPlayed,
-        live: Live::Hand,
-        optional: true,
-        fire: react,
-    }];
+    const TRIGGERS: &'static [Trigger<Self>] =
+        &[Trigger { when: When::AttackPlayed, live: Live::Hand, optional: true, fire: react }];
 }
 
 fn play(h: Hook<'_, Moat>, me: Me) {

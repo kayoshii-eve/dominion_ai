@@ -126,7 +126,13 @@ mod tests {
         let w = worlds(&["Harbinger"], id::GOLD, id::SILVER, |g, x, y| {
             let mut top = vec![id::COPPER; 10];
             top.push(y);
-            g.arrange(P0, &[id::HARBINGER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[id::ESTATE, x, id::COPPER]);
+            g.arrange(
+                P0,
+                &[id::HARBINGER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &top,
+                &[],
+                &[id::ESTATE, x, id::COPPER],
+            );
             g.hide_discard(P0);
             g.action_phase();
         });
