@@ -836,7 +836,7 @@ impl Zones {
     /// the step applies `Move::Shuffle`, which fixes every position left and puts the shuffled
     /// cards beneath them, then runs the verb on `n` cards (module documentation,
     /// Dominion2nd p.8).
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests only; the draw step does not ask it yet"))]
+    #[cfg(test)]
     pub(crate) fn deck_empty(&self, owner: Player) -> bool {
         self.own[owner.index()].deck.len == 0
     }

@@ -426,7 +426,7 @@ impl Observation {
     /// The public part of the game for in-crate readers (the turn, tokens, pending effects,
     /// landscapes). Its hidden zones hold only what the viewer knows; read those through
     /// `size`, `known`, `deck_position` and `unknown`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests only"))]
+    #[cfg(test)]
     pub(crate) fn public(&self) -> &State {
         &self.masked
     }

@@ -140,7 +140,7 @@ impl Steps {
     }
 
     /// Frames planned and not flushed yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by a setup test only"))]
+    #[cfg(test)]
     pub(in crate::kernel) fn planned(&self) -> usize {
         self.planned.len()
     }
