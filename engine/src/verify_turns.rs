@@ -347,11 +347,31 @@ impl Spec {
         }
     }
 
+    /// Dominion2nd p.4: each player draws a first hand of five at setup.
+    const FIRST_HAND: u16 = 5;
+
+    /// Turn-structure 10.4 with D1: the Clean-up draws `Spec::hand` cards, or every card deck and
+    /// discard pile hold when they hold fewer. Cards a possessed turn set aside are not there
+    /// yet: they come back after that Clean-up (turn-structure 11.1, alchemy.md Possession 11).
+    /// `cards` counts the player's cards in hand, deck, discard pile and set aside once the
+    /// Clean-up is over; `set_aside` the cards the turn set aside.
+    fn drawn(played: &Played, cards: u16, set_aside: u16) -> u16 {
+        u16::from(Spec::hand(played)).min(cards.saturating_sub(set_aside))
+    }
+
     /// Seaside.md, Caravan: each play draws one card at the start of its owner's next turn, of
     /// whatever kind, whoever took the turns between. The owner is the player of the turn that
     /// played it, possessed or not.
     fn owed(played: &Played) -> u16 {
         played.caravan_plays
+    }
+
+    /// The hand at the first decision of a turn past its start-of-turn window: `held` when the
+    /// turn began, and one card for each of the `owed` draws while deck and discard pile hold
+    /// one (D1). `cards` counts the hand, deck, discard pile and set-aside cards, which those
+    /// draws do not change; set-aside cards are counted as back.
+    fn start_hand(held: u16, owed: u16, cards: u16) -> u16 {
+        (held + owed).min(cards)
     }
 
     /// What stays in play after the Clean-up of `player`'s turn that played `played`, when `next`
@@ -517,6 +537,12 @@ impl Run {
 
     fn count(&self, at: Loc, c: CardId) -> u8 {
         self.s.count(at, self.slot(c))
+    }
+
+    /// `p`'s cards that a draw can reach or that come back to be drawn: hand, deck, discard pile
+    /// and the cards a possessed turn set aside.
+    fn cards(&self, p: Player) -> u16 {
+        [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::PossessedTrash(p)].map(|l| self.s.size(l)).iter().sum()
     }
 
     /// Copies of `p`'s draws at the start of its next turn still waiting (Caravan).
@@ -964,7 +990,7 @@ fn transition(
     if a.end {
         let over = r.s.result;
         let hand = r.s.size(Loc::Hand(x));
-        let drawn = Spec::hand(&a.plays.played()) as u16;
+        let drawn = Spec::drawn(&a.plays.played(), r.cards(x), 0);
         r.v.check(7, over.is_some() && r.s.turn.number == number && r.s.decision().is_none() && hand > 0, || {
             format!(
                 "the Province pile ran out and after the turn: over={}, turn {} (was {number}), P{}'s next hand {hand}",
@@ -1075,7 +1101,7 @@ fn transition(
         let Some(i) = seq.iter().rposition(|(tt, _)| tt.0 == p.0) else { continue };
         let (tt, pl) = seq[i];
         let following = seq.get(i + 1).map_or(w, |f| f.0);
-        let base = Spec::hand(&pl.played()) as u16;
+        let base = Spec::drawn(&pl.played(), r.cards(p), 0);
         let hand = r.s.size(Loc::Hand(p));
         if following.0 != p.0 {
             r.v.check(4, hand == base, || {
@@ -1096,14 +1122,15 @@ fn transition(
     }
     if !boundaries.is_empty() {
         let q = Player(w.0);
+        let cards = r.cards(q);
         let (before, owed, from) = match last_of(q.0) {
             Some((tt, pl)) => {
-                (Spec::hand(&pl) as u16, Spec::owed(&pl), format!("drawn in the Clean-up of {}", words(tt)))
+                (Spec::drawn(&pl, cards, 0), Spec::owed(&pl), format!("drawn in the Clean-up of {}", words(tt)))
             }
             None => (held[q.index()], node.owed[q.index()], "as the harness left it".to_string()),
         };
         let hand = r.hand_after_start(q);
-        r.v.check(4, hand == before + owed, || {
+        r.v.check(4, hand == Spec::start_hand(before, owed, cards), || {
             format!(
                 "at the first decision of {} past its start, P{}'s hand is {hand} cards, where it held {before} ({from}) and was owed {owed} Caravan draws",
                 words(w),
