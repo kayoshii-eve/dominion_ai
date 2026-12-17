@@ -582,10 +582,21 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
     broken.map(|e| (Failure::Invariant, e))
 }
 
-/// The checks at the end of a game: the engine's points against a recount from the cards, the
-/// pinned in-play records measured against their bound, and no set pick of the game closed
-/// below its effective minimum (counted when the set closed, `Steps::closed_set`).
+/// The checks at the end of a game: every card of the census is one player's, in the Supply or
+/// in the trash, counted once; the engine's points against a recount from the cards; the
+/// pinned in-play records measured against their bound; and no set pick of the game closed
+/// below its effective minimum (counted when the set closed, `Steps::closed_set`). The recount
+/// reads the players' cards from `Zones::owned`, as scoring does, so a zone that `owned` counts
+/// twice or leaves out passes it; the census reads every zone on its own and catches that.
 fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
+    let owned: u16 = [Player::P0, Player::P1].map(|p| s.zones.owned(p).total()).iter().sum();
+    let (supply, trash, census) = (s.size(Loc::Supply), s.size(Loc::Trash), s.zones.census().total());
+    if owned + supply + trash != census {
+        let e = format!(
+            "the players own {owned} cards, the Supply holds {supply} and the trash {trash}, the census {census}"
+        );
+        return Some((Failure::Invariant, e));
+    }
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));

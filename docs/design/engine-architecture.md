@@ -1297,6 +1297,11 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 - Python: `bash ci/checks/40-python.sh` は `96 passed` と `40-python: ok`。新しいテスト `test_reserve.py` は、シード 1 の 8 ターン目に持ち主のターンの呼び出しの決定に、シード 2 の 86 ターン目に Possession のターンの呼び出しの決定に届き、両方のプレイヤーの行で酒場マットの欄が 0 でない。
 - 速さ（参考）: 29 種の `selfcheck 20000 1000 1 1000` の Uniform は、`5d42872` の写しで 10,323,454 回を 40.45 秒（load average 7.47 から 7.12）、この頭で 38.78 秒（16.33 から 12.07）だった。30 種の 100,000 局の Uniform は 52,617,809 回を 197.62 秒（16.33 から 17.52）。
 
+### PR 27 のレビューの後で直したこと
+
+- ゲームの終わりの数え方: レビューは、プレイヤーの札（`Zones::owned`）が酒場マットを2回数える植え（r07）を、どのテストも照合も自己検査も通すと示した。Gardens のテストは 9 枚とマットの 1 枚で、10 枚と 11 枚はどちらも 1 点である。自己検査の得点の数え直し（`recount`）も `owned` を読むので、得点と一緒にずれる。`ratcatcher.rs` に、8 枚とマットの 1 枚で 9 枚、0 点になり、2回数えると 1 点、数え落とすと 8 枚になるテスト `a_ratcatcher_on_the_mat_is_counted_once_at_the_end` を足した。自己検査の終わりの確かめ（`check_end`）には、両方のプレイヤーの `owned` の枚数と Supply と廃棄置き場の枚数の和が census の枚数と等しいことを足した。census は区画を `owned` と別に読むので、`owned` がある区画を2回数えても数え落としても和がずれる。長く脇に置く記録は、今はどれも持ち主がある（`Move::Inherit`）ので `owned` に入る。持ち主のない記録を作る札が入る時は、この和も直す。`selfcheck 5000 200 9100777 1000` は、植えのない頭で両方のエージェントとも `invariant_failures=0`、r07 で `792` と `711`（最初の例 `the players own 79 cards, the Supply holds 151 and the trash 41, the census 270`）、マットを数え落とす植えでも `792` と `711` を出した。足す前の確かめでは、2つの植えとも `0` と `0` だった（未追跡の `.scratch/scplants.py`、植えを1つずつ入れて release でビルドして動かし、戻した）。2つの植えでは、CI が動かす `selfcheck_runs_clean_for_both_agents` と `the_printed_reserve_line_carries_each_counter_under_its_own_name` も落ちる。
+- 照合の始めの廃棄の項: 組んだ3つの場合と植えを [formal-verification.md](formal-verification.md) の「手札が外れる場合の表」に足した。
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
@@ -1355,7 +1360,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
-| 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す（試金石の第1群の単位で決め直した）。Caravan と Outpost は、保留効果か場に残すだけの項目のホストである間、自分を固定する（1）。Throne Room と、それが使った札は木をなす。手札か Vassal から1回使われた Throne Room は1枚を使い、Throne Room に2回使われた Throne Room は2枚を使うので、Throne Room でない使われた札は Throne Room の枚数以下で、1枚の Throne Room につき 2。Vassal は何も残さず、使った札が解決する間だけ使用中である。使用中の記録は入れ子の使用の1本の鎖で、札を使わない札はその一番内側だけなので、Vassal は 1、一番内側は最初の 1 に入る。基本セットの Throne Room と Vassal の両方がある王国で 31（前の式の 61 から下がった）、受け入れる 29 種で最も深い王国（Throne Room、Vassal、Caravan、Outpost がある）で 51 で、64 より小さい。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`）。準備の上限は 64 より小さいので、固定された記録は入る札を除いて 63 以下で、64 の記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。 |
+| 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す（試金石の第1群の単位で決め直した）。Caravan と Outpost は、保留効果か場に残すだけの項目のホストである間、自分を固定する（1）。Throne Room と、それが使った札は木をなす。手札か Vassal から1回使われた Throne Room は1枚を使い、Throne Room に2回使われた Throne Room は2枚を使うので、Throne Room でない使われた札は Throne Room の枚数以下で、1枚の Throne Room につき 2。Vassal は何も残さず、使った札が解決する間だけ使用中である。使用中の記録は入れ子の使用の1本の鎖で、札を使わない札はその一番内側だけなので、Vassal は 1、一番内側は最初の 1 に入る。基本セットの Throne Room と Vassal の両方がある王国で 31（前の式の 61 から下がった）、受け入れる 30 種で最も深い王国（Throne Room、Vassal、Caravan、Outpost がある）で 51 で、64 より小さい（Ratcatcher の `pins` は 0 なので、Ratcatcher を足しても変わらない。テスト `each_copy_pins_the_records_of_its_row`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`）。準備の上限は 64 より小さいので、固定された記録は入る札を除いて 63 以下で、64 の記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |
@@ -1368,7 +1373,7 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 - 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う。後の5枚は、現行の文面では起きない。2025 年 2 月のエラッタのページによる。旧い文面の見積りとして残す）: 25 個は全部同じ値なので、数 25 の1項目になる設計である。同じ値の Caravan の項目がまとまることは、試金石の第1群の単位で動かした（テスト `two_caravans_draw_two_cards_next_turn_one_at_a_time`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`）。Band of Misfits は動かしていない。
 - 追加ターン（Possession を Throne Room で重ねる）: 2023 年のエラッタで、重ねても Possession のターンは1つである。別のターンに予約されたものは、直前のターンのプレイヤーのものから行う（`ExtraTurns::take`、[turn-structure.md](../rules/turn-structure.md) の手順 1.2）。Q-0011 のユーザーの回答は予約された順だが、エンジンはそれに従わず、2つの wiki のページの決まりに従う。違いの最小の例は Q-0011 にある。
 - 山札の上の既知の札 17 枚（Bureaucrat を 17 回、引かずに）: 山札の位置の列に 17 個の分かった位置が積まれる設計である。列は総枚数まで持てる。
-- 手放せない場の記録: B の計算では、前の `pinned_bound` の式は M1 の正しい王国で 64 を超える。試金石の第1群の単位で、式を種類ごとの `pins` の和に決め直した（容量の表の場の記録の行）。受け入れる 29 種の最も深い王国で 51 である。
+- 手放せない場の記録: B の計算では、前の `pinned_bound` の式は M1 の正しい王国で 64 を超える。試金石の第1群の単位で、式を種類ごとの `pins` の和に決め直した（容量の表の場の記録の行）。受け入れる 30 種の最も深い王国で 51 である。
 
 種類の上限を上げる費用。`Counts` は1種類につき1バイトで、状態には 23 個ある（プレイヤーごとに 9 個、Supply、廃棄置き場、場の数の部分 2 個、`Turn::played`）。上限を 63 から 127 にすると、`Counts` で約 1,470 バイト、`KindTable` で約 190 バイト増え、山札の位置は 1 バイトに収まらなくなる（計算、測っていない）。
 
