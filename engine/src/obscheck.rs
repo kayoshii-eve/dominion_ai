@@ -1727,6 +1727,52 @@ mod tests {
         assert_ne!(reordered, read);
     }
 
+    /// Two worlds of P1's deck, stepped alike with the choices given, as `step_both` steps them;
+    /// the states and what the last step showed the viewer.
+    fn stepped(worlds: [State; 2], viewer: Player, choices: &[Choice]) -> ([State; 2], [Read; 2]) {
+        let [mut a, mut b] = worlds;
+        let (mut ca, mut cb) = WorldChance::pair(viewer, &mut Rng::new(1));
+        let mut reads = [Read::default(), Read::default()];
+        for &c in choices {
+            let d = a.decision().expect("a decision");
+            assert_eq!(b.decision(), Some(d), "the worlds ask alike");
+            let (x, xc, sa) = world_step(&a, &ca, c).expect("world A takes the choice");
+            let (y, yc, sb) = world_step(&b, &cb, c).expect("world B takes the choice");
+            (a, ca, b, cb) = (x, xc, y, yc);
+            let answer = public_answer(&d, c);
+            reads = [Read { answer, shown: sa }, Read { answer, shown: sb }];
+        }
+        ([a, b], reads)
+    }
+
+    /// The reduced game of `obscheck 3000 5 60000 20261218 1000`, pair 55057 of `two_worlds`:
+    /// P0, the viewer, plays Throne Room on Bandit, and its two plays turn up P1's four deck cards
+    /// two at a time and discard each pair face up. The worlds hold the same four cards in
+    /// another order, so the plays split them otherwise: Copper and Curse, then Copper and
+    /// Estate, against Estate and Curse, then two Coppers. The top shown after the first pair is
+    /// Copper in one world and Estate in the other. The worlds end in one state, so the viewer
+    /// knows the same of it in both: the observations are equal, and so is what the viewer read.
+    #[test]
+    fn throne_room_bandit_splitting_the_same_four_cards_otherwise_reads_the_same() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let orders = [[id::COPPER, id::CURSE, id::COPPER, id::ESTATE], [id::ESTATE, id::CURSE, id::COPPER, id::COPPER]];
+        let worlds = orders.map(|top| {
+            let mut g = Game::new(&["Throne Room", "Bandit"]);
+            g.arrange(P1, &[], &top, &[], &[]);
+            g.arrange(P0, &[id::THRONE_ROOM, id::BANDIT], &[], &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        assert_ne!(worlds[0], worlds[1]);
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
+        let ([a, b], [read_a, read_b]) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::BANDIT)]);
+        assert_eq!((a.size(Loc::Discard(P1)), b.size(Loc::Discard(P1))), (4, 4), "both pairs discarded");
+        assert_eq!(a, b, "the worlds end in one state");
+        assert_eq!(visible(&a, P0), visible(&b, P0));
+        assert_eq!(a.observe(P0), b.observe(P0));
+        assert_eq!(read_a, read_b, "the viewer can tell, the observations agree");
+    }
+
     /// What `step_seen` reads from the steps, card by card: a hand shown, a card shown as a
     /// Reaction, cards revealed from the deck then trashed and discarded, a card set aside and
     /// discarded, a card gained; and a hidden draw shows nothing (point c).
