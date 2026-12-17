@@ -368,10 +368,19 @@ impl Spec {
 
     /// The hand at the first decision of a turn past its start-of-turn window: `held` when the
     /// turn began, and one card for each of the `owed` draws while deck and discard pile hold
-    /// one (D1). `cards` counts the hand, deck, discard pile and set-aside cards, which those
+    /// one (D1), less one card for each Ratcatcher called while the hand held one, `trashed`
+    /// (adventures.md, Ratcatcher; the call trashes nothing from an empty hand). The calls and
+    /// the draws come in any order the player picks; the count is the same. `cards` counts the
+    /// hand, deck, discard pile and set-aside cards as they were when the turn began, which the
     /// draws do not change; set-aside cards are counted as back.
-    fn start_hand(held: u16, owed: u16, cards: u16) -> u16 {
-        (held + owed).min(cards)
+    fn start_hand(held: u16, owed: u16, trashed: u16, cards: u16) -> u16 {
+        (held + owed).min(cards) - trashed
+    }
+
+    /// Turn-structure 2.3 and adventures.md: a choice of Ratcatcher in the start-of-turn window
+    /// calls it, and the call trashes a card when the hand holds one.
+    fn trashes(asker: Asker, step: u8, c: Choice) -> bool {
+        asker == Asker::Turn(Phase::Start) && step == 1 && c == Choice::Card(id::RATCATCHER)
     }
 
     /// What stays in play after the Clean-up of `player`'s turn that played `played`, when `next`
@@ -1130,7 +1139,7 @@ fn transition(
             None => (held[q.index()], node.owed[q.index()], "as the harness left it".to_string()),
         };
         let hand = r.hand_after_start(q);
-        r.v.check(4, hand == Spec::start_hand(before, owed, cards), || {
+        r.v.check(4, hand == Spec::start_hand(before, owed, 0, cards), || {
             format!(
                 "at the first decision of {} past its start, P{}'s hand is {hand} cards, where it held {before} ({from}) and was owed {owed} Caravan draws",
                 words(w),

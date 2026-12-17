@@ -9,13 +9,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use crate::card::Live;
+use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
-use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer};
+use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
@@ -49,10 +51,12 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5),
-/// and Possession (Dominion-Alchemy-Rules p.5). A self-check kingdom is ten of them, as the
-/// rulebook asks (Dominion2nd p.3).
-pub const KINGDOM_CARDS: [&str; 29] = [
+/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
+/// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
+/// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14). A
+/// self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
+/// every shorter prefix (`pool`) drawing the kingdoms it drew before the cards after it ran.
+pub const KINGDOM_CARDS: [&str; 30] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -82,7 +86,20 @@ pub const KINGDOM_CARDS: [&str; 29] = [
     "Village",
     "Witch",
     "Workshop",
+    "Ratcatcher",
 ];
+
+/// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
+/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession. Each
+/// draws, seed for seed, the kingdoms the self-check drew when its last card was the newest one
+/// the engine ran, so the games of a kingdom without the newer cards compare byte for byte.
+pub fn pool(n: usize) -> Option<&'static [&'static str]> {
+    match n {
+        26 => Some(&BASE_SET),
+        29.. => KINGDOM_CARDS.get(..n),
+        _ => None,
+    }
+}
 
 /// Kingdom piles in a self-check game (Dominion2nd p.3).
 const KINGDOM_SIZE: usize = 10;
@@ -150,6 +167,66 @@ pub struct Report {
     pub extra_turns: [u64; 2],
     /// Extra turns not taken by the 2023 limits: Outpost turns, then possessed turns.
     pub extra_turns_not_taken: [u64; 2],
+    pub reserve: Reserve,
+}
+
+/// Whether `c` is a Reserve card the engine calls: a trigger of it is live on the Tavern mat.
+fn on_the_mat(c: CardId) -> bool {
+    Impl::of(c).is_some_and(|imp| (0..).map_while(|i| imp.trigger(i)).any(|t| t.live == Live::Tavern))
+}
+
+/// The plays and calls of Reserve cards (a trigger live on the Tavern mat: Ratcatcher), counted
+/// from the choices. Printed only when a Reserve card was played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reserve {
+    /// Games in which one was played, and in which one was called.
+    pub played_games: u64,
+    pub called_games: u64,
+    /// Calls: a window's choice of a card on the deciding player's mat.
+    pub calls: u64,
+    /// Turns in which two or more were called.
+    pub turns_with_two_calls: u64,
+    pub possessed_calls: u64,
+    /// Calls made while the hand held no card.
+    pub empty_hand_calls: u64,
+    /// Throne Room's choices of one.
+    pub throne_room_plays: u64,
+    /// The turn of the last call and the calls in it, while a game runs.
+    turn: (u16, u64),
+}
+
+impl Reserve {
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let Choice::Card(id) = c else { return };
+        if !on_the_mat(id) {
+            return;
+        }
+        match d.kind.asker {
+            Asker::Turn(_)
+                if d.kind.step == 1 && s.slot_of(id).is_some_and(|k| s.count(Loc::Tavern(d.subject), k) > 0) =>
+            {
+                self.calls += 1;
+                self.possessed_calls += u64::from(s.turn.kind == TurnKind::Possessed);
+                self.empty_hand_calls += u64::from(s.size(Loc::Hand(d.subject)) == 0);
+                self.turn =
+                    if self.turn.0 == s.turn.number { (s.turn.number, self.turn.1 + 1) } else { (s.turn.number, 1) };
+                self.turns_with_two_calls += u64::from(self.turn.1 == 2);
+            }
+            Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => self.throne_room_plays += 1,
+            _ => {}
+        }
+    }
+
+    /// Adds one game's counts; `played`: the game played a Reserve card.
+    fn absorb(&mut self, game: &Reserve, played: bool) {
+        self.played_games += u64::from(played);
+        self.called_games += u64::from(game.calls > 0);
+        self.calls += game.calls;
+        self.turns_with_two_calls += game.turns_with_two_calls;
+        self.possessed_calls += game.possessed_calls;
+        self.empty_hand_calls += game.empty_hand_calls;
+        self.throne_room_plays += game.throne_room_plays;
+    }
 }
 
 impl Report {
@@ -189,6 +266,21 @@ impl fmt::Display for Report {
             self.extra_turns_not_taken[0],
             self.extra_turns_not_taken[1]
         )?;
+        let r = &self.reserve;
+        if r.played_games > 0 {
+            writeln!(
+                f,
+                "reserve played_games={} called_games={} calls={} turns_with_two_calls={} possessed_calls={} \
+                 empty_hand_calls={} throne_room_plays={}",
+                r.played_games,
+                r.called_games,
+                r.calls,
+                r.turns_with_two_calls,
+                r.possessed_calls,
+                r.empty_hand_calls,
+                r.throne_room_plays
+            )?;
+        }
         write!(
             f,
             "maxima stack={} stack_bound={} in_play_records={} pinned_records={} pinned_bound={} pending={} \
@@ -428,6 +520,7 @@ struct Game {
     failure: Option<(Failure, String)>,
     plays: BTreeMap<CardId, u64>,
     kinds: BTreeMap<String, u64>,
+    reserve: Reserve,
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
@@ -521,6 +614,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         failure: (checks.step)(&s, &totals, bounds),
         plays: BTreeMap::new(),
         kinds: BTreeMap::new(),
+        reserve: Reserve::default(),
         end: None,
         measure: Measure::default(),
         bounds,
@@ -536,6 +630,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let c = choose(cfg.agent, d, &legal, &mut agent);
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
+        game.reserve.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         game.steps += 1;
@@ -583,6 +678,8 @@ fn run_with(cfg: &Config, checks: Checks) -> Report {
             }
             r.first_failure.get_or_insert_with(|| format!("game {g}: {e}"));
         }
+        let reserve_played = game.plays.iter().any(|(&c, &n)| n > 0 && on_the_mat(c));
+        r.reserve.absorb(&game.reserve, reserve_played);
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
         }
@@ -843,6 +940,91 @@ mod tests {
         });
         assert!(r.extra_turns[0] > 0 && r.extra_turns[1] > 0, "both kinds are taken: {r}");
         assert_eq!(printed(&r), named(&r), "{r}");
+    }
+
+    /// The `reserve` line names each counter after the field it prints, and a report in which no
+    /// Reserve card was played has no such line, so a run over a pool without one prints what it
+    /// printed before Ratcatcher ran.
+    #[test]
+    fn the_printed_reserve_line_carries_each_counter_under_its_own_name() {
+        fn printed(r: &Report) -> Option<Vec<(String, u64)>> {
+            let shown = r.to_string();
+            let line = shown.lines().find(|l| l.starts_with("reserve "))?;
+            let pairs = line.split(' ').skip(1).map(|kv| kv.split_once('=').expect("name=number"));
+            Some(pairs.map(|(k, v)| (k.to_string(), v.parse().expect("a number"))).collect())
+        }
+        let x = Reserve {
+            played_games: 2,
+            called_games: 3,
+            calls: 5,
+            turns_with_two_calls: 7,
+            possessed_calls: 11,
+            empty_hand_calls: 13,
+            throne_room_plays: 17,
+            ..Reserve::default()
+        };
+        let named = [
+            ("played_games", 2),
+            ("called_games", 3),
+            ("calls", 5),
+            ("turns_with_two_calls", 7),
+            ("possessed_calls", 11),
+            ("empty_hand_calls", 13),
+            ("throne_room_plays", 17),
+        ]
+        .map(|(k, v)| (k.to_string(), v))
+        .to_vec();
+        assert_eq!(printed(&Report { reserve: x, ..Report::default() }), Some(named));
+        assert_eq!(printed(&Report::default()), None);
+        let pool = &["Ratcatcher", "Throne Room", "Village", "Smithy"];
+        let r = run(&Config { games: 20, seed: 5, agent: Agent::Uniform, turn_cap: 400, pool });
+        let c = r.reserve;
+        assert!(c.played_games > 0 && c.called_games > 0 && c.calls >= c.called_games, "{r}");
+        assert_eq!(r.failures(), 0, "{r}");
+    }
+
+    /// Each counter counts its own case, from the choices: P0 calls two Ratcatchers in one
+    /// window and Throne Room plays one; in P1's possessed turn P0 calls P1's, from an empty
+    /// hand.
+    #[test]
+    fn the_reserve_counters_count_each_case_from_the_choices() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Ratcatcher", "Throne Room", "Possession"]);
+        let mut seen = Reserve::default();
+        let mut step = |g: &mut Game, c: Choice| {
+            seen.see(&g.s, g.s.decision().expect("a decision"), c);
+            g.step(c);
+        };
+        g.to_mat(P0, id::RATCATCHER);
+        g.to_mat(P0, id::RATCATCHER);
+        g.to_mat(P1, id::RATCATCHER);
+        g.arrange(
+            P0,
+            &[id::COPPER; 5],
+            &[id::ESTATE, id::THRONE_ROOM, id::RATCATCHER, id::POSSESSION, id::COPPER],
+            &[id::COPPER; 9],
+            &[],
+        );
+        g.arrange(P1, &[], &[], &[], &[]);
+        g.next_turn();
+        g.next_turn();
+        step(&mut g, card(id::RATCATCHER));
+        step(&mut g, card(id::ESTATE));
+        step(&mut g, card(id::RATCATCHER));
+        step(&mut g, card(id::COPPER));
+        step(&mut g, card(id::THRONE_ROOM));
+        step(&mut g, card(id::RATCATCHER));
+        while g.s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Action)) {
+            let c = if g.legal().contains(&card(id::POSSESSION)) { card(id::POSSESSION) } else { Choice::Stop };
+            step(&mut g, c);
+        }
+        g.next_turn();
+        assert_eq!(g.turn().1, crate::turn::TurnKind::Possessed);
+        step(&mut g, card(id::RATCATCHER));
+        let mut x = Reserve::default();
+        x.absorb(&seen, true);
+        let counts = [x.played_games, x.called_games, x.calls, x.turns_with_two_calls, x.possessed_calls];
+        assert_eq!((counts, x.empty_hand_calls, x.throne_room_plays), ([1, 1, 3, 1, 1], 1, 1));
     }
 
     /// `run` checks the state setup left before the first step: with a check that fails on any
@@ -1134,6 +1316,15 @@ pub(crate) mod kit {
             for &c in discard {
                 self.gain(p, c, GainTo::Discard);
             }
+        }
+
+        /// Test setup, not a game move: a `c` from the Supply goes onto `p`'s Tavern mat in public,
+        /// through play, as if `p` had played it.
+        pub(crate) fn to_mat(&mut self, p: Player, c: CardId) {
+            self.gain(p, c, GainTo::Hand);
+            let (k, hosts) = (self.slot(c), self.s.pending.hosts());
+            let r = self.s.zones.enter_play(&self.s.kinds, p, k, Loc::Hand(p), hosts, &mut self.rng).expect("a record");
+            assert_eq!(self.mv(p, Move::LeavePlay(r, Loc::Tavern(p))).moved, 1);
         }
 
         /// Test setup: the other player knows of `p`'s discard pile only its top card, as after a

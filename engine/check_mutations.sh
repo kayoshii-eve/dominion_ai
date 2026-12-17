@@ -148,6 +148,19 @@ expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
 expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
   "edit src/frame.rs 's/\n        \| Step::LookDiscard \{ player: _ \}//'"
 
+# The Reserve unit: a play's move of its own card names that card, and only the window calls a
+# card. A new kind of "this" must say whether the self-move can move it, and a new trigger zone
+# whether choosing its trigger calls the card; card code cannot aim its self-move at another card
+# by rebuilding its play, nor call a card itself.
+expect self_move_this_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
+expect call_zone_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Table \| Live::Held\(_\) => None,//'"
+expect card_reaims_its_self_move "error[E0451]" \
+  "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
+expect card_calls_a_card "error[E0603]" \
+  "edit src/cards/adventures/ratcatcher.rs 's/    h.plan\(\).ask\(TrashOne \{ owner: f.player \}\);/    let _ = crate::turn::call;\n    h.plan().ask(TrashOne { owner: f.player });/'"
+
 workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 for ((w = 0; w < workers; w++)); do
   (

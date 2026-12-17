@@ -17,7 +17,7 @@ use super::{code, sorted, words, Played, Spec, Throne, N, O, P, READINGS, T};
 use crate::chance::Rng;
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, CardId, Player};
-use crate::selfcheck::{choose, Agent, Capped, KINGDOM_CARDS};
+use crate::selfcheck::{choose, pool, Agent, Capped, KINGDOM_CARDS};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::Phase;
@@ -34,10 +34,10 @@ const DRAW_CAP: u64 = 4_000_000;
 /// the Caravan draws: set aside and returned, drawn short, discarded or put back before the turn.
 const SHORT_HANDS: [&str; 6] = ["Possession", "Chapel", "Caravan", "Outpost", "Militia", "Throne Room"];
 
-/// Ten of `KINGDOM_CARDS`. Game `g` forces Outpost and Possession in turn, both, one or neither,
-/// so that both extra-turn cards are in play often enough to count; the rest are drawn evenly.
-/// With `bias`, every game forces `SHORT_HANDS` instead.
-fn kingdom(g: u64, rng: &mut Rng, bias: bool) -> Kingdom {
+/// Ten of `cards`. Game `g` forces Outpost and Possession in turn, both, one or neither, so that
+/// both extra-turn cards are in play often enough to count; the rest are drawn evenly. With
+/// `bias`, every game forces `SHORT_HANDS` instead.
+fn kingdom(g: u64, rng: &mut Rng, bias: bool, cards: &[&str]) -> Kingdom {
     let forced: &[&str] = match g % 4 {
         _ if bias => &SHORT_HANDS,
         0 => &["Outpost", "Possession"],
@@ -45,7 +45,7 @@ fn kingdom(g: u64, rng: &mut Rng, bias: bool) -> Kingdom {
         2 => &["Possession"],
         _ => &[],
     };
-    let mut names: Vec<&str> = KINGDOM_CARDS.iter().copied().filter(|n| !forced.contains(n)).collect();
+    let mut names: Vec<&str> = cards.iter().copied().filter(|n| !forced.contains(n)).collect();
     let n = 10 - forced.len();
     for i in 0..n {
         let j = i + rng.below((names.len() - i) as u32) as usize;
@@ -195,6 +195,8 @@ struct Tally {
     draws_from_returned: u64,
     owed_from_possessed: u64,
     changed_before_start: u64,
+    /// Cards trashed by Ratcatchers called at the start of a turn whose hand was compared.
+    start_trashes: u64,
     in_play: u64,
     /// Boundaries whose Throne Rooms were not compared: nested Throne Rooms under `auto_single`.
     thrones_unseen: u64,
@@ -255,6 +257,7 @@ impl Tally {
         self.draws_from_returned += o.draws_from_returned;
         self.owed_from_possessed += o.owed_from_possessed;
         self.changed_before_start += o.changed_before_start;
+        self.start_trashes += o.start_trashes;
         self.in_play += o.in_play;
         self.thrones_unseen += o.thrones_unseen;
         self.decisions += o.decisions;
@@ -307,7 +310,8 @@ impl Tally {
         );
         println!(
             "{name}: short_outpost_hands={} short_caravan_draws={} short_several_draws={} set_aside_returns={} \
-             short_with_set_aside={} draws_from_returned={} owed_from_possessed={} changed_before_start={} set_aside_unseen={}",
+             short_with_set_aside={} draws_from_returned={} owed_from_possessed={} changed_before_start={} set_aside_unseen={} \
+             start_trashes={}",
             self.short_outpost_hands,
             self.short_caravan_draws,
             self.short_several_draws,
@@ -316,7 +320,8 @@ impl Tally {
             self.draws_from_returned,
             self.owed_from_possessed,
             self.changed_before_start,
-            self.set_aside_unseen
+            self.set_aside_unseen,
+            self.start_trashes
         );
         for (what, (n, e)) in &self.wrong {
             let p = KINDS.iter().find(|k| k.0 == *what).map_or(0, |k| k.1);
@@ -340,13 +345,14 @@ enum Held {
 }
 
 /// The hand to compare at the first decision of `player`'s turn past its start-of-turn window,
-/// where the `owed` Caravan draws are made (`Spec::start_hand`). `possessed`: a Caravan played in
-/// a possessed turn owes them.
+/// where the `owed` Caravan draws are made and the Ratcatchers called trash `trashed` cards
+/// (`Spec::start_hand`). `possessed`: a Caravan played in a possessed turn owes them.
 struct Start {
     player: Player,
     held: Held,
     owed: u16,
     possessed: bool,
+    trashed: u16,
 }
 
 /// One game: its seeds, the documents' state, the Caravan draws each player is owed by its own
@@ -491,18 +497,22 @@ impl Game {
     /// discard pile as they are then (the draws only move cards between them and the hand).
     fn start_hand(&mut self, t: &mut Tally, st: &Start) {
         let p = st.player;
-        let (cards, zones) = self.cards(p);
+        let (now, zones) = self.cards(p);
+        // The cards before the window: those trashed since are gone, or set aside in a possessed
+        // turn, where nothing else sets cards aside before the window closes.
+        let cards = now - self.s.size(Loc::PossessedTrash(p)) + st.trashed;
         let (held, from, set_aside) = match &st.held {
             Held::Seen(h) => (*h, "when the turn began", 0),
             Held::Drawn(played, a) => (Game::drawn(t, played, cards, *a), "drawn in its Clean-up", *a),
         };
-        let want = Spec::start_hand(held, st.owed, cards);
+        let want = Spec::start_hand(held, st.owed, st.trashed, cards);
         let own = matches!(st.held, Held::Drawn(..));
         t.start_hands += 1;
+        t.start_trashes += u64::from(st.trashed);
         t.owed_draws += u64::from(st.owed > 0);
         t.owed_after_another_turn += u64::from(st.owed > 0 && !own);
         t.owed_from_possessed += u64::from(st.owed > 0 && st.possessed);
-        let short = want < held + st.owed;
+        let short = want + st.trashed < held + st.owed;
         t.short_caravan_draws += u64::from(short);
         t.short_several_draws += u64::from(short && st.owed > 1);
         let without_returned = st.owed.min(cards.saturating_sub(set_aside + held));
@@ -514,11 +524,12 @@ impl Game {
         let hand = self.s.size(Loc::Hand(p));
         if hand != want {
             let detail = format!(
-                "at the first decision of {} (turn {}) P{}'s hand is {zones}, where it held {held} ({from}) and was owed {} Caravan draws, so the documents give {want}",
+                "at the first decision of {} (turn {}) P{}'s hand is {zones}, where it held {held} ({from}), was owed {} Caravan draws and trashed {} cards for Ratcatchers, so the documents give {want}",
                 words((self.s.turn.player.0, code(self.s.turn.kind))),
                 self.s.turn.number,
                 p.0,
-                st.owed
+                st.owed,
+                st.trashed
             );
             self.fail(t, "the hand at a turn's start", detail);
         }
@@ -530,7 +541,7 @@ impl Game {
         let mut tracker = Tracker::default();
         let mut set_aside = 0;
         while let Some(d) = self.s.decision() {
-            if d.kind.asker != Asker::Turn(Phase::Start) {
+            if self.s.turn.phase != Phase::Start {
                 if let Some(st) = self.start.take() {
                     self.start_hand(t, &st);
                 }
@@ -555,6 +566,9 @@ impl Game {
             }
             let c = pick(&self.s, d);
             tracker.record(d.kind.asker, d.kind.step, c);
+            if let Some(st) = self.start.as_mut().filter(|_| Spec::trashes(d.kind.asker, d.kind.step, c)) {
+                st.trashed += u16::from(self.s.size(Loc::Hand(st.player)) > 0);
+            }
             let x = Player(self.spec.now.0);
             set_aside = set_aside.max(self.s.size(Loc::PossessedTrash(x)));
             let number = self.s.turn.number;
@@ -589,14 +603,14 @@ fn seeds(base: u64, g: u64, agent: Agent) -> (u64, u64) {
     (r.next_u64(), r.next_u64())
 }
 
-/// One game. With `bias`, the kingdom holds `SHORT_HANDS` and Chapel trashes a card whenever it
-/// may, so decks run short.
-fn play(base: u64, g: u64, agent: Agent, bias: bool, t: &mut Tally) {
+/// One game of ten of `cards`. With `bias`, the kingdom holds `SHORT_HANDS` and Chapel trashes a
+/// card whenever it may, so decks run short.
+fn play(base: u64, g: u64, agent: Agent, bias: bool, cards: &[&str], t: &mut Tally) {
     let (cs, ag) = seeds(base, g, agent);
     let mut chance = Capped::new(cs, DRAW_CAP);
     let mut pick = Rng::new(ag);
     let auto_single = g % 2 == 0;
-    let s = kingdom(g, &mut pick, bias).start(Rules { auto_single }, &mut chance).expect("setup");
+    let s = kingdom(g, &mut pick, bias, cards).start(Rules { auto_single }, &mut chance).expect("setup");
     let mut game = Game::new(g, agent, auto_single, s);
     t.games += 1;
     game.first_hands(t);
@@ -724,7 +738,7 @@ fn boundary(
         match held {
             Some(held) => {
                 let (owed, possessed) = (game.owed[p.index()], game.owed_possessed[p.index()]);
-                game.start = Some(Start { player: p, held, owed, possessed });
+                game.start = Some(Start { player: p, held, owed, possessed, trashed: 0 });
             }
             None if p == x => t.set_aside_unseen += 1,
             None => t.start_hands_unseen += 1,
@@ -741,11 +755,11 @@ fn boundary(
     true
 }
 
-fn run(base: u64, agent: Agent, games: u64, bias: bool) -> Tally {
+fn run(base: u64, agent: Agent, games: u64, bias: bool, cards: &[&str]) -> Tally {
     let start = Instant::now();
     let mut t = Tally::default();
     for g in 0..games {
-        play(base, g, agent, bias, &mut t);
+        play(base, g, agent, bias, cards, &mut t);
     }
     t.seconds = start.elapsed().as_secs_f64();
     t
@@ -767,14 +781,18 @@ fn env(name: &str) -> Option<u64> {
 /// was never below 9 over sixteen seeds (`SEED`, 1 to 15) at its size, so that a change in the
 /// games alone does not fail it; the others fell to 0, 1 or 2 there, and only the full run
 /// requires them. `NATURAL_BIAS` (nonzero) makes the full run's games the biased ones of `play`.
+/// `NATURAL_POOL` draws the kingdoms from a shorter pool (`selfcheck::pool`): 29 plays the games of
+/// the units before Ratcatcher ran.
 fn verify(name: &str, games: u64, full: bool) {
     let base = env("NATURAL_SEED").unwrap_or(SEED);
     let games = if full { env("NATURAL_GAMES").unwrap_or(games) } else { games };
     let bias = full && env("NATURAL_BIAS").is_some_and(|b| b != 0);
+    let n = env("NATURAL_POOL").map_or(KINGDOM_CARDS.len(), |n| n as usize);
+    let cards = pool(n).unwrap_or_else(|| panic!("NATURAL_POOL={n} names no pool"));
     println!("{name}: seed={base:#x} games per agent={games}{}", if bias { " bias=short hands" } else { "" });
     let mut all = Tally::default();
     for agent in [Agent::Uniform, Agent::Greedy] {
-        let t = run(base, agent, games, bias);
+        let t = run(base, agent, games, bias, cards);
         t.print(&format!("{name} agent={agent:?}"));
         all.absorb(t);
     }
@@ -797,6 +815,8 @@ fn verify(name: &str, games: u64, full: bool) {
     for (what, n, small) in reached {
         assert!(n > 0 || !(full || small), "{name}: no {what} in these games, so the check says nothing about them");
     }
+    let ratcatcher = cards.contains(&"Ratcatcher");
+    assert!(all.start_trashes > 0 || !(full && ratcatcher), "{name}: no start_trashes in these games");
     assert_eq!(all.wrong(), 0, "{name}: differences from the documents, printed above");
 }
 

@@ -38,7 +38,7 @@ pub const DEFAULT_TURN_LIMIT: u16 = 1000;
 ///   Caravan, Outpost and Possession: `a_step_through_an_outpost_turn_a_lapsed_turn_and_a_possessed_turn_starts_two_turns`
 ///   builds the longest runs by hand, `a_game_with_extra_turns_at_the_largest_limit_...` plays
 ///   Outpost and possessed turns up to this limit, and `batch turns` counts the turns each step
-///   starts over random kingdoms of the 29 cards.
+///   starts over random kingdoms of the kingdom cards setup accepts.
 pub const MAX_TURN_LIMIT: u16 = encode::MAX_TURN - 2;
 
 /// Whether `limit` is a turn limit `VecEnv` and the single-game handle accept.
@@ -1429,11 +1429,13 @@ mod tests {
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
     }
 
-    /// Games 2 and 3 hold Possession and the greedy agent plays them: observations of possessed
-    /// turns compare too, and the check counts those whose set-aside cards the row cannot hold.
+    /// Games 2 and 3 of every four hold Possession and the greedy agent plays them: observations
+    /// of possessed turns compare too, and the check counts those whose set-aside cards the row
+    /// cannot hold. Over the 30 cards with Ratcatcher, the first of those games to reach a
+    /// possessed turn is among games 12 to 15 (none in 12 games, 88 rows in 16).
     #[test]
     fn a_row_gives_back_every_reader_it_carries_in_possessed_turns() {
-        let r = check::lossless(4, SEED, &KINGDOM_CARDS);
+        let r = check::lossless(16, SEED, &KINGDOM_CARDS);
         println!("{r}");
         assert!(!r.failed(), "{r}");
         assert!(r.possessed_turn > 0, "{r}");
@@ -1704,10 +1706,11 @@ mod tests {
     }
 
     /// `MAX_TURN_LIMIT` assumes a step runs two turns at most (rule A1), and one with `auto_single`
-    /// off. Uniform play over random kingdoms of the 29 cards: no row's turn number rises by more
-    /// than that between calls. A step that runs two turns needs a turn that returns no decision,
-    /// which random play almost never gives, so this run may not reach two; the hand-built test
-    /// above does, and the bound rests on rule A1 (`docs/rules/turn-structure.md`).
+    /// off. Uniform play over random kingdoms of every kingdom card setup accepts: no row's turn
+    /// number rises by more than that between calls. A step that runs two turns needs a turn that
+    /// returns no decision, which random play almost never gives, so this run may not reach two;
+    /// the hand-built test above does, and the bound rests on rule A1
+    /// (`docs/rules/turn-structure.md`).
     #[test]
     fn a_step_runs_at_most_two_turns_with_auto_single_on_and_off() {
         for (auto_single, most) in [(true, 2), (false, 1)] {
@@ -1904,8 +1907,9 @@ mod tests {
         }
     }
 
-    /// Over the 29 kingdom cards, and in kingdoms with Outpost and Possession played by the greedy
-    /// agent, where the final turn number counts extra turns and the normal turns do not.
+    /// Over every kingdom card setup accepts, and in kingdoms with Outpost and Possession played by
+    /// the greedy agent, where the final turn number counts extra turns and the normal turns do
+    /// not.
     #[test]
     fn the_outcome_is_the_rulebook_s_including_ties_broken_by_turns() {
         let mut seen = [0u32; 4];

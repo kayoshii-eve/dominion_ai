@@ -8,9 +8,10 @@
 //! `cargo run --release --example batch -- parts <states> <seed>`
 //! `cargo run --release --example batch -- layout`
 //!
-//! The pool is the number of kingdom cards random kingdoms are drawn from: 26 for the base set
-//! alone, which plays the games of the units before the probe cards seed for seed, or the
-//! default, every kingdom card the engine runs (29).
+//! The pool is the number of kingdom cards random kingdoms are drawn from (`selfcheck::pool`): 26
+//! for the base set alone, which plays the games of the units before the probe cards seed for
+//! seed, 29 for the cards before Ratcatcher, or the default, every kingdom card the engine runs
+//! (30).
 
 use std::hint::black_box;
 use std::process::ExitCode;
@@ -18,7 +19,7 @@ use std::time::Instant;
 
 use dominion_engine::batchcheck::{self, Arrays, WithCards};
 use dominion_engine::encode::{self, Kinds};
-use dominion_engine::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+use dominion_engine::selfcheck::{self, Agent, KINGDOM_CARDS};
 use dominion_engine::{Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
 
 fn numbers(args: &[String]) -> Vec<u64> {
@@ -27,11 +28,9 @@ fn numbers(args: &[String]) -> Vec<u64> {
 
 /// The pool named by its size, `KINGDOM_CARDS` when none is given.
 fn pool(arg: Option<&u64>) -> &'static [&'static str] {
-    match arg.copied().unwrap_or(KINGDOM_CARDS.len() as u64) {
-        26 => &BASE_SET,
-        n if n == KINGDOM_CARDS.len() as u64 => &KINGDOM_CARDS,
-        n => panic!("a pool of 26 or {} cards, not {n}", KINGDOM_CARDS.len()),
-    }
+    let n = arg.copied().unwrap_or(KINGDOM_CARDS.len() as u64);
+    selfcheck::pool(n as usize)
+        .unwrap_or_else(|| panic!("a pool of 26 or 29 to {} cards, not {n}", KINGDOM_CARDS.len()))
 }
 
 fn check(args: &[u64]) -> ExitCode {

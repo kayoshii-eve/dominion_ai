@@ -69,8 +69,9 @@ struct Runs {
     cont: usize,
     /// Frames its trigger or later effect writes when a window fires it during a play.
     fires: usize,
-    /// Frames its later effect writes when the start-of-turn window fires it, a step's shuffle
-    /// window and the step again counted (Caravan's draw).
+    /// Frames its later effect or its trigger writes when the start-of-turn window fires it, a
+    /// step's shuffle window and the step again counted (Caravan's draw), or a move's window
+    /// (Ratcatcher's trash).
     starts: usize,
     /// In-play records one copy can keep pinned (`Kingdom::pinned_bound`): a Duration that hosts
     /// its later effect pins itself; Throne Room pins itself and, over a chain of Throne Rooms,
@@ -99,11 +100,12 @@ impl Runs {
 }
 
 /// The kinds the run loop runs: the seven basic cards, the 26 kingdom cards of the base set
-/// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), and Possession with the Potion
-/// it needs (Dominion-Alchemy-Rules p.2, p.5). A kingdom that needs any other card is refused at
-/// setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached.
-/// Those units add their cards here.
-const RUNS: [Runs; 37] = [
+/// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
+/// needs (Dominion-Alchemy-Rules p.2, p.5), and Ratcatcher (Dominion-Adventures-Rules p.5,
+/// p.14). A kingdom that needs any other card is refused at setup with `NotRunYet`, so the
+/// unfinished bodies that wait for later units cannot be reached. Those units add their cards
+/// here.
+const RUNS: [Runs; 38] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -147,6 +149,9 @@ const RUNS: [Runs; 37] = [
     row(id::POACHER, 4, 1, 0),
     // The extra turn of the other player.
     row(id::POSSESSION, 1, 0, 0),
+    // The draw, the Action, the move to the Tavern mat. Called at the start of a turn, it asks
+    // for a card to trash; the answer's trash, then the trash window in its place (1).
+    row(id::RATCATCHER, 3, 0, 0).starts(1),
     row(id::REMODEL, 1, 2, 0),
     // Answer: a trash or discard from the deck, its window under the next ask: 2.
     row(id::SENTRY, 4, 2, 0),
@@ -592,7 +597,7 @@ mod tests {
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
-        assert_eq!(accepted.len(), 29, "the whole base set, Caravan, Outpost and Possession");
+        assert_eq!(accepted.len(), 30, "the whole base set, Caravan, Outpost, Possession and Ratcatcher");
         for name in ["Royal Carriage", "Band of Misfits", "Overlord", "Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
@@ -719,6 +724,7 @@ mod tests {
             "Moneylender cont",
             "Poacher cont",
             "Possession plan",
+            "Ratcatcher starts",
             "Remodel plan",
             "Remodel cont",
             "Sentry cont",
@@ -755,6 +761,7 @@ mod tests {
         assert_eq!(bound(&["Throne Room"]), 5 + 10, "ten copies, a level each");
         assert_eq!(bound(&["Caravan"]), 5, "its next-turn draw over a shuffle reaches a Treasure's five");
         assert_eq!(bound(&["Outpost"]), 6, "three steps, the first running");
+        assert_eq!(bound(&["Ratcatcher"]), 6, "three steps, the draw shuffling under two more");
         let all = ["Throne Room", "Vassal", "Moat", "Militia", "Market"];
         assert_eq!(bound(&all), 7 + 20, "twenty card players over the deepest play");
     }
@@ -779,6 +786,25 @@ mod tests {
         let caravan = runs(id::CARAVAN).expect("a row");
         assert_eq!(g.max.stack, START + caravan.starts);
         assert_eq!(g.max.stack, 5);
+    }
+
+    /// The start-of-turn term reached by a call: Ratcatcher's question, then its trash and the
+    /// trash window in its place, above the window again, the Action decision and `SetPhase`:
+    /// four frames, `START` and Ratcatcher's `starts`.
+    #[test]
+    fn ratcatcher_s_call_reaches_the_start_term() {
+        use crate::selfcheck::kit::{card, Game, P0 as ME};
+        let mut g = Game::new(&["Ratcatcher"]);
+        g.to_mat(ME, id::RATCATCHER);
+        g.arrange(ME, &[id::COPPER; 5], &[id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+        g.next_turn();
+        g.next_turn();
+        g.max = crate::frame::Measure::default();
+        g.step(card(id::RATCATCHER));
+        g.step(card(id::ESTATE));
+        let ratcatcher = runs(id::RATCATCHER).expect("a row");
+        assert_eq!(g.max.stack, START + ratcatcher.starts);
+        assert_eq!(g.max.stack, 4);
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
@@ -902,7 +928,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 26, "every Action the engine runs but the two card players");
+        assert_eq!(lines.len(), 27, "every Action the engine runs but the two card players");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

@@ -6,8 +6,9 @@
 //!
 //! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap] [pool]`
 //!
-//! The pool is the number of kingdom cards the kingdoms are drawn from: 26 for the base set
-//! alone, or the default, every kingdom card the engine runs.
+//! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
+//! the base set alone, 29 for the cards before Ratcatcher, or the default, every kingdom card the
+//! engine runs.
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -15,18 +16,16 @@ use std::time::Instant;
 use dominion_engine::obscheck::{
     hand_worlds, possessed_worlds, run, sampled_worlds, throne_worlds, two_worlds, Config,
 };
-use dominion_engine::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+use dominion_engine::selfcheck::{self, Agent, KINGDOM_CARDS};
 
 fn main() -> ExitCode {
     let args: Vec<u64> = std::env::args().skip(1).map(|a| a.parse().expect("numbers only")).collect();
     let arg = |i: usize, default: u64| args.get(i).copied().unwrap_or(default);
     let (games, playouts, pairs, seed) = (arg(0, 1000), arg(1, 5), arg(2, 1000), arg(3, 1));
     let turn_cap = u16::try_from(arg(4, 1000)).expect("a turn cap below 65536");
-    let pool: &'static [&'static str] = match arg(5, KINGDOM_CARDS.len() as u64) {
-        26 => &BASE_SET,
-        n if n == KINGDOM_CARDS.len() as u64 => &KINGDOM_CARDS,
-        n => panic!("a pool of 26 or {} cards, not {n}", KINGDOM_CARDS.len()),
-    };
+    let n = arg(5, KINGDOM_CARDS.len() as u64);
+    let pool = selfcheck::pool(n as usize)
+        .unwrap_or_else(|| panic!("a pool of 26 or 29 to {} cards, not {n}", KINGDOM_CARDS.len()));
     let mut failed = false;
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();
