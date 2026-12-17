@@ -2375,33 +2375,50 @@ mod tests {
 
     /// The pile's top after Clean-up, a several-at-once discard and a discard of the set-aside
     /// group is drawn by `Chance` from the cards discarded, not fixed by slot (assumption,
-    /// Q-0004), and nothing else P0 holds unseen by P1 moves it. Each case discards 2, 1 and 1
-    /// cards of three kinds, in two worlds that differ only in P0's hidden cards that stay where
-    /// they are: the hand (Clean-up discards the whole hand, so there the hand is the case's
-    /// own), the discard pile under one public top, and the deck, each of one size in both. The
-    /// first world holds kinds of the set-aside group in each of the three, the second in none;
-    /// the observation check reads no top that a face-up discard showed, so this test is what
-    /// guards that rule. Over seeds 0 to 5,999 in each world, each kind's count must agree
-    /// between the worlds within 5 standard deviations of the difference
-    /// (`sqrt(2 * 6,000 * p * (1 - p))`), and be on top at least once and within 5 standard
-    /// deviations of 6,000 times its share (binomial). Exact tails beyond those bands are at most
-    /// 6.1e-7 per count, so a correct pick fails one of the 27 counts with probability below 2e-5
-    /// (union bound).
+    /// Q-0004), and nothing a player holds unseen by the other moves it. Each case discards 2, 1
+    /// and 1 cards of three kinds. The base world holds none of those kinds in the places where
+    /// each player keeps cards the other has not seen: the hand, the discard pile under its
+    /// public top, the deck's unknown cells, and deck cells its owner alone has seen. Each other
+    /// world puts discarded kinds in one of those places of one player and changes nothing
+    /// else: every size, both public tops and every mark stay (Clean-up discards P0's whole
+    /// hand, so there P0's hand is the case's own). The observation check reads no top that a
+    /// face-up discard showed, so this test is what guards that rule. Over seeds 0 to 5,999 in
+    /// each world, each kind's count must agree between each world and the base within 5
+    /// standard deviations of the difference (`sqrt(2 * 6,000 * p * (1 - p))`), and be on top
+    /// at least once and within 5 standard deviations of 6,000 times its share (binomial).
+    /// Exact tails beyond those bands are at most 6.1e-7 per count, so a correct pick fails one
+    /// of the 153 counts with probability below 1e-4 (union bound, as if the worlds drew
+    /// independently; they share the seeds, so the engine's counts agree exactly).
     #[test]
     fn the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded() {
         const N: u32 = 6_000;
         type Case = fn(&mut Fx);
-        type Hidden = [[(usize, u8); 2]; 3];
-        let worlds: [Hidden; 2] = [
-            [[(COPPER, 1), (8, 1)], [(ESTATE, 1), (COPPER, 1)], [(SILVER, 2), (ESTATE, 1)]],
-            [[(GOLD, 1), (ESTATE, 1)], [(ESTATE, 1), (GOLD, 1)], [(GOLD, 2), (ESTATE, 1)]],
-        ];
-        let hide = |fx: &mut Fx, [hand, pile, deck]: &Hidden| {
-            fx.om(P0).hand = counts(hand);
-            fx.om(P0).discard = counts(pile);
-            fx.om(P0).discard_seen = counts(&[(ESTATE, 1)]);
-            fx.om(P0).discard_top = Some(s(ESTATE));
-            fx.deck(P0, deck, &[]);
+        type Hidden = [&'static [(usize, u8)]; 4];
+        const PLACES: [&str; 4] =
+            ["hand", "discard pile under its public top", "unknown deck cells", "deck cells seen by its owner only"];
+        const NONE: Hidden = [&[(GOLD, 1), (4, 1)], &[(GOLD, 1)], &[(GOLD, 2), (4, 1)], &[(GOLD, 1), (4, 1)]];
+        const SOME: Hidden =
+            [&[(COPPER, 1), (8, 1)], &[(COPPER, 1)], &[(SILVER, 2), (ESTATE, 1)], &[(COPPER, 1), (8, 1)]];
+        let mut worlds = vec![(String::from("the base world"), [NONE; 2])];
+        for p in [P0, P1] {
+            for (i, place) in PLACES.iter().enumerate() {
+                let mut w = [NONE; 2];
+                w[p.index()][i] = SOME[i];
+                worlds.push((format!("P{}'s {place}", p.index()), w));
+            }
+        }
+        let hide = |fx: &mut Fx, hidden: &[Hidden; 2]| {
+            for (p, [hand, pile, unknown, own]) in [P0, P1].into_iter().zip(hidden) {
+                let mut cells = Vec::new();
+                for &(k, n) in *own {
+                    cells.extend((0..n).map(|_| (k, Seen::only(p))));
+                }
+                fx.om(p).hand = counts(hand);
+                fx.om(p).discard = counts(pile).with(s(ESTATE), 1);
+                fx.om(p).discard_seen = counts(&[(ESTATE, 1)]);
+                fx.om(p).discard_top = Some(s(ESTATE));
+                fx.deck(p, unknown, &cells);
+            }
         };
         let cases: [(&str, [(usize, u32); 3], Case); 3] = [
             ("cleanup", [(COPPER, 2), (ESTATE, 1), (9, 1)], |fx| {
@@ -2428,33 +2445,39 @@ mod tests {
         let alike =
             |a: u32, b: u32, p: f64| (a as f64 - b as f64).abs() <= 5.0 * (2.0 * N as f64 * p * (1.0 - p)).sqrt();
         for (name, shares, case) in cases {
-            let mut tops = [[0u32; KINDS]; 2];
-            for (tops, hidden) in tops.iter_mut().zip(&worlds) {
-                for seed in 0..N {
-                    let mut fx = Fx::new();
-                    hide(&mut fx, hidden);
-                    fx.rng = Rng::new(u64::from(seed));
-                    case(&mut fx);
-                    tops[fx.o(P0).discard_top.expect("a top").index()] += 1;
+            let tops: Vec<[u32; KINDS]> = worlds
+                .iter()
+                .map(|(_, hidden)| {
+                    let mut tops = [0u32; KINDS];
+                    for seed in 0..N {
+                        let mut fx = Fx::new();
+                        hide(&mut fx, hidden);
+                        fx.rng = Rng::new(u64::from(seed));
+                        case(&mut fx);
+                        tops[fx.o(P0).discard_top.expect("a top").index()] += 1;
+                    }
+                    tops
+                })
+                .collect();
+            for ((place, _), t) in worlds.iter().zip(&tops).skip(1) {
+                for k in 0..KINDS {
+                    let p = shares.iter().find(|&&(x, _)| x == k).map_or(0.0, |&(_, c)| c as f64 / 4.0);
+                    let (a, b) = (t[k], tops[0][k]);
+                    assert!(
+                        alike(a, b, p),
+                        "{name}: the top depends on {place}: kind {k} on top {a} times with discarded kinds there and \
+                         {b} times without, of {N}"
+                    );
                 }
             }
-            for k in 0..KINDS {
-                let p = shares.iter().find(|&&(x, _)| x == k).map_or(0.0, |&(_, c)| c as f64 / 4.0);
-                let [a, b] = tops.map(|t| t[k]);
-                assert!(
-                    alike(a, b, p),
-                    "{name}: the top depends on P0's hidden cards: kind {k} on top {a} and {b} times of {N} in two \
-                     worlds that differ only in them"
-                );
-            }
-            for (w, tops) in tops.iter().enumerate() {
+            for ((world, _), t) in worlds.iter().zip(&tops) {
                 for (k, c) in shares {
-                    assert!(tops[k] > 0, "{name}, world {w}: kind {k} never on top");
-                    let n = tops[k];
-                    assert!(within(n, c as f64 / 4.0), "{name}, world {w}: kind {k} on top {n} times of {N}");
+                    assert!(t[k] > 0, "{name}, {world}: kind {k} never on top");
+                    let n = t[k];
+                    assert!(within(n, c as f64 / 4.0), "{name}, {world}: kind {k} on top {n} times of {N}");
                 }
-                let only = shares.iter().map(|&(k, _)| tops[k]).sum::<u32>();
-                assert_eq!(only, N, "{name}, world {w}: only discarded kinds");
+                let only = shares.iter().map(|&(k, _)| t[k]).sum::<u32>();
+                assert_eq!(only, N, "{name}, {world}: only discarded kinds");
             }
         }
     }
