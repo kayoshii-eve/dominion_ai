@@ -28,7 +28,7 @@ impl Selects<Poverty> for DiscardDown {
         self.owner
     }
 
-    fn set(&self, s: &State) -> SetSpec {
+    fn set(&self, _s: &State) -> SetSpec {
         SetSpec { from: Loc::Hand(self.owner), min: self.excess, max: self.excess }
     }
 

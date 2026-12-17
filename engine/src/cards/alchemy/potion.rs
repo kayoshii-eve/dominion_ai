@@ -10,7 +10,7 @@ impl Behavior for Potion {
     const AUTOPLAY: Autoplay = Autoplay::Safe;
 }
 
-fn play(h: Hook<'_, Potion>, me: Me) {
+fn play(h: Hook<'_, Potion>, _me: Me) {
     h.plan().add_potions(1);
 }
 

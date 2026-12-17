@@ -34,7 +34,7 @@ impl Decide<TheSkysGift> for Offer {
         self.owner
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
     fn resume(self, h: Hook<'_, TheSkysGift>, a: Option<Accept>) {
         match a {

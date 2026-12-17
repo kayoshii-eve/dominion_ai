@@ -52,9 +52,9 @@ impl Decide<Sentry> for FateOf {
         self.me.owner()
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
-    fn allows(&self, s: &State, a: Fate) -> bool {
+    fn allows(&self, s: &State, _a: Fate) -> bool {
         s.known_top(self.me.owner(), self.back).is_some()
     }
 
@@ -93,7 +93,7 @@ impl Decide<Sentry> for Order {
         self.me.owner()
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, a: OnTop) -> bool {
         let owner = self.me.owner();

@@ -424,6 +424,13 @@ pub(crate) enum Step {
     ToTavern(Me),
     /// Calls a Reserve card: Tavern mat to play. The engine plans it ahead of the card's `fire`,
     /// which then gets the called card's own `Me` in `Fired::me` (B2).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "built when a Reserve card is called from the Tavern mat: a later probe unit (Ratcatcher, Royal Carriage)"
+        )
+    )]
     Call {
         owner: Player,
         card: Slot,
@@ -533,7 +540,7 @@ impl Decide<Engine> for ActionPhase {
         self.player
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.player)
     }
 
@@ -645,7 +652,7 @@ impl Decide<Engine> for Treasures {
         self.player
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.player)
     }
 
@@ -742,7 +749,7 @@ impl Decide<Engine> for Buys {
         self.player
     }
 
-    fn among(&self, s: &State) {}
+    fn among(&self, _s: &State) {}
 
     /// An Event with `Behavior::ONCE_PER_GAME` is offered only while its bit in
     /// `Tokens::events_used` is clear; buying it sets the bit (Inheritance, B5).
@@ -781,7 +788,7 @@ impl Decide<Engine> for NightPhase {
         self.player
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.player)
     }
 
@@ -836,7 +843,7 @@ impl Decide<Engine> for Window {
         self.player
     }
 
-    fn among(&self, s: &State) -> Window {
+    fn among(&self, _s: &State) -> Window {
         *self
     }
 
@@ -965,13 +972,13 @@ impl Decide<Engine> for ChooseWay {
         self.me.owner()
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among { place: Place::Ways, ..Among::hand(self.me.owner()) }
     }
 
     /// A Way replaces the card's instructions for this play, so a Trait that follows the
     /// instructions twice does not run the Way twice (DomPlunder p.8).
-    fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
+    fn resume(self, _h: Hook<'_, Engine>, _a: Option<Slot>) {
         todo!("choosing a Way for {:?}: the probe unit (Way of the Mouse)", self.me)
     }
 }

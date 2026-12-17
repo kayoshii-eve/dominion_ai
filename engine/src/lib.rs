@@ -23,11 +23,6 @@
 //! | `batch`     | `VecEnv`, the many-games stepper behind the Python binding (`python/`)  |
 //! | `encode`    | the numeric encoding of an `Observation`, and its inverse              |
 
-// Bodies are todo!() until the kernel unit, so most items have no caller and most parameters
-// are unread. While these allows stand, a green `-D warnings` build does not notice a hook that
-// ignores its `Hook` or `Me`, or a function nothing calls (design document, "検査の限界").
-// The kernel unit removes them as the bodies land.
-#![allow(dead_code, unused_variables, private_interfaces, private_bounds)]
 #![deny(unused_must_use)]
 #![forbid(unsafe_code)]
 

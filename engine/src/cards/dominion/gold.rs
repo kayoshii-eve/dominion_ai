@@ -10,7 +10,7 @@ impl Behavior for Gold {
     const AUTOPLAY: Autoplay = Autoplay::Safe;
 }
 
-fn play(h: Hook<'_, Gold>, me: Me) {
+fn play(h: Hook<'_, Gold>, _me: Me) {
     let coins = if h.state().turn_has(Flag::EnviousTreasure) { 1 } else { 3 };
     h.plan().add_coins(coins);
 }

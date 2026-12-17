@@ -140,6 +140,7 @@ impl Steps {
     }
 
     /// Frames planned and not flushed yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by a setup test only"))]
     pub(in crate::kernel) fn planned(&self) -> usize {
         self.planned.len()
     }
@@ -268,11 +269,11 @@ pub(crate) trait Paused: Copy {
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal>;
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance);
     /// Resumes an `After` or `Later` frame with what the engine hands it.
-    fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
+    fn deliver(self, _s: &State, _steps: &mut Steps, _d: Delivery) {
         unreachable!("engine frames receive no delivery")
     }
     /// For a `later` frame in `State::pending`: whether the window's event concerns it.
-    fn wants(&self, s: &State, f: &Fired) -> bool {
+    fn wants(&self, _s: &State, _f: &Fired) -> bool {
         true
     }
     /// An `after` frame, which receives the outcome of the step just above it (B10).
@@ -786,11 +787,11 @@ mod set_picks {
             P0
         }
 
-        fn set(&self, s: &State) -> SetSpec {
+        fn set(&self, _s: &State) -> SetSpec {
             SetSpec { from: self.from, min: self.min, max: self.max }
         }
 
-        fn allows(&self, s: &State, card: Slot) -> bool {
+        fn allows(&self, _s: &State, card: Slot) -> bool {
             self.allows >> card.index() & 1 == 1
         }
 

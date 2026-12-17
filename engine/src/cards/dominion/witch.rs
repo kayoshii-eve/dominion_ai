@@ -19,7 +19,7 @@ fn play(h: Hook<'_, Witch>, me: Me) {
 pub(crate) struct Hit;
 
 impl Victim<Witch> for Hit {
-    fn hit(self, h: Hook<'_, Witch>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Witch>, _attacker: Me, victim: Player) {
         if let Some(curse) = h.state().slot_of(id::CURSE) {
             h.plan().gain(victim, curse, GainTo::Discard);
         }

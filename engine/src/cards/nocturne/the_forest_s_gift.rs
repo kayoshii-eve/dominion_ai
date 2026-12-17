@@ -11,7 +11,7 @@ impl Behavior for TheForestsGift {
     const KEEP_UNTIL_CLEANUP: bool = true;
 }
 
-fn receive(h: Hook<'_, TheForestsGift>, p: Player) {
+fn receive(h: Hook<'_, TheForestsGift>, _p: Player) {
     let mut plan = h.plan();
     plan.add_buys(1);
     plan.add_coins(1);

@@ -72,11 +72,11 @@ impl Decide<Library> for Skip {
         self.owner
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::hand(self.owner)
     }
 
-    fn allows(&self, s: &State, a: Option<Slot>) -> bool {
+    fn allows(&self, _s: &State, a: Option<Slot>) -> bool {
         a.is_none_or(|c| c == self.card)
     }
 

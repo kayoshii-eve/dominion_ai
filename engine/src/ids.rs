@@ -190,6 +190,7 @@ impl Boon {
 }
 
 impl Hex {
+    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
     pub(crate) fn id(self) -> CardId {
         HEXES[self.0 as usize]
     }
@@ -222,6 +223,10 @@ impl StateCard {
 
     /// Both sides of this side's card, as bits: taking one side returns the other (Misery turns
     /// Miserable into Twice Miserable).
+    #[expect(
+        dead_code,
+        reason = "called when a State is taken and its other side goes: a later probe unit (Delusion, Envy, Misery)"
+    )]
     pub(crate) const fn card_bits(self) -> u8 {
         match self {
             StateCard::Deluded | StateCard::Envious => StateCard::Deluded.bit() | StateCard::Envious.bit(),
@@ -233,7 +238,13 @@ impl StateCard {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/card_table.rs"));
+#[expect(dead_code, reason = "x")]
+mod table {
+    use super::*;
+    include!(concat!(env!("OUT_DIR"), "/card_table.rs"));
+}
+pub use table::CARD_COUNT;
+pub(crate) use table::{id, BOONS, HEXES, INFO};
 
 #[cfg(test)]
 mod tests {

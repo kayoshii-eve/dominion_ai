@@ -25,7 +25,7 @@ pub(crate) struct Hit;
 
 impl Victim<Bandit> for Hit {
     /// The discard is written after the ask, so it runs whether or not the ask had a choice.
-    fn hit(self, h: Hook<'_, Bandit>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Bandit>, _attacker: Me, victim: Player) {
         let mut p = h.plan();
         p.reveal_top(victim, 2);
         p.ask(TrashOne { victim });
@@ -45,7 +45,7 @@ impl Decide<Bandit> for TrashOne {
         self.victim
     }
 
-    fn among(&self, s: &State) -> Among {
+    fn among(&self, _s: &State) -> Among {
         Among::zone(Loc::Aside(self.victim))
     }
 

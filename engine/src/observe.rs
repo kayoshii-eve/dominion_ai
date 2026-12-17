@@ -116,13 +116,13 @@ struct Mask<'a> {
 }
 
 impl Hidden for Mask<'_> {
-    fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
+    fn drawn(&mut self, owner: Player, _types: Types, card: &mut Slot) {
         if !knows_drawn(self.s, self.viewer, owner) {
             *card = HIDDEN;
         }
     }
 
-    fn unreached(&mut self, what: &'static str) {
+    fn unreached(&mut self, _what: &'static str) {
         self.unreached = self.unreached.saturating_add(1);
     }
 }
@@ -281,7 +281,7 @@ impl Hidden for Fill<'_, '_, '_> {
         *card = k;
     }
 
-    fn unreached(&mut self, what: &'static str) {}
+    fn unreached(&mut self, _what: &'static str) {}
 }
 
 impl Observation {
@@ -426,6 +426,7 @@ impl Observation {
     /// The public part of the game for in-crate readers (the turn, tokens, pending effects,
     /// landscapes). Its hidden zones hold only what the viewer knows; read those through
     /// `size`, `known`, `deck_position` and `unknown`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests only"))]
     pub(crate) fn public(&self) -> &State {
         &self.masked
     }

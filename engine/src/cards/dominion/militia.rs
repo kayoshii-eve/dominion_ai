@@ -18,7 +18,7 @@ fn play(h: Hook<'_, Militia>, me: Me) {
 pub(crate) struct Hit;
 
 impl Victim<Militia> for Hit {
-    fn hit(self, h: Hook<'_, Militia>, attacker: Me, victim: Player) {
+    fn hit(self, h: Hook<'_, Militia>, _attacker: Me, victim: Player) {
         let n = h.hand_size(victim);
         if n > 3 {
             let excess = (n - 3) as u8;
@@ -41,7 +41,7 @@ impl Selects<Militia> for DiscardDown {
         self.victim
     }
 
-    fn set(&self, s: &State) -> SetSpec {
+    fn set(&self, _s: &State) -> SetSpec {
         SetSpec { from: Loc::Hand(self.victim), min: self.excess, max: self.excess }
     }
 
