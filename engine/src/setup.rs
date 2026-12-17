@@ -955,6 +955,56 @@ mod tests {
         assert_eq!(lines.len(), 28, "every Action the engine runs but Throne Room and Vassal");
     }
 
+    /// A chain of plays in place: nine Throne Rooms from hand play one another, the last plays a
+    /// Band of Misfits, which plays the last Throne Room of the Supply, which plays a Band of
+    /// Misfits from hand, and so on through ten copies; the last plays the Supply Militia, which
+    /// Moat answers. Each Band of Misfits is two levels, its own and the Throne Room's played
+    /// where it lies: the chain stays within the bound that counts two per copy, and passes the
+    /// one that would count one.
+    #[test]
+    fn a_chain_of_supply_throne_rooms_and_band_of_misfits_stays_within_the_bounds() {
+        use crate::selfcheck::kit::{card, Choice, Game, P0 as ME, P1 as THEM};
+        let piles = ["Band of Misfits", "Throne Room", "Militia", "Moat"];
+        let mut g = Game::new(&piles);
+        let (stack, pending, pinned) = g.bounds(&piles);
+        let hand: Vec<CardId> = [id::THRONE_ROOM; 9].into_iter().chain([id::BAND_OF_MISFITS; 10]).collect();
+        g.arrange(ME, &hand, &[], &[id::COPPER; 6], &[]);
+        g.arrange(THEM, &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[id::COPPER; 3], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        let back = |g: &Game| matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == ME);
+        let mut depth = 0;
+        for _ in 0..5000 {
+            if back(&g) {
+                break;
+            }
+            let legal = g.legal();
+            let pick = |c: CardId| legal.contains(&card(c)).then_some(card(c));
+            let c = match g.asks().map(|a| a.1) {
+                Some(Asker::Card(id::BAND_OF_MISFITS)) if g.count(Loc::Hand(ME), id::BAND_OF_MISFITS) > 0 => {
+                    depth += 1;
+                    card(id::THRONE_ROOM)
+                }
+                Some(Asker::Card(id::BAND_OF_MISFITS)) => card(id::MILITIA),
+                Some(Asker::Card(id::THRONE_ROOM)) => {
+                    pick(id::THRONE_ROOM).or(pick(id::BAND_OF_MISFITS)).unwrap_or(legal[0])
+                }
+                _ => {
+                    pick(id::MOAT).unwrap_or(legal.iter().copied().find(|&c| c != Choice::Stop).unwrap_or(Choice::Stop))
+                }
+            };
+            g.step(c);
+        }
+        assert!(back(&g), "the chain ended at a phase decision of its player");
+        let m = g.max;
+        println!(
+            "chain of {depth}: stack {}/{stack} pinned {}/{pinned} pending {}/{pending}",
+            m.stack, m.pinned, m.pending
+        );
+        assert!(depth >= 9 && m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{m:?}");
+        assert!(m.stack > stack - 10, "one level per copy would not hold it: {m:?}");
+    }
+
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
     /// players, Merchant, Moat and an Attack.
     #[test]

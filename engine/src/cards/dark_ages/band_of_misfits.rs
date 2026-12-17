@@ -94,8 +94,12 @@ mod tests {
     /// 2025 errata): a pile with cards left whose card is an Action, not a Command, not a
     /// Duration, and costs less than 5 coins with no Potion and no Debt, in the game's pile order.
     fn by_the_rule(g: &Game) -> Vec<Choice> {
-        let piles = PILES.iter().map(|n| CardId::by_name(n).expect("a card"));
-        let all: Vec<CardId> = BASE.into_iter().chain(piles).collect();
+        rule_over(g, &PILES)
+    }
+
+    fn rule_over(g: &Game, piles: &[&str]) -> Vec<Choice> {
+        let piles = piles.iter().map(|n| CardId::by_name(n).expect("a card"));
+        let all: Vec<CardId> = BASE.into_iter().filter(|&c| g.s.slot_of(c).is_some()).chain(piles).collect();
         let mut out: Vec<CardId> = all
             .into_iter()
             .filter(|&c| {
@@ -383,5 +387,84 @@ mod tests {
         let (ov, ow) = (v.s.observe(P1), w.s.observe(P1));
         assert!(ov != ow, "P1 tells the choices apart");
         assert!(ov.determinize(&mut Rng::new(3)).observe(P1) == ov);
+    }
+
+    const SMALL: [&str; 6] = ["Band of Misfits", "Throne Room", "Village", "Caravan", "Workshop", "Ratcatcher"];
+
+    /// P1, P5 and P6 of docs/design/play-in-place.md in a small scope, on real states: two
+    /// players; the kingdom `SMALL`; P0 holds each hand of three of its cards (56), with two
+    /// Actions and one card left in each kingdom pile; every answer at every decision of P0's
+    /// Action phase and of the cards it plays, Stop in the Treasure and Buy phases, through
+    /// Clean-up to P1's first decision or the end of the game. No state is merged with another: each node is one path.
+    /// At every node: a decision is asked, the stack, pending entries and pinned records stay
+    /// within setup's bounds, each kingdom pile holds its count at the start less the cards
+    /// Workshop gained from it on the path, and every choice of Band of Misfits offers exactly
+    /// the piles the rule written out allows. `cargo test --locked --lib explore_the_play_in_place
+    /// -- --nocapture` prints the counts.
+    #[test]
+    fn explore_the_play_in_place() {
+        let kinds: Vec<CardId> = SMALL.iter().map(|n| CardId::by_name(n).expect("a card")).collect();
+        let (mut nodes, mut choices, mut leaves, mut ends) = (0u64, 0u64, 0u64, 0u64);
+        for a in 0..6 {
+            for b in a..6 {
+                for c in b..6 {
+                    let mut g = Game::new(&SMALL);
+                    let (stack, pending, pinned) = g.bounds(&SMALL);
+                    g.arrange(P0, &[kinds[a], kinds[b], kinds[c]], &[id::COPPER; 12], &[], &[]);
+                    for &k in &kinds {
+                        g.drain(k, supply(&g, k) - 1);
+                    }
+                    g.action_phase();
+                    g.set_actions(2);
+                    let start: Vec<u8> = kinds.iter().map(|&k| supply(&g, k)).collect();
+                    let mut open = vec![(g, vec![0u8; kinds.len()])];
+                    while let Some((g, gained)) = open.pop() {
+                        nodes += 1;
+                        let m = g.max;
+                        assert!(m.stack <= stack && m.pending <= pending && m.pinned <= pinned, "{m:?}");
+                        let left: Vec<u8> = kinds.iter().map(|&k| supply(&g, k)).collect();
+                        let expect: Vec<u8> = start.iter().zip(&gained).map(|(s, n)| s - n).collect();
+                        assert_eq!(left, expect, "the piles less the gains");
+                        let Some((p, asker, _)) = g.asks() else {
+                            assert!(g.s.status().over().is_some(), "a decision or the end");
+                            ends += 1;
+                            continue;
+                        };
+                        if g.turn().2 > 1 {
+                            leaves += 1;
+                            continue;
+                        }
+                        assert_eq!(p, P0);
+                        let legal = g.legal();
+                        if asker == CHOOSE {
+                            choices += 1;
+                            assert_eq!(legal, rule_over(&g, &SMALL));
+                        }
+                        let tried = match asker {
+                            Asker::Turn(Phase::Treasure | Phase::Buy) if legal.contains(&Choice::Stop) => {
+                                vec![Choice::Stop]
+                            }
+                            _ => legal,
+                        };
+                        for ch in tried {
+                            let mut next = g;
+                            next.step(ch);
+                            let mut gained = gained.clone();
+                            if let (Asker::Card(id::WORKSHOP), Choice::Card(c)) = (asker, ch) {
+                                if let Some(i) = kinds.iter().position(|&k| k == c) {
+                                    gained[i] += 1;
+                                }
+                            }
+                            open.push((next, gained));
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "explore_the_play_in_place hands=56 nodes={nodes} band_of_misfits_choices={choices} \
+             next_turns={leaves} game_ends={ends}"
+        );
+        assert!(choices > 0 && leaves > 0);
     }
 }

@@ -1472,6 +1472,11 @@ pub(crate) mod kit {
             assert_eq!(self.mv(p, Move::LeavePlay(r, Loc::Tavern(p))).moved, 1);
         }
 
+        /// Test setup, not a game move: the turn in progress has `n` Actions.
+        pub(crate) fn set_actions(&mut self, n: u8) {
+            self.s.turn.actions = n;
+        }
+
         /// Test setup: the other player knows of `p`'s discard pile only its top card, as after a
         /// Clean-up, which shows one card of the hand discarded.
         pub(crate) fn hide_discard(&mut self, p: Player) {
