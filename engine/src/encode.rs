@@ -12,6 +12,7 @@
 
 use core::fmt;
 
+use crate::setup::SetupError;
 use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
@@ -20,7 +21,11 @@ pub const VERSION: i16 = 1;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
-/// Positions one deck can hold. The engine refuses a game with more cards than this at setup.
+/// Positions one deck can hold in this version of the row: 320. The engine's own deck holds
+/// more (`DECK_CAP` in `zones.rs`, 1,024), so the engine accepts a game this row cannot encode
+/// once a deck passes 320 cards. `check_setup` refuses such a game when it is set up for the
+/// batch environment or the Python binding, and `encode` still returns an error for a deck past
+/// `DECK`. Widening the row is a new encoding version.
 pub const DECK: usize = 320;
 /// The largest turn number a row holds: `turn_number` and `turns` are `int16`.
 pub const MAX_TURN: u16 = i16::MAX as u16;
@@ -289,9 +294,27 @@ impl Kinds {
     }
 }
 
+/// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
+/// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
+/// Called when a game is set up for the batch environment or the Python binding.
+pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
+    fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
+}
+
+fn fits(cards: usize) -> Result<(), SetupError> {
+    if cards > DECK {
+        return Err(SetupError::Capacity {
+            what: "cards in the game that a row of encoding version 1 can encode",
+            need: cards,
+            max: DECK,
+        });
+    }
+    Ok(())
+}
+
 /// A value of an observation that its field cannot hold in this version. Nothing in a game the
-/// batch environment runs reaches it: its turn limit stays below `MAX_TURN`, and setup refuses a
-/// deck past `DECK`.
+/// batch environment runs reaches it: its turn limit stays below `MAX_TURN`, and `check_setup`
+/// refuses a game whose deck could pass `DECK`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncodeError {
     pub field: &'static str,
@@ -635,6 +658,24 @@ mod tests {
         let (later, _) = game(3, 150);
         assert_eq!(Kinds::of(&later.observe(P1)), kinds, "a game's kinds do not change");
         assert_eq!(Kinds::of(&s.observe(P1)), kinds, "both players see the same kinds");
+    }
+
+    /// The row holds 320 positions a deck, the engine's deck more: a game of more cards than the
+    /// row can hold is refused when it is set up for a caller that encodes, at 320 and no later,
+    /// and every game the engine runs today is inside it.
+    #[test]
+    fn a_game_the_row_cannot_hold_is_refused_at_setup() {
+        assert!(DECK < crate::zones::DECK_CAP, "the row is the narrower of the two");
+        assert!(fits(DECK).is_ok());
+        let Err(SetupError::Capacity { need, max, .. }) = fits(DECK + 1) else { panic!("321 cards refused") };
+        assert_eq!((need, max), (DECK + 1, DECK));
+        let (s, _) = game(5, 0);
+        assert_eq!(
+            check_setup(&s.observe(P0)),
+            Ok(()),
+            "{} cards",
+            ZONES.iter().map(|&z| s.observe(P0).size(z) as usize).sum::<usize>()
+        );
     }
 
     /// A turn number past `MAX_TURN` is an error value, not a panic.

@@ -32,9 +32,16 @@ it) with the Potion, Platinum and Colony piles, the worst PILES kingdom piles by
 non-Supply cards linked to them, the non-Supply groups linked to no pile, and the Ruins when a
 Looter is among them.
 
+`deck_bound` is the bound DECK_CAP is chosen from: the most cards a two-player game (the engine
+runs two players, Player::COUNT) can hold, by the rules listed at DECK_BOUND_RULES below. It is
+an upper bound that reads no card text, so it is not tight; it leaves out the Black Market deck,
+whose size no rule fixes.
+
 `--check` exits non-zero when the tables the Rust test uses (WORST and BEYOND in
 engine/src/setup.rs) no longer match the data, so a new expansion or a changed count makes
-them stale in CI here. It does not compare the ceiling with the caps.
+them stale in CI here, and when DECK_CAP is below `deck_bound` (a new card or a changed count
+that raises the bound must raise the cap with it). It does not compare the in-play ceiling with
+the caps.
 """
 
 from __future__ import annotations
@@ -71,6 +78,33 @@ COUNTS = {
     # No rulebook of Cornucopia & Guilds is supplied: allowance of one pile each.
     "Coronet": 10, "Courser": 10, "Demesne": 10, "Housecarl": 10, "Huge Turnip": 10, "Renown": 10,
 }
+# Engine players: Player::COUNT in engine/src/ids.rs (--check reads it).
+ENGINE_PLAYERS = 2
+# Kingdom cards whose Setup adds one more pile to the game (the bane of Young Witch, the pile
+# Ferryman adds). Neither is in a rulebook this repository holds for its second edition; the data
+# carries no setup rule, so these are read from the cards' known behaviour and each adds one pile.
+PILE_ADDERS = ("Young Witch", "Ferryman")
+# The Prophecy that sets aside ten more Kingdom piles at Setup (Divine Wind). Same source note.
+DIVINE_WIND = "Divine Wind"
+# Cards a landscape sets aside at Setup outside every pile: Way of the Mouse sets aside one card.
+MOUSE_CARDS = 1
+DECK_BOUND_RULES = """\
+- Two players. Supply: Copper, Silver, Gold, Potion and Platinum at the data's `count`; Estate,
+  Duchy, Province and Colony at the Victory size for two players (8), with 3 Estates a player in
+  the starting decks on top; Curse 10 for each player after the first.
+- Kingdom: the ten largest piles, a pile being its cards (`copies`) and the non-Supply cards
+  linked to it by `[pile].group` (Heirlooms, Madman, Mercenary, Bat, the Rewards, the Traveller
+  upgrades, Zombies); each card that adds a pile (PILE_ADDERS) takes one of the ten and adds one
+  more pile of any kind; Divine Wind, when the data has it, adds ten more piles.
+- Non-Supply groups linked to no kingdom pile: all of them at the data's count, with no kingdom
+  card needed to bring them in (that link is a known gap of the data). Ruins are 10 for each
+  player after the first. Shelters add nothing: they replace the starting Estates, which are
+  counted above. Heirlooms replace Coppers that go back to the pile, so a game counts them on top
+  of 60 Coppers; the data's per-kind count (6) is used.
+- Way of the Mouse sets aside one card (MOUSE_CARDS).
+- Not counted: the Black Market deck (no rule gives its size; the unit that runs Black Market adds
+  it).
+"""
 CAPS = {
     "IN_PLAY_CAP": "engine/src/zones.rs",
     "STACK_CAP": "engine/src/state.rs",
@@ -177,6 +211,48 @@ def cards_in_game(cards: list[dict], players: int) -> int:
     return base + sum(worst) + always + (total(ruins, 1) if looter else 0)
 
 
+def deck_bound(cards: list[dict], players: int = ENGINE_PLAYERS) -> dict:
+    """The most cards one `players`-player game can hold, by DECK_BOUND_RULES, with its parts."""
+    by_id = {c["id"]: c for c in cards}
+    box = lambda name: by_id[name]["pile"]["count"]  # noqa: E731
+    v = VICTORY[players]
+    supply = (sum(box(n) for n in ("Copper", "Silver", "Gold", "Potion", "Platinum"))
+              + 4 * v + 3 * players + 10 * (players - 1))
+    piles: dict[str, list[dict]] = defaultdict(list)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for c in cards:
+        if c["kind"] == "kingdom":
+            piles[c["kingdom_pile"]].append(c)
+        elif c["kind"] in ("non_supply", "special_supply"):
+            groups[c.get("pile", {}).get("group", c["id"])].append(c)
+
+    def total(members: list[dict], size: int) -> int:
+        return sum(copies(m, size, players) for m in members)
+
+    def pile_total(members: list[dict]) -> int:
+        linked = {m.get("pile", {}).get("group") for m in members} - {None}
+        return total(members, len(members)) + sum(total(groups.get(g, []), 1) for g in linked)
+
+    sizes = {name: pile_total(m) for name, m in piles.items()}
+    adders = {a: sizes.pop(a) for a in PILE_ADDERS}
+    slots = KINGDOM_PILES - 1 + (10 if DIVINE_WIND in by_id else 0)
+    ranked = sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0]))[:slots]
+    kingdom = sum(n for _, n in ranked) + sum(adders.values())
+    linked_groups = {c.get("pile", {}).get("group") for c in cards if c["kind"] == "kingdom"}
+    groups.pop("Shelters")
+    ruins = groups.pop("Ruins")
+    loose = {g: total(m, 1) for g, m in groups.items() if g not in linked_groups}
+    parts = {
+        "supply and starting decks": supply,
+        f"kingdom piles ({slots} largest, and {len(adders)} that add a pile)": kingdom,
+        "non-Supply groups linked to no pile": sum(loose.values()),
+        "Ruins": 10 * (players - 1),
+        "Way of the Mouse": MOUSE_CARDS,
+    }
+    return {"total": sum(parts.values()), "parts": parts, "piles": [n for n, _ in ranked],
+            "loose": loose, "ruins_in_data": total(ruins, 1)}
+
+
 def rust_const(path: str, pattern: str) -> str:
     m = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.S)
     if not m:
@@ -229,6 +305,13 @@ def main() -> int:
     per_game = {n: cards_in_game(cards, n) for n in PLAYERS}
     print("cards in one game, the most under the data's counts (DECK_CAP {}): {}".format(
         caps["DECK_CAP"], ", ".join(f"{n} players {c}" for n, c in per_game.items())))
+    bound = deck_bound(cards)
+    print(f"deck bound, {ENGINE_PLAYERS} players (DECK_CAP {caps['DECK_CAP']}): at most {bound['total']} cards")
+    for what, n in bound["parts"].items():
+        print(f"  {what}: {n}")
+    print(f"  largest piles: {', '.join(bound['piles'])}")
+    print(f"  non-Supply groups counted in full: {', '.join(f'{g} {n}' for g, n in bound['loose'].items())}")
+    print("  not counted: the Black Market deck")
     ids, past_records, past_levels = beyond(full)
     print(f"setup.rs WORST = {ids}, BEYOND = ({past_records}, {past_levels})")
     if not args.check:
@@ -238,6 +321,11 @@ def main() -> int:
     past = rust_const("engine/src/setup.rs", r"const BEYOND: \(usize, usize\) = \((\d+, \d+)\);")
     if worst != ids or past != f"{past_records}, {past_levels}":
         bad.append("WORST or BEYOND in engine/src/setup.rs differ from the line above: copy them there")
+    players = int(rust_const("engine/src/ids.rs", r"pub const COUNT: usize = (\d+);"))
+    if players != ENGINE_PLAYERS:
+        bad.append(f"Player::COUNT is {players}: ENGINE_PLAYERS in this script is {ENGINE_PLAYERS}")
+    if caps["DECK_CAP"] < bound["total"]:
+        bad.append(f"DECK_CAP {caps['DECK_CAP']} is below the deck bound {bound['total']}: raise it in engine/src/zones.rs")
     for b in bad:
         print(b, file=sys.stderr)
     return 1 if bad else 0

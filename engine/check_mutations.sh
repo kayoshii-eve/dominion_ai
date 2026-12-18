@@ -2,9 +2,10 @@
 # Applies one card-author mistake at a time to a copy of the crate and requires the build to
 # reject it with the expected error, then runs the crate's unit tests. Prints the number of
 # mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. The copies are checked by min(12, cores) workers
-# (MUTATION_JOBS overrides; 12 is the limit for checks on a shared machine), each with its own
-# target directory; the results
+# repository's data/, which build.rs reads. The copies are checked by workers, each with its own
+# target directory and CARGO_BUILD_JOBS jobs; workers x jobs stays at or under CHECK_THREADS
+# (default min(12, cores), never above 12: the limit for checks on a shared machine). The
+# workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS); the results
 # print in the order below. Exit status: the number of mutations that compiled, plus one if the
 # unit tests failed. Two mutations with one name stop the script with status 64 before anything
 # runs. With --no-unit-tests, a caller that has run the unit tests itself
@@ -295,6 +296,15 @@ expect play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/x\.verb == PLAY\n/false\n/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
+# The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
+# one card is refused again; and the encoding's check that a game fits a row.
+expect deck_capacity_back_to_320 "test result: FAILED" \
+  "edit src/zones.rs 's/pub\(crate\) const DECK_CAP: usize = 1024;/pub(crate) const DECK_CAP: usize = 320;/'" \
+  "zones_new_refuses_more_cards_than_a_deck_holds"
+expect encoding_accepts_a_game_it_cannot_hold "test result: FAILED" \
+  "edit src/encode.rs 's/    if cards > DECK \{/    if cards > 99999 {/'" \
+  "a_game_the_row_cannot_hold_is_refused_at_setup"
+
 # The log a player may see (view.rs): each leak of a hidden card or choice is caught by the
 # constructed pairs, and the several-at-once discard also by the random pair checks; Sentry's
 # two discards go together.
@@ -321,10 +331,15 @@ expect sentry_discards_one_at_a_time "test result: FAILED" \
   "sentry_discards_go_together"
 
 cores=$(getconf _NPROCESSORS_ONLN)
-workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
+threads=${CHECK_THREADS:-$((cores < 12 ? cores : 12))}
+((threads > 12)) && threads=12
+workers=${MUTATION_JOBS:-$((threads < 6 ? threads : 6))}
+((workers > threads)) && workers=$threads
+jobs=$((threads / workers))
+echo "check_mutations: $workers workers x $jobs cargo jobs = $((workers * jobs)) threads (CHECK_THREADS $threads)"
 for ((w = 0; w < workers; w++)); do
   (
-    export CARGO_TARGET_DIR="$targets/$w"
+    export CARGO_TARGET_DIR="$targets/$w" CARGO_BUILD_JOBS=$jobs
     for ((i = w; i < ${#names[@]}; i += workers)); do
       check "$i"
     done
@@ -349,7 +364,7 @@ if [[ $unit_tests == no ]]; then
   echo "unit tests: skipped, the caller ran them"
   exit "$failures"
 fi
-tests_out=$(cargo test --quiet --locked --lib 2>&1 || true)
+tests_out=$(CARGO_BUILD_JOBS=$threads cargo test --quiet --locked --lib 2>&1 || true)
 passed=$(grep -Eo '[0-9]+ passed' <<<"$tests_out" | head -1 | cut -d' ' -f1)
 if grep -q 'test result: ok' <<<"$tests_out"; then
   echo "unit tests: ${passed:-0} passed"

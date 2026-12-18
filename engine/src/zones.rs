@@ -185,7 +185,14 @@ const _: () = assert!(MAX_KINDS < 64, "slot 63 is the unknown marker of a deck C
 
 /// Most cards one deck can hold. `Zones::new` refuses a game with more cards than this, and
 /// moves conserve cards, so no deck reaches it; a move that would pass it does nothing.
-pub(crate) const DECK_CAP: usize = 320;
+///
+/// 1024 is the bound `tools/cards/capacity.py` derives from `data/cards` for a two-player game
+/// of any expansion (771 cards, `capacity.py --check` fails when the cap is below it) rounded up
+/// to a power of two: 253 cards of headroom for the Black Market deck, which the bound leaves
+/// out, and for pile sizes the data does not hold. The positions are `u16` (`Deck::len`) and a
+/// kind holds at most 255 cards (`Zones::new`), so the cap could grow to 65,535 without a wider
+/// type.
+pub(crate) const DECK_CAP: usize = 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Deck {
@@ -1887,6 +1894,12 @@ mod tests {
         of.iter().fold(Counts::default(), |c, &(k, n)| c.with(s(k), n))
     }
 
+    /// `n` cards spread evenly over the kinds 1 to 5 (a kind holds at most 255): the largest
+    /// zone a test builds is `DECK_CAP`, 1,024 cards, 205 of a kind.
+    fn spread(n: usize) -> Vec<(usize, u8)> {
+        (1..=5).map(|k| (k, u8::try_from(n / 5 + usize::from(k <= n % 5)).expect("at most 255 of a kind"))).collect()
+    }
+
     /// A two-player game: each deck 7 Copper and 3 Estate, unknown; the Supply holds the rest,
     /// 305 cards in all.
     fn start() -> Zones {
@@ -1976,8 +1989,11 @@ mod tests {
     #[test]
     fn zones_new_refuses_more_cards_than_a_deck_holds_or_255_of_one_kind() {
         let deck = counts(&[(COPPER, 7), (ESTATE, 3)]);
-        assert!(Zones::new(counts(&[(SILVER, 151), (GOLD, 150)]), [deck, deck]).is_none(), "321 cards");
-        assert!(Zones::new(counts(&[(SILVER, 150), (GOLD, 150)]), [deck, deck]).is_some(), "320 cards");
+        // 20 cards in the starting decks; the rest in the Supply, 255 of a kind at most.
+        let supply = |n: usize| counts(&spread(n));
+        assert!(Zones::new(supply(321 - 20), [deck, deck]).is_some(), "the old limit plus one card, 321");
+        assert!(Zones::new(supply(DECK_CAP - 20), [deck, deck]).is_some(), "{DECK_CAP} cards");
+        assert!(Zones::new(supply(DECK_CAP + 1 - 20), [deck, deck]).is_none(), "{} cards", DECK_CAP + 1);
         assert!(Zones::new(counts(&[(COPPER, 242)]), [deck, deck]).is_none(), "242 + 14 = 256 Coppers");
         assert!(Zones::new(counts(&[(COPPER, 241)]), [deck, deck]).is_some(), "241 + 14 = 255 Coppers");
     }
@@ -1987,7 +2003,7 @@ mod tests {
     #[test]
     fn a_full_deck_refuses_every_move_into_it() {
         let mut fx = Fx::new();
-        fx.deck(P0, &[(COPPER, 200), (ESTATE, 120)], &[]);
+        fx.deck(P0, &spread(DECK_CAP), &[]);
         assert_eq!(fx.z.size(Loc::Deck(P0)) as usize, DECK_CAP);
         fx.om(P0).hand = counts(&[(SILVER, 1)]);
         fx.om(P0).discard = counts(&[(GOLD, 1)]);
@@ -2008,6 +2024,38 @@ mod tests {
             assert_eq!(fx.apply(P0, m), NOTHING, "{m:?}");
             assert_eq!((fx.z, fx.rng), before, "{m:?} changed nothing");
         }
+    }
+
+    /// A deck at the full capacity, one pool of `DECK_CAP` cards: every card is drawn, the hand
+    /// goes to the discard pile, a shuffle puts all of them back into a deck of `DECK_CAP`
+    /// positions, one more draw leaves `DECK_CAP - 1`, and looking at the top fixes positions.
+    /// Nothing is lost at any step (the census of each kind and the sizes stay), and the cells
+    /// past `len` stay unknown.
+    #[test]
+    fn a_deck_at_the_full_capacity_draws_shuffles_and_looks_without_loss() {
+        let mut fx = Fx::new();
+        let pool = spread(DECK_CAP);
+        fx.deck(P0, &pool, &[]);
+        let census = |fx: &Fx, at: Loc| -> Vec<(usize, u8)> { (1..=5).map(|k| (k, fx.z.count(at, s(k)))).collect() };
+        assert_eq!(census(&fx, Loc::Deck(P0)), pool);
+        for i in 0..DECK_CAP {
+            assert!(fx.apply(P0, Move::Draw).card.is_some(), "draw {i}");
+        }
+        assert_eq!((fx.z.size(Loc::Deck(P0)), fx.z.size(Loc::Hand(P0)) as usize), (0, DECK_CAP));
+        assert_eq!(census(&fx, Loc::Hand(P0)), pool);
+        fx.om(P0).discard = fx.o(P0).hand;
+        fx.om(P0).hand = Counts::default();
+        assert!(fx.apply(P0, Move::Shuffle).moved > 0, "the whole discard pile shuffled into the deck");
+        assert_eq!(fx.z.size(Loc::Deck(P0)) as usize, DECK_CAP);
+        assert!(fx.apply(P0, Move::Draw).card.is_some());
+        assert_eq!((fx.z.size(Loc::Deck(P0)) as usize, fx.z.size(Loc::Hand(P0))), (DECK_CAP - 1, 1));
+        assert_eq!(fx.apply(P0, Move::Look(4)).moved, 4);
+        let known = (0..4).filter(|&i| fx.z.known_top(P0, i).is_some()).count();
+        assert_eq!(known, 4, "the four looked at");
+        let all: Vec<(usize, u8)> =
+            (1..=5).map(|k| (k, fx.z.count(Loc::Deck(P0), s(k)) + fx.z.count(Loc::Hand(P0), s(k)))).collect();
+        assert_eq!(all, pool, "the census of each kind");
+        assert!(fx.o(P0).deck.cells[fx.o(P0).deck.len()..].iter().all(|&c| c == Cell::UNKNOWN));
     }
 
     fn fill_play(fx: &mut Fx, busy: bool) -> Vec<PlayRef> {

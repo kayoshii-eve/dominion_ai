@@ -355,6 +355,7 @@ impl VecEnv {
         let kingdom = self.rule.generate(&mut Rng::new(s.kingdom)).map_err(setup)?;
         let mut chance = Rng::new(s.chance);
         let state = kingdom.start(self.rules, &mut chance).map_err(setup)?;
+        encode::check_setup(&state.observe(Player::P0)).map_err(setup)?;
         let kinds = Kinds::of(&state.observe(Player::P0));
         Ok(Row { state, chance, kinds, game, seat_a: s.seat_a, offered: Offered::NONE })
     }

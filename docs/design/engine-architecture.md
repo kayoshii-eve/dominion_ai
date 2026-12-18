@@ -329,7 +329,7 @@ PR 13 の第1回の2つのレビュー（`.orchestrate/dominion-engine/reports/r
   - `pending_bound`: 受け入れる種類はどれも保留効果を登録しないので 0。測った最大も 0。
   - `pinned_bound`: 受け入れる種類はどれも別の札を使わず、何も登録しないので、固定される場の記録は解決中の使用の1枚だけで、1。測った最大も 1。
   - どの値も容量（96、24、64）より小さく、受け入れる王国を1つも拒まない。
-  - ほかに測った最大は、生きている場の記録 29（Greedy）、山札の長さ 78、1局の札の総数 220（基本の山 150、初期の山札 20、王国の山 50）。`DECK_CAP` の 320 より小さい。測るのは `Steps` で、`flush` のたびに記録する（`Steps::measuring`）。`Steps` は状態の外にあるので、測っても対局は変わらない。
+  - ほかに測った最大は、生きている場の記録 29（Greedy）、山札の長さ 78、1局の札の総数 220（基本の山 150、初期の山札 20、王国の山 50）。`DECK_CAP`（今は 1024）より小さい。測るのは `Steps` で、`flush` のたびに記録する（`Steps::measuring`）。`Steps` は状態の外にあるので、測っても対局は変わらない。
 - ルールのテスト（`turn.rs` の `rules` と `setup.rs` のテスト。ルールブックのページをコメントに書いた）: 初期の山札と手札、2人戦の山の大きさ、Province の山が空になったターンの終わりでの終了、Supply の山が3つ空なら終わり2つなら続くこと、得点と同点の決まり、1ターンの Action、Buy、コインの数、Clean-up の捨てと引き、まとめて出すモードが自動で出してよい財宝だけを出すこと。
 - 決定のテスト: この単位で届く決定は、Action、財宝、購入の3種類である。窓は候補がないので決定にならない。それぞれで、合法手の一覧、拒まれる手が状態を変えないこと、各合法手が受け入れられることを確かめた（テスト `the_action_decision`、`the_treasure_decision`、`the_buy_decision`）。`auto_single` を無効にすると1つしか手のない決定が返ることも、`the_action_decision` が確かめる。
 - 速さ（暫定）: 共有のマシン（Apple M4 Max、16 コア）で、`cd engine && cargo run --release --locked --example speed -- 10000 10000000` を1回実行した。HEAD 821afee で、直前と直後の 1 分の load average は 3.19 と 3.18（`sysctl -n vm.loadavg`）。一様な乱数のエージェントが、5種の王国で 10,000 局、3,609,448 回の決定を 3.779 秒で進めた。1秒あたり 2,646 局、955,103 回の決定である。最初の対局の 200 手目の状態（5,732 バイト）の複製は、1,000 万回で 0.539 秒、1回 53.9 ns だった。どれも1回の測定で、ほかの測定とは比べていない。
@@ -538,7 +538,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
   - フレームの積み: 導いた上限は王国によって違い、最大は 27。測った最大は 9 と 11。自己検査は毎手、その王国の上限と比べ、超えた手はなかった（不変条件の破れ 0）。
   - 保留効果: 上限 2（Merchant のある王国）、測った最大 1。Merchant の効果はそのターンの間だけなので、同時に持つのは手番の人だけである。
   - 固定される場の記録: 上限は王国によって違い、最大は 61。測った最大は 6 と 9 で、対局の終わりにその王国の上限と比べた。生きている記録の最大は 18 と 28。
-  - 山札の長さの最大は 95 と 106、1局の札の総数は 270（基本の山 150、初期の山札 20、王国の山 100）。どれも `DECK_CAP` の 320 より小さい。
+  - 山札の長さの最大は 95 と 106、1局の札の総数は 270（基本の山 150、初期の山札 20、王国の山 100）。どれも `DECK_CAP`（今は 1024）より小さい。
   - 深さの見本（最も深い使用ではない）: テスト `depth_samples_stay_within_the_derived_bounds` は、Throne Room で Throne Room を使って2枚の Militia をそれぞれ2回使い、4回とも Moat で答える対局と、Library で引いた札を全部脇に置く対局を動かす。`cd engine && cargo test --locked --lib depth_samples -- --nocapture` は、上限（スタック 17、保留効果 0、固定 31）に対し、前者で `stack: 9`、`pinned: 4`、後者で `stack: 5`、`pinned: 1` と表示した。最も深い使用は、下の「PR 17 のレビューの後で直したこと」の連鎖のテストが測る。
   - 準備はどの基本セットの王国も上限で拒まない。最も深い王国（Throne Room、Vassal、Merchant、Moat、Militia、Bandit、Sentry、Poacher、Market、Library）の上限は `worst kingdom bounds: stack 27 pending 2 pinned 61` と表示され、容量の 96、24、64 より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。
 - ルールのテスト: 26 種の各カードのファイルに、確かめたルールブックのページをコメントに書いたテストがある（合わせて 98 個。`grep -c '#\[test\]' engine/src/cards/dominion/*.rs`）。書いた順の効果、各決定の合法手と拒む手、見る、公開する、隠す札について誰が何を知るか、山札、捨て札、手札、Supply の山が空か足りない時を確かめる。カードをまたぐテストは、Throne Room を Throne Room、Militia、Library、Sentry、Vassal、Moat に使うもの、Moat を4つの Attack それぞれに見せる時と見せない時、手札や山札が空の相手への Attack、2枚の Merchant と最初の Silver、Vassal がアクションとアクションでない札をめくる時、Library の途中で山札が尽きる時、勝利点カードのない手札への Bureaucrat、財宝を 0、1、2 枚めくる Bandit、9、10、29 枚の Gardens である。
@@ -900,7 +900,7 @@ PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は�
   - 新しいカードの使用（Uniform、Greedy の順）: Caravan 126,800 と 339,986、Outpost 29,516 と 148,737、Possession 158 と 29,372、Potion 197,157 と 554,774（出力の `plays` の行）。
   - 追加ターン: `extra_turns outpost=28784 possessed=154 queue_max=1`（Uniform）と `extra_turns outpost=137794 possessed=28945 queue_max=2`（Greedy）。`queue_max` は、待っている追加ターンの列の最長で、容量は 4、容量の表の型の調べの最長は 3 である。
   - 決定の種類: Uniform の `decision_kinds` の行は 26 の名前を持ち、origin/main の同じ行（シード 20261216）にない名前は、ターンの始めの窓 `Start/1`（Uniform 62,338、Greedy 163,889）だけである。新しいカードは自分では決定を尋ねない。
-  - 測った最大と導いた上限: `maxima stack=9 stack_bound=27 in_play_records=13 pinned_records=6 pinned_bound=51 pending=4 pending_bound=6 deck=92 cards_in_game=286`（Uniform）と `maxima stack=10 stack_bound=27 in_play_records=28 pinned_records=11 pinned_bound=51 pending=4 pending_bound=6 deck=103 cards_in_game=286`（Greedy）。`stack_bound`、`pinned_bound`、`pending_bound` は、その実行の王国の上限の最大である。1局の札の総数の最大は 286（基本の山 150、Potion 16、初期の山札 20、王国の山 100）で、`DECK_CAP` の 320 より小さい。
+  - 測った最大と導いた上限: `maxima stack=9 stack_bound=27 in_play_records=13 pinned_records=6 pinned_bound=51 pending=4 pending_bound=6 deck=92 cards_in_game=286`（Uniform）と `maxima stack=10 stack_bound=27 in_play_records=28 pinned_records=11 pinned_bound=51 pending=4 pending_bound=6 deck=103 cards_in_game=286`（Greedy）。`stack_bound`、`pinned_bound`、`pending_bound` は、その実行の王国の上限の最大である。1局の札の総数の最大は 286（基本の山 150、Potion 16、初期の山札 20、王国の山 100）で、`DECK_CAP`（今は 1024）より小さい。
 - 基本セットの対局は変わらない: 同じ写しで `selfcheck 100000 2000 20261216 1000 26` と `selfcheck 50000 1000 4242 1000 26` を実行し、origin/main（306fd6a）でビルドした例の同じコマンドの出力と `diff` で比べた（時間の行と新しい `extra_turns` の行を除く）。違ったのは `maxima` の行だけで、2つずつだった（新しい `extra_turns` の行は、どちらも `outpost=0 possessed=0 queue_max=0`）。`pinned_bound` は 61 から 31 になった（上限の式を決め直した）。シード 20261216 の Uniform では、測ったスタックの最大が 9 から 10 になった（Harbinger の計画に、捨て札を調べる手順が1つ加わった）。`steps`、`decisions`、`turns`、`plays`、`decision_kinds`、`results`、`replay` の行は全部同じだった。
 - 観測の検査（29 種）: `obscheck 3000 5 60000 20261216 1000` は終了コード 0 で、`obscheck agent=Uniform games=3000 capped=0 steps=1546232 round_trips=3098464 at_own_decision=1546232 failures=0 panics=0`、`obscheck agent=Greedy games=3000 capped=0 steps=1181756 round_trips=2369512 at_own_decision=1181756 failures=0 panics=0`、`playouts from determinized states=15000 steps=6837816 capped=0` と `=14976 steps=7258707 capped=0`、両方で `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000` を出した。二つの世界は次のとおりで、どれも `equal` が `compared` と等しく、`counters_differ=0` である。
   - `two_worlds pairs=60000 ... compared=8347741 equal=8347741 told_apart=58451 observations_differ=53107 forgotten=5344`、Possession のターンの中で比べた手は `compared_possessed_as_possessor=111`、そのターンで見分けられた組は `told_apart_possessed_as_possessor=637`（操られた人の手札が違う組）。
@@ -1603,9 +1603,33 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 70 段と 7 で 77（上）。
 
-### 1局の札の総数（`DECK_CAP`、この単位では変えない）
+### 1局の札の総数（`DECK_CAP` は 1024）
 
-`DECK_CAP` は 320 のままである。`capacity.py` が、データの枚数で1局の札の総数の最大を数える。基本の山（初期の山札を含む。Potion、Platinum、Colony も入れる）、札の枚数が多い 12 山とそれに結ばれた Supply の外の札、どの山にも結ばれない組、Looter があれば Ruins の全部を足した値で、2人で 682、3人で 713、4人で 726 になる。320 を大きく超える。準備は今、この王国を拒む（`Zones::new` が `None` を返し、`SetupError::Capacity` の「cards in the game」になる）。最初にそのような山を持つ拡張の単位より前に、`DECK_CAP` を広げる単位が要る。統括がその単位を起こす。
+`DECK_CAP` は 1人の山札が持てる札の数で、1局の札の総数の上限でもある（`Zones::new` が超える対局を拒み、準備が `SetupError::Capacity` の「cards in the game」で返す）。320 から 1024 に広げた（`m1/deck-capacity`）。上限は、`tools/cards/capacity.py` の `deck_bound` が `data/cards` から数える。2人の対局（`Player::COUNT`）について次を足す。
+
+- 基本の山と初期の山札 206（Copper 60、Silver 40、Gold 30、Potion 16、Platinum 12 はデータの枚数。Estate、Duchy、Province、Colony は2人の枚数 8 で、初期の山札の Estate 6 を足す。Curse 10）。
+- 王国の山: 札の枚数が多い 10 山（山の札と、`[pile].group` で結ばれた Supply の外の札を足した枚数）。山を足す札（Young Witch の bane、Ferryman）は、その 10 山の1つを使い、もう1山を足す。Divine Wind は 10 山を足す。結局、大きい 20 山と山を足す 2 つで 436（Joust と Rewards の 70、Page と Peasant の 30、20 の山が 4、16 の山が 12、14 の山が 1）。
+- どの山にも結ばれない Supply の外の組の全部（Spoils 15、Horse 30、Ghost 6、Imp 13、Will-o'-Wisp 12、Wish 12、Loot 30）で 118。札が要る王国の山は数えない（結びはデータにない）。Ruins は最初の1人の後の1人ごとに 10 で、10。Shelters は初期の Estate の代わりなので足さない。
+- Way of the Mouse が脇に置く 1 枚。
+
+合計は 771 で、それ以上の対局はない（上限であって、きつい値ではない。結ばれない組の全部と Divine Wind の 10 山は、同じ王国には要らない札まで数える）。数えないのは Black Market の山で、その枚数を決める規則がない（Black Market を動かす単位が数えて足す）。1024 は 771 を 2 の冪に切り上げた値で、余りは 253 枚である。Black Market の山、データが持たない山の枚数（Cornucopia & Guilds の Rewards は、説明書がないので 1 種 10 枚と置いた）、後の拡張に備える。`capacity.py --check`（CI の `10-cards.sh`）は、`DECK_CAP` が `deck_bound` を下回ると失敗する。データが変わって上限が上がれば、定数を上げる。
+
+統括の前の値 726 は、同じデータの枚数を 4人で数えた値である（12 山、Ruins の全部 50、Shelters の全部 18。`capacity.py` の `cards_in_game` が今も出す。2人では 682）。2人の対局について数え直し、Ruins を 10、Shelters を 0 に直し、Divine Wind の 10 山を足したので、771 になった。
+
+幅を確かめた型（最大は 1024 の山札と、1種 255 枚）:
+
+| 型 | 幅 | 最大 | 判定 |
+|---|---|---|---|
+| `Deck::len` | `u16` | 65,535 | 足りる |
+| `Counts` の1種 | `u8` | 255 | 足りる（`Zones::new` が 255 を超える種を拒む） |
+| `Counts::total` | `u16` | 16,065 | 足りる |
+| `Zones::size`、観測の `size` と `deck_position` の位置 | `u16` | 65,535 | 足りる |
+| 動きの山札の位置（`Look`、`DeckTop`、`DiscardFromDeck`、`PlaceKnown`） | `u8` | 255 | 札が決める上からの窓（今の札は 4 まで）。山札全体は指さない |
+| `Outcome::moved` と記録の `count`（`view.rs`） | `u8` | 255 | 足りない。1回の動きが 255 枚を超えると 255 で止まる。今の札の対局（最大 286 枚）では山札も手札も届かないが、広がった上限では届きうる。広げると `Frame` が 15 から 16 バイトになり `State` が約 300 バイト増えるので、この単位では広げず、`Outcome` を別の形にする設計と合わせて次の単位に残した |
+| 符号化の版 1 の `deck_position`（`encode::DECK`） | 320 の位置 | 320 | 足りない。符号化は変えない。`encode::check_setup` が、320 枚を超える対局を、バッチ環境（`BatchError::Setup`）と Python の `Game` の準備で拒む。`encode` は、山札が 320 を超えれば今もエラーを返す。版 2 の単位で広げる |
+| `obscheck.rs`、`selfcheck.rs` の引く回数の上限 | `u64`（ターン数 + 2 に `DECK_CAP`） | | 足りる。上限が 3 倍になるので、終わらない対局を捕まえるまでが長くなる（通る対局には影響しない） |
+
+測った費用（Apple M4 Max、load gate は各回 CLEAR、ほかの処理は 0 から 1 コア、1 分の load average は 6.4 から 10.2。main と頭を交互に 3 回、中央値）: `size_of::<State>()` は 9,908 から 11,316 バイト、`Observation` は 10,040 から 11,448。`speed state 32 5000 40 1` の複製は 104.6 ns から 142.9 ns（+37 パーセント）、`observe` は 367.5 ns から 413.1 ns（+12.4 パーセント）、`actor_row` は 1,739.6 ns から 1,801.5 ns（+3.6 パーセント）。`speed play 32 6000 1` は 1 秒に 928,496 から 906,618 決定（-2.4 パーセント）。CI の大きさの `selfcheck 2000 200 1 1000` の 1 行目は 0.48 秒から 0.55 秒、出力は `seconds` の行を除いて同じである。観測の中央値の増加が 5 パーセントを超えるので、この単位では直さず、報告に書いた。原因は、観測が山札の位置の配列（山札ごとに `DECK_CAP` バイト）をそのまま持つことと、複製が配列の全部を複製することである（プロファイルは取っていない。大きさの差 1,408 バイトからの推定）。直す案は、山札を対局ごとの上限に合わせた長さの配列（準備で決まる定数）に持つことと、位置を 2 ビットずつに詰めることである。前者は `State` の型が対局ごとに変わるので総称にするか、準備で上限別の型を選ぶ必要がある。後者は位置の読み書きが遅くなる。
 
 ### 表の形と、測った費用
 
@@ -1656,7 +1680,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は定数2つ（`IN_PLAY_CAP`、`STACK_CAP`）を、測った費用の行（512）まで上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 11 KiB）もその時に直す。
 - 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 71、フレーム 56）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。天井と容量は比べない（256 では必ず天井が上になるため）。
-- 1局の札の総数が `DECK_CAP` を超える王国: 今でも準備が拒む（上の節）。広げる単位が起こされるまでの追い手は、準備の拒否（`SetupError::Capacity`）である。
+- 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の版 1 には 320 枚の限りがあり、`encode::check_setup` が拒む。
 - 保守的な規則より強い規則（効果を読んで `pins` を決める）に替えれば天井は下がるが、その時は天井のテストと `capacity.py` を替える。
 
 ### 確かめたこと
@@ -1687,7 +1711,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。試金石の第1群の単位で、Caravan の `later` が 1 つ加わった。場に残すだけの項目は、どのカードが登録しても（プレイヤー、ターンの始め、次のターン、フレームなし）の同じ値なので、プレイヤーごとに1項目にまとまり、それを登録する種類（`RUNS` の `holds`、Outpost）のある王国ではプレイヤーの数だけ足す。Merchant、Caravan、Outpost のある王国で 6。Boon、ランドスケープ、State は、それを受け入れる単位が足す。 |
 | 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
-| 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
+| 山札の位置 `DECK_CAP` | 1024 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は `capacity.py` の `deck_bound` が数える（771、上の節）。 |
 | 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる 32 種で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage）は 61（`each_copy_pins_the_records_of_its_row`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 71 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 61 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
