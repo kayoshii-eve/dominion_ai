@@ -282,9 +282,9 @@ pub(crate) struct Own {
     tavern: Counts,
     /// Cards set aside face up by the effect now resolving (Library's skipped Actions, the cards
     /// Bandit reveals). Public. One open group per player at a time (capacity table).
-    aside: Counts,
+    pub(in crate::kernel) aside: Counts,
     /// Possession: the possessed player's trashed cards, set aside until after Clean-up.
-    possessed_trash: Counts,
+    pub(in crate::kernel) possessed_trash: Counts,
     /// Who has seen the card this player drew last: the player, whoever controlled the turn it
     /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
     /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
@@ -740,6 +740,25 @@ impl Zones {
         m: Move,
         chance: &mut dyn Chance,
     ) -> Outcome {
+        let Some(_) = chance.journal() else { return self.perform(kinds, owner, controller, m, chance) };
+        let before = (self.own[owner.index()], self.trash);
+        let out = self.perform(kinds, owner, controller, m, chance);
+        if let Some(j) = chance.journal() {
+            let after = (&self.own[owner.index()], &self.trash);
+            j.moved(kinds, owner, controller, m, out, (&before.0, &before.1), after);
+        }
+        out
+    }
+
+    /// `apply` without the journal.
+    fn perform(
+        &mut self,
+        kinds: &KindTable,
+        owner: Player,
+        controller: Player,
+        m: Move,
+        chance: &mut dyn Chance,
+    ) -> Outcome {
         let pick = &mut Picker { kinds, chance };
         let l = learners(m.vis(), owner, controller);
         let p = owner;
@@ -875,6 +894,9 @@ impl Zones {
         self.play.cards[ix] =
             Played { live: true, gen, seq: self.play.next_seq, owner, card, busy: true, ..Played::EMPTY };
         self.play.next_seq = self.play.next_seq.wrapping_add(1);
+        if let Some(j) = chance.journal() {
+            j.played(owner, kinds.id_of(card));
+        }
         Some(PlayRef { ix: ix as u8, gen })
     }
 

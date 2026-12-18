@@ -232,6 +232,28 @@ expect ranges_after_a_failure_not_replayed "test result: FAILED" \
   "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
   "reaches_the_ranges several_threads"
 
+# The log a player may see (view.rs): each leak of a hidden card or choice is caught by the
+# constructed pairs, and the several-at-once discard also by the random pair checks; Sentry's
+# two discards go together.
+expect log_shows_every_card_discarded_together "test result: FAILED" \
+  "edit src/view.rs 's/Move::DiscardMany\(_\) => \(Verb::DiscardTogether, Count\)/Move::DiscardMany(_) => (Verb::DiscardTogether, All)/'" \
+  "view::tests::discards_beyond_the_top two_worlds_the_viewer_cannot"
+expect log_shows_the_other_player_s_draws "test result: FAILED" \
+  "edit src/view.rs 's/Move::Draw => \(Verb::Draw, Count\)/Move::Draw => (Verb::Draw, All)/'" \
+  "view::tests::a_card_kept_at_library"
+expect log_shows_a_card_put_on_the_deck "test result: FAILED" \
+  "edit src/view.rs 's/Move::Topdeck\(_\) => \(Verb::Topdeck, Count\)/Move::Topdeck(_) => (Verb::Topdeck, All)/'" \
+  "view::tests::a_card_put_on_the_deck"
+expect log_shows_the_other_player_s_choices "test result: FAILED" \
+  "edit src/view.rs 's/    actor == viewer \|\| plant::choice\(actor, viewer\)/    true/'" \
+  "view::tests::a_declined_reaction view::tests::the_log_a_player_sees_is_derived"
+expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
+  "edit src/view.rs 's/let full = knows\[viewer.index\(\)\] \|\| \*sight == Sight::All;/let full = *sight == Sight::All;/'" \
+  "view::tests::the_log_a_player_sees_holds_each_act_of_its_own_in_full"
+expect sentry_discards_one_at_a_time "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
+  "sentry_discards_go_together"
+
 cores=$(getconf _NPROCESSORS_ONLN)
 workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
 for ((w = 0; w < workers; w++)); do

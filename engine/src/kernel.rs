@@ -38,5 +38,7 @@ pub(crate) mod turn;
 #[cfg(test)]
 #[path = "verify_turns.rs"]
 mod verify_turns;
+#[path = "view.rs"]
+pub(crate) mod view;
 #[path = "zones.rs"]
 pub(crate) mod zones;

@@ -1,7 +1,8 @@
 //! A card-defined answer enum (`Fate`), and cards one player has seen and the other has not.
 //! Looking leaves the cards on the deck (Dominion2nd p.8): they become known deck positions
-//! seen by the owner, and the frames hold positions, never the cards. Each card discarded goes
-//! alone and is public; whether two discards should go together is Q-0009 (assumption).
+//! seen by the owner, and the frames hold positions, never the cards. The cards discarded go at
+//! once, after the last fate (Q-0009): two show their number and one on top, as every
+//! several-at-once discard does; one alone is public.
 
 use crate::card::prelude::*;
 
@@ -17,7 +18,7 @@ fn play(h: Hook<'_, Sentry>, me: Me) {
     p.draw(me.owner(), 1);
     p.add_actions(1);
     p.look_top(me.owner(), 2);
-    p.ask(FateOf { me, i: 0, back: 0 });
+    p.ask(FateOf { me, i: 0, back: 0, held: false });
 }
 
 modes!(
@@ -34,15 +35,23 @@ modes!(
     }
 );
 
-/// The fate of the `i`-th looked-at card. `back` counts the cards kept on top so far, which is
-/// also the deck position of the card being decided. Offered only while a looked-at card is
-/// there: with fewer than two cards in deck and discard pile together, the second decision has
-/// no legal choice and ends (Dominion2nd p.8, p.14).
+/// The fate of the `i`-th looked-at card. `back` counts the cards kept on top so far; `held`
+/// says the first card waits on top to be discarded with the second, so the card being decided
+/// is at deck position `back + held`. Offered only while a looked-at card is there: with fewer
+/// than two cards in deck and discard pile together, there is one decision (Dominion2nd p.8,
+/// p.14).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct FateOf {
     me: Me,
     i: u8,
     back: u8,
+    held: bool,
+}
+
+impl FateOf {
+    fn at(&self) -> u8 {
+        self.back + u8::from(self.held)
+    }
 }
 
 impl Decide<Sentry> for FateOf {
@@ -55,12 +64,27 @@ impl Decide<Sentry> for FateOf {
     fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, _a: Fate) -> bool {
-        s.known_top(self.me.owner(), self.back).is_some()
+        s.known_top(self.me.owner(), self.at()).is_some()
     }
 
+    /// The first card to discard waits for the second fate. Two to discard go together
+    /// (`discard_top`); one goes alone, before the second card's own move, as it did when each
+    /// went at its fate.
     fn resume(self, h: Hook<'_, Sentry>, a: Fate) {
         let owner = self.me.owner();
+        let next = FateOf { i: 1, held: a == Fate::Discard, back: self.back + u8::from(a == Fate::Back), ..self };
+        if self.i == 0 && a == Fate::Discard && h.state().known_top(owner, 1).is_some() {
+            h.plan().ask(next);
+            return;
+        }
         let mut p = h.plan();
+        if self.held && a == Fate::Discard {
+            p.discard_top(owner, 2);
+            return;
+        }
+        if self.held {
+            p.discard_from_deck(owner, 0);
+        }
         match a {
             Fate::Trash => {
                 p.trash_from_deck(owner, self.back);
@@ -70,10 +94,9 @@ impl Decide<Sentry> for FateOf {
             }
             Fate::Back => {}
         }
-        let back = self.back + u8::from(a == Fate::Back);
-        if self.i == 0 {
-            p.ask(FateOf { i: 1, back, ..self });
-        } else if back == 2 {
+        if self.i == 0 && a != Fate::Discard {
+            p.ask(next);
+        } else if next.back == 2 {
             p.ask(Order { me: self.me });
         }
     }
@@ -113,7 +136,7 @@ frames!(Sentry => enum Frame {
     ask FateOf(FateOf),
     ask Order(Order),
 });
-holds!(FateOf { me, i, back });
+holds!(FateOf { me, i, back, held });
 holds!(Order { me });
 
 #[cfg(test)]
@@ -190,6 +213,20 @@ mod tests {
         g.step(BACK);
         assert_eq!(g.seen(P1, Loc::Discard(P0), id::ESTATE), 1);
         assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0));
+    }
+
+    /// Q-0009: the two cards discarded go at once, after the second fate. The other player sees
+    /// two discarded and one of them on top; the owner sees both.
+    #[test]
+    fn the_two_cards_sentry_discards_go_together_and_show_one_on_top() {
+        let mut g = sentry_played(&[id::COPPER, id::ESTATE, id::CURSE, id::GOLD], &[]);
+        g.step(DISCARD);
+        assert_eq!(g.size(Loc::Discard(P0)), 0, "the first waits for the second fate");
+        g.step(DISCARD);
+        assert_eq!((g.count(Loc::Discard(P0), id::ESTATE), g.count(Loc::Discard(P0), id::CURSE)), (1, 1));
+        let shown = [id::ESTATE, id::CURSE].map(|c| g.seen(P1, Loc::Discard(P0), c));
+        assert_eq!(shown[0] + shown[1], 1, "one card on top: {shown:?}");
+        assert_eq!([id::ESTATE, id::CURSE].map(|c| g.seen(P0, Loc::Discard(P0), c)), [1, 1]);
     }
 
     /// Dominion2nd p.8, p.14: one card left in deck and discard pile together after the draw:

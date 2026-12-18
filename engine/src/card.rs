@@ -544,6 +544,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DiscardFromDeck { player: p, i })
     }
 
+    /// Discards the top `n` cards of `p`'s deck, which `p` has seen, at once: the number is
+    /// public, and one of them on top.
+    pub(crate) fn discard_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardTop { player: p, n })
+    }
+
     pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::TrashFromDeck { player: p, i })
     }

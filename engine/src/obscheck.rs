@@ -21,6 +21,7 @@ use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent, Ca
 use crate::setup::Kingdom;
 use crate::state::{Rules, State, Whose};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
+use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
@@ -644,6 +645,9 @@ pub struct TwoWorlds {
     pub plays: BTreeMap<(CardId, bool), u64>,
     /// Of those, the steps in which Throne Room played the card.
     pub throned: BTreeMap<(CardId, bool), u64>,
+    /// Compared steps after the first at which the viewer's logs of the step (`PlayerLog`
+    /// entries) were compared: equal at each, or the pair fails.
+    pub logs_compared: u64,
     pub first_failure: Option<String>,
 }
 
@@ -663,7 +667,7 @@ impl fmt::Display for TwoWorlds {
         writeln!(
             f,
             "{} pairs={} differ_at_start={} depth={} compared={} equal={} told_apart={} observations_differ={} \
-             forgotten={} counters_differ={} finished={} own_choices={} unmatched={}",
+             forgotten={} counters_differ={} finished={} own_choices={} unmatched={} logs_compared={}",
             self.check,
             self.pairs,
             self.differ_at_start,
@@ -676,7 +680,8 @@ impl fmt::Display for TwoWorlds {
             self.counters_differ,
             self.finished,
             self.own_choices,
-            self.unmatched
+            self.unmatched,
+            self.logs_compared
         )?;
         writeln!(
             f,
@@ -891,6 +896,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let player = from.owner()?;
             return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved });
         }
+        Step::DiscardTop { player, .. } => {
+            let deck = Loc::Deck(player);
+            let moved = before.zones.size(deck).saturating_sub(after.zones.size(deck));
+            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved });
+        }
         Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
@@ -1045,17 +1055,27 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
 /// One world stepped with `c`: its next state, its chance after the step, and what the step
 /// showed. An error when `c` is not offered or the frame-by-frame run ends elsewhere than
 /// `State::step`.
-type Stepped = (State, WorldChance, Vec<Shown>);
+type Stepped = (State, WorldChance, Vec<Shown>, Journal);
 
+/// One world stepped with `c`, and the acts of the step (`Journal`), from which each player's
+/// log is read.
 fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, String> {
     let (mut x, mut xc) = (*s, chance.clone());
     let shown = step_seen(&mut x, c, &mut xc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
-    let (mut y, mut yc) = (*s, chance.clone());
+    let mut y = *s;
+    let mut yc = Watched { inner: chance.clone(), journal: Journal::default() };
     y.step(c, &mut yc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
     if x != y {
         return Err(format!("{c:?}: the frame-by-frame run ends elsewhere than State::step"));
     }
-    Ok((x, xc, shown))
+    Ok((x, xc, shown, yc.journal))
+}
+
+/// What `viewer`'s log shows of one step: the choice when it is the viewer's, then the acts.
+fn log_of(viewer: Player, actor: Player, c: Choice, journal: &Journal) -> Vec<Entry> {
+    let mut out: Vec<Entry> = shows_choice(actor, viewer).then_some(Entry::Chose(c)).into_iter().collect();
+    out.extend(journal.seen_by(viewer));
+    out
 }
 
 /// The answer to a phase's own decision, which every player sees given: a card played, every
@@ -1101,6 +1121,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
     let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick, mut script } = pair;
     r.differ_at_start += u64::from(a != b);
     let (mut read_a, mut read_b): (Read, Read) = (Read::default(), Read::default());
+    let mut logs: Option<(Vec<Entry>, Vec<Entry>)> = None;
     let mut unmatched = false;
     let mut last = String::from("the setup");
     let fail = |r: &mut TwoWorlds, what: String| {
@@ -1138,6 +1159,22 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
         r.outpost_compared += u64::from(a.turn.kind == TurnKind::Outpost);
         if oa == ob {
             r.equal += 1;
+            if let Some((log_a, log_b)) = &logs {
+                r.logs_compared += 1;
+                if log_a != log_b {
+                    let at_entry =
+                        log_a.iter().zip(log_b).position(|(x, y)| x != y).unwrap_or(log_a.len().min(log_b.len()));
+                    fail(
+                        r,
+                        format!(
+                            "the viewer's logs differ where the observations are equal, at {at} after {last}: {:?} against {:?}",
+                            log_a.get(at_entry),
+                            log_b.get(at_entry)
+                        ),
+                    );
+                    break;
+                }
+            }
         } else {
             let field = oa.first_difference(&ob).unwrap_or_default();
             fail(
@@ -1164,7 +1201,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
                 _ => other_choice(pick, d, &la, agent),
             };
             match (world_step(&a, &ca, c), world_step(&b, &cb, c)) {
-                (Ok(x), Ok(y)) => (c, (x, public_answer(&d, c)), (y, public_answer(&d, c))),
+                (Ok(x), Ok(y)) => (c, (x, public_answer(&d, c), c), (y, public_answer(&d, c), c)),
                 (Err(e), _) | (_, Err(e)) => {
                     fail(r, format!("at {at}: {e}"));
                     break;
@@ -1209,9 +1246,10 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             let [mut xs, mut ys] = options;
             let (c, x) = xs.swap_remove(ia);
             let (cy, y) = ys.swap_remove(ib);
-            (c, (x, public_answer(&d, c)), (y, public_answer(&d, cy)))
+            (c, (x, public_answer(&d, c), c), (y, public_answer(&d, cy), cy))
         };
-        let (c, ((na, nca, sa), answer_a), ((nb, ncb, sb), answer_b)) = next;
+        let (c, ((na, nca, sa, ja), answer_a, choice_a), ((nb, ncb, sb, jb), answer_b, choice_b)) = next;
+        logs = Some((log_of(viewer, d.actor, choice_a, &ja), log_of(viewer, d.actor, choice_b, &jb)));
         *r.by_kind.entry((kind_name(&d), own)).or_default() += 1;
         if let Choice::Card(id) = c {
             *r.by_card.entry(id).or_default() += 1;
@@ -1589,8 +1627,10 @@ impl TwoWorlds {
             by_card,
             plays,
             throned,
+            logs_compared,
             first_failure,
         } = later;
+        self.logs_compared += logs_compared;
         self.pairs += pairs;
         self.differ_at_start += differ_at_start;
         self.depth += depth;
@@ -2228,8 +2268,8 @@ mod tests {
         for &c in choices {
             let d = a.decision().expect("a decision");
             assert_eq!(b.decision(), Some(d), "the worlds ask alike");
-            let (x, xc, sa) = world_step(&a, &ca, c).expect("world A takes the choice");
-            let (y, yc, sb) = world_step(&b, &cb, c).expect("world B takes the choice");
+            let (x, xc, sa, _) = world_step(&a, &ca, c).expect("world A takes the choice");
+            let (y, yc, sb, _) = world_step(&b, &cb, c).expect("world B takes the choice");
             (a, ca, b, cb) = (x, xc, y, yc);
             let answer = public_answer(&d, c);
             reads = [Read { answer, shown: sa }, Read { answer, shown: sb }];

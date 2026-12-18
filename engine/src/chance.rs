@@ -24,6 +24,13 @@ pub trait Chance {
     /// Picks the next Boon or Hex out of `remaining`, a set of indices 0..12. The engine asks
     /// only with a set that is not empty.
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8;
+
+    /// Where the engine reports each act it performs (a card moved, looked at, shown or played),
+    /// for the log a player may see (`view.rs`). `None`, the default: nothing is kept, and the
+    /// engine does no work for it.
+    fn journal(&mut self) -> Option<&mut crate::view::Journal> {
+        None
+    }
 }
 
 /// One draw from an unknown set: whose cards, what the card is for, and how many of each kind

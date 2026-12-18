@@ -373,6 +373,12 @@ pub(crate) enum Step {
         player: Player,
         i: u8,
     },
+    /// The top `n` positions of the deck, which the owner has seen, discarded at once: the
+    /// number is public, and one of them on top (`Move::DiscardMany`).
+    DiscardTop {
+        player: Player,
+        n: u8,
+    },
     /// Moves a known card of kind `card` from position `at` or below up to position `at`.
     PlaceKnown {
         player: Player,
@@ -1485,6 +1491,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
+        Step::DiscardTop { player, n } => {
+            let from = Loc::DeckTop(player, n);
+            for i in 0..n {
+                if let Some(k) = s.known_top(player, i) {
+                    s.zones.select(from, k);
+                }
+            }
+            return run_step(Step::DiscardSelected { from }, s, steps, chance);
+        }
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };
             let picked = *s.zones.selected(p);
