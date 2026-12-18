@@ -37,7 +37,21 @@ def no_real_sleep(seconds):
 
 
 _real_create_connection, _real_getaddrinfo = socket.create_connection, socket.getaddrinfo
-_real_connect, _real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+_real_connect, _real_connect_ex, _real_sendto = socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto
+_real_gethostbyname, _real_gethostbyname_ex = socket.gethostbyname, socket.gethostbyname_ex
+# Every call the tests guard, as the README names them: the README's sentence is checked against this list.
+GUARDED = ("time.sleep", "socket.create_connection", "socket.socket.connect", "socket.socket.connect_ex", "socket.socket.sendto",
+           "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.gethostbyaddr", "socket.getnameinfo")
+
+
+def resolve(dotted: str):
+    obj = sys.modules[dotted.split(".")[0]]
+    for part in dotted.split(".")[1:]:
+        obj = getattr(obj, part)
+    return obj
+
+
+ORIGINALS = {name: resolve(name) for name in GUARDED}
 
 
 def loopback_only(address, *args, **kwargs):
@@ -52,6 +66,14 @@ def loopback_lookup_only(host, *args, **kwargs):
     return _real_getaddrinfo(host, *args, **kwargs)
 
 
+def loopback_name_only(real):
+    def lookup(host, *args, **kwargs):
+        if host != "127.0.0.1":
+            raise AssertionError(f"a name lookup of {host} in a test")
+        return real(host, *args, **kwargs)
+    return lookup
+
+
 def no_reverse_lookup(*args, **kwargs):
     raise AssertionError(f"a reverse name lookup of {args} in a test")
 
@@ -64,10 +86,20 @@ def guarded(real):
     return connect
 
 
+def guarded_sendto(real):
+    def sendto(sock, data, *rest):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and rest[-1][0] != "127.0.0.1":
+            raise AssertionError(f"a sendto to {rest[-1][0]} in a test")
+        return real(sock, data, *rest)
+    return sendto
+
+
 # Once, at import, for the whole module: no test class, setUp, setUpClass or helper can skip them.
 time.sleep = no_real_sleep
 socket.create_connection, socket.getaddrinfo = loopback_only, loopback_lookup_only
 socket.socket.connect, socket.socket.connect_ex = guarded(_real_connect), guarded(_real_connect_ex)
+socket.socket.sendto = guarded_sendto(_real_sendto)
+socket.gethostbyname, socket.gethostbyname_ex = loopback_name_only(_real_gethostbyname), loopback_name_only(_real_gethostbyname_ex)
 socket.gethostbyaddr = socket.getnameinfo = no_reverse_lookup
 
 HERE = Path(__file__).resolve().parent
@@ -120,6 +152,7 @@ class Page:
     headers: dict = field(default_factory=dict)
     delay: float = 0
     step: float = 0  # the wall clock steps by this while the page is served
+    raw: bytes | None = None  # served in place of body
 
 
 @dataclass
@@ -141,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
         page = site.pages.get(self.path) or Page("<html><body>missing</body></html>", 404)
         site.clock.advance(page.delay)
         site.clock.step(page.step)
-        body = page.body.encode()
+        body = page.body.encode() if page.raw is None else page.raw
         self.send_response(page.status)
         self.send_header("Content-Type", page.ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -390,6 +423,59 @@ class Rule01Robots(Base):
         self.assertIn("does not shorten", err)
 
 
+    BOM_ROBOTS = "\ufeffUser-agent: *\nDisallow: /dominiondeck/Secret\nDisallow: /*/::*\n"
+
+    def bom_site(self):
+        self.site.pages["/robots.txt"] = Page(self.BOM_ROBOTS, ctype="text/plain")
+        self.site.pages[TOP] = page("/dominiondeck/Secret", "/dominiondeck/Foo/::attach", "/dominiondeck/A")
+        self.site.pages[PREFIX + "Secret"] = page(title="secret")
+
+    def test_r01_a_byte_order_mark_does_not_hide_the_first_line(self):
+        # Plant: decode with "utf-8" in decode_robots (the first line then reads as an unknown line and the run stops;
+        # with the old parser it was skipped and the Disallow lines after it dropped).
+        self.bom_site()
+        code, _, _ = self.env.fetch()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.site.paths(), ["/robots.txt", TOP, PREFIX + "A", PREFIX + "C"])
+        self.assertIn("frontier: 0\n", self.env.run("status")[1])
+
+    def test_r01_status_reads_the_saved_robots_without_the_mark_too(self):
+        # Plant: Store.saved_robots decodes with "utf-8".
+        self.bom_site()
+        self.env.fetch()
+        self.assertTrue((self.env.data / "robots.txt").read_bytes().startswith(b"\xef\xbb\xbf"))
+        robots = crawl.Store(self.env.data, self.env.clock).saved_robots()
+        self.assertEqual((robots.allows("/dominiondeck/Secret"), robots.allows("/dominiondeck/A")), (False, True))
+
+    def test_r01_a_robots_file_that_does_not_decode_or_has_a_stray_line_first_stops_the_run(self):
+        # Plant: parse_robots skips a line before the first User-agent that it does not read.
+        bad = {
+            "not utf-8": b"\xff\xfeUser-agent: *\nDisallow: /\n",
+            "a rule before any group": b"Disallow: /dominiondeck/Secret\nUser-agent: *\nAllow: /\n",
+            "an unknown key first": b"Host: example.invalid\nUser-agent: *\nAllow: /\n",
+            "a line with no colon first": b"garbage\nUser-agent: *\nAllow: /\n",
+            "a mark in the middle of the first word": "User\ufeff-agent: *\nAllow: /\n".encode(),
+        }
+        for name, body in bad.items():
+            with self.subTest(name):
+                env = Env(self)
+                env.site.pages["/robots.txt"] = Page(raw=body, ctype="text/plain")
+                code, _, err = env.fetch()
+                self.assertEqual((code, env.site.paths()), (1, ["/robots.txt"]))
+                self.assertIn("robots.txt is not usable", err)
+                self.assertIsNotNone(env.stop_record())
+        fine = "# a comment\n\nSitemap: https://x.invalid/s.xml\nCrawl-delay: 5\nUser-agent: *\nDisallow: /*?\n"
+        self.assertEqual(crawl.parse_robots(fine).crawl_delay, 5)
+
+    def test_r01_the_largest_crawl_delay_anywhere_in_the_file_counts(self):
+        # Plant: parse_robots keeps only the Crawl-delay of the chosen group, or none before the first group.
+        text = "Crawl-delay: 30\n" + ROBOTS.format(base="x") + "User-agent: someone-else\nCrawl-delay: 45\n"
+        self.assertEqual(crawl.parse_robots(text).crawl_delay, 45)
+        self.site.pages["/robots.txt"].body = text
+        self.env.fetch("--max-pages", "2")
+        self.assertGreater(len(self.site.requests), 2)
+        self.assertTrue(all(g >= 45 for g in gaps(self.site)), gaps(self.site))
+
 class Rule02OneHost(Base):
     def test_r02_a_redirect_to_a_page_already_saved_is_not_fetched_again(self):
         self.site.pages[TOP] = page("/dominiondeck/D", "/dominiondeck/A")
@@ -543,6 +629,31 @@ class Rule03Pace(Base):
         self.assertIn("slow", env.stop_record()["reason"])
 
 
+    def test_rA_a_slow_last_response_is_carried_into_the_next_run(self):
+        # Plant: Crawler.__init__ ignores carried.slow_wait; or get() never writes the slow-wait event.
+        self.site.pages[PREFIX + "A"].delay = 4
+        self.env.fetch("--max-pages", "2")
+        self.assertEqual(self.site.paths(), ["/robots.txt", TOP, PREFIX + "A"])
+        self.assertIn("slow-wait\t60.0", (self.env.data / "events.log").read_text())
+        first = len(self.env.clock.sleeps)
+        self.env.fetch("--max-pages", "1")
+        self.assertEqual(self.env.clock.sleeps[first], 60)
+        second = len(self.env.clock.sleeps)
+        self.env.fetch("--max-pages", "1")
+        self.assertEqual(self.env.clock.sleeps[second], 11, "a response that was not slow lets go of the carried wait")
+        self.assertIn("slow-wait\t0.0", (self.env.data / "events.log").read_text())
+
+    def test_rA_a_carried_slow_wait_that_is_not_in_range_stops_the_run(self):
+        # Plant: Store.carried does not check the number of a slow-wait line.
+        for bad in ("nan", "-1", "601", "abc"):
+            with self.subTest(repr(bad)):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                (env.data / "events.log").write_text(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tslow-wait\t{bad}\n")
+                code, _, _ = env.fetch()
+                self.assertEqual((code, env.site.requests), (1, []))
+                self.assertIn("events.log carries slow-wait", env.stop_record()["reason"])
+
 class Rule04Stop(Base):
     FAULTS = {
         "403": Page("no", 403), "429": Page("no", 429), "500": Page("no", 500), "503": Page("no", 503),
@@ -618,6 +729,20 @@ class Rule04Stop(Base):
         self.assertIn("404", env.stop_record()["reason"])
 
 
+    def test_r04_the_challenge_check_scans_a_bounded_prefix_and_finishes_fast(self):
+        # Plant: search the whole page with the lazy patterns <h1[^>]*>(.*?)</h1> and <title[^>]*>(.*?)</title>
+        # (250 KB of <h1> with no end took 38 s, of <title> 22 s; this test then fails after about a minute).
+        crawler = self.crawler()
+        for tag in ("h1", "title"):
+            body = f"<{tag}>".encode() * (250_000 // (len(tag) + 2))
+            started = time.perf_counter()
+            self.assertFalse(crawler.is_challenge(crawl.Reply(200, {}, body)), tag)
+            self.assertLess(time.perf_counter() - started, 1.0, tag)
+        early = f"<html><head><title>Just a moment...</title></head><body>{'x' * 50_000}</body></html>"
+        late = f"<html><head>{' ' * crawl.CHALLENGE_SCAN}<title>Just a moment...</title></head><body></body></html>"
+        self.assertTrue(crawler.is_challenge(crawl.Reply(200, {}, early.encode())))
+        self.assertFalse(crawler.is_challenge(crawl.Reply(200, {}, late.encode())), "words past the prefix are not read")
+
 class Rule05Budget(Base):
     def test_r05_max_pages(self):
         self.assertEqual(self.env.fetch("--max-pages", "2")[0], 0)
@@ -664,6 +789,47 @@ class Rule06NeverTwice(Base):
         self.assertEqual((code, self.site.requests), (4, []))
         self.assertIn("lock", err)
 
+
+    SPELLINGS = ("https://example.invalid", "https://example.invalid:443", "https://EXAMPLE.invalid", "https://example.invalid.",
+                 "https://example.invalid.:443", "https://Example.Invalid:0443")
+
+    def test_one_run_per_host_whatever_its_spelling_and_the_temporary_directory(self):
+        # Plants: key the lock by the origin as written; put it under tempfile.gettempdir().
+        hooks = self.env.hooks()
+        self.assertEqual(len({crawl.host_lock_path(o, hooks) for o in self.SPELLINGS}), 1)
+        self.assertEqual(crawl.host_lock_path("https://b\u00fccher.invalid", hooks), crawl.host_lock_path("https://xn--bcher-kva.invalid", hooks))
+        port = self.env.base.rsplit(":", 1)[1]
+        self.assertEqual(crawl.host_lock_path(self.env.base, hooks), crawl.host_lock_path(f"http://127.0.0.1:0{port}", hooks))
+        other = {crawl.host_lock_path(o, hooks) for o in ("http://example.invalid", "https://example.invalid:8443", "https://example.invalid:444")}
+        self.assertEqual(len(other | {crawl.host_lock_path(self.SPELLINGS[0], hooks)}), 4)
+        home = self.env.locks / "home"
+        paths = set()
+        with mock.patch.object(Path, "home", return_value=home):
+            for tmpdir in ("/var/folders/one", "/tmp", "/somewhere/else"):
+                with mock.patch.dict(os.environ, {"TMPDIR": tmpdir}):
+                    paths.add(crawl.host_lock_path(self.SPELLINGS[0], None))
+        self.assertEqual({p.parent for p in paths}, {home / crawl.HOST_LOCK_DIR})
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(home.exists(), "choosing the lock's place creates nothing")
+
+    def test_a_base_url_not_in_its_one_form_is_refused_before_anything_else(self):
+        # Plant: make_config accepts the base url as written.
+        port = self.env.base.rsplit(":", 1)[1]
+        for bad in (f"http://127.0.0.1:0{port}", f"{self.env.base}/", f"{self.env.base}{PREFIX}", f"HTTP://127.0.0.1:{port}",
+                    f"http://127.0.0.1.:{port}", f"http://user@127.0.0.1:{port}", "https://example.invalid:443", "https://Example.invalid",
+                    "https://example.invalid.", "https://b\u00fccher.invalid", "http://127.0.0.1:x"):
+            with self.subTest(bad), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                code = crawl.main(["probe", "--base-url", bad, "--data-dir", str(self.env.data)], hooks=self.env.hooks())
+                self.assertEqual((code, self.site.requests), (2, []))
+                self.assertIn("--base-url must be", err.getvalue())
+        self.assertFalse(self.env.data.exists())
+        held = open(crawl.host_lock_path(self.env.base, self.env.hooks()), "a")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = crawl.main(["fetch", "--base-url", f"http://127.0.0.1:0{port}", "--data-dir", str(self.env.locks / "other")],
+                              hooks=self.env.hooks())
+        self.assertEqual((code, self.site.requests), (2, []), "the spelling that used to slip past the lock is refused")
 
 class StopRecordAfterTheLock(Base):
     def write_record(self):
@@ -894,7 +1060,8 @@ class Rule08WhatIsSaved(Base):
         self.assertIn("keep this text", text)
         for gone in ("<form", "Comment-box", "user-comment", "SecretFromComment", "msg"):
             self.assertNotIn(gone, text)
-        self.assertIn("pcmt_area", text, "only forms and elements named comment are removed by default")
+        self.assertNotIn("pcmt_area", text, "the wiki engine's own comment plugin class is removed by default")
+        self.assertIn("sidebar", text, "only forms, comment elements and the strip.json selectors are removed")
 
     def test_rB_the_index_and_status_count_what_the_stripper_removed_and_cut(self):
         # Plant: Crawler.record writes removed 0, to_end False and cut None.
@@ -902,12 +1069,12 @@ class Rule08WhatIsSaved(Base):
         self.env.fetch()
         rows = {r["url"]: r for r in map(json.loads, (self.env.data / "index.jsonl").read_text().splitlines())}
         top, a = rows[self.env.base + TOP], rows[self.env.base + PREFIX + "A"]
-        self.assertEqual((top["removed"], top["to_end"], top["cut"]), (4, False, None))
+        self.assertEqual((top["removed"], top["to_end"], top["cut"]), (5, False, None))
         body = self.site.pages[PREFIX + "A"].body
         self.assertEqual((a["removed"], a["to_end"], a["cut"]), (1, True, [body.index("</body>"), "</body> while <div> is open"]))
         self.assertEqual(self.env.saved_text(PREFIX + "A"), body[:body.index('<div class="comment">')])
         out = self.env.run("status")[1]
-        self.assertIn("stripper: 5 elements removed; 1 of 5 pages cut at an irregularity (to_end)\n  1 x </body> while <div> is open\n", out)
+        self.assertIn("stripper: 6 elements removed; 1 of 5 pages cut at an irregularity (to_end)\n  1 x </body> while <div> is open\n", out)
 
     def test_r08_strip_json_adds_selectors(self):
         self.env.data.mkdir(parents=True)
@@ -973,6 +1140,79 @@ class Rule10Audit(Base):
         self.assertIn("404", [l[3] for l in lines])
 
 
+class NightGuards(Base):
+    """What protects the human from a night spent on pages cut near their start."""
+
+    def wide_site(self, count: int, cut_page):
+        """The top page links to P0 to P{count-1}; cut_page(i) says whether Pi is cut at an irregularity."""
+        self.site.pages[TOP] = page(*(f"/dominiondeck/P{i}" for i in range(count)))
+        for i in range(count):
+            self.site.pages[f"{PREFIX}P{i}"] = Page(
+                "<html><body><p>a<div>b</div></p></body></html>" if cut_page(i) else "<html><body><p>a</p></body></html>")
+
+    def test_a_run_stops_after_twenty_pages_when_most_of_them_were_cut(self):
+        # Plant: stop_if_most_pages_are_cut never raises, or compares with >= instead of >.
+        self.wide_site(30, lambda i: True)
+        code, _, err = self.env.fetch()
+        self.assertEqual((code, len(self.env.indexed()), len(self.site.requests)), (1, 20, 21))
+        reason = self.env.stop_record()["reason"]
+        self.assertIn("19 of the 20 pages saved in this run were cut", reason)
+        self.assertIn("19 pages: <div> while <p> is open", reason)
+        self.assertIn("STOPPED", err)
+        self.assertEqual(self.env.fetch()[0], 3)
+
+    def test_exactly_half_cut_does_not_stop_and_the_check_comes_again_at_a_hundred(self):
+        # Plants: stop at half; check only once.
+        self.wide_site(120, lambda i: i < 19 and i % 2 == 0 or i >= 19)
+        code, _, _ = self.env.fetch()
+        saved = len(self.env.indexed())
+        self.assertEqual((code, saved), (1, 100), "page 20 had 10 of 20 cut and went on; page 100 had 90 of 100")
+        self.assertIn("90 of the 100 pages", self.env.stop_record()["reason"])
+
+    def test_a_run_with_few_cut_pages_goes_on(self):
+        self.wide_site(30, lambda i: i % 5 == 0)
+        self.assertEqual((self.env.fetch()[0], len(self.env.indexed())), (0, 31))
+
+    def test_a_probe_that_finds_the_top_page_irregular_says_so_and_fetch_refuses_until_told(self):
+        # Plant: fetch does not look at what the last probe found; or probe does not write it.
+        self.site.pages[TOP] = Page('<html><body><p>a<div>x</div></p></body></html>')
+        code, out, _ = self.env.run("probe")
+        self.assertEqual(code, 0)
+        self.assertIn("Do not start fetch: send this output to the developer", out)
+        self.assertEqual(out.count("Do not start fetch"), 1)
+        before = len(self.site.requests)
+        code, _, err = self.env.fetch()
+        self.assertEqual((code, len(self.site.requests), self.env.stop_record()), (2, before, None))
+        self.assertIn("--accept-cut-pages", err)
+        self.assertIn("do not start it", err)
+        self.assertEqual(self.env.fetch("--accept-cut-pages")[0], 0, "the flag lets it start")
+        self.assertGreater(len(self.site.requests), before)
+
+    def test_a_later_probe_that_finds_the_top_page_regular_lets_fetch_start(self):
+        self.site.pages[TOP] = Page('<html><body><p>a<div>x</div></p></body></html>')
+        self.env.run("probe")
+        self.site.pages[TOP] = Page("<html><body><p>a</p></body></html>")
+        self.assertIn("markup: regular", self.env.run("probe")[1])
+        self.assertEqual(self.env.fetch()[0], 0)
+
+    def test_status_lists_the_cut_pages_and_a_sample_takes_them_first(self):
+        # Plants: status writes no list; the sample is the first saved pages.
+        self.site.pages[PREFIX + "B"] = page(extra='<div class="comment">never closed')
+        self.env.fetch()
+        code, out, _ = self.env.run("status", "--sample", "1")
+        listing = self.env.data.resolve() / "cut-pages.tsv"
+        body = self.site.pages[PREFIX + "B"].body
+        self.assertEqual(listing.read_text(), f"{self.env.base}{PREFIX}B\t</body> while <div> is open\t{body.index('</body>')}\n")
+        self.assertIn(f"cut pages: 1, listed with the reason and the byte offset in {listing}", out)
+        name = hashlib.sha1((self.env.base + PREFIX + "B").encode()).hexdigest()
+        self.assertIn(f"  {self.env.data.resolve() / 'pages' / (name + '.html.gz')}\n", out)
+        self.assertEqual(out.count(".html.gz"), 1)
+
+    def test_status_writes_no_list_when_no_page_was_cut(self):
+        self.env.fetch()
+        self.assertIn("cut pages: 0\n", self.env.run("status")[1])
+        self.assertFalse((self.env.data / "cut-pages.tsv").exists())
+
 class Commands(Base):
     def test_probe_makes_three_requests_saves_nothing_and_prints_names_only(self):
         code, out, _ = self.env.run("probe")
@@ -981,7 +1221,7 @@ class Commands(Base):
         self.assertIn('class="Comment-box"', out)
         self.assertIn('id="pcmt_area"', out)
         self.assertIn("in-wiki links", out)
-        self.assertIn("markup: regular\nremoved: 4 elements", out)
+        self.assertIn("markup: regular\nremoved: 5 elements", out)
         self.assertNotIn("keep this text", out)
         self.assertEqual(sorted(p.name for p in self.env.data.iterdir()), ["events.log", "requests.log", "robots.txt", "run.lock"])
 
@@ -1000,13 +1240,18 @@ class Commands(Base):
         self.assertIn("saved 5", out)
         self.assertIn("frontier: 0\n", out)
         self.assertIn("stop record: none", out)
-        self.assertIn("stripper: 4 elements removed; 0 of 5 pages cut", out)
+        self.assertIn("stripper: 5 elements removed; 0 of 5 pages cut", out)
         self.assertEqual(out.count("pages/"), 2)
 
     def test_the_test_guards_are_in_place(self):
         self.assertIs(time.sleep, no_real_sleep)
         self.assertIs(socket.create_connection, loopback_only)
         self.assertIs(socket.getaddrinfo, loopback_lookup_only)
+        for name, original in ORIGINALS.items():
+            self.assertIsNot(resolve(name), original, name)
+        for lookup in (socket.gethostbyname, socket.gethostbyname_ex):
+            with self.assertRaisesRegex(AssertionError, "a name lookup of localhost"):
+                lookup("localhost")
         with self.assertRaises(AssertionError):
             crawl.Clock().sleep(1)
         here = ("0.0.0.0", self.site.server.server_address[1])  # not 127.0.0.1, yet it never leaves this machine
@@ -1024,6 +1269,18 @@ class Commands(Base):
         for method in ("connect", "connect_ex"):
             with self.subTest(method), socket.socket() as raw, self.assertRaisesRegex(AssertionError, "0.0.0.0"):
                 getattr(raw, method)(here)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as raw:
+            for args in ((b"x", here), (b"x", 0, here)):
+                with self.assertRaisesRegex(AssertionError, "a sendto to 0.0.0.0"):
+                    raw.sendto(*args)
+
+    def test_the_readme_names_exactly_the_calls_the_tests_guard(self):
+        # Plant: guard one more call in this file, or name one fewer in the README.
+        readme = (HERE / "README.md").read_text()
+        for name in GUARDED:
+            self.assertIn(f"`{name}`", readme, name)
+        named = set(re.findall(r"`((?:time|socket)\.[\w.]+)`", readme.split("守る決まり")[1].split("要求は、すべて")[0]))
+        self.assertEqual(named - {"socket.socket.sendmsg"}, set(GUARDED), "sendmsg is named only as a call that is not guarded")
 
     def test_a_careless_test_class_still_cannot_sleep_for_real(self):
         # Plant: install the sleep guard in Base.setUp instead of at import.
@@ -1266,6 +1523,37 @@ class RuleBRegularMarkup(Base):
         modules = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         modules |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         self.assertNotIn("html.parser", modules)
+
+    def test_rB_the_wiki_engines_comment_plugin_class_is_removed_by_default(self):
+        # Plant: remove "pcmt" from REMOVED_WORDS.
+        for html in ('<div class="pcmt">X</div>k', '<div id="PCMT_3">X</div>k', '<div class="a-pcmt-b">X</div>k'):
+            got = strip(html)
+            self.assertEqual((got.text, got.removed, got.cut), ("k", 1, None), html)
+        readme = (HERE / "README.md").read_text()
+        for word in crawl.REMOVED_WORDS:
+            self.assertIn(f"`{word}`", readme, "the README lists the default removed words")
+
+    def test_rB_a_start_tag_is_judged_against_every_open_element_not_the_innermost_one(self):
+        # Plant: misplaced() judges CLOSED_BY on stack[-1] only.
+        cases = {
+            "<p><span><div>x</div></span></p>": (9, "<div> while <p> is open"),
+            "<a><b><a>x</a></b></a>": (6, "<a> while <a> is open"),
+            "<h1><span><h2>x</h2></span></h1>": (10, "<h2> while <h1> is open"),
+            "<button><span><button>x</button></span></button>": (14, "<button> while <button> is open"),
+        }
+        for html, cut in cases.items():
+            self.assertEqual(strip(html).cut, cut, html)
+
+    def test_rB_nesting_beyond_the_limit_is_cut_there_and_costs_no_more_than_the_limit(self):
+        # Plant: drop the MAX_DEPTH check; 40,000 nested elements then take about 14 s.
+        limit = crawl.MAX_DEPTH
+        self.assertEqual(strip("<div>" * limit + "</div>" * limit).cut, None)
+        for html in ("<div>" * 40_000, "<div><b>" * 20_000):
+            started = time.perf_counter()
+            got = strip(html)
+            self.assertLess(time.perf_counter() - started, 1.0)
+            self.assertEqual(got.cut[1], f"more than {limit} elements open at once", html[:11])
+        self.assertEqual(strip("<div>" * 40_000).cut[0], 5 * limit)
 
 
 TAGS = ["div", "span", "p", "b", "a", "form", "ul", "li", "table", "tr", "td", "svg", "g", "select", "option", "noscript", "section", "em"]

@@ -27,7 +27,6 @@ import re
 import stat
 import string
 import sys
-import tempfile
 import time
 import zlib
 from collections import Counter, deque
@@ -61,8 +60,15 @@ TITLE_MARKERS = ("just a moment", "attention required", "checking your browser",
 BODY_MARKERS = TITLE_MARKERS + ("cf-browser-verification", "challenges.cloudflare.com", "cf-challenge")
 CHALLENGE_MAX_BYTES = 20_000
 PROBE_WORDS = ("comment", "pcmt", "zawazawa")
+# A class or id holding one of these words marks an element removed by default ("pcmt" is the wiki engine's own comment plugin).
+REMOVED_WORDS = ("comment", "pcmt")
+MAX_DEPTH = 100  # elements open at once; a page nested deeper is cut there
+CHALLENGE_SCAN = 100_000  # characters of a page read for the challenge words
 REDIRECTS = (301, 302, 303, 307, 308)
-DATA_FILES = ("index.jsonl", "requests.log", "events.log", "stop.json", "run.lock", "strip.json", "seeds.txt", "robots.txt")
+DATA_FILES = ("index.jsonl", "requests.log", "events.log", "stop.json", "run.lock", "strip.json", "seeds.txt", "robots.txt",
+              "cut-pages.tsv")
+HOST_LOCK_DIR = ".polite-research-crawler"  # under the home directory, created on first use
+CUT_CHECK_FIRST, CUT_CHECK_EVERY = 20, 100  # pages saved in a run at which more than half cut stops it
 UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 PATH_SAFE = UNRESERVED | frozenset("/:@!$&'()*+,;=")
 QUERY_SAFE = PATH_SAFE | frozenset("?")
@@ -103,7 +109,7 @@ class Clock:
 @dataclass(frozen=True)
 class Hooks:
     """Test-only: a fake clock, a data directory outside sources/, loopback-only requests, and a
-    directory for the host lock other than the system's temporary directory."""
+    directory for the host lock other than the one under the home directory."""
 
     clock: Clock
     any_data_dir: bool = True
@@ -198,6 +204,31 @@ def excluded(url: str) -> bool:
                for name in decodings(urlsplit(url).path[len(WIKI_PREFIX):]))
 
 
+def canonical_origin(url: str) -> str | None:
+    """scheme://host[:port] in its one form: host in lower case, one form of an international name, no
+    trailing dot, the port a plain number and absent when it is the scheme's default. None for anything
+    but an http(s) address with a host."""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+        host = (host or "").rstrip(".").encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    default = 443 if parts.scheme == "https" else 80
+    return f"{parts.scheme}://" + (f"[{host}]" if ":" in host else host) + ("" if port in (None, default) else f":{port}")
+
+
+def host_key(origin: str) -> str | None:
+    """The host and the port its scheme means: https://h, https://h:443 and https://H. are one."""
+    canon = canonical_origin(origin)
+    if canon is None:
+        return None
+    parts = urlsplit(canon)
+    return f"{parts.hostname}:{parts.port or (443 if parts.scheme == 'https' else 80)}"
+
+
 def page_file(url: str) -> str:
     return f"pages/{hashlib.sha1(url.encode()).hexdigest()}.html.gz"
 
@@ -221,6 +252,11 @@ def _verdict(target: str, rules: list[tuple[bool, str]]) -> bool:
     return best[1]
 
 
+def decode_robots(body: bytes) -> str:
+    """UTF-8 without a byte order mark; a file that does not decode is not usable (ValueError)."""
+    return body.decode("utf-8-sig")
+
+
 @dataclass
 class Robots:
     rules: list[tuple[bool, str]]
@@ -234,35 +270,36 @@ class Robots:
 
 
 def parse_robots(text: str) -> Robots:
+    """Before the first User-agent line only comments, blank lines, Sitemap and Crawl-delay may stand;
+    any other line makes the file unusable (ValueError). The largest Crawl-delay anywhere counts."""
     if "\0" in text or re.search(r"<(!doctype|html)", text[:1000], re.I):
         raise ValueError("robots.txt is not a robots file")
-    groups, sitemaps, current, in_agents = [], [], None, False
+    groups, sitemaps, current, in_agents, delay = [], [], None, False, 0.0
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].strip()
-        if ":" not in line:
-            continue
-        key, value = (part.strip() for part in line.split(":", 1))
+        key, colon, value = (part.strip() for part in line.partition(":"))
         key = key.lower()
-        if key == "user-agent":
+        if not line or (not colon and current is not None):
+            continue
+        if key == "user-agent" and colon:
             if current is None or not in_agents:
-                current = ([], [], 0.0)
+                current = ([], [])
                 groups.append(current)
             current[0].append(value.lower())
             in_agents = True
             continue
         in_agents = False
-        if key == "sitemap":
+        if key == "sitemap" and colon:
             sitemaps.append(value)
+        elif key == "crawl-delay" and colon:
+            delay = max(delay, seconds(value, "robots.txt Crawl-delay"))
         elif current is None:
-            continue
+            raise ValueError(f"a line before the first User-agent that this tool does not read: {one_line(line)[:40]!r}")
         elif key in ("allow", "disallow"):
             current[1].append((key == "allow", value))
-        elif key == "crawl-delay":
-            delay = seconds(value, "robots.txt Crawl-delay")
-            groups[-1] = current = (current[0], current[1], max(current[2], delay))
     chosen = [g for g in groups if any(a == AGENT_TOKEN or a.startswith(AGENT_TOKEN + "/") for a in g[0])]
     chosen = chosen or [g for g in groups if "*" in g[0]]
-    return Robots([r for g in chosen for r in g[1]], max((g[2] for g in chosen), default=0.0), sitemaps)
+    return Robots([r for g in chosen for r in g[1]], delay, sitemaps)
 
 
 # ---- HTML --------------------------------------------------------------------------------------
@@ -347,7 +384,7 @@ def decoded(value: str) -> str | None:
 
 def should_strip(tag: str, ident: list[tuple[str, str]], extra: list[tuple[str, str, str]]) -> bool:
     """`ident` holds every class and id attribute of the tag, duplicates included, decoded."""
-    if tag in ALWAYS_REMOVED or any("comment" in value.lower() for _, value in ident):
+    if tag in ALWAYS_REMOVED or any(word in value.lower() for _, value in ident for word in REMOVED_WORDS):
         return True
     ids = {value for key, value in ident if key == "id"}
     classes = {c for key, value in ident if key == "class" for c in value.split()}
@@ -534,6 +571,8 @@ def strip_html(page: str, extra) -> Stripped:
             if flagged:
                 survey[label] += 1
         else:
+            if len(stack) >= MAX_DEPTH:
+                return result(pos, f"more than {MAX_DEPTH} elements open at once")
             stack.append(Open(name, strip, name in TEXT_ONLY or (strip and name in FORMATTING), foreign, label, flagged))
             hidden += strip
         pos = end
@@ -574,7 +613,7 @@ def seconds_until_open(window, ts: float) -> float:
 
 RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
                 "file": (str, type(None)), "removed": (int,), "to_end": (bool,), "cut": (list, type(None))}
-EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3}
+EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3}
 
 
 def is_record(r) -> bool:
@@ -611,9 +650,23 @@ def take_lock(path: Path):
 
 
 def host_lock_path(origin: str, hooks: Hooks | None) -> Path:
-    """One run per host on this machine, whatever its data directory."""
-    folder = hooks.lock_dir if hooks and hooks.lock_dir else Path(tempfile.gettempdir())
-    return folder / f"{AGENT_TOKEN}-{hashlib.sha1(origin.encode()).hexdigest()[:16]}.lock"
+    """One run per host on this machine, whatever its data directory, the spelling of its address or
+    the TMPDIR: one fixed directory under the home directory, one file per host and port."""
+    key = host_key(origin)
+    if key is None:
+        raise ConfigError(f"{origin!r} is not an http(s) address with a host")
+    try:
+        folder = hooks.lock_dir if hooks and hooks.lock_dir else Path.home() / HOST_LOCK_DIR
+    except RuntimeError as e:
+        raise ConfigError(f"the home directory is not known, so the host lock has no place: {e}") from e
+    return folder / f"{hashlib.sha1(key.encode()).hexdigest()[:16]}.lock"
+
+
+@dataclass
+class Carried:
+    crawl_delay: float = 0.0
+    slow_wait: float = 0.0
+    top_irregular: bool = False
 
 
 class Store:
@@ -655,7 +708,7 @@ class Store:
         if not path.exists():
             return None
         try:
-            return parse_robots(path.read_text(encoding="utf-8"))
+            return parse_robots(decode_robots(path.read_bytes()))
         except ValueError as e:
             raise Stop(f"robots.txt in the data directory is not usable ({e}); move it away") from e
 
@@ -696,15 +749,22 @@ class Store:
             records.append(record)
         return records
 
-    def carried_delay(self) -> float:
-        """The Crawl-delay in force at the end of the last run that read robots.txt."""
-        found = 0.0
+    def carried(self) -> Carried:
+        """What the last runs left for the next one: the Crawl-delay in force at the end of the last run that
+        read robots.txt, the wait after a slow last response, and whether the last probe found the top page irregular."""
+        found = Carried()
         for n, line in enumerate(self.lines(self.events_path), 1):
             fields = line.split("\t")
             if not (parses_as_time(fields[0]) and len(fields) == EVENT_FIELDS.get(fields[1] if len(fields) > 1 else "", 0)):
                 raise self.not_as_written(self.events_path, n)
             if fields[1] == "crawl-delay":
-                found = seconds(fields[2], "events.log carries Crawl-delay")
+                found.crawl_delay = seconds(fields[2], "events.log carries Crawl-delay")
+            elif fields[1] == "slow-wait":
+                found.slow_wait = seconds(fields[2], "events.log carries slow-wait")
+            elif fields[1] == "probe":
+                if fields[2] not in ("regular", "irregular"):
+                    raise self.not_as_written(self.events_path, n)
+                found.top_irregular = fields[2] == "irregular"
         return found
 
     def read_page(self, record: dict) -> str:
@@ -770,9 +830,12 @@ def user_agent(interval: float, contact: str) -> str:
 
 
 def make_config(args, hooks: Hooks | None) -> Config:
-    parts = urlsplit(args.base_url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    origin = canonical_origin(args.base_url)
+    if origin is None:
         raise ConfigError("--base-url must be http(s)://host[:port]")
+    if args.base_url != origin:
+        raise ConfigError(f"--base-url must be written in its one form, {origin} (host in lower case, no trailing dot "
+                          "or slash, no path, no port that is the default, no leading zero in the port)")
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (hooks and hooks.any_data_dir):
         try:
@@ -793,7 +856,7 @@ def make_config(args, hooks: Hooks | None) -> Config:
     if not (contact.isascii() and contact.isprintable()):
         raise ConfigError("--contact must be printable ASCII")
     window = parse_window(getattr(args, "window", "any")) if args.cmd == "fetch" else None
-    return Config(f"{parts.scheme}://{parts.netloc.lower()}", data_dir, interval, contact,
+    return Config(origin, data_dir, interval, contact,
                   max_pages, window, getattr(args, "wait_for_window", False))
 
 
@@ -828,15 +891,28 @@ class Reply:
     body: bytes
 
 
+def element_text(low: str, name: str) -> str | None:
+    """What stands between the first <name ...> and the next </name> of a lower-cased page, or None."""
+    start = low.find(f"<{name}")
+    opened = low.find(">", start) + 1 if start >= 0 else 0
+    close = low.find(f"</{name}>", opened) if opened else -1
+    return low[opened:close] if close >= 0 else None
+
+
 class Crawler:
     def __init__(self, cfg: Config, store: Store, hooks: Hooks | None):
         self.cfg, self.store, self.hooks = cfg, store, hooks
         self.clock = hooks.clock if hooks else Clock()
         self.agent = user_agent(cfg.interval, cfg.contact)
         self.robots, self.robots_read = Robots([], 0.0, []), False
-        self.delay = max(cfg.interval, store.carried_delay())  # the last run's Crawl-delay, until robots.txt is read again
-        self.next_at = self.clock.monotonic() + self.delay + self.clock.jitter()  # every run waits in full before its first request
+        self.carried = store.carried()
+        self.delay = max(cfg.interval, self.carried.crawl_delay)  # the last run's Crawl-delay, until robots.txt is read again
+        # Every run waits in full before its first request, and a slow last response of the run before
+        # makes it a minute.
+        self.next_at = self.clock.monotonic() + max(self.delay + self.clock.jitter(), self.carried.slow_wait)
+        self.last_slow = self.carried.slow_wait > 0
         self.slow_streak = self.page_requests = self.misses = self.saved = 0
+        self.cut_reasons: Counter[str] = Counter()  # why the pages saved in this run were cut
         self.extra = load_strip(store.root)
         # Every file is read before the first request, so a broken one stops the run before it starts.
         self.records = store.records()
@@ -892,6 +968,9 @@ class Crawler:
             [stamp, "GET", url, str(status), str(round((ended - started) * 1000)), str(len(body))]))
         slow = ended - started > SLOW_SECONDS
         self.slow_streak = self.slow_streak + 1 if slow else 0
+        if slow != self.last_slow:  # the next run carries the wait of this run's last response
+            self.store.append(self.store.events_path, f"{self.store.stamp()}\tslow-wait\t{SLOW_WAIT if slow else 0.0!r}")
+            self.last_slow = slow
         pause = max(self.delay + self.clock.jitter(), SLOW_WAIT if slow else 0)
         self.next_at = ended + pause
         if error:
@@ -919,11 +998,10 @@ class Crawler:
         return reply
 
     def is_challenge(self, reply: Reply) -> bool:
-        text = self.text(reply)
-        low = text.lower()
-        heading = re.search(r"<h1[^>]*>(.*?)</h1>", text, re.I | re.S)
-        shown = [m[1] for m in [re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S), heading] if m]
-        shown = [re.sub(r"<[^>]*>", "", part).lower() for part in shown]
+        """The words are looked for in the first CHALLENGE_SCAN characters only, with no search that
+        can run over the same stretch again and again."""
+        low = self.text(reply)[:CHALLENGE_SCAN].lower()
+        shown = [re.sub(r"<[^<>]*>", "", part) for name in ("title", "h1") if (part := element_text(low, name)) is not None]
         if any(w in part for part in shown for w in TITLE_MARKERS):
             return True
         return len(reply.body) < CHALLENGE_MAX_BYTES and any(w in low for w in BODY_MARKERS)
@@ -942,7 +1020,7 @@ class Crawler:
         url = self.cfg.origin + "/robots.txt"
         reply = self.get(url, "robots")
         try:
-            robots = parse_robots(reply.body.decode("utf-8"))
+            robots = parse_robots(decode_robots(reply.body))
         except ValueError as e:
             raise Stop(f"robots.txt is not usable: {e}") from e
         self.robots, self.robots_read = robots, True
@@ -1034,8 +1112,20 @@ class Crawler:
         rel = self.store.save_page(url, stripped.text.encode())
         self.record(url, 200, len(reply.body), stripped, rel)
         self.saved += 1
+        if stripped.cut:
+            self.cut_reasons[stripped.cut[1]] += 1
+        self.stop_if_most_pages_are_cut()
         for href in stripped.links:
             self.admit(href, url)
+
+    def stop_if_most_pages_are_cut(self) -> None:
+        """After the first CUT_CHECK_FIRST pages of a run, and at every CUT_CHECK_EVERY, more than half
+        of the pages saved in this run being cut ends it before the rest of the night is spent."""
+        cut = sum(self.cut_reasons.values())
+        if (self.saved == CUT_CHECK_FIRST or self.saved % CUT_CHECK_EVERY == 0) and 2 * cut > self.saved:
+            reason, count = self.cut_reasons.most_common(1)[0]
+            raise Stop(f"{cut} of the {self.saved} pages saved in this run were cut at an irregularity; the most common "
+                       f"reason, {count} pages: {reason}. Send the output of status to the developer before another night")
 
     # -- probe --
 
@@ -1071,6 +1161,9 @@ class Crawler:
         print(f"top page: 200, {len(found)} in-wiki links")
         print("markup: regular" if page.cut is None else
               f"markup: IRREGULAR at byte {page.cut[0]}: {page.cut[1]} (a page is saved only up to its first irregularity)")
+        self.store.append(self.store.events_path, f"{self.store.stamp()}\tprobe\t{'regular' if page.cut is None else 'irregular'}")
+        if page.cut is not None:
+            print("Do not start fetch: send this output to the developer, because pages cut near their start would be saved nearly empty.")
         print(f"removed: {page.removed} elements")
         for label, count in page.survey:
             print(f"  {count} x {label}")
@@ -1090,15 +1183,19 @@ def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> i
     crawler.build_frontier()
     saved = [r for r in crawler.records if r["file"]]
     cut = [r for r in saved if r["to_end"]]
+    listing = store.root / "cut-pages.tsv"
+    if cut:
+        listing.write_text("".join(f"{r['url']}\t{one_line(r['cut'][1])}\t{r['cut'][0]}\n" for r in cut), encoding="utf-8")
     counts = Counter("saved" if r["file"] else str(r["status"]) for r in crawler.records)
     print("index: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
     print(f"stripper: {sum(r['removed'] for r in saved)} elements removed; "
           f"{len(cut)} of {len(saved)} pages cut at an irregularity (to_end)")
     for why, count in Counter(r["cut"][1] for r in cut).most_common():
         print(f"  {count} x {why}")
+    print(f"cut pages: {len(cut)}" + (f", listed with the reason and the byte offset in {listing}" if cut else ""))
     print(f"frontier: {len(crawler.queue)}" + ("" if robots else " (no run has read robots.txt yet, so its rules are not applied)"))
     print("stop record: " + (store.stop_reason() or "none"))
-    for record in saved[:sample]:
+    for record in ([*cut, *(r for r in saved if not r["to_end"])])[:sample]:
         print(f"  {store.root / record['file']}")
     return 0
 
@@ -1127,6 +1224,8 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--max-pages", type=int, default=1000)
             p.add_argument("--window", default=DEFAULT_WINDOW, help="HH:MM-HH:MM local time, or any")
             p.add_argument("--wait-for-window", action="store_true")
+            p.add_argument("--accept-cut-pages", action="store_true",
+                           help="start although the last probe found the top page irregular, so that pages will be saved cut")
         if name == "status":
             p.add_argument("--sample", type=int, default=0)
         if name == "clear-stop":
@@ -1160,8 +1259,14 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
     try:
         store.refuse_if_stopped()  # first, before any file is read: a run that just ended may have written one
         crawler = Crawler(cfg, store, hooks)
+        if args.cmd == "fetch" and crawler.carried.top_irregular and not args.accept_cut_pages:
+            raise ConfigError("the last probe found the top page irregular, so fetch would save almost empty pages: do not start it. "
+                              "Send the output of probe to the developer. To start anyway, with pages saved cut, pass --accept-cut-pages")
         crawler.fetch() if args.cmd == "fetch" else crawler.probe()
         return 0
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     except Blocked as e:
         print(f"refused: {e}. Read it; clear-stop is for the human.", file=sys.stderr)
         return 3
