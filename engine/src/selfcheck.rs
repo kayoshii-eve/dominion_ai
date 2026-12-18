@@ -1385,20 +1385,29 @@ fn owed(s: &State) -> Counts {
             }
             continue;
         }
-        let (card, n) = match *f {
+        let (card, n, owner) = match *f {
             Frame::Engine(
                 EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
             ) => match me.this {
-                This::InPlay(r) => (s.zones.find(r).map_or(me.card(), |c| c.card()), plays_left),
-                This::Supply(card) => (card, plays_left),
-                This::Aside => (me.card(), plays_left),
+                This::InPlay(r) => (s.zones.find(r).map_or(me.card(), |c| c.card()), plays_left, me.owner()),
+                This::Supply(card) => (card, plays_left, me.owner()),
+                This::Aside => (me.card(), plays_left, me.owner()),
             },
-            Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, .. })) => (card, times),
-            Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { card, .. })) => (card, 1),
+            Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, owner, .. })) => (card, times, owner),
+            Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { card, me })) => (card, 1, me.owner()),
             _ => continue,
+        };
+        // An Estate's play still owed will play the card under its player's token too, as
+        // `played` counts it.
+        let heir = match s.inherited(owner) {
+            Heir::Bought(Some(k)) if s.id(card) == id::ESTATE && !s.has_way() => Some(k),
+            _ => None,
         };
         for _ in 0..n {
             owed.bump(card);
+            if let Some(k) = heir {
+                owed.bump(k);
+            }
         }
     }
     owed

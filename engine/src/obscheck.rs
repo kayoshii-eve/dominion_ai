@@ -18,7 +18,7 @@ use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
-use crate::state::{Rules, State};
+use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
@@ -193,7 +193,8 @@ fn cap(turn_cap: u16) -> u64 {
 }
 
 /// The observation's readers account for every card of the game: for each kind, the cards
-/// `known` places in some zone and the cards `unknown` leaves unplaced add up to the census,
+/// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens,
+/// and the cards `unknown` leaves unplaced add up to the census,
 /// and the unplaced cards fill exactly the places of the other player's hand, deck and discard
 /// pile that `size` counts and `known` does not. A reader that encodes an observation sees one
 /// consistent picture.
@@ -214,8 +215,9 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
     let mut unplaced = 0u16;
     for k in s.kinds.slots() {
         let c = s.id(k);
+        let tokens = [Player::P0, Player::P1].iter().filter(|&&p| obs.inherited(p) == Some(Some(c))).count() as u16;
         let placed: u16 =
-            zones.iter().map(|&z| u16::from(obs.known(z, c))).sum::<u16>() + u16::from(obs.mouse() == Some(c));
+            zones.iter().map(|&z| u16::from(obs.known(z, c))).sum::<u16>() + u16::from(obs.mouse() == Some(c)) + tokens;
         if placed + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
             return Err(format!(
                 "P{} observes {placed} {} placed and {} unplaced of {}",
@@ -939,6 +941,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
+        Step::Inherit { player, card: Some(k) } => {
+            let set =
+                after.inherited(player) == Heir::Bought(Some(k)) && before.inherited(player) != after.inherited(player);
+            (INHERIT, player, if set { one(k) } else { Counts::default() })
+        }
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
@@ -991,6 +998,11 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     if cards.total() > 0 {
                         shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0 });
                     }
+                }
+                // An Event bought: public, and the observation keeps it (`Observation::inherited`).
+                Frame::Engine(EngineFrame::Event { player, .. }) => {
+                    top.proceed(s, &mut steps, chance);
+                    shown.push(Shown { verb: BOUGHT, player, cards: Counts::default(), moved: 0 });
                 }
                 // A Reserve card called from the Tavern mat.
                 Frame::Engine(EngineFrame::Fire(_)) => {
@@ -1058,8 +1070,15 @@ const PLAY_AGAIN: &str = "play again";
 /// A Supply card played and left there (`view::Play::Supply`): Band of Misfits, Overlord.
 const PLAY_SUPPLY: &str = "play from the Supply";
 
-/// Way of the Mouse's set-aside card played and left set aside (`view::Play::Aside`).
+/// A set-aside card played and left set aside (`view::Play::Aside`): Way of the Mouse's card,
+/// or the card under the Estate token of an Estate's player (Inheritance).
 const PLAY_ASIDE: &str = "play aside";
+
+/// An Event bought (`view::Entry::Bought`).
+const BOUGHT: &str = "buy an Event";
+
+/// A Supply card set aside under a player's Estate token (`view::Verb::Inherit`).
+const INHERIT: &str = "set aside under the Estate token";
 
 /// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
 /// play that do not stay.
@@ -2744,10 +2763,43 @@ mod tests {
         }
     }
 
+    /// Buying Inheritance is read and logged for both players: the purchase, then the Village
+    /// set aside under P0's token, with nothing gained.
+    #[test]
+    fn the_purchase_and_the_card_under_the_token_are_read_and_logged_for_both_players() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        use crate::view::Verb;
+        let k = crate::setup::Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::GOLD, id::GOLD, id::COPPER, id::ESTATE, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P0, Phase::Buy);
+        let village = g.slot(id::VILLAGE);
+        let chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
+        let (_, _, shown, journal) = world_step(&g.s, &chance, Choice::Card(id::INHERITANCE)).expect("the purchase");
+        let read: Vec<(&str, Player, u8)> = shown
+            .iter()
+            .filter(|e| matches!(e.verb, BOUGHT | INHERIT | "gain"))
+            .map(|e| (e.verb, e.player, e.cards.get(village)))
+            .collect();
+        assert_eq!(read, vec![(BOUGHT, P0, 0), (INHERIT, P0, 1)]);
+        for viewer in [P0, P1] {
+            let entries = journal.seen_by(viewer);
+            let bought = Entry::Bought { player: P0, event: id::INHERITANCE };
+            assert_eq!(entries.iter().filter(|&e| *e == bought).count(), 1, "{viewer:?}: {entries:?}");
+            let set_aside = |e: &Entry| matches!(e, Entry::Moved { player: P0, verb: Verb::Inherit, cards, .. } if *cards == vec![id::VILLAGE]);
+            assert_eq!(entries.iter().filter(|e| set_aside(e)).count(), 1, "{viewer:?}: {entries:?}");
+            assert!(!entries.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Gain, .. })), "nothing gained");
+        }
+    }
+
     /// Each way of playing a card is read with its case, as the log holds it: Throne Room on
     /// Village (both put into play, then the Village played again), a Royal Carriage called
     /// from the Tavern mat (put into play) replaying a Village (played again), Overlord playing
-    /// the Supply's Village (from the Supply). The read's plays and the log's are the same, in order.
+    /// the Supply's Village (from the Supply), an Estate playing the Village under its player's
+    /// token (aside). The read's plays and the log's are the same, in order.
     #[test]
     fn every_way_of_playing_a_card_is_read_with_its_case_as_the_log_holds_it() {
         use crate::selfcheck::kit::{card, Game, P0, P1};
@@ -2773,6 +2825,15 @@ mod tests {
             vec![card(id::OVERLORD), card(id::VILLAGE)],
             vec![(PLAY, id::OVERLORD), (PLAY_SUPPLY, id::VILLAGE)],
         ));
+        // An Estate under Inheritance: put into play, then the card under the token played aside.
+        let k = crate::setup::Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        let village = g.slot(id::VILLAGE);
+        g.s.zones.apply(&g.s.kinds.clone(), P0, P0, Move::Inherit(village), &mut Capped::test(1));
+        g.s.tokens[0].inherited = Heir::Bought(Some(village));
+        g.arrange(P0, &[id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        cases.push((g.s, vec![card(id::ESTATE)], vec![(PLAY, id::ESTATE), (PLAY_ASIDE, id::VILLAGE)]));
         for (mut s, choices, want) in cases {
             let c = choices[0];
             let mut chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
