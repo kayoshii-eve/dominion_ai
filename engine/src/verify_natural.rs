@@ -261,6 +261,8 @@ struct Tally {
     changed_before_start: u64,
     /// Cards trashed by Ratcatchers called at the start of a turn whose hand was compared.
     start_trashes: u64,
+    /// Turn ends after which the documents keep a called Royal Carriage in play.
+    carriages_staying: u64,
     in_play: u64,
     /// Boundaries whose Throne Rooms were not compared: nested Throne Rooms under `auto_single`.
     thrones_unseen: u64,
@@ -322,6 +324,7 @@ impl Tally {
         self.owed_from_possessed += o.owed_from_possessed;
         self.changed_before_start += o.changed_before_start;
         self.start_trashes += o.start_trashes;
+        self.carriages_staying += o.carriages_staying;
         self.in_play += o.in_play;
         self.thrones_unseen += o.thrones_unseen;
         self.decisions += o.decisions;
@@ -375,7 +378,7 @@ impl Tally {
         println!(
             "{name}: short_outpost_hands={} short_caravan_draws={} short_several_draws={} set_aside_returns={} \
              short_with_set_aside={} draws_from_returned={} owed_from_possessed={} changed_before_start={} set_aside_unseen={} \
-             start_trashes={}",
+             start_trashes={} carriages_staying={}",
             self.short_outpost_hands,
             self.short_caravan_draws,
             self.short_several_draws,
@@ -385,7 +388,8 @@ impl Tally {
             self.owed_from_possessed,
             self.changed_before_start,
             self.set_aside_unseen,
-            self.start_trashes
+            self.start_trashes,
+            self.carriages_staying
         );
         for (what, (n, e)) in &self.wrong {
             let p = KINDS.iter().find(|k| k.0 == *what).map_or(0, |k| k.1);
@@ -537,6 +541,7 @@ impl Game {
         let s = &self.s;
         t.in_play += 1;
         let want = Spec::in_play_after(x.0, next, played);
+        t.carriages_staying += u64::from(want[3] > 0);
         let n = |c| s.slot_of(c).map_or(0, |k| u16::from(s.count(Loc::InPlay(x), k)));
         let got = [n(id::OUTPOST), n(id::CARAVAN), n(id::THRONE_ROOM), n(id::ROYAL_CARRIAGE)];
         let total = s.size(Loc::InPlay(x));
@@ -886,6 +891,8 @@ fn verify(name: &str, games: u64, full: bool) {
     }
     let ratcatcher = cards.contains(&"Ratcatcher");
     assert!(all.start_trashes > 0 || !ratcatcher, "{name}: no start_trashes in these games");
+    let carriage = cards.contains(&"Royal Carriage");
+    assert!(all.carriages_staying > 0 || !carriage, "{name}: no carriages_staying in these games");
     assert_eq!(all.wrong(), 0, "{name}: differences from the documents, printed above");
 }
 
