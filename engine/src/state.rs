@@ -119,8 +119,7 @@ impl State {
 
     /// Types right now of a card of kind `s` that belongs to `whose`. The one place that
     /// answers: printed types, then the owner's Inheritance (an Estate keeps its own types and
-    /// gains the inherited card's, Dominion-Adventures-Rules p.17). An Overlord's chosen card is
-    /// a property of one play, not of a kind: `acting_as` answers it.
+    /// gains the inherited card's, Dominion-Adventures-Rules p.17).
     pub(crate) fn types_of(&self, s: Slot, whose: Whose) -> Types {
         let printed = info(self.id(s)).types;
         match self.inherited_by(s, whose) {
@@ -198,12 +197,6 @@ impl State {
     /// Plays of kind `card` this turn so far, the current play included.
     pub(crate) fn played_this_turn(&self, card: Slot) -> u8 {
         self.turn.played.get(card)
-    }
-
-    /// The kind an in-play card is acting as (Overlord), if any.
-    #[expect(dead_code, reason = "read when a card acts as another kind: a later probe unit (Overlord)")]
-    pub(crate) fn acting_as(&self, r: PlayRef) -> Option<Slot> {
-        self.zones.find(r).and_then(|played| played.acts_as())
     }
 
     pub(crate) fn landscape_id(&self, i: u8) -> CardId {

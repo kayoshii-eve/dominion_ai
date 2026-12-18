@@ -730,7 +730,7 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
         self.step(Step::Replay { target: target.host, by: by.host })
     }
 
-    /// Band of Misfits: plays the top card of `card`'s Supply pile and leaves it there, one play
+    /// Band of Misfits and Overlord: plays the top card of `card`'s Supply pile and leaves it there, one play
     /// of `card` with `me`'s record as its host. `me` leaves play no earlier than the followed
     /// card would have.
     pub(crate) fn play_supply(&mut self, card: Slot, me: Me) -> Did<'_, 'a, C> {
@@ -741,12 +741,6 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
     /// that card does not move.
     pub(crate) fn play_aside(&mut self, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::PlayAside { me })
-    }
-
-    /// Overlord, as the Empires rulebook in sources has it (Q-0007): `me` takes on `card`'s
-    /// identity while in play, then follows its instructions.
-    pub(crate) fn become_card(&mut self, me: Me, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::Become { me, card })
     }
 }
 
@@ -789,7 +783,7 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
 ) -> Result<Answered, crate::decision::Illegal> {
     let spec = p.set(s);
     if !crate::frame::apply_pick::<C, P>(&p, s, c)? {
-        return Ok(Answered::MorePicks);
+        return Ok(Answered::Stays);
     }
     let count = s.selected_count(p.subject());
     steps.closed_set(count as u16, || {

@@ -415,7 +415,8 @@ pub(crate) enum Step {
         target: Option<PlayRef>,
         by: PlayRef,
     },
-    /// Band of Misfits (`me`) plays the top card of `card`'s Supply pile where it lies.
+    /// Band of Misfits or Overlord (`me`) plays the top card of `card`'s Supply pile where it
+    /// lies.
     PlaySupply {
         card: Slot,
         me: Me,
@@ -423,10 +424,6 @@ pub(crate) enum Step {
     /// Way of the Mouse: plays the card put aside at setup, which does not move.
     PlayAside {
         me: Me,
-    },
-    Become {
-        me: Me,
-        card: Slot,
     },
     /// "This" (`me`'s `This`) from play to its owner's Tavern mat. Moves nothing when "this" is
     /// not in play: the card left play since this play began, even if another copy of its kind
@@ -676,19 +673,14 @@ impl Decide<Engine> for Treasures {
     }
 }
 
-/// The Buy step's answer. Debt is paid off in the Buy phase, before or after buying, and paying
-/// uses no Buy (Dominion-Empires-Rules p.4).
+/// The Buy step's answer. Paying off Debt is not one: it is offered at every decision of the
+/// turn's player (`offers_debt`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BuyAnswer {
     Card(Slot),
     /// A landscape by its index in `Landscapes::ids` (an Event).
     Event(u8),
-    PayDebt,
     Stop,
-}
-
-impl BuyAnswer {
-    pub(crate) const PAY_DEBT_MODE: u8 = 0;
 }
 
 impl Answer for BuyAnswer {
@@ -703,9 +695,6 @@ impl Answer for BuyAnswer {
         let tokens = &s.tokens[t.player.index()];
         let affords = |c: Cost| c.coins as u16 <= t.coins && (!c.potion || t.potions > 0);
         f(BuyAnswer::Stop);
-        if tokens.debt > 0 && t.coins > 0 {
-            f(BuyAnswer::PayDebt);
-        }
         if t.buys == 0 || tokens.debt > 0 {
             return;
         }
@@ -728,7 +717,6 @@ impl Answer for BuyAnswer {
         match self {
             BuyAnswer::Card(c) => Choice::Card(s.id(c)),
             BuyAnswer::Event(i) => Choice::Card(s.landscape_id(i)),
-            BuyAnswer::PayDebt => Choice::Mode(Self::PAY_DEBT_MODE),
             BuyAnswer::Stop => Choice::Stop,
         }
     }
@@ -764,7 +752,6 @@ impl Decide<Engine> for Buys {
                 p.engine(EngineFrame::Buys(self));
             }
             BuyAnswer::Event(i) => todo!("buying Event {i}: the probe unit (Inheritance)"),
-            BuyAnswer::PayDebt => todo!("paying off Debt: the probe unit (Overlord)"),
             BuyAnswer::Stop => {
                 if night {
                     p.engine(EngineFrame::SetPhase(Phase::Night));
@@ -1237,8 +1224,26 @@ fn previous_was_mine(prev: &Turn, player: Player) -> bool {
     prev.number > 0 && prev.player == player
 }
 
+/// Q-0021, the user's answer B (with the 2024 errata): the player whose turn it is may pay off one
+/// Debt with one coin at any decision that player answers in the turn, a card's decision as much
+/// as a phase's, using no Buy (Dominion-Empires-Rules p.4); the other player never may in this
+/// turn. `subject` is the player the decision is for. In a possessed turn that is the possessed
+/// player, whose Debt and coins these are; the possessor answers (`State::actor`). The table of
+/// decision kinds is in the design document (engine-architecture.md, Debt).
+pub(crate) fn offers_debt(s: &State, subject: Player) -> bool {
+    subject == s.turn.player && s.tokens[subject.index()].debt > 0 && s.turn.coins > 0
+}
+
+/// One coin less, one Debt less; the same decision is asked again.
+pub(crate) fn pay_off_debt(s: &mut State) {
+    s.turn.coins -= 1;
+    s.tokens[s.turn.player.index()].debt -= 1;
+}
+
 /// The cost of a bought card leaves the turn's coins and Potions, a Buy is used, and no Treasure
-/// may be played after (Dominion2nd p.5). A Debt cost becomes Debt (Dominion-Empires-Rules p.4).
+/// may be played after (Dominion2nd p.5). A Debt cost becomes Debt tokens (Dominion-Empires-Rules
+/// p.4), the possessor's in a possessed turn (Possession page of the supplied wiki, and the
+/// Empires rulebook p.4): `Turn::controller`, who is the player in any other turn.
 fn pay(s: &mut State, card: Slot) {
     let cost = s.cost_of(card);
     let t = &mut s.turn;
@@ -1246,9 +1251,7 @@ fn pay(s: &mut State, card: Slot) {
     t.potions = t.potions.saturating_sub(cost.potion as u8);
     t.buys = t.buys.saturating_sub(1);
     t.bought = true;
-    // In a possessed turn this Debt belongs to the possessor (2023 errata). No card that setup
-    // accepts costs Debt; the unit that runs Debt redirects it here and in `BuyAnswer::PayDebt`.
-    let tokens = &mut s.tokens[t.player.index()];
+    let tokens = &mut s.tokens[t.controller.index()];
     tokens.debt = tokens.debt.saturating_add(cost.debt);
 }
 
@@ -1589,7 +1592,6 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         Step::PlayAside { .. } => todo!("Way of the Mouse's set-aside card: the probe unit"),
-        Step::Become { .. } => todo!("Overlord taking on a card: the probe unit"),
         Step::ReceiveBoon { .. } => todo!("receiving a Boon: the probe unit (Druid)"),
         Step::HexOthers { .. } | Step::ReceiveHex { .. } => todo!("Hexes: the probe unit (Werewolf)"),
         Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),

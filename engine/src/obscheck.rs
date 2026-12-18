@@ -914,7 +914,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
             s.stack.push(top);
             return Err(e);
         }
-        Ok(Answered::MorePicks) => s.stack.push(top),
+        Ok(Answered::Stays) => s.stack.push(top),
         Ok(Answered::Done) => {}
     }
     steps.flush(s);
@@ -951,7 +951,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 [] => {}
                 &[only] if s.rules.auto_single && !s.turn.return_first => {
                     let answered = top.answer(s, &mut steps, only).expect("the only legal choice is accepted");
-                    if answered == Answered::MorePicks {
+                    if answered == Answered::Stays {
                         s.stack.push(top);
                     }
                 }

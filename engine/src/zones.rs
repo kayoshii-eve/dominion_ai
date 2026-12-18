@@ -389,8 +389,6 @@ pub(crate) struct Played {
     gen: u8,
     owner: Player,
     card: Slot,
-    /// Overlord (Empires rulebook wording, Q-0007): the kind this card has taken on while in play.
-    acts_as: Option<Slot>,
     /// Players unaffected by the current play of this card (Moat).
     unaffected: u8,
     /// `keep` (G2), never derived from the frame stack: the record that leaves play no earlier
@@ -404,10 +402,6 @@ pub(crate) struct Played {
 }
 
 impl Played {
-    pub(crate) fn acts_as(&self) -> Option<Slot> {
-        self.acts_as
-    }
-
     pub(crate) fn owner(&self) -> Player {
         self.owner
     }
@@ -422,7 +416,7 @@ impl Played {
     }
 
     pub(in crate::kernel) const EMPTY: Played =
-        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, acts_as: None, unaffected: 0, by: NO, kept: NO };
+        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, unaffected: 0, by: NO, kept: NO };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -897,14 +891,6 @@ impl Zones {
             } else {
                 self.play.busy.remove(ix);
             }
-        }
-    }
-
-    /// Overlord: the card takes another kind's identity until it leaves play.
-    #[expect(dead_code, reason = "called when a card takes another kind's identity: a later probe unit (Overlord)")]
-    pub(crate) fn act_as(&mut self, r: PlayRef, card: Slot) {
-        if let Some(ix) = self.live(r) {
-            self.play.cards[ix].acts_as = Some(card);
         }
     }
 
@@ -1571,15 +1557,13 @@ impl Zones {
         }
     }
 
-    /// The records that need their identity now: busy, acting as another card, a host of a
-    /// pending effect, or a card that played a host or a busy card directly: what `staying`
+    /// The records that need their identity now: busy, a host of a pending effect, or a card that played a host or a busy card directly: what `staying`
     /// keeps at Clean-up, and `staying` over the busy records. A card whose card is still busy
     /// may yet stay with a host (that play can register a later effect). A card that played a
     /// card that is neither busy nor a host, or was played by one, needs no identity: only
     /// `staying` reads what `keep` records, and a repeat is part of the played card's own busy play.
     fn pinned(&self, pending_hosts: HostSet) -> HostSet {
-        let acting: HostSet = self.play.live.iter().filter(|&ix| self.play.cards[ix].acts_as.is_some()).collect();
-        self.staying(pending_hosts).union(self.staying(self.play.busy)).union(acting)
+        self.staying(pending_hosts).union(self.staying(self.play.busy))
     }
 
     /// A live record that can lose its identity (not `pinned`), the lowest slot first.

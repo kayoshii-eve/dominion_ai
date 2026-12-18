@@ -111,10 +111,12 @@ impl Runs {
 /// The kinds the run loop runs: the seven basic cards, the 26 kingdom cards of the base set
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
 /// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher and Royal Carriage
-/// (Dominion-Adventures-Rules p.5, p.14), and Band of Misfits (Dominion-Rules-DarkAges p.5). A kingdom that needs any other card is refused
+/// (Dominion-Adventures-Rules p.5, p.14), Band of Misfits (Dominion-Rules-DarkAges p.5), and
+/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007). A kingdom that needs any other card
+/// is refused
 /// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
 /// reached. Those units add their cards here.
-const RUNS: [Runs; 40] = [
+const RUNS: [Runs; 41] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -158,6 +160,8 @@ const RUNS: [Runs; 40] = [
     // The flag, then the three-card Clean-up and the extra turn when it works; it holds itself
     // in play until its owner's next turn starts.
     row(id::OUTPOST, 3, 0, 0).pins(1).holds(),
+    // As Band of Misfits: the ask, whose answer is the play in place, a level of its own.
+    row(id::OVERLORD, 1, 1, 0).pins(1).in_place(),
     row(id::POACHER, 4, 1, 0),
     // The extra turn of the other player.
     row(id::POSSESSION, 1, 0, 0),
@@ -625,10 +629,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            32,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage and Band of Misfits"
+            33,
+            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits and Overlord"
         );
-        for name in ["Overlord", "Werewolf", "Druid", "Pooka"] {
+        for name in ["Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -756,6 +760,8 @@ mod tests {
             "Moat plan",
             "Moneylender plan",
             "Moneylender cont",
+            "Overlord plan",
+            "Overlord cont",
             "Poacher cont",
             "Possession plan",
             "Ratcatcher starts",
@@ -1058,7 +1064,7 @@ mod tests {
         let worst: Vec<CardId> = terms.iter().take(11).map(|&(_, c)| c).collect();
         let sum: usize = terms.iter().take(11).map(|&(term, _)| term).sum();
         assert_eq!(pinned(&worst), 1 + sum, "a term per pile");
-        assert_eq!(pinned(&worst), 71, "seven kinds of pins 1, ten copies each, and the play in progress");
+        assert_eq!(pinned(&worst), 81, "eight kinds of pins 1, ten copies each, and the play in progress");
         let stack = kingdom_of(&worst).stack_bound_in(&table, plays);
         println!("today's worst kingdom with the next rows: {} records, {stack} frames", pinned(&worst));
         assert!(pinned(&worst) <= IN_PLAY_CAP && stack <= STACK_CAP);
@@ -1187,7 +1193,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 29, "every Action the engine runs but Throne Room and Vassal");
+        assert_eq!(lines.len(), 30, "every Action the engine runs but Throne Room and Vassal");
     }
 
     /// A chain of plays in place: nine Throne Rooms from hand play one another, the last plays a

@@ -185,6 +185,27 @@ expect in_place_fired_unhandled "error[E0004]" \
 expect card_reads_a_play_s_record "error[E0616]" \
   "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
 
+# Debt (Q-0021, the user's answer B): the last mode is reserved for paying off Debt, which only
+# the turn's player is offered, at a decision with an answer of its own; paying asks the same
+# decision again; Debt refuses buying; bought Debt goes to the possessor.
+expect card_mode_takes_pay_debt "error[E0080]" \
+  "edit src/cards/dominion/sentry.rs 's/enum Fate \{\n        Trash,\n        Discard,\n        Back,\n/enum Fate {\n        Trash,\n        Discard,\n        Back,\n        A,\n        B,\n        C,\n        D,\n/'"
+expect debt_offered_to_the_other_player "test result: FAILED" \
+  "edit src/turn.rs 's/subject == s.turn.player \&\& s.tokens/s.tokens/'" \
+  the_other_player_does_not_pay_in_my_turn
+expect debt_does_not_refuse_buys "test result: FAILED" \
+  "edit src/turn.rs 's/if t.buys == 0 \|\| tokens.debt > 0 \{/if t.buys == 0 {/'" \
+  no_card_is_bought_while_in_debt
+expect payment_ends_the_decision "test result: FAILED" \
+  "edit src/frame.rs 's/pay_off_debt\(s\);\n            return Ok\(Answered::Stays\);/pay_off_debt(s);\n            return Ok(Answered::Done);/'" \
+  debt_is_paid_at
+expect payment_offered_with_no_other_answer "test result: FAILED" \
+  "edit src/frame.rs 's/if !out.is_empty\(\) \&\& self.asking/if self.asking/'" \
+  with_no_pile_allowed_overlord_asks_nothing_even_in_debt
+expect bought_debt_to_the_possessed_player "test result: FAILED" \
+  "edit src/turn.rs 's/s.tokens\[t.controller.index\(\)\]/s.tokens[t.player.index()]/'" \
+  in_a_possessed_turn_the_possessor
+
 # The in-play records (zones.rs, setup.rs): a record keeps its identity while it is busy, a
 # pending host, or the card that played one; any other settles when the table is full, and the
 # pinned bound counts one record a copy.

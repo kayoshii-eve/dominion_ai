@@ -56,11 +56,10 @@ pub const BASE_SET: [&str; 26] = [
 /// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
-/// Band of Misfits (Dominion-Rules-DarkAges p.5) and Royal Carriage (Dominion-Adventures-Rules
-/// p.15). A
-/// self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
+/// Band of Misfits (Dominion-Rules-DarkAges p.5), Royal Carriage (Dominion-Adventures-Rules
+/// p.15) and Overlord (Q-0007). A self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
 /// every shorter prefix (`pool`) drawing the kingdoms it drew before the cards after it ran.
-pub const KINGDOM_CARDS: [&str; 32] = [
+pub const KINGDOM_CARDS: [&str; 33] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -93,6 +92,7 @@ pub const KINGDOM_CARDS: [&str; 32] = [
     "Ratcatcher",
     "Band of Misfits",
     "Royal Carriage",
+    "Overlord",
 ];
 
 /// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
@@ -175,6 +175,7 @@ pub struct Report {
     pub extra_turns_not_taken: [u64; 2],
     pub reserve: Reserve,
     pub misfits: Misfits,
+    pub overlords: Overlords,
 }
 
 /// Whether `c` is a Reserve card the engine calls: a trigger of it is live on the Tavern mat.
@@ -206,6 +207,13 @@ pub struct Reserve {
     pub calls_unseen: u64,
     /// The turn of the last call and the calls in it, while a game runs.
     turn: (u16, u64),
+}
+
+/// The cards whose hook plays a Supply card where it lies, once in each of their plays (Band of
+/// Misfits, Dominion-Rules-DarkAges p.5; Overlord, Q-0007): their pick starts one play of the
+/// picked card, which has no record of its own.
+pub(crate) fn plays_in_place(c: CardId) -> bool {
+    c == id::BAND_OF_MISFITS || c == id::OVERLORD
 }
 
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
@@ -346,7 +354,7 @@ impl Resolving {
         };
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
-            (b, 0) if b == id::BAND_OF_MISFITS => 1,
+            (b, 0) if plays_in_place(b) => 1,
             (b, 1) if b == id::VASSAL => 1,
             _ => return None,
         };
@@ -362,11 +370,11 @@ impl Resolving {
             }
         }
         match c {
-            Choice::Card(card) if by == id::BAND_OF_MISFITS && !self.lost => {
+            Choice::Card(card) if plays_in_place(by) && !self.lost => {
                 let open = Open { card, nth: 0 };
                 self.open.push(Plays { open, times: 1, shows: false, lo: 1, hi: 1, asked: 0 });
             }
-            Choice::Card(card) if by != id::BAND_OF_MISFITS => self.fresh_play(card, times),
+            Choice::Card(card) if !plays_in_place(by) => self.fresh_play(card, times),
             _ => {}
         }
         None
@@ -562,6 +570,121 @@ impl Misfits {
     }
 }
 
+/// Overlord's and Debt's cases, counted from the choices (those the run loop answers itself
+/// included) and from the tokens before and after each step. Printed only when an Overlord was
+/// bought or played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Overlords {
+    pub played_games: u64,
+    pub bought: u64,
+    /// Debt tokens taken, by either player.
+    pub tokens_taken: u64,
+    /// Debt paid off at a decision of a turn phase, and at a decision of a card.
+    pub paid_at_phase: u64,
+    pub paid_at_card: u64,
+    /// Turns after which their player still held Debt.
+    pub turns_ended_with_debt: u64,
+    /// Buy decisions with a Buy left at which the player's Debt refused every card.
+    pub buys_refused: u64,
+    /// Its choices of the Supply Throne Room.
+    pub supply_throne_rooms: u64,
+    /// Throne Room's choices of an Overlord from hand, and Royal Carriage's calls on one.
+    pub throne_room_plays: u64,
+    pub carriage_replays: u64,
+    /// In possessed turns: its choices, Debt paid off, and Debt taken (by the possessor).
+    pub possessed_choices: u64,
+    pub possessed_payments: u64,
+    pub possessed_tokens: u64,
+}
+
+impl Overlords {
+    fn see(&mut self, s: &State, d: Decision, c: Choice, call: Option<Call>) {
+        let possessed = s.turn.kind == TurnKind::Possessed;
+        if c == Choice::PAY_DEBT {
+            match d.kind.asker {
+                Asker::Turn(_) => self.paid_at_phase += 1,
+                Asker::Card(_) => self.paid_at_card += 1,
+            }
+            self.possessed_payments += u64::from(possessed);
+            return;
+        }
+        if d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0 {
+            let t = &s.turn;
+            self.buys_refused += u64::from(s.tokens[t.player.index()].debt > 0 && t.buys > 0);
+            self.bought += u64::from(c == Choice::Card(id::OVERLORD));
+        }
+        if let Some(Call::Replays(open)) = call {
+            self.carriage_replays += u64::from(open.card == id::OVERLORD);
+        }
+        self.count(s.turn.kind, d, c);
+    }
+
+    /// Counts a choice made in a turn of `turn`: those the agent made and those the run loop
+    /// made itself (`Steps::take_auto`).
+    fn count(&mut self, turn: TurnKind, d: Decision, c: Choice) {
+        let Choice::Card(id) = c else { return };
+        match d.kind.asker {
+            Asker::Card(by) if by == id::OVERLORD => {
+                self.supply_throne_rooms += u64::from(id == id::THRONE_ROOM);
+                self.possessed_choices += u64::from(turn == TurnKind::Possessed);
+            }
+            Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => {
+                self.throne_room_plays += u64::from(id == id::OVERLORD);
+            }
+            _ => {}
+        }
+    }
+
+    /// The tokens one step took, and whether a turn ended with its player in Debt.
+    fn stepped(&mut self, before: &State, after: &State) {
+        for p in [Player::P0, Player::P1] {
+            let taken = u64::from(after.tokens[p.index()].debt.saturating_sub(before.tokens[p.index()].debt));
+            self.tokens_taken += taken;
+            self.possessed_tokens += if before.turn.kind == TurnKind::Possessed { taken } else { 0 };
+        }
+        let ended = after.turn.number != before.turn.number || after.status().over().is_some();
+        self.turns_ended_with_debt += u64::from(ended && after.tokens[before.turn.player.index()].debt > 0);
+    }
+
+    fn absorb(&mut self, game: &Overlords, played: bool) {
+        let mut g = *game;
+        g.played_games = u64::from(played);
+        self.absorb_report(&g);
+    }
+
+    /// Adds the counts of the games after this one's.
+    fn absorb_report(&mut self, later: &Overlords) {
+        let Overlords {
+            played_games,
+            bought,
+            tokens_taken,
+            paid_at_phase,
+            paid_at_card,
+            turns_ended_with_debt,
+            buys_refused,
+            supply_throne_rooms,
+            throne_room_plays,
+            carriage_replays,
+            possessed_choices,
+            possessed_payments,
+            possessed_tokens,
+        } = *later;
+        self.played_games += played_games;
+        self.bought += bought;
+        self.tokens_taken += tokens_taken;
+        self.paid_at_phase += paid_at_phase;
+        self.paid_at_card += paid_at_card;
+        self.turns_ended_with_debt += turns_ended_with_debt;
+        self.buys_refused += buys_refused;
+        self.supply_throne_rooms += supply_throne_rooms;
+        self.throne_room_plays += throne_room_plays;
+        self.carriage_replays += carriage_replays;
+        self.possessed_choices += possessed_choices;
+        self.possessed_payments += possessed_payments;
+        self.possessed_tokens += possessed_tokens;
+    }
+}
+
 impl Maxima {
     /// The higher of each pair of values.
     fn absorb(&mut self, other: Maxima) {
@@ -663,6 +786,7 @@ impl Report {
             extra_turns_not_taken,
             reserve,
             misfits,
+            overlords,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -694,6 +818,7 @@ impl Report {
         }
         self.reserve.absorb_report(&reserve);
         self.misfits.absorb_report(&misfits);
+        self.overlords.absorb_report(&overlords);
     }
 
     pub fn failures(&self) -> u64 {
@@ -770,6 +895,28 @@ impl fmt::Display for Report {
                 x.throne_room_plays,
                 x.supply_throne_room_durations,
                 x.possessed_choices
+            )?;
+        }
+        let o = &self.overlords;
+        if o.played_games > 0 || o.bought > 0 {
+            writeln!(
+                f,
+                "overlord played_games={} bought={} tokens_taken={} paid_at_phase={} paid_at_card={} \
+                 turns_ended_with_debt={} buys_refused={} supply_throne_rooms={} throne_room_plays={} \
+                 carriage_replays={} possessed_choices={} possessed_payments={} possessed_tokens={}",
+                o.played_games,
+                o.bought,
+                o.tokens_taken,
+                o.paid_at_phase,
+                o.paid_at_card,
+                o.turns_ended_with_debt,
+                o.buys_refused,
+                o.supply_throne_rooms,
+                o.throne_room_plays,
+                o.carriage_replays,
+                o.possessed_choices,
+                o.possessed_payments,
+                o.possessed_tokens
             )?;
         }
         write!(
@@ -910,8 +1057,8 @@ fn autoplays(s: &State, p: Player, k: crate::ids::Slot) -> bool {
 
 /// The cards a choice plays: an Action or a Treasure by name, every Treasure in hand that
 /// "play all" plays, a card Throne Room plays twice (Dominion2nd p.14), the card Vassal
-/// turned up and plays (p.14), or the Supply card Band of Misfits plays once where it lies
-/// (Dominion-Rules-DarkAges p.5).
+/// turned up and plays (p.14), or the Supply card Band of Misfits or Overlord plays once where it
+/// lies (Dominion-Rules-DarkAges p.5, Q-0007).
 fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) {
     let p = d.subject;
     match (d.kind.asker, d.kind.step, c) {
@@ -924,7 +1071,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
             *out.entry(id).or_default() += 1;
         }
-        (Asker::Card(by), 0, Choice::Card(id)) if by == id::BAND_OF_MISFITS => {
+        (Asker::Card(by), 0, Choice::Card(id)) if plays_in_place(by) => {
             *out.entry(id).or_default() += 1;
         }
         (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
@@ -1022,6 +1169,7 @@ struct Game {
     reserve: Reserve,
     resolving: Resolving,
     misfits: Misfits,
+    overlords: Overlords,
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
@@ -1166,6 +1314,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         reserve: Reserve::default(),
         resolving: Resolving::default(),
         misfits: Misfits::default(),
+        overlords: Overlords::default(),
         end: None,
         measure: Measure::default(),
         bounds,
@@ -1184,14 +1333,19 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let legal = s.legal();
         let c = choose(cfg.agent, d, &legal, &mut agent);
         let mut plays = BTreeMap::new();
-        plays_of(&s, d, c, &mut plays);
-        game.resolving.at_turn(s.turn.number);
-        let call = game.resolving.see(Some(&s), d, c);
-        if let Some(Call::Replays(r)) = call {
-            *plays.entry(r.card).or_default() += 1;
+        let mut call = None;
+        // Paying off Debt plays nothing and asks the same decision again: no oracle sees it.
+        if c != Choice::PAY_DEBT {
+            plays_of(&s, d, c, &mut plays);
+            game.resolving.at_turn(s.turn.number);
+            call = game.resolving.see(Some(&s), d, c);
+            if let Some(Call::Replays(r)) = call {
+                *plays.entry(r.card).or_default() += 1;
+            }
+            game.reserve.see(&s, d, c, call);
+            game.misfits.see(&s, d, c);
         }
-        game.reserve.see(&s, d, c, call);
-        game.misfits.see(&s, d, c);
+        game.overlords.see(&s, d, c, call);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         // A choice with one legal answer is made by the run loop inside the step: Band of
@@ -1200,11 +1354,13 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             plays_of(&s, a.decision, a.choice, &mut plays);
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
+            game.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut digest, a.decision, a.choice, 1, &s);
         }
         #[cfg(test)]
         fold_step(&mut digest, d, c, legal.len(), &s);
+        game.overlords.stepped(&before, &s);
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
@@ -1272,6 +1428,7 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         let reserve_played = game.plays.iter().any(|(&c, &n)| n > 0 && on_the_mat(c));
         r.reserve.absorb(&game.reserve, reserve_played);
         r.misfits.absorb(&game.misfits, game.plays.get(&id::BAND_OF_MISFITS).is_some_and(|&n| n > 0));
+        r.overlords.absorb(&game.overlords, game.plays.get(&id::OVERLORD).is_some_and(|&n| n > 0));
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
         }
@@ -1457,7 +1614,47 @@ mod tests {
     use super::*;
     use crate::frame::Frame;
     use crate::ids::Slot;
-    use crate::turn::{score, About, When, Window};
+    use crate::turn::{offers_debt, score, About, When, Window};
+
+    /// The last mode is paying off Debt and nothing else (`Choice::PAY_DEBT`, Q-0021). Games of
+    /// both agents over every accepted card, every decision returned: at each decision, as it is
+    /// and with the turn's player given one Debt and at least one coin, the payment is listed
+    /// exactly when `offers_debt` allows it and the decision has an answer of its own, and once.
+    /// A decision whose own answers used the last mode would list it twice, or once where no
+    /// payment is offered.
+    #[test]
+    fn the_last_mode_means_paying_off_debt_at_every_decision_kind() {
+        let mut kinds = std::collections::BTreeSet::new();
+        for (agent, seed) in [(Agent::Uniform, 31), (Agent::Greedy, 32)] {
+            for g in 0..400 {
+                let mut rng = Rng::new(seed * 1000 + g);
+                let kingdom = random_kingdom_of(&mut rng, &KINGDOM_CARDS);
+                let mut chance = Capped::for_turns(rng.below(1 << 30) as u64, 40);
+                let mut s = kingdom.start(Rules { auto_single: false }, &mut chance).expect("a kingdom");
+                while let Some(d) = s.decision() {
+                    if s.turn.number > 40 {
+                        break;
+                    }
+                    let mut indebted = s;
+                    indebted.tokens[s.turn.player.index()].debt = 1;
+                    indebted.turn.coins = indebted.turn.coins.max(1);
+                    for v in [s, indebted] {
+                        let legal = v.legal();
+                        let pays = legal.as_slice().iter().filter(|&&c| c == Choice::PAY_DEBT).count();
+                        let offered = offers_debt(&v, d.subject) && legal.len() > pays;
+                        assert_eq!(pays, usize::from(offered), "{}: {:?}", kind_name(d), legal.as_slice());
+                    }
+                    kinds.insert(kind_name(d));
+                    let c = choose(agent, d, &s.legal(), &mut rng);
+                    s.step(c, &mut chance).expect("a legal choice");
+                }
+            }
+        }
+        println!("decision kinds walked: {}: {kinds:?}", kinds.len());
+        for k in ["Action/0", "Action/1", "Treasure/0", "Buy/0", "Sentry/0", "Sentry/1", "Overlord/0"] {
+            assert!(kinds.contains(k), "{k} not reached");
+        }
+    }
 
     /// A game of the base piles and Village at its first decision, its census as the setup
     /// totals, and its bounds.
@@ -2535,6 +2732,16 @@ pub(crate) mod kit {
 
         pub(crate) fn buys(&self) -> u8 {
             self.s.turn.buys
+        }
+
+        /// The Debt tokens `p` holds.
+        pub(crate) fn debt(&self, p: Player) -> u8 {
+            self.s.tokens[p.index()].debt
+        }
+
+        /// Test setup, not a game move: `p` holds `n` Debt tokens.
+        pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
+            self.s.tokens[p.index()].debt = n;
         }
     }
 

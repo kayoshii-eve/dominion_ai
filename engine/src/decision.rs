@@ -43,6 +43,9 @@ impl Choice {
     pub const FIRST_CARD: u16 = MAX_MODES as u16 + 1;
     /// Size of the policy's output: 8 + 1 + 783 = 792 today. Grows only at the end.
     pub const SPACE: usize = MAX_MODES + 1 + CARD_COUNT;
+    /// Pay off one Debt (Q-0021): the last mode, kept out of every decision's own answers (the
+    /// assert in `modes!`, `TreasureAnswer`), so it means the same at every decision.
+    pub const PAY_DEBT: Choice = Choice::Mode(MAX_MODES as u8 - 1);
 
     pub fn index(self) -> u16 {
         match self {
@@ -465,7 +468,8 @@ impl<M: Modes> Answer for Option<M> {
 }
 
 /// Declares a card's own answer enum ("trash, discard, or put back"). Each variant is one
-/// `Choice::Mode`. At most `MAX_MODES` variants. For "or decline", answer `Option<ThisEnum>`.
+/// `Choice::Mode`. At most `MAX_MODES - 1` variants: the last mode is `Choice::PAY_DEBT`. For
+/// "or decline", answer `Option<ThisEnum>`.
 macro_rules! modes {
     ($vis:vis enum $M:ident { $($V:ident),+ $(,)? }) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -474,7 +478,7 @@ macro_rules! modes {
         impl $crate::decision::Modes for $M {
             const ALL: &'static [$M] = &[$($M::$V),+];
             fn index(self) -> u8 {
-                const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() <= $crate::decision::MAX_MODES);
+                const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() < $crate::decision::MAX_MODES);
                 self as u8
             }
         }

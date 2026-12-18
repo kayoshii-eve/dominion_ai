@@ -18,7 +18,7 @@ use crate::chance::Rng;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Steps;
 use crate::ids::{id, CardId, Player};
-use crate::selfcheck::{choose, pool, Agent, Call, Capped, Open, Resolving, KINGDOM_CARDS};
+use crate::selfcheck::{choose, plays_in_place, pool, Agent, Call, Capped, Open, Resolving, KINGDOM_CARDS};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::Phase;
@@ -168,10 +168,13 @@ impl Tracker {
     }
 
     /// The cards a choice plays: an Action from hand, a card Throne Room plays twice
-    /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits plays, the
-    /// card a Royal Carriage call replays. `before`: the state an agent's choice was made in.
-    /// Returns what `Resolving` says of a call.
+    /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits or Overlord
+    /// plays, the card a Royal Carriage call replays. Paying off Debt plays nothing and asks again.
+    /// `before`: the state an agent's choice was made in. Returns what `Resolving` says of a call.
     fn record(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Call> {
+        if c == Choice::PAY_DEBT {
+            return None;
+        }
         let call = self.resolving.see(before, d, c);
         if let Some(Call::Replays(t)) = call {
             self.replay(t);
@@ -181,7 +184,9 @@ impl Tracker {
         match c {
             Choice::Card(card) if asker == Asker::Turn(Phase::Action) && step == 0 => self.card(card, 1, None),
             Choice::Card(card) if throne => self.by_throne_room(card),
-            Choice::Card(card) if asker == Asker::Card(id::BAND_OF_MISFITS) && step == 0 => self.in_place(card),
+            Choice::Card(card) if matches!(asker, Asker::Card(by) if plays_in_place(by)) && step == 0 => {
+                self.in_place(card)
+            }
             Choice::Card(card) if asker == Asker::Card(id::VASSAL) && step == 1 => self.card(card, 1, None),
             _ if throne => {
                 self.asker();

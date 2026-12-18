@@ -10,6 +10,10 @@ from dominion.layout import FIELDS, PHASES
 PLAY_ALL = 0
 """Mode 0 of the Treasure decision plays every Treasure that may be played at once (Q-0006)."""
 
+PAY_DEBT = 7
+"""The last mode pays off one Debt at any decision of the turn's player (Q-0021); no decision
+uses it for anything else."""
+
 _ASKER_KIND = FIELDS["asker_kind"].offset
 _ASKER = FIELDS["asker"].offset
 _STEP = FIELDS["step"].offset

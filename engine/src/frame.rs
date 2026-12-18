@@ -11,8 +11,8 @@ use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Sel
 use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Inline, State, STACK_CAP};
 use crate::turn::{
-    About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When,
-    Window,
+    offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
+    Treasures, TurnKind, When, Window,
 };
 use crate::zones::PlayRef;
 
@@ -453,16 +453,16 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::PlaceKnown { player: _, card: _, at: _ }
         | Step::Play { owner: _, card: _, from: _, by: _, times: _, repeats_last: _ }
         | Step::PlaySupply { card: _, me: _ }
-        | Step::Become { me: _, card: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
     }
 }
 
-/// After an answer: the frame is done, or it stays for another pick of a set (G3).
+/// After an answer: the frame is done, or it stays to be asked again: for another pick of a set
+/// (G3), or after one Debt was paid off (`offers_debt`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Answered {
     Done,
-    MorePicks,
+    Stays,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -554,14 +554,29 @@ impl Paused for Frame {
         }
     }
 
+    /// A decision's own answers, then paying off Debt when `offers_debt` allows it. A decision
+    /// with no answer of its own still ends (or completes its pick) without asking, so paying
+    /// never turns an effect with nothing to choose into a decision.
     fn legal(&self, s: &State, out: &mut Legal) {
         match self {
             Frame::Engine(f) => f.legal(s, out),
             Frame::Card(f) => f.legal(s, out),
         }
+        if !out.is_empty() && self.asking(s).is_some_and(|a| offers_debt(s, a.subject)) {
+            out.push(Choice::PAY_DEBT);
+        }
     }
 
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
+        if c == Choice::PAY_DEBT {
+            let mut legal = Legal::EMPTY;
+            self.legal(s, &mut legal);
+            if !legal.contains(c) {
+                return Err(Illegal::NotOffered(c));
+            }
+            pay_off_debt(s);
+            return Ok(Answered::Stays);
+        }
         match self {
             Frame::Engine(f) => f.answer(s, steps, c),
             Frame::Card(f) => f.answer(s, steps, c),
@@ -641,7 +656,7 @@ impl State {
                 self.stack.push(top);
                 return Err(e);
             }
-            Ok(Answered::MorePicks) => self.stack.push(top),
+            Ok(Answered::Stays) => self.stack.push(top),
             Ok(Answered::Done) => {}
         }
         steps.flush(self);
@@ -712,7 +727,7 @@ impl State {
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
-                        if answered == Answered::MorePicks {
+                        if answered == Answered::Stays {
                             self.stack.push(top);
                         }
                     }
@@ -950,7 +965,7 @@ mod set_picks {
             let mut steps = Steps::measuring();
             TAKEN.with(|t| t.set(None));
             match pick_answer::<Cellar, Spec>(*p, &mut next, &mut steps, c).expect("an offered pick is accepted") {
-                Answered::MorePicks => {
+                Answered::Stays => {
                     assert_eq!(TAKEN.with(Cell::get), None, "{p:?}: take ran before the set closed");
                     answer_walk(p, next, out);
                 }
