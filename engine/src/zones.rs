@@ -361,40 +361,43 @@ impl Default for Pile {
 /// card code cannot build one (B6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PlayRef {
-    ix: u8,
+    /// The record's index, little-endian: bytes, so that a frame that holds a `PlayRef` gains no
+    /// alignment (`FRAME_MAX`).
+    ix: [u8; 2],
     gen: u8,
 }
 
 impl PlayRef {
-    pub(crate) fn ix(self) -> u8 {
-        self.ix
+    pub(crate) fn ix(self) -> usize {
+        u16::from_le_bytes(self.ix) as usize
     }
 }
 
-/// In-play records. `HostSet` is a `u64`, so at most 64. When every record is pinned,
-/// `enter_play` refuses the card (capacity table, B4).
-pub(crate) const IN_PLAY_CAP: usize = 64;
+/// In-play records. When every record is pinned, `enter_play` refuses the card (capacity
+/// table, B4). Above the full game's need under the conservative rule (`tools/cards/capacity.py`).
+pub(crate) const IN_PLAY_CAP: usize = 512;
+
+/// No record, in `Played::by` and `Played::kept`.
+const NO: u16 = u16::MAX;
 
 /// No `Default`: an unused record is `Played::EMPTY` with its own `gen`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Played {
-    live: bool,
     gen: u8,
-    /// Order of entering play.
-    seq: u8,
     owner: Player,
     card: Slot,
     /// Overlord (Empires rulebook wording, Q-0007): the kind this card has taken on while in play.
     acts_as: Option<Slot>,
-    /// The cards that leave play no earlier than this one: the Throne Room, Royal Carriage or
-    /// Band of Misfits that played it adds itself (G2). Never derived from the frame stack. A set
-    /// of in-play records, so it holds every record there is: any number of Royal Carriages can
-    /// keep one card (Dominion-Adventures-Rules p.14-15) and none is lost.
-    keeps: HostSet,
     /// Players unaffected by the current play of this card (Moat).
     unaffected: u8,
-    /// A play of this card is in progress, or its after-play window is open.
-    busy: bool,
+    /// `keep` (G2), never derived from the frame stack: the record that leaves play no earlier
+    /// than this one, the first to keep it, the Throne Room or Band of Misfits whose play put it
+    /// into play. `NO` when none.
+    by: u16,
+    /// `keep`: the record this one leaves play no earlier than, when this one keeps a record that
+    /// has `by` already: a Royal Carriage that replays it. Any number of Royal Carriages can keep
+    /// one card (Dominion-Adventures-Rules p.14-15), each with its own `kept`, and none is lost.
+    kept: u16,
 }
 
 impl Played {
@@ -415,23 +418,21 @@ impl Played {
         self.unaffected >> p.index() & 1 != 0
     }
 
-    pub(in crate::kernel) const EMPTY: Played = Played {
-        live: false,
-        gen: 0,
-        seq: 0,
-        owner: Player::P0,
-        card: Slot::FIRST,
-        acts_as: None,
-        keeps: HostSet::EMPTY,
-        unaffected: 0,
-        busy: false,
-    };
+    pub(in crate::kernel) const EMPTY: Played =
+        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, acts_as: None, unaffected: 0, by: NO, kept: NO };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct InPlay {
     cards: [Played; IN_PLAY_CAP],
-    next_seq: u8,
+    /// The records in use.
+    live: HostSet,
+    /// The records whose play is in progress, or whose after-play window is open.
+    busy: HostSet,
+    /// Test only: every entry into play settles each record `pinned` leaves free, so that the
+    /// self-check's games test the rule, which a table this large never needs (`settle_eagerly`).
+    #[cfg(test)]
+    eager: bool,
     /// Cards in play that need no identity any more, per owner (F4).
     settled: [Counts; Player::COUNT],
 }
@@ -716,7 +717,10 @@ impl Zones {
             trash: Counts::default(),
             play: InPlay {
                 cards: [Played::EMPTY; IN_PLAY_CAP],
-                next_seq: 0,
+                live: HostSet::EMPTY,
+                busy: HostSet::EMPTY,
+                #[cfg(test)]
+                eager: false,
                 settled: [Counts::default(); Player::COUNT],
             },
             kept_aside: Inline::default(),
@@ -863,7 +867,7 @@ impl Zones {
         pending_hosts: HostSet,
         chance: &mut dyn Chance,
     ) -> Option<PlayRef> {
-        let (ix, settle) = match self.play.cards.iter().position(|c| !c.live) {
+        let (ix, settle) = match (0..IN_PLAY_CAP).find(|&ix| !self.play.live.contains(ix)) {
             Some(ix) => (ix, false),
             None => (self.settleable(pending_hosts)?, true),
         };
@@ -871,17 +875,25 @@ impl Zones {
         if settle {
             self.settle(ix);
         }
+        #[cfg(test)]
+        if self.play.eager {
+            self.play.live.minus(self.pinned(pending_hosts)).iter().for_each(|i| self.settle(i));
+        }
         let gen = self.play.cards[ix].gen;
-        self.play.cards[ix] =
-            Played { live: true, gen, seq: self.play.next_seq, owner, card, busy: true, ..Played::EMPTY };
-        self.play.next_seq = self.play.next_seq.wrapping_add(1);
-        Some(PlayRef { ix: ix as u8, gen })
+        self.play.cards[ix] = Played { gen, owner, card, ..Played::EMPTY };
+        self.play.live.insert(ix);
+        self.play.busy.insert(ix);
+        Some(PlayRef { ix: (ix as u16).to_le_bytes(), gen })
     }
 
     /// A play of `r` is in progress or its after-play window is open (`true`), or neither.
     pub(in crate::kernel) fn set_busy(&mut self, r: PlayRef, busy: bool) {
         if let Some(ix) = self.live(r) {
-            self.play.cards[ix].busy = busy;
+            if busy {
+                self.play.busy.insert(ix);
+            } else {
+                self.play.busy.remove(ix);
+            }
         }
     }
 
@@ -893,11 +905,21 @@ impl Zones {
         }
     }
 
-    /// `host` leaves play no earlier than `r` (G2).
+    /// `host` leaves play no earlier than `r` (G2): `r`'s `by` when free, else `host`'s `kept`.
+    /// A record enters play once, by one play, so a card that plays cards fills the `by` of each
+    /// (a Throne Room played twice keeps two); a card that keeps a card already kept replays it,
+    /// once per record (Royal Carriage), and fills its own `kept`.
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
-        if let (Some(ix), Some(h)) = (self.live(r), self.live(host)) {
-            let keeps = &mut self.play.cards[ix].keeps;
-            *keeps = HostSet::from_bits(keeps.bits() | 1 << h);
+        let (Some(ix), Some(h)) = (self.live(r), self.live(host)) else { return };
+        let [r, host] = [ix, h].map(|i| &self.play.cards[i]);
+        if r.by == h as u16 || host.kept == ix as u16 {
+            return;
+        }
+        if r.by == NO {
+            self.play.cards[ix].by = h as u16;
+        } else {
+            assert_eq!(host.kept, NO, "a record keeps two records that each have a keeper: see Played::kept");
+            self.play.cards[h].kept = ix as u16;
         }
     }
 
@@ -934,10 +956,18 @@ impl Zones {
     /// the turn. A card's own Duration test reads `State::behavior_of`, so an inherited Duration
     /// stays.
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
-        let live = self.live_bits();
-        let hosts = hosts.bits() & live;
-        let players = bits(hosts).fold(0, |k, ix| k | self.play.cards[ix].keeps.bits());
-        HostSet::from_bits(hosts | players & live)
+        let hosts = hosts.and(self.play.live);
+        let mut stay = hosts;
+        for ix in self.play.live.iter() {
+            let c = &self.play.cards[ix];
+            if c.kept != NO && hosts.contains(c.kept as usize) {
+                stay.insert(ix);
+            }
+            if c.by != NO && hosts.contains(ix) {
+                stay.insert(c.by as usize);
+            }
+        }
+        stay.and(self.play.live)
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
@@ -1075,14 +1105,13 @@ impl Zones {
     /// Live in-play records, and those of them that cannot settle into counts now (`pinned`).
     /// For the self-check's measurements.
     pub(in crate::kernel) fn records(&self, pending_hosts: HostSet) -> (usize, usize) {
-        let live = self.live_bits();
-        (live.count_ones() as usize, (self.pinned(pending_hosts) & live).count_ones() as usize)
+        (self.play.live.len(), self.pinned(pending_hosts).and(self.play.live).len())
     }
 
     /// The first broken zone invariant, for the self-check: marks never exceed the cards they
     /// mark, the deck's unknown positions match its pool, positions past its length are reset,
     /// the length is within the cap, the discard pile has a top exactly when it holds cards and
-    /// the top is one of them, and `keeps` names only live records.
+    /// the top is one of them, and `by` and `kept` name only live records.
     pub(in crate::kernel) fn violation(&self) -> Option<String> {
         for (p, o) in self.own.iter().enumerate() {
             if let Some((k, _)) = o.hand_seen.iter().find(|&(k, n)| n > o.hand.get(k)) {
@@ -1104,9 +1133,12 @@ impl Zones {
                 return Some(format!("P{p} discard top {:?} with {} cards", o.discard_top, o.discard.total()));
             }
         }
-        let live = self.live_bits();
-        if self.play.cards.iter().any(|c| c.live && c.keeps.bits() & !live != 0) {
+        let gone = |i: u16| i != NO && !self.play.live.contains(i as usize);
+        if self.play.live.iter().any(|ix| gone(self.play.cards[ix].by) || gone(self.play.cards[ix].kept)) {
             return Some("a record keeps a record that left play".to_string());
+        }
+        if self.play.busy.minus(self.play.live).len() != 0 {
+            return Some("a record that left play is busy".to_string());
         }
         None
     }
@@ -1157,11 +1189,6 @@ impl Zones {
     pub(in crate::kernel) fn discard_top(&self, p: Player) -> Option<Slot> {
         self.own[p.index()].discard_top
     }
-}
-
-/// The set bits of `b`, ascending.
-fn bits(b: u64) -> impl Iterator<Item = usize> {
-    (0..64).filter(move |&i| b >> i & 1 != 0)
 }
 
 impl Zones {
@@ -1227,7 +1254,11 @@ impl Zones {
             }
             Loc::InPlay(p) => {
                 if !self.play.settled[p.index()].remove(card) {
-                    let ix = self.play.cards.iter().position(|c| c.live && c.owner == p && c.card == card)?;
+                    let ix = self
+                        .play
+                        .live
+                        .iter()
+                        .find(|&ix| self.play.cards[ix].owner == p && self.play.cards[ix].card == card)?;
                     self.release(ix);
                 }
                 Some(Seen::BOTH)
@@ -1441,18 +1472,17 @@ impl Zones {
     }
 
     fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Outcome {
-        let stay = self.staying(hosts).bits();
-        let leaving: u64 =
-            bits(self.live_bits() & !stay).filter(|&ix| self.play.cards[ix].owner == p).map(|ix| 1 << ix).sum();
+        let stay = self.staying(hosts);
+        let leaving: HostSet = self.play.live.minus(stay).iter().filter(|&ix| self.play.cards[ix].owner == p).collect();
         let mut played = self.play.settled[p.index()];
-        for ix in bits(leaving) {
+        for ix in leaving.iter() {
             played.add(self.play.cards[ix].card);
         }
         let hand = self.own[p.index()].hand;
         let mut moving = hand;
         moving.add_all(&played);
         let Some(top) = pick.top(p, &moving) else { return NOTHING };
-        for ix in bits(leaving) {
+        for ix in leaving.iter() {
             self.release(ix);
         }
         self.play.settled[p.index()] = Counts::default();
@@ -1470,7 +1500,7 @@ impl Zones {
     /// What `p` has in play by kind: settled counts and live records.
     fn in_play(&self, p: Player) -> Counts {
         let mut c = self.play.settled[p.index()];
-        for r in self.play.cards.iter().filter(|r| r.live && r.owner == p) {
+        for r in self.play.live.iter().map(|ix| &self.play.cards[ix]).filter(|r| r.owner == p) {
             c.add(r.card);
         }
         c
@@ -1494,20 +1524,24 @@ impl Zones {
     }
 
     fn live(&self, r: PlayRef) -> Option<usize> {
-        let ix = r.ix as usize;
-        self.play.cards.get(ix).filter(|c| c.live && c.gen == r.gen).map(|_| ix)
-    }
-
-    fn live_bits(&self) -> u64 {
-        self.play.cards.iter().enumerate().filter(|(_, c)| c.live).map(|(ix, _)| 1u64 << ix).sum()
+        let ix = r.ix();
+        (ix < IN_PLAY_CAP && self.play.live.contains(ix) && self.play.cards[ix].gen == r.gen).then_some(ix)
     }
 
     /// The record leaves play: its handles go stale and nothing keeps it any more.
     fn release(&mut self, ix: usize) {
         let gen = self.play.cards[ix].gen.wrapping_add(1);
         self.play.cards[ix] = Played { gen, ..Played::EMPTY };
-        for c in &mut self.play.cards {
-            c.keeps = HostSet::from_bits(c.keeps.bits() & !(1 << ix));
+        self.play.live.remove(ix);
+        self.play.busy.remove(ix);
+        for i in self.play.live.iter() {
+            let c = &mut self.play.cards[i];
+            if c.by == ix as u16 {
+                c.by = NO;
+            }
+            if c.kept == ix as u16 {
+                c.kept = NO;
+            }
         }
     }
 
@@ -1517,24 +1551,20 @@ impl Zones {
     /// may yet stay with a host (that play can register a later effect). A card that played a
     /// card that is neither busy nor a host, or was played by one, needs no identity: only
     /// `staying` reads `keeps`, and a repeat is part of the played card's own busy play.
-    fn pinned(&self, pending_hosts: HostSet) -> u64 {
-        let (busy, acting) = self.play.cards.iter().enumerate().fold((0u64, 0u64), |(b, a), (ix, c)| {
-            (b | u64::from(c.busy) << ix, a | u64::from(c.acts_as.is_some()) << ix)
-        });
-        let playing = self.staying(HostSet::from_bits(busy)).bits();
-        self.staying(pending_hosts).bits() | playing | acting
+    fn pinned(&self, pending_hosts: HostSet) -> HostSet {
+        let acting: HostSet = self.play.live.iter().filter(|&ix| self.play.cards[ix].acts_as.is_some()).collect();
+        self.staying(pending_hosts).union(self.staying(self.play.busy)).union(acting)
     }
 
     /// A live record that can lose its identity (not `pinned`), the lowest slot first.
     fn settleable(&self, pending_hosts: HostSet) -> Option<usize> {
-        let free = self.live_bits() & !self.pinned(pending_hosts);
-        (free != 0).then(|| free.trailing_zeros() as usize)
+        self.play.live.minus(self.pinned(pending_hosts)).first()
     }
 
     /// The record's card stays in play as a count, without identity.
     fn settle(&mut self, ix: usize) {
         let c = self.play.cards[ix];
-        if c.live {
+        if self.play.live.contains(ix) {
             self.play.settled[c.owner.index()].add(c.card);
             self.release(ix);
         }
@@ -1545,6 +1575,11 @@ impl Zones {
 impl Zones {
     /// Test setup for `verify_turns`, not a game move: the Supply count of `k` becomes `n`, so
     /// the cards its exploration hands out never run a pile out.
+    /// From now on every entry into play settles each record the rule allows (`InPlay::eager`).
+    pub(in crate::kernel) fn settle_eagerly(&mut self) {
+        self.play.eager = true;
+    }
+
     pub(in crate::kernel) fn set_supply(&mut self, k: Slot, n: u8) {
         self.supply.counts = self.supply.counts.with(k, n);
     }
@@ -1730,16 +1765,18 @@ mod tests {
     fn fill_play(fx: &mut Fx, busy: bool) -> Vec<PlayRef> {
         let mut refs = Vec::new();
         for i in 0..IN_PLAY_CAP {
+            fx.z.set_supply(s(i % KINDS), 1);
             let r =
                 fx.z.enter_play(&fx.k, P0, s(i % KINDS), Loc::Supply, HostSet::EMPTY, &mut fx.rng)
                     .expect("free record");
             fx.z.set_busy(r, busy);
             refs.push(r);
         }
+        fx.z.set_supply(s(GOLD), 10);
         refs
     }
 
-    /// Capacity row of the in-play records: when all 64 are pinned (busy, a pending host, or the
+    /// Capacity row of the in-play records: when all of them are pinned (busy, a pending host, or the
     /// card that played one), `enter_play` refuses and nothing changes; once one can be settled,
     /// it is.
     #[test]
@@ -1771,8 +1808,9 @@ mod tests {
         assert_eq!(r.ix(), 9);
         assert!(fx.z.find(refs[9]).is_none(), "the settled record's handle is stale");
         assert_eq!(fx.z.play.settled[0], counts(&[(9, 1)]));
-        assert_eq!(fx.z.size(Loc::InPlay(P0)), 65);
-        assert_eq!(fx.z.count(Loc::InPlay(P0), s(GOLD)), 4, "records 2, 26, 50 and the new one");
+        assert_eq!(fx.z.size(Loc::InPlay(P0)), IN_PLAY_CAP as u16 + 1);
+        let golds = (0..IN_PLAY_CAP).filter(|i| i % KINDS == GOLD).count() as u8;
+        assert_eq!(fx.z.count(Loc::InPlay(P0), s(GOLD)), golds + 1, "the filled records of Gold and the new one");
         assert_eq!(fx.z.census(), census);
     }
 
@@ -2219,7 +2257,7 @@ mod tests {
         let r = fx.z.enter_play(&fx.k, P0, s(8), Loc::Hand(P0), HostSet::EMPTY, &mut fx.rng).expect("played");
         assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1)]));
         assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]), "a public departure");
-        assert_eq!(fx.z.find(r).map(|c| (c.card, c.owner, c.busy)), Some((s(8), P0, true)));
+        assert_eq!(fx.z.find(r).map(|c| (c.card, c.owner, fx.z.play.busy.contains(r.ix()))), Some((s(8), P0, true)));
         assert_eq!(fx.apply(P0, Move::LeavePlay(r, Loc::Tavern(P0))), outcome(1, Some(s(8))));
         assert!(fx.z.find(r).is_none());
         assert_eq!(fx.apply(P0, Move::LeavePlay(r, Loc::Trash)), NOTHING, "a stale handle moves nothing");
@@ -2951,19 +2989,19 @@ mod tests {
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
                 "Cleanup" => {
-                    let mut hosts = 0u64;
+                    let mut hosts = HostSet::EMPTY;
                     for &r in &self.refs.clone() {
                         if self.below(3) == 0 {
-                            hosts |= 1 << r.ix();
+                            hosts.insert(r.ix());
                         }
                     }
                     let z = &self.fx.z;
-                    let stay = z.staying(HostSet::from_bits(hosts)).bits();
-                    let leaving = bits(z.live_bits() & !stay).filter(|&ix| z.play.cards[ix].owner == p).count();
+                    let stay = z.staying(hosts);
+                    let leaving = z.play.live.minus(stay).iter().filter(|&ix| z.play.cards[ix].owner == p).count();
                     if z.size(Loc::Hand(p)) + z.play.settled[p.index()].total() + leaving as u16 == 0 {
                         return false;
                     }
-                    Move::Cleanup(HostSet::from_bits(hosts))
+                    Move::Cleanup(hosts)
                 }
                 "Inherit" if !self.fx.z.kept_aside.is_full() => match self.one_of(&self.present(Loc::Supply)) {
                     Some(k) => Move::Inherit(k),

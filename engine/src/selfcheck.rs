@@ -745,9 +745,18 @@ struct Checks {
     step: fn(&State, &Counts, Bounds) -> Found,
     plays: fn(&State, &State, &BTreeMap<CardId, u64>) -> Found,
     end: fn(&State, &Measure, usize) -> Found,
+    /// Test only: each game settles every record the rule allows at every entry into play.
+    #[cfg(test)]
+    eager: bool,
 }
 
-const CHECKS: Checks = Checks { step: check, plays: plays_match, end: check_end };
+const CHECKS: Checks = Checks {
+    step: check,
+    plays: plays_match,
+    end: check_end,
+    #[cfg(test)]
+    eager: false,
+};
 
 /// The name of a decision kind in the report: the phase or the card that asks, and the pause's
 /// position in its frame list.
@@ -823,6 +832,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     let rules = Rules { auto_single: g % 2 == 0 };
     let bounds = (kingdom.stack_bound(), kingdom.pending_bound(), kingdom.pinned_bound());
     let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
+    #[cfg(test)]
+    if checks.eager {
+        s.zones.settle_eagerly();
+    }
     let totals = s.zones.census();
     let mut steps = Steps::measuring();
     let mut game = Game {
@@ -1135,6 +1148,31 @@ mod tests {
             assert!(m.stack > 0 && m.records > 0 && m.pinned > 0 && m.deck > 0, "the maxima are measured: {r}");
             assert!(m.stack <= m.stack_bound, "{r}");
             assert!(r.games > r.capped, "{r}");
+        }
+    }
+
+    /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
+    /// the same games are played again with every record the rule allows settled at every
+    /// entry into play. Settling hides no card that a later step reads, so every line of the
+    /// report but `maxima` is the same, and fewer records are live at once. A rule that pinned
+    /// the hosts but not the cards that played them changes the trajectories (`plays`, `turns`,
+    /// `results`): the review of pull request 33 planted it by hand, `check_mutations.sh` keeps it.
+    #[test]
+    fn settling_every_record_the_rule_allows_changes_no_trajectory() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let cfg = Config { games: 1000, seed: 20261216, agent, turn_cap: 400, pool: &KINGDOM_CARDS };
+            let lazy = run_with(&cfg, CHECKS, par::threads());
+            let eager = run_with(&cfg, Checks { eager: true, ..CHECKS }, par::threads());
+            let lines =
+                |r: &Report| r.to_string().lines().filter(|l| !l.starts_with("maxima")).collect::<Vec<_>>().join("\n");
+            assert_eq!(lines(&lazy), lines(&eager), "{agent:?}");
+            assert_eq!(eager.failures(), 0, "{eager}");
+            assert!(
+                eager.maxima.records < lazy.maxima.records,
+                "records settled: {} of {}",
+                eager.maxima.records,
+                lazy.maxima.records
+            );
         }
     }
 

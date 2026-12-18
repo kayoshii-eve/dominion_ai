@@ -5,7 +5,7 @@ use crate::decision::GameResult;
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
-use crate::zones::{Loc, PlayRef, Zones};
+use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
@@ -15,7 +15,7 @@ pub(crate) const MAX_KINDS: usize = 63;
 /// Deepest stack of paused computations. `Steps::flush` checks it at run time. The setup
 /// bound (`Kingdom::stack_bound`) is the kernel unit's work: derived from the real frames and
 /// measured, not settled here (design document, capacity table).
-pub(crate) const STACK_CAP: usize = 96;
+pub(crate) const STACK_CAP: usize = 512;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
@@ -282,24 +282,109 @@ impl KindTable {
     }
 }
 
-/// A set of in-play records, by index. `InPlay` has 64 records, so 64 bits hold any set. Kept as
-/// bytes, not a `u64`, so that it adds no alignment to `Played` and `PendingEffect`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct HostSet(pub(in crate::kernel) [u8; 8]);
+/// A set of in-play records, by index: one bit per record of `InPlay`. Kept as words of bytes,
+/// not `u64`s, so that it adds no alignment to `PendingEffect` and `Move`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HostSet(pub(in crate::kernel) [[u8; 8]; HOST_WORDS]);
+
+const HOST_WORDS: usize = IN_PLAY_CAP / 64;
+const _: () = assert!(IN_PLAY_CAP % 64 == 0, "a HostSet is whole words");
+
+impl Default for HostSet {
+    fn default() -> HostSet {
+        HostSet::EMPTY
+    }
+}
+
+impl FromIterator<usize> for HostSet {
+    fn from_iter<I: IntoIterator<Item = usize>>(ixs: I) -> HostSet {
+        let mut s = HostSet::EMPTY;
+        ixs.into_iter().for_each(|ix| s.insert(ix));
+        s
+    }
+}
 
 impl HostSet {
-    pub(in crate::kernel) const EMPTY: HostSet = HostSet([0; 8]);
+    pub(in crate::kernel) const EMPTY: HostSet = HostSet([[0; 8]; HOST_WORDS]);
 
     pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
-        HostSet(r.map_or(0u64, |r| 1 << r.ix()).to_le_bytes())
+        r.map(PlayRef::ix).into_iter().collect()
     }
 
-    pub(in crate::kernel) fn bits(self) -> u64 {
-        u64::from_le_bytes(self.0)
+    fn word(&self, w: usize) -> u64 {
+        u64::from_le_bytes(self.0[w])
     }
 
+    pub(in crate::kernel) fn contains(&self, ix: usize) -> bool {
+        self.word(ix / 64) >> (ix % 64) & 1 != 0
+    }
+
+    pub(in crate::kernel) fn insert(&mut self, ix: usize) {
+        self.0[ix / 64] = (self.word(ix / 64) | 1 << (ix % 64)).to_le_bytes();
+    }
+
+    pub(in crate::kernel) fn remove(&mut self, ix: usize) {
+        self.0[ix / 64] = (self.word(ix / 64) & !(1 << (ix % 64))).to_le_bytes();
+    }
+
+    fn zip(self, other: HostSet, f: impl Fn(u64, u64) -> u64) -> HostSet {
+        let mut s = HostSet::EMPTY;
+        for w in 0..HOST_WORDS {
+            s.0[w] = f(self.word(w), other.word(w)).to_le_bytes();
+        }
+        s
+    }
+
+    pub(in crate::kernel) fn union(self, other: HostSet) -> HostSet {
+        self.zip(other, |a, b| a | b)
+    }
+
+    pub(in crate::kernel) fn and(self, other: HostSet) -> HostSet {
+        self.zip(other, |a, b| a & b)
+    }
+
+    pub(in crate::kernel) fn minus(self, other: HostSet) -> HostSet {
+        self.zip(other, |a, b| a & !b)
+    }
+
+    pub(in crate::kernel) fn len(&self) -> usize {
+        (0..HOST_WORDS).map(|w| self.word(w).count_ones() as usize).sum()
+    }
+
+    /// The lowest index in the set.
+    pub(in crate::kernel) fn first(&self) -> Option<usize> {
+        (0..HOST_WORDS).find_map(|w| {
+            let b = self.word(w);
+            (b != 0).then(|| w * 64 + b.trailing_zeros() as usize)
+        })
+    }
+
+    /// The indices in the set, ascending.
+    pub(in crate::kernel) fn iter(self) -> impl Iterator<Item = usize> {
+        (0..HOST_WORDS).flat_map(move |w| {
+            let mut b = self.word(w);
+            core::iter::from_fn(move || {
+                (b != 0).then(|| {
+                    let i = b.trailing_zeros() as usize;
+                    b &= b - 1;
+                    w * 64 + i
+                })
+            })
+        })
+    }
+
+    /// Test only: the set of the records below 64 named by the bits of `bits`.
+    #[cfg(test)]
     pub(in crate::kernel) fn from_bits(bits: u64) -> HostSet {
-        HostSet(bits.to_le_bytes())
+        let mut s = HostSet::EMPTY;
+        s.0[0] = bits.to_le_bytes();
+        s
+    }
+
+    /// Test only: the records below 64, as bits.
+    #[cfg(test)]
+    pub(in crate::kernel) fn bits(self) -> u64 {
+        self.word(0)
     }
 }
 
@@ -344,7 +429,7 @@ impl Pending {
         let same =
             |e: &PendingEffect| e.player == player && e.when == when && e.next_turn == next_turn && e.frame == frame;
         if let Some(e) = self.0.as_mut_slice().iter_mut().find(|e| same(e)) {
-            e.hosts = HostSet::from_bits(e.hosts.bits() | hosts.bits());
+            e.hosts = e.hosts.union(hosts);
             e.count = e.count.saturating_add(1);
             return;
         }
@@ -357,7 +442,7 @@ impl Pending {
 
     /// Every in-play card a pending effect keeps in play.
     pub(crate) fn hosts(&self) -> HostSet {
-        HostSet::from_bits(self.0.as_slice().iter().fold(0, |b, e| b | e.hosts.bits()))
+        self.0.as_slice().iter().fold(HostSet::EMPTY, |b, e| b.union(e.hosts))
     }
 
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
@@ -448,7 +533,7 @@ pub(crate) struct Tokens {
 /// `T::default()` so that derived equality compares only live items.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Inline<T: Copy, const N: usize> {
-    len: u8,
+    len: u16,
     items: [T; N],
 }
 
@@ -459,7 +544,7 @@ impl<T: Copy + Default, const N: usize> Default for Inline<T, N> {
 }
 
 impl<T: Copy, const N: usize> Inline<T, N> {
-    const FITS_U8: () = assert!(N <= u8::MAX as usize);
+    const FITS: () = assert!(N <= u16::MAX as usize);
 
     /// An empty list whose unused items are `fill`, for item types without a `Default`. Equal
     /// lists compare equal when they are built with the same `fill`.
@@ -487,7 +572,7 @@ impl<T: Copy, const N: usize> Inline<T, N> {
     /// Callers hold a bound that makes a full list impossible: each use names its row in the
     /// design document's capacity table. The assertion is the last line of defence.
     pub(crate) fn push(&mut self, x: T) {
-        let () = Self::FITS_U8;
+        let () = Self::FITS;
         assert!(!self.is_full(), "Inline capacity {N} exceeded: a bound in the capacity table is wrong");
         self.items[self.len()] = x;
         self.len += 1;
