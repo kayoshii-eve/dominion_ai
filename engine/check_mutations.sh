@@ -260,10 +260,10 @@ expect ranges_after_a_failure_not_replayed "test result: FAILED" \
 # a free record's generation tells how many plays went before; kept in index order, the index
 # tells which records were in play and left before each play.
 expect observe_copies_the_records_as_they_are "test result: FAILED" \
-  "edit src/observe.rs 's/        canonical_records\(&mut masked\);\n//'" \
+  "edit src/observe.rs 's/    canonical_records\(masked, &mut mask\.places, refine\);\n//'" \
   "leaves_no_trace observed_as_they_are_now"
 expect observe_keeps_the_records_in_index_order "test result: FAILED" \
-  "edit src/zones.rs 's/sort_unstable_by_key\(\|&k\| \(color\[k as usize\], k\)\)/sort_unstable_by_key(|\&k| k)/'" \
+  "edit src/zones.rs 's/sort_unstable_by_key\(\|&k\| \(what\[k as usize\], at\[k as usize\], color\[k as usize\], k\)\)/sort_unstable_by_key(|\&k| k)/'" \
   "observed_as_they_are_now"
 # The fast path of canonical_records (no refinement) taken when a record has a link: records
 # told apart only by the link then sit in index order.

@@ -109,13 +109,15 @@ fn knows_drawn(s: &State, viewer: Player, owner: Player) -> bool {
 }
 
 /// Replaces each frame field `viewer` may not know with `HIDDEN`.
-struct Mask<'a> {
+struct Mask<'a, const N: usize> {
     s: &'a State,
     viewer: Player,
     unreached: u8,
+    /// The places that hold each record, read in the same walk (`Zones::canonical_records`).
+    places: Places<'a, N>,
 }
 
-impl Hidden for Mask<'_> {
+impl<const N: usize> Hidden for Mask<'_, N> {
     fn drawn(&mut self, owner: Player, _types: Types, card: &mut Slot) {
         if !knows_drawn(self.s, self.viewer, owner) {
             *card = HIDDEN;
@@ -125,17 +127,23 @@ impl Hidden for Mask<'_> {
     fn unreached(&mut self, _what: &'static str) {
         self.unreached = self.unreached.saturating_add(1);
     }
+
+    fn record(&mut self, r: &mut PlayRef) {
+        self.places.record(r);
+    }
 }
 
-impl Mask<'_> {
+impl<const N: usize> Mask<'_, N> {
     /// Masks the stack in place. A pending effect's frame cannot be rewritten in the table, so
     /// one that masking would change counts as unreached; `frames!` makes every `later` frame
-    /// zero-sized, so none holds a card.
+    /// zero-sized, so none holds a card. Reads the places that hold each record on the way:
+    /// masking changes no handle.
     fn frames(&mut self, masked: &mut State) {
         for f in masked.stack.as_mut_slice() {
             f.hidden(self);
         }
         for e in self.s.pending.entries() {
+            self.places.hold(e.hosts.iter());
             if let Some(f) = e.frame {
                 let mut copy = f;
                 copy.hidden(self);
@@ -149,37 +157,40 @@ impl Mask<'_> {
 
 /// The places that hold a handle to each live record: a sum over the handles, each counted by
 /// its place in the order the frames and the pending effects hold them.
-struct Places<'a> {
+struct Places<'a, const N: usize> {
     zones: &'a Zones,
     next: u64,
-    at: [u64; IN_PLAY_CAP],
+    /// By the rank of each live record (`Zones::live_rank`): at least as many as are live.
+    at: [u64; N],
+    /// A frame holds a handle, or a pending effect a host: the handles need moving.
+    handles: bool,
 }
 
-impl Places<'_> {
+impl<const N: usize> Places<'_, N> {
     /// The next place holds the records of `ixs` that are in play.
     fn hold(&mut self, ixs: impl Iterator<Item = usize>) {
         self.next += 1;
-        for ix in ixs.filter(|&ix| self.zones.is_live(ix)) {
-            self.at[ix] = self.at[ix].wrapping_add(mix(self.next));
+        for ix in ixs {
+            self.handles = true;
+            if self.zones.is_live(ix) {
+                let k = self.zones.live_rank(ix);
+                self.at[k] = self.at[k].wrapping_add(mix(self.next));
+            }
         }
     }
-}
 
-impl Hidden for Places<'_> {
-    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
-
-    fn unreached(&mut self, _what: &'static str) {}
-
-    fn record(&mut self, r: &mut PlayRef) {
+    /// The next place holds the record `r` names, if it is in play.
+    fn record(&mut self, r: &PlayRef) {
+        self.handles = true;
         let live = self.zones.live(*r);
         self.hold(live.into_iter());
     }
 }
 
 /// Moves each handle to the record's canonical index (`Zones::canonical_records`).
-struct Moved(Relabel);
+struct Moved<'a>(Relabel<'a>);
 
-impl Hidden for Moved {
+impl Hidden for Moved<'_> {
     fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
 
     fn unreached(&mut self, _what: &'static str) {}
@@ -192,26 +203,12 @@ impl Hidden for Moved {
 /// Puts the in-play records of `masked` in their canonical form, and every handle to them with
 /// them: what a player observes of the records is a function of the records in play now, and
 /// not of how many were played, nor which left play before (`Zones::canonical_records`).
-fn canonical_records(masked: &mut State) {
-    canonical_records_by(masked, false);
-}
-
-/// `canonical_records`, refining the colours of the records even without links when `refine`
-/// (`Zones::canonical_records`).
-fn canonical_records_by(masked: &mut State, refine: bool) {
-    let mut places = Places { zones: &masked.zones, next: 0, at: [0; IN_PLAY_CAP] };
-    for f in masked.stack.as_slice() {
-        let mut f = *f;
-        f.hidden(&mut places);
+/// `places` hold each record, read by `Mask::frames`; `refine` as `Zones::canonical_records`.
+fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_, N>, refine: bool) {
+    let mut moved = Moved(masked.zones.canonical_records(&mut places.at, refine));
+    if !places.handles {
+        return;
     }
-    for e in masked.pending.entries() {
-        places.hold(e.hosts.iter());
-        if let Some(mut f) = e.frame {
-            f.hidden(&mut places);
-        }
-    }
-    let at = places.at;
-    let mut moved = Moved(masked.zones.canonical_records(&at, refine));
     for f in masked.stack.as_mut_slice() {
         f.hidden(&mut moved);
     }
@@ -265,6 +262,12 @@ impl State {
     /// owner's turn. A field declared as unreached (one no accepted game holds at a decision) is
     /// left in place and counted in `Observation::unreached`.
     pub fn observe(&self, viewer: Player) -> Observation {
+        self.observe_by(viewer, false)
+    }
+
+    /// `observe`, refining the records' colours even without links when `refine`
+    /// (`Zones::canonical_records`).
+    fn observe_by(&self, viewer: Player, refine: bool) -> Observation {
         let other = viewer.other();
         let mut masked = *self;
         let own_unseen = hide_unseen(&mut masked.zones.own[viewer.index()].deck, viewer);
@@ -284,19 +287,25 @@ impl State {
             o.hand = o.hand_seen;
             o.selected = Counts::default();
         }
-        let mut mask = Mask { s: self, viewer, unreached: 0 };
-        mask.frames(&mut masked);
-        canonical_records(&mut masked);
-        Observation {
-            viewer,
-            masked,
-            unknown,
-            hidden_hand,
-            hidden_discard: discard.total(),
-            own_unseen,
-            unreached: mask.unreached,
-        }
+        // The work arrays of the records hold the live ones only (the most measured at once is 71).
+        let unreached = match self.zones.live_records() {
+            0..=16 => mask_frames::<16>(self, viewer, &mut masked, refine),
+            17..=64 => mask_frames::<64>(self, viewer, &mut masked, refine),
+            _ => mask_frames::<IN_PLAY_CAP>(self, viewer, &mut masked, refine),
+        };
+        Observation { viewer, masked, unknown, hidden_hand, hidden_discard: discard.total(), own_unseen, unreached }
     }
+}
+
+/// Masks the frames of `masked`, a copy of `s`, for `viewer`, and puts its records in their
+/// canonical form, with work arrays of `N`, at least the number of records in play. Returns the
+/// count of fields left unreached.
+fn mask_frames<const N: usize>(s: &State, viewer: Player, masked: &mut State, refine: bool) -> u8 {
+    let places = Places { zones: &s.zones, next: 0, at: [0; N], handles: false };
+    let mut mask = Mask { s, viewer, unreached: 0, places };
+    mask.frames(masked);
+    canonical_records(masked, &mut mask.places, refine);
+    mask.unreached
 }
 
 /// Deals cards out of a multiset through `Chance`, one at a time, each card left equally likely.
@@ -1257,10 +1266,10 @@ mod tests {
                     with += 1;
                 } else {
                     without += 1;
-                    let (mut fast, mut slow) = (s, s);
-                    canonical_records_by(&mut fast, false);
-                    canonical_records_by(&mut slow, true);
-                    assert!(fast == slow, "the paths differ at turn {}", s.turn.number);
+                    for v in [P0, P1] {
+                        let (fast, slow) = (s.observe_by(v, false), s.observe_by(v, true));
+                        assert!(fast == slow, "the paths differ at turn {}, viewer {v:?}", s.turn.number);
+                    }
                 }
                 let legal = s.legal();
                 let legal = legal.as_slice();

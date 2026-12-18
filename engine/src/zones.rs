@@ -389,19 +389,21 @@ const NO: u16 = u16::MAX;
 /// that index and left again, which needs all 256 records in play at once.
 const STALE: PlayRef = PlayRef { ix: [(IN_PLAY_CAP - 1) as u8, 0], gen: u8::MAX };
 
-/// The handles of the records `Zones::canonical_records` moved: each live record's new index,
-/// and the generation it had there, so that a handle names its record after the move or none.
-pub(crate) struct Relabel {
-    to: [u16; IN_PLAY_CAP],
-    gen: [u8; IN_PLAY_CAP],
+/// The handles of the records `Zones::canonical_records` moved: the records that were live, and
+/// for each, by its rank among them, its new index and the generation it had (`to`, the low 16
+/// bits and the next 8, in the array that held the places), so that a handle names its record
+/// after the move or none.
+pub(crate) struct Relabel<'a> {
+    live: HostSet,
+    to: &'a [u64],
 }
 
-impl Relabel {
+impl Relabel<'_> {
     /// `r` in the canonical form: the handle of the record it named, or `STALE`.
     pub(crate) fn handle(&self, r: PlayRef) -> PlayRef {
         let ix = r.ix();
-        match self.to.get(ix) {
-            Some(&to) if to != NO && self.gen[ix] == r.gen => PlayRef { ix: to.to_le_bytes(), gen: 0 },
+        match self.index(ix as u16) {
+            Some(to) if (self.to[self.live.rank(ix)] >> 16) as u8 == r.gen => PlayRef { ix: to.to_le_bytes(), gen: 0 },
             _ => STALE,
         }
     }
@@ -412,7 +414,8 @@ impl Relabel {
     }
 
     fn index(&self, ix: u16) -> Option<u16> {
-        self.to.get(ix as usize).copied().filter(|&to| to != NO)
+        let ix = usize::from(ix);
+        (ix < IN_PLAY_CAP && self.live.contains(ix)).then(|| self.to[self.live.rank(ix)] as u16)
     }
 }
 
@@ -1653,6 +1656,16 @@ impl Zones {
         self.count(at, card).saturating_sub(selected)
     }
 
+    /// How many records are in play.
+    pub(in crate::kernel) fn live_records(&self) -> usize {
+        self.play.live.len()
+    }
+
+    /// The rank of record `ix` among the records in play: how many of them have a lower index.
+    pub(in crate::kernel) fn live_rank(&self, ix: usize) -> usize {
+        self.play.live.rank(ix)
+    }
+
     /// Whether record `ix` is in play.
     pub(in crate::kernel) fn is_live(&self, ix: usize) -> bool {
         ix < IN_PLAY_CAP && self.play.live.contains(ix)
@@ -1679,7 +1692,9 @@ impl Zones {
     ///
     /// `refine`: refine even when no record has a link (`by` or `kept`), which changes nothing
     /// (the test `the_fast_and_the_slow_path_of_the_canonical_records_agree`).
-    pub(in crate::kernel) fn canonical_records(&mut self, places: &[u64; IN_PLAY_CAP], refine: bool) -> Relabel {
+    /// `places`, by the rank of each live record among them (`live_rank`), at least as many as
+    /// are live, are read, and then hold what the returned `Relabel` reads.
+    pub(in crate::kernel) fn canonical_records<'a>(&mut self, places: &'a mut [u64], refine: bool) -> Relabel<'a> {
         // The work arrays hold the live records only, at a size picked from their number (the
         // most measured in play at once is 71).
         match self.play.live.len() {
@@ -1691,42 +1706,46 @@ impl Zones {
 
     /// `canonical_records` with work arrays of `N`, at least the number of live records. Record
     /// `k` of the work arrays is the `k`th live index, ascending, so that `k` orders as the index.
-    fn canonical<const N: usize>(&mut self, places: &[u64; IN_PLAY_CAP], refine: bool) -> Relabel {
+    fn canonical<'a, const N: usize>(&mut self, places: &'a mut [u64], refine: bool) -> Relabel<'a> {
         let p = &self.play;
-        let (mut live, mut old, mut color) = ([0u16; N], [Played::EMPTY; N], [0u64; N]);
+        let (mut live, mut old, mut what, mut at) = ([0u16; N], [Played::EMPTY; N], [0u64; N], [0u64; N]);
         let (mut n, mut linked) = (0, false);
         for ix in p.live.iter() {
             let c = p.cards[ix];
-            let own = fold(c.owner.index() as u64, c.card.index() as u64);
-            color[n] = fold(fold(fold(own, u64::from(c.unaffected)), u64::from(p.busy.contains(ix))), places[ix]);
-            (live[n], old[n]) = (ix as u16, c);
+            let (owner, card) = (c.owner.index() as u64, c.card.index() as u64);
+            what[n] = owner << 24 | card << 16 | u64::from(c.unaffected) << 8 | u64::from(p.busy.contains(ix));
+            (live[n], old[n], at[n]) = (ix as u16, c, places[n]);
             linked |= c.by != NO || c.kept != NO;
             n += 1;
         }
-        let (live, old, color) = (&live[..n], &old[..n], &mut color[..n]);
-        // Refinement reads only `by` and `kept`: without them every colour is refined from
-        // itself alone, the classes stay as they are, and the order is the first colours'.
+        let (live, old) = (&live[..n], &old[..n]);
+        // The order is by what a record is, then by the places that hold it, then by its colour
+        // after refinement over `by` and `kept`. Without links refinement tells no records apart
+        // that the first two do not, so the fast path leaves every colour 0 and skips it.
+        let mut color = [0u64; N];
         if linked || refine {
-            refine_colors::<N>(live, old, color);
+            for ((c, &w), &a) in color.iter_mut().zip(&what).zip(&at).take(n) {
+                *c = fold(w, a);
+            }
+            refine_colors::<N>(live, old, &mut color[..n]);
         }
         let mut order = [0u16; N];
         for (k, o) in order[..n].iter_mut().enumerate() {
             *o = k as u16;
         }
         let order = &mut order[..n];
-        order.sort_unstable_by_key(|&k| (color[k as usize], k));
-        let mut moved = Relabel { to: [NO; IN_PLAY_CAP], gen: [0; IN_PLAY_CAP] };
+        order.sort_unstable_by_key(|&k| (what[k as usize], at[k as usize], color[k as usize], k));
         let mut busy = HostSet::EMPTY;
         for (new, &k) in order.iter().enumerate() {
             let ix = live[k as usize] as usize;
-            moved.to[ix] = new as u16;
-            moved.gen[ix] = old[k as usize].gen;
+            places[k as usize] = new as u64 | u64::from(old[k as usize].gen) << 16;
             if p.busy.contains(ix) {
                 busy.insert(new);
             }
         }
+        let moved = Relabel { live: p.live, to: places };
         let mut now_live = HostSet::EMPTY;
-        self.play.cards.fill(Played::EMPTY);
+        self.play.cards[n..].fill(Played::EMPTY);
         for (new, &k) in order.iter().enumerate() {
             let c = old[k as usize];
             let to = |r: u16| moved.index(r).unwrap_or(NO);

@@ -346,6 +346,13 @@ impl HostSet {
         (0..HOST_WORDS).map(|w| self.word(w).count_ones() as usize).sum()
     }
 
+    /// How many indices of the set are below `ix`.
+    pub(in crate::kernel) fn rank(&self, ix: usize) -> usize {
+        let (w, bit) = (ix / 64, ix % 64);
+        let below: usize = (0..w).map(|i| self.word(i).count_ones() as usize).sum();
+        below + (self.word(w) & ((1u64 << bit) - 1)).count_ones() as usize
+    }
+
     /// The lowest index in the set.
     pub(in crate::kernel) fn first(&self) -> Option<usize> {
         (0..HOST_WORDS).find_map(|w| {
