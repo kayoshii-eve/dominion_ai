@@ -823,7 +823,9 @@ fn one(c: Slot) -> Counts {
 /// The public event of step `st`, which turned `before` into `after`, for the verbs whose card
 /// leaves or stays in a hidden place (`zones::Move::vis`). A step that shuffled and runs again
 /// shows nothing in that pass. Plays, gains to the discard pile and moves into the trash also
-/// change public zones, which `visible` reads; they are kept here too.
+/// change public zones, which `visible` reads; they are kept here too, because a later frame of
+/// the same step can take the card out of those zones again (a card played, then discarded in
+/// the Clean-up the step runs into), while the viewer's log keeps the act.
 fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     let in_hand = |p: Player, c: Slot| if before.zones.count(Loc::Hand(p), c) > 0 { one(c) } else { Counts::default() };
     let all = |at: Loc| {
@@ -905,6 +907,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
+        Step::Play { owner, card, from, .. } => {
+            let entered = before.zones.size(from) > after.zones.size(from);
+            (PLAY, owner, if entered { one(card) } else { Counts::default() })
+        }
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
@@ -949,6 +955,11 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     face_up = e.filter(|e| e.verb == "discard face up");
                     shown.extend(e);
                 }
+                Frame::Engine(EngineFrame::CleanupDiscard) => {
+                    let player = s.turn.player;
+                    top.proceed(s, &mut steps, chance);
+                    shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0 });
+                }
                 _ => top.proceed(s, &mut steps, chance),
             }
         } else {
@@ -987,6 +998,13 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
     }
 }
 
+/// A card put into play from where it lay.
+const PLAY: &str = "play";
+
+/// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
+/// play that do not stay.
+const CLEANUP: &str = "clean-up";
+
 /// The marker `step_seen` puts where a player's discard pile went into the deck.
 const SHUFFLE: &str = "shuffle";
 
@@ -1002,7 +1020,8 @@ const TOP: &str = "top of the discard pile";
 
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
 /// their way to the discard pile before a shuffle in the same step put that pile into the deck,
-/// and the answer that played that player's cards before such a shuffle.
+/// and the answer that played that player's cards before such a shuffle; and a card of a player
+/// played before that player's Clean-up, when a shuffle of that player follows the Clean-up.
 /// The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
@@ -1029,6 +1048,21 @@ fn forgotten(read: &Read) -> Read {
             });
         }
     }
+    // A card played, then discarded from play by its player's Clean-up and shuffled into the
+    // deck with the pile. A card in play when a shuffle comes without a Clean-up before it has
+    // not gone into the deck, and one that stays in play through Clean-up shows in `visible`.
+    let after = |v: &[Shown], from: usize, verb: &str, p: Player| {
+        v[from..].iter().position(|e| e.verb == verb && e.player == p).map(|k| from + k)
+    };
+    let gone: Vec<bool> = (0..shown.len())
+        .map(|i| {
+            let x = shown[i];
+            x.verb == PLAY
+                && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
+        })
+        .collect();
+    let mut gone = gone.into_iter();
+    shown.retain(|_| !gone.next().unwrap_or(false));
     Read { answer, shown }
 }
 
@@ -2329,6 +2363,61 @@ mod tests {
         assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
     }
 
+    /// A play followed in its step by a shuffle of the same player's pile with no Clean-up
+    /// between (Smithy drawing through an empty deck) is not forgotten: the card is in play, where
+    /// the observations differ.
+    #[test]
+    fn a_play_before_a_shuffle_without_clean_up_is_kept() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::new(&["Smithy", "Village"]);
+        let hand = [id::SMITHY, id::VILLAGE, id::ESTATE, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &hand, &[], &[], &[id::COPPER, id::COPPER, id::COPPER, id::COPPER]);
+        g.action_phase();
+        let s = g.s;
+        let d = s.decision().expect("the Action decision");
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let [(a, ra), (b, rb)] = [(&ca, id::SMITHY), (&cb, id::VILLAGE)].map(|(chance, card)| {
+            let (x, _, shown, _) = world_step(&s, chance, Choice::Card(card)).expect("P0 plays");
+            (x, Read { answer: public_answer(&d, Choice::Card(card)), shown })
+        });
+        assert_eq!(a.decision().map(|d| d.actor), Some(P0), "the step stopped inside P0's turn");
+        assert!(ra.shown.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
+        assert!(!ra.shown.iter().any(|e| e.verb == CLEANUP), "no Clean-up");
+        assert!(forgotten(&ra).shown.contains(&ev(PLAY, P0, one(g.slot(id::SMITHY)))), "the play is kept");
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
+    }
+
+    /// A Caravan played in Debt with no coin stays in play through the Clean-up and the shuffle
+    /// that end the step; in the other world P0 plays nothing. The reads agree once the shuffle
+    /// is forgotten, and `visible` reads the Caravan in play apart: an observation that hid it
+    /// would fail the pair.
+    #[test]
+    fn a_card_that_stays_in_play_through_clean_up_and_the_shuffle_is_read_apart() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Caravan", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        g.arrange(
+            P0,
+            &[id::CARAVAN, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE],
+            &[id::ESTATE],
+            &[],
+            &[id::COPPER],
+        );
+        g.action_phase();
+        g.set_debt(P0, 2);
+        let s = g.s;
+        let d = s.decision().expect("the Action decision");
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let [(a, ra), (b, rb)] = [(&ca, Choice::Card(id::CARAVAN)), (&cb, Choice::Stop)].map(|(chance, c)| {
+            let (x, _, shown, _) = world_step(&s, chance, c).expect("P0 answers");
+            (x, Read { answer: public_answer(&d, c), shown })
+        });
+        assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
+        assert!(ra.shown.iter().any(|e| e.verb == CLEANUP), "{:?}", ra.shown);
+        assert_eq!(forgotten(&ra), forgotten(&rb), "the reads agree once the shuffle is forgotten");
+        assert_ne!(visible(&a, P1), visible(&b, P1), "the Caravan in play");
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
+    }
+
     /// The forgotten answer excuses nothing left in a public zone: after the Potion pair, two
     /// gains leave the same cards in P0's discard pile with another card on top in each world.
     /// The observations must differ by that top; an observation that hid it would fail.
@@ -2345,6 +2434,39 @@ mod tests {
         }
         assert_ne!(visible(&a, P1), visible(&b, P1), "the tops differ");
         assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
+    }
+
+    /// Pair 11457 of `throne_worlds` in `obscheck 3000 5 12000 20261995 1000` (pool 33), reduced:
+    /// P0, in Debt with no coin, plays Throne Room, which plays nothing in world A and a second
+    /// Throne Room in world B. Treasure and Buy then offer only Stop, Clean-up discards what is in
+    /// play, and the draw shuffles the discard pile into the deck: the zones end alike for P1,
+    /// whose log holds world B's play. The read holds the play too (`PLAY`), so the two answers
+    /// do not read the same.
+    #[test]
+    fn a_play_that_clean_up_takes_away_in_the_same_step_is_read() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Throne Room", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        let hand = [id::THRONE_ROOM, id::THRONE_ROOM, id::ESTATE, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &hand, &[id::ESTATE], &[], &[id::COPPER]);
+        g.action_phase();
+        g.set_debt(P0, 2);
+        g.play(id::THRONE_ROOM);
+        let s = g.s;
+        let d = s.decision().expect("Throne Room's decision");
+        assert_eq!((d.actor, d.kind.asker), (P0, Asker::Card(id::THRONE_ROOM)));
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let (a, _, sa, ja) = world_step(&s, &ca, Choice::Stop).expect("world A plays nothing");
+        let throne = Choice::Card(id::THRONE_ROOM);
+        let (b, _, sb, jb) = world_step(&s, &cb, throne).expect("world B plays the second Throne Room");
+        assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
+        assert!(sb.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
+        assert_eq!(visible(&a, P1), visible(&b, P1), "the zones end alike for P1");
+        assert_ne!(log_of(P1, P0, Choice::Stop, &ja), log_of(P1, P0, throne, &jb), "P1's log holds the play");
+        let (ra, rb) = (
+            Read { answer: public_answer(&d, Choice::Stop), shown: sa },
+            Read { answer: public_answer(&d, throne), shown: sb },
+        );
+        assert_ne!(ra, rb, "the viewer reads the play apart");
     }
 
     /// Two worlds stepped alike with the choices given, as `step_both` steps them, with the
@@ -2574,7 +2696,7 @@ mod tests {
         let mut chance = g.rng;
         let mut s = g.s;
         let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("Village");
-        assert!(shown.is_empty(), "a draw shows nothing: {shown:?}");
+        assert_eq!(shown, [ev(PLAY, P0, counts(&g, &[id::VILLAGE]))], "the play shows, the draw nothing");
         let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
         let hand = counts(&g, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER]);
         assert!(shown.contains(&ev("reveal the hand", P1, hand)), "{shown:?}");

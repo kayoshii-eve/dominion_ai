@@ -282,6 +282,19 @@ expect observe_hides_the_discard_top "test result: FAILED" \
   "edit src/observe.rs 's/(        let o = &mut masked\.zones\.own\[other\.index\(\)\];\n)/\$1        o.discard_top = None;\n/'" \
   "does_not_excuse_a_public_card"
 
+# The two-world check's read of plays (obscheck.rs, shown_by and forgotten): a play the step's
+# Clean-up takes away again is read, as the log keeps it; it is forgotten only when the Clean-up
+# discarded it and a shuffle of the same player followed.
+expect read_skips_plays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::Play \{ owner, card, from, \.\. \} => \{/Step::Play { owner, card, from, .. } if false => {/'" \
+  "clean_up_takes_away_in_the_same_step_is_read"
+expect play_forgotten_without_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
+  "before_a_shuffle_without_clean_up_is_kept"
+expect play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.verb == PLAY\n/false\n/'" \
+  "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
+
 # The log a player may see (view.rs): each leak of a hidden card or choice is caught by the
 # constructed pairs, and the several-at-once discard also by the random pair checks; Sentry's
 # two discards go together.
