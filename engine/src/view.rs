@@ -158,6 +158,10 @@ pub enum Play {
     /// card played; the card that played it is the latest `Played` entry before it (the play
     /// of the Supply card is its instructions, which run straight after its own play).
     Supply,
+    /// Way of the Mouse's set-aside card, played by the Way and left set aside. The card that
+    /// used the Way is the latest `Played` entry before it, so "played, then played aside" is a
+    /// play by the Way.
+    Aside,
 }
 
 /// One entry of a player's log: what that player saw of one act or did.
@@ -595,7 +599,7 @@ mod tests {
     }
 
     /// How many ways of playing a card there are (`Play`).
-    const PLAYS: usize = 3;
+    const PLAYS: usize = 4;
 
     /// A number for each way of playing, in a match with no wildcard, as `listed` for moves.
     fn listed_play(how: Play) -> usize {
@@ -603,6 +607,7 @@ mod tests {
             Play::Entered => 0,
             Play::Again => 1,
             Play::Supply => 2,
+            Play::Aside => 3,
         }
     }
 
@@ -658,7 +663,7 @@ mod tests {
             seen[at] = true;
         }
         assert!(seen.iter().all(|&s| s), "a kind of move is missing from the list: {seen:?}");
-        let plays = [Play::Entered, Play::Again, Play::Supply];
+        let plays = [Play::Entered, Play::Again, Play::Supply, Play::Aside];
         let mut seen = [false; PLAYS];
         for how in plays {
             let at = listed_play(how);

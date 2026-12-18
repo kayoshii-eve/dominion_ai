@@ -1221,6 +1221,23 @@ impl Zones {
         self.supply.piles.push(Pile { order: PileOrder::Uniform(kind), in_supply, tokens: [0; 2] });
     }
 
+    /// Setup: Way of the Mouse's card, set aside for the game with no owner, seen by both
+    /// players. It comes from no pile: the card is one of its kind outside this game's kingdom
+    /// (Dominion-Menagerie-Rules p.14).
+    pub(in crate::kernel) fn set_aside_for_game(&mut self, card: Slot) {
+        self.kept_aside.push(Aside { card, owner: None, seen: Seen::BOTH });
+    }
+
+    /// The kept-aside records with no owner, by kind: Way of the Mouse's card. For the
+    /// self-check's end check.
+    pub(crate) fn unowned_aside(&self) -> Counts {
+        let mut c = Counts::default();
+        for a in self.kept_aside.as_slice().iter().filter(|a| a.owner.is_none()) {
+            c.add(a.card);
+        }
+        c
+    }
+
     /// Whether a pile of the Supply holds kind `k`: only those can be bought (Dominion2nd p.5).
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
         self.supply.piles.as_slice().iter().any(|p| {

@@ -2,7 +2,7 @@
 
 Way of the Mouse と、Way の一般の規則のうちこの群に効くものを、私たちの言葉で短く書く。カードの文面は写さない。手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。Way of the Mouse の wiki のページは手元にない。2025 年 2 月のエラッタのページ（E25表）が、今の準備の条件を与える。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way の選択（`ChooseWay::resume`）と `Step::PlayAside` をまだ動かさない（`todo!()`）。
+出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way of the Mouse の単位（ブランチ `m1/way-of-the-mouse`）で、Way の選択（`ChooseWay`）と脇の札の使用（`Step::PlayAside`）を動かした。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` にある。
 
 ## Way の一般の規則（この群に効くもの）
 
@@ -26,4 +26,4 @@ Way of the Mouse と、Way の一般の規則のうちこの群に効くもの�
 
 ## 決まらないこと
 
-- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way（Way of the Mouse を含む）を使えるか。ME p.3 の一般の規則を字のとおりに取ると使える（その使用も Action の札の使用で、例外がない）。モデルとエンジンは当面、使えないとする。使用がいつも終わるように置いた、規則からの外れである（`PlayInPlace.tla` の `WayLegal`）。問い Q-0019 が、使えるとした時にプレイヤーが得るものを書く。
+- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way（Way of the Mouse を含む）を使えるか。ME p.3 の一般の規則を字のとおりに取ると使える（その使用も Action の札の使用で、例外がない）。ユーザーの回答（Q-0019、答え A）により、使えない。エンジンは脇の札の使用に Way の選択を出さない（`turn.rs` の `offers_way`）。モデルも同じ（`PlayInPlace.tla` の `WayLegal`）。

@@ -17,8 +17,7 @@ use crate::ids::{id, info, CardId, Player, Slot, Types};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
-use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent, Capped};
-use crate::setup::Kingdom;
+use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
 use crate::state::{Rules, State, Whose};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
@@ -215,7 +214,8 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
     let mut unplaced = 0u16;
     for k in s.kinds.slots() {
         let c = s.id(k);
-        let placed: u16 = zones.iter().map(|&z| u16::from(obs.known(z, c))).sum();
+        let placed: u16 =
+            zones.iter().map(|&z| u16::from(obs.known(z, c))).sum::<u16>() + u16::from(obs.mouse() == Some(c));
         if placed + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
             return Err(format!(
                 "P{} observes {placed} {} placed and {} unplaced of {}",
@@ -938,6 +938,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             (PLAY_AGAIN, owner, played_in_place(before, after))
         }
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
+        Step::PlayAside { me } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
@@ -1057,6 +1058,9 @@ const PLAY_AGAIN: &str = "play again";
 /// A Supply card played and left there (`view::Play::Supply`): Band of Misfits, Overlord.
 const PLAY_SUPPLY: &str = "play from the Supply";
 
+/// Way of the Mouse's set-aside card played and left set aside (`view::Play::Aside`).
+const PLAY_ASIDE: &str = "play aside";
+
 /// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
 /// play that do not stay.
 const CLEANUP: &str = "clean-up";
@@ -1082,7 +1086,7 @@ const TOP: &str = "top of the discard pile";
 /// their way to the discard pile before a shuffle in the same step put that pile into the deck,
 /// and the answer that played that player's cards before such a shuffle; a card of a player
 /// put into play or played again before that player's Clean-up, when a shuffle of that player
-/// follows the Clean-up; and a Supply card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
+/// follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
@@ -1123,12 +1127,16 @@ fn forgotten(read: &Read) -> Read {
         .collect();
     let mut gone = gone.into_iter();
     shown.retain(|_| !gone.next().unwrap_or(false));
-    // A Supply card played and left there, when a turn starts after it in the step. It moved no
-    // card; after it resolved, the observation keeps it only in the turn's play counts, which
-    // the next turn's start makes anew (Clean-up clears nothing of them, so a step stopped
-    // between Clean-up and that start still shows them).
-    let gone: Vec<bool> =
-        (0..shown.len()).map(|i| shown[i].verb == PLAY_SUPPLY && shown[i..].iter().any(|e| e.verb == TURN)).collect();
+    // A Supply card played and left there, or Way of the Mouse's card played and left set
+    // aside, when a turn starts after it in the step. It moved no card; after it resolved, the
+    // observation keeps it only in the turn's play counts, which the next turn's start makes
+    // anew (Clean-up clears nothing of them, so a step stopped between Clean-up and that start
+    // still shows them). The set-aside card is public all game and never a Duration, so its
+    // play leaves nothing in play; a Duration that used the Way shows by staying or not, which
+    // is the card's own `PLAY` entry and `visible`, not this one.
+    let gone: Vec<bool> = (0..shown.len())
+        .map(|i| matches!(shown[i].verb, PLAY_SUPPLY | PLAY_ASIDE) && shown[i..].iter().any(|e| e.verb == TURN))
+        .collect();
     let mut gone = gone.into_iter();
     shown.retain(|_| !gone.next().unwrap_or(false));
     Read { answer, shown }
@@ -1652,6 +1660,10 @@ pub fn throne_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
 }
 
 fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    // The pool's landscapes (Way of the Mouse) are drawn after the piles (`with_ways`); a pool
+    // without one draws the kingdoms it drew before.
+    let (cards, ways) = split_pool(pool);
+    let pool = &cards[..];
     let action = |n: &&str| CardId::by_name(n).is_some_and(|c| info(c).types.has(Types::ACTION));
     let targets: Vec<&str> = pool.iter().copied().filter(action).collect();
     if !targets.contains(&"Throne Room") {
@@ -1671,7 +1683,7 @@ fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorl
         if target != "Throne Room" {
             names.push(target);
         }
-        let kingdom = Kingdom::from_names(&names, &[]).expect("the cards the run loop runs");
+        let kingdom = with_ways(&mut agent, &names, pool, &ways);
         let rules = Rules { auto_single: i % 3 == 0 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
         let mut chance = Capped::new(agent.next_u64(), cap(400));
@@ -2558,6 +2570,40 @@ mod tests {
         }
     }
 
+    /// Way of the Mouse with Village set aside; P0 holds a Moat and four Estates, with no card
+    /// to draw and Debt that refuses every buy, and plays the Moat by the Way (world `a`: the
+    /// set-aside Village is played) or by its own instructions (world `b`). Neither draws, and
+    /// the step runs into P1's turn, where the extra Actions and the play counts are gone. The
+    /// reads differ by the play aside alone; the observations agree, so the read forgets it
+    /// after the turn's start, as it forgets a Supply play (`forgotten`).
+    #[test]
+    fn a_play_aside_followed_by_the_next_turn_s_start_is_forgotten() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::mouse(&["Moat"], "Village", Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::MOAT, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE], &[], &[], &[]);
+        g.action_phase();
+        g.set_debt(P0, 2);
+        g.play(id::MOAT);
+        let s = g.s;
+        let d = s.decision().expect("the Way choice");
+        assert_eq!((d.actor, d.kind.asker, d.kind.step), (P0, Asker::Turn(Phase::Action), 2));
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let [(a, ra, ja), (b, rb, _)] =
+            [(&ca, Choice::Card(id::WAY_OF_THE_MOUSE)), (&cb, Choice::Stop)].map(|(chance, c)| {
+                let (w, _, shown, j) = world_step(&s, chance, c).expect("the Moat's play ends");
+                (w, Read { answer: public_answer(&d, c), shown }, j)
+            });
+        let village = a.slot_of(id::VILLAGE).expect("set aside");
+        assert_eq!(ra.shown[0], ev(PLAY_ASIDE, P0, one(village)));
+        assert!(rb.shown.iter().all(|e| e.verb != PLAY_ASIDE), "{:?}", rb.shown);
+        let aside = Entry::Played { player: P0, card: id::VILLAGE, how: crate::view::Play::Aside };
+        assert_eq!(ja.seen_by(P1)[0], aside);
+        assert_eq!(a.decision().map(|d| d.actor), Some(P1), "the step ran into P1's turn");
+        assert_eq!(a.observe(P1), b.observe(P1));
+        assert_ne!(ra, rb);
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+    }
+
     /// Supply plays read at the Buy decision of the same turn (Village against Harbinger, each
     /// drawing one card): the reads keep them, and the observations differ in the turn, in its
     /// Actions and in its play counts, which hold the card played.
@@ -2743,7 +2789,7 @@ mod tests {
             }
             let read: Vec<(&str, CardId)> = shown
                 .iter()
-                .filter(|e| matches!(e.verb, PLAY | PLAY_AGAIN | PLAY_SUPPLY))
+                .filter(|e| matches!(e.verb, PLAY | PLAY_AGAIN | PLAY_SUPPLY | PLAY_ASIDE))
                 .map(|e| (e.verb, s.kinds.id_of(e.cards.iter().next().expect("a card").0)))
                 .collect();
             assert_eq!(read, want, "{c:?}");
@@ -2753,6 +2799,7 @@ mod tests {
                     Entry::Played { card, how: Play::Entered, .. } => Some((PLAY, card)),
                     Entry::Played { card, how: Play::Again, .. } => Some((PLAY_AGAIN, card)),
                     Entry::Played { card, how: Play::Supply, .. } => Some((PLAY_SUPPLY, card)),
+                    Entry::Played { card, how: Play::Aside, .. } => Some((PLAY_ASIDE, card)),
                     _ => None,
                 })
                 .collect();
@@ -2863,7 +2910,7 @@ mod tests {
         use crate::selfcheck::kit::{P0, P1};
         use crate::selfcheck::Capped;
         use crate::state::{HostSet, Rules};
-        let k = Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
+        let k = crate::setup::Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
         let mut a = k.start(Rules { auto_single: false }, &mut Capped::test(3)).expect("setup");
         let (kinds, copper) = (a.kinds, a.slot_of(id::COPPER).expect("Copper"));
         let o = &mut a.zones.own[P0.index()];

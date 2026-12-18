@@ -400,7 +400,7 @@ impl Holds for EngineFrame {
             | EngineFrame::Treasures(Treasures { player: _ })
             | EngineFrame::Buys(Buys { player: _ })
             | EngineFrame::Night(NightPhase { player: _ }) => {}
-            EngineFrame::ChooseWay(ChooseWay { me, lasts: _ })
+            EngineFrame::ChooseWay(ChooseWay { me, follow: _, lasts: _ })
             | EngineFrame::Playing { me, follow: _, lasts: _ }
             | EngineFrame::Resolved { me, plays_left: _, repeats_last: _ }
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),

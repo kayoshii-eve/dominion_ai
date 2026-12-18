@@ -23,8 +23,9 @@ fn main() -> ExitCode {
     let (games, replays, seed) = (arg(0, 1000), arg(1, 100), arg(2, 1));
     let turn_cap = u16::try_from(arg(3, 1000)).expect("a turn cap below 65536");
     let n = arg(4, KINGDOM_CARDS.len() as u64);
-    let pool = selfcheck::pool(n as usize)
-        .unwrap_or_else(|| panic!("a pool of 26 or 29 to {} cards, not {n}", KINGDOM_CARDS.len()));
+    let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
+        panic!("a pool of 26, of 29 to {} cards, or 34 (with Way of the Mouse), not {n}", KINGDOM_CARDS.len())
+    });
     let mut failed = false;
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();

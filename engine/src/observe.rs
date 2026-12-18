@@ -505,6 +505,14 @@ impl Observation {
 
     /// The other player's cards of `card` whose place among their hand, discard pile and deck
     /// the viewer cannot tell.
+    /// Way of the Mouse's card, set aside for the game with no owner: public to both players all
+    /// game (Dominion-Menagerie-Rules p.14). `None` in a game without the Way. No zone holds it,
+    /// and the encoding (version 1) has no column for it.
+    pub fn mouse(&self) -> Option<CardId> {
+        let m = self.masked.landscapes.mouse?;
+        (self.masked.zones.unowned_aside().get(m) > 0).then(|| self.masked.id(m))
+    }
+
     pub fn unknown(&self, card: CardId) -> u8 {
         self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
     }

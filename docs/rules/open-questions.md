@@ -341,7 +341,8 @@
   - A. 使えない（モデルとエンジンの今の仮定。規則からの外れ）。
   - B. Way of the Mouse を含め、使える（p.3 を字のとおりに取った答え）。
   - C. Way of the Mouse 以外の Way なら使える。
-- 回答（2026-12-17、ユーザー）: 使えない。Way of the Mouse の札の使用に、もう一度 Way を使うことはできない（答え A）。
+- 回答（2026-12-17、ユーザー）: 答え A。脇の札の使用には、どの Way も選べない。
+  - エンジンへの反映（Way of the Mouse の単位）: Way の選択（`ChooseWay`）は、Way のある対局で Action の札を使うたびに、`Played` の窓の後に出る。脇の札の使用（`This::Aside`）には出さない（`engine/src/turn.rs` の `offers_way`）。そのため1回の Way の選択から生まれる使用は、手札などの札の使用と脇の札の使用の2回で終わる。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` の `each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not`。
 
 ## Q-0020 Supply の Throne Room が手札の Duration を2回使う時、Band of Misfits は残るか
 

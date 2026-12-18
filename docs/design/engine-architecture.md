@@ -1502,7 +1502,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - Werewolf: `phase()` が Night なら `hex_others(me)`。Hex を1枚だけめくり、この使用で守られていない各相手がそれに従う（Dominion-Nocturne-Rules の PDF 3 ページ目）。Night でなければ3枚引く。どちらでも Attack なので Moat の窓が開く。
 - Hex から来る State と Turn の印: `take_state` が `Tokens::states` に印を立て、同じカードの裏の面を外す。Buy フェイズの始め（`When::BuyPhaseStart`、Action フェイズの終わりで最初の財宝の前）に、State のカード `Envious / Deluded` のトリガー（`Live::Held`）が `return_state` で返し、`Flag::NoActionBuys` か `Flag::EnviousTreasure` を立てる。購入の候補と、Silver と Gold が読む `turn_has` に効く（Dominion-Nocturne-Rules の PDF 10 ページ目）。Miserable と Twice Miserable は `SCORE` で終わりに引かれる。
 - Pooka と Cursed Gold: Pooka の `COMPANIONS` が Heirloom の Cursed Gold を名指しし、準備が初期の Copper を1枚置き換える。Cursed Gold は `Autoplay::Unsafe` で、まとめて出すモードでは出ない。
-- Way of the Mouse: 準備で Mouse の札を長く脇に置く記録にする。`ChooseWay` で Mouse を選ぶと、Way の `WAY` フックが `play_aside` を書き、その札の `PLAY` を `This::Aside` でたどる（Dominion-Menagerie-Rules の PDF 14 ページ目）。
+- Way of the Mouse（Way of the Mouse の単位で動かした）: `Kingdom::from_names(piles, ["Way of the Mouse"])` の後に `with_mouse(名前)` で脇の札を名指す。準備は、王国にある札、2 か 3 コインでない札、Duration、Command、Action でない札、エンジンが動かさない札、Way のない名指しを `SetupError::Mouse` で拒み、名指しのない Way は `start` で拒む。脇の札は種類の最後の `Slot` になり、山を持たず、持ち主のない長く脇に置く記録（`Zones::set_aside_for_game`）として両者に見え、`Landscapes::mouse` がその種類を持つ。Action の札の使用ごとに、`Played` の窓の後で `ChooseWay` を尋ねる（答えは Stop が札の指示、`Choice::Card(Way の札番号)` が Way。行動空間の番号は増えない。2つの答えがいつもあるので、規則が自分で答えることはない）。Way を選ぶと、`WAY` フックが `Step::PlayAside` を書き、脇の札を `This::Aside` で1回使う。その使用には Way を尋ねない（Q-0019）。札の指示は動かないので、Way だけで使った Duration は保留効果を登録せず、Clean-up で捨てる（Dominion-Menagerie-Rules の PDF 3 ページ目、14 ページ目）。ログは `view::Play::Aside`、観測の確かめの動詞は「play aside」。
 - Trait（Cheap、Reckless）: 各カードの `TraitRule`。Cheap は `cost_of` で 1 下げ、Reckless は `Playing { follow: 2 }` と、場から捨てる時の山への返却。
 - Band of Misfits と Overlord: F1 のとおり。どちらも `Plan::play_supply` で Supply の札を置いたまま使い、Throne Room や Royal Carriage で使い直すたびに選び直す（Q-0007）。Debt は `Cost::debt` と `Tokens::debt`、返済は手番のプレイヤーのどの決定でも出る `Choice::PAY_DEBT`（Q-0021 の答え B。下の「Overlord と Debt の単位」）。
 - Tomb: ランドスケープの `TRIGGERS`（`When::Trash`、`Live::Table`）。`add_vp` は Possession のターンでも、受け取る人に行く（所有者に行くトークンは Debt だけ。2023 年のエラッタ）。
@@ -1897,3 +1897,14 @@ B の確認を受けて更新した。核の型を変えるものは最後にま
 最後の行の「ほか」は、`State` から上の4つを引いた残りで、`KindTable`、`Landscapes`、`FateDecks`、`Tokens`、`Supply`、廃棄置き場などを含む。
 
 複製の時間は、実行のループの単位で暫定の値を測った（「実行のループとターンで確かめたこと」の速さ）。
+
+## Way of the Mouse の単位
+
+ブランチ `m1/way-of-the-mouse` で、試金石の8つ目の Way of the Mouse を動かした。決まりは上の「M1 が動かす仕組みの通し」の Way of the Mouse の項。ここには、ログ、観測、容量、確かめを書く。
+
+- ログと読み: 脇の札の使用は `view::Play::Aside` で、`Step::PlayAside` が書く。Way に使った札の `Play::Entered`（または `Again`、`Supply`）の直後に来るので、「使った、続いて脇で使った」が Way の使用と読める。観測の確かめ（`obscheck.rs`）の動詞は `PLAY_ASIDE`（「play aside」）。
+- `forgotten` の決まり: 脇の札は対局の間ずっと公開で、Duration でなく、動かない。そのため使用の後に観測に残るのは、そのターンの使用の数（`Turn::played`）だけである。`PLAY_SUPPLY` と同じく、同じステップの中で後にターンの始めの印が来る時だけ落とす。Way で使った Duration が残るかどうかは、その札自身の `PLAY` と `visible` が読み分ける。テスト `a_play_aside_followed_by_the_next_turn_s_start_is_forgotten`（読みは違い、観測は同じ、`Apart::Forgotten`）。
+- 観測: `Landscapes`（Way と脇の札の種類）は公開で、観測の状態がそのまま持つ。脇の札は持ち主のない長く脇に置く記録で、読み手は `Observation::mouse()`。符号化（版 1）には、Way があるか、脇の札が何かを書く列がない。学習者は行から、Way の選択（`Asker::Turn(_)` の 2 番）が出ることと、脇の札の使用の数（使用の数の列）からしか知れない。版 2 の単位で列を足す。
+- 容量: Way の選択は `Playing` の場所に立つので、フレームを増やさない。Way を使った使用は自分の指示で使用を入れ子にせず、脇の札の使用1段（その `Resolved`）だけを入れ子にする。脇の札が札を使わない時、`stack_bound` は1足す。Vassal の時は、王国の Action の札の1枚ごとに2段（Band of Misfits と Overlord は3段）で、`pinned_bound` は Action の札1枚ごとに少なくとも1。11 山（Band of Misfits、Overlord、Throne Room、Royal Carriage、Bandit、Sentry、Harbinger、Library、Artisan、Mine、Remodel）で、Way なし 67 フレーム、41 記録。Village を脇に置くと 68、41。Vassal を脇に置くと 247 フレーム（`STACK_CAP` 256）、111 記録（`IN_PLAY_CAP` 256）。保留効果の上限は脇の札の種類も数える（Merchant なら1人1つ）。テスト `the_worst_kingdom_with_the_way_fits`。`State` の大きさは変わらない。
+- 確かめ: 自己検査の新しいプール 34（`WAY_POOL`、33 枚と Way of the Mouse）。王国の約半分に Way が入り、脇の札は、プールの札のうち準備が受け入れるものから一様に選ぶ（`random_kingdom_of`、種は対局の種）。プール 26 と 29 から 33 は、前と同じ王国を引く。自己検査は Way の選択を1回の脇の札の使用として数え、エンジンの数と比べる。Royal Carriage の呼び出しの記録（`Resolving`）は、Way を選んだ後、手札からの次の使用まで「分からない」とする（`calls_unseen` に数える）。シナリオの生成（`the_way_kit_s_random_turns_agree_with_the_engine`）は、脇の札が Ratcatcher、Moat、Merchant、Vassal、Village のターンを作り、Supply の札への Way、Royal Carriage の使い直しへの Way、操られたターンの Way、脇の Vassal の使用、Throne Room で2通りに使った Caravan、Way だけで使った Caravan に届き、Caravan が残る数を独立に数えて比べる。
+- Python: `Game(...)` は王国の札の名前だけを受け取り、ランドスケープと脇の札を渡す引数がない。Way のある対局は Python から作れない。

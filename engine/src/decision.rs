@@ -277,8 +277,6 @@ pub(crate) enum Place {
     /// Events and other landscapes that can be bought.
     #[expect(dead_code, reason = "offered when an Event can be bought: a later probe unit (Inheritance)")]
     Buyable,
-    /// Ways in the game (Way of the Mouse).
-    Ways,
 }
 
 impl Among {
@@ -309,7 +307,7 @@ impl Answer for Slot {
             Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
             Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, f),
             // Landscapes are not kinds: they take no `Slot`, so a `Slot` answer lists none.
-            Place::Buyable | Place::Ways => {}
+            Place::Buyable => {}
         }
     }
 

@@ -108,6 +108,8 @@ fn setup_message(e: &SetupError) -> String {
             format!("the kingdom needs {need} of {what} and the engine holds at most {max}")
         }
         SetupError::RuleUnknown => "the rule that chooses kingdoms is not known".to_string(),
+        SetupError::Mouse { card: Some(c), why } => format!("{} cannot be Way of the Mouse's card: {why}", c.name()),
+        SetupError::Mouse { card: None, why } => format!("Way of the Mouse: {why}"),
     }
 }
 

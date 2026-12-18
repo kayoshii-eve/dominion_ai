@@ -290,8 +290,8 @@ pub(crate) enum This {
     /// A Supply pile's top card that Band of Misfits plays and leaves in the pile: moving "this"
     /// fails, and it is not in play (Dominion-Rules-DarkAges p.5).
     Supply(Slot),
-    /// A set-aside card played by Way of the Mouse and left set aside (Dominion-Menagerie-Rules p.14).
-    #[expect(dead_code, reason = "built when Way of the Mouse plays its set-aside card: a later probe unit")]
+    /// A set-aside card played by Way of the Mouse and left set aside: moving "this" fails, and
+    /// it is not in play (Dominion-Menagerie-Rules p.14).
     Aside,
 }
 
@@ -378,6 +378,12 @@ impl<'a, C> Hook<'a, C> {
 
     pub(crate) fn hand_size(&self, p: Player) -> u16 {
         self.s.size(Loc::Hand(p))
+    }
+
+    /// Runs Way `way`'s `WAY` hook in place of `me`'s instructions (`turn::ChooseWay`).
+    pub(in crate::kernel) fn way(self, way: CardId, me: Me) {
+        let ran = crate::cards::Impl::of(way).is_some_and(|w| w.way(self.s, self.steps, me));
+        assert!(ran, "{} is offered as a Way and has a `WAY` hook", way.name());
     }
 
     /// Ends reading and starts writing steps.
@@ -1033,7 +1039,6 @@ macro_rules! registry {
             }
 
             /// Runs the kind's `WAY` hook in place of the played card's instructions.
-            #[expect(dead_code, reason = "called when a Way replaces a played card's instructions: a later probe unit (Way of the Mouse)")]
             pub(crate) fn way(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, me: $crate::card::Me) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::WAY {

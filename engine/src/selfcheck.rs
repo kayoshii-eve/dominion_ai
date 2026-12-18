@@ -95,14 +95,32 @@ pub const KINGDOM_CARDS: [&str; 33] = [
     "Overlord",
 ];
 
-/// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
-/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession. Each
-/// draws, seed for seed, the kingdoms the self-check drew when its last card was the newest one
-/// the engine ran, so the games of a kingdom without the newer cards compare byte for byte.
+/// `KINGDOM_CARDS` and Way of the Mouse (Dominion-Menagerie-Rules p.14), the first landscape
+/// the run loop runs: pool 34. A landscape in a pool is not one of the ten piles: about half
+/// the kingdoms drawn from it have it (`random_kingdom_of`).
+pub const WAY_POOL: [&str; 34] = with_way();
+
+const fn with_way() -> [&'static str; 34] {
+    let mut out = [""; 34];
+    let mut i = 0;
+    while i < KINGDOM_CARDS.len() {
+        out[i] = KINGDOM_CARDS[i];
+        i += 1;
+    }
+    out[KINGDOM_CARDS.len()] = "Way of the Mouse";
+    out
+}
+
+/// The pool of `n` kingdom cards, by its size: the base set alone (26), the first `n` of
+/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, or
+/// all of them and Way of the Mouse (34, `WAY_POOL`). Each draws, seed for seed, the kingdoms
+/// the self-check drew when its last card was the newest one the engine ran, so the games of
+/// a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
         26 => Some(&BASE_SET),
-        29.. => KINGDOM_CARDS.get(..n),
+        29..=33 => KINGDOM_CARDS.get(..n),
+        34 => Some(&WAY_POOL),
         _ => None,
     }
 }
@@ -176,6 +194,53 @@ pub struct Report {
     pub reserve: Reserve,
     pub misfits: Misfits,
     pub overlords: Overlords,
+    pub ways: Ways,
+}
+
+/// Way of the Mouse's choices, counted from the decisions (the Way choice is never answered by
+/// the run loop: it always has two answers). Printed only when a game had the Way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ways {
+    /// Games whose kingdom had the Way.
+    pub games: u64,
+    /// Way choices asked, and those answered with the Way: each a play of the set-aside card.
+    pub offered: u64,
+    pub chosen: u64,
+    /// Of the Way's choices: on a Duration card, on a Supply card played where it lies, in a
+    /// possessed turn.
+    pub durations: u64,
+    pub in_place: u64,
+    pub possessed: u64,
+}
+
+impl Ways {
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return };
+        debug_assert!(matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2);
+        self.offered += 1;
+        if c == Choice::Stop {
+            return;
+        }
+        self.chosen += 1;
+        let played = match w.me.this {
+            This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
+            This::Supply(k) => k,
+            This::Aside => w.me.card(),
+        };
+        self.durations += u64::from(info(s.id(played)).types.has(Types::DURATION));
+        self.in_place += u64::from(matches!(w.me.this, This::Supply(_)));
+        self.possessed += u64::from(s.turn.kind == TurnKind::Possessed);
+    }
+
+    fn absorb(&mut self, later: &Ways) {
+        let Ways { games, offered, chosen, durations, in_place, possessed } = *later;
+        self.games += games;
+        self.offered += offered;
+        self.chosen += chosen;
+        self.durations += durations;
+        self.in_place += in_place;
+        self.possessed += possessed;
+    }
 }
 
 /// Whether `c` is a Reserve card the engine calls: a trigger of it is live on the Tavern mat.
@@ -349,6 +414,15 @@ impl Resolving {
                     None
                 }
                 1 => self.window(before?, d, c),
+                // The Way: the play's own instructions do not run, so a Throne Room or a Band of
+                // Misfits does not ask, and a Ratcatcher or a Royal Carriage stays in play, where
+                // its `ActionResolved` window opens; and the set-aside card's play, which has no
+                // record, may ask in their place (Vassal). The record does not follow that: it
+                // says it cannot tell until the next play from the hand (`Call::Unknown`).
+                2 if c != Choice::Stop => {
+                    self.lost = true;
+                    None
+                }
                 _ => None,
             };
         };
@@ -787,6 +861,7 @@ impl Report {
             reserve,
             misfits,
             overlords,
+            ways,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -819,6 +894,7 @@ impl Report {
         self.reserve.absorb_report(&reserve);
         self.misfits.absorb_report(&misfits);
         self.overlords.absorb_report(&overlords);
+        self.ways.absorb(&ways);
     }
 
     pub fn failures(&self) -> u64 {
@@ -897,6 +973,14 @@ impl fmt::Display for Report {
                 x.possessed_choices
             )?;
         }
+        let w = &self.ways;
+        if w.games > 0 {
+            writeln!(
+                f,
+                "way games={} offered={} chosen={} durations={} in_place={} possessed={}",
+                w.games, w.offered, w.chosen, w.durations, w.in_place, w.possessed
+            )?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -941,10 +1025,11 @@ pub fn random_kingdom(rng: &mut Rng) -> Kingdom {
 /// the same as `random_kingdom_of`. The observation checks force Possession into some of their
 /// kingdoms this way: random agents seldom buy it.
 pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom {
-    if !pool.contains(&card) {
+    let (cards, ways) = split_pool(pool);
+    if !cards.contains(&card) {
         return random_kingdom_of(rng, pool);
     }
-    let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != card).collect();
+    let mut names: Vec<&str> = cards.iter().copied().filter(|&n| n != card).collect();
     let n = (KINGDOM_SIZE - 1).min(names.len());
     for i in 0..n {
         let j = i + rng.below((names.len() - i) as u32) as usize;
@@ -952,19 +1037,47 @@ pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom 
     }
     names.truncate(n);
     names.push(card);
-    Kingdom::from_names(&names, &[]).expect("the cards the run loop runs")
+    with_ways(rng, &names, &cards, &ways)
 }
 
 /// Ten of `pool`, each set of ten equally likely; the whole pool when it holds fewer. Over
 /// `BASE_SET` it draws the kingdoms it drew before the probe cards ran, seed for seed.
+///
+/// A pool with Way of the Mouse (`WAY_POOL`) then draws, with the same `rng`, whether the
+/// kingdom has it (one chance in two), and its card: uniformly among the pool's cards it
+/// accepts out of the kingdom (`Kingdom::mouse_refusal`). A pool without a landscape draws
+/// nothing more, so its kingdoms are the ones it drew before the Way ran.
 pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
-    let mut names = pool.to_vec();
+    let (mut names, ways) = split_pool(pool);
+    let all = names.clone();
     let n = KINGDOM_SIZE.min(names.len());
     for i in 0..n {
         let j = i + rng.below((names.len() - i) as u32) as usize;
         names.swap(i, j);
     }
-    Kingdom::from_names(&names[..n], &[]).expect("the cards the run loop runs")
+    with_ways(rng, &names[..n], &all, &ways)
+}
+
+/// A pool's kingdom cards and its landscapes, each in the pool's order.
+pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
+    let landscape = |n: &str| CardId::by_name(n).is_some_and(|c| info(c).class == crate::ids::Class::Landscape);
+    pool.iter().copied().partition(|&n| !landscape(n))
+}
+
+/// The kingdom of `piles`, and when `ways` holds Way of the Mouse, the Way with one chance in
+/// two and its card drawn from `cards`.
+pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
+    let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
+    if ways.is_empty() || rng.below(2) == 0 {
+        return k;
+    }
+    let eligible: Vec<&str> =
+        cards.iter().copied().filter(|&n| CardId::by_name(n).is_some_and(|c| k.mouse_refusal(c).is_none())).collect();
+    if eligible.is_empty() {
+        return k;
+    }
+    let mouse = eligible[rng.below(eligible.len() as u32) as usize];
+    Kingdom::from_names(piles, ways).and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts")
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -1065,6 +1178,12 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         (Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night), 0, Choice::Card(id)) => {
             *out.entry(id).or_default() += 1;
         }
+        // The Way choice: Way of the Mouse plays its set-aside card once (Dominion-Menagerie-Rules
+        // p.14), one play of that card's kind; the card that used the Way was counted already.
+        (Asker::Turn(_), 2, Choice::Card(_)) => {
+            let mouse = s.landscapes.mouse.expect("only a game with Way of the Mouse asks the Way choice");
+            *out.entry(s.id(mouse)).or_default() += 1;
+        }
         (Asker::Card(by), 0, Choice::Card(id)) if by == id::THRONE_ROOM => {
             *out.entry(id).or_default() += 2;
         }
@@ -1114,6 +1233,9 @@ fn owed(s: &State) -> Counts {
                 This::Aside => (me.card(), plays_left),
             },
             Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, .. })) => (card, times),
+            Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { .. })) => {
+                (s.landscapes.mouse.expect("a play aside in a game with Way of the Mouse"), 1)
+            }
             _ => continue,
         };
         for _ in 0..n {
@@ -1170,6 +1292,7 @@ struct Game {
     resolving: Resolving,
     misfits: Misfits,
     overlords: Overlords,
+    ways: Ways,
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
@@ -1264,8 +1387,8 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
     broken.map(|e| (Failure::Invariant, e))
 }
 
-/// The checks at the end of a game: every card of the census is one player's, in the Supply or
-/// in the trash, counted once; the engine's points against a recount from the cards; the
+/// The checks at the end of a game: every card of the census is one player's, in the Supply,
+/// in the trash, or Way of the Mouse's card set aside for the game with no owner, counted once; the engine's points against a recount from the cards; the
 /// pinned in-play records measured against their bound; and no set pick of the game closed
 /// below its effective minimum (counted when the set closed, `Steps::closed_set`). The recount
 /// reads the players' cards from `Zones::owned`, as scoring does, so a zone that `owned` counts
@@ -1273,9 +1396,11 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
 fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let owned: u16 = [Player::P0, Player::P1].map(|p| s.zones.owned(p).total()).iter().sum();
     let (supply, trash, census) = (s.size(Loc::Supply), s.size(Loc::Trash), s.zones.census().total());
-    if owned + supply + trash != census {
+    let mouse = s.landscapes.mouse.map_or(0, |m| u16::from(s.zones.unowned_aside().get(m)));
+    if owned + supply + trash + mouse != census || mouse != u16::from(s.landscapes.mouse.is_some()) {
         let e = format!(
-            "the players own {owned} cards, the Supply holds {supply} and the trash {trash}, the census {census}"
+            "the players own {owned} cards, the Supply holds {supply}, the trash {trash} and the Mouse's place \
+             {mouse}, the census {census}"
         );
         return Some((Failure::Invariant, e));
     }
@@ -1315,6 +1440,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         resolving: Resolving::default(),
         misfits: Misfits::default(),
         overlords: Overlords::default(),
+        ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         end: None,
         measure: Measure::default(),
         bounds,
@@ -1346,6 +1472,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.misfits.see(&s, d, c);
         }
         game.overlords.see(&s, d, c, call);
+        game.ways.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         // A choice with one legal answer is made by the run loop inside the step: Band of
@@ -1429,6 +1556,7 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         r.reserve.absorb(&game.reserve, reserve_played);
         r.misfits.absorb(&game.misfits, game.plays.get(&id::BAND_OF_MISFITS).is_some_and(|&n| n > 0));
         r.overlords.absorb(&game.overlords, game.plays.get(&id::OVERLORD).is_some_and(|&n| n > 0));
+        r.ways.absorb(&game.ways);
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
         }
@@ -2419,6 +2547,171 @@ mod tests {
         assert!(called >= games / 4 && shapes.len() >= games / 8, "{called} turns with calls, {} shapes", shapes.len());
         assert!(unseen * 20 <= calls, "{unseen} of {calls} calls unseen");
     }
+
+    /// The Way kit: P0's first turn, and P1's possessed turn when P0 played Possession, with
+    /// Way of the Mouse and `mouse` set aside. The piles are Throne Room, Band of Misfits,
+    /// Overlord, Caravan, Royal Carriage, Possession, Smithy, Festival, Vassal and Village,
+    /// less the Mouse's card. Every step's plays are compared with the engine's as the
+    /// self-check compares them; the Duration rule is checked apart: a Caravan of P0 stays in
+    /// play into P1's turn if and only if one of its plays followed its own instructions
+    /// (Dominion-Menagerie-Rules p.3) and kept what they set up for the next turn (not a Supply
+    /// Throne Room's second play, Q-0020). Returns the shapes the turn reached.
+    fn way_turn(
+        mouse: &str,
+        hands: [&[CardId]; 2],
+        top: &[CardId],
+        mat: &[CardId],
+        mut next: impl FnMut(&State, Decision) -> Choice,
+    ) -> std::collections::BTreeSet<&'static str> {
+        let all = [
+            "Throne Room",
+            "Band of Misfits",
+            "Overlord",
+            "Caravan",
+            "Royal Carriage",
+            "Possession",
+            "Smithy",
+            "Festival",
+            "Vassal",
+            "Village",
+        ];
+        let piles: Vec<&str> = all.iter().copied().filter(|&n| n != mouse).collect();
+        let mut g = kit::Game::mouse(&piles, mouse, Rules { auto_single: false }, 17);
+        for &c in mat {
+            g.to_mat(Player::P0, c);
+        }
+        g.arrange(Player::P0, hands[0], top, &[id::SILVER; 8], &[]);
+        g.arrange(Player::P1, hands[1], &[id::COPPER; 5], &[id::SILVER; 8], &[]);
+        g.action_phase();
+        let mut record = Resolving::default();
+        let mut shapes = std::collections::BTreeSet::new();
+        // P0's Caravan records: (a play followed its instructions, a play used the Way).
+        let mut caravans: Vec<(crate::zones::PlayRef, (bool, bool))> = Vec::new();
+        let mut after_call = false;
+        let caravan = g.slot(id::CARAVAN);
+        for n in 0.. {
+            let Some(d) = g.s.decision() else { break };
+            let possessed_next = g.s.turn.number == 2 && g.s.turn.kind == TurnKind::Possessed;
+            if g.s.turn.number > 1 && !possessed_next {
+                break;
+            }
+            assert!(n < 400, "a kit turn of 400 decisions");
+            let c = next(&g.s, d);
+            let mut plays = BTreeMap::new();
+            plays_of(&g.s, d, c, &mut plays);
+            record.at_turn(g.s.turn.number);
+            let call = record.see(Some(&g.s), d, c);
+            if let Some(Call::Replays(o)) = call {
+                *plays.entry(o.card).or_default() += 1;
+            }
+            if let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = g.s.stack.as_slice().last() {
+                let way = c != Choice::Stop;
+                if let This::InPlay(r) = w.me.this {
+                    let on = g.s.zones.find(r).map(|rec| rec.card());
+                    if on == Some(caravan) && w.me.owner() == Player::P0 && g.s.turn.number == 1 {
+                        let at = caravans.iter().position(|e| e.0 == r).unwrap_or_else(|| {
+                            caravans.push((r, (false, false)));
+                            caravans.len() - 1
+                        });
+                        let e = &mut caravans[at].1;
+                        // A play the rules make lose its later part (a Supply Throne Room's
+                        // second play, Q-0020) does not keep the Caravan either.
+                        if way {
+                            e.1 = true
+                        } else {
+                            e.0 |= w.lasts
+                        }
+                    }
+                }
+                if way {
+                    shapes.insert("way");
+                    if matches!(w.me.this, This::Supply(_)) {
+                        shapes.insert("way on a Supply card");
+                    }
+                    if after_call {
+                        shapes.insert("way on a Royal Carriage replay");
+                    }
+                    if g.s.turn.kind == TurnKind::Possessed {
+                        assert_eq!(d.actor, Player::P0, "the possessor answers");
+                        shapes.insert("way in a possessed turn");
+                    }
+                }
+            }
+            if d.kind.asker == Asker::Card(id::VASSAL) && g.s.landscapes.mouse == Some(g.slot(id::VASSAL)) {
+                shapes.insert("set-aside Vassal asks");
+            }
+            after_call = c == Choice::Card(id::ROYAL_CARRIAGE) && d.kind.step == 1;
+            let before = g.s;
+            g.step(c);
+            if call != Some(Call::Unknown) {
+                if let Some((_, e)) = plays_match(&g.s, &before, &plays) {
+                    panic!("{e} with {mouse} set aside, hands {hands:?}, top {top:?}");
+                }
+            }
+        }
+        let staying = caravans.iter().filter(|e| e.1 .0).count();
+        if caravans.iter().any(|e| e.1 .0 && e.1 .1) {
+            shapes.insert("a Caravan played both ways");
+        }
+        if caravans.iter().any(|e| !e.1 .0 && e.1 .1) {
+            shapes.insert("a Caravan played by the Way only");
+        }
+        if g.s.decision().is_some() && g.s.turn.player == Player::P1 {
+            let in_play = g.count(Loc::InPlay(Player::P0), id::CARAVAN) as usize;
+            assert_eq!(in_play, staying, "Caravans staying with {mouse} set aside: {caravans:?}, hands {hands:?}");
+        }
+        shapes
+    }
+
+    const WAY_KIT: [CardId; 9] = [
+        id::THRONE_ROOM,
+        id::BAND_OF_MISFITS,
+        id::OVERLORD,
+        id::CARAVAN,
+        id::ROYAL_CARRIAGE,
+        id::POSSESSION,
+        id::SMITHY,
+        id::FESTIVAL,
+        id::COPPER,
+    ];
+
+    /// Random turns of the Way kit with Ratcatcher, Moat, Merchant, Vassal or Village set aside
+    /// for the Way, answered by the greedy agent, which picks the Way about half the time:
+    /// every step's plays and the Duration rule checked, and each shape the brief of the unit
+    /// names reached.
+    #[test]
+    fn the_way_kit_s_random_turns_agree_with_the_engine() {
+        let mut rng = Rng::new(0x4d4f);
+        let mut shapes = std::collections::BTreeSet::new();
+        let mice = ["Ratcatcher", "Moat", "Merchant", "Vassal", "Village"];
+        for i in 0..4000 {
+            let mouse = mice[i % mice.len()];
+            let pick = |rng: &mut Rng, n| -> Vec<CardId> {
+                (0..n).map(|_| WAY_KIT[rng.below(WAY_KIT.len() as u32) as usize]).collect()
+            };
+            let (h0, top, h1) = (pick(&mut rng, 5), pick(&mut rng, 6), pick(&mut rng, 5));
+            let mat = vec![id::ROYAL_CARRIAGE; rng.below(2) as usize];
+            let mut answers = Rng::new(rng.next_u64());
+            shapes.extend(way_turn(mouse, [&h0, &h1], &top, &mat, |s, d| {
+                choose(Agent::Greedy, d, &s.legal(), &mut answers)
+            }));
+            if mouse == "Ratcatcher" {
+                shapes.insert("Ratcatcher set aside");
+            }
+        }
+        println!("way kit shapes {shapes:?}");
+        for want in [
+            "way",
+            "way on a Supply card",
+            "way on a Royal Carriage replay",
+            "way in a possessed turn",
+            "set-aside Vassal asks",
+            "a Caravan played both ways",
+            "a Caravan played by the Way only",
+        ] {
+            assert!(shapes.contains(want), "{want} not reached: {shapes:?}");
+        }
+    }
 }
 
 /// Test support for the rule tests of the cards: a game built by setup, with a player's hand,
@@ -2461,9 +2754,18 @@ pub(crate) mod kit {
         }
 
         pub(crate) fn with(piles: &[&str], rules: Rules, seed: u64) -> Game {
+            Game::of(Kingdom::from_names(piles, &[]).expect("cards the loop runs"), rules, seed)
+        }
+
+        /// The base piles and `piles`, with Way of the Mouse and `mouse` set aside for it.
+        pub(crate) fn mouse(piles: &[&str], mouse: &str, rules: Rules, seed: u64) -> Game {
+            let k = Kingdom::from_names(piles, &["Way of the Mouse"]).and_then(|k| k.with_mouse(mouse));
+            Game::of(k.expect("a kingdom with the Way and its card"), rules, seed)
+        }
+
+        pub(crate) fn of(k: Kingdom, rules: Rules, seed: u64) -> Game {
             let mut rng = Capped::test(seed);
-            let s =
-                Kingdom::from_names(piles, &[]).expect("cards the loop runs").start(rules, &mut rng).expect("setup");
+            let s = k.start(rules, &mut rng).expect("setup");
             Game { s, rng, max: Measure::default() }
         }
 
@@ -2720,6 +3022,16 @@ pub(crate) mod kit {
 
         pub(crate) fn coins(&self) -> u16 {
             self.s.turn.coins
+        }
+
+        /// Plays of kind `c` this turn (`Turn::played`).
+        pub(crate) fn played(&self, c: CardId) -> u8 {
+            self.s.turn.played.get(self.slot(c))
+        }
+
+        /// Cards of kind `c` set aside for the game with no owner: Way of the Mouse's card.
+        pub(crate) fn set_aside_for_game(&self, c: CardId) -> u8 {
+            self.s.zones.unowned_aside().get(self.slot(c))
         }
 
         pub(crate) fn actions(&self) -> u8 {

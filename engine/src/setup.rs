@@ -55,6 +55,13 @@ pub enum SetupError {
     },
     /// The rule that chooses kingdoms is not known (docs/rules/open-questions.md Q-0001).
     RuleUnknown,
+    /// Way of the Mouse's card is wrong for it (`why`), or missing (`card` is `None`) in a
+    /// kingdom with the Way, or named in a kingdom without it (Dominion-Menagerie-Rules p.14,
+    /// the supplied page on the February 2025 errata).
+    Mouse {
+        card: Option<CardId>,
+        why: &'static str,
+    },
 }
 
 /// A kind the engine runs, with what setup's bounds read of it.
@@ -116,7 +123,7 @@ impl Runs {
 /// is refused
 /// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
 /// reached. Those units add their cards here.
-const RUNS: [Runs; 41] = [
+const RUNS: [Runs; 42] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -184,6 +191,9 @@ const RUNS: [Runs; 41] = [
     row(id::VILLAGE, 2, 0, 0),
     row(id::WITCH, 2, 1, 0),
     row(id::WORKSHOP, 1, 1, 0),
+    // A landscape: its `WAY` hook writes the play of the set-aside card (1). It has no kind;
+    // the set-aside card's own row counts for its play.
+    row(id::WAY_OF_THE_MOUSE, 1, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -303,7 +313,44 @@ impl Kingdom {
         Ok(k)
     }
 
-    /// Every card has a card file and is one the engine runs.
+    /// Names Way of the Mouse's card: one Kingdom Action card out of this kingdom (`name`, the
+    /// `id` field of `data/cards`). A method and not a third list of `from_names`, so that every
+    /// caller without the Way keeps its call, and the card is checked with the whole kingdom
+    /// (`check`), whatever order the caller builds it in.
+    pub fn with_mouse(mut self, name: &str) -> Result<Kingdom, SetupError> {
+        let c = CardId::by_name(name).ok_or_else(|| SetupError::UnknownName(name.to_string()))?;
+        self.mouse = Some(c);
+        self.check()?;
+        Ok(self)
+    }
+
+    /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
+    /// out of the kingdom, costing 2 or 3 coins and nothing else, not a Duration (the February
+    /// 2025 errata) and not a Command, and one the engine runs (Dominion-Menagerie-Rules p.14).
+    pub(crate) fn mouse_refusal(&self, c: CardId) -> Option<&'static str> {
+        let i = info(c);
+        let coins = i.cost.filter(|cost| !cost.potion && cost.debt == 0).map(|cost| cost.coins);
+        if i.class != Class::Kingdom || !i.types.has(Types::ACTION) {
+            Some("not a Kingdom Action card")
+        } else if self.piles.as_slice().contains(&c) {
+            Some("in the kingdom")
+        } else if !matches!(coins, Some(2 | 3)) {
+            Some("does not cost 2 or 3 coins")
+        } else if i.types.has(Types::DURATION) {
+            Some("a Duration card")
+        } else if i.types.has(Types::COMMAND) {
+            Some("a Command card")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the kingdom has Way of the Mouse.
+    pub(crate) fn has_mouse_way(&self) -> bool {
+        self.landscapes.as_slice().contains(&id::WAY_OF_THE_MOUSE)
+    }
+
+    /// Every card has a card file and is one the engine runs; Way of the Mouse has its card.
     fn check(&self) -> Result<(), SetupError> {
         let named = self.piles.as_slice().iter().chain(self.landscapes.as_slice());
         let extras = [(self.colony, id::COLONY), (self.shelters, id::NECROPOLIS)];
@@ -316,13 +363,27 @@ impl Kingdom {
                 return Err(SetupError::NotRunYet(c));
             }
         }
-        Ok(())
+        match (self.has_mouse_way(), self.mouse) {
+            (false, Some(c)) => Err(SetupError::Mouse { card: Some(c), why: "named without the Way" }),
+            (true, Some(c)) => {
+                self.mouse_refusal(c).map_or(Ok(()), |why| Err(SetupError::Mouse { card: Some(c), why }))
+            }
+            (_, None) => Ok(()),
+        }
     }
 
     /// The kinds of this game in slot order: the base cards, the Potion pile when a kingdom pile
-    /// costs a Potion, then the kingdom piles as given. A kingdom without one has the slots it
-    /// had before Potion ran.
+    /// costs a Potion, the kingdom piles as given, then Way of the Mouse's card, which is no
+    /// pile. A kingdom without one has the slots it had before Potion ran, and one without the
+    /// Way the slots it had before the Way ran.
     fn kinds(&self) -> Vec<CardId> {
+        let mut kinds = self.pile_kinds();
+        kinds.extend(self.mouse);
+        kinds
+    }
+
+    /// `kinds` without Way of the Mouse's card: the kinds that have piles.
+    fn pile_kinds(&self) -> Vec<CardId> {
         let piles = self.piles.as_slice();
         let potion = piles.iter().any(|&c| info(c).cost.is_some_and(|cost| cost.potion));
         let base = BASE.iter().chain(potion.then_some(&POTIONS)).map(|&(c, _)| c);
@@ -334,8 +395,14 @@ impl Kingdom {
     ///
     /// The rulebook chooses the starting player at random (Dominion2nd p.4). Here `P0` always
     /// takes the first turn; which agent sits at `P0` is the caller's random choice.
+    ///
+    /// A kingdom with Way of the Mouse and no card for it is refused here and not by
+    /// `from_names`, so that `with_mouse` can follow it.
     pub fn start(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         self.check()?;
+        if self.has_mouse_way() && self.mouse.is_none() {
+            return Err(SetupError::Mouse { card: None, why: "the Way has no card named" });
+        }
         self.build(rules, chance)
     }
 
@@ -358,7 +425,8 @@ impl Kingdom {
         }
         let mut supply = Counts::default();
         let mut deck = Counts::default();
-        for s in kinds.slots() {
+        let mouse = self.mouse.and_then(|c| kinds.slots().find(|&k| kinds.id_of(k) == c));
+        for s in kinds.slots().filter(|&s| Some(s) != mouse) {
             let c = kinds.id_of(s);
             let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
             #[cfg(test)]
@@ -376,9 +444,20 @@ impl Kingdom {
             need: cards,
             max: DECK_CAP,
         })?;
-        for s in kinds.slots() {
+        for s in kinds.slots().filter(|&s| Some(s) != mouse) {
             zones.add_pile(s, true);
         }
+        // Way of the Mouse's card, set aside for the game, before the first hands: no pile, no
+        // owner, seen by both players (Dominion-Menagerie-Rules p.14). None of the cards it can
+        // be has a setup of its own today (no `COMPANIONS`).
+        if let Some(m) = mouse {
+            zones.set_aside_for_game(m);
+        }
+        let mut landscapes = Landscapes::NONE;
+        for &l in self.landscapes.as_slice() {
+            landscapes.ids.push(l);
+        }
+        landscapes.mouse = mouse;
         for p in [Player::P0, Player::P1] {
             for _ in 0..FIRST_HAND {
                 zones.apply(&kinds, p, p, Move::Draw, chance);
@@ -391,7 +470,7 @@ impl Kingdom {
             extra: ExtraTurns::default(),
             pending: Pending::default(),
             stack: Inline::default(),
-            landscapes: Landscapes::NONE,
+            landscapes,
             fate: FateDecks::default(),
             tokens: Default::default(),
             rules,
@@ -411,12 +490,33 @@ impl Kingdom {
     }
 
     /// `plays`: whether a kind's hooks play a card (`Impl::plays_cards`).
+    ///
+    /// With Way of the Mouse, a play that uses the Way does not follow its own instructions, so
+    /// it nests no play of its own: only the play of the set-aside card, one level (its
+    /// `Resolved`), which uses no Way again (Q-0019). The Way's decision stands where the
+    /// play's `Playing` frame would, so it adds no frame. When the set-aside card plays no card,
+    /// the Way adds one level, at the innermost play of a chain. When it does (Vassal), every
+    /// Action copy of the kingdom can be a level reached through it, and each level a play of
+    /// the set-aside card below it: two levels a copy, three for a copy that also plays a Supply
+    /// card where it lies, whose play can use the Way too. The set-aside card's own row counts
+    /// for the deepest kind (`kinds` holds it).
     fn stack_bound_in(&self, table: &[Runs], plays: impl Fn(CardId) -> bool) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let starts = rows().map(|r| r.starts).max().unwrap_or(0);
-        rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0) + card_players(&kinds, table, plays)
+        let deepest = rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0);
+        let piles = self.pile_kinds();
+        let levels = match self.mouse {
+            None => card_players(&piles, table, &plays),
+            Some(m) if plays(m) => {
+                let action = |c: CardId| info(c).types.has(Types::ACTION);
+                let copies: usize = piles.iter().filter(|&&c| action(c)).map(|&c| kingdom_pile_size(c) as usize).sum();
+                card_players(&piles, table, action) + copies
+            }
+            Some(_) => card_players(&piles, table, &plays) + 1,
+        };
+        deepest + levels
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -458,10 +558,19 @@ impl Kingdom {
         self.pinned_bound_in(&RUNS)
     }
 
+    ///
+    /// With Way of the Mouse the set-aside card has no record, and its play's host is the
+    /// record of the card played by the Way, busy already. When the set-aside card plays a card
+    /// (Vassal), the card it plays is busy below it and can use the Way in turn, so every
+    /// Action copy can be busy in one chain: each pins at least itself.
     fn pinned_bound_in(&self, table: &[Runs]) -> usize {
-        let kinds = self.kinds();
-        let pins: usize =
-            kinds.iter().filter_map(|&c| find(table, c).map(|r| r.pins * kingdom_pile_size(c) as usize)).sum();
+        let chain = self.mouse.is_some_and(|m| Impl::of(m).is_some_and(Impl::plays_cards));
+        let pins = |c: CardId, r: &Runs| r.pins.max((chain && info(c).types.has(Types::ACTION)) as usize);
+        let pins: usize = self
+            .pile_kinds()
+            .iter()
+            .filter_map(|&c| find(table, c).map(|r| pins(c, r) * kingdom_pile_size(c) as usize))
+            .sum();
         1 + pins
     }
 }
@@ -653,19 +762,20 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
+        let mut pool = crate::selfcheck::WAY_POOL.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            33,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits and Overlord"
+            34,
+            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord \
+             and Way of the Mouse"
         );
         for name in ["Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
-        for name in ["Way of the Mouse", "Inheritance", "Reckless", "Tomb"] {
+        for name in ["Inheritance", "Reckless", "Tomb"] {
             let c = CardId::by_name(name).expect("a landscape");
             assert_eq!(Kingdom::from_names(&["Village"], &[name]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -695,6 +805,23 @@ mod tests {
     #[test]
     fn each_hook_writes_the_frames_setup_counts() {
         for r in &RUNS {
+            if r.card == id::WAY_OF_THE_MOUSE {
+                // A landscape: its `WAY` hook, run in place of a Smithy's instructions.
+                let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse"]).and_then(|k| k.with_mouse("Village"));
+                let mut s = k
+                    .expect("a kingdom")
+                    .start(Rules::default(), &mut crate::selfcheck::Capped::test(5))
+                    .expect("setup");
+                let smithy = slot(&s, id::SMITHY);
+                let mut rng = Rng::new(9);
+                s.zones.apply(&s.kinds, P0, P0, Move::Gain(smithy, crate::turn::GainTo::Hand), &mut rng);
+                let host = s.zones.enter_play(&s.kinds, P0, smithy, Loc::Hand(P0), s.pending.hosts(), &mut rng);
+                let host = host.expect("room");
+                let mut steps = Steps::new();
+                assert!(Impl::WayOfTheMouse.way(&s, &mut steps, Me::new(P0, host, This::InPlay(host), smithy)));
+                assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
+                continue;
+            }
             let pile = match info(r.card).class {
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
@@ -807,6 +934,8 @@ mod tests {
             "Witch cont",
             "Workshop plan",
             "Workshop cont",
+            // A landscape has no kind: its play's frames are the set-aside card's row.
+            "Way of the Mouse plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1045,6 +1174,37 @@ mod tests {
         );
         assert!(reached <= bound, "the bound holds the kingdom built from it");
         assert!(bound <= STACK_CAP, "{bound} frames pass STACK_CAP {STACK_CAP}");
+    }
+
+    /// Way of the Mouse's bounds. Vassal set aside makes every Action copy a level of a chain
+    /// (two frames, three for Band of Misfits and Overlord) and pins each; the eleven piles
+    /// below are the worst for frames. Any other card set aside adds one level.
+    #[test]
+    fn the_worst_kingdom_with_the_way_fits() {
+        let piles = [
+            "Band of Misfits",
+            "Overlord",
+            "Throne Room",
+            "Royal Carriage",
+            "Bandit",
+            "Sentry",
+            "Harbinger",
+            "Library",
+            "Artisan",
+            "Mine",
+            "Remodel",
+        ];
+        let without = Kingdom::from_names(&piles, &[]).expect("runs");
+        let with =
+            |m: &str| Kingdom::from_names(&piles, &["Way of the Mouse"]).and_then(|k| k.with_mouse(m)).expect("runs");
+        let b = |k: &Kingdom| (k.stack_bound(), k.pending_bound(), k.pinned_bound());
+        let (vassal, village) = (with("Vassal"), with("Village"));
+        println!("way bounds: without {:?}, Village {:?}, Vassal {:?}", b(&without), b(&village), b(&vassal));
+        assert_eq!(village.stack_bound(), without.stack_bound() + 1);
+        assert_eq!(village.pinned_bound(), without.pinned_bound());
+        assert_eq!(vassal.pinned_bound(), 1 + 11 * 10);
+        assert!(vassal.stack_bound() <= STACK_CAP && vassal.pinned_bound() <= IN_PLAY_CAP);
+        assert!(vassal.pending_bound() <= PENDING_CAP);
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

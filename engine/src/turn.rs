@@ -961,28 +961,73 @@ fn window(when: When, player: Player, about: About) -> EngineFrame {
 }
 
 /// "Use a Way instead of this card's instructions, or not." Stop: the card's own instructions.
+/// Asked for each play of an Action card in a game with a Way, after the `Played` window (the
+/// "first" abilities), and never for the play of Way of the Mouse's card (Q-0019). Its subject
+/// is the card's owner; in a possessed turn the possessor answers (`State::actor`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ChooseWay {
     pub(crate) me: Me,
-    /// As `EngineFrame::Playing::lasts`, for the card's own instructions when no Way is used.
+    /// As `EngineFrame::Playing`, for the card's own instructions when no Way is used.
+    pub(crate) follow: u8,
     pub(crate) lasts: bool,
 }
 
+/// The Way choice's answer: the card's own instructions (Stop), or the Way at this index of
+/// the landscapes, named by its card number (the action space's card part, no new number).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum WayAnswer {
+    Own,
+    Way(u8),
+}
+
+impl Answer for WayAnswer {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(WayAnswer)) {
+        f(WayAnswer::Own);
+        for (i, &l) in s.landscapes.ids.as_slice().iter().enumerate() {
+            if info(l).types.has(Types::WAY) {
+                f(WayAnswer::Way(i as u8));
+            }
+        }
+    }
+
+    fn choice(self, s: &State) -> Choice {
+        match self {
+            WayAnswer::Own => Choice::Stop,
+            WayAnswer::Way(i) => Choice::Card(s.landscape_id(i)),
+        }
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<WayAnswer> {
+        find_answer((), s, c)
+    }
+}
+
 impl Decide<Engine> for ChooseWay {
-    type Answer = Option<Slot>;
+    type Answer = WayAnswer;
 
     fn subject(&self) -> Player {
         self.me.owner()
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among { place: Place::Ways, ..Among::hand(self.me.owner()) }
-    }
+    fn among(&self, _s: &State) {}
 
     /// A Way replaces the card's instructions for this play, so a Trait that follows the
-    /// instructions twice does not run the Way twice (DomPlunder p.8).
-    fn resume(self, _h: Hook<'_, Engine>, _a: Option<Slot>) {
-        todo!("choosing a Way for {:?}: the probe unit (Way of the Mouse)", self.me)
+    /// instructions twice does not run the Way twice (DomPlunder p.8). Nothing of the card's
+    /// own instructions runs, so a Duration played by a Way registers nothing and leaves play
+    /// at Clean-up unless another of its plays followed them (Dominion-Menagerie-Rules p.3).
+    fn resume(self, h: Hook<'_, Engine>, a: WayAnswer) {
+        match a {
+            WayAnswer::Own => {
+                let mut p = h.plan();
+                p.engine(EngineFrame::Playing { me: self.me, follow: self.follow, lasts: self.lasts });
+            }
+            WayAnswer::Way(i) => {
+                let way = h.state().landscape_id(i);
+                h.way(way, self.me);
+            }
+        }
     }
 }
 
@@ -1085,7 +1130,10 @@ impl Paused for EngineFrame {
                 This::Supply(_) if plays_left > 0 => unreachable!("a card played where it lies is played once"),
                 // The host's own play is still in progress: its busy mark stays.
                 This::Supply(_) => {}
-                This::Aside => todo!("Way of the Mouse's set-aside card: the probe unit"),
+                // As a Supply card: played once, by the Way only, which no play repeats.
+                This::Aside if plays_left > 0 => unreachable!("Way of the Mouse's card is played once"),
+                // The host's own play (the card played by the Way) is still in progress.
+                This::Aside => {}
             },
             EngineFrame::Cleanup => {
                 let p = s.turn.player;
@@ -1612,7 +1660,14 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, Me::new(me.owner, me.host, This::Supply(card), card), card, 0, true, true);
             none
         }
-        Step::PlayAside { .. } => todo!("Way of the Mouse's set-aside card: the probe unit"),
+        // The set-aside card does not move and is not in play: one play of its kind, hosted by
+        // the record of the card played by the Way (Dominion-Menagerie-Rules p.14).
+        Step::PlayAside { me } => {
+            let card = s.landscapes.mouse.expect("setup sets Way of the Mouse's card aside");
+            played_in_place(s, me.owner, card, Play::Aside, chance);
+            plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
+            none
+        }
         Step::ReceiveBoon { .. } => todo!("receiving a Boon: the probe unit (Druid)"),
         Step::HexOthers { .. } | Step::ReceiveHex { .. } => todo!("Hexes: the probe unit (Werewolf)"),
         Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),
@@ -1653,12 +1708,20 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
         This::Supply(_) | This::Aside => About::InPlace(played),
     };
     steps.push(Frame::Engine(window(When::Played, me.owner, about)));
-    let way = s.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY));
-    if way {
-        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, lasts })));
+    let follow = follow(s, played);
+    if offers_way(s, me, played) {
+        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, follow, lasts })));
     } else {
-        steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow(s, played), lasts }));
+        steps.push(Frame::Engine(EngineFrame::Playing { me, follow, lasts }));
     }
+}
+
+/// Whether a play of `played` asks the Way choice: in a game with a Way, a play of an Action
+/// card (Dominion-Menagerie-Rules p.3), except the play of Way of the Mouse's card (Q-0019).
+/// A game without a Way asks nothing new.
+fn offers_way(s: &State, me: Me, played: Slot) -> bool {
+    let way = s.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY));
+    way && !matches!(me.this, This::Aside) && s.types_of(played, Whose::Player(me.owner)).has(Types::ACTION)
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).
