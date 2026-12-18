@@ -140,8 +140,8 @@ Coverage record. Run the checks when a diff from the sync commit touches any of 
 | 1 | `engine/src/turn.rs`: `ExtraTurns`, `ExtraTurns::end_turn`, `ExtraTurns::take`, `ThisTurn`, `Step::ExtraTurn` in `run_step`; `engine/src/cards/alchemy/possession.rs`: `play`; `engine/src/state.rs`: `Inline` | exploration, oracle, Kani |
 | 2 | `turn.rs`: `ExtraTurns::take`, `previous_was_mine`, `start_turn` | exploration, oracle, Kani (`take` only) |
 | 3 | `turn.rs`: `ExtraTurns::take`, `start_turn` (the normal player from `Tokens::normal_turns`), `end_turn`; `possession.rs`: `play` | exploration, oracle, Kani (`take` only) |
-| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `engine/src/cards/adventures/ratcatcher.rs`: `call`, `TrashOne`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `Step::Draw` in `run_step` and `shuffle_first` (D1), `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn` (the set-aside cards' return), `Window`, `fire` and `call` (a Tavern card called from the window), `trash_for` in `zones.rs`; `engine/src/frame.rs`: `State::actor`; `engine/src/setup.rs`: the first hands | exploration, oracle (Ratcatcher: oracle only) |
-| 5 | `engine/src/zones.rs`: `Zones::staying`, `Zones::cleanup`; `outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`; `engine/src/cards/dominion/throne_room.rs`: `Choose::resume`; `turn.rs`: `Step::Play` in `run_step`, `start_turn`, `end_turn` | exploration, oracle |
+| 4 | `engine/src/cards/seaside/outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`, `NextTurn::resume`; `engine/src/cards/adventures/ratcatcher.rs`: `call`, `TrashOne`; `turn.rs`: `cleanup_discard`, `Step::CleanupDraw`, `Step::Draw` in `run_step` and `shuffle_first` (D1), `start_turn` (`Turn::controller`, the pending entries it keeps, the start-of-turn window), `end_turn` (the set-aside cards' return), `Window`, `fire` and `call` (a Tavern card called from the window), `trash_for` in `zones.rs`; `engine/src/frame.rs`: `State::actor`; `engine/src/setup.rs`: the first hands; `engine/src/cards/adventures/royal_carriage.rs`: `call`; `turn.rs`: `Step::Replay` (a called Carriage replays a Caravan once more) | exploration, oracle (Ratcatcher and Royal Carriage: oracle only) |
+| 5 | `engine/src/zones.rs`: `Zones::staying`, `Zones::cleanup`; `outpost.rs`: `play`; `engine/src/cards/seaside/caravan.rs`: `play`; `engine/src/cards/dominion/throne_room.rs`: `Choose::resume`; `turn.rs`: `Step::Play` and `Step::Replay` (the called Carriage joins its target's `keeps`) in `run_step`, `start_turn`, `end_turn`; `royal_carriage.rs`: `call` | exploration, oracle (Royal Carriage: oracle only) |
 | 6 | `frame.rs`: `State::step`, `State::run_with`; `turn.rs`: `start_turn` (`Turn::return_first`) | exploration |
 | 7 | `turn.rs`: `end_turn`; `frame.rs`: `State::run_with` | exploration, oracle |
 | 8 | `turn.rs`: `score`, `start_turn` | exploration, oracle |
@@ -170,7 +170,7 @@ The diff below compares the working tree, uncommitted edits included, with the s
 At the sync commit it lists nothing.
 
 ```bash
-git diff --stat 56e3e28dba7d990344225f8c935c42b9a2b2df20 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs
+git diff --stat 2d370614ca1446e398dc20fdfe5634a0827bbb76 -- engine/src/turn.rs engine/src/frame.rs engine/src/zones.rs engine/src/state.rs engine/src/setup.rs engine/src/cards/seaside/outpost.rs engine/src/cards/seaside/caravan.rs engine/src/cards/alchemy/possession.rs engine/src/cards/dominion/throne_room.rs engine/src/cards/adventures/ratcatcher.rs engine/src/cards/adventures/royal_carriage.rs
 ```
 
 ## The commands
@@ -181,10 +181,10 @@ The exploration and the oracle, in one command:
 cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture
 ```
 
-It runs 28 tests. Once, at 56e3e28, with the release build already made, on a shared Apple M4 Max
+It runs 29 tests. Once, at 56e3e28, with the release build already made, on a shared Apple M4 Max
 at a one-minute load average of 20.2 at the start and 15.1 at the end (other jobs were running;
 the engine gate allowed 8 threads), it printed `finished in 30.15s` and `/usr/bin/time -p` printed
-`real 30.47`; the oracle's full run is most of it (`seconds=30.1`). Every one must pass.
+`real 30.47`; the oracle's full run is most of it (`seconds=30.1`). At 2d37061, over 32 cards, at a load average of 16.7 at the start and 9.6 at the end (the gate allowed 12 threads), it printed `finished in 36.79s`. Every one must pass.
 Plain `cargo test` builds tests at `opt-level = 1` (`[profile.test]` in `engine/Cargo.toml`); there
 the reduced exploration printed `seconds=0.3` and `0.5` and the small oracle `seconds=0.1`, with
 the same counts as in release. Keep `--release` for this command: the full runs are sized for it.
@@ -199,8 +199,11 @@ the same counts as in release. Keep `--release` for this command: the full runs 
 - `natural::tests::the_turn_sequence_holds_in_natural_games`: 40 games per agent. Plain
   `cargo test` (and so CI) runs it.
 - `natural::tests::the_turn_sequence_holds_in_many_natural_games`: 20,000 games per agent.
-- Four `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans): what
-  `Tracker` reads and `Spec::in_play_after` says stays against what the engine keeps.
+- Five `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans, and a
+  Royal Carriage called after a Caravan and after a Throne Room): what `Tracker` reads and
+  `Spec::in_play_after` says stays against what the engine keeps. `Tracker` takes the card a
+  call replays from `selfcheck::Resolving`, its own record of the plays not yet over, never
+  from the engine's frames.
 - Seventeen `natural::tests` that run the oracle's own loop (`Game::run`) over a game they build
   with `selfcheck::kit::Game` and scripted choices (`scripted`), one per way a hand at a turn's
   first decision can differ (the design document's table): short Clean-up hands, Outpost's three
@@ -219,8 +222,9 @@ per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_tur
 `max_discard`, `min_deck`; then how often each case of the design document's table occurred:
 `short_outpost_hands`, `short_caravan_draws`, `short_several_draws`, `set_aside_returns`,
 `short_with_set_aside`, `draws_from_returned`, `owed_from_possessed`, `changed_before_start`,
-`set_aside_unseen`, and `start_trashes` (cards Ratcatchers called at a compared turn's start
-trashed). It fails on any difference, and on a zero in a count that says the games
+`set_aside_unseen`, `start_trashes` (cards Ratcatchers called at a compared turn's start
+trashed) and `carriages_staying` (turn ends after which the documents keep a called Royal
+Carriage in play). It fails on any difference, and on a zero in a count that says the games
 never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
 `possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
 `changed_before_start`, and `start_trashes` when the pool holds Ratcatcher: over sixteen seeds
@@ -228,7 +232,10 @@ never reached a case. The small run requires a nonzero `games`, `boundaries`, `o
 values were 80, 7440, 103, 12 (seed 11), 58, 102, 97, 251 and 168 (seed 3), so the smallest
 margin above the guard's zero is `possessed_turns`' 12 (it was 9, seed 8, over the 29 cards
 before Ratcatcher). `lapsed`, `ends_with_turns_waiting`, `ties`, `short_hands` and
-`set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run requires them.
+`set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run requires them. So does
+`carriages_staying` when the pool holds Royal Carriage: over the same sixteen seeds and the 32
+cards it ranged from 0 (seeds 6, 9 and 12) to 9, 7 at the default seed, with `wrong=0` at every
+seed; the full run gave 1683.
 `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
 Outpost, Militia and Throne Room, with Chapel trashing whenever it may, to search the short-hand
 cases (the design document gives three seeds of it). `NATURAL_POOL=29` draws every kingdom from
@@ -272,7 +279,7 @@ with the values of a failing case (the flag is unstable in Kani 0.68.0 and needs
   `counterexample (...)`, each oracle line's `(P<n>, ...)` (`READINGS` in `verify_turns.rs`, the
   oracle's `KINDS`), and the Kani messages `(reading of Q-0011)` and
   `(readings of Q-0017, Q-0018)`. A failure that names none is not about a reading.
-- Four open questions are encoded as readings. Each reading was flipped in a copy of `engine/`
+- Five open questions are encoded as readings. Each reading was flipped in a copy of `engine/`
   (`scratch/tools/plants3.py` of the unit that wrote this, untracked), with what failed:
 
   | Question and the reading flipped | Places edited | What failed (reduced exploration; oracle at 40 / 20,000 games per agent) |
@@ -281,6 +288,7 @@ with the values of a failing case (the flag is unstable in Kani 0.68.0 and needs
   | Q-0016 (Outpost stays until its turn's Clean-up), to B: it leaves at its own Clean-up | 1: `outpost` in `Spec::in_play_after` | P5 864 and 864; `what stays in play` 141 / 66864 |
   | Q-0017 (a row counted in the order turns are taken), to B: in the player's own turns | 4, all in `Spec`: a field `last: [u8; 2]`, its value in `Spec::start`, its update in `Spec::then`, and `P => self.last[t.0 as usize] == N` in `Spec::allowed` | P2 216 and 864, P3 216 and 1080; `the next turn` 1 / 413 |
   | Q-0018 (a possessed turn is its player's turn), to B: no Outpost turn right after its player's possessed turn | 1: the `O` arm of `Spec::allowed` | P2 864 and 864, P3 864 and 1728; `the next turn` 1 / 449 |
+  | Q-0026 (a Carriage that replayed a Throne Room which played a Duration card), to B: it stays while that Throne Room stays | 3: a `Carriage` variant naming the Throne Room, its arm in `Spec::in_play_after`, and `Tracker::replay` giving it (flipped by the Royal Carriage unit's part B, at 32 cards) | the exploration does not play the Carriage; `a_called_carriage_stays_exactly_while_the_card_it_replayed_stays` fails; oracle passes at 40, `what stays in play` 8 at 20,000 |
 
   Q-0017 cannot be one place: the record of each player's last turn is not part of the state
   under the current reading, and kept there it makes witnesses that the key rightly merges
@@ -333,7 +341,7 @@ breaks, for each check, and what each printed.
 
 ## Sync commit
 
-`56e3e28dba7d990344225f8c935c42b9a2b2df20`, on the Band of Misfits unit's branch (pull request 28, its second fix round): the last commit that changed a file of the diff command's list. Since the previous sync commit (`c407a27`), the only listed file that changed is `turn.rs`, and only its test module `play_in_place`: the busy-mark test now walks real cards (Band of Misfits plays the Supply Throne Room, which plays a second Band of Misfits twice). No non-test code changed, so the queue of extra turns, the start and the end of a turn, and the Kani proofs are as they were at `c407a27`, whose reading stands: the oracle's `Tracker` reads Band of Misfits' choices (a Supply Throne Room's single ask, and the second Caravan play it loses, Q-0020 B), and a scripted case of the small run reaches that reading (it fails under the old `Tracker` and under the one that keeps the second draw); none of the exploration and the proofs reads a card played where it lies. At `56e3e28` the 28 tests of `verify_turns` passed with `wrong=0` and `cargo kani` printed `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` The commits after it on the same branch change only this
+`2d370614ca1446e398dc20fdfe5634a0827bbb76`, on the Royal Carriage unit's branch (pull request 32, part B): the last commit that changed a file of the diff command's list, which now names `royal_carriage.rs`. Since the previous sync commit (`56e3e28`): pull request 33 (on main, `070767c`) changed `zones.rs` and `setup.rs` so a played card settles once neither it nor its player is busy or a host; its reviewer ran these commands at `f845ac5` with 28 of 28 passing, `wrong=0`, and Kani 2 of 2. Royal Carriage (`18ad9e1`, `efd0dc6`) added `Step::Replay` to `turn.rs`: the called Carriage joins its target's `keeps`, then the target is played once more inside its `ActionResolved` window. The merge `468d639` set the Carriage's `RUNS` row in `setup.rs` to `pins(1)`. `2d37061` changed only a comment in `turn.rs` (Q-0026). The queue of extra turns and the Kani proofs read none of this; `Spec` gained the replay (a Caravan draws once more, an Outpost counts, a Throne Room asks once more) and the called Carriage's stay (`Carriage`, Q-0026), with `Tracker` taking the replayed card from `selfcheck::Resolving`, not from the engine's frames. Five plants in `Step::Replay` and `Zones::cleanup` (no replay, two replays, the Carriage replayed instead, no `keep` or `lasts=false`, the Carriage kept after its card left) each made the small oracle run fail. At `2d37061` the 29 tests of `verify_turns` passed with `wrong=0` in both runs and `cargo kani` printed `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` The commits after it on the same branch change only this
 skill, the design documents, and files outside the diff command's list; a commit cannot name its
 own hash, so the sync commit is never the head that records it. Move it forward only after you have read every change to the covered code since this
 commit, confirmed that `Spec`, the properties, `Key` and the proofs still describe the code at the
