@@ -2966,6 +2966,232 @@ mod tests {
             assert!(shapes.contains(want), "{want} not reached: {shapes:?}");
         }
     }
+
+    /// The Inheritance kit's kingdom: every card it names qualifies for the token except the
+    /// Commands and Royal Carriage (5 coins). The other kingdom has no card that qualifies.
+    const HEIR_PILES: [&str; 10] = [
+        "Throne Room",
+        "Vassal",
+        "Royal Carriage",
+        "Band of Misfits",
+        "Overlord",
+        "Possession",
+        "Moat",
+        "Village",
+        "Militia",
+        "Smithy",
+    ];
+    const NO_HEIR_PILES: [&str; 3] = ["Royal Carriage", "Market", "Festival"];
+    const HEIR_KIT: [CardId; 10] = [
+        id::ESTATE,
+        id::ESTATE,
+        id::THRONE_ROOM,
+        id::VASSAL,
+        id::BAND_OF_MISFITS,
+        id::OVERLORD,
+        id::POSSESSION,
+        id::VILLAGE,
+        id::GOLD,
+        id::COPPER,
+    ];
+
+    /// One turn of the Inheritance kit, and P1's possessed turn when P0 played Possession:
+    /// `heirs[p]` is under `p`'s token (`None` inside: bought with no card; outside: not
+    /// bought), set at setup as a purchase would. Every step's plays are compared with the
+    /// engine's as the self-check compares them, and the record's calls must be seen.
+    /// Returns the shapes reached.
+    fn heir_turn(
+        piles: &[&str],
+        way: bool,
+        heirs: [Option<Option<CardId>>; 2],
+        hands: [&[CardId]; 2],
+        top: &[CardId],
+        mat: &[CardId],
+        mut next: impl FnMut(&State, Decision) -> Choice,
+    ) -> std::collections::BTreeSet<String> {
+        let landscapes: &[&str] = if way { &["Way of the Mouse", "Inheritance"] } else { &["Inheritance"] };
+        let k = Kingdom::from_names(piles, landscapes).expect("the kit");
+        let k = if way { k.with_mouse("Cellar").expect("Cellar for the Way") } else { k };
+        let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
+        for (p, heir) in [Player::P0, Player::P1].into_iter().zip(heirs) {
+            let Some(heir) = heir else { continue };
+            let card = heir.map(|c| g.slot(c));
+            if let Some(k) = card {
+                g.s.zones.apply(&g.s.kinds.clone(), p, p, crate::zones::Move::Inherit(k), &mut Capped::test(1));
+            }
+            g.s.tokens[p.index()].inherited = Heir::Bought(card);
+        }
+        for &c in mat {
+            g.to_mat(Player::P0, c);
+        }
+        g.arrange(Player::P0, hands[0], top, &[id::SILVER; 8], &[]);
+        g.arrange(Player::P1, hands[1], &[id::COPPER; 5], &[id::SILVER; 8], &[]);
+        g.action_phase();
+        let mut record = Resolving::default();
+        let mut shapes = std::collections::BTreeSet::new();
+        let name = |c: CardId| c.name().to_string();
+        for n in 0.. {
+            let Some(d) = g.s.decision() else { break };
+            let possessed = g.s.turn.kind == TurnKind::Possessed;
+            if g.s.turn.number > 1 && !(g.s.turn.number == 2 && possessed) {
+                break;
+            }
+            assert!(n < 400, "a kit turn of 400 decisions");
+            let legal = g.s.legal();
+            let estates_act = g.s.inherited(g.s.turn.player) != Heir::NotBought;
+            if d.kind.asker == Asker::Turn(Phase::Action)
+                && d.kind.step == 0
+                && g.count(Loc::Hand(d.subject), id::ESTATE) > 0
+            {
+                assert_eq!(
+                    legal.contains(Choice::Card(id::ESTATE)) && g.s.turn.actions > 0,
+                    estates_act && g.s.turn.actions > 0
+                );
+                if !estates_act && g.s.inherited(g.s.turn.player.other()) != Heir::NotBought {
+                    shapes.insert(format!(
+                        "an Estate is no Action in {} turn of a player who did not buy",
+                        if possessed { "a possessed" } else { "the" }
+                    ));
+                }
+            }
+            if let Asker::Card(by) = d.kind.asker {
+                if (by == id::BAND_OF_MISFITS || by == id::OVERLORD) && d.kind.step == 0 && estates_act {
+                    assert!(!legal.contains(Choice::Card(id::ESTATE)), "an Estate offered to {}", by.name());
+                    shapes.insert(format!("{} refuses the Estate", by.name()));
+                }
+            }
+            let c = next(&g.s, d);
+            let mut plays = BTreeMap::new();
+            plays_of(&g.s, d, c, &mut plays);
+            record.at_turn(g.s.turn.number);
+            let call = record.see(Some(&g.s), d, c);
+            assert_ne!(call, Some(Call::Unknown), "an unseen call: hands {hands:?}, top {top:?}, heirs {heirs:?}");
+            if let Some(Call::Replays(o)) = call {
+                played(&g.s, g.s.turn.player, o.card, 1, &mut plays);
+                if o.card == id::ESTATE {
+                    shapes.insert("an Estate replayed by Royal Carriage".to_string());
+                }
+            }
+            let how = match (d.kind.asker, d.kind.step) {
+                (Asker::Turn(Phase::Action), 0) => Some("from the hand"),
+                (Asker::Card(by), 0) if by == id::THRONE_ROOM => Some("by Throne Room"),
+                (Asker::Card(by), 1) if by == id::VASSAL => Some("by Vassal"),
+                _ => None,
+            };
+            if let Some(how) = how.filter(|_| c == Choice::Card(id::ESTATE)) {
+                shapes.insert(format!("an Estate played {how}{}", if possessed { " in a possessed turn" } else { "" }));
+                if let Heir::Bought(h) = g.s.inherited(d.subject) {
+                    shapes.insert(format!(
+                        "an Estate played with {}",
+                        h.map_or("no card".to_string(), |k| name(g.s.id(k)))
+                    ));
+                }
+            }
+            let estate_asks_way = match g.s.stack.as_slice().last() {
+                Some(&Frame::Engine(EngineFrame::ChooseWay(w))) => matches!(w.me.this,
+                    This::InPlay(r) if g.s.zones.find(r).is_some_and(|rec| g.s.id(rec.card()) == id::ESTATE)),
+                _ => false,
+            };
+            if estate_asks_way {
+                shapes.insert(format!(
+                    "an Estate asks the Way, answered {}",
+                    if c == Choice::Stop { "with its own" } else { "with the Way" }
+                ));
+            }
+            let before = g.s;
+            g.step(c);
+            if let Some((_, e)) = plays_match(&g.s, &before, &plays) {
+                panic!("{e}: hands {hands:?}, top {top:?}, heirs {heirs:?}, way {way}");
+            }
+            if c == Choice::Card(id::INHERITANCE) && g.s.inherited(d.subject) == Heir::Bought(None) {
+                shapes.insert("bought with no card that qualifies".to_string());
+            }
+        }
+        shapes
+    }
+
+    /// Random turns of the Inheritance kit: P0's and P1's tokens drawn (nothing bought, bought
+    /// with no card, or Moat, Vassal, Throne Room, Village or Militia under it), the Way in half
+    /// of them, and P0 buying the Event in the other kingdom, where no card qualifies. Answered
+    /// by the uniform agent; each shape the unit's brief names is reached.
+    #[test]
+    fn the_inheritance_kit_s_random_turns_agree_with_the_engine() {
+        let mut rng = Rng::new(0x1e57);
+        let mut shapes = std::collections::BTreeSet::new();
+        let heirs = [id::MOAT, id::VASSAL, id::THRONE_ROOM, id::VILLAGE, id::MILITIA];
+        let token = |rng: &mut Rng| match rng.below(7) {
+            0 => None,
+            1 => Some(None),
+            i => Some(Some(heirs[i as usize - 2])),
+        };
+        for i in 0..6000 {
+            let pick = |rng: &mut Rng, n| -> Vec<CardId> {
+                (0..n).map(|_| HEIR_KIT[rng.below(HEIR_KIT.len() as u32) as usize]).collect()
+            };
+            let (h0, top, h1) = (pick(&mut rng, 5), pick(&mut rng, 6), pick(&mut rng, 5));
+            // The Estate pile holds 8, and the kit's hands are taken from it.
+            let mut estates = 0;
+            let mut cap = |v: Vec<CardId>| -> Vec<CardId> {
+                v.into_iter()
+                    .map(|c| {
+                        estates += u8::from(c == id::ESTATE);
+                        if c == id::ESTATE && estates > 8 {
+                            id::COPPER
+                        } else {
+                            c
+                        }
+                    })
+                    .collect()
+            };
+            let (h0, top, h1) = (cap(h0), cap(top), cap(h1));
+            let mat = vec![id::ROYAL_CARRIAGE; rng.below(3) as usize];
+            let (way, no_heir) = (rng.below(2) == 1, i % 10 == 0);
+            let heirs = if no_heir { [None, None] } else { [token(&mut rng), token(&mut rng)] };
+            let piles: &[&str] = if no_heir { &NO_HEIR_PILES } else { &HEIR_PILES };
+            let (h0, top, h1) = match no_heir {
+                true => (
+                    vec![id::GOLD, id::GOLD, id::GOLD, id::COPPER, id::ESTATE],
+                    vec![id::COPPER; 6],
+                    vec![id::COPPER; 5],
+                ),
+                false => (h0, top, h1),
+            };
+            let mut answers = Rng::new(rng.next_u64());
+            let got = heir_turn(piles, way, heirs, [&h0, &h1], &top, &mat, |s, d| {
+                if no_heir && d.kind.asker == Asker::Turn(Phase::Buy) && s.inherited(d.subject) == Heir::NotBought {
+                    let event = Choice::Card(id::INHERITANCE);
+                    if s.legal().contains(event) {
+                        return event;
+                    }
+                }
+                choose(Agent::Uniform, d, &s.legal(), &mut answers)
+            });
+            shapes.extend(got);
+        }
+        println!("inheritance kit shapes {shapes:?}");
+        let want = [
+            "bought with no card that qualifies",
+            "an Estate played from the hand",
+            "an Estate played by Throne Room",
+            "an Estate played by Vassal",
+            "an Estate replayed by Royal Carriage",
+            "an Estate played from the hand in a possessed turn",
+            "an Estate is no Action in the turn of a player who did not buy",
+            "an Estate played with no card",
+            "an Estate played with Moat",
+            "an Estate played with Vassal",
+            "an Estate played with Throne Room",
+            "an Estate played with Village",
+            "an Estate played with Militia",
+            "Band of Misfits refuses the Estate",
+            "Overlord refuses the Estate",
+            "an Estate asks the Way, answered with its own",
+            "an Estate asks the Way, answered with the Way",
+        ];
+        for w in want {
+            assert!(shapes.contains(w), "{w} not reached: {shapes:?}");
+        }
+    }
 }
 
 /// Test support for the rule tests of the cards: a game built by setup, with a player's hand,
