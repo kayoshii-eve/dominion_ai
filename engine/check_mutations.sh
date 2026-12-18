@@ -19,8 +19,9 @@
 # holds the same number of each kind (give or take one) and the extra line of each kind goes to
 # the other end. The deal depends only on the order of the list, so any number of lines works.
 # With --list, nothing is prepared or run: the script prints "INDEX NAME" for each mutation it
-# would run (the whole list, or the shard), one per line; ci/checks/34-mutation-shards.sh uses it
-# to require that the shards together are the whole list, each mutation exactly once.
+# would run (the whole list, or the shard), one per line; ci/checks/34-engine-mutation-shards.sh
+# uses it to require that the shards together are the whole list, each mutation exactly once.
+# A run whose shard holds no mutation (N larger than the list allows) stops with status 2.
 set -euo pipefail
 unit_tests=yes
 list=no
@@ -435,6 +436,11 @@ if [[ $list == yes ]]; then
 fi
 if [[ $sharded == yes ]]; then
   echo "check_mutations: shard $shard_k/$shard_n runs ${#names[@]} of $total mutations"
+fi
+# A run that checks nothing must not pass: a CI job on an empty shard would be green for no work.
+if ((${#names[@]} == 0)); then
+  echo "check_mutations: nothing to check (shard $shard_k/$shard_n of $total mutations holds none)" >&2
+  exit 2
 fi
 
 cores=$(getconf _NPROCESSORS_ONLN)
