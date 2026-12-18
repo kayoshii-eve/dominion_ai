@@ -215,20 +215,138 @@ const REPLAYED: [(CardId, &str); 6] = [
     (id::RATCATCHER, "ratcatcher"),
 ];
 
-/// The kind of the card whose `ActionResolved` window is open: the record of the nearest
-/// `NextPlay` below the decision.
-fn window_card(s: &State) -> Option<CardId> {
-    s.stack.as_slice().iter().rev().find_map(|f| match *f {
-        Frame::Engine(EngineFrame::NextPlay { me, .. }) => match me.this {
-            This::InPlay(r) => s.zones.find(r).map(|c| s.kinds.id_of(c.card())),
-            _ => None,
-        },
-        _ => None,
-    })
+/// One play an oracle saw start, as `Resolving` keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Open {
+    pub(crate) card: CardId,
+    /// How many plays of `card` this turn started before this one with a record of their own:
+    /// for a Throne Room, its place among the turn's Throne Rooms.
+    pub(crate) nth: u16,
+    /// The windows after its plays that may still ask: one per play of a card that stays in
+    /// play while it resolves, none for a replay (it runs inside its target's window, part A of
+    /// Royal Carriage) or for a card played where it lies (it has no record in play).
+    windows: u8,
+    /// Throne Room's asks for a card still to come.
+    asks: u8,
+}
+
+/// The plays of the turn whose resolution the choices have not yet shown to be over, the
+/// latest last: what a player at the table keeps in mind to know which Action has just finished
+/// when a Royal Carriage may be called (Dominion-Adventures-Rules p.15). Built from the choices
+/// and the public zones alone, never from the engine's frames, so that the card a call replays
+/// is the oracles' answer and not the engine's.
+///
+/// A choice by a card (Throne Room, Vassal, Band of Misfits) shows that card is resolving, so
+/// every play above its latest entry is over; a choice of the turn's own step 0 shows nothing
+/// is. A window that offers a Carriage is about the latest play with a window left whose card
+/// is in play: Royal Carriage and Ratcatcher put themselves on the mat (p.14, p.15), so their
+/// windows never ask, and a play whose window passed while no Carriage was on the mat is popped
+/// by the next choice of the card that played it, before any Carriage can reach the mat.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Resolving {
+    open: Vec<Open>,
+    /// Plays started this turn with a record of their own, by kind, for `Open::nth`.
+    fresh: BTreeMap<CardId, u16>,
+    turn: u16,
+}
+
+impl Resolving {
+    /// Forgets the plays of an earlier turn.
+    pub(crate) fn at_turn(&mut self, number: u16) {
+        if self.turn != number {
+            *self = Resolving { turn: number, ..Resolving::default() };
+        }
+    }
+
+    /// Takes one decision and its choice, in the order made (the run loop's own answers after
+    /// the choice that led to them). `before`: the state the choice was made in, given for the
+    /// choices an agent makes, the only ones that can call a Carriage. Returns the play a call
+    /// replays.
+    pub(crate) fn see(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Open> {
+        let Asker::Card(by) = d.kind.asker else {
+            return match d.kind.step {
+                0 => {
+                    self.open.clear();
+                    if let Choice::Card(card) = c {
+                        self.fresh_play(card, 1);
+                    }
+                    None
+                }
+                1 => self.window(before?, d, c),
+                _ => None,
+            };
+        };
+        match (by, d.kind.step) {
+            (b, 0) if b == id::THRONE_ROOM => {
+                let i = self.open.iter().rposition(|o| o.card == b && o.asks > 0)?;
+                self.open.truncate(i + 1);
+                self.open[i].asks -= 1;
+                if let Choice::Card(card) = c {
+                    self.fresh_play(card, 2);
+                }
+            }
+            (b, 1) if b == id::VASSAL => {
+                self.anchor(b);
+                if let Choice::Card(card) = c {
+                    self.fresh_play(card, 1);
+                }
+            }
+            (b, 0) if b == id::BAND_OF_MISFITS => {
+                self.anchor(b);
+                if let Choice::Card(card) = c {
+                    self.open.push(Open { card, nth: 0, windows: 0, asks: Self::asks(card, 1) });
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn asks(card: CardId, times: u8) -> u8 {
+        if card == id::THRONE_ROOM {
+            times
+        } else {
+            0
+        }
+    }
+
+    fn fresh_play(&mut self, card: CardId, times: u8) {
+        let nth = self.fresh.entry(card).or_default();
+        let windows = if card == id::ROYAL_CARRIAGE || card == id::RATCATCHER { 0 } else { times };
+        self.open.push(Open { card, nth: *nth, windows, asks: Self::asks(card, times) });
+        *nth += 1;
+    }
+
+    /// `by` is resolving: the plays above its latest entry are over.
+    fn anchor(&mut self, by: CardId) {
+        if let Some(i) = self.open.iter().rposition(|o| o.card == by) {
+            self.open.truncate(i + 1);
+        }
+    }
+
+    /// A window that offers the subject's Carriage: a call replays the play it is about once
+    /// more, inside its window; any other answer closes that window.
+    fn window(&mut self, s: &State, d: Decision, c: Choice) -> Option<Open> {
+        let carriage = s.slot_of(id::ROYAL_CARRIAGE)?;
+        if s.count(Loc::Tavern(d.subject), carriage) == 0 || !s.legal().contains(Choice::Card(id::ROYAL_CARRIAGE)) {
+            return None;
+        }
+        let in_play = |card| s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(d.subject), k) > 0);
+        let i = self.open.iter().rposition(|o| o.windows > 0 && in_play(o.card))?;
+        let target = self.open[i];
+        if c == Choice::Card(id::ROYAL_CARRIAGE) {
+            self.open.push(Open { windows: 0, asks: Self::asks(target.card, 1), ..target });
+            Some(target)
+        } else {
+            self.open[i].windows -= 1;
+            None
+        }
+    }
 }
 
 impl Reserve {
-    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+    /// `replayed`: the card the oracle's `Resolving` says a Carriage call replays.
+    fn see(&mut self, s: &State, d: Decision, c: Choice, replayed: Option<CardId>) {
         let Choice::Card(id) = c else { return };
         if !on_the_mat(id) {
             return;
@@ -243,8 +361,8 @@ impl Reserve {
                 self.turn =
                     if self.turn.0 == s.turn.number { (s.turn.number, self.turn.1 + 1) } else { (s.turn.number, 1) };
                 self.turns_with_two_calls += u64::from(self.turn.1 == 2);
-                if id == id::ROYAL_CARRIAGE {
-                    let kind = window_card(s).and_then(|c| REPLAYED.iter().position(|&(k, _)| k == c));
+                if let Some(r) = replayed {
+                    let kind = REPLAYED.iter().position(|&(k, _)| k == r);
                     self.replays[kind.unwrap_or(REPLAYED.len())] += 1;
                 }
             }
@@ -771,6 +889,7 @@ struct Game {
     plays: BTreeMap<CardId, u64>,
     kinds: BTreeMap<String, u64>,
     reserve: Reserve,
+    resolving: Resolving,
     misfits: Misfits,
     end: Option<State>,
     measure: Measure,
@@ -877,6 +996,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         plays: BTreeMap::new(),
         kinds: BTreeMap::new(),
         reserve: Reserve::default(),
+        resolving: Resolving::default(),
         misfits: Misfits::default(),
         end: None,
         measure: Measure::default(),
@@ -893,7 +1013,12 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let c = choose(cfg.agent, d, &legal, &mut agent);
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
-        game.reserve.see(&s, d, c);
+        game.resolving.at_turn(s.turn.number);
+        let replayed = game.resolving.see(Some(&s), d, c).map(|o| o.card);
+        if let Some(r) = replayed {
+            *plays.entry(r).or_default() += 1;
+        }
+        game.reserve.see(&s, d, c, replayed);
         game.misfits.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
@@ -901,6 +1026,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         for a in steps.take_auto() {
             plays_of(&s, a.decision, a.choice, &mut plays);
+            game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
         }
         game.steps += 1;
@@ -1295,7 +1421,7 @@ mod tests {
         let mut g = Game::new(&["Ratcatcher", "Throne Room", "Possession"]);
         let mut seen = Reserve::default();
         let mut step = |g: &mut Game, c: Choice| {
-            seen.see(&g.s, g.s.decision().expect("a decision"), c);
+            seen.see(&g.s, g.s.decision().expect("a decision"), c, None);
             g.step(c);
         };
         g.to_mat(P0, id::RATCATCHER);
