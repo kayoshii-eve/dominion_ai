@@ -428,7 +428,7 @@ expect aside_play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_SUPPLY)/'" \
   "a_play_aside_followed_by_the_next_turn_s_start"
 expect way_offered_on_the_aside_play "test result: FAILED" \
-  "edit src/turn.rs 's/way && !matches!\(me\.this, This::Aside\) && /way \&\& /'" \
+  "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this, This::Aside\) && /s.has_way() \&\& /'" \
   "each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not"
 expect way_runs_the_card_s_own_instructions "test result: FAILED" \
   "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
