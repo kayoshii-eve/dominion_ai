@@ -25,7 +25,7 @@
 
 ## エンジンが自分で答える決定
 
-- A1. `Rules::auto_single` が有効な時、エンジンは合法手が1つの決定に自分で答え、呼び出し側に返さない。ただし、あるターンに呼び出し側へ返した決定が1つもなければ、次のターンの最初の決定は、合法手が1つでも返す。どのターンにも Action フェイズの決定があるので、`step` は2ターン以内に必ず戻る。両方のプレイヤーのどの決定にも手が1つしかない対局（Chapel で山札を空にし、0 コインで買える山が尽きた時など）でも止まらずに戻る。この決まりは状態（`Turn::returned` と `Turn::return_first`）だけで決まるので、シードと記録した手からの再生は変わらない。テスト `a_game_of_forced_choices_returns_to_the_caller_and_replays`。 Debt を返す手が出る決定は、決定自身の答えが1つでも合法手が2つになるので返す。返す手は、決定自身の合法手がない決定には出ない（決定にならずに効果が終わる）。
+- A1. `Rules::auto_single` が有効な時、エンジンは合法手が1つの決定に自分で答え、呼び出し側に返さない。ただし、あるターンに呼び出し側へ返した決定が1つもなければ、次のターンの最初の決定は、合法手が1つでも返す。どのターンにも Action フェイズの決定があるので、`step` は2ターン以内に必ず戻る。両方のプレイヤーのどの決定にも手が1つしかない対局（Chapel で山札を空にし、0 コインで買える山が尽きた時など）でも止まらずに戻る。この決まりは状態（`Turn::returned` と `Turn::return_first`）だけで決まるので、シードと記録した手からの再生は変わらない。テスト `a_game_of_forced_choices_returns_to_the_caller_and_replays`。この規則は、2026-12-16 にユーザーが、書いてあるとおりでよいと確かめた。 Debt を返す手が出る決定は、決定自身の答えが1つでも合法手が2つになるので返す。返す手は、決定自身の合法手がない決定には出ない（決定にならずに効果が終わる）。
   - 追加ターン（Outpost のターンと Possession のターン）も1つのターンとして数える。「決定を1つも返さなかったターン」は、種類を問わず直前のターンで、Possession のターンでは、操る人に返した決定もそのターンに返した決定に入る。返す決定は、そのターンの決定の actor（Possession のターンなら操る人）が受け取る。どのターンにも Action フェイズの決定があるので、2ターン以内に戻ることは変わらない。テスト `a_turn_after_a_possessed_turn_that_returned_nothing_returns_its_first_decision`（札のない Possession のターンの後、操られた人の普通のターンの最初の決定が、手が Stop だけでも返る）、`a_possessed_turn_after_a_turn_that_returned_nothing_returns_its_first_decision_to_the_possessor`（何も返さなかった Outpost のターンの後、Possession のターンの最初の決定が、手が Stop だけでも操る人に返る）、`a_turn_after_an_outpost_turn_that_returned_nothing_returns_its_first_decision`。
 
 ## 山札から札を取る時
