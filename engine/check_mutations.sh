@@ -2,8 +2,9 @@
 # Applies one card-author mistake at a time to a copy of the crate and requires the build to
 # reject it with the expected error, then runs the crate's unit tests. Prints the number of
 # mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. The copies are checked by as many workers as the
-# machine has cores (MUTATION_JOBS overrides), each with its own target directory; the results
+# repository's data/, which build.rs reads. The copies are checked by min(12, cores) workers
+# (MUTATION_JOBS overrides; 12 is the limit for checks on a shared machine), each with its own
+# target directory; the results
 # print in the order below. Exit status: the number of mutations that compiled, plus one if the
 # unit tests failed. Two mutations with one name stop the script with status 64 before anything
 # runs. With --no-unit-tests, a caller that has run the unit tests itself
@@ -184,6 +185,39 @@ expect in_place_fired_unhandled "error[E0004]" \
 expect card_reads_a_play_s_record "error[E0616]" \
   "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
 
+# The in-play records (zones.rs, setup.rs): a record keeps its identity while it is busy, a
+# pending host, or the card that played one; any other settles when the table is full, and the
+# pinned bound counts one record a copy.
+expect pinned_ignores_hosts "test result: FAILED" \
+  "edit src/zones.rs 's/self\.staying\(pending_hosts\)\.bits\(\) \| playing/playing/'" \
+  "zones::tests::enter_play_settles zones::tests::a_player_and"
+expect pinned_ignores_players_of_busy_cards "test result: FAILED" \
+  "edit src/zones.rs 's/let playing = self\.staying\(HostSet::from_bits\(busy\)\)\.bits\(\);/let playing = busy;/'" \
+  "zones::tests::a_player_and"
+expect nothing_settles "test result: FAILED" \
+  "edit src/zones.rs 's/\(free != 0\)\.then/(free != 0 \&\& free == 0).then/'" \
+  "zones::tests::a_player_and zones::tests::enter_play_settles"
+expect throne_room_pins_two "test result: FAILED" \
+  "edit src/setup.rs 's/THRONE_ROOM, 1, 1, 0\)\.pins\(1\)/THRONE_ROOM, 1, 1, 0).pins(2)/'" \
+  "setup::tests::every_ten_pile_kingdom"
+
+# Royal Carriage's replay: the called copy joins the replayed card's keeps (it stays with a
+# Duration card, and cannot settle while every record is in use), the replay keeps what it sets
+# up for a later turn, it opens no window of its own (the window it runs in offers the next call,
+# and nested windows would pass the stack bound), and a call is not a play that resolves.
+expect replay_keeps_nothing "test result: FAILED" \
+  "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
+  "a_carriage_that_replayed_caravan with_every_record_in_use"
+expect replay_drops_what_it_sets_up "test result: FAILED" \
+  "edit src/turn.rs 's/This::InPlay\(r\), runs\), card, true\);/This::InPlay(r), runs), card, false);/'" \
+  "a_carriage_that_replayed_caravan"
+expect replay_opens_its_own_window "test result: FAILED" \
+  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), runs\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), runs), card, 0, true, true);/'" \
+  "a_chain_with_royal_carriage two_carriages_both"
+expect call_resolves_like_a_play "test result: FAILED" \
+  "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
+  "a_called_ratcatcher_is_offered_no_call"
+
 # The parallel checks (par.rs): a tally's merge names every field, so a new field that the merge
 # does not add cannot compile; the split of the indices and the second pass over the ranges
 # after a failure are held by unit tests that compare the tallies at several thread counts.
@@ -198,7 +232,8 @@ expect ranges_after_a_failure_not_replayed "test result: FAILED" \
   "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
   "reaches_the_ranges several_threads"
 
-workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
+cores=$(getconf _NPROCESSORS_ONLN)
+workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
 for ((w = 0; w < workers; w++)); do
   (
     export CARGO_TARGET_DIR="$targets/$w"

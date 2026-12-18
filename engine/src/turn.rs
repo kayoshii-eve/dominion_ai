@@ -1567,7 +1567,23 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.zones.mark_unaffected(attack, player);
             none
         }
-        Step::Replay { .. } => todo!("Royal Carriage's replay: the probe unit"),
+        Step::Replay { target, by } => {
+            let found = target.and_then(|r| s.zones.find(r).map(|c| (r, c.owner(), c.card())));
+            let Some((r, owner, card)) = found else { return Some(none) };
+            // `by` joins the target's `keeps` before anything else runs, as Throne Room's does in
+            // `Step::Play`: the called Royal Carriage is not busy, and once kept it cannot settle.
+            // It then leaves play no earlier than the target (Dominion-Adventures-Rules p.15).
+            // Reading, through the one-step rule of `Zones::staying`: a Carriage that replayed a
+            // Throne Room which played a Duration card is discarded while that Throne Room stays
+            // (Q-0026).
+            s.zones.keep(r, by);
+            let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
+            // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
+            // window, which opens again after it and offers the next call, and the target's own
+            // `NextPlay`, below that window, keeps its record busy until its last play is done.
+            plan_one(s, steps, Me::new(owner, r, This::InPlay(r), runs), card, true);
+            none
+        }
         Step::PlaySupply { card, me } => {
             plan_play(s, steps, Me::new(me.owner, me.host, This::Supply(card), card), card, 0, true, true);
             none
@@ -1587,6 +1603,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
 /// its kind. The Attack window names `me.host`, whose record holds who is unaffected. `lasts`:
 /// this play keeps what it sets up for a later turn; `repeats_last`: the plays left will.
 fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8, repeats_last: bool, lasts: bool) {
+    plan_one(s, steps, me, played, lasts);
+    steps.push(Frame::Engine(EngineFrame::Resolved { me, plays_left, repeats_last }));
+}
+
+/// The frames of one play of `me` up to its instructions, without `Resolved`.
+fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool) {
     s.turn.played.bump(played);
     // A reaction answers one play: the second play of a repeated Attack can be answered again
     // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0013).
@@ -1605,7 +1627,6 @@ fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left:
     } else {
         steps.push(Frame::Engine(EngineFrame::Playing { me, follow: follow(s, played), lasts }));
     }
-    steps.push(Frame::Engine(EngineFrame::Resolved { me, plays_left, repeats_last }));
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).
@@ -2612,8 +2633,8 @@ mod rules {
     /// An Action played from the Action decision always finds an in-play record. When every
     /// record is live, `enter_play` settles one that nothing pins; the records pinned are at
     /// most `pinned_bound` less the play that enters, and setup refuses a kingdom whose bound
-    /// passes `IN_PLAY_CAP`. The deepest kingdom of the cards the engine runs holds every kind
-    /// that pins (Throne Room, Vassal, Caravan, Outpost): 51 of 64. Here all 64 records are live
+    /// passes `IN_PLAY_CAP`. This kingdom holds four kinds that pin (Throne Room, Vassal,
+    /// Caravan, Outpost), one record a copy: 41 of 64. Here all 64 records are live
     /// and none pinned, and the Village is played: in play, its Action used, out of the hand
     /// (Dominion2nd p.8: a played card goes into play).
     #[test]
@@ -2631,7 +2652,7 @@ mod rules {
             "Market",
         ];
         let k = Kingdom::from_names(&worst, &[]).expect("runs");
-        assert_eq!(k.pinned_bound(), 51);
+        assert_eq!(k.pinned_bound(), 41);
         assert!(k.pinned_bound() < crate::zones::IN_PLAY_CAP);
         let mut g = Game::new(&["Village"], Rules::default());
         g.hand(P0, &[(id::VILLAGE, 1), (id::COPPER, 4)]);

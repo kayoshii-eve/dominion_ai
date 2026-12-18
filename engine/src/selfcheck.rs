@@ -56,10 +56,11 @@ pub const BASE_SET: [&str; 26] = [
 /// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
-/// Band of Misfits (Dominion-Rules-DarkAges p.5). A
+/// Band of Misfits (Dominion-Rules-DarkAges p.5) and Royal Carriage (Dominion-Adventures-Rules
+/// p.15). A
 /// self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
 /// every shorter prefix (`pool`) drawing the kingdoms it drew before the cards after it ran.
-pub const KINGDOM_CARDS: [&str; 31] = [
+pub const KINGDOM_CARDS: [&str; 32] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -91,6 +92,7 @@ pub const KINGDOM_CARDS: [&str; 31] = [
     "Workshop",
     "Ratcatcher",
     "Band of Misfits",
+    "Royal Carriage",
 ];
 
 /// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
@@ -196,12 +198,278 @@ pub struct Reserve {
     pub empty_hand_calls: u64,
     /// Throne Room's choices of one.
     pub throne_room_plays: u64,
+    /// Royal Carriage's calls, each one a replay, by the kind of the card replayed (`REPLAYED`,
+    /// the last place: any other kind).
+    pub replays: [u64; REPLAYED.len() + 1],
+    /// Royal Carriage's calls whose replayed play `Resolving` cannot tell; the play count is not
+    /// compared at those steps.
+    pub calls_unseen: u64,
     /// The turn of the last call and the calls in it, while a game runs.
     turn: (u16, u64),
 }
 
+/// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
+const REPLAYED: [(CardId, &str); 6] = [
+    (id::CARAVAN, "caravan"),
+    (id::THRONE_ROOM, "throne_room"),
+    (id::BAND_OF_MISFITS, "band_of_misfits"),
+    (id::VASSAL, "vassal"),
+    (id::OUTPOST, "outpost"),
+    (id::RATCATCHER, "ratcatcher"),
+];
+
+/// A play `Resolving` names: its card and, among the turn's plays of that card with a record of
+/// their own, its place (for a Throne Room, its place among the turn's Throne Rooms).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Open {
+    pub(crate) card: CardId,
+    pub(crate) nth: u16,
+}
+
+/// What `Resolving` says of a Royal Carriage call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    /// The call replays this play.
+    Replays(Open),
+    /// The record cannot tell which play the window is about, so the oracles skip what the
+    /// replay changes.
+    Unknown,
+}
+
+/// One card's plays that `Resolving` keeps: two plays of the card a Throne Room played, one of
+/// any other.
+#[derive(Clone, Copy, Debug)]
+struct Plays {
+    open: Open,
+    times: u8,
+    /// The end of each play is a window when a Carriage waits on the mat: the card stays in play
+    /// while it resolves and has a record of its own. Not for Royal Carriage and Ratcatcher (they
+    /// put themselves on the mat, p.14, p.15), a replay (it runs inside its target's window) or
+    /// a card played where it lies.
+    shows: bool,
+    /// The plays not yet over, the one resolving included: at least `lo`, at most `hi`.
+    lo: u8,
+    hi: u8,
+    /// Plays known to be past the point where the card asks: Throne Room's and Band of Misfits'
+    /// pick at the start of each play, Vassal's offer of the card it turned up (at most once).
+    asked: u8,
+}
+
+impl Plays {
+    fn can_ask(&self) -> bool {
+        self.asked < self.times && self.times - self.asked >= self.lo.max(1)
+    }
+}
+
+/// The plays of the turn whose resolution the choices have not yet shown to be over, the
+/// latest last: what a player at the table keeps in mind to know which Action has just finished
+/// when a Royal Carriage may be called (Dominion-Adventures-Rules p.15). Built from the choices,
+/// the legal list and the public zones (the Tavern mat and what is in play) alone, never from the
+/// engine's frames, so that the card a call replays is the oracles' answer and not the engine's.
+///
+/// The rule: a play may be called on only when its own resolution ends, and only while a
+/// Carriage is on its owner's mat and the card is in play. Plays end in the reverse order they
+/// started. So the end of a play that stays in play is a window exactly when a Carriage waits;
+/// with none on the mat it passes unseen, and so does every end of a Carriage, a Ratcatcher, a
+/// replay or a card played where it lies. A Carriage reaches the mat only through a choice that
+/// plays it, and leaves only through a call, so the record knows the count between choices.
+///
+/// What each choice shows:
+/// - Before any choice: if the mat held no Carriage since the last choice, any of the plays may
+///   have ended unseen (each one's `lo` falls to 0); the ends that show nothing may have passed
+///   whatever the mat holds.
+/// - A choice of the turn (playing a card from hand, buying): nothing is resolving.
+/// - Throne Room's or Band of Misfits' pick: it starts one play of that card, the latest one
+///   with picks left (each play picks once), so every play above it is over and that card has
+///   exactly its unpicked plays and this one left.
+/// - Vassal's offer: one play of Vassal is resolving and has not offered yet. If two records of
+///   Vassal could be that play (the upper one may have ended unseen without offering), the record
+///   cannot tell.
+/// - A window: it ends the topmost play that may still be resolving, shows, and is in play. If
+///   the plays above a candidate may all be over and a lower one is also a candidate (the case
+///   of the review of pull request 32: Throne Room plays Vassal, Vassal's first play ends unseen
+///   with an empty mat, its second play plays a Carriage, and the window after it is declined),
+///   the record cannot tell whether the next window is the Vassal's or the Throne Room's.
+///
+/// When the record cannot tell, it says so: a call then is `Call::Unknown`, and every later call
+/// is too until the next choice of the turn (the record does not know what the unknown replay
+/// started).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Resolving {
+    open: Vec<Plays>,
+    /// Plays started this turn with a record of their own, by kind, for `Open::nth`.
+    fresh: BTreeMap<CardId, u16>,
+    turn: u16,
+    /// Carriages on the mat of the player whose turn it is, read at each agent's choice and
+    /// followed through the choices the run loop makes itself.
+    mat: u8,
+    /// The record could not place a choice; it is not used again until the next choice of the
+    /// turn.
+    lost: bool,
+}
+
+impl Resolving {
+    /// Forgets the plays of an earlier turn.
+    pub(crate) fn at_turn(&mut self, number: u16) {
+        if self.turn != number {
+            *self = Resolving { turn: number, ..Resolving::default() };
+        }
+    }
+
+    /// Takes one decision and its choice, in the order made (the run loop's own answers after
+    /// the choice that led to them). `before`: the state the choice was made in, given for the
+    /// choices an agent makes, the only ones that can call a Carriage. Returns what a call
+    /// replays.
+    pub(crate) fn see(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Call> {
+        if let Some(s) = before {
+            self.mat = s.slot_of(id::ROYAL_CARRIAGE).map_or(0, |k| s.count(Loc::Tavern(s.turn.player), k));
+        }
+        for p in &mut self.open {
+            if self.mat == 0 || !p.shows {
+                p.lo = 0;
+            }
+        }
+        let Asker::Card(by) = d.kind.asker else {
+            return match d.kind.step {
+                0 => {
+                    self.open.clear();
+                    self.lost = false;
+                    match c {
+                        Choice::Card(card) if d.kind.asker == Asker::Turn(Phase::Action) => self.fresh_play(card, 1),
+                        _ => {}
+                    }
+                    None
+                }
+                1 => self.window(before?, d, c),
+                _ => None,
+            };
+        };
+        let times = match (by, d.kind.step) {
+            (b, 0) if b == id::THRONE_ROOM => 2,
+            (b, 0) if b == id::BAND_OF_MISFITS => 1,
+            (b, 1) if b == id::VASSAL => 1,
+            _ => return None,
+        };
+        if !self.lost {
+            let asker = if by == id::VASSAL {
+                self.offering()
+            } else {
+                self.open.iter().rposition(|p| p.open.card == by && p.asked < p.times)
+            };
+            match asker {
+                Some(i) => self.asks(i, by == id::VASSAL),
+                None => self.lost = true,
+            }
+        }
+        match c {
+            Choice::Card(card) if by == id::BAND_OF_MISFITS && !self.lost => {
+                let open = Open { card, nth: 0 };
+                self.open.push(Plays { open, times: 1, shows: false, lo: 1, hi: 1, asked: 0 });
+            }
+            Choice::Card(card) if by != id::BAND_OF_MISFITS => self.fresh_play(card, times),
+            _ => {}
+        }
+        None
+    }
+
+    /// The play of `open[i]` asks. Throne Room and Band of Misfits pick once in every play, so
+    /// the card has exactly this play and its unpicked ones left; Vassal offers at most once in
+    /// a play, so at most that many.
+    fn asks(&mut self, i: usize, at_most: bool) {
+        self.at(i);
+        let p = &mut self.open[i];
+        let left = p.times - p.asked;
+        (p.lo, p.hi) = if at_most { (p.lo.max(1), p.hi.min(left)) } else { (left, left) };
+        p.asked += 1;
+    }
+
+    /// The record of the Vassal play that offers: the topmost one that can still offer, if no
+    /// other below it could be the one resolving.
+    fn offering(&self) -> Option<usize> {
+        let mut found = None;
+        for (i, p) in self.open.iter().enumerate().rev() {
+            if p.open.card == id::VASSAL && p.can_ask() {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(i);
+            }
+            if p.lo > 0 {
+                break;
+            }
+        }
+        found
+    }
+
+    /// A play of `card`, `times` over, with a record of its own; counted for `Open::nth` even
+    /// when the record is lost, so that later plays keep their place.
+    fn fresh_play(&mut self, card: CardId, times: u8) {
+        let nth = self.fresh.entry(card).or_default();
+        let open = Open { card, nth: *nth };
+        *nth += 1;
+        self.mat += u8::from(card == id::ROYAL_CARRIAGE);
+        if !self.lost {
+            let shows = card != id::ROYAL_CARRIAGE && card != id::RATCATCHER;
+            self.open.push(Plays { open, times, shows, lo: times, hi: times, asked: 0 });
+        }
+    }
+
+    /// The play of `open[i]` is resolving: the plays above it are over, and those below it are
+    /// not.
+    fn at(&mut self, i: usize) {
+        self.open.truncate(i + 1);
+        for p in &mut self.open[..i] {
+            p.lo = p.lo.max(1);
+        }
+    }
+
+    /// A window that offers the subject's Carriage: a call replays the play it ends once more,
+    /// inside its window; any other answer closes that window.
+    fn window(&mut self, s: &State, d: Decision, c: Choice) -> Option<Call> {
+        let carriage = s.slot_of(id::ROYAL_CARRIAGE)?;
+        if s.count(Loc::Tavern(d.subject), carriage) == 0 || !s.legal().contains(Choice::Card(id::ROYAL_CARRIAGE)) {
+            return None;
+        }
+        let call = c == Choice::Card(id::ROYAL_CARRIAGE);
+        self.mat = self.mat.saturating_sub(u8::from(call));
+        if self.lost {
+            return call.then_some(Call::Unknown);
+        }
+        let in_play = |card| s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(d.subject), k) > 0);
+        let mut found = None;
+        for (i, p) in self.open.iter().enumerate().rev() {
+            if p.shows && p.hi > 0 && in_play(p.open.card) {
+                if found.is_some() {
+                    self.lost = true;
+                    return call.then_some(Call::Unknown);
+                }
+                found = Some(i);
+                if p.lo > 0 {
+                    break;
+                }
+            }
+        }
+        let i = found?;
+        self.at(i);
+        let p = &mut self.open[i];
+        p.lo = p.lo.max(1);
+        p.asked = p.asked.max(p.times + 1 - p.hi);
+        if call {
+            let open = p.open;
+            self.open.push(Plays { open, times: 1, shows: false, lo: 1, hi: 1, asked: 0 });
+            return Some(Call::Replays(open));
+        }
+        (p.lo, p.hi) = (p.lo - 1, p.hi - 1);
+        if p.hi == 0 {
+            self.open.pop();
+        }
+        None
+    }
+}
+
 impl Reserve {
-    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+    /// `call`: what the oracle's `Resolving` says a Carriage call replays.
+    fn see(&mut self, s: &State, d: Decision, c: Choice, call: Option<Call>) {
         let Choice::Card(id) = c else { return };
         if !on_the_mat(id) {
             return;
@@ -216,6 +484,14 @@ impl Reserve {
                 self.turn =
                     if self.turn.0 == s.turn.number { (s.turn.number, self.turn.1 + 1) } else { (s.turn.number, 1) };
                 self.turns_with_two_calls += u64::from(self.turn.1 == 2);
+                match call {
+                    Some(Call::Replays(r)) => {
+                        let kind = REPLAYED.iter().position(|&(k, _)| k == r.card);
+                        self.replays[kind.unwrap_or(REPLAYED.len())] += 1;
+                    }
+                    Some(Call::Unknown) => self.calls_unseen += 1,
+                    None => {}
+                }
             }
             Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => self.throne_room_plays += 1,
             _ => {}
@@ -231,6 +507,8 @@ impl Reserve {
         self.possessed_calls += game.possessed_calls;
         self.empty_hand_calls += game.empty_hand_calls;
         self.throne_room_plays += game.throne_room_plays;
+        self.replays.iter_mut().zip(game.replays).for_each(|(n, x)| *n += x);
+        self.calls_unseen += game.calls_unseen;
     }
 }
 
@@ -344,6 +622,8 @@ impl Reserve {
             possessed_calls,
             empty_hand_calls,
             throne_room_plays,
+            replays,
+            calls_unseen,
             turn: _,
         } = *later;
         self.played_games += played_games;
@@ -353,6 +633,8 @@ impl Reserve {
         self.possessed_calls += possessed_calls;
         self.empty_hand_calls += empty_hand_calls;
         self.throne_room_plays += throne_room_plays;
+        self.replays.iter_mut().zip(replays).for_each(|(n, x)| *n += x);
+        self.calls_unseen += calls_unseen;
     }
 }
 
@@ -464,6 +746,17 @@ impl fmt::Display for Report {
                 r.empty_hand_calls,
                 r.throne_room_plays
             )?;
+        }
+        if self.plays.get(&id::ROYAL_CARRIAGE).is_some_and(|&n| n > 0) {
+            let by_kind: Vec<String> = REPLAYED
+                .iter()
+                .map(|&(_, name)| name)
+                .chain(["other"])
+                .zip(r.replays)
+                .map(|(k, n)| format!("{k}={n}"))
+                .collect();
+            let calls = r.replays.iter().sum::<u64>() + r.calls_unseen;
+            writeln!(f, "carriage calls={calls} calls_unseen={} replays={}", r.calls_unseen, by_kind.join(" "))?;
         }
         let x = &self.misfits;
         if x.played_games > 0 {
@@ -727,6 +1020,7 @@ struct Game {
     plays: BTreeMap<CardId, u64>,
     kinds: BTreeMap<String, u64>,
     reserve: Reserve,
+    resolving: Resolving,
     misfits: Misfits,
     end: Option<State>,
     measure: Measure,
@@ -833,6 +1127,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         plays: BTreeMap::new(),
         kinds: BTreeMap::new(),
         reserve: Reserve::default(),
+        resolving: Resolving::default(),
         misfits: Misfits::default(),
         end: None,
         measure: Measure::default(),
@@ -849,7 +1144,12 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let c = choose(cfg.agent, d, &legal, &mut agent);
         let mut plays = BTreeMap::new();
         plays_of(&s, d, c, &mut plays);
-        game.reserve.see(&s, d, c);
+        game.resolving.at_turn(s.turn.number);
+        let call = game.resolving.see(Some(&s), d, c);
+        if let Some(Call::Replays(r)) = call {
+            *plays.entry(r.card).or_default() += 1;
+        }
+        game.reserve.see(&s, d, c, call);
         game.misfits.see(&s, d, c);
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
@@ -857,12 +1157,15 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         for a in steps.take_auto() {
             plays_of(&s, a.decision, a.choice, &mut plays);
+            game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
         }
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
-        game.failure = (checks.step)(&s, &totals, bounds).or_else(|| (checks.plays)(&s, &before, &plays));
+        let unseen = call == Some(Call::Unknown);
+        game.failure = (checks.step)(&s, &totals, bounds)
+            .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
@@ -1251,7 +1554,7 @@ mod tests {
         let mut g = Game::new(&["Ratcatcher", "Throne Room", "Possession"]);
         let mut seen = Reserve::default();
         let mut step = |g: &mut Game, c: Choice| {
-            seen.see(&g.s, g.s.decision().expect("a decision"), c);
+            seen.see(&g.s, g.s.decision().expect("a decision"), c, None);
             g.step(c);
         };
         g.to_mat(P0, id::RATCATCHER);
@@ -1653,6 +1956,175 @@ mod tests {
         for _ in 0..10_000 {
             s.step(Choice::Stop, &mut chance).expect("Stop is always legal here");
         }
+    }
+
+    const RC: Choice = Choice::Card(id::ROYAL_CARRIAGE);
+    const KIT: [CardId; 8] = [
+        id::THRONE_ROOM,
+        id::VASSAL,
+        id::BAND_OF_MISFITS,
+        id::CARAVAN,
+        id::OUTPOST,
+        id::ROYAL_CARRIAGE,
+        id::VILLAGE,
+        id::COPPER,
+    ];
+
+    /// A kit game of P0's first turn: `hand`, the deck `top` over Silvers, `mat` on P0's Tavern
+    /// mat. P0 answers with `next` from the first Action decision to the end of the turn. Each
+    /// choice after the first `withheld` goes to `Resolving`, and every step's plays are compared
+    /// with the engine's as the self-check compares them, except at a call the record cannot
+    /// tell. Returns the calls and the Action phase's choices and those of Throne Room, Vassal
+    /// and Band of Misfits, as words.
+    fn carriage_turn(
+        hand: &[CardId],
+        top: &[CardId],
+        mat: &[CardId],
+        withheld: usize,
+        mut next: impl FnMut(&State, Decision) -> Choice,
+    ) -> (Vec<Call>, Vec<String>) {
+        let piles = ["Throne Room", "Vassal", "Band of Misfits", "Caravan", "Outpost", "Village", "Royal Carriage"];
+        let mut g = kit::Game::with(&piles, Rules { auto_single: false }, 17);
+        for &c in mat {
+            g.to_mat(Player::P0, c);
+        }
+        g.arrange(Player::P0, hand, top, &[id::SILVER; 8], &[]);
+        g.action_phase();
+        let (mut record, mut calls, mut words) = (Resolving::default(), Vec::new(), Vec::new());
+        let named = |c: Choice| match c {
+            Choice::Card(id) => id.name().to_string(),
+            c => format!("{c:?}"),
+        };
+        for n in 0.. {
+            let Some(d) = g.s.decision().filter(|_| g.s.turn.number == 1) else { break };
+            assert!(n < 200, "a kit turn of 200 decisions");
+            let c = next(&g.s, d);
+            let mut plays = BTreeMap::new();
+            plays_of(&g.s, d, c, &mut plays);
+            let call = if n < withheld { None } else { record.see(Some(&g.s), d, c) };
+            if let Some(Call::Replays(o)) = call {
+                *plays.entry(o.card).or_default() += 1;
+            }
+            calls.extend(call);
+            match d.kind.asker {
+                Asker::Turn(Phase::Action) => {
+                    words.push(format!("{}{}", ["", "window "][d.kind.step.min(1) as usize], named(c)))
+                }
+                Asker::Card(by) if [id::THRONE_ROOM, id::VASSAL, id::BAND_OF_MISFITS].contains(&by) => {
+                    words.push(format!("{}>{}", by.name(), named(c)))
+                }
+                _ => {}
+            }
+            let before = g.s;
+            g.step(c);
+            if call != Some(Call::Unknown) {
+                if let Some((_, e)) = plays_match(&g.s, &before, &plays) {
+                    panic!("{e} after {words:?}");
+                }
+            }
+        }
+        (calls, words)
+    }
+
+    /// Answers with `choices` in order, then Stop where it is legal, else the first choice.
+    fn scripted(choices: &[Choice]) -> impl FnMut(&State, Decision) -> Choice + '_ {
+        let mut rest = choices.iter().copied();
+        move |s, _| {
+            let legal = s.legal();
+            let after = if legal.contains(Choice::Stop) { Choice::Stop } else { legal.as_slice()[0] };
+            rest.next().unwrap_or(after)
+        }
+    }
+
+    const TR_VASSAL: [CardId; 5] = [id::THRONE_ROOM, id::VASSAL, id::COPPER, id::COPPER, id::COPPER];
+
+    /// The game of the review of pull request 32, reduced to five decisions: Throne Room plays
+    /// Vassal; its first play turns up a Copper and ends unseen, no Carriage on the mat; its
+    /// second turns up a Carriage and plays it; the window after it is declined, and the next
+    /// one called. The engine replays the Throne Room. From the choices and the public zones the
+    /// next window may as well be the Vassal's (had the first play played the Carriage and the
+    /// second turned up a card that is not an Action), so the record says it cannot tell; the
+    /// old record named the Vassal. When the first play offers a card too, the second offer
+    /// shows that the first play is over, and the record names the Throne Room.
+    #[test]
+    fn a_window_after_a_play_that_may_have_ended_unseen_is_a_call_the_record_cannot_tell() {
+        let (tr, vassal) = (Choice::Card(id::THRONE_ROOM), Choice::Card(id::VASSAL));
+        let (calls, _) = carriage_turn(
+            &TR_VASSAL,
+            &[id::COPPER, id::ROYAL_CARRIAGE],
+            &[],
+            0,
+            scripted(&[tr, vassal, RC, Choice::Stop, RC]),
+        );
+        assert_eq!(calls, [Call::Unknown]);
+        let choices = [tr, vassal, Choice::Stop, RC, Choice::Stop, RC];
+        let (calls, _) = carriage_turn(&TR_VASSAL, &[id::VILLAGE, id::ROYAL_CARRIAGE], &[], 0, scripted(&choices));
+        assert_eq!(calls, [Call::Replays(Open { card: id::THRONE_ROOM, nth: 0 })]);
+    }
+
+    /// Throne Room plays Vassal A, whose first play plays Vassal B from the deck; B turns up a
+    /// Copper. The offer of A's second play could be B's (the record saw no end of B), so the
+    /// record is lost, and even the call right after it, the Vassal's own window, is unknown.
+    #[test]
+    fn an_offer_two_vassals_could_make_leaves_the_record_lost_until_the_next_play_from_hand() {
+        let (tr, vassal) = (Choice::Card(id::THRONE_ROOM), Choice::Card(id::VASSAL));
+        let top = [id::VASSAL, id::COPPER, id::ROYAL_CARRIAGE];
+        let (calls, _) = carriage_turn(&TR_VASSAL, &top, &[], 0, scripted(&[tr, vassal, vassal, RC, RC]));
+        assert_eq!(calls, [Call::Unknown]);
+    }
+
+    /// A pick the record cannot place (here the record missed the play of the Throne Room, as
+    /// it would a forced answer the run loop does not return) leaves it lost: the call after
+    /// the Village the Throne Room plays is unknown; after the next play from hand it knows
+    /// again.
+    #[test]
+    fn a_pick_the_record_cannot_place_leaves_it_lost_until_the_next_play_from_hand() {
+        let hand = [id::THRONE_ROOM, id::VILLAGE, id::CARAVAN, id::COPPER, id::COPPER];
+        let stop = Choice::Stop;
+        let choices = [
+            Choice::Card(id::THRONE_ROOM),
+            Choice::Card(id::VILLAGE),
+            RC,
+            stop,
+            stop,
+            stop,
+            Choice::Card(id::CARAVAN),
+            RC,
+        ];
+        let (calls, _) = carriage_turn(&hand, &[], &[id::ROYAL_CARRIAGE; 2], 1, scripted(&choices));
+        assert_eq!(calls, [Call::Unknown, Call::Replays(Open { card: id::CARAVAN, nth: 0 })]);
+    }
+
+    fn kit_cards(rng: &mut Rng, n: usize) -> Vec<CardId> {
+        (0..n).map(|_| KIT[rng.below(KIT.len() as u32) as usize]).collect()
+    }
+
+    /// The search past 100,000 games, at constant cost: random first turns of the kit (five
+    /// cards in hand and six on the deck drawn from Throne Room, Vassal, Band of Misfits,
+    /// Caravan, Outpost, Royal Carriage, Village and Copper, and none to two Carriages on the
+    /// mat), answered by the greedy agent, with every step's plays compared with the engine's.
+    /// The old record failed this in its first thousand turns.
+    #[test]
+    fn the_record_and_the_engine_agree_on_random_turns_of_the_kit() {
+        let mut rng = Rng::new(0x5243);
+        let (games, mut called, mut calls, mut unseen) = (20_000, 0, 0, 0);
+        let mut shapes = std::collections::BTreeSet::new();
+        for _ in 0..games {
+            let (hand, top) = (kit_cards(&mut rng, 5), kit_cards(&mut rng, 6));
+            let mat = vec![id::ROYAL_CARRIAGE; rng.below(3) as usize];
+            let mut answers = Rng::new(rng.next_u64());
+            let (c, words) =
+                carriage_turn(&hand, &top, &mat, 0, |s, d| choose(Agent::Greedy, d, &s.legal(), &mut answers));
+            if !c.is_empty() {
+                called += 1;
+                calls += c.len();
+                unseen += c.iter().filter(|&&c| c == Call::Unknown).count();
+                shapes.insert(words);
+            }
+        }
+        println!("kit turns={games} with_calls={called} calls={calls} calls_unseen={unseen} shapes={}", shapes.len());
+        assert!(called >= games / 4 && shapes.len() >= games / 8, "{called} turns with calls, {} shapes", shapes.len());
+        assert!(unseen * 20 <= calls, "{unseen} of {calls} calls unseen");
     }
 }
 

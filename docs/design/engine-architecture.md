@@ -1315,7 +1315,7 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 ### Band of Misfits の単位で決めたこと
 
 - 置いたまま使う手順: `Step::PlaySupply { card, me }` は、`me`（場の Band of Misfits）の `host` をそのまま持ち、`this` を `This::Supply(card)`、`card` を Supply の札にした `Me` を作り、手札から使う使用と同じ `plan_play` に渡す。使用は Supply の札の種類で `Turn::played` に1つ数え、Band of Misfits の使用は別に1つ数える。Supply の札は動かない。Way の決定は `plan_play` の中で出るので、Way の札が入る単位 5 では、置いたまま使う使用にも同じ所で出る。
-- 使用の名指し方: `Played` の窓は、`me.this` が `This::InPlay(r)` なら今までどおり `About::Play(r)`、置いたまま使う使用なら新しい `About::InPlace(種類)` で開く。窓が作る `Fired::play` は `PlayId { owner, card, host: None }` で、`PlayId::host` を `Option<PlayRef>` にした。「使った時」の効果は Supply の札の種類を読み、Band of Misfits を読まない。場の記録がないことは `host` が空であることで表し、カードは `PlayId::host` を読めない（`check_mutations.sh` の `card_reads_a_play_s_record`）。`Step::Replay` の `target` も `Option<PlayRef>` にした（Royal Carriage の単位 3 は、空の時に何もしない形で書く）。採らなかった形: (1) `PlayId::host` に Band of Misfits の記録を入れる。`Me::host` と同じ意味になるが、使い直しの的が Band of Misfits になり、場にない使用を場の使用と区別できない。(2) `About::Play` に種類を足す。窓の欄が1バイト増え、`Attack` の窓まで形が変わる。(3) `About` に `Me` を持たせる。`Me` は 6 バイトで、フレームの 16 バイトの上限（`FRAME_MAX`）に収まらない。`PlayRef` と場の記録の表は変えていない。
+- 使用の名指し方: `Played` の窓は、`me.this` が `This::InPlay(r)` なら今までどおり `About::Play(r)`、置いたまま使う使用なら新しい `About::InPlace(種類)` で開く。窓が作る `Fired::play` は `PlayId { owner, card, host: None }` で、`PlayId::host` を `Option<PlayRef>` にした。「使った時」の効果は Supply の札の種類を読み、Band of Misfits を読まない。場の記録がないことは `host` が空であることで表し、カードは `PlayId::host` を読めない（`check_mutations.sh` の `card_reads_a_play_s_record`）。`Step::Replay` の `target` も `Option<PlayRef>` にした（Royal Carriage の単位 3 は、空の時に何もしない形で書いた）。採らなかった形: (1) `PlayId::host` に Band of Misfits の記録を入れる。`Me::host` と同じ意味になるが、使い直しの的が Band of Misfits になり、場にない使用を場の使用と区別できない。(2) `About::Play` に種類を足す。窓の欄が1バイト増え、`Attack` の窓まで形が変わる。(3) `About` に `Me` を持たせる。`Me` は 6 バイトで、フレームの 16 バイトの上限（`FRAME_MAX`）に収まらない。`PlayRef` と場の記録の表は変えていない。
 - `ActionResolved` の窓: `EngineFrame::Resolved` は `me.this` が `This::InPlay(r)` で、`r` がまだ場にある Action の時だけ窓を開く。置いたまま使う使用には開かないので、Royal Carriage は Supply の札に呼べず、内側の使用の終わりに Band of Misfits へ早く呼ぶこともできない（AD p.14、BM場外）。Band of Misfits の使用の終わりには、今までどおり開く。`NextPlay` も `me.this` を読む。場の記録の使用は、使い直しの種類を記録から取り、最後に記録の使用中の印を外す。置いたまま使う使用は種類を `This::Supply` から取り、使用中の印に触れない（印は外側の Band of Misfits の使用のもので、まだ終わっていない）。単位 1 のレビューが測った「`NextPlay` が使い直しの種類を `me.host` の記録から取る」所はこれで直った。
 - Attack の窓: 置いたまま使う Attack（Supply の Militia）の `AttackPlayed` の窓は `About::Play(me.host)` のままで、誰が影響を受けないかの印は Band of Misfits の記録に付く。印は使用ごとに消す（`plan_play` の `clear_unaffected`）ので、Throne Room で2回使っても混ざらない。
 - 自分を動かす指示: `Plan` の手順で `Me` を受け取り「この札」を動かすのは `to_tavern` だけである（`grep -n 'fn [a-z_]*(&mut self, [a-z]*: Me' engine/src/card.rs` は `to_tavern`、`hex_others`、`hold_until_next_turn`、`play_aside`、`become_card` を出し、動かすのは `to_tavern` だけ）。ほかの移動は種類と区画で札を名指すが、受け入れる札のカードのコードで `Loc::InPlay` を名指す所はない（テストを除いて検索して 0 件）。`Step::ToTavern` は単位 1 から `me.this` を読み、`This::Supply` では何もしない。
@@ -1391,6 +1391,98 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 8. 後のマイルストーン: 下の「後のマイルストーンの仕組み」。
 9. AI の側: サンプリングは観測を1回コピーし、相手の見えない位置に `unknown` の数から配る。状態に未来がないので、ノードごとに新しい `Chance` で進められる。観測とサンプリングはどの決定点でも定義する。相手の決定点では、フレームの宣言どおりに札を隠し、止まった決定に手がある配り方だけを引く（統合の単位）。観測の単位でも統合の単位でも、どの決定点でも両方の見る側について往復を確かめた。費用は暫定で測った（「観測、サンプリング、ログ（観測の単位）」）。
 
+## 場の記録の容量（m1-record-capacity）
+
+場の札のうち区別の要るもの（Throne Room と、それが使った札。後の効果を持つ Duration）は 64 の記録の表に入り、ほかは数に落ちる。準備は王国ごとの上限 `pinned_bound` が 64 を超える王国を拒む。Royal Carriage の単位（ブランチ `m1/royal-carriage`）は `pins` 2 の行を足し、それを含む王国は 71 から 81 になって拒まれた。この節は、記録が区別を要る間を決め直し、全部の拡張で要る数を測り、残る道を書く。
+
+### 規則
+
+記録が区別を要るのは、次のどれかの間だけである（`Zones::pinned`）。
+
+1. 使用中（`busy`）。使用か、使用の後の窓が開いている。Throne Room の2回目の使用も、Royal Carriage の呼び出しによる使用も、使われる札の使用中の間に起きる（`EngineFrame::NextPlay` が `plays_left` を数え終えるまで `busy` は外れない。Royal Carriage はその札の `ActionResolved` の窓で呼ばれる）。
+2. 別の札として振る舞う（`acts_as`、Overlord）。
+3. 保留効果のホスト。
+4. ホストか使用中の札を直接使った札（`staying` をホストと使用中の記録に掛けたもの）。ホストを使った札はクリーンアップで一緒に残る。使用中の札を使った札は、その使用が後の効果を登録すれば残る札になるので、使用が終わるまで固定する。
+
+前の規則は、`keeps` が空でない記録と、だれかの `keeps` に入っている記録を全部固定した。そのため Throne Room と、それが使った Village は、両方の使用が終わってもクリーンアップまで2つの記録を使った。`keeps` を読むのは `staying` だけなので（`grep -n keeps engine/src/zones.rs`）、ホストを持たない組の区別は、使用が終われば何にも使われない。
+
+### 健全である理由
+
+数に落ちた札が区別をまた要るのは、だれかがその記録の取っ手（`PlayRef`）を後で読む時だけである。取っ手を作れるのは `zones.rs` だけで、カードのコードは作れない（B6）。取っ手を持つのは、進行中の使用の `Me`（その札は使用中で固定）と、保留効果の `hosts`（固定）である。種類ごとに、全部の拡張で場の札を見る札を `data/cards` の名前で挙げる。
+
+- 札を使う札（Throne Room、King's Court、Procession、Crown、Mastermind、Specialist、Counterfeit、Royal Carriage、Citadel の効果、Daimyo、Flagship、Vassal、Golem、Herald、Conclave、Courier、Necromancer、Black Market、Storyteller、Crystal Ball、Sauna）: 使う札を繰り返すのは、使われる札の使用中の間（規則の 1）。使った札が Duration なら、規則の 3 と 4 で残る。
+- 場にある札をあとで使い直す札（Scepter）: その札は使用中でも、ホストでもないことがある。Scepter の単位は、数に落ちた札を種類で選び、新しい記録で場に入れ直す（`enter_play` を `Loc::InPlay` から）。前の規則でも、表が満ちれば同じことが起きた。
+- 別の札として振る舞う札（Overlord、Band of Misfits、Inheritance の Estate）: `acts_as` の間は固定（規則の 2）。Band of Misfits は置いたまま使うので、記録を増やさない。
+- 場の札を動かす札と数える札（Bonfire、Treasury、Alchemist、Herbalist、Scheme、Walled Village、Hermit、Peddler、Horn of Plenty、Bank、Grand Market）: 種類か型で選び、数えるので、数で足りる。自分を動かす札（Encampment、Mining Village）は、その時に使用中か、後の効果のホストである。
+- 呼ばれる Reserve（Ratcatcher、Royal Carriage、Coin of the Realm、Guide、Duplicate、Transmogrify、Wine Merchant、Teacher）: 呼ばれた記録は使用中ではなく、呼んだトリガーが `Fired::me` で読むのはその場だけである。
+- 手札から反応として自分を使う札、得た時に札を使う札（Caravan Guard、Falconer、Sheepdog、Black Cat、Village Green、Guard Dog、Trail、Weaver、Gondola、Mining Road、Sailor）: 使用中の間は固定。別の種類の札の使用の中で札を使うので、上限の式では、その使う札の分を自分の `pins` に足す（下）。
+
+カードの単位が守ること: 後の効果が自分の記録を読むなら、その記録をホストとして登録する。ホストでない後の効果の中の取っ手は、前の規則でも表が満ちれば古くなった。
+
+### 上限の式
+
+`pinned_bound = 1 + Σ（種類の pins × 山の枚数）`。固定された記録はどれも場の1枚なので、1枚が数えられるのは1回だけである。`pins` が 1 の種類は、Duration（後の効果のホスト）、札を使う札（使用中か、ホストを使って残る）、別の札として振る舞う札。`pins` が 0 の札は札を使わず、今の札では、その使用中に別の札を使うものがない（Moat は公開するだけ、Ratcatcher はターンの始めに呼ばれる）。使用中の記録の鎖に入る `pins` 0 の札は一番内側の1枚だけで、それが最初の 1 である。
+
+カードの単位が `pins` を決める手順:
+
+1. 後の効果を登録するか、場に残す項目を登録するか、札を使うか、別の札として振る舞うなら 1。どれでもなければ 0。
+2. 別の種類の札の使用中に、札を使う（反応として手札から自分を使う、得た時に札を使う）なら、その使われる札の分を 1 足す。使われる札が自分なら足さない。
+3. 前の規則の「Throne Room の木で 2」は要らない。Throne Room が使った札は、使用中の間は鎖の中の別の1枚で、終われば数に落ちる。
+4. 準備の上限が 64 を超える王国が出るなら、その単位は止めて報告する（下の段階 3 の前）。
+
+Royal Carriage の行は `pins` 1 になる。呼ばれた Royal Carriage が使い直す札は使用中で、Royal Carriage はその札の `keeps` に入るので、規則の 4 で固定される。その単位は `keep` を使い直しの始め（使われる札が使用中の間）に置く。受け入れる 31 種とこの行で、10 山の王国の最大は 61（テスト `every_ten_pile_kingdom_with_a_royal_carriage_row_fits`）。
+
+### 全部の拡張で要る数
+
+`data/cards` の型（`Duration`）と、札を使う札、反応や獲得で札を使う札の手作りの一覧（カードの効果はデータにないので、覚えている効果から選んだ。各拡張の単位が確かめる）から数えた。山の枚数は 10（勝利点の札は 8）、分割の山は `[pile].count` の和。「最悪の 10 山」は、その拡張の山だけから選んだ 10 山の上限の最大。前の規則は、札を繰り返す札を 2、ほかを 1 と数えた。
+
+| 拡張 | 王国の山 | 固定する山 | 前の規則で最悪の 10 山 | この規則で最悪の 10 山 | 固定する山の名前 |
+|---|---:|---:|---:|---:|---|
+| adventures | 30 | 10 | 111 | 101 | Amulet, Bridge Troll, Caravan Guard, Dungeon, Gear, Haunted Woods, Hireling, Royal Carriage, Storyteller, Swamp Hag |
+| alchemy | 12 | 1 | 11 | 11 | Golem |
+| allies | 31 | 10 | 101 | 81 | Clashes, Contract, Courier, Forts, Highwayman, Importer, Odysseys, Royal Galley, Specialist, Wizards |
+| cornucopia | 13 | 0 | 1 | 1 | なし |
+| dark-ages | 35 | 3 | 51 | 31 | Band of Misfits, Counterfeit, Procession |
+| dominion | 26 | 2 | 31 | 21 | Throne Room, Vassal |
+| empires | 24 | 4 | 51 | 41 | Archive, Crown, Enchantress, Overlord |
+| guilds | 13 | 1 | 11 | 11 | Herald |
+| hinterlands | 26 | 3 | 31 | 31 | Guard Dog, Trail, Weaver |
+| intrigue | 26 | 0 | 1 | 1 | なし |
+| menagerie | 30 | 7 | 81 | 71 | Barge, Black Cat, Falconer, Gatekeeper, Mastermind, Sheepdog, Village Green |
+| nocturne | 33 | 9 | 91 | 91 | Cobbler, Conclave, Crypt, Den of Sin, Ghost Town, Guardian, Necromancer, Raider, Secret Cave |
+| plunder | 40 | 21 | 121 | 111 | Abundance, Buried Treasure, Cabin Boy, Cage, Crew, Cutthroat, Enlarge, Flagship, Frigate, Gondola, Grotto, Landing Party, Longship, Mining Road, Quartermaster, Rope, Search, Secluded Shrine, Siren, Stowaway, Taskmaster |
+| promo | 11 | 5 | 46 | 46 | Black Market, Captain, Church, Prince, Sauna - Avanto |
+| prosperity | 25 | 2 | 31 | 21 | Crystal Ball, King's Court |
+| renaissance | 25 | 3 | 41 | 31 | Cargo Ship, Research, Scepter |
+| rising-sun | 25 | 3 | 41 | 31 | Daimyo, Riverboat, Samurai |
+| seaside | 27 | 16 | 111 | 111 | Astrolabe, Blockade, Caravan, Corsair, Fishing Village, Haven, Lighthouse, Merchant Ship, Monkey, Outpost, Pirate, Sailor, Sea Witch, Tactician, Tide Pools, Wharf |
+
+- 全部の拡張から選ぶ 10 山の最悪は、前の規則で 201、この規則で 121（Sailor と Gondola は、得た札を使う分を足して 2）。
+- 王国の外の札も固定する: Champion（5）、Ghost（6）、Imp（13）、Disciple、Loot の Duration（Amphora、Endless Chalice、Figurehead、Jewels）。Black Market の山の札は1枚ずつ足される。
+- 真に要る数: 固定された記録はどれも別の1枚なので、1 + Σ（pins × 枚数）を超えない。超えるのは、`pins` 0 の札が鎖の一番内側でない時だけで、今の札にはない。ルールの上では、ある王国の固定する札を全部同時に固定できる（全部の Duration を1ターンに使い、全部の札を使う札を入れ子に使う）と読むので、上限は届く値である（試していない）。札を使う札だけで 10 山を作ると、使用中の鎖だけで 101 になる。記録を区別したまま繰り返しを扱う限り、どの規則でも 64 には入らない。フレームのスタックの `STACK_CAP`（96）も、`card_players` を1枚ずつ数えるので、同じ王国を拒む。
+
+### 選んだもの、測った費用、残る段階
+
+| 案 | 受け入れる 31 種と Royal Carriage | 全部の拡張の最悪の 10 山 | 変えるもの |
+|---|---:|---:|---|
+| 前の規則 | 71（拒む） | 201 | なし |
+| (a) 区別の要る間を絞る（この単位で作った） | 61 | 121 | `Zones::pinned`、`settleable`、`records`、Throne Room の `pins`。カーネルで約 30 行 |
+| (b) 後の効果が同じ Duration を数で持つ | 41 | 101 以上（使用中の鎖は残る） | 保留効果が `HostSet` でなく種類ごとの数を持つ。クリーンアップ、場から動いた札がどの項目を失うか、同じ種類の残る札と落ちた札のどちらを動かすかの選択。400 行を超えると読む |
+| (c) 表を広げる（128 を試作して測った） | 61 | 121 は入る。王国の外の札を足すと超えうる | `HostSet` を 16 バイト、`IN_PLAY_CAP` を 128 |
+
+(c) の試作（コミットしていない）を、`docs/design/speed.md` の手順（ゲートの後、5 回の中央値）で測った。`State` は 5,734 から 8,038 バイト（`print_sizes` の 8 KiB の予算まで 154）。複製は 57.1 から 73.7 ns（+29%）。`step`（複製を除く）は 652.7 から 658.7 ns（範囲が重なる）。1 スレッドの対局は 2,311.9 から 2,194.1 局/秒（−5.1%）。対局の減りは、クリーンアップと `live_bits` が記録を全部なめる回数が倍になるからと読むが、測っていない。128 を超えるには、記録ごとの `keeps`（記録数のビット）が記録数の2乗で育つので、`keeps` を記録から外す（使った札と使われた札の組の表にする）設計が要る。
+
+段階:
+
+1. この単位: 規則 (a)。Royal Carriage は `pins` 1 で入る。
+2. 次に固定する種類を足す単位（どの Duration も、どの札を使う札も）で、受け入れる種類の最悪の 10 山が 64 を超える。その単位の前に段階 3 を決める。
+3. 記録の表とフレームのスタックを、全部の拡張の最悪に合わせて広げる。`keeps` を記録から外し、`State` の予算を決め直し、複製と `step` と対局の速さを測る。広げる費用が大きすぎる時だけ (b) を考える。
+
+### 確かめたこと
+
+- 対局は変わらない: `selfcheck 2000 200 20261216 1000` と `batch check 5 2000 200 200 20 1` を origin/main（4af0aff）と頭でビルドして比べた。時間の行を除くと、違ったのは `maxima` の `pinned_records`（Uniform で 5 から 4）と `pinned_bound`（61 から 51）だけで、規則そのものの測り値である。この対局で記録は最大 18 で、表は満ちず、数に落とすことは起きない。そこで、表を 12 にした写し（準備の固定の上限の検査を外し、コミットしていない）で同じ2つを動かした。Greedy で記録の最大が 18 から 12 になり（数に落とすことが起きた）、ほかの行は全部同じだった。
+- 前の規則と違う場合ごとのテスト: 使用中の札を使った札は固定、ホストとそれを使った札は固定、終わってホストでない使われた札は落ちる、その札がなくなった使った札は落ちる、使用中の札が前に使い終えた札は落ちる（`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。変異 4 行（`check_mutations.sh` の `pinned_ignores_hosts`、`pinned_ignores_players_of_busy_cards`、`nothing_settles`、`throne_room_pins_two`）。
+
 ## 容量の表（F4、B4）
 
 どの行も上限での扱いを決めたが、動かしていない。「準備で拒否」は、`Kingdom::start` か `from_names` が `SetupError` を返すという意味で、式は決めたが動かしていない。「カーネルの単位」は、式も決めていない行である。
@@ -1413,7 +1505,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
-| 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す（試金石の第1群の単位で決め直した）。Caravan と Outpost は、保留効果か場に残すだけの項目のホストである間、自分を固定する（1）。Throne Room と、それが使った札は木をなす。手札か Vassal から1回使われた Throne Room は1枚を使い、Throne Room に2回使われた Throne Room は2枚を使うので、Throne Room でない使われた札は Throne Room の枚数以下で、1枚の Throne Room につき 2。Vassal は何も残さず、使った札が解決する間だけ使用中である。使用中の記録は入れ子の使用の1本の鎖で、札を使わない札はその一番内側だけなので、Vassal は 1、一番内側は最初の 1 に入る。基本セットの Throne Room と Vassal の両方がある王国で 31（前の式の 61 から下がった）、受け入れる 30 種で最も深い王国（Throne Room、Vassal、Caravan、Outpost がある）で 51 で、64 より小さい（Ratcatcher の `pins` は 0 なので、Ratcatcher を足しても変わらない。テスト `each_copy_pins_the_records_of_its_row`）。Band of Misfits の単位で 31 種になり、Band of Misfits の `pins` 1 を足した最も深い王国は 61 である（同じテスト）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`）。準備の上限は 64 より小さいので、固定された記録は入る札を除いて 63 以下で、64 の記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。 |
+| 場の記録 `IN_PLAY_CAP` | 64 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる 31 種で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits）は 51（`each_copy_pins_the_records_of_its_row`）。Royal Carriage の形の行（`pins` 1）を足した 10 山の王国はどれも 61 以下（`every_ten_pile_kingdom_with_a_royal_carriage_row_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は 64 より小さいので、固定された記録は入る札を除いて 63 以下で、64 の記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。全部の拡張の王国を受け入れるには 64 では足りない（下の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |

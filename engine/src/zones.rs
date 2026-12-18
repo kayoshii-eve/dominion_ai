@@ -1072,23 +1072,11 @@ impl Zones {
         c
     }
 
-    /// Live in-play records, and those of them that cannot settle into counts now: busy, kept
-    /// by or keeping another record, a host of `pending_hosts`, or acting as another card. For
-    /// the self-check's measurements.
+    /// Live in-play records, and those of them that cannot settle into counts now (`pinned`).
+    /// For the self-check's measurements.
     pub(in crate::kernel) fn records(&self, pending_hosts: HostSet) -> (usize, usize) {
-        let live = self.play.cards.iter().filter(|c| c.live).count();
-        let kept: u64 = self.play.cards.iter().filter(|c| c.live).fold(0, |k, c| k | c.keeps.bits());
-        let pinned = kept | pending_hosts.bits();
-        let fixed = self
-            .play
-            .cards
-            .iter()
-            .enumerate()
-            .filter(|(ix, c)| {
-                c.live && (c.busy || c.keeps != HostSet::EMPTY || pinned >> ix & 1 != 0 || c.acts_as.is_some())
-            })
-            .count();
-        (live, fixed)
+        let live = self.live_bits();
+        (live.count_ones() as usize, (self.pinned(pending_hosts) & live).count_ones() as usize)
     }
 
     /// The first broken zone invariant, for the self-check: marks never exceed the cards they
@@ -1523,14 +1511,24 @@ impl Zones {
         }
     }
 
-    /// A record that can lose its identity: not busy, keeps nothing, is kept by nothing, is not
-    /// a host of a pending effect, and acts as no other card. The oldest slot first.
+    /// The records that need their identity now: busy, acting as another card, a host of a
+    /// pending effect, or a card that played a host or a busy card directly: what `staying`
+    /// keeps at Clean-up, and `staying` over the busy records. A card whose card is still busy
+    /// may yet stay with a host (that play can register a later effect). A card that played a
+    /// card that is neither busy nor a host, or was played by one, needs no identity: only
+    /// `staying` reads `keeps`, and a repeat is part of the played card's own busy play.
+    fn pinned(&self, pending_hosts: HostSet) -> u64 {
+        let (busy, acting) = self.play.cards.iter().enumerate().fold((0u64, 0u64), |(b, a), (ix, c)| {
+            (b | u64::from(c.busy) << ix, a | u64::from(c.acts_as.is_some()) << ix)
+        });
+        let playing = self.staying(HostSet::from_bits(busy)).bits();
+        self.staying(pending_hosts).bits() | playing | acting
+    }
+
+    /// A live record that can lose its identity (not `pinned`), the lowest slot first.
     fn settleable(&self, pending_hosts: HostSet) -> Option<usize> {
-        let kept: u64 = self.play.cards.iter().filter(|c| c.live).fold(0, |k, c| k | c.keeps.bits());
-        let pinned = kept | pending_hosts.bits();
-        self.play.cards.iter().enumerate().position(|(ix, c)| {
-            c.live && !c.busy && c.keeps == HostSet::EMPTY && pinned >> ix & 1 == 0 && c.acts_as.is_none()
-        })
+        let free = self.live_bits() & !self.pinned(pending_hosts);
+        (free != 0).then(|| free.trailing_zeros() as usize)
     }
 
     /// The record's card stays in play as a count, without identity.
@@ -1741,8 +1739,9 @@ mod tests {
         refs
     }
 
-    /// Capacity row of the in-play records: when all 64 are pinned (busy, or a pending host),
-    /// `enter_play` refuses and nothing changes; once one can be settled, it is.
+    /// Capacity row of the in-play records: when all 64 are pinned (busy, a pending host, or the
+    /// card that played one), `enter_play` refuses and nothing changes; once one can be settled,
+    /// it is.
     #[test]
     fn enter_play_settles_a_record_or_refuses_when_every_record_is_pinned() {
         let mut fx = Fx::new();
@@ -1758,12 +1757,12 @@ mod tests {
             None,
             "a pending host is pinned"
         );
-        fx.z.keep(refs[6], refs[5]);
+        fx.z.keep(refs[5], refs[6]);
         fx.z.set_busy(refs[6], false);
         assert_eq!(
-            fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, HostSet::EMPTY, &mut fx.rng),
+            fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, hosts, &mut fx.rng),
             None,
-            "kept or keeping"
+            "the card that played a pending host"
         );
 
         let census = fx.z.census();
@@ -1775,6 +1774,30 @@ mod tests {
         assert_eq!(fx.z.size(Loc::InPlay(P0)), 65);
         assert_eq!(fx.z.count(Loc::InPlay(P0), s(GOLD)), 4, "records 2, 26, 50 and the new one");
         assert_eq!(fx.z.census(), census);
+    }
+
+    /// A card another card played, and the card that played it, keep their identity only while
+    /// one of them is busy or hosts a pending effect. The rule before kept both until Clean-up
+    /// (`keeps` pinned them), so a Throne Room and its Village filled two records for the turn.
+    #[test]
+    fn a_player_and_its_card_settle_once_neither_is_busy_or_a_host() {
+        let mut fx = Fx::new();
+        let refs = fill_play(&mut fx, true);
+        let enter = |fx: &mut Fx, hosts: HostSet| {
+            fx.z.enter_play(&fx.k, P0, s(GOLD), Loc::Supply, hosts, &mut fx.rng).map(PlayRef::ix)
+        };
+        fx.z.keep(refs[10], refs[11]);
+        fx.z.set_busy(refs[11], false);
+        assert_eq!(enter(&mut fx, HostSet::EMPTY), None, "the player of a busy card");
+        fx.z.set_busy(refs[10], false);
+        assert_eq!(enter(&mut fx, HostSet::of(Some(refs[10]))), None, "a host and the card that played it");
+        assert_eq!(fx.z.records(HostSet::EMPTY), (IN_PLAY_CAP, IN_PLAY_CAP - 2));
+        assert_eq!(enter(&mut fx, HostSet::EMPTY), Some(10), "the played card, done and no host");
+        assert_eq!(enter(&mut fx, HostSet::EMPTY), Some(11), "the player, its card gone");
+        fx.z.set_busy(refs[3], false);
+        fx.z.keep(refs[3], refs[4]);
+        assert_eq!(enter(&mut fx, HostSet::EMPTY), Some(3), "a busy player's finished card");
+        assert_eq!(fx.z.play.settled[0], counts(&[(3, 1), (10, 1), (11, 1)]));
     }
 
     /// Capacity row of the records set aside for the game: 4, then `Inherit` does nothing.

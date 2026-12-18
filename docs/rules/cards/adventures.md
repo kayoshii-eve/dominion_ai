@@ -2,7 +2,7 @@
 
 Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。手元の Adventures のルールブック（2015 年の版、以下 AD）の Inheritance は、2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4、AD p.7、p.8、p.15 は AD の印刷されたページである。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）と Ratcatcher を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）と使い直し（`Step::Replay`）は、まだ動かさない（どちらも `todo!()`）。
+出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4、AD p.7、p.8、p.15 は AD の印刷されたページである。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）、Ratcatcher、Royal Carriage とその使い直し（`Step::Replay`）を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）は、まだ動かさない（`todo!()`）。
 
 ## Reserve の札（共通の決まり）
 
