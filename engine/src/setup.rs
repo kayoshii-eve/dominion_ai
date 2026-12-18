@@ -11,11 +11,13 @@ use crate::state::{
 use crate::turn::{EngineFrame, ExtraTurns, Turn};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP};
 
+/// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
+const PILES: usize = 11;
+
 /// What a game is played with. Built from names by `Kingdom::from_names`, or by a `KingdomRule`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Kingdom {
-    /// Ten kingdom piles and a bane. `from_names` refuses more.
-    pub(crate) piles: Inline<CardId, 11>,
+    pub(crate) piles: Inline<CardId, PILES>,
     pub(crate) landscapes: Inline<CardId, 6>,
     pub(crate) colony: bool,
     pub(crate) shelters: bool,
@@ -853,7 +855,9 @@ mod tests {
     /// records and chain levels: a twelfth pile a card or landscape can add, copies past
     /// `kingdom_pile_size` (split piles, Rats) and non-Supply cards (Travellers, Rewards,
     /// Horses, Spirits, Loot, Ruins and the rest). `capacity.py --check`, in CI, fails when
-    /// data/cards no longer gives these.
+    /// data/cards no longer gives these. They give a ceiling, not the capacity: the caps are
+    /// below it by decision, and `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
+    /// is the alarm.
     const WORST: [&str; 11] = [
         "Joust",
         "Peasant",
@@ -890,19 +894,108 @@ mod tests {
         RUNS.iter().copied().chain(rows).collect()
     }
 
-    /// No legal kingdom is refused for the records in play or the frame stack: the full
-    /// game's worst kingdom, walked through the bound functions with the conservative rows and
-    /// `BEYOND` added, is inside `IN_PLAY_CAP` and `STACK_CAP`. A card unit that makes a chain
-    /// level cost more than one frame, or a kind deeper than these rows, fails here.
+    /// The ceiling under the conservative rule, run through the bound functions, is what
+    /// `capacity.py` reports (471 records, 475 frames). It is not compared with the caps: they
+    /// are 256 by decision, and a game of the real rows needs far fewer
+    /// (`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`).
     #[test]
-    fn the_full_game_s_worst_kingdom_fits_under_the_conservative_rule() {
+    fn the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports() {
         let cards: Vec<CardId> = WORST.iter().map(|n| CardId::by_name(n).expect("a card of data/cards")).collect();
         let (k, table) = (kingdom_of(&cards), conservative(&cards));
         let records = k.pinned_bound_in(&table) + BEYOND.0;
         let frames = k.stack_bound_in(&table, |c| cards.contains(&c)) + BEYOND.1;
-        println!("full game: {records} records of {IN_PLAY_CAP}, {frames} frames of {STACK_CAP}");
-        assert_eq!(records, 471, "capacity.py's full-game need");
-        assert!(records <= IN_PLAY_CAP && frames <= STACK_CAP, "{records} {frames}");
+        println!("ceiling: {records} records, {frames} frames (caps {IN_PLAY_CAP}, {STACK_CAP})");
+        assert_eq!((records, frames), (471, 475), "capacity.py's full-game need");
+    }
+
+    /// The alarm for `IN_PLAY_CAP` and `STACK_CAP`: no kingdom setup accepts, with the rows of
+    /// `RUNS`, can need more records or frames than the caps hold. It reads the rows, so the day
+    /// a card unit adds one that puts a legal kingdom over a cap, this fails in CI. The remedy is
+    /// two constants, at a measured cost (design document, the capacity of in-play records).
+    ///
+    /// It is the worst case, not a sample, because of the shape of the bounds:
+    /// - `pinned_bound` is 1 plus a sum, over the distinct kinds of the kingdom, of the kind's
+    ///   `pins` times its copies. A sum over distinct piles is largest on the `PILES` largest
+    ///   terms, so the worst kingdom takes the largest terms of the kingdom cards with a row.
+    ///   The test checks the sum against `pinned_bound` on that kingdom, and each term against
+    ///   a kingdom of that pile alone. The bane is one of the `PILES`. The base cards and the
+    ///   Potion have rows of 0 today and are in the count when they gain pins; a card with a row
+    ///   that is no pile (outside the Supply) is added in full, whatever the kingdom.
+    /// - `stack_bound` is the depth of the deepest kind, which grows with the greatest `fires`
+    ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
+    ///   With the greatest `fires` and `starts` of the whole table and the largest terms of the
+    ///   players, no kingdom exceeds it. The test also builds the kingdom of every card player,
+    ///   the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
+    ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
+    ///   one.
+    #[test]
+    fn no_legal_kingdom_of_the_accepted_cards_passes_a_capacity() {
+        let size =
+            |c: CardId| BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or(kingdom_pile_size(c), |b| b.1) as usize;
+        let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
+        let is_pile = |c: CardId| info(c).class == Class::Kingdom;
+        let names = |cards: &[CardId]| cards.iter().map(|c| c.name()).collect::<Vec<_>>();
+        let accepted = |cards: &[CardId]| Kingdom::from_names(&names(cards), &[]).expect("the rows of RUNS run");
+
+        let mut piles: Vec<(usize, CardId)> =
+            RUNS.iter().filter(|r| is_pile(r.card)).map(|r| (r.pins * size(r.card), r.card)).collect();
+        piles.sort_by_key(|&(term, c)| (std::cmp::Reverse(term), c));
+        for &(term, c) in &piles {
+            assert_eq!(accepted(&[c]).pinned_bound(), 1 + term, "{} adds its pins times its copies", c.name());
+        }
+        let worst: Vec<CardId> = piles.iter().take(PILES).map(|&(_, c)| c).collect();
+        let sum: usize = piles.iter().take(PILES).map(|&(term, _)| term).sum();
+        assert_eq!(accepted(&worst).pinned_bound(), 1 + sum, "the bound is a sum over the piles");
+        let outside: usize = RUNS
+            .iter()
+            .filter(|r| !is_pile(r.card) && !BASE.iter().any(|b| b.0 == r.card))
+            .map(|r| r.pins * size(r.card))
+            .sum();
+        let records = 1 + sum + outside;
+        println!(
+            "worst for records: {} and {outside} outside the Supply: {records} of {IN_PLAY_CAP}, slack {}",
+            names(&worst).join(", "),
+            IN_PLAY_CAP as isize - records as isize
+        );
+        assert!(
+            records <= IN_PLAY_CAP,
+            "{records} records pass IN_PLAY_CAP {IN_PLAY_CAP}: {}",
+            names(&worst).join(", ")
+        );
+
+        let fires = RUNS.iter().map(|r| r.fires).max().unwrap_or(0);
+        let starts = RUNS.iter().map(|r| r.starts).max().unwrap_or(0);
+        let deepest = RUNS.iter().max_by_key(|r| stack_bound_of(r, fires, starts)).expect("rows");
+        let levels = |c: CardId| 1 + runs(c).is_some_and(|r| r.in_place) as usize;
+        let mut players: Vec<(usize, CardId)> = RUNS
+            .iter()
+            .filter(|r| is_pile(r.card) && plays(r.card))
+            .map(|r| (levels(r.card) * kingdom_pile_size(r.card) as usize, r.card))
+            .collect();
+        players.sort_by_key(|&(levels, c)| (std::cmp::Reverse(levels), c));
+        let top: Vec<CardId> = players.iter().take(PILES).map(|&(_, c)| c).collect();
+        let bound = stack_bound_of(deepest, fires, starts) + players.iter().take(PILES).map(|&(l, _)| l).sum::<usize>();
+        let driver =
+            |f: fn(&Runs) -> usize| RUNS.iter().filter(|r| is_pile(r.card)).max_by_key(|r| f(r)).map(|r| r.card);
+        let mut reaching = top.clone();
+        for c in [driver(|r| r.fires), driver(|r| r.starts), is_pile(deepest.card).then_some(deepest.card)]
+            .into_iter()
+            .flatten()
+        {
+            if !reaching.contains(&c) && reaching.len() < PILES {
+                reaching.push(c);
+            }
+        }
+        let reached = accepted(&reaching).stack_bound();
+        println!(
+            "worst for frames: {} deepest kind {}, fires {fires}, starts {starts}: bound {bound} of {STACK_CAP}, slack {}; the kingdom {} needs {reached}",
+            names(&top).join(", "),
+            deepest.card.name(),
+            STACK_CAP as isize - bound as isize,
+            names(&reaching).join(", ")
+        );
+        assert!(reached <= bound, "the bound holds the kingdom built from it");
+        assert!(bound <= STACK_CAP, "{bound} frames pass STACK_CAP {STACK_CAP}");
     }
 
     /// Every kingdom of ten piles and a bane drawn from the kingdom cards the loop runs, with two
@@ -1006,6 +1099,7 @@ mod tests {
             g.action_phase();
             g.play(id::THRONE_ROOM);
             let back = |g: &Game| matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == ME);
+            let mut keepers = 0;
             for _ in 0..1000 {
                 if back(&g) {
                     break;
@@ -1015,7 +1109,20 @@ mod tests {
                 let vassal = card(id::VASSAL);
                 let throne_room_picks = g.asks().map(|a| a.1) == Some(Asker::Card(id::THRONE_ROOM));
                 g.step(if throne_room_picks && legal.contains(&vassal) { vassal } else { first });
+                let (replays, kept) = g.s.zones.keeping();
+                assert_eq!(
+                    replays,
+                    0,
+                    "{}: no card of today replays a record, so `keep` never fills `kept`",
+                    leaf.name()
+                );
+                keepers = keepers.max(kept);
             }
+            assert!(
+                keepers >= 10,
+                "{}: the chain keeps its plays ({keepers}), so the check above saw `keep` work",
+                leaf.name()
+            );
             assert!(back(&g), "{}: the chain ended at a phase decision of its player", leaf.name());
             let m = g.max;
             lines.push(format!(

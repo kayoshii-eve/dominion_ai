@@ -3,7 +3,13 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""The engine's two capacities that grow with the kingdom, computed from data/cards.
+"""The ceiling of the engine's two capacities that grow with the kingdom, from data/cards.
+
+This is a CEILING under a conservative rule, not the capacity and not the alarm. IN_PLAY_CAP
+and STACK_CAP are set below it on purpose (docs/design/engine-architecture.md, the capacity of
+in-play records). The alarm that tells when they stop being enough is the Rust test
+`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` in engine/src/setup.rs, which reads
+the rows of the cards the engine runs.
 
 A conservative rule that reads no card text (docs/design/engine-architecture.md, the section
 on the capacity of in-play records):
@@ -20,9 +26,15 @@ Copies come from `count`; else from COUNTS (rulebook contents lists, or a stated
 else a one-card pile holds 10, or VICTORY cards for that many players when it is a Victory
 pile, and each card of a pile of several cards is one copy.
 
-`--check` exits non-zero when IN_PLAY_CAP (engine/src/zones.rs) or STACK_CAP
-(engine/src/state.rs) is not above the full game's need, so a new expansion, a changed count
-or a smaller cap fails CI here.
+It also prints the most cards one game holds for two, three and four players under the data's
+counts, against DECK_CAP (engine/src/zones.rs): the base supply (the starting decks come out of
+it) with the Potion, Platinum and Colony piles, the worst PILES kingdom piles by cards with the
+non-Supply cards linked to them, the non-Supply groups linked to no pile, and the Ruins when a
+Looter is among them.
+
+`--check` exits non-zero when the tables the Rust test uses (WORST and BEYOND in
+engine/src/setup.rs) no longer match the data, so a new expansion or a changed count makes
+them stale in CI here. It does not compare the ceiling with the caps.
 """
 
 from __future__ import annotations
@@ -39,7 +51,8 @@ PLAYABLE = {"Action", "Duration", "Night", "Reaction", "Treasure"}
 PILES = 12
 # Piles a `Kingdom` holds: ten and a bane. The twelfth pile of PILES goes to BEYOND.
 KINGDOM_PILES = 11
-VICTORY = {2: 8, 4: 12}
+VICTORY = {2: 8, 3: 12, 4: 12}
+PLAYERS = (2, 3, 4)
 # Copies the data does not give. Each line names its source.
 COUNTS = {
     # Dominion-Rules-DarkAges, contents list.
@@ -61,6 +74,7 @@ COUNTS = {
 CAPS = {
     "IN_PLAY_CAP": "engine/src/zones.rs",
     "STACK_CAP": "engine/src/state.rs",
+    "DECK_CAP": "engine/src/zones.rs",
 }
 
 
@@ -132,6 +146,37 @@ def needs(cards: list[dict], expansion: str | None, players: int, piles_in: int 
     }
 
 
+def cards_in_game(cards: list[dict], players: int) -> int:
+    """The most cards one game holds: the base supply (the starting decks come out of it: 7
+    Coppers and 3 Estates a player), the worst PILES
+    kingdom piles by cards (each with the non-Supply cards linked to it), the non-Supply groups
+    linked to no pile, and the Ruins when a Looter is among them. The Potion, Platinum and
+    Colony piles are counted whatever the kingdom."""
+    v = VICTORY[players]
+    base = 60 + 40 + 30 + (v + 3 * players) + v + v + 10 * (players - 1) + 12 + v + 16
+    piles: dict[str, list[dict]] = defaultdict(list)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for c in cards:
+        if c["kind"] == "kingdom":
+            piles[c["kingdom_pile"]].append(c)
+        elif c["kind"] in ("non_supply", "special_supply"):
+            groups[c.get("pile", {}).get("group", c["id"])].append(c)
+
+    def total(members: list[dict], pile_size: int) -> int:
+        return sum(copies(m, pile_size, players) for m in members)
+
+    def pile_total(members: list[dict]) -> int:
+        linked = {m.get("pile", {}).get("group") for m in members} - {None}
+        return total(members, len(members)) + sum(total(groups.get(g, []), 1) for g in linked)
+
+    kingdom_groups = {c.get("pile", {}).get("group") for c in cards if c["kind"] == "kingdom"}
+    ruins = groups.pop("Ruins")
+    always = sum(total(g, 1) for name, g in groups.items() if name not in kingdom_groups)
+    worst = sorted((pile_total(m) for m in piles.values()), reverse=True)[:PILES]
+    looter = any("Looter" in c["types"] for c in cards if c["kind"] == "kingdom")
+    return base + sum(worst) + always + (total(ruins, 1) if looter else 0)
+
+
 def rust_const(path: str, pattern: str) -> str:
     m = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.S)
     if not m:
@@ -158,13 +203,15 @@ def beyond(full: dict) -> tuple[list[str], int, int]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=ROOT / "data/cards")
-    ap.add_argument("--check", action="store_true", help="fail when a cap is not above the full game's need")
+    ap.add_argument("--check", action="store_true", help="fail when WORST or BEYOND in setup.rs are stale")
     ap.add_argument("--piles", type=int, default=PILES, help="kingdom piles in the worst kingdom")
     ap.add_argument("--no-treasure", action="store_true", help="the brief's rule: Treasures play nothing")
     ap.add_argument("--stack-base", type=int, default=0, help="frames below the chain (STACK_BASE in setup.rs)")
     args = ap.parse_args()
     if args.no_treasure:
         PLAYABLE.discard("Treasure")
+    print("CEILING under the conservative rule, not the capacity: the alarm for IN_PLAY_CAP and STACK_CAP "
+          "is the Rust test no_legal_kingdom_of_the_accepted_cards_passes_a_capacity (engine/src/setup.rs)")
     cards = load(args.root)
     expansions = sorted({c["expansion"] for c in cards if c["kind"] == "kingdom"})
     print("expansion | records 2p | records 4p | levels 2p | levels 4p | worst piles (2p)")
@@ -175,16 +222,17 @@ def main() -> int:
     full = max((needs(cards, None, n, args.piles) for n in (2, 4)), key=lambda f: (f["records"], f["levels"]))
     print(f"non-Supply groups linked to no kingdom pile, always counted: {', '.join(full['always'])}")
     records, frames = full["records"], full["levels"] + args.stack_base
-    caps = {"IN_PLAY_CAP": cap("IN_PLAY_CAP"), "STACK_CAP": cap("STACK_CAP")}
-    print(f"full game: {records} records (IN_PLAY_CAP {caps['IN_PLAY_CAP']}), "
+    caps = {name: cap(name) for name in CAPS}
+    print(f"full game ceiling: {records} records (IN_PLAY_CAP {caps['IN_PLAY_CAP']}), "
           f"{frames} frames (STACK_CAP {caps['STACK_CAP']})")
+    per_game = {n: cards_in_game(cards, n) for n in PLAYERS}
+    print("cards in one game, the most under the data's counts (DECK_CAP {}): {}".format(
+        caps["DECK_CAP"], ", ".join(f"{n} players {c}" for n, c in per_game.items())))
     ids, past_records, past_levels = beyond(full)
     print(f"setup.rs WORST = {ids}, BEYOND = ({past_records}, {past_levels})")
     if not args.check:
         return 0
     bad = []
-    if records > caps["IN_PLAY_CAP"] or frames > caps["STACK_CAP"]:
-        bad.append("a capacity is below the full game's need: raise it as the design document says")
     worst = re.findall(r'"([^"]+)"', rust_const("engine/src/setup.rs", r"const WORST: \[&str; \d+\] = \[(.*?)\];"))
     past = rust_const("engine/src/setup.rs", r"const BEYOND: \(usize, usize\) = \((\d+, \d+)\);")
     if worst != ids or past != f"{past_records}, {past_levels}":

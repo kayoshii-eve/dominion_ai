@@ -374,8 +374,11 @@ impl PlayRef {
 }
 
 /// In-play records. When every record is pinned, `enter_play` refuses the card (capacity
-/// table, B4). Above the full game's need under the conservative rule (`tools/cards/capacity.py`).
-pub(crate) const IN_PLAY_CAP: usize = 512;
+/// table, B4). 256 is the measured middle size (design document, the capacity of in-play
+/// records), below the ceiling of 471 that the conservative rule of `tools/cards/capacity.py`
+/// gives for the full game. The test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
+/// (`setup.rs`) fails when a card unit's row puts a legal kingdom over this.
+pub(crate) const IN_PLAY_CAP: usize = 256;
 
 /// No record, in `Played::by` and `Played::kept`.
 const NO: u16 = u16::MAX;
@@ -909,6 +912,22 @@ impl Zones {
     /// A record enters play once, by one play, so a card that plays cards fills the `by` of each
     /// (a Throne Room played twice keeps two); a card that keeps a card already kept replays it,
     /// once per record (Royal Carriage), and fills its own `kept`.
+    ///
+    /// The assertion fires when `r` has a keeper and `host` already holds a `kept`. No game of
+    /// the cards on the tree reaches it:
+    /// - The only caller is `Step::Play` (`turn.rs`), on the record `enter_play` has just
+    ///   returned. That record is `Played::EMPTY` with its own `gen` and no keeper, and the
+    ///   handle goes to no one else before the call, so the first branch runs and `by` fills.
+    ///   The `kept` branch is reached only by a call on a record that already has a keeper, a
+    ///   replay, and no card on the tree replays one.
+    /// - A later unit that does (Royal Carriage's `Step::Replay`) must show that a record
+    ///   replays one card: a Reserve is called once, from the Tavern mat, and each call is a
+    ///   record of its own. Otherwise it widens `kept` here, which the assertion says.
+    ///
+    /// The tests `a_record_kept_by_a_throne_room_is_replayed_by_each_record_that_keeps_it` and
+    /// `a_record_that_replays_two_records_with_keepers_stops_the_game` build the nearest case,
+    /// and `the_deepest_chain_reaches_the_stack_bound` (`setup.rs`) runs the chains of today's
+    /// cards and checks that no record ever replays.
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
         let (Some(ix), Some(h)) = (self.live(r), self.live(host)) else { return };
         let [r, host] = [ix, h].map(|i| &self.play.cards[i]);
@@ -1141,6 +1160,14 @@ impl Zones {
             return Some("a record that left play is busy".to_string());
         }
         None
+    }
+
+    /// Test only: how many live records replay another (`kept` set), and how many a keeper
+    /// holds (`by` set).
+    #[cfg(test)]
+    pub(in crate::kernel) fn keeping(&self) -> (usize, usize) {
+        let live = || self.play.live.iter().map(|ix| &self.play.cards[ix]);
+        (live().filter(|c| c.kept != NO).count(), live().filter(|c| c.by != NO).count())
     }
 
     /// Test only: names a top card for `p`'s discard pile without moving one, which no verb
@@ -2361,6 +2388,43 @@ mod tests {
         assert_eq!(stay & (bit(village) | bit(loose) | bit(tr1)), 0);
         fx.apply(P0, Move::LeavePlay(tr2, Loc::Trash));
         assert_eq!(fx.z.staying(HostSet::of(Some(caravan))).bits(), bit(caravan), "a card gone keeps nothing");
+    }
+
+    /// The nearest case of a replay: a Caravan played by a Throne Room (`by`), then kept by two
+    /// records that each replay it (Royal Carriage's shape, `kept`). The Caravan hosts a pending
+    /// effect, and all three keepers stay with it.
+    #[test]
+    fn a_record_kept_by_a_throne_room_is_replayed_by_each_record_that_keeps_it() {
+        let mut fx = Fx::new();
+        let mut play =
+            |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let (throne, caravan, first, second, loose) = (play(15), play(8), play(9), play(9), play(10));
+        fx.z.keep(caravan, throne);
+        assert_eq!(fx.z.keeping(), (0, 1));
+        fx.z.keep(caravan, first);
+        fx.z.keep(caravan, second);
+        fx.z.keep(caravan, second);
+        assert_eq!(fx.z.keeping(), (2, 1), "each replay is its own record's `kept`, none is lost");
+        let bit = |r: PlayRef| 1u64 << r.ix();
+        let stay = fx.z.staying(HostSet::of(Some(caravan))).bits();
+        assert_eq!(stay, bit(caravan) | bit(throne) | bit(first) | bit(second));
+        assert_eq!(stay & bit(loose), 0);
+    }
+
+    /// What `keep` refuses: a record that replays two records which each have a keeper. The
+    /// cards on the tree never make this call (the comment on `keep`); a unit that could widens
+    /// `Played::kept`.
+    #[test]
+    #[should_panic(expected = "each have a keeper")]
+    fn a_record_that_replays_two_records_with_keepers_stops_the_game() {
+        let mut fx = Fx::new();
+        let mut play =
+            |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let (throne, first, second, replayer) = (play(15), play(8), play(9), play(10));
+        fx.z.keep(first, throne);
+        fx.z.keep(second, throne);
+        fx.z.keep(first, replayer);
+        fx.z.keep(second, replayer);
     }
 
     /// A source that answers every draw with a kind the set lacks.

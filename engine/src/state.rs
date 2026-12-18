@@ -12,10 +12,12 @@ use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
 /// a deck `Cell` keeps the kind in 6 bits, and the value of slot 63 seen by both players is its
 /// unknown marker (`zones::Cell`).
 pub(crate) const MAX_KINDS: usize = 63;
-/// Deepest stack of paused computations. `Steps::flush` checks it at run time. The setup
-/// bound (`Kingdom::stack_bound`) is the kernel unit's work: derived from the real frames and
-/// measured, not settled here (design document, capacity table).
-pub(crate) const STACK_CAP: usize = 512;
+/// Deepest stack of paused computations. `Steps::flush` checks it at run time, and setup refuses
+/// a kingdom whose `Kingdom::stack_bound` passes it. 256 is the measured middle size (design
+/// document, the capacity of in-play records); the test
+/// `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a card
+/// unit's row puts a legal kingdom over it.
+pub(crate) const STACK_CAP: usize = 256;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.

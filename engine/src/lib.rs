@@ -77,9 +77,9 @@ mod sizes {
         println!("Observation {}", size_of::<crate::observe::Observation>());
         println!("Legal {}", size_of::<crate::decision::Legal>());
         assert!(frame <= crate::frame::FRAME_MAX);
-        // 17,652 bytes with 512 in-play records and 512 frames: a copy took 322 ns, against 55.6 ns
-        // at 5,734 bytes with 64 and 96 (median of five, `speed state 31 5000 40`; design
-        // document, the capacity of in-play records).
-        assert!(state <= 18 * 1024, "State grew past 18 KiB: revisit the capacity table");
+        // 10,420 bytes with 256 in-play records and 256 frames: a copy took 116.3 ns, against 55.6 ns
+        // at 5,734 bytes with 64 and 96, and 322.3 ns at 17,652 bytes with 512 and 512 (median of
+        // five, `speed state 31 5000 40`; design document, the capacity of in-play records).
+        assert!(state <= 11 * 1024, "State grew past 11 KiB: revisit the capacity table");
     }
 }
