@@ -819,7 +819,7 @@ impl Decide<Engine> for NightPhase {
 /// When effects of both players wait, the turn's player resolves first (Dominion2nd p.9).
 ///
 /// Candidates: the triggers of cards in the zones their `Live` names, listed by
-/// `State::behavior_of` (an owner's Estate with an inherited Moat reacts); landscapes; the
+/// `State::behavior` (an Estate gains no trigger of the card under a token); landscapes; the
 /// States the player holds; pending entries that have a frame and `wants` the event. An entry
 /// that only keeps a card in play is never a candidate.
 ///

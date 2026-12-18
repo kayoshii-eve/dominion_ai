@@ -13,7 +13,7 @@
 - W1. 1人のプレイヤーに同時に起きることは、そのプレイヤーが順を選ぶ。必須のものがあっても同じである。必須のものが残る間は Stop を出さない（Dominion2nd の PDF 9 ページ目）。
 - W2. 2人に同時に起きることは、手番のプレイヤーから順に行う（Dominion2nd の PDF 9 ページ目）。
 - W3. 候補は窓が上に来るたびに状態から数え直す。候補は次のとおり。
-  - 手札、場、酒場マットの札のトリガー（`Live`）。印の持ち主の Estate は、受け継いだカードのトリガーを持つ（Dominion-Adventures-Rules の PDF 17 ページ目）。
+  - 手札、場、酒場マットの札のトリガー（`Live`）。Inheritance の Estate は、脇の札のトリガーを持たない（[cards/adventures.md](cards/adventures.md) の Inheritance）。
   - ランドスケープのトリガー（Tomb、Dominion-Empires-Rules の PDF 14 ページ目）。
   - プレイヤーが持つ State のトリガー（Deluded、Envious、Dominion-Nocturne-Rules の PDF 10 ページ目）。
   - その時点を待つ保留効果のうち、フレームを持ち、その出来事を望むもの。場に残すだけの項目は候補にならない（Outpost、Seaside2nd の PDF 5 ページ目）。
@@ -56,7 +56,7 @@
    2. Attack なら、他のプレイヤーごとに Attack の窓（`AttackPlayed`）を、効果の前に開く（Dominion2nd の PDF 13 ページ目）。そこで反応したプレイヤーは、この使用について影響を受けない印を得る。印は使用ごとに消すので、同じ札の2回目の使用には効かない。Attack の相手のループは印のあるプレイヤーを飛ばす。窓の決まり W2、W4。テスト `moat_against_each_attack_shown_and_not_shown`、`throne_room_on_militia_attacks_twice_and_moat_answers_each_play`。
    3. 使った時の窓（`Played`）を開く（Merchant の Silver、Dominion2nd の PDF 13 ページ目）。テスト `merchant_adds_a_coin_to_the_first_silver_only`。
    4. Way が王国にあれば、札の指示の代わりに Way を使うかを選ぶ（Dominion-Menagerie-Rules の PDF 3 ページ目、14 ページ目）。
-   5. 指示を書いた順にたどる（Dominion2nd の PDF 8 ページ目）。Trait が指示を2回たどらせる時は、1回の使用の中で2回たどる。Way を使った時は2回目はない（DomPlunder の PDF 8 ページ目）。印の持ち主の Estate は、受け継いだカードの指示をたどる（Dominion-Adventures-Rules の PDF 17 ページ目）。
+   5. 指示を書いた順にたどる（Dominion2nd の PDF 8 ページ目）。Trait が指示を2回たどらせる時は、1回の使用の中で2回たどる。Way を使った時は2回目はない（DomPlunder の PDF 8 ページ目）。Inheritance を買ったプレイヤーのターンに使った Estate は、使ったプレイヤーの脇の札を置いたまま使う。脇の札の使用は別の使用で、7.2 から 7.6 をたどる（[cards/adventures.md](cards/adventures.md) の Inheritance）。
    6. 解決し終えて、札がまだ場にあれば、解決後の窓（`ActionResolved`）を開く（Royal Carriage、Dominion-Adventures-Rules の PDF 14 ページ目、15 ページ目）。
    7. 同じ札を続けて使う指示（Throne Room）なら、1回目を完全に解決してから2回目に進む（Dominion2nd の PDF 14 ページ目）。テスト `throne_room_resolves_the_first_play_before_the_second`、`throne_room_on_throne_room_plays_two_actions_twice_each`。別の札が使う札（Vassal）は、アクションを使わない（同 8 ページ目、14 ページ目。テスト `vassal_turns_up_an_action_and_plays_it`）。
 8. 札の移動が開く窓。手順の途中で起きる。
@@ -67,7 +67,7 @@
 9. Night フェイズ。Buy フェイズの後、手札の Night の札を何枚でも使える（Dominion-Nocturne-Rules の PDF 3 ページ目）。王国に Night の種類がない時、エンジンは Night フェイズの決定を置かない。使う時は手順 7。Werewolf は Night に使うと Hex を1枚だけめくり、他の各プレイヤーがそれに従う（同 3 ページ目、8 ページ目）。
 10. Clean-up。
     1. Clean-up の始めの窓（`CleanupStart`）を開く。M1 でこの窓を使うカードはない（Dominion2nd の PDF 5 ページ目の Clean-up の始まり）。
-    2. 場に残る札を決める。保留効果のホストと、ホストを直接使った札（ホストの `keeps`）は残る。ホストを使った札を使った札は残らない（Dominion-Adventures-Rules の PDF 5 ページ目、Seaside2nd の PDF 3 ページ目、ユーザーが提供した 2019 年の規則の変更を集めたページの、場に出さずに使った持続カードの節。[cards/seaside.md](cards/seaside.md) の共通の決まり）。Duration かどうかは、印の持ち主の Estate なら受け継いだカードで判断する（Dominion-Adventures-Rules の PDF 17 ページ目）。テスト `caravan_stays_in_play_until_the_clean_up_of_the_turn_it_draws_in`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`、`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`throne_room_on_throne_room_on_two_caravans_keeps_the_inner_one_with_both`、`throne_room_on_throne_room_on_village_and_smithy_keeps_nothing`、`throne_room_on_throne_room_on_outpost_keeps_the_inner_one_only`、`outpost_stays_in_play_until_the_clean_up_of_the_extra_turn`。
+    2. 場に残る札を決める。保留効果のホストと、ホストを直接使った札（ホストの `keeps`）は残る。ホストを使った札を使った札は残らない（Dominion-Adventures-Rules の PDF 5 ページ目、Seaside2nd の PDF 3 ページ目、ユーザーが提供した 2019 年の規則の変更を集めたページの、場に出さずに使った持続カードの節。[cards/seaside.md](cards/seaside.md) の共通の決まり）。Estate は脇の札の種別を得ないので、Duration かどうかは Estate 自身で判断する（[cards/adventures.md](cards/adventures.md) の Inheritance。脇の札は Duration でない）。テスト `caravan_stays_in_play_until_the_clean_up_of_the_turn_it_draws_in`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`、`of_two_throne_rooms_only_the_one_that_played_the_caravan_stays`、`throne_room_on_throne_room_on_two_caravans_keeps_the_inner_one_with_both`、`throne_room_on_throne_room_on_village_and_smithy_keeps_nothing`、`throne_room_on_throne_room_on_outpost_keeps_the_inner_one_only`、`outpost_stays_in_play_until_the_clean_up_of_the_extra_turn`。
     3. 手札と、残らない場の札を、一度に捨て札に置く（Dominion2nd の PDF 5 ページ目）。そのターンに呼んだ Reserve の札は場の札なので、ここで捨てる。酒場マットの札は場にないので、捨てずにマットに残る（Dominion-Adventures-Rules の PDF 5 ページ目。テスト `ratcatcher_is_called_at_its_owner_s_next_turn_and_trashes_a_card_from_hand`、`ratcatcher_draws_a_card_gives_an_action_and_goes_to_its_owner_s_mat`）。一番上は、捨てた札の中から `Chance` が選ぶ。プレイヤーは選ばない。仮定（Q-0004）。ルールブックは順番を問わず、手札を場の札の下に隠してもよいとしている。Reckless の札は捨て札でなく山に戻る（DomPlunder の PDF 8 ページ目）。Clean-up まで手元に置いた Boon は Boon の捨て札に戻る（Dominion-Nocturne-Rules の PDF 3 ページ目）。
     4. 手札を引く。普通は5枚、そのターンに Outpost を使っていれば、追加ターンが来るかどうかによらず3枚（Dominion2nd の PDF 5 ページ目、2023 年のエラッタのページ）。山札が足りなければ D1。テスト `cleanup_discards_hand_and_play_and_draws_five`、`outpost_gives_an_extra_turn_with_a_hand_of_three`、`the_three_card_draw_shuffles_a_short_deck`。
     5. ターンの終わりの窓（`TurnEnd`）を、引いた後に開く。The River's Gift の1枚はここで引く（Dominion-Nocturne-Rules の PDF 11 ページ目）。
