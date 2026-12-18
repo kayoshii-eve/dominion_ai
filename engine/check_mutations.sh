@@ -502,6 +502,12 @@ expect no_action_buys_reads_printed_types "test result: FAILED" \
 expect discard_aside_reads_printed_types "test result: FAILED" \
   "edit src/turn.rs 's/only\.is_none_or\(\|t\| s\.types_of\(k\)\.has\(Types\(1 << t\)\)\)/only.is_none_or(|t| crate::ids::info(s.id(k)).types.has(Types(1 << t)))/'" \
   "discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns"
+expect fear_reads_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/        s\.types_of\(a\)\.has\(Types::ACTION/        crate::ids::info(s.id(a)).types.has(Types::ACTION/'" \
+  "fear_may_discard_an_estate_only_in_the_buyer_s_turns"
+expect locusts_reads_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/locusts.rs 's/let shares = s\.types_of\(card\)\.has\(s\.types_of\(self\.was\)\);/let shares = crate::ids::info(s.id(card)).types.has(crate::ids::info(s.id(self.was)).types);/'" \
+  "locusts_may_gain_an_estate_only_in_the_buyer_s_turns"
 
 if [[ $list == yes ]]; then
   exit 0

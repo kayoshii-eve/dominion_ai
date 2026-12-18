@@ -3687,6 +3687,12 @@ pub(crate) mod kit {
         pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
             self.s.tokens[p.index()].debt = n;
         }
+
+        /// Test setup, not a game move: `p` has bought Inheritance with no card under the token,
+        /// for a card's legal test that reads the Estate's types by turn.
+        pub(crate) fn set_inherited(&mut self, p: Player) {
+            self.s.tokens[p.index()].inherited = crate::state::Heir::Bought(None);
+        }
     }
 
     pub(crate) fn card(c: CardId) -> Choice {

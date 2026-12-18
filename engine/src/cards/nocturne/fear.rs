@@ -53,3 +53,25 @@ frames!(Fear => enum Frame {
     ask DiscardOne(DiscardOne),
 });
 holds!(DiscardOne { owner });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selfcheck::kit::{Game, Rules};
+    use crate::setup::Kingdom;
+
+    /// Fear cannot run in a game yet (receiving a Hex is a later unit), so its reader of card
+    /// types is checked at the decision's legal test: in the turns of the player who bought
+    /// Inheritance, an Estate in a receiver's hand is an Action and may be discarded; in the
+    /// other player's turns it is not.
+    #[test]
+    fn fear_may_discard_an_estate_only_in_the_buyer_s_turns() {
+        for (buyer, allowed) in [(Player::P0, true), (Player::P1, false)] {
+            let mut g = Game::of(Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom"), Rules::default(), 17);
+            g.set_inherited(buyer);
+            assert_eq!(g.turn().0, Player::P0);
+            let estate = g.slot(id::ESTATE);
+            assert_eq!(DiscardOne { owner: Player::P1 }.allows(&g.s, estate), allowed, "bought by {buyer:?}");
+        }
+    }
+}

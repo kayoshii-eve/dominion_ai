@@ -72,3 +72,26 @@ frames!(Locusts => enum Frame {
 });
 holds!(Trashed { owner });
 holds!(GainCheaper { owner } cards { was });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selfcheck::kit::{Game, Rules};
+    use crate::setup::Kingdom;
+
+    /// Locusts cannot run in a game yet (receiving a Hex is a later unit), so its reader of card
+    /// types is checked at the decision's legal test: when the trashed card is a Village, an
+    /// Estate (cheaper) shares the Action type in the turns of the player who bought
+    /// Inheritance and may be gained; in the other player's turns it shares no type.
+    #[test]
+    fn locusts_may_gain_an_estate_only_in_the_buyer_s_turns() {
+        for (buyer, allowed) in [(Player::P0, true), (Player::P1, false)] {
+            let mut g = Game::of(Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom"), Rules::default(), 17);
+            g.set_inherited(buyer);
+            assert_eq!(g.turn().0, Player::P0);
+            let (estate, village) = (g.slot(id::ESTATE), g.slot(id::VILLAGE));
+            let ask = GainCheaper { owner: Player::P1, was: village };
+            assert_eq!(ask.allows(&g.s, estate), allowed, "bought by {buyer:?}");
+        }
+    }
+}
