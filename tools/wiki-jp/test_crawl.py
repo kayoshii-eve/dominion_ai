@@ -567,7 +567,7 @@ class Rule03Pace(Base):
                     self.assertIn("at least 5", err)
 
     def test_r03_the_limits_of_the_other_numbers_are_refused_before_a_request(self):
-        for option, bad in (("--max-pages", "0"), ("--max-pages", "-1"), ("--max-pages", "1001"),
+        for option, bad in (("--max-pages", "0"), ("--max-pages", "-1"), ("--max-pages", "3401"),
                             ("--window", "25:00-26:00"), ("--window", "02:60-03:00"), ("--window", "02:00-02:00"),
                             ("--window", "２:００-３:００"), ("--window", "2:00-3:00")):
             with self.subTest(option + " " + bad):
@@ -575,6 +575,22 @@ class Rule03Pace(Base):
                 self.assertEqual(self.site.requests, [])
         self.assertEqual(self.env.run("status", "--sample=-1")[0], 2)
         self.assertEqual(self.env.run("fetch", "--window", "any", "--interval", "600", "--max-pages", "1")[0], 0, "the limits themselves are allowed")
+
+    def test_r03_max_pages_goes_up_to_3400_and_is_1000_unless_told(self):
+        # Plants: MAX_PAGES is 1000 or 3401; DEFAULT_MAX_PAGES is 3400 or the parser's default is a number of its own.
+        parse = crawl.build_parser().parse_args
+        data = str(crawl.SOURCES / "x")
+        self.assertEqual((crawl.MAX_PAGES, crawl.DEFAULT_MAX_PAGES), (3400, 1000))
+        self.assertEqual(crawl.make_config(parse(["fetch", "--data-dir", data]), self.env.hooks()).max_pages, 1000)
+        for pages, accepted in ((1, True), (1000, True), (1001, True), (3400, True), (3401, False), (0, False)):
+            with self.subTest(pages):
+                args = parse(["fetch", "--base-url", self.env.base, "--data-dir", data, "--max-pages", str(pages)])
+                if accepted:
+                    self.assertEqual(crawl.make_config(args, self.env.hooks()).max_pages, pages)
+                else:
+                    with self.assertRaises(crawl.ConfigError):
+                        crawl.make_config(args, self.env.hooks())
+        self.assertEqual(self.env.run("fetch", "--window", "any", "--max-pages", "3400")[0], 0, "the whole command line takes 3400")
 
     def test_r03_a_crawl_delay_that_is_not_a_number_or_is_too_long_stops_after_robots(self):
         for bad in ("nan", "inf", "-5", "abc", "", "601", "1e9"):
@@ -775,6 +791,45 @@ class Rule05Budget(Base):
         self.assertEqual(self.env.fetch("--max-pages", "2")[0], 0)
         self.assertEqual(len([p for p in self.site.paths() if p != "/robots.txt"]), 2)
 
+    def test_r05_a_run_of_3400_pages_stops_at_exactly_3400_page_requests(self):
+        # Plants: the stop compares with > instead of >=; MAX_PAGES caps the run itself at 1000.
+        self.site.pages[TOP] = page(*(f"/dominiondeck/P{i}" for i in range(3500)))
+        for i in range(3500):
+            self.site.pages[f"{PREFIX}P{i}"] = Page("<html><body><p>a</p></body></html>")
+        code, out, _ = self.env.fetch("--max-pages", "3400")
+        self.assertEqual(code, 0)
+        self.assertEqual(len([p for p in self.site.paths() if p != "/robots.txt"]), 3400)
+        self.assertEqual(len(self.env.indexed()), 3400)
+        self.assertIn("--max-pages 3400 reached", out)
+
+    def test_r05_a_window_that_crosses_midnight_is_open_on_both_sides_of_it(self):
+        # Plants: in_window uses `and` for a window whose start is after its end; seconds_until_open does not add a day.
+        window = crawl.parse_window("20:30-07:30")
+        self.assertEqual(window, (20 * 60 + 30, 7 * 60 + 30))
+        at = lambda day, hour, minute: datetime(2026, 12, day, hour, minute).timestamp()
+        for moment, open_ in ((at(18, 20, 29), False), (at(18, 20, 30), True), (at(18, 23, 59), True), (at(19, 0, 0), True),
+                              (at(19, 7, 29), True), (at(19, 7, 30), False), (at(19, 12, 0), False)):
+            with self.subTest(datetime.fromtimestamp(moment).isoformat()):
+                self.assertEqual(crawl.in_window(window, moment), open_)
+        self.assertEqual(crawl.seconds_until_open(window, at(19, 12, 0)), 8.5 * 3600, "to 20:30 the same day")
+        self.assertEqual(crawl.seconds_until_open(window, at(19, 7, 30)), 13 * 3600, "from the closing minute to 20:30")
+        self.assertEqual(crawl.seconds_until_open(window, at(19, 21, 0)), 23.5 * 3600, "past today's opening, the next one is tomorrow's")
+
+    def test_r05_a_run_waits_for_a_window_that_crosses_midnight_and_stops_at_its_end(self):
+        # Plant: the wait or the stop treats the window as ending before it starts.
+        self.env.clock.t = datetime(2026, 12, 19, 12, 0, 0).timestamp()
+        self.site.pages[TOP] = page(*(f"/dominiondeck/P{i}" for i in range(3500)))
+        for i in range(3500):
+            self.site.pages[f"{PREFIX}P{i}"] = Page("<html><body><p>a</p></body></html>")
+        code, out, _ = self.env.run("fetch", "--window", "20:30-07:30", "--wait-for-window", "--interval", "20", "--max-pages", "3400")
+        self.assertEqual(code, 0)
+        self.assertIn("the time window closed", out)
+        first, last = (datetime.fromtimestamp(self.site.requests[i].t) for i in (0, -1))
+        self.assertEqual((first.day, first.hour), (19, 20), "waited from noon to the evening")
+        self.assertEqual((last.day, last.hour, last.minute < 30), (20, 7, True), "and stopped before 07:30 the next morning")
+        saved = len(self.env.indexed())
+        self.assertTrue(1800 < saved < 1900, f"11 hours at 21 s a page, not the 3400 asked for: {saved}")
+
     def test_r05_outside_the_window_nothing_is_requested(self):
         code, out, _ = self.env.run("fetch", "--window", "08:00-09:00")
         self.assertEqual((code, self.site.requests), (0, []))
@@ -892,8 +947,9 @@ class Rule06NeverTwice(Base):
             self.assertEqual(cfg.origin, "https://wikiwiki.jp", "the README's default, with no --base-url")
         cfg = crawl.make_config(parse(["probe", "--base-url", self.env.base, "--data-dir", str(self.env.data)]), self.env.hooks())
         self.assertEqual(cfg.origin, self.env.base)
-        with self.assertRaises(crawl.ConfigError):
-            crawl.make_config(parse(["probe", "--base-url", f"http://127.0.0.1:{port}", "--data-dir", str(self.env.data)]), None)
+        with self.assertRaises(crawl.ConfigError) as refused:  # the data directory is inside sources/, so only the address can refuse
+            crawl.make_config(parse(["probe", "--base-url", f"http://127.0.0.1:{port}", "--data-dir", str(crawl.SOURCES / "x")]), None)
+        self.assertIn("--base-url", str(refused.exception))
         keys = {crawl.host_key(o) for o in (crawl.DEFAULT_BASE, self.env.base)}
         self.assertEqual(keys, {"wikiwiki.jp:443", f"127.0.0.1:{port}"}, "the lock key has these two shapes only")
 
@@ -1260,6 +1316,14 @@ class NightGuards(Base):
         saved = len(self.env.indexed())
         self.assertEqual((code, saved), (1, 100), "page 20 had 10 of 20 cut and went on; page 100 had 90 of 100")
         self.assertIn("90 of the 100 pages", self.env.stop_record()["reason"])
+
+    def test_the_check_comes_again_at_every_hundred_in_a_run_of_3400_pages(self):
+        # Plant: the check stops at 1000 saved pages (a cap of its own), or runs only for the first 1000.
+        # The top page and 519 pages are whole: at 1000 saved pages 480 are cut (not more than half), at 1100 it is 580.
+        self.wide_site(3500, lambda i: i >= 519)
+        code, _, _ = self.env.fetch("--max-pages", "3400")
+        self.assertEqual((code, len(self.env.indexed())), (1, 1100))
+        self.assertIn("580 of the 1100 pages", self.env.stop_record()["reason"])
 
     def test_a_short_run_is_checked_once_at_its_end_with_a_warning_only(self):
         # Plant: Done is not followed by warn_if_most_pages_are_cut; or the warning writes a stop record.
