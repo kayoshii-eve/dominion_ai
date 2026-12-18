@@ -256,7 +256,7 @@ pub(crate) struct Me {
     /// The in-play card that stays in play for this play: the played card itself, or the Band
     /// of Misfits that played a Supply card. Under the current wording a Band of Misfits plays
     /// no Duration card (the supplied page on the February 2025 errata), so it never hosts a
-    /// pending effect. Nor does it join the `keeps` of a Duration card that a Supply Throne Room
+    /// pending effect. Nor does it keep a Duration card that a Supply Throne Room
     /// it played plays from hand: it leaves play at that turn's Clean-up (Q-0020, answered by the
     /// user; `Plan::play`). Reactions to an Attack played where it lies are marked on it.
     pub(in crate::kernel) host: PlayRef,
@@ -704,12 +704,12 @@ impl<'a, C> Plan<'a, C> {
 /// The steps that play a card: only for a card that declares `PlaysCards` (and the engine).
 impl<'a, C: PlaysCards> Plan<'a, C> {
     /// Plays `card` from `from` `times` times in a row: one play each, each resolved completely
-    /// before the next (Dominion2nd p.14). `by`: the card that plays it adds itself to the
-    /// played card's `keeps`, so it leaves play no earlier than that card (G2). A card that
+    /// before the next (Dominion2nd p.14). `by`: the card that plays it keeps the
+    /// played card (`Zones::keep`), so it leaves play no earlier than that card (G2). A card that
     /// plays another without staying for it (Vassal) passes `None`.
     ///
     /// When `by` was itself played where it lies (a Supply Throne Room that Band of Misfits
-    /// played), no card in play repeated the plays: nothing joins the `keeps`, so the Band of
+    /// played), no card in play repeated the plays: nothing keeps it, so the Band of
     /// Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the
     /// plays after the first lose what they set up for a later turn (the supplied page on the
     /// February 2025 errata: a repeated Duration's later part is lost when the card that

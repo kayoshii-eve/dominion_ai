@@ -389,7 +389,7 @@ impl HostSet {
 }
 
 /// A later effect: run `frame` for `player` at `when`, `count` times. The cards in `hosts` stay
-/// in play while it waits (a Duration, and through each card's `keeps`, whatever played it).
+/// in play while it waits (a Duration, and through `Zones::keep`, whatever played it).
 /// `next_turn`: a Duration's half that waits for its owner's next turn; otherwise it lasts until
 /// the end of this turn, after the `TurnEnd` window.
 ///

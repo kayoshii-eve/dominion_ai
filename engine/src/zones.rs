@@ -942,7 +942,7 @@ impl Zones {
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
-    /// it played a host directly (it is in that host's `keeps`). One step, not a closure: a
+    /// it played a host directly (it keeps that host, `keep`). One step, not a closure: a
     /// Throne Room that played the Throne Room that played a Caravan is discarded (Seaside2nd
     /// p.3 names the card that played the Duration card; the supplied page on the 2019 rule
     /// changes says so of a Throne Room that played another card). Every host today is the
@@ -1550,7 +1550,7 @@ impl Zones {
     /// keeps at Clean-up, and `staying` over the busy records. A card whose card is still busy
     /// may yet stay with a host (that play can register a later effect). A card that played a
     /// card that is neither busy nor a host, or was played by one, needs no identity: only
-    /// `staying` reads `keeps`, and a repeat is part of the played card's own busy play.
+    /// `staying` reads what `keep` records, and a repeat is part of the played card's own busy play.
     fn pinned(&self, pending_hosts: HostSet) -> HostSet {
         let acting: HostSet = self.play.live.iter().filter(|&ix| self.play.cards[ix].acts_as.is_some()).collect();
         self.staying(pending_hosts).union(self.staying(self.play.busy)).union(acting)
@@ -2343,7 +2343,7 @@ mod tests {
         assert_eq!(fx.z.count(Loc::Supply, s(14)), 9);
     }
 
-    /// `staying` (Clean-up): the hosts, and the cards in a host's `keeps`, which played it
+    /// `staying` (Clean-up): the hosts, and the cards that keep a host (`keep`), which played it
     /// directly. The card that played one of those does not stay (Seaside2nd p.3, the supplied
     /// page on the 2019 rule changes).
     #[test]

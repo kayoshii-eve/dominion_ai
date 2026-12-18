@@ -835,7 +835,7 @@ mod tests {
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
     /// Throne Room, a Vassal, a Caravan, an Outpost, a Band of Misfits 1. With every such pile in
-    /// the kingdom it stays under the 64 records of `IN_PLAY_CAP`.
+    /// the kingdom it stays under `IN_PLAY_CAP`.
     #[test]
     fn each_copy_pins_the_records_of_its_row() {
         let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();

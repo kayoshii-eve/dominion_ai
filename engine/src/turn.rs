@@ -398,7 +398,7 @@ pub(crate) enum Step {
     DeckToDiscard {
         player: Player,
     },
-    /// Plays `card` from `from`, `times` plays in a row. `by` is added to its `keeps`. The hooks
+    /// Plays `card` from `from`, `times` plays in a row. `by` keeps it (`Zones::keep`). The hooks
     /// that run are `State::behavior_of(card, owner)`: an owner's Estate with an inherited card
     /// runs that card's instructions (Dominion-Adventures-Rules p.17). `repeats_last`: the plays
     /// after the first keep what they set up for later turns (`Plan::play` decides).
@@ -2891,7 +2891,7 @@ mod play_in_place {
     /// which plays the second Band of Misfits from the hand twice. Nothing keeps the second one
     /// (the Supply Throne Room is not in play), so its record is busy only by this mark, and both
     /// live records must stay busy at each of its decisions, after an inner Village included.
-    /// Settling happens at the 64-record cap, which no hand reaches, so only the mark itself and
+    /// Settling happens when the record table is full, which no hand reaches, so only the mark itself and
     /// this count show it.
     #[test]
     fn an_inner_play_leaves_its_host_s_record_busy() {
