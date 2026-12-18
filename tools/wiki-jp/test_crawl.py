@@ -408,6 +408,33 @@ class Rule01Robots(Base):
         self.assertTrue(all(g >= 30 for g in gaps(self.site)), gaps(self.site))
 
 
+    def test_r01_a_line_that_is_not_name_colon_value_stops_wherever_it_stands(self):
+        # Plant: parse_robots skips a line without a colon once a group has started.
+        for text in ("User-agent: *\nDisallow /dominiondeck/Secret\n", "Disallow /x\nUser-agent: *\n", "User-agent: *\nDisallow\n",
+                     "User-agent: *\n: value\n", "User-agent: *\nDisallow /x: y\n", "User-agent: *\nDisallow: /a\nplain words\n"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                crawl.parse_robots(text)
+        site = Env(self)
+        site.site.pages["/robots.txt"] = Page("User-agent: *\nDisallow /dominiondeck/Secret\n", ctype="text/plain")
+        code, _, err = site.fetch()
+        self.assertEqual((code, site.site.paths()), (1, ["/robots.txt"]))
+        self.assertIn("robots.txt is not usable", err)
+
+    def test_r01_unknown_fields_that_are_well_formed_do_not_stop_the_run(self):
+        text = ("User-agent: *\nAllow: /dominiondeck/A\nHost: example.invalid\nClean-param: a /x\nRequest-rate: 1/5\n"
+                "X-Anything: whatever\nDisallow: /dominiondeck/Secret\nNoindex:\n")
+        robots = crawl.parse_robots(text)
+        self.assertEqual((robots.allows("/dominiondeck/Secret"), robots.allows("/dominiondeck/A")), (False, True))
+
+    def test_r01_a_file_with_bare_carriage_returns_is_read_line_by_line(self):
+        # Plant: parse_robots splits on "\n" only (the whole file is then one line and the Disallow is lost).
+        self.site.pages["/robots.txt"] = Page(raw=b"User-agent: *\rDisallow: /dominiondeck/Secret\r", ctype="text/plain")
+        self.site.pages[TOP] = page("/dominiondeck/Secret", "/dominiondeck/A")
+        self.site.pages[PREFIX + "Secret"] = page(title="secret")
+        self.assertEqual(self.env.fetch()[0], 0)
+        self.assertNotIn(PREFIX + "Secret", self.site.paths())
+        self.assertIn(PREFIX + "A", self.site.paths())
+
     def test_r01_a_crawl_delay_holds_across_runs(self):
         self.site.pages["/robots.txt"].body += "Crawl-delay: 30\n"
         self.env.fetch("--max-pages", "1")
@@ -831,6 +858,70 @@ class Rule06NeverTwice(Base):
                               hooks=self.env.hooks())
         self.assertEqual((code, self.site.requests), (2, []), "the spelling that used to slip past the lock is refused")
 
+    OTHER_SPELLINGS_OF_THE_LOOPBACK = ("127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1", "[::1]", "[0:0:0:0:0:0:0:1]",
+                                       "[::ffff:127.0.0.1]", "127.0.0.1.", "user@127.0.0.1", "localhost", "LOCALHOST")
+
+    def refused(self, url: str, hooks) -> str:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = crawl.main(["probe", "--base-url", url, "--data-dir", str(self.env.data)], hooks=hooks)
+        self.assertEqual((code, self.site.requests), (2, []), url)
+        self.assertIn("--base-url must be exactly", err.getvalue(), url)
+        return err.getvalue()
+
+    def test_the_tool_serves_one_host_so_every_other_spelling_of_an_address_is_refused(self):
+        # Plant: make_config does not call base_url_allowed (or it accepts any canonical origin).
+        port = self.env.base.rsplit(":", 1)[1]
+        for host in self.OTHER_SPELLINGS_OF_THE_LOOPBACK:
+            with self.subTest(host):
+                self.refused(f"http://{host}:{port}", self.env.hooks())
+        for url in ("https://wikiwiki.jp.", "https://WIKIWIKI.jp", "https://wikiwiki.jp:443", "http://wikiwiki.jp", "https://wikiwiki.jp/",
+                    "https://www.wikiwiki.jp", f"https://127.0.0.1:{port}", "http://127.0.0.1:0", "http://127.0.0.1:65536",
+                    "http://127.0.0.1:99999", f"http://127.0.0.1:+{port}", f"http://127.0.0.1:{port}\n", "http://127.0.0.1"):
+            with self.subTest(url):
+                self.refused(url, self.env.hooks())
+        self.assertFalse(self.env.data.exists())
+        self.assertEqual(list(self.env.locks.glob("*.lock")), [], "no lock was taken for a refused address")
+
+    def test_only_the_built_in_origin_is_accepted_and_the_fake_server_only_in_a_test(self):
+        # Plant: base_url_allowed accepts the loopback without the test hooks.
+        parse = crawl.build_parser().parse_args
+        port = self.env.base.rsplit(":", 1)[1]
+        for hooks in (None, self.env.hooks()):
+            cfg = crawl.make_config(parse(["probe", "--data-dir", str(crawl.SOURCES / "x")]), hooks)
+            self.assertEqual(cfg.origin, "https://wikiwiki.jp", "the README's default, with no --base-url")
+        cfg = crawl.make_config(parse(["probe", "--base-url", self.env.base, "--data-dir", str(self.env.data)]), self.env.hooks())
+        self.assertEqual(cfg.origin, self.env.base)
+        with self.assertRaises(crawl.ConfigError):
+            crawl.make_config(parse(["probe", "--base-url", f"http://127.0.0.1:{port}", "--data-dir", str(self.env.data)]), None)
+        keys = {crawl.host_key(o) for o in (crawl.DEFAULT_BASE, self.env.base)}
+        self.assertEqual(keys, {"wikiwiki.jp:443", f"127.0.0.1:{port}"}, "the lock key has these two shapes only")
+
+
+class LockDirectory(Base):
+    def run_with_lock_dir(self, folder: Path):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = crawl.main(["probe", "--base-url", self.env.base, "--data-dir", str(self.env.data)],
+                              hooks=crawl.Hooks(self.env.clock, lock_dir=folder))
+        return code, err.getvalue()
+
+    def test_a_lock_directory_that_is_a_file_or_cannot_be_made_is_a_clean_exit_2(self):
+        # Plant: take_lock does not catch the OSError of mkdir (a traceback, not a message).
+        occupied = self.env.locks / "occupied"
+        occupied.write_text("not a directory")
+        dangling = self.env.locks / "dangling"
+        dangling.symlink_to(self.env.locks / "nowhere")
+        for name, folder in {"a file": occupied, "below a file": occupied / "sub", "a dangling link": dangling}.items():
+            with self.subTest(name):
+                code, err = self.run_with_lock_dir(folder)
+                self.assertEqual((code, self.site.requests), (2, []))
+                self.assertIn("error:", err)
+                self.assertIn("lock", err)
+                self.assertNotIn("Traceback", err)
+        self.assertIsNone(self.env.stop_record(), "a run that did not start writes no stop record")
+
+
 class StopRecordAfterTheLock(Base):
     def write_record(self):
         self.env.data.mkdir(parents=True, exist_ok=True)
@@ -1089,7 +1180,7 @@ class Rule08WhatIsSaved(Base):
 
     def test_r08_the_data_directory_must_be_inside_sources(self):
         def config(path):
-            args = crawl.build_parser().parse_args(["status", "--base-url", self.env.base, "--data-dir", str(path)])
+            args = crawl.build_parser().parse_args(["status", "--base-url", crawl.DEFAULT_BASE, "--data-dir", str(path)])
             return crawl.make_config(args, None)
 
         self.assertEqual(config(crawl.SOURCES / "wiki-jp-crawl").data_dir, (crawl.SOURCES.resolve() / "wiki-jp-crawl"))
@@ -1098,8 +1189,9 @@ class Rule08WhatIsSaved(Base):
                 config(outside)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = crawl.main(["fetch", "--base-url", self.env.base, "--data-dir", str(self.env.data)])
+            code = crawl.main(["fetch", "--base-url", crawl.DEFAULT_BASE, "--data-dir", str(self.env.data)])
         self.assertEqual((code, self.site.requests), (2, []))
+        self.assertIn("must be inside", err.getvalue())
 
 
 class Rule09Identity(Base):
@@ -1168,6 +1260,28 @@ class NightGuards(Base):
         saved = len(self.env.indexed())
         self.assertEqual((code, saved), (1, 100), "page 20 had 10 of 20 cut and went on; page 100 had 90 of 100")
         self.assertIn("90 of the 100 pages", self.env.stop_record()["reason"])
+
+    def test_a_short_run_is_checked_once_at_its_end_with_a_warning_only(self):
+        # Plant: Done is not followed by warn_if_most_pages_are_cut; or the warning writes a stop record.
+        self.wide_site(6, lambda i: True)
+        code, out, err = self.env.fetch()
+        self.assertEqual((code, len(self.env.indexed())), (0, 7))
+        self.assertIn("done:", out)
+        self.assertIn("WARNING: 6 of the 7 pages saved in this run were cut", err)
+        self.assertIsNone(self.env.stop_record(), "a warning writes no stop record")
+        self.assertEqual(self.env.fetch()[0], 0, "and the next run is not blocked")
+
+    def test_the_end_of_run_warning_needs_five_pages_saved_and_more_than_half_cut(self):
+        for count, cut_page in ((3, lambda i: True), (5, lambda i: i < 3), (6, lambda i: False)):
+            with self.subTest(count):
+                env = Env(self)
+                env.site.pages[TOP] = page(*(f"/dominiondeck/P{i}" for i in range(count)))
+                for i in range(count):
+                    env.site.pages[f"{PREFIX}P{i}"] = Page("<html><body><p>a<div>b</div></p></body></html>" if cut_page(i)
+                                                          else "<html><body><p>a</p></body></html>")
+                code, _, err = env.fetch()
+                self.assertEqual(code, 0)
+                self.assertNotIn("WARNING", err)
 
     def test_a_run_with_few_cut_pages_goes_on(self):
         self.wide_site(30, lambda i: i % 5 == 0)
@@ -1331,7 +1445,7 @@ class Commands(Base):
         argv = ["probe", "--base-url", f"http://localhost:{port}", "--data-dir", str(self.env.data)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             code = crawl.main(argv, hooks=self.env.hooks())
-        self.assertEqual((code, self.site.requests), (1, []))
+        self.assertEqual((code, self.site.requests), (2, []), "refused as a base url, before any request or lookup")
 
     def test_the_steps_of_the_readme_from_an_empty_directory(self):
         self.env.clock.t = datetime(2026, 12, 18, 23, 0, 0).timestamp()

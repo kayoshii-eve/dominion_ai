@@ -69,6 +69,7 @@ DATA_FILES = ("index.jsonl", "requests.log", "events.log", "stop.json", "run.loc
               "cut-pages.tsv")
 HOST_LOCK_DIR = ".polite-research-crawler"  # under the home directory, created on first use
 CUT_CHECK_FIRST, CUT_CHECK_EVERY = 20, 100  # pages saved in a run at which more than half cut stops it
+CUT_CHECK_SHORT = 5  # a run that saved this many is checked once more at its end, with a warning only
 UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 PATH_SAFE = UNRESERVED | frozenset("/:@!$&'()*+,;=")
 QUERY_SAFE = PATH_SAFE | frozenset("?")
@@ -270,8 +271,9 @@ class Robots:
 
 
 def parse_robots(text: str) -> Robots:
-    """Before the first User-agent line only comments, blank lines, Sitemap and Crawl-delay may stand;
-    any other line makes the file unusable (ValueError). The largest Crawl-delay anywhere counts."""
+    """A line that is not blank, not a comment and not 'name: value' makes the file unusable (ValueError),
+    wherever it stands. Before the first User-agent line only Sitemap and Crawl-delay may stand, and other
+    fields after it are ignored. The largest Crawl-delay anywhere counts."""
     if "\0" in text or re.search(r"<(!doctype|html)", text[:1000], re.I):
         raise ValueError("robots.txt is not a robots file")
     groups, sitemaps, current, in_agents, delay = [], [], None, False, 0.0
@@ -279,8 +281,10 @@ def parse_robots(text: str) -> Robots:
         line = raw.split("#", 1)[0].strip()
         key, colon, value = (part.strip() for part in line.partition(":"))
         key = key.lower()
-        if not line or (not colon and current is not None):
+        if not line:
             continue
+        if not colon or not key or re.search(r"\s", key):
+            raise ValueError(f"a line that is not 'name: value': {one_line(line)[:40]!r}")
         if key == "user-agent" and colon:
             if current is None or not in_agents:
                 current = ([], [])
@@ -631,7 +635,10 @@ def is_record(r) -> bool:
 
 def take_lock(path: Path):
     """None when another run holds it. The lock is an empty plain file, as this tool makes it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ConfigError(f"{path.parent} cannot be made into a directory for the lock ({e.strerror}); move it away") from e
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
     except OSError as e:
@@ -829,13 +836,23 @@ def user_agent(interval: float, contact: str) -> str:
     return f"{AGENT_TOKEN}/0.1 (personal non-commercial research; one request per {interval:g} s; obeys robots.txt{extra})"
 
 
+LOOPBACK_ORIGIN = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})")
+
+
+def base_url_allowed(url: str, hooks: Hooks | None) -> bool:
+    """The one host this tool serves, in its one spelling; in a test also the fake server on the loopback.
+    Any other spelling of an address, so any other lock key, is refused here, before a request or a lock."""
+    if url == DEFAULT_BASE:
+        return True
+    found = LOOPBACK_ORIGIN.fullmatch(url)
+    return bool(hooks and found and int(found.group(1)) <= 65535)
+
+
 def make_config(args, hooks: Hooks | None) -> Config:
     origin = canonical_origin(args.base_url)
-    if origin is None:
-        raise ConfigError("--base-url must be http(s)://host[:port]")
-    if args.base_url != origin:
-        raise ConfigError(f"--base-url must be written in its one form, {origin} (host in lower case, no trailing dot "
-                          "or slash, no path, no port that is the default, no leading zero in the port)")
+    if origin is None or not base_url_allowed(args.base_url, hooks):
+        raise ConfigError(f"--base-url must be exactly {DEFAULT_BASE}: this tool serves that one host"
+                          + (" (in a test, or http://127.0.0.1:PORT with PORT a plain number from 1 to 65535)" if hooks else ""))
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (hooks and hooks.any_data_dir):
         try:
@@ -1118,14 +1135,25 @@ class Crawler:
         for href in stripped.links:
             self.admit(href, url)
 
+    def most_pages_are_cut(self) -> str | None:
+        """Why more than half of the pages saved in this run were cut, or None."""
+        cut = sum(self.cut_reasons.values())
+        if 2 * cut <= self.saved:
+            return None
+        reason, count = self.cut_reasons.most_common(1)[0]
+        return (f"{cut} of the {self.saved} pages saved in this run were cut at an irregularity; the most common "
+                f"reason, {count} pages: {reason}")
+
     def stop_if_most_pages_are_cut(self) -> None:
         """After the first CUT_CHECK_FIRST pages of a run, and at every CUT_CHECK_EVERY, more than half
         of the pages saved in this run being cut ends it before the rest of the night is spent."""
-        cut = sum(self.cut_reasons.values())
-        if (self.saved == CUT_CHECK_FIRST or self.saved % CUT_CHECK_EVERY == 0) and 2 * cut > self.saved:
-            reason, count = self.cut_reasons.most_common(1)[0]
-            raise Stop(f"{cut} of the {self.saved} pages saved in this run were cut at an irregularity; the most common "
-                       f"reason, {count} pages: {reason}. Send the output of status to the developer before another night")
+        if (self.saved == CUT_CHECK_FIRST or self.saved % CUT_CHECK_EVERY == 0) and (why := self.most_pages_are_cut()):
+            raise Stop(f"{why}. Send the output of status to the developer before another night")
+
+    def warn_if_most_pages_are_cut(self) -> None:
+        """Once at the end of a run that saved at least CUT_CHECK_SHORT pages: a warning only, no stop record."""
+        if self.saved >= CUT_CHECK_SHORT and (why := self.most_pages_are_cut()):
+            print(f"WARNING: {why}. Send the output of status to the developer before another night", file=sys.stderr)
 
     # -- probe --
 
@@ -1246,7 +1274,11 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
             return cmd_status(cfg, store, args.sample, hooks)
         locks = [take_lock(store.root / "run.lock")]
         if locks[0]:
-            locks.append(take_lock(host_lock_path(cfg.origin, hooks)))
+            try:
+                locks.append(take_lock(host_lock_path(cfg.origin, hooks)))
+            except ConfigError:
+                locks[0].close()
+                raise
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -1272,6 +1304,7 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
         return 3
     except Done as e:
         print(f"done: {e}; saved {crawler.saved} pages")
+        crawler.warn_if_most_pages_are_cut()
         return 0
     except Stop as e:
         store.write_stop(str(e))
