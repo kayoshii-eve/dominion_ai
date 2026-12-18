@@ -2337,13 +2337,14 @@ class CommentNames(Base):
                 self.assertEqual((got.text, got.names_removed, got.names_unsure, got.cut), (kept, names, 0, None))
 
     def test_a_date_inside_the_names_own_wrapper_is_counted_and_one_removed_by_a_selector_is_not_a_date(self):
-        # Plants: the inline-parent case is not counted; it is counted for a parent that holds no text; a strip.json selector starts to
-        # take a name with its element.
+        # Plants: the inline-parent case is not counted; it is counted for an inline parent that holds no text and has no separator
+        # anywhere before it; a strip.json selector starts to take a name with its element.
         cases = {  # html: (the text kept, the unsure count)
             f"<ul><li>t -- <b>Bob {DATE}</b></li></ul>": ("<ul><li>t -- <b>Bob </b></li></ul>", 1),
             f'<ul><li>t -- <a href="/dominiondeck/Bob">Bob {DATE}</a></li></ul>': ('<ul><li>t -- <a href="/dominiondeck/Bob">Bob </a></li></ul>', 1),
-            f"<ul><li>t -- <b>{DATE}</b></li></ul>": ("<ul><li>t -- <b></b></li></ul>", 0),
-            f"<ul><li><b>a -- b</b> Bob {DATE}</li></ul>": ("<ul><li><b>a -- b</b> Bob </li></ul>", 0),
+            f"<ul><li>t -- <b>{DATE}</b></li></ul>": ("<ul><li>t -- <b></b></li></ul>", 1),  # was 0: a separator stands before it
+            f"<ul><li><b>a -- b</b> Bob {DATE}</li></ul>": ("<ul><li><b>a -- b</b> Bob </li></ul>", 1),  # was 0: same
+            f"<ul><li>Bob <b>{DATE}</b></li></ul>": ("<ul><li>Bob <b></b></li></ul>", 0),  # no separator anywhere before it
         }
         for html, (kept, unsure) in cases.items():
             with self.subTest(html):
@@ -2351,6 +2352,91 @@ class CommentNames(Base):
                 self.assertEqual((got.text, got.names_removed, got.names_unsure), (kept, 0, unsure))
         got = strip('<ul><li>t -- Bob <span class="when">d</span></li></ul>', [("span", "", "when")])
         self.assertEqual((got.text, got.removed, got.names_removed, got.names_unsure), ("<ul><li>t -- Bob </li></ul>", 1, 0, 0))
+
+    def test_a_separator_before_the_date_anywhere_in_its_nearest_block_is_counted_when_no_name_is_removed(self):
+        # Plants: the counter looks only at the owner's own text (the review's three inputs give 0); the flag is set for the
+        # enclosing blocks too, or only for the nearest element and not its block; the flag is not reset by a removed date; a name
+        # that was removed is counted again; a block with no separator before the date is counted.
+        cases = {  # html: (the text kept, links, the unsure count, the names removed)
+            f"<ul><li>t -- Bob <i>{DATE}</i></li></ul>": ("<ul><li>t -- Bob <i></i></li></ul>", (), 1, 0),
+            f'<ul><li>t -- <a href="/n">Bob</a> <small>{DATE}</small></li></ul>': ('<ul><li>t -- <a href="/n">Bob</a> <small></small></li></ul>', ("/n",), 1, 0),
+            f"<ul><li><span>t -- Bob</span> {DATE}</li></ul>": ("<ul><li><span>t -- Bob</span> </li></ul>", (), 1, 0),
+            f"<ul><li><b><i>t -- Bob</i></b> <u>{DATE}</u></li></ul>": ("<ul><li><b><i>t -- Bob</i></b> <u></u></li></ul>", (), 1, 0),
+            f"<ul><li>t -- <i><b>{DATE}</b></i></li></ul>": ("<ul><li>t -- <i><b></b></i></li></ul>", (), 1, 0),  # an empty name in a wrapper
+            f"<table><tr><td>t -- <b>Bob</b> <small>{DATE}</small></td><td>x</td></tr></table>": ("<table><tr><td>t -- <b>Bob</b> <small></small></td><td>x</td></tr></table>", (), 1, 0),
+            f"<ul><li>t -- Bob <i>{DATE}</i> c <i>{DATE}</i></li></ul>": ("<ul><li>t -- Bob <i></i> c <i></i></li></ul>", (), 1, 0),  # the second has none since the first
+            f"<ul><li>t -- <b>Bob</b> {DATE}</li></ul>": ("<ul><li>t -- </li></ul>", (), 0, 1),  # removed: not counted as well
+            f"<ul><li>t -- {DATE}</li></ul>": ("<ul><li>t -- </li></ul>", (), 0, 0),  # an empty name next to the separator: nothing stays
+            f'<ul><li>t -- <img src="x"> {DATE}</li></ul>': ('<ul><li>t -- <img src="x"> </li></ul>', (), 0, 0),
+            f"<ul><li>t -- Bob <i>{DATE}</i></li><li>u -- Eve <i>{DATE}</i></li></ul>": ("<ul><li>t -- Bob <i></i></li><li>u -- Eve <i></i></li></ul>", (), 2, 0),
+            f"<div><p>a -- b</p> Bob {DATE}</div>": ("<div><p>a -- b</p> Bob </div>", (), 0, 0),  # the separator is in another block
+            f"<div><p>a -- b</p> Bob <i>{DATE}</i></div>": ("<div><p>a -- b</p> Bob <i></i></div>", (), 0, 0),
+            f"<ul><li>Bob <i>{DATE}</i></li></ul>": ("<ul><li>Bob <i></i></li></ul>", (), 0, 0),  # no separator before the date
+            f"<ul><li>t --Bob <i>{DATE}</i></li></ul>": ("<ul><li>t --Bob <i></i></li></ul>", (), 0, 0),
+            f"<ul><li>t -- Bob <i>x</i></li><li>Eve <i>{DATE}</i></li></ul>": ("<ul><li>t -- Bob <i>x</i></li><li>Eve <i></i></li></ul>", (), 0, 0),
+        }
+        for html, (kept, links, unsure, names) in cases.items():
+            with self.subTest(html):
+                got = strip(html)
+                self.assertEqual((got.text, got.links, got.names_unsure, got.names_removed, got.cut), (kept, links, unsure, names, None))
+
+    def test_the_separator_is_looked_for_only_since_the_previous_date_of_the_same_parent(self):
+        # Plants: owner.texts is not emptied at a date (the later date finds the earlier separator and takes "c Al" as a name).
+        got = strip(f"<p>a -- Bob {DATE} c Al {DATE} e</p>")
+        self.assertEqual((got.text, got.names_removed, got.names_unsure), ("<p>a --  c Al  e</p>", 1, 0))
+        got = strip(f"<p>a -- {'n' * 41} {DATE} c -- Al {DATE}</p>")  # the first is kept and counted; the second has its own separator
+        self.assertEqual((got.text, got.names_removed, got.names_unsure), (f"<p>a -- {'n' * 41}  c -- </p>", 1, 1))
+
+    def test_a_page_with_thousands_of_dates_under_one_parent_costs_time_in_proportion_to_its_size(self):
+        # Plants: the search looks at the parent's text back to its start for each date, or rebuilds the span from the first
+        # separator for each date (the old code: quadratic, 7 s for 5,000 dates); a text chunk is searched by more than the rule needs.
+        # Steps are counted (the characters the separator pattern is given, and the calls), not seconds.
+        n = 5000
+        pages = {  # name: (html, the text kept, names removed, unsure)
+            "items": ("<ul>" + "".join(f"<li>t{i} -- Bob{i} {DATE}</li>" for i in range(n)) + "</ul>",
+                      "<ul>" + "".join(f"<li>t{i} -- </li>" for i in range(n)) + "</ul>", n, 0),
+            "paragraph": ("<p>" + "".join(f"t{i} -- Bob{i} {DATE} " for i in range(n)) + "</p>",
+                          "<p>" + "".join(f"t{i} --  " for i in range(n)) + "</p>", n, 0),
+            "no separator": ("<p>" + "".join(f"t{i} Bob{i} {DATE} " for i in range(n)) + "</p>",
+                             "<p>" + "".join(f"t{i} Bob{i}  " for i in range(n)) + "</p>", 0, 0),
+            "span too long": ("<div>t -- <p>x</p>" + "".join(f"Bob{i} {DATE} " for i in range(n)) + "</div>",
+                              "<div>t -- <p>x</p>" + "".join(f"Bob{i}  " for i in range(n)) + "</div>", 0, 1),
+            "wrapped dates": ("<p>" + "".join(f"t{i} -- Bob{i} <i>{DATE}</i> " for i in range(n)) + "</p>",
+                              "<p>" + "".join(f"t{i} -- Bob{i} <i></i> " for i in range(n)) + "</p>", 0, n),
+        }
+
+        class Counting:
+            calls = chars = 0
+
+            def finditer(self, text):
+                Counting.calls += 1
+                Counting.chars += len(text)
+                return crawl_pattern.finditer(text)
+
+            def search(self, text):
+                Counting.calls += 1
+                Counting.chars += len(text)
+                return crawl_pattern.search(text)
+
+        crawl_pattern = crawl.NAME_SEPARATOR
+        for name, (html, kept, names, unsure) in pages.items():
+            Counting.calls = Counting.chars = 0
+            with self.subTest(name), mock.patch.object(crawl, "NAME_SEPARATOR", Counting()):
+                got = strip(html)
+            self.assertEqual((got.text, got.names_removed, got.names_unsure, got.cut), (kept, names, unsure, None), name)
+            self.assertLessEqual(Counting.calls, 3 * n, name)
+            self.assertLessEqual(Counting.chars, 2 * len(html), name)
+
+    def test_a_name_of_40_characters_is_cut_and_one_of_41_is_kept_whatever_the_bytes(self):
+        # Plants: the bound is measured in bytes (len(name.encode())) or in UTF-16 units; it is measured on the span with its tags.
+        for label, ch in (("three-byte", "\u3042"), ("outside the BMP", "\U00020000"), ("two-byte", "\u00e9"), ("hangul", "\uac00")):
+            for name, count, tail in ((f"{ch * 40}", 1, ""), (f"{ch * 41}", 0, f"{ch * 41} "),
+                                      (f"<b>{ch * 20}</b> <i>{ch * 19}</i>", 1, ""), (f"<b>{ch * 20}</b> <i>{ch * 20}</i>", 0, None)):
+                html = f"<ul><li>t -- {name}{DATE}</li></ul>"
+                with self.subTest(label, name=name[:12], count=count):
+                    got = strip(html)
+                    self.assertEqual((got.names_removed, got.names_unsure, got.cut), (count, 1 - count, None))
+                    self.assertEqual(got.text, "<ul><li>t -- </li></ul>" if count else f"<ul><li>t -- {name}</li></ul>")
 
     def test_the_unsure_count_is_recorded_and_status_and_the_get_line_print_it(self):
         # Plants: the record has no counter; status leaves the line out; the get line does not tell.

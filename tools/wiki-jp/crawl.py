@@ -453,6 +453,10 @@ class Open:
     has_form: bool = False
     # The text this element holds directly and has kept: (its index in `out`, the length of `links` there).
     texts: list[tuple[int, int]] = field(default_factory=list)
+    # The nearest element that is not in NAME_INLINE, this one included, and whether a NAME_SEPARATOR stands in the text kept under
+    # that element (in its own text or in an inline element inside it) since the last comment date removed under it.
+    block: "Open | None" = None
+    sep: bool = False
 
 
 def token_at(text: str, pos: int) -> tuple[str, int, re.Match | None] | str:
@@ -531,20 +535,26 @@ def strip_html(page: str, extra) -> Stripped:
         return Stripped("".join(out), removed, cut, tuple(links), tuple(sorted(survey.items())), names, unsure)
 
     def drop_name_before_date() -> None:
-        """A comment date element starts here, inside the innermost open element, which is where its name stands. The last
-        NAME_SEPARATOR in the text this element holds directly ends the comment's own text; what follows it is the writer's name
-        and goes, with its links, but only if all of these hold: the span holds nothing but text and NAME_INLINE elements, its text
-        is at most NAME_MAX characters, and it is not empty. Otherwise the span stays and `unsure` counts it. A date whose parent is
-        an inline element holding text is counted too: its name may stand inside that element, where the rule does not look."""
+        """A comment date element starts here, inside the innermost open element (the owner), which is where its name stands. The
+        last NAME_SEPARATOR in the text the owner holds directly since the date it last removed ends the comment's own text; what
+        follows it is the writer's name and goes, with its links, but only if all of these hold: the span holds nothing but text
+        and NAME_INLINE elements, its text is at most NAME_MAX characters, and it is not empty. Otherwise the span stays and
+        `unsure` counts it. A date whose owner holds no separator of its own is counted too when a separator stands in the nearest
+        element that is not in NAME_INLINE since its last date (the name may stand in a wrapper, or the separator in an inline
+        element: the rule does not look there), and when the owner is an inline element holding text. The search starts at the
+        owner's previous date, so a page costs time in proportion to its size. Nothing but the date's own element is ever removed
+        without being checked, so the counter over-counts on purpose and the text is never lost to the rule."""
         nonlocal names, unsure
         owner = stack[-1] if stack else None
         if owner is None:
             return
-        for i, links_at in reversed(owner.texts):
+        texts, owner.texts = owner.texts, []
+        seen_sep, owner.block.sep = owner.block.sep, False
+        for i, links_at in reversed(texts):
             if seps := list(NAME_SEPARATOR.finditer(out[i])):
                 break
         else:
-            unsure += owner.name in NAME_INLINE and any(out[i].strip() for i, _ in owner.texts)
+            unsure += seen_sep or (owner.name in NAME_INLINE and any(out[i].strip() for i, _ in texts))
             return
         keep = seps[-1].end()
         span = out[i + 1:]
@@ -557,7 +567,6 @@ def strip_html(page: str, extra) -> Stripped:
             return
         out[i:] = [out[i][:keep]]
         del links[links_at:]
-        owner.texts = [t for t in owner.texts if t[0] <= i]
         names += 1
 
     while pos < len(text):
@@ -569,9 +578,12 @@ def strip_html(page: str, extra) -> Stripped:
                     return result(pos, "text after </body> or </html>" if closed else f"text directly inside <{stack[-1].name}>")
                 started = True
             if not hidden:
+                chunk = text[pos:stop]
                 if stack:
                     stack[-1].texts.append((len(out), len(links)))
-                out.append(text[pos:stop])
+                    if "--" in chunk and NAME_SEPARATOR.search(chunk):
+                        stack[-1].block.sep = True
+                out.append(chunk)
             pos = stop
             continue
         token = token_at(text, pos)
@@ -646,7 +658,9 @@ def strip_html(page: str, extra) -> Stripped:
         else:
             if len(stack) >= MAX_DEPTH:
                 return result(pos, f"more than {MAX_DEPTH} elements open at once")
-            stack.append(Open(name, strip, name in TEXT_ONLY or (strip and name in FORMATTING), foreign, label, flagged))
+            element = Open(name, strip, name in TEXT_ONLY or (strip and name in FORMATTING), foreign, label, flagged)
+            element.block = stack[-1].block if stack and name in NAME_INLINE else element
+            stack.append(element)
             hidden += strip
         pos = end
     if bad:
