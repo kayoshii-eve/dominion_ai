@@ -39,8 +39,16 @@ frames!(RoyalCarriage => enum Frame {});
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 8] =
-        ["Royal Carriage", "Throne Room", "Village", "Caravan", "Ratcatcher", "Band of Misfits", "Possession", "Smithy"];
+    const PILES: [&str; 8] = [
+        "Royal Carriage",
+        "Throne Room",
+        "Village",
+        "Caravan",
+        "Ratcatcher",
+        "Band of Misfits",
+        "Possession",
+        "Smithy",
+    ];
 
     /// The Action decision is step 0 of the Action phase, a window during it step 1.
     const ACTION: Asker = Asker::Turn(Phase::Action);
@@ -104,7 +112,8 @@ mod tests {
         let mut declined = g;
         declined.step(Choice::Stop);
         assert_eq!(declined.asks(), TREASURE);
-        let seen = (mat(&declined, P0), declined.size(Loc::Hand(P0)), declined.actions(), played(&declined, id::VILLAGE));
+        let seen =
+            (mat(&declined, P0), declined.size(Loc::Hand(P0)), declined.actions(), played(&declined, id::VILLAGE));
         assert_eq!(seen, (1, 5, 2, 1), "declined: nothing changed");
         g.step(card(RC));
         assert_eq!(g.asks(), TREASURE, "the replay ran without a question");
