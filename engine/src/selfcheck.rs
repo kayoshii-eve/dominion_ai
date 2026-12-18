@@ -427,6 +427,15 @@ impl Plays {
 /// When the record cannot tell, it says so: a call then is `Call::Unknown`, and every later call
 /// is too until the next choice of the turn (the record does not know what the unknown replay
 /// started).
+/// What `Resolving::heir_ask` finds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HeirAsk {
+    No,
+    /// The play of the Estate at this record asks, through the card under the token.
+    Estate(usize),
+    Unsure,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Resolving {
     open: Vec<Plays>,
@@ -497,7 +506,15 @@ impl Resolving {
             (b, 1) if b == id::VASSAL => 1,
             _ => return None,
         };
-        if !self.lost && Some(by) != self.mouse && !self.heir_asks(by) {
+        let heir = if self.lost { HeirAsk::No } else { self.heir_ask(by) };
+        match heir {
+            // Throne Room picks and Vassal offers at most once in a play: so does the card under
+            // the token in each play of the Estate.
+            HeirAsk::Estate(i) => self.asks(i, true),
+            HeirAsk::Unsure => self.lost = true,
+            HeirAsk::No => {}
+        }
+        if !self.lost && Some(by) != self.mouse && heir == HeirAsk::No {
             let asker = if by == id::VASSAL {
                 self.offering()
             } else {
@@ -518,11 +535,26 @@ impl Resolving {
         None
     }
 
-    /// Whether an ask by `by` is the play of the card under the Estate token: one of that kind,
-    /// while the topmost play that cannot be over is an Estate's. An Estate's play asks nothing
-    /// of its own, and the card it plays has no record, as the Way's card has none.
-    fn heir_asks(&self, by: CardId) -> bool {
-        Some(by) == self.heir && self.open.iter().rev().find(|p| p.lo > 0).is_some_and(|p| p.open.card == id::ESTATE)
+    /// Whether an ask by `by` is the play of the card under the Estate token, which has no
+    /// record, as the Way's card has none: one of that kind, inside the play of the topmost
+    /// Estate record that may still be resolving, every play above it over. An Estate's play
+    /// asks nothing of its own. When a record of that kind above the Estate could be the one
+    /// asking, the record cannot tell.
+    fn heir_ask(&self, by: CardId) -> HeirAsk {
+        if Some(by) != self.heir {
+            return HeirAsk::No;
+        }
+        let mut other = false;
+        for (i, p) in self.open.iter().enumerate().rev() {
+            if p.open.card == id::ESTATE && p.hi > 0 {
+                return if other { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
+            }
+            other |= p.open.card == by && p.asked < p.times;
+            if p.lo > 0 {
+                break;
+            }
+        }
+        HeirAsk::No
     }
 
     /// The Way choice of the next play of the topmost record with plays not yet started;
