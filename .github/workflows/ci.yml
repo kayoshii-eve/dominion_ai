@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [engine, engine-runs, python, rest]
+        part: [engine, engine-runs, mutations-1, mutations-2, mutations-3, mutations-4, python, rest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +33,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.part }}
+          # The mutation shards share one cache entry (the same build script and dependencies)
+          # (shared-key replaces key for them; an empty value leaves key in force).
+          shared-key: ${{ startsWith(matrix.part, 'mutations-') && 'mutations' || '' }}
           workspaces: |
             prototypes/rust
             engine
