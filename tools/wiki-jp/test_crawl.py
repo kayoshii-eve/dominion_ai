@@ -14,14 +14,19 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -38,6 +43,7 @@ class FakeClock(crawl.Clock):
     def __init__(self, t: float = START):
         self.t = t
         self.sleeps: list[float] = []
+        self.on_sleep = None  # a callable run while the crawler waits
 
     def time(self):
         return self.t
@@ -45,6 +51,8 @@ class FakeClock(crawl.Clock):
     def sleep(self, seconds):
         self.sleeps.append(seconds)
         self.t += seconds
+        if self.on_sleep:
+            self.on_sleep()
 
     def jitter(self):
         return 1.0
@@ -121,6 +129,8 @@ def default_pages(site: Site, other: Site) -> dict[str, Page]:
         '<div class="sidebar">side</div><p>keep this text</p>'
     )
     top_links = ["/dominiondeck/A", "B", "/dominiondeck/Q?cmd=edit", "/dominiondeck/::cmd/list", "/dominiondeck/Foo/::attach",
+                 "/dominiondeck/A%3Fcmd=edit", "/dominiondeck/%3A%3Acmd/list", "/dominiondeck/Foo/%3A%3Aattach",
+                 "/dominiondeck/a/../D", "/dominiondeck/%2E%2E/other/", "/dominiondeck/x/%2e/y", "/dominiondeck/./E",
                  "/dominiondeck/:Config", "/dominiondeck/%E3%82%B3%E3%83%A1%E3%83%B3%E3%83%88/Bob",
                  "/dominiondeck/Comments/X", "/other/Page", f"{other.base}/dominiondeck/Z",
                  "/dominiondeck/img/pic.png", "/dominiondeck/A#frag", "mailto:someone@example.com"]
@@ -163,19 +173,70 @@ class Env:
         path = self.data / "stop.json"
         return json.loads(path.read_text()) if path.exists() else None
 
+    def indexed(self) -> list[str]:
+        path = self.data / "index.jsonl"
+        return [json.loads(line)["url"] for line in path.read_text().splitlines()] if path.exists() else []
+
+    def is_saved(self, path: str) -> bool:
+        return (self.data / "pages" / (hashlib.sha1((self.base + path).encode()).hexdigest() + ".html.gz")).exists()
+
     def saved_text(self, path: str) -> str:
         name = hashlib.sha1((self.base + path).encode()).hexdigest()
         return gzip.decompress((self.data / "pages" / f"{name}.html.gz").read_bytes()).decode()
+
+
+def git_value(*args: str) -> str:
+    try:
+        run = subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return run.stdout.strip() if run.returncode == 0 else ""
+
+
+def names_of_this_checkout() -> set[str]:
+    """The words that must not appear in a tracked file, read from the checkout at run time."""
+    common = git_value("rev-parse", "--path-format=absolute", "--git-common-dir")
+    remote = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?$", git_value("config", "remote.origin.url"))  # owner/repository
+    people = [git_value("config", "user.name"), git_value("config", "user.email").split("@")[0], remote[1] if remote else ""]
+    whole = [HERE.parents[1].name, Path(common).parent.name if common else ""]
+    words = [w for text in people for w in re.split(r"[^a-z0-9_]+", text.lower())]
+    return {w for w in [*(n.lower() for n in whole), *words] if len(w) >= 5 and not w.isdigit()}
 
 
 def gaps(site: Site) -> list[float]:
     return [b.t - a.t for a, b in zip(site.requests, site.requests[1:])]
 
 
+def no_real_sleep(seconds):
+    raise AssertionError(f"a real sleep of {seconds} s in a test")
+
+
+_real_create_connection = socket.create_connection
+
+
+def loopback_only(address, *args, **kwargs):
+    if address[0] != "127.0.0.1":
+        raise AssertionError(f"a connection to {address[0]} in a test")
+    return _real_create_connection(address, *args, **kwargs)
+
+
 class Base(unittest.TestCase):
+    """Every test runs with the real sleep and every connection off the loopback made to raise."""
+
     def setUp(self):
+        for patcher in (mock.patch.object(time, "sleep", no_real_sleep),
+                        mock.patch.object(socket, "create_connection", loopback_only)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.env = Env(self)
         self.site = self.env.site
+
+    def crawler(self, *extra: str) -> crawl.Crawler:
+        hooks = crawl.Hooks(self.env.clock)
+        args = crawl.build_parser().parse_args(
+            ["fetch", "--base-url", self.env.base, "--data-dir", str(self.env.data), "--window", "any", *extra])
+        cfg = crawl.make_config(args, hooks)
+        return crawl.Crawler(cfg, crawl.Store(cfg.data_dir, self.env.clock), hooks)
 
 
 class Rule01Robots(Base):
@@ -213,6 +274,24 @@ class Rule01Robots(Base):
         self.assertTrue(ours.allows("/y"))
         self.assertFalse(ours.allows("/x1"))
 
+    def test_r01_the_group_is_chosen_by_product_token_not_by_substring(self):
+        other = "User-agent: *\nDisallow: /\n"
+        for agent in ("a", "polite", "crawler", "research-crawler", "polite-research-crawler-x", "polite-research-crawler2"):
+            self.assertFalse(crawl.parse_robots(f"User-agent: {agent}\nAllow: /\n\n{other}").allows("/x"), agent)
+        for agent in ("polite-research-crawler", "Polite-Research-Crawler", "polite-research-crawler/0.1"):
+            self.assertTrue(crawl.parse_robots(f"User-agent: {agent}\nAllow: /\n\n{other}").allows("/x"), agent)
+
+    def test_r01_the_rules_are_applied_to_the_decoded_path_too(self):
+        self.env.fetch()
+        asked = [p for p in self.site.paths() if "%3" in p.upper() or "%2E" in p.upper()]
+        self.assertEqual(asked, [], "A%3Fcmd=edit and Foo/%3A%3Aattach are what the Disallow lines forbid once decoded")
+        robots = crawl.parse_robots(ROBOTS.format(base="x"))
+        crawler = self.crawler()
+        crawler.robots = robots
+        self.assertFalse(crawler.eligible(self.env.base + PREFIX + "A%3Fcmd=edit"))
+        self.assertFalse(crawler.eligible(self.env.base + PREFIX + "Foo/%3A%3Aattach"))
+        self.assertTrue(crawler.eligible(self.env.base + PREFIX + "A"))
+
     def test_r01_unusable_robots_stops_after_one_request(self):
         faults = {"404": Page("no", 404, "text/plain"), "500": Page("no", 500, "text/plain"),
                   "html": Page("<html><body>hi</body></html>", 200, "text/html"),
@@ -233,7 +312,31 @@ class Rule01Robots(Base):
         self.assertTrue(all(g >= 30 for g in gaps(self.site)), gaps(self.site))
 
 
+    def test_r01_a_crawl_delay_holds_across_runs(self):
+        self.site.pages["/robots.txt"].body += "Crawl-delay: 30\n"
+        self.env.fetch("--max-pages", "1")
+        self.env.fetch("--max-pages", "1")
+        self.assertEqual(len(self.site.requests), 4)
+        self.assertTrue(all(g >= 30 for g in gaps(self.site)), gaps(self.site))
+        self.assertIn("crawl-delay\t30", (self.env.data / "events.log").read_text())
+
+    def test_r01_a_crawl_delay_over_what_the_tool_waits_stops_and_is_not_shortened(self):
+        self.site.pages["/robots.txt"].body += "Crawl-delay: 700\n"
+        code, _, err = self.env.fetch()
+        self.assertEqual((code, self.site.paths(), self.env.clock.sleeps), (1, ["/robots.txt"], []))
+        self.assertIn("does not shorten", err)
+
+
 class Rule02OneHost(Base):
+    def test_r02_a_redirect_to_a_page_already_saved_is_not_fetched_again(self):
+        self.site.pages[TOP] = page("/dominiondeck/D", "/dominiondeck/A")
+        self.site.pages[PREFIX + "A"] = Page("", 301, headers={"Location": PREFIX + "D"})
+        self.assertEqual(self.env.fetch()[0], 0)
+        self.assertEqual(self.site.paths().count(PREFIX + "D"), 1)
+        self.assertIn(PREFIX + "A", self.site.paths())
+        rows = {r["url"]: r for r in map(json.loads, (self.env.data / "index.jsonl").read_text().splitlines())}
+        self.assertEqual((rows[self.env.base + PREFIX + "A"]["status"], rows[self.env.base + PREFIX + "A"]["file"]), (301, None))
+
     def test_r02_get_only_and_no_cookies(self):
         self.env.fetch()
         self.assertEqual({r.method for r in self.site.requests}, {"GET"})
@@ -276,9 +379,42 @@ class Rule03Pace(Base):
         self.assertGreaterEqual(self.site.requests[1].t - self.site.requests[0].t, 21)
 
     def test_r03_an_interval_below_the_floor_is_refused(self):
-        code, _, err = self.env.fetch("--interval", "4")
-        self.assertEqual((code, self.site.requests), (2, []))
-        self.assertIn("at least 5", err)
+        for bad in ("4", "4.99", "0", "-10", "nan", "inf", "-inf", "601", "1e400"):
+            with self.subTest(bad):
+                for cmd in ("fetch", "probe"):
+                    code, _, err = self.env.run(cmd, "--interval=" + bad)
+                    self.assertEqual((code, self.site.requests), (2, []))
+                    self.assertIn("at least 5", err)
+
+    def test_r03_the_limits_of_the_other_numbers_are_refused_before_a_request(self):
+        for option, bad in (("--max-pages", "0"), ("--max-pages", "-1"), ("--max-pages", "1001"),
+                            ("--window", "25:00-26:00"), ("--window", "02:60-03:00"), ("--window", "02:00-02:00"),
+                            ("--window", "２:００-３:００"), ("--window", "2:00-3:00")):
+            with self.subTest(option + " " + bad):
+                self.assertEqual(self.env.run("fetch", f"{option}={bad}")[0], 2)
+                self.assertEqual(self.site.requests, [])
+        self.assertEqual(self.env.run("status", "--sample=-1")[0], 2)
+        self.assertEqual(self.env.run("fetch", "--window", "any", "--interval", "600", "--max-pages", "1")[0], 0, "the limits themselves are allowed")
+
+    def test_r03_a_crawl_delay_that_is_not_a_number_or_is_too_long_stops_after_robots(self):
+        for bad in ("nan", "inf", "-5", "abc", "", "601", "1e9"):
+            with self.subTest(repr(bad)):
+                env = Env(self)
+                env.site.pages["/robots.txt"].body += f"Crawl-delay: {bad}\n"
+                code, _, err = env.fetch()
+                self.assertEqual((code, env.site.paths()), (1, ["/robots.txt"]))
+                self.assertIn("Crawl-delay", env.stop_record()["reason"])
+        for good in ("0", "5", "600"):
+            robots = crawl.parse_robots(f"User-agent: *\nCrawl-delay: {good}\n")
+            self.assertEqual(robots.crawl_delay, float(good))
+
+    def test_r03_the_clock_moving_back_never_shortens_or_stretches_the_wait(self):
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
+        before, slept = len(self.site.requests), list(self.env.clock.sleeps)
+        self.env.clock.t -= 7200
+        code, _, _ = self.env.fetch()
+        self.assertEqual((code, len(self.site.requests), self.env.clock.sleeps), (1, before, slept))
+        self.assertIn("more than this tool waits", self.env.stop_record()["reason"])
 
     def test_r03_a_slow_response_adds_a_minute_and_two_in_a_row_stop(self):
         self.site.pages[TOP].delay = 4
@@ -301,6 +437,9 @@ class Rule04Stop(Base):
         "cf-mitigated header": Page("<html></html>", 200, headers={"cf-mitigated": "challenge"}),
         "challenge screen": Page("<html><title>Just a moment...</title></html>"),
         "maintenance screen": Page("<html><body>ただいまメンテナンス中です</body></html>"),
+        "challenge title on a large page": Page(f"<html><head><title>Just a moment...</title></head><body>{'x' * 25_000}</body></html>"),
+        "challenge heading on a large page": Page(f"<html><body><h1><span>Attention</span> Required</h1>{'x' * 25_000}</body></html>"),
+        "maintenance title on a large page": Page(f"<html><head><TITLE>メンテナンス中</TITLE></head><body>{'x' * 25_000}</body></html>"),
     }
 
     def test_r04_each_fault_ends_the_run_and_keeps_it_ended(self):
@@ -313,10 +452,26 @@ class Rule04Stop(Base):
                 self.assertEqual(env.site.paths()[-1], PREFIX + "A", "nothing is requested after the fault")
                 self.assertEqual(env.site.paths().count(PREFIX + "A"), 1, "no retry")
                 self.assertTrue(env.stop_record()["reason"])
+                self.assertNotIn(env.base + PREFIX + "A", env.indexed())
+                self.assertFalse(env.is_saved(PREFIX + "A"), "a page that stops the run is not saved")
                 before = len(env.site.requests)
                 for cmd in ("fetch", "probe"):
                     self.assertEqual(env.run(cmd)[0], 3)
                 self.assertEqual(len(env.site.requests), before, "a stop record blocks every request")
+
+    def test_r04_a_large_page_that_only_mentions_the_words_is_an_ordinary_page(self):
+        self.site.pages[PREFIX + "A"] = Page(f"<html><head><title>A</title></head><body><h1>A</h1><p>メンテナンス中 just a moment</p>{'x' * 25_000}</body></html>")
+        self.assertEqual(self.env.fetch()[0], 0)
+        self.assertTrue(self.env.is_saved(PREFIX + "A"))
+
+    def test_r04_a_body_over_the_limit_stops_the_run_and_is_not_saved(self):
+        self.site.pages[PREFIX + "A"] = Page(f"<html><body>{'x' * 8000}</body></html>")
+        with mock.patch.object(crawl, "MAX_BODY", 4000):
+            code, _, err = self.env.fetch()
+        self.assertEqual(code, 1)
+        self.assertIn("body over 4000", self.env.stop_record()["reason"])
+        self.assertFalse(self.env.is_saved(PREFIX + "A"))
+        self.assertEqual(self.site.paths()[-1], PREFIX + "A")
 
     def test_r04_only_clear_stop_with_a_reason_lifts_it(self):
         self.site.pages[PREFIX + "A"] = Page("no", 403)
@@ -388,7 +543,69 @@ class Rule06NeverTwice(Base):
         self.assertIn("lock", err)
 
 
+class StopRecordAfterTheLock(Base):
+    def write_record(self):
+        self.env.data.mkdir(parents=True, exist_ok=True)
+        (self.env.data / "stop.json").write_text(json.dumps({"time": "t", "reason": "written by another run"}))
+
+    def test_the_stop_record_is_read_after_the_lock_is_taken(self):
+        original = crawl.Store.lock
+
+        def lock_after_a_record(store):
+            self.write_record()  # the other run writes its record and lets go, just before this run locks
+            return original(store)
+
+        with mock.patch.object(crawl.Store, "lock", lock_after_a_record):
+            for cmd in ("fetch", "probe"):
+                self.assertEqual(self.env.run(cmd)[0], 3, cmd)
+        self.assertEqual(self.site.requests, [])
+
+    def test_a_record_written_while_the_run_waits_for_the_pace_is_honoured(self):
+        self.env.clock.on_sleep = self.write_record
+        code, _, err = self.env.fetch()
+        self.assertEqual((code, self.site.paths()), (3, ["/robots.txt"]))
+        self.assertIn("another run", err)
+        self.assertEqual(self.env.stop_record()["reason"], "written by another run", "the record is left as it was")
+
+    def test_a_record_written_while_the_run_waits_for_the_window_is_honoured(self):
+        self.env.clock.on_sleep = self.write_record
+        code, _, _ = self.env.run("fetch", "--window", "03:00-04:00", "--wait-for-window")
+        self.assertEqual((code, self.site.requests), (3, []))
+
+
 class Rule07WhatIsFetched(Base):
+    def test_r07_dot_segments_and_forms_that_are_not_the_form_sent_are_refused(self):
+        origin = "http://h"
+        for href in ("a/../B", "./B", "../dominiondeck/B", "/dominiondeck/%2E%2E/x", "/dominiondeck/%2e/x",
+                     "/dominiondeck/%252e%252E/x", "/dominiondeck/a/%2E./x", "http://h/dominiondeck/x/./y"):
+            self.assertIsNone(crawl.canonical(href, origin + TOP, origin), href)
+        self.assertEqual(crawl.canonical("/dominiondeck/%e3%81%82", origin + TOP, origin), origin + PREFIX + "%E3%81%82")
+        for url in (origin + PREFIX + "a%2fb", origin + PREFIX + "あ", origin + PREFIX + "A?x=1", origin + PREFIX + "A#f",
+                    origin + PREFIX + "a b", origin + PREFIX + "a/../b", "ftp://h/x"):
+            self.assertNotEqual(crawl.plain_form(url), url, url)
+        self.assertEqual(crawl.plain_form(origin + PREFIX + "A%E3%81%82"), origin + PREFIX + "A%E3%81%82")
+
+    def test_r07_the_gate_requests_only_what_robots_judged_in_the_form_it_sends(self):
+        crawler = self.crawler()
+        with self.assertRaises(crawl.Stop):
+            crawler.get(self.env.base + PREFIX + "A", "page")  # robots.txt has not been read
+        crawler.load_robots()
+        for url, kind in ((PREFIX + "a%2fb", "page"), (PREFIX + "A?x=1", "page"), (PREFIX + "Foo/::x", "page"),
+                          (PREFIX + ":Config", "page"), ("/sitemap-index.xml?x=1", "sitemap"), ("/dominiondeck/../x", "page")):
+            with self.subTest(url), self.assertRaises(crawl.Stop):
+                crawler.get(self.env.base + url, kind)
+        with self.assertRaises(crawl.Stop):
+            crawler.get(self.env.other.base + PREFIX + "Z", "page")
+        self.assertEqual((self.site.paths(), self.env.other.requests), (["/robots.txt"], []))
+        crawler.get(self.env.base + PREFIX + "A", "page")
+        self.assertEqual(self.site.paths()[-1], PREFIX + "A")
+
+    def test_r07_a_sitemap_address_with_a_query_is_not_requested_and_the_probe_says_so(self):
+        self.site.pages["/robots.txt"].body = ROBOTS.format(base=self.site.base).replace("index.xml", "index.xml?x=1")
+        code, out, _ = self.env.run("probe")
+        self.assertEqual((code, self.site.paths()), (0, ["/robots.txt", TOP]))
+        self.assertIn("sitemap: not requested (the listed address has a query", out)
+
     def test_r07_only_ordinary_wiki_pages_are_requested(self):
         self.env.fetch()
         self.assertEqual(sorted(self.site.paths()), sorted(["/robots.txt", TOP, PREFIX + "A", PREFIX + "B", PREFIX + "C"]))
@@ -420,6 +637,25 @@ class Rule08WhatIsSaved(Base):
         for gone in ("<form", "Comment-box", "user-comment", "SecretFromComment", "msg"):
             self.assertNotIn(gone, text)
         self.assertIn("pcmt_area", text, "only forms and elements named comment are removed by default")
+
+    def test_r08_the_stripper_reads_html_as_a_browser_would(self):
+        cases = {
+            "nested element of the same name": ('<p>a</p><div class="comment"><div>x</div>LEAK</div><p>b</p>', '<p>a</p><p>b</p>'),
+            "self-closing div is an open tag": ('<p>a</p><div class="comment"/>SECRET</div><p>b</p>', '<p>a</p><p>b</p>'),
+            "self-closing form ends at its parent": ('<table><tr><td>k<form/>SECRET2</td><td>keep2</td></tr></table>',
+                                                      '<table><tr><td>k</td><td>keep2</td></tr></table>'),
+            "unclosed element ends at its parent": ('<section><div class="comment">unclosed text</section><p>after</p>',
+                                                    '<section></section><p>after</p>'),
+            "unclosed element at the end of the page": ('<p>a</p><div class="comment">rest <b>of</b> it', '<p>a</p>'),
+            "a closing tag inside an HTML comment": ('<div class="comment"><!-- </div> -->LEAK</div>k', 'k'),
+            "inner elements of an outer name": ('<table><tr><td>k<div class="comment"><table><tr><td>x</td></tr></table>LEAK</div></td></tr></table>',
+                                                 '<table><tr><td>k</td></tr></table>'),
+            "a void element is only itself": ('<p>a<br>b</p><input class="comment"><p>c<img src="i.png"/></p>',
+                                              '<p>a<br>b</p><p>c<img src="i.png"/></p>'),
+        }
+        for name, (html, kept) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(crawl.strip_html(html, []), kept)
 
     def test_r08_strip_json_adds_selectors(self):
         self.env.data.mkdir(parents=True)
@@ -465,11 +701,14 @@ class Rule09Identity(Base):
         for word in ("Mozilla", "Chrome", "Safari"):
             self.assertNotIn(word, agent)
 
-    def test_r09_the_code_names_no_project_person_or_address(self):
-        source = (HERE / "crawl.py").read_text()
-        for word in ("dominion_ai", "kazuki", "kayoshii", "yoshii"):
-            self.assertNotIn(word, source.lower())
-        self.assertIsNone(re.search(r"[\w.]+@[\w-]+\.[\w.]+", source))
+    def test_r09_no_file_of_the_tool_names_the_project_a_person_or_an_address(self):
+        words = names_of_this_checkout()
+        self.assertTrue(words or not shutil.which("git"), "git is here, so its names must have been found")
+        for path in [*HERE.glob("*.py"), HERE / "README.md"]:
+            text = path.read_text().lower()
+            for word in words:
+                self.assertNotIn(word, text, f"{path.name} holds a name taken from this checkout")
+        self.assertIsNone(re.search(r"[\w.]+@[\w-]+\.[\w.]+", (HERE / "crawl.py").read_text()))
 
 
 class Rule10Audit(Base):
@@ -496,7 +735,7 @@ class Commands(Base):
         self.assertIn('id="pcmt_area"', out)
         self.assertIn("in-wiki links", out)
         self.assertNotIn("keep this text", out)
-        self.assertEqual(sorted(p.name for p in self.env.data.iterdir()), ["requests.log", "run.lock"])
+        self.assertEqual(sorted(p.name for p in self.env.data.iterdir()), ["events.log", "requests.log", "run.lock"])
 
     def test_status_reads_only_local_files(self):
         self.env.fetch()
@@ -504,9 +743,23 @@ class Commands(Base):
         code, out, _ = self.env.run("status", "--sample", "2")
         self.assertEqual((code, len(self.site.requests)), (0, before))
         self.assertIn("saved 4", out)
-        self.assertIn("frontier: 1 (robots", out)
+        self.assertIn("frontier: 3 (robots", out)
         self.assertIn("stop record: none", out)
         self.assertEqual(out.count("pages/"), 2)
+
+    def test_the_test_guards_are_in_place(self):
+        self.assertIs(time.sleep, no_real_sleep)
+        self.assertIs(socket.create_connection, loopback_only)
+        with self.assertRaises(AssertionError):
+            crawl.Clock().sleep(1)
+        with self.assertRaises(AssertionError):
+            loopback_only(("203.0.113.1", 80))
+
+    def test_status_runs_on_the_test_clock_and_makes_no_request(self):
+        self.env.fetch("--max-pages", "1")
+        before, slept = len(self.site.requests), list(self.env.clock.sleeps)
+        self.assertEqual(self.env.run("status")[0], 0)
+        self.assertEqual((len(self.site.requests), self.env.clock.sleeps), (before, slept))
 
     def test_the_real_host_is_refused_in_test_mode(self):
         out, err = io.StringIO(), io.StringIO()

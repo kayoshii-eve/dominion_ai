@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import http.client
 import json
+import math
 import os
 import random
 import re
@@ -36,6 +37,8 @@ DEFAULT_BASE = "https://wikiwiki.jp"
 WIKI_PREFIX = "/dominiondeck/"
 AGENT_TOKEN = "polite-research-crawler"
 MIN_INTERVAL = 5.0
+MAX_DELAY = 600.0  # the longest gap this tool waits for: --interval and Crawl-delay above it are refused
+MAX_PAGES = 1000
 JITTER_MAX = 3.0
 SLOW_SECONDS = 3.0
 SLOW_WAIT = 60.0
@@ -47,9 +50,11 @@ EXCLUDED_NAME_PREFIXES = ("コメント/", "Comments/", ":")
 NON_PAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".css", ".js",
                        ".pdf", ".zip", ".gz", ".mp3", ".mp4", ".woff", ".woff2")
 # A challenge or maintenance screen is small; a long page that mentions these words is not one.
-CHALLENGE_MARKERS = ("just a moment", "cf-browser-verification", "challenges.cloudflare.com",
-                     "cf-challenge", "attention required", "checking your browser",
-                     "under maintenance", "メンテナンス中")
+# The words of a challenge or maintenance screen: in the title or the first heading of a page of any
+# size, and anywhere in a small body.
+TITLE_MARKERS = ("just a moment", "attention required", "checking your browser", "under maintenance",
+                 "メンテナンス中")
+BODY_MARKERS = TITLE_MARKERS + ("cf-browser-verification", "challenges.cloudflare.com", "cf-challenge")
 CHALLENGE_MAX_BYTES = 20_000
 PROBE_WORDS = ("comment", "pcmt", "zawazawa")
 REDIRECTS = (301, 302, 303, 307, 308)
@@ -62,6 +67,10 @@ class Stop(Exception):
 
 class Done(Exception):
     """The run ends normally."""
+
+
+class Blocked(Exception):
+    """A stop record exists: nothing is requested, and the record is left as it is."""
 
 
 class ConfigError(Exception):
@@ -139,10 +148,13 @@ def parse_robots(text: str) -> Robots:
             current[1].append((key == "allow", value))
         elif key == "crawl-delay":
             try:
-                groups[-1] = current = (current[0], current[1], max(current[2], float(value)))
+                seconds = float(value)
             except ValueError:
-                pass
-    chosen = [g for g in groups if any(a != "*" and a in AGENT_TOKEN for a in g[0])]
+                seconds = math.nan
+            if not (math.isfinite(seconds) and seconds >= 0):
+                raise ValueError(f"Crawl-delay {value!r} is not a number of seconds")
+            groups[-1] = current = (current[0], current[1], max(current[2], seconds))
+    chosen = [g for g in groups if any(a == AGENT_TOKEN or a.startswith(AGENT_TOKEN + "/") for a in g[0])]
     chosen = chosen or [g for g in groups if "*" in g[0]]
     return Robots([r for g in chosen for r in g[1]], max((g[2] for g in chosen), default=0.0), sitemaps)
 
@@ -150,16 +162,35 @@ def parse_robots(text: str) -> Robots:
 # ---- URLs and HTML -----------------------------------------------------------------------------
 
 
+def has_dot_segment(path: str) -> bool:
+    """A segment that is . or .. as written, percent-encoded, or encoded twice."""
+    return any(unquote(unquote(segment)) in (".", "..") for segment in path.split("/"))
+
+
+def plain_form(url: str) -> str | None:
+    """The URL in the one form we send: ASCII, upper-case percent escapes, no query, fragment, dot
+    segment, space or backslash. None for any URL that is not already in that form."""
+    if not (url.isascii() and url.isprintable()) or any(c in url for c in "?# \\"):
+        return None
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc or not parts.path or has_dot_segment(parts.path):
+        return None
+    path = re.sub(r"%[0-9a-fA-F]{2}", lambda m: m.group().upper(), quote(parts.path, safe="/:@!$&'()*+,;=-._~%"))
+    return f"{parts.scheme}://{parts.netloc}{path}"
+
+
 def canonical(href: str, page_url: str, origin: str) -> str | None:
     """The one form of an in-wiki page URL, or None for anything we would never fetch."""
-    full = urljoin(page_url, href.strip()).split("#", 1)[0]
+    href = href.strip()
+    if has_dot_segment(re.split(r"[?#]", href, 1)[0]):
+        return None
+    full = urljoin(page_url, href).split("#", 1)[0]
     if "?" in full:
         return None
     parts = urlsplit(full)
     if f"{parts.scheme}://{parts.netloc}" != origin or not parts.path.startswith(WIKI_PREFIX):
         return None
-    path = re.sub(r"%[0-9a-fA-F]{2}", lambda m: m.group().upper(), quote(parts.path, safe="/:@!$&'()*+,;=-._~%"))
-    return origin + path
+    return plain_form(origin + quote(parts.path, safe="/:@!$&'()*+,;=-._~%"))
 
 
 def page_name(url: str) -> str:
@@ -191,35 +222,53 @@ def should_strip(tag: str, attrs: dict, extra: list[tuple[str, str, str]]) -> bo
 
 
 class Stripper(HTMLParser):
-    """Copies the page, leaving out forms, comment elements and the selectors of strip.json."""
+    """Copies the page, leaving out forms, comment elements and the selectors of strip.json.
+
+    A removed element ends at its own end tag. If it is never closed, it ends where the end tag of
+    its parent (or of any element still open around it) comes, or at the end of the page. A non-void
+    element written with /> is an open tag, as in a browser. `kept` holds the open elements we
+    copied; `skipped` holds the open elements inside the removed one (the first is its root).
+    """
 
     def __init__(self, extra):
         super().__init__(convert_charrefs=False)
-        self.extra, self.out, self.skip = extra, [], None
+        self.extra, self.out, self.kept, self.skipped = extra, [], [], []
 
     def handle_starttag(self, tag, attrs):
-        if self.skip:
-            if tag == self.skip[0] and tag not in VOID:
-                self.skip[1] += 1
+        if self.skipped:
+            if tag not in VOID:
+                self.skipped.append(tag)
         elif should_strip(tag, dict(attrs), self.extra):
-            self.skip = None if tag in VOID else [tag, 1]
+            if tag not in VOID:
+                self.skipped = [tag]
         else:
             self.out.append(self.get_starttag_text())
+            if tag not in VOID:
+                self.kept.append(tag)
 
     def handle_startendtag(self, tag, attrs):
-        if not self.skip and not should_strip(tag, dict(attrs), self.extra):
+        if tag not in VOID:
+            self.handle_starttag(tag, attrs)
+        elif not self.skipped and not should_strip(tag, dict(attrs), self.extra):
             self.out.append(self.get_starttag_text())
 
     def handle_endtag(self, tag):
-        if self.skip:
-            if tag == self.skip[0]:
-                self.skip[1] -= 1
-                self.skip = self.skip if self.skip[1] else None
+        if self.skipped:
+            if tag in self.skipped:
+                del self.skipped[len(self.skipped) - 1 - self.skipped[::-1].index(tag):]
+            elif tag in self.kept:
+                self.skipped = []
+                self._close(tag)
         else:
-            self.out.append(f"</{tag}>")
+            self._close(tag)
+
+    def _close(self, tag):
+        self.out.append(f"</{tag}>")
+        if tag in self.kept:
+            del self.kept[len(self.kept) - 1 - self.kept[::-1].index(tag):]
 
     def _keep(self, text):
-        if not self.skip:
+        if not self.skipped:
             self.out.append(text)
 
     def handle_data(self, data): self._keep(data)
@@ -294,7 +343,7 @@ class Survey(HTMLParser):
 def parse_window(text: str) -> tuple[int, int] | None:
     if text == "any":
         return None
-    m = re.fullmatch(r"(\d\d):(\d\d)-(\d\d):(\d\d)", text)
+    m = re.fullmatch(r"([0-9]{2}):([0-9]{2})-([0-9]{2}):([0-9]{2})", text)
     if not m or not (int(m[1]) < 24 and int(m[3]) < 24 and int(m[2]) < 60 and int(m[4]) < 60):
         raise ConfigError(f"--window must be HH:MM-HH:MM or any, got {text!r}")
     start, end = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
@@ -355,6 +404,17 @@ class Store:
         fields = lines[-1].split("\t")
         return datetime.fromisoformat(fields[0]).timestamp() + int(fields[4]) / 1000
 
+    def last_delay(self) -> float:
+        """The Crawl-delay in force at the end of the last run that read robots.txt."""
+        if not self.events_path.exists():
+            return 0.0
+        found = 0.0
+        for line in self.events_path.read_text(encoding="utf-8").splitlines():
+            fields = line.split("\t")
+            if len(fields) == 3 and fields[1] == "crawl-delay":
+                found = float(fields[2])
+        return found
+
     def save_page(self, url: str, data: bytes) -> str:
         rel = f"pages/{hashlib.sha1(url.encode()).hexdigest()}.html.gz"
         (self.root / "pages").mkdir(parents=True, exist_ok=True)
@@ -406,14 +466,19 @@ def make_config(args, hooks: Hooks | None) -> Config:
         if not inside:
             raise ConfigError(f"the data directory must be inside {SOURCES}")
     interval = getattr(args, "interval", 10.0)
-    if interval < MIN_INTERVAL:
-        raise ConfigError(f"--interval must be at least {MIN_INTERVAL:g} seconds")
+    if not (math.isfinite(interval) and MIN_INTERVAL <= interval <= MAX_DELAY):
+        raise ConfigError(f"--interval must be a finite number of seconds, at least {MIN_INTERVAL:g} and at most {MAX_DELAY:g}")
+    max_pages = getattr(args, "max_pages", None)
+    if max_pages is not None and not 1 <= max_pages <= MAX_PAGES:
+        raise ConfigError(f"--max-pages must be from 1 to {MAX_PAGES}")
+    if getattr(args, "sample", 0) < 0:
+        raise ConfigError("--sample must not be negative")
     contact = getattr(args, "contact", "") or ""
     if not (contact.isascii() and contact.isprintable()):
         raise ConfigError("--contact must be printable ASCII")
     window = parse_window(getattr(args, "window", "any")) if args.cmd == "fetch" else None
     return Config(f"{parts.scheme}://{parts.netloc}", data_dir, interval, contact,
-                  getattr(args, "max_pages", None), window, getattr(args, "wait_for_window", False))
+                  max_pages, window, getattr(args, "wait_for_window", False))
 
 
 def load_strip(root: Path) -> list[tuple[str, str, str]]:
@@ -443,10 +508,10 @@ class Crawler:
         self.cfg, self.store, self.hooks = cfg, store, hooks
         self.clock = hooks.clock if hooks else Clock()
         self.agent = user_agent(cfg.interval, cfg.contact)
-        self.robots = Robots([], 0.0, [])
-        self.delay = cfg.interval
+        self.robots, self.robots_read = Robots([], 0.0, []), False
+        self.delay = max(cfg.interval, store.last_delay())  # the Crawl-delay of the last run holds until robots.txt is read again
         last = store.last_request_end()
-        self.next_at = 0.0 if last is None else last + cfg.interval + self.clock.jitter()
+        self.next_at = 0.0 if last is None else last + self.delay + self.clock.jitter()
         self.slow_streak = self.page_requests = self.misses = self.saved = 0
         self.extra = load_strip(store.root)
         self.queue: deque[str] = deque()
@@ -456,14 +521,27 @@ class Crawler:
     # -- one request, with every rule that applies to all requests --
 
     def get(self, url: str, kind: str) -> Reply:
+        """The only place a connection is opened. In order: robots, host, stop record, pace, log."""
         parts = urlsplit(url)
+        if kind != "robots":  # the robots.txt request has no rules to obey yet
+            if not self.robots_read:
+                raise Stop(f"robots.txt has not been read; not requesting {url}")
+            if not (self.eligible(url) if kind == "page" else self.permitted(url)):
+                raise Stop(f"robots.txt or the page rules do not allow {url}")
+        if plain_form(url) != url or f"{parts.scheme}://{parts.netloc}" != self.cfg.origin:
+            raise Stop(f"{url} is not a plain address on {self.cfg.origin}")
         if self.hooks and self.hooks.loopback_only and parts.hostname != "127.0.0.1":
             raise Stop(f"test mode refuses the host {parts.hostname}")
+        self.no_stop_record()
         if kind == "page" and self.cfg.max_pages is not None and self.page_requests >= self.cfg.max_pages:
             raise Done(f"--max-pages {self.cfg.max_pages} reached")
-        wait = min(self.next_at - self.clock.time(), 600)
+        wait = self.next_at - self.clock.time()
+        if wait > MAX_DELAY + JITTER_MAX + 1:
+            raise Stop(f"the next request is {wait:.0f} s away, more than this tool waits ({MAX_DELAY:g} s): "
+                       "the clock has moved, or the log holds a longer delay")
         if wait > 0:
             self.clock.sleep(wait)
+        self.no_stop_record()  # one may have been written while this run waited
         if not in_window(self.cfg.window, self.clock.time()):
             raise Done("the time window closed")
         self.page_requests += kind == "page"
@@ -474,7 +552,7 @@ class Crawler:
         conn, status, body, reply_headers = None, "ERR", b"", {}
         try:
             conn = connect(parts.hostname, parts.port, timeout=TIMEOUT)
-            conn.request("GET", parts.path or "/", headers=headers)
+            conn.request("GET", url[len(self.cfg.origin):], headers=headers)
             response = conn.getresponse()
             status, body = response.status, response.read(MAX_BODY + 1)
             reply_headers = {k.lower(): v for k, v in response.getheaders()}
@@ -498,6 +576,10 @@ class Crawler:
             raise Stop(f"two slow responses (over {SLOW_SECONDS:g} s) in a row at {url}")
         return self.check(Reply(status, reply_headers, body), url, kind)
 
+    def no_stop_record(self) -> None:
+        if stop := self.store.stop_record():
+            raise Blocked(f"a stop record exists ({stop['reason']})")
+
     def check(self, reply: Reply, url: str, kind: str) -> Reply:
         if "cf-mitigated" in reply.headers:
             raise Stop(f"cf-mitigated header at {url}")
@@ -512,9 +594,19 @@ class Crawler:
         wanted = {"robots": "text/plain", "sitemap": "xml", "page": "text/html"}[kind]
         if wanted not in ctype and not (kind == "robots" and "html" not in ctype):
             raise Stop(f"content type {ctype or 'missing'} at {url}")
-        if len(reply.body) < CHALLENGE_MAX_BYTES and any(m in self.text(reply).lower() for m in CHALLENGE_MARKERS):
+        if self.is_challenge(reply):
             raise Stop(f"challenge or maintenance screen at {url}")
         return reply
+
+    def is_challenge(self, reply: Reply) -> bool:
+        text = self.text(reply)
+        low = text.lower()
+        heading = re.search(r"<h1[^>]*>(.*?)</h1>", text, re.I | re.S)
+        shown = [m[1] for m in [re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S), heading] if m]
+        shown = [re.sub(r"<[^>]*>", "", part).lower() for part in shown]
+        if any(w in part for part in shown for w in TITLE_MARKERS):
+            return True
+        return len(reply.body) < CHALLENGE_MAX_BYTES and any(w in low for w in BODY_MARKERS)
 
     @staticmethod
     def text(reply: Reply) -> str:
@@ -530,15 +622,23 @@ class Crawler:
         url = self.cfg.origin + "/robots.txt"
         reply = self.get(url, "robots")
         try:
-            self.robots = parse_robots(reply.body.decode("utf-8"))
+            robots = parse_robots(reply.body.decode("utf-8"))
         except ValueError as e:
             raise Stop(f"robots.txt is not usable: {e}") from e
-        self.delay = max(self.cfg.interval, self.robots.crawl_delay)
+        if robots.crawl_delay > MAX_DELAY:
+            raise Stop(f"robots.txt asks for Crawl-delay {robots.crawl_delay:g} s; this tool waits at most {MAX_DELAY:g} s and does not shorten it")
+        self.robots, self.robots_read = robots, True
+        self.store.append(self.store.events_path, f"{self.store.stamp()}\tcrawl-delay\t{robots.crawl_delay:g}")
+        self.delay = max(self.cfg.interval, robots.crawl_delay)
         self.next_at = max(self.next_at, self.clock.time() + self.delay + self.clock.jitter())
 
-    def eligible(self, url: str) -> bool:
+    def permitted(self, url: str) -> bool:
+        """What robots.txt says about the path as sent and as decoded."""
         path = urlsplit(url).path
-        return not excluded(url) and self.robots.allows(path) and self.robots.allows(unquote(path))
+        return self.robots.allows(path) and self.robots.allows(unquote(path))
+
+    def eligible(self, url: str) -> bool:
+        return not excluded(url) and self.permitted(url)
 
     def admit(self, url: str | None) -> None:
         if url and url not in self.queued and url not in self.done and self.eligible(url):
@@ -616,18 +716,28 @@ class Crawler:
 
     # -- probe --
 
+    def sitemap_to_request(self) -> tuple[str | None, str]:
+        listed = [u for u in self.robots.sitemaps if u.startswith(self.cfg.origin + "/")]
+        if not listed:
+            return None, "none listed on this host"
+        if plain_form(listed[0]) != listed[0]:
+            return None, "the listed address has a query or is not in the plain form we send"
+        if not self.permitted(listed[0]):
+            return None, "robots.txt does not allow it"
+        return listed[0], ""
+
     def probe(self) -> None:
         origin, name = self.cfg.origin, WIKI_PREFIX.strip("/")
         self.load_robots()
         print(f"robots.txt: 200, {len(self.robots.rules)} rules for us, crawl-delay {self.robots.crawl_delay:g}")
-        sitemap = next((s for s in self.robots.sitemaps if s.startswith(origin + "/")), None)
-        if sitemap and self.robots.allows(urlsplit(sitemap).path):
+        sitemap, why = self.sitemap_to_request()
+        if sitemap:
             body = self.get(sitemap, "sitemap").body
             body = gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body
             locs = re.findall(r"<loc>\s*(.*?)\s*</loc>", body.decode("utf-8", errors="replace"), re.S)
             print(f"sitemap: 200, {len(locs)} entries, {sum(name in l for l in locs)} mention {name}")
         else:
-            print("sitemap: not listed, or not on this host, or not allowed: not requested")
+            print(f"sitemap: not requested ({why})")
         top = origin + WIKI_PREFIX
         reply = self.get(top, "page")
         if reply.status != 200:
@@ -647,11 +757,11 @@ class Crawler:
 # ---- commands ----------------------------------------------------------------------------------
 
 
-def cmd_status(cfg: Config, store: Store, sample: int) -> int:
+def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> int:
     records = store.records()
     counts = Counter("saved" if r["file"] else str(r["status"]) for r in records)
     print("index: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
-    crawler = Crawler(cfg, store, None)
+    crawler = Crawler(cfg, store, hooks)
     crawler.build_frontier()
     print(f"frontier: {len(crawler.queue)} (robots.txt not applied here; it is read at the start of a run)")
     stop = store.stop_record()
@@ -706,21 +816,22 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
         return cmd_clear_stop(store, args.reason)
     if args.cmd == "status":
         try:
-            return cmd_status(cfg, store, args.sample)
+            return cmd_status(cfg, store, args.sample, hooks)
         except ConfigError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
-    if (stop := store.stop_record()):
-        print(f"refused: a stop record exists ({stop['reason']}). Read it; clear-stop is for the human.", file=sys.stderr)
-        return 3
     if (lock := store.lock()) is None:
         print("refused: another run holds the lock", file=sys.stderr)
         return 4
     crawler = None
     try:
         crawler = Crawler(cfg, store, hooks)
+        crawler.no_stop_record()  # after the lock: a run that just ended may have written one
         crawler.fetch() if args.cmd == "fetch" else crawler.probe()
         return 0
+    except Blocked as e:
+        print(f"refused: {e}. Read it; clear-stop is for the human.", file=sys.stderr)
+        return 3
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
