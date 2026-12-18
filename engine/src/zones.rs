@@ -383,6 +383,52 @@ pub(crate) const IN_PLAY_CAP: usize = 256;
 /// No record, in `Played::by` and `Played::kept`.
 const NO: u16 = u16::MAX;
 
+/// The one stale handle of the observation's canonical form (`Zones::canonical_records`): every
+/// handle that names no record becomes this one. The last index, so that it can be put in a
+/// `HostSet`; a generation no record there reaches before 255 records have been played into
+/// that index and left again, which needs all 256 records in play at once.
+const STALE: PlayRef = PlayRef { ix: [(IN_PLAY_CAP - 1) as u8, 0], gen: u8::MAX };
+
+/// The handles of the records `Zones::canonical_records` moved: each live record's new index,
+/// and the generation it had there, so that a handle names its record after the move or none.
+pub(crate) struct Relabel {
+    to: [u16; IN_PLAY_CAP],
+    gen: [u8; IN_PLAY_CAP],
+}
+
+impl Relabel {
+    /// `r` in the canonical form: the handle of the record it named, or `STALE`.
+    pub(crate) fn handle(&self, r: PlayRef) -> PlayRef {
+        let ix = r.ix();
+        match self.to.get(ix) {
+            Some(&to) if to != NO && self.gen[ix] == r.gen => PlayRef { ix: to.to_le_bytes(), gen: 0 },
+            _ => STALE,
+        }
+    }
+
+    /// The records of `h` that are in play, at their new indices.
+    pub(crate) fn hosts(&self, h: HostSet) -> HostSet {
+        h.iter().filter_map(|ix| self.index(ix as u16)).map(usize::from).collect()
+    }
+
+    fn index(&self, ix: u16) -> Option<u16> {
+        self.to.get(ix as usize).copied().filter(|&to| to != NO)
+    }
+}
+
+/// splitmix64's finalizer: the colours of `Zones::canonical_records`.
+pub(in crate::kernel) fn mix(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// `h` followed by `x`, in order.
+fn fold(h: u64, x: u64) -> u64 {
+    mix(h ^ mix(x))
+}
+
 /// No `Default`: an unused record is `Played::EMPTY` with its own `gen`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Played {
@@ -1535,9 +1581,99 @@ impl Zones {
         self.count(at, card).saturating_sub(selected)
     }
 
-    fn live(&self, r: PlayRef) -> Option<usize> {
+    /// Whether record `ix` is in play.
+    pub(in crate::kernel) fn is_live(&self, ix: usize) -> bool {
+        ix < IN_PLAY_CAP && self.play.live.contains(ix)
+    }
+
+    pub(in crate::kernel) fn live(&self, r: PlayRef) -> Option<usize> {
         let ix = r.ix();
         (ix < IN_PLAY_CAP && self.play.live.contains(ix) && self.play.cards[ix].gen == r.gen).then_some(ix)
+    }
+
+    /// The observation's form of the in-play records: a function of the records in play now and
+    /// of the places that hold a handle to each (`places`, by index, from the frames and the
+    /// pending effects in the order they hold them), and of nothing else. A free index holds
+    /// `Played::EMPTY`, whose generation is 0, not what was there before (a count of earlier
+    /// plays, which no player may see). The live records come first, generation 0, in an order
+    /// read from what they are: owner, card, unaffected players, whether busy, the places that
+    /// hold them, and the records they point to and that point to them by `by` and `kept`,
+    /// refined until no record is told apart from another any more (colour refinement). The
+    /// index a play takes is the lowest free one, so it depends on which records were in play
+    /// and left before; this order does not. Records left in a tie are told apart by nothing
+    /// refinement reads, and the index order between them decides. `by` and `kept` follow the
+    /// move, and the returned `Relabel` moves every handle held elsewhere. The engine's own state
+    /// never takes this form: `State::observe` makes it on its copy.
+    pub(in crate::kernel) fn canonical_records(&mut self, places: &[u64; IN_PLAY_CAP]) -> Relabel {
+        let p = &self.play;
+        let mut live = [0u16; IN_PLAY_CAP];
+        let mut n = 0;
+        for ix in p.live.iter() {
+            live[n] = ix as u16;
+            n += 1;
+        }
+        let live = &mut live[..n];
+        let mut color = [0u64; IN_PLAY_CAP];
+        for &ix in live.iter() {
+            let (i, c) = (ix as usize, &p.cards[ix as usize]);
+            let own = fold(c.owner.index() as u64, c.card.index() as u64);
+            color[i] = fold(fold(fold(own, u64::from(c.unaffected)), u64::from(p.busy.contains(i))), places[i]);
+        }
+        let classes = |color: &[u64; IN_PLAY_CAP], live: &[u16]| {
+            let mut seen = [0u64; IN_PLAY_CAP];
+            for (k, &ix) in live.iter().enumerate() {
+                seen[k] = color[ix as usize];
+            }
+            let seen = &mut seen[..live.len()];
+            seen.sort_unstable();
+            seen.windows(2).filter(|w| w[0] != w[1]).count()
+        };
+        let mut count = classes(&color, live);
+        for _ in 0..n {
+            let mut pointed = [[0u64; 2]; IN_PLAY_CAP];
+            for &ix in live.iter() {
+                let c = &p.cards[ix as usize];
+                for (side, to) in [c.by, c.kept].into_iter().enumerate() {
+                    if to != NO {
+                        let t = &mut pointed[to as usize][side];
+                        *t = t.wrapping_add(mix(color[ix as usize]));
+                    }
+                }
+            }
+            let mut next = [0u64; IN_PLAY_CAP];
+            for &ix in live.iter() {
+                let (i, c) = (ix as usize, &p.cards[ix as usize]);
+                let to = |r: u16| if r == NO { 0 } else { fold(1, color[r as usize]) };
+                next[i] = fold(fold(fold(fold(color[i], to(c.by)), to(c.kept)), pointed[i][0]), pointed[i][1]);
+            }
+            color = next;
+            let more = classes(&color, live);
+            if more == count {
+                break;
+            }
+            count = more;
+        }
+        live.sort_unstable_by_key(|&ix| (color[ix as usize], ix));
+        let mut moved = Relabel { to: [NO; IN_PLAY_CAP], gen: [0; IN_PLAY_CAP] };
+        for (k, &ix) in live.iter().enumerate() {
+            moved.to[ix as usize] = k as u16;
+            moved.gen[ix as usize] = p.cards[ix as usize].gen;
+        }
+        let mut cards = [Played::EMPTY; IN_PLAY_CAP];
+        let (mut now_live, mut busy) = (HostSet::EMPTY, HostSet::EMPTY);
+        for (k, &ix) in live.iter().enumerate() {
+            let c = p.cards[ix as usize];
+            let to = |r: u16| moved.index(r).unwrap_or(NO);
+            cards[k] = Played { gen: 0, by: to(c.by), kept: to(c.kept), ..c };
+            now_live.insert(k);
+            if p.busy.contains(ix as usize) {
+                busy.insert(k);
+            }
+        }
+        self.play.cards = cards;
+        self.play.live = now_live;
+        self.play.busy = busy;
+        moved
     }
 
     /// The record leaves play: its handles go stale and nothing keeps it any more.
@@ -1583,6 +1719,22 @@ impl Zones {
 
 #[cfg(test)]
 impl Zones {
+    /// Test only: writes a different generation and stale fields into every free record, as a
+    /// different history of plays and releases would have left them.
+    pub(in crate::kernel) fn scribble_free_records(&mut self) {
+        for ix in (0..IN_PLAY_CAP).filter(|&ix| !self.play.live.contains(ix)) {
+            let c = &mut self.play.cards[ix];
+            *c = Played {
+                gen: c.gen.wrapping_add(ix as u8 | 1),
+                owner: Player::P1,
+                unaffected: 3,
+                by: 0,
+                kept: 1,
+                ..*c
+            };
+        }
+    }
+
     /// From now on every entry into play settles each record the rule allows (`InPlay::eager`).
     pub(in crate::kernel) fn settle_eagerly(&mut self) {
         self.play.eager = true;

@@ -256,6 +256,16 @@ expect ranges_after_a_failure_not_replayed "test result: FAILED" \
   "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
   "reaches_the_ranges several_threads"
 
+# The observation's in-play records (observe.rs, Zones::canonical_records): copied as they are,
+# a free record's generation tells how many plays went before; kept in index order, the index
+# tells which records were in play and left before each play.
+expect observe_copies_the_records_as_they_are "test result: FAILED" \
+  "edit src/observe.rs 's/        canonical_records\(&mut masked\);\n//'" \
+  "leaves_no_trace observed_as_they_are_now"
+expect observe_keeps_the_records_in_index_order "test result: FAILED" \
+  "edit src/zones.rs 's/sort_unstable_by_key\(\|&ix\| \(color\[ix as usize\], ix\)\)/sort_unstable_by_key(|\&ix| ix)/'" \
+  "observed_as_they_are_now"
+
 cores=$(getconf _NPROCESSORS_ONLN)
 workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
 for ((w = 0; w < workers; w++)); do

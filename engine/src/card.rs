@@ -349,8 +349,8 @@ where
 impl<V: crate::frame::Holds> crate::frame::Holds for EachOther<V> {
     fn hidden(&mut self, v: &mut dyn crate::frame::Hidden) {
         let EachOther { attacker, left, victim } = self;
-        crate::frame::public(attacker);
-        crate::frame::public(left);
+        crate::frame::public(attacker, v);
+        crate::frame::public(left, v);
         victim.hidden(v);
     }
 }
@@ -1171,7 +1171,7 @@ macro_rules! holds {
         impl $crate::frame::Holds for $T {
             fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
                 let $T { $($f,)* $($($c: _,)*)? $($($d,)*)? } = self;
-                $( $crate::frame::public($f); )*
+                $( $crate::frame::public($f, v); )*
                 $($( v.drawn(*$o, $t, $d); )*)?
             }
         }

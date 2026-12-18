@@ -2255,6 +2255,33 @@ mod tests {
         }
     }
 
+    /// The leak of pair 11457 of `obscheck 3000 5 12000 20261995 1000` (pool 33), built without
+    /// Debt, so that it also shows the leak was older than Debt: in world B, P0 plays a Copper
+    /// from the hand and Clean-up discards it; in world A the same Copper, which P1 knew to be in
+    /// the hand, is discarded from the hand by Clean-up. The worlds end alike for P1 (the Copper
+    /// marked in the discard pile, the same top), and differ only in the record world B played
+    /// and released, whose generation the observation copied before.
+    #[test]
+    fn a_record_played_and_released_in_one_world_only_leaves_no_trace() {
+        use crate::selfcheck::kit::{P0, P1};
+        use crate::selfcheck::Capped;
+        use crate::state::{HostSet, Rules};
+        let k = Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
+        let mut a = k.start(Rules { auto_single: false }, &mut Capped::test(3)).expect("setup");
+        let (kinds, copper) = (a.kinds, a.slot_of(id::COPPER).expect("Copper"));
+        let o = &mut a.zones.own[P0.index()];
+        assert!(o.hand.get(copper) > 0, "a Copper in the hand");
+        o.hand_seen = o.hand_seen.with(copper, 1);
+        let mut b = a;
+        b.zones.enter_play(&kinds, P0, copper, Loc::Hand(P0), HostSet::EMPTY, &mut Capped::test(4)).expect("room");
+        for w in [&mut a, &mut b] {
+            w.zones.apply(&kinds, P0, P0, Move::Cleanup(HostSet::EMPTY), &mut Capped::test(5));
+        }
+        assert_ne!(a, b, "the worlds differ");
+        assert_eq!(a.zones.count(Loc::InPlay(P0), copper), 0);
+        assert_eq!(verdict(&a, &b, P1, &[Read::default(), Read::default()]), Ok(None));
+    }
+
     /// The reduced game of `obscheck 3000 5 60000 20261218 1000`, pair 55057 of `two_worlds`:
     /// P0, the viewer, plays Throne Room on Bandit, and its two plays turn up P1's four deck cards
     /// two at a time and discard each pair face up. The worlds hold the same four cards in

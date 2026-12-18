@@ -452,6 +452,11 @@ impl Pending {
         self.0.as_slice()
     }
 
+    /// The entries, to be rewritten in an observation's copy of the state (`State::observe`).
+    pub(in crate::kernel) fn entries_mut(&mut self) -> &mut [PendingEffect] {
+        self.0.as_mut_slice()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }

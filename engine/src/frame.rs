@@ -4,7 +4,7 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::{Fired, Me};
+use crate::card::{Fired, Me, This};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
@@ -336,11 +336,18 @@ pub(crate) trait Hidden {
     /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide
     /// it, and counts it.
     fn unreached(&mut self, what: &'static str);
+    /// A handle to an in-play record. Every player knows which card it names (a card in play is
+    /// face up), but its index and generation are the engine's bookkeeping: the observation
+    /// rewrites each handle to the records' canonical form (`Zones::canonical_records`).
+    fn record(&mut self, _r: &mut PlayRef) {}
 }
 
 /// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field
 /// of either is declared in `holds!` as a known card or a drawn one.
-pub(crate) trait Public {}
+pub(crate) trait Public {
+    /// Hands `v` each handle to an in-play record the field holds (`Hidden::record`).
+    fn records(&mut self, _v: &mut dyn Hidden) {}
+}
 
 impl Public for Player {}
 
@@ -348,11 +355,22 @@ impl Public for u8 {}
 
 impl Public for bool {}
 
-/// A play: the card is in play, face up, so every player knows what it is and follows.
-impl Public for Me {}
+/// A play: the card is in play, face up, so every player knows what it is and follows. Its
+/// handles go to `Hidden::record`.
+impl Public for Me {
+    fn records(&mut self, v: &mut dyn Hidden) {
+        v.record(&mut self.host);
+        if let This::InPlay(r) = &mut self.this {
+            v.record(r);
+        }
+    }
+}
 
-/// Used by `holds!` on each field of its first list.
-pub(crate) fn public<T: Public>(_: &mut T) {}
+/// Used by `holds!` on each field of its first list: hands `v` the field's handles to in-play
+/// records, if it has any.
+pub(crate) fn public<T: Public>(x: &mut T, v: &mut dyn Hidden) {
+    x.records(v);
+}
 
 impl Holds for Frame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
@@ -381,11 +399,11 @@ impl Holds for EngineFrame {
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
             | EngineFrame::Treasures(Treasures { player: _ })
             | EngineFrame::Buys(Buys { player: _ })
-            | EngineFrame::Night(NightPhase { player: _ })
-            | EngineFrame::ChooseWay(ChooseWay { me: _, lasts: _ })
-            | EngineFrame::Playing { me: _, follow: _, lasts: _ }
-            | EngineFrame::Resolved { me: _, plays_left: _, repeats_last: _ }
-            | EngineFrame::NextPlay { me: _, plays_left: _, repeats_last: _ } => {}
+            | EngineFrame::Night(NightPhase { player: _ }) => {}
+            EngineFrame::ChooseWay(ChooseWay { me, lasts: _ })
+            | EngineFrame::Playing { me, follow: _, lasts: _ }
+            | EngineFrame::Resolved { me, plays_left: _, repeats_last: _ }
+            | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
             // A bought card is public (Dominion2nd p.5).
             EngineFrame::Pay(_) => {}
             // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
@@ -395,8 +413,9 @@ impl Holds for EngineFrame {
             // discards, and none that setup accepts does.
             EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
                 About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
+                About::Play(r) => v.record(r),
                 // A card played where it lies is a Supply pile's top card, which every player sees.
-                About::Moved(_) | About::Play(_) | About::InPlace(_) | About::Nothing => {}
+                About::Moved(_) | About::InPlace(_) | About::Nothing => {}
             },
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
@@ -430,18 +449,21 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
         | Step::DeckToDiscard { player: _ }
-        | Step::Replay { target: _, by: _ }
-        | Step::PlayAside { me: _ }
-        | Step::ToTavern(_)
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::SetFlag(_)
         | Step::CleanupDraw(_)
         | Step::ReceiveBoon { player: _, boon: _, druid: _ }
-        | Step::HexOthers { attack: _ }
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::TakeState { player: _, state: _ }
-        | Step::ReturnState { player: _, state: _ }
-        | Step::Unaffected { player: _, attack: _ } => {}
+        | Step::ReturnState { player: _, state: _ } => {}
+        Step::Replay { target, by } => {
+            if let Some(t) = target {
+                v.record(t);
+            }
+            v.record(by);
+        }
+        Step::PlayAside { me } | Step::ToTavern(me) => public(me, v),
+        Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Gain { player: _, card: _, to: _ }
         | Step::Trash { player: _, card: _, from: _ }
@@ -451,9 +473,17 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
-        | Step::Play { owner: _, card: _, from: _, by: _, times: _, repeats_last: _ }
-        | Step::PlaySupply { card: _, me: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
+        Step::Play { owner: _, card: _, from: _, by, times: _, repeats_last: _ } => {
+            v.unreached("a planned step's card");
+            if let Some(b) = by {
+                v.record(b);
+            }
+        }
+        Step::PlaySupply { card: _, me } => {
+            v.unreached("a planned step's card");
+            public(me, v);
+        }
     }
 }
 

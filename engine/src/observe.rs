@@ -38,7 +38,7 @@ use crate::frame::{Hidden, Holds};
 use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{State, Whose};
 use crate::turn::{Phase, TurnKind};
-use crate::zones::{Cell, Counts, Deck, Loc};
+use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
@@ -147,6 +147,76 @@ impl Mask<'_> {
     }
 }
 
+/// The places that hold a handle to each live record: a sum over the handles, each counted by
+/// its place in the order the frames and the pending effects hold them.
+struct Places<'a> {
+    zones: &'a Zones,
+    next: u64,
+    at: [u64; IN_PLAY_CAP],
+}
+
+impl Places<'_> {
+    /// The next place holds the records of `ixs` that are in play.
+    fn hold(&mut self, ixs: impl Iterator<Item = usize>) {
+        self.next += 1;
+        for ix in ixs.filter(|&ix| self.zones.is_live(ix)) {
+            self.at[ix] = self.at[ix].wrapping_add(mix(self.next));
+        }
+    }
+}
+
+impl Hidden for Places<'_> {
+    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
+
+    fn unreached(&mut self, _what: &'static str) {}
+
+    fn record(&mut self, r: &mut PlayRef) {
+        let live = self.zones.live(*r);
+        self.hold(live.into_iter());
+    }
+}
+
+/// Moves each handle to the record's canonical index (`Zones::canonical_records`).
+struct Moved(Relabel);
+
+impl Hidden for Moved {
+    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
+
+    fn unreached(&mut self, _what: &'static str) {}
+
+    fn record(&mut self, r: &mut PlayRef) {
+        *r = self.0.handle(*r);
+    }
+}
+
+/// Puts the in-play records of `masked` in their canonical form, and every handle to them with
+/// them: what a player observes of the records is a function of the records in play now, and
+/// not of how many were played, nor which left play before (`Zones::canonical_records`).
+fn canonical_records(masked: &mut State) {
+    let mut places = Places { zones: &masked.zones, next: 0, at: [0; IN_PLAY_CAP] };
+    for f in masked.stack.as_slice() {
+        let mut f = *f;
+        f.hidden(&mut places);
+    }
+    for e in masked.pending.entries() {
+        places.hold(e.hosts.iter());
+        if let Some(mut f) = e.frame {
+            f.hidden(&mut places);
+        }
+    }
+    let at = places.at;
+    let mut moved = Moved(masked.zones.canonical_records(&at));
+    for f in masked.stack.as_mut_slice() {
+        f.hidden(&mut moved);
+    }
+    for e in masked.pending.entries_mut() {
+        e.hosts = moved.0.hosts(e.hosts);
+        if let Some(f) = &mut e.frame {
+            f.hidden(&mut moved);
+        }
+    }
+}
+
 fn plus(c: Counts, k: Slot) -> Counts {
     c.with(k, c.get(k) + 1)
 }
@@ -210,6 +280,7 @@ impl State {
         }
         let mut mask = Mask { s: self, viewer, unreached: 0 };
         mask.frames(&mut masked);
+        canonical_records(&mut masked);
         Observation {
             viewer,
             masked,
@@ -1105,6 +1176,35 @@ mod tests {
 
     /// The turn, its phase and counters, tokens, the extra turns queued, the pending effects,
     /// the landscapes, the Boon and Hex piles and the rules are public.
+    /// What a player observes of the in-play records is a function of the records in play now:
+    /// free records with other generations and stale fields, and the same records played in
+    /// another order, so that they sit at other indices, observe alike for both viewers.
+    #[test]
+    fn the_records_in_play_are_observed_as_they_are_now_and_not_as_they_came() {
+        let (s, mut rng) = game(7);
+        let kinds = s.kinds;
+        let hand: Vec<Slot> = s.kinds.slots().filter(|&k| s.count(Loc::Hand(P0), k) > 0).collect();
+        let (x, y) = (hand[0], *hand.last().expect("a hand"));
+        let play = |order: [Slot; 2], rng: &mut Capped| {
+            let mut t = s;
+            for k in order {
+                t.zones.enter_play(&kinds, P0, k, Loc::Hand(P0), HostSet::EMPTY, rng).expect("room in play");
+            }
+            t
+        };
+        let in_order = play([x, y], &mut rng);
+        let mut scribbled = in_order;
+        scribbled.zones.scribble_free_records();
+        assert_ne!(scribbled, in_order);
+        assert_ne!(x, y, "a hand of two kinds");
+        let reversed = play([y, x], &mut rng);
+        assert_ne!(reversed.zones, in_order.zones, "the records sit at other indices");
+        for viewer in [P0, P1] {
+            assert_eq!(scribbled.observe(viewer), in_order.observe(viewer), "free records, viewer {viewer:?}");
+            assert_eq!(reversed.observe(viewer), in_order.observe(viewer), "another order, viewer {viewer:?}");
+        }
+    }
+
     #[test]
     fn the_turn_its_counters_tokens_and_the_extra_turns_queued() {
         let (mut s, _) = game(8);
