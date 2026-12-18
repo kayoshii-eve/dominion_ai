@@ -484,6 +484,12 @@ expect check_setup_accepts_the_event "test result: FAILED" \
 expect record_misses_the_heir_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
   "selfcheck_runs_clean_with_the_event"
+expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if p\.open\.card == id::ESTATE && p\.hi > 0 && p\.asked < p\.times \{/if p.open.card == id::ESTATE \&\& p.hi > 0 {/'" \
+  "a_throne_room_s_pick_above_an_estate_keeps_the_record"
+expect heir_ask_unsure_above_a_throne_room_with_picks_left "test result: FAILED" \
+  "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asked < p\.times && by != id::VASSAL \{\n                return HeirAsk::No;\n            \}\n//'" \
+  "a_throne_room_s_pick_above_an_estate_keeps_the_record"
 
 if [[ $list == yes ]]; then
   exit 0

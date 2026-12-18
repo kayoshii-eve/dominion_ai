@@ -537,17 +537,24 @@ impl Resolving {
 
     /// Whether an ask by `by` is the play of the card under the Estate token, which has no
     /// record, as the Way's card has none: one of that kind, inside the play of the topmost
-    /// Estate record that may still be resolving, every play above it over. An Estate's play
-    /// asks nothing of its own. When a record of that kind above the Estate could be the one
-    /// asking, the record cannot tell.
+    /// Estate record that may still be resolving and still ask, every play above it over. An
+    /// Estate's play asks nothing of its own, and the card under the token asks at most once in
+    /// each play of the Estate, so an Estate whose asks were all seen is not the one asking. A
+    /// Throne Room picks in every play it does not give to the Way, so a Throne Room record with
+    /// picks left above the Estate is the one asking. A Vassal may end without offering: when a
+    /// Vassal record with offers left above the Estate could be the one asking, the record
+    /// cannot tell, as with two Vassal records (`offering`).
     fn heir_ask(&self, by: CardId) -> HeirAsk {
         if Some(by) != self.heir {
             return HeirAsk::No;
         }
         let mut other = false;
         for (i, p) in self.open.iter().enumerate().rev() {
-            if p.open.card == id::ESTATE && p.hi > 0 {
+            if p.open.card == id::ESTATE && p.hi > 0 && p.asked < p.times {
                 return if other { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
+            }
+            if p.open.card == by && p.asked < p.times && by != id::VASSAL {
+                return HeirAsk::No;
             }
             other |= p.open.card == by && p.asked < p.times;
             if p.lo > 0 {
@@ -3190,6 +3197,72 @@ mod tests {
         ];
         for w in want {
             assert!(shapes.contains(w), "{w} not reached: {shapes:?}");
+        }
+    }
+
+    /// Plays `first` from the hand, picks the first of `picks` it can, declines the first
+    /// `decline` Carriage windows and calls every later one, and answers Stop or the first
+    /// choice elsewhere.
+    fn heir_answers(first: CardId, picks: &[CardId], decline: u8) -> impl FnMut(&State, Decision) -> Choice + '_ {
+        let mut windows = 0;
+        move |s, d| {
+            let legal = s.legal();
+            let prefer: &[CardId] = match d.kind.asker {
+                Asker::Turn(Phase::Action) if d.kind.step == 0 => &[first],
+                Asker::Turn(Phase::Action) if legal.contains(Choice::Card(id::ROYAL_CARRIAGE)) => {
+                    windows += 1;
+                    if windows > decline {
+                        &[id::ROYAL_CARRIAGE]
+                    } else {
+                        &[]
+                    }
+                }
+                Asker::Card(_) => picks,
+                _ => &[],
+            };
+            let after = if legal.contains(Choice::Stop) { Choice::Stop } else { legal.as_slice()[0] };
+            prefer.iter().map(|&c| Choice::Card(c)).find(|&c| legal.contains(c)).unwrap_or(after)
+        }
+    }
+
+    /// Throne Room under the token, and a pick by Throne Room while an Estate's play is open
+    /// below (the review of pull request 45: the record took such picks as unsure and lost the
+    /// rest of the turn). The card under the token picks a Throne Room from the hand, or Band of
+    /// Misfits, which plays the Supply's Throne Room: the Estate's one pick was seen, so the next
+    /// pick is that Throne Room's. A Throne Room from the hand plays the Estate, whose first play
+    /// picks a Throne Room: that Throne Room picks in each of its plays before the Estate's
+    /// second play starts, so the pick is its own. A Throne Room plays a Throne Room that plays
+    /// the Estate, with no Carriage on the mat while the Estate resolves: once the Estate's two
+    /// picks were seen, the next pick (a Carriage) is the lower Throne Room's, so the window
+    /// after that Throne Room ends it, and the next one is the upper Throne Room's. With a
+    /// Carriage on the mat from the start, or one played during the turn.
+    #[test]
+    fn a_throne_room_s_pick_above_an_estate_keeps_the_record() {
+        let (c, e, tr, v, rc, bom) =
+            (id::COPPER, id::ESTATE, id::THRONE_ROOM, id::VILLAGE, id::ROYAL_CARRIAGE, id::BAND_OF_MISFITS);
+        let two = [rc; 2];
+        let estate_first: &[CardId] = &[tr, bom, rc, v];
+        let estate_next: &[CardId] = &[e, tr, rc, v];
+        let villages: [CardId; 6] = [v, c, v, c, c, c];
+        let coppers: [CardId; 6] = [v, c, c, c, c, c];
+        type Turn<'a> = (CardId, &'a [CardId], &'a [CardId], &'a [CardId], &'a [CardId], u8);
+        let turns: [Turn; 10] = [
+            (e, &[e, tr, c, c, c], &[rc], estate_first, &villages, 0),
+            (e, &[e, tr, c, c, c], &two, estate_first, &villages, 0),
+            (e, &[e, tr, rc, v, c], &[], estate_first, &villages, 0),
+            (e, &[e, bom, v, c, c], &[rc], estate_first, &villages, 0),
+            (e, &[e, bom, v, c, c], &two, estate_first, &villages, 0),
+            (e, &[e, bom, rc, v, c], &[], estate_first, &villages, 0),
+            (tr, &[tr, e, tr, rc, v], &[], estate_next, &villages, 0),
+            (tr, &[tr, e, tr, v, c], &two, estate_next, &villages, 0),
+            (tr, &[tr, tr, e, v, rc], &[], &[tr, e, v, rc], &coppers, 1),
+            (tr, &[tr, tr, e, v, v], &two, &[tr, e, rc, v], &villages, 0),
+        ];
+        for (first, hand, mat, picks, top, decline) in turns {
+            let heirs = [Some(Some(tr)), None];
+            let answers = heir_answers(first, picks, decline);
+            let shapes = heir_turn(&HEIR_PILES, false, heirs, [hand, &[c; 5]], top, mat, answers);
+            assert!(shapes.contains("an Estate played with Throne Room"), "{hand:?}: {shapes:?}");
         }
     }
 }
