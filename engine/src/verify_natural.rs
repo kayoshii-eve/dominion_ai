@@ -13,12 +13,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Instant;
 
-use super::{code, sorted, words, Played, Spec, Throne, N, O, P, READINGS, T};
+use super::{code, sorted, words, Carriage, Played, Spec, Throne, N, O, P, READINGS, T};
 use crate::chance::Rng;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Steps;
 use crate::ids::{id, CardId, Player};
-use crate::selfcheck::{choose, pool, Agent, Capped, KINGDOM_CARDS};
+use crate::selfcheck::{choose, pool, Agent, Call, Capped, Open, Resolving, KINGDOM_CARDS};
 use crate::setup::Kingdom;
 use crate::state::{Rules, State};
 use crate::turn::Phase;
@@ -71,6 +71,8 @@ struct Tracker {
     /// A Throne Room played a Throne Room. With `auto_single`, a forced answer of the inner one
     /// is not returned, and the Throne Rooms' targets can no longer be told apart.
     nested: bool,
+    /// The plays not yet over, for the card a Royal Carriage call replays.
+    resolving: Resolving,
 }
 
 impl Tracker {
@@ -137,9 +139,44 @@ impl Tracker {
         None
     }
 
+    /// A Royal Carriage call plays `t`'s card once more (adventures.md, Royal Carriage): a
+    /// Caravan draws once more at the next turn, an Outpost counts for the extra turn, a Throne
+    /// Room asks once more for a card it plays twice. The Carriage stays while that card stays.
+    fn replay(&mut self, t: Open) {
+        let p = &mut self.played;
+        let stays = if t.card == id::CARAVAN {
+            p.caravan_plays += 1;
+            Carriage::Caravan
+        } else if t.card == id::OUTPOST {
+            p.outposts += 1;
+            if t.nth == 0 {
+                Carriage::FirstOutpost
+            } else {
+                Carriage::Leaves
+            }
+        } else {
+            if t.card == id::POSSESSION {
+                p.possessions += 1;
+            } else if t.card == id::THRONE_ROOM {
+                self.asks.push(1);
+                self.entry.push(Some(usize::from(t.nth)));
+                self.asking.push(self.asks.len() - 1);
+            }
+            Carriage::Leaves
+        };
+        self.played.carriages.push(stays);
+    }
+
     /// The cards a choice plays: an Action from hand, a card Throne Room plays twice
-    /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits plays.
-    fn record(&mut self, asker: Asker, step: u8, c: Choice) {
+    /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits plays, the
+    /// card a Royal Carriage call replays. `before`: the state an agent's choice was made in.
+    /// Returns what `Resolving` says of a call.
+    fn record(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Call> {
+        let call = self.resolving.see(before, d, c);
+        if let Some(Call::Replays(t)) = call {
+            self.replay(t);
+        }
+        let (asker, step) = (d.kind.asker, d.kind.step);
         let throne = asker == Asker::Card(id::THRONE_ROOM) && step == 0;
         match c {
             Choice::Card(card) if asker == Asker::Turn(Phase::Action) && step == 0 => self.card(card, 1, None),
@@ -151,6 +188,7 @@ impl Tracker {
             }
             _ => {}
         }
+        call
     }
 
     fn finish(self) -> Played {
@@ -226,6 +264,12 @@ struct Tally {
     changed_before_start: u64,
     /// Cards trashed by Ratcatchers called at the start of a turn whose hand was compared.
     start_trashes: u64,
+    /// Turn ends after which the documents keep a called Royal Carriage in play.
+    carriages_staying: u64,
+    /// Royal Carriage calls, and those whose replayed play `Resolving` cannot tell: the game is
+    /// not compared after one.
+    carriage_calls: u64,
+    calls_unseen: u64,
     in_play: u64,
     /// Boundaries whose Throne Rooms were not compared: nested Throne Rooms under `auto_single`.
     thrones_unseen: u64,
@@ -287,6 +331,9 @@ impl Tally {
         self.owed_from_possessed += o.owed_from_possessed;
         self.changed_before_start += o.changed_before_start;
         self.start_trashes += o.start_trashes;
+        self.carriages_staying += o.carriages_staying;
+        self.carriage_calls += o.carriage_calls;
+        self.calls_unseen += o.calls_unseen;
         self.in_play += o.in_play;
         self.thrones_unseen += o.thrones_unseen;
         self.decisions += o.decisions;
@@ -340,7 +387,7 @@ impl Tally {
         println!(
             "{name}: short_outpost_hands={} short_caravan_draws={} short_several_draws={} set_aside_returns={} \
              short_with_set_aside={} draws_from_returned={} owed_from_possessed={} changed_before_start={} set_aside_unseen={} \
-             start_trashes={}",
+             start_trashes={} carriages_staying={} carriage_calls={} calls_unseen={}",
             self.short_outpost_hands,
             self.short_caravan_draws,
             self.short_several_draws,
@@ -350,7 +397,10 @@ impl Tally {
             self.owed_from_possessed,
             self.changed_before_start,
             self.set_aside_unseen,
-            self.start_trashes
+            self.start_trashes,
+            self.carriages_staying,
+            self.carriage_calls,
+            self.calls_unseen
         );
         for (what, (n, e)) in &self.wrong {
             let p = KINDS.iter().find(|k| k.0 == *what).map_or(0, |k| k.1);
@@ -502,17 +552,18 @@ impl Game {
         let s = &self.s;
         t.in_play += 1;
         let want = Spec::in_play_after(x.0, next, played);
+        t.carriages_staying += u64::from(want[3] > 0);
         let n = |c| s.slot_of(c).map_or(0, |k| u16::from(s.count(Loc::InPlay(x), k)));
-        let got = [n(id::OUTPOST), n(id::CARAVAN), n(id::THRONE_ROOM)];
+        let got = [n(id::OUTPOST), n(id::CARAVAN), n(id::THRONE_ROOM), n(id::ROYAL_CARRIAGE)];
         let total = s.size(Loc::InPlay(x));
         let others = total != got.iter().sum::<u16>();
         t.thrones_unseen += u64::from(!exact);
-        if got[..2] != want[..2] || others || exact && got[2] != want[2] {
+        if got[..2] != want[..2] || got[3] != want[3] || others || exact && got[2] != want[2] {
             self.fail(
                 t,
                 "what stays in play",
                 format!(
-                    "before {} P{} has in play Outpost, Caravan, Throne Room {got:?} of {total} cards, the documents {want:?}{}",
+                    "before {} P{} has in play Outpost, Caravan, Throne Room, Royal Carriage {got:?} of {total} cards, the documents {want:?}{}",
                     words(next),
                     x.0,
                     if exact { "" } else { " (Throne Rooms not compared)" }
@@ -594,7 +645,12 @@ impl Game {
                 return;
             }
             let c = pick(&self.s, d);
-            tracker.record(d.kind.asker, d.kind.step, c);
+            let call = tracker.record(Some(&self.s), d, c);
+            t.carriage_calls += u64::from(call.is_some());
+            if call == Some(Call::Unknown) {
+                t.calls_unseen += 1;
+                return;
+            }
             if let Some(st) = self.start.as_mut().filter(|_| Spec::trashes(d.kind.asker, d.kind.step, c)) {
                 st.trashed += u16::from(self.s.size(Loc::Hand(st.player)) > 0);
             }
@@ -606,7 +662,7 @@ impl Game {
             let mut steps = Steps::measuring();
             self.s.step_with(c, chance, &mut steps).expect("a legal choice");
             for a in steps.take_auto() {
-                tracker.record(a.decision.kind.asker, a.decision.kind.step, a.choice);
+                tracker.record(None, a.decision, a.choice);
             }
             let started = self.s.turn.number - number;
             if started == 0 && self.s.result.is_none() {
@@ -851,6 +907,8 @@ fn verify(name: &str, games: u64, full: bool) {
     }
     let ratcatcher = cards.contains(&"Ratcatcher");
     assert!(all.start_trashes > 0 || !ratcatcher, "{name}: no start_trashes in these games");
+    let carriage = cards.contains(&"Royal Carriage");
+    assert!(all.carriages_staying > 0 || !carriage || !full, "{name}: no carriages_staying in these games");
     assert_eq!(all.wrong(), 0, "{name}: differences from the documents, printed above");
 }
 
@@ -1261,30 +1319,97 @@ mod tests {
     /// stays in play for the documents (`Spec::in_play_after` on what `Tracker` read), and what
     /// the engine keeps, as Outpost, Caravan and Throne Room.
     fn stays(hand: &[CardId], choices: &[CardId]) -> (T, [u16; 3], [u16; 3]) {
-        let mut g =
-            kit::Game::with(&["Outpost", "Caravan", "Throne Room", "Village"], Rules { auto_single: false }, 17);
-        g.arrange(Player::P0, hand, &[id::SILVER; 16], &[], &[]);
+        let choices: Vec<Choice> = choices.iter().map(|&c| Choice::Card(c)).collect();
+        let (next, want, got) = stays_with(hand, &[], &[], &choices);
+        let want = want.expect("no Carriage call");
+        assert_eq!((want[3], got[3]), (0, 0));
+        (next, [want[0], want[1], want[2]], [got[0], got[1], got[2]])
+    }
+
+    /// As `stays`, with `mat` on P0's Tavern mat, `top` on the deck over Silvers, and Royal
+    /// Carriage kept apart. What stays for the documents is `None` when `Resolving` could not
+    /// tell what a call replayed.
+    fn stays_with(
+        hand: &[CardId],
+        top: &[CardId],
+        mat: &[CardId],
+        choices: &[Choice],
+    ) -> (T, Option<[u16; 4]>, [u16; 4]) {
+        let mut g = kit::Game::with(
+            &["Outpost", "Caravan", "Throne Room", "Village", "Vassal", "Royal Carriage"],
+            Rules { auto_single: false },
+            17,
+        );
+        for &c in mat {
+            g.to_mat(Player::P0, c);
+        }
+        g.arrange(Player::P0, hand, top, &[id::SILVER; 16], &[]);
         g.action_phase();
-        let mut tracker = Tracker::default();
+        let (mut tracker, mut unseen) = (Tracker::default(), false);
         let mut answer = |g: &mut kit::Game, c: Choice| {
             let d = g.s.decision().expect("a decision");
-            tracker.record(d.kind.asker, d.kind.step, c);
+            unseen |= tracker.record(Some(&g.s), d, c) == Some(Call::Unknown);
             g.step(c);
         };
         for &c in choices {
-            answer(&mut g, Choice::Card(c));
+            answer(&mut g, c);
         }
         while g.s.turn.number == 1 {
             let legal = g.legal();
             answer(&mut g, if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
         }
         let next = (g.s.turn.player.0, code(g.s.turn.kind));
-        let want = Spec::in_play_after(0, next, &tracker.finish());
-        let got = [id::OUTPOST, id::CARAVAN, id::THRONE_ROOM].map(|c| u16::from(g.count(Loc::InPlay(Player::P0), c)));
+        let want = (!unseen).then(|| Spec::in_play_after(0, next, &tracker.finish()));
+        let got = [id::OUTPOST, id::CARAVAN, id::THRONE_ROOM, id::ROYAL_CARRIAGE]
+            .map(|c| u16::from(g.count(Loc::InPlay(Player::P0), c)));
         (next, want, got)
     }
 
     const TR: CardId = id::THRONE_ROOM;
+    const RC: Choice = Choice::Card(id::ROYAL_CARRIAGE);
+
+    /// A Carriage called after a Caravan replays it and stays with it; one called after a
+    /// Throne Room that played a Caravan replays the Throne Room, which plays a Village twice,
+    /// and is discarded while the Throne Room stays for the Caravan (Q-0026).
+    #[test]
+    fn a_called_carriage_stays_exactly_while_the_card_it_replayed_stays() {
+        let caravan = Choice::Card(id::CARAVAN);
+        let (next, want, got) = stays_with(&[id::CARAVAN, id::COPPER], &[], &[id::ROYAL_CARRIAGE], &[caravan, RC]);
+        assert_eq!(next, (1, N));
+        assert_eq!((want, got), (Some([0, 1, 0, 1]), [0, 1, 0, 1]));
+        let hand = [TR, id::CARAVAN, id::VILLAGE, id::COPPER];
+        let choices = [Choice::Card(TR), caravan, Choice::Stop, Choice::Stop, RC, Choice::Card(id::VILLAGE)];
+        let (_, want, got) = stays_with(&hand, &[], &[id::ROYAL_CARRIAGE], &choices);
+        assert_eq!((want, got), (Some([0, 1, 1, 0]), [0, 1, 1, 0]));
+    }
+
+    /// A Carriage called after the turn's first Outpost replays it and stays with it, for the
+    /// one extra turn (seaside.md, Q-0026).
+    #[test]
+    fn a_carriage_called_after_the_first_outpost_stays_with_it() {
+        let outpost = Choice::Card(id::OUTPOST);
+        let (next, want, got) = stays_with(&[id::OUTPOST, id::COPPER], &[], &[id::ROYAL_CARRIAGE], &[outpost, RC]);
+        assert_eq!(next, (0, O));
+        assert_eq!((want, got), (Some([1, 0, 0, 1]), [1, 0, 0, 1]));
+    }
+
+    /// The reduced game of the review of pull request 32, with the replayed Throne Room playing
+    /// a Caravan: the engine keeps the Throne Room in play for it. The old record named the
+    /// Vassal, so the oracle had the Throne Room leave. Now the call is unknown and the oracle
+    /// predicts nothing (the run counts it in `calls_unseen` and stops comparing the game).
+    /// When Vassal's first play offers a card too, the record names the Throne Room, and the
+    /// documents keep it with the Caravan and let the Carriage go.
+    #[test]
+    fn a_throne_room_replayed_after_its_vassal_s_window_stays_for_its_caravan() {
+        let hand = [TR, id::VASSAL, id::CARAVAN, id::COPPER, id::COPPER];
+        let (tr, vassal, caravan) = (Choice::Card(TR), Choice::Card(id::VASSAL), Choice::Card(id::CARAVAN));
+        let choices = [tr, vassal, RC, Choice::Stop, RC, caravan];
+        let (_, want, got) = stays_with(&hand, &[id::COPPER, id::ROYAL_CARRIAGE], &[], &choices);
+        assert_eq!((want, got), (None, [0, 1, 1, 0]));
+        let choices = [tr, vassal, Choice::Stop, RC, Choice::Stop, RC, caravan];
+        let (_, want, got) = stays_with(&hand, &[id::VILLAGE, id::ROYAL_CARRIAGE], &[], &choices);
+        assert_eq!((want, got), (Some([0, 1, 1, 0]), [0, 1, 1, 0]));
+    }
 
     /// The case of the second review of pull request 22 (natural game 17585): a Throne Room
     /// plays a Throne Room, which plays the turn's first Outpost and then a Caravan. The inner

@@ -1315,7 +1315,7 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 ### Band of Misfits の単位で決めたこと
 
 - 置いたまま使う手順: `Step::PlaySupply { card, me }` は、`me`（場の Band of Misfits）の `host` をそのまま持ち、`this` を `This::Supply(card)`、`card` を Supply の札にした `Me` を作り、手札から使う使用と同じ `plan_play` に渡す。使用は Supply の札の種類で `Turn::played` に1つ数え、Band of Misfits の使用は別に1つ数える。Supply の札は動かない。Way の決定は `plan_play` の中で出るので、Way の札が入る単位 5 では、置いたまま使う使用にも同じ所で出る。
-- 使用の名指し方: `Played` の窓は、`me.this` が `This::InPlay(r)` なら今までどおり `About::Play(r)`、置いたまま使う使用なら新しい `About::InPlace(種類)` で開く。窓が作る `Fired::play` は `PlayId { owner, card, host: None }` で、`PlayId::host` を `Option<PlayRef>` にした。「使った時」の効果は Supply の札の種類を読み、Band of Misfits を読まない。場の記録がないことは `host` が空であることで表し、カードは `PlayId::host` を読めない（`check_mutations.sh` の `card_reads_a_play_s_record`）。`Step::Replay` の `target` も `Option<PlayRef>` にした（Royal Carriage の単位 3 は、空の時に何もしない形で書く）。採らなかった形: (1) `PlayId::host` に Band of Misfits の記録を入れる。`Me::host` と同じ意味になるが、使い直しの的が Band of Misfits になり、場にない使用を場の使用と区別できない。(2) `About::Play` に種類を足す。窓の欄が1バイト増え、`Attack` の窓まで形が変わる。(3) `About` に `Me` を持たせる。`Me` は 6 バイトで、フレームの 16 バイトの上限（`FRAME_MAX`）に収まらない。`PlayRef` と場の記録の表は変えていない。
+- 使用の名指し方: `Played` の窓は、`me.this` が `This::InPlay(r)` なら今までどおり `About::Play(r)`、置いたまま使う使用なら新しい `About::InPlace(種類)` で開く。窓が作る `Fired::play` は `PlayId { owner, card, host: None }` で、`PlayId::host` を `Option<PlayRef>` にした。「使った時」の効果は Supply の札の種類を読み、Band of Misfits を読まない。場の記録がないことは `host` が空であることで表し、カードは `PlayId::host` を読めない（`check_mutations.sh` の `card_reads_a_play_s_record`）。`Step::Replay` の `target` も `Option<PlayRef>` にした（Royal Carriage の単位 3 は、空の時に何もしない形で書いた）。採らなかった形: (1) `PlayId::host` に Band of Misfits の記録を入れる。`Me::host` と同じ意味になるが、使い直しの的が Band of Misfits になり、場にない使用を場の使用と区別できない。(2) `About::Play` に種類を足す。窓の欄が1バイト増え、`Attack` の窓まで形が変わる。(3) `About` に `Me` を持たせる。`Me` は 6 バイトで、フレームの 16 バイトの上限（`FRAME_MAX`）に収まらない。`PlayRef` と場の記録の表は変えていない。
 - `ActionResolved` の窓: `EngineFrame::Resolved` は `me.this` が `This::InPlay(r)` で、`r` がまだ場にある Action の時だけ窓を開く。置いたまま使う使用には開かないので、Royal Carriage は Supply の札に呼べず、内側の使用の終わりに Band of Misfits へ早く呼ぶこともできない（AD p.14、BM場外）。Band of Misfits の使用の終わりには、今までどおり開く。`NextPlay` も `me.this` を読む。場の記録の使用は、使い直しの種類を記録から取り、最後に記録の使用中の印を外す。置いたまま使う使用は種類を `This::Supply` から取り、使用中の印に触れない（印は外側の Band of Misfits の使用のもので、まだ終わっていない）。単位 1 のレビューが測った「`NextPlay` が使い直しの種類を `me.host` の記録から取る」所はこれで直った。
 - Attack の窓: 置いたまま使う Attack（Supply の Militia）の `AttackPlayed` の窓は `About::Play(me.host)` のままで、誰が影響を受けないかの印は Band of Misfits の記録に付く。印は使用ごとに消す（`plan_play` の `clear_unaffected`）ので、Throne Room で2回使っても混ざらない。
 - 自分を動かす指示: `Plan` の手順で `Me` を受け取り「この札」を動かすのは `to_tavern` だけである（`grep -n 'fn [a-z_]*(&mut self, [a-z]*: Me' engine/src/card.rs` は `to_tavern`、`hex_others`、`hold_until_next_turn`、`play_aside`、`become_card` を出し、動かすのは `to_tavern` だけ）。ほかの移動は種類と区画で札を名指すが、受け入れる札のカードのコードで `Loc::InPlay` を名指す所はない（テストを除いて検索して 0 件）。`Step::ToTavern` は単位 1 から `me.this` を読み、`This::Supply` では何もしない。
@@ -1471,10 +1471,10 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - フレーム: `stack_bound` は、種類ごとの深さの最大に、札を使う札の山ごとの「段 × 枚数」の和を足した値である。深さは `fires` と `starts` が大きいほど深いので、表全体の最大の `fires` と `starts` で最も深い種類の深さを取り、それに札を使う札の大きい 11 山の和（置いたまま使う札は2段）を足した値は、どの王国の値も超えない。テストは、札を使う札の全部と、`fires` が最大の札と `starts` が最大の札を入れた王国を作り、準備の `stack_bound` がその値を超えないことを確かめ、両方を出力する。
 
 今の行で出す値（`cargo test -- no_legal_kingdom --nocapture`）:
-- 記録: 最悪の王国は Throne Room、Vassal、Caravan、Outpost、Band of Misfits と、`pins` が 0 の 6 山で、51、余りは 256 − 51 = 205。Supply の外の行はない（0）。
-- フレーム: 札を使う札は Band of Misfits（2段 × 10）、Throne Room、Vassal（10 ずつ）で 40 段。最も深い種類は Witch の行（`fires` と `starts` に表の最大の 2 と 2 を当てて数える）で、上限は 47、余りは 209。Band of Misfits、Throne Room、Vassal、Moat、Caravan、Witch の王国が準備の値で 47 を要し、上限に届く。
+- 記録: 最悪の王国は Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage と、`pins` が 0 の 5 山で、61、余りは 256 − 61 = 195。Supply の外の行はない（0）。
+- フレーム: 札を使う札は Band of Misfits（2段 × 10）、Throne Room、Vassal、Royal Carriage（10 ずつ）で 50 段。最も深い種類は Witch の行（`fires` と `starts` に表の最大の 2 と 2 を当てて数える）で、上限は 57、余りは 199。Band of Misfits、Throne Room、Vassal、Royal Carriage、Moat、Caravan、Witch の王国が準備の値で 57 を要し、上限に届く。
 
-本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 40 段と 7 で 47（上）。
+本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 50 段と 7 で 57（上）。
 
 ### 1局の札の総数（`DECK_CAP`、この単位では変えない）
 
@@ -1527,7 +1527,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 「X になったら見直す」の X は、どれもテストが見つける。
 - カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は定数2つ（`IN_PLAY_CAP`、`STACK_CAP`）を、測った費用の行（512）まで上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 11 KiB）もその時に直す。
-- 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札と次の単位の形の行（札を使う札と Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 71、フレーム 56）。
+- 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 71、フレーム 56）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。天井と容量は比べない（256 では必ず天井が上になるため）。
 - 1局の札の総数が `DECK_CAP` を超える王国: 今でも準備が拒む（上の節）。広げる単位が起こされるまでの追い手は、準備の拒否（`SetupError::Capacity`）である。
 - 保守的な規則より強い規則（効果を読んで `pins` を決める）に替えれば天井は下がるが、その時は天井のテストと `capacity.py` を替える。

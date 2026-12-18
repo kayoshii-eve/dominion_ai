@@ -79,7 +79,7 @@ const READINGS: [&str; 8] = [
     "Q-0017 and Q-0018 (Spec::allowed)",
     "Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)",
     "no open question",
-    "Q-0016 (Spec::in_play_after)",
+    "Q-0016 and Q-0026 (Spec::in_play_after)",
     "no open question",
     "no open question",
     "no open question",
@@ -135,6 +135,7 @@ impl Plays {
             caravans: self.caravans().into(),
             caravan_plays: self.caravan_plays().into(),
             thrones,
+            carriages: Vec::new(),
         }
     }
 
@@ -223,6 +224,19 @@ struct Played {
     caravan_plays: u16,
     /// Every Throne Room played, in the order played.
     thrones: Vec<Throne>,
+    /// Every Royal Carriage called, in the order called.
+    carriages: Vec<Carriage>,
+}
+
+/// What a called Royal Carriage replayed, as far as staying goes: it stays in play exactly
+/// while that card stays (adventures.md, Royal Carriage), one step down. A Carriage that
+/// replayed a Throne Room is discarded even when the Throne Room stays for a Duration card it
+/// played: the Throne Room is not the Duration card (Q-0026, the engine's reading).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Carriage {
+    Caravan,
+    FirstOutpost,
+    Leaves,
 }
 
 /// What one Throne Room played directly that can stay in play. A Throne Room it played counts
@@ -388,11 +402,17 @@ impl Spec {
     /// stays only when its own turn comes next, until that turn's Clean-up (Q-0016, option A,
     /// with the two cases that question lists); each Caravan stays; each Throne Room stays once
     /// when it played directly at least one Duration card that stays, whatever else it played,
-    /// and not when it played only a Throne Room that did (seaside.md).
-    fn in_play_after(player: u8, next: T, played: &Played) -> [u16; 3] {
+    /// and not when it played only a Throne Room that did (seaside.md); each Royal Carriage
+    /// called stays while the card it replayed stays (`Carriage`).
+    fn in_play_after(player: u8, next: T, played: &Played) -> [u16; 4] {
         let outpost = played.outposts > 0 && next == (player, O);
         let thrones = played.thrones.iter().filter(|t| t.caravan || t.first_outpost && outpost).count();
-        [u16::from(outpost), played.caravans, thrones as u16]
+        let carriages = played
+            .carriages
+            .iter()
+            .filter(|&&c| c == Carriage::Caravan || c == Carriage::FirstOutpost && outpost)
+            .count();
+        [u16::from(outpost), played.caravans, thrones as u16, carriages as u16]
     }
 
     /// Turn-structure 11.2 and the tie rule: more points win; on a tie the player with fewer
@@ -1117,7 +1137,7 @@ fn transition(
                 format!("after {} P{}'s hand is {hand} cards, where {base} were drawn", words(tt), p.0)
             });
         }
-        let [o, c, tr] = Spec::in_play_after(p.0, following, &pl.played());
+        let [o, c, tr, _] = Spec::in_play_after(p.0, following, &pl.played());
         let want = [o, c, tr, 0, 0];
         let cards = [id::OUTPOST, id::CARAVAN, id::THRONE_ROOM, id::POSSESSION, id::VILLAGE];
         let got = cards.map(|c| u16::from(r.count(Loc::InPlay(p), c)));

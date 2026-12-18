@@ -915,19 +915,18 @@ impl Zones {
     ///
     /// The assertion fires when `r` has a keeper and `host` already holds a `kept`. No game of
     /// the cards on the tree reaches it:
-    /// - The only caller is `Step::Play` (`turn.rs`), on the record `enter_play` has just
-    ///   returned. That record is `Played::EMPTY` with its own `gen` and no keeper, and the
-    ///   handle goes to no one else before the call, so the first branch runs and `by` fills.
-    ///   The `kept` branch is reached only by a call on a record that already has a keeper, a
-    ///   replay, and no card on the tree replays one.
-    /// - A later unit that does (Royal Carriage's `Step::Replay`) must show that a record
-    ///   replays one card: a Reserve is called once, from the Tavern mat, and each call is a
-    ///   record of its own. Otherwise it widens `kept` here, which the assertion says.
+    /// - `Step::Play` (`turn.rs`) calls it on the record `enter_play` has just returned. That
+    ///   record is `Played::EMPTY` with its own `gen` and no keeper, and the handle goes to no
+    ///   one else before the call, so the first branch runs and `by` fills.
+    /// - `Step::Replay` (Royal Carriage) calls it with `host` the called Carriage, which replays
+    ///   one card: a Reserve is called once, from the Tavern mat, and each call is a record of
+    ///   its own. Its `kept` is free when the target already has a keeper. A later card that
+    ///   replays two records from one record widens `kept` here, which the assertion says.
     ///
     /// The tests `a_record_kept_by_a_throne_room_is_replayed_by_each_record_that_keeps_it` and
     /// `a_record_that_replays_two_records_with_keepers_stops_the_game` build the nearest case,
     /// and `the_deepest_chain_reaches_the_stack_bound` (`setup.rs`) runs the chains of today's
-    /// cards and checks that no record ever replays.
+    /// cards and checks that only a called Royal Carriage replays a record.
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
         let (Some(ix), Some(h)) = (self.live(r), self.live(host)) else { return };
         let [r, host] = [ix, h].map(|i| &self.play.cards[i]);
