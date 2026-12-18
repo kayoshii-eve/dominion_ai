@@ -353,6 +353,7 @@
   - C. ユーザーが Duration のページを提供し、それに従う。
 - 回答（2026-12-17、ユーザー）: 残らない。Band of Misfits は、そのターンの Clean-up で捨て札になる（答え B）。
   - エンジンへの反映（単位 2）: Supply の Throne Room は場にないので、それが使う札の `keeps` に何も足さない。Band of Misfits は使ったターンの Clean-up で場を離れ、Duration は手札から使った Duration と同じく残る。2回目からの使用が後のターンのために残すものは、そのフックが書いた時に落とす（2025 年 2 月の Duration の規則を、Supply の Throne Room が場にないことに当てた統括の読み。Caravan なら次のターンに 1 枚だけ引く）。決める所は `engine/src/card.rs` の `Plan::play` の1つの `match` で、テストは `engine/src/cards/dark_ages/band_of_misfits.rs` の `a_supply_throne_room_s_second_caravan_play_is_lost_and_band_of_misfits_leaves`。モデルの `TRKeeps` は A のままで、直しておらず走らせ直していない。
+  - 確かめ（2026-12-18）: ユーザーが提供した参照サイトの対局の記録で、この場合の動きが答え B と同じだった。Band of Misfits はそのターンに捨て札になり、Throne Room の下では1回目の使用の後のターンの効果が残り、使い直しの分は失われた。Caravan では次のターンに 1 枚だけ引いた。記録はリポジトリに入れない。
 
 ## Q-0021 Debt はいつ返せるか
 
@@ -452,3 +453,20 @@
   - A. 札が見える（エンジンの今の仮定）。観測は今のまま。
   - B. 枚数だけが見える。相手の観測の `Zone::Tavern` は枚数だけを持ち、種類は持ち主の観測だけが持つ。見せて置いた札（今の Reserve の札は全部）は、覚えているプレイヤーには A と同じに見える。
 - 回答（2026-12-17、ユーザー）: 見える。相手も酒場マットの札を見る（答え A）。
+
+## Q-0026 Duration を使った Throne Room を使い直した Royal Carriage は残るか
+
+- 質問した日: 2026-12-18
+- 状態: 未回答
+- 質問: Royal Carriage で Throne Room を使い直し、その Throne Room が手札の Duration を2回使う。Throne Room は Duration を使ったので次のターンまで場に残る。Royal Carriage も残るか。
+  - 最小の例: 酒場マットに Royal Carriage がある。Throne Room で Village を2回使い、Throne Room の解決の後に Royal Carriage を呼ぶ。使い直した Throne Room が手札の Caravan を2回使う。
+  - 答え A（1段で読む）: Royal Carriage が使い直したのは Throne Room で、Throne Room は Duration でない。Royal Carriage はこのターンの Clean-up で捨て札になり、Throne Room と Caravan は残る。
+  - 答え B（Throne Room と同じだけ残る）: Royal Carriage は、使い直した Throne Room が残る間だけ残る。
+- 分かっていること:
+  - Duration を使い直した Royal Carriage は、その Duration が場を離れるまで残る（[adventures.md](cards/adventures.md) の Royal Carriage の節）。Duration でない札を使い直した Royal Carriage は、呼んだターンに捨てる（同じ節）。
+  - Duration を使った札が残るのは、その Duration を直接使った札だけで、Throne Room を使った Throne Room は残らない（`Zones::staying` の1段の決まり）。[読み]
+  - 使い直した札が Duration を使った札である場合を直接書いた出典は手元にない。[未確認]
+  - エンジンは A として扱う。場所は `engine/src/turn.rs` の `Step::Replay`（呼んだ札を的の `keeps` に足す）と `Zones::staying`（1段）である。自然な対局の照合は同じ読みを `engine/src/verify_turns.rs` の `Carriage::Leaves` に書き、`natural::tests::a_called_carriage_stays_exactly_while_the_card_it_replayed_stays` がこの場合を組む。
+- 選択肢:
+  - A. 1段で読み、Royal Carriage は捨てる（エンジンの今の仮定）。
+  - B. 使い直した札が残る間だけ残る。エンジンでは、使い直した Royal Carriage を的と同じだけ残す決まりを `Zones::staying` に足す。照合では `Carriage` に Throne Room の場合を足す。

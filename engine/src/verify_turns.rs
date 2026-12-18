@@ -79,7 +79,7 @@ const READINGS: [&str; 8] = [
     "Q-0017 and Q-0018 (Spec::allowed)",
     "Q-0011 (Spec::next), Q-0017 and Q-0018 (Spec::allowed)",
     "no open question",
-    "Q-0016 (Spec::in_play_after)",
+    "Q-0016 and Q-0026 (Spec::in_play_after)",
     "no open question",
     "no open question",
     "no open question",

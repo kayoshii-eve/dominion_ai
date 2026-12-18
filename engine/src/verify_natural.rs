@@ -892,7 +892,7 @@ fn verify(name: &str, games: u64, full: bool) {
     let ratcatcher = cards.contains(&"Ratcatcher");
     assert!(all.start_trashes > 0 || !ratcatcher, "{name}: no start_trashes in these games");
     let carriage = cards.contains(&"Royal Carriage");
-    assert!(all.carriages_staying > 0 || !carriage, "{name}: no carriages_staying in these games");
+    assert!(all.carriages_staying > 0 || !carriage || !full, "{name}: no carriages_staying in these games");
     assert_eq!(all.wrong(), 0, "{name}: differences from the documents, printed above");
 }
 

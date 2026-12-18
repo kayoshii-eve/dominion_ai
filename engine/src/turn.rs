@@ -1574,7 +1574,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // `Step::Play`: the called Royal Carriage is not busy, and once kept it cannot settle.
             // It then leaves play no earlier than the target (Dominion-Adventures-Rules p.15).
             // Reading, through the one-step rule of `Zones::staying`: a Carriage that replayed a
-            // Throne Room which played a Duration card is discarded while that Throne Room stays.
+            // Throne Room which played a Duration card is discarded while that Throne Room stays
+            // (Q-0026).
             s.zones.keep(r, by);
             let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
