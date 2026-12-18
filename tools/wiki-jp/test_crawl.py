@@ -14,8 +14,11 @@ import gzip
 import hashlib
 import io
 import json
+import os
+import random
 import re
 import socket
+import socketserver
 import sys
 import tempfile
 import threading
@@ -27,6 +30,45 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
+
+
+def no_real_sleep(seconds):
+    raise AssertionError(f"a real sleep of {seconds} s in a test")
+
+
+_real_create_connection, _real_getaddrinfo = socket.create_connection, socket.getaddrinfo
+_real_connect, _real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+
+def loopback_only(address, *args, **kwargs):
+    if address[0] != "127.0.0.1":
+        raise AssertionError(f"a connection to {address[0]} in a test")
+    return _real_create_connection(address, *args, **kwargs)
+
+
+def loopback_lookup_only(host, *args, **kwargs):
+    if host != "127.0.0.1":
+        raise AssertionError(f"a name lookup of {host} in a test")
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+def no_reverse_lookup(*args, **kwargs):
+    raise AssertionError(f"a reverse name lookup of {args} in a test")
+
+
+def guarded(real):
+    def connect(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and address[0] != "127.0.0.1":
+            raise AssertionError(f"a socket connect to {address[0]} in a test")
+        return real(sock, address)
+    return connect
+
+
+# Once, at import, for the whole module: no test class, setUp, setUpClass or helper can skip them.
+time.sleep = no_real_sleep
+socket.create_connection, socket.getaddrinfo = loopback_only, loopback_lookup_only
+socket.socket.connect, socket.socket.connect_ex = guarded(_real_connect), guarded(_real_connect_ex)
+socket.gethostbyaddr = socket.getnameinfo = no_reverse_lookup
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -40,17 +82,29 @@ START = datetime(2026, 12, 19, 2, 0, 0).timestamp()
 
 
 class FakeClock(crawl.Clock):
+    """`t` is the wall clock, `m` the monotonic one. Time passing moves both; `step` moves the wall clock alone."""
+
     def __init__(self, t: float = START):
-        self.t = t
+        self.t, self.m = t, 1000.0
         self.sleeps: list[float] = []
         self.on_sleep = None  # a callable run while the crawler waits
 
     def time(self):
         return self.t
 
+    def monotonic(self):
+        return self.m
+
+    def advance(self, seconds):
+        self.t += seconds
+        self.m += seconds
+
+    def step(self, seconds):
+        self.t += seconds
+
     def sleep(self, seconds):
         self.sleeps.append(seconds)
-        self.t += seconds
+        self.advance(seconds)
         if self.on_sleep:
             self.on_sleep()
 
@@ -65,11 +119,13 @@ class Page:
     ctype: str = "text/html; charset=utf-8"
     headers: dict = field(default_factory=dict)
     delay: float = 0
+    step: float = 0  # the wall clock steps by this while the page is served
 
 
 @dataclass
 class Seen:
     t: float
+    m: float
     method: str
     path: str
     headers: dict
@@ -81,9 +137,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve(self):
         site = self.server.site
-        site.requests.append(Seen(site.clock.time(), self.command, self.path, dict(self.headers)))
+        site.requests.append(Seen(site.clock.time(), site.clock.monotonic(), self.command, self.path, dict(self.headers)))
         page = site.pages.get(self.path) or Page("<html><body>missing</body></html>", 404)
-        site.clock.t += page.delay
+        site.clock.advance(page.delay)
+        site.clock.step(page.step)
         body = page.body.encode()
         self.send_response(page.status)
         self.send_header("Content-Type", page.ctype)
@@ -97,10 +154,17 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PUT = serve
 
 
+class LoopbackServer(HTTPServer):
+    def server_bind(self):
+        """HTTPServer looks up its own name, a reverse lookup that may leave the machine; this one does not."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
 class Site:
     def __init__(self, clock):
         self.clock, self.requests, self.pages, self.served = clock, [], {}, {}
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LoopbackServer(("127.0.0.1", 0), Handler)
         self.server.site = self
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
@@ -156,14 +220,18 @@ class Env:
         tmp = tempfile.TemporaryDirectory()
         test.addCleanup(tmp.cleanup)
         self.data = Path(tmp.name) / "data"
+        self.locks = Path(tmp.name)
         self.base = self.site.base
         self.site.pages = default_pages(self.site, self.other)
 
-    def run(self, cmd: str, *extra: str) -> tuple[int, str, str]:
-        argv = [cmd, "--base-url", self.base, "--data-dir", str(self.data), *extra]
+    def hooks(self) -> crawl.Hooks:
+        return crawl.Hooks(self.clock, lock_dir=self.locks)
+
+    def run(self, cmd: str, *extra: str, data: Path | None = None) -> tuple[int, str, str]:
+        argv = [cmd, "--base-url", self.base, "--data-dir", str(data or self.data), *extra]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = crawl.main(argv, hooks=crawl.Hooks(self.clock))
+            code = crawl.main(argv, hooks=self.hooks())
         return code, out.getvalue(), err.getvalue()
 
     def fetch(self, *extra: str):
@@ -214,43 +282,20 @@ def names_of_this_checkout() -> set[str]:
 
 
 def gaps(site: Site) -> list[float]:
-    return [b.t - a.t for a, b in zip(site.requests, site.requests[1:])]
-
-
-def no_real_sleep(seconds):
-    raise AssertionError(f"a real sleep of {seconds} s in a test")
-
-
-_real_create_connection, _real_getaddrinfo = socket.create_connection, socket.getaddrinfo
-
-
-def loopback_only(address, *args, **kwargs):
-    if address[0] != "127.0.0.1":
-        raise AssertionError(f"a connection to {address[0]} in a test")
-    return _real_create_connection(address, *args, **kwargs)
-
-
-def loopback_lookup_only(host, *args, **kwargs):
-    if host != "127.0.0.1":
-        raise AssertionError(f"a name lookup of {host} in a test")
-    return _real_getaddrinfo(host, *args, **kwargs)
+    """The time between requests, on the monotonic clock."""
+    return [b.m - a.m for a, b in zip(site.requests, site.requests[1:])]
 
 
 class Base(unittest.TestCase):
-    """Every test runs with the real sleep, every connection off the loopback and every name lookup
-    made to raise."""
+    """A fake wiki for each test. The real sleep, connections off the loopback and name lookups are
+    refused for the whole module, at import."""
 
     def setUp(self):
-        for patcher in (mock.patch.object(time, "sleep", no_real_sleep),
-                        mock.patch.object(socket, "create_connection", loopback_only),
-                        mock.patch.object(socket, "getaddrinfo", loopback_lookup_only)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
         self.env = Env(self)
         self.site = self.env.site
 
     def crawler(self, *extra: str) -> crawl.Crawler:
-        hooks = crawl.Hooks(self.env.clock)
+        hooks = self.env.hooks()
         args = crawl.build_parser().parse_args(
             ["fetch", "--base-url", self.env.base, "--data-dir", str(self.env.data), "--window", "any", *extra])
         cfg = crawl.make_config(args, hooks)
@@ -375,9 +420,13 @@ class Rule02OneHost(Base):
                 self.assertIn("redirect", env.stop_record()["reason"])
 
     def test_r02_a_redirect_inside_the_wiki_is_followed_once(self):
-        self.site.pages[PREFIX + "A"] = Page("", 301, headers={"Location": PREFIX + "D"})
-        self.assertEqual(self.env.fetch()[0], 0)
-        self.assertEqual(self.site.paths().count(PREFIX + "D"), 1)
+        # Plant: remove any one code from REDIRECTS.
+        for code in (301, 302, 303, 307, 308):
+            with self.subTest(code):
+                env = Env(self)
+                env.site.pages[PREFIX + "A"] = Page("", code, headers={"Location": PREFIX + "D"})
+                self.assertEqual(env.fetch()[0], 0)
+                self.assertEqual(env.site.paths().count(PREFIX + "D"), 1)
         env = Env(self)
         env.site.pages[PREFIX + "A"] = Page("", 301, headers={"Location": PREFIX + "D"})
         env.site.pages[PREFIX + "D"] = Page("", 301, headers={"Location": PREFIX + "C"})
@@ -426,23 +475,48 @@ class Rule03Pace(Base):
             robots = crawl.parse_robots(f"User-agent: *\nCrawl-delay: {good}\n")
             self.assertEqual(robots.crawl_delay, float(good))
 
-    def test_r03_the_clock_moving_back_never_stretches_the_wait(self):
-        crawler = self.crawler()
-        crawler.load_robots()
-        self.env.clock.t -= 7200
-        with self.assertRaisesRegex(crawl.Stop, "more than this tool waits"):
-            crawler.get(self.env.base + TOP, "page")
-        self.assertEqual(self.site.paths(), ["/robots.txt"])
+    def test_rA_a_step_of_the_wall_clock_never_shortens_a_wait(self):
+        # Plant: Clock.monotonic in FakeClock returns the wall clock (the pace on time.time).
+        original = crawl.Store.records
+
+        def stepping(step):
+            def records(store):
+                self.env.clock.step(step)  # while the files are read at the start
+                return original(store)
+            return records
+
+        for step in (3600, -3600):
+            with self.subTest(step):
+                env = self.env = Env(self)
+                env.site.pages[TOP].step = step  # while a page is processed
+                env.site.pages[PREFIX + "B"].step = -step
+                env.clock.on_sleep = lambda: env.clock.step(step if env.clock.sleeps[-1] > 5 else 0)  # during a wait
+                start = env.clock.monotonic()
+                with mock.patch.object(crawl.Store, "records", stepping(step)):
+                    self.assertEqual(env.fetch()[0], 0)
+                self.assertGreaterEqual(env.site.requests[0].m - start, 11, "robots.txt waits in full")
+                self.assertGreater(len(env.site.requests), 4)
+                self.assertTrue(all(g >= 11 for g in gaps(env.site)), gaps(env.site))
 
     def test_rA_every_run_waits_the_full_interval_before_its_first_request(self):
         # Plant: next_at = 0.0 in Crawler.__init__.
+        start = self.env.clock.monotonic()
         self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
-        self.assertGreaterEqual(self.site.requests[0].t - START, 11, "the first run waits too")
-        ended = self.env.clock.t
+        self.assertGreaterEqual(self.site.requests[0].m - start, 11, "the first run waits too")
+        ended = self.env.clock.monotonic()
         with open(self.env.data / "requests.log", "a") as log:  # the previous run's times are not read
             log.write(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tGET\tx\t200\t-100000000\t0\n")
         self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
-        self.assertGreaterEqual(self.site.requests[2].t - ended, 11)
+        self.assertGreaterEqual(self.site.requests[2].m - ended, 11)
+
+    def test_rA_a_carried_crawl_delay_below_the_interval_does_not_shorten_the_first_wait(self):
+        # Plant: self.delay = store.carried_delay() or cfg.interval in Crawler.__init__.
+        self.env.data.mkdir(parents=True)
+        (self.env.data / "events.log").write_text(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tcrawl-delay\t3.0\n")
+        start = self.env.clock.monotonic()
+        self.assertEqual(self.env.fetch()[0], 0)
+        self.assertGreaterEqual(self.site.requests[0].m - start, 11)
+        self.assertTrue(all(g >= 11 for g in gaps(self.site)), gaps(self.site))
 
     def test_rA_a_carried_crawl_delay_that_is_not_in_range_stops_the_run(self):
         # Plant: drop the range check in crawl.seconds; nan then gives max(interval, nan) = interval.
@@ -497,6 +571,15 @@ class Rule04Stop(Base):
                 for cmd in ("fetch", "probe"):
                     self.assertEqual(env.run(cmd)[0], 3)
                 self.assertEqual(len(env.site.requests), before, "a stop record blocks every request")
+
+    def test_r04_every_challenge_word_is_a_challenge(self):
+        # Plant: remove any one word from TITLE_MARKERS or BODY_MARKERS.
+        crawler = self.crawler()
+        for word in ("just a moment", "attention required", "checking your browser", "under maintenance", "メンテナンス中"):
+            big = f"<html><head><title>{word.title()}</title></head><body>{'x' * 25_000}</body></html>"
+            self.assertTrue(crawler.is_challenge(crawl.Reply(200, {}, big.encode())), word)
+        for word in ("cf-browser-verification", "challenges.cloudflare.com", "cf-challenge"):
+            self.assertTrue(crawler.is_challenge(crawl.Reply(200, {}, f"<html><body>{word}</body></html>".encode())), word)
 
     def test_r04_a_large_page_that_only_mentions_the_words_is_an_ordinary_page(self):
         self.site.pages[PREFIX + "A"] = Page(f"<html><head><title>A</title></head><body><h1>A</h1><p>メンテナンス中 just a moment</p>{'x' * 25_000}</body></html>")
@@ -570,7 +653,7 @@ class Rule06NeverTwice(Base):
     def test_r06_the_index_is_append_only_json_lines(self):
         self.env.fetch()
         rows = [json.loads(l) for l in (self.env.data / "index.jsonl").read_text().splitlines()]
-        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file", "removed", "to_end"}, set(rows[0]))
+        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file", "removed", "to_end", "cut"}, set(rows[0]))
         self.assertEqual([r["url"] for r in rows][:2], [self.env.base + TOP, self.env.base + PREFIX + "A"])
 
     def test_r06_one_run_at_a_time(self):
@@ -588,13 +671,13 @@ class StopRecordAfterTheLock(Base):
         (self.env.data / "stop.json").write_text(json.dumps({"time": "t", "reason": "written by another run"}))
 
     def test_the_stop_record_is_read_after_the_lock_is_taken(self):
-        original = crawl.Store.lock
+        original = crawl.take_lock
 
-        def lock_after_a_record(store):
+        def lock_after_a_record(path):
             self.write_record()  # the other run writes its record and lets go, just before this run locks
-            return original(store)
+            return original(path)
 
-        with mock.patch.object(crawl.Store, "lock", lock_after_a_record):
+        with mock.patch.object(crawl, "take_lock", lock_after_a_record):
             for cmd in ("fetch", "probe"):
                 self.assertEqual(self.env.run(cmd)[0], 3, cmd)
         self.assertEqual(self.site.requests, [])
@@ -628,7 +711,7 @@ class StopRecordAfterTheLock(Base):
         env = Env(self)
         env.data.mkdir(parents=True)
         (env.data / "stop.json").symlink_to(env.data / "nowhere")
-        self.assertEqual((env.run("fetch")[0], env.site.requests), (3, []), "a link to nothing is a record too")
+        self.assertEqual((env.run("fetch")[0], env.site.requests), (2, []), "a link is refused before it is read")
 
 
 class RuleAFilesReadBack(Base):
@@ -736,6 +819,26 @@ class Rule07WhatIsFetched(Base):
                 if expected:
                     self.assertEqual(crawl.canonical(expected, expected), expected, "the form is stable")
 
+    def test_rC_the_form_keeps_reserved_characters_and_decodes_unreserved_ones(self):
+        # Plant: remove any one character from UNRESERVED or PATH_SAFE.
+        unreserved = "-._~" + "azAZ09"
+        self.assertEqual(crawl.canonical(PREFIX + "".join(f"%{ord(c):02X}" for c in unreserved), "http://h/"), "http://h" + PREFIX + unreserved)
+        self.assertEqual(crawl.canonical(PREFIX + "a:@!$&'()*+,;=b", "http://h/"), "http://h" + PREFIX + "a:@!$&'()*+,;=b")
+
+    def test_rC_robots_and_the_exclusions_are_judged_on_every_decoding(self):
+        # Plants: decode once in Robots.allows; decode once in excluded.
+        twice = [PREFIX + "%253A%253Acmd/list", PREFIX + "A%253Fcmd=edit", PREFIX + "%2553ecret",
+                 PREFIX + "%E3%82%B3%E3%83%A1%E3%83%B3%E3%83%88%252FBob"]
+        self.site.pages["/robots.txt"].body += f"Disallow: {PREFIX}Secret\n"
+        self.site.pages[TOP] = page(*twice, "/dominiondeck/A")
+        self.assertEqual(self.env.fetch()[0], 0)
+        self.assertEqual([p for p in self.site.paths() if p in twice], [])
+        self.assertIn(PREFIX + "A", self.site.paths())
+        crawler = self.crawler()
+        crawler.robots = crawl.parse_robots(self.site.pages["/robots.txt"].body)
+        for path in twice:
+            self.assertFalse(crawler.eligible(self.env.base + path), path)
+
     def test_rC_robots_judges_the_form_sent_and_its_decoded_path(self):
         robots = crawl.parse_robots("User-agent: *\nDisallow: /dominiondeck/%e3%82%ab\nDisallow: /dominiondeck/Z\n")
         for path in ("/dominiondeck/%E3%82%AB", "/dominiondeck/%5A"):
@@ -778,7 +881,8 @@ class Rule07WhatIsFetched(Base):
 
     def test_r07_the_exclusion_table_covers_other_users_and_system_pages(self):
         origin = "http://h"
-        for name in ("コメント/Bob", "Comments/Bob", ":Config", "pic.PNG", "a.css"):
+        extensions = ".png .jpg .jpeg .gif .webp .svg .ico .css .js .pdf .zip .gz .mp3 .mp4 .woff .woff2".split()
+        for name in ("コメント/Bob", "Comments/Bob", ":Config", "pic.PNG", *(f"a{e}" for e in extensions)):
             self.assertTrue(crawl.excluded(crawl.canonical(PREFIX + name, origin + TOP)), name)
         self.assertFalse(crawl.excluded(crawl.canonical(PREFIX + "Smithy", origin + TOP)))
 
@@ -792,51 +896,18 @@ class Rule08WhatIsSaved(Base):
             self.assertNotIn(gone, text)
         self.assertIn("pcmt_area", text, "only forms and elements named comment are removed by default")
 
-    def test_rB_the_stripper_removes_too_much_never_too_little(self):
-        # Plants: end the removal at any end tag of a kept element; drop set_cdata_mode for RAW_TEXT; drop the plaintext branch.
-        cases = [  # (html, kept, removed, ran to the end, text a browser shows inside the removed element)
-            # the div is special, so </span> inside it is ignored ("any other end tag" in body)
-            ('<span><div class="comment">x</span>SECRET</div>kept', '<span>kept', 1, False, "SECRET"),
-            # the adoption agency moves SECRET into the div, the furthest block of the open b
-            ('<b><div class="comment">x</b>SECRET</div>kept', '<b>kept', 1, False, "SECRET"),
-            # <div> closes the p first; the stray </p> makes an empty p inside the div, then SECRET follows
-            ('<p><div class="comment">x</p>SECRET</div>', '<p>', 1, False, "SECRET"),
-            # a nested div of the same name needs its own end tag
-            ('<p>a</p><div class="comment"><div>x</div>LEAK</div><p>b</p>', '<p>a</p><p>b</p>', 1, False, "LEAK"),
-            # a non-void element written with /> is an open tag; its end tag never comes
-            ('<p>a</p><div class="comment"/>SECRET<p>b</p>', '<p>a</p>', 1, True, "SECRET"),
-            # an unclosed form takes the cells after it; this tool takes the rest of the document
-            ('<table><tr><td>k<form/>SECRET2</td><td>keep2</td></tr></table>', '<table><tr><td>k', 1, True, "SECRET2"),
-            # a comment hides its </div>
-            ('<div class="comment"><!-- </div> -->LEAK</div>k', 'k', 1, False, "LEAK"),
-            # a void element is only itself
-            ('<p>a<br>b</p><input class="comment"><p>c<img src="i.png"/></p>', '<p>a<br>b</p><p>c<img src="i.png"/></p>', 1, False, None),
-            # after <plaintext> the rest of the document is text, so the comment element is never closed
-            ('<p>a</p><div class="comment"><plaintext></div>SECRET</plaintext></div>k', '<p>a</p>', 1, True, "SECRET"),
-            # a kept <plaintext> turns the rest into text, which this tool removes
-            ('<p>a</p><plaintext><div class="comment">x</div>k', '<p>a</p>', 0, True, None),
-            # a browser ends the textarea at </textarea x>; a parser that reads past it makes this tool remove the rest
-            ('<textarea>a</textarea x><div class="comment">SECRET</div>k</textarea>', None, None, None, "SECRET"),
-        ]
-        for tag in sorted(crawl.RAW_TEXT):
-            # the content of a raw text or escapable raw text element is text, so its </div> is not a tag
-            cases.append((f'<div class="comment"><{tag}></div>SECRET</{tag}>s2</div>kept', 'kept', 1, False, "SECRET"))
-        for html, kept, removed, to_end, inside in cases:
-            with self.subTest(html):
-                got = crawl.strip_html(html, [])
-                if kept is not None:
-                    self.assertEqual(got, crawl.Stripped(kept, removed, to_end))
-                if inside:
-                    self.assertNotIn(inside, got.text)
-
-    def test_rB_the_index_and_status_count_what_the_stripper_removed(self):
-        # Plant: Crawler.record writes removed 0 and to_end False.
+    def test_rB_the_index_and_status_count_what_the_stripper_removed_and_cut(self):
+        # Plant: Crawler.record writes removed 0, to_end False and cut None.
         self.site.pages[PREFIX + "A"] = page(extra='<div class="comment">never closed')
         self.env.fetch()
         rows = {r["url"]: r for r in map(json.loads, (self.env.data / "index.jsonl").read_text().splitlines())}
-        self.assertEqual((rows[self.env.base + TOP]["removed"], rows[self.env.base + TOP]["to_end"]), (3, False))
-        self.assertEqual((rows[self.env.base + PREFIX + "A"]["removed"], rows[self.env.base + PREFIX + "A"]["to_end"]), (1, True))
-        self.assertIn("stripper: 4 elements removed; on 1 of 5 pages removal ran to the end", self.env.run("status")[1])
+        top, a = rows[self.env.base + TOP], rows[self.env.base + PREFIX + "A"]
+        self.assertEqual((top["removed"], top["to_end"], top["cut"]), (4, False, None))
+        body = self.site.pages[PREFIX + "A"].body
+        self.assertEqual((a["removed"], a["to_end"], a["cut"]), (1, True, [body.index("</body>"), "</body> while <div> is open"]))
+        self.assertEqual(self.env.saved_text(PREFIX + "A"), body[:body.index('<div class="comment">')])
+        out = self.env.run("status")[1]
+        self.assertIn("stripper: 5 elements removed; 1 of 5 pages cut at an irregularity (to_end)\n  1 x </body> while <div> is open\n", out)
 
     def test_r08_strip_json_adds_selectors(self):
         self.env.data.mkdir(parents=True)
@@ -910,8 +981,16 @@ class Commands(Base):
         self.assertIn('class="Comment-box"', out)
         self.assertIn('id="pcmt_area"', out)
         self.assertIn("in-wiki links", out)
+        self.assertIn("markup: regular\nremoved: 4 elements", out)
         self.assertNotIn("keep this text", out)
-        self.assertEqual(sorted(p.name for p in self.env.data.iterdir()), ["events.log", "requests.log", "run.lock"])
+        self.assertEqual(sorted(p.name for p in self.env.data.iterdir()), ["events.log", "requests.log", "robots.txt", "run.lock"])
+
+    def test_probe_says_where_the_top_page_is_irregular(self):
+        # Plant: probe prints "markup: regular" whatever page.cut holds.
+        self.site.pages[TOP] = Page('<html><body><p>a<div class="comment">x</div></p></body></html>')
+        out = self.env.run("probe")[1]
+        self.assertIn("markup: IRREGULAR at byte 16: <div> while <p> is open", out)
+        self.assertIn("removed: 0 elements", out)
 
     def test_status_reads_only_local_files(self):
         self.env.fetch()
@@ -919,9 +998,9 @@ class Commands(Base):
         code, out, _ = self.env.run("status", "--sample", "2")
         self.assertEqual((code, len(self.site.requests)), (0, before))
         self.assertIn("saved 5", out)
-        self.assertIn("frontier: 3 (robots", out)
+        self.assertIn("frontier: 0\n", out)
         self.assertIn("stop record: none", out)
-        self.assertIn("stripper: 3 elements removed; on 0 of 5 pages", out)
+        self.assertIn("stripper: 4 elements removed; 0 of 5 pages cut", out)
         self.assertEqual(out.count("pages/"), 2)
 
     def test_the_test_guards_are_in_place(self):
@@ -930,10 +1009,35 @@ class Commands(Base):
         self.assertIs(socket.getaddrinfo, loopback_lookup_only)
         with self.assertRaises(AssertionError):
             crawl.Clock().sleep(1)
+        here = ("0.0.0.0", self.site.server.server_address[1])  # not 127.0.0.1, yet it never leaves this machine
         with self.assertRaises(AssertionError):
-            loopback_only(("203.0.113.1", 80))
+            loopback_only(here)
         with self.assertRaises(AssertionError):
-            socket.getaddrinfo("203.0.113.1", 80)
+            socket.getaddrinfo(*here)
+        with self.assertRaises(AssertionError):
+            socket.getfqdn("127.0.0.1")
+
+    def test_a_raw_socket_cannot_leave_the_loopback(self):
+        # Plant: drop the socket.socket.connect and connect_ex line at the top of this file. The address is
+        # one the guard refuses but that stays on this machine, so a missing guard is never a request elsewhere.
+        here = ("0.0.0.0", self.site.server.server_address[1])
+        for method in ("connect", "connect_ex"):
+            with self.subTest(method), socket.socket() as raw, self.assertRaisesRegex(AssertionError, "0.0.0.0"):
+                getattr(raw, method)(here)
+
+    def test_a_careless_test_class_still_cannot_sleep_for_real(self):
+        # Plant: install the sleep guard in Base.setUp instead of at import.
+        class Careless(Base):
+            def setUp(self):
+                pass
+
+            def test_sleep(self):
+                time.sleep(0.01)
+
+        result = unittest.TestResult()
+        Careless("test_sleep").run(result)
+        self.assertEqual(len(result.failures), 1)
+        self.assertIn("a real sleep", result.failures[0][1])
 
     def test_the_tests_start_no_process_and_every_test_class_is_guarded(self):
         # Plants: import subprocess here; define a class on unittest.TestCase.
@@ -941,7 +1045,7 @@ class Commands(Base):
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
         self.assertLessEqual(imported, {"__future__", "ast", "contextlib", "crawl", "dataclasses", "datetime", "fcntl", "gzip",
-                                        "hashlib", "http", "io", "json", "pathlib", "re", "socket", "sys", "tempfile",
+                                        "hashlib", "http", "io", "json", "os", "pathlib", "random", "re", "socket", "socketserver", "sys", "tempfile",
                                         "threading", "time", "unittest", "urllib"})
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         process = {"__import__", "import_module", "eval", "exec", "system", "popen", "fork", "forkpty", "subprocess", "asyncio"}
@@ -960,7 +1064,7 @@ class Commands(Base):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = crawl.main(["probe", "--base-url", "https://wikiwiki.jp", "--data-dir", str(self.env.data)],
-                              hooks=crawl.Hooks(self.env.clock))
+                              hooks=self.env.hooks())
         self.assertEqual(code, 1)
         self.assertIn("test mode refuses", err.getvalue())
         self.assertEqual(self.env.clock.sleeps, [])
@@ -969,7 +1073,7 @@ class Commands(Base):
         port = self.site.base.rsplit(":", 1)[1]
         argv = ["probe", "--base-url", f"http://localhost:{port}", "--data-dir", str(self.env.data)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = crawl.main(argv, hooks=crawl.Hooks(self.env.clock))
+            code = crawl.main(argv, hooks=self.env.hooks())
         self.assertEqual((code, self.site.requests), (1, []))
 
     def test_the_steps_of_the_readme_from_an_empty_directory(self):
@@ -985,6 +1089,308 @@ class Commands(Base):
         self.assertIn("403", self.env.run("status")[1])
         self.assertEqual(self.env.run("fetch")[0], 3)
 
+
+
+def strip(html: str, extra=()) -> crawl.Stripped:
+    return crawl.strip_html(html, list(extra))
+
+
+class RuleBRegularMarkup(Base):
+    """The stripper reads markup it can read without doubt and cuts the page at the first irregularity."""
+
+    def test_rB_the_reviews_leaking_inputs_are_cut_before_the_leak_or_removed(self):
+        # Plants: count only the last class attribute; read <noscript> content as raw text; let </ div> close.
+        cases = {  # html: the text kept
+            '<div class="comment"><div>x</div>LEAK</div>k': "k",
+            '<div class="comment"/>SECRET</div>k': "",
+            "<form/>SECRET2": "",
+            '<span><div class="comment">x</span>SECRET</div>kept': "<span>",
+            '<b><div class="comment">x</b>SECRET</div>kept': "<b>",
+            '<p><div class="comment">x</p>SECRET</div>': "<p>",
+            '<div class="comment"><textarea></div>SECRET</textarea>s2</div>kept': "kept",
+            '<div class="comment"><table><tr><td></div>SECRET</td></tr></table></div>k': "",
+            '<div class="comment"><table></div>SECRET</table></div>k': "",
+            '<div class="comment"><object></div>SECRET</object></div>k': "",
+            '<div class="comment"><marquee></div>SECRET</marquee></div>k': "",
+            '<span class="comment">x<div>y</span>SECRET</div></span>k': "",
+            '<label class="comment">x<p>y</label>SECRET</p></label>k': "",
+            '<li class="comment">x<ul></li>SECRET</ul></li>k': "",
+            '<div class="comment"><select><option></div>SECRET</select></div>k': "",
+            '<div class="comment" class="x">SECRET</div>k': "k",
+            '<div id="comment" id="main">SECRET</div>k': "k",
+            '<div class="x" class="comment">SECRET</div>k': "k",
+            '<div class="comment"><noscript></div></noscript>SECRET</div>k': "",
+            '<math><style><div class="comment">SECRET</div></style></math>k': "",
+            '<div class="comment">x</ div>SECRET</div>k': "",
+            '<div class="comment">x</div\0>SECRET</div>k': "",
+            '<div\0 class="comment">SECRET</div\0>k': "",
+            '<div class="comment" title="x>SECRET</div>k': "",
+            '<p class="comment">x<div>keep</div>': "",
+            '<svg><g class="comment"/></svg>keep': "keep",
+            "<form><form>x</form>SECRET</form>": "",
+            '<div class="comment"><!-- </div> -->LEAK</div>k': "k",
+            '<p>a</p><div class="comment"><plaintext></div>SECRET</plaintext></div>k': "<p>a</p>",
+            '<textarea>a</textarea x><div class="comment">SECRET</div>k</textarea>': "",
+        }
+        for html, kept in cases.items():
+            with self.subTest(html):
+                got = strip(html)
+                self.assertNotIn("SECRET", got.text)
+                self.assertNotIn("LEAK", got.text)
+                self.assertEqual(got.text, kept)
+
+    def test_rB_the_grammar_accepts_plain_markup(self):
+        cases = {  # html: the text kept, when not the html itself
+            '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>a</div></title></head><body><p>a</p></body></html>\n': None,
+            "<div id=x class='y' data-a=\"1>2\" hidden>t</div>": None,
+            '<br><br/><br /><img src="a.png" alt=""><a href="/x" title = "y">l</a>': None,
+            "<p>a &amp; b &lt;c&gt; &</p>": None,
+            "<!-- c </div> -->t<!---->": "t",
+            "<ul><li>a</li></ul><ol><li>b</li></ol><menu><li>c</li></menu><dl><dt>a</dt><dd>b</dd></dl>": None,
+            "<table> <caption>c</caption><colgroup><col></colgroup><thead><tr><th>h</th></tr></thead>"
+            "<tbody><tr><td>d</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot></table>": None,
+            "<table><col><tr><td><table><tr><td>x</td></tr></table></td></tr></table>": None,
+            "<select><optgroup><option>a</option></optgroup><option>b</option></select><datalist><option>c</option></datalist>": None,
+            "<ruby>a<rb>b</rb><rtc><rt>c</rt><rp>d</rp></rtc><rt>e</rt></ruby>": None,
+            '<svg viewBox="0 0 1 1"><path d="M0"/><g><circle/></g><a></a></svg>t<math><mrow/></math>': "t",
+            "<script>if (a < b && c) {}</script><style>p > a {}</style><textarea></div></textarea><script><!-- x --></script>": None,
+            '<noscript><iframe src="x"></iframe></noscript><div class="a&amp;b">t</div>': None,
+            "<p>a\r\nb\tc\x0c</p><custom-el>x</custom-el><b>bold <i>it</i></b>": None,
+            '<p>x<a href="/A" class="comment-link">x</a>y</p>': "<p>xy</p>",
+        }
+        for html, kept in cases.items():
+            with self.subTest(html):
+                self.assertEqual((strip(html).text, strip(html).cut), (html if kept is None else kept, None))
+
+    def test_rB_the_grammar_cuts_at_each_irregularity(self):
+        # Each case: the html, the byte offset of the cut, a word of the reason.
+        cases = [
+            ("<div>\0</div>", 5, "control"), ("é<p>\x7f", 5, "control"),
+            ("</ div>", 0, "not followed by a letter"), ("<div></div x>", 5, "end tag that is not well formed"),
+            ('<a b="1"c="2">', 0, "start tag that is not well formed"), ("<a b/c>", 0, "start tag"), ("<a_b>", 0, "start tag"),
+            ("<!-->", 0, "ends as it starts"), ("<!--->", 0, "ends as it starts"), ("<!-- a", 0, "without its end"),
+            ("<!-- a --!> b -->", 0, "--!>"), ("<![CDATA[x]]>", 0, "<!"), ("<?xml ?>", 0, "processing instruction"),
+            ("<!DOCTYPE>", 0, "<!"), ("a < b", 2, "starts no tag"), ("<div/>", 0, "<div/>"),
+            ("<p>a<div>", 4, "<div> while <p> is open"), ("<div>a</span>", 6, "</span> while <div> is open"),
+            ("</div>", 0, "nothing is open"), ("<div>", 5, "left open"), ("<li>x</li>", 0, "<li> inside <nothing>"),
+            ("<table>x</table>", 7, "text directly inside <table>"), ("<table><div></div></table>", 7, "<div> directly inside <table>"),
+            ("<html><head></head><div></div></html>", 19, "<div> directly inside <html>"),
+            ("<html><body></body></html>x", 26, "text after"), ("<html><body></body><p>", 19, "<p> after"),
+            ("<div></div><html>", 11, "<html> after the page has begun"), ("<html><head></head><head>", 19, "a second <head>"),
+            ('<b class="comment">x<i>y</i></b>', 20, "only text"), ("<select><option>a<b>x</b></option></select>", 17, "only text"),
+            ("<template>x</template>", 0, "<template>"), ("<noscript>x", 0, "<noscript> without"),
+            ("<noscript><!-- </noscript> --></noscript>", 10, "</noscript> inside"),
+            ("<script><!--<script></script>x</script>", 0, "<!-- and then <script"), ("<textarea>x", 0, "without its end tag"),
+            ("<textarea>x</textarea/>", 11, "end tag of <textarea>"), ('<div class="&notcomment">x</div>', 0, "a & in a class"),
+            ('<div id="a&b">x</div>', 0, "a & in a class"), ("<svg><div></div></svg>", 5, "inside svg"),
+            ("<svg><foreignObject></foreignObject></svg>", 5, "inside svg"), ("<html><head><p></p></head></html>", 12, "directly inside <head>"),
+        ]
+        for html, offset, why in cases:
+            with self.subTest(html):
+                cut = strip(html).cut
+                self.assertEqual(cut and cut[0], offset)
+                self.assertIn(why, cut[1])
+
+    def test_rB_a_class_or_id_is_compared_after_its_character_references(self):
+        self.assertEqual((strip('<div class="&#99;omment">x</div>k').text, strip('<div id="C&#x4F;MMENT">x</div>k').text), ("k", "k"))
+        self.assertEqual(strip('<div class="a&amp;comment">x</div>k').text, "k")
+
+    def test_rB_every_entry_of_the_tables_is_needed(self):
+        # Plant: remove any one name from any table of the stripper (VOID, RAW_TEXT, FORMATTING, ...).
+        void = "area base br col embed hr img input link meta param source track wbr".split()
+        for name in void:
+            html = "<table><colgroup><col></colgroup></table>" if name == "col" else f"<div>a<{name}>b</div>"
+            self.assertEqual(strip(html).cut, None, name)
+        for name in "script style textarea title xmp iframe noembed noframes".split():
+            got = strip(f'<div class="comment"><{name}></div>SECRET</{name}></div>k')
+            self.assertEqual((got.text, got.removed, got.cut), ("k", 1, None), name)
+        for name in "a b big code em font i nobr s small strike strong tt u".split():
+            self.assertIn("only text", strip(f'<{name} class="comment">x<span>y</span></{name}>k').cut[1], name)
+        for name in ("form", "svg", "math"):
+            got = strip(f"<{name}>SECRET</{name}>k")
+            self.assertEqual((got.text, got.removed, got.cut), ("k", 1, None), name)
+        for name in ("plaintext", "template", "frameset"):
+            self.assertEqual(strip(f"<{name}>x</{name}>").cut, (0, f"<{name}>"), name)
+        headings = "h1 h2 h3 h4 h5 h6".split()
+        closed_by = {
+            "p": headings + "address article aside blockquote center details dialog dir div dl fieldset figcaption figure "
+                            "footer form header hgroup hr listing main menu nav ol p pre search section summary table ul xmp".split(),
+            **{h: headings for h in headings}, "a": ["a"], "button": ["button"], "form": ["form"], "nobr": ["nobr"], "noscript": ["noscript"],
+        }
+        for outer, closers in closed_by.items():
+            for name in closers:
+                html = f"<{outer}>x<{name}></{name}></{outer}>"
+                self.assertEqual(strip(html).cut, (html.index(f"<{name}", 1), f"<{name}> while <{outer}> is open"))
+        parents = {
+            "head": ["html"], "body": ["html"], "li": ["ul", "ol", "menu"], "dd": ["dl"], "dt": ["dl"],
+            "caption": ["table"], "colgroup": ["table"], "thead": ["table"], "tbody": ["table"], "tfoot": ["table"],
+            "tr": ["table", "thead", "tbody", "tfoot"], "td": ["tr"], "th": ["tr"], "col": ["colgroup", "table"],
+            "option": ["select", "optgroup", "datalist"], "optgroup": ["select"],
+            "rb": ["ruby"], "rtc": ["ruby"], "rt": ["ruby", "rtc"], "rp": ["ruby", "rtc"],
+        }
+        around = {"tr": "table", "thead": "table", "tbody": "table", "tfoot": "table", "colgroup": "table", "rtc": "ruby", "optgroup": "select"}
+        for name, allowed in parents.items():
+            self.assertIn(f"<{name}> inside <div>", strip(f"<div><{name}>").cut[1])
+            for parent in allowed:
+                inner = f"<{parent}><{name}>" + ("" if name == "col" else f"</{name}>") + f"</{parent}>"
+                html = f"<{around[parent]}>{inner}</{around[parent]}>" if parent in around else inner
+                self.assertEqual(strip(html).cut, None, html)
+        inside = {"html": "", "head": "<html>", "table": "", "thead": "<table>", "tbody": "<table>", "tfoot": "<table>",
+                  "tr": "<table>", "colgroup": "<table>", "select": "", "optgroup": "<select>"}
+        for parent, before in inside.items():
+            html = f"{before}<{parent}><span>"
+            self.assertEqual(strip(html).cut, (len(html) - 6, f"<span> directly inside <{parent}>"))
+        for name in "base link meta title style script".split():
+            html = f"<html><head><{name}>" + ("</%s>" % name if name in ("title", "style", "script") else "") + "</head></html>"
+            self.assertEqual(strip(html).cut, None, name)
+        for parent in "html head table thead tbody tfoot tr colgroup".split():
+            html = f"{inside[parent]}<{parent}> x"
+            self.assertEqual(strip(html).cut, (len(html) - 2, f"text directly inside <{parent}>"))
+        self.assertIn("only text", strip("<select><option><b>").cut[1])
+        foreign = ("b big blockquote body br center code dd div dl dt em embed font h1 h2 h3 h4 h5 h6 head hr i img li listing "
+                   "menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var noscript plaintext "
+                   "foreignObject desc annotation-xml mi mo mn ms mtext script style textarea title xmp iframe noembed noframes").split()
+        for name in foreign:
+            self.assertEqual(strip(f"<svg><{name}></{name}></svg>").cut[0], 5, name)
+        for name in ("html", "head", "body", "tbody", "colgroup"):
+            with self.assertRaises(ValueError, msg=name):
+                crawl.parse_selector(name)
+        self.assertEqual(crawl.parse_selector("tbody.x"), ("tbody", "", "x"))
+
+    def test_rB_strip_json_only_removes_more(self):
+        extra = [crawl.parse_selector(s) for s in ("div.side", "#ad", "span")]
+        self.assertEqual(strip('<div class="side x">a</div><p id="ad">b</p><span>c</span><div>d</div>', extra).text, "<div>d</div>")
+
+    def test_rB_the_tool_does_not_use_the_standard_html_parser(self):
+        tree = ast.parse((HERE / "crawl.py").read_text())
+        modules = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        modules |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        self.assertNotIn("html.parser", modules)
+
+
+TAGS = ["div", "span", "p", "b", "a", "form", "ul", "li", "table", "tr", "td", "svg", "g", "select", "option", "noscript", "section", "em"]
+CHILD = {"ul": ["li"], "table": ["tr"], "tr": ["td"], "select": ["option"], "p": ["span", "b", "em"], "span": ["b", "em"],
+         "b": ["em", "span"], "em": ["b", "span"], "a": ["span"], "svg": ["g"], "g": ["g"], "option": [], "noscript": ["div", "span"]}
+ATTRS = ["", ' class="comment"', ' class="x"', ' id="Comment-3"', ' class="x" class="comment"', ' class="&#99;omment"', ' title="a>b"', " class=comment"]
+RAW = ["textarea", "script", "style", "title"]
+JUNK = ["</ div>", "<!-->", "<?x>", "\0", '<div title="x>', "<div/>", "<g/>", "</p>", "<br/>", '<input class="comment">', "<img>"]
+REMOVED_TAGS = {"form", "svg", "math"}
+
+
+def soup(rng: random.Random) -> str:
+    """Tag soup that is mostly nested, with now and then a wrong end tag, an unclosed element or junk."""
+    out, stack, label = [], [], iter(range(10**6))
+    for _ in range(rng.randint(5, 60)):
+        r = rng.random()
+        if r < 0.3 and len(stack) < 8:
+            fits = CHILD.get(stack[-1], TAGS) if stack and rng.random() < 0.97 else TAGS
+            if not fits:
+                continue
+            stack.append(rng.choice(fits))
+            out.append(f"<{stack[-1]}{rng.choice(ATTRS)}>")
+        elif r < 0.55 and stack:
+            out.append(f"</{stack.pop() if rng.random() < 0.95 else rng.choice(TAGS)}>")
+        elif r < 0.8:
+            out.append(f" T{next(label)} ")
+        elif r < 0.87 and not (stack and stack[-1] in ("ul", "table", "tr", "select", "option", "svg", "g")):
+            name = rng.choice(RAW)
+            out.append(f"<{name}{rng.choice(ATTRS)}>T{next(label)} </div> <b></{name}>")
+        elif r < 0.93:
+            out.append(f"<!-- T{next(label)} </div> -->")
+        elif r > 0.98:
+            out.append(rng.choice(JUNK))
+    out += [f"</{t}>" for t in reversed(stack) if rng.random() < 0.9]
+    return "".join(out)
+
+
+def reference_kept(prefix: str) -> set[str]:
+    """Which labels a page keeps, found without a token stack: drop comments, flatten raw text, then
+    remove innermost matched pairs again and again; what is left open cuts at the first removed one."""
+    def removed(name, attrs):
+        attrs = re.sub(r"&#(\d+);", lambda m: chr(int(m[1])), attrs).lower()
+        return name in REMOVED_TAGS or re.search(r"\b(class|id)=\"?[^\"]*comment", attrs) is not None
+
+    s = re.sub(r"<!--.*?-->", "", prefix, flags=re.S)
+    s = re.sub(r'"[^"]*"', lambda m: m[0].replace(">", " "), s)
+    s = re.sub(r"<(textarea|script|style|title)([^>]*)>(.*?)</\1>", lambda m: f"<{m[1]}{m[2]}>{re.sub('[<>/]', ' ', m[3])}</{m[1]}>", s, flags=re.S)
+    s = re.sub(r"<(br|img|input)\b[^>]*>|<\w+[^<>]*/>", "", s)
+    while (after := re.sub(r"<(\w+)([^<>]*)>([^<>]*)</\1>", lambda m: "" if removed(m[1], m[2]) else m[3], s)) != s:
+        s = after
+    first = next((m.start() for m in re.finditer(r"<(\w+)([^<>]*)>", s) if removed(m[1], m[2])), len(s))
+    return set(re.findall(r"T\d+", s[:first]))
+
+
+class RuleBProperty(Base):
+    def test_rB_on_random_tag_soup_the_kept_prefix_agrees_with_a_reference(self):
+        # Plant: in strip_html, `hidden = 1 if element.removed else hidden` in place of counting (a nested removed element ends the outer removal).
+        rng, started, regular, cut_late = random.Random(20261218), time.perf_counter(), 0, 0
+        for n in range(3000):
+            html = soup(rng)
+            got = strip(html)
+            prefix = html[:got.cut[0]] if got.cut else html
+            with self.subTest(n=n, html=html):
+                self.assertEqual(set(re.findall(r"T\d+", got.text)), reference_kept(prefix))
+            regular += got.cut is None or got.cut[0] == len(html)
+            cut_late += bool(got.cut) and got.cut[0] > len(html) // 2
+        self.assertLess(time.perf_counter() - started, 2.0)
+        self.assertGreater((regular, cut_late), (300, 300), "the generator makes enough long regular prefixes")
+
+
+class DataDirectory(Base):
+    def test_status_and_the_run_agree_about_the_frontier(self):
+        # Plant: cmd_status skips store.saved_robots().
+        code, out, _ = self.env.fetch()
+        self.assertIn("the frontier is empty", out)
+        self.assertIn("frontier: 0\n", self.env.run("status")[1])
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
+        env = Env(self)
+        env.fetch("--max-pages", "2")
+        self.assertIn("frontier: 4\n", env.run("status")[1], "B, C, D and E wait; the links robots.txt refuses do not")
+
+    def test_a_directory_or_a_link_in_place_of_a_file_is_a_clean_refusal(self):
+        # Plant: Store.check_files returns at once.
+        for name in [*crawl.DATA_FILES, "pages", "pages/x.html.gz"]:
+            for shape in ("directory", "link"):
+                with self.subTest(name=name, shape=shape):
+                    env = Env(self)
+                    (env.data / "pages").mkdir(parents=True)
+                    path = env.data / name
+                    if path.is_dir():
+                        path.rmdir()
+                    if shape == "directory" and name != "pages":
+                        path.mkdir()
+                    elif shape == "directory":
+                        path.write_text("")
+                    else:
+                        path.symlink_to(env.locks)
+                    for cmd in ("fetch", "probe", "status"):
+                        code, _, err = env.run(cmd)
+                        self.assertEqual((code, env.site.requests), (2, []), err)
+                        self.assertIn(Path(name).name, err)
+                    self.assertEqual(env.run("clear-stop", "--reason", "x")[0], 2)
+
+    def test_files_under_pages_that_the_index_does_not_list_stop_the_run(self):
+        # Plant: Store.check_pages returns at once.
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
+        (self.env.data / "pages" / "stray.html.gz").write_bytes(b"x")
+        self.site.requests.clear()
+        self.assertEqual((self.env.fetch()[0], self.site.requests), (1, []))
+        self.assertIn("pages/stray.html.gz", self.env.stop_record()["reason"])
+        env = Env(self)
+        self.assertEqual(env.fetch("--max-pages", "1")[0], 0)
+        (env.data / "index.jsonl").write_text("")
+        env.site.requests.clear()
+        self.assertEqual((env.fetch()[0], env.site.requests), (1, []), "an emptied index does not fetch the saved pages again")
+
+    def test_one_run_per_host_whatever_the_data_directory(self):
+        # Plant: main takes only the lock of the data directory.
+        path = crawl.host_lock_path(self.env.base, self.env.hooks())
+        with open(path, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, _, err = self.env.run("fetch", "--window", "any", data=self.env.locks / "other")
+        self.assertEqual((code, self.site.requests), (4, []))
+        self.assertIn("this host", err)
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0, "the lock is let go after a run")
 
 if __name__ == "__main__":
     unittest.main()
