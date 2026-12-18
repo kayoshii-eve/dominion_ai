@@ -10,36 +10,96 @@
 # unit tests failed. Two mutations with one name stop the script with status 64 before anything
 # runs. With --no-unit-tests, a caller that has run the unit tests itself
 # (ci/checks/30-engine.sh) skips the second run.
+#
+# With --shard K/N (K from 1 to N), only the mutations dealt to shard K are prepared and checked,
+# so that N CI jobs split the list (ci/checks/31-engine-mutations-K.sh). The lines with test
+# filters, which build the tests and run them, are slow; the others only run cargo check. Each
+# kind is dealt on its own, round-robin by its rank among its kind: a cargo check line of rank r
+# goes to shard r mod N + 1, and a test line of rank r to shard N - r mod N, so that every shard
+# holds the same number of each kind (give or take one) and the extra line of each kind goes to
+# the other end. The deal depends only on the order of the list, so any number of lines works.
+# With --list, nothing is prepared or run: the script prints "INDEX NAME" for each mutation it
+# would run (the whole list, or the shard), one per line; ci/checks/34-engine-mutation-shards.sh
+# uses it to require that the shards together are the whole list, each mutation exactly once.
+# A run whose shard holds no mutation (N larger than the list allows) stops with status 2.
 set -euo pipefail
 unit_tests=yes
-if [[ "${1:-}" == --no-unit-tests ]]; then
-  unit_tests=no
-fi
+list=no
+shard_k=1
+shard_n=1
+sharded=no
+while (($#)); do
+  case $1 in
+    --no-unit-tests) unit_tests=no ;;
+    --list) list=yes ;;
+    --shard)
+      shift
+      if [[ ${1:-} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && ((BASH_REMATCH[1] <= BASH_REMATCH[2])); then
+        shard_k=${BASH_REMATCH[1]}
+        shard_n=${BASH_REMATCH[2]}
+        sharded=yes
+      else
+        echo "check_mutations: --shard wants K/N with 1 <= K <= N, got: ${1:-}" >&2
+        exit 2
+      fi
+      ;;
+    *)
+      echo "usage: check_mutations.sh [--no-unit-tests] [--list] [--shard K/N]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 cd "$(dirname "$0")"
 crate=$(pwd)
 data=$(cd ../data && pwd)
 work="$crate/target/mutation-copies"
-rm -rf "$work"
-mkdir -p "$work"
-trap 'rm -rf "$work"' EXIT
+if [[ $list == no ]]; then
+  rm -rf "$work"
+  mkdir -p "$work"
+  trap 'rm -rf "$work"' EXIT
+fi
 targets="$crate/target/mutations"
 failures=0
+all_names=" "
+total=0
+rank_check=0
+rank_test=0
 names=()
 patterns=()
 filters=()
+indexes=()
 
 # expect NAME PATTERN EDIT [TEST FILTERS]: with test filters, the copy is built and those unit
 # tests run instead of cargo check, and the output must hold PATTERN (a failing test).
 expect() {
   local name=$1 pattern=$2 edit=$3 filter=${4:-}
-  local dir="$work/$name"
-  if [[ -e "$dir" ]]; then
+  local dir="$work/$name" index shard
+  if [[ $all_names == *" $name "* ]]; then
     echo "check_mutations: two mutations are named $name" >&2
     exit 64
+  fi
+  index=$total
+  total=$((total + 1))
+  all_names+="$name "
+  if [[ -n $filter ]]; then
+    shard=$((shard_n - rank_test % shard_n))
+    rank_test=$((rank_test + 1))
+  else
+    shard=$((rank_check % shard_n + 1))
+    rank_check=$((rank_check + 1))
+  fi
+  if [[ $sharded == yes && $shard -ne $shard_k ]]; then
+    return
+  fi
+  if [[ $list == yes ]]; then
+    echo "$index $name"
+    return
   fi
   names+=("$name")
   patterns+=("$pattern")
   filters+=("$filter")
+  indexes+=("$index")
   mkdir -p "$dir/engine"
   cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
   ln -s "$data" "$dir/data"
@@ -51,7 +111,7 @@ expect() {
 
 check() {
   local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
-  local dir="$work/$name" out
+  local dir="$work/$name" out start=$SECONDS
   [[ -e "$dir.result" ]] && return
   if [[ -n $filter ]]; then
     # shellcheck disable=SC2086 # the filters are separate words
@@ -66,6 +126,7 @@ check() {
   else
     { echo "FAIL $name: expected $pattern"; head -20 <<<"$out"; } >"$dir.result"
   fi
+  echo $((SECONDS - start)) >"$dir.seconds"
 }
 
 # shellcheck disable=SC2329 # called through eval in expect
@@ -385,6 +446,18 @@ expect turn_marker_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
 
+if [[ $list == yes ]]; then
+  exit 0
+fi
+if [[ $sharded == yes ]]; then
+  echo "check_mutations: shard $shard_k/$shard_n runs ${#names[@]} of $total mutations"
+fi
+# A run that checks nothing must not pass: a CI job on an empty shard would be green for no work.
+if ((${#names[@]} == 0)); then
+  echo "check_mutations: nothing to check (shard $shard_k/$shard_n of $total mutations holds none)" >&2
+  exit 2
+fi
+
 cores=$(getconf _NPROCESSORS_ONLN)
 threads=${CHECK_THREADS:-$((cores < 12 ? cores : 12))}
 ((threads > 12)) && threads=12
@@ -411,6 +484,10 @@ for name in "${names[@]}"; do
   grep -q '^ok ' "$work/$name.result" 2>/dev/null || failures=$((failures + 1))
 done
 echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason ($workers workers)"
+# The seconds each mutation took (whole seconds, as its worker saw them): a measure, not a verdict.
+for ((i = 0; i < ${#names[@]}; i++)); do
+  [[ -e "$work/${names[i]}.seconds" ]] && echo "seconds ${indexes[i]} ${names[i]}: $(cat "$work/${names[i]}.seconds")"
+done
 
 # Two effects written in one hook in an order the engine would run differently cannot be
 # written: steps run in the order the hook wrote them, by construction. The unit test

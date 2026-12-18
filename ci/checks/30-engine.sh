@@ -2,7 +2,7 @@
 # ci-part: engine
 # The engine crate: formatting, a warning-free check of every target, the tests (which print
 # the state and frame sizes), and the card numbers against main's copy. The mutations are
-# 31-engine-mutations.sh, the release examples 32-engine-games.sh.
+# 31-engine-mutations-K.sh, the release examples 32-engine-games.sh.
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")/../../engine"

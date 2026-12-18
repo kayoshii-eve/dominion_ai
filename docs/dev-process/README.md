@@ -42,18 +42,24 @@ worktree は同じ `hooks/` を共有するので、1回で足りる。このリ
 
 ## CI
 
-CI の入口は `ci/run.sh` だけである。pull request と main への push のたびに、GitHub Actions の `ci` が4つのジョブを並べて走らせる。ジョブは検査の「組」に1つずつあり、`ci/run.sh --part <組> --parts 4` を実行する。検査は、`# ci-part: <組>` の行で自分の組を名乗る。名乗らない検査は `rest` に入る。
+CI の入口は `ci/run.sh` だけである。pull request と main への push のたびに、GitHub Actions の `ci` が8つのジョブを並べて走らせる。ジョブは検査の「組」に1つずつあり、`ci/run.sh --part <組> --parts 8` を実行する。検査は、`# ci-part: <組>` の行で自分の組を名乗る。名乗らない検査は `rest` に入る。
 
 | ジョブ | 検査 |
 | --- | --- |
 | `ci (engine)` | `30-engine.sh`: エンジンの書式、警告のない check、テスト、カード番号を main と比べる。`33-engine-format.sh`: `engine/` と `python/` の、git が追跡する Rust ファイルと、追跡していないが無視されていない Rust ファイルの書式（`cargo fmt` が届かないカードのファイルも含む。ビルドの出力は `.gitignore` が無視するので読まない） |
-| `ci (engine-runs)` | `31-engine-mutations.sh`: コンパイラが拒むべき書き間違い。`32-engine-games.sh`: release ビルドの self-check、観測の検査、呼び出し側の例 |
+| `ci (engine-runs)` | `32-engine-games.sh`: release ビルドの self-check、観測の検査、呼び出し側の例 |
+| `ci (mutations-1)` から `ci (mutations-4)` | `31-engine-mutations-K.sh`（K は 1 から 4）: コンパイラかテストが拒むべき書き間違いを4つに分けた K 番目（`check_mutations.sh --shard K/4`） |
 | `ci (python)` | `40-python.sh`: Python パッケージ |
-| `ci (rest)` | `00-repo-hygiene.sh`、`10-cards.sh`、`20-prototype-rust.sh`、`21-prototype-python.sh` |
+| `ci (rest)` | `00-repo-hygiene.sh`、`10-cards.sh`、`20-prototype-rust.sh`、`21-prototype-python.sh`、`34-engine-mutation-shards.sh`（書き間違いの分け方の検査。下を見る） |
 
 - どの検査もちょうど1つの組に入る。検査が名乗る組の数がワークフローのジョブの数と違うと、どのジョブも落ちる。どの検査も入らない組のジョブも落ちる。だから、どのジョブも走らせない検査は生まれない。
 - エンジンのテストは `[profile.test]` の `opt-level = 1` でビルドする。debug assertions と overflow checks は `dev` と同じく有効である。
 - 書き間違いの検査（`engine/check_mutations.sh`）は、ワーカーを並べて走らせ、ワーカーの数と各ワーカーの cargo のジョブ数の積を `CHECK_THREADS`（未設定なら使える並列数、上限 12）以下に保つ。ワーカーは `CHECK_THREADS` と 6 の小さい方で、`MUTATION_JOBS` で変えられる（`CHECK_THREADS` を超えない）。選んだ2つの数を最初に印字する。
+- 書き間違いは約 90 件あり、1つずつ全体の写しをビルドするので、1つのジョブにまとめると 12 分から 14 分かかった（CI の1回の実行の待ちを決めていた）。`check_mutations.sh --shard K/N`（K は 1 から N）は、リストの順に数えて K 番目の分け前の書き間違いだけを用意して調べる。テストの絞り込みを持つ行（テストをビルドして走らせるので遅い）と `cargo check` だけの行は、種類ごとに、種類の中の順位で配る。`cargo check` の行は順位 r を `r mod N + 1` 番目に、テストの行は順位 r を `N - r mod N` 番目に置く。どの分け前にも両方の種類が同じ数（1つ違いまで）入り、余りの1行は種類ごとに反対の端に行く。配り方はリストの順だけで決まるので、行の数が変わっても動く。`--shard` なしの動きは変わらない（全部を調べる）。各書き間違いの秒数は、最後に `seconds INDEX NAME: 秒` の行で出る。
+- 書き間違いを落とさない仕組み: `check_mutations.sh --list [--shard K/N]` は、調べずに `INDEX NAME` を印字する。`34-engine-mutation-shards.sh` は、`31-engine-mutations-K.sh` が K = 1 から N までちょうど揃い、どれも自分の組 `mutations-K` と `--shard K/N`（N は共通）を名乗ることと、N 個の分け前を合わせてリストの順に直すと全体のリストにちょうど1回ずつ入ることを確かめる。分け前の数を変える時は、`31-engine-mutations-K.sh` の組と N、ワークフローの `matrix.part`、この節の数を一緒に変える（変え忘れると、この検査か `ci/run.sh` の組の数の検査が落ちる）。書き間違いの行を足すだけなら、どれも変えなくてよい。
+- 手元で1つの分け前を走らせるには、`cd engine && CHECK_THREADS=4 ./check_mutations.sh --no-unit-tests --shard 2/4`（`bash ci/run.sh --part mutations-2` でも同じ）。分け前の一覧は `./check_mutations.sh --list --shard 2/4`。
+- 4つの分け前のジョブは、`Swatinem/rust-cache` の `shared-key: mutations` で1つのキャッシュを分け合う（ほかの組は `key` に組の名前を使い続ける）。
+- ブランチ保護が必須のチェックをジョブ名で挙げていると、`ci (engine-runs)` が `ci (mutations-K)` に分かれた分、挙げ直しが要る。確かめるコマンドは `gh api repos/kayoshii-eve/dominion_ai/branches/main/protection --jq '.required_status_checks.contexts'`。2026-12-19 に実行すると 404（`Branch not protected`）で、必須のチェックは設定されていなかった。
 - `obscheck` と `selfcheck` の例は、対局や組をスレッドに分けて走らせる。数は環境変数 `CHECK_THREADS`（正の整数）で決まり、未設定なら使える並列数（上限 12）になる。印字される行（`seconds` の行を除く）と終了コードは、スレッドの数に依らない。1 を指定しても、1つのワーカーが同じ経路で走る。
 - 目安: 1回の実行（最初のジョブの始まりから最後のジョブの終わりまで）を5分以内に保つ。合否の条件ではなく、待ち時間の目安である。ランナーの速さは実行ごとに大きく変わる（同じテストが2倍近く遅い実行があった）。
 - CI は現在の stable コンパイラでビルドする（固定していない）。警告を拒む check（`RUSTFLAGS="-D warnings" cargo check --locked --all-targets`）は、新しいコンパイラが使われていないコードをもっと見つけると、コードを変えなくても落ち始めることがある。README が示す最小の版 1.85 では、普通の `cargo check` は通るが、警告を拒む check は通らない（PR 24 のレビューが測った: `is_set`（`card.rs`）と `FRAME_MAX`（`frame.rs`）の2つが使われていないと判定される。1.85 は `const` の検査の中だけで使われた項目を使われていないと数える）。この単位ではコンパイラを固定しない。
