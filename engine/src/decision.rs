@@ -274,9 +274,6 @@ pub(crate) enum Place {
     Zone(Loc),
     /// Supply piles whose top card can be taken (buy, gain, Band of Misfits, Overlord).
     SupplyTops,
-    /// Events and other landscapes that can be bought.
-    #[expect(dead_code, reason = "offered when an Event can be bought: a later probe unit (Inheritance)")]
-    Buyable,
 }
 
 impl Among {
@@ -306,8 +303,6 @@ impl Answer for Slot {
         match among.place {
             Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
             Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, f),
-            // Landscapes are not kinds: they take no `Slot`, so a `Slot` answer lists none.
-            Place::Buyable => {}
         }
     }
 

@@ -32,7 +32,7 @@ impl Decide<TheEarthsGift> for DiscardTreasure {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c, Whose::Player(self.owner)).has(Types::TREASURE))
+        a.is_none_or(|c| s.types_of(c).has(Types::TREASURE))
     }
 
     fn resume(self, h: Hook<'_, TheEarthsGift>, a: Option<Slot>) {

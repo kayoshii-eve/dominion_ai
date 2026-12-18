@@ -70,16 +70,6 @@ impl Default for Rules {
     }
 }
 
-/// Whose card a kind is, for rules that differ by owner (Inheritance changes only the
-/// owner's Estates, not the Supply's, Dominion-Adventures-Rules p.17).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Whose {
-    /// In a player's possession: hand, deck, discard pile, in play, on a mat, set aside.
-    Player(Player),
-    /// Supply, trash, or a non-supply pile.
-    Nobody,
-}
-
 /// Reads for card code. Each answers from the true state; what a player may know is the
 /// business of `observe`, and a card asks only on behalf of the player whose effect it runs.
 impl State {
@@ -87,28 +77,10 @@ impl State {
         self.kinds.ids[s.index()]
     }
 
-    /// The printed kind's behavior. For a card in a player's possession use `behavior_of`.
+    /// The printed kind's behavior. An Estate under Inheritance keeps its own: its play plays
+    /// the set-aside card (`Estate`), and it gains none of that card's abilities.
     pub(crate) fn behavior(&self, s: Slot) -> Impl {
         self.kinds.impls[s.index()]
-    }
-
-    /// Behavior right now of a card of kind `s` that belongs to `whose`: the printed kind's,
-    /// except that the token owner's Estates follow the inherited card (Dominion-Adventures-Rules
-    /// p.17). The one place that answers for playing a card, for listing it in a trigger window,
-    /// and for the Duration test, as `types_of` is for types.
-    pub(crate) fn behavior_of(&self, s: Slot, whose: Whose) -> Impl {
-        match self.inherited_by(s, whose) {
-            Some(k) => self.behavior(k),
-            None => self.behavior(s),
-        }
-    }
-
-    /// The card an owner's Estate follows under Inheritance, when `s` is that owner's Estate.
-    pub(in crate::kernel) fn inherited_by(&self, s: Slot, whose: Whose) -> Option<Slot> {
-        match whose {
-            Whose::Player(p) if self.id(s) == id::ESTATE => self.tokens[p.index()].inherited,
-            _ => None,
-        }
     }
 
     /// The slot of a kind in this game, if it is in the game.
@@ -117,15 +89,24 @@ impl State {
         Slot::new(i)
     }
 
-    /// Types right now of a card of kind `s` that belongs to `whose`. The one place that
-    /// answers: printed types, then the owner's Inheritance (an Estate keeps its own types and
-    /// gains the inherited card's, Dominion-Adventures-Rules p.17).
-    pub(crate) fn types_of(&self, s: Slot, whose: Whose) -> Types {
+    /// Types right now of a card of kind `s`, wherever it is and whoever owns it: the printed
+    /// types, and during the turn of a player who bought Inheritance an Estate is also an Action
+    /// and a Command card (a possessed turn is the possessed player's). The one place that
+    /// answers for a card. A question about a Supply pile rather than its cards, or one asked at
+    /// the end of the game, which is nobody's turn, reads the printed types (`info`): the Estate
+    /// pile is never an Action pile (`docs/rules/cards/adventures.md`, Inheritance).
+    pub(crate) fn types_of(&self, s: Slot) -> Types {
         let printed = info(self.id(s)).types;
-        match self.inherited_by(s, whose) {
-            Some(k) => printed.with(info(self.id(k)).types),
-            None => printed,
+        if self.id(s) == id::ESTATE && self.estates_are_actions() {
+            printed.with(Types::ACTION.with(Types::COMMAND))
+        } else {
+            printed
         }
+    }
+
+    /// Whether the turn in progress is that of a player who bought Inheritance.
+    fn estates_are_actions(&self) -> bool {
+        self.result.is_none() && self.tokens[self.turn.player.index()].inherited != Heir::NotBought
     }
 
     /// Cost right now: printed cost, then a Trait on its pile (Cheap, never below 0). No card
@@ -142,11 +123,6 @@ impl State {
             .map(|t| t.cheaper)
             .fold(0u8, u8::saturating_add);
         Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
-    }
-
-    #[expect(dead_code, reason = "no caller; a candidate for deletion if no card needs to ask whose a location is")]
-    pub(crate) fn whose(&self, at: Loc) -> Whose {
-        at.owner().map_or(Whose::Nobody, Whose::Player)
     }
 
     /// Whether some kind present in `at` passes `f` (Bureaucrat: a Victory card in hand).
@@ -201,6 +177,21 @@ impl State {
 
     pub(crate) fn landscape_id(&self, i: u8) -> CardId {
         self.landscapes.ids.as_slice()[i as usize]
+    }
+
+    /// Way of the Mouse's card, set aside at setup.
+    pub(crate) fn mouse_card(&self) -> Option<Slot> {
+        self.landscapes.mouse
+    }
+
+    /// `p`'s Inheritance: bought or not, and the card under `p`'s Estate token.
+    pub(crate) fn inherited(&self, p: Player) -> Heir {
+        self.tokens[p.index()].inherited
+    }
+
+    /// Whether `k` is the kind of a Supply pile, not one beside it.
+    pub(crate) fn in_supply(&self, k: Slot) -> bool {
+        self.zones.in_supply(k)
     }
 
     /// Whether one of the game's landscapes is a Way: then each Action play asks the Way choice.
@@ -532,13 +523,22 @@ pub(crate) struct Tokens {
     /// Boons kept until Clean-up (`Behavior::KEEP_UNTIL_CLEANUP`), a bit per Boon. Clean-up
     /// returns them to the Boon discard pile.
     pub(crate) kept_boons: u16,
-    /// Inheritance: the kind set aside under this player's Estate token.
-    pub(crate) inherited: Option<Slot>,
+    /// Inheritance: whether this player bought it, and what lies under their Estate token.
+    pub(crate) inherited: Heir,
     /// Once-per-game Events used, a bit per landscape index.
     pub(crate) events_used: u8,
     /// Turns taken that count for the tie-breaker: extra turns do not
     /// (Dominion2nd p.6, Dominion-Alchemy-Rules p.6).
     pub(crate) normal_turns: u16,
+}
+
+/// A player's Inheritance. Bought with no card when none qualified: the player's turns still
+/// make Estates Action and Command cards, and playing one plays nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Heir {
+    #[default]
+    NotBought,
+    Bought(Option<Slot>),
 }
 
 /// A vector with inline, fixed capacity. `Copy` when `T` is. Items past `len` are kept at

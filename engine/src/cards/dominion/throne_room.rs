@@ -32,7 +32,7 @@ impl Decide<ThroneRoom> for Choose {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|card| s.types_of(card, Whose::Player(self.me.owner())).has(Types::ACTION))
+        a.is_none_or(|card| s.types_of(card).has(Types::ACTION))
     }
 
     /// Two plays in a row, the second after the first has resolved completely. The Throne Room

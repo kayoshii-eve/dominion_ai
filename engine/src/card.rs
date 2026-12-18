@@ -263,7 +263,7 @@ pub(crate) struct Me {
     /// What "this" means in the instructions being followed.
     pub(in crate::kernel) this: This,
     /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
-    /// follows, or the card an owner's Estate inherited (`State::behavior_of`).
+    /// follows, or the set-aside card an Estate or the Way plays.
     pub(in crate::kernel) card: Slot,
 }
 
@@ -651,8 +651,9 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::ReturnState { player: p, state })
     }
 
-    /// Inheritance: sets the Supply card aside for the game under `p`'s Estate token.
-    pub(crate) fn inherit(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+    /// Inheritance: `p` bought it; `card`, when one qualified, leaves the Supply to be set aside
+    /// for the game under `p`'s Estate token.
+    pub(crate) fn inherit(&mut self, p: Player, card: Option<Slot>) -> Did<'_, 'a, C> {
         self.step(Step::Inherit { player: p, card })
     }
 
@@ -749,10 +750,10 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
         self.step(Step::PlaySupply { card, me })
     }
 
-    /// Way of the Mouse: in place of `me`'s instructions, plays the card put aside at setup;
-    /// that card does not move.
-    pub(crate) fn play_aside(&mut self, me: Me) -> Did<'_, 'a, C> {
-        self.step(Step::PlayAside { me })
+    /// Plays `card`, set aside for the game, as `me`'s instructions: Way of the Mouse's card in
+    /// place of the played card's, or an Estate's inherited card. `card` does not move.
+    pub(crate) fn play_aside(&mut self, me: Me, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::PlayAside { me, card })
     }
 }
 
@@ -1048,7 +1049,6 @@ macro_rules! registry {
                 }
             }
 
-            #[expect(dead_code, reason = "called when a card runs on being bought: a later card unit")]
             pub(crate) fn buy(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::BUY {
@@ -1198,7 +1198,7 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
-    pub(crate) use crate::state::{State, Whose};
+    pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};
     pub(crate) use crate::zones::Loc;
 }

@@ -57,7 +57,7 @@ impl Decide<Locusts> for GainCheaper {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        let shares = s.types_of(card, Whose::Nobody).has(s.types_of(self.was, Whose::Nobody));
+        let shares = s.types_of(card).has(s.types_of(self.was));
         shares && s.cost_of(card).lt(s.cost_of(self.was))
     }
 

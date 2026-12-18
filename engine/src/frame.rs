@@ -404,8 +404,8 @@ impl Holds for EngineFrame {
             | EngineFrame::Playing { me, follow: _, lasts: _ }
             | EngineFrame::Resolved { me, plays_left: _, repeats_last: _ }
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
-            // A bought card is public (Dominion2nd p.5).
-            EngineFrame::Pay(_) => {}
+            // A bought card or Event is public (Dominion2nd p.5).
+            EngineFrame::Pay(_) | EngineFrame::Event { player: _, index: _ } => {}
             // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
             // shows itself as it resolves. A window about a moved card follows a gain, a trash or
             // a discard of one card, which every player sees, or a discard of several cards at
@@ -463,7 +463,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me } | Step::ToTavern(me) => public(me, v),
+        Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Gain { player: _, card: _, to: _ }

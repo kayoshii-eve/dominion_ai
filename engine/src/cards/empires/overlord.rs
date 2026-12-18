@@ -41,7 +41,7 @@ impl Decide<Overlord> for Choose {
 
     /// Types and cost as Supply cards have them (G6), as for Band of Misfits.
     fn allows(&self, s: &State, card: Slot) -> bool {
-        eligible(s.types_of(card, Whose::Nobody), s.cost_of(card))
+        eligible(s.types_of(card), s.cost_of(card))
     }
 
     fn resume(self, h: Hook<'_, Overlord>, card: Slot) {

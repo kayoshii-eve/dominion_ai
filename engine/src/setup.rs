@@ -123,11 +123,13 @@ impl Runs {
 /// is refused
 /// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
 /// reached. Those units add their cards here.
-const RUNS: [Runs; 42] = [
+const RUNS: [Runs; 43] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
-    row(id::ESTATE, 0, 0, 0),
+    // In a game with Inheritance, during the turns of a player who bought it: the play of the
+    // card under the player's Estate token (1), a level of its own (`Kingdom::heir_levels`).
+    row(id::ESTATE, 1, 0, 0),
     row(id::DUCHY, 0, 0, 0),
     row(id::PROVINCE, 0, 0, 0),
     row(id::CURSE, 0, 0, 0),
@@ -194,6 +196,9 @@ const RUNS: [Runs; 42] = [
     // A landscape: its `WAY` hook writes the play of the set-aside card (1). It has no kind;
     // the set-aside card's own row counts for its play.
     row(id::WAY_OF_THE_MOUSE, 1, 0, 0),
+    // An Event: no `PLAY` hook. Bought, it writes `Event` over the Buy decision, which writes
+    // the `Inherit` step and the ask: 3 frames, below Clean-up's 4.
+    row(id::INHERITANCE, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -225,6 +230,9 @@ const POTIONS: (CardId, u8) = (id::POTION, 16);
 /// come out of the Estate pile, which keeps its 8.
 const STARTING_COPPER: u8 = 7;
 const STARTING_ESTATE: u8 = 3;
+/// Estates in a two-player game: the pile's and each player's starting ones. With Inheritance
+/// every one of them is an Action card during the turns of a player who bought it.
+const ESTATES: usize = 8 + STARTING_ESTATE as usize * Player::COUNT;
 /// Each player draws a first hand of 5 (Dominion2nd p.4).
 const FIRST_HAND: u8 = 5;
 
@@ -313,6 +321,19 @@ impl Kingdom {
         Ok(k)
     }
 
+    /// Adds a landscape (`name`, the `id` field of `data/cards`) to the kingdom.
+    pub fn with_landscape(self, name: &str) -> Result<Kingdom, SetupError> {
+        let c = CardId::by_name(name).ok_or_else(|| SetupError::UnknownName(name.to_string()))?;
+        if info(c).class != Class::Landscape {
+            return Err(SetupError::NotALandscape(c));
+        }
+        let mut k = self;
+        let need = k.landscapes.len() + 1;
+        push_once(&mut k.landscapes, c, "landscapes", need)?;
+        k.check()?;
+        Ok(k)
+    }
+
     /// Names Way of the Mouse's card: one Kingdom Action card out of this kingdom (`name`, the
     /// `id` field of `data/cards`). A method and not a third list of `from_names`, so that every
     /// caller without the Way keeps its call, and the card is checked with the whole kingdom
@@ -342,6 +363,58 @@ impl Kingdom {
             Some("a Command card")
         } else {
             None
+        }
+    }
+
+    /// The capacities whose bounds setup computes from the kingdom (F4): the frame stack,
+    /// pending effects, pinned in-play records.
+    pub(crate) fn capacity(&self) -> Result<(), SetupError> {
+        for (what, need, max) in [
+            ("stack of frames", self.stack_bound(), STACK_CAP),
+            ("pending effects", self.pending_bound(), PENDING_CAP),
+            ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
+        ] {
+            if need > max {
+                return Err(SetupError::Capacity { what, need, max });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the kingdom has Inheritance.
+    pub(crate) fn has_inheritance(&self) -> bool {
+        self.landscapes.as_slice().contains(&id::INHERITANCE)
+    }
+
+    /// Whether a card Inheritance could set aside in this kingdom plays cards: a kingdom pile's
+    /// non-Command, non-Duration Action (`docs/rules/cards/adventures.md`, Inheritance), of at
+    /// most 4 coins, or of any cost when a Trait could make it cheaper.
+    fn heir_plays(&self, plays: &impl Fn(CardId) -> bool) -> bool {
+        let cheaper = !self.traits.as_slice().is_empty();
+        let heir = |c: CardId| {
+            let i = info(c);
+            let t = i.types;
+            t.has(Types::ACTION)
+                && !t.has(Types::COMMAND)
+                && !t.has(Types::DURATION)
+                && i.cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (cost.coins <= 4 || cheaper))
+        };
+        self.piles.as_slice().iter().any(|&c| heir(c) && plays(c))
+    }
+
+    /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
+    /// its player's token, which has no record: the Estate is one level, the set-aside card's
+    /// play another, and with the Way the Estate's play can play the Way's card in its place.
+    /// When neither that card nor the Way's plays a card, an Estate can only be a chain's
+    /// innermost play: two levels. When one does, every Estate of the game can be reached
+    /// through another: three levels each.
+    fn heir_levels(&self, plays: &impl Fn(CardId) -> bool) -> usize {
+        if !self.has_inheritance() {
+            0
+        } else if self.heir_plays(plays) || self.mouse.is_some_and(plays) {
+            3 * ESTATES
+        } else {
+            2
         }
     }
 
@@ -414,15 +487,7 @@ impl Kingdom {
             return Err(SetupError::TooManyKinds { need: ids.len(), max: MAX_KINDS });
         }
         let kinds = KindTable::new(&ids).ok_or(SetupError::NotImplemented(ids[0]))?;
-        for (what, need, max) in [
-            ("stack of frames", self.stack_bound(), STACK_CAP),
-            ("pending effects", self.pending_bound(), PENDING_CAP),
-            ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
-        ] {
-            if need > max {
-                return Err(SetupError::Capacity { what, need, max });
-            }
-        }
+        self.capacity()?;
         let mut supply = Counts::default();
         let mut deck = Counts::default();
         let mouse = self.mouse.and_then(|c| kinds.slots().find(|&k| kinds.id_of(k) == c));
@@ -506,17 +571,19 @@ impl Kingdom {
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let starts = rows().map(|r| r.starts).max().unwrap_or(0);
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0);
-        let piles = self.pile_kinds();
+        // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
+        // counts in `heir_levels`.
+        let piles = self.piles.as_slice();
         let levels = match self.mouse {
-            None => card_players(&piles, table, &plays),
+            None => card_players(piles, table, &plays),
             Some(m) if plays(m) => {
                 let action = |c: CardId| info(c).types.has(Types::ACTION);
                 let copies: usize = piles.iter().filter(|&&c| action(c)).map(|&c| kingdom_pile_size(c) as usize).sum();
-                card_players(&piles, table, action) + copies
+                card_players(piles, table, action) + copies
             }
-            Some(_) => card_players(&piles, table, &plays) + 1,
+            Some(_) => card_players(piles, table, &plays) + 1,
         };
-        deepest + levels
+        deepest + levels + self.heir_levels(&plays)
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -563,15 +630,21 @@ impl Kingdom {
     /// record of the card played by the Way, busy already. When the set-aside card plays a card
     /// (Vassal), the card it plays is busy below it and can use the Way in turn, so every
     /// Action copy can be busy in one chain: each pins at least itself.
+    ///
+    /// With Inheritance an Estate is busy while the card under its player's token plays. When
+    /// that card or the Way's plays a card, every Estate of the game can be busy in one chain;
+    /// otherwise an Estate is a chain's innermost record, the 1.
     fn pinned_bound_in(&self, table: &[Runs]) -> usize {
-        let chain = self.mouse.is_some_and(|m| Impl::of(m).is_some_and(Impl::plays_cards));
+        let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
+        let chain = self.mouse.is_some_and(plays);
+        let estates = if self.has_inheritance() && (chain || self.heir_plays(&plays)) { ESTATES } else { 0 };
         let pins = |c: CardId, r: &Runs| r.pins.max((chain && info(c).types.has(Types::ACTION)) as usize);
         let pins: usize = self
             .pile_kinds()
             .iter()
             .filter_map(|&c| find(table, c).map(|r| pins(c, r) * kingdom_pile_size(c) as usize))
             .sum();
-        1 + pins
+        1 + pins + estates
     }
 }
 
@@ -660,7 +733,6 @@ mod tests {
     use crate::decision::Asker;
     use crate::frame::Steps;
     use crate::ids::Slot;
-    use crate::state::Whose;
     use crate::turn::Phase;
     use crate::zones::Loc;
 
@@ -762,20 +834,20 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::WAY_POOL.to_vec();
+        let mut pool = crate::selfcheck::EVENT_POOL.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            34,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord \
-             and Way of the Mouse"
+            35,
+            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, \
+             Way of the Mouse and Inheritance"
         );
         for name in ["Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
-        for name in ["Inheritance", "Reckless", "Tomb"] {
+        for name in ["Reckless", "Tomb"] {
             let c = CardId::by_name(name).expect("a landscape");
             assert_eq!(Kingdom::from_names(&["Village"], &[name]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -822,9 +894,14 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
+            if r.card == id::INHERITANCE {
+                // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames).
+                continue;
+            }
             let pile = match info(r.card).class {
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
+                _ if r.card == id::ESTATE => vec!["Village"],
                 _ => vec![],
             };
             let mut s = start(&pile, 5);
@@ -833,8 +910,12 @@ mod tests {
             s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
             let host = s.zones.enter_play(&s.kinds, P0, k, Loc::Hand(P0), s.pending.hosts(), &mut rng).expect("room");
             let mut steps = Steps::new();
+            if r.card == id::ESTATE {
+                // Its play plays a card only under Inheritance: here a Village under P0's token.
+                s.tokens[0].inherited = crate::state::Heir::Bought(Some(slot(&s, id::VILLAGE)));
+            }
             let me = Me::new(P0, host, This::InPlay(host), k);
-            s.behavior_of(k, Whose::Player(P0)).play(&s, &mut steps, me);
+            s.behavior(k).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
         }
@@ -890,6 +971,7 @@ mod tests {
             "Copper plan",
             "Silver plan",
             "Gold plan",
+            "Estate plan",
             "Potion plan",
             "Artisan plan",
             "Artisan cont",

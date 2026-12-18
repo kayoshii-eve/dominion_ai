@@ -46,7 +46,7 @@ pub(crate) struct Drew {
 impl After<Library> for Drew {
     fn resume(self, h: Hook<'_, Library>, did: Outcome) {
         let owner = self.owner;
-        let action = did.card.filter(|&c| h.state().types_of(c, Whose::Player(owner)).has(Types::ACTION));
+        let action = did.card.filter(|&c| h.state().types_of(c).has(Types::ACTION));
         let mut p = h.plan();
         match (did.card, action) {
             (None, _) => {

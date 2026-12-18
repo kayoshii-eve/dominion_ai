@@ -26,7 +26,7 @@ pub(crate) struct Hit;
 impl Victim<Bureaucrat> for Hit {
     fn hit(self, h: Hook<'_, Bureaucrat>, _attacker: Me, victim: Player) {
         let s = h.state();
-        let holds_victory = s.any(Loc::Hand(victim), &|c| s.types_of(c, Whose::Player(victim)).has(Types::VICTORY));
+        let holds_victory = s.any(Loc::Hand(victim), &|c| s.types_of(c).has(Types::VICTORY));
         let mut p = h.plan();
         if holds_victory {
             p.ask(PutBack { victim });
@@ -53,7 +53,7 @@ impl Decide<Bureaucrat> for PutBack {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        s.types_of(card, Whose::Player(self.victim)).has(Types::VICTORY)
+        s.types_of(card).has(Types::VICTORY)
     }
 
     /// Shown on the way, so the deck position it lands on is seen by both players.

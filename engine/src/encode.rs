@@ -307,6 +307,13 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             max: 0,
         });
     }
+    if obs.has_inheritance() {
+        return Err(SetupError::Capacity {
+            what: "Events in the game that a row of encoding version 1 can encode (no column for a purchase, an Estate token or the card under it)",
+            need: 1,
+            max: 0,
+        });
+    }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
 
@@ -695,6 +702,17 @@ mod tests {
         let s = k.and_then(|k| k.start(Rules::default(), &mut Rng::new(1))).expect("a game with the Way");
         let Err(SetupError::Capacity { what, need, max }) = check_setup(&s.observe(P0)) else { panic!("accepted") };
         assert!(what.contains("encoding version 1") && what.contains("Way"), "{what}");
+        assert_eq!((need, max), (1, 0));
+        assert!(s.decision().is_some(), "the engine runs it");
+    }
+
+    /// The same for Inheritance: a row has no column for the purchase or the Estate token's card.
+    #[test]
+    fn a_game_with_inheritance_is_refused_at_setup() {
+        let k = Kingdom::from_names(&["Smithy"], &["Inheritance"]);
+        let s = k.and_then(|k| k.start(Rules::default(), &mut Rng::new(1))).expect("a game with the Event");
+        let Err(SetupError::Capacity { what, need, max }) = check_setup(&s.observe(P0)) else { panic!("accepted") };
+        assert!(what.contains("encoding version 1") && what.contains("Event"), "{what}");
         assert_eq!((need, max), (1, 0));
         assert!(s.decision().is_some(), "the engine runs it");
     }

@@ -40,7 +40,7 @@ impl Decide<BandOfMisfits> for Choose {
     /// Types and cost as Supply cards have them: an Inheritance on the owner's Estates does not
     /// make the Estate pile eligible (G6).
     fn allows(&self, s: &State, card: Slot) -> bool {
-        eligible(s.types_of(card, Whose::Nobody), s.cost_of(card), s.cost_of(self.me.card()))
+        eligible(s.types_of(card), s.cost_of(card), s.cost_of(self.me.card()))
     }
 
     fn resume(self, h: Hook<'_, BandOfMisfits>, card: Slot) {

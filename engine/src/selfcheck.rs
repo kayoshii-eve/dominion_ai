@@ -18,7 +18,7 @@ use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::par;
 use crate::setup::Kingdom;
-use crate::state::{Rules, State};
+use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
@@ -111,9 +111,25 @@ const fn with_way() -> [&'static str; 34] {
     out
 }
 
+/// `WAY_POOL` and the Event Inheritance: pool 35. About half the kingdoms drawn from it have the
+/// Event, drawn after the Way and apart from it (`with_ways`).
+pub const EVENT_POOL: [&str; 35] = with_event();
+
+const fn with_event() -> [&'static str; 35] {
+    let mut out = [""; 35];
+    let mut i = 0;
+    while i < WAY_POOL.len() {
+        out[i] = WAY_POOL[i];
+        i += 1;
+    }
+    out[WAY_POOL.len()] = "Inheritance";
+    out
+}
+
 /// The pool of `n` kingdom cards, by its size: the base set alone (26), the first `n` of
-/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, or
-/// all of them and Way of the Mouse (34, `WAY_POOL`). Each draws, seed for seed, the kingdoms
+/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession,
+/// all of them and Way of the Mouse (34, `WAY_POOL`), or those and Inheritance (35,
+/// `EVENT_POOL`). Each draws, seed for seed, the kingdoms
 /// the self-check drew when its last card was the newest one the engine ran, so the games of
 /// a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -121,6 +137,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         26 => Some(&BASE_SET),
         29..=33 => KINGDOM_CARDS.get(..n),
         34 => Some(&WAY_POOL),
+        35 => Some(&EVENT_POOL),
         _ => None,
     }
 }
@@ -195,6 +212,29 @@ pub struct Report {
     pub misfits: Misfits,
     pub overlords: Overlords,
     pub ways: Ways,
+    pub events: Events,
+}
+
+/// Inheritance, counted from the decisions: games whose kingdom had it, purchases (a Buy
+/// decision answered with it), those of them with no card to set aside, and Estates played. At
+/// the end of each game the purchases each player made are compared with the players' tokens,
+/// which the engine keeps. Printed only when a game had the Event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Events {
+    pub games: u64,
+    pub bought: u64,
+    pub no_card: u64,
+    pub estate_plays: u64,
+}
+
+impl Events {
+    fn absorb(&mut self, later: &Events) {
+        let Events { games, bought, no_card, estate_plays } = *later;
+        self.games += games;
+        self.bought += bought;
+        self.no_card += no_card;
+        self.estate_plays += estate_plays;
+    }
 }
 
 /// Way of the Mouse's choices, counted from the decisions (the Way choice is never answered by
@@ -401,6 +441,9 @@ pub(crate) struct Resolving {
     lost: bool,
     /// The card set aside for Way of the Mouse, read at each agent's choice.
     mouse: Option<CardId>,
+    /// The card under the Estate token of the player whose turn it is (Inheritance), read at
+    /// each agent's choice.
+    heir: Option<CardId>,
 }
 
 impl Resolving {
@@ -419,6 +462,10 @@ impl Resolving {
         if let Some(s) = before {
             self.mat = s.slot_of(id::ROYAL_CARRIAGE).map_or(0, |k| s.count(Loc::Tavern(s.turn.player), k));
             self.mouse = s.landscapes.mouse.map(|k| s.id(k));
+            self.heir = match s.inherited(s.turn.player) {
+                Heir::Bought(Some(k)) => Some(s.id(k)),
+                _ => None,
+            };
         }
         for p in &mut self.open {
             if self.mat == 0 || !p.shows {
@@ -450,7 +497,7 @@ impl Resolving {
             (b, 1) if b == id::VASSAL => 1,
             _ => return None,
         };
-        if !self.lost && Some(by) != self.mouse {
+        if !self.lost && Some(by) != self.mouse && !self.heir_asks(by) {
             let asker = if by == id::VASSAL {
                 self.offering()
             } else {
@@ -469,6 +516,13 @@ impl Resolving {
             _ => {}
         }
         None
+    }
+
+    /// Whether an ask by `by` is the play of the card under the Estate token: one of that kind,
+    /// while the topmost play that cannot be over is an Estate's. An Estate's play asks nothing
+    /// of its own, and the card it plays has no record, as the Way's card has none.
+    fn heir_asks(&self, by: CardId) -> bool {
+        Some(by) == self.heir && self.open.iter().rev().find(|p| p.lo > 0).is_some_and(|p| p.open.card == id::ESTATE)
     }
 
     /// The Way choice of the next play of the topmost record with plays not yet started;
@@ -910,6 +964,7 @@ impl Report {
             misfits,
             overlords,
             ways,
+            events,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -943,6 +998,7 @@ impl Report {
         self.misfits.absorb_report(&misfits);
         self.overlords.absorb_report(&overlords);
         self.ways.absorb(&ways);
+        self.events.absorb(&events);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1029,6 +1085,14 @@ impl fmt::Display for Report {
                 w.games, w.offered, w.chosen, w.durations, w.in_place, w.possessed
             )?;
         }
+        let e = &self.events;
+        if e.games > 0 {
+            writeln!(
+                f,
+                "event games={} bought={} no_card={} estate_plays={}",
+                e.games, e.bought, e.no_card, e.estate_plays
+            )?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -1113,19 +1177,37 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 }
 
 /// The kingdom of `piles`, and when `ways` holds Way of the Mouse, the Way with one chance in
-/// two and its card drawn from `cards`.
+/// two and its card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one
+/// chance in two. A pool without Inheritance draws what it drew before the Event ran. A kingdom
+/// whose bounds the Event would take past a capacity (`Kingdom::capacity`) is drawn without it:
+/// setup would refuse it.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
-    if ways.is_empty() || rng.below(2) == 0 {
-        return k;
+    let mut k = match ways.contains(&"Way of the Mouse") && rng.below(2) == 1 {
+        false => k,
+        true => {
+            let eligible: Vec<&str> = cards
+                .iter()
+                .copied()
+                .filter(|&n| CardId::by_name(n).is_some_and(|c| k.mouse_refusal(c).is_none()))
+                .collect();
+            match eligible.is_empty() {
+                true => k,
+                false => {
+                    let mouse = eligible[rng.below(eligible.len() as u32) as usize];
+                    let way = Kingdom::from_names(piles, &["Way of the Mouse"]);
+                    way.and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts")
+                }
+            }
+        }
+    };
+    if ways.contains(&"Inheritance") && rng.below(2) == 1 {
+        let with = k.with_landscape("Inheritance").expect("the Event the run loop runs");
+        if with.capacity().is_ok() {
+            k = with;
+        }
     }
-    let eligible: Vec<&str> =
-        cards.iter().copied().filter(|&n| CardId::by_name(n).is_some_and(|c| k.mouse_refusal(c).is_none())).collect();
-    if eligible.is_empty() {
-        return k;
-    }
-    let mouse = eligible[rng.below(eligible.len() as u32) as usize];
-    Kingdom::from_names(piles, ways).and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts")
+    k
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -1211,8 +1293,8 @@ pub fn choose(agent: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choice
 }
 
 /// Whether "play all" plays `p`'s cards of kind `k`: a Treasure marked safe.
-fn autoplays(s: &State, p: Player, k: crate::ids::Slot) -> bool {
-    let safe = s.behavior_of(k, crate::state::Whose::Player(p)).autoplay() == crate::card::Autoplay::Safe;
+fn autoplays(s: &State, k: crate::ids::Slot) -> bool {
+    let safe = s.behavior(k).autoplay() == crate::card::Autoplay::Safe;
     safe && info(s.id(k)).types.has(Types::TREASURE)
 }
 
@@ -1224,7 +1306,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
     let p = d.subject;
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night), 0, Choice::Card(id)) => {
-            *out.entry(id).or_default() += 1;
+            played(s, p, id, 1, out);
         }
         // The Way choice: Way of the Mouse plays its set-aside card once (Dominion-Menagerie-Rules
         // p.14), one play of that card's kind; the card that used the Way was counted already.
@@ -1232,18 +1314,31 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
             let mouse = s.landscapes.mouse.expect("only a game with Way of the Mouse asks the Way choice");
             *out.entry(s.id(mouse)).or_default() += 1;
         }
+        // Its own instructions: for an Estate, the play of the card under its player's token.
+        (Asker::Turn(_), 2, Choice::Stop) => {
+            if let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() {
+                let card = match w.me.this {
+                    This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
+                    This::Supply(k) => k,
+                    This::Aside => w.me.card(),
+                };
+                if s.id(card) == id::ESTATE {
+                    heir_play(s, w.me.owner(), 1, out);
+                }
+            }
+        }
         (Asker::Card(by), 0, Choice::Card(id)) if by == id::THRONE_ROOM => {
-            *out.entry(id).or_default() += 2;
+            played(s, p, id, 2, out);
         }
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
-            *out.entry(id).or_default() += 1;
+            played(s, p, id, 1, out);
         }
         (Asker::Card(by), 0, Choice::Card(id)) if plays_in_place(by) => {
             *out.entry(id).or_default() += 1;
         }
         (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
             for k in s.kinds.slots() {
-                if autoplays(s, p, k) {
+                if autoplays(s, k) {
                     let n = s.zones.count(Loc::Hand(p), k) as u64;
                     if n > 0 {
                         *out.entry(s.id(k)).or_default() += n;
@@ -1252,6 +1347,24 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
             }
         }
         _ => {}
+    }
+}
+
+/// `n` plays of `p`'s `card`. An Estate's play is an Estate's only in a turn where Estates are
+/// Actions, by Inheritance; it plays the card under its player's token, read from the token,
+/// which is public (`docs/rules/cards/adventures.md`, Inheritance). In a game with a Way each of
+/// those plays asks the Way choice first, and the answer says which card it plays.
+fn played(s: &State, p: Player, card: CardId, n: u64, out: &mut BTreeMap<CardId, u64>) {
+    *out.entry(card).or_default() += n;
+    if card == id::ESTATE && !s.has_way() {
+        heir_play(s, p, n, out);
+    }
+}
+
+/// `n` plays of the card under `p`'s Estate token; none when no card qualified.
+fn heir_play(s: &State, p: Player, n: u64, out: &mut BTreeMap<CardId, u64>) {
+    if let Heir::Bought(Some(k)) = s.inherited(p) {
+        *out.entry(s.id(k)).or_default() += n;
     }
 }
 
@@ -1264,7 +1377,7 @@ fn owed(s: &State) -> Counts {
     for f in s.stack.as_slice() {
         if let Frame::Engine(EngineFrame::PlayAll(p)) = *f {
             for k in s.kinds.slots() {
-                if autoplays(s, p, k) {
+                if autoplays(s, k) {
                     for _ in 0..s.zones.count(Loc::Hand(p), k) {
                         owed.bump(k);
                     }
@@ -1281,9 +1394,7 @@ fn owed(s: &State) -> Counts {
                 This::Aside => (me.card(), plays_left),
             },
             Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, .. })) => (card, times),
-            Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { .. })) => {
-                (s.landscapes.mouse.expect("a play aside in a game with Way of the Mouse"), 1)
-            }
+            Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { card, .. })) => (card, 1),
             _ => continue,
         };
         for _ in 0..n {
@@ -1323,9 +1434,25 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         _ => 0,
     };
     [Player::P0, Player::P1].map(|p| {
-        let owned = s.zones.owned(p);
+        let owned = cards_of(s, p);
         owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum()
     })
+}
+
+/// Every card `p` has, counted zone by zone apart from `Zones::owned`: the player's zones, and
+/// the card under the player's Estate token, read from the token (`docs/rules/cards/adventures.md`,
+/// Inheritance: it is the player's card at the end of the game).
+fn cards_of(s: &State, p: Player) -> Counts {
+    let zones = [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p), Loc::Tavern(p), Loc::Aside(p)];
+    let mut c = Counts::default();
+    for k in s.kinds.slots() {
+        let n: u8 = zones.iter().chain(&[Loc::PossessedTrash(p)]).map(|&at| s.count(at, k)).sum();
+        c = c.with(k, n);
+    }
+    if let Heir::Bought(Some(k)) = s.inherited(p) {
+        c = c.with(k, c.get(k) + 1);
+    }
+    c
 }
 
 /// What one game found.
@@ -1341,6 +1468,8 @@ struct Game {
     misfits: Misfits,
     overlords: Overlords,
     ways: Ways,
+    /// Inheritance bought by each player, counted from the choices.
+    inherited: [u64; Player::COUNT],
     end: Option<State>,
     measure: Measure,
     bounds: (usize, usize, usize),
@@ -1439,8 +1568,8 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
 /// in the trash, or Way of the Mouse's card set aside for the game with no owner, counted once; the engine's points against a recount from the cards; the
 /// pinned in-play records measured against their bound; and no set pick of the game closed
 /// below its effective minimum (counted when the set closed, `Steps::closed_set`). The recount
-/// reads the players' cards from `Zones::owned`, as scoring does, so a zone that `owned` counts
-/// twice or leaves out passes it; the census reads every zone on its own and catches that.
+/// reads the players' cards zone by zone and from the Estate tokens (`cards_of`), and those are
+/// compared with `Zones::owned`, which scoring reads; the census reads every zone on its own.
 fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let owned: u16 = [Player::P0, Player::P1].map(|p| s.zones.owned(p).total()).iter().sum();
     let (supply, trash, census) = (s.size(Loc::Supply), s.size(Loc::Trash), s.zones.census().total());
@@ -1451,6 +1580,9 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
              {mouse}, the census {census}"
         );
         return Some((Failure::Invariant, e));
+    }
+    if let Some(p) = [Player::P0, Player::P1].into_iter().find(|&p| cards_of(s, p) != s.zones.owned(p)) {
+        return Some((Failure::Invariant, format!("{p:?}'s cards counted apart differ from the engine's")));
     }
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
@@ -1489,6 +1621,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         misfits: Misfits::default(),
         overlords: Overlords::default(),
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
+        inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
         bounds,
@@ -1514,13 +1647,16 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.resolving.at_turn(s.turn.number);
             call = game.resolving.see(Some(&s), d, c);
             if let Some(Call::Replays(r)) = call {
-                *plays.entry(r.card).or_default() += 1;
+                played(&s, s.turn.player, r.card, 1, &mut plays);
             }
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
+        if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
+            game.inherited[d.subject.index()] += 1;
+        }
         let before = s;
         s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
         // A choice with one legal answer is made by the run loop inside the step: Band of
@@ -1556,6 +1692,13 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     game.measure = steps.measured().unwrap_or_default();
     if game.failure.is_none() {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
+    }
+    if game.failure.is_none() {
+        let tokens = [Player::P0, Player::P1].map(|p| u64::from(s.inherited(p) != Heir::NotBought));
+        if tokens != game.inherited {
+            let e = format!("Inheritance bought {:?} times by each player, the tokens say {tokens:?}", game.inherited);
+            game.failure = Some((Failure::Invariant, e));
+        }
     }
     game.end = Some(s);
     game
@@ -1605,6 +1748,15 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         r.misfits.absorb(&game.misfits, game.plays.get(&id::BAND_OF_MISFITS).is_some_and(|&n| n > 0));
         r.overlords.absorb(&game.overlords, game.plays.get(&id::OVERLORD).is_some_and(|&n| n > 0));
         r.ways.absorb(&game.ways);
+        if let Some(end) = game.end.as_ref().filter(|e| e.landscapes.ids.as_slice().contains(&id::INHERITANCE)) {
+            let none = [Player::P0, Player::P1].iter().filter(|&&p| end.inherited(p) == Heir::Bought(None)).count();
+            r.events.absorb(&Events {
+                games: 1,
+                bought: game.inherited.iter().sum(),
+                no_card: none as u64,
+                estate_plays: game.plays.get(&id::ESTATE).copied().unwrap_or(0),
+            });
+        }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
         }

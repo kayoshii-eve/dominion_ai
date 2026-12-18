@@ -30,7 +30,7 @@ pub(crate) struct Flipped {
 impl After<Vassal> for Flipped {
     fn resume(self, h: Hook<'_, Vassal>, did: Outcome) {
         let owner = self.owner;
-        let action = did.card.filter(|&c| h.state().types_of(c, Whose::Player(owner)).has(Types::ACTION));
+        let action = did.card.filter(|&c| h.state().types_of(c).has(Types::ACTION));
         if let Some(card) = action {
             h.plan().ask(PlayIt { owner, card });
         }

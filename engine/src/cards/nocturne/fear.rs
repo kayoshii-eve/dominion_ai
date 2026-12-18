@@ -15,7 +15,7 @@ fn receive(h: Hook<'_, Fear>, p: Player) {
     if h.hand_size(p) < 5 {
         return;
     }
-    let any = s.any(Loc::Hand(p), &|c| s.types_of(c, Whose::Player(p)).has(Types::ACTION.with(Types::TREASURE)));
+    let any = s.any(Loc::Hand(p), &|c| s.types_of(c).has(Types::ACTION.with(Types::TREASURE)));
     let mut plan = h.plan();
     if any {
         plan.ask(DiscardOne { owner: p });
@@ -41,7 +41,7 @@ impl Decide<Fear> for DiscardOne {
     }
 
     fn allows(&self, s: &State, a: Slot) -> bool {
-        s.types_of(a, Whose::Player(self.owner)).has(Types::ACTION.with(Types::TREASURE))
+        s.types_of(a).has(Types::ACTION.with(Types::TREASURE))
     }
 
     fn resume(self, h: Hook<'_, Fear>, a: Slot) {

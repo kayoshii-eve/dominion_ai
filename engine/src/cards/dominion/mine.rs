@@ -31,7 +31,7 @@ impl Decide<Mine> for TrashTreasure {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c, Whose::Player(self.owner)).has(Types::TREASURE))
+        a.is_none_or(|c| s.types_of(c).has(Types::TREASURE))
     }
 
     /// The cap is read before the trash step, from the card still in hand.
@@ -62,7 +62,7 @@ impl Decide<Mine> for GainTreasure {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        s.types_of(card, Whose::Nobody).has(Types::TREASURE) && s.cost_of(card).le(self.cap)
+        s.types_of(card).has(Types::TREASURE) && s.cost_of(card).le(self.cap)
     }
 
     fn resume(self, h: Hook<'_, Mine>, card: Slot) {

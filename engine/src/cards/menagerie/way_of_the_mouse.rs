@@ -15,7 +15,8 @@ impl Behavior for WayOfTheMouse {
 impl PlaysCards for WayOfTheMouse {}
 
 fn way(h: Hook<'_, WayOfTheMouse>, me: Me) {
-    h.plan().play_aside(me);
+    let card = h.state().mouse_card().expect("setup sets Way of the Mouse's card aside");
+    h.plan().play_aside(me, card);
 }
 
 frames!(WayOfTheMouse => enum Frame {});

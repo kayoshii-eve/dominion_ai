@@ -18,7 +18,7 @@ use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
-use crate::state::{Rules, State, Whose};
+use crate::state::{Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
@@ -249,7 +249,7 @@ struct DrawnFields<'a> {
 impl Hidden for DrawnFields<'_> {
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot) {
         let kind = self.s.id(*card);
-        let right_types = self.s.types_of(*card, Whose::Player(owner)).has(types);
+        let right_types = self.s.types_of(*card).has(types);
         let in_hand = self.s.count(Loc::Hand(owner), *card) > 0;
         if self.err.is_none() && !(right_types && in_hand) {
             self.err = Some(format!(
@@ -938,7 +938,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             (PLAY_AGAIN, owner, played_in_place(before, after))
         }
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
-        Step::PlayAside { me } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
+        Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
@@ -2297,7 +2297,7 @@ mod tests {
                 times: 1,
                 repeats_last: true,
             }),
-            EngineFrame::Step(Step::Inherit { player: p, card: k }),
+            EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
             EngineFrame::Deliver(Outcome { moved: 1, card: None }),

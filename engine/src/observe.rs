@@ -35,8 +35,8 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, Types};
-use crate::state::{State, Whose};
+use crate::ids::{id, CardId, Player, Slot, Types};
+use crate::state::{Heir, State};
 use crate::turn::{Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
 
@@ -356,7 +356,7 @@ impl Hidden for Fill<'_, '_, '_> {
         }
         let mut of_types = Counts::default();
         for (k, n) in self.left.iter() {
-            if self.s.types_of(k, Whose::Player(owner)).has(types) {
+            if self.s.types_of(k).has(types) {
                 of_types = of_types.with(k, n);
             }
         }
@@ -503,8 +503,6 @@ impl Observation {
         })
     }
 
-    /// The other player's cards of `card` whose place among their hand, discard pile and deck
-    /// the viewer cannot tell.
     /// Way of the Mouse's card, set aside for the game with no owner: public to both players all
     /// game (Dominion-Menagerie-Rules p.14). `None` in a game without the Way. No zone holds it,
     /// and the encoding (version 1) has no column for it.
@@ -518,6 +516,23 @@ impl Observation {
         self.masked.has_way()
     }
 
+    /// `p`'s Inheritance, public to both players all game: `None` until `p` buys it, then the
+    /// card under `p`'s Estate token (`None` when no card qualified). No zone holds that card,
+    /// and the encoding (version 1) has no column for it.
+    pub fn inherited(&self, p: Player) -> Option<Option<CardId>> {
+        match self.masked.inherited(p) {
+            Heir::NotBought => None,
+            Heir::Bought(k) => Some(k.map(|k| self.masked.id(k))),
+        }
+    }
+
+    /// Whether the game has Inheritance (public, as every landscape is).
+    pub(crate) fn has_inheritance(&self) -> bool {
+        self.masked.landscapes.ids.as_slice().contains(&id::INHERITANCE)
+    }
+
+    /// The other player's cards of `card` whose place among their hand, discard pile and deck
+    /// the viewer cannot tell.
     pub fn unknown(&self, card: CardId) -> u8 {
         self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
     }
@@ -955,7 +970,7 @@ mod tests {
             assert_eq!((det.zones.census(), det.zones.violation()), (g.s.zones.census(), None));
             assert_eq!(det.decision(), g.s.decision());
             let k = offered_card(&det);
-            assert!(det.types_of(k, Whose::Player(owner)).has(Types::ACTION), "{}", det.id(k).name());
+            assert!(det.types_of(k).has(Types::ACTION), "{}", det.id(k).name());
             assert!(det.count(Loc::Hand(owner), k) > 0, "the drawn card is in hand");
             for c in det.legal().as_slice() {
                 det.clone().step(*c, &mut rng.clone()).expect("each of the owner's choices steps");
@@ -993,7 +1008,7 @@ mod tests {
         let g = library_paused_by(owner);
         let view = g.s.observe(owner.other());
         let (unknown, h) = (view.unknown, view.hidden_hand);
-        let action = |k: Slot| g.s.types_of(k, Whose::Player(owner)).has(Types::ACTION);
+        let action = |k: Slot| g.s.types_of(k).has(Types::ACTION);
         let actions: u16 = unknown.iter().filter(|&(k, _)| action(k)).map(|(_, n)| u16::from(n)).sum();
         let mut expected: BTreeMap<String, f64> = BTreeMap::new();
         for (a, na) in unknown.iter().filter(|&(k, _)| action(k)) {

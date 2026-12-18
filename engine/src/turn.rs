@@ -16,7 +16,7 @@ use crate::decision::{
 };
 use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
-use crate::state::{Inline, State, Whose};
+use crate::state::{Heir, Inline, State};
 use crate::view::Play;
 use crate::zones::{Counts, Loc, Move, PlayRef};
 
@@ -407,10 +407,9 @@ pub(crate) enum Step {
     DeckToDiscard {
         player: Player,
     },
-    /// Plays `card` from `from`, `times` plays in a row. `by` keeps it (`Zones::keep`). The hooks
-    /// that run are `State::behavior_of(card, owner)`: an owner's Estate with an inherited card
-    /// runs that card's instructions (Dominion-Adventures-Rules p.17). `repeats_last`: the plays
-    /// after the first keep what they set up for later turns (`Plan::play` decides).
+    /// Plays `card` from `from`, `times` plays in a row. `by` keeps it (`Zones::keep`).
+    /// `repeats_last`: the plays after the first keep what they set up for later turns
+    /// (`Plan::play` decides).
     Play {
         owner: Player,
         card: Slot,
@@ -430,9 +429,11 @@ pub(crate) enum Step {
         card: Slot,
         me: Me,
     },
-    /// Way of the Mouse: plays the card put aside at setup, which does not move.
+    /// Plays `card`, set aside for the game, which does not move: Way of the Mouse's card, or
+    /// the card under the Estate token of the player of the Estate `me` (Inheritance).
     PlayAside {
         me: Me,
+        card: Slot,
     },
     /// "This" (`me`'s `This`) from play to its owner's Tavern mat. Moves nothing when "this" is
     /// not in play: the card left play since this play began, even if another copy of its kind
@@ -468,10 +469,11 @@ pub(crate) enum Step {
         player: Player,
         state: StateCard,
     },
-    /// Inheritance: the Supply card is set aside for the game with `player`'s Estate token.
+    /// Inheritance: `player` bought it, and `card`, when one qualified, leaves the Supply to be
+    /// set aside for the game under `player`'s Estate token.
     Inherit {
         player: Player,
-        card: Slot,
+        card: Option<Slot>,
     },
     Unaffected {
         player: Player,
@@ -517,6 +519,12 @@ pub(crate) enum EngineFrame {
     UseAction,
     /// Pays for a bought card: one Buy and its cost; no Treasure may follow (Dominion2nd p.5).
     Pay(Slot),
+    /// `player` buys the Event at this index of the landscapes: pays as for a card, marks a
+    /// once-per-game Event used, then runs its `BUY` hook. Nothing is gained.
+    Event {
+        player: Player,
+        index: u8,
+    },
     /// "Play all Treasures": plays the lowest Treasure in hand that is safe to autoplay, then
     /// runs again, so the stack holds one frame for the whole run.
     PlayAll(Player),
@@ -554,7 +562,7 @@ impl Decide<Engine> for ActionPhase {
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
         match a {
             None => true,
-            Some(c) => s.turn.actions > 0 && s.types_of(c, Whose::Player(self.player)).has(Types::ACTION),
+            Some(c) => s.turn.actions > 0 && s.types_of(c).has(Types::ACTION),
         }
     }
 
@@ -596,7 +604,7 @@ impl Answer for TreasureAnswer {
 
     fn each(among: Among, s: &State, f: &mut dyn FnMut(TreasureAnswer)) {
         let Place::Zone(at @ Loc::Hand(p)) = among.place else { return };
-        let treasure = |k: Slot| s.types_of(k, Whose::Player(p)).has(Types::TREASURE);
+        let treasure = |k: Slot| s.types_of(k).has(Types::TREASURE);
         f(TreasureAnswer::Stop);
         if safe_treasure(s, p).is_some() {
             f(TreasureAnswer::PlayAll);
@@ -637,10 +645,7 @@ fn find_answer<A: Answer>(among: A::Among, s: &State, c: Choice) -> Option<A> {
 fn safe_treasure(s: &State, p: Player) -> Option<Slot> {
     let mut found = None;
     s.zones.kinds_in(Loc::Hand(p), Slot::FIRST, &mut |k| {
-        if found.is_none()
-            && s.types_of(k, Whose::Player(p)).has(Types::TREASURE)
-            && s.behavior_of(k, Whose::Player(p)).autoplay() == Autoplay::Safe
-        {
+        if found.is_none() && s.types_of(k).has(Types::TREASURE) && s.behavior(k).autoplay() == Autoplay::Safe {
             found = Some(k);
         }
     });
@@ -708,7 +713,7 @@ impl Answer for BuyAnswer {
             return;
         }
         s.zones.kinds_in(Loc::Supply, Slot::FIRST, &mut |k| {
-            let action = s.types_of(k, Whose::Nobody).has(Types::ACTION);
+            let action = s.types_of(k).has(Types::ACTION);
             if s.zones.in_supply(k) && affords(s.cost_of(k)) && !(action && t.has(Flag::NoActionBuys)) {
                 f(BuyAnswer::Card(k));
             }
@@ -760,7 +765,10 @@ impl Decide<Engine> for Buys {
                 p.gain(self.player, c, GainTo::Discard);
                 p.engine(EngineFrame::Buys(self));
             }
-            BuyAnswer::Event(i) => todo!("buying Event {i}: the probe unit (Inheritance)"),
+            BuyAnswer::Event(index) => {
+                p.engine(EngineFrame::Event { player: self.player, index });
+                p.engine(EngineFrame::Buys(self));
+            }
             BuyAnswer::Stop => {
                 if night {
                     p.engine(EngineFrame::SetPhase(Phase::Night));
@@ -790,7 +798,7 @@ impl Decide<Engine> for NightPhase {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c, Whose::Player(self.player)).has(Types::NIGHT))
+        a.is_none_or(|c| s.types_of(c).has(Types::NIGHT))
     }
 
     /// Night cards, each by its own decision, as many as the player likes
@@ -886,7 +894,7 @@ impl Window {
             Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
             Live::Table | Live::Held(_) => false,
         };
-        let imp = s.behavior_of(k, Whose::Player(p));
+        let imp = s.behavior(k);
         (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == self.when && here(t.live))
     }
 
@@ -1093,7 +1101,8 @@ impl Paused for EngineFrame {
             EngineFrame::StartTurn => start_turn(s, steps),
             EngineFrame::SetPhase(phase) => s.turn.phase = phase,
             EngineFrame::UseAction => s.turn.actions = s.turn.actions.saturating_sub(1),
-            EngineFrame::Pay(card) => pay(s, card),
+            EngineFrame::Pay(card) => pay(s, s.cost_of(card)),
+            EngineFrame::Event { player, index } => buy_event(s, steps, player, index, chance),
             EngineFrame::PlayAll(p) => {
                 if let Some(t) = safe_treasure(s, p) {
                     steps.push(step(Step::Play {
@@ -1120,7 +1129,7 @@ impl Paused for EngineFrame {
                 // The window is for an Action in play: a card played where it lies is not, and
                 // its host's own play has not resolved yet (Dominion-Adventures-Rules p.14).
                 if let This::InPlay(r) = me.this {
-                    let action = s.zones.find(r).map(|c| s.types_of(c.card(), Whose::Player(me.owner)));
+                    let action = s.zones.find(r).map(|c| s.types_of(c.card()));
                     if action.is_some_and(|t| t.has(Types::ACTION)) {
                         steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
                     }
@@ -1140,9 +1149,10 @@ impl Paused for EngineFrame {
                 This::Supply(_) if plays_left > 0 => unreachable!("a card played where it lies is played once"),
                 // The host's own play is still in progress: its busy mark stays.
                 This::Supply(_) => {}
-                // As a Supply card: played once, by the Way only, which no play repeats.
-                This::Aside if plays_left > 0 => unreachable!("Way of the Mouse's card is played once"),
-                // The host's own play (the card played by the Way) is still in progress.
+                // As a Supply card: played once per play of the card that used the Way or of the
+                // Estate; a repeat repeats that card, whose play plays the set-aside card again.
+                This::Aside if plays_left > 0 => unreachable!("a set-aside card is played once per play"),
+                // The host's own play (the card that used the Way, or the Estate) is in progress.
                 This::Aside => {}
             },
             EngineFrame::Cleanup => {
@@ -1199,7 +1209,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                 },
                 Live::Hand | Live::InPlay | Live::Table | Live::Held(_) => None,
             };
-            s.behavior_of(k, Whose::Player(w.player)).fire(i, &*s, steps, Fired { me, ..fired });
+            s.behavior(k).fire(i, &*s, steps, Fired { me, ..fired });
         }
         Source::Pending(i) => {
             if let Some(f) = s.pending.take_one(i as usize).frame {
@@ -1312,8 +1322,7 @@ pub(crate) fn pay_off_debt(s: &mut State) {
 /// may be played after (Dominion2nd p.5). A Debt cost becomes Debt tokens (Dominion-Empires-Rules
 /// p.4), the possessor's in a possessed turn (Possession page of the supplied wiki, and the
 /// Empires rulebook p.4): `Turn::controller`, who is the player in any other turn.
-fn pay(s: &mut State, card: Slot) {
-    let cost = s.cost_of(card);
+fn pay(s: &mut State, cost: Cost) {
     let t = &mut s.turn;
     t.coins = t.coins.saturating_sub(cost.coins as u16);
     t.potions = t.potions.saturating_sub(cost.potion as u8);
@@ -1321,6 +1330,22 @@ fn pay(s: &mut State, card: Slot) {
     t.bought = true;
     let tokens = &mut s.tokens[t.controller.index()];
     tokens.debt = tokens.debt.saturating_add(cost.debt);
+}
+
+/// Buying an Event is not a gain and moves no card: the purchase is logged for both players, and
+/// the Event's hook plans what it does (Inheritance). Its cost has no Debt or Potion yet.
+fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
+    let id = s.landscape_id(index);
+    pay(s, info(id).cost.unwrap_or_default());
+    if Impl::of(id).is_some_and(Impl::once_per_game) {
+        s.tokens[player.index()].events_used |= 1 << index;
+    }
+    if let Some(j) = chance.journal() {
+        j.bought(player, id);
+    }
+    if let Some(e) = Impl::of(id) {
+        e.buy(s, steps, player);
+    }
 }
 
 /// Turn-structure 10.2 to 10.5: hand and every in-play card that does not stay go to the
@@ -1585,7 +1610,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             o
         }
         Step::DiscardAside { player, only } => {
-            let has = |k: Slot| only.is_none_or(|t| s.types_of(k, Whose::Player(player)).has(Types(1 << t)));
+            let has = |k: Slot| only.is_none_or(|t| s.types_of(k).has(Types(1 << t)));
             let mask = s.kinds.slots().filter(|&k| has(k)).fold(0u64, |m, k| m | 1 << k.index());
             apply(s, player, Move::DiscardAside(mask), chance)
         }
@@ -1605,8 +1630,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             if let Some(by) = by {
                 s.zones.keep(host, by);
             }
-            let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
-            let me = Me::new(owner, host, This::InPlay(host), runs);
+            let me = Me::new(owner, host, This::InPlay(host), card);
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card) }
         }
@@ -1637,10 +1661,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         Step::Inherit { player, card } => {
-            let o = apply(s, player, Move::Inherit(card), chance);
-            if o.moved > 0 {
-                s.tokens[player.index()].inherited = Some(card);
-            }
+            let o = match card {
+                Some(k) => apply(s, player, Move::Inherit(k), chance),
+                None => none,
+            };
+            let set = card.filter(|_| o.moved > 0);
+            s.tokens[player.index()].inherited = Heir::Bought(set);
             o
         }
         Step::Unaffected { player, attack } => {
@@ -1658,11 +1684,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // (Q-0026).
             s.zones.keep(r, by);
             played_in_place(s, owner, card, Play::Again, chance);
-            let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
             // `NextPlay`, below that window, keeps its record busy until its last play is done.
-            plan_one(s, steps, Me::new(owner, r, This::InPlay(r), runs), card, true);
+            plan_one(s, steps, Me::new(owner, r, This::InPlay(r), card), card, true);
             none
         }
         Step::PlaySupply { card, me } => {
@@ -1671,9 +1696,9 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         // The set-aside card does not move and is not in play: one play of its kind, hosted by
-        // the record of the card played by the Way (Dominion-Menagerie-Rules p.14).
-        Step::PlayAside { me } => {
-            let card = s.landscapes.mouse.expect("setup sets Way of the Mouse's card aside");
+        // the record of the card played by the Way or of the Estate (Dominion-Menagerie-Rules
+        // p.14; `docs/rules/cards/adventures.md`, Inheritance).
+        Step::PlayAside { me, card } => {
             played_in_place(s, me.owner, card, Play::Aside, chance);
             plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
             none
@@ -1710,7 +1735,7 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
     // A reaction answers one play: the second play of a repeated Attack can be answered again
     // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0013).
     s.zones.clear_unaffected(me.host);
-    if s.types_of(played, Whose::Player(me.owner)).has(Types::ATTACK) {
+    if s.types_of(played).has(Types::ATTACK) {
         steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
     }
     let about = match me.this {
@@ -1730,7 +1755,7 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
 /// card (Dominion-Menagerie-Rules p.3), except the play of Way of the Mouse's card (Q-0019).
 /// A game without a Way asks nothing new.
 fn offers_way(s: &State, me: Me, played: Slot) -> bool {
-    s.has_way() && !matches!(me.this, This::Aside) && s.types_of(played, Whose::Player(me.owner)).has(Types::ACTION)
+    s.has_way() && !matches!(me.this, This::Aside) && s.types_of(played).has(Types::ACTION)
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).

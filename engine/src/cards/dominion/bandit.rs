@@ -50,7 +50,7 @@ impl Decide<Bandit> for TrashOne {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        s.types_of(card, Whose::Player(self.victim)).has(Types::TREASURE) && s.id(card) != id::COPPER
+        s.types_of(card).has(Types::TREASURE) && s.id(card) != id::COPPER
     }
 
     fn resume(self, h: Hook<'_, Bandit>, card: Slot) {
