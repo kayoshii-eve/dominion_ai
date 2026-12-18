@@ -361,8 +361,23 @@ expect play_rule_blind_to_the_player "test result: FAILED" \
   "edit src/obscheck.rs 's/\.position\(\|e\| e\.verb == verb && e\.player == p\)/.position(|e| e.verb == verb)/'" \
   "a_play_is_forgotten_after_its_own_player_s"
 expect supply_play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/shown\[i\]\.verb == PLAY_SUPPLY && /false \&\& /'" \
+  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_ASIDE)/'" \
   "a_supply_play_followed_by_the_next_turn_s_start"
+expect aside_play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_SUPPLY)/'" \
+  "a_play_aside_followed_by_the_next_turn_s_start"
+expect way_offered_on_the_aside_play "test result: FAILED" \
+  "edit src/turn.rs 's/way && !matches!\(me\.this, This::Aside\) && /way \&\& /'" \
+  "each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not"
+expect way_runs_the_card_s_own_instructions "test result: FAILED" \
+  "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
+  "a_duration_played_only_by_the_way_is_discarded_at_clean_up"
+expect aside_card_moves_itself "test result: FAILED" \
+  "edit src/turn.rs 's/Me::new\(me\.owner, me\.host, This::Aside, card\)/Me::new(me.owner, me.host, This::InPlay(me.host), card)/'" \
+  "a_set_aside_ratcatcher_does_not_go_to_the_mat"
+expect mouse_in_the_kingdom_accepted "test result: FAILED" \
+  "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \
+  "setup_refuses_a_mouse_card_the_way_cannot_take"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
