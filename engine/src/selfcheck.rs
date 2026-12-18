@@ -1026,7 +1026,9 @@ struct Game {
     measure: Measure,
     bounds: (usize, usize, usize),
     cards: usize,
-    /// Test only: a 64-bit digest of the whole path of the game (`fold_step`).
+    /// Test only: a 64-bit digest of the whole path of the game (`fold_step`) and of its end: the
+    /// engine's result (each player's points, the winner or a tie, the turn count), whether the
+    /// turn cap ended it, and the last turn's number.
     #[cfg(test)]
     digest: u64,
 }
@@ -1215,7 +1217,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     }
     #[cfg(test)]
     {
-        use std::hash::Hasher;
+        use std::hash::{Hash, Hasher};
+        let over = s.status().over().map(|r| (r.vp, r.winner.map(Player::index), r.turns));
+        (over, game.capped, s.turn.number).hash(&mut digest);
         game.digest = digest.finish();
     }
     game.measure = steps.measured().unwrap_or_default();
@@ -1493,10 +1497,11 @@ mod tests {
     /// the same games are played again with every record the rule allows settled at every
     /// entry into play. Settling hides no card that a later step reads, so each game follows
     /// the same path: the digest of every game (`fold_step`: each step's decision, choice and
-    /// public counts) is equal with the switch off and on, game by game, and fewer records are
-    /// live at once. A rule that pinned the hosts but not the cards that played them changes
-    /// the paths: the review of pull request 33 planted it by hand, `check_mutations.sh` keeps
-    /// it.
+    /// public counts, then the game's result and last turn) is equal with the switch off and
+    /// on, game by game, fewer records are live at once, and every line of the two reports but
+    /// `maxima` is equal. A rule that pinned the hosts but not the cards that played them
+    /// changes the paths: the review of pull request 33 planted it by hand,
+    /// `check_mutations.sh` keeps it.
     #[test]
     fn settling_every_record_the_rule_allows_changes_no_trajectory() {
         for agent in [Agent::Uniform, Agent::Greedy] {
@@ -1518,6 +1523,13 @@ mod tests {
             assert_eq!((lazy.len(), eager.len()), (1000, 1000), "{agent:?}");
             let first = lazy.iter().zip(&eager).position(|(l, e)| l.0 != e.0);
             assert_eq!(first, None, "{agent:?}: the first game whose path differs with every record settled");
+            let (lazy_report, eager_report) = (
+                run_with(&cfg, CHECKS, par::threads()),
+                run_with(&cfg, Checks { eager: true, ..CHECKS }, par::threads()),
+            );
+            let lines =
+                |r: &Report| r.to_string().lines().filter(|l| !l.starts_with("maxima")).collect::<Vec<_>>().join("\n");
+            assert_eq!(lines(&lazy_report), lines(&eager_report), "{agent:?}: every line of the report but maxima");
             let failed = eager.iter().chain(&lazy).find_map(|e| e.1.as_ref());
             assert_eq!(failed, None, "{agent:?}");
             let most = |v: &[(u64, Option<String>, usize)]| v.iter().map(|e| e.2).max().unwrap_or(0);
