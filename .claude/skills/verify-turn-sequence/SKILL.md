@@ -13,7 +13,7 @@ Three checks, each covering a gap the others leave. None is complete alone.
   eight properties on every transition. It reaches every order of plays in its scope, silent
   turns and the longest queue, but it arranges every state it explores (see "The arrangement").
 - **The oracle over natural games** (`engine/src/verify_natural.rs`, module
-  `verify_turns::natural`) plays the self-check's games over all 31 accepted kingdom cards, with
+  `verify_turns::natural`) plays the self-check's games over all 32 accepted kingdom cards, with
   both agents and both `auto_single` settings, and compares the engine at every turn boundary
   with the same `Spec`. It sees what the arrangement fixes, but only along the games its seeds
   play: in its full run no turn returned nothing (`jumps=0`), and a planted queue capacity of 2
@@ -199,11 +199,16 @@ the same counts as in release. Keep `--release` for this command: the full runs 
 - `natural::tests::the_turn_sequence_holds_in_natural_games`: 40 games per agent. Plain
   `cargo test` (and so CI) runs it.
 - `natural::tests::the_turn_sequence_holds_in_many_natural_games`: 20,000 games per agent.
-- Five `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans, and a
-  Royal Carriage called after a Caravan and after a Throne Room): what `Tracker` reads and
+- Seven `natural::tests` built from plays (nested Throne Rooms on Outposts and Caravans, and a
+  Royal Carriage called after a Caravan, after a Throne Room, after the turn's first Outpost,
+  and after a Throne Room whose Vassal's play may have ended unseen): what `Tracker` reads and
   `Spec::in_play_after` says stays against what the engine keeps. `Tracker` takes the card a
   call replays from `selfcheck::Resolving`, its own record of the plays not yet over, never
-  from the engine's frames.
+  from the engine's frames. When the record cannot tell which play a window ends, the call is
+  unknown: the run counts it in `calls_unseen` and stops comparing that game. The record's own
+  tests are in `selfcheck::tests`, with 20,000 random kit turns of Throne Room, Vassal, Band of
+  Misfits, Caravan, Outpost and Carriages compared with the engine's play counts (under a
+  second).
 - Seventeen `natural::tests` that run the oracle's own loop (`Game::run`) over a game they build
   with `selfcheck::kit::Game` and scripted choices (`scripted`), one per way a hand at a turn's
   first decision can differ (the design document's table): short Clean-up hands, Outpost's three
@@ -223,8 +228,9 @@ per agent and for both three lines: `games`, `boundaries`, `jumps`, `outpost_tur
 `short_outpost_hands`, `short_caravan_draws`, `short_several_draws`, `set_aside_returns`,
 `short_with_set_aside`, `draws_from_returned`, `owed_from_possessed`, `changed_before_start`,
 `set_aside_unseen`, `start_trashes` (cards Ratcatchers called at a compared turn's start
-trashed) and `carriages_staying` (turn ends after which the documents keep a called Royal
-Carriage in play). It fails on any difference, and on a zero in a count that says the games
+trashed), `carriages_staying` (turn ends after which the documents keep a called Royal
+Carriage in play), `carriage_calls` and `calls_unseen` (calls whose replayed play the record
+could not tell). It fails on any difference, and on a zero in a count that says the games
 never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
 `possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
 `changed_before_start`, and `start_trashes` when the pool holds Ratcatcher: over sixteen seeds
@@ -235,7 +241,12 @@ before Ratcatcher). `lapsed`, `ends_with_turns_waiting`, `ties`, `short_hands` a
 `set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run requires them. So does
 `carriages_staying` when the pool holds Royal Carriage: over the same sixteen seeds and the 32
 cards it ranged from 0 (seeds 6, 9 and 12) to 9, 7 at the default seed, with `wrong=0` at every
-seed; the full run gave 1683.
+seed; the full run gave 1683. Since the small run may see no Carriage stay, the guard of the
+stay in plain `cargo test` is the three Carriage tests built from plays
+(`a_called_carriage_stays_exactly_while_the_card_it_replayed_stays`,
+`a_carriage_called_after_the_first_outpost_stays_with_it`,
+`a_throne_room_replayed_after_its_vassal_s_window_stays_for_its_caravan`), which cost the same
+at every seed.
 `NATURAL_BIAS=1` makes the full run's games hold Possession, Chapel, Caravan,
 Outpost, Militia and Throne Room, with Chapel trashing whenever it may, to search the short-hand
 cases (the design document gives three seeds of it). `NATURAL_POOL=29` draws every kingdom from
