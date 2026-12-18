@@ -402,10 +402,10 @@ class Rule01Robots(Base):
                 self.assertIsNotNone(env.stop_record())
 
     def test_r01_a_longer_crawl_delay_replaces_the_interval(self):
-        self.site.pages["/robots.txt"].body += "Crawl-delay: 30\n"
+        self.site.pages["/robots.txt"].body += "Crawl-delay: 90\n"
         self.env.fetch()
         self.assertGreater(len(self.site.requests), 3)
-        self.assertTrue(all(g >= 30 for g in gaps(self.site)), gaps(self.site))
+        self.assertTrue(all(g >= 90 for g in gaps(self.site)), gaps(self.site))
 
 
     def test_r01_a_line_that_is_not_name_colon_value_stops_wherever_it_stands(self):
@@ -436,17 +436,17 @@ class Rule01Robots(Base):
         self.assertIn(PREFIX + "A", self.site.paths())
 
     def test_r01_a_crawl_delay_holds_across_runs(self):
-        self.site.pages["/robots.txt"].body += "Crawl-delay: 30\n"
+        self.site.pages["/robots.txt"].body += "Crawl-delay: 90\n"
         self.env.fetch("--max-pages", "1")
         self.env.fetch("--max-pages", "1")
         self.assertEqual(len(self.site.requests), 4)
-        self.assertTrue(all(g >= 30 for g in gaps(self.site)), gaps(self.site))
-        self.assertIn("crawl-delay\t30", (self.env.data / "events.log").read_text())
+        self.assertTrue(all(g >= 90 for g in gaps(self.site)), gaps(self.site))
+        self.assertIn("crawl-delay\t90", (self.env.data / "events.log").read_text())
 
     def test_r01_a_crawl_delay_over_what_the_tool_waits_stops_and_is_not_shortened(self):
         self.site.pages["/robots.txt"].body += "Crawl-delay: 700\n"
         code, _, err = self.env.fetch()
-        self.assertEqual((code, self.site.paths(), self.env.clock.sleeps), (1, ["/robots.txt"], [11]))
+        self.assertEqual((code, self.site.paths(), self.env.clock.sleeps), (1, ["/robots.txt"], [61]))
         self.assertIn("does not shorten", err)
 
 
@@ -552,19 +552,19 @@ class Rule03Pace(Base):
     def test_r03_gap_is_interval_plus_jitter(self):
         self.env.fetch()
         self.assertGreater(len(self.site.requests), 4)
-        self.assertTrue(all(g >= 11 for g in gaps(self.site)), gaps(self.site))
+        self.assertTrue(all(g >= 61 for g in gaps(self.site)), gaps(self.site))
 
     def test_r03_robots_is_paced_too(self):
-        self.env.fetch("--interval", "20")
-        self.assertGreaterEqual(self.site.requests[1].t - self.site.requests[0].t, 21)
+        self.env.fetch("--interval", "30")
+        self.assertGreaterEqual(self.site.requests[1].t - self.site.requests[0].t, 31)
 
     def test_r03_an_interval_below_the_floor_is_refused(self):
-        for bad in ("4", "4.99", "0", "-10", "nan", "inf", "-inf", "601", "1e400"):
+        for bad in ("4", "10", "29", "29.99", "0", "-10", "nan", "inf", "-inf", "601", "1e400"):
             with self.subTest(bad):
                 for cmd in ("fetch", "probe"):
                     code, _, err = self.env.run(cmd, "--interval=" + bad)
                     self.assertEqual((code, self.site.requests), (2, []))
-                    self.assertIn("at least 5", err)
+                    self.assertIn("at least 30", err)
 
     def test_r03_the_limits_of_the_other_numbers_are_refused_before_a_request(self):
         for option, bad in (("--max-pages", "0"), ("--max-pages", "-1"), ("--max-pages", "3401"),
@@ -631,12 +631,12 @@ class Rule03Pace(Base):
         # Plant: next_at = 0.0 in Crawler.__init__.
         start = self.env.clock.monotonic()
         self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
-        self.assertGreaterEqual(self.site.requests[0].m - start, 11, "the first run waits too")
+        self.assertGreaterEqual(self.site.requests[0].m - start, 61, "the first run waits too")
         ended = self.env.clock.monotonic()
         with open(self.env.data / "requests.log", "a") as log:  # the previous run's times are not read
             log.write(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tGET\tx\t200\t-100000000\t0\n")
         self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
-        self.assertGreaterEqual(self.site.requests[2].m - ended, 11)
+        self.assertGreaterEqual(self.site.requests[2].m - ended, 61)
 
     def test_rA_a_carried_crawl_delay_below_the_interval_does_not_shorten_the_first_wait(self):
         # Plant: self.delay = store.carried_delay() or cfg.interval in Crawler.__init__.
@@ -644,8 +644,8 @@ class Rule03Pace(Base):
         (self.env.data / "events.log").write_text(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tcrawl-delay\t3.0\n")
         start = self.env.clock.monotonic()
         self.assertEqual(self.env.fetch()[0], 0)
-        self.assertGreaterEqual(self.site.requests[0].m - start, 11)
-        self.assertTrue(all(g >= 11 for g in gaps(self.site)), gaps(self.site))
+        self.assertGreaterEqual(self.site.requests[0].m - start, 61)
+        self.assertTrue(all(g >= 61 for g in gaps(self.site)), gaps(self.site))
 
     def test_rA_a_carried_crawl_delay_that_is_not_in_range_stops_the_run(self):
         # Plant: drop the range check in crawl.seconds; nan then gives max(interval, nan) = interval.
@@ -675,15 +675,15 @@ class Rule03Pace(Base):
     def test_rA_a_slow_last_response_is_carried_into_the_next_run(self):
         # Plant: Crawler.__init__ ignores carried.slow_wait; or get() never writes the slow-wait event.
         self.site.pages[PREFIX + "A"].delay = 4
-        self.env.fetch("--max-pages", "2")
+        self.env.fetch("--max-pages", "2", "--interval", "30")
         self.assertEqual(self.site.paths(), ["/robots.txt", TOP, PREFIX + "A"])
         self.assertIn("slow-wait\t60.0", (self.env.data / "events.log").read_text())
         first = len(self.env.clock.sleeps)
-        self.env.fetch("--max-pages", "1")
+        self.env.fetch("--max-pages", "1", "--interval", "30")
         self.assertEqual(self.env.clock.sleeps[first], 60)
         second = len(self.env.clock.sleeps)
-        self.env.fetch("--max-pages", "1")
-        self.assertEqual(self.env.clock.sleeps[second], 11, "a response that was not slow lets go of the carried wait")
+        self.env.fetch("--max-pages", "1", "--interval", "30")
+        self.assertEqual(self.env.clock.sleeps[second], 31, "a response that was not slow lets go of the carried wait")
         self.assertIn("slow-wait\t0.0", (self.env.data / "events.log").read_text())
 
     def test_rA_a_carried_slow_wait_that_is_not_in_range_stops_the_run(self):
@@ -821,14 +821,14 @@ class Rule05Budget(Base):
         self.site.pages[TOP] = page(*(f"/dominiondeck/P{i}" for i in range(3500)))
         for i in range(3500):
             self.site.pages[f"{PREFIX}P{i}"] = Page("<html><body><p>a</p></body></html>")
-        code, out, _ = self.env.run("fetch", "--window", "20:30-07:30", "--wait-for-window", "--interval", "20", "--max-pages", "3400")
+        code, out, _ = self.env.run("fetch", "--window", "20:30-07:30", "--wait-for-window", "--interval", "30", "--max-pages", "3400")
         self.assertEqual(code, 0)
         self.assertIn("the time window closed", out)
         first, last = (datetime.fromtimestamp(self.site.requests[i].t) for i in (0, -1))
         self.assertEqual((first.day, first.hour), (19, 20), "waited from noon to the evening")
         self.assertEqual((last.day, last.hour, last.minute < 30), (20, 7, True), "and stopped before 07:30 the next morning")
         saved = len(self.env.indexed())
-        self.assertTrue(1800 < saved < 1900, f"11 hours at 21 s a page, not the 3400 asked for: {saved}")
+        self.assertTrue(1200 < saved < 1350, f"11 hours at 31 s a page, not the 3400 asked for: {saved}")
 
     def test_r05_outside_the_window_nothing_is_requested(self):
         code, out, _ = self.env.run("fetch", "--window", "08:00-09:00")
@@ -841,7 +841,7 @@ class Rule05Budget(Base):
         self.assertGreaterEqual(datetime.fromtimestamp(self.site.requests[0].t).hour, 3)
 
     def test_r05_it_stops_when_the_window_closes(self):
-        code, out, _ = self.env.run("fetch", "--window", "02:00-02:01", "--interval", "20")
+        code, out, _ = self.env.run("fetch", "--window", "02:00-02:01", "--interval", "30")
         self.assertEqual(code, 0)
         self.assertIn("window closed", out)
         self.assertNotIn(PREFIX + "B", self.site.paths())
@@ -1254,11 +1254,11 @@ class Rule09Identity(Base):
     def test_r09_user_agent_names_the_interval_and_no_browser(self):
         self.env.fetch()
         agents = {r.headers["User-Agent"] for r in self.site.requests}
-        self.assertEqual(agents, {"polite-research-crawler/0.1 (personal non-commercial research; one request per 10 s; obeys robots.txt)"})
+        self.assertEqual(agents, {"polite-research-crawler/0.1 (personal non-commercial research; one request per 60 s; obeys robots.txt)"})
         env = Env(self)
-        env.fetch("--interval", "12", "--contact", "a note from the human")
+        env.fetch("--interval", "45", "--contact", "a note from the human")
         (agent,) = {r.headers["User-Agent"] for r in env.site.requests}
-        self.assertIn("one request per 12 s", agent)
+        self.assertIn("one request per 45 s", agent)
         self.assertTrue(agent.endswith("; a note from the human)"))
         for word in ("Mozilla", "Chrome", "Safari"):
             self.assertNotIn(word, agent)
@@ -1857,6 +1857,262 @@ class DataDirectory(Base):
         self.assertEqual((code, self.site.requests), (4, []))
         self.assertIn("this host", err)
         self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0, "the lock is let go after a run")
+
+
+RICH = ("<html><head><style>.x{color:red}</style><script>var secret=1;</script></head><body><h1>Title</h1>"
+        "<ul><li>one</li><li>two</li></ul><table><tbody><tr><td>a</td>\n<td>b</td>\n<th>c</th></tr>"
+        "<tr><td>d</td><td>e</td></tr></tbody></table><p>para &amp; more <b>bold</b></p></body></html>")
+DAYS = 86400
+
+
+class GetCommand(Base):
+    def setUp(self):
+        super().setUp()
+        for i in range(25):
+            self.site.pages[f"{PREFIX}P{i}"] = page(title=f"P{i}")
+
+    def get(self, *names: str, opts: tuple[str, ...] = ()):
+        return self.env.run("get", *opts, *names)
+
+    def page_requests(self) -> list[str]:
+        return [p for p in self.site.paths() if p.startswith(PREFIX)]
+
+    def test_get_one_name_makes_exactly_two_requests_the_interval_apart(self):
+        # Plants: get_pages calls self.fetch() after the names; the run does not read robots.txt first; the pace is not the interval.
+        code, out, _ = self.get("A")
+        self.assertEqual((code, self.site.paths()), (0, ["/robots.txt", PREFIX + "A"]))
+        self.assertGreaterEqual(gaps(self.site)[0], 61)
+        self.assertEqual(self.env.clock.sleeps[0], 61, "the first request waits the whole interval too")
+        saved = self.env.data.resolve() / "pages" / (hashlib.sha1((self.env.base + PREFIX + "A").encode()).hexdigest() + ".html.gz")
+        self.assertIn(f"saved: {saved} ", out)
+        self.assertRegex(out, r"\d+ bytes, 0 elements removed, whole")
+        self.assertEqual(self.env.indexed(), [self.env.base + PREFIX + "A"])
+        self.assertIsNone(self.env.stop_record())
+
+    def test_get_takes_at_most_five_names_and_refuses_the_sixth_before_any_request(self):
+        # Plant: GET_MAX_PER_RUN is 6, or the check is dropped.
+        code, _, err = self.get("P0", "P1", "P2", "P3", "P4", "P5")
+        self.assertEqual((code, self.site.requests), (2, []))
+        self.assertIn("at most 5", err)
+        self.assertEqual(self.get("P0", "P1", "P2", "P3", "P4")[0], 0)
+        self.assertEqual(len(self.page_requests()), 5)
+
+    def test_get_makes_at_most_20_page_requests_in_24_hours_counting_every_command(self):
+        # Plants: the count ignores what fetch requested; it counts all time and not the last 24 hours; GET_MAX_PER_DAY is 21.
+        self.assertEqual(self.env.fetch("--max-pages", "3")[0], 0)
+        for names in (("P0", "P1", "P2", "P3", "P4"), ("P5", "P6", "P7", "P8", "P9"), ("P10", "P11", "P12", "P13", "P14"), ("P15", "P16")):
+            self.assertEqual(self.get(*names)[0], 0)
+        self.assertEqual(len(self.page_requests()), 20)
+        before = len(self.site.requests)
+        code, _, err = self.get("P17")
+        self.assertEqual((code, len(self.site.requests)), (2, before), "the 21st request is refused before any request")
+        self.assertIn("allowed from", err)
+        self.assertIsNone(self.env.stop_record(), "a refusal by the limit is not a stop")
+        self.env.clock.advance(DAYS)
+        self.assertEqual(self.get("P17")[0], 0)
+        self.assertEqual(len(self.site.requests), before + 2, "robots.txt and the page")
+
+    def test_get_stops_inside_the_run_when_a_redirect_would_pass_the_daily_limit(self):
+        # Plant: Crawler.get does not count while daily_cap is set.
+        self.site.pages[PREFIX + "R"] = Page("", 301, headers={"Location": PREFIX + "P24"})
+        self.assertEqual(self.env.fetch("--max-pages", "3")[0], 0)
+        for names in (("P0", "P1", "P2", "P3", "P4"), ("P5", "P6", "P7", "P8", "P9"), ("P10", "P11", "P12", "P13", "P14"), ("P15",)):
+            self.assertEqual(self.get(*names)[0], 0)
+        code, out, _ = self.get("R")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.page_requests()[-1], PREFIX + "R", "the redirect target would have been the 21st request")
+        self.assertEqual(len(self.page_requests()), 20)
+        self.assertIn("24 hours reached", out)
+
+    def test_get_does_not_request_a_saved_page_again(self):
+        # Plant: get_pages skips the check of the saved records.
+        self.assertEqual(self.get("A")[0], 0)
+        before = len(self.site.requests)
+        code, out, _ = self.get("A", "/dominiondeck/A".join([self.env.base, ""]))
+        self.assertEqual((code, len(self.site.requests)), (0, before), "no request at all, not even robots.txt")
+        self.assertEqual(out.count("already saved: "), 1)
+        self.assertIn(".html.gz", out)
+
+    def test_get_refresh_needs_a_copy_seven_days_old_and_keeps_the_index_readable(self):
+        # Plants: the age is not checked; Crawler.__init__ reads every index line and not the last one of each URL.
+        self.assertEqual(self.get("A")[0], 0)
+        before = len(self.site.requests)
+        self.env.clock.advance(6.9 * DAYS)
+        code, _, err = self.get("A", opts=("--refresh",))
+        self.assertEqual((code, len(self.site.requests)), (2, before))
+        self.assertIn("at least 7 days", err)
+        self.env.clock.advance(0.1 * DAYS)
+        self.site.pages[PREFIX + "A"] = page(title="A again")
+        code, out, _ = self.get("A", opts=("--refresh",))
+        self.assertEqual((code, self.site.paths()[before:]), (0, ["/robots.txt", PREFIX + "A"]))
+        self.assertIn("saved: ", out)
+        self.assertEqual(self.env.indexed(), [self.env.base + PREFIX + "A"] * 2)
+        self.assertIn("A again", self.env.saved_text(PREFIX + "A"))
+        code, out, _ = self.env.run("status")
+        self.assertEqual(code, 0)
+        self.assertIn("index: saved 1\n", out)
+        self.assertEqual(self.get("A")[0], 0, "a later run reads the refreshed page and its index")
+
+    def test_get_refuses_what_the_crawl_would_not_request_before_any_request(self):
+        # Plants: page_url drops one of its checks: the query, the `::`, the prefix, the excluded names, the host.
+        names = ["A?cmd=edit", "Foo/::attach", "::cmd/list", ":Config", "コメント/X", "Comments/X", "../other/Page", "A#top", "", "  ",
+                 self.env.base + "/other/Page", self.env.base + PREFIX + "A?cmd=edit", self.env.base + PREFIX + "Foo/%3A%3Aattach",
+                 f"{self.env.other.base}{PREFIX}Z", "ftp://x" + PREFIX + "A", self.env.base + PREFIX + "img/pic.png", "."]
+        for name in names:
+            with self.subTest(name):
+                code, _, err = self.get(name)
+                self.assertEqual((code, self.site.requests, self.other_requests()), (2, [], []), err)
+                self.assertIsNone(self.env.stop_record())
+        self.assertEqual(self.get("A", "?")[0], 2, "one bad name refuses the whole run")
+        self.assertEqual(self.site.requests, [])
+
+    def other_requests(self):
+        return self.env.other.requests
+
+    def test_get_does_not_request_what_robots_txt_forbids_and_writes_no_stop_record(self):
+        # Plant: get_pages requests without asking eligible().
+        self.site.pages["/robots.txt"].body += "Disallow: /dominiondeck/Secret\n"
+        code, out, _ = self.get("Secret", "A")
+        self.assertEqual((code, self.site.paths()), (0, ["/robots.txt", PREFIX + "A"]))
+        self.assertIn("not requested: robots.txt does not allow", out)
+        self.assertIsNone(self.env.stop_record())
+
+    def test_get_percent_encodes_a_japanese_title_as_the_server_expects(self):
+        # Plant: the title is sent as it is, or in lower-case hexadecimal.
+        from urllib.parse import quote
+        title = "鍛冶屋/変種"
+        path = PREFIX + quote(title)
+        self.site.pages[path] = page(title="smithy")
+        self.assertEqual(self.get(title)[0], 0)
+        self.assertEqual(self.site.paths(), ["/robots.txt", path])
+        self.assertEqual(self.env.indexed(), [self.env.base + path])
+        before = len(self.site.requests)
+        self.assertEqual(self.get(self.env.base + path)[0], 0)
+        self.assertEqual(len(self.site.requests), before, "the title and its URL are one page")
+
+    def test_get_follows_no_link_of_the_page_it_fetched(self):
+        # Plant: fetch_one(url) admits the links and get_pages drains the queue.
+        self.assertEqual(self.get("A")[0], 0)
+        self.assertEqual(self.site.paths(), ["/robots.txt", PREFIX + "A"], "A links to C and to the top page")
+        self.assertEqual(self.get("B")[0], 0)
+        self.assertEqual(self.site.paths(), ["/robots.txt", PREFIX + "A", "/robots.txt", PREFIX + "B"])
+
+    def test_get_prints_the_404_and_records_it(self):
+        code, out, _ = self.get("Nowhere")
+        self.assertEqual(code, 0)
+        self.assertIn(f"404: {self.env.base}{PREFIX}Nowhere", out)
+        self.assertEqual(self.env.indexed(), [self.env.base + PREFIX + "Nowhere"])
+        self.assertFalse((self.env.data / "pages").exists())
+
+    def test_get_with_a_stop_record_makes_no_request(self):
+        # Plant: neither main nor Crawler.get looks for the stop record when the command is get (each alone is covered by the other).
+        self.env.data.mkdir(parents=True)
+        (self.env.data / "stop.json").write_text('{"time": "t", "reason": "r"}')
+        code, _, err = self.get("A")
+        self.assertEqual((code, self.site.requests), (3, []))
+        self.assertIn("clear-stop is for the human", err)
+
+    def test_a_refusal_with_cf_mitigated_and_retry_after_is_recorded_and_blocks_the_next_get(self):
+        # Plants: Crawler.seen drops a header; a Stop is raised without seen; the value is not cut or not cleaned.
+        self.site.pages[PREFIX + "A"] = Page("denied", 429, headers={"cf-mitigated": "ché" + "a" * 150, "Retry-After": "120"})
+        code, _, err = self.get("A")
+        self.assertEqual(code, 1)
+        record = self.env.stop_record()
+        self.assertEqual((record["status"], record["retry_after"], record["cf_mitigated"]), (429, "120", "ch?" + "a" * 97))
+        self.assertIn("(status 429, cf-mitigated: ch?aaa", err)
+        self.assertIn("Retry-After: 120)", err)
+        before = len(self.site.requests)
+        self.assertEqual((self.get("B")[0], len(self.site.requests)), (3, before))
+        status = self.env.run("status")[1]
+        self.assertIn("status 429", status)
+        self.assertIn("Retry-After: 120", status)
+        self.assertIn("cf-mitigated: ch?aaa", status)
+
+    def test_a_refusal_without_those_headers_records_the_status_and_nulls(self):
+        self.site.pages[PREFIX + "A"] = Page("down", 503)
+        self.assertEqual(self.get("A")[0], 1)
+        record = self.env.stop_record()
+        self.assertEqual((record["status"], record["cf_mitigated"], record["retry_after"]), (503, None, None))
+        self.assertIn("(status 503)", self.env.run("status")[1])
+        env = Env(self)
+        env.site.pages["/robots.txt"] = Page("<html></html>", 200, ctype="text/html")
+        self.assertEqual(env.run("probe")[0], 1)
+        self.assertEqual(env.stop_record()["status"], 200, "any refused response keeps its status")
+
+    def test_a_stop_that_no_response_caused_records_no_response(self):
+        env = Env(self)
+        env.site.pages["/robots.txt"].body += "Crawl-delay: 700\n"
+        self.assertEqual(env.fetch()[0], 1)
+        self.assertEqual(set(env.stop_record()), {"time", "reason"})
+
+    def test_the_interval_floor_is_30_and_the_default_60_for_every_command_that_asks(self):
+        # Plants: MIN_INTERVAL is 5 or 29; DEFAULT_INTERVAL is 10 or is set on one command only.
+        self.assertEqual((crawl.MIN_INTERVAL, crawl.DEFAULT_INTERVAL), (30, 60))
+        parse = crawl.build_parser().parse_args
+        for argv in (["probe"], ["fetch"], ["get", "A"]):
+            self.assertEqual(parse(argv).interval, 60, argv)
+        for cmd in ("get A", "fetch", "probe"):
+            for bad in ("10", "29", "29.99"):
+                code, _, err = self.env.run(*cmd.split(), "--interval", bad)
+                self.assertEqual((code, self.site.requests), (2, []), (cmd, bad))
+                self.assertIn("at least 30", err)
+        self.assertEqual(self.get("A", opts=("--interval", "30"))[0], 0)
+        self.assertEqual(self.env.clock.sleeps[0], 31, "30 and the jitter of the fake clock")
+
+
+class TextCommand(Base):
+    def saved(self, body: str = RICH):
+        self.site.pages[PREFIX + "A"] = Page(body)
+        self.assertEqual(self.env.run("get", "A")[0], 0)
+        self.site.requests.clear()
+
+    def test_text_writes_readable_lines_without_scripts_and_with_a_row_on_one_line(self):
+        # Plants: NOT_TEXT does not drop script and style; a cell marker is a line break; a heading or a list item shares a line.
+        self.saved()
+        code, out, err = self.env.run("text", "A")
+        self.assertEqual((code, err), (0, ""))
+        path = self.env.data.resolve() / "text" / out.split("\t")[0].rsplit("/", 1)[1]
+        self.assertTrue(out.startswith(str(path)), out)
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(text, "Title\none\ntwo\na | b | c\nd | e\npara & more bold\n")
+        self.assertEqual(out.rstrip().split("\t")[1], f"{len(text)} characters")
+
+    def test_text_works_with_a_stop_record_and_makes_no_request(self):
+        # Plants: cmd_text takes the host lock or asks for the stop record; it builds a Crawler.
+        self.saved()
+        (self.env.data / "stop.json").write_text('{"time": "t", "reason": "r"}')
+        with open(crawl.host_lock_path(self.env.base, self.env.hooks()), "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, out, _ = self.env.run("text", self.env.base + PREFIX + "A")
+        self.assertEqual((code, self.site.requests, self.env.other.requests), (0, [], []))
+        self.assertIn("characters", out)
+
+    def test_text_of_a_page_that_is_not_saved_says_so_and_keeps_going(self):
+        self.saved()
+        code, out, err = self.env.run("text", "Nowhere", "A")
+        self.assertEqual((code, self.site.requests), (2, []))
+        self.assertIn("is not saved; get it first", err)
+        self.assertIn("characters", out, "the saved name is still written")
+
+    def test_text_refuses_a_name_the_crawl_would_not_request(self):
+        code, _, err = self.env.run("text", "A?x=1")
+        self.assertEqual((code, self.site.requests), (2, []))
+        self.assertIn("not a page title", err)
+
+    def test_text_reads_nothing_it_cannot_check(self):
+        self.saved()
+        (self.env.data / "index.jsonl").write_text("not json\n")
+        code, _, err = self.env.run("text", "A")
+        self.assertEqual(code, 2)
+        self.assertIn("index.jsonl", err)
+
+    def test_page_text_cases(self):
+        cases = {"<p>a</p><p>b</p>": "a\nb\n", "x<br>y": "x\ny\n", "<td>1</td><td></td><td>3</td>": "1 |  | 3\n",
+                 "<tr><td>1</td><td></td></tr>": "1\n", "<script>a<b</script>t<style>p{}</style>": "t\n", "": "",
+                 "<h2>H</h2>text": "H\ntext\n", "<pre>a  b</pre>": "a b\n", "&lt;b&gt;": "<b>\n"}
+        for markup, want in cases.items():
+            with self.subTest(markup):
+                self.assertEqual(crawl.page_text(markup), want)
 
 if __name__ == "__main__":
     unittest.main()
