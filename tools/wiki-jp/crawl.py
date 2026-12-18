@@ -72,10 +72,16 @@ REMOVED_WORDS = ("comment", "pcmt")
 # The wiki's older in-page comment form is a list item "text -- name <element with this word in its class>". The element goes
 # by REMOVED_WORDS; the name before it goes with it (see strip_html).
 DATE_WORD = "comment_date"
-NAME_SEPARATOR = " -- "
+# The separator: two hyphens with, on each side, whitespace (a non-breaking space or a line break too), &nbsp; as the tokenizer's
+# text holds it, or the edge of the text chunk. "&#45;&#45;" and a longer run of hyphens are not it.
+NAME_SEPARATOR = re.compile(r"(?:(?<!\S)|(?<=&nbsp;))--(?:&nbsp;|\s|\Z)")
+# What a name may hold besides text: these elements only. Any other element in the span (br too) means the span is not a name.
+NAME_INLINE = frozenset("a b strong i em span small font u s del ins code".split())
+NAME_MAX = 40  # characters of a name, whitespace collapsed; a longer span is kept
 MAX_DEPTH = 100  # elements open at once; a page nested deeper is cut there
 CHALLENGE_SCAN = 100_000  # characters of a page read for the challenge words
 REDIRECTS = (301, 302, 303, 307, 308)
+NEW = ".new"  # the suffix of the page restrip writes beside the old one
 DATA_FILES = ("index.jsonl", "requests.log", "events.log", "stop.json", "run.lock", "strip.json", "seeds.txt", "robots.txt",
               "cut-pages.tsv")
 HOST_LOCK_DIR = ".polite-research-crawler"  # under the home directory, created on first use
@@ -428,6 +434,7 @@ class Stripped:
     links: tuple[str, ...] = ()  # the href of every kept <a>
     survey: tuple[tuple[str, int], ...] = ()  # names only: forms, what holds one, and class or id with a probe word
     names_removed: int = 0  # names written before a removed comment date (a name is a span of text and inline elements)
+    names_unsure: int = 0  # comment dates removed with the text before them kept, because it may not be a name (see drop_name_before_date)
 
     @property
     def to_end(self) -> bool:
@@ -507,7 +514,7 @@ def strip_html(page: str, extra) -> Stripped:
     survey: Counter[str] = Counter()
     stack: list[Open] = []
     seen: set[str] = set()  # html, head and body: each starts once
-    removed = hidden = names = pos = 0  # hidden: removed elements open; names: names removed with a comment date
+    removed = hidden = names = unsure = pos = 0  # hidden: removed elements open; names, unsure: see Stripped
     started = closed = False  # content has begun; </body> or </html> has passed
     noscript_end = None  # where a browser with scripting ends the open <noscript>
     bad = CONTROL.search(page)
@@ -521,24 +528,37 @@ def strip_html(page: str, extra) -> Stripped:
         for element in stack:
             tally(element)
         cut = None if why is None else (len(text[:at].encode()), why)
-        return Stripped("".join(out), removed, cut, tuple(links), tuple(sorted(survey.items())), names)
+        return Stripped("".join(out), removed, cut, tuple(links), tuple(sorted(survey.items())), names, unsure)
 
-    def drop_name_before_date() -> bool:
-        """A comment date element starts here, inside the innermost open element, which is where its name stands. In the text this
-        element holds directly, the last NAME_SEPARATOR before the date ends the comment's own text; what follows it, with the
-        inline elements in that span, is the writer's name and goes. Every chunk of `out` after that text is a complete sibling."""
+    def drop_name_before_date() -> None:
+        """A comment date element starts here, inside the innermost open element, which is where its name stands. The last
+        NAME_SEPARATOR in the text this element holds directly ends the comment's own text; what follows it is the writer's name
+        and goes, with its links, but only if all of these hold: the span holds nothing but text and NAME_INLINE elements, its text
+        is at most NAME_MAX characters, and it is not empty. Otherwise the span stays and `unsure` counts it. A date whose parent is
+        an inline element holding text is counted too: its name may stand inside that element, where the rule does not look."""
+        nonlocal names, unsure
         owner = stack[-1] if stack else None
-        at = next(((i, links_at) for i, links_at in reversed(owner.texts) if NAME_SEPARATOR in out[i]), None) if owner else None
-        if at is None:
-            return False
-        i, links_at = at
-        keep = out[i].rfind(NAME_SEPARATOR) + len(NAME_SEPARATOR)
-        if not (out[i][keep:] + "".join(out[i + 1:])).strip():
-            return False  # an empty name: nothing but the date goes
+        if owner is None:
+            return
+        for i, links_at in reversed(owner.texts):
+            if seps := list(NAME_SEPARATOR.finditer(out[i])):
+                break
+        else:
+            unsure += owner.name in NAME_INLINE and any(out[i].strip() for i, _ in owner.texts)
+            return
+        keep = seps[-1].end()
+        span = out[i + 1:]
+        name = " ".join(html.unescape(out[i][keep:] + "".join(c for c in span if not c.startswith("<"))).split())
+        if not name:
+            return  # an empty name: nothing but the date goes
+        tags = [re.match(r"</?([A-Za-z][-A-Za-z0-9]*)", c) for c in span if c.startswith("<")]
+        if len(name) > NAME_MAX or not all(t and t[1].lower() in NAME_INLINE for t in tags):
+            unsure += 1
+            return
         out[i:] = [out[i][:keep]]
         del links[links_at:]
         owner.texts = [t for t in owner.texts if t[0] <= i]
-        return True
+        names += 1
 
     while pos < len(text):
         if text[pos] != "<":
@@ -606,7 +626,7 @@ def strip_html(page: str, extra) -> Stripped:
         strip = should_strip(name, ident, extra)
         removed += strip
         if strip and not hidden and any(DATE_WORD in value.lower() for _, value in ident):
-            names += drop_name_before_date()
+            drop_name_before_date()
         started = True
         if name in ("html", "head", "body"):
             seen.add(name)
@@ -667,7 +687,7 @@ def seconds_until_open(window, ts: float) -> float:
 RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
                 "file": (str, type(None)), "removed": (int,), "to_end": (bool,), "cut": (list, type(None))}
 # Lines written before names were counted lack it; every line written now holds it.
-OPTIONAL_RECORD_TYPES = {"names_removed": (int,)}
+OPTIONAL_RECORD_TYPES = {"names_removed": (int,), "names_unsure": (int,)}
 EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3, "redirect": 4}
 
 
@@ -675,7 +695,7 @@ def is_record(r) -> bool:
     """An index line exactly as Crawler.record writes it."""
     if not (isinstance(r, dict) and RECORD_TYPES.keys() <= r.keys() <= RECORD_TYPES.keys() | OPTIONAL_RECORD_TYPES.keys()
             and all(type(r[k]) in types for k, types in {**RECORD_TYPES, **OPTIONAL_RECORD_TYPES}.items() if k in r)
-            and r.get("names_removed", 0) >= 0):
+            and r.get("names_removed", 0) >= 0 and r.get("names_unsure", 0) >= 0):
         return False
     saved, cut = r["status"] == 200, r["cut"]
     return (canonical(r["url"], r["url"]) == r["url"] and parses_as_time(r["time"]) and r["bytes"] >= 0
@@ -755,7 +775,9 @@ class Store:
         """The index accounts for every file under pages/."""
         pages = self.root / "pages"
         present = {f"pages/{e.name}" for e in os.scandir(pages)} if pages.exists() else set()
-        if extra := present - {r["file"] for r in records if r["file"]}:
+        listed = {r["file"] for r in records if r["file"]}
+        # A page's `.new` file is restrip's own, left by an interruption; the next restrip settles it (see settle_new).
+        if extra := present - listed - {f + NEW for f in listed}:
             raise Stop(f"pages/ holds {len(extra)} files the index does not list, {min(extra)} first; move them away, then clear-stop")
 
     def save_robots(self, body: bytes) -> None:
@@ -835,13 +857,24 @@ class Store:
                 found.top_irregular = fields[2] == "irregular"
         return found
 
-    def read_page(self, record: dict) -> str:
+    def page_bytes(self, path: Path, digest: str) -> bytes | None:
+        """The page in this gzip file if its hash is `digest`, else None."""
         try:
-            data = gzip.decompress((self.root / record["file"]).read_bytes())
-            if hashlib.sha256(data).hexdigest() == record["sha256"]:
-                return data.decode("utf-8")
-        except (OSError, EOFError, zlib.error, ValueError):
-            pass
+            data = gzip.decompress(path.read_bytes())
+        except (OSError, EOFError, zlib.error):
+            return None
+        return data if hashlib.sha256(data).hexdigest() == digest else None
+
+    def read_page(self, record: dict) -> str:
+        """The saved page. Between restrip's index write and its rename the new text is still in `<file>.new`, and the index line
+        already holds its hash: it is read from there. This reads only; restrip finishes the rename."""
+        path = self.root / record["file"]
+        for candidate in (path, path.with_name(path.name + NEW)):
+            if (data := self.page_bytes(candidate, record["sha256"])) is not None:
+                try:
+                    return data.decode("utf-8")
+                except ValueError:
+                    break
         raise Stop(f"{record['file']} is not the page this tool saved for {record['url']}; move it away, then clear-stop")
 
     def stop_reason(self) -> str | None:
@@ -884,6 +917,31 @@ class Store:
     def redirects(self) -> dict[str, str]:
         """Where the last redirect recorded for each URL led (events.log), for the names `get` is asked for again."""
         return {f[2]: f[3] for line in self.lines(self.events_path) if len(f := line.split("\t")) == 4 and f[1] == "redirect"}
+
+    def write_new(self, rel: str, data: bytes) -> None:
+        """restrip, step 1 of 3: the new page beside the old one."""
+        with open(self.root / (rel + NEW), "wb") as f:
+            f.write(gzip.compress(data, mtime=0))
+            f.flush()
+            os.fsync(f.fileno())
+
+    def finish_new(self, rel: str) -> None:
+        """restrip, step 3 of 3: the new page over the old one."""
+        os.replace(self.root / (rel + NEW), self.root / rel)
+
+    def settle_new(self, records: list[dict]) -> None:
+        """What an interrupted restrip left, settled before the next one starts. A `<file>.new` whose hash is the one the index
+        line holds had its index write done, and is renamed into place. Any other leftover `.new` is from before the index write; the
+        page it belongs to still matches its line, and the leftover is deleted. One that no line accounts for is left where it is."""
+        last = {r["file"]: r for r in records if r["file"]}  # the last line of a URL is the last of its file
+        pages = self.root / "pages"
+        for e in sorted(os.scandir(pages), key=lambda e: e.name) if pages.exists() else []:
+            rel = f"pages/{e.name}"
+            if rel.endswith(NEW) and (record := last.get(rel[:-len(NEW)])):
+                if self.page_bytes(Path(e.path), record["sha256"]) is not None:
+                    self.finish_new(record["file"])
+                else:
+                    os.unlink(e.path)
 
     def save_page(self, url: str, data: bytes) -> str:
         rel = page_file(url)
@@ -1240,7 +1298,8 @@ class Crawler:
             {"url": url, "status": status, "time": self.store.stamp(), "bytes": size, "sha256": digest, "file": file,
              "removed": stripped.removed if stripped else 0, "to_end": bool(stripped and stripped.to_end),
              "cut": list(stripped.cut) if stripped and stripped.cut else None,
-             "names_removed": stripped.names_removed if stripped else 0}))
+             "names_removed": stripped.names_removed if stripped else 0,
+             "names_unsure": stripped.names_unsure if stripped else 0}))
         self.done.add(url)
 
     def follow(self, url: str) -> tuple[str, Reply] | None:
@@ -1281,7 +1340,8 @@ class Crawler:
         if links:
             for href in stripped.links:
                 self.admit(href, url)
-        names = f", {stripped.names_removed} names removed" if stripped.names_removed else ""
+        names = (f", {stripped.names_removed} names removed" if stripped.names_removed else "") + (
+            f", {stripped.names_unsure} dates removed with the text before them kept (names_unsure)" if stripped.names_unsure else "")
         return (f"saved: {self.store.root / rel} {len(reply.body)} bytes, {stripped.removed} elements removed{names}, "
                 + ("whole" if stripped.cut is None else f"cut at byte {stripped.cut[0]} ({stripped.cut[1]})"))
 
@@ -1425,8 +1485,9 @@ def restripped(record: dict, text: str, extra) -> Stripped | str:
 
 def cmd_restrip(store: Store) -> int:
     """No request, no host lock, no stop record read: the saved copies only. Each page is stripped again by the current rules; one
-    that changes is written back and its index line (the last for its URL, in place, so that its time stays) gets the new hash
-    and the counters added to. The lock of the data directory keeps a running fetch from appending while the index is replaced."""
+    that changes is written back in three steps (the new page as `<file>.new`; the index line, the last for its URL, in place so
+    that its time stays, with the new hash and the counters added to; the rename over the old page), and an interruption between
+    two of them is settled at the start of the next run (Store.settle_new). The lock of the data directory keeps a running fetch from appending while the index is replaced."""
     try:
         lock = take_lock(store.root / "run.lock")
     except ConfigError as e:
@@ -1438,6 +1499,7 @@ def cmd_restrip(store: Store) -> int:
     changed = kept = 0
     try:
         records = store.records()
+        store.settle_new(records)
         extra = load_strip(store.root)
         last = {r["url"]: n for n, r in enumerate(records)}
         saved = [n for n in last.values() if records[n]["file"]]
@@ -1452,10 +1514,12 @@ def cmd_restrip(store: Store) -> int:
             if again.text == text:
                 continue
             data = again.text.encode()
-            store.save_page(record["url"], data)
+            store.write_new(record["file"], data)
             records[n] = {**record, "sha256": hashlib.sha256(data).hexdigest(), "removed": record["removed"] + again.removed,
-                          "names_removed": record.get("names_removed", 0) + again.names_removed}
+                          "names_removed": record.get("names_removed", 0) + again.names_removed,
+                          "names_unsure": record.get("names_unsure", 0) + again.names_unsure}
             store.replace_index(records)
+            store.finish_new(record["file"])
             print(f"changed: {store.root / record['file']}, {again.removed} elements and {again.names_removed} names removed")
             changed += 1
         print(f"{changed} of {len(saved)} saved pages changed")
@@ -1488,6 +1552,9 @@ def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> i
     for why, count in Counter(r["cut"][1] for r in cut).most_common():
         print(f"  {count} x {why}")
     print(f"comment names: {sum(r.get('names_removed', 0) for r in saved)} removed with their dates")
+    unsure = [r for r in saved if r.get("names_unsure", 0)]
+    print(f"names_unsure: {sum(r['names_unsure'] for r in unsure)} dates removed with the text before them kept, in {len(unsure)} pages"
+          + (" (read those pages by hand): " + ", ".join(r["file"] for r in unsure[:5]) if unsure else ""))
     print(f"cut pages: {len(cut)}" + (f", listed with the reason and the byte offset in {listing}" if cut else ""))
     print(f"frontier: {len(crawler.queue)}" + ("" if robots else " (no run has read robots.txt yet, so its rules are not applied)"))
     print("stop record: " + (store.stop_reason() or "none"))
