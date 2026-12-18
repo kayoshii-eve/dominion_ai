@@ -3429,6 +3429,17 @@ pub(crate) mod kit {
             self.keep(&steps);
         }
 
+        /// Runs `steps` in order at the decision in progress, as a hook would plan them, up to
+        /// the next decision: for a step no running card plans yet (Famine's `DiscardAside`).
+        pub(crate) fn run_steps(&mut self, steps: &[crate::turn::Step]) {
+            for &st in steps.iter().rev() {
+                self.s.stack.push(Frame::Engine(EngineFrame::Step(st)));
+            }
+            let mut measured = Steps::measuring();
+            self.s.run_with(&mut self.rng, &mut measured);
+            self.keep(&measured);
+        }
+
         pub(crate) fn step(&mut self, c: Choice) {
             let mut steps = Steps::measuring();
             self.s.step_with(c, &mut self.rng, &mut steps).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
@@ -3605,6 +3616,11 @@ pub(crate) mod kit {
         }
 
         /// Test setup, not a game move: `p` holds `n` Debt tokens.
+        /// Sets the turn's `NoActionBuys`, as Deluded does.
+        pub(crate) fn no_action_buys(&mut self) {
+            self.s.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
+        }
+
         pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
             self.s.tokens[p.index()].debt = n;
         }

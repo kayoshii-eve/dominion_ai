@@ -490,6 +490,15 @@ expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
 expect heir_ask_unsure_above_a_throne_room_with_picks_left "test result: FAILED" \
   "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asked < p\.times && by != id::VASSAL \{\n                return HeirAsk::No;\n            \}\n//'" \
   "a_throne_room_s_pick_above_an_estate_keeps_the_record"
+expect library_reads_printed_types "test result: FAILED" \
+  "edit src/cards/dominion/library.rs 's/did\.card\.filter\(\|&c\| h\.state\(\)\.types_of\(c\)\.has\(Types::ACTION\)\)/did.card.filter(|\&c| crate::ids::info(h.state().id(c)).types.has(Types::ACTION))/'" \
+  "library_may_set_aside_an_estate_only_in_the_buyer_s_turns"
+expect no_action_buys_reads_printed_types "test result: FAILED" \
+  "edit src/turn.rs 's/let action = s\.types_of\(k\)\.has\(Types::ACTION\);/let action = crate::ids::info(s.id(k)).types.has(Types::ACTION);/'" \
+  "no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns"
+expect discard_aside_reads_printed_types "test result: FAILED" \
+  "edit src/turn.rs 's/only\.is_none_or\(\|t\| s\.types_of\(k\)\.has\(Types\(1 << t\)\)\)/only.is_none_or(|t| crate::ids::info(s.id(k)).types.has(Types(1 << t)))/'" \
+  "discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns"
 
 if [[ $list == yes ]]; then
   exit 0

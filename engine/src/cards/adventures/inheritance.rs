@@ -344,4 +344,58 @@ mod tests {
         g.play(id::ESTATE);
         assert_eq!((g.coins(), g.size(Loc::Hand(P1))), (2, 3));
     }
+    /// Library, drawing an Estate in the buyer's turn, may set it aside as an Action; in the
+    /// turn of the other player, who did not buy, the Estate is drawn with no choice.
+    #[test]
+    fn library_may_set_aside_an_estate_only_in_the_buyer_s_turns() {
+        let hand = [id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        let top = [id::ESTATE, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = heir(&["Village", "Library"], "Village", &hand, &top);
+        g.play(id::LIBRARY);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::LIBRARY)), "the Estate is an Action");
+        let mut g = game(&["Village", "Library"], &["Inheritance"]);
+        buy(&mut g, P0, Some(id::VILLAGE));
+        turn(&mut g, P1, &hand, &top);
+        g.play(id::LIBRARY);
+        assert_ne!(g.asks().map(|a| a.1), Some(Asker::Card(id::LIBRARY)), "P1 has not bought it");
+        assert_eq!(g.count(Loc::Hand(P1), id::ESTATE), 1);
+    }
+
+    /// A player who may not buy Actions this turn (Deluded) may not buy an Estate in the
+    /// buyer's turns, and may in the other player's.
+    #[test]
+    fn no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns() {
+        let mut g = game(&["Village"], &["Inheritance"]);
+        buy(&mut g, P0, Some(id::VILLAGE));
+        g.next_turn();
+        to_buy(&mut g, P0, &[id::COPPER; 5]);
+        g.no_action_buys();
+        assert!(!g.legal().contains(&card(id::ESTATE)), "an Action in P0's turn");
+        assert!(g.legal().contains(&card(id::COPPER)));
+        to_buy(&mut g, P1, &[id::COPPER; 5]);
+        g.no_action_buys();
+        assert!(g.legal().contains(&card(id::ESTATE)), "not an Action in P1's turn");
+    }
+
+    /// Discarding the Actions of the open set-aside group (Famine) discards an Estate in the
+    /// buyer's turn, whoever owns it, and keeps it in the other player's turn.
+    #[test]
+    fn discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns() {
+        use crate::turn::Step;
+        let only = Some(Types::ACTION.lowest());
+        let top = [id::ESTATE, id::VILLAGE, id::COPPER, id::COPPER, id::COPPER];
+        for (p, estates) in [(P0, 1), (P1, 0)] {
+            let mut g = game(&["Village"], &["Inheritance"]);
+            buy(&mut g, P0, Some(id::VILLAGE));
+            turn(&mut g, p, &[id::COPPER; 5], &top);
+            let discard = g.count(Loc::Discard(p), id::ESTATE);
+            g.run_steps(&[
+                Step::RevealTop { player: p, n: 3 },
+                Step::DiscardAside { player: p, only },
+                Step::ShuffleAsideIntoDeck { player: p },
+            ]);
+            assert_eq!(g.count(Loc::Discard(p), id::ESTATE) - discard, estates, "{p:?}");
+            assert_eq!(g.count(Loc::Discard(p), id::VILLAGE), 1, "{p:?}");
+        }
+    }
 }
