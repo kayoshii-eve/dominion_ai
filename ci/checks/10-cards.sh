@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../.."
 
 uv run tools/cards/validate.py
 uv run tools/cards/test_cards.py
+uv run tools/cards/capacity.py --check
 uv run tools/wiki/test_wiki.py
 uv run tools/wiki-jp/test_crawl.py
 

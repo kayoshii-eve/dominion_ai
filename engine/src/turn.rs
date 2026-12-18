@@ -404,7 +404,7 @@ pub(crate) enum Step {
     DeckToDiscard {
         player: Player,
     },
-    /// Plays `card` from `from`, `times` plays in a row. `by` is added to its `keeps`. The hooks
+    /// Plays `card` from `from`, `times` plays in a row. `by` keeps it (`Zones::keep`). The hooks
     /// that run are `State::behavior_of(card, owner)`: an owner's Estate with an inherited card
     /// runs that card's instructions (Dominion-Adventures-Rules p.17). `repeats_last`: the plays
     /// after the first keep what they set up for later turns (`Plan::play` decides).
@@ -1585,7 +1585,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::Replay { target, by } => {
             let found = target.and_then(|r| s.zones.find(r).map(|c| (r, c.owner(), c.card())));
             let Some((r, owner, card)) = found else { return Some(none) };
-            // `by` joins the target's `keeps` before anything else runs, as Throne Room's does in
+            // `by` keeps the target (`Zones::keep`) before anything else runs, as Throne Room does in
             // `Step::Play`: the called Royal Carriage is not busy, and once kept it cannot settle.
             // It then leaves play no earlier than the target (Dominion-Adventures-Rules p.15).
             // Reading, through the one-step rule of `Zones::staying`: a Carriage that replayed a
@@ -2178,9 +2178,14 @@ mod rules {
     fn play_all_stops_when_no_in_play_record_is_free() {
         let mut g = Game::new(&["Village"], Rules::default());
         g.hand(P0, &[(id::SILVER, 5)]);
-        let (copper, gold, silver) = (g.slot(id::COPPER), g.slot(id::GOLD), g.slot(id::SILVER));
-        for _ in 0..crate::zones::IN_PLAY_CAP {
-            let k = if g.s.count(Loc::Supply, copper) > 0 { copper } else { gold };
+        let (copper, silver) = (g.slot(id::COPPER), g.slot(id::SILVER));
+        for i in 0..crate::zones::IN_PLAY_CAP {
+            let k = if g.s.count(Loc::Supply, copper) > 0 {
+                copper
+            } else {
+                g.s.kinds.slots().nth(i % 3 + 4).expect("a Victory or Curse pile")
+            };
+            g.s.zones.set_supply(k, g.s.count(Loc::Supply, k).max(1));
             g.mv(P0, Move::Gain(k, GainTo::Hand));
             let busy = g.s.zones.enter_play(&g.s.kinds, P0, k, Loc::Hand(P0), crate::state::HostSet::EMPTY, &mut g.rng);
             assert!(busy.is_some(), "a free record");
@@ -2649,7 +2654,7 @@ mod rules {
     /// record is live, `enter_play` settles one that nothing pins; the records pinned are at
     /// most `pinned_bound` less the play that enters, and setup refuses a kingdom whose bound
     /// passes `IN_PLAY_CAP`. This kingdom holds four kinds that pin (Throne Room, Vassal,
-    /// Caravan, Outpost), one record a copy: 41 of 64. Here all 64 records are live
+    /// Caravan, Outpost), one record a copy: 41 of `IN_PLAY_CAP`. Here every record is live
     /// and none pinned, and the Village is played: in play, its Action used, out of the hand
     /// (Dominion2nd p.8: a played card goes into play).
     #[test]
@@ -2671,14 +2676,19 @@ mod rules {
         assert!(k.pinned_bound() < crate::zones::IN_PLAY_CAP);
         let mut g = Game::new(&["Village"], Rules::default());
         g.hand(P0, &[(id::VILLAGE, 1), (id::COPPER, 4)]);
-        let (silver, gold) = (g.slot(id::SILVER), g.slot(id::GOLD));
-        for _ in 0..crate::zones::IN_PLAY_CAP {
-            let k = if g.s.count(Loc::Supply, silver) > 0 { silver } else { gold };
+        let silver = g.slot(id::SILVER);
+        for i in 0..crate::zones::IN_PLAY_CAP {
+            let k = if g.s.count(Loc::Supply, silver) > 0 {
+                silver
+            } else {
+                g.s.kinds.slots().nth(i % 3 + 4).expect("a Victory or Curse pile")
+            };
+            g.s.zones.set_supply(k, g.s.count(Loc::Supply, k).max(1));
             g.mv(P0, Move::Gain(k, GainTo::Hand));
             let r = g.s.zones.enter_play(&g.s.kinds, P0, k, Loc::Hand(P0), crate::state::HostSet::EMPTY, &mut g.rng);
             g.s.zones.set_busy(r.expect("a free record"), false);
         }
-        assert_eq!(g.s.zones.records(crate::state::HostSet::EMPTY), (64, 0));
+        assert_eq!(g.s.zones.records(crate::state::HostSet::EMPTY), (crate::zones::IN_PLAY_CAP, 0));
         g.action_phase();
         g.step(g.card(id::VILLAGE));
         let village = g.slot(id::VILLAGE);
@@ -2917,7 +2927,7 @@ mod play_in_place {
     /// which plays the second Band of Misfits from the hand twice. Nothing keeps the second one
     /// (the Supply Throne Room is not in play), so its record is busy only by this mark, and both
     /// live records must stay busy at each of its decisions, after an inner Village included.
-    /// Settling happens at the 64-record cap, which no hand reaches, so only the mark itself and
+    /// Settling happens when the record table is full, which no hand reaches, so only the mark itself and
     /// this count show it.
     #[test]
     fn an_inner_play_leaves_its_host_s_record_busy() {
