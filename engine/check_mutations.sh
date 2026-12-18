@@ -373,7 +373,7 @@ expect way_runs_the_card_s_own_instructions "test result: FAILED" \
   "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
   "a_duration_played_only_by_the_way_is_discarded_at_clean_up"
 expect aside_card_moves_itself "test result: FAILED" \
-  "edit src/turn.rs 's/Me::new\(me\.owner, me\.host, This::Aside, card\)/Me::new(me.owner, me.host, This::InPlay(me.host), card)/'" \
+  "edit src/turn.rs 's/This::Supply\(_\) \| This::Aside => none,/This::Supply(_) => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
   "a_set_aside_ratcatcher_does_not_go_to_the_mat"
 expect mouse_in_the_kingdom_accepted "test result: FAILED" \
   "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \

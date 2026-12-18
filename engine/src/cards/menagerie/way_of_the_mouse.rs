@@ -45,7 +45,8 @@ mod tests {
     /// p.14, the February 2025 errata).
     #[test]
     fn setup_refuses_a_mouse_card_the_way_cannot_take() {
-        let way = |piles: &[&str], m: &str| Kingdom::from_names(piles, &["Way of the Mouse"]).and_then(|k| k.with_mouse(m));
+        let way =
+            |piles: &[&str], m: &str| Kingdom::from_names(piles, &["Way of the Mouse"]).and_then(|k| k.with_mouse(m));
         let why = |r: Result<Kingdom, SetupError>| match r {
             Err(SetupError::Mouse { why, .. }) => why,
             other => panic!("{other:?}"),
@@ -95,7 +96,12 @@ mod tests {
     /// turn, and it is discarded at Clean-up (Dominion-Menagerie-Rules p.3).
     #[test]
     fn a_duration_played_only_by_the_way_is_discarded_at_clean_up() {
-        let mut g = game(&["Caravan"], "Village", &[id::CARAVAN, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12]);
+        let mut g = game(
+            &["Caravan"],
+            "Village",
+            &[id::CARAVAN, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 12],
+        );
         g.play(id::CARAVAN);
         g.step(WAY);
         g.next_turn();
@@ -127,7 +133,12 @@ mod tests {
     /// stays in play (Dominion-Menagerie-Rules p.14).
     #[test]
     fn a_set_aside_ratcatcher_does_not_go_to_the_mat() {
-        let mut g = game(&["Smithy"], "Ratcatcher", &[id::SMITHY, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 5]);
+        let mut g = game(
+            &["Smithy"],
+            "Ratcatcher",
+            &[id::SMITHY, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 5],
+        );
         g.play(id::SMITHY);
         g.step(WAY);
         assert_eq!(g.count(Loc::Tavern(P0), id::RATCATCHER), 0);
@@ -140,7 +151,12 @@ mod tests {
     /// asks the Way again.
     #[test]
     fn royal_carriage_replays_a_ratcatcher_that_used_the_way() {
-        let mut g = game(&["Ratcatcher", "Royal Carriage"], "Village", &[id::RATCATCHER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12]);
+        let mut g = game(
+            &["Ratcatcher", "Royal Carriage"],
+            "Village",
+            &[id::RATCATCHER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 12],
+        );
         g.set_actions(1);
         let mut h = g;
         h.to_mat(P0, id::ROYAL_CARRIAGE);
@@ -169,7 +185,11 @@ mod tests {
             // The only Supply card it can play is the Smithy: the rules pick it.
             assert!(way_choice(&g), "{by:?}: the Smithy's play asks");
             g.step(WAY);
-            assert_eq!((g.actions(), g.count(Loc::Hand(P0), id::COPPER)), (2, 5), "{by:?}: the Village, not the Smithy");
+            assert_eq!(
+                (g.actions(), g.count(Loc::Hand(P0), id::COPPER)),
+                (2, 5),
+                "{by:?}: the Village, not the Smithy"
+            );
             assert_eq!(g.played(id::SMITHY), 1, "{by:?}");
             assert_eq!(g.played(id::VILLAGE), 1, "{by:?}");
         }
@@ -210,7 +230,12 @@ mod tests {
     /// own play does not, and nothing keeps the card it played.
     #[test]
     fn a_set_aside_vassal_plays_a_card_that_can_use_the_way() {
-        let mut g = game(&["Smithy", "Festival"], "Vassal", &[id::SMITHY, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::FESTIVAL, id::COPPER, id::COPPER]);
+        let mut g = game(
+            &["Smithy", "Festival"],
+            "Vassal",
+            &[id::SMITHY, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::FESTIVAL, id::COPPER, id::COPPER],
+        );
         g.play(id::SMITHY);
         g.step(WAY);
         g.step(card(id::FESTIVAL));
@@ -224,7 +249,12 @@ mod tests {
     /// The set-aside Merchant's later effect works for its player: the first Silver gives +1.
     #[test]
     fn a_set_aside_merchant_adds_a_coin_to_the_first_silver() {
-        let mut g = game(&["Smithy"], "Merchant", &[id::SMITHY, id::SILVER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 5]);
+        let mut g = game(
+            &["Smithy"],
+            "Merchant",
+            &[id::SMITHY, id::SILVER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 5],
+        );
         g.play(id::SMITHY);
         g.step(WAY);
         g.play(id::SILVER);
