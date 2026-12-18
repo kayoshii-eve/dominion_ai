@@ -2632,8 +2632,8 @@ mod rules {
     /// An Action played from the Action decision always finds an in-play record. When every
     /// record is live, `enter_play` settles one that nothing pins; the records pinned are at
     /// most `pinned_bound` less the play that enters, and setup refuses a kingdom whose bound
-    /// passes `IN_PLAY_CAP`. The deepest kingdom of the cards the engine runs holds every kind
-    /// that pins (Throne Room, Vassal, Caravan, Outpost): 51 of 64. Here all 64 records are live
+    /// passes `IN_PLAY_CAP`. This kingdom holds four kinds that pin (Throne Room, Vassal,
+    /// Caravan, Outpost), one record a copy: 41 of 64. Here all 64 records are live
     /// and none pinned, and the Village is played: in play, its Action used, out of the hand
     /// (Dominion2nd p.8: a played card goes into play).
     #[test]
@@ -2651,7 +2651,7 @@ mod rules {
             "Market",
         ];
         let k = Kingdom::from_names(&worst, &[]).expect("runs");
-        assert_eq!(k.pinned_bound(), 51);
+        assert_eq!(k.pinned_bound(), 41);
         assert!(k.pinned_bound() < crate::zones::IN_PLAY_CAP);
         let mut g = Game::new(&["Village"], Rules::default());
         g.hand(P0, &[(id::VILLAGE, 1), (id::COPPER, 4)]);

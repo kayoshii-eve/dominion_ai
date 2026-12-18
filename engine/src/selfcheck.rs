@@ -56,10 +56,11 @@ pub const BASE_SET: [&str; 26] = [
 /// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
-/// Band of Misfits (Dominion-Rules-DarkAges p.5). A
+/// Band of Misfits (Dominion-Rules-DarkAges p.5) and Royal Carriage (Dominion-Adventures-Rules
+/// p.15). A
 /// self-check kingdom is ten of them, as the rulebook asks (Dominion2nd p.3). Appending keeps
 /// every shorter prefix (`pool`) drawing the kingdoms it drew before the cards after it ran.
-pub const KINGDOM_CARDS: [&str; 31] = [
+pub const KINGDOM_CARDS: [&str; 32] = [
     "Artisan",
     "Bandit",
     "Bureaucrat",
@@ -91,6 +92,7 @@ pub const KINGDOM_CARDS: [&str; 31] = [
     "Workshop",
     "Ratcatcher",
     "Band of Misfits",
+    "Royal Carriage",
 ];
 
 /// The pool of `n` kingdom cards, by its size: the base set alone (26), or the first `n` of
@@ -196,8 +198,33 @@ pub struct Reserve {
     pub empty_hand_calls: u64,
     /// Throne Room's choices of one.
     pub throne_room_plays: u64,
+    /// Royal Carriage's calls, each one a replay, by the kind of the card replayed (`REPLAYED`,
+    /// the last place: any other kind).
+    pub replays: [u64; REPLAYED.len() + 1],
     /// The turn of the last call and the calls in it, while a game runs.
     turn: (u16, u64),
+}
+
+/// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
+const REPLAYED: [(CardId, &str); 6] = [
+    (id::CARAVAN, "caravan"),
+    (id::THRONE_ROOM, "throne_room"),
+    (id::BAND_OF_MISFITS, "band_of_misfits"),
+    (id::VASSAL, "vassal"),
+    (id::OUTPOST, "outpost"),
+    (id::RATCATCHER, "ratcatcher"),
+];
+
+/// The kind of the card whose `ActionResolved` window is open: the record of the nearest
+/// `NextPlay` below the decision.
+fn window_card(s: &State) -> Option<CardId> {
+    s.stack.as_slice().iter().rev().find_map(|f| match *f {
+        Frame::Engine(EngineFrame::NextPlay { me, .. }) => match me.this {
+            This::InPlay(r) => s.zones.find(r).map(|c| s.kinds.id_of(c.card())),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 impl Reserve {
@@ -216,6 +243,10 @@ impl Reserve {
                 self.turn =
                     if self.turn.0 == s.turn.number { (s.turn.number, self.turn.1 + 1) } else { (s.turn.number, 1) };
                 self.turns_with_two_calls += u64::from(self.turn.1 == 2);
+                if id == id::ROYAL_CARRIAGE {
+                    let kind = window_card(s).and_then(|c| REPLAYED.iter().position(|&(k, _)| k == c));
+                    self.replays[kind.unwrap_or(REPLAYED.len())] += 1;
+                }
             }
             Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => self.throne_room_plays += 1,
             _ => {}
@@ -231,6 +262,7 @@ impl Reserve {
         self.possessed_calls += game.possessed_calls;
         self.empty_hand_calls += game.empty_hand_calls;
         self.throne_room_plays += game.throne_room_plays;
+        self.replays.iter_mut().zip(game.replays).for_each(|(n, x)| *n += x);
     }
 }
 
@@ -344,6 +376,7 @@ impl Reserve {
             possessed_calls,
             empty_hand_calls,
             throne_room_plays,
+            replays,
             turn: _,
         } = *later;
         self.played_games += played_games;
@@ -353,6 +386,7 @@ impl Reserve {
         self.possessed_calls += possessed_calls;
         self.empty_hand_calls += empty_hand_calls;
         self.throne_room_plays += throne_room_plays;
+        self.replays.iter_mut().zip(replays).for_each(|(n, x)| *n += x);
     }
 }
 
@@ -464,6 +498,16 @@ impl fmt::Display for Report {
                 r.empty_hand_calls,
                 r.throne_room_plays
             )?;
+        }
+        if self.plays.get(&id::ROYAL_CARRIAGE).is_some_and(|&n| n > 0) {
+            let by_kind: Vec<String> = REPLAYED
+                .iter()
+                .map(|&(_, name)| name)
+                .chain(["other"])
+                .zip(r.replays)
+                .map(|(k, n)| format!("{k}={n}"))
+                .collect();
+            writeln!(f, "carriage calls={} replays={}", r.replays.iter().sum::<u64>(), by_kind.join(" "))?;
         }
         let x = &self.misfits;
         if x.played_games > 0 {
