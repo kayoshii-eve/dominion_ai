@@ -44,7 +44,11 @@ impl Decide<Inheritance> for Choose {
         let t = s.types_of(card);
         let cost = s.cost_of(card);
         let plain = !cost.potion && cost.debt == 0;
-        t.has(Types::ACTION) && !t.has(Types::COMMAND) && !t.has(Types::DURATION) && plain && cost.coins <= 4
+        t.has(Types::ACTION)
+            && !t.has(Types::COMMAND)
+            && !t.has(Types::DURATION)
+            && plain
+            && cost.coins <= 4
             && s.in_supply(card)
     }
 
@@ -208,10 +212,12 @@ mod tests {
     /// the Estate stays in play. Each counts as a play.
     #[test]
     fn an_estate_plays_the_set_aside_card_which_stays() {
-        let mut g = heir(&["Village"], "Village", &[id::ESTATE, id::ESTATE, id::COPPER, id::COPPER, id::COPPER], &[
-            id::COPPER;
-            5
-        ]);
+        let mut g = heir(
+            &["Village"],
+            "Village",
+            &[id::ESTATE, id::ESTATE, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 5],
+        );
         g.play(id::ESTATE);
         assert_eq!(g.actions(), 2);
         assert_eq!((g.played(id::ESTATE), g.played(id::VILLAGE)), (1, 1));
@@ -293,7 +299,8 @@ mod tests {
     /// set-aside card's play does not.
     #[test]
     fn an_estate_asks_the_way_and_its_set_aside_card_does_not() {
-        let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse", "Inheritance"]).and_then(|k| k.with_mouse("Village"));
+        let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse", "Inheritance"])
+            .and_then(|k| k.with_mouse("Village"));
         let mut g = Game::of(k.expect("a kingdom"), Rules::default(), 17);
         buy(&mut g, P0, Some(id::SMITHY));
         let hand = [id::ESTATE, id::ESTATE, id::COPPER, id::COPPER, id::COPPER];
