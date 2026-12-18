@@ -184,6 +184,23 @@ expect in_place_fired_unhandled "error[E0004]" \
 expect card_reads_a_play_s_record "error[E0616]" \
   "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
 
+# Royal Carriage's replay: the called copy joins the replayed card's keeps (it stays with a
+# Duration card, and cannot settle while every record is in use), the replay keeps what it sets
+# up for a later turn, it opens no window of its own (the window it runs in offers the next call,
+# and nested windows would pass the stack bound), and a call is not a play that resolves.
+expect replay_keeps_nothing "test result: FAILED" \
+  "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
+  "a_carriage_that_replayed_caravan with_every_record_in_use"
+expect replay_drops_what_it_sets_up "test result: FAILED" \
+  "edit src/turn.rs 's/This::InPlay\(r\), runs\), card, true\);/This::InPlay(r), runs), card, false);/'" \
+  "a_carriage_that_replayed_caravan"
+expect replay_opens_its_own_window "test result: FAILED" \
+  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), runs\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), runs), card, 0, true, true);/'" \
+  "a_chain_with_royal_carriage two_carriages_both"
+expect call_resolves_like_a_play "test result: FAILED" \
+  "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
+  "a_called_ratcatcher_is_offered_no_call"
+
 # The parallel checks (par.rs): a tally's merge names every field, so a new field that the merge
 # does not add cannot compile; the split of the indices and the second pass over the ranges
 # after a failure are held by unit tests that compare the tallies at several thread counts.

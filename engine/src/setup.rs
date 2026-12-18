@@ -108,11 +108,11 @@ impl Runs {
 
 /// The kinds the run loop runs: the seven basic cards, the 26 kingdom cards of the base set
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
-/// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher (Dominion-Adventures-Rules p.5, p.14), and
-/// Band of Misfits (Dominion-Rules-DarkAges p.5). A kingdom that needs any other card is refused
+/// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher and Royal Carriage
+/// (Dominion-Adventures-Rules p.5, p.14), and Band of Misfits (Dominion-Rules-DarkAges p.5). A kingdom that needs any other card is refused
 /// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
 /// reached. Those units add their cards here.
-const RUNS: [Runs; 39] = [
+const RUNS: [Runs; 40] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -163,6 +163,10 @@ const RUNS: [Runs; 39] = [
     // for a card to trash; the answer's trash, then the trash window in its place (1).
     row(id::RATCATCHER, 3, 0, 0).starts(1),
     row(id::REMODEL, 1, 2, 0),
+    // The Action, the move to the Tavern mat. Called, it writes the replay (1), whose play is a
+    // level of its own (`card_players`). Pins itself and the card it replayed, which keeps it
+    // (`Step::Replay`); that card may be pinned by nothing else, a Village played from hand.
+    row(id::ROYAL_CARRIAGE, 2, 0, 1).pins(2),
     // Answer: a trash or discard from the deck, its window under the next ask: 2.
     row(id::SENTRY, 4, 2, 0),
     row(id::SMITHY, 1, 0, 0),
@@ -438,7 +442,9 @@ impl Kingdom {
     ///   1 per copy, and the innermost play is the 1 above;
     /// - Band of Misfits keeps nothing and nothing keeps it: a Supply Throne Room it plays adds
     ///   no record to the `keeps` of the card it plays (`Plan::play`). It is busy while the card
-    ///   it plays where it lies resolves, one link of the chain above: 1 per copy.
+    ///   it plays where it lies resolves, one link of the chain above: 1 per copy;
+    /// - a called Royal Carriage is kept by the card it replayed, which then keeps something, for
+    ///   the rest of the turn or longer: 2 per copy, as a copy is called at most once a turn.
     pub(crate) fn pinned_bound(&self) -> usize {
         self.pinned_bound_in(&RUNS)
     }
@@ -612,14 +618,15 @@ mod tests {
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
         let mut pool = crate::selfcheck::KINGDOM_CARDS.to_vec();
+        pool.push("Royal Carriage");
         pool.sort();
-        assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
+        assert_eq!(accepted, pool, "setup accepts the self-check's pool and Royal Carriage, which is not in it yet");
         assert_eq!(
             accepted.len(),
-            31,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher and Band of Misfits"
+            32,
+            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage and Band of Misfits"
         );
-        for name in ["Royal Carriage", "Overlord", "Werewolf", "Druid", "Pooka"] {
+        for name in ["Overlord", "Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
@@ -751,6 +758,7 @@ mod tests {
             "Ratcatcher starts",
             "Remodel plan",
             "Remodel cont",
+            "Royal Carriage plan",
             "Sentry cont",
             "Smithy plan",
             "Throne Room plan",
@@ -833,8 +841,9 @@ mod tests {
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
-    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1, a Band of Misfits 1. With every such
-    /// pile in the kingdom it stays under the 64 records of `IN_PLAY_CAP`.
+    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1, a Band of Misfits 1, a Royal Carriage
+    /// 2. With every such pile but Royal Carriage's in the kingdom it stays under the 64 records of
+    /// `IN_PLAY_CAP`; with Royal Carriage's too it passes them, and setup refuses that kingdom.
     #[test]
     fn each_copy_pins_the_records_of_its_row() {
         let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();
@@ -844,6 +853,40 @@ mod tests {
         let all = ["Throne Room", "Vassal", "Caravan", "Outpost", "Band of Misfits"];
         assert_eq!(pinned(&all), 61);
         assert!(pinned(&all) <= IN_PLAY_CAP);
+        assert_eq!(pinned(&["Royal Carriage"]), 21);
+        let with_rc = ["Throne Room", "Vassal", "Caravan", "Outpost", "Band of Misfits", "Royal Carriage"];
+        let k = Kingdom::from_names(&with_rc, &[]).expect("names");
+        let refused = SetupError::Capacity { what: "pinned in-play records", need: 81, max: IN_PLAY_CAP };
+        assert_eq!(k.start(Rules::default(), &mut Rng::new(0)).err(), Some(refused));
+    }
+
+    /// The called copy's record is not busy, and every one of the 64 records is in use, by idle
+    /// cards that can settle: the replay registers the Carriage in the Caravan's `keeps` before
+    /// anything else, so both are fixed when the play is over and both stay through Clean-up.
+    #[test]
+    fn with_every_record_in_use_the_called_carriage_is_kept_and_stays_with_caravan() {
+        use crate::selfcheck::kit::{card, Game};
+        use crate::turn::GainTo;
+        let rc = id::ROYAL_CARRIAGE;
+        let mut g = Game::new(&["Royal Carriage", "Caravan"]);
+        g.to_mat(P0, rc);
+        g.arrange(P0, &[id::CARAVAN, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 7], &[], &[]);
+        g.action_phase();
+        let (silver, gold) = (g.slot(id::SILVER), g.slot(id::GOLD));
+        for _ in 0..IN_PLAY_CAP {
+            let k = if g.count(Loc::Supply, id::SILVER) > 0 { silver } else { gold };
+            g.s.zones.apply(&g.s.kinds, P0, P0, Move::Gain(k, GainTo::Hand), &mut g.rng);
+            let r = g.s.zones.enter_play(&g.s.kinds, P0, k, Loc::Hand(P0), g.s.pending.hosts(), &mut g.rng);
+            g.s.zones.set_busy(r.expect("a free record"), false);
+        }
+        let records = |g: &Game| g.s.zones.records(g.s.pending.hosts());
+        assert_eq!(records(&g), (64, 0));
+        g.play(id::CARAVAN);
+        g.step(card(rc));
+        let action = Some((P0, Asker::Turn(Phase::Treasure), 0));
+        assert_eq!((g.asks(), records(&g)), (action, (64, 2)), "the Caravan and the Carriage");
+        g.next_turn();
+        assert_eq!([rc, id::CARAVAN].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
     }
 
     /// Two depth samples, driven and measured, not the deepest plays: Throne Room playing Throne
@@ -1005,6 +1048,61 @@ mod tests {
         );
         assert!(depth >= 9 && m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{m:?}");
         assert!(m.stack > stack - 10, "one level per copy would not hold it: {m:?}");
+    }
+
+    /// The deepest chain with Royal Carriage: ten copies on the mat, nine Throne Rooms from hand
+    /// playing one another, then Band of Misfits playing the Supply Throne Room, which plays a
+    /// Band of Misfits from hand, through ten copies, then Caravans from hand (Band of Misfits
+    /// cannot play a Duration card). Every offer is taken, so a replay of a card that plays a
+    /// card starts a chain of its own inside the window of the play it repeats. The stack, the
+    /// pinned records and the pending effects stay within the bounds setup derived, and calling
+    /// makes the stack deeper than declining.
+    #[test]
+    fn a_chain_with_royal_carriage_band_of_misfits_and_caravan_stays_within_the_bounds() {
+        use crate::selfcheck::kit::{card, Choice, Game};
+        let piles = ["Royal Carriage", "Band of Misfits", "Throne Room", "Caravan"];
+        let run = |call: bool| {
+            let mut g = Game::new(&piles);
+            for _ in 0..10 {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            let hand: Vec<CardId> =
+                [id::THRONE_ROOM; 9].into_iter().chain([id::BAND_OF_MISFITS; 10]).chain([id::CARAVAN; 10]).collect();
+            g.arrange(P0, &hand, &[], &[id::COPPER; 6], &[]);
+            g.action_phase();
+            g.play(id::THRONE_ROOM);
+            let back = |g: &Game| matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == P0);
+            for _ in 0..20_000 {
+                if back(&g) {
+                    break;
+                }
+                let legal = g.legal();
+                let pick = |c: CardId| legal.contains(&card(c)).then_some(card(c));
+                let rest = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
+                let c = match g.asks().map(|a| a.1) {
+                    Some(Asker::Card(id::THRONE_ROOM)) => {
+                        let first = pick(id::THRONE_ROOM).or(pick(id::BAND_OF_MISFITS));
+                        first.or(pick(id::CARAVAN)).unwrap_or(rest)
+                    }
+                    _ if call => pick(id::ROYAL_CARRIAGE).unwrap_or(rest),
+                    _ => rest,
+                };
+                g.step(c);
+            }
+            assert!(back(&g), "the chain ended at a phase decision of its player");
+            let plays = [id::BAND_OF_MISFITS, id::CARAVAN].map(|c| g.s.played_this_turn(g.slot(c)));
+            (g.max, g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), plays, g.bounds(&piles))
+        };
+        let (m, left, plays, (stack, pending, pinned)) = run(true);
+        let (declined, _, _, _) = run(false);
+        println!(
+            "with calls: stack {}/{stack} pinned {}/{pinned} pending {}/{pending}; declined: stack {}",
+            m.stack, m.pinned, m.pending, declined.stack
+        );
+        assert_eq!(left, 0, "every copy was called");
+        assert!(plays.iter().all(|&n| n > 0), "Band of Misfits and Caravan were played: {plays:?}");
+        assert!(m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{m:?}");
+        assert!(m.stack > declined.stack, "the calls deepen the stack: {m:?} {declined:?}");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
