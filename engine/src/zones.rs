@@ -429,6 +429,56 @@ fn fold(h: u64, x: u64) -> u64 {
     mix(h ^ mix(x))
 }
 
+/// Colour refinement of `Zones::canonical_records` over `by` and `kept`, in both directions,
+/// until no record is told apart from another any more. `live` are the live indices ascending,
+/// `old` their records, `color` their colours, all by work index. The colours of the last round
+/// that told more records apart are kept: a round that tells none apart leaves them as they are.
+fn refine_colors<const N: usize>(live: &[u16], old: &[Played], color: &mut [u64]) {
+    let n = live.len();
+    let work = |r: u16| if r == NO { NO } else { live.binary_search(&r).map_or(NO, |k| k as u16) };
+    let mut links = [[NO; 2]; N];
+    for (l, c) in links.iter_mut().zip(old) {
+        *l = [work(c.by), work(c.kept)];
+    }
+    let links = &links[..n];
+    let classes = |color: &[u64]| {
+        let mut seen = [0u64; N];
+        let seen = &mut seen[..n];
+        seen.copy_from_slice(color);
+        seen.sort_unstable();
+        seen.windows(2).filter(|w| w[0] != w[1]).count()
+    };
+    let mut count = classes(color);
+    for _ in 0..n {
+        let mut pointed = [[0u64; 2]; N];
+        for (k, l) in links.iter().enumerate() {
+            for (side, &to) in l.iter().enumerate() {
+                if to != NO {
+                    let t = &mut pointed[to as usize][side];
+                    *t = t.wrapping_add(mix(color[k]));
+                }
+            }
+        }
+        let mut next = [0u64; N];
+        for (k, (l, c)) in links.iter().zip(old).enumerate() {
+            // A link to a record not in play (none: `release` clears them) reads colour 0.
+            let to = |r: u16, w: u16| match (r, w) {
+                (NO, _) => 0,
+                (_, NO) => fold(1, 0),
+                (_, w) => fold(1, color[w as usize]),
+            };
+            let (by, kept) = (to(c.by, l[0]), to(c.kept, l[1]));
+            next[k] = fold(fold(fold(fold(color[k], by), kept), pointed[k][0]), pointed[k][1]);
+        }
+        let more = classes(&next[..n]);
+        if more == count {
+            break;
+        }
+        color.copy_from_slice(&next[..n]);
+        count = more;
+    }
+}
+
 /// No `Default`: an unused record is `Played::EMPTY` with its own `gen`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Played {
@@ -1626,73 +1676,63 @@ impl Zones {
     /// refinement reads, and the index order between them decides. `by` and `kept` follow the
     /// move, and the returned `Relabel` moves every handle held elsewhere. The engine's own state
     /// never takes this form: `State::observe` makes it on its copy.
-    pub(in crate::kernel) fn canonical_records(&mut self, places: &[u64; IN_PLAY_CAP]) -> Relabel {
+    ///
+    /// `refine`: refine even when no record has a link (`by` or `kept`), which changes nothing
+    /// (the test `the_fast_and_the_slow_path_of_the_canonical_records_agree`).
+    pub(in crate::kernel) fn canonical_records(&mut self, places: &[u64; IN_PLAY_CAP], refine: bool) -> Relabel {
+        // The work arrays hold the live records only, at a size picked from their number (the
+        // most measured in play at once is 71).
+        match self.play.live.len() {
+            0..=16 => self.canonical::<16>(places, refine),
+            17..=64 => self.canonical::<64>(places, refine),
+            _ => self.canonical::<IN_PLAY_CAP>(places, refine),
+        }
+    }
+
+    /// `canonical_records` with work arrays of `N`, at least the number of live records. Record
+    /// `k` of the work arrays is the `k`th live index, ascending, so that `k` orders as the index.
+    fn canonical<const N: usize>(&mut self, places: &[u64; IN_PLAY_CAP], refine: bool) -> Relabel {
         let p = &self.play;
-        let mut live = [0u16; IN_PLAY_CAP];
-        let mut n = 0;
+        let (mut live, mut old, mut color) = ([0u16; N], [Played::EMPTY; N], [0u64; N]);
+        let (mut n, mut linked) = (0, false);
         for ix in p.live.iter() {
-            live[n] = ix as u16;
+            let c = p.cards[ix];
+            let own = fold(c.owner.index() as u64, c.card.index() as u64);
+            color[n] = fold(fold(fold(own, u64::from(c.unaffected)), u64::from(p.busy.contains(ix))), places[ix]);
+            (live[n], old[n]) = (ix as u16, c);
+            linked |= c.by != NO || c.kept != NO;
             n += 1;
         }
-        let live = &mut live[..n];
-        let mut color = [0u64; IN_PLAY_CAP];
-        for &ix in live.iter() {
-            let (i, c) = (ix as usize, &p.cards[ix as usize]);
-            let own = fold(c.owner.index() as u64, c.card.index() as u64);
-            color[i] = fold(fold(fold(own, u64::from(c.unaffected)), u64::from(p.busy.contains(i))), places[i]);
+        let (live, old, color) = (&live[..n], &old[..n], &mut color[..n]);
+        // Refinement reads only `by` and `kept`: without them every colour is refined from
+        // itself alone, the classes stay as they are, and the order is the first colours'.
+        if linked || refine {
+            refine_colors::<N>(live, old, color);
         }
-        let classes = |color: &[u64; IN_PLAY_CAP], live: &[u16]| {
-            let mut seen = [0u64; IN_PLAY_CAP];
-            for (k, &ix) in live.iter().enumerate() {
-                seen[k] = color[ix as usize];
-            }
-            let seen = &mut seen[..live.len()];
-            seen.sort_unstable();
-            seen.windows(2).filter(|w| w[0] != w[1]).count()
-        };
-        let mut count = classes(&color, live);
-        for _ in 0..n {
-            let mut pointed = [[0u64; 2]; IN_PLAY_CAP];
-            for &ix in live.iter() {
-                let c = &p.cards[ix as usize];
-                for (side, to) in [c.by, c.kept].into_iter().enumerate() {
-                    if to != NO {
-                        let t = &mut pointed[to as usize][side];
-                        *t = t.wrapping_add(mix(color[ix as usize]));
-                    }
-                }
-            }
-            let mut next = [0u64; IN_PLAY_CAP];
-            for &ix in live.iter() {
-                let (i, c) = (ix as usize, &p.cards[ix as usize]);
-                let to = |r: u16| if r == NO { 0 } else { fold(1, color[r as usize]) };
-                next[i] = fold(fold(fold(fold(color[i], to(c.by)), to(c.kept)), pointed[i][0]), pointed[i][1]);
-            }
-            color = next;
-            let more = classes(&color, live);
-            if more == count {
-                break;
-            }
-            count = more;
+        let mut order = [0u16; N];
+        for (k, o) in order[..n].iter_mut().enumerate() {
+            *o = k as u16;
         }
-        live.sort_unstable_by_key(|&ix| (color[ix as usize], ix));
+        let order = &mut order[..n];
+        order.sort_unstable_by_key(|&k| (color[k as usize], k));
         let mut moved = Relabel { to: [NO; IN_PLAY_CAP], gen: [0; IN_PLAY_CAP] };
-        for (k, &ix) in live.iter().enumerate() {
-            moved.to[ix as usize] = k as u16;
-            moved.gen[ix as usize] = p.cards[ix as usize].gen;
-        }
-        let mut cards = [Played::EMPTY; IN_PLAY_CAP];
-        let (mut now_live, mut busy) = (HostSet::EMPTY, HostSet::EMPTY);
-        for (k, &ix) in live.iter().enumerate() {
-            let c = p.cards[ix as usize];
-            let to = |r: u16| moved.index(r).unwrap_or(NO);
-            cards[k] = Played { gen: 0, by: to(c.by), kept: to(c.kept), ..c };
-            now_live.insert(k);
-            if p.busy.contains(ix as usize) {
-                busy.insert(k);
+        let mut busy = HostSet::EMPTY;
+        for (new, &k) in order.iter().enumerate() {
+            let ix = live[k as usize] as usize;
+            moved.to[ix] = new as u16;
+            moved.gen[ix] = old[k as usize].gen;
+            if p.busy.contains(ix) {
+                busy.insert(new);
             }
         }
-        self.play.cards = cards;
+        let mut now_live = HostSet::EMPTY;
+        self.play.cards.fill(Played::EMPTY);
+        for (new, &k) in order.iter().enumerate() {
+            let c = old[k as usize];
+            let to = |r: u16| moved.index(r).unwrap_or(NO);
+            self.play.cards[new] = Played { gen: 0, by: to(c.by), kept: to(c.kept), ..c };
+            now_live.insert(new);
+        }
         self.play.live = now_live;
         self.play.busy = busy;
         moved
@@ -1755,6 +1795,11 @@ impl Zones {
                 ..*c
             };
         }
+    }
+
+    /// Test only: a live record points to another by `by` or `kept`.
+    pub(in crate::kernel) fn has_links(&self) -> bool {
+        self.play.live.iter().any(|ix| self.play.cards[ix].by != NO || self.play.cards[ix].kept != NO)
     }
 
     /// From now on every entry into play settles each record the rule allows (`InPlay::eager`).

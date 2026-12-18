@@ -263,8 +263,13 @@ expect observe_copies_the_records_as_they_are "test result: FAILED" \
   "edit src/observe.rs 's/        canonical_records\(&mut masked\);\n//'" \
   "leaves_no_trace observed_as_they_are_now"
 expect observe_keeps_the_records_in_index_order "test result: FAILED" \
-  "edit src/zones.rs 's/sort_unstable_by_key\(\|&ix\| \(color\[ix as usize\], ix\)\)/sort_unstable_by_key(|\&ix| ix)/'" \
+  "edit src/zones.rs 's/sort_unstable_by_key\(\|&k\| \(color\[k as usize\], k\)\)/sort_unstable_by_key(|\&k| k)/'" \
   "observed_as_they_are_now"
+# The fast path of canonical_records (no refinement) taken when a record has a link: records
+# told apart only by the link then sit in index order.
+expect canonical_records_fast_with_a_link "test result: FAILED" \
+  "edit src/zones.rs 's/if linked \|\| refine \{/if refine {/'" \
+  "told_apart_only_by_a_link"
 
 # The two-world check's forgotten answer (obscheck.rs, forgotten): a play answer is forgotten
 # only after a shuffle of the same player's discard pile in the step; widened to every play

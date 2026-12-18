@@ -769,6 +769,31 @@ mod tests {
         pair_holds(P1, w, 0, choose, Plant::Topdecked);
     }
 
+    /// Overlord on a Supply Smithy (Q-0007): each log holds Overlord's play and the Smithy's
+    /// draw, P1's with the count only. The Smithy is played where it lies and moves no card, so
+    /// neither log has a play of it, as for Band of Misfits and a replay ("ログが持たないもの" in
+    /// the architecture document); the observation counts it in the turn's plays.
+    #[test]
+    fn overlord_s_play_of_a_supply_card_leaves_overlord_s_play_and_the_card_s_acts() {
+        let mut g = Game::new(&["Overlord", "Smithy", "Village"]);
+        g.arrange(P0, &[id::OVERLORD, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let mut seen = [Vec::new(), Vec::new()];
+        for c in [card(id::OVERLORD), card(id::SMITHY)] {
+            let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+            g.s.step(c, &mut chance).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            g.rng = chance.inner.0;
+            for v in [P0, P1] {
+                append(&mut seen[v.index()], chance.journal.seen_by(v));
+            }
+        }
+        assert_eq!(g.s.played_this_turn(g.slot(id::SMITHY)), 1, "the Smithy was played");
+        let draw = |cards| Entry::Moved { player: P0, verb: Verb::Draw, count: 3, cards, top: None };
+        let overlord = Entry::Played { player: P0, card: id::OVERLORD };
+        assert_eq!(seen[P1.index()], vec![overlord.clone(), draw(vec![])]);
+        assert_eq!(seen[P0.index()], vec![overlord, draw(vec![id::COPPER; 3])]);
+    }
+
     /// Throne Room on Bandit splits four cards of P1's deck in two plays, and the viewer's log
     /// does not keep which play took which: P1's top four are Silver, Copper, Estate, Copper in
     /// one world and Estate, Copper, Silver, Copper in the other, so the Silver is trashed by the

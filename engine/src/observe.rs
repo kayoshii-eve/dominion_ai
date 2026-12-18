@@ -193,6 +193,12 @@ impl Hidden for Moved {
 /// them: what a player observes of the records is a function of the records in play now, and
 /// not of how many were played, nor which left play before (`Zones::canonical_records`).
 fn canonical_records(masked: &mut State) {
+    canonical_records_by(masked, false);
+}
+
+/// `canonical_records`, refining the colours of the records even without links when `refine`
+/// (`Zones::canonical_records`).
+fn canonical_records_by(masked: &mut State, refine: bool) {
     let mut places = Places { zones: &masked.zones, next: 0, at: [0; IN_PLAY_CAP] };
     for f in masked.stack.as_slice() {
         let mut f = *f;
@@ -205,7 +211,7 @@ fn canonical_records(masked: &mut State) {
         }
     }
     let at = places.at;
-    let mut moved = Moved(masked.zones.canonical_records(&at));
+    let mut moved = Moved(masked.zones.canonical_records(&at, refine));
     for f in masked.stack.as_mut_slice() {
         f.hidden(&mut moved);
     }
@@ -1203,6 +1209,66 @@ mod tests {
             assert_eq!(scribbled.observe(viewer), in_order.observe(viewer), "free records, viewer {viewer:?}");
             assert_eq!(reversed.observe(viewer), in_order.observe(viewer), "another order, viewer {viewer:?}");
         }
+    }
+
+    /// Two records of one kind, told apart only by a link: in one world the first is kept by a
+    /// third record (`Zones::keep`), in the other the second. The worlds observe alike: the
+    /// order comes from the link, which only the refinement of `Zones::canonical_records`
+    /// reads, and not from the index.
+    #[test]
+    fn records_told_apart_only_by_a_link_observe_alike_wherever_they_sit() {
+        let (s, mut rng) = game(7);
+        let kinds = s.kinds;
+        let in_hand = |k: Slot| s.count(Loc::Hand(P0), k);
+        let x = s.kinds.slots().find(|&k| in_hand(k) >= 2).expect("two of a kind in hand");
+        let y = s.kinds.slots().filter(|&k| k != x && in_hand(k) > 0).last().unwrap_or(x);
+        let world = |kept: usize, rng: &mut Capped| {
+            let mut t = s;
+            let r: Vec<PlayRef> = [x, x, y]
+                .iter()
+                .map(|&k| t.zones.enter_play(&kinds, P0, k, Loc::Hand(P0), HostSet::EMPTY, rng).expect("room"))
+                .collect();
+            t.zones.keep(r[kept], r[2]);
+            assert!(t.zones.has_links());
+            t
+        };
+        let (a, b) = (world(0, &mut rng), world(1, &mut rng));
+        assert_ne!(a.zones, b.zones, "the kept record sits at another index");
+        for viewer in [P0, P1] {
+            assert_eq!(a.observe(viewer), b.observe(viewer), "viewer {viewer:?}");
+        }
+    }
+
+    /// Without links the fast path of `Zones::canonical_records` (no refinement) gives what the
+    /// slow path gives, on every decision of random games over the whole pool.
+    #[test]
+    fn the_fast_and_the_slow_path_of_the_canonical_records_agree() {
+        let mut rng = crate::chance::Rng::new(20261218);
+        let (mut without, mut with) = (0u32, 0u32);
+        for _ in 0..60 {
+            let k = crate::selfcheck::random_kingdom(&mut rng);
+            let mut chance = Capped::test(rng.next_u64());
+            let mut s = k.start(Rules { auto_single: false }, &mut chance).expect("setup");
+            for _ in 0..600 {
+                if s.decision().is_none() {
+                    break;
+                }
+                if s.zones.has_links() {
+                    with += 1;
+                } else {
+                    without += 1;
+                    let (mut fast, mut slow) = (s, s);
+                    canonical_records_by(&mut fast, false);
+                    canonical_records_by(&mut slow, true);
+                    assert!(fast == slow, "the paths differ at turn {}", s.turn.number);
+                }
+                let legal = s.legal();
+                let legal = legal.as_slice();
+                let c = legal[rng.below(legal.len() as u32) as usize];
+                s.step(c, &mut chance).expect("a legal choice");
+            }
+        }
+        assert!(without > 10_000 && with > 0, "states without links {without}, with {with}");
     }
 
     #[test]
