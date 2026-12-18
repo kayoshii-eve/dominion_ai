@@ -266,6 +266,17 @@ expect observe_keeps_the_records_in_index_order "test result: FAILED" \
   "edit src/zones.rs 's/sort_unstable_by_key\(\|&ix\| \(color\[ix as usize\], ix\)\)/sort_unstable_by_key(|\&ix| ix)/'" \
   "observed_as_they_are_now"
 
+# The two-world check's forgotten answer (obscheck.rs, forgotten): a play answer is forgotten
+# only after a shuffle of the same player's discard pile in the step; widened to every play
+# answer it is rejected, and an observation that hid the discard pile's top after such a step
+# still fails the pair.
+expect every_play_answer_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/a\.plays_of\.is_none_or\(\|p\| !read\.shown\.iter\(\)\.any\(\|e\| e\.verb == SHUFFLE && e\.player == p\)\)/a.plays_of.is_none()/'" \
+  "forgets_a_play_answer_of_the_same_player_only"
+expect observe_hides_the_discard_top "test result: FAILED" \
+  "edit src/observe.rs 's/(        let o = &mut masked\.zones\.own\[other\.index\(\)\];\n)/\$1        o.discard_top = None;\n/'" \
+  "does_not_excuse_a_public_card"
+
 cores=$(getconf _NPROCESSORS_ONLN)
 workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
 for ((w = 0; w < workers; w++)); do

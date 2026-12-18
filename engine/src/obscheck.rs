@@ -756,7 +756,7 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 /// hand) whichever side of a shuffle they were shown on.
 #[derive(Clone, Debug, Default)]
 struct Read {
-    answer: Option<Choice>,
+    answer: Option<Answer>,
     shown: Vec<Shown>,
 }
 
@@ -991,11 +991,22 @@ const TOGETHER: &str = "discard together";
 const TOP: &str = "top of the discard pile";
 
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
-/// their way to the discard pile before a shuffle in the same step put that pile into the deck.
+/// their way to the discard pile before a shuffle in the same step put that pile into the deck,
+/// and the answer that played that player's cards before such a shuffle.
 /// The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
+    // The answer of a phase that plays cards, when a shuffle of the same player's discard pile
+    // follows it in the step. What the answer showed is a card played face up, or none (Stop),
+    // and the observation is a state, not a history: the card's play shows only in where the
+    // card is now. It is in a public zone (in play, the trash, the Supply, a set-aside place),
+    // where `visible` reads it apart; or in the discard pile after the shuffle, where its mark
+    // keeps it; or it went to the discard pile before the shuffle and is in the deck with it, as
+    // a shown card is (below). Any other answer, or one with no such shuffle, is kept.
+    let answer = read
+        .answer
+        .filter(|a| a.plays_of.is_none_or(|p| !read.shown.iter().any(|e| e.verb == SHUFFLE && e.player == p)));
     let mut shown = read.shown.clone();
     for (j, e) in read.shown.iter().enumerate().rev() {
         if e.verb == SHUFFLE {
@@ -1008,7 +1019,7 @@ fn forgotten(read: &Read) -> Read {
             });
         }
     }
-    Read { answer: read.answer, shown }
+    Read { answer, shown }
 }
 
 /// How a pair ends without a failure at the first step where the viewer reads its two worlds
@@ -1062,8 +1073,18 @@ fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, Str
 /// Treasure played at once, a card bought, or the phase ended. The engine pauses inside "play
 /// all" for a Silver's window, so at that pause the answer is not yet shown by the cards in
 /// play. Other answers show only through what their steps move.
-fn public_answer(d: &Decision, c: Choice) -> Option<Choice> {
-    (matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0).then_some(c)
+fn public_answer(d: &Decision, c: Choice) -> Option<Answer> {
+    let plays = matches!(d.kind.asker, Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night));
+    (matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0)
+        .then_some(Answer { choice: c, plays_of: plays.then_some(d.subject) })
+}
+
+/// A public answer, and for the answer of a phase that plays cards (Action, Treasure, Night),
+/// the player whose cards it plays.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Answer {
+    choice: Choice,
+    plays_of: Option<Player>,
 }
 
 /// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, or the
@@ -2216,6 +2237,74 @@ mod tests {
         assert_eq!(across_other, read, "another player's discard moved across P0's shuffle");
         reordered.shown.pop();
         assert_ne!(reordered, read);
+    }
+
+    /// The answer of a phase that plays cards is forgotten when a shuffle of the same player's
+    /// discard pile follows it in the step, and only then: not after another player's shuffle,
+    /// not with no shuffle, and never the answer of the Buy phase.
+    #[test]
+    fn a_shuffle_forgets_a_play_answer_of_the_same_player_only() {
+        use crate::selfcheck::kit::{P0, P1};
+        let play = |p| Some(Answer { choice: Choice::Stop, plays_of: Some(p) });
+        let buy = Some(Answer { choice: Choice::Stop, plays_of: None });
+        let shuffle = |p| vec![ev(SHUFFLE, p, Counts::default())];
+        let read = |answer, shown| Read { answer, shown };
+        assert_eq!(forgotten(&read(play(P0), shuffle(P0))).answer, None);
+        assert_eq!(forgotten(&read(play(P0), shuffle(P1))).answer, play(P0));
+        assert_eq!(forgotten(&read(play(P0), vec![])).answer, play(P0));
+        assert_eq!(forgotten(&read(buy, shuffle(P0))).answer, buy);
+    }
+
+    /// Pair 5373 of `hand_worlds` in `obscheck 3000 5 12000 20261995 1000` (pool 33), reduced:
+    /// P0, in Debt with no coin, plays a Potion in world A and plays nothing in world B. The Buy
+    /// decision then offers only Stop, Clean-up discards everything, and the draw shuffles the
+    /// discard pile into the deck: what the play showed is gone, and the observations are equal.
+    /// The viewer read the answer, which the shuffle makes forgotten (`forgotten`).
+    fn potion_pair() -> ([State; 2], [Read; 2]) {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Possession", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::POTION, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE], &[id::ESTATE], &[], &[id::COPPER]);
+        g.action_phase();
+        g.set_debt(P0, 2);
+        g.until(P0, Phase::Treasure);
+        let s = g.s;
+        let d = s.decision().expect("the Treasure decision");
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let (a, _, sa) = world_step(&s, &ca, Choice::Card(id::POTION)).expect("world A plays the Potion");
+        let (b, _, sb) = world_step(&s, &cb, Choice::Stop).expect("world B plays nothing");
+        assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
+        let reads = [
+            Read { answer: public_answer(&d, Choice::Card(id::POTION)), shown: sa },
+            Read { answer: public_answer(&d, Choice::Stop), shown: sb },
+        ];
+        ([a, b], reads)
+    }
+
+    #[test]
+    fn a_potion_played_in_debt_and_shuffled_away_is_forgotten() {
+        use crate::selfcheck::kit::P1;
+        let ([a, b], [ra, rb]) = potion_pair();
+        assert_ne!(ra, rb, "the viewer read the answers apart");
+        assert!(ra.shown.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+    }
+
+    /// The forgotten answer excuses nothing left in a public zone: after the Potion pair, two
+    /// gains leave the same cards in P0's discard pile with another card on top in each world.
+    /// The observations must differ by that top; an observation that hid it would fail.
+    #[test]
+    fn a_forgotten_play_answer_does_not_excuse_a_public_card_the_observation_hides() {
+        use crate::selfcheck::kit::{P0, P1};
+        let ([mut a, mut b], [ra, rb]) = potion_pair();
+        let kinds = a.kinds;
+        let (copper, curse) = (a.slot_of(id::COPPER).expect("Copper"), a.slot_of(id::CURSE).expect("Curse"));
+        for (w, order) in [(&mut a, [copper, curse]), (&mut b, [curse, copper])] {
+            for k in order {
+                w.zones.apply(&kinds, P0, P0, Move::Gain(k, GainTo::Discard), &mut Capped::test(1));
+            }
+        }
+        assert_ne!(visible(&a, P1), visible(&b, P1), "the tops differ");
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
     }
 
     /// Two worlds stepped alike with the choices given, as `step_both` steps them, with the
