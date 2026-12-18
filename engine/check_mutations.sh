@@ -348,6 +348,9 @@ expect supply_play_never_forgotten "test result: FAILED" \
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
+expect turn_marker_at_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
+  "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
 
 cores=$(getconf _NPROCESSORS_ONLN)
 workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}

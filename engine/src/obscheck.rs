@@ -2518,6 +2518,20 @@ mod tests {
         ([a, b], [ra, rb], [ja, jb])
     }
 
+    /// Where a step's read puts the turn-start marker. `turns` lists the first turn ends the step
+    /// ran through, each as (the player whose Clean-up and shuffle it was, the player whose turn
+    /// started after it); the step may run on into later turns. The read's Clean-up, shuffle and
+    /// turn-start marks begin exactly with, in this order: Clean-up and shuffle of the first,
+    /// then the turn start; and so on. A marker put at Clean-up (before the shuffle, with the
+    /// Clean-up's player) fails it.
+    fn assert_turn_marks(shown: &[Shown], turns: &[(Player, Player)], what: &str) {
+        let marks: Vec<(&str, Player)> =
+            shown.iter().filter(|e| [CLEANUP, SHUFFLE, TURN].contains(&e.verb)).map(|e| (e.verb, e.player)).collect();
+        let want: Vec<(&str, Player)> =
+            turns.iter().flat_map(|&(ended, started)| [(CLEANUP, ended), (SHUFFLE, ended), (TURN, started)]).collect();
+        assert!(marks.starts_with(&want), "{what}: want {want:?} first, read {shown:?}");
+    }
+
     /// A Supply card played, then the step runs into the next turn (Overlord as Village against
     /// Overlord as Merchant, and the same with Band of Misfits): the observations agree, since
     /// the turn's play counts, the observation's only trace of the play, start empty in the new
@@ -2532,6 +2546,9 @@ mod tests {
             assert_eq!(ra.shown[0], supply(id::VILLAGE), "{by:?}");
             assert_eq!(rb.shown[0], supply(id::MERCHANT), "{by:?}");
             assert!(ra.shown.iter().any(|e| e.verb == TURN), "{by:?}: {:?}", ra.shown);
+            for r in [&ra, &rb] {
+                assert_turn_marks(&r.shown, &[(P0, P1)], &format!("{by:?}, the ordinary next turn"));
+            }
             assert_eq!(a.observe(P1), b.observe(P1), "{by:?}");
             let play = |c| Entry::Played { player: P0, card: c, how: crate::view::Play::Supply };
             assert_eq!(ja.seen_by(P1)[0], play(id::VILLAGE), "{by:?}");
@@ -2657,6 +2674,28 @@ mod tests {
         assert_eq!(g.s.decision().map(|d| d.actor), Some(P0), "P0 decides for P1");
         let (_, verdict) = potion_in(&g, P1);
         assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
+    }
+
+    /// The turn-start marker in the two other ways a turn starts inside a step, from P0's
+    /// Clean-up. Outpost: `start_turn` takes `(P0, Outpost)` from the queue, so the marker
+    /// carries P0, the player whose Clean-up ran (the step may go on into the next turn).
+    /// Possession: `(P1, Possessed)`, so the marker carries P1, the possessed player and
+    /// `Turn::player`, not P0 who decides. The marker comes after P0's Clean-up and shuffle.
+    #[test]
+    fn the_turn_marker_carries_the_player_of_the_turn_that_starts_after_an_outpost_or_a_possession() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        for (by, started, kind) in [(id::OUTPOST, P0, "Outpost"), (id::POSSESSION, P1, "Possessed")] {
+            let mut g = Game::with(&["Outpost", "Possession", "Village"], Rules { auto_single: true }, 17);
+            g.arrange(P0, &[by, id::POTION, id::ESTATE, id::ESTATE, id::ESTATE], &[id::ESTATE], &[], &[id::COPPER]);
+            g.action_phase();
+            g.play(by);
+            g.set_debt(P0, 2);
+            g.until(P0, Phase::Treasure);
+            let ([ra, rb], _) = potion_in(&g, P0);
+            for r in [&ra, &rb] {
+                assert_turn_marks(&r.shown, &[(P0, started)], kind);
+            }
+        }
     }
 
     /// Each way of playing a card is read with its case, as the log holds it: Throne Room on
