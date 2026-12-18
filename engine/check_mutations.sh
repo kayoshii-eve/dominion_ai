@@ -292,7 +292,7 @@ expect play_forgotten_without_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/x\.verb == PLAY\n/false\n/'" \
+  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN\)/false/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
 # The log a player may see (view.rs): each leak of a hidden card or choice is caught by the
@@ -319,6 +319,35 @@ expect log_orders_a_step_by_its_first_acts "test result: FAILED" \
 expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"
+
+# Every way of playing a card is in the viewer's log and in the two-world check's read, with
+# its case (view.rs, Play; obscheck.rs, shown_by and step_seen): a play again, a play from the
+# Supply or a call left out of either is caught. The play rule forgets only after the card's
+# own player's Clean-up and shuffle; a Supply play only after a turn's start, not a Clean-up.
+expect log_leaves_out_plays_in_place "test result: FAILED" \
+  "edit src/turn.rs 's/        j\.played_in_place\(owner, s\.kinds\.id_of\(card\), how\);\n//'" \
+  "view::tests::a_step_s_plays_come_first every_way_of_playing_a_card"
+expect read_leaves_out_supply_plays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::PlaySupply \{ me, \.\. \} =>/Step::PlaySupply { me, .. } if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_replays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::Replay \{ target, \.\. \} =>/Step::Replay { target, .. } if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_throne_room_s_second_play "test result: FAILED" \
+  "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::NextPlay \{ me, \.\. \}\) =>/Frame::Engine(EngineFrame::NextPlay { me, .. }) if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_calls "test result: FAILED" \
+  "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::Fire\(_\)\) =>/Frame::Engine(EngineFrame::Fire(_)) if false =>/'" \
+  "every_way_of_playing_a_card"
+expect play_rule_blind_to_the_player "test result: FAILED" \
+  "edit src/obscheck.rs 's/\.position\(\|e\| e\.verb == verb && e\.player == p\)/.position(|e| e.verb == verb)/'" \
+  "a_play_is_forgotten_after_its_own_player_s"
+expect supply_play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/shown\[i\]\.verb == PLAY_SUPPLY && /false \&\& /'" \
+  "a_supply_play_followed_by_the_next_turn_s_start"
+expect supply_play_forgotten_at_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
+  "a_supply_play_is_forgotten_after_a_turn_start"
 
 cores=$(getconf _NPROCESSORS_ONLN)
 workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}

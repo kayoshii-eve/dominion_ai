@@ -17,6 +17,7 @@ use crate::decision::{
 use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Inline, State, Whose};
+use crate::view::Play;
 use crate::zones::{Counts, Loc, Move, PlayRef};
 
 /// The brand of the turn structure's own hooks and pauses. Hidden from `cards/`.
@@ -1072,6 +1073,7 @@ impl Paused for EngineFrame {
             EngineFrame::NextPlay { me, plays_left, repeats_last } => match me.this {
                 This::InPlay(r) if plays_left > 0 => {
                     let played = s.zones.find(r).map_or(me.card, |c| c.card());
+                    played_in_place(s, me.owner, played, Play::Again, chance);
                     plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);
                 }
                 This::InPlay(r) => s.zones.set_busy(r, false),
@@ -1595,6 +1597,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // Throne Room which played a Duration card is discarded while that Throne Room stays
             // (Q-0026).
             s.zones.keep(r, by);
+            played_in_place(s, owner, card, Play::Again, chance);
             let runs = s.inherited_by(card, Whose::Player(owner)).unwrap_or(card);
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
@@ -1603,6 +1606,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         Step::PlaySupply { card, me } => {
+            played_in_place(s, me.owner, card, Play::Supply, chance);
             plan_play(s, steps, Me::new(me.owner, me.host, This::Supply(card), card), card, 0, true, true);
             none
         }
@@ -1612,6 +1616,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),
     };
     Some(o)
+}
+
+/// Reports to the journal a play of `owner`'s `card` that moves no card (`view::Play`): the
+/// play itself is public, so every log holds it (`Zones::enter_play` reports the plays that move
+/// a card).
+fn played_in_place(s: &State, owner: Player, card: Slot, how: Play, chance: &mut dyn Chance) {
+    if let Some(j) = chance.journal() {
+        j.played_in_place(owner, s.kinds.id_of(card), how);
+    }
 }
 
 /// Turn-structure 7.2 to 7.6 for one play of `me`, a play of `played` (its record's kind, or the

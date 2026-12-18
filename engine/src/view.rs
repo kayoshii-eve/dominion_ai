@@ -17,7 +17,8 @@
 //!   discard pile after it when the act changed the pile. Several cards discarded at once show
 //!   their number and the top only (Q-0009). A known card moved up the deck shows nothing
 //!   (`PlaceKnown`): the move is a choice of order made in secret.
-//! - Each card put into play, and each Boon or Hex.
+//! - Each card played, and how (`Play`): put into play, played again while in play, or played
+//!   from the Supply and left there. And each Boon or Hex.
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::Choice;
@@ -137,11 +138,27 @@ enum Act {
     Played {
         player: Player,
         card: CardId,
+        how: Play,
     },
     Fate {
         deck: FateDeck,
         index: u8,
     },
+}
+
+/// How a card was played. Every play is public, so every viewer sees it in full.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Play {
+    /// Put into play from where it lay (`Zones::enter_play`): from the hand, by Throne Room's
+    /// first play, from the deck by Vassal, called from the Tavern mat.
+    Entered,
+    /// Played again while it is in play: Throne Room's second play, Royal Carriage's replay.
+    /// The card is the one the first play put into play.
+    Again,
+    /// Played from the Supply and left there: Band of Misfits, Overlord. The card is the Supply
+    /// card played; the card that played it is the latest `Played` entry before it (the play
+    /// of the Supply card is its instructions, which run straight after its own play).
+    Supply,
 }
 
 /// One entry of a player's log: what that player saw of one act or did.
@@ -154,8 +171,8 @@ pub enum Entry {
     /// `top` is the card on top of `player`'s discard pile after the act, when the act changed
     /// the pile.
     Moved { player: Player, verb: Verb, count: u8, cards: Vec<CardId>, top: Option<CardId> },
-    /// A card `player` put into play.
-    Played { player: Player, card: CardId },
+    /// A card of `player` played, and how.
+    Played { player: Player, card: CardId, how: Play },
     /// A Boon or Hex turned over: its pile and its index there.
     Fate { deck: FateDeck, index: u8 },
 }
@@ -232,9 +249,14 @@ impl Journal {
         self.acts.push(Act::Fate { deck, index });
     }
 
-    /// A card `owner` put into play.
+    /// A card `owner` put into play (`Zones::enter_play`).
     pub(crate) fn played(&mut self, owner: Player, card: CardId) {
-        self.acts.push(Act::Played { player: owner, card });
+        self.acts.push(Act::Played { player: owner, card, how: Play::Entered });
+    }
+
+    /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
+    pub(crate) fn played_in_place(&mut self, owner: Player, card: CardId, how: Play) {
+        self.acts.push(Act::Played { player: owner, card, how });
     }
 
     /// Every act of the step in full, merged as `seen_by` merges: what a viewer who knew every
@@ -270,7 +292,7 @@ impl Journal {
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
-    /// verb and one player made one entry (`merge`), and the step's moved entries put in a fixed
+    /// verb and one player made one entry (`merge`), and the step's entries put in a fixed
     /// order (`sort_moved`).
     pub(crate) fn seen_by(&self, viewer: Player) -> Vec<Entry> {
         let mut out: Vec<Entry> = Vec::new();
@@ -324,23 +346,22 @@ fn rank(verb: Verb) -> u8 {
     }
 }
 
-/// Puts the moved entries of one step in the order of `rank`, then by player, in the places
-/// moved entries took: a played card or a Boon stays where it was. Each (player, verb) is one
-/// entry by now (`merge`), so the order is total and depends on no act's place in the step.
+/// Puts the entries of one step in a fixed order: first the entries that keep their places,
+/// each card played and each Boon or Hex, in the order the engine made them; then the moved
+/// entries, in the order of `rank`, then by player. Each (player, verb) is one entry by now
+/// (`merge`), so the order is total and depends on no act's place in the step. Plays and Boons
+/// are public, so their order is too; where a move fell between two of them is not, when a card
+/// plays a card it found among hidden ones (the moves of a doubled Bandit and those that found
+/// the card stand between plays in an order the zones do not keep), so the moves do not keep
+/// places among them.
 fn sort_moved(entries: &mut [Entry]) {
     if plant::first_act_order() {
         return;
     }
-    let key = |e: &Entry| match e {
-        Entry::Moved { player, verb, .. } => Some((rank(*verb), player.index())),
-        _ => None,
-    };
-    let slots: Vec<usize> = (0..entries.len()).filter(|&i| key(&entries[i]).is_some()).collect();
-    let mut moved: Vec<Entry> = slots.iter().map(|&i| entries[i].clone()).collect();
-    moved.sort_by_key(|e| key(e));
-    for (i, e) in slots.into_iter().zip(moved) {
-        entries[i] = e;
-    }
+    entries.sort_by_key(|e| match e {
+        Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
+        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } => (false, 0, 0),
+    });
 }
 
 /// Appends the entries of one step to a log, the first folded into the log's last entry when
@@ -389,7 +410,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
             let cards = if full { cards.clone() } else { plant::cards(*verb, cards) };
             Entry::Moved { player: *player, verb: *verb, count: *count, cards, top: *top }
         }
-        &Act::Played { player, card } => Entry::Played { player, card },
+        &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
     })
 }
@@ -574,9 +595,22 @@ mod tests {
         }
     }
 
+    /// How many ways of playing a card there are (`Play`).
+    const PLAYS: usize = 3;
+
+    /// A number for each way of playing, in a match with no wildcard, as `listed` for moves.
+    fn listed_play(how: Play) -> usize {
+        match how {
+            Play::Entered => 0,
+            Play::Again => 1,
+            Play::Supply => 2,
+        }
+    }
+
     /// The table agrees with each move's visibility: a public move is seen whole by everybody;
     /// a move only its owner sees, a hidden one, and a several-at-once discard show the others
-    /// a count, or nothing for a card moved up the deck.
+    /// a count, or nothing for a card moved up the deck. Each way of playing a card shows
+    /// everybody the card and how it was played.
     #[test]
     fn the_table_shows_the_other_player_what_each_move_s_visibility_allows() {
         let k = Slot::FIRST;
@@ -625,6 +659,21 @@ mod tests {
             seen[at] = true;
         }
         assert!(seen.iter().all(|&s| s), "a kind of move is missing from the list: {seen:?}");
+        let plays = [Play::Entered, Play::Again, Play::Supply];
+        let mut seen = [false; PLAYS];
+        for how in plays {
+            let at = listed_play(how);
+            assert!(
+                at < PLAYS && !seen[at],
+                "{how:?} is numbered {at} in `listed_play`, which `PLAYS` or an earlier play already holds"
+            );
+            seen[at] = true;
+            // Every play is public: the other player sees it as its owner does.
+            let journal = Journal { acts: vec![Act::Played { player: P0, card: id::VILLAGE, how }] };
+            let entry = Entry::Played { player: P0, card: id::VILLAGE, how };
+            assert_eq!([journal.seen_by(P0), journal.seen_by(P1)], [vec![entry.clone()], vec![entry]], "{how:?}");
+        }
+        assert!(seen.iter().all(|&s| s), "a way of playing is missing from the list: {seen:?}");
         for m in moves {
             let (_, sight) = row(m);
             match m.vis() {
@@ -769,12 +818,12 @@ mod tests {
         pair_holds(P1, w, 0, choose, Plant::Topdecked);
     }
 
-    /// Overlord on a Supply Smithy (Q-0007): each log holds Overlord's play and the Smithy's
-    /// draw, P1's with the count only. The Smithy is played where it lies and moves no card, so
-    /// neither log has a play of it, as for Band of Misfits and a replay ("ログが持たないもの" in
-    /// the architecture document); the observation counts it in the turn's plays.
+    /// Overlord on a Supply Smithy (Q-0007): each log holds Overlord's play, the Smithy's play
+    /// from the Supply right after it, and the Smithy's draw, P1's with the count only. The
+    /// Smithy is played where it lies and moves no card; the observation counts it in the
+    /// turn's plays.
     #[test]
-    fn overlord_s_play_of_a_supply_card_leaves_overlord_s_play_and_the_card_s_acts() {
+    fn overlord_s_play_of_a_supply_card_leaves_both_plays_and_the_card_s_acts() {
         let mut g = Game::new(&["Overlord", "Smithy", "Village"]);
         g.arrange(P0, &[id::OVERLORD, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
         g.action_phase();
@@ -789,9 +838,10 @@ mod tests {
         }
         assert_eq!(g.s.played_this_turn(g.slot(id::SMITHY)), 1, "the Smithy was played");
         let draw = |cards| Entry::Moved { player: P0, verb: Verb::Draw, count: 3, cards, top: None };
-        let overlord = Entry::Played { player: P0, card: id::OVERLORD };
-        assert_eq!(seen[P1.index()], vec![overlord.clone(), draw(vec![])]);
-        assert_eq!(seen[P0.index()], vec![overlord, draw(vec![id::COPPER; 3])]);
+        let overlord = Entry::Played { player: P0, card: id::OVERLORD, how: Play::Entered };
+        let smithy = Entry::Played { player: P0, card: id::SMITHY, how: Play::Supply };
+        assert_eq!(seen[P1.index()], vec![overlord.clone(), smithy.clone(), draw(vec![])]);
+        assert_eq!(seen[P0.index()], vec![overlord, smithy, draw(vec![id::COPPER; 3])]);
     }
 
     /// Throne Room on Bandit splits four cards of P1's deck in two plays, and the viewer's log
@@ -815,6 +865,108 @@ mod tests {
             g.action_phase();
         });
         pair_holds(P0, w, 2, |g| first_of(g, &[id::THRONE_ROOM, id::BANDIT, id::COPPER]), Plant::FirstActOrder);
+    }
+
+    /// `viewer`'s log of the steps `g` takes with `choices`, each step's entries kept apart.
+    fn steps_seen(mut g: Game, choices: &[Choice], viewer: Player) -> Vec<Vec<Entry>> {
+        choices
+            .iter()
+            .map(|&c| {
+                let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+                g.s.step(c, &mut chance).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+                g.rng = chance.inner.0;
+                chance.journal.seen_by(viewer)
+            })
+            .collect()
+    }
+
+    /// The three steps of the order rule (`sort_moved`): Throne Room on Village, Throne Room on
+    /// Bandit, Overlord played as a Supply card. Each step's plays come first in the engine's
+    /// order, the moves after them.
+    fn order_steps() -> [(&'static str, Vec<Vec<Entry>>); 3] {
+        let mut village = Game::new(&["Throne Room", "Village"]);
+        village.arrange(
+            P0,
+            &[id::THRONE_ROOM, id::VILLAGE, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 8],
+            &[],
+            &[],
+        );
+        village.action_phase();
+        let mut bandit = Game::new(&["Throne Room", "Bandit"]);
+        bandit.arrange(P1, &[], &[id::SILVER, id::COPPER, id::ESTATE, id::COPPER], &[id::COPPER; 6], &[]);
+        bandit.arrange(
+            P0,
+            &[id::THRONE_ROOM, id::BANDIT, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 5],
+            &[],
+            &[],
+        );
+        bandit.action_phase();
+        let mut overlord = Game::new(&["Overlord", "Smithy", "Village"]);
+        overlord.arrange(
+            P0,
+            &[id::OVERLORD, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 8],
+            &[],
+            &[],
+        );
+        overlord.action_phase();
+        [
+            ("Throne Room on Village", steps_seen(village, &[card(id::THRONE_ROOM), card(id::VILLAGE)], P1)),
+            ("Throne Room on Bandit", steps_seen(bandit, &[card(id::THRONE_ROOM), card(id::BANDIT)], P1)),
+            ("Overlord as Smithy", steps_seen(overlord, &[card(id::OVERLORD), card(id::SMITHY)], P1)),
+        ]
+    }
+
+    /// Each step's plays come first, in the engine's order, then its moves in `rank`'s order.
+    /// Against the log before plays in place were kept, the steps differ only in the new plays
+    /// (the Village's and the Bandit's second plays, the Supply Smithy); where a move stood
+    /// between two plays it now follows them.
+    #[test]
+    fn a_step_s_plays_come_first_in_the_engine_s_order_then_its_moves() {
+        let played = |card, how| Entry::Played { player: P0, card, how };
+        let moved = |player, verb, count, cards: &[CardId], top| Entry::Moved {
+            player,
+            verb,
+            count,
+            cards: cards.to_vec(),
+            top,
+        };
+        let [village, bandit, overlord] = order_steps().map(|(_, steps)| steps);
+        let throne = vec![played(id::THRONE_ROOM, Play::Entered)];
+        assert_eq!(
+            village,
+            [
+                throne.clone(),
+                vec![
+                    played(id::VILLAGE, Play::Entered),
+                    played(id::VILLAGE, Play::Again),
+                    moved(P0, Verb::Draw, 2, &[], None)
+                ]
+            ]
+        );
+        assert_eq!(
+            bandit,
+            [
+                throne,
+                vec![
+                    played(id::BANDIT, Play::Entered),
+                    played(id::BANDIT, Play::Again),
+                    moved(P1, Verb::RevealTop, 4, &[id::COPPER, id::COPPER, id::ESTATE, id::SILVER], None),
+                    moved(P1, Verb::Trash, 1, &[id::SILVER], None),
+                    moved(P0, Verb::Gain, 2, &[id::GOLD, id::GOLD], Some(id::GOLD)),
+                    moved(P1, Verb::DiscardAside, 3, &[id::COPPER, id::COPPER, id::ESTATE], Some(id::COPPER)),
+                ]
+            ]
+        );
+        assert_eq!(
+            overlord,
+            [
+                vec![played(id::OVERLORD, Play::Entered)],
+                vec![played(id::SMITHY, Play::Supply), moved(P0, Verb::Draw, 3, &[], None)]
+            ]
+        );
     }
 
     /// Records a game of the self-check's kingdoms with a journal, and returns its log, each
