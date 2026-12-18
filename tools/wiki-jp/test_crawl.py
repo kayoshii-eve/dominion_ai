@@ -815,17 +815,19 @@ class Rule08WhatIsSaved(Base):
             ('<p>a</p><div class="comment"><plaintext></div>SECRET</plaintext></div>k', '<p>a</p>', 1, True, "SECRET"),
             # a kept <plaintext> turns the rest into text, which this tool removes
             ('<p>a</p><plaintext><div class="comment">x</div>k', '<p>a</p>', 0, True, None),
-            # the parser ran past </textarea x>, where a browser ends the textarea
-            ('<textarea>a</textarea x><div class="comment">SECRET</div>k</textarea>', '<textarea>', 0, True, None),
+            # a browser ends the textarea at </textarea x>; a parser that reads past it makes this tool remove the rest
+            ('<textarea>a</textarea x><div class="comment">SECRET</div>k</textarea>', None, None, None, "SECRET"),
         ]
         for tag in sorted(crawl.RAW_TEXT):
             # the content of a raw text or escapable raw text element is text, so its </div> is not a tag
             cases.append((f'<div class="comment"><{tag}></div>SECRET</{tag}>s2</div>kept', 'kept', 1, False, "SECRET"))
         for html, kept, removed, to_end, inside in cases:
             with self.subTest(html):
-                self.assertEqual(crawl.strip_html(html, []), crawl.Stripped(kept, removed, to_end))
+                got = crawl.strip_html(html, [])
+                if kept is not None:
+                    self.assertEqual(got, crawl.Stripped(kept, removed, to_end))
                 if inside:
-                    self.assertNotIn(inside, kept)
+                    self.assertNotIn(inside, got.text)
 
     def test_rB_the_index_and_status_count_what_the_stripper_removed(self):
         # Plant: Crawler.record writes removed 0 and to_end False.
