@@ -2,8 +2,9 @@
 # Applies one card-author mistake at a time to a copy of the crate and requires the build to
 # reject it with the expected error, then runs the crate's unit tests. Prints the number of
 # mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. The copies are checked by as many workers as the
-# machine has cores (MUTATION_JOBS overrides), each with its own target directory; the results
+# repository's data/, which build.rs reads. The copies are checked by min(12, cores) workers
+# (MUTATION_JOBS overrides; 12 is the limit for checks on a shared machine), each with its own
+# target directory; the results
 # print in the order below. Exit status: the number of mutations that compiled, plus one if the
 # unit tests failed. Two mutations with one name stop the script with status 64 before anything
 # runs. With --no-unit-tests, a caller that has run the unit tests itself
@@ -231,7 +232,8 @@ expect ranges_after_a_failure_not_replayed "test result: FAILED" \
   "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
   "reaches_the_ranges several_threads"
 
-workers=${MUTATION_JOBS:-$(getconf _NPROCESSORS_ONLN)}
+cores=$(getconf _NPROCESSORS_ONLN)
+workers=${MUTATION_JOBS:-$((cores < 12 ? cores : 12))}
 for ((w = 0; w < workers; w++)); do
   (
     export CARGO_TARGET_DIR="$targets/$w"
