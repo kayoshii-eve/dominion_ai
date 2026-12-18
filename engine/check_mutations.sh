@@ -456,6 +456,34 @@ expect supply_play_forgotten_at_clean_up "test result: FAILED" \
 expect turn_marker_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
+# Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
+# player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
+# card left out of its owner's cards; the Event offered with Debt outstanding; encoding version 1
+# accepting a game with the Event; the self-check's record missing an Estate's play of its card.
+expect event_bought_twice "test result: FAILED" \
+  "edit src/turn.rs 's/\.is_some_and\(\|e\| e\.once_per_game\(\)\) && tokens\.events_used >> i & 1 != 0/.is_some_and(|e| e.once_per_game()) \&\& false/'" \
+  "the_event_is_offered_only_when_it_can_be_bought"
+expect estates_actions_in_another_player_s_turn "test result: FAILED" \
+  "edit src/state.rs 's/self\.tokens\[self\.turn\.player\.index\(\)\]\.inherited != Heir::NotBought/self.tokens.iter().any(|t| t.inherited != Heir::NotBought)/'" \
+  "estates_are_actions_only_in_the_buyer_s_turns"
+expect inheritance_gains_the_card "test result: FAILED" \
+  "edit src/turn.rs 's/Some\(k\) => apply\(s, player, Move::Inherit\(k\), chance\),/Some(k) => apply(s, player, Move::Gain(k, GainTo::Discard), chance),/'" \
+  "buying_uses_a_buy_and_seven_coins_and_gains_nothing the_purchase_and_the_card_under_the_token"
+expect band_of_misfits_plays_an_estate "test result: FAILED" \
+  "edit src/cards/dark_ages/band_of_misfits.rs 's/types\.has\(Types::ACTION\) && !types\.has\(Types::COMMAND\) && !types\.has\(Types::DURATION\) && cost\.lt\(this\)/types.has(Types::ACTION) \&\& !types.has(Types::DURATION) \&\& cost.lt(this)/'" \
+  "band_of_misfits_and_overlord_cannot_play_an_estate"
+expect set_aside_card_not_its_owner_s "test result: FAILED" \
+  "edit src/zones.rs 's/for a in self\.kept_aside\.as_slice\(\)\.iter\(\)\.filter\(\|a\| a\.owner == Some\(p\)\) \{/for a in self.kept_aside.as_slice().iter().filter(|_| false) {/'" \
+  "buying_uses_a_buy_and_seven_coins_and_gains_nothing selfcheck_runs_clean_with_the_event"
+expect event_offered_with_debt "test result: FAILED" \
+  "edit src/turn.rs 's/if t\.buys == 0 \|\| tokens\.debt > 0 \{/if t.buys == 0 {/'" \
+  "the_event_is_offered_only_when_it_can_be_bought"
+expect check_setup_accepts_the_event "test result: FAILED" \
+  "edit src/encode.rs 's/    if obs\.has_inheritance\(\) \{/    if false {/'" \
+  "a_game_with_inheritance_is_refused_at_setup"
+expect record_misses_the_heir_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
+  "selfcheck_runs_clean_with_the_event"
 
 if [[ $list == yes ]]; then
   exit 0

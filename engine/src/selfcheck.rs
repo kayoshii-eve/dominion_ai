@@ -2059,6 +2059,19 @@ mod tests {
         }
     }
 
+    /// Games of pool 35, about half with Inheritance: every step checked as above, the
+    /// purchases each player made compared with the tokens, the plays of Estates and of the
+    /// cards under the tokens compared with the engine's, and each player's cards counted with
+    /// the card under the token at the end.
+    #[test]
+    fn selfcheck_runs_clean_with_the_event() {
+        let r = run(&Config { games: 300, seed: 35, agent: Agent::Greedy, turn_cap: 400, pool: &EVENT_POOL });
+        println!("{r}");
+        assert_eq!(r.failures(), 0, "{r}");
+        let e = r.events;
+        assert!(e.games > 100 && e.bought > 50 && e.estate_plays > 500, "{e:?}");
+    }
+
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
     /// the same games are played again with every record the rule allows settled at every
     /// entry into play. Settling hides no card that a later step reads, so each game follows

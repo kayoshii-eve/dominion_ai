@@ -1289,6 +1289,80 @@ mod tests {
         assert!(vassal.pending_bound() <= PENDING_CAP);
     }
 
+    /// Inheritance's bounds on the same piles. With Throne Room in the kingdom the card under a
+    /// token can play cards, so each of the 14 Estates can be three levels of a chain (the Estate,
+    /// the set-aside card's play, the Way's card's play) and pinned; with no such card, two
+    /// levels at the innermost play. A kingdom whose bounds pass a cap is refused at setup:
+    /// here the one with Vassal under the Way. Of 20,000 kingdoms of pool 35 with the Event, about
+    /// 2 percent are, all with Vassal under the Way; the self-check draws those without the Event.
+    #[test]
+    fn inheritance_bounds_and_the_kingdoms_setup_refuses() {
+        let piles = [
+            "Band of Misfits",
+            "Overlord",
+            "Throne Room",
+            "Royal Carriage",
+            "Bandit",
+            "Sentry",
+            "Harbinger",
+            "Library",
+            "Artisan",
+            "Mine",
+            "Remodel",
+        ];
+        let k = |piles: &[&str], ways: &[&str], m: Option<&str>| {
+            let k = Kingdom::from_names(piles, ways).expect("runs");
+            m.map_or(Ok(k), |m| k.with_mouse(m)).expect("runs")
+        };
+        let b = |k: &Kingdom| (k.stack_bound(), k.pending_bound(), k.pinned_bound());
+        let without = k(&piles, &[], None);
+        let event = k(&piles, &["Inheritance"], None);
+        let village = k(&piles, &["Way of the Mouse", "Inheritance"], Some("Village"));
+        let vassal = k(&piles, &["Way of the Mouse", "Inheritance"], Some("Vassal"));
+        println!(
+            "inheritance bounds: without {:?}, the Event {:?}, Way with Village {:?}, Way with Vassal {:?}",
+            b(&without),
+            b(&event),
+            b(&village),
+            b(&vassal)
+        );
+        assert_eq!(event.stack_bound(), without.stack_bound() + 3 * ESTATES);
+        assert_eq!(event.pinned_bound(), without.pinned_bound() + ESTATES);
+        assert_eq!(event.capacity(), Ok(()));
+        assert_eq!(village.capacity(), Ok(()));
+        assert!(matches!(vassal.capacity(), Err(SetupError::Capacity { what: "stack of frames", .. })));
+        assert!(matches!(vassal.start(Rules::default(), &mut Rng::new(1)), Err(SetupError::Capacity { .. })));
+        let quiet = k(&["Village", "Smithy", "Market"], &["Inheritance"], None);
+        assert_eq!(quiet.stack_bound(), k(&["Village", "Smithy", "Market"], &[], None).stack_bound() + 2);
+        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
+        // Kingdoms of the self-check's pool 35, each with the Event added: how many setup refuses.
+        let mut rng = Rng::new(35);
+        let (mut drawn, mut refused, mut shown) = (0, 0, 0);
+        for _ in 0..20_000 {
+            let mut d = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::WAY_POOL);
+            if d.has_inheritance() {
+                continue;
+            }
+            d = d.with_landscape("Inheritance").expect("runs");
+            drawn += 1;
+            if let Err(e) = d.capacity() {
+                refused += 1;
+                assert_eq!(d.mouse, Some(id::VASSAL), "only a Vassal under the Way takes a kingdom past a cap");
+                if shown < 3 {
+                    shown += 1;
+                    println!(
+                        "refused: {:?} with {:?} (Mouse {:?}): {e:?}",
+                        names(d.piles.as_slice()),
+                        names(d.landscapes.as_slice()),
+                        d.mouse.map(CardId::name)
+                    );
+                }
+            }
+        }
+        println!("pool 35 kingdoms with the Event: {drawn}, refused by a capacity: {refused}");
+        assert!(refused * 20 < drawn, "{refused} of {drawn}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.
