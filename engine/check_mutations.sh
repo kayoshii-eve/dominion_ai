@@ -253,6 +253,9 @@ expect log_shows_the_other_player_s_choices "test result: FAILED" \
 expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
   "edit src/view.rs 's/let full = knows\[viewer.index\(\)\] \|\| \*sight == Sight::All;/let full = *sight == Sight::All;/'" \
   "view::tests::the_log_a_player_sees_holds_each_act_of_its_own_in_full"
+expect log_orders_a_step_by_its_first_acts "test result: FAILED" \
+  "edit src/view.rs 's/\n        sort_moved\(&mut out\);//'" \
+  "view::tests::a_doubled_card_that_splits"
 expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"

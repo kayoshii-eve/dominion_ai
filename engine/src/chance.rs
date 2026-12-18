@@ -26,8 +26,9 @@ pub trait Chance {
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8;
 
     /// Where the engine reports each act it performs (a card moved, looked at, shown or played),
-    /// for the log a player may see (`view.rs`). `None`, the default: nothing is kept, and the
-    /// engine does no work for it.
+    /// for the log a player may see (`view.rs`). `None`, the default: nothing is kept. The engine
+    /// asks once per move and once per card played, and the answer `None` ends it: no copy of the
+    /// zones, no allocation, no formatting.
     fn journal(&mut self) -> Option<&mut crate::view::Journal> {
         None
     }

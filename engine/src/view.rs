@@ -270,7 +270,8 @@ impl Journal {
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
-    /// verb and one player made one entry where the first of them was (`merge`).
+    /// verb and one player made one entry (`merge`), and the step's moved entries put in a fixed
+    /// order (`sort_moved`).
     pub(crate) fn seen_by(&self, viewer: Player) -> Vec<Entry> {
         let mut out: Vec<Entry> = Vec::new();
         for e in self.acts.iter().filter_map(|a| seen(a, viewer)) {
@@ -278,7 +279,67 @@ impl Journal {
                 out.push(e);
             }
         }
+        sort_moved(&mut out);
         out
+    }
+}
+
+/// Where a verb stands in a step's entries. This is the one place the order is written: a step's
+/// moved entries are put in this order, then by player, whatever order the acts happened in. A
+/// doubled card (Throne Room on Bandit) can do the same things in a different order in two worlds
+/// the viewer cannot tell apart, and an observation keeps no trace of the order; so the log must
+/// not either. The order is that of the common single act: a cleanup, a shuffle, then what is
+/// drawn, looked at or revealed, then what is trashed, gained, discarded, and put on the deck.
+fn rank(verb: Verb) -> u8 {
+    match verb {
+        Verb::Cleanup => 0,
+        Verb::Shuffle => 1,
+        Verb::Draw => 2,
+        Verb::Look => 3,
+        Verb::LookDiscard => 4,
+        Verb::Reveal => 5,
+        Verb::RevealHand => 6,
+        Verb::RevealTop => 7,
+        Verb::RevealInPlace => 8,
+        Verb::RevealDiscard => 9,
+        Verb::RevealTopdeck => 10,
+        Verb::TopToHand => 11,
+        Verb::SetAside => 12,
+        Verb::Trash => 13,
+        Verb::TrashFromDeck => 14,
+        Verb::TrashTogether => 15,
+        Verb::Gain => 16,
+        Verb::Inherit => 17,
+        Verb::Discard => 18,
+        Verb::DiscardFromDeck => 19,
+        Verb::DiscardTogether => 20,
+        Verb::DiscardAside => 21,
+        Verb::DeckToDiscard => 22,
+        Verb::Topdeck => 23,
+        Verb::DiscardToDeck => 24,
+        Verb::DiscardToDeckShown => 25,
+        Verb::ShuffleAsideIntoDeck => 26,
+        Verb::PlaceKnown => 27,
+        Verb::LeavePlay => 28,
+    }
+}
+
+/// Puts the moved entries of one step in the order of `rank`, then by player, in the places
+/// moved entries took: a played card or a Boon stays where it was. Each (player, verb) is one
+/// entry by now (`merge`), so the order is total and depends on no act's place in the step.
+fn sort_moved(entries: &mut [Entry]) {
+    if plant::first_act_order() {
+        return;
+    }
+    let key = |e: &Entry| match e {
+        Entry::Moved { player, verb, .. } => Some((rank(*verb), player.index())),
+        _ => None,
+    };
+    let slots: Vec<usize> = (0..entries.len()).filter(|&i| key(&entries[i]).is_some()).collect();
+    let mut moved: Vec<Entry> = slots.iter().map(|&i| entries[i].clone()).collect();
+    moved.sort_by_key(|e| key(e));
+    for (i, e) in slots.into_iter().zip(moved) {
+        entries[i] = e;
     }
 }
 
@@ -344,6 +405,9 @@ mod plant {
     pub(super) fn choice(_: crate::ids::Player, _: crate::ids::Player) -> bool {
         false
     }
+    pub(super) fn first_act_order() -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -362,6 +426,9 @@ pub(crate) mod plant {
         Draws,
         /// The card the other player puts on the deck is shown.
         Topdecked,
+        /// A step's moved entries stay in the order of each verb's first act (`sort_moved` does
+        /// nothing), as the log did before it had a fixed order.
+        FirstActOrder,
     }
 
     thread_local! {
@@ -381,7 +448,7 @@ pub(crate) mod plant {
             Plant::DiscardedTogether => matches!(verb, Verb::DiscardTogether | Verb::Cleanup),
             Plant::Draws => verb == Verb::Draw,
             Plant::Topdecked => matches!(verb, Verb::Topdeck | Verb::DiscardToDeck),
-            Plant::None | Plant::Choices => false,
+            Plant::None | Plant::Choices | Plant::FirstActOrder => false,
         };
         if shown {
             cards.to_vec()
@@ -392,6 +459,10 @@ pub(crate) mod plant {
 
     pub(super) fn choice(actor: crate::ids::Player, viewer: crate::ids::Player) -> bool {
         actor != viewer && PLANT.with(Cell::get) == Plant::Choices
+    }
+
+    pub(super) fn first_act_order() -> bool {
+        PLANT.with(Cell::get) == Plant::FirstActOrder
     }
 }
 
@@ -463,6 +534,46 @@ mod tests {
     use crate::turn::GainTo;
     use crate::zones::Loc as L;
 
+    /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
+    const MOVES: usize = 29;
+
+    /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
+    /// compile until it has a number, and the list in the test below is complete only when it
+    /// holds exactly one move of each number from 0 to `MOVES` less one.
+    fn listed(m: Move) -> usize {
+        match m {
+            Move::Draw => 0,
+            Move::Look(_) => 1,
+            Move::Reveal(_) => 2,
+            Move::RevealHand => 3,
+            Move::RevealTop => 4,
+            Move::RevealInPlace(_) => 5,
+            Move::TopToHand => 6,
+            Move::RevealDiscard => 7,
+            Move::LookDiscard => 8,
+            Move::Gain(..) => 9,
+            Move::Trash(..) => 10,
+            Move::Discard(..) => 11,
+            Move::Topdeck(_) => 12,
+            Move::RevealTopdeck(_) => 13,
+            Move::DiscardToDeck(_) => 14,
+            Move::DiscardToDeckShown(_) => 15,
+            Move::SetAside(_) => 16,
+            Move::DiscardFromDeck(_) => 17,
+            Move::TrashFromDeck(_) => 18,
+            Move::PlaceKnown(..) => 19,
+            Move::DiscardMany(_) => 20,
+            Move::TrashMany(_) => 21,
+            Move::DiscardAside(_) => 22,
+            Move::ShuffleAsideIntoDeck => 23,
+            Move::DeckToDiscard => 24,
+            Move::LeavePlay(..) => 25,
+            Move::Shuffle => 26,
+            Move::Cleanup(_) => 27,
+            Move::Inherit(_) => 28,
+        }
+    }
+
     /// The table agrees with each move's visibility: a public move is seen whole by everybody;
     /// a move only its owner sees, a hidden one, and a several-at-once discard show the others
     /// a count, or nothing for a card moved up the deck.
@@ -504,6 +615,16 @@ mod tests {
             Move::Cleanup(HostSet::EMPTY),
             Move::Inherit(k),
         ];
+        let mut seen = [false; MOVES];
+        for m in moves {
+            let at = listed(m);
+            assert!(
+                at < MOVES && !seen[at],
+                "{m:?} is numbered {at} in `listed`, which `MOVES` or an earlier move already holds"
+            );
+            seen[at] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "a kind of move is missing from the list: {seen:?}");
         for m in moves {
             let (_, sight) = row(m);
             match m.vis() {
@@ -646,6 +767,29 @@ mod tests {
             _ => first_of(g, &[id::ARTISAN]),
         };
         pair_holds(P1, w, 0, choose, Plant::Topdecked);
+    }
+
+    /// Throne Room on Bandit splits four cards of P1's deck in two plays, and the viewer's log
+    /// does not keep which play took which: P1's top four are Silver, Copper, Estate, Copper in
+    /// one world and Estate, Copper, Silver, Copper in the other, so the Silver is trashed by the
+    /// first play in one and by the second in the other. The observations agree afterwards, and
+    /// so must the logs. Under `FirstActOrder` the one reads trash then discard, the other
+    /// discard then trash.
+    #[test]
+    fn a_doubled_card_that_splits_hidden_cards_otherwise_reads_the_same_in_the_other_player_s_log() {
+        let w = worlds(&["Throne Room", "Bandit"], id::SILVER, id::ESTATE, |g, x, y| {
+            let top = [x, id::COPPER, y, id::COPPER];
+            g.arrange(P1, &[], &top, &[id::COPPER; 6], &[]);
+            g.arrange(
+                P0,
+                &[id::THRONE_ROOM, id::BANDIT, id::COPPER, id::COPPER, id::COPPER],
+                &[id::COPPER; 5],
+                &[],
+                &[],
+            );
+            g.action_phase();
+        });
+        pair_holds(P0, w, 2, |g| first_of(g, &[id::THRONE_ROOM, id::BANDIT, id::COPPER]), Plant::FirstActOrder);
     }
 
     /// Records a game of the self-check's kingdoms with a journal, and returns its log, each
