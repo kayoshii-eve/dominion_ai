@@ -30,7 +30,7 @@ mod cards;
 pub mod encode;
 mod kernel;
 
-use kernel::{batch, card, chance, decision, frame, ids, log, observe, par, setup, state, turn, zones};
+use kernel::{batch, card, chance, decision, frame, ids, log, observe, par, setup, state, turn, view, zones};
 
 pub use kernel::{obscheck, selfcheck};
 
@@ -47,6 +47,7 @@ pub use observe::{Observation, Position, Zone};
 pub use setup::{Kingdom, KingdomRule, RatedKingdom, SetupError, UniformKingdom};
 pub use state::{Rules, State};
 pub use turn::Phase;
+pub use view::{Entry, Journal, PlayerLog, Verb};
 
 #[cfg(test)]
 mod sizes {

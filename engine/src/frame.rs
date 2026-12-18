@@ -444,6 +444,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::LookDiscard { player: _ }
         | Step::DiscardFromDeck { player: _, i: _ }
         | Step::TrashFromDeck { player: _, i: _ }
+        | Step::DiscardTop { player: _, n: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
         | Step::DiscardAside { player: _, only: _ }

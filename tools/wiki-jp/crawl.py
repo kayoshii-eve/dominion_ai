@@ -5,8 +5,8 @@
 # ///
 """A slow, open crawler for one wiki, run by a person (docs/adr/0011).
 
-Commands: probe (at most three requests, saves nothing), fetch, status (no request),
-clear-stop. Every rule is in the module constants or in one place in the code; there is no
+Commands: probe (at most three requests, saves nothing), fetch, get (a few named pages),
+text (a saved page as readable text, no request), status (no request), clear-stop. Every rule is in the module constants or in one place in the code; there is no
 flag that turns a rule off.
 """
 
@@ -40,10 +40,16 @@ SOURCES = Path(__file__).resolve().parents[2] / "sources"
 DEFAULT_BASE = "https://wikiwiki.jp"
 WIKI_PREFIX = "/dominiondeck/"
 AGENT_TOKEN = "polite-research-crawler"
-MIN_INTERVAL = 5.0
+MIN_INTERVAL = 30.0
+DEFAULT_INTERVAL = 60.0
 MAX_DELAY = 600.0  # the longest gap this tool waits for: --interval and Crawl-delay above it are refused
 DEFAULT_MAX_PAGES = 1000  # pages a run takes unless --max-pages says otherwise
 MAX_PAGES = 3400  # the most --max-pages accepts; a run lasts longer, the rate the site sees is the same
+GET_MAX_PER_RUN = 5  # names one `get` takes
+GET_MAX_PER_DAY = 20  # page requests in any 24 hours, from requests.log or the index lines (the larger count), whatever command made them
+GET_REFRESH_DAYS = 7  # a saved page is fetched again with --refresh only when its copy is at least this old
+DAY = 86400.0
+SEEN_MAX = 100  # characters of a response header kept in a stop record
 JITTER_MAX = 3.0
 SLOW_SECONDS = 3.0
 SLOW_WAIT = 60.0
@@ -77,7 +83,12 @@ QUERY_SAFE = PATH_SAFE | frozenset("?")
 
 
 class Stop(Exception):
-    """The run ends at once and a stop record is written."""
+    """The run ends at once and a stop record is written. `seen` is what the response that caused it
+    said: its status and the headers cf-mitigated and Retry-After (empty when no response did)."""
+
+    def __init__(self, message: str, seen: dict | None = None):
+        super().__init__(message)
+        self.seen = seen or {}
 
 
 class Done(Exception):
@@ -132,6 +143,15 @@ def seconds(text: str, what: str) -> float:
 
 def one_line(text: str) -> str:
     return "".join(c if c.isprintable() else " " for c in text)
+
+
+def seen_text(seen) -> str:
+    """What a refusal said, for the STOPPED line and for status: ' (status 429, cf-mitigated: challenge, Retry-After: 120)', or ''."""
+    if not isinstance(seen, dict):
+        return ""
+    parts = [f"status {seen['status']}"] if seen.get("status") is not None else []
+    parts += [f"{label}: {seen[key]}" for key, label in (("cf_mitigated", "cf-mitigated"), ("retry_after", "Retry-After")) if seen.get(key)]
+    return one_line(f" ({', '.join(parts)})") if parts else ""
 
 
 def parses_as_time(text: str) -> bool:
@@ -618,7 +638,7 @@ def seconds_until_open(window, ts: float) -> float:
 
 RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
                 "file": (str, type(None)), "removed": (int,), "to_end": (bool,), "cut": (list, type(None))}
-EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3}
+EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3, "redirect": 4}
 
 
 def is_record(r) -> bool:
@@ -693,7 +713,7 @@ class Store:
             return not os.path.lexists(path) or test(os.lstat(path).st_mode)
 
         pages = self.root / "pages"
-        wrong = [p for p in (self.root, pages) if not plain(p, stat.S_ISDIR)]
+        wrong = [p for p in (self.root, pages, self.root / "text") if not plain(p, stat.S_ISDIR)]
         wrong += [self.root / name for name in DATA_FILES if not plain(self.root / name, stat.S_ISREG)]
         if not wrong and pages.exists():
             wrong = [pages / e.name for e in os.scandir(pages) if not plain(pages / e.name, stat.S_ISREG)]
@@ -790,7 +810,7 @@ class Store:
             return None
         try:
             record = json.loads(self.stop_path.read_text(encoding="utf-8"))
-            return f"{record['time']} {record['reason']}"
+            return f"{record['time']} {record['reason']}{seen_text(record)}"
         except (OSError, ValueError, TypeError, KeyError) as e:
             return f"its content cannot be read ({type(e).__name__})"
 
@@ -798,16 +818,32 @@ class Store:
         if (reason := self.stop_reason()) is not None:
             raise Blocked(f"a stop record exists ({reason})")
 
-    def write_stop(self, reason: str) -> None:
-        """Never replaces a record that is there."""
+    def write_stop(self, reason: str, seen: dict | None = None) -> None:
+        """Never replaces a record that is there. `seen` (see Stop) is kept in the record beside the reason."""
         reason = one_line(reason)
         self.root.mkdir(parents=True, exist_ok=True)
         try:
             with open(self.stop_path, "x", encoding="utf-8") as f:
-                f.write(json.dumps({"time": self.stamp(), "reason": reason}, ensure_ascii=False))
+                f.write(json.dumps({"time": self.stamp(), "reason": reason, **(seen or {})}, ensure_ascii=False))
         except FileExistsError:
             pass
         self.append(self.events_path, f"{self.stamp()}\tstop\t{reason}")
+
+    def page_requests_since(self, since: float) -> list[float]:
+        """When each page request of the wiki (not robots.txt, not the sitemap) at or after `since` was made, oldest first,
+        from requests.log, whichever command made it."""
+        times = []
+        for n, line in enumerate(self.lines(self.log_path), 1):
+            fields = line.split("\t")
+            if len(fields) != 6 or not parses_as_time(fields[0]):
+                raise self.not_as_written(self.log_path, n)
+            if urlsplit(fields[2]).path.startswith(WIKI_PREFIX) and (ts := datetime.fromisoformat(fields[0]).timestamp()) >= since:
+                times.append(ts)
+        return sorted(times)
+
+    def redirects(self) -> dict[str, str]:
+        """Where the last redirect recorded for each URL led (events.log), for the names `get` is asked for again."""
+        return {f[2]: f[3] for line in self.lines(self.events_path) if len(f := line.split("\t")) == 4 and f[1] == "redirect"}
 
     def save_page(self, url: str, data: bytes) -> str:
         rel = page_file(url)
@@ -862,7 +898,7 @@ def make_config(args, hooks: Hooks | None) -> Config:
             inside = False
         if not inside:
             raise ConfigError(f"the data directory must be inside {SOURCES}")
-    interval = getattr(args, "interval", 10.0)
+    interval = getattr(args, "interval", DEFAULT_INTERVAL)
     if not (math.isfinite(interval) and MIN_INTERVAL <= interval <= MAX_DELAY):
         raise ConfigError(f"--interval must be a finite number of seconds, at least {MIN_INTERVAL:g} and at most {MAX_DELAY:g}")
     max_pages = getattr(args, "max_pages", None)
@@ -935,8 +971,10 @@ class Crawler:
         # Every file is read before the first request, so a broken one stops the run before it starts.
         self.records = store.records()
         store.check_pages(self.records)
-        self.known_links = [(r["url"], href) for r in self.records if r["file"]
+        self.current = {r["url"]: r for r in self.records}  # the last line of each URL: `get --refresh` writes a second one
+        self.known_links = [(r["url"], href) for r in self.current.values() if r["file"]
                             for href in strip_html(store.read_page(r), []).links]
+        self.daily_cap = False
         self.seeds = read_seeds(store.root / "seeds.txt")
         self.queue: deque[str] = deque()
         self.queued: set[str] = set()
@@ -956,6 +994,8 @@ class Crawler:
         self.store.refuse_if_stopped()
         if kind == "page" and self.cfg.max_pages is not None and self.page_requests >= self.cfg.max_pages:
             raise Done(f"--max-pages {self.cfg.max_pages} reached")
+        if kind == "page" and self.daily_cap and len(self.recent_page_requests()) >= GET_MAX_PER_DAY:
+            raise Done(f"{GET_MAX_PER_DAY} page requests in 24 hours reached")
         wait = self.next_at - self.clock.monotonic()
         if wait > 0:
             self.clock.sleep(wait)
@@ -997,22 +1037,30 @@ class Crawler:
             raise Stop(f"two slow responses (over {SLOW_SECONDS:g} s) in a row at {url}")
         return self.check(Reply(status, reply_headers, body), url, kind)
 
+    @staticmethod
+    def seen(reply: Reply) -> dict:
+        """What a refusal records of the response: the status and two headers, printable ASCII, at most SEEN_MAX characters."""
+        def kept(name: str) -> str | None:
+            value = reply.headers.get(name)
+            return None if value is None else "".join(c if " " <= c <= "~" else "?" for c in value)[:SEEN_MAX]
+        return {"status": reply.status, "cf_mitigated": kept("cf-mitigated"), "retry_after": kept("retry-after")}
+
     def check(self, reply: Reply, url: str, kind: str) -> Reply:
         if "cf-mitigated" in reply.headers:
-            raise Stop(f"cf-mitigated header at {url}")
+            raise Stop(f"cf-mitigated header at {url}", self.seen(reply))
         ok = {"robots": (200,), "sitemap": (200,), "page": (200, 404, 410, *REDIRECTS)}[kind]
         if reply.status not in ok:
-            raise Stop(f"status {reply.status} for {url}")
+            raise Stop(f"status {reply.status} for {url}", self.seen(reply))
         if len(reply.body) > MAX_BODY:
-            raise Stop(f"body over {MAX_BODY} bytes at {url}")
+            raise Stop(f"body over {MAX_BODY} bytes at {url}", self.seen(reply))
         if reply.status != 200:
             return reply
         ctype = reply.headers.get("content-type", "").lower()
         wanted = {"robots": "text/plain", "sitemap": "xml", "page": "text/html"}[kind]
         if wanted not in ctype and not (kind == "robots" and "html" not in ctype):
-            raise Stop(f"content type {ctype or 'missing'} at {url}")
+            raise Stop(f"content type {ctype or 'missing'} at {url}", self.seen(reply))
         if self.is_challenge(reply):
-            raise Stop(f"challenge or maintenance screen at {url}")
+            raise Stop(f"challenge or maintenance screen at {url}", self.seen(reply))
         return reply
 
     def is_challenge(self, reply: Reply) -> bool:
@@ -1092,6 +1140,60 @@ class Crawler:
                 self.fetch_one(url)
         raise Done("the frontier is empty")
 
+    def recent_page_requests(self) -> list[float]:
+        """When each page request of the last 24 hours was made, oldest first: from requests.log, or from the index
+        when that holds more, so that a log that was removed does not read as a day without requests."""
+        since = self.clock.time() - DAY
+        indexed = sorted(ts for r in self.store.records() if (ts := datetime.fromisoformat(r["time"]).timestamp()) >= since)
+        return max(self.store.page_requests_since(since), indexed, key=len)
+
+    def recorded_answer(self, record: dict, redirects: dict[str, str]) -> str:
+        """What `get` prints for a name whose last answer was a 404, a 410 or a redirect, without a request."""
+        url, note = record["url"], f"recorded {record['time']}, no request"
+        if record["status"] not in REDIRECTS:
+            return f"{record['status']}: {url} ({note})"
+        target = redirects.get(url)
+        final = self.current.get(target) if target else None
+        if final and final["file"]:
+            return f"already saved: {self.store.root / final['file']} (the page {url} redirects to; {note})"
+        if final:
+            return f"{final['status']}: {target} (the page {url} redirects to; {note})"
+        return f"redirected: {url} to {target or 'a place not recorded'} ({note})"
+
+    def get_pages(self, urls: list[str], refresh: bool) -> None:
+        """The named pages and nothing else: no link is followed, the frontier is not touched, no time window.
+        Everything that can refuse the run does so before the first request."""
+        now, todo, redirects = self.clock.time(), [], self.store.redirects()
+        for url in dict.fromkeys(urls):
+            saved = self.current.get(url)
+            age = now - datetime.fromisoformat(saved["time"]).timestamp() if saved else 0.0
+            if not saved or (not saved["file"] and refresh and age >= GET_REFRESH_DAYS * DAY):
+                todo.append(url)
+                continue
+            if not saved["file"]:  # a 404, a 410 or a redirect: asked again only by --refresh once the record is a week old
+                print(self.recorded_answer(saved, redirects))
+                continue
+            if refresh and age < GET_REFRESH_DAYS * DAY:
+                raise ConfigError(f"{url} was saved {age / DAY:.1f} days ago; --refresh needs a copy at least {GET_REFRESH_DAYS} days old")
+            if refresh:
+                todo.append(url)
+            else:
+                print(f"already saved: {self.store.root / saved['file']}")
+        recent = self.recent_page_requests()
+        if todo and len(recent) + len(todo) > GET_MAX_PER_DAY:
+            free = recent[len(recent) + len(todo) - GET_MAX_PER_DAY - 1] + DAY
+            raise ConfigError(f"{len(recent)} page requests in the last 24 hours, and {len(todo)} more would pass the limit of "
+                              f"{GET_MAX_PER_DAY}; this run is allowed from {self.store.stamp(free)}")
+        if todo:
+            self.daily_cap = True
+            self.load_robots()
+            for url in todo:
+                if self.eligible(url):
+                    print(self.fetch_one(url, links=False))
+                else:
+                    print(f"not requested: robots.txt does not allow {url}")
+        raise Done("the named pages are handled")
+
     def record(self, url: str, status: int, size: int, stripped: Stripped | None = None, file: str | None = None) -> None:
         digest = hashlib.sha256(stripped.text.encode()).hexdigest() if stripped else None
         self.store.append(self.store.index_path, json.dumps(
@@ -1108,6 +1210,7 @@ class Crawler:
         if target is None:
             raise Stop(f"redirect from {url} to a place we do not fetch")
         self.record(url, reply.status, 0)
+        self.store.append(self.store.events_path, f"{self.store.stamp()}\tredirect\t{url}\t{target}")
         if target in self.done:
             return None
         reply = self.get(target, "page")
@@ -1115,16 +1218,17 @@ class Crawler:
             raise Stop(f"second redirect at {target}")
         return target, reply
 
-    def fetch_one(self, url: str) -> None:
+    def fetch_one(self, url: str, links: bool = True) -> str:
+        """Fetch and save one page; the line `get` prints for it. With links=False the page's links are not admitted."""
         if (got := self.follow(url)) is None:
-            return
+            return f"redirected: {url}; the target is already recorded"
         url, reply = got
         if reply.status in (404, 410):
             self.record(url, reply.status, len(reply.body))
             self.misses += 1
             if self.misses >= 3:
                 raise Stop("three 404 or 410 answers in a row")
-            return
+            return f"{reply.status}: {url}"
         self.misses = 0
         stripped = strip_html(self.text(reply), self.extra)
         rel = self.store.save_page(url, stripped.text.encode())
@@ -1133,8 +1237,11 @@ class Crawler:
         if stripped.cut:
             self.cut_reasons[stripped.cut[1]] += 1
         self.stop_if_most_pages_are_cut()
-        for href in stripped.links:
-            self.admit(href, url)
+        if links:
+            for href in stripped.links:
+                self.admit(href, url)
+        return (f"saved: {self.store.root / rel} {len(reply.body)} bytes, {stripped.removed} elements removed, "
+                + ("whole" if stripped.cut is None else f"cut at byte {stripped.cut[0]} ({stripped.cut[1]})"))
 
     def most_pages_are_cut(self) -> str | None:
         """Why more than half of the pages saved in this run were cut, or None."""
@@ -1198,8 +1305,72 @@ class Crawler:
             print(f"  {count} x {label}")
 
 
+# ---- named pages and readable text ---------------------------------------------------------------
+
+
+def page_url(origin: str, name: str) -> str:
+    """The URL a NAME stands for: a full URL of this wiki, or a page title, percent-encoded under the wiki's prefix. The shape
+    rules of `eligible` that need no robots.txt (the origin, the prefix, no query, no `::`, no excluded name) apply here, so a
+    name that fails them is refused before any request."""
+    name, top = name.strip(), origin + WIKI_PREFIX
+    is_url = re.match(r"https?://", name, re.I) is not None
+    if not is_url and (not name or "://" in name or any(c in name for c in "?#\\")):
+        raise ConfigError(f"{name!r} is not a page title: it is empty, an address that is not http(s), or holds ? # or a backslash")
+    url = canonical(name, name) if is_url else canonical(top + _form(name, PATH_SAFE), origin)
+    if (url is None or "?" in url or not url.startswith(top) or (url == top and not is_url)
+            or excluded(url) or any("::" in form for form in decodings(urlsplit(url).path))):
+        raise ConfigError(f"{name!r} is not a page of {origin}{WIKI_PREFIX} that this tool requests (a query, a `::`, a system page or another place)")
+    return url
+
+
+BREAKS = re.compile(r"</?(?:h[1-6]|li|ul|ol|p|div|br|hr|tr|table|thead|tbody|tfoot|caption|dl|dt|dd|pre|blockquote|section|article|"
+                    r"header|footer|nav|title|body|html|head)\b[^<>]*>", re.I)
+CELL = re.compile(r"<t[dh]\b[^<>]*>", re.I)
+NOT_TEXT = re.compile(r"<(script|style)\b[^<>]*>.*?</\1\s*>", re.I | re.S)
+
+
+def page_text(markup: str) -> str:
+    """The readable text of a saved page: tags, scripts and styles dropped; headings, list items, paragraphs and table rows on lines
+    of their own, the cells of a row on one line, divided by ' | '."""
+    markup = BREAKS.sub("\n", CELL.sub("\0", " ".join(NOT_TEXT.sub("", markup).split())))
+    lines = []
+    for raw in re.sub(r"<[^<>]*>", "", markup).split("\n"):
+        head, *cells = [" ".join(html.unescape(c).split()) for c in raw.split("\0")]
+        while cells and not cells[-1]:
+            cells.pop()
+        if line := " | ".join([head, *cells] if head else cells) if cells else head:
+            lines.append(line)
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def text_name(url: str) -> str:
+    title = re.sub(r"[^\w.-]+", "_", unquote(urlsplit(url).path[len(WIKI_PREFIX):])).strip("._")[:60] or "page"
+    return f"{title}-{hashlib.sha1(url.encode()).hexdigest()[:8]}.txt"
+
+
 # ---- commands ----------------------------------------------------------------------------------
 
+
+def cmd_text(store: Store, urls: list[str]) -> int:
+    """No request, no lock, no stop record read: the saved copy only."""
+    try:
+        current = {r["url"]: r for r in store.records()}
+        failed = False
+        for url in dict.fromkeys(urls):
+            record = current.get(url)
+            if not (record and record["file"]):
+                print(f"error: {url} is not saved; get it first", file=sys.stderr)
+                failed = True
+                continue
+            text = page_text(store.read_page(record))
+            folder = store.root / "text"
+            folder.mkdir(exist_ok=True)
+            (folder / text_name(url)).write_text(text, encoding="utf-8")
+            print(f"{folder / text_name(url)}\t{len(text)} characters")
+    except Stop as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 2 if failed else 0
 
 def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> int:
     try:
@@ -1210,12 +1381,12 @@ def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> i
         return 2
     crawler.robots = robots or crawler.robots
     crawler.build_frontier()
-    saved = [r for r in crawler.records if r["file"]]
+    saved = [r for r in crawler.current.values() if r["file"]]
     cut = [r for r in saved if r["to_end"]]
     listing = store.root / "cut-pages.tsv"
     if cut:
         listing.write_text("".join(f"{r['url']}\t{one_line(r['cut'][1])}\t{r['cut'][0]}\n" for r in cut), encoding="utf-8")
-    counts = Counter("saved" if r["file"] else str(r["status"]) for r in crawler.records)
+    counts = Counter("saved" if r["file"] else str(r["status"]) for r in crawler.current.values())
     print("index: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
     print(f"stripper: {sum(r['removed'] for r in saved)} elements removed; "
           f"{len(cut)} of {len(saved)} pages cut at an irregularity (to_end)")
@@ -1242,12 +1413,18 @@ def cmd_clear_stop(store: Store, reason: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("probe", "fetch", "status", "clear-stop"):
+    for name in ("probe", "fetch", "get", "text", "status", "clear-stop"):
         p = sub.add_parser(name)
         p.add_argument("--base-url", default=DEFAULT_BASE)
         p.add_argument("--data-dir", default=str(SOURCES / "wiki-jp-crawl"))
-        if name in ("probe", "fetch"):
-            p.add_argument("--interval", type=float, default=10.0, help=f"seconds, at least {MIN_INTERVAL:g}")
+        if name in ("get", "text"):
+            p.add_argument("names", nargs="+", metavar="NAME", help="a page title, or a full URL of this wiki"
+                           + (f"; at most {GET_MAX_PER_RUN}" if name == "get" else ""))
+        if name == "get":
+            p.add_argument("--refresh", action="store_true",
+                           help=f"fetch a saved page again; only when the saved copy is at least {GET_REFRESH_DAYS} days old")
+        if name in ("probe", "fetch", "get"):
+            p.add_argument("--interval", type=float, default=DEFAULT_INTERVAL, help=f"seconds, at least {MIN_INTERVAL:g}")
             p.add_argument("--contact", default="", help="your own text, appended to the User-Agent")
         if name == "fetch":
             p.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES)
@@ -1269,6 +1446,11 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
         cfg = make_config(args, hooks)
         store = Store(cfg.data_dir, clock)
         store.check_files()
+        urls = [page_url(cfg.origin, name) for name in getattr(args, "names", [])]
+        if args.cmd == "get" and len(args.names) > GET_MAX_PER_RUN:
+            raise ConfigError(f"get takes at most {GET_MAX_PER_RUN} names in one run, not {len(args.names)}")
+        if args.cmd == "text":
+            return cmd_text(store, urls)
         if args.cmd == "clear-stop":
             return cmd_clear_stop(store, args.reason)
         if args.cmd == "status":
@@ -1295,7 +1477,12 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
         if args.cmd == "fetch" and crawler.carried.top_irregular and not args.accept_cut_pages:
             raise ConfigError("the last probe found the top page irregular, so fetch would save almost empty pages: do not start it. "
                               "Send the output of probe to the developer. To start anyway, with pages saved cut, pass --accept-cut-pages")
-        crawler.fetch() if args.cmd == "fetch" else crawler.probe()
+        if args.cmd == "fetch":
+            crawler.fetch()
+        elif args.cmd == "get":
+            crawler.get_pages(urls, args.refresh)
+        else:
+            crawler.probe()
         return 0
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1308,8 +1495,8 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
         crawler.warn_if_most_pages_are_cut()
         return 0
     except Stop as e:
-        store.write_stop(str(e))
-        print(f"STOPPED: {e}", file=sys.stderr)
+        store.write_stop(str(e), e.seen)
+        print(f"STOPPED: {e}{seen_text(e.seen)}", file=sys.stderr)
         return 1
     finally:
         for held in locks:

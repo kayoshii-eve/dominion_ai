@@ -1,0 +1,896 @@
+//! The log one player may see: every act of the game as that player saw it.
+//!
+//! A `PlayerLog` is built from acts the engine reports while it steps (`Journal`), never from a
+//! `GameLog`'s events directly: an event records a choice or a chance outcome, not what moved or
+//! who saw it. `GameLog::seen_by` replays the game with a journal and keeps what the viewer sees
+//! of each act. The rule of what a player sees is one table (`row`), read with the move's
+//! visibility (`zones::Move::vis`), which already decides who learns each card.
+//!
+//! What the viewer sees (design document, "プレイヤーが見るログ"):
+//! - The viewer's own choices, in full. The other player's choices never appear: a choice shows
+//!   only through the acts it causes (a declined Reaction, a card kept at a question, an answer
+//!   that plays every Treasure at once leave no entry of their own).
+//! - Each act a player who knows its cards sees in full: a public act, and an act the viewer
+//!   owns or makes for its owner in a possessed turn (`Vis::Owner` and `Vis::TopOnly`), and a
+//!   hidden act of the viewer's own cards (`Vis::Hidden`).
+//! - Of every other act, its verb, whose cards, how many, and the card on top of the owner's
+//!   discard pile after it when the act changed the pile. Several cards discarded at once show
+//!   their number and the top only (Q-0009). A known card moved up the deck shows nothing
+//!   (`PlaceKnown`): the move is a choice of order made in secret.
+//! - Each card put into play, and each Boon or Hex.
+
+use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
+use crate::decision::Choice;
+use crate::ids::{CardId, Player};
+use crate::log::{GameLog, Mismatch};
+use crate::state::KindTable;
+use crate::turn::Outcome;
+use crate::zones::{Counts, Move, Own, Vis};
+
+/// What an act did, without the cards it named.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verb {
+    Draw,
+    Look,
+    Reveal,
+    RevealHand,
+    RevealTop,
+    RevealInPlace,
+    TopToHand,
+    RevealDiscard,
+    LookDiscard,
+    Gain,
+    Trash,
+    Discard,
+    Topdeck,
+    RevealTopdeck,
+    DiscardToDeck,
+    DiscardToDeckShown,
+    SetAside,
+    DiscardFromDeck,
+    TrashFromDeck,
+    PlaceKnown,
+    DiscardTogether,
+    TrashTogether,
+    DiscardAside,
+    ShuffleAsideIntoDeck,
+    DeckToDiscard,
+    LeavePlay,
+    Shuffle,
+    Cleanup,
+    Inherit,
+}
+
+/// What a player who does not know an act's cards sees of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sight {
+    /// Everything: the act is public.
+    All,
+    /// The verb, the owner, the number of cards, and the discard pile's new top.
+    Count,
+    /// No entry.
+    Nothing,
+}
+
+/// The table: each move's verb and what a player who does not know its cards sees of it. Who
+/// knows the cards is the move's visibility (`knows_all`).
+fn row(m: Move) -> (Verb, Sight) {
+    use Sight::{All, Count, Nothing};
+    match m {
+        Move::Draw => (Verb::Draw, Count),
+        Move::Look(_) => (Verb::Look, Count),
+        Move::Reveal(_) => (Verb::Reveal, All),
+        Move::RevealHand => (Verb::RevealHand, All),
+        Move::RevealTop => (Verb::RevealTop, All),
+        Move::RevealInPlace(_) => (Verb::RevealInPlace, All),
+        Move::TopToHand => (Verb::TopToHand, All),
+        Move::RevealDiscard => (Verb::RevealDiscard, All),
+        Move::LookDiscard => (Verb::LookDiscard, Count),
+        Move::Gain(..) => (Verb::Gain, All),
+        Move::Trash(..) => (Verb::Trash, All),
+        Move::Discard(..) => (Verb::Discard, All),
+        Move::Topdeck(_) => (Verb::Topdeck, Count),
+        Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
+        Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
+        Move::DiscardToDeckShown(_) => (Verb::DiscardToDeckShown, All),
+        Move::SetAside(_) => (Verb::SetAside, All),
+        Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
+        Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
+        Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
+        Move::DiscardMany(_) => (Verb::DiscardTogether, Count),
+        Move::TrashMany(_) => (Verb::TrashTogether, All),
+        Move::DiscardAside(_) => (Verb::DiscardAside, All),
+        Move::ShuffleAsideIntoDeck => (Verb::ShuffleAsideIntoDeck, Count),
+        Move::DeckToDiscard => (Verb::DeckToDiscard, Count),
+        Move::LeavePlay(..) => (Verb::LeavePlay, All),
+        Move::Shuffle => (Verb::Shuffle, Count),
+        Move::Cleanup(_) => (Verb::Cleanup, Count),
+        Move::Inherit(_) => (Verb::Inherit, All),
+    }
+}
+
+/// Who knows every card of a move: everybody for a public one; its owner and whoever controls
+/// the owner's turn for one the owner sees (`zones::learners`); its owner alone for a hidden
+/// one, whose cards the owner knew before (a shuffle, a whole deck discarded), and which the
+/// controller of a possessed turn does not learn (Q-0010, choice A).
+fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUNT] {
+    [Player::P0, Player::P1].map(|p| match vis {
+        Vis::Public => true,
+        Vis::Owner | Vis::TopOnly => p == owner || p == controller,
+        Vis::Hidden => p == owner,
+    })
+}
+
+/// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
+/// `Journal::seen_by` reads them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Act {
+    Moved {
+        player: Player,
+        verb: Verb,
+        sight: Sight,
+        knows: [bool; Player::COUNT],
+        count: u8,
+        cards: Vec<CardId>,
+        top: Option<CardId>,
+    },
+    Played {
+        player: Player,
+        card: CardId,
+    },
+    Fate {
+        deck: FateDeck,
+        index: u8,
+    },
+}
+
+/// One entry of a player's log: what that player saw of one act or did.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Entry {
+    /// A choice of the viewer's own.
+    Chose(Choice),
+    /// Cards of `player` moved, looked at or shown. `cards` are the ones the viewer saw, in the
+    /// order of their kinds (empty when the viewer saw none); `count` is how many the act took;
+    /// `top` is the card on top of `player`'s discard pile after the act, when the act changed
+    /// the pile.
+    Moved { player: Player, verb: Verb, count: u8, cards: Vec<CardId>, top: Option<CardId> },
+    /// A card `player` put into play.
+    Played { player: Player, card: CardId },
+    /// A Boon or Hex turned over: its pile and its index there.
+    Fate { deck: FateDeck, index: u8 },
+}
+
+/// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
+/// that returns one from `Chance::journal` steps the game. Nothing outside the engine can read
+/// it: it gives a player only what that player saw (`PlayerLog`).
+#[derive(Clone, Default, Debug)]
+pub struct Journal {
+    acts: Vec<Act>,
+}
+
+/// The multiset `a` less `b`, as card ids, in slot order.
+fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
+    let mut out = Vec::new();
+    for (k, n) in a.iter() {
+        for _ in b.get(k)..n {
+            out.push(kinds.id_of(k));
+        }
+    }
+    out
+}
+
+impl Journal {
+    /// A move `owner`'s cards made, with `controller` deciding for `owner`, given the owner's
+    /// zones and the trash before and after it (`Zones::apply`). An act that moved nothing is
+    /// not kept.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn moved(
+        &mut self,
+        kinds: &KindTable,
+        owner: Player,
+        controller: Player,
+        m: Move,
+        out: Outcome,
+        (before, trash_before): (&Own, &Counts),
+        (after, trash_after): (&Own, &Counts),
+    ) {
+        if out.moved == 0 {
+            return;
+        }
+        let none = Counts::default();
+        let cards = match m {
+            Move::Look(_) | Move::RevealInPlace(_) => {
+                let len = after.deck.len as usize;
+                let cells = &after.deck.cells[len.saturating_sub(out.moved as usize)..len];
+                let mut c: Vec<CardId> = cells.iter().filter_map(|c| c.card()).map(|(k, _)| kinds.id_of(k)).collect();
+                c.sort();
+                c
+            }
+            Move::RevealHand => less(kinds, &after.hand, &none),
+            Move::RevealDiscard | Move::LookDiscard => less(kinds, &after.discard, &none),
+            Move::DiscardMany(_) | Move::Cleanup(_) | Move::DiscardAside(_) | Move::DeckToDiscard => {
+                less(kinds, &after.discard, &before.discard)
+            }
+            Move::TrashMany(_) => {
+                let mut c = less(kinds, trash_after, trash_before);
+                c.extend(less(kinds, &after.possessed_trash, &before.possessed_trash));
+                c.sort();
+                c
+            }
+            Move::Shuffle => less(kinds, &before.discard, &after.discard),
+            Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
+            _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
+        };
+        let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
+        let top = after.discard_top.filter(|_| changed).map(|k| kinds.id_of(k));
+        let (verb, sight) = row(m);
+        let knows = knows_all(m.vis(), owner, controller);
+        self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top });
+    }
+
+    pub(crate) fn fate(&mut self, deck: FateDeck, index: u8) {
+        self.acts.push(Act::Fate { deck, index });
+    }
+
+    /// A card `owner` put into play.
+    pub(crate) fn played(&mut self, owner: Player, card: CardId) {
+        self.acts.push(Act::Played { player: owner, card });
+    }
+
+    /// Every act of the step in full, merged as `seen_by` merges: what a viewer who knew every
+    /// card would see. For the tests of the rule.
+    #[cfg(test)]
+    pub(crate) fn seen_in_full(&self) -> Vec<Entry> {
+        let all = Journal {
+            acts: self
+                .acts
+                .iter()
+                .map(|a| match a {
+                    Act::Moved { player, verb, count, cards, top, .. } => Act::Moved {
+                        player: *player,
+                        verb: *verb,
+                        sight: Sight::All,
+                        knows: [true; Player::COUNT],
+                        count: *count,
+                        cards: cards.clone(),
+                        top: *top,
+                    },
+                    other => other.clone(),
+                })
+                .collect(),
+        };
+        all.seen_by(Player::P0)
+    }
+
+    /// What `viewer` saw of the acts kept so far, which are then dropped.
+    pub(crate) fn drain_seen_by(&mut self, viewer: Player) -> Vec<Entry> {
+        let seen = self.seen_by(viewer);
+        self.acts.clear();
+        seen
+    }
+
+    /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
+    /// verb and one player made one entry (`merge`), and the step's moved entries put in a fixed
+    /// order (`sort_moved`).
+    pub(crate) fn seen_by(&self, viewer: Player) -> Vec<Entry> {
+        let mut out: Vec<Entry> = Vec::new();
+        for e in self.acts.iter().filter_map(|a| seen(a, viewer)) {
+            if let Some(e) = out.iter_mut().try_fold(e, |e, last| merge(last, e)) {
+                out.push(e);
+            }
+        }
+        sort_moved(&mut out);
+        out
+    }
+}
+
+/// Where a verb stands in a step's entries. This is the one place the order is written: a step's
+/// moved entries are put in this order, then by player, whatever order the acts happened in. A
+/// doubled card (Throne Room on Bandit) can do the same things in a different order in two worlds
+/// the viewer cannot tell apart, and an observation keeps no trace of the order; so the log must
+/// not either. The order is that of the common single act: a cleanup, a shuffle, then what is
+/// drawn, looked at or revealed, then what is trashed, gained, discarded, and put on the deck.
+fn rank(verb: Verb) -> u8 {
+    match verb {
+        Verb::Cleanup => 0,
+        Verb::Shuffle => 1,
+        Verb::Draw => 2,
+        Verb::Look => 3,
+        Verb::LookDiscard => 4,
+        Verb::Reveal => 5,
+        Verb::RevealHand => 6,
+        Verb::RevealTop => 7,
+        Verb::RevealInPlace => 8,
+        Verb::RevealDiscard => 9,
+        Verb::RevealTopdeck => 10,
+        Verb::TopToHand => 11,
+        Verb::SetAside => 12,
+        Verb::Trash => 13,
+        Verb::TrashFromDeck => 14,
+        Verb::TrashTogether => 15,
+        Verb::Gain => 16,
+        Verb::Inherit => 17,
+        Verb::Discard => 18,
+        Verb::DiscardFromDeck => 19,
+        Verb::DiscardTogether => 20,
+        Verb::DiscardAside => 21,
+        Verb::DeckToDiscard => 22,
+        Verb::Topdeck => 23,
+        Verb::DiscardToDeck => 24,
+        Verb::DiscardToDeckShown => 25,
+        Verb::ShuffleAsideIntoDeck => 26,
+        Verb::PlaceKnown => 27,
+        Verb::LeavePlay => 28,
+    }
+}
+
+/// Puts the moved entries of one step in the order of `rank`, then by player, in the places
+/// moved entries took: a played card or a Boon stays where it was. Each (player, verb) is one
+/// entry by now (`merge`), so the order is total and depends on no act's place in the step.
+fn sort_moved(entries: &mut [Entry]) {
+    if plant::first_act_order() {
+        return;
+    }
+    let key = |e: &Entry| match e {
+        Entry::Moved { player, verb, .. } => Some((rank(*verb), player.index())),
+        _ => None,
+    };
+    let slots: Vec<usize> = (0..entries.len()).filter(|&i| key(&entries[i]).is_some()).collect();
+    let mut moved: Vec<Entry> = slots.iter().map(|&i| entries[i].clone()).collect();
+    moved.sort_by_key(|e| key(e));
+    for (i, e) in slots.into_iter().zip(moved) {
+        entries[i] = e;
+    }
+}
+
+/// Appends the entries of one step to a log, the first folded into the log's last entry when
+/// both moved cards of one player with one verb (`merge`): a decision of the other player that
+/// leaves no entry (a card kept at Library's question) does not split a draw in two.
+pub(crate) fn append(log: &mut Vec<Entry>, step: Vec<Entry>) {
+    let mut step = step.into_iter();
+    let Some(first) = step.next() else { return };
+    let first = match log.last_mut() {
+        Some(last) => merge(last, first),
+        None => Some(first),
+    };
+    log.extend(first);
+    log.extend(step);
+}
+
+/// Folds `e` into `into` when both moved cards of one player with one verb: one entry with the
+/// cards sorted, the counts summed and the later top. A step's moves of one verb are one entry,
+/// as the site writes a draw of several cards as one line; and which of them took which cards
+/// is not kept. An observation keeps no order of the cards that reached one zone in a step, nor
+/// how two plays of one card split them (Throne Room on Bandit), and two worlds that differ only
+/// in that must log the same. Returns `e` when it is another entry.
+fn merge(into: &mut Entry, e: Entry) -> Option<Entry> {
+    match (into, e) {
+        (
+            Entry::Moved { player, verb, count, cards, top },
+            Entry::Moved { player: p, verb: v, count: n, cards: more, top: t },
+        ) if *player == p && *verb == v => {
+            *count = count.saturating_add(n);
+            cards.extend(more);
+            cards.sort();
+            *top = t.or(*top);
+            None
+        }
+        (_, e) => Some(e),
+    }
+}
+
+fn seen(a: &Act, viewer: Player) -> Option<Entry> {
+    Some(match a {
+        Act::Moved { player, verb, sight, knows, count, cards, top } => {
+            let full = knows[viewer.index()] || *sight == Sight::All;
+            if !full && *sight == Sight::Nothing {
+                return None;
+            }
+            let cards = if full { cards.clone() } else { plant::cards(*verb, cards) };
+            Entry::Moved { player: *player, verb: *verb, count: *count, cards, top: *top }
+        }
+        &Act::Played { player, card } => Entry::Played { player, card },
+        &Act::Fate { deck, index } => Entry::Fate { deck, index },
+    })
+}
+
+/// Test-only leaks for the checks of the derivation: each shows a card the rule hides, and the
+/// pair checks must catch it. Off outside tests, where it shows nothing.
+#[cfg(not(test))]
+mod plant {
+    use super::{CardId, Verb};
+    pub(super) fn cards(_: Verb, _: &[CardId]) -> Vec<CardId> {
+        Vec::new()
+    }
+    pub(super) fn choice(_: crate::ids::Player, _: crate::ids::Player) -> bool {
+        false
+    }
+    pub(super) fn first_act_order() -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod plant {
+    use super::{CardId, Verb};
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum Plant {
+        None,
+        /// The other player's choices appear.
+        Choices,
+        /// Every card of a several-at-once discard is shown to everybody.
+        DiscardedTogether,
+        /// The cards the other player draws are shown.
+        Draws,
+        /// The card the other player puts on the deck is shown.
+        Topdecked,
+        /// A step's moved entries stay in the order of each verb's first act (`sort_moved` does
+        /// nothing), as the log did before it had a fixed order.
+        FirstActOrder,
+    }
+
+    thread_local! {
+        static PLANT: Cell<Plant> = const { Cell::new(Plant::None) };
+    }
+
+    /// Runs `f` with `p` planted on this thread.
+    pub(crate) fn with<T>(p: Plant, f: impl FnOnce() -> T) -> T {
+        let before = PLANT.with(|c| c.replace(p));
+        let out = f();
+        PLANT.with(|c| c.set(before));
+        out
+    }
+
+    pub(super) fn cards(verb: Verb, cards: &[CardId]) -> Vec<CardId> {
+        let shown = match PLANT.with(Cell::get) {
+            Plant::DiscardedTogether => matches!(verb, Verb::DiscardTogether | Verb::Cleanup),
+            Plant::Draws => verb == Verb::Draw,
+            Plant::Topdecked => matches!(verb, Verb::Topdeck | Verb::DiscardToDeck),
+            Plant::None | Plant::Choices | Plant::FirstActOrder => false,
+        };
+        if shown {
+            cards.to_vec()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(super) fn choice(actor: crate::ids::Player, viewer: crate::ids::Player) -> bool {
+        actor != viewer && PLANT.with(Cell::get) == Plant::Choices
+    }
+
+    pub(super) fn first_act_order() -> bool {
+        PLANT.with(Cell::get) == Plant::FirstActOrder
+    }
+}
+
+/// Whether `viewer`'s log shows a choice of `actor`: its own only.
+pub(crate) fn shows_choice(actor: Player, viewer: Player) -> bool {
+    actor == viewer || plant::choice(actor, viewer)
+}
+
+/// A `Chance` that keeps a journal of the acts of the steps it answers, and answers as `inner`.
+pub(crate) struct Watched<C: Chance> {
+    pub(crate) inner: C,
+    pub(crate) journal: Journal,
+}
+
+impl<C: Chance> Chance for Watched<C> {
+    fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+        self.inner.card(ev)
+    }
+
+    fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
+        let index = self.inner.fate(deck, remaining);
+        self.journal.fate(deck, index);
+        index
+    }
+
+    fn journal(&mut self) -> Option<&mut Journal> {
+        Some(&mut self.journal)
+    }
+}
+
+/// The log of a game as one player saw it: that player's choices, and each act as the table
+/// lets that player see it. Its own type, distinct from `GameLog`, so that code handed one
+/// cannot read the other.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PlayerLog {
+    viewer: Player,
+    entries: Vec<Entry>,
+}
+
+impl PlayerLog {
+    pub fn viewer(&self) -> Player {
+        self.viewer
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+}
+
+impl GameLog {
+    /// The log `viewer` may see of this game: the game replayed, and of each step `viewer`'s own
+    /// choice and what `viewer` saw of its acts. The first event that does not fit, as `replay`.
+    pub fn seen_by(&self, viewer: Player) -> Result<PlayerLog, Mismatch> {
+        let (_, entries) = crate::log::run(self, Some(viewer))?;
+        Ok(PlayerLog { viewer, entries })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plant::{with, Plant};
+    use super::*;
+    use crate::chance::{DrawKind, Rng};
+    use crate::log::{Event, Recorder};
+    use crate::observe::Observation;
+    use crate::selfcheck::kit::*;
+    use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
+    use crate::state::{HostSet, Rules};
+    use crate::turn::GainTo;
+    use crate::zones::Loc as L;
+
+    /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
+    const MOVES: usize = 29;
+
+    /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
+    /// compile until it has a number, and the list in the test below is complete only when it
+    /// holds exactly one move of each number from 0 to `MOVES` less one.
+    fn listed(m: Move) -> usize {
+        match m {
+            Move::Draw => 0,
+            Move::Look(_) => 1,
+            Move::Reveal(_) => 2,
+            Move::RevealHand => 3,
+            Move::RevealTop => 4,
+            Move::RevealInPlace(_) => 5,
+            Move::TopToHand => 6,
+            Move::RevealDiscard => 7,
+            Move::LookDiscard => 8,
+            Move::Gain(..) => 9,
+            Move::Trash(..) => 10,
+            Move::Discard(..) => 11,
+            Move::Topdeck(_) => 12,
+            Move::RevealTopdeck(_) => 13,
+            Move::DiscardToDeck(_) => 14,
+            Move::DiscardToDeckShown(_) => 15,
+            Move::SetAside(_) => 16,
+            Move::DiscardFromDeck(_) => 17,
+            Move::TrashFromDeck(_) => 18,
+            Move::PlaceKnown(..) => 19,
+            Move::DiscardMany(_) => 20,
+            Move::TrashMany(_) => 21,
+            Move::DiscardAside(_) => 22,
+            Move::ShuffleAsideIntoDeck => 23,
+            Move::DeckToDiscard => 24,
+            Move::LeavePlay(..) => 25,
+            Move::Shuffle => 26,
+            Move::Cleanup(_) => 27,
+            Move::Inherit(_) => 28,
+        }
+    }
+
+    /// The table agrees with each move's visibility: a public move is seen whole by everybody;
+    /// a move only its owner sees, a hidden one, and a several-at-once discard show the others
+    /// a count, or nothing for a card moved up the deck.
+    #[test]
+    fn the_table_shows_the_other_player_what_each_move_s_visibility_allows() {
+        let k = Slot::FIRST;
+        let mut g = Game::new(&[]);
+        let copper = g.s.slot_of(id::COPPER).expect("in every game");
+        let kinds = g.s.kinds;
+        let played = g.s.zones.enter_play(&kinds, P0, copper, L::Hand(P0), HostSet::EMPTY, &mut g.rng).expect("room");
+        let moves = [
+            Move::Draw,
+            Move::Look(2),
+            Move::Reveal(k),
+            Move::RevealHand,
+            Move::RevealTop,
+            Move::RevealInPlace(2),
+            Move::TopToHand,
+            Move::RevealDiscard,
+            Move::LookDiscard,
+            Move::Gain(k, GainTo::Discard),
+            Move::Trash(k, L::Hand(P0)),
+            Move::Discard(k, L::Hand(P0)),
+            Move::Topdeck(k),
+            Move::RevealTopdeck(k),
+            Move::DiscardToDeck(k),
+            Move::DiscardToDeckShown(k),
+            Move::SetAside(k),
+            Move::DiscardFromDeck(0),
+            Move::TrashFromDeck(0),
+            Move::PlaceKnown(k, 0),
+            Move::DiscardMany(L::Hand(P0)),
+            Move::TrashMany(L::Hand(P0)),
+            Move::DiscardAside(1),
+            Move::ShuffleAsideIntoDeck,
+            Move::DeckToDiscard,
+            Move::LeavePlay(played, L::Trash),
+            Move::Shuffle,
+            Move::Cleanup(HostSet::EMPTY),
+            Move::Inherit(k),
+        ];
+        let mut seen = [false; MOVES];
+        for m in moves {
+            let at = listed(m);
+            assert!(
+                at < MOVES && !seen[at],
+                "{m:?} is numbered {at} in `listed`, which `MOVES` or an earlier move already holds"
+            );
+            seen[at] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "a kind of move is missing from the list: {seen:?}");
+        for m in moves {
+            let (_, sight) = row(m);
+            match m.vis() {
+                Vis::Public => assert_eq!(sight, Sight::All, "{m:?}"),
+                Vis::TopOnly | Vis::Hidden => assert_eq!(sight, Sight::Count, "{m:?}"),
+                Vis::Owner => assert!(matches!(sight, Sight::Count | Sight::Nothing), "{m:?}"),
+            }
+        }
+    }
+
+    /// The card shown on top of a several-at-once discard is a Copper when one was discarded,
+    /// else the lowest kind, so that worlds that differ below the top show the same top (as
+    /// `obscheck`'s `WorldChance`).
+    struct LowTop(Capped);
+
+    impl Chance for LowTop {
+        fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+            let copper = ev.pool.iter().find(|&(k, _)| ev.kinds.id_of(k) == id::COPPER);
+            match (ev.kind, copper.or(ev.pool.iter().next())) {
+                (DrawKind::Top, Some((k, _))) => DrawPick(k),
+                _ => self.0.card(ev),
+            }
+        }
+
+        fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8 {
+            self.0.fate(deck, remaining)
+        }
+    }
+
+    /// Plays `g` with `choose` up to `viewer`'s decision number `n` (0 is the one it is at, if
+    /// `viewer`'s), and returns `viewer`'s observation there and its log of the steps taken.
+    fn played_to(
+        viewer: Player,
+        mut g: Game,
+        n: usize,
+        choose: &mut impl FnMut(&Game) -> Choice,
+    ) -> (Observation, Vec<Entry>) {
+        let mut log = Vec::new();
+        let mut own = 0;
+        for _ in 0..80 {
+            let d = g.s.decision().expect("a game in progress");
+            if d.actor == viewer {
+                if own == n {
+                    return (g.s.observe(viewer), log);
+                }
+                own += 1;
+            }
+            let c = choose(&g);
+            let mut step = shows_choice(d.actor, viewer).then_some(Entry::Chose(c)).into_iter().collect();
+            let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+            g.s.step(c, &mut chance).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            g.rng = chance.inner.0;
+            append(&mut step, chance.journal.seen_by(viewer));
+            append(&mut log, step);
+        }
+        panic!("{viewer:?} did not reach decision {n}");
+    }
+
+    /// The first of `cards` the decision offers, or Stop, or its first choice.
+    fn first_of(g: &Game, cards: &[CardId]) -> Choice {
+        let legal = g.legal();
+        match cards.iter().find(|&&c| legal.contains(&card(c))) {
+            Some(&c) => card(c),
+            None if legal.contains(&Choice::Stop) => Choice::Stop,
+            None => legal[0],
+        }
+    }
+
+    /// A pair of worlds `viewer` cannot tell apart at its decision `n`: the observations agree
+    /// there, and so do the logs; under `plant`, which shows the card the pair hides, the logs
+    /// differ.
+    fn pair_holds(viewer: Player, worlds: [Game; 2], n: usize, mut choose: impl FnMut(&Game) -> Choice, plant: Plant) {
+        let [a, b] = worlds.map(|g| played_to(viewer, g, n, &mut choose));
+        assert!(
+            a.0 == b.0,
+            "the observations differ in {:?}: not a pair the viewer cannot tell apart",
+            a.0.first_difference(&b.0)
+        );
+        assert_eq!(a.1, b.1, "the logs differ where the observations agree");
+        let [pa, pb] = worlds.map(|g| with(plant, || played_to(viewer, g, n, &mut choose).1));
+        assert_ne!(pa, pb, "the plant {plant:?} shows nothing the pair hides: {pa:?}");
+    }
+
+    /// A Reaction declined: P1 holds Moat in one world and not in the other, and lets Witch's
+    /// attack through. P0's log does not show the decision.
+    #[test]
+    fn a_declined_reaction_leaves_no_trace_in_the_other_player_s_log() {
+        let w = worlds(&["Witch", "Moat"], id::MOAT, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::WITCH, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            g.arrange(P1, &[x, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE], &[y, id::COPPER, id::COPPER], &[], &[]);
+            g.action_phase();
+        });
+        let mut g = w[0];
+        g.play(id::WITCH);
+        assert!(g.asks().is_some_and(|(p, _, _)| p == P1), "{:?} {:?}", g.asks(), g.legal());
+        pair_holds(P0, w, 1, |g| first_of(g, &[id::WITCH, id::COPPER]), Plant::Choices);
+    }
+
+    /// A card kept at Library's question: P0 draws Village on top in one world, and Estate in
+    /// the other. P1's log shows three cards drawn in both.
+    #[test]
+    fn a_card_kept_at_library_s_question_leaves_no_trace_in_the_other_player_s_log() {
+        let w = worlds(&["Library", "Village"], id::VILLAGE, id::ESTATE, |g, x, y| {
+            let top = [x, id::ESTATE, id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, y];
+            g.arrange(P0, &[id::LIBRARY, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        });
+        pair_holds(P1, w, 0, |g| first_of(g, &[id::LIBRARY, id::COPPER]), Plant::Draws);
+    }
+
+    /// Discards beyond the top: P1 discards Copper and Silver in one world, Copper and Gold in
+    /// the other, to Militia. P0's log shows two discarded and Copper on top.
+    #[test]
+    fn discards_beyond_the_top_stay_out_of_the_other_player_s_log() {
+        let w = worlds(&["Militia"], id::SILVER, id::GOLD, |g, x, y| {
+            g.arrange(P0, &[id::MILITIA, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            g.arrange(P1, &[x, id::COPPER, id::COPPER, id::COPPER, id::ESTATE], &[y, id::COPPER], &[], &[]);
+            g.action_phase();
+        });
+        let choose = |g: &Game| match g.asks() {
+            Some((p, _, _)) if p == P1 && g.s.zones.selected(P1).total() == 0 => card(id::COPPER),
+            Some((p, _, _)) if p == P1 => first_of(g, &[id::SILVER, id::GOLD]),
+            _ => first_of(g, &[id::MILITIA, id::COPPER]),
+        };
+        pair_holds(P0, w, 1, choose, Plant::DiscardedTogether);
+    }
+
+    /// A card put on the deck: P0 puts Silver back with Artisan in one world and Gold in the
+    /// other. P1's log shows one card put on the deck.
+    #[test]
+    fn a_card_put_on_the_deck_stays_out_of_the_other_player_s_log() {
+        let w = worlds(&["Artisan"], id::SILVER, id::GOLD, |g, x, y| {
+            let top = [y, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+            g.arrange(P0, &[id::ARTISAN, x, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        });
+        let choose = |g: &Game| match g.asks() {
+            Some((_, a, 0)) if a == Asker::Card(id::ARTISAN) => card(id::SILVER),
+            Some((_, a, _)) if a == Asker::Card(id::ARTISAN) => first_of(g, &[id::GOLD, id::SILVER]),
+            _ => first_of(g, &[id::ARTISAN]),
+        };
+        pair_holds(P1, w, 0, choose, Plant::Topdecked);
+    }
+
+    /// Throne Room on Bandit splits four cards of P1's deck in two plays, and the viewer's log
+    /// does not keep which play took which: P1's top four are Silver, Copper, Estate, Copper in
+    /// one world and Estate, Copper, Silver, Copper in the other, so the Silver is trashed by the
+    /// first play in one and by the second in the other. The observations agree afterwards, and
+    /// so must the logs. Under `FirstActOrder` the one reads trash then discard, the other
+    /// discard then trash.
+    #[test]
+    fn a_doubled_card_that_splits_hidden_cards_otherwise_reads_the_same_in_the_other_player_s_log() {
+        let w = worlds(&["Throne Room", "Bandit"], id::SILVER, id::ESTATE, |g, x, y| {
+            let top = [x, id::COPPER, y, id::COPPER];
+            g.arrange(P1, &[], &top, &[id::COPPER; 6], &[]);
+            g.arrange(
+                P0,
+                &[id::THRONE_ROOM, id::BANDIT, id::COPPER, id::COPPER, id::COPPER],
+                &[id::COPPER; 5],
+                &[],
+                &[],
+            );
+            g.action_phase();
+        });
+        pair_holds(P0, w, 2, |g| first_of(g, &[id::THRONE_ROOM, id::BANDIT, id::COPPER]), Plant::FirstActOrder);
+    }
+
+    /// Records a game of the self-check's kingdoms with a journal, and returns its log, each
+    /// player's log as it was built while the game ran, and each step's acts.
+    fn recorded(seed: u64) -> (GameLog, [Vec<Entry>; 2], Vec<(Option<(Player, Choice)>, Journal)>) {
+        let mut pick = Rng::new(seed ^ 0xa9e);
+        let kingdom = random_kingdom(&mut pick);
+        let rules = Rules { auto_single: seed % 2 == 0 };
+        let mut rng = Rng::new(seed);
+        let mut events: Vec<Event> = Vec::new();
+        let mut live = [Vec::new(), Vec::new()];
+        let mut steps = Vec::new();
+        let mut watched =
+            Watched { inner: Recorder { inner: &mut rng, events: &mut events }, journal: Journal::default() };
+        let mut s = kingdom.start(rules, &mut watched).expect("setup");
+        let mut journal = core::mem::take(&mut watched.journal);
+        drop(watched);
+        for v in [P0, P1] {
+            append(&mut live[v.index()], journal.seen_by(v));
+        }
+        steps.push((None, journal));
+        while let Some(d) = s.decision() {
+            assert!(s.turn.number < 1_000, "seed {seed}: a game that does not end");
+            let c = choose(if seed % 3 == 0 { Agent::Greedy } else { Agent::Uniform }, d, &s.legal(), &mut pick);
+            events.push(Event::Choice { actor: d.actor, choice: c });
+            let mut watched =
+                Watched { inner: Recorder { inner: &mut rng, events: &mut events }, journal: Journal::default() };
+            s.step(c, &mut watched).expect("legal");
+            journal = core::mem::take(&mut watched.journal);
+            drop(watched);
+            for v in [P0, P1] {
+                let mut step: Vec<Entry> = shows_choice(d.actor, v).then_some(Entry::Chose(c)).into_iter().collect();
+                append(&mut step, journal.seen_by(v));
+                append(&mut live[v.index()], step);
+            }
+            steps.push((Some((d.actor, c)), journal));
+        }
+        (GameLog { kingdom, rules, fallback_seed: seed, events }, live, steps)
+    }
+
+    /// Derived exactly: the log `GameLog::seen_by` replays is the one built while the game ran,
+    /// for each player, also with one draw in three left out of the log (the fallback deals the
+    /// same cards). And it is no `GameLog`: a choice of the other player never appears.
+    #[test]
+    fn the_log_a_player_sees_is_derived_from_the_game_log_exactly() {
+        for seed in 0..30 {
+            let (log, live, steps) = recorded(seed);
+            let mut n = 0;
+            let events = log
+                .events
+                .iter()
+                .map(|&e| match e {
+                    Event::Drew { player, .. } => {
+                        n += 1;
+                        if n % 3 == 0 {
+                            Event::Drew { player, card: None }
+                        } else {
+                            e
+                        }
+                    }
+                    other => other,
+                })
+                .collect();
+            let partial = GameLog { events, ..log.clone() };
+            for v in [P0, P1] {
+                let seen = log.seen_by(v).expect("replays");
+                assert_eq!(seen.viewer(), v);
+                assert_eq!(seen.entries(), live[v.index()].as_slice(), "seed {seed} {v:?}");
+                assert_eq!(partial.seen_by(v).expect("replays").entries(), seen.entries(), "seed {seed} {v:?}");
+                let chose = seen.entries().iter().filter(|e| matches!(e, Entry::Chose(_))).count();
+                let own = steps.iter().filter(|(c, _)| c.is_some_and(|(a, _)| a == v)).count();
+                assert_eq!(chose, own, "seed {seed} {v:?}: the viewer's choices, and no other");
+            }
+        }
+    }
+
+    /// No loss: of every step, the entries of the viewer's own cards are the ones a viewer who
+    /// knew every card would see, and every choice of the viewer is there in order. So the
+    /// viewer's log holds each of its own acts in full; with the chance outcomes the viewer saw
+    /// (its own draws, in those entries) and its own choices, nothing of its own is missing.
+    #[test]
+    fn the_log_a_player_sees_holds_each_act_of_its_own_in_full() {
+        let (mut own_acts, mut other_hidden) = (0, 0);
+        for seed in 0..30 {
+            let (_, _, steps) = recorded(seed);
+            for (choice, journal) in &steps {
+                let all = journal.seen_in_full();
+                for v in [P0, P1] {
+                    let mine = |e: &&Entry| matches!(e, Entry::Moved { player, .. } if *player == v);
+                    let seen = journal.seen_by(v);
+                    let (a, b): (Vec<_>, Vec<_>) =
+                        (seen.iter().filter(mine).collect(), all.iter().filter(mine).collect());
+                    assert_eq!(a, b, "seed {seed} {v:?}: {choice:?}");
+                    own_acts += a.len();
+                    let theirs = |e: &&Entry| matches!(e, Entry::Moved { player, .. } if *player != v);
+                    other_hidden += usize::from(seen.iter().filter(theirs).count() < all.iter().filter(theirs).count())
+                        + seen.iter().filter(theirs).zip(all.iter().filter(theirs)).filter(|(x, y)| x != y).count();
+                }
+            }
+        }
+        println!("own entries in full: {own_acts}; other player's entries that hide cards: {other_hidden}");
+        assert!(own_acts > 10_000 && other_hidden > 1_000);
+    }
+}

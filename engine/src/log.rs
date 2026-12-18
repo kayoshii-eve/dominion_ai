@@ -15,15 +15,15 @@
 //! private (a reaction declined, a card kept at a question about it, the cards discarded beyond
 //! the top, a card put on the deck from the hand or the discard pile) and the choices at
 //! decisions that pass without a public act. It is for replay and for a developer reading a game.
-//! Give a player or an agent an `Observation` and nothing else as what that player knows. A log
-//! one player may see is not defined here: the unit that first needs one defines it and tests it
-//! with pairs of worlds the viewer cannot tell apart.
+//! Give a player or an agent an `Observation` as what that player knows, and a `PlayerLog`
+//! (`GameLog::seen_by`, `view.rs`) as the log that player may see, never the `GameLog` itself.
 
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Choice, Illegal};
 use crate::ids::{CardId, Player};
 use crate::setup::{Kingdom, SetupError};
 use crate::state::{Rules, State};
+use crate::view::{shows_choice, Entry, Journal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -57,7 +57,7 @@ pub enum Event {
 /// from what that player has seen have different logs (a declined reaction, a card kept at
 /// Library's question, discards beyond the top, a card put on the deck). Use it to replay a game
 /// and to read one as a developer. Never hand it to a player or to an agent as what that player
-/// knows: that is an `Observation`. A log a player may see is not defined in this unit.
+/// knows: that is an `Observation`, and the log a player may see is a `PlayerLog` (`seen_by`).
 #[derive(Clone, Debug)]
 pub struct GameLog {
     pub kingdom: Kingdom,
@@ -103,11 +103,13 @@ pub struct Script<'a> {
     mismatch: Option<Mismatch>,
     /// Answers the outcomes the log leaves out. Stepped at every outcome (module documentation).
     fallback: Rng,
+    /// The acts of the replayed steps, kept for a player's log (`GameLog::seen_by`).
+    journal: Option<Journal>,
 }
 
 impl<'a> Script<'a> {
     pub fn new(events: &'a [Event], fallback: Rng) -> Script<'a> {
-        Script { events, at: 0, mismatch: None, fallback }
+        Script { events, at: 0, mismatch: None, fallback, journal: None }
     }
 
     /// The position of the next event.
@@ -176,6 +178,9 @@ impl Chance for Script<'_> {
         match self.events.get(at) {
             Some(&Event::Fate { deck: d, index }) if d == deck && index < 16 && remaining >> index & 1 == 1 => {
                 self.at += 1;
+                if let Some(j) = &mut self.journal {
+                    j.fate(deck, index);
+                }
                 index
             }
             Some(_) => {
@@ -187,6 +192,10 @@ impl Chance for Script<'_> {
                 fallback
             }
         }
+    }
+
+    fn journal(&mut self) -> Option<&mut Journal> {
+        self.journal.as_mut()
     }
 }
 
@@ -218,24 +227,42 @@ pub enum Mismatch {
 /// Plays the log's game again and returns its final state, or the first event that does not fit.
 /// The final state is the real one, which holds every player's cards: it is not for a player.
 pub fn replay(log: &GameLog) -> Result<State, Mismatch> {
+    run(log, None).map(|(s, _)| s)
+}
+
+/// `replay`, and with a viewer the entries of that viewer's log (`GameLog::seen_by`): its own
+/// choices, and what it saw of each step's acts.
+pub(crate) fn run(log: &GameLog, viewer: Option<Player>) -> Result<(State, Vec<Entry>), Mismatch> {
     let mut script = Script::new(&log.events, Rng::new(log.fallback_seed));
+    script.journal = viewer.map(|_| Journal::default());
+    let mut entries = Vec::new();
+    let seen = |script: &mut Script, entries: &mut Vec<Entry>| {
+        if let (Some(v), Some(j)) = (viewer, &mut script.journal) {
+            crate::view::append(entries, j.drain_seen_by(v));
+        }
+    };
     let start = log.kingdom.start(log.rules, &mut script);
     if let Some(m) = script.mismatch() {
         return Err(m.clone());
     }
     let mut s = start.map_err(Mismatch::Setup)?;
+    seen(&mut script, &mut entries);
     while let Some(d) = s.decision() {
         let at = script.at();
         let c = script.next_choice(d.actor)?;
+        if viewer.is_some_and(|v| shows_choice(d.actor, v)) {
+            entries.push(Entry::Chose(c));
+        }
         s.step(c, &mut script).map_err(|illegal| Mismatch::Choice { at, illegal })?;
         if let Some(m) = script.mismatch() {
             return Err(m.clone());
         }
+        seen(&mut script, &mut entries);
     }
     if script.at() < log.events.len() {
         return Err(Mismatch::Length { at: script.at() });
     }
-    Ok(s)
+    Ok((s, entries))
 }
 
 #[cfg(test)]
