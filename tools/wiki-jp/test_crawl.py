@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import fcntl
 import gzip
@@ -14,9 +15,7 @@ import hashlib
 import io
 import json
 import re
-import shutil
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -27,6 +26,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -185,20 +185,30 @@ class Env:
         return gzip.decompress((self.data / "pages" / f"{name}.html.gz").read_bytes()).decode()
 
 
-def git_value(*args: str) -> str:
-    try:
-        run = subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return run.stdout.strip() if run.returncode == 0 else ""
+def git_config() -> tuple[dict[str, str], Path | None]:
+    """The git config values and the common git directory, read from the files; no process is started."""
+    root = next((p for p in (HERE, *HERE.parents) if (p / ".git").exists()), None)
+    if root is None:
+        return {}, None
+    dot = root / ".git"
+    gitdir = Path(dot.read_text().split(":", 1)[1].strip()) if dot.is_file() else dot
+    common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve() if (gitdir / "commondir").exists() else gitdir
+    values, section = {}, ""
+    for path in (Path.home() / ".gitconfig", Path.home() / ".config/git/config", common / "config", gitdir / "config.worktree"):
+        for line in path.read_text(errors="replace").splitlines() if path.is_file() else []:
+            if m := re.match(r'\s*\[\s*([\w.-]+)(?:\s+"([^"]*)")?\s*\]', line):
+                section = ".".join(filter(None, (m[1].lower(), m[2])))
+            elif m := re.match(r"\s*([\w-]+)\s*=\s*(.*?)\s*$", line):
+                values[f"{section}.{m[1].lower()}"] = m[2].strip('"')
+    return values, common
 
 
 def names_of_this_checkout() -> set[str]:
     """The words that must not appear in a tracked file, read from the checkout at run time."""
-    common = git_value("rev-parse", "--path-format=absolute", "--git-common-dir")
-    remote = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?$", git_value("config", "remote.origin.url"))  # owner/repository
-    people = [git_value("config", "user.name"), git_value("config", "user.email").split("@")[0], remote[1] if remote else ""]
-    whole = [HERE.parents[1].name, Path(common).parent.name if common else ""]
+    values, common = git_config()
+    remote = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?$", values.get("remote.origin.url", ""))  # owner/repository
+    people = [values.get("user.name", ""), values.get("user.email", "").split("@")[0], remote[1] if remote else ""]
+    whole = [HERE.parents[1].name, common.parent.name if common else ""]
     words = [w for text in people for w in re.split(r"[^a-z0-9_]+", text.lower())]
     return {w for w in [*(n.lower() for n in whole), *words] if len(w) >= 5 and not w.isdigit()}
 
@@ -211,7 +221,7 @@ def no_real_sleep(seconds):
     raise AssertionError(f"a real sleep of {seconds} s in a test")
 
 
-_real_create_connection = socket.create_connection
+_real_create_connection, _real_getaddrinfo = socket.create_connection, socket.getaddrinfo
 
 
 def loopback_only(address, *args, **kwargs):
@@ -220,12 +230,20 @@ def loopback_only(address, *args, **kwargs):
     return _real_create_connection(address, *args, **kwargs)
 
 
+def loopback_lookup_only(host, *args, **kwargs):
+    if host != "127.0.0.1":
+        raise AssertionError(f"a name lookup of {host} in a test")
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
 class Base(unittest.TestCase):
-    """Every test runs with the real sleep and every connection off the loopback made to raise."""
+    """Every test runs with the real sleep, every connection off the loopback and every name lookup
+    made to raise."""
 
     def setUp(self):
         for patcher in (mock.patch.object(time, "sleep", no_real_sleep),
-                        mock.patch.object(socket, "create_connection", loopback_only)):
+                        mock.patch.object(socket, "create_connection", loopback_only),
+                        mock.patch.object(socket, "getaddrinfo", loopback_lookup_only)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.env = Env(self)
@@ -323,7 +341,7 @@ class Rule01Robots(Base):
     def test_r01_a_crawl_delay_over_what_the_tool_waits_stops_and_is_not_shortened(self):
         self.site.pages["/robots.txt"].body += "Crawl-delay: 700\n"
         code, _, err = self.env.fetch()
-        self.assertEqual((code, self.site.paths(), self.env.clock.sleeps), (1, ["/robots.txt"], []))
+        self.assertEqual((code, self.site.paths(), self.env.clock.sleeps), (1, ["/robots.txt"], [11]))
         self.assertIn("does not shorten", err)
 
 
@@ -408,13 +426,34 @@ class Rule03Pace(Base):
             robots = crawl.parse_robots(f"User-agent: *\nCrawl-delay: {good}\n")
             self.assertEqual(robots.crawl_delay, float(good))
 
-    def test_r03_the_clock_moving_back_never_shortens_or_stretches_the_wait(self):
-        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
-        before, slept = len(self.site.requests), list(self.env.clock.sleeps)
+    def test_r03_the_clock_moving_back_never_stretches_the_wait(self):
+        crawler = self.crawler()
+        crawler.load_robots()
         self.env.clock.t -= 7200
-        code, _, _ = self.env.fetch()
-        self.assertEqual((code, len(self.site.requests), self.env.clock.sleeps), (1, before, slept))
-        self.assertIn("more than this tool waits", self.env.stop_record()["reason"])
+        with self.assertRaisesRegex(crawl.Stop, "more than this tool waits"):
+            crawler.get(self.env.base + TOP, "page")
+        self.assertEqual(self.site.paths(), ["/robots.txt"])
+
+    def test_rA_every_run_waits_the_full_interval_before_its_first_request(self):
+        # Plant: next_at = 0.0 in Crawler.__init__.
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
+        self.assertGreaterEqual(self.site.requests[0].t - START, 11, "the first run waits too")
+        ended = self.env.clock.t
+        with open(self.env.data / "requests.log", "a") as log:  # the previous run's times are not read
+            log.write(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tGET\tx\t200\t-100000000\t0\n")
+        self.assertEqual(self.env.fetch("--max-pages", "1")[0], 0)
+        self.assertGreaterEqual(self.site.requests[2].t - ended, 11)
+
+    def test_rA_a_carried_crawl_delay_that_is_not_in_range_stops_the_run(self):
+        # Plant: drop the range check in crawl.seconds; nan then gives max(interval, nan) = interval.
+        for bad in ("nan", "inf", "-1", "601", "abc", ""):
+            with self.subTest(repr(bad)):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                (env.data / "events.log").write_text(f"{datetime.fromtimestamp(START).astimezone().isoformat()}\tcrawl-delay\t{bad}\n")
+                code, _, err = env.fetch()
+                self.assertEqual((code, env.site.requests), (1, []))
+                self.assertIn("events.log carries Crawl-delay", env.stop_record()["reason"])
 
     def test_r03_a_slow_response_adds_a_minute_and_two_in_a_row_stop(self):
         self.site.pages[TOP].delay = 4
@@ -531,7 +570,7 @@ class Rule06NeverTwice(Base):
     def test_r06_the_index_is_append_only_json_lines(self):
         self.env.fetch()
         rows = [json.loads(l) for l in (self.env.data / "index.jsonl").read_text().splitlines()]
-        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file"}, set(rows[0]))
+        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file", "removed", "to_end"}, set(rows[0]))
         self.assertEqual([r["url"] for r in rows][:2], [self.env.base + TOP, self.env.base + PREFIX + "A"])
 
     def test_r06_one_run_at_a_time(self):
@@ -563,7 +602,7 @@ class StopRecordAfterTheLock(Base):
     def test_a_record_written_while_the_run_waits_for_the_pace_is_honoured(self):
         self.env.clock.on_sleep = self.write_record
         code, _, err = self.env.fetch()
-        self.assertEqual((code, self.site.paths()), (3, ["/robots.txt"]))
+        self.assertEqual((code, self.site.paths()), (3, []))
         self.assertIn("another run", err)
         self.assertEqual(self.env.stop_record()["reason"], "written by another run", "the record is left as it was")
 
@@ -572,18 +611,135 @@ class StopRecordAfterTheLock(Base):
         code, _, _ = self.env.run("fetch", "--window", "03:00-04:00", "--wait-for-window")
         self.assertEqual((code, self.site.requests), (3, []))
 
+    def test_rA_a_stop_record_blocks_whatever_it_contains(self):
+        # Plant: Store.stop_reason returns None when the parsed content is falsy.
+        for content in ("", "null", "{}", "[]", "0", '""', "{not json", "\xff"):
+            with self.subTest(repr(content)):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                (env.data / "stop.json").write_text(content, encoding="latin-1")
+                for cmd in ("fetch", "probe"):
+                    self.assertEqual(env.run(cmd)[0], 3, cmd)
+                self.assertIn("stop record: its content cannot be read", env.run("status")[1])
+                self.assertEqual(env.site.requests, [])
+                self.assertEqual((env.data / "stop.json").read_text(encoding="latin-1"), content, "only clear-stop removes it")
+                self.assertEqual(env.run("clear-stop", "--reason", "read it")[0], 0)
+                self.assertFalse((env.data / "stop.json").exists())
+        env = Env(self)
+        env.data.mkdir(parents=True)
+        (env.data / "stop.json").symlink_to(env.data / "nowhere")
+        self.assertEqual((env.run("fetch")[0], env.site.requests), (3, []), "a link to nothing is a record too")
+
+
+class RuleAFilesReadBack(Base):
+    """Every file of the tool's own that is read back must parse as the tool wrote it, or nothing is requested."""
+
+    def stamp(self):
+        return datetime.fromtimestamp(START).astimezone().isoformat()
+
+    def assert_refused(self, env, name, cmd="fetch", code=1):
+        out = env.run(cmd)
+        self.assertEqual((out[0], env.site.requests), (code, []), out[2])
+        self.assertIn(name, out[2])
+        if code == 1:
+            self.assertIn(name, env.stop_record()["reason"])
+
+    def saved_env(self):
+        env = Env(self)
+        self.assertEqual(env.fetch("--max-pages", "1")[0], 0)
+        env.site.requests.clear()
+        return env
+
+    def test_rA_a_broken_index_line_stops_the_run(self):
+        # Plant: is_record returns True.
+        good = lambda env: json.loads((env.data / "index.jsonl").read_text().splitlines()[0])
+        breaks = {
+            "not json": lambda r: "{not json",
+            "a key missing": lambda r: json.dumps({k: v for k, v in r.items() if k != "removed"}),
+            "a file outside pages": lambda r: json.dumps(r | {"file": "../../x.html.gz"}),
+            "a url not in the one form": lambda r: json.dumps(r | {"url": r["url"].replace("dominiondeck", "%64ominiondeck")}),
+            "a bool for a count": lambda r: json.dumps(r | {"removed": True}),
+            "a line cut short": lambda r: json.dumps(r)[:-3],
+        }
+        for name, make in breaks.items():
+            with self.subTest(name):
+                env = self.saved_env()
+                line = make(good(env))
+                (env.data / "index.jsonl").write_text(line + ("" if name == "a line cut short" else "\n"))
+                self.assert_refused(env, "index.jsonl")
+                self.assertEqual(env.run("status")[0], 2)
+
+    def test_rA_a_saved_page_that_is_not_what_was_saved_stops_the_run(self):
+        # Plant: Store.read_page skips the sha256 comparison.
+        for name, content in (("not gzip", b"plain"), ("another page", gzip.compress(b"<a href='/dominiondeck/X'>x</a>"))):
+            with self.subTest(name):
+                env = self.saved_env()
+                (env.data / crawl.page_file(env.base + TOP)).write_bytes(content)
+                self.assert_refused(env, "pages/")
+
+    def test_rA_a_broken_events_line_stops_the_run(self):
+        # Plant: Store.carried_delay skips the check of each line.
+        for line in ("abc", f"{self.stamp()}\tsomething\tx", f"{self.stamp()}\tcrawl-delay", "yesterday\tcrawl-delay\t5"):
+            with self.subTest(line):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                (env.data / "events.log").write_text(line + "\n")
+                self.assert_refused(env, "events.log")
+
+    def test_rA_a_broken_strip_json_stops_the_run(self):
+        # Plant: load_strip accepts a string for selectors.
+        for content in ("{not json", '["div"]', '{"selectors": "div"}', '{"selectors": [""]}', '{"selectors": [1]}', '{"selectors": ["a b"]}'):
+            with self.subTest(content):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                (env.data / "strip.json").write_text(content)
+                self.assert_refused(env, "strip.json")
+
+    def test_rA_a_lock_that_is_not_the_empty_file_the_tool_makes_refuses_the_run(self):
+        # Plant: Store.lock skips the fstat check.
+        for name in ("written in", "a directory", "a link"):
+            with self.subTest(name):
+                env = Env(self)
+                env.data.mkdir(parents=True)
+                lock = env.data / "run.lock"
+                if name == "written in":
+                    lock.write_text("x")
+                elif name == "a directory":
+                    lock.mkdir()
+                else:
+                    lock.symlink_to(env.data / "elsewhere")
+                self.assert_refused(env, "run.lock", code=2)
+                self.assertIsNone(env.stop_record(), "a run without the lock writes no record")
+
 
 class Rule07WhatIsFetched(Base):
-    def test_r07_dot_segments_and_forms_that_are_not_the_form_sent_are_refused(self):
-        origin = "http://h"
-        for href in ("a/../B", "./B", "../dominiondeck/B", "/dominiondeck/%2E%2E/x", "/dominiondeck/%2e/x",
-                     "/dominiondeck/%252e%252E/x", "/dominiondeck/a/%2E./x", "http://h/dominiondeck/x/./y"):
-            self.assertIsNone(crawl.canonical(href, origin + TOP, origin), href)
-        self.assertEqual(crawl.canonical("/dominiondeck/%e3%81%82", origin + TOP, origin), origin + PREFIX + "%E3%81%82")
-        for url in (origin + PREFIX + "a%2fb", origin + PREFIX + "あ", origin + PREFIX + "A?x=1", origin + PREFIX + "A#f",
-                    origin + PREFIX + "a b", origin + PREFIX + "a/../b", "ftp://h/x"):
-            self.assertNotEqual(crawl.plain_form(url), url, url)
-        self.assertEqual(crawl.plain_form(origin + PREFIX + "A%E3%81%82"), origin + PREFIX + "A%E3%81%82")
+    def test_rC_one_url_per_page_judged_in_the_form_it_is_sent(self):
+        # Plants: drop remove_dot_segments; keep %41 encoded in _form; skip the decoded-form refusal in canonical.
+        crawler = self.crawler()
+        crawler.robots_read = True
+        host = urlsplit(self.env.base).netloc
+        page_url, want = self.env.base + PREFIX + "A", self.env.base + PREFIX
+        card = "%E3%82%AB%E3%83%BC%E3%83%89"
+        table = {  # href: the URL that is judged, sent and logged, or None when refused
+            "./B": want + "B", "B": want + "B", "../dominiondeck/B": want + "B", "../other/B": None,
+            PREFIX + "./B": want + "B", PREFIX + "%2e%2e/x": None, "//other.host" + PREFIX + "B": None,
+            f"https://{host}.evil.example{PREFIX}B": None, "C\nD": want + "CD", "C\tD": want + "CD",
+            "C D": want + "C%20D", "カード": want + card, card.lower(): want + card, "%41": want + "A", "A": want + "A",
+            f"{self.env.base}{PREFIX}x/./B": want + "x/B", PREFIX + "%252e%252E/x": None, PREFIX + "a/%2E./x": None,
+            PREFIX + "a%5Cb": None, PREFIX + "a\\b": None, PREFIX + "a%00b": None, "http:///dominiondeck/B": None,
+            self.env.base.upper() + PREFIX + "B": want + "B", PREFIX + "a%2fb": want + "a%2Fb", "B?x=1": None,
+            "B#frag": want + "B", "mailto:someone@example.com": None,
+        }
+        for href, expected in table.items():
+            with self.subTest(href):
+                self.assertEqual(crawler.link(href, page_url), expected)
+                if expected:
+                    self.assertEqual(crawl.canonical(expected, expected), expected, "the form is stable")
+
+    def test_rC_robots_judges_the_form_sent_and_its_decoded_path(self):
+        robots = crawl.parse_robots("User-agent: *\nDisallow: /dominiondeck/%e3%82%ab\nDisallow: /dominiondeck/Z\n")
+        for path in ("/dominiondeck/%E3%82%AB", "/dominiondeck/%5A"):
+            self.assertFalse(robots.allows(crawl.canonical(path, "http://h/").removeprefix("http://h")), path)
 
     def test_r07_the_gate_requests_only_what_robots_judged_in_the_form_it_sends(self):
         crawler = self.crawler()
@@ -604,11 +760,12 @@ class Rule07WhatIsFetched(Base):
         self.site.pages["/robots.txt"].body = ROBOTS.format(base=self.site.base).replace("index.xml", "index.xml?x=1")
         code, out, _ = self.env.run("probe")
         self.assertEqual((code, self.site.paths()), (0, ["/robots.txt", TOP]))
-        self.assertIn("sitemap: not requested (the listed address has a query", out)
+        self.assertIn("sitemap: not requested (the listed address has a query or a dot segment", out)
 
     def test_r07_only_ordinary_wiki_pages_are_requested(self):
         self.env.fetch()
-        self.assertEqual(sorted(self.site.paths()), sorted(["/robots.txt", TOP, PREFIX + "A", PREFIX + "B", PREFIX + "C"]))
+        self.assertEqual(sorted(self.site.paths()), sorted(["/robots.txt", TOP, PREFIX + "A", PREFIX + "B", PREFIX + "C", PREFIX + "D", PREFIX + "E"]),
+                         "a/../D and ./E resolve to D and E")
         self.assertEqual(self.env.other.requests, [])
 
     def test_r07_seeds_extend_the_frontier_under_the_same_filters(self):
@@ -622,11 +779,8 @@ class Rule07WhatIsFetched(Base):
     def test_r07_the_exclusion_table_covers_other_users_and_system_pages(self):
         origin = "http://h"
         for name in ("コメント/Bob", "Comments/Bob", ":Config", "pic.PNG", "a.css"):
-            self.assertTrue(crawl.excluded(crawl.canonical(PREFIX + name, origin + TOP, origin)), name)
-        self.assertFalse(crawl.excluded(crawl.canonical(PREFIX + "Smithy", origin + TOP, origin)))
-        self.assertIsNone(crawl.canonical("/dominiondeck/A?x=1", origin + TOP, origin))
-        self.assertIsNone(crawl.canonical("http://other/dominiondeck/A", origin + TOP, origin))
-        self.assertEqual(crawl.canonical("A#frag", origin + TOP, origin), origin + PREFIX + "A")
+            self.assertTrue(crawl.excluded(crawl.canonical(PREFIX + name, origin + TOP)), name)
+        self.assertFalse(crawl.excluded(crawl.canonical(PREFIX + "Smithy", origin + TOP)))
 
 
 class Rule08WhatIsSaved(Base):
@@ -638,24 +792,49 @@ class Rule08WhatIsSaved(Base):
             self.assertNotIn(gone, text)
         self.assertIn("pcmt_area", text, "only forms and elements named comment are removed by default")
 
-    def test_r08_the_stripper_reads_html_as_a_browser_would(self):
-        cases = {
-            "nested element of the same name": ('<p>a</p><div class="comment"><div>x</div>LEAK</div><p>b</p>', '<p>a</p><p>b</p>'),
-            "self-closing div is an open tag": ('<p>a</p><div class="comment"/>SECRET</div><p>b</p>', '<p>a</p><p>b</p>'),
-            "self-closing form ends at its parent": ('<table><tr><td>k<form/>SECRET2</td><td>keep2</td></tr></table>',
-                                                      '<table><tr><td>k</td><td>keep2</td></tr></table>'),
-            "unclosed element ends at its parent": ('<section><div class="comment">unclosed text</section><p>after</p>',
-                                                    '<section></section><p>after</p>'),
-            "unclosed element at the end of the page": ('<p>a</p><div class="comment">rest <b>of</b> it', '<p>a</p>'),
-            "a closing tag inside an HTML comment": ('<div class="comment"><!-- </div> -->LEAK</div>k', 'k'),
-            "inner elements of an outer name": ('<table><tr><td>k<div class="comment"><table><tr><td>x</td></tr></table>LEAK</div></td></tr></table>',
-                                                 '<table><tr><td>k</td></tr></table>'),
-            "a void element is only itself": ('<p>a<br>b</p><input class="comment"><p>c<img src="i.png"/></p>',
-                                              '<p>a<br>b</p><p>c<img src="i.png"/></p>'),
-        }
-        for name, (html, kept) in cases.items():
-            with self.subTest(name):
-                self.assertEqual(crawl.strip_html(html, []), kept)
+    def test_rB_the_stripper_removes_too_much_never_too_little(self):
+        # Plants: end the removal at any end tag of a kept element; drop set_cdata_mode for RAW_TEXT; drop the plaintext branch.
+        cases = [  # (html, kept, removed, ran to the end, text a browser shows inside the removed element)
+            # the div is special, so </span> inside it is ignored ("any other end tag" in body)
+            ('<span><div class="comment">x</span>SECRET</div>kept', '<span>kept', 1, False, "SECRET"),
+            # the adoption agency moves SECRET into the div, the furthest block of the open b
+            ('<b><div class="comment">x</b>SECRET</div>kept', '<b>kept', 1, False, "SECRET"),
+            # <div> closes the p first; the stray </p> makes an empty p inside the div, then SECRET follows
+            ('<p><div class="comment">x</p>SECRET</div>', '<p>', 1, False, "SECRET"),
+            # a nested div of the same name needs its own end tag
+            ('<p>a</p><div class="comment"><div>x</div>LEAK</div><p>b</p>', '<p>a</p><p>b</p>', 1, False, "LEAK"),
+            # a non-void element written with /> is an open tag; its end tag never comes
+            ('<p>a</p><div class="comment"/>SECRET<p>b</p>', '<p>a</p>', 1, True, "SECRET"),
+            # an unclosed form takes the cells after it; this tool takes the rest of the document
+            ('<table><tr><td>k<form/>SECRET2</td><td>keep2</td></tr></table>', '<table><tr><td>k', 1, True, "SECRET2"),
+            # a comment hides its </div>
+            ('<div class="comment"><!-- </div> -->LEAK</div>k', 'k', 1, False, "LEAK"),
+            # a void element is only itself
+            ('<p>a<br>b</p><input class="comment"><p>c<img src="i.png"/></p>', '<p>a<br>b</p><p>c<img src="i.png"/></p>', 1, False, None),
+            # after <plaintext> the rest of the document is text, so the comment element is never closed
+            ('<p>a</p><div class="comment"><plaintext></div>SECRET</plaintext></div>k', '<p>a</p>', 1, True, "SECRET"),
+            # a kept <plaintext> turns the rest into text, which this tool removes
+            ('<p>a</p><plaintext><div class="comment">x</div>k', '<p>a</p>', 0, True, None),
+            # the parser ran past </textarea x>, where a browser ends the textarea
+            ('<textarea>a</textarea x><div class="comment">SECRET</div>k</textarea>', '<textarea>', 0, True, None),
+        ]
+        for tag in sorted(crawl.RAW_TEXT):
+            # the content of a raw text or escapable raw text element is text, so its </div> is not a tag
+            cases.append((f'<div class="comment"><{tag}></div>SECRET</{tag}>s2</div>kept', 'kept', 1, False, "SECRET"))
+        for html, kept, removed, to_end, inside in cases:
+            with self.subTest(html):
+                self.assertEqual(crawl.strip_html(html, []), crawl.Stripped(kept, removed, to_end))
+                if inside:
+                    self.assertNotIn(inside, kept)
+
+    def test_rB_the_index_and_status_count_what_the_stripper_removed(self):
+        # Plant: Crawler.record writes removed 0 and to_end False.
+        self.site.pages[PREFIX + "A"] = page(extra='<div class="comment">never closed')
+        self.env.fetch()
+        rows = {r["url"]: r for r in map(json.loads, (self.env.data / "index.jsonl").read_text().splitlines())}
+        self.assertEqual((rows[self.env.base + TOP]["removed"], rows[self.env.base + TOP]["to_end"]), (3, False))
+        self.assertEqual((rows[self.env.base + PREFIX + "A"]["removed"], rows[self.env.base + PREFIX + "A"]["to_end"]), (1, True))
+        self.assertIn("stripper: 4 elements removed; on 1 of 5 pages removal ran to the end", self.env.run("status")[1])
 
     def test_r08_strip_json_adds_selectors(self):
         self.env.data.mkdir(parents=True)
@@ -666,12 +845,7 @@ class Rule08WhatIsSaved(Base):
         self.assertNotIn("pcmt_area", text)
         self.assertIn("keep this text", text)
         self.assertEqual(sorted(p.name for p in (self.env.data / "pages").iterdir()), sorted(
-            hashlib.sha1((self.env.base + p).encode()).hexdigest() + ".html.gz" for p in (TOP, PREFIX + "A", PREFIX + "B", PREFIX + "C")))
-
-    def test_r08_a_broken_strip_json_refuses_the_run(self):
-        self.env.data.mkdir(parents=True)
-        (self.env.data / "strip.json").write_text("{not json")
-        self.assertEqual((self.env.fetch()[0], self.site.requests), (2, []))
+            hashlib.sha1((self.env.base + p).encode()).hexdigest() + ".html.gz" for p in (TOP, PREFIX + "A", PREFIX + "B", PREFIX + "C", PREFIX + "D")))
 
     def test_r08_the_data_directory_must_be_inside_sources(self):
         def config(path):
@@ -703,7 +877,7 @@ class Rule09Identity(Base):
 
     def test_r09_no_file_of_the_tool_names_the_project_a_person_or_an_address(self):
         words = names_of_this_checkout()
-        self.assertTrue(words or not shutil.which("git"), "git is here, so its names must have been found")
+        self.assertTrue(words or git_config()[1] is None, "this is a git checkout, so its names must have been found")
         for path in [*HERE.glob("*.py"), HERE / "README.md"]:
             text = path.read_text().lower()
             for word in words:
@@ -742,18 +916,37 @@ class Commands(Base):
         before = len(self.site.requests)
         code, out, _ = self.env.run("status", "--sample", "2")
         self.assertEqual((code, len(self.site.requests)), (0, before))
-        self.assertIn("saved 4", out)
+        self.assertIn("saved 5", out)
         self.assertIn("frontier: 3 (robots", out)
         self.assertIn("stop record: none", out)
+        self.assertIn("stripper: 3 elements removed; on 0 of 5 pages", out)
         self.assertEqual(out.count("pages/"), 2)
 
     def test_the_test_guards_are_in_place(self):
         self.assertIs(time.sleep, no_real_sleep)
         self.assertIs(socket.create_connection, loopback_only)
+        self.assertIs(socket.getaddrinfo, loopback_lookup_only)
         with self.assertRaises(AssertionError):
             crawl.Clock().sleep(1)
         with self.assertRaises(AssertionError):
             loopback_only(("203.0.113.1", 80))
+        with self.assertRaises(AssertionError):
+            socket.getaddrinfo("203.0.113.1", 80)
+
+    def test_the_tests_start_no_process_and_every_test_class_is_guarded(self):
+        # Plants: import subprocess here; define a class on unittest.TestCase.
+        tree = ast.parse(Path(__file__).read_text())
+        imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+        self.assertLessEqual(imported, {"__future__", "ast", "contextlib", "crawl", "dataclasses", "datetime", "fcntl", "gzip",
+                                        "hashlib", "http", "io", "json", "pathlib", "re", "socket", "sys", "tempfile",
+                                        "threading", "time", "unittest", "urllib"})
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        process = {"__import__", "import_module", "eval", "exec", "system", "popen", "fork", "forkpty", "subprocess", "asyncio"}
+        self.assertFalse({n for n in names if n in process or n.startswith(("exec", "spawn", "posix_spawn"))})
+        for value in list(globals().values()):
+            if isinstance(value, type) and issubclass(value, unittest.TestCase):
+                self.assertTrue(issubclass(value, Base), value.__name__)
 
     def test_status_runs_on_the_test_clock_and_makes_no_request(self):
         self.env.fetch("--max-pages", "1")
@@ -783,9 +976,9 @@ class Commands(Base):
         self.assertEqual(self.env.run("probe")[0], 0)
         self.assertEqual(self.env.run("fetch", "--wait-for-window")[0], 0)
         self.assertGreaterEqual(datetime.fromtimestamp(self.site.requests[3].t).hour, 1)
-        self.assertIn("saved 4", self.env.run("status", "--sample", "3")[1])
-        self.env.site.pages[PREFIX + "E"] = Page("no", 403)
-        (self.env.data / "seeds.txt").write_text("/dominiondeck/E\n")
+        self.assertIn("saved 5", self.env.run("status", "--sample", "3")[1])
+        self.env.site.pages[PREFIX + "F"] = Page("no", 403)
+        (self.env.data / "seeds.txt").write_text("/dominiondeck/F\n")
         self.assertEqual(self.env.run("fetch", "--wait-for-window")[0], 1)
         self.assertIn("403", self.env.run("status")[1])
         self.assertEqual(self.env.run("fetch")[0], 3)

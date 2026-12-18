@@ -22,15 +22,18 @@ import math
 import os
 import random
 import re
+import stat
+import string
 import sys
 import time
+import zlib
 from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 SOURCES = Path(__file__).resolve().parents[2] / "sources"
 DEFAULT_BASE = "https://wikiwiki.jp"
@@ -49,7 +52,6 @@ DEFAULT_WINDOW = "01:00-07:00"
 EXCLUDED_NAME_PREFIXES = ("コメント/", "Comments/", ":")
 NON_PAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".css", ".js",
                        ".pdf", ".zip", ".gz", ".mp3", ".mp4", ".woff", ".woff2")
-# A challenge or maintenance screen is small; a long page that mentions these words is not one.
 # The words of a challenge or maintenance screen: in the title or the first heading of a page of any
 # size, and anywhere in a small body.
 TITLE_MARKERS = ("just a moment", "attention required", "checking your browser", "under maintenance",
@@ -59,6 +61,11 @@ CHALLENGE_MAX_BYTES = 20_000
 PROBE_WORDS = ("comment", "pcmt", "zawazawa")
 REDIRECTS = (301, 302, 303, 307, 308)
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+# Elements whose content a browser reads as text, never as tags.
+RAW_TEXT = frozenset("script style textarea title xmp iframe noembed noframes".split())
+UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
+PATH_SAFE = UNRESERVED | frozenset("/:@!$&'()*+,;=")
+QUERY_SAFE = PATH_SAFE | frozenset("?")
 
 
 class Stop(Exception):
@@ -97,6 +104,95 @@ class Hooks:
     loopback_only: bool = True
 
 
+def seconds(text: str, what: str) -> float:
+    """A wait read from outside the code (robots.txt, events.log): from 0 to MAX_DELAY, or the run stops."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not 0 <= value <= MAX_DELAY:
+        raise Stop(f"{what} {text!r} is not a number of seconds from 0 to {MAX_DELAY:g}; this tool does not shorten a wait")
+    return value
+
+
+def one_line(text: str) -> str:
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def parses_as_time(text: str) -> bool:
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+# ---- URLs ---------------------------------------------------------------------------------------
+
+
+def _form(text: str, safe: frozenset[str]) -> str:
+    """Percent-encoding in upper case, unreserved characters decoded, every other character not in
+    `safe` percent-encoded as UTF-8."""
+    def one(m: re.Match) -> str:
+        piece = m.group()
+        if len(piece) == 3:
+            char = chr(int(piece[1:], 16))
+            return char if char in UNRESERVED else piece.upper()
+        return piece if piece in safe else "".join(f"%{b:02X}" for b in piece.encode())
+    return re.sub(r"%[0-9A-Fa-f]{2}|.", one, text, flags=re.S)
+
+
+def remove_dot_segments(path: str) -> str:
+    """RFC 3986 5.2.4 for an absolute path. urljoin leaves the dots of an absolute href in place."""
+    out: list[str] = []
+    segments = path.split("/")[1:]
+    for segment in segments:
+        if segment == "..":
+            out = out[:-1]
+        elif segment != ".":
+            out.append(segment)
+    return "/" + "/".join(out + ([""] if segments and segments[-1] in (".", "..") else []))
+
+
+def canonical(href: str, base: str) -> str | None:
+    """The one form of a link: resolved against the URL of the page it is on, then scheme and host in
+    lower case, percent-encoding in upper case, unreserved characters decoded, non-ASCII as UTF-8.
+    This form is judged, sent and logged. None for anything but http(s), an empty host, or a path
+    that still holds a dot segment, a backslash or a control character in any encoding."""
+    href = re.sub(r"[\t\n\r]", "", href.strip("".join(map(chr, range(0x21)))))
+    try:
+        if re.match(r"([a-zA-Z][\w+.-]*:)?//", href) and not urlsplit(href).hostname:
+            return None
+        joined = urljoin(base, href).split("#", 1)[0]
+        parts = urlsplit(joined)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return None
+        path = _form(remove_dot_segments(parts.path or "/"), PATH_SAFE)
+        query = "?" + _form(parts.query, QUERY_SAFE) if "?" in joined else ""
+    except (ValueError, UnicodeError):
+        return None
+    forms = [path]
+    while (decoded := unquote(forms[-1])) != forms[-1]:
+        forms.append(decoded)
+    for form in forms:
+        if "\\" in form or re.search(r"[\x00-\x1f\x7f-\x9f]", form) or {".", ".."} & set(form.split("/")):
+            return None
+    return f"{parts.scheme}://{parts.netloc.lower()}{path}{query}"
+
+
+def page_name(url: str) -> str:
+    return unquote(urlsplit(url).path[len(WIKI_PREFIX):])
+
+
+def excluded(url: str) -> bool:
+    name = page_name(url)
+    return name.startswith(EXCLUDED_NAME_PREFIXES) or name.lower().endswith(NON_PAGE_EXTENSIONS)
+
+
+def page_file(url: str) -> str:
+    return f"pages/{hashlib.sha1(url.encode()).hexdigest()}.html.gz"
+
+
 # ---- robots.txt ------------------------------------------------------------------------------
 
 
@@ -107,19 +203,25 @@ def _pattern(rule: str) -> re.Pattern[str]:
     return re.compile("".join(".*" if c == "*" else re.escape(c) for c in body) + (r"\Z" if anchored else ""))
 
 
+def _verdict(target: str, rules: list[tuple[bool, str]]) -> bool:
+    """Longest matching rule wins; on a tie Allow wins; no match means allowed."""
+    best = (-1, True)
+    for allow, rule in rules:
+        if rule and _pattern(rule).match(target):
+            best = max(best, (len(rule), allow))
+    return best[1]
+
+
 @dataclass
 class Robots:
     rules: list[tuple[bool, str]]
     crawl_delay: float
     sitemaps: list[str]
 
-    def allows(self, target: str) -> bool:
-        """Longest matching rule wins; on a tie Allow wins; no match means allowed."""
-        best = (-1, True)
-        for allow, rule in self.rules:
-            if rule and _pattern(rule).match(target):
-                best = max(best, (len(rule), allow))
-        return best[1]
+    def allows(self, path: str) -> bool:
+        """The path as sent against the rules in that form, and the decoded path against the decoded
+        rules: both must allow it."""
+        return _verdict(path, self.rules) and _verdict(unquote(path), [(a, unquote(r)) for a, r in self.rules])
 
 
 def parse_robots(text: str) -> Robots:
@@ -147,65 +249,20 @@ def parse_robots(text: str) -> Robots:
         elif key in ("allow", "disallow"):
             current[1].append((key == "allow", value))
         elif key == "crawl-delay":
-            try:
-                seconds = float(value)
-            except ValueError:
-                seconds = math.nan
-            if not (math.isfinite(seconds) and seconds >= 0):
-                raise ValueError(f"Crawl-delay {value!r} is not a number of seconds")
-            groups[-1] = current = (current[0], current[1], max(current[2], seconds))
+            delay = seconds(value, "robots.txt Crawl-delay")
+            groups[-1] = current = (current[0], current[1], max(current[2], delay))
     chosen = [g for g in groups if any(a == AGENT_TOKEN or a.startswith(AGENT_TOKEN + "/") for a in g[0])]
     chosen = chosen or [g for g in groups if "*" in g[0]]
     return Robots([r for g in chosen for r in g[1]], max((g[2] for g in chosen), default=0.0), sitemaps)
 
 
-# ---- URLs and HTML -----------------------------------------------------------------------------
-
-
-def has_dot_segment(path: str) -> bool:
-    """A segment that is . or .. as written, percent-encoded, or encoded twice."""
-    return any(unquote(unquote(segment)) in (".", "..") for segment in path.split("/"))
-
-
-def plain_form(url: str) -> str | None:
-    """The URL in the one form we send: ASCII, upper-case percent escapes, no query, fragment, dot
-    segment, space or backslash. None for any URL that is not already in that form."""
-    if not (url.isascii() and url.isprintable()) or any(c in url for c in "?# \\"):
-        return None
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc or not parts.path or has_dot_segment(parts.path):
-        return None
-    path = re.sub(r"%[0-9a-fA-F]{2}", lambda m: m.group().upper(), quote(parts.path, safe="/:@!$&'()*+,;=-._~%"))
-    return f"{parts.scheme}://{parts.netloc}{path}"
-
-
-def canonical(href: str, page_url: str, origin: str) -> str | None:
-    """The one form of an in-wiki page URL, or None for anything we would never fetch."""
-    href = href.strip()
-    if has_dot_segment(re.split(r"[?#]", href, 1)[0]):
-        return None
-    full = urljoin(page_url, href).split("#", 1)[0]
-    if "?" in full:
-        return None
-    parts = urlsplit(full)
-    if f"{parts.scheme}://{parts.netloc}" != origin or not parts.path.startswith(WIKI_PREFIX):
-        return None
-    return plain_form(origin + quote(parts.path, safe="/:@!$&'()*+,;=-._~%"))
-
-
-def page_name(url: str) -> str:
-    return unquote(urlsplit(url).path[len(WIKI_PREFIX):])
-
-
-def excluded(url: str) -> bool:
-    name = page_name(url)
-    return name.startswith(EXCLUDED_NAME_PREFIXES) or name.lower().endswith(NON_PAGE_EXTENSIONS)
+# ---- HTML --------------------------------------------------------------------------------------
 
 
 def parse_selector(text: str) -> tuple[str, str, str]:
     m = re.fullmatch(r"([A-Za-z0-9]*)(?:#([\w-]+))?(?:\.([\w-]+))?", text.strip())
-    if not m:
-        raise ConfigError(f"strip.json: unsupported selector {text!r} (tag, #id, .class, tag.class, tag#id)")
+    if not text.strip() or not m:
+        raise ValueError(f"unsupported selector {text!r} (tag, #id, .class, tag.class, tag#id)")
     return m.group(1).lower(), m.group(2) or "", m.group(3) or ""
 
 
@@ -221,70 +278,74 @@ def should_strip(tag: str, attrs: dict, extra: list[tuple[str, str, str]]) -> bo
                for t, i, c in extra)
 
 
-class Stripper(HTMLParser):
-    """Copies the page, leaving out forms, comment elements and the selectors of strip.json.
+@dataclass(frozen=True)
+class Stripped:
+    text: str
+    removed: int  # elements removed
+    to_end: bool  # removal ran to the end of the document
 
-    A removed element ends at its own end tag. If it is never closed, it ends where the end tag of
-    its parent (or of any element still open around it) comes, or at the end of the page. A non-void
-    element written with /> is an open tag, as in a browser. `kept` holds the open elements we
-    copied; `skipped` holds the open elements inside the removed one (the first is its root).
+
+class Stripper(HTMLParser):
+    """Copies the page, leaving out forms, comment elements, the selectors of strip.json and HTML
+    comments. It removes too much rather than too little.
+
+    A removed element ends only at its own end tag, counting nested start tags of the same name; no
+    other end tag ends it, and without its end tag removal runs to the end of the document. The
+    content of RAW_TEXT elements is never read as tags. After <plaintext> the rest of the document
+    is text, and it is removed. A non-void element written with /> is an open tag. `root` is the
+    name of the element being removed ("" when nothing ends the removal); `depth` counts its open
+    start tags.
     """
 
     def __init__(self, extra):
         super().__init__(convert_charrefs=False)
-        self.extra, self.out, self.kept, self.skipped = extra, [], [], []
+        self.extra, self.out = extra, []
+        self.root: str | None = None
+        self.depth = self.removed = 0
 
     def handle_starttag(self, tag, attrs):
-        if self.skipped:
-            if tag not in VOID:
-                self.skipped.append(tag)
+        if tag in RAW_TEXT:
+            self.set_cdata_mode(tag)
+        if tag == "plaintext":
+            self.root = ""
+        elif self.root is not None:
+            self.depth += tag == self.root
         elif should_strip(tag, dict(attrs), self.extra):
+            self.removed += 1
             if tag not in VOID:
-                self.skipped = [tag]
+                self.root, self.depth = tag, 1
         else:
             self.out.append(self.get_starttag_text())
-            if tag not in VOID:
-                self.kept.append(tag)
 
-    def handle_startendtag(self, tag, attrs):
-        if tag not in VOID:
-            self.handle_starttag(tag, attrs)
-        elif not self.skipped and not should_strip(tag, dict(attrs), self.extra):
-            self.out.append(self.get_starttag_text())
+    handle_startendtag = handle_starttag
 
     def handle_endtag(self, tag):
-        if self.skipped:
-            if tag in self.skipped:
-                del self.skipped[len(self.skipped) - 1 - self.skipped[::-1].index(tag):]
-            elif tag in self.kept:
-                self.skipped = []
-                self._close(tag)
-        else:
-            self._close(tag)
+        if self.root is None:
+            self.out.append(f"</{tag}>")
+        elif tag == self.root:
+            self.depth -= 1
+            if not self.depth:
+                self.root = None
 
-    def _close(self, tag):
-        self.out.append(f"</{tag}>")
-        if tag in self.kept:
-            del self.kept[len(self.kept) - 1 - self.kept[::-1].index(tag):]
+    def handle_data(self, data):
+        if self.cdata_elem and re.search(rf"</{self.cdata_elem}[\t\n\f\r />]", data, re.I):
+            self.root = ""  # the parser read past an end tag where a browser ends the text
+        if self.root is None:
+            self.out.append(data)
 
-    def _keep(self, text):
-        if not self.skipped:
-            self.out.append(text)
-
-    def handle_data(self, data): self._keep(data)
-    def handle_entityref(self, name): self._keep(f"&{name};")
-    def handle_charref(self, name): self._keep(f"&#{name};")
-    def handle_comment(self, data): self._keep(f"<!--{data}-->")
-    def handle_decl(self, decl): self._keep(f"<!{decl}>")
-    def handle_pi(self, data): self._keep(f"<?{data}>")
-    def unknown_decl(self, data): self._keep(f"<![{data}]>")
+    def handle_entityref(self, name): self.handle_data(f"&{name};")
+    def handle_charref(self, name): self.handle_data(f"&#{name};")
+    def handle_decl(self, decl): self.handle_data(f"<!{decl}>")
+    def handle_comment(self, data): pass
+    def handle_pi(self, data): pass
+    def unknown_decl(self, data): pass
 
 
-def strip_html(text: str, extra) -> str:
+def strip_html(text: str, extra) -> Stripped:
     parser = Stripper(extra)
     parser.feed(text)
     parser.close()
-    return "".join(parser.out)
+    return Stripped("".join(parser.out), parser.removed, parser.root is not None)
 
 
 class Links(HTMLParser):
@@ -367,8 +428,25 @@ def seconds_until_open(window, ts: float) -> float:
     return (start if start.timestamp() > ts else start + timedelta(days=1)).timestamp() - ts
 
 
+RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
+                "file": (str, type(None)), "removed": (int,), "to_end": (bool,)}
+EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3}
+
+
+def is_record(r) -> bool:
+    """An index line exactly as Crawler.record writes it."""
+    if not (isinstance(r, dict) and r.keys() == RECORD_TYPES.keys()
+            and all(type(r[k]) in types for k, types in RECORD_TYPES.items())):
+        return False
+    saved = r["status"] == 200
+    return (canonical(r["url"], r["url"]) == r["url"] and parses_as_time(r["time"]) and r["bytes"] >= 0
+            and r["removed"] >= 0 and r["file"] == (page_file(r["url"]) if saved else None)
+            and bool(re.fullmatch("[0-9a-f]{64}", r["sha256"] or "")) == saved and (saved or not (r["removed"] or r["to_end"])))
+
+
 class Store:
-    """The data directory. Append-only index and log; nothing here is ever rewritten in place."""
+    """The data directory. Append-only index and logs. Every file the tool reads back must parse as
+    the tool wrote it, or the run stops."""
 
     def __init__(self, root: Path, clock: Clock):
         self.root, self.clock = root, clock
@@ -385,38 +463,80 @@ class Store:
             f.flush()
             os.fsync(f.fileno())
 
-    def records(self) -> list[dict]:
-        if not self.index_path.exists():
+    def lines(self, path: Path) -> list[str]:
+        """The lines of a file this tool appends to. One that does not end in a newline was cut short."""
+        if not path.exists():
             return []
-        return [json.loads(l) for l in self.index_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError) as e:
+            raise Stop(f"{path.name} cannot be read ({e}); move it away, then clear-stop") from e
+        if text and not text.endswith("\n"):
+            raise Stop(f"{path.name}: the last line is cut short; mend or move the file, then clear-stop")
+        return text.split("\n")[:-1]
 
-    def stop_record(self) -> dict | None:
-        return json.loads(self.stop_path.read_text(encoding="utf-8")) if self.stop_path.exists() else None
+    def not_as_written(self, path: Path, n: int) -> Stop:
+        return Stop(f"{path.name} line {n} is not as this tool writes it; mend or move the file, then clear-stop")
 
-    def write_stop(self, reason: str) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.stop_path.write_text(json.dumps({"time": self.stamp(), "reason": reason}, ensure_ascii=False), encoding="utf-8")
-        self.append(self.events_path, f"{self.stamp()}\tstop\t{reason}")
+    def records(self) -> list[dict]:
+        records = []
+        for n, line in enumerate(self.lines(self.index_path), 1):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                record = None
+            if not is_record(record):
+                raise self.not_as_written(self.index_path, n)
+            records.append(record)
+        return records
 
-    def last_request_end(self) -> float | None:
-        if not self.log_path.exists() or not (lines := self.log_path.read_text(encoding="utf-8").splitlines()):
-            return None
-        fields = lines[-1].split("\t")
-        return datetime.fromisoformat(fields[0]).timestamp() + int(fields[4]) / 1000
-
-    def last_delay(self) -> float:
+    def carried_delay(self) -> float:
         """The Crawl-delay in force at the end of the last run that read robots.txt."""
-        if not self.events_path.exists():
-            return 0.0
         found = 0.0
-        for line in self.events_path.read_text(encoding="utf-8").splitlines():
+        for n, line in enumerate(self.lines(self.events_path), 1):
             fields = line.split("\t")
-            if len(fields) == 3 and fields[1] == "crawl-delay":
-                found = float(fields[2])
+            if not (parses_as_time(fields[0]) and len(fields) == EVENT_FIELDS.get(fields[1] if len(fields) > 1 else "", 0)):
+                raise self.not_as_written(self.events_path, n)
+            if fields[1] == "crawl-delay":
+                found = seconds(fields[2], "events.log carries Crawl-delay")
         return found
 
+    def read_page(self, record: dict) -> str:
+        try:
+            data = gzip.decompress((self.root / record["file"]).read_bytes())
+            if hashlib.sha256(data).hexdigest() == record["sha256"]:
+                return data.decode("utf-8")
+        except (OSError, EOFError, zlib.error, ValueError):
+            pass
+        raise Stop(f"{record['file']} is not the page this tool saved for {record['url']}; move it away, then clear-stop")
+
+    def stop_reason(self) -> str | None:
+        """None without a stop record. The file's existence is the record; its content is only for the message."""
+        if not os.path.lexists(self.stop_path):
+            return None
+        try:
+            record = json.loads(self.stop_path.read_text(encoding="utf-8"))
+            return f"{record['time']} {record['reason']}"
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            return f"its content cannot be read ({type(e).__name__})"
+
+    def refuse_if_stopped(self) -> None:
+        if (reason := self.stop_reason()) is not None:
+            raise Blocked(f"a stop record exists ({reason})")
+
+    def write_stop(self, reason: str) -> None:
+        """Never replaces a record that is there."""
+        reason = one_line(reason)
+        self.root.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(self.stop_path, "x", encoding="utf-8") as f:
+                f.write(json.dumps({"time": self.stamp(), "reason": reason}, ensure_ascii=False))
+        except FileExistsError:
+            pass
+        self.append(self.events_path, f"{self.stamp()}\tstop\t{reason}")
+
     def save_page(self, url: str, data: bytes) -> str:
-        rel = f"pages/{hashlib.sha1(url.encode()).hexdigest()}.html.gz"
+        rel = page_file(url)
         (self.root / "pages").mkdir(parents=True, exist_ok=True)
         tmp = self.root / (rel + ".part")
         tmp.write_bytes(gzip.compress(data, mtime=0))
@@ -424,8 +544,17 @@ class Store:
         return rel
 
     def lock(self):
+        """None when another run holds it. The lock is an empty plain file, as this tool makes it."""
         self.root.mkdir(parents=True, exist_ok=True)
-        handle = open(self.root / "run.lock", "a")
+        try:
+            fd = os.open(self.root / "run.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+        except OSError as e:
+            raise ConfigError(f"run.lock cannot be opened as a plain file ({e.strerror}); move it away") from e
+        handle = os.fdopen(fd, "w")
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size:
+            handle.close()
+            raise ConfigError("run.lock is not the empty file this tool makes; move it away")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -477,20 +606,29 @@ def make_config(args, hooks: Hooks | None) -> Config:
     if not (contact.isascii() and contact.isprintable()):
         raise ConfigError("--contact must be printable ASCII")
     window = parse_window(getattr(args, "window", "any")) if args.cmd == "fetch" else None
-    return Config(f"{parts.scheme}://{parts.netloc}", data_dir, interval, contact,
+    return Config(f"{parts.scheme}://{parts.netloc.lower()}", data_dir, interval, contact,
                   max_pages, window, getattr(args, "wait_for_window", False))
+
+
+def read_seeds(path: Path) -> list[str]:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines() if os.path.lexists(path) else []
+    except (OSError, ValueError) as e:
+        raise Stop(f"seeds.txt cannot be read ({e}); mend it, then clear-stop") from e
+    return [line for line in lines if line.strip() and not line.startswith("#")]
 
 
 def load_strip(root: Path) -> list[tuple[str, str, str]]:
     path = root / "strip.json"
-    if not path.exists():
+    if not os.path.lexists(path):
         return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        items = data["selectors"] if isinstance(data, dict) else data
-        return [parse_selector(s) for s in items]
-    except (ValueError, KeyError, TypeError) as e:
-        raise ConfigError(f"strip.json is not usable: {e}") from e
+        selectors = json.loads(path.read_text(encoding="utf-8"))["selectors"]
+        if not isinstance(selectors, list) or not all(isinstance(s, str) for s in selectors):
+            raise TypeError("selectors is not a list of strings")
+        return [parse_selector(s) for s in selectors]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Stop(f"strip.json is not usable ({e}); mend it, then clear-stop") from e
 
 
 # ---- the crawler -------------------------------------------------------------------------------
@@ -509,39 +647,38 @@ class Crawler:
         self.clock = hooks.clock if hooks else Clock()
         self.agent = user_agent(cfg.interval, cfg.contact)
         self.robots, self.robots_read = Robots([], 0.0, []), False
-        self.delay = max(cfg.interval, store.last_delay())  # the Crawl-delay of the last run holds until robots.txt is read again
-        last = store.last_request_end()
-        self.next_at = 0.0 if last is None else last + self.delay + self.clock.jitter()
+        self.delay = max(cfg.interval, store.carried_delay())  # the last run's Crawl-delay, until robots.txt is read again
+        self.next_at = self.clock.time() + self.delay + self.clock.jitter()  # every run waits in full before its first request
         self.slow_streak = self.page_requests = self.misses = self.saved = 0
         self.extra = load_strip(store.root)
+        # Every file is read before the first request, so a broken one stops the run before it starts.
+        self.records = store.records()
+        self.known_links = [(r["url"], href) for r in self.records if r["file"] for href in links_of(store.read_page(r))]
+        self.seeds = read_seeds(store.root / "seeds.txt")
         self.queue: deque[str] = deque()
         self.queued: set[str] = set()
-        self.done: set[str] = set()
+        self.done = {r["url"] for r in self.records}
 
     # -- one request, with every rule that applies to all requests --
 
     def get(self, url: str, kind: str) -> Reply:
-        """The only place a connection is opened. In order: robots, host, stop record, pace, log."""
+        """The only place a connection is opened. In order: robots, form and host, stop record, pace, log."""
         parts = urlsplit(url)
-        if kind != "robots":  # the robots.txt request has no rules to obey yet
-            if not self.robots_read:
-                raise Stop(f"robots.txt has not been read; not requesting {url}")
-            if not (self.eligible(url) if kind == "page" else self.permitted(url)):
-                raise Stop(f"robots.txt or the page rules do not allow {url}")
-        if plain_form(url) != url or f"{parts.scheme}://{parts.netloc}" != self.cfg.origin:
-            raise Stop(f"{url} is not a plain address on {self.cfg.origin}")
+        if kind != "robots" and not self.robots_read:  # the robots.txt request has no rules to obey yet
+            raise Stop(f"robots.txt has not been read; not requesting {url}")
+        if not self.eligible(url, kind):
+            raise Stop(f"{url} is not a URL this tool requests on {self.cfg.origin}")
         if self.hooks and self.hooks.loopback_only and parts.hostname != "127.0.0.1":
             raise Stop(f"test mode refuses the host {parts.hostname}")
-        self.no_stop_record()
+        self.store.refuse_if_stopped()
         if kind == "page" and self.cfg.max_pages is not None and self.page_requests >= self.cfg.max_pages:
             raise Done(f"--max-pages {self.cfg.max_pages} reached")
         wait = self.next_at - self.clock.time()
         if wait > MAX_DELAY + JITTER_MAX + 1:
-            raise Stop(f"the next request is {wait:.0f} s away, more than this tool waits ({MAX_DELAY:g} s): "
-                       "the clock has moved, or the log holds a longer delay")
+            raise Stop(f"the next request is {wait:.0f} s away, more than this tool waits ({MAX_DELAY:g} s): the clock has moved")
         if wait > 0:
             self.clock.sleep(wait)
-        self.no_stop_record()  # one may have been written while this run waited
+        self.store.refuse_if_stopped()  # one may have been written while this run waited
         if not in_window(self.cfg.window, self.clock.time()):
             raise Done("the time window closed")
         self.page_requests += kind == "page"
@@ -575,10 +712,6 @@ class Crawler:
         if self.slow_streak >= 2:
             raise Stop(f"two slow responses (over {SLOW_SECONDS:g} s) in a row at {url}")
         return self.check(Reply(status, reply_headers, body), url, kind)
-
-    def no_stop_record(self) -> None:
-        if stop := self.store.stop_record():
-            raise Blocked(f"a stop record exists ({stop['reason']})")
 
     def check(self, reply: Reply, url: str, kind: str) -> Reply:
         if "cf-mitigated" in reply.headers:
@@ -625,40 +758,39 @@ class Crawler:
             robots = parse_robots(reply.body.decode("utf-8"))
         except ValueError as e:
             raise Stop(f"robots.txt is not usable: {e}") from e
-        if robots.crawl_delay > MAX_DELAY:
-            raise Stop(f"robots.txt asks for Crawl-delay {robots.crawl_delay:g} s; this tool waits at most {MAX_DELAY:g} s and does not shorten it")
         self.robots, self.robots_read = robots, True
-        self.store.append(self.store.events_path, f"{self.store.stamp()}\tcrawl-delay\t{robots.crawl_delay:g}")
+        self.store.append(self.store.events_path, f"{self.store.stamp()}\tcrawl-delay\t{robots.crawl_delay!r}")
         self.delay = max(self.cfg.interval, robots.crawl_delay)
         self.next_at = max(self.next_at, self.clock.time() + self.delay + self.clock.jitter())
 
-    def permitted(self, url: str) -> bool:
-        """What robots.txt says about the path as sent and as decoded."""
-        path = urlsplit(url).path
-        return self.robots.allows(path) and self.robots.allows(unquote(path))
+    def eligible(self, url: str, kind: str = "page") -> bool:
+        """The judgement of a URL in its canonical form: the one form, this host, no query, robots.txt,
+        and for a page the wiki's prefix and the exclusions."""
+        parts = urlsplit(url)
+        if canonical(url, url) != url or f"{parts.scheme}://{parts.netloc}" != self.cfg.origin or "?" in url:
+            return False
+        if kind == "robots":
+            return parts.path == "/robots.txt"
+        if not self.robots.allows(parts.path):
+            return False
+        return kind == "sitemap" or (parts.path.startswith(WIKI_PREFIX) and not excluded(url))
 
-    def eligible(self, url: str) -> bool:
-        return not excluded(url) and self.permitted(url)
+    def link(self, href: str, page_url: str) -> str | None:
+        url = canonical(href, page_url)
+        return url if url and self.eligible(url) else None
 
-    def admit(self, url: str | None) -> None:
-        if url and url not in self.queued and url not in self.done and self.eligible(url):
+    def admit(self, href: str, page_url: str) -> None:
+        url = self.link(href, page_url)
+        if url and url not in self.queued and url not in self.done:
             self.queued.add(url)
             self.queue.append(url)
 
     def build_frontier(self) -> None:
-        origin = self.cfg.origin
-        top = origin + WIKI_PREFIX
-        self.done = {r["url"] for r in self.store.records()}
-        self.admit(top)
-        seeds = self.store.root / "seeds.txt"
-        for line in seeds.read_text(encoding="utf-8").splitlines() if seeds.exists() else []:
-            if line.strip() and not line.startswith("#"):
-                self.admit(canonical(line, top, origin))
-        for record in self.store.records():
-            if record["file"]:
-                page = gzip.decompress((self.store.root / record["file"]).read_bytes()).decode("utf-8")
-                for href in links_of(page):
-                    self.admit(canonical(href, record["url"], origin))
+        top = self.cfg.origin + WIKI_PREFIX
+        for href in [top, *self.seeds]:
+            self.admit(href, top)
+        for page_url, href in self.known_links:
+            self.admit(href, page_url)
 
     # -- fetch --
 
@@ -676,19 +808,21 @@ class Crawler:
                 self.fetch_one(url)
         raise Done("the frontier is empty")
 
-    def record(self, url: str, status: int, size: int, digest: str | None, file: str | None) -> None:
+    def record(self, url: str, status: int, size: int, stripped: Stripped | None = None, file: str | None = None) -> None:
+        digest = hashlib.sha256(stripped.text.encode()).hexdigest() if stripped else None
         self.store.append(self.store.index_path, json.dumps(
-            {"url": url, "status": status, "time": self.store.stamp(), "bytes": size, "sha256": digest, "file": file}))
+            {"url": url, "status": status, "time": self.store.stamp(), "bytes": size, "sha256": digest, "file": file,
+             "removed": stripped.removed if stripped else 0, "to_end": stripped.to_end if stripped else False}))
         self.done.add(url)
 
     def follow(self, url: str) -> tuple[str, Reply] | None:
         reply = self.get(url, "page")
         if reply.status not in REDIRECTS:
             return url, reply
-        target = canonical(reply.headers.get("location", ""), url, self.cfg.origin)
-        if target is None or not self.eligible(target):
+        target = self.link(reply.headers.get("location", ""), url)
+        if target is None:
             raise Stop(f"redirect from {url} to a place we do not fetch")
-        self.record(url, reply.status, 0, None, None)
+        self.record(url, reply.status, 0)
         if target in self.done:
             return None
         reply = self.get(target, "page")
@@ -701,30 +835,29 @@ class Crawler:
             return
         url, reply = got
         if reply.status in (404, 410):
-            self.record(url, reply.status, len(reply.body), None, None)
+            self.record(url, reply.status, len(reply.body))
             self.misses += 1
             if self.misses >= 3:
                 raise Stop("three 404 or 410 answers in a row")
             return
         self.misses = 0
-        data = strip_html(self.text(reply), self.extra).encode("utf-8")
-        rel = self.store.save_page(url, data)
-        self.record(url, 200, len(reply.body), hashlib.sha256(data).hexdigest(), rel)
+        stripped = strip_html(self.text(reply), self.extra)
+        rel = self.store.save_page(url, stripped.text.encode())
+        self.record(url, 200, len(reply.body), stripped, rel)
         self.saved += 1
-        for href in links_of(data.decode("utf-8")):
-            self.admit(canonical(href, url, self.cfg.origin))
+        for href in links_of(stripped.text):
+            self.admit(href, url)
 
     # -- probe --
 
     def sitemap_to_request(self) -> tuple[str | None, str]:
-        listed = [u for u in self.robots.sitemaps if u.startswith(self.cfg.origin + "/")]
+        listed = [u for u in self.robots.sitemaps if u.lower().startswith(self.cfg.origin + "/")]
         if not listed:
             return None, "none listed on this host"
-        if plain_form(listed[0]) != listed[0]:
-            return None, "the listed address has a query or is not in the plain form we send"
-        if not self.permitted(listed[0]):
-            return None, "robots.txt does not allow it"
-        return listed[0], ""
+        url = canonical(listed[0], listed[0])
+        if url is None or not self.eligible(url, "sitemap"):
+            return None, "the listed address has a query or a dot segment, or robots.txt does not allow it"
+        return url, ""
 
     def probe(self) -> None:
         origin, name = self.cfg.origin, WIKI_PREFIX.strip("/")
@@ -745,7 +878,7 @@ class Crawler:
             print(f"top page: {reply.status}" + (f", location {where} (not followed)" if where else ""))
             return
         html = self.text(reply)
-        found = {c for h in links_of(html) if (c := canonical(h, top, origin))}
+        found = {c for h in links_of(html) if (c := self.link(h, top))}
         print(f"top page: 200, {len(found)} in-wiki links")
         survey = Survey()
         survey.feed(html)
@@ -758,25 +891,29 @@ class Crawler:
 
 
 def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> int:
-    records = store.records()
-    counts = Counter("saved" if r["file"] else str(r["status"]) for r in records)
-    print("index: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
-    crawler = Crawler(cfg, store, hooks)
+    try:
+        crawler = Crawler(cfg, store, hooks)
+    except Stop as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     crawler.build_frontier()
+    saved = [r for r in crawler.records if r["file"]]
+    counts = Counter("saved" if r["file"] else str(r["status"]) for r in crawler.records)
+    print("index: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
+    print(f"stripper: {sum(r['removed'] for r in saved)} elements removed; "
+          f"on {sum(r['to_end'] for r in saved)} of {len(saved)} pages removal ran to the end of the document")
     print(f"frontier: {len(crawler.queue)} (robots.txt not applied here; it is read at the start of a run)")
-    stop = store.stop_record()
-    print("stop record: " + (f"{stop['time']} {stop['reason']}" if stop else "none"))
-    for record in [r for r in records if r["file"]][:sample]:
-        print(f"  {record['file']}")
+    print("stop record: " + (store.stop_reason() or "none"))
+    for record in saved[:sample]:
+        print(f"  {store.root / record['file']}")
     return 0
 
 
 def cmd_clear_stop(store: Store, reason: str) -> int:
-    stop = store.stop_record()
-    if not stop:
+    if (was := store.stop_reason()) is None:
         print("no stop record", file=sys.stderr)
         return 2
-    store.append(store.events_path, f"{store.stamp()}\tclear-stop\t{reason}\t(was: {stop['reason']})")
+    store.append(store.events_path, f"{store.stamp()}\tclear-stop\t{one_line(reason)}\t(was: {one_line(was)})")
     store.stop_path.unlink()
     print("stop record removed")
     return 0
@@ -808,33 +945,27 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
     clock = hooks.clock if hooks else Clock()
     try:
         cfg = make_config(args, hooks)
+        store = Store(cfg.data_dir, clock)
+        if args.cmd == "clear-stop":
+            return cmd_clear_stop(store, args.reason)
+        if args.cmd == "status":
+            return cmd_status(cfg, store, args.sample, hooks)
+        lock = store.lock()
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    store = Store(cfg.data_dir, clock)
-    if args.cmd == "clear-stop":
-        return cmd_clear_stop(store, args.reason)
-    if args.cmd == "status":
-        try:
-            return cmd_status(cfg, store, args.sample, hooks)
-        except ConfigError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
-    if (lock := store.lock()) is None:
+    if lock is None:
         print("refused: another run holds the lock", file=sys.stderr)
         return 4
     crawler = None
     try:
+        store.refuse_if_stopped()  # first, before any file is read: a run that just ended may have written one
         crawler = Crawler(cfg, store, hooks)
-        crawler.no_stop_record()  # after the lock: a run that just ended may have written one
         crawler.fetch() if args.cmd == "fetch" else crawler.probe()
         return 0
     except Blocked as e:
         print(f"refused: {e}. Read it; clear-stop is for the human.", file=sys.stderr)
         return 3
-    except ConfigError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
     except Done as e:
         print(f"done: {e}; saved {crawler.saved} pages")
         return 0
