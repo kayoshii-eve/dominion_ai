@@ -46,7 +46,7 @@ MAX_DELAY = 600.0  # the longest gap this tool waits for: --interval and Crawl-d
 DEFAULT_MAX_PAGES = 1000  # pages a run takes unless --max-pages says otherwise
 MAX_PAGES = 3400  # the most --max-pages accepts; a run lasts longer, the rate the site sees is the same
 GET_MAX_PER_RUN = 5  # names one `get` takes
-GET_MAX_PER_DAY = 20  # page requests in any 24 hours, counted from requests.log, whatever command made them
+GET_MAX_PER_DAY = 20  # page requests in any 24 hours, from requests.log or the index lines (the larger count), whatever command made them
 GET_REFRESH_DAYS = 7  # a saved page is fetched again with --refresh only when its copy is at least this old
 DAY = 86400.0
 SEEN_MAX = 100  # characters of a response header kept in a stop record
@@ -638,7 +638,7 @@ def seconds_until_open(window, ts: float) -> float:
 
 RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
                 "file": (str, type(None)), "removed": (int,), "to_end": (bool,), "cut": (list, type(None))}
-EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3}
+EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3, "redirect": 4}
 
 
 def is_record(r) -> bool:
@@ -841,6 +841,10 @@ class Store:
                 times.append(ts)
         return sorted(times)
 
+    def redirects(self) -> dict[str, str]:
+        """Where the last redirect recorded for each URL led (events.log), for the names `get` is asked for again."""
+        return {f[2]: f[3] for line in self.lines(self.events_path) if len(f := line.split("\t")) == 4 and f[1] == "redirect"}
+
     def save_page(self, url: str, data: bytes) -> str:
         rel = page_file(url)
         (self.root / "pages").mkdir(parents=True, exist_ok=True)
@@ -990,7 +994,7 @@ class Crawler:
         self.store.refuse_if_stopped()
         if kind == "page" and self.cfg.max_pages is not None and self.page_requests >= self.cfg.max_pages:
             raise Done(f"--max-pages {self.cfg.max_pages} reached")
-        if kind == "page" and self.daily_cap and len(self.store.page_requests_since(self.clock.time() - DAY)) >= GET_MAX_PER_DAY:
+        if kind == "page" and self.daily_cap and len(self.recent_page_requests()) >= GET_MAX_PER_DAY:
             raise Done(f"{GET_MAX_PER_DAY} page requests in 24 hours reached")
         wait = self.next_at - self.clock.monotonic()
         if wait > 0:
@@ -1136,23 +1140,46 @@ class Crawler:
                 self.fetch_one(url)
         raise Done("the frontier is empty")
 
+    def recent_page_requests(self) -> list[float]:
+        """When each page request of the last 24 hours was made, oldest first: from requests.log, or from the index
+        when that holds more, so that a log that was removed does not read as a day without requests."""
+        since = self.clock.time() - DAY
+        indexed = sorted(ts for r in self.store.records() if (ts := datetime.fromisoformat(r["time"]).timestamp()) >= since)
+        return max(self.store.page_requests_since(since), indexed, key=len)
+
+    def recorded_answer(self, record: dict, redirects: dict[str, str]) -> str:
+        """What `get` prints for a name whose last answer was a 404, a 410 or a redirect, without a request."""
+        url, note = record["url"], f"recorded {record['time']}, no request"
+        if record["status"] not in REDIRECTS:
+            return f"{record['status']}: {url} ({note})"
+        target = redirects.get(url)
+        final = self.current.get(target) if target else None
+        if final and final["file"]:
+            return f"already saved: {self.store.root / final['file']} (the page {url} redirects to; {note})"
+        if final:
+            return f"{final['status']}: {target} (the page {url} redirects to; {note})"
+        return f"redirected: {url} to {target or 'a place not recorded'} ({note})"
+
     def get_pages(self, urls: list[str], refresh: bool) -> None:
         """The named pages and nothing else: no link is followed, the frontier is not touched, no time window.
         Everything that can refuse the run does so before the first request."""
-        now, todo = self.clock.time(), []
+        now, todo, redirects = self.clock.time(), [], self.store.redirects()
         for url in dict.fromkeys(urls):
             saved = self.current.get(url)
-            if not (saved and saved["file"]):
+            age = now - datetime.fromisoformat(saved["time"]).timestamp() if saved else 0.0
+            if not saved or (not saved["file"] and refresh and age >= GET_REFRESH_DAYS * DAY):
                 todo.append(url)
                 continue
-            age = now - datetime.fromisoformat(saved["time"]).timestamp()
+            if not saved["file"]:  # a 404, a 410 or a redirect: asked again only by --refresh once the record is a week old
+                print(self.recorded_answer(saved, redirects))
+                continue
             if refresh and age < GET_REFRESH_DAYS * DAY:
                 raise ConfigError(f"{url} was saved {age / DAY:.1f} days ago; --refresh needs a copy at least {GET_REFRESH_DAYS} days old")
             if refresh:
                 todo.append(url)
             else:
                 print(f"already saved: {self.store.root / saved['file']}")
-        recent = self.store.page_requests_since(now - DAY)
+        recent = self.recent_page_requests()
         if todo and len(recent) + len(todo) > GET_MAX_PER_DAY:
             free = recent[len(recent) + len(todo) - GET_MAX_PER_DAY - 1] + DAY
             raise ConfigError(f"{len(recent)} page requests in the last 24 hours, and {len(todo)} more would pass the limit of "
@@ -1183,6 +1210,7 @@ class Crawler:
         if target is None:
             raise Stop(f"redirect from {url} to a place we do not fetch")
         self.record(url, reply.status, 0)
+        self.store.append(self.store.events_path, f"{self.store.stamp()}\tredirect\t{url}\t{target}")
         if target in self.done:
             return None
         reply = self.get(target, "page")

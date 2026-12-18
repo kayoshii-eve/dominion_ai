@@ -29,7 +29,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 def no_real_sleep(seconds):
@@ -1912,6 +1912,64 @@ class GetCommand(Base):
         self.assertEqual(self.get("P17")[0], 0)
         self.assertEqual(len(self.site.requests), before + 2, "robots.txt and the page")
 
+    def test_get_counts_the_index_lines_when_requests_log_is_gone(self):
+        # Plant: get_pages and Crawler.get count requests.log only (recent_page_requests returns the log's times).
+        for names in (("P0", "P1", "P2", "P3", "P4"), ("P5", "P6", "P7", "P8", "P9"), ("P10", "P11", "P12", "P13", "P14"), ("P15", "P16", "P17", "P18", "P19")):
+            self.assertEqual(self.get(*names)[0], 0)
+        self.assertEqual(len(self.env.indexed()), 20)
+        (self.env.data / "requests.log").unlink()
+        before = len(self.site.requests)
+        code, _, err = self.get("P20")
+        self.assertEqual((code, len(self.site.requests)), (2, before), "20 index lines in the last 24 hours, so no request")
+        self.assertIn("allowed from", err)
+        self.env.clock.advance(DAYS)
+        self.assertEqual(self.get("P20")[0], 0)
+        self.assertEqual(len(self.site.requests), before + 2, "robots.txt and the page, a day later")
+
+    def test_get_does_not_ask_again_for_a_name_that_gave_404_or_410_until_a_week_has_passed(self):
+        # Plants: get_pages puts such a name in todo again; --refresh skips the age of the record.
+        self.site.pages[PREFIX + "Gone"] = Page("gone", 410)
+        for name, status in (("Nowhere", 404), ("Gone", 410)):
+            self.assertEqual(self.get(name)[0], 0)
+            before = len(self.site.requests)
+            code, out, _ = self.get(name)
+            self.assertEqual((code, len(self.site.requests)), (0, before), "no request, not even robots.txt")
+            self.assertIn(f"{status}: {self.env.base}{PREFIX}{name} (recorded ", out)
+            self.assertIn("no request", out)
+            self.assertEqual(self.get(name, opts=("--refresh",))[1:], (out, ""), "--refresh of a young record changes nothing")
+            self.assertEqual(len(self.site.requests), before)
+        self.env.clock.advance(7 * DAYS)
+        before = len(self.site.requests)
+        code, out, _ = self.get("Nowhere", opts=("--refresh",))
+        self.assertEqual((code, self.site.paths()[before:]), (0, ["/robots.txt", PREFIX + "Nowhere"]))
+        self.assertIn("404: ", out)
+        self.assertEqual(self.get("Gone")[0], 0, "without --refresh the old record still holds")
+        self.assertEqual(len(self.site.requests), before + 2)
+
+    def test_get_prints_what_a_redirected_name_led_to_without_asking_again(self):
+        # Plants: Crawler.follow does not write the redirect line of events.log; recorded_answer ignores the target's record;
+        # a redirect record is asked again.
+        base = self.env.base + PREFIX
+        self.site.pages[PREFIX + "R"] = Page("", 301, headers={"Location": PREFIX + "P1"})
+        self.site.pages[PREFIX + "R2"] = Page("", 302, headers={"Location": PREFIX + "P1"})
+        self.site.pages[PREFIX + "RM"] = Page("", 301, headers={"Location": PREFIX + "Missing"})
+        self.assertEqual(self.get("R")[0], 0)
+        self.assertEqual(self.get("R2")[0], 0)
+        self.assertEqual(self.get("RM")[0], 0)
+        self.assertIn(f"redirect\t{base}R\t{base}P1\n", (self.env.data / "events.log").read_text())
+        before = len(self.site.requests)
+        saved = self.env.data.resolve() / "pages" / (hashlib.sha1((base + "P1").encode()).hexdigest() + ".html.gz")
+        for name in ("R", "R2"):
+            code, out, _ = self.get(name)
+            self.assertEqual(code, 0)
+            self.assertIn(f"already saved: {saved} ", out)
+        code, out, _ = self.get("RM")
+        self.assertIn(f"404: {base}Missing ", out)
+        self.assertEqual(len(self.site.requests), before, "no request for any of the three")
+        self.env.clock.advance(7 * DAYS)
+        code, _, _ = self.get("R", opts=("--refresh",))
+        self.assertEqual((code, self.site.paths()[before:]), (0, ["/robots.txt", PREFIX + "R"]), "the target is saved already")
+
     def test_get_stops_inside_the_run_when_a_redirect_would_pass_the_daily_limit(self):
         # Plant: Crawler.get does not count while daily_cap is set.
         self.site.pages[PREFIX + "R"] = Page("", 301, headers={"Location": PREFIX + "P24"})
@@ -2076,6 +2134,26 @@ class TextCommand(Base):
         text = path.read_text(encoding="utf-8")
         self.assertEqual(text, "Title\none\ntwo\na | b | c\nd | e\npara & more bold\n")
         self.assertEqual(out.rstrip().split("\t")[1], f"{len(text)} characters")
+
+    def test_text_keeps_every_file_in_its_folder_whatever_the_title(self):
+        # Plant: text_name's title is the raw unquoted path, uncleaned and uncut (the check that fails is the one named by `self.fail`).
+        names = ["Sub/Page", "..c", ".hidden", "\u3042" * 300, "a" * 400]
+        for name in names:
+            self.site.pages[PREFIX + quote(name)] = page(title="t")
+        self.assertEqual(self.env.run("get", *names)[0], 0)
+        folder = self.env.data.resolve() / "text"
+        for name in names:
+            try:
+                code, out, err = self.env.run("text", name)
+            except OSError as e:
+                self.fail(f"text could not write the file for {name[:12]!r} ({len(name)} characters): {e}")
+            self.assertEqual((code, err), (0, ""))
+        found = sorted(folder.rglob("*"))
+        self.assertEqual(len(found), len(names), "one file for each name, nothing else")
+        for path in found:
+            self.assertTrue(path.is_file() and path.parent == folder, f"{path} is not a file directly in text/")
+            self.assertLessEqual(len(path.name.encode()), 255)
+        self.assertEqual([p.name for p in self.env.data.resolve().iterdir() if p.is_dir()].count("text"), 1)
 
     def test_text_works_with_a_stop_record_and_makes_no_request(self):
         # Plants: cmd_text takes the host lock or asks for the stop record; it builds a Crawler.
