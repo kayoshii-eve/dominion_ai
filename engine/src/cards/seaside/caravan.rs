@@ -8,7 +8,7 @@ impl Behavior for Caravan {
 }
 
 /// Each play registers its own next-turn half, hosted by this Caravan. A Throne Room that played
-/// it is in its `keeps`. By the supplied page on the February 2025 errata no current card plays
+/// keeps it (`Zones::keep`). By the supplied page on the February 2025 errata no current card plays
 /// a Duration card without it entering play, so no other card hosts the half (read from the
 /// pages, not built).
 /// Two plays register the same value, which the engine keeps as one entry with a count of two.
