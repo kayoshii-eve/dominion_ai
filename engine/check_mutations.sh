@@ -189,7 +189,7 @@ expect card_reads_a_play_s_record "error[E0616]" \
 # the turn's player is offered, at a decision with an answer of its own; paying asks the same
 # decision again; Debt refuses buying; bought Debt goes to the possessor.
 expect card_mode_takes_pay_debt "error[E0080]" \
-  "edit src/cards/dominion/sentry.rs 's/enum Fate \{\n        Trash,\n        Discard,\n        Back,\n/enum Fate {\n        Trash,\n        Discard,\n        Back,\n        A,\n        B,\n        C,\n        D,\n/'"
+  "edit src/cards/dominion/sentry.rs 's/\nmodes!\(\n    pub\(crate\) enum OnTop \{/\nmodes!(\n    pub(crate) enum Eight {\n        A,\n        B,\n        C,\n        D,\n        E,\n        F,\n        G,\n        H,\n    }\n);\nmodes!(\n    pub(crate) enum OnTop {/'"
 expect debt_offered_to_the_other_player "test result: FAILED" \
   "edit src/turn.rs 's/subject == s.turn.player \&\& s.tokens/s.tokens/'" \
   the_other_player_does_not_pay_in_my_turn

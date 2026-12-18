@@ -478,10 +478,12 @@ macro_rules! modes {
         impl $crate::decision::Modes for $M {
             const ALL: &'static [$M] = &[$($M::$V),+];
             fn index(self) -> u8 {
-                const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() < $crate::decision::MAX_MODES);
                 self as u8
             }
         }
+
+        // A free constant, evaluated whether or not the enum is used.
+        const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() < $crate::decision::MAX_MODES);
     };
 }
 pub(crate) use modes;
