@@ -894,6 +894,12 @@ impl Window {
     /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
     /// effects with a frame that want this event (a pending effect is mandatory).
     pub(crate) fn sources(&self, s: &State, f: &mut dyn FnMut(Source, bool)) {
+        // A resolved Action is replayed only while it is in play (Dominion-Adventures-Rules
+        // p.14): a replay that moved it to the mat (a Royal Carriage or a Ratcatcher following
+        // its own instructions after a play by the Way) closes the window it was called in.
+        if self.when == When::ActionResolved && matches!(self.about, About::Play(r) if s.zones.find(r).is_none()) {
+            return;
+        }
         let p = self.player;
         let triggers = |imp: Impl, live: &dyn Fn(Live) -> bool| {
             (0..).map_while(|i| imp.trigger(i)).find(|t| t.when == self.when && live(t.live))

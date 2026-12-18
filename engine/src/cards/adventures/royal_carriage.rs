@@ -25,8 +25,8 @@ fn play(h: Hook<'_, RoyalCarriage>, me: Me) {
 /// `f.me` names this copy in play: `turn::fire` called it from the Tavern mat (`call`), which is
 /// not a play of it. `f.play` is the resolved Action: the window opens only for an Action still
 /// in play once it resolved (`EngineFrame::Resolved`), and opens again after the replay for the
-/// next call. No card setup accepts leaves play while it is replayed, so the Action is still in
-/// play then; a later unit adding such a card must close that window.
+/// next call while the Action is still in play: a Royal Carriage or a Ratcatcher that stayed in
+/// play by the Way and moved itself to the mat in its replay closes it (`Window::sources`).
 fn call(h: Hook<'_, RoyalCarriage>, f: Fired) {
     if let (Some(target), Some(me)) = (f.play, f.me) {
         h.plan().replay(target, me);

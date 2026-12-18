@@ -83,7 +83,8 @@ mod tests {
         assert!(way_choice(&g));
         assert_eq!(g.legal(), vec![Choice::Stop, WAY]);
         g.step(WAY);
-        // The Village played aside: +1 card, +2 Actions, and no Way asked again.
+        // The set-aside play shows in the counts: two Actions left and one Copper drawn, and
+        // the next decision is the Treasure phase, not another Way choice.
         assert_eq!((g.actions(), g.count(Loc::Hand(P0), id::COPPER)), (2, 5));
         assert_eq!(g.played(id::VILLAGE), 1);
         assert_eq!(g.played(id::SMITHY), 1);
@@ -170,6 +171,28 @@ mod tests {
         assert_eq!(h.count(Loc::Tavern(P0), id::RATCATCHER), 1, "the replay followed its instructions");
         assert_eq!(h.played(id::RATCATCHER), 2);
         assert_eq!(h.played(id::VILLAGE), 1);
+    }
+
+    /// A replay that moves its card to the mat (the Ratcatcher following its instructions)
+    /// closes the window it was called in: a second Carriage on the mat is not offered for a
+    /// card no longer in play (Dominion-Adventures-Rules p.14).
+    #[test]
+    fn a_replay_that_moves_the_card_to_the_mat_closes_its_window() {
+        let mut g = game(
+            &["Ratcatcher", "Royal Carriage"],
+            "Village",
+            &[id::RATCATCHER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+            &[id::COPPER; 12],
+        );
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.play(id::RATCATCHER);
+        g.step(WAY);
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.step(Choice::Stop);
+        assert_eq!(g.count(Loc::Tavern(P0), id::RATCATCHER), 1);
+        assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 1, "the second Carriage stays on the mat");
+        assert!(!g.legal().contains(&card(id::ROYAL_CARRIAGE)), "{:?}", g.asks());
     }
 
     /// Band of Misfits plays a Supply card where it lies; that play may use the Way too
