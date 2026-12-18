@@ -86,7 +86,8 @@ mod tests {
     #[test]
     fn locusts_may_gain_an_estate_only_in_the_buyer_s_turns() {
         for (buyer, allowed) in [(Player::P0, true), (Player::P1, false)] {
-            let mut g = Game::of(Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom"), Rules::default(), 17);
+            let mut g =
+                Game::of(Kingdom::from_names(&["Village"], &["Inheritance"]).expect("a kingdom"), Rules::default(), 17);
             g.set_inherited(buyer);
             assert_eq!(g.turn().0, Player::P0);
             let (estate, village) = (g.slot(id::ESTATE), g.slot(id::VILLAGE));
