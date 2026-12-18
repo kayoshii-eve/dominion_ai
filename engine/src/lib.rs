@@ -47,7 +47,7 @@ pub use observe::{Observation, Position, Zone};
 pub use setup::{Kingdom, KingdomRule, RatedKingdom, SetupError, UniformKingdom};
 pub use state::{Rules, State};
 pub use turn::Phase;
-pub use view::{Entry, Journal, PlayerLog, Verb};
+pub use view::{Entry, Journal, Play, PlayerLog, Verb};
 
 #[cfg(test)]
 mod sizes {

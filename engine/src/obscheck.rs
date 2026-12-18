@@ -820,6 +820,28 @@ fn one(c: Slot) -> Counts {
     Counts::default().with(c, 1)
 }
 
+/// The kinds the turn's plays (`Turn::played`) went up by between `before` and `after`: the
+/// card a play that moves no card played, which no zone's counts show.
+fn played_in_place(before: &State, after: &State) -> Counts {
+    let mut c = Counts::default();
+    for k in after.kinds.slots() {
+        let (x, y) = (before.turn.played.get(k), after.turn.played.get(k));
+        if y > x {
+            c = c.with(k, y - x);
+        }
+    }
+    c
+}
+
+/// The cards of either player that left the Tavern mat between `before` and `after`: called,
+/// which puts them into play (`turn::call`).
+fn called(before: &State, after: &State) -> Option<Shown> {
+    [Player::P0, Player::P1].into_iter().find_map(|p| {
+        let cards = arrived(after, before, Loc::Tavern(p));
+        (cards.total() > 0).then_some(Shown { verb: PLAY, player: p, cards, moved: 0 })
+    })
+}
+
 /// The public event of step `st`, which turned `before` into `after`, for the verbs whose card
 /// leaves or stays in a hidden place (`zones::Move::vis`). A step that shuffled and runs again
 /// shows nothing in that pass. Plays, gains to the discard pile and moves into the trash also
@@ -911,6 +933,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
         }
+        Step::Replay { target, .. } => {
+            let owner = target.and_then(|r| before.zones.find(r))?.owner();
+            (PLAY_AGAIN, owner, played_in_place(before, after))
+        }
+        Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
@@ -955,6 +982,27 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     face_up = e.filter(|e| e.verb == "discard face up");
                     shown.extend(e);
                 }
+                // Throne Room's later plays of its card, which is in play.
+                Frame::Engine(EngineFrame::NextPlay { me, .. }) => {
+                    let before = *s;
+                    top.proceed(s, &mut steps, chance);
+                    let cards = played_in_place(&before, s);
+                    if cards.total() > 0 {
+                        shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0 });
+                    }
+                }
+                // A Reserve card called from the Tavern mat.
+                Frame::Engine(EngineFrame::Fire(_)) => {
+                    let before = *s;
+                    top.proceed(s, &mut steps, chance);
+                    shown.extend(called(&before, s));
+                }
+                // A turn starts: `start_turn` makes the turn's play counts anew, whoever's turn
+                // and of whatever kind.
+                Frame::Engine(EngineFrame::StartTurn) => {
+                    top.proceed(s, &mut steps, chance);
+                    shown.push(Shown { verb: TURN, player: s.turn.player, cards: Counts::default(), moved: 0 });
+                }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
                     let player = s.turn.player;
                     top.proceed(s, &mut steps, chance);
@@ -998,12 +1046,24 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
     }
 }
 
-/// A card put into play from where it lay.
+/// A card put into play from where it lay (`view::Play::Entered`), or called from the Tavern
+/// mat.
 const PLAY: &str = "play";
+
+/// A card in play played again (`view::Play::Again`): Throne Room's later plays, Royal
+/// Carriage's replay.
+const PLAY_AGAIN: &str = "play again";
+
+/// A Supply card played and left there (`view::Play::Supply`): Band of Misfits, Overlord.
+const PLAY_SUPPLY: &str = "play from the Supply";
 
 /// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
 /// play that do not stay.
 const CLEANUP: &str = "clean-up";
+
+/// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
+/// play counts (`Turn::played`) start empty there.
+const TURN: &str = "turn start";
 
 /// The marker `step_seen` puts where a player's discard pile went into the deck.
 const SHUFFLE: &str = "shuffle";
@@ -1020,9 +1080,9 @@ const TOP: &str = "top of the discard pile";
 
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
 /// their way to the discard pile before a shuffle in the same step put that pile into the deck,
-/// and the answer that played that player's cards before such a shuffle; and a card of a player
-/// played before that player's Clean-up, when a shuffle of that player follows the Clean-up.
-/// The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
+/// and the answer that played that player's cards before such a shuffle; a card of a player
+/// put into play or played again before that player's Clean-up, when a shuffle of that player
+/// follows the Clean-up; and a Supply card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
@@ -1048,8 +1108,8 @@ fn forgotten(read: &Read) -> Read {
             });
         }
     }
-    // A card played, then discarded from play by its player's Clean-up and shuffled into the
-    // deck with the pile. A card in play when a shuffle comes without a Clean-up before it has
+    // A card put into play or played again (the card is in play, the same card), then
+    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. A card in play when a shuffle comes without a Clean-up before it has
     // not gone into the deck, and one that stays in play through Clean-up shows in `visible`.
     let after = |v: &[Shown], from: usize, verb: &str, p: Player| {
         v[from..].iter().position(|e| e.verb == verb && e.player == p).map(|k| from + k)
@@ -1057,10 +1117,18 @@ fn forgotten(read: &Read) -> Read {
     let gone: Vec<bool> = (0..shown.len())
         .map(|i| {
             let x = shown[i];
-            x.verb == PLAY
+            matches!(x.verb, PLAY | PLAY_AGAIN)
                 && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
         })
         .collect();
+    let mut gone = gone.into_iter();
+    shown.retain(|_| !gone.next().unwrap_or(false));
+    // A Supply card played and left there, when a turn starts after it in the step. It moved no
+    // card; after it resolved, the observation keeps it only in the turn's play counts, which
+    // the next turn's start makes anew (Clean-up clears nothing of them, so a step stopped
+    // between Clean-up and that start still shows them).
+    let gone: Vec<bool> =
+        (0..shown.len()).map(|i| shown[i].verb == PLAY_SUPPLY && shown[i..].iter().any(|e| e.verb == TURN)).collect();
     let mut gone = gone.into_iter();
     shown.retain(|_| !gone.next().unwrap_or(false));
     Read { answer, shown }
@@ -2418,6 +2486,280 @@ mod tests {
         assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
     }
 
+    /// The two worlds of P0's step from the decision of `by` (Overlord or Band of Misfits), which
+    /// plays the Supply card `x` in world A and `y` in world B, each drawing one card; viewer P1.
+    /// With `debt`, P0 is in Debt with no coin, deck Estate and discard Copper (as `potion_pair`):
+    /// Treasure and Buy offer only Stop, so the step runs through Clean-up, the shuffle and the
+    /// start of P1's turn. Without, P0's deck holds Estates and the step stops at the Buy.
+    fn supply_pair(by: CardId, [x, y]: [CardId; 2], debt: bool) -> ([State; 2], [Read; 2], [Journal; 2]) {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&[info(by).name, info(x).name, info(y).name], Rules { auto_single: true }, 17);
+        let hand = [by, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE];
+        if debt {
+            g.arrange(P0, &hand, &[id::ESTATE], &[], &[id::COPPER]);
+        } else {
+            g.arrange(P0, &hand, &[id::ESTATE; 3], &[], &[]);
+        }
+        g.action_phase();
+        if debt {
+            g.set_debt(P0, 2);
+        }
+        g.play(by);
+        let s = g.s;
+        let d = s.decision().expect("the decision of the card that plays from the Supply");
+        assert_eq!((d.actor, d.kind.asker), (P0, Asker::Card(by)));
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let [(a, ra, ja), (b, rb, jb)] = [(&ca, x), (&cb, y)].map(|(chance, c)| {
+            let (w, _, shown, j) = world_step(&s, chance, Choice::Card(c)).expect("the Supply card is played");
+            (w, Read { answer: public_answer(&d, Choice::Card(c)), shown }, j)
+        });
+        let next = if debt { P1 } else { P0 };
+        assert_eq!(a.decision().map(|d| d.actor), Some(next), "where the step stopped");
+        ([a, b], [ra, rb], [ja, jb])
+    }
+
+    /// Where a step's read puts the turn-start marker. `turns` lists the first turn ends the step
+    /// ran through, each as (the player whose Clean-up and shuffle it was, the player whose turn
+    /// started after it); the step may run on into later turns. The read's Clean-up, shuffle and
+    /// turn-start marks begin exactly with, in this order: Clean-up and shuffle of the first,
+    /// then the turn start; and so on. A marker put at Clean-up (before the shuffle, with the
+    /// Clean-up's player) fails it.
+    fn assert_turn_marks(shown: &[Shown], turns: &[(Player, Player)], what: &str) {
+        let marks: Vec<(&str, Player)> =
+            shown.iter().filter(|e| [CLEANUP, SHUFFLE, TURN].contains(&e.verb)).map(|e| (e.verb, e.player)).collect();
+        let want: Vec<(&str, Player)> =
+            turns.iter().flat_map(|&(ended, started)| [(CLEANUP, ended), (SHUFFLE, ended), (TURN, started)]).collect();
+        assert!(marks.starts_with(&want), "{what}: want {want:?} first, read {shown:?}");
+    }
+
+    /// A Supply card played, then the step runs into the next turn (Overlord as Village against
+    /// Overlord as Merchant, and the same with Band of Misfits): the observations agree, since
+    /// the turn's play counts, the observation's only trace of the play, start empty in the new
+    /// turn. The reads and the logs hold the plays; the reads agree once a Supply play followed
+    /// by a turn start is forgotten.
+    #[test]
+    fn a_supply_play_followed_by_the_next_turn_s_start_is_forgotten() {
+        use crate::selfcheck::kit::{P0, P1};
+        for by in [id::OVERLORD, id::BAND_OF_MISFITS] {
+            let ([a, b], [ra, rb], [ja, jb]) = supply_pair(by, [id::VILLAGE, id::MERCHANT], true);
+            let supply = |c| ev(PLAY_SUPPLY, P0, one(a.slot_of(c).expect("in the kingdom")));
+            assert_eq!(ra.shown[0], supply(id::VILLAGE), "{by:?}");
+            assert_eq!(rb.shown[0], supply(id::MERCHANT), "{by:?}");
+            assert!(ra.shown.iter().any(|e| e.verb == TURN), "{by:?}: {:?}", ra.shown);
+            for r in [&ra, &rb] {
+                assert_turn_marks(&r.shown, &[(P0, P1)], &format!("{by:?}, the ordinary next turn"));
+            }
+            assert_eq!(a.observe(P1), b.observe(P1), "{by:?}");
+            let play = |c| Entry::Played { player: P0, card: c, how: crate::view::Play::Supply };
+            assert_eq!(ja.seen_by(P1)[0], play(id::VILLAGE), "{by:?}");
+            assert_eq!(jb.seen_by(P1)[0], play(id::MERCHANT), "{by:?}");
+            assert_ne!(ra, rb, "{by:?}");
+            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten), "{by:?}");
+        }
+    }
+
+    /// Supply plays read at the Buy decision of the same turn (Village against Harbinger, each
+    /// drawing one card): the reads keep them, and the observations differ in the turn, in its
+    /// Actions and in its play counts, which hold the card played.
+    #[test]
+    fn a_supply_play_read_before_the_turn_ends_is_observed_through_the_play_counts() {
+        use crate::selfcheck::kit::P1;
+        for by in [id::OVERLORD, id::BAND_OF_MISFITS] {
+            let ([a, b], [ra, rb], _) = supply_pair(by, [id::VILLAGE, id::HARBINGER], false);
+            assert_eq!(forgotten(&ra), ra, "{by:?}: nothing forgotten");
+            assert_ne!(forgotten(&ra), forgotten(&rb), "{by:?}");
+            assert_eq!(visible(&a, P1), visible(&b, P1), "{by:?}: the zones look alike");
+            let (mut x, mut y) = (a, b);
+            assert_eq!(x.observe(P1).first_difference(&y.observe(P1)).as_deref(), Some("turn"), "{by:?}");
+            x.turn.actions = y.turn.actions;
+            assert_ne!(x.observe(P1), y.observe(P1), "{by:?}: the play counts differ");
+            (x.turn.played, y.turn.played) = (Counts::default(), Counts::default());
+            assert_eq!(x.observe(P1), y.observe(P1), "{by:?}: nothing else differs");
+            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed), "{by:?}");
+        }
+    }
+
+    /// A Supply play is forgotten only when a turn start follows it in the step: not after a
+    /// Clean-up alone (a step stopped in the turn-end window still shows the turn's play
+    /// counts), not when the turn start came before it.
+    #[test]
+    fn a_supply_play_is_forgotten_after_a_turn_start_only() {
+        use crate::selfcheck::kit::{P0, P1};
+        let c = one(Slot::FIRST);
+        let read = |shown| Read { answer: None, shown };
+        let (supply, cleanup, turn) =
+            (ev(PLAY_SUPPLY, P0, c), ev(CLEANUP, P0, Counts::default()), ev(TURN, P1, Counts::default()));
+        assert_eq!(forgotten(&read(vec![supply, cleanup])).shown, vec![supply, cleanup]);
+        assert_eq!(forgotten(&read(vec![supply, cleanup, turn])).shown, vec![cleanup, turn]);
+        assert_eq!(forgotten(&read(vec![turn, supply])).shown, vec![turn, supply]);
+    }
+
+    /// The rule for a card put into play or played again: forgotten only after a Clean-up and
+    /// then a shuffle, both of the card's player. Another player's Clean-up or shuffle forgets
+    /// nothing.
+    #[test]
+    fn a_play_is_forgotten_after_its_own_player_s_clean_up_and_shuffle_only() {
+        use crate::selfcheck::kit::{P0, P1};
+        let c = one(Slot::FIRST);
+        let mark = |verb, p| ev(verb, p, Counts::default());
+        for verb in [PLAY, PLAY_AGAIN] {
+            let play = ev(verb, P0, c);
+            for (cleanup, shuffle) in [(P1, P1), (P0, P1), (P1, P0)] {
+                let shown = vec![play, mark(CLEANUP, cleanup), mark(SHUFFLE, shuffle)];
+                let read = Read { answer: None, shown: shown.clone() };
+                assert_eq!(forgotten(&read).shown, shown, "{verb}: clean-up {cleanup:?}, shuffle {shuffle:?}");
+            }
+            let shown = vec![play, mark(CLEANUP, P0), mark(SHUFFLE, P0)];
+            assert_eq!(forgotten(&Read { answer: None, shown }).shown, vec![mark(CLEANUP, P0), mark(SHUFFLE, P0)]);
+        }
+    }
+
+    /// P0 plays a Potion in Debt with no coin, or nothing, at `g`'s Treasure decision, and the
+    /// step runs through `owner`'s Clean-up and shuffle; returns the reads and the verdict for
+    /// each viewer.
+    fn potion_in(g: &crate::selfcheck::kit::Game, owner: Player) -> ([Read; 2], [Result<Apart, &'static str>; 2]) {
+        use crate::selfcheck::kit::{P0, P1};
+        let s = g.s;
+        let d = s.decision().expect("the Treasure decision");
+        assert_eq!(d.kind.asker, Asker::Turn(Phase::Treasure));
+        let (ca, cb) = WorldChance::pair(P1, &mut Rng::new(5));
+        let [(a, ra), (b, rb)] = [(&ca, Choice::Card(id::POTION)), (&cb, Choice::Stop)].map(|(chance, c)| {
+            let (x, _, shown, _) = world_step(&s, chance, c).expect("the Treasure answer");
+            (x, Read { answer: public_answer(&d, c), shown })
+        });
+        let potion = ev(PLAY, owner, one(s.slot_of(id::POTION).expect("Potion")));
+        assert!(ra.shown.contains(&potion), "{:?}", ra.shown);
+        let cleanup = ra.shown.iter().position(|e| e.verb == CLEANUP).expect("a Clean-up");
+        assert_eq!(ra.shown[cleanup].player, owner, "whose Clean-up");
+        assert!(ra.shown[cleanup..].iter().any(|e| e.verb == SHUFFLE && e.player == owner), "{:?}", ra.shown);
+        assert!(!forgotten(&ra).shown.contains(&potion), "the play is forgotten");
+        let verdict = [P0, P1].map(|v| read_apart(&a, &b, v, &ra, &rb));
+        ([ra, rb], verdict)
+    }
+
+    /// The play rule in an Outpost turn: P0's Potion played in its Outpost turn is forgotten
+    /// after that turn's Clean-up, which is P0's, and P0's shuffle.
+    #[test]
+    fn a_play_in_an_outpost_turn_is_forgotten_after_its_clean_up_and_shuffle() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Outpost", "Possession", "Village"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::OUTPOST, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::OUTPOST);
+        g.next_turn();
+        assert_eq!(g.turn().0, P0);
+        assert_eq!(g.turn().1, TurnKind::Outpost);
+        g.arrange(P0, &[id::POTION, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE], &[id::ESTATE], &[], &[id::COPPER]);
+        g.set_debt(P0, 2);
+        g.until(P0, Phase::Treasure);
+        let (_, verdict) = potion_in(&g, P0);
+        assert_eq!(verdict[P1.index()], Ok(Apart::Forgotten));
+    }
+
+    /// The play rule in a possessed turn: the possessed P1's Potion, played by P0, is forgotten
+    /// after the turn's Clean-up, which is P1's (the turn's player), and P1's shuffle.
+    #[test]
+    fn a_play_in_a_possessed_turn_is_forgotten_after_the_possessed_player_s_clean_up_and_shuffle() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Possession", "Outpost", "Village"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!(g.turn().0, P1);
+        assert_eq!(g.turn().1, TurnKind::Possessed);
+        g.arrange(P1, &[id::POTION, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE], &[id::ESTATE], &[], &[id::COPPER]);
+        g.set_debt(P1, 2);
+        g.until(P1, Phase::Treasure);
+        assert_eq!(g.s.decision().map(|d| d.actor), Some(P0), "P0 decides for P1");
+        let (_, verdict) = potion_in(&g, P1);
+        assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
+    }
+
+    /// The turn-start marker in the two other ways a turn starts inside a step, from P0's
+    /// Clean-up. Outpost: `start_turn` takes `(P0, Outpost)` from the queue, so the marker
+    /// carries P0, the player whose Clean-up ran (the step may go on into the next turn).
+    /// Possession: `(P1, Possessed)`, so the marker carries P1, the possessed player and
+    /// `Turn::player`, not P0 who decides. The marker comes after P0's Clean-up and shuffle.
+    #[test]
+    fn the_turn_marker_carries_the_player_of_the_turn_that_starts_after_an_outpost_or_a_possession() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        for (by, started, kind) in [(id::OUTPOST, P0, "Outpost"), (id::POSSESSION, P1, "Possessed")] {
+            let mut g = Game::with(&["Outpost", "Possession", "Village"], Rules { auto_single: true }, 17);
+            g.arrange(P0, &[by, id::POTION, id::ESTATE, id::ESTATE, id::ESTATE], &[id::ESTATE], &[], &[id::COPPER]);
+            g.action_phase();
+            g.play(by);
+            g.set_debt(P0, 2);
+            g.until(P0, Phase::Treasure);
+            let ([ra, rb], _) = potion_in(&g, P0);
+            for r in [&ra, &rb] {
+                assert_turn_marks(&r.shown, &[(P0, started)], kind);
+            }
+        }
+    }
+
+    /// Each way of playing a card is read with its case, as the log holds it: Throne Room on
+    /// Village (both put into play, then the Village played again), a Royal Carriage called
+    /// from the Tavern mat (put into play) replaying a Village (played again), Overlord playing
+    /// the Supply's Village (from the Supply). The read's plays and the log's are the same, in order.
+    #[test]
+    fn every_way_of_playing_a_card_is_read_with_its_case_as_the_log_holds_it() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        use crate::view::Play;
+        let mut cases = Vec::new();
+        let mut g = Game::new(&["Throne Room", "Village"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::VILLAGE, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let throne = vec![(PLAY, id::THRONE_ROOM), (PLAY, id::VILLAGE), (PLAY_AGAIN, id::VILLAGE)];
+        cases.push((g.s, vec![card(id::THRONE_ROOM), card(id::VILLAGE)], throne));
+        let mut g = Game::new(&["Royal Carriage", "Village"]);
+        g.arrange(P0, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        assert!(g.legal().contains(&card(id::ROYAL_CARRIAGE)), "the call is offered: {:?}", g.legal());
+        cases.push((g.s, vec![card(id::ROYAL_CARRIAGE)], vec![(PLAY, id::ROYAL_CARRIAGE), (PLAY_AGAIN, id::VILLAGE)]));
+        let mut g = Game::new(&["Overlord", "Village"]);
+        g.arrange(P0, &[id::OVERLORD, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        cases.push((
+            g.s,
+            vec![card(id::OVERLORD), card(id::VILLAGE)],
+            vec![(PLAY, id::OVERLORD), (PLAY_SUPPLY, id::VILLAGE)],
+        ));
+        for (mut s, choices, want) in cases {
+            let c = choices[0];
+            let mut chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
+            let (mut shown, mut entries) = (Vec::new(), Vec::new());
+            // A question with one answer may be answered by the rules inside the step.
+            for &x in &choices {
+                if x != c && !s.legal().contains(x) {
+                    continue;
+                }
+                let (next, next_chance, more, journal) = world_step(&s, &chance, x).expect("the play");
+                (s, chance) = (next, next_chance);
+                shown.extend(more);
+                entries.extend(journal.seen_by(P1));
+            }
+            let read: Vec<(&str, CardId)> = shown
+                .iter()
+                .filter(|e| matches!(e.verb, PLAY | PLAY_AGAIN | PLAY_SUPPLY))
+                .map(|e| (e.verb, s.kinds.id_of(e.cards.iter().next().expect("a card").0)))
+                .collect();
+            assert_eq!(read, want, "{c:?}");
+            let logged: Vec<(&str, CardId)> = entries
+                .into_iter()
+                .filter_map(|e| match e {
+                    Entry::Played { card, how: Play::Entered, .. } => Some((PLAY, card)),
+                    Entry::Played { card, how: Play::Again, .. } => Some((PLAY_AGAIN, card)),
+                    Entry::Played { card, how: Play::Supply, .. } => Some((PLAY_SUPPLY, card)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(logged, want, "{c:?}: the log");
+        }
+    }
+
     /// The forgotten answer excuses nothing left in a public zone: after the Potion pair, two
     /// gains leave the same cards in P0's discard pile with another card on top in each world.
     /// The observations must differ by that top; an observation that hid it would fail.
@@ -2466,6 +2808,10 @@ mod tests {
             Read { answer: public_answer(&d, Choice::Stop), shown: sa },
             Read { answer: public_answer(&d, throne), shown: sb },
         );
+        // Put into play, then played again with nothing to play: both plays are read.
+        let second = one(b.slot_of(id::THRONE_ROOM).expect("in the kingdom"));
+        assert!(rb.shown.contains(&ev(PLAY, P0, second)), "{:?}", rb.shown);
+        assert!(rb.shown.contains(&ev(PLAY_AGAIN, P0, second)), "{:?}", rb.shown);
         assert_ne!(ra, rb, "the viewer reads the play apart");
     }
 
