@@ -57,7 +57,9 @@ check() {
     # shellcheck disable=SC2086 # the filters are separate words
     out=$(cd "$dir/engine" && cargo test --quiet --locked --lib -- $filter 2>&1 || true)
   else
-    out=$(cd "$dir/engine" && cargo check --quiet --locked --all-targets 2>&1 || true)
+    # --keep-going: every unit (the library, its test build, the other targets) is checked
+    # whatever the number of jobs, so the output does not depend on which unit failed first.
+    out=$(cd "$dir/engine" && cargo check --quiet --locked --keep-going --all-targets 2>&1 || true)
   fi
   if grep -qF -- "$pattern" <<<"$out"; then
     echo "ok   $name: rejected with $pattern" >"$dir.result"
@@ -329,6 +331,12 @@ expect log_orders_a_step_by_its_first_acts "test result: FAILED" \
 expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"
+expect log_count_narrowed_to_u8 "test result: FAILED" \
+  "edit src/view.rs 's/count: out.moved, cards, top \}\);/count: u16::from(out.moved as u8), cards, top });/'" \
+  "the_log_counts_a_move_of_more_than_255_cards_whole"
+expect batch_reset_skips_the_encoding_check "test result: FAILED" \
+  "edit src/batch.rs 's/\n        encode::check_setup\(&state.observe\(Player::P0\)\).map_err\(setup\)\?;//'" \
+  "reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error"
 
 cores=$(getconf _NPROCESSORS_ONLN)
 threads=${CHECK_THREADS:-$((cores < 12 ? cores : 12))}

@@ -361,6 +361,8 @@ impl Kingdom {
         for s in kinds.slots() {
             let c = kinds.id_of(s);
             let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
+            #[cfg(test)]
+            let size = if c == id::COPPER { size + test_only::EXTRA_COPPER.get() } else { size };
             supply = supply.with(s, size);
             if c == id::COPPER {
                 deck = deck.with(s, STARTING_COPPER);
@@ -461,6 +463,33 @@ impl Kingdom {
         let pins: usize =
             kinds.iter().filter_map(|&c| find(table, c).map(|r| r.pins * kingdom_pile_size(c) as usize)).sum();
         1 + pins
+    }
+}
+
+/// A seam for tests of the places that refuse a game too big for the encoding: no game of the
+/// engine's cards holds more than 286 cards, so the tests add Coppers to the Copper pile of the
+/// games set up on their own thread, and put the number back when the guard drops.
+#[cfg(test)]
+pub(crate) mod test_only {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(crate) static EXTRA_COPPER: Cell<u8> = const { Cell::new(0) };
+    }
+
+    pub(crate) struct ExtraCopper;
+
+    impl ExtraCopper {
+        pub(crate) fn add(n: u8) -> ExtraCopper {
+            EXTRA_COPPER.set(n);
+            ExtraCopper
+        }
+    }
+
+    impl Drop for ExtraCopper {
+        fn drop(&mut self) {
+            EXTRA_COPPER.set(0);
+        }
     }
 }
 

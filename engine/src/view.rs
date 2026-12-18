@@ -24,8 +24,7 @@ use crate::decision::Choice;
 use crate::ids::{CardId, Player};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
-use crate::turn::Outcome;
-use crate::zones::{Counts, Move, Own, Vis};
+use crate::zones::{Counts, Done, Move, Own, Vis};
 
 /// What an act did, without the cards it named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,7 +129,7 @@ enum Act {
         verb: Verb,
         sight: Sight,
         knows: [bool; Player::COUNT],
-        count: u8,
+        count: u16,
         cards: Vec<CardId>,
         top: Option<CardId>,
     },
@@ -153,7 +152,7 @@ pub enum Entry {
     /// order of their kinds (empty when the viewer saw none); `count` is how many the act took;
     /// `top` is the card on top of `player`'s discard pile after the act, when the act changed
     /// the pile.
-    Moved { player: Player, verb: Verb, count: u8, cards: Vec<CardId>, top: Option<CardId> },
+    Moved { player: Player, verb: Verb, count: u16, cards: Vec<CardId>, top: Option<CardId> },
     /// A card `player` put into play.
     Played { player: Player, card: CardId },
     /// A Boon or Hex turned over: its pile and its index there.
@@ -190,7 +189,7 @@ impl Journal {
         owner: Player,
         controller: Player,
         m: Move,
-        out: Outcome,
+        out: Done,
         (before, trash_before): (&Own, &Counts),
         (after, trash_after): (&Own, &Counts),
     ) {

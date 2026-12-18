@@ -21,7 +21,7 @@ impl Victim<Militia> for Hit {
     fn hit(self, h: Hook<'_, Militia>, _attacker: Me, victim: Player) {
         let n = h.hand_size(victim);
         if n > 3 {
-            let excess = (n - 3) as u8;
+            let excess = (n - 3).min(u8::MAX as u16) as u8;
             h.plan().pick(DiscardDown { victim, excess });
         }
     }
