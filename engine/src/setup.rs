@@ -932,8 +932,9 @@ mod tests {
     ///   terms, so the worst kingdom takes the largest terms of the kingdom cards with a row.
     ///   The test checks the sum against `pinned_bound` on that kingdom, and each term against
     ///   a kingdom of that pile alone. The bane is one of the `PILES`. The base cards and the
-    ///   Potion have rows of 0 today and are in the count when they gain pins; a card with a row
-    ///   that is no pile (outside the Supply) is added in full, whatever the kingdom.
+    ///   Potion have rows of 0 today; this count leaves them out, so a base card that gains pins
+    ///   is a later unit's to count. A card with a row that is no pile (outside the Supply) is
+    ///   added in full, whatever the kingdom.
     /// - `stack_bound` is the depth of the deepest kind, which grows with the greatest `fires`
     ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
     ///   With the greatest `fires` and `starts` of the whole table and the largest terms of the

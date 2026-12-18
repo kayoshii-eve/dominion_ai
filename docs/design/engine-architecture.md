@@ -1417,7 +1417,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - 呼ばれる Reserve（Ratcatcher、Royal Carriage、Coin of the Realm、Guide、Duplicate、Transmogrify、Wine Merchant、Teacher）: 呼ばれた記録は使用中ではなく、呼んだトリガーが `Fired::me` で読むのはその場だけである。
 - 手札から反応として自分を使う札、得た時に札を使う札（Caravan Guard、Falconer、Sheepdog、Black Cat、Village Green、Guard Dog、Trail、Weaver、Gondola、Mining Road、Sailor）: 使用中の間は固定。別の種類の札の使用の中で札を使うので、上限の式では、その使う札の分を自分の `pins` に足す（下）。
 
-表が大きいので、普通の対局では表が満ちず、数に落とすことは起きない。規則を本物の対局で確かめるため、テストだけの切り替え（`Zones::settle_eagerly`）が、場に入るたびに規則が許す記録を全部数に落とす。同じ対局を両方で進め、`maxima` の行を除いて報告が全部同じであることを、テスト `settling_every_record_the_rule_allows_changes_no_trajectory` が Uniform と Greedy の各 1,000 局で確かめる（落とした側は場の記録の最大が小さく、落としたことが分かる）。ホストだけを固定し、それを使った札を固定しない規則にすると、Greedy の `plays` と `turns` が変わって失敗する（`check_mutations.sh` の `pinned_hosts_only_on_real_games`）。
+表が大きいので、普通の対局では表が満ちず、数に落とすことは起きない。規則を本物の対局で確かめるため、テストだけの切り替え（`Zones::settle_eagerly`）が、場に入るたびに規則が許す記録を全部数に落とす。同じ対局を両方で進め、1局ごとのダイジェスト（各手の決定、選択、合法手の数、その手の後の公開の枚数とスタックと保留効果の数を 64 ビットに畳んだもの。場の記録の表は入れない）を局ごとに比べる。違えば最初に違う局の番号を出して失敗する。テスト `settling_every_record_the_rule_allows_changes_no_trajectory` が Uniform と Greedy の各 1,000 局で確かめる（落とした側は場の記録の最大が小さく、落としたことが分かる）。ホストだけを固定し、それを使った札を固定しない規則にすると、Uniform の 97 局目（0 起点）から道が変わって失敗する（`check_mutations.sh` の `pinned_hosts_only_on_real_games`）。切り替えが規則の許さない記録を1つ（場に入るたびに、固定された記録の先頭）落とすようにすると、Uniform の 3 局目で失敗する（手で植えて確かめた）。
 
 ### 上限の式
 
@@ -1486,7 +1486,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 - `keeps` をやめ、記録ごとの2つの番号 `by` と `kept`（`u16`）にした（上の規則）。使われない `seq` を消した。記録は 10 バイト。
 - 生きている記録と使用中の記録は、表の外の2つのビット集合（`InPlay::live`、`busy`）にした。空きを探す、場の札を数える、クリーンアップで残す札を選ぶ時は、表を全部なめずに、生きている記録のビットだけをたどる。
-- `HostSet`（保留効果のホスト、クリーンアップの引数）は `IN_PLAY_CAP` ビット（64 バイト）。バイトの配列のままなので、`PendingEffect` に整列を足さない。
+- `HostSet`（保留効果のホスト、クリーンアップの引数）は `IN_PLAY_CAP` ビット（256 ビット、32 バイト）。バイトの配列のままなので、`PendingEffect` に整列を足さない。
 - `PlayRef` の番号は2バイト（バイトの配列で、フレームに整列を足さない。`Frame` は 15 バイトで `FRAME_MAX` の 16 以内）。`Inline` の長さは `u16`（フレームの積みが 255 を超えるため）。
 
 `docs/design/speed.md` の手順で測った。値は 5 回の中央値、括弧は最小から最大。測った場所は2つある。
@@ -1507,7 +1507,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - 対局と `step` は変わらない（範囲が重なる）。乱数の対局は状態を複製せず、`step` が触るのは使っているフレームと生きている記録だけだからと読む。1 スレッドの対局の限りは合法の選択の数え上げである（`docs/design/speed.md` の標本）。
 - 256 の複製は main の 2.1 倍（1. の値。この木では 1.9 倍）で、大きさは 1.8 倍である。複製のたびに `step` を1回進める探索では、1手が 711 ns から 747 ns になる（約 1.05 倍）。`Observation` は覆った `State` を持つので、`observe` は 1.5 倍になった。バッチの行（`actor_row`）は観測の構造体を作らず、変わらない。
 - 直し方の費用（512 に上げる時）: 複製は main の 5.8 倍（256 の 2.8 倍）で、大きさの 3.1 倍より速く育つ。バイトあたりでも遅い（5,734 バイトで 1 ns に 103 バイト、17,652 バイトで 55 バイト）。理由は調べていない。探索の1手は 976 ns（約 1.37 倍）、`observe` は 2.7 倍になる。これが、天井に合わせた 512 を選ばなかった理由である。
-- 大きさの内訳（`print_sizes`）: フレームの積み 7,682、場の記録 5,374、保留効果 2,018。
+- 大きさの内訳（`print_sizes`、256 記録、256 フレーム。この頭のテストの構成で測った）: `State` 10,422（`eager` の欄が 2 バイト足す。release の `State` は 10,420、`speed` の例が出す）、フレームの積み 3,842（256 × 15 + 2）、場の記録 2,752、保留効果 1,250。512 記録、512 フレームの形（選ばなかった）では、フレームの積み 7,682、場の記録 5,374、保留効果 2,018（前の版の測定）。
 - `print_sizes` の予算を 8 KiB から 11 KiB（測った 10,420 バイトの次の KiB）にし、測った複製の費用をその横に書いた。
 
 複製を安くする道（作っていない）:
@@ -1553,15 +1553,15 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | Supply の山 | 24 | 準備で拒否。 |
 | 分割の山の種類 `PileOrder::Runs` | 4 | 準備で拒否。M1 にはない。Castles の 8 は後の作業。 |
 | 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。全カードから名前を選ぶ決定は M1 になく、後の作業。 |
-| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 475 の下で、今の札の最悪の王国の 47 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
+| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 475 の下で、今の札の最悪の王国の 57 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
 | 窓の使用済み | 64 + 8 ビット | 溢れない。手札と場の札は `Slot` ごと、ランドスケープは番号ごと。酒場の札と保留効果は印を使わない（マットの枚数と項目の数で消える）。 |
-| 1つのフレーム | 16 バイト | コンパイル時の確認。実測 14 バイト。 |
+| 1つのフレーム | 16 バイト | コンパイル時の確認。実測 15 バイト（`print_sizes`）。 |
 | 1つのフックの手順 `Steps` | 上限なし | 32 個まで状態の外の固定の場所に、それを超えるとヒープに移る（`STEPS_INLINE`）。複製されない。テスト `plan_runs_in_written_order` が 35 個で順を確かめる。本当の上限は上のフレームの積み。 |
 | 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。試金石の第1群の単位で、Caravan の `later` が 1 つ加わった。場に残すだけの項目は、どのカードが登録しても（プレイヤー、ターンの始め、次のターン、フレームなし）の同じ値なので、プレイヤーごとに1項目にまとまり、それを登録する種類（`RUNS` の `holds`、Outpost）のある王国ではプレイヤーの数だけ足す。Merchant、Caravan、Outpost のある王国で 6。Boon、ランドスケープ、State は、それを受け入れる単位が足す。 |
 | 場に残す理由 `Played::keeps` | 64 ビット | 溢れない。場の記録の集合なので、場の記録 64 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 320 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は数えていない（A の提案 5 の手計算では、Colony、Platinum、Potion、bane、Will-o'-Wisp を全部入れると 320 に近いか超える）。それらを受け入れる単位が数える。 |
-| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる 31 種で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits）は 51（`each_copy_pins_the_records_of_its_row`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 71 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 51 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
+| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる 32 種で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage）は 61（`each_copy_pins_the_records_of_its_row`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 71 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 61 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |

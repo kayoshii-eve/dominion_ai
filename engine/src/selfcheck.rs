@@ -1026,6 +1026,28 @@ struct Game {
     measure: Measure,
     bounds: (usize, usize, usize),
     cards: usize,
+    /// Test only: a 64-bit digest of the whole path of the game (`fold_step`).
+    #[cfg(test)]
+    digest: u64,
+}
+
+/// Test only: folds one step of a game into its digest: the decision, the choice, the number of
+/// legal choices, and the public counts after the step (each player's hand, deck, discard, cards
+/// in play and Tavern, the Supply, the trash, the turn's number, actions, buys and coins, the
+/// stack and the pending entries). No record of the in-play table enters it, so a rule that
+/// settles records differently must leave it as it was.
+#[cfg(test)]
+fn fold_step(h: &mut std::collections::hash_map::DefaultHasher, d: Decision, c: Choice, legal: usize, s: &State) {
+    use std::hash::Hash;
+    (d.actor.index(), d.subject.index(), d.kind, c, legal).hash(h);
+    for p in [Player::P0, Player::P1] {
+        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p), Loc::Tavern(p)] {
+            s.size(at).hash(h);
+        }
+    }
+    let t = &s.turn;
+    (s.size(Loc::Supply), s.size(Loc::Trash), t.number, t.actions, t.buys, t.coins, s.stack.len(), s.pending.len())
+        .hash(h);
 }
 
 type Bounds = (usize, usize, usize);
@@ -1146,7 +1168,11 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         measure: Measure::default(),
         bounds,
         cards: totals.total() as usize,
+        #[cfg(test)]
+        digest: 0,
     };
+    #[cfg(test)]
+    let mut digest = std::collections::hash_map::DefaultHasher::new();
     while game.failure.is_none() {
         let Some(d) = s.decision() else { break };
         if s.turn.number > cfg.turn_cap {
@@ -1172,7 +1198,11 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             plays_of(&s, a.decision, a.choice, &mut plays);
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
+            #[cfg(test)]
+            fold_step(&mut digest, a.decision, a.choice, 1, &s);
         }
+        #[cfg(test)]
+        fold_step(&mut digest, d, c, legal.len(), &s);
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
@@ -1182,6 +1212,11 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
+    }
+    #[cfg(test)]
+    {
+        use std::hash::Hasher;
+        game.digest = digest.finish();
     }
     game.measure = steps.measured().unwrap_or_default();
     if game.failure.is_none() {
@@ -1456,26 +1491,37 @@ mod tests {
 
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
     /// the same games are played again with every record the rule allows settled at every
-    /// entry into play. Settling hides no card that a later step reads, so every line of the
-    /// report but `maxima` is the same, and fewer records are live at once. A rule that pinned
-    /// the hosts but not the cards that played them changes the trajectories (`plays`, `turns`,
-    /// `results`): the review of pull request 33 planted it by hand, `check_mutations.sh` keeps it.
+    /// entry into play. Settling hides no card that a later step reads, so each game follows
+    /// the same path: the digest of every game (`fold_step`: each step's decision, choice and
+    /// public counts) is equal with the switch off and on, game by game, and fewer records are
+    /// live at once. A rule that pinned the hosts but not the cards that played them changes
+    /// the paths: the review of pull request 33 planted it by hand, `check_mutations.sh` keeps
+    /// it.
     #[test]
     fn settling_every_record_the_rule_allows_changes_no_trajectory() {
         for agent in [Agent::Uniform, Agent::Greedy] {
             let cfg = Config { games: 1000, seed: 20261216, agent, turn_cap: 400, pool: &KINGDOM_CARDS };
-            let lazy = run_with(&cfg, CHECKS, par::threads());
-            let eager = run_with(&cfg, Checks { eager: true, ..CHECKS }, par::threads());
-            let lines =
-                |r: &Report| r.to_string().lines().filter(|l| !l.starts_with("maxima")).collect::<Vec<_>>().join("\n");
-            assert_eq!(lines(&lazy), lines(&eager), "{agent:?}");
-            assert_eq!(eager.failures(), 0, "{eager}");
-            assert!(
-                eager.maxima.records < lazy.maxima.records,
-                "records settled: {} of {}",
-                eager.maxima.records,
-                lazy.maxima.records
-            );
+            let per_game = |checks: Checks| -> Vec<(u64, Option<String>, usize)> {
+                let ranges = par::ranges(cfg.games, par::threads());
+                par::map(&ranges, par::threads(), |range| {
+                    range
+                        .map(|g| {
+                            let game = play_one(&cfg, g, checks);
+                            (game.digest, game.failure.map(|(_, e)| format!("game {g}: {e}")), game.measure.records)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .concat()
+            };
+            let lazy = per_game(CHECKS);
+            let eager = per_game(Checks { eager: true, ..CHECKS });
+            assert_eq!((lazy.len(), eager.len()), (1000, 1000), "{agent:?}");
+            let first = lazy.iter().zip(&eager).position(|(l, e)| l.0 != e.0);
+            assert_eq!(first, None, "{agent:?}: the first game whose path differs with every record settled");
+            let failed = eager.iter().chain(&lazy).find_map(|e| e.1.as_ref());
+            assert_eq!(failed, None, "{agent:?}");
+            let most = |v: &[(u64, Option<String>, usize)]| v.iter().map(|e| e.2).max().unwrap_or(0);
+            assert!(most(&eager) < most(&lazy), "records settled: {} of {}", most(&eager), most(&lazy));
         }
     }
 
