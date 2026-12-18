@@ -10,6 +10,8 @@ from dominion.layout import FIELDS, PHASES
 PLAY_ALL = 0
 """Mode 0 of the Treasure decision plays every Treasure that may be played at once (Q-0006)."""
 
+# The binding exports STOP and FIRST_CARD but not this mode: it is the Rust constant
+# `Choice::PAY_DEBT`, `Choice::Mode(MAX_MODES - 1)` (engine/src/decision.rs), written out here.
 PAY_DEBT = 7
 """The last mode pays off one Debt at any decision of the turn's player (Q-0021); no decision
 uses it for anything else."""

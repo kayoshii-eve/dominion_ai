@@ -449,4 +449,50 @@ mod tests {
         g.step(card(id::OVERLORD));
         assert_eq!((g.debt(P0), g.debt(P1), g.count(Loc::Discard(P0), id::OVERLORD)), (11, 0, 1));
     }
+
+    /// A reading (empires.md, the Possession item): the Debt of a card bought in a possessed turn
+    /// goes to the possessor, so the possessed player, with no Debt of their own, is not in Debt
+    /// and may buy again in that turn. P1, possessed by P0, plays Festival, buys Overlord with its
+    /// Debt cost, and the next Buy decision still offers cards, a second Overlord among them.
+    #[test]
+    fn in_a_possessed_turn_the_possessed_player_buys_again_after_buying_debt() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::FESTIVAL, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
+        g.until(P1, Phase::Action);
+        g.play(id::FESTIVAL);
+        g.until(P1, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P1, Phase::Buy);
+        assert_eq!((g.coins(), g.buys()), (6, 2));
+        g.step(card(id::OVERLORD));
+        assert_eq!((g.debt(P0), g.debt(P1), g.buys()), (8, 0, 1));
+        assert_eq!(g.asks(), Some((P1, Asker::Turn(Phase::Buy), 0)));
+        assert!(g.legal().contains(&card(id::OVERLORD)), "P1 is not in Debt and buys again");
+    }
+
+    /// As Band of Misfits' Q-0020 test: Overlord plays a Supply Throne Room, which plays a Caravan
+    /// from the hand twice. The Caravan stays, Overlord is discarded at Clean-up, and the second
+    /// play's draw at the next turn is lost, since the Throne Room is not in play.
+    #[test]
+    fn a_supply_throne_room_s_second_caravan_play_is_lost_and_overlord_leaves() {
+        let hand = [id::OVERLORD, id::CARAVAN, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = ready(&hand, &[id::SILVER, id::GOLD]);
+        g.play(id::OVERLORD);
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::CARAVAN));
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions(), played(&g, id::CARAVAN)), (5, 2, 2));
+        g.next_turn();
+        let stay = [id::CARAVAN, id::OVERLORD].map(|c| g.count(Loc::InPlay(P0), c));
+        assert_eq!((stay, g.count(Loc::Discard(P0), id::OVERLORD)), ([1, 0], 1));
+        g.next_turn();
+        assert_eq!(g.turn().0, P0);
+        assert_eq!(g.size(Loc::Hand(P0)), 6, "one card: the first play's");
+        g.next_turn();
+        assert_eq!((g.size(Loc::InPlay(P0)), g.count(Loc::Discard(P0), id::CARAVAN)), (0, 1));
+    }
 }
