@@ -326,9 +326,21 @@ struct Plays {
     /// Plays known to be past the point where the card asks: Throne Room's and Band of Misfits'
     /// pick at the start of each play, Vassal's offer of the card it turned up (at most once).
     asked: u8,
+    /// Plays that have asked the Way choice: in a game with Way of the Mouse every play with a
+    /// record asks it once, as it starts.
+    started: u8,
+    /// A Royal Carriage or a Ratcatcher with a record of its own that has not yet moved itself
+    /// to the mat: a play of it by the Way leaves it in play, where its end is a window.
+    moves: bool,
+    /// A replay by a Royal Carriage of the play below it.
+    replay: bool,
 }
 
 impl Plays {
+    fn new(open: Open, times: u8, shows: bool) -> Plays {
+        Plays { open, times, shows, lo: times, hi: times, asked: 0, started: 0, moves: false, replay: false }
+    }
+
     fn can_ask(&self) -> bool {
         self.asked < self.times && self.times - self.asked >= self.lo.max(1)
     }
@@ -363,6 +375,14 @@ impl Plays {
 ///   of the review of pull request 32: Throne Room plays Vassal, Vassal's first play ends unseen
 ///   with an empty mat, its second play plays a Carriage, and the window after it is declined),
 ///   the record cannot tell whether the next window is the Vassal's or the Throne Room's.
+/// - The Way choice (Way of the Mouse): every play with a record asks it once, as it starts, and
+///   the set-aside card's play never does. So it starts the next play of the topmost record with
+///   plays not yet started, and every play above that record is over. Answered with the Way,
+///   that play does not ask (Throne Room, Band of Misfits, Overlord, Vassal), and a Royal
+///   Carriage or a Ratcatcher stays in play, so its end is a window; answered with its own
+///   instructions, a Royal Carriage or a Ratcatcher still in play moves to the mat, and a replay
+///   that does so takes its target out of play. The set-aside card is not in the Supply, so a
+///   card of its kind asking is the set-aside play, which has no record.
 ///
 /// When the record cannot tell, it says so: a call then is `Call::Unknown`, and every later call
 /// is too until the next choice of the turn (the record does not know what the unknown replay
@@ -379,6 +399,8 @@ pub(crate) struct Resolving {
     /// The record could not place a choice; it is not used again until the next choice of the
     /// turn.
     lost: bool,
+    /// The card set aside for Way of the Mouse, read at each agent's choice.
+    mouse: Option<CardId>,
 }
 
 impl Resolving {
@@ -396,6 +418,7 @@ impl Resolving {
     pub(crate) fn see(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Call> {
         if let Some(s) = before {
             self.mat = s.slot_of(id::ROYAL_CARRIAGE).map_or(0, |k| s.count(Loc::Tavern(s.turn.player), k));
+            self.mouse = s.landscapes.mouse.map(|k| s.id(k));
         }
         for p in &mut self.open {
             if self.mat == 0 || !p.shows {
@@ -414,13 +437,8 @@ impl Resolving {
                     None
                 }
                 1 => self.window(before?, d, c),
-                // The Way: the play's own instructions do not run, so a Throne Room or a Band of
-                // Misfits does not ask, and a Ratcatcher or a Royal Carriage stays in play, where
-                // its `ActionResolved` window opens; and the set-aside card's play, which has no
-                // record, may ask in their place (Vassal). The record does not follow that: it
-                // says it cannot tell until the next play from the hand (`Call::Unknown`).
-                2 if c != Choice::Stop => {
-                    self.lost = true;
+                2 => {
+                    self.way(c != Choice::Stop);
                     None
                 }
                 _ => None,
@@ -432,7 +450,7 @@ impl Resolving {
             (b, 1) if b == id::VASSAL => 1,
             _ => return None,
         };
-        if !self.lost {
+        if !self.lost && Some(by) != self.mouse {
             let asker = if by == id::VASSAL {
                 self.offering()
             } else {
@@ -445,13 +463,43 @@ impl Resolving {
         }
         match c {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
-                let open = Open { card, nth: 0 };
-                self.open.push(Plays { open, times: 1, shows: false, lo: 1, hi: 1, asked: 0 });
+                self.open.push(Plays::new(Open { card, nth: 0 }, 1, false));
             }
             Choice::Card(card) if !plays_in_place(by) => self.fresh_play(card, times),
             _ => {}
         }
         None
+    }
+
+    /// The Way choice of the next play of the topmost record with plays not yet started;
+    /// `way`: answered with the Way.
+    fn way(&mut self, way: bool) {
+        if self.lost {
+            return;
+        }
+        let Some(i) = self.open.iter().rposition(|p| p.started < p.times) else {
+            self.lost = true;
+            return;
+        };
+        self.at(i);
+        let carriage = u8::from(self.open[i].open.card == id::ROYAL_CARRIAGE);
+        let p = &mut self.open[i];
+        p.started += 1;
+        (p.lo, p.hi) = (p.times + 1 - p.started, p.times + 1 - p.started);
+        p.asked = p.asked.max(p.started - u8::from(!way));
+        if p.replay {
+            if !way && i > 0 && self.open[i - 1].moves {
+                let target = &mut self.open[i - 1];
+                (target.moves, target.shows) = (false, false);
+                self.mat += carriage;
+            }
+        } else if p.moves {
+            p.shows = way;
+            if !way {
+                p.moves = false;
+                self.mat += carriage;
+            }
+        }
     }
 
     /// The play of `open[i]` asks. Throne Room and Band of Misfits pick once in every play, so
@@ -491,8 +539,8 @@ impl Resolving {
         *nth += 1;
         self.mat += u8::from(card == id::ROYAL_CARRIAGE);
         if !self.lost {
-            let shows = card != id::ROYAL_CARRIAGE && card != id::RATCATCHER;
-            self.open.push(Plays { open, times, shows, lo: times, hi: times, asked: 0 });
+            let moves = card == id::ROYAL_CARRIAGE || card == id::RATCATCHER;
+            self.open.push(Plays { moves, ..Plays::new(open, times, !moves) });
         }
     }
 
@@ -538,7 +586,7 @@ impl Resolving {
         p.asked = p.asked.max(p.times + 1 - p.hi);
         if call {
             let open = p.open;
-            self.open.push(Plays { open, times: 1, shows: false, lo: 1, hi: 1, asked: 0 });
+            self.open.push(Plays { replay: true, ..Plays::new(open, 1, false) });
             return Some(Call::Replays(open));
         }
         (p.lo, p.hi) = (p.lo - 1, p.hi - 1);
