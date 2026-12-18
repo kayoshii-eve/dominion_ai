@@ -216,7 +216,7 @@ expect drawn_card_listed_public "the trait bound \`ids::Slot: Public\` is not sa
 expect mine_cap_listed_public "the trait bound \`ids::Cost: Public\` is not satisfied" \
   "edit src/cards/dominion/mine.rs 's/holds!\(GainTreasure \{ owner \} cards \{ cap \}\);/holds!(GainTreasure { owner, cap });/'"
 expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
-  "edit src/frame.rs 's/\n            EngineFrame::Pay\(_\) => \{\}//'"
+  "edit src/frame.rs 's/EngineFrame::Pay\(_\) \| EngineFrame::Event/EngineFrame::Event/'"
 # The probe unit's step that a possessed turn shows the possessor: its declaration in the
 # engine frames' match cannot be left out either.
 expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
@@ -297,10 +297,10 @@ expect replay_keeps_nothing "test result: FAILED" \
   "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
   "a_carriage_that_replayed_caravan with_every_record_in_use"
 expect replay_drops_what_it_sets_up "test result: FAILED" \
-  "edit src/turn.rs 's/This::InPlay\(r\), runs\), card, true\);/This::InPlay(r), runs), card, false);/'" \
+  "edit src/turn.rs 's/This::InPlay\(r\), card\), card, true\);/This::InPlay(r), card), card, false);/'" \
   "a_carriage_that_replayed_caravan"
 expect replay_opens_its_own_window "test result: FAILED" \
-  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), runs\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), runs), card, 0, true, true);/'" \
+  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), card\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), card), card, 0, true, true);/'" \
   "a_chain_with_royal_carriage two_carriages_both"
 expect call_resolves_like_a_play "test result: FAILED" \
   "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
