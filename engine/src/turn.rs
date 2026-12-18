@@ -897,6 +897,10 @@ impl Window {
         // A resolved Action is replayed only while it is in play (Dominion-Adventures-Rules
         // p.14): a replay that moved it to the mat (a Royal Carriage or a Ratcatcher following
         // its own instructions after a play by the Way) closes the window it was called in.
+        // This is Royal Carriage's condition, kept here because the Carriage is the only source
+        // at this window today. A source that may answer a resolved Action that has left play
+        // (a Reserve card called after any Action) needs this check moved into the Carriage's
+        // own condition first: here it would silence that source too.
         if self.when == When::ActionResolved && matches!(self.about, About::Play(r) if s.zones.find(r).is_none()) {
             return;
         }
