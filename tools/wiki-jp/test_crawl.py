@@ -860,7 +860,7 @@ class Rule06NeverTwice(Base):
     def test_r06_the_index_is_append_only_json_lines(self):
         self.env.fetch()
         rows = [json.loads(l) for l in (self.env.data / "index.jsonl").read_text().splitlines()]
-        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file", "removed", "to_end", "cut"}, set(rows[0]))
+        self.assertEqual({"url", "status", "time", "bytes", "sha256", "file", "removed", "to_end", "cut", "names_removed"}, set(rows[0]))
         self.assertEqual([r["url"] for r in rows][:2], [self.env.base + TOP, self.env.base + PREFIX + "A"])
 
     def test_r06_one_run_at_a_time(self):
@@ -2191,6 +2191,191 @@ class TextCommand(Base):
         for markup, want in cases.items():
             with self.subTest(markup):
                 self.assertEqual(crawl.page_text(markup), want)
+
+
+DATE = '<span class="comment_date">2020-01-01</span>'
+
+
+class CommentNames(Base):
+    """In-page comments of the wiki's older form keep their text and lose the name and the date."""
+
+    def test_the_name_goes_with_the_date_and_the_text_with_its_separator_stays(self):
+        # Plants: the name is not removed (drop_name_before_date returns False); the first separator is used, not the last; the
+        # search takes in the text of nested elements; a missing separator removes the whole parent's text; a name that is empty is
+        # counted; the word is "comment" and not "comment_date".
+        cases = {  # html: (the text kept, the names removed)
+            f"<ul><li>Rule holds. -- Bob {DATE}</li></ul>": ("<ul><li>Rule holds. -- </li></ul>", 1),
+            f'<ul><li>Rule holds. -- <a href="/dominiondeck/Bob">Bob</a> {DATE}</li></ul>': ("<ul><li>Rule holds. -- </li></ul>", 1),
+            f"<ul><li>Rule holds. -- <b>Bob <i>x</i></b> and <u>y</u> {DATE}</li></ul>": ("<ul><li>Rule holds. -- </li></ul>", 1),
+            f"<ul><li>Rule holds. -- {DATE}</li></ul>": ("<ul><li>Rule holds. -- </li></ul>", 0),
+            f"<ul><li>Rule holds. --  {DATE}</li></ul>": ("<ul><li>Rule holds. --  </li></ul>", 0),
+            f"<ul><li>a -- b -- Bob {DATE}</li></ul>": ("<ul><li>a -- b -- </li></ul>", 1),
+            f"<ul><li>Bob {DATE}</li></ul>": ("<ul><li>Bob </li></ul>", 0),
+            "<ul><li>a -- b</li><li>c -- d -- e</li></ul>": ("<ul><li>a -- b</li><li>c -- d -- e</li></ul>", 0),
+            f"<p>Rule holds. -- Bob {DATE}</p>": ("<p>Rule holds. -- </p>", 1),
+            f"<p>Bob {DATE}</p>": ("<p>Bob </p>", 0),
+            f"<ul><li><b>a -- b</b> Bob {DATE}</li></ul>": ("<ul><li><b>a -- b</b> Bob </li></ul>", 0),
+            f"<ul><li>a -- Bob {DATE} tail</li></ul>": ("<ul><li>a --  tail</li></ul>", 1),
+            '<ul><li>a -- Bob <span id="Comment_Date_3">d</span></li></ul>': ("<ul><li>a -- </li></ul>", 1),
+            '<ul><li>a -- Bob <span class="comment_x">d</span></li></ul>': ("<ul><li>a -- Bob </li></ul>", 0),
+            f"<ul><li>a -- Bob {DATE}</li><li>b -- Eve {DATE}</li><li>c {DATE}</li></ul>": ("<ul><li>a -- </li><li>b -- </li><li>c </li></ul>", 2),
+            '<ul><li>a -- Bob <br class="comment_date"></li></ul>': ("<ul><li>a -- </li></ul>", 1),
+            f"<ul><li>a -- <span><b>x</b> -- Bob {DATE}</span></li></ul>": ("<ul><li>a -- <span><b>x</b> -- </span></li></ul>", 1),
+            f"<ul><li>a<b> -- </b>Bob {DATE}</li></ul>": ("<ul><li>a<b> -- </b>Bob </li></ul>", 0),
+        }
+        for html, (kept, names) in cases.items():
+            with self.subTest(html):
+                got = strip(html)
+                self.assertEqual((got.text, got.names_removed, got.cut), (kept, names, None))
+                if names:
+                    self.assertNotIn("Bob", got.text)
+                self.assertNotIn("Eve", got.text)
+
+    def test_what_is_removed_is_counted_and_the_links_of_a_removed_name_are_not_followed(self):
+        # Plants: the links are not cut back to what they were before the name; the date is not counted as a removed element.
+        html = (f'<ul><li><a href="/dominiondeck/Kept">k</a> t -- <a href="/dominiondeck/Bob">Bob</a> {DATE}</li>'
+                f'<li>u -- <a href="/dominiondeck/Eve">Eve</a> {DATE}</li><li><a href="/dominiondeck/Also">a</a></li></ul>')
+        got = strip(html)
+        self.assertEqual(got.links, ("/dominiondeck/Kept", "/dominiondeck/Also"))
+        self.assertEqual((got.removed, got.names_removed), (2, 2))
+
+    def test_the_comment_plugins_form_and_items_are_removed_as_before_and_a_date_inside_them_names_nothing(self):
+        # Plants: names are counted for a date inside a removed element; the comment elements stop being removed. (`removed` counts every
+        # element that goes, one inside another too.)
+        cases = {
+            f'<div class="pcmt"><ul><li>x -- Bob {DATE}</li></ul></div>k': ("k", 2, 0),
+            f'<div id="comment_box"><form action="/x"><input name="m"></form><ul><li>x -- Bob {DATE}</li></ul></div>k': ("k", 3, 0),
+            f"<form><ul><li>x -- Bob {DATE}</li></ul></form>k": ("k", 2, 0),
+            f'<ul><li>x -- Bob {DATE}</li><li class="comment">y -- Eve {DATE}</li></ul>': ("<ul><li>x -- </li></ul>", 3, 1),
+        }
+        for html, (kept, removed, names) in cases.items():
+            with self.subTest(html):
+                got = strip(html)
+                self.assertEqual((got.text, got.removed, got.names_removed, got.cut), (kept, removed, names, None))
+
+    def test_a_regular_page_is_not_cut_by_any_of_this(self):
+        # Plants: drop_name_before_date never runs; the page is cut (to_end) or an end tag no longer matches after a span is removed.
+        body = (f'<html><head><title>t</title></head><body><h1>H</h1><ul><li>a -- <a href="/dominiondeck/Bob">Bob</a> {DATE}</li>'
+                f"<li>b -- <b>Eve</b> {DATE}</li></ul><p>after</p></body></html>")
+        got = strip(body)
+        self.assertEqual((got.cut, got.to_end, got.names_removed), (None, False, 2))
+        self.assertEqual(got.text, "<html><head><title>t</title></head><body><h1>H</h1><ul><li>a -- </li><li>b -- </li></ul><p>after</p></body></html>")
+
+    def test_get_records_the_names_and_status_and_the_get_line_print_them(self):
+        # Plants: the record has no counter; status leaves the line out; the get line does not tell.
+        self.site.pages[PREFIX + "A"] = Page(f"<html><body><ul><li>a -- Bob {DATE}</li><li>b -- Eve {DATE}</li></ul></body></html>")
+        code, out, err = self.env.run("get", "A")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("2 elements removed, 2 names removed, whole", out)
+        self.assertEqual(json.loads((self.env.data / "index.jsonl").read_text())["names_removed"], 2)
+        self.assertEqual(self.env.saved_text(PREFIX + "A"), "<html><body><ul><li>a -- </li><li>b -- </li></ul></body></html>")
+        self.assertIn("comment names: 2 removed with their dates\n", self.env.run("status")[1])
+
+
+class RestripCommand(Base):
+    """`restrip` strips the saved pages again with the current rules; it asks for nothing."""
+
+    OLD = f'<html><body><ul><li>Rule holds. -- Bob {DATE}</li></ul><div class="sidebar">side</div><p>keep</p></body></html>'
+
+    def saved(self, text: str = OLD, **record) -> dict:
+        """A page saved earlier: the text is written as it was, and the index line is as the old tool wrote it (no counter of names)."""
+        self.site.pages[PREFIX + "A"] = page(title="A")
+        self.assertEqual(self.env.run("get", "A")[0], 0)
+        path = self.env.data / "index.jsonl"
+        line = json.loads(path.read_text())
+        line.pop("names_removed")
+        data = text.encode()
+        (self.env.data / line["file"]).write_bytes(gzip.compress(data, mtime=0))
+        line = {**line, "sha256": hashlib.sha256(data).hexdigest(), **record}
+        path.write_text(json.dumps(line) + "\n")
+        self.site.requests.clear()
+        return line
+
+    def index(self) -> list[dict]:
+        return [json.loads(line) for line in (self.env.data / "index.jsonl").read_text().splitlines()]
+
+    def test_a_saved_page_loses_a_name_and_its_index_line_follows_it(self):
+        # Plants: the name stays; the index line keeps the old hash; the counters are not added to; the line moves (time) or one is added.
+        # The saved text is written by hand with its date still in it: a page saved by the old rules has no date left to find.
+        before = self.saved()
+        code, out, err = self.env.run("restrip")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("1 of 1 saved pages changed", out)
+        new = '<html><body><ul><li>Rule holds. -- </li></ul><div class="sidebar">side</div><p>keep</p></body></html>'
+        self.assertEqual(self.env.saved_text(PREFIX + "A"), new)
+        (line,) = self.index()
+        self.assertEqual(line, {**before, "sha256": hashlib.sha256(new.encode()).hexdigest(), "removed": before["removed"] + 1,
+                                "names_removed": 1})
+        self.assertEqual(self.site.requests, [])
+
+    def test_a_second_run_changes_nothing(self):
+        # Plants: the counters are written again on every run; the file is written when its text is the same.
+        self.saved()
+        self.assertEqual(self.env.run("restrip")[0], 0)
+        files = {p: p.read_bytes() for p in self.env.data.rglob("*") if p.is_file() and p.name != "run.lock"}
+        stamps = {p: p.stat().st_mtime_ns for p in files}
+        code, out, err = self.env.run("restrip")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("0 of 1 saved pages changed", out)
+        self.assertEqual({p: p.read_bytes() for p in files}, files)
+        self.assertEqual({p: p.stat().st_mtime_ns for p in files}, stamps)
+
+    def test_it_works_with_a_stop_record_and_the_hosts_lock_held_and_never_asks_or_takes_the_lock(self):
+        # Plants: restrip builds a Crawler, takes the host lock or reads the stop record; it looks at the home directory.
+        self.saved()
+        (self.env.data / "stop.json").write_text('{"time": "t", "reason": "r"}')
+        host_lock = crawl.host_lock_path(self.env.base, self.env.hooks())
+        with open(host_lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with mock.patch.object(Path, "home", side_effect=AssertionError("the home directory")):
+                code, out, err = self.env.run("restrip")
+        self.assertEqual((code, err, self.site.requests, self.env.other.requests), (0, "", [], []))
+        self.assertIn("1 of 1 saved pages changed", out)
+        self.assertEqual([p.name for p in self.env.locks.glob("*.lock")], [host_lock.name])
+
+    def test_a_run_that_holds_the_data_directory_keeps_it_out(self):
+        # Plant: restrip does not take the lock of the data directory.
+        before = self.saved()
+        with open(self.env.data / "run.lock", "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, _, err = self.env.run("restrip")
+        self.assertEqual(code, 4)
+        self.assertIn("another run holds the lock", err)
+        self.assertEqual(self.index(), [before])
+
+    def test_a_selector_added_after_the_page_was_saved_takes_effect_and_a_cut_page_stays_cut(self):
+        # Plants: a cut page is stored as whole, or kept as saved because of the open elements at its end; strip.json is not read; the
+        # counters are replaced and not added to.
+        text = '<html><body><div class="sidebar">side</div><div><p>a'  # saved cut: its elements were open at the cut
+        before = self.saved(text, to_end=True, cut=[100, "</body> while <div> is open"], removed=5, names_removed=2)
+        (self.env.data / "strip.json").write_text('{"selectors": ["div.sidebar"]}')
+        code, out, err = self.env.run("restrip")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.env.saved_text(PREFIX + "A"), "<html><body><div><p>a")
+        (line,) = self.index()
+        self.assertEqual((line["to_end"], line["cut"], line["removed"], line["names_removed"], line["sha256"]),
+                         (True, [100, "</body> while <div> is open"], 6, 2,
+                          hashlib.sha256(b"<html><body><div><p>a").hexdigest()))
+
+    def test_a_page_the_current_rules_would_cut_stays_as_saved_and_the_run_says_so(self):
+        # Plant: the page is stored cut although it was saved whole.
+        text = "<html><body><div>a</span></div></body></html>"
+        before = self.saved(text)
+        code, out, err = self.env.run("restrip")
+        self.assertEqual(code, 2)
+        self.assertIn("kept as saved", err)
+        self.assertEqual((self.env.saved_text(PREFIX + "A"), self.index()), (text, [before]))
+
+    def test_a_saved_page_that_is_not_what_the_index_says_stops_the_command_and_changes_nothing(self):
+        # Plant: restrip reads the saved file without Store.read_page (the hash is not checked).
+        self.saved()
+        (self.env.data / crawl.page_file(self.env.base + PREFIX + "A")).write_bytes(gzip.compress(b"other"))
+        before = self.index()
+        code, _, err = self.env.run("restrip")
+        self.assertEqual(code, 2)
+        self.assertIn("is not the page this tool saved", err)
+        self.assertEqual(self.index(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@
 """A slow, open crawler for one wiki, run by a person (docs/adr/0011).
 
 Commands: probe (at most three requests, saves nothing), fetch, get (a few named pages),
-text (a saved page as readable text, no request), status (no request), clear-stop. Every rule is in the module constants or in one place in the code; there is no
+text (a saved page as readable text, no request), restrip (the saved pages stripped again, no request), status (no request), clear-stop. Every rule is in the module constants or in one place in the code; there is no
 flag that turns a rule off.
 """
 
@@ -30,7 +30,7 @@ import sys
 import time
 import zlib
 from collections import Counter, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -69,6 +69,10 @@ CHALLENGE_MAX_BYTES = 20_000
 PROBE_WORDS = ("comment", "pcmt", "zawazawa")
 # A class or id holding one of these words marks an element removed by default ("pcmt" is the wiki engine's own comment plugin).
 REMOVED_WORDS = ("comment", "pcmt")
+# The wiki's older in-page comment form is a list item "text -- name <element with this word in its class>". The element goes
+# by REMOVED_WORDS; the name before it goes with it (see strip_html).
+DATE_WORD = "comment_date"
+NAME_SEPARATOR = " -- "
 MAX_DEPTH = 100  # elements open at once; a page nested deeper is cut there
 CHALLENGE_SCAN = 100_000  # characters of a page read for the challenge words
 REDIRECTS = (301, 302, 303, 307, 308)
@@ -423,6 +427,7 @@ class Stripped:
     cut: tuple[int, str] | None  # the byte offset of the first irregularity and what it is
     links: tuple[str, ...] = ()  # the href of every kept <a>
     survey: tuple[tuple[str, int], ...] = ()  # names only: forms, what holds one, and class or id with a probe word
+    names_removed: int = 0  # names written before a removed comment date (a name is a span of text and inline elements)
 
     @property
     def to_end(self) -> bool:
@@ -439,6 +444,8 @@ class Open:
     label: str
     flagged: bool
     has_form: bool = False
+    # The text this element holds directly and has kept: (its index in `out`, the length of `links` there).
+    texts: list[tuple[int, int]] = field(default_factory=list)
 
 
 def token_at(text: str, pos: int) -> tuple[str, int, re.Match | None] | str:
@@ -500,7 +507,7 @@ def strip_html(page: str, extra) -> Stripped:
     survey: Counter[str] = Counter()
     stack: list[Open] = []
     seen: set[str] = set()  # html, head and body: each starts once
-    removed = hidden = pos = 0  # hidden: removed elements open
+    removed = hidden = names = pos = 0  # hidden: removed elements open; names: names removed with a comment date
     started = closed = False  # content has begun; </body> or </html> has passed
     noscript_end = None  # where a browser with scripting ends the open <noscript>
     bad = CONTROL.search(page)
@@ -514,7 +521,24 @@ def strip_html(page: str, extra) -> Stripped:
         for element in stack:
             tally(element)
         cut = None if why is None else (len(text[:at].encode()), why)
-        return Stripped("".join(out), removed, cut, tuple(links), tuple(sorted(survey.items())))
+        return Stripped("".join(out), removed, cut, tuple(links), tuple(sorted(survey.items())), names)
+
+    def drop_name_before_date() -> bool:
+        """A comment date element starts here, inside the innermost open element, which is where its name stands. In the text this
+        element holds directly, the last NAME_SEPARATOR before the date ends the comment's own text; what follows it, with the
+        inline elements in that span, is the writer's name and goes. Every chunk of `out` after that text is a complete sibling."""
+        owner = stack[-1] if stack else None
+        at = next(((i, links_at) for i, links_at in reversed(owner.texts) if NAME_SEPARATOR in out[i]), None) if owner else None
+        if at is None:
+            return False
+        i, links_at = at
+        keep = out[i].rfind(NAME_SEPARATOR) + len(NAME_SEPARATOR)
+        if not (out[i][keep:] + "".join(out[i + 1:])).strip():
+            return False  # an empty name: nothing but the date goes
+        out[i:] = [out[i][:keep]]
+        del links[links_at:]
+        owner.texts = [t for t in owner.texts if t[0] <= i]
+        return True
 
     while pos < len(text):
         if text[pos] != "<":
@@ -525,6 +549,8 @@ def strip_html(page: str, extra) -> Stripped:
                     return result(pos, "text after </body> or </html>" if closed else f"text directly inside <{stack[-1].name}>")
                 started = True
             if not hidden:
+                if stack:
+                    stack[-1].texts.append((len(out), len(links)))
                 out.append(text[pos:stop])
             pos = stop
             continue
@@ -579,6 +605,8 @@ def strip_html(page: str, extra) -> Stripped:
             return result(pos, f"<{name}/>, which a browser reads as an open tag")
         strip = should_strip(name, ident, extra)
         removed += strip
+        if strip and not hidden and any(DATE_WORD in value.lower() for _, value in ident):
+            names += drop_name_before_date()
         started = True
         if name in ("html", "head", "body"):
             seen.add(name)
@@ -638,13 +666,16 @@ def seconds_until_open(window, ts: float) -> float:
 
 RECORD_TYPES = {"url": (str,), "status": (int,), "time": (str,), "bytes": (int,), "sha256": (str, type(None)),
                 "file": (str, type(None)), "removed": (int,), "to_end": (bool,), "cut": (list, type(None))}
+# Lines written before names were counted lack it; every line written now holds it.
+OPTIONAL_RECORD_TYPES = {"names_removed": (int,)}
 EVENT_FIELDS = {"stop": 3, "clear-stop": 4, "crawl-delay": 3, "slow-wait": 3, "probe": 3, "redirect": 4}
 
 
 def is_record(r) -> bool:
     """An index line exactly as Crawler.record writes it."""
-    if not (isinstance(r, dict) and r.keys() == RECORD_TYPES.keys()
-            and all(type(r[k]) in types for k, types in RECORD_TYPES.items())):
+    if not (isinstance(r, dict) and RECORD_TYPES.keys() <= r.keys() <= RECORD_TYPES.keys() | OPTIONAL_RECORD_TYPES.keys()
+            and all(type(r[k]) in types for k, types in {**RECORD_TYPES, **OPTIONAL_RECORD_TYPES}.items() if k in r)
+            and r.get("names_removed", 0) >= 0):
         return False
     saved, cut = r["status"] == 200, r["cut"]
     return (canonical(r["url"], r["url"]) == r["url"] and parses_as_time(r["time"]) and r["bytes"] >= 0
@@ -742,6 +773,15 @@ class Store:
 
     def stamp(self, ts: float | None = None) -> str:
         return datetime.fromtimestamp(self.clock.time() if ts is None else ts).astimezone().isoformat(timespec="milliseconds")
+
+    def replace_index(self, records: list[dict]) -> None:
+        """The index with these lines, all at once: a run that stops half way leaves the old file or the new one."""
+        tmp = self.index_path.with_name(self.index_path.name + ".part")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in records))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.index_path)
 
     def append(self, path: Path, line: str) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -1199,7 +1239,8 @@ class Crawler:
         self.store.append(self.store.index_path, json.dumps(
             {"url": url, "status": status, "time": self.store.stamp(), "bytes": size, "sha256": digest, "file": file,
              "removed": stripped.removed if stripped else 0, "to_end": bool(stripped and stripped.to_end),
-             "cut": list(stripped.cut) if stripped and stripped.cut else None}))
+             "cut": list(stripped.cut) if stripped and stripped.cut else None,
+             "names_removed": stripped.names_removed if stripped else 0}))
         self.done.add(url)
 
     def follow(self, url: str) -> tuple[str, Reply] | None:
@@ -1240,7 +1281,8 @@ class Crawler:
         if links:
             for href in stripped.links:
                 self.admit(href, url)
-        return (f"saved: {self.store.root / rel} {len(reply.body)} bytes, {stripped.removed} elements removed, "
+        names = f", {stripped.names_removed} names removed" if stripped.names_removed else ""
+        return (f"saved: {self.store.root / rel} {len(reply.body)} bytes, {stripped.removed} elements removed{names}, "
                 + ("whole" if stripped.cut is None else f"cut at byte {stripped.cut[0]} ({stripped.cut[1]})"))
 
     def most_pages_are_cut(self) -> str | None:
@@ -1372,6 +1414,59 @@ def cmd_text(store: Store, urls: list[str]) -> int:
         return 2
     return 2 if failed else 0
 
+def restripped(record: dict, text: str, extra) -> Stripped | str:
+    """A saved page stripped again by the current rules, or why it stays as saved. A page that was cut keeps its cut: what the
+    stripper meets at the end of the saved text is not a new irregularity, the page just ends there."""
+    again = strip_html(text, extra)
+    if again.cut is None or (record["to_end"] and again.cut[1].endswith("is left open at the end")):
+        return again
+    return f"the current rules find an irregularity in it ({one_line(again.cut[1])[:60]})"
+
+
+def cmd_restrip(store: Store) -> int:
+    """No request, no host lock, no stop record read: the saved copies only. Each page is stripped again by the current rules; one
+    that changes is written back and its index line (the last for its URL, in place, so that its time stays) gets the new hash
+    and the counters added to. The lock of the data directory keeps a running fetch from appending while the index is replaced."""
+    try:
+        lock = take_lock(store.root / "run.lock")
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if lock is None:
+        print("refused: another run holds the lock of this data directory", file=sys.stderr)
+        return 4
+    changed = kept = 0
+    try:
+        records = store.records()
+        extra = load_strip(store.root)
+        last = {r["url"]: n for n, r in enumerate(records)}
+        saved = [n for n in last.values() if records[n]["file"]]
+        for n in saved:
+            record = records[n]
+            text = store.read_page(record)
+            again = restripped(record, text, extra)
+            if isinstance(again, str):
+                print(f"kept as saved: {record['url']}: {again}", file=sys.stderr)
+                kept += 1
+                continue
+            if again.text == text:
+                continue
+            data = again.text.encode()
+            store.save_page(record["url"], data)
+            records[n] = {**record, "sha256": hashlib.sha256(data).hexdigest(), "removed": record["removed"] + again.removed,
+                          "names_removed": record.get("names_removed", 0) + again.names_removed}
+            store.replace_index(records)
+            print(f"changed: {store.root / record['file']}, {again.removed} elements and {again.names_removed} names removed")
+            changed += 1
+        print(f"{changed} of {len(saved)} saved pages changed")
+    except Stop as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    finally:
+        lock.close()
+    return 2 if kept else 0
+
+
 def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> int:
     try:
         crawler = Crawler(cfg, store, hooks)
@@ -1392,6 +1487,7 @@ def cmd_status(cfg: Config, store: Store, sample: int, hooks: Hooks | None) -> i
           f"{len(cut)} of {len(saved)} pages cut at an irregularity (to_end)")
     for why, count in Counter(r["cut"][1] for r in cut).most_common():
         print(f"  {count} x {why}")
+    print(f"comment names: {sum(r.get('names_removed', 0) for r in saved)} removed with their dates")
     print(f"cut pages: {len(cut)}" + (f", listed with the reason and the byte offset in {listing}" if cut else ""))
     print(f"frontier: {len(crawler.queue)}" + ("" if robots else " (no run has read robots.txt yet, so its rules are not applied)"))
     print("stop record: " + (store.stop_reason() or "none"))
@@ -1413,7 +1509,7 @@ def cmd_clear_stop(store: Store, reason: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("probe", "fetch", "get", "text", "status", "clear-stop"):
+    for name in ("probe", "fetch", "get", "text", "restrip", "status", "clear-stop"):
         p = sub.add_parser(name)
         p.add_argument("--base-url", default=DEFAULT_BASE)
         p.add_argument("--data-dir", default=str(SOURCES / "wiki-jp-crawl"))
@@ -1451,6 +1547,8 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
             raise ConfigError(f"get takes at most {GET_MAX_PER_RUN} names in one run, not {len(args.names)}")
         if args.cmd == "text":
             return cmd_text(store, urls)
+        if args.cmd == "restrip":
+            return cmd_restrip(store)
         if args.cmd == "clear-stop":
             return cmd_clear_stop(store, args.reason)
         if args.cmd == "status":
