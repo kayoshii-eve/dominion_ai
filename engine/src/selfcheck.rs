@@ -543,7 +543,10 @@ impl Resolving {
     /// Throne Room picks in every play it does not give to the Way, so a Throne Room record with
     /// picks left above the Estate is the one asking. A Vassal may end without offering: when a
     /// Vassal record with offers left above the Estate could be the one asking, the record
-    /// cannot tell, as with two Vassal records (`offering`).
+    /// cannot tell, as with two Vassal records (`offering`). For the same reason, a Vassal
+    /// record with offers left below the Estate, down to the first record known to be
+    /// resolving, could be the one asking once the Estate's play has ended without offering:
+    /// the record does not read the discard pile, where the Vassal's turned-up card shows it.
     fn heir_ask(&self, by: CardId) -> HeirAsk {
         if Some(by) != self.heir {
             return HeirAsk::No;
@@ -551,7 +554,16 @@ impl Resolving {
         let mut other = false;
         for (i, p) in self.open.iter().enumerate().rev() {
             if p.open.card == id::ESTATE && p.hi > 0 && p.asked < p.times {
-                return if other { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
+                let mut below = false;
+                if by == id::VASSAL {
+                    for q in self.open[..i].iter().rev() {
+                        below |= q.open.card == id::VASSAL && q.asked < q.times;
+                        if q.lo > 0 {
+                            break;
+                        }
+                    }
+                }
+                return if other || below { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
             }
             if p.open.card == by && p.asked < p.times && by != id::VASSAL {
                 return HeirAsk::No;
@@ -3006,7 +3018,8 @@ mod tests {
     /// `heirs[p]` is under `p`'s token (`None` inside: bought with no card; outside: not
     /// bought), set at setup as a purchase would. Every step's plays are compared with the
     /// engine's as the self-check compares them, and the record's calls must be seen.
-    /// Returns the shapes reached.
+    /// Returns the shapes reached, and the engine's plays of each card in P0's turn as they
+    /// stand at its last decision.
     fn heir_turn(
         piles: &[&str],
         way: bool,
@@ -3015,7 +3028,7 @@ mod tests {
         top: &[CardId],
         mat: &[CardId],
         mut next: impl FnMut(&State, Decision) -> Choice,
-    ) -> std::collections::BTreeSet<String> {
+    ) -> (std::collections::BTreeSet<String>, BTreeMap<CardId, u8>) {
         let landscapes: &[&str] = if way { &["Way of the Mouse", "Inheritance"] } else { &["Inheritance"] };
         let k = Kingdom::from_names(piles, landscapes).expect("the kit");
         let k = if way { k.with_mouse("Cellar").expect("Cellar for the Way") } else { k };
@@ -3036,12 +3049,16 @@ mod tests {
         g.action_phase();
         let mut record = Resolving::default();
         let mut shapes = std::collections::BTreeSet::new();
+        let mut counts = BTreeMap::new();
         let name = |c: CardId| c.name().to_string();
         for n in 0.. {
             let Some(d) = g.s.decision() else { break };
             let possessed = g.s.turn.kind == TurnKind::Possessed;
             if g.s.turn.number > 1 && !(g.s.turn.number == 2 && possessed) {
                 break;
+            }
+            if g.s.turn.number == 1 {
+                counts = g.s.kinds.slots().map(|k| (g.s.id(k), g.s.turn.played.get(k))).filter(|e| e.1 > 0).collect();
             }
             assert!(n < 400, "a kit turn of 400 decisions");
             let legal = g.s.legal();
@@ -3114,7 +3131,7 @@ mod tests {
                 shapes.insert("bought with no card that qualifies".to_string());
             }
         }
-        shapes
+        (shapes, counts)
     }
 
     /// Random turns of the Inheritance kit: P0's and P1's tokens drawn (nothing bought, bought
@@ -3164,7 +3181,7 @@ mod tests {
                 false => (h0, top, h1),
             };
             let mut answers = Rng::new(rng.next_u64());
-            let got = heir_turn(piles, way, heirs, [&h0, &h1], &top, &mat, |s, d| {
+            let (got, _) = heir_turn(piles, way, heirs, [&h0, &h1], &top, &mat, |s, d| {
                 if no_heir && d.kind.asker == Asker::Turn(Phase::Buy) && s.inherited(d.subject) == Heir::NotBought {
                     let event = Choice::Card(id::INHERITANCE);
                     if s.legal().contains(event) {
@@ -3261,9 +3278,55 @@ mod tests {
         for (first, hand, mat, picks, top, decline) in turns {
             let heirs = [Some(Some(tr)), None];
             let answers = heir_answers(first, picks, decline);
-            let shapes = heir_turn(&HEIR_PILES, false, heirs, [hand, &[c; 5]], top, mat, answers);
+            let (shapes, _) = heir_turn(&HEIR_PILES, false, heirs, [hand, &[c; 5]], top, mat, answers);
             assert!(shapes.contains("an Estate played with Throne Room"), "{hand:?}: {shapes:?}");
         }
+    }
+
+    /// Vassal under the token, in the two shapes where the record cannot tell which Vassal play
+    /// offers, because a set-aside Vassal may end without offering and the record does not read
+    /// the discard pile (the review of pull request 45). The record is lost there, so the
+    /// engine's plays are checked against counts known from the scripted answers. Declared: a
+    /// Throne Room plays the Estate; its first play's Vassal turns up a Vassal and plays it,
+    /// which turns up a Copper; its second play's Vassal turns up a Village (Throne Room 1,
+    /// Estate 2, Vassal 3, Village 1). Reversed: a Throne Room plays Vassal; its first play
+    /// offers the Estate, whose Vassal turns up a Copper; its second play offers a Village
+    /// (Throne Room 1, Estate 1, Vassal 3, Village 1). With no Carriage on the mat, and with
+    /// two whose windows are declined.
+    #[test]
+    fn vassal_shapes_the_record_cannot_tell_count_the_known_plays() {
+        let (c, e, tr, va, v) = (id::COPPER, id::ESTATE, id::THRONE_ROOM, id::VASSAL, id::VILLAGE);
+        type Turn<'a> = (&'a [CardId], &'a [CardId], [u8; 4]);
+        let turns: [Turn; 2] = [
+            (&[tr, e, c, c, c], &[va, c, v, c, c, c], [1, 2, 3, 1]),
+            (&[tr, va, c, c, c], &[e, c, v, c, c, c], [1, 1, 3, 1]),
+        ];
+        let (two, picks) = ([id::ROYAL_CARRIAGE; 2], [e, va, v]);
+        for (hand, top, want) in turns {
+            for mat in [&[][..], &two[..]] {
+                let answers = heir_answers(tr, &picks, 9);
+                let (_, counts) =
+                    heir_turn(&HEIR_PILES, false, [Some(Some(va)), None], [hand, &[c; 5]], top, mat, answers);
+                let got = [tr, e, va, v].map(|k| counts.get(&k).copied().unwrap_or(0));
+                assert_eq!(got, want, "{hand:?}, mat {mat:?}: Throne Room, Estate, Vassal, Village");
+            }
+        }
+    }
+
+    /// The reversed Vassal shape as the record holds it at the second offer: a Throne Room's
+    /// Vassal record with one offer left below an Estate record that has not asked. The Estate's
+    /// play may have ended without offering, so the record is unsure.
+    #[test]
+    fn heir_ask_is_unsure_with_a_vassal_record_below_the_estate() {
+        let rec = |card, times, asked| Plays { asked, ..Plays::new(Open { card, nth: 0 }, times, false) };
+        let mut r = Resolving { heir: Some(id::VASSAL), ..Resolving::default() };
+        r.open = vec![rec(id::THRONE_ROOM, 1, 1), rec(id::VASSAL, 2, 1), rec(id::ESTATE, 1, 0)];
+        for p in &mut r.open {
+            p.lo = 0;
+        }
+        assert_eq!(r.heir_ask(id::VASSAL), HeirAsk::Unsure);
+        r.open[1].asked = 2;
+        assert_eq!(r.heir_ask(id::VASSAL), HeirAsk::Estate(2));
     }
 }
 
@@ -3615,12 +3678,12 @@ pub(crate) mod kit {
             self.s.tokens[p.index()].debt
         }
 
-        /// Test setup, not a game move: `p` holds `n` Debt tokens.
         /// Sets the turn's `NoActionBuys`, as Deluded does.
         pub(crate) fn no_action_buys(&mut self) {
             self.s.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
         }
 
+        /// Test setup, not a game move: `p` holds `n` Debt tokens.
         pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
             self.s.tokens[p.index()].debt = n;
         }

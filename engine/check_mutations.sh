@@ -490,6 +490,9 @@ expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
 expect heir_ask_unsure_above_a_throne_room_with_picks_left "test result: FAILED" \
   "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asked < p\.times && by != id::VASSAL \{\n                return HeirAsk::No;\n            \}\n//'" \
   "a_throne_room_s_pick_above_an_estate_keeps_the_record"
+expect heir_ask_ignores_a_vassal_below_the_estate "test result: FAILED" \
+  "edit src/selfcheck.rs 's/return if other \|\| below \{/return if other {/'" \
+  "heir_ask_is_unsure_with_a_vassal_record_below_the_estate"
 expect library_reads_printed_types "test result: FAILED" \
   "edit src/cards/dominion/library.rs 's/did\.card\.filter\(\|&c\| h\.state\(\)\.types_of\(c\)\.has\(Types::ACTION\)\)/did.card.filter(|\&c| crate::ids::info(h.state().id(c)).types.has(Types::ACTION))/'" \
   "library_may_set_aside_an_estate_only_in_the_buyer_s_turns"
