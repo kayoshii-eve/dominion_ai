@@ -439,6 +439,17 @@ expect aside_card_moves_itself "test result: FAILED" \
 expect mouse_in_the_kingdom_accepted "test result: FAILED" \
   "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \
   "setup_refuses_a_mouse_card_the_way_cannot_take"
+# The set-aside card's play inside a Royal Carriage replay left out of the turn's play count:
+# the Way kit's random turns compare every step's plays with an independent record.
+expect aside_play_uncounted_in_a_replay "test result: FAILED" \
+  "edit src/turn.rs 's/    s\.turn\.played\.bump\(played\);\n/    if !(matches!(me.this, This::Aside) \&\& s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::ActionResolved))) { s.turn.played.bump(played); }\n/'" \
+  "the_way_kit_s_random_turns_agree_with_the_engine"
+expect window_open_after_the_card_left_play "test result: FAILED" \
+  "edit src/turn.rs 's/if self\.when == When::ActionResolved \&\& matches!/if false \&\& matches!/'" \
+  "a_replay_that_moves_the_card_to_the_mat_closes_its_window"
+expect check_setup_accepts_a_way "test result: FAILED" \
+  "edit src/encode.rs 's/    if obs\.has_way\(\) \{/    if false {/'" \
+  "a_game_with_a_way_is_refused_at_setup"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"

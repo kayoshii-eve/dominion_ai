@@ -203,6 +203,11 @@ impl State {
         self.landscapes.ids.as_slice()[i as usize]
     }
 
+    /// Whether one of the game's landscapes is a Way: then each Action play asks the Way choice.
+    pub(crate) fn has_way(&self) -> bool {
+        self.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY))
+    }
+
     /// The card number that names `src` in a decision. A pending effect is named by the card
     /// whose code registered it: a kind, a Boon, a landscape or a State (B2).
     pub(crate) fn source_id(&self, src: Source) -> CardId {

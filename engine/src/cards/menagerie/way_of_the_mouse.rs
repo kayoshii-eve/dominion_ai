@@ -269,7 +269,8 @@ mod tests {
         assert_eq!(g.count(Loc::InPlay(P0), id::FESTIVAL), 1);
     }
 
-    /// The set-aside Merchant's later effect works for its player: the first Silver gives +1.
+    /// The set-aside Merchant's later effect works for its player: the turn's first Silver is
+    /// worth one coin more.
     #[test]
     fn a_set_aside_merchant_adds_a_coin_to_the_first_silver() {
         let mut g = game(

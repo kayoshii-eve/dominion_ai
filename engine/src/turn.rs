@@ -1726,8 +1726,7 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
 /// card (Dominion-Menagerie-Rules p.3), except the play of Way of the Mouse's card (Q-0019).
 /// A game without a Way asks nothing new.
 fn offers_way(s: &State, me: Me, played: Slot) -> bool {
-    let way = s.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY));
-    way && !matches!(me.this, This::Aside) && s.types_of(played, Whose::Player(me.owner)).has(Types::ACTION)
+    s.has_way() && !matches!(me.this, This::Aside) && s.types_of(played, Whose::Player(me.owner)).has(Types::ACTION)
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).

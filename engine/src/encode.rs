@@ -296,8 +296,17 @@ impl Kinds {
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
-/// Called when a game is set up for the batch environment or the Python binding.
+/// `Capacity` too when the game has a Way: this version has no column for a Way or for the card
+/// Way of the Mouse sets aside, so a row could not tell its plays apart. Called when a game is set
+/// up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
+    if obs.has_way() {
+        return Err(SetupError::Capacity {
+            what: "Ways in the game that a row of encoding version 1 can encode (no column for a Way or its set-aside card)",
+            need: 1,
+            max: 0,
+        });
+    }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
 
@@ -676,6 +685,18 @@ mod tests {
             "{} cards",
             ZONES.iter().map(|&z| s.observe(P0).size(z) as usize).sum::<usize>()
         );
+    }
+
+    /// A game with a Way is refused when it is set up for a caller that encodes: the row has no
+    /// column for the Way or its set-aside card. The engine itself still runs it.
+    #[test]
+    fn a_game_with_a_way_is_refused_at_setup() {
+        let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse"]).and_then(|k| k.with_mouse("Village"));
+        let s = k.and_then(|k| k.start(Rules::default(), &mut Rng::new(1))).expect("a game with the Way");
+        let Err(SetupError::Capacity { what, need, max }) = check_setup(&s.observe(P0)) else { panic!("accepted") };
+        assert!(what.contains("encoding version 1") && what.contains("Way"), "{what}");
+        assert_eq!((need, max), (1, 0));
+        assert!(s.decision().is_some(), "the engine runs it");
     }
 
     /// A turn number past `MAX_TURN` is an error value, not a panic.

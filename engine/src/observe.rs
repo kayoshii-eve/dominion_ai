@@ -513,6 +513,11 @@ impl Observation {
         (self.masked.zones.unowned_aside().get(m) > 0).then(|| self.masked.id(m))
     }
 
+    /// Whether the game has a Way (public, as every landscape is).
+    pub(crate) fn has_way(&self) -> bool {
+        self.masked.has_way()
+    }
+
     pub fn unknown(&self, card: CardId) -> u8 {
         self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
     }
