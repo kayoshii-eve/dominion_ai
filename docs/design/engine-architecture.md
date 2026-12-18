@@ -523,6 +523,13 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - 二つの世界の検査は、1 手ずつ項目を比べる。見る側が違いに気づくと組は終わるので、気づく手そのものは比べない。気づく時にだけ起きる漏れは見つからない。表の行は、どれも前後の文脈に依らないので、漏れる行はほかの手でも見つかる（植えた誤りはそれで見つかった）。
 - 範囲の外: Python の束縛、ネットワーク向けのログの符号化、まとめて進める API。
 
+### 使う項目の単位で確かめたこと（ブランチ `m1/plays-in-log`）
+
+- CI の大きさ: `selfcheck 2000 200 1 1000` は main（87c4670）と `seconds` の行のほかは同じだった（対局は変わらない）。`obscheck 500 5 1000 1 1000` は既定の組と組 32 の両方で、`seconds` のほかは main と同じだった（`told_apart`、`forgotten`、`unmatched`、`logs_compared` も動かない）。使う行いは公開で、場と使用の数（観測）がすでに読み分けていたので、読みに足した項目で新しく見分けられる組はなかった。
+- `obscheck 3000 5 12000 20261995 1000` は終了コード 0 で、`seconds` のほかは main と同じ出力だった。`obscheck 3000 5 12000 20261219 1000` も終了コード 0。
+- Supply から使った札が観測に残るのは、ターンの使用の数だけである（テスト `a_supply_play_read_before_the_turn_ends_is_observed_through_the_play_counts`。Village と Harbinger では観測の `turn` が、+Action の数と使用の数で違い、使用の数だけでも違う）。そのターンの中では、Overlord や Band of Misfits が何として使ったかを観測が持つ。次のターンが始まると消える（`supply_pair`、Overlord と Band of Misfits）。
+- 速さ（`speed play 32 6000 1 1`、main と頭を交互に3回ずつ、負荷のゲート CLEAR）: 既定のリリースの設定で main 922,396、931,733、934,199、頭 876,663、872,119、877,793 決定毎秒で、約 6% 遅い。呼び出しを全部外した写しも同じだけ遅く（887,470、887,757、894,806）、`obscheck.rs` の変更を外した写しは約 2% 遅い（909,133、908,023、910,165）。どちらも対局の道を変えない。`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` で両方を作り直すと、main 991,870、999,253、1,001,292、頭 979,562、1,002,005、998,213 で差はない。遅さはコード生成の単位の分け方によるもので、足した呼び出しの費用ではない。
+
 ## 基本セットの単位で確かめたこと
 
 基本セットの単位（ブランチ `m1/base-set`、PR 17）で、基本セットの王国カード 26 種を全部動かした。準備は 26 種を受け入れ、ほかのカードを名指しして拒む。`cd engine && cargo test --locked --lib setup_refuses_every_card -- --nocapture` は `accepted at setup: 26 kingdom cards; refused: 15 cards` と表示した。`turn.rs` に残る `todo!()` は 14 個で、どれも試金石のカードを待つ（Event の購入、Debt、Way、酒場マットの札、ランドスケープと State の源、Reckless、Royal Carriage、Band of Misfits、Way of the Mouse、Overlord、Boon、Hex、State）。`card.rs` には残っていない。

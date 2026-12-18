@@ -2769,6 +2769,10 @@ mod tests {
             Read { answer: public_answer(&d, Choice::Stop), shown: sa },
             Read { answer: public_answer(&d, throne), shown: sb },
         );
+        // Put into play, then played again with nothing to play: both plays are read.
+        let second = one(b.slot_of(id::THRONE_ROOM).expect("in the kingdom"));
+        assert!(rb.shown.contains(&ev(PLAY, P0, second)), "{:?}", rb.shown);
+        assert!(rb.shown.contains(&ev(PLAY_AGAIN, P0, second)), "{:?}", rb.shown);
         assert_ne!(ra, rb, "the viewer reads the play apart");
     }
 
