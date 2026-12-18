@@ -100,7 +100,7 @@
 ## Q-0007 Overlord の現行の文面はどちらか
 
 - 質問した日: 2026-12-16
-- 状態: 回答済み（2026-12-17、ユーザーが提供したページから答えが出た。ユーザーの回答ではない）
+- 状態: 反映済み（2026-12-18、単位 4。答えは 2026-12-17、ユーザーが提供したページから出た。ユーザーの回答ではない）
 - 質問: Overlord は、選んだカードに「なる」のか（場を離れるまでそのカードの名前、コスト、種別を持つ）、Band of Misfits の現行の文面のように、Supply のカードを Supply に置いたまま使うのか。また、Command のカードを選べないという制限はあるか。
 - 分かっていること:
   - 手元の Empires のルールブックでは、Overlord は選んだカードに場を離れるまでなる。自分を動かす効果は Overlord を動かす。Throne Room で複数回使うと、選ぶのは1回目だけである。Command についての記述はない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 10 ページ目]
@@ -111,11 +111,12 @@
 - 回答（2026-12-17、出典から）: Overlord はコスト 8 Debt の Action と Command である。使うたびに（Throne Room や Royal Carriage で使い直す時も選び直して）、Supply の山の一番上の札から、Action で、Command でも Duration でもなく、コストが 5 コイン以下（Potion も Debt もない）の札を1枚選び、その札を山に置いたまま使う。選んだ札に「なる」ことはなく、選んだ札の自分を動かす指示は失敗する。EM p.10 の規則は 2019 年のエラッタで置き換わった。出典: 日本語のドミニオン wiki の Overlord のページ（2026-12-09 の版）の表とその下のエラッタの注、詳細なルールの節。2019 年のエラッタのページのエラッタの表。2025 年 2 月のエラッタのページの、Duration に関わるエラッタの表。Band of Misfits のページの詳細なルールの節（Overlord のページがそこを指す）。どれもユーザーが提供し、リポジトリには入れない。
   - エンジンで合っているもの: `data/cards/empires/overlord.toml` の種別（Command を含む）とコスト。
   - エンジンで変えるもの（Overlord のカードの単位。[docs/design/play-in-place.md](../design/play-in-place.md) の「今の宣言では表せない規則」の 1 と 6）: `engine/src/cards/empires/overlord.rs` は `Plan::become_card` を使い、`allows` に Command と Duration の除外がない。`play_supply` に移し、`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消す。
+  - エンジンへの反映（単位 4、ブランチ `m1/overlord-debt`）: 上のとおり移し、4つを消した。`allows` は関数 `eligible`（Action で、Command でも Duration でもなく、コストが全部の部分で 5 コイン以下）。テストは `engine/src/cards/empires/overlord.rs` の `the_choice_offers_the_piles_the_rule_allows_and_nothing_else`、`throne_room_on_overlord_asks_for_each_play`、`royal_carriage_on_overlord_asks_again`、`the_inner_card_s_move_of_itself_fails`（一覧は [empires.md](cards/empires.md) の「エンジンのテスト」）。
 
 ## Q-0008 コストの「より安い」と、Debt を含むコストの比べ方
 
 - 質問した日: 2026-12-16
-- 状態: 回答済み（2026-12-17、ルールブックとユーザーが提供したページから答えが出た。ユーザーの回答ではない）
+- 状態: 反映済み（2026-12-18、単位 4。答えは 2026-12-17、ルールブックとユーザーが提供したページから出た。ユーザーの回答ではない）
 - 質問: 「X より安いカード」は「X 以下で、X と等しくない」と読んでよいか。Debt を含むコストは、コイン、Potion、Debt のそれぞれで比べる（たとえば 8 Debt のカードは「5 コイン以下」に入らない）と読んでよいか。
 - 分かっていること:
   - Potion は、比べる側のコストに Potion がある時だけ「以下」に入る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 2 ページ目]
@@ -124,6 +125,7 @@
 - 回答（2026-12-17、出典から）: 読みのとおりである。コイン、Potion、Debt を別々に比べる。ある額が別の額より大きいのは、どの部分も小さくなく、少なくとも1つの部分が大きい時だけである。書いていない部分は 0 とする。そのため「X より安い」は「X 以下で X と等しくない」で、8 Debt の札は「5 コイン以下」にも「5 コインの札より安い」にも入らない。Potion の札も同じく入らない。出典: Dominion-Empires-Rules の p.4（Debt の項の比べ方）、Dominion-Alchemy-Rules の p.2（Potion）。Band of Misfits のページと Overlord のページの詳細なルールの節が、選べる範囲を「コイン 4（Overlord は 5）以下、Potion 0、Debt 0」と言い直す（ユーザーが提供したページ、リポジトリには入れない）。
   - エンジンで合っているもの: `engine/src/ids.rs` の `Cost::le`（部分ごとの以下）と `Cost::lt`（以下で等しくない）。
   - エンジンで変えるもの: 動きはない。`Cost` と `Cost::lt` の説明の「Assumption (Q-0008)」を、この出典を指す文に替える（`ids.rs` を次に触る単位がする。この単位は `engine/` を変えない）。
+  - エンジンへの反映（単位 4）: `ids.rs` の説明を出典（Dominion-Empires-Rules p.4、Dominion-Alchemy-Rules p.2）に替えた。動きは変えていない。テストは `ids.rs` の比べのテストと、`overlord.rs` の `debt_and_potion_costs_are_never_cheap_enough`、`band_of_misfits.rs` の同じ名のテスト。
 
 ## Q-0009 何枚かを一度に捨てた時、dominion.games のログには全部の札が出るか
 
@@ -358,7 +360,7 @@
 ## Q-0021 Debt はいつ返せるか
 
 - 質問した日: 2026-12-17
-- 状態: 回答済み（2026-12-17、ユーザー）
+- 状態: 反映済み（2026-12-18、単位 4。回答は 2026-12-17、ユーザー）
 - 質問: 2024 年の規則の変更で、Debt は自分のターンの中ならいつでも返せる。エンジンは、どの決定の時に返す手を出せばよいか。とくに、カードの指示を解決している途中（カードの決定の時）にも返せるか。
   - 最小の例: Debt が 2 あり、Action フェイズに +2 コインのカードを使った。次の Action を使う前に Debt を 2 返せるか（答え A でも B でも返せる）。次に、コインの数を読むカード（たとえば「持っているコインを全部払い、払った数だけ引く」カード）の指示の途中で、払う前に Debt を返せるか。
   - 答え A（フェイズの決定の時だけ）: Action フェイズの決定（次の Action を選ぶ時）、財宝の決定、購入の決定、Night の決定で返せる。カードの指示の途中では返せない。上の例の後半は返せない。
@@ -373,6 +375,7 @@
   - A. フェイズの決定の時だけ（仮定）。
   - B. どの決定の時でも。
 - 回答（2026-12-17、ユーザー）: 返せる。カードの指示の途中でも返せる。ユーザーの例: Souk の効果でコインを得た後、それが減る前に Debt を返せる（答え B）。
+  - エンジンへの反映（単位 4）: `BuyAnswer::PayDebt` を消した。手番のプレイヤーが答えるどの決定でも（フェイズの決定、窓、カードの決定）、決定自身の合法手があり、Debt とコインが 1 以上なら、合法手の最後に返す手 `Choice::PAY_DEBT`（モード 7）を出す。決めるのは1つの関数 `turn::offers_debt` で、表は [engine-architecture.md](../design/engine-architecture.md) の「Overlord と Debt の単位」にある。相手のプレイヤーの決定では出さない。テストは `overlord.rs` の `debt_is_paid_at_each_phase_decision`、`debt_is_paid_at_a_card_s_decision`（受け入れる札にコインを減らすものはないので、Festival のコインを Workshop の決定で返し、その後の購入の決定が札を出すことを見る）、`the_other_player_does_not_pay_in_my_turn`、`in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`、`selfcheck.rs` の `the_last_mode_means_paying_off_debt_at_every_decision_kind`。
 
 ## Q-0022 Adventures のトークンは、Inheritance の脇の札の使用に働くか
 

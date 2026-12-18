@@ -104,7 +104,7 @@ impl After<Vassal> for Flipped {
 
 公開する面は小さい。`Kingdom::start`、`State::{status, decision, legal, step, observe}`、`Observation::{determinize, legal, decision, size, known, deck_position, unknown, unreached}`、`Chance`、`replay`、`VecEnv`。フレームのスタック、区画の配置、誰が何を見たか、ターンの構造、窓、乱数を使う時点は、どれも外から見えない（`pub(crate)` 以下）。
 
-行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。
+行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。最後のモード 7 は Debt の返済（`Choice::PAY_DEBT`）に取ってあり、どの決定でも同じ意味である（下の「Overlord と Debt の単位」）。そのため、カードとフェイズの決定が使えるモードは 8 つのうち 7 つで、`modes!` の定数の検査が 8 つ目を拒む。符号化の版 2 を作る単位は、この取り置きを見直してよい。
 
 ## 統合の決定
 
@@ -124,7 +124,7 @@ impl After<Vassal> for Flipped {
 - G5 引きの抜けたログの再生: 観測の単位で実装した。札のない `Drew` と `Top` を `fallback_seed` の乱数で答える（「観測、サンプリング、ログ（観測の単位）」）。これだけではサイトのログを再生できない（後の作業の「再生」）。引きの抜けたログは、全部の選択を持つ記録から札だけを抜いたもので、一人のプレイヤーの視点のログではない（「ログと再生」の最初の項）。
 - G6 場所による種別: 実装した。`State::types_of(slot, Whose)`。
 - G7 1つしか手のない決定: 実装した。`Rules::auto_single`（既定で有効）。`Rules` は状態とログに入る。有効でも、決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。1ターンに多くて1回で、`step` は2ターン以内に戻る（`docs/rules/turn-structure.md` の A1）。
-- F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord は手元の Empires のルールブックの文面で `Plan::become_card` と `acts_as`。どちらが現行かは Q-0007。2025 年 2 月のエラッタのページは、現行の Band of Misfits と Overlord が選べるのを持続でないカードだけにする（Q-0007 に記録）。Band of Misfits は単位 2 で動かした（下の「Band of Misfits の単位」）。
+- F1 Band of Misfits と Overlord: 実装した。`Me` に `host`（場に残る札）と `this`（「この札」が指すもの）を分けた。Band of Misfits は `Plan::play_supply`（Dominion-Rules-DarkAges の PDF 5 ページ目）。Overlord も単位 4 から `Plan::play_supply` を使う（Q-0007。手元の Empires のルールブックの「なる」形 `Plan::become_card` と `acts_as` は消した）。2025 年 2 月のエラッタのページは、現行の Band of Misfits と Overlord が選べるのを持続でないカードだけにする（Q-0007 に記録）。Band of Misfits は単位 2 で動かした（下の「Band of Misfits の単位」）。
 - F2 Reckless: 実装した。`EngineFrame::Playing { me, follow }` で、1回の使用の中で指示を2回たどる。値は Trait のカード `Reckless` の `TraitRule` が持つ。
 - F3 カード番号の固定: 実装した。`data/cards/ids.txt`、`tools/cards/validate.py`。この直しの回で、`origin/main` の写しとの比較を CI に足した（下の「レビューへの対応」）。
 - F4 容量: 型と扱いを決めた。下の容量の表で、準備で拒否する上限のうち `stack_bound`、`pending_bound`、`pinned_bound` の3つは、実行のループの単位が、準備の受け入れる種類について導いて測った（容量の表）。
@@ -599,7 +599,7 @@ main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージし
 - The Sun's Gift の `Arrange` と `Place` の `at`、`kept`: 見た札を戻す位置と枚数で、型 `u8` なので公開になる。見た札のうち捨てた枚数から決まるとして公開としたが、確かめていない。
 - War の `Revealed` と Will-o'-Wisp の `Shown`: 公開の手順の結果を受け取る `after` のフレームで、結果は `Deliver` が運ぶ。`Deliver` の札は届かない欄なので、公開の時に働く札が入って、間に窓が開くようになったら決め直す。
 - Ratcatcher と Royal Carriage（酒場マットの札）、手札の Reaction で自分を公開しないもの: 窓が選んだ源（`Fire` の `Source::Card`）を届かない欄にした。Ratcatcher の単位で決め直した。Ratcatcher の源は決定（廃棄する札）を尋ねるが、その時 `Fire` のフレームはもうスタックにない（`Fire` は動くとトリガーのフレームに替わる）ので、届かない欄のままでよい。窓の `used` も、手札の源が自分を公開しない時は隠す必要がある。酒場の源には印を付けず、印を付けるかを手札の中身で決めないので、`used` は手札について何も示さない（同じ単位で直した。「Ratcatcher の単位で決めたこと」）。
-- `PlaySupply`、`Become`、`Inherit` の札: 計画したまま動いていない手順の札として届かない欄にした。`PlaySupply` は Band of Misfits の単位から動くが、答えのすぐ後に走って決定の時には積みにないので、届かない欄のままにした（届けば観測の検査が数える）。`Step::Call` は Ratcatcher の単位で消した。
+- `PlaySupply`、`Inherit` の札（`Become` は単位 4 で消した）: 計画したまま動いていない手順の札として届かない欄にした。`PlaySupply` は Band of Misfits の単位から動くが、答えのすぐ後に走って決定の時には積みにないので、届かない欄のままにした（届けば観測の検査が数える）。`Step::Call` は Ratcatcher の単位で消した。
 - 捨てる時に働くカード（基本セットにはない）: 何枚かを一度に捨てた時の札ごとの窓は、札を名指すので隠す必要がある。今は届かない欄である。
 - Possession: 操る人は、持ち主と同じく `drawn` の欄を見る（`sees_as`）。Possession の廃棄の札は `Zone::PossessedTrash` で読む（試金石の第1群の単位）。
 
@@ -896,7 +896,7 @@ PR 17 の第3回のレビュー（HEAD dbc20fe、コメント 7770970329）は�
 ### 次の単位へ
 
 - まとめて進める環境の単位: 席を選ぶのは `Decision::actor` で、`subject` ではない。Possession のターンには、操る人のエージェントが操られた人の決定に答え、その観測（操る人の `observe`）を受け取る。観測を数値にする時、`Zone::PossessedTrash` と、操る人に見える相手の手札を落とさない。`Observation::unreached` が 0 でない観測は捨てるか数える。
-- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`PlaySupply`、`Become`、`Inherit` は、まだ届かない欄である（Ratcatcher の単位で、酒場の源の決定がこの欄に届かないことを確かめた。`Step::Call` は消した）。Royal Carriage の `keeps` は、場の記録の式に足す。Band of Misfits が Supply の Caravan を使う場合は、2025 年 2 月のエラッタのページによれば現行の文面では起きない（持続カードを使えない）ので、そのホストと `pins` は足さない。旧い文面（Dark Ages のルールブック 2020 年版）を採ることになった時だけ足す。Band of Misfits の `pins` は単位 2 で 1 にした（下の「Band of Misfits の単位」）。
+- Reserve と「別の札として使う」群: 窓が選んだ源（`Fire` の `Source::Card`）、`PlaySupply`、`Inherit` は、まだ届かない欄である（Ratcatcher の単位で、酒場の源の決定がこの欄に届かないことを確かめた。`Step::Call` は消した）。Royal Carriage の `keeps` は、場の記録の式に足す。Band of Misfits が Supply の Caravan を使う場合は、2025 年 2 月のエラッタのページによれば現行の文面では起きない（持続カードを使えない）ので、そのホストと `pins` は足さない。旧い文面（Dark Ages のルールブック 2020 年版）を採ることになった時だけ足す。Band of Misfits の `pins` は単位 2 で 1 にした（下の「Band of Misfits の単位」）。
 - Nocturne の群: Boon と The River's Gift の保留効果、`KEEP_UNTIL_CLEANUP` は保留効果の上限に足す。Night フェイズのある Possession のターンは、操る人が Night の決定にも答える。
 - 速さの単位: 下の暫定の値を参照。`Own::drawn_seen` で `Own` は 2 バイト増えたが、`ExtraTurns` が 4 バイト減り、`State` は origin/main と同じ 5,734 バイトである（PR 21 のレビューの後の回の `print_sizes`）。
 
@@ -1355,6 +1355,51 @@ PR 26 のレビューに答えた回の確かめである。数はどれも1回�
 - 併せた後に、この単位の対局が変わらないこと: `selfcheck 20000 1000 1 1000` を `CHECK_THREADS=1`（53 秒）と `CHECK_THREADS=9`（6.8 秒）で動かし、`seconds` の行を除いて同じ出力（17 行）だった。
 - 検証のスキルの文書（同期のコミット、範囲の 31 種、`start_hands_unseen`）と `docs/design/formal-verification.md`（96、365、391 行目の 30 種）を直した。`docs/rules/open-questions.md` には 2026-12-17 の残りの答えを書いた。`docs/design/play-in-place.md` の Q-0019 の2か所は、ユーザーの答え A として書き直した。
 
+## Overlord と Debt の単位
+
+ブランチ `m1/overlord-debt`。`origin/main` の `f01d634` から切った。準備は Overlord を受け入れる。規則は [empires.md](../rules/cards/empires.md)、手順の表は [play-in-place.md](play-in-place.md) の「コードがすべきこと」の単位 4 の行にある。
+
+### Debt を返せる決定（モデル）
+
+Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決める。読むのは、決定の主（`subject`、その決定が誰のためのものか）、手番のプレイヤー、そのプレイヤーの Debt、そのターンのコインだけである。カードのコードは何もしない。決定の合法手は `Frame::legal`（`frame.rs` の `impl Paused for Frame`）が作る。決定自身の合法手を並べた後で、自身の合法手が1つ以上あり、`offers_debt` が真なら、最後に `Choice::PAY_DEBT` を足す。`Frame::answer` は、その手を受けると 1 コインと Debt 1つを減らし（`turn::pay_off_debt`）、Buy を使わず、同じフレームを積みに戻す（`Answered::Stays`）。同じ決定がもう一度尋ねられる。
+
+| 決定の種類 | 決定の主 | 返す手が出るか |
+|---|---|---|
+| Action フェイズ、財宝、購入、Night のフェイズの決定（`Asker::Turn(phase)`、step 0） | 手番のプレイヤー | 出る（Debt が 1 以上、コインが 1 以上の時） |
+| 手番のプレイヤーへの窓（Royal Carriage を呼ぶ窓、ターンの始めの Ratcatcher の窓。`Asker::Turn(_)`、step 1） | 手番のプレイヤー | 出る（同じ条件） |
+| 手番のプレイヤーのカードの決定（Workshop の獲得、Overlord と Band of Misfits の選択、Throne Room の選択など） | 手番のプレイヤー | 出る（同じ条件） |
+| 相手のプレイヤーの決定（Militia で捨てる、Moat を見せる、Bureaucrat で置く） | 相手 | 出ない。相手のターンでないので、相手の Debt も手番のプレイヤーの Debt も返せない |
+| Possession のターンの、操られた人の決定（操る人が答える） | 操られた人（手番のプレイヤー） | 出る。返すのは操られた人の Debt で、使うのはそのターンのコインである |
+| 自身の合法手がない決定（選べる山のない Overlord の選択など） | だれでも | 出ない。決定にならずに効果が終わる（返す手だけの決定を作らない） |
+
+- 数え方: 返す手は、その決定の合法手の最後に1つだけ足す。カードとフェイズの決定自身のモードは 0 から 6 で（`modes!` の検査。財宝の決定の「全部出す」はモード 0）、モード 7 を使わない。テスト `the_last_mode_means_paying_off_debt_at_every_decision_kind`（`selfcheck.rs`）が、両方の手の対局で返る全部の決定（29 の種類）を、そのままの状態と手番のプレイヤーに Debt 1 とコイン 1 以上を与えた状態で歩き、返す手が `offers_debt` の通りにちょうど1回出ることを確かめる。決定自身の答えがモード 7 を使えば、2回出るか、出ないはずの所で出て落ちる。
+- 採らなかった形: (1) `BuyAnswer::PayDebt` のように、決定の答えの型ごとに返す手を足す。Q-0021 の答え B では全部の決定が要るので、全部の答えの型とカードに同じ枝が要る。(2) 返す手に新しい番号を足す（行動空間 793）。行動空間の形が変わる。今の番号 0（`PAY_DEBT_MODE`）は、財宝の決定の「全部出す」（モード 0）と Sentry の「廃棄する」（モード 0）とぶつかる。統括の判断で、モード 7 を取り置いた。
+- `Rules::auto_single` と A1: 返す手が出る決定は合法手が2つ以上なので、実行のループは自分で答えず、呼び出し側に返す。決定自身の答えが1つしかなくても返す。返した後で Debt かコインが 0 になり、決定自身の答えが1つだけになれば、ループはそれを自分で答える。A1 の決まり（ターンの最初の決定を返す）は変わらない。返す手は決定を増やすだけで、どのターンにも Action フェイズの決定がある性質は変わらないので、`step` は2ターン以内に戻る。
+- 買うこと: コストの Debt の部分は、そのターンの操る人（`Turn::controller`、ふだんは手番のプレイヤー）の Debt になる。コインと Potion の部分は今までどおり払う。手番のプレイヤーが Debt を持つ間、購入の決定は札も Event も出さない（Stop と返す手だけ）。Debt を持ったままターンを終えてよい。
+- Possession: 支配ターンに得たトークンのうち、Debt だけを操る人が得る（Possession のページ、Dominion-Empires-Rules p.4 の Possession の注）。支配ターンに操られた人が持つ Debt は手番のプレイヤーの Debt なので購入を止め、そのターンのコインで返せる（Possession のページの戦略の節が、支配ターンに Debt を抱えていると返さない限り買えないと書く。返すのが誰の決定かを直接書いた文はないので、この部分は読みである。下の「読み」）。操る人自身の Debt は、自分のターンでないので返せない。テスト `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`。
+
+### Overlord と、消した「なる」形
+
+- Overlord は `Plan::play_supply` を使う。`Choose::allows` は関数 `eligible`（Action で、Command でも Duration でもなく、コストが全部の部分で 5 コイン以下）。手順、使用の名指し方、`ActionResolved` の窓、自分を動かす指示が失敗することは、Band of Misfits の単位で作ったものをそのまま使う。Throne Room と Royal Carriage で使い直すと、使い直すたびに `Choose` が尋ねる。
+- 消したもの: `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`、`Played::acts_as`（とその読み手 `Played::acts_as()`）、`Zones::pinned` の「別の札として振る舞う記録」の項、`frame.rs` の届かない欄の `Become`。これらを使うものは残っていない（`rg 'acts_as|act_as|acting_as|become_card|Become'` は `engine/` で 0 件）。`Played` は 10 バイトから 8 バイトに、場の記録 256 の表 `InPlay` は 2,752 から 2,240 バイトに、`State` は 10,422 から 9,910 バイトになった（`cargo test --locked --lib print_sizes -- --nocapture` を main の `f01d634` とこの頭で1回ずつ。`Observation` は 10,554 から 10,042）。
+- 購入の答え `BuyAnswer::PayDebt` と `PAY_DEBT_MODE` も消した。返すのは上の一般の手である。
+- 準備: `RUNS` の行は Band of Misfits と同じ `plan` 1、`cont` 1、`pins` 1、`in_place`。
+
+### 観測と符号化
+
+Debt は公開である（Dominion-Empires-Rules p.4）。観測は前から `Tokens` を全部持つ（公開の部分。二つの世界の検査で Debt の違いは公開の違いとして比べる）。符号化の版 1 の行は `Tokens` を持たない。[batch-and-python.md](batch-and-python.md) の「版 1 が持たないもの」は、その群に Debt を名指しで入れ、版 2 で足すと決めている。この単位はその決まりに従い、版を 1 のままにした。行は Debt の数を持たないが、返す手の印（モード 7）が出ることで、Debt とコインがどちらも 1 以上であることは分かる。
+
+### Overlord と Debt の単位で確かめたこと
+
+数はどれも1回の実行の出力である。共有の機械で、ほかの作業と同時に動かしたので、時間は参考にしない。比べた main は `f01d634` である。
+
+- Overlord のない王国の対局が変わらないこと: 同じ build の元から作った2つの release の例（main と、この頭）で、この頭は組 32、main は既定（32）を渡し、`seconds` の行を除いて `diff` した。`selfcheck 2000 200 1 1000`（19 行）、`obscheck 500 5 1000 1 1000`（38 行）、`batch check 5 2000 200 200 20 1`（13 行）、`batch layout`（26 行）は全部同じだった（`CHECK_THREADS=6`）。符号化の版は 1 のままで、`batch layout` が同じなので Python の配列の並びも変わらない。照合の全部の実行（`verify_turns -- --include-ignored`）も、`NATURAL_POOL=32` のこの頭と main で、`keys=`、`longest_queue`、`checked=`、`natural` を含む 75 行が `seconds=` を除いて同じだった（どちらも `31 passed`）。
+- 組 33（既定）の自己検査 `selfcheck 2000 200 1 1000`: 両方の手で `panics=0 census_failures=0 invariant_failures=0`、`replay games=200 replays_equal=200 copies_independent=200`。行 `overlord`: Uniform は `played_games=628 bought=6260 tokens_taken=50080 paid_at_phase=48817 paid_at_card=529 turns_ended_with_debt=52223 buys_refused=31714 supply_throne_rooms=868 throne_room_plays=163 carriage_replays=41 possessed_choices=0 possessed_payments=0 possessed_tokens=0`、Greedy は `played_games=544 bought=2857 tokens_taken=22856 paid_at_phase=19926 paid_at_card=695 turns_ended_with_debt=19710 buys_refused=14760 supply_throne_rooms=253 throne_room_plays=91 carriage_replays=75 possessed_choices=67 possessed_payments=147 possessed_tokens=120`。Uniform で 0 の3つの場合は、組んだテスト `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt` が確かめる。
+- 組 33 の `obscheck 500 5 1000 1 1000` と `batch check 5 2000 200 200 20 1` は終了コード 0。5つの二つの世界の検査は `counters_differ=0` で、`compared` と `equal` が等しい。`lossless ... differences=0`、`actor_rows ... mismatches=0`。
+- 照合（組 33）: `natural full both agents: games=40000 capped=43 ... wrong=0`。組 32 と比べて `capped`（0 から 43）、`jumps`（0 から 550）、`start_hands_unseen`（17 から 45012）が増えた。Debt があると購入の決定が Stop だけになり、Debt を返せないターンは決定を1つも返さずに過ぎることがあるためで（`jumps`）、照合はそうした境界の手札を数えられない（`start_hands_unseen`）。照合の決まりは変えていない。探索（`verify_turns` の全部の探索）の王国に Overlord はなく、そこでは Debt はいつも 0 である。検証のスキルの同期のコミットは動かしていない。
+- `cargo kani`: `Complete - 2 successfully verified harnesses, 0 failures, 2 total.`
+- 状態の大きさは上の「Overlord と、消した「なる」形」に書いた。
+
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
@@ -1370,7 +1415,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - Pooka と Cursed Gold: Pooka の `COMPANIONS` が Heirloom の Cursed Gold を名指しし、準備が初期の Copper を1枚置き換える。Cursed Gold は `Autoplay::Unsafe` で、まとめて出すモードでは出ない。
 - Way of the Mouse: 準備で Mouse の札を長く脇に置く記録にする。`ChooseWay` で Mouse を選ぶと、Way の `WAY` フックが `play_aside` を書き、その札の `PLAY` を `This::Aside` でたどる（Dominion-Menagerie-Rules の PDF 14 ページ目）。
 - Trait（Cheap、Reckless）: 各カードの `TraitRule`。Cheap は `cost_of` で 1 下げ、Reckless は `Playing { follow: 2 }` と、場から捨てる時の山への返却。
-- Band of Misfits と Overlord: F1 のとおり。Overlord を Throne Room で2回使う時、2回目は1回目に選んだ札（`acts_as`）の指示をたどる（Dominion-Empires-Rules の PDF 10 ページ目）。Debt は `Cost::debt` と `Tokens::debt`、返済は購入の答え `BuyAnswer::PayDebt`。
+- Band of Misfits と Overlord: F1 のとおり。どちらも `Plan::play_supply` で Supply の札を置いたまま使い、Throne Room や Royal Carriage で使い直すたびに選び直す（Q-0007）。Debt は `Cost::debt` と `Tokens::debt`、返済は手番のプレイヤーのどの決定でも出る `Choice::PAY_DEBT`（Q-0021 の答え B。下の「Overlord と Debt の単位」）。
 - Tomb: ランドスケープの `TRIGGERS`（`When::Trash`、`Live::Table`）。`add_vp` は Possession のターンでも、受け取る人に行く（所有者に行くトークンは Debt だけ。2023 年のエラッタ）。
 - Merchant: `this_turn(owner, When::Played, FirstSilver)`。`wants` が、`Fired::play` が持ち主（`Fired::player`）の Silver で、このターン初めての Silver（`played_this_turn == 1`）の時だけ働く。2枚の Merchant は同じ値なので、数 2 の1項目になる。
 - Moat、Militia、Bureaucrat、Bandit、Witch: Attack を使うと、効果の前に各相手の `Window(AttackPlayed)` を開く。Moat は `Fired::attack` を `unaffected` に渡して印を付け、`EachOther` が飛ばす。Militia は集合を選ばせ、Bureaucrat は `reveal_topdeck` で見せながら山札の上へ（手札に勝利点が無ければ手札全部を公開）、Bandit は上の2枚を表向きの脇の群に出して選ばせ、残りを捨てる。Witch は Curse の獲得。
@@ -1400,9 +1445,8 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 記録が区別を要るのは、次のどれかの間だけである（`Zones::pinned`）。
 
 1. 使用中（`InPlay::busy`）。使用か、使用の後の窓が開いている。Throne Room の2回目の使用も、Royal Carriage の呼び出しによる使用も、使われる札の使用中の間に起きる（`EngineFrame::NextPlay` が `plays_left` を数え終えるまで使用中は外れない。Royal Carriage はその札の `ActionResolved` の窓で呼ばれる）。
-2. 別の札として振る舞う（`acts_as`、Overlord）。
-3. 保留効果のホスト。
-4. ホストか使用中の札を、使ったか使い直した札（`staying` をホストと使用中の記録に掛けたもの）。ホストを使った札はクリーンアップで一緒に残る。使用中の札を使った札は、その使用が後の効果を登録すれば残る札になるので、使用が終わるまで固定する。
+2. 保留効果のホスト。
+3. ホストか使用中の札を、使ったか使い直した札（`staying` をホストと使用中の記録に掛けたもの）。ホストを使った札はクリーンアップで一緒に残る。使用中の札を使った札は、その使用が後の効果を登録すれば残る札になるので、使用が終わるまで固定する。
 
 「使った」「使い直した」は `Zones::keep` が記録する（G2）。表は記録ごとに2つの番号を持つ: `by` はその記録を場に入れた使用の記録（Throne Room、Band of Misfits）、`kept` はその記録が使い直した記録（Royal Carriage）。記録は1回の使用で場に入るので `by` は1つで足り、Royal Carriage の記録は場にある間に1回だけ呼ばれるので `kept` も1つで足りる。2回使われた Throne Room は2枚の札の `by` に入り、何枚の Royal Carriage が同じ札を使い直しても、それぞれの `kept` に入る。両方が埋まった記録をさらに `keep` すると、`keep` は止まる（その時は記録の形を広げる）。今の札の対局がそこに届かない理由は、`Zones::keep` の注釈に書いた。`keep` を呼ぶのは `Step::Play` だけで、`enter_play` が返したばかりの、保管者のいない記録に対してである。だから `by` が埋まり、`kept` の枝には使い直す札（次の Royal Carriage の単位）だけが入る。入れ子の最も深い鎖でも `kept` が埋まらないことを `the_deepest_chain_reaches_the_stack_bound` が各手で見て、使い直しの形（Throne Room が使った Caravan を2つの記録が使い直す）は `a_record_kept_by_a_throne_room_is_replayed_by_each_record_that_keeps_it` が、2つの保管者のある記録を使い直す記録が止まることは `a_record_that_replays_two_records_with_keepers_stops_the_game` が確かめる。
 
@@ -1410,9 +1454,9 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 数に落ちた札が区別をまた要るのは、だれかがその記録の取っ手（`PlayRef`）を後で読む時だけである。取っ手を作れるのは `zones.rs` だけで、カードのコードは作れない（B6）。取っ手を持つのは、進行中の使用の `Me`（その札は使用中で固定）と、保留効果の `hosts`（固定）である。種類ごとに、全部の拡張で場の札を見る札を `data/cards` の名前で挙げる。
 
-- 札を使う札（Throne Room、King's Court、Procession、Crown、Mastermind、Specialist、Counterfeit、Royal Carriage、Citadel の効果、Daimyo、Flagship、Vassal、Golem、Herald、Conclave、Courier、Necromancer、Black Market、Storyteller、Crystal Ball、Sauna）: 使う札を繰り返すのは、使われる札の使用中の間（規則の 1）。使った札が Duration なら、規則の 3 と 4 で残る。
+- 札を使う札（Throne Room、King's Court、Procession、Crown、Mastermind、Specialist、Counterfeit、Royal Carriage、Citadel の効果、Daimyo、Flagship、Vassal、Golem、Herald、Conclave、Courier、Necromancer、Black Market、Storyteller、Crystal Ball、Sauna）: 使う札を繰り返すのは、使われる札の使用中の間（規則の 1）。使った札が Duration なら、規則の 2 と 3 で残る。
 - 場にある札をあとで使い直す札（Scepter）: その札は使用中でも、ホストでもないことがある。Scepter の単位は、数に落ちた札を種類で選び、新しい記録で場に入れ直す（`enter_play` を `Loc::InPlay` から）。
-- 別の札として振る舞う札（Overlord、Band of Misfits、Inheritance の Estate）: `acts_as` の間は固定（規則の 2）。Band of Misfits は置いたまま使うので、記録を増やさない。
+- 別の札として振る舞う札（Overlord、Band of Misfits、Inheritance の Estate）: 使用中の間は固定（規則の 1）。Overlord と Band of Misfits は置いたまま使うので、記録を増やさない（単位 4 で、Overlord が選んだ札に「なる」形と規則「別の札として振る舞う」を消した）。
 - 場の札を動かす札と数える札（Bonfire、Treasury、Alchemist、Herbalist、Scheme、Walled Village、Hermit、Peddler、Horn of Plenty、Bank、Grand Market）: 種類か型で選び、数えるので、数で足りる。自分を動かす札（Encampment、Mining Village）は、その時に使用中か、後の効果のホストである。
 - 呼ばれる Reserve（Ratcatcher、Royal Carriage、Coin of the Realm、Guide、Duplicate、Transmogrify、Wine Merchant、Teacher）: 呼ばれた記録は使用中ではなく、呼んだトリガーが `Fired::me` で読むのはその場だけである。
 - 手札から反応として自分を使う札、得た時に札を使う札（Caravan Guard、Falconer、Sheepdog、Black Cat、Village Green、Guard Dog、Trail、Weaver、Gondola、Mining Road、Sailor）: 使用中の間は固定。別の種類の札の使用の中で札を使うので、上限の式では、その使う札の分を自分の `pins` に足す（下）。
@@ -1471,10 +1515,10 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - フレーム: `stack_bound` は、種類ごとの深さの最大に、札を使う札の山ごとの「段 × 枚数」の和を足した値である。深さは `fires` と `starts` が大きいほど深いので、表全体の最大の `fires` と `starts` で最も深い種類の深さを取り、それに札を使う札の大きい 11 山の和（置いたまま使う札は2段）を足した値は、どの王国の値も超えない。テストは、札を使う札の全部と、`fires` が最大の札と `starts` が最大の札を入れた王国を作り、準備の `stack_bound` がその値を超えないことを確かめ、両方を出力する。
 
 今の行で出す値（`cargo test -- no_legal_kingdom --nocapture`）:
-- 記録: 最悪の王国は Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage と、`pins` が 0 の 5 山で、61、余りは 256 − 61 = 195。Supply の外の行はない（0）。
-- フレーム: 札を使う札は Band of Misfits（2段 × 10）、Throne Room、Vassal、Royal Carriage（10 ずつ）で 50 段。最も深い種類は Witch の行（`fires` と `starts` に表の最大の 2 と 2 を当てて数える）で、上限は 57、余りは 199。Band of Misfits、Throne Room、Vassal、Royal Carriage、Moat、Caravan、Witch の王国が準備の値で 57 を要し、上限に届く。
+- 記録: 最悪の王国は Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage、Overlord と、`pins` が 0 の 4 山で、71、余りは 256 − 71 = 185。Supply の外の行はない（0）。
+- フレーム: 札を使う札は Band of Misfits と Overlord（2段 × 10 ずつ）、Throne Room、Vassal、Royal Carriage（10 ずつ）で 70 段。最も深い種類は Witch の行（`fires` と `starts` に表の最大の 2 と 2 を当てて数える）で、上限は 77、余りは 179。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Moat、Caravan、Witch の王国が準備の値で 77 を要し、上限に届く。
 
-本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 50 段と 7 で 57（上）。
+本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 70 段と 7 で 77（上）。
 
 ### 1局の札の総数（`DECK_CAP`、この単位では変えない）
 
@@ -1606,10 +1650,10 @@ B が上限に届かせた最小の状態が、今どうなるか。どれも設
 | 20 | Way で Duration を使うと、自分の能力で使った時だけ残る。Mouse は脇の札を脇に置いたまま使い、それは動けない | 確認 | Dominion-Menagerie-Rules p.3、p.14 | `This::Aside` |
 | 21 | Trait は王国の Action か財宝の山に1つ。Cheap は 1 コイン下げ、0 未満にしない。Reckless は1回の使用で指示を2回たどり、場から捨てる時に山へ戻す | 確認。案 B は Reckless を「2回使う」としていた | DomPlunder p.3–4、p.7–8 | F2 |
 | 22 | Band of Misfits は Supply の札を Supply に置いたまま使い、それは場にない。Command は選べない。Band of Misfits はその札が残る間残る（旧い文面。2025 年 2 月のエラッタのページは、現行の文面で持続カードを選べなくした。Supply の Throne Room が手札の Duration を使う時は残らない: Q-0020 のユーザーの答え B。単位 2 で作った） | 確認。案 B は「その札になる」としていた | Dominion-Rules-DarkAges p.5 | F1 |
-| 23 | Overlord は選んだ札に場を離れるまでなる。Command の制限 | 前半は確認（手元の版）、後半は見つからない | Dominion-Empires-Rules p.10 | Q-0007。`become_card` |
-| 24 | Debt があると購入できない。Buy フェイズに返し、Buy を使わない | 確認 | Dominion-Empires-Rules p.4 | `BuyAnswer::PayDebt` |
+| 23 | Overlord は使うたびに、Command でも Duration でもない 5 コイン以下（Potion と Debt なし）の Supply の Action を置いたまま使う。p.10 の「なる」規則は 2019 年のエラッタで置き換わった | 確認（ユーザーが提供したページ） | Q-0007（Overlord のページ、2019 年と 2025 年 2 月のエラッタのページ） | `play_supply`、`overlord.rs` の `eligible` |
+| 24 | Debt があると購入できない。1 コインで1つ返し、Buy を使わない。自分のターンのどの決定でも返せる | 確認（返せる時は Q-0021 のユーザーの答え B） | Dominion-Empires-Rules p.4、2024 年のエラッタのページ | `offers_debt`、`Choice::PAY_DEBT` |
 | 25 | Potion を含むコストの比べ方 | 確認 | Dominion-Alchemy-Rules p.2 | `Cost::le` |
-| 26 | 「より安い」と Debt の比べ方 | 見つからない | なし | Q-0008 |
+| 26 | 「より安い」と Debt の比べ方: 部分ごとに比べ、どれも小さくなく1つが大きい時だけ大きい | 確認 | Dominion-Empires-Rules p.4 | Q-0008、`Cost::le`、`Cost::lt` |
 | 27 | 同点ならターン数の少ない方が勝つ | 確認 | Dominion2nd p.6 | `Tokens::normal_turns` |
 | 28 | 終了は3つの山か Province の山が空 | 確認 | Dominion2nd p.4 | `EndTurn` |
 | 29 | Tomb は自分の手番でなくても働く | 確認 | Dominion-Empires-Rules p.14 | ランドスケープの `TRIGGERS` |

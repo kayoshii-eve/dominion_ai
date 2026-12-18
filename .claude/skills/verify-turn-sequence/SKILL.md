@@ -13,7 +13,7 @@ Three checks, each covering a gap the others leave. None is complete alone.
   eight properties on every transition. It reaches every order of plays in its scope, silent
   turns and the longest queue, but it arranges every state it explores (see "The arrangement").
 - **The oracle over natural games** (`engine/src/verify_natural.rs`, module
-  `verify_turns::natural`) plays the self-check's games over all 32 accepted kingdom cards, with
+  `verify_turns::natural`) plays the self-check's games over all 33 accepted kingdom cards, with
   both agents and both `auto_single` settings, and compares the engine at every turn boundary
   with the same `Spec`. It sees what the arrangement fixes, but only along the games its seeds
   play: in its full run no turn returned nothing (`jumps=0`), and a planted queue capacity of 2

@@ -260,22 +260,22 @@ mod tests {
     }
 
     /// The card is played face up from the Supply, so the pile chosen is public, and so is the
-    /// Debt each player holds (Dominion-Empires-Rules p.4): P1 tells the choices and the
-    /// payment apart, and the sample of P1's observation keeps both.
+    /// Debt each player holds (Dominion-Empires-Rules p.4): P1 tells the choices apart, and two
+    /// states that differ only in P0's Debt, and the sample of P1's observation keeps both.
     #[test]
     fn the_pile_chosen_and_the_debt_are_shown_to_the_other_player() {
         let mut g = ready(&[id::FESTIVAL, id::OVERLORD, id::COPPER, id::COPPER, id::COPPER], &[]);
         g.set_debt(P0, 2);
         g.play(id::FESTIVAL);
         g.play(id::OVERLORD);
-        let (mut v, mut w, mut paid) = (g, g, g);
+        let (mut v, mut w, mut more) = (g, g, g);
         v.step(card(id::VILLAGE));
         w.step(card(id::WORKSHOP));
-        paid.step(PAY);
-        let [ov, ow, op, og] = [v, w, paid, g].map(|x| x.s.observe(P1));
+        more.set_debt(P0, 3);
+        let [ov, ow, om, og] = [v, w, more, g].map(|x| x.s.observe(P1));
         assert!(ov != ow, "P1 tells the choices apart");
-        assert!(op != og, "P1 tells the payment apart");
-        for o in [ov, op] {
+        assert!(om != og, "P1 tells 3 Debt from 2");
+        for o in [ov, om] {
             assert!(o.determinize(&mut Rng::new(3)).observe(P1) == o);
         }
     }

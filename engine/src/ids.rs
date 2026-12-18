@@ -88,8 +88,8 @@ impl Player {
 }
 
 /// A cost. "Up to X" holds when every component is at most X's, so a cost with a Potion is
-/// never "up to" a cost without one (Dominion-Alchemy-Rules p.2). The same componentwise
-/// reading for Debt is an assumption (Q-0008).
+/// never "up to" a cost without one (Dominion-Alchemy-Rules p.2), and Debt compares on its own
+/// the same way, a missing part counting as 0 (Dominion-Empires-Rules p.4, Q-0008).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Cost {
     pub coins: u8,
@@ -102,7 +102,7 @@ impl Cost {
         self.coins <= other.coins && (!self.potion || other.potion) && self.debt <= other.debt
     }
 
-    /// "Costs less than": up to and not equal. Assumption (Q-0008).
+    /// "Costs less than": up to and not equal (Dominion-Empires-Rules p.4, Q-0008).
     pub fn lt(self, other: Cost) -> bool {
         self.le(other) && self != other
     }
@@ -258,8 +258,8 @@ mod tests {
         Cost { coins, potion, debt }
     }
 
-    /// "Up to" holds when every component is at most the other's (Dominion-Alchemy-Rules p.2;
-    /// Debt by the same reading, Q-0008). Each component in each direction.
+    /// "Up to" holds when every component is at most the other's (Dominion-Alchemy-Rules p.2,
+    /// Dominion-Empires-Rules p.4). Each component in each direction.
     #[test]
     fn a_cost_is_up_to_another_when_each_component_is() {
         let cases = [

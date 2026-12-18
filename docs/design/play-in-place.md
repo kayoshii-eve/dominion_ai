@@ -307,13 +307,13 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 この単位の主な結果である。どれも `origin/main` の宣言を読んだもので、動かしていない。
 
-1. `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`: Overlord が選んだ札に「なる」規則は 2019 年に消えた（E19表、OL表）。今の Overlord は `play_supply` を使う。消してよい。変種 `OverlordBecomes` は、この形で Overlord が自分を廃棄し、使用の数が1つ少なくなることを示す。
+1. `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`: Overlord が選んだ札に「なる」規則は 2019 年に消えた（E19表、OL表）。今の Overlord は `play_supply` を使う。消してよい。変種 `OverlordBecomes` は、この形で Overlord が自分を廃棄し、使用の数が1つ少なくなることを示す。 単位 4 で、この4つと `Played::acts_as` を消し、Overlord を `play_supply` に移した（[engine-architecture.md](engine-architecture.md) の「Overlord と Debt の単位」）。
 2. `Step::Play` の `inherited_by`、`State::behavior_of(Estate, Whose::Player(owner))`、`types_of(Estate, Whose::Player(owner))`: AD p.17 の旧い規則（持ち主の Estate が脇の札の種別と能力を得る）を実装している。今は、Inheritance を買った人のターンに、誰の Estate でもどこにあっても Command の Action で、使うと Estate の使用と脇の札の使用の2回になり、脇の札の「この札」は脇の札である（IN屋敷、IN表）。種別は手番のプレイヤーで決まり、Estate の持ち主では決まらない。[turn-structure.md](../rules/turn-structure.md) の W3（Estate が受け継いだ札のトリガーを持つ）、7.5（Estate が受け継いだ札の指示をたどる）、10.2（Duration かどうかを受け継いだ札で判断する）も旧い規則で、直す必要がある（この単位はそのファイルを変えない）。変種 `OldEstate` は、この形で Estate が自分を廃棄し、使用の数が1つ少なくなることを示す。
 3. `This::Aside` は、どの脇の札かを持たない。Way of the Mouse の札と、各プレイヤーの Inheritance の札があるので、長く脇に置く記録を名指す形（たとえば `This::Aside(記録)`）が要る。`Step::PlayAside { me }` も同じ。
 4. 自分を動かす指示。`origin/main` の `Step::ToTavern(me)` は `me.host` を動かし、Overlord が Supply の Royal Carriage を使うと、Overlord が酒場マットへ動く。変種 `ThisIsHost` が害を示す。単位 1（PR 27）が `Step::ToTavern(me)` を `me.this` を読む形に変えた。`This::InPlay(r)` の記録 `r` だけを動かし、記録が場を離れていれば、場に同じ種類の別の札があっても何もしない。`This::Supply` と `This::Aside` でも何もしない。単位 2 に残るのは、Band of Misfits の `Me` に `This::Supply(card)` を作ること（そうすれば、置いたまま使った Ratcatcher は何も動かさない）と、後の単位が足す自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）を同じ決まりで書くことである。
 5. `EngineFrame::Resolved` と `About::Play(me.host)`: 置いたまま使う札の使用が解決した時、`me.host` は場の札（Band of Misfits）なので、`ActionResolved` の窓が開き、Royal Carriage が場の札を早すぎる時に使い直せてしまう。変種 `RcOnHost` が示す。同じく `Played` の窓と `Fired::play`（`PlayId`）は場の記録でしか使用を名指せないので、置いたまま使う札の使用を「その札の種類の、場にない使用」として名指す形が要る（Merchant のような「使った時」の効果が、Band of Misfits でなく使った札を見るため）。
-6. 合法手の式: Band of Misfits の `allows` に Duration の除外がない。Overlord の `allows` に Command と Duration の除外がない。Inheritance の `allows` は「勝利点でない」で、今の「Command でも Duration でもない」（勝利点の Action は選べる）と違う（E25表、IN詳細）。変種 `EngineFilters` と `EngineInherit` が示す。
-7. `BuyAnswer::PayDebt`: Debt を返すのが購入の答えだけにある。2024 年の規則では自分のターンならいつでも返せる（E24負債）。どの決定に返す手を足すかは Q-0021。[turn-structure.md](../rules/turn-structure.md) の手順 6（Debt を返すのは購入の決定の中だけ）も旧い規則で、直す必要がある。
+6. 合法手の式: Band of Misfits の `allows` に Duration の除外がない。Overlord の `allows` に Command と Duration の除外がない。Inheritance の `allows` は「勝利点でない」で、今の「Command でも Duration でもない」（勝利点の Action は選べる）と違う（E25表、IN詳細）。変種 `EngineFilters` と `EngineInherit` が示す。 単位 2 が Band of Misfits の除外を、単位 4 が Overlord の Command と Duration の除外（`overlord.rs` の `eligible`）を足した。Inheritance の分は単位 5 に残る。
+7. `BuyAnswer::PayDebt`: Debt を返すのが購入の答えだけにある。2024 年の規則では自分のターンならいつでも返せる（E24負債）。どの決定に返す手を足すかは Q-0021。[turn-structure.md](../rules/turn-structure.md) の手順 6（Debt を返すのは購入の決定の中だけ）も旧い規則で、直す必要がある。 単位 4 で `BuyAnswer::PayDebt` を消し、手番のプレイヤーのどの決定でも返す手（`Choice::PAY_DEBT`、モード 7）を出す形にした（Q-0021 の答え B、`turn::offers_debt`）。turn-structure の手順 6 も直した。
 表せるが、説明が足りないもの: `Me::host` の説明（`card.rs`）は、Band of Misfits が後の効果を持つのは旧い文面の時だけと書く。それは正しいが、Supply の Throne Room が手札の Duration を使う時の扱いを書いていなかった。この文書を書いた時は、Band of Misfits が Duration の `keeps` に入って場に残ると置いた（Q-0020 の仮定 A）。ユーザーが B と答えたので、単位 2 は、Band of Misfits が `keeps` に入らず、そのターンに捨て札になると説明を書き直した。
 
 ### 使われ始める `#[expect(dead_code)]` の項目
@@ -326,7 +326,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 - `card.rs` の `This::Supply`（Band of Misfits と Overlord が Supply の札を使う）。単位 2 で使い始めた。
 - `card.rs` の `This::Aside`（上の 3 のとおり形を変える）、`Impl::way`（Way の選択）、`Impl::buy` と `decision.rs` の `Place::Buyable`（Inheritance を Event として買う）。
 
-この群の単位が消すもの（2 項目）: `state.rs` の `State::acting_as` と `zones.rs` の `Zones::act_as`（上の 1）。
+この群の単位が消すもの（2 項目）: `state.rs` の `State::acting_as` と `zones.rs` の `Zones::act_as`（上の 1）。 単位 4 で消した。
 
 残りの 15 項目は、この群では使わない: `card.rs` の `Live::InPlay`、`receive_hex`、`CardFrame`、`Impl::id`、`Impl::has_play`、`Impl::receive`、`Impl::keep_until_cleanup`、`Impl::companions`、`decision.rs` の `Among::from`、`ids.rs` の `Hex::id`、`StateCard::card_bits`、`mod table`、`state.rs` の `State::whose`、`zones.rs` の `PileOrder::Runs` と `PileOrder::Shuffled`。
 
