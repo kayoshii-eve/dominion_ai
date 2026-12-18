@@ -353,6 +353,8 @@ impl Game {
         let state = self::kingdom(&kingdom)?
             .start(Rules { auto_single }, &mut chance)
             .map_err(|e| PyValueError::new_err(format!("kingdom: {}", setup_message(&e))))?;
+        encode::check_setup(&state.observe(Player::P0))
+            .map_err(|e| PyValueError::new_err(format!("kingdom: {}", setup_message(&e))))?;
         let kinds = Kinds::of(&state.observe(Player::P0));
         Ok(Game::of(state, chance, kinds, turn_limit))
     }

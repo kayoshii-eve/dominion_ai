@@ -185,7 +185,14 @@ const _: () = assert!(MAX_KINDS < 64, "slot 63 is the unknown marker of a deck C
 
 /// Most cards one deck can hold. `Zones::new` refuses a game with more cards than this, and
 /// moves conserve cards, so no deck reaches it; a move that would pass it does nothing.
-pub(crate) const DECK_CAP: usize = 320;
+///
+/// 1024 is the bound `tools/cards/capacity.py` derives from `data/cards` for a two-player game
+/// of any expansion (771 cards, `capacity.py --check` fails when the cap is below it) rounded up
+/// to a power of two: 253 cards of headroom for the Black Market deck, which the bound leaves
+/// out, and for pile sizes the data does not hold. The positions are `u16` (`Deck::len`) and a
+/// kind holds at most 255 cards (`Zones::new`), so the cap could grow to 65,535 without a wider
+/// type.
+pub(crate) const DECK_CAP: usize = 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Deck {
@@ -768,10 +775,34 @@ impl Picker<'_> {
     }
 }
 
+/// What one move did, as `perform` knows it: the whole number of cards (a deck, a hand or a
+/// discard pile can hold more than 255) and the card that decides what a later step sees.
+/// The journal reads the number; `apply` hands the engine the narrower `Outcome`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Done {
+    pub(crate) moved: u16,
+    pub(crate) card: Option<Slot>,
+}
+
+impl Done {
+    /// The `Outcome` the engine reads. Its `moved` saturates at 255.
+    fn outcome(self) -> Outcome {
+        Outcome { moved: u8::try_from(self.moved).unwrap_or(u8::MAX), card: self.card }
+    }
+}
+
+const NONE: Done = Done { moved: 0, card: None };
+
+fn did(moved: u16, card: Option<Slot>) -> Done {
+    Done { moved, card }
+}
+
+#[cfg(test)]
 const NOTHING: Outcome = Outcome { moved: 0, card: None };
 
+#[cfg(test)]
 fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
-    Outcome { moved: u8::try_from(moved).unwrap_or(u8::MAX), card }
+    did(moved, card).outcome()
 }
 
 /// Where a trashed card of `from_owner` goes: the trash, or in a possessed turn the possessed
@@ -840,14 +871,14 @@ impl Zones {
         m: Move,
         chance: &mut dyn Chance,
     ) -> Outcome {
-        let Some(_) = chance.journal() else { return self.perform(kinds, owner, controller, m, chance) };
+        let Some(_) = chance.journal() else { return self.perform(kinds, owner, controller, m, chance).outcome() };
         let before = (self.own[owner.index()], self.trash);
         let out = self.perform(kinds, owner, controller, m, chance);
         if let Some(j) = chance.journal() {
             let after = (&self.own[owner.index()], &self.trash);
             j.moved(kinds, owner, controller, m, out, (&before.0, &before.1), after);
         }
-        out
+        out.outcome()
     }
 
     /// `apply` without the journal.
@@ -858,35 +889,35 @@ impl Zones {
         controller: Player,
         m: Move,
         chance: &mut dyn Chance,
-    ) -> Outcome {
+    ) -> Done {
         let pick = &mut Picker { kinds, chance };
         let l = learners(m.vis(), owner, controller);
         let p = owner;
         match m {
             Move::Draw => {
                 let deck = &mut self.own[p.index()].deck;
-                let Some(ix) = deck.at(0) else { return NOTHING };
-                let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NOTHING };
+                let Some(ix) = deck.at(0) else { return NONE };
+                let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NONE };
                 deck.remove(ix);
                 self.put(Loc::Hand(p), card, knows);
                 self.own[p.index()].drawn_seen = knows;
-                outcome(1, Some(card))
+                did(1, Some(card))
             }
             Move::Look(n) => self.look(p, n, l, pick),
             Move::Reveal(card) => {
                 let o = &mut self.own[p.index()];
                 if o.hand.get(card) == 0 {
-                    return NOTHING;
+                    return NONE;
                 }
                 if o.hand_seen.get(card) == 0 {
                     o.hand_seen.add(card);
                 }
-                outcome(1, Some(card))
+                did(1, Some(card))
             }
             Move::RevealHand => {
                 let o = &mut self.own[p.index()];
                 o.hand_seen = o.hand;
-                outcome(o.hand.total(), None)
+                did(o.hand.total(), None)
             }
             Move::RevealTop => self.from_deck(p, 0, Loc::Aside(p), l, pick),
             Move::RevealInPlace(n) => self.look(p, n, l, pick),
@@ -894,14 +925,14 @@ impl Zones {
             Move::RevealDiscard => {
                 let o = &mut self.own[p.index()];
                 o.discard_seen = o.discard;
-                outcome(o.discard.total(), None)
+                did(o.discard.total(), None)
             }
             Move::LookDiscard => {
                 let o = &mut self.own[p.index()];
                 if l.by(p.other()) {
                     o.discard_seen = o.discard;
                 }
-                outcome(o.discard.total(), None)
+                did(o.discard.total(), None)
             }
             Move::Gain(card, to) => {
                 let to = match to {
@@ -927,25 +958,25 @@ impl Zones {
             Move::ShuffleAsideIntoDeck => self.shuffle_aside_into_deck(p),
             Move::DeckToDiscard => self.deck_to_discard(p, pick),
             Move::LeavePlay(r, to) => {
-                let Some(ix) = self.live(r) else { return NOTHING };
+                let Some(ix) = self.live(r) else { return NONE };
                 if !self.has_room(to) {
-                    return NOTHING;
+                    return NONE;
                 }
                 let rec = self.play.cards[ix];
                 self.release(ix);
                 let to = if to == Loc::Trash { trash_for(p, controller, Some(rec.owner)) } else { to };
                 self.put(to, rec.card, Seen::BOTH);
-                outcome(1, Some(rec.card))
+                did(1, Some(rec.card))
             }
             Move::Shuffle => self.shuffle(p, pick),
             Move::Cleanup(hosts) => self.cleanup(p, hosts, l, pick),
             Move::Inherit(card) => {
                 if self.kept_aside.is_full() || !self.supply.counts.remove(card) {
-                    return NOTHING;
+                    return NONE;
                 }
                 // Not full, checked above.
                 self.kept_aside.push(Aside { card, owner: Some(p), seen: Seen::BOTH });
-                outcome(1, Some(card))
+                did(1, Some(card))
             }
         }
     }
@@ -1437,28 +1468,28 @@ impl Zones {
         }
     }
 
-    fn mv(&mut self, from: Loc, card: Slot, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+    fn mv(&mut self, from: Loc, card: Slot, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
         if !self.has_room(to) {
-            return NOTHING;
+            return NONE;
         }
-        let Some(knows) = self.take(from, card, l, pick) else { return NOTHING };
+        let Some(knows) = self.take(from, card, l, pick) else { return NONE };
         self.put(to, card, knows);
-        outcome(1, Some(card))
+        did(1, Some(card))
     }
 
     /// The deck position `i` from the top, fixed if unknown, to `to`. Its position is public, so
     /// whoever had seen it knows the card that left.
-    fn from_deck(&mut self, p: Player, i: usize, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+    fn from_deck(&mut self, p: Player, i: usize, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
         let deck = &mut self.own[p.index()].deck;
-        let Some(ix) = deck.at(i) else { return NOTHING };
-        let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NOTHING };
+        let Some(ix) = deck.at(i) else { return NONE };
+        let Some((card, knows)) = deck.fix(ix, l, pick, p) else { return NONE };
         deck.remove(ix);
         self.put(to, card, knows);
-        outcome(1, Some(card))
+        did(1, Some(card))
     }
 
     /// Fixes the top `n` positions for `l`. The outcome's card is the top one.
-    fn look(&mut self, p: Player, n: u8, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+    fn look(&mut self, p: Player, n: u8, l: Seen, pick: &mut Picker<'_>) -> Done {
         let deck = &mut self.own[p.index()].deck;
         let mut top = None;
         let mut done = 0;
@@ -1468,13 +1499,13 @@ impl Zones {
             top = top.or(Some(card));
             done += 1;
         }
-        outcome(done, top)
+        did(done, top)
     }
 
-    fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Outcome {
+    fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Done {
         let deck = &mut self.own[p.index()].deck;
-        let Some(to) = deck.at(at) else { return NOTHING };
-        let Some(from) = deck.find_seen(p, card, at, deck.len()) else { return NOTHING };
+        let Some(to) = deck.at(at) else { return NONE };
+        let Some(from) = deck.find_seen(p, card, at, deck.len()) else { return NONE };
         if from < to {
             deck.cells[from..=to].rotate_left(1);
             if !l.by(p.other()) {
@@ -1483,14 +1514,14 @@ impl Zones {
                 }
             }
         }
-        outcome(1, Some(card))
+        did(1, Some(card))
     }
 
     /// The owner's selected cards in `from` to `to` at once. A discard shows one of them on top,
     /// drawn by `Chance`, and moves the rest for `l`; a trash shows them all (`l` is both).
-    fn many(&mut self, p: Player, from: Loc, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+    fn many(&mut self, p: Player, from: Loc, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
         if matches!(from, Loc::Deck(_)) {
-            return NOTHING;
+            return NONE;
         }
         let selected = core::mem::take(&mut self.own[p.index()].selected);
         let mut rest = Counts::default();
@@ -1517,7 +1548,7 @@ impl Zones {
             self.own[p.index()].show_top(t);
             last = Some(t);
         }
-        outcome(done, last)
+        did(done, last)
     }
 
     /// One card of a bulk move, the `done`-th: a window of deck positions shrinks by the cards
@@ -1535,40 +1566,40 @@ impl Zones {
         true
     }
 
-    fn discard_aside(&mut self, p: Player, mask: u64, pick: &mut Picker<'_>) -> Outcome {
+    fn discard_aside(&mut self, p: Player, mask: u64, pick: &mut Picker<'_>) -> Done {
         let o = &mut self.own[p.index()];
         let mut moving = Counts::default();
         for (card, n) in o.aside.iter().filter(|&(s, _)| mask >> s.index() & 1 != 0) {
             moving = moving.with(card, n);
         }
-        let Some(top) = pick.top(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NONE };
         for (card, n) in moving.iter() {
             o.aside = o.aside.with(card, o.aside.get(card) - n);
         }
         o.discard.add_all(&moving);
         o.discard_seen.add_all(&moving);
         o.show_top(top);
-        outcome(moving.total(), Some(top))
+        did(moving.total(), Some(top))
     }
 
-    fn shuffle_aside_into_deck(&mut self, p: Player) -> Outcome {
+    fn shuffle_aside_into_deck(&mut self, p: Player) -> Done {
         let o = &mut self.own[p.index()];
         let n = o.aside.total() as usize;
         let len = o.deck.len();
         if n == 0 && o.deck.cells().iter().all(|c| c.card().is_none()) || len + n > DECK_CAP {
-            return NOTHING;
+            return NONE;
         }
         let mut pool = o.deck.contents();
         pool.add_all(&o.aside);
         o.aside = Counts::default();
         o.deck = Deck { pool, len: (len + n) as u16, ..Deck::EMPTY };
-        outcome(n as u16, None)
+        did(n as u16, None)
     }
 
-    fn deck_to_discard(&mut self, p: Player, pick: &mut Picker<'_>) -> Outcome {
+    fn deck_to_discard(&mut self, p: Player, pick: &mut Picker<'_>) -> Done {
         let o = &mut self.own[p.index()];
         let moving = o.deck.contents();
-        let Some(top) = pick.top(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NONE };
         for cell in o.deck.cells() {
             if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(p.other())) {
                 o.discard_seen.add(card);
@@ -1577,21 +1608,21 @@ impl Zones {
         o.deck = Deck::EMPTY;
         o.discard.add_all(&moving);
         o.show_top(top);
-        outcome(moving.total(), Some(top))
+        did(moving.total(), Some(top))
     }
 
     /// Fixes every position left (seen by nobody), then puts the discard pile beneath them as
     /// unknown positions. The discard pile's seen marks and top go with it.
-    fn shuffle(&mut self, p: Player, pick: &mut Picker<'_>) -> Outcome {
+    fn shuffle(&mut self, p: Player, pick: &mut Picker<'_>) -> Done {
         let o = &mut self.own[p.index()];
         let n = o.discard.total() as usize;
         let len = o.deck.len();
         if n == 0 || len + n > DECK_CAP {
-            return NOTHING;
+            return NONE;
         }
         for ix in 0..len {
             if o.deck.fix(ix, Seen::NOBODY, pick, p).is_none() {
-                return NOTHING;
+                return NONE;
             }
         }
         o.deck.cells.copy_within(0..len, n);
@@ -1601,10 +1632,10 @@ impl Zones {
         o.discard = Counts::default();
         o.discard_seen = Counts::default();
         o.discard_top = None;
-        outcome(n as u16, None)
+        did(n as u16, None)
     }
 
-    fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Outcome {
+    fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Done {
         let stay = self.staying(hosts);
         let leaving: HostSet = self.play.live.minus(stay).iter().filter(|&ix| self.play.cards[ix].owner == p).collect();
         let mut played = self.play.settled[p.index()];
@@ -1614,7 +1645,7 @@ impl Zones {
         let hand = self.own[p.index()].hand;
         let mut moving = hand;
         moving.add_all(&played);
-        let Some(top) = pick.top(p, &moving) else { return NOTHING };
+        let Some(top) = pick.top(p, &moving) else { return NONE };
         for ix in leaving.iter() {
             self.release(ix);
         }
@@ -1627,7 +1658,7 @@ impl Zones {
         o.discard_seen.add_all(&played);
         o.discard_seen.add_all(&known);
         o.show_top(top);
-        outcome(moving.total(), Some(top))
+        did(moving.total(), Some(top))
     }
 
     /// What `p` has in play by kind: settled counts and live records.
@@ -1887,6 +1918,12 @@ mod tests {
         of.iter().fold(Counts::default(), |c, &(k, n)| c.with(s(k), n))
     }
 
+    /// `n` cards spread evenly over the kinds 1 to 5 (a kind holds at most 255): the largest
+    /// zone a test builds is `DECK_CAP`, 1,024 cards, 205 of a kind.
+    fn spread(n: usize) -> Vec<(usize, u8)> {
+        (1..=5).map(|k| (k, u8::try_from(n / 5 + usize::from(k <= n % 5)).expect("at most 255 of a kind"))).collect()
+    }
+
     /// A two-player game: each deck 7 Copper and 3 Estate, unknown; the Supply holds the rest,
     /// 305 cards in all.
     fn start() -> Zones {
@@ -1976,8 +2013,11 @@ mod tests {
     #[test]
     fn zones_new_refuses_more_cards_than_a_deck_holds_or_255_of_one_kind() {
         let deck = counts(&[(COPPER, 7), (ESTATE, 3)]);
-        assert!(Zones::new(counts(&[(SILVER, 151), (GOLD, 150)]), [deck, deck]).is_none(), "321 cards");
-        assert!(Zones::new(counts(&[(SILVER, 150), (GOLD, 150)]), [deck, deck]).is_some(), "320 cards");
+        // 20 cards in the starting decks; the rest in the Supply, 255 of a kind at most.
+        let supply = |n: usize| counts(&spread(n));
+        assert!(Zones::new(supply(321 - 20), [deck, deck]).is_some(), "the old limit plus one card, 321");
+        assert!(Zones::new(supply(DECK_CAP - 20), [deck, deck]).is_some(), "{DECK_CAP} cards");
+        assert!(Zones::new(supply(DECK_CAP + 1 - 20), [deck, deck]).is_none(), "{} cards", DECK_CAP + 1);
         assert!(Zones::new(counts(&[(COPPER, 242)]), [deck, deck]).is_none(), "242 + 14 = 256 Coppers");
         assert!(Zones::new(counts(&[(COPPER, 241)]), [deck, deck]).is_some(), "241 + 14 = 255 Coppers");
     }
@@ -1987,7 +2027,7 @@ mod tests {
     #[test]
     fn a_full_deck_refuses_every_move_into_it() {
         let mut fx = Fx::new();
-        fx.deck(P0, &[(COPPER, 200), (ESTATE, 120)], &[]);
+        fx.deck(P0, &spread(DECK_CAP), &[]);
         assert_eq!(fx.z.size(Loc::Deck(P0)) as usize, DECK_CAP);
         fx.om(P0).hand = counts(&[(SILVER, 1)]);
         fx.om(P0).discard = counts(&[(GOLD, 1)]);
@@ -2008,6 +2048,64 @@ mod tests {
             assert_eq!(fx.apply(P0, m), NOTHING, "{m:?}");
             assert_eq!((fx.z, fx.rng), before, "{m:?} changed nothing");
         }
+    }
+
+    /// The log's count of a move holds the whole number of cards, past the 255 that `Outcome`
+    /// can say: a shuffle, a deck put into the discard pile and a revealed discard pile of 300
+    /// cards each log `count` 300, and the owner sees 300 cards in the entry, while the engine's
+    /// own outcome reads 255.
+    #[test]
+    fn the_log_counts_a_move_of_more_than_255_cards_whole() {
+        use crate::view::{Entry, Journal, Watched};
+        let pool = spread(300);
+        for m in [Move::Shuffle, Move::DeckToDiscard, Move::RevealDiscard] {
+            let mut fx = Fx::new();
+            if m == Move::DeckToDiscard {
+                fx.deck(P0, &pool, &[]);
+            } else {
+                fx.deck(P0, &[], &[]);
+                fx.om(P0).discard = counts(&pool);
+                fx.om(P0).discard_top = Some(s(1));
+            }
+            let mut w = Watched { inner: Rng::new(1), journal: Journal::default() };
+            let o = fx.z.apply(&fx.k, P0, P0, m, &mut w);
+            assert_eq!(o.moved, 255, "{m:?}: the outcome saturates");
+            let log = w.journal.seen_by(P0);
+            let [Entry::Moved { player, count, cards, .. }] = &log[..] else { panic!("{m:?}: one entry, {log:?}") };
+            assert_eq!((*player, *count, cards.len()), (P0, 300, 300), "{m:?}");
+        }
+    }
+
+    /// A deck at the full capacity, one pool of `DECK_CAP` cards: every card is drawn, the hand
+    /// goes to the discard pile, a shuffle puts all of them back into a deck of `DECK_CAP`
+    /// positions, one more draw leaves `DECK_CAP - 1`, and looking at the top fixes positions.
+    /// Nothing is lost at any step (the census of each kind and the sizes stay), and the cells
+    /// past `len` stay unknown.
+    #[test]
+    fn a_deck_at_the_full_capacity_draws_shuffles_and_looks_without_loss() {
+        let mut fx = Fx::new();
+        let pool = spread(DECK_CAP);
+        fx.deck(P0, &pool, &[]);
+        let census = |fx: &Fx, at: Loc| -> Vec<(usize, u8)> { (1..=5).map(|k| (k, fx.z.count(at, s(k)))).collect() };
+        assert_eq!(census(&fx, Loc::Deck(P0)), pool);
+        for i in 0..DECK_CAP {
+            assert!(fx.apply(P0, Move::Draw).card.is_some(), "draw {i}");
+        }
+        assert_eq!((fx.z.size(Loc::Deck(P0)), fx.z.size(Loc::Hand(P0)) as usize), (0, DECK_CAP));
+        assert_eq!(census(&fx, Loc::Hand(P0)), pool);
+        fx.om(P0).discard = fx.o(P0).hand;
+        fx.om(P0).hand = Counts::default();
+        assert!(fx.apply(P0, Move::Shuffle).moved > 0, "the whole discard pile shuffled into the deck");
+        assert_eq!(fx.z.size(Loc::Deck(P0)) as usize, DECK_CAP);
+        assert!(fx.apply(P0, Move::Draw).card.is_some());
+        assert_eq!((fx.z.size(Loc::Deck(P0)) as usize, fx.z.size(Loc::Hand(P0))), (DECK_CAP - 1, 1));
+        assert_eq!(fx.apply(P0, Move::Look(4)).moved, 4);
+        let known = (0..4).filter(|&i| fx.z.known_top(P0, i).is_some()).count();
+        assert_eq!(known, 4, "the four looked at");
+        let all: Vec<(usize, u8)> =
+            (1..=5).map(|k| (k, fx.z.count(Loc::Deck(P0), s(k)) + fx.z.count(Loc::Hand(P0), s(k)))).collect();
+        assert_eq!(all, pool, "the census of each kind");
+        assert!(fx.o(P0).deck.cells[fx.o(P0).deck.len()..].iter().all(|&c| c == Cell::UNKNOWN));
     }
 
     fn fill_play(fx: &mut Fx, busy: bool) -> Vec<PlayRef> {

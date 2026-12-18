@@ -98,6 +98,8 @@ pub(crate) enum About {
 
 /// What a step did, delivered to an `After` continuation (B10). `moved` counts the cards the
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
+/// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
+/// The player's log holds the whole number (`zones::Done`).
 /// The outcome lives only for the instant between the step and its continuation, so no game that
 /// setup accepts holds one at a decision point. Its `card` may name a card the other player may
 /// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
@@ -1419,7 +1421,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 if d.moved == 0 {
                     break;
                 }
-                o = Outcome { moved: o.moved + 1, card: d.card };
+                o = Outcome { moved: o.moved.saturating_add(1), card: d.card };
             }
             o
         }
@@ -1440,7 +1442,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 if r.moved == 0 {
                     break;
                 }
-                o = Outcome { moved: o.moved + 1, card: r.card };
+                o = Outcome { moved: o.moved.saturating_add(1), card: r.card };
             }
             o
         }

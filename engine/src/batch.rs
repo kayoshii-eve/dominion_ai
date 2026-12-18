@@ -355,6 +355,7 @@ impl VecEnv {
         let kingdom = self.rule.generate(&mut Rng::new(s.kingdom)).map_err(setup)?;
         let mut chance = Rng::new(s.chance);
         let state = kingdom.start(self.rules, &mut chance).map_err(setup)?;
+        encode::check_setup(&state.observe(Player::P0)).map_err(setup)?;
         let kinds = Kinds::of(&state.observe(Player::P0));
         Ok(Row { state, chance, kinds, game, seat_a: s.seat_a, offered: Offered::NONE })
     }
@@ -1559,6 +1560,51 @@ mod tests {
             VecEnv::new(0, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT),
             Err(BatchError::Shape { .. })
         ));
+    }
+
+    /// One kingdom for every game.
+    struct Fixed(crate::setup::Kingdom);
+
+    impl crate::setup::KingdomRule for Fixed {
+        fn generate(&self, _: &mut Rng) -> Result<crate::setup::Kingdom, crate::setup::SetupError> {
+            Ok(self.0)
+        }
+    }
+
+    /// `VecEnv::reset` refuses a game of more than the 320 cards a row can encode, with the
+    /// capacity error naming the game, and accepts one of 320. The largest game of the engine's
+    /// cards holds 286 (Possession with a Potion, ten piles and a bane), so the test adds Coppers
+    /// to the Copper pile through `setup::test_only`: 34 make 320, 35 make 321.
+    #[test]
+    fn reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error() {
+        use crate::setup::{test_only::ExtraCopper, Kingdom, SetupError};
+        let piles = [
+            "Possession",
+            "Village",
+            "Smithy",
+            "Militia",
+            "Moat",
+            "Library",
+            "Market",
+            "Laboratory",
+            "Festival",
+            "Witch",
+        ];
+        let kingdom = Kingdom::from_names(&piles, &[]).expect("a kingdom");
+        let mut a = Arrays::new(2);
+        let mut e =
+            VecEnv::new(2, SEED, Rules::default(), Box::new(Fixed(kingdom)), DEFAULT_TURN_LIMIT).expect("n > 0");
+        {
+            let _copper = ExtraCopper::add(34);
+            assert_eq!(e.reset(&mut a.buffers()), Ok(()), "320 cards");
+        }
+        let _copper = ExtraCopper::add(35);
+        let what = "cards in the game that a row of encoding version 1 can encode";
+        assert_eq!(
+            e.reset(&mut a.buffers()),
+            Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 321, max: 320 } }),
+            "321 cards"
+        );
     }
 
     #[test]

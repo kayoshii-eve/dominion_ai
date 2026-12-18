@@ -361,6 +361,8 @@ impl Kingdom {
         for s in kinds.slots() {
             let c = kinds.id_of(s);
             let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
+            #[cfg(test)]
+            let size = if c == id::COPPER { size + test_only::EXTRA_COPPER.get() } else { size };
             supply = supply.with(s, size);
             if c == id::COPPER {
                 deck = deck.with(s, STARTING_COPPER);
@@ -461,6 +463,33 @@ impl Kingdom {
         let pins: usize =
             kinds.iter().filter_map(|&c| find(table, c).map(|r| r.pins * kingdom_pile_size(c) as usize)).sum();
         1 + pins
+    }
+}
+
+/// A seam for tests of the places that refuse a game too big for the encoding: no game of the
+/// engine's cards holds more than 286 cards, so the tests add Coppers to the Copper pile of the
+/// games set up on their own thread, and put the number back when the guard drops.
+#[cfg(test)]
+pub(crate) mod test_only {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(crate) static EXTRA_COPPER: Cell<u8> = const { Cell::new(0) };
+    }
+
+    pub(crate) struct ExtraCopper;
+
+    impl ExtraCopper {
+        pub(crate) fn add(n: u8) -> ExtraCopper {
+            EXTRA_COPPER.set(n);
+            ExtraCopper
+        }
+    }
+
+    impl Drop for ExtraCopper {
+        fn drop(&mut self) {
+            EXTRA_COPPER.set(0);
+        }
     }
 }
 
@@ -1068,6 +1097,48 @@ mod tests {
         let stack = kingdom_of(&worst).stack_bound_in(&table, plays);
         println!("today's worst kingdom with the next rows: {} records, {stack} frames", pinned(&worst));
         assert!(pinned(&worst) <= IN_PLAY_CAP && stack <= STACK_CAP);
+    }
+
+    /// The largest game today's cards allow (ten piles of ten, one of them costing a Potion: 286
+    /// cards) with one player's deck holding nearly all of it: the player plays a card that
+    /// draws from that deck, the turn ends, and both players' observations place every card of
+    /// the game (sizes add up to the game, every deck position of the big deck is read, and the
+    /// position past its end is not). The zones' own test at the full capacity is
+    /// `a_deck_at_the_full_capacity_draws_shuffles_and_looks_without_loss`.
+    #[test]
+    fn one_deck_holding_the_largest_game_of_today_s_cards_steps_and_is_observed() {
+        use crate::encode::ZONES;
+        use crate::selfcheck::kit::{Game, P0 as ME, P1 as THEM};
+        use crate::{Position, Zone};
+        let piles = ["Possession", "Village", "Smithy", "Militia", "Moat", "Library", "Market", "Laboratory"]
+            .into_iter()
+            .chain(["Festival", "Witch"]);
+        let piles: Vec<&str> = piles.collect();
+        let mut g = Game::new(&piles);
+        let cards = |g: &Game, v| ZONES.iter().map(|&z| usize::from(g.s.observe(v).size(z))).sum::<usize>();
+        assert_eq!(cards(&g, ME), 286, "the largest game of today's cards");
+        let mut rest: Vec<CardId> = Vec::new();
+        for k in g.s.kinds.slots() {
+            rest.extend(std::iter::repeat(g.s.id(k)).take(usize::from(g.s.count(Loc::Supply, k))));
+        }
+        rest.remove(rest.iter().position(|&c| c == id::SMITHY).expect("a Smithy in the Supply"));
+        g.arrange(ME, &[id::SMITHY], &[], &rest, &[]);
+        let big = usize::from(g.size(Loc::Deck(ME)));
+        assert!(big > 250, "one deck holds almost every card: {big}");
+        g.action_phase();
+        g.play(id::SMITHY);
+        assert_eq!(usize::from(g.size(Loc::Deck(ME))), big - 3);
+        g.next_turn();
+        for (viewer, other) in [(ME, THEM), (THEM, ME)] {
+            assert_eq!(cards(&g, viewer), 286, "the observation places every card");
+            let obs = g.s.observe(viewer);
+            let len = obs.size(Zone::Deck(ME));
+            assert_eq!(usize::from(len), usize::from(g.size(Loc::Deck(ME))));
+            assert!(usize::from(len) > 200, "the big deck is still big: {len}");
+            assert!((0..len).all(|i| obs.deck_position(ME, i).is_some()), "every position of the deck is read");
+            assert!(obs.deck_position(ME, len).is_none(), "and none past its end");
+            assert!(matches!(obs.deck_position(other, 0), Some(Position::Unknown | Position::Known(_)) | None));
+        }
     }
 
     /// Two depth samples, driven and measured, not the deepest plays: Throne Room playing Throne
