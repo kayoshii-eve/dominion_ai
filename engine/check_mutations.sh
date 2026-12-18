@@ -184,6 +184,22 @@ expect in_place_fired_unhandled "error[E0004]" \
 expect card_reads_a_play_s_record "error[E0616]" \
   "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
 
+# The in-play records (zones.rs, setup.rs): a record keeps its identity while it is busy, a
+# pending host, or the card that played one; any other settles when the table is full, and the
+# pinned bound counts one record a copy.
+expect pinned_ignores_hosts "test result: FAILED" \
+  "edit src/zones.rs 's/self\.staying\(pending_hosts\)\.bits\(\) \| playing/playing/'" \
+  "zones::tests::enter_play_settles zones::tests::a_player_and"
+expect pinned_ignores_players_of_busy_cards "test result: FAILED" \
+  "edit src/zones.rs 's/let playing = self\.staying\(HostSet::from_bits\(busy\)\)\.bits\(\);/let playing = busy;/'" \
+  "zones::tests::a_player_and"
+expect nothing_settles "test result: FAILED" \
+  "edit src/zones.rs 's/\(free != 0\)\.then/(free != 0 \&\& free == 0).then/'" \
+  "zones::tests::a_player_and zones::tests::enter_play_settles"
+expect throne_room_pins_two "test result: FAILED" \
+  "edit src/setup.rs 's/THRONE_ROOM, 1, 1, 0\)\.pins\(1\)/THRONE_ROOM, 1, 1, 0).pins(2)/'" \
+  "setup::tests::every_ten_pile_kingdom"
+
 # The parallel checks (par.rs): a tally's merge names every field, so a new field that the merge
 # does not add cannot compile; the split of the indices and the second pass over the ranges
 # after a failure are held by unit tests that compare the tallies at several thread counts.

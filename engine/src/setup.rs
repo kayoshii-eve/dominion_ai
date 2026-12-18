@@ -73,9 +73,9 @@ struct Runs {
     /// step's shuffle window and the step again counted (Caravan's draw), or a move's window
     /// (Ratcatcher's trash).
     starts: usize,
-    /// In-play records one copy can keep pinned (`Kingdom::pinned_bound`): a Duration that hosts
-    /// its later effect pins itself; Throne Room pins itself and, over a chain of Throne Rooms,
-    /// one card it played; Vassal and Band of Misfits pin themselves while their plays resolve.
+    /// In-play records one copy can keep pinned (`Kingdom::pinned_bound`): 1 for a Duration that
+    /// hosts its later effect and for a card that plays cards, which pin only themselves; 0 for
+    /// the rest.
     pins: usize,
     /// Its hook registers an entry that only keeps it in play (Outpost).
     holds: bool,
@@ -167,7 +167,7 @@ const RUNS: [Runs; 39] = [
     row(id::SENTRY, 4, 2, 0),
     row(id::SMITHY, 1, 0, 0),
     // Answer: the play, which is the nested play's own level (`Kingdom::stack_bound`).
-    row(id::THRONE_ROOM, 1, 1, 0).pins(2),
+    row(id::THRONE_ROOM, 1, 1, 0).pins(1),
     // `Flipped`: the ask, then the play, the nested play's own level.
     row(id::VASSAL, 3, 1, 0).pins(1),
     row(id::VILLAGE, 2, 0, 0),
@@ -422,23 +422,23 @@ impl Kingdom {
         (later + holds) * Player::COUNT
     }
 
-    /// In-play records that cannot settle at once: busy, a host, a keeper or kept, or acting as
-    /// another card. Each copy of a kind pins at most `pins` records (the `RUNS` column), and the
-    /// card whose play is in progress one more (1):
-    /// - a Duration that registers a later effect or a hold is the host of its entry until the
-    ///   entry is used up: itself (Caravan, Outpost);
-    /// - the Throne Rooms in play and the cards they played form trees: a Throne Room played once
-    ///   (from the hand or by Vassal) plays one card, one played twice by another Throne Room
-    ///   plays two, so the cards Throne Rooms played that are not Throne Rooms are at most as
-    ///   many as the Throne Rooms, and a tree holds at most two records per Throne Room. A tree
-    ///   stays in play no longer than its Duration does (Seaside2nd p.3), and a copy is in one
-    ///   tree at a time: 2 per copy;
-    /// - Vassal keeps nothing; it is busy while the card it plays resolves, and the busy records
-    ///   form one chain of nested plays whose only card that plays nothing is the innermost one:
-    ///   1 per copy, and the innermost play is the 1 above;
-    /// - Band of Misfits keeps nothing and nothing keeps it: a Supply Throne Room it plays adds
-    ///   no record to the `keeps` of the card it plays (`Plan::play`). It is busy while the card
-    ///   it plays where it lies resolves, one link of the chain above: 1 per copy.
+    /// In-play records that cannot settle at once (`Zones::pinned`): busy, acting as another
+    /// card, a host of a pending effect, or the card that played a host or a busy card. Each is
+    /// one card in play, so each copy of a kind pins at most `pins` records (the `RUNS` column),
+    /// and one card of a kind with no `pins` one more (1):
+    /// - a Duration that registers a later effect or a hold hosts its entry until the entry is
+    ///   used up: itself (Caravan, Outpost);
+    /// - a card that plays cards is busy while its play is, and stays pinned with a host it
+    ///   played (Throne Room) or while the card it played is busy: itself. The card it played is
+    ///   a copy of its own kind, or the 1 below. A Throne Room that played a Village is no longer
+    ///   pinned once both are done (`Zones::pinned`), so the tree of the rule before, two records
+    ///   a Throne Room, is gone;
+    /// - Vassal and Band of Misfits keep nothing and are busy while their plays resolve: itself;
+    /// - the busy records form one chain of nested plays. A card of a kind with no `pins` plays
+    ///   no card, and no kind runs one while such a card is busy (Moat reveals; Ratcatcher is
+    ///   called at the start of a turn), so the chain holds at most one: its innermost play, the
+    ///   1. A kind that plays a card during the play of a card of another kind (a Reaction played
+    ///   from the hand in a window, a card played when gained) adds that card to its own `pins`.
     pub(crate) fn pinned_bound(&self) -> usize {
         self.pinned_bound_in(&RUNS)
     }
@@ -833,17 +833,40 @@ mod tests {
     }
 
     /// The pinned bound is one record for the play in progress and each copy's `pins`: a
-    /// Throne Room 2, a Vassal 1, a Caravan or an Outpost 1, a Band of Misfits 1. With every such
-    /// pile in the kingdom it stays under the 64 records of `IN_PLAY_CAP`.
+    /// Throne Room, a Vassal, a Caravan, an Outpost, a Band of Misfits 1. With every such pile in
+    /// the kingdom it stays under the 64 records of `IN_PLAY_CAP`.
     #[test]
     fn each_copy_pins_the_records_of_its_row() {
         let pinned = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs").pinned_bound();
-        assert_eq!((pinned(&["Throne Room"]), pinned(&["Vassal"]), pinned(&["Caravan"])), (21, 11, 11));
-        assert_eq!(pinned(&["Throne Room", "Vassal"]), 31);
+        assert_eq!((pinned(&["Throne Room"]), pinned(&["Vassal"]), pinned(&["Caravan"])), (11, 11, 11));
+        assert_eq!(pinned(&["Throne Room", "Vassal"]), 21);
         assert_eq!(pinned(&["Band of Misfits"]), 11);
         let all = ["Throne Room", "Vassal", "Caravan", "Outpost", "Band of Misfits"];
-        assert_eq!(pinned(&all), 61);
+        assert_eq!(pinned(&all), 51);
         assert!(pinned(&all) <= IN_PLAY_CAP);
+    }
+
+    /// Every kingdom of ten piles drawn from the kingdom cards the loop runs and a row shaped
+    /// like Royal Carriage's (a card that plays cards: `pins` 1) is inside `IN_PLAY_CAP`. The
+    /// bound is one plus a term per pile, so the largest is that of the ten largest terms.
+    #[test]
+    fn every_ten_pile_kingdom_with_a_royal_carriage_row_fits() {
+        let mut table = [RUNS[0]; RUNS.len() + 1];
+        table[..RUNS.len()].copy_from_slice(&RUNS);
+        table[RUNS.len()] = row(id::ROYAL_CARRIAGE, 0, 0, 0).pins(1);
+        let bound = |piles: &[CardId]| {
+            let mut k = Kingdom::EMPTY;
+            piles.iter().for_each(|&c| k.piles.push(c));
+            k.pinned_bound_in(&table)
+        };
+        let piles = table.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom);
+        let mut terms: Vec<(usize, CardId)> = piles.map(|c| (bound(&[c]) - 1, c)).collect();
+        terms.sort_by_key(|&(term, _)| std::cmp::Reverse(term));
+        let worst: Vec<CardId> = terms.iter().take(10).map(|&(_, c)| c).collect();
+        let sum: usize = terms.iter().take(10).map(|&(term, _)| term).sum();
+        assert_eq!(bound(&worst), 1 + sum, "a term per pile");
+        assert_eq!(bound(&worst), 61);
+        assert!(bound(&worst) <= IN_PLAY_CAP);
     }
 
     /// Two depth samples, driven and measured, not the deepest plays: Throne Room playing Throne
