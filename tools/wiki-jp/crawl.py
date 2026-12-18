@@ -42,7 +42,8 @@ WIKI_PREFIX = "/dominiondeck/"
 AGENT_TOKEN = "polite-research-crawler"
 MIN_INTERVAL = 5.0
 MAX_DELAY = 600.0  # the longest gap this tool waits for: --interval and Crawl-delay above it are refused
-MAX_PAGES = 1000
+DEFAULT_MAX_PAGES = 1000  # pages a run takes unless --max-pages says otherwise
+MAX_PAGES = 3400  # the most --max-pages accepts; a run lasts longer, the rate the site sees is the same
 JITTER_MAX = 3.0
 SLOW_SECONDS = 3.0
 SLOW_WAIT = 60.0
@@ -1249,7 +1250,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--interval", type=float, default=10.0, help=f"seconds, at least {MIN_INTERVAL:g}")
             p.add_argument("--contact", default="", help="your own text, appended to the User-Agent")
         if name == "fetch":
-            p.add_argument("--max-pages", type=int, default=1000)
+            p.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES)
             p.add_argument("--window", default=DEFAULT_WINDOW, help="HH:MM-HH:MM local time, or any")
             p.add_argument("--wait-for-window", action="store_true")
             p.add_argument("--accept-cut-pages", action="store_true",
