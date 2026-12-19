@@ -867,7 +867,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 8. 後のマイルストーン: 下の「後のマイルストーンの仕組み」。
 9. AI の側: サンプリングは観測を1回コピーし、相手の見えない位置に `unknown` の数から配る。状態に未来がないので、ノードごとに新しい `Chance` で進められる。観測とサンプリングはどの決定点でも定義する。相手の決定点では、フレームの宣言どおりに札を隠し、止まった決定に手がある配り方だけを引く（統合の単位）。観測の単位でも統合の単位でも、どの決定点でも両方の見る側について往復を確かめた。費用は暫定で測った（「観測、サンプリング、ログ（観測の単位）」）。
 
-## 場の記録の容量（m1-record-capacity、m1-record-capacity-2）
+## 場の記録の容量
 
 場の札のうち区別の要るもの（Throne Room と、それが使った札。後の効果を持つ Duration）は `IN_PLAY_CAP` の記録の表に入り、ほかは数に落ちる。入れ子の使用は1段ごとにフレームの積み（`STACK_CAP`）を1つ使う。準備は王国ごとの上限 `pinned_bound` と `stack_bound` が容量を超える王国を拒む。この節は、記録が区別を要る間、全部の拡張で要る数、その数に合わせた表の形、測った費用、カードの単位が守ることを書く。
 
@@ -983,14 +983,14 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 ### 表の形と、測った費用
 
-前の形は記録ごとに `keeps`（記録数のビットの集合）を持ち、表の大きさが記録数の2乗で育った。この単位で変えたこと:
+前の形は記録ごとに `keeps`（記録数のビットの集合）を持ち、表の大きさが記録数の2乗で育った。今の形:
 
 - `keeps` をやめ、記録ごとの2つの番号 `by` と `kept`（`u16`）にした（上の規則）。使われない `seq` を消した。記録は 10 バイト。
 - 生きている記録と使用中の記録は、表の外の2つのビット集合（`InPlay::live`、`busy`）にした。空きを探す、場の札を数える、クリーンアップで残す札を選ぶ時は、表を全部なめずに、生きている記録のビットだけをたどる。
 - `HostSet`（保留効果のホスト、クリーンアップの引数）は `IN_PLAY_CAP` ビット（256 ビット、32 バイト）。バイトの配列のままなので、`PendingEffect` に整列を足さない。
 - `PlayRef` の番号は2バイト（バイトの配列で、フレームに整列を足さない。`Frame` は 15 バイトで `FRAME_MAX` の 16 以内）。`Inline` の長さは `u16`（フレームの積みが 255 を超えるため）。
 
-`docs/design/speed.md` の手順で測った。値は 5 回の中央値、括弧は最小から最大。測った場所は2つある。
+`docs/design/speed.md` の手順で測った。値は 5 回の中央値、括弧は最小から最大。測った場所は2つある。値は、容量を決めた時点の木での測定で、その後に `State` は増えた（今の大きさは「サイズの測り方」）。
 
 1. 統括の決定の元の測定（前の版の作業。各回の前に負荷のゲート。30 回とも、ほかの処理は約 1 から 3 コア、`THREADS=12`。main と 512 は交互に、256 はその後に続けて測った）。
 2. 256 に決めた後の、この木での測り直し。`speed state 31 5000 40 <種>` と `speed play 31 6000 1 <種>` を、main（f845ac5）と頭で交互に、種 1 から 5 で動かした。各回の前に負荷のゲートを動かし、20 回とも CLEAR だった。ほかの処理は 4 から 11 コア（`THREADS=4` から 11）、1 分の load average は 12.7 から 16.8 と、1. より機械が混んでいた。
@@ -1008,8 +1008,6 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - 対局と `step` は変わらない（範囲が重なる）。乱数の対局は状態を複製せず、`step` が触るのは使っているフレームと生きている記録だけだからと読む。1 スレッドの対局の限りは合法の選択の数え上げである（`docs/design/speed.md` の標本）。
 - 256 の複製は main の 2.1 倍（1. の値。この木では 1.9 倍）で、大きさは 1.8 倍である。複製のたびに `step` を1回進める探索では、1手が 711 ns から 747 ns になる（約 1.05 倍）。`Observation` は覆った `State` を持つので、`observe` は 1.5 倍になった。バッチの行（`actor_row`）は観測の構造体を作らず、変わらない。
 - 直し方の費用（512 に上げる時）: 複製は main の 5.8 倍（256 の 2.8 倍）で、大きさの 3.1 倍より速く育つ。バイトあたりでも遅い（5,734 バイトで 1 ns に 103 バイト、17,652 バイトで 55 バイト）。理由は調べていない。探索の1手は 976 ns（約 1.37 倍）、`observe` は 2.7 倍になる。これが、天井に合わせた 512 を選ばなかった理由である。
-- 大きさの内訳（`print_sizes`、256 記録、256 フレーム。この頭のテストの構成で測った）: `State` 10,422（`eager` の欄が 2 バイト足す。release の `State` は 10,420、`speed` の例が出す）、フレームの積み 3,842（256 × 15 + 2）、場の記録 2,752、保留効果 1,250。512 記録、512 フレームの形（選ばなかった）では、フレームの積み 7,682、場の記録 5,374、保留効果 2,018（前の版の測定）。
-- `print_sizes` の予算を 8 KiB から 11 KiB（測った 10,420 バイトの次の KiB）にし、測った複製の費用をその横に書いた。
 
 複製を安くする道（作っていない）:
 
@@ -1223,7 +1221,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 ## Way of the Mouse の単位
 
-ブランチ `m1/way-of-the-mouse` で、試金石の8つ目の Way of the Mouse を動かした。決まりは上の「M1 が動かす仕組みの通し」の Way of the Mouse の項。ここには、ログ、観測、容量、確かめを書く。
+決まりは上の「M1 が動かす仕組みの通し」の Way of the Mouse の項。ここには、ログ、観測、容量、確かめを書く。
 
 - ログと読み: 脇の札の使用は `view::Play::Aside` で、`Step::PlayAside` が書く。Way に使った札の `Play::Entered`（または `Again`、`Supply`）の直後に来るので、「使った、続いて脇で使った」が Way の使用と読める。観測の確かめ（`obscheck.rs`）の動詞は `PLAY_ASIDE`（「play aside」）。
 - `forgotten` の決まり: 脇の札は対局の間ずっと公開で、Duration でなく、動かない。そのため使用の後に観測に残るのは、そのターンの使用の数（`Turn::played`）だけである。`PLAY_SUPPLY` と同じく、同じステップの中で後にターンの始めの印が来る時だけ落とす。Way で使った Duration が残るかどうかは、その札自身の `PLAY` と `visible` が読み分ける。テスト `a_play_aside_followed_by_the_next_turn_s_start_is_forgotten`（読みは違い、観測は同じ、`Apart::Forgotten`）。
@@ -1234,7 +1232,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 ## Inheritance の単位
 
-ブランチ `m1/inheritance` で、試金石の9つ目の Event Inheritance を動かした。決まりは上の「M1 が動かす仕組みの通し」の Inheritance の項と、`docs/rules/cards/adventures.md` の Inheritance の節。ここには、種別の読み手、ログ、観測、容量、確かめを書く。
+決まりは上の「M1 が動かす仕組みの通し」の Inheritance の項と、`docs/rules/cards/adventures.md` の Inheritance の節。ここには、種別の読み手、ログ、観測、容量、確かめを書く。
 
 - 種別の読み手: `State::types_of(slot)` が、カードの種別を答える1か所である。前の `types_of(slot, Whose)` と `behavior_of` は、持ち主の Estate が受け継いだ札の種別と能力を得る旧い規則（AD p.17）を実装していたので消した。今の形は、手番のプレイヤー（操られたターンは操られた人）が Inheritance を買っていれば、どこにある Estate にも Action と Command を足し、対局が終わった後は足さない。読み手は全部この関数を通る。行動のフェイズの合法手（`ActionPhase`）、財宝の答えと「まとめて出す」、購入の `NoActionBuys`、Night、Royal Carriage の窓の Action の確かめ、`DiscardAside` の種別、Attack の窓、`offers_way`、Throne Room、Vassal、Library、Bureaucrat（Victory）、Bandit、Mine、Band of Misfits と Overlord と Inheritance の Supply の札、Fear、Pooka、The Earth's Gift、Locusts、観測の引いた札の確かめ（`DrawnFields`、`observe.rs` の `Hidden`）。印刷の種別（`info(id).types`）を読む所は、どれも Estate の札についての問いではない。準備の王国の確かめ（山の問いなので、Estate の山は Action の山でない）、ランドスケープの種別（Way、Event）、Night の有無、自己検査の Duration と財宝の数え方（Estate は Duration でも財宝でもない）、テストの札の絞り込み。対局の終わりの得点は `SCORE` で、種別を読まない。能力は `State::behavior` だけで、Estate は脇の札のトリガーも Duration の判定も持たない（テスト `an_estate_does_not_react_as_its_set_aside_moat`）。
 - 購入: `BuyAnswer::Event` は `Choice::Card(INHERITANCE)` で、方策の出力は 792 のまま。Event のない対局の決定は前と同じである（下のプール 26 と 29 から 34 の比べ）。
@@ -1242,29 +1240,10 @@ B が上限に届かせた最小の状態が、今どうなるか。
 - 観測: 各プレイヤーが買ったか、トークンの下の札は何かは、両者に見える（`Observation::inherited`）。脇の札は持ち主のある長く脇に置く記録で、どの区画にもない。観測の確かめは、それを札の数え合わせに入れる。符号化（版 1）には、購入とトークンの下の札を書く列がなく、`encode::check_setup` が Inheritance のある対局を拒んでいた。版 2（m1-encoding-v2）は列 `inherited_bought` と `inherited_card` を足し、拒否をやめた（下の「符号化の版 2 の単位」）。
 - 容量: Estate の `RUNS` の `plan` は 1（脇の札の使用）。`Kingdom::heir_levels` が、Inheritance のある王国の `stack_bound` に、脇の札になりうる札か Way の札が札を使う時は Estate 14 枚の1枚ごとに3段（Estate、脇の札の使用、Way の札の使用）、そうでなければ2段を足す。`pinned_bound` は前の場合に 14 を足す。`card_players` は王国の山だけを数え、Estate は `heir_levels` が数える。11 山（Band of Misfits、Overlord、Throne Room、Royal Carriage、Bandit、Sentry、Harbinger、Library、Artisan、Mine、Remodel）で、Event なし 67 フレーム、41 記録、Event あり 109、55、Way に Village を置くと 110、55、Vassal を置くと 289、125 で、準備が `SetupError::Capacity`（フレームの積み）で拒む（テスト `inheritance_bounds_and_the_kingdoms_setup_refuses`）。プール 35 の王国 20,000 に Event を足すと、411 が拒まれ、どれも Way に Vassal を置いた王国である。自己検査は、Event が上限を超えさせる王国では Event を引かない。上限は上げていない。`State` の大きさは前と同じ（`cargo test --release --locked --lib print_sizes -- --nocapture` は main でもこの枝でも `State 11318`）。
 - 確かめ: 自己検査の新しいプール 35（`EVENT_POOL`、プール 34 と Inheritance）。王国の約半分に Event が入り、Way の引きの後に、別に引く（`with_ways`）。プール 26 と 29 から 34 は前と同じ王国を引き、CI の大きさの `selfcheck` と `obscheck` の出力は main と `seconds` の行のほかは同じだった。自己検査の独立の記録は、Estate の使用ごとに、使ったプレイヤーのトークンの下の札（公開）を1回数える。Way のある対局では、Estate の Way の選択の答えがどちらを使うかを決める。呼び出しの記録（`Resolving`）は、トークンの下の札の種類が尋ねた時、それが一番上の、終わっていないかもしれない Estate の使用の中だと置き、Throne Room と Vassal の自分の尋ね方と同じく、使用ごとに1回までとして数を絞る。尋ね終えた Estate の使用（尋ねた回数が使用の回数に達した記録）は、尋ねた札ではない。Throne Room は Way に渡さない使用ごとに必ず1回選ぶので、Estate の上に選び残しのある Throne Room の記録があれば、尋ねたのはその記録である。分からないとするのは、脇の札が Vassal で、申し出の残る Vassal の記録が Estate の上にあるか、Estate の下（解決中と分かる最初の記録まで）にある時である。Vassal は捨てた札が Action でなければ申し出ずに終わる。その札は捨て札に公開されるが、記録は捨て札を読まない（決定と答えと、マットと場だけを読む）ので、Vassal が申し出ずに終わったことが分からない（2つの Vassal の記録の時と同じ）。上の形は直しの回で書いた形、下の形は PR 45 の2回目のレビューが見つけた形で、直しの2回目の前は、Estate の記録で探すのを止めて Estate の使用を答え、エンジンの尋ねた札（場の Vassal）と違っても何も言わなかった。どちらの形も、テスト `vassal_shapes_the_record_cannot_tell_count_the_known_plays` が、決めた答えから分かる使用の数（上の形: Throne Room 1、Estate 2、Vassal 3、Village 1。下の形: Throne Room 1、Estate 1、Vassal 3、Village 1）をエンジンの数と比べる。記録は失われるので、記録との比べ合いには頼らない。植え込み（コミットしない写し）「Vassal が使う札（Village）の使用をエンジンが1回少なく数える」は、このテストを手順ごとの比べ合い（`Village played 0 times, counted 1`）で落とし、その比べ合いも外すと、数の確かめ（`[1, 2, 3, 0]` と `[1, 2, 3, 1]`）で落とした。下の形の記録の並びでの `heir_ask` は `heir_ask_is_unsure_with_a_vassal_record_below_the_estate` が確かめ、変異の行 `heir_ask_ignores_a_vassal_below_the_estate` を足した。もう一つの限界は、2つの窓のどちらの話か分からない `window_two` の失いで、手札の Estate の脇の Throne Room が Vassal を選ぶ形である。これは Estate の使用ではない前からの形（Throne Room が Vassal を使う）と同じ限界である。測った回数（PR 45 の2回目のレビュー、プール 35）: 上の形は 140,000 局で 15 回、どの手番にも後の Carriage の呼び出しがなかった。下の形は、種 20262081 と 20261222 でそれぞれ 40,000 局に1回（種 1 と 7 では 0 回）。Estate の形の `window_two` の失いは 140,000 局で1回で、その後に分からない呼び出しが少なくとも1つあった。6f907da の上のコーディネーターの実行 `selfcheck 100000 2000 20261219 1000 35` では、分からない呼び出しは 13,749 のうち 1 と 89,546 のうち 9、プール 34 では 0 と 0 だった。直しの2回目の前後で、`selfcheck 20000 2000 SEED 1000 35` の分からない呼び出しは変わらなかった: 種 1 は前後とも 0（2,603 のうち）と 0（17,489 のうち）、種 20262081 は前後とも 0（2,849 のうち）と 2（18,157 のうち）。失敗は 0。PR 45 のレビューの直しの回までは、Estate の上に同じ種類の記録があればいつも分からないとしていて、脇の Throne Room が手札の Throne Room を選んだ後、その Throne Room の選択で記録を失い、Royal Carriage の呼び出しが分からなくなっていた（プール 35、20,000 対局、種 1、7、20261219 の Greedy で 1、3、2）。購入は、対局の終わりに、各プレイヤーが選んだ回数とトークンを比べる。終わりの札の数は、区画ごとに数え、トークンの下の札を持ち主の札として足し、`Zones::owned` と比べる。`selfcheck 20000 2000 1 1000 35` は失敗 0。Event の入った対局は 9,830、購入は Uniform 429、Greedy 13,156（選べる札がなかったのは 0 と 4）、Estate の使用は 2,221 と 133,101。分からない呼び出しは、直しの回の後、種 1 で 0（2,603 のうち）と 0（17,489 のうち）、種 7 で 0（2,801）と 0（17,754）、種 20261219 で 0（2,507）と 0（17,502）。プール 34 の種 1 は main と同じ 0 と 1 で、Inheritance の入らない対局の形である。`obscheck 3000 5 12000 20261996 1000 35` は失敗 0。書き間違いの植え込み（コミットしない写し）: 「Royal Carriage の使い直しの中で、Estate の脇の札の使用を数えない」は、プール 35 の `selfcheck 20000 0 1 1000 35` で Uniform 10、Greedy 612 の不変条件の失敗で落ちた。シナリオの生成（`the_inheritance_kit_s_random_turns_agree_with_the_engine`）は、選べる札のない購入、手札、Throne Room、Royal Carriage、Vassal からの Estate の使用、買った人の操られたターンの Estate と、操る人の自分のターンの Estate、脇の札が Moat、Vassal、Throne Room、Village、Militia、Band of Misfits と Overlord が Estate を選べないこと、Way のある対局に届き、どの手順でも使用の数を比べ、分からない呼び出しを許さない。直しの回で、脇の Throne Room が手札の Throne Room か Band of Misfits（Supply の Throne Room を使う）を選ぶ手番と、Throne Room が Estate を使い、その使用の中で Throne Room を選ぶ手番の 10 個を足した（`a_throne_room_s_pick_above_an_estate_keeps_the_record`）。植え込み「脇の Throne Room が選んだ Throne Room の使用をエンジンが1回少なく数える」は、このテストで落ち、プール 35 の `selfcheck 20000 2000 1 1000 35` で Uniform 82、Greedy 313 の失敗で落ちた（この植え込みは Way の脇の Throne Room にも効く）。
-- 読み手ごとのテスト（PR 45 の直しの回）: 読み手1か所ずつ、コミットしない写しで印刷の種別を読ませ、`cargo test --locked --lib` を動かした。落ちたテストか、足したテスト（Inheritance のカードのファイル、変異の行も足した）か、Estate が結果を変えない理由を書く。
-
-| 読み手 | 植え込みを捕まえたもの |
-|---|---|
-| 行動のフェイズの合法手 | Inheritance のテスト 7 個を含む 11 個 |
-| Royal Carriage の窓の Action の確かめ | `royal_carriage_replays_an_estate`、kit |
-| `offers_way` | `an_estate_asks_the_way_and_its_set_aside_card_does_not`、`selfcheck_runs_clean_with_the_event`、kit |
-| Throne Room | `throne_room_plays_an_estate_twice`、`a_throne_room_s_pick_above_an_estate_keeps_the_record`、kit |
-| Vassal | `vassal_plays_an_estate`、kit |
-| Library | 何も落ちなかった。`library_may_set_aside_an_estate_only_in_the_buyer_s_turns` と変異 `library_reads_printed_types` を足した |
-| `NoActionBuys` | 何も落ちなかった。`no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns` と変異 `no_action_buys_reads_printed_types` を足した（Deluded の印をテストが立てる） |
-| `DiscardAside` | 何も落ちなかった。`discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns` と変異 `discard_aside_reads_printed_types` を足した（呼ぶ Famine は Hex で、まだ動かないので、テストがステップを積む） |
-| Fear（`receive` の手札の確かめ、`DiscardOne::allows`） | 何も落ちなかった。`allows` には `fear_may_discard_an_estate_only_in_the_buyer_s_turns` と変異 `fear_reads_printed_types` を足した（Hex の受け取りはまだ動かず、`run_steps` で積めるステップでもないので、テストは決定の合法手の確かめを直接呼ぶ）。`receive` の確かめ（5枚以上の手札に Action か財宝があるか）はテストがない。フックを動かすにはカーネルの中の `Steps` と、まだ呼ばれない `receive` の振り分けが要る。後の作業の一覧に書いた |
-| Locusts（`GainCheaper::allows`） | 何も落ちなかった。`locusts_may_gain_an_estate_only_in_the_buyer_s_turns` と変異 `locusts_reads_printed_types` を足した（廃棄した札が Village の時、Estate は買った人のターンにだけ Action を共有する。テストは決定の合法手の確かめを直接呼ぶ） |
-| 財宝の答えと `safe_treasure`、Bandit、Mine（2か所） | 当てはまらない。財宝を読み、Estate が足されるのは Action と Command だけ |
-| Bureaucrat（2か所） | 当てはまらない。勝利点を読み、Estate は印刷でも勝利点 |
-| Attack の窓 | 当てはまらない。Attack を読み、Estate に Attack は足されない |
-| Band of Misfits、Overlord | 当てはまらない。印刷では Action でなく、手番の種別では Command なので、どちらでも選べない |
-
 - 形式モデルとターンの確かめ: `PlayInPlace.tla` の `PEst` は、Estate の使用が脇の札を `Aside("inh")` で置いたまま使う形で、`TypesNow` は手番のプレイヤーの購入で Estate に Action と Command を足す。どちらも今のコードと同じなので、読んで変えず、道具も動かさなかった。`verify-turn-sequence` の確かめは追加ターンの列を見るもので、Inheritance は触らない。読んで変えなかった。
 - Python: 版 1 では `Game(...)` が王国の札の名前だけを受け取り、Inheritance のある対局は Python から作れなかった。版 2 の単位が `landscapes` と `mouse` の引数を足した。
 
-## 符号化の版 2 の単位（m1-encoding-v2）
+## 符号化の版 2 の単位
 
 行が持たなかったもの（Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札）を行に入れ、準備が受け入れる王国の全部を、学習側が遊べるようにした。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 2（m1-encoding-v2）」にある。
 
@@ -1277,7 +1256,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 ### 速さ（`actor_row` の中央値）
 
-`speed state 33 5000 40 20261219`。main（fd84c53）と枝を交互に 3 回。`encode` の中で、`landscapes` の欄を `Err` を返す形で書くと、`encode` が 1,174 から 1,270 ns に延びた（+8 パーセント。原因は調べていない。`Err` の分岐を `assert!` に変えると 1,181 ns に戻った）。落とせない前提は、エンジンの一覧の容量が 6 であること（`MAX_LANDSCAPES`）で、`Inline::push` が超えれば止まる。残る増加は、区画 2 つの分である。
+`speed state 33 5000 40 20261219`。`encode` の中で、`landscapes` の欄を `Err` を返す形で書くと、`encode` が 1,174 から 1,270 ns に延びた（+8 パーセント。原因は調べていない。`Err` の分岐を `assert!` に変えると 1,181 ns に戻った）。落とせない前提は、エンジンの一覧の容量が 6 であること（`MAX_LANDSCAPES`）で、`Inline::push` が超えれば止まる。残る増加は、区画 2 つの分である。
 
 ### 後の作業
 
