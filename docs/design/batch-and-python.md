@@ -267,10 +267,11 @@ Python のテスト（`cd python && uv run --locked pytest -q`）:
 - `possessed_worlds` は、1つの決定で本物と1つの写しを比べる。2つの世界を同じ答えで何手も進めて比べることはしていない。行は観測の関数なので、観測が等しいことは main の検査が示し、ここでは、その観測を書く関数（`actor_row`）が決める人の観測を書くことを示す。
 - 行から Possession のターンと分からない決定（操る人が自分への Attack に答える）がある。方策がそれを要るかは測っていない。
 - `TurnKinds` の既定は、行だけで普通のターンと決まる所を読まない。全部読む版（`checking=True`）と2つの王国の 12,800 行で食い違いがなかったが、ほかの方策で同じかは測っていない。
+- 失敗した `reset` の文言が「対局は走っていない」と言う誤り（呼び出し側の旗 `games_moved` の誤り）は、どのテストも捕まえない。Python から届かない道である。文言を作る純粋な関数 `setup_text` はテストする（`a_set_up_error_names_the_games_that_run_only_after_a_step_moved_them`）が、呼び出しの側の旗は試せない。
 
 ## 速さ
 
-エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` の表もそこにある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 2 になったので、行を書く時間は今は長い。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
+エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` の表もそこにある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 2 になった。版 2 での行を書く時間は、ここでは測り直していない。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
 
 Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数> <2000000 / 行の数> <巡>`）。方策は Rust で印を読んで選ぶ。ns は1決定あたりで、エンジン、新しい対局、行を書く時間は `VecEnv` の計時（`Timing`）から読んだ。
 
