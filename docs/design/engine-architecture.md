@@ -284,60 +284,45 @@ impl After<Vassal> for Flipped {
 
 ## 区画と乱数で確かめたこと
 
-区画と乱数の単位（ブランチ `m1/kernel-zones`）で、`zones.rs`、`chance.rs`、`ids.rs` の `todo!()` を全部書いた。テストは `cd engine && cargo test --locked` で動き、どれもシードを固定しているので、同じ結果になる。
+`zones.rs`、`chance.rs`、`ids.rs` のテストは `cd engine && cargo test --locked` で動き、どれもシードを固定しているので、同じ結果になる。
 
 - 枚数が保たれる: 2人戦、24 種類、305 枚の区画で、1,000 個のシードから 120 回ずつ、合わせて 120,000 回の合法な移動を乱数で選んだ。`Move` の全部の動詞と `enter_play` が、それぞれ 1,000 回以上入る。毎回、`census` が準備の数と等しいこと、見た印が本当の数を超えないこと、山札の不明な位置の数が `pool` の枚数と等しいこと、`len` より後の位置が不明の印であること、捨て札に札がある時だけ一番上があり、それが捨て札にあることを確かめた（テスト `random_legal_moves_conserve_every_card`）。札が元の場所にない移動は、区画も `Chance` も変えない（テスト `moves_whose_card_is_gone_change_nothing`）。回数は `cargo test --locked --lib -- --nocapture random_legal moves_whose` が表示する。
 - 動詞の表: 上の表の行ごとに1つのテストがあり、名前は `row_` と行の最初の列である。元と先の枚数、誰が知るか、両方の区画の見た印を確かめる。
 - 山札の決まり: 分かった位置を上から順に引く。見た位置は後で同じ札として引かれる。2枚の山札に4枚を求めると、2枚を先に固定し、シャッフルした札をその下に置く（山札から取る 8 つの動詞で）。シャッフルは相手が捨て札について見たことを消す。`len` より後の位置を不明の印に戻すので、同じ局面の2つの状態は等しい。
 - 引きの分布: 3 Copper、2 Silver、1 Gold の不明な山札を 60,000 回引き切り、位置ごとの種類の数と、最初の2枚の種類の組の数が、二項分布の期待値から標準偏差の 5 倍以内にあることを確かめた。27 個の数のどれかが正しい実装で外れる確率は、和の上界で 1.6e-5 以下である（テスト `the_lazy_draw_has_the_distribution_of_a_shuffle`）。
 - 乱数: 生成器は SplitMix64（Steele、Lea、Flood の OOPSLA 2014 の論文と、Vigna の参照実装 `splitmix64.c`）にした。依存を足さず、どのプラットフォームでも同じ列になる。`rand_xoshiro` の公開のテストにある 50 個の参照値を再現する（テスト `rng_reproduces_the_published_splitmix64_values`）。範囲の乱数は Lemire の掛け算と棄却の方法である。棄却の条件は2つの関数で確かめた。非公開の `below_with` には選んだ入力を直接与える（テスト `below_rejects_exactly_the_surplus_inputs`、n = 3 と 2^63 + 1）。公開の `Rng::below` には、最初の値が選んだ入力になる種を作って通し、積の下半分が 0、しきい値の下、しきい値、その上、n − 1、n になる 22 個の場合で、結果と読んだ値の数を独立の Python の実装と比べる（テスト `below_rejects_exactly_the_inputs_lemire_s_method_rejects`）。`Rng::below` の値そのものも、9 個の n で同じ Python の実装と比べる（テスト `rng_and_below_match_an_independent_reference`）。3 × 2^30 の範囲で 300,000 回引いて偏りがないことを測った。Boon と Hex は、立っているビットから一様に選ぶ。12 個の番号の空でない部分集合の全部で、選んだ番号が集合の中にあることも確かめた。
-- 見た印が漏らさないこと（PR 15 のレビューの独立のテストを取り込んだ）: 公開の履歴が同じで、隠れた札だけが違う2つの局面で同じ移動を続け、相手に見えるものが違った所で止める。それまでの間、相手の印は2つの局面で等しい（テスト `marks_never_tell_apart_two_worlds_the_other_player_cannot`。`reveal` を含む）。`reveal` で同じ種類を2回見せた手札が、その種類を1枚持つか2枚持つかで印が変わらないことは、テスト `showing_one_kind_twice_proves_one_copy_whatever_the_hand_holds` が確かめる。比べた回数は `cargo test --locked --lib -- --nocapture marks_never` が表示する。
+- 見た印が漏らさないこと: 公開の履歴が同じで、隠れた札だけが違う2つの局面で同じ移動を続け、相手に見えるものが違った所で止める。それまでの間、相手の印は2つの局面で等しい（テスト `marks_never_tell_apart_two_worlds_the_other_player_cannot`。`reveal` を含む）。`reveal` で同じ種類を2回見せた手札が、その種類を1枚持つか2枚持つかで印が変わらないことは、テスト `showing_one_kind_twice_proves_one_copy_whatever_the_hand_holds` が確かめる。比べた回数は `cargo test --locked --lib -- --nocapture marks_never` が表示する。
 - 枚数が保たれる、別の選び方: 3 から 6 種類の小さな対局で、合法かどうかを問わずどの動詞もどの引数でも選び、選択と場への出入りを間に混ぜても、`census` と上の不変条件が保たれる（テスト `conservation_holds_under_any_verb_with_any_argument`）。回数は `cargo test --locked --lib -- --nocapture any_verb` が表示する。
 - 間に見る、山札の上に置く、シャッフルが入っても、引きはシャッフルと同じ分布になる（テスト `looks_a_topdeck_and_a_reshuffle_between_draws_keep_the_distribution_of_a_shuffle`）。
 - 一番上の偶然: Clean-up、何枚かを一度に捨てる時、脇の群を捨てる時の一番上は、捨てた札から `Chance` で選ばれ、各種類が持つ枚数の割合で出る（テスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded`）。
-- 確かめていないこと: ログからの再生の `Script` と `Recorder`（`log.rs` はこの単位の範囲の外で、`todo!()` のまま）。状態の複製の時間。ターンの手順からの呼び出し（まだない）。
-- PR 15 のレビュー（`.orchestrate/dominion-engine/reports/review-pr15.md`、リポジトリの外）の FOR THE NEXT UNIT の8項目は、ターンと実行のループの単位のために記録した。統括が持ち越し、この単位では実装していない。
 
 ## 実行のループとターンで確かめたこと
 
-実行のループの単位（ブランチ `m1/kernel-loop`）で、準備（`setup.rs`）、フレームの積みと実行のループ（`frame.rs`）、決定（`decision.rs`）、状態の読み取り（`state.rs`）、手順の実行とターン（`turn.rs`）を書いた。準備が受け入れるのは、基本カード7種と王国カード5種（Village、Smithy、Festival、Laboratory、Market）だけである（`setup.rs` の `RUNS`）。ほかのカードは、準備が `SetupError::NotRunYet` で名指しして拒む。そのため、`turn.rs` と `card.rs` に残した `todo!()`（Event の購入、Debt の返済、Way の選択、窓の源の解決、Reckless の返却、Royal Carriage、Band of Misfits、Way of the Mouse、Overlord、酒場の札、Boon、Hex、State、Attack の相手ごとのループ）には、どの対局も届かない（テスト `setup_refuses_every_card_the_loop_does_not_run_by_name`）。
+準備が受け入れる種類は `setup.rs` の `RUNS` が決める。ほかのカードは、準備が `SetupError::NotRunYet` で名指しして拒むので、本体が未完成のカードに対局は届かない（テスト `setup_refuses_every_card_the_loop_does_not_run_by_name`）。
 
-- 自己検査: `engine/src/selfcheck.rs` が、王国ごとに対局を最後まで進める。王国は5種の空でない部分集合を一様に選ぶ。毎手、`census` が準備の数と等しいこと、区画の不変条件（`Zones::violation`）、フレームの積みが準備の上限以内であること、保留効果の数、選択が残っていないこと、合法手のない決定がないことを確かめる。1手の間にターンが変わらなければ、手から数えた使用の数を、エンジンのこのターンの使用の数（`Turn::played`）と比べる。終わった対局では、エンジンの得点を札から数え直した値と比べる。エージェントは、一様な乱数（`Uniform`）と、払える中で最も高い札を買う（`Greedy`）の2つである。偶数番の対局は `Rules::auto_single` を有効に、奇数番は無効にする。打ち切りのターン数は自己検査の値で、エンジンの決まりではない。`cd engine && cargo run --release --locked --example selfcheck -- 50000 1000 20261216 1000` を HEAD 821afee で1回実行した結果は次のとおり。同じコマンドを HEAD 8c50210 で実行した時も、下の数は全部同じだった。
-  - Uniform: 50,000 局。`step` は 23,644,740 回で、そのうち2つ以上の合法手がある決定は 17,197,173 回。打ち切り 0、panic 0、census の不一致 0、不変条件の破れ 0。
-  - Greedy: 50,000 局。`step` は 9,773,718 回、決定は 6,403,491 回。打ち切り 0、panic 0、census の不一致 0、不変条件の破れ 0。
-  - カードごとの使用（Uniform、Greedy の順）: Copper 10,083,620、5,490,579。Silver 1,389,809、1,391,370。Gold 52,888、1,090,735。Village 388,715、574,895。Smithy 230,370、561,198。Festival 67,815、154,926。Laboratory 71,011、157,485。Market 67,629、154,230。
-- 再生: 同じ実行の最後で、1,000 局のすべてについて、シードと記録した手から再生した最後の状態が元と等しかった。途中の決定点で写した状態を別の手で最後まで進めても、元の状態は変わらなかった（出力の行 `replay games=1000 replays_equal=1000 copies_independent=1000`）。
-- 準備の上限（容量の表の3行）。
-  - `stack_bound`: `setup.rs` の `stack_bound_of` が、ループの積むフレームから種類ごとに導く。使用の下には、Action の決定と `Resolved` の2つがあり、財宝なら財宝の決定、`PlayAll`、`Resolved` の3つがある。使用は `Played` の窓と `Playing` を積み、Attack なら `AttackPlayed` の窓を足す。`Playing` はフックの書くフレーム（`RUNS` の `plan`）に替わる。実行中の手順は、自分の代わりに2つまで積む（シャッフルの窓ともう一度の引く手順、または移動の窓と `Deliver`）。使用の外で最も深いのは Clean-up の 4 である。`plan` は、テスト `each_hook_writes_the_frames_setup_counts` がフックを実際に動かして数える。上限は、Market のある王国で 7、基本カードだけなら 5 になる（テスト `the_stack_bound_follows_the_deepest_kind`）。自己検査で測った最大は 7 で、上限と等しい。
-  - `pending_bound`: 受け入れる種類はどれも保留効果を登録しないので 0。測った最大も 0。
-  - `pinned_bound`: 受け入れる種類はどれも別の札を使わず、何も登録しないので、固定される場の記録は解決中の使用の1枚だけで、1。測った最大も 1。
-  - どの値も容量（96、24、64）より小さく、受け入れる王国を1つも拒まない。
-  - ほかに測った最大は、生きている場の記録 29（Greedy）、山札の長さ 78、1局の札の総数 220（基本の山 150、初期の山札 20、王国の山 50）。`DECK_CAP`（今は 1024）より小さい。測るのは `Steps` で、`flush` のたびに記録する（`Steps::measuring`）。`Steps` は状態の外にあるので、測っても対局は変わらない。
+- 自己検査: `engine/src/selfcheck.rs` が、王国ごとに対局を最後まで進める。毎手、`census` が準備の数と等しいこと、区画の不変条件（`Zones::violation`）、フレームの積みが準備の上限以内であること、保留効果の数、選択が残っていないこと、合法手のない決定がないことを確かめる。1手の間にターンが変わらなければ、手から数えた使用の数を、エンジンのこのターンの使用の数（`Turn::played`）と比べる。終わった対局では、エンジンの得点を札から数え直した値と比べる。エージェントは、一様な乱数（`Uniform`）と、払える中で最も高い札を買う（`Greedy`）の2つである。偶数番の対局は `Rules::auto_single` を有効に、奇数番は無効にする。打ち切りのターン数は自己検査の値で、エンジンの決まりではない。CI は `cd engine && cargo run --quiet --release --locked --example selfcheck -- 2000 200 1 1000` を動かす（`ci/checks/32-engine-games.sh`）。
+- 再生: 自己検査は、全部の対局について、シードと記録した手から再生した最後の状態が元と等しいことと、途中の決定点で写した状態を別の手で最後まで進めても元の状態が変わらないことを確かめる（出力の行 `replay games=… replays_equal=… copies_independent=…`）。
+- 準備の上限（容量の表の3行）: `stack_bound` は `setup.rs` の `stack_bound_of` が、ループの積むフレームから種類ごとに導く。`plan` は、テスト `each_hook_writes_the_frames_setup_counts` がフックを実際に動かして数え、上限が最も深い種類に従うことはテスト `the_stack_bound_follows_the_deepest_kind` が守る。自己検査は、測った最大が上限を超えれば失敗にする。値と測った最大は容量の表にある。
 - ルールのテスト（`turn.rs` の `rules` と `setup.rs` のテスト。ルールブックのページをコメントに書いた）: 初期の山札と手札、2人戦の山の大きさ、Province の山が空になったターンの終わりでの終了、Supply の山が3つ空なら終わり2つなら続くこと、得点と同点の決まり、1ターンの Action、Buy、コインの数、Clean-up の捨てと引き、まとめて出すモードが自動で出してよい財宝だけを出すこと。
-- 決定のテスト: この単位で届く決定は、Action、財宝、購入の3種類である。窓は候補がないので決定にならない。それぞれで、合法手の一覧、拒まれる手が状態を変えないこと、各合法手が受け入れられることを確かめた（テスト `the_action_decision`、`the_treasure_decision`、`the_buy_decision`）。`auto_single` を無効にすると1つしか手のない決定が返ることも、`the_action_decision` が確かめる。
-- 速さ（暫定）: 共有のマシン（Apple M4 Max、16 コア）で、`cd engine && cargo run --release --locked --example speed -- 10000 10000000` を1回実行した。HEAD 821afee で、直前と直後の 1 分の load average は 3.19 と 3.18（`sysctl -n vm.loadavg`）。一様な乱数のエージェントが、5種の王国で 10,000 局、3,609,448 回の決定を 3.779 秒で進めた。1秒あたり 2,646 局、955,103 回の決定である。最初の対局の 200 手目の状態（5,732 バイト）の複製は、1,000 万回で 0.539 秒、1回 53.9 ns だった。どれも1回の測定で、ほかの測定とは比べていない。
-- 受け入れるカードが通らない道: 集合を選ぶ決定（`pick_legal`、`apply_pick`）と、`after` への結果の受け渡し（`Deliver`）とカード自身の決定は、準備の確認を通さずに作った対局で、Cellar と Vassal を使って確かめた（テスト `a_set_pick_runs_one_kind_per_decision_in_non_decreasing_order`、`an_after_frame_receives_the_outcome_of_the_step_above_it`）。カードの振る舞いのテストではなく、ループのテストである。追加ターンの列 `ExtraTurns::end_turn` は、列の型と 2,000 通りの 30 ターンの並びで比べ、満杯の時の扱いも確かめた（テスト `end_turn_follows_the_queue_model`、`a_full_queue_joins_a_matching_entry_or_counts_the_turn_dropped`）。
-- レビューの後の直し（PR 16 の直しの回）。レビュー役が植えた誤り 45 件のうち 10 件は、どのテストも落とさなかった。次のテストを足した。
+- 決定のテスト: Action、財宝、購入の決定について、窓は候補がなければ決定にならない。それぞれで、合法手の一覧、拒まれる手が状態を変えないこと、各合法手が受け入れられることを確かめた（テスト `the_action_decision`、`the_treasure_decision`、`the_buy_decision`）。`auto_single` を無効にすると1つしか手のない決定が返ることも、`the_action_decision` が確かめる。
+- 受け入れるカードが通らない道: 集合を選ぶ決定（`pick_legal`、`apply_pick`）と、`after` への結果の受け渡し（`Deliver`）とカード自身の決定は、準備の確認を通さずに作った対局で、Cellar と Vassal を使って確かめた（テスト `a_set_pick_runs_one_kind_per_decision_in_non_decreasing_order`、`an_after_frame_receives_the_outcome_of_the_step_above_it`）。カードの振る舞いのテストではなく、ループのテストである。追加ターンの列 `ExtraTurns::end_turn` は、獲得したターンを全部残すか、捨てたと数えることを、並びを変えて確かめる（テスト `end_turn_keeps_every_turn_earned_or_counts_it_dropped`、`a_full_queue_counts_the_turn_dropped`）。
+- 次のテストが、ルール・決定・自己検査の誤りを落とす。
   - ルール（`turn.rs` の `rules`）: 使わなかった Action、Buy、コインが次のターンに残らないこと（`unused_actions_buys_and_coins_are_gone_at_the_next_turn`）。コストと等しいコインで買え、1 少ないと買えないこと（`a_card_is_bought_with_coins_equal_to_its_cost_and_not_one_less`）。Province が1枚残るターンでは続き、0 枚で終わること（`one_province_left_goes_on_and_none_left_ends_the_game`）。Copper の山も空の山に数えること（`the_copper_pile_counts_among_the_three_empty_piles`）。Night の決定は Night の種類がある時だけ出ること（`the_night_decision_appears_only_with_a_night_kind`。準備の確認を通さずに Werewolf を入れて作り、使わない）。
   - 決定: `Legal::write_mask` が、届く3種類の決定で、行動の空間の全部の番号について合法手の一覧と答えの道に一致し、空間の外に書かないこと（`the_mask_matches_the_legal_list_and_the_answer_path`）。
-  - 自己検査（`selfcheck.rs`）: 確認ごとに、壊した状態を渡すと失敗を報告すること。census の不一致、区画の不変条件、スタックと保留効果の上限、残った選択、合法手のない決定、使用の数の不一致、得点の数え直し、固定される場の記録の上限。区画の不変条件はどの動詞でも壊せないので、`zones.rs` にテスト専用の `break_discard_top` を足した。複製の確認は、写しと元を同じ手で進めて比べ、別の手で最後まで進めた写しの後に元を保存した写しと比べる形に替えた（PR 16 のレビューの copy_same）。`State` は `Copy` なので、前の確認は失敗できなかった。`cd engine && cargo run --quiet --release --locked --example selfcheck -- 0 1000 20261216 1000` の出力は `replay games=1000 replays_equal=1000 copies_independent=1000` だった。
-  - 引く回数の上限: 終わらない対局は、実行のループの中で回り続け、`step` が戻らない。テストと自己検査は、引く回数に上限を持つ乱数（`selfcheck::Capped`）を使い、上限を超えるとメッセージ付きで panic する。上限はテストの値（10,000 枚）と、自己検査の値（打ち切りのターン数 + 2 に `DECK_CAP` を掛けた数）で、エンジンの決まりではない。ターンを進めるテストの補助（`until`）も、50 手で失敗する。この上限が終わらない対局を捕まえるのは、引き続ける間だけである（PR 16 の第2回のレビューの S6）。引かずに回り続ける対局は、基本セットの単位で入れたエンジンの決まり（`docs/rules/turn-structure.md` の A1）で `step` が2ターン以内に戻るようになり、自己検査の打ち切りのターン数が捕まえる。テストのビルドでは、実行のループの1回の実行が 10,000 回回っても呼び出し側への決定に届かなければ、メッセージ付きで panic する（`frame.rs` の `TEST_PASSES`）。A1 が働かない、Attack のループが相手を何度も回る、といった引かずに回り続ける誤りは、テストを止めずに失敗させる。全部のテストは上限 500 でも通った（`TEST_PASSES` を 500 にして `cargo test --locked --lib` を1回）。release のビルドの自己検査には入らない。
-  - 植えた誤りを1つずつ入れて `cd engine && cargo test --locked --lib` を実行し、戻した。どれも1つ以上のテストが落ち、実行は通常と同じ約 20 秒で終わった。結果の一覧は PR 16 の本文にある。新しいテストが見つけたエンジンの誤りはない。
-- 確かめていないこと: 窓に候補がある時の決定と解決（受け入れるカードに窓の源がない）。Possession のターンの操る人への見え方。観測、サンプリング、ログからの再生、まとめて進める環境（この単位の範囲の外）。
+  - 自己検査（`selfcheck.rs`）: 確認ごとに、壊した状態を渡すと失敗を報告すること。census の不一致、区画の不変条件、スタックと保留効果の上限、残った選択、合法手のない決定、使用の数の不一致、得点の数え直し、固定される場の記録の上限。区画の不変条件はどの動詞でも壊せないので、`zones.rs` にテスト専用の `break_discard_top` を足した。複製の確認は、写しと元を同じ手で進めて比べ、別の手で最後まで進めた写しの後に元を保存した写しと比べる（`State` は `Copy` なので、写しを進めて元が変わらないことは、保存した写しとの比較でしか確かめられない）。
+  - 引く回数の上限: 終わらない対局は、実行のループの中で回り続け、`step` が戻らない。テストと自己検査は、引く回数に上限を持つ乱数（`selfcheck::Capped`）を使い、上限を超えるとメッセージ付きで panic する。上限はテストの値（10,000 枚）と、自己検査の値（打ち切りのターン数 + 2 に `DECK_CAP` を掛けた数）で、エンジンの決まりではない。ターンを進めるテストの補助（`until`）も、50 手で失敗する。この上限が終わらない対局を捕まえるのは、引き続ける間だけである。引かずに回り続ける対局は、基本セットの単位で入れたエンジンの決まり（`docs/rules/turn-structure.md` の A1）で `step` が2ターン以内に戻るようになり、自己検査の打ち切りのターン数が捕まえる。テストのビルドでは、実行のループの1回の実行が 10,000 回回っても呼び出し側への決定に届かなければ、メッセージ付きで panic する（`frame.rs` の `TEST_PASSES`）。A1 が働かない、Attack のループが相手を何度も回る、といった引かずに回り続ける誤りは、テストを止めずに失敗させる。release のビルドの自己検査には入らない。
 
 ## 実行のループの単位で決めたこと
 
 - 候補のない窓は、Stop も出さずに閉じ、決定にならない（`docs/rules/turn-structure.md` の W7）。`Option<Source>` の答えの候補は、窓そのものから数える（`Among` を `Window` にした）。
 - フェイズの決定は、答えた時に次のフェイズを積む。決定の種類は `Asker::Turn(フェイズ)` で、番号はフェイズの決定が 0、窓が 1、Way の選択が 2 である。
-- エンジンのフレームを足した: `SetPhase`、`UseAction`、`Pay`、`PlayAll`、`NextPlay`、`CleanupDiscard`、`Fire`。まとめて出すモードは `PlayAll` が1枚ずつ使って自分を積み直すので、何枚出してもスタックは1段で済む。
-- 使用が終わると（`NextPlay` で残りの回数が 0 の時）、場の記録の使用中の印を外す。外さないと、記録が数に落ちない（PR 15 のレビューの FOR THE NEXT UNIT の5）。
-- 引く手順は、山札が足りず捨て札に札がある時、先にシャッフルしてシャッフルの窓を開き、窓の後でもう一度動く。何枚かを一度に捨てる手順と廃棄する手順は、動かした後に選択を消す（同 FOR THE NEXT UNIT の4）。
+- エンジンのフレーム: `SetPhase`、`UseAction`、`Pay`、`PlayAll`、`NextPlay`、`CleanupDiscard`、`Fire`。まとめて出すモードは `PlayAll` が1枚ずつ使って自分を積み直すので、何枚出してもスタックは1段で済む。
+- 使用が終わると（`NextPlay` で残りの回数が 0 の時）、場の記録の使用中の印を外す。外さないと、記録が数に落ちない。
+- 引く手順は、山札が足りず捨て札に札がある時、先にシャッフルしてシャッフルの窓を開き、窓の後でもう一度動く。何枚かを一度に捨てる手順と廃棄する手順は、動かした後に選択を消す。
 - 最初のターンは P0 が行う。ルールブックは最初のプレイヤーを無作為に選ぶ（Dominion2nd の PDF 4 ページ目）。席の割り当てを呼び出し側の乱数で行えば、同じになる。
-- 準備は、王国の山が 10 より少ない王国も受け入れる。ルールブックは王国の山を 10 とする（Dominion2nd の PDF 3 ページ目）が、ループが動かす王国カードは5種しかない。自己検査の王国は、その5種の空でない部分集合である。
-- 保留効果は、登録した順に表に入る。前は `Steps::flush` が逆順に入れていた（第3回のレビューの KERNEL UNIT INPUT の5）。
-- `KingdomRule::generate` は `Result` を返す。`RatedKingdom` は、Q-0001 が答えられるまで `SetupError::RuleUnknown` を返す。`SetupError` に `NotRunYet`、`NotALandscape`、`Duplicate`、`RuleUnknown` を足した。
-- `zones.rs` に、ループと自己検査のための読み取りを足した: `add_pile`、`in_supply`、`empty_supply_piles`、`owned`、`records`、`violation`、`Played` の読み取り。移動の振る舞いは変えていない。
-- `engine/src/lib.rs` の `dead_code` と `unused_variables` の許可は残した。外すと、この単位の範囲の外のカードのファイルで、使わないフックの引数が警告になる。（`m1-hygiene-2` で外した。上の「検査の限界」を見る。）
+- 準備は、王国の山が 10 より少ない王国も受け入れる。ルールブックは王国の山を 10 とする（Dominion2nd の PDF 3 ページ目）。
+- 保留効果は、登録した順に表に入る。`Steps::flush` が逆順に入れる形はやめた。
+- `KingdomRule::generate` は `Result` を返す。`RatedKingdom` は、Q-0001 が答えられるまで `SetupError::RuleUnknown` を返す。`SetupError` に `NotRunYet`、`NotALandscape`、`Duplicate`、`RuleUnknown` を持つ。
 
 ## 観測、サンプリング、ログ（観測の単位）
 
