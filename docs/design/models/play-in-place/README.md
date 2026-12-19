@@ -37,7 +37,7 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
 
 最も長いのは `Commands.cfg` である（数、時間、測り方は設計の文書の「数」）。macOS の `mktemp -d` は利用者ごとの一時ディレクトリに作り、`$out` は残る。出力を見終えたら消す。
 
-歴史（`log`、`open`）は手順が読まない記録なので、手順が届く状態は歴史を足す前と同じはずである。それを、歴史を除いた見方 `ProcView` で数えて確かめる。各本体と双子の組の `.cfg` に `VIEW ProcView` を足した一時の設定で動かし、「異なる状態」が歴史を足す前の数（設計の文書の「数」）と同じになることを見る:
+歴史（`log`、`open`）は手順が読まない記録なので、手順が届く状態は歴史を足す前と同じはずである。それを、歴史を除いた見方 `ProcView` で数えて確かめる。各本体と双子の組の `.cfg` に `VIEW ProcView` を足した一時の設定で動かし、「異なる状態」が設計の文書の「数」の表の「歴史を除いた異なる状態」の列と同じになることを見る:
 
     for c in Commands Inherit Mouse InheritWide MouseWide TwinEstate TwinOverlord TwinMouse; do { cat "$c.cfg"; echo "VIEW ProcView"; } > "$out/$c-view.cfg"; "$J" -XX:+UseParallelGC -cp "$T" tlc2.TLC -workers 4 -metadir "$out/states-$c-view" -noGenerateSpecTE -config "$out/$c-view.cfg" MC.tla > "$out/$c-view.txt"; printf '%s: %s\n' "$c" "$(grep 'distinct states found' "$out/$c-view.txt")"; done
 
