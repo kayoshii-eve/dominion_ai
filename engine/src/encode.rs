@@ -17,7 +17,7 @@ use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 1;
+pub const VERSION: i16 = 2;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
@@ -29,12 +29,15 @@ pub const KINDS: usize = 63;
 pub const DECK: usize = 320;
 /// The largest turn number a row holds: `turn_number` and `turns` are `int16`.
 pub const MAX_TURN: u16 = i16::MAX as u16;
+/// Landscapes one game can hold: the capacity of the engine's list of them, which `encode`
+/// asserts (a game cannot hold more, and no kingdom setup accepts has more than two).
+pub const MAX_LANDSCAPES: usize = 6;
 
 const P0: Player = Player::P0;
 const P1: Player = Player::P1;
 
 /// The zones in the order of the `size` and `known` blocks.
-pub const ZONES: [Zone; 14] = [
+pub const ZONES: [Zone; 16] = [
     Zone::Hand(P0),
     Zone::Hand(P1),
     Zone::Deck(P0),
@@ -49,6 +52,8 @@ pub const ZONES: [Zone; 14] = [
     Zone::Aside(P1),
     Zone::Supply,
     Zone::Trash,
+    Zone::PossessedTrash(P0),
+    Zone::PossessedTrash(P1),
 ];
 
 /// Phase numbers in the `asker` and `phase` fields.
@@ -94,7 +99,7 @@ impl Field {
 
 /// The layout. Each field starts where the one before it ends; `FIELDS` lists them in order.
 pub mod field {
-    use super::{Field, DECK, KINDS, ZONES};
+    use super::{Field, DECK, KINDS, MAX_LANDSCAPES, ZONES};
     use crate::Legal;
 
     pub const VERSION: Field = Field {
@@ -169,9 +174,42 @@ pub mod field {
         "discard_top",
         "card number on top of each player's discard pile; -1 when none",
     );
+    pub const DEBT: Field = Field::after(&DISCARD_TOP, "debt", 2, "(2,)", "debt", "Debt tokens each player holds");
+    pub const LANDSCAPES: Field = Field::after(
+        &DEBT,
+        "landscapes",
+        MAX_LANDSCAPES,
+        "(6,)",
+        "landscapes",
+        "card number of each landscape of the game, ascending; -1 past the last",
+    );
+    pub const MOUSE: Field = Field::after(
+        &LANDSCAPES,
+        "mouse",
+        1,
+        "()",
+        "mouse",
+        "card number of the card Way of the Mouse sets aside; -1 when the game has no Way",
+    );
+    pub const INHERITED_BOUGHT: Field = Field::after(
+        &MOUSE,
+        "inherited_bought",
+        2,
+        "(2,)",
+        "inherited",
+        "1 when the player bought Inheritance, else 0",
+    );
+    pub const INHERITED_CARD: Field = Field::after(
+        &INHERITED_BOUGHT,
+        "inherited_card",
+        2,
+        "(2,)",
+        "inherited",
+        "card number under the player's Estate token; -1 when not bought or when no card qualified",
+    );
     pub const KIND_COUNT: Field =
-        Field::after(&DISCARD_TOP, "kinds", 1, "()", "known, unknown", "number of kinds in the game");
-    pub const SIZE: Field = Field::after(&KIND_COUNT, "size", ZONES.len(), "(14,)", "size", "cards in each zone");
+        Field::after(&INHERITED_CARD, "kinds", 1, "()", "known, unknown", "number of kinds in the game");
+    pub const SIZE: Field = Field::after(&KIND_COUNT, "size", ZONES.len(), "(16,)", "size", "cards in each zone");
     pub const CARD: Field = Field::after(
         &SIZE,
         "card",
@@ -184,7 +222,7 @@ pub mod field {
         &CARD,
         "known",
         ZONES.len() * KINDS,
-        "(14, 63)",
+        "(16, 63)",
         "known",
         "cards of each kind slot the viewer knows are in each zone",
     );
@@ -213,7 +251,7 @@ pub mod field {
         "the legal choices as action indices, in the engine's order; -1 past `legal_len`",
     );
 
-    pub const ALL: [Field; 25] = [
+    pub const ALL: [Field; 30] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -232,6 +270,11 @@ pub mod field {
         TURN_PLAYER,
         TURN_NUMBER,
         DISCARD_TOP,
+        DEBT,
+        LANDSCAPES,
+        MOUSE,
+        INHERITED_BOUGHT,
+        INHERITED_CARD,
         KIND_COUNT,
         SIZE,
         CARD,
@@ -243,7 +286,7 @@ pub mod field {
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 25] = field::ALL;
+pub const FIELDS: [Field; 30] = field::ALL;
 /// Entries in one row.
 pub const LEN: usize = field::LEGAL.offset + field::LEGAL.len;
 
@@ -296,31 +339,16 @@ impl Kinds {
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
-/// `Capacity` too when the game has a Way: this version has no column for a Way or for the card
-/// Way of the Mouse sets aside, so a row could not tell its plays apart. Called when a game is set
-/// up for the batch environment or the Python binding.
+/// A Way or an Event is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`).
+/// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
-    if obs.has_way() {
-        return Err(SetupError::Capacity {
-            what: "Ways in the game that a row of encoding version 1 can encode (no column for a Way or its set-aside card)",
-            need: 1,
-            max: 0,
-        });
-    }
-    if obs.has_inheritance() {
-        return Err(SetupError::Capacity {
-            what: "Events in the game that a row of encoding version 1 can encode (no column for a purchase, an Estate token or the card under it)",
-            need: 1,
-            max: 0,
-        });
-    }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
 
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 1 can encode",
+            what: "cards in the game that a row of encoding version 2 can encode",
             need: cards,
             max: DECK,
         });
@@ -414,7 +442,22 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number")?;
     for (i, p) in [P0, P1].into_iter().enumerate() {
         row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
+        row[f::DEBT.offset + i] = i16::from(obs.debt(p));
+        let heir = obs.inherited(p);
+        row[f::INHERITED_BOUGHT.offset + i] = heir.is_some() as i16;
+        row[f::INHERITED_CARD.offset + i] = heir.flatten().map_or(-1, card_number);
     }
+    let named = obs.landscapes();
+    assert!(named.len() <= MAX_LANDSCAPES, "the engine holds at most {MAX_LANDSCAPES} landscapes");
+    let slots = &mut row[f::LANDSCAPES.offset..f::LANDSCAPES.offset + MAX_LANDSCAPES];
+    slots.fill(-1);
+    for (o, c) in slots.iter_mut().zip(named) {
+        *o = card_number(*c);
+    }
+    if named.len() > 1 {
+        slots[..named.len()].sort_unstable();
+    }
+    row[f::MOUSE.offset] = obs.mouse().map_or(-1, card_number);
 
     let ids = kinds.as_slice();
     row[f::KIND_COUNT.offset] = ids.len() as i16;
@@ -572,6 +615,25 @@ impl<'a> Decoded<'a> {
         (v >= 0).then(|| card(v as usize))
     }
 
+    pub fn debt(&self, p: Player) -> u8 {
+        field::DEBT.of(self.row)[p.index()] as u8
+    }
+
+    /// The landscapes of the game, ascending by card number.
+    pub fn landscapes(&self) -> Vec<CardId> {
+        field::LANDSCAPES.of(self.row).iter().take_while(|&&v| v >= 0).map(|&v| card(v as usize)).collect()
+    }
+
+    pub fn mouse(&self) -> Option<CardId> {
+        let v = field::MOUSE.at(self.row);
+        (v >= 0).then(|| card(v as usize))
+    }
+
+    pub fn inherited(&self, p: Player) -> Option<Option<CardId>> {
+        let v = field::INHERITED_CARD.of(self.row)[p.index()];
+        (field::INHERITED_BOUGHT.of(self.row)[p.index()] == 1).then(|| (v >= 0).then(|| card(v as usize)))
+    }
+
     pub fn deck_position(&self, p: Player, i: u16) -> Option<Position> {
         let deck = &field::DECK_POSITION.of(self.row)[p.index() * DECK..(p.index() + 1) * DECK];
         match *deck.get(i as usize)? {
@@ -604,8 +666,14 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     check(&|| "phase".into(), d.phase() == obs.phase());
     check(&|| "turn_player".into(), d.turn_player() == obs.turn_player());
     check(&|| "turn_number".into(), d.turn_number() == obs.turn_number());
+    let mut landscapes = obs.landscapes().to_vec();
+    landscapes.sort_unstable();
+    check(&|| format!("landscapes {:?} against {landscapes:?}", d.landscapes()), d.landscapes() == landscapes);
+    check(&|| format!("mouse {:?} against {:?}", d.mouse(), obs.mouse()), d.mouse() == obs.mouse());
     for p in [P0, P1] {
         check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
+        check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p));
+        check(&|| format!("inherited of {p:?}"), d.inherited(p) == obs.inherited(p));
         for i in 0..=DECK as u16 {
             check(&|| format!("deck_position {i} of {p:?}"), d.deck_position(p, i) == obs.deck_position(p, i));
         }
@@ -626,6 +694,7 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::id;
     use crate::{Kingdom, Rng, Rules, State};
 
     fn game(seed: u64, decisions: usize) -> (State, Kinds) {
@@ -694,27 +763,196 @@ mod tests {
         );
     }
 
-    /// A game with a Way is refused when it is set up for a caller that encodes: the row has no
-    /// column for the Way or its set-aside card. The engine itself still runs it.
-    #[test]
-    fn a_game_with_a_way_is_refused_at_setup() {
-        let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse"]).and_then(|k| k.with_mouse("Village"));
-        let s = k.and_then(|k| k.start(Rules::default(), &mut Rng::new(1))).expect("a game with the Way");
-        let Err(SetupError::Capacity { what, need, max }) = check_setup(&s.observe(P0)) else { panic!("accepted") };
-        assert!(what.contains("encoding version 1") && what.contains("Way"), "{what}");
-        assert_eq!((need, max), (1, 0));
-        assert!(s.decision().is_some(), "the engine runs it");
+    /// A game from the kingdom named, on from its start until `stop` holds at some decision,
+    /// answering at random but taking a card of `want` whenever a decision offers one. The first
+    /// of seeds 1 to 60 whose game gets there; the tests below need positions no random game
+    /// reaches fast, and the seed makes each one the same every run.
+    fn reach(
+        piles: &[&str],
+        landscapes: &[&str],
+        mouse: Option<&str>,
+        want: &[CardId],
+        stop: impl Fn(&State) -> bool,
+    ) -> (State, Kinds) {
+        for seed in 1..=60 {
+            let k = Kingdom::from_names(piles, landscapes);
+            let k = match mouse {
+                Some(m) => k.and_then(|k| k.with_mouse(m)),
+                None => k,
+            };
+            let mut rng = Rng::new(seed);
+            let mut s = k.expect("a kingdom").start(Rules::default(), &mut rng).expect("set up");
+            let kinds = Kinds::of(&s.observe(P0));
+            for _ in 0..5_000 {
+                if stop(&s) {
+                    return (s, kinds);
+                }
+                if s.decision().is_none() {
+                    break;
+                }
+                let legal = s.legal();
+                let pick = legal
+                    .as_slice()
+                    .iter()
+                    .copied()
+                    .find(|c| matches!(c, Choice::Card(x) if want.contains(x)))
+                    .unwrap_or_else(|| legal.as_slice()[rng.below(legal.len() as u32) as usize]);
+                s.step(pick, &mut rng).expect("legal");
+            }
+        }
+        panic!("no game of seeds 1 to 60 reached the position");
     }
 
-    /// The same for Inheritance: a row has no column for the purchase or the Estate token's card.
+    fn bought_for(p: Player) -> [i16; 2] {
+        let mut bought = [0, 0];
+        bought[p.index()] = 1;
+        bought
+    }
+
+    fn row_of(s: &State, kinds: &Kinds, viewer: Player) -> (Observation, Vec<i16>) {
+        let view = s.observe(viewer);
+        let mut row = vec![0i16; LEN];
+        encode(&view, kinds, &mut row).expect("fits");
+        assert_eq!(difference(&view, &row), None, "the row gives back every reader");
+        (view, row)
+    }
+
+    /// Setup accepts a game with a Way: the row carries the Way and the card it sets aside.
+    /// The Way choice is a decision of the turn structure with two answers, Stop for the card's
+    /// own instructions and the Way's card number, and both are in the row's legal list.
     #[test]
-    fn a_game_with_inheritance_is_refused_at_setup() {
-        let k = Kingdom::from_names(&["Smithy"], &["Inheritance"]);
-        let s = k.and_then(|k| k.start(Rules::default(), &mut Rng::new(1))).expect("a game with the Event");
-        let Err(SetupError::Capacity { what, need, max }) = check_setup(&s.observe(P0)) else { panic!("accepted") };
-        assert!(what.contains("encoding version 1") && what.contains("Event"), "{what}");
-        assert_eq!((need, max), (1, 0));
-        assert!(s.decision().is_some(), "the engine runs it");
+    fn a_game_with_a_way_is_accepted_at_setup_and_its_row_carries_the_way() {
+        let way = id::WAY_OF_THE_MOUSE;
+        let asks = |s: &State| s.decision().is_some_and(|d| d.kind.step == 2 && matches!(d.kind.asker, Asker::Turn(_)));
+        let (s, kinds) = reach(&["Smithy"], &["Way of the Mouse"], Some("Village"), &[id::SMITHY], asks);
+        assert_eq!(check_setup(&s.observe(P0)), Ok(()));
+        let actor = s.decision().expect("the Way choice").actor;
+        for viewer in [P0, P1] {
+            let (view, row) = row_of(&s, &kinds, viewer);
+            assert_eq!(field::LANDSCAPES.of(&row), &[card_number(way), -1, -1, -1, -1, -1]);
+            assert_eq!(field::MOUSE.at(&row), card_number(id::VILLAGE), "the card the Way sets aside");
+            assert_eq!(view.mouse(), Some(id::VILLAGE));
+            if viewer == actor {
+                let want = [Choice::Stop.index() as i16, Choice::Card(way).index() as i16];
+                assert_eq!(legal_indices(&row), &want, "the card's own instructions, or the Way");
+            }
+        }
+    }
+
+    /// A game without a Way has no landscape and no set-aside card in the row.
+    #[test]
+    fn a_game_without_landscapes_has_none_in_its_row() {
+        let (s, kinds) = game(5, 40);
+        let (_, row) = row_of(&s, &kinds, P0);
+        assert_eq!(field::LANDSCAPES.of(&row), &[-1; MAX_LANDSCAPES]);
+        assert_eq!(field::MOUSE.at(&row), -1);
+        assert_eq!(field::DEBT.of(&row), &[0, 0]);
+        assert_eq!(field::INHERITED_BOUGHT.of(&row), &[0, 0]);
+        assert_eq!(field::INHERITED_CARD.of(&row), &[-1, -1]);
+    }
+
+    /// Setup accepts a game with Inheritance. After the purchase the row says who bought it, and
+    /// not the other player; the card under the token is set aside a decision later, and the row
+    /// holds -1 until then and its card number after.
+    #[test]
+    fn a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase() {
+        let event = id::INHERITANCE;
+        let owner = |s: &State| [P0, P1].into_iter().find(|&p| s.observe(p).inherited(p).is_some());
+        let (s, kinds) = reach(&["Smithy", "Village"], &["Inheritance"], None, &[event], |s| owner(s).is_some());
+        assert_eq!(check_setup(&s.observe(P0)), Ok(()));
+        let buyer = owner(&s).expect("a buyer");
+        let (view, row) = row_of(&s, &kinds, buyer.other());
+        assert_eq!(view.inherited(buyer), Some(None), "the token's card is not chosen yet");
+        assert_eq!(
+            (field::INHERITED_BOUGHT.of(&row), field::INHERITED_CARD.of(&row)),
+            (&bought_for(buyer)[..], &[-1, -1][..])
+        );
+        assert_eq!(field::LANDSCAPES.of(&row)[0], card_number(event));
+
+        let placed = |s: &State| [P0, P1].iter().any(|&p| matches!(s.observe(p).inherited(p), Some(Some(_))));
+        let (s, kinds) = reach(&["Smithy", "Village"], &["Inheritance"], None, &[event], placed);
+        let buyer = [P0, P1].into_iter().find(|&p| s.observe(p).inherited(p).is_some()).expect("a buyer");
+        let (view, row) = row_of(&s, &kinds, buyer);
+        let under = view.inherited(buyer).flatten().expect("a card under the token");
+        assert!([id::SMITHY, id::VILLAGE].contains(&under), "{}", under.name());
+        let mut card = [-1, -1];
+        card[buyer.index()] = card_number(under);
+        assert_eq!(
+            (field::INHERITED_BOUGHT.of(&row), field::INHERITED_CARD.of(&row)),
+            (&bought_for(buyer)[..], &card[..])
+        );
+        assert_eq!(view.inherited(buyer.other()), None);
+    }
+
+    /// The Event is a buy answer: some decision before the purchase lists its card number, and
+    /// the row's landscape list says that this number is a landscape of the game.
+    #[test]
+    fn the_event_is_a_buy_answer_in_the_legal_list() {
+        let event = id::INHERITANCE;
+        let offered = |s: &State| {
+            let Some(d) = s.decision() else { return false };
+            let legal = s.observe(d.actor).legal().expect("the actor's list");
+            legal.as_slice().contains(&Choice::Card(event))
+        };
+        let (s, kinds) = reach(&["Smithy", "Village"], &["Inheritance"], None, &[], offered);
+        let actor = s.decision().expect("a decision").actor;
+        let (_, row) = row_of(&s, &kinds, actor);
+        assert!(legal_indices(&row).contains(&(Choice::Card(event).index() as i16)), "the Event is a legal index");
+        assert!(field::LANDSCAPES.of(&row).contains(&card_number(event)));
+    }
+
+    /// Debt: right after the buy that gives it, the buyer's field holds the cost's Debt and the
+    /// other player's holds 0, in both players' rows.
+    #[test]
+    fn a_row_carries_each_players_debt() {
+        let owes = |s: &State| [P0, P1].iter().any(|&p| s.observe(p).debt(p) > 0);
+        let (s, kinds) = reach(&["Overlord", "Smithy"], &[], None, &[id::OVERLORD], owes);
+        let debtor = [P0, P1].into_iter().find(|&p| s.observe(p).debt(p) > 0).expect("a debtor");
+        let cost = i16::from(crate::ids::info(id::OVERLORD).cost.expect("Overlord has a cost").debt);
+        assert!(cost > 0, "Overlord's cost has Debt");
+        let mut want = [0, 0];
+        want[debtor.index()] = cost;
+        for viewer in [P0, P1] {
+            let (_, row) = row_of(&s, &kinds, viewer);
+            assert_eq!(field::DEBT.of(&row), &want, "viewer {viewer:?}");
+        }
+    }
+
+    /// The comparison sees a change in each of the landscape fields, in a game that has them.
+    #[test]
+    fn a_changed_entry_of_a_landscape_field_is_a_difference() {
+        let event = id::INHERITANCE;
+        let placed = |s: &State| [P0, P1].iter().any(|&p| matches!(s.observe(p).inherited(p), Some(Some(_))));
+        let (s, kinds) =
+            reach(&["Smithy", "Village"], &["Way of the Mouse", "Inheritance"], Some("Moat"), &[event], placed);
+        let buyer = [P0, P1].into_iter().find(|&p| s.observe(p).inherited(p).is_some()).expect("a buyer");
+        let (view, row) = row_of(&s, &kinds, P0);
+        let b = buyer.index();
+        let changes = [
+            ("landscapes", field::LANDSCAPES.offset, row[field::LANDSCAPES.offset] + 1),
+            ("landscapes end", field::LANDSCAPES.offset + 2, card_number(id::VILLAGE)),
+            ("mouse", field::MOUSE.offset, row[field::MOUSE.offset] + 1),
+            ("inherited_bought", field::INHERITED_BOUGHT.offset + b, 0),
+            ("inherited_bought other", field::INHERITED_BOUGHT.offset + 1 - b, 1),
+            ("inherited_card", field::INHERITED_CARD.offset + b, row[field::INHERITED_CARD.offset + b] + 1),
+            ("debt", field::DEBT.offset, 1),
+        ];
+        for (name, at, v) in changes {
+            let mut changed = row.clone();
+            assert_ne!(changed[at], v, "{name}: the change changes the entry");
+            changed[at] = v;
+            assert!(difference(&view, &changed).is_some(), "{name} changed and the row still compares equal");
+        }
+    }
+
+    /// A row of another encoding version is refused, not read.
+    #[test]
+    #[should_panic(expected = "a row of another encoding version")]
+    fn a_row_of_another_version_is_refused() {
+        let (s, kinds) = game(5, 10);
+        let (_, mut row) = row_of(&s, &kinds, P0);
+        row[field::VERSION.offset] = 1;
+        Decoded::new(&row);
     }
 
     /// A turn number past `MAX_TURN` is an error value, not a panic.
@@ -731,7 +969,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 1", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 2", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.

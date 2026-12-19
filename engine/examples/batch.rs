@@ -11,7 +11,8 @@
 //! The pool is the number of kingdom cards random kingdoms are drawn from (`selfcheck::pool`): 26
 //! for the base set alone, which plays the games of the units before the probe cards seed for
 //! seed, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
-//! every kingdom card the engine runs (31).
+//! every kingdom card the engine runs (31, with Overlord 33), 34 with Way of the Mouse, or 35 with
+//! the Event Inheritance as well.
 
 use std::hint::black_box;
 use std::process::ExitCode;
@@ -51,7 +52,11 @@ fn check(args: &[u64]) -> ExitCode {
     let probe = pool.contains(&"Possession");
     timed("lossless", &mut || {
         let l = batchcheck::lossless(games, seed, pool);
-        (l.to_string(), !l.failed())
+        // At a size where every landscape field must have been exercised, a pool that names Overlord,
+        // the Way or the Event must have reached Debt, the set-aside card and a purchase.
+        let seen = |card: &str, count: u64| games < 200 || !pool.contains(&card) || count > 0;
+        let live = seen("Overlord", l.debt) && seen("Way of the Mouse", l.mouse) && seen("Inheritance", l.inherited);
+        (l.to_string(), !l.failed() && live)
     });
     timed("two_worlds", &mut || {
         let t = batchcheck::two_worlds(sampled, opening, seed, pool);

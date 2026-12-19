@@ -20,7 +20,14 @@ class GameOverError(RuntimeError):
 
 class NativeVecEnv:
     def __init__(
-        self, n: int, seed: int, kingdom: list[str] | None = None, auto_single: bool = True, turn_limit: int = 1000
+        self,
+        n: int,
+        seed: int,
+        kingdom: list[str] | None = None,
+        auto_single: bool = True,
+        turn_limit: int = 1000,
+        landscapes: list[str] = ...,
+        mouse: str | None = None,
     ) -> None: ...
     @property
     def n(self) -> int: ...
@@ -67,7 +74,15 @@ class Game:
     state: the referee's object, which gives each agent only observe() of its own seat. Built by
     VecEnv.sample_game or determinize, it holds a sample dealt from one player's view."""
 
-    def __init__(self, kingdom: list[str], seed: int, auto_single: bool = True, turn_limit: int = 1000) -> None: ...
+    def __init__(
+        self,
+        kingdom: list[str],
+        seed: int,
+        auto_single: bool = True,
+        turn_limit: int = 1000,
+        landscapes: list[str] = ...,
+        mouse: str | None = None,
+    ) -> None: ...
     @property
     def decision(self) -> tuple[int, int, int, int, int] | None:
         """(actor, subject, asker_kind, asker, step), or None once the game is over."""

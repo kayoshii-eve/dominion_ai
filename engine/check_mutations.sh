@@ -447,9 +447,25 @@ expect aside_play_uncounted_in_a_replay "test result: FAILED" \
 expect window_open_after_the_card_left_play "test result: FAILED" \
   "edit src/turn.rs 's/if self\.when == When::ActionResolved \&\& matches!/if false \&\& matches!/'" \
   "a_replay_that_moves_the_card_to_the_mat_closes_its_window"
-expect check_setup_accepts_a_way "test result: FAILED" \
-  "edit src/encode.rs 's/    if obs\.has_way\(\) \{/    if false {/'" \
-  "a_game_with_a_way_is_refused_at_setup"
+# Encoding version 2 (m1-encoding-v2): setup refusing a game with a landscape; the other player's
+# Debt written where a player's own belongs; the card under an Estate token off by one in the
+# row; Way of the Mouse's card left out of the row; the landscape list in the engine's order and
+# not ascending; a game's possessed-trash zones left out of the row's zones.
+expect check_setup_refuses_a_landscape "test result: FAILED" \
+  "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if !obs.landscapes().is_empty() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
+  "_is_accepted_at_setup_and_its_row_carries"
+expect debt_of_the_other_player "test result: FAILED" \
+  "edit src/encode.rs 's/i16::from\(obs\.debt\(p\)\)/i16::from(obs.debt(p.other()))/'" \
+  "a_row_carries_each_players_debt"
+expect heir_card_off_by_one "test result: FAILED" \
+  "edit src/encode.rs 's/heir\.flatten\(\)\.map_or\(-1, card_number\)/heir.flatten().map_or(-1, |c| card_number(c) + 1)/'" \
+  "a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase"
+expect way_card_missing_from_the_row "test result: FAILED" \
+  "edit src/encode.rs 's/row\[f::MOUSE\.offset\] = obs\.mouse\(\)\.map_or\(-1, card_number\);/row[f::MOUSE.offset] = -1;/'" \
+  "a_game_with_a_way_is_accepted_at_setup_and_its_row_carries_the_way"
+expect landscapes_not_ascending "test result: FAILED" \
+  "edit src/encode.rs 's/\n        slots\[\.\.named\.len\(\)\]\.sort_unstable\(\);//'" \
+  "a_changed_entry_of_a_landscape_field_is_a_difference"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
@@ -458,8 +474,8 @@ expect turn_marker_at_clean_up "test result: FAILED" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
 # Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
 # player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
-# card left out of its owner's cards; the Event offered with Debt outstanding; encoding version 1
-# accepting a game with the Event; the self-check's record missing an Estate's play of its card.
+# card left out of its owner's cards; the Event offered with Debt outstanding; the self-check's
+# record missing an Estate's play of its card.
 expect event_bought_twice "test result: FAILED" \
   "edit src/turn.rs 's/\.is_some_and\(\|e\| e\.once_per_game\(\)\) && tokens\.events_used >> i & 1 != 0/.is_some_and(|e| e.once_per_game()) \&\& false/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
@@ -478,9 +494,6 @@ expect set_aside_card_not_its_owner_s "test result: FAILED" \
 expect event_offered_with_debt "test result: FAILED" \
   "edit src/turn.rs 's/if t\.buys == 0 \|\| tokens\.debt > 0 \{/if t.buys == 0 {/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
-expect check_setup_accepts_the_event "test result: FAILED" \
-  "edit src/encode.rs 's/    if obs\.has_inheritance\(\) \{/    if false {/'" \
-  "a_game_with_inheritance_is_refused_at_setup"
 expect record_misses_the_heir_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
   "selfcheck_runs_clean_with_the_event"

@@ -116,7 +116,10 @@ class VecEnv:
     """``n`` games stepped together, one row per game.
 
     ``kingdom`` names ten kingdom cards for every game; ``None`` draws ten at random per game
-    from ``dominion.kingdom_cards()``. With ``auto_single`` the engine answers a decision with
+    from ``dominion.kingdom_cards()``. ``landscapes`` names the Events and Ways of a named
+    kingdom ("Inheritance", "Way of the Mouse"), and ``mouse`` the kingdom card Way of the Mouse
+    sets aside; a kingdom or a game the engine refuses raises ``ValueError`` with the engine's
+    message when the environment is built. Random kingdoms have no landscape. With ``auto_single`` the engine answers a decision with
     one legal choice itself, except the first decision of a turn after a turn that returned
     none (rule A1), which still comes back with one legal choice. A game whose turn number
     passes ``turn_limit`` (1 to ``dominion.MAX_TURN_LIMIT``) after a step ends there, marked
@@ -150,8 +153,19 @@ class VecEnv:
         kingdom: Sequence[str] | None = None,
         auto_single: bool = True,
         turn_limit: int = DEFAULT_TURN_LIMIT,
+        *,
+        landscapes: Sequence[str] = (),
+        mouse: str | None = None,
     ):
-        self._env = NativeVecEnv(n, seed, list(kingdom) if kingdom is not None else None, auto_single, turn_limit)
+        self._env = NativeVecEnv(
+            n,
+            seed,
+            list(kingdom) if kingdom is not None else None,
+            auto_single,
+            turn_limit,
+            list(landscapes),
+            mouse,
+        )
         self.seed = seed
 
     @property

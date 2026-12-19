@@ -102,10 +102,10 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::NotALandscape(c) => format!("{} is not a landscape", c.name()),
         SetupError::Duplicate(c) => format!("{} is named twice", c.name()),
         SetupError::TooManyKinds { need, max } => {
-            format!("the kingdom needs {need} kinds of card and a game holds at most {max}")
+            format!("the kingdom needs {need} kinds of card and a game holds at most {max}: name fewer cards")
         }
         SetupError::Capacity { what, need, max } => {
-            format!("the kingdom needs {need} of {what} and the engine holds at most {max}")
+            format!("the kingdom needs {need} of {what}, and at most {max} fit: name a kingdom that needs fewer")
         }
         SetupError::RuleUnknown => "the rule that chooses kingdoms is not known".to_string(),
         SetupError::Mouse { card: Some(c), why } => format!("{} cannot be Way of the Mouse's card: {why}", c.name()),
@@ -113,15 +113,44 @@ fn setup_message(e: &SetupError) -> String {
     }
 }
 
-/// Ten kingdom cards by name.
-fn kingdom(names: &[String]) -> PyResult<Kingdom> {
+fn setup_error(e: SetupError) -> PyErr {
+    PyValueError::new_err(format!("kingdom: {}", setup_message(&e)))
+}
+
+/// Ten kingdom cards by name, the landscapes (Events, Ways) and Way of the Mouse's card.
+fn kingdom(names: &[String], landscapes: &[String], mouse: Option<&str>) -> PyResult<Kingdom> {
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let k = Kingdom::from_names(&refs, &[])
-        .map_err(|e| PyValueError::new_err(format!("kingdom: {}", setup_message(&e))))?;
+    let lands: Vec<&str> = landscapes.iter().map(String::as_str).collect();
+    let mut k = Kingdom::from_names(&refs, &lands).map_err(setup_error)?;
+    if let Some(card) = mouse {
+        k = k.with_mouse(card).map_err(setup_error)?;
+    }
     if names.len() != 10 {
         return Err(PyValueError::new_err(format!("kingdom: names {} kingdom cards, not ten", names.len())));
     }
     Ok(k)
+}
+
+/// A game of `k` as the batch environment and the single-game handle set it up: the engine's
+/// start, then the encoding's own check (`encode::check_setup`).
+fn set_up(k: Kingdom, rules: Rules, chance: &mut Rng) -> PyResult<State> {
+    let state = k.start(rules, chance).map_err(setup_error)?;
+    encode::check_setup(&state.observe(Player::P0)).map_err(setup_error)?;
+    Ok(state)
+}
+
+/// The kingdom a caller named, or `None` for random ones; landscapes and a Way's card need a
+/// named kingdom.
+fn named_kingdom(
+    kingdom: Option<Vec<String>>,
+    landscapes: Vec<String>,
+    mouse: Option<String>,
+) -> PyResult<Option<Kingdom>> {
+    match kingdom {
+        Some(names) => Ok(Some(self::kingdom(&names, &landscapes, mouse.as_deref())?)),
+        None if landscapes.is_empty() && mouse.is_none() => Ok(None),
+        None => Err(PyValueError::new_err("kingdom: landscapes and a Way's card need a named kingdom")),
+    }
 }
 
 /// What a set-up failure says. A failed `reset` starts no game and leaves the games that ran, so
@@ -164,19 +193,28 @@ struct NativeVecEnv {
 #[pymethods]
 impl NativeVecEnv {
     #[new]
-    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT))]
+    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         #[pyo3(from_py_with = games_arg)] n: usize,
         #[pyo3(from_py_with = seed_arg)] seed: u64,
         kingdom: Option<Vec<String>>,
         auto_single: bool,
         #[pyo3(from_py_with = limit_arg)] turn_limit: u16,
+        landscapes: Vec<String>,
+        mouse: Option<String>,
     ) -> PyResult<Self> {
-        let rule: Box<dyn KingdomRule + Send + Sync> = match kingdom {
-            Some(names) => Box::new(FixedKingdom(self::kingdom(&names)?)),
+        let rules = Rules { auto_single };
+        let rule: Box<dyn KingdomRule + Send + Sync> = match named_kingdom(kingdom, landscapes, mouse)? {
+            Some(k) => {
+                // A kingdom the engine or the encoding refuses fails here, with the engine's
+                // message, and not at the first `reset`.
+                set_up(k, rules, &mut Rng::new(seed))?;
+                Box::new(FixedKingdom(k))
+            }
             None => Box::new(random_kingdoms()),
         };
-        let env = Env::new(n, seed, Rules { auto_single }, rule, turn_limit).map_err(batch_error)?;
+        let env = Env::new(n, seed, rules, rule, turn_limit).map_err(batch_error)?;
         Ok(NativeVecEnv { env })
     }
 
@@ -344,19 +382,18 @@ impl Game {
     /// A new game of the ten kingdom cards named by `kingdom`, its chance outcomes from `seed`.
     /// It holds the true state: the referee's object.
     #[new]
-    #[pyo3(signature = (kingdom, seed, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT))]
+    #[pyo3(signature = (kingdom, seed, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None))]
     fn new(
         kingdom: Vec<String>,
         #[pyo3(from_py_with = seed_arg)] seed: u64,
         auto_single: bool,
         #[pyo3(from_py_with = limit_arg)] turn_limit: u16,
+        landscapes: Vec<String>,
+        mouse: Option<String>,
     ) -> PyResult<Self> {
         let mut chance = Rng::new(seed);
-        let state = self::kingdom(&kingdom)?
-            .start(Rules { auto_single }, &mut chance)
-            .map_err(|e| PyValueError::new_err(format!("kingdom: {}", setup_message(&e))))?;
-        encode::check_setup(&state.observe(Player::P0))
-            .map_err(|e| PyValueError::new_err(format!("kingdom: {}", setup_message(&e))))?;
+        let k = self::kingdom(&kingdom, &landscapes, mouse.as_deref())?;
+        let state = set_up(k, Rules { auto_single }, &mut chance)?;
         let kinds = Kinds::of(&state.observe(Player::P0));
         Ok(Game::of(state, chance, kinds, turn_limit))
     }

@@ -35,7 +35,7 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{id, CardId, Player, Slot, Types};
+use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
@@ -504,21 +504,16 @@ impl Observation {
     }
 
     /// Way of the Mouse's card, set aside for the game with no owner: public to both players all
-    /// game (Dominion-Menagerie-Rules p.14). `None` in a game without the Way. No zone holds it,
-    /// and the encoding (version 1) has no column for it.
+    /// game (Dominion-Menagerie-Rules p.14). `None` in a game without the Way. No zone holds it;
+    /// the encoding's `mouse` field carries it (version 2).
     pub fn mouse(&self) -> Option<CardId> {
         let m = self.masked.landscapes.mouse?;
         (self.masked.zones.unowned_aside().get(m) > 0).then(|| self.masked.id(m))
     }
 
-    /// Whether the game has a Way (public, as every landscape is).
-    pub(crate) fn has_way(&self) -> bool {
-        self.masked.has_way()
-    }
-
     /// `p`'s Inheritance, public to both players all game: `None` until `p` buys it, then the
-    /// card under `p`'s Estate token (`None` when no card qualified). No zone holds that card,
-    /// and the encoding (version 1) has no column for it.
+    /// card under `p`'s Estate token (`None` when no card qualified). No zone holds that card;
+    /// the encoding's `inherited_bought` and `inherited_card` fields carry it (version 2).
     pub fn inherited(&self, p: Player) -> Option<Option<CardId>> {
         match self.masked.inherited(p) {
             Heir::NotBought => None,
@@ -526,9 +521,15 @@ impl Observation {
         }
     }
 
-    /// Whether the game has Inheritance (public, as every landscape is).
-    pub(crate) fn has_inheritance(&self) -> bool {
-        self.masked.landscapes.ids.as_slice().contains(&id::INHERITANCE)
+    /// `p`'s Debt tokens: public to both players, as every token is.
+    pub fn debt(&self, p: Player) -> u8 {
+        self.masked.tokens[p.index()].debt
+    }
+
+    /// The landscapes of the game (Events, Ways), in the order the kingdom named them: public to
+    /// both players all game, as every landscape is.
+    pub fn landscapes(&self) -> &[CardId] {
+        self.masked.landscapes.ids.as_slice()
     }
 
     /// The other player's cards of `card` whose place among their hand, discard pile and deck

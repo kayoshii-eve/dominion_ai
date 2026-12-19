@@ -524,7 +524,7 @@ pub mod check {
     use crate::encode::{self, Decoded, Kinds};
     use crate::ids::Player;
     use crate::observe::Zone;
-    use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, Agent};
+    use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent};
     use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
     use crate::state::{Rules, State};
     use crate::turn::TurnKind;
@@ -563,11 +563,39 @@ pub mod check {
     /// The kingdom cards setup accepts among `pool`, ten at random per game. Over
     /// `selfcheck::BASE_SET` it draws, seed for seed, the kingdoms `random_kingdoms` drew while
     /// setup accepted those 26 cards alone.
-    pub fn pool_kingdoms(pool: &[&str]) -> UniformKingdom {
-        UniformKingdom { pool: accepted_kingdom_cards().into_iter().filter(|c| pool.contains(&c.name())).collect() }
+    pub fn pool_kingdoms(pool: &[&str]) -> PoolKingdoms {
+        let (cards, ways) = split_pool(pool);
+        PoolKingdoms {
+            piles: UniformKingdom {
+                pool: accepted_kingdom_cards().into_iter().filter(|c| pool.contains(&c.name())).collect(),
+            },
+            cards: cards.into_iter().map(String::from).collect(),
+            ways: ways.into_iter().map(String::from).collect(),
+        }
     }
 
-    /// `cards` in every game and the rest of ten from `pool`, each set equally likely: the games
+    /// The kingdoms of `pool_kingdoms`: ten piles as `UniformKingdom` draws them, then, when the
+    /// pool names landscapes, the Way and the Event as `selfcheck::random_kingdom_of` adds them.
+    /// A pool without a landscape draws nothing more, so its games are the ones it played before
+    /// the row carried landscapes.
+    pub struct PoolKingdoms {
+        piles: UniformKingdom,
+        cards: Vec<String>,
+        ways: Vec<String>,
+    }
+
+    impl KingdomRule for PoolKingdoms {
+        fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            let piles = self.piles.generate(rng)?;
+            let names: Vec<&str> = piles.piles.as_slice().iter().map(|c| c.name()).collect();
+            let cards: Vec<&str> = self.cards.iter().map(String::as_str).collect();
+            let ways: Vec<&str> = self.ways.iter().map(String::as_str).collect();
+            Ok(with_ways(rng, &names, &cards, &ways))
+        }
+    }
+
+    /// `cards` in every game and the rest of ten from `pool`, each set equally likely, then the
+    /// pool's landscapes as `pool_kingdoms` adds them: the games
     /// of a check that must reach the turns those cards make (Possession, Outpost), which a
     /// kingdom drawn from the whole pool seldom holds.
     pub struct WithCards {
@@ -577,7 +605,8 @@ pub mod check {
 
     impl KingdomRule for WithCards {
         fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
-            let mut names: Vec<&str> = self.pool.iter().copied().filter(|n| !self.cards.contains(n)).collect();
+            let (all, ways) = split_pool(self.pool);
+            let mut names: Vec<&str> = all.iter().copied().filter(|n| !self.cards.contains(n)).collect();
             let n = (10 - self.cards.len()).min(names.len());
             for i in 0..n {
                 let j = i + rng.below((names.len() - i) as u32) as usize;
@@ -585,7 +614,7 @@ pub mod check {
             }
             names.truncate(n);
             names.extend_from_slice(self.cards);
-            Kingdom::from_names(&names, &[])
+            Ok(with_ways(rng, &names, &all, &ways))
         }
     }
 
@@ -687,9 +716,13 @@ pub mod check {
         /// Observations taken in a possessed turn, and in an Outpost turn.
         pub possessed_turn: u64,
         pub outpost_turn: u64,
-        /// Observations whose `Zone::PossessedTrash` holds cards. Version 1 has no field for that
-        /// zone, so the row does not give those cards back (README, what version 1 does not carry).
+        /// Observations whose `Zone::PossessedTrash` holds cards.
         pub possessed_trash: u64,
+        /// Observations in which a player holds Debt, the game has Way of the Mouse's card, or a
+        /// player has bought Inheritance: the cases the landscape fields carry.
+        pub debt: u64,
+        pub mouse: u64,
+        pub inherited: u64,
         /// Observations whose `unreached` is not 0; the row has no field for it, and it is 0 in
         /// every game of the cards setup accepts, so any is a failure.
         pub unreached: u64,
@@ -697,6 +730,39 @@ pub mod check {
     }
 
     impl Lossless {
+        /// Adds the counts of a later range of games; the first difference stays the earliest.
+        fn absorb(&mut self, later: Lossless) {
+            let Lossless {
+                games: _,
+                capped,
+                own,
+                other,
+                over,
+                differences,
+                possessed_turn,
+                outpost_turn,
+                possessed_trash,
+                debt,
+                mouse,
+                inherited,
+                unreached,
+                first,
+            } = later;
+            self.capped += capped;
+            self.own += own;
+            self.other += other;
+            self.over += over;
+            self.differences += differences;
+            self.possessed_turn += possessed_turn;
+            self.outpost_turn += outpost_turn;
+            self.possessed_trash += possessed_trash;
+            self.debt += debt;
+            self.mouse += mouse;
+            self.inherited += inherited;
+            self.unreached += unreached;
+            self.first = self.first.take().or(first);
+        }
+
         pub fn failed(&self) -> bool {
             self.differences > 0 || self.capped > 0 || self.unreached > 0
         }
@@ -711,9 +777,10 @@ pub mod check {
             )?;
             write!(
                 f,
-                "\nlossless_turns possessed_turn={} outpost_turn={} possessed_trash_not_carried={} unreached={}",
+                "\nlossless_turns possessed_turn={} outpost_turn={} possessed_trash={} unreached={}",
                 self.possessed_turn, self.outpost_turn, self.possessed_trash, self.unreached
             )?;
+            write!(f, "\nlossless_landscapes debt={} mouse={} inherited={}", self.debt, self.mouse, self.inherited)?;
             if let Some(e) = &self.first {
                 write!(f, "\nfirst_difference {e}")?;
             }
@@ -728,9 +795,21 @@ pub mod check {
     /// compared with the row, and both again after the end. Over `selfcheck::BASE_SET` these are
     /// the games the check played before the probe cards ran.
     pub fn lossless(games: u64, seed: u64, pool: &[&str]) -> Lossless {
+        let threads = crate::par::threads();
         let mut r = Lossless { games, ..Lossless::default() };
+        for part in
+            crate::par::map(&crate::par::ranges(games, threads), threads, |range| lossless_range(range, seed, pool))
+        {
+            r.absorb(part);
+        }
+        r
+    }
+
+    /// The games `range` of `lossless`, whose counts are the sum of its games' counts.
+    fn lossless_range(range: std::ops::Range<u64>, seed: u64, pool: &[&str]) -> Lossless {
+        let mut r = Lossless::default();
         let mut row = vec![0i16; encode::LEN];
-        for g in 0..games {
+        'games: for g in range {
             let mut pick = Rng::new(mix(seed ^ mix(g)));
             let mut chance = Rng::new(pick.next_u64());
             let greedy = g % 4 >= 2 && pool.contains(&"Possession");
@@ -747,7 +826,12 @@ pub mod check {
                 let actor = s.decision().map(|d| d.actor);
                 for viewer in [P0, P1] {
                     let view = s.observe(viewer);
-                    encode::encode(&view, &kinds, &mut row).expect("a game within the decision cap fits");
+                    if let Err(e) = encode::encode(&view, &kinds, &mut row) {
+                        // A game no one ends passes the row's largest turn number: capped, and a failure.
+                        r.capped += 1;
+                        r.first.get_or_insert_with(|| format!("game {g} decision {decisions}: {e}"));
+                        continue 'games;
+                    }
                     match actor {
                         None => r.over += 1,
                         Some(a) if a == viewer => r.own += 1,
@@ -757,6 +841,9 @@ pub mod check {
                     r.outpost_turn += u64::from(s.turn.kind == TurnKind::Outpost);
                     let aside = [P0, P1].map(|p| view.size(Zone::PossessedTrash(p)));
                     r.possessed_trash += u64::from(aside != [0, 0]);
+                    r.debt += u64::from([P0, P1].iter().any(|&p| view.debt(p) > 0));
+                    r.mouse += u64::from(view.mouse().is_some());
+                    r.inherited += u64::from([P0, P1].iter().any(|&p| view.inherited(p).is_some()));
                     if view.unreached() > 0 {
                         r.unreached += 1;
                         r.first.get_or_insert_with(|| format!("game {g} decision {decisions}: unreached fields"));
@@ -1430,9 +1517,19 @@ mod tests {
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
     }
 
+    /// Over the pool with Way of the Mouse and Inheritance the kingdoms draw them, and the check
+    /// reaches Debt, the set-aside card and a purchase: every row gives back every reader.
+    #[test]
+    fn a_row_gives_back_the_debt_the_way_and_the_event() {
+        let r = check::lossless(60, SEED, crate::selfcheck::pool(35).expect("the pool with the Event"));
+        println!("{r}");
+        assert!(!r.failed(), "{r}");
+        assert!(r.debt > 0 && r.mouse > 0 && r.inherited > 0, "{r}");
+    }
+
     /// Games 2 and 3 of every four hold Possession and the greedy agent plays them: observations
     /// of possessed turns compare too, and the check counts those whose set-aside cards the row
-    /// cannot hold. Over the 30 cards with Ratcatcher, the first of those games to reach a
+    /// holds. Over the 30 cards with Ratcatcher, the first of those games to reach a
     /// possessed turn is among games 12 to 15 (none in 12 games, 88 rows in 16).
     #[test]
     fn a_row_gives_back_every_reader_it_carries_in_possessed_turns() {
@@ -1599,7 +1696,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "320 cards");
         }
         let _copper = ExtraCopper::add(35);
-        let what = "cards in the game that a row of encoding version 1 can encode";
+        let what = "cards in the game that a row of encoding version 2 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 321, max: 320 } }),
