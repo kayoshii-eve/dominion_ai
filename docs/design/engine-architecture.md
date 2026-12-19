@@ -488,56 +488,17 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - 準備の3つの上限（容量の表）: `RUNS` の行に、フックが書くフレームの数（`plan`、テストがフックを動かして数える）、続きが積むフレームの数（`cont`、行のコメントに導き方）、窓で解決された時に書くフレームの数（`fires`）を持たせた。別の札を使う種類は、札1枚ごとに、フレームの積みに1段、固定される場の記録に3つを足す。保留効果の上限は `later` の変種の数にプレイヤーの数を掛ける。`later` の数は `frames!` が数えるので、手で数えない。
 - 自己検査: 王国は 26 種から 10 種を一様に選ぶ（Dominion2nd の PDF 3 ページ目の 10 山）。得点の数え直しに Gardens を入れた。使用の数の確認は、手から数えた数と、エンジンの使用の数にスタックがまだ負っている使用（Throne Room の2回目、まとめて出すモードがまだ出していない財宝）を足した数を比べる。確認の関数を差し替えられるようにし、`run` が各確認を呼んで数えることと、`replay_check` が等しくない再生と等しくない1手を報告することをテストした（PR 16 の第2回のレビューの S3、S4）。`replay_check` の説明に、確かめるのは1手が状態と乱数の関数であることで、写しの独立ではないと書いた（S5）。
 - テストの道具（`selfcheck.rs` の `kit`）: カードのテストは、準備を通した対局で、手札、山札の上、山札の残り、捨て札を移動で並べる。手札と山札の上は山札を通して置くので、相手には見えない。区画の見た印は、テスト専用の読み取り（`Zones::seen_by`、`Zones::discard_top`）で確かめる。
-
-## PR 17 のレビューの後で直したこと
-
-PR 17 の2つのレビュー（A はエンジンの道、上限、自己検査。B はカードとルールブック）の後の修正である。
-
-- 集合の選択が最小に届かずに閉じる欠陥（レビュー B）: 前の `pick_legal` は、前に選んだ種類以上の種類を全部出し、それ以上の種類が残らなければ集合を閉じた。最も高い種類を先に選ぶと、最小より少ない枚数で閉じた。テスト `every_way_the_victim_picks_ends_with_three_cards`（Militia の相手の手札 Copper 2 枚、Silver、Estate、Duchy）と `every_way_of_picking_discards_one_card_per_empty_pile`（空の山 2 つの Poacher）は、合法手のどの並びでも決まった枚数を捨てることを確かめる。直す前の e9e6b3e では、それぞれ `left: (4, 1) right: (3, 2)` と `left: (2, 1) right: (1, 2)` で落ちた（`cargo test --locked --lib -- every_way` を1回）。直し方は G3 の項に書いた。前の振る舞いを書き留めていた2つのテスト（`militia_offers_the_hand_and_no_stop`、`poacher_discards_once_for_each_empty_pile_after_drawing`）は、Duchy を最初の選択として拒むように直した。
-  - 性質のテスト `the_legal_lists_reach_each_set_of_allowed_size_once` は、本物の `pick_legal` と `apply_pick` を、ランダムな源（手札か捨て札、0 から 8 枚）、最小、最大、`allows` で動かす。`cargo test --locked --lib the_legal_lists_reach -- --nocapture` は `set picks: trials=3000 sets=9350 decisions=8540 sources_below_min=1515` と表示した（源の認められた札が最小より少ない試行が 1,515）。
-  - 自己検査は、閉じた集合の枚数が実効の最小より少なければ、対局の終わりに失敗にする（`Steps::closed_set` が数え、`check_end` が報告する。テスト `the_end_check_reports_a_set_pick_closed_below_its_minimum`、`a_set_closed_below_its_minimum_is_counted_when_measuring`）。カードのテストの道具（`kit`）は、毎手これを確かめる。`kit::Game::every_end` は、あるカードの決定の合法手を全部たどった終わりの状態を返す。
-  - `Selects` を実装する 77 枚のカードのファイルの中の型は 8 つで、最小が 0 より大きいのは Militia（`excess`）、Poacher（空の山の数と手札の少ない方）、Poverty（`excess`）、The Sky's Gift（手札と 3 の少ない方）、The Wind's Gift（手札と 2 の少ない方）の 5 つである。どれも最小が 2 以上になりうるので、前の `pick_legal` では早く閉じえた。Cellar、Chapel、The Sun's Gift は最小が 0 で、早く閉じることはない。`allows` を上書きする `Selects` はない。どれも同じ `pick_legal` を通るので、直しは全部に効く。基本セットの外のカードの振る舞いは確かめていない。
-- まとめて出すモード（レビュー A）: 場の記録に空きがなく `Step::Play` が札を場に出せない時、前は `PlayAll` が同じ札を選び直して回り続けた。今は、その使用の下で待つ `PlayAll` を取り除き、財宝を手札に残して `step` が戻る（テスト `play_all_stops_when_no_in_play_record_is_free`。レビュー A と同じく、64 の記録を手で埋めた）。
-- 回り続けるテストの失敗（レビュー A の植えた誤り 10 と 30）: テストのビルドでは、実行のループの1回の実行の回数に上限を置いた（「実行のループとターンで確かめたこと」の引く回数の上限の項）。
-- 最も深い連鎖: テスト `the_deepest_chain_reaches_the_stack_bound` は、レビュー A が作った連鎖を、基本セットのアクション 23 種（Throne Room と Vassal を除く）それぞれを葉にして動かす。Throne Room が Vassal を使い、Vassal がめくった Throne Room を使い、これを 10 枚ずつ繰り返し、最後の Vassal が葉をめくる。Attack の葉には相手が Moat で答える。`cargo test --locked --lib the_deepest_chain -- --nocapture` は、Militia、Witch、Bandit、Bureaucrat で `stack 27/27`、ほかの葉で 24 から 26 の `/27`、固定される記録はどれも `21/61`、保留効果は Merchant で `1/2`、ほかで 0 と表示した。4つの Attack では測ったスタックが導いた上限と等しいことを、ほかでは上限以内であることを確かめる。
-- ほかのテスト: Cellar のシャッフルのテストは選択を閉じ、捨て札にあった Gold と捨てた2枚が混ざることを確かめる。山札に残っていた札が捨てた札より先に引かれるテスト、ちょうど 4 枚の手札への Militia のテストを足した。自己検査の `run` が最初の手の前の状態を確かめること（`run_checks_the_first_state_before_any_step`）、打ち切った対局を数えること（`run_counts_the_games_stopped_at_the_turn_cap`）、測った最大が 0 より大きいこと（`selfcheck_runs_clean_for_both_agents`、`depth_samples_stay_within_the_derived_bounds`）を確かめる。
-- 植えた誤り: 1つずつ HEAD の写しに植えて `cargo test --locked --lib` を1回ずつ走らせ、戻した（`git archive` の写しで、未追跡のスクリプト）。どれも 1 つ以上のテストが失敗し、どの実行も 22 秒以内に終わった。前の `pick_legal` は7つ（2つのカードのテスト、前の振る舞いを書き留めていた2つ、性質のテスト、自己検査の2つ）、Cellar が捨てる前に引く誤りは Cellar の2つ、Militia が 5 枚以上でだけ働く誤りは `militia_cuts_a_hand_of_four_to_three`、A1 が働かない誤りは `a_game_of_forced_choices_returns_to_the_caller_and_replays`、Attack のループが相手を何度も回る誤りは 24、最も深い王国でスタックの上限を1つ下げる誤りは `the_stack_bound_follows_the_deepest_kind` と `the_deepest_chain_reaches_the_stack_bound`、最初の手の前の確認を外す誤り、打ち切りを数えない誤り、測ったスタックや固定される記録をいつも 0 にする誤り、集合の大きさの確認を外す誤り、それを数えない誤り、まとめて出すモードが止まらない誤りも、それぞれのテストが落とした。
-- 自己検査（修正の後）: 合法手の一覧が変わったので、上の 6f3e2c7 の行とは数が違う。`cd engine && ./target/release/examples/selfcheck 100000 2000 20261216 1000` を HEAD a97dbe8 で1回実行した。
-  - `selfcheck agent=Uniform games=100000 steps=51550664 decisions=39629238 turns=11871586 capped=0 panics=0 census_failures=0 invariant_failures=0`
-  - `selfcheck agent=Greedy games=100000 steps=38855106 decisions=27427153 turns=7169144 capped=0 panics=0 census_failures=0 invariant_failures=0`
-  - `replay games=2000 replays_equal=2000 copies_independent=2000`
-  - 使用の最小は Uniform で Artisan の 7,365、Greedy で Bandit の 150,924。決定の種類は前と同じ 16 種のカードの 20 の位置。`maxima` は Uniform で `stack=9 ... in_play_records=18 pinned_records=6 ... pending=1 ... deck=93 cards_in_game=270`、Greedy で `stack=11 ... in_play_records=28 pinned_records=11 ... pending=1 ... deck=104 cards_in_game=270`（上限は `stack_bound=27 pinned_bound=61 pending_bound=2`）。
-- `state.rs` は `Rules::auto_single` の説明だけを変えた。`zones.rs` と `chance.rs` は変えていない。
-
-## 観測の単位と基本セットの単位を合わせた木で確かめたこと
-
-main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージした木で、2つの単位の検査を初めて一緒に動かした。観測の検査（`obscheck.rs`）は王国を自己検査の `random_kingdom` から引くので、この木では基本セットの 26 種から 10 種を選んだ王国で動く。前の 12 種だけの王国では、検査を書き換えずには動かせない。数はどれも1回の実行の出力である。
-
-- 通ったもの:
-  - `cd engine && cargo clean && RUSTFLAGS="-D warnings" cargo check --locked --all-targets` と `cargo fmt --check` は終了コード 0。`./check_mutations.sh` は `mutations: 28 of 28 rejected for the stated reason` を出した。
-  - シードの対局は変わらない。`./target/release/examples/selfcheck 100000 2000 20261216 1000` と `selfcheck 50000 1000 4242 1000` を、この木と bbac226 の写し（`git archive`）で1回ずつ実行し、時間の行を除く 11 行ずつが `diff` で同じだった。シード 20261216 の行は「PR 17 のレビューの後で直したこと」の行と同じである。
-  - 往復、サンプルの対局、ログ: `./target/release/examples/obscheck 1500 5 2000 20261216 1000` は `obscheck agent=Uniform games=1500 capped=0 steps=768786 round_trips=1540572 at_own_decision=768786 failures=0 panics=0` と `obscheck agent=Greedy games=1500 capped=0 steps=591386 round_trips=1185772 at_own_decision=591386 failures=0 panics=0`、`playouts from determinized states=7500 steps=3407535 capped=0` と `=7493 steps=3566035 capped=0`、両方で `replays=1500 equal=1500 partial_replays=1500 partial_equal=1500` を出した。
-  - `./target/release/examples/caller` は最後まで動いた（`record and replay: 1172 events, equal final state, turns=123`）。
-- 通らなかったもの: マージした時点で `cargo test --locked` の 4 つが落ちた。
-  - ログの2つのテストは、どの対局にもない札として Moat を使っていた。Moat は基本セットで王国のカードになったので、この版のどの単位も動かさない Baron に替えた。
-  - 二つの世界の2つのテスト（`two_worlds_the_viewer_cannot_tell_apart_observe_the_same`、`two_samples_of_one_observation_observe_the_same_until_the_viewer_can_tell_them_apart`）は、`selfcheck.rs` の `choose` で `index out of bounds: the len is 0 but the index is 0` の panic を起こす。release の例も、二つの世界に入った所で同じ panic で止まる。この木では CI が落ちる。
-- 二つの世界が落ちる理由。`obscheck.rs` に、組を止める行と違った欄を出す行を一時的に足し（コミットしていない）、`two_worlds` と `sampled_worlds` を 3,000 組ずつ、シード 777 で1回実行して調べた。
-  - 相手の決定で、二つの世界の合法手に共通の手がない（`two_worlds` で 75 組、`sampled_worlds` で 52 組）。Militia の相手が捨てる札がほとんどで、Bureaucrat の相手が戻す札、Poacher と Remodel の選択もある。手札が世界ごとに違うので起きる。組を同じ手で進めるという検査の前提が、相手にカードの決定があると成り立たない。そこまでの観測は等しかった。
-  - 相手の Merchant の窓（`Treasure/1`、`auto_single` が無効の時）には Stop がないが、`other_choice` は Treasure フェイズで Stop を選ぶことがある（2つの検査を 1,200 組ずつ、シード 0x2_0bd5 で1回実行して 15 回。出力を読んだ 10 回は、どれも Merchant の窓だった）。
-  - 上の2つの所で組を止めると、見える区画（`visible`）が等しいのに観測が違う手が出た。`two_worlds` で比べた 424,735 手のうち 78、`sampled_worlds` で 323,131 手のうち 53。131 のうち 130 は、見る側が使った Bandit（相手の山札の上2枚を公開する）か Bureaucrat（相手が勝利点カードを公開して戻すか、手札を全部公開する）の後で、違う欄は、相手の手札か捨て札（観測では印の分だけ）、その見た印、`unknown` だけだった。公開された札の印なので漏れではなく、`visible` がこの公開を持たないので検査が厳しすぎる（`visible` の説明が書いていたとおり）。
-  - 残りの1つは漏れである。相手が Library で引いた Action を脇に置くかの決定（`Library/2`）で、観測の `masked` のフレームのスタックにある `Skip` が、引いた札の種類を持つ。見る側に分かるのは、それが Action であることまでである。上の「決めたことと限界」の Library の予測が起きた。
-  - `Turn` の2つの印（A1）と、選んでいる途中の札（`selected`）で違った観測はなかった（`counters_differ=0`。違った欄に `turn` と `selected` はなかった）。
-- 後の単位がすること: 相手の観測で Library の `Skip` の札を隠す。`visible` に Bandit と Bureaucrat の公開を足す。相手の手に共通の手がない組と、Stop のない窓の扱いを二つの世界の検査に入れる。それまで CI はこの木で落ちる。統合の単位がこれらをした（次の節）。
+- まとめて出すモード: 場の記録に空きがなく `Step::Play` が札を場に出せない時、その使用の下で待つ `PlayAll` を取り除き、財宝を手札に残して `step` が戻る（テスト `play_all_stops_when_no_in_play_record_is_free`）。
 
 ## フレームが持つ札と二つの世界の検査（統合の単位）
 
-マージした木（f00ec26）の上で、統合の単位（ブランチ `m1/integration`、押す先は `m1/base-set`）が、観測を基本セットで正しくし、二つの世界の検査を基本セットの対局の終わりまで動くようにした。数はどれも、書き添えたコマンドの1回の実行の出力である。
+基本セットの対局で観測を正しくし、二つの世界の検査を対局の終わりまで動かすための仕組みである。
 
-### 前提を置き換えた
+### フレームの欄ごとの宣言
 
-前の観測は、フレームのスタックをそのまま写した。届くフレームは、相手の決定の間に見る側の知らない札を持たない、という前提（F6）による。Library の `Skip` だけが例外で、準備で拒んでいた。マージした木では Library が動き、`Skip` は引いたばかりの札を持つので、相手の観測にその札が出た（マージの作業者が見つけた漏れ）。
+フレームは、相手の見ていない札を持ってよい（F6）。Library の `Skip` は引いたばかりの札を持ち、宣言なしに写すと相手の観測にその札が出る。
 
-今は前提を置かない。どのフレームの型も、札を名指すか札から決まる欄ごとに、誰が知ってよいかをコードで宣言する。観測はその宣言どおりに隠し、サンプリングは隠した欄を埋め戻す。
+どのフレームの型も、札を名指すか札から決まる欄ごとに、誰が知ってよいかをコードで宣言する。観測はその宣言どおりに隠し、サンプリングは隠した欄を埋め戻す。
 
 漏れの再現: テスト `the_card_library_drew_is_hidden_from_the_other_player`（`observe.rs`）は、P0 が Library で Village を引いた対局と Smithy を引いた対局で、P1 の観測が等しいことを確かめる。直す前のコミット 4959e7d（f00ec26 にこのテストだけを足した）で `cargo test --locked --lib the_card_library_drew` を1回実行すると、`assertion left == right failed: P1 did not see which Action was drawn` で落ち、2つの観測のスタックには `Skip { owner: Player(0), card: Slot(8) }` と `Skip { owner: Player(0), card: Slot(9) }` があった。直した後は通る。
 
@@ -547,15 +508,6 @@ main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージし
 - `holds!`: カードのファイルで、止まる構造体の欄を1つずつ、3つのどれかとして書く。最初の並びは、型が全員に同じことを言う欄（`frame::Public` を実装する型。`Player`、`u8`、`bool`、使用を表す `Me`）。`cards` は、札を名指すか札から決まるが、全員が知る欄。`drawn` は、`owner` の欄のプレイヤーが引いたばかりの札で、書いた型を持つ。パターンが全部の欄を名指すので、欄を足すと宣言するまでコンパイルできない。`Slot` と `Cost` は `Public` を実装しないので、最初の並びに書くとコンパイルできない。基本セットの外のカードのファイルにも、コンパイルが通る宣言を書いた（下の「基本セットの外のカード」）。
 - 観測（`observe.rs` の `Mask`）: `drawn` の欄を、持ち主でも持ち主のターンを操る人でもない見る側から隠す（種類を番号 0 に置き換える）。保留効果の `later` のフレームは、`frames!` が大きさ 0 に保つので札を持てない。
 - 届かない欄（`Hidden::unreached`）: 見る側の知らない札を名指しうるが、準備が受け入れるカードの対局では決定の下に来ないフレームの欄。観測は隠さずに数え（`Observation::unreached`）、観測の検査は、往復のたびと二つの世界の各手で、数が 0 でなければ落ちる。テスト `a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip`（`obscheck.rs`）は、届かない欄のある 15 のフレームを手で決定の下に置き、どれも 1 と数えられ往復が落ちること、届かない欄のない 6 つは数えられないことを確かめる。
-- 決定点で届くフレーム（測った）: 追跡しない一時のテストで、10 種の王国を 3,000 局、2つの手の選び方と `auto_single` の両方で進め、決定ごとにスタックと保留効果のフレームの種類を数えた（`cargo test --release --locked --lib zz_scan -- --nocapture`、f00ec26 の上で1回）。`decisions 1242442` のうち、決定の下にあったのは `ActionPhase`、`Resolved`、`Playing`、`PlayAll`、`Treasures`、`Window`、`Step::DiscardAside`、Artisan の `PutBack` で、保留効果は Merchant の `FirstSilver` だけだった。`Deliver`、`Fire`、札を名指す `Step`、捨てる時の窓は一度もなかった。
-
-コンパイラが拒むこと（1つずつ写しに入れて `cargo check --locked` を1回ずつ実行し、戻した。未追跡のスクリプト）:
-
-- Library の `holds!` の行を消す: `error[E0277]: the trait bound library::Skip: Holds is not satisfied`
-- `Skip` に欄を足し、宣言を変えない: `error: pattern requires .. due to inaccessible fields`（`holds!` のパターン）
-- 引いた札を最初の並びに書く: `error[E0277]: the trait bound ids::Slot: Public is not satisfied`
-- Mine の `cap` を最初の並びに書く: `error[E0277]: the trait bound ids::Cost: Public is not satisfied`
-- `EngineFrame` の照合から `Pay` を外す: `error[E0004]: non-exhaustive patterns: &mut EngineFrame::Pay(_) not covered`
 
 ### 表
 
@@ -589,7 +541,7 @@ main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージし
 - The Sun's Gift の `Arrange` と `Place` の `at`、`kept`: 見た札を戻す位置と枚数で、型 `u8` なので公開になる。見た札のうち捨てた枚数から決まるとして公開としたが、確かめていない。
 - War の `Revealed` と Will-o'-Wisp の `Shown`: 公開の手順の結果を受け取る `after` のフレームで、結果は `Deliver` が運ぶ。`Deliver` の札は届かない欄なので、公開の時に働く札が入って、間に窓が開くようになったら決め直す。
 - Ratcatcher と Royal Carriage（酒場マットの札）、手札の Reaction で自分を公開しないもの: 窓が選んだ源（`Fire` の `Source::Card`）を届かない欄にした。Ratcatcher の単位で決め直した。Ratcatcher の源は決定（廃棄する札）を尋ねるが、その時 `Fire` のフレームはもうスタックにない（`Fire` は動くとトリガーのフレームに替わる）ので、届かない欄のままでよい。窓の `used` も、手札の源が自分を公開しない時は隠す必要がある。酒場の源には印を付けず、印を付けるかを手札の中身で決めないので、`used` は手札について何も示さない（同じ単位で直した。「Ratcatcher の単位で決めたこと」）。
-- `PlaySupply`、`Inherit` の札（`Become` は単位 4 で消した）: 計画したまま動いていない手順の札として届かない欄にした。`PlaySupply` は Band of Misfits の単位から動くが、答えのすぐ後に走って決定の時には積みにないので、届かない欄のままにした（届けば観測の検査が数える）。`Step::Call` は Ratcatcher の単位で消した。
+- `PlaySupply`、`Inherit` の札: 計画したまま動いていない手順の札として届かない欄にした。`PlaySupply` は Band of Misfits の単位から動くが、答えのすぐ後に走って決定の時には積みにないので、届かない欄のままにした（届けば観測の検査が数える）。
 - 捨てる時に働くカード（基本セットにはない）: 何枚かを一度に捨てた時の札ごとの窓は、札を名指すので隠す必要がある。今は届かない欄である。
 - Possession: 操る人は、持ち主と同じく `drawn` の欄を見る（`sees_as`）。Possession の廃棄の札は `Zone::PossessedTrash` で読む（試金石の第1群の単位）。
 
@@ -606,7 +558,7 @@ main（観測の単位、367235a）を `m1/base-set`（bbac226）にマージし
   - `the_marks_of_the_forced_decision_rule_are_public_and_kept_by_a_sample`: `Turn::returned` と `Turn::return_first` の4通りの組で、両方の見る側の観測がそれを持ち、サンプルが保つ。片方だけ違う2つの状態は、観測が違う。
   - `a_sample_of_another_player_s_selection_in_progress_starts_it_again`: 選んでいる途中の札は、持ち主と、そのターンを操る見る側のサンプルにだけ残る。P0 の Militia に P1 が1枚選んだ所で P0 の観測から 200 回 determinize し、どれも P1 の選択は空で、観測が元と等しく、残りの選択を進めると P1 の手札は 3 枚になる。
 
-### 止まった決定が相手に教えること（まとめて進める環境の単位へ）
+### 止まった決定が相手に教えること
 
 観測は、止まった決定の種類（誰が、誰のために、どのカードの何番目の決定か）を両方に見せる（Q-0012 の仮定）。決定があること自体が、決める人の手札について何かを示すことがある。基本セットの 25 種の決定について、決める人でない見る側に分かることを書く。どれも各フレームの `allows` と `among`、集合の選択の `pick_legal`、実行のループの `Rules::auto_single` の扱い（`frame.rs`）から読んだもので、測っていない。ただし Action/1 と Bureaucrat/1 は、下の「サンプリング」のとおり、二つの世界の検査が実際に見つけた。どの決定も変えていない。
 
