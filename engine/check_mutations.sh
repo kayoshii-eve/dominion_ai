@@ -466,6 +466,9 @@ expect way_card_missing_from_the_row "test result: FAILED" \
 expect landscapes_not_ascending "test result: FAILED" \
   "edit src/encode.rs 's/\n        slots\[\.\.named\.len\(\)\]\.sort_unstable\(\);//'" \
   "a_changed_entry_of_a_landscape_field_is_a_difference"
+expect capped_game_passes_the_lossless_check "test result: FAILED" \
+  "edit src/batch.rs 's/self\.differences > 0 \|\| self\.capped > 0 \|\| self\.unreached > 0/self.differences > 0 || self.unreached > 0/'" \
+  "a_lossless_tally_fails_on_a_capped_game"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"

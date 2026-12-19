@@ -955,6 +955,18 @@ mod tests {
         Decoded::new(&row);
     }
 
+    /// A row of another length, such as a version 1 row of 1,811 entries, is refused at the length
+    /// check, before the version is read.
+    #[test]
+    #[should_panic(expected = "an encoded row holds encode::LEN entries")]
+    fn a_row_of_another_length_is_refused() {
+        let (s, kinds) = game(5, 10);
+        let (_, mut row) = row_of(&s, &kinds, P0);
+        row.truncate(1811);
+        row[field::VERSION.offset] = 1;
+        Decoded::new(&row);
+    }
+
     /// A turn number past `MAX_TURN` is an error value, not a panic.
     #[test]
     fn a_turn_number_past_the_encoding_is_an_error() {

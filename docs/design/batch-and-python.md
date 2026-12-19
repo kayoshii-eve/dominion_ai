@@ -37,7 +37,7 @@ s.step(int(s.legal_mask().argmax()))
 
 ### 3. 符号化（版 2）
 
-- 版は定数 `encode::VERSION`（Python では `dominion.ENCODING_VERSION`）で、どの行も先頭に持つ。欄を動かすか、意味か大きさを変える時に上げる。版 1 の行を版 2 の読み手に渡すと、先頭の版と行の長さが合わず、`encode::Decoded::new` が「another encoding version」で止まる（テスト `a_row_of_another_version_is_refused`）。
+- 版は定数 `encode::VERSION`（Python では `dominion.ENCODING_VERSION`）で、どの行も先頭に持つ。欄を動かすか、意味か大きさを変える時に上げる。版 1 の行（1,811 個）を版 2 の読み手に渡すと、`encode::Decoded::new` は先頭の版を読む前に、行の長さの検査（「an encoded row holds encode::LEN entries」）で止まる（テスト `a_row_of_another_length_is_refused`）。版 2 と同じ長さで版の数だけが違う行は、次の版の検査（「a row of another encoding version」）で止まる（テスト `a_row_of_another_version_is_refused`）。
 - 1行は `int16` の 1,952 個（3,904 バイト）である（版 1 は 1,811 個）。数はどれも整数のまま持つ。正規化、埋め込み、欄を落とすことは学習側の仕事である。
 - カードは、全カードの表（783 種）ではなく、その対局の種類ごとの欄（最大 63）で持つ。欄 `j` は対局の種類をカード番号の小さい順に並べた `j` 番目で、`card` の欄がそのカード番号を持つ。同じカードの組の王国は、どの順で王国を作っても同じ並びになる。Way of the Mouse が脇に置くカードは王国の山を持たないので、種類の欄に入らない。そのカード番号は `mouse` の欄が直接持つ。
 - 欠けのなさは、公開の読み手が返す値についてである。`encode::difference` は、行だけから全部の読み手の値を作り直し（`encode::Decoded`）、観測と比べて最初に違う読み手の名前を返す。比べるのは、どの区画、どのカード番号（0 から 782 の全部）、どの山札の位置（0 から 320）についても全部である。合法手は順まで比べる。
@@ -394,7 +394,7 @@ s.step(int(s.legal_mask().argmax()))
 | Python の層が呼び出し側の配列を写さない | 最初は捕まらず（ネイティブの層が写す）、`test_the_checked_actions_are_a_private_copy_of_the_callers_array` を足して捕まる |
 | README が「両方の manifest に `rust-version`」と書く | `test_the_readme_says_which_manifest_states_rust_version` |
 | `engine/Cargo.toml` に `rust-version` を足す | 同上 |
-| README の一覧の1群の型の名前が変わる | `test_the_list_of_what_version_1_does_not_carry_is_the_readmes` |
+| README の一覧の1群の型の名前が変わる | `test_the_list_of_what_version_2_does_not_carry_is_the_readmes` |
 | この文書の一覧の型の名前が変わる | 同上 |
 | m4: `reset` が `ended_limit` を消さない | `test_reset_into_out_clears_every_result_array_including_ended_limit` |
 | m11: `sample_game` の偶然の源が配った後に始めに戻る | `test_a_sample_s_chance_stream_continues_after_the_deal` |
@@ -747,7 +747,7 @@ Python（`cd python && uv run --locked python bench/speed.py --seed <巡>`）。
 この単位は `observe.rs` を書かない範囲にあり、`pub(crate)` のものを使わない約束なので、次のものは符号化に入っていない。学習側が要るなら、観測の単位が公開の読み手を足し、符号化の版を上げて欄を足す。行に入らないものの全部の一覧は、次の節「版 2 が持たないもの」にある。以下は、読み手が足りないことの一覧で、速さと探索のためのものも含む。版 2（m1-encoding-v2）は、Debt と対局のランドスケープの読み手（`Observation::debt`、`Observation::landscapes`）を足し、欄にした。
 
 - ターンの数: Action、Buy、コイン、Potion の残り（`Turn::actions`、`buys`、`coins`、`potions`）。今の行からは、Buy の決定の合法手でどの山が買えるかが分かるだけである。
-- プレイヤーのトークン（勝利点トークン、State）、保留効果、追加ターンの列、使った Event、Boon と Hex の山。準備が受け入れる 30 枚の対局では、保留効果（Merchant、Caravan、Outpost）と追加ターンの列が空でなくなる。
+- プレイヤーのトークン（勝利点トークン、State）、保留効果、追加ターンの列、使った Event、Boon と Hex の山。準備が受け入れる 33 枚の王国カードの対局では、保留効果（Merchant、Caravan、Outpost）と追加ターンの列が空でなくなる。
 - 今のターンの種類と、それを操る人（`Turn::kind`、`Turn::controller`）。今は `turn_player` と決定の `actor`、`subject` から一部を推せるだけである。
 - 対局の種類の一覧。今は全部のカード番号を調べる（上の「種類の欄」）。
 - 区画ごとの全種類の枚数をまとめて返す読み手。今は種類ごと、区画ごとに `known` を呼ぶ。符号化は行を書く時間で最も大きい部分である（上の速さ）。そのうち `known` の呼び出しの分は、呼び出しが inline されて `sample` のプロファイル（1回、報告していない）でも分けられず、測っていない。
@@ -758,7 +758,7 @@ Python（`cd python && uv run --locked python bench/speed.py --seed <巡>`）。
 
 ## 版 2 が持たないもの
 
-README の「What encoding version 2 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない（版 2 で、Debt、ランドスケープ、Way が脇に置く札、Inheritance の買った印とトークンの下の札、Possession の廃棄置き場は、読み手が足されて行に入った）。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_1_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
+README の「What encoding version 2 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない（版 2 で、Debt、ランドスケープ、Way が脇に置く札、Inheritance の買った印とトークンの下の札、Possession の廃棄置き場は、読み手が足されて行に入った）。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_2_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
 - ターン（`Turn`、`returned`、`return_first`）: そのターンに残る Action、Buy、コイン、Potion と、前のターンが決定を返さなかったかを示す A1 の印。Buy の決定の印だけが、買えるものを示す。Potion のコストも同じで、行はカードのコストも使える Potion の数も持たない。方策は、場の札と答えた決定から残りを推すしかない。
 - トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。準備が受け入れる 33 枚の王国カードでは、Merchant、Caravan、Outpost が待っている項目を作る。Debt の数は行にある（版 2 の `debt`）が、ターンのコインは行にないので、方策は借りている数を知り、返せる数は知れない。Debt を返す手（`dominion.policies.PAY_DEBT`、モード 7）の印は、手番のプレイヤーの決定で、その人の Debt とターンのコインがどちらも 1 以上の時だけ立つ。
@@ -766,7 +766,7 @@ README の「What encoding version 2 does not carry」と同じ一覧である�
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
 - フレーム（`Stack`、`unreached`）: 止まっているカードの効果の公開の欄と、観測が隠せなかったフレームの欄の数（`Observation::unreached`。準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる）。方策は尋ねられている決定（`asker`、`step`）は見えるが、尋ねた効果が持っているものは見えない。
 - 追加ターンと操られるターン（`ExtraTurns`、`TurnKind`、`Turn::controller`）: 待っている追加ターンの列、今のターンの種類と操る人（操られた人が Possession のターンに廃棄して Clean-up の後まで脇に置いた札は、版 2 で行に入った。区画 `possessed_trash0` と `possessed_trash1`）。Outpost と Possession がこれらを作る。どの行の印も合法手を過不足なく持つので、方策は合法に答えられる。1つの行から分からないのは、この後もう1ターン取るか、今のターンが Outpost のターンか、そして操る人が自分への Attack に答える決定では、そのターンが操られたターンかどうかである。`actor` が `turn_player` と違い、`subject` が `turn_player` と等しい行は、操られたターンの決定である。
-- ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。準備が今受け入れる 30 枚の王国カードは使わない。
+- ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。準備が今受け入れる 33 枚の王国カードは使わない。
 
 方策にとっての意味は、残りの Action、Buy、コインを場の札と Buy の決定の合法手から推すしかないこと、集合を選ぶ途中で何を選んだかを覚えておく必要があること、待っている効果と追加ターンは場の札（場に残る Caravan と Outpost）と答えた決定から推すしかないこと、ターンのコインが行にないので借りた Debt を返せるか知れないことである。後の版でこれらを足し、欄が動く。行は `dominion.layout` で名前から読み、決まった位置で読まない。
 

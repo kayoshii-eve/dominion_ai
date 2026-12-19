@@ -1489,6 +1489,16 @@ mod tests {
         a.mask(i).iter().position(|&m| m).expect("a legal choice") as u16
     }
 
+    /// A capped game, a difference and an unreached observation each fail the check alone, and a
+    /// tally of zeros does not.
+    #[test]
+    fn a_lossless_tally_fails_on_a_capped_game_a_difference_or_an_unreached_one() {
+        assert!(!check::Lossless::default().failed());
+        assert!(check::Lossless { capped: 1, ..check::Lossless::default() }.failed());
+        assert!(check::Lossless { differences: 1, ..check::Lossless::default() }.failed());
+        assert!(check::Lossless { unreached: 1, ..check::Lossless::default() }.failed());
+    }
+
     #[test]
     fn every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results() {
         let r = check::actor_rows(16, 500, SEED, Box::new(random_kingdoms()), Agent::Uniform);
