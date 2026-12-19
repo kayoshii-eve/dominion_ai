@@ -161,7 +161,7 @@ Q-0011 を1か所にするため、`Spec` は待つターンを予約された�
 | ターンの始めの窓で呼び出した Ratcatcher が手札の札を廃棄する | `a_ratcatcher_called_at_a_turn_s_start_trashes_a_card_of_the_hand_it_held` | `spec_ignores_the_trash`（`Spec::start_hand` が廃棄を引かない） | `... then at the first decision of P0's normal turn (turn 3) P0's hand is 4 cards with 6 in its deck, 5 in its discard pile and 0 set aside, where it held 5 (when the turn began), was owed 0 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 5` |
 | 空の手札で、Caravan の引きの前に呼び出す（何も廃棄しない。Q-0023） | `a_ratcatcher_called_with_an_empty_hand_before_a_caravan_draw_trashes_nothing` | `o1_oracle_counts_a_trash_from_an_empty_hand`（照合が空の手札での呼び出しも廃棄に数える） | `... then at the first decision of P0's normal turn (turn 3) P0's hand is 1 cards with 0 in its deck, 0 in its discard pile and 0 set aside, where it held 0 (when the turn began), was owed 1 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 0` |
 | Possession のターンで呼び出し、廃棄した札は脇に置かれる。Caravan の引きが足りず、山札と捨て札の枚数で手札が決まる | `a_ratcatcher_called_in_a_possessed_turn_while_a_caravan_draw_comes_up_short` | `o2_oracle_forgets_the_possessed_set_aside`（照合が脇に置いた札を和から引かない）、`spec_ignores_the_trash` | どちらも `... then at the first decision of P1's possessed turn (P0 decides) (turn 4) P1's hand is 2 cards with 0 in its deck, 0 in its discard pile and 1 set aside, where it held 3 (when the turn began), was owed 1 Caravan draws and trashed 1 cards for Ratcatchers, so the documents give 3` |
-| 手札を変える Reaction | なし | なし | 起こらない。31 種の Reaction は Moat だけで、Moat は見せるだけで手札を離れない。Moat が攻撃を防いだ時の手札は、照合が最後の決定で読む。 |
+| 手札を変える Reaction | なし | なし | 起こらない。33 種の Reaction は Moat だけで、Moat は見せるだけで手札を離れない。Moat が攻撃を防いだ時の手札は、照合が最後の決定で読む。 |
 | 他のプレイヤーの Start か Action のフェイズからの `step` で始まったターン（Council Room の引き、自動で答えた攻撃） | `a_turn_begun_from_the_other_player_s_action_phase_is_counted_unseen` | 比べない（`start_hands_unseen`） | 見えないまま手札が変わりうるので比べず、数える。この所の植え `c3_draw_lost_when_the_step_left_another_player_s_action_phase` は照合を通り、探索が P4 で落とす。 |
 | 決定を返さないターンの後 | `the_hands_after_a_silent_turn_are_counted_unseen` | 比べない（`start_hands_unseen`） | 間のターンの Clean-up が見えないので比べず、数える。`c3_draw_lost_after_a_silent_turn` は照合を通り、探索が P4 で落とす。 |
 | 最後の `step` で札を脇に置いたかもしれない Possession のターンの後 | `a_possessed_turn_that_sets_cards_aside_in_its_last_step_is_counted_unseen` | 比べない（`set_aside_unseen`） | 脇に置いた枚数が分からないので比べず、数える。偏らせない全部の実行では 0 回、偏らせた実行では 106 から 128 回。 |
@@ -275,6 +275,8 @@ Ratcatcher の3行の植えは、作業木の `engine/` に1つずつ入れて `
 括弧の数は、その性質が落ちた遷移の数である（`violations=`）。A1 を外す植えは、`auto_single` を切った時には働かないので、切った時は落ちない。どの植えでも、元の木は `git diff` で変わっていない。植えの出力は未追跡の `scratch/plants/<名前>.out` にある。
 
 性質ごとに、少なくとも1つの植えが落とした: P1 は列の容量、回数を足す決まり、予約された順。P2 は2つの制限を外す植え。P3 はプレイヤーを問わない制限と予約された順。P4 は Outpost の古い版、4枚の手札、操られた人が決めること。P5 は追加ターンが来ない Outpost と Throne Room の連なり。P6 は A1 を外す植え。P7 は終わりの判定を飛ばす植え。P8 は追加ターンを数える植え。
+
+照合の数えのガード（数が 0 ならテストが落ちる）のうち、`changed_before_start` と `set_aside_returns` を 0 にする植えはない。この2つのガードが実際に落ちることは、植えでは確かめていない。
 
 ### 同じ植えを3つの確かめで
 
