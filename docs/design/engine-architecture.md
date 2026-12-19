@@ -736,9 +736,6 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 
 `step_seen` は、フレームが表向きに捨てた札が一番上に出た時、その一番上を読まない。捨て札に向かう札の読みは、シャッフルの前と後で分ける。表向きの捨ての札は、`discard face up` として読み続ける。何枚かを一度に捨てた時（`discard together`）、Clean-up、札が捨て札を離れた後の一番上は、ほかで見えない札を見せるので、前のとおり読む。獲得の後の一番上も、獲得した1枚なので分け方に左右されず、変えていない。
 
-- 検査の何が変わったか: 読みを粗くすると、見る側が見分けられるのに観測が等しい誤り（観測の欠け）を見る力が弱まり、見分けられないのに観測が違う誤り（漏れ）を比べる組が増える。細かくすると逆になる。
-  - 1つ目の直し（b6d9622）は読みを減らすだけなので、1か所で粗くなった。表向きに捨てた札の中から一番上を選ぶ決まりの誤りで、同じ手の後のフレームがその一番上を覆うものは、どの二つの世界の検査でも見えなくなった。PR 26 のレビューの植え P17（表向きに捨てた札のうち、隠れた手札にもある種類を一番上にする）は、古い読みでは約 120,000 組に1組で見え、新しい読みでは見えない（`throne_worlds` だけを 60,000 組、シード 3 と 7300001 で、失敗した組を全部数える写しで1回ずつ。古い読みは植えありで 19 組と 15 組、植えなしで 19 組と 14 組、新しい読みはどれも 0 組。動いた組は2つのシードで 119,831 組。その報告による）。この決まりは、下の「一番上の選び方の見張り」の区画のテストが守る。
-  - 2つ目と3つ目の直し（73aa272、37c1139）は、捨て札に向かう札（`discard face up`、捨て札の一番上、`discard together`）の読みだけを、シャッフルの前と後で分けて細かくした。新たに見分ける組では、漏れを比べなくなる。
 
 ### 検査がまだ読まないこと
 
@@ -758,7 +755,6 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 - 勧め: CI の大きさとシードは変えない。この形は、届くようにした検査と単体テストが CI で毎回通る。60,000 組の実行は、観測、区画、検査（`observe.rs`、`zones.rs`、`obscheck.rs`）を変える単位が、着地の前に、いくつかのシードで手元で動かす。
 ## Ratcatcher の単位（酒場マットの札を呼ぶこと）
 
-ブランチ `m1/reserve-call`。PR 26 の頭（`5d42872`）から切り、PR 26 の2回目の直し（`bfd2da6`）をマージした。準備は Ratcatcher を受け入れる。規則は [adventures.md](../rules/cards/adventures.md) の「Reserve の札（共通の決まり）」と「Ratcatcher」の節にある。
 
 ### Ratcatcher の単位で決めたこと
 
@@ -771,29 +767,9 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 - 検査の組: `selfcheck::KINGDOM_CARDS` の最後に Ratcatcher を足した（30 種）。札を並びの最後に足すので、`selfcheck::pool(n)` は短い組（基本セットの 26 種、Ratcatcher の前の 29 種）を、その時の並びのまま出す。各例（`selfcheck`、`obscheck`、`batch`）の組の引数は 26、29、30 を取り、既定は 30 になった（上の節の「26 か 29、既定は 29」はその時のもの。Band of Misfits の単位で 31 を足し、既定は 31 になった）。自己検査は Reserve の札が使われた時だけ行 `reserve` を出す（使った対局、呼んだ対局、呼んだ回数、2枚を呼んだターン、Possession のターンの呼び出し、手札が空の呼び出し、Throne Room で使った回数）。
 - 照合（`verify_turns::natural`）: 照合の対局の王国も 30 種から選ぶ。Ratcatcher を呼ぶと、ターンの始めの手札が1枚減る。`Spec::start_hand` に、手札がある時の呼び出しの数を引く項を足した（`Spec::trashes`）。比べる時点を「ターンの始めの窓でない最初の決定」から「Start のフェイズでない最初の決定」に替えた（廃棄の決定は Start のフェイズの中で尋ねる）。Ratcatcher のない対局では、どちらも同じ時点である。`NATURAL_POOL` で組を選べ、新しい数え `start_trashes` を出す。組に Ratcatcher がある時、全部の実行も、CI が動かす小さい実行も、`start_trashes` が 0 でないことを求める（小さい実行は PR 27 の2回目の直しから）。
 
-### Ratcatcher の単位で確かめたこと
-
-数はどれも1回の実行の出力である。共有の機械で、ほかの作業と同時に動かした（各実行の始めと終わりの1分の load average は 7.1 から 28.0）ので、時間は参考にしない。比べた前の頭は `5d42872` で、そのエンジンは main `c4ad55e` と `obscheck` の2つのファイルだけが違う（`git diff --stat c4ad55e 5d42872 -- engine python ci data`）。
-
-- テスト: `cd engine && cargo test --locked` は `455 passed; 0 failed; 4 ignored`（`5d42872` の写しは `437 passed`）。足したのは Ratcatcher のカードのテスト 15、自己検査の Reserve の数え 2、準備の呼び出しの深さ 1 である。`./check_mutations.sh` は `mutations: 38 of 38 rejected for the stated reason`（足した 4 つは `self_move_this_unhandled` と `call_zone_unhandled` が `error[E0004]`、`card_reaims_its_self_move` が `error[E0451]`、`card_calls_a_card` が `error[E0603]`）。
-- 植えた誤り（未追跡の `scratch/plants/plants.py`、植えを1つずつ入れて `cargo test --locked --lib` を Ratcatcher、カード、準備、自己検査の Reserve、照合のテストに絞って動かし、戻した）: 19 の植えのどれも1つ以上のテストを落とした。自分の移動が同じ種類の別の札を動かす（`throne_room_moves_its_ratcatcher_to_the_mat_once_and_never_the_called_copy`）、呼んだ札がマットに残る（11 落ちた）、呼んだ札が Clean-up で残る（5）、マットの札を Clean-up で捨てる（15）、マットの札を終わりに数えない（`a_ratcatcher_on_the_mat_counts_among_its_owner_s_cards_at_the_end`）、マットに札がなくても呼べる（14）、操る人のマットを読む（3）、呼ぶと Action を使う（3）、呼ぶと使用に数える（3）、廃棄した札を相手に見せない（`the_card_trashed_is_shown_to_the_other_player`）、2枚目を同じ窓で呼べない（3）、窓の印を手札で決める（`calling_with_a_copy_in_hand_or_none_looks_the_same_to_the_other_player`）、Throne Room が札の去った後も残る（16）、手札が空なら呼べない（2）、保留効果を呼ぶより先にする（`with_caravan_s_draw_waiting_the_player_orders_the_call_and_the_draw`）、Possession のターンの廃棄を脇に置かない（7）、呼んでも廃棄しない（8）、照合の `Spec` が廃棄を引かない（`the_turn_sequence_holds_in_natural_games`）、自己検査が Possession のターンの呼び出しを数えない（`the_reserve_counters_count_each_case_from_the_choices`）。
-- 自己検査（30 種）: `selfcheck 100000 2000 20261216 1000` は終了コード 0 で、`selfcheck agent=Uniform games=100000 steps=52617809 ... panics=0 census_failures=0 invariant_failures=0` と `reserve played_games=33566 called_games=33536 calls=394043 turns_with_two_calls=31396 possessed_calls=7 empty_hand_calls=4 throne_room_plays=2365`、`selfcheck agent=Greedy games=100000 steps=39938477 ... panics=0 census_failures=0 invariant_failures=0` と `reserve played_games=29754 called_games=29329 calls=228663 turns_with_two_calls=22476 possessed_calls=1471 empty_hand_calls=47 throne_room_plays=3714`、`replay games=2000 replays_equal=2000 copies_independent=2000` を出した。
-- Ratcatcher のない王国の対局が変わらないこと: 同じコマンドを 29 種の組で、`5d42872` の写し（既定の組）とこの頭（最後の引数 29）で動かし、`seconds` と load average の行を除いて `diff` した。`selfcheck 20000 1000 1 1000`、`batch check 5 2000 200 200 20 1`、`batch check 220 25000 2000 10000 300 20261216` の出力は、どれも 14 行（終了コードの行を含む）が同じだった。
-- 観測の検査（30 種、マージした頭 `f8e8a0f`）: `obscheck 3000 5 60000 <シード> 1000` を、誰も動かしていないシード 20261701 から 20261705 で1回ずつ動かした。5つとも終了コード 0 で `first_failure` の行はなく、往復の行は 10 行とも `failures=0 panics=0`、再生は 10 行とも `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000`、5 つの二つの世界の検査はどのシードでも `compared` と `equal` が等しく `counters_differ=0` だった。`throne_worlds` で Throne Room が Ratcatcher を使った回数（見る側が使う/相手が使う）は 1685/1116、1679/1129、1726/1124、1655/1129、1707/1122 である。
-- まとめて進める環境（30 種）: `batch check 5 2000 200 200 20 1` と `batch check 220 25000 2000 10000 300 20261216` は終了コード 0。`batch layout` の出力は `5d42872` の写しと同じで、`encode::VERSION` は 1 のまま（`encode.rs` は変えていない）。
-- 検証のスキル: `cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture` は `24 passed`。探索の 55 行（`keys=`、`longest_queue`、性質ごとの `checked=` と `violations=` を含む行）は `5d42872` の写しと同じだった。照合の全部の実行は 30 種で `games=40000 ... wrong=0` と `start_trashes=118888` を出した。`NATURAL_POOL=29` の照合の 24 行は、`start_trashes` の欄を除いて `5d42872` の写しと同じだった。`cargo kani` は `Complete - 2 successfully verified harnesses, 0 failures, 2 total.`（`take` 50.9 秒、`end_turn` 12.0 秒）。
-- Python: `bash ci/checks/40-python.sh` は `96 passed` と `40-python: ok`。新しいテスト `test_reserve.py` は、シード 1 の 8 ターン目に持ち主のターンの呼び出しの決定に、シード 2 の 86 ターン目に Possession のターンの呼び出しの決定に届き、両方のプレイヤーの行で酒場マットの欄が 0 でない。
-- 速さ（参考）: 29 種の `selfcheck 20000 1000 1 1000` の Uniform は、`5d42872` の写しで 10,323,454 回を 40.45 秒（load average 7.47 から 7.12）、この頭で 38.78 秒（16.33 から 12.07）だった。30 種の 100,000 局の Uniform は 52,617,809 回を 197.62 秒（16.33 から 17.52）。
-
-### PR 27 のレビューの後で直したこと
-
-- ゲームの終わりの数え方: レビューは、プレイヤーの札（`Zones::owned`）が酒場マットを2回数える植え（r07）を、どのテストも照合も自己検査も通すと示した。Gardens のテストは 9 枚とマットの 1 枚で、10 枚と 11 枚はどちらも 1 点である。自己検査の得点の数え直し（`recount`）も `owned` を読むので、得点と一緒にずれる。`ratcatcher.rs` に、8 枚とマットの 1 枚で 9 枚、0 点になり、2回数えると 1 点、数え落とすと 8 枚になるテスト `a_ratcatcher_on_the_mat_is_counted_once_at_the_end` を足した。自己検査の終わりの確かめ（`check_end`）には、両方のプレイヤーの `owned` の枚数と Supply と廃棄置き場の枚数の和が census の枚数と等しいことを足した。census は区画を `owned` と別に読むので、`owned` がある区画を2回数えても数え落としても和がずれる。長く脇に置く記録は、今はどれも持ち主がある（`Move::Inherit`）ので `owned` に入る。持ち主のない記録を作る札が入る時は、この和も直す。`selfcheck 5000 200 9100777 1000` は、植えのない頭で両方のエージェントとも `invariant_failures=0`、r07 で `792` と `711`（最初の例 `the players own 79 cards, the Supply holds 151 and the trash 41, the census 270`）、マットを数え落とす植えでも `792` と `711` を出した。足す前の確かめでは、2つの植えとも `0` と `0` だった（未追跡の `.scratch/scplants.py`、植えを1つずつ入れて release でビルドして動かし、戻した）。2つの植えでは、CI が動かす `selfcheck_runs_clean_for_both_agents` と `the_printed_reserve_line_carries_each_counter_under_its_own_name` も落ちる。
-- 照合の始めの廃棄の項: 組んだ3つの場合と植えを [formal-verification.md](formal-verification.md) の「手札が外れる場合の表」に足した。
-- 2回目のレビューの後: 和の比べだけを確かめるテスト `the_end_check_reports_a_card_only_the_census_counts` を足した。Supply の Silver を持ち主のない長く脇に置く記録に移す（テストだけの `Zones::keep_aside_unowned`）と、census は準備の合計のままで `check_end` が和のずれを報告し、`!=` を `>` にした植えではこのテストが落ちる（逆向きの `<` を落とす状態は、`owned` か census に誤りがなければ作れない）。比べるのは枚数の合計なので、札が違う区画にあることや、ある種類を別の種類として数える誤りは、この比べには見えない。
-
 ## Band of Misfits の単位（置いたまま使うこと）
 
-ブランチ `m1/band-of-misfits`。`origin/main` の `185acd3` から切った。準備は Band of Misfits を受け入れる。規則は [dark_ages.md](../rules/cards/dark_ages.md) の Band of Misfits の節、手順とテストの表は [play-in-place.md](play-in-place.md) の「コードがすべきこと」の単位 2 の行にある。
+準備は Band of Misfits を受け入れる。規則は [dark_ages.md](../rules/cards/dark_ages.md) の Band of Misfits の節、手順とテストの表は [play-in-place.md](play-in-place.md) の「コードがすべきこと」の単位 2 の行にある。
 
 ### Band of Misfits の単位で決めたこと
 
@@ -810,37 +786,9 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 - 組に左右されるテスト: `batch.rs` の2つのテストは、乱数で選ぶ王国の標本の性質を確かめる。31 種では、`every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results` の終わった対局が 4（求めは 5 以上）になったので、1行の手数を 400 から 500 にした（終わった対局 13、食い違い 0）。`the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown` が探す場合はまれなので、31 種の全部の組のまま、局数を 40 から 80 にした（最初の直しで30 種の組に留めたのは、検査を狭めて通すことだったので、やめた）。
 
 
-### Band of Misfits の単位で確かめたこと
-
-数はどれも1回の実行の出力である。共有の機械で、ほかの作業と同時に動かしたので、時間は参考にしない。比べた main は `185acd3` である。
-
-- テスト: `bash ci/run.sh`（最初の直しの後、main の `ee6d950` を併せた頭。`CHECK_THREADS=12`、146 秒、`9 check(s), 0 failed`）の `cargo test --locked` は `492 passed; 0 failed; 4 ignored` と doc テストの `2 passed`。`check_mutations.sh` は `mutations: 47 of 47 rejected for the stated reason`（単位の 43 に main が足した 4 を加えた。単位が足した 5 つ: `in_place_window_unhandled`、`in_place_keeper_unhandled`、`in_place_play_end_unhandled`、`in_place_fired_unhandled` が `error[E0004]`、`card_reads_a_play_s_record` が `error[E0616]`）。Python は `97 passed`。
-- 組んだテストと植え: `band_of_misfits.rs` の 16、`turn.rs` の `the_inner_play_opens_its_played_window_only`、`setup.rs` の `a_chain_of_supply_throne_rooms_and_band_of_misfits_stays_within_the_bounds`、`selfcheck.rs` の2つ。植えを1つずつ入れて、これらのテストと自己検査の短い実行を動かし、戻した（未追跡の `.scratch/plants.py`）。15 の植えのどれも1つ以上を落とした: Supply の札を動かす（7 落ちた）、内側の使用を数えない（6）、Band of Misfits として数える（6）、内側の使用に `ActionResolved` の窓を開く（1）、Throne Room の2回目の Band of Misfits を使わない（4）、Duration を選べる（7）、「小さい」を「以下」にする（6）、Duration でない札の後も残る（6）、Caravan と一緒に残る（1）、次のターンに2枚引く（1）、呼んだ Ratcatcher を酒場へ動かす（1）、`in_place` を1段に数える（2）、自己検査の数えで Supply の Throne Room を区別しない（1）、自己検査が Band of Misfits の選択を数えない（1）、ループが自分で答えた選択を数えない（1）。Throne Room の2回目が1回目の答えを使い回す植えは、選択の答えを覚える所がエンジンにないので作れなかった。
-- 全部の探索: `cargo test --locked --lib explore_the_play_in_place -- --nocapture` は `hands=56 nodes=104609 band_of_misfits_choices=2280 next_turns=37256 game_ends=996` で通った（状態を併せない木の歩き）。Supply の札を動かす植えと Duration を選べる植えで落ちる。
-- 自己検査（31 種）: `selfcheck 100000 2000 20261216 1000` は終了コード 0 で、`selfcheck agent=Uniform games=100000 ... panics=0 census_failures=0 invariant_failures=0` と `misfits played_games=9504 supply_throne_rooms=1777 supply_ratcatchers=1439 throne_room_plays=166 supply_throne_room_durations=15 possessed_choices=0`、`selfcheck agent=Greedy games=100000 ... panics=0 census_failures=0 invariant_failures=0` と `misfits played_games=24393 supply_throne_rooms=9971 supply_ratcatchers=10075 throne_room_plays=2102 supply_throne_room_durations=153 possessed_choices=861`、`replay games=2000 replays_equal=2000 copies_independent=2000` を出した。Uniform の `possessed_choices=0` の場合は、組んだテスト `in_a_possessed_turn_the_possessor_chooses_the_pile_and_gains_what_it_gains` と `the_misfits_counters_count_each_case_from_the_choices` が確かめる。
-- Band of Misfits のない王国の対局が変わらないこと: 同じコマンドを、この頭は組 30、main の写しは既定（30）で動かし、`seconds` の行を除いて `diff` した。`selfcheck 20000 1000 1 1000`（19 行）、`batch check 5 2000 200 200 20 1`（23 行）、`batch check 220 25000 2000 10000 300 20261216`（23 行）、`obscheck 500 5 1000 1 1000`（46 行）、`batch layout`（27 行）は全部同じだった。照合の `NATURAL_POOL=30` の 13 行（`natural full` の行、`seconds` を除く）も main と同じだった。
-- 観測の検査（31 種）: `obscheck 3000 5 60000 <シード> 1000` を、シード 20261201、20261216（前に動かした）、20261801、20261802、20261803（誰も動かしていない）で1回ずつ動かした。5つとも終了コード 0 で `first_failure` の行はなく、往復の行は 10 行とも `failures=0 panics=0`、再生は 10 行とも `replays=3000 equal=3000 partial_replays=3000 partial_equal=3000`、5 つの二つの世界の検査はどのシードでも `compared` と `equal` が等しく `counters_differ=0` だった。`throne_worlds` で Throne Room が Band of Misfits を使った回数（見る側が使う/相手が使う）は 1172/1010、1193/1013、1155/1013、1183/1032、1192/1020 である。
-- まとめて進める環境（31 種）: `batch check 5 2000 200 200 20 1` と `batch check 220 25000 2000 10000 300 20261216` は終了コード 0（大きい方は `lossless ... differences=0`、`equivalence games=10000 equal=10000` を2つ、`reproducible ... games_equal=300`）。`batch layout` の出力は main と同じで、`encode::VERSION` は 1 のまま。
-- 検証のスキル: `cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture` は `28 passed`（最初の直しの後の頭。初めは 27）。探索の 55 行（`keys=`、`longest_queue`、`checked=` を含む行）は main と同じだった。照合の全部の実行は 31 種で `games=40000 ... wrong=0`。照合を直す前は `wrong=10`、直した後に「次のターンに2枚引く」植えを入れると `wrong=11` だった。`cargo kani` は `Complete - 2 successfully verified harnesses, 0 failures, 2 total.`。スキルの文書（`.claude/skills/verify-turn-sequence/SKILL.md`）の同期のコミットと範囲（30 種）は、最初のレビューの後に直した（下の「最初の直し」）。
-
-### Band of Misfits の単位の最初の直し
-
-最初のレビュー（PR 28）の求めに応えた。数はどれも1回の実行の出力で、共有の機械で動かした。
-
-- main（`ee6d950`、検査を複数のスレッドで動かす）を併せた。集計の `absorb` は全部の項目を取り出すので、`Report` に足した `misfits` の合流が書かれていないとコンパイルが通らない（`Misfits::absorb_report`、数は和）。テスト `the_misfits_counters_on_several_threads_are_the_one_thread_s` が、各数が2以上になる王国の組で、スレッド数 2、3、7 の報告と1スレッドの報告が同じことを求める。植え（`supply_throne_room_durations` を足さない）でこのテストが落ちた（`selfcheck.rs` の「2 threads」の行、左 `supply_throne_room_durations: 0`、右 `7`）。`games_on_several_threads_report_what_one_thread_reports` はこの植えでは落ちず、通った。main のそのテストの植えの検査は、31 種の組では 1 枚でも廃棄すると 23 局のうち 22 局が落ち、一部だけが落ちることを 1 局が支える形になった。「10 枚を超えて廃棄」（11 枚以上）に変えて、23 局のうち 11 局が落ち 12 局が通る（テストが 5 局以上ずつを求める）。このテストが落とすのは、`par::map` の並べ替えを消した植え（5 回の実行のどれでも）と、`Maxima.deck` を後の値で合流する植えである。`Maxima.stack` を後の値で合流する植えは、このテストでは通る。そこで `Maxima::absorb` の単体テスト `the_maxima_merge_keeps_the_larger_value_of_every_field` を足した。全項目に値を書いて組み立てるので、項目を足すとここも書くまでコンパイルが通らない。`stack`、`records`、`deck` のどれを後の値にしても落ちる。
-- `misfits` の数は、実行のループが自分で答えた選択も数える。`Steps::take_auto` が返す `Auto` に、その時のターンの種類と、選択を問うた札の使用（`State::deciding_play`）を足した。テスト `the_misfits_counters_count_a_choice_the_run_loop_makes_itself`（植え: 数えない、で落ちる。`returned 31, counted 31, played 144`）。
-- Supply の Throne Room の2回目の使用が、そのターンのための項目を残すこと: `a_supply_throne_room_s_second_merchant_play_keeps_its_bonus_for_this_turn`（Merchant の2回の使用で Silver が 4 コイン）。植え（`drop_lasting` が全部の項目を落とす）で `left: 3 right: 4`。
-- 内側の使用が主の札の記録の使用中の印を消さないこと: `an_inner_play_leaves_its_host_s_record_busy`（`turn.rs`）。今ある札で届く道がある。1枚目の Band of Misfits が Supply の Throne Room を使い、それが手札の2枚目の Band of Misfits を2回使う。Supply の Throne Room は場にないので、2枚目を何も `keeps` しない。テストはこの道を辿り、2枚目の選択の2か所と内側の Workshop の決定で、記録の数 `records()`（生きている記録の数、そのうち今は数に直せない数）が `(2, 2)` であることを見る。植え（`This::Supply(_) => s.zones.set_busy(me.host, false)`）で2回目の選択の所が `left: (2, 1) right: (2, 2)`（`turn.rs:2905`）。前は `Step::Play` を直接積んだ組み立てのテストだったが、同じ印を見て同じ植えで落ちるので、実際の札のこのテストに置き換えた。入れ替わりが起きるのは記録が 64 になった時だけで、手では届かない。Royal Carriage の再使用は、まだない札なので試していない。
-- `NextPlay` の `This::Supply(_)` で、残りの使用がある腕は `unreachable!` にした。削除せずそうしたのは、単位 4（Overlord）か Royal Carriage の単位が置いたまま使う札の繰り返しを足した時、黙って飛ばすより、止まって気づかせるためである。
-- `batch.rs` の `the_kinds_include_a_kind_the_viewer_can_only_count_as_unknown` は、31 種の全部の組に戻し、局数を 40 から 80 にした（80 局で通った）。
-- 照合に、Band of Misfits、Supply の Throne Room、Caravan 2回の場合を、`scripted` のテストとして足した（`a_supply_throne_room_s_second_caravan_play_owes_no_draw`、CI の小さい実行が動かす）。レビューの2つの植え（古い `Tracker`、2回目の Caravan の引きを残す `Tracker`）で、どちらも `differences from the documents` で落ちる。
-- 照合の全部の実行（31 種）は `natural full both agents: games=40000 ... wrong=0`、`start_hands_unseen=15`、`28 passed`、38.7 秒（`CARGO_BUILD_JOBS=12`、負荷の関門は `THREADS=9`）。`cargo kani` は `Complete - 2 successfully verified harnesses, 0 failures, 2 total.`（50 秒）。
-- 併せた後に、この単位の対局が変わらないこと: `selfcheck 20000 1000 1 1000` を `CHECK_THREADS=1`（53 秒）と `CHECK_THREADS=9`（6.8 秒）で動かし、`seconds` の行を除いて同じ出力（17 行）だった。
-- 検証のスキルの文書（同期のコミット、範囲の 31 種、`start_hands_unseen`）と `docs/design/formal-verification.md`（96、365、391 行目の 30 種）を直した。`docs/rules/open-questions.md` には 2026-12-17 の残りの答えを書いた。`docs/design/play-in-place.md` の Q-0019 の2か所は、ユーザーの答え A として書き直した。
-
 ## Overlord と Debt の単位
 
-ブランチ `m1/overlord-debt`。`origin/main` の `f01d634` から切った。準備は Overlord を受け入れる。規則は [empires.md](../rules/cards/empires.md)、手順の表は [play-in-place.md](play-in-place.md) の「コードがすべきこと」の単位 4 の行にある。
+準備は Overlord を受け入れる。規則は [empires.md](../rules/cards/empires.md)、手順の表は [play-in-place.md](play-in-place.md) の「コードがすべきこと」の単位 4 の行にある。
 
 ### Debt を返せる決定（モデル）
 
@@ -874,39 +822,15 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 
 Debt は公開である（Dominion-Empires-Rules p.4）。観測は前から `Tokens` を全部持つ（公開の部分。二つの世界の検査で Debt の違いは公開の違いとして比べる）。符号化の版 1 の行は `Tokens` を持たない。[batch-and-python.md](batch-and-python.md) の「版 1 が持たないもの」は、その群に Debt を名指しで入れ、版 2 で足すと決めている。この単位はその決まりに従い、版を 1 のままにした。行は Debt の数を持たないが、返す手の印（モード 7）が出ることで、Debt とコインがどちらも 1 以上であることは分かる。
 
-### 観測の場の記録（直し 1）
+### 観測の場の記録
 
-- 見つかったこと: `obscheck 3000 5 12000 20261995 1000`（組 33）は組 11457 で `the observations differ where the viewer reads no difference, at Action/0 after Throne Room/0 Stop, in zones` で落ちた。再現し、一時的な出力で読んだ。違ったのは空いた場の記録 1 の世代（`gen`）だけで、片方の世界が 45、もう片方が 46 だった。`Zones::release` が世代を1つ進め、次の使用がそれを使い、`State::observe` は記録の表をそのまま写していた。Debt があって コインがないと、残りの決定が1つずつしかなく、ターンが1手の中で終わり、Clean-up がほかの跡を全部消すので、この違いが残った。
-- 残っていたものは何か: 場の記録が増えるのは札を使う時だけ（`Zones::enter_play` を呼ぶのは `turn.rs` の使用と Ratcatcher・Royal Carriage の呼び出し）で、減るのは場を離れる時（`Move::LeavePlay`、場から取る移動、Clean-up。どれも `Seen::BOTH`）と、表が満ちた時に記録を数に変える `settle` だけである。使用も場を離れることも、その時に両方のプレイヤーが見る公開の出来事である。`settle` は 256 の記録が全部使われている時だけ起き（測った最大は 71）、選ぶのは固定されていない記録のうち番号の最も小さいもので、固定はフレームと保留効果から決まる。だから世代と番号に残っていたのは、隠れた札ではなく、観測が忘れるはずの公開の歴史（跡の消えたターンに何回使ったか、どの記録が先に場を離れたか）である。その時に相手が見られなかったことに世代や番号が依る場合は、読んだ範囲で見つからなかった。
 - 決まり: 観測が場の記録について持つのは、今場にある記録を公開の事実として読んだものだけである（`Zones::canonical_records`、`State::observe` の写しだけに使い、エンジンの状態は変えない）。
   - 空いた番号は `Played::EMPTY`（世代 0）で、前の記録の世代も残りの欄も持たない。
   - 場にある記録は世代 0 で前に詰め、並びは記録が何であるか（持ち主、札、Moat で守られた人、使用中か）、その記録を指すフレームと保留効果の場所、`by` と `kept` で指す記録と指される記録からの色の細分化の順の鍵で決める（第2回の直しの形。下の「第2回の直し」）。使う時の番号は空いている最も小さい番号なので、前に場を離れた記録で変わるが、この並びは変わらない。細分化で分けられない記録の間だけ、元の番号の順で決める。
   - 参照: `by` と `kept` は動かした番号を指し、フレームの中の `PlayRef`（`Hidden::record` が全部のフレームと手順の欄を渡す。`holds!` の公開の欄の `Me` も）と保留効果の `hosts` は `Relabel` で動かす。場にない記録を指す `PlayRef` は、1つの古い値 `STALE` になる。エンジンの中では何も変わらない（`State` は `Copy` のまま、古い `PlayRef` は世代で古いと分かる）。
   - 符号化の版 1 は場の記録を持たない（`encode.rs` は `Zone::InPlay` を種類ごとの数で読むだけである。`grep -nE '\.gen\b|PlayRef|play\.cards|Played' engine/src/encode.rs engine/src/batch.rs python/rust/lib.rs` は 0 件）。版も並びも変えていない。
 - テストと仕込み: `a_record_played_and_released_in_one_world_only_leaves_no_trace`（`obscheck.rs`、Debt なしで組んだ組。前から漏れていたことも示す）、`the_records_in_play_are_observed_as_they_are_now_and_not_as_they_came`（`observe.rs`、空いた記録に別の世代と古い欄を書いた状態と、同じ2枚を逆の順に使った状態が、両方の見る側で同じ観測になる）。`check_mutations.sh` の `observe_copies_the_records_as_they_are`（写しをそのまま使う）と `observe_keeps_the_records_in_index_order`（並びを番号の順にする）。
-- 二つの世界の検査の `forgotten`（統括の判断で、この1つの決まりだけ変えた）: 直した後、同じシードの `hand_worlds` の組 5373 が `the viewer can tell, the observations agree, at Action/0 after Treasure/0 Card(CardId(94))` で落ちた。P0 は Debt があってコインがなく、片方の世界で Potion を使い、もう片方で何も使わない。購入は Stop だけで、Clean-up が全部を捨て、引く時のシャッフルが捨て札を山札に入れる。読みの違いはフェイズの答え（`Card(Potion)` と `Stop`）だけで、前は世代の違いだけが観測を分けていた。`forgotten` は今、札を使うフェイズ（Action、財宝、Night）の答えを、同じ手の中で同じプレイヤーの捨て札のシャッフルが後に続く時だけ落とす。答えが見せたのは表向きに使った札（または何も使わないこと）で、その札は今、公開の場所（場、廃棄置き場、Supply、脇）にあれば `visible` が読み分け、シャッフルの後の捨て札にあれば印が残し、シャッフルの前に捨て札に行っていれば見せた札と同じく山札の中にある。ほかの答えとシャッフルのない時は今までどおり残す。テスト `a_shuffle_forgets_a_play_answer_of_the_same_player_only`、`a_potion_played_in_debt_and_shuffled_away_is_forgotten`、`a_forgotten_play_answer_does_not_excuse_a_public_card_the_observation_hides`。仕込み `every_play_answer_forgotten`（全部の使用の答えを落とす）と `observe_hides_the_discard_top`（観測が相手の捨て札の一番上を隠す）。
-- 確かめたこと（1回ずつ、`CHECK_THREADS=6`、各回の前に負荷のゲートが CLEAR）:
-  - `obscheck 3000 5 12000 20261995 1000`（組 33）: 直す前の頭 b3a6b60 は終了コード 1（組 11457）、直した後は終了コード 0。`forgotten` は前と後で `two_worlds` 1175 と 1175、`sampled_worlds` 1305 と 1305、`hand_worlds` 1147 と 1148、`possessed_worlds` 176 と 176、`throne_worlds` 1105 と 1170（前は組 11457 で止まったので、その後の組を数えていない）。
-  - CI の大きさ: 組 32 で main（84dde36）と比べ、`seconds` の行を除いて `selfcheck 2000 200 1 1000`（22 行）と `obscheck 500 5 1000 1 1000` は同じだった。組 33 の `obscheck 500 5 1000 1 1000` も b3a6b60 と同じで、`forgotten` は5つとも変わらない（88、98、94、7、91）。`batch check 5 2000 200 200 20 1` は、`two_worlds` の `states_differ` が 2064 から 2114、`possessed_worlds` の `states_differ` が 799 から 1000 になり、ほかは同じだった。この数は本当の状態と、観測から配った状態が違う組の数で、配った状態は今、正規の形の記録（世代 0、詰めた番号）を持つので、違う組が増えた。行が等しい数（`rows_equal` 2200 と 1000）は変わらない。
-  - 速さ: `speed state 32 5000 40 1` と `speed play 32 6000 1 1` を main と頭で交互に2回ずつ。観測1回の中央値は main が 352.3 と 350.0 ns、頭が 563.3 と 565.6 ns で、約 6 割遅くなった。対局（`decisions_per_second`）は main が 925,420 と 905,810、頭が 909,145 と 912,491 で、`play` は観測を呼ばないので変わらない。安くする形は、つながり（`by`、`kept`、フレームや保留効果からの参照）のない記録だけの時に細分化を飛ばして種類の順に並べることと、256 の作業の表を場にある記録の数に縮めることである。この単位では入れていない。
-
-#### 第2回の直し
-
-- main（18425af、見えるログの単位）を合わせた（merge commit）。衝突は `engine/check_mutations.sh` の行の足し合わせだけで、両方を残した。`obscheck.rs` のテスト `potion_pair` は、main が `world_step` の結果に足した記録（`Journal`）を受け取る形に直した。`Zones::apply` と `enter_play` は main と同じで、このブランチは手を入れていない。`view.rs` の `Move` の表と `MOVES` に足す行はない（このブランチは `Move` も動詞も足さない）。
 - 正規の形を安くした（`Zones::canonical_records`）。作業の表は場にある記録の数（16、64、256 のどれか）にし、場所はフレームを隠す1回の歩き（`Mask::frames`）で、記録の順位（`HostSet::rank`）で数える。並びの鍵は、記録が何であるか、場所、細分化した色の順で、`by` と `kept` のない時（速い道）は細分化しない。細分化は `by` と `kept` だけを読むので、ない時は前の二つが分けない記録を分けない。どちらの道も同じ並びになることはテスト `the_fast_and_the_slow_path_of_the_canonical_records_agree`（乱数の対局の全部の決定で、両方の見る側の観測が等しい）で、つながりだけで分かれる記録はテスト `records_told_apart_only_by_a_link_observe_alike_wherever_they_sit` で確かめ、速い道をつながりのある時にも取る仕込み `canonical_records_fast_with_a_link` はこのテストで落ちる。
-- 速さ: `speed state 32 5000 40 1` を main と頭で交互に。静かな時（負荷のゲート CLEAR、ほかは 0 コア）に main 349.6 ns、頭 376.0 と 381.2 ns。ほかの仕事が 3 コアほど使っていた時の 3 回ずつは、main 364.0、367.5、390.4 ns、頭 400.4、409.4、421.5 ns。約 7% から 10% 遅く、目標の 5% には届いていない。残りの大きなものは空いた記録 256 個を `Played::EMPTY` で埋める 2 KB の書き込み（外すと約 20 ns 速い）。`speed play 32 6000 1 1` は main 778,156、頭 784,952 決定毎秒で変わらない。
-
-### Overlord と Debt の単位で確かめたこと
-
-数はどれも1回の実行の出力である。共有の機械で、ほかの作業と同時に動かしたので、時間は参考にしない。比べた main は `f01d634` である。
-
-- Overlord のない王国の対局が変わらないこと: 同じ build の元から作った2つの release の例（main と、この頭）で、この頭は組 32、main は既定（32）を渡し、`seconds` の行を除いて `diff` した。`selfcheck 2000 200 1 1000`（19 行）、`obscheck 500 5 1000 1 1000`（38 行）、`batch check 5 2000 200 200 20 1`（13 行）、`batch layout`（26 行）は全部同じだった（`CHECK_THREADS=6`）。符号化の版は 1 のままで、`batch layout` が同じなので Python の配列の並びも変わらない。照合の全部の実行（`verify_turns -- --include-ignored`）も、`NATURAL_POOL=32` のこの頭と main で、`keys=`、`longest_queue`、`checked=`、`natural` を含む 75 行が `seconds=` を除いて同じだった（どちらも `31 passed`）。
-- 組 33（既定）の自己検査 `selfcheck 2000 200 1 1000`: 両方の手で `panics=0 census_failures=0 invariant_failures=0`、`replay games=200 replays_equal=200 copies_independent=200`。行 `overlord`: Uniform は `played_games=628 bought=6260 tokens_taken=50080 paid_at_phase=48817 paid_at_card=529 turns_ended_with_debt=52223 buys_refused=31714 supply_throne_rooms=868 throne_room_plays=163 carriage_replays=41 possessed_choices=0 possessed_payments=0 possessed_tokens=0`、Greedy は `played_games=544 bought=2857 tokens_taken=22856 paid_at_phase=19926 paid_at_card=695 turns_ended_with_debt=19710 buys_refused=14760 supply_throne_rooms=253 throne_room_plays=91 carriage_replays=75 possessed_choices=67 possessed_payments=147 possessed_tokens=120`。Uniform で 0 の3つの場合は、組んだテスト `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt` が確かめる。
-- 組 33 の `obscheck 500 5 1000 1 1000` と `batch check 5 2000 200 200 20 1` は終了コード 0。5つの二つの世界の検査は `counters_differ=0` で、`compared` と `equal` が等しい。`lossless ... differences=0`、`actor_rows ... mismatches=0`。
-- 照合（組 33）: `natural full both agents: games=40000 capped=43 ... wrong=0`。組 32 と比べて `capped`（0 から 43）、`jumps`（0 から 550）、`start_hands_unseen`（17 から 45012）が増えた。Debt があると購入の決定が Stop だけになり、Debt を返せないターンは決定を1つも返さずに過ぎることがあるためで（`jumps`）、照合はそうした境界の手札を数えられない（`start_hands_unseen`）。照合の決まりは変えていない。探索（`verify_turns` の全部の探索）の王国に Overlord はなく、そこでは Debt はいつも 0 である。検証のスキルの同期のコミットは動かしていない。
-- `cargo kani`: `Complete - 2 successfully verified harnesses, 0 failures, 2 total.`
-- 状態の大きさは上の「Overlord と、消した「なる」形」に書いた。
-
 ## M1 が動かす仕組みの通し
 
 grounding の表の行ごとに、どの型で表すかを書く。Throne Room と Caravan、Outpost、Possession の3項目は試金石の第1群の単位で動かした（下の「試金石の第1群」の節）。Moat から Gardens までの基本セットの項目は基本セットの単位で動かした。残りは設計の意図で、動かしていない。
