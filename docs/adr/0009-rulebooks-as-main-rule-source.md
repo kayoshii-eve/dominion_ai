@@ -1,5 +1,7 @@
 # Wiki のまとめての書き出しをやめ、公式ルールブックをルールの主な出典にする
 
+状態: 日本語の Wiki については [ADR 0011](0011-japanese-wiki-polite-crawler.md) が補った。英語版の Wiki については、この ADR のままである。
+
 [ADR 0007](0007-external-sources-stay-local.md) では、ユーザーが自分のブラウザで Dominion Strategy Wiki の Special:Export を使い、ページをまとめて書き出す予定だった。この書き出しをやめる。
 
 2026-12-16 に、ユーザーが自分のブラウザで、サインインせずに Special:Export を開いた。画面には「Sign in required」と出て、書き出しの入力欄は出なかった。書き出せたのは、998 ページのうち 0 ページだった。これはユーザーの報告で、エージェントは画面を見ていない。
