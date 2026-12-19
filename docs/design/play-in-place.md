@@ -1,6 +1,6 @@
 # 別の札を置いたまま使う群の手順のモデル（M1）
 
-次のカードの群は、場にある札とは別の札を使う。Band of Misfits と Overlord は Supply の札を山に置いたまま使い、Inheritance を買ったプレイヤーのターンの Estate は脇の札を置いたまま使い、Way of the Mouse は準備で脇に置いた札を置いたまま使う。Throne Room と Royal Carriage は、そうした札をもう一度使う。Overlord は Debt を持ち込む。この単位はエンジンのコードを書かない。今の規則を出典から読み、使う手順を TLA+ のモデルにして TLC で確かめ、カードの単位のコードが満たす性質と、ユーザーにしか決められない問いを出す。
+次のカードの群は、場にある札とは別の札を使う。Band of Misfits と Overlord は Supply の札を山に置いたまま使い、Inheritance を買ったプレイヤーのターンの Estate は脇の札を置いたまま使い、Way of the Mouse は準備で脇に置いた札を置いたまま使う。Throne Room と Royal Carriage は、そうした札をもう一度使う。Overlord は Debt を持ち込む。モデルはエンジンの設計であって、エンジンのコードではない。今の規則を出典から読み、使う手順を TLA+ のモデルにして TLC で確かめ、カードの単位のコードが満たす性質と、ユーザーにしか決められない問いを出す。
 
 規則の本文はカードごとのページにある。[dark_ages.md](../rules/cards/dark_ages.md)（Band of Misfits）、[empires.md](../rules/cards/empires.md)（Overlord と Debt）、[adventures.md](../rules/cards/adventures.md)（Inheritance と Royal Carriage）、[menagerie.md](../rules/cards/menagerie.md)（Way of the Mouse と Way の一般の規則）。Throne Room がこの群と出会う所は、下の「Throne Room とこの群」に書いた（[dominion.md](../rules/cards/dominion.md) はこの単位の範囲の外）。モデルは [models/play-in-place/](models/play-in-place/) にあり、コマンドはその README にある。
 
@@ -64,7 +64,7 @@ wiki のページは、ユーザーが 2026-12-17 に提供した日本語のド
 | Inheritance の Estate | 買った人のターンだけ、全部の Estate が Command の Action。コストは 2、名前は Estate。脇の札の種別も能力も得ない | IN屋敷、IN詳細 |
 | Debt | あると買えない。自分のターンならいつでも 1 コインで1つ返せる。Possession のターンでは操る人が受け取る | EM p.4、E24負債、POトークン |
 
-出典で決まらないことは、[open-questions.md](../rules/open-questions.md) の Q-0019 から Q-0022 にした（下の「ユーザーへの問い」）。Q-0007 と Q-0008 は、この単位が読んだページとルールブックで答えが出たので、同じファイルで閉じた。
+出典で決まらないことは、[open-questions.md](../rules/open-questions.md) の Q-0019 から Q-0022 にした（下の「ユーザーへの問い」）。Q-0007 と Q-0008 は同じファイルで閉じてある。
 
 ## Throne Room とこの群
 
@@ -79,14 +79,14 @@ wiki のページは、ユーザーが 2026-12-17 に提供した日本語のド
 
 ### 道具と、それが答えること
 
-問いは「この群の札をどう重ねても、使う手順は終わり、規則が言う札だけが動き、規則が言う札だけが場に残るか」である。まだコードがないので、エンジンの形に合わせた設計のモデルを TLA+ で書き、TLC で全部の順を調べた。使う手順は入れ子の呼び出しなので、PlusCal の再帰の手続き `Play` で書き、TLA+ に翻訳したものを同じファイルに置いた（`PlayInPlace.tla`）。道具は `.orchestrate/tools/README.md` の TLC（tla2tools v1.8.0 の jar。起動すると `TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)` と表示する）と、その JDK 21 である。
+問いは「この群の札をどう重ねても、使う手順は終わり、規則が言う札だけが動き、規則が言う札だけが場に残るか」である。エンジンの形に合わせた設計のモデルを TLA+ で書き、TLC で全部の順を調べた。使う手順は入れ子の呼び出しなので、PlusCal の再帰の手続き `Play` で書き、TLA+ に翻訳したものを同じファイルに置いた（`PlayInPlace.tla`）。道具は `.orchestrate/tools/README.md` の TLC（tla2tools v1.8.0 の jar。起動すると `TLC2 Version 2026.12.16.022133 (rev: 7c00e6c)` と表示する）と、その JDK 21 である。
 
 1つの `Play(k, this, of, host, become)` は、1回の使用である。`k` は指示に従う札の種類、`this` は指示の「この札」が指す札、`of` はその使用の札がある所（性質 P3 のための写し）、`host` は使用の後の効果のために場に残る札（エンジンの `Me::host`）、`become` は旧い規則の変種だけが使う。手順は [turn-structure.md](../rules/turn-structure.md) の手順 7 に合わせた。
 
 1. 使用の数を1つ増やす（`PCount`）。
 2. Way を使うかを選ぶ（`PWay`）。Way of the Mouse を選ぶと、Mouse の札を `this = Aside("mouse")` で使う。
 3. 種類の指示に従う（`PCmd`、`PEst`、`PTR`、`PArm`、`PSimple`）。
-4. 解決し終えた直後に、Royal Carriage を呼ぶかを選ぶ（`PRCWin`）。呼ぶと、同じ場の札をもう一度使う。エンジンでは単位 3（PR 32）から動く。
+4. 解決し終えた直後に、Royal Carriage を呼ぶかを選ぶ（`PRCWin`）。呼ぶと、同じ場の札をもう一度使う。エンジンでは `Step::Replay` が動かす。
 
 手順のほかに、手順が読まない記録（ghost）を1つ持つ。使用の歴史 `log` で、使用ごとに1項目（使った札の種類、札がある所 `of`、その使用を起こした使用か Royal Carriage の呼び出しの項目の番号 `by`、Way を使わず札の指示に従ったか `own`）と、Royal Carriage の呼び出しごとに1項目を足す。`open` は、まだ解決していない項目の積みで、`by` を決めるためだけにある。手順はどちらも読まないので、手順の動きは変わらない（「数」の、歴史を除いた数え）。性質 P4、P8、P9、P10 は、手順の結果をこの歴史と比べる。
 
@@ -138,7 +138,7 @@ wiki のページは、ユーザーが 2026-12-17 に提供した日本語のド
 
 | # | 性質（`PlayInPlace.tla` の名前） | 壊れた時の害 |
 |---|---|---|
-| P1 | どの使用も終わる。使用の入れ子は `MaxDepth` を超えない（`PlaysEnd`） | 1つの使用が止まらず、エンジンのフレームの積み（`STACK_CAP` 96）が溢れて止まるか、対局が終わらない |
+| P1 | どの使用も終わる。使用の入れ子は `MaxDepth` を超えない（`PlaysEnd`） | 1つの使用が止まらず、エンジンのフレームの積み（`STACK_CAP` 256）が溢れて止まるか、対局が終わらない |
 | P2 | 場にない札は、自分の指示では動かない（`NotMovedWhenNotInPlay`） | Supply の札や脇の札が消え、山の数、Inheritance、Way of the Mouse が壊れる |
 | P3 | 各使用で、指示の「この札」は、その使用の札を指す（`ThisIsThePlayedCard`） | 置いたまま使った札の「自分を廃棄」が、Band of Misfits や Estate を廃棄する（2019 年の前の規則） |
 | P4 | フェイズの後に手順が場に残す札（Duration の `stay` と、それを持つ札の `keeps`、1段）は、使用の歴史だけから出典の言い方で決めた札と同じである（`StaysAsTheSourcesSay`）。歴史からの決め方: 場にある Duration で、使用の少なくとも1回が自分の指示に従った札（ME p.3、S2 p.3）。その Duration を直接使った場の札（S2 p.3、E19持続）。直接使った札が置いたまま使われた札なら、それを置いたまま使った場の札（DA p.5、BM離れ） | 札が早く捨て札に戻るか、山札の巡りから長く外れる |
@@ -164,42 +164,42 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 
 ## 数
 
-コマンドは [models/play-in-place/README.md](models/play-in-place/README.md) のとおりで、どれも1回の実行の出力である。TLC は 4 つのワーカー（`-workers 4`）で動かした。この機械は 16 コアで、他のエージェントと共有しているので、時間は参考の値である。負荷は各実行の終わりに `uptime` が表示した1分の平均である。
+コマンドは [models/play-in-place/README.md](models/play-in-place/README.md) のとおりで、どれも1回の実行の出力である。TLC は 4 つのワーカー（`-workers 4`）で動かした。この機械は他の作業と共有しているので、時間は参考の値である。
 
-| 実行 | TLC の結論（表示した行） | 生成した状態 | 異なる状態 | 歴史を除いた異なる状態（`VIEW ProcView`） | 深さ | 反例の状態の数 | 時間（TLC の表示） | 終了コード | 負荷（終了時の1分平均） |
-|---|---|---:|---:|---:|---:|---:|---|---:|---:|
-| `Commands` | `Model checking completed. No error has been found.` | 24,174,431 | 22,896,458 | 16,920,307 | 125 |  | 10min 09s | 0 | 114.32 |
-| `Inherit` | `Model checking completed. No error has been found.` | 343,864 | 324,050 | 267,652 | 95 |  | 07s | 0 | 110.81 |
-| `Mouse` | `Model checking completed. No error has been found.` | 756,290 | 715,780 | 522,956 | 110 |  | 14s | 0 | 65.27 |
-| `InheritWide` | `Model checking completed. No error has been found.` | 7,909,080 | 7,445,196 | 5,044,374 | 112 |  | 02min 31s | 0 | 75.59 |
-| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 | 10,759,405 | 132 |  | 07min 53s | 0 | 70.28 |
-| `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 513 | 90 |  | 00s | 0 | 67.13 |
-| `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 527 | 91 |  | 00s | 0 | 65.92 |
-| `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 1,783 | 131 |  | 01s | 0 | 65.92 |
-| `MouseReadsA` | `Model checking completed. No error has been found.` | 152 | 140 |  | 35 |  | 01s | 0 | 65.27 |
-| `LoopCommand` | `Error: Invariant PlaysEnd is violated.` | 82 | 78 |  | 44 | 31 | 00s | 12 | 72.50 |
-| `LoopMouse` | `Error: Invariant PlaysEnd is violated.` | 132 | 124 |  | 44 | 22 | 00s | 12 | 72.50 |
-| `MovesInPlace` | `Error: Invariant NotMovedWhenNotInPlay is violated.` | 34 | 31 |  | 22 | 13 | 00s | 12 | 70.28 |
-| `ThisIsHost` | `Error: Invariant ThisIsThePlayedCard is violated.` | 18 | 16 |  | 13 | 13 | 00s | 12 | 67.13 |
-| `HostNotKept` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 72 | 68 |  | 42 | 42 | 00s | 12 | 112.53 |
-| `HostStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 27 | 25 |  | 22 | 22 | 00s | 12 | 112.53 |
-| `KeepsTransitive` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 623 | 602 |  | 71 | 63 | 00s | 12 | 75.59 |
-| `DurWayStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 195 | 188 |  | 36 | 20 | 00s | 12 | 114.32 |
-| `ChargePile` | `Error: Invariant PileChangesOnlyByGains is violated.` | 13 | 11 |  | 8 | 8 | 01s | 12 | 78.22 |
-| `EngineFilters` | `Error: Invariant OfferedIsLegal is violated.` | 13 | 11 |  | 8 | 8 | 00s | 12 | 114.32 |
-| `EngineInherit` | `Error: Invariant OfferedIsLegal is violated by the initial state:` | 表示なし | 表示なし |  | 表示なし | 1 | 00s | 12 | 112.53 |
-| `RcOnHost` | `Error: Invariant OfferedIsLegal is violated.` | 20 | 18 |  | 15 | 15 | 00s | 12 | 67.13 |
-| `OldEstate` | `Error: Invariant SameResultAnyHost is violated.` | 28 | 28 |  | 28 | 28 | 00s | 12 | 70.28 |
-| `OverlordBecomes` | `Error: Invariant SameResultAnyHost is violated.` | 29 | 29 |  | 29 | 29 | 00s | 12 | 70.28 |
-| `CountOnce` | `Error: Invariant EveryPlayCounted is violated.` | 42 | 40 |  | 22 | 22 | 00s | 12 | 114.32 |
-| `EstateAnyTurn` | `Error: Invariant EstateOnlyInInheritorsTurn is violated.` | 30 | 27 |  | 16 | 7 | 00s | 12 | 112.53 |
-| `SkipAfterEmpty` | `Error: Invariant ThroneRoomPlaysTwice is violated.` | 68 | 64 |  | 33 | 33 | 00s | 12 | 67.13 |
-| `MouseReadsB` | `Error: Invariant ReadsAtMostThreePlays is violated.` | 1,000 | 974 |  | 44 | 29 | 00s | 12 | 65.27 |
+| 実行 | TLC の結論（表示した行） | 生成した状態 | 異なる状態 | 歴史を除いた異なる状態（`VIEW ProcView`） | 深さ | 反例の状態の数 | 時間（TLC の表示） | 終了コード |
+|---|---|---:|---:|---:|---:|---:|---|---:|
+| `Commands` | `Model checking completed. No error has been found.` | 24,174,431 | 22,896,458 | 16,920,307 | 125 |  | 10min 09s | 0 |
+| `Inherit` | `Model checking completed. No error has been found.` | 343,864 | 324,050 | 267,652 | 95 |  | 07s | 0 |
+| `Mouse` | `Model checking completed. No error has been found.` | 756,290 | 715,780 | 522,956 | 110 |  | 14s | 0 |
+| `InheritWide` | `Model checking completed. No error has been found.` | 7,909,080 | 7,445,196 | 5,044,374 | 112 |  | 02min 31s | 0 |
+| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 | 10,759,405 | 132 |  | 07min 53s | 0 |
+| `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 513 | 90 |  | 00s | 0 |
+| `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 527 | 91 |  | 00s | 0 |
+| `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 1,783 | 131 |  | 01s | 0 |
+| `MouseReadsA` | `Model checking completed. No error has been found.` | 152 | 140 |  | 35 |  | 01s | 0 |
+| `LoopCommand` | `Error: Invariant PlaysEnd is violated.` | 82 | 78 |  | 44 | 31 | 00s | 12 |
+| `LoopMouse` | `Error: Invariant PlaysEnd is violated.` | 132 | 124 |  | 44 | 22 | 00s | 12 |
+| `MovesInPlace` | `Error: Invariant NotMovedWhenNotInPlay is violated.` | 34 | 31 |  | 22 | 13 | 00s | 12 |
+| `ThisIsHost` | `Error: Invariant ThisIsThePlayedCard is violated.` | 18 | 16 |  | 13 | 13 | 00s | 12 |
+| `HostNotKept` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 72 | 68 |  | 42 | 42 | 00s | 12 |
+| `HostStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 27 | 25 |  | 22 | 22 | 00s | 12 |
+| `KeepsTransitive` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 623 | 602 |  | 71 | 63 | 00s | 12 |
+| `DurWayStays` | `Error: Invariant StaysAsTheSourcesSay is violated.` | 195 | 188 |  | 36 | 20 | 00s | 12 |
+| `ChargePile` | `Error: Invariant PileChangesOnlyByGains is violated.` | 13 | 11 |  | 8 | 8 | 01s | 12 |
+| `EngineFilters` | `Error: Invariant OfferedIsLegal is violated.` | 13 | 11 |  | 8 | 8 | 00s | 12 |
+| `EngineInherit` | `Error: Invariant OfferedIsLegal is violated by the initial state:` | 表示なし | 表示なし |  | 表示なし | 1 | 00s | 12 |
+| `RcOnHost` | `Error: Invariant OfferedIsLegal is violated.` | 20 | 18 |  | 15 | 15 | 00s | 12 |
+| `OldEstate` | `Error: Invariant SameResultAnyHost is violated.` | 28 | 28 |  | 28 | 28 | 00s | 12 |
+| `OverlordBecomes` | `Error: Invariant SameResultAnyHost is violated.` | 29 | 29 |  | 29 | 29 | 00s | 12 |
+| `CountOnce` | `Error: Invariant EveryPlayCounted is violated.` | 42 | 40 |  | 22 | 22 | 00s | 12 |
+| `EstateAnyTurn` | `Error: Invariant EstateOnlyInInheritorsTurn is violated.` | 30 | 27 |  | 16 | 7 | 00s | 12 |
+| `SkipAfterEmpty` | `Error: Invariant ThroneRoomPlaysTwice is violated.` | 68 | 64 |  | 33 | 33 | 00s | 12 |
+| `MouseReadsB` | `Error: Invariant ReadsAtMostThreePlays is violated.` | 1,000 | 974 |  | 44 | 29 | 00s | 12 |
 
-- 実行は head `7c9c7b2` のモデルのファイルを `git archive` で取り出した、作業ツリーの外の写しで行った（README の繰り返しに、各実行の後の `uptime` を足し、`$out` を消せる場所に置いた。それ以外は README のとおり）。全体は `total_seconds=1282`。本体と双子の組と広げた組の 8 つと `MouseReadsA` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。最も長いのは `Commands`（10min 09s）である。この機械はこの間、他のエージェントの仕事で負荷が 65 から 114 あり、時間は前の版（負荷 10 前後）より長い。
+- 実行は head `7c9c7b2` のモデルのファイルを `git archive` で取り出した、作業ツリーの外の写しで行った（README の繰り返しのとおり。`$out` は消せる場所に置いた）。全体は `total_seconds=1282`。本体と双子の組と広げた組の 8 つと `MouseReadsA` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。最も長いのは `Commands`（10min 09s）である。
 - 反例を出す実行の状態の数は、4 つのワーカーの順で実行ごとに少し変わる（`DurWayStays` は別の実行で 185、`KeepsTransitive` は 598、`MouseReadsB` は 1,037 だった）。反例の状態の数（TLC が表示した `State N:` の数）も同じ。
-- 歴史（`log`、`open`）を足したので、本体と広げた組の「異なる状態」は増えた（`Commands` は 16,920,307 から 22,896,458）。同じ手順の状態に、違う歴史で届く道があるからである。歴史は手順が読まないので、手順の動きは変わらないはずである。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で同じ8つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。8つとも「異なる状態」と深さが、歴史を足す前の数（上の表の右の列。前の版の表と同じ）とちょうど同じだった。たとえば `Commands` は `17884571 states generated, 16920307 distinct states found`、深さ 125。双子の組は歴史を足しても数が変わらない。
-- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ち（9,769 状態）、6 で通った（22,896,458 状態、`Finished in 08min 51s`）。どれも上限の 8 より浅く、前の版の 6、5、5 と同じである。
+- 歴史（`log`、`open`）は手順が読まないので、手順の動きは変わらない。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で本体と広げた組と双子の組の8つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。表の「歴史を除いた異なる状態」の列と深さは、その実行の数である。たとえば `Commands` は `17884571 states generated, 16920307 distinct states found`、深さ 125。本体と広げた組の「異なる状態」が「歴史を除いた」より多いのは、同じ手順の状態に、違う歴史で届く道があるからである。双子の組は歴史を足しても数が変わらない。
+- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ち（9,769 状態）、6 で通った（22,896,458 状態、`Finished in 08min 51s`）。どれも上限の 8 より浅い。
 - 構文: `tla2sany.SANY MC.tla` は終了コード 0 で、出力の `grep -c -i -E 'warning|error'` は 0 だった。
 
 ## 誤った変種
@@ -212,17 +212,17 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 4. `ThisIsHost.cfg`。置いたまま使う札の「この札」が場の札を指す（`thisIsHost`。2019 年の前の Overlord の規則と同じ形）。`ThisIsThePlayedCard` が落ちた（13 状態）。Band of Misfits で Supply の `Exp` を使う。`Exp` の「自分を廃棄」が Band of Misfits を廃棄し、+2 コインを与えた。Supply の `Exp` は残る。
 5. `HostNotKept.cfg`。Supply の Throne Room が、使った札の `keeps` に自分の場の札を入れない（`hostNotKept`）。`StaysAsTheSourcesSay` が落ちた（42 状態）。手札の Band of Misfits を使い、Supply の Throne Room を選ぶ。Throne Room は手札の Duration を2回使う。フェイズを終えると、Duration は場に残り、出典の言い方では Duration を（Supply の Throne Room を通して）直接使った Band of Misfits も残る。手順の記録では Duration だけが残り、Band of Misfits は捨て札に戻る。
 6. `ChargePile.cfg`。置いたまま使うと、札を山から取る（`chargePile`）。`PileChangesOnlyByGains` が落ちた（8 状態）。手札の Band of Misfits を使い、Supply の Village を選んだ所で、獲得はないのに Village の山が 1 枚から 0 枚になった。
-7. `EngineFilters.cfg`。Band of Misfits と Overlord の合法手の式を、`origin/main` の `engine/src/cards/` の宣言どおりにした（`engineFilters`）。`OfferedIsLegal` が落ちた（8 状態）。手札の Overlord を使う。宣言の式（Action で 5 コイン以下）は Band of Misfits、Village、Throne Room の山を出し、出典の式は Village と Throne Room だけを出す（Band of Misfits は Command）。
+7. `EngineFilters.cfg`。Band of Misfits と Overlord の合法手の式を、エンジンの宣言が出典の式と違っていた形（Band of Misfits は Duration の除外がなく、Overlord は Command と Duration の除外がない）にした（`engineFilters`）。`OfferedIsLegal` が落ちた（8 状態）。手札の Overlord を使う。宣言の式（Action で 5 コイン以下）は Band of Misfits、Village、Throne Room の山を出し、出典の式は Village と Throne Room だけを出す（Band of Misfits は Command）。
 8. `EngineInherit.cfg`。同じ変種で、Inheritance の式を見る。`OfferedIsLegal` が最初の状態で落ちた。Supply が Duration と Village の時、宣言の式（勝利点でない Action で 4 コイン以下）は Duration を含み、出典の式（Command でも Duration でもない）は含まない。この実行は2つの式（`InhEngine` と `InhLegal`）を比べるだけで、振る舞いは確かめていない。モデルに Inheritance を買う決定はない（`OfferedIsLegal` の2つ目の項が、変種 `engineFilters` の時だけ2つの式の等しさを見る）。
-9. `RcOnHost.cfg`。置いたまま使う札の使用の解決の後に、場の札を的に Royal Carriage を出す（`rcOnHost`。今の `EngineFrame::Resolved` の形）。`OfferedIsLegal` が落ちた（15 状態）。手札の Band of Misfits を使い、Supply の Village を置いたまま使う。Village の使用の解決の直後に、Royal Carriage を呼ぶ手が出た。出典では、Village は場にないので呼べず、合法な手は「呼ばない」だけである。
-10. `OldEstate.cfg`。Estate が脇の札の指示を自分としてたどる（`estateOldRule`。AD p.17 と、Inheritance の単位より前の `Step::Play` の `inherited_by` の形。その単位が `inherited_by` を消した）。`SameResultAnyHost` が落ちた（28 状態）。1つ目の対局は、Band of Misfits で Supply の `Exp` を使う。使用は Band of Misfits と `Exp` の2回で、`Exp` の廃棄は失敗し、コインは 0、廃棄置き場は空。2つ目の対局は、Estate が `Exp` の指示を自分としてたどる。使用は Estate の1回で、Estate が廃棄され、+2 コイン。比べた状態が違う。
-11. `OverlordBecomes.cfg`。Overlord が選んだ札に「なる」（`overlordBecomes`。EM p.10 と、今の `Step::Become` の形）。`SameResultAnyHost` が落ちた（29 状態）。10 と同じ形で、2つ目の対局では Overlord が廃棄され、使用は Overlord の1回、+2 コイン。
-12. `HostStays.cfg`（レビューの V1）。置いたまま使った札が Duration でないのに、場の札を残す（`hostStays`。`PSimple` の Village の所で場の札の `stay` を立てる）。`StaysAsTheSourcesSay` が落ちた（22 状態）。手札の Band of Misfits で Supply の Village を使う。手順は Band of Misfits を残す。歴史では、Duration を使った使用がないので何も残らない（DA p.5、BM離れ）。
-13. `KeepsTransitive.cfg`（レビューの V1b）。Clean-up が `keeps` を2段たどる（`keepsTransitive`）。`StaysAsTheSourcesSay` が落ちた（63 状態）。手札の Band of Misfits で Supply の Throne Room を使い、その Throne Room が手札の Throne Room を2回使い、2回目が手札の Duration を2回使う。歴史では、Duration と、それを直接使った手札の Throne Room が残り、Band of Misfits は残らない（置いたまま使った Throne Room は Duration を直接使っていない。E19持続 の最後の段落）。2段たどる手順は Band of Misfits も残す。
-14. `DurWayStays.cfg`（レビューの V9）。使用が全部 Way を使った Duration を残す（`durWayStays`。`PWayGo` で `stay` を立てる）。`StaysAsTheSourcesSay` が落ちた（20 状態）。手札の Duration を使い、Way of the Mouse を選んで脇の `Exp` を使う。手順は Duration を残す。歴史では、Duration の使用に自分の指示に従ったものがないので残らない（ME p.3）。
-15. `CountOnce.cfg`（レビューの V3）。置いたまま使う札の使用を数えない（`countOnce`。`PCount` の条件）。`EveryPlayCounted` が落ちた（22 状態）。手札の Band of Misfits で Supply の Village を使う。使用の数は Band of Misfits の1回で、歴史は Band of Misfits と Village の2回（BM例1）。
-16. `EstateAnyTurn.cfg`（レビューの V6）。手番のプレイヤーが Inheritance を買っていなくても、Estate が Command の Action になる（`estateAnyTurn`。`TypesNow`）。`EstateOnlyInInheritorsTurn` が落ちた（7 状態）。手札の Estate を Action として使い、脇の Village を使う（IN屋敷 では、Estate が Action になるのは Inheritance を買った人のターンだけ）。モデルにプレイヤーは1人なので、「別のプレイヤーのターン」は、手番のプレイヤーが買っていないことで表す。
-17. `SkipAfterEmpty.cfg`（レビューの V8）。Throne Room で Band of Misfits を使う時、1回目の後に山が空なら2回目を飛ばす（`skipAfterEmpty`。`PTRPlay` の条件）。`ThroneRoomPlaysTwice` が落ちた（33 状態）。手札の Throne Room で手札の Band of Misfits を使う。1回目に Supply の `Arm` を選び、`Arm` が `Arm` を獲得して山が空になる。2回目の Band of Misfits の使用がない。出典では2回目も使い、空でない山から選び直す（D2 p.14、BM詳細。選べる札がなければ何もしない）。
+9. `RcOnHost.cfg`。置いたまま使う札の使用の解決の後に、場の札を的に Royal Carriage を出す（`rcOnHost`。窓を場の札で開く形）。`OfferedIsLegal` が落ちた（15 状態）。手札の Band of Misfits を使い、Supply の Village を置いたまま使う。Village の使用の解決の直後に、Royal Carriage を呼ぶ手が出た。出典では、Village は場にないので呼べず、合法な手は「呼ばない」だけである。
+10. `OldEstate.cfg`。Estate が脇の札の指示を自分としてたどる（`estateOldRule`。AD p.17 の旧い規則の形）。`SameResultAnyHost` が落ちた（28 状態）。1つ目の対局は、Band of Misfits で Supply の `Exp` を使う。使用は Band of Misfits と `Exp` の2回で、`Exp` の廃棄は失敗し、コインは 0、廃棄置き場は空。2つ目の対局は、Estate が `Exp` の指示を自分としてたどる。使用は Estate の1回で、Estate が廃棄され、+2 コイン。比べた状態が違う。
+11. `OverlordBecomes.cfg`。Overlord が選んだ札に「なる」（`overlordBecomes`。EM p.10 の旧い規則の形）。`SameResultAnyHost` が落ちた（29 状態）。10 と同じ形で、2つ目の対局では Overlord が廃棄され、使用は Overlord の1回、+2 コイン。
+12. `HostStays.cfg`。置いたまま使った札が Duration でないのに、場の札を残す（`hostStays`。`PSimple` の Village の所で場の札の `stay` を立てる）。`StaysAsTheSourcesSay` が落ちた（22 状態）。手札の Band of Misfits で Supply の Village を使う。手順は Band of Misfits を残す。歴史では、Duration を使った使用がないので何も残らない（DA p.5、BM離れ）。
+13. `KeepsTransitive.cfg`。Clean-up が `keeps` を2段たどる（`keepsTransitive`）。`StaysAsTheSourcesSay` が落ちた（63 状態）。手札の Band of Misfits で Supply の Throne Room を使い、その Throne Room が手札の Throne Room を2回使い、2回目が手札の Duration を2回使う。歴史では、Duration と、それを直接使った手札の Throne Room が残り、Band of Misfits は残らない（置いたまま使った Throne Room は Duration を直接使っていない。E19持続 の最後の段落）。2段たどる手順は Band of Misfits も残す。
+14. `DurWayStays.cfg`。使用が全部 Way を使った Duration を残す（`durWayStays`。`PWayGo` で `stay` を立てる）。`StaysAsTheSourcesSay` が落ちた（20 状態）。手札の Duration を使い、Way of the Mouse を選んで脇の `Exp` を使う。手順は Duration を残す。歴史では、Duration の使用に自分の指示に従ったものがないので残らない（ME p.3）。
+15. `CountOnce.cfg`。置いたまま使う札の使用を数えない（`countOnce`。`PCount` の条件）。`EveryPlayCounted` が落ちた（22 状態）。手札の Band of Misfits で Supply の Village を使う。使用の数は Band of Misfits の1回で、歴史は Band of Misfits と Village の2回（BM例1）。
+16. `EstateAnyTurn.cfg`。手番のプレイヤーが Inheritance を買っていなくても、Estate が Command の Action になる（`estateAnyTurn`。`TypesNow`）。`EstateOnlyInInheritorsTurn` が落ちた（7 状態）。手札の Estate を Action として使い、脇の Village を使う（IN屋敷 では、Estate が Action になるのは Inheritance を買った人のターンだけ）。モデルにプレイヤーは1人なので、「別のプレイヤーのターン」は、手番のプレイヤーが買っていないことで表す。
+17. `SkipAfterEmpty.cfg`。Throne Room で Band of Misfits を使う時、1回目の後に山が空なら2回目を飛ばす（`skipAfterEmpty`。`PTRPlay` の条件）。`ThroneRoomPlaysTwice` が落ちた（33 状態）。手札の Throne Room で手札の Band of Misfits を使う。1回目に Supply の `Arm` を選び、`Arm` が `Arm` を獲得して山が空になる。2回目の Band of Misfits の使用がない。出典では2回目も使い、空でない山から選び直す（D2 p.14、BM詳細。選べる札がなければ何もしない）。
 
 Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
@@ -235,21 +235,21 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 ## コードがすべきこと
 
-読んだエンジンの宣言は `origin/main` の `2c6bfee` のものである。カードの単位がこの表を使う時、宣言がそれより後に変わっていれば、表の行を読み直す。
+右の列は、エンジンの今の作りである。モデルの動作ごとに、エンジンのどこが担い、カードの単位が何を作ったかを書く。
 
 ### モデルの動作からエンジンの手順へ
 
-| モデル | エンジン（`origin/main` の宣言） | カードの単位がすること |
+| モデル | エンジン | カードの単位が作ったこと |
 |---|---|---|
 | `Act`、`ActGo`（手札から使う） | `ActionPhase`、`Step::Play { from: Loc::Hand }` | そのまま |
-| `PCount` | `plan_play` の `Turn::played.bump` | 置いたまま使う札の使用でも、その札の種類で数える（単位 2 で作った: `Step::PlaySupply` が `plan_play` に Supply の札の種類を渡す） |
-| `PWay`、`PWayGo` | `EngineFrame::ChooseWay`、`ChooseWay::resume`（`todo!()`）、`Impl::way`、Mouse の `play_aside` | `resume` を書き、`WayLegal` の決まり（Q-0019）で Way を出す |
-| `PCmd`、`PCmdGo` | Band of Misfits と Overlord の `Choose::allows`、`Plan::play_supply`、`Step::PlaySupply`（`todo!()`） | 両方とも Command と Duration を除く（下の表）。Overlord も `play_supply` を使う |
-| `PEst` | Estate の `PLAY` が `Plan::play_aside(me, card)` を書き、`Step::PlayAside { me, card }` が使ったプレイヤーの脇の札を `This::Aside` で置いたまま使う（Inheritance の単位。前の `State::inherited_by` は消した） | そのまま |
+| `PCount` | `plan_play` の `Turn::played.bump` | 置いたまま使う札の使用でも、その札の種類で数える（`Step::PlaySupply` が `plan_play` に Supply の札の種類を渡す） |
+| `PWay`、`PWayGo` | `EngineFrame::ChooseWay`、`ChooseWay::resume`、`Impl::way`、Mouse の `play_aside` | `resume` を書き、`WayLegal` の決まり（Q-0019）で Way を出す |
+| `PCmd`、`PCmdGo` | Band of Misfits と Overlord の `Choose::allows`、`Plan::play_supply`、`Step::PlaySupply` | 両方とも Command と Duration を除く（下の表）。Overlord も `play_supply` を使う |
+| `PEst` | Estate の `PLAY` が `Plan::play_aside(me, card)` を書き、`Step::PlayAside { me, card }` が使ったプレイヤーの脇の札を `This::Aside` で置いたまま使う（Inheritance の単位） | そのまま |
 | `PTR`、`PTRIn`、`PTRCall` | `ThroneRoom::Choose::resume`、`Plan::play(.., Some(me), 2)`、`Step::Play { by }` | そのまま。置いたまま使う Throne Room の `me.host` は、それを使った場の札である |
 | `PArm` | `Plan::gain`、`Step::Gain` | そのまま |
-| `PSimple` の自分を動かす指示 | `Step::ToTavern(me)` は、単位 1（PR 27）から `me.this` を読み、`This::InPlay(r)` の記録 `r` だけを動かす。記録が場を離れていれば何もしない。`This::Supply`、`This::Aside` でも何もしない（`moved: 0`） | Band of Misfits の `Me` に `This::Supply` を作る。ほかの自分を動かす動詞も同じ決まりで書く（下の 4） |
-| `PRC`、`PRCWin`、`PRCGo`、`PRCCall` | `EngineFrame::Resolved` が `me.host` の札で `ActionResolved` の窓を開く。呼ぶことは、窓が酒場マットの札を選んだ時に `turn::fire` が `call` で行う（マットから場へ出し、呼んだ札の記録を `Fired::me` に入れる。単位 1、PR 27。呼ぶための `Step` はない）。その後で Royal Carriage のトリガー `call` が動き、`Plan::replay`、`Step::Replay` に進む。`Step::Replay` は、的の `keeps` に呼んだ札を足してから、`Resolved` を作らずに的を1回使う。使い直しは的の `ActionResolved` の窓の中で動き、窓は終わった後にもう一度開いて次の呼び出しを出す（単位 3、PR 32） | そのまま。窓は `me.this` が場の札で、その札がまだ場にある時だけ開く（単位 2 で `EngineFrame::Resolved` をそう直した） |
+| `PSimple` の自分を動かす指示 | `Step::ToTavern(me)` は `me.this` を読み、`This::InPlay(r)` の記録 `r` だけを動かす。記録が場を離れていれば何もしない。`This::Supply`、`This::Aside` でも何もしない（`moved: 0`） | Band of Misfits の `Me` に `This::Supply` を作る。ほかの自分を動かす動詞も同じ決まりで書く（下の 4） |
+| `PRC`、`PRCWin`、`PRCGo`、`PRCCall` | `EngineFrame::Resolved` が `me.host` の札で `ActionResolved` の窓を開く。呼ぶことは、窓が酒場マットの札を選んだ時に `turn::fire` が `call` で行う（マットから場へ出し、呼んだ札の記録を `Fired::me` に入れる。呼ぶための `Step` はない）。その後で Royal Carriage のトリガー `call` が動き、`Plan::replay`、`Step::Replay` に進む。`Step::Replay` は、的の `keeps` に呼んだ札を足してから、`Resolved` を作らずに的を1回使う。使い直しは的の `ActionResolved` の窓の中で動き、窓は終わった後にもう一度開いて次の呼び出しを出す | そのまま。窓は `me.this` が場の札で、その札がまだ場にある時だけ開く（`EngineFrame::Resolved` はそう作ってある） |
 | Clean-up の判定（`MechStay`） | `Zones::staying`（`keeps` と保留効果の `hosts`、1段） | そのまま |
 
 ### モデルの変数からエンジンの状態へ
@@ -272,7 +272,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 | # | カードの単位が足すテストか全部の探索 |
 |---|---|
-| P1 | 単位 2 が Band of Misfits の分を足した: `band_of_misfits.rs` の `explore_the_play_in_place`（下の「全部の探索の範囲と鍵」を Band of Misfits、Throne Room、Village、Caravan、Workshop、Ratcatcher に絞り、状態を併せない。P5 と P6 も同じテストが見る）。単体: Inheritance を買った人のターンに、Band of Misfits と Overlord の合法手に Estate の山が出ない。Way of the Mouse の札の使用に Way の決定が出ない（Q-0019 の答えに合わせる）。全部の探索: 下の範囲で、どの `step` も決定か終わりを返し、フレームの積みが準備の `stack_bound` を超えない |
+| P1 | Band of Misfits の分: `band_of_misfits.rs` の `explore_the_play_in_place`（下の「全部の探索の範囲と鍵」を Band of Misfits、Throne Room、Village、Caravan、Workshop、Ratcatcher に絞り、状態を併せない。P5 と P6 も同じテストが見る）。単体: Inheritance を買った人のターンに、Band of Misfits と Overlord の合法手に Estate の山が出ない。Way of the Mouse の札の使用に Way の決定が出ない（Q-0019 の答えに合わせる）。全部の探索: 下の範囲で、どの `step` も決定か終わりを返し、フレームの積みが準備の `stack_bound` を超えない |
 | P2 | 単体: Band of Misfits で Supply の Ratcatcher を使う（単位 2）。Ratcatcher は Supply に残り、Band of Misfits は場に残り、酒場マットは変わらない。Overlord で Supply の Royal Carriage を使っても同じ（単位 4）。Estate と Way of the Mouse の脇の札でも同じ（脇の記録が残る。単位 5） |
 | P3 | 同じテストで、場の札（Overlord、Estate、Way に使った札）が動かないことを見る |
 | P4 | 単体: Band of Misfits で Supply の Throne Room を使い、手札の Caravan を2回使う。Clean-up で Caravan が残り、Band of Misfits は捨て札になり、次のターンの始めに 1 枚だけ引く（Q-0020 の答え B と E25持続 の読み。単位 2 の `a_supply_throne_room_s_second_caravan_play_is_lost_and_band_of_misfits_leaves`）。Royal Carriage で Caravan を使い直すと、Royal Carriage も残る。下の T1、T2、T3 |
@@ -285,50 +285,36 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 ### モデルが確かめない規則と、カードの単位が足すテスト
 
-どの性質も落とさない規則を並べる。レビューの変種を今のモデルで動かして確かめた（下の数）。どれも、規則が手順の1か所に書いてあり、それを変えても性質の読むものが一緒に変わる。カードの単位は次のテストを足す。どのテストも、その札が準備で受け入れられてから書ける。今は `Kingdom::from_names` が Overlord、Royal Carriage、Way of the Mouse、Inheritance を `NotRunYet` で断る（`engine/src/setup.rs` の `check`。断ることを確かめるテストが同じファイルにある）。Ratcatcher は単位 1 で、Band of Misfits は単位 2 で受け入れた。
+どの性質も落とさない規則を並べる。変種を今のモデルで動かして、どの性質も落ちないことを確かめた（下の「数の測り方」）。どれも、規則が手順の1か所に書いてあり、それを変えても性質の読むものが一緒に変わる。カードの単位は次のテストを足す。どのテストも、その札が準備で受け入れられてから書ける。5つの単位はどれもエンジンに入っている。
 
 | # | 規則（出典） | モデルで | テストの名前、使う札、期待 | 単位 |
 |---|---|---|---|---|
 | T1 | 置いたまま使った札が Duration でなければ、場の札は使ったターンの Clean-up で捨てる（DA p.5、BM離れ） | P4（変種 `HostStays` が落ちる） | `band_of_misfits_on_a_supply_village_leaves_play_at_clean_up`: 手札の Band of Misfits で Supply の Village を使う。Clean-up の後、Band of Misfits は捨て札にあり、場は空 | 2 |
-| T2 | 使用が全部 Way を使った Duration は、使ったターンの Clean-up で捨てる（ME p.3） | P4（変種 `DurWayStays` が落ちる） | `caravan_played_only_with_way_of_the_mouse_leaves_play`: Way of the Mouse のある対局で、手札の Caravan を使い、Way を選ぶ。Clean-up の後、Caravan は捨て札にある。Throne Room で2回使い、1回だけ Way を選ぶと、Caravan と Throne Room は残る | 5 |
+| T2 | 使用が全部 Way を使った Duration は、使ったターンの Clean-up で捨てる（ME p.3） | P4（変種 `DurWayStays` が落ちる） | `a_duration_played_only_by_the_way_is_discarded_at_clean_up`（Throne Room で2回使い1回だけ Way を選ぶ場合は `throne_room_on_a_caravan_with_one_play_each_way_stays`）: Way of the Mouse のある対局で、手札の Caravan を使い、Way を選ぶ。Clean-up の後、Caravan は捨て札にある。Throne Room で2回使い、1回だけ Way を選ぶと、Caravan と Throne Room は残る | 5 |
 | T3 | Duration を直接使っていない Throne Room と場の札は残らない（E19持続 の最後の段落） | P4（変種 `KeepsTransitive` が落ちる） | `outer_band_of_misfits_leaves_when_its_throne_room_played_no_duration`: 手札の Band of Misfits で Supply の Throne Room を使い、手札の Throne Room を2回使い、その1回で手札の Caravan を2回使う。Clean-up の後、Caravan と手札の Throne Room が残り、Band of Misfits は捨て札にある | 2 |
-| T4 | Throne Room で Band of Misfits を使うと、使うたびに選び、2回目の決定も合法な手を全部出す（BM詳細、D2 p.14） | どの性質も落ちない（レビューの V2: `No error has been found`、209 状態） | `throne_room_on_band_of_misfits_asks_for_each_play`: 手札の Throne Room で手札の Band of Misfits を使う。選ぶ決定が2回あり、2回目の合法な手は1回目の後の Supply から作った全部である。1回目に Village、2回目に Workshop を選べる | 2 |
+| T4 | Throne Room で Band of Misfits を使うと、使うたびに選び、2回目の決定も合法な手を全部出す（BM詳細、D2 p.14） | どの性質も落ちない（変種 V2: `No error has been found`、209 状態） | `throne_room_on_band_of_misfits_asks_for_each_play`: 手札の Throne Room で手札の Band of Misfits を使う。選ぶ決定が2回あり、2回目の合法な手は1回目の後の Supply から作った全部である。1回目に Village、2回目に Workshop を選べる | 2 |
 | T5 | 置いたまま使う札の使用も、その札の種類で1回に数える（BM例1、IN屋敷） | P8（変種 `CountOnce` が落ちる） | `a_play_in_place_counts_as_a_play_of_its_card`: 手札の Band of Misfits で Supply の Village を使う。`Turn::played` は Band of Misfits 1、Village 1 | 2 |
 | T6 | 1回目の使用で山が空になっても、Throne Room は2回目を使う（D2 p.14、BM詳細。空の山は選べない） | P10（変種 `SkipAfterEmpty` が落ちる） | `second_band_of_misfits_play_happens_after_a_pile_empties`: 手札の Throne Room で手札の Band of Misfits を使い、1回目に Supply の Workshop を選び、Workshop で Workshop の山の最後の1枚を獲得する。2回目の選ぶ決定があり、Workshop の山は出ない | 2 |
 | T7 | Estate は Inheritance を買った手番のプレイヤーのターンにだけ Action（IN屋敷） | P9（変種 `EstateAnyTurn` が落ちる） | `estates_are_actions_only_in_the_buyer_s_turns`（Inheritance の単位で書いた）: 上の P9 の行 | 5 |
-| T8 | 置いたまま使う札の使用にも Way を出す（ME p.3、DA p.5、AD p.7） | どの性質も落ちない（レビューの V7b。`WayLegal` を変えると P6 の両側が変わる） | `way_is_offered_on_a_play_in_place`: Way of the Mouse のある対局で、手札の Band of Misfits で Supply の Village を使う。Village の使用で Way を使うかの決定が出る。Inheritance の Estate が使う脇の札の使用でも同じ。Way のある対局は単位 5 まで作れないので、Band of Misfits の分も単位 5 に移した。単位 2 は、置いたまま使う使用を手から使う使用と同じ `plan_play` に通し、Way の決定がそこで出るようにした | 5 |
-| T9 | コストに Debt か Potion がある札は、「この札より小さい」にも「5 コイン以下」にも「4 コイン以下」にも入らない（EM p.4、Dominion-Alchemy-Rules p.2、BM詳細、OL詳細、IN詳細） | どの性質も落ちない（Debt を比べから外したレビューの V5b、Potion を比べから外したこの単位の実行: 下の数） | `debt_and_potion_costs_are_never_cheap_enough`: 今のエンジンの札では確かめられない。準備で受け入れた札に、コストに Debt か Potion がある Command でない Action で 5 コイン以下の札がない（Overlord は Command で先に外れる。Possession は 6 コイン）。そうした札が受け入れられるまでは、`Choose::allows` に作ったコストを渡す単体のテストにし、札が入った単位が札でのテストに替える。単位 2 は Band of Misfits の比べを関数 `eligible` に出し、作ったコストで確かめた（`debt_and_potion_costs_are_never_cheap_enough`） | 2、4、5 |
+| T8 | 置いたまま使う札の使用にも Way を出す（ME p.3、DA p.5、AD p.7） | どの性質も落ちない（変種 V7b。`WayLegal` を変えると P6 の両側が変わる） | `a_supply_card_band_of_misfits_plays_can_use_the_way`（Band of Misfits）、`an_estate_asks_the_way_and_its_set_aside_card_does_not`（Estate）: Way of the Mouse のある対局で、手札の Band of Misfits で Supply の Village を使う。Village の使用で Way を使うかの決定が出る。Inheritance の Estate が使う脇の札の使用でも同じ。置いたまま使う使用は手から使う使用と同じ `plan_play` を通り、Way の決定がそこで出る | 5 |
+| T9 | コストに Debt か Potion がある札は、「この札より小さい」にも「5 コイン以下」にも「4 コイン以下」にも入らない（EM p.4、Dominion-Alchemy-Rules p.2、BM詳細、OL詳細、IN詳細） | どの性質も落ちない（Debt を比べから外した変種 V5b、Potion を比べから外した実行: 下の数） | `debt_and_potion_costs_are_never_cheap_enough`: 今のエンジンの札では確かめられない。準備で受け入れた札に、コストに Debt か Potion がある Command でない Action で 5 コイン以下の札がない（Overlord は Command で先に外れる。Possession は 6 コイン）。そうした札が受け入れられるまでは、`Choose::allows` に作ったコストを渡す単体のテストにし、札が入った単位が札でのテストに替える。単位 2 は Band of Misfits の比べを関数 `eligible` に出し、作ったコストで確かめた（`debt_and_potion_costs_are_never_cheap_enough`） | 2、4、5 |
 
-数の測り方: レビューの変種の編集（PR 25 のレビューの作業場所にあるスクリプト。リポジトリには入れない）を、この単位のモデルの写しに当てて翻訳し直し、変種ごとに TLC を1回動かした。性質は P1 から P6 と P8 から P10、双子の値では P7 も。レビューの V2 は `No error has been found`、209 状態（その値で、2回とも違う札を選ぶ列に届かないことを、届く元のモデルと比べた: 元は `W_TwoDifferentPicks` が落ち、変種は通る）。V5b は 9,554 状態で通り、その値で Overlord を獲得する列に届く（`W_NoOverlordGained` が落ちる）。Potion を比べから外した実行は、手札 Band of Misfits、Supply に `Pot` と `Vil` で、40 状態で通り、Band of Misfits が `Pot` を使う列に届く（`W_NoPotPlayed` が落ちる。元のモデルでは通る）。V7b は、`Mouse` の値で 273,974 状態、`TwinMouse` の値で 1,783 状態で通る。手札 Band of Misfits と Supply の Village の値で、変種は置いたまま使った Village に Way を使う列に届かず（`W_WayOnInPlace` が 40 状態で通る）、元のモデルは届く（43 状態で落ちる）。
+数の測り方: 変種（V2、V5b、V7b、Potion を比べから外したもの）の編集を、モデルの写しに当てて翻訳し直し（編集のスクリプトはリポジトリにない。再現するコマンドはない）、変種ごとに TLC を1回動かした。性質は P1 から P6 と P8 から P10、双子の値では P7 も。V2 は `No error has been found`、209 状態（その値で、2回とも違う札を選ぶ列に届かないことを、届く元のモデルと比べた: 元は `W_TwoDifferentPicks` が落ち、変種は通る）。V5b は 9,554 状態で通り、その値で Overlord を獲得する列に届く（`W_NoOverlordGained` が落ちる）。Potion を比べから外した実行は、手札 Band of Misfits、Supply に `Pot` と `Vil` で、40 状態で通り、Band of Misfits が `Pot` を使う列に届く（`W_NoPotPlayed` が落ちる。元のモデルでは通る）。V7b は、`Mouse` の値で 273,974 状態、`TwinMouse` の値で 1,783 状態で通る。手札 Band of Misfits と Supply の Village の値で、変種は置いたまま使った Village に Way を使う列に届かず（`W_WayOnInPlace` が 40 状態で通る）、元のモデルは届く（43 状態で落ちる）。
 
-全部の探索の範囲と鍵。最初の検証（[formal-verification.md](formal-verification.md)）と同じく、本物の `State` を節点にし、1つの遷移を1つの答えにする。範囲は、2人戦、王国に Band of Misfits、Overlord、Throne Room、Royal Carriage、Village、Caravan、Workshop、Ratcatcher、Way of the Mouse（脇の札は Village か Ratcatcher）、Inheritance を買った状態（脇の札は Village、Workshop、Throne Room のどれか）、手札 3 枚と Action 2、各山 1 枚。鍵は、各区画の種類ごとの数、場の記録（種類、`keeps`、場にあるか）、長く脇に置く記録、`Turn` の Action とコインと使用の数、スタックのフレームの種類の列である。最初の検証で学んだとおり、手で置く部分（手札、山の数）を鍵の外に置くなら、通った時に言えることはその部分を読まないコードについてだけになる。その部分を書く。
+全部の探索の案。`explore_the_play_in_place`（`band_of_misfits.rs`）は、このうち Band of Misfits、Throne Room、Village、Caravan、Workshop、Ratcatcher の小さい範囲だけを、状態を併せずに動かす。次の範囲と鍵は作っていない [未作成]。最初の検証（[formal-verification.md](formal-verification.md)）と同じく、本物の `State` を節点にし、1つの遷移を1つの答えにする。範囲は、2人戦、王国に Band of Misfits、Overlord、Throne Room、Royal Carriage、Village、Caravan、Workshop、Ratcatcher、Way of the Mouse（脇の札は Village か Ratcatcher）、Inheritance を買った状態（脇の札は Village、Workshop、Throne Room のどれか）、手札 3 枚と Action 2、各山 1 枚。鍵は、各区画の種類ごとの数、場の記録（種類、`keeps`、場にあるか）、長く脇に置く記録、`Turn` の Action とコインと使用の数、スタックのフレームの種類の列である。状態を併せるなら、手で置く部分（手札、山の数）を鍵の外に置くなら、通った時に言えることはその部分を読まないコードについてだけになる。その部分を書く。
 
 ### 今の宣言では表せない規則（カードの単位が消すか形を変える）
 
-この単位の主な結果である。どれも `origin/main` の宣言を読んだもので、動かしていない。
+エンジンの宣言がモデルの手順と違っていた所を並べる。各項目の後ろの文が今の状態である。変種は、違っていた形の害を示す。
 
-1. `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`: Overlord が選んだ札に「なる」規則は 2019 年に消えた（E19表、OL表）。今の Overlord は `play_supply` を使う。消してよい。変種 `OverlordBecomes` は、この形で Overlord が自分を廃棄し、使用の数が1つ少なくなることを示す。 単位 4 で、この4つと `Played::acts_as` を消し、Overlord を `play_supply` に移した（[engine-architecture.md](engine-architecture.md) の「Overlord と Debt の単位」）。
-2. `Step::Play` の `inherited_by`、`State::behavior_of(Estate, Whose::Player(owner))`、`types_of(Estate, Whose::Player(owner))`: AD p.17 の旧い規則（持ち主の Estate が脇の札の種別と能力を得る）を実装している。今は、Inheritance を買った人のターンに、誰の Estate でもどこにあっても Command の Action で、使うと Estate の使用と脇の札の使用の2回になり、脇の札の「この札」は脇の札である（IN屋敷、IN表）。種別は手番のプレイヤーで決まり、Estate の持ち主では決まらない。[turn-structure.md](../rules/turn-structure.md) の W3（Estate が受け継いだ札のトリガーを持つ）、7.5（Estate が受け継いだ札の指示をたどる）、10.2（Duration かどうかを受け継いだ札で判断する）も旧い規則で、直す必要があった（このモデルの単位はそのファイルを変えなかった）。変種 `OldEstate` は、この形で Estate が自分を廃棄し、使用の数が1つ少なくなることを示す。 Inheritance の単位で、`inherited_by`、`behavior_of`、`Whose` を消し、`types_of(slot)` が手番のプレイヤーの購入で Estate に Action と Command を足す形にした。turn-structure の W3、7.5、10.2 も直した。
-3. `This::Aside` は、どの脇の札かを持たない。Way of the Mouse の札と、各プレイヤーの Inheritance の札があるので、長く脇に置く記録を名指す形（たとえば `This::Aside(記録)`）が要る。`Step::PlayAside { me }` も同じ。 Inheritance の単位で、`Step::PlayAside { me, card }` が脇の札の種類を持つ形にした。`This::Aside` は記録を名指さないが、使用の `Me::card` がその種類を持ち、脇の札は動かないので、記録を名指す必要はなかった。
-4. 自分を動かす指示。`origin/main` の `Step::ToTavern(me)` は `me.host` を動かし、Overlord が Supply の Royal Carriage を使うと、Overlord が酒場マットへ動く。変種 `ThisIsHost` が害を示す。単位 1（PR 27）が `Step::ToTavern(me)` を `me.this` を読む形に変えた。`This::InPlay(r)` の記録 `r` だけを動かし、記録が場を離れていれば、場に同じ種類の別の札があっても何もしない。`This::Supply` と `This::Aside` でも何もしない。単位 2 に残るのは、Band of Misfits の `Me` に `This::Supply(card)` を作ること（そうすれば、置いたまま使った Ratcatcher は何も動かさない）と、後の単位が足す自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）を同じ決まりで書くことである。
-5. `EngineFrame::Resolved` と `About::Play(me.host)`: 置いたまま使う札の使用が解決した時、`me.host` は場の札（Band of Misfits）なので、`ActionResolved` の窓が開き、Royal Carriage が場の札を早すぎる時に使い直せてしまう。変種 `RcOnHost` が示す。同じく `Played` の窓と `Fired::play`（`PlayId`）は場の記録でしか使用を名指せないので、置いたまま使う札の使用を「その札の種類の、場にない使用」として名指す形が要る（Merchant のような「使った時」の効果が、Band of Misfits でなく使った札を見るため）。
-6. 合法手の式: Band of Misfits の `allows` に Duration の除外がない。Overlord の `allows` に Command と Duration の除外がない。Inheritance の `allows` は「勝利点でない」で、今の「Command でも Duration でもない」（勝利点の Action は選べる）と違う（E25表、IN詳細）。変種 `EngineFilters` と `EngineInherit` が示す。 単位 2 が Band of Misfits の除外を、単位 4 が Overlord の Command と Duration の除外（`overlord.rs` の `eligible`）を足した。Inheritance の分は Inheritance の単位で足した（`inheritance.rs` の `Choose::allows`）。
-7. `BuyAnswer::PayDebt`: Debt を返すのが購入の答えだけにある。2024 年の規則では自分のターンならいつでも返せる（E24負債）。どの決定に返す手を足すかは Q-0021。[turn-structure.md](../rules/turn-structure.md) の手順 6（Debt を返すのは購入の決定の中だけ）も旧い規則で、直す必要がある。 単位 4 で `BuyAnswer::PayDebt` を消し、手番のプレイヤーのどの決定でも返す手（`Choice::PAY_DEBT`、モード 7）を出す形にした（Q-0021 の答え B、`turn::offers_debt`）。turn-structure の手順 6 も直した。
-表せるが、説明が足りないもの: `Me::host` の説明（`card.rs`）は、Band of Misfits が後の効果を持つのは旧い文面の時だけと書く。それは正しいが、Supply の Throne Room が手札の Duration を使う時の扱いを書いていなかった。この文書を書いた時は、Band of Misfits が Duration の `keeps` に入って場に残ると置いた（Q-0020 の仮定 A）。ユーザーが B と答えたので、単位 2 は、Band of Misfits が `keeps` に入らず、そのターンに捨て札になると説明を書き直した。
-
-### 使われ始める `#[expect(dead_code)]` の項目
-
-`origin/main` の `13d174f` には 23 項目ある。単位 2 は `This::Supply` を使い始め、21 項目になった（単位 2 の作業ツリーで `grep -rn -B1 'dead_code' engine/src | grep -c 'expect('` が `21` を表示した）。`git grep -n -B1 'dead_code' 13d174f -- engine/src | grep -c 'expect('` が `23` を表示した。22 項目は `#[expect(dead_code, ...)]` で、`turn.rs` の `Step::Call` だけは `#[cfg_attr(not(test), expect(dead_code, ...))]` である。単位 1 は `Step::Call` を使い始めずに消し（呼ぶことは `turn::fire` に入れた）、22 項目になった（単位 1 の作業ツリーで `grep -rn -B1 'dead_code' engine/src | grep -c 'expect('` が `22` を表示した）。`card.rs` の `step_index` は `#[allow(dead_code)]` なので数えない。PR 24 の head `1aaedd7` にあった `Steps::planned`、`Observation::public`、`Zones::deck_empty` は、PR 24 の最後の回で `#[cfg(test)]` になり、この数に入らない。
-
-この群の単位が使い始めるもの（単位 1 の前は 6 項目、単位 2 の後は 4 項目。どの単位かは下の「単位の切り方」）:
-
-- `turn.rs` の `Step::Call`（Reserve の札を呼ぶ）。単位 1 で使い始めずに消した。
-- `card.rs` の `This::Supply`（Band of Misfits と Overlord が Supply の札を使う）。単位 2 で使い始めた。
-- `card.rs` の `This::Aside`（上の 3 のとおり形を変える）、`Impl::way`（Way の選択）、`Impl::buy` と `decision.rs` の `Place::Buyable`（Inheritance を Event として買う）。
-
-この群の単位が消すもの（2 項目）: `state.rs` の `State::acting_as` と `zones.rs` の `Zones::act_as`（上の 1）。 単位 4 で消した。
-
-残りの 15 項目は、この群では使わない: `card.rs` の `Live::InPlay`、`receive_hex`、`CardFrame`、`Impl::id`、`Impl::has_play`、`Impl::receive`、`Impl::keep_until_cleanup`、`Impl::companions`、`decision.rs` の `Among::from`、`ids.rs` の `Hex::id`、`StateCard::card_bits`、`mod table`、`state.rs` の `State::whose`、`zones.rs` の `PileOrder::Runs` と `PileOrder::Shuffled`。
+1. `Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as`: Overlord が選んだ札に「なる」規則は 2019 年に消えた（E19表、OL表）。変種 `OverlordBecomes` は、この形で Overlord が自分を廃棄し、使用の数が1つ少なくなることを示す。 単位 4 で、この4つと `Played::acts_as` を消し、Overlord を `play_supply` に移した（[engine-architecture.md](engine-architecture.md) の「Overlord と Debt の単位」）。
+2. `Step::Play` の `inherited_by`、`State::behavior_of(Estate, Whose::Player(owner))`、`types_of(Estate, Whose::Player(owner))`: AD p.17 の旧い規則（持ち主の Estate が脇の札の種別と能力を得る）を実装していた。今の規則は、Inheritance を買った人のターンに、誰の Estate でもどこにあっても Command の Action で、使うと Estate の使用と脇の札の使用の2回になり、脇の札の「この札」は脇の札である（IN屋敷、IN表）。種別は手番のプレイヤーで決まり、Estate の持ち主では決まらない。[turn-structure.md](../rules/turn-structure.md) の W3（Estate が受け継いだ札のトリガーを持つ）、7.5（Estate が受け継いだ札の指示をたどる）、10.2（Duration かどうかを受け継いだ札で判断する）も旧い規則だった。変種 `OldEstate` は、この形で Estate が自分を廃棄し、使用の数が1つ少なくなることを示す。 Inheritance の単位で、`inherited_by`、`behavior_of`、`Whose` を消し、`types_of(slot)` が手番のプレイヤーの購入で Estate に Action と Command を足す形にした。turn-structure の W3、7.5、10.2 も直した。
+3. `This::Aside` はどの脇の札かを持たない。Way of the Mouse の札と、各プレイヤーの Inheritance の札があるので、脇の札を名指す形が要る。Inheritance の単位で、`Step::PlayAside { me, card }` が脇の札の種類を持つ形にした。`This::Aside` は記録を名指さないが、使用の `Me::card` がその種類を持ち、脇の札は動かないので、記録を名指す必要はなかった。
+4. 自分を動かす指示。`Step::ToTavern(me)` は `me.this` を読み、`This::InPlay(r)` の記録 `r` だけを動かす。記録が場を離れていれば、場に同じ種類の別の札があっても何もしない。`This::Supply` と `This::Aside` でも何もしない。`me.host` を動かす形だと、Overlord が Supply の Royal Carriage を使うと Overlord が酒場マットへ動く。変種 `ThisIsHost` が害を示す。Band of Misfits の `Me` は `This::Supply` で作る。開いているのは、後の単位が足す自分を動かす動詞（自分の廃棄、山へ戻す、山札へ置く、脇に置く）を同じ決まりで書くことである。
+5. `EngineFrame::Resolved` は、`me.this` が場の札で、その札がまだ場にある時だけ `ActionResolved` の窓を開く。`me.host` で開くと、置いたまま使う札の使用が解決した時に、Royal Carriage が場の札を早すぎる時に使い直せてしまう。変種 `RcOnHost` が示す。`Played` の窓と `Fired::play`（`PlayId`）は、置いたまま使う札の使用を「その札の種類の、場にない使用」として名指す（Merchant のような「使った時」の効果が、Band of Misfits でなく使った札を見るため）。
+6. 合法手の式。出典の式は、Band of Misfits は Duration を選べず、Overlord は Command と Duration を選べず、Inheritance は Command でも Duration でもない札を選ぶ（勝利点の Action は選べる）（E25表、IN詳細）。エンジンの宣言は、Band of Misfits に Duration の除外がなく、Overlord に Command と Duration の除外がなく、Inheritance は「勝利点でない」だった。変種 `EngineFilters` と `EngineInherit` が示す。単位 2 が Band of Misfits の除外を、単位 4 が Overlord の Command と Duration の除外（`overlord.rs` の `eligible`）を足した。Inheritance の分は Inheritance の単位で足した（`inheritance.rs` の `Choose::allows`）。
+7. `BuyAnswer::PayDebt`: Debt を返すのが購入の答えだけにあった。2024 年の規則では自分のターンならいつでも返せる（E24負債）。単位 4 で `BuyAnswer::PayDebt` を消し、手番のプレイヤーのどの決定でも返す手（`Choice::PAY_DEBT`、モード 7）を出す形にした（Q-0021 の答え B、`turn::offers_debt`）。[turn-structure.md](../rules/turn-structure.md) の手順 6 も直した。
+`Me::host` の説明（`card.rs`）は、Supply の Throne Room が手札の Duration を使う時、Band of Misfits が `keeps` に入らず、そのターンに捨て札になる（Q-0020 の答え B）と書く。
 
 ## 誰が何を知るか
 
@@ -350,23 +336,23 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 [open-questions.md](../rules/open-questions.md) に足した。各問いに、最小の例、2つの答え、モデルが当面置く仮定、その仮定のある場所を書いた。
 
 - Q-0019 Way of the Mouse の札の使用に、もう一度 Way を使えるか。ME p.3 を字のとおりに取ると使える（B）。ユーザーの答え（2026-12-17）: 使えない（A）。モデルとエンジンは A で（`WayLegal`）、使用はいつも終わる。B なら、プレイヤーは脇の札の指示を変えずに、このターンの使用の数をいくらでも増やせる（`MouseReadsA`、`MouseReadsB`）。置いたまま使う他の札の使用に Way を使えることは出典で決まるので、この問いから外した。
-- Q-0020 Supply の Throne Room が手札の Duration を2回使う時、2025 年の Duration の規則のもとで、Band of Misfits は残り、2回目の効果は残るか。モデルの仮定: 残る（`TRKeeps`）。ユーザーの答え（2026-12-17）: 残らず、そのターンに捨て札になる（B）。エンジンは単位 2 から B を作る。モデルは直していない。
-- Q-0021 Debt をいつ返せるか（カードの指示の途中でも返せるか）。仮定: 手番のプレイヤーのフェイズの決定の時だけ（モデルの外。エンジンの決定の一覧）。
-- Q-0022 Adventures のトークンが、Inheritance の脇の札の使用に働くか。仮定はモデルの外（トークンをモデルに入れていない）。
+- Q-0020 Supply の Throne Room が手札の Duration を2回使う時、2025 年の Duration の規則のもとで、Band of Misfits は残り、2回目の効果は残るか。モデルの仮定: 残る（`TRKeeps`）。ユーザーの答え（2026-12-17）: 残らず、そのターンに捨て札になる（B）。エンジンは B を作る。モデルは直していない。
+- Q-0021 Debt をいつ返せるか（カードの指示の途中でも返せるか）。ユーザーの答え（2026-12-17）: 手番のプレイヤーのどの決定でも返せる（B）。エンジンは単位 4 で作った（`turn::offers_debt`）。モデルの外。
+- Q-0022 Adventures のトークンが、Inheritance の脇の札の使用に働くか。回答済み（[open-questions.md](../rules/open-questions.md)）。トークンをモデルに入れていないので、モデルの外。
 
 ## 単位の切り方
 
-統括の前の計画は、この群を1つの単位、次に Reserve の札と Trait と Landmark、次に Nocturne の札だった。統括は PR 25 のレビューの順を採った。理由は、モデルが示す結び付き（P7: 4つの場の札が1つの手順を使う）に、レビューが見つけた2つの結び付きを足したものである。1つ目に、エンジンの札で自分を動かすのは Reserve の札（Royal Carriage、Ratcatcher）だけなので、Reserve の札が動くまで、置いたまま使う札で P2 と P3 をテストできない。2つ目に、Overlord は Debt を返せないと対局に入れない（買うと 8 Debt を受け取り、購入の決定が `todo!()` の `PayDebt` を出す）。
+この群は5つの単位に分けた。理由は、モデルが示す結び付き（P7: 4つの場の札が1つの手順を使う）に、次の2つの結び付きを足したものである。1つ目に、エンジンの札で自分を動かすのは Reserve の札（Royal Carriage、Ratcatcher）だけなので、Reserve の札が動くまで、置いたまま使う札で P2 と P3 をテストできない。2つ目に、Overlord は買うと 8 Debt を受け取るので、Debt を返せないと対局に入れない。5つの単位はどれもエンジンに入っている。
 
-| 単位 | 中身 | 宣言の消すものと形を変えるもの（上の「今の宣言では表せない規則」の番号） | 使い始める、消す expect の項目 | 足すエンジンのテスト | 前に答えが要る問い |
-|---|---|---|---|---|---|
-| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | 計画は `Step::Call` を動かすこと。単位 1（PR 27）は `Step::Call` を消し、呼ぶことを `turn::fire` と `call` に入れた。4 のうち `Step::ToTavern` が `me.this` を読む所も単位 1 が作った | `Step::Call` を使い始める計画だった。単位 1 は使い始めずに消した | 単位 1 が足したもの: `ratcatcher.rs` の組んだテスト（使用と呼ぶこと、1つの窓で2枚を呼ぶこと、空の手札、Caravan の引きとの順、Throne Room で1回だけマットへ動き呼んだ札は動かないこと（P2 の土台）、Possession のターン、Outpost のターン、ゲームの終わりの数え方を2つ、見え方を5つ）、`setup.rs` の `ratcatcher_s_call_reaches_the_start_term`、自己検査の `reserve` の数えとそのテスト、照合の始めの廃棄の項と組んだ3つの場合、`check_mutations.sh` の4行、Python の `test_reserve.py`。P1、P5、P6 の全部の探索（上の「全部の探索の範囲と鍵」）はまだなく、単位 1 は足していない | なし |
-| 2 | Band of Misfits と、置いたまま使う1つの手順（`Step::PlaySupply`、使用の数、`Played` の窓、Way の決定の場所、`ActionResolved` の窓を開かないこと、自分を動かす動詞の失敗、`keeps` の登録）。単位 2 で作った。Q-0020 の答え B のとおり、Supply の Throne Room は `keeps` に何も足さず、2回目からの使用が後のターンに残すものを落とす（`Plan::play`） | 4 の残り（`Step::ToTavern` は単位 1 で `me.this` を読むようになった。Band of Misfits の `Me` に `This::Supply` を作り、ほかの自分を動かす動詞を同じ決まりで書く）、5（置いたまま使う札の使用の名指し方と窓）、6 のうち Band of Misfits の `allows`（Duration の除外）、`Me::host` の説明 | `This::Supply` を使い始める | P2 と P3（Band of Misfits で Supply の Ratcatcher を使う）、P4（上の T1、T3 と Caravan の行）、P5、P6、P8（T5）、P10（T4、T6）。T8 のうち Band of Misfits の分は単位 5 に移した | Q-0020（2026-12-17 にユーザーが B と答えた） |
-| 3 | Royal Carriage と `Step::Replay`、窓の規則（呼べるのは `me.this` が場にある時だけ）。単位 3（PR 32）で作った。自己検査と自然な対局の照合は、呼び出しが使い直す札を自分の記録（`selfcheck::Resolving`）から決める | 5（`EngineFrame::Resolved` が `me.this` で窓を開く） | なし | P4（Royal Carriage で Caravan を使い直すと Royal Carriage も残る）、P6（置いたまま使った札の後に呼ぶ手が出ない）、P1（使い直しの繰り返しが積みを伸ばさない） | なし |
-| 4 | Overlord と Debt の返済 | 1（`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消し、`play_supply` に移す）、6 のうち Overlord の `allows`（Command と Duration の除外）、7（`PayDebt` を返せる決定に置く。turn-structure の手順 6） | `State::acting_as` と `Zones::act_as` を消す | P6（Overlord の合法な手）、P7（Band of Misfits と Overlord の双子）、T9 のうち作ったコストでの単体、Debt の返済の単体 | Q-0021（Debt をどの決定で返せるか） |
-| 5 | Inheritance と Way of the Mouse | 2（`inherited_by`、`behavior_of` と `types_of` の Estate の扱い。turn-structure の W3、7.5、10.2）、3（`This::Aside` と `Step::PlayAside` が脇の記録を名指す）、6 のうち Inheritance の `allows` | `This::Aside`（形を変える）、`Impl::way`、`Impl::buy`、`Place::Buyable` を使い始める | P7（Estate と Way of the Mouse の双子）、P9（T7）、P2（脇の記録が残る）、P4（T2）、T8（Band of Misfits の分と Estate の分）、Q-0019 の答えに合わせた P1 | Q-0019（Way of the Mouse の札の使用の Way）、Q-0022（Adventures のトークン） |
+| 単位 | 中身 | 宣言の消すものと形を変えるもの（上の「今の宣言では表せない規則」の番号） | 足すエンジンのテスト | 前に答えが要る問い |
+|---|---|---|---|---|
+| 1 | `Step::Call` と Ratcatcher。酒場マットから呼ぶこと（`fire` の酒場の分） | 呼ぶことは `turn::fire` と `call` に入れた（`Step::Call` は作らなかった）。4 のうち `Step::ToTavern` が `me.this` を読む所も単位 1 が作った | 単位 1 が足したもの: `ratcatcher.rs` の組んだテスト（使用と呼ぶこと、1つの窓で2枚を呼ぶこと、空の手札、Caravan の引きとの順、Throne Room で1回だけマットへ動き呼んだ札は動かないこと（P2 の土台）、Possession のターン、Outpost のターン、ゲームの終わりの数え方を2つ、見え方を5つ）、`setup.rs` の `ratcatcher_s_call_reaches_the_start_term`、自己検査の `reserve` の数えとそのテスト、照合の始めの廃棄の項と組んだ3つの場合、`check_mutations.sh` の4行、Python の `test_reserve.py` | なし |
+| 2 | Band of Misfits と、置いたまま使う1つの手順（`Step::PlaySupply`、使用の数、`Played` の窓、Way の決定の場所、`ActionResolved` の窓を開かないこと、自分を動かす動詞の失敗、`keeps` の登録）。Q-0020 の答え B のとおり、Supply の Throne Room は `keeps` に何も足さず、2回目からの使用が後のターンに残すものを落とす（`Plan::play`） | 4 の残り（`Step::ToTavern` は単位 1 で `me.this` を読むようになった。Band of Misfits の `Me` に `This::Supply` を作り、ほかの自分を動かす動詞を同じ決まりで書く）、5（置いたまま使う札の使用の名指し方と窓）、6 のうち Band of Misfits の `allows`（Duration の除外）、`Me::host` の説明 | P2 と P3（Band of Misfits で Supply の Ratcatcher を使う）、P4（上の T1、T3 と Caravan の行）、P5、P6、P8（T5）、P10（T4、T6）。T8 のうち Band of Misfits の分は単位 5 に移した | Q-0020（2026-12-17 にユーザーが B と答えた） |
+| 3 | Royal Carriage と `Step::Replay`、窓の規則（呼べるのは `me.this` が場にある時だけ）。自己検査と自然な対局の照合は、呼び出しが使い直す札を自分の記録（`selfcheck::Resolving`）から決める | 5（`EngineFrame::Resolved` が `me.this` で窓を開く） | P4（Royal Carriage で Caravan を使い直すと Royal Carriage も残る）、P6（置いたまま使った札の後に呼ぶ手が出ない）、P1（使い直しの繰り返しが積みを伸ばさない） | なし |
+| 4 | Overlord と Debt の返済 | 1（`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消し、`play_supply` に移す）、6 のうち Overlord の `allows`（Command と Duration の除外）、7（`PayDebt` を返せる決定に置く。turn-structure の手順 6） | P6（Overlord の合法な手）、P7（Band of Misfits と Overlord の双子）、T9 のうち作ったコストでの単体、Debt の返済の単体 | Q-0021（Debt をどの決定で返せるか） |
+| 5 | Inheritance と Way of the Mouse | 2（`inherited_by`、`behavior_of` と `types_of` の Estate の扱い。turn-structure の W3、7.5、10.2）、3（`This::Aside` と `Step::PlayAside` が脇の記録を名指す）、6 のうち Inheritance の `allows` | P7（Estate と Way of the Mouse の双子）、P9（T7）、P2（脇の記録が残る）、P4（T2）、T8（Band of Misfits の分と Estate の分）、Q-0019 の答えに合わせた P1 | Q-0019（Way of the Mouse の札の使用の Way）、Q-0022（Adventures のトークン） |
 
-この後の Reserve の札と Trait と Landmark、Nocturne の札は、前の計画のとおりでよい。
+この群の後は、Reserve の札と Trait と Landmark、次に Nocturne の札の順に進める計画である。
 
 ## 確かめていないこと
 
@@ -375,7 +361,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 - コストの比べの Debt と Potion の部分。モデルの Overlord は Command なので、Command の判定で先に外れ、Debt の部分が Band of Misfits や Overlord の選べる札を決めることはない。獲得の札（`Arm`）の「4 コイン以下」では、Debt の部分が Overlord を外し、Potion の部分が `Pot` を外すが、出す手と合法な手が同じ `Le` を読むので、比べを誤らせても性質は落ちない（T9 の数）。この単位は、Debt の比べを確かめたとは言わない。
 - Way of the Mouse の脇の札が別の札を使う時の残り方（脇の札が Throne Room で、手札の Duration を使う形）。P4 の歴史の決め方は、Way を使った使用の札を、置いたまま使った場の札と同じに扱う（読み。直接書いた出典はない）。P4 を確かめる実行の脇の札は `Exp` だけなので、この形には届かない（双子の `TwinMouse` は届くが、P4 を確かめない）。
 - Adventures のトークンと、「前に使った札」を読む札（港の村のような参照）は、モデルに入れていない。モデルは使用の順（`plays` と `log`）を持つので、カードの単位がその種の札を受け入れる時に足せる。
-- エンジンのコードそのもの。この単位は `engine/` を変えず、上の表の宣言を読んだだけである。
-- Q-0020 の答え B。モデルの `TRKeeps` は A（Band of Misfits が Throne Room の代わりに残る）を書いたままで、ユーザーの答えの後に直しておらず、走らせ直していない。P4 の合格は A のモデルについてのものである。エンジンは単位 2 から B を作り、B は単位 2 のテストだけが確かめる。
+- エンジンのコードそのもの。モデルの性質は、エンジンでは、カードの単位のテストと全部の探索（`explore_the_play_in_place`）が確かめる。
+- Q-0020 の答え B。モデルの `TRKeeps` は A（Band of Misfits が Throne Room の代わりに残る）を書いたままで、ユーザーの答えの後に直しておらず、走らせ直していない。P4 の合格は A のモデルについてのものである。エンジンは B を作り、B は単位 2 のテストだけが確かめる。
 - Vassal と Reckless を含む、エンジンの札の種類の上での入れ子の終わり（上の P1 の段落の推論で、モデルの実行ではない）。
 - 出典の読みのうち「読み」と書いたもの（直接書いた出典がない）。

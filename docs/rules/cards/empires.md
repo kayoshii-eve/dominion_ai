@@ -2,7 +2,7 @@
 
 Overlord と Debt の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。手元の Empires のルールブック（以下 EM）は、Overlord が選んだ札に「なる」旧い規則と、Buy フェイズにだけ Debt を返す旧い規則を書く。どちらもエラッタで変わったので、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは単位 4（ブランチ `m1/overlord-debt`）で Overlord と Debt を動かした。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」にある。
+出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Overlord と Debt を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」にある。
 
 ## Overlord
 
@@ -23,7 +23,7 @@ Overlord と Debt の今の規則を、私たちの言葉で短く書く。カ�
 - コインと Debt の比べ方: 両方の額が大きいか、一方が大きく他方が等しい時だけ大きい。Debt を書かない額は Debt 0、コインを書かない額はコイン 0 である。コインの計算（Bridge など）は Debt に効かない（EM p.4）。Potion も同じく、比べる側に Potion がある時だけ「以下」に入る（Dominion-Alchemy-Rules p.2、[alchemy.md](alchemy.md)）。
 - Possession のターン: 操られた人が受け取るはずのトークンのうち、Debt だけは操る人が受け取る。勝利点トークンなどは操られた人のまま（POトークン、EM p.4、[alchemy.md](alchemy.md) の Possession の項目 10）。操られた人が前から持つ Debt は、そのターンの購入を止める（PO詳細の後の「対策法」の節、93 行目からの読み）。操られた人が前から持つ Debt は、そのターンに返せる（ターンは操られた人のもので、決めるのは操る人）。そのターンに操る人が受け取った Debt は、操る人のターンでないので、そのターンには返せない（PO詳細、POトークン、E24負債 からの読み。直接書いた出典はない）。そのターンに買った札の Debt は操る人が受け取るので、操られた人は（前から Debt を持たなければ）Debt を持たないままで、そのターンにもう一度買える（読み。購入を止めるのは操られた人の Debt で、直接書いた出典はない）。
 
-Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の比べ方）は、上の OL表、OL詳細、BM詳細、EM p.4 で答えが出たので、[open-questions.md](../open-questions.md) で閉じた。
+Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の比べ方）の答えは、上の OL表、OL詳細、BM詳細、EM p.4 にある（[open-questions.md](../open-questions.md)）。
 
 ## エンジンのテスト
 
