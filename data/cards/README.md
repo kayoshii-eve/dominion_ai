@@ -4,7 +4,7 @@ Metadata for every current-edition Dominion card: name, expansion, cost, types, 
 membership. One TOML file per card, at `data/cards/<expansion-id>/<card-slug>.toml`.
 
 The files hold facts only (docs/adr/0007). They hold no card text and no images.
-Effects and rulings are written later, one expansion at a time, into the reserved fields below.
+The fields for effects and rulings are reserved (below); no card file has them.
 
 `SUMMARY.md` (counts per expansion and kind, kingdom piles against the Wikipedia table) and
 `EXCLUDED.md` (every dominiontabs entry that is not a card file, with the reason) are generated.
@@ -19,8 +19,6 @@ uv run tools/cards/import_dominiontabs.py --sha <40-character commit>   # regene
 uv run tools/cards/import_dominiontabs.py --check                       # fail if data/cards differs
 uv run tools/cards/validate.py                                          # check every card file
 uv run tools/cards/test_cards.py                                        # importer and validator tests
-uv run tools/wiki/make_page_lists.py                                    # write sources/wiki-pages/*.txt
-uv run tools/wiki/check_export.py sources/wiki/*.xml                    # check a wiki export
 bash ci/checks/10-cards.sh                                              # what CI runs
 ```
 
@@ -70,8 +68,8 @@ expansion of their set (Copper to Estate and Curse in `dominion`, Potion in `alc
 Platinum and Colony in `prosperity`). A new current-edition tag the importer does not know
 stops the import.
 
-Promo cards are under the expansion id `promo`. Whether promos are in scope is an open question
-for the user. Adding `--drop-expansion promo` to the importer command (also with `--check`)
+Promo cards are under the expansion id `promo`. Only the promos that dominion.games offers are in
+scope (docs/rules/open-questions.md, Q-0002); which those are is not checked. Adding `--drop-expansion promo` to the importer command (also with `--check`)
 regenerates the database without them and records them in `EXCLUDED.md`. Nothing else refers to
 the `promo` directory.
 
@@ -108,7 +106,7 @@ cardset_tags = ["empires"]
 | `types` | Type tags in dominiontabs order. Each is in the known list in `tools/cards/validate.py`. |
 | `assumed` | `true` when the card is not in dominiontabs and every value comes from `tools/cards/supplement.toml`. Verify these cards before relying on them. |
 | `name_ja`, `name_ja_source` | Reserved. Both are absent from every card now, because no source of Japanese names is known. They appear together or not at all. |
-| `effect`, `rulings` | Reserved for the per-expansion work in later milestones. The validator accepts them and checks nothing inside. Nothing writes them now. |
+| `effect`, `rulings` | Reserved. The validator accepts them and checks nothing inside. No card file has them. |
 
 `[cost]`
 
@@ -169,14 +167,14 @@ dominiontabs does not encode these facts, so no card file holds them. The engine
 `tools/cards/supplement.toml` holds the 38 cards of four piles that dominiontabs lists as one
 sheet entry each: Knights (10), Castles (8), Ruins (5), Loot (15). Their ids, costs and types
 were written from memory and are not verified, so each of these cards has `assumed = true`.
-Replace each card with a checked value when the wiki export is available. The importer stops
+Replace each card with a checked value once it is checked. The importer stops
 if dominiontabs gains a card the supplement lists, so the supplement entry has to be removed.
 
 ## Known doubts
 
-These values come from upstream or were assumed. They are tracked in
-https://github.com/kayoshii-eve/dominion_ai/issues/7 and will be checked against the wiki export.
-Until then the database keeps the upstream value.
+These values come from upstream or were assumed, and none is checked. They are tracked in
+https://github.com/kayoshii-eve/dominion_ai/issues/7. The wiki export that issue names was stopped
+(docs/adr/0009). Until a value is checked, the database keeps the upstream value.
 
 - The 38 supplement cards (Knights, Castles, Ruins, Loot) carry `assumed = true`.
 - Barbarian: the upstream types are Action only.
