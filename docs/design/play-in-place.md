@@ -2,7 +2,7 @@
 
 次のカードの群は、場にある札とは別の札を使う。Band of Misfits と Overlord は Supply の札を山に置いたまま使い、Inheritance を買ったプレイヤーのターンの Estate は脇の札を置いたまま使い、Way of the Mouse は準備で脇に置いた札を置いたまま使う。Throne Room と Royal Carriage は、そうした札をもう一度使う。Overlord は Debt を持ち込む。モデルはエンジンの設計であって、エンジンのコードではない。今の規則を出典から読み、使う手順を TLA+ のモデルにして TLC で確かめ、カードの単位のコードが満たす性質と、ユーザーにしか決められない問いを出す。
 
-規則の本文はカードごとのページにある。[dark_ages.md](../rules/cards/dark_ages.md)（Band of Misfits）、[empires.md](../rules/cards/empires.md)（Overlord と Debt）、[adventures.md](../rules/cards/adventures.md)（Inheritance と Royal Carriage）、[menagerie.md](../rules/cards/menagerie.md)（Way of the Mouse と Way の一般の規則）。Throne Room がこの群と出会う所は、下の「Throne Room とこの群」に書いた（[dominion.md](../rules/cards/dominion.md) はこの単位の範囲の外）。モデルは [models/play-in-place/](models/play-in-place/) にあり、コマンドはその README にある。
+規則の本文はカードごとのページにある。[dark_ages.md](../rules/cards/dark_ages.md)（Band of Misfits）、[empires.md](../rules/cards/empires.md)（Overlord と Debt）、[adventures.md](../rules/cards/adventures.md)（Inheritance と Royal Carriage）、[menagerie.md](../rules/cards/menagerie.md)（Way of the Mouse と Way の一般の規則）。Throne Room がこの群と出会う所は、下の「Throne Room とこの群」に書いた（[dominion.md](../rules/cards/dominion.md) はこの文書の範囲の外）。モデルは [models/play-in-place/](models/play-in-place/) にあり、コマンドはその README にある。
 
 ## 出典の記号
 
@@ -358,7 +358,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 
 - 範囲の外の全部（上の「範囲」）。とくに、2人以上の相互作用、Possession のターン、コストを下げる効果、`Commands` の手札での2枚以上の山と2枚以上の Royal Carriage、Duration の後のターン。
 - 上の「モデルが確かめない規則」の T4、T8、T9。どの性質も落とさない。
-- コストの比べの Debt と Potion の部分。モデルの Overlord は Command なので、Command の判定で先に外れ、Debt の部分が Band of Misfits や Overlord の選べる札を決めることはない。獲得の札（`Arm`）の「4 コイン以下」では、Debt の部分が Overlord を外し、Potion の部分が `Pot` を外すが、出す手と合法な手が同じ `Le` を読むので、比べを誤らせても性質は落ちない（T9 の数）。この単位は、Debt の比べを確かめたとは言わない。
+- コストの比べの Debt と Potion の部分。モデルの Overlord は Command なので、Command の判定で先に外れ、Debt の部分が Band of Misfits や Overlord の選べる札を決めることはない。獲得の札（`Arm`）の「4 コイン以下」では、Debt の部分が Overlord を外し、Potion の部分が `Pot` を外すが、出す手と合法な手が同じ `Le` を読むので、比べを誤らせても性質は落ちない（T9 の数）。このモデルは、Debt の比べを確かめたとは言わない。
 - Way of the Mouse の脇の札が別の札を使う時の残り方（脇の札が Throne Room で、手札の Duration を使う形）。P4 の歴史の決め方は、Way を使った使用の札を、置いたまま使った場の札と同じに扱う（読み。直接書いた出典はない）。P4 を確かめる実行の脇の札は `Exp` だけなので、この形には届かない（双子の `TwinMouse` は届くが、P4 を確かめない）。
 - Adventures のトークンと、「前に使った札」を読む札（港の村のような参照）は、モデルに入れていない。モデルは使用の順（`plays` と `log`）を持つので、カードの単位がその種の札を受け入れる時に足せる。
 - エンジンのコードそのもの。モデルの性質は、エンジンでは、カードの単位のテストと全部の探索（`explore_the_play_in_place`）が確かめる。

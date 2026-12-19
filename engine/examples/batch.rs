@@ -11,7 +11,7 @@
 //! The pool is the number of kingdom cards random kingdoms are drawn from (`selfcheck::pool`): 26
 //! for the base set alone, which plays the games of the units before the probe cards seed for
 //! seed, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
-//! every kingdom card the engine runs (31, with Overlord 33), 34 with Way of the Mouse, or 35 with
+//! every kingdom card the engine runs (`KINGDOM_CARDS`), 34 with Way of the Mouse, or 35 with
 //! the Event Inheritance as well.
 
 use std::hint::black_box;

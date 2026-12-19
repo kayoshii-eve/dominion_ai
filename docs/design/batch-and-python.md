@@ -173,7 +173,7 @@ s.step(int(s.legal_mask().argmax()))
 
 `Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
-## 版 2（m1-encoding-v2）
+## 版 2
 
 版 2 は、準備が受け入れる王国の全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance）を、学習側が遊べる行にする。
 

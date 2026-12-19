@@ -21,7 +21,7 @@ uv run --locked python examples/match.py --games 2000 --rows 256 --seed 1
 cd ../engine
 # 5 games with every observation round-tripped, 2,000 sampled and 200 opening pairs, 1,000 pairs
 # in and after possessed turns, rows of kingdoms with Possession and Outpost, 200 games per
-# setting against State::step, 20 games at four batch sizes, over the 30 kingdom cards; exits
+# setting against State::step, 20 games at four batch sizes, over every kingdom card the engine runs; exits
 # non-zero on any failure.
 cargo run --quiet --release --locked --example batch -- check 5 2000 200 200 20 1
 echo "40-python: ok"

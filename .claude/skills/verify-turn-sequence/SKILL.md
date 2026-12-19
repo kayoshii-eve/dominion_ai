@@ -256,7 +256,7 @@ The Kani proofs, run by hand (CI does not run them: the runner has no Kani):
 cd engine && cargo kani
 ```
 
-Kani 0.68.0 is installed on this machine (`.orchestrate/tools/README.md`); do not install it
+Kani 0.68.0 is installed on this machine; do not install it
 anywhere else. Each harness takes under a minute. Each harness must print `VERIFICATION:- SUCCESSFUL`,
 and the summary `Complete - 2 successfully verified harnesses, 0 failures, 2 total.` A run of one harness:
 `cargo kani --harness take_hands_out_only_what_the_limits_allow`.

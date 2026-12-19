@@ -33,7 +33,7 @@ pub enum SetupError {
     /// In `data/cards` but no module under `cards/`.
     NotImplemented(CardId),
     /// Has a card file, but the engine does not yet run what the card needs. The run loop runs
-    /// the basic cards and five kingdom cards (`RUNS`); later units widen it.
+    /// the cards that have a row in `RUNS`; a unit that runs another card adds its row.
     NotRunYet(CardId),
     NotAKingdomPile(CardId),
     NotALandscape(CardId),
