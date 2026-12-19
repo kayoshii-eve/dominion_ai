@@ -6,7 +6,7 @@ Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage 
 
 ## Reserve の札（共通の決まり）
 
-Ratcatcher の単位（ブランチ `m1/reserve-call`）が書いた。`sources/wiki-jp/` に Ratcatcher のページも Reserve の札だけのページもなかった（2026-12-17、作業の始めと、この節を書き終える前に一覧を読んだ）。そのため、この節と次の節は、2015 年の AD、2020 年の DA、Dominion2nd、Dominion-Alchemy-Rules、Royal Carriage のページ（RC詳細、RCコメント）、Possession のページ（PO詳細）、5つのエラッタのページに拠る。エラッタのページ（2019 年、2022 年、2023 年の追加ターン、2024 年、2025 年 2 月）を「リザーブ」「酒場」「鼠取り」「呼び出」「ターン開始」「ターンの開始」「Reserve」「Tavern」「Ratcatcher」で探した。Ratcatcher と、Reserve の札を呼ぶことの決まりを変える項はなかった。見つかったのは、2019 年のページで消息不明ルールが移動阻止ルールに改名されたこと（E19移動。下の 8）と、2022 年のページの Wine Merchant の酒場マットの効果（Buy フェイズの終わりに誘発する効果の変更で、呼ぶことの決まりではない）だけである。
+この節と次の節は、2015 年の AD、2020 年の DA、Dominion2nd、Dominion-Alchemy-Rules、Royal Carriage のページ（RC詳細、RCコメント）、Possession のページ（PO詳細）、5つのエラッタのページ（2019 年、2022 年、2023 年の追加ターン、2024 年、2025 年 2 月）に拠る。どのエラッタのページにも、Ratcatcher と、Reserve の札を呼ぶことの決まりを変える項はない。関わるのは、2019 年のページで消息不明ルールが移動阻止ルールに改名されたこと（E19移動。下の 8）だけである。2022 年のページの Wine Merchant の酒場マットの効果は、Buy フェイズの終わりに誘発する効果の変更で、呼ぶことの決まりではない。
 
 1. 使うと、指示の一部として、その札を持ち主の酒場マットに置く。プレイヤーはそれぞれ自分の酒場マットを持つ（AD p.5）。
 2. 酒場マットの札は場にない。何もせずに何ターンでも残り、Clean-up で捨てない（AD p.5、p.7、RC詳細）。
@@ -75,5 +75,5 @@ Ratcatcher の単位（ブランチ `m1/reserve-call`）が書いた。`sources/
 - Buy フェイズの Treasure でもある Action、Night の Action、相手のターンに Reaction で使った Action にも呼べる（RC詳細）。
 - 使い直しの扱いは Throne Room の規則による（RC詳細）。そのため、Band of Misfits や Overlord を使い直すと、使うたびに選び直す（RC詳細と BM詳細 からの読み）。Way のある対局では、使い直すたびに Way を使うかを選ぶ（Dominion-Menagerie-Rules p.3 からの読み）。
 - Duration を使い直した Royal Carriage は、その Duration が場を離れるまで残る。Duration が場を離れたターン（多くは次のターン）の Clean-up で捨てる（RC詳細、AD p.15）。Duration の後のターンの効果の時には呼べない（RC詳細）。使い直しに Way を使って Duration が場を離れた時は、そのターンの Clean-up で捨てる（RC詳細）。
-- Duration でない札を使い直した Royal Carriage は、その札が残る理由を持たないので、呼んだターンの Clean-up で捨てる（RCコメント の 2026-05 の答えと、それに合わせて直した RC詳細。E19持続）。
+- Duration でない札を使い直した Royal Carriage は、その札が残る理由を持たないので、呼んだターンの Clean-up で捨てる（RC詳細、RCコメント の 2026-05 の答え。E19持続）。
 - Possession のターン: 呼ぶのは操られた人の酒場マットの Royal Carriage で、呼ぶかは操る人が決める（PO詳細 と RC詳細 からの読み。直接書いた出典はない。上の Reserve の札の 9、Q-0024）。

@@ -69,14 +69,14 @@
   - 捨て札の一番上は公開で、それ以外の順番は意味を持たない。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 9 ページ目]
   - ユーザーの観察では、Clean-up の後に1枚だけ見えるが、どれになるかの規則は分からない（Q-0003 の回答）。
   - ルールブックでは、Clean-up で捨てる順番は問われず、手札の札を場の札の下に隠してもよい。どれを上にするかはプレイヤーに任されている。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 5 ページ目]
-  - エンジンは当面、次の取り決めを仮定として置く。Clean-up では、手札と場の札を一度に捨て、捨てた札の中から `Chance` が選んだ1枚が一番上になる。プレイヤーは選ばない（決定にすると毎ターン1つ増える）。種類の番号の大きい札が上になる決まりにもしない（相手に、無かった種類が分かってしまう）。捨て札を探して1枚を取った後（Harbinger など）も、どの札が動いたかによらず、残りから `Chance` で一番上を決める。`engine/src/zones.rs` の `Own::discard_top` と、モジュールの説明に、この質問の ID を書いた。[未確認]
+  - エンジンは次の取り決めを仮定として置く。Clean-up では、手札と場の札を一度に捨て、捨てた札の中から `Chance` が選んだ1枚が一番上になる。プレイヤーは選ばない（決定にすると毎ターン1つ増える）。種類の番号の大きい札が上になる決まりにもしない（相手に、無かった種類が分かってしまう）。捨て札を探して1枚を取った後（Harbinger など）も、どの札が動いたかによらず、残りから `Chance` で一番上を決める。`engine/src/zones.rs` の `Own::discard_top` と、モジュールの説明に、この質問の ID を書いた。[未確認]
 - 選択肢:
   - A. 手札の最後の1枚が上（サイトの捨てる順に依存する）。
   - B. 場のカードの最後の1枚が上。
   - C. プレイヤーが選ぶ。
 - 回答（2026-12-16、ユーザー）: 「わからないので一旦乱数で進めて」。サイトの決まりは分からないので、当面は乱数で決める。ユーザーは、Clean-up の後にどの札が一番上に来るかを知らないと答えた。
   - エンジンの決定（この答えに続くもの）: エンジンの乱数による一番上は、そのまま残す。
-  - エンジンへの反映: 上の仮定（捨てた札の群の中から `Chance` が一番上を選び、捨て札から札が離れた後は、残りから `Chance` で選び直す）を、ユーザーがサイトの決まりを知るまでの決まりとして使う。コードは変えていない。PR 26 の観測の検査の読み（`engine/src/obscheck.rs` の `step_seen` は、同じフレームが表向きに捨てた札が一番上に出た時、その一番上を読まない）は、この決まりに依る。表向きに捨てた札の中から選ぶ一番上が隠れた札によらないことは、`engine/src/zones.rs` のテスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded` が確かめる。決まりを変える時は、区画と検査の読みを一緒に変える。
+  - エンジンへの反映: 上の仮定（捨てた札の群の中から `Chance` が一番上を選び、捨て札から札が離れた後は、残りから `Chance` で選び直す）を、ユーザーがサイトの決まりを知るまでの決まりとして使う。コードは変えていない。観測の検査の読み（`engine/src/obscheck.rs` の `step_seen` は、同じフレームが表向きに捨てた札が一番上に出た時、その一番上を読まない）は、この決まりに依る。表向きに捨てた札の中から選ぶ一番上が隠れた札によらないことは、`engine/src/zones.rs` のテスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded` が確かめる。決まりを変える時は、区画と検査の読みを一緒に変える。
 
 ## Q-0005 1回の Attack に対して、同じ Reaction を何度も公開できるか
 
@@ -86,7 +86,7 @@
 - 分かっていること:
   - Reaction は1枚ずつ使う。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 6 ページ目]
   - 同じカードを何度も使えるかは、手元の9冊のルールブックでは見つからなかった。[未確認]
-  - エンジンは当面、1回の窓（同時に起きることを並べる場）で、Reaction の種類ごとに1回だけ選べるとする。`engine/src/turn.rs` の `Window::used` に、この質問の ID を書いた。
+  - エンジンは、1回の窓（同時に起きることを並べる場）で、Reaction の種類ごとに1回だけ選べるとする。`engine/src/turn.rs` の `Window::used` に、この質問の ID を書いた。
 - 回答（2026-12-17、ユーザー）: 今のエンジンの決まりのままでよい。ルールの上は、同じ Attack に2回目の公開もできるはずである。ただし dominion.games は、そのような意味のない行為ができないように実装されていそうだ、とユーザーは言った。エンジンの決まりは変わらない。
 
 ## Q-0006 財宝を「まとめて出す」選択肢を設けるか
@@ -101,48 +101,45 @@
 ## Q-0007 Overlord の現行の文面はどちらか
 
 - 質問した日: 2026-12-16
-- 状態: 反映済み（2026-12-18、単位 4。答えは 2026-12-17、ユーザーが提供したページから出た。ユーザーの回答ではない）
+- 状態: 反映済み（2026-12-18。答えは 2026-12-17、ユーザーが提供したページから出た。ユーザーの回答ではない）
 - 質問: Overlord は、選んだカードに「なる」のか（場を離れるまでそのカードの名前、コスト、種別を持つ）、Band of Misfits の現行の文面のように、Supply のカードを Supply に置いたまま使うのか。また、Command のカードを選べないという制限はあるか。
 - 分かっていること:
   - 手元の Empires のルールブックでは、Overlord は選んだカードに場を離れるまでなる。自分を動かす効果は Overlord を動かす。Throne Room で複数回使うと、選ぶのは1回目だけである。Command についての記述はない。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 10 ページ目]
   - 手元の Dark Ages のルールブック（2020 年版）では、Band of Misfits は Supply のカードを Supply に置いたまま使い、そのカードは場に出ない。Command のカードは選べない。[確認: sources/rulebooks/text/Dominion-Rules-DarkAges.txt の PDF 5 ページ目]
-  - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ。どれも準備が受け入れない札で、作っていない]
+  - ユーザーが提供した 2025 年 2 月のエラッタのページ（日本語のドミニオン wiki）の表では、現行の Band of Misfits と Overlord が選べるのは、Command でも Duration でもないカードである。同じ表は、Inheritance と Way of the Mouse も持続でないカードに限る。[ページから読んだ]
   - `data/cards/empires/overlord.toml` は Overlord に Command の種別を付けている（dominiontabs の現行版の情報）。Empires のルールブックが後の改訂を反映していない可能性がある。[未確認]
-  - エンジンは両方の形を表せる（`Plan::become_card` と `Plan::play_supply`）。Overlord のカードの単位で、この答えに合わせて選ぶ。
 - 回答（2026-12-17、出典から）: Overlord はコスト 8 Debt の Action と Command である。使うたびに（Throne Room や Royal Carriage で使い直す時も選び直して）、Supply の山の一番上の札から、Action で、Command でも Duration でもなく、コストが 5 コイン以下（Potion も Debt もない）の札を1枚選び、その札を山に置いたまま使う。選んだ札に「なる」ことはなく、選んだ札の自分を動かす指示は失敗する。EM p.10 の規則は 2019 年のエラッタで置き換わった。出典: 日本語のドミニオン wiki の Overlord のページ（2026-12-09 の版）の表とその下のエラッタの注、詳細なルールの節。2019 年のエラッタのページのエラッタの表。2025 年 2 月のエラッタのページの、Duration に関わるエラッタの表。Band of Misfits のページの詳細なルールの節（Overlord のページがそこを指す）。どれもユーザーが提供し、リポジトリには入れない。
   - エンジンで合っているもの: `data/cards/empires/overlord.toml` の種別（Command を含む）とコスト。
-  - エンジンで変えるもの（Overlord のカードの単位。[docs/design/play-in-place.md](../design/play-in-place.md) の「今の宣言では表せない規則」の 1 と 6）: `engine/src/cards/empires/overlord.rs` は `Plan::become_card` を使い、`allows` に Command と Duration の除外がない。`play_supply` に移し、`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消す。
-  - エンジンへの反映（単位 4、ブランチ `m1/overlord-debt`）: 上のとおり移し、4つを消した。`allows` は関数 `eligible`（Action で、Command でも Duration でもなく、コストが全部の部分で 5 コイン以下）。テストは `engine/src/cards/empires/overlord.rs` の `the_choice_offers_the_piles_the_rule_allows_and_nothing_else`、`throne_room_on_overlord_asks_for_each_play`、`royal_carriage_on_overlord_asks_again`、`the_inner_card_s_move_of_itself_fails`（一覧は [empires.md](cards/empires.md) の「エンジンのテスト」）。
+  - エンジンへの反映: `engine/src/cards/empires/overlord.rs` は `Plan::play_supply` で選んだ札を山に置いたまま使い、選んだ札に「なる」形はない。`allows` は関数 `eligible`（Action で、Command でも Duration でもなく、コストが全部の部分で 5 コイン以下）。テストは `engine/src/cards/empires/overlord.rs` の `the_choice_offers_the_piles_the_rule_allows_and_nothing_else`、`throne_room_on_overlord_asks_for_each_play`、`royal_carriage_on_overlord_asks_again`、`the_inner_card_s_move_of_itself_fails`（一覧は [empires.md](cards/empires.md) の「エンジンのテスト」）。
 
 ## Q-0008 コストの「より安い」と、Debt を含むコストの比べ方
 
 - 質問した日: 2026-12-16
-- 状態: 反映済み（2026-12-18、単位 4。答えは 2026-12-17、ルールブックとユーザーが提供したページから出た。ユーザーの回答ではない）
+- 状態: 反映済み（2026-12-18。答えは 2026-12-17、ルールブックとユーザーが提供したページから出た。ユーザーの回答ではない）
 - 質問: 「X より安いカード」は「X 以下で、X と等しくない」と読んでよいか。Debt を含むコストは、コイン、Potion、Debt のそれぞれで比べる（たとえば 8 Debt のカードは「5 コイン以下」に入らない）と読んでよいか。
 - 分かっていること:
   - Potion は、比べる側のコストに Potion がある時だけ「以下」に入る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 2 ページ目]
-  - 「より安い」の定義と、Debt の比べ方は、手元のルールブックでは見つからなかった。[未確認]（2026-12-17 の訂正: この項目は誤りだった。Dominion-Empires-Rules の p.4 の Debt の項が比べ方を書く。）
-  - エンジンは当面、上の読みを仮定とする（`engine/src/ids.rs` の `Cost`）。Band of Misfits が選べるカードに効く。
+  - Debt を含むコストの比べ方は、Dominion-Empires-Rules の p.4 の Debt の項が書く。[確認]
+  - エンジンは上の読みで比べる（`engine/src/ids.rs` の `Cost`）。Band of Misfits が選べるカードに効く。
 - 回答（2026-12-17、出典から）: 読みのとおりである。コイン、Potion、Debt を別々に比べる。ある額が別の額より大きいのは、どの部分も小さくなく、少なくとも1つの部分が大きい時だけである。書いていない部分は 0 とする。そのため「X より安い」は「X 以下で X と等しくない」で、8 Debt の札は「5 コイン以下」にも「5 コインの札より安い」にも入らない。Potion の札も同じく入らない。出典: Dominion-Empires-Rules の p.4（Debt の項の比べ方）、Dominion-Alchemy-Rules の p.2（Potion）。Band of Misfits のページと Overlord のページの詳細なルールの節が、選べる範囲を「コイン 4（Overlord は 5）以下、Potion 0、Debt 0」と言い直す（ユーザーが提供したページ、リポジトリには入れない）。
   - エンジンで合っているもの: `engine/src/ids.rs` の `Cost::le`（部分ごとの以下）と `Cost::lt`（以下で等しくない）。
-  - エンジンで変えるもの: 動きはない。`Cost` と `Cost::lt` の説明の「Assumption (Q-0008)」を、この出典を指す文に替える（`ids.rs` を次に触る単位がする。この単位は `engine/` を変えない）。
-  - エンジンへの反映（単位 4）: `ids.rs` の説明を出典（Dominion-Empires-Rules p.4、Dominion-Alchemy-Rules p.2）に替えた。動きは変えていない。テストは `ids.rs` の比べのテストと、`overlord.rs` の `debt_and_potion_costs_are_never_cheap_enough`、`band_of_misfits.rs` の同じ名のテスト。
+  - エンジンへの反映: `ids.rs` の説明は出典（Dominion-Empires-Rules p.4、Dominion-Alchemy-Rules p.2）を指す。テストは `ids.rs` の比べのテストと、`overlord.rs` の `debt_and_potion_costs_are_never_cheap_enough`、`band_of_misfits.rs` の同じ名のテスト。
 
 ## Q-0009 何枚かを一度に捨てた時、dominion.games のログには全部の札が出るか
 
 - 質問した日: 2026-12-16
-- 状態: 回答済み（2026-12-16、ユーザー）
+- 状態: 反映済み（回答は 2026-12-16、ユーザー）
 - 質問: Cellar や Militia のように、何枚かを一度に捨てる時、相手の側のログには捨てた札が全部出るか。それとも捨て札の一番上の1枚と枚数だけか。
 - 分かっていること:
   - 何枚かを一度に捨てる時、一番上以外は見せなくてよく、枚数は公開である。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 12 ページ目、Cellar の説明]
   - Q-0003 の回答では、Clean-up で捨てた札は一番上の1枚だけが見える。それ以外の場面で何枚かを捨てた時のログは聞いていない。[未確認]
-  - エンジンは当面、枚数だけを公開とし、捨てた札の中から `Chance` が選んだ1枚を一番上として公開する。どれを上にするかはルールブックではプレイヤーに任されているが（同 7 ページ目）、決定にはしない（`engine/src/zones.rs` の `Vis::TopOnly`）。この質問の ID を書いた。Sentry の2枚の捨ては、今は1枚ずつの捨てとして、それぞれ公開にしている。
+  - エンジンは、枚数だけを公開とし、捨てた札の中から `Chance` が選んだ1枚を一番上として公開する。どれを上にするかはルールブックではプレイヤーに任されているが（同 7 ページ目）、決定にはしない（`engine/src/zones.rs` の `Vis::TopOnly`）。この質問の ID を書いた。
 - 選択肢:
   - A. 全部の札がログに出る。
   - B. 一番上の1枚と枚数だけが出る。
   - C. 場面によって違う（たとえば Attack で捨てた時は全部）。
 - 回答（2026-12-16、ユーザー）: 何枚かを一度に捨てた時、相手には捨て札の一番上になった1枚だけが見える。どの札が一番上になるかの規則はユーザーも知らないので、エンジンが決めてよい（選択肢 B のうち、一番上の1枚が見えるという部分）。Clean-up で捨てた札も同じで、一番上の1枚だけが見える（Q-0003、Q-0004 の回答と同じ）。
-  - エンジンへの反映: 何枚かを一度に捨てる動き（`Move::DiscardMany`）と Clean-up は、前から枚数を公開、一番上の1枚を公開として動いている（`Vis::TopOnly`）。枚数が見えるかどうかは、ユーザーの答えにはない（エンジンの扱いである）。一番上は、捨てた札の中から `Chance` が選ぶ。この選び方は Q-0004 と同じで、テスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded`（`engine/src/zones.rs`）が確かめる。まだ反映していないのは Sentry で、2枚の捨てを1枚ずつの公開にしている。何枚かを一度に捨てる扱いへの変更は、`docs/rules/cards/dominion.md` の Sentry に書いた。このため、状態は反映済みにしない。
+  - エンジンへの反映: 何枚かを一度に捨てる動き（`Move::DiscardMany`）と Clean-up は、前から枚数を公開、一番上の1枚を公開として動いている（`Vis::TopOnly`）。枚数が見えるかどうかは、ユーザーの答えにはない（エンジンの扱いである）。一番上は、捨てた札の中から `Chance` が選ぶ。この選び方は Q-0004 と同じで、テスト `the_top_after_a_bulk_discard_is_drawn_by_chance_from_the_cards_discarded`（`engine/src/zones.rs`）が確かめる。Sentry の2枚の捨ては、2枚なら一度に捨てる扱いで、同じ決まりに従う（[cards/dominion.md](cards/dominion.md) の Sentry、テスト `the_two_cards_sentry_discards_go_together_and_show_one_on_top`）。
 
 ## Q-0010 Possession のターンに、所有者は相手の捨て札と山札について何を見るか
 
@@ -152,20 +149,19 @@
 - 分かっていること:
   - 所有者は、そのターンに相手が見るカードと、カードの効果で見るものを見る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目]
   - 捨て札の中を調べてはいけない。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 9 ページ目]
-  - 所有者は、そのターンの Clean-up で、相手の次の手札を見る。[未確認: ルールブックの記述からの読み]
-  - エンジンは当面、次のように仮定する。持ち主だけが見る移動は、ターンを操る人にも見せる（`engine/src/zones.rs` の `Vis::Owner`）。前のターンに相手だけが見た札（Sentry で戻した札など）と、捨て札の中身は、所有者に見せない（選択肢 A）。所有者は、そのターンに動いた札と、カードの効果で見た札だけを知る。
+  - エンジンは次のように動く。持ち主だけが見る移動は、ターンを操る人にも見せる（`engine/src/zones.rs` の `Vis::Owner`）。前のターンに相手だけが見た札（Sentry で戻した札など）と、捨て札の中身は、所有者に見せない（選択肢 A）。所有者は、そのターンに動いた札と、カードの効果で見た札だけを知る。
   - 所有者はそのターンの間、相手の札を見て、Clean-up で引いた次の手札も見る。カードの効果で相手が見てよい札も見る。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目、3 ページ目の例]
-  - 試金石の第1群の単位でのエンジンへの反映（2026-12-16）: そのターンの間、所有者の観測は相手の手札全部を持つ。相手が引いた札、見た山札の上、山札に置いた札は、所有者にも見た印が付き、ターンの後も残る。Clean-up で捨てた手札と引いた次の手札も、所有者が知る札として印が付く。Harbinger は捨て札を調べる手順（`Plan::look_discard`）を持ち、Possession のターンでは所有者がその時点の捨て札全部を知る。所有者はそこから札を選ぶので、見ないと合法手を観測から決められない。それ以外の捨て札の中身と、前のターンまでに相手だけが見た山札の位置は、選択肢 A のとおり見せない。`docs/design/engine-architecture.md` の「試金石の第1群」の節に、事実ごとの表がある。
+  - エンジンの扱い: そのターンの間、所有者の観測は相手の手札全部を持つ。相手が引いた札、見た山札の上、山札に置いた札は、所有者にも見た印が付き、ターンの後も残る。Clean-up で捨てた手札と引いた次の手札も、所有者が知る札として印が付く。Harbinger は捨て札を調べる手順（`Plan::look_discard`）を持ち、Possession のターンでは所有者がその時点の捨て札全部を知る。所有者はそこから札を選ぶので、見ないと合法手を観測から決められない。それ以外の捨て札の中身と、前のターンまでに相手だけが見た山札の位置は、選択肢 A のとおり見せない。`docs/design/engine-architecture.md` の「試金石の第1群」の節に、事実ごとの表がある。
 - 選択肢:
   - A. そのターンに動いた札と、カードの効果で見た札だけを見る。
   - B. 相手が知っていることを全部見る（捨て札の中身、前に見た山札の上を含む）。
 - 回答（2026-12-16、ユーザー）: 選択肢 A。対局の中で公開になったものは分かり、後から調べ直すことはできない。
-  - エンジンへの反映: エンジンは前から選択肢 A で動いていたので、コードは変えていない。`docs/rules/cards/alchemy.md` の Possession の項目 4 と、`docs/rules/turn-structure.md` の手順 1.5 から「仮定」を外した。
+  - エンジンへの反映: エンジンは選択肢 A で動くので、コードは変えていない（[cards/alchemy.md](cards/alchemy.md) の Possession の項目 4、[turn-structure.md](../rules/turn-structure.md) の手順 1.5）。
 
 ## Q-0011 別のターンに予約された Possession のターンは、どの順で行うか
 
 - 質問した日: 2026-12-16
-- 状態: 回答済み。2026-12-17 の聞き直しで、ユーザーは今のエンジンの決まり（下の2つの wiki のページの決まり）のままでよいと答えた。この答えは、2026-12-16 の回答（選択肢 A）と違う所で、それに置き換わる。
+- 状態: 回答済み（2026-12-17、ユーザー。今のエンジンの決まり（下の2つの wiki のページの決まり）のままでよいという答え）
 - 質問: Possession の追加ターンが、別々のターンに予約されて、2人とも待っている時、どちらを先に行うか。たとえば、P0 が Possession を2回使い、P1 の1回目の Possession のターンに、P0 が P1 に Possession を使わせると、P1 の2回目のターンと、P0 の Possession のターンが両方待つ。dominion.games ではどちらが先か。
 - 分かっていること:
   - 追加ターンは、今のターンが完全に終わった後に行う。同じターンに Outpost と Possession を使ったら、Outpost のターンが先である。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目]
@@ -173,20 +169,19 @@
   - 別のターンに予約されたものの間の順は、手元の9冊のルールブックでは見つからなかった。[未確認]
   - 同じ Possession のページの決まり: 待っている追加ターンは、直前のターンを行ったプレイヤーのものから手番の順に行い、1人に複数あればその人が選ぶ。追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版、ユーザーが 2026-12-17 に提供。リポジトリには入れない）のコメント欄も同じ順で数える。[確認]
   - Outpost も 2023 年 9 月のエラッタで変わり、追加ターンは、それがそのプレイヤーの3回続けてのターンになる時に行わない。[確認: エラッタのページ]
-  - 2つの決まりを比べた（2026-12-17、ブランチ `m1/probe-turns`。回答の後に分かった事実）。
+  - 2つの決まりを比べた。
     - ページの決まりの中では、2人戦で各ターンに Outpost（0 回から 2 回）と Possession（使うか使わないか）を全部選んで進めると、1人に複数のターンが待つ時にその人がどの順を選んでも、行うターンは同じだった。エンジン（直前のターンのプレイヤーの項目を予約された順に取る）と、ページの決まりの選び方を全部、同じ手で並べて進めた。`cd engine && cargo test --locked --lib the_queue_takes -- --nocapture` が `extra turn model: joint_points=331 page_choices=347 outpost_not_taken=136 possessed_not_taken=24 longest_queue=3` と表示した。
-    - 予約された順の決まり（回答）とページの決まりは、Outpost の 2023 年の制限があると違うターンを選ぶことがある。最小の例は下の「確かめたいこと」にある。どれだけの場合で分かれるかを数えた型はブランチの外の下書きで、リポジトリから動かし直せないので、その数は書かない。
-  - エンジンの今: ページの決まりを実装している（`engine/src/turn.rs` の `ExtraTurns::take`、テスト `an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`）。「続けて」は Q-0017 の選択肢 A（ターンの順で、直前のターンだけを見る）で数える。1ターンに得た追加ターンは、ターンが終わった時に、Outpost のターン、Possession のターンの順で列の最後に入る。2026-12-17 までは、予約された順に行っていた。
+    - 全部を予約された順に行う決まりとページの決まりは、Outpost の 2023 年の制限があると違うターンを選ぶことがある。最小の例は下の「確かめたいこと」にある。どれだけの場合で分かれるかは測っていない [未測定]。
+  - エンジンの今: ページの決まりを実装している（`engine/src/turn.rs` の `ExtraTurns::take`、テスト `an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`）。「続けて」は Q-0017 の選択肢 A（ターンの順で、直前のターンだけを見る）で数える。1ターンに得た追加ターンは、ターンが終わった時に、Outpost のターン、Possession のターンの順で列の最後に入る。
 - 選択肢:
   - A. 予約された順に行う（先に予約されたものが先）。
   - B. 後に予約されたものを先に行う。
   - C. 手番のプレイヤーから時計回りなど、別の決まりがある。
-- 回答（2026-12-16、ユーザー）: 選択肢 A、予約された順に行う。
-- 確かめたいこと（2026-12-17）: 回答とページの決まりが分かれる最小の例である。あなたが1つのターンに Outpost と Possession を使い、その後のあなたの Outpost のターンでもう一度 Outpost を使う。すると、あなたの2つ目の Outpost のターンと、相手の Possession のターンの2つが待つ。
+- 確かめたいこと: 回答とページの決まりが分かれる最小の例である。あなたが1つのターンに Outpost と Possession を使い、その後のあなたの Outpost のターンでもう一度 Outpost を使う。すると、あなたの2つ目の Outpost のターンと、相手の Possession のターンの2つが待つ。
   - ページの決まり（エンジンの今）: 直前のターンはあなたのものなので、あなたの Outpost のターンを先に見る。それはあなたの3回続けてのターンになるので行わない。次に相手の Possession のターン（あなたが操る）、相手の普通のターン、あなたの普通のターンと続く。
-  - 予約された順（回答）: 相手の Possession のターンを先に行う。その後のあなたの Outpost のターンは、間に相手のターンが入ったので3回続けてにならず、行う。その後に相手の普通のターンが来る。あなたは追加ターンを1つ多く得る。
+  - 予約された順: 相手の Possession のターンを先に行う。その後のあなたの Outpost のターンは、間に相手のターンが入ったので3回続けてにならず、行う。その後に相手の普通のターンが来る。あなたは追加ターンを1つ多く得る。
   - エンジンはどちらに従うべきか。
-- 回答（2026-12-17、ユーザー。上の「確かめたいこと」への答え）: 今のエンジンのままでよい。待っている追加ターンは、ページの決まりで行う。2026-12-16 の回答と違う所では、この答えが置き換える。
+- 回答（2026-12-17、ユーザー）: 今のエンジンのままでよい。待っている追加ターンは、ページの決まりで行う。
 
 ## Q-0012 dominion.games で、山札と捨て札の枚数、自分の捨て札の中身、相手の決定は見えるか
 
@@ -219,7 +214,7 @@
   - 1ターンや1巡に Attack が何回使われても、そのそれぞれに Moat を公開してよい。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 13 ページ目、Moat の説明]
   - Throne Room で使うのは、アクションを使わないことを除けば、普通に使うのと同じである。[確認: 同 14 ページ目、Throne Room の説明]
   - 1枚の Attack を Throne Room で2回使う場合を直接書いたところは、手元のルールブックでは見つからなかった。[未確認]
-  - エンジンは当面、上の2つから、使用ごとに反応の窓を開き、影響を受けない印を使用ごとに消すとする（推論）。`engine/src/turn.rs` の `plan_play` と `docs/rules/cards/dominion.md` の Moat に、この質問の ID を書いた。
+  - エンジンは、上の2つから、使用ごとに反応の窓を開き、影響を受けない印を使用ごとに消すとする（推論）。`engine/src/turn.rs` の `plan_play` と `docs/rules/cards/dominion.md` の Moat に、この質問の ID を書いた。
 - 選択肢:
   - A. 使用ごとに公開できる（今のエンジン）。
   - B. 1回目の公開が2回目にも効き、2回目には窓を開かない。
@@ -266,15 +261,15 @@
 - 分かっていること:
   - Duration は、まだすることが残っている間は Clean-up で捨てず、最後に何かをしたターンの Clean-up まで場に残る。Throne Room で何回か使った Duration では、Throne Room も残る。[確認: sources/rulebooks/text/Seaside2nd.txt の PDF 3 ページ目]
   - Outpost の項は、働く条件、3枚の手札、追加ターンを書くが、Outpost がいつ場を離れるかは書いていない。[確認: 同 5 ページ目]
-  - エンジンは当面、追加ターンを「することが残っている」と読み、Outpost を追加ターンの始めまで場に残す項目を登録して、追加ターンの Clean-up で捨てる（`engine/src/cards/seaside/outpost.rs`、`Plan::hold_until_next_turn`）。働かなかった Outpost は、そのターンの Clean-up で捨てる。
+  - エンジンは、追加ターンを「することが残っている」と読み、Outpost を追加ターンの始めまで場に残す項目を登録して、追加ターンの Clean-up で捨てる（`engine/src/cards/seaside/outpost.rs`、`Plan::hold_until_next_turn`）。働かなかった Outpost は、そのターンの Clean-up で捨てる。
 - 選択肢:
   - A. 追加ターンの Clean-up まで残る（エンジンの今の読み）。
   - B. 与えたターンの Clean-up で捨てる。
-- 確かめたいこと（2026-12-17、1ターンに使った2枚目の Outpost。よく起きる場合）: 2023 年のエラッタの後、1ターンに得る追加ターンは1つで、2枚目の Outpost の追加ターンは、あなたの3回続けてのターンになるので来ない。次の手札はどちらの Outpost でも3枚になる。最小の例: Village を使い、手札の Outpost を2枚使う。
+- 確かめたいこと（1ターンに使った2枚目の Outpost。よく起きる場合）: 2023 年のエラッタの後、1ターンに得る追加ターンは1つで、2枚目の Outpost の追加ターンは、あなたの3回続けてのターンになるので来ない。次の手札はどちらの Outpost でも3枚になる。最小の例: Village を使い、手札の Outpost を2枚使う。
   - エンジンの今: 1枚目の Outpost は追加ターンの Clean-up まで場に残り、2枚目の Outpost は使ったターンの Clean-up で捨てる（テスト `of_two_outposts_in_one_turn_only_the_first_stays`、`engine/src/cards/seaside/outpost.rs`）。
   - もう1つの答え: 2枚とも追加ターンの Clean-up まで場に残る。
   - 違いは、2枚目の Outpost が1ターンの間あなたの山札の巡りの外にあるかだけである。どちらがよいか。
-- 確かめたいこと（2026-12-17、追加ターンが来ない Outpost）: 2023 年のエラッタの後は、追加ターンが来ない時も Outpost を使える（次の手札は3枚になる）。最小の例: あなたの Possession のターン（相手が操る）の直後のあなたの普通のターンに、あなたが Outpost を使う。その追加ターンはあなたの3回続けてのターンになるので来ない。次の手札は3枚である。
+- 確かめたいこと（追加ターンが来ない Outpost）: 2023 年のエラッタの後は、追加ターンが来ない時も Outpost を使える（次の手札は3枚になる）。最小の例: あなたの Possession のターン（相手が操る）の直後のあなたの普通のターンに、あなたが Outpost を使う。その追加ターンはあなたの3回続けてのターンになるので来ない。次の手札は3枚である。
   - エンジンの今: この Outpost は、使ったターンの Clean-up で捨てる。後のターンにすることがないので、Seaside2nd の PDF 3 ページ目の Duration の決まりから、そう読んだ。Outpost について直接書いた出典はない。
   - もう1つの答え: あなたの次のターンの Clean-up まで場に残る。
   - 違いは、どの札が1ターンの間あなたの山札の巡りの外にあるかだけである。どちらがよいか。
@@ -292,12 +287,12 @@
   - 同じページのコメント欄に、ターンの順で読む前提の例を書いた投稿がある。それを確かめた回答はない。[確認]
   - 追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版、ユーザーが提供）のコメント欄には、2人戦で、2人の Possession のターンの間に操る人のターンが挟まれば制限にかからない、という書き込みがある。ターンの順で読む選択肢 A に合う。同じコメント欄の、同じ人に Possession のターンと Outpost のターンが待つ例も、取る時にターンの順で数えている。[確認]
   - 上の最小の例をはっきり書いた所は、どちらのページにも手元のルールブックにもない。[未確認]
-  - エンジンは当面、ターンの順で読む（選択肢 A）。`engine/src/turn.rs` の `ExtraTurns::take` と、2つの例のテスト `a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn`、`possessed_turns_of_the_two_players_may_follow_each_other`（`engine/src/cards/alchemy/possession.rs`）に、この質問の ID を書いた。
+  - エンジンは、ターンの順で読む（選択肢 A）。`engine/src/turn.rs` の `ExtraTurns::take` と、2つの例のテスト `a_possessed_turn_after_the_other_player_s_turn_is_taken_after_an_outpost_turn`、`possessed_turns_of_the_two_players_may_follow_each_other`（`engine/src/cards/alchemy/possession.rs`）に、この質問の ID を書いた。
   - Q-0011 との関係: 待っている追加ターンを取る時、エンジンは Possession のターンの「2回続け」と Outpost のターンの「3回続け」を、どちらも直前のターンから見る（`ExtraTurns::take`）。Q-0011 でエンジンが従うページの決まりも、直前のターンを行ったプレイヤーのものから取るので、この読みの上に立つ。B を選ぶと Possession のターンを取るかどうかの数え方が変わるので、Q-0011 の例で行うターンが変わるかもしれない。変わる場合の数は測っていない [未測定]。
 - 選択肢:
   - A. ターンの順で、直前のターンだけを見る（エンジンの今の読み）。
   - B. そのプレイヤー自身のターンの並びで見る。
-- 確かめたいこと（2026-12-17）: あなたが Outpost のターンを行い、次の相手の普通のターンに、相手が Possession を使う。
+- 確かめたいこと: あなたが Outpost のターンを行い、次の相手の普通のターンに、相手が Possession を使う。
   - エンジンの今（A）: 直前のターンは相手のものなので、あなたの Possession のターンを行う。
   - もう1つの読み（B）: あなたの前のターンは追加ターン（Outpost のターン）なので、あなたの Possession のターンは自分の追加ターンの直後になり、行わない。
   - どのページもこの例をはっきり書かない。Possession のページのコメント欄と3人戦の例、エラッタのページのコメント欄は A に合う。どちらがよいか。
@@ -336,13 +331,13 @@
   - Band of Misfits、Overlord、Inheritance の Estate が置いたまま使う札の使用には Way を使える。これは p.3 の同じ規則で決まり、この問いに含めない（[docs/rules/cards/menagerie.md](cards/menagerie.md)）。[確認: 同 p.3、Dominion-Rules-DarkAges.txt の p.5、Dominion-Adventures-Rules.txt の p.7]
   - B なら A に比べてプレイヤーが得るもの（[確認: 下のモデルの実行と、その読み]）: B で脇の札の使用に Way を使うと、その使用は、同じ脇の札のもう1回の使用に置き換わる。どの使用も、札の指示に従うか Way を使うかのどちらかなので、繰り返しの一番内側の1回だけが札の指示に従う。A でも B でも、脇の札の指示に従うのは Way を1回選ぶごとに1回で、+カード、+Action、コインは変わらない。B で増えるのは、指示に何もしない使用の数だけである。そのため B で A に届かない結果は、このターンの Action の使用の数が大きいことと、それを読む効果（このターンに使った Action の数を数える札、Action を使うたびに働く効果）の違いである。脇の札は王国になく、Supply の山がないので、Adventures のトークンは乗らない。B は A の選択肢を全部含むので、A で届く結果は B でも届く。
     - モデルでの確かめ: `docs/design/models/play-in-place/` の `MouseReadsA.cfg` と `MouseReadsB.cfg`。手札は Village と、このターンの使用の数を読む札（`Cns`）、脇の札は `Exp`。A では `Cns` が読む数は 3 以下で、TLC は `No error has been found` を出した。B では、Village、`Exp`、`Exp`、`Cns` の順の使用で `Cns` が 4 を読み、TLC は `Invariant ReadsAtMostThreePlays is violated` を出した。反例の `Exp` の指示に従った記録は1回だけである。数と時間は `docs/design/play-in-place.md` の「数」。
-  - モデルとエンジンは当面、A とする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `WayLegal`（1つの式）。B にすると、変種 `LoopMouse.cfg` が示すとおり、使用の入れ子に上限がなくなる。その時は性質 P1 を「プレイヤーが止めれば終わる」に書き直し、エンジンは繰り返しを「何回か」の1つの決定にするか上限を置く（上限は規則からの外れとして書く）。
+  - モデルとエンジンは A で動く。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `WayLegal`（1つの式）。B にすると、変種 `LoopMouse.cfg` が示すとおり、使用の入れ子に上限がなくなる。その時は性質 P1 を「プレイヤーが止めれば終わる」に書き直し、エンジンは繰り返しを「何回か」の1つの決定にするか上限を置く（上限は規則からの外れとして書く）。
 - 選択肢:
-  - A. 使えない（モデルとエンジンの今の仮定。規則からの外れ）。
+  - A. 使えない（モデルとエンジンの今の決まり。規則からの外れ）。
   - B. Way of the Mouse を含め、使える（p.3 を字のとおりに取った答え）。
   - C. Way of the Mouse 以外の Way なら使える。
 - 回答（2026-12-17、ユーザー）: 答え A。脇の札の使用には、どの Way も選べない。
-  - エンジンへの反映（Way of the Mouse の単位）: Way の選択（`ChooseWay`）は、Way のある対局で Action の札を使うたびに、`Played` の窓の後に出る。脇の札の使用（`This::Aside`）には出さない（`engine/src/turn.rs` の `offers_way`）。そのため1回の Way の選択から生まれる使用は、手札などの札の使用と脇の札の使用の2回で終わる。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` の `each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not`。
+  - エンジンへの反映: Way の選択（`ChooseWay`）は、Way のある対局で Action の札を使うたびに、`Played` の窓の後に出る。脇の札の使用（`This::Aside`）には出さない（`engine/src/turn.rs` の `offers_way`）。そのため1回の Way の選択から生まれる使用は、手札などの札の使用と脇の札の使用の2回で終わる。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` の `each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not`。
 
 ## Q-0020 Supply の Throne Room が手札の Duration を2回使う時、Band of Misfits は残るか
 
@@ -357,13 +352,13 @@
   - 2025 年 2 月の規則の変更: Duration か、それを使い直した札がターンの終わりに場にないと、その分の使用時の効果を失う。[確認: ユーザーが提供した 2025 年 2 月のエラッタのページの、Duration の規則の変更の節]
   - Band of Misfits のページの、置いたまま使う意味の節は、置いたまま使う札と Duration を使い直す札の組み合わせに注意が要るとし、詳細を別のページ（Duration のページ）に回している。そのページは手元にない。[未確認]
   - 同じエラッタのページのコメント欄に、ちょうどこの場合を尋ねた書き込みがあり、答えはない。[確認]
-  - モデルは当面、A とする。場所は `docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps`（1つの式）。エンジンでは `engine/src/cards/dominion/throne_room.rs` の `Choose::resume` が `self.me` を渡し、置いたまま使う Throne Room の `me.host` が Band of Misfits なので、A の形になる。B なら、Duration の保留効果の項目に「使い直した札が場にないので失う」印が要る。
+  - モデルは A の形で書いてある（`docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps`、1つの式）。回答は B なので、モデルは回答と食い違い、直しておらず走らせ直していない。エンジンは B で動く（下のエンジンへの反映）。
 - 選択肢:
   - A. Band of Misfits が Throne Room の代わりに残り、効果も残る（モデルの今の仮定）。
   - B. 2回目の効果を失い、Band of Misfits はこのターンに捨てる。
   - C. ユーザーが Duration のページを提供し、それに従う。
 - 回答（2026-12-17、ユーザー）: 残らない。Band of Misfits は、そのターンの Clean-up で捨て札になる（答え B）。
-  - エンジンへの反映（単位 2）: Supply の Throne Room は場にないので、それが使う札の `keeps` に何も足さない。Band of Misfits は使ったターンの Clean-up で場を離れ、Duration は手札から使った Duration と同じく残る。2回目からの使用が後のターンのために残すものは、そのフックが書いた時に落とす（2025 年 2 月の Duration の規則を、Supply の Throne Room が場にないことに当てた統括の読み。Caravan なら次のターンに 1 枚だけ引く）。決める所は `engine/src/card.rs` の `Plan::play` の1つの `match` で、テストは `engine/src/cards/dark_ages/band_of_misfits.rs` の `a_supply_throne_room_s_second_caravan_play_is_lost_and_band_of_misfits_leaves`。モデルの `TRKeeps` は A のままで、直しておらず走らせ直していない。
+  - エンジンへの反映: Supply の Throne Room は場にないので、それが使う札の `keeps` に何も足さない。Band of Misfits は使ったターンの Clean-up で場を離れ、Duration は手札から使った Duration と同じく残る。2回目からの使用が後のターンのために残すものは、そのフックが書いた時に落とす（2025 年 2 月の Duration の規則を、Supply の Throne Room が場にないことに当てた統括の読み。Caravan なら次のターンに 1 枚だけ引く）。決める所は `engine/src/card.rs` の `Plan::play` の1つの `match` で、テストは `engine/src/cards/dark_ages/band_of_misfits.rs` の `a_supply_throne_room_s_second_caravan_play_is_lost_and_band_of_misfits_leaves`。
   - 確かめ（2026-12-18）: ユーザーが提供した参照サイトの対局の記録で、この場合の動きが答え B と同じだった。Band of Misfits はそのターンに捨て札になり、Throne Room の下では1回目の使用の後のターンの効果が残り、使い直しの分は失われた。Caravan では次のターンに 1 枚だけ引いた。記録はリポジトリに入れない。
 
 ## Q-0021 Debt はいつ返せるか
@@ -379,13 +374,13 @@
   - 2024 年の変更で、自分のターンの中ならいつでも返せる。[確認: ユーザーが提供した 2024 年のエラッタのページの、Debt の規則の変更の節]
   - 自分のターンでない時に返す機会を与えていた Capital の文は 2025 年 2 月に外れた。[確認: 2025 年 2 月のエラッタのページの、Debt の変更に伴う文面の節]
   - 「いつでも」がカードの指示の途中を含むかは書いていない。[未確認]
-  - エンジンの今の宣言は、返すことを購入の答え `BuyAnswer::PayDebt` だけに置く（`engine/src/turn.rs`、`todo!()`）。モデルには Debt を入れていない。当面の仮定は A で、仮定の場所はエンジンのフェイズの決定の合法手の一覧（`ActionPhase`、`Treasures`、`Buys`、`Night`）である。
+  - モデルには Debt の支払いを入れていない。
 - 選択肢:
-  - A. フェイズの決定の時だけ（仮定）。
+  - A. フェイズの決定の時だけ。
   - B. どの決定の時でも。
 - 回答（2026-12-17、ユーザー）: 返せる。カードの指示の途中でも返せる。ユーザーの例: Souk の効果でコインを得た後、それが減る前に Debt を返せる。
   - 読み（エンジン）: 2026-12-17 のユーザーの回答を答え B として読み、「手番のプレイヤーが答える決定のたびに返す手を出す」と写した。回答はカードの指示の途中でも返せるということで、それを決定の時に写すのは読みである。
-  - エンジンへの反映（単位 4）: `BuyAnswer::PayDebt` を消した。手番のプレイヤーが答えるどの決定でも（フェイズの決定、窓、カードの決定）、決定自身の合法手があり、Debt とコインが 1 以上なら、合法手の最後に返す手 `Choice::PAY_DEBT`（モード 7）を出す。決めるのは1つの関数 `turn::offers_debt` で、表は [engine-architecture.md](../design/engine-architecture.md) の「Overlord と Debt の単位」にある。相手のプレイヤーの決定では出さない。テストは `overlord.rs` の `debt_is_paid_at_each_phase_decision`、`debt_is_paid_at_a_card_s_decision`（受け入れる札にコインを減らすものはないので、Festival のコインを Workshop の決定で返し、その後の購入の決定が札を出すことを見る）、`the_other_player_does_not_pay_in_my_turn`、`in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`、`selfcheck.rs` の `the_last_mode_means_paying_off_debt_at_every_decision_kind`。
+  - エンジンへの反映: 返す手は購入の答えではなく、手番のプレイヤーが答えるどの決定でも（フェイズの決定、窓、カードの決定）、決定自身の合法手があり、Debt とコインが 1 以上なら、合法手の最後に返す手 `Choice::PAY_DEBT`（モード 7）を出す。決めるのは1つの関数 `turn::offers_debt` で、表は [engine-architecture.md](../design/engine-architecture.md) の「Overlord と Debt の単位」にある。相手のプレイヤーの決定では出さない。テストは `overlord.rs` の `debt_is_paid_at_each_phase_decision`、`debt_is_paid_at_a_card_s_decision`（受け入れる札にコインを減らすものはないので、Festival のコインを Workshop の決定で返し、その後の購入の決定が札を出すことを見る）、`the_other_player_does_not_pay_in_my_turn`、`in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`、`selfcheck.rs` の `the_last_mode_means_paying_off_debt_at_every_decision_kind`。
   - 反映していないこと: 返す手は、決定自身の答えがある決定の時にしか出ない（`Frame::legal`）。1枚のカードがコインを与え、間に決定を挟まずに同じカードの後の指示でそれを減らす形（2026-12-17 のユーザーの回答の例の形）には、この設計は返す機会を作らない。受け入れた札にこの形のものはまだない。この形の最初の札を受け入れる単位は、2つの指示の間に、自身の答え（たとえば「続ける」）を持つ決定を置き、`offers_debt` がそこで返す手を足せるようにしなければならない。返す手だけの決定は作らない決まり（何も選ばない効果を決定にしない）があるので、その決定はただでは生まれない。
 
 ## Q-0022 Adventures のトークンは、Inheritance の脇の札の使用に働くか
@@ -406,7 +401,7 @@
   - A. 働く。
   - B. 働かない。
 - 回答（2026-12-17、ユーザー）: 働く。
-- エンジンの扱い（Inheritance の単位）: 答え A に合わせる場所を決めた。Estate の使用は、脇の札を `Step::PlayAside { me, card }` で使い、その札の種類で `plan_play` を通る。Band of Misfits が Supply の札を使う `Step::PlaySupply` と同じ通り道なので、山のトークンを足す単位は、この2つの手順で、使う札の種類の山にあるプレイヤーのトークンを、指示の前に働かせる（Estate のコメントがこの場所を指す）。今の M1 の群にトークンはないので、何も作っていない。
+- エンジンの扱い: 答え A に合わせる場所を決めた。Estate の使用は、脇の札を `Step::PlayAside { me, card }` で使い、その札の種類で `plan_play` を通る。Band of Misfits が Supply の札を使う `Step::PlaySupply` と同じ通り道なので、山のトークンを足す単位は、この2つの手順で、使う札の種類の山にあるプレイヤーのトークンを、指示の前に働かせる（Estate のコメントがこの場所を指す）。今の M1 の群にトークンはないので、何も作っていない。
 
 ## Q-0023 手札が空の時に Ratcatcher を呼べるか
 
@@ -423,9 +418,9 @@
   - 書いたことを全部はできない札も使え、できることだけを行う。[確認: sources/rulebooks/text/Dominion2nd.txt の p.4]
   - エンジンは A で動く。窓は手札の枚数を見ずに Ratcatcher を出し、廃棄の決定は手がなければ何もしない（`engine/src/turn.rs` の `Window::card_trigger`、テスト `a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`）。
 - 選択肢:
-  - A. 呼べ、何も廃棄しない（仮定）。
+  - A. 呼べ、何も廃棄しない。
   - B. 呼べない。
-- 回答（2026-12-17、出典から）: A。手札が空でも Ratcatcher を呼べ、札は場に出て、何も廃棄しない。そのターンの Clean-up で捨て札に行く。出典: Dominion-Adventures-Rules の p.15（Transmogrify の注が、廃棄する札がない時の呼び出しの続きを書く）と、Dominion2nd の p.4（できることだけを行う）。PR 27 のレビューが出典を読んで A を支えると報告し、統括が出典から閉じた。
+- 回答（2026-12-17、出典から）: A。手札が空でも Ratcatcher を呼べ、札は場に出て、何も廃棄しない。そのターンの Clean-up で捨て札に行く。出典: Dominion-Adventures-Rules の p.15（Transmogrify の注が、廃棄する札がない時の呼び出しの続きを書く）と、Dominion2nd の p.4（できることだけを行う）。
   - エンジンで合っているもの: 窓が手札の枚数を見ないこと、廃棄の決定が手のない時に何もしないこと（テスト `a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`）。照合も空の手札での呼び出しを廃棄に数えない（`Spec::trashes`、テスト `a_ratcatcher_called_with_an_empty_hand_before_a_caravan_draw_trashes_nothing`）。
   - エンジンで変えるもの: なし。
 
@@ -442,10 +437,10 @@
   - そのターンのカードの「あなた」は操られた人を指す。同じページは、操る人がそのターンに操られた人のマット（Native Village）の札を見ること、Supply の山にある操られた人のプレイヤートークンが働き、操る人のものは働かないことを書く。[確認: Possession のページの詳細なルールの節とトークンの節]
   - Ratcatcher は持ち主のターンの始めに呼ぶ。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.14]
   - 酒場マットの札を Possession のターンに呼ぶことを直接書いた所は、手元のルールブックとページにない。[未確認]
-  - 上の出典は答え A の読みを支える（「あなたのターンの始め」と「あなたの酒場マット」は操られた人を指す）が、Reserve の札を呼ぶことを名指ししない。そのため、出典から閉じずに読みのまま開けておく（2026-12-17、PR 27 のレビューを受けた統括の決定）。
+  - 上の出典は答え A の読みを支える（「あなたのターンの始め」と「あなたの酒場マット」は操られた人を指す）が、Reserve の札を呼ぶことを名指ししない。そのため、出典からは決まらず、読みとして置いた。
   - エンジンは A で動く。窓はターンのプレイヤーのマットを読み、決定は操る人に行く（`engine/src/turn.rs` の `Window::card_trigger`、`State::actor`。テスト `in_a_possessed_turn_the_possessor_calls_from_the_possessed_player_s_mat`、`the_possessor_s_own_mat_offers_nothing_in_the_possessed_turn`）。Royal Carriage の節（[cards/adventures.md](cards/adventures.md)）も同じ読みである。
 - 選択肢:
-  - A. 操られた人のマットの札を、操る人が呼ぶ（仮定）。
+  - A. 操られた人のマットの札を、操る人が呼ぶ。
   - B. 操る人のマットの札を呼ぶ。
 - 回答（2026-12-17、ユーザー）: 上に書いた読み（答え A）が正しいはず、とユーザーは答えた。
 
@@ -460,12 +455,12 @@
 - 分かっていること:
   - Reserve の札は、使うと指示の一部としてその札を持ち主の酒場マットに置く。マットの札が表向きか裏向きかは書かれていない。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の p.5]
   - ほかの拡張のマットは決まりが分かれる。追放マットの札は表向きで公開である。Island のマットの札は表向きで、誰でも見てよい。Native Village のマットの札は裏向きで、持ち主だけが見てよい。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の p.3、sources/rulebooks/text/Seaside2nd.txt の p.4 と p.5]
-  - 見えるものについてのユーザーの回答（Q-0003、Q-0010）は、マットに触れない。サイトの画面で何が見えるかを聞いた Q-0012 は未回答である。
+  - 見えるものについてのユーザーの回答（Q-0003、Q-0010）は、マットに触れない。サイトの画面で何が見えるかを聞いた Q-0012 の回答（山札と手札の枚数が出る）も、マットに触れない。
   - エンジンは A として扱う。酒場マットは両方の観測に入る（`Zone::Tavern`。[engine-architecture.md](../design/engine-architecture.md) の「見えるもの」の表）。
   - Ratcatcher では、答えで何も変わらない。Ratcatcher がマットに来るのは使った時に場からだけで、マットを離れるのは呼んだ時に場へだけである。どちらの移動も公開なので、全部を覚えているプレイヤーは、どちらの答えでもマットの札を知っている。[読み]
   - 答えが効くのは、見せずにマットに来る札が後の単位で入る時である。その時は、答えに合わせて観測を決める。
 - 選択肢:
-  - A. 札が見える（エンジンの今の仮定）。観測は今のまま。
+  - A. 札が見える（エンジンの今の決まり）。観測は今のまま。
   - B. 枚数だけが見える。相手の観測の `Zone::Tavern` は枚数だけを持ち、種類は持ち主の観測だけが持つ。見せて置いた札（今の Reserve の札は全部）は、覚えているプレイヤーには A と同じに見える。
 - 回答（2026-12-17、ユーザー）: 見える。相手も酒場マットの札を見る（答え A）。
 

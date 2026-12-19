@@ -2,7 +2,7 @@
 
 Way of the Mouse と、Way の一般の規則のうちこの群に効くものを、私たちの言葉で短く書く。カードの文面は写さない。手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。Way of the Mouse の wiki のページは手元にない。2025 年 2 月のエラッタのページ（E25表）が、今の準備の条件を与える。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way of the Mouse の単位（ブランチ `m1/way-of-the-mouse`）で、Way の選択（`ChooseWay`）と脇の札の使用（`Step::PlayAside`）を動かした。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` にある。
+出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way の選択（`ChooseWay`）と脇の札の使用（`Step::PlayAside`）を動かす。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` にある。
 
 ## Way の一般の規則（この群に効くもの）
 
@@ -24,6 +24,6 @@ Way of the Mouse と、Way の一般の規則のうちこの群に効くもの�
 - Possession のターン: Way を使うかは、操られた人の使用ごとに操る人が選ぶ。脇の札は対局に1枚で、誰のものでもない（PO詳細 と ME p.3、ME p.14 からの読み。直接書いた出典はない）。
 - 脇の札が Command であることはない。ME p.14 の条件（2 か 3 コイン）に当てはまる Command の王国の札は、手元のページの Command の一覧にない（`band_of_misfits.txt` の 174 行目と `overlord.txt` の 91 行目の一覧）。
 
-## 決まらないこと
+## 脇の札の使用に Way を使えるか
 
-- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way（Way of the Mouse を含む）を使えるか。ME p.3 の一般の規則を字のとおりに取ると使える（その使用も Action の札の使用で、例外がない）。ユーザーの回答（Q-0019、答え A）により、使えない。エンジンは脇の札の使用に Way の選択を出さない（`turn.rs` の `offers_way`）。モデルも同じ（`PlayInPlace.tla` の `WayLegal`）。
+- 脇の札を Way of the Mouse が使った時、その使用にもう一度 Way（Way of the Mouse を含む）は使えない。ME p.3 の一般の規則を字のとおりに取ると使える（その使用も Action の札の使用で、例外がない）が、ユーザーの回答（Q-0019、答え A）による。エンジンは脇の札の使用に Way の選択を出さない（`turn.rs` の `offers_way`）。モデルも同じ（`PlayInPlace.tla` の `WayLegal`）。
