@@ -16,3 +16,18 @@ fn play(h: Hook<'_, Silver>, _me: Me) {
 }
 
 frames!(Silver => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    /// Playing a Silver adds exactly 2 coins.
+    #[test]
+    fn silver_gives_two_coins() {
+        let mut g = Game::new(&[]);
+        g.arrange(P0, &[id::SILVER], &[], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::SILVER);
+        assert_eq!(g.coins(), 2);
+    }
+}
