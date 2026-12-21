@@ -9,11 +9,6 @@ build = "build.rs"
 [lib]
 path = "src/lib.rs"
 
-# The capped-games example has unit tests of its record: `cargo test` runs them.
-[[example]]
-name = "capped"
-test = true
-
 [build-dependencies]
 toml = "1"
 

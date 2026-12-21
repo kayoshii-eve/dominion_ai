@@ -1,33 +1,33 @@
-//! Prints, for every game the self-check would stop at the turn cap, a record of how it got
-//! there: seed, kingdom, landscapes, agent, a summary of its last 50 turns and a class.
-//!
-//! `cargo run --release --example capped -- <games> <seed> <pool> <uniform|greedy|batch> [turn cap] [decision cap]`
-//!
-//! `uniform` and `greedy` play the games of `examples/selfcheck.rs` move for move (same seeds, same agent,
-//! same turn cap, default 1000). `batch` plays the games of the batch check's losslessness pass
-//! (`examples/batch.rs check`: random play, and Greedy at every game with `g % 4 >= 2` when the pool has
-//! Possession), whose default stop is a turn number past 32,767 or 100,000 decisions. A decision cap of
-//! 0 means none.
-//!
-//! `cargo run --release --example capped -- game <seed> <pool> <uniform|greedy> <game> <from turn> <to turn>` tells one
-//! game turn by turn instead.
-//!
-//! The first line is the scan: the games, how many finished, the lengths of the finished ones, and
-//! how often each card of the kingdoms was in a game and in a capped game. A record follows for
-//! each capped game: its class and the last 50 turns, as follows.
-//!
-//! A record covers the 50 turns before the stop (and the turn the stop falls in, when it falls in the
-//! middle of one: the batch check stops after a count of decisions). Classes, by a mechanical test on them:
-//! - `A`: no player gained a card, and a Card was legal at a Buy decision: the agents chose not to end.
-//! - `B`: no player gained a card, and no Buy decision of the 50 turns had a Card legal.
-//! - `C`: cards were gained, and two turn starts of the 50 are the same state apart from the turn number.
-//! - `D`: anything else.
-//!
-//! A player is called forced when every decision of every turn of theirs in the 50 turns had one
-//! legal choice; a forced player's game and every class D game print the stopping state's turn, frame
-//! stack and pending effects.
-//!
-//! The games run on `CHECK_THREADS` threads (default 4).
+// Prints, for every game the self-check would stop at the turn cap, a record of how it got
+// there: seed, kingdom, landscapes, agent, a summary of its last 50 turns and a class.
+//
+// `cargo run --release --example capped -- <games> <seed> <pool> <uniform|greedy|batch> [turn cap] [decision cap]`
+//
+// `uniform` and `greedy` play the games of `examples/selfcheck.rs` move for move (same seeds, same agent,
+// same turn cap, default 1000). `batch` plays the games of the batch check's losslessness pass
+// (`examples/batch.rs check`: random play, and Greedy at every game with `g % 4 >= 2` when the pool has
+// Possession), whose default stop is a turn number past 32,767 or 100,000 decisions. A decision cap of
+// 0 means none.
+//
+// `cargo run --release --example capped -- game <seed> <pool> <uniform|greedy> <game> <from turn> <to turn>` tells one
+// game turn by turn instead.
+//
+// The first line is the scan: the games, how many finished, the lengths of the finished ones, and
+// how often each card of the kingdoms was in a game and in a capped game. A record follows for
+// each capped game: its class and the last 50 turns, as follows.
+//
+// A record covers the 50 turns before the stop (and the turn the stop falls in, when it falls in the
+// middle of one: the batch check stops after a count of decisions). Classes, by a mechanical test on them:
+// - `A`: no player gained a card, and a Card was legal at a Buy decision: the agents chose not to end.
+// - `B`: no player gained a card, and no Buy decision of the 50 turns had a Card legal.
+// - `C`: cards were gained, and two turn starts of the 50 are the same state apart from the turn number.
+// - `D`: anything else.
+//
+// A player is called forced when every decision of every turn of theirs in the 50 turns had one
+// legal choice; a forced player's game and every class D game print the stopping state's turn, frame
+// stack and pending effects.
+//
+// The games run on `CHECK_THREADS` threads (default 4).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
