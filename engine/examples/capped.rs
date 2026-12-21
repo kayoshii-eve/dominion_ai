@@ -268,6 +268,28 @@ enum Reach {
     Open,
 }
 
+/// Calls `f` with the state after choice `c` of `s` under every sequence of chance outcomes in turn, until
+/// `f` answers (that answer is returned), or the sequences run out (None), or there are more than
+/// `SEARCH_OUTCOMES` of them (`Open`).
+fn each_outcome(s: &State, c: Choice, f: &mut dyn FnMut(State) -> Option<Reach>) -> Option<Reach> {
+    let mut script = Script { path: Vec::new(), at: 0 };
+    let mut tried = 0u32;
+    loop {
+        let mut t = *s;
+        t.step(c, &mut script).expect("a choice from the legal list");
+        if let Some(found) = f(t) {
+            return Some(found);
+        }
+        tried += 1;
+        if !script.advance() {
+            return None;
+        }
+        if tried == SEARCH_OUTCOMES {
+            return Some(Reach::Open);
+        }
+    }
+}
+
 /// The states reachable from `from`, breadth first, each kept once up to `same_apart_from_counters`.
 fn reach(from: &State) -> Reach {
     // The states to go on from, and the form each is compared in.
@@ -277,29 +299,22 @@ fn reach(from: &State) -> Reach {
         let s = seen[next];
         next += 1;
         for &c in s.legal().as_slice() {
-            let mut script = Script { path: Vec::new(), at: 0 };
-            let mut tried = 0u32;
-            loop {
-                let mut t = s;
-                t.step(c, &mut script).expect("a choice from the legal list");
+            let found = each_outcome(&s, c, &mut |t| {
                 if t.decision().is_none() {
-                    return Reach::Ends;
+                    return Some(Reach::Ends);
                 }
                 let key = without_counters(&t);
                 if !keys.contains(&key) {
                     if seen.len() == SEARCH_STATES {
-                        return Reach::Open;
+                        return Some(Reach::Open);
                     }
                     seen.push(t);
                     keys.push(key);
                 }
-                tried += 1;
-                if !script.advance() {
-                    break;
-                }
-                if tried == SEARCH_OUTCOMES {
-                    return Reach::Open;
-                }
+                None
+            });
+            if let Some(r) = found {
+                return r;
             }
         }
     }
@@ -848,6 +863,80 @@ mod tests {
         assert!(matches!(end, End::Capped(_)));
         assert!(!matches!(reach(&last), Reach::Closed(_)));
         assert!(matches!(play(&way_greedy(10_000), 4258, None).0, End::Finished(1303)));
+    }
+
+    /// The states a step of `c` from `s` reaches under random chance, each once up to the counters.
+    fn sampled_outcomes(s: &State, c: Choice, runs: u64) -> Vec<State> {
+        let mut found: Vec<State> = Vec::new();
+        for run in 0..runs {
+            let mut t = *s;
+            t.step(c, &mut Rng::new(run)).expect("a choice from the legal list");
+            let key = without_counters(&t);
+            if !found.contains(&key) {
+                found.push(key);
+            }
+        }
+        found
+    }
+
+    /// The states random play from `from` meets, each once up to the counters; None if some play ends the game.
+    fn met_by_random_play(from: &State, runs: u64, steps: usize) -> Option<usize> {
+        let mut met = vec![without_counters(from)];
+        for run in 0..runs {
+            let (mut chance, mut pick) = (Rng::new(run), Rng::new(!run));
+            let mut s = *from;
+            for _ in 0..steps {
+                let d = s.decision()?;
+                let c = choose(Agent::Uniform, d, &s.legal(), &mut pick);
+                s.step(c, &mut chance).expect("a choice from the legal list");
+                let key = without_counters(&s);
+                if !met.contains(&key) {
+                    met.push(key);
+                }
+            }
+        }
+        Some(met.len())
+    }
+
+    #[test]
+    fn a_step_is_tried_under_every_chance_outcome_that_random_chance_reaches() {
+        let spec = way_greedy(1000);
+        let (mut s, mut chance, mut pick) = start(&spec, 286);
+        let mut with_a_draw = 0;
+        for _ in 0..40 {
+            let Some(d) = s.decision() else { break };
+            let legal = s.legal();
+            for &c in legal.as_slice() {
+                let mut tried: Vec<State> = Vec::new();
+                let rest = each_outcome(&s, c, &mut |t| {
+                    let key = without_counters(&t);
+                    if !tried.contains(&key) {
+                        tried.push(key);
+                    }
+                    None
+                });
+                assert_eq!(rest, None, "a step of a few outcomes is tried to its end");
+                let sampled = sampled_outcomes(&s, c, 400);
+                assert!(
+                    sampled.iter().all(|k| tried.contains(k)),
+                    "an outcome that random chance reaches was not tried"
+                );
+                with_a_draw += usize::from(tried.len() > 1);
+            }
+            let c = choose(Agent::Greedy, d, &legal, &mut pick);
+            s.step(c, &mut chance).expect("a choice from the legal list");
+        }
+        assert!(with_a_draw > 0, "some step of the game has more than one outcome");
+    }
+
+    #[test]
+    fn the_closed_set_holds_every_state_random_play_meets_and_a_play_through_the_last_legal_choice_is_found() {
+        let (_, last, _) = play(&way_greedy(1000), 286, None);
+        assert_eq!(reach(&last), Reach::Closed(met_by_random_play(&last, 200, 200).expect("no play ends")));
+        let (end, last, _) = play(&way_greedy(1000), 11825, None);
+        assert!(matches!(end, End::Capped(_)));
+        assert_eq!(reach(&last), Reach::Ends, "the only way to end the game is the last legal choice of a state");
+        assert!(matches!(play(&way_greedy(10_000), 11825, None).0, End::Finished(1492)));
     }
 
     #[test]
