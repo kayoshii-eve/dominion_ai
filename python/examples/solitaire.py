@@ -47,6 +47,7 @@ PROVINCE_VP = 6
 
 _ASKER_KIND = FIELDS["asker_kind"].offset
 _ASKER = FIELDS["asker"].offset
+_STEP = FIELDS["step"].offset
 _TURN_NUMBER = FIELDS["turn_number"].offset
 _SUPPLY = ZONES.index("supply")
 _PROVINCE = dm.card_number("Province")
@@ -61,19 +62,55 @@ def decline(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return actions, ~stop
 
 
+def own_turn_of(turn_number: np.ndarray, seat: np.ndarray) -> np.ndarray:
+    """The learner's own turn, counted from 1, at a decision of turn number ``turn_number`` (it
+    counts both seats' turns from 1) when the learner sits at ``seat``: exact in a kingdom
+    without extra turns."""
+    return (turn_number.astype(np.int64) + 1 - seat) // 2
+
+
+def supply_left(obs: np.ndarray) -> np.ndarray:
+    """The cards left in each Supply pile of each row, by the row's card slots, as int64."""
+    return get(obs, "known")[:, _SUPPLY, :].astype(np.int64)
+
+
 def provinces_gained(obs: np.ndarray) -> np.ndarray:
     """Provinces gone from the Supply, read from each row. The idle seat gains none, so they are
     the learner's."""
     column = get(obs, "card") == _PROVINCE
-    left = (get(obs, "known")[:, _SUPPLY, :] * column).sum(axis=1)
-    return PROVINCES - left.astype(np.int64)
+    return PROVINCES - (supply_left(obs) * column).sum(axis=1)
+
+
+def empty_piles(obs: np.ndarray, left: np.ndarray) -> np.ndarray:
+    """The empty Supply piles of each row, given the cards ``left`` in each slot. Every pile
+    counts, the Province pile too, as the engine counts them for the end of a game; the slots
+    past the game's kinds hold no card (-1) and are no pile."""
+    return ((get(obs, "card") >= 0) & (left == 0)).sum(axis=1)
+
+
+def after_answer(obs: np.ndarray, actions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's Provinces gained and empty Supply piles once ``actions`` answer the decisions
+    of ``obs``. A game's last position is never returned, so this is how its end is read: the
+    position before the last step, with that step's answer applied. The answer changes the Supply
+    only when it buys (a card entry at the buy phase); a game that ends on any other answer is
+    read as if the Supply did not change, which ``run`` checks against the end rule."""
+    left = supply_left(obs)
+    buy = (obs[:, _ASKER_KIND] == 0) & (obs[:, _STEP] == 0) & (obs[:, _ASKER] == PHASES.index("buy"))
+    buy &= actions >= dm.FIRST_CARD
+    bought = get(obs, "card") == (actions - dm.FIRST_CARD)[:, None]
+    left = left - (bought & buy[:, None])
+    column = get(obs, "card") == _PROVINCE
+    return PROVINCES - (left * column).sum(axis=1), empty_piles(obs, left)
 
 
 @dataclass
 class Solitaire:
     """Complete games of one learner beside an idle seat. Each list holds, per game that reached
     the goal, the learner's own turn on which it did: ``provinces[k]`` the turn of the k-th
-    Province gained, ``piles`` the turn the game ended on three empty piles."""
+    Province gained, ``piles`` the turn the game ended with three or more empty Supply piles
+    (the Province pile counts as one). A game that ends with the Provinces gone and three piles
+    empty in the same turn is in both lists. A game cut by the turn limit counts in ``limited``
+    and in a list only for a Province goal it reached before the cut, never in ``piles``."""
 
     games: int = 0
     limited: int = 0
@@ -92,7 +129,7 @@ class Solitaire:
             if self.idle_points
             else "idle seat's final points: no game ended by the rules",
         ]
-        goals = [(f"{k}th Province", self.provinces[k]) for k in PROVINCE_GOALS] + [("three empty piles", self.piles)]
+        goals = [(f"{k}th Province", self.provinces[k]) for k in PROVINCE_GOALS] + [("three or more empty piles", self.piles)]
         for name, turns in goals:
             t = np.array(turns)
             if len(t):
@@ -113,14 +150,16 @@ def run(
 ) -> Solitaire:
     """Plays ``games`` complete games with ``learner`` as agent A and the idle seat as agent B.
 
-    The learner's own turn at a row is ``(turn_number + 1 - seat) // 2``, exact in a kingdom
-    without extra turns. A Province that leaves the Supply in a step is dated to the learner's
-    decision that step answered, and a game's end to the learner's decision its last step
-    answered. The last position of a game is never returned, so a Province gained in that step
-    is read from the final score when ``province_points`` says the learner's points are its
-    Provinces and starting Estates only. ``AssertionError`` when a Province leaves the Supply
-    after a step that answered the idle seat, when a game ends after such a step, or when the
-    final score disagrees with the Provinces counted."""
+    The learner's own turn at a row is ``own_turn_of``. A Province that leaves the Supply in a
+    step is dated to the learner's decision that step answered, and a game's end to the learner's
+    decision its last step answered. The last position of a game is never returned, so its
+    Provinces and empty piles are read by ``after_answer`` (the position before the last step
+    with that step's buy applied); when ``province_points`` says the learner's points are its
+    Provinces and starting Estates only, the final score must give the same Provinces.
+    ``AssertionError`` when a Province leaves the Supply after a step that answered the idle
+    seat, when a game ends after such a step, when a game ended by the rules is read as neither
+    Provinces gone nor three empty piles (the read of its end is wrong), or when the final score
+    disagrees with the Provinces read."""
     out = Solitaire()
     batch = env.reset()
     gained = np.zeros(env.n, np.int64)
@@ -136,7 +175,8 @@ def run(
             out.forced += int(forced.sum())
         out.decisions[0] += len(rows)
         out.decisions[1] += len(idle)
-        own_turn = (batch.obs[:, _TURN_NUMBER].astype(np.int64) + 1 - batch.seat) // 2
+        own_turn = own_turn_of(batch.obs[:, _TURN_NUMBER], batch.seat)
+        final_provinces, final_empty = after_answer(batch.obs, actions)
         batch = env.step(actions, out=batch)
         now = provinces_gained(batch.obs)
         going = ~batch.done
@@ -157,14 +197,15 @@ def run(
                     seat = int(batch.ended_seat_a[i])
                     score = int(batch.score[i, seat])
                     out.idle_points.append(int(batch.score[i, 1 - seat]))
-                    final = int(gained[i])
+                    final, empty = int(final_provinces[i]), int(final_empty[i])
                     if province_points:
-                        final, rest = divmod(score - STARTING_ESTATES, PROVINCE_VP)
-                        assert rest == 0 and final >= gained[i], f"game {batch.ended_game[i]}: score {score}"
+                        points, rest = divmod(score - STARTING_ESTATES, PROVINCE_VP)
+                        assert rest == 0 and points == final, f"game {batch.ended_game[i]}: score {score}"
+                    assert final == PROVINCES or empty >= 3, f"game {batch.ended_game[i]}: end not read"
                     for k in PROVINCE_GOALS:
                         if final >= k and not turn_at[k][i]:
                             turn_at[k][i] = end
-                    if final < PROVINCES:
+                    if empty >= 3:
                         out.piles.append(end)
                 for k in PROVINCE_GOALS:
                     if turn_at[k][i]:

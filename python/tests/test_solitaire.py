@@ -3,12 +3,14 @@ declines, the learner's Provinces are counted the way the engine scores them."""
 
 import importlib.util
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
 import dominion as dm
-from dominion.policies import BigMoney
+from dominion.layout import FIELDS, PHASES
+from dominion.policies import BigMoney, choice_of
 
 _PATH = Path(__file__).resolve().parents[1] / "examples" / "solitaire.py"
 _SPEC = importlib.util.spec_from_file_location("solitaire_example", _PATH)
@@ -34,6 +36,7 @@ def test_big_money_alone_reaches_both_province_goals_and_the_idle_seat_never_has
     four, eight = (np.array(result.provinces[k]) for k in (4, 8))
     assert len(four) == len(eight) == 48 and result.piles == []
     assert (four >= 5).all() and (eight > four.min()).all()
+    assert 15 <= four.mean() <= 19 and 23 <= eight.mean() <= 29
     assert result.idle_points == [3] * 48
 
 
@@ -49,3 +52,127 @@ def test_every_recommended_set_is_a_kingdom_the_engine_plays():
     for name, kingdom in solitaire.SETS.items():
         assert len(set(kingdom)) == 10 and set(kingdom) <= set(dm.kingdom_cards()), name
         dm.VecEnv(1, 1, kingdom=kingdom).reset()
+
+
+_TURN_NUMBER = FIELDS["turn_number"].offset
+_ASKER = FIELDS["asker"].offset
+_ASKER_KIND = FIELDS["asker_kind"].offset
+
+
+class Recorder:
+    """Wraps a learner on a one-row environment and keeps, per game, the turn number and the
+    answer of each of its decisions: the counting of the example, redone from the decisions."""
+
+    def __init__(self, learner):
+        self.learner = learner
+        self.games: list[list[tuple[int, int, bool]]] = []
+        self.last = 1 << 30
+
+    def __call__(self, obs, mask):
+        actions = self.learner(obs, mask)
+        turn = int(obs[0, _TURN_NUMBER])
+        if turn < self.last:
+            self.games.append([])
+        self.last = turn
+        buy = obs[0, _ASKER_KIND] == 0 and obs[0, _ASKER] == PHASES.index("buy")
+        self.games[-1].append((turn, int(actions[0]), bool(buy)))
+        return actions
+
+    def own_turns(self, game):
+        """The learner's own turn at each decision: how many different turn numbers it has
+        decided in so far."""
+        seen: list[int] = []
+        for turn, _, _ in game:
+            if turn not in seen:
+                seen.append(turn)
+            yield len(seen)
+
+    def province_turns(self, game, k):
+        """The learner's own turn of its k-th Province bought, or None."""
+        province, count = choice_of("Province"), 0
+        for own, (_, action, buy) in zip(self.own_turns(game), game):
+            count += buy and action == province
+            if count == k:
+                return own
+        return None
+
+
+def test_own_turn_counts_the_learners_turns_from_one():
+    turns = np.arange(1, 9)
+    odd, even = turns[0::2], turns[1::2]
+    assert solitaire.own_turn_of(odd, np.zeros(4, np.int64)).tolist() == [1, 2, 3, 4]
+    assert solitaire.own_turn_of(even, np.ones(4, np.int64)).tolist() == [1, 2, 3, 4]
+
+
+def test_the_turns_of_the_goals_equal_a_count_of_the_learners_own_turns_game_by_game():
+    kingdom = solitaire.SETS["First Game"]
+    env = dm.VecEnv(1, 3, kingdom=kingdom)
+    money = Recorder(BigMoney(3))
+    result = solitaire.run(env, money, 12, province_points=True)
+    assert len(money.games) == 12
+    for k in (4, 8):
+        assert result.provinces[k] == [money.province_turns(g, k) for g in money.games]
+    env = dm.VecEnv(1, 3, kingdom=kingdom)
+    piles = Recorder(solitaire.learner_of("piles", kingdom, 3))
+    result = solitaire.run(env, piles, 6)
+    assert result.piles == [list(piles.own_turns(g))[-1] for g in piles.games]
+
+
+def test_a_final_province_is_not_read_as_a_pile_ending_without_the_final_score():
+    kingdom = solitaire.SETS["First Game"]
+    by_score = solitaire.run(dm.VecEnv(16, 7, kingdom=kingdom), BigMoney(7), 48, province_points=True)
+    by_piles = solitaire.run(dm.VecEnv(16, 7, kingdom=kingdom), BigMoney(7), 48, province_points=False)
+    assert by_piles.piles == [] and by_piles.provinces == by_score.provinces
+
+
+def test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals():
+    kingdom = solitaire.SETS["Improvements"]
+    env = dm.VecEnv(64, 1, kingdom=kingdom)
+    result = solitaire.run(env, solitaire.learner_of("witch", kingdom, 1), 256, province_points=True)
+    assert result.limited == 0 and len(result.provinces[8]) == 256
+    assert 0 < len(result.piles) < 256
+    assert not Counter(result.piles) - Counter(result.provinces[8])
+
+
+def after_answer_of(left, answer):
+    """``after_answer`` on one buy decision of a fresh game whose Supply is set to ``left`` (card
+    name to cards left; every other pile as it is) and answered by buying ``answer``."""
+    obs = dm.VecEnv(1, 1, kingdom=solitaire.SETS["First Game"]).reset().obs.copy()
+    column = solitaire.get(obs, "card")[0]
+    supply = solitaire.get(obs, "known")[0, solitaire._SUPPLY, :]
+    for name, n in left.items():
+        supply[list(column).index(dm.card_number(name))] = n
+    obs[0, _ASKER_KIND], obs[0, _ASKER] = 0, PHASES.index("buy")
+    obs[0, FIELDS["step"].offset] = 0
+    action = np.array([choice_of(answer) if answer else dm.STOP])
+    return tuple(int(x[0]) for x in solitaire.after_answer(obs, action))
+
+
+def test_the_last_buy_is_applied_to_the_position_before_the_last_step():
+    empty = {"Estate": 0, "Curse": 0}
+    assert after_answer_of({**empty, "Cellar": 1}, "Cellar") == (0, 3)
+    assert after_answer_of({**empty, "Cellar": 1}, None) == (0, 2)
+    assert after_answer_of({**empty, "Cellar": 2}, "Cellar") == (0, 2)
+    assert after_answer_of({**empty, "Province": 1}, "Province") == (8, 3)
+    assert after_answer_of({**empty, "Province": 1, "Cellar": 0}, "Province") == (8, 4)
+
+
+def never_buys(obs, mask):
+    return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
+
+
+def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
+    kingdom = solitaire.SETS["First Game"]
+    env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=30)
+    result = solitaire.run(env, never_buys, 16)
+    assert (result.games, result.limited) == (16, 16)
+    assert result.provinces == {4: [], 8: []} and result.piles == [] and result.idle_points == []
+    env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=70)
+    result = solitaire.run(env, solitaire.learner_of("piles", kingdom, 7), 64)
+    assert 0 < len(result.piles) < 64 and result.limited + len(result.piles) == 64
+    assert len(result.idle_points) == len(result.piles)
+    assert max(result.piles) <= 35
+    env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=40)
+    result = solitaire.run(env, BigMoney(7), 48, province_points=True)
+    assert result.limited == 48 and result.provinces[8] == [] and result.piles == []
+    assert 0 < len(result.provinces[4]) < 48 and max(result.provinces[4]) <= 20
