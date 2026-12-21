@@ -1146,7 +1146,7 @@ fn forgotten(read: &Read) -> Read {
     let gone: Vec<bool> = (0..shown.len())
         .map(|i| {
             let x = shown[i];
-            matches!(x.verb, PLAY | PLAY_AGAIN)
+            matches!(x.verb, PLAY | PLAY_AGAIN | DRAWN_POSSESSED)
                 && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
         })
         .collect();
@@ -1904,7 +1904,6 @@ mod tests {
     use crate::selfcheck::KINGDOM_CARDS;
 
     const PAIRS: u64 = 500;
-
     const COMPARED: u64 = 40_000;
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
