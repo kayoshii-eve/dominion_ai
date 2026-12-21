@@ -97,7 +97,7 @@
 - ターンの境目ごとに比べること: 次のターンと待つターン（`Spec::next`。1回の `step` が2ターン始めたら、間のターンも開く。待つターンは並びを問わずに比べる）、終わったターンのプレイヤーの手札（次のターンが他のプレイヤーのものなら、次の決定で `Spec::drawn` と比べる）、次のターンのプレイヤーの手札（そのターンの始めの窓を過ぎた最初の決定で、上の性質 4 のとおりに比べる）、場に残る札（`Spec::in_play_after`。ほかの札が残っていないことも見る。呼び出した Royal Carriage は、使い直した札が残る間だけ残る。`Resolving` から使い直した札が分からない呼び出しは `calls_unseen` に数え、その後は比べない）、ゲームの終わり（条件を満たしたターンで終わり、その前の境目では満たしていない）、同点の決まり（`Spec::winner`）、各決定に答える人（`Spec::actor`）。1回の `step` が始めたターンが 3 以上でも落とす。違いの反例の各ターンには番号が付く（`P0's normal turn (turn 23) plays ...`）。
 - 1ターンに何を使ったかは、決定の流れから数える（行動フェイズで使う札、Throne Room が選ぶ札、Vassal が使う札）。Throne Room で Throne Room を使い、`auto_single` を入れた時は、強制された選択が返らないので、どの Throne Room が何を使ったか分からない。その境目では Throne Room の枚数を比べない（`thrones_unseen`）。
 - 数え: 対局、境目、Outpost のターン、Possession のターン、行われずに消えたターン（`lapsed`）、終わり、ターンが待ったままの終わり、同点、Clean-up の手札（`hands`）、足りなかった手札、ターンの始めの手札（`start_hands`）、そのうち引く枚数が 1 以上のもの（`owed_draws`）とその中で間に他のプレイヤーのターンがあったもの（`owed_after_another_turn`）、比べなかったターンの始め（`start_hands_unseen`）、場、決定、Possession のターンの決定。3行目に、境目で見た最も遅いターン（`max_turn`）、最も多い捨て札（`max_discard`）、最も少ない山札（`min_deck`）を出す。違いは種類ごとに数、その種類が破る性質、その性質の文が立つ未決の質問、最初の例を出す。4行目に、下の「手札が外れる場合の表」の場合ごとに、出会った数（と `start_trashes`、`carriages_staying`、`carriage_calls`、`calls_unseen`）を出す。ゲームの最初の決定では、両方の手札が5枚かも比べる。テストは、違いが1つでもあれば落ちる。どれかが 0 なら落ちる数（ガード）は、下の「ガード」に書く。
-- 種: `NATURAL_SEED`（10進か `0x` の16進。既定は `0x7475726e`）で対局の種を変えられ、全部の実行では `NATURAL_GAMES` で手ごとの対局の数も変えられる。違いを探す時に使う。全部の実行に `NATURAL_BIAS=1` を付けると、手札が足りなくなる場合に偏らせた対局になる（下の「偏らせた探し」）。`NATURAL_POOL=<n>` を付けると、`KINGDOM_CARDS` の先頭 n 種（29 から 33）から王国を選ぶ。29 は Ratcatcher を入れる前の組である。
+- 種: `NATURAL_SEED`（10進か `0x` の16進。既定は `0x7475726e`）で対局の種を変えられ、全部の実行では `NATURAL_GAMES` で手ごとの対局の数も変えられる。違いを探す時に使う。全部の実行に `NATURAL_BIAS=1` を付けると、手札が足りなくなる場合に偏らせた対局になる（下の「偏らせた探し」）。`NATURAL_POOL=<n>` を付けると、`KINGDOM_CARDS` の先頭 n 種（29 から 33）から王国を選ぶ。29 は Ratcatcher を入れる前の組である。`selfcheck::pool` は 34（Way of the Mouse を足した組）と 35（さらに Inheritance を足した組）も返すが、照合の対局は組の札を全部王国の山として置くので、`NATURAL_POOL=34` と `35` は対局の前に `the self-check's cards: NotAKingdomPile(CardId(550))` で落ちる。照合の数は 33 種の組でだけ測れる。
 
 大きさは2つ。ふつうの `cargo test`（CI も）が動かす `the_turn_sequence_holds_in_natural_games` は、手ごとに 40 局である。スキルのコマンドが動かす `the_turn_sequence_holds_in_many_natural_games`（`#[ignore]`）は、手ごとに 20,000 局である。数は下の「数」の節にある。
 
@@ -164,7 +164,7 @@ Q-0011 を1か所にするため、`Spec` は待つターンを予約された�
 | 手札を変える Reaction | なし | なし | 起こらない。33 種の Reaction は Moat だけで、Moat は見せるだけで手札を離れない。Moat が攻撃を防いだ時の手札は、照合が最後の決定で読む。 |
 | 他のプレイヤーの Start か Action のフェイズからの `step` で始まったターン（Council Room の引き、自動で答えた攻撃） | `a_turn_begun_from_the_other_player_s_action_phase_is_counted_unseen` | 比べない（`start_hands_unseen`） | 見えないまま手札が変わりうるので比べず、数える。この所の植え `c3_draw_lost_when_the_step_left_another_player_s_action_phase` は照合を通り、探索が P4 で落とす。 |
 | 決定を返さないターンの後 | `the_hands_after_a_silent_turn_are_counted_unseen` | 比べない（`start_hands_unseen`） | 間のターンの Clean-up が見えないので比べず、数える。`c3_draw_lost_after_a_silent_turn` は照合を通り、探索が P4 で落とす。 |
-| 最後の `step` で札を脇に置いたかもしれない Possession のターンの後 | `a_possessed_turn_that_sets_cards_aside_in_its_last_step_is_counted_unseen` | 比べない（`set_aside_unseen`） | 脇に置いた枚数が分からないので比べず、数える。偏らせない全部の実行では 0 回、偏らせた実行では 106 から 128 回。 |
+| 最後の `step` で札を脇に置いたかもしれない Possession のターンの後 | `a_possessed_turn_that_sets_cards_aside_in_its_last_step_is_counted_unseen` | 比べない（`set_aside_unseen`） | 脇に置いた枚数が分からないので比べず、数える。偏らせない全部の実行では 218 回、偏らせた実行では 1,011 から 1,168 回。 |
 
 植えのうち、同じ場合の別のテストで印字が出なかったもの: `n_other_player_drawn_back_to_five_at_clean_up` は Militia のテストを通る（P0 の山札が空で、植えの引きは混ぜ直さないので何も引かない）。Bureaucrat のテストと、照合の 40 局（`wrong=273`）と 20,000 局（`wrong=135462`）が落とす。`n_set_aside_never_returns` は、Caravan のない `cards_set_aside_are_not_drawn_in_the_clean_up_of_their_turn` では違いを出さない（その対局では、戻るはずの札を引く手順がない）。そのテストは数えの確かめ（`set_aside_returns` などが `(2, 2, 3)` で、期待の `(1, 1, 3)` でない）で落ちる。違いの行は、戻った札を引く対局のテストが出す。
 
@@ -172,22 +172,22 @@ Ratcatcher の3行の植えは、作業木の `engine/` に1つずつ入れて `
 
 ### 偏らせた探し
 
-全部の実行を `NATURAL_BIAS=1` で動かすと、どの対局の王国にも Possession、Chapel、Caravan、Outpost、Militia、Throne Room を入れ（残りの4種は等しい確からしさで選ぶ）、Chapel は廃棄できる時はいつも1枚を廃棄する（デッキが小さくなる）。種 101、102、103 で手ごとに 40,000 局を1回ずつ動かした（`NATURAL_BIAS=1 NATURAL_GAMES=40000 NATURAL_SEED=<種> cargo test --release --locked --lib natural::tests::the_turn_sequence_holds_in_many_natural_games -- --include-ignored --nocapture`、HEAD b16148f。Ratcatcher を入れる前なので `NATURAL_POOL=29` の組）。どれも `wrong=0` だった。
+全部の実行を `NATURAL_BIAS=1` で動かすと、どの対局の王国にも Possession、Chapel、Caravan、Outpost、Militia、Throne Room を入れ（残りの4種は等しい確からしさで選ぶ）、Chapel は廃棄できる時はいつも1枚を廃棄する（デッキが小さくなる）。種 101、102、103 で手ごとに 40,000 局を1回ずつ動かした（`NATURAL_BIAS=1 NATURAL_GAMES=40000 NATURAL_SEED=<種> NATURAL_POOL=33 cargo test --release --locked --lib natural::tests::the_turn_sequence_holds_in_many_natural_games -- --include-ignored --nocapture`。33 種の組。機械は下の「数」の節と同じ）。どれも `wrong=0` だった。
 
 | 種 | 1行目（両方の手） | 4行目（場合の数え） | 比べなかった手札 |
 |---|---|---|---|
-| 101 | `games=80000 capped=250 boundaries=8373485 jumps=6 ... wrong=0 seconds=73.0` | `short_outpost_hands=9 short_caravan_draws=1657 short_several_draws=112 set_aside_returns=7879 short_with_set_aside=1761 draws_from_returned=18 owed_from_possessed=2363 changed_before_start=479962 set_aside_unseen=123` | `short_hands=491946 start_hands_unseen=114087` |
-| 102 | `games=80000 capped=285 boundaries=8401453 jumps=6 ... wrong=0 seconds=75.1` | `short_outpost_hands=2 short_caravan_draws=1684 short_several_draws=100 set_aside_returns=7882 short_with_set_aside=1796 draws_from_returned=21 owed_from_possessed=2426 changed_before_start=483190 set_aside_unseen=128` | `short_hands=523321 start_hands_unseen=140270` |
-| 103 | `games=80000 capped=265 boundaries=8376058 jumps=4 ... wrong=0 seconds=68.7` | `short_outpost_hands=2 short_caravan_draws=1669 short_several_draws=113 set_aside_returns=7645 short_with_set_aside=1658 draws_from_returned=15 owed_from_possessed=2430 changed_before_start=480730 set_aside_unseen=106` | `short_hands=497143 start_hands_unseen=138076` |
+| 101 | `games=80000 capped=1384 boundaries=10079207 jumps=698 ... wrong=0 seconds=225.5` | `short_outpost_hands=122 short_caravan_draws=3128 short_several_draws=215 set_aside_returns=8723 short_with_set_aside=1823 draws_from_returned=28 owed_from_possessed=2802 changed_before_start=537667 set_aside_unseen=1168` | `short_hands=1837277 start_hands_unseen=803856` |
+| 102 | `games=80000 capped=1434 boundaries=10136159 jumps=745 ... wrong=0 seconds=231.1` | `short_outpost_hands=112 short_caravan_draws=2896 short_several_draws=200 set_aside_returns=8492 short_with_set_aside=1696 draws_from_returned=28 owed_from_possessed=2635 changed_before_start=538919 set_aside_unseen=1011` | `short_hands=1899975 start_hands_unseen=847432` |
+| 103 | `games=80000 capped=1435 boundaries=10152103 jumps=672 ... wrong=0 seconds=176.6` | `short_outpost_hands=109 short_caravan_draws=2972 short_several_draws=232 set_aside_returns=8716 short_with_set_aside=1704 draws_from_returned=24 owed_from_possessed=2749 changed_before_start=539826 set_aside_unseen=1038` | `short_hands=1892107 start_hands_unseen=851071` |
 
 読み方:
 
-- 表の場合のうち、数えのあるものは3つの種のどれでも起きた。足りない Clean-up（`short_hands`）、Outpost の後の足りない手札、山札と捨て札が空の Caravan の引き（2つ以上の引きを含む）、脇に置いて戻した札、脇に置いた後の足りない Clean-up、戻った札を引いた Caravan（15 から 21 回）、Possession のターンで使った Caravan の引き、ターンの前に変わった手札。偏らせない全部の実行（上の「数」の節）では、戻った札を引いた Caravan は 0 回、Outpost の後の足りない手札も 0 回だった。
+- 表の場合のうち、数えのあるものは3つの種のどれでも起きた。足りない Clean-up（`short_hands`）、Outpost の後の足りない手札、山札と捨て札が空の Caravan の引き（2つ以上の引きを含む）、脇に置いて戻した札、脇に置いた後の足りない Clean-up、戻った札を引いた Caravan（24 から 28 回）、Possession のターンで使った Caravan の引き、ターンの前に変わった手札。偏らせない全部の実行（下の「数」の節）では、戻った札を引いた Caravan は 0 回、Outpost の後の足りない手札は 5 回だった。
 - 数えのない場合（Bureaucrat、Harbinger、Artisan、Council Room、Moat）は、この実行が出会ったかを示さない。Militia と Bureaucrat と Council Room は `changed_before_start` に、ほかの種類と区別せずに入る。Harbinger、Artisan、Bureaucrat、Council Room、Moat は、偏らせた王国では残りの4種に選ばれた時だけ入る。これらは組んだテストだけが確かめる。
-- 偏らせた対局は、Chapel でデッキが小さくなり、1,000 ターンで打ち切るものが出た（`capped` 250 から 285）。打ち切りまでの境目は比べている。比べなかったターンの始め（`start_hands_unseen`）は 11 万から 14 万で、偏らせない実行の 24 より多い。小さいデッキでは、財宝の決定も買う決定も選べる手が1つになり、`auto_single` を入れた対局でターンの最後の決定が Action のフェイズのもの（Militia の相手の捨てる選択など）になりやすいためと読む（推論。比べなかった理由ごとには数えていない）。`set_aside_unseen` も 106 から 128 あった。
+- 偏らせた対局は、Chapel でデッキが小さくなり、1,000 ターンで打ち切るものが出た（`capped` 1,384 から 1,435）。打ち切りまでの境目は比べている。比べなかったターンの始め（`start_hands_unseen`）は 80 万から 85 万で、偏らせない実行の 46,932 より多い。小さいデッキでは、財宝の決定も買う決定も選べる手が1つになり、`auto_single` を入れた対局でターンの最後の決定が Action のフェイズのもの（Militia の相手の捨てる選択など）になりやすいためと読む（推論。比べなかった理由ごとには数えていない）。`set_aside_unseen` も 1,011 から 1,168 あった。
 ### ガード
 
-照合は、場合に届かなかった実行を落とす（どれかの数が 0 ならテストが落ちる）。小さい実行（手ごとに 40 局）が求めるのは、16 の種（既定と 1 から 15）で一度も 12 を下回らなかった数だけである。組が変わっただけで落ちないようにするためで、30 種の組での最小は `games` 80、`boundaries` 7440、`outpost_turns` 103、`possessed_turns` 12、`possessed_decisions` 58、`owed_draws` 102、`owed_after_another_turn` 97、`changed_before_start` 251 だった。組に Ratcatcher がある時は、`start_trashes`（最小 168）も、小さい実行を含めて 0 でないことを求める。組に Royal Carriage がある時は、全部の実行だけが `carriages_staying` を求める。`lapsed`、`ends_with_turns_waiting`、`ties`、`short_hands`、`set_aside_returns` は、16 の種で最小が 0 から 2 まで下がったので、全部の実行だけが求める。照合が `start_trashes` を数えない植えでは、小さい実行が `natural: no start_trashes in these games` で落ちる。33 種になった今の組での最小は測っていない [未測定]。
+照合は、場合に届かなかった実行を落とす（どれかの数が 0 ならテストが落ちる）。小さい実行（手ごとに 40 局）が求めるのは `games`、`boundaries`、`outpost_turns`、`possessed_turns`、`possessed_decisions`、`owed_draws`、`owed_after_another_turn`、`changed_before_start` と、組に Ratcatcher がある時の `start_trashes` である。33 種の組の 16 の種（既定と 1 から 15）での最小は、`games` 80、`boundaries` 8033、`outpost_turns` 103、`possessed_turns` 7（種 3）、`possessed_decisions` 28（種 3）、`owed_draws` 85、`owed_after_another_turn` 83、`changed_before_start` 296、`start_trashes` 98（種 5）で、16 の種のどれも `wrong=0` だった（`NATURAL_POOL=33 NATURAL_SEED=<種> cargo test --release --locked --lib natural::tests::the_turn_sequence_holds_in_natural_games -- --nocapture`、既定の種は `NATURAL_SEED` なし）。ガードの 0 から最も近いのは `possessed_turns` の 7 である。`lapsed`、`ends_with_turns_waiting`、`ties`、`short_hands`、`set_aside_returns` は最小が 1、0、0、0、0 まで下がるので、全部の実行だけが求める。組に Royal Carriage がある時は、全部の実行だけが `carriages_staying` を求める（16 の種で 0 から 8、既定の種と種 3 で 0）。照合が `start_trashes` を数えない植えでは、小さい実行が `natural: no start_trashes in these games` で落ちる。
 
 ## Kani による列の証明
 
@@ -204,27 +204,26 @@ Ratcatcher の3行の植えは、作業木の `engine/` に1つずつ入れて `
 
 ## 数
 
-この節の数は、書いた commit と王国の組で測った1回の実行の出力である。その後は測り直していない。再現するコマンドは `.claude/skills/verify-turn-sequence/SKILL.md` にある。
+この節の数は、Kani の証明を除き、2026-12-22 に Apple M1（8 コア、16 GiB。別の作業者のビルドと共有し、負荷の平均は 13 から 15 だった）で、`CARGO_BUILD_JOBS=4 CHECK_THREADS=4 RUST_TEST_THREADS=4` を付けて測った1回の実行の出力である。王国の組は既定の 33 種（`NATURAL_POOL` なし）。再現するコマンドは `.claude/skills/verify-turn-sequence/SKILL.md` にある。
 
-探索のテスト（`cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture`、7022ef0）は通った。時間は参考の値で、この機械を他の作業と分け合うので数えない。
+探索と照合のテスト（`cd engine && cargo test --release --locked --lib verify_turns -- --include-ignored --nocapture`）は全部通った（release のビルドの後、121 秒）。時間は参考の値で、この機械を他の作業と分け合うので数えない。
 
-`cd engine && cargo kani`（78f4f2c）は 2 つの証明とも通った（`Complete - 2 successfully verified harnesses, 0 failures, 2 total.`）。`take_hands_out_only_what_the_limits_allow` は `** 0 of 560 failed (4 unreachable)`、`end_turn_keeps_every_turn_earned_or_counts_it_dropped` は `** 0 of 317 failed (1 unreachable)` である。届かない確かめ（unreachable）は、Kani の出力では書式の組み立てや揃えの確かめなど、標準ライブラリの中のもので、証明の assert ではない。
+`cd engine && cargo kani`（78f4f2c、2026-12-17。Kani が入っていた前の機械で、スキル verify-turn-sequence が共有の Apple M4 Max と書く機械）は 2 つの証明とも通った（`Complete - 2 successfully verified harnesses, 0 failures, 2 total.`）。`take_hands_out_only_what_the_limits_allow` は `** 0 of 560 failed (4 unreachable)`、`end_turn_keeps_every_turn_earned_or_counts_it_dropped` は `** 0 of 317 failed (1 unreachable)` である。届かない確かめ（unreachable）は、Kani の出力では書式の組み立てや揃えの確かめなど、標準ライブラリの中のもので、証明の assert ではない。 今の機械（Apple M1）には Kani がないので、測り直していない。
 
-自然な対局の照合の全部の実行（手ごとに 20,000 局）の出力。Ratcatcher を入れる前の組（`NATURAL_POOL=29`、78f4f2c）:
+自然な対局の照合の全部の実行（手ごとに 20,000 局、33 種の組。上の `verify_turns` のコマンドの中の `the_turn_sequence_holds_in_many_natural_games`）の出力:
 
-- `natural full agent=Uniform: games=20000 capped=0 boundaries=2402584 jumps=0 outpost_turns=11258 possessed_turns=49 lapsed=78 ends=20000 ends_with_turns_waiting=150 ties=1713 wrong=0 seconds=16.4`
-- `natural full agent=Greedy: games=20000 capped=0 boundaries=1512580 jumps=0 outpost_turns=55606 possessed_turns=11234 lapsed=3013 ends=20000 ends_with_turns_waiting=813 ties=487 wrong=0 seconds=13.2`
-- `natural full both agents: hands=3837819 short_hands=158 start_hands=3875140 owed_draws=76162 owed_after_another_turn=73631 start_hands_unseen=24 in_play=3875164 thrones_unseen=1242 decisions=18145995 possessed_decisions=53455`、`max_turn=202 max_discard=94 min_deck=0`、`short_outpost_hands=0 short_caravan_draws=9 short_several_draws=0 set_aside_returns=1430 short_with_set_aside=2 draws_from_returned=0 owed_from_possessed=468 changed_before_start=169059 set_aside_unseen=0`。
+- `natural full agent=Uniform: games=20000 capped=13 boundaries=2622673 jumps=330 outpost_turns=10773 possessed_turns=68 lapsed=57 ends=19987 ends_with_turns_waiting=141 ties=1722 wrong=0 seconds=71.6`
+- `natural full agent=Greedy: games=20000 capped=32 boundaries=1657691 jumps=222 outpost_turns=59863 possessed_turns=14436 lapsed=3575 ends=19966 ends_with_turns_waiting=783 ties=500 wrong=0 seconds=48.8`
+- `natural full both agents: games=40000 capped=45 boundaries=4280364 jumps=552 outpost_turns=70636 possessed_turns=14504 lapsed=3632 ends=39953 ends_with_turns_waiting=924 ties=2222 wrong=0 seconds=120.5`、`natural full both agents: hands=4195832 short_hands=58971 start_hands=4193260 owed_draws=74899 owed_after_another_turn=72165 start_hands_unseen=46932 in_play=4239859 thrones_unseen=1431 decisions=21051407 possessed_decisions=74546`、`natural full both agents: max_turn=1001 max_discard=103 min_deck=0`、`natural full both agents: short_outpost_hands=5 short_caravan_draws=85 short_several_draws=4 set_aside_returns=2065 short_with_set_aside=8 draws_from_returned=0 owed_from_possessed=652 changed_before_start=188203 set_aside_unseen=218 start_trashes=116838 carriages_staying=1792 carriage_calls=24553 calls_unseen=2`
 
-- Ratcatcher を入れた 30 種の組（`NATURAL_POOL=30`、27be577）: `natural full both agents: games=40000 capped=0 boundaries=3909056 jumps=0 outpost_turns=68580 possessed_turns=11767 lapsed=3536 ends=40000 ends_with_turns_waiting=961 ties=2096 wrong=0`、`start_hands=3869029 ... start_hands_unseen=27`、`set_aside_unseen=0 start_trashes=118888`。
-- 既定の 33 種の組と、Royal Carriage の数え（`carriages_staying`、`carriage_calls`、`calls_unseen`）は、この文書に書く数を測っていない [未測定]。
+1,000 ターンで打ち切った対局（`capped` 45）と、比べなかったターンの始め（`start_hands_unseen` 46,932）がある。打ち切りまでの境目は比べている。Royal Carriage の数えは `carriages_staying=1792 carriage_calls=24553 calls_unseen=2` である。
 
 ふつうの `cargo test` が動かす手ごとに 40 局の `the_turn_sequence_holds_in_natural_games` は、同じ形の行を出す。
 
 全範囲（`the_turn_sequence_holds_for_every_order_of_plays`、鍵ごとに最大 64 の証人）の出力:
 
-- `auto_single` を切った時: `full auto_single=false: keys=20 witnesses=1280 transitions=163840 keys_with_several_witnesses=20 witness_pairs=1260 outcomes_compared=161280 key_mismatches=0 panics=0 seconds=2.6` と `full auto_single=false: longest_queue=3 ends=81920 ends_with_turns_waiting=78848 ties=81920 turns_with_no_decision=0 most_turns_per_step=1 several_waiting=12288 choice_dependent=0 boundaries_unobserved=0 possessed_decisions=526848`。性質ごとの `checked` と `violations` は、P1 81920 と 0、P2 81920 と 0、P3 81920 と 0、P4 1609600 と 0、P5 81920 と 0、P6 1397632 と 0、P7 81920 と 0、P8 81920 と 0。
-- `auto_single` を入れた時: `full auto_single=true: keys=20 witnesses=1208 transitions=231936 keys_with_several_witnesses=20 witness_pairs=1188 outcomes_compared=228096 key_mismatches=0 panics=0 seconds=4.0` と `full auto_single=true: longest_queue=3 ends=77312 ends_with_turns_waiting=74240 ties=77312 turns_with_no_decision=77312 most_turns_per_step=2 several_waiting=17664 choice_dependent=0 boundaries_unobserved=30144 possessed_decisions=369243`。P1 154624 と 0、P2 231936 と 0、P3 154624 と 0、P4 1384729 と 0、P5 201792 と 0、P6 1008441 と 0、P7 77312 と 0、P8 77312 と 0。
+- `auto_single` を切った時: `full auto_single=false: keys=20 witnesses=1280 transitions=163840 keys_with_several_witnesses=20 witness_pairs=1260 outcomes_compared=161280 key_mismatches=0 panics=0 seconds=8.7` と `full auto_single=false: longest_queue=3 ends=81920 ends_with_turns_waiting=78848 ties=81920 turns_with_no_decision=0 most_turns_per_step=1 several_waiting=12288 choice_dependent=0 boundaries_unobserved=0 possessed_decisions=526848`。性質ごとの `checked` と `violations` は、P1 81920 と 0、P2 81920 と 0、P3 81920 と 0、P4 1609600 と 0、P5 81920 と 0、P6 1397632 と 0、P7 81920 と 0、P8 81920 と 0。
+- `auto_single` を入れた時: `full auto_single=true: keys=20 witnesses=1208 transitions=231936 keys_with_several_witnesses=20 witness_pairs=1188 outcomes_compared=228096 key_mismatches=0 panics=0 seconds=13.0` と `full auto_single=true: longest_queue=3 ends=77312 ends_with_turns_waiting=74240 ties=77312 turns_with_no_decision=77312 most_turns_per_step=2 several_waiting=17664 choice_dependent=0 boundaries_unobserved=30144 possessed_decisions=369243`。P1 154624 と 0、P2 231936 と 0、P3 154624 と 0、P4 1384729 と 0、P5 201792 と 0、P6 1008441 と 0、P7 77312 と 0、P8 77312 と 0。
 
 数の読み方:
 
@@ -235,7 +234,7 @@ Ratcatcher の3行の植えは、作業木の `engine/` に1つずつ入れて `
 - `turns_with_no_decision`: 決定を1つも返さないターンを挟んだ遷移。`most_turns_per_step=2` は、1回の `step` が始めたターンの最多である。
 - `several_waiting` と `choice_dependent`: 上の「性質」の節の終わり。
 
-縮めた実行（`the_turn_sequence_holds_in_the_reduced_scope`、同じ遊び方で鍵ごとに最大 3 の証人）は、ふつうの `cargo test` が動かす。同じ実行で `reduced auto_single=false: keys=20 witnesses=60 transitions=7680 keys_with_several_witnesses=20 witness_pairs=40 outcomes_compared=5120 key_mismatches=0 panics=0 seconds=0.1` と `reduced auto_single=true: keys=20 witnesses=60 transitions=11520 keys_with_several_witnesses=20 witness_pairs=40 outcomes_compared=7680 key_mismatches=0 panics=0 seconds=0.2` を出し、8つの性質はどれも `checked` が 0 でなく `violations=0` だった。全部の実行は release でも数秒から 40 秒かかるので、ふつうの `cargo test` には縮めた実行と 40 局の照合だけを入れ、ほかの4つは `#[ignore]` にして、release で動かす。
+縮めた実行（`the_turn_sequence_holds_in_the_reduced_scope`、同じ遊び方で鍵ごとに最大 3 の証人）は、ふつうの `cargo test` が動かす。同じ実行で `reduced auto_single=false: keys=20 witnesses=60 transitions=7680 keys_with_several_witnesses=20 witness_pairs=40 outcomes_compared=5120 key_mismatches=0 panics=0 seconds=0.4` と `reduced auto_single=true: keys=20 witnesses=60 transitions=11520 keys_with_several_witnesses=20 witness_pairs=40 outcomes_compared=7680 key_mismatches=0 panics=0 seconds=0.6` を出し、8つの性質はどれも `checked` が 0 でなく `violations=0` だった。全部の実行は release でも数秒から 40 秒かかるので、ふつうの `cargo test` には縮めた実行と 40 局の照合だけを入れ、ほかの4つは `#[ignore]` にして、release で動かす。
 
 鍵の成分を1つずつ外した実行（`the_check_catches_each_component_left_out_of_the_key`、全範囲、64 の証人）は、どれも `key_mismatches` が 0 でなかった。
 
@@ -371,7 +370,7 @@ Ratcatcher の3行の植えは、作業木の `engine/` に1つずつ入れて `
 - 照合は、1ターンに何を使ったかを決定の流れから数える。`auto_single` を入れた対局で Throne Room が Throne Room を使った境目（`thrones_unseen`）では、Throne Room の枚数を比べていない。決定を返さないターンを挟んだ境目では、手札と場を比べていない。ターンの始めの手札は、他のプレイヤーの Action のフェイズの決定から1回の `step` で始まったターンでは比べていない（`start_hands_unseen`）。その `step` の中で、相手の攻撃などで見えないまま手札が変わりうるからである。 Royal Carriage の呼び出しのうち、使い直した札が `Resolving` から分からないものも、その後を比べない（`calls_unseen`）。
 - 探索では、ターンの始めの手札を、節点の写しで始めの選択に答えて見る。決定を返さないターン（`auto_single` を入れた時）の始めの引きは、そのターンの Clean-up で手札ごと捨てられるので、見えない。
 - 手札の比べは、照合が読んだ枚数の和（手札、山札、捨て札、脇に置いた札）を信じる。エンジンが札を失う、または増やす誤りは、和ごと変わるので、手札の比べでは見えないことがある（札の数そのものは確かめていない）。脇に置いた札を廃棄置き場に失う植えは、動かしていない。
-- 偏らせた実行では、比べなかったターンの始め（`start_hands_unseen`）が種ごとに 11 万から 14 万あった。その理由ごとの数は出していない。
+- 偏らせた実行では、比べなかったターンの始め（`start_hands_unseen`）が種ごとに 80 万から 85 万あった（33 種の組）。その理由ごとの数は出していない。
 - Kani の証明は、列の2つの関数だけについてである。入力の列は 4 項目まで（容量）、`dropped` は 254 未満から始める（255 で止まる数え方なので）。どのターンを文書が待たせるか、カードの使用、Clean-up、A1、終わりは言わない。CI は Kani を動かさない。
 
 ## 次の対象の候補

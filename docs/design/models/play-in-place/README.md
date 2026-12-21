@@ -25,7 +25,7 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
 
 - 本体（`Model checking completed. No error has been found.` が正しい）: `Commands.cfg`、`Inherit.cfg`、`Mouse.cfg`。広げた組の `InheritWide.cfg`、`MouseWide.cfg` も同じ。
 - 双子の組（同じ）: `TwinEstate.cfg`、`TwinOverlord.cfg`、`TwinMouse.cfg`。
-- 変種（`Error: Invariant ... is violated.` と反例が正しい。TLC は終了コード 12 を返す）: `LoopCommand.cfg`、`LoopMouse.cfg`（`PlaysEnd`）、`MovesInPlace.cfg`（`NotMovedWhenNotInPlay`）、`ThisIsHost.cfg`（`ThisIsThePlayedCard`）、`HostNotKept.cfg`、`HostStays.cfg`、`KeepsTransitive.cfg`、`DurWayStays.cfg`（`StaysAsTheSourcesSay`）、`ChargePile.cfg`（`PileChangesOnlyByGains`）、`EngineFilters.cfg`、`EngineInherit.cfg`、`RcOnHost.cfg`（`OfferedIsLegal`）、`OldEstate.cfg`、`OverlordBecomes.cfg`（`SameResultAnyHost`）、`CountOnce.cfg`（`EveryPlayCounted`）、`EstateAnyTurn.cfg`（`EstateOnlyInInheritorsTurn`）、`SkipAfterEmpty.cfg`（`ThroneRoomPlaysTwice`）。
+- 変種（`Error: Invariant ... is violated.` と反例が正しい。TLC は終了コード 12 を返す）: `LoopCommand.cfg`、`LoopMouse.cfg`（`PlaysEnd`）、`MovesInPlace.cfg`（`NotMovedWhenNotInPlay`）、`ThisIsHost.cfg`（`ThisIsThePlayedCard`）、`HostKept.cfg`、`HostStays.cfg`、`KeepsTransitive.cfg`、`DurWayStays.cfg`（`StaysAsTheSourcesSay`）、`ChargePile.cfg`（`PileChangesOnlyByGains`）、`EngineFilters.cfg`、`EngineInherit.cfg`、`RcOnHost.cfg`（`OfferedIsLegal`）、`OldEstate.cfg`、`OverlordBecomes.cfg`（`SameResultAnyHost`）、`CountOnce.cfg`（`EveryPlayCounted`）、`EstateAnyTurn.cfg`（`EstateOnlyInInheritorsTurn`）、`SkipAfterEmpty.cfg`（`ThroneRoomPlaysTwice`）。
 - Q-0019 の2つの答えの比べ: `MouseReadsA.cfg`（`No error has been found` が正しい）、`MouseReadsB.cfg`（`Invariant ReadsAtMostThreePlays is violated.` が正しい）。
 
 どの「確かめた」も、各 `.cfg` の値（手札、山の枚数、`MaxDepth` など）の境界の中でのことである。
@@ -55,4 +55,4 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
 
     "$J" -cp "$T" pcal.trans -nocfg PlayInPlace.tla && rm PlayInPlace.old
 
-未決の質問の答えで仮定を変える場所は1か所ずつである。Q-0019 は `WayLegal`（と、変種用の `WayOffered`）、Q-0020 は `TRKeeps`。どちらも `define` の中にある。Q-0020 の答えを B に変える時は、P4 の歴史の側（`SourceStay`）も同じ答えに直す。
+質問の答えを書いた場所は、Q-0019 が `WayLegal`（と、変種用の `WayOffered`）、Q-0020 が `TRKeeps` と P4 の歴史の側 `SourceStay` である。どれも `define` の中にある。

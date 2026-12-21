@@ -33,7 +33,7 @@ CONSTANTS
     MaxDepth       \* the nesting of plays the correct rules never exceed here
 
 Variants == {"correct", "noCommandRestriction", "wayOnMouseCard", "inPlaceMoves",
-             "thisIsHost", "hostNotKept", "chargePile", "engineFilters", "rcOnHost",
+             "thisIsHost", "hostKept", "chargePile", "engineFilters", "rcOnHost",
              "estateOldRule", "overlordBecomes", "hostStays", "keepsTransitive", "durWayStays",
              "countOnce", "estateAnyTurn", "skipAfterEmpty"}
 
@@ -183,8 +183,10 @@ define {
         \/ Variant = "inPlaceMoves" /\ this.z = "supply" /\ sup[c][this.p] > 0
         \/ Variant = "inPlaceMoves" /\ this.z = "aside" /\ aside[c][this.p]
 
-    \* Throne Room's played card is kept in play by Throne Room's host.
-    TRKeeps(this, host) == IF Variant = "hostNotKept" /\ this.z # "inplay" THEN {} ELSE {host}
+    \* Throne Room's played card is kept in play by the Throne Room while that is
+    \* in play. A Throne Room played in place is not in play and keeps nothing,
+    \* and its host does not stay for it (Q-0020, answer B).
+    TRKeeps(this, host) == IF this.z = "inplay" \/ Variant = "hostKept" THEN {host} ELSE {}
 
     \* Twin runs: copy 1 decides freely and records its decisions inside the
     \* in-place card's play; copy 2 repeats them. Decisions outside that play
@@ -223,19 +225,15 @@ define {
         ELSE Kept1(c)
     \* As the sources say it, from the history alone: a Duration card in play at
     \* least one of whose plays ran its own instructions; and the card in play
-    \* that directly played such a Duration, which for a card played in place
-    \* is the card in play that played it there.
+    \* that directly played such a Duration. A card played in place directly
+    \* played it, is not in play, and keeps nothing in play (Q-0020, answer B).
     SrcDur(c) == {r \in Recs(c) : Alive(c, r) /\ "Duration" \in Types(recs[c][r].k)
                                 /\ \E i \in Ents(c) : log[c][i].card = InPlay(r) /\ log[c][i].own}
-    Holder(c, i) ==
-        IF log[c][i].card.z = "inplay" THEN log[c][i].card.r
-        ELSE IF log[c][i].by > 0 /\ log[c][log[c][i].by].card.z = "inplay"
-             THEN log[c][log[c][i].by].card.r ELSE 0
     SourceStay(c) ==
         SrcDur(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E j \in Ents(c) :
                           /\ log[c][j].by > 0 /\ log[c][j].card.z = "inplay"
                           /\ log[c][j].card.r \in SrcDur(c)
-                          /\ Holder(c, log[c][j].by) = q}
+                          /\ log[c][log[c][j].by].card = InPlay(q)}
 
     \* Twin runs: what a game looks like once the host's play has resolved,
     \* with the host card (record 1) named HOST and the zone of the in-place
@@ -535,7 +533,9 @@ CanMove(c, this) ==
     \/ Variant = "inPlaceMoves" /\ this.z = "aside" /\ aside[c][this.p]
 
 
-TRKeeps(this, host) == IF Variant = "hostNotKept" /\ this.z # "inplay" THEN {} ELSE {host}
+
+
+TRKeeps(this, host) == IF this.z = "inplay" \/ Variant = "hostKept" THEN {host} ELSE {}
 
 
 
@@ -578,15 +578,11 @@ MechStay(c) ==
 
 SrcDur(c) == {r \in Recs(c) : Alive(c, r) /\ "Duration" \in Types(recs[c][r].k)
                             /\ \E i \in Ents(c) : log[c][i].card = InPlay(r) /\ log[c][i].own}
-Holder(c, i) ==
-    IF log[c][i].card.z = "inplay" THEN log[c][i].card.r
-    ELSE IF log[c][i].by > 0 /\ log[c][log[c][i].by].card.z = "inplay"
-         THEN log[c][log[c][i].by].card.r ELSE 0
 SourceStay(c) ==
     SrcDur(c) \cup {q \in Recs(c) : Alive(c, q) /\ \E j \in Ents(c) :
                       /\ log[c][j].by > 0 /\ log[c][j].card.z = "inplay"
                       /\ log[c][j].card.r \in SrcDur(c)
-                      /\ Holder(c, log[c][j].by) = q}
+                      /\ log[c][log[c][j].by].card = InPlay(q)}
 
 
 
