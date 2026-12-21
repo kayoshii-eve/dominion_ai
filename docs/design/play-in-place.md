@@ -172,7 +172,7 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 | `Inherit` | `Model checking completed. No error has been found.` | 343,864 | 324,050 | 267,652 | 95 |  | 19s | 0 |
 | `Mouse` | `Model checking completed. No error has been found.` | 756,290 | 715,780 | 522,956 | 110 |  | 44s | 0 |
 | `InheritWide` | `Model checking completed. No error has been found.` | 7,909,080 | 7,445,196 | 5,044,374 | 112 |  | 07min 20s | 0 |
-| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 |  | 132 |  | 20min 32s | 0 |
+| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 | 10,759,405 | 132 |  | 20min 32s | 0 |
 | `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 513 | 90 |  | 02s | 0 |
 | `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 527 | 91 |  | 02s | 0 |
 | `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 1,783 | 131 |  | 02s | 0 |
@@ -200,7 +200,7 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 - 実行は、この文書と同じ commit のモデルのファイルで、README のコマンドに `-Xmx4g` を足して動かした（Apple M1、8 コア、16 GiB。別の作業者のビルドと共有し、負荷の平均は 10 から 15 だった）。`Commands` と `MouseWide` は 10 分では終わらないので、時間の上限を付けずに、同じ構えで動かした（4 つのワーカー、`-Xmx4g`、ほかの負荷と並べて。モデルは 4e782b9 のもので、今のファイルとの違いは `MC.tla` の手札の定義 1 つと `ThroneRoomElsewhere.cfg` だけである）。ほかの各実行は 10 分を上限にした（`perl -e 'alarm 600; exec @ARGV'` を前に付けた）。本体と双子の組と広げた組の 8 つ（`Commands` と `MouseWide` を含む）と `MouseReadsA` と `ThroneRoomElsewhere` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。
 - `Commands` と `MouseWide` は、探索を終えて `No error has been found` を表示した（「確率」の表示 `calculated (optimistic)` と `based on the actual fingerprints` は、`Commands` が 1.6E-6 と 1.8E-5、`MouseWide` が 1.2E-6 と 4.1E-4）。待ちの列は 0 になった。平均の出次数は `Commands` も `MouseWide` も 1 で、最大は 7 と 6 である。
 - 反例を出す実行の状態の数は、4 つのワーカーの順で実行ごとに少し変わる。反例の状態の数（TLC が表示した `State N:` の数）も同じ。
-- 歴史（`log`、`open`）は手順が読まないので、手順の動きは変わらない。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で `Inherit`、`Mouse`、`Commands`、`InheritWide` と双子の組の3つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。`Commands` の `ProcView` は 17,884,571 生成、16,920,307 異なる状態、深さ 125、18min 46s で、終了コードは 0 だった。表の「歴史を除いた異なる状態」の列はその実行の数で、深さは歴史のある実行と同じだった。たとえば `InheritWide` は `5375562 states generated, 5044374 distinct states found`、深さ 112。`Inherit` などの「異なる状態」が「歴史を除いた」より多いのは、同じ手順の状態に、違う歴史で届く道があるからである。双子の組は歴史を足しても数が変わらない。`MouseWide` の `ProcView` は終わっていない [未確かめ]。
+- 歴史（`log`、`open`）は手順が読まないので、手順の動きは変わらない。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で `Inherit`、`Mouse`、`Commands`、`InheritWide`、`MouseWide` と双子の組の3つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。`Commands` の `ProcView` は 17,884,571 生成、16,920,307 異なる状態、深さ 125、18min 46s で、`MouseWide` の `ProcView` は 11,404,988 生成、10,759,405 異なる状態、深さ 132、約 10 分（577 秒）で、どちらも終了コードは 0 だった。表の「歴史を除いた異なる状態」の列はその実行の数で、深さは歴史のある実行と同じだった。たとえば `InheritWide` は `5375562 states generated, 5044374 distinct states found`、深さ 112。`Inherit` などの「異なる状態」が「歴史を除いた」より多いのは、同じ手順の状態に、違う歴史で届く道があるからである。双子の組は歴史を足しても数が変わらない。
 - 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち（5,605 と 1,433 状態）、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ちた（9,422 状態）。6 で通るかは測っていない [未確かめ]。`Inherit` と `Mouse` は上限の 8 より浅い。
 - 構文: `tla2sany.SANY MC.tla` は終了コード 0 で、出力の `grep -c -i -E 'warning|error'` は 0 だった。
 
