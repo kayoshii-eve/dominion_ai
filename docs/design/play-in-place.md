@@ -168,17 +168,16 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 
 | 実行 | TLC の結論（表示した行） | 生成した状態 | 異なる状態 | 歴史を除いた異なる状態（`VIEW ProcView`） | 深さ | 反例の状態の数 | 時間（TLC の表示） | 終了コード |
 |---|---|---:|---:|---:|---:|---:|---|---:|
-| `Commands` | 10 分の上限の中で終わらなかった（下の注） |  |  |  |  |  |  |  |
-| `Commands` の `Tavern0 = 0` | `Model checking completed. No error has been found.` | 590,431 | 559,682 |  | 108 |  | 36s | 0 |
+| `Commands` | `Model checking completed. No error has been found.` | 24,174,431 | 22,896,458 | 16,920,307 | 125 |  | 21min 53s | 0 |
 | `Inherit` | `Model checking completed. No error has been found.` | 343,864 | 324,050 | 267,652 | 95 |  | 19s | 0 |
 | `Mouse` | `Model checking completed. No error has been found.` | 756,290 | 715,780 | 522,956 | 110 |  | 44s | 0 |
 | `InheritWide` | `Model checking completed. No error has been found.` | 7,909,080 | 7,445,196 | 5,044,374 | 112 |  | 07min 20s | 0 |
-| `MouseWide` | 10 分の上限の中で終わらなかった（下の注） |  |  |  |  |  |  |  |
-| `MouseWide` の `Tavern0 = 1` | `Model checking completed. No error has been found.` | 885,171 | 837,557 |  | 110 |  | 48s | 0 |
+| `MouseWide` | `Model checking completed. No error has been found.` | 21,139,376 | 19,996,136 |  | 132 |  | 20min 32s | 0 |
 | `TwinEstate` | `Model checking completed. No error has been found.` | 527 | 513 | 513 | 90 |  | 02s | 0 |
 | `TwinOverlord` | `Model checking completed. No error has been found.` | 541 | 527 | 527 | 91 |  | 02s | 0 |
 | `TwinMouse` | `Model checking completed. No error has been found.` | 1,814 | 1,783 | 1,783 | 131 |  | 02s | 0 |
 | `MouseReadsA` | `Model checking completed. No error has been found.` | 152 | 140 |  | 35 |  | 01s | 0 |
+| `ThroneRoomElsewhere` | `Model checking completed. No error has been found.` | 362 | 349 |  | 71 |  | 02s | 0 |
 | `LoopCommand` | `Error: Invariant PlaysEnd is violated.` | 82 | 78 |  | 44 | 31 | 02s | 12 |
 | `LoopMouse` | `Error: Invariant PlaysEnd is violated.` | 132 | 124 |  | 44 | 22 | 01s | 12 |
 | `MovesInPlace` | `Error: Invariant NotMovedWhenNotInPlay is violated.` | 34 | 31 |  | 22 | 13 | 01s | 12 |
@@ -198,11 +197,11 @@ P4 の歴史の決め方は、手順と同じ1段の規則（Duration を直接�
 | `SkipAfterEmpty` | `Error: Invariant ThroneRoomPlaysTwice is violated.` | 68 | 64 |  | 33 | 33 | 01s | 12 |
 | `MouseReadsB` | `Error: Invariant ReadsAtMostThreePlays is violated.` | 966 | 940 |  | 43 | 29 | 01s | 12 |
 
-- 実行は、この文書と同じ commit のモデルのファイルで、README のコマンドに `-Xmx4g` を足して動かした（Apple M1、8 コア、16 GiB。別の作業者のビルドと共有し、負荷の平均は 10 から 15 だった）。各実行は 10 分を上限にした（`perl -e 'alarm 600; exec @ARGV'` を前に付けた）。この上限の中で、本体と双子の組と広げた組のうち `Commands` と `MouseWide` を除く 6 つと `MouseReadsA` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。
-- `Commands` と `MouseWide` は 10 分で終わらず、合格を確かめていない [未確かめ]。止めた時の最後の進みの表示（1分ごと）で、`MouseWide` は `11,935,195 states generated` と `11,598,448 distinct states found` まで性質の破れを出さずに進み、待ちの列に 623,161 が残っていた。`Commands` の `Actions0` だけを 1 にした設定は 10,561,750、`MouseWide` の `PileSize` だけを 1 にした設定は 10,829,792 まで進み、どちらも終わらなかった（破れはなかった）。終わった最も大きい設定は、`Commands.cfg` の `Tavern0` だけを 0 にしたもの（酒場の Royal Carriage がない）と、`MouseWide.cfg` の `Tavern0` だけを 1 にしたもの（各山 2 枚、酒場の Royal Carriage 1 枚）で、表の2行である。どちらも README のコマンドで、`.cfg` の1行を `sed` で替えた一時の設定で動かした。
+- 実行は、この文書と同じ commit のモデルのファイルで、README のコマンドに `-Xmx4g` を足して動かした（Apple M1、8 コア、16 GiB。別の作業者のビルドと共有し、負荷の平均は 10 から 15 だった）。`Commands` と `MouseWide` は 10 分では終わらないので、時間の上限を付けずに、同じ構えで動かした（4 つのワーカー、`-Xmx4g`、ほかの負荷と並べて。モデルは 4e782b9 のもので、今のファイルとの違いは `MC.tla` の手札の定義 1 つと `ThroneRoomElsewhere.cfg` だけである）。ほかの各実行は 10 分を上限にした（`perl -e 'alarm 600; exec @ARGV'` を前に付けた）。本体と双子の組と広げた組の 8 つ（`Commands` と `MouseWide` を含む）と `MouseReadsA` と `ThroneRoomElsewhere` は `No error has been found` を表示し、変種の 17 と `MouseReadsB` は狙った性質の `is violated` を表示した。
+- `Commands` と `MouseWide` は、探索を終えて `No error has been found` を表示した（「確率」の表示 `calculated (optimistic)` と `based on the actual fingerprints` は、`Commands` が 1.6E-6 と 1.8E-5、`MouseWide` が 1.2E-6 と 4.1E-4）。待ちの列は 0 になった。平均の出次数は `Commands` も `MouseWide` も 1 で、最大は 7 と 6 である。
 - 反例を出す実行の状態の数は、4 つのワーカーの順で実行ごとに少し変わる。反例の状態の数（TLC が表示した `State N:` の数）も同じ。
-- 歴史（`log`、`open`）は手順が読まないので、手順の動きは変わらない。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で `Inherit`、`Mouse`、`InheritWide` と双子の組の3つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。表の「歴史を除いた異なる状態」の列はその実行の数で、深さは歴史のある実行と同じだった。たとえば `InheritWide` は `5375562 states generated, 5044374 distinct states found`、深さ 112。`Inherit` などの「異なる状態」が「歴史を除いた」より多いのは、同じ手順の状態に、違う歴史で届く道があるからである。双子の組は歴史を足しても数が変わらない。`Commands` と `MouseWide` の `ProcView` は、上の理由で動かしていない。
-- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち（5,605 と 1,433 状態）、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ちた（9,422 状態）。6 で通るかは、`Commands` と同じ大きさなので 10 分の中で確かめられず、測っていない。`Inherit` と `Mouse` は上限の 8 より浅い。
+- 歴史（`log`、`open`）は手順が読まないので、手順の動きは変わらない。それを、歴史を除いた見方 `ProcView`（`PlayInPlace.tla` の末尾。手順の変数と積みの全部）で `Inherit`、`Mouse`、`Commands`、`InheritWide` と双子の組の3つを動かして確かめた（README の `VIEW ProcView` の繰り返し、各1回）。`Commands` の `ProcView` は 17,884,571 生成、16,920,307 異なる状態、深さ 125、18min 46s で、終了コードは 0 だった。表の「歴史を除いた異なる状態」の列はその実行の数で、深さは歴史のある実行と同じだった。たとえば `InheritWide` は `5375562 states generated, 5044374 distinct states found`、深さ 112。`Inherit` などの「異なる状態」が「歴史を除いた」より多いのは、同じ手順の状態に、違う歴史で届く道があるからである。双子の組は歴史を足しても数が変わらない。`MouseWide` の `ProcView` は終わっていない [未確かめ]。
+- 双子でない実行の「深さ」は TLC の状態の列の深さで、使用の入れ子の深さではない。入れ子の深さは、`MaxDepth` だけを替えた設定（README の繰り返し）で測った。`Inherit` と `Mouse` は `MaxDepth = 4` で `PlaysEnd` が落ち（5,605 と 1,433 状態）、5 で通った（5 の異なる状態は 324,050 と 715,780 で、`MaxDepth = 8` の時と同じ）。`Commands` は 5 で落ちた（9,422 状態）。6 で通るかは測っていない [未確かめ]。`Inherit` と `Mouse` は上限の 8 より浅い。
 - 構文: `tla2sany.SANY MC.tla` は終了コード 0 で、出力の `grep -c -i -E 'warning|error'` は 0 だった。
 
 ## 誤った変種
@@ -232,9 +231,13 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 - `MouseReadsA.cfg`。答え A（モデルの仮定）。手札 Village と `Cns`、脇の札 `Exp`、Action 1。`Cns` が読む使用の数は 3 以下（`ReadsAtMostThreePlays`、`MC.tla`）で、`No error has been found`。
 - `MouseReadsB.cfg`。答え B（`wayOnMouseCard`）。同じ値で `ReadsAtMostThreePlays` が落ちた（29 状態）。使用の列は Village、`Exp`、`Exp`、`Cns` で、`Cns` は 4 を読む。`Exp` の指示に従った記録（`evs` の `move`）は1回だけで、1回目の `Exp` の使用は Way を使った。この比べが示すのは、B で A に届かない結果があることと、その違いが使用の数であることである（Q-0019）。
 
+`TRKeeps` の誤った形を落とす合格の実行（誤った変種ではない）:
+
+- `ThroneRoomElsewhere.cfg`。手札は Throne Room、Band of Misfits、Duration、Supply は Throne Room 1 枚、酒場なし、Action 1 で、`StaysAsTheSourcesSay` だけを確かめる。使った Throne Room が場にあるかを見ずに、場のどれかの Throne Room があれば使った札の `keeps` に使い手を入れる誤った形（`TRKeeps` の条件を `this.z = "inplay"` から「場に Throne Room の記録がある」に替えたもの）を、`PlayInPlace.tla` の一時の写しで走らせると、`StaysAsTheSourcesSay` が落ちた（反例は 71 状態、TLC の表示は 360 生成、349 異なる）。手札の Throne Room が Band of Misfits を使い、Band of Misfits が Supply の Throne Room を選び、その Throne Room が手札の Duration を使う。誤った形では Duration の `keeps` に Band of Misfits が入り、手順は Band of Misfits を残すが、歴史では Duration だけが残る。この写しはコミットしていない。コミットしたモデルでは `No error has been found`（表の行）。
+
 ## 通った時に言えること
 
-上の境界の中で、10 の性質は、終わった実行の全部の到達できる状態で成り立った（P4 は双子でない実行で、P7 は双子の実行で確かめる）。`Commands` と `MouseWide` は、「数」の注の小さくした設定でだけ確かめた。作りで成り立つ性質の合格の意味は、上の「本体の合格が示すこと」のとおりで、規則の中身は示さない。言えるのは、この境界の中のこのモデルについてだけである。モデルはエンジンの写しではなく、エンジンの形に合わせた設計である。性質がエンジンで成り立つかは、カードの単位が下の「コードがすべきこと」のテストで確かめる。境界の外（上の「範囲」）で起きることは、このモデルからは何も言えない。
+上の境界の中で、10 の性質は、終わった実行（`Commands` と `MouseWide` を含む）の全部の到達できる状態で成り立った（P4 は双子でない実行で、P7 は双子の実行で確かめる）。作りで成り立つ性質の合格の意味は、上の「本体の合格が示すこと」のとおりで、規則の中身は示さない。言えるのは、この境界の中のこのモデルについてだけである。モデルはエンジンの写しではなく、エンジンの形に合わせた設計である。性質がエンジンで成り立つかは、カードの単位が下の「コードがすべきこと」のテストで確かめる。境界の外（上の「範囲」）で起きることは、このモデルからは何も言えない。
 
 ## コードがすべきこと
 

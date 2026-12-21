@@ -352,9 +352,9 @@
   - 2025 年 2 月の規則の変更: Duration か、それを使い直した札がターンの終わりに場にないと、その分の使用時の効果を失う。[確認: ユーザーが提供した 2025 年 2 月のエラッタのページの、Duration の規則の変更の節]
   - Band of Misfits のページの、置いたまま使う意味の節は、置いたまま使う札と Duration を使い直す札の組み合わせに注意が要るとし、詳細を別のページ（Duration のページ）に回している。そのページは手元にない。[未確認]
   - 同じエラッタのページのコメント欄に、ちょうどこの場合を尋ねた書き込みがあり、答えはない。[確認]
-  - モデルは A の形で書いてある（`docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps`、1つの式）。回答は B なので、モデルは回答と食い違い、直しておらず走らせ直していない。エンジンは B で動く（下のエンジンへの反映）。
+  - モデルは B の形で書いてあり、確かめてある（`docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps` と、P4 の歴史の側 `SourceStay`）。A は変種 `HostKept` で、P4 が落とす。確かめた数は [設計の文書の「数」](../design/play-in-place.md)、実行のコマンドは [モデルの README](../design/models/play-in-place/README.md) にある。エンジンも B で動く（下のエンジンへの反映）。
 - 選択肢:
-  - A. Band of Misfits が Throne Room の代わりに残り、効果も残る（モデルの今の仮定）。
+  - A. Band of Misfits が Throne Room の代わりに残り、効果も残る。
   - B. 2回目の効果を失い、Band of Misfits はこのターンに捨てる。
   - C. ユーザーが Duration のページを提供し、それに従う。
 - 回答（2026-12-17、ユーザー）: 残らない。Band of Misfits は、そのターンの Clean-up で捨て札になる（答え B）。

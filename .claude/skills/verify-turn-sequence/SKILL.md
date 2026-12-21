@@ -16,8 +16,10 @@ Three checks, each covering a gap the others leave. None is complete alone.
   `verify_turns::natural`) plays the self-check's games over all 33 accepted kingdom cards, with
   both agents and both `auto_single` settings, and compares the engine at every turn boundary
   with the same `Spec`. It sees what the arrangement fixes, but only along the games its seeds
-  play: in its full run no turn returned nothing (`jumps=0`), and a planted queue capacity of 2
-  passed it, so no three turns waited at once.
+  play: in its full run turns that returned nothing do occur (`jumps=552`, the boundaries where one
+  step started two turns), but it compares only the next turn and the queue there, not the
+  hands and the field, and a planted queue capacity of 2 passed it, so no three turns waited
+  at once.
 - **The Kani proofs** (`#[cfg(kani)] mod proofs` at the end of `engine/src/turn.rs`) cover
   `ExtraTurns::end_turn` and `ExtraTurns::take` over every queue of up to four entries, every
   pair of turns earned and every previous turn, reachable or not. They say nothing about cards,
@@ -232,13 +234,13 @@ could not tell). It fails on any difference, and on a zero in a count that says 
 never reached a case. The small run requires a nonzero `games`, `boundaries`, `outpost_turns`,
 `possessed_turns`, `possessed_decisions`, `owed_draws`, `owed_after_another_turn` and
 `changed_before_start`, and `start_trashes` when the pool holds Ratcatcher: over sixteen seeds
-(`NATURAL_SEED` unset and 1 to 15) at 40 games per agent over the 30 cards, their smallest
-values were 80, 7440, 103, 12 (seed 11), 58, 102, 97, 251 and 168 (seed 3), so the smallest
-margin above the guard's zero is `possessed_turns`' 12. `lapsed`, `ends_with_turns_waiting`, `ties`, `short_hands` and
-`set_aside_returns` fell to 2, 0, 0, 0 and 2 there, so only the full run requires them. So does
-`carriages_staying` when the pool holds Royal Carriage: over the same sixteen seeds and the 32
-cards it ranged from 0 (seeds 6, 9 and 12) to 9, 7 at the default seed, with `wrong=0` at every
-seed; the full run gave 1683. Since the small run may see no Carriage stay, the guard of the
+(`NATURAL_SEED` unset and 1 to 15) at 40 games per agent over the 33 cards, their smallest
+values were 80, 8033, 103, 7 (seed 3), 28 (seed 3), 85, 83, 296 and 98 (seed 5), so the smallest
+margin above the guard's zero is `possessed_turns`' 7. `lapsed`, `ends_with_turns_waiting`, `ties`, `short_hands` and
+`set_aside_returns` fell to 1, 0, 0, 0 and 0 there, so only the full run requires them. So does
+`carriages_staying` when the pool holds Royal Carriage: over the same sixteen seeds and the 33
+cards it ranged from 0 (the default seed and seed 3) to 8, with `wrong=0` at every
+seed; the full run gave 1792. Since the small run may see no Carriage stay, the guard of the
 stay in plain `cargo test` is the three Carriage tests built from plays
 (`a_called_carriage_stays_exactly_while_the_card_it_replayed_stays`,
 `a_carriage_called_after_the_first_outpost_stays_with_it`,
