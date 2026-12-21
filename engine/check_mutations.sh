@@ -356,7 +356,7 @@ expect play_forgotten_without_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN\)/false/'" \
+  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, DRAWN_POSSESSED)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
