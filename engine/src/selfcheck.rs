@@ -15,7 +15,7 @@ use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
-use crate::ids::{id, info, CardId, Player, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
@@ -1304,8 +1304,9 @@ impl Chance for Capped {
     }
 }
 
-/// The seeds of game `g`: the chance source's and the agent's, apart.
-fn seeds(seed: u64, g: u64) -> (u64, u64) {
+/// The seeds of game `g`: the chance source's and the agent's, apart. Public so that
+/// `examples/capped.rs` plays a game again move for move.
+pub fn seeds(seed: u64, g: u64) -> (u64, u64) {
     let mut r = Rng::new(seed ^ g.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     (r.next_u64(), r.next_u64())
 }
@@ -1341,6 +1342,75 @@ pub fn choose(agent: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choice
         }
         _ => uniform(rng),
     }
+}
+
+/// A read-only copy of what `examples/capped.rs` reports about a state at a decision: the turn
+/// in progress, the counts of the turn and each player's Debt, the cards each player owns, and
+/// the Supply piles. It changes no game.
+#[derive(Clone, Debug)]
+pub struct Glance {
+    pub number: u16,
+    pub player: Player,
+    pub phase: Phase,
+    pub actions: u8,
+    pub buys: u8,
+    pub coins: u16,
+    pub debt: [u8; Player::COUNT],
+    /// What each player owns, a card and its count for each kind present, in slot order.
+    pub owned: [Vec<(CardId, u8)>; Player::COUNT],
+    /// The cards each player has in play, in the same form.
+    pub in_play: [Vec<(CardId, u8)>; Player::COUNT],
+    /// How many cards each player has in hand, deck, discard pile, in play and on the Tavern mat.
+    pub sizes: [[u16; 5]; Player::COUNT],
+    /// The landscapes of the game (Events and Ways), and the card set aside for Way of the Mouse.
+    pub landscapes: Vec<CardId>,
+    pub mouse: Option<CardId>,
+    /// Each Supply pile: its card, the cards left, and its cost in this game.
+    pub supply: Vec<(CardId, u8, Cost)>,
+}
+
+/// The glance at `s`.
+pub fn glance(s: &State) -> Glance {
+    let owned = |p: Player| s.zones.owned(p).iter().map(|(k, n)| (s.id(k), n)).collect();
+    let in_play = |p: Player| {
+        s.kinds.slots().filter_map(|k| Some((s.id(k), s.count(Loc::InPlay(p), k))).filter(|&(_, n)| n > 0)).collect()
+    };
+    Glance {
+        number: s.turn.number,
+        player: s.turn.player,
+        phase: s.turn.phase,
+        actions: s.turn.actions,
+        buys: s.turn.buys,
+        coins: s.turn.coins,
+        debt: [s.tokens[0].debt, s.tokens[1].debt],
+        owned: [owned(Player::P0), owned(Player::P1)],
+        in_play: [in_play(Player::P0), in_play(Player::P1)],
+        sizes: [Player::P0, Player::P1].map(|p| {
+            [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p), Loc::Tavern(p)].map(|at| s.size(at) as u16)
+        }),
+        landscapes: s.landscapes.ids.as_slice().to_vec(),
+        mouse: s.landscapes.mouse.map(|m| s.id(m)),
+        supply: s.kinds.slots().map(|k| (s.id(k), s.count(Loc::Supply, k), s.cost_of(k))).collect(),
+    }
+}
+
+/// The number of the turn in progress: what the turn cap is compared with.
+pub fn turn_number(s: &State) -> u16 {
+    s.turn.number
+}
+
+/// Whether `a` and `b` are the same state apart from the number of the turn: every zone, token,
+/// frame and pending effect equal. A game that repeats a state this way is in a loop.
+pub fn same_apart_from_turn_number(a: &State, b: &State) -> bool {
+    let mut a = *a;
+    a.turn.number = b.turn.number;
+    a == *b
+}
+
+/// The turn, the frame stack and the pending effects of `s` as text, for a game that stops
+/// where it should not.
+pub fn describe(s: &State) -> String {
+    format!("turn {:?}\nstack {:?}\npending {:?}", s.turn, s.stack, s.pending)
 }
 
 /// Whether "play all" plays `p`'s cards of kind `k`: a Treasure marked safe.
