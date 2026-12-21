@@ -1399,12 +1399,53 @@ pub fn turn_number(s: &State) -> u16 {
     s.turn.number
 }
 
-/// Whether `a` and `b` are the same state apart from the number of the turn: every zone, token,
-/// frame and pending effect equal. A game that repeats a state this way is in a loop.
-pub fn same_apart_from_turn_number(a: &State, b: &State) -> bool {
-    let mut a = *a;
-    a.turn.number = b.turn.number;
-    a == *b
+/// `s` without the counters that only count, so that two states with the same form play on alike
+/// under the same choices and chance outcomes:
+/// - the turn number, kept only as whether it is past 0: play reads nothing else of it (`start_turn`
+///   and `previous_was_mine` in turn.rs); the turn cap and the result's turn count read it, and are
+///   not play;
+/// - each player's count of normal turns, kept only as their difference: play reads only which
+///   player has taken fewer (who takes the next normal turn, and the tie-break);
+/// - the count of extra turns dropped, which only the checks read;
+/// - the in-play records' indices and generations, put in the observation's canonical form with
+///   every handle the frames and pending effects hold (`Zones::canonical_records`): a free record's
+///   generation counts the plays into its index, and the observation holds that a player's view of
+///   the records does not depend on either.
+/// Every other field is kept, VP tokens among them (the score reads them).
+pub fn without_counters(s: &State) -> State {
+    use crate::frame::Holds;
+    struct Moved<'a>(crate::zones::Relabel<'a>);
+    impl crate::frame::Hidden for Moved<'_> {
+        fn drawn(&mut self, _: Player, _: Types, _: &mut crate::ids::Slot) {}
+        fn unreached(&mut self, _: &'static str) {}
+        fn record(&mut self, r: &mut crate::zones::PlayRef) {
+            *r = self.0.handle(*r);
+        }
+    }
+    let mut c = *s;
+    c.turn.number = c.turn.number.min(1);
+    let least = c.tokens[0].normal_turns.min(c.tokens[1].normal_turns);
+    for t in &mut c.tokens {
+        t.normal_turns -= least;
+    }
+    c.extra.dropped = 0;
+    let mut places = [0u64; crate::zones::IN_PLAY_CAP];
+    let mut moved = Moved(c.zones.canonical_records(&mut places, false));
+    for f in c.stack.as_mut_slice() {
+        f.hidden(&mut moved);
+    }
+    for e in c.pending.entries_mut() {
+        e.hosts = moved.0.hosts(e.hosts);
+        if let Some(f) = &mut e.frame {
+            f.hidden(&mut moved);
+        }
+    }
+    c
+}
+
+/// Whether `a` and `b` are the same state apart from the counters `without_counters` drops.
+pub fn same_apart_from_counters(a: &State, b: &State) -> bool {
+    without_counters(a) == without_counters(b)
 }
 
 /// The turn, the frame stack and the pending effects of `s` as text, for a game that stops

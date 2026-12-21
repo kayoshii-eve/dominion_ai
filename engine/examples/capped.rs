@@ -1,13 +1,14 @@
 // Prints, for every game the self-check would stop at the turn cap, a record of how it got
 // there: seed, kingdom, landscapes, agent, a summary of its last 50 turns and a class.
 //
-// `cargo run --release --example capped -- <games> <seed> <pool> <uniform|greedy|batch> [turn cap] [decision cap]`
+// `cargo run --release --example capped -- <games> <seed> <pool> <uniform|greedy|batch> [turn cap] [decision cap] [later cap]`
 //
 // `uniform` and `greedy` play the games of `examples/selfcheck.rs` move for move (same seeds, same agent,
 // same turn cap, default 1000). `batch` plays the games of the batch check's losslessness pass
 // (`examples/batch.rs check`: random play, and Greedy at every game with `g % 4 >= 2` when the pool has
 // Possession), whose default stop is a turn number past 32,767 or 100,000 decisions. A decision cap of
-// 0 means none.
+// 0 means none. The later cap (default 10,000 for `uniform` and `greedy`, none for `batch`; 0 means
+// none) is the turn each capped game is played on to, with no decision cap.
 //
 // `cargo run --release --example capped -- game <seed> <pool> <uniform|greedy> <game> <from turn> <to turn>` tells one
 // game turn by turn instead.
@@ -18,10 +19,15 @@
 //
 // A record covers the 50 turns before the stop (and the turn the stop falls in, when it falls in the
 // middle of one: the batch check stops after a count of decisions). Classes, by a mechanical test on them:
+// - `Dead`: a search from the stopping state over every legal choice and every chance outcome reaches
+//   every state the game can reach (states equal by `same_apart_from_counters` counted once), at most
+//   2,000, and none is over: no play ends the game.
+// The other classes are the games the search did not close:
 // - `A`: no player gained a card, and a Card was legal at a Buy decision: the agents chose not to end.
 // - `B`: no player gained a card, and no Buy decision of the 50 turns had a Card legal.
-// - `C`: cards were gained, and two turn starts of the 50 are the same state apart from the turn number.
+// - `C`: cards were gained, and two turn starts of the 50 are the same state apart from the counters.
 // - `D`: anything else.
+// With a later cap the game is also played on to that turn, and the record says whether it ended.
 //
 // A player is called forced when every decision of every turn of theirs in the 50 turns had one
 // legal choice; a forced player's game and every class D game print the stopping state's turn, frame
@@ -35,10 +41,13 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use dominion_engine::selfcheck::{
-    self, choose, describe, glance, random_kingdom_of, random_kingdom_with, same_apart_from_turn_number, seeds, Agent,
-    Glance,
+    self, choose, describe, glance, random_kingdom_of, random_kingdom_with, same_apart_from_counters, seeds,
+    without_counters, Agent, Glance,
 };
-use dominion_engine::{Asker, CardId, Choice, Decision, Legal, Phase, Player, Rng, Rules, State, Status};
+use dominion_engine::{
+    Asker, CardId, Chance, Choice, Decision, DrawEvent, DrawPick, FateDeck, Legal, Phase, Player, Rng, Rules, State,
+    Status,
+};
 
 /// How many turns before the stop a record covers.
 const WINDOW: u16 = 50;
@@ -190,23 +199,127 @@ impl Trace {
         self.absorb(owned_map(&glance(s)));
     }
 
-    /// Two turn starts of the window are the same state apart from the turn number.
+    /// Two turn starts of the window are the same state apart from the counters.
     fn repeats(&self) -> bool {
         (0..self.starts.len())
-            .any(|i| (i + 1..self.starts.len()).any(|j| same_apart_from_turn_number(&self.starts[i], &self.starts[j])))
+            .any(|i| (i + 1..self.starts.len()).any(|j| same_apart_from_counters(&self.starts[i], &self.starts[j])))
     }
 }
 
+/// A chance source that answers from a list of outcomes and notes how many each question had, so
+/// that a search tries every sequence of chance outcomes of a step in turn.
+struct Script {
+    /// Per question of the step: the outcome taken, and how many there were.
+    path: Vec<(u16, u16)>,
+    at: usize,
+}
+
+impl Script {
+    fn take(&mut self, n: u16) -> u16 {
+        if self.at == self.path.len() {
+            self.path.push((0, n));
+        }
+        let (k, m) = self.path[self.at];
+        assert_eq!(m, n, "the same state, choice and outcomes ask the same question");
+        self.at += 1;
+        k
+    }
+
+    /// Moves to the next sequence of outcomes; false once every sequence was tried.
+    fn advance(&mut self) -> bool {
+        self.at = 0;
+        while let Some(last) = self.path.last_mut() {
+            if last.0 + 1 < last.1 {
+                last.0 += 1;
+                return true;
+            }
+            self.path.pop();
+        }
+        false
+    }
+}
+
+impl Chance for Script {
+    fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+        let mut picks = Vec::new();
+        ev.each(&mut |_, _, p| picks.push(p));
+        let k = self.take(picks.len() as u16);
+        picks[usize::from(k)]
+    }
+
+    fn fate(&mut self, _: FateDeck, remaining: u16) -> u8 {
+        let bits: Vec<u8> = (0..16).filter(|&i| remaining >> i & 1 != 0).collect();
+        bits[usize::from(self.take(bits.len() as u16))]
+    }
+}
+
+/// The most states, and the most chance sequences of one step, the search tries.
+const SEARCH_STATES: usize = 2_000;
+const SEARCH_OUTCOMES: u32 = 10_000;
+
+/// What the search from a state finds over every legal choice and every chance outcome.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reach {
+    /// Every state the game can reach, this many, and none is over: no play ends the game.
+    Closed(usize),
+    /// A play that ends the game.
+    Ends,
+    /// More states or outcomes than the search tries: not decided.
+    Open,
+}
+
+/// The states reachable from `from`, breadth first, each kept once up to `same_apart_from_counters`.
+fn reach(from: &State) -> Reach {
+    // The states to go on from, and the form each is compared in.
+    let (mut seen, mut keys) = (vec![*from], vec![without_counters(from)]);
+    let mut next = 0;
+    while next < seen.len() {
+        let s = seen[next];
+        next += 1;
+        for &c in s.legal().as_slice() {
+            let mut script = Script { path: Vec::new(), at: 0 };
+            let mut tried = 0u32;
+            loop {
+                let mut t = s;
+                t.step(c, &mut script).expect("a choice from the legal list");
+                if t.decision().is_none() {
+                    return Reach::Ends;
+                }
+                let key = without_counters(&t);
+                if !keys.contains(&key) {
+                    if seen.len() == SEARCH_STATES {
+                        return Reach::Open;
+                    }
+                    seen.push(t);
+                    keys.push(key);
+                }
+                tried += 1;
+                if !script.advance() {
+                    break;
+                }
+                if tried == SEARCH_OUTCOMES {
+                    return Reach::Open;
+                }
+            }
+        }
+    }
+    Reach::Closed(seen.len())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Class {
+    Dead,
     A,
     B,
     C,
     D,
 }
 
-/// The class of a game from its last turns, by the tests in the head comment.
-fn classify(turns: &[TurnSum], repeats: bool) -> Class {
+/// The class of a game from the search from its stop and its last turns, by the tests in the head comment.
+fn classify(turns: &[TurnSum], repeats: bool, reach: Reach) -> Class {
+    if matches!(reach, Reach::Closed(_)) {
+        return Class::Dead;
+    }
     let gained = turns.iter().any(|t| t.gained.iter().any(|m| !m.is_empty()));
     let buy_legal = turns.iter().any(|t| t.buy_options > 0);
     match (gained, buy_legal, repeats) {
@@ -459,8 +572,17 @@ fn scan_line(spec: &Spec, scan: &Scan) -> String {
     s
 }
 
-/// The record of capped game `g`.
-fn record(spec: &Spec, g: u64, stop: u16) -> (Class, String) {
+/// What the record of a capped game gives the summary.
+struct Kept {
+    class: Class,
+    repeats: bool,
+    /// With a later cap: whether the game ended by it.
+    ended_later: Option<bool>,
+    text: String,
+}
+
+/// The record of capped game `g`; with `later`, the game is also played on to that turn.
+fn record(spec: &Spec, g: u64, stop: u16, later: Option<u16>) -> Kept {
     let (s0, _, _) = start(spec, g);
     let g0 = glance(&s0);
     let from = stop.saturating_sub(WINDOW).max(1);
@@ -468,19 +590,35 @@ fn record(spec: &Spec, g: u64, stop: u16) -> (Class, String) {
     assert!(matches!(end, End::Capped(n) if n == stop), "game {g} replays to the same stop");
     let trace = trace.expect("a trace was asked for");
     let repeats = trace.repeats();
-    let class = classify(&trace.turns, repeats);
+    let reached = reach(&last);
+    let class = classify(&trace.turns, repeats, reached);
+    let later_end = later.map(|cap| {
+        let (end, _, _) = play(&Spec { turn_cap: cap, decision_cap: None, ..*spec }, g, None);
+        match end {
+            End::Finished(n) => Some(n),
+            End::Capped(_) => None,
+        }
+    });
+    assert!(
+        class != Class::Dead || !matches!(later_end, Some(Some(_))),
+        "game {g}: the search found no play that ends it, and it ended"
+    );
     let (chance_seed, agent_seed) = seeds(spec.seed, g);
     let kingdom = card_names(&g0);
     let mut out = String::new();
     writeln!(
         out,
-        "capped game={g} agent={:?} pool={} seed={} chance_seed={chance_seed} agent_seed={agent_seed} auto_single={} stop_turn={stop} class={class:?} exact_repeat={repeats}",
+        "capped game={g} agent={:?} pool={} seed={} chance_seed={chance_seed} agent_seed={agent_seed} auto_single={} stop_turn={stop} class={class:?} exact_repeat={repeats} search={reached:?}",
         agent_of(spec, g),
         spec.pool.len(),
         spec.seed,
         g % 2 == 0,
     )
     .expect("a string");
+    if let (Some(cap), Some(end)) = (later, later_end) {
+        let said = end.map_or_else(|| "no".to_string(), |n| format!("turn {n}"));
+        writeln!(out, "  played on to turn {cap}: ended {said}").expect("a string");
+    }
     writeln!(out, "  kingdom+landscapes: {}", kingdom.join(", ")).expect("a string");
     writeln!(
         out,
@@ -521,7 +659,7 @@ fn record(spec: &Spec, g: u64, stop: u16) -> (Class, String) {
     if class == Class::D || (0..Player::COUNT).any(|p| forced(&trace.turns, p)) {
         writeln!(out, "  stop state: {}", shorten(&describe(&last))).expect("a string");
     }
-    (class, out)
+    Kept { class, repeats, ended_later: later_end.map(|e| e.is_some()), text: out }
 }
 
 /// The text of `describe` with the empty slots of the stack dropped and every line cut at 600 characters.
@@ -577,6 +715,9 @@ fn main() -> ExitCode {
     let turn_cap = u16::try_from(num(4).unwrap_or(default_turns)).expect("a turn cap below 65536");
     let decision_cap = Some(num(5).unwrap_or(default_decisions)).filter(|&n| n > 0);
     let spec = Spec { pool, seed: num(1).expect("seed"), mode, turn_cap, decision_cap };
+    let default_later = if mode == Mode::Batch { 0 } else { 10_000 };
+    let later = Some(u16::try_from(num(6).unwrap_or(default_later)).expect("a later cap below 65536"))
+        .filter(|&n| n > turn_cap);
     let t = Instant::now();
     let mut scan = Scan::default();
     for part in parallel(|part, parts| scan_range(&spec, games, part, parts)) {
@@ -598,26 +739,35 @@ fn main() -> ExitCode {
     println!("{}", scan_line(&spec, &scan));
     println!("scan seconds {:.2}", t.elapsed().as_secs_f64());
     let list = scan.capped.clone();
-    let mut records: Vec<(u64, Class, String)> = parallel(|part, parts| {
+    let mut records: Vec<(u64, Kept)> = parallel(|part, parts| {
         list.iter()
             .enumerate()
             .filter(|(i, _)| *i as u64 % parts == part)
-            .map(|(_, &(g, stop))| {
-                let (class, text) = record(&spec, g, stop);
-                (g, class, text)
-            })
+            .map(|(_, &(g, stop))| (g, record(&spec, g, stop, later)))
             .collect::<Vec<_>>()
     })
     .into_iter()
     .flatten()
     .collect();
     records.sort_by_key(|r| r.0);
-    let mut counts = BTreeMap::new();
-    for (_, class, text) in &records {
-        *counts.entry(format!("{class:?}")).or_insert(0u64) += 1;
-        print!("{text}");
+    // Per class: games, games with an exact repeat, games that ended by the later cap.
+    let mut counts: BTreeMap<Class, (u64, u64, u64)> = BTreeMap::new();
+    for (_, kept) in &records {
+        let e = counts.entry(kept.class).or_default();
+        e.0 += 1;
+        e.1 += u64::from(kept.repeats);
+        e.2 += u64::from(kept.ended_later == Some(true));
+        print!("{}", kept.text);
     }
-    println!("classes {counts:?} of {} capped games", records.len());
+    println!(
+        "classes {:?} of {} capped games",
+        counts.iter().map(|(c, n)| (c, n.0)).collect::<BTreeMap<_, _>>(),
+        records.len()
+    );
+    println!("exact_repeat {:?}", counts.iter().map(|(c, n)| (c, n.1)).collect::<BTreeMap<_, _>>());
+    if let Some(cap) = later {
+        println!("ended_by_{cap} {:?}", counts.iter().map(|(c, n)| (c, n.2)).collect::<BTreeMap<_, _>>());
+    }
     println!("seconds {:.2}", t.elapsed().as_secs_f64());
     ExitCode::SUCCESS
 }
@@ -639,18 +789,65 @@ mod tests {
     fn a_window_where_nobody_gains_but_a_card_was_legal_is_class_a_and_without_a_legal_card_class_b() {
         let mut turns = vec![turn(1, 0), turn(2, 1)];
         turns[1].buy_options = 3;
-        assert_eq!(classify(&turns, false), Class::A);
-        assert_eq!(classify(&turns, true), Class::A, "a repeat does not move a game out of class A");
+        assert_eq!(classify(&turns, false, Reach::Open), Class::A);
+        assert_eq!(classify(&turns, true, Reach::Open), Class::A, "a repeat does not move a game out of class A");
         turns[1].buy_options = 0;
-        assert_eq!(classify(&turns, false), Class::B);
+        assert_eq!(classify(&turns, false, Reach::Open), Class::B);
+        assert_eq!(classify(&turns, false, Reach::Ends), Class::B);
+        assert_eq!(classify(&turns, true, Reach::Closed(3)), Class::Dead, "a closed search decides the class");
     }
 
     #[test]
     fn a_window_with_a_gain_is_class_c_when_a_state_repeats_and_class_d_when_not() {
         let mut turns = vec![turn(1, 0), turn(2, 1)];
         turns[0].gained[1].insert(silver(), 1);
-        assert_eq!(classify(&turns, true), Class::C);
-        assert_eq!(classify(&turns, false), Class::D);
+        assert_eq!(classify(&turns, true, Reach::Open), Class::C);
+        assert_eq!(classify(&turns, false, Reach::Open), Class::D);
+        assert_eq!(classify(&turns, false, Reach::Closed(9)), Class::Dead);
+    }
+
+    /// Pool 34, Greedy, seed 1, as `capped 20000 1 34 greedy` plays it: in game 286 each player ends
+    /// with one Ratcatcher and Debt; in game 4258 one player holds one Overlord, which it can play as an Action that gives coins, and the game ends at turn 1,303.
+    fn way_greedy(turn_cap: u16) -> Spec {
+        Spec { pool: &WAY_POOL, seed: 1, mode: Mode::Agent(Agent::Greedy), turn_cap, decision_cap: None }
+    }
+
+    #[test]
+    fn turn_starts_of_a_replayed_game_that_loops_compare_equal_apart_from_the_counters_and_real_changes_do_not() {
+        let trace = play(&way_greedy(1000), 286, Some(951)).2.expect("a trace");
+        assert!(trace.repeats(), "game 286 loops in its last turns");
+        let s = &trace.starts;
+        let same: Vec<(usize, usize)> = (0..s.len())
+            .flat_map(|i| (i + 1..s.len()).map(move |j| (i, j)))
+            .filter(|&(i, j)| same_apart_from_counters(&s[i], &s[j]))
+            .collect();
+        for &(i, j) in &same {
+            assert_ne!(selfcheck::turn_number(&s[i]), selfcheck::turn_number(&s[j]), "only the counters differ");
+        }
+        assert!(!same_apart_from_counters(&s[0], &s[1]), "two turn starts in a row are different players' turns");
+        // Early in the same game cards are bought and trashed: a player's turn starts with different
+        // numbers of cards owned are different states.
+        let early = play(&way_greedy(30), 286, Some(1)).2.expect("a trace");
+        let pairs: Vec<(usize, usize)> = (0..early.turns.len())
+            .flat_map(|i| (i + 1..early.turns.len()).map(move |j| (i, j)))
+            .filter(|&(i, j)| {
+                let (a, b) = (&early.turns[i], &early.turns[j]);
+                a.player == b.player && a.owned != b.owned
+            })
+            .collect();
+        assert!(!pairs.is_empty());
+        assert!(pairs.iter().all(|&(i, j)| !same_apart_from_counters(&early.starts[i], &early.starts[j])));
+    }
+
+    #[test]
+    fn the_search_closes_on_a_game_no_play_can_end_and_not_on_one_that_ends_after_the_cap() {
+        let (end, last, _) = play(&way_greedy(1000), 286, None);
+        assert!(matches!(end, End::Capped(1001)));
+        assert!(matches!(reach(&last), Reach::Closed(_)), "{:?}", reach(&last));
+        let (end, last, _) = play(&way_greedy(1000), 4258, None);
+        assert!(matches!(end, End::Capped(_)));
+        assert!(!matches!(reach(&last), Reach::Closed(_)));
+        assert!(matches!(play(&way_greedy(10_000), 4258, None).0, End::Finished(1303)));
     }
 
     #[test]
@@ -751,7 +948,7 @@ mod tests {
         let scan = scan_range(&spec, 150, 0, 1);
         // A game with every decision asked (an odd game), so that each turn of the window has a record.
         let &(g, stop) = scan.capped.iter().find(|&&(g, stop)| g % 2 == 1 && stop == 41).expect("a capped game");
-        let (class, text) = record(&spec, g, stop);
+        let Kept { class, text, .. } = record(&spec, g, stop, None);
         assert!(text.starts_with(&format!("capped game={g} agent=Greedy pool=34 seed=7 ")), "{text}");
         assert!(text.contains(&format!("stop_turn={stop} class={class:?}")), "{text}");
         assert!(text.contains("window turns 1..40 (40 turns)"), "{text}");
@@ -797,7 +994,7 @@ mod tests {
             ),
             "{line}"
         );
-        let (_, text) = record(&spec, 0, scan.capped[0].1);
+        let text = record(&spec, 0, scan.capped[0].1, None).text;
         assert!(text.contains("window turns 1.."), "{text}");
     }
 }
