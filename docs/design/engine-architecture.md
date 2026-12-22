@@ -516,6 +516,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | フレーム | 欄 | 知ってよい人 | 出典か仮定 |
 |---|---|---|---|
 | Library `Skip` | `card`（引いたばかりの Action） | 持ち主と、持ち主のターンを操る人と、その札の山札の位置を見ていた人（試金石の第1群の単位、`Own::drawn_seen`） | Dominion2nd p.13（Library は札を1枚ずつ見て手札に入れるか脇に置く）、p.9（手札の中身は非公開）、Dominion-Alchemy-Rules p.5（操る人は手札を見る）。`drawn` |
+| Way of the Rat `DiscardTreasure` | `copy`（Way に使った札の種類） | 全員 | Way を使った札は場にあり公開（Dominion-Menagerie-Rules p.3）。`cards` |
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |

@@ -15,7 +15,7 @@ use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Counters, Frame, Measure, Paused, Started, Steps};
-use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, Types, BOONS};
 use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::Kingdom;
@@ -222,7 +222,17 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 65] = WAYS_POOL;
+
+/// The cards of pool 41 and the thirteen Seaside cards, and the six Ways that are no kind of card:
+/// pool 48. About half its kingdoms without Way of the Mouse have one of the six (`with_ways`).
+pub const WAYS_POOL: [&str; 65] = joined(&BEFORE_WAYS, &PLAIN_WAYS);
+
+const BEFORE_WAYS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+
+/// The Ways that play no card.
+const PLAIN_WAYS: [&str; 6] =
+    ["Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep", "Way of the Squirrel"];
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -240,7 +250,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 38
-/// and the Alchemy cards (41, `ALCHEMY_POOL`). Each draws, seed for seed, the kingdoms the
+/// and the Alchemy cards (41, `ALCHEMY_POOL`), or all of those and the six plain Ways (48,
+/// `WAYS_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -255,6 +266,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
+        48 => Some(&WAYS_POOL),
         _ => None,
     }
 }
@@ -411,6 +423,8 @@ struct DruidRecord {
     chosen: Option<(Player, CardId)>,
     /// The turn in progress: The River's Gifts each player chose, and of them the draws made.
     rivers: [u8; Player::COUNT],
+    /// Plays by Way of the Squirrel in the turn in progress, two cards each when it ends.
+    squirrels: u16,
     drawn: [u8; Player::COUNT],
     /// The possessed player's cards trashed before the turn in progress (`TrashRecord`).
     possessed: u64,
@@ -422,7 +436,16 @@ impl DruidRecord {
     fn of(s: &State) -> Option<DruidRecord> {
         let three = s.fate.druid?.map(|b| b.id());
         let counts = Druids { games: 1, ..Druids::default() };
-        Some(DruidRecord { three, counts, chosen: None, rivers: [0; 2], drawn: [0; 2], possessed: 0, wrong: None })
+        Some(DruidRecord {
+            three,
+            counts,
+            chosen: None,
+            rivers: [0; 2],
+            squirrels: 0,
+            drawn: [0; 2],
+            possessed: 0,
+            wrong: None,
+        })
     }
 
     /// A choice, made in `s` when a caller made it: a Boon of Druid's, or the end-of-turn window's
@@ -444,7 +467,8 @@ impl DruidRecord {
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
                 if let Some(s) = s {
                     let full = u16::from(s.turn.cleanup_draw) + u16::from(self.drawn[p]);
-                    if !self.holds(s, d.subject, &[full], trashes) {
+                    let with: Vec<u16> = (0..=self.squirrels).map(|n| full + 2 * n).collect();
+                    if !self.holds(s, d.subject, &with, trashes) {
                         self.wrong = Some("The River's Gift drew before the hand for the next turn was drawn");
                     }
                 }
@@ -518,7 +542,8 @@ impl DruidRecord {
         let ended = over || next > 0;
         // Outpost may have been played in this very step.
         let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
-        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + u16::from(self.rivers[p.index()]));
+        let gifts = u16::from(self.rivers[p.index()]) + 2 * self.squirrels;
+        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + gifts);
         let wrong = if let Some(wrong) = self.wrong {
             Some(wrong.to_string())
         } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
@@ -669,6 +694,17 @@ impl OwedRecord {
     fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
         if let (Asker::Card(id::THRONE_ROOM), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_)))));
+        }
+        // A plain Way plays no set-aside card that the log would show: the play counted last owes
+        // nothing.
+        if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {
+            if way != id::WAY_OF_THE_MOUSE {
+                if let Some((p, card, n)) = self.latest.take() {
+                    if card != id::TACTICIAN {
+                        *self.by[p.index()].entry(card).or_default() -= n;
+                    }
+                }
+            }
         }
     }
 
@@ -935,6 +971,8 @@ pub struct Ways {
     pub durations: u64,
     pub in_place: u64,
     pub possessed: u64,
+    /// Of the chosen, the plays by each plain Way, in `PLAIN_WAYS` order: no play of another card.
+    pub plain: [u64; 6],
 }
 
 impl Ways {
@@ -946,6 +984,11 @@ impl Ways {
             return;
         }
         self.chosen += 1;
+        if let Choice::Card(way) = c {
+            if let Some(i) = PLAIN_WAYS.iter().position(|&w| w == way.name()) {
+                self.plain[i] += 1;
+            }
+        }
         let played = match w.me.this {
             This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
             This::Supply(k) => k,
@@ -957,13 +1000,115 @@ impl Ways {
     }
 
     fn absorb(&mut self, later: &Ways) {
-        let Ways { games, offered, chosen, durations, in_place, possessed } = *later;
+        let Ways { games, offered, chosen, durations, in_place, possessed, plain } = *later;
+        self.plain.iter_mut().zip(plain).for_each(|(total, n)| *total += n);
         self.games += games;
         self.offered += offered;
         self.chosen += chosen;
         self.durations += durations;
         self.in_place += in_place;
         self.possessed += possessed;
+    }
+}
+
+/// What a plain Way gives, counted from the choice and the state before it, apart from the
+/// engine's run of it: the turn's Actions and coins, its player's hand and, for Way of the Rat,
+/// the pile of the played card, compared at the next choice of the turn that is not the Way's own;
+/// and the cards Way of the Squirrel adds to the next hand.
+#[derive(Clone, Copy, Debug, Default)]
+struct WayRecord {
+    due: Option<WayDue>,
+    /// The kind the latest Way of the Rat was used on.
+    copy: Option<Slot>,
+    /// Plays by Way of the Squirrel this turn.
+    squirrels: u16,
+    wrong: Option<(WayDue, [u16; 4])>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WayDue {
+    way: CardId,
+    player: Player,
+    turn: u16,
+    /// Actions, coins, cards in hand, cards in the copied pile.
+    has: [u16; 4],
+}
+
+impl WayRecord {
+    fn now(s: &State, p: Player, copy: Option<Slot>) -> [u16; 4] {
+        let pile = copy.map_or(0, |k| u16::from(s.count(Loc::Supply, k)));
+        // Paying Debt takes a coin for a token, so the two are counted together.
+        let debt = u16::from(s.tokens[s.turn.player.index()].debt);
+        [u16::from(s.turn.actions), s.turn.coins + debt, s.size(Loc::Hand(p)), pile]
+    }
+
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if let Some(due) = self.due {
+            if d.kind.asker != Asker::Card(due.way) {
+                self.due = None;
+                let has = WayRecord::now(s, due.player, self.copy);
+                // Clean-up resets the counters before the turn's number moves.
+                if due.turn == s.turn.number && s.turn.phase != Phase::Cleanup && due.has != has {
+                    self.wrong = Some((due, has));
+                }
+            }
+        }
+        let mut due = |way, player, has| self.due = Some(WayDue { way, player, turn: s.turn.number, has });
+        let p = d.subject;
+        match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => {
+                let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return };
+                let p = w.me.owner();
+                self.copy = chooses_way(s).filter(|_| way == id::WAY_OF_THE_RAT);
+                let [actions, coins, hand, pile] = WayRecord::now(s, p, self.copy);
+                let drawable = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
+                if way == id::WAY_OF_THE_MOLE {
+                    due(way, p, [actions + 1, coins, (hand + drawable).min(3), pile]);
+                } else if way == id::WAY_OF_THE_OWL {
+                    due(way, p, [actions, coins, hand.max((hand + drawable).min(6)), pile]);
+                } else if way == id::WAY_OF_THE_OX {
+                    due(way, p, [actions + 2, coins, hand, pile]);
+                } else if way == id::WAY_OF_THE_SHEEP {
+                    due(way, p, [actions, coins + 2, hand, pile]);
+                } else if way == id::WAY_OF_THE_SQUIRREL {
+                    self.squirrels += 1;
+                    due(way, p, [actions, coins, hand, pile]);
+                }
+            }
+            (Asker::Card(by), 0, c) if by == id::WAY_OF_THE_RAT => {
+                let [actions, coins, hand, pile] = WayRecord::now(s, p, self.copy);
+                let taken = u16::from(c != Choice::Stop);
+                due(by, p, [actions, coins, hand - taken, pile - taken.min(pile)]);
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`. `rivers`: The River's Gifts of
+    /// the turn player, which draw at the same time as Way of the Squirrel.
+    fn differs(&mut self, before: &State, s: &State, rivers: u16) -> Option<String> {
+        if let Some((due, has)) = self.wrong {
+            let names = "Actions, coins, hand and copied pile";
+            return Some(format!("{} left {has:?} {names}, {:?} due", due.way.name(), due.has));
+        }
+        let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
+        if !over && next == 0 {
+            return None;
+        }
+        let squirrels = std::mem::take(&mut self.squirrels);
+        let p = before.turn.player;
+        if squirrels == 0 || !(over || next == 1 && s.turn.player != p) {
+            return None;
+        }
+        let hand = s.size(Loc::Hand(p));
+        let all = hand + s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
+        // Outpost may have been played in this very step. A possessed player's trashed cards
+        // reach the discard pile after the draws.
+        let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
+        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + 2 * squirrels + rivers);
+        let short = before.turn.kind == TurnKind::Possessed && hand < full[0];
+        let drawn = short || full.iter().any(|&n| hand == n.min(all));
+        (!drawn).then(|| format!("{hand} cards in the next hand, {full:?} drawn with {squirrels} Squirrels"))
     }
 }
 
@@ -1852,6 +1997,10 @@ impl fmt::Display for Report {
                 "way games={} offered={} chosen={} durations={} in_place={} possessed={}",
                 w.games, w.offered, w.chosen, w.durations, w.in_place, w.possessed
             )?;
+            if w.plain.iter().any(|&n| n > 0) {
+                let each: Vec<String> = PLAIN_WAYS.iter().zip(w.plain).map(|(name, n)| format!("{name}={n}")).collect();
+                writeln!(f, "plain ways {}", each.join(", "))?;
+            }
         }
         let e = &self.events;
         if e.games > 0 {
@@ -2014,10 +2163,19 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             }
         }
     };
-    if ways.contains(&"Inheritance") && rng.below(2) == 1 {
-        let with = k.with_landscape("Inheritance").expect("the Event the run loop runs");
+    let plain: Vec<&str> = ways.iter().copied().filter(|w| PLAIN_WAYS.contains(w)).collect();
+    if !plain.is_empty() && !k.has_mouse_way() && rng.below(2) == 1 {
+        let with = k.with_landscape(plain[rng.below(plain.len() as u32) as usize]).expect("a Way the run loop runs");
         if with.capacity().is_ok() {
             k = with;
+        }
+    }
+    if ways.contains(&"Inheritance") && rng.below(2) == 1 {
+        // Refused with Way of the Rat.
+        if let Ok(with) = k.with_landscape("Inheritance") {
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     if ways.contains(&"Reckless") && rng.below(2) == 1 {
@@ -2252,7 +2410,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         }
         // The Way choice: Way of the Mouse plays its set-aside card once (Dominion-Menagerie-Rules
         // p.14), one play of that card's kind; the card that used the Way was counted already.
-        (Asker::Turn(_), 2, Choice::Card(_)) => {
+        (Asker::Turn(_), 2, Choice::Card(way)) if way == id::WAY_OF_THE_MOUSE => {
             let mouse = s.landscapes.mouse.expect("only a game with Way of the Mouse asks the Way choice");
             *out.entry(s.id(mouse)).or_default() += 1;
         }
@@ -2510,6 +2668,7 @@ struct Game {
     trashes: TrashRecord,
     owed: OwedRecord,
     druid: Option<DruidRecord>,
+    way_gifts: WayRecord,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     /// `see_trash_to_gain`.
@@ -2659,10 +2818,11 @@ impl Game {
             resolving: Resolving::default(),
             misfits: Misfits::default(),
             overlords: Overlords::default(),
-            ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
+            ways: Ways { games: u64::from(s.has_way()), ..Ways::default() },
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
+            way_gifts: WayRecord::default(),
             druid: DruidRecord::of(s),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
@@ -2706,6 +2866,7 @@ impl Game {
         }
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
+        self.way_gifts.see(s, d, c);
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
@@ -2757,6 +2918,14 @@ impl Game {
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
+        let rivers = self.druid.as_ref().map_or(0, |r| u16::from(r.rivers[before.turn.player.index()]));
+        // The River's Gift record allows for the cards Way of the Squirrel drew in the same turn.
+        if let Some(r) = &mut self.druid {
+            r.squirrels = self.way_gifts.squirrels;
+        }
+        if self.failure.is_none() {
+            self.failure = self.way_gifts.differs(&before, s, rivers).map(|e| (Failure::Invariant, e));
+        }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }

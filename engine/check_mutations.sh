@@ -754,6 +754,28 @@ expect untold_replay_not_counted "test result: FAILED" \
   "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
   "a_replay_the_record_cannot_tell_is_read_from_the_log"
 
+# Menagerie Ways (m2-menagerie-ways): one mistake a Way, and setup's refusals.
+expect way_ox_gives_one_action "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_ox.rs 's/add_actions\(2\)/add_actions(1)/'" \
+  "cards::menagerie::way_of_the_ox::"
+expect way_sheep_gives_one_coin "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_sheep.rs 's/add_coins\(2\)/add_coins(1)/'" \
+  "cards::menagerie::way_of_the_sheep::"
+expect way_mole_draws_two "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_mole.rs 's/p\.draw\(me\.owner\(\), 3\)/p.draw(me.owner(), 2)/'" \
+  "cards::menagerie::way_of_the_mole::"
+expect way_owl_draws_to_seven "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_owl.rs 's/6u16\.saturating_sub/7u16.saturating_sub/'" \
+  "cards::menagerie::way_of_the_owl::"
+expect way_rat_discards_any_card "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_rat.rs 's/s\.types_of\(c\)\.has\(Types::TREASURE\)/c != self.copy/'" \
+  "cards::menagerie::way_of_the_rat::"
+expect way_squirrel_draws_one "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_squirrel.rs 's/draw\(f\.player, 2\)/draw(f.player, 1)/'" \
+  "cards::menagerie::way_of_the_squirrel::"
+expect setup_allows_two_ways "test result: FAILED" \
+  "edit src/setup.rs 's/\(ways\.next\(\), ways\.next\(\)\)/(ways.next(), None::<CardId>)/'" \
+  "cards::menagerie::way_of_the_rat::"
 # Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's records of the Stone's
 # coins and of the Potions made blind.
 expect familiar_curse_to_the_hand "test result: FAILED" \

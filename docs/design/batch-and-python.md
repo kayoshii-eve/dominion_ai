@@ -202,7 +202,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `turn_bought` | 1956 | () | このターンに何か買っていれば 1（もう財宝を出せない） | `bought` |
 | `turn_kind` | 1957 | () | 0 はふつうのターン、1 は Outpost の追加ターン、2 は Possession のターン | `outpost_turn`、`possessed_turn` |
 | `previous_turn_same_player` | 1958 | () | 1つ前のターンも手番のプレイヤーのものなら 1 | `previous_turn_same_player` |
-| `outpost_played` | 1959 | () | このターンに Outpost 自身の指示を実行していれば 1。Outpost を Way of the Mouse として使っただけなら 0 | `outpost_played` |
+| `outpost_played` | 1959 | () | このターンに Outpost 自身の指示を実行していれば 1。Outpost を Way として使っただけなら 0 | `outpost_played` |
 | `no_action_buys` | 1960 | () | Deluded がこの Buy フェイズに効いていれば 1（Action を買えない） | `no_action_buys` |
 | `envious_treasure` | 1961 | () | Envious がこの Buy フェイズに効いていれば 1（Silver と Gold が 1 コイン） | `envious_treasure` |
 | `cleanup_draw` | 1962 | () | このターンの Clean-up で引く枚数 | `cleanup_draw` |
@@ -262,7 +262,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `mouse_played` が別の欄なのは、Way の脇の札が王国の山を持たず、種類の欄に入らないからである。
 - `pile_trait` が山ごとに1つの数で足りるのは、準備が1つの山に2つの Trait を付けることを拒むからである。
 - 行に入れないターンの値は、A1 の印（`returned`、`return_first`）だけである。エンジンが次の決定を返すかを決める帳簿で、卓の事実ではない。
-- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless、Tomb の 5 つで、Tomb のほかはどれも持てる。
+- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mole、Mouse、Owl、Ox、Rat、Sheep、Squirrel（1局に1つ。Rat は Inheritance と組まない）、Inheritance、Trait の Cheap と Reckless、Tomb で、Tomb のほかはどれも持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
 - `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし Tomb のある対局は、勝利点トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局も、3つの Boon の列がないので同じく拒む。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
@@ -379,7 +379,7 @@ Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数>
 README の「What encoding version 3 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_3_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
 - ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
-- トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す 53 枚の王国カードでは、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe が待っている項目を作る。
+- トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す 53 枚の王国カードでは、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe が待っている項目を作る。Way of the Squirrel も、ターンの終わりの引きを待つ項目を作る。
 - 選んでいる途中（`Own::selected`）: Cellar や Chapel のような集合を選ぶ決定で、決める人がすでに選んだ札。選んだ後の行が選ぶ前の行とバイト単位で等しいことがあり、記憶のない方策は何を選んだかを知れない。
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
 - フレーム（`Stack`、`unreached`）: 止まっているカードの効果の公開の欄と、観測が隠せなかったフレームの欄の数（`Observation::unreached`。準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる）。方策は尋ねられている決定（`asker`、`step`）は見えるが、尋ねた効果が持っているものは見えない。
