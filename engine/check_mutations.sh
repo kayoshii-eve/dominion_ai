@@ -4,9 +4,14 @@
 # the number of unit tests separately. The copies are checked by workers. A worker has one crate
 # path, next to a link to the repository's data/ (which build.rs reads), and its own target
 # directory; it puts one copy's sources at the path at a time, so each build is incremental against
-# the one before. Before its first mutation it builds and tests the unchanged crate there: a line
-# whose pattern that prints too fails. A build that did not happen or ran past MUTATION_TIMEOUT
-# seconds (default 900) fails its line. CARGO_BUILD_JOBS jobs each; workers x jobs stays at or
+# the one before. An edit may change engine/src only, the one part of a copy that is built: a line
+# whose edit changes, creates or deletes anything else in its copy of engine/ and data/ fails.
+# Before its first mutation and again after its last, a worker builds and tests the unchanged crate
+# at its path: a line whose pattern that prints too fails, and so does every line of a kind (check
+# or test) that does not pass there, or of a worker that stopped before the second pass. A build
+# that did not happen or ran past MUTATION_TIMEOUT seconds (default 900) fails its line. One run at
+# a time per checkout: a second one stops with status 2. CARGO_BUILD_JOBS jobs each; workers x jobs
+# stays at or
 # under CHECK_THREADS (default min(12, cores), never above 12: the limit for checks on a shared
 # machine). The workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS);
 # the results print in the order below. Exit status: the number of mutations that compiled, plus
@@ -58,9 +63,21 @@ crate=$(pwd)
 data=$(cd ../data && pwd)
 work="$crate/target/mutation-copies"
 targets="$crate/target/mutations"
+clean="$work/.clean"
 if [[ $list == no ]]; then
-  rm -rf "$work"
-  mkdir -p "$work"
+  # The workers' paths belong to one run. The kernel holds this lock while any process of the run
+  # lives (the workers and cargo inherit descriptor 9) and drops it with the last one, so a killed
+  # run leaves no lock to remove.
+  mkdir -p "$crate/target"
+  exec 9>"$crate/target/mutations.lock"
+  if ! perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or die "fd 9: $!"; flock($f, LOCK_EX | LOCK_NB) or exit 1'; then
+    echo "check_mutations: another run, or a process left by a killed one, holds $crate/target/mutations.lock" >&2
+    exit 2
+  fi
+  rm -rf "$work" "$targets"/*/debug/incremental
+  mkdir -p "$clean/engine"
+  cp -R Cargo.toml Cargo.lock build.rs src "$clean/engine/"
+  cp -R "$data" "$clean/data"
   # The incremental state is most of a worker's target directory and only serves this run.
   trap 'rm -rf "$work" "$targets"/*/debug/incremental' EXIT
 fi
@@ -106,11 +123,16 @@ expect() {
   patterns+=("$pattern")
   filters+=("$filter")
   indexes+=("$index")
-  mkdir -p "$dir/engine"
-  cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
-  ln -s "$data" "$dir/data"
+  cp -R "$clean" "$dir"
   (cd "$dir/engine" && eval "$edit")
-  if diff -rq src "$dir/engine/src" >/dev/null; then
+  local outside
+  outside=$({ cd "$work" && diff -rq .clean "$name" 2>&1 || true; } | grep -v '/engine/src[/:]' || true)
+  if [[ -n $outside ]]; then
+    {
+      echo "FAIL $name: the edit changes something outside engine/src, which the workers do not build"
+      head -5 <<<"$outside"
+    } >"$dir.result"
+  elif diff -rq "$clean/engine/src" "$dir/engine/src" >/dev/null; then
     echo "FAIL $name: the edit changed nothing" >"$dir.result"
   fi
 }
@@ -131,12 +153,13 @@ bounded() {
 }
 
 # Builds the crate at the worker's path ($tree), and runs the unit tests the filters name. Sets
-# out to what cargo and the tests printed, and returns their status (124: out of time). Without
-# filters, only cargo check runs.
+# out to what cargo and the tests printed and build_status to the status of the build alone, and
+# returns the status of the whole (124: out of time). Without filters, only cargo check runs.
 build() {
   local filter=$1 status=0 tests
   if [[ -n $filter ]]; then
     out=$(cd "$tree" && bounded cargo test --color never --verbose --locked --lib --no-run 2>&1) || status=$?
+    build_status=$status
     ((status == 0)) || return "$status"
     # shellcheck disable=SC2086 # the filters are separate words
     tests=$(cd "$tree" && bounded cargo test --color never --quiet --locked --lib -- $filter 2>&1) || status=$?
@@ -145,15 +168,17 @@ build() {
     # --keep-going: every unit (the library, its test build, the other targets) is checked
     # whatever the number of jobs, so the output does not depend on which unit failed first.
     out=$(cd "$tree" && bounded cargo check --color never --verbose --locked --keep-going --all-targets 2>&1) || status=$?
+    build_status=$status
   fi
   return "$status"
 }
 
-# Builds and tests the unchanged crate at the worker's path with everything the worker's lines
-# run. A line whose pattern that prints too, or whose kind of build fails on the unchanged crate,
-# cannot tell its mutation from the clean crate and fails.
+# Builds and tests the unchanged crate, which is at the worker's path, with everything the worker's
+# lines run. A line whose pattern that prints too, or whose kind of build fails on the unchanged
+# crate, cannot tell its mutation from the clean crate and fails. $1 says when, for the message.
 clean_pass() {
-  local i kind name pattern out status filters_of_all=""
+  local when=$1 i kind name pattern out status build_status filters_of_all=""
+  shift
   for i in "$@"; do
     filters_of_all+=" ${filters[$i]}"
   done
@@ -173,9 +198,9 @@ clean_pass() {
     fi
     for i in "${lines[@]}"; do
       name=${names[$i]} pattern=${patterns[$i]}
-      [[ -e "$work/$name.result" ]] && continue
+      grep -q '^FAIL ' "$work/$name.result" 2>/dev/null && continue
       if ((status != 0)); then
-        { echo "FAIL $name: the unchanged crate does not pass (status $status)"; tail -20 <<<"$out"; } >"$work/$name.result"
+        { echo "FAIL $name: the unchanged crate does not pass $when (status $status)"; tail -20 <<<"$out"; } >"$work/$name.result"
       elif grep -qF -- "$pattern" <<<"$out"; then
         echo "FAIL $name: the unchanged crate prints $pattern too" >"$work/$name.result"
       fi
@@ -183,8 +208,8 @@ clean_pass() {
   done
 }
 
-# Whether cargo compiled the library in the build that printed $out, or, when the build failed
-# (status $1), ran the build script, which can fail before the library is reached.
+# Whether cargo compiled the library in the build that printed $out, or, when that build failed
+# (its status is $1), ran the build script, which can fail before the library is reached.
 built() {
   grep -Eq 'Running `[^`]*rustc --crate-name dominion_engine [^`]*src/lib\.rs ' <<<"$out" && return
   (($1 != 0)) && grep -Eq 'Running `[^`]*dominion-engine[^`]*build[-_]script[-_]build`' <<<"$out"
@@ -201,7 +226,7 @@ excerpt() {
 # a changed file.
 check() {
   local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
-  local dir="$work/$name" out status=0 start=$SECONDS
+  local dir="$work/$name" out status=0 build_status=0 start=$SECONDS
   [[ -e "$dir.result" ]] && return
   rm -rf "$tree/src"
   cp -R "$dir/engine/src" "$tree/src"
@@ -212,7 +237,7 @@ check() {
   build "$filter" || status=$?
   if ((status == 124)); then
     echo "FAIL $name: timed out after ${build_limit}s" >"$dir.result"
-  elif ! built "$status"; then
+  elif ! built "$build_status"; then
     { echo "FAIL $name: cargo did not build the crate again"; excerpt; } >"$dir.result"
   elif grep -qF -- "$pattern" <<<"$out"; then
     echo "ok   $name: rejected with $pattern" >"$dir.result"
@@ -942,21 +967,31 @@ for ((w = 0; w < workers; w++)); do
     export RUST_TEST_THREADS=$jobs
     tree="$work/.worker-$w/engine"
     mkdir -p "$tree"
-    cp -R Cargo.toml Cargo.lock build.rs src "$tree/"
+    cp -R "$clean/engine/." "$tree/"
     ln -s "$data" "$work/.worker-$w/data"
     mine=()
     for ((i = w; i < ${#names[@]}; i += workers)); do
       mine+=("$i")
     done
     ((${#mine[@]})) || exit 0
-    clean_pass "${mine[@]}"
+    clean_pass "before the first mutation" "${mine[@]}"
     for i in "${mine[@]}"; do
       check "$i"
     done
+    start=$SECONDS
+    rm -rf "$tree/src"
+    cp -R "$clean/engine/src" "$tree/src"
+    clean_pass "after the last mutation" "${mine[@]}"
+    echo $((SECONDS - start)) >"$work/.worker-$w/verified"
   ) &
 done
 wait
 mutations=${#names[@]}
+# A worker that stopped early leaves verdicts that the second clean pass never confirmed.
+for ((i = 0; i < mutations; i++)); do
+  [[ -e "$work/.worker-$((i % workers))/verified" ]] ||
+    echo "FAIL ${names[i]}: its worker stopped before the clean pass after the last mutation" >"$work/${names[i]}.result"
+done
 for name in "${names[@]}"; do
   if [[ -e "$work/$name.result" ]]; then
     cat "$work/$name.result"
@@ -969,6 +1004,10 @@ echo "mutations: $((mutations - failures)) of $mutations rejected for the stated
 # The seconds each mutation took (whole seconds, as its worker saw them): a measure, not a verdict.
 for ((i = 0; i < ${#names[@]}; i++)); do
   [[ -e "$work/${names[i]}.seconds" ]] && echo "seconds ${indexes[i]} ${names[i]}: $(cat "$work/${names[i]}.seconds")"
+done
+for ((w = 0; w < workers; w++)); do
+  [[ -e "$work/.worker-$w/verified" ]] &&
+    echo "seconds of the clean pass after the last mutation, worker $w: $(cat "$work/.worker-$w/verified")"
 done
 
 # Two effects written in one hook in an order the engine would run differently cannot be
