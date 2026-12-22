@@ -3,13 +3,11 @@ docs/design/stage1-learner.md, and the table of docs/research/evolved-rules.md.
 
     uv run --locked python examples/evolve_rules.py search --processes 4 --out found.json --log search.log
     uv run --locked python examples/evolve_rules.py report found.json
-    uv run --locked python examples/evolve_rules.py provinces
 
 ``search`` writes each task's rules to ``--out`` (the package's data file is such a file). It
 reads two seeds: fitness is the mean of min(T, C) over the same 200 games of seed 1 for every
 genome, and the choice among the finalists is made on 2,000 games of seed 2. ``report`` alone
-reads seed 10001. ``provinces`` prints, on the 2,000 games of seed 2, what the stored goal 2 rules
-owe to trashing Provinces. ``--random`` is the control: the same seed rules and the same number of
+reads seed 10001. ``--random`` is the control: the same seed rules and the same number of
 evaluations, every other genome drawn at random instead of bred.
 
 The result depends on ``--seed`` and the budget, not on ``--processes`` or ``--rows``.
@@ -27,20 +25,14 @@ import numpy as np
 
 from solitaire import CHEAP_CARDS
 
-from dominion import layout
-from dominion._core import card_number
-from dominion.batch import VecEnv
 from dominion.bots import BIG_MONEY, GREENING, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
 from dominion.evaluate import CAP, GOALS, ROWS, Evaluation, compare, evaluate
 from dominion.evolved import BASIC, DATA, Genome, OwnAtLeast, load
-from dominion.policies import choice_of
-from dominion.solitaire import SETS, Driver
+from dominion.solitaire import SETS
 
 SEEDS = {"search": 1, "choice": 2, "report": 10001}
 """The seed whose games each stage reads. No stage may read another's."""
 MAX_RULES = 16
-# The kingdoms whose stored goal 2 rules trash Provinces.
-TRASH_PROVINCES = ("First Game", "Size Distortion", "Deck Top", "Silver & Gold")
 
 
 def refuse_shared_seeds(seeds: dict[str, int]) -> None:
@@ -299,49 +291,6 @@ def report(path: Path, rows: int) -> None:
     print("\n".join(genomes))
 
 
-def keeping_province(bot):
-    """``bot`` with a Chapel, Sentry or Remodel that trashes no Province while it can do else."""
-    province = choice_of("Province")
-
-    def policy(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        card = layout.get(obs, "asker_kind") == 1
-        asker, first = layout.get(obs, "asker"), layout.get(obs, "step") == 0
-        trashes = card & ((asker == card_number("Chapel")) | (asker == card_number("Remodel")) & first)
-        kept = mask.copy()
-        kept[trashes & (mask.sum(axis=1) > 1), province] = False
-        actions = bot(obs, kept)
-        top = layout.get(obs, "deck_position")[np.arange(len(obs)), layout.get(obs, "viewer"), 0]
-        # Sentry's first decision: action 2 puts the card back.
-        actions[card & first & (asker == card_number("Sentry")) & (top == card_number("Province"))] = 2
-        return actions
-
-    return policy
-
-
-def provinces(path: Path) -> None:
-    """The goal 2 rules of ``path`` with and without trashing Provinces, and what First Game's
-    Remodel trashes, on 2,000 games of the choice seed."""
-    found, seed, games = load(path), SEEDS["choice"], 2000
-    print("| kingdom | goal | as is | no Province trashed |\n|---|---:|---:|---:|")
-    for kingdom in TRASH_PROVINCES:
-        bot = found[kingdom][2].bot()
-        as_is, kept = (evaluate(p, SETS[kingdom], 2, seed, games).values.mean() for p in (bot, keeping_province(bot)))
-        print(f"| {kingdom} | 2 | {as_is:.2f} | {kept:.2f} |", flush=True)
-    # Without auto_single a Remodel with one card to trash asks too.
-    driver = Driver(VecEnv(ROWS, seed, kingdom=SETS["First Game"], turn_limit=2 * CAP, auto_single=False))
-    bot = found["First Game"][2].bot()
-    ended = trashed = of_them = 0
-    while ended < games:
-        obs = driver.obs
-        actions = bot(obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
-        remodel = (layout.get(obs, "asker_kind") == 1) & (layout.get(obs, "asker") == card_number("Remodel"))
-        remodel &= (layout.get(obs, "step") == 0) & (driver.game < games)
-        trashed += int(remodel.sum())
-        of_them += int((actions[remodel] == choice_of("Province")).sum())
-        ended += sum(e.game < games for e in driver.step(actions))
-    print(f"\nFirst Game, goal 2: Remodel trashed {trashed} cards, {of_them} of them Provinces.")
-
-
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="command", required=True)
@@ -358,14 +307,9 @@ def main() -> None:
     r = sub.add_parser("report")
     r.add_argument("path", type=Path, nargs="?", default=DATA)
     r.add_argument("--rows", type=int, default=ROWS)
-    t = sub.add_parser("provinces")
-    t.add_argument("path", type=Path, nargs="?", default=DATA)
     args = p.parse_args()
     if args.command == "report":
         report(args.path, args.rows)
-        return
-    if args.command == "provinces":
-        provinces(args.path)
         return
     refuse_shared_seeds(SEEDS | {"search": args.seed})
     jobs = [(k, g, args) for g in (args.goal or GOALS) for k in (args.kingdom or SETS)]

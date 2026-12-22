@@ -51,17 +51,31 @@
       [
        "own_at_least",
        "Gold",
-       2
+       3
       ]
      ]
     ],
     [
      "Gold",
+     []
+    ],
+    [
+     "Smithy",
      [
       [
        "own_at_most",
-       "Gold",
-       4
+       "Smithy",
+       0
+      ]
+     ]
+    ],
+    [
+     "Market",
+     [
+      [
+       "own_at_most",
+       "Market",
+       1
       ]
      ]
     ],
@@ -71,33 +85,28 @@
       [
        "own_at_most",
        "Smithy",
-       0
-      ],
-      [
-       "own_at_most",
-       "Smithy",
-       5
-      ]
-     ]
-    ],
-    [
-     "Remodel",
-     [
-      [
-       "own_at_least",
-       "Gold",
-       2
+       1
       ]
      ]
     ],
     [
      "Silver",
      []
+    ],
+    [
+     "Copper",
+     [
+      [
+       "own_at_most",
+       "Smithy",
+       0
+      ]
+     ]
     ]
    ],
    "play": [
-    "Smithy",
-    "Remodel"
+    "Market",
+    "Smithy"
    ]
   },
   "3": {
@@ -144,7 +153,13 @@
     ],
     [
      "Sentry",
-     []
+     [
+      [
+       "own_at_most",
+       "Witch",
+       0
+      ]
+     ]
     ],
     [
      "Silver",
@@ -158,20 +173,35 @@
   "2": {
    "buy": [
     [
+     "Gold",
+     [
+      [
+       "own_at_most",
+       "Gold",
+       4
+      ]
+     ]
+    ],
+    [
      "Province",
+     []
+    ],
+    [
+     "Gold",
      []
     ],
     [
      "Sentry",
      [
       [
-       "deck_at_least",
-       11
+       "own_at_most",
+       "Sentry",
+       4
       ]
      ]
     ],
     [
-     "Gold",
+     "Festival",
      []
     ],
     [
@@ -180,6 +210,7 @@
     ]
    ],
    "play": [
+    "Festival",
     "Sentry"
    ]
   },
@@ -216,30 +247,11 @@
     ],
     [
      "Council Room",
-     []
-    ],
-    [
-     "Silver",
-     []
-    ]
-   ],
-   "play": [
-    "Council Room"
-   ]
-  },
-  "2": {
-   "buy": [
-    [
-     "Province",
-     []
-    ],
-    [
-     "Sentry",
      [
       [
        "own_at_most",
-       "Sentry",
-       4
+       "Council Room",
+       2
       ]
      ]
     ],
@@ -249,13 +261,57 @@
       [
        "own_at_most",
        "Silver",
-       4
+       5
       ]
      ]
+    ],
+    [
+     "Village",
+     []
     ]
    ],
    "play": [
-    "Sentry"
+    "Village",
+    "Council Room"
+   ]
+  },
+  "2": {
+   "buy": [
+    [
+     "Sentry",
+     [
+      [
+       "own_at_most",
+       "Sentry",
+       3
+      ],
+      [
+       "own_at_most",
+       "Sentry",
+       0
+      ]
+     ]
+    ],
+    [
+     "Province",
+     []
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Laboratory",
+     []
+    ],
+    [
+     "Silver",
+     []
+    ]
+   ],
+   "play": [
+    "Sentry",
+    "Laboratory"
    ]
   },
   "3": {
@@ -466,23 +522,7 @@
    "buy": [
     [
      "Province",
-     [
-      [
-       "own_at_most",
-       "Province",
-       5
-      ]
-     ]
-    ],
-    [
-     "Remodel",
-     [
-      [
-       "own_at_most",
-       "Remodel",
-       0
-      ]
-     ]
+     []
     ],
     [
      "Gold",
@@ -491,60 +531,6 @@
     [
      "Market",
      []
-    ],
-    [
-     "Poacher",
-     []
-    ],
-    [
-     "Silver",
-     []
-    ],
-    [
-     "Copper",
-     [
-      [
-       "own_at_most",
-       "Copper",
-       6
-      ]
-     ]
-    ]
-   ],
-   "play": [
-    "Poacher",
-    "Market",
-    "Remodel"
-   ]
-  },
-  "2": {
-   "buy": [
-    [
-     "Province",
-     [
-      [
-       "deck_at_least",
-       19
-      ]
-     ]
-    ],
-    [
-     "Gold",
-     []
-    ],
-    [
-     "Market",
-     []
-    ],
-    [
-     "Cellar",
-     [
-      [
-       "pile_at_most",
-       "Province",
-       3
-      ]
-     ]
     ],
     [
      "Poacher",
@@ -556,7 +542,83 @@
       [
        "own_at_most",
        "Silver",
+       5
+      ]
+     ]
+    ],
+    [
+     "Cellar",
+     [
+      [
+       "deck_at_least",
+       19
+      ]
+     ]
+    ]
+   ],
+   "play": [
+    "Poacher",
+    "Cellar",
+    "Market"
+   ]
+  },
+  "2": {
+   "buy": [
+    [
+     "Province",
+     []
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Market",
+     [
+      [
+       "deck_at_least",
+       11
+      ]
+     ]
+    ],
+    [
+     "Silver",
+     [
+      [
+       "pile_at_most",
+       "Province",
        3
+      ]
+     ]
+    ],
+    [
+     "Mine",
+     []
+    ],
+    [
+     "Moneylender",
+     [
+      [
+       "own_at_most",
+       "Moneylender",
+       0
+      ]
+     ]
+    ],
+    [
+     "Poacher",
+     []
+    ],
+    [
+     "Silver",
+     []
+    ],
+    [
+     "Moat",
+     [
+      [
+       "deck_at_least",
+       20
       ]
      ]
     ]
@@ -564,7 +626,9 @@
    "play": [
     "Poacher",
     "Market",
-    "Cellar"
+    "Moat",
+    "Moneylender",
+    "Mine"
    ]
   },
   "3": {
@@ -618,22 +682,7 @@
    "buy": [
     [
      "Province",
-     [
-      [
-       "own_at_most",
-       "Province",
-       7
-      ]
-     ]
-    ],
-    [
-     "Laboratory",
-     [
-      [
-       "deck_at_least",
-       11
-      ]
-     ]
+     []
     ],
     [
      "Gold",
@@ -678,21 +727,25 @@
      []
     ],
     [
-     "Chapel",
+     "Merchant",
      [
       [
-       "own_at_most",
-       "Chapel",
-       0
+       "deck_at_least",
+       27
       ]
      ]
     ],
     [
      "Silver",
      []
+    ],
+    [
+     "Chapel",
+     []
     ]
    ],
    "play": [
+    "Merchant",
     "Laboratory",
     "Chapel"
    ]
