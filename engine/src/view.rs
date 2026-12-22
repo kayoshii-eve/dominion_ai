@@ -94,7 +94,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::Topdeck(_) => (Verb::Topdeck, Count),
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
-        Move::DiscardToDeckShown(_) => (Verb::DiscardToDeckShown, All),
+        Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
@@ -276,7 +276,7 @@ impl Journal {
             }
             Move::Shuffle => less(kinds, &before.discard, &after.discard),
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
-            Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
+            Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
         let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
@@ -666,7 +666,7 @@ mod tests {
             Move::Topdeck(_) => 12,
             Move::RevealTopdeck(_) => 13,
             Move::DiscardToDeck(_) => 14,
-            Move::DiscardToDeckShown(_) => 15,
+            Move::DiscardToDeckShown(..) => 15,
             Move::SetAside(_) => 16,
             Move::DiscardFromDeck(_) => 17,
             Move::TrashFromDeck(_) => 18,
@@ -724,7 +724,7 @@ mod tests {
             Move::Topdeck(k),
             Move::RevealTopdeck(k),
             Move::DiscardToDeck(k),
-            Move::DiscardToDeckShown(k),
+            Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),

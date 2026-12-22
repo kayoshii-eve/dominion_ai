@@ -790,7 +790,10 @@ impl Read {
     fn summary(&self) -> Summary {
         let mut out = Summary::new();
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
-            if matches!(e.verb, TAKEN | TAKEN_OPENLY | LEFT_PILE | PUT_ON_DECK | GROUP_SHOWN_OUT | GROUP_GONE) {
+            if matches!(
+                e.verb,
+                TAKEN | TAKEN_OPENLY | LEFT_PILE | LEFT_HAND | PUT_ON_DECK | GROUP_SHOWN_OUT | GROUP_GONE
+            ) {
                 continue;
             }
             // Where a card turned up from the deck went, the act that took it there says.
@@ -862,9 +865,15 @@ enum Place {
 /// where the reading says how long an act can be known: `Read::summary` compares by it and
 /// `forgotten` drops what is `Nowhere`.
 fn places(shown: &[Shown]) -> Vec<Place> {
-    let mut out: Vec<Place> = Vec::with_capacity(shown.len());
-    for e in shown {
-        for (x, place) in shown.iter().zip(&mut out) {
+    followed(shown).into_iter().map(|(place, _)| place).collect()
+}
+
+/// `places`, each with the index of the act by which the cards came to the hand, or were shown
+/// there, if one did.
+fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
+    let mut out: Vec<(Place, Option<usize>)> = Vec::with_capacity(shown.len());
+    for (j, e) in shown.iter().enumerate() {
+        for (x, (place, came)) in shown.iter().zip(&mut out) {
             if e.verb == TURN && *place == Place::PlayCounts {
                 *place = Place::Nowhere;
             }
@@ -891,8 +900,11 @@ fn places(shown: &[Shown]) -> Vec<Place> {
                 }
                 (_, place) => place,
             };
+            if *place == Place::Hand {
+                came.get_or_insert(j);
+            }
         }
-        out.push(match e.verb {
+        let place = match e.verb {
             LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),
             IN_HAND | OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => {
                 Place::Hand
@@ -902,7 +914,8 @@ fn places(shown: &[Shown]) -> Vec<Place> {
             "discard face up" | TOP | TOGETHER => Place::Discard,
             PLAY_SUPPLY | PLAY_ASIDE => Place::PlayCounts,
             _ => Place::Rest,
-        });
+        };
+        out.push((place, (place == Place::Hand).then_some(j)));
     }
     out
 }
@@ -947,10 +960,18 @@ fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player) -> Opt
     let player = [Player::P0, Player::P1]
         .into_iter()
         .find(|&p| (1..before.zones.size(Loc::Discard(p))).contains(&after.zones.size(Loc::Discard(p))))?;
-    let hidden = matches!(st, Step::DiscardToDeck { shown: false, .. }) && player != viewer;
+    let hidden = matches!(st, Step::DiscardToDeck { .. }) && player != viewer;
     let gone = arrived(after, before, Loc::Discard(player));
     let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
     (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
+}
+
+/// The cards that a step took out of a hand, when its act `e` shows each of them.
+fn left_the_hand(e: Option<Shown>, before: &State, after: &State) -> Option<Shown> {
+    let e = e?;
+    let cards = arrived(after, before, Loc::Hand(e.player));
+    let each_shown = cards.total() > 0 && cards.iter().all(|(k, n)| e.cards.get(k) >= n);
+    each_shown.then_some(Shown { verb: LEFT_HAND, player: e.player, cards, moved: 0, at: None })
 }
 
 /// The marker for a player's open group that a step emptied: whether the acts that took its cards
@@ -1019,9 +1040,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
         Step::TopToHand { player } => ("reveal into the hand", player, arrived(before, after, Loc::Hand(player))),
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
-        Step::DiscardToDeck { player, card, shown: true } => {
-            let had = before.zones.count(Loc::Discard(player), card) > 0;
-            ("reveal onto the deck", player, if had { one(card) } else { Counts::default() })
+        Step::DiscardToDeckShown { player, .. } => {
+            ("reveal onto the deck", player, arrived(after, before, Loc::Discard(player)))
         }
         Step::Gain { player, .. } => {
             let mut c = Counts::default();
@@ -1231,6 +1251,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
                     shown.extend(group_emptied(e, &before, s, &mut unshown));
                     shown.extend(left_the_pile(st, &before, s, viewer));
+                    shown.extend(left_the_hand(e, &before, s));
                 }
                 // Throne Room's later plays of its card, which is in play.
                 Frame::Engine(EngineFrame::NextPlay { me, .. }) => {
@@ -1398,6 +1419,10 @@ const GROUP_GONE: &str = "the open group gone";
 /// The marker `step_seen` puts where a card left a discard pile that keeps others.
 const LEFT_PILE: &str = "taken from the discard pile";
 
+/// The marker `step_seen` puts where cards left a hand by an act that shows them: played,
+/// discarded face up, trashed, set aside, or put onto the deck openly.
+const LEFT_HAND: &str = "taken from the hand face up";
+
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
 
@@ -1487,29 +1512,49 @@ fn lasting(read: &Read) -> Read {
 
 /// `read` with the cards shown that lie in a player's hand taken together, whichever act showed
 /// each: the hand keeps the card and its mark, not whether it was drawn under Possession or
-/// turned up into the hand (Will-o'-Wisp). The cards that arrived count one by one; an act that
-/// shows cards where they lie may show the same ones again, so of those the most of a kind counts.
+/// turned up into the hand (Will-o'-Wisp). A whole hand shown tells the hand anew, so it replaces
+/// what the acts before it said of that hand (Royal Blacksmith twice); the cards that arrive after
+/// it count one by one. An act that shows cards where they lie may show the same ones again, so of
+/// those the most of a kind counts. A card that everybody saw leave the hand is no longer in it:
+/// the act that took it shows it where it went (`LEFT_HAND`), and is compared there.
 fn in_one_hand(read: &Read) -> Read {
-    let places = places(&read.shown);
-    let mut shown: Vec<Shown> =
-        read.shown.iter().zip(&places).filter(|x| *x.1 != Place::Hand).map(|(e, _)| *e).collect();
-    for player in [Player::P0, Player::P1] {
-        let mut acts = BTreeMap::<&str, Counts>::new();
-        let mut moved = 0;
-        for (e, _) in read.shown.iter().zip(&places).filter(|(e, at)| **at == Place::Hand && e.player == player) {
-            let arrives = matches!(e.verb, OPEN_HAND | DRAWN_POSSESSED | "reveal into the hand");
-            let all = acts.entry(if arrives { IN_HAND } else { e.verb }).or_default();
-            *all = e.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k) + n));
-            moved += e.moved;
-        }
-        if acts.is_empty() {
-            continue;
-        }
+    let mut shown = Vec::new();
+    let mut hands: [BTreeMap<&str, Counts>; Player::COUNT] = Default::default();
+    let taken_together = |acts: &mut BTreeMap<&str, Counts>, player| {
+        let acts = std::mem::take(acts);
         let mut cards = Counts::default();
         for (k, n) in acts.values().flat_map(|c| c.iter()) {
             cards = cards.with(k, n.max(cards.get(k)));
         }
-        shown.push(Shown { verb: IN_HAND, player, cards, moved, at: None });
+        let moved = 0;
+        (!acts.is_empty()).then_some(Shown { verb: IN_HAND, player, cards, moved, at: None })
+    };
+    let followed = followed(&read.shown);
+    for (j, e) in read.shown.iter().enumerate() {
+        for (x, _) in read.shown.iter().zip(&followed).filter(|(_, (_, came))| *came == Some(j)) {
+            let acts = &mut hands[x.player.index()];
+            let whole = matches!(x.verb, OPEN_HAND | "reveal the hand");
+            if whole {
+                acts.clear();
+            }
+            let arrives = matches!(x.verb, DRAWN_POSSESSED | "reveal into the hand");
+            let all = acts.entry(if whole || arrives { IN_HAND } else { x.verb }).or_default();
+            *all = x.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k) + n));
+        }
+        let acts = &mut hands[e.player.index()];
+        match e.verb {
+            LEFT_HAND => {
+                for all in acts.values_mut() {
+                    *all = e.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k).saturating_sub(n)));
+                }
+            }
+            CLEANUP => shown.extend(taken_together(acts, e.player).into_iter().chain([*e])),
+            _ if followed[j].1.is_none() => shown.push(*e),
+            _ => {}
+        }
+    }
+    for (player, acts) in [Player::P0, Player::P1].into_iter().zip(&mut hands) {
+        shown.extend(taken_together(acts, player));
     }
     Read { answer: read.answer, shown }
 }
@@ -2746,7 +2791,7 @@ mod tests {
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
-            EngineFrame::Step(Step::DiscardToDeck { player: p, card: k, shown: false }),
+            EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0 }),
             EngineFrame::Step(Step::Play {
@@ -3801,7 +3846,8 @@ mod tests {
         let mut chance = g.rng;
         let mut s = g.s;
         let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance, Player::P0).expect("Village");
-        assert_eq!(shown, [ev(PLAY, P0, counts(&g, &[id::VILLAGE]))], "the play shows, the draw nothing");
+        let village = counts(&g, &[id::VILLAGE]);
+        assert_eq!(shown, [ev(PLAY, P0, village), ev(LEFT_HAND, P0, village)], "the play shows, the draw nothing");
         let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance, Player::P0).expect("Bureaucrat");
         let hand = counts(&g, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER]);
         assert!(shown.contains(&ev("reveal the hand", P1, hand)), "{shown:?}");
@@ -3934,7 +3980,8 @@ mod tests {
         let left = |k: CardId| ev(LEFT_PILE, P1, one(a.slot_of(k).expect("a card of the game")));
         let hidden = Shown { moved: 1, ..ev(LEFT_PILE, P1, Counts::default()) };
         let kept = |shown: Vec<Shown>| forgotten_by_the_acts(&Read { answer: None, shown }).shown.contains(&top(c));
-        assert!(reads.iter().all(|r| r.shown.contains(&left(c))), "the Coppers taken are read");
+        let both = Counts::default().with(a.slot_of(c).expect("Copper"), 2);
+        assert!(reads.iter().all(|r| r.shown.contains(&ev(LEFT_PILE, P1, both))), "the Coppers taken are read");
         assert!(!kept(vec![top(c), left(c)]));
         assert!(!kept(vec![top(c), hidden]), "a card P0 did not see leave may be the one on top");
         assert!(kept(vec![top(c), left(e)]), "another card left");
@@ -4065,6 +4112,49 @@ mod tests {
         let drawn = other.shown.iter_mut().find(|e| e.verb == DRAWN_POSSESSED).expect("a draw");
         drawn.cards = one(b.slot_of(id::CURSE).expect("a card of the game"));
         assert!(read_apart(&a, &b, P0, &reads[0], &other).is_err(), "a drawn card the hand does not hold");
+    }
+
+    /// The shape of a card that draws, shows the hand and discards its Coppers one by one, played
+    /// twice by Throne Room. The second time the hand is shown tells it anew: which of its cards were
+    /// there the first time no state keeps. A Copper shown and then discarded lies in the pile, and
+    /// one more there tells the worlds apart unless a shuffle took it; a pile that lost its mark
+    /// fails the pair, and so does a hand that lost one.
+    #[test]
+    fn a_hand_shown_twice_is_the_hand_shown_last_and_the_cards_discarded_since() {
+        use crate::selfcheck::kit::{P0, P1};
+        let ([mut s, _], _) = deck_shown(id::SENTRY, [[id::SILVER, id::COPPER, id::GOLD, id::ESTATE]; 2], P0);
+        let [c, e, g] = [id::COPPER, id::ESTATE, id::GOLD].map(|card| s.slot_of(card).expect("a card of the game"));
+        let sum = |ks: &[Slot]| ks.iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+        let show = |hand: &[Slot]| ev("reveal the hand", P1, sum(hand));
+        let discard = |k| [ev("discard face up", P1, one(k)), ev(LEFT_HAND, P1, one(k))];
+        let shuffle = Shown { moved: 1, ..Shown::mark(SHUFFLE, P1) };
+        let read = |shown: Vec<Shown>| Read { answer: None, shown };
+        let play = |hand: &[Slot]| {
+            let coppers = hand.iter().filter(|&&k| k == c).flat_map(|&k| discard(k));
+            std::iter::once(show(hand)).chain(coppers).collect::<Vec<_>>()
+        };
+        let twice = |first: &[Slot], between: &[Shown], second: &[Slot]| {
+            read([play(first), between.to_vec(), play(second)].concat())
+        };
+        s.zones.own[1].hand = sum(&[e, g]);
+        s.zones.own[1].hand_seen = sum(&[e, g]);
+        s.zones.own[1].discard = sum(&[c, c, c]);
+        s.zones.own[1].discard_seen = sum(&[c, c, c]);
+        let ends = |a: &Read, b: &Read, s: &State| read_apart(s, s, P0, a, b);
+        let same = Ok(Apart::Forgotten { famine: false });
+
+        let (a, b) = (twice(&[c, e], &[], &[c, c, e, g]), twice(&[c, c, g], &[], &[c, e, g]));
+        assert_ne!(a, b);
+        assert_eq!(ends(&a, &b, &s), same, "three Coppers discarded in two ways");
+        let (a, b) = (twice(&[c, e], &[shuffle], &[c, e, g]), twice(&[e], &[shuffle], &[c, e, g]));
+        assert_eq!(ends(&a, &b, &s), same, "a Copper that was shuffled away");
+        let (a, b) = (twice(&[c, e], &[], &[e, g]), twice(&[e], &[], &[e, g]));
+        assert!(ends(&a, &b, &s).is_err(), "a Copper of the first hand the pile's marks do not tell");
+        let (a, b) = (twice(&[e], &[], &[e, g]), twice(&[e], &[], &[e, e]));
+        assert!(ends(&a, &b, &s).is_err(), "a second hand the hand's marks do not tell");
+        let (mut a, b) = (twice(&[e], &[], &[e]), twice(&[e], &[], &[e]));
+        a.shown.push(ev("reveal into the hand", P1, one(e)));
+        assert!(ends(&a, &b, &s).is_err(), "a card that came after the hand was shown is one more");
     }
 
     /// The shape of a card that turns cards up until one fits and discards the rest, played twice

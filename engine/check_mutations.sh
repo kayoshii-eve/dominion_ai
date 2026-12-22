@@ -846,6 +846,12 @@ expect famine_leaves_the_cards_aside "test result: FAILED" \
 expect famine_shuffles_only_what_it_puts_back "test result: FAILED" \
   "edit src/zones.rs 's/if n == 0 && o\.deck\.cells\(\)\.iter\(\)\.all\(\|c\| c\.card\(\)\.is_none\(\)\) \|\|/if n == 0 ||/'" \
   "famine_discards_the_actions_of_three_and_shuffles_the_rest"
+expect famine_keeps_an_older_mark "test result: FAILED" \
+  "edit src/zones.rs 's/        o\.deck = Deck \{ pool, len: \(len \+ n\) as u16, \.\.Deck::EMPTY \};/        let old = o.deck;\n        for c in old.cells() { if let Some((k, _)) = c.card() { pool.remove(k); } }\n        o.deck = Deck { pool, len: (len + n) as u16, cells: old.cells };\n        o.deck.cells[len..len + n].fill(Cell::UNKNOWN);/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest"
+expect bad_omens_takes_its_coppers_one_by_one "test result: FAILED" \
+  "edit src/zones.rs 's/(            done \+= 1;\n)(        \}\n        if done == 0 \{)/\$1            if let Some(t) = pick.top(p, \&o.discard) { o.show_top(t); }\n\$2/'" \
+  "copies_put_on_the_deck_in_one_move_show_one_new_top"
 expect single_hex_never_discarded "test result: FAILED" \
   "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
   "one_player_receives_the_next_hex_and_it_is_discarded"
@@ -940,6 +946,15 @@ expect a_card_in_the_hand_read_by_its_verb "test result: FAILED" \
 expect the_cards_of_the_hand_not_compared "test result: FAILED" \
   "edit src/obscheck.rs 's/verb: IN_HAND, player, cards, moved,/verb: IN_HAND, player, cards: { let _ = cards; Counts::default() }, moved,/'" \
   "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect a_hand_shown_twice_added_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/                acts\.clear\(\);\n//'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
+expect a_hand_shown_twice_read_once "test result: FAILED" \
+  "edit src/obscheck.rs 's/            if whole \{\n                acts\.clear\(\);/            if whole \&\& acts.contains_key(IN_HAND) {\n                continue;/'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
+expect a_card_that_left_the_hand_kept_there "test result: FAILED" \
+  "edit src/obscheck.rs 's/all\.get\(k\)\.saturating_sub\(n\)\)\);/{ let _ = n; all.get(k) }));/'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
 expect any_card_may_reveal_in_place "test result: FAILED" \
   "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"

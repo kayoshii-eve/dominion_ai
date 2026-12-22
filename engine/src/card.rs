@@ -540,13 +540,13 @@ impl<'a, C> Plan<'a, C> {
 
     /// Discard pile to the top of the deck after a search of the pile, seen by the owner.
     pub(crate) fn discard_to_deck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: false })
+        self.step(Step::DiscardToDeck { player: p, card })
     }
 
-    /// Discard pile to the top of the deck, a card the effect names, so both players know it
-    /// (Bad Omens' Coppers).
-    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: true })
+    /// `n` copies of a card the effect names from the discard pile to the top of the deck at once,
+    /// so both players know them (Bad Omens' Coppers).
+    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToDeckShown { player: p, card, n })
     }
 
     /// Hand to the open set-aside group, face up.

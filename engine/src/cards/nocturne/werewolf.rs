@@ -207,11 +207,7 @@ mod tests {
         // Three Silvers: a hand shown before one or two cards leave it would still be known after.
         let hand = [id::SILVER, id::SILVER, id::SILVER, id::VILLAGE, id::ESTATE];
         let deck = [id::GOLD, id::COPPER, id::VILLAGE, id::COPPER, id::ESTATE, id::DUCHY];
-        // For Bad Omens the pile holds one kind besides the Coppers, so that the tops turned up
-        // while the two are taken out are all of it.
-        let omens = [id::GOLD, id::COPPER, id::GOLD, id::COPPER, id::GOLD, id::GOLD];
         for hexed in HEXES {
-            let deck = if hexed == id::BAD_OMENS { omens } else { deck };
             let g = Game::new(&["Werewolf", "Village"]);
             let before = at_night(g, &[hexed], &WOLF, [&hand, &deck, &[]]);
             assert_knows(&before, &[], &[], &[], "before");
@@ -221,9 +217,15 @@ mod tests {
                 let top = || [(g.top_of_discard(P1).expect("a card on the discard pile"), 1)];
                 let of = hexed.name();
                 match hexed {
-                    // The pile the deck made, of which only the top card shows, and two Coppers
-                    // back on the deck.
-                    id::BAD_OMENS => assert_knows(&g, &[], &[id::COPPER; 2], &top(), of),
+                    // Two Coppers back on the deck, and of the pile the deck made its top card before
+                    // they left and the one after, no card that lay on top between them.
+                    id::BAD_OMENS => {
+                        let tops = [id::GOLD, id::VILLAGE, id::ESTATE, id::DUCHY];
+                        let known = |c| g.s.observe(P0).known(Zone::Discard(P1), c);
+                        let seen: Vec<_> = tops.into_iter().map(|c| (c, known(c))).filter(|x| x.1 > 0).collect();
+                        assert!(seen.contains(&top()[0]) && seen.len() <= 2, "{of}: {seen:?}");
+                        assert_knows(&g, &[], &[id::COPPER; 2], &seen, of);
+                    }
                     id::DELUSION | id::ENVY | id::MISERY => assert_knows(&g, &[], &[], &[], of),
                     // The Action of the three revealed; the two others are shuffled back.
                     id::FAMINE => assert_knows(&g, &[], &[], &[(id::VILLAGE, 1)], of),
@@ -308,18 +310,20 @@ mod tests {
         let g = follows_in(Game::new(&["Werewolf", "Village"]), id::FAMINE, [&GREEN, &top, &[]]);
         assert_eq!((zones(&g, P1), g.count(Loc::Discard(P1), id::VILLAGE)), ([5, 3, 2], 2));
         assert_eq!([P0, P1].map(|p| g.known(p, Loc::Deck(P1))), [0, 0]);
-        let top = [id::VILLAGE, id::VILLAGE, id::VILLAGE, id::GOLD, id::SILVER];
-        let mut g = Game::new(&["Werewolf", "Village"]);
-        g.arrange(P0, &WOLF, &COPPERS, &[], &[]);
-        g.arrange(P1, &GREEN, &top, &[], &[]);
-        g.show_top(P1, 5);
-        g.set_hexes(&[id::FAMINE]);
-        g.action_phase();
-        g.until(P0, Phase::Night);
-        assert_eq!(g.known(P0, Loc::Deck(P1)), 5);
-        g.play(id::WEREWOLF);
-        assert_eq!(zones(&g, P1), [5, 2, 3]);
-        assert_eq!([P0, P1].map(|p| g.known(p, Loc::Deck(P1))), [0, 0], "shuffled with nothing left over");
+        for (third, left) in [(id::VILLAGE, 2), (id::DUCHY, 3)] {
+            let top = [id::VILLAGE, id::VILLAGE, third, id::GOLD, id::SILVER];
+            let mut g = Game::new(&["Werewolf", "Village"]);
+            g.arrange(P0, &WOLF, &COPPERS, &[], &[]);
+            g.arrange(P1, &GREEN, &top, &[], &[]);
+            g.show_top(P1, 5);
+            g.set_hexes(&[id::FAMINE]);
+            g.action_phase();
+            g.until(P0, Phase::Night);
+            assert_eq!(g.known(P0, Loc::Deck(P1)), 5);
+            g.play(id::WEREWOLF);
+            assert_eq!(zones(&g, P1), [5, left, 5 - left]);
+            assert_eq!([P0, P1].map(|p| g.known(p, Loc::Deck(P1))), [0, 0], "shuffled with {} put back", left - 2);
+        }
         let g = follows(id::FAMINE, [&GREEN, &[id::GOLD], &[]]);
         assert_eq!(zones(&g, P1), [5, 1, 0], "a short deck");
     }

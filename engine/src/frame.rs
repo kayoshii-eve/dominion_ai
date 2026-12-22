@@ -565,7 +565,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }
-        | Step::DiscardToDeck { player: _, card: _, shown: _ }
+        | Step::DiscardToDeck { player: _, card: _ }
+        | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),

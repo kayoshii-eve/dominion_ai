@@ -359,12 +359,17 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
-    /// Discard pile to the top of the deck: after a search (Harbinger), or a named card shown
-    /// to both (`shown`, Bad Omens).
+    /// Discard pile to the top of the deck after a search (Harbinger).
     DiscardToDeck {
         player: Player,
         card: Slot,
-        shown: bool,
+    },
+    /// `n` copies of a named card from the discard pile to the top of the deck at once, shown to
+    /// both (Bad Omens).
+    DiscardToDeckShown {
+        player: Player,
+        card: Slot,
+        n: u8,
     },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
@@ -1652,10 +1657,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::Topdeck { player, card } => apply(s, player, Move::Topdeck(card), chance),
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
-        Step::DiscardToDeck { player, card, shown } => {
-            let m = if shown { Move::DiscardToDeckShown(card) } else { Move::DiscardToDeck(card) };
-            apply(s, player, m, chance)
-        }
+        Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
+        Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
         Step::DiscardTop { player, n } => {
