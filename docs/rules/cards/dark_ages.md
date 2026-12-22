@@ -74,7 +74,7 @@ DA より後の変更と、DA で決まらない点は、ユーザーが提供�
 
 ### 反応、Attack、Moat
 
-- この拡張の Attack は、Cultist、Marauder、Mercenary、Pillage、Rogue、Urchin、Knights の 10 枚である。反応の窓は使用ごとに、指示の前に開く（[turn-structure.md](../turn-structure.md)、Q-0013）。
+- この拡張の Attack は、Cultist、Marauder、Mercenary、Pillage、Rogue、Urchin と、Knights の各札である。反応の窓は使用ごとに、指示の前に開く（[turn-structure.md](../turn-structure.md)、Q-0013）。
 - Moat を見せた相手は、その使用の相手を対象にする部分を受けない。自分の得る分（引く、コイン、獲得）は起きる。
 - Beggar は Attack への反応で、身を守らない。
 
@@ -199,7 +199,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 - 使うかどうかは任意である。財宝が手札になければ、コインと Buy だけである。
 - 2 回の使用でそれぞれコインと指示が効く。廃棄してもコインは残る（DA p.6）。
 - 廃棄は、その札が場にある時だけ成功する。Spoils は 1 回目で山に戻るので、2 回使ってコイン +6 を得るが廃棄できない。2 回目の戻しも起きない。
-- 別の Counterfeit を使えば、その指示を 2 回行う。2 回目の内側の使用で選ぶ財宝は別の札である。内側の Counterfeit は、2 回使った後に廃棄する。
+- Counterfeit で別の Counterfeit を使うと、内側の指示を 2 回行う。コインと Buy が 2 回分になり、財宝も 2 回選べる。内側の Counterfeit は、2 回使った後に廃棄する。
 - 財宝の廃棄なので、Market Square が反応する。
 - 財宝の段で使うので、何かを買った後は使えない（[turn-structure.md](../turn-structure.md)）。
 - 使う財宝と廃棄は両方が見る。
@@ -240,7 +240,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 - 廃棄された時、廃棄置き場から自分の手札に戻す（必須）。廃棄した事実は残るので、廃棄を条件にする効果は成立する（Death Cart はコインを得る。DA p.6）。廃棄で働く他の効果、Market Square も働く。
 - 廃棄する側の指示が済んでいなくても、戻すのは廃棄のすぐ後である。戻った札はその後の指示の手札の 1 枚になる。
 - Possession の脇に置く処理とは順の選びになる（「Possession と Outpost」）。
-- Throne Room で Death Cart の代わりに廃棄するなど、戻った手札を再び使える。
+- 戻った Fortress は手札の札なので、Action が残っていればもう一度使える。
 
 ### Graverobber（コスト 5、Action、DA p.7）
 
@@ -387,3 +387,137 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 
 - 1 枚引き、Action +2。次に山札の上の 3 枚を公開し（足りなければシャッフルし、それでも足りなければある分）、Action を好きな順で山札の上に戻し、残りを捨てる。
 - 公開した札は両方が見る。戻す順は持ち主が決め、順を相手に知らせるかは Apothecary と同じ扱いにする（Q-0072）。
+
+
+## Knights（10種）
+
+王国の山の 1 つで、10 枚とも種別は Action・Attack・Knight である（Dame Josephine は Victory も持つ）。山の決まりは「Knights の山」にある。
+
+### 使用の順と共通の攻撃（DA p.7）
+
+1. その札だけの能力を先に行う。
+2. 相手は山札の上の 2 枚を公開し、そのうちコスト 3 から 6 の札を 1 枚廃棄し、残りを捨てる。両方が当てはまる時だけ相手が選び、片方だけならその札の廃棄は必須である。どちらも当てはまらなければ 2 枚とも捨てる。
+3. 相手の札のうち Knight が廃棄された場合、使った Knight を廃棄する。
+
+- Potion と Debt のあるコストは 3 から 6 に入らない。コストは下げる効果を反映する。
+- 山札が 2 枚に足りなければシャッフルし、それでも足りなければある分を公開する。
+- 両方が当てはまり、片方が Knight でも、相手が別の札を選べば使った Knight は残る。
+- 廃棄は相手が行うので、廃棄で働く効果は相手に働く。順は、相手の廃棄とその効果、残りを捨てる、使った Knight の廃棄である。使った Knight の廃棄で働く効果（Sir Vander、Market Square）は使った側に起きる。
+- 相討ちの廃棄は、場にない Knight（置いたまま使ったもの、1 回目で廃棄された Throne Room の 2 回目）では失敗する。2 回目も公開と廃棄は起きる。
+- Moat を見せた相手は 2 の公開と廃棄を受けず、相討ちも起きない。その札だけの能力で自分が得る分は起きる。
+- 公開した札、廃棄、捨てた札は両方が見る。どれを廃棄するかは相手（Possession のターンの操る人が攻撃される側なら、その人）が決める。
+
+### Knight ごとの能力
+
+能力の出典が手元にあるかは、項ごとに書く。出典がない能力は仮定で、Q-0080 にした。
+
+### Dame Anna（コスト 5、Action・Attack・Knight、DA p.8）
+
+- 手札の札を 2 枚まで廃棄してよい（0 枚でもよい）。2 枚なら同時に廃棄し、その後で廃棄で働く効果の順を選ぶ。
+
+### Dame Josephine（コスト 5、Action・Attack・Victory・Knight、DA p.8）
+
+- 使う時の固有の能力はない。終了時に 2 点。
+
+### Dame Molly（コスト 5、Action・Attack・Knight、DA p.7）
+
+- Action +2。出典は Royal Carriage のページの一覧で、仮定である（Q-0080）。
+
+### Dame Natalie（コスト 5、Action・Attack・Knight、DA p.7）
+
+- コスト 3 以下の札を 1 枚獲得してよい（任意）。仮定（Q-0080）。
+
+### Dame Sylvia（コスト 5、Action・Attack・Knight、DA p.7）
+
+- コイン +2。仮定（Q-0080）。
+
+### Sir Bailey（コスト 5、Action・Attack・Knight、DA p.7）
+
+- 1 枚引き、Action +1。仮定（Q-0080）。
+
+### Sir Destry（コスト 5、Action・Attack・Knight、DA p.7）
+
+- 2 枚引く。仮定（Q-0080）。
+
+### Sir Martin（コスト 4、Action・Attack・Knight、DA p.8）
+
+- Buy +2。出典は策士のページの +Buy の一覧で、仮定である（Q-0080）。
+
+### Sir Michael（コスト 5、Action・Attack・Knight、DA p.7）
+
+- 相手は手札が 3 枚になるまで捨てる。捨てた後で共通の攻撃を行う。捨てさせることと順は DA p.7 にあり、3 枚という数は仮定である（Q-0080）。Moat はこれも防ぐ。
+
+### Sir Vander（コスト 5、Action・Attack・Knight、DA p.8）
+
+- 廃棄された時、Gold を 1 枚獲得する（山が空ならなし）。持っていたプレイヤーが得て、捨て札に入る。誰のターンでも起きる。
+
+## Ruins（5種）
+
+山の決まりは「Ruins の山」にある。どれもコスト 0、Action・Ruins で、Action として使い、Action を数える効果や Procession の対象になる（DA p.3）。買うこともできる。
+
+### Abandoned Mine（コスト 0、Action・Ruins、DA p.10）
+
+- コイン +1。
+
+### Ruined Library（コスト 0、Action・Ruins、DA p.10）
+
+- 1 枚引く。
+
+### Ruined Market（コスト 0、Action・Ruins、DA p.10）
+
+- Buy +1。
+
+### Ruined Village（コスト 0、Action・Ruins、DA p.10）
+
+- Action +1。
+
+### Survivors（コスト 0、Action・Ruins、DA p.10）
+
+- 山札の上の 2 枚を見て、2 枚とも捨てるか、2 枚とも好きな順で山札の上に戻すかを選ぶ。1 枚だけ捨てることはできない。
+- 足りなければシャッフルし、ある分で行う。
+- 見る札と戻す順は持ち主だけが知る。捨てた札は両方が見うる。
+
+## Shelters（3種）
+
+初期デッキの決まりは「Shelters と初期デッキ」にある。どれもコスト 1 である。
+
+### Hovel（コスト 1、Reaction・Shelter、DA p.11 と E22表）
+
+- 勝利点の札を獲得した時、手札にあればこれを廃棄してよい（任意）。見返りはない。DA の「買った時」は古い（E22表）。
+- どのターンでも、どんな方法の獲得でも働く。廃棄置き場からの獲得も含む。勝利点の種別を持つ札（Dame Josephine を含む）が対象である。
+- Possession のターンに操る人が獲得した時は、操る人の手札の Hovel が反応する。
+- 廃棄は Market Square を働かせる。廃棄は両方が見る。
+
+### Necropolis（コスト 1、Action・Shelter、DA p.11）
+
+- Action +2。
+
+### Overgrown Estate（コスト 1、Victory・Shelter、DA p.11）
+
+- 0 点の勝利点の札である。それ自体で廃棄する手段はない。
+- 廃棄された時、1 枚引く。指示の途中でもすぐ引く。
+
+## Supply の外の札
+
+### Madman（コスト 0、Action、DA p.11）
+
+- Action +2。次にこれを Madman の山に戻す（必須）。戻せた場合に限り、その時の手札の枚数だけ引く。
+- 場にない Madman は戻せないので、Throne Room の 2 回目は Action +2 だけである。Procession では、2 回目の後の廃棄も失敗し、コスト 1 の Action の獲得だけが起きる。
+- コストの `*` は買えないことを表し、コインは 0 である。Hermit の交換でだけ得る。
+- 使うこと、戻すこと、引く枚数は両方が見る。
+
+### Mercenary（コスト 0、Action・Attack、DA p.11）
+
+- 手札の札を 2 枚廃棄してよい（任意）。2 枚廃棄した場合に限り、2 枚引き、コイン +2 を得て、相手は手札が 3 枚になるまで捨てる。
+- 手札が 1 枚なら、その 1 枚を廃棄することは選べるが、後は何も起きない。手札がなければ何もない。
+- 2 枚は同時に廃棄し、廃棄で働く効果を順に解決してから引く。
+- 相手は、攻撃側が廃棄を決める前に反応するかを決める。Moat は捨てることだけを防ぐ。
+- 廃棄と捨てる札は両方が見る。Urchin の廃棄でだけ得る。
+
+### Spoils（コスト 0、Treasure、DA p.11）
+
+- コイン +3 を得て、これを Spoils の山に戻す（必須）。
+- 使うかは、ほかの財宝と同じく持ち主が選ぶ。
+- 同じ Spoils を 2 回使うと（Counterfeit）、コイン +6 で、戻しは 1 回だけである。
+- Bandit Camp、Marauder、Pillage だけが獲得させる。コストの `*` は買えないことを表す。
+- エンジンの財宝の自動出し（Q-0006）に含めるかは、戻すと山札から無くなるので、含めないと読む。
