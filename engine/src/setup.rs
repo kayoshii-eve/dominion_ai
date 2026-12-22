@@ -1540,8 +1540,8 @@ mod tests {
     /// records and chain levels: a twelfth pile a card or landscape can add, copies past
     /// `kingdom_pile_size` (split piles, Rats) and non-Supply cards (Travellers, Rewards,
     /// Horses, Spirits, Loot, Ruins and the rest). `capacity.py --check`, in CI, fails when
-    /// data/cards no longer gives these. They give a ceiling, not the capacity: the caps are
-    /// below it by decision, and `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
+    /// data/cards no longer gives these. They give a ceiling: `STACK_CAP` holds it, `IN_PLAY_CAP`
+    /// is below it by decision, and `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
     /// is the alarm.
     const WORST: [&str; 11] = [
         "Joust",
@@ -1580,8 +1580,8 @@ mod tests {
     }
 
     /// The ceiling under the conservative rule, run through the bound functions, is what
-    /// `capacity.py` reports (471 records, 475 frames). It is not compared with the caps: they
-    /// are 256 by decision, and a game of the real rows needs far fewer
+    /// `capacity.py` reports (471 records, 475 frames). `STACK_CAP` holds the frames.
+    /// `IN_PLAY_CAP` is below the records by decision: a game of the real rows needs far fewer
     /// (`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`).
     #[test]
     fn the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports() {
@@ -1591,6 +1591,7 @@ mod tests {
         let frames = k.stack_bound_in(&table, |c| cards.contains(&c)) + BEYOND.1;
         println!("ceiling: {records} records, {frames} frames (caps {IN_PLAY_CAP}, {STACK_CAP})");
         assert_eq!((records, frames), (471, 475), "capacity.py's full-game need");
+        assert!(frames <= STACK_CAP, "{frames} frames pass STACK_CAP {STACK_CAP}");
     }
 
     /// The alarm for `IN_PLAY_CAP` and `STACK_CAP`: no kingdom setup accepts, with the rows of
@@ -1614,6 +1615,10 @@ mod tests {
     ///   builds the kingdom of every card player, the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
     ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
     ///   one.
+    /// - the landscapes that lengthen a chain are added at their greatest, all at once: with
+    ///   Vassal under the Way each Action copy is one level more (`stack_bound_in`), Inheritance
+    ///   adds three an Estate (`heir_levels`), Reckless one for each play of its card
+    ///   (`again_levels`).
     #[test]
     fn no_legal_kingdom_of_the_accepted_cards_passes_a_capacity() {
         let size =
@@ -1684,6 +1689,21 @@ mod tests {
         );
         assert!(reached <= bound, "the bound holds the kingdom built from it");
         assert!(bound <= STACK_CAP, "{bound} frames pass STACK_CAP {STACK_CAP}");
+
+        let deepest = RUNS.iter().map(|r| stack_bound_of(r, fires, most, trash(r), true)).max().unwrap_or(0);
+        let mut actions: Vec<usize> = RUNS
+            .iter()
+            .filter(|r| is_pile(r.card) && info(r.card).types.has(Types::ACTION))
+            .map(|r| (levels(r.card) + 1) * kingdom_pile_size(r.card) as usize)
+            .collect();
+        actions.sort_by_key(|&n| std::cmp::Reverse(n));
+        let in_place: usize =
+            RUNS.iter().filter(|r| r.in_place).map(|r| kingdom_pile_size(r.card) as usize).sum::<usize>();
+        let twice = players.iter().map(|&(_, c)| kingdom_pile_size(c) as usize).max().unwrap_or(0) + in_place + ESTATES;
+        let chain = actions.iter().take(PILES).sum::<usize>() + 3 * ESTATES + twice;
+        let with = deepest + chain;
+        println!("worst for frames with Vassal under the Way, Inheritance and Reckless: {with} of {STACK_CAP}");
+        assert!(with <= STACK_CAP, "{with} frames pass STACK_CAP {STACK_CAP}");
     }
 
     /// Way of the Mouse's bounds. Vassal set aside makes every Action copy a level of a chain
@@ -1720,9 +1740,8 @@ mod tests {
     /// Inheritance's bounds on the same piles. With Throne Room in the kingdom the card under a
     /// token can play cards, so each of the 14 Estates can be three levels of a chain (the Estate,
     /// the set-aside card's play, the Way's card's play) and pinned; with no such card, two
-    /// levels at the innermost play. A kingdom whose bounds pass a cap is refused at setup:
-    /// here the one with Vassal under the Way. Of 20,000 kingdoms of pool 35 with the Event, about
-    /// 2 percent are, all with Vassal under the Way; the self-check draws those without the Event.
+    /// levels at the innermost play. Setup refuses none of the kingdoms of pool 35 with the Event,
+    /// those with Vassal under the Way included.
     #[test]
     fn inheritance_bounds_and_the_kingdoms_setup_refuses() {
         let piles = [
@@ -1758,14 +1777,13 @@ mod tests {
         assert_eq!(event.pinned_bound(), without.pinned_bound() + ESTATES);
         assert_eq!(event.capacity(), Ok(()));
         assert_eq!(village.capacity(), Ok(()));
-        assert!(matches!(vassal.capacity(), Err(SetupError::Capacity { what: "stack of frames", .. })));
-        assert!(matches!(vassal.start(Rules::default(), &mut Rng::new(1)), Err(SetupError::Capacity { .. })));
+        assert_eq!(vassal.capacity(), Ok(()));
+        assert!(vassal.start(Rules::default(), &mut Rng::new(1)).is_ok());
         let quiet = k(&["Village", "Smithy", "Market"], &["Inheritance"], None);
         assert_eq!(quiet.stack_bound(), k(&["Village", "Smithy", "Market"], &[], None).stack_bound() + 2);
-        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
-        // Kingdoms of the self-check's pool 35, each with the Event added: how many setup refuses.
+        // Kingdoms of the self-check's pool 35, each with the Event added.
         let mut rng = Rng::new(35);
-        let (mut drawn, mut refused, mut shown) = (0, 0, 0);
+        let (mut drawn, mut worst) = (0, 0);
         for _ in 0..20_000 {
             let mut d = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::WAY_POOL);
             if d.has_inheritance() {
@@ -1773,22 +1791,10 @@ mod tests {
             }
             d = d.with_landscape("Inheritance").expect("runs");
             drawn += 1;
-            if let Err(e) = d.capacity() {
-                refused += 1;
-                assert_eq!(d.mouse, Some(id::VASSAL), "only a Vassal under the Way takes a kingdom past a cap");
-                if shown < 3 {
-                    shown += 1;
-                    println!(
-                        "refused: {:?} with {:?} (Mouse {:?}): {e:?}",
-                        names(d.piles.as_slice()),
-                        names(d.landscapes.as_slice()),
-                        d.mouse.map(CardId::name)
-                    );
-                }
-            }
+            assert_eq!(d.capacity(), Ok(()), "{d:?}");
+            worst = worst.max(d.stack_bound());
         }
-        println!("pool 35 kingdoms with the Event: {drawn}, refused by a capacity: {refused}");
-        assert!(refused * 20 < drawn, "{refused} of {drawn}");
+        println!("pool 35 kingdoms with the Event: {drawn}, none refused; worst stack bound {worst}");
     }
 
     /// Reckless's bounds: one more frame for each level of a chain that can be a play of its
@@ -1824,40 +1830,27 @@ mod tests {
             assert_eq!(b(&k(&[("Cheap", pile)], &[])), (stack, pending, pinned), "Cheap on {pile}");
         }
 
-        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
         let mut rng = Rng::new(36);
-        let (mut with, mut refused, mut worst) = ([0u32; 3], [0u32; 3], 0);
-        let mut why = std::collections::BTreeMap::new();
+        let mut worst = 0;
         for _ in 0..20_000 {
             let base = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::EVENT_POOL);
             let mut takers: Vec<CardId> =
                 base.piles.as_slice().iter().copied().filter(|&c| base.takes_trait(c)).collect();
             let mut draw = || takers.swap_remove(rng.below(takers.len() as u32) as usize).name();
             let (cheap, reckless) = (("Cheap", draw()), ("Reckless", draw()));
-            for (i, on) in [&[cheap][..], &[reckless], &[cheap, reckless]].into_iter().enumerate() {
+            for on in [&[cheap][..], &[reckless], &[cheap, reckless]] {
                 let k = on.iter().fold(base, |k, (t, pile)| k.with_trait(t, pile).expect("takes it"));
-                with[i] += 1;
-                match k.capacity() {
-                    Ok(()) => worst = worst.max(k.stack_bound()),
-                    Err(e) => {
-                        refused[i] += 1;
-                        assert!(matches!(e, SetupError::Capacity { what: "stack of frames", .. }), "{e:?}");
-                        let key = (i, names(k.landscapes.as_slice()).join("+"), k.mouse.map(CardId::name));
-                        *why.entry(key).or_insert(0) += 1;
-                    }
-                }
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                worst = worst.max(k.stack_bound());
             }
         }
-        println!("20,000 kingdoms of pool 35 with Cheap, Reckless, both: refused {refused:?} of {with:?}; worst accepted stack bound {worst}");
-        println!("refused by (Traits, landscapes, Mouse): {why:?}");
-        assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
+        println!("20,000 kingdoms of pool 35 with Cheap, Reckless, both: none refused; worst stack bound {worst}");
     }
 
     /// Tomb's bound: a window under each card's step, for the cards one instruction trashes, less
     /// the one the continuation already counts, and nothing pending or pinned. It sets the bound
     /// of a kingdom whose deepest row trashes several (Chapel), and is slack under a chain of
-    /// card players. The count of the kingdoms Tomb and Pooka make setup refuse, among those of
-    /// pool 36 that it accepts.
+    /// card players. Setup refuses none of pool 36's kingdoms with Tomb or Pooka added.
     #[test]
     fn tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses() {
         let b = |piles: &[&str], landscapes: &[&str]| {
@@ -1871,17 +1864,15 @@ mod tests {
             assert_eq!((stack, with), (plain, (tomb, pending, pinned)), "{piles:?}");
         }
 
-        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
         let mut rng = Rng::new(37);
-        let (mut with, mut refused, mut worst) = ([0u32; 3], [0u32; 3], 0);
-        let mut why = std::collections::BTreeMap::new();
+        let mut worst = 0;
         for _ in 0..20_000 {
             let base = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TRAIT_POOL);
             assert_eq!(base.capacity(), Ok(()));
             let free = (0..base.piles.len())
                 .find(|&i| base.traits.as_slice().iter().all(|&(p, _)| p != base.piles.as_slice()[i]));
             let free = free.expect("two Traits, ten piles");
-            for (i, (tomb, pooka)) in [(true, false), (false, true), (true, true)].into_iter().enumerate() {
+            for (tomb, pooka) in [(true, false), (false, true), (true, true)] {
                 let mut k = base;
                 if pooka {
                     k.piles.as_mut_slice()[free] = id::POOKA;
@@ -1889,30 +1880,16 @@ mod tests {
                 if tomb {
                     k.landscapes.push(id::TOMB);
                 }
-                with[i] += 1;
-                match k.capacity() {
-                    Ok(()) => worst = worst.max(k.stack_bound()),
-                    Err(e) => {
-                        refused[i] += 1;
-                        *why.entry((
-                            i,
-                            names(k.landscapes.as_slice()).join("+"),
-                            k.mouse.map(CardId::name),
-                            format!("{e:?}"),
-                        ))
-                        .or_insert(0) += 1;
-                    }
-                }
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                worst = worst.max(k.stack_bound());
             }
         }
-        println!("20,000 kingdoms of pool 36 with Tomb, Pooka, both: refused {refused:?} of {with:?}; worst accepted stack bound {worst}");
-        println!("refused by: {why:?}");
-        assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
+        println!("20,000 kingdoms of pool 36 with Tomb, Pooka, both: none refused; worst stack bound {worst}");
     }
 
     /// Druid's bounds: Will-o'-Wisp's four frames are two more than a Village's, and each player can
-    /// hold the pending entry of The River's Gift, whose receipts share it. The count of the
-    /// kingdoms Druid makes setup refuse, among those of pool 37 that it accepts, by the reason.
+    /// hold the pending entry of The River's Gift, whose receipts share it. Setup refuses none of
+    /// pool 37's kingdoms with Druid added.
     #[test]
     fn druid_bounds_and_the_kingdoms_setup_refuses() {
         let b = |piles: &[&str]| {
@@ -1923,28 +1900,18 @@ mod tests {
         println!("Village {plain:?}, with Druid {druid:?}");
         assert_eq!((druid.0 - plain.0, druid.1 - plain.1, druid.2 - plain.2), (2, 2, 0));
 
-        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
         let mut rng = Rng::new(38);
-        let (mut refused, mut worst) = (0u32, 0);
-        let mut why = std::collections::BTreeMap::new();
+        let mut worst = 0;
         for _ in 0..20_000 {
             let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TOMB_POOL);
             assert_eq!(k.capacity(), Ok(()));
             let free =
                 (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(p, _)| p != k.piles.as_slice()[i]));
             k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::DRUID;
-            match k.capacity() {
-                Ok(()) => worst = worst.max(k.stack_bound()),
-                Err(e) => {
-                    refused += 1;
-                    let key = (names(k.landscapes.as_slice()).join("+"), k.mouse.map(CardId::name), format!("{e:?}"));
-                    *why.entry(key).or_insert(0) += 1;
-                }
-            }
+            assert_eq!(k.capacity(), Ok(()), "{k:?}");
+            worst = worst.max(k.stack_bound());
         }
-        println!("20,000 kingdoms of pool 37 with Druid: refused {refused}; worst accepted stack bound {worst}");
-        println!("refused by: {why:?}");
-        assert!(refused * 20 < 20_000, "{refused}");
+        println!("20,000 kingdoms of pool 37 with Druid: none refused; worst stack bound {worst}");
     }
 
     /// King's Court is ten more cards that play a card, so some of the deepest chains no longer

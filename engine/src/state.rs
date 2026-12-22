@@ -14,11 +14,11 @@ use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
 /// unknown marker (`zones::Cell`).
 pub(crate) const MAX_KINDS: usize = 63;
 /// Deepest stack of paused computations. `Steps::flush` checks it at run time, and setup refuses
-/// a kingdom whose `Kingdom::stack_bound` passes it. 256 is the measured middle size (design
-/// document, the capacity of in-play records); the test
-/// `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a card
-/// unit's row puts a legal kingdom over it.
-pub(crate) const STACK_CAP: usize = 256;
+/// a kingdom whose `Kingdom::stack_bound` passes it. 512 holds the 475 frames of the full game's
+/// worst kingdom under the conservative rule (design document, the capacity of the frame stack);
+/// the test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a
+/// card unit's row puts a legal kingdom over it.
+pub(crate) const STACK_CAP: usize = 512;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
@@ -26,14 +26,16 @@ pub(crate) const PENDING_CAP: usize = 24;
 
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 
-/// One game. `Copy`, so `let b = a;` is the whole-state clone and it is a `memcpy`.
+/// One game. `Copy`, so `let b = a;` is the whole-state clone and it is a `memcpy`. A caller that
+/// copies many states into the same place (a search) writes `b.clone_from(&a)`: the same value,
+/// without the frames of the stack that neither state uses, half of the bytes.
 ///
 /// No field owns heap memory, enforced by the derive: a `Vec` or `Box` field is not `Copy`.
 /// No field holds a random generator or a deck order: every random outcome is pulled from the
 /// `Chance` passed to `step`, so a clone or a determinized state carries no hidden future.
 ///
 /// The fields are hidden from `cards/` (B6); card code reads through the methods below.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Copy, PartialEq, Eq, Debug)]
 pub struct State {
     pub(in crate::kernel) kinds: KindTable,
     /// Every card in the game and where it is. The only owner of card locations.
@@ -52,6 +54,27 @@ pub struct State {
     pub(in crate::kernel) tokens: [Tokens; Player::COUNT],
     pub(in crate::kernel) rules: Rules,
     pub(in crate::kernel) result: Option<GameResult>,
+}
+
+impl Clone for State {
+    fn clone(&self) -> State {
+        *self
+    }
+
+    fn clone_from(&mut self, from: &State) {
+        let State { kinds, zones, turn, extra, pending, stack, landscapes, fate, tokens, rules, result } = from;
+        self.kinds = *kinds;
+        self.zones = *zones;
+        self.turn = *turn;
+        self.extra = *extra;
+        self.pending = *pending;
+        self.stack.copy_live(stack);
+        self.landscapes = *landscapes;
+        self.fate = *fate;
+        self.tokens = *tokens;
+        self.rules = *rules;
+        self.result = *result;
+    }
 }
 
 /// Options that are part of a game's identity: a log stores them and replay uses them.
@@ -637,6 +660,16 @@ impl<T: Copy + Default, const N: usize> Inline<T, N> {
         let i = self.len().checked_sub(1)?;
         self.len -= 1;
         Some(core::mem::take(&mut self.items[i]))
+    }
+
+    /// Makes this list equal to `from`, writing only the items live in one of the two.
+    pub(crate) fn copy_live(&mut self, from: &Self) {
+        let (old, new) = (self.len(), from.len());
+        self.items[..new].copy_from_slice(from.as_slice());
+        if new < old {
+            self.items[new..old].fill(T::default());
+        }
+        self.len = from.len;
     }
 
     /// Removes item `i`, which must be live, keeping the order of the rest.

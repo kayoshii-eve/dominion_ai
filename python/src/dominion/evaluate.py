@@ -3,8 +3,7 @@
 
 ``T`` is the learner's own turn that reached the goal and ``C`` the cap. A game that does not
 reach the goal by turn ``C``, cut there or ended by the rules without it, counts as ``C`` and as
-not reached. The goals are those of docs/design/one-player-form.md: 1 the 4th Province gained,
-2 the 8th, 3 the game ended on three empty piles.
+not reached. The goals are ``dominion.solitaire.GOALS``.
 
 The games are chosen by number, so the result does not depend on the number of rows, as long as
 the policy's answer to a row depends on that row alone. A policy that draws random numbers
@@ -22,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from dominion.batch import VecEnv
-from dominion.solitaire import PROVINCE_GOALS, Driver, Ended
+from dominion.solitaire import GOALS, Driver, Ended
 
 __all__ = ["CAP", "GOALS", "Difference", "Evaluation", "Summary", "compare", "evaluate", "evaluate_goals"]
 
@@ -30,14 +29,6 @@ CAP = 100
 """The default cap ``C`` in the learner's own turns."""
 ROWS = 64
 _Z95 = 1.96
-
-GOALS: dict[int, Callable[[Ended], int | None]] = {
-    1: lambda game: game.provinces.get(PROVINCE_GOALS[0]),
-    2: lambda game: game.provinces.get(PROVINCE_GOALS[1]),
-    3: lambda game: game.piles,
-}
-"""Each goal's number to the own turn on which a finished game reached it, or ``None``."""
-
 
 @dataclass(frozen=True)
 class Summary:
@@ -119,11 +110,11 @@ def evaluate_goals(
                 left -= 1
 
     out = {}
-    for goal, turn_of in GOALS.items():
-        turns = [turn_of(g) for g in finished]
+    for number, goal in GOALS.items():
+        turns = [goal.turn(g) for g in finished]
         reached = np.array([t is not None and t <= cap for t in turns])
         values = np.array([t if r else cap for t, r in zip(turns, reached)], np.int64)
-        out[goal] = Evaluation(values, reached)
+        out[number] = Evaluation(values, reached)
     return out
 
 

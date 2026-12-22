@@ -1,6 +1,6 @@
 # 1段目の最初の学習者
 
-AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 3目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）である。First Game の目標 2 では、約 2,000 万決定の学習者は到達点にまだ届いていない（評価の種で 23.97 ターン、`smithy-pure` は 23.64。[solitaire-training.md](../research/solitaire-training.md)）。
+AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 5目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）である。First Game の目標 2 では、約 2,000 万決定の学習者は到達点にまだ届いていない（評価の種で 23.97 ターン、`smithy-pure` は 23.64。[solitaire-training.md](../research/solitaire-training.md)）。
 
 推す形（提案）: 最初の学習者は、カードの埋め込みと集合を読む小さな方策・価値の網を、合法手で覆った行動の空間の上で PPO で学ぶもの（候補 (a)）。対照は、買い方則を進化で探すもの（候補 (d)、NumPy だけ）。依存は PyTorch で、既定でない依存の組 `learn` にある。最初の到達点は、First Game の目標 2 で、手で書いた固定の規則のうち測った一番強いもの（評価の種で 23.64 ターン、下の「物差し」）より少ないこと。BigMoney より 1 ターン少ない（24.97）は、学習なしの固定の規則が通るので到達点にしない。真の比較は、同じ時間で進化させた規則（候補 (d)）との差である。
 
@@ -43,6 +43,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 - 1つの王国では `card` が変わらず、生きている札の欄は種類の数（First Game は王国 10 と基本の 7 で 17）までである。網は欄を札の番号で埋め込みに引き、欄の並びに依らない形（集合）で読む。
 - 空席の区画（手札 P1 など）と `unknown` は動くが、空席は Copper と Estate を回すだけで、学習者には意味がない。2段目の網と同じ形を保つために入れる（提案）。
 - 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。ターンのコインと残りの Buy は行にある（`turn_coins`、`turn_buys`）が、`dominion.learn` の特徴量は読まないので、網は `mask` と場の札から推す。
+- 観測も特徴量も、目標の種類（取った枚数か、持っている枚数か、山の数か）と要る枚数を持たない。1つの網は1つの目標だけで学び、走りの初めから終わりまで目標は変わらないので、網に伝えることがない。1つの網に複数の目標を学ばせる時は、目標を入力に足す。
 
 ### 行動
 
@@ -61,7 +62,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 ### 報酬
 
-目標 g（4枚目の Province、8枚目、3山の終わり）ごとに1つの課題とする（提案）。
+目標 g（`dominion.solitaire.GOALS` の 5 つ: 4枚目の Province、8枚目、3山の終わり、同時に 4 枚持つ、同時に 8 枚持つ）ごとに1つの課題とする（提案）。
 
 - 自分のターンの番号（`own_turn_of`、[one-player-form.md](one-player-form.md) の数え方。学習者の最初のターンが 1）を、学習者の k 番目の決定（k = 1, 2, …, K）で n_k とする。n_1 = 1 で、K 番目の決定は目標に届くターン T にある（n_K = T）。k 番目の行動の報酬は −(n_{k+1} − n_k)（k = K では n_{K+1} = n_K として 0）で、1 番目の行動にはさらに −1 を足す（ターン 0 から最初のターン 1 への増分を、最初の行動が持つ）。合計は −(T − 1) − 1 = −T になる。
 - 上限 C（提案は自分のターンで 100、`turn_limit` は 2C）で切れた局と、目標に届かずに終わった局（例: 目標 2 の局が3山で先に終わる）は、最後の行動の報酬を直して合計を −C にする。T の局の合計は −T なので、2 つは同じ目盛りで、学ぶものは min(T, C) の平均である。
@@ -210,7 +211,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）があり、例 `python/examples/solitaire.py` はそれを呼ぶ。テストは `python/tests/test_solitaire.py` にある。1 と 2 はそのモジュールを前提にする。
 
 1. **1人用の環境**（`dominion.solitaire_env`。`dominion.solitaire` の `Driver` の上）: 目標と上限 C を受け取り、学習者の決定だけを返し、決定ごとの報酬、課題の終わりと打ち切り、同じ対局の次の決定の番号を付け、GAE の関数を持つ。目標 1 の後は BigMoney で終わりまで進める。テストは `python/tests/test_solitaire_env.py`。依存なし。
-2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組 × 3 目標の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。
+2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。
 3. **対照 (d)**（できている）: `python/examples/evolve_rules.py` が課題の組の目標を適合度にして規則を探す。見つけた規則は `dominion.evolved`（`bot_of(王国, 目標)`）、結果の表は [evolved-rules.md](../research/evolved-rules.md) にある。依存なし。
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。
