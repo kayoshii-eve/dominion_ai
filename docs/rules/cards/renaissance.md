@@ -51,7 +51,7 @@
 - どの Project を誰が持つかは公開情報である。
 - 能力は買った瞬間から働く。「ターンの始め」の能力は次のターンからで、Barracks と Fair は買ったターンには何も与えない。Canal、Capitalism、Academy、Guildhall、Road Network、Sewers、Star Chart は直ちに働き、Exploration と Pageant は買ったターンの Buy フェイズの終わりにも働く（p.8 の Exploration の例）。
 - 複数の Project を持つと、どれも別々に働く。同じ時に働く能力（ターンの始め、獲得の時、廃棄の時、Duration の効果、Key、Reserve の呼び出しを含む）は、持ち主が1つずつ順を選ぶ（窓の決まり W1）。必須の能力は省けない。ある能力の結果を次の能力が使える（City Gate で山札の上に戻した札を Piazza が使う、など）。
-- Possession のターンは操られた人のターンなので、操られた人の Project が働き、順と任意の選択は操る人が決める。操る人の Project は、操る人が札を獲得すれば働く獲得の能力（Academy、Guildhall）だけが働き、「自分のターンの間」の能力（Canal、Capitalism、Citadel、Innovation）は働かない（[alchemy.md](alchemy.md) の Possession の今の規則 5、6、7 と合わせた読み）。Possession のターンに Project を買うと、キューブは操られた人のもので、払うのは操られた人のコインである（Q-0203）。
+- Possession のターンは操られた人のターンなので、操られた人の Project が働き、順と任意の選択は操る人が決める。操る人の Project は、操る人自身に条件が起きれば働く（札の獲得で Academy と Guildhall、Attack を受けての廃棄で Sewers）。「自分のターンの間」や「自分のターンの始め」の能力（Canal、Capitalism、Citadel、Innovation など）は働かない（[alchemy.md](alchemy.md) の Possession の今の規則 5、6、7 と合わせた読み）。Possession のターンに Project を買うと、キューブは操られた人のもので、払うのは操られた人のコインである（Q-0203）。
 - 追加ターン（Outpost のターンなど）でも、「ターンの始め」の能力は働く。「ターンごとに1度」の能力は、追加ターンでもう1度使える。
 
 ### 追加ターン: Fleet
@@ -136,7 +136,7 @@
   - Artifact は取ったターンから働く（p.5）。Lantern は、Border Guard を使う人の能力なので、Command で使った Border Guard にも働く（2019 年の変更のページ）。
   - 公開した札、手札に加えた札、捨てた札は全員に見える。2枚捨てる時の捨て札の一番上は、ふつうのまとめ捨てと同じである（Q-0009）。
   - 公開した中の Patron は Coffers になる（p.6）。
-  - Lantern の Throne Room 2回使いは、2回目も3枚公開する。
+  - Lantern を持って Throne Room で使うと、2回とも3枚を公開する。
 - **Cargo Ship**（コスト 3、Action・Duration、p.5）: +2 コイン。このターンに1回だけ、札を獲得した時にそれを表向きに脇に置いてよい。次の自分のターンの始めに手札に加える（必須）。
   - 次に獲得した札でなくてもよい。2枚以上獲得した後で、どれか1枚を選べる（p.5）。
   - 脇に置かなければ、そのターンの Clean-up で捨てる（p.5）。置いたなら、札を手札に加えるターンまで場に残る。
@@ -148,7 +148,7 @@
   - Curse は Victory ではない（p.5）。Action や Treasure と兼ねる Victory の札は Victory である。
 - **Improve**（コスト 3、Action、p.5）: +2 コイン。このターンの Clean-up の始めに、このターン場から捨てるはずの Action を1枚廃棄してよい。廃棄したら、コストがそれよりちょうど1コイン高い札を獲得する（対象があれば必須）。
   - 対象は Clean-up で捨てる Action だけである。場に残る Duration と、Action でない札は選べない。そのターンで捨てる Duration は選べる。Improve 自身も選べる（p.5）。
-  - 廃棄と獲得は、Clean-up の始めの他の効果と順を選ぶ。捨てる前なので、廃棄の時の効果（Sewers、Priest、Flag Bearer）はここで働き、Flag Bearer の廃棄で取った Flag は、このターンの手札の引きに効く（p.4）。
+  - 廃棄と獲得は、Clean-up の始めの他の効果と順を選ぶ。捨てる前なので、廃棄の時の効果（Sewers、Priest、Flag Bearer）はここで働き、Flag Bearer の廃棄で取った Flag は、このターンの手札の引きに効く（Clean-up の順からの読み）。
   - 獲得する札は Action でなくてよい。Potion と Debt の分は廃棄した札と同じ札に限ると読む。コストは Clean-up の時の値（Inventor の値下げ込み）。Improve が2回使われると機会は2回である。
   - Command で使った Improve も、その使用が設定した機会は残ると読む（使用の指示の一部で、場にある間の能力ではない）。
   - 捨てるはずの札は公開情報で、廃棄と獲得も公開する。
@@ -215,7 +215,7 @@ Artifact にはコストがない。
 - **Lantern**（Artifact、p.5）: 持ち主の使う Border Guard は3枚を公開し2枚捨てる（詳しくは Border Guard の項）。
 - **Treasure Chest**（Artifact、p.7）: 持ち主の Buy フェイズの始めに Gold を1枚獲得する（必須）。
   - 取ったターンが Action フェイズなら、そのターンの Buy フェイズから働く（p.7）。Buy フェイズの始めが過ぎた後に取れば、次のターンから。
-  - Villa などで Buy フェイズが2回始まれば、2回獲得する（札の「Buy フェイズの始め」の読み）。
+  - Villa などで Buy フェイズが2回始まれば、2回獲得する（Buy フェイズの始めの能力という書き方からの読み）。
   - Gold の山が空なら何もしない。
 
 ## Project
@@ -235,12 +235,12 @@ Artifact にはコストがない。
 - **Citadel**（コスト 8、Project、p.8）: 持ち主の各ターンで最初に Action を使う時、解決した後にもう1度使う（必須）。
   - そのターンの最初の Action の使用なら、どのフェイズでも働く（Capitalism で Buy フェイズに使った札も）（p.8）。
   - Throne Room が最初なら Throne Room を使い直す（Throne Room が使う札は最初ではない）。
-  - 使い直しは Action を消費せず、Way を選べる。札が場を離れていても使う（1回目を使えた札は、場を離れていても使い直せる。2021 年版のエラッタのページ）。
+  - 使い直しは Action を消費せず、Way を選べる。1回目を使えた札は、場を離れていても使い直す（2021 年版のエラッタのページ）。
   - Duration を2回使うことになる。次のターンにその2回分を忘れない（p.8）。
   - Royal Carriage と同じ時に並び、持ち主が順を選ぶ（読み）。
   - 最初の Action の後に Citadel を買っても、そのターンの働きはない。
 - **City Gate**（コスト 3、Project、p.8）: 持ち主の各ターンの始めに、1枚引き、その後で手札の1枚を山札の上に置く（必須）。置いた札は持ち主だけが知る。引けなくても、手札があれば置く。手札が空なら置かない。
-- **Crop Rotation**（コスト 6、Project、p.8）: 持ち主の各ターンの始めに、手札の Victory の札を1枚捨ててよい。捨てれば2枚引く。引く途中のシャッフルには捨てた札も入る（p.8）。任意。
+- **Crop Rotation**（コスト 6、Project、p.8）: 持ち主の各ターンの始めに、手札の Victory の札を1枚捨ててよい。捨てれば2枚引く。引く途中のシャッフルには捨てた札も入る（p.8）。
 - **Exploration**（コスト 4、Project、p.8）: 持ち主の Buy フェイズの終わりに、その Buy フェイズの中で札を獲得していなければ、+1 Coffers と +1 Villager。
   - 判定は「獲得」である（2022 年版エラッタ）。p.8 の説明は「購入」を見る旧版である。
   - Event や Project を買うことは獲得ではない。Action フェイズの獲得は数えない。
