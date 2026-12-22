@@ -38,6 +38,8 @@ pub(super) struct MenagerieRecord {
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
+    /// The Highways that lower the turn's costs (`TurnCounts`).
+    pub(super) highways: u8,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
     /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
@@ -96,7 +98,7 @@ impl MenagerieRecord {
                     .as_slice()
                     .iter()
                     .any(|&(pile, i)| s.landscape_id(i) == id::CHEAP && s.id(pile) == card);
-                let coins = info(card).cost.map_or(0, |c| c.coins).saturating_sub(u8::from(cheap));
+                let coins = info(card).cost.map_or(0, |c| c.coins).saturating_sub(self.highways + u8::from(cheap));
                 self.gives.get_or_insert_default();
                 match coins {
                     0 => {}

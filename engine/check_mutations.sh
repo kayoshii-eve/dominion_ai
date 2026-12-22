@@ -1040,6 +1040,9 @@ expect develop_gains_two_more "test result: FAILED" \
 expect cartographer_looks_at_three "test result: FAILED" \
   "edit src/cards/hinterlands/cartographer.rs 's/look_top\(me\.owner\(\), 4\)/look_top(me.owner(), 3)/'" \
   "cards::hinterlands::cartographer::"
+expect scrap_record_reads_the_printed_cost "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.menagerie\.highways = self\.counts\.highways;//'" \
+  "a_scrap_after_a_highway_owes_one_pick_less"
 expect turn_counts_blind_to_ways "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.counts\.see\(s, c\);//'" \
   "the_turn_s_costs_are_not_lowered_by_a_highway_played_by_a_plain_way"

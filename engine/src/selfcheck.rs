@@ -4118,6 +4118,7 @@ impl Game {
         self.ways.see(s, d, c);
         self.way_gifts.see(s, d, c);
         self.counts.see(s, c);
+        self.menagerie.highways = self.counts.highways;
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
@@ -5606,6 +5607,14 @@ mod tests {
             let (found, next_turn) = under_the_records(g, &script);
             assert_eq!((found, ports - next_turn.count(Loc::Supply, id::PORT)), (None, 2), "{auto_single}");
         }
+    }
+
+    /// A Scrap after a Highway gives one benefit less for the card trashed.
+    #[test]
+    fn a_scrap_after_a_highway_owes_one_pick_less() {
+        let mut g = kit::Game::new(&["Highway", "Scrap"]);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::SCRAP, id::SILVER, id::ESTATE], &[id::COPPER; 10], &[], &[]);
+        assert_eq!(under_the_records(g, &[id::HIGHWAY, id::SCRAP, id::SILVER].map(Some)).0, None);
     }
 
     /// Trade's Silvers come after everything the trashed card triggers, whoever asks in between: the
