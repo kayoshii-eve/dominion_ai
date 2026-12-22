@@ -586,7 +586,7 @@
 - 質問: Delay で手札から脇に置く Action は、相手に見えるか。
 - 分かっていること:
   - Menagerie のルールブックは、表か裏かを書かない。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の PDF 11 ページ目]
-  - Adventures の Save の解説は、裏向きで置くと明記する。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の PDF 16 ページ目]
+  - Adventures の Save の解説は、裏向きで置くと明記する。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の PDF 18 ページ目]
   - 書かれていない脇の札は表向きとする一般の扱いは、記憶で、手元の出典で確かめていない。[未確認]
 - 選択肢:
   - A. 表向きで両方が知る（エンジンが採る読み）。
