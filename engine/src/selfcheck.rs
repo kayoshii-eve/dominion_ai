@@ -2184,7 +2184,7 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// the first pile (a caller that forces a card puts it last), and then, when it holds Druid, with
 /// one chance in two Druid in place of the second. A Druid out of the piles is one of the cards the
 /// Way draws from. Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its
-/// card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
+/// card drawn from `cards`, left out when it takes the bounds past a capacity; then, when `ways` holds Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
 /// before the Event ran. A kingdom whose bounds the Event would take past a capacity
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
@@ -2216,7 +2216,12 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
                 false => {
                     let mouse = eligible[rng.below(eligible.len() as u32) as usize];
                     let way = Kingdom::from_names(piles, &["Way of the Mouse"]);
-                    way.and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts")
+                    let with = way.and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts");
+                    if with.capacity().is_ok() {
+                        with
+                    } else {
+                        k
+                    }
                 }
             }
         }

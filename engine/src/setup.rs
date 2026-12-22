@@ -1885,6 +1885,17 @@ mod tests {
     /// Druid's bounds: Will-o'-Wisp's four frames are two more than a Village's, and each player can
     /// hold the pending entry of The River's Gift, whose receipts share it. The count of the
     /// kingdoms Druid makes setup refuse, among those of pool 37 that it accepts, by the reason.
+    /// First Mate's extra levels can take a kingdom past the frame stack with the Way alone, so
+    /// the draw leaves such a Way out.
+    #[test]
+    fn every_kingdom_the_self_check_draws_from_the_plunder_pool_is_accepted() {
+        let mut rng = Rng::new(49);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::PLUNDER_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+        }
+    }
+
     #[test]
     fn druid_bounds_and_the_kingdoms_setup_refuses() {
         let b = |piles: &[&str]| {
