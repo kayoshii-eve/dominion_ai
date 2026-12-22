@@ -21,9 +21,9 @@ from dominion.bots import View  # noqa: E402
 from dominion.learn import imitate, ppo  # noqa: E402
 from dominion.evaluate import evaluate  # noqa: E402
 from dominion.learn.features import featurize  # noqa: E402
-from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
+from dominion.learn.net import NetConfig, PolicyValueNet, to_torch  # noqa: E402
 from dominion.learn.ppo import Collector, Config, Decisions, Trainer, estimate, update  # noqa: E402
-from dominion.policies import BigMoney  # noqa: E402
+from dominion.policies import BigMoney, choice_of  # noqa: E402
 from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter  # noqa: E402
 
 FIRST_GAME = solitaire.SETS["First Game"]
@@ -135,6 +135,27 @@ def test_the_better_actions_probability_rises():
     with torch.no_grad():
         after = model(to_torch(featurize(batch.obs, batch.mask)))[0]
     assert after[0, a] > before[0, a] and after[0, b] < before[0, b]
+
+
+@pytest.mark.parametrize("own_output", [True, False])
+def test_only_with_its_own_card_vectors_does_training_leave_a_card_never_offered_where_it_was(own_output):
+    torch.manual_seed(0)
+    model = PolicyValueNet(NetConfig(own_output=own_output))
+    batch = hand_batch(model)
+    never = [choice_of("Province"), choice_of("Chapel")]  # no coins for one, no pile for the other
+    assert not batch.mask[:, never].any()
+    seen = featurize(batch.obs[:1], batch.mask[:1])
+    offered = seen._replace(mask=np.ones_like(seen.mask))
+
+    def apart() -> float:
+        with torch.no_grad():
+            log_policy = model(to_torch(offered))[0][0]
+        return float(log_policy[never[0]] - log_policy[never[1]])
+
+    before = apart()
+    adam = torch.optim.Adam(model.parameters(), lr=1e-2)
+    update(model, adam, batch, np.arange(32.0), np.full(32, -50.0), config(), torch.Generator())
+    assert (apart() == before == 0.0) if own_output else (apart() != before)
 
 
 class Recorded:
@@ -483,6 +504,15 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     assert read("updates.jsonl")[-1]["update"] == saved["updates"]
     with pytest.raises(SystemExit, match="other arguments"):
         train(tmp_path / "parts", 200, "--seed", "2")
+    with pytest.raises(SystemExit, match="other arguments"):
+        train(tmp_path / "parts", 200, "--own-output")
+    assert "output" in train(tmp_path / "own", 100, "--own-output")["model"]
+    # A checkpoint saved before the network had the choice resumes as one without it.
+    old = torch.load(tmp_path / "parts" / "checkpoint.pt", weights_only=True)
+    old_config = json.loads(old["config"])
+    del old_config["net"]["own_output"]
+    torch.save({**old, "config": json.dumps(old_config)}, tmp_path / "parts" / "checkpoint.pt")
+    assert train(tmp_path / "parts", 200)["updates"] == whole["updates"]
     assert train(tmp_path / "rows", 100, "--row-seed 5")["row_seed"] == 5
     with pytest.raises(SystemExit, match="--row-seed"):
         train(tmp_path / "rows", 200)
@@ -498,6 +528,22 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     assert json.loads(started["config"])["init_from"] == hashlib.sha256(source.read_bytes()).hexdigest()
     with pytest.raises(SystemExit, match="other arguments"):
         train(tmp_path / "from", 200, "--goal 6 --lr 0")
+
+
+def test_the_diagnosis_reports_each_window_of_a_run(tmp_path, monkeypatch):
+    path = Path(__file__).parent.parent / "examples" / "diagnose_training.py"
+    spec = importlib.util.spec_from_file_location("diagnose_training", path)
+    command = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(command)
+    args = f"--out {tmp_path} --decisions 3000 --window 1000 --rows 32 --steps 16 --minibatch 64 --cap 30"
+    monkeypatch.setattr(sys, "argv", ["diagnose_training", *args.split()])
+    command.main()
+    windows = [json.loads(line) for line in (tmp_path / "diagnose.jsonl").read_text().splitlines()]
+    assert len(windows) == 3
+    for w in windows:
+        assert 0 < w["critic_share"] < 1 and 0 < w["p_shadow"] < 1
+        assert sum(w["buys"].values()) > 0
+        assert (w["offered"] == 0) == (w["taken"] is None)
 
 
 def rule():
