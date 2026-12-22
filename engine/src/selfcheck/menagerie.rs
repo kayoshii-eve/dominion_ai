@@ -1,8 +1,9 @@
 //! What the Menagerie cards count, apart from the cards: read from the choices and the public log
 //! of the plays, never from a card's own frames. The Horses that should be in their pile; the
-//! benefits a Scrap owes for the cost of the card trashed; and what a step with Scrap, Groom or
-//! Paddock adds to the turn's Actions, Buys and coins and takes from the Silver pile. What a Barge
-//! owes is `OwedRecord`'s.
+//! benefits a Scrap owes for the cost of the card trashed; the hand a Hunting Lodge leaves when it
+//! is taken up on its new hand; and what a step with Scrap, Groom, Paddock or Hunting Lodge adds to
+//! the turn's Actions, Buys and coins and takes from the Silver pile. What a Barge owes is
+//! `OwedRecord`'s.
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -20,7 +21,7 @@ const SILVER: u8 = 1 << 4;
 const HORSE: u8 = 1 << 5;
 const ALL_SIX: u8 = 6;
 
-/// What one step's effects add, when one of the three cards had one in it.
+/// What one step's effects add, when one of the four cards had one in it.
 #[derive(Clone, Copy, Debug, Default)]
 struct Gives {
     actions: u8,
@@ -42,6 +43,8 @@ pub(super) struct MenagerieRecord {
     scrap: Option<(u8, u8)>,
     /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
     all_six: bool,
+    /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
+    new_hand: Option<u16>,
     gives: Option<Gives>,
     wrong: Option<&'static str>,
 }
@@ -100,6 +103,12 @@ impl MenagerieRecord {
                     self.benefits(set);
                 }
             }
+            (Asker::Card(id::HUNTING_LODGE), 0, choice) => {
+                let size = |loc| s.size(loc);
+                let p = d.subject;
+                let left = size(Loc::Hand(p)) + size(Loc::Deck(p)) + size(Loc::Discard(p));
+                self.new_hand = matches!(choice, Choice::Mode(_)).then_some(left.min(5));
+            }
             // A possessed player gains nothing, so nothing follows the gain.
             (Asker::Card(id::GROOM), 0, Choice::Card(card)) => {
                 let possessed = turn == TurnKind::Possessed;
@@ -128,6 +137,7 @@ impl MenagerieRecord {
                 self.pile = self.pile.map(|p| p + 1);
             }
             id::SUPPLIES => self.take_horses(passes),
+            id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2,
             id::PADDOCK => {
                 let empty = super::empty_piles(before) as u8;
                 for _ in 0..passes {
@@ -178,12 +188,21 @@ impl MenagerieRecord {
         if !trashing && std::mem::take(&mut self.all_six) {
             self.benefits((1 << ALL_SIX) - 1);
         }
+        let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
+        // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
+        if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
+            if let Some(due) = self.new_hand.take() {
+                let has = s.size(Loc::Hand(before.turn.player));
+                if s.turn.number == before.turn.number && !more_from_outside(before) && has != due {
+                    self.wrong = Some("the hand after a Hunting Lodge's new hand");
+                }
+            }
+        }
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
         }
         // A trash window can ask between the trash and the first pick, so picks may still be to
         // go at a window's decision, never at a phase's own or after the turn.
-        let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let picking = next == Some((Asker::Card(id::SCRAP), 2));
         let gone = s.turn.number != before.turn.number || matches!(next, None | Some((Asker::Turn(_), 0)));
         if (picking && self.scrap.is_none()) || (gone && self.scrap.is_some()) {
@@ -216,11 +235,11 @@ impl MenagerieRecord {
     }
 }
 
-/// Whether a play around the three cards' can still follow its instructions: its second pass on
+/// Whether a play around the four cards' can still follow its instructions: its second pass on
 /// the Reckless pile, or another play of it. Read from the engine's frames, to leave a step out,
 /// never to say what is due.
 fn more_from_outside(s: &State) -> bool {
-    let ours = |k| matches!(s.id(k), id::SCRAP | id::GROOM | id::PADDOCK);
+    let ours = |k| matches!(s.id(k), id::SCRAP | id::GROOM | id::PADDOCK | id::HUNTING_LODGE);
     s.stack.as_slice().iter().any(|f| match *f {
         Frame::Engine(EngineFrame::Playing { me, .. }) => !ours(me.card()),
         Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
