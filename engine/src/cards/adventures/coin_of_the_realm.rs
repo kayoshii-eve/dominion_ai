@@ -108,7 +108,12 @@ mod tests {
             g.to_mat(P0, id::ROYAL_CARRIAGE);
             g.play(c);
             assert_eq!(g.count(Loc::InPlay(P0), c), 0, "{} left play", c.name());
-            assert_eq!((g.asks(), offered(&g.legal())), (WINDOW, vec![None, Some("Coin of the Realm")]), "{}", c.name());
+            assert_eq!(
+                (g.asks(), offered(&g.legal())),
+                (WINDOW, vec![None, Some("Coin of the Realm")]),
+                "{}",
+                c.name()
+            );
             let actions = g.actions();
             g.step(COIN);
             assert_eq!((g.actions(), mat(&g)), (actions + 2, 0));
