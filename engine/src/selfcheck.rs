@@ -279,9 +279,11 @@ const ADVENTURES_A: [&str; 10] = [
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
-/// their games. Druid, Werewolf, the Alchemy, mat, Menagerie, Plunder and Adventures cards, the
+/// their games. Druid, Werewolf, the Alchemy, mat, Menagerie, Plunder, Adventures, Hinterlands and Intrigue cards, the
 /// plain Ways and `TRIGGERS` meet only here, except where a numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 108] = joined(
+pub const EVERY_CARD: [&str; 137] = joined(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE);
+
+const BATCH_ONE: [&str; 108] = joined(
     &joined::<99>(
         &joined::<93>(&joined::<83>(&joined::<70>(&BEFORE_M2, &MENAGERIE_A), &PLUNDER), &ADVENTURES_A),
         &PLAIN_WAYS,
@@ -290,6 +292,51 @@ pub const EVERY_CARD: [&str; 108] = joined(
 );
 
 const BEFORE_M2: [&str; 64] = joined(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS);
+
+/// Pools 41 and 40 together and the eighteen Intrigue cards that needed nothing new of the
+/// kernel: pool 52.
+pub const INTRIGUE_POOL: [&str; 77] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &INTRIGUE);
+
+const INTRIGUE: [&str; 18] = [
+    "Harem",
+    "Duke",
+    "Mill",
+    "Courtyard",
+    "Shanty Town",
+    "Baron",
+    "Trading Post",
+    "Upgrade",
+    "Ironworks",
+    "Replace",
+    "Swindler",
+    "Wishing Well",
+    "Steward",
+    "Nobles",
+    "Minion",
+    "Torturer",
+    "Pawn",
+    "Courtier",
+];
+
+/// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
+/// pool 51. A kingdom takes ten of its pile cards.
+pub const HINTERLANDS_POOL: [&str; 70] = joined(&BEFORE_HINTERLANDS, &HINTERLANDS);
+
+const BEFORE_HINTERLANDS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+
+const HINTERLANDS: [&str; 11] = [
+    "Crossroads",
+    "Oasis",
+    "Margrave",
+    "Stables",
+    "Spice Merchant",
+    "Wheelwright",
+    "Witch's Hut",
+    "Jack of All Trades",
+    "Develop",
+    "Cartographer",
+    "Highway",
+];
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -342,7 +389,9 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// (38, `DRUID_POOL`), those and Werewolf (39, `WEREWOLF_POOL`), those of 37 and thirteen Seaside
 /// cards (40, `SEASIDE_POOL`), those of 38 and the Alchemy cards (41, `ALCHEMY_POOL`), those of
 /// 40 and four more Seaside cards (42, `MAT_POOL`), those of 40 and Menagerie cards (47,
-/// `MENAGERIE_POOL`), those of 42 and nine more (44, `TRIGGER_POOL`), or those of 41, the thirteen and the six plain Ways (48, `WAYS_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last
+/// `MENAGERIE_POOL`), those of 42 and nine more (44, `TRIGGER_POOL`), those of 40
+/// and 41 and the Hinterlands cards (51, `HINTERLANDS_POOL`), those of 40 and 41 and the Intrigue cards (52,
+/// `INTRIGUE_POOL`), or those of 41, the thirteen and the six plain Ways (48, `WAYS_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last
 /// card was the newest one the engine ran, so the games of a kingdom without the newer cards
 /// compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -365,6 +414,8 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         46 => Some(&ADVENTURES_A_POOL),
         48 => Some(&WAYS_POOL),
         44 => Some(&TRIGGER_POOL),
+        51 => Some(&HINTERLANDS_POOL),
+        52 => Some(&INTRIGUE_POOL),
         _ => None,
     }
 }
@@ -1017,7 +1068,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 22] = [
+const TRASHING: [(CardId, u8); 29] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -1030,6 +1081,9 @@ const TRASHING: [(CardId, u8); 22] = [
     (id::LOOKOUT, 0),
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
+    (id::SPICE_MERCHANT, 0),
+    (id::DEVELOP, 0),
+    (id::JACK_OF_ALL_TRADES, 2),
     (id::THE_FLAMES_GIFT, 0),
     (id::SCRAP, 0),
     (id::MAROON, 0),
@@ -1040,6 +1094,10 @@ const TRASHING: [(CardId, u8); 22] = [
     (id::TRADE, 0),
     (id::AMULET, 2),
     (id::TRANSMOGRIFY, 0),
+    (id::UPGRADE, 0),
+    (id::REPLACE, 0),
+    (id::TRADING_POST, 0),
+    (id::STEWARD, 1),
 ];
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
@@ -1076,6 +1134,15 @@ impl TrashRecord {
         self.pooka += u64::from(by == id::POOKA);
     }
 
+    /// A Swindler's trash is no choice. It owes one card to the trash for each player it reaches
+    /// who has a card to trash, counted from the engine's attack loop and not from the card's own
+    /// acts, which this judges.
+    fn owe(&mut self, hits: &[(CardId, Player, bool)]) {
+        for &(card, victim, has) in hits {
+            self.by[victim.index()] += u64::from(card == id::SWINDLER && has);
+        }
+    }
+
     /// The first difference between this record and a game that ended in `s`: the trash holds
     /// every card trashed but the possessed players' own; with Tomb each player has one token for
     /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
@@ -1089,6 +1156,85 @@ impl TrashRecord {
         let tokens = s.tokens.map(|t| i64::from(t.vp));
         let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
+    }
+}
+
+/// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
+/// the engine's counters: the Highways played, which the turn's cost reduction must equal when
+/// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
+/// played, of which only the first gives three Actions
+/// (`docs/rules/cards/hinterlands.md`).
+#[derive(Clone, Copy, Debug, Default)]
+struct TurnCounts {
+    highways: u8,
+    crossroads: u8,
+    /// The latest play of the log was a Highway, which the Way may have replaced.
+    highway_last: bool,
+}
+
+impl TurnCounts {
+    /// A Highway played by a plain Way lowers no cost, and no play in the log says so.
+    fn see(&mut self, s: &State, c: Choice) {
+        let plain = matches!(c, Choice::Card(way) if PLAIN_WAYS.contains(&way.name()));
+        if plain && chooses_way(s).is_some() && self.highway_last {
+            self.highways -= 1 + u8::from(reckless_pile(s) == Some(id::HIGHWAY));
+        }
+    }
+
+    fn read(&mut self, s: &State, log: &[Entry]) {
+        let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
+        for e in log {
+            let Entry::Played { card, how, .. } = *e else { continue };
+            if how == Play::Aside && self.highway_last {
+                self.highways -= times(id::HIGHWAY);
+            }
+            self.highway_last = card == id::HIGHWAY;
+            if card == id::HIGHWAY {
+                self.highways += times(card);
+            }
+            if card == id::CROSSROADS {
+                self.crossroads += 1;
+            }
+        }
+    }
+
+    /// The Actions a choice that plays Crossroads must leave: the play from the Action phase
+    /// costs one, and the turn's first gives three each time it follows the instructions. `None`
+    /// for another choice, and in a game with a Way, which asks before the instructions.
+    fn actions_after(&self, s: &State, d: Decision, c: Choice) -> Option<u8> {
+        let from_hand = d.kind.asker == Asker::Turn(Phase::Action);
+        let repeated = (d.kind.asker, d.kind.step) == (Asker::Card(id::THRONE_ROOM), 0);
+        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.has_way() {
+            return None;
+        }
+        let times = 1 + u8::from(reckless_pile(s) == Some(id::CROSSROADS));
+        let gained = if self.crossroads == 0 { 3 * times } else { 0 };
+        Some(s.turn.actions - u8::from(from_hand) + gained)
+    }
+
+    /// The first difference after a step that started from turn `number`.
+    fn differs(&mut self, s: &State, number: u16, actions: Option<u8>) -> Option<String> {
+        if s.turn.number != number {
+            *self = TurnCounts::default();
+            return None;
+        }
+        if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
+            return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
+        }
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {
+            return None;
+        }
+        let (has, want) = (s.turn.cheaper, self.highways);
+        if has != want {
+            return Some(format!("costs lowered by {has}, {want} Highways played"));
+        }
+        let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
+        s.kinds.slots().find_map(|k| {
+            let printed = info(s.id(k)).cost.unwrap_or_default().coins;
+            let want = printed.saturating_sub(want + u8::from(cheap.is_some_and(|&(pile, _)| pile == k)));
+            let has = s.cost_of(k).coins;
+            (has != want).then(|| format!("{} costs {has} in a purchase, {want} by the plays", s.id(k).name()))
+        })
     }
 }
 
@@ -2153,10 +2299,6 @@ pub(crate) enum Call {
     /// replay changes.
     Unknown,
 }
-
-/// The cards whose own instructions put them on the Tavern mat (Dominion-Adventures-Rules p.11,
-/// p.12, p.14, p.15). Another copy can be in play all the same (one that was called, or one
-/// played by a Way), so the zones do not say that a play of one has left.
 
 /// One card's plays that `Resolving` keeps: two plays of the card a Throne Room played, one of
 /// any other.
@@ -3611,36 +3753,38 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
 /// The choices of a card "costing up to" a number of coins alone, which is never a card with a
 /// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
 /// comparison the cards make.
-const COINS_ALONE: [CardId; 6] =
-    [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
+const COINS_ALONE: [CardId; 7] =
+    [id::IRONWORKS, id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
 
-/// Also the gains of The Earth's Gift, and of Remodel and Mine when the card they trashed has no
-/// Potion in its cost (`trashed_potion`).
+/// Also the gains of The Earth's Gift, and of Remodel, Mine and Wheelwright when the card they
+/// trashed or discarded has no Potion in its cost (`trashed_potion`). Develop gains an exact cost,
+/// so both its gains have a Potion exactly when the card it trashed has one.
 fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<String> {
     let Asker::Card(by) = d.kind.asker else { return None };
-    let coins_alone = match d.kind.step {
-        0 => COINS_ALONE.contains(&by),
-        1 => by == id::THE_EARTHS_GIFT || (TRASH_TO_GAIN.contains(&by) && !trashed_potion),
-        _ => false,
+    // The Potion every card offered must have, or must lack, in its cost.
+    let potion = match (by, d.kind.step) {
+        (id::DEVELOP, 1 | 2) => trashed_potion,
+        (_, 0) if COINS_ALONE.contains(&by) => false,
+        (id::THE_EARTHS_GIFT, 1) => false,
+        (_, 1) if CAPPED_BY_A_CARD.contains(&by) && !trashed_potion => false,
+        _ => return None,
     };
-    if !coins_alone {
-        return None;
-    }
-    let dear = legal.as_slice().iter().find_map(|&c| match c {
-        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) => Some(card),
+    let wrong = legal.as_slice().iter().find_map(|&c| match c {
+        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) != potion => Some(card),
         _ => None,
     })?;
-    Some(format!("{} offers {}, which costs a Potion", by.name(), dear.name()))
+    let cost = if potion { "lacks a Potion in its cost" } else { "costs a Potion" };
+    Some(format!("{} offers {}, which {cost}", by.name(), wrong.name()))
 }
 
-/// The cards whose gain is capped by the cost of the card they trash first.
-const TRASH_TO_GAIN: [CardId; 2] = [id::REMODEL, id::MINE];
+/// The cards whose gain is capped by the cost of the card they trash or discard first.
+const CAPPED_BY_A_CARD: [CardId; 5] = [id::REMODEL, id::MINE, id::REPLACE, id::UPGRADE, id::WHEELWRIGHT];
 
-/// Keeps in `trashed_potion` whether the card last trashed to one of `TRASH_TO_GAIN` has a
-/// Potion in its cost.
+/// Keeps in `trashed_potion` whether the card last chosen first by one of `CAPPED_BY_A_CARD`, or
+/// by Develop, has a Potion in its cost.
 fn see_trash_to_gain(d: Decision, c: Choice, trashed_potion: &mut bool) {
     if let (Asker::Card(by), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
-        if TRASH_TO_GAIN.contains(&by) {
+        if CAPPED_BY_A_CARD.contains(&by) || by == id::DEVELOP {
             *trashed_potion = info(card).cost.is_some_and(|cost| cost.potion);
         }
     }
@@ -3676,6 +3820,8 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
         c if c == id::GARDENS => (cards / 10) as i16,
+        c if c == id::MILL => 1,
+        c if c == id::HAREM || c == id::NOBLES => 2,
         _ => 0,
     };
     [Player::P0, Player::P1].map(|p| {
@@ -3683,7 +3829,13 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
         let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
         let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
-        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        // Duke: a point per Duchy the owner has.
+        let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        let other = |c: CardId| match c {
+            c if c == id::VINEYARD => (actions / 3) as i16,
+            c if c == id::DUKE => duchies,
+            _ => value(c, owned.total()),
+        };
         let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         let misery = match (s.holds_state(p, StateCard::Miserable), s.holds_state(p, StateCard::TwiceMiserable)) {
             (_, true) => -4,
@@ -3741,6 +3893,7 @@ struct Game {
     menagerie: menagerie::MenagerieRecord,
     counted: CountRecord,
     adventures: AdventureRecord,
+    counts: TurnCounts,
     druid: Option<DruidRecord>,
     hexes: Option<HexRecord>,
     way_gifts: WayRecord,
@@ -3903,6 +4056,7 @@ impl Game {
             menagerie: menagerie::MenagerieRecord::of(s),
             counted: CountRecord::default(),
             adventures: AdventureRecord::default(),
+            counts: TurnCounts::default(),
             druid: DruidRecord::of(s),
             hexes: HexRecord::of(s),
             mats: MatRecord::of(s),
@@ -3963,11 +4117,13 @@ impl Game {
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
         self.way_gifts.see(s, d, c);
+        self.counts.see(s, c);
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
         let before = *s;
         let window = !self.owed.due.is_empty();
+        let actions = self.counts.actions_after(s, d, c);
         // The log keeps the moves only where a record reads them: they cost time.
         let records = self.druid.is_some() || self.hexes.is_some() || self.mats.is_some() || self.triggers.is_some();
         let moves = records || OwedRecord::reads_moves(s);
@@ -3976,6 +4132,7 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
+        self.trashes.owe(&steps.take_hits());
         let mut unshown = None;
         if call == Some(Call::Unknown) {
             match replayed(&log) {
@@ -4017,13 +4174,15 @@ impl Game {
         self.decisions += (legal >= 2) as u64;
         *self.kinds.entry(kind_name(d)).or_default() += 1;
         self.owed.read(s, call.is_some(), &log);
+        self.counts.read(s, &log);
+        let counted = self.counts.differs(s, before.turn.number, actions);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
                 let added = wrong.or_else(|| self.adventures.step(&before, s, d, c, &plays, window));
-                let found = unshown.or(owed).or(added).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found = unshown.or(owed).or(added).or(counted).or_else(|| stone_coins(&before, s, d, c)).or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 let found = found.or_else(|| self.counted.differs(&before, s, d, c, &log));
                 found.map(|e| (Failure::Invariant, e))
@@ -4571,6 +4730,17 @@ mod tests {
             assert!(m.games > 100 && all.iter().all(|&n| n > 50), "{m:?}");
             // Two maps are rarely in one hand; the long run of this pool has hundreds.
             assert!(m.pairs > 0 && m.golds > 0, "{m:?}");
+        }
+    }
+
+    /// Games of pool 52: the Intrigue cards against the records of what was owed, a Swindler's
+    /// trash and a Potion in a cost among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_intrigue_cards() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 52, agent, turn_cap: 400, pool: &INTRIGUE_POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.plays.get(&id::SWINDLER).is_some_and(|&n| n > 100), "{r}");
         }
     }
 
@@ -6095,6 +6265,12 @@ mod tests {
     fn the_records_expect_nothing_of_an_adventures_duration_played_by_a_plain_way() {
         by_each_plain_way("Dungeon", false);
         by_each_plain_way("Amulet", false);
+    }
+
+    #[test]
+    fn the_turn_s_costs_are_not_lowered_by_a_highway_played_by_a_plain_way() {
+        by_each_plain_way("Highway", false);
+        by_each_plain_way("Highway", true);
     }
 
     #[test]

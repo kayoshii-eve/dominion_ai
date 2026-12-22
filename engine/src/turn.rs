@@ -167,6 +167,8 @@ pub(crate) struct Turn {
     pub(crate) bought: bool,
     /// Cards drawn in this turn's Clean-up. 5, or 3 after Outpost.
     pub(crate) cleanup_draw: u8,
+    /// Coins off every card's cost for the rest of the turn (Highway).
+    pub(crate) cheaper: u8,
     pub(crate) flags: u8,
     pub(crate) previous_was_mine: bool,
     /// Plays this turn per kind (Merchant's first Silver), counted with `Counts::bump`. Cleared
@@ -298,6 +300,8 @@ pub(crate) enum Counter {
     Coins(u8),
     /// Potions to spend (`Turn::potions`).
     Potions(u8),
+    /// Coins off every cost this turn.
+    Cheaper(u8),
     /// Victory tokens for a player. In a possessed turn the possessed player keeps them: of the
     /// tokens that player would get, only Debt goes to the possessor (Dominion-Alchemy-Rules p.5,
     /// and the 2023 errata).
@@ -1510,6 +1514,7 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         potions: 0,
         bought: false,
         cleanup_draw: 5,
+        cheaper: 0,
         flags: 0,
         previous_was_mine: previous_was_mine(&prev, player),
         played: Counts::default(),
@@ -1834,6 +1839,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 Counter::Buys(n) => t.buys = t.buys.saturating_add(n),
                 Counter::Coins(n) => t.coins = t.coins.saturating_add(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
+                Counter::Cheaper(n) => t.cheaper = t.cheaper.saturating_add(n),
                 Counter::VpTokens(p, n) => {
                     let vp = &mut s.tokens[p.index()].vp;
                     *vp = vp.saturating_add(n as i16);
