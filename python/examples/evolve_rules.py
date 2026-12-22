@@ -19,18 +19,16 @@ import argparse
 import json
 import multiprocessing
 import time
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
 from solitaire import CHEAP_CARDS
 
-from dominion.batch import VecEnv
 from dominion.bots import BIG_MONEY, GREENING, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
 from dominion.evaluate import CAP, GOALS, ROWS, Evaluation, compare, evaluate
 from dominion.evolved import DATA, Genome, OwnAtLeast
-from dominion.solitaire import SETS, Driver, after_answer
+from dominion.solitaire import SETS
 
 TRAIN_SEED, CHOICE_SEED, REPORT_SEED = 1, 2, 10001
 BASIC = ("Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse")
@@ -149,52 +147,9 @@ class Variation:
         return Genome(rules, plays)
 
 
-TALLY: Counter = Counter()
-"""Of this process: ``evaluations`` made by ``run``, how many of them ``remeasured`` for a game
-``dominion.solitaire`` cannot read, and the ``unread`` games in those."""
-
-
-def evaluate_past_unread_end(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: int) -> Evaluation:
-    """The games of ``dominion.evaluate`` with the forced decisions asked too (``auto_single``
-    off). The answers are the same, so the games are.
-
-    Workaround, to delete when ``VecEnv`` returns the final Supply of an ended game:
-    ``dominion.solitaire`` reads a game's end from the last decision it was asked about, so it
-    misses a gain that takes the third pile when the buy decision after it is forced."""
-    env = VecEnv(min(rows, games), seed, kingdom=SETS[kingdom], turn_limit=2 * CAP, auto_single=False)
-    driver, bot = Driver(env), genome.bot()
-    turns: dict[int, int | None] = {}
-    # Per game, the end as read from its last decision with a choice and from its last decision.
-    asked: dict[int, tuple] = {}
-    last: dict[int, tuple] = {}
-    while len(turns) < games:
-        actions = np.zeros(0, np.int64)
-        if len(driver.rows):
-            actions = bot(driver.obs, driver.mask)
-            readings = zip(*after_answer(driver.obs, actions))
-            for game, chosen, reading in zip(driver.game, driver.mask.sum(axis=1) > 1, readings):
-                last[game] = reading
-                if chosen:
-                    asked[game] = reading
-        for ended in driver.step(actions):
-            if ended.game < games:
-                turns[ended.game] = GOALS[goal](ended)
-                TALLY["unread"] += not ended.limited and asked.get(ended.game) != last.get(ended.game)
-    reached = np.array([turns[k] is not None and turns[k] <= CAP for k in range(games)])
-    values = np.array([turns[k] if reached[k] else CAP for k in range(games)], np.int64)
-    return Evaluation(values, reached)
-
-
 def run(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: int = ROWS) -> Evaluation:
-    """``dominion.evaluate``, or ``evaluate_past_unread_end`` when it raises "end not read"."""
-    TALLY["evaluations"] += 1
-    try:
-        return evaluate(genome.bot(), SETS[kingdom], goal, seed, games, rows=rows)
-    except AssertionError as error:
-        if "end not read" not in str(error):
-            raise
-        TALLY["remeasured"] += 1
-        return evaluate_past_unread_end(genome, kingdom, goal, seed, games, rows)
+    """``dominion.evaluate`` of ``genome`` on a task."""
+    return evaluate(genome.bot(), SETS[kingdom], goal, seed, games, rows=rows)
 
 
 def search(
@@ -285,7 +240,7 @@ def task(job: tuple) -> tuple[str, int, dict, list[str]]:
             with open(args.log, "a") as f:
                 f.write(line + "\n")
 
-    start, before = time.perf_counter(), TALLY.copy()
+    start = time.perf_counter()
     seen = search(kingdom, goal, args.seed, population=args.population, evaluations=args.evaluations,
                   at_random=args.random, log=log)
     searched = time.perf_counter() - start
@@ -295,9 +250,6 @@ def task(job: tuple) -> tuple[str, int, dict, list[str]]:
     log(f"{kingdom}, goal {goal}: done, evaluations {len(seen)}, search seconds {searched:.0f},"
         f" total seconds {time.perf_counter() - start:.0f}, seed {args.seed} {train:.3f},"
         f" seed {CHOICE_SEED} {choice:.3f}: {best.describe()}")
-    did = TALLY - before
-    log(f"{kingdom}, goal {goal}: unread ends, {did['remeasured']} of {did['evaluations']} evaluations"
-        f" measured again, {did['unread']} games unread in them")
     return kingdom, goal, best.to_json(), lines
 
 

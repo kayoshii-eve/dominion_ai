@@ -180,15 +180,6 @@ uv run --locked python examples/evolve_rules.py search --random --kingdom "First
 - 集合を選ぶ途中の行は選ぶ前と同じなので、Poacher が同じ札を 2 枚以上持つ時に、捨てる組が上の順と 1 枚ずれることがある。
 - Sentry の 1 枚目を戻した後の行は前と同じなので、2 枚目も戻す。2 枚目だけが死に札の時は廃棄を逃す。
 
-## 対局の終わりを読めない場合
-
-`dominion.solitaire` は、対局の終わりの Supply を、最後に尋ねた決定の行とその答えから読む。札の獲得で 3 つ目の山が空になり、後の買いの決定が Stop だけになると、`auto_single` がその決定を尋ねないので、獲得が読めない。`dominion.evaluate` は `AssertionError`（`end not read`）で止まる。Province の目標でも、3 山で終わる対局で起きる。
-
-- 再現: First Game、種 1、200 局を 200 行で、番号 35 の局。規則は `python/tests/test_evolve_rules.py` の `ENDS_ON_A_GAIN` で、Remodel が Curse を得て終わる。
-- 回避: 探索は、この例外が出た評価を、`auto_single` を切って同じ局で測り直す（`evolve_rules.evaluate_past_unread_end`）。強制の決定の答えは 1 つなので、局は同じである。`VecEnv` が終わった対局の Supply を返すようになれば要らない。
-- 回数: 目標 3 の 6 つの探索は、6,197 回の評価のうち 9 回を測り直し、その中の 42 局が読めなかった（Size Distortion が 4 回で 4 局、Improvements が 5 回で 38 局）。対照の First Game の目標 2 は 1,019 回のうち 1 回で 1 局、Size Distortion は 0 回だった。目標 1 と 2 の 12 の探索は、回避を入れる前のコードで例外なしに終わった。例外にならない読み違い（3 山がすでに空の時の最後の Province の獲得）は、これらの探索では数えていない。
-- 同じ値になること: `auto_single` の真と偽で、[固定の規則の基準](solitaire-baselines.md) の 64 の評価（128,000 局）と、表の 18 の規則の種 1、2、10001（108,000 局）の、3 つの目標の値が全部の局で一致し、読めない局はなかった。基準の表の行は変わらない。
-
 ## 限り
 
 - 探索の種は 1 つで、予算は 1課題 1,000 回である。多くの課題は予算の終わりでもまだ良くなっていた。
