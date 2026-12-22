@@ -4,6 +4,8 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
 
 出典は `sources/rulebooks/text/Seaside2nd.txt` と同じ PDF で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。ルールブックの後の変更と、ルールブックで決まらない点は、ユーザーが提供したか統括が取得した日本語のドミニオン wiki の次のページに従う。どのページもリポジトリには入れない。
 
+2026 年の版（`sources/rulebooks/text/Seaside~Rulebook~English~2026.txt`、以下 SE26）も手元にある。Seaside2nd と読み比べて、規則が違うのは Outpost と Treasury の2つである。Treasury はこの文書の規則と合う。Outpost も合うが、追加ターン中に使った Outpost についての解説の一文だけは、操られたターンの場合にこの文書の規則と答えが違う（下の各項、Q-0018）。ページの並びは Seaside2nd と同じである。
+
 - 追加ターンに関する 2023 年のエラッタ（2025-03-04 の版。以下「エラッタのページ」）: Outpost
 - 2026 年 4 月のエラッタ（2026-05-06 の版）: Treasury
 - 2025 年 2 月のエラッタ（2026-01-24 の版）: 場を離れた Duration
@@ -114,10 +116,10 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
   - 置いた札は持ち主が知り、いつでも見られる（Possession の操る人も見る。上の「マットと脇の札」）。相手には、どちらを選んだかと枚数が見える（読み、Q-0064）。手札に加えた札も相手には分からない。
   - Throne Room で使うと、選択を2回別々に行う。置いた札を2回目に手札に加えてもよい。
   - 終了時にマットの札は持ち主の札として数える。
-- **Outpost**（コスト 5、Action・Duration、PDF 5 ページ目、3 ページ目）: 効果は 2023 年 9 月のエラッタで変わった。Seaside2nd（2022 年の版）はその前の版で、オンラインの対局は変わった後の規則で動く。リポジトリは現行版だけを実装する（ADR 0006）ので、Outpost はエラッタのページに従う。
-  - 使うと、このターンの Clean-up で3枚だけ引く。追加ターンが来るかどうかによらない。そして、このターンの後に追加ターンを1回予約する。そのターンが、そのプレイヤーの3回続けてのターンになる時は行わない（エラッタのページ）。続けてのターンは、ターンが行われる順で数え、Possession のターンは操られた人のターンに数える。判定は、待っている追加ターンを取る時に行う（[turn-structure.md](../turn-structure.md) の手順 1.2）。
+- **Outpost**（コスト 5、Action・Duration、PDF 5 ページ目、3 ページ目）: 効果は 2023 年 9 月のエラッタで変わった。今の版は SE26 の p.5 とエラッタのページが書き、Seaside2nd（2022 年の版）はその前の版である。リポジトリは現行版だけを実装する（ADR 0006）。
+  - 使うと、このターンの Clean-up で3枚だけ引く。追加ターンが来るかどうかによらない。そして、このターンの後に追加ターンを1回予約する。そのターンが、そのプレイヤーの3回続けてのターンになる時は行わない（エラッタのページ）。続けてのターンは、ターンが行われる順で数え、Possession のターンは操られた人のターンに数える。判定は、待っている追加ターンを取る時に行う（SE26 p.5、[turn-structure.md](../turn-structure.md) の手順 1.2）。
   - 前の版との違い: Seaside2nd の PDF 5 ページ目は、そのターンに初めて使った Outpost で、前のターンが他のプレイヤーのものだった時だけ、3枚の手札と追加ターンを与えた。今は、条件が合わない時も手札は3枚になる。そのターンの2枚目の Outpost も3枚にするが、その追加ターンは必ず3回続けてのターンになるので、追加ターンは1回である（Throne Room で使っても同じ）。
-  - 2人戦で Outpost と Possession だけなら、Outpost の追加ターンは、使ったターンの前のターンが他のプレイヤーのものだった時に限って、しかも使ったターンのすぐ次に行われる。それ以外の時は、取る時にすぐ外れる（型のテスト `an_outpost_turn_is_taken_exactly_when_the_turn_before_the_play_was_another_player_s`、`engine/src/turn.rs`）。そのため、自分の追加ターン（Outpost のターン、Possession のターン）の直後の自分のターンで使った Outpost は、追加ターンを与えず、次の手札だけを3枚にする。操られたターンで使った Outpost は、前のターンが操る人のものなので追加ターンを与える（Dominion-Alchemy-Rules の PDF 5 ページ目とも合う）。Possession のページの脚注は、Outpost についても追加ターンが続く時は得られないとまとめているが、この最後の場合だけ答えが違い、エンジンはエラッタのページに従う。
+  - 2人戦で Outpost と Possession だけなら、Outpost の追加ターンは、使ったターンの前のターンが他のプレイヤーのものだった時に限って、しかも使ったターンのすぐ次に行われる。それ以外の時は、取る時にすぐ外れる（型のテスト `an_outpost_turn_is_taken_exactly_when_the_turn_before_the_play_was_another_player_s`、`engine/src/turn.rs`）。そのため、自分の追加ターン（Outpost のターン、Possession のターン）の直後の自分のターンで使った Outpost は、追加ターンを与えず、次の手札だけを3枚にする。操られたターンで使った Outpost は、前のターンが操る人のものなので追加ターンを与える（Dominion-Alchemy-Rules の PDF 5 ページ目とも合う）。SE26 の p.5 の解説は、追加ターンの条件を、そのプレイヤーが直前の2ターンを続けて行っていないこととして書き、この答えと合う。ただし同じ解説と Possession のページの脚注は、追加ターン中に使った Outpost は追加ターンを与えないとまとめて書く。操られたターンの場合だけ答えが違い、エンジンは札の「3回続けては行わない」という条件とエラッタのページに従う（Q-0018）。
   - 追加ターンは手札の枚数のほかは普通のターンで、同点の判定に数えない（PDF 5 ページ目）。ゲームが終わるターンに使っても、追加ターンは行わない（Dominion-Alchemy-Rules の PDF 6 ページ目）。
   - 場に残るか: 追加ターンが来る Outpost（そのターンの最初の Outpost で、前のターンが他のプレイヤーのもの）は、追加ターンが始まるまで場に残す項目を持ち、追加ターンの Clean-up で捨てる（PDF 3 ページ目の Duration の決まりからの読み、Q-0016）。追加ターンが来ない Outpost（そのターンの2枚目、続けてのターンの中で使ったもの）は、後のターンにすることがないので、そのターンの Clean-up で捨てる（同じ読み）。Throne Room で使うと、Throne Room も追加ターンの Clean-up まで残る。
   - テスト（`engine/src/cards/seaside/outpost.rs`、`engine/src/cards/alchemy/possession.rs`）: `outpost_gives_an_extra_turn_with_a_hand_of_three`、`outpost_in_the_turn_after_its_player_s_own_turn_gives_no_turn_but_a_hand_of_three`、`of_two_outposts_in_one_turn_only_the_first_stays`、`a_second_outpost_play_in_one_turn_does_nothing_more`（Throne Room）、`outpost_in_the_turn_after_a_possessed_turn_gives_no_turn_but_a_hand_of_three`、`outpost_in_a_possessed_turn_gives_the_possessed_player_an_extra_turn_of_their_own`、`an_outpost_turn_that_would_be_a_third_in_a_row_lapses_before_the_possessed_turn`。
@@ -160,7 +162,7 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
   - Throne Room で使うと、2回目はこの札がもう場にないので、2枚を廃棄したことにならず、Gold を得ない（PDF 6 ページ目）。手札に Treasure Map があれば、2回目もそれは廃棄すると読む。「無謀な」のページが直接書くのは Reckless の場合で、Throne Room への当てはめは推測である（Q-0065）。
   - Command の札か Estate が使った時は、手札の Treasure Map だけを廃棄し、Gold を得ない。
   - 廃棄と獲得は両方が知る。
-- **Treasury**（コスト 5、Action、PDF 6 ページ目、2026 年 4 月のエラッタ）: 1 枚引き、+1 アクション、+1 コイン。この札を場から捨てる時、このターンの Buy フェイズに勝利点カードを獲得していなければ、山札の上に置いてよい（札ごとに任意）。
+- **Treasury**（コスト 5、Action、SE26 p.6、2026 年 4 月のエラッタ）: 1 枚引き、+1 アクション、+1 コイン。この札を場から捨てる時、このターンの Buy フェイズに勝利点カードを獲得していなければ、山札の上に置いてよい（札ごとに任意）。
   - 働くのは場から捨てる時（ふつうは Clean-up で、次の手札を引く前）である。
   - Buy フェイズが2回あるターンは、どちらかで勝利点を獲得していれば置けない。Buy フェイズの外の獲得（Action フェイズの Smugglers など）は妨げない。
   - 捨てる時の能力なので、Way を使った Treasury でも働く。Command の札や Estate がこの札を使っても、それらは Treasury として捨てられないので働かない。
