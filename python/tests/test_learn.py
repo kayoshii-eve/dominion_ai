@@ -194,6 +194,66 @@ def test_every_parameter_gets_a_gradient(rows):
         assert parameter.grad.abs().max() > 0, name
 
 
+def batch_of(card, counts, context, context_card, mask) -> Features:
+    present = np.ones(card.shape, np.bool_)
+    return to_torch(Features(card, counts, present, context, context_card, mask))
+
+
+def test_the_counts_of_each_slot_are_read():
+    # Rows differ only in which slot has a Supply count, and the answer is that slot's card.
+    random = np.random.default_rng(0)
+    n, k = 64, 8
+    card = random.permuted(np.tile(np.arange(k), (n, 1)), axis=1)
+    hot = random.integers(0, k, n)
+    counts = np.zeros((n, k, COUNTS), np.float32)
+    counts[np.arange(n), hot, layout.ZONES.index("supply")] = 1
+    target = torch.from_numpy(card[np.arange(n), hot] + dm.FIRST_CARD)
+    mask = np.zeros((n, dm.ACTIONS), np.bool_)
+    mask[:, dm.FIRST_CARD : dm.FIRST_CARD + k] = True
+    f = batch_of(card, counts, np.zeros((n, CONTEXT), np.float32), np.full((n, 2), NO_CARD), mask)
+    model = net()
+    adam = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for _ in range(300):
+        log_policy, _ = model(f)
+        if (log_policy.argmax(1) == target).all():
+            break
+        adam.zero_grad()
+        (-log_policy.gather(1, target[:, None]).mean()).backward()
+        adam.step()
+    assert (log_policy.argmax(1) == target).float().mean() >= 0.99
+
+
+def test_a_card_action_goes_with_its_embedding():
+    # Renaming cards (in the input, the embedding rows and the mask together) renames the actions.
+    random = np.random.default_rng(0)
+    n, cards = 16, np.array([0, 1, 5, 40, 200, NO_CARD - 1])
+    name = np.arange(NO_CARD + 1)
+    name[cards] = np.roll(cards, 1)
+    action = np.arange(dm.ACTIONS)
+    action[dm.FIRST_CARD :] = dm.FIRST_CARD + name[:NO_CARD]
+    card = np.tile(cards, (n, 1))
+    counts = random.random((n, len(cards), COUNTS), np.float32)
+    context = random.random((n, CONTEXT), np.float32)
+    top = cards[random.integers(0, len(cards), (n, 2))]
+    mask = random.random((n, dm.ACTIONS)) < 0.5
+    mask[:, 0] = True
+    renamed_mask = np.zeros_like(mask)
+    renamed_mask[:, action] = mask
+    model = net()
+    with torch.no_grad():
+        log_policy, _ = model(batch_of(card, counts, context, top, mask))
+        model.embed.weight[torch.from_numpy(name)] = model.embed.weight.clone()
+        renamed, _ = model(batch_of(name[card], counts, context, name[top], renamed_mask))
+    torch.testing.assert_close(renamed[:, torch.from_numpy(action)].exp(), log_policy.exp(), atol=1e-6, rtol=1e-5)
+
+
+def test_a_large_entropy_loss_has_finite_gradients(rows):
+    model = net()
+    log_policy, _ = model(to_torch(featurize(rows[0][:32], rows[1][:32])))
+    (-1.5 * (log_policy.exp() * -log_policy).sum()).backward()
+    assert all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None)
+
+
 def smithy_rows():
     """Every decision of four First Game games of the smithy rule against itself, with its answer."""
     env, bot = dm.VecEnv(4, 1, FIRST_GAME), BigSmithy(1)

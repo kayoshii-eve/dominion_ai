@@ -51,8 +51,8 @@ class PolicyValueNet(nn.Module):
     def forward(self, features: Features) -> tuple[torch.Tensor, torch.Tensor]:
         """Log-probabilities ``(n, ACTIONS)`` and values ``(n,)`` of a batch of tensors.
 
-        An action outside the mask has probability exactly 0: its log-probability is the most
-        negative finite float32 rather than -inf, so ``p * log p`` is 0 and not NaN.
+        An action outside the mask has probability exactly 0: its logit is -1e9, which leaves
+        ``p * log p`` at 0 and its gradient finite. -inf, or the most negative float32, gives NaN.
         """
         card, counts, present, context, context_card, mask = features
         slots = self.slot(torch.cat([self.embed(card), counts], -1))
@@ -63,5 +63,5 @@ class PolicyValueNet(nn.Module):
         )
         other, query = self.policy(hidden).split([FIRST_CARD, self.config.embed], -1)
         logits = torch.cat([other, query @ self.embed.weight[:CARDS].T], -1)
-        logits = logits.masked_fill(~mask, torch.finfo(logits.dtype).min)
+        logits = logits.masked_fill(~mask, -1e9)
         return logits.log_softmax(-1), self.value(hidden).squeeze(-1)
