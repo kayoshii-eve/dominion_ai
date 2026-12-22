@@ -24,8 +24,8 @@ rules first (a goal 2 game that ends on three empty piles). Both count as -C and
 bootstrapped: the return is complete.
 
 **How the last decision learns of the end.** Goal 3, and every truncation, arrives with the step
-that ends the game, as does a Province goal reached by the answer that ends it. With the turn limit
-that step may be an answer of the idle seat, after the learner's last decision. A Province goal
+that ends the game, as does a Province goal reached by the answer that ends it. That
+step may be an answer of the idle seat, after the learner's last decision. A Province goal
 reached before the game is over shows in the Supply at the learner's next decision (in the same turn
 if a buy is left, else after the idle seat has played), or arrives with the cut if no decision comes
 before it; that resolves the decision that gained the Province, with T its own turn. The learner

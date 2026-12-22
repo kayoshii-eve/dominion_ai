@@ -51,6 +51,7 @@ _PROVINCES = 8
 _STARTING_ESTATES = 3
 _PROVINCE_VP = 6
 _TURN_NUMBER = FIELDS["turn_number"].offset
+_TURN_PLAYER = FIELDS["turn_player"].offset
 _SUPPLY = ZONES.index("supply")
 _PROVINCE = card_number("Province")
 
@@ -127,11 +128,11 @@ class Driver:
     ``province_points`` says the learner's points are its Provinces and starting
     Estates only, and the final score must then give the same Provinces.
 
-    ``step`` raises ``AssertionError`` when a game ends by the rules with neither the Provinces
-    gone nor three empty piles, or when the final score disagrees with the Provinces read.
-    ``learner_decisions`` and
-    ``idle_decisions`` count the rows answered so far, ``forced`` those of the idle seat that had
-    no Stop."""
+    ``step`` raises ``AssertionError`` when a Province leaves the Supply or a game ends by the
+    rules after an answer in the idle seat's own turn, when a game ends by the rules with neither
+    the Provinces gone nor three empty piles, or when the final score disagrees with the Provinces
+    read. ``learner_decisions`` and ``idle_decisions`` count the rows answered so far, ``forced``
+    those of the idle seat that had no Stop."""
 
     def __init__(self, env: VecEnv, province_points: bool = False):
         self.env = env
@@ -160,6 +161,7 @@ class Driver:
         declined, forced = decline(batch.mask[self._idle])
         answers = join(self.env.n, self.rows, actions, self._idle, declined)
         own_turn = own_turn_of(batch.obs[:, _TURN_NUMBER], batch.seat_a)
+        idle_turn = batch.obs[:, _TURN_PLAYER] != batch.seat_a
         batch = self._batch = self.env.step(answers, out=batch)
         self.learner_decisions += len(self.rows)
         self.idle_decisions += len(self._idle)
@@ -171,6 +173,9 @@ class Driver:
         now = _provinces_shown(batch.obs)
         going = ~batch.done
         rose = going & (now > self._gained)
+        gained = "a Province left the Supply or a game ended in the idle seat's turn"
+        ended_there = batch.done & (~batch.ended_limit | (final_provinces > self._gained))
+        assert not (idle_turn & (rose | ended_there)).any(), gained
         for k, turns in self._turn_at.items():
             hit = rose & (self._gained < k) & (now >= k)
             turns[hit] = own_turn[hit]

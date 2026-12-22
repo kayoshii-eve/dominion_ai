@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import dominion as dm
 from dominion import solitaire
@@ -271,6 +272,17 @@ def test_a_game_that_ends_after_the_idle_seats_answer_is_read():
         if seats == {0, 1}:
             return
     raise AssertionError(f"such an ending was reached with the learner in the seats {seats} only")
+
+
+def test_a_province_gained_in_the_idle_seats_turn_stops_the_run(monkeypatch):
+    def buys(mask):
+        wanted = [choice_of(name) for name in ("Province", "Gold", "Silver", "Copper")] + [dm.STOP]
+        actions = [next((a for a in wanted if legal[a]), int(legal.argmax())) for legal in mask]
+        return np.array(actions, np.int64), np.zeros(len(mask), np.bool_)
+
+    monkeypatch.setattr(solitaire, "decline", buys)
+    with pytest.raises(AssertionError, match="in the idle seat's turn"):
+        solitaire.run(dm.VecEnv(16, 7, kingdom=solitaire.SETS["First Game"]), never_buys, 16)
 
 
 def test_a_kind_outside_the_supply_is_no_empty_pile():

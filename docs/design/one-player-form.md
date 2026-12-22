@@ -89,7 +89,7 @@ AI の学習の1段目は、1人が決まった Supply で一人で遊び、目�
 
 読み方:
 
-- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、空の山は、対局の最初の決定で札があった山だけを数える（Supply の外にある Cursed Gold は 0 枚から始まるが、山ではない）。空席の決定に答えた `step` で Province が減るか対局が終わっても、その時のターンか、その前の学習者のターンで数える。答えが1つの学習者の決定は尋ねられずに答えられるので、Workshop が最後の Estate を取った後、Militia への空席の答えで対局が終わることがある。
+- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、空の山は、対局の最初の決定で札があった山だけを数える（Supply の外にある Cursed Gold は 0 枚から始まるが、山ではない）。空席の決定に答えた `step` で Province が減るか対局が終わっても、その時のターンか、その前の学習者のターンで数える。答えが1つの学習者の決定は尋ねられずに答えられるので、Workshop が最後の Estate を取った後、Militia への空席の答えで対局が終わることがある。空席のターンの答えで Province が減るか対局が終われば、空席が何かを得たことになるので止まる。
 - 対局の最後の位置は返らない。終わった対局の Province と空の山は、`step` がその行に渡す最後の Supply（`Batch.ended_card`、`Batch.ended_supply`）から読む。ターンの上限で終わった対局も同じである。
 - `money`、`militia`、`witch` では、学習者の終わりの点が「Province × 6 + 初めの Estate 3」の形で、読んだ Province の数と合わなければ止まる。どの実行も止まらなかった。
 - `money` が3山の終わりに届かないのは、いつも Province が先に尽き、空の山が Province の1つだけで終わるからである。
@@ -129,7 +129,7 @@ AI の学習の1段目は、1人が決まった Supply で一人で遊び、目�
 - 得る: 買うことに限らない（Remodel で Gold を Province にするのも得る）。Supply の Province の山が減ったことで数える。
 - ターンの上限が先に来た対局: 上限で切れた対局の数を別に出し（例の出力の「ended at the turn limit」）、切れる前に届いた Province の目標だけを数える。目標 3 は、決まりで終わった対局だけに数える。届かなかった目標はターンの平均に入れない。届いた対局の数は目標ごとに別に出す（「reached in N games」）。
 - 8枚目に届くか: 2人戦の Province の山は 8 枚である。(a) と (b) では相手の席が Province を得ないので、学習者は 8 枚全部を得られる。8枚目を得たターンの終わりに対局が終わるので、目標 2 は Province で対局が終わったターンと同じである。
-- 3山: 対局が終わった時に空の Supply の山が3つ以上あれば、目標 3 に届いたとする。「Province が尽きていない終わりは3山の終わり」という推定ではなく、空の山の数を読む。Province が尽きたターンに空の山が3つ以上にもなる対局（Province の山が3つのうちの1つになる。例は (a) の Improvements の witch で、2,000 局のうち 48 局）は、目標 2 と目標 3 の両方に届いたとし、それぞれを同じターンで数える。目標 1 と 2 は同じ対局で測り、目標 3 は3山を狙う別の対局でも測る。この同時の終わりは、実際の対局のテスト（`test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals`）と、合成した位置のテスト（`test_the_last_buy_is_applied_to_the_position_before_the_last_step`）で確かめてある。
+- 3山: 対局が終わった時に空の Supply の山が3つ以上あれば、目標 3 に届いたとする。「Province が尽きていない終わりは3山の終わり」という推定ではなく、空の山の数を読む。Province が尽きたターンに空の山が3つ以上にもなる対局（Province の山が3つのうちの1つになる。例は (a) の Improvements の witch で、2,000 局のうち 48 局）は、目標 2 と目標 3 の両方に届いたとし、それぞれを同じターンで数える。目標 1 と 2 は同じ対局で測り、目標 3 は3山を狙う別の対局でも測る。この同時の終わりは、実際の対局のテスト（`test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals`）で確かめてある。
 
 候補ごとに数が受けるもの:
 
