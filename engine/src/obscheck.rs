@@ -672,9 +672,6 @@ pub struct TwoWorlds {
     /// Of the forgotten ones, the pairs that only the cards Famine shuffled back excuse. Printed
     /// only when there is one.
     pub forgotten_by_famine: u64,
-    /// Of the forgotten ones, the pairs that only cards put back hidden after a reveal excuse
-    /// (Rabble, Q-0270). Printed only when there is one.
-    pub forgotten_by_hidden_return: u64,
     /// Pairs that ended on a public counter that differed while the zones the viewer sees were
     /// equal: each is a failure.
     pub counters_differ: u64,
@@ -742,9 +739,6 @@ impl fmt::Display for TwoWorlds {
         )?;
         if self.forgotten_by_famine > 0 {
             writeln!(f, "forgotten_by_famine={}", self.forgotten_by_famine)?;
-        }
-        if self.forgotten_by_hidden_return > 0 {
-            writeln!(f, "forgotten_by_hidden_return={}", self.forgotten_by_hidden_return)?;
         }
         writeln!(
             f,
@@ -1615,42 +1609,7 @@ const TOP: &str = "top of the discard pile";
 /// what the place its cards reached can carry; everything else that the reads differ in must
 /// differ in the observations.
 fn forgotten(read: &Read, s: &State, viewer: Player) -> Read {
-    in_one_hand(&but_the_held(&lasting(&forgotten_hidden_returns(&forgotten_by_famine(read))), s, viewer))
-}
-
-/// `read` without which cards went back onto the deck hidden after a reveal, where they are of two
-/// kinds or more (Rabble). The viewer saw them turned up, and no mark holds cards without their
-/// order (Q-0270). Only those go, out of that player's latest reveal before them: how many were
-/// revealed, and the cards discarded, stay. Cards of one kind go back in the open and are read.
-fn forgotten_hidden_returns(read: &Read) -> Read {
-    let mut shown = read.shown.clone();
-    for (j, reveal) in read.shown.iter().enumerate().filter(|(_, e)| e.verb == REVEALED) {
-        let after = read.shown[j + 1..].iter().filter(|e| e.player == reveal.player);
-        let (mut back, mut hidden) = (reveal.cards, 0);
-        for e in after.take_while(|e| e.verb != REVEALED) {
-            if e.verb == "discard face up" {
-                for (k, n) in e.cards.iter() {
-                    back = back.with(k, back.get(k).saturating_sub(n));
-                }
-            }
-            hidden += u16::from(e.verb == PUT_ON_DECK && e.cards.total() == 0);
-        }
-        if back.iter().count() >= 2 && back.total() == hidden {
-            shown[j].moved = reveal.cards.total();
-            for (k, n) in back.iter() {
-                shown[j].cards = shown[j].cards.with(k, shown[j].cards.get(k) - n);
-            }
-        }
-    }
-    Read { answer: read.answer, shown }
-}
-
-/// Whether two reads that agree once all is forgotten would not agree without
-/// `forgotten_hidden_returns`.
-fn excused_by_hidden_returns(states: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
-    let [x, y] =
-        [0, 1].map(|i| in_one_hand(&but_the_held(&lasting(&forgotten_by_famine(reads[i])), states[i], viewer)));
-    x != y
+    in_one_hand(&but_the_held(&lasting(&forgotten_by_famine(read)), s, viewer))
 }
 
 /// `read` without which cards Famine shuffled back into the deck. The viewer saw them turned up,
@@ -1859,7 +1818,7 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
             Ok(Apart::Observed)
         }
     } else if va == vb && forgotten(read_a, a, viewer) == forgotten(read_b, b, viewer) {
-        let without = |read, s| in_one_hand(&but_the_held(&lasting(&forgotten_hidden_returns(read)), s, viewer));
+        let without = |read, s| in_one_hand(&but_the_held(&lasting(read), s, viewer));
         Ok(Apart::Forgotten { famine: without(read_a, a) != without(read_b, b) })
     } else if a == b {
         Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
@@ -1974,8 +1933,6 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
                 Ok(Apart::Forgotten { famine }) => {
                     r.forgotten += 1;
                     r.forgotten_by_famine += u64::from(famine);
-                    r.forgotten_by_hidden_return +=
-                        u64::from(excused_by_hidden_returns([&a, &b], viewer, [&read_a, &read_b]));
                 }
                 Err(what) => fail(r, format!("{what}, at {at} after {last}")),
             }
@@ -2457,7 +2414,6 @@ impl TwoWorlds {
             observations_differ,
             forgotten,
             forgotten_by_famine,
-            forgotten_by_hidden_return,
             counters_differ,
             finished,
             own_choices,
@@ -2482,7 +2438,6 @@ impl TwoWorlds {
         self.observations_differ += observations_differ;
         self.forgotten += forgotten;
         self.forgotten_by_famine += forgotten_by_famine;
-        self.forgotten_by_hidden_return += forgotten_by_hidden_return;
         self.counters_differ += counters_differ;
         self.finished += finished;
         self.own_choices += own_choices;
@@ -3222,27 +3177,6 @@ mod tests {
         assert_eq!((moved(&ra, REVEALED), moved(&ra, SHUFFLED_BACK)), (Some((3, 0)), Some((1, 1))));
         let f = forgotten_by_the_acts(&ra);
         assert_eq!((moved(&f, REVEALED), moved(&f, SHUFFLED_BACK)), (Some((2, 3)), Some((0, 1))));
-    }
-
-    /// The order Rabble's cards go back in is its victim's to choose, so the attacker's observation
-    /// forgets which went back once they are of two kinds; what was discarded is still read, and
-    /// so are cards of one kind.
-    #[test]
-    fn rabble_forgets_two_kinds_put_back_hidden_and_nothing_else() {
-        use crate::selfcheck::kit::P1;
-        let k: Vec<Slot> = Slot::all().take(4).collect();
-        let cards = |ns: &[usize]| ns.iter().fold(Counts::default(), |s, &n| s.with(k[n], 1));
-        let back = ev(PUT_ON_DECK, P1, Counts::default());
-        let read = |revealed: &[usize], hidden: usize| {
-            let mut shown = vec![ev(REVEALED, P1, cards(revealed)), ev("discard face up", P1, cards(&[0]))];
-            shown.resize(shown.len() + hidden, back);
-            forgotten_hidden_returns(&Read { answer: None, shown })
-        };
-        assert_eq!(read(&[0, 1, 2], 2), read(&[0, 3, 2], 2), "two kinds went back hidden");
-        let kept = Shown { moved: 3, ..ev(REVEALED, P1, cards(&[0])) };
-        assert_eq!(read(&[0, 1, 2], 2).shown[0], kept, "how many were revealed, and the discard, stay");
-        assert_ne!(read(&[0, 1], 1), read(&[0, 3], 1), "one kind went back");
-        assert_ne!(read(&[0, 1, 2], 0), read(&[0, 3, 2], 0), "none went back");
     }
 
     /// Pair 5373 of `hand_worlds` in `obscheck 3000 5 12000 20261995 1000` (pool 33), reduced:
