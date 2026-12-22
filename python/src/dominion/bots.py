@@ -216,8 +216,6 @@ _COST = {
 _CARDS = {card_number(name): name for name in _COST}
 # Cards that only give points: no solitaire goal counts points, so in a deck they are dead weight.
 _DEAD = ("Curse", "Province", "Duchy", "Estate", "Gardens")
-# Goals 1 and 2 count the Provinces held, so no answer gives one up for good.
-_TRASHABLE = tuple(c for c in _DEAD if c != "Province")
 _CARD = layout.FIELDS["card"]
 _KNOWN = layout.FIELDS["known"]
 _VIEWER = layout.FIELDS["viewer"].offset
@@ -240,10 +238,15 @@ class CardAnswers:
 
     A set is picked one card at a time and the row does not show the picks so far, so each answer
     is the first wanted card the mask still offers, in the row's card order.
+
+    With ``gives_up_provinces`` a Province is dead weight like any other victory card. Without it,
+    Chapel and Sentry trash none, and Remodel trashes one only when the hand has nothing else.
     """
 
-    def __init__(self, rules: tuple[Rule, ...], plays: tuple[str, ...]):
+    def __init__(self, rules: tuple[Rule, ...], plays: tuple[str, ...], gives_up_provinces: bool = True):
         self.rules, self.plays = rules, plays
+        self.gives_up_provinces = gives_up_provinces
+        self.trashable = tuple(c for c in _DEAD if gives_up_provinces or c != "Province")
 
     def __call__(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
         actions = mask.argmax(axis=1).astype(np.int64)
@@ -293,7 +296,7 @@ class CardAnswers:
             case "Cellar", _:
                 return unwanted(*_DEAD)
             case "Chapel", _:
-                return unwanted(*_TRASHABLE, *spare_copper())
+                return unwanted(*self.trashable, *spare_copper())
             case "Moneylender", _:
                 return stop_or(first("Copper"))
             case "Mine", 0:
@@ -302,10 +305,11 @@ class CardAnswers:
             case "Mine", _:
                 return first("Gold", "Silver", "Copper")
             case "Remodel", 0:
-                # A Gold turned into a Province is one more held; a Province turned into one loses none.
-                gold, province = (("Gold",), ("Province",)) if pile.get("Province") else ((), ())
+                # A Province or a Gold turned into a Province is one more Province gained.
+                to_province = ("Province", "Gold") if self.gives_up_provinces else ("Gold",)
+                to_province = to_province if pile.get("Province") else ()
                 rest = sorted(offered, key=lambda n: _COST[n])
-                return first(*gold, "Duchy", "Curse", "Estate", "Copper", *province, *rest)
+                return first(*to_province, "Duchy", "Curse", "Estate", "Copper", *rest)
             case "Remodel", _:
                 return first("Province") or gain()
             case "Workshop", _:
@@ -333,7 +337,7 @@ class CardAnswers:
                 # The row is the same before the first and the second card when the first was
                 # kept, so both answers read the top card alone.
                 top = _CARDS.get(int(row[_DECK.offset + viewer * _DECK.shape[1]]))
-                return _TRASH_MODE if top in _TRASHABLE or top in spare_copper() else _BACK_MODE
+                return _TRASH_MODE if top in self.trashable or top in spare_copper() else _BACK_MODE
             case "Sentry", _:
                 return _FIRST_MODE
         return None
@@ -343,7 +347,7 @@ class FixedBot(RuleBot):
     """A ``RuleBot`` with its own buy rules and play order whose every answer is a function of
     the row and the mask (``CardAnswers``), so it takes no seed."""
 
-    def __init__(self, rules: tuple[Rule, ...], plays: tuple[str, ...]):
+    def __init__(self, rules: tuple[Rule, ...], plays: tuple[str, ...], gives_up_provinces: bool = True):
         self.RULES, self.PLAYS = tuple(rules), tuple(plays)
         super().__init__(0)
-        self.other = CardAnswers(self.RULES, self.PLAYS)
+        self.other = CardAnswers(self.RULES, self.PLAYS, gives_up_provinces)

@@ -1,6 +1,6 @@
 # 1段目の最初の学習者
 
-AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 3目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）と、規則の模倣から始める命令（`python/examples/imitate_solitaire.py`、単位 7）である。First Game の目標 2（属州を同時に 8 枚持つ）では、規則の模倣から始めた学習者が到達点を超え、PPO だけの学習者は届いていない（[solitaire-training.md](../research/solitaire-training.md)）。
+AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 5目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）と、規則の模倣から始める命令（`python/examples/imitate_solitaire.py`、単位 7）である。First Game の目標 5（属州を同時に 8 枚持つ。届くターンは目標 2 の 8 枚目より早くならない）では、規則の模倣から始めた学習者が到達点の `smithy-pure` を超え、教師の規則より 0.1 から 0.3 ターン速い（差は対局の種で変わる）。PPO だけの学習者は届いていない（[solitaire-training.md](../research/solitaire-training.md)）。
 
 推す形（提案）: 最初の学習者は、カードの埋め込みと集合を読む小さな方策・価値の網を、合法手で覆った行動の空間の上で PPO で学ぶもの（候補 (a)）。対照は、買い方則を進化で探すもの（候補 (d)、NumPy だけ）。依存は PyTorch で、既定でない依存の組 `learn` にある。最初の到達点は、First Game の目標 2 で、手で書いた固定の規則のうち測った一番強いもの（評価の種で 23.64 ターン、下の「物差し」）より少ないこと。BigMoney より 1 ターン少ない（24.97）は、学習なしの固定の規則が通るので到達点にしない。真の比較は、同じ時間で進化させた規則（候補 (d)）との差である。
 
@@ -43,6 +43,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 - 1つの王国では `card` が変わらず、生きている札の欄は種類の数（First Game は王国 10 と基本の 7 で 17）までである。網は欄を札の番号で埋め込みに引き、欄の並びに依らない形（集合）で読む。
 - 空席の区画（手札 P1 など）と `unknown` は動くが、空席は Copper と Estate を回すだけで、学習者には意味がない。2段目の網と同じ形を保つために入れる（提案）。
 - 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。特徴はほかに、残りの Action と Buy、使えるコインと Potion（`turn_actions`、`turn_buys`、`turn_coins`、`turn_potions`）、このターンに使った回数（`turn_played`）、山の Trait（`pile_trait`）を読む。
+- 観測も特徴量も、目標の種類（取った枚数か、持っている枚数か、山の数か）と要る枚数を持たない。1つの網は1つの目標だけで学び、走りの初めから終わりまで目標は変わらないので、網に伝えることがない。1つの網に複数の目標を学ばせる時は、目標を入力に足す。
 
 ### 行動
 
@@ -61,16 +62,16 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 ### 報酬
 
-目標 g（Province 4 枚、8 枚、3山の終わり）ごとに1つの課題とする（提案）。
+目標 g（`dominion.solitaire.GOALS` の 5 つ: 4枚目の Province、8枚目、3山の終わり、同時に 4 枚持つ、同時に 8 枚持つ）ごとに1つの課題とする（提案）。
 
 - 自分のターンの番号（`own_turn_of`、[one-player-form.md](one-player-form.md) の数え方。学習者の最初のターンが 1）を、学習者の k 番目の決定（k = 1, 2, …, K）で n_k とする。n_1 = 1 で、K 番目の決定は目標に届くターン T にある（n_K = T）。k 番目の行動の報酬は −(n_{k+1} − n_k)（k = K では n_{K+1} = n_K として 0）で、1 番目の行動にはさらに −1 を足す（ターン 0 から最初のターン 1 への増分を、最初の行動が持つ）。合計は −(T − 1) − 1 = −T になる。
 - 上限 C（提案は自分のターンで 100、`turn_limit` は 2C）で切れた局と、目標に届かずに終わった局（例: 目標 2 の局が3山で先に終わる）は、最後の行動の報酬を直して合計を −C にする。T の局の合計は −T なので、2 つは同じ目盛りで、学ぶものは min(T, C) の平均である。
-- 目標 2 と 3 は対局の終わりと同じ時に届くので、局の終わりがそのまま課題の終わりになる。目標 1 は対局の途中で届くので、その後を学習者の外の規則で終わりまで進めることになる。BigMoney（`dominion.policies.BigMoney`）では 4 枚に届くのが 16.86 ターン、終わりが 25.93 ターンなので（どちらも [one-player-form.md](one-player-form.md) の表）、行の約 35% が学習に使われない（そこからの推定）。1行だけ新しい対局に替える `VecEnv` の呼び出しがあれば消える。エンジンへの頼みとして統括に返す。
-- 学習の報酬には、最適な方策を変えない形の加算だけをする。サーベイ A もその形に限ると書く（未確認、[ai-methods-survey.md](../research/ai-methods-survey.md)）。加算なしでは学べない。一様な方策は Province 4 枚に届かず、返り値がどの局も −C になるためである（[solitaire-training.md](../research/solitaire-training.md)）。状態の関数 φ（持っている Province の枚数と、持っている Silver と Gold のコインの重み付きの和）を決め、決定の報酬に γφ(次) − φ(今) を足す。どの終わりでも φ は 0 とする。γ = 1 なので、局の加算の和は −φ(最初) = 0 になる。重みは学習の途中で 0 まで下げられる。評価と記録の返り値は加算を含まない。
+- 目標 2 と 3 は対局の終わりと同じ時に届くので、局の終わりがそのまま課題の終わりになる。目標 1 は対局の途中で届くので、その後を学習者の外の規則で終わりまで進めることになる。BigMoney（`dominion.policies.BigMoney`）では 4 枚目が 16.86 ターン、終わりが 25.93 ターンなので（どちらも [one-player-form.md](one-player-form.md) の表）、行の約 35% が学習に使われない（そこからの推定）。1行だけ新しい対局に替える `VecEnv` の呼び出しがあれば消える。エンジンへの頼みとして統括に返す。
+- 学習の報酬には、最適な方策を変えない形の加算だけをする。サーベイ A もその形に限ると書く（未確認、[ai-methods-survey.md](../research/ai-methods-survey.md)）。加算なしでは学べない。一様な方策は 4 枚目の Province に届かず、返り値がどの局も −C になるためである（[solitaire-training.md](../research/solitaire-training.md)）。状態の関数 φ（持っている Province の枚数と、持っている Silver と Gold のコインの重み付きの和）を決め、決定の報酬に γφ(次) − φ(今) を足す。どの終わりでも φ は 0 とする。γ = 1 なので、局の加算の和は −φ(最初) = 0 になる。重みは学習の途中で 0 まで下げられる。評価と記録の返り値は加算を含まない。
 
 ### 物差し: 固定の規則の目標 2
 
-最初の到達点の物差しは、学習なしの固定の規則が目標 2（Province 8 枚）に届く自分のターンの数である。First Game、番号 0 から 1,999 の 2,000 局、`UV_PYTHON_DOWNLOADS=never UV_OFFLINE=1` の下で `python/` から G（`... goal2 --learner 名前 --seed 種`）を 2 つの種で動かした。値は機械に依らない。全部の局が 100 ターンより前に目標に届いた。平均（括弧は標準誤差）。6組 × 3目標の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。`smithy-pure` の種 1 は選んだ種で、種 10001 は選んでいない種である。
+最初の到達点の物差しは、学習なしの固定の規則が目標 2（8 枚目の Province）に届く自分のターンの数である。First Game、番号 0 から 1,999 の 2,000 局、`UV_PYTHON_DOWNLOADS=never UV_OFFLINE=1` の下で `python/` から G（`... goal2 --learner 名前 --seed 種`）を 2 つの種で動かした。値は機械に依らない。全部の局が 100 ターンより前に目標に届いた。平均（括弧は標準誤差）。6組 × 3目標の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。`smithy-pure` の種 1 は選んだ種で、種 10001 は選んでいない種である。
 
 | 名前 | 規則 | 種 1 | 種 10001 | 種 10001 の 10 から 90 パーセンタイル |
 |---|---|---:|---:|---|
@@ -83,9 +84,9 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 | `smithy-pure` | 目標 2 だけのための Smithy の規則: Gold を 3 枚持つまで Province を買わず、2 枚目の Smithy は山札が 16 枚になってから。終盤の買いなし | 23.54（0.05） | 23.64（0.05） | 21 から 26 |
 
 - `smithy-pure` の 2 つの数は Q（`... search --seed 1`）の 16 通り（Province の前の Gold が 0 から 3 枚、2 枚目の Smithy の山札が 12、16、20、24 枚）から種 1 で一番良かったものである。種 1 の 23.54 は選んだ後の値で、種 10001 の 23.64 は選んでいない種の値である。格子は粗く、最適を探してはいない。`smithy-plain` はこの格子の（0、16）の点（種 1 で 23.85）である。
-- 緑化つきの 3 行（`money-greening`、`smithy`、`militia`）の値は、終盤の買いを除くと 6 から 8 ターン速くなる（種 1 で `smithy` 31.78 から 23.85、`militia` 32.27 から 26.21）。`money-greening` から終盤の買いを除いた買い方は `money` と同じ（Province、Gold、Silver）。目標 2 は点を数えないので、Duchy と Estate の買いは Province 8 枚を遅らせるだけと読む（推定）。「smithy が BigMoney より遅い」と読める行は、緑化つきの bot の値で、Smithy の強さではない。
+- 緑化つきの 3 行（`money-greening`、`smithy`、`militia`）の値は、終盤の買いを除くと 6 から 8 ターン速くなる（種 1 で `smithy` 31.78 から 23.85、`militia` 32.27 から 26.21）。`money-greening` から終盤の買いを除いた買い方は `money` と同じ（Province、Gold、Silver）。目標 2 は点を数えないので、Duchy と Estate の買いは 8 枚目の Province を遅らせるだけと読む（推定）。「smithy が BigMoney より遅い」と読める行は、緑化つきの bot の値で、Smithy の強さではない。
 - 一番強い固定の規則は `smithy-pure`（種 10001 で 23.64）で、`money` の 25.89 より 2.25 ターン少ない（差の標準誤差は約 0.07）。BigMoney より 1 ターン少ない（種 1 で 24.97、種 10001 で 24.89）は、`smithy-plain` と `smithy-pure` が学習なしで通るので、物差しにならない。
-- 固定の規則は手で書いたものである。進化させた規則（候補 (d)、[evolved-rules.md](../research/evolved-rules.md)）は、同じ王国と目標、評価の種で 23.43 で、`smithy-pure` より 0.20 ターン少ない。この規則は Gold を 3 枚持ってから Province を買い、Smithy に Market を足す。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
+- 固定の規則は手で書いたものである。進化させた規則（候補 (d)、[evolved-rules.md](../research/evolved-rules.md)）は、同じ王国と目標、評価の種で 22.44 で、`smithy-pure` より 1.19 ターン少ない。この規則は Remodel で Province を廃棄して Province を得る手を使う。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
 
 ## 2. 今日の速さ
 
@@ -154,7 +155,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 - CPU 時間 1 秒あたりでは、目標 2 は `Driver` より 3 から 5% 少ない。壁時計の差は回ごとの揺れに埋もれる。
 - 限りはエンジンと行を書く時間（`VecEnv.timing()` で壁時計の 52 から 61%）と方策（30 から 36%。smithy の目標 1 は 17 から 19%）である。
-- 目標 1 は、Province 4 枚に届いた後の対局を BigMoney が終わりまで打つので、smithy では学習者の決定/秒がほぼ半分になる。一様な方策は 4 枚にまず届かない。1 行だけ新しい対局に替える呼び出しがエンジンにあれば、この分は消える。
+- 目標 1 は、4 枚目の Province の後の対局を BigMoney が終わりまで打つので、smithy では学習者の決定/秒がほぼ半分になる。一様な方策は 4 枚目にまず届かない。1 行だけ新しい対局に替える呼び出しがエンジンにあれば、この分は消える。
 
 ## 3. 候補
 
@@ -165,7 +166,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 | 出力 | 792 の logit（9 + 埋め込みの内積）、値 1 | 買う札ごとの値（合法手は最大 18） | 1手 | 買う札 |
 | 2段目に残るもの（提案。測っていない） | 埋め込み、欄の符号化器、幹、方策の頭 | 札ごとの重みだけ | 探索の道具 | なし（相手と教師として残る） |
 | 依存 | PyTorch | なし（NumPy） | なし | なし |
-| 費用（推定） | 1 億決定に約 70 から 90 分（M1、1 コア、負荷 2 から 12 の4回） | (a) より小さい（買いは決定の約半分） | 1局約 10 秒、2,000 局で約 6 時間 | 1課題の 1,000 回の評価が 1 コアで約 9 分から 44 分（測った） |
+| 費用（推定） | 1 億決定に約 70 から 90 分（M1、1 コア、負荷 2 から 12 の4回） | (a) より小さい（買いは決定の約半分） | 1局約 10 秒、2,000 局で約 6 時間 | 1課題の 1,000 回の評価が 1 コアで約 7 分から 40 分（測った） |
 
 ### (a) 方策・価値の網と PPO
 
@@ -193,7 +194,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 ### (d) 買い方則の進化（対照）
 
 - 遺伝子は `dominion.bots` の `Rule` の並び（札、`PileAtMost`、`OwnAtMost`、`OwnTotalAtLeast`、`dominion.evolved.OwnAtLeast` のしきい値）と、出す札の順。世代ごとに同じ種の 200 局で、min(T, C) の平均を適合度にする。
-- 費用: 1つの王国と目標につき 1,000 回の評価（各 200 局）で、1 コアで約 9 分から 44 分（M4 Max、混んだ機械の予備の値、[evolved-rules.md](../research/evolved-rules.md)）。
+- 費用: 1つの王国と目標につき 1,000 回の評価（各 200 局）で、1 コアで約 7 分から 40 分（M4 Max、混んだ機械の予備の値、[evolved-rules.md](../research/evolved-rules.md)）。
 - 役目: 王国と目標ごとの一番強い固定の相手を作り、(a) の物差しと模倣の教師にする。網は要らない。
 
 ## 4. 推す形
@@ -210,7 +211,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）があり、例 `python/examples/solitaire.py` はそれを呼ぶ。テストは `python/tests/test_solitaire.py` にある。1 と 2 はそのモジュールを前提にする。
 
 1. **1人用の環境**（`dominion.solitaire_env`。`dominion.solitaire` の `Driver` の上）: 目標と上限 C を受け取り、学習者の決定だけを返し、決定ごとの報酬、課題の終わりと打ち切り、同じ対局の次の決定の番号を付け、GAE の関数を持つ。目標 1 の後は BigMoney で終わりまで進める。テストは `python/tests/test_solitaire_env.py`。依存なし。
-2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組 × 3 目標の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。
+2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。
 3. **対照 (d)**（できている）: `python/examples/evolve_rules.py` が課題の組の目標を適合度にして規則を探す。見つけた規則は `dominion.evolved`（`bot_of(王国, 目標)`）、結果の表は [evolved-rules.md](../research/evolved-rules.md) にある。依存なし。
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。

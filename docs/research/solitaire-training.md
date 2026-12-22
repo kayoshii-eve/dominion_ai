@@ -1,10 +1,10 @@
-# 1段目の学習: First Game の目標 2
+# 1段目の学習: First Game の属州 8 枚
 
-[1段目の学習者](../design/stage1-learner.md) の候補 (a) を PPO で学ばせた結果である。目標 2 は Province を同時に 8 枚持ったターンで、小さいほどよい。
+[1段目の学習者](../design/stage1-learner.md) の候補 (a) を PPO で学ばせた結果である。目標 2 は 8 枚目の Province、目標 5 は Province を同時に 8 枚持ったターンで、小さいほどよい。値は min(T, C)（T は届いた自分のターン、C は 100）の平均である。
 
-到達点（`smithy-pure` より少ないこと）には、進化させた規則の模倣から PPO を始めた網が届いた（下の「進化させた規則の模倣から始める PPO」）。最初から PPO だけで学ばせた網は届いていない。
+到達点（目標 2 で `smithy-pure` より少ないこと）には、進化させた規則の模倣から PPO を始めた網が届いた（下の「進化させた規則の模倣から始める PPO」）。測ったのは目標 5 で、同時に 8 枚持つターンは 8 枚目を得たターンより早くならず、廃棄をしない `smithy-pure` の値は 2 つの目標で同じである。教師の規則との差は対局の種で変わり、0.1 から 0.3 ターンである。最初から PPO だけで学ばせた網は届いていない。
 
-下の「進化させた規則の模倣から始める PPO」と「特徴を足した費用」より前の節は、コミット b9522e2 より前の特徴で、PPO だけを回した走りの記録である。その走りの学習と評価は、得た Province を数える版の環境で回した。終わりの方策は札を廃棄する王国の札（Remodel、Mine）を買わない（下の「目標 2 の学習曲線」の枚数）ので、持つ枚数で数えても同じ値になる。途中の学習の局が廃棄をした数は測っていない。値は min(T, C)（T は届いた自分のターン、C は 100）の平均である。
+下の「進化させた規則の模倣から始める PPO」と「特徴を足した費用」より前の節は、コミット b9522e2 より前の特徴で、PPO だけを回した走りの記録である。その走りの学習と評価は、得た Province を数える版の環境で回した（目標 2）。終わりの方策は札を廃棄する王国の札（Remodel、Mine）を買わない（下の「目標 2 の学習曲線」の枚数）ので、持つ枚数で数えても同じ値になる。途中の学習の局が廃棄をした数は測っていない。
 
 その走りは到達点に届かなかった。種 10001 の 2,000 局で、学習者は 23.97 ターン、固定の規則 `smithy-pure` は 23.64 ターンで、差は +0.34（95% 区間 +0.21 から +0.47）だった。学習は種 1 の 1 回で、約 2,000 万決定、約 30 分である。
 
@@ -43,7 +43,7 @@ uv run --locked --group learn python examples/train_solitaire.py --kingdom "Firs
 
 ## 返り値だけでは学べない
 
-一様に選ぶ方策は、Province 4 枚に一度も届かない。
+一様に選ぶ方策は、4 枚目の Province に一度も届かない。
 
 ```sh
 uv run --locked python -c 'from dominion.policies import Uniform; from dominion.evaluate import evaluate_goals; from dominion.solitaire import SETS; r = evaluate_goals(Uniform(1), SETS["First Game"], 1, games=1000, rows=256); print({g: e.summary().reached for g, e in r.items()})'
@@ -156,7 +156,7 @@ uv run --locked python -c 'import json; u = [json.loads(l) for l in open("runs/f
 
 ## 進化させた規則の模倣から始める PPO
 
-対象は First Game の「属州を同時に 8 枚持つ」目標である（このコミットの `--goal 2`）。教師と相手は、この目標に `python/src/dominion/evolved_rules.json` が持つ進化させた規則（コミット b9522e2 の値）である。
+対象は First Game の目標 5（属州を同時に 8 枚持つ）である。教師と相手は次の進化させた規則で、コミット b9522e2 の `evolved_rules.json` がこの目標に（当時の番号 2 で）持っていた値である。今のファイルの目標 5 の規則は別に探したもので（[evolved-rules.md](evolved-rules.md)）、これと違う。この節の値は、Deck Top のものも含めて、コミット 95179b3 で下の命令から `--goal 5` を除いて回した時のものである。今の版で同じ命令を回すと今の規則を教師にするので、値は変わりうる（測っていない）。
 
 ```
 Province [own Gold>=3]; Gold; Smithy [own Smithy<=0]; Market [own Market<=1]; Smithy [own Smithy<=1]; Silver; Copper [own Smithy<=0] | play: Market, Smithy
@@ -173,11 +173,11 @@ Province [own Gold>=3]; Gold; Smithy [own Smithy<=0]; Market [own Market<=1]; Sm
 
 ```sh
 # 模倣 + PPO（種 1 と 2）
-uv run --locked --group learn python examples/imitate_solitaire.py --out runs/ip-1 --seed 1 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
+uv run --locked --group learn python examples/imitate_solitaire.py --out runs/ip-1 --goal 5 --seed 1 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
 # 模倣だけ
-uv run --locked --group learn python examples/imitate_solitaire.py --out runs/i-1 --seed 1 --decisions 0 --eval-games 500 --compare-seed 10004 --agreement 500
+uv run --locked --group learn python examples/imitate_solitaire.py --out runs/i-1 --goal 5 --seed 1 --decisions 0 --eval-games 500 --compare-seed 10004 --agreement 500
 # PPO だけ
-uv run --locked --group learn python examples/imitate_solitaire.py --out runs/p-1 --seed 1 --imitate 0 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
+uv run --locked --group learn python examples/imitate_solitaire.py --out runs/p-1 --goal 5 --seed 1 --imitate 0 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
 ```
 
 決定の数は 20 更新の区切りで止まるので揃わない。模倣 + PPO は種 1 が 3,117,288、種 2 が 3,096,159、PPO だけは 3,402,417 と 3,299,256 だった。実際の走りは、学習と評価（`--minutes 0` を足した同じ命令）を分けて回した。
@@ -196,6 +196,18 @@ uv run --locked --group learn python examples/imitate_solitaire.py --out runs/p-
 | PPO だけ | 2 | 31.11（0.06） | 2,000 | +7.61 [+7.45, +7.77] | +7.58 [+7.42, +7.74] |
 
 PPO だけの種 1 は属州を買わずに財宝を買い続け、種 2 は Gold を一度も買わない（500 局で 1 局あたり Silver 21.69、属州 8.0）。これは 310 万決定の予算での値で、もっと長い走りの値ではない。
+
+### 対局の種による差の変化
+
+規則との差の大きさは対局の種で変わる。上の表と同じ 2 つの網（模倣 + PPO の学習の種 1 と 2）と規則との対局ごとの差は次のとおりで、設定を選んだ種 10002 では区間が 0 を含む。
+
+| 対局の種、局 | 学習の種 1 | 学習の種 2 |
+|---|---|---|
+| 10004、2,000 | -0.28 [-0.39, -0.17] | -0.27 [-0.37, -0.17] |
+| 10009、1,000 | -0.27 [-0.42, -0.12] | -0.16 [-0.29, -0.02] |
+| 10002、2,000 | -0.10 [-0.20, +0.00] | -0.08 [-0.18, +0.01] |
+
+別の種の値は、走りの置き場を `compare.json` を除いて写し、上の命令の `--compare-seed 10004` を `--minutes 0 --compare-seed 10009 --compare-games 1000` か `--minutes 0 --compare-seed 10002` に替えて出す。
 
 ### 調整
 
@@ -234,7 +246,7 @@ PPO だけの種 1 は属州を買わずに財宝を買い続け、種 2 は Gol
 | 模倣 + PPO、種 1 | 7.77 | 3.78 | 2.18 | 2.54 | 5.35 |
 | 模倣 + PPO、種 2 | 7.74 | 4.27 | 2.34 | 1.73 | 4.47 |
 
-模倣 + PPO の学習の種 2 つは、Action と財宝では規則と全部一致し、違うのは買いだけである。規則が属州を買う場面の 4% から 12% で、網は別の手を打つ（「規則との一致」の表）。Gold が 3 枚になる前に属州を買わないという規則の選びは、98% 以上の場面で保っている。2 つの種に共通する買いの違いは、Silver が減り Gold が増えることである。どの違いが何ターンを生んでいるかは分けて測っていない。
+模倣 + PPO の学習の種 2 つは、Action と財宝では規則と全部一致し、違うのは買いだけである。規則が属州を買う場面の 4% から 12% で、網は別の手を打つ（「規則との一致」の表）。Gold が 3 枚になる前に属州を買わないという規則の選びは、98% 以上の場面で保っている。2 つの種に共通する買いの違いは、Silver が減り、Gold と Smithy が増えることである。どの違いが何ターンを生んでいるかは分けて測っていない。
 
 ### いま限っているもの
 
@@ -243,7 +255,7 @@ PPO だけの種 1 は属州を買わずに財宝を買い続け、種 2 は Gol
 長い走りは回していない。次の命令で回せる。上の走りの速さ（毎秒約 1.1 万決定）なら 2,000 万決定は約 30 分の見込みである。種 10004 は使ったので、比較は別の種にする。
 
 ```sh
-uv run --locked --group learn python examples/imitate_solitaire.py --out runs/ip-long-1 --seed 1 --decisions 20000000 --minutes 90 --eval-games 500 --compare-seed 10005 --agreement 500
+uv run --locked --group learn python examples/imitate_solitaire.py --out runs/ip-long-1 --goal 5 --seed 1 --decisions 20000000 --minutes 90 --eval-games 500 --compare-seed 10005 --agreement 500
 ```
 
 PPO だけの種 1 が属州を買わないままになったことが、特徴を足したせいか学習の種のせいかは分からない。同じ命令の学習を b9522e2 の特徴と網で種 1 で回すと（`train_solitaire.py --seed 1 --decisions 3000000`）、316 万決定で種 10002 の 500 局が 26.02 ターンだった。足した後の特徴では種 1 が届かず、種 2 が 31.11 だった。種が 1 つと 2 つでは、どちらとも言えない。
@@ -253,7 +265,7 @@ PPO だけの種 1 が属州を買わないままになったことが、特徴�
 規則が手で書いた規則より大きく速い課題の1つとして、Deck Top の「属州を同時に 8 枚持つ」を同じ設定で回した。教師と相手は `Sentry [own Sentry<=3, own Sentry<=0]; Province; Gold; Laboratory; Silver | play: Sentry, Laboratory` で、手で書いた一番の規則は `money` である。
 
 ```sh
-uv run --locked --group learn python examples/imitate_solitaire.py --out runs/d-1 --kingdom "Deck Top" --rival money --seed 1 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
+uv run --locked --group learn python examples/imitate_solitaire.py --out runs/d-1 --goal 5 --kingdom "Deck Top" --rival money --seed 1 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
 ```
 
 種 10004 の 2,000 局で、規則は 23.48、`money` は 25.97 である。

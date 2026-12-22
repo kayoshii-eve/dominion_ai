@@ -13,6 +13,22 @@
 
 dominion.games の挙動は、ルールの拠り所にしない（[ADR 0005](../adr/0005-rules-authority.md)）。
 
+## 拡張ごとの、拠り所のルールブック
+
+`sources/rulebooks/` には各拡張の最新の版がある。下の表の版の後の変更は、各文書が挙げる wiki のページに従う。
+
+| 文書 | ページ番号を引く版 | 読み比べた新しい版 | 新しい版との規則の違い |
+|---|---|---|---|
+| [dominion.md](cards/dominion.md) | Dominion 第2版（`Dominion2nd`） | 2021 | ない |
+| [seaside.md](cards/seaside.md) | Seaside 第2版（2022）。Treasury は 2026 | 2026 | Outpost、Treasury |
+| [alchemy.md](cards/alchemy.md) | 2018 | 2021 | ない |
+| [adventures.md](cards/adventures.md) | 2015。Giant の一部は 2022 | 2022 | -1 Card のトークン、エラッタで変わった札（文書の冒頭） |
+| [empires.md](cards/empires.md) | 2016。コインと上限の一部は 2021 | 2021 | Overlord、Donate、Mountain Pass、Villa |
+| [menagerie.md](cards/menagerie.md) | 2020。Way of the Mouse の準備は 2025 | 2025 | 場を離れた Duration、Cavalry、Way of the Mouse の脇の札 |
+| [nocturne.md](cards/nocturne.md) | 2017。Necromancer は 2021 も | 2021 | Necromancer の順 |
+| [dark_ages.md](cards/dark_ages.md) | 2020（手元の最新の版） | | |
+| [plunder.md](cards/plunder.md) | 2022（手元の最新の版） | | |
+
 ## 未決の質問の流れ
 
 質問は [open-questions.md](open-questions.md) に1問ずつ書く。状態は次の順に進む。

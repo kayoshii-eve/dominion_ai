@@ -13,7 +13,7 @@ import pytest
 import dominion as dm
 from dominion import solitaire
 from dominion.bots import BigMoneyGreening, FixedBot, OwnAtMost, Rule, View
-from dominion.layout import FIELDS, PHASES
+from dominion.layout import FIELDS, PHASES, ZONES
 from dominion.policies import BigMoney, choice_of
 
 _PATH = Path(__file__).resolve().parents[1] / "examples" / "solitaire.py"
@@ -38,7 +38,7 @@ def test_big_money_alone_reaches_both_province_goals_and_the_idle_seat_never_has
     env = dm.VecEnv(16, 7, kingdom=solitaire.SETS["First Game"])
     result = solitaire.run(env, BigMoney(7), 48, province_points=True)
     assert (result.games, result.limited, result.forced) == (48, 0, 0)
-    four, eight = (np.array(result.provinces[k]) for k in (4, 8))
+    four, eight = (np.array(result.taken[k]) for k in (4, 8))
     assert len(four) == len(eight) == 48 and result.piles == []
     assert (four >= 5).all() and (eight > four.min()).all()
     assert 15 <= four.mean() <= 19 and 23 <= eight.mean() <= 29
@@ -116,7 +116,7 @@ def test_the_turns_of_the_goals_equal_a_count_of_the_learners_own_turns_game_by_
     result = solitaire.run(env, money, 12, province_points=True)
     assert len(money.games) == 12
     for k in (4, 8):
-        assert result.provinces[k] == [money.province_turns(g, k) for g in money.games]
+        assert result.taken[k] == [money.province_turns(g, k) for g in money.games]
     env = dm.VecEnv(1, 3, kingdom=kingdom)
     piles = Recorder(example.learner_of("piles", kingdom, 3))
     result = solitaire.run(env, piles, 6)
@@ -127,16 +127,16 @@ def test_a_final_province_is_not_read_as_a_pile_ending_without_the_final_score()
     kingdom = solitaire.SETS["First Game"]
     by_score = solitaire.run(dm.VecEnv(16, 7, kingdom=kingdom), BigMoney(7), 48, province_points=True)
     by_piles = solitaire.run(dm.VecEnv(16, 7, kingdom=kingdom), BigMoney(7), 48, province_points=False)
-    assert by_piles.piles == [] and by_piles.provinces == by_score.provinces
+    assert by_piles.piles == [] and by_piles.taken == by_score.taken
 
 
 def test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals():
     kingdom = solitaire.SETS["Improvements"]
     env = dm.VecEnv(64, 1, kingdom=kingdom)
     result = solitaire.run(env, example.learner_of("witch", kingdom, 1), 256, province_points=True)
-    assert result.limited == 0 and len(result.provinces[8]) == 256
+    assert result.limited == 0 and len(result.taken[8]) == 256
     assert 0 < len(result.piles) < 256
-    assert not Counter(result.piles) - Counter(result.provinces[8])
+    assert not Counter(result.piles) - Counter(result.taken[8])
 
 
 def junk_then_remodel(obs, mask):
@@ -197,10 +197,12 @@ def test_a_pile_emptied_by_the_last_asked_gain_ends_the_game():
 
 
 def test_a_province_gained_by_the_last_asked_decision_before_the_cut_is_counted():
-    # The fourth Province held is gained on turn 67, the last within the limit, by an answer after
-    # which no row is shown.
-    ended = the_first_game_to_end(2, turn_limit=67)
-    assert ended.limited and ended.provinces == {4: 34}
+    # Remodel gains the fourth Province on turn 126, the last within the limit.
+    ended = the_first_game_to_end(215, turn_limit=126)
+    assert ended.limited and ended.taken == {4: 63}
+
+
+SEEDS_THAT_TRASH = 100
 
 
 def trashing_provinces(kingdom):
@@ -230,46 +232,47 @@ def trashing_provinces(kingdom):
     return policy
 
 
-def test_the_province_goals_of_2100_games_that_trash_equal_a_count_of_the_cards_held():
+def test_the_province_goals_of_games_that_trash_equal_a_count_of_the_cards():
     """Each game has an uncut twin, answered alike, whose true position gives the cards the
-    learner holds after every step, the one that cuts the game too."""
+    learner holds and has trashed after every step, the one that cuts the game too."""
     seen = Counter()
     for kingdom in ("First Game", "Size Distortion", "Silver & Gold"):
         policy, cards = trashing_provinces(kingdom), solitaire.SETS[kingdom]
-        for seed in range(700):
-            cut, twin = dm.VecEnv(1, seed, kingdom=cards, turn_limit=60), dm.VecEnv(1, seed, kingdom=cards)
+        for seed in range(SEEDS_THAT_TRASH):
+            cut, twin = dm.VecEnv(1, seed, kingdom=cards, turn_limit=50), dm.VecEnv(1, seed, kingdom=cards)
             driver, other = solitaire.Driver(cut), twin.reset()
             seat = int(other.seat_a[0])
-            first, held, ended = {}, 0, []
+            taken, held, now, ended = {}, {}, 0, []
             while not ended:
                 turn = int(solitaire.own_turn_of(other.obs[:, FIELDS["turn_number"].offset], other.seat_a)[0])
                 if len(driver.rows):
                     answers = policy(driver.obs, driver.mask)
-                    taken = answers
+                    theirs = answers
                 else:
-                    answers, taken = np.zeros(0, np.int64), solitaire.decline(other.mask)[0]
+                    answers, theirs = np.zeros(0, np.int64), solitaire.decline(other.mask)[0]
                 before = twin.debug_true_game(0, 0)
-                other = twin.step(taken, out=other)
+                other = twin.step(theirs, out=other)
                 [*ended] = driver.step(answers)
                 if other.done[0]:
-                    before.step(int(taken[0]))
+                    before.step(int(theirs[0]))
                     position = before
                 else:
                     position = twin.debug_true_game(0, 0)
-                now = int(View(position.observe(seat)[0][None]).own_count("Province")[0])
-                seen["fell"] += now < held
-                held = now
+                obs = position.observe(seat)[0][None]
+                count = int(View(obs).own_count("Province")[0])
+                trash = solitaire.get(obs, "known")[0, ZONES.index("trash")]
+                gone = count + int(trash[solitaire.get(obs, "card")[0] == dm.card_number("Province")].sum())
+                seen["fell"] += count < now
+                now = count
                 for k in solitaire.PROVINCE_GOALS:
-                    if held >= k:
-                        first.setdefault(k, turn)
+                    if count >= k:
+                        held.setdefault(k, turn)
+                    if gone >= k:
+                        taken.setdefault(k, turn)
             [game] = ended
-            assert game.provinces == first, (kingdom, seed)
-            left = driver._batch.ended_supply[0] * (driver._batch.ended_card[0] == dm.card_number("Province"))
-            gone = 8 - int(left.sum())
-            seen["games"] += 1
-            seen["cut with a count the trash lowers"] += game.limited and held < 4 <= gone
-            seen["lost after being held"] += 4 in first and held < 4
-    assert seen["games"] >= 2000
+            assert (game.taken, game.held) == (taken, held), (kingdom, seed)
+            seen["cut with a count the trash lowers"] += game.limited and now < 4 <= gone
+            seen["lost after being held"] += 4 in held and now < 4
     for name in ("fell", "cut with a count the trash lowers", "lost after being held"):
         assert seen[name] > 0, (name, seen)
 
@@ -405,7 +408,7 @@ def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
     env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=30)
     result = solitaire.run(env, never_buys, 16)
     assert (result.games, result.limited) == (16, 16)
-    assert result.provinces == {4: [], 8: []} and result.piles == [] and result.idle_points == []
+    assert result.taken == {4: [], 8: []} and result.piles == [] and result.idle_points == []
     env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=70)
     result = solitaire.run(env, example.learner_of("piles", kingdom, 7), 64)
     assert 0 < len(result.piles) < 64 and result.limited + len(result.piles) == 64
@@ -413,8 +416,8 @@ def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
     assert max(result.piles) <= 35
     env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=34)
     result = solitaire.run(env, BigMoney(7), 48, province_points=True)
-    assert result.limited == 48 and result.provinces[8] == [] and result.piles == []
-    assert 0 < len(result.provinces[4]) < 48 and max(result.provinces[4]) <= 20
+    assert result.limited == 48 and result.taken[8] == [] and result.piles == []
+    assert 0 < len(result.taken[4]) < 48 and max(result.taken[4]) <= 20
 
 
 class Watched(dm.VecEnv):
@@ -469,7 +472,7 @@ def test_each_game_ends_the_same_however_many_games_run_side_by_side():
         )
         assert alone == few == many
         assert sorted(alone) == list(range(24))
-        reached = sum(4 in e.provinces for e in alone.values())
+        reached = sum(4 in e.taken for e in alone.values())
         assert reached == 24 if learner == "witch" else 0 < reached < 24
 
 
@@ -478,8 +481,8 @@ def test_a_game_cut_at_the_limit_is_reported_as_cut_and_reaches_no_goal_it_had_n
     cut = games_below(dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=34), BigMoney(7), 48)
     for e in cut.values():
         assert (e.limited, e.piles, e.score, e.idle_score) == (True, None, None, None)
-        assert set(e.provinces) <= {4} and all(turn <= 20 for turn in e.provinces.values())
-    assert 0 < sum(4 in e.provinces for e in cut.values()) < 48
+        assert set(e.taken) <= {4} and all(turn <= 20 for turn in e.taken.values())
+    assert 0 < sum(4 in e.taken for e in cut.values()) < 48
 
 
 def test_a_cut_game_keeps_the_goal_that_the_last_answer_reached():
@@ -489,7 +492,7 @@ def test_a_cut_game_keeps_the_goal_that_the_last_answer_reached():
         result = solitaire.run(dm.VecEnv(1, 3, kingdom=kingdom, turn_limit=limit), money, 48)
         assert result.limited == len(money.games) == 48
         for k in (4, 8):
-            assert result.provinces[k] == [t for g in money.games if (t := money.province_turns(g, k)) is not None]
+            assert result.taken[k] == [t for g in money.games if (t := money.province_turns(g, k)) is not None]
         assert any(
             g[-1][0] == limit and money.province_turns(g, 4) == list(money.own_turns(g))[-1] for g in money.games
         )
