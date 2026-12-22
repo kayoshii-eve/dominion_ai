@@ -875,7 +875,9 @@ impl Zones {
         m: Move,
         chance: &mut dyn Chance,
     ) -> Outcome {
-        let Some(_) = chance.journal() else { return self.perform(kinds, owner, controller, m, chance).outcome() };
+        if !chance.journal().is_some_and(|j| j.keeps_moves()) {
+            return self.perform(kinds, owner, controller, m, chance).outcome();
+        }
         let before = (self.own[owner.index()], self.trash);
         let out = self.perform(kinds, owner, controller, m, chance);
         if let Some(j) = chance.journal() {
@@ -1702,7 +1704,7 @@ impl Zones {
     }
 
     /// What `p` has in play by kind: settled counts and live records.
-    fn in_play(&self, p: Player) -> Counts {
+    pub(crate) fn in_play(&self, p: Player) -> Counts {
         let mut c = self.play.settled[p.index()];
         for r in self.play.live.iter().map(|ix| &self.play.cards[ix]).filter(|r| r.owner == p) {
             c.add(r.card);
