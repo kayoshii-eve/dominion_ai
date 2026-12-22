@@ -1042,11 +1042,20 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
 
 /// Storeroom's and Poor House's coins counted a second way, from the public log: a coin for each
 /// card of Storeroom's second discard; four, less one for each printed Treasure of the hand Poor
-/// House showed. Only with `auto_single` off, where a step holds one play's coins, and for a step
-/// with one Poor House followed once.
+/// House showed. Only with `auto_single` off, where a step holds one play's coins, for a step with
+/// one Poor House followed once, and with nothing under the play that could give coins after it: a
+/// Reckless Vassal's second time.
 fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-    let paid_debt = c == Choice::PAY_DEBT;
-    if before.rules.auto_single || paid_debt || s.turn.number != before.turn.number {
+    use crate::cards::CardFrame;
+    let quiet = |f: &Frame| {
+        matches!(
+            f,
+            Frame::Card(CardFrame::Storeroom(_))
+                | Frame::Engine(EngineFrame::ActionPhase(_) | EngineFrame::Resolved { plays_left: 0, .. })
+        )
+    };
+    let alone = before.stack.as_slice().iter().all(quiet);
+    if before.rules.auto_single || !alone || c == Choice::PAY_DEBT || s.turn.number != before.turn.number {
         return None;
     }
     let had = u32::from(before.turn.coins);

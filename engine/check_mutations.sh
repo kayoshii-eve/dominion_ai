@@ -1038,6 +1038,9 @@ expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
 expect vineyard_a_point_per_two "test result: FAILED" \
   "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
   "cards::alchemy::vineyard::"
+expect card_taken_from_the_open_group_read_as_gone "test result: FAILED" \
+  "edit src/obscheck.rs 's/ \\| \"reveal into the hand\"\)\n(\s+)&& gone/)\n\$1&& gone/'" \
+  "a_card_taken_from_the_open_group_to_the_hand_is_shown_there"
 expect counted_coins_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{got\} coins, and the log/(got > want + 9).then(|| format!(\"{got} coins, and the log/'" \
   "the_counted_coins_record_reports_a_wrong_count"

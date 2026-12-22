@@ -1037,7 +1037,7 @@ fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut 
     let gone = arrived(after, before, Loc::Aside(player));
     let shows = |e: &Shown| {
         e.player == player
-            && matches!(e.verb, "discard face up" | "trash")
+            && matches!(e.verb, "discard face up" | "trash" | "reveal into the hand")
             && gone.iter().all(|(k, n)| e.cards.get(k) >= n)
     };
     let unshown = &mut unshown[player.index()];
@@ -4673,6 +4673,22 @@ mod tests {
         assert_eq!(places(&[shown(x, 2), taken(P1, 2)])[0], Place::Hand, "the card itself was drawn");
         let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
         assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
+    }
+
+    /// The card Sage takes leaves the open group for the hand in sight of both players, so the group
+    /// is shown out, also when that card was the only one turned up.
+    #[test]
+    fn a_card_taken_from_the_open_group_to_the_hand_is_shown_there() {
+        use crate::selfcheck::kit::*;
+        for passed in [&[][..], &[id::COPPER, id::ESTATE]] {
+            let mut g = Game::new(&["Sage"]);
+            g.arrange(P0, &[id::SAGE, id::CURSE], &[passed, &[id::GOLD, id::COPPER]].concat(), &[], &[]);
+            g.action_phase();
+            let shown = step_seen(&mut g.s, card(id::SAGE), &mut g.rng, P1).expect("legal");
+            let of = |verb: &str| shown.iter().filter(|e| e.verb == verb).count();
+            assert_eq!((of(REVEALED), of("reveal into the hand")), (passed.len() + 1, 1));
+            assert_eq!((of(GROUP_SHOWN_OUT), of(GROUP_GONE)), (1, 0), "{shown:?}");
+        }
     }
 
     /// Cards turned up one by one into the open group until one goes to the hand, twice (Sage under
