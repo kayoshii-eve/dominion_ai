@@ -222,7 +222,15 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 62] = HINTERLANDS_POOL;
+
+/// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
+/// pool 51. A kingdom takes ten of its pile cards.
+pub const HINTERLANDS_POOL: [&str; 62] = joined(&BEFORE_HINTERLANDS, &HINTERLANDS);
+
+const BEFORE_HINTERLANDS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+
+const HINTERLANDS: [&str; 3] = ["Crossroads", "Oasis", "Margrave"];
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -240,7 +248,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 38
-/// and the Alchemy cards (41, `ALCHEMY_POOL`). Each draws, seed for seed, the kingdoms the
+/// and the Alchemy cards (41, `ALCHEMY_POOL`), or those of 40 and 41 and the Hinterlands cards
+/// (51, `HINTERLANDS_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -255,6 +264,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
+        51 => Some(&HINTERLANDS_POOL),
         _ => None,
     }
 }

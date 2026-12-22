@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 81] = [
+const RUNS: [Runs; 84] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -295,6 +295,12 @@ const RUNS: [Runs; 81] = [
     // A Treasure: the look through the discard pile, the coins.
     row(id::PHILOSOPHERS_STONE, 2, 0, 0),
     row(id::VINEYARD, 0, 0, 0),
+    // Hinterlands. Crossroads: reveal, draw, Actions.
+    row(id::CROSSROADS, 3, 0, 0),
+    // Draw, discard.
+    row(id::OASIS, 4, 1, 0),
+    // Victim: draw and its shuffle window, then the cut.
+    row(id::MARGRAVE, 3, 3, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {

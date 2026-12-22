@@ -138,6 +138,17 @@ impl State {
         found
     }
 
+    /// Cards at `at` with type `t` (Crossroads: Victory cards in hand).
+    pub(crate) fn count_of_type(&self, at: Loc, t: Types) -> u8 {
+        let mut n = 0u8;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| {
+            if self.types_of(k).has(t) {
+                n = n.saturating_add(self.zones.count(at, k));
+            }
+        });
+        n
+    }
+
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
         self.zones.count(at, card)
     }
