@@ -260,10 +260,10 @@ mod tests {
                 let top = if trashed_first { [id::SQUIRE, other] } else { [other, id::SQUIRE] };
                 let mut g = Game::new(&["Sentry", "Squire", "Witch", "Militia"]);
                 let held = if other == id::GOLD { id::ESTATE } else { id::GOLD };
-                g.arrange(P0, &[id::SENTRY, held], &[id::COPPER, top[1], top[0]], &[], &[]);
+                g.arrange(P0, &[id::SENTRY, held], &[id::COPPER, top[0], top[1]], &[], &[]);
                 g.action_phase();
                 g.play(id::SENTRY);
-                fates.map(|f| g.step(f));
+                fates.iter().for_each(|&f| g.step(f));
                 assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
                 g.s.observe(P1)
             });
