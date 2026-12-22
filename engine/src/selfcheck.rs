@@ -4467,6 +4467,38 @@ mod tests {
         assert_eq!((plays, game.measure.followed, game.measure.followed_again), ([Some(3), Some(2)], 8, 3));
     }
 
+    /// The first copy uses the Way, so it stays in play; Vassal turns up a second copy, which
+    /// follows its own instructions and leaves play. The window after that is Vassal's: the
+    /// record must not give it to the copy that left (pool 53, seed 20261222, game 56756 on
+    /// `m2/prosperity-a`). The same for an Estate under the token on Treasure Map.
+    #[test]
+    fn a_copy_that_left_play_gets_no_window_while_another_copy_stays() {
+        let heirs = [(id::ISLAND, None), (id::TREASURE_MAP, None), (id::ESTATE, Some(id::TREASURE_MAP))];
+        for (card, heir) in heirs {
+            let piles = ["Vassal", "Royal Carriage", "Island", "Treasure Map"];
+            let k = Kingdom::from_names(&piles, &["Way of the Mouse", "Inheritance"]);
+            let k = k.and_then(|k| k.with_mouse("Village")).expect("the kit");
+            let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
+            if heir.is_some() {
+                inherit(&mut g, Player::P0, heir);
+            }
+            g.to_mat(Player::P0, id::ROYAL_CARRIAGE);
+            let top = [id::COPPER, card, id::COPPER];
+            g.arrange(Player::P0, &[card, id::VASSAL, id::COPPER], &top, &[id::SILVER; 8], &[]);
+            g.action_phase();
+            let (copy, way, own) = (Choice::Card(card), Choice::Card(id::WAY_OF_THE_MOUSE), Choice::Stop);
+            let mut choices = vec![copy, way, Choice::Stop, Choice::Card(id::VASSAL), own, copy, own];
+            if card == id::ISLAND {
+                choices.push(Choice::Card(id::COPPER));
+            }
+            choices.extend([RC, own]);
+            let (game, _) = checked(g, &choices, 1);
+            assert_eq!(game.failure, None, "{card:?}");
+            let plays = [card, id::VASSAL].map(|c| game.plays.get(&c).copied());
+            assert_eq!((plays, game.reserve.calls, game.reserve.calls_unseen), ([Some(2), Some(2)], 1, 0), "{card:?}");
+        }
+    }
+
     /// Tide Pools answered by its own instructions at the Way choice, the last decision of a turn
     /// an Outpost turn follows: the play is of an earlier step than the one that starts the turn
     /// (pool 40, seed 970002, game 47414). Answered with the Way it owes nothing. A step reports a
