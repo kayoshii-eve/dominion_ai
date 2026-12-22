@@ -4219,6 +4219,7 @@ mod tests {
         assert_eq!(places(&[shown(x, 2), shuffle])[0], Place::Deck(8), "the pile went beneath");
         assert_eq!(places(&[shown(x, 2), taken(P1, 3)])[0], Place::Deck(2), "a card above it was taken");
         assert_eq!(places(&[shown(x, 2), taken(P1, 1)])[0], Place::Deck(1), "a card below it was taken");
+        assert_eq!(places(&[shown(x, 2), taken(P1, 2)])[0], Place::Hand, "the card itself was drawn");
         let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
         assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
     }
