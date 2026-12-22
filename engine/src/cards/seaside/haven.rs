@@ -8,18 +8,21 @@ impl Behavior for Haven {
 }
 
 /// The next-turn half is registered with the card it returns, so a Haven that sets nothing aside
-/// is discarded at this turn's Clean-up (Seaside2nd p.3, p.4).
+/// is discarded at this turn's Clean-up (Seaside2nd p.3, p.4). A play whose half is lost
+/// (`Hook::lasts`) sets a card aside all the same, and nothing brings it back (Q-0066).
 fn play(h: Hook<'_, Haven>, me: Me) {
+    let lasts = h.lasts();
     let mut p = h.plan();
     p.draw(me.owner(), 1);
     p.add_actions(1);
-    p.ask(SetAside { me });
+    p.ask(SetAside { me, lasts });
 }
 
 /// Required while the hand holds a card, the card just drawn included.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct SetAside {
     me: Me,
+    lasts: bool,
 }
 
 impl Decide<Haven> for SetAside {
@@ -35,8 +38,12 @@ impl Decide<Haven> for SetAside {
 
     fn resume(self, h: Hook<'_, Haven>, card: Slot) {
         let mut p = h.plan();
-        p.set_aside_down(Group::haven(self.me.owner()), card);
-        p.at_next_turn(self.me, NextTurn);
+        if self.lasts {
+            p.set_aside_down(Group::haven(self.me.owner()), card);
+            p.at_next_turn(self.me, NextTurn);
+        } else {
+            p.strand(self.me.owner(), card);
+        }
     }
 }
 
@@ -77,7 +84,7 @@ frames!(Haven => enum Frame {
     later NextTurn(NextTurn),
     ask Return(Return),
 });
-holds!(SetAside { me });
+holds!(SetAside { me, lasts });
 holds!(NextTurn {});
 holds!(Return { owner });
 
@@ -284,5 +291,51 @@ mod tests {
             g.refused(card(id::HAVEN));
             g.play(id::VILLAGE);
         }
+    }
+
+    /// A Throne Room played from the Supply keeps nothing in play and its second play's half is
+    /// lost (Q-0020): the second card is set aside with nothing to bring it back (Q-0066). It is
+    /// its owner's to the end, who may look at it; the other player sees only that it lies there.
+    #[test]
+    fn a_card_whose_return_is_lost_stays_aside_to_the_end_and_is_its_owner_s() {
+        let lost = Loc::Stranded(P0);
+        let mut g = Game::new(&["Haven", "Band of Misfits", "Throne Room", "Village"]);
+        let hand = [id::BAND_OF_MISFITS, id::HAVEN, id::GOLD, id::DUCHY];
+        g.arrange(P0, &hand, &[id::COPPER; 14], &[], &[]);
+        g.action_phase();
+        let owned = g.s.owned(P0);
+        g.play(id::BAND_OF_MISFITS);
+        g.play(id::THRONE_ROOM);
+        for c in [id::HAVEN, id::GOLD, id::DUCHY] {
+            g.play(c);
+        }
+        assert_eq!((g.count(HELD[0], id::GOLD), g.count(lost, id::DUCHY), g.pending()), (1, 1, 1));
+        assert_eq!((g.known(P0, lost), g.known(P1, lost), g.s.owned(P0)), (1, 0, owned));
+        to_p0(&mut g);
+        assert_eq!((g.size(HELD[0]), g.count(Loc::Hand(P0), id::GOLD), g.size(lost)), (0, 1, 1));
+        to_p0(&mut g);
+        assert_eq!((g.size(lost), g.vp()[0]), (1, 3), "it does not come back, and counts");
+        g.drain(id::PROVINCE, g.count(Loc::Supply, id::PROVINCE));
+        g.next_turn();
+        assert!(g.s.decision().is_none(), "the Province pile is empty");
+        assert_eq!((g.count(lost, id::DUCHY), g.vp()[0], g.known(P1, lost)), (1, 3, 0));
+        assert_eq!(g.s.owned(P0), owned);
+    }
+
+    /// The same in a possessed turn: the possessor picked the card and knows it, and a possessor
+    /// of a later turn looks at what lies there.
+    #[test]
+    fn a_possessor_sees_a_card_whose_return_is_lost() {
+        let lost = Loc::Stranded(P1);
+        let mut g = Game::new(&["Haven", "Band of Misfits", "Throne Room", "Possession", "Village"]);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.arrange(P1, &[id::BAND_OF_MISFITS, id::HAVEN, id::GOLD, id::DUCHY], &[id::COPPER; 14], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY] {
+            g.play(c);
+        }
+        assert_eq!((g.size(lost), g.known(P0, lost), g.known(P1, lost)), (1, 1, 1));
     }
 }

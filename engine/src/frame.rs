@@ -62,6 +62,8 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
+    /// Whether what the running play sets up for a later turn stands (`lasts`).
+    lasts: bool,
 }
 
 /// A decision the run loop answered itself, with what the self-check's counters read of the
@@ -148,7 +150,7 @@ struct Deferred {
 
 impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
-        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None, auto: Vec::new() }
+        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None, auto: Vec::new(), lasts: true }
     }
 
     /// A `Steps` that records the highest values the self-check reports.
@@ -226,6 +228,15 @@ impl Steps {
 
     pub(crate) fn push(&mut self, f: Frame) {
         self.planned.push(f);
+    }
+
+    /// Whether what the play now running sets up for a later turn stands (`EngineFrame::Playing`).
+    pub(crate) fn lasts(&self) -> bool {
+        self.lasts
+    }
+
+    pub(crate) fn set_lasts(&mut self, lasts: bool) {
+        self.lasts = lasts;
     }
 
     /// Drops the entries registered since the last flush that wait for a later turn: a play
@@ -442,8 +453,8 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver(Outcome { moved: _, card }) => {
-                if card.is_some() {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+                if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
             }
@@ -499,7 +510,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
-        | Step::SetAsideDown { card: _, group: _ }
+        | Step::SetAsideDown { player: _, card: _, to: _ }
         | Step::Return { card: _, group: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
         Step::Play { owner: _, card: _, from: _, by, times: _, repeats_last: _ } => {

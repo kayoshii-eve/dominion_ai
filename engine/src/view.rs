@@ -56,6 +56,8 @@ pub enum Verb {
     ShuffleAsideIntoDeck,
     DeckToDiscard,
     LeavePlay,
+    /// A card in play trashed by its own instructions (Treasure Map).
+    TrashThis,
     Shuffle,
     Cleanup,
     /// From play to the card's Supply pile, in Clean-up (Reckless).
@@ -66,12 +68,12 @@ pub enum Verb {
     /// Deck top to the Native Village mat.
     TopToVillage,
     VillageToHand,
-    /// Hand to a waiting effect's face-down cards (Haven).
+    /// Hand to a waiting effect's face-down cards, or to those none brings back (Haven).
     SetAsideDown,
     /// Such a card back to hand.
     Return,
     /// The controller of a possessed turn looks at the possessed player's face-down cards: the
-    /// Native Village mat, or one card that waits set aside.
+    /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
 }
 
@@ -116,7 +118,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::DiscardAside(_) => (Verb::DiscardAside, All),
         Move::ShuffleAsideIntoDeck => (Verb::ShuffleAsideIntoDeck, Count),
         Move::DeckToDiscard => (Verb::DeckToDiscard, Count),
-        Move::LeavePlay(_, Loc::Trash) => (Verb::Trash, All),
+        Move::LeavePlay(_, Loc::Trash) => (Verb::TrashThis, All),
         Move::LeavePlay(..) => (Verb::LeavePlay, All),
         Move::Shuffle => (Verb::Shuffle, Count),
         Move::Cleanup(_) => (Verb::Cleanup, Count),
@@ -127,7 +129,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::VillageToHand => (Verb::VillageToHand, Count),
         Move::SetAsideDown(..) => (Verb::SetAsideDown, Count),
         Move::Return(..) => (Verb::Return, Count),
-        Move::LookVillage | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
+        Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
 
@@ -274,7 +276,8 @@ impl Journal {
             }
             Move::Shuffle => less(kinds, &before.discard, &after.discard),
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
-            Move::VillageToHand | Move::LookVillage => less(kinds, &before.village, &none),
+            Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
+            Move::LookMat(_) => less(kinds, &before.stranded, &none),
             Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
@@ -412,6 +415,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::SetAsideDown => 33,
         Verb::Return => 34,
         Verb::LookFaceDown => 35,
+        Verb::TrashThis => 36,
     }
 }
 
@@ -671,7 +675,7 @@ mod tests {
             Move::VillageToHand => 32,
             Move::SetAsideDown(..) => 33,
             Move::Return(..) => 34,
-            Move::LookVillage => 35,
+            Move::LookMat(_) => 35,
             Move::LookWaiting(..) => 36,
         }
     }
@@ -734,9 +738,9 @@ mod tests {
             Move::ToMat(k, L::IslandMat(P0)),
             Move::TopToVillage,
             Move::VillageToHand,
-            Move::SetAsideDown(k, Group::haven(P0)),
+            Move::SetAsideDown(k, L::Waiting(Group::haven(P0))),
             Move::Return(k, Group::haven(P0)),
-            Move::LookVillage,
+            Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
         ];
         let mut seen = [false; MOVES];

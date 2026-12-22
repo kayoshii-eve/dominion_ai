@@ -569,6 +569,7 @@ fn zones() -> Vec<String> {
             Zone::Tavern(p) => format!("tavern{}", p.index()),
             Zone::IslandMat(p) => format!("island_mat{}", p.index()),
             Zone::VillageMat(p) => format!("village_mat{}", p.index()),
+            Zone::Stranded(p) => format!("stranded{}", p.index()),
             Zone::Waiting(p) => format!("waiting{}", p.index()),
             Zone::Aside(p) => format!("aside{}", p.index()),
             Zone::Supply => "supply".to_string(),

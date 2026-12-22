@@ -2355,7 +2355,13 @@ fn cards_of(s: &State, p: Player) -> Counts {
     let zones = [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p), Loc::Tavern(p), Loc::Aside(p)];
     let mut c = Counts::default();
     for k in s.kinds.slots() {
-        let aside = [Loc::PossessedTrash(p), Loc::IslandMat(p), Loc::VillageMat(p), Loc::Waiting(Group::haven(p))];
+        let aside = [
+            Loc::PossessedTrash(p),
+            Loc::IslandMat(p),
+            Loc::VillageMat(p),
+            Loc::Waiting(Group::haven(p)),
+            Loc::Stranded(p),
+        ];
         let n: u8 = zones.iter().chain(&aside).map(|&at| s.count(at, k)).sum();
         c = c.with(k, n);
     }

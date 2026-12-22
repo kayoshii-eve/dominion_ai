@@ -210,6 +210,7 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
             Zone::Tavern(p),
             Zone::IslandMat(p),
             Zone::VillageMat(p),
+            Zone::Stranded(p),
             Zone::Waiting(p),
             Zone::Aside(p),
             Zone::PossessedTrash(p),
@@ -232,10 +233,11 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
         }
         unplaced += u16::from(obs.unknown(c));
     }
-    let places: u16 = [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o), Zone::VillageMat(o), Zone::Waiting(o)]
-        .into_iter()
-        .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
-        .sum();
+    let places: u16 =
+        [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o), Zone::VillageMat(o), Zone::Waiting(o), Zone::Stranded(o)]
+            .into_iter()
+            .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
+            .sum();
     if places != unplaced {
         return Err(format!("P{} observes {places} places it cannot fill and {unplaced} unplaced cards", v.index()));
     }
@@ -512,7 +514,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let mut public = Vec::new();
     let mut decks = Vec::new();
     for p in players {
-        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::VillageMat(p)] {
+        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::VillageMat(p), Loc::Stranded(p)] {
             sizes.push(s.zones.size(at));
         }
         for at in [Loc::InPlay(p), Loc::Tavern(p), Loc::IslandMat(p), Loc::Aside(p), Loc::PossessedTrash(p)] {
@@ -527,7 +529,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer)]
+    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
@@ -538,6 +540,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Hand(other), k)));
         own.extend(s.kinds.slots().map(|k| s.zones.selected(other).get(k)));
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::VillageMat(other), k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Stranded(other), k)));
         for w in s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == other) {
             own.extend(w.card.card().map(|(k, _)| k.index() as u8));
         }
@@ -1136,11 +1139,12 @@ const DOWN_POSSESSED: &str = "put face down under possession";
 /// the possessed turn starts (Dominion-Alchemy-Rules p.5, Q-0062).
 const LOOKED: &str = "look at the face-down cards";
 
-/// `p`'s Native Village mat and the cards that wait set aside.
+/// `p`'s Native Village mat and the cards set aside, those that wait and those nothing brings back.
 fn face_down(s: &State, p: Player) -> Counts {
     let mut c = Counts::default();
     for k in s.kinds.slots() {
-        c = c.with(k, s.zones.count(Loc::VillageMat(p), k) + s.zones.count(Loc::Waiting(Group::haven(p)), k));
+        let places = [Loc::VillageMat(p), Loc::Waiting(Group::haven(p)), Loc::Stranded(p)];
+        c = c.with(k, places.iter().map(|&at| s.zones.count(at, k)).sum());
     }
     c
 }
@@ -2373,7 +2377,7 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -2396,7 +2400,8 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: None }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
             window(When::Gain, About::Moved(k)),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),

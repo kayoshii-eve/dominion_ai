@@ -296,6 +296,10 @@ pub(crate) struct Own {
     pub(in crate::kernel) village: Counts,
     /// The part of `village` the other player knows, as `hand_seen` is of the hand.
     pub(in crate::kernel) village_seen: Counts,
+    /// Cards set aside face down with no effect left to bring them back, whichever card put them
+    /// there: they stay to the end of the game. Known to whom, as on the Native Village mat.
+    pub(in crate::kernel) stranded: Counts,
+    pub(in crate::kernel) stranded_seen: Counts,
     /// Cards set aside face up by the effect now resolving (Library's skipped Actions, the cards
     /// Bandit reveals). Public. One open group per player at a time (capacity table).
     pub(in crate::kernel) aside: Counts,
@@ -326,6 +330,8 @@ impl Own {
         island: Counts([0; MAX_KINDS]),
         village: Counts([0; MAX_KINDS]),
         village_seen: Counts([0; MAX_KINDS]),
+        stranded: Counts([0; MAX_KINDS]),
+        stranded_seen: Counts([0; MAX_KINDS]),
         aside: Counts([0; MAX_KINDS]),
         possessed_trash: Counts([0; MAX_KINDS]),
         drawn_seen: Seen::NOBODY,
@@ -591,6 +597,18 @@ impl Group {
     }
 }
 
+impl Own {
+    /// The cards of a face-down place of this player whose order and grouping mean nothing, and
+    /// the part of them the other player knows.
+    fn face_down(&mut self, at: Loc) -> (&mut Counts, &mut Counts) {
+        match at {
+            Loc::VillageMat(_) => (&mut self.village, &mut self.village_seen),
+            Loc::Stranded(_) => (&mut self.stranded, &mut self.stranded_seen),
+            _ => unreachable!("{at:?} is no face-down mat"),
+        }
+    }
+}
+
 /// A card set aside face down until its group's effect returns it, with who has seen it. Whose
 /// effect returns a card is public, so a player who had seen the card knows which one returned.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -640,6 +658,8 @@ pub(crate) enum Loc {
     VillageMat(Player),
     /// The cards a waiting effect set aside face down.
     Waiting(Group),
+    /// The cards set aside face down that no effect brings back.
+    Stranded(Player),
     /// The open face-up set-aside group of a player.
     Aside(Player),
     PossessedTrash(Player),
@@ -659,6 +679,7 @@ impl Loc {
             | Loc::Tavern(p)
             | Loc::IslandMat(p)
             | Loc::VillageMat(p)
+            | Loc::Stranded(p)
             | Loc::Aside(p)
             | Loc::PossessedTrash(p) => Some(p),
             Loc::Waiting(g) => Some(g.owner()),
@@ -773,13 +794,13 @@ pub(crate) enum Move {
     TopToVillage,
     /// The whole Native Village mat to hand. Owner: the other player's marks go with the cards.
     VillageToHand,
-    /// Hand to a waiting effect's group, face down. Owner.
-    SetAsideDown(Slot, Group),
+    /// Hand to a waiting effect's group, or among the cards none brings back, face down. Owner.
+    SetAsideDown(Slot, Loc),
     /// From that group back to hand. Owner; a player who had seen the card knows it returned.
     Return(Slot, Group),
-    /// Looking at the Native Village mat, and at one card of a group: the player who controls a
+    /// Looking at a face-down mat (`Own::face_down`), and at one card of a group: the player who controls a
     /// turn of their owner, whom the owner's right to look serves (`turn::look_face_down`). Owner.
-    LookVillage,
+    LookMat(Loc),
     LookWaiting(Slot, Group),
 }
 
@@ -796,7 +817,7 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
-            | Move::LookVillage
+            | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
@@ -1077,14 +1098,14 @@ impl Zones {
                 o.hand_seen.add_all(if l.by(p.other()) { &mat } else { &seen });
                 did(mat.total(), None)
             }
-            Move::SetAsideDown(card, group) => self.mv(Loc::Hand(p), card, Loc::Waiting(group), l, pick),
+            Move::SetAsideDown(card, to) => self.mv(Loc::Hand(p), card, to, l, pick),
             Move::Return(card, group) => self.mv(Loc::Waiting(group), card, Loc::Hand(p), l, pick),
-            Move::LookVillage => {
-                let o = &mut self.own[p.index()];
+            Move::LookMat(at) => {
+                let (mat, seen) = self.own[p.index()].face_down(at);
                 if l.by(p.other()) {
-                    o.village_seen = o.village;
+                    *seen = *mat;
                 }
-                did(o.village.total(), None)
+                did(mat.total(), None)
             }
             Move::LookWaiting(card, group) => match self.take(Loc::Waiting(group), card, Seen::NOBODY, pick) {
                 Some(seen) => {
@@ -1254,6 +1275,7 @@ impl Zones {
             Loc::Tavern(p) => self.own[p.index()].tavern.get(card) as u16,
             Loc::IslandMat(p) => self.own[p.index()].island.get(card) as u16,
             Loc::VillageMat(p) => self.own[p.index()].village.get(card) as u16,
+            Loc::Stranded(p) => self.own[p.index()].stranded.get(card) as u16,
             Loc::Waiting(g) => self.count_waiting(g, card) as u16,
             Loc::Aside(p) => self.own[p.index()].aside.get(card) as u16,
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.get(card) as u16,
@@ -1273,6 +1295,7 @@ impl Zones {
             Loc::Tavern(p) => self.own[p.index()].tavern.total(),
             Loc::IslandMat(p) => self.own[p.index()].island.total(),
             Loc::VillageMat(p) => self.own[p.index()].village.total(),
+            Loc::Stranded(p) => self.own[p.index()].stranded.total(),
             Loc::Waiting(g) => self.waiting_in(g).count() as u16,
             Loc::Aside(p) => self.own[p.index()].aside.total(),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.total(),
@@ -1322,7 +1345,7 @@ impl Zones {
             for c in [&o.hand, &o.deck.contents(), &o.discard, &o.tavern, &o.aside, &o.possessed_trash] {
                 add(c);
             }
-            for c in [&o.island, &o.village, &self.in_play(p)] {
+            for c in [&o.island, &o.village, &o.stranded, &self.in_play(p)] {
                 add(c);
             }
         }
@@ -1397,6 +1420,7 @@ impl Zones {
         }
         c.add_all(&o.island);
         c.add_all(&o.village);
+        c.add_all(&o.stranded);
         for (card, _) in self.waiting.as_slice().iter().filter(|w| w.group.owner() == p).filter_map(|w| w.card.card()) {
             c.add(card);
         }
@@ -1426,6 +1450,9 @@ impl Zones {
             }
             if let Some((k, _)) = o.village_seen.iter().find(|&(k, n)| n > o.village.get(k)) {
                 return Some(format!("P{p} Native Village marks {k:?} past the mat"));
+            }
+            if let Some((k, _)) = o.stranded_seen.iter().find(|&(k, n)| n > o.stranded.get(k)) {
+                return Some(format!("P{p} marks {k:?} past the cards nothing brings back"));
             }
             let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
             if unknown != o.deck.pool.total() as usize {
@@ -1491,6 +1518,7 @@ impl Zones {
             Loc::Hand(p) if p != viewer => c = self.own[p.index()].hand_seen,
             Loc::Discard(p) if p != viewer => c = self.own[p.index()].discard_seen,
             Loc::VillageMat(p) if p != viewer => c = self.own[p.index()].village_seen,
+            Loc::Stranded(p) if p != viewer => c = self.own[p.index()].stranded_seen,
             Loc::Waiting(g) => {
                 for (card, _) in self.waiting_in(g).filter(|(_, s)| s.by(viewer)) {
                     c.add(card);
@@ -1594,15 +1622,15 @@ impl Zones {
             }
             Loc::Tavern(p) => self.own[p.index()].tavern.remove(card).then_some(Seen::BOTH),
             Loc::IslandMat(p) => self.own[p.index()].island.remove(card).then_some(Seen::BOTH),
-            Loc::VillageMat(p) => {
-                let o = &mut self.own[p.index()];
-                if !o.village.remove(card) {
+            Loc::VillageMat(p) | Loc::Stranded(p) => {
+                let (mat, seen) = self.own[p.index()].face_down(from);
+                if !mat.remove(card) {
                     return None;
                 }
                 if l.by(p.other()) {
-                    o.village_seen.forget(card);
+                    seen.forget(card);
                 } else {
-                    o.village_seen.forget_one_of_each();
+                    seen.forget_one_of_each();
                 }
                 Some(l)
             }
@@ -1646,11 +1674,11 @@ impl Zones {
             Loc::InPlay(p) => self.play.settled[p.index()].add(card),
             Loc::Tavern(p) => self.own[p.index()].tavern.add(card),
             Loc::IslandMat(p) => self.own[p.index()].island.add(card),
-            Loc::VillageMat(p) => {
-                let o = &mut self.own[p.index()];
-                o.village.add(card);
+            Loc::VillageMat(p) | Loc::Stranded(p) => {
+                let (mat, seen) = self.own[p.index()].face_down(to);
+                mat.add(card);
                 if knows.by(p.other()) {
-                    o.village_seen.add(card);
+                    seen.add(card);
                 }
             }
             Loc::Waiting(group) => {
@@ -3454,7 +3482,7 @@ mod tests {
         fx.apply(P0, Move::TopToVillage);
         fx.z.apply(&fx.k, P0, P1, Move::TopToVillage, &mut fx.rng);
         assert_eq!(fx.o(P0).village_seen.total(), 1, "P1 controlled the second only");
-        fx.z.apply(&fx.k, P0, P1, Move::LookVillage, &mut fx.rng);
+        fx.z.apply(&fx.k, P0, P1, Move::LookMat(Loc::VillageMat(P0)), &mut fx.rng);
         assert_eq!(fx.o(P0).village_seen, fx.o(P0).village);
         assert_eq!(fx.z.violation(), None);
     }
@@ -3471,7 +3499,7 @@ mod tests {
                 fx.z.own[P0.index()].hand.add(k);
             }
             for k in order {
-                assert_eq!(fx.apply(P0, Move::SetAsideDown(k, Group::haven(P0))), outcome(1, Some(k)));
+                assert_eq!(fx.apply(P0, Move::SetAsideDown(k, Loc::Waiting(Group::haven(P0)))), outcome(1, Some(k)));
             }
             fx
         };
@@ -3539,7 +3567,7 @@ mod tests {
         VillageToHand,
         SetAsideDown,
         Return,
-        LookVillage,
+        LookMat,
         LookWaiting
     );
 
@@ -3591,6 +3619,7 @@ mod tests {
                 Loc::IslandMat(p),
                 Loc::VillageMat(p),
                 Loc::Waiting(Group::haven(p)),
+                Loc::Stranded(p),
                 Loc::Aside(p),
                 Loc::PossessedTrash(p),
                 Loc::Supply,
@@ -3673,7 +3702,7 @@ mod tests {
                     let Some(k) = self.one_of(&self.present(Loc::Hand(p))) else { return false };
                     match VERBS[v] {
                         "ToMat" => Move::ToMat(k, Loc::IslandMat(p)),
-                        "SetAsideDown" => Move::SetAsideDown(k, Group::haven(p)),
+                        "SetAsideDown" => Move::SetAsideDown(k, Loc::Waiting(Group::haven(p))),
                         "Topdeck" => Move::Topdeck(k),
                         "RevealTopdeck" => Move::RevealTopdeck(k),
                         _ => Move::SetAside(k),
@@ -3730,7 +3759,7 @@ mod tests {
                 }
                 "TopToVillage" if deck > 0 => Move::TopToVillage,
                 "VillageToHand" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::VillageToHand,
-                "LookVillage" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::LookVillage,
+                "LookMat" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::LookMat(Loc::VillageMat(p)),
                 "Return" | "LookWaiting" => {
                     let g = Group::haven(p);
                     let Some(k) = self.one_of(&self.present(Loc::Waiting(g))) else { return false };
@@ -3828,10 +3857,10 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
                 "ToMat" => Move::ToMat(any(self, Loc::Hand(p))?, Loc::IslandMat(p)),
-                "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Group::haven(p)),
+                "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Loc::Waiting(Group::haven(p))),
                 "TopToVillage" if deck == 0 => Move::TopToVillage,
                 "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
-                "LookVillage" if z.size(Loc::VillageMat(p)) == 0 => Move::LookVillage,
+                "LookMat" if z.size(Loc::VillageMat(p)) == 0 => Move::LookMat(Loc::VillageMat(p)),
                 "Return" => Move::Return(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "LookWaiting" => Move::LookWaiting(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
@@ -3915,6 +3944,9 @@ mod tests {
             }
             for (k, n) in o.village_seen.iter() {
                 assert!(n <= o.village.get(k), "Native Village marks {k:?}");
+            }
+            for (k, n) in o.stranded_seen.iter() {
+                assert!(n <= o.stranded.get(k), "marks {k:?} on the cards nothing brings back");
             }
             let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
             assert_eq!(unknown, o.deck.pool.total() as usize, "unknown positions match the pool");
@@ -4049,6 +4081,7 @@ mod tests {
                 Loc::IslandMat(q),
                 Loc::VillageMat(q),
                 Loc::Waiting(Group::haven(q)),
+                Loc::Stranded(q),
                 Loc::Aside(q),
                 Loc::PossessedTrash(q),
                 Loc::Supply,
@@ -4127,9 +4160,9 @@ mod tests {
                 "ToMat" => Move::ToMat(card, Loc::IslandMat(p)),
                 "TopToVillage" => Move::TopToVillage,
                 "VillageToHand" => Move::VillageToHand,
-                "SetAsideDown" => Move::SetAsideDown(card, Group::haven(p)),
+                "SetAsideDown" => Move::SetAsideDown(card, Loc::Waiting(Group::haven(p))),
                 "Return" => Move::Return(card, Group::haven(p)),
-                "LookVillage" => Move::LookVillage,
+                "LookMat" => Move::LookMat(Loc::VillageMat(p)),
                 "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
                 "enter_play" => return None,
                 _ => unreachable!("no move for {verb}"),
@@ -4217,6 +4250,7 @@ mod tests {
         kept: Vec<(Slot, Option<Player>)>,
         island: Counts,
         village: u16,
+        stranded: u16,
         waiting: Vec<Option<Slot>>,
     }
 
@@ -4238,13 +4272,14 @@ mod tests {
             kept: z.kept_aside.as_slice().iter().map(|a| (a.card, a.owner)).collect(),
             island: o.island,
             village: o.village.total(),
+            stranded: o.stranded.total(),
             waiting,
         }
     }
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 31] = [
+    const TWO_WORLD_VERBS: [&str; 32] = [
         "Draw",
         "Look",
         "Reveal",
@@ -4276,6 +4311,7 @@ mod tests {
         "VillageToHand",
         "SetAsideDown",
         "Return",
+        "Strand",
     ];
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
@@ -4390,7 +4426,8 @@ mod tests {
                 "ToMat" => Move::ToMat(self.one_in(hand)?, Loc::IslandMat(P0)),
                 "TopToVillage" => Move::TopToVillage,
                 "VillageToHand" => Move::VillageToHand,
-                "SetAsideDown" => Move::SetAsideDown(self.one_in(hand)?, Group::haven(P0)),
+                "SetAsideDown" => Move::SetAsideDown(self.one_in(hand)?, Loc::Waiting(Group::haven(P0))),
+                "Strand" => Move::SetAsideDown(self.one_in(hand)?, Loc::Stranded(P0)),
                 "Return" => Move::Return(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
                 _ => return None,
             })
@@ -4476,8 +4513,8 @@ mod tests {
                 steps += 1;
                 per_verb[v] += 1;
                 assert_eq!(
-                    (pa.hand_seen, pa.discard_seen, pa.village_seen),
-                    (pb.hand_seen, pb.discard_seen, pb.village_seen),
+                    (pa.hand_seen, pa.discard_seen, pa.village_seen, pa.stranded_seen),
+                    (pb.hand_seen, pb.discard_seen, pb.village_seen, pb.stranded_seen),
                     "trial {trial} step {step}: {ma:?} and {mb:?}: P1's marks tell apart two worlds it cannot\n\
                      hands {:?} and {:?}, discard piles {:?} and {:?}",
                     pa.hand,

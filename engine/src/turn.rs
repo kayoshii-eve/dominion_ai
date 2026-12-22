@@ -105,9 +105,11 @@ pub(crate) enum About {
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
-/// The outcome lives only for the instant between the step and its continuation, so no game that
-/// setup accepts holds one at a decision point. Its `card` may name a card the other player may
-/// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
+/// The outcome lives until its continuation takes it, which is after the window its step opened: a
+/// decision there (Tomb's, over a Treasure Map) holds one. Such a step moved its card face up
+/// (`Step::shows_its_card`), so both players know it. No game that setup accepts holds the outcome
+/// of another step at a decision point; its `card` may name a card the other player may not know,
+/// and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
 /// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
@@ -462,11 +464,13 @@ pub(crate) enum Step {
     VillageToHand {
         player: Player,
     },
-    /// Hand to the face-down cards of a waiting effect of the group's owner, and back.
+    /// Hand to the face-down cards of a waiting effect, or to those no effect brings back.
     SetAsideDown {
+        player: Player,
         card: Slot,
-        group: Group,
+        to: Loc,
     },
+    /// A waiting effect's card back to its owner's hand.
     Return {
         card: Slot,
         group: Group,
@@ -546,8 +550,12 @@ pub(crate) enum EngineFrame {
         plays_left: u8,
         repeats_last: bool,
     },
-    /// Hands `Outcome` to the `After` continuation directly below it (B10).
-    Deliver(Outcome),
+    /// Hands `outcome` to the `After` continuation directly below it (B10). `shown`: its card
+    /// moved face up (`Step::shows_its_card`), so every player knows it.
+    Deliver {
+        outcome: Outcome,
+        shown: bool,
+    },
     Step(Step),
     /// The phase the turn in progress has reached.
     SetPhase(Phase),
@@ -1169,7 +1177,9 @@ impl Paused for EngineFrame {
             }
             EngineFrame::Playing { me, follow, lasts } => {
                 steps.followed(follow < self::follow(s, me.card));
+                steps.set_lasts(lasts);
                 s.behavior(me.card).play(&*s, steps, me);
+                steps.set_lasts(true);
                 if !lasts {
                     steps.drop_lasting();
                 }
@@ -1214,14 +1224,15 @@ impl Paused for EngineFrame {
             }
             EngineFrame::CleanupDiscard => cleanup_discard(s, steps, chance),
             EngineFrame::EndTurn => end_turn(s, chance),
-            EngineFrame::Deliver(o) => {
+            EngineFrame::Deliver { outcome, shown: _ } => {
                 let next = s.stack.pop().expect("Deliver is pushed only above an after frame");
-                next.deliver(&*s, steps, Delivery::Outcome(o));
+                next.deliver(&*s, steps, Delivery::Outcome(outcome));
             }
             EngineFrame::Step(st) => {
                 if let Some(o) = run_step(st, s, steps, chance) {
                     if s.stack.last().is_some_and(Paused::is_after) {
-                        steps.push(Frame::Engine(EngineFrame::Deliver(o)));
+                        let shown = st.shows_its_card();
+                        steps.push(Frame::Engine(EngineFrame::Deliver { outcome: o, shown }));
                     }
                 }
             }
@@ -1353,7 +1364,8 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 /// time, those of earlier turns included (Dominion-Alchemy-Rules p.5, Q-0062). A card put face
 /// down during the turn is one its controller sees go there.
 fn look_face_down(s: &mut State, p: Player, chance: &mut dyn Chance) {
-    apply(s, p, Move::LookVillage, chance);
+    apply(s, p, Move::LookMat(Loc::VillageMat(p)), chance);
+    apply(s, p, Move::LookMat(Loc::Stranded(p)), chance);
     let waiting = s.zones.waiting;
     for w in waiting.as_slice().iter().filter(|w| w.group.owner() == p) {
         if let Some((card, _)) = w.card.card() {
@@ -1562,6 +1574,17 @@ fn moved_with_window(
     o
 }
 
+impl Step {
+    /// Whether the step moves one card face up, in sight of both players: a trash or a gain.
+    fn shows_its_card(&self) -> bool {
+        match self {
+            Step::Trash { .. } | Step::TrashFromDeck { .. } | Step::Gain { .. } => true,
+            Step::MoveThis { to, .. } => *to == Loc::Trash,
+            _ => false,
+        }
+    }
+}
+
 /// Runs one step. `None` when it paused for a shuffle and runs again below the shuffle window;
 /// otherwise its outcome.
 fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) -> Option<Outcome> {
@@ -1762,7 +1785,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             apply(s, player, Move::TopToVillage, chance)
         }
         Step::VillageToHand { player } => apply(s, player, Move::VillageToHand, chance),
-        Step::SetAsideDown { card, group } => apply(s, group.owner(), Move::SetAsideDown(card, group), chance),
+        Step::SetAsideDown { player, card, to } => apply(s, player, Move::SetAsideDown(card, to), chance),
         Step::Return { card, group } => apply(s, group.owner(), Move::Return(card, group), chance),
         Step::Inherit { player, card } => {
             let o = match card {

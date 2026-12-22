@@ -389,6 +389,13 @@ impl<'a, C> Hook<'a, C> {
         self.s.size(Loc::Hand(p))
     }
 
+    /// In a `PLAY` hook: whether what this play sets up for a later turn stands. `at_next_turn` is
+    /// dropped without a word when it does not (the second play by a Throne Room that is not in
+    /// play, Q-0020); a card that puts something aside until then asks.
+    pub(crate) fn lasts(&self) -> bool {
+        self.steps.lasts()
+    }
+
     /// Runs Way `way`'s `WAY` hook in place of `me`'s instructions (`turn::ChooseWay`).
     pub(in crate::kernel) fn way(self, way: CardId, me: Me) {
         let ran = crate::cards::Impl::of(way).is_some_and(|w| w.way(self.s, self.steps, me));
@@ -646,7 +653,13 @@ impl<'a, C> Plan<'a, C> {
 
     /// A card from hand, set aside face down for a waiting effect.
     pub(crate) fn set_aside_down(&mut self, group: Group, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::SetAsideDown { card, group })
+        self.step(Step::SetAsideDown { player: group.owner(), card, to: Loc::Waiting(group) })
+    }
+
+    /// A card from hand, set aside face down for the rest of the game: the play that sets it aside
+    /// has lost the effect that would bring it back (`Hook::lasts`).
+    pub(crate) fn strand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::SetAsideDown { player: p, card, to: Loc::Stranded(p) })
     }
 
     /// A card a waiting effect set aside, back to its owner's hand.

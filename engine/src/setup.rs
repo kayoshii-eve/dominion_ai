@@ -525,7 +525,6 @@ impl Kingdom {
             ("pending effects", self.pending_bound(), PENDING_CAP),
             ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
             ("cards that wait set aside", self.waiting_bound(), WAITING_CAP),
-            ("cards set aside with nothing left to bring them back", usize::from(self.strands()), 0),
         ] {
             if need > max {
                 return Err(SetupError::Capacity { what, need, max });
@@ -546,15 +545,6 @@ impl Kingdom {
         let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
         let plays = copies(id::HAVEN) * if has(id::THRONE_ROOM) { 2 } else { 1 } + copies(id::ROYAL_CARRIAGE);
         plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
-    }
-
-    /// Whether a Haven's card can lose the effect that returns it: a Throne Room that is not in
-    /// play itself, played by Band of Misfits or Overlord or as an Estate, plays the Haven twice,
-    /// and the second play sets nothing up for a later turn (Q-0020). No zone holds such a card.
-    fn strands(&self) -> bool {
-        let has = |c: CardId| self.piles.as_slice().contains(&c);
-        let in_place = has(id::BAND_OF_MISFITS) || has(id::OVERLORD) || self.has_inheritance();
-        has(id::HAVEN) && has(id::THRONE_ROOM) && in_place
     }
 
     /// Whether the kingdom has Inheritance.
