@@ -2253,7 +2253,7 @@ impl Zones {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chance::Rng;
+    use crate::chance::{DrawPick, FateDeck, Rng};
     use crate::ids::id;
     use std::collections::BTreeMap;
 
@@ -2962,25 +2962,34 @@ mod tests {
     }
 
     /// Several cards trashed from the discard pile at once: the top stays when one of its kind is
-    /// left, and otherwise the new one is drawn once all have left, so no card that lay on top in
-    /// between is marked.
+    /// left, and otherwise `Chance` is asked once, after all have left, for one of the cards left.
     #[test]
     fn cards_that_leave_the_discard_pile_together_leave_one_top() {
-        for seed in 0..50 {
-            for (golds, stays) in [(1, true), (2, false)] {
-                let mut fx = Fx::new();
-                fx.rng = Rng::new(seed);
-                fx.om(P0).discard = counts(&[(COPPER, 3), (SILVER, 3), (GOLD, 2), (ESTATE, 3)]);
-                fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
-                fx.om(P0).discard_top = Some(s(GOLD));
-                for (k, n) in [(COPPER, 2), (SILVER, 2), (GOLD, golds), (ESTATE, 2)] {
-                    (0..n).for_each(|_| fx.z.select(Loc::Discard(P0), s(k)));
-                }
-                fx.apply(P0, Move::TrashMany(Loc::Discard(P0)));
-                let top = fx.o(P0).discard_top.expect("cards are left");
-                assert_eq!(top == s(GOLD), stays);
-                assert_eq!(fx.o(P0).discard_seen, Counts::default().with(top, 1));
+        struct Asked(Vec<Counts>);
+        impl Chance for Asked {
+            fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+                self.0.push(*ev.pool);
+                ev.nth(0)
             }
+
+            fn fate(&mut self, _: FateDeck, _: u16) -> u8 {
+                unreachable!("no Boon and no Hex")
+            }
+        }
+        for golds in [1, 2] {
+            let mut fx = Fx::new();
+            fx.om(P0).discard = counts(&[(COPPER, 3), (SILVER, 3), (GOLD, 2), (ESTATE, 3)]);
+            fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+            fx.om(P0).discard_top = Some(s(GOLD));
+            for (k, n) in [(COPPER, 2), (SILVER, 2), (GOLD, golds), (ESTATE, 2)] {
+                (0..n).for_each(|_| fx.z.select(Loc::Discard(P0), s(k)));
+            }
+            let mut asked = Asked(Vec::new());
+            fx.z.apply(&fx.k, P0, P0, Move::TrashMany(Loc::Discard(P0)), &mut asked);
+            let left = counts(&[(COPPER, 1), (SILVER, 1), (GOLD, 2 - golds), (ESTATE, 1)]);
+            let (top, asks) = if golds == 1 { (GOLD, vec![]) } else { (COPPER, vec![left]) };
+            assert_eq!((fx.o(P0).discard, asked.0), (left, asks));
+            assert_eq!((fx.o(P0).discard_top, fx.o(P0).discard_seen), (Some(s(top)), counts(&[(top, 1)])));
         }
     }
 

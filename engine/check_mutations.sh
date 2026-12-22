@@ -1186,7 +1186,7 @@ expect a_card_taken_under_the_top_is_shown "test result: FAILED" \
   "edit src/zones.rs 's/let l = if gone \{ Seen::BOTH \} else \{ l \};/let _ = gone; let l = Seen::BOTH;/'" \
   "the_other_player_cannot_tell_the_top_s_twin_from_another_card"
 expect cards_that_leave_together_show_the_tops_between "test result: FAILED" \
-  "edit src/zones.rs 's/(        let Some\(knows\) = self\.take\(from, card, l\) else \{ return false \};\n)/\$1        if let Loc::Discard(p) = from { let o = \&mut self.own[p.index()]; if let Some((t, _)) = o.discard.iter().next().filter(|_| o.discard_top.is_none()) { o.show_top(t); } }\n/'" \
+  "edit src/zones.rs 's/(        let Some\(knows\) = self\.take\(from, card, l\) else \{ return false \};\n)/\$1        if let Loc::Discard(p) = from { let o = \&mut self.own[p.index()]; let low = o.discard.iter().next(); if let (None, Some((t, _))) = (o.discard_top, low) { o.show_top(t); } }\n/'" \
   "cards_that_leave_the_discard_pile_together_leave_one_top"
 expect vassal_plays_any_copy "test result: FAILED" \
   "edit src/cards/dominion/vassal.rs 's/Loc::DiscardTop\(self\.owner\), None/Loc::Discard(self.owner), None/'" \
