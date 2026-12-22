@@ -21,7 +21,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 ### 観測
 
-行は版 2 の `int16` 1,952 個（[batch-and-python.md](batch-and-python.md) の「符号化の表」）。学習者の行で値が1度でも変わった項目の数（P、PU）:
+下の数は版 2 の行（`int16` 1,952 個）で測った。今の行は版 3 の 2,090 個で、版 2 の欄の名前、形、意味はそのままである（[batch-and-python.md](batch-and-python.md) の「符号化の表」）。学習者の行で値が1度でも変わった項目の数（P、PU）:
 
 | 欄 | 項目 | money、First Game | smithy、First Game | smithy、Improvements | uniform、無作為の王国 | 1段目での扱い（提案） |
 |---|---:|---:|---:|---:|---:|---|
@@ -42,7 +42,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 - 1つの王国では `card` が変わらず、生きている札の欄は種類の数（First Game は王国 10 と基本の 7 で 17）までである。網は欄を札の番号で埋め込みに引き、欄の並びに依らない形（集合）で読む。
 - 空席の区画（手札 P1 など）と `unknown` は動くが、空席は Copper と Estate を回すだけで、学習者には意味がない。2段目の網と同じ形を保つために入れる（提案）。
-- 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。ターンのコインと残りの Buy は行にない（[ai-baseline-bots.md](../research/ai-baseline-bots.md) の 4）ので、網は `mask` と場の札から推す。
+- 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。ターンのコインと残りの Buy は行にある（`turn_coins`、`turn_buys`）が、`dominion.learn` の特徴量は読まないので、網は `mask` と場の札から推す。
 
 ### 行動
 

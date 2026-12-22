@@ -28,6 +28,7 @@ class NativeVecEnv:
         turn_limit: int = 1000,
         landscapes: list[str] = ...,
         mouse: str | None = None,
+        traits: dict[str, str] | None = None,
     ) -> None: ...
     @property
     def n(self) -> int: ...
@@ -82,7 +83,12 @@ class Game:
         turn_limit: int = 1000,
         landscapes: list[str] = ...,
         mouse: str | None = None,
-    ) -> None: ...
+        traits: dict[str, str] | None = None,
+    ) -> None:
+        """traits maps each Trait's name to the name of the kingdom pile it is on, for example
+        {"Cheap": "Village"}: an Action or Treasure pile, one Trait a pile. A Trait named there
+        need not be in landscapes too; one named only in landscapes has no pile and is refused.
+        ValueError with the engine's message for a kingdom it refuses."""
     @property
     def decision(self) -> tuple[int, int, int, int, int] | None:
         """(actor, subject, asker_kind, asker, step), or None once the game is over."""

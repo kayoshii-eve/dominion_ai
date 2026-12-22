@@ -18,7 +18,7 @@ use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 2;
+pub const VERSION: i16 = 3;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
@@ -64,6 +64,11 @@ pub const PHASES: [Phase; 6] = [Phase::Start, Phase::Action, Phase::Treasure, Ph
 pub const UNKNOWN_POSITION: i16 = -1;
 /// A position past the end of the deck.
 pub const NO_POSITION: i16 = -2;
+/// `turn_kind` of the turn in progress: an ordinary turn, the extra turn Outpost gives, or a turn
+/// under Possession.
+pub const ORDINARY_TURN: i16 = 0;
+pub const OUTPOST_TURN: i16 = 1;
+pub const POSSESSED_TURN: i16 = 2;
 
 /// One block of the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,8 +256,90 @@ pub mod field {
         "legal",
         "the legal choices as action indices, in the engine's order; -1 past `legal_len`",
     );
+    pub const TURN_ACTIONS: Field =
+        Field::after(&LEGAL, "turn_actions", 1, "()", "actions", "Actions the turn has left, at most 255");
+    pub const TURN_BUYS: Field =
+        Field::after(&TURN_ACTIONS, "turn_buys", 1, "()", "buys", "Buys the turn has left, at most 255");
+    pub const TURN_COINS: Field =
+        Field::after(&TURN_BUYS, "turn_coins", 1, "()", "coins", "coins the turn has to spend");
+    pub const TURN_POTIONS: Field =
+        Field::after(&TURN_COINS, "turn_potions", 1, "()", "potions", "Potions the turn has to spend, at most 255");
+    pub const TURN_BOUGHT: Field = Field::after(
+        &TURN_POTIONS,
+        "turn_bought",
+        1,
+        "()",
+        "bought",
+        "1 when something was bought this turn: no more Treasures",
+    );
+    pub const TURN_KIND: Field = Field::after(
+        &TURN_BOUGHT,
+        "turn_kind",
+        1,
+        "()",
+        "outpost_turn, possessed_turn",
+        "0 an ordinary turn, 1 Outpost's extra turn, 2 a turn under Possession",
+    );
+    pub const PREVIOUS_TURN_SAME_PLAYER: Field = Field::after(
+        &TURN_KIND,
+        "previous_turn_same_player",
+        1,
+        "()",
+        "previous_turn_same_player",
+        "1 when the turn before this one was the turn player's too",
+    );
+    pub const OUTPOST_PLAYED: Field = Field::after(
+        &PREVIOUS_TURN_SAME_PLAYER,
+        "outpost_played",
+        1,
+        "()",
+        "outpost_played",
+        "1 when an Outpost's own instructions were followed this turn; 0 for one used for Way of the Mouse",
+    );
+    pub const NO_ACTION_BUYS: Field = Field::after(
+        &OUTPOST_PLAYED,
+        "no_action_buys",
+        1,
+        "()",
+        "no_action_buys",
+        "1 when Deluded holds this Buy phase: no Action may be bought",
+    );
+    pub const ENVIOUS_TREASURE: Field = Field::after(
+        &NO_ACTION_BUYS,
+        "envious_treasure",
+        1,
+        "()",
+        "envious_treasure",
+        "1 when Envious holds this Buy phase: Silver and Gold make one coin",
+    );
+    pub const CLEANUP_DRAW: Field =
+        Field::after(&ENVIOUS_TREASURE, "cleanup_draw", 1, "()", "cleanup_draw", "cards this turn's Clean-up draws");
+    pub const TURN_PLAYED: Field = Field::after(
+        &CLEANUP_DRAW,
+        "turn_played",
+        KINDS,
+        "(63,)",
+        "plays",
+        "plays of each kind slot this turn, at most 255",
+    );
+    pub const MOUSE_PLAYED: Field = Field::after(
+        &TURN_PLAYED,
+        "mouse_played",
+        1,
+        "()",
+        "mouse, plays",
+        "plays of Way of the Mouse's card this turn, which has no kind slot; 0 without the Way",
+    );
+    pub const PILE_TRAIT: Field = Field::after(
+        &MOUSE_PLAYED,
+        "pile_trait",
+        KINDS,
+        "(63,)",
+        "traits",
+        "card number of the Trait on the pile of each kind slot; -1 when none",
+    );
 
-    pub const ALL: [Field; 30] = [
+    pub const ALL: [Field; 44] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -283,13 +370,27 @@ pub mod field {
         UNKNOWN,
         DECK_POSITION,
         LEGAL,
+        TURN_ACTIONS,
+        TURN_BUYS,
+        TURN_COINS,
+        TURN_POTIONS,
+        TURN_BOUGHT,
+        TURN_KIND,
+        PREVIOUS_TURN_SAME_PLAYER,
+        OUTPOST_PLAYED,
+        NO_ACTION_BUYS,
+        ENVIOUS_TREASURE,
+        CLEANUP_DRAW,
+        TURN_PLAYED,
+        MOUSE_PLAYED,
+        PILE_TRAIT,
     ];
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 30] = field::ALL;
+pub const FIELDS: [Field; 44] = field::ALL;
 /// Entries in one row.
-pub const LEN: usize = field::LEGAL.offset + field::LEGAL.len;
+pub const LEN: usize = field::PILE_TRAIT.offset + field::PILE_TRAIT.len;
 
 /// The kinds of one game, ascending by card number. A game's kinds never change, so a caller
 /// finds them once, from the game's first observation, and passes them to every `encode` of
@@ -340,18 +441,14 @@ impl Kinds {
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
-/// A Way or an Event is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`).
-/// A Trait is one: no field of version 2 says which pile it is on, so two games that differ in
-/// that alone would encode to one row (`NotEncoded`). So is Tomb: no field holds the victory
-/// tokens the players have during the game. Pooka is no refusal: its Heirloom is a kind of the
-/// row (`card`), placed as any other card is, and the Supply never holds one.
+/// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
+/// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
+/// game. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as any other card
+/// is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
-    if let Some((card, _)) = obs.traits().next() {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for a Trait's pile" });
-    }
     if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for victory tokens" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 3 has no field for victory tokens" });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
@@ -359,7 +456,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 2 can encode",
+            what: "cards in the game that a row of encoding version 3 can encode",
             need: cards,
             max: DECK,
         });
@@ -367,9 +464,10 @@ fn fits(cards: usize) -> Result<(), SetupError> {
     Ok(())
 }
 
-/// A value of an observation that its field cannot hold in this version. Nothing in a game the
-/// batch environment runs reaches it: its turn limit stays below `MAX_TURN`, and `check_setup`
-/// refuses a game whose deck could pass `DECK`.
+/// A value of an observation that its field cannot hold in this version. In a game the batch
+/// environment runs, the turn limit stays below `MAX_TURN` and `check_setup` refuses a game whose
+/// deck could pass `DECK`. A turn's coins are the one value the setup does not bound: the engine
+/// counts to 65,535 and the row holds 32,767.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncodeError {
     pub field: &'static str,
@@ -494,6 +592,24 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     for (o, &c) in unknown.iter_mut().zip(ids) {
         *o = obs.unknown(c) as i16;
     }
+    row[f::TURN_PLAYED.offset..f::TURN_PLAYED.offset + KINDS].fill(0);
+    row[f::MOUSE_PLAYED.offset] = 0;
+    for (c, n) in obs.plays() {
+        let at = match ids.iter().position(|&k| k == c) {
+            Some(j) => f::TURN_PLAYED.offset + j,
+            None => {
+                assert_eq!(obs.mouse(), Some(c), "a play of a card that is no kind of the game");
+                f::MOUSE_PLAYED.offset
+            }
+        };
+        row[at] = i16::from(n);
+    }
+    let on_piles = &mut row[f::PILE_TRAIT.offset..f::PILE_TRAIT.offset + KINDS];
+    on_piles.fill(-1);
+    for (card, pile) in obs.traits() {
+        let j = ids.iter().position(|&c| c == pile).expect("a Trait's pile is a kind of the game");
+        on_piles[j] = card_number(card);
+    }
 
     for (i, p) in [P0, P1].into_iter().enumerate() {
         let at = f::DECK_POSITION.offset + i * DECK;
@@ -512,6 +628,24 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         }
         positions[len..].fill(NO_POSITION);
     }
+
+    // Written last: before the per-kind blocks these writes made `actor_row` 4 to 8 percent
+    // slower (measured with examples/speed.rs; the cause is not known).
+    row[f::TURN_ACTIONS.offset] = i16::from(obs.actions());
+    row[f::TURN_BUYS.offset] = i16::from(obs.buys());
+    row[f::TURN_COINS.offset] = int(obs.coins(), "the turn's coins")?;
+    row[f::TURN_POTIONS.offset] = i16::from(obs.potions());
+    row[f::TURN_BOUGHT.offset] = obs.bought() as i16;
+    row[f::TURN_KIND.offset] = match (obs.outpost_turn(), obs.possessed_turn()) {
+        (true, _) => OUTPOST_TURN,
+        (_, true) => POSSESSED_TURN,
+        _ => ORDINARY_TURN,
+    };
+    row[f::PREVIOUS_TURN_SAME_PLAYER.offset] = obs.previous_turn_same_player() as i16;
+    row[f::OUTPOST_PLAYED.offset] = obs.outpost_played() as i16;
+    row[f::NO_ACTION_BUYS.offset] = obs.no_action_buys() as i16;
+    row[f::ENVIOUS_TREASURE.offset] = obs.envious_treasure() as i16;
+    row[f::CLEANUP_DRAW.offset] = i16::from(obs.cleanup_draw());
     Ok(())
 }
 
@@ -645,6 +779,73 @@ impl<'a> Decoded<'a> {
         (field::INHERITED_BOUGHT.of(self.row)[p.index()] == 1).then(|| (v >= 0).then(|| card(v as usize)))
     }
 
+    pub fn actions(&self) -> u8 {
+        field::TURN_ACTIONS.at(self.row) as u8
+    }
+
+    pub fn buys(&self) -> u8 {
+        field::TURN_BUYS.at(self.row) as u8
+    }
+
+    pub fn coins(&self) -> u16 {
+        field::TURN_COINS.at(self.row) as u16
+    }
+
+    pub fn potions(&self) -> u8 {
+        field::TURN_POTIONS.at(self.row) as u8
+    }
+
+    pub fn bought(&self) -> bool {
+        field::TURN_BOUGHT.at(self.row) == 1
+    }
+
+    pub fn outpost_turn(&self) -> bool {
+        field::TURN_KIND.at(self.row) == OUTPOST_TURN
+    }
+
+    pub fn possessed_turn(&self) -> bool {
+        field::TURN_KIND.at(self.row) == POSSESSED_TURN
+    }
+
+    pub fn previous_turn_same_player(&self) -> bool {
+        field::PREVIOUS_TURN_SAME_PLAYER.at(self.row) == 1
+    }
+
+    pub fn outpost_played(&self) -> bool {
+        field::OUTPOST_PLAYED.at(self.row) == 1
+    }
+
+    pub fn no_action_buys(&self) -> bool {
+        field::NO_ACTION_BUYS.at(self.row) == 1
+    }
+
+    pub fn envious_treasure(&self) -> bool {
+        field::ENVIOUS_TREASURE.at(self.row) == 1
+    }
+
+    pub fn cleanup_draw(&self) -> u8 {
+        field::CLEANUP_DRAW.at(self.row) as u8
+    }
+
+    /// The cards played this turn and their plays, ascending by card number.
+    pub fn plays(&self) -> Vec<(CardId, u8)> {
+        let in_slots = field::CARD.of(self.row).iter().zip(field::TURN_PLAYED.of(self.row));
+        let mut plays: Vec<(CardId, u8)> =
+            in_slots.filter(|(_, &n)| n > 0).map(|(&c, &n)| (card(c as usize), n as u8)).collect();
+        let mouse_played = field::MOUSE_PLAYED.at(self.row);
+        if mouse_played > 0 {
+            plays.push((self.mouse().expect("plays of the Way's card without it"), mouse_played as u8));
+        }
+        plays.sort_unstable();
+        plays
+    }
+
+    /// Each Trait and the pile it is on, in the piles' kind order.
+    pub fn traits(&self) -> Vec<(CardId, CardId)> {
+        let piles = field::CARD.of(self.row).iter().zip(field::PILE_TRAIT.of(self.row));
+        piles.filter(|(_, &t)| t >= 0).map(|(&pile, &t)| (card(t as usize), card(pile as usize))).collect()
+    }
+
     pub fn deck_position(&self, p: Player, i: u16) -> Option<Position> {
         let deck = &field::DECK_POSITION.of(self.row)[p.index() * DECK..(p.index() + 1) * DECK];
         match *deck.get(i as usize)? {
@@ -681,6 +882,24 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     landscapes.sort_unstable();
     check(&|| format!("landscapes {:?} against {landscapes:?}", d.landscapes()), d.landscapes() == landscapes);
     check(&|| format!("mouse {:?} against {:?}", d.mouse(), obs.mouse()), d.mouse() == obs.mouse());
+    check(&|| format!("actions {} against {}", d.actions(), obs.actions()), d.actions() == obs.actions());
+    check(&|| format!("buys {} against {}", d.buys(), obs.buys()), d.buys() == obs.buys());
+    check(&|| format!("coins {} against {}", d.coins(), obs.coins()), d.coins() == obs.coins());
+    check(&|| format!("potions {} against {}", d.potions(), obs.potions()), d.potions() == obs.potions());
+    check(&|| "bought".into(), d.bought() == obs.bought());
+    check(&|| "outpost_turn".into(), d.outpost_turn() == obs.outpost_turn());
+    check(&|| "possessed_turn".into(), d.possessed_turn() == obs.possessed_turn());
+    check(&|| "previous_turn_same_player".into(), d.previous_turn_same_player() == obs.previous_turn_same_player());
+    check(&|| "outpost_played".into(), d.outpost_played() == obs.outpost_played());
+    check(&|| "no_action_buys".into(), d.no_action_buys() == obs.no_action_buys());
+    check(&|| "envious_treasure".into(), d.envious_treasure() == obs.envious_treasure());
+    check(&|| "cleanup_draw".into(), d.cleanup_draw() == obs.cleanup_draw());
+    let mut plays: Vec<(CardId, u8)> = obs.plays().collect();
+    plays.sort_unstable();
+    check(&|| format!("plays {:?} against {plays:?}", d.plays()), d.plays() == plays);
+    let mut traits: Vec<(CardId, CardId)> = obs.traits().collect();
+    traits.sort_unstable_by_key(|&(_, pile)| pile);
+    check(&|| format!("traits {:?} against {traits:?}", d.traits()), d.traits() == traits);
     for p in [P0, P1] {
         check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
         check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p));
@@ -850,27 +1069,52 @@ mod tests {
         }
     }
 
-    /// Setup refuses a game with a Trait, naming the encoding, not the engine; and the
-    /// observation says to both players which pile it is on.
+    /// The Way's card has no kind slot, so the row counts its plays in a field of its own.
     #[test]
-    fn a_game_with_a_trait_is_refused_by_the_encoding() {
-        for (name, pile) in [("Cheap", id::SMITHY), ("Reckless", id::VILLAGE)] {
-            let k = crate::setup::Kingdom::from_names(&["Smithy", "Village"], &[]).expect("runs");
-            let k = k.with_trait(name, pile.name()).expect("takes it");
-            let s = k
-                .start(crate::state::Rules::default(), &mut crate::selfcheck::Capped::test(3))
-                .expect("the engine runs it");
-            let card = CardId::by_name(name).expect("a Trait");
+    fn a_row_counts_the_plays_of_the_way_s_card() {
+        let plays = |s: &State| s.observe(P0).plays().find(|&(c, _)| c == id::VILLAGE).map_or(0, |(_, n)| n);
+        let played = |s: &State| plays(s) > 0;
+        let (s, kinds) = reach(&["Smithy"], &["Way of the Mouse"], Some("Village"), &[id::SMITHY], played);
+        for viewer in [P0, P1] {
+            let (view, row) = row_of(&s, &kinds, viewer);
+            assert_eq!(
+                view.plays().collect::<Vec<_>>().len(),
+                field::TURN_PLAYED.of(&row).iter().filter(|&&n| n > 0).count() + 1
+            );
+            assert_eq!(field::MOUSE_PLAYED.at(&row), i16::from(plays(&s)));
+            assert!(field::MOUSE_PLAYED.at(&row) > 0);
+        }
+    }
+
+    /// Setup accepts a game with a Trait, and both players' rows name it on its pile's kind
+    /// slot and nowhere else: two games that differ in the pile alone differ in the row.
+    #[test]
+    fn a_game_with_a_trait_is_accepted_and_its_row_names_the_trait_s_pile() {
+        let cheap = id::CHEAP;
+        let reckless = id::RECKLESS;
+        for on in [
+            &[(cheap, id::SMITHY)][..],
+            &[(cheap, id::VILLAGE)],
+            &[(reckless, id::SMITHY)],
+            &[(reckless, id::VILLAGE)],
+            &[(reckless, id::SMITHY), (cheap, id::VILLAGE)],
+        ] {
+            let mut k = Kingdom::from_names(&["Smithy", "Village"], &[]).expect("runs");
+            for (t, pile) in on {
+                k = k.with_trait(t.name(), pile.name()).expect("takes it");
+            }
+            let s = k.start(Rules::default(), &mut Rng::new(3)).expect("set up");
+            assert_eq!(check_setup(&s.observe(P0)), Ok(()));
+            let kinds = Kinds::of(&s.observe(P0));
+            let want: Vec<i16> = (0..KINDS)
+                .map(|j| {
+                    let pile = kinds.as_slice().get(j);
+                    on.iter().find(|(_, p)| Some(p) == pile).map_or(-1, |&(t, _)| card_number(t))
+                })
+                .collect();
             for viewer in [P0, P1] {
-                let obs = s.observe(viewer);
-                assert_eq!(obs.traits().collect::<Vec<_>>(), [(card, pile)]);
-                match check_setup(&obs) {
-                    Err(SetupError::NotEncoded { card: c, why }) => {
-                        assert_eq!(c, card);
-                        assert!(why.contains("encoding version 2"), "{why}");
-                    }
-                    other => panic!("{other:?}"),
-                }
+                let (_, row) = row_of(&s, &kinds, viewer);
+                assert_eq!(field::PILE_TRAIT.of(&row), want, "{on:?} {viewer:?}");
             }
         }
     }
@@ -889,7 +1133,7 @@ mod tests {
             match check_setup(&tomb.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::TOMB);
-                    assert!(why.contains("encoding version 2") && why.contains("victory tokens"), "{why}");
+                    assert!(why.contains("encoding version 3") && why.contains("victory tokens"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -996,6 +1240,7 @@ mod tests {
             ("landscapes", field::LANDSCAPES.offset, row[field::LANDSCAPES.offset] + 1),
             ("landscapes end", field::LANDSCAPES.offset + 2, card_number(id::VILLAGE)),
             ("mouse", field::MOUSE.offset, row[field::MOUSE.offset] + 1),
+            ("mouse_played", field::MOUSE_PLAYED.offset, row[field::MOUSE_PLAYED.offset] + 1),
             ("inherited_bought", field::INHERITED_BOUGHT.offset + b, 0),
             ("inherited_bought other", field::INHERITED_BOUGHT.offset + 1 - b, 1),
             ("inherited_card", field::INHERITED_CARD.offset + b, row[field::INHERITED_CARD.offset + b] + 1),
@@ -1015,19 +1260,19 @@ mod tests {
     fn a_row_of_another_version_is_refused() {
         let (s, kinds) = game(5, 10);
         let (_, mut row) = row_of(&s, &kinds, P0);
-        row[field::VERSION.offset] = 1;
+        row[field::VERSION.offset] = 2;
         Decoded::new(&row);
     }
 
-    /// A row of another length, such as a version 1 row of 1,811 entries, is refused at the length
+    /// A row of another length, such as a version 2 row of 1,952 entries, is refused at the length
     /// check, before the version is read.
     #[test]
     #[should_panic(expected = "an encoded row holds encode::LEN entries")]
     fn a_row_of_another_length_is_refused() {
         let (s, kinds) = game(5, 10);
         let (_, mut row) = row_of(&s, &kinds, P0);
-        row.truncate(1811);
-        row[field::VERSION.offset] = 1;
+        row.truncate(1952);
+        row[field::VERSION.offset] = 2;
         Decoded::new(&row);
     }
 
@@ -1045,7 +1290,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 2", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 3", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.
@@ -1058,7 +1303,8 @@ mod tests {
         encode(&view, &kinds, &mut row).expect("fits");
         assert_eq!(difference(&view, &row), None);
         let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
-        let changes: [(&str, usize, i16); 16] = [
+        let turn = |f: Field| (f.name, f.offset, row[f.offset] + 1);
+        let changes: [(&str, usize, i16); 29] = [
             ("viewer", field::VIEWER.offset, 1 - row[field::VIEWER.offset]),
             ("actor", field::ACTOR.offset, 1 - row[field::ACTOR.offset]),
             ("step", field::STEP.offset, row[field::STEP.offset] + 1),
@@ -1082,6 +1328,19 @@ mod tests {
                     row[field::CARD.offset]
                 }
             }),
+            turn(field::TURN_ACTIONS),
+            turn(field::TURN_BUYS),
+            turn(field::TURN_COINS),
+            turn(field::TURN_POTIONS),
+            ("turn_bought", field::TURN_BOUGHT.offset, 1 - row[field::TURN_BOUGHT.offset]),
+            turn(field::TURN_KIND),
+            ("previous", field::PREVIOUS_TURN_SAME_PLAYER.offset, 1 - row[field::PREVIOUS_TURN_SAME_PLAYER.offset]),
+            ("outpost_played", field::OUTPOST_PLAYED.offset, 1),
+            ("no_action_buys", field::NO_ACTION_BUYS.offset, 1),
+            ("envious_treasure", field::ENVIOUS_TREASURE.offset, 1),
+            turn(field::CLEANUP_DRAW),
+            turn(field::TURN_PLAYED),
+            ("pile_trait", field::PILE_TRAIT.offset, row[field::CARD.offset]),
         ];
         for (name, at, v) in changes {
             let mut changed = row.clone();

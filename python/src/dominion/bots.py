@@ -4,8 +4,8 @@ A buy rule is an ordered tuple of ``Rule(card, *conditions)``, read top down at 
 the turn's player: the first rule whose card is offered by the mask (so affordable, in its pile
 and legal) and whose conditions all hold is bought; if none is, the bot stops buying. A condition
 reads only what a policy can see: the own deck by card, a pile, the own deck's size (see ``View``).
-The coins of the turn and the buys left are not in the row; the mask is the only trace of them,
-so "affordable" is the mask's.
+The row carries the coins of the turn and the buys left (``turn_coins``, ``turn_buys``), but no
+rule reads them: "affordable" is the mask's.
 
 Every other decision follows ``RuleBot``: the Action phase plays the cards of ``plays`` in that
 order and then stops; the Treasure phase plays every Treasure at once; any other decision (a
