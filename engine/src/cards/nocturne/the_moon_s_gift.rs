@@ -1,6 +1,6 @@
 //! The receiver searches their discard pile and may move one card from it to the top of the
 //! deck, seen by the owner only. With an empty pile nothing happens (Dominion-Nocturne-Rules
-//! p.11). A new top of the discard pile is drawn whichever card moved (Q-0004). The look is a
+//! p.11). What the other player sees of the pile's top is as for Harbinger (Q-0004). The look is a
 //! step, as Harbinger's is: in a possessed turn the possessor sees the pile it chooses from
 //! (Dominion-Alchemy-Rules p.5).
 

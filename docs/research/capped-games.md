@@ -41,7 +41,7 @@
 
 Dead と分類した対局が続ける上限までに終わったら、例は止まる（`assert`）。この文書の全部の走査で、止まったものはない。
 
-探索の数え上げは単体テストで確かめる。`a_step_is_tried_under_every_chance_outcome_that_random_chance_reaches` は、対局 286 の最初の 40 決定の各手について、ランダムな偶然で届く状態が全部、数え上げた状態に入っていることを確かめる（最初の結果だけを試す探索は落ちる）。`the_closed_set_holds_every_state_random_play_meets_and_a_play_through_the_last_legal_choice_is_found` は、Dead の対局 286 の到達状態の数がランダムな進行で出会う状態の数に等しいことと、対局 11825 の止まった状態で最後の合法手だけが終局に着くことを確かめる（最後の合法手を飛ばす探索は落ちる）。
+探索の数え上げは単体テストで確かめる。`a_step_is_tried_under_every_chance_outcome_that_random_chance_reaches` は、対局 1638 の最初の 40 決定の各手について、ランダムな偶然で届く状態が全部、数え上げた状態に入っていることを確かめる（最初の結果だけを試す探索は落ちる）。`the_closed_set_holds_every_state_random_play_meets_and_a_play_through_the_last_legal_choice_is_found` は、Dead の対局 1638 の到達状態の数がランダムな進行で出会う状態の数に等しいことと、対局 11825 の止まった状態で最後の合法手だけが終局に着くことを確かめる（最後の合法手を飛ばす探索は落ちる）。
 
 ## 分類の検査
 
@@ -74,7 +74,7 @@ Dead だけが「終わらない」ことの証明である。A から D は、�
 ### Dead: どう進めても終わらない（1,288 局）
 
 - 典型は、両方のプレイヤーが札を 1 から数枚しか持たず、両方に Debt があり、持っている札をどう使ってもコインが出ない状態。Debt のあるうちは何も買えない（エンジンの規則、`engine/src/turn.rs` の 712 行）ので、札は増えず、山は減らない。
-- 例: pool 34 の Greedy、対局 286（両方が Ratcatcher 1 枚と Debt）と対局 1638（Ratcatcher 1 枚と Debt 6、Merchant 1 枚と Debt 2）。到達状態は 8 個と 7 個（記録の `search=Closed(8)` と `Closed(7)`）。単体テスト `the_search_closes_on_a_game_no_play_can_end_and_not_on_one_that_ends_after_the_cap` が対局 286 で `Closed` を確かめる。
+- 例: pool 34 の Greedy、対局 1638（Ratcatcher 1 枚と Debt 6、Merchant 1 枚と Debt 2）。到達状態は 7 個（記録の `search=Closed(7)`）。単体テスト `the_search_closes_on_a_game_no_play_can_end_and_not_on_one_that_ends_after_the_cap` が対局 1638 で `Closed` を確かめる。
 
 ### B、C、D: 終わるかが決まらない（205 局）
 

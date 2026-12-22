@@ -821,16 +821,16 @@ mod tests {
         assert_eq!(classify(&turns, false, Reach::Closed(9)), Class::Dead);
     }
 
-    /// Pool 34, Greedy, seed 1, as `capped 20000 1 34 greedy` plays it: in game 286 each player ends
-    /// with one Ratcatcher and Debt; in game 4258 one player holds one Overlord, which it can play as an Action that gives coins, and the game ends at turn 1,303.
+    /// Pool 34, Greedy, seed 1, as `capped 20000 1 34 greedy` plays it: in game 1638 one player ends
+    /// with one Ratcatcher, the other with one Merchant, both with Debt; in game 4258 one player holds one Overlord, which it can play as an Action that gives coins, and the game ends at turn 1,303.
     fn way_greedy(turn_cap: u16) -> Spec {
         Spec { pool: &WAY_POOL, seed: 1, mode: Mode::Agent(Agent::Greedy), turn_cap, decision_cap: None }
     }
 
     #[test]
     fn turn_starts_of_a_replayed_game_that_loops_compare_equal_apart_from_the_counters_and_real_changes_do_not() {
-        let trace = play(&way_greedy(1000), 286, Some(951)).2.expect("a trace");
-        assert!(trace.repeats(), "game 286 loops in its last turns");
+        let trace = play(&way_greedy(1000), 1638, Some(951)).2.expect("a trace");
+        assert!(trace.repeats(), "game 1638 loops in its last turns");
         let s = &trace.starts;
         let same: Vec<(usize, usize)> = (0..s.len())
             .flat_map(|i| (i + 1..s.len()).map(move |j| (i, j)))
@@ -842,7 +842,7 @@ mod tests {
         assert!(!same_apart_from_counters(&s[0], &s[1]), "two turn starts in a row are different players' turns");
         // Early in the same game cards are bought and trashed: a player's turn starts with different
         // numbers of cards owned are different states.
-        let early = play(&way_greedy(30), 286, Some(1)).2.expect("a trace");
+        let early = play(&way_greedy(30), 1638, Some(1)).2.expect("a trace");
         let pairs: Vec<(usize, usize)> = (0..early.turns.len())
             .flat_map(|i| (i + 1..early.turns.len()).map(move |j| (i, j)))
             .filter(|&(i, j)| {
@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn the_search_closes_on_a_game_no_play_can_end_and_not_on_one_that_ends_after_the_cap() {
-        let (end, last, _) = play(&way_greedy(1000), 286, None);
+        let (end, last, _) = play(&way_greedy(1000), 1638, None);
         assert!(matches!(end, End::Capped(1001)));
         assert!(matches!(reach(&last), Reach::Closed(_)), "{:?}", reach(&last));
         let (end, last, _) = play(&way_greedy(1000), 4258, None);
@@ -901,7 +901,7 @@ mod tests {
     #[test]
     fn a_step_is_tried_under_every_chance_outcome_that_random_chance_reaches() {
         let spec = way_greedy(1000);
-        let (mut s, mut chance, mut pick) = start(&spec, 286);
+        let (mut s, mut chance, mut pick) = start(&spec, 1638);
         let mut with_a_draw = 0;
         for _ in 0..40 {
             let Some(d) = s.decision() else { break };
@@ -931,7 +931,7 @@ mod tests {
 
     #[test]
     fn the_closed_set_holds_every_state_random_play_meets_and_a_play_through_the_last_legal_choice_is_found() {
-        let (_, last, _) = play(&way_greedy(1000), 286, None);
+        let (_, last, _) = play(&way_greedy(1000), 1638, None);
         assert_eq!(reach(&last), Reach::Closed(met_by_random_play(&last, 200, 200).expect("no play ends")));
         let (end, last, _) = play(&way_greedy(1000), 11825, None);
         assert!(matches!(end, End::Capped(_)));

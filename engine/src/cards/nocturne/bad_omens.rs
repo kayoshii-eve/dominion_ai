@@ -1,7 +1,8 @@
 //! The receiver's whole deck goes to the discard pile unseen. Then two Coppers from that pile
 //! go onto the deck, named, so both players know them; with fewer than two, the pile is shown
 //! to both (Dominion-Nocturne-Rules p.10). The two are one act, done while the owner looks through
-//! the pile: the card that lies on top between them is shown to nobody.
+//! the pile: the card that lies on top between them is shown to nobody. A top that is no Copper, or
+//! that has another Copper to take its place, stays (Q-0004).
 
 use crate::card::prelude::*;
 

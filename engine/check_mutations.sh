@@ -1297,6 +1297,38 @@ expect bad_omens_marks_the_deck_it_discards "test result: FAILED" \
   "edit src/zones.rs 's/cell\.card\(\)\.filter\(\|\(_, s\)\| s\.by\(p\.other\(\)\)\)/cell.card().filter(|_| false)/; s/(let moving = o\.deck\.contents\(\);\n        let Some\(top\) = pick\.top\(p, &moving\) else \{ return NONE \};)/\$1 o.discard_seen.add_all(\&moving);/'" \
   "the_cards_that_look_or_reveal_show_only_what_they_may"
 
+# The top of a discard pile that other cards leave (Q-0004; zones.rs, lost_top, take, uncover): it
+# stays while one of its kind is left, the last of its kind is known where it went, a card named as
+# the top goes itself, and several that leave at once leave one top; the log and the reading of
+# the two-world check say the same.
+expect the_top_is_drawn_again_whichever_card_left "test result: FAILED" \
+  "edit src/zones.rs 's/let gone = self\.discard_top == Some\(card\) && \(named \|\| self\.discard\.get\(card\) == 0\);/let gone = self.discard_top.is_some() || named || self.discard.get(card) == 0;/'" \
+  "row_discard_to_deck harbinger_takes_a_card_from_under_the_top_and_the_top_stays"
+expect the_top_goes_with_its_twin "test result: FAILED" \
+  "edit src/zones.rs 's/\(named \|\| self\.discard\.get\(card\) == 0\)/(named || card == card)/'" \
+  "the_other_player_cannot_tell_the_top_s_twin_from_another_card"
+expect the_top_that_went_stays_hidden "test result: FAILED" \
+  "edit src/zones.rs 's/let l = if gone \{ Seen::BOTH \} else \{ l \};/let _ = gone;/'" \
+  "the_last_of_the_top_s_kind_is_known_where_it_went the_other_player_sees_the_last_of_the_top_s_kind_go_onto_the_deck"
+expect a_card_taken_under_the_top_is_shown "test result: FAILED" \
+  "edit src/zones.rs 's/let l = if gone \{ Seen::BOTH \} else \{ l \};/let _ = gone; let l = Seen::BOTH;/'" \
+  "the_other_player_cannot_tell_the_top_s_twin_from_another_card"
+expect cards_that_leave_together_show_the_tops_between "test result: FAILED" \
+  "edit src/zones.rs 's/(        let Some\(knows\) = self\.take\(from, card, l\) else \{ return false \};\n)/\$1        if let Loc::Discard(p) = from { let o = \&mut self.own[p.index()]; let low = o.discard.iter().next(); if let (None, Some((t, _))) = (o.discard_top, low) { o.show_top(t); } }\n/'" \
+  "cards_that_leave_the_discard_pile_together_leave_one_top"
+expect vassal_plays_any_copy "test result: FAILED" \
+  "edit src/cards/dominion/vassal.rs 's/Loc::DiscardTop\(self\.owner\), None/Loc::Discard(self.owner), None/'" \
+  "vassal_plays_the_card_on_top_and_not_its_twin_under_it"
+expect the_log_hides_the_top_that_went "test result: FAILED" \
+  "edit src/view.rs 's/before\.discard_top != after\.discard_top \{/before.discard_top != after.discard_top \&\& false {/'" \
+  "the_log_names_a_card_put_on_the_deck_when_the_top_of_the_pile_went"
+expect the_reading_misses_the_top_that_went "test result: FAILED" \
+  "edit src/obscheck.rs 's/shown\.extend\(top_gone\);/let _ = top_gone;/'" \
+  "the_top_that_went_onto_the_deck_is_read_where_it_lies"
+expect the_only_card_taken_reads_as_a_shuffle "test result: FAILED" \
+  "edit src/obscheck.rs 's/ && left > deck && !put_back \{/ \&\& left > deck {/; s/let put_back = matches!\(top, /let _ = matches!(top, /'" \
+  "the_top_that_went_onto_the_deck_is_read_where_it_lies"
+
 # What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
 # places, held, read_apart): a deck card that only the engine's marks show the viewer fails the
 # pair, whether the mark or the card's own step shows too much (Sentry's look, the card under
@@ -1415,7 +1447,7 @@ expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
 expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
-  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
   "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
