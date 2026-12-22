@@ -37,7 +37,7 @@ use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
 use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Heir, State};
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
@@ -459,6 +459,69 @@ impl Observation {
         self.masked.turn.number
     }
 
+    /// Actions the turn in progress has left. This reader and the ones of the turn below give
+    /// what every player at the table can count, so both players' observations answer the same.
+    pub fn actions(&self) -> u8 {
+        self.masked.turn.actions
+    }
+
+    pub fn buys(&self) -> u8 {
+        self.masked.turn.buys
+    }
+
+    pub fn coins(&self) -> u16 {
+        self.masked.turn.coins
+    }
+
+    pub fn potions(&self) -> u8 {
+        self.masked.turn.potions
+    }
+
+    /// Something was bought this turn: no more Treasures.
+    pub fn bought(&self) -> bool {
+        self.masked.turn.bought
+    }
+
+    /// The turn in progress is the extra turn Outpost gives.
+    pub fn outpost_turn(&self) -> bool {
+        self.masked.turn.kind == TurnKind::Outpost
+    }
+
+    /// The turn in progress is under Possession: the other player makes its decisions.
+    pub fn possessed_turn(&self) -> bool {
+        self.masked.turn.kind == TurnKind::Possessed
+    }
+
+    /// The turn before this one was the turn player's too, which Outpost's limit reads.
+    pub fn previous_turn_same_player(&self) -> bool {
+        self.masked.turn.previous_was_mine
+    }
+
+    pub fn outpost_played(&self) -> bool {
+        self.masked.turn.has(Flag::OutpostPlayed)
+    }
+
+    /// Deluded holds this Buy phase: no Action may be bought.
+    pub fn no_action_buys(&self) -> bool {
+        self.masked.turn.has(Flag::NoActionBuys)
+    }
+
+    /// Envious holds this Buy phase: Silver and Gold make one coin each.
+    pub fn envious_treasure(&self) -> bool {
+        self.masked.turn.has(Flag::EnviousTreasure)
+    }
+
+    /// Cards this turn's Clean-up draws.
+    pub fn cleanup_draw(&self) -> u8 {
+        self.masked.turn.cleanup_draw
+    }
+
+    /// Each card played this turn with its number of plays so far, at most 255; a card not
+    /// played is not listed. In no order a caller may rely on.
+    pub fn plays(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.masked.turn.played.iter().map(|(k, n)| (self.masked.id(k), n))
+    }
+
     /// Cards in `zone`. Every size is in the observation.
     pub fn size(&self, zone: Zone) -> u16 {
         let other = self.viewer.other();
@@ -663,12 +726,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::encode;
     use crate::ids::id;
-    use crate::selfcheck::Capped;
+    use crate::selfcheck::{choose, Agent, Capped};
     use crate::setup::Kingdom;
     use crate::state::{HostSet, Rules};
     use crate::turn::Outcome;
     use crate::zones::Move;
+    use crate::{Choice, Rng};
 
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
@@ -1799,6 +1864,155 @@ mod tests {
             assert_eq!(det.zones.census(), s.zones.census());
             assert_eq!(det.zones.violation(), None);
             assert_eq!(det.observe(P0), view);
+        }
+    }
+
+    /// The turn's fields of a row by name, for the two tests below.
+    fn turn_fields(s: &State, viewer: Player) -> Vec<(&'static str, i16)> {
+        let view = s.observe(viewer);
+        let mut row = vec![0i16; encode::LEN];
+        encode::encode(&view, &encode::Kinds::of(&view), &mut row).expect("fits");
+        assert_eq!(encode::difference(&view, &row), None, "the row gives back every reader");
+        let after_legal = encode::field::LEGAL.offset + encode::field::LEGAL.len;
+        encode::FIELDS
+            .iter()
+            .filter(|f| f.offset >= after_legal)
+            .flat_map(|f| row[f.offset..f.offset + f.len].iter().map(|&v| (f.name, v)))
+            .collect()
+    }
+
+    /// The same fields read from the state itself, not from any observation: the turn is public,
+    /// so this is what either player's row holds.
+    fn turn_fields_of_the_state(s: &State) -> Vec<(&'static str, i16)> {
+        let t = &s.turn;
+        let kind = match t.kind {
+            TurnKind::Normal => encode::ORDINARY_TURN,
+            TurnKind::Outpost => encode::OUTPOST_TURN,
+            TurnKind::Possessed => encode::POSSESSED_TURN,
+        };
+        let mut want = vec![
+            ("turn_actions", i16::from(t.actions)),
+            ("turn_buys", i16::from(t.buys)),
+            ("turn_coins", t.coins as i16),
+            ("turn_potions", i16::from(t.potions)),
+            ("turn_bought", i16::from(t.bought)),
+            ("turn_kind", kind),
+            ("previous_turn_same_player", i16::from(t.previous_was_mine)),
+            ("outpost_played", i16::from(t.has(Flag::OutpostPlayed))),
+            ("no_action_buys", i16::from(t.has(Flag::NoActionBuys))),
+            ("envious_treasure", i16::from(t.has(Flag::EnviousTreasure))),
+            ("cleanup_draw", i16::from(t.cleanup_draw)),
+        ];
+        let mut ids: Vec<(CardId, Slot)> = s.kinds.slots().map(|k| (s.id(k), k)).collect();
+        ids.sort_unstable_by_key(|&(c, _)| c);
+        // Way of the Mouse's card is a kind of the state and not of a row (`encode::Kinds`).
+        ids.retain(|&(_, k)| s.landscapes.mouse != Some(k));
+        for j in 0..encode::KINDS {
+            want.push(("turn_played", ids.get(j).map_or(0, |&(_, k)| i16::from(t.played.get(k)))));
+        }
+        let mouse = s.landscapes.mouse.map_or(0, |k| i16::from(t.played.get(k)));
+        want.push(("mouse_played", mouse));
+        for j in 0..encode::KINDS {
+            let on = ids.get(j).and_then(|&(_, k)| s.landscapes.traits.as_slice().iter().find(|&&(p, _)| p == k));
+            want.push(("pile_trait", on.map_or(-1, |&(_, l)| s.landscape_id(l).index() as i16)));
+        }
+        want
+    }
+
+    /// Every field of the turn, set to a value of its own on one state: both players' rows hold
+    /// each, so a field that reads anything else, such as a card only one player knows, shows
+    /// here. The Deluded and Envious marks are reached only this way: no card that runs gives
+    /// them.
+    #[test]
+    fn a_row_holds_each_field_of_the_turn_for_both_players() {
+        let (mut s, _) = game(3);
+        let village = slot(&s, id::VILLAGE);
+        s.turn.actions = 255;
+        s.turn.buys = 201;
+        s.turn.coins = 32_767;
+        s.turn.potions = 7;
+        s.turn.bought = true;
+        s.turn.cleanup_draw = 3;
+        s.turn.previous_was_mine = true;
+        s.turn.played.bump(village);
+        for kind in [TurnKind::Normal, TurnKind::Outpost, TurnKind::Possessed] {
+            s.turn.kind = kind;
+            for flag in [Flag::OutpostPlayed, Flag::NoActionBuys, Flag::EnviousTreasure] {
+                s.turn.flags = flag.bit();
+                for viewer in [P0, P1] {
+                    assert_eq!(turn_fields(&s, viewer), turn_fields_of_the_state(&s), "{kind:?} {flag:?} {viewer:?}");
+                }
+            }
+        }
+        s.turn.coins = 32_768;
+        let view = s.observe(P0);
+        let mut row = vec![0i16; encode::LEN];
+        let e = encode::encode(&view, &encode::Kinds::of(&view), &mut row).expect_err("past the field");
+        assert_eq!((e.field, e.value), ("the turn's coins", 32_768), "an error, not a wrapped number");
+    }
+
+    /// Games of kingdoms that reach the extra turns, the Potions and the Traits: at every
+    /// decision, both players' rows hold the turn as the state has it.
+    #[test]
+    fn both_players_rows_hold_the_turn_at_every_decision_of_played_games() {
+        let kingdom = [
+            "Vassal",
+            "Possession",
+            "Outpost",
+            "Market",
+            "Festival",
+            "Merchant",
+            "Throne Room",
+            "Village",
+            "Smithy",
+            "Militia",
+        ];
+        let mut seen = BTreeMap::new();
+        for seed in 0..40 {
+            let k = Kingdom::from_names(&kingdom, &[]).expect("runs");
+            let k = k.with_trait("Cheap", "Market").and_then(|k| k.with_trait("Reckless", "Smithy")).expect("takes it");
+            let mut rng = Rng::new(seed);
+            let mut s = k.start(Rules::default(), &mut rng).expect("setup");
+            for _ in 0..3_000 {
+                if s.decision().is_none() {
+                    break;
+                }
+                let want = turn_fields_of_the_state(&s);
+                for viewer in [P0, P1] {
+                    assert_eq!(turn_fields(&s, viewer), want, "seed {seed} viewer {viewer:?}");
+                }
+                for &(name, v) in &want {
+                    if v > 0 {
+                        *seen.entry((name, v.min(3))).or_insert(0u32) += 1;
+                    }
+                }
+                let legal = s.legal();
+                // Greedy play buys Possession once it has a Potion, which it seldom buys by itself.
+                let d = s.decision().expect("a decision");
+                let potion = Choice::Card(id::POTION);
+                let pick = if seed % 2 == 0 && legal.as_slice().contains(&potion) && rng.below(3) == 0 {
+                    potion
+                } else {
+                    choose(if seed % 4 < 2 { Agent::Greedy } else { Agent::Uniform }, d, &legal, &mut rng)
+                };
+                s.step(pick, &mut rng).expect("legal");
+            }
+        }
+        for at in [
+            ("turn_actions", 2),
+            ("turn_buys", 2),
+            ("turn_coins", 3),
+            ("turn_potions", 1),
+            ("turn_bought", 1),
+            ("turn_kind", encode::OUTPOST_TURN),
+            ("turn_kind", encode::POSSESSED_TURN),
+            ("previous_turn_same_player", 1),
+            ("outpost_played", 1),
+            ("cleanup_draw", 3),
+            ("turn_played", 2),
+            ("pile_trait", 3),
+        ] {
+            assert!(seen.contains_key(&at), "no decision reached {at:?}: {seen:?}");
         }
     }
 }

@@ -93,8 +93,9 @@ _KIND = re.compile(r"turn: Turn \{.*?kind: (Normal|Outpost|Possessed),", re.DOTA
 
 class TurnKinds:
     """The kind of the turn each row of a batch is in (``NORMAL``, ``OUTPOST`` or ``POSSESSED``).
-    A row does not carry it, so it is read from the true state through ``VecEnv.debug_true_state``
-    (a developer's handle, never a policy's), once per game and turn number: every turn takes a
+    A row says it in ``turn_kind``; as a check that does not rest on the encoding, it is read here
+    from the true state through ``VecEnv.debug_true_state`` (a developer's handle, never a
+    policy's), once per game and turn number: every turn takes a
     number and keeps its kind. The read is skipped, as too slow to repeat for every turn, where
     the rows alone settle it: a turn whose player decides and whose previous turn (the number
     before) was the other player's is a normal turn, since a possessed turn is decided by the

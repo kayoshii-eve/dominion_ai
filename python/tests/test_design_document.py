@@ -60,16 +60,16 @@ def bullets(path: Path, heading: str) -> list[str]:
     return [line for line in section.splitlines() if line.startswith("- ")]
 
 
-def test_the_list_of_what_version_2_does_not_carry_is_the_readmes():
+def test_the_list_of_what_version_3_does_not_carry_is_the_readmes():
     """The README and the design document name the same seven groups, each by the same engine
     types: a group added to one and not the other fails here."""
-    readme = bullets(README, "### What encoding version 2 does not carry")
-    design = bullets(DESIGN, "## 版 2 が持たないもの")
+    readme = bullets(README, "### What encoding version 3 does not carry")
+    design = bullets(DESIGN, "## 版 3 が持たないもの")
     assert len(readme) == len(design) == 7
     names = [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in readme]
     assert [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in design] == names
     assert all(names), "every group names the engine's own types"
-    assert {"Own::selected", "Seen", "own_unseen", "Stack", "unreached", "ExtraTurns", "TurnKind"} <= set().union(*names)
+    assert {"Own::selected", "Seen", "own_unseen", "Stack", "unreached", "ExtraTurns"} <= set().union(*names)
     assert {"FateDecks", "Tokens", "Pending", "returned", "return_first"} <= set().union(*names)
 
 

@@ -528,18 +528,36 @@ pub mod check {
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
-    use crate::ids::Player;
-    use crate::observe::Zone;
-    use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent};
+    use crate::ids::{id, info, CardId, Class, Player};
+    use crate::observe::{Observation, Zone};
+    use crate::selfcheck::{self, choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent};
     use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
     use crate::state::{Rules, State};
     use crate::turn::TurnKind;
 
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
-    /// Decisions after which a check gives up on a game. No game in the self-check's
-    /// runs comes near it.
+    /// Decisions after which a check gives up on a game. A turn that never ends reaches it.
     const DECISION_CAP: u32 = 100_000;
+    /// The share of `lossless`'s games, in percent, that may be cut at the turn limit. The
+    /// measurement it rests on is in docs/research/capped-games.md.
+    pub const MAX_LIMITED_PERCENT: u64 = 2;
+
+    /// Where `lossless` stops a game that has not ended.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Limits {
+        /// A game whose turn number passes this is `limited`, as in `VecEnv`: it has no result.
+        pub turns: u16,
+        /// A game that reaches this many decisions is `capped`, a failure.
+        pub decisions: u32,
+    }
+
+    impl Default for Limits {
+        fn default() -> Limits {
+            Limits { turns: DEFAULT_TURN_LIMIT, decisions: DECISION_CAP }
+        }
+    }
+
     /// Calls per row per game waited for, after which a check that waits for games to end stops
     /// and fails. A game of random play ends within a few thousand decisions, so only a game that
     /// never ends, or an end the arrays do not mark, reaches it.
@@ -578,6 +596,49 @@ pub mod check {
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),
         }
+    }
+
+    /// Kingdoms drawn from a pool before `pool_refusal` gives up on meeting each of its cards.
+    const POOL_DRAWS: u32 = 10_000;
+
+    /// Why `accepts` refuses the pool: its first refusal among kingdoms drawn from the pool until
+    /// each card and landscape of it was in one.
+    fn pool_refusal(pool: &[&str], accepts: &Accepts) -> Option<SetupError> {
+        let rule = pool_kingdoms(pool);
+        let mut rng = Rng::new(0);
+        let mut unseen = pool.to_vec();
+        for _ in 0..POOL_DRAWS {
+            let s = rule.generate(&mut rng).and_then(|k| k.start(Rules::default(), &mut rng));
+            let obs = s.expect("a kingdom of the pool").observe(P0);
+            if let Err(e) = accepts(&obs) {
+                return Some(e);
+            }
+            unseen.retain(|&n| {
+                let c = CardId::by_name(n).expect("a card");
+                obs.known(Zone::Supply, c) == 0 && !obs.landscapes().contains(&c)
+            });
+            if unseen.is_empty() {
+                return None;
+            }
+        }
+        panic!("{POOL_DRAWS} kingdoms of the pool have none with {unseen:?}")
+    }
+
+    /// The check of a game's first observation at setup, as `encode::check_setup` makes it.
+    pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
+
+    /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
+    /// refusal of each larger one.
+    pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
+        let mut refused = Vec::new();
+        for n in (0..=usize::from(u8::MAX)).rev() {
+            match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
+                None => {}
+                Some(Some(e)) => refused.push((n, e)),
+                Some(None) => return (n, refused),
+            }
+        }
+        panic!("every pool is refused: {refused:?}")
     }
 
     /// The kingdoms of `pool_kingdoms`: ten piles as `UniformKingdom` draws them, then, when the
@@ -711,7 +772,12 @@ pub mod check {
     #[derive(Clone, Debug, Default)]
     pub struct Lossless {
         pub games: u64,
+        /// Games given up on without an end: a failure.
         pub capped: u64,
+        /// Games cut at the turn limit: no win, loss or draw.
+        pub limited: u64,
+        /// Games that began a turn after their end (`supply_ended`): a failure.
+        pub past_end: u64,
         /// Observations of the deciding player at its decision.
         pub own: u64,
         /// Observations of the other player at the same decisions.
@@ -741,6 +807,8 @@ pub mod check {
             let Lossless {
                 games: _,
                 capped,
+                limited,
+                past_end,
                 own,
                 other,
                 over,
@@ -755,6 +823,8 @@ pub mod check {
                 first,
             } = later;
             self.capped += capped;
+            self.limited += limited;
+            self.past_end += past_end;
             self.own += own;
             self.other += other;
             self.over += over;
@@ -770,7 +840,8 @@ pub mod check {
         }
 
         pub fn failed(&self) -> bool {
-            self.differences > 0 || self.capped > 0 || self.unreached > 0
+            let too_many_limited = self.limited * 100 > self.games * MAX_LIMITED_PERCENT;
+            self.differences > 0 || self.capped > 0 || self.unreached > 0 || self.past_end > 0 || too_many_limited
         }
     }
 
@@ -778,8 +849,8 @@ pub mod check {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(
                 f,
-                "lossless games={} capped={} own={} other={} over={} differences={}",
-                self.games, self.capped, self.own, self.other, self.over, self.differences
+                "lossless games={} capped={} limited={} past_end={} own={} other={} over={} differences={}",
+                self.games, self.capped, self.limited, self.past_end, self.own, self.other, self.over, self.differences
             )?;
             write!(
                 f,
@@ -798,21 +869,38 @@ pub mod check {
     /// in odd ones. Games 0 and 1 of every four draw from the whole pool and choose uniformly;
     /// games 2 and 3 hold Possession, when the pool has it, and the greedy agent plays them, so
     /// that possessed turns occur. At every decision both players' observations are encoded and
-    /// compared with the row, and both again after the end. Over `selfcheck::BASE_SET` these are
-    /// the games the check played before the probe cards ran.
-    pub fn lossless(games: u64, seed: u64, pool: &[&str]) -> Lossless {
+    /// compared with the row, and both again after the end. A game stops at `limits` when it has
+    /// not ended, and at the first decision of a turn that began after its end. Over
+    /// `selfcheck::BASE_SET` these are the games the check played before the probe cards ran.
+    pub fn lossless(games: u64, seed: u64, pool: &[&str], limits: Limits) -> Lossless {
         let threads = crate::par::threads();
         let mut r = Lossless { games, ..Lossless::default() };
-        for part in
-            crate::par::map(&crate::par::ranges(games, threads), threads, |range| lossless_range(range, seed, pool))
-        {
+        for part in crate::par::map(&crate::par::ranges(games, threads), threads, |range| {
+            lossless_range(range, seed, pool, limits)
+        }) {
             r.absorb(part);
         }
         r
     }
 
+    /// The kinds of the Supply's piles, from the first observation of a game, when none is empty.
+    /// Every pile the engine sets up holds one kind.
+    pub(super) fn supply_piles(first: &Observation) -> Vec<CardId> {
+        let kinds = Kinds::of(first);
+        let in_supply = |c: &CardId| info(*c).class != Class::NonSupply && first.known(Zone::Supply, *c) > 0;
+        kinds.as_slice().iter().copied().filter(in_supply).collect()
+    }
+
+    /// Whether the piles say the game is over once the turn is (Dominion2nd p.6): no Province, or
+    /// three empty piles. Read from the observation, not from the engine's own end test, so that a
+    /// mistake in that test shows.
+    pub(super) fn supply_ended(piles: &[CardId], view: &Observation) -> bool {
+        let empty = |c: CardId| view.known(Zone::Supply, c) == 0;
+        empty(id::PROVINCE) || piles.iter().filter(|&&c| empty(c)).count() >= 3
+    }
+
     /// The games `range` of `lossless`, whose counts are the sum of its games' counts.
-    fn lossless_range(range: std::ops::Range<u64>, seed: u64, pool: &[&str]) -> Lossless {
+    fn lossless_range(range: std::ops::Range<u64>, seed: u64, pool: &[&str], limits: Limits) -> Lossless {
         let mut r = Lossless::default();
         let mut row = vec![0i16; encode::LEN];
         'games: for g in range {
@@ -826,14 +914,15 @@ pub mod check {
             };
             let rules = Rules { auto_single: g % 2 == 0 };
             let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of the pool");
-            let kinds = Kinds::of(&s.observe(P0));
-            let mut decisions = 0;
+            let first = s.observe(P0);
+            let kinds = Kinds::of(&first);
+            let piles = supply_piles(&first);
+            let (mut turn, mut decisions) = (first.turn_number(), 0);
             loop {
                 let actor = s.decision().map(|d| d.actor);
                 for viewer in [P0, P1] {
                     let view = s.observe(viewer);
                     if let Err(e) = encode::encode(&view, &kinds, &mut row) {
-                        // A game no one ends passes the row's largest turn number: capped, and a failure.
                         r.capped += 1;
                         r.first.get_or_insert_with(|| format!("game {g} decision {decisions}: {e}"));
                         continue 'games;
@@ -866,8 +955,26 @@ pub mod check {
                     }
                     break;
                 }
-                if decisions == DECISION_CAP {
+                // The piles are read where a new turn is first seen, not where they ran out: play
+                // goes on to the end of that turn, and a Trait can refill a pile at its Clean-up.
+                // No card of the pools gains one before the first decision of a turn.
+                if s.turn.number != turn {
+                    turn = s.turn.number;
+                    if supply_ended(&piles, &s.observe(P0)) {
+                        r.past_end += 1;
+                        r.first.get_or_insert_with(|| format!("game {g}: turn {turn} began after the game's end"));
+                        break;
+                    }
+                }
+                // Both observations of the first decision past the limit are compared above, as
+                // `VecEnv` encodes that decision's row before it cuts the game.
+                if s.turn.number > limits.turns {
+                    r.limited += 1;
+                    break;
+                }
+                if decisions == limits.decisions {
                     r.capped += 1;
+                    r.first.get_or_insert_with(|| format!("game {g}: no end within {decisions} decisions"));
                     break;
                 }
                 let legal = s.legal();
@@ -1102,6 +1209,8 @@ pub mod check {
         pub rows: u64,
         pub done: u64,
         pub mismatches: u64,
+        /// The done rows whose game was cut at the turn limit.
+        pub limited: u64,
         /// Rows written in a possessed turn, all of them the possessor's.
         pub possessed: u64,
         /// Rows written in an Outpost turn.
@@ -1114,7 +1223,11 @@ pub mod check {
 
     impl fmt::Display for ActorRows {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "actor_rows rows={} done={} mismatches={}", self.rows, self.done, self.mismatches)?;
+            write!(
+                f,
+                "actor_rows rows={} done={} limited={} mismatches={}",
+                self.rows, self.done, self.limited, self.mismatches
+            )?;
             write!(
                 f,
                 "\nactor_rows_turns possessed={} outpost={} actor_not_turn_player={}",
@@ -1136,7 +1249,8 @@ pub mod check {
     /// (`Agent::Uniform` reads the mask alone). After every call, each row must name the deciding
     /// player of its game as viewer and as seat, equal a fresh `actor_row` of the game's state
     /// and the encoding of that player's observation, mark exactly the game's legal choices, and,
-    /// where `done`, carry the results of the game that ended in it. In a possessed turn the
+    /// where `done`, carry the results of the game that ended in it: none, marked `ended_limit`,
+    /// for a game cut at `turn_limit`, past which no row shows a game. In a possessed turn the
     /// deciding player is the possessor, so the row is the possessor's.
     pub fn actor_rows(
         n: usize,
@@ -1144,9 +1258,10 @@ pub mod check {
         seed: u64,
         rule: Box<dyn KingdomRule + Send + Sync>,
         agent: Agent,
+        turn_limit: u16,
     ) -> ActorRows {
         let mut r = ActorRows::default();
-        let mut env = VecEnv::new(n, seed, Rules::default(), rule, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut env = VecEnv::new(n, seed, Rules::default(), rule, turn_limit).expect("n > 0, a limit in range");
         let mut a = Arrays::new(n);
         env.reset(&mut a.buffers()).expect("the kingdoms set up");
         let mut pick = Rng::new(mix(seed));
@@ -1185,20 +1300,28 @@ pub mod check {
                 if legal != a.mask(i) {
                     fail(&mut r, format!("step {step} row {i}: the mask is not the game's legal choices"));
                 }
+                if s.turn.number > turn_limit {
+                    fail(&mut r, format!("step {step} row {i}: a row past the turn limit, turn {}", s.turn.number));
+                }
                 if a.ended_limit[i] && !a.done[i] {
                     fail(&mut r, format!("step {step} row {i}: ended_limit on a row that is not done"));
                 }
                 if a.done[i] {
                     r.done += 1;
                     let ended = env.ended().iter().find(|e| e.row == i);
-                    let ok = ended.and_then(|e| Some((e, e.state.status().over()?))).is_some_and(|(e, res)| {
-                        !a.ended_limit[i]
-                            && !e.limit
+                    r.limited += u64::from(ended.is_some_and(|e| e.limit));
+                    let ok = ended.is_some_and(|e| {
+                        let (score, won) = match (e.limit, e.state.status().over()) {
+                            (false, Some(res)) => (res.vp, outcome(&res)),
+                            (true, None) if e.state.turn.number > turn_limit => ([0; 2], [0; 2]),
+                            _ => return false,
+                        };
+                        a.ended_limit[i] == e.limit
                             && a.ended_game[i] == e.game
                             && a.ended_seat_a[i] == game_seeds(seed, e.game).seat_a.index() as u8
                             && a.game[i] > e.game
-                            && a.score[2 * i..2 * i + 2] == res.vp
-                            && a.outcome[2 * i..2 * i + 2] == outcome(&res)
+                            && a.score[2 * i..2 * i + 2] == score
+                            && a.outcome[2 * i..2 * i + 2] == won
                     });
                     if !ok {
                         fail(&mut r, format!("step {step} row {i}: done without the ended game's results"));
@@ -1320,7 +1443,8 @@ pub mod check {
         }
     }
 
-    /// Per call, the hash of every array; per game, the hash of its rows in order and its results.
+    /// Per call, the hash of every array; per game, the hash of its rows in order, its results and
+    /// whether it was cut.
     fn run(n: usize, seed: u64, calls: u64, until_game: u64, pool: &[&str]) -> (Vec<u64>, HashMap<u64, u64>) {
         let rule = Box::new(pool_kingdoms(pool));
         let mut env = VecEnv::new(n, seed, Rules::default(), rule, DEFAULT_TURN_LIMIT).expect("n > 0");
@@ -1344,6 +1468,7 @@ pub mod check {
                     for v in [a.outcome[2 * i], a.outcome[2 * i + 1]] {
                         fnv(g, v as u8 as u64);
                     }
+                    fnv(g, a.ended_limit[i] as u64);
                     ended.push(a.ended_game[i]);
                 }
                 let g = per_game.entry(a.game[i]).or_insert(FNV);
@@ -1478,7 +1603,9 @@ mod tests {
     use super::check::{self, Arrays, WithCards};
     use super::*;
     use crate::decision::Status;
-    use crate::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+    use crate::ids::id;
+    use crate::observe::{Observation, Zone};
+    use crate::selfcheck::{pool, Agent, BASE_SET, KINGDOM_CARDS};
     use crate::turn::TurnKind;
 
     const SEED: u64 = 20261216;
@@ -1496,18 +1623,122 @@ mod tests {
     }
 
     /// A capped game, a difference and an unreached observation each fail the check alone, and a
-    /// tally of zeros does not.
+    /// tally of zeros does not. Games cut at the turn limit fail it only past their share.
     #[test]
     fn a_lossless_tally_fails_on_a_capped_game_a_difference_or_an_unreached_one() {
         assert!(!check::Lossless::default().failed());
         assert!(check::Lossless { capped: 1, ..check::Lossless::default() }.failed());
         assert!(check::Lossless { differences: 1, ..check::Lossless::default() }.failed());
         assert!(check::Lossless { unreached: 1, ..check::Lossless::default() }.failed());
+        assert!(check::Lossless { past_end: 1, ..check::Lossless::default() }.failed());
+        let of_200 = |limited| check::Lossless { games: 200, limited, ..check::Lossless::default() };
+        let allowed = 200 * check::MAX_LIMITED_PERCENT / 100;
+        assert!(!of_200(allowed).failed());
+        assert!(of_200(allowed + 1).failed());
+    }
+
+    /// A game past the turn limit is counted once, as limited and not as capped, whichever
+    /// thread played it: the games of a run add up.
+    #[test]
+    fn a_game_past_the_turn_limit_is_limited_in_the_lossless_tally() {
+        let limits = check::Limits { turns: 2, ..check::Limits::default() };
+        let r = check::lossless(12, SEED, &KINGDOM_CARDS, limits);
+        println!("{r}");
+        assert_eq!((r.games, r.limited, r.capped, r.over), (12, 12, 0, 0), "{r}");
+        assert!(r.failed(), "every game limited is past the share: {r}");
+    }
+
+    /// The decision cap stands beside the turn limit: a game that stops making turns reaches it
+    /// within the limit, and fails the check.
+    #[test]
+    fn a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails() {
+        let limits = check::Limits { decisions: 3, ..check::Limits::default() };
+        let r = check::lossless(12, SEED, &KINGDOM_CARDS, limits);
+        println!("{r}");
+        assert_eq!((r.capped, r.limited), (12, 0), "{r}");
+        assert!(r.failed(), "{r}");
+    }
+
+    /// Both observations of the first decision past the limit are compared before the game is cut,
+    /// and none is left out before it: at limit 0 that is the first decision of the game, and at
+    /// limit 1 the first of turn 2, after at least one of turn 1.
+    #[test]
+    fn a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit() {
+        let cut =
+            |turns| check::lossless(12, SEED, &KINGDOM_CARDS, check::Limits { turns, ..check::Limits::default() });
+        let (at_0, at_1) = (cut(0), cut(1));
+        println!("{at_0}\n{at_1}");
+        assert_eq!((at_0.limited, at_0.own, at_0.other), (12, 12, 12), "{at_0}");
+        assert_eq!(at_1.limited, 12, "{at_1}");
+        assert!(at_1.own >= 24, "a decision of turn 1 and the first of turn 2 in each game: {at_1}");
+    }
+
+    /// The end `lossless` reads from the piles holds in the last state of every game, whether the
+    /// Provinces or three other piles ran out. That it holds where no turn begins is `past_end` 0 in
+    /// the tests that run `lossless`.
+    #[test]
+    fn the_end_read_from_the_piles_holds_where_a_game_ends() {
+        use crate::selfcheck::{choose, random_kingdom_of};
+        let (mut by_province, mut by_piles) = (0, 0);
+        for g in 0..40 {
+            let mut rng = Rng::new(SEED + g);
+            let kingdom = random_kingdom_of(&mut rng, &KINGDOM_CARDS);
+            let mut s = kingdom.start(Rules::default(), &mut rng).expect("set up");
+            let piles = check::supply_piles(&s.observe(Player::P0));
+            while let Some(d) = s.decision() {
+                assert!(s.turn.number <= DEFAULT_TURN_LIMIT, "game {g} has no end");
+                let c = choose(Agent::Greedy, d, &s.legal(), &mut rng);
+                s.step(c, &mut rng).expect("legal");
+            }
+            let view = s.observe(Player::P0);
+            assert!(check::supply_ended(&piles, &view), "game {g} ended with piles left");
+            match view.known(Zone::Supply, id::PROVINCE) {
+                0 => by_province += 1,
+                _ => by_piles += 1,
+            }
+        }
+        println!("by_province={by_province} by_piles={by_piles}");
+        assert!(by_province > 0 && by_piles > 0);
+    }
+
+    /// `full` of `examples/batch.rs`: a pool is taken whole or refused, and the check that decides
+    /// is asked about each of its cards.
+    #[test]
+    fn the_largest_pool_is_the_largest_whose_every_card_is_accepted() {
+        let without = |name: &'static str| {
+            move |obs: &Observation| {
+                let c = CardId::by_name(name).expect("a card");
+                let has = obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0;
+                if has {
+                    Err(SetupError::UnknownName(name.into()))
+                } else {
+                    encode::check_setup(obs)
+                }
+            }
+        };
+        let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        let (n, _) = check::largest_pool(&encode::check_setup);
+        assert!(n >= 35, "every pool up to the Event's encodes: {n}");
+        for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
+            let (n, refused) = check::largest_pool(&without(card));
+            assert_eq!(n, largest, "without {card}");
+            assert!(sizes(refused).ends_with(&[largest + 1]), "without {card}");
+        }
+    }
+
+    /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
+    /// or a draw.
+    #[test]
+    fn a_limited_done_row_of_the_batch_check_carries_no_result() {
+        let r = check::actor_rows(16, 100, SEED, Box::new(random_kingdoms()), Agent::Uniform, 10);
+        println!("{r}");
+        assert_eq!(r.mismatches, 0, "{r}");
+        assert!(r.limited > 0 && r.limited <= r.done, "{r}");
     }
 
     #[test]
     fn every_row_is_the_deciding_player_s_observation_and_done_rows_carry_results() {
-        let r = check::actor_rows(16, 500, SEED, Box::new(random_kingdoms()), Agent::Uniform);
+        let r = check::actor_rows(16, 500, SEED, Box::new(random_kingdoms()), Agent::Uniform, DEFAULT_TURN_LIMIT);
         println!("{r}");
         assert_eq!(r.mismatches, 0, "{r}");
         assert!(r.done >= 5, "the run ends games: {r}");
@@ -1519,15 +1750,70 @@ mod tests {
     #[test]
     fn every_row_of_a_possessed_or_outpost_turn_is_the_deciding_player_s_observation() {
         let rule = WithCards { pool: &KINGDOM_CARDS, cards: &["Possession", "Outpost"] };
-        let r = check::actor_rows(16, 600, SEED, Box::new(rule), Agent::Greedy);
+        let r = check::actor_rows(16, 600, SEED, Box::new(rule), Agent::Greedy, DEFAULT_TURN_LIMIT);
         println!("{r}");
         assert_eq!(r.mismatches, 0, "{r}");
         assert!(r.done >= 5 && r.possessed > 0 && r.outpost > 0 && r.actor_not_turn_player > r.possessed, "{r}");
     }
 
+    /// The first kingdom of pool 36 that holds exactly the Traits named, drawn as every kingdom of
+    /// that pool is.
+    struct WithTraits(&'static [&'static str]);
+
+    impl KingdomRule for WithTraits {
+        fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            let pool = check::pool_kingdoms(pool(36).expect("the pool with the Traits"));
+            loop {
+                let k = pool.generate(rng)?;
+                let names: Vec<&str> = k.traits.as_slice().iter().map(|&(t, _)| t.name()).collect();
+                if names.len() == self.0.len() && self.0.iter().all(|t| names.contains(t)) {
+                    return Ok(k);
+                }
+            }
+        }
+    }
+
+    /// Kingdoms of pool 36 with each Trait, and with both, played to their end through the batch
+    /// environment; every row names the Traits' piles as the game has them.
+    #[test]
+    fn a_kingdom_with_each_trait_is_played_to_the_end_through_the_environment() {
+        for traits in [&["Cheap"][..], &["Reckless"], &["Cheap", "Reckless"]] {
+            let n = 4;
+            let mut env = VecEnv::new(n, SEED, Rules::default(), Box::new(WithTraits(traits)), DEFAULT_TURN_LIMIT)
+                .expect("n > 0");
+            let mut a = Arrays::new(n);
+            env.reset(&mut a.buffers()).expect("a game with a Trait is set up");
+            let (mut ended, mut rng) = (0, Rng::new(SEED));
+            for _ in 0..20_000 {
+                for i in 0..n {
+                    let row = &a.obs[i * encode::LEN..(i + 1) * encode::LEN];
+                    let state = env.state(i).expect("a game");
+                    let view = state.observe(state.decision().expect("a decision").actor);
+                    let mut want: Vec<(CardId, CardId)> = view.traits().collect();
+                    want.sort_unstable_by_key(|&(_, pile)| pile);
+                    assert_eq!(want.len(), traits.len(), "{traits:?}");
+                    assert_eq!(encode::Decoded::new(row).traits(), want, "{traits:?}");
+                }
+                let actions: Vec<u16> = (0..n)
+                    .map(|i| {
+                        let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[c as usize]).collect();
+                        legal[rng.below(legal.len() as u32) as usize]
+                    })
+                    .collect();
+                env.step(&actions, &mut a.buffers()).expect("legal answers");
+                assert!(!a.ended_limit.iter().any(|&l| l), "{traits:?}: a game passed the turn limit");
+                ended += a.done.iter().filter(|&&d| d).count();
+                if ended >= 2 * n {
+                    break;
+                }
+            }
+            assert!(ended >= 2 * n, "{traits:?}: {ended} games ended");
+        }
+    }
+
     #[test]
     fn a_row_gives_back_every_reader_of_both_players_observations() {
-        let r = check::lossless(2, SEED, &KINGDOM_CARDS);
+        let r = check::lossless(2, SEED, &KINGDOM_CARDS, check::Limits::default());
         println!("{r}");
         assert!(!r.failed(), "{r}");
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
@@ -1538,7 +1824,7 @@ mod tests {
     #[test]
     fn a_row_gives_back_a_deck_with_an_heirloom() {
         let pool = [&KINGDOM_CARDS[..], &["Pooka"]].concat();
-        let r = check::lossless(40, SEED, &pool);
+        let r = check::lossless(40, SEED, &pool, check::Limits::default());
         println!("{r}");
         assert!(!r.failed() && r.over == 80, "both players after each game: {r}");
     }
@@ -1547,7 +1833,12 @@ mod tests {
     /// reaches Debt, the set-aside card and a purchase: every row gives back every reader.
     #[test]
     fn a_row_gives_back_the_debt_the_way_and_the_event() {
-        let r = check::lossless(60, SEED, crate::selfcheck::pool(35).expect("the pool with the Event"));
+        let r = check::lossless(
+            60,
+            SEED,
+            crate::selfcheck::pool(35).expect("the pool with the Event"),
+            check::Limits::default(),
+        );
         println!("{r}");
         assert!(!r.failed(), "{r}");
         assert!(r.debt > 0 && r.mouse > 0 && r.inherited > 0, "{r}");
@@ -1559,7 +1850,7 @@ mod tests {
     /// possessed turn is among games 12 to 15 (none in 12 games, 88 rows in 16).
     #[test]
     fn a_row_gives_back_every_reader_it_carries_in_possessed_turns() {
-        let r = check::lossless(16, SEED, &KINGDOM_CARDS);
+        let r = check::lossless(16, SEED, &KINGDOM_CARDS, check::Limits::default());
         println!("{r}");
         assert!(!r.failed(), "{r}");
         assert!(r.possessed_turn > 0, "{r}");
@@ -1722,7 +2013,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "320 cards");
         }
         let _copper = ExtraCopper::add(35);
-        let what = "cards in the game that a row of encoding version 2 can encode";
+        let what = "cards in the game that a row of encoding version 3 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 321, max: 320 } }),

@@ -469,6 +469,30 @@ expect landscapes_not_ascending "test result: FAILED" \
 expect capped_game_passes_the_lossless_check "test result: FAILED" \
   "edit src/batch.rs 's/self\.differences > 0 \|\| self\.capped > 0 \|\| self\.unreached > 0/self.differences > 0 || self.unreached > 0/'" \
   "a_lossless_tally_fails_on_a_capped_game"
+expect limited_share_line_ignored "test result: FAILED" \
+  "edit src/batch.rs 's/ \|\| too_many_limited//'" \
+  "a_lossless_tally_fails_on_a_capped_game"
+expect limited_game_dropped_from_the_lossless_count "test result: FAILED" \
+  "edit src/batch.rs 's/r\.limited \+= 1;//'" \
+  "a_game_past_the_turn_limit_is_limited_in_the_lossless_tally"
+expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
+  "edit src/batch.rs 's/(if decisions == limits\.decisions \{\s*r\.)capped/\$1limited/'" \
+  "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
+expect limited_game_counted_as_a_win "test result: FAILED" \
+  "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect row_past_the_turn_limit_not_cut "test result: FAILED" \
+  "edit src/batch.rs 's/w\.turn <= self\.turn_limit/w.turn <= self.turn_limit + 5/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FAILED" \
+  "edit src/turn.rs 's/s\.empty_supply_piles\(\) >= 3/s.empty_supply_piles() >= 4/'" \
+  "a_row_gives_back_every_reader_it_carries_in_possessed_turns"
+expect cut_game_compared_one_turn_short "test result: FAILED" \
+  "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
+  "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
+expect refused_pool_taken_as_the_largest "test result: FAILED" \
+  "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
@@ -557,9 +581,9 @@ expect cheap_lowers_every_pile "test result: FAILED" \
 expect trait_on_a_victory_pile_accepted "test result: FAILED" \
   "edit src/setup.rs 's/self\.piles\.as_slice\(\)\.contains\(&c\) && \(t\.has\(Types::ACTION\) \|\| t\.has\(Types::TREASURE\)\)/self.piles.as_slice().contains(\&c) \&\& t.0 != 0/'" \
   "setup_refuses_a_pile_the_trait_cannot_take"
-expect trait_game_encoded "test result: FAILED" \
-  "edit src/encode.rs 's/if let Some\(\(card, _\)\) = obs\.traits\(\)\.next\(\) \{/if let Some((card, _)) = obs.traits().next().filter(|_| false) {/'" \
-  "a_game_with_a_trait_is_refused_by_the_encoding"
+expect setup_refuses_a_trait_again "test result: FAILED" \
+  "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if obs.traits().next().is_some() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
+  "a_kingdom_with_each_trait_is_played_to_the_end"
 expect second_time_missing_from_the_chain_bound "test result: FAILED" \
   "edit src/setup.rs 's/ \+ self\.again_levels\(table, &plays\)//'" \
   "the_deepest_chain_reaches_the_stack_bound"
@@ -618,6 +642,27 @@ expect trash_record_blind_to_the_tokens "test result: FAILED" \
 expect start_check_blind_to_the_decks "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
   "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
+# The turn and the Traits in the row (encoding version 3). The first two write a fact only one
+# player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
+# the observation takes it from the other player's hand, and the two rows of one state differ.
+expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
+  "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
+expect row_wraps_the_turn_s_coins "test result: FAILED" \
+  "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_calls_a_possessed_turn_ordinary "test result: FAILED" \
+  "edit src/encode.rs 's/\(_, true\) => POSSESSED_TURN,/(_, true) => ORDINARY_TURN,/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
+  "edit src/encode.rs 's/row\[at\] = i16::from\(n\);/if at != f::MOUSE_PLAYED.offset {\n            row[at] = i16::from(n);\n        }/'" \
+  "a_row_counts_the_plays_of_the_way_s_card"
+expect row_names_no_pile_for_a_trait "test result: FAILED" \
+  "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
+  "a_game_with_a_trait_is_accepted_and_its_row_names"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
