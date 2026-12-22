@@ -2915,6 +2915,41 @@ mod tests {
         assert_eq!(logged, vec![entry]);
     }
 
+    /// Reckless Chapel, to P1. World A ends the first time and is asked again; world B picks a
+    /// Copper and is still in it. Nothing has moved, so the start of the second time alone tells
+    /// them apart. Two worlds that both start it and differ in P0's hand alone read the same.
+    #[test]
+    fn the_start_of_a_second_time_alone_tells_two_worlds_apart() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let chapel = |[fourth, top]: [CardId; 2]| {
+            let mut deck = [id::COPPER; 12];
+            deck[0] = top;
+            let mut g = Game::traits(&["Chapel", "Smithy"], &[], &[("Reckless", "Chapel")]);
+            g.arrange(P0, &[id::CHAPEL, id::COPPER, id::COPPER, fourth, id::COPPER], &deck, &[], &[]);
+            g.action_phase();
+            g.play(id::CHAPEL);
+            g.s
+        };
+        let s = chapel([id::COPPER, id::SILVER]);
+        let d = s.decision().expect("Chapel asks");
+        let choices = [Choice::Stop, card(id::COPPER)];
+        assert_eq!(public_answer(&d, choices[0]), public_answer(&d, choices[1]));
+        let chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
+        let [(a, ra), (b, rb)] = choices.map(|c| {
+            let (next, _, shown, _) = world_step(&s, &chance, c).expect("the choice");
+            (next, Read { answer: public_answer(&d, c), shown })
+        });
+        assert_eq!(visible(&a, P1), visible(&b, P1));
+        let mut without = ra.clone();
+        without.shown.retain(|e| e.verb != FOLLOW_AGAIN);
+        assert_eq!(without, rb);
+        assert_eq!(verdict(&a, &b, P1, &[ra, rb.clone()]), Ok(Some(Apart::Observed)));
+        assert!(verdict(&a, &b, P1, &[without, rb]).is_err());
+        let ([x, y], reads) = stepped([s, chapel([id::SILVER, id::COPPER])], P1, &[Choice::Stop], 5);
+        assert!(reads[0].shown.iter().any(|e| e.verb == FOLLOW_AGAIN));
+        assert_eq!(verdict(&x, &y, P1, &reads), Ok(None));
+    }
+
     /// Each way of playing a card is read with its case, as the log holds it: Throne Room on
     /// Village (both put into play, then the Village played again), a Royal Carriage called
     /// from the Tavern mat (put into play) replaying a Village (played again), Overlord playing
