@@ -1168,15 +1168,14 @@ impl TrashRecord {
 struct TurnCounts {
     highways: u8,
     crossroads: u8,
-    /// The latest play of the log was a Highway, which the Way may have replaced.
+    /// The latest play of the log was a Highway, which a Way may replace.
     highway_last: bool,
 }
 
 impl TurnCounts {
-    /// A Highway played by a plain Way lowers no cost, and no play in the log says so.
+    /// A Highway played by a Way lowers no cost: its instructions do not run.
     fn see(&mut self, s: &State, c: Choice) {
-        let plain = matches!(c, Choice::Card(way) if PLAIN_WAYS.contains(&way.name()));
-        if plain && chooses_way(s).is_some() && self.highway_last {
+        if c != Choice::Stop && chooses_way(s).is_some() && self.highway_last {
             self.highways -= 1 + u8::from(reckless_pile(s) == Some(id::HIGHWAY));
         }
     }
@@ -1184,10 +1183,7 @@ impl TurnCounts {
     fn read(&mut self, s: &State, log: &[Entry]) {
         let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
         for e in log {
-            let Entry::Played { card, how, .. } = *e else { continue };
-            if how == Play::Aside && self.highway_last {
-                self.highways -= times(id::HIGHWAY);
-            }
+            let Entry::Played { card, .. } = *e else { continue };
             self.highway_last = card == id::HIGHWAY;
             if card == id::HIGHWAY {
                 self.highways += times(card);
@@ -4097,6 +4093,8 @@ impl Game {
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s, s.turn.number, s.deciding_play(), d, c);
+            self.counts.see(s, c);
+            self.menagerie.highways = self.counts.highways;
             self.menagerie.see(s, s.turn.kind, d, c);
             self.counted.see(s, d, c);
             (self.counted.again, self.counted.mate_stopped) = (Vec::new(), false);
@@ -4117,8 +4115,6 @@ impl Game {
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
         self.way_gifts.see(s, d, c);
-        self.counts.see(s, c);
-        self.menagerie.highways = self.counts.highways;
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
@@ -5615,6 +5611,11 @@ mod tests {
         let mut g = kit::Game::new(&["Highway", "Scrap"]);
         g.arrange(kit::P0, &[id::HIGHWAY, id::SCRAP, id::SILVER, id::ESTATE], &[id::COPPER; 10], &[], &[]);
         assert_eq!(under_the_records(g, &[id::HIGHWAY, id::SCRAP, id::SILVER].map(Some)).0, None);
+        // Way of the Mouse's Scrap in place of the Highway trashes the one card left in the same step:
+        // no cost is lowered.
+        let mut g = kit::Game::mouse(&["Highway"], "Scrap", Rules::default(), 17);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::SILVER], &[id::COPPER; 10], &[], &[]);
+        assert_eq!(under_the_records(g, &[id::HIGHWAY, id::WAY_OF_THE_MOUSE].map(Some)).0, None);
     }
 
     /// Trade's Silvers come after everything the trashed card triggers, whoever asks in between: the
