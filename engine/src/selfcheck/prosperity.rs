@@ -19,7 +19,7 @@ enum Gain {
     None,
     /// Expand or Anvil, before the card that opens the gain has moved.
     Waits(CardId),
-    UpTo(u8),
+    UpTo(Cost),
     /// Forge: the sum so far.
     Exactly(u8),
 }
@@ -100,7 +100,9 @@ impl ProsperityRecord {
             self.tokens[player.index()] += follows;
             (self.latest, self.latest_tokens) = (Some(player), follows);
         }
+        // Followed twice (Reckless), the second time has no entry of its own in the log.
         self.gain = match card {
+            c if reckless_pile(s) == Some(c) => Gain::None,
             c if c == id::EXPAND || c == id::ANVIL => Gain::Waits(c),
             c if c == id::FORGE => Gain::Exactly(0),
             _ => Gain::None,
@@ -121,10 +123,10 @@ impl ProsperityRecord {
     ) -> Option<String> {
         match (self.gain, verb) {
             (Gain::Waits(by), Verb::Trash) if by == id::EXPAND => {
-                let coins = cards.first().map_or(0, |&c| cost(s, c).coins);
-                self.gain = Gain::UpTo(coins + 3);
+                let cap = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
+                self.gain = Gain::UpTo(cap.plus(3));
             }
-            (Gain::Waits(by), Verb::Discard) if by == id::ANVIL => self.gain = Gain::UpTo(4),
+            (Gain::Waits(by), Verb::Discard) if by == id::ANVIL => self.gain = Gain::UpTo(Cost::coins(4)),
             (Gain::Exactly(sum), Verb::TrashTogether) => {
                 let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(s, c).coins));
                 self.gain = Gain::Exactly(trashed);
@@ -133,7 +135,7 @@ impl ProsperityRecord {
                 let allowed = std::mem::take(&mut self.gain);
                 let got = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
                 let fits = match allowed {
-                    Gain::UpTo(n) => got.le(Cost::coins(n)),
+                    Gain::UpTo(cap) => got.le(cap),
                     Gain::Exactly(n) => got == Cost::coins(n),
                     _ => true,
                 };
@@ -141,7 +143,9 @@ impl ProsperityRecord {
             }
             _ => {}
         }
-        if self.vault && verb == Verb::DiscardTogether && player == before.turn.player {
+        // The counters are the turn's: a step that passed to a later turn says nothing of them.
+        let same_turn = s.turn.number == before.turn.number;
+        if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;
             let got = s.turn.coins - before.turn.coins;
             return (got != count).then(|| format!("Vault gave {got} coins for {count} cards"));
@@ -164,7 +168,10 @@ impl ProsperityRecord {
 
 /// Bank is worth a coin for each Treasure in play, itself included.
 fn bank(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
-    if d.kind.asker != Asker::Turn(Phase::Treasure) || c != Choice::Card(id::BANK) {
+    if d.kind.asker != Asker::Turn(Phase::Treasure)
+        || c != Choice::Card(id::BANK)
+        || s.turn.number != before.turn.number
+    {
         return None;
     }
     let follows = 1 + u16::from(reckless_pile(before) == Some(id::BANK));
@@ -180,7 +187,8 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
-    if !(direct || repeated) || !counted || before.has_way() || reckless_pile(before) == Some(card) {
+    let other_turn = s.turn.number != before.turn.number;
+    if !(direct || repeated) || !counted || other_turn || before.has_way() || reckless_pile(before) == Some(card) {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));

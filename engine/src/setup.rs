@@ -1947,6 +1947,36 @@ mod tests {
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
+    /// King's Court is ten more cards that play a card, so some of the deepest chains no longer
+    /// fit: setup refuses those kingdoms by the stack. Forge, whose set is of any size, is not
+    /// refused with Tomb.
+    #[test]
+    fn prosperity_bounds_and_the_kingdoms_setup_refuses() {
+        let forge = Kingdom::from_names(&["Village", "Forge"], &["Tomb"]).expect("runs");
+        assert!(forge.stack_bound() < STACK_CAP / 2, "{}", forge.stack_bound());
+
+        let mut rng = Rng::new(53);
+        let (mut refused, mut had, mut worst) = (0u32, 0u32, 0);
+        for _ in 0..20_000 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::PROSPERITY_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            if k.piles.as_slice().contains(&id::KINGS_COURT) {
+                had += 1;
+            } else {
+                let free =
+                    (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]));
+                k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::KINGS_COURT;
+            }
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(SetupError::Capacity { .. }) => refused += 1,
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+        println!("20,000 kingdoms of pool 53 with King's Court ({had} drew it): refused {refused}; worst accepted stack bound {worst}");
+        assert!(refused * 20 < 20_000, "{refused}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.
