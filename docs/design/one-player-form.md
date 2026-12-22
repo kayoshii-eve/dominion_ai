@@ -89,7 +89,7 @@ AI の学習の1段目は、1人が決まった Supply で一人で遊び、目�
 
 読み方:
 
-- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、Province の数が空席の決定の後に減ったら止まる。決まりで終わった対局の最後の `step` が空席の決定に答えていても止まる。
+- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、空の山は、対局の最初の決定で札があった山だけを数える（Supply の外にある Cursed Gold は 0 枚から始まるが、山ではない）。空席の決定に答えた `step` で Province が減るか対局が終わっても、その時のターンか、その前の学習者のターンで数える。答えが1つの学習者の決定は尋ねられずに答えられるので、Workshop が最後の Estate を取った後、Militia への空席の答えで対局が終わることがある。
 - 対局の最後の位置は返らない。終わった対局の Province と空の山は、`step` がその行に渡す最後の Supply（`Batch.ended_card`、`Batch.ended_supply`）から読む。ターンの上限で終わった対局も同じである。
 - `money`、`militia`、`witch` では、学習者の終わりの点が「Province × 6 + 初めの Estate 3」の形で、読んだ Province の数と合わなければ止まる。どの実行も止まらなかった。
 - `money` が3山の終わりに届かないのは、いつも Province が先に尽き、空の山が Province の1つだけで終わるからである。

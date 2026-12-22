@@ -29,7 +29,8 @@ class Batch:
     The last position of a game is never returned. Its final Supply, which both players see, is
     in ``ended_card`` and ``ended_supply`` of the row, by the card slots of the game that ended,
     not of the game the row now shows: ``ended_card`` is its rows' ``card`` field and
-    ``ended_supply`` the cards of each left in the Supply. Both are given at the turn limit too.
+    ``ended_supply`` the cards of each left in the Supply; a kind that never had a pile there is
+    0, as an empty pile is. Both are given at the turn limit too.
     Where ``done`` is false they are -1 and 0.
 
     The arrays belong to the call that wrote them. A call given ``out=batch`` overwrites them in
