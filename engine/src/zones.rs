@@ -4674,7 +4674,10 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 27] = [
+        const WEIGHTED: [&str; 30] = [
+            "AsideToHand",
+            "AsideToHand",
+            "DiscardFromTop",
             "Draw",
             "Draw",
             "Look",

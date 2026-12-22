@@ -1044,8 +1044,9 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
 /// card of Storeroom's second discard; four, less one for each printed Treasure of the hand Poor
 /// House showed. Only with `auto_single` off, where a step holds one play's coins, and for a step
 /// with one Poor House followed once.
-fn counted_coins_differ(before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
-    if before.rules.auto_single || s.turn.number != before.turn.number {
+fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    let paid_debt = c == Choice::PAY_DEBT;
+    if before.rules.auto_single || paid_debt || s.turn.number != before.turn.number {
         return None;
     }
     let had = u32::from(before.turn.coins);
@@ -3409,7 +3410,7 @@ impl Game {
         if self.failure.is_none() {
             let dark = forager_differs(&before, s, d, c)
                 .or_else(|| dark_ages_differs(s, d, c, &log))
-                .or_else(|| counted_coins_differ(&before, s, d, &log));
+                .or_else(|| counted_coins_differ(&before, s, d, c, &log));
             self.failure = dark.map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
@@ -5057,10 +5058,10 @@ mod tests {
             before.clone().step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
             let log = watched.journal.seen_by(P1);
             g.step(c);
-            assert_eq!(counted_coins_differ(&before, &g.s, d, &log), None, "{c:?}");
+            assert_eq!(counted_coins_differ(&before, &g.s, d, c, &log), None, "{c:?}");
             let mut wrong = g.s;
             wrong.turn.coins += 1;
-            if counted_coins_differ(&before, &wrong, d, &log).is_some() {
+            if counted_coins_differ(&before, &wrong, d, c, &log).is_some() {
                 counted.push(g.coins() - before.turn.coins);
             }
         }
