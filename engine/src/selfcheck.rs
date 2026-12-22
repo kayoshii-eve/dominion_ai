@@ -747,6 +747,12 @@ impl HexRecord {
                 return Some(format!("{p:?} holds the States {:b}, by the log {held:?}", s.tokens[p.index()].states));
             }
         }
+        // Famine shuffles back, and War discards, what they turned up: between two plays no card is
+        // set aside (Dominion-Nocturne-Rules p.10, p.11).
+        let left = |p| s.size(Loc::Aside(p)) > 0;
+        if matches!(asks, Some((Asker::Turn(_), 0))) && (left(Player::P0) || left(Player::P1)) {
+            return Some("a card a Hex turned up is still set aside".to_string());
+        }
         // Dominion-Nocturne-Rules p.10: returned when the Buy phase begins, before a Treasure. The
         // window that returns it asks in the same phase.
         let window = asks == Some((Asker::Turn(Phase::Treasure), 1));
@@ -3406,6 +3412,9 @@ mod tests {
             let e = says(record, s, &log);
             assert!(e.contains(says_so), "{log:?}: {e}");
         }
+        let mut aside = g;
+        aside.run_steps(&[crate::turn::Step::RevealTop { player: P1, n: 2 }]);
+        assert!(says(record, &aside.s, &[]).contains("still set aside"));
         let mut held = g;
         held.hold(P1, StateCard::Miserable);
         assert!(says(record, &held.s, &[]).contains("holds the States"), "{}", says(record, &held.s, &[]));

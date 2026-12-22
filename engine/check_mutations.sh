@@ -727,10 +727,11 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
 
 # Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
 # ends, not as it begins; Miserable's points counted again when it is turned over; the card put back
-# for Haunting shown; Famine's cards put back without the shuffle; a Hex received by one player alone
-# left out of the discard pile; a player Moat protected following the Hex; Deluded returned with no
-# effect on the turn; the Hexes left out of the bounds; a game with Werewolf encoded; the self-check's
-# record blind to the States; the observation check forgetting all Famine revealed.
+# for Haunting shown; Famine's cards put back without the shuffle, left set aside, or not shuffled
+# when it puts none back; a Hex received by one player alone left out of the discard pile; a player
+# Moat protected following the Hex; Deluded returned with no effect on the turn; the Hexes left out of
+# the bounds; a game with Werewolf encoded; the self-check's record blind to the States; the
+# observation check forgetting all Famine revealed.
 expect a_hex_for_each_player "test result: FAILED" \
   "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
   "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
@@ -746,6 +747,12 @@ expect haunting_shows_the_card "test result: FAILED" \
 expect famine_without_the_shuffle "test result: FAILED" \
   "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \
   "famine_discards_the_actions_of_three_and_shuffles_the_rest selfcheck_runs_clean_with_werewolf"
+expect famine_leaves_the_cards_aside "test result: FAILED" \
+  "edit src/cards/nocturne/famine.rs 's/    plan\.shuffle_aside_into_deck\(p\);\n//'" \
+  "selfcheck_runs_clean_with_werewolf"
+expect famine_shuffles_only_what_it_puts_back "test result: FAILED" \
+  "edit src/zones.rs 's/if n == 0 && o\.deck\.cells\(\)\.iter\(\)\.all\(\|c\| c\.card\(\)\.is_none\(\)\) \|\|/if n == 0 ||/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest"
 expect single_hex_never_discarded "test result: FAILED" \
   "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
   "one_player_receives_the_next_hex_and_it_is_discarded"
