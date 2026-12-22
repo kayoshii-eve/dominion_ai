@@ -104,7 +104,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 ### 6. 結果
 
 - 対局を終えた `step` の行は `done` が真で、`score`（席ごとの勝利点）と `outcome`（席ごとに勝ち 1、引き分け 0、負け -1）、`ended_game`（終わった対局の番号）、`ended_seat_a` を持つ。`done` でない行では、これらは 0 である。
-- 終わった対局の最後の位置は返さない。両方のプレイヤーに見える最後の Supply だけを、`ended_card` と `ended_supply`（どちらも行ごとに 63 個）で返す。`ended_card` は終わった対局の種類のカード番号で、その対局の行の `card` の欄と同じ並びである。`ended_supply` は同じ添字の種類が Supply に残した枚数である。Supply に山のない種類（Pooka の対局の Cursed Gold など）も 0 で、尽きた山と区別が付かない。空の山を数える時は、対局の初めの行で Supply に札があった種類だけを数える。行はすでに次の対局を見せるので、`card` の欄とは対応しない。ターンの上限で終わった対局でも返す。`done` でない行では、`ended_card` は -1、`ended_supply` は 0 である。
+- 終わった対局の最後の位置は返さない。両方のプレイヤーに見える最後の Supply と廃棄置き場だけを、`ended_card`、`ended_supply`、`ended_trash`（どれも行ごとに 63 個）で返す。`ended_card` は終わった対局の種類のカード番号で、その対局の行の `card` の欄と同じ並びである。`ended_supply` は同じ添字の種類が Supply に残した枚数である。Supply に山のない種類（Pooka の対局の Cursed Gold など）も 0 で、尽きた山と区別が付かない。空の山を数える時は、対局の初めの行で Supply に札があった種類だけを数える。行はすでに次の対局を見せるので、`card` の欄とは対応しない。`ended_trash` は同じ添字の種類が廃棄置き場にある枚数である。どれもターンの上限で終わった対局でも返す。`done` でない行では、`ended_card` は -1、`ended_supply` と `ended_trash` は 0 である。
 - 勝ち負けはエンジンの `GameResult::winner` から作る。勝利点が多い方が勝ち、同点ならターンの少ない方が勝ち、ターンも同じなら引き分けである（Dominion2nd の PDF 6 ページ目）。2人戦では先手のターンが後手より少なくなることはないので、同点で先手が勝つことはない。
 - 終わった対局の行には、種の列の次の対局がすぐに入る。行が新しい対局を取る順は、行の番号の小さい順である。
 - ターンの上限で終わった対局（`ended_limit` が真）は結果を持たない。その行の `score` と `outcome` の 0 は「結果なし」の意味で、引き分けでも 0 点でもない。足す、平均する、勝ち負けとして比べる、のどれにも使わない。`dominion.Tally` は、勝ち、引き分け、点、勝率、平均の点を点のついた対局（`games - limited`）だけで数え、上限で終わった対局は専用の行にだけ出す。点のついた対局がなければ、勝率と平均の点は 0 でなく `-` と出す。表の行は、点のついた対局で数えるか（`scored games going first`、`Tally.scored_first`）、見出しの `games N, S scored` と専用の行でそうでないと言うか、のどちらかである。`Tally.add` の `limited` は必須で、名前でしか渡せない。README のプレイヤーごとの遷移の例は、上限で終わった対局の最後の遷移（報酬 0、次の観測なし。引き分けの終わりと見分けがつかなくなる）を作らない。
@@ -228,6 +228,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `ended_limit` | (n,) | bool | 終わった対局はターンの上限を超えて終わった。結果を持たない（`score` と `outcome` の 0 は引き分けでも 0 点でもない） |
 | `ended_card` | (n, 63) | int16 | 終わった対局の種類のカード番号。種類がない添字と `done` でない行は -1 |
 | `ended_supply` | (n, 63) | int16 | 終わった対局の最後の Supply の枚数。添字は `ended_card` と同じ |
+| `ended_trash` | (n, 63) | int16 | 終わった対局の廃棄置き場の枚数。添字は `ended_card` と同じ |
 
 `Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
@@ -310,7 +311,7 @@ Rust の検査（`cd engine && cargo run --release --locked --example batch -- c
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
-- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席と最後の Supply（`ended_card`、`ended_supply`）を持ち（上限で打ち切った対局は `ended_limit` で、結果を持たない）、ほかの行が結果を持たず、上限を超えたターンの行がないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
+- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席と最後の Supply と廃棄置き場（`ended_card`、`ended_supply`、`ended_trash`）を持ち（上限で打ち切った対局は `ended_limit` で、結果を持たない）、ほかの行が結果を持たず、上限を超えたターンの行がないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
 - `possessed_worlds`: Possession を入れた王国を欲張りの方策で打ち、Possession のターンの決定（操る人が決める）と、それより前に操られたプレイヤーの後の決定で、本物の状態と、決める人の観測から `determinize` した状態の `actor_row` を比べる。操る人は操られる人の手札を見るが、捨て札と見ていない山札は見ないので、2つの世界はそこで違う。main の `obscheck::possessed_worlds` は観測が等しいことを示し、こちらはその観測から書いた行と印が等しいことを示す。
 - `equivalence`: `auto_single` の真と偽の両方で、並べて進めた対局の最後の状態が、`game_seeds` から1局ずつ `State::step` で進めた状態と等しい。
 - `reproducible` と `seats_alternate`: 同じ種の2回の実行で呼び出しの配列が全部同じで、対局の行の並びと結果が行の数 1、7、64、256 で同じであること、席が1局おきに入れ替わること。

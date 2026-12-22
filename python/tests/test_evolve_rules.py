@@ -55,7 +55,8 @@ def test_the_bot_answers_each_row_by_that_row_alone(kingdom):
 
 def test_a_discard_or_trash_gives_up_dead_cards_and_spare_copper_only():
     dead = {choice_of(c) for c in ("Curse", "Estate", "Duchy", "Province", "Gardens")}
-    allowed = {"Cellar": dead, "Chapel": dead | {choice_of("Copper")}}
+    trashable = dead - {choice_of("Province")}
+    allowed = {"Cellar": dead, "Chapel": trashable | {choice_of("Copper")}}
     checked = dict.fromkeys(allowed, 0)
     for card, kingdom in (("Cellar", "First Game"), ("Chapel", "Silver & Gold")):
         rules = (Rule("Gold"), Rule(card, OwnAtMost(card, 0)), Rule("Silver"))
@@ -64,12 +65,37 @@ def test_a_discard_or_trash_gives_up_dead_cards_and_spare_copper_only():
         for obs, mask, actions in seen.batches:
             here = obs[:, layout.FIELDS["asker_kind"].offset] == 1
             for row, answer in zip(mask[here], actions[here]):
-                if any(row[c] for c in dead):
+                if any(row[c] for c in (dead if card == "Cellar" else trashable)):
                     assert answer in allowed[card], "a dead card was offered and the answer gave up none"
                     checked[card] += 1
                 else:
                     assert answer == STOP or answer in allowed[card]
     assert all(checked.values()), checked
+
+
+@pytest.mark.parametrize("kingdom", ["Size Distortion", "Deck Top", "Silver & Gold"])
+def test_the_bot_never_trashes_a_province(kingdom):
+    seen = Recorded(card_heavy(kingdom))
+    evaluate_goals(seen, SETS[kingdom], 1, 24)
+    obs = np.concatenate([o for o, _, _ in seen.batches])
+    province = (layout.get(obs, "card") == card_number("Province"))
+    known = layout.get(obs, "known")
+    assert (known[:, layout.ZONES.index("hand0")] * province).any() or (known[:, layout.ZONES.index("hand1")] * province).any()
+    assert not (known[:, layout.ZONES.index("trash")] * province).any()
+
+
+def test_remodel_turns_a_gold_into_a_province_before_a_province():
+    seen = Recorded(card_heavy("First Game"))
+    evaluate_goals(seen, SETS["First Game"], 1, 24)
+    gold, province, both = choice_of("Gold"), choice_of("Province"), 0
+    for obs, mask, actions in seen.batches:
+        remodel = obs[:, layout.FIELDS["asker_kind"].offset] == 1
+        remodel &= obs[:, layout.FIELDS["asker"].offset] == card_number("Remodel")
+        remodel &= (obs[:, layout.FIELDS["step"].offset] == 0) & mask[:, gold] & mask[:, province]
+        left = (layout.get(obs, "known")[:, layout.ZONES.index("supply")] * (layout.get(obs, "card") == card_number("Province"))).sum(axis=1)
+        assert (actions[remodel & (left > 0)] == gold).all()
+        both += int((remodel & (left > 0)).sum())
+    assert both
 
 
 @pytest.mark.parametrize("kingdom", ["Size Distortion", "Sleight of Hand"])
@@ -96,7 +122,7 @@ def test_mutation_and_crossover_keep_a_genome_a_valid_bot(kingdom):
 
 def test_a_tiny_search_improves_on_a_poor_start_and_repeats_from_its_seed():
     def best(seed):
-        seen = search("First Game", 2, seed, population=12, evaluations=120, games=20,
+        seen = search("First Game", 1, seed, population=12, evaluations=120, games=20,
                       seeds={"nothing": Genome(())}, log=lambda line: None)
         assert seen[Genome(())] == 100.0
         return min(seen.items(), key=lambda item: (item[1], len(item[0].rules)))

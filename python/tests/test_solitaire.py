@@ -12,7 +12,7 @@ import pytest
 
 import dominion as dm
 from dominion import solitaire
-from dominion.bots import BigMoneyGreening
+from dominion.bots import BigMoneyGreening, FixedBot, OwnAtMost, Rule, View
 from dominion.layout import FIELDS, PHASES
 from dominion.policies import BigMoney, choice_of
 
@@ -197,9 +197,81 @@ def test_a_pile_emptied_by_the_last_asked_gain_ends_the_game():
 
 
 def test_a_province_gained_by_the_last_asked_decision_before_the_cut_is_counted():
-    # Remodel gains the fourth Province on turn 126, the last within the limit.
-    ended = the_first_game_to_end(215, turn_limit=126)
-    assert ended.limited and ended.provinces == {4: 63}
+    # The fourth Province held is gained on turn 67, the last within the limit, by an answer after
+    # which no row is shown.
+    ended = the_first_game_to_end(2, turn_limit=67)
+    assert ended.limited and ended.provinces == {4: 34}
+
+
+def trashing_provinces(kingdom):
+    """A rule that buys Provinces and every trasher of ``kingdom``, and on every other turn
+    trashes the Provinces it can: Remodel then takes something else."""
+    trashers = [c for c in ("Chapel", "Sentry", "Remodel") if c in solitaire.SETS[kingdom]]
+    rules = (Rule("Province"), Rule("Gold"), *(Rule(c, OwnAtMost(c, 0)) for c in trashers), Rule("Silver"))
+    bot, province = FixedBot(rules, tuple(trashers)), choice_of("Province")
+
+    def policy(obs, mask):
+        actions = bot(obs, mask)
+        odd = obs[:, FIELDS["turn_number"].offset] % 4 < 2
+        asker = np.where(obs[:, FIELDS["asker_kind"].offset] == 1, obs[:, FIELDS["asker"].offset], -1)
+        step = obs[:, FIELDS["step"].offset]
+        deck = solitaire.get(obs, "deck_position")[np.arange(len(obs)), obs[:, FIELDS["viewer"].offset]]
+        for i in np.flatnonzero(odd):
+            if asker[i] == dm.card_number("Chapel") and mask[i, province]:
+                actions[i] = province
+            elif asker[i] == dm.card_number("Remodel") and step[i] == 0 and mask[i, province]:
+                actions[i] = province
+            elif asker[i] == dm.card_number("Remodel") and step[i] == 1 and mask[i, choice_of("Estate")]:
+                actions[i] = choice_of("Estate")
+            elif asker[i] == dm.card_number("Sentry") and step[i] == 0 and deck[i, 0] == dm.card_number("Province"):
+                actions[i] = int(mask[i].argmax())  # the first mode trashes
+        return actions
+
+    return policy
+
+
+def test_the_province_goals_of_2100_games_that_trash_equal_a_count_of_the_cards_held():
+    """Each game has an uncut twin, answered alike, whose true position gives the cards the
+    learner holds after every step, the one that cuts the game too."""
+    seen = Counter()
+    for kingdom in ("First Game", "Size Distortion", "Silver & Gold"):
+        policy, cards = trashing_provinces(kingdom), solitaire.SETS[kingdom]
+        for seed in range(700):
+            cut, twin = dm.VecEnv(1, seed, kingdom=cards, turn_limit=60), dm.VecEnv(1, seed, kingdom=cards)
+            driver, other = solitaire.Driver(cut), twin.reset()
+            seat = int(other.seat_a[0])
+            first, held, ended = {}, 0, []
+            while not ended:
+                turn = int(solitaire.own_turn_of(other.obs[:, FIELDS["turn_number"].offset], other.seat_a)[0])
+                if len(driver.rows):
+                    answers = policy(driver.obs, driver.mask)
+                    taken = answers
+                else:
+                    answers, taken = np.zeros(0, np.int64), solitaire.decline(other.mask)[0]
+                before = twin.debug_true_game(0, 0)
+                other = twin.step(taken, out=other)
+                [*ended] = driver.step(answers)
+                if other.done[0]:
+                    before.step(int(taken[0]))
+                    position = before
+                else:
+                    position = twin.debug_true_game(0, 0)
+                now = int(View(position.observe(seat)[0][None]).own_count("Province")[0])
+                seen["fell"] += now < held
+                held = now
+                for k in solitaire.PROVINCE_GOALS:
+                    if held >= k:
+                        first.setdefault(k, turn)
+            [game] = ended
+            assert game.provinces == first, (kingdom, seed)
+            left = driver._batch.ended_supply[0] * (driver._batch.ended_card[0] == dm.card_number("Province"))
+            gone = 8 - int(left.sum())
+            seen["games"] += 1
+            seen["cut with a count the trash lowers"] += game.limited and held < 4 <= gone
+            seen["lost after being held"] += 4 in first and held < 4
+    assert seen["games"] >= 2000
+    for name in ("fell", "cut with a count the trash lowers", "lost after being held"):
+        assert seen[name] > 0, (name, seen)
 
 
 def last_estate_before_militia(obs, mask):

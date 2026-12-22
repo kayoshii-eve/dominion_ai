@@ -108,6 +108,7 @@ fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize, usize) {
         (vec![0i16; 2 * n], vec![0i8; 2 * n], vec![0u64; n], vec![0u8; n]);
     let mut ended_limit = vec![false; n];
     let (mut ended_card, mut ended_supply) = (vec![0; n * encode::KINDS], vec![0; n * encode::KINDS]);
+    let mut ended_trash = vec![0; n * encode::KINDS];
     let mut out = Buffers {
         obs: &mut obs,
         mask: &mut mask,
@@ -122,6 +123,7 @@ fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize, usize) {
         ended_limit: &mut ended_limit,
         ended_card: &mut ended_card,
         ended_supply: &mut ended_supply,
+        ended_trash: &mut ended_trash,
     };
     env.reset(&mut out).expect("random kingdoms set up");
     let mut agents = [Rng::new(seed ^ 0xa), Rng::new(seed ^ 0xb)];

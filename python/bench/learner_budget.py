@@ -22,7 +22,7 @@ search would from a sampled position.
     uv run --locked python bench/learner_budget.py search
 
 ``goal2`` plays a fixed rule as the learner and prints ``dominion.evaluate``'s summary of goal 2 (the
-8th Province, docs/design/one-player-form.md) over games 0 to 1,999.
+8 Provinces held, docs/design/one-player-form.md) over games 0 to 1,999.
 ``search`` tries a small grid of Smithy rules without end-game buying on one seed and prints the
 mean ``min(T, C)`` of each, to pick the "pure-goal" rule of docs/design/stage1-learner.md.
 """
@@ -177,7 +177,7 @@ def problem(learner_name: str, kingdom: str | None, games: int, rows: int, seed:
 
 
 def goal2_result(learner, games: int, rows: int, seed: int, kingdom: str, cap: int) -> Evaluation:
-    """Goal 2 (the 8th Province) of games 0 to ``games`` - 1."""
+    """Goal 2 (8 Provinces held) of games 0 to ``games`` - 1."""
     return evaluate(learner, SETS[kingdom], 2, seed, games, cap=cap, rows=rows)
 
 

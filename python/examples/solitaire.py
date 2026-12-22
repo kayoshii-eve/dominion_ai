@@ -1,7 +1,7 @@
 """One learner beside an idle seat, played by a fixed buy rule: ``dominion.solitaire``.
 
-The run prints, over complete games, the learner's own turn on which it gained its 4th and its
-8th Province and on which the game ended on three empty piles, the games cut by the turn limit,
+The run prints, over complete games, the learner's own turn on which it first held 4 and 8
+Provinces and on which the game ended on three empty piles, the games cut by the turn limit,
 and the wall time.
 
     uv run --locked python examples/solitaire.py --games 2000 --rows 256 --seed 1

@@ -216,6 +216,8 @@ _COST = {
 _CARDS = {card_number(name): name for name in _COST}
 # Cards that only give points: no solitaire goal counts points, so in a deck they are dead weight.
 _DEAD = ("Curse", "Province", "Duchy", "Estate", "Gardens")
+# Goals 1 and 2 count the Provinces held, so no answer gives one up for good.
+_TRASHABLE = tuple(c for c in _DEAD if c != "Province")
 _CARD = layout.FIELDS["card"]
 _KNOWN = layout.FIELDS["known"]
 _VIEWER = layout.FIELDS["viewer"].offset
@@ -271,8 +273,8 @@ class CardAnswers:
         def stop_or(answer: int | None) -> int | None:
             return answer if answer is not None else (STOP if STOP in legal else None)
 
-        def unwanted(*more: str) -> int | None:
-            return stop_or(next((choice_of(n) for n in offered if n in _DEAD or n in more), None))
+        def unwanted(*cards: str) -> int | None:
+            return stop_or(next((choice_of(n) for n in offered if n in cards), None))
 
         def spare_copper() -> tuple[str, ...]:
             """Copper is dead weight once the other Treasures are worth 3 coins."""
@@ -289,9 +291,9 @@ class CardAnswers:
 
         match asker, step:
             case "Cellar", _:
-                return unwanted()
+                return unwanted(*_DEAD)
             case "Chapel", _:
-                return unwanted(*spare_copper())
+                return unwanted(*_TRASHABLE, *spare_copper())
             case "Moneylender", _:
                 return stop_or(first("Copper"))
             case "Mine", 0:
@@ -300,10 +302,10 @@ class CardAnswers:
             case "Mine", _:
                 return first("Gold", "Silver", "Copper")
             case "Remodel", 0:
-                # A Province or a Gold turned into a Province is one more Province gained.
-                to_province = ("Province", "Gold") if pile.get("Province") else ()
+                # A Gold turned into a Province is one more held; a Province turned into one loses none.
+                gold, province = (("Gold",), ("Province",)) if pile.get("Province") else ((), ())
                 rest = sorted(offered, key=lambda n: _COST[n])
-                return first(*to_province, "Duchy", "Curse", "Estate", "Copper", *rest)
+                return first(*gold, "Duchy", "Curse", "Estate", "Copper", *province, *rest)
             case "Remodel", _:
                 return first("Province") or gain()
             case "Workshop", _:
@@ -331,7 +333,7 @@ class CardAnswers:
                 # The row is the same before the first and the second card when the first was
                 # kept, so both answers read the top card alone.
                 top = _CARDS.get(int(row[_DECK.offset + viewer * _DECK.shape[1]]))
-                return _TRASH_MODE if top in _DEAD or top in spare_copper() else _BACK_MODE
+                return _TRASH_MODE if top in _TRASHABLE or top in spare_copper() else _BACK_MODE
             case "Sentry", _:
                 return _FIRST_MODE
         return None

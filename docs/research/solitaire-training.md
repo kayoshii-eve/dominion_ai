@@ -1,6 +1,6 @@
 # 1段目の学習: First Game の目標 2
 
-[1段目の学習者](../design/stage1-learner.md) の候補 (a) を PPO で学ばせた結果である。目標 2 は 8 枚目の Province で、小さいほどよい。値は min(T, C)（T は届いた自分のターン、C は 100）の平均である。
+[1段目の学習者](../design/stage1-learner.md) の候補 (a) を PPO で学ばせた結果である。目標 2 は Province を同時に 8 枚持ったターンで、小さいほどよい。学習と評価は、得た Province を数える版の環境で回した。終わりの方策は札を廃棄する王国の札（Remodel、Mine）を買わない（下の「目標 2 の学習曲線」の枚数）ので、持つ枚数で数えても同じ値になる。途中の学習の局が廃棄をした数は測っていない。値は min(T, C)（T は届いた自分のターン、C は 100）の平均である。
 
 結果は、到達点に届いていない。種 10001 の 2,000 局で、学習者は 23.97 ターン、固定の規則 `smithy-pure` は 23.64 ターンで、差は +0.34（95% 区間 +0.21 から +0.47）だった。学習は種 1 の 1 回で、約 2,000 万決定、約 30 分である。
 
@@ -39,7 +39,7 @@ uv run --locked --group learn python examples/train_solitaire.py --kingdom "Firs
 
 ## 返り値だけでは学べない
 
-一様に選ぶ方策は、4 枚目の Province に一度も届かない。
+一様に選ぶ方策は、Province 4 枚に一度も届かない。
 
 ```sh
 uv run --locked python -c 'from dominion.policies import Uniform; from dominion.evaluate import evaluate_goals; from dominion.solitaire import SETS; r = evaluate_goals(Uniform(1), SETS["First Game"], 1, games=1000, rows=256); print({g: e.summary().reached for g, e in r.items()})'

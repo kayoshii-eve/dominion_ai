@@ -26,9 +26,9 @@ bootstrapped: the return is complete.
 **How the last decision learns of the end.** Goal 3, and every truncation, arrives with the step
 that ends the game, as does a Province goal reached by the answer that ends it. That
 step may be an answer of the idle seat, after the learner's last decision. A Province goal
-reached before the game is over shows in the Supply at the learner's next decision (in the same turn
+reached before the game is over shows in the row of the learner's next decision (in the same turn
 if a buy is left, else after the idle seat has played), or arrives with the cut if no decision comes
-before it; that resolves the decision that gained the Province, with T its own turn. The learner
+before it; that resolves the decision after which the count was held, with T its own turn. The learner
 never sees that next decision: the rest of the game is played by ``dominion.policies.BigMoney``,
 because a ``VecEnv`` cannot reset one row. A goal reached on the learner's C-th turn counts, the cut
 that follows notwithstanding: the return is -C and the episode reads terminated.
@@ -56,7 +56,7 @@ from dominion.solitaire import PROVINCE_GOALS, Driver, _provinces_shown, own_tur
 __all__ = ["GOALS", "Resolved", "SolitaireEnv", "advantages"]
 
 GOALS = (1, 2, 3)
-"""The goals of ``dominion.solitaire``: the 4th Province, the 8th Province, three empty piles."""
+"""The goals of ``dominion.solitaire``: 4 Provinces held, 8 Provinces held, three empty piles."""
 
 _EXTRA_TURN_CARDS = frozenset({"Outpost", "Possession"})
 _TURN_NUMBER = FIELDS["turn_number"].offset
