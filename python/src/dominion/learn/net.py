@@ -5,7 +5,8 @@ counts), the second zero when the pile has no Trait; the present slots are
 pooled by sum and by maximum, so the output does not depend on the order of the slots. A trunk
 reads the pooled vector and the context. The policy head gives the ``FIRST_CARD`` actions that
 are not cards (modes and Stop) and one vector, whose inner product with each card's embedding is
-that card's logit. The value head gives one number, the predicted return (for stage 1, minus the
+that card's logit. With ``own_output`` the policy head takes the inner product with card vectors
+of its own, 0 at first, so a card that was never a legal action keeps logit 0. The value head gives one number, the predicted return (for stage 1, minus the
 own turns left).
 """
 
