@@ -25,8 +25,7 @@ import dominion as dm
 from dominion.layout import FIELDS, PHASES
 from dominion.policies import BigMoney, choice_of
 
-# bench/learner_budget.py imports decline and own_turn_of from this file.
-from dominion.solitaire import SETS, decline, own_turn_of, run
+from dominion.solitaire import SETS, run
 
 CHEAP_CARDS = ("Cellar", "Chapel", "Moat", "Harbinger", "Merchant", "Vassal", "Village", "Workshop")
 """The base set's kingdom cards that cost 2, then those that cost 3: with the Estates and the
