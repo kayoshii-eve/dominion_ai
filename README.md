@@ -49,7 +49,7 @@ for _ in range(200):
     wins_a = (batch.agent_outcome[batch.done & ~batch.ended_limit, 0] == 1).sum()
 ```
 
-A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (2 today), and a later version moves fields.
+A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (3 today), and a later version moves fields.
 
 What these arrays mean, and how not to corrupt a training signal with them:
 
@@ -114,6 +114,20 @@ for _ in range(100):
 
 `dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
 
+### A named kingdom with landscapes
+
+`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
+
+```python
+import dominion as dm
+
+piles = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Gardens"]
+game = dm.Game(piles, seed=7, traits={"Cheap": "Village", "Reckless": "Smithy"})
+row, _ = game.observe(0)
+slot = list(dm.layout.get(row, "card")).index(dm.card_number("Village"))
+assert dm.card_name(int(dm.layout.get(row, "pile_trait")[slot])) == "Cheap"
+```
+
 ### One learner alone
 
 `dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The three goals are the learner's own turn of its 4th Province, of its 8th Province, and of the end of a game on three or more empty Supply piles. Lower is better.
@@ -143,10 +157,10 @@ The row holds what the observation's public readers return (the table in the des
 - The selection in progress (`Own::selected`): the cards the actor has already picked in a set pick such as Cellar or Chapel. After picking a card the next row can be byte-equal to the one before it, so a policy without memory cannot tell what it has already picked.
 - What is known about the decks and about the viewer's own cards (`Seen`, `own_unseen`): who has seen each deck position, what the other player knows of the viewer's own hand and discard pile, and how the viewer's own deck splits between cards with no fixed order yet and positions already fixed by a shuffle that nobody has seen. A policy cannot tell which of its own cards the other player has seen, so it cannot tell what that player may infer about its hand.
 - The frames (`Stack`, `unreached`): the public fields of the paused card effects, and a count of the frame fields the observation could not hide (`Observation::unreached`, 0 at every decision of the cards setup accepts; the batch check fails otherwise). A policy sees the decision being asked (`asker`, `step`) but not what the effect that asked it has stored.
-- Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and an Outpost played this turn is in `outpost_played`.
+- Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and `outpost_played` says whether an Outpost's own instructions were followed this turn (0 for an Outpost used for Way of the Mouse).
 - Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. The 33 kingdom cards setup accepts today never use them.
 
-A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row. The Python `VecEnv` and `Game` have no argument that names the pile of a Trait yet, so games with a Trait are set up from Rust only.
+A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row.
 
 ### Search and the referee
 

@@ -293,7 +293,7 @@ pub mod field {
         1,
         "()",
         "outpost_played",
-        "1 when an Outpost was played this turn",
+        "1 when an Outpost's own instructions were followed this turn; 0 for one used for Way of the Mouse",
     );
     pub const NO_ACTION_BUYS: Field = Field::after(
         &OUTPOST_PLAYED,

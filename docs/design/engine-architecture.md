@@ -822,7 +822,7 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 
 ### 観測と符号化
 
-Debt は公開である（Dominion-Empires-Rules p.4）。観測は前から `Tokens` を全部持つ（公開の部分。二つの世界の検査で Debt の違いは公開の違いとして比べる）。符号化の版 2 の行は Debt を持つ（下の「符号化の版 2 の単位」）。コインは行にないが、返す手の印（モード 7）が出ることで、Debt とコインがどちらも 1 以上であることは分かる。
+Debt は公開である（Dominion-Empires-Rules p.4）。観測は前から `Tokens` を全部持つ（公開の部分。二つの世界の検査で Debt の違いは公開の違いとして比べる）。符号化の行は Debt（`debt`）と、進行中のターンに残るコイン（`turn_coins`）を持つ（下の「符号化の行の単位」）。
 
 ### 観測の場の記録
 
@@ -979,7 +979,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | `Outcome::moved`（`turn.rs`） | `u8` | 255 | 255 で止まる。エンジンは零か零でないか、または小さい枚数としてしか読まない（`turn.rs` の `o.moved + 1` は止まる足し算）。`State` の `EngineFrame::Deliver` が持つので、広げると `Frame` が 15 から 16 バイトになり `State` が約 300 バイト増える。広げない |
 | 記録の `count`（`view.rs` の `Entry::Moved`、`Act::Moved`） | `u16` | 65,535 | 足りる。`Zones::apply` が知る `u16` の枚数（`zones::Done`）を、日記（`Journal`、`State` の外）が受け取る。1回の動きが 255 枚を超える対局は今の札でも作れる（レビューの 286 枚の王国で、1人が 260 枚を持ち、シャッフルが 260 枚を動かす）ので、`u8` にすると記録が 255 と言う。テスト `the_log_counts_a_move_of_more_than_255_cards_whole`、植え `log_count_narrowed_to_u8`。`State` は 11,318 バイトのまま |
 | 決定の枚数（Cellar の `max`、Poacher、Militia の `excess`） | `u8` | 255 | 255 で止める（`.min(u8::MAX as u16)`）。手札が 255 枚を超える決定は今の札では起きない: Militia の相手の手札は他人の手番では Council Room（と Overlord が使う Council Room）でしか増えず、最大でも約 65 枚（レビューの上限）。Cellar と Poacher は自分の手番の手札で、255 枚を超えるには 1 手番に引き続ける札が要る。255 を超えた時は、決定が選ばせる枚数が 255 で止まる（Militia なら、相手の手札が 3 枚より多く残る）。手札に上限なく加える札を足す単位で見直す。この単位では決定の枚数を広げない |
-| 符号化の版 1 の `deck_position`（`encode::DECK`） | 320 の位置 | 320 | 足りない。符号化は変えない。`encode::check_setup` が、320 枚を超える対局を、バッチ環境（`BatchError::Setup`）と Python の `Game` の準備で拒む。`encode` は、山札が 320 を超えれば今もエラーを返す。版 2 の単位で広げる |
+| 符号化の版 1 の `deck_position`（`encode::DECK`） | 320 の位置 | 320 | 足りない。符号化は変えない。`encode::check_setup` が、320 枚を超える対局を、バッチ環境（`BatchError::Setup`）と Python の `Game` の準備で拒む。`encode` は、山札が 320 を超えれば今もエラーを返す。今の版も 320 の位置で、広げていない |
 | `obscheck.rs`、`selfcheck.rs` の引く回数の上限 | `u64`（ターン数 + 2 に `DECK_CAP`） | | 足りる。上限が 3 倍になるので、終わらない対局を捕まえるまでが長くなる（通る対局には影響しない） |
 
 測った費用（`DECK_CAP` 320 の頭と 1024 の頭を交互に 7 回、Apple M4 Max、1 スレッド、中央値。load gate は各回 CLEAR）: `size_of::<State>()` は release のビルドで 9,908 から 11,316 バイト、`Observation` は 10,040 から 11,448（`speed state` の `sizes` の行）。テストのビルド（`print_sizes`）は、どちらも 2 バイト大きく、`State` は 9,910 から 11,318、`Observation` は 10,042 から 11,450 である（2 バイトの差の理由は調べていない）。増えた分はどちらのビルドでも 1,408 バイト。`speed state 32 5000 40 1` の複製は 104.3 ns から 138.9 ns（+33.2 パーセント）、`observe` は 367.1 ns から 405.6 ns（+10.5 パーセント）、複製を除いた 1 手は 638.1 ns から 645.4 ns（+1.1 パーセント）、`encode` は 1,180.2 ns から 1,186.0 ns（+0.5 パーセント）、`actor_row` は 1,706.0 ns から 1,748.1 ns（+2.5 パーセント）。`speed play 32 4000 1 1` は 1 秒に 931,413 から 915,774 決定（-1.7 パーセント）。ただし、この行は、関係のない変更でコードの分かれ方（codegen unit）が変わるだけで数パーセント動くことを、後で測った（同じ機械で、別の変更が -5.8 パーセント、`codegen-units = 1` では差なし）。-1.7 パーセントは、その揺れの中にある。複製と `observe` の増加は、大きさの分で、揺れではない。CI の大きさの `selfcheck 2000 200 1 1000` の出力は、`seconds` の行を除いて同じである。原因は、観測が山札の位置の配列（山札ごとに `DECK_CAP` バイト）をそのまま持つことと、複製が配列の全部を複製することである（プロファイルは取っていない。大きさの差 1,408 バイトからの推定）。直す案は、山札を対局ごとの上限に合わせた長さの配列（準備で決まる定数）に持つことと、位置を 2 ビットずつに詰めることである。前者は `State` の型が対局ごとに変わるので総称にするか、準備で上限別の型を選ぶ必要がある。後者は位置の読み書きが遅くなる。
@@ -1031,7 +1031,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は定数2つ（`IN_PLAY_CAP`、`STACK_CAP`）を、測った費用の行（512）まで上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 11 KiB）もその時に直す。
 - 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 71、フレーム 56）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。天井と容量は比べない（256 では必ず天井が上になるため）。
-- 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の版 1 には 320 枚の限りがあり、`encode::check_setup` が拒む。Way のある対局は、版 1 では Way と脇の札の列がないので `encode::check_setup` が拒んでいた。版 2 は列を持つので拒まない（下の「符号化の版 2 の単位」）。
+- 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の版 1 には 320 枚の限りがあり、`encode::check_setup` が拒む。Way のある対局は、版 1 では Way と脇の札の列がないので `encode::check_setup` が拒んでいた。今の版は列を持つので拒まない（下の「符号化の行の単位」）。
 - 保守的な規則より強い規則（効果を読んで `pins` を決める）に替えれば天井は下がるが、その時は天井のテストと `capacity.py` を替える。
 
 ### 確かめたこと

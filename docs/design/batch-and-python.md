@@ -201,7 +201,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `turn_bought` | 1956 | () | このターンに何か買っていれば 1（もう財宝を出せない） | `bought` |
 | `turn_kind` | 1957 | () | 0 はふつうのターン、1 は Outpost の追加ターン、2 は Possession のターン | `outpost_turn`、`possessed_turn` |
 | `previous_turn_same_player` | 1958 | () | 1つ前のターンも手番のプレイヤーのものなら 1 | `previous_turn_same_player` |
-| `outpost_played` | 1959 | () | このターンに Outpost を使っていれば 1 | `outpost_played` |
+| `outpost_played` | 1959 | () | このターンに Outpost 自身の指示を実行していれば 1。Outpost を Way of the Mouse として使っただけなら 0 | `outpost_played` |
 | `no_action_buys` | 1960 | () | Deluded がこの Buy フェイズに効いていれば 1（Action を買えない） | `no_action_buys` |
 | `envious_treasure` | 1961 | () | Envious がこの Buy フェイズに効いていれば 1（Silver と Gold が 1 コイン） | `envious_treasure` |
 | `cleanup_draw` | 1962 | () | このターンの Clean-up で引く枚数 | `cleanup_draw` |
@@ -259,10 +259,10 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `mouse_played` が別の欄なのは、Way の脇の札が王国の山を持たず、種類の欄に入らないからである。
 - `pile_trait` が山ごとに1つの数で足りるのは、準備が1つの山に2つの Trait を付けることを拒むからである。
 - 行に入れないターンの値は、A1 の印（`returned`、`return_first`）だけである。エンジンが次の決定を返すかを決める帳簿で、卓の事実ではない。
-- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse と Inheritance の 2 つで、どちらも持てる。
+- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless の 4 つで、どれも持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
-- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。残る拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。Python の `VecEnv` と `Game` は Trait の付く山を名指す引数を持たないので、Trait のある対局は今のところ Rust からだけ作れる。
+- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。残る拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
 
 ### 比べ方（往復の確かめ）
 
@@ -282,7 +282,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ### Python
 
-`VecEnv(n, seed, kingdom, ..., landscapes=(), mouse=None)` と `Game(kingdom, seed, ..., landscapes=(), mouse=None)` は、ランドスケープの名前の並び（"Way of the Mouse"、"Inheritance"）と、Way が脇に置く王国のカードの名前を取る。名前のない王国（ランダム）に渡すと `ValueError` である。エンジンか符号化が断る王国は、`ValueError` で、メッセージにエンジンの文を含む（`kingdom: ...`）。`VecEnv` は作る時に1局を準備して確かめるので、断られた王国は最初の `reset` を待たずに分かる。欄の表（名前、位置、形）は `_core.fields()` が `encode::FIELDS` から作る。手で書いた別の表はない。
+`VecEnv(n, seed, kingdom, ..., landscapes=(), mouse=None, traits=None)` と `Game(kingdom, seed, ..., landscapes=(), mouse=None, traits=None)` は、ランドスケープの名前の並び（"Way of the Mouse"、"Inheritance"）と、Way が脇に置く王国のカードの名前と、Trait の名前からそれが付く山の名前への辞書（`{"Cheap": "Village"}`）を取る。辞書にした理由は、1つの王国に同じ Trait は1つしかなく、Trait は2つまで付くからである。辞書に書いた Trait は `landscapes` に書かなくてよい。`landscapes` にだけ書いた Trait は、山がないので断る。行のどの山にどの Trait が付くかは、`pile_trait` の欄を `card` の欄と同じ添字で読む。名前のない王国（ランダム）に渡すと `ValueError` である。エンジンか符号化が断る王国は、`ValueError` で、メッセージにエンジンの文を含む（`kingdom: ...`）。`VecEnv` は作る時に1局を準備して確かめるので、断られた王国は最初の `reset` を待たずに分かる。欄の表（名前、位置、形）は `_core.fields()` が `encode::FIELDS` から作る。手で書いた別の表はない。
 
 ## 配列の受け渡しと写し
 
@@ -322,7 +322,7 @@ Python のテスト（`cd python && uv run --locked pytest -q`）:
 - 誤った使い方: `test_misuse.py` が、合法でない行動（`IllegalActionError`、行と対局の番号）、長さと形の違う行動（`ValueError`）、整数でない行動と型の違う出力の配列（`TypeError`）、`reset` の前の `step`（`RuntimeError`）、終わった取っ手の `step`（`GameOverError`）を確かめ、どの時も後で正しい呼び出しが通ることを確かめる。
 - 例: `examples/match.py` は BigMoney と Uniform を戦わせる（CI は `--games 2000 --rows 256 --seed 1`）。結果はテスト `test_big_money_beats_uniform_and_seats_alternate` が確かめる。
 - README: 例の実行、`rust-version` の行、`actions` の写しの数、版 3 が持たないものの一覧（`test_readme.py`）。この文書の表と一覧は `test_design_document.py` が比べる。
-- 操られるターンと Outpost のターン: 行は自分がどの種類のターンのものかを持たないので、`python/tests/possession.py` の `TurnKinds` が `VecEnv.debug_true_state` の文字列から、対局とターンの番号ごとに1回読む。`test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes` は、操られるターンと Outpost のターンの全部の行と mask を、`sample_game(i, seed).observe(seat)` と `debug_true_game(i, 0).observe(seat)` とバイトで比べる。`test_act_split_and_join_give_every_row_to_the_agent_that_decides_it` は、`act(..., with_ids=True)` の方策に渡る行が `actor` の席のエージェントのものだけであることと、`split` と `join` が同じ行に戻すことを確かめる。`test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays` は、`play` の `Tally` を結果の配列と `game_seeds` の席だけから数えた `Tally` と比べる。王国 `attacks` は操る人が自分への攻撃に答える行を作り、`possessed` が見つけられないその行に届くのはここだけである。
+- 操られるターンと Outpost のターン: 行はターンの種類を `turn_kind` に持つが、テストは符号化に依らない確かめにするために、`python/tests/possession.py` の `TurnKinds` が `VecEnv.debug_true_state` の文字列から、対局とターンの番号ごとに1回読む。`test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes` は、操られるターンと Outpost のターンの全部の行と mask を、`sample_game(i, seed).observe(seat)` と `debug_true_game(i, 0).observe(seat)` とバイトで比べる。`test_act_split_and_join_give_every_row_to_the_agent_that_decides_it` は、`act(..., with_ids=True)` の方策に渡る行が `actor` の席のエージェントのものだけであることと、`split` と `join` が同じ行に戻すことを確かめる。`test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays` は、`play` の `Tally` を結果の配列と `game_seeds` の席だけから数えた `Tally` と比べる。王国 `attacks` は操る人が自分への攻撃に答える行を作り、`possessed` が見つけられないその行に届くのはここだけである。
 - テストが行にどれだけ届くかは、`python/tests/reach_report.py`（pytest のプラグイン）が、各テストが見せられた行と `observe` の呼び出しをターンの種類ごとに数える（`cd python && PYTHONPATH=tests REACH_OUT=<file> uv run --locked pytest -q -p reach_report -p no:cacheprovider --deselect tests/test_agents.py::test_step_releases_the_gil`）。数えるのは見せられた行で、テストが調べる行の上限である。0 は正確である。
 
 確かめきれていないこと:
@@ -336,7 +336,7 @@ Python のテスト（`cd python && uv run --locked pytest -q`）:
 
 ## 速さ
 
-エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` の表もそこにある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 2 になった。版 2 での行を書く時間は、ここでは測り直していない。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
+エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` の表もそこにある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 3 になった。版 3 の行を書く時間は、ここでは測り直していない。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
 
 Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数> <2000000 / 行の数> <巡>`）。方策は Rust で印を読んで選ぶ。ns は1決定あたりで、エンジン、新しい対局、行を書く時間は `VecEnv` の計時（`Timing`）から読んだ。
 
@@ -380,7 +380,7 @@ README の「What encoding version 3 does not carry」と同じ一覧である�
 - 選んでいる途中（`Own::selected`）: Cellar や Chapel のような集合を選ぶ決定で、決める人がすでに選んだ札。選んだ後の行が選ぶ前の行とバイト単位で等しいことがあり、記憶のない方策は何を選んだかを知れない。
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
 - フレーム（`Stack`、`unreached`）: 止まっているカードの効果の公開の欄と、観測が隠せなかったフレームの欄の数（`Observation::unreached`。準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる）。方策は尋ねられている決定（`asker`、`step`）は見えるが、尋ねた効果が持っているものは見えない。
-- 待っている追加ターン（`ExtraTurns`）: 追加ターンの列と、このターンに Possession を使って次に操るターンが来るという印。Outpost と Possession がこれらを作る。今のターンの種類は `turn_kind` に、このターンに Outpost を使ったことは `outpost_played` にある。行から分からないのは、この後にどの追加ターンが待っているかである。
+- 待っている追加ターン（`ExtraTurns`）: 追加ターンの列と、このターンに Possession を使って次に操るターンが来るという印。Outpost と Possession がこれらを作る。今のターンの種類は `turn_kind` に、このターンに Outpost 自身の指示を実行したことは `outpost_played` にある。行から分からないのは、この後にどの追加ターンが待っているかである。
 - ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。準備が今受け入れる 33 枚の王国カードは使わない。
 
 方策にとっての意味は、集合を選ぶ途中で何を選んだかを覚えておく必要があること、待っている効果と追加ターンは場の札（場に残る Caravan と Outpost）と `turn_played` から推すしかないこと、同点の時にどちらが勝つかをふつうのターンの数から確かめられないことである。後の版でこれらを足す時は、欄を末尾に足す。行は `dominion.layout` で名前から読み、決まった位置で読まない。
