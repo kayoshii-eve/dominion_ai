@@ -418,7 +418,7 @@ impl After<Vassal> for Flipped {
 
 - `PlayerLog` は `GameLog` と別の型で、見る側（`viewer`）と `Entry` の列だけを持つ。`GameLog::seen_by(viewer)` が作る。片方を受け取るコードは、もう片方を読めない。
 - `GameLog` の出来事は選択と偶然の結果だけで、何が動き、誰が見たかを持たない。そこで `seen_by` は対局を再生し、その間にエンジンが報告する行い（`Journal`）から作る。エンジンは、`Zones::apply` で札を動かすたび、`Zones::enter_play` で札を場に出すたび、札をその場で使うたび（Throne Room の2回目以降の使用と Royal Carriage の再使用は `EngineFrame::NextPlay` と `Step::Replay`、Band of Misfits と Overlord が Supply の札を置いたまま使うのは `Step::PlaySupply`。`turn.rs` の `played_in_place`）、Boon と Hex をめくるたびに、渡された `Chance` の `journal()` に行いを1つ書く。`journal()` の既定は `None` で、その時エンジンが足すのは、1 回の移動、1 回の場に出す行いにつき `journal()` の呼び出し 1 回（動的な呼び出しで、`None` を返すだけ）と、その `Option` の判定だけである。区画の写し、確保、文字列の組み立てはない。呼び出しそのものは `Chance` の中に記録があるので、なくせない。この費用を `speed play 31 10000 1 7` で測った（1 スレッド、同じ状態で 3 回ずつ、呼び出しを外した写しと交互ではなく続けて）。1 秒あたりの決定は、呼び出しがある時 927,346、931,057、931,898、外した時 935,860、940,944、948,056 で、差はおよそ 1%。`State` には何も足していない（`Copy` のまま、大きさも同じ）。記録を `GameLog` の横に別に持つ形は取らなかった。再生は `GameLog` だけで決まるので、再生しながら読めば、記録と食い違うことがない。`GameLog` の公開の形は変わらない（`seen_by` を足しただけ）。
-- `Journal` も公開の型だが、外から読む関数を持たない。読むのは `seen_by` だけである。
+- `Journal` も公開の型だが、外から読む関数を持たない。読むのは `seen_by` と、自己検査の記録が行いを起きた順に読む `in_order_seen_by` だけで、後者をプレイヤーに渡さない。
 - 1 手（一つの決定から次の決定まで）の行いのうち、同じプレイヤーの同じ動詞は、最初の位置に 1 つの項目にまとめる（札は並べ替え、枚数は足す）。手をまたいでも、隣り合う同じ項目はまとめる。観測は、1 手で同じ区画に入った札の順も、Throne Room で 2 回使った Bandit がどの札をどちらで公開したかも持たない。二つの世界の検査は、まとめる前の形で、まさにこの違いで落ちた（相手の Possession のターンに引いた 2 枚の順、Bandit が公開した 2 枚の順、Throne Room の Bandit の分け方）。
 - 1 手の中の移動の項目は、まとめた後で、動詞の固定の順（`view.rs` の `rank`、順を書いた 1 か所）、同じ動詞ならプレイヤーの順に並べる。行いの起きた順にも、動詞の最初の行いの位置にも従わない。Throne Room で 2 回使った Bandit は、Silver を 1 回目で廃棄する世界と 2 回目で廃棄する世界で、廃棄と捨てる項目の順が逆になる。観測はどちらの回かを持たないので、最初の行いの位置に置くと、観測が等しい二つの世界でログが違ってしまう（`obscheck 3000 5 60000 20262001 1000` の 16248 組目で見つかった。CI の大きさ 500 組には届かない）。順は、1 つの動詞の普通の 1 回の行いが読める順にした（Clean-up、シャッフル、引く、見る・公開、廃棄、獲得、捨てる、山札に置く）。
 - 1 手の項目の並び（`sort_moved`）: 位置を持つ項目（札を使う項目と Boon と Hex の項目）が先に、エンジンが行った順に並び、その後にまとめて並べた移動の項目が続く。使うことと Boon と Hex は公開なので、その順も公開である。移動の項目を使う項目の間に戻すと、隠れた札の中から見つけた札を使うカード（公開や山札の上から札を見つけて使う）では、その位置が隠れた札の並びで変わりうるので、後ろにまとめる。確かめる手は（`view.rs` のテスト `a_step_s_plays_come_first_in_the_engine_s_order_then_its_moves` の 3 つの手：Throne Room で Village、Throne Room で Bandit、Overlord で Supply の Smithy）。
@@ -1052,7 +1052,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | Supply の山 | 24 | 準備で拒否。 |
 | 分割の山の種類 `PileOrder::Runs` | 4 | 準備で拒否。M1 にはない。Castles の 8 は後の作業。 |
 | 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。全カードから名前を選ぶ決定は M1 になく、後の作業。 |
-| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くランドスケープのある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 477 の下で、今の札の最悪の王国の 57 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
+| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くランドスケープのある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 477 の下で、今の札の最悪の王国の 77 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
 | 窓の使用済み | 64 + 8 ビット | 溢れない。手札と場の札は `Slot` ごと、ランドスケープは番号ごと。酒場の札と保留効果は印を使わない（マットの枚数と項目の数で消える）。 |
 | 1つのフレーム | 16 バイト | コンパイル時の確認。実測 15 バイト（下の「サイズの測り方」）。 |
 | 1つのフックの手順 `Steps` | 上限なし | 32 個まで状態の外の固定の場所に、それを超えるとヒープに移る（`STEPS_INLINE`）。複製されない。テスト `plan_runs_in_written_order` が 35 個で順を確かめる。本当の上限は上のフレームの積み。 |
@@ -1060,7 +1060,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場に残す理由 `Played::keeps` | 256 ビット（`IN_PLAY_CAP`） | 溢れない。場の記録の集合なので、場の記録 256 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 1024 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は `capacity.py` の `deck_bound` が数える（771、上の節）。 |
-| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる 32 種で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage）は 61（`each_copy_pins_the_records_of_its_row`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 71 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 61 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
+| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる札で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage、Overlord）は 71（`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 81 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 71 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | Inheritance の Estate の使用の鎖 | 準備で拒否 | Inheritance のある王国では、`stack_bound` が、脇の札になりうる札（王国の Command でも Duration でもない 4 コイン以下の Action）か Way の札が札を使う時は Estate 14 枚（山 8 と初期の 3 ずつ）の1枚ごとに3段、そうでなければ2段を足し、`pinned_bound` は前の場合に 14 を足す（`Kingdom::heir_levels`）。11 山の最も深い王国で 67 が 109、Way に Vassal を置くと 289 で `STACK_CAP` を超え、準備が拒む（下の「Inheritance の単位」）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
@@ -1304,7 +1304,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札の 34 枚である。
+- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 34 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1330,6 +1330,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Boon の置き場所: `FateDecks` が、山、捨て札、Druid の3つを持ち、`Tokens::kept_boons` が、Clean-up まで各プレイヤーの前に置く Boon を持つ。山と捨て札は 12 ビットの集合で、順番を持たない。次の Boon は、めくる時に `Chance` が山から一様に選ぶ（`Boon::take`）。どちらのプレイヤーの観測も、どの Boon がどこにあるかを持ち、山の順番はどこにもない。
 - 準備: 王国の札か Way of the Mouse の脇の札に Fate の種別があれば、12 枚を山にする。Druid があれば、初手を配る前に3つを山から取り、番号の順に並べて `FateDecks::druid` に置く（`Observation::druid_boons`）。
 - 受ける手順: `Step::ReceiveBoon { player, druid }` の `druid` は、Druid の3つのうちの1つか、なし（山の次の Boon）である。Druid の Boon は、残る種類（`KEEP_UNTIL_CLEANUP`）でも動かさない。山の Boon は、残る種類なら `kept_boons` に入れ、ほかは指示を終えてから `Step::DiscardBoon` で捨て札に置く。指示の間はどの山にもない。山が空なら捨て札だけを山に戻す。受け入れるカードは山から受けないので、山の道は手順を直接動かすテストだけが通る（`turn.rs` の `boon_tests`）。
+- 作っていないもの: ターンのプレイヤーでない人が、Clean-up まで残る Boon（The Field's Gift、The Forest's Gift、The River's Gift）を受けること。この3つの指示は進行中のターンに働くので、`Step::ReceiveBoon` は Boon の名前を示して panic で止まる。受け入れるカードには、ほかの人のターンに Boon を受けるものがない。ほかのプレイヤーが受ける Nocturne の札を足す単位で作る。
 - Supply の外の山: `Companion::Pile` の Will-o'-Wisp の 12 枚は、`Pile::in_supply` が偽の山になる。空の山の数、購入の候補、Supply の札を選ぶ答え（`Place::SupplyTops`）は `in_supply` の山だけを見る。
 - ターンの終わりの順: Possession のターンで脇に置いた廃棄の札を戻すことは、`TurnEnd` の窓の源（`Source::PossessedTrash`）として、ほかの効果が窓で待つ間だけ並ぶ。答えは Possession のカード番号である。待つ効果がなければ、窓の後で `end_turn` が戻す。
 - ログ: 受けた Boon は `Entry::Received` で、両者に見える。
@@ -1337,17 +1338,17 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ### 容量
 
-- `RUNS`: Druid（`plan` 2、`cont` 1）、Will-o'-Wisp（`plan` 4、`cont` 1）、Boon 12 枚の行を足した。The Flame's Gift は `trashes` が 1 である。どの3つが出るかは準備で決まるので、上限は 12 枚の全部を数える（`Kingdom::bounded`）。
-- {Village} の上限は、Druid を足すと、積みが 5 から 7、保留効果が 0 から 2 になり、場の記録は変わらない。`State` は 11,316 バイトのままである。
+- `RUNS`: Druid（`plan` 2、`cont` 1）、Will-o'-Wisp（`plan` 4、`cont` 1）、Boon 12 枚の行がある。The Flame's Gift は `trashes` が 1 である。どの3つが出るかは準備で決まるので、上限は 12 枚の全部を数える（`Kingdom::bounded`）。
+- {Village} の上限は、Druid を足すと、積みが 5 から 7、保留効果が 0 から 2 になり、場の記録は変わらない。`State` は 11,316 バイトである。
 - 拒む王国: プール 37 の王国 20,000 の山の1つを Druid に替えると、準備が拒むのは 6 で、理由はどれもフレームの積みの上限である。どれも Way の脇の札が Vassal で、替えた山が Action になって鎖が伸びる（テスト `druid_bounds_and_the_kingdoms_setup_refuses`）。
 - 今の札で最も大きい対局は 301 枚である（Will-o'-Wisp の 12 枚、Heirloom の 2 枚、Way の脇の札を含む）。
 
 ### 確かめ
 
 - 自己検査のプール 38（`DRUID_POOL`）: プール 37 と Druid。約半分の王国で山の1つを Druid に替え、替えない王国では Way の脇の札の候補に Druid を足す。Druid を持つプールだけが引くので、37 までのプールの対局は変わらない。
-- 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。
+- 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
-- 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` は変えていない。
+- 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
 
 ## Werewolf、Hex、State の単位
 

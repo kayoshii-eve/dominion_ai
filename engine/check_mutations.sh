@@ -669,8 +669,10 @@ expect row_names_no_pile_for_a_trait "test result: FAILED" \
 # pile offered to a card that gains from the Supply; a card a Will-o'-Wisp leaves on the deck
 # forgotten by the other player; its line at three coins; a Gold for fewer than three cards; the
 # order at the end of a possessed turn not asked; the Boons kept in front of players shuffled in,
-# or never discarded; the Boons left out of the bounds; a game with Druid encoded; the self-check's
-# record blind to Druid's three.
+# or never discarded, or received out of the receiver's turn without a stop; the Boons left out of
+# the bounds; a game with Druid encoded; the self-check's record blind to Druid's three, looking on
+# the deck for a shown card drawn since, or blind to the other player forgetting that card in the
+# hand; a receipt of one of Druid's Boons left out of the public log.
 expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
   "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
   "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
@@ -701,6 +703,9 @@ expect kept_boons_shuffled_into_the_deck "test result: FAILED" \
 expect kept_boons_never_discarded "test result: FAILED" \
   "edit src/turn.rs 's/s\.fate\.boons_discard \|= core::mem::take\(&mut tokens\.kept_boons\);/let _ = \&tokens;/'" \
   "a_kept_boon_stays_in_front_of_its_receiver_until_clean_up"
+expect kept_boon_received_out_of_turn "test result: FAILED" \
+  "edit src/turn.rs 's/player == s\.turn\.player \|\| !imp\.keep_until_cleanup\(\)/true/'" \
+  "a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn"
 expect boons_left_out_of_the_bounds "test result: FAILED" \
   "edit src/setup.rs 's/cards\.extend\(BOONS\);/cards.extend(\&BOONS[..0]);/'" \
   "druid_bounds_and_the_kingdoms_setup_refuses"
@@ -710,6 +715,15 @@ expect druid_game_encoded "test result: FAILED" \
 expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
+expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_receipt_left_out_of_the_log "test result: FAILED" \
+  "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
+  "selfcheck_runs_clean_with_druid"
 
 # Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
 # ends, not as it begins; Miserable's points counted again when it is turned over; the card put back

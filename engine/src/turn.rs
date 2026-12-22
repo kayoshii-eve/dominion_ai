@@ -451,6 +451,7 @@ pub(crate) enum Step {
     CleanupDraw(u8),
     /// `player` receives a Boon: one of Druid's three, which stays set aside for Druid whatever
     /// its kind (Dominion-Nocturne-Rules p.6), or, with none named, the next Boon of the deck.
+    /// Panics on a Boon kept until Clean-up when it is not `player`'s turn: not built.
     ReceiveBoon {
         player: Player,
         druid: Option<Boon>,
@@ -1771,10 +1772,17 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::ReceiveBoon { player, druid } => {
             let Some(boon) = druid.or_else(|| next_boon(s, chance)) else { return Some(none) };
+            let imp = Impl::of(boon.id()).expect("every Boon has a card file");
+            // The Boons kept until Clean-up are also the ones that give Actions, Buys or coins, or
+            // draw at the end of the turn, and those steps act on the turn in progress.
+            assert!(
+                player == s.turn.player || !imp.keep_until_cleanup(),
+                "{} received by a player whose turn it is not: not built",
+                boon.id().name()
+            );
             if let Some(j) = chance.journal() {
                 j.received(player, boon.id());
             }
-            let imp = Impl::of(boon.id()).expect("every Boon has a card file");
             imp.receive(&*s, steps, player);
             if druid.is_none() {
                 if imp.keep_until_cleanup() {
@@ -3252,6 +3260,24 @@ mod boon_tests {
             assert!(g.boon_discard().contains(&boon));
             assert_eq!(g.size(Loc::Hand(P0)), 5 + u16::from(boon == id::THE_RIVERS_GIFT));
         }
+    }
+
+    /// Received by a player whose turn it is not, the Boons whose instructions act on the turn in
+    /// progress stop the engine by name; another Boon is followed by its receiver.
+    #[test]
+    fn a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn() {
+        const THEIRS: Step = Step::ReceiveBoon { player: P1, druid: None };
+        for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
+            let mut g = game(&[boon], &[]);
+            let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.run_steps(&[THEIRS])));
+            let message = stop.expect_err("stopped").downcast::<String>().expect("a message");
+            assert!(message.contains(boon.name()) && message.contains("whose turn it is not"), "{message}");
+        }
+        let mut g = Game::new(&["Druid"]);
+        g.deal_boons([id::THE_EARTHS_GIFT, id::THE_SKYS_GIFT, id::THE_SUNS_GIFT]);
+        g.set_boons(&[id::THE_SEAS_GIFT], &[]);
+        g.run_steps(&[THEIRS]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Hand(P1))), (5, 6));
     }
 
     /// While a Boon is being followed it is in no pile, and goes to the discard pile after it.

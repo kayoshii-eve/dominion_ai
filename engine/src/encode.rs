@@ -412,7 +412,8 @@ fn card(n: usize) -> CardId {
 impl Kinds {
     /// Every card number the observation places or counts somewhere. Every card of the game is
     /// in some zone or among the other player's `unknown` cards, and every kind starts with a
-    /// pile, so a kind of the game always shows up here.
+    /// pile or, an Heirloom, with a card in each player's deck, so a kind of the game always
+    /// shows up here.
     pub fn of(obs: &Observation) -> Kinds {
         let mut zones = [Zone::Supply; ZONES.len()];
         let mut live = 0;

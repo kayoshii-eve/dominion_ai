@@ -7,7 +7,8 @@
 //! ```
 //!
 //! `pool` is the number of kingdom cards the kingdoms are drawn from, as for the self-check
-//! (`selfcheck::pool`): 26 for the base set alone, up to `KINGDOM_CARDS.len()` for every kingdom card the engine runs.
+//! (`selfcheck::pool`): 26 for the base set alone, up to `KINGDOM_CARDS.len()` for
+//! the 33 kingdom cards that ran before Pooka.
 //! Each game draws ten of them (`selfcheck::random_kingdom_of`), the way the self-check does, and
 //! both players choose uniformly among their legal choices (`selfcheck::choose` with
 //! `Agent::Uniform`), with `Rules::default()`. No invariant check runs.

@@ -8,7 +8,7 @@
 //!
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or
-//! the default, every kingdom card the engine runs.
+//! the default, `KINGDOM_CARDS` (the 33 kingdom cards that ran before Pooka).
 //!
 //! The games and pairs run on `CHECK_THREADS` threads (default: the machine's available
 //! parallelism, at most 12). The printed lines, apart from `seconds`, and the exit status do not
