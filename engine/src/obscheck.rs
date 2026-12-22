@@ -1413,7 +1413,9 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
     let (va, vb) = (visible(a, viewer), visible(b, viewer));
     if a.observe(viewer) != b.observe(viewer) {
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
-        if va.but_the_decks(&vb) && ra == rb {
+        // An act that does not last can still have ended a mark of the hand (a top discarded from
+        // it, then shuffled), so it explains a difference anywhere but in the decks.
+        if va != vb && va.but_the_decks(&vb) && ra == rb {
             Err("the marks of a deck tell the worlds apart, and no act of the step showed the viewer why")
         } else {
             Ok(Apart::Observed)
@@ -3833,6 +3835,30 @@ mod tests {
     /// mark that shows them to P0 as well fails the pair, though it makes the observations differ.
     /// So does a mark on the card under the one that Will-o'-Wisp reveals. P1, who looked, and P0,
     /// for the card revealed, may tell.
+    #[test]
+    fn a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand_and_none_of_the_deck() {
+        use crate::selfcheck::kit::{P0, P1};
+        let (c, e, s) = (id::COPPER, id::ESTATE, id::SILVER);
+        let ([w, _], _) = deck_shown(id::SENTRY, [[s, c, c, e]; 2], P0);
+        let [k, other] = [e, c].map(|card| w.slot_of(card).expect("a card of the game"));
+        let read = |k| {
+            let shown = |verb, cards, moved| Shown { verb, player: P1, cards, moved, at: None };
+            Read { answer: None, shown: vec![shown(TOP, one(k), 0), shown(SHUFFLE, Counts::default(), 12)] }
+        };
+        let (mut a, mut b) = (w, w);
+        a.zones.own[1].hand_seen = one(k);
+        b.zones.own[1].hand_seen = Counts::default();
+        assert_ne!(a.observe(P0), b.observe(P0));
+        assert_eq!(read_apart(&a, &b, P0, &read(other), &read(k)), Ok(Apart::Observed));
+
+        let (mut a, b) = (w, w);
+        let deck = &mut a.zones.own[1].deck;
+        let cell = &mut deck.cells[deck.len as usize - 1];
+        let (top, _) = cell.card().expect("a card P1 looked at");
+        *cell = Cell::known(top, crate::zones::Seen::BOTH);
+        assert!(read_apart(&a, &b, P0, &read(other), &read(k)).is_err());
+    }
+
     #[test]
     fn a_deck_card_only_the_marks_show_fails_the_pair() {
         use crate::selfcheck::kit::{P0, P1};

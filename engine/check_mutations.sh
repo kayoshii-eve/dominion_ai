@@ -803,8 +803,14 @@ expect a_reveal_marks_the_card_under_it "test result: FAILED" \
   "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if va\.but_the_decks\(&vb\) && ra == rb \{/if false {/'" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\) && ra == rb \{/if false {/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_shuffled_discard_explains_no_mark_of_the_hand "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\)/if va.but_the_decks(\&vb)/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_shuffled_discard_explains_a_mark_of_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/let \[ra, rb\] = \[read_a, read_b\]\.map\(\|r\| lasting\(&forgotten_by_famine\(r\)\)\);/let [ra, rb] = [read_a.clone(), read_b.clone()];/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
 expect any_card_may_reveal_in_place "test result: FAILED" \
   "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
