@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Where a card of kind `card` lies among those still looked at.
-fn position(s: &State, owner: Player, card: Slot) -> Option<u8> {
-    (0..s.looked(owner)).find(|&i| s.known_top(owner, i) == Some(card))
+/// Whether a card of kind `card` is among those still looked at.
+fn looked_at(s: &State, owner: Player, card: Slot) -> bool {
+    (0..s.looked(owner)).any(|i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,13 +38,13 @@ impl Decide<Lookout> for TrashOne {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card).is_some()
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card) else { return };
+        let looked = h.state().looked(self.owner);
         let mut p = h.plan();
-        p.trash_from_deck(self.owner, i);
+        p.trash(self.owner, card, Loc::DeckTop(self.owner, looked));
         p.ask(DiscardOne { owner: self.owner });
     }
 }
@@ -66,13 +66,12 @@ impl Decide<Lookout> for DiscardOne {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card).is_some()
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card) {
-            h.plan().discard_from_deck(self.owner, i);
-        }
+        let looked = h.state().looked(self.owner);
+        h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, looked));
     }
 }
 

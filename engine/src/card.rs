@@ -630,7 +630,9 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::SetAside { player: p, card })
     }
 
-    /// Discards the `i`-th card from the top of `p`'s deck, face up.
+    /// Discards the `i`-th card from the top of `p`'s deck, face up. The other player sees the
+    /// position, as for `trash_from_deck`: a card that `p` looks at leaves by `discard` or `trash`
+    /// from `Loc::DeckTop`, which names the cards looked at.
     pub(crate) fn discard_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::DiscardFromDeck { player: p, i })
     }
