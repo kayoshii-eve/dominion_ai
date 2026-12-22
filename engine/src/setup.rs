@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 78] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +284,12 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Adventures. The coins and the two gains.
+    row(id::TREASURE_TROVE, 3, 0, 0),
+    // Pick: the bulk discard over the gain ask.
+    row(id::ARTIFICER, 4, 2, 0),
+    // The draw, the Action, the reveal, `Shown`; then the move to the hand over the gain.
+    row(id::MAGPIE, 4, 2, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1101,8 +1107,8 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            53,
-            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+            56,
+            "the whole base set, fifteen Seaside cards, Treasure Trove, Artificer, Magpie, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1346,6 +1352,8 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Artificer cont",
+            "Magpie cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

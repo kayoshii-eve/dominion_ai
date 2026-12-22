@@ -199,10 +199,15 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `SEASIDE_POOL` and the Adventures cards that needed nothing new of the kernel: pool 46.
+pub const ADVENTURES_A_POOL: [&str; 55] = joined(&SEASIDE_POOL, &ADVENTURES_A);
+
+const ADVENTURES_A: [&str; 3] = ["Treasure Trove", "Artificer", "Magpie"];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 56] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &ADVENTURES_A);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -234,6 +239,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        46 => Some(&ADVENTURES_A_POOL),
         _ => None,
     }
 }
