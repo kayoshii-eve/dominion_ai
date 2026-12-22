@@ -871,7 +871,7 @@ expect turn_s_start_missing_from_the_journal "test result: FAILED" \
   "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/        played\(before, p, card, 1, out\);/        let _ = (before, p);\n        *out.entry(card).or_default() += 1;/'" \
+  "edit src/selfcheck.rs 's/if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !s.has_way() {\n        heir_play(s, p, n, out)/'" \
   "a_call_counted_from_the_log_counts_the_card_under_the_token"
 expect haunting_checked_in_a_later_step "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
@@ -926,7 +926,7 @@ expect a_reveal_marks_the_card_under_it "test result: FAILED" \
   "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\) && ra == rb \{/if false {/'" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\) && ra == rb \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\) \{/if false {/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_shuffled_discard_explains_no_mark_of_the_hand "test result: FAILED" \
   "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\)/if va.but_the_decks(\&vb)/'" \
