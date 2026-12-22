@@ -196,3 +196,79 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 ### Monument（コスト 4、Action、Prosperity-2022 p.6）
 
 - +2 コインと勝利点トークン1つ。
+
+### Peddler（コスト 8、Action、Prosperity-2022 p.6）
+
+- +1 Card、+1 Action、+1 コイン。
+- 誰かの Buy フェイズの間、そのプレイヤーの場の Action の札1枚につき、コストが 2 下がる。0 未満にはならない。手札や山札の Peddler も同じである。
+  - 数えるのは場の札の枚数で、使用の回数ではない。King's Court で Worker's Village を使えば、場の Action は2枚である。
+  - Action でもある財宝（Crown）や、前のターンから残る Duration も数える。置いたまま使われた Supply の札は場にないので数えない（使った Command の札は数える）。
+- Buy フェイズ以外（Action フェイズ、Night フェイズ、Clean-up、相手への効果の中の自分の番でない時など）は 8 である。Buy フェイズは財宝の段を含む。
+- 支払いの時点のコストを使う。Debt の返済などは変わらない。
+
+### Platinum（コスト 9、Treasure、Prosperity-2022 p.2）
+
+- +5 コイン。効果も決定もない。山は 12 枚。
+- Silver でも Gold でもないので、Corsair はこの札を廃棄しない。
+
+### Quarry（コスト 4、Treasure、Prosperity-2022 p.6）
+
+- +1 コイン。このターン、Action の札のコストは 2 下がる（0 未満にはならない）。Supply、場、山札、手札のどこにある札も下がる。
+- 使用ごとに重なる。2枚なら King's Court は 3 である。Quarry 自身が場を離れても、ターンの終わりまで働く。
+- ほかのコストの増減と重なる。Action の種別を持つ札が対象で、そのターンに Action である札（Inheritance の Estate）も含む。
+- Buy フェイズより前に使う手段がなければ、Action フェイズの獲得には効かない。
+
+### Rabble（コスト 5、Action・Attack、Prosperity-2022 p.6）
+
+- +3 Cards。他のプレイヤーは山札の上の3枚を公開する（足りなければ残りの下にシャッフルした捨て札を置く。それでも足りなければある分だけ）。
+- 公開した Action と財宝を捨て、残りを好きな順で山札の上に戻す（戻す順は持ち主が決める）。
+- 公開した札は両方が知る。戻す順は持ち主だけが知る（Q-0072 の読みに合わせる）。
+- 影響を受けない相手は公開しない。
+
+### Tiara（コスト 4、Treasure、Prosperity-2022 p.6）
+
+- +1 Buy（コインはない）。このターン、札を獲得した時、その札を山札の上に置いてもよい。手札の財宝を1枚選んで2回使ってもよい（任意）。
+- 置くかは獲得ごとに決める。買った札にも、War Chest などで獲得した札にも使える。
+- Tiara で Tiara を使うと、手札の財宝を2枚、それぞれ2回使う。1枚の財宝を4回使うことはない。
+- 2回使うのは、同じ1枚の札である。場には1枚と数える。
+- 効果の当てはめ: Bank は使用ごとに数える。War Chest は使用ごとに札の名前を指定させる。Collection と Hoard と Quarry は効果が2つ分になる。Anvil は2回捨てて2回獲得できる。Crystal Ball は2回見る。Investment は上の Investment の項にある。
+- Duration の財宝（Astrolabe など）を使うと、その札と一緒に場に残る（[seaside.md](seaside.md) の Throne Room と同じ規則。[empires.md](empires.md) の Crown）。
+
+### Vault（コスト 5、Action、Prosperity-2022 p.6）
+
+- +2 Cards。手札を好きな数（0 枚でもよい）捨て、1枚につき +1 コイン。引いたばかりの札も捨てられる。
+- その後、他のプレイヤーは手札を2枚捨てることを選んでもよい。2枚捨てたら1枚引く。
+  - 手札が1枚の相手は、その1枚を捨てることを選べるが、引かない。手札がなければ何もない。
+  - 捨てた後で山札も捨て札も空にはならない。捨てた札を混ぜてから引く。
+- Attack でないので Moat は働かない。相手に見えるのは、捨てた枚数と一番上の1枚だけである（Q-0009）。
+
+### War Chest（コスト 5、Treasure、Prosperity-2022 p.7、p.3）
+
+- 左隣のプレイヤーが札の名前を1つ言う。コスト 5 以下で、このターンに War Chest で名指されていない名前の札を1枚、Supply から捨て札に獲得する（対象があれば必須）。コインはない。
+- 名指しは積み重なる。2枚目（か2回目の使用）は、そのターンの全部の名指しを避ける。ほかの方法では名指された札も獲得できる。
+- Supply にない札の名前を言ってもよい。言う名前は両方が知る。
+- 対象がなければ何も得ない（名指しは行う）。Potion や Debt をコストに持つ札は対象外である。
+- コストはその時の値で読む。
+- Possession のターンは、操られた人の左隣（2人戦では操る人）が名指し、操る人が獲得する札を選んで得る（読み）。
+- エンジンで相手に選ばせる名前は、獲得の結果を変え得る Supply の札の種類でよい（読み、Q-0172）。
+
+### Watchtower（コスト 3、Action・Reaction、Prosperity-2022 p.7）
+
+- 使うと、手札が 6 枚になるまで1枚ずつ引く。すでに 6 枚以上なら引かない。山札と捨て札が尽きれば、そこで止まる。
+- 札を獲得した直後に、手札の Watchtower を公開して、獲得した札を廃棄するか山札の上に置いてよい（任意）。Watchtower は手札に残る。
+  - 自分の番でなくても、獲得の方法を問わず使える。獲得ごとに別に決める。同じ獲得に2枚目を公開しても、札はもう動いていて何も起きない。
+  - 手札や山札の上に獲得する札（Mine、Artisan、Bureaucrat）にも使える。手札に獲得した Watchtower は、自分の獲得にも公開できる（読み）。
+  - 廃棄した札も獲得はされたので、獲得で働く効果は働き、廃棄の能力も働く。
+  - 札を公開するので、相手は手札に Watchtower があると知る。動かした先は両方が知る。
+- 山札が空なら、置いた札が唯一の札になる。
+
+### Worker's Village（コスト 4、Action、Prosperity-2022 p.7）
+
+- +1 Card、+2 Actions、+1 Buy。
+
+## Command の札と Way
+
+- Prosperity の王国に Duration と Command の札はないので、条件はコストだけである。Band of Misfits（5 より安い）と Inheritance の Estate（4 以下）が選べるのは Bishop、Clerk、Monument、Watchtower、Worker's Village である。Overlord（5 以下）は、これに Charlatan、City、Magnate、Mint、Rabble、Vault を加えて選べる（[dark_ages.md](dark_ages.md)、[empires.md](empires.md)、[adventures.md](adventures.md)）。
+- コストが下がると選べる札が増える。Buy フェイズに Command の札を使う時（Crystal Ball で使う時など）と、Buy フェイズに Inheritance を買う時は、Quarry と Peddler の値引きが効く。
+- Way of the Mouse の脇の札にできる Prosperity の札は Watchtower だけである。脇の Watchtower は引くことだけを行い、獲得の反応はない（[menagerie.md](menagerie.md)）。
+- 置いたまま使う使用は、区切り線の下の能力を持たない。Mint の獲得の能力、Clerk のターンの始めの使用、Watchtower の反応は、その使用からは働かない。
