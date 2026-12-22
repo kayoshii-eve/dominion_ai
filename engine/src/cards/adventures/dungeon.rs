@@ -194,6 +194,7 @@ mod tests {
             g.action_phase();
             g.play(id::DUNGEON);
         });
-        alike_discarding(w, P0, [id::GOLD, id::SILVER], &[card(id::COPPER)]);
+        let picks = [id::GOLD, id::SILVER].map(|x| [card(x), card(id::COPPER)]);
+        alike_discarding(w, P0, [&picks[0], &picks[1]]);
     }
 }

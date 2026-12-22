@@ -205,14 +205,16 @@ mod tests {
         assert_eq!((g.actions(), g.coins(), g.count(Loc::DeckTop(P0, 1), id::COPPER)), (1, 1, 1));
     }
 
-    /// Two cards discarded together, the swapped one under the Curse.
+    /// Four cards discarded together, the swapped one under a Copper.
     #[test]
     fn the_other_player_does_not_learn_the_discards() {
         let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
-            g.arrange(P0, &[id::ARTIFICER, x, id::CURSE], &[id::COPPER, y], &[], &[]);
+            g.arrange(P0, &[id::ARTIFICER, x, id::COPPER, id::COPPER], &[id::COPPER, y], &[], &[]);
             g.action_phase();
             g.play(id::ARTIFICER);
         });
-        alike_discarding(w, P0, [id::GOLD, id::SILVER], &[card(id::CURSE)]);
+        let copper = card(id::COPPER);
+        let picks = [id::GOLD, id::SILVER].map(|x| [copper, copper, copper, card(x), Choice::Stop]);
+        alike_discarding(w, P0, [&picks[0], &picks[1]]);
     }
 }

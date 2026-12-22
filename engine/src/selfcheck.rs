@@ -5980,16 +5980,15 @@ pub(crate) mod kit {
         panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
     }
 
-    /// Several cards discarded together, the swapped one among them: each world answers the pick
-    /// with its own card of `swapped` and then both with `rest`, ending in the same top card. The
-    /// owner tells the worlds apart and the other player does not, after any of these answers.
-    pub(crate) fn alike_discarding([mut a, mut b]: [Game; 2], owner: Player, swapped: [CardId; 2], rest: &[Choice]) {
-        a.step(card(swapped[0]));
-        b.step(card(swapped[1]));
-        for &c in rest {
+    /// Cards discarded together, a swapped one among them: each world answers the picks with its
+    /// own list, which differ in that card, and both must end in the same top card. The owner
+    /// tells the worlds apart and the other player does not, after any of the answers.
+    pub(crate) fn alike_discarding([mut a, mut b]: [Game; 2], owner: Player, picks: [&[Choice]; 2]) {
+        assert_eq!(picks[0].len(), picks[1].len());
+        for (&x, &y) in picks[0].iter().zip(picks[1]) {
             assert!(a.s.observe(owner.other()) == b.s.observe(owner.other()), "a card picked so far shows");
-            a.step(c);
-            b.step(c);
+            a.step(x);
+            b.step(y);
         }
         assert_eq!(a.s.decision(), b.s.decision());
         assert_eq!(a.top_of_discard(owner), b.top_of_discard(owner), "the public card is the same");
