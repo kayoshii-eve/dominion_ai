@@ -280,7 +280,7 @@ impl After<Vassal> for Flipped {
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - 回答済みの問い（Q-0003 から Q-0013、Q-0015 から Q-0021 など）は、答えのとおりにエンジンが動く。答えが「分からない」だったものは、エンジンが決めた規則を仮定として置いた。[docs/rules/open-questions.md](../rules/open-questions.md) で未回答なのは Q-0026（Royal Carriage が使い直した Throne Room の残り方）で、Q-0014 は、まとめて出す途中で Merchant が働く時の問いだけが答えを待つ。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 48 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
+- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 61 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
 
 ## 区画と乱数で確かめたこと
 
@@ -1074,7 +1074,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 - 保留効果 25 個（10 枚の Caravan を 10 枚の Throne Room で2回ずつ、5 枚の Band of Misfits が Supply の Caravan を使う。後の5枚は、現行の文面では起きない。2025 年 2 月のエラッタのページによる。旧い文面の見積りとして残す）: 25 個は全部同じ値なので、数 25 の1項目になる設計である。同じ値の Caravan の項目がまとまることは、試金石の第1群の単位で動かした（テスト `two_caravans_draw_two_cards_next_turn_one_at_a_time`、`throne_room_on_caravan_stays_with_it_and_draws_two_next_turn`）。
 - 追加ターン（Possession を Throne Room で重ねる）: 2023 年のエラッタで、重ねても Possession のターンは1つである。別のターンに予約されたものは、直前のターンのプレイヤーのものから行う（`ExtraTurns::take`、[turn-structure.md](../rules/turn-structure.md) の手順 1.2）。Q-0011 でユーザーは、2つの wiki のページの決まりのままでよいと答えた。予約された順との違いの最小の例は Q-0011 にある。
 - 山札の上の既知の札 17 枚（Bureaucrat を 17 回、引かずに）: 山札の位置の列に 17 個の分かった位置が積まれる設計である。列は総枚数まで持てる。
-- 手放せない場の記録: `pinned_bound` は種類ごとの `pins` の和である（容量の表の場の記録の行）。今の行の最悪の王国で 71 である（「決めた容量: 256 と 256」）。
+- 手放せない場の記録: `pinned_bound` は種類ごとの `pins` の和である（容量の表の場の記録の行）。今の行の最悪の王国で 111 である（「決めた容量: 256 と 256」）。
 
 種類の上限を上げる費用。`Counts` は1種類につき1バイトで、状態には 23 個ある（プレイヤーごとに 9 個、Supply、廃棄置き場、場の数の部分 2 個、`Turn::played`）。上限を 63 から 127 にすると、`Counts` で約 1,470 バイト、`KindTable` で約 190 バイト増え、山札の位置は 1 バイトに収まらなくなる（計算、測っていない）。
 
@@ -1320,6 +1320,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 準備の記録（`check_start`）: 各プレイヤーの初期デッキ、Copper の 60 枚、Heirloom が Supply にないことを、カードの宣言と別に書いた表（`HEIRLOOMS`）で確かめる。
 - 観測の確かめ（`obscheck`）は、読みも `forgotten` も変えずに、プール 37 を通る。
 - 決めた答えをする Greedy は Cursed Gold を出さない（まとめて出す選択肢が除く）。Cursed Gold の使用を動かすのは Uniform である。
+- 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
+- 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、選択が頼んだ使用から数える（Way を使った使用は除き、Reckless の山は2回。Tactician は手札を捨てた回数）。次にそのプレイヤーがターンを始める時に、待っている効果の表と比べ、効果を残す札が場にあることを確かめる。場にない Throne Room がした2回目、Royal Carriage の呼び出しを数え切れないターン、1手の中で過ぎたターンは比べない。
 
 ## 符号化の行の単位
 
