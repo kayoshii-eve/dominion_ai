@@ -29,11 +29,11 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - 王国の財宝は Anvil、Bank、Collection、Crystal Ball、Hoard、Investment、Quarry、Tiara、War Chest の 9 種である（p.3）。基本の財宝と同じく Buy フェイズの財宝の段で使い、財宝を指す効果の対象になる。王国の山なので、基本の Supply の一部ではない。
 - 手札の財宝は好きな順で使え、使わずに残してもよい。順は結果を変える（p.3）。
-- 札を買った後は、そのターンはもう財宝を使えない（p.3）。
+- 札か Event を買った後は、その Buy フェイズではもう財宝を使えない（p.3。Event は [turn-structure.md](../turn-structure.md) の手順 5）。Villa で Action フェイズに戻ってから入る次の Buy フェイズでは、また使える（[empires.md](empires.md)、EM p.11）。
 - 「このターン」に続く効果（Collection、Hoard、Quarry、Tiara）は使用で登録し、札が場を離れても（Mint の廃棄など）ターンの終わりまで働く。使用の回数だけ重なる。
 - Outpost の追加ターンと Possession のターンは別のターンである。前のターンの「このターン」の効果と War Chest の名指しは残らない。
 - Throne Room と King's Court は Action の札だけを扱う。財宝を2回使うのは Tiara と Crown（[empires.md](empires.md)）などである。
-- 「財宝を全部出す」（Q-0006）で自動に使ってよい候補は、決定がなく害もない Platinum、Collection、Hoard、Quarry である（読み）。Anvil、Crystal Ball、Investment、Tiara、War Chest は決定があるので含めない。Bank は先に出すとコインが減るので含めない。Collection を Anvil や War Chest より後に使うと、その獲得には働かない。Quarry を後に使うと、その獲得の上限には効かない。
+- 「財宝を全部出す」（Q-0006）で自動に使ってよい候補は、決定がなく害もない Platinum、Collection、Hoard、Quarry と、Charlatan の対局の Curse である（読み）。Anvil、Crystal Ball、Investment、Tiara、War Chest は決定があるので含めない。Bank は先に出すとコインが減るので含めない。Collection を Anvil や War Chest より後に使うと、その獲得には働かない。Quarry を後に使うと、その獲得の上限には効かない。
 
 ### 買うことと獲得すること
 
@@ -93,8 +93,16 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - +3 コイン。他のプレイヤーは Curse を1枚獲得する。Curse の山が空なら獲得はない。
 - Charlatan を使う対局では、Curse はゲームを通じて、どこにあっても Curse であり財宝でもある。Charlatan を誰も持たず、誰も使っていなくても同じである。
-- 財宝の段で使うと +1 コイン。終了時は −1 点のままである。
-- 財宝としての扱いは次に及ぶ。Mint は場の Curse を廃棄し、手札の Curse を公開して Curse を獲得できる。Magnate と Bank と Investment は数える（Investment では「Curse」という1つの名前）。Anvil で捨てられる。Crystal Ball で使える。Tiara で2回使える。Rabble は公開した Curse を捨てさせる。Mine は廃棄でき、Bandit は銅貨でない財宝として廃棄できる。
+- 財宝の段で使うと +1 コイン。終了時は −1 点のままである。「財宝を全部出す」での扱いは、上の「効果を持つ財宝」にある。
+- 財宝としての扱いは次に及ぶ。
+  - Mint は場の Curse を廃棄し、手札の Curse を公開して Curse を獲得できる。
+  - Magnate と Bank と Investment は数える（Investment では「Curse」という1つの名前）。
+  - Anvil で捨てられる。Crystal Ball で使える。Tiara で2回使える。
+  - Rabble は公開した Curse を捨てさせる。Courtier で公開すると、種別が2つなので2つ選べる（p.4）。
+  - Mine は Curse を廃棄でき、ほかの財宝を廃棄して Curse を手札に獲得することもできる。Bandit は銅貨でない財宝として廃棄できる。
+  - Pooka は Curse を廃棄して 4 枚引ける（[nocturne.md](nocturne.md) の Pooka、日本語のドミニオン wiki の「プーカ」のページ）。
+  - The Earth's Gift は手札の Curse を捨てて獲得に換えられる（[nocturne.md](nocturne.md)）。
+  - Locusts が Curse より高い財宝を廃棄した時は、種類が共通でより安い札として Curse を選んで獲得できる（[nocturne.md](nocturne.md)）。
 - Curse を使うことは財宝の使用で、Action の使用でないので、Way は使えない。
 
 ### City（コスト 5、Action、Prosperity-2022 p.4）
@@ -116,7 +124,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - +2 コイン、+1 Buy。このターン、Action の札を獲得するたびに勝利点トークン1つを得る。
 - 方法を問わない。複数枚と使い直しは重なる（2枚なら1回の獲得で 2 つ）。
-- 使う前の獲得には働かない。種別は獲得した時のもので見る。獲得した札を Watchtower で廃棄しても得る。
+- 使う前の獲得には働かない。種別は獲得した時のもので見る。Inheritance を買ったプレイヤーのターンには Estate も Action なので、その獲得でもトークンを得る（[adventures.md](adventures.md) の Inheritance）。獲得した札を Watchtower で廃棄しても得る。
 
 ### Colony（コスト 11、Victory、Prosperity-2022 p.2）
 
@@ -124,7 +132,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 ### Crystal Ball（コスト 5、Treasure、Prosperity-2022 p.4、p.3）
 
-- +1 コイン。山札の上の1枚を見る（山札が空なら捨て札をシャッフルする。どちらも空なら何もない）。次のどれか1つをしてもよい: 廃棄する、捨てる、Action か財宝なら使う。どれもしなければ山札の上に残る。
+- +1 コイン。山札の上の1枚を見る（山札が空なら捨て札をシャッフルする。どちらも空なら何もない）。次のどれか1つをしてもよい: 廃棄する、捨てる、Action か財宝なら使う（自分が Inheritance を買っていれば Estate は Action である）。どれもしなければ山札の上に残る。
 - 見た札は持ち主（と操る人）だけが知る。廃棄、捨てる、使うことは両方が見る。
 - 使った札は場に出る。Action の残り回数は使わない。
 - Buy フェイズに Action を使って +Actions を得ても、Action をさらに使えるようにはならない。引いた財宝は、まだ札を買っていないので使える。
@@ -168,15 +176,15 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
   - この札を廃棄する。廃棄したら、手札を公開し、手札にある名前の違う財宝の数だけ勝利点トークンを得る。
 - 公開した手札は両方が見る。公開した財宝は、この後も使える。
 - 廃棄を選んだ Investment は場にないので、Bank は数えない。
-- Tiara で2回使い、1回目でこの札を廃棄した時、2回目も手札の廃棄と選択を行う。2回目に廃棄を選んでも、札が場にないので廃棄できず、公開もトークンもない（読み、Q-0170）。
+- Tiara で2回使い、1回目でこの札を廃棄した時、2回目も手札の廃棄と選択を行う。2回目に廃棄を選んでも、札が場にないので廃棄できず、公開もトークンもない（読み、Q-0170。Throne Room で Mining Village を使うと、2回目の廃棄とそのコインはないという `Intrigue~Rulebook~English~2022` の PDF 5 ページ目の裁定と同じ形である）。
 
 ### King's Court（コスト 7、Action、Prosperity-2022 p.5）
 
-- 手札の Action を1枚選んで3回使ってもよい（任意）。Action の残り回数を使わない。1回を解決し切ってから次を使う。間に別の札は、使う札が指示する時のほかは使えない。
+- 手札の Action（自分が Inheritance を買っていれば Estate を含む）を1枚選んで3回使ってもよい（任意）。Action の残り回数を使わない。1回を解決し切ってから次を使う。間に別の札は、使う札が指示する時のほかは使えない。
 - King's Court で King's Court を使うと、手札の Action を3回まで別々に選び、それぞれを3回使う。同じ札を9回使うことはない。
 - Duration を使うと、Throne Room と同じく、その Duration と一緒に場に残る（[seaside.md](seaside.md)）。次のターンの効果は3回分である。
 - 選ぶのは手札の札なので、手札に Action がなければ何もない。
-- コストが 7 なので、Way of the Mouse の脇の札にはできず、Band of Misfits、Overlord、Inheritance はふつう選べない。Quarry でコストが下がった時は下の「Command の札と Way」を見る。
+- コストが 7 なので、Way of the Mouse の脇の札にはできず、Band of Misfits、Overlord、Inheritance はふつう選べない。Quarry でコストが下がると Overlord と Inheritance は選べることがあるが、Band of Misfits は選べない（下の「Command の札と Way」）。
 - 例: King's Court で Village を使うと、3枚引き、+6 Actions になる。
 
 ### Magnate（コスト 5、Action、Prosperity-2022 p.6）
@@ -207,7 +215,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - +1 Card、+1 Action、+1 コイン。
 - 誰かの Buy フェイズの間、そのプレイヤーの場の Action の札1枚につき、コストが 2 下がる。0 未満にはならない。手札や山札の Peddler も同じである。
   - 数えるのは場の札の枚数で、使用の回数ではない。King's Court で Worker's Village を使えば、場の Action は2枚である。
-  - Action でもある財宝（Crown）や、前のターンから残る Duration も数える。置いたまま使われた Supply の札は場にないので数えない（使った Command の札は数える）。
+  - Action でもある財宝（Crown）や、前のターンから残る Duration、Inheritance を買ったプレイヤーのターンに場にある Estate も数える。置いたまま使われた Supply の札は場にないので数えない（使った Command の札は数える）。
 - Buy フェイズ以外（Action フェイズ、Night フェイズ、Clean-up）は 8 である。Buy フェイズは財宝の段を含む。
 
 ### Platinum（コスト 9、Treasure、Prosperity-2022 p.2）
@@ -226,6 +234,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - +3 Cards。他のプレイヤーは山札の上の3枚を公開する（足りなければ残りの下にシャッフルした捨て札を置く。それでも足りなければある分だけ）。
 - 公開した Action と財宝を捨て、残りを好きな順で山札の上に戻す（戻す順は持ち主が決める）。
+- Inheritance を買ったプレイヤーのターンには Estate も Action なので、公開した Estate は捨てる（[adventures.md](adventures.md) の Inheritance）。
 - 公開した札は両方が知る。戻す順は持ち主だけが知る（Q-0072 の読みに合わせる）。
 - 影響を受けない相手は公開しない。
 
@@ -272,7 +281,10 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 ## Command の札と Way
 
-- Prosperity の王国に Duration と Command の札はないので、条件はコストだけである。Band of Misfits（5 より安い）と Inheritance の Estate（4 以下）が選べるのは Bishop、Clerk、Monument、Watchtower、Worker's Village である。Overlord（5 以下）は、これに Charlatan、City、Magnate、Mint、Rabble、Vault を加えて選べる（[dark_ages.md](dark_ages.md)、[empires.md](empires.md)、[adventures.md](adventures.md)）。
-- コストが下がると選べる札が増える。Buy フェイズに Command の札を使う時（Crystal Ball で使う時など）と、Buy フェイズに Inheritance を買う時は、Quarry と Peddler の値引きが効く。
+- Prosperity の王国に Duration と Command の札はないので、条件はコストだけである。値引きがない時、Band of Misfits（自分の今のコストより安い札。ふつうは 5 より安い）と Inheritance の Estate（4 以下）が選べるのは Bishop、Clerk、Monument、Watchtower、Worker's Village である。Overlord（5 以下）は、これに Charlatan、City、Magnate、Mint、Rabble、Vault を加えて選べる（[dark_ages.md](dark_ages.md)、[empires.md](empires.md)、[adventures.md](adventures.md)）。
+- 値引きが効くのは、Quarry を使った後のそのターン（Villa で Action フェイズに戻った後も含む）と、Peddler では Buy フェイズ（Crystal Ball で Command の札を使う時、Inheritance を買う時）である。
+  - Overlord と Inheritance は上限が固定なので、値引きで選べる札が増える。
+  - Band of Misfits は自分も Action の札なので、Quarry で一緒に下がる（[dark_ages.md](dark_ages.md)、`engine/src/cards/dark_ages/band_of_misfits.rs`）。Quarry では選べる札が増えない。Band of Misfits のコストが 0 になると、何も選べない。
+  - Peddler の値引きは Peddler だけに効く。場に Action が2枚以上（使っている Band of Misfits も数える）あれば、Band of Misfits のコストが 0 でない限り、Band of Misfits は Peddler を選べる。
 - Way of the Mouse の脇の札にできる Prosperity の札は Watchtower だけである。脇の Watchtower は引くことだけを行い、獲得の反応はない（[menagerie.md](menagerie.md)）。
 - 置いたまま使う使用は、区切り線の下の能力を持たない。Mint の獲得の能力、Clerk のターンの始めの使用、Watchtower の反応は、その使用からは働かない。

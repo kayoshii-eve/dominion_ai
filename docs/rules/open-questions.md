@@ -967,7 +967,8 @@
 - 質問: Tiara や Crown で Investment を2回使い、1回目で Investment を廃棄した時、2回目に廃棄の側を選ぶと、手札を公開してトークンを得るか。
 - 分かっていること:
   - 札の文面は、この札を廃棄することと、手札を公開してトークンを得ることを、一続きの選択肢にしている。[確認: sources/rulebooks/Prosperity~Rulebook~English~2022.pdf の PDF 5 ページ目の札の画像]
-  - この形の場面を書いた出典は手元にない。[未確認]
+  - 同じ形の札では、Throne Room で Mining Village を使っても2回は廃棄できず、2回目のコインもない。[確認: sources/rulebooks/text/Intrigue~Rulebook~English~2022.txt の PDF 5 ページ目]
+  - Investment そのものの場面を書いた出典は手元にない。[未確認]
 - 選択肢:
   - A. 得ない。公開とトークンは廃棄できた時だけである（エンジンが採る読み。同じ形の書き方は、前の動作ができた時だけ後を行うと読む）。
   - B. 廃棄に失敗しても、公開してトークンを得る。
