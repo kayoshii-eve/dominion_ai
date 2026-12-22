@@ -2401,11 +2401,19 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
 /// The choices of a card "costing up to" a number of coins alone, which is never a card with a
 /// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
 /// comparison the cards make.
-const COINS_ALONE: [CardId; 5] = [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY];
+const COINS_ALONE: [CardId; 6] =
+    [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
 
-fn potion_offered(d: Decision, legal: &Legal) -> Option<String> {
+/// Also the gains of The Earth's Gift, and of Remodel and Mine when the card they trashed has no
+/// Potion in its cost (`trashed_potion`).
+fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<String> {
     let Asker::Card(by) = d.kind.asker else { return None };
-    if d.kind.step != 0 || !COINS_ALONE.contains(&by) {
+    let coins_alone = match d.kind.step {
+        0 => COINS_ALONE.contains(&by),
+        1 => by == id::THE_EARTHS_GIFT || (TRASH_TO_GAIN.contains(&by) && !trashed_potion),
+        _ => false,
+    };
+    if !coins_alone {
         return None;
     }
     let dear = legal.as_slice().iter().find_map(|&c| match c {
@@ -2413,6 +2421,36 @@ fn potion_offered(d: Decision, legal: &Legal) -> Option<String> {
         _ => None,
     })?;
     Some(format!("{} offers {}, which costs a Potion", by.name(), dear.name()))
+}
+
+/// The cards whose gain is capped by the cost of the card they trash first.
+const TRASH_TO_GAIN: [CardId; 2] = [id::REMODEL, id::MINE];
+
+/// Keeps in `trashed_potion` whether the card last trashed to one of `TRASH_TO_GAIN` has a
+/// Potion in its cost.
+fn see_trash_to_gain(d: Decision, c: Choice, trashed_potion: &mut bool) {
+    if let (Asker::Card(by), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
+        if TRASH_TO_GAIN.contains(&by) {
+            *trashed_potion = info(card).cost.is_some_and(|cost| cost.potion);
+        }
+    }
+}
+
+/// The turn's Potions to spend: none when a turn begins, one more for each Potion played
+/// (the engine's count of plays, which `plays_match` checks), one less for a card bought with a
+/// Potion in its cost (Dominion-Alchemy-Rules p.2).
+fn potion_money(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    let bought = match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(Phase::Buy), 0, Choice::Card(card)) => info(card).cost.is_some_and(|cost| cost.potion),
+        _ => false,
+    };
+    let played = |s: &State| s.slot_of(id::POTION).map_or(0, |k| i64::from(s.turn.played.get(k)));
+    let want = match s.turn.number == before.turn.number {
+        true => i64::from(before.turn.potions) + played(s) - played(before) - i64::from(bought),
+        false => 0,
+    };
+    let got = i64::from(s.turn.potions);
+    (got != want).then(|| format!("the turn has {got} Potions to spend, the plays and purchases say {want}"))
 }
 
 /// Victory points recounted from the cards each player has, with the printed values of the
@@ -2474,6 +2512,8 @@ struct Game {
     druid: Option<DruidRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
+    /// `see_trash_to_gain`.
+    trashed_potion: bool,
     end: Option<State>,
     measure: Measure,
     bounds: Bounds,
@@ -2625,6 +2665,7 @@ impl Game {
             owed: OwedRecord::default(),
             druid: DruidRecord::of(s),
             inherited: [0; Player::COUNT],
+            trashed_potion: false,
             end: None,
             measure: Measure::default(),
             bounds,
@@ -2641,7 +2682,7 @@ impl Game {
     /// Takes the agent's choice `c` in `s` and checks the step.
     fn step(&mut self, s: &mut State, c: Choice, chance: &mut Capped, steps: &mut Steps) {
         let d = s.decision().expect("a decision to answer");
-        let potion = potion_offered(d, &s.legal());
+        let potion = potion_offered(d, &s.legal(), self.trashed_potion);
         let legal = s.legal().len();
         let mut plays = BTreeMap::new();
         let mut call = None;
@@ -2657,6 +2698,7 @@ impl Game {
             self.reserve.see(s, d, c, call);
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
+            see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
@@ -2688,6 +2730,7 @@ impl Game {
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
+            see_trash_to_gain(a.decision, a.choice, &mut self.trashed_potion);
             if let Some(r) = &mut self.druid {
                 r.see(None, &self.trashes, a.decision, a.choice);
             }
@@ -2711,6 +2754,7 @@ impl Game {
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
                 let found = unshown.or(owed).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
@@ -3896,9 +3940,58 @@ mod tests {
         g.play(id::UNIVERSITY);
         let d = g.s.decision().expect("a decision");
         let mut legal = g.s.legal();
-        assert_eq!(potion_offered(d, &legal), None);
+        assert_eq!(potion_offered(d, &legal, false), None);
         legal.push(card(id::FAMILIAR));
-        assert!(potion_offered(d, &legal).is_some());
+        assert!(potion_offered(d, &legal, false).is_some());
+    }
+
+    /// Hand-built: Remodel's gain after an Estate and after a Familiar, with a Familiar among
+    /// the choices.
+    #[test]
+    fn a_potion_cost_after_a_trash_is_reported_only_without_a_potion_trashed() {
+        use crate::selfcheck::kit::*;
+        for (trashed, silent) in [(id::ESTATE, false), (id::FAMILIAR, true)] {
+            let mut g = Game::new(&["Remodel", "Familiar"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::REMODEL, trashed], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(id::REMODEL);
+            let mut seen = false;
+            see_trash_to_gain(g.s.decision().expect("a decision"), card(trashed), &mut seen);
+            g.step(card(trashed));
+            let d = g.s.decision().expect("a decision");
+            let mut legal = g.s.legal();
+            if !silent {
+                legal.push(card(id::FAMILIAR));
+            }
+            assert!(legal.as_slice().contains(&card(id::FAMILIAR)));
+            assert_eq!(potion_offered(d, &legal, seen).is_none(), silent, "{}", trashed.name());
+        }
+    }
+
+    /// Hand-built: a Potion played and a Familiar bought with it. The record is silent on both
+    /// steps as they were, and reports a Potion not added or not spent.
+    #[test]
+    fn the_potion_money_record_reports_a_wrong_count() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Familiar"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::POTION, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::GOLD));
+        for (choice, wrong) in [(id::POTION, 0), (id::FAMILIAR, 1)] {
+            if choice == id::FAMILIAR {
+                g.until(P0, Phase::Buy);
+            }
+            let before = g.s;
+            let d = before.decision().expect("a decision");
+            g.step(card(choice));
+            assert_eq!(potion_money(&before, &g.s, d, card(choice)), None);
+            let mut s = g.s;
+            s.turn.potions = wrong;
+            assert!(potion_money(&before, &s, d, card(choice)).is_some(), "{}", choice.name());
+        }
     }
 
     /// The effects of every Duration that owes one are in what the player has when the

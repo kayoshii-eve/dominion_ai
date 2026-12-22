@@ -131,4 +131,22 @@ mod tests {
             assert_eq!(offered(&g.legal()), [Some("Village")], "{pile} under Inheritance");
         }
     }
+
+    /// With a second Buy, the one Potion pays for one card with a Potion in its cost.
+    #[test]
+    fn a_purchase_spends_the_potion() {
+        let mut g = Game::new(&["Familiar", "Transmute", "Market"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::MARKET, id::GOLD, id::GOLD, id::POTION], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::MARKET);
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P0, Phase::Buy);
+        assert_eq!(g.potions(), 1);
+        assert!(g.legal().contains(&card(id::TRANSMUTE)));
+        g.step(card(id::FAMILIAR));
+        assert_eq!((g.potions(), g.asks()), (0, Some((P0, Asker::Turn(Phase::Buy), 0))));
+        assert!(!g.legal().contains(&card(id::TRANSMUTE)), "the Potion is spent");
+    }
 }

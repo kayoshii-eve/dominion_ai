@@ -493,9 +493,9 @@ expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FA
 expect cut_game_compared_one_turn_short "test result: FAILED" \
   "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
   "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
-expect refused_pool_taken_as_the_largest "test result: FAILED" \
+expect refused_card_left_in_the_full_pool "test result: FAILED" \
   "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+  "the_full_pool_is_every_card_but_the_refused"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
@@ -753,12 +753,9 @@ expect debt_paid_in_the_window_not_read "test result: FAILED" \
 expect untold_replay_not_counted "test result: FAILED" \
   "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
   "a_replay_the_record_cannot_tell_is_read_from_the_log"
-expect pool_0_taken_for_the_smallest "test result: FAILED" \
-  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 
-# Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's record of the Stone's
-# coins made blind.
+# Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's records of the Stone's
+# coins and of the Potions made blind.
 expect familiar_curse_to_the_hand "test result: FAILED" \
   "edit src/cards/alchemy/familiar.rs 's/curse, GainTo::Discard\)/curse, GainTo::Hand)/'" \
   "cards::alchemy::familiar::"
@@ -798,6 +795,21 @@ expect stone_record_blind_to_the_coins "test result: FAILED" \
 expect potion_record_blind "test result: FAILED" \
   "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
   "a_potion_cost_among_the_choices_up_to_coins_is_reported"
+expect potion_not_spent_by_a_purchase "test result: FAILED" \
+  "edit src/turn.rs 's/t\.potions = t\.potions\.saturating_sub\(cost\.potion as u8\);//'" \
+  "a_purchase_spends_the_potion"
+expect potion_money_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"the turn/(got > want + 99).then(|| format!(\"the turn/'" \
+  "the_potion_money_record_reports_a_wrong_count"
+expect earth_s_gift_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/nocturne/the_earth_s_gift.rs 's/s\.cost_of\(a\)\.le\(Cost::coins\(4\)\)/s.cost_of(a).coins <= 4/'" \
+  "cards::nocturne::the_earth_s_gift::"
+expect remodel_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/remodel.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(2\);/Cost { potion: true, ..h.state().cost_of(card).plus(2) };/'" \
+  "cards::dominion::remodel::"
+expect mine_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/mine.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\);/Cost { potion: true, ..h.state().cost_of(card).plus(3) };/'" \
+  "cards::dominion::mine::"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the

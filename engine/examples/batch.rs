@@ -13,8 +13,8 @@
 //! seed, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
 //! `KINGDOM_CARDS` (the 33 kingdom cards that ran before Pooka), 34 with Way of the Mouse, 35
 //! with the Event Inheritance as well, 36 with the Traits, 37 with Tomb and Pooka, or 38 with
-//! Druid; `full` names the largest one whose games the encoding takes (`encode::check_setup`), and
-//! the larger ones it refuses are printed.
+//! Druid; `full` is no numbered pool: every card setup accepts less those the encoding refuses
+//! (`encode::check_setup`), computed, with the ones left out printed.
 //!
 //! A `lossless` game that passes `DEFAULT_TURN_LIMIT` turns is counted as `limited`, and more than
 //! `MAX_LIMITED_PERCENT` of the games limited fails the check; one that reaches the decision cap
@@ -29,22 +29,30 @@ use dominion_engine::encode::{self, Kinds};
 use dominion_engine::selfcheck::{self, Agent, KINGDOM_CARDS};
 use dominion_engine::{Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
 
-/// The arguments as numbers; `full` is the largest pool the encoding takes whole.
+/// The pool argument `full`: every card setup accepts that the encoding takes.
+const FULL: u64 = u64::MAX;
+
+/// The arguments as numbers, `full` as `FULL`.
 fn numbers(args: &[String]) -> Vec<u64> {
-    args.iter().map(|a| if a == "full" { full() } else { a.parse().expect("numbers or full") }).collect()
+    args.iter().map(|a| if a == "full" { FULL } else { a.parse().expect("numbers or full") }).collect()
 }
 
-fn full() -> u64 {
-    let (n, refused) = batchcheck::largest_pool(&encode::check_setup);
-    for (larger, e) in refused {
-        println!("pool {larger} refused: {e:?}");
+/// `batchcheck::full_pool`, with what it leaves out printed.
+fn full() -> &'static [&'static str] {
+    let (pool, refused) = batchcheck::full_pool(&encode::check_setup);
+    for e in refused {
+        println!("full leaves out: {e:?}");
     }
-    n as u64
+    println!("pool full cards={}", pool.len());
+    pool.leak()
 }
 
 /// The pool numbered by the argument, `KINGDOM_CARDS` when none is given, which it prints.
 fn pool(arg: Option<&u64>) -> &'static [&'static str] {
     let n = arg.copied().unwrap_or(KINGDOM_CARDS.len() as u64);
+    if n == FULL {
+        return full();
+    }
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| panic!("no pool is numbered {n}"));
     println!("pool {n}");
     pool
