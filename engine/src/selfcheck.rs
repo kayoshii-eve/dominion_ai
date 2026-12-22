@@ -800,6 +800,119 @@ impl OwedRecord {
     }
 }
 
+/// What the Adventures cards count, taken from the choices and compared with what the step left
+/// (`docs/rules/cards/adventures.md`): Treasure Trove's two gains, Trade's Silvers, Artificer's
+/// exact cost, Transmogrify's cost limit, Amulet's coin or Silver, and Miser's Coppers and coins.
+#[derive(Clone, Copy, Debug, Default)]
+struct AdventureRecord {
+    /// Cards picked so far by Trade to trash, and by Artificer to discard.
+    traded: u8,
+    discarded: u8,
+    /// The cost of the card Transmogrify trashed.
+    transmogrified: Option<u8>,
+    /// Coppers Miser put onto each player's mat.
+    saved: [u8; Player::COUNT],
+    /// Once Trade's picks are over, until its gains have run: the Silvers owed and the pile's
+    /// size then. A window of a trashed card (Tomb) can stand between.
+    silver: Option<(u64, u64)>,
+}
+
+impl AdventureRecord {
+    /// A choice, the run loop's own too: the first wrong cost of a gain it names.
+    fn see(&mut self, s: &State, d: Decision, c: Choice) -> Option<String> {
+        let Asker::Card(by) = d.kind.asker else { return None };
+        let cost = |c: CardId| s.slot_of(c).map(|k| s.cost_of(k));
+        match (by, d.kind.step, c) {
+            (id::TRADE, 0, Choice::Card(_)) => self.traded += 1,
+            (id::ARTIFICER, 0, Choice::Card(_)) => self.discarded += 1,
+            (id::ARTIFICER, 1, Choice::Card(_) | Choice::Stop) => {
+                let n = std::mem::take(&mut self.discarded);
+                if let Choice::Card(card) = c {
+                    let exact = cost(card).is_some_and(|x| x.coins == n && !x.potion && x.debt == 0);
+                    return (!exact).then(|| format!("Artificer gained {} for {n} discarded", card.name()));
+                }
+            }
+            (id::TRANSMOGRIFY, 0, Choice::Card(card)) => self.transmogrified = cost(card).map(|x| x.coins),
+            (id::TRANSMOGRIFY, 1, Choice::Card(card)) => {
+                let cap = self.transmogrified.take().map(|n| n + 1);
+                let within = cap.is_some_and(|cap| cost(card).is_some_and(|x| x.coins <= cap));
+                return (!within).then(|| format!("Transmogrify gained {}, over {cap:?}", card.name()));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The first difference after the step that answered `d` with `c`, `plays` the plays it
+    /// started; `window`: the choice was made in the start-of-turn window.
+    fn step(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        plays: &BTreeMap<CardId, u64>,
+        window: bool,
+    ) -> Option<String> {
+        let supply = |s: &State, card: CardId| s.slot_of(card).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
+        let left = |card: CardId| (supply(before, card), supply(s, card));
+        let gains = |card: CardId, n: u64| {
+            let (had, has) = left(card);
+            (had - n.min(had) != has).then(|| format!("{} Supply went from {had} to {has}, {n} gains", card.name()))
+        };
+        let same_turn = s.turn.number == before.turn.number;
+        // Only for a card played from hand with nothing else in progress: an outer card (a Throne
+        // Room's second play, a Vassal followed twice) can give coins of its own in the same
+        // step. The stack is then the phase, the play and the pause.
+        let alone = same_turn && before.stack.len() == 3;
+        let coins = |n: u16| {
+            let got = i64::from(s.turn.coins) - i64::from(before.turn.coins);
+            (alone && got != i64::from(n)).then(|| format!("{:?} gave {got} coins, {n} counted", d.kind.asker))
+        };
+        let mut wrong = None;
+        if let Some(&n) = plays.get(&id::TREASURE_TROVE) {
+            // On the Reckless pile a play follows the card twice.
+            let n = n * (1 + u64::from(reckless_pile(s) == Some(id::TREASURE_TROVE)));
+            wrong = gains(id::GOLD, n).or_else(|| gains(id::COPPER, n));
+        }
+        let asks_trade = s.decision().is_some_and(|next| next.kind.asker == Asker::Card(id::TRADE));
+        if d.kind.asker == Asker::Card(id::TRADE) && !asks_trade {
+            self.silver = Some((std::mem::take(&mut self.traded).into(), supply(before, id::SILVER)));
+        }
+        let in_window =
+            s.decision().is_some_and(|next| next.kind.asker == Asker::Turn(Phase::Buy) && next.kind.step == 1);
+        if let (false, Some((n, had))) = (in_window, self.silver) {
+            self.silver = None;
+            let has = supply(s, id::SILVER);
+            if had - n.min(had) != has {
+                wrong = Some(format!("Silver Supply went from {had} to {has}, {n} trashed by Trade"));
+            }
+        }
+        match (d.kind.asker, d.kind.step, c) {
+            // In a start-of-turn window other effects follow in the same step (`OwedRecord`).
+            (Asker::Card(id::AMULET), 0, Choice::Mode(0)) if !window => wrong = coins(1),
+            (Asker::Card(id::AMULET), 0, Choice::Mode(2)) => wrong = gains(id::SILVER, 1),
+            (Asker::Card(id::MISER), 0, Choice::Mode(m @ (0 | 1))) => {
+                let p = d.subject.index();
+                if m == 1 {
+                    wrong = coins(self.saved[p].into());
+                } else if before.slot_of(id::COPPER).is_some_and(|k| before.count(Loc::Hand(d.subject), k) > 0) {
+                    self.saved[p] += 1;
+                }
+            }
+            _ => {}
+        }
+        if s.slot_of(id::MISER).is_some() {
+            let on_mat =
+                [Player::P0, Player::P1].map(|p| s.slot_of(id::COPPER).map_or(0, |k| s.count(Loc::Tavern(p), k)));
+            if on_mat != self.saved {
+                wrong = Some(format!("{on_mat:?} Coppers on the mats, {:?} put there", self.saved));
+            }
+        }
+        wrong
+    }
+}
+
 fn has_landscape(s: &State, c: CardId) -> bool {
     s.landscapes.ids.as_slice().contains(&c)
 }
@@ -2477,6 +2590,7 @@ struct Game {
     traits: TraitRecord,
     trashes: TrashRecord,
     owed: OwedRecord,
+    adventures: AdventureRecord,
     druid: Option<DruidRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
@@ -2629,6 +2743,7 @@ impl Game {
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
+            adventures: AdventureRecord::default(),
             druid: DruidRecord::of(s),
             inherited: [0; Player::COUNT],
             end: None,
@@ -2673,6 +2788,7 @@ impl Game {
             self.inherited[d.subject.index()] += 1;
         }
         let before = *s;
+        let window = !self.owed.due.is_empty();
         // The log keeps the moves only where a record reads them: they cost time.
         let moves = self.druid.is_some() || OwedRecord::reads_moves(s);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
@@ -2689,6 +2805,7 @@ impl Game {
         }
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
+        let mut wrong = self.adventures.see(s, d, c);
         for a in steps.take_auto() {
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
@@ -2699,6 +2816,7 @@ impl Game {
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
+            wrong = wrong.or_else(|| self.adventures.see(s, a.decision, a.choice));
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -2714,7 +2832,10 @@ impl Game {
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
-            .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
+            .or_else(|| {
+                let added = wrong.or_else(|| self.adventures.step(&before, s, d, c, &plays, window));
+                unshown.or(owed).or(added).map(|e| (Failure::Invariant, e))
+            });
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
@@ -3866,6 +3987,40 @@ mod tests {
         let mut forgot = OwedRecord::default();
         assert_eq!(started.iter().map(|t| record.started(&g.s, t)).collect::<Vec<_>>(), [None, None]);
         assert!(forgot.started(&g.s, &started[1]).is_some_and(|e| e.contains("to come")));
+    }
+
+    /// Each count of the Adventures record, taken from choices and compared with a state that
+    /// does not hold what they say: a step that gained nothing, a gain of the wrong cost, a
+    /// Copper that never reached the mat.
+    #[test]
+    fn the_adventure_record_reports_a_wrong_count() {
+        use kit::Game as Kit;
+        let g = Kit::new(&["Treasure Trove", "Artificer", "Transmogrify", "Miser", "Amulet"]);
+        let at = |asker, step| Decision {
+            actor: Player::P0,
+            subject: Player::P0,
+            kind: crate::decision::DecisionKind { asker: Asker::Card(asker), step },
+        };
+        let trove = BTreeMap::from([(id::TREASURE_TROVE, 1)]);
+        let none = BTreeMap::new();
+        let step =
+            |d, c, plays: &BTreeMap<CardId, u64>| AdventureRecord::default().step(&g.s, &g.s, d, c, plays, false);
+        let stop = Choice::Stop;
+        assert!(step(at(id::MISER, 0), stop, &none).is_none());
+        assert!(step(at(id::MISER, 0), stop, &trove).is_some_and(|e| e.contains("Gold Supply")));
+        assert!(step(at(id::AMULET, 0), Choice::Mode(2), &none).is_some_and(|e| e.contains("Silver Supply")));
+        let mut saved = AdventureRecord { saved: [1, 0], ..AdventureRecord::default() };
+        assert!(saved.step(&g.s, &g.s, at(id::MISER, 0), stop, &none, false).is_some_and(|e| e.contains("mats")));
+
+        let see = |choices: &[(CardId, u8, CardId)]| {
+            let mut record = AdventureRecord::default();
+            choices.iter().find_map(|&(by, k, c)| record.see(&g.s, at(by, k), Choice::Card(c)))
+        };
+        let (a, t) = (id::ARTIFICER, id::TRANSMOGRIFY);
+        assert!(see(&[(a, 0, id::COPPER), (a, 0, id::COPPER), (a, 1, id::ESTATE)]).is_none());
+        assert!(see(&[(a, 0, id::COPPER), (a, 1, id::ESTATE)]).is_some());
+        assert!(see(&[(t, 0, id::ESTATE), (t, 1, id::SILVER)]).is_none());
+        assert!(see(&[(t, 0, id::ESTATE), (t, 1, id::DUCHY)]).is_some());
     }
 
     /// The effects of every Duration that owes one are in what the player has when the

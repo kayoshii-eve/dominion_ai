@@ -818,6 +818,50 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
 
+# Adventures, pool 46.
+expect treasure_trove_gains_two_golds "test result: FAILED" \
+  "edit src/cards/adventures/treasure_trove.rs 's/\[id::GOLD, id::COPPER\]/[id::GOLD, id::GOLD]/'" \
+  "cards::adventures::treasure_trove::"
+expect treasure_trove_in_play_all "test result: FAILED" \
+  "edit src/cards/adventures/treasure_trove.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::adventures::treasure_trove::"
+expect artificer_gains_any_cheaper "test result: FAILED" \
+  "edit src/cards/adventures/artificer.rs 's/s\.cost_of\(c\) == Cost::coins\(self\.coins\)/s.cost_of(c).le(Cost::coins(self.coins))/'" \
+  "cards::adventures::artificer::"
+expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
+  "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
+  "cards::adventures::magpie::"
+expect trade_gains_one_silver "test result: FAILED" \
+  "edit src/cards/adventures/trade.rs 's/0\.\.trashed \{/0..trashed.min(1) {/'" \
+  "cards::adventures::trade::"
+expect dungeon_discards_one "test result: FAILED" \
+  "edit src/cards/adventures/dungeon.rs 's/min\(2\) as u8/min(1) as u8/'" \
+  "cards::adventures::dungeon::"
+expect dungeon_draws_one_next_turn "test result: FAILED" \
+  "edit src/cards/adventures/dungeon.rs 's/p\.draw\(f\.player, 2\);/p.draw(f.player, 1);/'" \
+  "cards::adventures::dungeon::"
+expect amulet_pays_two "test result: FAILED" \
+  "edit src/cards/adventures/amulet.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "cards::adventures::amulet::"
+expect guide_draws_four "test result: FAILED" \
+  "edit src/cards/adventures/guide.rs 's/p\.draw\(f\.player, 5\);/p.draw(f.player, 4);/'" \
+  "cards::adventures::guide::"
+expect transmogrify_allows_two_more "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/\.plus\(1\);/.plus(2);/'" \
+  "cards::adventures::transmogrify::"
+expect transmogrify_gains_to_discard "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/card, GainTo::Hand\)/card, GainTo::Discard)/'" \
+  "cards::adventures::transmogrify::"
+expect distant_lands_scores_anywhere "test result: FAILED" \
+  "edit src/cards/adventures/distant_lands.rs 's/SCORES_ON_MAT: bool = true/SCORES_ON_MAT: bool = false/'" \
+  "cards::adventures::distant_lands::"
+expect miser_pays_one_at_most "test result: FAILED" \
+  "edit src/cards/adventures/miser.rs 's/p?add_coins\(coins\)/add_coins(coins.min(1))/'" \
+  "cards::adventures::miser::"
+expect adventure_record_blind_to_the_gains "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(had - n\.min\(had\) != has\)\.then/(had - n.min(had) != has \&\& false).then/'" \
+  "the_adventure_record_reports_a_wrong_count"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
