@@ -900,8 +900,11 @@ impl CountRecord {
         // Counted only when the step ran the effect out: a window (Tomb's at a trash) or a step
         // still to run waits for a later one.
         let waiting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(_) | EngineFrame::Step(_)));
-        // Paying off Debt asks the same decision again.
-        if c == Choice::PAY_DEBT || s.turn.number != before.turn.number || s.stack.as_slice().iter().any(waiting) {
+        // Paying off Debt asks the same decision again. A step can also run through Clean-up (no
+        // purchase is offered in Debt), whose draw replaces the hand.
+        let cleaned = s.turn.phase == Phase::Cleanup;
+        let turned = s.turn.number != before.turn.number || cleaned;
+        if c == Choice::PAY_DEBT || turned || s.stack.as_slice().iter().any(waiting) {
             return None;
         }
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
