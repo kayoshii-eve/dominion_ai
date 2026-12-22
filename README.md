@@ -31,6 +31,8 @@ uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1
 
 `uv sync` builds the engine and the binding in release mode with maturin and installs the package into `python/.venv`. The last line plays a uniform random agent against a money-buying agent over 10,000 complete games with seats alternating, and prints the result table.
 
+The planned learner (`docs/design/stage1-learner.md`) needs PyTorch, which `uv sync --locked` does not install: `uv sync --locked --group learn` does.
+
 To use the package from another project, install it into that project's environment: `uv pip install --python <project>/.venv/bin/python -e <clone>/python` (the build needs the same Rust toolchain). Then `import dominion as dm` gives `dm.VecEnv`, `dm.Game`, `dm.act`, `dm.play`, `dm.layout` and `dm.policies`.
 
 ### Two agents in one batch
@@ -111,6 +113,18 @@ for _ in range(100):
 ```
 
 `dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
+
+### One learner alone
+
+`dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The three goals are the learner's own turn of its 4th Province, of its 8th Province, and of the end of a game on three or more empty Supply piles. Lower is better.
+
+`dm.solitaire.run(env, policy, games)` asks `policy(obs, mask)` about the learner's rows only and returns those turns. `dm.solitaire.Driver(env)` is the step it is built on, for a caller with its own loop: `rows`, `obs`, `mask` and `game` are the learner's, and `step(actions)` returns the games that ended. A game cut at the turn limit is reported as cut and never reaches the three-pile goal. `run` collects the first `games` games to end, so its means lean towards short games and move with `env.n`; to measure a fixed set, collect games 0 to N-1 from a `Driver`. The turn count is exact only in kingdoms without extra turns.
+
+To play a fixed buy rule, from `python/`:
+
+```
+uv run --locked python examples/solitaire.py --games 2000 --rows 256 --seed 1 --learner piles
+```
 
 ### Threads
 
