@@ -396,7 +396,7 @@ impl TrashRecord {
 
 /// The Duration cards that owe one effect a play at the start of their owner's next turn,
 /// written out here apart from the cards, whose registrations the record judges. Tactician owes
-/// one in a turn in which it discarded, and Outpost none.
+/// one each time it discards a hand (a Royal Carriage can bring a second), and Outpost none.
 const OWING: [CardId; 8] = [
     id::CARAVAN,
     id::FISHING_VILLAGE,
@@ -417,6 +417,10 @@ struct OwedRecord {
     by: [BTreeMap<CardId, i64>; Player::COUNT],
     /// The record could not follow what the player owes; it compares again from their next turn.
     unsure: [bool; Player::COUNT],
+    /// The last choice was one of Tactician's discard: the next such choice is of the same set.
+    discarding: bool,
+    /// Tactician began a discard since the last step: the play may be an earlier step's.
+    discarded: bool,
 }
 
 impl OwedRecord {
@@ -429,11 +433,14 @@ impl OwedRecord {
     /// not in play (played where it lies, or under the Estate token) picking a Duration, whose
     /// second play is lost at the end of the turn.
     fn count(&mut self, play: Option<Me>, d: Decision, c: Choice) {
-        let (Asker::Card(by), Choice::Card(picked)) = (d.kind.asker, c) else { return };
         let p = d.subject.index();
-        if by == id::TACTICIAN {
-            self.by[p].insert(id::TACTICIAN, 1);
+        let discards = d.kind.asker == Asker::Card(id::TACTICIAN);
+        if discards && !self.discarding {
+            *self.by[p].entry(id::TACTICIAN).or_default() += 1;
+            self.discarded = true;
         }
+        self.discarding = discards;
+        let (Asker::Card(by), Choice::Card(picked)) = (d.kind.asker, c) else { return };
         let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
         self.unsure[p] |= by == id::THRONE_ROOM && d.kind.step == 0 && in_place && OWING.contains(&picked);
     }
@@ -457,11 +464,11 @@ impl OwedRecord {
     /// The step from `before` to `s`, whose choices asked for `plays`.
     fn stepped(&mut self, before: &State, s: &State, plays: &BTreeMap<CardId, u64>) -> Option<String> {
         let mover = before.turn.player;
-        let mut played = false;
+        let mut played = std::mem::take(&mut self.discarded);
         for (&card, &n) in plays {
+            played |= OWING.contains(&card);
             if card != id::TACTICIAN && OWING.contains(&card) {
                 *self.by[mover.index()].entry(card).or_default() += n as i64 * Self::follows(before, card);
-                played = true;
             }
         }
         if s.turn.number == before.turn.number || s.status().over().is_some() {

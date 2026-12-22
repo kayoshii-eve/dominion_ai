@@ -663,6 +663,52 @@ expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
 expect row_names_no_pile_for_a_trait "test result: FAILED" \
   "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
   "a_game_with_a_trait_is_accepted_and_its_row_names"
+# Seaside, pool 40.
+expect bazaar_gives_one_action "test result: FAILED" \
+  "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
+  "cards::seaside::bazaar::"
+expect fishing_village_owes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/fishing_village.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
+  "cards::seaside::fishing_village::"
+expect merchant_ship_pays_one_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/merchant_ship.rs 's/h\.plan\(\)\.add_coins\(2\);/h.plan().add_coins(1);/'" \
+  "cards::seaside::merchant_ship::"
+expect wharf_gives_no_buy_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/wharf.rs 's/(p\.draw\(f\.player, 2\);\n        )p\.add_buys\(1\);/\$1/'" \
+  "cards::seaside::wharf::"
+expect cutpurse_reveals_instead_of_discarding "test result: FAILED" \
+  "edit src/cards/seaside/cutpurse.rs 's/p\.discard\(victim, copper, Loc::Hand\(victim\)\)/p.reveal_hand(victim)/'" \
+  "cards::seaside::cutpurse::"
+expect salvager_pays_one_coin "test result: FAILED" \
+  "edit src/cards/seaside/salvager.rs 's/p\.add_coins\(coins\);/p.add_coins(coins.min(1));/'" \
+  "cards::seaside::salvager::"
+expect warehouse_discards_two "test result: FAILED" \
+  "edit src/cards/seaside/warehouse.rs 's/min\(3\) as u8/min(2) as u8/'" \
+  "cards::seaside::warehouse::"
+expect lookout_discards_nothing "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner \}\);//'" \
+  "cards::seaside::lookout::"
+expect lookout_shows_the_cards_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "cards::seaside::lookout::"
+expect sea_chart_takes_any_card "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/is_some_and\(\|k\| s\.count\(Loc::InPlay\(self\.owner\), k\) > 0\)/is_some()/'" \
+  "cards::seaside::sea_chart::"
+expect tactician_owes_with_an_empty_hand "test result: FAILED" \
+  "edit src/cards/seaside/tactician.rs 's/if h\.hand_size\(me\.owner\(\)\) == 0 \{/if h.hand_size(me.owner()) == u16::MAX {/'" \
+  "cards::seaside::tactician::"
+expect sea_witch_curses_nobody "test result: FAILED" \
+  "edit src/cards/seaside/sea_witch.rs 's/p\.attack_others\(me, Hit\);/let _ = Hit;/'" \
+  "cards::seaside::sea_witch::"
+expect tide_pools_discards_one "test result: FAILED" \
+  "edit src/cards/seaside/tide_pools.rs 's/min\(2\) as u8/min(1) as u8/'" \
+  "cards::seaside::tide_pools::"
+expect astrolabe_left_out_of_play_all "test result: FAILED" \
+  "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
+  "cards::seaside::astrolabe::"
+expect owed_record_blind_to_the_counts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
+  "the_owed_record_reports_a_wrong_count_and_a_card_gone"
 
 if [[ $list == yes ]]; then
   exit 0

@@ -101,8 +101,8 @@ mod tests {
     }
 
     /// The page on Tactician: the second play of a Throne Room finds no hand, so one next-turn
-    /// half, and the Throne Room stays with it. A second Tactician in the turn has no hand
-    /// either: it is in the hand that the first discards.
+    /// half, and the Throne Room stays with it. A second Tactician card of the hand is discarded
+    /// by the first.
     #[test]
     fn twice_in_a_turn_owes_once() {
         let mut g = ready(&[id::THRONE_ROOM, id::TACTICIAN, id::TACTICIAN]);
@@ -113,6 +113,30 @@ mod tests {
         assert_eq!([id::THRONE_ROOM, id::TACTICIAN].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
         g.next_turn();
         assert_eq!(seen(&g), (10, 2, 2));
+    }
+
+    /// The page on Tactician: a play that finds a hand again owes a second half. A Royal
+    /// Carriage replays it by the Way (Warehouse draws), and a second one by its own
+    /// instructions, which discard those cards.
+    #[test]
+    fn a_replay_that_finds_a_hand_owes_again() {
+        let k = ["Tactician", "Royal Carriage"];
+        let mut g = Game::mouse(&k, "Village", Rules::default(), 17);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.arrange(P0, &[id::TACTICIAN, id::COPPER], &[id::GOLD; 18], &[], &[]);
+        g.action_phase();
+        g.play(id::TACTICIAN);
+        g.step(Choice::Stop);
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.step(card(id::WAY_OF_THE_MOUSE));
+        assert_eq!((g.pending(), g.count(Loc::Hand(P0), id::GOLD)), (1, 1));
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.step(Choice::Stop);
+        assert_eq!(g.size(Loc::Hand(P0)), 0);
+        g.next_turn();
+        g.next_turn();
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions(), g.buys(), g.pending()), (15, 3, 3, 0));
     }
 
     /// The owner's next turn may be an Outpost turn, and in a possessed turn it belongs to the
