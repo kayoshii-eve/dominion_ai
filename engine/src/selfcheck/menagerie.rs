@@ -194,7 +194,11 @@ impl MenagerieRecord {
         if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
             if let Some(due) = self.new_hand.take() {
                 let has = s.size(Loc::Hand(before.turn.player));
-                if s.turn.number == before.turn.number && !more_from_outside(before) && has != due {
+                if s.turn.number == before.turn.number
+                    && !more_from_outside(before)
+                    && !mate_waits(before)
+                    && has != due
+                {
                     self.wrong = Some("the hand after a Hunting Lodge's new hand");
                 }
             }
@@ -234,6 +238,12 @@ impl MenagerieRecord {
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
     }
+}
+
+/// Whether a First Mate is still asking for copies: it draws up to six in the step that leaves it
+/// none to offer, which can be the step of a Hunting Lodge's new hand.
+fn mate_waits(s: &State) -> bool {
+    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE))
 }
 
 /// Whether a play around the four cards' can still follow its instructions: its second pass on

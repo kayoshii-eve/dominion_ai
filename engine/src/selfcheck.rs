@@ -4981,6 +4981,18 @@ mod tests {
         }
     }
 
+    /// First Mate draws up to six in the step that leaves it no copy to play, here the step of a
+    /// Hunting Lodge's new hand: the hand then holds six cards and not the Lodge's five.
+    #[test]
+    fn a_first_mate_draws_up_after_a_hunting_lodge_s_new_hand() {
+        let mut g = kit::Game::new(&["First Mate", "Hunting Lodge"]);
+        g.arrange(kit::P0, &[id::FIRST_MATE, id::HUNTING_LODGE], &[id::COPPER; 20], &[], &[]);
+        g.action_phase();
+        let choices = [kit::card(id::FIRST_MATE), kit::card(id::HUNTING_LODGE), Choice::Mode(0)];
+        let (game, _) = checked(g, &choices, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Amulet and Trade trash a Treasure Map by itself: the record of what was trashed counts it
     /// once, from the choice and not again as a Treasure Map's own trash.
     #[test]
