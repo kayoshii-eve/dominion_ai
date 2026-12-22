@@ -118,12 +118,8 @@ mod tests {
     /// followed (Dominion-Nocturne-Rules p.3). Two Werewolves in one Night turn over two.
     #[test]
     fn two_werewolves_in_one_night_and_the_deck_shuffled_again() {
-        let mut g = at_night(
-            Game::new(&["Werewolf"]),
-            &[id::POVERTY],
-            &[id::WEREWOLF, id::WEREWOLF],
-            [&GREEN, &COPPERS, &[]],
-        );
+        let mut g =
+            at_night(Game::new(&["Werewolf"]), &[id::POVERTY], &[id::WEREWOLF, id::WEREWOLF], [&GREEN, &COPPERS, &[]]);
         g.play(id::WEREWOLF);
         assert_eq!(g.asks(), Some((P1, hex(id::POVERTY), 0)));
         assert_eq!((g.hex_deck().len(), g.hex_discard().len()), (0, 11), "followed: in neither pile");
@@ -185,7 +181,7 @@ mod tests {
     #[test]
     fn bad_omens_leaves_two_coppers_on_the_deck_or_shows_the_pile() {
         for (coppers, extra) in [(3, &[][..]), (2, &[]), (1, &[]), (0, &[]), (1, &[id::COPPER])] {
-            let deck: Vec<CardId> = 
+            let deck: Vec<CardId> =
                 [id::GOLD, id::SILVER, id::DUCHY, id::ESTATE].into_iter().chain(vec![id::COPPER; coppers]).collect();
             let mut g = Game::new(&["Werewolf"]);
             g.arrange(P0, &WOLF, &COPPERS, &[], &[]);
@@ -308,7 +304,10 @@ mod tests {
         }
         let piles = ["Werewolf", "Village", "Moat", "Smithy"];
         let mut g = follows_in(Game::new(&piles), id::LOCUSTS, [&GREEN, &[], &[id::SMITHY]]);
-        assert_eq!((g.asks(), g.legal()), (Some((P1, hex(id::LOCUSTS), 1)), [id::VILLAGE, id::MOAT].map(card).to_vec()));
+        assert_eq!(
+            (g.asks(), g.legal()),
+            (Some((P1, hex(id::LOCUSTS), 1)), [id::VILLAGE, id::MOAT].map(card).to_vec())
+        );
         g.step(card(id::MOAT));
         assert_eq!((g.top_of_discard(P1), zones(&g, P1)), (Some(id::MOAT), [5, 0, 1]));
         let g = follows_in(Game::new(&piles), id::LOCUSTS, [&GREEN, &[id::MOAT], &[]]);
