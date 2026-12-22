@@ -61,7 +61,10 @@ mod tests {
         assert_eq!((g.turn().0, seen(&g), g.pending()), (P0, (5, 2, 1, 1), 0));
         assert_eq!(g.count(Loc::InPlay(P0), id::FISHING_VILLAGE), 1);
         g.next_turn();
-        assert_eq!((g.count(Loc::InPlay(P0), id::FISHING_VILLAGE), g.count(Loc::Discard(P0), id::FISHING_VILLAGE)), (0, 1));
+        assert_eq!(
+            (g.count(Loc::InPlay(P0), id::FISHING_VILLAGE), g.count(Loc::Discard(P0), id::FISHING_VILLAGE)),
+            (0, 1)
+        );
     }
 
     /// Seaside2nd p.3: the Throne Room stays with it, and both plays pay next turn.
