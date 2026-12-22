@@ -218,7 +218,8 @@ impl ProsperityRecord {
         let shown = &mut self.revealed[player.index()];
         match verb {
             Verb::RevealTop if self.rabble => shown.cards.extend_from_slice(cards),
-            Verb::DiscardAside => shown.discarded.extend_from_slice(cards),
+            // Famine discards from the group too: only what follows Rabble's reveal is its own.
+            Verb::DiscardAside if !shown.cards.is_empty() => shown.discarded.extend_from_slice(cards),
             Verb::Topdeck | Verb::RevealTopdeck if !shown.cards.is_empty() => shown.back += usize::from(count),
             _ => return None,
         }
@@ -331,6 +332,7 @@ mod tests {
         for (gone, heir, ok) in cases.into_iter().chain([(shown.to_vec(), true, true), (two, true, false)]) {
             let heirs = [heir, false];
             let mut r = ProsperityRecord { rabble: true, heirs, ..ProsperityRecord::default() };
+            assert_eq!(r.rabbled(P0, P1, Verb::DiscardAside, 1, &[id::VILLAGE]), None, "Famine's");
             assert_eq!(r.rabbled(P0, P1, Verb::RevealTop, 3, &shown), None);
             let wrong = r.rabbled(P0, P1, Verb::DiscardAside, gone.len() as u16, &gone);
             let back = (shown.len() - gone.len()) as u16;
