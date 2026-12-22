@@ -2337,7 +2337,6 @@ mod tests {
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
-            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
             EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
@@ -2361,6 +2360,7 @@ mod tests {
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
             EngineFrame::Step(Step::Draw { player: p, left: 1 }),
+            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
             EngineFrame::Pay(k),
         ];
         let below = |f: EngineFrame| {
