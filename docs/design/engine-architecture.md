@@ -1434,3 +1434,27 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 待っている追加ターンの列、待っている効果、集合を選ぶ途中の札は行にない。一覧は batch-and-python.md の「版 3 が持たないもの」にある。
 - Way の選択が、どのカードのプレイについて尋ねているかは、行にない（フレームの欄）。
 - 山札の位置（320）と行動空間（792）は変えていない。
+
+## Prosperity の単位（その1）
+
+規則は [cards/prosperity.md](../rules/cards/prosperity.md) の各カードの項にある。動かすのは Worker's Village、Monument、Bank、Expand、Bishop、Rabble、City、Magnate、Vault、Anvil、Forge、King's Court である。
+
+### 動かし方
+
+- 足した手順は `Step::AsideToDeck`（脇の札を山札の上へ戻す。見せて戻すか、持ち主だけが知って戻すか。動きは `Move::AsideToDeck`）と、下の「容量」の `Step::TrashWindows` である。Rabble は、残った札が1種類なら見せて戻し、2種類以上なら持ち主が1枚ずつ上へ置く順を選ぶ。使った側の観測は、後の場合は戻った位置を不明にする（Q-0270）。
+- 数える札（Bank、City、Magnate、Forge）は、状態の読み手 `State::count_of`、`only_kind`、`selected_coins` を使う。
+- Forge の獲得の決定は、廃棄した札のコインの合計をフレームの公開の欄に持つ。Expand の上限と同じ扱いである。
+- King's Court は、Throne Room と同じ `Plan::play` に回数 3 を渡す。
+- 符号化: Monument と Bishop のある対局は、勝利点トークンの列がないので `encode::check_setup` が拒む。
+- Anvil と Bank は `Autoplay::Unsafe` で、まとめて出すモードは出さない。
+
+### 容量
+
+- `RUNS` に 12 行を足した。
+- まとめて廃棄する札が 4 枚（Chapel の上限）を超える時は、窓を札ごとに積まず、種類ごとに数を持つ手順 `Step::TrashWindows` を1つ積む。窓が開く順は札ごとに積む時と同じである。Forge の `trashes` は種類の上限（`MAX_KINDS`）で、手札の枚数はフレームの積みに効かない。
+- King's Court のある王国は、1回の使用を3回まで数える（`waiting_bound`）。King's Court は `pins` が 1 である。
+
+### 確かめ
+
+- 自己検査のプール 53（`PROSPERITY_POOL`）: プール 42 と 41 の札の全部と、この 12 枚。52 までのプールの対局は変わらない。
+- 独立の記録（`ProsperityRecord`、`selfcheck/prosperity.rs`）: Monument と Bishop の勝利点トークンを選択とログから数える（比べるのは `TrashRecord`）。Bank のコインを場の財宝の印刷された種別から、Monument、Worker's Village、City、Magnate のカウンターと手札の枚数を、札の宣言と別に書いた値から比べる。Expand、Anvil、Forge の獲得のコストと、Vault のコインを、ログの札から比べる。
