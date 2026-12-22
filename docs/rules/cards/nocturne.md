@@ -254,3 +254,23 @@ Trait は Supply の王国の山に付くので、Druid、Werewolf、Pooka の�
 - Boon、Hex、State は「カード」でないので、持ち札の枚数に数えない（NO p.3）。Cursed Gold は持ち札の1枚で、獲得した Curse は −1 点である。
 - この文書の札、Boon、Hex は、勝利点トークンを与えない。Tomb があれば、The Flame's Gift、Pooka、Locusts、War の廃棄で、廃棄したプレイヤーがトークンを得る（EM p.14）。
 - Curse の山は、Cursed Gold や Plague で空になれば、終了条件の山に数える（D2 p.6）。
+
+## エンジンのテスト
+
+エンジンは、この文書の札のうち Pooka と Cursed Gold を動かす。Pooka のテストは `engine/src/cards/nocturne/pooka.rs`、Cursed Gold のテストは `engine/src/cards/nocturne/cursed_gold.rs` にある。
+
+| 規則 | テスト |
+|---|---|
+| 初期デッキと Copper の山 48 枚。Supply に Cursed Gold はない | `each_player_starts_with_the_heirloom_in_place_of_a_copper` |
+| 財宝を廃棄して 4 枚引くか、何もしない | `a_treasure_is_trashed_for_four_cards_or_nothing_happens` |
+| Cursed Gold は選べない | `cursed_gold_alone_cannot_be_trashed` |
+| 廃棄で起きることが引く前に終わる | `the_trash_resolves_before_the_draw` |
+| Throne Room、Reckless | `throne_room_on_pooka_asks_twice`、`a_reckless_pooka_asks_twice_in_one_play` |
+| Overlord は選べ、Band of Misfits と Inheritance は Cheap の時だけ | `a_card_that_plays_supply_cards_plays_pooka_by_its_cost`、`a_cheap_pooka_is_played_through_an_estate` |
+| Way を選べば廃棄しない。脇の札にはならない | `pooka_used_for_the_way_trashes_nothing`、`pooka_cannot_be_the_way_s_card` |
+| 廃棄した札は公開、引いた札は隠れる | `the_cards_drawn_are_hidden_and_the_card_trashed_is_public` |
+| Cursed Gold の 3 コインと Curse。まとめて出す選択肢は出さない | `played_it_gives_three_coins_and_a_curse_and_play_all_never_plays_it` |
+| Curse の山が空ならコインだけ | `with_no_curse_left_it_gives_the_coins_alone` |
+| Possession のターンの Curse は操る人へ | `under_possession_the_possessor_gains_the_curse` |
+| 購入と獲得の対象にならない | `no_buy_and_no_gain_offers_it` |
+| Copper の山は空の山に数え、Cursed Gold は数えない | `an_empty_copper_pile_counts_and_the_heirloom_does_not` |

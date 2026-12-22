@@ -585,7 +585,7 @@ pub mod check {
         let (cards, ways) = split_pool(pool);
         PoolKingdoms {
             piles: UniformKingdom {
-                pool: accepted_kingdom_cards().into_iter().filter(|c| pool.contains(&c.name())).collect(),
+                pool: accepted_kingdom_cards().into_iter().filter(|c| cards.contains(&c.name())).collect(),
             },
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),
@@ -1813,6 +1813,16 @@ mod tests {
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
     }
 
+    /// Over the kingdom cards and Pooka about half the kingdoms have Pooka, and with it Cursed
+    /// Gold, a kind of the row with no pile: every row gives back every reader.
+    #[test]
+    fn a_row_gives_back_a_deck_with_an_heirloom() {
+        let pool = [&KINGDOM_CARDS[..], &["Pooka"]].concat();
+        let r = check::lossless(40, SEED, &pool, check::Limits::default());
+        println!("{r}");
+        assert!(!r.failed() && r.over == 80, "both players after each game: {r}");
+    }
+
     /// Over the pool with Way of the Mouse and Inheritance the kingdoms draw them, and the check
     /// reaches Debt, the set-aside card and a purchase: every row gives back every reader.
     #[test]
@@ -2352,7 +2362,7 @@ mod tests {
         }
     }
 
-    /// Over every kingdom card setup accepts, and in kingdoms with Outpost and Possession played by
+    /// Over the default pool, and in kingdoms with Outpost and Possession played by
     /// the greedy agent, where the final turn number counts extra turns and the normal turns do
     /// not.
     #[test]
