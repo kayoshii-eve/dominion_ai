@@ -1068,6 +1068,16 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 /// steps and in the log alike, and this list is what tells it from a card that may.
 const REVEALS_IN_PLACE: [(CardId, u8); 2] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1)];
 
+/// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
+/// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
+/// emptied (Dominion-Nocturne-Rules p.10). Written from the rules, as `REVEALS_IN_PLACE` is.
+fn may_show(st: Step, by: Option<CardId>, before: &State) -> bool {
+    match st {
+        Step::RevealDiscard { player } => by == Some(id::BAD_OMENS) && before.zones.size(Loc::Deck(player)) < 2,
+        _ => true,
+    }
+}
+
 /// The cards at the top of a deck that step `st` of the card `by` showed the viewer where they
 /// lie, one entry a position: revealed to everybody, as far as the card may (`REVEALS_IN_PLACE`),
 /// or looked at by their owner, which the viewer sees when it is the viewer's deck or turn
@@ -1108,7 +1118,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
         return Err(Illegal::GameOver);
     }
     let mut steps = Steps::new();
-    // The card whose instructions run: the one that asked, then each whose play goes on.
+    // The card whose instructions run: the one that asked, then each whose play goes on and each
+    // Hex received.
     let mut by = s.decision().and_then(|d| match d.kind.asker {
         Asker::Card(card) => Some(card),
         Asker::Turn(_) => None,
@@ -1139,9 +1150,12 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
+                    if let Step::ReceiveHex { hex: Some(hex), .. } = st {
+                        by = Some(hex.id());
+                    }
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
-                    let e = shown_by(st, &before, s);
+                    let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
                     face_up = e.filter(|e| e.verb == "discard face up");
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
@@ -2266,6 +2280,34 @@ mod tests {
         assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= COMPARED, "{r}");
         assert!(r.differ_at_start * 2 >= r.pairs, "most samples start apart\n{r}");
         assert!(r.depth >= 40 * r.pairs, "samples taken deep enough in\n{r}");
+    }
+
+    /// The cards that look at a deck, reveal from it or turn a pile over, in every kingdom, and the
+    /// Hexes in half of them: a card that shows more than its instructions say fails a pair.
+    #[test]
+    fn the_cards_that_look_or_reveal_show_only_what_they_may() {
+        const LOOKING: [&str; 11] = [
+            "Lookout",
+            "Sea Chart",
+            "Sentry",
+            "Bandit",
+            "Library",
+            "Vassal",
+            "Throne Room",
+            "Bureaucrat",
+            "Village",
+            "Festival",
+            "Werewolf",
+        ];
+        let reports = [two_worlds(1_200, 0x100c, &LOOKING), hand_worlds(1_200, 0x100c, &LOOKING)];
+        for r in &reports {
+            println!("{r}");
+            assert!(r.clean(), "{r}");
+        }
+        for c in [id::LOOKOUT, id::SEA_CHART, id::SENTRY, id::WEREWOLF] {
+            let n = [true, false].map(|own| reports.iter().filter_map(|r| r.plays.get(&(c, own))).sum::<u64>());
+            assert!(n.iter().all(|&n| n >= 30), "{} played {n:?} times", c.name());
+        }
     }
 
     /// Two worlds that share the other player's hand at its Action decision: the same checks,

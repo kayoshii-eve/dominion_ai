@@ -891,6 +891,25 @@ expect haunting_asks_from_three_cards "test result: FAILED" \
   "edit src/cards/nocturne/haunting.rs 's/h\.hand_size\(p\) >= 4/h.hand_size(p) >= 3/'" \
   "haunting_puts_a_card_back_unseen_from_four_cards"
 
+# Cards that look at a deck or turn a pile over, each showing more than its instructions say: the
+# step, the marks and the log agree, so only the rules written in the checker tell (obscheck.rs,
+# REVEALS_IN_PLACE, may_show). The last marks a whole deck on its way to the discard pile.
+expect lookout_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect sea_chart_reveals_two "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/reveal_in_place\(me\.owner\(\), 1\)/reveal_in_place(me.owner(), 2)/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect war_reveals_the_card_under_the_last "test result: FAILED" \
+  "edit src/cards/nocturne/war.rs 's/(p\.trash\(owner, card, Loc::Aside\(owner\)\);)/\$1 p.reveal_in_place(owner, 1);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_shows_the_pile_whatever_it_took "test result: FAILED" \
+  "edit src/cards/nocturne/bad_omens.rs 's/if held < 2 \{/if held < 99 {/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_marks_the_deck_it_discards "test result: FAILED" \
+  "edit src/zones.rs 's/cell\.card\(\)\.filter\(\|\(_, s\)\| s\.by\(p\.other\(\)\)\)/cell.card().filter(|_| false)/; s/(let moving = o\.deck\.contents\(\);\n        let Some\(top\) = pick\.top\(p, &moving\) else \{ return NONE \};)/\$1 o.discard_seen.add_all(\&moving);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+
 # What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
 # places, held, read_apart): a deck card that only the engine's marks show the viewer fails the
 # pair, whether the mark or the card's own step shows too much (Sentry's look, the card under
