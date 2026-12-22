@@ -344,8 +344,8 @@ impl Kinds {
 /// A Trait is one: no field of version 2 says which pile it is on, so two games that differ in
 /// that alone would encode to one row (`NotEncoded`). So is Tomb: no field holds the victory
 /// tokens the players have during the game. So is Druid: no field holds its three Boons, nor the
-/// cards The River's Gift still owes at the end of the turn. Pooka is no refusal: its Heirloom is a kind of the
-/// row (`card`), placed as any other card is, and the Supply never holds one.
+/// cards The River's Gift still owes at the end of the turn. Pooka is no refusal: its Heirloom is
+/// a kind of the row (`card`), placed as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if let Some((card, _)) = obs.traits().next() {
@@ -908,6 +908,27 @@ mod tests {
         for viewer in [P0, P1] {
             row_of(&s, &kinds, viewer);
         }
+    }
+
+    /// The encoding refuses a game with Druid, in the kingdom or under Way of the Mouse, by its own
+    /// message: both players see its three Boons, and a row has no field for them. The kingdoms
+    /// the batch environment draws by default leave it out.
+    #[test]
+    fn a_game_with_druid_is_refused_by_the_encoding_and_not_drawn_for_it() {
+        use crate::selfcheck::kit::Game;
+        use crate::state::Rules;
+        let games = [Game::new(&["Druid"]), Game::mouse(&["Village"], "Druid", Rules::default(), 3)];
+        for (g, viewer) in games.iter().flat_map(|g| [(g, P0), (g, P1)]) {
+            match check_setup(&g.s.observe(viewer)) {
+                Err(SetupError::NotEncoded { card, why }) => {
+                    assert_eq!(card, id::DRUID);
+                    assert!(why.contains("encoding version 2") && why.contains("Druid's Boons"), "{why}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let drawn = crate::batch::accepted_kingdom_cards();
+        assert!(drawn.contains(&id::POOKA) && !drawn.contains(&id::DRUID), "{drawn:?}");
     }
 
     /// A game without a Way has no landscape and no set-aside card in the row.

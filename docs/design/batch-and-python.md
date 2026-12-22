@@ -238,7 +238,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse と Inheritance の 2 つで、どちらも持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
-- `check_setup` は Way も Event も拒まない。残る拒否は、Trait のある対局（版 2 に、どの山に付くかの列がない。`SetupError::NotEncoded`）、Tomb のある対局（勝利点トークンの列がない。同じく `NotEncoded`）、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
+- `check_setup` は Way も Event も拒まない。残る拒否は、Trait のある対局（版 2 に、どの山に付くかの列がない。`SetupError::NotEncoded`）、Tomb のある対局（勝利点トークンの列がない。同じく `NotEncoded`）、Druid のある対局（3つの Boon の列がない。同じく `NotEncoded`）、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
 
 ### 比べ方（往復の確かめ）
 
@@ -366,7 +366,7 @@ README の「What encoding version 2 does not carry」と同じ一覧である�
 - 呼び出しの間隔は、上の節のとおり方策が使ってはいけない情報である。守るのは方策を書く人で、型も検査も守らない。
 - 行は、観測の公開の読み手が返すものだけを持つ。持たないものの全部の一覧と、方策にとっての意味は「版 2 が持たないもの」にある。
 - 2人戦を前提にした形: `vp`、`discard_top`、`deck_position` の 2、区画の 16（プレイヤーごとの7区画の2人分と、Supply と廃棄置き場）、`seat`、`seat_a`、`score` と `outcome` の 2。エンジンも `Player::COUNT` が 2 である（ADR 0001）。3人以上を扱う時は、版を上げて形を変える。
-- 準備が受け入れるカードが増えると、`random_kingdoms` の候補（`accepted_kingdom_cards`）は何もしなくても増え、Potion や Heirloom のような種類も `Kinds::of` が見つける。準備は種類が 63 を超える王国を拒む（ADR 0010）ので、行の欄は足りる。Boon、Hex、State は種類でないので、今の行に出ない。ランドスケープは版 2 の `landscapes` が持つ。
+- `random_kingdoms` の候補（`accepted_kingdom_cards`）は、準備が受け入れ、`check_setup` も通すカードである。そのようなカードが増えると何もしなくても増え、Potion や Heirloom のような種類も `Kinds::of` が見つける。準備は種類が 63 を超える王国を拒む（ADR 0010）ので、行の欄は足りる。Boon、Hex、State は種類でないので、今の行に出ない（Druid のある対局は `check_setup` が拒む）。ランドスケープは版 2 の `landscapes` が持つ。
 - 終わらない対局: `VecEnv` と `Game` はターンの上限（`turn_limit`、既定 1,000）でその対局を終える（上の 11）。上限で終わった対局は点を持たない。
 - 速さの単位へ: 行を書く時間の大半は、観測を作ることと、種類ごと区画ごとに `known` を呼ぶ符号化である（[speed.md](speed.md)）。区画ごとの枚数をまとめて返す読み手と、種類の一覧の読み手があれば縮む。`determinize` が見る人自身の決定でも合法手を確かめることは、まだ変えていない。
 - 一人のプレイヤーが見てよいログは、定義していない。履歴をモデルに渡す単位が定義する。

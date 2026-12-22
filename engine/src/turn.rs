@@ -3125,3 +3125,86 @@ mod play_in_place {
         assert_eq!(records(&g), (2, 2), "the inner Workshop's decision");
     }
 }
+
+/// The Boon deck's way of receiving a Boon, which no card setup accepts uses yet: the step is run
+/// as a hook would plan it.
+#[cfg(test)]
+mod boon_tests {
+    use super::Step;
+    use crate::selfcheck::kit::*;
+    use crate::view::{Entry, Watched};
+
+    const NEXT: Step = Step::ReceiveBoon { player: P0, druid: None };
+
+    /// Twelve Boons: Druid's three, `deck`, `discard`, and the rest kept in front of P1.
+    fn game(deck: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Druid"]);
+        g.deal_boons([id::THE_EARTHS_GIFT, id::THE_SKYS_GIFT, id::THE_SUNS_GIFT]);
+        g.arrange(P0, &[id::GOLD, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.set_boons(deck, discard);
+        g
+    }
+
+    /// Dominion-Nocturne-Rules p.3: the next Boon is turned over and received, then goes to the
+    /// Boon discard pile. An empty deck is the discard pile shuffled, without the Boons kept in
+    /// front of a player or beside Druid; both players see which Boon comes.
+    #[test]
+    fn the_deck_is_the_discard_pile_shuffled_and_nothing_else() {
+        let discard = [id::THE_MOUNTAINS_GIFT, id::THE_SWAMPS_GIFT];
+        let mut first = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            let mut g = game(&[id::THE_SEAS_GIFT], &discard);
+            g.rng = crate::selfcheck::Capped::test(seed);
+            let (kept, druid) = (g.boons_kept(P1), g.s.fate.druid);
+            assert_eq!(kept.len(), 6);
+            g.run_steps(&[NEXT]);
+            assert_eq!((g.size(Loc::Hand(P0)), g.boon_deck(), g.boon_discard().len()), (3, vec![], 3));
+            let mut watched = Watched { inner: g.rng, journal: Default::default() };
+            g.s.stack.push(super::step(NEXT));
+            g.s.run_with(&mut watched, &mut crate::frame::Steps::new());
+            let log = watched.journal.seen_by(P1);
+            let Some(&Entry::Received { player: P0, boon }) = log.iter().find(|e| matches!(e, Entry::Received { .. }))
+            else {
+                panic!("a Boon received in P1's log: {log:?}")
+            };
+            assert!(matches!(log[0], Entry::Fate { .. }), "turned over first: {log:?}");
+            assert!(boon == id::THE_SEAS_GIFT || discard.contains(&boon), "{}", boon.name());
+            first.insert(boon);
+            assert_eq!((g.boon_deck().len(), g.boon_discard()), (2, vec![boon]));
+            assert_eq!((g.boons_kept(P1), g.s.fate.druid), (kept, druid));
+            for viewer in [P0, P1] {
+                let sample = g.s.observe(viewer).determinize(&mut crate::chance::Rng::new(seed));
+                assert_eq!(sample.fate, g.s.fate, "{viewer:?} knows which Boon is where");
+            }
+        }
+        assert_eq!(first.len(), 3, "each of the three can come");
+    }
+
+    /// A Boon of the kind kept goes in front of its receiver and to the discard pile in the
+    /// turn's Clean-up; until then a shuffle leaves it out.
+    #[test]
+    fn a_kept_boon_stays_in_front_of_its_receiver_until_clean_up() {
+        for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
+            let mut g = game(&[boon], &[id::THE_MOUNTAINS_GIFT]);
+            g.run_steps(&[NEXT, NEXT]);
+            assert_eq!((g.boons_kept(P0), g.boon_deck()), (vec![boon], vec![]));
+            assert_eq!(g.boon_discard(), [id::THE_MOUNTAINS_GIFT], "shuffled alone, and received");
+            g.next_turn();
+            assert_eq!(g.boons_kept(P0), []);
+            assert!(g.boon_discard().contains(&boon));
+            assert_eq!(g.size(Loc::Hand(P0)), 5 + u16::from(boon == id::THE_RIVERS_GIFT));
+        }
+    }
+
+    /// While a Boon is being followed it is in no pile, and goes to the discard pile after it.
+    #[test]
+    fn a_boon_being_followed_is_not_in_the_discard_pile_yet() {
+        let mut g = game(&[id::THE_FLAMES_GIFT], &[]);
+        g.run_steps(&[NEXT]);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::THE_FLAMES_GIFT), 0)));
+        assert_eq!((g.boon_deck(), g.boon_discard()), (vec![], vec![]));
+        g.step(Choice::Stop);
+        assert_eq!(g.boon_discard(), [id::THE_FLAMES_GIFT]);
+        assert_eq!(g.size(Loc::Hand(P0)), 2);
+    }
+}

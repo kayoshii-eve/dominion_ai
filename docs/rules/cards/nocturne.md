@@ -257,7 +257,7 @@ Trait は Supply の王国の山に付くので、Druid、Werewolf、Pooka の�
 
 ## エンジンのテスト
 
-エンジンは、この文書の札のうち Pooka と Cursed Gold を動かす。Pooka のテストは `engine/src/cards/nocturne/pooka.rs`、Cursed Gold のテストは `engine/src/cards/nocturne/cursed_gold.rs` にある。
+エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp と 12 枚の Boon を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs` にあり、Boon の山のテストは `engine/src/turn.rs` にある。
 
 | 規則 | テスト |
 |---|---|
@@ -274,3 +274,22 @@ Trait は Supply の王国の山に付くので、Druid、Werewolf、Pooka の�
 | Possession のターンの Curse は操る人へ | `under_possession_the_possessor_gains_the_curse` |
 | 購入と獲得の対象にならない | `no_buy_and_no_gain_offers_it` |
 | Copper の山は空の山に数え、Cursed Gold は数えない | `an_empty_copper_pile_counts_and_the_heirloom_does_not` |
+| 3つの Boon を表向きに置き、残りの 9 枚を山にする。Way の脇の Druid でも同じ | `setup_deals_three_boons_and_the_wisps_for_a_druid_in_the_kingdom_or_under_the_way` |
+| Druid の Boon は必ず選び、Druid の脇に残る | `a_boon_must_be_chosen_and_stays_with_druid` |
+| 受けるたびに指示に従う（Throne Room、Reckless） | `each_receipt_gives_its_action_buy_and_coin_again` |
+| The River's Gift は次の手札の後に、受けた回数だけ引く。札が足りない時、Outpost のターン | `the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt`、`the_river_s_gift_draws_what_there_is`、`the_river_s_gift_before_and_in_an_outpost_turn` |
+| Possession のターンは操る人が選び、操られた人が受ける。ターンの終わりの順も操る人が選ぶ | `under_possession_the_possessor_chooses_and_the_possessed_player_receives`、`the_possessor_orders_the_river_s_gift_and_the_return_of_the_trash` |
+| The Earth's Gift | `the_earth_s_gift_turns_a_treasure_into_a_card_of_four_or_less` |
+| The Flame's Gift と Tomb | `the_flame_s_gift_may_trash_a_card_from_hand` |
+| The Moon's Gift。操る人は捨て札を見る | `the_moon_s_gift_may_put_a_discarded_card_onto_the_deck` |
+| The Mountain's Gift、The Sea's Gift | `the_mountain_s_gift_gains_a_silver_and_the_sea_s_gift_draws` |
+| The Sky's Gift。3 枚に足りなければ全部捨てて Gold はない | `the_sky_s_gift_gives_a_gold_for_three_cards_only` |
+| The Sun's Gift | `the_sun_s_gift_discards_some_of_the_top_four_and_orders_the_rest`、`the_sun_s_gift_with_a_short_deck` |
+| The Swamp's Gift と、Supply の外の Will-o'-Wisp の山 | `will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing` |
+| The Wind's Gift | `the_wind_s_gift_draws_two_and_discards_two` |
+| Band of Misfits、Overlord、Inheritance の Estate は Druid を使えて、Will-o'-Wisp は選べない | `cards_that_play_druid_where_it_lies_receive_one_of_the_same_three` |
+| Way of the Mouse の脇の Druid、Way で使う Druid | `way_of_the_mouse_plays_a_druid_set_aside_or_skips_a_druid_s_boons` |
+| Boon の山が空なら捨て札だけを混ぜる。手元に置く Boon は Clean-up で捨て札へ | `the_deck_is_the_discard_pile_shuffled_and_nothing_else`、`a_kept_boon_stays_in_front_of_its_receiver_until_clean_up`、`a_boon_being_followed_is_not_in_the_discard_pile_yet` |
+| Will-o'-Wisp は 2 コインまでの札を手札に入れ、ほかは両者に見えたまま山札に残す。コストは今の値 | `the_card_turned_up_goes_to_the_hand_up_to_two_coins` |
+| Will-o'-Wisp の公開の前のシャッフル、札がない時 | `it_shuffles_for_the_reveal_and_does_nothing_with_no_card_left` |
+| Throne Room、Vassal、Royal Carriage、Way は Will-o'-Wisp を使える | `cards_that_play_an_action_card_play_it` |

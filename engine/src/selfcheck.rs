@@ -16,6 +16,7 @@ use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
+use crate::observe::Position;
 use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
@@ -314,22 +315,25 @@ impl Pookas {
 }
 
 /// Druid: the games that had it, the Boons received through it by kind (in the order of `BOONS`),
-/// the Will-o'-Wisps gained and the draws of The River's Gift at the end of a turn, all as
-/// `DruidRecord` counts them. Printed only when a game had Druid.
+/// the Will-o'-Wisps gained, the cards a Will-o'-Wisp showed and left on the deck, and the draws
+/// of The River's Gift at the end of a turn, all as `DruidRecord` counts them. Printed only when a
+/// game had Druid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Druids {
     pub games: u64,
     pub received: [u64; BOONS.len()],
     pub wisps: u64,
+    pub shown_left: u64,
     pub river_draws: u64,
 }
 
 impl Druids {
     fn absorb(&mut self, later: &Druids) {
-        let Druids { games, received, wisps, river_draws } = *later;
+        let Druids { games, received, wisps, shown_left, river_draws } = *later;
         self.games += games;
         self.received.iter_mut().zip(received).for_each(|(n, x)| *n += x);
         self.wisps += wisps;
+        self.shown_left += shown_left;
         self.river_draws += river_draws;
     }
 }
@@ -396,6 +400,18 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
+    /// Whether the other player knows the card a Will-o'-Wisp showed in this step, when the log
+    /// has no later act of that deck's owner and the card is thus still on top.
+    fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
+        let of = |e: &Entry| match e {
+            Entry::Moved { player, verb, cards, .. } => Some((*player, *verb, cards.first().copied())),
+            _ => None,
+        };
+        let Some((p, Verb::RevealInPlace, Some(card))) = log.iter().rev().find_map(of) else { return true };
+        self.counts.shown_left += 1;
+        s.observe(p.other()).deck_position(p, 0) == Some(Position::Known(card))
+    }
+
     /// The first difference after the step from `before` to `s`, whose public log is `log`.
     fn differs(&mut self, before: &State, s: &State, log: &[Entry], trashes: &TrashRecord) -> Option<String> {
         let swamp = BOONS.iter().position(|&b| b == id::THE_SWAMPS_GIFT).map_or(0, |i| self.counts.received[i]);
@@ -424,6 +440,8 @@ impl DruidRecord {
             Some(format!("the nine Boons Druid does not have left their deck: {:?}", s.fate))
         } else if (self.counts.wisps, left) != (swamp.min(12), 12 - swamp.min(12)) {
             Some(format!("{} Will-o'-Wisps gained and {left} left, for {swamp} Swamp's Gifts", self.counts.wisps))
+        } else if !self.shown_stays_known(s, log) {
+            Some("a card shown on top of a deck and left there is not known to the other player".to_string())
         } else if received > 1 {
             Some(format!("{received} Boons received in one step"))
         } else if ended && self.rivers != self.drawn {
@@ -1628,7 +1646,11 @@ impl fmt::Display for Report {
         }
         let d = &self.druids;
         if d.games > 0 {
-            write!(f, "druid games={} wisps_gained={} river_draws={} received", d.games, d.wisps, d.river_draws)?;
+            write!(
+                f,
+                "druid games={} wisps_gained={} wisp_shown_left={} river_draws={} received",
+                d.games, d.wisps, d.shown_left, d.river_draws
+            )?;
             for (boon, n) in BOONS.iter().zip(d.received) {
                 write!(f, " {}={n}", boon.name())?;
             }
@@ -1721,9 +1743,8 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
 /// the first pile (a caller that forces a card puts it last), and then, when it holds Druid, with
 /// one chance in two Druid in place of the second. A Druid out of the piles is one of the cards the
-/// Way draws from. Then, when `ways` holds Way of the
-/// Mouse, the Way with one chance in two and its card drawn from `cards`; then, when `ways` holds
-/// Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
+/// Way draws from. Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its
+/// card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
 /// before the Event ran. A kingdom whose bounds the Event would take past a capacity
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
@@ -2295,12 +2316,6 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
     }
-    if !ends_for_a_reason(s) {
-        return Some((
-            Failure::Invariant,
-            "the game ended with Provinces left and fewer than three empty piles".into(),
-        ));
-    }
     if measure.short_sets > 0 {
         return Some((Failure::Invariant, format!("{} set picks closed below their minimum", measure.short_sets)));
     }
@@ -2437,6 +2452,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     }
     if game.failure.is_none() {
         game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
+    }
+    if game.failure.is_none() && !ends_for_a_reason(&s) {
+        let e = "the game ended with Provinces left and fewer than three empty Supply piles";
+        game.failure = Some((Failure::Invariant, e.to_string()));
     }
     if game.failure.is_none() {
         let tokens = [Player::P0, Player::P1].map(|p| u64::from(s.inherited(p) != Heir::NotBought));
@@ -2829,6 +2848,79 @@ mod tests {
             assert!(p.games > 100 && p.trashed > 100, "{p:?}");
             assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
         }
+    }
+
+    /// Games of pool 38, about half with Druid: the Boons, the Will-o'-Wisps and the draws of The
+    /// River's Gift compared with the record of the choices and the public log after every step.
+    /// Every Boon is received.
+    #[test]
+    fn selfcheck_runs_clean_with_druid() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 38, agent, turn_cap: 400, pool: &DRUID_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let d = r.druids;
+            assert!(d.shown_left > 5, "{d:?}");
+            assert!(d.games > 100 && d.received.iter().all(|&n| n > 50), "{d:?}");
+            assert!(
+                d.wisps > 50
+                    && d.river_draws
+                        == d.received[BOONS.iter().position(|&b| b == id::THE_RIVERS_GIFT).expect("a Boon")],
+                "{d:?}"
+            );
+        }
+    }
+
+    /// The Druid record reports what differs from the choices and the log: a Boon that left
+    /// Druid's three, one of the other nine out of its deck, a Will-o'-Wisp gained by nothing, a
+    /// River's Gift not drawn, and a draw before the hand for the next turn.
+    #[test]
+    fn the_druid_record_reports_each_difference() {
+        use kit::{card, Game, P0};
+        let mut g = Game::with(&["Druid"], Rules { auto_single: false }, 17);
+        g.deal_boons([id::THE_RIVERS_GIFT, id::THE_SEAS_GIFT, id::THE_SWAMPS_GIFT]);
+        g.arrange(P0, &[id::DRUID, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let trashes = TrashRecord::default();
+        let record = DruidRecord::of(&g.s).expect("a game with Druid");
+        let says = |record: DruidRecord, s: &State| -> String {
+            let mut record = record;
+            record.differs(s, s, &[], &trashes).unwrap_or_default()
+        };
+        assert_eq!(says(record, &g.s), "");
+        let mut s = g.s;
+        s.fate.druid.as_mut().expect("three")[1] = crate::ids::Boon::of(id::THE_WINDS_GIFT);
+        assert!(says(record, &s).contains("Druid's Boons are"), "{}", says(record, &s));
+        let mut s = g.s;
+        s.fate.boons &= s.fate.boons - 1;
+        assert!(says(record, &s).contains("the nine Boons"), "{}", says(record, &s));
+        let mut wisp = g;
+        wisp.drain(id::WILL_O_WISP, 1);
+        assert!(says(record, &wisp.s).contains("0 Will-o'-Wisps gained and 11 left"), "{}", says(record, &wisp.s));
+
+        g.play(id::DRUID);
+        let mut chosen = record;
+        chosen.see(Some(&g.s), &trashes, g.s.decision().expect("Druid asks"), card(id::THE_RIVERS_GIFT));
+        assert_eq!((chosen.counts.received.iter().sum::<u64>(), chosen.rivers), (1, [1, 0]));
+        g.step(card(id::THE_RIVERS_GIFT));
+        assert_eq!(says(chosen, &g.s), "", "owed until the turn is over");
+        let mut over = g.s;
+        over.turn.number += 1;
+        let mut undrawn = chosen;
+        let e = undrawn.differs(&g.s, &over, &[], &trashes).unwrap_or_default();
+        assert!(e.contains("drawn at the end of the turn"), "{e}");
+        while g.asks().map(|a| a.2) != Some(1) {
+            g.step(Choice::Stop);
+        }
+        let window = g.s.decision().expect("the end-of-turn window");
+        let mut drew = chosen;
+        drew.see(Some(&g.s), &trashes, window, card(id::THE_RIVERS_GIFT));
+        assert_eq!((drew.drawn, drew.wrong), ([1, 0], None));
+        let mut early = g;
+        early.arrange(P0, &[id::COPPER; 3], &[id::COPPER; 9], &[], &[]);
+        let mut drew = chosen;
+        drew.see(Some(&early.s), &trashes, window, card(id::THE_RIVERS_GIFT));
+        assert!(drew.wrong.is_some_and(|w| w.contains("before the hand for the next turn")), "{:?}", drew.wrong);
     }
 
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
@@ -4199,6 +4291,7 @@ pub(crate) mod kit {
 
     use super::Capped;
     use crate::frame::{Frame, Measure, Paused, Steps};
+    use crate::ids::{Boon, BOONS};
     use crate::setup::Kingdom;
     use crate::state::State;
     use crate::turn::{ActionPhase, EngineFrame, GainTo, Outcome};
@@ -4551,6 +4644,36 @@ pub(crate) mod kit {
             self.s.tokens.map(|t| t.vp)
         }
 
+        /// Test setup: Druid's three Boons are `three`, and the other nine are the deck.
+        pub(crate) fn deal_boons(&mut self, mut three: [CardId; 3]) {
+            three.sort();
+            let deck: Vec<CardId> = BOONS.into_iter().filter(|b| !three.contains(b)).collect();
+            self.s.fate.druid = Some(three.map(Boon::of));
+            self.set_boons(&deck, &[]);
+        }
+
+        /// Test setup: the Boon deck and its discard pile are these, and the Boons left over that
+        /// are not Druid's lie in front of P1.
+        pub(crate) fn set_boons(&mut self, deck: &[CardId], discard: &[CardId]) {
+            let bits = |cards: &[CardId]| cards.iter().fold(0, |m, &c| m | Boon::of(c).bit());
+            let druid = self.s.fate.druid.iter().flatten().fold(0, |m, b| m | b.bit());
+            (self.s.fate.boons, self.s.fate.boons_discard) = (bits(deck), bits(discard));
+            self.s.tokens[1].kept_boons = Boon::ALL & !(druid | bits(deck) | bits(discard));
+        }
+
+        pub(crate) fn boon_deck(&self) -> Vec<CardId> {
+            boons_in(self.s.fate.boons)
+        }
+
+        pub(crate) fn boon_discard(&self) -> Vec<CardId> {
+            boons_in(self.s.fate.boons_discard)
+        }
+
+        /// The Boons in front of `p`.
+        pub(crate) fn boons_kept(&self, p: Player) -> Vec<CardId> {
+            boons_in(self.s.tokens[p.index()].kept_boons)
+        }
+
         /// Sets the turn's `NoActionBuys`, as Deluded does.
         pub(crate) fn no_action_buys(&mut self) {
             self.s.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
@@ -4570,6 +4693,10 @@ pub(crate) mod kit {
 
     pub(crate) fn card(c: CardId) -> Choice {
         Choice::Card(c)
+    }
+
+    fn boons_in(pile: u16) -> Vec<CardId> {
+        BOONS.into_iter().filter(|&b| pile & Boon::of(b).bit() != 0).collect()
     }
 
     /// Two worlds that `build` makes from the same game: world A with `(x, y)`, world B with

@@ -191,6 +191,12 @@ impl Boon {
         BOONS[self.0 as usize]
     }
 
+    /// The Boon that is the card `c`.
+    #[cfg(test)]
+    pub(crate) fn of(c: CardId) -> Boon {
+        Boon(BOONS.iter().position(|&b| b == c).expect("a Boon") as u8)
+    }
+
     /// This Boon in a deck.
     pub(crate) const fn bit(self) -> u16 {
         1 << self.0

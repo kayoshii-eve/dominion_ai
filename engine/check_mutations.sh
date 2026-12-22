@@ -619,6 +619,53 @@ expect start_check_blind_to_the_decks "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
   "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
 
+# Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
+# hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
+# pile offered to a card that gains from the Supply; a card a Will-o'-Wisp leaves on the deck
+# forgotten by the other player; its line at three coins; a Gold for fewer than three cards; the
+# order at the end of a possessed turn not asked; the Boons kept in front of players shuffled in,
+# or never discarded; the Boons left out of the bounds; a game with Druid encoded; the self-check's
+# record blind to Druid's three.
+expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
+  "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
+  "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
+expect river_s_gift_before_the_next_hand "test result: FAILED" \
+  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
+  "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
+expect empty_wisp_pile_ends_the_game "test result: FAILED" \
+  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.filter\(empty\)/.filter(empty)/'" \
+  "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
+expect wisps_offered_as_a_supply_card "test result: FAILED" \
+  "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \
+  "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
+expect shown_card_forgotten_by_the_other_player "test result: FAILED" \
+  "edit src/zones.rs 's/(Move::RevealInPlace\(n\) => )self\.look\(p, n, l, pick\),/\$1\{ let d = self.look(p, n, l, pick); let deck = \&mut self.own[p.index()].deck; if let Some(ix) = deck.at(0) { deck.cells[ix] = deck.cells[ix].without(p.other()); } d \}/'" \
+  "the_card_turned_up_goes_to_the_hand_up_to_two_coins selfcheck_runs_clean_with_druid"
+expect wisp_takes_a_card_of_three_coins "test result: FAILED" \
+  "edit src/cards/nocturne/will_o_wisp.rs 's/Cost::coins\(2\)/Cost::coins(3)/'" \
+  "the_card_turned_up_goes_to_the_hand_up_to_two_coins"
+expect sky_s_gift_gold_for_two_cards "test result: FAILED" \
+  "edit src/cards/nocturne/the_sky_s_gift.rs 's/sel\.len\(\) == 3/sel.len() >= 2/'" \
+  "the_sky_s_gift_gives_a_gold_for_three_cards_only"
+expect possessed_trash_returned_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/self\.when == When::TurnEnd && waiting\.get\(\)/self.when == When::TurnEnd \&\& false/'" \
+  "the_possessor_orders_the_river_s_gift_and_the_return_of_the_trash"
+expect kept_boons_shuffled_into_the_deck "test result: FAILED" \
+  "edit src/turn.rs 's/(fate\.boons = core::mem::take\(&mut fate\.boons_discard\))/\$1 | s.tokens[1].kept_boons/'" \
+  "the_deck_is_the_discard_pile_shuffled_and_nothing_else"
+expect kept_boons_never_discarded "test result: FAILED" \
+  "edit src/turn.rs 's/s\.fate\.boons_discard \|= core::mem::take\(&mut tokens\.kept_boons\);/let _ = \&tokens;/'" \
+  "a_kept_boon_stays_in_front_of_its_receiver_until_clean_up"
+expect boons_left_out_of_the_bounds "test result: FAILED" \
+  "edit src/setup.rs 's/cards\.extend\(BOONS\);/cards.extend(\&BOONS[..0]);/'" \
+  "druid_bounds_and_the_kingdoms_setup_refuses"
+expect druid_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/obs\.druid_boons\(\)\.next\(\)\.is_some\(\)/false/'" \
+  "a_game_with_druid_is_refused_by_the_encoding_and_not_drawn_for_it"
+expect druid_record_blind_to_the_three "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
+  "the_druid_record_reports_each_difference"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
