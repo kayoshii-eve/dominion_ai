@@ -106,11 +106,11 @@ mod tests {
     }
 
     /// The Potion is part of the cost (p.2): Overlord, Band of Misfits and Inheritance, which
-    /// pick cards without one, are offered neither this card nor the other Actions that
+    /// pick cards without one, are offered neither this card nor the other two Actions that
     /// cost a Potion, also with Cheap on their pile.
     #[test]
     fn no_play_in_place_of_a_card_that_costs_a_potion() {
-        for pile in ["Familiar", "University"] {
+        for pile in ["Familiar", "University", "Transmute"] {
             let c = CardId::by_name(pile).expect("a card");
             for command in [id::OVERLORD, id::BAND_OF_MISFITS] {
                 let piles = [pile, command.name()];

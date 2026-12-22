@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 77] = [
+const RUNS: [Runs; 79] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -288,6 +288,10 @@ const RUNS: [Runs; 77] = [
     row(id::FAMILIAR, 3, 1, 0),
     // The Actions, the ask; the answer's gain and its window.
     row(id::UNIVERSITY, 2, 1, 0),
+    // The Action, the ask; the answer's trash, then its window under the draw.
+    row(id::APPRENTICE, 2, 2, 0).trashes(1),
+    // The ask; the answer's trash over the three gains.
+    row(id::TRANSMUTE, 1, 4, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1106,8 +1110,8 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            55,
-            "the whole base set, fifteen Seaside cards, three Alchemy cards, Ratcatcher, Royal Carriage, Band of \
+            57,
+            "the whole base set, fifteen Seaside cards, five Alchemy cards, Ratcatcher, Royal Carriage, Band of \
              Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1354,6 +1358,10 @@ mod tests {
             "Familiar cont",
             "University plan",
             "University cont",
+            "Apprentice trashes",
+            "Apprentice plan",
+            "Apprentice cont",
+            "Transmute plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

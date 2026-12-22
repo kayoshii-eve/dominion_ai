@@ -215,12 +215,12 @@ const fn with_seaside() -> [&'static str; 52] {
 }
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
-pub const ALCHEMY_POOL: [&str; 42] = with_alchemy();
+pub const ALCHEMY_POOL: [&str; 44] = with_alchemy();
 
-const ALCHEMY: [&str; 2] = ["Familiar", "University"];
+const ALCHEMY: [&str; 4] = ["Familiar", "University", "Apprentice", "Transmute"];
 
-const fn with_alchemy() -> [&'static str; 42] {
-    let mut out = [""; 42];
+const fn with_alchemy() -> [&'static str; 44] {
+    let mut out = [""; 44];
     let mut i = 0;
     while i < DRUID_POOL.len() {
         out[i] = DRUID_POOL[i];
@@ -558,7 +558,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 12] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -568,6 +568,8 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
+    (id::APPRENTICE, 0),
+    (id::TRANSMUTE, 0),
     (id::THE_FLAMES_GIFT, 0),
 ];
 
@@ -4649,6 +4651,12 @@ pub(crate) mod kit {
             let mut rng = Capped::test(seed);
             let s = k.start(rules, &mut rng).expect("setup");
             Game { s, rng, max: Measure::default() }
+        }
+
+        /// Test setup: from here on a decision with one legal choice is returned, not answered
+        /// by the run loop.
+        pub(crate) fn ask_everything(&mut self) {
+            self.s.rules.auto_single = false;
         }
 
         pub(crate) fn slot(&self, c: CardId) -> Slot {

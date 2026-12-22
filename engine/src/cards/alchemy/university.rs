@@ -55,6 +55,7 @@ holds!(GainAction { owner });
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::turn::Step;
 
     const PILES: [&str; 7] =
         ["University", "Throne Room", "Village", "Market", "Gardens", "Familiar", "Royal Carriage"];
@@ -92,6 +93,18 @@ mod tests {
         g.step(card(id::VILLAGE));
         g.step(card(id::VILLAGE));
         assert_eq!((g.count(Loc::Discard(P0), id::VILLAGE), g.actions()), (2, 4));
+    }
+
+    /// With Inheritance the buyer's Supply Estates are Actions during the buyer's turn.
+    #[test]
+    fn an_estate_is_gainable_under_inheritance() {
+        let mut g = Game::traits(&["University", "Village"], &["Inheritance"], &[]);
+        let k = g.slot(id::VILLAGE);
+        g.run_steps(&[Step::Inherit { player: P0, card: Some(k) }]);
+        g.arrange(P0, &[id::UNIVERSITY], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::UNIVERSITY);
+        assert!(g.legal().contains(&card(id::ESTATE)));
     }
 
     /// A Royal Carriage replays it: two more Actions and a second gain.
