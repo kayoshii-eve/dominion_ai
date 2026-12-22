@@ -125,7 +125,7 @@ fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUN
 }
 
 /// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
-/// `Journal::seen_by` reads them.
+/// `Journal::seen_by` and `Journal::in_order_seen_by` read them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Act {
     Moved {
@@ -149,6 +149,10 @@ enum Act {
     Bought {
         player: Player,
         event: CardId,
+    },
+    Received {
+        player: Player,
+        boon: CardId,
     },
 }
 
@@ -187,6 +191,9 @@ pub enum Entry {
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
+    /// A Boon `player` received, whether one of Druid's three or one turned over just before
+    /// (`Fate`). Public.
+    Received { player: Player, boon: CardId },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -272,6 +279,11 @@ impl Journal {
         self.acts.push(Act::Bought { player, event });
     }
 
+    /// A Boon `player` received (`Step::ReceiveBoon`).
+    pub(crate) fn received(&mut self, player: Player, boon: CardId) {
+        self.acts.push(Act::Received { player, boon });
+    }
+
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
     pub(crate) fn played_in_place(&mut self, owner: Player, card: CardId, how: Play) {
         self.acts.push(Act::Played { player: owner, card, how });
@@ -307,6 +319,13 @@ impl Journal {
         let seen = self.seen_by(viewer);
         self.acts.clear();
         seen
+    }
+
+    /// What `viewer` saw of each act kept so far, one entry an act, in the order performed. For
+    /// the self-check's record of a shown card, which must know whether a draw came after the
+    /// reveal. Never for a player: a player's log keeps no such order (`sort_moved`).
+    pub(crate) fn in_order_seen_by(&self, viewer: Player) -> Vec<Entry> {
+        self.acts.iter().filter_map(|a| seen(a, viewer)).collect()
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
@@ -380,7 +399,9 @@ fn sort_moved(entries: &mut [Entry]) {
     }
     entries.sort_by_key(|e| match e {
         Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
-        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } => (false, 0, 0),
+        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } | Entry::Received { .. } => {
+            (false, 0, 0)
+        }
     });
 }
 
@@ -433,6 +454,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
         &Act::Bought { player, event } => Entry::Bought { player, event },
+        &Act::Received { player, boon } => Entry::Received { player, boon },
     })
 }
 

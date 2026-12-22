@@ -946,6 +946,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
                 after.inherited(player) == Heir::Bought(Some(k)) && before.inherited(player) != after.inherited(player);
             (INHERIT, player, if set { one(k) } else { Counts::default() })
         }
+        // Public, whichever Boon it is and whatever it does.
+        Step::ReceiveBoon { player, druid: Some(boon) } => {
+            return Some(Shown { verb: boon.id().name(), player, cards: Counts::default(), moved: 0 });
+        }
         _ => return None,
     };
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })

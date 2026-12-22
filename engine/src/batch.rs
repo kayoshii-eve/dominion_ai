@@ -221,18 +221,24 @@ impl KingdomRule for FixedKingdom {
     }
 }
 
-/// The kingdom cards setup accepts today: each one alone makes a valid kingdom.
+/// The kingdom cards a game of the batch environment can have today: each one alone makes a
+/// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
+/// refuses Druid).
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
             Some(Choice::Card(c)) => Some(c),
             _ => None,
         })
-        .filter(|c| Kingdom::from_names(&[c.name()], &[]).is_ok())
+        .filter(|c| {
+            let start = |k: Kingdom| k.start(Rules::default(), &mut Rng::new(0));
+            let game = Kingdom::from_names(&[c.name()], &[]).and_then(start);
+            game.is_ok_and(|s| encode::check_setup(&s.observe(Player::P0)).is_ok())
+        })
         .collect()
 }
 
-/// Ten kingdom cards at random from those setup accepts, each set of ten equally likely.
+/// Ten kingdom cards at random from `accepted_kingdom_cards`, each set of ten equally likely.
 pub fn random_kingdoms() -> UniformKingdom {
     UniformKingdom { pool: accepted_kingdom_cards() }
 }
@@ -1980,9 +1986,9 @@ mod tests {
     }
 
     /// `VecEnv::reset` refuses a game of more than the 320 cards a row can encode, with the
-    /// capacity error naming the game, and accepts one of 320. The largest game of the engine's
-    /// cards holds 286 (Possession with a Potion, ten piles and a bane), so the test adds Coppers
-    /// to the Copper pile through `setup::test_only`: 34 make 320, 35 make 321.
+    /// capacity error naming the game, and accepts one of 320. No game of the engine's cards is
+    /// that large (`setup::test_only`), and this kingdom's holds 286, so the test adds Coppers to
+    /// the Copper pile: 34 make 320, 35 make 321.
     #[test]
     fn reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error() {
         use crate::setup::{test_only::ExtraCopper, Kingdom, SetupError};

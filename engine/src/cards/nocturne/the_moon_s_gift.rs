@@ -1,6 +1,8 @@
 //! The receiver searches their discard pile and may move one card from it to the top of the
 //! deck, seen by the owner only. With an empty pile nothing happens (Dominion-Nocturne-Rules
-//! p.11). A new top of the discard pile is drawn whichever card moved (Q-0004).
+//! p.11). A new top of the discard pile is drawn whichever card moved (Q-0004). The look is a
+//! step, as Harbinger's is: in a possessed turn the possessor sees the pile it chooses from
+//! (Dominion-Alchemy-Rules p.5).
 
 use crate::card::prelude::*;
 
@@ -12,7 +14,9 @@ impl Behavior for TheMoonsGift {
 }
 
 fn receive(h: Hook<'_, TheMoonsGift>, p: Player) {
-    h.plan().ask(FromDiscard { owner: p });
+    let mut plan = h.plan();
+    plan.look_discard(p);
+    plan.ask(FromDiscard { owner: p });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

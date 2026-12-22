@@ -15,11 +15,13 @@ use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
-use crate::ids::{id, info, CardId, Cost, Player, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
+use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
+use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
@@ -53,8 +55,8 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The default pool: every kingdom card the run loop runs except Pooka, which pool 37 adds with
-/// Tomb. In order: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
+/// The default pool: the 33 kingdom cards the run loop ran before Pooka, which larger pools
+/// (`pool`) add with the cards after it. In order: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
 /// Band of Misfits (Dominion-Rules-DarkAges p.5), Royal Carriage (Dominion-Adventures-Rules
@@ -160,12 +162,29 @@ const fn with_tomb() -> [&'static str; 39] {
     out
 }
 
+/// `TOMB_POOL` and Druid, with the Boons and Will-o'-Wisp it brings: pool 38. About half the
+/// kingdoms drawn from it have Druid in place of one of the ten piles, or as Way of the Mouse's
+/// card (`with_ways`).
+pub const DRUID_POOL: [&str; 40] = with_druid();
+
+const fn with_druid() -> [&'static str; 40] {
+    let mut out = [""; 40];
+    let mut i = 0;
+    while i < TOMB_POOL.len() {
+        out[i] = TOMB_POOL[i];
+        i += 1;
+    }
+    out[TOMB_POOL.len()] = "Druid";
+    out
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
-/// the two Traits (36, `TRAIT_POOL`), or those, Tomb and Pooka (37, `TOMB_POOL`). Each draws, seed
-/// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
-/// so the games of a kingdom without the newer cards compare byte for byte.
+/// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), or those and Druid
+/// (38, `DRUID_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last
+/// card was the newest one the engine ran, so the games of a kingdom without the newer cards
+/// compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
         26 => Some(&BASE_SET),
@@ -174,6 +193,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         35 => Some(&EVENT_POOL),
         36 => Some(&TRAIT_POOL),
         37 => Some(&TOMB_POOL),
+        38 => Some(&DRUID_POOL),
         _ => None,
     }
 }
@@ -252,6 +272,7 @@ pub struct Report {
     pub traits: Traits,
     pub tombs: Tombs,
     pub pookas: Pookas,
+    pub druids: Druids,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -294,9 +315,192 @@ impl Pookas {
     }
 }
 
+/// Druid: the games that had it, the Boons received through it by kind (in the order of `BOONS`),
+/// the Will-o'-Wisps gained, the cards a Will-o'-Wisp showed and left on the deck, and the draws
+/// of The River's Gift at the end of a turn, all as `DruidRecord` counts them. Printed only when a
+/// game had Druid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Druids {
+    pub games: u64,
+    pub received: [u64; BOONS.len()],
+    pub wisps: u64,
+    pub shown_left: u64,
+    pub river_draws: u64,
+}
+
+impl Druids {
+    fn absorb(&mut self, later: &Druids) {
+        let Druids { games, received, wisps, shown_left, river_draws } = *later;
+        self.games += games;
+        self.received.iter_mut().zip(received).for_each(|(n, x)| *n += x);
+        self.wisps += wisps;
+        self.shown_left += shown_left;
+        self.river_draws += river_draws;
+    }
+}
+
+/// What a game with Druid should show, kept from the choices and the public log and never from
+/// the engine's Boon decks or pending effects, which it is compared with after every step.
+#[derive(Clone, Copy, Debug)]
+struct DruidRecord {
+    /// The three Boons dealt for Druid, read from the first state.
+    three: [CardId; 3],
+    counts: Druids,
+    /// The Boon chosen in the step in progress, and the player who receives it.
+    chosen: Option<(Player, CardId)>,
+    /// The turn in progress: The River's Gifts each player chose, and of them the draws made.
+    rivers: [u8; Player::COUNT],
+    drawn: [u8; Player::COUNT],
+    /// The possessed player's cards trashed before the turn in progress (`TrashRecord`).
+    possessed: u64,
+    wrong: Option<&'static str>,
+}
+
+impl DruidRecord {
+    /// The record at the start of a game with Druid; `None` in a game without it.
+    fn of(s: &State) -> Option<DruidRecord> {
+        let three = s.fate.druid?.map(|b| b.id());
+        let counts = Druids { games: 1, ..Druids::default() };
+        Some(DruidRecord { three, counts, chosen: None, rivers: [0; 2], drawn: [0; 2], possessed: 0, wrong: None })
+    }
+
+    /// A choice, made in `s` when a caller made it: a Boon of Druid's, or the end-of-turn window's
+    /// pick of The River's Gift. That pick comes when the hand for the next turn is drawn
+    /// (Dominion-Nocturne-Rules p.11), once for each receipt.
+    fn see(&mut self, s: Option<&State>, trashes: &TrashRecord, d: Decision, c: Choice) {
+        let Choice::Card(card) = c else { return };
+        let p = d.subject.index();
+        match (d.kind.asker, d.kind.step) {
+            (Asker::Card(id::DRUID), 0) => {
+                let boon = BOONS.iter().position(|&b| b == card);
+                match boon.filter(|_| self.three.contains(&card)) {
+                    Some(i) => self.counts.received[i] += 1,
+                    None => self.wrong = Some("Druid offered a card that is not one of its three Boons"),
+                }
+                self.chosen = Some((d.subject, card));
+                self.rivers[p] += u8::from(card == id::THE_RIVERS_GIFT);
+            }
+            (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
+                if let Some(s) = s {
+                    let full = u16::from(s.turn.cleanup_draw) + u16::from(self.drawn[p]);
+                    if !self.holds(s, d.subject, &[full], trashes) {
+                        self.wrong = Some("The River's Gift drew before the hand for the next turn was drawn");
+                    }
+                }
+                self.drawn[p] += 1;
+                self.counts.river_draws += 1;
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `p` holds one of the numbers of cards in `full`, or every card `p` could draw when
+    /// they are fewer. The cards that came back at the end of a possessed turn may have come back
+    /// too late to be drawn.
+    fn holds(&self, s: &State, p: Player, full: &[u16], trashes: &TrashRecord) -> bool {
+        let hand = s.size(Loc::Hand(p));
+        let all = hand + s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
+        let late = (trashes.possessed - self.possessed) as u16;
+        full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
+    }
+
+    /// Whether the other player still knows the cards a Will-o'-Wisp showed in this step and left
+    /// on the deck: the last one on top of it, one drawn since (by the next play, or as part of
+    /// the next hand when the step runs through Clean-up) in the hand. A card is followed until an
+    /// act that could move it elsewhere.
+    fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
+        let known = |p: Player| {
+            let (mut top, mut drawn) = (None, Vec::new());
+            for e in log {
+                match e {
+                    Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
+                    Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
+                        Verb::RevealInPlace => top = cards.last().copied(),
+                        Verb::Draw => drawn.extend(top.take()),
+                        Verb::TopToHand => top = None,
+                        Verb::Cleanup => drawn.clear(),
+                        Verb::Shuffle | Verb::ReturnFromPlay => {}
+                        _ => (top, drawn) = (None, Vec::new()),
+                    },
+                    _ => {}
+                }
+            }
+            if top.is_none() && drawn.is_empty() {
+                return true;
+            }
+            self.counts.shown_left += u64::from(top.is_some()) + drawn.len() as u64;
+            let seen = s.observe(p.other());
+            let copies = |c: CardId| drawn.iter().filter(|&&d| d == c).count();
+            top.is_none_or(|c| seen.deck_position(p, 0) == Some(Position::Known(c)))
+                && drawn.iter().all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
+        };
+        [Player::P0, Player::P1].map(known) == [true; 2]
+    }
+
+    /// The first difference after the step from `before` to `s`, whose public acts, in the order
+    /// they were performed, are `log`.
+    fn differs(&mut self, before: &State, s: &State, log: &[Entry], trashes: &TrashRecord) -> Option<String> {
+        let swamp = BOONS.iter().position(|&b| b == id::THE_SWAMPS_GIFT).map_or(0, |i| self.counts.received[i]);
+        let gained = |e: &Entry| match e {
+            Entry::Moved { verb: Verb::Gain, cards, .. } => cards.iter().filter(|&&c| c == id::WILL_O_WISP).count(),
+            _ => 0,
+        };
+        self.counts.wisps += log.iter().map(gained).sum::<usize>() as u64;
+        let left = s.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
+        let chosen = self.chosen.take();
+        let received = log.iter().filter_map(|e| match *e {
+            Entry::Received { player, boon } => Some((player, boon)),
+            _ => None,
+        });
+        let p = before.turn.player;
+        let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
+        let ended = over || next > 0;
+        // Outpost may have been played in this very step.
+        let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
+        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + u16::from(self.rivers[p.index()]));
+        let wrong = if let Some(wrong) = self.wrong {
+            Some(wrong.to_string())
+        } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
+            Some(format!("Druid's Boons are {:?}, dealt {:?}", s.fate.druid, self.three))
+        } else if s.fate.boons.count_ones() != 9
+            || s.fate.boons_discard != 0
+            || s.tokens.iter().any(|t| t.kept_boons != 0)
+            || BOONS.iter().enumerate().any(|(i, b)| s.fate.boons >> i & 1 == 1 && self.three.contains(b))
+        {
+            Some(format!("the nine Boons Druid does not have left their deck: {:?}", s.fate))
+        } else if (self.counts.wisps, left) != (swamp.min(12), 12 - swamp.min(12)) {
+            Some(format!("{} Will-o'-Wisps gained and {left} left, for {swamp} Swamp's Gifts", self.counts.wisps))
+        } else if !self.shown_stays_known(s, log) {
+            Some("a card shown on top of a deck and left there is not known to the other player".to_string())
+        } else if !received.clone().eq(chosen) {
+            Some(format!("the log shows the Boons {:?} received, chosen {chosen:?}", received.collect::<Vec<_>>()))
+        } else if ended && self.rivers != self.drawn {
+            Some(format!("{:?} The River's Gifts, {:?} drawn at the end of the turn", self.rivers, self.drawn))
+        } else if (over || next == 1 && s.turn.player != p) && !self.holds(s, p, &full, trashes) {
+            Some(format!("{} cards in the hand for the next turn, {full:?} drawn", s.size(Loc::Hand(p))))
+        } else {
+            None
+        };
+        if ended {
+            (self.rivers, self.drawn, self.possessed) = ([0; 2], [0; 2], trashes.possessed);
+        }
+        wrong
+    }
+}
+
+/// Whether a finished game had reason to end: no Province left, or three empty Supply piles
+/// (Dominion2nd p.6), counted over the cards that are Supply piles by the kingdom, not by the
+/// engine's list of piles: not Way of the Mouse's card, an Heirloom or Will-o'-Wisp.
+fn ends_for_a_reason(s: &State) -> bool {
+    let pile = |c: CardId| matches!(info(c).class, crate::ids::Class::Kingdom | crate::ids::Class::BasicSupply);
+    let empty = |c: CardId| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) == 0);
+    let piles = s.kinds.slots().filter(|&k| s.landscapes.mouse != Some(k)).map(|k| s.id(k)).filter(|&c| pile(c));
+    s.result.is_none() || empty(id::PROVINCE) || piles.filter(|&c| empty(c)).count() >= 3
+}
+
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 7] = [
+const TRASHING: [(CardId, u8); 8] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -304,6 +508,7 @@ const TRASHING: [(CardId, u8); 7] = [
     (id::POOKA, 0),
     (id::RATCATCHER, 0),
     (id::REMODEL, 0),
+    (id::THE_FLAMES_GIFT, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -1320,6 +1525,7 @@ impl Report {
             traits,
             tombs,
             pookas,
+            druids,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1357,6 +1563,7 @@ impl Report {
         self.traits.absorb(&traits);
         self.tombs.absorb(&tombs);
         self.pookas.absorb(&pookas);
+        self.druids.absorb(&druids);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1467,6 +1674,18 @@ impl fmt::Display for Report {
         if p.games > 0 {
             writeln!(f, "pooka games={} trashed={} cursed_golds_played={}", p.games, p.trashed, p.cursed_golds)?;
         }
+        let d = &self.druids;
+        if d.games > 0 {
+            write!(
+                f,
+                "druid games={} wisps_gained={} wisp_shown_left={} river_draws={} received",
+                d.games, d.wisps, d.shown_left, d.river_draws
+            )?;
+            for (boon, n) in BOONS.iter().zip(d.received) {
+                write!(f, " {}={n}", boon.name())?;
+            }
+            writeln!(f)?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -1544,17 +1763,18 @@ pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
     with_ways(rng, &names[..n], &all, &ways)
 }
 
-/// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes
-/// and Pooka. Each in the pool's order.
+/// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes,
+/// Pooka and Druid. Each in the pool's order.
 pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     let landscape = |n: &str| CardId::by_name(n).is_some_and(|c| info(c).class == crate::ids::Class::Landscape);
-    pool.iter().copied().partition(|&n| !landscape(n) && n != "Pooka")
+    pool.iter().copied().partition(|&n| !landscape(n) && !["Pooka", "Druid"].contains(&n))
 }
 
 /// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
-/// the first pile (a caller that forces a card puts it last). Then, when `ways` holds Way of the
-/// Mouse, the Way with one chance in two and its card drawn from `cards`; then, when `ways` holds
-/// Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
+/// the first pile (a caller that forces a card puts it last), and then, when it holds Druid, with
+/// one chance in two Druid in place of the second. A Druid out of the piles is one of the cards the
+/// Way draws from. Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its
+/// card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
 /// before the Event ran. A kingdom whose bounds the Event would take past a capacity
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
@@ -1566,6 +1786,10 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
         piles[0] = "Pooka";
     }
+    let druid = ways.contains(&"Druid");
+    if druid && rng.below(2) == 1 {
+        piles[1] = "Druid";
+    }
     let piles = &piles[..];
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
     let mut k = match ways.contains(&"Way of the Mouse") && rng.below(2) == 1 {
@@ -1574,6 +1798,7 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             let eligible: Vec<&str> = cards
                 .iter()
                 .copied()
+                .chain(druid.then_some("Druid"))
                 .filter(|&n| CardId::by_name(n).is_some_and(|c| k.mouse_refusal(c).is_none()))
                 .collect();
             match eligible.is_empty() {
@@ -2000,6 +2225,7 @@ struct Game {
     ways: Ways,
     traits: TraitRecord,
     trashes: TrashRecord,
+    druid: Option<DruidRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2155,6 +2381,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         traits: TraitRecord::default(),
         trashes: TrashRecord::default(),
+        druid: DruidRecord::of(&s),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -2188,6 +2415,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
             game.trashes.see(s.turn.kind, d, c);
+            if let Some(r) = &mut game.druid {
+                r.see(Some(&s), &game.trashes, d, c);
+            }
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
@@ -2195,13 +2425,23 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.inherited[d.subject.index()] += 1;
         }
         let before = s;
-        s.step_with(c, &mut chance, &mut steps).expect("a choice from the legal list");
+        // The log is kept only where a record reads it: it costs time.
+        let mut watched = Watched { inner: chance, journal: Journal::default() };
+        let stepped = match game.druid {
+            Some(_) => s.step_with(c, &mut watched, &mut steps),
+            None => s.step_with(c, &mut watched.inner, &mut steps),
+        };
+        stepped.expect("a choice from the legal list");
+        chance = watched.inner;
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         for a in steps.take_auto() {
             plays_of(&s, a.decision, a.choice, &mut plays);
             game.traits.see(&s, a.decision, a.choice);
             game.trashes.see(a.turn, a.decision, a.choice);
+            if let Some(r) = &mut game.druid {
+                r.see(None, &game.trashes, a.decision, a.choice);
+            }
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
             game.overlords.count(a.turn, a.decision, a.choice);
@@ -2217,6 +2457,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let unseen = call == Some(Call::Unknown);
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
+        if let (None, Some(r)) = (&game.failure, &mut game.druid) {
+            let log = watched.journal.in_order_seen_by(Player::P0);
+            game.failure = r.differs(&before, &s, &log, &game.trashes).map(|e| (Failure::Invariant, e));
+        }
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
@@ -2238,6 +2482,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     }
     if game.failure.is_none() {
         game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
+    }
+    if game.failure.is_none() && !ends_for_a_reason(&s) {
+        let e = "the game ended with Provinces left and fewer than three empty Supply piles";
+        game.failure = Some((Failure::Invariant, e.to_string()));
     }
     if game.failure.is_none() {
         let tokens = [Player::P0, Player::P1].map(|p| u64::from(s.inherited(p) != Heir::NotBought));
@@ -2322,6 +2570,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         if game.end.as_ref().is_some_and(|e| e.slot_of(id::POOKA).is_some()) {
             let cursed_golds = game.plays.get(&id::CURSED_GOLD).copied().unwrap_or(0);
             r.pookas.absorb(&Pookas { games: 1, trashed: game.trashes.pooka, cursed_golds });
+        }
+        if let Some(d) = &game.druid {
+            r.druids.absorb(&d.counts);
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -2626,6 +2877,147 @@ mod tests {
             assert!(t.games > 100 && t.tokens > 1000 && t.victims > 0, "{t:?}");
             assert!(p.games > 100 && p.trashed > 100, "{p:?}");
             assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
+        }
+    }
+
+    /// Games of pool 38, about half with Druid: the Boons, the Will-o'-Wisps and the draws of The
+    /// River's Gift compared with the record of the choices and the public log after every step.
+    /// Every Boon is received.
+    #[test]
+    fn selfcheck_runs_clean_with_druid() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 38, agent, turn_cap: 400, pool: &DRUID_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let d = r.druids;
+            assert!(d.shown_left > 5, "{d:?}");
+            assert!(d.games > 100 && d.received.iter().all(|&n| n > 50), "{d:?}");
+            assert!(
+                d.wisps > 50
+                    && d.river_draws
+                        == d.received[BOONS.iter().position(|&b| b == id::THE_RIVERS_GIFT).expect("a Boon")],
+                "{d:?}"
+            );
+        }
+    }
+
+    /// The Druid record reports what differs from the choices and the log: a Boon that left
+    /// Druid's three, one of the other nine out of its deck, a Will-o'-Wisp gained by nothing, a
+    /// receipt the log leaves out, repeats or gives another Boon or player, a River's Gift not
+    /// drawn, and a draw before the hand for the next turn.
+    #[test]
+    fn the_druid_record_reports_each_difference() {
+        use kit::{card, Game, P0};
+        let mut g = Game::with(&["Druid"], Rules { auto_single: false }, 17);
+        g.deal_boons([id::THE_RIVERS_GIFT, id::THE_SEAS_GIFT, id::THE_SWAMPS_GIFT]);
+        g.arrange(P0, &[id::DRUID, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let trashes = TrashRecord::default();
+        let record = DruidRecord::of(&g.s).expect("a game with Druid");
+        let says = |record: DruidRecord, s: &State| -> String {
+            let mut record = record;
+            record.differs(s, s, &[], &trashes).unwrap_or_default()
+        };
+        assert_eq!(says(record, &g.s), "");
+        let mut s = g.s;
+        s.fate.druid.as_mut().expect("three")[1] = crate::ids::Boon::of(id::THE_WINDS_GIFT);
+        assert!(says(record, &s).contains("Druid's Boons are"), "{}", says(record, &s));
+        let mut s = g.s;
+        s.fate.boons &= s.fate.boons - 1;
+        assert!(says(record, &s).contains("the nine Boons"), "{}", says(record, &s));
+        let mut wisp = g;
+        wisp.drain(id::WILL_O_WISP, 1);
+        assert!(says(record, &wisp.s).contains("0 Will-o'-Wisps gained and 11 left"), "{}", says(record, &wisp.s));
+
+        let shown = |c| Entry::Moved { player: P0, verb: Verb::RevealInPlace, count: 1, cards: vec![c], top: None };
+        let reads = |s: &State, cards: &[CardId]| {
+            let mut record = record;
+            let log: Vec<Entry> = cards.iter().map(|&c| shown(c)).collect();
+            record.differs(s, s, &log, &trashes).unwrap_or_default()
+        };
+        assert!(reads(&g.s, &[id::COPPER]).contains("not known to the other player"), "{}", reads(&g.s, &[id::COPPER]));
+        let mut left = g;
+        left.show_top(P0, 1);
+        assert_eq!(reads(&left.s, &[id::COPPER]), "");
+        assert_eq!(reads(&left.s, &[id::SILVER, id::COPPER]), "", "the last card shown is the top");
+        assert!(reads(&left.s, &[id::COPPER, id::SILVER]).contains("not known to the other player"));
+
+        g.play(id::DRUID);
+        let mut chosen = record;
+        chosen.see(Some(&g.s), &trashes, g.s.decision().expect("Druid asks"), card(id::THE_RIVERS_GIFT));
+        assert_eq!((chosen.counts.received.iter().sum::<u64>(), chosen.rivers), (1, [1, 0]));
+        g.step(card(id::THE_RIVERS_GIFT));
+        let receipt = |player, boon| Entry::Received { player, boon };
+        let river = receipt(P0, id::THE_RIVERS_GIFT);
+        let unlike = [
+            vec![],
+            vec![receipt(P0, id::THE_SEAS_GIFT)],
+            vec![receipt(P0.other(), id::THE_RIVERS_GIFT)],
+            vec![river.clone(), river.clone()],
+        ];
+        for log in unlike {
+            let e = { chosen }.differs(&g.s, &g.s, &log, &trashes).unwrap_or_default();
+            assert!(e.contains("the log shows the Boons"), "{log:?}: {e}");
+        }
+        assert!({ record }.differs(&g.s, &g.s, &[river.clone()], &trashes).is_some(), "received, not chosen");
+        assert_eq!(chosen.differs(&g.s, &g.s, &[river], &trashes), None, "owed until the turn is over");
+        let mut over = g.s;
+        over.turn.number += 1;
+        let mut undrawn = chosen;
+        let e = undrawn.differs(&g.s, &over, &[], &trashes).unwrap_or_default();
+        assert!(e.contains("drawn at the end of the turn"), "{e}");
+        while g.asks().map(|a| a.2) != Some(1) {
+            g.step(Choice::Stop);
+        }
+        let window = g.s.decision().expect("the end-of-turn window");
+        let mut drew = chosen;
+        drew.see(Some(&g.s), &trashes, window, card(id::THE_RIVERS_GIFT));
+        assert_eq!((drew.drawn, drew.wrong), ([1, 0], None));
+        let mut early = g;
+        early.arrange(P0, &[id::COPPER; 3], &[id::COPPER; 9], &[], &[]);
+        let mut drew = chosen;
+        drew.see(Some(&early.s), &trashes, window, card(id::THE_RIVERS_GIFT));
+        assert!(drew.wrong.is_some_and(|w| w.contains("before the hand for the next turn")), "{:?}", drew.wrong);
+    }
+
+    /// A card a Will-o'-Wisp shows and leaves on the deck (over two coins, Dominion-Nocturne-Rules
+    /// p.9) is known to both players there; once its owner draws it, both know it is in that hand,
+    /// and nothing of the other cards drawn. Drawn in the same step in two ways: in the next hand,
+    /// when Debt leaves nothing to buy and the turn runs through Clean-up (with cards left in the
+    /// deck, and with a shuffle beneath the card shown), and by the second play of Throne Room,
+    /// which shows the next card. The Druid record agrees, and reports the other player
+    /// forgetting the card in the hand.
+    #[test]
+    fn a_shown_card_drawn_in_the_same_step_is_known_in_the_hand() {
+        use kit::{card, Game, P0, P1};
+        let coppers = [id::COPPER; 12];
+        let below = [&[id::ESTATE, id::DUCHY][..], &coppers].concat();
+        let two = [&[id::ESTATE, id::DUCHY, id::GOLD][..], &coppers].concat();
+        for (first, deck, discard, debt, top) in [
+            (id::WILL_O_WISP, &below[..], &[][..], 5, Position::Unknown),
+            (id::WILL_O_WISP, &[id::ESTATE, id::DUCHY][..], &coppers[..], 5, Position::Unknown),
+            (id::THRONE_ROOM, &two[..], &[][..], 0, Position::Known(id::GOLD)),
+        ] {
+            let mut g = Game::new(&["Druid", "Throne Room"]);
+            let hand = [first, id::WILL_O_WISP, id::ESTATE];
+            g.arrange(P0, if debt > 0 { &hand[1..] } else { &hand }, deck, &[], discard);
+            g.set_debt(P0, debt);
+            g.action_phase();
+            if debt == 0 {
+                g.play(id::THRONE_ROOM);
+            }
+            let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.s.step_with(card(id::WILL_O_WISP), &mut watched, &mut Steps::new()).expect("a legal play");
+            assert_eq!(g.turn().0, if debt > 0 { P1 } else { P0 });
+            let hand = Loc::Hand(P0);
+            assert_eq!((g.seen(P1, hand, id::DUCHY), g.known(P1, hand)), (1, 1), "{first:?}");
+            assert_eq!(g.s.observe(P1).deck_position(P0, 0), Some(top), "{first:?}");
+
+            let log = watched.journal.in_order_seen_by(P0);
+            assert!(record.shown_stays_known(&g.s, &log), "{first:?}");
+            g.s.zones.own[P0.index()].hand_seen = Counts::default();
+            assert!(!record.shown_stays_known(&g.s, &log), "{first:?}: forgotten in the hand");
         }
     }
 
@@ -3997,6 +4389,7 @@ pub(crate) mod kit {
 
     use super::Capped;
     use crate::frame::{Frame, Measure, Paused, Steps};
+    use crate::ids::{Boon, BOONS};
     use crate::setup::Kingdom;
     use crate::state::State;
     use crate::turn::{ActionPhase, EngineFrame, GainTo, Outcome};
@@ -4054,10 +4447,11 @@ pub(crate) mod kit {
             self.s.zones.apply(&self.s.kinds, p, p, m, &mut self.rng)
         }
 
-        /// An Heirloom has no pile: a copy comes back from the trash, where `arrange` put it.
+        /// An Heirloom has no pile: a copy comes back from the trash, where `arrange` put it. A
+        /// Will-o'-Wisp comes from its pile beside the Supply.
         fn gain(&mut self, p: Player, c: CardId, to: GainTo) {
             let k = self.slot(c);
-            if !self.s.in_supply(k) {
+            if !self.s.in_supply(k) && self.s.count(Loc::Supply, k) == 0 {
                 self.s.zones.trash_to_supply(k);
             }
             assert_eq!(self.mv(p, Move::Gain(k, to)).moved, 1, "the Supply has a {}", c.name());
@@ -4348,6 +4742,36 @@ pub(crate) mod kit {
             self.s.tokens.map(|t| t.vp)
         }
 
+        /// Test setup: Druid's three Boons are `three`, and the other nine are the deck.
+        pub(crate) fn deal_boons(&mut self, mut three: [CardId; 3]) {
+            three.sort();
+            let deck: Vec<CardId> = BOONS.into_iter().filter(|b| !three.contains(b)).collect();
+            self.s.fate.druid = Some(three.map(Boon::of));
+            self.set_boons(&deck, &[]);
+        }
+
+        /// Test setup: the Boon deck and its discard pile are these, and the Boons left over that
+        /// are not Druid's lie in front of P1.
+        pub(crate) fn set_boons(&mut self, deck: &[CardId], discard: &[CardId]) {
+            let bits = |cards: &[CardId]| cards.iter().fold(0, |m, &c| m | Boon::of(c).bit());
+            let druid = self.s.fate.druid.iter().flatten().fold(0, |m, b| m | b.bit());
+            (self.s.fate.boons, self.s.fate.boons_discard) = (bits(deck), bits(discard));
+            self.s.tokens[1].kept_boons = Boon::ALL & !(druid | bits(deck) | bits(discard));
+        }
+
+        pub(crate) fn boon_deck(&self) -> Vec<CardId> {
+            boons_in(self.s.fate.boons)
+        }
+
+        pub(crate) fn boon_discard(&self) -> Vec<CardId> {
+            boons_in(self.s.fate.boons_discard)
+        }
+
+        /// The Boons in front of `p`.
+        pub(crate) fn boons_kept(&self, p: Player) -> Vec<CardId> {
+            boons_in(self.s.tokens[p.index()].kept_boons)
+        }
+
         /// Sets the turn's `NoActionBuys`, as Deluded does.
         pub(crate) fn no_action_buys(&mut self) {
             self.s.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
@@ -4367,6 +4791,10 @@ pub(crate) mod kit {
 
     pub(crate) fn card(c: CardId) -> Choice {
         Choice::Card(c)
+    }
+
+    fn boons_in(pile: u16) -> Vec<CardId> {
+        BOONS.into_iter().filter(|&b| pile & Boon::of(b).bit() != 0).collect()
     }
 
     /// Two worlds that `build` makes from the same game: world A with `(x, y)`, world B with
