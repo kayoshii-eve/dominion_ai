@@ -1527,6 +1527,16 @@ mod tests {
         assert!(r.own > 300 && r.other > 300 && r.over == 4, "{r}");
     }
 
+    /// Over the kingdom cards and Pooka about half the kingdoms have Pooka, and with it Cursed
+    /// Gold, a kind of the row with no pile: every row gives back every reader.
+    #[test]
+    fn a_row_gives_back_a_deck_with_an_heirloom() {
+        let pool = [&KINGDOM_CARDS[..], &["Pooka"]].concat();
+        let r = check::lossless(40, SEED, &pool);
+        println!("{r}");
+        assert!(!r.failed() && r.over == 80, "both players after each game: {r}");
+    }
+
     /// Over the pool with Way of the Mouse and Inheritance the kingdoms draw them, and the check
     /// reaches Debt, the set-aside card and a purchase: every row gives back every reader.
     #[test]

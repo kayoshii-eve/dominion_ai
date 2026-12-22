@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import dominion as dm
+from dominion import solitaire
 from dominion.policies import BigMoney, Uniform
 
 
@@ -67,10 +68,11 @@ def cells(table: str, label: str) -> list[str]:
 def test_the_table_divides_by_the_scored_games_only():
     """Reviewer's case: at turn limit 40 nearly every game is cut off. Win rate and mean points
     are over the games that were scored, which the test counts from the arrays by itself.
-    Random kingdoms, Big Money against Uniform: no possessed turn is reached, and Outpost turns
-    only by chance. The tally of games with them is in test_possession.py.
+    A named kingdom, so that the few games scored do not depend on which cards setup accepts; it
+    has no extra turns. The tally of games with them is in test_possession.py.
     """
-    env = dm.VecEnv(256, 1, turn_limit=40)
+    kingdom = solitaire.SETS["First Game"]
+    env = dm.VecEnv(256, 1, turn_limit=40, kingdom=kingdom)
     a, b = BigMoney(2), Uniform(3)
     batch = env.reset()
     games = scored = wins = 0
@@ -86,7 +88,7 @@ def test_the_table_divides_by_the_scored_games_only():
                     scored_first[int(batch.ended_seat_a[i])] += 1
                     wins += batch.agent_outcome[i, 0] == 1
                     points += batch.agent_score[i]
-    tally = dm.play(dm.VecEnv(256, 1, turn_limit=40), BigMoney(2), Uniform(3), 2000)
+    tally = dm.play(dm.VecEnv(256, 1, turn_limit=40, kingdom=kingdom), BigMoney(2), Uniform(3), 2000)
     assert (tally.games, tally.scored, tally.limited) == (2000, scored, 2000 - scored) and 0 < scored < 100
     table = tally.table(("BigMoney", "Uniform"))
     assert cells(table, "win rate") == [f"{wins / scored:.4f}", f"{(scored - wins) / scored:.4f}"], table

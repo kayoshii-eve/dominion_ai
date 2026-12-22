@@ -180,7 +180,10 @@ def test_the_view_reads_the_own_deck_and_the_piles_of_real_rows():
     batch = env.reset()
     own_zones = [layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play", "tavern", "aside")]
     start = View(batch.obs)
-    assert (start.own_count("Copper") == 7).all() and (start.own_count("Estate") == 3).all()
+    # Pooka's Heirloom takes the place of one Copper of the seven (Dominion-Nocturne-Rules p.2).
+    cursed = start.own_count("Cursed Gold")
+    assert (cursed == (start.pile("Pooka") > 0)).all() and set(cursed) == {0, 1}
+    assert (start.own_count("Copper") == 7 - cursed).all() and (start.own_count("Estate") == 3).all()
     assert (start.pile("Province") == 8).all() and (start.pile("Curse") == 10).all()
     policy, rows = Uniform(1), np.arange(32)
     for _ in range(300):
