@@ -6,7 +6,8 @@ the result against the rule.
         --seed 1 --decisions 3900000 --compare-seed 10004
 
 The arguments below are this command's; every other one is train_solitaire.py's and means what it
-means there. Goals 1 and 2 are the held Provinces of ``dominion.solitaire``.
+means there. The rule is the one ``dominion.evolved`` stores for the task (``--kingdom``,
+``--goal``); ``compare.json`` names the goal in words and writes the rule out.
 
 A new output directory is first imitated into: ``--imitate GAMES`` games of the rule, then
 ``--imitate-rounds`` rounds of the network's own games answered by the rule, one line per round in
@@ -91,6 +92,13 @@ def rule_of(args: argparse.Namespace):
     return evolved.bot_of(args.kingdom, args.goal)
 
 
+def task_of(args: argparse.Namespace) -> dict:
+    """The task and the rule in words, for the records: a goal's number alone names nothing."""
+    goals = {1: "4 Provinces held", 2: "8 Provinces held", 3: "three or more empty piles"}
+    rule = evolved.genome_of(args.kingdom, args.goal).describe()
+    return {"kingdom": args.kingdom, "goal": args.goal, "goal_means": goals[args.goal], "rule": rule}
+
+
 def start_by_imitation(args: argparse.Namespace, settings: Imitation | None) -> None:
     """Leaves a new output directory with the checkpoint of an imitated network, and refuses one
     that did not start by ``settings``."""
@@ -119,6 +127,7 @@ def start_by_imitation(args: argparse.Namespace, settings: Imitation | None) -> 
 
     torch.set_num_threads(args.threads)
     torch.use_deterministic_algorithms(True)
+    print("imitating: {rule} ({kingdom}, goal {goal}: {goal_means})".format(**task_of(args)), flush=True)
     trainer = Trainer(train.configuration(args), args.row_seed)
     imitate(trainer.model, rule_of(args), trainer.config, settings, trainer.potential, note)
     torch.save({"model": trainer.model.state_dict(), "settings": given}, fitted)
@@ -161,6 +170,11 @@ def agreement(trainer: Trainer, args: argparse.Namespace, seed: int, games: int)
                 f"most probable is Province in {(answer[at] == province).mean():.4f}; own Gold at most "
                 f"{View(examples.obs[at]).own_count('Gold').max()}"
             )
+        instead = offered & takes & ~same
+        if instead.any():
+            what = collections.Counter(bought[a] for a in answer[instead].tolist()).most_common()
+            gold = collections.Counter(View(examples.obs[instead]).own_count("Gold").tolist())
+            print(f"  instead of the rule's Province it buys: {dict(what)}, with own Gold: {dict(sorted(gold.items()))}")
         # In the rule's games its own answers are played, in the network's the network's.
         played = examples.target if actor is None else answer
         counts = collections.Counter(bought[a] for a in played[buying].tolist())
@@ -184,15 +198,20 @@ def comparison(trainer: Trainer, args: argparse.Namespace, seed: int, games: int
     def measured(policy) -> Evaluation:
         return train.measure(policy, args, seed, games)
 
+    def described(evaluation: Evaluation) -> dict:
+        # The figures over the games that reached the goal are NaN, which JSON does not have, when none did.
+        entry = train.described(evaluation)
+        return {k: None if isinstance(v, float) and math.isnan(v) else v for k, v in entry.items()}
+
     ours = measured(greedy(trainer.model))
-    result = {"seed": seed, "decisions": trainer.decisions, "learner": train.described(ours)}
+    result = {**task_of(args), "seed": seed, "decisions": trainer.decisions, "learner": described(ours)}
     differences = {}
     for name, policy in (("rule", rule_of(args)), (rival, LEARNERS[rival](seed))):
         theirs = measured(policy)
-        result[name] = train.described(theirs)
+        result[name] = described(theirs)
         differences[name] = dataclasses.asdict(paired(ours, theirs))
     result["learner minus, paired"] = differences
-    path.write_text(json.dumps(result, indent=2) + "\n")
+    path.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(json.dumps(result, indent=2))
 
 

@@ -46,7 +46,7 @@ class Imitation:
     rounds of ``round_games`` games of the network's; after each, ``epochs`` passes with Adam."""
 
     games: int = 2000
-    rounds: int = 3
+    rounds: int = 1
     round_games: int = 1000
     epochs: int = 4
     minibatch: int = 512
