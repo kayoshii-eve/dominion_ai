@@ -169,10 +169,11 @@ impl Runs {
 /// (Dominion-Nocturne-Rules p.7, p.9), Druid with the twelve Boons and Will-o'-Wisp
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9), and Werewolf with the twelve Hexes and the two States
 /// they give (Dominion-Nocturne-Rules p.3, p.8, p.10, p.11); seventeen more Seaside cards (Seaside2nd
-/// p.4 to p.6); nine cards with triggers of Dark Ages and Adventures; and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
+/// p.4 to p.6); nine cards with triggers of Dark Ages and Adventures; eleven
+/// Hinterlands cards (Hinterlands~Rulebook~English~2022); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 109] = [
+const RUNS: [Runs; 120] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -356,6 +357,28 @@ const RUNS: [Runs; 109] = [
     row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
     // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
     row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
+    // Hinterlands. Crossroads: reveal, draw, Actions.
+    row(id::CROSSROADS, 3, 0, 0),
+    // Draw, discard.
+    row(id::OASIS, 4, 1, 0),
+    // Victim: draw and its shuffle window, then the cut.
+    row(id::MARGRAVE, 3, 3, 0),
+    // Discard, draw with its shuffle window, Action.
+    row(id::STABLES, 1, 4, 0),
+    // Trash and the choice, then draw with its shuffle window and Action.
+    row(id::SPICE_MERCHANT, 1, 3, 0).trashes(1),
+    // Discard and the gain's pick.
+    row(id::WHEELWRIGHT, 3, 2, 0),
+    // Discard and the second pick, then discard and the attack loop.
+    row(id::WITCHS_HUT, 2, 2, 0),
+    // Gain, look and the frame that ends it, the fate, the put-back, the fill and the trash's pick.
+    row(id::JACK_OF_ALL_TRADES, 7, 3, 0).trashes(1),
+    // Trash and the first pick, then its gain and the second.
+    row(id::DEVELOP, 1, 2, 0).trashes(1),
+    // Draw, Action, look and the frame that ends it, pick; then the cards put in order.
+    row(id::CARTOGRAPHER, 5, 3, 0),
+    // Draw, Action, the reduction.
+    row(id::HIGHWAY, 3, 0, 0),
     // Dark Ages and Adventures cards with a trigger of their own.
     // The draw, the Action, the gain, `Gained`; then the ask, whose answer's trash runs alone.
     // Trashed: the draw, or the shuffle window over the draw again.
@@ -657,8 +680,10 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
+        // Highway takes a coin off each time it is played, so it puts no limit on the reach.
+        let highway = self.piles.as_slice().contains(&id::HIGHWAY);
         lies_and_plays(c)
-            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && cost.coins <= 4 + cheaper)
+            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
 
     /// The frames a card that plays cards adds to a chain of plays when its plays follow the
@@ -1251,10 +1276,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            73,
+            84,
             "the whole base set, nineteen Seaside cards, nine with triggers of Dark Ages and Adventures, seven \
              Alchemy cards, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, Way of \
-             the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             the Mouse, Inheritance, Cheap, Reckless and Tomb, and eleven Hinterlands cards"
         );
     }
 
@@ -1536,6 +1561,19 @@ mod tests {
             "Treasure Map plan",
             "Haven cont",
             "Haven starts",
+            "Oasis cont",
+            "Margrave cont",
+            "Stables plan",
+            "Spice Merchant plan",
+            "Wheelwright cont",
+            "Witch's Hut plan",
+            "Witch's Hut cont",
+            "Jack of All Trades trashes",
+            "Jack of All Trades cont",
+            "Develop trashes",
+            "Develop plan",
+            "Develop cont",
+            "Cartographer cont",
             "Rats trashes",
             "Rats plan",
             "Rats cont",
