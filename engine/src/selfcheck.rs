@@ -199,10 +199,30 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `DRUID_POOL` and the Dark Ages cards that needed next to nothing new of the kernel: pool 43. A
+/// kingdom takes ten of its 46 pile cards, so each of the twelve is in about one kingdom in
+/// five.
+pub const DARK_AGES_POOL: [&str; 52] = joined(&DRUID_POOL, &DARK_AGES);
+
+const DARK_AGES: [&str; 12] = [
+    "Altar",
+    "Armory",
+    "Count",
+    "Forager",
+    "Ironmonger",
+    "Junk Dealer",
+    "Poor House",
+    "Sage",
+    "Scavenger",
+    "Storeroom",
+    "Vagrant",
+    "Wandering Minstrel",
+];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 65] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &DARK_AGES);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -219,7 +239,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), or those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws,
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of
+/// 38 and twelve Dark Ages cards (43, `DARK_AGES_POOL`). Each draws,
 /// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -234,6 +255,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        43 => Some(&DARK_AGES_POOL),
         _ => None,
     }
 }
@@ -455,7 +477,9 @@ impl DruidRecord {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        Verb::RevealInPlace => top = cards.last().copied(),
+                        // Several shown at once (Wandering Minstrel) may go back in an order
+                        // the other player does not learn: they are not followed.
+                        Verb::RevealInPlace => top = cards.last().copied().filter(|_| cards.len() == 1),
                         Verb::Draw => drawn.extend(top.take()),
                         Verb::TopToHand => top = None,
                         Verb::Cleanup => drawn.clear(),
@@ -540,7 +564,10 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 13] = [
+    (id::ALTAR, 0),
+    (id::FORAGER, 0),
+    (id::JUNK_DEALER, 0),
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -553,8 +580,33 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::THE_FLAMES_GIFT, 0),
 ];
 
+/// Forager's coins counted a second way, at the answer that trashes for it: one for each kind
+/// that is a Treasure as printed and is in the trash or goes there with this answer (a possessed
+/// player's card goes aside instead). Only with `auto_single` off, where a step holds one play's
+/// coins; only where the card is asked for, not with an empty hand; and not while a window over
+/// the trash still asks.
+fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    // The count waits while a window over the trash asks (Tomb).
+    use crate::cards::CardFrame;
+    let waits = |f: &Frame| matches!(f, Frame::Card(CardFrame::Forager(_)));
+    let asked = (d.kind.asker, d.kind.step) == (Asker::Card(id::FORAGER), 0);
+    if before.rules.auto_single || !asked || s.stack.as_slice().iter().any(waits) {
+        return None;
+    }
+    let aside = before.turn.kind == TurnKind::Possessed && d.subject == before.turn.player;
+    let counts = |k: &crate::ids::Slot| {
+        let c_id = before.id(*k);
+        info(c_id).types.has(Types::TREASURE)
+            && (before.count(Loc::Trash, *k) > 0 || (!aside && c == Choice::Card(c_id)))
+    };
+    let want = before.kinds.slots().filter(counts).count() as u16;
+    let got = s.turn.coins.checked_sub(before.turn.coins);
+    (got != Some(want)).then(|| format!("Forager gave {got:?} coins, and the trash calls for {want}"))
+}
+
 /// The cards each player of one game trashed, counted from the choices alone, never from the
-/// engine's windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`.
+/// engine's windows, moves or tokens: an answer of `TRASHING`, Sentry's fate `Trash`, or
+/// Count's mode that trashes the hand, which is as many cards as the hand then holds.
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
@@ -567,6 +619,18 @@ struct TrashRecord {
 }
 
 impl TrashRecord {
+    /// Count's second choice (pause 3), mode 1, in the state it is answered in.
+    fn see_hand(&mut self, s: &State, d: Decision, c: Choice) {
+        if (d.kind.asker, d.kind.step, c) != (Asker::Card(id::COUNT), 3, Choice::Mode(1)) {
+            return;
+        }
+        let n = u64::from(s.size(Loc::Hand(d.subject)));
+        self.by[d.subject.index()] += n;
+        if s.turn.kind == TurnKind::Possessed && d.actor != d.subject {
+            self.possessed += n;
+        }
+    }
+
     fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
         let Asker::Card(by) = d.kind.asker else { return };
         let trashes = match c {
@@ -2600,6 +2664,7 @@ impl Game {
             self.reserve.see(s, d, c, call);
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
+            self.trashes.see_hand(s, d, c);
             self.owed.see(s.deciding_play(), d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
@@ -2653,6 +2718,9 @@ impl Game {
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
+        if self.failure.is_none() {
+            self.failure = forager_differs(&before, s, d, c).map(|e| (Failure::Invariant, e));
+        }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
@@ -5334,6 +5402,83 @@ pub(crate) mod kit {
             g.arrange(P0, &hand, &top, &[], &[]);
             g.action_phase();
         })
+    }
+
+    /// A way an Action is played: from hand, twice by Throne Room, twice with a Royal Carriage
+    /// call, from the Supply by Overlord or Band of Misfits, or by an Estate under Inheritance.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum Host {
+        Hand,
+        Throne,
+        Carriage,
+        Overlord,
+        Misfits,
+        Estate,
+    }
+
+    impl Host {
+        /// The ways `card`'s cost allows: Overlord up to 5, Band of Misfits and Inheritance up
+        /// to 4.
+        pub(crate) fn of(card: CardId) -> &'static [Host] {
+            use Host::*;
+            match super::info(card).cost.map_or(0, |c| c.coins) {
+                0..=4 => &[Hand, Throne, Carriage, Overlord, Misfits, Estate],
+                5 => &[Hand, Throne, Carriage, Overlord],
+                _ => &[Hand, Throne, Carriage],
+            }
+        }
+
+        pub(crate) fn plays(self) -> u16 {
+            if matches!(self, Host::Throne | Host::Carriage) {
+                2
+            } else {
+                1
+            }
+        }
+
+        /// Before the second play's decisions: a Royal Carriage is called here.
+        pub(crate) fn again(self, g: &mut Game) {
+            if self == Host::Carriage {
+                g.step(Choice::Card(id::ROYAL_CARRIAGE));
+            }
+        }
+    }
+
+    /// P0 has just started playing `card` through `host`, holding `hand` beside it, over `top`
+    /// and then twelve Coppers.
+    pub(crate) fn hosted(host: Host, card: CardId, hand: &[CardId], top: &[CardId]) -> Game {
+        let piles = [card.name(), "Throne Room", "Royal Carriage", "Overlord", "Band of Misfits"];
+        let mut g = Game::traits(&piles, &["Inheritance"], &[]);
+        let first = match host {
+            Host::Hand | Host::Carriage => card,
+            Host::Throne => id::THRONE_ROOM,
+            Host::Overlord => id::OVERLORD,
+            Host::Misfits => id::BAND_OF_MISFITS,
+            Host::Estate => id::ESTATE,
+        };
+        let mut held = vec![first];
+        if host == Host::Throne {
+            held.push(card);
+        }
+        held.extend(hand);
+        let mut deck = top.to_vec();
+        deck.extend([id::COPPER; 12]);
+        g.arrange(P0, &held, &deck, &[], &[]);
+        if host == Host::Carriage {
+            g.to_mat(P0, id::ROYAL_CARRIAGE);
+        }
+        if host == Host::Estate {
+            let heir = g.slot(card);
+            let kinds = g.s.kinds;
+            g.s.zones.apply(&kinds, P0, P0, crate::zones::Move::Inherit(heir), &mut Capped::test(1));
+            g.s.tokens[P0.index()].inherited = crate::state::Heir::Bought(Some(heir));
+        }
+        g.action_phase();
+        g.play(first);
+        if !matches!(host, Host::Hand | Host::Carriage | Host::Estate) {
+            g.step(Choice::Card(card));
+        }
+        g
     }
 
     /// Plays the first card of `cards` offered, else Stop, else the first legal choice.

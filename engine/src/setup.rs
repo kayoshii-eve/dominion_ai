@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 87] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +284,30 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Dark Ages. The two asks; the first's trash, then its window under the second.
+    row(id::ALTAR, 2, 2, 0).trashes(1),
+    row(id::ARMORY, 1, 1, 0),
+    // The first ask; its answer's step under the second ask, and the second's trash loop: 2.
+    row(id::COUNT, 1, 2, 0).trashes(1),
+    // The Action, the Buy, the ask, the count; the answer's trash over the count.
+    row(id::FORAGER, 4, 2, 0).trashes(1),
+    // The draw, the Action, the reveal, `Shown`; the answer writes a discard and up to three
+    // more steps.
+    row(id::IRONMONGER, 4, 4, 0),
+    row(id::JUNK_DEALER, 4, 1, 0).trashes(1),
+    // The coins, the reveal, the count; the count's loss.
+    row(id::POOR_HOUSE, 3, 1, 0),
+    // The Action, the reveal, `Shown`; `Next`: the reveal (a shuffle window and itself again)
+    // over `Shown`: 3.
+    row(id::SAGE, 3, 3, 0),
+    // The coins, the ask, the search; the search's look under its ask: 2.
+    row(id::SCAVENGER, 3, 2, 0),
+    // The Buy, the pick; its discard over the draw (which may shuffle) and the second pick: 3.
+    row(id::STOREROOM, 2, 3, 0),
+    row(id::VAGRANT, 4, 1, 0),
+    // The draw, the Actions, the reveal, `Shown`; three discards, or one, the forgetting and
+    // the ask: 3.
+    row(id::WANDERING_MINSTREL, 4, 3, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1101,8 +1125,8 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            53,
-            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+            65,
+            "the whole base set, twelve Dark Ages cards, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1346,6 +1370,26 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Altar trashes",
+            "Altar plan",
+            "Altar cont",
+            "Armory plan",
+            "Armory cont",
+            "Count trashes",
+            "Count plan",
+            "Count cont",
+            "Forager trashes",
+            "Forager cont",
+            "Ironmonger cont",
+            "Junk Dealer trashes",
+            "Junk Dealer cont",
+            "Poor House cont",
+            "Sage cont",
+            "Scavenger cont",
+            "Storeroom plan",
+            "Storeroom cont",
+            "Vagrant cont",
+            "Wandering Minstrel cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
