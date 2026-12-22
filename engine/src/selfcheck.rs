@@ -296,7 +296,7 @@ impl Pookas {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 8] = [
+const TRASHING: [(CardId, u8); 9] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -305,6 +305,7 @@ const TRASHING: [(CardId, u8); 8] = [
     (id::RATCATCHER, 0),
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
+    (id::LOOKOUT, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
