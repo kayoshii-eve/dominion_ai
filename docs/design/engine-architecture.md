@@ -333,8 +333,8 @@ Treasure Map は行の区画の間で札を動かすだけなので、版 3 で�
 
 | カード | 札を持つ場所 | 間に働きうるもの | 決まりに従うか |
 |---|---|---|---|
-| Sentry | 山札の上（`Looked`） | 廃棄で働く札、Tomb、Market Square、それらが獲得した札のトリガー | 従う。前は、廃棄した Rats が見ている札を引いた |
-| Lookout | 同じ | 同じ | 従う。前は Sentry と同じ |
+| Sentry | 山札の上（`Looked`） | 廃棄で働く札、Tomb、Market Square、それらが獲得した札のトリガー | 従う |
+| Lookout | 同じ | 同じ | 従う |
 | Catacombs | 同じ | なし。選ぶとすぐ全部が動く | 従う |
 | Sea Chart、Will-o'-Wisp | 同じ | なし。引いた後にめくり、すぐ動く | 従う |
 | The Sun's Gift | 同じ | なし。捨てた時に働くものは、今のカードにない | 従う |
@@ -783,7 +783,7 @@ Caravan、Outpost、Possession と、Possession が要る Potion を動かした
   - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4、Tomb の `fires` 1（{Bandit} か {Chapel} と Tomb で 7）、Council Room、Festival、Outpost、Ratcatcher の `plan` 3（6）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Sentry、Will-o'-Wisp の `plan` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。
   - 保留効果: Outpost の `holds`（{Outpost} で 2）。
   - 固定: Band of Misfits、Caravan、Outpost、Overlord、Royal Carriage、Throne Room、Vassal の `pins` 1（11）。
-  - 残る 105 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 105 の名前の一覧を固定している。
+  - 残る 126 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 126 の名前の一覧を固定している。
 - 決定から使う Action が場の記録を見つけられない道: 準備は固定の上限が `IN_PLAY_CAP`（256）を超える王国を拒むので、256 の記録が全部生きていても、固定された記録は入る札を除いて 255 以下で、どれかを数に落とせる。届かないことを、上限の式と、256 の記録が全部生きている対局で Village が場に出るテスト（`an_action_played_from_the_decision_always_finds_an_in_play_record`）で示した。コードは変えていない。
 
 ### 決めたこと
