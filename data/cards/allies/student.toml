@@ -2,7 +2,7 @@ id = "Student"
 expansion = "allies"
 kind = "kingdom"
 kingdom_pile = "Wizards"
-types = ["Action", "Wizard"]
+types = ["Action", "Wizard", "Liaison"]
 
 [cost]
 coins = 3
