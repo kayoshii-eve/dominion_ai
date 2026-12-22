@@ -1484,6 +1484,15 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect owed_record_keeps_a_market_square_in_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(hand - 1, left \+ 1\)/(hand, left)/'" \
+  "a_trash_after_a_guide_changes_the_new_hand"
+expect owed_record_misses_the_rats_card_after_a_guide "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let n = left\.min\(1\);/let n = 0;/'" \
+  "a_trash_after_a_guide_changes_the_new_hand"
+expect way_record_counts_one_port_of_two "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(2 \* taken\)\.min\(pile\)/taken.min(pile)/'" \
+  "the_way_record_counts_both_ports_of_a_rat"
 expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
   "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"

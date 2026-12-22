@@ -1155,9 +1155,8 @@ struct OwedRecord {
     kept: Vec<Kept>,
     latest_kept: Option<usize>,
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
-    /// what its player had then, a Market Square discarded since in reply to a trash taken from the
-    /// hand, and the card a Rats trashed since draws moved into it. A turn may open and end in one
-    /// step, after the next one has started, so the count is with its own turn.
+    /// what its player had then. A turn may open and end in one step, after the next one has
+    /// started, so the count is with its own turn.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
     /// What the choices of a start-of-turn window did, in their order, each with the number of
     /// the turn it was asked in: an answer the run loop gives itself is seen before the start of
@@ -1172,8 +1171,10 @@ enum Act {
     Took(CardId),
     Coin,
     Trash,
-    /// Amulet's Silver, to the discard pile.
-    ToDiscard,
+    /// A trashed Rats draws a card.
+    Drew,
+    /// Cards gained to the discard pile, as Amulet's Silver.
+    ToDiscard(i64),
     /// Transmogrify's gain.
     ToHand,
 }
@@ -1227,12 +1228,10 @@ impl OwedRecord {
                 self.kept[i].owes += n;
             }
         }
-        let window = (Asker::Turn(Phase::Start), 1);
-        if let (true, Some((_, at))) = ((d.kind.asker, d.kind.step) == window, self.due.values_mut().last()) {
-            at.hand -= i64::from(c == Choice::Card(id::MARKET_SQUARE));
-        }
         let own = d.actor == d.subject;
-        let silver = || s.slot_of(id::SILVER).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        let in_pile = |card: CardId| s.slot_of(card).map_or(0, |k| i64::from(s.count(Loc::Supply, k)));
+        // A gained Port brings another one.
+        let gained = |card: CardId| if card == id::PORT { in_pile(card).min(2) } else { 1 };
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -1244,12 +1243,29 @@ impl OwedRecord {
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
             | (Asker::Card(id::ROPE), 1, Choice::Card(_))
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
-            (Asker::Card(id::ENLARGE), 1, Choice::Card(_)) if own => Act::ToDiscard,
-            (Asker::Card(id::AMULET), 0, Choice::Mode(2)) if own && silver() => Act::ToDiscard,
-            (Asker::Card(id::TRANSMOGRIFY), 1, Choice::Card(_)) if own => Act::ToHand,
+            (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
+                Act::ToDiscard(gained(card))
+            }
+            (Asker::Card(id::HUNTING_GROUNDS), 0, Choice::Mode(m)) if own => {
+                Act::ToDiscard(if m == 0 { in_pile(id::DUCHY).min(1) } else { in_pile(id::ESTATE).min(3) })
+            }
+            (Asker::Card(id::AMULET), 0, Choice::Mode(2)) if own => Act::ToDiscard(in_pile(id::SILVER).min(1)),
+            (Asker::Card(id::TRANSMOGRIFY), 1, Choice::Card(card)) if own => {
+                self.acts.push((number, Act::ToDiscard(gained(card) - 1)));
+                Act::ToHand
+            }
+            // Amulet's, Ratcatcher's and Transmogrify's trash is counted with the choice before it.
+            (Asker::Card(by), step, Choice::Card(id::RATS)) if TRASHING.contains(&(by, step)) => Act::Drew,
             _ => return,
         };
         self.acts.push((number, act));
+        match (act, c) {
+            (Act::Trash, Choice::Card(id::RATS)) => self.acts.push((number, Act::Drew)),
+            (Act::Took(id::MARKET_SQUARE), _) if own => {
+                self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
+            }
+            _ => {}
+        }
     }
 
     /// The latest play was by a Way: it did not follow its own instructions, so it owes nothing.
@@ -1314,11 +1330,7 @@ impl OwedRecord {
                         }
                     }
                 }
-                Entry::Moved { player, verb, count, ref cards, .. } => {
-                    if let (Verb::Trash, Some((_, at))) = (verb, self.due.values_mut().last()) {
-                        let rats = cards.iter().filter(|&&c| c == id::RATS).count() as i64;
-                        (at.hand, at.to_draw) = (at.hand + rats, at.to_draw - rats);
-                    }
+                Entry::Moved { player, verb, count, .. } => {
                     if verb == Verb::SetAsideDown && !self.haven_lost {
                         *self.by[player.index()].entry(id::HAVEN).or_default() += i64::from(count);
                     }
@@ -1384,8 +1396,8 @@ impl OwedRecord {
     /// replayed from the window's choices in their order: each effect draws and discards what
     /// `OWING` says, as far as there are cards, and Haven's returns one card; a call of Ratcatcher
     /// or of Transmogrify trashes one, and Transmogrify gains one to hand; a call of Guide
-    /// discards the hand and draws five (`docs/rules/cards/adventures.md`). Every effect owed is
-    /// taken once.
+    /// discards the hand and draws five (`docs/rules/cards/adventures.md`); a trashed Rats draws one,
+    /// and a Market Square that answers a trash leaves the hand. Every effect owed is taken once.
     fn opened(&mut self, number: u16, now: &Counters) -> Option<String> {
         let Some((owed, at)) = self.due.remove(&number) else {
             return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
@@ -1418,7 +1430,7 @@ impl OwedRecord {
         }
         // The cards of hand, and of deck and discard pile together.
         let (mut hand, mut left) = (at.hand, at.to_draw);
-        for act in acts {
+        for &act in &acts {
             match act {
                 Act::Took(id::GUIDE) => {
                     left += hand;
@@ -1427,6 +1439,11 @@ impl OwedRecord {
                 }
                 Act::Took(id::RATCATCHER | id::TRANSMOGRIFY) | Act::Trash => hand -= hand.min(1),
                 Act::Took(id::HAVEN) => hand += 1,
+                Act::Took(id::MARKET_SQUARE) => (hand, left) = (hand - 1, left + 1),
+                Act::Drew => {
+                    let n = left.min(1);
+                    (hand, left) = (hand + n, left - n);
+                }
                 Act::Took(card) => {
                     let [_, _, _, drawn, discarded] = OWING.iter().find(|o| o.0 == card).map_or([0; 5], |o| o.1);
                     let n = drawn.min(left);
@@ -1436,11 +1453,11 @@ impl OwedRecord {
                     left += gone - n;
                 }
                 Act::ToHand => hand += 1,
-                Act::ToDiscard => left += 1,
+                Act::ToDiscard(n) => left += n,
                 Act::Coin => {}
             }
         }
-        (now.hand != hand).then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
+        (now.hand != hand).then(|| format!("turn {number} opened with {} cards in hand, {hand} by {acts:?}", now.hand))
     }
 }
 
@@ -1948,8 +1965,10 @@ impl WayRecord {
     }
 
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        // The gain of Way of the Rat goes on while a window of the gained card (Port's) asks.
+        let gaining = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
         if let Some(due) = self.due {
-            if d.kind.asker != Asker::Card(due.way) {
+            if d.kind.asker != Asker::Card(due.way) && !s.stack.as_slice().iter().any(gaining) {
                 self.due = None;
                 let has = WayRecord::now(s, due.player, self.copy);
                 let mut drawn_up = due.has;
@@ -2002,9 +2021,16 @@ impl WayRecord {
             (Asker::Card(by), 0, c) if by == id::WAY_OF_THE_RAT => {
                 let [actions, coins, hand, pile, buys] = WayRecord::now(s, p, self.copy);
                 let taken = u16::from(c != Choice::Stop);
-                // A card beside the Supply (a Will-o'-Wisp) is not gained.
-                let gained = if self.copy.is_some_and(|k| s.in_supply(k)) { taken.min(pile) } else { 0 };
-                due(by, p, [actions, coins, hand - taken, pile - gained, buys]);
+                // A card beside the Supply (a Will-o'-Wisp) is not gained. A gained Port brings another
+                // one; a Lost City draws for the player who did not gain it, here a possessed one.
+                let copy = self.copy.filter(|&k| s.in_supply(k)).map(|k| s.id(k));
+                let gained = match copy {
+                    Some(id::PORT) => (2 * taken).min(pile),
+                    Some(_) => taken.min(pile),
+                    None => 0,
+                };
+                let drawn = if copy == Some(id::LOST_CITY) && s.turn.kind == TurnKind::Possessed { gained } else { 0 };
+                due(by, p, [actions, coins, hand - taken + drawn, pile - gained, buys]);
             }
             _ => {}
         }
@@ -5369,12 +5395,55 @@ mod tests {
         (game, waiting)
     }
 
+    /// Guide's new hand stands between the start of the turn and what a trash after it does to the
+    /// hand: a Market Square leaves it, and a trashed Rats draws into it.
+    #[test]
+    fn a_trash_after_a_guide_changes_the_new_hand() {
+        for (drawn, trashed, left) in [(id::MARKET_SQUARE, id::ESTATE, 3), (id::RATS, id::RATS, 5)] {
+            let mut g = kit::Game::new(&["Guide", "Ratcatcher", "Market Square", "Rats"]);
+            g.to_mat(kit::P0, id::GUIDE);
+            g.to_mat(kit::P0, id::RATCATCHER);
+            let deck = [&[id::COPPER; 5][..], &[drawn, id::ESTATE], &[id::COPPER; 8]].concat();
+            g.arrange(kit::P0, &[id::COPPER; 5], &deck, &[], &[]);
+            g.arrange(kit::P1, &[id::COPPER; 5], &[id::COPPER; 9], &[], &[]);
+            let most = usize::MAX;
+            let mut game = Game { failure: None, ..Game::of(&g.s, (most, most, most), CHECKS) };
+            let mut steps = Steps::measuring();
+            let mut wanted =
+                [id::GUIDE, id::RATCATCHER, trashed, id::MARKET_SQUARE].map(kit::card).into_iter().peekable();
+            while g.s.turn.number < 3 || g.s.turn.phase == Phase::Start {
+                let legal = g.legal();
+                let started = g.s.turn.number == 3;
+                let c = wanted.next_if(|c| started && legal.contains(c));
+                let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+                game.step(&mut g.s, c, &mut g.rng, &mut steps);
+                assert_eq!(game.failure, None, "{}", drawn.name());
+            }
+            assert_eq!(g.size(Loc::Hand(kit::P0)), left, "{}", drawn.name());
+        }
+    }
+
+    /// Way of the Rat on a Port gains two, and the second waits for the window of the first when no
+    /// single choice is answered for the player.
+    #[test]
+    fn the_way_record_counts_both_ports_of_a_rat() {
+        for auto_single in [true, false] {
+            let k = Kingdom::from_names(&["Port"], &["Way of the Rat"]).expect("the kit");
+            let mut g = kit::Game::of(k, Rules { auto_single }, 17);
+            g.arrange(kit::P0, &[id::PORT, id::COPPER, id::ESTATE], &[id::COPPER; 10], &[], &[]);
+            let ports = g.count(Loc::Supply, id::PORT);
+            let script = [id::PORT, id::WAY_OF_THE_RAT, id::COPPER].map(Some);
+            let (found, next_turn) = under_the_records(g, &script);
+            assert_eq!((found, ports - next_turn.count(Loc::Supply, id::PORT)), (None, 2), "{auto_single}");
+        }
+    }
+
     /// Trade's Silvers come after everything the trashed card triggers, whoever asks in between: the
     /// card itself, or its window when no single choice is answered for the player
     /// (`docs/rules/cards/adventures.md`, Trade). A Catacombs may take a Silver of its own first.
     #[test]
     fn trade_s_silvers_wait_for_what_the_trashed_card_asks() {
-        let k = Kingdom::from_names(&["Squire", "Hunting Grounds", "Catacombs", "Militia"], &["Trade"]);
+        let k = Kingdom::from_names(&["Squire", "Hunting Grounds", "Catacombs", "Militia", "Witch"], &["Trade"]);
         let k = k.expect("the kit");
         for auto_single in [true, false] {
             for (trashed, takes, silvers) in [
