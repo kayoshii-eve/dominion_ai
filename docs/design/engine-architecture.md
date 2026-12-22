@@ -519,6 +519,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |
+| Transmogrify `GainUpTo` | `cap`（廃棄した札のコスト + 1） | 全員 | p.8。`cards` |
 | Throne Room `Choose`、Sentry `FateOf` と `Order`、各 Attack の `EachOther` | `me`、`attacker`（使った札） | 全員 | p.9（場の札は公開）。型 `Me` が `Public` |
 | Sentry `FateOf` | `back`（戻した枚数）、`i` | 全員 | 廃棄と捨てるは公開（p.8）なので、残りが戻した数。型 `u8` |
 | Militia `DiscardDown` | `excess`（手札 − 3） | 全員 | p.9（手札の枚数は公開）。型 `u8` |
@@ -1355,6 +1356,18 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
 - 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
+
+## Adventures の10枚の単位
+
+規則は [cards/adventures.md](../rules/cards/adventures.md)。Treasure Trove、Artificer、Magpie、Trade（Event）、Dungeon、Amulet、Guide、Transmogrify、Distant Lands、Miser を足した。
+
+- カーネルに足したもの: 手札の札を酒場マットに置く動詞（`Move::ToTavern`、`Step::HandToTavern`、記録の `Verb::ToTavern`。公開）と、酒場マットにある分だけを数える得点（`Behavior::SCORES_ON_MAT`）。`State` の欄は増やさない。
+- `build.rs` は、Victory でもある Reserve（Distant Lands）には `TRIGGERS` を求めない。呼べないためである。
+- Treasure Trove は「財宝をまとめて使う」に入れない（Q-0105）。
+- 自己検査のプール 46（`ADVENTURES_A_POOL`）: プール 40 と上の10枚。46 より小さいプールの対局は変わらない。Trade は、プールにある時だけ、Tomb の後にランドスケープとして引く。
+- 独立の記録: Dungeon と Amulet の次のターンの効果は `OwedRecord` が数える。すぐに与える分は `AdventureRecord` が、選択から数えてステップの結果と比べる（Treasure Trove の2回の獲得、Trade の Silver、Artificer のコスト、Transmogrify の上限、Amulet のコインと Silver、Miser の酒場の Copper とコイン）。Distant Lands の点は、点の数え直しが足す。
+- 記録が言えないこと: ターンの始めの窓で Transmogrify を呼ぶと、そのターンの手札の枚数は比べない。Guide を呼んだターンは、ほかに手札を変える効果がない時だけ比べる。Amulet と Miser のコインは、手札から直接使い、ほかの使用が待っていない時だけ比べる。
+- 大きさ: 20,000 王国（種 46）で断った王国は 0、受け付けた王国の `stack_bound` の最大は 256、`State` は 11318 バイト（`setup.rs` に足した一時の測定テスト、release）。
 
 ## 符号化の行の単位
 
