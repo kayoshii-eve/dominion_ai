@@ -172,10 +172,10 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 単位（各 100 回の道具の呼び出しより少なく、この順）:
 
-main にあるのは例 `python/examples/solitaire.py` とそのテスト `python/tests/test_solitaire.py` だけで、モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）はまだない。1 と 2 はそのモジュールを前提にする。
+モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）があり、例 `python/examples/solitaire.py` はそれを呼ぶ。テストは `python/tests/test_solitaire.py` にある。1 と 2 はそのモジュールを前提にする。
 
 1. **1人用の環境**（前提: one-player-form.md の単位 1、`python/src/dominion/solitaire.py` が main にあること）: そのモジュールに、目標と上限 C を受け取り、学習者の行だけを返し、行ごとの報酬と課題の終わりを付ける環境を足す。目標 1 の後を終わりまで進める規則も置く。テストは `python/tests/test_solitaire.py`。依存なし。
-2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.solitaire`（まだない）に評価（下の手順）を足し、6 組 × 3 目標で固定の規則の表を出し、`docs/research/` に置く。依存なし。
+2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.solitaire` に評価（下の手順）を足し、6 組 × 3 目標で固定の規則の表を出し、`docs/research/` に置く。依存なし。
 3. **対照 (d)**（進化の適合度が課題の組の目標を使う）: `python/examples/evolve_rules.py` とテスト、結果の表。依存なし。4 から 6 と並べられる。
 4. **依存**: 組 `learn` は main にある。CI は組を入れない。組を入れて網のテストを動かす確かめは、単位 5 で足す。
 5. **特徴と網**: 行から欄の配列、文脈、合法手を作る NumPy の関数と、PyTorch の網。`dominion` の本体（NumPy だけ）とは別のモジュールに置く。テストは、形、`mask` の外の確率が 0 であること、欄の並びを入れ替えても出力が変わらないこと。

@@ -25,6 +25,7 @@ _SPEC.loader.exec_module(example)
 def test_decline_answers_stop_where_offered_and_the_lowest_entry_elsewhere():
     mask = np.zeros((2, dm.ACTIONS), np.bool_)
     mask[0, [dm.STOP, dm.FIRST_CARD + 3]] = True
+    mask[0, dm.STOP - 1] = True
     mask[1, [dm.FIRST_CARD + 5, dm.FIRST_CARD + 2]] = True
     actions, forced = solitaire.decline(mask)
     assert actions.tolist() == [dm.STOP, dm.FIRST_CARD + 2]
@@ -174,7 +175,7 @@ def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
     assert 0 < len(result.piles) < 64 and result.limited + len(result.piles) == 64
     assert len(result.idle_points) == len(result.piles)
     assert max(result.piles) <= 35
-    env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=40)
+    env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=34)
     result = solitaire.run(env, BigMoney(7), 48, province_points=True)
     assert result.limited == 48 and result.provinces[8] == [] and result.piles == []
     assert 0 < len(result.provinces[4]) < 48 and max(result.provinces[4]) <= 20
@@ -213,10 +214,12 @@ def games_below(env, policy, n):
     """The ``Ended`` of games 0 to n - 1 of ``env``'s seed stream, by game number."""
     driver = solitaire.Driver(env)
     found = {}
-    while len(found) < n:
+    for _ in range(1000 * n):
         actions = policy(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
         found.update((e.game, e) for e in driver.step(actions) if e.game < n)
-    return found
+        if len(found) == n:
+            return found
+    raise AssertionError(f"games never ended: {sorted(set(range(n)) - set(found))}")
 
 
 def test_each_game_ends_the_same_however_many_games_run_side_by_side():
@@ -236,8 +239,21 @@ def test_each_game_ends_the_same_however_many_games_run_side_by_side():
 
 def test_a_game_cut_at_the_limit_is_reported_as_cut_and_reaches_no_goal_it_had_not_reached():
     kingdom = solitaire.SETS["First Game"]
-    cut = games_below(dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=40), BigMoney(7), 48)
+    cut = games_below(dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=34), BigMoney(7), 48)
     for e in cut.values():
         assert (e.limited, e.piles, e.score, e.idle_score) == (True, None, None, None)
         assert set(e.provinces) <= {4} and all(turn <= 20 for turn in e.provinces.values())
     assert 0 < sum(4 in e.provinces for e in cut.values()) < 48
+
+
+def test_a_cut_game_keeps_the_goal_that_the_last_answer_reached():
+    kingdom = solitaire.SETS["First Game"]
+    for limit in (33, 34):  # the learner's answer is what gets cut: first seat at 33, second at 34
+        money = Recorder(BigMoney(3))
+        result = solitaire.run(dm.VecEnv(1, 3, kingdom=kingdom, turn_limit=limit), money, 48)
+        assert result.limited == len(money.games) == 48
+        for k in (4, 8):
+            assert result.provinces[k] == [t for g in money.games if (t := money.province_turns(g, k)) is not None]
+        assert any(
+            g[-1][0] == limit and money.province_turns(g, 4) == list(money.own_turns(g))[-1] for g in money.games
+        )
