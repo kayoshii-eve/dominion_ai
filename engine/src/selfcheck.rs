@@ -1164,7 +1164,15 @@ impl OwedRecord {
             // Tactician is left out: whether a play of it owes is read from the next act.
             let owing = card != id::TACTICIAN && OWING.iter().any(|&(c, _)| c == card);
             if let (Some(me), true, false) = (play, owing, in_place) {
-                self.kept.push(Kept { player: d.subject, by, host: me.host, card, left: times, entered: false, owes: 0 });
+                self.kept.push(Kept {
+                    player: d.subject,
+                    by,
+                    host: me.host,
+                    card,
+                    left: times,
+                    entered: false,
+                    owes: 0,
+                });
             }
         }
         // A plain Way plays no set-aside card that the log would show: the play counted last owes
@@ -5652,7 +5660,7 @@ mod tests {
         for way in ["Way of the Squirrel", "Way of the Mole"] {
             let w = CardId::by_name(way).expect("a Way");
             let k = Kingdom::from_names(&["First Mate", "Village"], &[way]).expect("a kingdom with the Way");
-            let mut g = Game::of(k, Rules { auto_single: false }, 17);
+            let mut g = Game::of(k, Rules::default(), 17);
             let hand = [id::FIRST_MATE, id::VILLAGE, id::ESTATE, id::SILVER];
             g.arrange(P0, &hand, &[id::COPPER; 20], &[], &[]);
             let script = [Some(id::FIRST_MATE), None, Some(id::VILLAGE), Some(w)];
