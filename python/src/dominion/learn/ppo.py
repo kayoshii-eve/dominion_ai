@@ -21,6 +21,11 @@ sum to minus ``phi`` of its first state, which is 0, so which policy is best doe
 ``bonus_decisions``, when not 0, shrinks the weights to 0 over that many decisions. Episode
 statistics, returns in the log and evaluation never include the bonus.
 
+``money_potential`` adds to ``phi`` that many turns per coin of ``average_turn_coins``, which keeps
+the same property. ``action_bonus`` is not of that kind: it pays that many turns for each Action
+card played, can change which policy is best, and its weight falls in a straight line to 0 at
+``action_bonus_decisions`` decisions, after which the run trains on the goal and ``phi`` alone.
+
 **Restarts.** A game cannot be saved, so every ``restart_every`` updates the environment is
 built anew from a seed derived from the run's seed and the segment's number, and the running
 games and carried decisions are dropped. ``state_dict`` is taken only there, and each update
@@ -41,7 +46,17 @@ from dominion import ACTIONS, OBS_LEN
 from dominion.bots import View
 from dominion.learn.features import Features, featurize
 from dominion.learn.net import NetConfig, PolicyValueNet, to_torch
-from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+from dominion.layout import FIELDS
+from dominion.solitaire_env import (
+    ACTION_CARDS,
+    Resolved,
+    SolitaireEnv,
+    actions_played,
+    advantages,
+    average_turn_coins,
+)
+
+_TURN_NUMBER = FIELDS["turn_number"].offset
 
 __all__ = ["Collector", "Config", "Decisions", "Rollout", "Trainer", "estimate", "greedy", "loss_of", "update"]
 
@@ -73,6 +88,10 @@ class Config:
     province_bonus: float = 0.0
     treasure_bonus: float = 0.0
     bonus_decisions: int = 0
+    money_potential: float = 0.0
+    action_bonus: float = 0.0
+    action_bonus_decisions: int = 0
+    init_from: str = ""  # the weights the run started from, named by whoever loaded them
     net: NetConfig = field(default_factory=NetConfig)
 
 
@@ -87,10 +106,12 @@ class Decisions:
     logp: np.ndarray  # float32, of the action under the policy that drew it
     value: np.ndarray  # float32, in turns, under that same network
     phi: np.ndarray  # float32, the bonus's potential of the state decided in, at full weight
+    played: np.ndarray  # float32, Action cards played in the turn before this decision
+    turn: np.ndarray  # float32, the game's turn number of this decision
 
     @classmethod
     def empty(cls) -> Decisions:
-        floats = (np.zeros(0, np.float32) for _ in range(3))
+        floats = (np.zeros(0, np.float32) for _ in range(5))
         return cls(
             np.zeros(0, np.int64),
             np.zeros((0, OBS_LEN), np.int16),
@@ -165,20 +186,24 @@ class Collector:
         gamma: float,
         lam: float,
         bonus: float = 0.0,
+        action_bonus: float = 0.0,
     ) -> Rollout:
         """``steps`` steps of the environment answered by ``act(obs, mask) -> (actions,
-        log-probabilities, values)``. ``bonus`` is the weight of the potential's bonus."""
+        log-probabilities, values)``. ``bonus`` is the weight of the potential's bonus and
+        ``action_bonus`` the turns paid per Action card played. Neither enters ``turns``."""
         env = self.env
         parts, outcomes, seconds = [self.carried], [], 0.0
         for _ in range(steps):
             start = time.perf_counter()
             actions, logp, value = act(env.obs, env.mask)
             seconds += time.perf_counter() - start
-            parts.append(Decisions(env.ids, env.obs, env.mask, actions, logp, value, self.potential(env.obs)))
+            now = (self.potential(env.obs), *_turn_of(env.obs))
+            parts.append(Decisions(env.ids, env.obs, env.mask, actions, logp, value, *now))
             outcomes.append(env.step(actions))
         # The decisions handed out and not yet answered: successors of some resolved ones.
         _, _, ahead_value = act(env.obs, env.mask)
         ahead_phi = self.potential(env.obs)
+        ahead_played, ahead_turn = _turn_of(env.obs)
 
         held, resolved = Decisions.concat(parts), Resolved.concat(outcomes)
         at = np.searchsorted(held.id, resolved.id)
@@ -201,6 +226,15 @@ class Collector:
             following = np.zeros(len(batch))  # phi is 0 once an episode has ended
             following[going] = phi[resolved.next[going] - first]
             resolved = replace(resolved, reward=resolved.reward + bonus * (gamma * following - batch.phi))
+        if action_bonus:
+            going = resolved.next >= 0
+            at_next = resolved.next[going] - first
+            played = _by_id(first, size, (held.id, held.played), (env.ids, ahead_played))[at_next]
+            turn = _by_id(first, size, (held.id, held.turn), (env.ids, ahead_turn))[at_next]
+            # The plays between a decision and the next one, which may be of a later turn.
+            paid = np.zeros(len(batch))
+            paid[going] = played - np.where(turn == batch.turn[going], batch.played[going], 0)
+            resolved = replace(resolved, reward=resolved.reward + action_bonus * paid)
         advantage, returns = estimate(resolved, first, values, gamma, lam)
         return Rollout(
             batch, advantage, returns, resolved.game[ended], turns, resolved.terminated[ended], seconds
@@ -212,6 +246,18 @@ class Collector:
         for game, total in zip(games.tolist(), np.bincount(of, resolved.reward).tolist()):
             self._returns[game] = self._returns.get(game, 0.0) + total
         return np.array([-self._returns.pop(game) for game in resolved.game[resolved.next < 0].tolist()])
+
+
+def _turn_of(obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``played`` and ``turn`` of ``Decisions`` for rows ``obs``."""
+    return actions_played(obs).astype(np.float32), obs[:, _TURN_NUMBER].astype(np.float32)
+
+
+def action_weight(config: Config, decisions: int) -> float:
+    """The turns paid per Action card played once a run has made ``decisions``."""
+    if not config.action_bonus:
+        return 0.0
+    return config.action_bonus * max(0.0, 1.0 - decisions / config.action_bonus_decisions)
 
 
 def loss_of(
@@ -302,6 +348,10 @@ class Trainer:
 
     def __init__(self, config: Config, row_seed: int | None = None):
         self.config, self.row_seed = config, row_seed
+        if config.action_bonus and config.action_bonus_decisions <= 0:
+            raise ValueError("action_bonus needs action_bonus_decisions, the point where its weight is 0")
+        if config.action_bonus and (unknown := sorted(set(config.kingdom) - ACTION_CARDS - {"Gardens"})):
+            raise ValueError(f"Action cards are counted only for the cards of solitaire.SETS, not {unknown}")
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(_derived(config.seed, _INIT))
             self.model = PolicyValueNet(config.net)
@@ -340,6 +390,8 @@ class Trainer:
         view = View(obs)
         coins = 2 * view.own_count("Silver") + 3 * view.own_count("Gold")
         phi = self.config.province_bonus * view.own_count("Province") + self.config.treasure_bonus * coins
+        if self.config.money_potential:
+            phi = phi + self.config.money_potential * average_turn_coins(obs)
         return phi.astype(np.float32)
 
     def step(self) -> dict[str, float]:
@@ -362,10 +414,11 @@ class Trainer:
             return action[:, 0].numpy(), logp[:, 0].numpy(), (value * config.value_scale).numpy()
 
         bonus = max(0.0, 1.0 - self.decisions / config.bonus_decisions) if config.bonus_decisions else 1.0
-        if not (config.province_bonus or config.treasure_bonus):
+        if not (config.province_bonus or config.treasure_bonus or config.money_potential):
             bonus = 0.0
+        paid = action_weight(config, self.decisions)
         start = time.perf_counter()
-        rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus)
+        rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus, paid)
         collected = time.perf_counter()
         measured = update(
             self.model, self.optimizer, rollout.batch, rollout.advantage, rollout.returns, config, generator
@@ -386,6 +439,7 @@ class Trainer:
             "turns": float(rollout.turns.mean()) if ended else float("nan"),
             "reached": float(rollout.reached.mean()) if ended else float("nan"),
             "bonus": bonus,
+            "action_bonus": paid,
             **measured,
             "value_rmse": float(np.sqrt(np.mean(error**2))),
             "explained_variance": float(1 - error.var() / max(rollout.returns.var(), 1e-12)),
