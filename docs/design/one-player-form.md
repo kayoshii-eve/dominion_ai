@@ -185,7 +185,7 @@ done | awk '{n+=$2; f++} END {print n, "lines in", f, "files"}'
 
 単位（各 100 回の道具の呼び出しより少なく、この順）:
 
-1. **solitaire モジュール**（`dominion.solitaire`）: 空席の答え、6組の表、3つの目標の数え方、学習者のターンの数え方と、空席を答えて学習者の行だけを方策に渡す `Driver` と `run` を持つ。例 `python/examples/solitaire.py` はこれを呼ぶ。
+1. **solitaire モジュール**（`dominion.solitaire`）: 空席の答え、6組の表、5つの目標の数え方、学習者のターンの数え方と、空席を答えて学習者の行だけを方策に渡す `Driver` と `run` を持つ。例 `python/examples/solitaire.py` はこれを呼ぶ。
 2. **王国の集まり**: `VecEnv` が対局ごとに名指した集まりから王国を引けるようにし、6組の後の既定の集まり（エンジンが受け入れる札から Possession と Outpost を除く）を置く。`batch.rs` には検査が使う集まりからの引き方（`pool_kingdoms`）があり、`python/rust/lib.rs`、`batch.py`、`_core.pyi` がそれを渡す。検査は 40-python と `batch check`。
 3. **(a') 外枠の空席**（測ってから）: 1段目の学習の回しで網の1回の評価に渡る行の数を測り、空席の行が費用の目立つ部分なら `batch.rs` に移す。
 
