@@ -40,6 +40,8 @@ pub(super) struct ProsperityRecord {
     /// The latest play of the log was a Rabble, and its attack on each player.
     rabble: bool,
     revealed: [Revealed; Player::COUNT],
+    /// Who bought Inheritance.
+    heirs: [bool; Player::COUNT],
 }
 
 /// Rabble's attack on one player: what they revealed, what of it they discarded, and how many
@@ -53,13 +55,14 @@ struct Revealed {
 
 impl Revealed {
     /// Once every card revealed has gone somewhere: the Actions and Treasures were discarded, and
-    /// no other card.
-    fn done(&mut self) -> Option<String> {
+    /// no other card. `heir`: the turn's player bought Inheritance, so an Estate is an Action
+    /// (Dominion-Adventures-Rules p.14).
+    fn done(&mut self, heir: bool) -> Option<String> {
         if self.cards.is_empty() || self.discarded.len() + self.back < self.cards.len() {
             return None;
         }
         let Revealed { cards, mut discarded, .. } = std::mem::take(self);
-        let due = |c: &CardId| info(*c).types.has(Types::ACTION.with(Types::TREASURE));
+        let due = |c: &CardId| info(*c).types.has(Types::ACTION.with(Types::TREASURE)) || heir && *c == id::ESTATE;
         let mut want: Vec<_> = cards.iter().copied().filter(due).collect();
         want.sort_unstable_by_key(|c| c.name());
         discarded.sort_unstable_by_key(|c| c.name());
@@ -88,6 +91,9 @@ impl ProsperityRecord {
 
     /// A choice: the card Bishop trashed gives a token for each two coins of its cost.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
+            self.heirs[d.subject.index()] = true;
+        }
         if let (Asker::Card(id::BISHOP), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.tokens[d.subject.index()] += i64::from(cost(s, card).coins / 2);
         }
@@ -163,7 +169,7 @@ impl ProsperityRecord {
         count: u16,
         cards: &[CardId],
     ) -> Option<String> {
-        if let Some(wrong) = self.rabbled(player, verb, count, cards) {
+        if let Some(wrong) = self.rabbled(before.turn.player, player, verb, count, cards) {
             return Some(wrong);
         }
         match (self.gain, verb) {
@@ -199,7 +205,8 @@ impl ProsperityRecord {
         None
     }
 
-    fn rabbled(&mut self, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> Option<String> {
+    fn rabbled(&mut self, turn: Player, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> Option<String> {
+        let heir = self.heirs[turn.index()];
         let shown = &mut self.revealed[player.index()];
         match verb {
             Verb::RevealTop if self.rabble => shown.cards.extend_from_slice(cards),
@@ -207,7 +214,7 @@ impl ProsperityRecord {
             Verb::Topdeck | Verb::RevealTopdeck if !shown.cards.is_empty() => shown.back += usize::from(count),
             _ => return None,
         }
-        shown.done()
+        shown.done(heir)
     }
 
     /// A gain is required while a pile has a card that fits.
@@ -280,7 +287,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{Game, P0};
+    use crate::selfcheck::kit::{Game, P0, P1};
 
     /// A wrong coin of Bank and a wrong counter of a card that asks nothing are each reported,
     /// and the engine's own step is not.
@@ -310,12 +317,16 @@ mod tests {
     #[test]
     fn the_rabble_record_reports_a_wrong_discard() {
         let shown = [id::VILLAGE, id::ESTATE, id::SILVER];
-        for (gone, ok) in [(vec![id::SILVER, id::VILLAGE], true), (vec![id::SILVER], false), (shown.to_vec(), false)] {
-            let mut r = ProsperityRecord { rabble: true, ..ProsperityRecord::default() };
-            assert_eq!(r.rabbled(P0, Verb::RevealTop, 3, &shown), None);
-            let wrong = r.rabbled(P0, Verb::DiscardAside, gone.len() as u16, &gone);
+        let two = vec![id::SILVER, id::VILLAGE];
+        let cases = [(two.clone(), false, true), (vec![id::SILVER], false, false), (shown.to_vec(), false, false)];
+        // Once the turn's player has Inheritance the Estate is an Action too.
+        for (gone, heir, ok) in cases.into_iter().chain([(shown.to_vec(), true, true), (two, true, false)]) {
+            let heirs = [heir, false];
+            let mut r = ProsperityRecord { rabble: true, heirs, ..ProsperityRecord::default() };
+            assert_eq!(r.rabbled(P0, P1, Verb::RevealTop, 3, &shown), None);
+            let wrong = r.rabbled(P0, P1, Verb::DiscardAside, gone.len() as u16, &gone);
             let back = (shown.len() - gone.len()) as u16;
-            let wrong = wrong.or_else(|| r.rabbled(P0, Verb::Topdeck, back, &[]));
+            let wrong = wrong.or_else(|| r.rabbled(P0, P1, Verb::Topdeck, back, &[]));
             assert_eq!(wrong.is_none(), ok, "{gone:?}: {wrong:?}");
         }
     }
