@@ -15,11 +15,14 @@ use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP};
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
 const PILES: usize = 11;
 
+/// Events, Landmarks, Ways and Traits in one game.
+pub(crate) const LANDSCAPES: usize = 6;
+
 /// What a game is played with. Built from names by `Kingdom::from_names`, or by a `KingdomRule`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Kingdom {
     pub(crate) piles: Inline<CardId, PILES>,
-    pub(crate) landscapes: Inline<CardId, 6>,
+    pub(crate) landscapes: Inline<CardId, LANDSCAPES>,
     pub(crate) colony: bool,
     pub(crate) shelters: bool,
     /// Way of the Mouse: the card set aside for it.
@@ -147,7 +150,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 79] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +287,14 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Empires. Actions, the reveal, the draw.
+    row(id::CITY_QUARTER, 3, 0, 0),
+    // The draw, the reveal, the check; the check's discard over the check again: 2.
+    row(id::ROYAL_BLACKSMITH, 3, 2, 0),
+    // Events: no `PLAY` hook. Bought, `Event` gives way to the `BUY` hook's steps over the Buy
+    // decision, at most 3 (Windfall), below a Treasure play's 5.
+    row(id::DELVE, 0, 0, 0),
+    row(id::WINDFALL, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1101,9 +1112,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            53,
+            57,
             "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
-             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and four Empires cards"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1150,7 +1161,8 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) {
+            let events = [id::DELVE, id::WINDFALL];
+            if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) || events.contains(&r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark: a trigger only.
                 continue;
@@ -1346,6 +1358,7 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Royal Blacksmith cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

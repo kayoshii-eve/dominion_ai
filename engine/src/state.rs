@@ -142,6 +142,11 @@ impl State {
         self.zones.count(at, card)
     }
 
+    /// Cards of `at` that have type `t` now (City Quarter counts the Actions held).
+    pub(crate) fn count_of(&self, at: Loc, t: Types) -> u16 {
+        self.kinds.slots().filter(|&k| self.types_of(k).has(t)).map(|k| u16::from(self.count(at, k))).sum()
+    }
+
     pub(crate) fn size(&self, at: Loc) -> u16 {
         self.zones.size(at)
     }

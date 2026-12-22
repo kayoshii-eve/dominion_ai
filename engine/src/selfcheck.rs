@@ -18,7 +18,7 @@ use crate::frame::{Counters, Frame, Measure, Paused, Started, Steps};
 use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
 use crate::observe::{Position, Zone};
 use crate::par;
-use crate::setup::Kingdom;
+use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
@@ -199,10 +199,22 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `SEASIDE_POOL` and the Empires cards that needed nothing new of the kernel: pool 45. About
+/// half the pile cards are older, so each new pile card is in about one kingdom in five, and
+/// each of its Events in the games `with_ways` draws it for.
+pub const EMPIRES_POOL: [&str; 56] = joined(&SEASIDE_POOL, &EMPIRES);
+
+const EMPIRES: [&str; 4] = ["City Quarter", "Royal Blacksmith", "Delve", "Windfall"];
+
+/// The Events `with_ways` draws by their number, after every other landscape.
+const EVENTS: [&str; 2] = ["Delve", "Windfall"];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 57] = joined(&WITH_SEASIDE, &EMPIRES);
+
+const WITH_SEASIDE: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -219,7 +231,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), or those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws,
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 40
+/// and the Empires cards (45, `EMPIRES_POOL`). Each draws,
 /// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -234,6 +247,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        45 => Some(&EMPIRES_POOL),
         _ => None,
     }
 }
@@ -1959,8 +1973,10 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
 /// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
-/// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
-/// in two, left out in the same way.
+/// capacity is left out in the same way. Then, when `ways` holds Tomb, the Landmark with one chance
+/// in two, left out in the same way. Last, when `ways` holds Events of `EVENTS`, some of them: a
+/// number from none to all that the kingdom has room for, each number equally likely, and that
+/// many different ones.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -2013,6 +2029,17 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
         if with.capacity().is_ok() {
             k = with;
+        }
+    }
+    let mut events: Vec<&str> = EVENTS.iter().copied().filter(|n| ways.contains(n)).collect();
+    if !events.is_empty() {
+        let room = LANDSCAPES - k.landscapes.len();
+        for _ in 0..rng.below(room.min(events.len()) as u32 + 1) {
+            let name = events.swap_remove(rng.below(events.len() as u32) as usize);
+            let with = k.with_landscape(name).expect("an Event the run loop runs, with room for it");
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     k
@@ -5126,6 +5153,19 @@ pub(crate) mod kit {
                 self.step(Choice::Stop);
             }
             panic!("{p:?} did not face the {phase:?} decision within {STEP_CAP} steps");
+        }
+
+        /// Test setup: `p` holds `treasures` over a deck of Coppers, in its turn in progress or
+        /// the next one of its own, and has played them all: at its Buy decision.
+        pub(crate) fn buy_phase(&mut self, p: Player, treasures: &[CardId]) {
+            while self.turn().0 != p {
+                self.next_turn();
+            }
+            self.arrange(p, treasures, &[id::COPPER; 5], &[], &[]);
+            self.action_phase();
+            self.until(p, Phase::Treasure);
+            self.step(Choice::Mode(0));
+            self.until(p, Phase::Buy);
         }
 
         pub(crate) fn count(&self, at: Loc, c: CardId) -> u8 {
