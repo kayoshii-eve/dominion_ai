@@ -85,7 +85,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 - `smithy-pure` の 2 つの数は Q（`... search --seed 1`）の 16 通り（Province の前の Gold が 0 から 3 枚、2 枚目の Smithy の山札が 12、16、20、24 枚）から種 1 で一番良かったものである。種 1 の 23.54 は選んだ後の値で、種 10001 の 23.64 は選んでいない種の値である。格子は粗く、最適を探してはいない。`smithy-plain` はこの格子の（0、16）の点（種 1 で 23.85）である。
 - 緑化つきの 3 行（`money-greening`、`smithy`、`militia`）の値は、終盤の買いを除くと 6 から 8 ターン速くなる（種 1 で `smithy` 31.78 から 23.85、`militia` 32.27 から 26.21）。`money-greening` から終盤の買いを除いた買い方は `money` と同じ（Province、Gold、Silver）。目標 2 は点を数えないので、Duchy と Estate の買いは 8 枚目の Province を遅らせるだけと読む（推定）。「smithy が BigMoney より遅い」と読める行は、緑化つきの bot の値で、Smithy の強さではない。
 - 一番強い固定の規則は `smithy-pure`（種 10001 で 23.64）で、`money` の 25.89 より 2.25 ターン少ない（差の標準誤差は約 0.07）。BigMoney より 1 ターン少ない（種 1 で 24.97、種 10001 で 24.89）は、`smithy-plain` と `smithy-pure` が学習なしで通るので、物差しにならない。
-- 固定の規則は手で書いたものである。進化させた規則（候補 (d)、[evolved-rules.md](../research/evolved-rules.md)）は、同じ王国と目標、評価の種で 22.44 で、`smithy-pure` より 1.19 ターン少ない。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
+- 固定の規則は手で書いたものである。進化させた規則（候補 (d)、[evolved-rules.md](../research/evolved-rules.md)）は、同じ王国と目標、評価の種で 22.44 で、`smithy-pure` より 1.19 ターン少ない。この規則は Remodel で Province を廃棄して Province を得る手を使う。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
 
 ## 2. 今日の速さ
 

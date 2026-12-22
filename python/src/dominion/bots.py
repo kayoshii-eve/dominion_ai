@@ -233,7 +233,8 @@ class CardAnswers:
     """One fixed answer for every decision inside a card of the six kingdoms, a function of the
     row and the mask. ``rules`` choose the gains (Workshop, Artisan, Remodel), ``plays`` the
     Action to double or to put on the deck. Any decision without an answer here takes Stop, or
-    else the lowest legal entry.
+    else the lowest legal entry; so Moat, whose reaction the turn structure asks, is never
+    revealed.
 
     A set is picked one card at a time and the row does not show the picks so far, so each answer
     is the first wanted card the mask still offers, in the row's card order.
@@ -319,8 +320,6 @@ class CardAnswers:
                 return first(*offered)
             case "Library", _:  # set the drawn Action aside and draw on
                 return first(*offered)
-            case "Moat", _:
-                return first("Moat")
             case "Militia", _:
                 return first(*sorted(offered, key=_worst))
             case "Poacher", _:

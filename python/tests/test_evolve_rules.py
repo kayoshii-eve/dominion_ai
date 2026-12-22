@@ -1,7 +1,6 @@
 """The evolved buy rules (dominion.evolved), the fixed card answers of bots.FixedBot, and the
 search of examples/evolve_rules.py."""
 
-import json
 import sys
 from pathlib import Path
 
@@ -10,8 +9,8 @@ import pytest
 
 import dominion as dm
 from dominion import layout
-from dominion.bots import FixedBot, OwnAtMost, Rule
-from dominion._core import STOP
+from dominion.bots import BigMilitia, FixedBot, OwnAtMost, Rule
+from dominion._core import STOP, card_number
 from dominion.evaluate import GOALS, evaluate_goals
 from dominion.evolved import Genome, bot_of, genome_of
 from dominion.policies import Uniform, choice_of
@@ -21,12 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
 from evolve_rules import MAX_RULES, TALLY, Variation, evaluate_past_unread_end, hand_written, run, search  # noqa: E402
 
 KINGDOMS = tuple(SETS)
-ENDS_ON_A_GAIN = (
-    '{"buy":[["Copper",[]],["Province",[["own_at_most","Province",2]]],["Smithy",[["deck_at_least",30]]],'
-    '["Remodel",[["own_at_most","Remodel",3]]],["Curse",[["deck_at_least",24]]],["Province",[]],["Remodel'
-    '",[["pile_at_most","Mine",2]]],["Remodel",[["own_at_least","Smithy",3],["own_at_most","Remodel",4]]]'
-    '],"play":["Remodel","Smithy","Militia"]}'
-)
+# Remodel's gain of a Curse takes the third pile, and no decision with a choice is left in the game.
+ENDS_ON_A_GAIN = Genome((Rule("Copper"), Rule("Remodel", OwnAtMost("Remodel", 3)), Rule("Curse")), ("Remodel",))
 
 
 def card_heavy(kingdom: str) -> FixedBot:
@@ -128,12 +123,24 @@ def test_asking_the_forced_decisions_too_plays_the_same_games():
 
 
 def test_rules_that_end_a_game_on_a_gain_are_still_measured():
-    # Remodel's gain can take the third pile with no decision left in the turn, which
-    # dominion.evaluate refuses to read.
-    genome = Genome.from_json(json.loads(ENDS_ON_A_GAIN))
-    with pytest.raises(AssertionError, match="end not read"):
-        evaluate_goals(genome.bot(), SETS["First Game"], 1, 200, rows=200)
+    with pytest.raises(AssertionError, match="game 24: end not read"):
+        evaluate_goals(ENDS_ON_A_GAIN.bot(), SETS["First Game"], 1, 25, rows=25)
     before = TALLY.copy()
-    result = run(genome, "First Game", 2, 1, 200, rows=200)
-    assert len(result.values) == 200 and result.values[35] == 100
+    result = run(ENDS_ON_A_GAIN, "First Game", 3, 1, 25, rows=25)
+    assert result.reached[24]
     assert (TALLY - before)["remeasured"] == 1 and (TALLY - before)["unread"] >= 1
+
+
+def test_under_a_militia_the_bot_gives_up_dead_cards_first():
+    seen = Recorded(FixedBot((Rule("Silver"),), ()))
+    dm.play(dm.VecEnv(16, 3, kingdom=SETS["First Game"]), seen, BigMilitia(1), 32)
+    dead = [choice_of(c) for c in ("Curse", "Estate", "Duchy", "Province")]
+    discarded = 0
+    for obs, mask, actions in seen.batches:
+        militia = obs[:, layout.FIELDS["asker_kind"].offset] == 1
+        militia &= obs[:, layout.FIELDS["asker"].offset] == card_number("Militia")
+        for row, answer in zip(mask[militia], actions[militia]):
+            if row[dead].any():
+                assert answer in dead
+                discarded += 1
+    assert discarded
