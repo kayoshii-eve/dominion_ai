@@ -950,7 +950,7 @@ const TRASHING: [(CardId, u8); 15] = [
 /// in the step: Sage discards what it passes over. And once Wandering Minstrel's player has put a
 /// card in its place, the other player knows no card on top of that deck (Q-0072; a possessor sees
 /// what its player sees), unless the step went on to show cards again.
-fn dark_ages_differs(s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+fn dark_ages_differs(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
     let mut famines = [0u32; Player::COUNT];
     for e in log {
         match *e {
@@ -964,8 +964,9 @@ fn dark_ages_differs(s: &State, d: Decision, log: &[Entry]) -> Option<String> {
             _ => {}
         }
     }
-    let shown = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Reveal, .. });
-    if d.kind.asker != Asker::Card(id::WANDERING_MINSTREL) || log.iter().any(shown) {
+    let shown = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::RevealInPlace, .. });
+    let placed = d.kind.asker == Asker::Card(id::WANDERING_MINSTREL) && matches!(c, Choice::Card(_));
+    if !placed || log.iter().any(shown) {
         return None;
     }
     let possessed = s.turn.kind == TurnKind::Possessed && d.subject == s.turn.player;
@@ -3235,7 +3236,8 @@ impl Game {
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
         let records = self.druid.is_some() || self.hexes.is_some() || self.mats.is_some();
-        let moves = records || OwedRecord::reads_moves(s) || s.slot_of(id::SAGE).is_some();
+        let dark = s.slot_of(id::SAGE).is_some() || s.slot_of(id::WANDERING_MINSTREL).is_some();
+        let moves = records || OwedRecord::reads_moves(s) || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -3295,7 +3297,7 @@ impl Game {
             self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
         }
         if self.failure.is_none() {
-            let dark = forager_differs(&before, s, d, c).or_else(|| dark_ages_differs(s, d, &log));
+            let dark = forager_differs(&before, s, d, c).or_else(|| dark_ages_differs(s, d, c, &log));
             self.failure = dark.map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
@@ -4538,6 +4540,21 @@ mod tests {
         let (game, _) = checked(g, &[kit::card(id::FISHING_VILLAGE), kit::card(map), Choice::PAY_DEBT], 2);
         assert_eq!(game.failure.map(|f| f.1), None);
         assert_eq!(game.mats.expect("a map in the kingdom").counts.golds, 4);
+    }
+
+    /// Count trashes a hand one card a step, and with Debt to pay off Tomb's trigger is a choice
+    /// between two of them: a Treasure Map trashed in a later step is still Count's choice.
+    #[test]
+    fn a_map_that_count_trashes_with_the_hand_is_counted_once() {
+        let mut g = kit::Game::traits(&["Treasure Map", "Count"], &["Tomb"], &[]);
+        g.arrange(kit::P0, &[id::COUNT, id::COPPER, id::TREASURE_MAP], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.set_debt(kit::P0, 1);
+        let choices = [kit::card(id::COUNT), Choice::Mode(2), Choice::Mode(1)];
+        let (game, _) = checked(g, &choices, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+        assert_eq!(game.trashes.by, [2, 0]);
+        assert_eq!(game.mats.expect("a map in the kingdom").counts.alone, 0);
     }
 
     /// War trashes a Treasure Map it turned up: one card trashed, by the Hex, and no map played.

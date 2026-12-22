@@ -101,8 +101,10 @@ pub(super) struct MatRecord {
     /// How far the Treasure Map play in progress has got: a decision may come between its two
     /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
     run: Run,
-    /// The choices of the step in progress.
+    /// The mat and Haven choices of the step in progress.
     chosen: Vec<(Asker, u8, Player, Choice)>,
+    /// The maps a choice trashes that the log has not shown yet.
+    due: usize,
     /// Reckless cards that moved themselves out of play, to a mat or the trash.
     pub(super) reckless_gone: u64,
 }
@@ -131,19 +133,20 @@ impl MatRecord {
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
             && d.kind.step == 0
             && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by));
-        if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
+        self.due += usize::from(trashes_a_map);
+        if [PUT, MAT, HOLD].contains(&d.kind.asker) {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
     }
 
     /// Count's second choice, in the state it is answered in: the maps in the hand that it trashes
-    /// are a choice's, as the card of `TRASH_ONE` is.
+    /// are a choice's, as the card of `TRASH_ONE` is. It trashes one card a step, so a window over
+    /// the trash (Tomb, with Debt to pay off) puts decisions between them.
     pub(super) fn see_hand(&mut self, s: &State, d: Decision, c: Choice) {
         if !trashes_the_hand(d, c) {
             return;
         }
-        let maps = s.slot_of(id::TREASURE_MAP).map_or(0, |k| s.count(Loc::Hand(d.subject), k));
-        self.chosen.extend((0..maps).map(|_| (d.kind.asker, d.kind.step, d.subject, c)));
+        self.due += s.slot_of(id::TREASURE_MAP).map_or(0, |k| usize::from(s.count(Loc::Hand(d.subject), k)));
     }
 
     /// The first difference after the step from `before` to `s`. `logs`: what each player saw of
@@ -168,9 +171,8 @@ impl MatRecord {
             left_play(e).is_some_and(|c| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c))
         };
         self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
-        let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
         let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
-        self.maps(before, &logs[0], maps, resolved, trashes)
+        self.maps(before, &logs[0], resolved, trashes)
     }
 
     /// `p`'s mats and Havens: the other player's log holds as many moves as the choices asked for,
@@ -278,19 +280,11 @@ impl MatRecord {
     }
 
     /// Treasure Map in the public log: Golds come after a map that trashed itself and then a copy
-    /// from hand, four or as many as the pile has, and after nothing less. `chosen`: maps another
-    /// card's choice trashed in this step. `resolved`: the step ended with no card's effect
+    /// from hand, four or as many as the pile has, and after nothing less. `resolved`: the step ended with no card's effect
     /// waiting for an answer, so no play goes on. Each card a map trashed is added to `trashes`,
     /// which counts choices and sees none here. A map that a War turned up is that Hex's
     /// (`HexRecord::trashes`): the first card its receiver trashes after it.
-    fn maps(
-        &mut self,
-        before: &State,
-        log: &[Entry],
-        mut chosen: usize,
-        resolved: bool,
-        trashes: &mut TrashRecord,
-    ) -> Option<String> {
+    fn maps(&mut self, before: &State, log: &[Entry], resolved: bool, trashes: &mut TrashRecord) -> Option<String> {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
         let mut run = self.run;
@@ -332,8 +326,8 @@ impl MatRecord {
                     run = Run::This;
                     true
                 }
-                (Some(Verb::Trash), true) if chosen > 0 => {
-                    chosen -= 1;
+                (Some(Verb::Trash), true) if self.due > 0 => {
+                    self.due -= 1;
                     false
                 }
                 (Some(Verb::Trash), true) => {
