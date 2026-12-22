@@ -1,8 +1,8 @@
-# Empires のカード（M1、別の札を使う群）
+# Empires のカード（M1）
 
-Overlord と Debt の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。手元の Empires のルールブック（以下 EM）は、Overlord が選んだ札に「なる」旧い規則と、Buy フェイズにだけ Debt を返す旧い規則を書く。どちらもエラッタで変わったので、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。
+Overlord、Debt、Tomb の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。手元の Empires のルールブック（以下 EM）は、Overlord が選んだ札に「なる」旧い規則と、Buy フェイズにだけ Debt を返す旧い規則を書く。どちらもエラッタで変わったので、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Overlord と Debt を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」にある。
+出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。エンジンは3つとも動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」にある。
 
 ## Overlord
 
@@ -25,9 +25,25 @@ Overlord と Debt の今の規則を、私たちの言葉で短く書く。カ�
 
 Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の比べ方）の答えは、上の OL表、OL詳細、BM詳細、EM p.4 にある（[open-questions.md](../open-questions.md)）。
 
+## Tomb
+
+Landmark で、買うものでも使うものでもない。対局の初めから終わりまで、両方のプレイヤーに働く。
+
+- 札を1枚廃棄するたびに、廃棄したプレイヤーが勝利点トークンを1つ得る（EM p.14）。断れない。トークンは終了の得点に足す。
+- 廃棄したプレイヤーは、廃棄の指示に従ったプレイヤーである。誰のターンか、誰の札の指示か、誰の札かによらない（EM p.14、W墓標）。Bandit で財宝を廃棄した相手は、自分でトークンを得る。Bandit を使った人は得ない。
+- Supply の札の廃棄でも得る（EM p.14、W墓標）。受け入れる札に、Supply の札を廃棄するものはない。
+- 何枚かを一度に廃棄したら、枚数だけ得る（W墓標）。全部が廃棄置き場へ動いた後で、1枚ごとに働く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。
+- 廃棄した札が廃棄置き場を離れても、得たトークンは減らない（W墓標）。
+- Possession のターン: 操られた人が自分の札を廃棄すると、操られた人がトークンを得て持ち続ける。操る人に行くのは Debt だけである（POトークン、EM p.4）。廃棄した札は脇に置き、ターンの終わりに操られた人の捨て札に戻るが、廃棄したことは変わらない（Dominion-Alchemy-Rules p.5）。操る人が、操られた人の Bandit で自分の札を廃棄すると、操る人が得る。
+- 廃棄でないもの: 捨てること、場から山へ戻ること（Reckless）、マットや脇に置くこと、獲得では得ない。
+- Trait と Way: Reckless の札が指示を2回たどって2枚廃棄すれば、2つ得る。Way を選んだ札は自分の指示の廃棄をせず、脇の札（Chapel など）が廃棄すればその分を得る。
+- トークンの数は、両方のプレイヤーの分が両方に見える。
+
+受け入れる札のうち、廃棄するのは Bandit、Chapel、Mine、Moneylender、Pooka、Ratcatcher、Remodel、Sentry である。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Inheritance の Estate がそれらを使う時も、同じ手順を通る。
+
 ## エンジンのテスト
 
-どれも `engine/src/cards/empires/overlord.rs` にある。
+Overlord と Debt は `engine/src/cards/empires/overlord.rs` にある。
 
 | 規則 | テスト |
 |---|---|
@@ -46,3 +62,19 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 | カードの決定で返す | `debt_is_paid_at_a_card_s_decision` |
 | 相手のターンには返せない | `the_other_player_does_not_pay_in_my_turn` |
 | Possession のターン | `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`、`in_a_possessed_turn_the_possessed_player_buys_again_after_buying_debt`（読み） |
+
+Tomb は `engine/src/cards/empires/tomb.rs` にある。
+
+| 規則 | テスト |
+|---|---|
+| 一度に廃棄した4枚で4つ、終了の得点に入る | `chapel_gives_a_token_for_each_of_four_cards` |
+| 全部が動いた後に1枚ごとに働き、断れない | `every_card_moves_first_then_each_has_its_own_window` |
+| Moneylender、Mine、Remodel は1枚で1つ。断れば 0 | `one_card_trashed_is_one_token` |
+| Sentry は廃棄した枚数だけ。捨てた札では得ない | `sentry_gives_a_token_for_each_card_it_trashes` |
+| ターンの始めに呼んだ Ratcatcher | `a_called_ratcatcher_s_trash_gives_a_token` |
+| 相手の Bandit では、廃棄した人が得る | `the_victim_of_a_bandit_takes_the_token` |
+| Supply からの廃棄（廃棄の手順だけを動かす） | `a_card_trashed_from_the_supply_gives_its_trasher_a_token` |
+| Possession のターン | `a_possessed_player_takes_and_keeps_the_tokens_of_cards_that_come_back`、`the_possessor_takes_the_token_of_their_own_card` |
+| Reckless の2回と、山へ戻ること | `a_reckless_card_trashes_twice_and_its_return_is_no_trash` |
+| Way の脇の札の廃棄 | `the_way_s_chapel_gives_the_tokens_of_its_cards` |
+| トークンは公開。Tomb がなければ得ない | `the_tokens_are_public_and_only_tomb_gives_them` |

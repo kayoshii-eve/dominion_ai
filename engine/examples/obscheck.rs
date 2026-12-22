@@ -8,7 +8,7 @@
 //!
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or
-//! the default, every kingdom card the engine runs.
+//! the default, `KINGDOM_CARDS` (every kingdom card the engine runs except Pooka).
 //!
 //! The games and pairs run on `CHECK_THREADS` threads (default: the machine's available
 //! parallelism, at most 12). The printed lines, apart from `seconds`, and the exit status do not
@@ -29,7 +29,7 @@ fn main() -> ExitCode {
     let turn_cap = u16::try_from(arg(4, 1000)).expect("a turn cap below 65536");
     let n = arg(5, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize)
-        .unwrap_or_else(|| panic!("a pool of 26, of 29 to {} cards, 34, 35 or 36, not {n}", KINGDOM_CARDS.len()));
+        .unwrap_or_else(|| panic!("a pool of 26, of 29 to {} cards, 34 to 37, not {n}", KINGDOM_CARDS.len()));
     let mut failed = false;
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();

@@ -89,8 +89,8 @@ AI の学習の1段目は、1人が決まった Supply で一人で遊び、目�
 
 読み方:
 
-- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、Province の数が空席の決定の後に減ったら止まる。決まりで終わった対局の最後の `step` が空席の決定に答えていても止まる。
-- 対局が終わった時の Province と空の山は、最後の位置が返らないので、最後の `step` の前の位置に、その `step` の答えが買いならその買いを足して読む（`after_answer`）。最後の答えが買い以外で Supply を変える対局（Workshop で獲得する答えが最後、など）は、Supply が変わらないと読むので、読んだ終わりが決まりに合わない（Province が尽きたのでも空の山が3つ以上でもない）時に止まる。それより外れた読みは拾えない。この4つの買い方と6組の実行では止まらなかった。
+- `dominion.solitaire` は、Province の数と空の山の数を行の Supply の欄から読み、空の山は、対局の最初の決定で札があった山だけを数える（Supply の外にある Cursed Gold は 0 枚から始まるが、山ではない）。空席の決定に答えた `step` で Province が減るか対局が終わっても、その時のターンか、その前の学習者のターンで数える。答えが1つの学習者の決定は尋ねられずに答えられるので、Workshop が最後の Estate を取った後、Militia への空席の答えで対局が終わることがある。空席のターンの答えで Province が減るか対局が終われば、空席が何かを得たことになるので止まる。
+- 対局の最後の位置は返らない。終わった対局の Province と空の山は、`step` がその行に渡す最後の Supply（`Batch.ended_card`、`Batch.ended_supply`）から読む。ターンの上限で終わった対局も同じである。
 - `money`、`militia`、`witch` では、学習者の終わりの点が「Province × 6 + 初めの Estate 3」の形で、読んだ Province の数と合わなければ止まる。どの実行も止まらなかった。
 - `money` が3山の終わりに届かないのは、いつも Province が先に尽き、空の山が Province の1つだけで終わるからである。
 - Witch の行の空席の点は、空席が平均で Curse を 7.57 枚、多い対局で 10 枚（山の全部）受け取ったことを示す。Curse の山が空になる対局がある。Witch の行で3山の終わりに届く 48 局は、Province の山を含めて空の山が3つになった対局で、目標 2 にも届いている（下の「目標」）。
@@ -129,7 +129,7 @@ AI の学習の1段目は、1人が決まった Supply で一人で遊び、目�
 - 得る: 買うことに限らない（Remodel で Gold を Province にするのも得る）。Supply の Province の山が減ったことで数える。
 - ターンの上限が先に来た対局: 上限で切れた対局の数を別に出し（例の出力の「ended at the turn limit」）、切れる前に届いた Province の目標だけを数える。目標 3 は、決まりで終わった対局だけに数える。届かなかった目標はターンの平均に入れない。届いた対局の数は目標ごとに別に出す（「reached in N games」）。
 - 8枚目に届くか: 2人戦の Province の山は 8 枚である。(a) と (b) では相手の席が Province を得ないので、学習者は 8 枚全部を得られる。8枚目を得たターンの終わりに対局が終わるので、目標 2 は Province で対局が終わったターンと同じである。
-- 3山: 対局が終わった時に空の Supply の山が3つ以上あれば、目標 3 に届いたとする。「Province が尽きていない終わりは3山の終わり」という推定ではなく、空の山の数を読む。Province が尽きたターンに空の山が3つ以上にもなる対局（Province の山が3つのうちの1つになる。例は (a) の Improvements の witch で、2,000 局のうち 48 局）は、目標 2 と目標 3 の両方に届いたとし、それぞれを同じターンで数える。目標 1 と 2 は同じ対局で測り、目標 3 は3山を狙う別の対局でも測る。この同時の終わりは、実際の対局のテスト（`test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals`）と、合成した位置のテスト（`test_the_last_buy_is_applied_to_the_position_before_the_last_step`）で確かめてある。
+- 3山: 対局が終わった時に空の Supply の山が3つ以上あれば、目標 3 に届いたとする。「Province が尽きていない終わりは3山の終わり」という推定ではなく、空の山の数を読む。Province が尽きたターンに空の山が3つ以上にもなる対局（Province の山が3つのうちの1つになる。例は (a) の Improvements の witch で、2,000 局のうち 48 局）は、目標 2 と目標 3 の両方に届いたとし、それぞれを同じターンで数える。目標 1 と 2 は同じ対局で測り、目標 3 は3山を狙う別の対局でも測る。この同時の終わりは、実際の対局のテスト（`test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals`）で確かめてある。
 
 候補ごとに数が受けるもの:
 
@@ -181,7 +181,7 @@ done | awk '{n+=$2; f++} END {print n, "lines in", f, "files"}'
 
 単位（各 100 回の道具の呼び出しより少なく、この順）:
 
-1. **solitaire モジュール**（`dominion.solitaire`）: 空席の答え、6組の表、3つの目標の数え方、学習者のターンの数え方と、空席を答えて学習者の行だけを方策に渡す `Driver` と `run` を持つ。例 `python/examples/solitaire.py` はこれを呼ぶ。終わりの読み `after_answer` は、最後の答えが買い以外で Supply を変える対局を読めないので、エンジンが終わった時の Supply か終わりの理由を返すようになれば、その読みに替える。
+1. **solitaire モジュール**（`dominion.solitaire`）: 空席の答え、6組の表、3つの目標の数え方、学習者のターンの数え方と、空席を答えて学習者の行だけを方策に渡す `Driver` と `run` を持つ。例 `python/examples/solitaire.py` はこれを呼ぶ。
 2. **王国の集まり**: `VecEnv` が対局ごとに名指した集まりから王国を引けるようにし、6組の後の既定の集まり（エンジンが受け入れる札から Possession と Outpost を除く）を置く。`batch.rs` には検査が使う集まりからの引き方（`pool_kingdoms`）があり、`python/rust/lib.rs`、`batch.py`、`_core.pyi` がそれを渡す。検査は 40-python と `batch check`。
 3. **(a') 外枠の空席**（測ってから）: 1段目の学習の回しで網の1回の評価に渡る行の数を測り、空席の行が費用の目立つ部分なら `batch.rs` に移す。
 

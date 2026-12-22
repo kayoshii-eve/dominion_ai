@@ -8,9 +8,11 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import dominion as dm
 from dominion import solitaire
+from dominion.bots import BigMoneyGreening
 from dominion.layout import FIELDS, PHASES
 from dominion.policies import BigMoney, choice_of
 
@@ -137,27 +139,167 @@ def test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_go
     assert not Counter(result.piles) - Counter(result.provinces[8])
 
 
-def after_answer_of(left, answer):
-    """``after_answer`` on one buy decision of a fresh game whose Supply is set to ``left`` (card
-    name to cards left; every other pile as it is) and answered by buying ``answer``."""
-    obs = dm.VecEnv(1, 1, kingdom=solitaire.SETS["First Game"]).reset().obs.copy()
-    column = solitaire.get(obs, "card")[0]
-    supply = solitaire.get(obs, "known")[0, solitaire._SUPPLY, :]
-    for name, n in left.items():
-        supply[list(column).index(dm.card_number(name))] = n
-    obs[0, _ASKER_KIND], obs[0, _ASKER] = 0, PHASES.index("buy")
-    obs[0, FIELDS["step"].offset] = 0
-    action = np.array([choice_of(answer) if answer else dm.STOP])
-    return tuple(int(x[0]) for x in solitaire.after_answer(obs, action))
+def junk_then_remodel(obs, mask):
+    """Buys Provinces and, before turn 60, Gold and Silver, then empties Copper and Curse, so
+    that a buy decision with no coin has Stop alone and is answered unseen. Cellar discards the
+    Treasures and Remodel turns what it can into Provinces."""
+    row, legal = obs[0], mask[0]
+    cards, left = solitaire.get(row, "card"), solitaire.get(row, "known")[solitaire.ZONES.index("supply")]
+    pile = {int(c): int(n) for c, n in zip(cards, left) if c >= 0}
+
+    def first(*names):
+        wanted = (choice_of(name) for name in names)
+        return next((a for a in wanted if legal[a]), None)
+
+    def has(name, more_than=0):
+        return pile[dm.card_number(name)] > more_than
+
+    asker_kind, asker, step = (row[FIELDS[f].offset] for f in ("asker_kind", "asker", "step"))
+    answer = None
+    if asker_kind == 1 and asker == dm.card_number("Remodel") and step == 0:
+        answer = first("Province", "Gold", "Curse", "Estate", "Copper")
+    elif asker_kind == 1 and asker == dm.card_number("Remodel"):
+        offered = [int(a) - dm.FIRST_CARD for a in np.flatnonzero(legal) if a >= dm.FIRST_CARD]
+        sign = -1 if has("Copper") or has("Curse") else 1
+        answer = first("Province")
+        if answer is None:
+            answer = dm.FIRST_CARD + min(offered, key=lambda c: (sign * pile[c], c))
+    elif asker_kind == 1 and asker == dm.card_number("Cellar"):
+        answer = first("Copper", "Silver", "Curse", "Estate")
+    elif asker_kind == 0 and asker == PHASES.index("action"):
+        answer = first("Cellar", "Remodel")
+    elif asker_kind == 0 and asker == PHASES.index("buy"):
+        wanted = ["Province"]
+        wanted += ["Remodel"] if has("Remodel", 7) else []
+        wanted += ["Cellar"] if has("Cellar", 6) else []
+        wanted += ["Gold", "Silver"] if row[FIELDS["turn_number"].offset] < 60 else []
+        answer = first(*wanted, "Copper", "Curse")
+    else:
+        answer = first("Gold", "Silver", "Copper")
+    if answer is None:
+        answer = dm.STOP if legal[dm.STOP] else int(legal.argmax())
+    return np.array([answer])
 
 
-def test_the_last_buy_is_applied_to_the_position_before_the_last_step():
-    empty = {"Estate": 0, "Curse": 0}
-    assert after_answer_of({**empty, "Cellar": 1}, "Cellar") == (0, 3)
-    assert after_answer_of({**empty, "Cellar": 1}, None) == (0, 2)
-    assert after_answer_of({**empty, "Cellar": 2}, "Cellar") == (0, 2)
-    assert after_answer_of({**empty, "Province": 1}, "Province") == (8, 3)
-    assert after_answer_of({**empty, "Province": 1, "Cellar": 0}, "Province") == (8, 4)
+def the_first_game_to_end(seed, turn_limit=1000):
+    env = dm.VecEnv(1, seed, kingdom=solitaire.SETS["First Game"], turn_limit=turn_limit)
+    driver = solitaire.Driver(env)
+    while True:
+        actions = junk_then_remodel(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        if ended := driver.step(actions):
+            return ended[0]
+
+
+def test_a_pile_emptied_by_the_last_asked_gain_ends_the_game():
+    # Remodel gains the last Cellar on turn 145, and the buy decision after it has Stop alone.
+    ended = the_first_game_to_end(9)
+    assert not ended.limited and ended.piles == 73
+
+
+def test_a_province_gained_by_the_last_asked_decision_before_the_cut_is_counted():
+    # Remodel gains the fourth Province on turn 126, the last within the limit.
+    ended = the_first_game_to_end(215, turn_limit=126)
+    assert ended.limited and ended.provinces == {4: 63}
+
+
+def last_estate_before_militia(obs, mask):
+    """Builds an engine until turn 50, then empties Copper and Curse and leaves one card in every
+    other pile. Workshop takes the last Estate only with Militia and no Treasure in hand, and
+    Militia is played after it."""
+    answers = []
+    for row, legal in zip(obs, mask, strict=True):
+        cards, known = solitaire.get(row, "card"), solitaire.get(row, "known")
+        own_hand = known[solitaire.ZONES.index(f"hand{row[FIELDS['actor'].offset]}")]
+        pile = {int(c): int(n) for c, n in zip(cards, known[solitaire.ZONES.index("supply")], strict=True)}
+        hand = {int(c): int(n) for c, n in zip(cards, own_hand, strict=True)}
+
+        def left(name, pile=pile):
+            return pile[dm.card_number(name)]
+
+        def held(*names, hand=hand):
+            return sum(hand.get(dm.card_number(name), 0) for name in names)
+
+        def not_last(*names, left=left):
+            return [name for name in names if left(name) > 1]
+
+        asker_kind, asker, step = (int(row[FIELDS[f].offset]) for f in ("asker_kind", "asker", "step"))
+        junk = [name for name in ("Copper", "Curse") if left(name) > 0]
+        ready = not junk and left("Estate") <= 1 and held("Militia") > 0 and held("Copper", "Silver", "Gold") == 0
+        if asker_kind == 0 and asker == PHASES.index("action"):
+            wanted = ["Village", "Laboratory", "Market", "Festival", "Sentry", "Moneylender"]
+            wanted += ["Workshop", "Militia"] if ready or junk else ["Remodel", "Workshop"]
+        elif asker_kind == 0 and asker == PHASES.index("buy"):
+            if row[FIELDS["turn_number"].offset] < 50:
+                engine = ("Laboratory", "Festival", "Sentry", "Market", "Militia", "Village", "Workshop", "Moneylender")
+                wanted = not_last(*engine)
+            else:
+                cheap = ("Estate", "Laboratory", "Village", "Workshop", "Militia", "Sentry", "Moneylender", "Remodel")
+                wanted = junk or not_last(*cheap, "Duchy")
+        elif asker_kind == 1 and asker == dm.card_number("Workshop"):
+            cheap = ("Estate", "Village", "Militia", "Workshop", "Moneylender", "Remodel", "Silver")
+            wanted = ["Estate"] if ready else junk or not_last(*cheap)
+        elif asker_kind == 1 and asker == dm.card_number("Remodel") and step > 0:
+            wanted = junk or not_last("Estate", "Village", "Workshop", "Militia", "Silver")
+        elif asker_kind == 1:
+            wanted = ["Copper", "Curse", "Silver", "Estate"]
+        else:
+            wanted = ["Copper", "Silver", "Gold"]
+        fallback = dm.STOP if legal[dm.STOP] else int(legal.argmax())
+        answers.append(next((a for a in map(choice_of, wanted) if legal[a]), fallback))
+    return np.array(answers, np.int64)
+
+
+NO_CARD_COSTS_TWO = (
+    "Militia", "Workshop", "Village", "Festival", "Remodel", "Market", "Moneylender", "Sentry", "Laboratory", "Council Room"
+)  # fmt: skip
+
+
+def test_a_game_that_ends_after_the_idle_seats_answer_is_read():
+    # Workshop gains the last Estate, Militia asks the idle seat, and the learner's buy decision
+    # with two coins and no card that cheap has Stop alone and is answered unseen.
+    env = Watched(32, 0, kingdom=NO_CARD_COSTS_TWO, turn_limit=3000)
+    driver, seats = solitaire.Driver(env), set()
+    for _ in range(100_000):
+        idle, turn = env.batch.seat != env.batch.seat_a, env.batch.obs[:, FIELDS["turn_number"].offset].copy()
+        actions = last_estate_before_militia(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        ended = driver.step(actions)
+        for row, e in zip(np.flatnonzero(env.batch.done), ended, strict=True):
+            if idle[row]:
+                seat = int(env.batch.ended_seat_a[row])
+                assert turn[row] % 2 == 1 - seat, "the idle seat answered in the learner's turn"
+                assert not e.limited and e.piles == (turn[row] + 1) // 2
+                seats.add(seat)
+        if seats == {0, 1}:
+            return
+    raise AssertionError(f"such an ending was reached with the learner in the seats {seats} only")
+
+
+def test_a_province_gained_in_the_idle_seats_turn_stops_the_run(monkeypatch):
+    def buys(mask):
+        wanted = [choice_of(name) for name in ("Province", "Gold", "Silver", "Copper")] + [dm.STOP]
+        actions = [next((a for a in wanted if legal[a]), int(legal.argmax())) for legal in mask]
+        return np.array(actions, np.int64), np.zeros(len(mask), np.bool_)
+
+    monkeypatch.setattr(solitaire, "decline", buys)
+    with pytest.raises(AssertionError, match="in the idle seat's turn"):
+        solitaire.run(dm.VecEnv(16, 7, kingdom=solitaire.SETS["First Game"]), never_buys, 16)
+
+
+def test_a_kind_outside_the_supply_is_no_empty_pile():
+    with_pooka = ("Pooka", "Cellar", "Market", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop")
+    cursed_gold = dm.card_number("Cursed Gold")
+    for kingdom in (with_pooka, None):  # None: games of 17 and more kinds follow each other in a row
+        env, learner, empties = Watched(32, 10001, kingdom=kingdom, turn_limit=200), BigMoneyGreening(10001), Counter()
+        driver = solitaire.Driver(env)
+        while empties.total() < 400:
+            ended = driver.step(learner(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64))
+            for row, e in zip(np.flatnonzero(env.batch.done), ended, strict=True):
+                cards, left = env.batch.ended_card[row], env.batch.ended_supply[row]
+                assert kingdom is None or cursed_gold in cards
+                empty = int(((cards >= 0) & (cards != cursed_gold) & (left == 0)).sum())
+                assert e.limited or (e.piles is not None) == (empty >= 3)
+                empties[min(empty, 3)] += not e.limited
+        assert empties[2] > 0 and empties[3] > 0
 
 
 def never_buys(obs, mask):

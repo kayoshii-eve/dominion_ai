@@ -53,7 +53,8 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
+/// The default pool: every kingdom card the run loop runs except Pooka, which pool 37 adds with
+/// Tomb. In order: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
 /// Band of Misfits (Dominion-Rules-DarkAges p.5), Royal Carriage (Dominion-Adventures-Rules
@@ -142,12 +143,29 @@ const fn with_traits() -> [&'static str; 37] {
     out
 }
 
+/// `TRAIT_POOL`, the Landmark Tomb, and Pooka with its Heirloom: pool 37. About half the kingdoms
+/// drawn from it have Pooka in place of one of the ten piles, and about half have Tomb, each
+/// drawn apart from the rest (`with_ways`).
+pub const TOMB_POOL: [&str; 39] = with_tomb();
+
+const fn with_tomb() -> [&'static str; 39] {
+    let mut out = [""; 39];
+    let mut i = 0;
+    while i < TRAIT_POOL.len() {
+        out[i] = TRAIT_POOL[i];
+        i += 1;
+    }
+    out[TRAIT_POOL.len()] = "Tomb";
+    out[TRAIT_POOL.len() + 1] = "Pooka";
+    out
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
-/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession,
-/// all of them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`),
-/// or those and the two Traits (36, `TRAIT_POOL`). Each draws, seed for seed, the kingdoms
-/// the self-check drew when its last card was the newest one the engine ran, so the games of
-/// a kingdom without the newer cards compare byte for byte.
+/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
+/// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
+/// the two Traits (36, `TRAIT_POOL`), or those, Tomb and Pooka (37, `TOMB_POOL`). Each draws, seed
+/// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
+/// so the games of a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
         26 => Some(&BASE_SET),
@@ -155,6 +173,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         34 => Some(&WAY_POOL),
         35 => Some(&EVENT_POOL),
         36 => Some(&TRAIT_POOL),
+        37 => Some(&TOMB_POOL),
         _ => None,
     }
 }
@@ -231,6 +250,144 @@ pub struct Report {
     pub ways: Ways,
     pub events: Events,
     pub traits: Traits,
+    pub tombs: Tombs,
+    pub pookas: Pookas,
+}
+
+/// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
+/// end compares with the cards they trashed, counted from the choices (`TrashRecord::differs`).
+/// Of the tokens: those a possessed player took in the possessed turn, and those the victim of a
+/// Bandit took in the other player's turn. Printed only when a game had Tomb.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tombs {
+    pub games: u64,
+    pub tokens: u64,
+    pub possessed: u64,
+    pub victims: u64,
+}
+
+impl Tombs {
+    fn absorb(&mut self, later: &Tombs) {
+        let Tombs { games, tokens, possessed, victims } = *later;
+        self.games += games;
+        self.tokens += tokens;
+        self.possessed += possessed;
+        self.victims += victims;
+    }
+}
+
+/// Pooka and its Heirloom: the games whose kingdom had it, the Treasures its plays trashed, and
+/// the plays of Cursed Gold. Printed only when a game had Pooka.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pookas {
+    pub games: u64,
+    pub trashed: u64,
+    pub cursed_golds: u64,
+}
+
+impl Pookas {
+    fn absorb(&mut self, later: &Pookas) {
+        let Pookas { games, trashed, cursed_golds } = *later;
+        self.games += games;
+        self.trashed += trashed;
+        self.cursed_golds += cursed_golds;
+    }
+}
+
+/// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
+/// picks, and the one card of the others.
+const TRASHING: [(CardId, u8); 7] = [
+    (id::BANDIT, 1),
+    (id::CHAPEL, 0),
+    (id::MINE, 0),
+    (id::MONEYLENDER, 0),
+    (id::POOKA, 0),
+    (id::RATCATCHER, 0),
+    (id::REMODEL, 0),
+];
+
+/// The cards each player of one game trashed, counted from the choices alone, never from the
+/// engine's windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`.
+#[derive(Clone, Copy, Debug, Default)]
+struct TrashRecord {
+    by: [u64; Player::COUNT],
+    /// Of them, a possessed player's own in the possessed turn, which come back at its end
+    /// (Dominion-Alchemy-Rules p.5); and those a Bandit's victim trashed.
+    possessed: u64,
+    victims: u64,
+    /// Pooka's.
+    pooka: u64,
+}
+
+impl TrashRecord {
+    fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
+        let Asker::Card(by) = d.kind.asker else { return };
+        let trashes = match c {
+            Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
+            Choice::Mode(m) => (by, d.kind.step, m) == (id::SENTRY, 0, 0),
+            _ => false,
+        };
+        if !trashes {
+            return;
+        }
+        self.by[d.subject.index()] += 1;
+        // In a possessed turn the possessor answers for the possessed player, and for themselves
+        // when they are a Bandit's victim.
+        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
+        self.victims += u64::from(by == id::BANDIT);
+        self.pooka += u64::from(by == id::POOKA);
+    }
+
+    /// The first difference between this record and a game that ended in `s`: the trash holds
+    /// every card trashed but the possessed players' own; with Tomb each player has one token for
+    /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
+    /// without it none.
+    fn differs(&self, s: &State) -> Option<String> {
+        let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
+        if trash + self.possessed != all {
+            let back = self.possessed;
+            return Some(format!("the trash holds {trash} cards, of {all} trashed by the choices, {back} given back"));
+        }
+        let tokens = s.tokens.map(|t| i64::from(t.vp));
+        let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
+    }
+}
+
+fn has_landscape(s: &State, c: CardId) -> bool {
+    s.landscapes.ids.as_slice().contains(&c)
+}
+
+/// The Heirloom each kingdom card brings (Dominion-Nocturne-Rules p.2, p.7), written out here
+/// apart from the cards' own declarations, which setup reads.
+const HEIRLOOMS: [(CardId, CardId); 1] = [(id::POOKA, id::CURSED_GOLD)];
+
+/// The cards a game starts with: each player 3 Estates and 7 Coppers, a Copper replaced by each
+/// Heirloom of the kingdom; the other Coppers of the 60 in the pile; no Heirloom in the Supply,
+/// and none in a game without its card (Dominion2nd p.3, Dominion-Nocturne-Rules p.2).
+fn check_start(s: &State) -> Found {
+    let count = |c: CardId, p: Player| s.slot_of(c).map_or(0, |k| cards_of(s, p).get(k));
+    let mut wrong = None;
+    let mut heirlooms = 0;
+    for (card, heirloom) in HEIRLOOMS {
+        let n = u8::from(s.slot_of(card).is_some());
+        heirlooms += n;
+        let out = s.slot_of(heirloom).is_none_or(|k| s.count(Loc::Supply, k) == 0 && !s.in_supply(k));
+        if [Player::P0, Player::P1].map(|p| count(heirloom, p)) != [n; 2] || !out {
+            wrong = Some(heirloom);
+        }
+    }
+    for p in [Player::P0, Player::P1] {
+        let (coppers, estates) = (count(id::COPPER, p), count(id::ESTATE, p));
+        if (coppers, estates) != (7 - heirlooms, 3) || cards_of(s, p).total() != 10 {
+            wrong = Some(if coppers == 7 - heirlooms { id::ESTATE } else { id::COPPER });
+        }
+    }
+    let pile = s.slot_of(id::COPPER).map_or(0, |k| s.count(Loc::Supply, k));
+    if pile != 60 - 2 * (7 - heirlooms) {
+        wrong = Some(id::COPPER);
+    }
+    wrong.map(|c| (Failure::Census, format!("the starting decks and the Supply hold the wrong count of {}", c.name())))
 }
 
 /// Traits. The games whose kingdom had each, and the engine's counts, which each game's end
@@ -1161,6 +1318,8 @@ impl Report {
             ways,
             events,
             traits,
+            tombs,
+            pookas,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1196,6 +1355,8 @@ impl Report {
         self.ways.absorb(&ways);
         self.events.absorb(&events);
         self.traits.absorb(&traits);
+        self.tombs.absorb(&tombs);
+        self.pookas.absorb(&pookas);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1298,6 +1459,14 @@ impl fmt::Display for Report {
                 t.games, t.cheap, t.reckless, t.both, t.followed_again, t.returned
             )?;
         }
+        let t = &self.tombs;
+        if t.games > 0 {
+            writeln!(f, "tomb games={} tokens={} possessed={} victims={}", t.games, t.tokens, t.possessed, t.victims)?;
+        }
+        let p = &self.pookas;
+        if p.games > 0 {
+            writeln!(f, "pooka games={} trashed={} cursed_golds_played={}", p.games, p.trashed, p.cursed_golds)?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -1375,20 +1544,29 @@ pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
     with_ways(rng, &names[..n], &all, &ways)
 }
 
-/// A pool's kingdom cards and its landscapes, each in the pool's order.
+/// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes
+/// and Pooka. Each in the pool's order.
 pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     let landscape = |n: &str| CardId::by_name(n).is_some_and(|c| info(c).class == crate::ids::Class::Landscape);
-    pool.iter().copied().partition(|&n| !landscape(n))
+    pool.iter().copied().partition(|&n| !landscape(n) && n != "Pooka")
 }
 
-/// The kingdom of `piles`, and when `ways` holds Way of the Mouse, the Way with one chance in
-/// two and its card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one
-/// chance in two. A pool without Inheritance draws what it drew before the Event ran. A kingdom
-/// whose bounds the Event would take past a capacity (`Kingdom::capacity`) is drawn without it:
-/// setup would refuse it. Last, when `ways` holds the Traits, with one chance in two Cheap,
-/// Reckless or both, equally likely, each on a pile that takes one, drawn uniformly and not the
-/// other's; a Trait whose pile takes the bounds past a capacity is left out in the same way.
+/// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
+/// the first pile (a caller that forces a card puts it last). Then, when `ways` holds Way of the
+/// Mouse, the Way with one chance in two and its card drawn from `cards`; then, when `ways` holds
+/// Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
+/// before the Event ran. A kingdom whose bounds the Event would take past a capacity
+/// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
+/// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
+/// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
+/// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
+/// in two, left out in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
+    let mut piles = piles.to_vec();
+    if ways.contains(&"Pooka") && rng.below(2) == 1 {
+        piles[0] = "Pooka";
+    }
+    let piles = &piles[..];
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
     let mut k = match ways.contains(&"Way of the Mouse") && rng.below(2) == 1 {
         false => k,
@@ -1424,6 +1602,12 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             if with.capacity().is_ok() {
                 k = with;
             }
+        }
+    }
+    if ways.contains(&"Tomb") && rng.below(2) == 1 {
+        let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
+        if with.capacity().is_ok() {
+            k = with;
         }
     }
     k
@@ -1767,7 +1951,8 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
 
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
-/// per full ten cards its owner has (Dominion2nd p.12).
+/// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
+/// tokens a player should have is `TrashRecord`'s to say.
 fn recount(s: &State) -> [i16; Player::COUNT] {
     let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
@@ -1779,7 +1964,8 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
     };
     [Player::P0, Player::P1].map(|p| {
         let owned = cards_of(s, p);
-        owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum()
+        let cards: i16 = owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum();
+        cards + s.tokens[p.index()].vp
     })
 }
 
@@ -1813,6 +1999,7 @@ struct Game {
     overlords: Overlords,
     ways: Ways,
     traits: TraitRecord,
+    trashes: TrashRecord,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -1958,7 +2145,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         steps: 0,
         decisions: 0,
         capped: false,
-        failure: (checks.step)(&s, &totals, bounds),
+        failure: (checks.step)(&s, &totals, bounds).or_else(|| check_start(&s)),
         plays: BTreeMap::new(),
         kinds: BTreeMap::new(),
         reserve: Reserve::default(),
@@ -1967,6 +2154,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         overlords: Overlords::default(),
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         traits: TraitRecord::default(),
+        trashes: TrashRecord::default(),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -1999,6 +2187,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.traits.unseen += u64::from(call == Some(Call::Unknown));
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
+            game.trashes.see(s.turn.kind, d, c);
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
@@ -2012,6 +2201,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         for a in steps.take_auto() {
             plays_of(&s, a.decision, a.choice, &mut plays);
             game.traits.see(&s, a.decision, a.choice);
+            game.trashes.see(a.turn, a.decision, a.choice);
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
             game.overlords.count(a.turn, a.decision, a.choice);
@@ -2045,6 +2235,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     if game.failure.is_none() {
         let e = game.traits.differs(&s, &game.measure, &game.plays);
         game.failure = e.map(|e| (Failure::Invariant, e));
+    }
+    if game.failure.is_none() {
+        game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
         let tokens = [Player::P0, Player::P1].map(|p| u64::from(s.inherited(p) != Heir::NotBought));
@@ -2121,6 +2314,14 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 followed_again: game.measure.followed_again,
                 returned: game.measure.returned,
             });
+        }
+        if game.end.as_ref().is_some_and(|e| has_landscape(e, id::TOMB)) {
+            let TrashRecord { by, possessed, victims, .. } = game.trashes;
+            r.tombs.absorb(&Tombs { games: 1, tokens: by.iter().sum(), possessed, victims });
+        }
+        if game.end.as_ref().is_some_and(|e| e.slot_of(id::POOKA).is_some()) {
+            let cursed_golds = game.plays.get(&id::CURSED_GOLD).copied().unwrap_or(0);
+            r.pookas.absorb(&Pookas { games: 1, trashed: game.trashes.pooka, cursed_golds });
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -2408,6 +2609,23 @@ mod tests {
             let t = r.traits;
             assert!(t.games > 100 && t.cheap > 60 && t.reckless > 60 && t.both > 30, "{t:?}");
             assert!(t.followed_again > 100 && t.returned > 100, "{t:?}");
+        }
+    }
+
+    /// Games of pool 37, about half with Tomb and about half with Pooka: every step checked as
+    /// above, the starting decks before the first, and the trash and the tokens compared with the
+    /// record of the choices at every game's end. Only the random agent plays Cursed Gold: "play
+    /// all" leaves it.
+    #[test]
+    fn selfcheck_runs_clean_with_tomb_and_pooka() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 37, agent, turn_cap: 400, pool: &TOMB_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let (t, p) = (r.tombs, r.pookas);
+            assert!(t.games > 100 && t.tokens > 1000 && t.victims > 0, "{t:?}");
+            assert!(p.games > 100 && p.trashed > 100, "{p:?}");
+            assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
         }
     }
 
@@ -2781,6 +2999,62 @@ mod tests {
             plays.insert(id::COPPER, wrong);
             failed(plays_match(&s, &before, &plays), Failure::Invariant, "Copper played 1 times");
         }
+    }
+
+    /// The record of trashed cards against the end of a game: a token missing, one too many, one
+    /// with the other player, one without Tomb, and a card missing from the trash each differ.
+    #[test]
+    fn the_trash_record_reports_a_wrong_token_and_a_wrong_trash() {
+        use kit::*;
+        let hand = [id::CHAPEL, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE];
+        for tomb in [true, false] {
+            let mut g = Game::traits(&["Chapel"], if tomb { &["Tomb"] } else { &[] }, &[]);
+            assert_eq!(check_start(&g.s), None);
+            g.arrange(P0, &hand, &[], &[], &[]);
+            // `arrange` puts the cards it takes away in the trash; the record starts at none.
+            for k in g.s.kinds.slots() {
+                while g.s.count(Loc::Trash, k) > 0 {
+                    g.s.zones.trash_to_supply(k);
+                }
+            }
+            let mut record = TrashRecord::default();
+            g.action_phase();
+            g.play(id::CHAPEL);
+            for c in [card(id::COPPER), card(id::ESTATE), Choice::Stop] {
+                record.see(g.turn().1, g.s.decision().expect("Chapel asks"), c);
+                g.step(c);
+            }
+            assert_eq!((record.by, record.differs(&g.s)), ([2, 0], None), "Tomb {tomb}");
+            let owed = i16::from(tomb) * 2;
+            for wrong in [[owed - 1, 0], [owed + 1, 0], [owed - 1, 1], [owed, 1]] {
+                let mut s = g.s;
+                (s.tokens[0].vp, s.tokens[1].vp) = (wrong[0], wrong[1]);
+                assert!(record.differs(&s).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
+            }
+            let given_back = TrashRecord { possessed: 1, ..record };
+            assert!(given_back.differs(&g.s).is_some_and(|m| m.contains("the trash holds")));
+        }
+    }
+
+    /// The first check of a game: a card too many with a player, an Heirloom in the Supply, or a
+    /// Copper pile without the Coppers the Heirlooms replaced, fails.
+    #[test]
+    fn the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply() {
+        use kit::*;
+        let g = Game::new(&["Pooka"]);
+        assert_eq!(check_start(&g.s), None);
+        let mut deck = g;
+        deck.to_mat(P1, id::COPPER);
+        failed(check_start(&deck.s), Failure::Census, "Copper");
+        let mut estate = g;
+        estate.to_mat(P1, id::ESTATE);
+        failed(check_start(&estate.s), Failure::Census, "Estate");
+        let mut supply = g;
+        supply.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1);
+        failed(check_start(&supply.s), Failure::Census, "Cursed Gold");
+        let mut pile = g;
+        pile.s.zones.set_supply(g.slot(id::COPPER), 46);
+        failed(check_start(&pile.s), Failure::Census, "Copper");
     }
 
     /// The end checks: a result whose points differ from the recount fails, and so do pinned
@@ -3780,8 +4054,12 @@ pub(crate) mod kit {
             self.s.zones.apply(&self.s.kinds, p, p, m, &mut self.rng)
         }
 
+        /// An Heirloom has no pile: a copy comes back from the trash, where `arrange` put it.
         fn gain(&mut self, p: Player, c: CardId, to: GainTo) {
             let k = self.slot(c);
+            if !self.s.in_supply(k) {
+                self.s.zones.trash_to_supply(k);
+            }
             assert_eq!(self.mv(p, Move::Gain(k, to)).moved, 1, "the Supply has a {}", c.name());
         }
 
@@ -4063,6 +4341,11 @@ pub(crate) mod kit {
         /// The Debt tokens `p` holds.
         pub(crate) fn debt(&self, p: Player) -> u8 {
             self.s.tokens[p.index()].debt
+        }
+
+        /// The victory tokens of each player.
+        pub(crate) fn vp_tokens(&self) -> [i16; 2] {
+            self.s.tokens.map(|t| t.vp)
         }
 
         /// Sets the turn's `NoActionBuys`, as Deluded does.
