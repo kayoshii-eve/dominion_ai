@@ -18,7 +18,7 @@ from dominion.policies import Uniform, choice_of
 from dominion.solitaire import SETS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
-from evolve_rules import MAX_RULES, Variation, every_decision, hand_written, run, search  # noqa: E402
+from evolve_rules import MAX_RULES, TALLY, Variation, evaluate_past_unread_end, hand_written, run, search  # noqa: E402
 
 KINGDOMS = tuple(SETS)
 ENDS_ON_A_GAIN = (
@@ -123,7 +123,7 @@ def test_every_task_has_a_bot_that_reaches_its_goal(kingdom):
 def test_asking_the_forced_decisions_too_plays_the_same_games():
     genome = Genome(card_heavy("Silver & Gold").RULES, card_heavy("Silver & Gold").PLAYS)
     usual = evaluate_goals(genome.bot(), SETS["Silver & Gold"], 1, 40)[2]
-    every = every_decision(genome, "Silver & Gold", 2, 1, 40, 64)
+    every = evaluate_past_unread_end(genome, "Silver & Gold", 2, 1, 40, 64)
     assert np.array_equal(usual.values, every.values)
 
 
@@ -131,5 +131,9 @@ def test_rules_that_end_a_game_on_a_gain_are_still_measured():
     # Remodel's gain can take the third pile with no decision left in the turn, which
     # dominion.evaluate refuses to read.
     genome = Genome.from_json(json.loads(ENDS_ON_A_GAIN))
+    with pytest.raises(AssertionError, match="end not read"):
+        evaluate_goals(genome.bot(), SETS["First Game"], 1, 200, rows=200)
+    before = TALLY.copy()
     result = run(genome, "First Game", 2, 1, 200, rows=200)
     assert len(result.values) == 200 and result.values[35] == 100
+    assert (TALLY - before)["remeasured"] == 1 and (TALLY - before)["unread"] >= 1

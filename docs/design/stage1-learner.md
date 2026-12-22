@@ -85,7 +85,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 - `smithy-pure` の 2 つの数は Q（`... search --seed 1`）の 16 通り（Province の前の Gold が 0 から 3 枚、2 枚目の Smithy の山札が 12、16、20、24 枚）から種 1 で一番良かったものである。種 1 の 23.54 は選んだ後の値で、種 10001 の 23.64 は選んでいない種の値である。格子は粗く、最適を探してはいない。`smithy-plain` はこの格子の（0、16）の点（種 1 で 23.85）である。
 - 緑化つきの 3 行（`money-greening`、`smithy`、`militia`）の値は、終盤の買いを除くと 6 から 8 ターン速くなる（種 1 で `smithy` 31.78 から 23.85、`militia` 32.27 から 26.21）。`money-greening` から終盤の買いを除いた買い方は `money` と同じ（Province、Gold、Silver）。目標 2 は点を数えないので、Duchy と Estate の買いは 8 枚目の Province を遅らせるだけと読む（推定）。「smithy が BigMoney より遅い」と読める行は、緑化つきの bot の値で、Smithy の強さではない。
 - 一番強い固定の規則は `smithy-pure`（種 10001 で 23.64）で、`money` の 25.89 より 2.25 ターン少ない（差の標準誤差は約 0.07）。BigMoney より 1 ターン少ない（種 1 で 24.97、種 10001 で 24.89）は、`smithy-plain` と `smithy-pure` が学習なしで通るので、物差しにならない。
-- 固定の規則は手で書いたものである。同じ時間で進化させた規則（候補 (d)）の値は測っていない。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
+- 固定の規則は手で書いたものである。進化させた規則（候補 (d)、[evolved-rules.md](../research/evolved-rules.md)）は、同じ王国と目標、評価の種で 22.44 で、`smithy-pure` より 1.19 ターン少ない。(a) の価値の判断は、この固定の規則ではなく (d) との差で見る（提案）。
 
 ## 2. 今日の速さ
 
@@ -165,7 +165,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 | 出力 | 792 の logit（9 + 埋め込みの内積）、値 1 | 買う札ごとの値（合法手は最大 18） | 1手 | 買う札 |
 | 2段目に残るもの（提案。測っていない） | 埋め込み、欄の符号化器、幹、方策の頭 | 札ごとの重みだけ | 探索の道具 | なし（相手と教師として残る） |
 | 依存 | PyTorch | なし（NumPy） | なし | なし |
-| 費用（推定） | 1 億決定に約 70 から 90 分（M1、1 コア、負荷 2 から 12 の4回） | (a) より小さい（買いは決定の約半分） | 1局約 10 秒、2,000 局で約 6 時間 | 200 局の評価が約 0.32 秒、1時間に約 1.1 万候補 |
+| 費用（推定） | 1 億決定に約 70 から 90 分（M1、1 コア、負荷 2 から 12 の4回） | (a) より小さい（買いは決定の約半分） | 1局約 10 秒、2,000 局で約 6 時間 | 1課題の 1,000 回の評価が 1 コアで約 7 分から 40 分（測った） |
 
 ### (a) 方策・価値の網と PPO
 
@@ -193,7 +193,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 ### (d) 買い方則の進化（対照）
 
 - 遺伝子は `dominion.bots` の `Rule` の並び（札、`PileAtMost`、`OwnAtMost`、`OwnTotalAtLeast` のしきい値）と、出す札の順。世代ごとに同じ種の 200 局で、min(T, C) の平均を適合度にする。
-- 費用: `dominion.evaluate` で `smithy` の 200 局を評価すると 0.32 秒で、1 コアで1時間に約 1.1 万候補（M4 Max、混んだ機械の予備の値、[solitaire-baselines.md](../research/solitaire-baselines.md)）。
+- 費用: 1つの王国と目標につき 1,000 回の評価（各 200 局）で、1 コアで約 7 分から 40 分（M4 Max、混んだ機械の予備の値、[evolved-rules.md](../research/evolved-rules.md)）。
 - 役目: 王国と目標ごとの一番強い固定の相手を作り、(a) の物差しと模倣の教師にする。網は要らない。
 
 ## 4. 推す形
@@ -211,7 +211,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 1. **1人用の環境**（`dominion.solitaire_env`。`dominion.solitaire` の `Driver` の上）: 目標と上限 C を受け取り、学習者の決定だけを返し、決定ごとの報酬、課題の終わりと打ち切り、同じ対局の次の決定の番号を付け、GAE の関数を持つ。目標 1 の後は BigMoney で終わりまで進める。テストは `python/tests/test_solitaire_env.py`。依存なし。
 2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組 × 3 目標の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。
-3. **対照 (d)**（進化の適合度が課題の組の目標を使う）: `python/examples/evolve_rules.py` とテスト、結果の表。依存なし。4 から 6 と並べられる。
+3. **対照 (d)**（できている）: `python/examples/evolve_rules.py` が課題の組の目標を適合度にして規則を探す。見つけた規則は `dominion.evolved`（`bot_of(王国, 目標)`）、結果の表は [evolved-rules.md](../research/evolved-rules.md) にある。依存なし。
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。
 6. **PPO の回し**（課題の組の目標と報酬で学ぶ。前提: 単位 1、4、5）: 集め、GAE、更新、記録、重みの保存と、First Game の目標 2 の学習の1回。学習曲線と評価の表を残す。
@@ -243,4 +243,4 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 - PPO が届くまでの決定の数。見積もりは推定で、サーベイの要約にも数がない。
 - (c) の途中からの進めの長さ、`deck_position` の変わった項目の中身。
 - 種は S で 2 つ（回 1 と 2。回 3 と 4 は種 1）、G で 2 つ、P で 1 つ。隣のビルドの負荷は揃えておらず、S の値は負荷で 3 倍から 4 倍動く。
-- 固定の規則の探しは Smithy の 16 通りの格子で、最適ではない。Militia や Smithy 以外の札の探しはしていない。ほかの目標と王国の固定の規則は弱い（[solitaire-baselines.md](../research/solitaire-baselines.md)）。(d) の進化させた規則の値は測っていない。
+- 固定の規則の探しは Smithy の 16 通りの格子で、最適ではない。Militia や Smithy 以外の札の探しはしていない。ほかの目標と王国の固定の規則は弱い（[solitaire-baselines.md](../research/solitaire-baselines.md)）。(d) は探索の種 1 つ、1課題 1,000 回の評価の値で、最適ではない。
