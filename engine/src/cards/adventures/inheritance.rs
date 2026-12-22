@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns() {
         use crate::turn::Step;
-        let only = Some(Types::ACTION.lowest());
+        let only = Some([Types::ACTION.lowest(); 2]);
         let top = [id::ESTATE, id::VILLAGE, id::COPPER, id::COPPER, id::COPPER];
         for (p, estates) in [(P0, 1), (P1, 0)] {
             let mut g = game(&["Village"], &["Inheritance"]);
