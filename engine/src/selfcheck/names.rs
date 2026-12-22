@@ -237,7 +237,7 @@ pub(super) fn horn_trashes(by: CardId, step: u8, card: CardId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{Game, P0};
+    use crate::selfcheck::kit::{Game, P0, P1};
 
     /// Two Coppers were shown: one card is owed, and one more for each question Shop asked.
     #[test]
@@ -257,5 +257,69 @@ mod tests {
         };
         assert_eq!([0, 1, 2].map(|n| wrong(n, 0)), [true, false, true]);
         assert_eq!([1, 2, 3].map(|n| wrong(n, 1)), [true, false, true]);
+    }
+
+    /// The record reports each difference: a decision that offers what the names and costs do not
+    /// say, and a log that does not show what a play does.
+    #[test]
+    fn the_names_record_reports_each_difference() {
+        let played = |hand: &[CardId], by: &[CardId]| {
+            let mut g = Game::new(&["Horn of Plenty", "Shop", "Remake", "Village", "Smithy"]);
+            g.ask_everything();
+            g.arrange(P0, hand, &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            for &c in by {
+                g.play(c);
+            }
+            g
+        };
+        let offers = |r: NameRecord, decided: &Game, s: &State| {
+            r.offered(s, decided.s.decision().expect("a decision"), &decided.s.legal()).unwrap_or_default()
+        };
+        let none = NameRecord::default();
+        let horn = played(&[id::HORN_OF_PLENTY], &[id::HORN_OF_PLENTY]);
+        let more = played(&[id::VILLAGE, id::HORN_OF_PLENTY], &[id::VILLAGE, id::HORN_OF_PLENTY]);
+        assert_eq!(offers(none, &horn, &horn.s), "");
+        assert!(offers(none, &horn, &more.s).contains("Horn of Plenty offers"));
+        let shop = played(&[id::SHOP, id::VILLAGE], &[id::SHOP]);
+        let other = played(&[id::SHOP, id::SMITHY], &[id::SHOP]);
+        assert_eq!(offers(none, &shop, &shop.s), "");
+        assert!(offers(none, &shop, &other.s).contains("Shop offers"));
+        let mut remake = played(&[id::REMAKE, id::ESTATE], &[id::REMAKE]);
+        let mut record = NameRecord::default();
+        record.see(&remake.s, remake.s.decision().expect("Remake asks"), Choice::Card(id::ESTATE));
+        remake.step(Choice::Card(id::ESTATE));
+        assert_eq!(offers(record, &remake, &remake.s), "");
+        assert!(offers(none, &remake, &remake.s).contains("Remake offers"));
+
+        let g = Game::new(&["Menagerie", "Carnival", "Hunting Party", "Soothsayer"]);
+        let d = g.s.decision().expect("a decision");
+        let says = |log: &[Entry]| {
+            let mut r = NameRecord { turn: g.s.turn.number, ..NameRecord::default() };
+            r.differs(&g.s, &g.s, d, log, 0).unwrap_or_default()
+        };
+        let play = |card| Entry::Played { player: P0, card, how: crate::view::Play::Entered };
+        let moved = |player, verb, cards: &[CardId]| {
+            let count = cards.len() as u16;
+            Entry::Moved { player, verb, count, cards: cards.to_vec(), top: None }
+        };
+        let shown = moved(P0, Verb::RevealHand, &[id::COPPER, id::COPPER]);
+        let drawn = |n| moved(P0, Verb::Draw, &vec![id::COPPER; n]);
+        assert_eq!(says(&[play(id::MENAGERIE), shown.clone(), drawn(1)]), "");
+        assert!(says(&[play(id::MENAGERIE), shown.clone(), drawn(3)]).contains("Menagerie drew"));
+        let four = moved(P0, Verb::RevealInPlace, &[id::COPPER, id::ESTATE]);
+        let take = |c| moved(P0, Verb::TopToHand, &[c]);
+        assert_eq!(says(&[play(id::CARNIVAL), four.clone(), take(id::COPPER), take(id::ESTATE)]), "");
+        assert!(says(&[play(id::CARNIVAL), four, take(id::COPPER)]).contains("Carnival showed"));
+        assert_eq!(says(&[play(id::HUNTING_PARTY), shown.clone(), take(id::ESTATE)]), "");
+        assert!(says(&[play(id::HUNTING_PARTY), shown, take(id::COPPER)]).contains("Hunting Party, with"));
+        let curse = moved(P1, Verb::Gain, &[id::CURSE]);
+        let owed = moved(P1, Verb::Draw, &[id::COPPER]);
+        assert_eq!(says(&[play(id::SOOTHSAYER), curse.clone(), owed]), "");
+        assert!(says(&[play(id::SOOTHSAYER), curse]).contains("drew 1 fewer"));
+
+        assert_eq!([4, 5, 9, 10].map(fairgrounds), [0, 2, 2, 4]);
+        let trashes = |c| horn_trashes(id::HORN_OF_PLENTY, 0, c);
+        assert_eq!([id::ESTATE, id::COPPER].map(trashes), [true, false]);
     }
 }

@@ -219,4 +219,16 @@ mod tests {
         });
         alike(P0, w, 1, playing(&[id::JESTER]));
     }
+
+    #[test]
+    fn the_victims_hand_is_hidden() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = [id::COPPER; 16];
+            top[12] = y;
+            g.arrange(P0, &[id::JESTER], &[id::COPPER; 16], &[], &[]);
+            g.arrange(P1, &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P0, w, 0, playing(&[id::JESTER]));
+    }
 }

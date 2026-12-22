@@ -98,4 +98,15 @@ mod tests {
         g.play(id::MENAGERIE);
         assert_eq!(g.size(Loc::Hand(P1)), 4);
     }
+
+    /// The hand is shown before the draw: what is drawn is its owner's to know.
+    #[test]
+    fn the_draw_is_hidden() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let top = [x, id::DUCHY, id::COPPER, y, id::COPPER, id::COPPER];
+            g.arrange(P0, &[id::MENAGERIE, id::COPPER, id::ESTATE], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 1, playing(&[id::MENAGERIE]));
+    }
 }

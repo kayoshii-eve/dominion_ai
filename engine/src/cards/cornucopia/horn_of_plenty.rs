@@ -168,4 +168,22 @@ mod tests {
         g.step(card(id::ESTATE));
         assert_eq!((g.count(Loc::InPlay(P1), HORN), g.count(Loc::Discard(P0), id::ESTATE)), (1, before + 1));
     }
+
+    /// The second follow of a Reckless play counts without the card the first one trashed.
+    #[test]
+    fn reckless_gains_a_victory_card_first() {
+        let piles = ["Horn of Plenty", "Village"];
+        let mut g = Game::traits(&piles, &["Reckless"], &[("Reckless", "Horn of Plenty")]);
+        g.arrange(P0, &[id::VILLAGE, id::COPPER, HORN], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        for c in [id::VILLAGE, id::COPPER, HORN] {
+            g.play(c);
+        }
+        assert_eq!(cap(&g), 3);
+        let trashed = g.count(Loc::Trash, HORN);
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Trash, HORN), cap(&g)), (trashed + 1, 2));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Trash, HORN), g.count(Loc::Discard(P0), id::ESTATE)), (trashed + 1, 2));
+    }
 }

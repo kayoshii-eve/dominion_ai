@@ -176,4 +176,16 @@ mod tests {
     fn the_draw_is_hidden() {
         alike(P1, drawing(&PILES, id::HAMLET, 1), 1, playing(&[id::HAMLET]));
     }
+
+    #[test]
+    fn the_cards_kept_are_hidden() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let hand = [id::HAMLET, x, id::ESTATE, id::COPPER, id::COPPER];
+            let mut top = [id::COPPER; 16];
+            top[12] = y;
+            g.arrange(P0, &hand, &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 0, playing(&[id::HAMLET, id::ESTATE]));
+    }
 }

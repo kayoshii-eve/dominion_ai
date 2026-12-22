@@ -179,4 +179,30 @@ mod tests {
         assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.count(Loc::Discard(P1), id::SILVER)), (before + 1, 0));
         assert_eq!(g.count(Loc::PossessedTrash(P1), id::ESTATE), 1);
     }
+
+    #[test]
+    fn the_cards_kept_are_hidden() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let hand = [id::REMAKE, id::ESTATE, id::COPPER, x, id::COPPER, id::COPPER];
+            let mut top = [id::COPPER; 12];
+            top[6] = y;
+            g.arrange(P0, &hand, &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 1, playing(&[id::REMAKE, id::ESTATE, id::COPPER]));
+    }
+
+    /// The trashed card costs what it costs now, not what is printed on it.
+    #[test]
+    fn a_cheap_card_is_trashed_at_its_cost() {
+        let mut g = Game::traits(&["Remake", "Smithy", "Village", "Throne Room"], &["Cheap"], &[("Cheap", "Smithy")]);
+        g.ask_everything();
+        g.arrange(P0, &[id::REMAKE, id::SMITHY], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::REMAKE);
+        g.step(card(id::SMITHY));
+        let mut names = offered(&g.legal());
+        names.sort();
+        assert_eq!(names, [Some("Remake"), Some("Throne Room")]);
+    }
 }

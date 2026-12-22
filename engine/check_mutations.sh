@@ -1356,9 +1356,6 @@ expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "edit src/cards/adventures/coin_of_the_realm.rs 's/add_actions\(2\)/add_actions(1)/'" \
   "called_after_an_action_in_play_it_gives_two_actions"
 
-if [[ $list == yes ]]; then
-  exit 0
-fi
 expect fairgrounds_counts_four_names "test result: FAILED" \
   "edit src/cards/cornucopia/fairgrounds.rs 's/\/ 5 \* 2/\/ 4 * 2/'" \
   "cards::cornucopia::fairgrounds::"
@@ -1401,6 +1398,43 @@ expect jester_gives_mine_away "test result: FAILED" \
 expect soothsayer_draws_without_a_curse "test result: FAILED" \
   "edit src/cards/guilds/soothsayer.rs 's/did\.moved > 0/true/'" \
   "cards::guilds::soothsayer::"
+expect names_record_forgets_the_trashed_cost "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/self\.trashed = s\.slot_of\(card\)[^;]*;/let _ = card;/'" \
+  "selfcheck::names::"
+expect names_record_offers_nothing_wrong "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/\(got != want\)\.then/false.then/'" \
+  "selfcheck::names::"
+expect names_record_reads_no_log "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
+  "selfcheck::names::"
+expect names_record_skips_menagerie "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, asks\)/None/'" \
+  "selfcheck::names::"
+expect names_record_skips_carnival "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/carnival\(\*player, &log\[i \+ 1\.\.\]\),/None,/'" \
+  "selfcheck::names::"
+expect names_record_skips_hunting_party "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/hunting_party\(\*player, &log\[i \+ 1\.\.\]\),/None,/'" \
+  "selfcheck::names::"
+expect names_record_owes_soothsayer_nothing "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/owed\[player\.index\(\)\] \+= i32::from\(\*count\);/let _ = count;/'" \
+  "selfcheck::names::"
+expect names_record_counts_fairgrounds_by_four "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/names \/ 5 \* 2/names \/ 4 * 2/'" \
+  "selfcheck::names::"
+expect names_record_trashes_no_horn "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/info\(card\)\.types\.has\(Types::VICTORY\)$/false \&\& info(card).types.has(Types::VICTORY)/m'" \
+  "selfcheck::names::"
+expect carnival_leaves_the_shown_cards_apart "test result: FAILED" \
+  "edit src/cards/cornucopia/carnival.rs 's/p\.put_back\(owner\);//'" \
+  "cards::cornucopia::carnival::"
+expect hunting_party_leaves_the_shown_card_apart "test result: FAILED" \
+  "edit src/cards/cornucopia/hunting_party.rs 's/p\.put_back\(owner\);//'" \
+  "cards::cornucopia::hunting_party::"
+
+if [[ $list == yes ]]; then
+  exit 0
+fi
 
 if [[ $sharded == yes ]]; then
   echo "check_mutations: shard $shard_k/$shard_n runs ${#names[@]} of $total mutations"
