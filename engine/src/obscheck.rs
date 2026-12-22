@@ -883,7 +883,7 @@ struct Shown {
     /// left a deck, whether the viewer had seen it there, 1 or 0.
     moved: u16,
     /// The deck position, counted from the bottom, of the one card an act showed in a deck
-    /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`, `TAKEN_TO_MAT`).
+    /// (`LOOK`, `IN_PLACE`, `TOP_TO_DECK`), or that a card left (`TAKEN`, `TAKEN_OPENLY`, `TAKEN_TO_MAT`).
     at: Option<u16>,
 }
 
@@ -970,7 +970,7 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
             }
         }
         let place = match e.verb {
-            LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),
+            LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),
             IN_HAND | OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => {
                 Place::Hand
             }
@@ -1020,13 +1020,25 @@ fn all(s: &State, at: Loc) -> Counts {
     s.kinds.slots().fold(Counts::default(), |c, k| c.with(k, s.zones.count(at, k)))
 }
 
+/// The kind of the card that step `st` put onto the deck of the viewer's opponent, when it was the
+/// top of the discard pile: the viewer sees another kind on top, or no pile, and so which card went.
+fn top_gone_to_the_deck(st: Step, before: &State, after: &State, viewer: Player) -> Option<Shown> {
+    let Step::DiscardToDeck { player, .. } = st else { return None };
+    let top = |s: &State| s.zones.own[player.index()].discard_top;
+    let gone = top(before).filter(|_| player != viewer && top(before) != top(after))?;
+    let at = Some(before.zones.size(Loc::Deck(player)));
+    Some(Shown { verb: TOP_TO_DECK, player, cards: one(gone), moved: 0, at })
+}
+
 /// The card that step `st` took out of a discard pile, for `places`: its kind when the viewer
-/// sees which, else the number.
-fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player) -> Option<Shown> {
-    let player = [Player::P0, Player::P1]
-        .into_iter()
-        .find(|&p| (1..before.zones.size(Loc::Discard(p))).contains(&after.zones.size(Loc::Discard(p))))?;
-    let hidden = matches!(st, Step::DiscardToDeck { .. }) && player != viewer;
+/// sees which (`top_gone`: as the pile's top), else the number.
+fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player, top_gone: bool) -> Option<Shown> {
+    let put_back = matches!(st, Step::DiscardToDeck { .. });
+    let player = [Player::P0, Player::P1].into_iter().find(|&p| {
+        let [was, is] = [before, after].map(|s| s.zones.size(Loc::Discard(p)));
+        is < was && (is > 0 || put_back)
+    })?;
+    let hidden = put_back && player != viewer && !top_gone;
     let gone = arrived(after, before, Loc::Discard(player));
     let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
     (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
@@ -1337,6 +1349,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
         let (mut face_up, mut open) = (None, None);
         let to_mat = matches!(top, Frame::Engine(EngineFrame::Step(Step::TopToVillage { .. })));
+        let put_back = matches!(top, Frame::Engine(EngineFrame::Step(Step::DiscardToDeck { .. })));
         let mut gone: [Vec<(u16, Option<(Slot, Seen)>)>; Player::COUNT] = [Vec::new(), Vec::new()];
         if top.asking(s).is_none() {
             match top {
@@ -1367,7 +1380,9 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
                     shown.extend(group_emptied(e, &before, s, &mut unshown));
-                    shown.extend(left_the_pile(st, &before, s, viewer));
+                    let top_gone = top_gone_to_the_deck(st, &before, s, viewer);
+                    shown.extend(top_gone);
+                    shown.extend(left_the_pile(st, &before, s, viewer, top_gone.is_some()));
                     shown.extend(left_the_hand(e, &before, s));
                 }
                 // Throne Room's later plays of its card, which is in play.
@@ -1458,7 +1473,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                 shown.push(Shown { verb: TOP, player: p, cards: one(t), moved: 0, at: None });
             }
             let left = s.zones.size(Loc::Deck(p));
-            if discard > 0 && size == 0 && left > deck {
+            if discard > 0 && size == 0 && left > deck && !put_back {
                 shown.push(Shown { verb: SHUFFLE, player: p, cards: Counts::default(), moved: discard, at: None });
             }
             let openly = open.is_some_and(|e: Shown| e.player == p && e.cards.total() == deck.saturating_sub(left));
@@ -1539,8 +1554,11 @@ const GROUP_SHOWN_OUT: &str = "the open group shown out";
 /// Where it ends otherwise: Famine shuffles cards of it back.
 const GROUP_GONE: &str = "the open group gone";
 
-/// The marker `step_seen` puts where a card left a discard pile that keeps others.
+/// The marker `step_seen` puts where a card left a discard pile, but for a shuffle.
 const LEFT_PILE: &str = "taken from the discard pile";
+
+/// The top of a discard pile put onto the deck by a move that shows its card to its owner only.
+const TOP_TO_DECK: &str = "the top of the discard pile put onto the deck";
 
 /// The marker `step_seen` puts where cards left a hand by an act that shows them: played,
 /// discarded face up, trashed, set aside, or put onto the deck openly.
@@ -4187,16 +4205,15 @@ mod tests {
     }
 
     /// The verdict on two worlds of P1's cards, each `[hand, deck from the top, discard pile]`, that
-    /// P0 observes alike, after P0 plays Werewolf at Night and P1 receives Bad Omens.
-    fn bad_omens(
-        worlds: [[&[CardId]; 2]; 2],
-        discard: &[CardId],
-    ) -> ([State; 2], [Read; 2], Result<Option<Apart>, &'static str>) {
+    /// P0 observes alike, after P0 plays Werewolf at Night and P1 receives Bad Omens. P0 knows of the
+    /// discard pile its top only, the last card named.
+    fn bad_omens(worlds: [[&[CardId]; 3]; 2]) -> ([State; 2], [Read; 2], Result<Option<Apart>, &'static str>) {
         use crate::selfcheck::kit::{card, Game, P0, P1};
-        let worlds = worlds.map(|[hand, deck]| {
+        let worlds = worlds.map(|[hand, deck, discard]| {
             let mut g = Game::new(&["Werewolf", "Village", "Smithy"]);
             g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 5], &[], &[]);
             g.arrange(P1, hand, deck, &[], discard);
+            g.hide_discard(P1);
             g.set_hexes(&[id::BAD_OMENS]);
             g.action_phase();
             g.until(P0, Phase::Night);
@@ -4208,21 +4225,56 @@ mod tests {
         ([a, b], reads, verdict)
     }
 
+    /// Harbinger takes an Estate from P0's discard pile, the last one in world A and one of two in
+    /// world B, an Estate on top of both. P1 sees the top go in A and so knows the Estate on the deck,
+    /// which the reading says where it lies; in B P1 sees nothing go but one card. The only card of a
+    /// pile is read the same way, and is no shuffle.
+    #[test]
+    fn the_top_that_went_onto_the_deck_is_read_where_it_lies() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (c, e, g) = (id::COPPER, id::ESTATE, id::GOLD);
+        let harbinger = |worlds: [(&[CardId], &[CardId]); 2]| {
+            let worlds = worlds.map(|(deck, discard)| {
+                let mut g = Game::new(&["Harbinger"]);
+                g.arrange(P0, &[id::HARBINGER], deck, &[], discard);
+                g.hide_discard(P0);
+                g.action_phase();
+                g.s
+            });
+            assert_eq!(worlds[0].observe(P1), worlds[1].observe(P1), "P1 cannot tell the worlds apart before");
+            let ([a, b], reads) = stepped(worlds, P1, &[card(id::HARBINGER), card(e)], 5);
+            (verdict(&a, &b, P1, &reads), reads, a.slot_of(e).expect("a card of the game"))
+        };
+        let ([put, left], hidden) =
+            ([TOP_TO_DECK, LEFT_PILE], Shown { moved: 1, ..ev(LEFT_PILE, P0, Counts::default()) });
+        let of = |r: &Read, verbs: &[&str]| -> Vec<Shown> {
+            r.shown.iter().filter(|x| verbs.contains(&x.verb)).copied().collect()
+        };
+
+        let (verdict, reads, estate) = harbinger([(&[c, e], &[g, e]), (&[c, g], &[e, e])]);
+        let gone = |at| vec![Shown { at: Some(at), ..ev(put, P0, one(estate)) }, ev(left, P0, one(estate))];
+        assert_eq!(verdict, Ok(Some(Apart::Observed)));
+        assert_eq!(reads.each_ref().map(|r| of(r, &[put, left])), [gone(1), vec![hidden]]);
+
+        let (verdict, reads, _) = harbinger([(&[c, g], &[e]), (&[c, g], &[e])]);
+        assert_eq!(verdict, Ok(None));
+        assert_eq!(of(&reads[0], &[put, left, SHUFFLE]), gone(1));
+    }
+
     fn tops(r: &Read) -> Vec<Counts> {
         r.shown.iter().filter(|e| e.verb == TOP && e.player == Player::P1).map(|e| e.cards).collect()
     }
 
-    /// Pair 4335 of `hand_worlds` at seed 20262214, pool 39: Bad Omens puts P1's deck on the discard
-    /// pile, a Copper on top in one world and an Estate in the other, and takes two Coppers out. The
-    /// pile's marks held an Estate already and hold a Copper still, or the Copper on top may be one
-    /// of those that left: P0 can prove the same of both piles. A pile whose marks hold neither
-    /// kind lost what P0 saw, and the pair fails.
+    /// Bad Omens puts P1's deck on the discard pile, a Copper on top in one world and an Estate in the
+    /// other, and takes two Coppers out, the last there are. An Estate is then on top of both: the
+    /// Copper that was on top has left, and the pile's marks hold the Estate, so P0 can prove the same
+    /// of both piles. A pile whose marks hold no Estate lost what P0 saw, and the pair fails.
     #[test]
     fn a_top_covered_in_the_step_is_forgotten_only_when_the_pile_s_marks_hold_it() {
         use crate::selfcheck::kit::P0;
         let (c, e, s) = (id::COPPER, id::ESTATE, id::CURSE);
-        let worlds: [[&[CardId]; 2]; 2] = [[&[e, c, s], &[c, s]], [&[c, c, s], &[e, s]]];
-        let ([a, b], reads, verdict) = bad_omens(worlds, &[e, c, c, c]);
+        let ([a, b], reads, verdict) =
+            bad_omens([[&[e, c, s], &[c, s], &[c, s, e]], [&[s, c, s], &[e, s], &[c, c, e]]]);
         assert_ne!(tops(&reads[0])[0], tops(&reads[1])[0], "the tops that passed");
         assert_eq!(verdict, Ok(Some(Apart::Forgotten { famine: false })));
 
@@ -4239,9 +4291,8 @@ mod tests {
     fn a_top_that_may_have_left_the_pile_is_forgotten() {
         use crate::selfcheck::kit::P1;
         let (c, e, s) = (id::COPPER, id::ESTATE, id::CURSE);
-        let worlds: [[&[CardId]; 2]; 2] = [[&[e, c, s], &[c, s]], [&[c, c, s], &[e, s]]];
-        // World A's pile then holds two Coppers with the deck's, world B's two of its own.
-        let ([a, b], reads, _) = bad_omens(worlds, &[e, c, c]);
+        // World A's pile then holds three Coppers with the deck's, world B's two of its own.
+        let ([a, b], reads, _) = bad_omens([[&[e, c, s], &[c, s], &[e, c, c]], [&[c, c, s], &[e, s], &[e, c, c]]]);
         let coppers = [&a, &b].map(|w| w.count(Loc::Discard(P1), w.slot_of(c).expect("Copper")));
         assert_eq!(coppers, [1, 0], "one Copper more in world A");
         let top = |k: CardId| ev(TOP, P1, one(a.slot_of(k).expect("a card of the game")));
