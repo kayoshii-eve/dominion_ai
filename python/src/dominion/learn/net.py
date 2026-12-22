@@ -1,0 +1,67 @@
+"""The policy and value network over a feature batch (``dominion.learn.features``).
+
+Every card slot goes through one encoder of (card embedding, 17 counts); the present slots are
+pooled by sum and by maximum, so the output does not depend on the order of the slots. A trunk
+reads the pooled vector and the context. The policy head gives the ``FIRST_CARD`` actions that
+are not cards (modes and Stop) and one vector, whose inner product with each card's embedding is
+that card's logit. The value head gives one number, the predicted return (for stage 1, minus the
+own turns left).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+from dominion import FIRST_CARD
+from dominion.learn.features import CARDS, CONTEXT, COUNTS, NO_CARD, Features
+
+
+@dataclass(frozen=True)
+class NetConfig:
+    """The sizes of the network (docs/design/stage1-learner.md)."""
+
+    embed: int = 32
+    slot: int = 64
+    trunk: int = 128
+
+
+def _layers(inputs: int, width: int) -> nn.Sequential:
+    return nn.Sequential(nn.Linear(inputs, width), nn.ReLU(), nn.Linear(width, width), nn.ReLU())
+
+
+def to_torch(features: Features, device: torch.device | str = "cpu") -> Features:
+    """The same batch as tensors on ``device``; on the CPU they share the arrays' memory."""
+    return Features(*(torch.from_numpy(a).to(device) for a in features))
+
+
+class PolicyValueNet(nn.Module):
+    def __init__(self, config: NetConfig = NetConfig()):
+        super().__init__()
+        self.config = config
+        # The last row stands for "no card" and stays zero.
+        self.embed = nn.Embedding(CARDS + 1, config.embed, padding_idx=NO_CARD)
+        self.slot = _layers(config.embed + COUNTS, config.slot)
+        self.trunk = _layers(2 * config.slot + CONTEXT + 2 * config.embed, config.trunk)
+        self.policy = nn.Linear(config.trunk, FIRST_CARD + config.embed)
+        self.value = nn.Linear(config.trunk, 1)
+
+    def forward(self, features: Features) -> tuple[torch.Tensor, torch.Tensor]:
+        """Log-probabilities ``(n, ACTIONS)`` and values ``(n,)`` of a batch of tensors.
+
+        An action outside the mask has probability exactly 0: its log-probability is the most
+        negative finite float32 rather than -inf, so ``p * log p`` is 0 and not NaN.
+        """
+        card, counts, present, context, context_card, mask = features
+        slots = self.slot(torch.cat([self.embed(card), counts], -1))
+        # The encoder ends in a ReLU, so a zeroed absent slot changes neither the sum nor the maximum.
+        slots = slots * present.unsqueeze(-1)
+        hidden = self.trunk(
+            torch.cat([slots.sum(1), slots.amax(1), context, self.embed(context_card).flatten(1)], -1)
+        )
+        other, query = self.policy(hidden).split([FIRST_CARD, self.config.embed], -1)
+        logits = torch.cat([other, query @ self.embed.weight[:CARDS].T], -1)
+        logits = logits.masked_fill(~mask, torch.finfo(logits.dtype).min)
+        return logits.log_softmax(-1), self.value(hidden).squeeze(-1)
