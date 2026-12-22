@@ -614,7 +614,7 @@ impl Kingdom {
     }
 
     /// `start` without the check that the engine runs every card: for tests that need a card
-    /// the loop does not run in a zone (an unsafe Treasure in hand).
+    /// the loop does not run in a zone (Werewolf in hand).
     pub(in crate::kernel) fn build(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         let ids = self.kinds();
         if ids.len() > MAX_KINDS {

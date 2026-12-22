@@ -379,7 +379,7 @@ fn check_start(s: &State) -> Found {
     for p in [Player::P0, Player::P1] {
         let (coppers, estates) = (count(id::COPPER, p), count(id::ESTATE, p));
         if (coppers, estates) != (7 - heirlooms, 3) || cards_of(s, p).total() != 10 {
-            wrong = Some(id::COPPER);
+            wrong = Some(if coppers == 7 - heirlooms { id::ESTATE } else { id::COPPER });
         }
     }
     let pile = s.slot_of(id::COPPER).map_or(0, |k| s.count(Loc::Supply, k));
@@ -3034,8 +3034,8 @@ mod tests {
         }
     }
 
-    /// The first check of a game: a Copper too many or too few with a player, or an Heirloom in
-    /// the Supply, fails.
+    /// The first check of a game: a card too many with a player, an Heirloom in the Supply, or a
+    /// Copper pile without the Coppers the Heirlooms replaced, fails.
     #[test]
     fn the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply() {
         use kit::*;
@@ -3044,6 +3044,9 @@ mod tests {
         let mut deck = g;
         deck.to_mat(P1, id::COPPER);
         failed(check_start(&deck.s), Failure::Census, "Copper");
+        let mut estate = g;
+        estate.to_mat(P1, id::ESTATE);
+        failed(check_start(&estate.s), Failure::Census, "Estate");
         let mut supply = g;
         supply.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1);
         failed(check_start(&supply.s), Failure::Census, "Cursed Gold");

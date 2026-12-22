@@ -2275,11 +2275,7 @@ mod rules {
     /// unsafe.
     #[test]
     fn play_all_plays_exactly_the_treasures_marked_safe() {
-        let mut k = Kingdom::EMPTY;
-        k.piles.push(id::POOKA);
-        let mut rng = Capped::test(3);
-        let s = k.build(Rules::default(), &mut rng).expect("built");
-        let mut g = Game { s, rng };
+        let mut g = Game::new(&["Pooka"], Rules::default());
         g.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1); // for `hand` to give out
         g.hand(P0, &[(id::COPPER, 2), (id::SILVER, 1), (id::GOLD, 1), (id::CURSED_GOLD, 1), (id::ESTATE, 1)]);
         g.action_phase();
@@ -2706,8 +2702,8 @@ mod rules {
 
     /// Dominion-Alchemy-Rules p.5 and the 2023 errata: victory tokens a player gets stay with
     /// that player, in a possessed turn too; of the tokens the possessed player would get, only
-    /// Debt goes to the possessor. No card setup accepts gives tokens, so the step runs on its
-    /// own, in P0's turn and then in P1's turn possessed by P0.
+    /// Debt goes to the possessor. The step alone, in P0's turn and then in P1's turn possessed
+    /// by P0; Tomb's games are in `cards/empires/tomb.rs`.
     #[test]
     fn victory_tokens_of_a_possessed_turn_stay_with_the_possessed_player() {
         let mut g = Game::new(&["Possession"], Rules::default());
@@ -2720,8 +2716,8 @@ mod rules {
         assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (0, 4), "P1 possessed by P0: P1 keeps them");
     }
 
-    /// The same on a game path: P0 plays Possession, and in P1's possessed turn a step gives P1
-    /// two victory tokens, as a card played there would. After the turn P1 holds them, and they
+    /// The same to the end of a game: P0 plays Possession, and in P1's possessed turn a step gives
+    /// P1 two victory tokens. After the turn P1 holds them, and they
     /// count for P1 when the game ends.
     #[test]
     fn victory_tokens_got_in_a_possessed_turn_count_for_the_possessed_player_at_the_end() {
