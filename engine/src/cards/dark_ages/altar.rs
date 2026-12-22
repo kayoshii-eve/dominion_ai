@@ -139,4 +139,18 @@ mod tests {
             g.step(Choice::Stop);
         }
     }
+
+    /// It gives no Action, and the hand is not shown: the worlds swap a card in hand and one on
+    /// the deck.
+    #[test]
+    fn the_hand_stays_hidden() {
+        let w = worlds(&["Altar"], id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::ALTAR, id::ESTATE, x], &[id::COPPER, y], &[], &[]);
+            g.action_phase();
+        });
+        let mut g = w[0].clone();
+        g.play(id::ALTAR);
+        assert_eq!(g.actions(), 0);
+        alike(P1, w, 1, playing(&[id::ALTAR, id::ESTATE]));
+    }
 }

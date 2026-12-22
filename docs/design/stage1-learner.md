@@ -67,7 +67,8 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 - 自分のターンの番号（`own_turn_of`、[one-player-form.md](one-player-form.md) の数え方。学習者の最初のターンが 1）を、学習者の k 番目の決定（k = 1, 2, …, K）で n_k とする。n_1 = 1 で、K 番目の決定は目標に届くターン T にある（n_K = T）。k 番目の行動の報酬は −(n_{k+1} − n_k)（k = K では n_{K+1} = n_K として 0）で、1 番目の行動にはさらに −1 を足す（ターン 0 から最初のターン 1 への増分を、最初の行動が持つ）。合計は −(T − 1) − 1 = −T になる。
 - 上限 C（提案は自分のターンで 100、`turn_limit` は 2C）で切れた局と、目標に届かずに終わった局（例: 目標 2 の局が3山で先に終わる）は、最後の行動の報酬を直して合計を −C にする。T の局の合計は −T なので、2 つは同じ目盛りで、学ぶものは min(T, C) の平均である。
 - 目標 2 と 3 は対局の終わりと同じ時に届くので、局の終わりがそのまま課題の終わりになる。目標 1 は対局の途中で届くので、その後を学習者の外の規則で終わりまで進めることになる。BigMoney（`dominion.policies.BigMoney`）では 4 枚目が 16.86 ターン、終わりが 25.93 ターンなので（どちらも [one-player-form.md](one-player-form.md) の表）、行の約 35% が学習に使われない（そこからの推定）。1行だけ新しい対局に替える `VecEnv` の呼び出しがあれば消える。エンジンへの頼みとして統括に返す。
-- 学習の報酬には、最適な方策を変えない形の加算だけをする。サーベイ A もその形に限ると書く（未確認、[ai-methods-survey.md](../research/ai-methods-survey.md)）。加算なしでは学べない。一様な方策は 4 枚目の Province に届かず、返り値がどの局も −C になるためである（[solitaire-training.md](../research/solitaire-training.md)）。状態の関数 φ（持っている Province の枚数と、持っている Silver と Gold のコインの重み付きの和）を決め、決定の報酬に γφ(次) − φ(今) を足す。どの終わりでも φ は 0 とする。γ = 1 なので、局の加算の和は −φ(最初) = 0 になる。重みは学習の途中で 0 まで下げられる。評価と記録の返り値は加算を含まない。
+- 学習の報酬の加算は、最適な方策を変えない形を基本にする。サーベイ A もその形に限ると書く（未確認、[ai-methods-survey.md](../research/ai-methods-survey.md)）。加算なしでは学べない。一様な方策は 4 枚目の Province に届かず、返り値がどの局も −C になるためである（[solitaire-training.md](../research/solitaire-training.md)）。状態の関数 φ（持っている Province の枚数と、持っている Silver と Gold のコインの重み付きの和）を決め、決定の報酬に γφ(次) − φ(今) を足す。どの終わりでも φ は 0 とする。γ = 1 なので、局の加算の和は −φ(最初) = 0 になる。重みは学習の途中で 0 まで下げられる。評価と記録の返り値は加算を含まない。
+- 上の形でない加算は、学習の途中で重みが 0 になる、使った Action の枚数の加算だけを試せる（`--action-bonus`、既定は使わない）。方策を変えうるので、評価は本来の目標のターン数だけで比べる。1ターンの強さの課題（目標 6 は 1ターンに使えるコイン 16、目標 7 は山札を引き切る）を先に学び、その重みから本来の課題を始めることもできる（`--init-from`）。測った結果は [combo-rewards.md](../research/combo-rewards.md)。
 
 ### 物差し: 固定の規則の目標 2
 
@@ -215,7 +216,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 3. **対照 (d)**（できている）: `python/examples/evolve_rules.py` が課題の組の目標を適合度にして規則を探す。見つけた規則は `dominion.evolved`（`bot_of(王国, 目標)`）、結果の表は [evolved-rules.md](../research/evolved-rules.md) にある。依存なし。
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。
-6. **PPO の回し**（できている）: `dominion.learn.ppo`（集め、優位の推定、更新）と `python/examples/train_solitaire.py`（記録、重みの保存と再開、途中の評価、最後の比較）。テストは `python/tests/test_ppo.py`。First Game の目標 2 の学習曲線と評価の表は [solitaire-training.md](../research/solitaire-training.md) にある。
+6. **PPO の回し**（できている）: `dominion.learn.ppo`（集め、優位の推定、更新）と `python/examples/train_solitaire.py`（記録、重みの保存と再開、途中の評価、最後の比較）。テストは `python/tests/test_ppo.py`。ターンごとの量（使った Action、コイン、手札と場の札、山札の残り、廃棄した Copper と Estate、自分の札のうち手札か場にある割合）は `dominion.solitaire_env.TurnMeter` が数え、腕の比較は `python/examples/compare_arms.py` が出す。First Game の目標 2 の学習曲線と評価の表は [solitaire-training.md](../research/solitaire-training.md) にある。
 7. **規則の模倣**（できている）: `dominion.learn.imitate` が、課題の (d) の規則の答えを、合法手で覆った方策の交差エントロピーで写し、価値の頭を同じ対局の返り値に合わせる。初めは規則どうしの対局、次からは網が打った対局の全部の決定に規則の答えを付ける。`python/examples/imitate_solitaire.py` がその重みから PPO を続け、規則と対局ごとの差を出す。PPO に持ち越すのは重みだけで、Adam は空から始める。テストは `python/tests/test_ppo.py`、結果は [solitaire-training.md](../research/solitaire-training.md)。
 
 ### 評価の手順（提案）

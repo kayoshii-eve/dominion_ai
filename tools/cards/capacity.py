@@ -59,6 +59,8 @@ PILES = 12
 # Piles a `Kingdom` holds: ten and a bane. The twelfth pile of PILES goes to BEYOND.
 KINGDOM_PILES = 11
 VICTORY = {2: 8, 3: 12, 4: 12}
+# The pile sizes `kingdom_pile_size` (engine/src/setup.rs) knows beside 10 and 8.
+KINGDOM_PILE_SIZE = {"Rats": 20, "Port": 12}
 PLAYERS = (2, 3, 4)
 # Copies the data does not give. Each line names its source.
 COUNTS = {
@@ -267,9 +269,10 @@ def cap(name: str) -> int:
 def beyond(full: dict) -> tuple[list[str], int, int]:
     """What `Kingdom::pinned_bound_in` and `stack_bound_in` cannot see of the full game's worst
     kingdom when each of its first KINGDOM_PILES piles is one card with `pins` 1 (`in_place` for a Command card) of
-    `kingdom_pile_size` copies (8 for a Victory card, else 10): the records and levels past it."""
+    `kingdom_pile_size` copies (8 for a Victory card, Rats 20, Port 12, else 10): the records and levels
+    past it."""
     cards = full["cards"][:KINGDOM_PILES]
-    size = [8 if "Victory" in c["types"] else 10 for c in cards]
+    size = [KINGDOM_PILE_SIZE.get(c["id"], 8 if "Victory" in c["types"] else 10) for c in cards]
     levels = [2 if "Command" in c["types"] else 1 for c in cards]
     records = 1 + sum(size)
     chain = sum(n * lv for n, lv in zip(size, levels))

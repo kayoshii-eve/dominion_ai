@@ -3,6 +3,7 @@ against them written out, the bookkeeping of decisions that wait for their outco
 collects and fits, and that a run can be repeated and resumed."""
 
 import copy
+import hashlib
 import importlib.util
 import json
 import math
@@ -23,7 +24,7 @@ from dominion.learn.features import featurize  # noqa: E402
 from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
 from dominion.learn.ppo import Collector, Config, Decisions, Trainer, estimate, update  # noqa: E402
 from dominion.policies import BigMoney  # noqa: E402
-from dominion.solitaire_env import Resolved, SolitaireEnv  # noqa: E402
+from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter  # noqa: E402
 
 FIRST_GAME = solitaire.SETS["First Game"]
 
@@ -61,7 +62,7 @@ def hand_batch(model: PolicyValueNet, n: int = 32) -> Decisions:
     action = torch.multinomial(log_policy.exp(), 1, generator=torch.Generator().manual_seed(1))
     zeros = np.zeros(n, np.float32)
     logp = log_policy.gather(1, action)[:, 0].numpy()
-    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros)
+    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros, zeros, zeros)
 
 
 def config(**changes) -> Config:
@@ -236,6 +237,67 @@ def test_the_bonuses_of_an_episode_from_a_decision_on_sum_to_minus_its_potential
     assert phi.max() > 16 and (phi[plain.batch.id < len(first)] == 0).all()
     np.testing.assert_allclose(shaped.returns[keep], (plain.returns - weight * phi)[keep], rtol=0, atol=1e-4)
     assert np.array_equal(plain.turns, shaped.turns)
+
+
+def engine_rollouts(cap, bonus=0.0, action_bonus=0.0, potential=None):
+    """One long rollout of the Village and Council Room rule of Deck Top, with all values 0, and
+    which of its decisions belong to an episode that ended in it."""
+    env = SolitaireEnv(8, 5, solitaire.SETS["Deck Top"], 2, cap)
+    bot, game_of = evolved.bot_of("Deck Top", 1), {}
+
+    def answer(obs, mask):
+        game_of.update(zip(env.ids.tolist(), env.game.tolist()))
+        zeros = np.zeros(len(obs), np.float32)
+        return bot(obs, mask), zeros, zeros
+
+    rollout = Collector(env, 8, potential).rollout(answer, 600, 1.0, 1.0, bonus, action_bonus)
+    keep = np.array([game_of[i] in set(rollout.game.tolist()) for i in rollout.batch.id.tolist()])
+    return rollout, keep, game_of
+
+
+def test_the_action_bonus_pays_for_each_action_played_and_stays_out_of_the_turns():
+    cap, weight = 26, 0.5
+    plain, keep, game_of = engine_rollouts(cap)
+    paid, _, _ = engine_rollouts(cap, action_bonus=weight)
+    assert np.array_equal(plain.batch.id, paid.batch.id)
+    assert np.array_equal(plain.turns, paid.turns) and np.array_equal(plain.reached, paid.reached)
+    games = 1 + max(plain.game.tolist())
+    meter = TurnMeter(games, cap)
+    evaluate(evolved.bot_of("Deck Top", 1), solitaire.SETS["Deck Top"], 2, 5, games, cap=cap, rows=8, meter=meter)
+    last = dict(zip(plain.game.tolist(), plain.turns.astype(int).tolist()))
+    bonus = paid.returns - plain.returns
+    first = {}
+    for i, b in sorted(zip(plain.batch.id[keep].tolist(), bonus[keep].tolist())):
+        first.setdefault(game_of[i], b)
+    want = {g: weight * np.maximum(meter.table[g, 1 : last[g] + 1, 0], 0).sum() for g in first}
+    assert max(want.values()) > 5 * weight and first == pytest.approx(want, abs=1e-4)
+
+
+def test_the_money_potentials_bonuses_sum_to_minus_the_potential_of_the_first_state():
+    cap, weight = 26, 0.5
+    potential = Trainer(config(money_potential=2.0)).potential
+    plain, keep, _ = engine_rollouts(cap, potential=potential)
+    shaped, _, _ = engine_rollouts(cap, bonus=weight, potential=potential)
+    phi = plain.batch.phi
+    # 7 Coppers in 10 cards: 3.5 coins a turn at the start of every game.
+    assert (phi[plain.batch.id < 8] == 7.0).all() and phi.max() > 12
+    np.testing.assert_allclose(shaped.returns[keep], (plain.returns - weight * phi)[keep], rtol=0, atol=1e-4)
+    assert np.array_equal(plain.turns, shaped.turns)
+
+
+def test_the_action_bonus_falls_to_0_at_its_point_and_the_run_then_trains_on_the_goal_alone():
+    paid = config(action_bonus=0.4, action_bonus_decisions=100)
+    weights_at = [ppo.action_weight(paid, d) for d in (0, 50, 100, 101, 10_000)]
+    assert weights_at == pytest.approx([0.4, 0.2, 0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="action_bonus_decisions"):
+        Trainer(config(action_bonus=0.4))
+    runs = {}
+    for name, c in (("plain", config()), ("paid", paid)):
+        trainer = Trainer(c)
+        trainer.decisions = 100
+        assert trainer.step()["action_bonus"] == 0.0
+        runs[name] = weights(trainer)
+    assert all(torch.equal(a, b) for a, b in zip(runs["plain"], runs["paid"]))
 
 
 class Scripted:
@@ -429,6 +491,13 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     (tmp_path / "parts" / "final.json").write_text("{}")
     with pytest.raises(SystemExit, match="move it to another name"):
         train(tmp_path / "parts", 200, "--final-seed", "10003")
+    # A new run from another task's weights: with a learning rate of 0 it keeps them.
+    source = tmp_path / "whole" / "checkpoint.pt"
+    started = train(tmp_path / "from", 100, "--goal 6 --lr 0", f"--init-from {source}")
+    assert all(torch.equal(started["model"][k], v) for k, v in whole["model"].items())
+    assert json.loads(started["config"])["init_from"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    with pytest.raises(SystemExit, match="other arguments"):
+        train(tmp_path / "from", 200, "--goal 6 --lr 0")
 
 
 def rule():

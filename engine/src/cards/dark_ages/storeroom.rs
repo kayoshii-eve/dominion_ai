@@ -153,4 +153,19 @@ mod tests {
         });
         alike(P1, w, 1, playing(&[id::STOREROOM, id::ESTATE]));
     }
+
+    #[test]
+    fn a_coin_for_each_of_four_discarded() {
+        let mut g = Game::new(&["Storeroom"]);
+        let hand = [id::STOREROOM, id::ESTATE, id::ESTATE, id::DUCHY, id::CURSE, id::GOLD];
+        g.arrange(P0, &hand, &[], &[], &[]);
+        g.action_phase();
+        g.play(id::STOREROOM);
+        g.step(Choice::Stop);
+        for c in [id::ESTATE, id::ESTATE, id::DUCHY, id::CURSE] {
+            g.step(card(c));
+        }
+        g.step(Choice::Stop);
+        assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (4, 1));
+    }
 }

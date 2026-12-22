@@ -45,18 +45,16 @@ impl After<WanderingMinstrel> for Shown {
     fn resume(self, h: Hook<'_, WanderingMinstrel>, did: Outcome) {
         let owner = self.owner;
         let (s, shown) = (h.state(), did.moved.min(3) as u8);
-        let mut others = [false; 3];
-        for i in 0..shown {
-            others[i as usize] = s.known_top(owner, i).is_some_and(|c| !s.types_of(c).has(Types::ACTION));
-        }
-        // The Actions as they lie once the others, discarded from the bottom up, are gone.
-        let mut kept = (0..shown).filter(|&i| !others[i as usize]).map(|i| s.known_top(owner, i));
+        let goes = |&i: &u8| s.known_top(owner, i).is_some_and(|c| !s.types_of(c).has(Types::ACTION));
+        let others = (0..shown).filter(goes).fold(0, |bits, i| bits | 1 << i);
+        // The Actions as they lie once the others are gone.
+        let mut kept = (0..shown).filter(|i| !goes(i)).map(|i| s.known_top(owner, i));
         let first = kept.next();
         let two_kinds = kept.clone().any(|c| Some(c) != first);
         let n = first.map_or(0, |_| 1 + kept.count() as u8);
         let mut p = h.plan();
-        for i in (0..shown).rev().filter(|&i| others[i as usize]) {
-            p.discard_from_deck(owner, i);
+        if others != 0 {
+            p.discard_from_top(owner, others);
         }
         if two_kinds {
             p.ask(Place { owner, at: 0, n });
@@ -197,5 +195,22 @@ mod tests {
             g.action_phase();
         });
         alike(P1, w, 1, playing(&[id::WANDERING_MINSTREL, id::SMITHY]));
+    }
+
+    /// Q-0009: the cards discarded go together, so either can end on top.
+    #[test]
+    fn either_card_discarded_can_be_on_top() {
+        let tops: std::collections::BTreeSet<_> = (0..32)
+            .map(|seed| {
+                let mut g = Game::with(&["Wandering Minstrel", "Village"], Rules::default(), seed);
+                let top = [id::COPPER, id::CURSE, id::VILLAGE, id::ESTATE];
+                g.arrange(P0, &[id::WANDERING_MINSTREL], &top, &[], &[]);
+                g.action_phase();
+                g.play(id::WANDERING_MINSTREL);
+                assert_eq!((g.known(P1, Loc::Discard(P0)), g.seen(P1, Loc::Deck(P0), id::VILLAGE)), (2, 1));
+                g.top_of_discard(P0)
+            })
+            .collect();
+        assert_eq!(tops, [Some(id::CURSE), Some(id::ESTATE)].into());
     }
 }

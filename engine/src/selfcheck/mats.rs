@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{trashes_the_hand, TrashRecord};
+use super::TrashRecord;
 use crate::card::{Me, This};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -74,6 +74,8 @@ const TRASH_ONE: [CardId; 9] = [
     id::FORAGER,
     id::JUNK_DEALER,
 ];
+/// Rats' answer does so too, at its second pause.
+const RATS_TRASH: (Asker, u8) = (Asker::Card(id::RATS), 1);
 
 /// Where a run of a Treasure Map's acts stands in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -83,7 +85,7 @@ enum Run {
     /// The map trashed itself.
     This,
     /// And then a copy: Golds follow, as many as four and the pile allow.
-    Both { want: u8, golds: u8 },
+    Both { golds: u8 },
     /// A copy alone, by a play whose map had gone or was never in play.
     Copy,
 }
@@ -101,10 +103,8 @@ pub(super) struct MatRecord {
     /// How far the Treasure Map play in progress has got: a decision may come between its two
     /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
     run: Run,
-    /// The mat and Haven choices of the step in progress.
+    /// The choices of the step in progress.
     chosen: Vec<(Asker, u8, Player, Choice)>,
-    /// The maps a choice trashes that the log has not shown yet.
-    due: usize,
     /// Reckless cards that moved themselves out of play, to a mat or the trash.
     pub(super) reckless_gone: u64,
 }
@@ -131,22 +131,11 @@ impl MatRecord {
             self.may_strand[d.subject.index()] += 2;
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && d.kind.step == 0
-            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by));
-        self.due += usize::from(trashes_a_map);
-        if [PUT, MAT, HOLD].contains(&d.kind.asker) {
+            && ((d.kind.asker, d.kind.step) == RATS_TRASH
+                || d.kind.step == 0 && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by)));
+        if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
-    }
-
-    /// Count's second choice, in the state it is answered in: the maps in the hand that it trashes
-    /// are a choice's, as the card of `TRASH_ONE` is. It trashes one card a step, so a window over
-    /// the trash (Tomb, with Debt to pay off) puts decisions between them.
-    pub(super) fn see_hand(&mut self, s: &State, d: Decision, c: Choice) {
-        if !trashes_the_hand(d, c) {
-            return;
-        }
-        self.due += s.slot_of(id::TREASURE_MAP).map_or(0, |k| usize::from(s.count(Loc::Hand(d.subject), k)));
     }
 
     /// The first difference after the step from `before` to `s`. `logs`: what each player saw of
@@ -171,8 +160,9 @@ impl MatRecord {
             left_play(e).is_some_and(|c| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c))
         };
         self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
+        let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
         let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
-        self.maps(before, &logs[0], resolved, trashes)
+        self.maps(before, &logs[0], maps, resolved, trashes)
     }
 
     /// `p`'s mats and Havens: the other player's log holds as many moves as the choices asked for,
@@ -280,33 +270,51 @@ impl MatRecord {
     }
 
     /// Treasure Map in the public log: Golds come after a map that trashed itself and then a copy
-    /// from hand, four or as many as the pile has, and after nothing less. `resolved`: the step ended with no card's effect
+    /// from hand, four or as many as the pile has, and after nothing less. `chosen`: maps another
+    /// card's choice trashed in this step. `resolved`: the step ended with no card's effect
     /// waiting for an answer, so no play goes on. Each card a map trashed is added to `trashes`,
     /// which counts choices and sees none here. A map that a War turned up is that Hex's
     /// (`HexRecord::trashes`): the first card its receiver trashes after it.
-    fn maps(&mut self, before: &State, log: &[Entry], resolved: bool, trashes: &mut TrashRecord) -> Option<String> {
+    fn maps(
+        &mut self,
+        before: &State,
+        log: &[Entry],
+        mut chosen: usize,
+        resolved: bool,
+        trashes: &mut TrashRecord,
+    ) -> Option<String> {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
         let mut run = self.run;
+        let mut square = false;
         let mut war = None;
         for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
                 _ => (None, None),
             };
+            // A Market Square discarded in reply to a trash, and its Gold, are no part of the run.
+            if (verb, card) == (Some(Verb::Discard), Some(id::MARKET_SQUARE)) {
+                square = true;
+                continue;
+            }
             let gold = verb == Some(Verb::Gain) && card == Some(id::GOLD);
+            if std::mem::take(&mut square) && gold {
+                pile -= 1;
+                continue;
+            }
             run = match run {
                 Run::This | Run::Copy if gold => return Some(format!("Golds after one Treasure Map: {log:?}")),
-                Run::Both { want, golds } if gold => Run::Both { want, golds: golds + 1 },
-                Run::Both { want, golds } if golds != want => {
-                    return Some(format!("{golds} Golds for two Treasure Maps, {want} due: {log:?}"));
+                Run::Both { golds } if gold => Run::Both { golds: golds + 1 },
+                Run::Both { golds } if golds > 4 || golds < 4 && pile > 0 => {
+                    return Some(format!("{golds} Golds for two Treasure Maps, {pile} left: {log:?}"));
                 }
-                Run::Both { golds, .. } => {
+                Run::Both { golds } => {
                     self.counts.pairs += 1;
                     self.counts.golds += u64::from(golds);
                     Run::Out
                 }
-                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { want: pile.min(4), golds: 0 },
+                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { golds: 0 },
                 Run::This => {
                     self.counts.alone += 1;
                     Run::Out
@@ -326,8 +334,8 @@ impl MatRecord {
                     run = Run::This;
                     true
                 }
-                (Some(Verb::Trash), true) if self.due > 0 => {
-                    self.due -= 1;
+                (Some(Verb::Trash), true) if chosen > 0 => {
+                    chosen -= 1;
                     false
                 }
                 (Some(Verb::Trash), true) => {

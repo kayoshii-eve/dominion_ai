@@ -58,9 +58,10 @@ impl Decide<Ironmonger> for Keep {
     fn resume(self, h: Hook<'_, Ironmonger>, a: Fate) {
         let t = h.state().types_of(self.card);
         let mut p = h.plan();
-        if a == Fate::Discard {
-            p.discard_from_deck(self.owner, 0);
-        }
+        match a {
+            Fate::Back => p.put_back(self.owner),
+            Fate::Discard => p.discard_from_deck(self.owner, 0),
+        };
         if t.has(Types::ACTION) {
             p.add_actions(1);
         }
@@ -145,5 +146,16 @@ mod tests {
                 _ => play(g),
             });
         }
+    }
+
+    /// A Curse pays nothing.
+    #[test]
+    fn a_card_of_no_type_that_pays() {
+        let mut g = Game::new(&["Ironmonger"]);
+        g.arrange(P0, &[id::IRONMONGER], &[id::COPPER, id::CURSE, id::COPPER], &[], &[]);
+        g.action_phase();
+        g.play(id::IRONMONGER);
+        g.step(DISCARD);
+        assert_eq!((g.actions(), g.coins(), g.size(Loc::Hand(P0))), (1, 0, 1));
     }
 }

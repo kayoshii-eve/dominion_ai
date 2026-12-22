@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Where the card of kind `card` lies among the top `n` cards the owner knows.
-fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
-    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
+/// Whether a card of kind `card` is among those still looked at.
+fn looked_at(s: &State, owner: Player, card: Slot) -> bool {
+    (0..s.looked(owner)).any(|i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,18 +33,18 @@ impl Decide<Lookout> for TrashOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 3))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 3).is_some()
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card, 3) else { return };
+        let looked = h.state().looked(self.owner);
         let mut p = h.plan();
-        p.trash_from_deck(self.owner, i);
+        p.trash(self.owner, card, Loc::DeckTop(self.owner, looked));
         p.ask(DiscardOne { owner: self.owner });
     }
 }
@@ -61,18 +61,17 @@ impl Decide<Lookout> for DiscardOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 2))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 2).is_some()
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card, 2) {
-            h.plan().discard_from_deck(self.owner, i);
-        }
+        let looked = h.state().looked(self.owner);
+        h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, looked));
     }
 }
 

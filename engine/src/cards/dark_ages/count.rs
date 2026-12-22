@@ -130,7 +130,9 @@ impl Decide<Count> for Second {
             SecondMode::Coins => {
                 p.add_coins(3);
             }
-            SecondMode::TrashHand => p.then(TrashRest { owner }),
+            SecondMode::TrashHand => {
+                p.trash_hand(owner);
+            }
             SecondMode::Duchy => {
                 if let Some(duchy) = duchy {
                     p.gain(owner, duchy, GainTo::Discard);
@@ -140,41 +142,22 @@ impl Decide<Count> for Second {
     }
 }
 
-/// The whole hand, one card a step: nothing this engine runs can tell that from all at once,
-/// and a window for each card of a large hand at once would pass the frame stack with Tomb.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct TrashRest {
-    owner: Player,
-}
-
-impl Then<Count> for TrashRest {
-    fn resume(self, h: Hook<'_, Count>) {
-        let hand = Loc::Hand(self.owner);
-        let mut next = None;
-        h.state().each_kind(hand, &mut |k| next = next.or(Some(k)));
-        let Some(card) = next else { return };
-        let mut p = h.plan();
-        p.trash(self.owner, card, hand);
-        p.then(self);
-    }
-}
-
 frames!(Count => enum Frame {
     ask First(First),
     pick Discard(Discard),
     ask Topdeck(Topdeck),
     ask Second(Second),
-    then TrashRest(TrashRest),
 });
 holds!(First { owner });
 holds!(Discard { owner });
 holds!(Topdeck { owner });
 holds!(Second { owner });
-holds!(TrashRest { owner });
 
 #[cfg(test)]
 mod tests {
+    use crate::chance::Rng;
     use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
 
     const DISCARD: Choice = Choice::Mode(0);
     const TOPDECK: Choice = Choice::Mode(1);
@@ -271,5 +254,111 @@ mod tests {
         g.play(id::COUNT);
         finish(&mut g, DISCARD, COINS);
         assert_eq!(g.known(P1, Loc::Discard(P0)), 1);
+    }
+
+    /// The second choice, trash, after a Copper gained.
+    fn trashing(piles: &[&str], landscapes: &[&str], hand: &[CardId], deck: &[CardId]) -> Game {
+        let k = Kingdom::from_names(&[&["Count"][..], piles].concat(), landscapes).expect("cards the loop runs");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[&[id::COUNT][..], hand].concat(), deck, &[], &[]);
+        g.action_phase();
+        g.play(id::COUNT);
+        finish(&mut g, COPPER, TRASH);
+        g
+    }
+
+    /// Dominion-Rules-DarkAges p.3, p.6: the hand goes before anything a trashed card does. The
+    /// card a Rats draws stays, and a Market Square trashed with the hand cannot answer.
+    #[test]
+    fn the_whole_hand_goes_before_the_first_trigger() {
+        let g = trashing(&["Rats"], &[], &[id::RATS, id::CURSE], &[id::GOLD, id::SILVER]);
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Trash, id::GOLD), g.size(Loc::Hand(P0))), (1, 0, 1));
+        let g = trashing(&["Market Square"], &[], &[id::MARKET_SQUARE, id::CURSE, id::CURSE], &[]);
+        assert!(g.past_actions(), "asked {:?}", g.asks());
+        assert_eq!(g.count(Loc::Trash, id::MARKET_SQUARE), 1);
+    }
+
+    /// A Market Square that a trashed Rats draws answers the trash of each other card, also of the
+    /// last of several alike.
+    #[test]
+    fn a_reaction_drawn_answers_any_of_the_cards_trashed() {
+        for declined in 0..=3 {
+            let hand = [id::RATS, id::CURSE, id::CURSE, id::CURSE];
+            let mut g = trashing(&["Rats", "Market Square"], &[], &hand, &[id::MARKET_SQUARE]);
+            for _ in 0..declined {
+                assert_eq!(offered(&g.legal()), [None, Some("Market Square")]);
+                g.step(Choice::Stop);
+            }
+            g.step(card(id::MARKET_SQUARE));
+            assert_eq!(g.count(Loc::Discard(P0), id::GOLD), 1, "after {declined}");
+        }
+    }
+
+    fn in_a_window(g: &Game) -> bool {
+        g.asks().is_some_and(|(_, a, i)| matches!(a, Asker::Turn(_)) && i == 1)
+    }
+
+    /// Tomb gives a token for each card of a large hand, and the stack keeps a frame a kind.
+    #[test]
+    fn a_large_hand_under_tomb() {
+        let mut hand = vec![id::RATS; 3];
+        hand.extend([id::COPPER; 30]);
+        hand.extend([id::ESTATE; 5]);
+        let mut g = trashing(&["Rats"], &["Tomb"], &hand, &[id::GOLD; 3]);
+        while in_a_window(&g) {
+            g.step(g.legal()[0]);
+        }
+        assert_eq!((g.vp_tokens(), g.size(Loc::Hand(P0))), ([38, 0], 3));
+        let bound = Kingdom::from_names(&["Count", "Rats"], &["Tomb"]).expect("runs").stack_bound();
+        assert!(g.max.stack < 20 && g.max.stack <= bound, "{} frames, bound {bound}", g.max.stack);
+    }
+
+    /// With Debt that can be paid off, Tomb's window asks, and by then the whole hand is trashed.
+    #[test]
+    fn debt_is_paid_after_the_hand_is_gone() {
+        let k = Kingdom::from_names(&["Count", "Fishing Village"], &["Tomb"]).expect("runs");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::FISHING_VILLAGE, id::COUNT, id::COPPER, id::ESTATE, id::ESTATE], &[], &[], &[]);
+        g.action_phase();
+        g.set_debt(P0, 1);
+        g.play(id::FISHING_VILLAGE);
+        let trash = g.size(Loc::Trash);
+        g.play(id::COUNT);
+        finish(&mut g, COPPER, TRASH);
+        assert!(g.legal().contains(&Choice::PAY_DEBT));
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Trash) - trash, g.vp_tokens()), (0, 3, [0, 0]));
+        g.step(Choice::PAY_DEBT);
+        while g.vp_tokens() != [3, 0] {
+            g.step(g.legal()[0]);
+        }
+    }
+
+    /// Under Throne Room the second trash takes what the first one's Rats drew. Between the windows
+    /// both players' observations hold.
+    #[test]
+    fn twice_by_throne_room_under_tomb() {
+        let k = Kingdom::from_names(&["Count", "Throne Room", "Rats"], &["Tomb"]).expect("runs");
+        let mut g = Game::of(k, Rules { auto_single: false }, 17);
+        let hand = [id::THRONE_ROOM, id::COUNT, id::RATS, id::CURSE, id::CURSE, id::CURSE];
+        g.arrange(P0, &hand, &[id::ESTATE, id::GOLD], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::COUNT));
+        let mut windows = 0;
+        for tokens in [4, 5] {
+            g.step(COPPER);
+            g.step(TRASH);
+            assert_eq!(g.size(Loc::Hand(P0)), 0, "every card first");
+            while in_a_window(&g) {
+                for viewer in [P0, P1] {
+                    let o = g.s.observe(viewer);
+                    assert!(o.determinize(&mut Rng::new(3)).observe(viewer) == o);
+                }
+                windows += 1;
+                g.step(g.legal()[0]);
+            }
+            assert_eq!(g.vp_tokens(), [tokens, 0]);
+        }
+        assert_eq!((windows, g.count(Loc::Trash, id::ESTATE), g.size(Loc::Deck(P0))), (6, 4, 1));
     }
 }

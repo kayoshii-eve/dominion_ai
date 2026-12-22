@@ -81,4 +81,9 @@ mod tests {
         g.play(id::JUNK_DEALER);
         assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (2, 0));
     }
+
+    #[test]
+    fn the_card_drawn_stays_hidden() {
+        alike(P1, drawing(&["Junk Dealer"], id::JUNK_DEALER, 1), 1, playing(&[id::JUNK_DEALER]));
+    }
 }

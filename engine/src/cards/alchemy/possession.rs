@@ -539,6 +539,7 @@ mod tests {
         assert_eq!((g.seen(P0, Loc::Deck(P1), id::ESTATE), g.seen(P0, Loc::Deck(P1), id::GOLD)), (1, 1));
         assert_eq!(g.s.observe(P0).legal(), Some(g.s.legal()));
         g.step(Choice::Mode(0));
+        g.step(Choice::Mode(2));
         assert_eq!((g.count(Loc::PossessedTrash(P1), id::ESTATE), g.size(Loc::Trash)), (1, trash));
     }
 

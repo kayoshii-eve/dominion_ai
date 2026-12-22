@@ -4,13 +4,18 @@
 
 The output directory holds ``checkpoint.pt`` (weights, optimiser, counters, configuration),
 ``updates.jsonl`` (one line per update) and ``curve.jsonl`` (one line per evaluation of the most
-probable legal action). The same command resumes from the checkpoint; a training argument that
+probable legal action, with the turn measures of ``dominion.solitaire_env.TurnMeter``). The same command resumes from the checkpoint; a training argument that
 differs from the checkpoint's is refused. A run that was given ``--row-seed`` is resumed only with
 ``--row-seed``: the same number, or another to deal other games. ``--decisions`` and ``--minutes`` say when to stop,
 which happens only where the environment restarts (``--minutes 0`` trains nothing).
 
 ``--buys N`` prints what the most probable legal action buys per game, over games 0 to N-1 of
 ``--eval-seed``.
+
+Goals 6 and 7 are a turn with 16 coins to spend and a turn that draws the whole deck.
+``--init-from`` starts a new run from the weights of another run's checkpoint, of any task; the
+checkpoint records which file, by its hash. ``--money-potential``, ``--action-bonus`` and
+``--action-bonus-decisions`` are the extra training rewards of ``dominion.learn.ppo``.
 
 ``--final-seed`` evaluates the trained policy once on 2,000 games of that seed against the
 ``smithy-pure`` rule of bench/learner_budget.py on the same seed and writes ``final.json``. Give
@@ -22,6 +27,7 @@ from __future__ import annotations
 import argparse
 import collections
 import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -37,7 +43,7 @@ from dominion.layout import FIELDS, PHASES
 from dominion.learn.ppo import Config, Trainer, greedy
 from dominion.policies import choice_of
 from dominion.solitaire import GOALS, SETS
-from dominion.solitaire_env import SolitaireEnv
+from dominion.solitaire_env import STRENGTH_GOALS, SolitaireEnv, TurnMeter
 
 EVAL_ROWS = 256
 
@@ -46,7 +52,7 @@ def arguments() -> argparse.Namespace:
     d = Config(kingdom=(), goal=2, seed=1)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
-    p.add_argument("--goal", type=int, choices=tuple(GOALS), default=2)
+    p.add_argument("--goal", type=int, choices=(*GOALS, *STRENGTH_GOALS), default=2)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--row-seed", type=int, help="deals other games from here on, after a run stopped on one")
     p.add_argument("--decisions", type=int, default=20_000_000)
@@ -65,6 +71,10 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--province-bonus", type=float, default=2.0, help="turns of potential per Province owned, in training")
     p.add_argument("--treasure-bonus", type=float, default=0.25, help="turns of potential per coin of owned Silver and Gold")
     p.add_argument("--bonus-decisions", type=int, default=0, help="the bonus weight shrinks to 0 over these; 0 keeps it")
+    p.add_argument("--money-potential", type=float, default=0.0, help="turns of potential per coin an average turn yields")
+    p.add_argument("--action-bonus", type=float, default=0.0, help="turns paid per Action card played, in training")
+    p.add_argument("--action-bonus-decisions", type=int, default=0, help="the action bonus falls to 0 at these")
+    p.add_argument("--init-from", type=Path, help="checkpoint.pt whose weights a new run starts from")
     p.add_argument("--eval-seed", type=int, default=10002)
     p.add_argument("--eval-games", type=int, default=500)
     p.add_argument("--eval-every", type=int, help="decisions between evaluations (default: a tenth)")
@@ -91,6 +101,10 @@ def configuration(args: argparse.Namespace) -> Config:
         province_bonus=args.province_bonus,
         treasure_bonus=args.treasure_bonus,
         bonus_decisions=args.bonus_decisions,
+        money_potential=args.money_potential,
+        action_bonus=args.action_bonus,
+        action_bonus_decisions=args.action_bonus_decisions,
+        init_from=hashlib.sha256(args.init_from.read_bytes()).hexdigest() if args.init_from else "",
     )
 
 
@@ -104,7 +118,11 @@ def save(path: Path, trainer: Trainer) -> None:
 
 def resume(path: Path, trainer: Trainer) -> None:
     data = torch.load(path, weights_only=True)
-    saved, given = json.loads(data["config"]), json.loads(json.dumps(dataclasses.asdict(trainer.config)))
+    given = json.loads(json.dumps(dataclasses.asdict(trainer.config)))
+    # A checkpoint older than a setting was trained with that setting's default.
+    defaults = json.loads(json.dumps(dataclasses.asdict(Config(kingdom=(), goal=2, seed=1))))
+    added = ("money_potential", "action_bonus", "action_bonus_decisions", "init_from")
+    saved = {**{name: defaults[name] for name in added}, **json.loads(data["config"])}
     if differ := {name: (saved.get(name), given[name]) for name in given if saved.get(name) != given[name]}:
         raise SystemExit(f"{path} was trained with other arguments (saved, given): {differ}")
     saved_rows, given_rows = data.get("row_seed", 0), trainer.row_seed
@@ -130,8 +148,10 @@ def record(path: Path, entry: dict) -> None:
         f.write(json.dumps(entry, allow_nan=False) + "\n")
 
 
-def measure(policy, args: argparse.Namespace, seed: int, games: int) -> Evaluation:
-    return evaluate(policy, SETS[args.kingdom], args.goal, seed, games, cap=args.cap, rows=EVAL_ROWS)
+def measure(
+    policy, args: argparse.Namespace, seed: int, games: int, meter: TurnMeter | None = None
+) -> Evaluation:
+    return evaluate(policy, SETS[args.kingdom], args.goal, seed, games, cap=args.cap, rows=EVAL_ROWS, meter=meter)
 
 
 def described(evaluation: Evaluation) -> dict:
@@ -141,8 +161,11 @@ def described(evaluation: Evaluation) -> dict:
 
 def point(trainer: Trainer, args: argparse.Namespace) -> None:
     start = time.perf_counter()
-    result = described(measure(greedy(trainer.model), args, args.eval_seed, args.eval_games))
+    meter = TurnMeter(args.eval_games, args.cap)
+    evaluation = measure(greedy(trainer.model), args, args.eval_seed, args.eval_games, meter)
+    result = described(evaluation)
     entry = {"update": trainer.updates, "decisions": trainer.decisions, "episodes": trainer.episodes, **result}
+    entry.update(meter.means(evaluation.values))
     entry["seconds"] = time.perf_counter() - start
     record(args.out / "curve.jsonl", entry)
     print(
@@ -152,12 +175,12 @@ def point(trainer: Trainer, args: argparse.Namespace) -> None:
     )
 
 
-def buys(trainer: Trainer, args: argparse.Namespace) -> None:
+def buys(policy, args: argparse.Namespace) -> None:
     kingdom = SETS[args.kingdom]
     names = {choice_of(n): n for n in (*kingdom, "Copper", "Silver", "Gold", "Estate", "Duchy", "Province", "Curse")}
     names[STOP] = "nothing"
     env = SolitaireEnv(EVAL_ROWS, args.eval_seed, kingdom, args.goal, args.cap)
-    policy, counts, done = greedy(trainer.model), collections.Counter(), set()
+    counts, done = collections.Counter(), set()
     while not done.issuperset(range(args.buys)):
         actions = policy(env.obs, env.mask)
         buying = (env.obs[:, FIELDS["asker_kind"].offset] == 0) & (
@@ -205,6 +228,8 @@ def main() -> None:
     if checkpoint.exists():
         resume(checkpoint, trainer)
         print(f"resumed at update {trainer.updates}, decisions {trainer.decisions}", flush=True)
+    elif args.init_from:
+        trainer.model.load_state_dict(torch.load(args.init_from, weights_only=True)["model"])
     keep_up_to(updates, trainer.updates)
     keep_up_to(curve, trainer.updates)
     every = args.eval_every or max(1, args.decisions // 10)
@@ -242,7 +267,7 @@ def main() -> None:
         flush=True,
     )
     if args.buys:
-        buys(trainer, args)
+        buys(greedy(trainer.model), args)
     if args.final_seed is not None:
         final(trainer, args)
 

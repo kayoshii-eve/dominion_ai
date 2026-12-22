@@ -127,4 +127,14 @@ mod tests {
         g.step(card(id::GOLD));
         assert_eq!((g.coins(), g.count(Loc::Trash, id::GOLD), g.count(Loc::PossessedTrash(P1), id::GOLD)), (1, 0, 1));
     }
+
+    /// The hand is not shown: the worlds swap a card in hand and one on the deck.
+    #[test]
+    fn the_hand_stays_hidden() {
+        let w = worlds(&["Forager"], id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::FORAGER, id::ESTATE, x], &[id::COPPER, y], &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 1, playing(&[id::FORAGER, id::ESTATE]));
+    }
 }
