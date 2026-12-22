@@ -735,6 +735,18 @@ expect started_turn_not_compared "test result: FAILED" \
 expect only_the_last_started_turn_kept "test result: FAILED" \
   "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
   "a_turn_that_passes_within_a_step_is_compared"
+expect opened_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_opened\(\)\.iter\(\)\.find_map/steps.take_opened().iter().skip(1).find_map/'" \
+  "the_step_that_closes_the_start_of_turn_window_is_compared"
+expect opened_hand_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && now\.hand != hand\)/ \&\& false)/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect opened_hand_compared_when_it_may_run_short "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(at\.hand >= gone && /(/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect debt_paid_in_the_window_not_read "test result: FAILED" \
+  "edit src/selfcheck.rs 's/now\.coins \+ at\.debt - now\.debt/now.coins/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
 expect untold_replay_not_counted "test result: FAILED" \
   "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
   "a_replay_the_record_cannot_tell_is_read_from_the_log"

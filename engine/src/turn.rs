@@ -1123,7 +1123,12 @@ impl Paused for EngineFrame {
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         match self {
             EngineFrame::StartTurn => start_turn(s, steps),
-            EngineFrame::SetPhase(phase) => s.turn.phase = phase,
+            EngineFrame::SetPhase(phase) => {
+                if phase == Phase::Action {
+                    steps.window_closed(s);
+                }
+                s.turn.phase = phase;
+            }
             EngineFrame::UseAction => s.turn.actions = s.turn.actions.saturating_sub(1),
             EngineFrame::Pay(card) => pay(s, s.cost_of(card)),
             EngineFrame::Event { player, index } => buy_event(s, steps, player, index, chance),
