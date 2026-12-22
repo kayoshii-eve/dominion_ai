@@ -3881,6 +3881,12 @@ mod tests {
             r.differs(&look.s, s, &log, &fired([[1, 0], [0, 0]])).unwrap_or_default()
         };
         assert_eq!(after(&taken.s, Some(id::GOLD)), "");
+        // A second Lookout within the step looks at three Rats: the cards looked at before are others.
+        let mut again = vec![moved(P0, Verb::DiscardFromDeck, id::GOLD)];
+        again.push(Entry::Moved { player: P0, verb: Verb::Look, count: 3, cards: vec![id::RATS; 3], top: None });
+        again.extend([Verb::TrashFromDeck, Verb::Draw, Verb::DiscardFromDeck].map(|v| moved(P0, v, id::RATS)));
+        let mut r = TriggerRecord::of(&look.s).expect("a game with the cards");
+        assert_eq!(r.differs(&look.s, &taken.s, &again, &fired([[1, 0], [0, 0]])), None);
         for (more, s) in [(Some(id::COPPER), &taken.s), (None, &taken.s)] {
             assert!(after(s, more).contains("which lie apart"), "{more:?}: {}", after(s, more));
         }
