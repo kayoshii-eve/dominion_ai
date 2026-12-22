@@ -1083,9 +1083,10 @@ mod tests {
     /// kingdom. A copy of the table with that one value lowered by one is compared with the
     /// table on the kingdom of the row's card alone (the base piles alone for a basic card,
     /// Possession's kingdom for Potion, Pooka's for Cursed Gold), with Tomb when the card
-    /// trashes. The stack bound is the deepest row's term plus the card players: a kingdom with more kinds adds competing terms and can raise the kingdom-wide
-    /// `fires` and `starts`, which raises every row's window term, so a value slack in its own
-    /// card's kingdom is slack in every kingdom. The pending and pinned bounds are sums, so their
+    /// trashes. The stack bound is the deepest row's term plus the card players: a kingdom with
+    /// more kinds adds competing terms and can raise the kingdom-wide `fires` and `starts`, which
+    /// raises every row's window term, so a value slack in its own card's kingdom is slack in
+    /// every kingdom. The pending and pinned bounds are sums, so their
     /// columns set them wherever their card is. The test prints each value and pins the slack
     /// ones: most are below the five frames of a Treasure's play from "play all", which every
     /// kingdom has (Copper), or below the window term of their own play.
@@ -1358,8 +1359,8 @@ mod tests {
     /// - `stack_bound` is the depth of the deepest kind, which grows with the greatest `fires`
     ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
     ///   With the greatest `fires` and `starts` of the whole table, Tomb's windows over every kind
-    ///   that trashes, and the largest terms of the players, no kingdom exceeds it. The test also builds the kingdom of every card player,
-    ///   the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
+    ///   that trashes, and the largest terms of the players, no kingdom exceeds it. The test also
+    ///   builds the kingdom of every card player, the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
     ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
     ///   one.
     #[test]

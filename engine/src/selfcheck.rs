@@ -160,11 +160,11 @@ const fn with_tomb() -> [&'static str; 39] {
 }
 
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
-/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession,
-/// all of them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`),
-/// those and the two Traits (36, `TRAIT_POOL`), or those, Tomb and Pooka (37, `TOMB_POOL`). Each draws, seed for seed, the kingdoms
-/// the self-check drew when its last card was the newest one the engine ran, so the games of
-/// a kingdom without the newer cards compare byte for byte.
+/// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
+/// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
+/// the two Traits (36, `TRAIT_POOL`), or those, Tomb and Pooka (37, `TOMB_POOL`). Each draws, seed
+/// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
+/// so the games of a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
         26 => Some(&BASE_SET),
@@ -1550,15 +1550,16 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     pool.iter().copied().partition(|&n| !landscape(n) && n != "Pooka")
 }
 
-/// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place
-/// of the first pile (a caller that forces a card puts it last). Then, when `ways` holds Way of the Mouse, the Way with one chance in
-/// two and its card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one
-/// chance in two. A pool without Inheritance draws what it drew before the Event ran. A kingdom
-/// whose bounds the Event would take past a capacity (`Kingdom::capacity`) is drawn without it:
-/// setup would refuse it. Then, when `ways` holds the Traits, with one chance in two Cheap,
-/// Reckless or both, equally likely, each on a pile that takes one, drawn uniformly and not the
-/// other's; a Trait whose pile takes the bounds past a capacity is left out in the same way. Last,
-/// when `ways` holds Tomb, the Landmark with one chance in two, left out in the same way.
+/// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
+/// the first pile (a caller that forces a card puts it last). Then, when `ways` holds Way of the
+/// Mouse, the Way with one chance in two and its card drawn from `cards`; then, when `ways` holds
+/// Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
+/// before the Event ran. A kingdom whose bounds the Event would take past a capacity
+/// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
+/// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
+/// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
+/// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
+/// in two, left out in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
