@@ -125,7 +125,7 @@ fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUN
 }
 
 /// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
-/// `Journal::seen_by` reads them.
+/// `Journal::seen_by` and `Journal::in_order_seen_by` read them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Act {
     Moved {
@@ -319,6 +319,13 @@ impl Journal {
         let seen = self.seen_by(viewer);
         self.acts.clear();
         seen
+    }
+
+    /// What `viewer` saw of each act kept so far, one entry an act, in the order performed. For
+    /// the self-check's record of a shown card, which must know whether a draw came after the
+    /// reveal. Never for a player: a player's log keeps no such order (`sort_moved`).
+    pub(crate) fn in_order_seen_by(&self, viewer: Player) -> Vec<Entry> {
+        self.acts.iter().filter_map(|a| seen(a, viewer)).collect()
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one

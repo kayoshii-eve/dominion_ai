@@ -670,7 +670,8 @@ expect row_names_no_pile_for_a_trait "test result: FAILED" \
 # forgotten by the other player; its line at three coins; a Gold for fewer than three cards; the
 # order at the end of a possessed turn not asked; the Boons kept in front of players shuffled in,
 # or never discarded; the Boons left out of the bounds; a game with Druid encoded; the self-check's
-# record blind to Druid's three.
+# record blind to Druid's three, looking on the deck for a shown card drawn since, or blind to the
+# other player forgetting that card in the hand.
 expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
   "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
   "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
@@ -710,6 +711,12 @@ expect druid_game_encoded "test result: FAILED" \
 expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
+expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
 
 if [[ $list == yes ]]; then
   exit 0

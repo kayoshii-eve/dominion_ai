@@ -16,12 +16,12 @@ use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
 use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
-use crate::observe::Position;
+use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
-use crate::view::{Entry, Journal, Verb, Watched};
+use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, DECK_CAP};
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
@@ -401,21 +401,41 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
-    /// Whether the other player knows the top of the deck when the last card a Will-o'-Wisp showed
-    /// in this step stayed there: when no act of the log that follows the reveals took it. The log
-    /// keeps the reveals of one step in one entry, by kind (`view::sort_moved`), so after two plays
-    /// the top is one of the cards shown, not a certain one.
+    /// Whether the other player still knows the cards a Will-o'-Wisp showed in this step and left
+    /// on the deck: the last one on top of it, one drawn since (by the next play, or as part of
+    /// the next hand when the step runs through Clean-up) in the hand. A card is followed until an
+    /// act that could move it elsewhere.
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
-        let last = log.iter().rfind(|e| matches!(e, Entry::Moved { .. }));
-        let Some(&Entry::Moved { player: p, verb: Verb::RevealInPlace, cards: ref shown, .. }) = last else {
-            return true;
+        let known = |p: Player| {
+            let (mut top, mut drawn) = (None, Vec::new());
+            for e in log {
+                match e {
+                    Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
+                    Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
+                        Verb::RevealInPlace => top = cards.last().copied(),
+                        Verb::Draw => drawn.extend(top.take()),
+                        Verb::TopToHand => top = None,
+                        Verb::Cleanup => drawn.clear(),
+                        Verb::Shuffle | Verb::ReturnFromPlay => {}
+                        _ => (top, drawn) = (None, Vec::new()),
+                    },
+                    _ => {}
+                }
+            }
+            if top.is_none() && drawn.is_empty() {
+                return true;
+            }
+            self.counts.shown_left += u64::from(top.is_some()) + drawn.len() as u64;
+            let seen = s.observe(p.other());
+            let copies = |c: CardId| drawn.iter().filter(|&&d| d == c).count();
+            top.is_none_or(|c| seen.deck_position(p, 0) == Some(Position::Known(c)))
+                && drawn.iter().all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
         };
-        self.counts.shown_left += 1;
-        let top = s.observe(p.other()).deck_position(p, 0);
-        matches!(top, Some(Position::Known(card)) if shown.contains(&card))
+        [Player::P0, Player::P1].map(known) == [true; 2]
     }
 
-    /// The first difference after the step from `before` to `s`, whose public log is `log`.
+    /// The first difference after the step from `before` to `s`, whose public acts, in the order
+    /// they were performed, are `log`.
     fn differs(&mut self, before: &State, s: &State, log: &[Entry], trashes: &TrashRecord) -> Option<String> {
         let swamp = BOONS.iter().position(|&b| b == id::THE_SWAMPS_GIFT).map_or(0, |i| self.counts.received[i]);
         let gained = |e: &Entry| match e {
@@ -2431,7 +2451,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         if let (None, Some(r)) = (&game.failure, &mut game.druid) {
-            let log = watched.journal.seen_by(Player::P0);
+            let log = watched.journal.in_order_seen_by(Player::P0);
             game.failure = r.differs(&before, &s, &log, &game.trashes).map(|e| (Failure::Invariant, e));
         }
         for (c, n) in plays {
@@ -2901,20 +2921,18 @@ mod tests {
         wisp.drain(id::WILL_O_WISP, 1);
         assert!(says(record, &wisp.s).contains("0 Will-o'-Wisps gained and 11 left"), "{}", says(record, &wisp.s));
 
-        let shown = |cards: &[CardId]| {
-            let count = cards.len() as u16;
-            [Entry::Moved { player: P0, verb: Verb::RevealInPlace, count, cards: cards.to_vec(), top: None }]
-        };
+        let shown = |c| Entry::Moved { player: P0, verb: Verb::RevealInPlace, count: 1, cards: vec![c], top: None };
         let reads = |s: &State, cards: &[CardId]| {
             let mut record = record;
-            record.differs(s, s, &shown(cards), &trashes).unwrap_or_default()
+            let log: Vec<Entry> = cards.iter().map(|&c| shown(c)).collect();
+            record.differs(s, s, &log, &trashes).unwrap_or_default()
         };
         assert!(reads(&g.s, &[id::COPPER]).contains("not known to the other player"), "{}", reads(&g.s, &[id::COPPER]));
         let mut left = g;
         left.show_top(P0, 1);
         assert_eq!(reads(&left.s, &[id::COPPER]), "");
-        assert_eq!(reads(&left.s, &[id::SILVER, id::COPPER]), "", "of two reveals, either may be the last");
-        assert!(reads(&left.s, &[id::SILVER]).contains("not known to the other player"));
+        assert_eq!(reads(&left.s, &[id::SILVER, id::COPPER]), "", "the last card shown is the top");
+        assert!(reads(&left.s, &[id::COPPER, id::SILVER]).contains("not known to the other player"));
 
         g.play(id::DRUID);
         let mut chosen = record;
@@ -2939,6 +2957,47 @@ mod tests {
         let mut drew = chosen;
         drew.see(Some(&early.s), &trashes, window, card(id::THE_RIVERS_GIFT));
         assert!(drew.wrong.is_some_and(|w| w.contains("before the hand for the next turn")), "{:?}", drew.wrong);
+    }
+
+    /// A card a Will-o'-Wisp shows and leaves on the deck (over two coins, Dominion-Nocturne-Rules
+    /// p.9) is known to both players there; once its owner draws it, both know it is in that hand,
+    /// and nothing of the other cards drawn. Drawn in the same step in two ways: in the next hand,
+    /// when Debt leaves nothing to buy and the turn runs through Clean-up (with cards left in the
+    /// deck, and with a shuffle beneath the card shown), and by the second play of Throne Room,
+    /// which shows the next card. The Druid record agrees, and reports the other player
+    /// forgetting the card in the hand.
+    #[test]
+    fn a_shown_card_drawn_in_the_same_step_is_known_in_the_hand() {
+        use kit::{card, Game, P0, P1};
+        let coppers = [id::COPPER; 12];
+        let below = [&[id::ESTATE, id::DUCHY][..], &coppers].concat();
+        let two = [&[id::ESTATE, id::DUCHY, id::GOLD][..], &coppers].concat();
+        for (first, deck, discard, debt, top) in [
+            (id::WILL_O_WISP, &below[..], &[][..], 5, Position::Unknown),
+            (id::WILL_O_WISP, &[id::ESTATE, id::DUCHY][..], &coppers[..], 5, Position::Unknown),
+            (id::THRONE_ROOM, &two[..], &[][..], 0, Position::Known(id::GOLD)),
+        ] {
+            let mut g = Game::new(&["Druid", "Throne Room"]);
+            let hand = [first, id::WILL_O_WISP, id::ESTATE];
+            g.arrange(P0, if debt > 0 { &hand[1..] } else { &hand }, deck, &[], discard);
+            g.set_debt(P0, debt);
+            g.action_phase();
+            if debt == 0 {
+                g.play(id::THRONE_ROOM);
+            }
+            let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.s.step_with(card(id::WILL_O_WISP), &mut watched, &mut Steps::new()).expect("a legal play");
+            assert_eq!(g.turn().0, if debt > 0 { P1 } else { P0 });
+            let hand = Loc::Hand(P0);
+            assert_eq!((g.seen(P1, hand, id::DUCHY), g.known(P1, hand)), (1, 1), "{first:?}");
+            assert_eq!(g.s.observe(P1).deck_position(P0, 0), Some(top), "{first:?}");
+
+            let log = watched.journal.in_order_seen_by(P0);
+            assert!(record.shown_stays_known(&g.s, &log), "{first:?}");
+            g.s.zones.own[P0.index()].hand_seen = Counts::default();
+            assert!(!record.shown_stays_known(&g.s, &log), "{first:?}: forgotten in the hand");
+        }
     }
 
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
