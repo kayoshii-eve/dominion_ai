@@ -173,7 +173,7 @@ impl Runs {
 /// Hinterlands cards (Hinterlands~Rulebook~English~2022); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 138] = [
+const RUNS: [Runs; 143] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -435,6 +435,16 @@ const RUNS: [Runs; 138] = [
     row(id::PORT, 2, 0, 0).on_gain(1),
     // A Treasure: the coin, the move to the mat. Called: the Actions.
     row(id::COIN_OF_THE_REALM, 2, 0, 1),
+    // Allies. The ask; its draw and Actions, or its Buy and coins.
+    row(id::TOWN, 1, 2, 0),
+    // The Action, the ask; the draw, which may shuffle, over the pick.
+    row(id::INNKEEPER, 2, 3, 0),
+    // The Buy, the draw, the pick: its discard runs alone.
+    row(id::MARQUIS, 3, 0, 0),
+    // The Action, the reveal and the frame that ends it, the check; the check's three moves.
+    row(id::HUNTER, 4, 3, 0),
+    // The look and the frame that ends it, the pick. Pick: the bulk trash over `Arrange`.
+    row(id::SENTINEL, 3, 2, 0).trashes(2),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
