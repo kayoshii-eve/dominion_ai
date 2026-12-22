@@ -160,6 +160,69 @@ def test_the_last_buy_is_applied_to_the_position_before_the_last_step():
     assert after_answer_of({**empty, "Province": 1, "Cellar": 0}, "Province") == (8, 4)
 
 
+def junk_then_remodel(obs, mask):
+    """Buys Provinces and, before turn 60, Gold and Silver, then empties Copper and Curse, so
+    that a buy decision with no coin has Stop alone and is answered unseen. Cellar discards the
+    Treasures and Remodel turns what it can into Provinces."""
+    row, legal = obs[0], mask[0]
+    cards, left = solitaire.get(row, "card"), solitaire.get(row, "known")[solitaire.ZONES.index("supply")]
+    pile = {int(c): int(n) for c, n in zip(cards, left) if c >= 0}
+
+    def first(*names):
+        wanted = (choice_of(name) for name in names)
+        return next((a for a in wanted if legal[a]), None)
+
+    def has(name, more_than=0):
+        return pile[dm.card_number(name)] > more_than
+
+    asker_kind, asker, step = (row[FIELDS[f].offset] for f in ("asker_kind", "asker", "step"))
+    answer = None
+    if asker_kind == 1 and asker == dm.card_number("Remodel") and step == 0:
+        answer = first("Province", "Gold", "Curse", "Estate", "Copper")
+    elif asker_kind == 1 and asker == dm.card_number("Remodel"):
+        offered = [int(a) - dm.FIRST_CARD for a in np.flatnonzero(legal) if a >= dm.FIRST_CARD]
+        sign = -1 if has("Copper") or has("Curse") else 1
+        answer = first("Province")
+        if answer is None:
+            answer = dm.FIRST_CARD + min(offered, key=lambda c: (sign * pile[c], c))
+    elif asker_kind == 1 and asker == dm.card_number("Cellar"):
+        answer = first("Copper", "Silver", "Curse", "Estate")
+    elif asker_kind == 0 and asker == PHASES.index("action"):
+        answer = first("Cellar", "Remodel")
+    elif asker_kind == 0 and asker == PHASES.index("buy"):
+        wanted = ["Province"]
+        wanted += ["Remodel"] if has("Remodel", 7) else []
+        wanted += ["Cellar"] if has("Cellar", 6) else []
+        wanted += ["Gold", "Silver"] if row[FIELDS["turn_number"].offset] < 60 else []
+        answer = first(*wanted, "Copper", "Curse")
+    else:
+        answer = first("Gold", "Silver", "Copper")
+    if answer is None:
+        answer = dm.STOP if legal[dm.STOP] else int(legal.argmax())
+    return np.array([answer])
+
+
+def the_first_game_to_end(seed, turn_limit=1000):
+    env = dm.VecEnv(1, seed, kingdom=solitaire.SETS["First Game"], turn_limit=turn_limit)
+    driver = solitaire.Driver(env)
+    while True:
+        actions = junk_then_remodel(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        if ended := driver.step(actions):
+            return ended[0]
+
+
+def test_a_pile_emptied_by_the_last_asked_gain_ends_the_game():
+    # Remodel gains the last Cellar on turn 138, and the buy decision after it has Stop alone.
+    ended = the_first_game_to_end(3)
+    assert not ended.limited and ended.piles == 69
+
+
+def test_a_province_gained_by_the_last_asked_decision_before_the_cut_is_counted():
+    # Remodel gains the fourth Province on turn 126, the last within the limit.
+    ended = the_first_game_to_end(215, turn_limit=126)
+    assert ended.limited and ended.provinces == {4: 63}
+
+
 def never_buys(obs, mask):
     return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
 
