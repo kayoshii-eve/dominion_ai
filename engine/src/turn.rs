@@ -18,7 +18,7 @@ use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, State};
 use crate::view::Play;
-use crate::zones::{Counts, Loc, Move, PlayRef};
+use crate::zones::{Counts, Group, Loc, Move, PlayRef};
 
 /// The brand of the turn structure's own hooks and pauses. Hidden from `cards/`.
 pub(in crate::kernel) struct Engine;
@@ -105,9 +105,11 @@ pub(crate) enum About {
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
-/// The outcome lives only for the instant between the step and its continuation, so no game that
-/// setup accepts holds one at a decision point. Its `card` may name a card the other player may
-/// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
+/// The outcome lives until its continuation takes it, which is after the window its step opened: a
+/// decision there (Tomb's, over a Treasure Map) holds one. Such a step moved its card face up
+/// (`Step::shows_its_card`), so both players know it. No game that setup accepts holds the outcome
+/// of another step at a decision point; its `card` may name a card the other player may not know,
+/// and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
 /// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
@@ -445,10 +447,39 @@ pub(crate) enum Step {
         me: Me,
         card: Slot,
     },
-    /// "This" (`me`'s `This`) from play to its owner's Tavern mat. Moves nothing when "this" is
+    /// "This" (`me`'s `This`) from play to `to`, a mat of its owner's or the trash (with the trash
+    /// window): the one form of "this card, if it is still where this play left it". Moves nothing when "this" is
     /// not in play: the card left play since this play began, even if another copy of its kind
     /// is in play now, or it was played where it lay.
-    ToTavern(Me),
+    MoveThis {
+        me: Me,
+        to: Loc,
+    },
+    /// Hand to a face-up mat of the player's.
+    ToMat {
+        player: Player,
+        card: Slot,
+        mat: Loc,
+    },
+    /// Deck top to the Native Village mat, face down.
+    TopToVillage {
+        player: Player,
+    },
+    /// The whole Native Village mat to hand.
+    VillageToHand {
+        player: Player,
+    },
+    /// Hand to the face-down cards of a waiting effect, or to those no effect brings back.
+    SetAsideDown {
+        player: Player,
+        card: Slot,
+        to: Loc,
+    },
+    /// A waiting effect's card back to its owner's hand.
+    Return {
+        card: Slot,
+        group: Group,
+    },
     ExtraTurn {
         player: Player,
         kind: TurnKind,
@@ -524,8 +555,12 @@ pub(crate) enum EngineFrame {
         plays_left: u8,
         repeats_last: bool,
     },
-    /// Hands `Outcome` to the `After` continuation directly below it (B10).
-    Deliver(Outcome),
+    /// Hands `outcome` to the `After` continuation directly below it (B10). `shown`: its card
+    /// moved face up (`Step::shows_its_card`), so every player knows it.
+    Deliver {
+        outcome: Outcome,
+        shown: bool,
+    },
     Step(Step),
     /// The phase the turn in progress has reached.
     SetPhase(Phase),
@@ -1127,7 +1162,7 @@ impl Paused for EngineFrame {
     /// The turn procedure and the steps; `docs/rules/turn-structure.md` numbers each step.
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         match self {
-            EngineFrame::StartTurn => start_turn(s, steps),
+            EngineFrame::StartTurn => start_turn(s, steps, chance),
             EngineFrame::SetPhase(phase) => {
                 if phase == Phase::Action {
                     steps.window_closed(s);
@@ -1152,7 +1187,9 @@ impl Paused for EngineFrame {
             }
             EngineFrame::Playing { me, follow, lasts } => {
                 steps.followed(follow < self::follow(s, me.card));
+                steps.set_lasts(lasts);
                 s.behavior(me.card).play(&*s, steps, me);
+                steps.set_lasts(true);
                 if !lasts {
                     steps.drop_lasting();
                 }
@@ -1197,14 +1234,15 @@ impl Paused for EngineFrame {
             }
             EngineFrame::CleanupDiscard => cleanup_discard(s, steps, chance),
             EngineFrame::EndTurn => end_turn(s, chance),
-            EngineFrame::Deliver(o) => {
+            EngineFrame::Deliver { outcome, shown: _ } => {
                 let next = s.stack.pop().expect("Deliver is pushed only above an after frame");
-                next.deliver(&*s, steps, Delivery::Outcome(o));
+                next.deliver(&*s, steps, Delivery::Outcome(outcome));
             }
             EngineFrame::Step(st) => {
                 if let Some(o) = run_step(st, s, steps, chance) {
                     if s.stack.last().is_some_and(Paused::is_after) {
-                        steps.push(Frame::Engine(EngineFrame::Deliver(o)));
+                        let shown = st.shows_its_card();
+                        steps.push(Frame::Engine(EngineFrame::Deliver { outcome: o, shown }));
                     }
                 }
             }
@@ -1287,7 +1325,7 @@ fn listens(s: &State, when: When) -> bool {
 
 /// Turn-structure 1 and 2: the next turn, its counters, the player's hold-only entries used
 /// up, the start-of-turn window, then the Action phase.
-fn start_turn(s: &mut State, steps: &mut Steps) {
+fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let prev = s.turn;
     let normal = || {
         let [a, b] = [Player::P0, Player::P1].map(|p| s.tokens[p.index()].normal_turns);
@@ -1323,10 +1361,27 @@ fn start_turn(s: &mut State, steps: &mut Steps) {
         t.normal_turns = t.normal_turns.saturating_add(1);
     }
     steps.turn_started(s);
+    if kind == TurnKind::Possessed {
+        look_face_down(s, player, chance);
+    }
     s.pending.retain(|e| !(e.frame.is_none() && e.player == player));
     steps.push(Frame::Engine(window(When::StartOfTurn, player, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));
     steps.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
+}
+
+/// The player who controls the turn of `p` sees the cards `p` has face down and may look at at any
+/// time, those of earlier turns included (Dominion-Alchemy-Rules p.5, Q-0062). A card put face
+/// down during the turn is one its controller sees go there.
+fn look_face_down(s: &mut State, p: Player, chance: &mut dyn Chance) {
+    apply(s, p, Move::LookMat(Loc::VillageMat(p)), chance);
+    apply(s, p, Move::LookMat(Loc::Stranded(p)), chance);
+    let waiting = s.zones.waiting;
+    for w in waiting.as_slice().iter().filter(|w| w.group.owner() == p) {
+        if let Some((card, _)) = w.card.card() {
+            apply(s, p, Move::LookWaiting(card, w.group), chance);
+        }
+    }
 }
 
 /// Whether the turn before a turn of `player` was `player`'s, whatever its kind; a possessed turn
@@ -1531,6 +1586,17 @@ fn moved_with_window(
     o
 }
 
+impl Step {
+    /// Whether the step moves one card face up, in sight of both players: a trash or a gain.
+    fn shows_its_card(&self) -> bool {
+        match self {
+            Step::Trash { .. } | Step::TrashFromDeck { .. } | Step::Gain { .. } => true,
+            Step::MoveThis { to, .. } => *to == Loc::Trash,
+            _ => false,
+        }
+    }
+}
+
 /// Runs one step. `None` when it paused for a shuffle and runs again below the shuffle window;
 /// otherwise its outcome.
 fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) -> Option<Outcome> {
@@ -1695,8 +1761,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card) }
         }
-        Step::ToTavern(me) => match me.this {
-            This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, Loc::Tavern(me.owner)), chance),
+        Step::MoveThis { me, to } => match me.this {
+            This::InPlay(r) if to == Loc::Trash => {
+                moved_with_window(s, steps, chance, me.owner, Move::LeavePlay(r, to), When::Trash)
+            }
+            This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, to), chance),
             This::Supply(_) | This::Aside => none,
         },
         Step::ExtraTurn { player, kind } => {
@@ -1721,6 +1790,16 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.turn.cleanup_draw = n;
             none
         }
+        Step::ToMat { player, card, mat } => apply(s, player, Move::ToMat(card, mat), chance),
+        Step::TopToVillage { player } => {
+            if shuffle_first(s, steps, chance, player, 1, st) {
+                return None;
+            }
+            apply(s, player, Move::TopToVillage, chance)
+        }
+        Step::VillageToHand { player } => apply(s, player, Move::VillageToHand, chance),
+        Step::SetAsideDown { player, card, to } => apply(s, player, Move::SetAsideDown(card, to), chance),
+        Step::Return { card, group } => apply(s, group.owner(), Move::Return(card, group), chance),
         Step::Inherit { player, card } => {
             let o = match card {
                 Some(k) => apply(s, player, Move::Inherit(k), chance),
