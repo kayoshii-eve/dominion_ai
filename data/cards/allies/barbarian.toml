@@ -2,7 +2,7 @@ id = "Barbarian"
 expansion = "allies"
 kind = "kingdom"
 kingdom_pile = "Barbarian"
-types = ["Action"]
+types = ["Action", "Attack"]
 
 [cost]
 coins = 5

@@ -107,6 +107,23 @@ mod tests {
         assert_eq!((horses(&g), g.actions(), g.size(Loc::Hand(P0))), ((30, 0), 3, 3));
     }
 
+    /// Menagerie p.4: the second play of a Horse that went back moves nothing, though another
+    /// Horse is in play.
+    #[test]
+    fn a_second_play_returns_no_other_horse_in_play() {
+        let mut g = Game::mouse(&PILES, "Village", Rules::default(), 17);
+        g.arrange(P0, &[id::HORSE, id::THRONE_ROOM, id::HORSE], &DECK, &[], &[]);
+        g.action_phase();
+        g.play(id::HORSE);
+        g.step(card(id::WAY_OF_THE_MOUSE));
+        g.play(id::THRONE_ROOM);
+        g.step(Choice::Stop);
+        g.step(card(id::HORSE));
+        g.step(Choice::Stop);
+        g.step(Choice::Stop);
+        assert_eq!(horses(&g), (29, 1));
+    }
+
     /// Dominion2nd p.8: the draw shuffles in the middle, and draws what there is; with nothing to
     /// draw the Horse still gives the Action and goes back.
     #[test]

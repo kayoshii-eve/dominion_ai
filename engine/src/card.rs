@@ -40,7 +40,7 @@ use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard, Types};
 use crate::state::State;
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
-use crate::zones::{Loc, PlayRef};
+use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
 pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
@@ -274,13 +274,11 @@ pub(crate) struct Me {
     /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
     /// follows, or the set-aside card an Estate or the Way plays.
     pub(in crate::kernel) card: Slot,
-    /// False for a play that loses what it sets up for a later turn (`Plan::play`).
-    pub(in crate::kernel) lasts: bool,
 }
 
 impl Me {
     pub(in crate::kernel) fn new(owner: Player, host: PlayRef, this: This, card: Slot) -> Me {
-        Me { owner, host, this, card, lasts: true }
+        Me { owner, host, this, card }
     }
 
     pub(crate) fn owner(self) -> Player {
@@ -389,6 +387,14 @@ impl<'a, C> Hook<'a, C> {
 
     pub(crate) fn hand_size(&self, p: Player) -> u16 {
         self.s.size(Loc::Hand(p))
+    }
+
+    /// In a `PLAY` hook: whether what this play sets up for a later turn stands. `at_next_turn` is
+    /// dropped without a word when it does not (the second play by a Throne Room that is not in
+    /// play, Q-0020); a card that puts something aside until then asks, and so does a card that
+    /// registers only after a decision, which nothing drops (Barge).
+    pub(crate) fn lasts(&self) -> bool {
+        self.steps.lasts()
     }
 
     /// Runs Way `way`'s `WAY` hook in place of `me`'s instructions (`turn::ChooseWay`).
@@ -617,13 +623,54 @@ impl<'a, C> Plan<'a, C> {
     /// cards). Nothing moves once it has left play, even when a copy of its kind is in play again
     /// (Dominion-Rules-DarkAges p.4).
     pub(crate) fn to_tavern(&mut self, me: Me) -> Did<'_, 'a, C> {
-        self.step(Step::ToTavern(me))
+        self.step(Step::MoveThis { me, to: Loc::Tavern(me.owner) })
     }
 
-    /// Moves this card, the one `me` played, from play back to its pile (Horse), under
-    /// `to_tavern`'s condition.
+    /// Moves this card, the one `me` played, from play to its owner's Island mat, as `to_tavern`.
+    pub(crate) fn to_island_mat(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::MoveThis { me, to: Loc::IslandMat(me.owner) })
+    }
+
+    /// Trashes this card, the one `me` played, from play. `after` receives `moved: 0` when it was
+    /// not in play as this play left it.
+    pub(crate) fn trash_this(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::MoveThis { me, to: Loc::Trash })
+    }
+
+    /// Hand to the Island mat, face up.
+    pub(crate) fn hand_to_island_mat(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::ToMat { player: p, card, mat: Loc::IslandMat(p) })
+    }
+
+    /// The top card of `p`'s deck to `p`'s Native Village mat, face down.
+    pub(crate) fn top_to_village(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::TopToVillage { player: p })
+    }
+
+    /// Every card on `p`'s Native Village mat to `p`'s hand.
+    pub(crate) fn village_to_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::VillageToHand { player: p })
+    }
+
+    /// A card from hand, set aside face down for a waiting effect.
+    pub(crate) fn set_aside_down(&mut self, group: Group, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::SetAsideDown { player: group.owner(), card, to: Loc::Waiting(group) })
+    }
+
+    /// A card from hand, set aside face down for the rest of the game: the play that sets it aside
+    /// has lost the effect that would bring it back (`Hook::lasts`).
+    pub(crate) fn strand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::SetAsideDown { player: p, card, to: Loc::Stranded(p) })
+    }
+
+    /// A card a waiting effect set aside, back to its owner's hand.
+    pub(crate) fn return_to_hand(&mut self, group: Group, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Return { card, group })
+    }
+
+    /// Moves this card, the one `me` played, from play back to its pile (Horse), as `to_tavern`.
     pub(crate) fn to_pile(&mut self, me: Me) -> Did<'_, 'a, C> {
-        self.step(Step::ToPile(me))
+        self.step(Step::MoveThis { me, to: Loc::Supply })
     }
 
     // --- Turn and other effects. ----------------------------------------------------------
@@ -711,12 +758,9 @@ impl<'a, C> Plan<'a, C> {
     // its player from `Fired::player` (`frames!` checks that it is zero-sized). --------------
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
-    /// stays in play until it has run. Nothing is registered for a play that does not last,
-    /// whether it registers in its hook or after a decision (Barge).
+    /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        if me.lasts {
-            self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
-        }
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
@@ -1217,7 +1261,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};
-    pub(crate) use crate::zones::Loc;
+    pub(crate) use crate::zones::{Group, Loc};
 }
 
 #[cfg(test)]

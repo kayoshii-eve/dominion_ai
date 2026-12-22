@@ -12,7 +12,8 @@ impl Behavior for Barge {
 }
 
 fn play(h: Hook<'_, Barge>, me: Me) {
-    h.plan().ask(Timing { me });
+    let lasts = h.lasts();
+    h.plan().ask(Timing { me, lasts });
 }
 
 modes!(
@@ -25,6 +26,8 @@ modes!(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Timing {
     me: Me,
+    /// `Hook::lasts` of the play: what it puts off after the choice is lost when false (Q-0020).
+    lasts: bool,
 }
 
 impl Decide<Barge> for Timing {
@@ -43,7 +46,8 @@ impl Decide<Barge> for Timing {
                 p.draw(self.me.owner(), 3);
                 p.add_buys(1);
             }
-            Turn::Next => p.at_next_turn(self.me, NextTurn),
+            Turn::Next if self.lasts => p.at_next_turn(self.me, NextTurn),
+            Turn::Next => {}
         }
     }
 }
@@ -64,7 +68,7 @@ frames!(Barge => enum Frame {
     ask Timing(Timing),
     later NextTurn(NextTurn),
 });
-holds!(Timing { me });
+holds!(Timing { me, lasts });
 holds!(NextTurn {});
 
 #[cfg(test)]
