@@ -970,6 +970,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
     }
     steps.flush(s);
     let mut shown = Vec::new();
+    let mut again: Vec<(usize, Shown)> = Vec::new();
     loop {
         if s.result.is_some() {
             return Ok(shown);
@@ -999,6 +1000,15 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                         shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0 });
                     }
                 }
+                // A Reckless card's instructions start over. The entry lasts while the second time
+                // is under way: the stack is higher than it was under this frame.
+                Frame::Engine(EngineFrame::Playing { me, follow, .. }) => {
+                    if follow < crate::turn::follow(s, me.card) {
+                        let e = Shown { verb: FOLLOW_AGAIN, player: me.owner(), cards: one(me.card), moved: 0 };
+                        again.push((s.stack.as_slice().len(), e));
+                    }
+                    top.proceed(s, &mut steps, chance);
+                }
                 // An Event bought: public, and the observation keeps it (`Observation::inherited`).
                 Frame::Engine(EngineFrame::Event { player, .. }) => {
                     top.proceed(s, &mut steps, chance);
@@ -1018,7 +1028,12 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
                     let player = s.turn.player;
+                    let before = *s;
                     top.proceed(s, &mut steps, chance);
+                    let cards = arrived(&before, s, Loc::Supply);
+                    if cards.total() > 0 {
+                        shown.push(Shown { verb: RETURN, player, cards, moved: 0 });
+                    }
                     shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0 });
                 }
                 _ => top.proceed(s, &mut steps, chance),
@@ -1041,6 +1056,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     s.stack.push(top);
                     s.turn.returned = true;
                     s.turn.return_first = false;
+                    shown.extend(again.into_iter().map(|(_, e)| e));
                     return Ok(shown);
                 }
             }
@@ -1056,8 +1072,15 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
             }
         }
         steps.flush(s);
+        again.retain(|&(under, _)| s.stack.as_slice().len() > under);
     }
 }
+
+/// A Reckless card's instructions followed for the second time in one play, and not to their end
+/// when the step paused. Public, as Throne Room's second play is: everybody sees the player
+/// carry the instructions out and start them over, and the observation keeps it (the frame
+/// stack, where the play waits for its second time or no longer does).
+const FOLLOW_AGAIN: &str = "follow the instructions again";
 
 /// A card put into play from where it lay (`view::Play::Entered`), or called from the Tavern
 /// mat.
@@ -1087,6 +1110,10 @@ const INHERIT: &str = "set aside under the Estate token";
 /// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
 /// play that do not stay.
 const CLEANUP: &str = "clean-up";
+
+/// Cards a player's Clean-up returned from play to their Supply pile
+/// (`view::Verb::ReturnFromPlay`), read from the pile's count.
+const RETURN: &str = "return from play";
 
 /// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
 /// play counts (`Turn::played`) start empty there.
@@ -2846,6 +2873,81 @@ mod tests {
             assert_eq!(entries.iter().filter(|e| set_aside(e)).count(), 1, "{viewer:?}: {entries:?}");
             assert!(!entries.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Gain, .. })), "nothing gained");
         }
+    }
+
+    /// The start of a Reckless card's second time is read while it is under way (Chapel, which
+    /// asks each time), and not once it is over (Smithy, which asks nothing), nor for a card
+    /// with no Trait. A return to the pile is read with the card, as the log holds it.
+    #[test]
+    fn a_reckless_card_s_second_time_and_its_return_are_read() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let read = |pile: &str, c: CardId, choices: &[Choice]| {
+            let mut g = Game::traits(&["Chapel", "Smithy"], &[], &[("Reckless", pile)]);
+            g.arrange(P0, &[c, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            let (mut s, mut chance) = (g.s, WorldChance::pair(P1, &mut Rng::new(5)).0);
+            let (mut verbs, mut logged) = (Vec::new(), Vec::new());
+            for &x in choices {
+                let (next, next_chance, shown, journal) = world_step(&s, &chance, x).expect("the choice");
+                (s, chance) = (next, next_chance);
+                let of = |e: &Shown| e.cards.iter().map(|(k, n)| (e.verb, s.kinds.id_of(k), n)).next();
+                verbs.extend(shown.iter().filter(|e| matches!(e.verb, FOLLOW_AGAIN | RETURN)).filter_map(of));
+                logged.extend(journal.seen_by(P1).into_iter().filter(|e| {
+                    matches!(e, crate::view::Entry::Moved { verb: crate::view::Verb::ReturnFromPlay, .. })
+                }));
+            }
+            (verbs, logged)
+        };
+        let play = |c: CardId| [card(c), Choice::Stop, Choice::Stop];
+        let (again, _) = read("Chapel", id::CHAPEL, &play(id::CHAPEL));
+        assert_eq!(again, vec![(FOLLOW_AGAIN, id::CHAPEL, 1)]);
+        assert_eq!(read("Smithy", id::CHAPEL, &play(id::CHAPEL)[..2]).0, vec![]);
+        let stops = [card(id::SMITHY), Choice::Stop, Choice::Stop];
+        let (back, logged) = read("Smithy", id::SMITHY, &stops);
+        assert_eq!(back, vec![(RETURN, id::SMITHY, 1)]);
+        let entry = crate::view::Entry::Moved {
+            player: P0,
+            verb: crate::view::Verb::ReturnFromPlay,
+            count: 1,
+            cards: vec![id::SMITHY],
+            top: None,
+        };
+        assert_eq!(logged, vec![entry]);
+    }
+
+    /// Reckless Chapel, to P1. World A ends the first time and is asked again; world B picks a
+    /// Copper and is still in it. Nothing has moved, so the start of the second time alone tells
+    /// them apart. Two worlds that both start it and differ in P0's hand alone read the same.
+    #[test]
+    fn the_start_of_a_second_time_alone_tells_two_worlds_apart() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let chapel = |[fourth, top]: [CardId; 2]| {
+            let mut deck = [id::COPPER; 12];
+            deck[0] = top;
+            let mut g = Game::traits(&["Chapel", "Smithy"], &[], &[("Reckless", "Chapel")]);
+            g.arrange(P0, &[id::CHAPEL, id::COPPER, id::COPPER, fourth, id::COPPER], &deck, &[], &[]);
+            g.action_phase();
+            g.play(id::CHAPEL);
+            g.s
+        };
+        let s = chapel([id::COPPER, id::SILVER]);
+        let d = s.decision().expect("Chapel asks");
+        let choices = [Choice::Stop, card(id::COPPER)];
+        assert_eq!(public_answer(&d, choices[0]), public_answer(&d, choices[1]));
+        let chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
+        let [(a, ra), (b, rb)] = choices.map(|c| {
+            let (next, _, shown, _) = world_step(&s, &chance, c).expect("the choice");
+            (next, Read { answer: public_answer(&d, c), shown })
+        });
+        assert_eq!(visible(&a, P1), visible(&b, P1));
+        let mut without = ra.clone();
+        without.shown.retain(|e| e.verb != FOLLOW_AGAIN);
+        assert_eq!(without, rb);
+        assert_eq!(verdict(&a, &b, P1, &[ra, rb.clone()]), Ok(Some(Apart::Observed)));
+        assert!(verdict(&a, &b, P1, &[without, rb]).is_err());
+        let ([x, y], reads) = stepped([s, chapel([id::SILVER, id::COPPER])], P1, &[Choice::Stop], 5);
+        assert!(reads[0].shown.iter().any(|e| e.verb == FOLLOW_AGAIN));
+        assert_eq!(verdict(&x, &y, P1, &reads), Ok(None));
     }
 
     /// Each way of playing a card is read with its case, as the log holds it: Throne Room on

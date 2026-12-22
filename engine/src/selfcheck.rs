@@ -126,10 +126,26 @@ const fn with_event() -> [&'static str; 35] {
     out
 }
 
-/// The pool of `n` kingdom cards, by its size: the base set alone (26), the first `n` of
+/// `EVENT_POOL` and the Traits Cheap and Reckless: pool 36. About half the kingdoms drawn from it
+/// have Cheap, Reckless or both on different piles, drawn after the Event (`with_ways`).
+pub const TRAIT_POOL: [&str; 37] = with_traits();
+
+const fn with_traits() -> [&'static str; 37] {
+    let mut out = [""; 37];
+    let mut i = 0;
+    while i < EVENT_POOL.len() {
+        out[i] = EVENT_POOL[i];
+        i += 1;
+    }
+    out[EVENT_POOL.len()] = "Cheap";
+    out[EVENT_POOL.len() + 1] = "Reckless";
+    out
+}
+
+/// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession,
-/// all of them and Way of the Mouse (34, `WAY_POOL`), or those and Inheritance (35,
-/// `EVENT_POOL`). Each draws, seed for seed, the kingdoms
+/// all of them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`),
+/// or those and the two Traits (36, `TRAIT_POOL`). Each draws, seed for seed, the kingdoms
 /// the self-check drew when its last card was the newest one the engine ran, so the games of
 /// a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -138,6 +154,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         29..=33 => KINGDOM_CARDS.get(..n),
         34 => Some(&WAY_POOL),
         35 => Some(&EVENT_POOL),
+        36 => Some(&TRAIT_POOL),
         _ => None,
     }
 }
@@ -213,6 +230,108 @@ pub struct Report {
     pub overlords: Overlords,
     pub ways: Ways,
     pub events: Events,
+    pub traits: Traits,
+}
+
+/// Traits. The games whose kingdom had each, and the engine's counts, which each game's end
+/// compares with the counts taken from the choices (`TraitRecord::differs`): the times a play
+/// followed its card's instructions again, and the cards returned from play to their pile.
+/// Printed only when a game had a Trait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traits {
+    pub games: u64,
+    pub cheap: u64,
+    pub reckless: u64,
+    pub both: u64,
+    pub followed_again: u64,
+    pub returned: u64,
+}
+
+impl Traits {
+    fn absorb(&mut self, later: &Traits) {
+        let Traits { games, cheap, reckless, both, followed_again, returned } = *later;
+        self.games += games;
+        self.cheap += cheap;
+        self.reckless += reckless;
+        self.both += both;
+        self.followed_again += followed_again;
+        self.returned += returned;
+    }
+}
+
+/// The kind of the pile Reckless is on.
+fn reckless_pile(s: &State) -> Option<CardId> {
+    let on = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::RECKLESS);
+    on.map(|&(pile, _)| s.id(pile))
+}
+
+/// What the choices of one game say its plays did, counted apart from the engine's run of them:
+/// every play but one that used the Way follows its card's instructions once, and a card of the
+/// Reckless pile's twice; and every card of that pile put into play has gone back to the pile by
+/// the end, but for those on a Tavern mat or in play (no card of the pools trashes one from play).
+#[derive(Clone, Copy, Debug, Default)]
+struct TraitRecord {
+    /// Way choices answered with the Way, and those of them by a Reckless card.
+    ways: u64,
+    reckless_ways: u64,
+    /// Reckless cards put into play from a hand or a discard pile.
+    entered: u64,
+    /// Royal Carriage calls whose replayed play the record cannot tell (`Call::Unknown`): each is
+    /// one play that `Game::plays` lacks.
+    unseen: u64,
+}
+
+impl TraitRecord {
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let reckless = reckless_pile(s);
+        match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 2, Choice::Card(_)) => {
+                self.ways += 1;
+                self.reckless_ways += u64::from(chooses_way(s).is_some_and(|k| Some(s.id(k)) == reckless));
+            }
+            (Asker::Turn(Phase::Treasure), 0, Choice::Mode(TreasureAnswer::PLAY_ALL_MODE)) => {
+                let k = reckless.and_then(|c| s.slot_of(c)).filter(|&k| autoplays(s, k));
+                self.entered += k.map_or(0, |k| u64::from(s.count(Loc::Hand(d.subject), k)));
+            }
+            (Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night), 0, Choice::Card(card)) => {
+                self.entered += u64::from(Some(card) == reckless);
+            }
+            (Asker::Card(by), step, Choice::Card(card))
+                if (by, step) == (id::THRONE_ROOM, 0) || (by, step) == (id::VASSAL, 1) =>
+            {
+                self.entered += u64::from(Some(card) == reckless);
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference between the engine's counts of a game that ended in `s` and this
+    /// record's, with `plays` the plays counted from the choices. Each call the record cannot
+    /// tell leaves one play it did not count, which followed its instructions up to twice.
+    fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
+        let reckless = reckless_pile(s);
+        let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
+        let followed = plays.values().sum::<u64>() - self.ways + doubled;
+        let seen = |engine: u64, counted: u64, slack: u64| (counted..=counted + slack).contains(&engine);
+        let again_slack = if reckless.is_some() { self.unseen } else { 0 };
+        if !seen(m.followed, followed, self.unseen + again_slack) || !seen(m.followed_again, doubled, again_slack) {
+            return Some(format!(
+                "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}, \
+                 with {} calls the record cannot tell",
+                m.followed, m.followed_again, self.unseen
+            ));
+        }
+        let left = reckless.and_then(|c| s.slot_of(c)).map_or(0, |k| {
+            let zones = [Player::P0, Player::P1].into_iter().flat_map(|p| [Loc::Tavern(p), Loc::InPlay(p)]);
+            zones.map(|at| u64::from(s.count(at, k))).sum()
+        });
+        (m.returned + left != self.entered).then(|| {
+            format!(
+                "{} cards returned from play to their pile and {left} on a mat or in play, of {} put into play",
+                m.returned, self.entered
+            )
+        })
+    }
 }
 
 /// Inheritance, counted from the decisions: games whose kingdom had it, purchases (a Buy
@@ -363,8 +482,8 @@ struct Plays {
     /// The plays not yet over, the one resolving included: at least `lo`, at most `hi`.
     lo: u8,
     hi: u8,
-    /// Plays known to be past the point where the card asks: Throne Room's and Band of Misfits'
-    /// pick at the start of each play, Vassal's offer of the card it turned up (at most once).
+    /// Asks known to be past: Throne Room's and Band of Misfits' pick each time a play starts to
+    /// follow the instructions, Vassal's offer of the card it turned up (at most once each time).
     asked: u8,
     /// Plays that have asked the Way choice: in a game with Way of the Mouse every play with a
     /// record asks it once, as it starts.
@@ -374,15 +493,27 @@ struct Plays {
     moves: bool,
     /// A replay by a Royal Carriage of the play below it.
     replay: bool,
+    /// Times each play follows the card's instructions (Reckless: 2), so how often each asks.
+    follow: u8,
 }
 
 impl Plays {
-    fn new(open: Open, times: u8, shows: bool) -> Plays {
-        Plays { open, times, shows, lo: times, hi: times, asked: 0, started: 0, moves: false, replay: false }
+    fn new(open: Open, times: u8, shows: bool, follow: u8) -> Plays {
+        Plays { open, times, shows, lo: times, hi: times, asked: 0, started: 0, moves: false, replay: false, follow }
+    }
+
+    /// Asks are left: each play asks once each time it follows the instructions.
+    fn asks_left(&self) -> bool {
+        self.asked < self.times * self.follow
+    }
+
+    /// The plays not over when the next ask comes, the asking one included.
+    fn left(&self) -> u8 {
+        self.times - self.asked / self.follow
     }
 
     fn can_ask(&self) -> bool {
-        self.asked < self.times && self.times - self.asked >= self.lo.max(1)
+        self.asks_left() && self.left() >= self.lo.max(1)
     }
 }
 
@@ -424,6 +555,10 @@ impl Plays {
 ///   that does so takes its target out of play. The set-aside card is not in the Supply, so a
 ///   card of its kind asking is the set-aside play, which has no record.
 ///
+/// - A card of the Reckless pile follows its instructions twice in one play, and asks each time.
+///   So the asks of a play are counted in pairs (`Plays::left`), and only the end of the play is
+///   a window; the Way choice is asked once a play and answers for both.
+///
 /// When the record cannot tell, it says so: a call then is `Call::Unknown`, and every later call
 /// is too until the next choice of the turn (the record does not know what the unknown replay
 /// started).
@@ -453,9 +588,17 @@ pub(crate) struct Resolving {
     /// The card under the Estate token of the player whose turn it is (Inheritance), read at
     /// each agent's choice.
     heir: Option<CardId>,
+    /// The kind of the pile Reckless is on, read at each agent's choice.
+    reckless: Option<CardId>,
 }
 
 impl Resolving {
+    /// How often one play of `card` can ask: an Estate asks through the card under the token.
+    fn follow(&self, card: CardId) -> u8 {
+        let asking = if card == id::ESTATE { self.heir } else { Some(card) };
+        1 + u8::from(asking.is_some() && asking == self.reckless)
+    }
+
     /// Forgets the plays of an earlier turn.
     pub(crate) fn at_turn(&mut self, number: u16) {
         if self.turn != number {
@@ -471,6 +614,7 @@ impl Resolving {
         if let Some(s) = before {
             self.mat = s.slot_of(id::ROYAL_CARRIAGE).map_or(0, |k| s.count(Loc::Tavern(s.turn.player), k));
             self.mouse = s.landscapes.mouse.map(|k| s.id(k));
+            self.reckless = reckless_pile(s);
             self.heir = match s.inherited(s.turn.player) {
                 Heir::Bought(Some(k)) => Some(s.id(k)),
                 _ => None,
@@ -508,8 +652,8 @@ impl Resolving {
         };
         let heir = if self.lost { HeirAsk::No } else { self.heir_ask(by) };
         match heir {
-            // Throne Room picks and Vassal offers at most once in a play: so does the card under
-            // the token in each play of the Estate.
+            // Throne Room picks and Vassal offers at most once each time a play follows them: so
+            // does the card under the token in each play of the Estate.
             HeirAsk::Estate(i) => self.asks(i, true),
             HeirAsk::Unsure => self.lost = true,
             HeirAsk::No => {}
@@ -518,7 +662,7 @@ impl Resolving {
             let asker = if by == id::VASSAL {
                 self.offering()
             } else {
-                self.open.iter().rposition(|p| p.open.card == by && p.asked < p.times)
+                self.open.iter().rposition(|p| p.open.card == by && p.asks_left())
             };
             match asker {
                 Some(i) => self.asks(i, by == id::VASSAL),
@@ -527,7 +671,7 @@ impl Resolving {
         }
         match c {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
-                self.open.push(Plays::new(Open { card, nth: 0 }, 1, false));
+                self.open.push(Plays::new(Open { card, nth: 0 }, 1, false, self.follow(card)));
             }
             Choice::Card(card) if !plays_in_place(by) => self.fresh_play(card, times),
             _ => {}
@@ -553,11 +697,11 @@ impl Resolving {
         }
         let mut other = false;
         for (i, p) in self.open.iter().enumerate().rev() {
-            if p.open.card == id::ESTATE && p.hi > 0 && p.asked < p.times {
+            if p.open.card == id::ESTATE && p.hi > 0 && p.asks_left() {
                 let mut below = false;
                 if by == id::VASSAL {
                     for q in self.open[..i].iter().rev() {
-                        below |= q.open.card == id::VASSAL && q.asked < q.times;
+                        below |= q.open.card == id::VASSAL && q.asks_left();
                         if q.lo > 0 {
                             break;
                         }
@@ -565,10 +709,10 @@ impl Resolving {
                 }
                 return if other || below { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
             }
-            if p.open.card == by && p.asked < p.times && by != id::VASSAL {
+            if p.open.card == by && p.asks_left() && by != id::VASSAL {
                 return HeirAsk::No;
             }
-            other |= p.open.card == by && p.asked < p.times;
+            other |= p.open.card == by && p.asks_left();
             if p.lo > 0 {
                 break;
             }
@@ -591,7 +735,7 @@ impl Resolving {
         let p = &mut self.open[i];
         p.started += 1;
         (p.lo, p.hi) = (p.times + 1 - p.started, p.times + 1 - p.started);
-        p.asked = p.asked.max(p.started - u8::from(!way));
+        p.asked = p.asked.max((p.started - u8::from(!way)) * p.follow);
         if p.replay {
             if !way && i > 0 && self.open[i - 1].moves {
                 let target = &mut self.open[i - 1];
@@ -607,13 +751,13 @@ impl Resolving {
         }
     }
 
-    /// The play of `open[i]` asks. Throne Room and Band of Misfits pick once in every play, so
-    /// the card has exactly this play and its unpicked ones left; Vassal offers at most once in
-    /// a play, so at most that many.
+    /// The play of `open[i]` asks. Throne Room and Band of Misfits pick once each time a play
+    /// follows them, so the card has exactly this play and its unpicked ones left; Vassal offers at
+    /// most once each time, so at most that many.
     fn asks(&mut self, i: usize, at_most: bool) {
         self.at(i);
         let p = &mut self.open[i];
-        let left = p.times - p.asked;
+        let left = p.left();
         (p.lo, p.hi) = if at_most { (p.lo.max(1), p.hi.min(left)) } else { (left, left) };
         p.asked += 1;
     }
@@ -645,7 +789,7 @@ impl Resolving {
         self.mat += u8::from(card == id::ROYAL_CARRIAGE);
         if !self.lost {
             let moves = card == id::ROYAL_CARRIAGE || card == id::RATCATCHER;
-            self.open.push(Plays { moves, ..Plays::new(open, times, !moves) });
+            self.open.push(Plays { moves, ..Plays::new(open, times, !moves, self.follow(card)) });
         }
     }
 
@@ -688,10 +832,10 @@ impl Resolving {
         self.at(i);
         let p = &mut self.open[i];
         p.lo = p.lo.max(1);
-        p.asked = p.asked.max(p.times + 1 - p.hi);
+        p.asked = p.asked.max((p.times + 1 - p.hi) * p.follow);
         if call {
             let open = p.open;
-            self.open.push(Plays { replay: true, ..Plays::new(open, 1, false) });
+            self.open.push(Plays { replay: true, ..Plays::new(open, 1, false, self.follow(open.card)) });
             return Some(Call::Replays(open));
         }
         (p.lo, p.hi) = (p.lo - 1, p.hi - 1);
@@ -1016,6 +1160,7 @@ impl Report {
             overlords,
             ways,
             events,
+            traits,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1050,6 +1195,7 @@ impl Report {
         self.overlords.absorb_report(&overlords);
         self.ways.absorb(&ways);
         self.events.absorb(&events);
+        self.traits.absorb(&traits);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1144,6 +1290,14 @@ impl fmt::Display for Report {
                 e.games, e.bought, e.no_card, e.estate_plays
             )?;
         }
+        let t = &self.traits;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "traits games={} cheap={} reckless={} both={} followed_again={} returned={}",
+                t.games, t.cheap, t.reckless, t.both, t.followed_again, t.returned
+            )?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -1231,7 +1385,9 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// two and its card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one
 /// chance in two. A pool without Inheritance draws what it drew before the Event ran. A kingdom
 /// whose bounds the Event would take past a capacity (`Kingdom::capacity`) is drawn without it:
-/// setup would refuse it.
+/// setup would refuse it. Last, when `ways` holds the Traits, with one chance in two Cheap,
+/// Reckless or both, equally likely, each on a pile that takes one, drawn uniformly and not the
+/// other's; a Trait whose pile takes the bounds past a capacity is left out in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
     let mut k = match ways.contains(&"Way of the Mouse") && rng.below(2) == 1 {
@@ -1256,6 +1412,18 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let with = k.with_landscape("Inheritance").expect("the Event the run loop runs");
         if with.capacity().is_ok() {
             k = with;
+        }
+    }
+    if ways.contains(&"Reckless") && rng.below(2) == 1 {
+        let names: &[&str] = [&["Cheap"][..], &["Reckless"], &["Cheap", "Reckless"]][rng.below(3) as usize];
+        let mut takers: Vec<&str> =
+            piles.iter().copied().filter(|&n| CardId::by_name(n).is_some_and(|c| k.takes_trait(c))).collect();
+        for &name in names.iter().take(takers.len()) {
+            let pile = takers.swap_remove(rng.below(takers.len() as u32) as usize);
+            let with = k.with_trait(name, pile).expect("a Trait the run loop runs, on a pile that takes it");
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     k
@@ -1479,12 +1647,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         // Its own instructions: for an Estate, the play of the card under its player's token.
         (Asker::Turn(_), 2, Choice::Stop) => {
             if let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() {
-                let card = match w.me.this {
-                    This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
-                    This::Supply(k) => k,
-                    This::Aside => w.me.card(),
-                };
-                if s.id(card) == id::ESTATE {
+                if chooses_way(s).is_some_and(|k| s.id(k) == id::ESTATE) {
                     heir_play(s, w.me.owner(), 1, out);
                 }
             }
@@ -1510,6 +1673,16 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         }
         _ => {}
     }
+}
+
+/// The card whose play asks the Way choice in progress.
+fn chooses_way(s: &State) -> Option<crate::ids::Slot> {
+    let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return None };
+    Some(match w.me.this {
+        This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
+        This::Supply(k) => k,
+        This::Aside => w.me.card(),
+    })
 }
 
 /// `n` plays of `p`'s `card`. An Estate's play is an Estate's only in a turn where Estates are
@@ -1639,6 +1812,7 @@ struct Game {
     misfits: Misfits,
     overlords: Overlords,
     ways: Ways,
+    traits: TraitRecord,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -1792,6 +1966,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         misfits: Misfits::default(),
         overlords: Overlords::default(),
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
+        traits: TraitRecord::default(),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -1820,6 +1995,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             if let Some(Call::Replays(r)) = call {
                 played(&s, s.turn.player, r.card, 1, &mut plays);
             }
+            game.traits.see(&s, d, c);
+            game.traits.unseen += u64::from(call == Some(Call::Unknown));
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
         }
@@ -1834,6 +2011,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         for a in steps.take_auto() {
             plays_of(&s, a.decision, a.choice, &mut plays);
+            game.traits.see(&s, a.decision, a.choice);
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
             game.overlords.count(a.turn, a.decision, a.choice);
@@ -1863,6 +2041,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     game.measure = steps.measured().unwrap_or_default();
     if game.failure.is_none() {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
+    }
+    if game.failure.is_none() {
+        let e = game.traits.differs(&s, &game.measure, &game.plays);
+        game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
         let tokens = [Player::P0, Player::P1].map(|p| u64::from(s.inherited(p) != Heir::NotBought));
@@ -1926,6 +2108,18 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 bought: game.inherited.iter().sum(),
                 no_card: none as u64,
                 estate_plays: game.plays.get(&id::ESTATE).copied().unwrap_or(0),
+            });
+        }
+        if let Some(end) = game.end.as_ref().filter(|e| !e.landscapes.traits.as_slice().is_empty()) {
+            let has = |t: CardId| u64::from(end.landscapes.ids.as_slice().contains(&t));
+            let (cheap, reckless) = (has(id::CHEAP), has(id::RECKLESS));
+            r.traits.absorb(&Traits {
+                games: 1,
+                cheap,
+                reckless,
+                both: cheap * reckless,
+                followed_again: game.measure.followed_again,
+                returned: game.measure.returned,
             });
         }
         for (c, n) in game.plays {
@@ -2200,6 +2394,21 @@ mod tests {
         assert_eq!(r.failures(), 0, "{r}");
         let e = r.events;
         assert!(e.games > 100 && e.bought > 50 && e.estate_plays > 500, "{e:?}");
+    }
+
+    /// Games of pool 36, about half with a Trait: every step checked as above, the times the
+    /// plays followed their instructions and the cards returned from play compared with the
+    /// record of the choices at every game's end.
+    #[test]
+    fn selfcheck_runs_clean_with_the_traits() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 36, agent, turn_cap: 400, pool: &TRAIT_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let t = r.traits;
+            assert!(t.games > 100 && t.cheap > 60 && t.reckless > 60 && t.both > 30, "{t:?}");
+            assert!(t.followed_again > 100 && t.returned > 100, "{t:?}");
+        }
     }
 
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
@@ -3138,11 +3347,27 @@ mod tests {
         hands: [&[CardId]; 2],
         top: &[CardId],
         mat: &[CardId],
+        next: impl FnMut(&State, Decision) -> Choice,
+    ) -> (std::collections::BTreeSet<String>, BTreeMap<CardId, u8>) {
+        heir_turn_on(piles, way, None, heirs, hands, top, mat, next)
+    }
+
+    /// `heir_turn`, with Reckless on the pile named.
+    #[allow(clippy::too_many_arguments)]
+    fn heir_turn_on(
+        piles: &[&str],
+        way: bool,
+        reckless: Option<&str>,
+        heirs: [Option<Option<CardId>>; 2],
+        hands: [&[CardId]; 2],
+        top: &[CardId],
+        mat: &[CardId],
         mut next: impl FnMut(&State, Decision) -> Choice,
     ) -> (std::collections::BTreeSet<String>, BTreeMap<CardId, u8>) {
         let landscapes: &[&str] = if way { &["Way of the Mouse", "Inheritance"] } else { &["Inheritance"] };
         let k = Kingdom::from_names(piles, landscapes).expect("the kit");
         let k = if way { k.with_mouse("Cellar").expect("Cellar for the Way") } else { k };
+        let k = reckless.map_or(k, |pile| k.with_trait("Reckless", pile).expect("a pile that takes it"));
         let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
         for (p, heir) in [Player::P0, Player::P1].into_iter().zip(heirs) {
             let Some(heir) = heir else { continue };
@@ -3206,6 +3431,9 @@ mod tests {
                 if o.card == id::ESTATE {
                     shapes.insert("an Estate replayed by Royal Carriage".to_string());
                 }
+                if Some(o.card) == reckless_pile(&g.s) {
+                    shapes.insert(format!("a Reckless {} replayed", name(o.card)));
+                }
             }
             let how = match (d.kind.asker, d.kind.step) {
                 (Asker::Turn(Phase::Action), 0) => Some("from the hand"),
@@ -3236,7 +3464,7 @@ mod tests {
             let before = g.s;
             g.step(c);
             if let Some((_, e)) = plays_match(&g.s, &before, &plays) {
-                panic!("{e}: hands {hands:?}, top {top:?}, heirs {heirs:?}, way {way}");
+                panic!("{e}: hands {hands:?}, top {top:?}, heirs {heirs:?}, way {way}, Reckless {reckless:?}");
             }
             if c == Choice::Card(id::INHERITANCE) && g.s.inherited(d.subject) == Heir::Bought(None) {
                 shapes.insert("bought with no card that qualifies".to_string());
@@ -3326,6 +3554,47 @@ mod tests {
         for w in want {
             assert!(shapes.contains(w), "{w} not reached: {shapes:?}");
         }
+    }
+
+    /// Random turns of the Inheritance kit with Reckless on each pile whose card asks, or that
+    /// another card plays where it lies: the record follows a card that asks twice in a play, so
+    /// that it sees which play each Carriage replays.
+    #[test]
+    fn the_kit_s_random_turns_with_reckless_agree_with_the_engine() {
+        let mut rng = Rng::new(0x7e57);
+        let mut shapes = std::collections::BTreeSet::new();
+        let on = ["Throne Room", "Band of Misfits", "Overlord", "Vassal", "Village"];
+        let heirs = [None, Some(Some(id::THRONE_ROOM)), Some(Some(id::VILLAGE))];
+        for i in 0..6000 {
+            let pick = |rng: &mut Rng, n, deck: &[CardId]| -> Vec<CardId> {
+                (0..n).map(|_| deck[rng.below(deck.len() as u32) as usize]).collect()
+            };
+            let kit = [id::THRONE_ROOM, id::VASSAL, id::BAND_OF_MISFITS, id::OVERLORD, id::VILLAGE, id::COPPER];
+            let mut h0 = pick(&mut rng, 5, &kit);
+            if rng.below(2) == 1 {
+                h0[4] = id::ESTATE;
+            }
+            let top = pick(&mut rng, 6, &kit);
+            let mat = vec![id::ROYAL_CARRIAGE; 1 + rng.below(2) as usize];
+            let (way, heir) = (rng.below(2) == 1, heirs[rng.below(3) as usize]);
+            let mut answers = Rng::new(rng.next_u64());
+            let (got, _) = heir_turn_on(
+                &HEIR_PILES,
+                way,
+                Some(on[i % on.len()]),
+                [heir, None],
+                [&h0, &[id::COPPER; 5]],
+                &top,
+                &mat,
+                |s, d| choose(Agent::Greedy, d, &s.legal(), &mut answers),
+            );
+            shapes.extend(got);
+        }
+        println!("Reckless kit shapes {shapes:?}");
+        for pile in on {
+            assert!(shapes.contains(&format!("a Reckless {pile} replayed")), "{pile}: {shapes:?}");
+        }
+        assert!(shapes.contains("an Estate replayed by Royal Carriage"), "{shapes:?}");
     }
 
     /// Plays `first` from the hand, picks the first of `picks` it can, declines the first
@@ -3429,7 +3698,7 @@ mod tests {
     /// play may have ended without offering, so the record is unsure.
     #[test]
     fn heir_ask_is_unsure_with_a_vassal_record_below_the_estate() {
-        let rec = |card, times, asked| Plays { asked, ..Plays::new(Open { card, nth: 0 }, times, false) };
+        let rec = |card, times, asked| Plays { asked, ..Plays::new(Open { card, nth: 0 }, times, false, 1) };
         let mut r = Resolving { heir: Some(id::VASSAL), ..Resolving::default() };
         r.open = vec![rec(id::THRONE_ROOM, 1, 1), rec(id::VASSAL, 2, 1), rec(id::ESTATE, 1, 0)];
         for p in &mut r.open {
@@ -3488,6 +3757,13 @@ pub(crate) mod kit {
         pub(crate) fn mouse(piles: &[&str], mouse: &str, rules: Rules, seed: u64) -> Game {
             let k = Kingdom::from_names(piles, &["Way of the Mouse"]).and_then(|k| k.with_mouse(mouse));
             Game::of(k.expect("a kingdom with the Way and its card"), rules, seed)
+        }
+
+        /// The base piles and `piles`, with each Trait of `on` on the pile named after it.
+        pub(crate) fn traits(piles: &[&str], landscapes: &[&str], on: &[(&str, &str)]) -> Game {
+            let k = Kingdom::from_names(piles, landscapes).expect("cards the loop runs");
+            let k = on.iter().fold(k, |k, (t, pile)| k.with_trait(t, pile).expect("a pile that takes the Trait"));
+            Game::of(k, Rules::default(), 17)
         }
 
         pub(crate) fn of(k: Kingdom, rules: Rules, seed: u64) -> Game {

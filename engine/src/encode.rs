@@ -340,8 +340,13 @@ impl Kinds {
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// A Way or an Event is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`).
+/// A Trait is one: no field of version 2 says which pile it is on, so two games that differ in
+/// that alone would encode to one row (`NotEncoded`).
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
+    if let Some((card, _)) = obs.traits().next() {
+        return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for a Trait's pile" });
+    }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
 
@@ -835,6 +840,31 @@ mod tests {
             if viewer == actor {
                 let want = [Choice::Stop.index() as i16, Choice::Card(way).index() as i16];
                 assert_eq!(legal_indices(&row), &want, "the card's own instructions, or the Way");
+            }
+        }
+    }
+
+    /// Setup refuses a game with a Trait, naming the encoding, not the engine; and the
+    /// observation says to both players which pile it is on.
+    #[test]
+    fn a_game_with_a_trait_is_refused_by_the_encoding() {
+        for (name, pile) in [("Cheap", id::SMITHY), ("Reckless", id::VILLAGE)] {
+            let k = crate::setup::Kingdom::from_names(&["Smithy", "Village"], &[]).expect("runs");
+            let k = k.with_trait(name, pile.name()).expect("takes it");
+            let s = k
+                .start(crate::state::Rules::default(), &mut crate::selfcheck::Capped::test(3))
+                .expect("the engine runs it");
+            let card = CardId::by_name(name).expect("a Trait");
+            for viewer in [P0, P1] {
+                let obs = s.observe(viewer);
+                assert_eq!(obs.traits().collect::<Vec<_>>(), [(card, pile)]);
+                match check_setup(&obs) {
+                    Err(SetupError::NotEncoded { card: c, why }) => {
+                        assert_eq!(c, card);
+                        assert!(why.contains("encoding version 2"), "{why}");
+                    }
+                    other => panic!("{other:?}"),
+                }
             }
         }
     }
