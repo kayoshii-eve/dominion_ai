@@ -610,7 +610,8 @@ impl Own {
 }
 
 /// A card set aside face down until its group's effect returns it, with who has seen it. Whose
-/// effect returns a card is public, so a player who had seen the card knows which one returned.
+/// effect returns a card is public, so a player who had seen the one card of a group knows that it
+/// returned. Which card of several returns is their owner's to know (`Zones::forget_waiting`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) struct Waiting {
     pub(in crate::kernel) group: Group,
@@ -1101,7 +1102,13 @@ impl Zones {
                 did(mat.total(), None)
             }
             Move::SetAsideDown(card, to) => self.mv(Loc::Hand(p), card, to, l, pick),
-            Move::Return(card, group) => self.mv(Loc::Waiting(group), card, Loc::Hand(p), l, pick),
+            Move::Return(card, group) => {
+                let at = Loc::Waiting(group);
+                if !l.by(p.other()) && self.size(at) > 1 && self.count(at, card) > 0 {
+                    self.forget_waiting(group, p.other());
+                }
+                self.mv(at, card, Loc::Hand(p), l, pick)
+            }
             Move::LookMat(at) => {
                 let (mat, seen) = self.own[p.index()].face_down(at);
                 if l.by(p.other()) {
@@ -1935,6 +1942,21 @@ impl Zones {
 
     fn waiting_in(&self, g: Group) -> impl Iterator<Item = (Slot, Seen)> + '_ {
         self.waiting.as_slice().iter().filter(move |w| w.group == g).filter_map(|w| w.card.card())
+    }
+
+    /// The hidden-departure rule for a group: `viewer` does not see which of its cards leaves, so
+    /// every kind `viewer` has seen in it loses one mark. The cards of a group are in order of who
+    /// has seen them, then of kind, so the marked cards of one kind are neighbours, and `take`
+    /// finds a card without the mark first.
+    fn forget_waiting(&mut self, g: Group, viewer: Player) {
+        let mut last = None;
+        for w in self.waiting.as_mut_slice().iter_mut().filter(|w| w.group == g) {
+            if let Some((card, _)) = w.card.card().filter(|&(k, seen)| seen.by(viewer) && last != Some(k)) {
+                w.card = w.card.without(viewer);
+                last = Some(card);
+            }
+        }
+        self.waiting.as_mut_slice().sort_unstable();
     }
 
     fn unselected(&self, at: Loc, card: Slot) -> u8 {
@@ -3489,10 +3511,11 @@ mod tests {
         assert_eq!(fx.z.violation(), None);
     }
 
-    /// Cards that wait set aside: one value whatever order they went in, counted as their
-    /// owner's, and a card the other player had seen is one they know when it comes back.
+    /// Cards that wait set aside: one value whatever order they went in, and counted as their
+    /// owner's. A card the other player had seen is one they know when it comes back alone; of two
+    /// cards they do not learn which comes back first.
     #[test]
-    fn a_card_that_waits_set_aside_comes_back_with_who_had_seen_it() {
+    fn a_card_that_waits_set_aside_alone_comes_back_with_who_had_seen_it() {
         let hand = [s(COPPER), s(ESTATE)];
         let set = |order: [Slot; 2]| {
             let mut fx = Fx::new();
@@ -3513,12 +3536,39 @@ mod tests {
         assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)).total(), 0);
         fx.z.apply(&fx.k, P0, P1, Move::LookWaiting(hand[1], g), &mut fx.rng);
         assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)), counts(&[(ESTATE, 1)]));
-        for (k, marks) in [(hand[0], 0), (hand[1], 1)] {
-            assert_eq!(fx.apply(P0, Move::Return(k, g)), outcome(1, Some(k)));
-            assert_eq!(fx.o(P0).hand_seen.total(), marks);
+        assert_eq!(fx.apply(P0, Move::Return(s(GOLD), g)), NOTHING);
+        assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)).total(), 1, "nothing left, so no mark is lost");
+        for first in [0, 1] {
+            let mut fx = Fx { z: fx.z, ..Fx::new() };
+            assert_eq!(fx.apply(P0, Move::Return(hand[first], g)), outcome(1, Some(hand[first])));
+            assert_eq!((fx.o(P0).hand_seen.total(), fx.z.seen_by(P1, Loc::Waiting(g)).total()), (0, 0));
+            let last = hand[1 - first];
+            fx.z.apply(&fx.k, P0, P1, Move::LookWaiting(last, g), &mut fx.rng);
+            assert_eq!(fx.apply(P0, Move::Return(last, g)), outcome(1, Some(last)));
+            assert_eq!(fx.o(P0).hand_seen, counts(&[(last.index(), 1)]));
+            assert_eq!(fx.apply(P0, Move::Return(last, g)), NOTHING);
+            assert_eq!(fx.z.violation(), None);
         }
-        assert_eq!(fx.apply(P0, Move::Return(hand[0], g)), NOTHING);
-        assert_eq!(fx.z.violation(), None);
+    }
+
+    /// Two copies of one kind and another card, all seen: whichever leaves, one copy stays proved.
+    #[test]
+    fn a_hidden_return_from_a_group_lowers_each_kind_by_one() {
+        let g = Group::haven(P0);
+        let left = [COPPER, ESTATE].map(|first| {
+            let mut fx = Fx::new();
+            for k in [COPPER, COPPER, ESTATE].map(s) {
+                fx.z.supply.counts.remove(k);
+                fx.z.own[P0.index()].hand.add(k);
+                fx.z.apply(&fx.k, P0, P1, Move::SetAsideDown(k, Loc::Waiting(g)), &mut fx.rng);
+            }
+            assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)).total(), 3);
+            assert_eq!(fx.apply(P0, Move::Return(s(first), g)), outcome(1, Some(s(first))));
+            assert_eq!(fx.o(P0).hand_seen.total(), 0);
+            assert_eq!(fx.z.violation(), None);
+            fx.z.seen_by(P1, Loc::Waiting(g))
+        });
+        assert_eq!(left, [counts(&[(COPPER, 1)]); 2]);
     }
 
     // --- Conservation ---------------------------------------------------------------------

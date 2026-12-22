@@ -727,6 +727,15 @@ expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
 expect haven_card_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
   "which_card_waits_is_hidden_from_the_other_player"
+expect returned_card_of_a_group_told_to_who_had_seen_it "test result: FAILED" \
+  "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);//'" \
+  "which_of_two_seen_cards_returned_first_is_its_owner_s_to_know"
+expect possessor_s_own_pick_forgets_the_others "test result: FAILED" \
+  "edit src/zones.rs 's/!l\.by\(p\.other\(\)\) && self\.size\(at\) > 1/self.size(at) > 1/'" \
+  "a_possessor_who_picks_the_return_keeps_knowing_the_others"
+expect possessor_does_not_look_at_stranded_cards "test result: FAILED" \
+  "edit src/turn.rs 's/apply\(s, p, Move::LookMat\(Loc::Stranded\(p\)\), chance\);//'" \
+  "a_possessor_looks_at_a_card_stranded_in_an_earlier_turn"
 expect treasure_map_paid_after_one_trash "test result: FAILED" \
   "edit src/cards/seaside/treasure_map.rs 's/if self\.this && did\.moved > 0 \{/if did.moved > 0 {/'" \
   "cards::seaside::treasure_map::"
