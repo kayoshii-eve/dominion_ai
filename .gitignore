@@ -29,3 +29,6 @@ __pycache__/
 # The Python package's native module, built into its source tree by an editable install
 python/src/dominion/*.so
 python/src/dominion/*.pyd
+
+# Training runs of the learner (examples/train_solitaire.py)
+/python/runs/
