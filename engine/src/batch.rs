@@ -19,6 +19,7 @@ use crate::chance::Rng;
 use crate::decision::{Choice, GameResult, Legal};
 use crate::encode::{self, EncodeError, Kinds};
 use crate::ids::{CardId, Player, CARD_COUNT};
+use crate::observe::Zone;
 use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
 use crate::state::{Rules, State};
 
@@ -94,7 +95,8 @@ impl Offered {
 }
 
 /// Output arrays, one row per game, laid out row-major. Lengths: `obs` n * `encode::LEN`,
-/// `mask` n * `Choice::SPACE`, `score` and `outcome` n * 2, the rest n.
+/// `mask` n * `Choice::SPACE`, `ended_card` and `ended_supply` n * `encode::KINDS`, `score` and
+/// `outcome` n * 2, the rest n.
 pub struct Buffers<'a> {
     /// The observation of the deciding player (`encode`).
     pub obs: &'a mut [i16],
@@ -120,6 +122,12 @@ pub struct Buffers<'a> {
     pub ended_seat_a: &'a mut [u8],
     /// The game that ended passed the turn limit; false where `done` is false.
     pub ended_limit: &'a mut [bool],
+    /// By card slot, the card numbers of the game that ended, as that game's rows had them in
+    /// `card`: -1 past its kinds, and -1 everywhere where `done` is false.
+    pub ended_card: &'a mut [i16],
+    /// By the slots of `ended_card`, the cards of each kind left in the Supply when that game
+    /// ended (public to both players); 0 where `done` is false.
+    pub ended_supply: &'a mut [i16],
 }
 
 impl Buffers<'_> {
@@ -136,6 +144,8 @@ impl Buffers<'_> {
             ("ended_game", self.ended_game.len(), n),
             ("ended_seat_a", self.ended_seat_a.len(), n),
             ("ended_limit", self.ended_limit.len(), n),
+            ("ended_card", self.ended_card.len(), n * encode::KINDS),
+            ("ended_supply", self.ended_supply.len(), n * encode::KINDS),
         ];
         match want.into_iter().find(|&(_, got, expected)| got != expected) {
             Some((what, got, expected)) => Err(BatchError::Shape { what, expected, got }),
@@ -387,6 +397,7 @@ impl VecEnv {
             out.outcome[2 * i..2 * i + 2].fill(0);
             out.ended_game[i] = 0;
             out.ended_seat_a[i] = 0;
+            clear_ended_supply(out, i);
             self.write_new(i, out)
         });
         self.timing.rows_written += self.n as u64;
@@ -447,6 +458,7 @@ impl VecEnv {
                 out.outcome[2 * i..2 * i + 2].fill(0);
                 out.ended_game[i] = 0;
                 out.ended_seat_a[i] = 0;
+                clear_ended_supply(out, i);
                 self.mark(i, w, out);
                 return Ok(());
             }
@@ -460,6 +472,7 @@ impl VecEnv {
         out.outcome[2 * i..2 * i + 2].copy_from_slice(&result.map_or([0; 2], |r| outcome(&r)));
         out.ended_game[i] = row.game;
         out.ended_seat_a[i] = row.seat_a.index() as u8;
+        write_ended_supply(&row.state, &row.kinds, out, i);
         self.ended.push(Ended { row: i, game: row.game, state: row.state, limit });
         let t = Instant::now();
         self.rows[i] = self.start(self.next_game)?;
@@ -509,6 +522,28 @@ impl VecEnv {
 
     pub fn timing(&self) -> Timing {
         self.timing
+    }
+}
+
+fn supply_slices<'b>(out: &'b mut Buffers<'_>, i: usize) -> (&'b mut [i16], &'b mut [i16]) {
+    let at = i * encode::KINDS..(i + 1) * encode::KINDS;
+    (&mut out.ended_card[at.clone()], &mut out.ended_supply[at])
+}
+
+fn clear_ended_supply(out: &mut Buffers<'_>, i: usize) {
+    let (card, supply) = supply_slices(out, i);
+    card.fill(-1);
+    supply.fill(0);
+}
+
+/// The Supply is public, so either player's observation gives the same counts.
+fn write_ended_supply(state: &State, kinds: &Kinds, out: &mut Buffers<'_>, i: usize) {
+    clear_ended_supply(out, i);
+    let view = state.observe(Player::P0);
+    let (card, supply) = supply_slices(out, i);
+    for ((card, supply), &c) in card.iter_mut().zip(supply).zip(kinds.as_slice()) {
+        *card = c.index() as i16;
+        *supply = i16::from(view.known(Zone::Supply, c));
     }
 }
 
@@ -628,10 +663,10 @@ pub mod check {
     pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
 
     /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
-    /// refusal of each larger one.
+    /// refusal of each larger one. Pool 0 holds every other.
     pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
         let mut refused = Vec::new();
-        for n in (0..=usize::from(u8::MAX)).rev() {
+        for n in std::iter::once(0).chain((1..=usize::from(u8::MAX)).rev()) {
             match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
                 None => {}
                 Some(Some(e)) => refused.push((n, e)),
@@ -709,6 +744,8 @@ pub mod check {
         pub ended_game: Vec<u64>,
         pub ended_seat_a: Vec<u8>,
         pub ended_limit: Vec<bool>,
+        pub ended_card: Vec<i16>,
+        pub ended_supply: Vec<i16>,
     }
 
     impl Arrays {
@@ -725,6 +762,8 @@ pub mod check {
                 ended_game: vec![0; n],
                 ended_seat_a: vec![0; n],
                 ended_limit: vec![false; n],
+                ended_card: vec![0; n * encode::KINDS],
+                ended_supply: vec![0; n * encode::KINDS],
             }
         }
 
@@ -741,6 +780,8 @@ pub mod check {
                 ended_game: &mut self.ended_game,
                 ended_seat_a: &mut self.ended_seat_a,
                 ended_limit: &mut self.ended_limit,
+                ended_card: &mut self.ended_card,
+                ended_supply: &mut self.ended_supply,
             }
         }
 
@@ -765,6 +806,8 @@ pub mod check {
             self.ended_game.iter().for_each(|&v| fnv(h, v));
             self.ended_seat_a.iter().for_each(|&v| fnv(h, v as u64));
             self.ended_limit.iter().for_each(|&v| fnv(h, v as u64));
+            self.ended_card.iter().for_each(|&v| fnv(h, v as u16 as u64));
+            self.ended_supply.iter().for_each(|&v| fnv(h, v as u16 as u64));
         }
     }
 
@@ -1295,6 +1338,18 @@ pub mod check {
                 if view != a.obs(i) {
                     fail(&mut r, format!("step {step} row {i}: the row is not the deciding player's observation"));
                 }
+                let (mut card, mut supply) = (vec![-1i16; encode::KINDS], vec![0i16; encode::KINDS]);
+                if let Some(e) = env.ended().iter().find(|e| e.row == i) {
+                    let last = e.state.observe(P0);
+                    for (j, &c) in Kinds::of(&last).as_slice().iter().enumerate() {
+                        card[j] = c.index() as i16;
+                        supply[j] = i16::from(last.known(Zone::Supply, c));
+                    }
+                }
+                let at = i * encode::KINDS..(i + 1) * encode::KINDS;
+                if a.ended_card[at.clone()] != card[..] || a.ended_supply[at] != supply[..] {
+                    fail(&mut r, format!("step {step} row {i}: not the final Supply of the game that ended"));
+                }
                 let mut legal = vec![false; Choice::SPACE];
                 s.legal().as_slice().iter().for_each(|c| legal[c.index() as usize] = true);
                 if legal != a.mask(i) {
@@ -1719,6 +1774,7 @@ mod tests {
         let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
         let (n, _) = check::largest_pool(&encode::check_setup);
         assert!(n >= 35, "every pool up to the Event's encodes: {n}");
+        assert_eq!(check::largest_pool(&|_| Ok(())).0, 0, "every card setup accepts");
         for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
             let (n, refused) = check::largest_pool(&without(card));
             assert_eq!(n, largest, "without {card}");

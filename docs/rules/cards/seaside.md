@@ -1,6 +1,6 @@
 # Seaside の王国カード（第2版、全27種）
 
-Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く書く。エンジンが動かすのはこのうち Caravan と Outpost の2種で、ほかの 25 種の項は実装の拠り所になる。
+Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く書く。エンジンが動かすのはこのうち Caravan、Outpost、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe の 15 種で、ほかの 12 種の項は実装の拠り所になる。
 
 出典は `sources/rulebooks/text/Seaside2nd.txt` と同じ PDF で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。ルールブックの後の変更と、ルールブックで決まらない点は、ユーザーが提供したか統括が取得した日本語のドミニオン wiki の次のページに従う。どのページもリポジトリには入れない。
 
@@ -12,7 +12,7 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
 
 コストは `data/cards/seaside/` の `[cost]` から取る。効果のコインの数と獲得の上限は文字起こしの文字の層に欠けるので、PDF の 4 ページ目から 6 ページ目の画像で読んだ。カードの文面は写さず、私たちの言葉で書いた。ルールブックで決まらない読みは「仮定」か「読み」と書き、[未決の質問](../open-questions.md) にしたものは ID を添える。
 
-ターンの手順と窓は [turn-structure.md](../turn-structure.md) にある。Caravan と Outpost のテストは、`engine/src/cards/seaside/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。
+ターンの手順と窓は [turn-structure.md](../turn-structure.md) にある。エンジンが動かすカードのテストは、`engine/src/cards/seaside/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。
 
 この版の部品のうち、札を置くマットは Island と Native Village の2種である。トークンを使う札はない。王国の山は 10 枚で、勝利点の Island の山だけは2人戦で 8 枚である（PDF 4 ページ目）。
 

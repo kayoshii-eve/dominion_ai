@@ -9,12 +9,12 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Player, Slot, Types};
-use crate::state::{Inline, State, STACK_CAP};
+use crate::state::{Inline, Pending, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
     Treasures, TurnKind, When, Window,
 };
-use crate::zones::PlayRef;
+use crate::zones::{Counts, Loc, PlayRef};
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
 /// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
@@ -62,6 +62,52 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
+    /// With `measure`: the turns started since the last `take_started`, for the self-check's
+    /// record of the effects a turn starts with.
+    started: Vec<Started>,
+    /// With `measure`: the turns whose start-of-turn window closed since the last `take_opened`,
+    /// by number, with what their players have then.
+    opened: Vec<(u16, Counters)>,
+}
+
+/// What the player of a turn has: the counters of the turn, their Debt, and the sizes of the
+/// zones a start-of-turn effect draws from, discards from or calls from.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Counters {
+    pub actions: i64,
+    pub buys: i64,
+    pub coins: i64,
+    pub debt: i64,
+    pub hand: i64,
+    /// Deck and discard pile together: what the player can draw.
+    pub to_draw: i64,
+    pub tavern: i64,
+}
+
+impl Counters {
+    fn of(s: &State) -> Counters {
+        let (t, p) = (&s.turn, s.turn.player);
+        let size = |loc| i64::from(s.size(loc));
+        Counters {
+            actions: t.actions.into(),
+            buys: t.buys.into(),
+            coins: t.coins.into(),
+            debt: s.tokens[p.index()].debt.into(),
+            hand: size(Loc::Hand(p)),
+            to_draw: size(Loc::Deck(p)) + size(Loc::Discard(p)),
+            tavern: size(Loc::Tavern(p)),
+        }
+    }
+}
+
+/// The start of a turn, before its first effect: what waits, and the cards in play.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Started {
+    pub player: Player,
+    pub pending: Pending,
+    pub in_play: [Counts; Player::COUNT],
+    pub number: u16,
+    pub has: Counters,
 }
 
 /// A decision the run loop answered itself, with what the self-check's counters read of the
@@ -148,7 +194,14 @@ struct Deferred {
 
 impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
-        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None, auto: Vec::new() }
+        Steps {
+            planned: Spill::new(),
+            deferred: Spill::new(),
+            measure: None,
+            auto: Vec::new(),
+            started: Vec::new(),
+            opened: Vec::new(),
+        }
     }
 
     /// A `Steps` that records the highest values the self-check reports.
@@ -163,6 +216,23 @@ impl Steps {
     /// The decisions the run loop answered itself since the last call, with their answers.
     pub(in crate::kernel) fn take_auto(&mut self) -> Vec<Auto> {
         std::mem::take(&mut self.auto)
+    }
+
+    /// The turns started since the last call, in order.
+    pub(in crate::kernel) fn take_started(&mut self) -> Vec<Started> {
+        std::mem::take(&mut self.started)
+    }
+
+    /// The turns whose start-of-turn window closed since the last call, in order.
+    pub(in crate::kernel) fn take_opened(&mut self) -> Vec<(u16, Counters)> {
+        std::mem::take(&mut self.opened)
+    }
+
+    /// The start-of-turn window of the turn of `s` closed.
+    pub(in crate::kernel) fn window_closed(&mut self, s: &State) {
+        if self.measure.is_some() {
+            self.opened.push((s.turn.number, Counters::of(s)));
+        }
     }
 
     /// Frames planned and not flushed yet.
@@ -194,10 +264,13 @@ impl Steps {
         }
     }
 
-    /// A turn of `kind` started. When measuring, an extra turn is counted.
-    pub(in crate::kernel) fn turn_started(&mut self, kind: crate::turn::TurnKind) {
+    /// The turn of `s` started. When measuring, an extra turn is counted.
+    pub(in crate::kernel) fn turn_started(&mut self, s: &State) {
         if let Some(m) = &mut self.measure {
-            match kind {
+            let in_play = [Player::P0, Player::P1].map(|p| s.zones.in_play(p));
+            let (player, number) = (s.turn.player, s.turn.number);
+            self.started.push(Started { player, pending: s.pending, in_play, number, has: Counters::of(s) });
+            match s.turn.kind {
                 crate::turn::TurnKind::Normal => {}
                 crate::turn::TurnKind::Outpost => m.extra_turns[0] += 1,
                 crate::turn::TurnKind::Possessed => m.extra_turns[1] += 1,
@@ -795,10 +868,12 @@ impl State {
         }
     }
 
-    /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it.
+    /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it, or
+    /// the nearest `NextPlay` for a play again by a Royal Carriage, which has no `Resolved` and runs
+    /// inside the window of the play it repeats (`Step::Replay`).
     pub(crate) fn deciding_play(&self) -> Option<Me> {
         self.stack.as_slice().iter().rev().find_map(|f| match *f {
-            Frame::Engine(EngineFrame::Resolved { me, .. }) => Some(me),
+            Frame::Engine(EngineFrame::Resolved { me, .. } | EngineFrame::NextPlay { me, .. }) => Some(me),
             _ => None,
         })
     }
@@ -1216,7 +1291,7 @@ mod paths {
     use crate::setup::Kingdom;
     use crate::state::Rules;
     use crate::turn::{ActionPhase, GainTo, Phase, When};
-    use crate::zones::{Loc, Move};
+    use crate::zones::Move;
 
     const P0: Player = Player::P0;
 

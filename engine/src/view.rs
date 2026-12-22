@@ -211,6 +211,8 @@ pub struct Journal {
     acts: Vec<Act>,
     /// How many of the acts came before the latest turn began.
     before_turn: usize,
+    /// Keeps no act that moves a card (`Journal::of_plays`).
+    plays_only: bool,
 }
 
 /// The multiset `a` less `b`, as card ids, in slot order.
@@ -225,6 +227,16 @@ fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
 }
 
 impl Journal {
+    /// A journal of what was played, bought, received and turned over, without the moves: they
+    /// cost a copy of the owner's zones each.
+    pub(crate) fn of_plays() -> Journal {
+        Journal { plays_only: true, ..Journal::default() }
+    }
+
+    pub(crate) fn keeps_moves(&self) -> bool {
+        !self.plays_only
+    }
+
     /// A move `owner`'s cards made, with `controller` deciding for `owner`, given the owner's
     /// zones and the trash before and after it (`Zones::apply`). An act that moved nothing is
     /// not kept.
@@ -313,6 +325,7 @@ impl Journal {
     #[cfg(test)]
     pub(crate) fn seen_in_full(&self) -> Vec<Entry> {
         let all = Journal {
+            plays_only: false,
             acts: self
                 .acts
                 .iter()
@@ -337,7 +350,7 @@ impl Journal {
     /// What `viewer` saw of the acts kept so far, which are then dropped.
     pub(crate) fn drain_seen_by(&mut self, viewer: Player) -> Vec<Entry> {
         let seen = self.seen_by(viewer);
-        *self = Journal::default();
+        *self = Journal { plays_only: self.plays_only, ..Journal::default() };
         seen
     }
 
@@ -747,8 +760,8 @@ mod tests {
             );
             seen[at] = true;
             // Every play is public: the other player sees it as its owner does.
-            let journal =
-                Journal { acts: vec![Act::Played { player: P0, card: id::VILLAGE, how }], ..Journal::default() };
+            let acts = vec![Act::Played { player: P0, card: id::VILLAGE, how }];
+            let journal = Journal { acts, ..Journal::default() };
             let entry = Entry::Played { player: P0, card: id::VILLAGE, how };
             assert_eq!([journal.seen_by(P0), journal.seen_by(P1)], [vec![entry.clone()], vec![entry]], "{how:?}");
         }

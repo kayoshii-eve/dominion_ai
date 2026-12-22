@@ -148,7 +148,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 77] = [
+const RUNS: [Runs; 90] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -285,6 +285,32 @@ const RUNS: [Runs; 77] = [
     // the turn over the window and the Treasure decision: 4 frames, within Clean-up's 4.
     row(id::ENVIOUS_DELUDED, 0, 0, 0),
     row(id::MISERABLE_TWICE_MISERABLE, 0, 0, 0),
+    // Seaside. A Duration's `starts` is its next-turn half.
+    row(id::BAZAAR, 3, 0, 0),
+    row(id::FISHING_VILLAGE, 2, 0, 0).starts(2).pins(1),
+    row(id::MERCHANT_SHIP, 1, 0, 0).starts(1).pins(1),
+    // Next turn: the buy under the draw, or under the shuffle window and the draw again.
+    row(id::WHARF, 2, 0, 0).starts(3).pins(1),
+    // The draw, the Action, the pick: its discard runs alone.
+    row(id::WAREHOUSE, 3, 1, 0),
+    // The Buy, the ask; the answer's trash over the coins.
+    row(id::SALVAGER, 2, 2, 0).trashes(1),
+    // Victim: the discard or the hand reveal: 1.
+    row(id::CUTPURSE, 2, 1, 0),
+    // Victim: the Curse's gain and its window. Next turn: the pick under the draw, or under
+    // the shuffle window and the draw again.
+    row(id::SEA_WITCH, 2, 1, 0).starts(3).pins(1),
+    // A Treasure: the Buy and the coin, now and next turn.
+    row(id::ASTROLABE, 2, 0, 0).starts(2).pins(1),
+    // The pick; its discard runs alone. Next turn: the Action and the Buy under the draw, or
+    // under the shuffle window and the draw again.
+    row(id::TACTICIAN, 1, 1, 0).starts(4).pins(1),
+    // Answer: the trash, then its window under the discard ask: 2.
+    row(id::LOOKOUT, 3, 2, 0).trashes(1),
+    // The draw, the Action, the reveal, the check; the check's move to hand.
+    row(id::SEA_CHART, 4, 1, 0),
+    // Next turn: the pick, whose discard runs alone.
+    row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1121,14 +1147,14 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::WEREWOLF_POOL.to_vec();
+        let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
-        assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
+        assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            41,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, \
-             Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            54,
+            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+             Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
     }
 
@@ -1372,6 +1398,27 @@ mod tests {
             "War trashes",
             "War plan",
             "War cont",
+            "Fishing Village plan",
+            "Fishing Village starts",
+            "Merchant Ship plan",
+            "Merchant Ship starts",
+            "Wharf plan",
+            "Warehouse cont",
+            "Salvager trashes",
+            "Salvager plan",
+            "Salvager cont",
+            "Cutpurse plan",
+            "Cutpurse cont",
+            "Sea Witch plan",
+            "Sea Witch cont",
+            "Astrolabe starts",
+            "Tactician plan",
+            "Tactician cont",
+            "Lookout trashes",
+            "Lookout cont",
+            "Sea Chart cont",
+            "Tide Pools plan",
+            "Tide Pools starts",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1954,7 +2001,7 @@ mod tests {
     #[test]
     fn every_kingdom_of_today_s_cards_and_the_next_units_rows_fits() {
         let mut table: Vec<Runs> = RUNS.to_vec();
-        table.push(row(id::WHARF, 1, 0, 0).pins(1));
+        table.push(row(id::HAVEN, 1, 0, 0).pins(1));
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let pinned = |piles: &[CardId]| kingdom_of(piles).pinned_bound_in(&table);
         let piles = table.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom);
@@ -1963,7 +2010,7 @@ mod tests {
         let worst: Vec<CardId> = terms.iter().take(11).map(|&(_, c)| c).collect();
         let sum: usize = terms.iter().take(11).map(|&(term, _)| term).sum();
         assert_eq!(pinned(&worst), 1 + sum, "a term per pile");
-        assert_eq!(pinned(&worst), 81, "eight kinds of pins 1, ten copies each, and the play in progress");
+        assert_eq!(pinned(&worst), 111, "eleven piles of pins 1, ten copies each, and the play in progress");
         let stack = kingdom_of(&worst).stack_bound_in(&table, plays);
         println!("today's worst kingdom with the next rows: {} records, {stack} frames", pinned(&worst));
         assert!(pinned(&worst) <= IN_PLAY_CAP && stack <= STACK_CAP);

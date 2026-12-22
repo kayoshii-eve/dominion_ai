@@ -478,6 +478,9 @@ expect limited_game_dropped_from_the_lossless_count "test result: FAILED" \
 expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
   "edit src/batch.rs 's/(if decisions == limits\.decisions \{\s*r\.)capped/\$1limited/'" \
   "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
+expect ended_game_without_its_final_supply "test result: FAILED" \
+  "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
 expect limited_game_counted_as_a_win "test result: FAILED" \
   "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
@@ -663,6 +666,96 @@ expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
 expect row_names_no_pile_for_a_trait "test result: FAILED" \
   "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
   "a_game_with_a_trait_is_accepted_and_its_row_names"
+# Seaside, pool 40.
+expect bazaar_gives_one_action "test result: FAILED" \
+  "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
+  "cards::seaside::bazaar::"
+expect fishing_village_owes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/fishing_village.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
+  "cards::seaside::fishing_village::"
+expect merchant_ship_pays_one_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/merchant_ship.rs 's/h\.plan\(\)\.add_coins\(2\);/h.plan().add_coins(1);/'" \
+  "cards::seaside::merchant_ship::"
+expect wharf_gives_no_buy_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/wharf.rs 's/(p\.draw\(f\.player, 2\);\n        )p\.add_buys\(1\);/\$1/'" \
+  "cards::seaside::wharf::"
+expect cutpurse_reveals_instead_of_discarding "test result: FAILED" \
+  "edit src/cards/seaside/cutpurse.rs 's/p\.discard\(victim, copper, Loc::Hand\(victim\)\)/p.reveal_hand(victim)/'" \
+  "cards::seaside::cutpurse::"
+expect salvager_pays_one_coin "test result: FAILED" \
+  "edit src/cards/seaside/salvager.rs 's/p\.add_coins\(coins\);/p.add_coins(coins.min(1));/'" \
+  "cards::seaside::salvager::"
+expect warehouse_discards_two "test result: FAILED" \
+  "edit src/cards/seaside/warehouse.rs 's/min\(3\) as u8/min(2) as u8/'" \
+  "cards::seaside::warehouse::"
+expect lookout_discards_nothing "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner \}\);//'" \
+  "cards::seaside::lookout::"
+expect lookout_shows_the_cards_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "cards::seaside::lookout::"
+expect sea_chart_takes_any_card "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/is_some_and\(\|k\| s\.count\(Loc::InPlay\(self\.owner\), k\) > 0\)/is_some()/'" \
+  "cards::seaside::sea_chart::"
+expect tactician_owes_with_an_empty_hand "test result: FAILED" \
+  "edit src/cards/seaside/tactician.rs 's/if h\.hand_size\(me\.owner\(\)\) == 0 \{/if h.hand_size(me.owner()) == u16::MAX {/'" \
+  "cards::seaside::tactician::"
+expect sea_witch_curses_nobody "test result: FAILED" \
+  "edit src/cards/seaside/sea_witch.rs 's/p\.attack_others\(me, Hit\);/let _ = Hit;/'" \
+  "cards::seaside::sea_witch::"
+expect tide_pools_discards_one "test result: FAILED" \
+  "edit src/cards/seaside/tide_pools.rs 's/min\(2\) as u8/min(1) as u8/'" \
+  "cards::seaside::tide_pools::"
+expect astrolabe_left_out_of_play_all "test result: FAILED" \
+  "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
+  "cards::seaside::astrolabe::"
+expect owed_record_blind_to_the_counts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
+  "the_owed_record_reports_a_wrong_count_and_a_card_gone"
+# The records read from the public log: a second play a Throne Room out of play gives counted as
+# owed; a Royal Carriage's replay taken for that second play; the pick of a replayed Throne Room
+# asked in the name of the play below it; Tactician's discard not read; a play by the Way counted;
+# the first turn a step starts not compared, and only the last one kept; a replay the record cannot
+# tell not counted. And pool 0 taken for the smallest pool.
+expect owed_record_counts_a_lost_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/lost = self\.picks\[i\]\.1;/lost \&= self.picks[i].1;/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_takes_a_replay_for_the_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !std::mem::take\(&mut call\) \{/ \&\& (!std::mem::take(\&mut call) || true) {/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
+  "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if by != id::TACTICIAN \{/if by != id::TACTICIAN \&\& false {/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect started_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect only_the_last_started_turn_kept "test result: FAILED" \
+  "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
+  "a_turn_that_passes_within_a_step_is_compared"
+expect opened_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_opened\(\)\.iter\(\)\.find_map/steps.take_opened().iter().skip(1).find_map/'" \
+  "the_step_that_closes_the_start_of_turn_window_is_compared"
+expect opened_hand_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && now\.hand != hand\)/ \&\& false)/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect opened_hand_compared_when_it_may_run_short "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(at\.hand >= gone && /(/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect debt_paid_in_the_window_not_read "test result: FAILED" \
+  "edit src/selfcheck.rs 's/now\.coins \+ at\.debt - now\.debt/now.coins/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect untold_replay_not_counted "test result: FAILED" \
+  "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
+  "a_replay_the_record_cannot_tell_is_read_from_the_log"
+expect pool_0_taken_for_the_smallest "test result: FAILED" \
+  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
