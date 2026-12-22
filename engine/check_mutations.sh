@@ -896,10 +896,13 @@ expect opened_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_opened\(\)\.iter\(\)\.find_map/steps.take_opened().iter().skip(1).find_map/'" \
   "the_step_that_closes_the_start_of_turn_window_is_compared"
 expect opened_hand_not_compared "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ && now\.hand != hand\)/ \&\& false)/'" \
+  "edit src/selfcheck.rs 's/\(now\.hand != hand\)\.then/(now.hand != hand \&\& false).then/'" \
   "what_a_turn_opens_with_is_compared_with_what_it_owed"
-expect opened_hand_compared_when_it_may_run_short "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(at\.hand >= gone && /(/'" \
+expect opened_hand_discards_past_the_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let gone = discarded\.min\(hand\);/let gone = discarded;/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect opened_reads_the_next_turn_s_choices "test result: FAILED" \
+  "edit src/selfcheck.rs 's/n == number\)\.map/n >= number).map/'" \
   "what_a_turn_opens_with_is_compared_with_what_it_owed"
 expect debt_paid_in_the_window_not_read "test result: FAILED" \
   "edit src/selfcheck.rs 's/now\.coins \+ at\.debt - now\.debt/now.coins/'" \

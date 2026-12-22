@@ -4427,6 +4427,10 @@ mod tests {
         let five = Counters { hand: 5, tavern: 1, ..at };
         assert_eq!(opened(&pools, &guide, at, five), None);
         assert!(opened(&pools, &guide, at, Counters { hand: 4, ..five }).is_some());
+        // A choice of the next turn's window is left for that window.
+        let due = BTreeMap::from([(7, (BTreeMap::new(), at))]);
+        let mut early = OwedRecord { due, acts: vec![(8, Act::Took(id::GUIDE))], ..OwedRecord::default() };
+        assert_eq!((early.opened(7, &at), early.acts.len()), (None, 1));
         assert!(OwedRecord::default().opened(7, &at).is_some_and(|e| e.contains("did not start")));
     }
 

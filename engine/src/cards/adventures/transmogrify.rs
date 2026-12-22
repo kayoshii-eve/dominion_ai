@@ -126,7 +126,9 @@ mod tests {
     #[test]
     fn debt_and_potion_are_part_of_the_limit() {
         for (trashed, possession) in [(id::COPPER, false), (id::POSSESSION, true)] {
-            let mut g = Game::with(&["Transmogrify", "Possession", "Overlord"], Rules::default(), 17);
+            // Every choice is asked, so that the trash is not taken for a gain of the same card.
+            let rules = Rules { auto_single: false };
+            let mut g = Game::with(&["Transmogrify", "Possession", "Overlord"], rules, 17);
             g.to_mat(P0, id::TRANSMOGRIFY);
             g.arrange(P0, &[], &[id::COPPER; 10], &[], &[]);
             g.action_phase();
@@ -134,9 +136,7 @@ mod tests {
             g.next_turn();
             g.arrange(P0, &[trashed], &[id::COPPER; 10], &[], &[]);
             g.step(card(id::TRANSMOGRIFY));
-            if g.legal().contains(&card(trashed)) {
-                g.step(card(trashed));
-            }
+            g.step(card(trashed));
             let offers = [id::POSSESSION, id::OVERLORD].map(|c| g.legal().contains(&card(c)));
             assert_eq!(offers, [possession, false], "after {}", trashed.name());
         }
