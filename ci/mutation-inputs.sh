@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Prints one word that names everything the mutation checks read (31-engine-mutations-K.sh): the
-# committed trees engine/, data/, ci/ and .github/, and the compiler. check_mutations.sh copies
-# only the crate and data/, so a commit that changes nothing here gives the same verdict, and the
-# workflow does not repeat a shard that passed with the same word. It reads the commit, not the
-# working tree, and stops when a tree or the compiler is missing.
+# committed files, the compiler and the runner image. The workflow does not repeat a shard that
+# passed with the same word. check_mutations.sh copies only the crate and data/, but cargo and git
+# also read files at the root, so every top-level entry counts except the ones named here, which
+# no part of the engine's build or tests opens. A new entry counts until it is named. The script
+# reads the commit, not the working tree, and stops when something it needs is missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-trees=(engine data ci .github)
-listed=$(git ls-tree HEAD "${trees[@]}")
-[[ $(grep -c '^040000 tree ' <<<"$listed") == "${#trees[@]}" ]] || {
-  echo "mutation-inputs: the commit lacks one of: ${trees[*]}" >&2
-  exit 1
-}
+unread=$'\t(docs|prototype|python|README\\.md|LICENSE)$'
+listed=$(git ls-tree HEAD)
+for tree in engine data ci .github; do
+  grep -q $'^040000 tree .*\t'"${tree//./\\.}\$" <<<"$listed" || {
+    echo "mutation-inputs: the commit has no $tree/" >&2
+    exit 1
+  }
+done
+read_entries=$(grep -Ev "$unread" <<<"$listed")
 compiler=$(rustc -vV)
-printf '%s\n%s\n' "$listed" "$compiler" | git hash-object --stdin
+printf '%s\n%s\nimage %s %s\n' "$read_entries" "$compiler" "${ImageOS:-}" "${ImageVersion:-}" |
+  git hash-object --stdin
