@@ -7,7 +7,7 @@
 # reads the commit, not the working tree, and stops when something it needs is missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unread=$'\t(docs|prototype|python|README\\.md|LICENSE)$'
+unread=$'\t(\\.claude|docs|prototypes|python|tools|GLOSSARY\\.md|LICENSE|README\\.md)$'
 listed=$(git ls-tree HEAD)
 for tree in engine data ci .github; do
   grep -q $'^040000 tree .*\t'"${tree//./\\.}\$" <<<"$listed" || {
