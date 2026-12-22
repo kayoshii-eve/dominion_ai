@@ -1,6 +1,6 @@
 # Allies のカード（2人戦）
 
-Allies の札のうち、2人戦の対局に入るもの全部を、私たちの言葉で短く書く。Ally 23 種、分割されない王国の山 25 種、分割された山 6 つの 24 種である。カードの文面は写さない。コストと種別は `data/cards/allies/` による（違いが2件あり、Barbarian と Student の項に書く）。エンジンはこの拡張の札をまだ1つも持たない。この文書は実装の拠り所である。
+Allies の札のうち、2人戦の対局に入るもの全部を、私たちの言葉で短く書く。Ally 23 種、分割されない王国の山 25 種、分割された山 6 つの 24 種である。カードの文面は写さない。コストと種別は `data/cards/allies/` による。エンジンはこの拡張の札をまだ1つも持たない。この文書は実装の拠り所である。
 
 ## 出典
 
@@ -18,15 +18,16 @@ Allies の札のうち、2人戦の対局に入るもの全部を、私たちの
 
 - Liaison の種別を持つ札が王国に1枚でもあれば、Ally を1枚だけ無作為に使う。Liaison が何種類あっても1枚である。Ally は Event などの横長の札とは別の束で、ほかの横長の札の枚数を減らさない（Allies-2023 p.2、p.3）。
 - Liaison は Bauble、Broker、Contract、Emissary、Guildmaster、Importer、Sycophant、Underling、Student である。Student は Wizards の山の札なので、Wizards を使う対局にも Ally が入る（読み）。
+- Way of the Mouse の脇の札が Liaison（Underling、Sycophant、Student）の時も、同じく Ally を1枚使い、Favor を持って始めると読む。脇の札の準備も行うためである（[menagerie.md](menagerie.md) の Way of the Mouse）。
 - 各プレイヤーは Favor を 1 持って始める。Importer の山がある対局では 5 持って始める（p.2、p.5）。
-- Liaison がない対局には、Ally も Favor もない。
+- Liaison が王国にも Way of the Mouse の脇にもない対局には、Ally も Favor もない。
 
 ### Favor
 
 - Favor はプレイヤーが持つ数である。Coffers や Villager とは別に数える（p.3）。上限はない（読み。箱のトークンの枚数は遊びの制限にしない）。枚数は両方のプレイヤーに見える（読み: 各自のマットに置く）。
 - 使えるのは最初のターンからである。ゲームが始まる前の準備では使えない（p.3）。
 - 使うことはいつも任意である。Ally の能力が1回働くごとに使えるのは1回分で、「何度でも」と書く Ally だけが繰り返せる（p.3）。
-- Favor を得る札の「+N Favor」は、数を足すだけである。Ally がなくても数は増えるが、Liaison があれば Ally もあるので、そうした場面はない。
+- Favor を得る札の「+N Favor」は、数を足すだけである。上の準備により、Liaison の指示を解決する対局には必ず Ally がある。
 - ゲームの終わりの残りの Favor は得点にならない。例外は Plateau Shepherds だけである（p.11）。
 
 ### Ally が働く時
@@ -87,8 +88,8 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 | Overlord | 上の2行の全部と、Barbarian、Capital City、Emissary、Galleria、Guildmaster、Hunter、Modify、Skirmisher、Specialist、Swap、Sorceress、Sorcerer、Hill Fort、Elder |
 
 - 置いたまま使った札は場にない。「これ」を動かす指示（Acolyte の廃棄、Student の山札へ）は失敗する（[play-in-place.md](../../design/play-in-place.md)）。
-- Outpost: Voyage と Island Folk の追加ターンと合わせても、同じ人の追加ターンは続けて 2 回にならない（追加ターンのページ。順の扱いは [alchemy.md](alchemy.md) の Possession と Q-0011、Q-0123）。
-- Possession: ターンは操られた人のもので、決定は操る人がする。Favor は操られた人のもののままで、使うかは操る人が決める。操られた人の札が与える Favor も操られた人に入る（読み。操る人へ回るのは札と Debt である。[empires.md](empires.md)）。札は操る人が獲得するので、獲得した時の能力（Sycophant の Favor、Territory の Gold、獲得した時の Ally）は操る人に働き、操る人の Favor を使う（読み。Q-0219）。
+- Outpost: Voyage と Island Folk の追加ターンにも Outpost と同じ制限があり、通常のターンも数えて、同じ人の3回続けてのターンにはならない（追加ターンのページ、[turn-structure.md](../turn-structure.md) の手順 1.2）。追加ターンを2回続けて行えないのは Possession のターンだけの制限である。順の扱いは [alchemy.md](alchemy.md) の Possession と Q-0011、Q-0123。
+- Possession: ターンは操られた人のもので、決定は操る人がする。Favor は操られた人のもののままで、使うかは操る人が決める。操られた人の札が与える Favor も操られた人に入る（読み。操る人へ回るのは札と Debt である。[empires.md](empires.md)）。札は操る人が獲得するので、獲得した時の能力（Sycophant の Favor、Territory の Gold、獲得した時の Ally）は操る人に働き、操る人の Favor を使う（読み。Q-0219）。例外は City-state で、自分のターンにしか働かない（p.9）。操る人のターンではないので、操る人に回った Action の獲得には使えない。操られた人は何も獲得していないので、こちらにも働かない。同じ理由で、操られた人が使った Garrison と Skirmisher の「獲得するたびに」も起きないと読む（Q-0104 の廃棄のトークンと同じ形）。
 - Trait: 分割された山に付いた Trait は、その山の4種の全部に働く（特性のページ）。
 
 ### 見えるもの
@@ -128,7 +129,7 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 - 自分のターンに Action の札を獲得した時、Favor を 2 使ってよい。そうした場合、その札を使う。Action の権利を使わない。
 - 獲得した札が獲得した場所にまだある時だけ使える。捨て札で上に別の札が載っても使える（p.9）。
 - Buy フェイズに使っても、その札の +Action で Action の札を足して使うことはできない。引いた Treasure を使えるのは、このターンにまだ何も買っていない時だけである（p.9）。
-- 自分のターンだけで働く（p.9）。同じ獲得で Trappers' Lodge のように札を動かす能力が先に解決すると、使えなくなる。
+- 自分のターンだけで働く（p.9）。Possession のターンは操られた人のターンなので、獲得が回った操る人は使えない（「すでに動く札との関係」）。同じ獲得で Trappers' Lodge のように札を動かす能力が先に解決すると、使えなくなる。
 
 ### Coastal Haven（Ally、Allies-2023 p.9）
 
@@ -139,8 +140,7 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 
 ### Crafters' Guild（Ally、Allies-2023 p.9）
 
-- ターンの始めに Favor を 2 使ってよい。そうした場合、コスト 4 以下の札を1枚、山札の一番上に獲得する（p.9）。
-- 4 は札の画像の数で、画像では読みにくい。未確認（Q-0216）。
+- ターンの始めに Favor を 2 使ってよい。そうした場合、コスト 4 以下の札を1枚、山札の一番上に獲得する（p.9。4 は札の画像の数）。
 - 条件に合う札がなければ何も得ない。
 
 ### Desert Guides（Ally、Allies-2023 p.10）
@@ -179,7 +179,9 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 ### Island Folk（Ally、Allies-2023 p.10、追加ターンのページ）
 
 - ターンの終わりに Favor を 5 使ってよい。そうした場合、このターンの後に自分の追加ターンを得る。
-- 追加ターンは続けて 2 回にならない（p.10、追加ターンのページ）。すでに追加ターンが待っている時に使っても、2つのうち1つしか行えないと読む。Favor は戻らない。
+- この追加ターンは、同じ人の3回続けてのターン（通常のターンも数える）になる時は行わない（p.10、追加ターンのページ）。行わなくても Favor は戻らない。
+- 同じ制限の付いた追加ターンが同じ人に2つ待っている時（Voyage と Island Folk など）、続けて行えるのは多くて1つである。どちらを行うかは、ターンを得る人が選ぶ（追加ターンのページ、[turn-structure.md](../turn-structure.md) の手順 1.2）。Voyage の方を選ぶとそのターンは手札から使える札が 3 枚までで、Island Folk の方なら制限はない。エンジンは今、予約された順に取るので、Voyage を加える時はこの選ぶ決定が要る。
+- 制限のない追加ターン（Seize the Day など）も待っている時は、制限のある方を先に行えば両方行える。
 - 追加ターンの扱いは [seaside.md](seaside.md) の Outpost と [alchemy.md](alchemy.md) の Possession に従う。
 
 ### League of Bankers（Ally、Allies-2023 p.10）
@@ -207,13 +209,15 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 - 中身を見られるのは Favor を1つ以上使った時だけである。見た後で、さらに使ってよい（p.11）。
 - 混ぜる前に残っている山札の札も見られる。例えば残り 2 枚を見てから、使うかと何を上に置くかを決める（p.11）。
 - その混ぜを起こした札（Emissary、Underling）がまだ与えていない Favor は使えない（p.11）。
-- 「上」は混ぜた束の上と読む。残っている山札の札はその上にある。引きによらない混ぜ（札の指示で混ぜる時）にも働くと読む（どちらも Q-0214）。
+- 「上」は混ぜた束の上と読む。残っている山札の札はその上にある（Q-0214）。
+- 混ぜるたびに働くので、引く途中の混ぜだけでなく、札の指示で混ぜる時にも働く（p.11）。
 - 相手には、混ぜた事実と使った Favor の数が見える。
 
 ### Order of Masons（Ally、Allies-2023 p.11）
 
 - 山札を混ぜる時、Favor を使ってよい。1 使うごとに、札を2枚まで選んで捨て札に置き、混ぜる束に入れない。
 - 見られる条件と、後から足して使えることは Order of Astrologers と同じである（p.11）。
+- 抜いた後の札が、引く（見る、公開するなど）枚数に足りなくても、その指示の途中で抜いた札を混ぜ直すことはせず、ある分だけ行うと読む（混ぜても足りない時はある分だけ行う一般の決まり。[turn-structure.md](../turn-structure.md) の D1。Q-0214）。抜いた札は捨て札に残り、次に山札が空で札が要る時に混ぜる。その時は Favor をまた使える。
 - 全部の札を選べば、混ぜる札はなくなる。置いた捨て札は、相手に枚数と一番上の1枚が見える（読み: Q-0009 と同じ扱い）。
 
 ### Peaceful Cult（Ally、Allies-2023 p.11）
@@ -250,7 +254,6 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 - 相手は手番の順に解決する（p.4）。2人戦では相手1人である。
 - 山札が空なら捨て札を混ぜる。それも空なら廃棄できず、Curse を得ると読む（Q-0212）。
 - 廃棄した札は公開になる。廃棄した時の能力（Sycophant、Lich など）は持ち主に働く。
-- `data/cards/allies/barbarian.toml` は種別に Attack を持たない。札の画像（p.4）は Attack を持つ。データの方を直すべきである。
 
 ### Bauble（コスト 2、Treasure・Liaison、Allies-2023 p.4）
 
@@ -499,7 +502,7 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 
 #### Voyage（コスト 4、Action・Duration・Odyssey、Allies-2023 p.8、追加ターンのページ）
 
-- +1 Action。このターンの後に追加ターンを得る（続けて 2 回にはならない）。そのターンに手札から使える札は 3 枚までである（追加ターンのページ）。
+- +1 Action。このターンの後に追加ターンを得る（同じ人の3回続けてのターンになる時は行わない）。そのターンに手札から使える札は 3 枚までである（追加ターンのページ）。
 - 使う札の種別に制限はなく、Treasure も数える。3 枚目より後も、手札の外から使うこと（Golem の脇の札など）はできる（p.8）。
 - Throne Room で手札の札を使うと、Throne Room とその札が各 1 枚で、使い直しは数えない（p.8）。
 - 追加ターンが得られなければ、このターンに捨てる。得られれば、追加ターンの Clean-up まで場に残る（読み: [seaside.md](seaside.md) の Outpost と同じ）。
@@ -551,7 +554,6 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 - 手札がなければ廃棄も Treasure の扱いもない。
 - これが山札の上に行くと、同じターンに引いて使い直せる。Treasure でなければ場に残り、Clean-up で捨てる（p.8）。
 - これが場にない時（置いたまま使った時）は、Favor は得るが、山札に置く部分は失敗する。
-- `data/cards/allies/student.toml` は種別に Liaison を持たない。札の画像（p.8）は Liaison を持つ。データの方を直すべきである。
 
 #### Conjurer（コスト 4、Action・Duration・Wizard、Allies-2023 p.7）
 
@@ -570,7 +572,7 @@ Duration の決まりは [seaside.md](seaside.md) の共通の決まりに従う
 - +6 Cards、+2 Actions。次の自分のターンを1回飛ばす。
 - 飛ばすターンには、ターンの始めの能力もフェイズもない。手番は次の人へ進む。追加ターンも飛ばせる（p.7）。
 - 飛ばしたターンは、行ったのと同じように同点の判定の回数に数える（p.7）。
-- Lich を2回使うと2回飛ばす（p.7）。飛ばしたターンが追加ターンの連続の数え方に入るかは Q-0211。
+- Lich を2回使うと2回飛ばす（p.7）。3回続けてのターンを数える時に、飛ばしたターンを間のターンと数えるかは Q-0211。
 - これを廃棄した時: 廃棄置き場のこれを自分の捨て札に移し（獲得ではないので、獲得の能力は働かない）、廃棄置き場から、これより安い札を1枚獲得する。獲得の方は、できる札があれば必須で、獲得の能力が働く（p.7）。
 - 安い札がなければ何も得ない。これが廃棄置き場にない時（Possession の脇、ほかの効果が動かした後）は、移せないが、獲得は行うと読む（Q-0218）。
 - 持続でないので、使った後の Lich は Clean-up で捨てる。
