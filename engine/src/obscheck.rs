@@ -21,7 +21,7 @@ use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_poo
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
-use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
+use crate::zones::{Cell, Counts, Group, Loc, Move, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -195,8 +195,8 @@ fn cap(turn_cap: u16) -> u64 {
 /// The observation's readers account for every card of the game: for each kind, the cards
 /// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens,
 /// and the cards `unknown` leaves unplaced add up to the census,
-/// and the unplaced cards fill exactly the places of the other player's hand, deck and discard
-/// pile that `size` counts and `known` does not. A reader that encodes an observation sees one
+/// and the unplaced cards fill exactly the places of the other player's hand, deck, discard pile
+/// and face-down mat and set-aside cards that `size` counts and `known` does not. A reader that encodes an observation sees one
 /// consistent picture.
 fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Result<(), String> {
     let (v, o) = (obs.viewer(), obs.viewer().other());
@@ -208,6 +208,10 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
             Zone::Discard(p),
             Zone::InPlay(p),
             Zone::Tavern(p),
+            Zone::IslandMat(p),
+            Zone::VillageMat(p),
+            Zone::Stranded(p),
+            Zone::Waiting(p),
             Zone::Aside(p),
             Zone::PossessedTrash(p),
         ]);
@@ -229,10 +233,11 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
         }
         unplaced += u16::from(obs.unknown(c));
     }
-    let places: u16 = [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o)]
-        .into_iter()
-        .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
-        .sum();
+    let places: u16 =
+        [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o), Zone::VillageMat(o), Zone::Waiting(o), Zone::Stranded(o)]
+            .into_iter()
+            .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
+            .sum();
     if places != unplaced {
         return Err(format!("P{} observes {places} places it cannot fill and {unplaced} unplaced cards", v.index()));
     }
@@ -484,9 +489,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
 
 /// What the viewer can see of the zones, read from the true state without `observe`: the
 /// decision and, at the viewer's own decision, its legal choices; every zone's size; the public
-/// zones; the tops of the discard piles; the viewer's own hand and discard pile; and of every
-/// deck, who has seen each position and the kind of those the viewer has seen. The seen marks
-/// of hands and discard piles are left out on purpose: they are what is under test. What a
+/// zones; the tops of the discard piles; the viewer's own hand, discard pile and Native Village
+/// mat; and of every deck and of the cards that wait set aside, who has seen each and the kind of
+/// those the viewer has seen. The seen marks of hands, discard piles and that mat are left out on purpose: they are what is under test. What a
 /// step showed and then hid again (a card revealed and returned, a hand shown, cards revealed
 /// and discarded) is read apart, from the steps themselves (`step_seen`), and the public
 /// counters by `counter_differing`.
@@ -499,6 +504,8 @@ struct Visible {
     tops: [Option<Slot>; Player::COUNT],
     own: Vec<u8>,
     decks: Vec<(bool, bool, bool, Option<Slot>)>,
+    /// Sorted: which of two cards of a group the viewer has not seen is which does not show.
+    waiting: Vec<(Group, bool, bool, Option<Slot>)>,
 }
 
 fn visible(s: &State, viewer: Player) -> Visible {
@@ -507,10 +514,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let mut public = Vec::new();
     let mut decks = Vec::new();
     for p in players {
-        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p)] {
+        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::VillageMat(p), Loc::Stranded(p)] {
             sizes.push(s.zones.size(at));
         }
-        for at in [Loc::InPlay(p), Loc::Tavern(p), Loc::Aside(p), Loc::PossessedTrash(p)] {
+        for at in [Loc::InPlay(p), Loc::Tavern(p), Loc::IslandMat(p), Loc::Aside(p), Loc::PossessedTrash(p)] {
             public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
         }
         let deck = &s.zones.own[p.index()].deck;
@@ -522,7 +529,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer)]
+    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
@@ -532,7 +539,17 @@ fn visible(s: &State, viewer: Player) -> Visible {
     if s.turn.kind == TurnKind::Possessed && s.turn.player == other && s.turn.controller == viewer {
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Hand(other), k)));
         own.extend(s.kinds.slots().map(|k| s.zones.selected(other).get(k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::VillageMat(other), k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Stranded(other), k)));
+        for w in s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == other) {
+            own.extend(w.card.card().map(|(k, _)| k.index() as u8));
+        }
     }
+    let mut waiting: Vec<_> = (s.zones.waiting.as_slice().iter())
+        .filter_map(|w| w.card.card().map(|(k, seen)| (w.group, k, seen)))
+        .map(|(g, k, seen)| (g, seen.by(Player::P0), seen.by(Player::P1), seen.by(viewer).then_some(k)))
+        .collect();
+    waiting.sort_unstable();
     let decision = s.decision();
     Visible {
         decision,
@@ -542,6 +559,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         tops: players.map(|p| s.zones.own[p.index()].discard_top),
         own,
         decks,
+        waiting,
     }
 }
 
@@ -877,6 +895,9 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Draw { player, .. } if possessed(player) => {
             (DRAWN_POSSESSED, player, arrived(before, after, Loc::Hand(player)))
         }
+        Step::TopToVillage { player } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::VillageMat(player)))
+        }
         Step::LookDiscard { player } if possessed(player) => {
             ("look at the discard pile", player, all(Loc::Discard(player)))
         }
@@ -913,6 +934,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             ("gain", player, c)
         }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
+        Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
         Step::TrashSelected { from } => {
             let player = from.owner()?;
             ("trash", player, trashed(player))
@@ -1028,7 +1050,12 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 // and of whatever kind.
                 Frame::Engine(EngineFrame::StartTurn) => {
                     top.proceed(s, &mut steps, chance);
-                    shown.push(Shown { verb: TURN, player: s.turn.player, cards: Counts::default(), moved: 0 });
+                    let player = s.turn.player;
+                    shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });
+                    if s.turn.kind == TurnKind::Possessed {
+                        let cards = face_down(s, player);
+                        shown.extend((cards.total() > 0).then_some(Shown { verb: LOOKED, player, cards, moved: 0 }));
+                    }
                 }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
                     let player = s.turn.player;
@@ -1104,6 +1131,23 @@ const PLAY_ASIDE: &str = "play aside";
 /// Cards the possessed player drew in a possessed turn, which the possessor sees, the next hand
 /// drawn in its Clean-up included.
 const DRAWN_POSSESSED: &str = "drawn under possession";
+
+/// A card the possessed player put on the Native Village mat in a possessed turn.
+const DOWN_POSSESSED: &str = "put face down under possession";
+
+/// The cards of a player that lie face down from earlier turns, which the possessor sees when
+/// the possessed turn starts (Dominion-Alchemy-Rules p.5, Q-0062).
+const LOOKED: &str = "look at the face-down cards";
+
+/// `p`'s Native Village mat and the cards set aside, those that wait and those nothing brings back.
+fn face_down(s: &State, p: Player) -> Counts {
+    let mut c = Counts::default();
+    for k in s.kinds.slots() {
+        let places = [Loc::VillageMat(p), Loc::Waiting(Group::haven(p)), Loc::Stranded(p)];
+        c = c.with(k, places.iter().map(|&at| s.zones.count(at, k)).sum());
+    }
+    c
+}
 
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
@@ -2333,11 +2377,10 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
-            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
             EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
@@ -2356,11 +2399,13 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: None }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
             window(When::Gain, About::Moved(k)),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
             EngineFrame::Step(Step::Draw { player: p, left: 1 }),
+            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
             EngineFrame::Pay(k),
         ];
         let below = |f: EngineFrame| {

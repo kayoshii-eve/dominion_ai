@@ -233,7 +233,7 @@ impl KingdomRule for FixedKingdom {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid).
+/// refuses Druid and the cards on a mat or set aside).
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -559,7 +559,7 @@ pub mod check {
     use std::collections::HashMap;
     use std::fmt;
 
-    use super::{accepted_kingdom_cards, actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
+    use super::{actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
@@ -619,15 +619,16 @@ pub mod check {
         mask.iter().enumerate().filter(|(_, &m)| m).nth(k).map(|(i, _)| i as u16).expect("k < n")
     }
 
-    /// The kingdom cards setup accepts among `pool`, ten at random per game. Over
+    /// The kingdom cards of `pool`, ten at random per game, those a row has no field for too:
+    /// `encode::check_setup` is what refuses them. Over
     /// `selfcheck::BASE_SET` it draws, seed for seed, the kingdoms `random_kingdoms` drew while
     /// setup accepted those 26 cards alone.
     pub fn pool_kingdoms(pool: &[&str]) -> PoolKingdoms {
         let (cards, ways) = split_pool(pool);
+        let mut piles: Vec<CardId> = cards.iter().map(|n| CardId::by_name(n).expect("a card")).collect();
+        piles.sort();
         PoolKingdoms {
-            piles: UniformKingdom {
-                pool: accepted_kingdom_cards().into_iter().filter(|c| cards.contains(&c.name())).collect(),
-            },
+            piles: UniformKingdom { pool: piles },
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),
         }
@@ -664,18 +665,19 @@ pub mod check {
     /// The check of a game's first observation at setup, as `encode::check_setup` makes it.
     pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
 
-    /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
-    /// refusal of each larger one. Pool 0 holds every other.
-    pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
+    /// Every card setup accepts (`selfcheck::EVERY_CARD`) less the ones `accepts` refuses in a game
+    /// that holds them, and the refusals: computed, so that a card added to the engine is in it.
+    pub fn full_pool(accepts: &Accepts) -> (Vec<&'static str>, Vec<SetupError>) {
+        let mut pool = selfcheck::EVERY_CARD.to_vec();
         let mut refused = Vec::new();
-        for n in std::iter::once(0).chain((1..=usize::from(u8::MAX)).rev()) {
-            match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
-                None => {}
-                Some(Some(e)) => refused.push((n, e)),
-                Some(None) => return (n, refused),
-            }
+        while let Some(e) = pool_refusal(&pool, accepts) {
+            let SetupError::NotEncoded { card, .. } = e else { panic!("a refusal that names no card: {e:?}") };
+            let before = pool.len();
+            pool.retain(|&n| n != card.name());
+            assert!(pool.len() < before, "{e:?} names a card outside the pool");
+            refused.push(e);
         }
-        panic!("every pool is refused: {refused:?}")
+        (pool, refused)
     }
 
     /// The kingdoms of `pool_kingdoms`: ten piles as `UniformKingdom` draws them, then, when the
@@ -1758,30 +1760,24 @@ mod tests {
         assert!(by_province > 0 && by_piles > 0);
     }
 
-    /// `full` of `examples/batch.rs`: a pool is taken whole or refused, and the check that decides
-    /// is asked about each of its cards.
+    /// `full` of `examples/batch.rs`: every card setup accepts, less the refused ones.
     #[test]
-    fn the_largest_pool_is_the_largest_whose_every_card_is_accepted() {
-        let without = |name: &'static str| {
-            move |obs: &Observation| {
-                let c = CardId::by_name(name).expect("a card");
-                let has = obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0;
-                if has {
-                    Err(SetupError::UnknownName(name.into()))
-                } else {
-                    encode::check_setup(obs)
-                }
+    fn the_full_pool_is_every_card_but_the_refused() {
+        let (pool, refused) = check::full_pool(&encode::check_setup);
+        let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
+        left_out.sort_unstable();
+        assert_eq!(left_out, ["Druid", "Haven", "Island", "Native Village", "Tomb"], "{refused:?}");
+        let without_familiar = |obs: &Observation| {
+            let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;
+            let e = SetupError::NotEncoded { card: id::FAMILIAR, why: "a test" };
+            if has {
+                Err(e)
+            } else {
+                encode::check_setup(obs)
             }
         };
-        let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
-        let (n, _) = check::largest_pool(&encode::check_setup);
-        assert!(n >= 35, "every pool up to the Event's encodes: {n}");
-        assert_eq!(check::largest_pool(&|_| Ok(())).0, 0, "every card setup accepts");
-        for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
-            let (n, refused) = check::largest_pool(&without(card));
-            assert_eq!(n, largest, "without {card}");
-            assert!(sizes(refused).ends_with(&[largest + 1]), "without {card}");
-        }
+        let (less, _) = check::full_pool(&without_familiar);
+        assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss

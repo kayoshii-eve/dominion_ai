@@ -493,9 +493,9 @@ expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FA
 expect cut_game_compared_one_turn_short "test result: FAILED" \
   "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
   "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
-expect refused_pool_taken_as_the_largest "test result: FAILED" \
+expect refused_card_left_in_the_full_pool "test result: FAILED" \
   "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+  "the_full_pool_is_every_card_but_the_refused"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
@@ -652,7 +652,7 @@ expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
   "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
   "a_row_holds_each_field_of_the_turn_for_both_players"
 expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
-  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
   "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
 expect row_wraps_the_turn_s_coins "test result: FAILED" \
   "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
@@ -709,6 +709,42 @@ expect tide_pools_discards_one "test result: FAILED" \
 expect astrolabe_left_out_of_play_all "test result: FAILED" \
   "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
   "cards::seaside::astrolabe::"
+expect island_keeps_the_card_from_hand "test result: FAILED" \
+  "edit src/cards/seaside/island.rs 's/h\.plan\(\)\.hand_to_island_mat\(self\.owner, card\);/let _ = (h, card);/'" \
+  "cards::seaside::island::"
+expect island_mat_left_out_of_the_score "test result: FAILED" \
+  "edit src/turn.rs 's/(for \(k, n\) in s\.zones\.owned\(p\)\.iter\(\) \{\n)/\$1            let n = n - s.zones.count(crate::zones::Loc::IslandMat(p), k);\n/'" \
+  "cards::seaside::island::"
+expect native_village_takes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/native_village.rs 's/h\.plan\(\)\.village_to_hand\(self\.owner\)/h.plan().top_to_village(self.owner)/'" \
+  "cards::seaside::native_village::"
+expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
+  "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
+  "the_card_on_the_mat_is_hidden_from_the_other_player"
+expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
+  "edit src/turn.rs 's/if e\.player == p && e\.when == self\.when && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { p };\n            if e.player == p && e.when == self.when && e.frame.is_some_and/'" \
+  "cards::seaside::haven::"
+expect haven_card_set_aside_face_up "test result: FAILED" \
+  "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
+  "which_card_waits_is_hidden_from_the_other_player"
+expect returned_card_of_a_group_told_to_who_had_seen_it "test result: FAILED" \
+  "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);//'" \
+  "which_of_two_seen_cards_returned_first_is_its_owner_s_to_know"
+expect possessor_s_own_pick_forgets_the_others "test result: FAILED" \
+  "edit src/zones.rs 's/!l\.by\(p\.other\(\)\) && self\.size\(at\) > 1/self.size(at) > 1/'" \
+  "a_possessor_who_picks_the_return_keeps_knowing_the_others"
+expect possessor_does_not_look_at_stranded_cards "test result: FAILED" \
+  "edit src/turn.rs 's/apply\(s, p, Move::LookMat\(Loc::Stranded\(p\)\), chance\);//'" \
+  "a_possessor_looks_at_a_card_stranded_in_an_earlier_turn"
+expect treasure_map_paid_after_one_trash "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/if self\.this && did\.moved > 0 \{/if did.moved > 0 {/'" \
+  "cards::seaside::treasure_map::"
+expect treasure_map_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
+  "cards::seaside::treasure_map::"
+expect mat_record_drops_a_map_at_a_decision "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/let mut run = self\.run;/let mut run = Run::Out;/'" \
+  "two_maps_trashed_around_a_decision_are_read_as_a_pair"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"
@@ -753,9 +789,63 @@ expect debt_paid_in_the_window_not_read "test result: FAILED" \
 expect untold_replay_not_counted "test result: FAILED" \
   "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
   "a_replay_the_record_cannot_tell_is_read_from_the_log"
-expect pool_0_taken_for_the_smallest "test result: FAILED" \
-  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+
+# Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's records of the Stone's
+# coins and of the Potions made blind.
+expect familiar_curse_to_the_hand "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/curse, GainTo::Discard\)/curse, GainTo::Hand)/'" \
+  "cards::alchemy::familiar::"
+expect familiar_draws_two "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/p\.draw\(me\.owner\(\), 1\);/p.draw(me.owner(), 2);/'" \
+  "cards::alchemy::familiar::"
+expect university_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(5\)\)/s.cost_of(card).coins <= 5/'" \
+  "cards::alchemy::university::"
+expect university_asks_with_nothing_to_gain "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/a\.map_or_else\(\|\| s\.any\(Loc::Supply, &\|k\| gainable\(s, k\)\), \|k\| gainable\(s, k\)\)/a.is_none_or(|k| gainable(s, k))/'" \
+  "cards::alchemy::university::"
+expect apprentice_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
+  "cards::alchemy::apprentice::"
+expect transmute_gives_one_gain_only "test result: FAILED" \
+  "edit src/cards/alchemy/transmute.rs 's/gains\.into_iter\(\)\.flatten\(\)/gains.into_iter().flatten().take(1)/'" \
+  "cards::alchemy::transmute::"
+expect transmute_planned_gain_unreached "test result: FAILED" \
+  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _ } => {}/Step::Gain { player: _, card: _, to: _ } => { v.unreached(\"a planned step\") }/'" \
+  "cards::alchemy::transmute::"
+expect stone_counts_the_discard_pile_only "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/s\.size\(Loc::Deck\(owner\)\) \+ //'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect stone_left_to_play_all "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
+  "edit src/state.rs 's/info\(self\.id\(k\)\)\.types\.has\(t\)\);/self.types_of(k).has(t));/'" \
+  "cards::alchemy::vineyard::"
+expect vineyard_a_point_per_two "test result: FAILED" \
+  "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
+  "cards::alchemy::vineyard::"
+expect stone_record_blind_to_the_coins "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
+  "the_stone_record_reports_a_wrong_count"
+expect potion_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
+  "a_potion_cost_among_the_choices_up_to_coins_is_reported"
+expect potion_not_spent_by_a_purchase "test result: FAILED" \
+  "edit src/turn.rs 's/t\.potions = t\.potions\.saturating_sub\(cost\.potion as u8\);//'" \
+  "a_purchase_spends_the_potion"
+expect potion_money_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"the turn/(got > want + 99).then(|| format!(\"the turn/'" \
+  "the_potion_money_record_reports_a_wrong_count"
+expect earth_s_gift_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/nocturne/the_earth_s_gift.rs 's/s\.cost_of\(a\)\.le\(Cost::coins\(4\)\)/s.cost_of(a).coins <= 4/'" \
+  "cards::nocturne::the_earth_s_gift::"
+expect remodel_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/remodel.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(2\);/Cost { potion: true, ..h.state().cost_of(card).plus(2) };/'" \
+  "cards::dominion::remodel::"
+expect mine_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/mine.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\);/Cost { potion: true, ..h.state().cost_of(card).plus(3) };/'" \
+  "cards::dominion::mine::"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
