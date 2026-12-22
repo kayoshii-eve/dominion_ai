@@ -146,8 +146,7 @@ mod tests {
     /// Throne Room: the choice is made at each play.
     #[test]
     fn throne_room_on_pooka_asks_twice() {
-        let mut g =
-            with(&["Pooka", "Throne Room"], &[id::THRONE_ROOM, id::POOKA, id::COPPER, id::SILVER, id::ESTATE]);
+        let mut g = with(&["Pooka", "Throne Room"], &[id::THRONE_ROOM, id::POOKA, id::COPPER, id::SILVER, id::ESTATE]);
         g.play(id::THRONE_ROOM);
         g.step(card(id::POOKA));
         g.step(card(id::SILVER));
