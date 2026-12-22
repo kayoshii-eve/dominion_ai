@@ -199,10 +199,18 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `SEASIDE_POOL` and the Menagerie cards that needed nothing new of the kernel: pool 47. The
+/// Horse pile comes with the cards that gain Horses and is no card of the pool.
+pub const MENAGERIE_POOL: [&str; 53] = joined(&SEASIDE_POOL, &MENAGERIE_A);
+
+const MENAGERIE_A: [&str; 1] = ["Supplies"];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 54] = joined(&BEFORE_MENAGERIE, &MENAGERIE_A);
+
+const BEFORE_MENAGERIE: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -219,7 +227,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), or those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws,
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 40
+/// and Menagerie cards (47, `MENAGERIE_POOL`). Each draws,
 /// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -234,6 +243,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        47 => Some(&MENAGERIE_POOL),
         _ => None,
     }
 }

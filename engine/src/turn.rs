@@ -444,6 +444,8 @@ pub(crate) enum Step {
     /// not in play: the card left play since this play began, even if another copy of its kind
     /// is in play now, or it was played where it lay.
     ToTavern(Me),
+    /// "This" from play back to its pile (Horse), under the same condition.
+    ToPile(Me),
     ExtraTurn {
         player: Player,
         kind: TurnKind,
@@ -1687,8 +1689,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card) }
         }
-        Step::ToTavern(me) => match me.this {
-            This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, Loc::Tavern(me.owner)), chance),
+        Step::ToTavern(me) | Step::ToPile(me) => match me.this {
+            This::InPlay(r) => {
+                let to = if matches!(st, Step::ToPile(_)) { Loc::Supply } else { Loc::Tavern(me.owner) };
+                apply(s, me.owner, Move::LeavePlay(r, to), chance)
+            }
             This::Supply(_) | This::Aside => none,
         },
         Step::ExtraTurn { player, kind } => {

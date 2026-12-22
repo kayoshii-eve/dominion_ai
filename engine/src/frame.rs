@@ -558,7 +558,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
+        Step::PlayAside { me, card: _ } | Step::ToTavern(me) | Step::ToPile(me) => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Gain { player: _, card: _, to: _ }

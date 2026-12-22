@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 77] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +284,10 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Menagerie. The draw, the Action, the move to the pile.
+    row(id::HORSE, 3, 0, 0),
+    // The coin, then the gain and its window.
+    row(id::SUPPLIES, 2, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -324,6 +328,8 @@ const FIRST_HAND: u8 = 5;
 
 /// Will-o'-Wisps in the pile beside the Supply (Dominion-Nocturne-Rules p.2).
 const WISPS: u8 = 12;
+/// Horses in the pile beside the Supply (Dominion-Menagerie-Rules p.4).
+const HORSES: u8 = 30;
 /// Boons set aside face up for Druid (Dominion-Nocturne-Rules p.6).
 const DRUID_BOONS: usize = 3;
 
@@ -338,8 +344,11 @@ fn kingdom_pile_size(c: CardId) -> u8 {
 
 /// The cards of a pile beside the Supply.
 fn beside_size(c: CardId) -> u8 {
-    assert_eq!(c, id::WILL_O_WISP, "the only pile beside the Supply that a card of `RUNS` brings");
-    WISPS
+    match c {
+        id::WILL_O_WISP => WISPS,
+        id::HORSE => HORSES,
+        _ => unreachable!("no card of `RUNS` brings a {} pile", c.name()),
+    }
 }
 
 /// The deepest stack of frames a game reaches while `r` is played, not counting the plays it
@@ -580,9 +589,16 @@ impl Kingdom {
 
     /// What the kingdom's cards bring beside their own piles, Way of the Mouse's card included:
     /// its setup is done too (Dominion-Menagerie-Rules p.14).
-    fn companions(&self) -> impl Iterator<Item = Companion> + '_ {
+    /// Each once, however many cards bring it (the Horse pile).
+    fn companions(&self) -> impl Iterator<Item = Companion> {
         let cards = self.piles.as_slice().iter().copied().chain(self.mouse);
-        cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied())
+        let mut all: Vec<Companion> = Vec::new();
+        for c in cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied()) {
+            if !all.contains(&c) {
+                all.push(c);
+            }
+        }
+        all.into_iter()
     }
 
     /// Whether the game has the Boons: a Fate card in the kingdom, or as Way of the Mouse's card
@@ -1101,9 +1117,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            53,
+            54,
             "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
-             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and the Menagerie cards"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1161,6 +1177,7 @@ mod tests {
                 _ if r.card == id::ESTATE => vec!["Village"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
+                _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
                 _ => vec![],
             };
             let mut s = start(&pile, 5);
@@ -1190,6 +1207,12 @@ mod tests {
         }
     }
 
+    /// A kingdom card that brings `pile` beside the Supply.
+    fn bringer(pile: CardId) -> &'static str {
+        let brings = |c: CardId| Impl::of(c).is_some_and(|i| i.companions().contains(&Companion::Pile(pile)));
+        RUNS.iter().map(|r| r.card).find(|&c| info(c).class == Class::Kingdom && brings(c)).expect("a bringer").name()
+    }
+
     /// Each value of each `RUNS` row either sets a bound in some kingdom or is slack in every
     /// kingdom. A copy of the table with that one value lowered by one is compared with the
     /// table on the kingdom of the row's card alone (the base piles alone for a basic card,
@@ -1212,6 +1235,7 @@ mod tests {
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
+                _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
                 _ if r.card == id::TOMB => vec!["Chapel"],
                 _ => vec![],
             };
@@ -1346,6 +1370,8 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Horse plan",
+            "Supplies plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

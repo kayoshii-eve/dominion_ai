@@ -618,6 +618,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::ToTavern(me))
     }
 
+    /// Moves this card, the one `me` played, from play back to its pile (Horse), under
+    /// `to_tavern`'s condition.
+    pub(crate) fn to_pile(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::ToPile(me))
+    }
+
     // --- Turn and other effects. ----------------------------------------------------------
 
     pub(crate) fn extra_turn(&mut self, p: Player, kind: TurnKind) -> Did<'_, 'a, C> {
