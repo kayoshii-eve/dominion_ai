@@ -417,6 +417,35 @@ mod tests {
         assert_eq!(g.known(P1, Loc::Deck(P0)), 0);
     }
 
+    /// P1 had seen the top two of the four. Whatever order P0 puts them back in, P1 knows none of
+    /// the four after, and cannot tell the orders apart.
+    #[test]
+    fn the_sun_s_gift_hides_the_order_from_a_player_who_knew_two_of_the_cards() {
+        let top = [id::SILVER, id::CURSE, id::GOLD, id::DUCHY];
+        let mut g = at(Game::new(&["Druid"]), with(id::THE_SUNS_GIFT), &PLAIN, &top, &[]);
+        g.show_top(P0, 2);
+        g.play(id::DRUID);
+        g.step(card(id::THE_SUNS_GIFT));
+        g.step(Choice::Stop);
+        let mut ends = vec![g];
+        for _ in 0..3 {
+            let each = |g: &Game| {
+                let after = |&c: &Choice| {
+                    let mut g = *g;
+                    g.step(c);
+                    g
+                };
+                g.legal().iter().map(after).collect::<Vec<_>>()
+            };
+            ends = ends.iter().flat_map(each).collect();
+        }
+        assert_eq!(ends.len(), 24);
+        for e in &ends {
+            assert!(e.past_actions() && e.known(P1, Loc::Deck(P0)) == 0);
+            assert_eq!(e.s.observe(P1), ends[0].s.observe(P1));
+        }
+    }
+
     /// The Sun's Gift with fewer than four in the deck shuffles first (Dominion2nd p.8), and with
     /// fewer in all uses those there are.
     #[test]

@@ -576,12 +576,13 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::TrashFromDeck { player: p, i })
     }
 
-    /// Among the known top positions of `p`'s deck from position `at` down, moves a card of
-    /// kind `card` up to position `at` (0 is the top). Seen by the owner. Repeated for
+    /// Of the known cards `p` puts back at deck positions `at` to `end` (0 is the top, `end` not
+    /// included), a card of kind `card` goes to position `at`. Seen by the owner. Repeated for
     /// `at = 0, 1, ...`, it puts several known cards back in a chosen order (Sentry, The Sun's
-    /// Gift).
-    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8) -> Did<'_, 'a, C> {
-        self.step(Step::PlaceKnown { player: p, card, at })
+    /// Gift). Plan it for every answer, the order they lie in too: the other player's marks on
+    /// those positions must go whatever the order.
+    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8, end: u8) -> Did<'_, 'a, C> {
+        self.step(Step::PlaceKnown { player: p, card, at, end })
     }
 
     /// Discards `p`'s whole open set-aside group.

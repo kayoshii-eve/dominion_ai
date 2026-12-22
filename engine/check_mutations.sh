@@ -507,6 +507,12 @@ expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
 expect log_orders_a_step_by_its_first_acts "test result: FAILED" \
   "edit src/view.rs 's/\n        sort_moved\(&mut out\);//'" \
   "view::tests::a_doubled_card_that_splits"
+expect cards_put_back_in_their_order_keep_the_marks "test result: FAILED" \
+  "edit src/zones.rs 's/if !l\.by\(p\.other\(\)\) && end > at \+ 1 \{/if !l.by(p.other()) \&\& from < to {/'" \
+  "the_order_of_cards_put_back_shows_in_no_mark"
+expect sentry_moves_nothing_when_the_order_stays "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/if let Some\(card\) = top \{/if let (Some(card), OnTop::Second) = (top, a) {/'" \
+  "the_other_player_cannot_tell_whether_sentry_changed_the_order"
 expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"

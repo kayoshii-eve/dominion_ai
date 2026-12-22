@@ -389,11 +389,13 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
-    /// Moves a known card of kind `card` from position `at` or below up to position `at`.
+    /// Of the known cards put back at positions `at` to `end`, `end` not included, one of kind
+    /// `card` goes to position `at`.
     PlaceKnown {
         player: Player,
         card: Slot,
         at: u8,
+        end: u8,
     },
     /// Bulk moves: one step whatever the number of cards (B10).
     DiscardSelected {
@@ -1699,7 +1701,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             apply(s, player, m, chance)
         }
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
-        Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
+        Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
         Step::DiscardTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {

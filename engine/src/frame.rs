@@ -584,7 +584,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealTopdeck { player: _, card: _ }
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
-        | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }
         | Step::Return { card: _, group: _ }

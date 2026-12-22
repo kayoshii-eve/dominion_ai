@@ -2387,7 +2387,7 @@ mod tests {
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k, shown: false }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
-            EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0 }),
+            EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),
             EngineFrame::Step(Step::Play {
                 owner: p,
                 card: k,

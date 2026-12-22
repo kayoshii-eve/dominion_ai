@@ -752,10 +752,11 @@ pub(crate) enum Move {
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
-    /// The nearest known position the owner has seen holding the kind, from top position `at`
-    /// down, moves up to `at`. Owner: the other player forgets which of the positions it passed
-    /// holds what.
-    PlaceKnown(Slot, u8),
+    /// The owner fixes top position `at` of the cards put back at positions `at` to `end`, `end` not
+    /// included: the nearest of them that the owner has seen and that is of the kind moves up to
+    /// `at`. Owner: which card it was is hidden, so the other player forgets what each of those
+    /// positions holds, also when the card was at `at` already.
+    PlaceKnown(Slot, u8, u8),
     /// The owner's selected cards in one zone to the discard pile at once. TopOnly. Clears the
     /// selection. Does nothing over `Loc::Deck`, whose move takes only the top position: a pick
     /// among deck positions uses `Loc::DeckTop`, and no card selects from the whole deck.
@@ -1064,7 +1065,7 @@ impl Zones {
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
-            Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
+            Move::PlaceKnown(card, at, end) => self.place_known(p, card, at as usize, end as usize, l),
             Move::DiscardMany(from) => self.many(p, from, Loc::Discard(p), l, pick),
             Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
             Move::DiscardAside(mask) => self.discard_aside(p, mask, pick),
@@ -1735,16 +1736,15 @@ impl Zones {
         did(done, top)
     }
 
-    fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Done {
+    fn place_known(&mut self, p: Player, card: Slot, at: usize, end: usize, l: Seen) -> Done {
         let deck = &mut self.own[p.index()].deck;
+        let end = end.min(deck.len());
         let Some(to) = deck.at(at) else { return NONE };
-        let Some(from) = deck.find_seen(p, card, at, deck.len()) else { return NONE };
-        if from < to {
-            deck.cells[from..=to].rotate_left(1);
-            if !l.by(p.other()) {
-                for c in &mut deck.cells[from..=to] {
-                    *c = c.without(p.other());
-                }
+        let Some(from) = deck.find_seen(p, card, at, end) else { return NONE };
+        deck.cells[from..=to].rotate_left(1);
+        if !l.by(p.other()) && end > at + 1 {
+            for c in &mut deck.cells[deck.len as usize - end..=to] {
+                *c = c.without(p.other());
             }
         }
         did(1, Some(card))
@@ -2866,15 +2866,34 @@ mod tests {
     fn row_place_known() {
         let mut fx = Fx::new();
         fx.deck(P0, &[(COPPER, 1)], &[(ESTATE, Seen::BOTH), (GOLD, Seen::BOTH), (SILVER, owner_only())]);
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)), outcome(1, Some(s(ESTATE))));
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0, 3)), outcome(1, Some(s(ESTATE))));
         assert_eq!(fx.cell(P0, 0), Some((s(ESTATE), owner_only())));
         assert_eq!(fx.cell(P0, 1), Some((s(SILVER), owner_only())));
         assert_eq!(fx.cell(P0, 2), Some((s(GOLD), owner_only())));
         assert_eq!(fx.cell(P0, 3), None, "the unknown position below is untouched");
         let before = fx.z;
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)).moved, 1, "already there");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0, 3)).moved, 1, "already there");
         assert_eq!(fx.z, before);
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 1)), NOTHING, "not at or below position 1");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 1, 3)), NOTHING, "not at or below position 1");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(GOLD), 0, 2)), NOTHING, "not among the cards put back");
+    }
+
+    /// Whichever of two cards goes on top, the other player's marks on both go, and on no card under
+    /// them; to the player who controls the turn they stay. One card put back has no order.
+    #[test]
+    fn the_order_of_cards_put_back_shows_in_no_mark() {
+        let marks = |card: usize, end: u8, controller: Player| {
+            let mut fx = Fx::new();
+            fx.deck(P0, &[], &[(COPPER, Seen::BOTH), (ESTATE, owner_only()), (GOLD, Seen::BOTH)]);
+            let k = fx.k;
+            fx.z.apply(&k, P0, controller, Move::PlaceKnown(s(card), 0, end), &mut fx.rng);
+            assert_eq!(fx.cell(P0, 0).map(|(k, _)| k), Some(s(card)));
+            [0, 1, 2].map(|i| fx.cell(P0, i).is_some_and(|(_, seen)| seen.by(P1)))
+        };
+        assert_eq!(marks(GOLD, 2, P0), [false, false, true], "the order kept");
+        assert_eq!(marks(ESTATE, 2, P0), [false, false, true], "the order changed");
+        assert_eq!((marks(GOLD, 2, P1), marks(ESTATE, 2, P1)), ([true, false, true], [false, true, true]));
+        assert_eq!(marks(GOLD, 1, P0), [true, false, true]);
     }
 
     /// Row `使う、呼ぶ、酒場へ` (play, call, to the Tavern): into and out of play, public, with an
@@ -3316,7 +3335,7 @@ mod tests {
             }),
             ("place_known", |fx| {
                 fx.apply(P0, Move::Look(4));
-                fx.apply(P0, Move::PlaceKnown(s(COPPER), 0));
+                fx.apply(P0, Move::PlaceKnown(s(COPPER), 0, 4));
                 (0..4).map(|i| fx.z.known_top(P0, i)).collect()
             }),
         ];
@@ -3773,7 +3792,7 @@ mod tests {
                 "PlaceKnown" => {
                     let at = self.below(3);
                     let Some(k) = self.one_of(&self.seen_from(p, at)) else { return false };
-                    Move::PlaceKnown(k, at as u8)
+                    Move::PlaceKnown(k, at as u8, u8::MAX)
                 }
                 "DiscardMany" | "TrashMany" => {
                     let from = if self.below(3) == 0 { Loc::DeckTop(p, 1 + self.below(4) as u8) } else { Loc::Hand(p) };
@@ -3938,7 +3957,7 @@ mod tests {
                     let at = self.below(3);
                     let seen = self.seen_from(p, at);
                     let k = self.one_of(&Slot::all().filter(|k| !seen.contains(k)).collect::<Vec<_>>())?;
-                    Move::PlaceKnown(k, at as u8)
+                    Move::PlaceKnown(k, at as u8, u8::MAX)
                 }
                 "DiscardMany" => Move::DiscardMany(Loc::Hand(p)),
                 "TrashMany" => Move::TrashMany(Loc::DeckTop(p, 3)),
@@ -4196,7 +4215,7 @@ mod tests {
                 "SetAside" => Move::SetAside(card),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
-                "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
+                "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8, self.below(6) as u8),
                 "DiscardMany" => Move::DiscardMany(at),
                 "TrashMany" => Move::TrashMany(at),
                 "DiscardAside" => Move::DiscardAside(self.pick.next_u64()),
@@ -4444,14 +4463,15 @@ mod tests {
                 "TrashFromDeck" => Move::TrashFromDeck(from_deck),
                 "PlaceKnown" => {
                     let a = at % 3;
+                    let end = a + 1 + usize::from(n);
                     let d = &self.fx.o(P0).deck;
-                    let seen: Vec<Slot> = (0..d.len().saturating_sub(a))
+                    let seen: Vec<Slot> = (d.len().saturating_sub(end)..d.len().saturating_sub(a))
                         .filter_map(|i| d.cells[i].card())
                         .filter(|(_, s)| s.by(P0))
                         .map(|(k, _)| k)
                         .collect();
                     let k = *seen.get(self.pick.below(seen.len() as u32) as usize)?;
-                    Move::PlaceKnown(k, a as u8)
+                    Move::PlaceKnown(k, a as u8, end as u8)
                 }
                 "DiscardMany" => {
                     let total = self.fx.z.size(hand);
