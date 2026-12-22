@@ -1037,9 +1037,9 @@ struct WayDue {
 impl WayRecord {
     fn now(s: &State, p: Player, copy: Option<Slot>) -> [u16; 4] {
         let pile = copy.map_or(0, |k| u16::from(s.count(Loc::Supply, k)));
-        // Paying Debt takes a coin for a token, so the two are counted together.
+        // Paying Debt takes a coin and a token, so their difference is counted, offset by 255.
         let debt = u16::from(s.tokens[s.turn.player.index()].debt);
-        [u16::from(s.turn.actions), s.turn.coins + debt, s.size(Loc::Hand(p)), pile]
+        [u16::from(s.turn.actions), s.turn.coins.saturating_add(u16::from(u8::MAX)) - debt, s.size(Loc::Hand(p)), pile]
     }
 
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
