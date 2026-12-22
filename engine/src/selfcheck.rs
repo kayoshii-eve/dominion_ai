@@ -707,6 +707,8 @@ impl HexRecord {
     /// The first difference after the step from `before` to `s`, whose public log is `log`, and
     /// `latest` the part of it that belongs to the turn in progress in `s`.
     fn differs(&mut self, before: &State, s: &State, log: &[Entry], latest: &[Entry]) -> Option<String> {
+        // Of this step alone: `see` is not told of the next choice when it pays off Debt.
+        let haunted = self.haunted.take();
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
         }
@@ -764,15 +766,15 @@ impl HexRecord {
         if s.result.is_none() && flags != want {
             return Some(format!("the turn's rules are {flags:?} with {:?} returned in it", self.returned));
         }
-        self.hides(s, log).filter(|_| same_turn)
+        HexRecord::hides(s, log, haunted).filter(|_| same_turn)
     }
 
     /// What nobody, or only the owner, may know once a Hex is done: the card put back for Haunting
-    /// (the owner's alone), and the deck that Famine shuffled (Dominion-Nocturne-Rules p.10).
-    /// Read while no other Hex came after it in the step.
-    fn hides(&self, s: &State, log: &[Entry]) -> Option<String> {
+    /// (the owner's alone; `haunted` put one back in this step), and the deck that Famine shuffled
+    /// (Dominion-Nocturne-Rules p.10). Read while no other Hex came after it in the step.
+    fn hides(s: &State, log: &[Entry], haunted: Option<Player>) -> Option<String> {
         let last = log.iter().rfind(|e| matches!(e, Entry::Fate { .. } | Entry::Received { .. }));
-        if let (Some(p), None) = (self.haunted, last) {
+        if let (Some(p), None) = (haunted, last) {
             if matches!(s.observe(p.other()).deck_position(p, 0), Some(Position::Known(_))) {
                 return Some("the card put back for Haunting is known to the other player".to_string());
             }
@@ -3450,6 +3452,42 @@ mod tests {
         let mut shown = g;
         shown.show_top(P1, 1);
         assert!(says(haunted, &shown.s, &[]).contains("put back for Haunting"));
+    }
+
+    /// A Reckless Werewolf turns over Haunting and then Bad Omens, which puts two Coppers on the
+    /// deck in sight of all (Dominion-Nocturne-Rules p.10). The attacker then pays off a Debt, a
+    /// choice `play_one` keeps from the record: the known top of the deck is no longer the card put
+    /// back for Haunting, and the record agrees with the engine after each step.
+    #[test]
+    fn the_card_put_back_for_haunting_is_checked_in_its_own_step_only() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::traits(&["Werewolf"], &[], &[("Reckless", "Werewolf")]);
+        g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 9], &[], &[]);
+        let theirs = [id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P1, &theirs, &[], &[], &[id::COPPER; 2]);
+        g.set_debt(P0, 2);
+        g.set_hexes(&[id::HAUNTING]);
+        g.action_phase();
+        g.until(P0, Phase::Night);
+        g.s.turn.coins = 2;
+        g.play(id::WEREWOLF);
+        g.set_hexes(&[id::BAD_OMENS]);
+        let mut record = HexRecord::of(&g.s).expect("a game with Werewolf");
+        (record.left, record.last, record.owed) = (g.s.fate.hexes, Some((P0, id::WEREWOLF)), 1);
+        for (c, asker) in [(card(id::COPPER), Asker::Card(id::HAUNTING)), (Choice::PAY_DEBT, Asker::Turn(Phase::Night))]
+        {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            assert_eq!(d.kind.asker, asker);
+            if c != Choice::PAY_DEBT {
+                record.see(&before, d, c);
+            }
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.s.step_with(c, &mut watched, &mut Steps::new()).expect("a legal choice");
+            let (log, latest) = (watched.journal.seen_by(P0), watched.journal.latest_turn_seen_by(P0));
+            assert_eq!(record.differs(&before, &g.s, &log, &latest), None, "{c:?}: {log:?}");
+            assert_eq!(g.s.observe(P0).deck_position(P1, 0), Some(Position::Known(id::COPPER)));
+        }
+        assert_eq!((g.s.tokens[P0.index()].debt, g.asks()), (1, Some((P0, Asker::Turn(Phase::Night), 0))));
     }
 
     /// Deluded and Envious hold for the turn they are returned in (Dominion-Nocturne-Rules p.10),
