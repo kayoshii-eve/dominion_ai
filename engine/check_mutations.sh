@@ -463,6 +463,12 @@ expect every_play_answer_forgotten "test result: FAILED" \
 expect observe_hides_the_discard_top "test result: FAILED" \
   "edit src/observe.rs 's/(        let o = &mut masked\.zones\.own\[other\.index\(\)\];\n)/\$1        o.discard_top = None;\n/'" \
   "does_not_excuse_a_public_card"
+expect rabble_return_of_one_kind_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/back\.iter\(\)\.count\(\) >= 2 &&/back.iter().count() >= 1 \&\&/'" \
+  "rabble_forgets_two_kinds_put_back_hidden_and_nothing_else"
+expect rabble_hidden_return_not_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/shown\[j\]\.moved = reveal\.cards\.total\(\);/continue;/'" \
+  "rabble_forgets_two_kinds_put_back_hidden_and_nothing_else"
 
 # The two-world check's read of plays (obscheck.rs, shown_by and forgotten): a play the step's
 # Clean-up takes away again is read, as the log keeps it; it is forgotten only when the Clean-up
