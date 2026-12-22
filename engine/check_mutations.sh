@@ -832,7 +832,7 @@ expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
   "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
   "cards::adventures::magpie::"
 expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
-  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _ \} =>) \{\}/\$1 v.unreached(\"a gain\")/'" \
+  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
   "cards::adventures::trade::"
 expect record_keeps_a_guide_that_left_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/id::RATCATCHER, id::GUIDE, id::TRANSMOGRIFY/id::RATCATCHER, id::TRANSMOGRIFY/; s/PUTS_ITSELF_ON_THE_MAT: \[CardId; 5\]/PUTS_ITSELF_ON_THE_MAT: [CardId; 4]/'" \
