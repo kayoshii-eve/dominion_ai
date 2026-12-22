@@ -463,8 +463,8 @@ impl Holds for EngineFrame {
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
             // A bought card or Event is public (Dominion2nd p.5).
             EngineFrame::Pay(_) | EngineFrame::Event { player: _, index: _ } => {}
-            // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
-            // shows itself as it resolves. A window about a moved card follows a gain, a trash or
+            // `used` marks the hand sources that resolved and stay in hand; the only one setup
+            // accepts, Moat, shows itself as it resolves. A window about a moved card follows a gain, a trash or
             // a discard of one card, which every player sees, or a discard of several cards at
             // once, whose cards are hidden; those windows open only when a card listens to
             // discards, and none that setup accepts does.
@@ -476,6 +476,8 @@ impl Holds for EngineFrame {
             },
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
+                // The card a gain or trash moved: public.
+                Source::Moved(_) => {}
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
             EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
@@ -526,7 +528,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
-        | Step::Gain { player: _, card: _, to: _ }
+        | Step::Gain { player: _, card: _, to: _, own: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }

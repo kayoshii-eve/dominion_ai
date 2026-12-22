@@ -47,6 +47,7 @@ pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
+pub(crate) type WantsFn = fn(&State, &Fired) -> bool;
 
 /// What a named thing does. Every hook has a default of "none".
 ///
@@ -80,6 +81,10 @@ pub(crate) trait Behavior: Sized + 'static {
     const SCORE: Option<ScoreFn> = None;
     /// Reactions, Reserve calls, Landmark triggers, the start-of-Buy-phase rule of a State.
     const TRIGGERS: &'static [Trigger<Self>] = &[];
+    /// Whether an event concerns the card's triggers in a zone; none: every event at their timing
+    /// does (Royal Carriage: only an Action still in play). Not read for `Live::Moved`, `Table`
+    /// and `Held`.
+    const WANTS: Option<WantsFn> = None;
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
     const COMPANIONS: &'static [Companion] = &[];
@@ -186,7 +191,15 @@ pub(crate) struct TriggerSpec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Live {
+    /// In hand, and it stays there (Moat).
     Hand,
+    /// In hand. Choosing it discards it, before its hook's steps (Beggar, Market Square), so each
+    /// copy can be chosen in one window.
+    HandDiscard,
+    /// The card the window's move moved: gained or trashed itself, and wherever it is by the time
+    /// it acts. The window's player is the one it acts for: who gained it, or was told to trash
+    /// it.
+    Moved,
     #[expect(
         dead_code,
         reason = "no card declares a trigger that is live while it is in play yet; a later card unit will"
@@ -198,6 +211,13 @@ pub(crate) enum Live {
     Table,
     /// A State, for a player who holds this side of it (Deluded, Envious).
     Held(StateCard),
+}
+
+impl Live {
+    /// Choosing the source takes the card out of the place that offers it, before anything else.
+    pub(crate) fn leaves(self) -> bool {
+        matches!(self, Live::Tavern | Live::HandDiscard)
+    }
 }
 
 /// What a trigger or a pending effect receives. Built by the engine when it fires; never stored
@@ -243,7 +263,7 @@ pub(crate) struct PlayId {
     pub(in crate::kernel) owner: Player,
     pub(in crate::kernel) card: Slot,
     /// The played card's record in play; `None` for a card played where it lies (a Supply card
-    /// Band of Misfits plays), which no record names.
+    /// Band of Misfits plays), which no record names, and for one that has left play.
     pub(in crate::kernel) host: Option<PlayRef>,
 }
 
@@ -254,6 +274,11 @@ impl PlayId {
 
     pub(crate) fn card(self) -> Slot {
         self.card
+    }
+
+    /// Whether the played card is in play, where this play put it or found it.
+    pub(crate) fn in_play(self) -> bool {
+        self.host.is_some()
     }
 }
 
@@ -523,7 +548,13 @@ impl<'a, C> Plan<'a, C> {
     }
 
     pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
-        self.step(Step::Gain { player: p, card, to })
+        self.step(Step::Gain { player: p, card, to, own: true })
+    }
+
+    /// A gain that the gained card's own trigger does not act on (Port's second Port). Everything
+    /// else that acts on a gain does.
+    pub(crate) fn gain_plain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::Gain { player: p, card, to, own: false })
     }
 
     pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
@@ -1130,6 +1161,12 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
             }
 
+            /// Whether the event `f` builds concerns the kind's triggers (`Behavior::WANTS`).
+            pub(crate) fn wants(self, s: &$crate::state::State, f: impl FnOnce() -> $crate::card::Fired) -> bool {
+                let wants = match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::WANTS ),* };
+                wants.is_none_or(|w| w(s, &f()))
+            }
+
             /// Runs the `i`-th trigger's hook.
             pub(crate) fn fire(self, i: usize, s: &$crate::state::State, steps: &mut $crate::frame::Steps, f: $crate::card::Fired) {
                 match self {
@@ -1249,7 +1286,7 @@ pub(crate) use holds;
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
         frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlaysCards,
-        ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim,
+        PlayId, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};

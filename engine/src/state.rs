@@ -209,7 +209,7 @@ impl State {
     /// whose code registered it: a kind, a Boon, a landscape or a State (B2).
     pub(crate) fn source_id(&self, src: Source) -> CardId {
         match src {
-            Source::Card(c) => self.id(c),
+            Source::Card(c) | Source::Moved(c) => self.id(c),
             Source::Pending(i) => self.pending.card_id(i),
             Source::Landscape(i) => self.landscape_id(i),
             Source::State(st) => st.card(),

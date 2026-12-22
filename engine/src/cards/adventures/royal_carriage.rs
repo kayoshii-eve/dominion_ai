@@ -11,6 +11,8 @@ impl Behavior for RoyalCarriage {
     const PLAY: Option<PlayFn<Self>> = Some(play);
     const TRIGGERS: &'static [Trigger<Self>] =
         &[Trigger { when: When::ActionResolved, live: Live::Tavern, optional: true, fire: call }];
+    /// Only an Action still in play is played again (Dominion-Adventures-Rules p.14).
+    const WANTS: Option<WantsFn> = Some(|_, f| f.play.is_some_and(PlayId::in_play));
 }
 
 /// Its hooks play a card.
@@ -23,10 +25,9 @@ fn play(h: Hook<'_, RoyalCarriage>, me: Me) {
 }
 
 /// `f.me` names this copy in play: `turn::fire` called it from the Tavern mat (`call`), which is
-/// not a play of it. `f.play` is the resolved Action: the window opens only for an Action still
-/// in play once it resolved (`EngineFrame::Resolved`), and opens again after the replay for the
-/// next call while the Action is still in play: a Royal Carriage or a Ratcatcher that stayed in
-/// play by the Way and moved itself to the mat in its replay closes it (`Window::sources`).
+/// not a play of it. `f.play` is the resolved Action, still in play (`WANTS`). The window opens
+/// again after the replay for the next call; a Royal Carriage or a Ratcatcher that stayed in play
+/// by the Way and moved itself to the mat in its replay can no longer be the target of one.
 fn call(h: Hook<'_, RoyalCarriage>, f: Fired) {
     if let (Some(target), Some(me)) = (f.play, f.me) {
         h.plan().replay(target, me);

@@ -2368,7 +2368,7 @@ mod tests {
     /// on it. A frame with no such field counts nothing.
     #[test]
     fn a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip() {
-        use crate::turn::{About, GainTo, Outcome, Source, When, Window};
+        use crate::turn::{About, GainTo, Moved, Outcome, Source, When, Window};
         let s = crate::selfcheck::random_kingdom(&mut Rng::new(5))
             .start(Rules::default(), &mut Rng::new(6))
             .expect("setup");
@@ -2378,10 +2378,10 @@ mod tests {
         };
         let unreached = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
-            window(When::Discard, About::Moved(k)),
+            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false })),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
-            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand }),
+            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand, own: true }),
             EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
@@ -2402,7 +2402,7 @@ mod tests {
         let counted = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
-            window(When::Gain, About::Moved(k)),
+            window(When::Gain, About::Moved(Moved { card: k, own: true, more: false })),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
             EngineFrame::Step(Step::Draw { player: p, left: 1 }),

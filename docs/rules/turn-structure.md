@@ -17,11 +17,12 @@
   - ランドスケープのトリガー（Tomb、Dominion-Empires-Rules の PDF 14 ページ目）。
   - プレイヤーが持つ State のトリガー（Deluded、Envious、Dominion-Nocturne-Rules の PDF 10 ページ目）。
   - その時点を待つ保留効果のうち、フレームを持ち、その出来事を望むもの。場に残すだけの項目は候補にならない（Outpost、Seaside2nd の PDF 5 ページ目）。
-- W4. 手札の Reaction は、1つの窓で種類ごとに1回だけ選べる。（Q-0005、ユーザーが今の決まりのままでよいと答えた）。Reaction は1枚ずつ使う（Dominion2nd の PDF 6 ページ目）。Attack の使用ごとに窓が開くので、Throne Room で2回使われた Attack には、どちらの使用にも見せられる（同 13 ページ目）。テスト `two_moats_are_offered_once_to_one_attack`、`throne_room_on_militia_attacks_twice_and_moat_answers_each_play`。
+- W4. 使っても手札に残る Reaction（Moat）は、1つの窓で種類ごとに1回だけ選べる（Q-0005、ユーザーが今の決まりのままでよいと答えた）。使うと手札から捨てる Reaction（Beggar、Market Square）は、手札にある枚数だけ選べ、窓の途中で引いた札も選べる（Dominion-Adventures-Rules の PDF 11 ページ目、Q-0081）。Reaction は1枚ずつ使う（Dominion2nd の PDF 6 ページ目）。Attack の使用ごとに窓が開くので、Throne Room で2回使われた Attack には、どちらの使用にも見せられる（同 13 ページ目）。テスト `two_moats_are_offered_once_to_one_attack`、`throne_room_on_militia_attacks_twice_and_moat_answers_each_play`。
 - W5. 酒場マットの札は、使用済みの印を付けない。呼ぶとマットを離れるので、マットの枚数だけ呼べる（Dominion-Adventures-Rules の PDF 5 ページ目）。印を付けるかは窓が出したトリガーの区画で決め、手札に同じ種類があるかは読まない。テスト `two_ratcatchers_on_the_mat_are_called_one_at_a_time_in_one_window`、`calling_with_a_copy_in_hand_or_none_looks_the_same_to_the_other_player`。
 - W6. 保留効果は、選ぶと1つ分だけ解決し、数が1つ減る。テスト `two_merchants_add_two_coins_to_the_first_silver`。
 - W7. 候補のない窓は、Stop も出さずに閉じる。決定にならず、呼び出し側には見えない。候補が全部任意の時だけ Stop を出す。必須の候補だけの窓は、`auto_single` が無効なら手が1つでも決定として返る（テスト `merchants_coin_is_a_required_effect_of_the_silvers_window`）。
 - W8. 何枚かを一度に動かす手順（`discard_selected`、`trash_selected`）は、その時点に働きうるもの（その時点のトリガーを持つ種類、ランドスケープ、持たれた State、その時点を待つ保留効果）が対局にある時だけ、札ごとの窓を開く。ない時の窓は、開いてもすぐ閉じる（W7）。札ごとの窓を毎回積むと、1回の移動が札の枚数だけフレームを積み、準備の上限を導けない。基本セットにはこれらの時点で働くものがないので、基本セットの対局では開かない。
+- W9. 獲得した時、廃棄した時に自分で働く札（Rats、Lost City など）は、その札の窓の候補になる。働く相手は、獲得した人か、廃棄した人である。札がその後どこへ動いていても働く。1回の移動に1回だけである。何枚かを一度に廃棄した時は、どの札の効果から行うかもプレイヤーが選ぶ（W1、Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。
 
 ## エンジンが自分で答える決定
 
@@ -57,7 +58,7 @@
    3. 使った時の窓（`Played`）を開く（Merchant の Silver、Dominion2nd の PDF 13 ページ目）。テスト `merchant_adds_a_coin_to_the_first_silver_only`。
    4. Way が王国にあれば、札の指示の代わりに Way を使うかを選ぶ（Dominion-Menagerie-Rules の PDF 3 ページ目、14 ページ目）。
    5. 指示を書いた順にたどる（Dominion2nd の PDF 8 ページ目）。Trait が指示を2回たどらせる時は、1回の使用の中で2回たどる。Way を使った時は2回目はない（DomPlunder の PDF 8 ページ目。テスト `smithy_draws_twice_in_one_play_and_returns_to_its_pile`、`the_way_is_followed_once_and_the_card_returns`）。Inheritance を買ったプレイヤーのターンに使った Estate は、使ったプレイヤーの脇の札を置いたまま使う。脇の札の使用は別の使用で、7.2 から 7.6 をたどる（[cards/adventures.md](cards/adventures.md) の Inheritance）。
-   6. 解決し終えて、札がまだ場にあれば、解決後の窓（`ActionResolved`）を開く（Royal Carriage、Dominion-Adventures-Rules の PDF 14 ページ目、15 ページ目）。
+   6. Action を解決し終えたら、解決後の窓（`ActionResolved`）を開く。札が場を離れていても開く。Royal Carriage は、札がまだ場にある時だけ呼べる（Dominion-Adventures-Rules の PDF 14 ページ目、15 ページ目）。Coin of the Realm は、場になくても呼べる（同 11 ページ目）。置いたまま使った札の使用は窓を開かず、それを使った札の窓だけが開く（Q-0140）。
    7. 同じ札を続けて使う指示（Throne Room）なら、1回目を完全に解決してから2回目に進む（Dominion2nd の PDF 14 ページ目）。テスト `throne_room_resolves_the_first_play_before_the_second`、`throne_room_on_throne_room_plays_two_actions_twice_each`。別の札が使う札（Vassal）は、アクションを使わない（同 8 ページ目、14 ページ目。テスト `vassal_turns_up_an_action_and_plays_it`）。
 8. 札の移動が開く窓。手順の途中で起きる。
    1. 獲得は獲得の窓（`Gain`）を開く。Possession のターンでは、操られた人の獲得は操る人の獲得になり、効果が指す行き先でなくその札のふだんの獲得先（受け入れるカードではどれも捨て札）に行き、窓は操る人のものになる。獲得を頼んだ効果には、操られた人が何も得なかったと返す（Dominion-Alchemy-Rules の PDF 5 ページ目、wiki のページ）。テスト `a_gain_redirected_to_the_possessor_tells_the_effect_its_player_gained_nothing`。
