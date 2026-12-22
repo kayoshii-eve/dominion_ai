@@ -1795,8 +1795,10 @@ mod tests {
     #[test]
     fn a_done_row_gives_the_trash_of_the_ended_game() {
         let n = 8;
-        let mut env =
-            VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        // A pool that does not grow: how often a game ends by the step that trashed is a matter of
+        // which kingdoms are drawn.
+        let kingdoms = Box::new(check::pool_kingdoms(pool(36).expect("a numbered pool")));
+        let mut env = VecEnv::new(n, SEED, Rules::default(), kingdoms, DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
         let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
