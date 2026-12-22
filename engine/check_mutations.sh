@@ -652,7 +652,7 @@ expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
   "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
   "a_row_holds_each_field_of_the_turn_for_both_players"
 expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
-  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
   "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
 expect row_wraps_the_turn_s_coins "test result: FAILED" \
   "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
@@ -709,6 +709,30 @@ expect tide_pools_discards_one "test result: FAILED" \
 expect astrolabe_left_out_of_play_all "test result: FAILED" \
   "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
   "cards::seaside::astrolabe::"
+expect island_keeps_the_card_from_hand "test result: FAILED" \
+  "edit src/cards/seaside/island.rs 's/h\.plan\(\)\.hand_to_island_mat\(self\.owner, card\);/let _ = (h, card);/'" \
+  "cards::seaside::island::"
+expect island_mat_left_out_of_the_score "test result: FAILED" \
+  "edit src/turn.rs 's/(for \(k, n\) in s\.zones\.owned\(p\)\.iter\(\) \{\n)/\$1            let n = n - s.zones.count(crate::zones::Loc::IslandMat(p), k);\n/'" \
+  "cards::seaside::island::"
+expect native_village_takes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/native_village.rs 's/h\.plan\(\)\.village_to_hand\(self\.owner\)/h.plan().top_to_village(self.owner)/'" \
+  "cards::seaside::native_village::"
+expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
+  "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
+  "the_card_on_the_mat_is_hidden_from_the_other_player"
+expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
+  "edit src/turn.rs 's/if e\.player == p && e\.when == self\.when && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { p };\n            if e.player == p && e.when == self.when && e.frame.is_some_and/'" \
+  "cards::seaside::haven::"
+expect haven_card_set_aside_face_up "test result: FAILED" \
+  "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
+  "which_card_waits_is_hidden_from_the_other_player"
+expect treasure_map_paid_after_one_trash "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/if self\.this && did\.moved > 0 \{/if did.moved > 0 {/'" \
+  "cards::seaside::treasure_map::"
+expect treasure_map_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
+  "cards::seaside::treasure_map::"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"
