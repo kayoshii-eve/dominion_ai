@@ -68,6 +68,7 @@ impl Decide<Sentry> for FateOf {
     fn resume(self, h: Hook<'_, Sentry>, a: Fate) {
         let owner = self.me.owner();
         let both = h.state().looked(owner) == 2;
+        let [top, second] = [0, 1].map(|i| h.state().known_top(owner, i));
         let mut p = h.plan();
         match self.first {
             None if both => {
@@ -76,29 +77,24 @@ impl Decide<Sentry> for FateOf {
                 }
                 p.ask(FateOf { first: Some(a), ..self });
             }
-            None => settle(p, self.me, &[a]),
-            Some(Fate::Trash) => settle(p, self.me, &[a, Fate::Trash]),
-            Some(first) => settle(p, self.me, &[first, a]),
+            None => settle(p, self.me, &[(top, a)]),
+            Some(Fate::Trash) => settle(p, self.me, &[(top, a), (second, Fate::Trash)]),
+            Some(first) => settle(p, self.me, &[(top, first), (second, a)]),
         }
     }
 }
 
-/// Carries out the fates of the cards looked at, from the top.
-fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[Fate]) {
+/// Carries out the fates of the cards looked at. Each leaves by its kind: the other player sees
+/// which card left, and not from which place.
+fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[(Option<Slot>, Fate)]) {
     let owner = me.owner();
-    let (mut trash, mut discard, mut back) = (Vec::new(), Vec::new(), 0);
-    for (i, fate) in (0..).zip(fates) {
-        match fate {
-            Fate::Trash => trash.push(i),
-            // By then the cards trashed above it have left.
-            Fate::Discard => discard.push(i - trash.len() as u8),
-            Fate::Back => back += 1,
-        }
-    }
+    let of = |fate| fates.iter().filter(|f| f.1 == fate).filter_map(|f| f.0).collect::<Vec<Slot>>();
+    let (trash, discard) = (of(Fate::Trash), of(Fate::Discard));
+    let looked = fates.len() as u8;
     match trash[..] {
         [] => {}
-        [i] => {
-            p.trash_from_deck(owner, i);
+        [card] => {
+            p.trash(owner, card, Loc::DeckTop(owner, looked));
         }
         _ => {
             p.trash_top(owner, 2);
@@ -106,14 +102,15 @@ fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[Fate]) {
     }
     match discard[..] {
         [] => {}
-        [i] => {
-            p.discard_from_deck(owner, i);
+        [card] => {
+            // By then a card trashed has left.
+            p.discard(owner, card, Loc::DeckTop(owner, looked - trash.len() as u8));
         }
         _ => {
             p.discard_top(owner, 2);
         }
     }
-    if back == 2 {
+    if of(Fate::Back).len() == 2 {
         p.ask(Order { me });
     }
 }
@@ -369,7 +366,7 @@ mod tests {
         let ends = [FIRST, SECOND].map(|order| {
             let mut g = Game::new(&["Sentry"]);
             g.arrange(P0, &[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[], &[]);
-            g.show_top(P0, 2);
+            g.show_top(P0, 3);
             g.action_phase();
             g.play(id::SENTRY);
             assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 1);

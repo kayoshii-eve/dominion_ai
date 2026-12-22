@@ -52,8 +52,9 @@ impl Decide<JackOfAllTrades> for Top {
     }
 
     fn resume(self, h: Hook<'_, JackOfAllTrades>, a: Fate) {
+        let Some(card) = h.state().known_top(self.owner, 0) else { return };
         if a == Fate::Discard {
-            h.plan().discard_from_deck(self.owner, 0);
+            h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, 1));
         }
     }
 }

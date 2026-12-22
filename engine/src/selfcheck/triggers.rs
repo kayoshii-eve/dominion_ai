@@ -208,7 +208,7 @@ fn has_cards(s: &State, p: Player) -> bool {
 
 /// What is wrong after a Rats trashed from among cards its player looks at drew a card: the others
 /// were not what it could draw (Q-0141), so the card discarded from the deck next is one of them,
-/// or, when nothing moves any more, they lie on top.
+/// or, when nothing moves any more, they lie on top. Their places among themselves say nothing.
 fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<String> {
     let of = |e: &Entry| match e {
         Entry::Moved { player, verb, cards, .. } => Some((*player, *verb, cards.first().copied())),
@@ -220,7 +220,11 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
     };
     let at = moves.windows(2).position(drawn)?;
     let p = moves[at].0;
-    let known = |s: &State, n: u8| (0..n).filter_map(|i| s.known_top(p, i).map(|k| s.id(k))).collect::<Vec<_>>();
+    let known = |s: &State, n: u8| {
+        let mut cards: Vec<_> = (0..n).filter_map(|i| s.known_top(p, i).map(|k| s.id(k))).collect();
+        cards.sort_unstable();
+        cards
+    };
     let mut rest = known(before, before.looked(p));
     rest.remove(rest.iter().position(|&c| c == id::RATS)?);
     let kept = match moves.get(at + 2) {

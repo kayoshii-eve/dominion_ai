@@ -308,7 +308,8 @@ pub(crate) struct Own {
     /// Who has seen the card this player drew last: the player, whoever controlled the turn it
     /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
     /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
-    /// Who saw a deck position is public, so this is too.
+    /// Who saw a deck position is public, so this is too. An observation keeps it only while a frame
+    /// holds that card (`observe::mask_frames`).
     pub(in crate::kernel) drawn_seen: Seen,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
@@ -1634,10 +1635,21 @@ impl Zones {
                 let deck = &mut self.own[p.index()].deck;
                 let ix = deck.find_seen(p, card, 0, n as usize)?;
                 let base = deck.len().saturating_sub(n as usize);
+                let marked = deck.cells[ix].card().is_some_and(|(_, seen)| seen.by(p.other()));
                 deck.remove(ix);
-                if !l.by(p.other()) {
-                    let len = deck.len();
-                    for c in &mut deck.cells[base..len] {
+                let len = deck.len();
+                let stay = &mut deck.cells[base..len];
+                if l.by(p.other()) {
+                    // The cards looked at are in the owner's hand: the other player sees which card
+                    // left and not from where. So a marked one of its kind is known no longer, and
+                    // the others lie in an order that does not say which place is empty.
+                    let alike = stay.iter_mut().find(|c| **c == Cell::known(card, Seen::BOTH));
+                    if let Some(c) = alike.filter(|_| !marked) {
+                        *c = c.without(p.other());
+                    }
+                    stay.sort_unstable();
+                } else {
+                    for c in stay {
                         *c = c.without(p.other());
                     }
                 }
@@ -1751,8 +1763,9 @@ impl Zones {
         did(1, Some(card))
     }
 
-    /// The deck position `i` from the top, fixed if unknown, to `to`. Its position is public, so
-    /// whoever had seen it knows the card that left.
+    /// The deck position `i` from the top, fixed if unknown, to `to`. For a card that nobody is
+    /// looking at: its position is public, so whoever had seen it knows the card that left. A card
+    /// looked at leaves by its kind from `Loc::DeckTop`, whose places are not public (`take`).
     fn from_deck(&mut self, p: Player, i: usize, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
         let deck = &mut self.own[p.index()].deck;
         let Some(ix) = deck.at(i) else { return NONE };
@@ -3192,7 +3205,7 @@ mod tests {
     /// leaves the window unseen, the other player cannot tell which position it came from, so
     /// the positions left in the window lose that player's marks. The position below the window
     /// keeps them, because the window shrinks by each card already taken. A trash shows every
-    /// card, so it clears nothing.
+    /// card, so it takes the marks of the kinds that left and no other.
     #[test]
     fn a_hidden_pick_from_a_seen_window_clears_the_marks_on_the_positions_left() {
         let both = |k: usize| (k, Seen::BOTH);
@@ -3221,7 +3234,7 @@ mod tests {
         fx.z.select(window, s(SILVER));
         fx.z.select(window, s(COPPER));
         assert_eq!(fx.apply(P0, Move::TrashMany(window)).moved, 2);
-        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)), "a public pick clears nothing");
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)), "a public pick of other kinds");
         assert_eq!(fx.cell(P0, 1), Some((s(ESTATE), Seen::BOTH)));
     }
 
