@@ -3768,8 +3768,8 @@ mod tests {
     /// Supply): the second play it gives a Duration loses its later effect (Q-0020), the first and
     /// a Royal Carriage's replay keep theirs, and so do both plays a Throne Room in play gives when
     /// a Carriage replays it inside such a Throne Room's window (pool 40, seed 970001, game 45173).
-    /// Tactician owes for the play that discards: the first, or the second by its own instructions
-    /// after a first by the Way.
+    /// A play by the Way owes nothing, whichever it is: Tactician's first or second, or Caravan's
+    /// first or second around a replay.
     #[test]
     fn a_second_play_by_a_throne_room_out_of_play_owes_nothing() {
         let (card, stop) = (Choice::Card, Choice::Stop);
@@ -3790,18 +3790,24 @@ mod tests {
             let (game, waiting) = checked(g, choices, 2);
             assert_eq!((game.failure, waiting), (None, owed), "{choices:?}");
         }
-        let way = card(id::WAY_OF_THE_MOUSE);
-        let host = [card(id::BAND_OF_MISFITS), stop, card(tr), stop, card(id::TACTICIAN)];
-        for (answers, owed) in [([stop, way], 1), ([way, stop], 0)] {
-            let piles = ["Band of Misfits", "Throne Room", "Tactician"];
+        let (way, ta, copper) = (card(id::WAY_OF_THE_MOUSE), id::TACTICIAN, card(id::COPPER));
+        let scripts: [(CardId, &[Choice], u16); 4] = [
+            (ta, &[stop, copper, way], 1),
+            (ta, &[way, stop, copper, copper, copper], 0),
+            (ca, &[stop, RC, stop, way], 2),
+            (ca, &[way, RC, stop, stop], 1),
+        ];
+        for (picked, answers, owed) in scripts {
+            let piles = ["Band of Misfits", "Throne Room", "Tactician", "Caravan", "Royal Carriage"];
             let mut g = kit::Game::mouse(&piles, "Moat", Rules { auto_single: false }, 17);
-            g.arrange(Player::P0, &[id::BAND_OF_MISFITS, id::TACTICIAN, id::COPPER], &[id::COPPER; 12], &[], &[]);
+            if picked == ca {
+                g.to_mat(Player::P0, id::ROYAL_CARRIAGE);
+            }
+            g.arrange(Player::P0, &[id::BAND_OF_MISFITS, picked, id::COPPER], &[id::COPPER; 12], &[], &[]);
             g.action_phase();
-            let discard: &[Choice] = if owed == 1 { &[card(id::COPPER)] } else { &[card(id::COPPER); 3] };
-            let (first, second) = if owed == 1 { (discard, &[][..]) } else { (&[][..], discard) };
-            let choices = [&host[..], &answers[..1], first, &answers[1..], second].concat();
-            let (game, waiting) = checked(g, &choices, 2);
-            assert_eq!((game.failure, waiting), (None, owed), "{choices:?}");
+            let host = [card(id::BAND_OF_MISFITS), stop, card(tr), stop, card(picked)];
+            let (game, waiting) = checked(g, &[&host[..], answers].concat(), 2);
+            assert_eq!((game.failure, waiting), (None, owed), "{picked:?} {answers:?}");
         }
     }
 
