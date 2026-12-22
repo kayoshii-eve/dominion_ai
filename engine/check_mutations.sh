@@ -353,10 +353,10 @@ expect read_skips_plays "test result: FAILED" \
   "edit src/obscheck.rs 's/Step::Play \{ owner, card, from, \.\. \} => \{/Step::Play { owner, card, from, .. } if false => {/'" \
   "clean_up_takes_away_in_the_same_step_is_read"
 expect play_forgotten_without_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard \| Place::TurnedUp\)/(SHUFFLE, Place::Discard | Place::TurnedUp | Place::InPlay)/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, DRAWN_POSSESSED)/'" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::Hand)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
@@ -419,13 +419,13 @@ expect read_leaves_out_calls "test result: FAILED" \
   "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::Fire\(_\)\) =>/Frame::Engine(EngineFrame::Fire(_)) if false =>/'" \
   "every_way_of_playing_a_card"
 expect play_rule_blind_to_the_player "test result: FAILED" \
-  "edit src/obscheck.rs 's/\.position\(\|e\| e\.verb == verb && e\.player == p\)/.position(|e| e.verb == verb)/'" \
+  "edit src/obscheck.rs 's/if x\.player != e\.player \{/if false {/'" \
   "a_play_is_forgotten_after_its_own_player_s"
 expect supply_play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_ASIDE)/'" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_ASIDE => Place::PlayCounts/'" \
   "a_supply_play_followed_by_the_next_turn_s_start"
 expect aside_play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_SUPPLY)/'" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_SUPPLY => Place::PlayCounts/'" \
   "a_play_aside_followed_by_the_next_turn_s_start"
 expect way_offered_on_the_aside_play "test result: FAILED" \
   "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this, This::Aside\) && /s.has_way() \&\& /'" \
@@ -494,16 +494,16 @@ expect refused_pool_taken_as_the_largest "test result: FAILED" \
   "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
   "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
+  "edit src/obscheck.rs 's/e\.verb == TURN && \*place == Place::PlayCounts/e.verb == CLEANUP \&\& *place == Place::PlayCounts/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
 expect turn_marker_at_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
+  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player, cards: Counts::default\(\), moved: 0, at: None \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0, at: None \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0, at: None });/'" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
 # A hand drawn under Possession left out of the play rule of `forgotten`: the pair whose drawn
 # hand went to the discard pile at Clean-up and into the deck by the shuffle fails again
 # (m1-possessed-leak, pair 6474 of possessed_worlds at seed 20261222, pool 35).
 expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, PLAY | PLAY_AGAIN)/'" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::InPlay)/'" \
   "a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten"
 # Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
 # player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
@@ -594,7 +594,7 @@ expect second_time_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
   "a_reckless_card_s_second_time_and_its_return_are_read"
 expect second_time_read_with_a_hidden_count "test result: FAILED" \
-  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0 \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _ };/'" \
+  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0, at: None \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _, at: None };/'" \
   "the_start_of_a_second_time_alone_tells_two_worlds_apart"
 
 # Tomb and Pooka (m1-tomb-pooka): Tomb never fired; its token to the possessor; its token only on
@@ -774,6 +774,46 @@ expect hex_record_blind_to_the_states "test result: FAILED" \
 expect famine_s_whole_reveal_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
   "famine_forgets_the_cards_it_shuffled_back_and_no_others"
+
+# What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
+# places, held, read_apart): a deck card that only the engine's marks show the viewer fails the
+# pair, whether the mark or the card's own step shows too much (Sentry's look, the card under
+# the one Will-o'-Wisp reveals); a passing top of the discard pile is forgotten when the pile's
+# marks hold it or it may have left, and not otherwise; and what a step showed is compared where
+# it lies at the end of the step.
+expect a_look_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/Move::Look\(n\) => self\.look\(p, n, l, pick\)/Move::Look(n) => self.look(p, n, Seen::BOTH, pick)/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect sentry_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p\.look_top\(me\.owner\(\), 2\);/p.reveal_in_place(me.owner(), 2);/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect a_reveal_marks_the_card_under_it "test result: FAILED" \
+  "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va\.but_the_decks\(&vb\) && ra == rb \{/if false {/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect any_card_may_reveal_in_place "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_passing_top_forgotten_whatever_the_marks "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.cards\.iter\(\)\.all\(\|\(k, _\)\| known\.get\(k\) > 0\)/{ let _ = known; true }/'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_passing_top_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == TOP && place == Place::Discard && /false \&\& place == Place::Discard \&\& /'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_top_that_left_the_pile_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/if x\.verb == TOP && \(e\.moved > 0/if false \&\& (e.moved > 0/'" \
+  "a_top_that_may_have_left_the_pile_is_forgotten"
+expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/let place = if e\.verb == REVEALED \{/let place = if matches!(e.verb, REVEALED | DRAWN_POSSESSED) {/'" \
+  "on_either_side_of_a_clean_up_are_read_apart"
+expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
+  "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
+  "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if ix >= e\.moved =>/(TAKEN, Place::Deck(ix)) if false \&\& ix >= e.moved =>/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
 
 if [[ $list == yes ]]; then
   exit 0
