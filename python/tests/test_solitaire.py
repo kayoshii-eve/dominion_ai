@@ -137,29 +137,6 @@ def test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_go
     assert not Counter(result.piles) - Counter(result.provinces[8])
 
 
-def after_answer_of(left, answer):
-    """``after_answer`` on one buy decision of a fresh game whose Supply is set to ``left`` (card
-    name to cards left; every other pile as it is) and answered by buying ``answer``."""
-    obs = dm.VecEnv(1, 1, kingdom=solitaire.SETS["First Game"]).reset().obs.copy()
-    column = solitaire.get(obs, "card")[0]
-    supply = solitaire.get(obs, "known")[0, solitaire._SUPPLY, :]
-    for name, n in left.items():
-        supply[list(column).index(dm.card_number(name))] = n
-    obs[0, _ASKER_KIND], obs[0, _ASKER] = 0, PHASES.index("buy")
-    obs[0, FIELDS["step"].offset] = 0
-    action = np.array([choice_of(answer) if answer else dm.STOP])
-    return tuple(int(x[0]) for x in solitaire.after_answer(obs, action))
-
-
-def test_the_last_buy_is_applied_to_the_position_before_the_last_step():
-    empty = {"Estate": 0, "Curse": 0}
-    assert after_answer_of({**empty, "Cellar": 1}, "Cellar") == (0, 3)
-    assert after_answer_of({**empty, "Cellar": 1}, None) == (0, 2)
-    assert after_answer_of({**empty, "Cellar": 2}, "Cellar") == (0, 2)
-    assert after_answer_of({**empty, "Province": 1}, "Province") == (8, 3)
-    assert after_answer_of({**empty, "Province": 1, "Cellar": 0}, "Province") == (8, 4)
-
-
 def junk_then_remodel(obs, mask):
     """Buys Provinces and, before turn 60, Gold and Silver, then empties Copper and Curse, so
     that a buy decision with no coin has Stop alone and is answered unseen. Cellar discards the
@@ -212,9 +189,9 @@ def the_first_game_to_end(seed, turn_limit=1000):
 
 
 def test_a_pile_emptied_by_the_last_asked_gain_ends_the_game():
-    # Remodel gains the last Cellar on turn 138, and the buy decision after it has Stop alone.
-    ended = the_first_game_to_end(3)
-    assert not ended.limited and ended.piles == 69
+    # Remodel gains the last Cellar on turn 145, and the buy decision after it has Stop alone.
+    ended = the_first_game_to_end(9)
+    assert not ended.limited and ended.piles == 73
 
 
 def test_a_province_gained_by_the_last_asked_decision_before_the_cut_is_counted():

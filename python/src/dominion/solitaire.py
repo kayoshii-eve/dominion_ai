@@ -28,12 +28,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from dominion._core import FIRST_CARD, STOP, card_number
+from dominion._core import STOP, card_number
 from dominion.agents import join, split
 from dominion.batch import VecEnv
-from dominion.layout import FIELDS, PHASES, ZONES, get
+from dominion.layout import FIELDS, ZONES, get
 
-__all__ = ["PROVINCE_GOALS", "SETS", "Driver", "Ended", "Results", "after_answer", "decline", "own_turn_of", "run"]
+__all__ = ["PROVINCE_GOALS", "SETS", "Driver", "Ended", "Results", "decline", "own_turn_of", "run"]
 
 SETS = {
     "First Game": ("Cellar", "Market", "Merchant", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop"),
@@ -50,9 +50,6 @@ PROVINCE_GOALS = (4, 8)
 _PROVINCES = 8
 _STARTING_ESTATES = 3
 _PROVINCE_VP = 6
-_ASKER_KIND = FIELDS["asker_kind"].offset
-_ASKER = FIELDS["asker"].offset
-_STEP = FIELDS["step"].offset
 _TURN_NUMBER = FIELDS["turn_number"].offset
 _SUPPLY = ZONES.index("supply")
 _PROVINCE = card_number("Province")
@@ -74,38 +71,22 @@ def own_turn_of(turn_number: np.ndarray, seat: np.ndarray) -> np.ndarray:
     return (turn_number.astype(np.int64) + 1 - seat) // 2
 
 
-def _supply_left(obs: np.ndarray) -> np.ndarray:
-    """The cards left in each Supply pile of each row, by the row's card slots, as int64."""
-    return get(obs, "known")[:, _SUPPLY, :].astype(np.int64)
+def _provinces_gained(card: np.ndarray, left: np.ndarray) -> np.ndarray:
+    """Provinces gone from each row's Supply, given by card slot the ``card`` numbers and the
+    cards ``left``. The idle seat gains none, so they are the learner's."""
+    return _PROVINCES - (left.astype(np.int64) * (card == _PROVINCE)).sum(axis=1)
 
 
-def _provinces_gained(obs: np.ndarray) -> np.ndarray:
-    """Provinces gone from the Supply, read from each row. The idle seat gains none, so they are
-    the learner's."""
-    column = get(obs, "card") == _PROVINCE
-    return _PROVINCES - (_supply_left(obs) * column).sum(axis=1)
+def _provinces_shown(obs: np.ndarray) -> np.ndarray:
+    """``_provinces_gained`` of the Supply each observation shows."""
+    return _provinces_gained(get(obs, "card"), get(obs, "known")[:, _SUPPLY, :])
 
 
-def _empty_piles(obs: np.ndarray, left: np.ndarray) -> np.ndarray:
-    """The empty Supply piles of each row, given the cards ``left`` in each slot. Every pile
-    counts, the Province pile too, as the engine counts them for the end of a game; the slots
-    past the game's kinds hold no card (-1) and are no pile."""
-    return ((get(obs, "card") >= 0) & (left == 0)).sum(axis=1)
-
-
-def after_answer(obs: np.ndarray, actions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Each row's Provinces gained and empty Supply piles once ``actions`` answer the decisions
-    of ``obs``. A game's last position is never returned, so this is how its end is read: the
-    position before the last step, with that step's answer applied. The answer changes the Supply
-    only when it buys (a card entry at the buy phase); a game that ends on any other answer is
-    read as if the Supply did not change, which ``Driver`` checks against the end rule."""
-    left = _supply_left(obs)
-    buy = (obs[:, _ASKER_KIND] == 0) & (obs[:, _STEP] == 0) & (obs[:, _ASKER] == PHASES.index("buy"))
-    buy &= actions >= FIRST_CARD
-    bought = get(obs, "card") == (actions - FIRST_CARD)[:, None]
-    left = left - (bought & buy[:, None])
-    column = get(obs, "card") == _PROVINCE
-    return _PROVINCES - (left * column).sum(axis=1), _empty_piles(obs, left)
+def _empty_piles(card: np.ndarray, left: np.ndarray) -> np.ndarray:
+    """The empty Supply piles of each row. Every pile counts, the Province pile too, as the engine
+    counts them for the end of a game; the slots past the game's kinds hold no card (-1) and are
+    no pile."""
+    return ((card >= 0) & (left == 0)).sum(axis=1)
 
 
 @dataclass(frozen=True)
@@ -138,15 +119,15 @@ class Driver:
     have ended. The first N to end lean towards short games.
 
     A Province that leaves the Supply in a step is dated to the learner's decision that step
-    answered, and a game's end to the learner's decision its last step answered. The last
-    position of a game is never returned, so its Provinces and empty piles are read by
-    ``after_answer``. ``province_points`` says the learner's points are its Provinces and starting
+    answered, and a game's end to the learner's decision its last step answered. The Provinces
+    and empty piles of an ended game are read from its final Supply (``Batch.ended_supply``).
+    ``province_points`` says the learner's points are its Provinces and starting
     Estates only, and the final score must then give the same Provinces.
 
     ``step`` raises ``AssertionError`` when a Province leaves the Supply after a step that
-    answered the idle seat, when a game ends by the rules after such a step, when such a game is
-    read as neither Provinces gone nor three empty piles (the read of its end is wrong), or when
-    the final score disagrees with the Provinces read. ``learner_decisions`` and
+    answered the idle seat, when a game ends by the rules after such a step or with neither the
+    Provinces gone nor three empty piles, or when the final score disagrees with the Provinces
+    read. ``learner_decisions`` and
     ``idle_decisions`` count the rows answered so far, ``forced`` those of the idle seat that had
     no Stop."""
 
@@ -177,14 +158,15 @@ class Driver:
         answers = join(self.env.n, self.rows, actions, self._idle, declined)
         mine = batch.seat == batch.seat_a
         own_turn = own_turn_of(batch.obs[:, _TURN_NUMBER], batch.seat)
-        final_provinces, final_empty = after_answer(batch.obs, answers)
         batch = self._batch = self.env.step(answers, out=batch)
         self.learner_decisions += len(self.rows)
         self.idle_decisions += len(self._idle)
         self.forced += int(forced.sum())
         self.rows, self._idle = split(batch)
 
-        now = _provinces_gained(batch.obs)
+        final_provinces = _provinces_gained(batch.ended_card, batch.ended_supply)
+        final_empty = _empty_piles(batch.ended_card, batch.ended_supply)
+        now = _provinces_shown(batch.obs)
         going = ~batch.done
         rose = going & (now > self._gained)
         assert not (rose & ~mine).any(), "a Province left the Supply after the idle seat's decision"
@@ -201,6 +183,8 @@ class Driver:
                 if mine[i]:  # the cut followed the learner's answer, which no later row shows
                     end = int(own_turn[i])
                     turns.update({k: end for k in PROVINCE_GOALS if k not in turns and final_provinces[i] >= k})
+                else:
+                    assert final_provinces[i] == self._gained[i], "a Province left the Supply after the idle seat's decision"
                 ended.append(Ended(game, True, turns, None, None, None))
             else:
                 assert mine[i], f"game {game} ended after the idle seat's decision"
@@ -211,7 +195,7 @@ class Driver:
                 if self.province_points:
                     points, rest = divmod(score - _STARTING_ESTATES, _PROVINCE_VP)
                     assert rest == 0 and points == final, f"game {game}: score {score}"
-                assert final == _PROVINCES or empty >= 3, f"game {game}: end not read"
+                assert final == _PROVINCES or empty >= 3, f"game {game}: ended with Provinces left and {empty} empty piles"
                 turns = {k: turns.get(k, end) for k in PROVINCE_GOALS if k in turns or final >= k}
                 piles = end if empty >= 3 else None
                 ended.append(Ended(game, False, turns, piles, score, int(batch.score[i, 1 - seat])))

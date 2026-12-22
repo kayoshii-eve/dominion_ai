@@ -51,7 +51,7 @@ import numpy as np
 from dominion.batch import VecEnv
 from dominion.layout import FIELDS
 from dominion.policies import BigMoney
-from dominion.solitaire import PROVINCE_GOALS, Driver, _provinces_gained, own_turn_of
+from dominion.solitaire import PROVINCE_GOALS, Driver, _provinces_shown, own_turn_of
 
 __all__ = ["GOALS", "Resolved", "SolitaireEnv", "advantages"]
 
@@ -151,7 +151,7 @@ class SolitaireEnv:
         self._over[rows[new]] = False
         self._open[rows[new]] = -1
         if self.goal != 3:
-            met = ~self._over[rows] & (_provinces_gained(obs) >= PROVINCE_GOALS[self.goal - 1])
+            met = ~self._over[rows] & (_provinces_shown(obs) >= PROVINCE_GOALS[self.goal - 1])
             r = rows[met]
             parts.append(_entries(self._open[r], game[met], self._from[r] - self._turn[r], terminated=True))
             self._over[r] = True

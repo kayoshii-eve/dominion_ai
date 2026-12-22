@@ -160,7 +160,7 @@ The row holds what the observation's public readers return (the table in the des
 - Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and `outpost_played` says whether an Outpost's own instructions were followed this turn (0 for an Outpost used for Way of the Mouse).
 - Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. The 33 kingdom cards setup accepts today never use them.
 
-A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row.
+A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row. `dm.layout.get` refuses a row of another length and does not read that entry, so a caller that takes rows from another build compares `obs[..., 0]` with `dm.ENCODING_VERSION` itself.
 
 ### Search and the referee
 
