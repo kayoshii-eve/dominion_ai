@@ -2642,7 +2642,7 @@ mod tests {
         }
     }
 
-    /// `forgotten` in a state whose discard piles are empty, so that no top is `held`.
+    /// `read` without the acts that do not last: which are dropped, before a hand is taken together.
     fn forgotten_by_the_acts(read: &Read) -> Read {
         lasting(&forgotten_by_famine(read))
     }
