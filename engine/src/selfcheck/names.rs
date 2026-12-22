@@ -263,9 +263,11 @@ mod tests {
     /// say, and a log that does not show what a play does.
     #[test]
     fn the_names_record_reports_each_difference() {
-        let played = |hand: &[CardId], by: &[CardId]| {
+        let played = |ask: bool, hand: &[CardId], by: &[CardId]| {
             let mut g = Game::new(&["Horn of Plenty", "Shop", "Remake", "Village", "Smithy"]);
-            g.ask_everything();
+            if ask {
+                g.ask_everything();
+            }
             g.arrange(P0, hand, &[id::COPPER; 8], &[], &[]);
             g.action_phase();
             for &c in by {
@@ -277,15 +279,15 @@ mod tests {
             r.offered(s, decided.s.decision().expect("a decision"), &decided.s.legal()).unwrap_or_default()
         };
         let none = NameRecord::default();
-        let horn = played(&[id::HORN_OF_PLENTY], &[id::HORN_OF_PLENTY]);
-        let more = played(&[id::VILLAGE, id::HORN_OF_PLENTY], &[id::VILLAGE, id::HORN_OF_PLENTY]);
+        let horn = played(false, &[id::HORN_OF_PLENTY], &[id::HORN_OF_PLENTY]);
+        let more = played(false, &[id::VILLAGE, id::HORN_OF_PLENTY], &[id::VILLAGE, id::HORN_OF_PLENTY]);
         assert_eq!(offers(none, &horn, &horn.s), "");
         assert!(offers(none, &horn, &more.s).contains("Horn of Plenty offers"));
-        let shop = played(&[id::SHOP, id::VILLAGE], &[id::SHOP]);
-        let other = played(&[id::SHOP, id::SMITHY], &[id::SHOP]);
+        let shop = played(false, &[id::SHOP, id::VILLAGE], &[id::SHOP]);
+        let other = played(false, &[id::SHOP, id::SMITHY], &[id::SHOP]);
         assert_eq!(offers(none, &shop, &shop.s), "");
         assert!(offers(none, &shop, &other.s).contains("Shop offers"));
-        let mut remake = played(&[id::REMAKE, id::ESTATE], &[id::REMAKE]);
+        let mut remake = played(true, &[id::REMAKE, id::ESTATE], &[id::REMAKE]);
         let mut record = NameRecord::default();
         record.see(&remake.s, remake.s.decision().expect("Remake asks"), Choice::Card(id::ESTATE));
         remake.step(Choice::Card(id::ESTATE));

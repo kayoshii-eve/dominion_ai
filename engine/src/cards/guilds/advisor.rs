@@ -32,6 +32,12 @@ impl After<Advisor> for Shown {
     }
 }
 
+/// Where the card of kind `card` lies among the top `n` cards of `owner`'s deck.
+fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
+    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
+}
+
+/// `owner` is the Advisor's player; the other player decides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct DiscardOne {
     owner: Player,
@@ -49,9 +55,14 @@ impl Decide<Advisor> for DiscardOne {
         Among::zone(Loc::DeckTop(self.owner, self.shown))
     }
 
+    fn allows(&self, s: &State, card: Slot) -> bool {
+        position(s, self.owner, card, self.shown).is_some()
+    }
+
     fn resume(self, h: Hook<'_, Advisor>, card: Slot) {
+        let Some(i) = position(h.state(), self.owner, card, self.shown) else { return };
         let mut p = h.plan();
-        p.discard(self.owner, card, Loc::DeckTop(self.owner, self.shown));
+        p.discard_from_deck(self.owner, i);
         for _ in 1..self.shown {
             p.top_to_hand(self.owner);
         }
