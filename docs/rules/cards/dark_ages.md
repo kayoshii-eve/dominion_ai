@@ -334,7 +334,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 - 1 枚引き、Action +1。次に Rats を 1 枚獲得し（山が空ならなし）、次に手札の Rats でない札を 1 枚廃棄する（あれば必須）。順は指示の通りである。
 - 手札が Rats だけ、または空なら、廃棄せず手札を公開する。
 - 山は 2 人戦でも 20 枚である。
-- 廃棄された時、1 枚引く。Sentry や Lookout で見ている札の中から廃棄した時は Q-0141。
+- 廃棄された時、1 枚引く。Sentry や Lookout で見ている札の中から廃棄した時は、見ている残りの札でなく、その下の札を引く（[turn-structure.md](../turn-structure.md) の W10、Q-0141）。
 - Inheritance を買った人は Rats の指示で Estate を廃棄でき、獲得するのは Rats である（IN詳細）。
 
 ### Rebuild（コスト 5、Action、DA p.9）

@@ -232,8 +232,9 @@ const RUNS: [Runs; 88] = [
     // busy or a host (`Zones::pinned`): itself. `Step::Replay` keeps it before the replay is
     // planned, while that card is still busy.
     row(id::ROYAL_CARRIAGE, 2, 0, 1).pins(1),
-    // Answer: a trash or discard from the deck, its window under the next ask: 2.
-    row(id::SENTRY, 4, 2, 0).trashes(1),
+    // A card that looks at the deck has the frame that ends the look below the rest of its own.
+    // Answer: the trash's window, or its two windows, over the discard; or the ask for the order.
+    row(id::SENTRY, 5, 3, 0).trashes(2),
     row(id::SMITHY, 1, 0, 0),
     // Answer: the play, which is the nested play's own level (`Kingdom::stack_bound`).
     row(id::THRONE_ROOM, 1, 1, 0).pins(1),
@@ -261,7 +262,7 @@ const RUNS: [Runs; 88] = [
     // The Buy, then the ask; its answer is the receipt (1), which the Boon's frames replace.
     row(id::DRUID, 2, 1, 0),
     // The draw, the Action, the reveal, and `Shown` below its outcome; then the move to the hand.
-    row(id::WILL_O_WISP, 4, 1, 0),
+    row(id::WILL_O_WISP, 5, 2, 0),
     // The Boons. `plan`: the frames its `RECEIVE` hook writes, which run over the `Resolved` of
     // the play that received it, as a play's own frames do.
     // Answer: the discard, then its window under the gain ask; then the gain and its window.
@@ -279,7 +280,7 @@ const RUNS: [Runs; 88] = [
     // Pick: the bulk discard over the gain.
     row(id::THE_SKYS_GIFT, 1, 2, 0),
     // The look, which may shuffle, over the pick. Pick: the bulk discard over `Arrange`.
-    row(id::THE_SUNS_GIFT, 2, 2, 0),
+    row(id::THE_SUNS_GIFT, 3, 3, 0),
     row(id::THE_SWAMPS_GIFT, 1, 0, 0),
     row(id::THE_WINDS_GIFT, 2, 1, 0),
     // Seaside. A Duration's `starts` is its next-turn half.
@@ -302,10 +303,10 @@ const RUNS: [Runs; 88] = [
     // The pick; its discard runs alone. Next turn: the Action and the Buy under the draw, or
     // under the shuffle window and the draw again.
     row(id::TACTICIAN, 1, 1, 0).starts(4).pins(1),
-    // Answer: the trash, then its window under the discard ask: 2.
-    row(id::LOOKOUT, 3, 2, 0).trashes(1),
+    // Answer: the trash, then its window over the discard ask.
+    row(id::LOOKOUT, 4, 3, 0).trashes(1),
     // The draw, the Action, the reveal, the check; the check's move to hand.
-    row(id::SEA_CHART, 4, 1, 0),
+    row(id::SEA_CHART, 5, 2, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
     // The move to the mat, the pick: its move runs alone.
@@ -327,7 +328,7 @@ const RUNS: [Runs; 88] = [
     row(id::HUNTING_GROUNDS, 1, 0, 0).on_trash(3),
     // The look, the choice; its discard over the draw, or the shuffle window over the draw again.
     // Trashed: the ask, whose answer is the gain.
-    row(id::CATACOMBS, 2, 2, 0).on_trash(1),
+    row(id::CATACOMBS, 3, 3, 0).on_trash(1),
     // In a trash window: its discard, or that discard's window, over the gain.
     row(id::MARKET_SQUARE, 3, 0, 0).on_trash(2),
     // In an Attack's window: its discard, or that discard's window, over the two gains.
@@ -1477,7 +1478,7 @@ mod tests {
         assert_eq!(bound(&["Moat", "Militia"]), 7, "Moat answers: the window again, a reveal and the mark");
         assert_eq!(bound(&["Merchant"]), 6, "a Silver's window fires Merchant's coin");
         assert_eq!(bound(&["Bandit"]), 6, "the victim's reveal shuffles under the ask and the discard");
-        assert_eq!(bound(&["Library", "Sentry"]), 7, "Sentry's four frames over a shuffle");
+        assert_eq!(bound(&["Library", "Sentry"]), 8, "Sentry's five frames over a shuffle");
         assert_eq!(bound(&["Throne Room"]), 5 + 10, "ten copies, a level each");
         assert_eq!(bound(&["Caravan"]), 5, "its next-turn draw over a shuffle reaches a Treasure's five");
         assert_eq!(bound(&["Outpost"]), 6, "three steps, the first running");
@@ -1596,7 +1597,7 @@ mod tests {
     }
 
     /// The ceiling under the conservative rule, run through the bound functions, is what
-    /// `capacity.py` reports (471 records, 475 frames). It is not compared with the caps: they
+    /// `capacity.py` reports (471 records, 476 frames). It is not compared with the caps: they
     /// are 256 by decision, and a game of the real rows needs far fewer
     /// (`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`).
     #[test]
@@ -1606,7 +1607,7 @@ mod tests {
         let records = k.pinned_bound_in(&table) + BEYOND.0;
         let frames = k.stack_bound_in(&table, |c| cards.contains(&c)) + BEYOND.1;
         println!("ceiling: {records} records, {frames} frames (caps {IN_PLAY_CAP}, {STACK_CAP})");
-        assert_eq!((records, frames), (471, 475), "capacity.py's full-game need");
+        assert_eq!((records, frames), (471, 476), "capacity.py's full-game need");
     }
 
     /// The alarm for `IN_PLAY_CAP` and `STACK_CAP`: no kingdom setup accepts, with the rows of
@@ -1930,7 +1931,7 @@ mod tests {
         assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
     }
 
-    /// Druid's bounds: Will-o'-Wisp's four frames are two more than a Village's, and each player can
+    /// Druid's bounds: Will-o'-Wisp's five frames are three more than a Village's, and each player can
     /// hold the pending entry of The River's Gift, whose receipts share it. The count of the
     /// kingdoms Druid makes setup refuse, among those of pool 37 that it accepts, by the reason.
     #[test]
@@ -1941,7 +1942,7 @@ mod tests {
         };
         let (plain, druid) = (b(&["Village"]), b(&["Village", "Druid"]));
         println!("Village {plain:?}, with Druid {druid:?}");
-        assert_eq!((druid.0 - plain.0, druid.1 - plain.1, druid.2 - plain.2), (2, 2, 0));
+        assert_eq!((druid.0 - plain.0, druid.1 - plain.1, druid.2 - plain.2), (3, 2, 0));
 
         let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
         let mut rng = Rng::new(38);

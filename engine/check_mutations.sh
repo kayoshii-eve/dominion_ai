@@ -689,7 +689,7 @@ expect warehouse_discards_two "test result: FAILED" \
   "edit src/cards/seaside/warehouse.rs 's/min\(3\) as u8/min(2) as u8/'" \
   "cards::seaside::warehouse::"
 expect lookout_discards_nothing "test result: FAILED" \
-  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner, deck \}\);/let _ = deck;/'" \
+  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner \}\);//'" \
   "cards::seaside::lookout::"
 expect lookout_shows_the_cards_it_looks_at "test result: FAILED" \
   "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
@@ -872,14 +872,26 @@ expect trigger_record_blind_to_the_fires "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
   "the_trigger_record_reports_each_difference"
 expect event_of_a_window_not_read "test result: FAILED" \
-  "edit src/obscheck.rs 's/if decision\.is_some\(\) => Some\(\(w\.when, w\.player\)\)/if decision.is_some() \&\& w.player == viewer => Some((w.when, w.player))/'" \
+  "edit src/obscheck.rs 's/Window\(w\)\)\) => decision\.map/Window(w))) if w.player == viewer => decision.map/'" \
   "the_event_a_window_asks_about_is_read"
+expect waiting_windows_excused_at_the_viewer_s_own_decision "test result: FAILED" \
+  "edit src/obscheck.rs 's/if d\.actor == viewer \{ 0 \} else \{ w\.group\(s\)\.count\(\) \}/w.group(s).count()/'" \
+  "the_number_of_windows_waiting_is_read_at_the_other_player_s_decision_only"
 expect rats_trashes_a_rats "test result: FAILED" \
   "edit src/cards/dark_ages/rats.rs 's/s\.id\(card\) != id::RATS/s.id(card) != id::CURSE/'" \
   "rats_brings_a_rats_and_trashes_a_card_that_is_not_one"
-expect sentry_decides_a_card_it_did_not_look_at "test result: FAILED" \
-  "edit src/cards/dominion/sentry.rs 's/self\.i == 0 \|\| /self.i < 2 || /'" \
-  "a_rats_trashed_from_the_deck_draws_a_card_looked_at"
+expect a_draw_takes_the_cards_looked_at "test result: FAILED" \
+  "edit src/turn.rs 's/match apart\(s, owner, m\.names_the_top\(\)\) \{/match 0 * apart(s, owner, m.names_the_top()) {/'" \
+  "a_rats_trashed_while_cards_are_looked_at_draws_the_card_under_them the_moves_of_another_card_pass_over"
+expect cards_looked_at_count_for_a_draw "test result: FAILED" \
+  "edit src/turn.rs 's/ - apart\(s, p, named\);/ - 0 * apart(s, p, named);/'" \
+  "a_rats_trashed_while_cards_are_looked_at_draws_the_card_under_them a_draw_past_the_cards_under_them"
+expect sentry_trashes_the_first_card_at_its_fate "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p\.swap_looked\(owner\);/p.trash_from_deck(owner, 0);/'" \
+  "sentry_trashes_both_cards_before_either_acts"
+expect sentry_trashes_two_cards_one_at_a_time "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p\.trash_top\(owner, 2\);/p.trash_from_deck(owner, 0);\n        p.trash_from_deck(owner, 0);/'" \
+  "sentry_trashes_both_cards_before_either_acts"
 expect squire_gains_any_action "test result: FAILED" \
   "edit src/cards/dark_ages/squire.rs 's/has\(Types::ATTACK\)/has(Types::ACTION)/'" \
   "a_trashed_squire_gains_an_attack_from_the_supply"

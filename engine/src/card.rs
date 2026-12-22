@@ -429,7 +429,7 @@ impl<'a, C> Hook<'a, C> {
 
     /// Ends reading and starts writing steps.
     pub(crate) fn plan(self) -> Plan<'a, C> {
-        Plan { steps: self.steps, card: PhantomData }
+        Plan { steps: self.steps, card: PhantomData, looks: None }
     }
 }
 
@@ -440,6 +440,17 @@ impl<'a, C> Hook<'a, C> {
 pub(crate) struct Plan<'a, C> {
     steps: &'a mut Steps,
     card: PhantomData<fn() -> C>,
+    /// Whose deck this hook looks at. Its end is planned when the plan is dropped, below
+    /// everything the hook wrote (`EngineFrame::Looked`).
+    looks: Option<Player>,
+}
+
+impl<C> Drop for Plan<'_, C> {
+    fn drop(&mut self) {
+        if let Some(player) = self.looks {
+            self.steps.push(Frame::Engine(EngineFrame::Looked { player, n: 0 }));
+        }
+    }
 }
 
 /// Returned by every step. Borrows the plan, so `after` follows its step directly: no other
@@ -465,6 +476,14 @@ impl<'a, C> Plan<'a, C> {
 
     fn card(&mut self, f: CardFrame) {
         self.steps.push(Frame::Card(f));
+    }
+
+    /// A step that shows `p` cards of `p`'s deck where they lie. They lie apart from the deck until
+    /// this hook and everything it leads to is done.
+    fn look(&mut self, p: Player, s: Step) -> Did<'_, 'a, C> {
+        assert!(self.looks.is_none_or(|q| q == p), "one hook looks at one deck");
+        self.looks = Some(p);
+        self.step(s)
     }
 
     /// The turn structure's own pauses. Hidden from `cards/`: a card cannot ask an
@@ -505,9 +524,22 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Draw { player: p, left: n })
     }
 
-    /// Looks at the top `n` cards of `p`'s deck. They stay on the deck, known to `p`.
+    /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.
+    /// Until the card is done they lie apart: whatever else happens to the deck in between happens
+    /// to the cards under them (`turn::apart`). `State::looked` counts those still there.
     pub(crate) fn look_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Look { player: p, n })
+        self.look(p, Step::Look { player: p, n })
+    }
+
+    /// The cards `p` looks at are back on the deck, before the card is done.
+    pub(crate) fn put_back(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::PutBack { player: p })
+    }
+
+    /// The second of the cards `p` looks at trades places with the first. They lie apart, so this
+    /// moves nothing in the game: it puts the card a decision is about on top.
+    pub(crate) fn swap_looked(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::SwapLooked { player: p })
     }
 
     /// Reveals a card in hand to both players. It stays in hand.
@@ -524,10 +556,11 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::RevealTop { player: p, n })
     }
 
-    /// Reveals the top `n` cards of `p`'s deck to both players. They stay where they are.
+    /// Reveals the top `n` cards of `p`'s deck to both players. They keep their positions, and lie
+    /// apart as the cards of `look_top` do.
     /// `after` receives the top one.
     pub(crate) fn reveal_in_place(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::RevealInPlace { player: p, n })
+        self.look(p, Step::RevealInPlace { player: p, n })
     }
 
     /// The top card of `p`'s deck to `p`'s hand, shown to both (Will-o'-Wisp, after
@@ -601,6 +634,12 @@ impl<'a, C> Plan<'a, C> {
     /// public, and one of them on top.
     pub(crate) fn discard_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::DiscardTop { player: p, n })
+    }
+
+    /// Trashes the top `n` cards of `p`'s deck, which `p` has seen, at once: all move before the
+    /// first trash window opens.
+    pub(crate) fn trash_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::TrashTop { player: p, n })
     }
 
     pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {

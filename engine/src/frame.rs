@@ -471,6 +471,14 @@ impl Public for u8 {}
 
 impl Public for bool {}
 
+impl<T: Public> Public for Option<T> {
+    fn records(&mut self, v: &mut dyn Hidden) {
+        if let Some(x) = self {
+            x.records(v);
+        }
+    }
+}
+
 /// A play: the card is in play, face up, so every player knows what it is and follows. Its
 /// handles go to `Hidden::record`.
 impl Public for Me {
@@ -512,6 +520,7 @@ impl Holds for EngineFrame {
             | EngineFrame::CleanupDiscard
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
+            | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
             | EngineFrame::Treasures(Treasures { player: _ })
             | EngineFrame::Buys(Buys { player: _ })
@@ -563,6 +572,9 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardFromDeck { player: _, i: _ }
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardTop { player: _, n: _ }
+        | Step::TrashTop { player: _, n: _ }
+        | Step::PutBack { player: _ }
+        | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
         | Step::DiscardAside { player: _, only: _ }

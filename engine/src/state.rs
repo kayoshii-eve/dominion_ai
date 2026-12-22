@@ -151,6 +151,11 @@ impl State {
         self.zones.known_top(p, i)
     }
 
+    /// How many of the cards the resolving card looked at on top of `p`'s deck are still there.
+    pub(crate) fn looked(&self, p: Player) -> u8 {
+        crate::turn::own_look(self, p).map_or(0, |(_, n)| n)
+    }
+
     /// Every card `p` has, wherever it is: hand, deck, discard pile, in play, Tavern mat, set
     /// aside with an owner, Inheritance's card. For end-of-game counts (Gardens).
     pub(crate) fn owned(&self, p: Player) -> u16 {

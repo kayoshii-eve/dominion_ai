@@ -22,7 +22,8 @@
 - W6. 保留効果は、選ぶと1つ分だけ解決し、数が1つ減る。テスト `two_merchants_add_two_coins_to_the_first_silver`。
 - W7. 候補のない窓は、Stop も出さずに閉じる。決定にならず、呼び出し側には見えない。候補が全部任意の時だけ Stop を出す。必須の候補だけの窓は、`auto_single` が無効なら手が1つでも決定として返る（テスト `merchants_coin_is_a_required_effect_of_the_silvers_window`）。
 - W8. 何枚かを一度に動かす手順（`discard_selected`、`trash_selected`）は、その時点に働きうるもの（その時点のトリガーを持つ種類、ランドスケープ、持たれた State、その時点を待つ保留効果）が対局にある時だけ、札ごとの窓を開く。ない時の窓は、開いてもすぐ閉じる（W7）。札ごとの窓を毎回積むと、1回の移動が札の枚数だけフレームを積み、準備の上限を導けない。基本セットにはこれらの時点で働くものがないので、基本セットの対局では開かない。
-- W9. 獲得した時、廃棄した時に自分で働く札（Rats、Lost City など）は、その札の窓の候補になる。働く相手は、獲得した人か、廃棄した人である。札がその後どこへ動いていても働く。1回の移動に1回だけである。何枚かを一度に廃棄した時は、どの札の効果から行うかもプレイヤーが選ぶ（W1、Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。山札の上の札を見ている途中の廃棄で引く時は Q-0141。テスト `a_rats_and_a_squire_trashed_at_once_act_in_either_order`、`gained_to_the_hand_it_acts_once`、`a_gained_port_brings_one_more_and_no_third`。
+- W9. 獲得した時、廃棄した時に自分で働く札（Rats、Lost City など）は、その札の窓の候補になる。働く相手は、獲得した人か、廃棄した人である。札がその後どこへ動いていても働く。1回の移動に1回だけである。何枚かを一度に廃棄した時は、どの札の効果から行うかもプレイヤーが選ぶ（W1、Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。山札の上の札を見ている途中の廃棄で引く時は W10。テスト `a_rats_and_a_squire_trashed_at_once_act_in_either_order`、`gained_to_the_hand_it_acts_once`、`a_gained_port_brings_one_more_and_no_third`。
+- W10. 山札の上の札を見る、または表にする札が解決している間、その札は山札から離れて置いてあるものとする。間に働いた効果が引く、見る、めくる、山札に置く時は、その下の札を相手にし、足りなければ捨て札をシャッフルする。見ていた札は、カードが置き場を決めた時に山札の上に戻る。出典は Plunder のルールブックの Fortune Hunter の項（DomPlunder の PDF 5 ページ目）で、ほかの全部の札に広げたのは、エンジンの読みである（Q-0141）。テスト `a_rats_trashed_while_cards_are_looked_at_draws_the_card_under_them`、`the_moves_of_another_card_pass_over_the_cards_looked_at`。
 
 ## エンジンが自分で答える決定
 

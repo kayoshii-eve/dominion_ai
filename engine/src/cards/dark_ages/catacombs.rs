@@ -51,10 +51,13 @@ impl Decide<Catacombs> for Choose {
     /// The look shuffled when it had to, so taking the cards never does: with fewer than three on
     /// the deck the discard pile is empty.
     fn resume(self, h: Hook<'_, Catacombs>, a: Three) {
-        let there = h.state().size(Loc::Deck(self.owner)).min(LOOKED.into()) as u8;
+        let there = h.state().looked(self.owner);
         let mut p = h.plan();
         match a {
-            Three::Take => p.draw(self.owner, there),
+            Three::Take => {
+                p.put_back(self.owner);
+                p.draw(self.owner, there)
+            }
             Three::Discard => {
                 p.discard_top(self.owner, there);
                 p.draw(self.owner, LOOKED)

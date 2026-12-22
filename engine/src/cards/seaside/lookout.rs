@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Where the card of kind `card` lies among the top `n` cards the owner knows.
-fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
-    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
+/// Where a card of kind `card` lies among those still looked at.
+fn position(s: &State, owner: Player, card: Slot) -> Option<u8> {
+    (0..s.looked(owner)).find(|&i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,35 +33,25 @@ impl Decide<Lookout> for TrashOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 3))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 3).is_some()
+        position(s, self.owner, card).is_some()
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card, 3) else { return };
-        let deck = (h.state().size(Loc::Deck(self.owner)) as u8).wrapping_sub(1);
+        let Some(i) = position(h.state(), self.owner, card) else { return };
         let mut p = h.plan();
         p.trash_from_deck(self.owner, i);
-        p.ask(DiscardOne { owner: self.owner, deck });
+        p.ask(DiscardOne { owner: self.owner });
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct DiscardOne {
     owner: Player,
-    /// The deck's size (its low byte) after the trash. The trashed card can draw one of the two
-    /// left (Rats, Q-0141).
-    deck: u8,
-}
-
-impl DiscardOne {
-    fn left(&self, s: &State) -> u8 {
-        2u8.saturating_sub(self.deck.wrapping_sub(s.size(Loc::Deck(self.owner)) as u8))
-    }
 }
 
 impl Decide<Lookout> for DiscardOne {
@@ -72,15 +62,15 @@ impl Decide<Lookout> for DiscardOne {
     }
 
     fn among(&self, s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, self.left(s)))
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, self.left(s)).is_some()
+        position(s, self.owner, card).is_some()
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card, self.left(h.state())) {
+        if let Some(i) = position(h.state(), self.owner, card) {
             h.plan().discard_from_deck(self.owner, i);
         }
     }
@@ -91,7 +81,7 @@ frames!(Lookout => enum Frame {
     ask DiscardOne(DiscardOne),
 });
 holds!(TrashOne { owner });
-holds!(DiscardOne { owner, deck });
+holds!(DiscardOne { owner });
 
 #[cfg(test)]
 mod tests {

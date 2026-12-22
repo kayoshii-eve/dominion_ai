@@ -406,6 +406,19 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
+    /// The top `n` positions of the deck, which the owner has seen, trashed at once.
+    TrashTop {
+        player: Player,
+        n: u8,
+    },
+    /// The cards the player looks at are back on the deck (`EngineFrame::Looked`).
+    PutBack {
+        player: Player,
+    },
+    /// The first two cards the player looks at trade places.
+    SwapLooked {
+        player: Player,
+    },
     /// Moves a known card of kind `card` from position `at` or below up to position `at`.
     PlaceKnown {
         player: Player,
@@ -601,6 +614,14 @@ pub(crate) enum EngineFrame {
     CleanupDiscard,
     /// Resolves the source a window picked. The window is the frame below.
     Fire(Source),
+    /// Below everything a hook that looks at or reveals cards on top of `player`'s deck wrote: the
+    /// top `n` positions are those cards, set apart from the deck until this frame ends, when the
+    /// card has placed them (`apart`). The step that shows the cards sets `n`; a move that takes
+    /// one of them lowers it.
+    Looked {
+        player: Player,
+        n: u8,
+    },
 }
 
 /// "Play an Action card, or stop."
@@ -977,7 +998,7 @@ impl Window {
     /// The windows below this one that are about other cards of the same move, top first. This
     /// window is the top frame or has just been taken off it; an equal window below it offers the
     /// same own trigger, so skipping one does not matter.
-    fn group<'s>(&self, s: &'s State) -> impl Iterator<Item = Window> + 's {
+    pub(in crate::kernel) fn group<'s>(&self, s: &'s State) -> impl Iterator<Item = Window> + 's {
         let mut below = s.stack.as_slice();
         if below.last() == Some(&Frame::Engine(EngineFrame::Window(*self))) {
             below = &below[..below.len() - 1];
@@ -1319,7 +1340,7 @@ impl Paused for EngineFrame {
                 }
             }
             EngineFrame::Fire(src) => fire(s, steps, src, chance),
-            EngineFrame::Idle => {}
+            EngineFrame::Idle | EngineFrame::Looked { .. } => {}
             EngineFrame::ActionPhase(_)
             | EngineFrame::Treasures(_)
             | EngineFrame::Buys(_)
@@ -1661,16 +1682,56 @@ fn controller(s: &State, owner: Player) -> Player {
     }
 }
 
+/// The look at the top of `p`'s deck that the resolving card has open: its `Looked` frame's index
+/// and count. Another card resolves inside a card's text only from a window (`Window::resume`), so
+/// the resolving card's frames are those above the nearest one.
+pub(crate) fn own_look(s: &State, p: Player) -> Option<(usize, u8)> {
+    let mut own = s.stack.as_slice().iter().enumerate().rev();
+    own.find_map(|(i, f)| match f {
+        Frame::Engine(EngineFrame::Window(_)) => Some(None),
+        Frame::Engine(EngineFrame::Looked { player, n }) if *player == p => Some(Some((i, *n))),
+        _ => None,
+    })?
+}
+
+/// How many cards on top of `p`'s deck lie apart from it now, looked at or revealed by a card
+/// whose text is not done: a move takes, puts and shuffles the cards under them, and the card puts
+/// back on top what it has left (DomPlunder p.5 for one card, read as the rule for every card:
+/// Q-0141). `own`: without the resolving card's, for a move that names those.
+fn apart(s: &State, p: Player, own: bool) -> usize {
+    let looked = s.stack.as_slice().iter().map(|f| match f {
+        Frame::Engine(EngineFrame::Looked { player, n }) if *player == p => usize::from(*n),
+        _ => 0,
+    });
+    let mine = if own { own_look(s, p).map_or(0, |(_, n)| usize::from(n)) } else { 0 };
+    looked.sum::<usize>() - mine
+}
+
+fn set_looked(s: &mut State, p: Player, count: impl FnOnce(u8) -> u8) {
+    if let Some((i, was)) = own_look(s, p) {
+        s.stack.as_mut_slice()[i] = Frame::Engine(EngineFrame::Looked { player: p, n: count(was) });
+    }
+}
+
 fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
     let ctl = controller(s, owner);
-    s.zones.apply(&s.kinds, owner, ctl, m, chance)
+    let o = match apart(s, owner, m.names_the_top()) {
+        0 => s.zones.apply(&s.kinds, owner, ctl, m, chance),
+        n => s.zones.beneath(owner, n, |z| z.apply(&s.kinds, owner, ctl, m, chance)),
+    };
+    if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
+        set_looked(s, owner, |n| n.saturating_sub(o.moved));
+    }
+    o
 }
 
 /// D1: a verb that needs `n` cards from a deck holding fewer shuffles first, when the discard
 /// pile has cards, then opens the shuffle window (D2), and runs again below it. `true` when it
 /// shuffled: the step is not done.
 fn shuffle_first(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance, p: Player, n: u16, again: Step) -> bool {
-    if s.zones.size(Loc::Deck(p)) >= n || s.zones.size(Loc::Discard(p)) == 0 {
+    let named = matches!(again, Step::DiscardFromDeck { .. } | Step::TrashFromDeck { .. } | Step::TopToHand { .. });
+    let there = usize::from(s.zones.size(Loc::Deck(p))) - apart(s, p, named);
+    if there >= usize::from(n) || s.zones.size(Loc::Discard(p)) == 0 {
         return false;
     }
     if apply(s, p, Move::Shuffle, chance).moved == 0 {
@@ -1757,8 +1818,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             if shuffle_first(s, steps, chance, player, n as u16, st) {
                 return None;
             }
+            assert_eq!(
+                apart(s, player, false),
+                0,
+                "a look inside a look at one deck: the inner card reads positions from the top (`State::known_top`)"
+            );
             let m = if matches!(st, Step::Look { .. }) { Move::Look(n) } else { Move::RevealInPlace(n) };
-            apply(s, player, m, chance)
+            let o = apply(s, player, m, chance);
+            set_looked(s, player, |_| o.moved);
+            o
         }
         Step::RevealTop { player, n } => {
             if shuffle_first(s, steps, chance, player, n as u16, st) {
@@ -1831,14 +1899,26 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
-        Step::DiscardTop { player, n } => {
+        Step::DiscardTop { player, n } | Step::TrashTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {
                 if let Some(k) = s.known_top(player, i) {
                     s.zones.select(from, k);
                 }
             }
-            return run_step(Step::DiscardSelected { from }, s, steps, chance);
+            let all = match st {
+                Step::DiscardTop { .. } => Step::DiscardSelected { from },
+                _ => Step::TrashSelected { from },
+            };
+            return run_step(all, s, steps, chance);
+        }
+        Step::PutBack { player } => {
+            set_looked(s, player, |_| 0);
+            none
+        }
+        Step::SwapLooked { player } => {
+            s.zones.swap_top(player);
+            none
         }
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };
@@ -3454,5 +3534,91 @@ mod boon_tests {
         g.step(Choice::Stop);
         assert_eq!(g.boon_discard(), [id::THE_FLAMES_GIFT]);
         assert_eq!(g.size(Loc::Hand(P0)), 2);
+    }
+}
+
+/// The cards a card looks at lie apart from the deck (`apart`, Q-0141).
+#[cfg(test)]
+mod looking {
+    use super::*;
+    use crate::selfcheck::kit::*;
+
+    /// P0 looks at an Estate, a Duchy and a Curse with a Lookout. `under`: the deck below them.
+    fn looking(under: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Lookout", "Village"]);
+        let top = [&[id::ESTATE, id::DUCHY, id::CURSE], under].concat();
+        g.arrange(P0, &[id::LOOKOUT, id::VILLAGE], &top, &[], discard);
+        g.action_phase();
+        g.play(id::LOOKOUT);
+        assert_eq!(g.s.looked(P0), 3);
+        g
+    }
+
+    /// Runs `st` as another card would inside the Lookout: from a window over its question.
+    fn inside(g: &mut Game, st: Step) {
+        g.s.stack.push(Frame::Engine(window(When::Trash, P0, About::Nothing)));
+        g.run_steps(&[st]);
+        assert_eq!((g.asks(), g.s.looked(P0)), (Some((P0, crate::decision::Asker::Card(id::LOOKOUT), 0)), 3), "{st:?}");
+    }
+
+    fn deck(g: &Game, n: u8) -> Vec<Option<CardId>> {
+        (0..n).map(|i| g.s.known_top(P0, i).map(|k| g.s.id(k))).collect()
+    }
+
+    /// Every move of another card takes from under the cards looked at, or puts there, and
+    /// leaves them as they were.
+    #[test]
+    fn the_moves_of_another_card_pass_over_the_cards_looked_at() {
+        let [estate, duchy, curse] = [id::ESTATE, id::DUCHY, id::CURSE].map(Some);
+        let from: [(fn(Player) -> Step, fn(Player) -> Loc); 6] = [
+            (|p| Step::Draw { player: p, left: 2 }, Loc::Hand),
+            (|p| Step::RevealTop { player: p, n: 2 }, Loc::Aside),
+            (|p| Step::TopToHand { player: p }, Loc::Hand),
+            (|p| Step::TopToVillage { player: p }, Loc::VillageMat),
+            (|p| Step::DiscardFromDeck { player: p, i: 0 }, Loc::Discard),
+            (|p| Step::TrashFromDeck { player: p, i: 0 }, |_| Loc::Trash),
+        ];
+        for (st, to) in from {
+            let mut g = looking(&[id::GOLD, id::GOLD, id::SILVER], &[]);
+            let (st, to) = (st(P0), to(P0));
+            let there = g.count(to, id::GOLD);
+            inside(&mut g, st);
+            let two = matches!(st, Step::Draw { .. } | Step::RevealTop { .. });
+            assert_eq!(g.count(to, id::GOLD) - there, 1 + u8::from(two), "{st:?}");
+            assert_eq!(deck(&g, 3), [estate, duchy, curse], "{st:?}");
+        }
+        let mut g = looking(&[id::GOLD], &[]);
+        let village = g.slot(id::VILLAGE);
+        inside(&mut g, Step::Topdeck { player: P0, card: village });
+        inside(&mut g, Step::Gain { player: P0, card: village, to: GainTo::DeckTop, own: true });
+        assert_eq!(deck(&g, 5), [estate, duchy, curse, Some(id::VILLAGE), Some(id::VILLAGE)]);
+    }
+
+    /// A draw with too few cards under them shuffles the discard pile, without them.
+    #[test]
+    fn a_draw_past_the_cards_under_them_shuffles_the_discard_pile() {
+        let mut g = looking(&[id::GOLD], &[id::SILVER, id::SILVER]);
+        inside(&mut g, Step::Draw { player: P0, left: 5 });
+        assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 2]);
+        assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 0));
+        assert_eq!(deck(&g, 3), [id::ESTATE, id::DUCHY, id::CURSE].map(Some));
+    }
+
+    /// Once the card is done nothing lies apart: a draw takes what it put back.
+    #[test]
+    fn the_cards_put_back_are_the_top_of_the_deck_again() {
+        let mut g = looking(&[id::GOLD], &[]);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.s.looked(P0), 2);
+        g.step(card(id::DUCHY));
+        assert_eq!(g.s.looked(P0), 0);
+        g.run_steps(&[Step::Draw { player: P0, left: 1 }]);
+        assert_eq!(g.count(Loc::Hand(P0), id::CURSE), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a look inside a look")]
+    fn a_look_inside_a_look_is_not_built() {
+        inside(&mut looking(&[id::GOLD; 3], &[]), Step::Look { player: P0, n: 1 });
     }
 }
