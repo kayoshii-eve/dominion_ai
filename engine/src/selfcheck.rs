@@ -908,7 +908,8 @@ impl EmpiresRecord {
                     (Verb::RevealHand, Some(id::ROYAL_BLACKSMITH)) => {
                         coppers = Some(cards.iter().filter(|&&c| c == id::COPPER).count() as i64);
                     }
-                    (Verb::Discard, Some(id::ROYAL_BLACKSMITH)) if coppers.is_some() => {
+                    // Until the last Copper shown: a later discard in the step is another effect's.
+                    (Verb::Discard, Some(id::ROYAL_BLACKSMITH)) if coppers.is_some_and(|n| n > 0) => {
                         coppers = coppers.map(|n| n - i64::from(*count));
                         discarded += i64::from(*count);
                         if cards.iter().any(|&c| c != id::COPPER) {
@@ -972,7 +973,9 @@ impl EmpiresRecord {
         if event.is_some() && gained != gains {
             return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
         }
-        let trash = step == (Asker::Card(id::SACRIFICE), 0);
+        // Its gifts alone follow the trash when the card was played from the hand with nothing left
+        // to follow: the phase, the play and the choice. A replay below would act in the same step.
+        let trash = step == (Asker::Card(id::SACRIFICE), 0) && before.stack.as_slice().len() == 3;
         // Only a step that ran to the next decision of the turn itself has run the whole effect:
         // a trash or gain window can pause it in the middle.
         let done = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
