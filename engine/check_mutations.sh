@@ -733,6 +733,9 @@ expect treasure_map_paid_after_one_trash "test result: FAILED" \
 expect treasure_map_gains_to_the_discard_pile "test result: FAILED" \
   "edit src/cards/seaside/treasure_map.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
   "cards::seaside::treasure_map::"
+expect mat_record_drops_a_map_at_a_decision "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/let mut run = self\.run;/let mut run = Run::Out;/'" \
+  "two_maps_trashed_around_a_decision_are_read_as_a_pair"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"

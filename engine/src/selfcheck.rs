@@ -3776,6 +3776,20 @@ mod tests {
         (game, waiting)
     }
 
+    /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
+    /// trashes of a Treasure Map. The record still reads the two as one play.
+    #[test]
+    fn two_maps_trashed_around_a_decision_are_read_as_a_pair() {
+        let mut g = kit::Game::traits(&["Treasure Map", "Fishing Village"], &["Tomb"], &[]);
+        let map = id::TREASURE_MAP;
+        g.arrange(kit::P0, &[id::FISHING_VILLAGE, map, map], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.set_debt(kit::P0, 1);
+        let (game, _) = checked(g, &[kit::card(id::FISHING_VILLAGE), kit::card(map), Choice::PAY_DEBT], 2);
+        assert_eq!(game.failure.map(|f| f.1), None);
+        assert_eq!(game.mats.expect("a map in the kingdom").counts.golds, 4);
+    }
+
     /// A Vassal under the Estate token, on the Reckless pile, offers a card while the Vassal that
     /// played the Estate has an offer left: the record cannot tell whose window comes next. The
     /// Carriage called there replays the Estate, which plays the Vassal, twice through its

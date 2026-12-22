@@ -66,16 +66,14 @@ const RETURN: u8 = 2;
 const TRASH_ONE: [CardId; 4] = [id::REMODEL, id::SALVAGER, id::RATCATCHER, id::THE_FLAMES_GIFT];
 
 /// Where a run of a Treasure Map's acts stands in the log.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Run {
+    #[default]
     Out,
     /// The map trashed itself.
     This,
     /// And then a copy: Golds follow, as many as four and the pile allow.
-    Both {
-        want: u8,
-        golds: u8,
-    },
+    Both { want: u8, golds: u8 },
     /// A copy alone, by a play whose map had gone or was never in play.
     Copy,
 }
@@ -90,6 +88,9 @@ pub(super) struct MatRecord {
     /// The most of them that may have none: a Throne Room that is not in play itself picked a
     /// Haven, and the second play's effect is lost (Q-0020); two cards when Reckless.
     may_strand: [i32; Player::COUNT],
+    /// How far the Treasure Map play in progress has got: a decision may come between its two
+    /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
+    run: Run,
     /// The choices of the step in progress.
     chosen: Vec<(Asker, u8, Player, Choice)>,
     /// Reckless cards that moved themselves out of play, to a mat or the trash.
@@ -148,7 +149,8 @@ impl MatRecord {
         };
         self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
         let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
-        self.maps(before, &logs[0], maps, trashes)
+        let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        self.maps(before, &logs[0], maps, resolved, trashes)
     }
 
     /// `p`'s mats and Havens: the other player's log holds as many moves as the choices asked for,
@@ -257,13 +259,21 @@ impl MatRecord {
 
     /// Treasure Map in the public log: Golds come after a map that trashed itself and then a copy
     /// from hand, four or as many as the pile has, and after nothing less. `chosen`: maps another
-    /// card's choice trashed in this step. Each card a map trashed is added to `trashes`, which
-    /// counts choices and sees none here.
-    fn maps(&mut self, before: &State, log: &[Entry], mut chosen: usize, trashes: &mut TrashRecord) -> Option<String> {
+    /// card's choice trashed in this step. `resolved`: the step ended with no card's effect
+    /// waiting for an answer, so no play goes on. Each card a map trashed is added to `trashes`,
+    /// which counts choices and sees none here.
+    fn maps(
+        &mut self,
+        before: &State,
+        log: &[Entry],
+        mut chosen: usize,
+        resolved: bool,
+        trashes: &mut TrashRecord,
+    ) -> Option<String> {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
-        let mut run = Run::Out;
-        for e in log.iter().map(Some).chain([None]) {
+        let mut run = self.run;
+        for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
                 _ => (None, None),
@@ -311,6 +321,7 @@ impl MatRecord {
                 trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && before.turn.player == p);
             }
         }
+        self.run = run;
         None
     }
 }
