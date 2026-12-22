@@ -4144,11 +4144,11 @@ mod tests {
         let mut turns = vec![];
         for _ in 0..12 {
             let legal = g.legal();
-            let wanted = [id::RATCATCHER, id::MARKET_SQUARE, id::COPPER].map(card);
+            let wanted = [id::RATCATCHER, id::COPPER, id::MARKET_SQUARE].map(card);
             let start = g.s.turn.phase == Phase::Start;
             let c = wanted.into_iter().find(|c| start && legal.contains(c));
             let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
-            let square = c == wanted[1];
+            let square = c == wanted[2];
             game.step(&mut g.s, c, &mut g.rng, &mut steps);
             assert_eq!(game.failure, None);
             if square {
