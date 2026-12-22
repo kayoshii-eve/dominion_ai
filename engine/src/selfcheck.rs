@@ -818,6 +818,16 @@ struct TraitRecord {
     /// Royal Carriage calls whose replayed play the record cannot tell (`Call::Unknown`): each is
     /// one play that `Game::plays` lacks.
     unseen: u64,
+    /// Those of `unseen` made where the replayed play could be an Estate's, which plays the card
+    /// under its player's token too: a play more, as `owed` counts it.
+    unseen_heir: u64,
+}
+
+/// Whether a call of `p`'s could replay an Estate that plays a second card.
+fn heir_estate_in_play(s: &State, p: Player) -> bool {
+    matches!(s.inherited(p), Heir::Bought(Some(_)))
+        && !s.has_way()
+        && s.slot_of(id::ESTATE).is_some_and(|k| s.count(Loc::InPlay(p), k) > 0)
 }
 
 impl TraitRecord {
@@ -846,14 +856,16 @@ impl TraitRecord {
 
     /// The first difference between the engine's counts of a game that ended in `s` and this
     /// record's, with `plays` the plays counted from the choices. Each call the record cannot
-    /// tell leaves one play it did not count, which followed its instructions up to twice,.
+    /// tell leaves one play it did not count, which followed its instructions up to twice, and for
+    /// an Estate's play once more for the Estate itself.
     fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
         let reckless = reckless_pile(s);
         let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
         let followed = plays.values().sum::<u64>() - self.ways + doubled;
         let seen = |engine: u64, counted: u64, slack: u64| (counted..=counted + slack).contains(&engine);
         let again_slack = if reckless.is_some() { self.unseen } else { 0 };
-        if !seen(m.followed, followed, self.unseen + again_slack) || !seen(m.followed_again, doubled, again_slack) {
+        let followed_slack = self.unseen + again_slack + self.unseen_heir;
+        if !seen(m.followed, followed, followed_slack) || !seen(m.followed_again, doubled, again_slack) {
             return Some(format!(
                 "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}, \
                  with {} calls the record cannot tell",
@@ -2607,6 +2619,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             }
             game.traits.see(&s, d, c);
             game.traits.unseen += u64::from(call == Some(Call::Unknown));
+            game.traits.unseen_heir += u64::from(call == Some(Call::Unknown) && heir_estate_in_play(&s, d.subject));
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
             game.trashes.see(s.turn.kind, d, c);
@@ -3643,6 +3656,20 @@ mod tests {
             wrong.turn.coins = before.turn.coins + coins;
             assert!(stone_coins(&before, &wrong, d, c).is_some(), "{coins}");
         }
+    }
+
+    /// Hand-built: one call the record cannot tell, in a game with a Reckless pile. The play it
+    /// lacks followed its instructions twice at most, or three times when it can be an Estate's.
+    #[test]
+    fn a_call_on_an_estate_that_cannot_be_told_allows_one_follow_more() {
+        use crate::selfcheck::kit::*;
+        let g = Game::traits(&["Throne Room"], &["Reckless"], &[("Reckless", "Throne Room")]);
+        let found = |unseen_heir, followed| {
+            let record = TraitRecord { unseen: 1, unseen_heir, ..TraitRecord::default() };
+            let m = Measure { followed, followed_again: 1, ..Measure::default() };
+            record.differs(&g.s, &m, &BTreeMap::new()).is_some()
+        };
+        assert_eq!([found(0, 2), found(0, 3), found(1, 3), found(1, 4)], [false, true, false, true]);
     }
 
     /// The record of trashed cards against the end of a game: a token missing, one too many, one
