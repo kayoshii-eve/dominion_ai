@@ -74,3 +74,23 @@ frames!(TheEarthsGift => enum Frame {
 });
 holds!(DiscardTreasure { owner });
 holds!(GainUpTo { owner });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    #[test]
+    fn the_gain_admits_no_potion_cost() {
+        let mut g = Game::new(&["Druid", "Village", "Transmute", "Vineyard"]);
+        g.ask_everything();
+        g.deal_boons([id::THE_EARTHS_GIFT, id::THE_SKYS_GIFT, id::THE_SEAS_GIFT]);
+        g.arrange(P0, &[id::DRUID, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::DRUID);
+        g.step(card(id::THE_EARTHS_GIFT));
+        g.step(card(id::COPPER));
+        let legal = g.legal();
+        assert!(legal.contains(&card(id::VILLAGE)));
+        assert!(!legal.contains(&card(id::TRANSMUTE)) && !legal.contains(&card(id::VINEYARD)));
+    }
+}

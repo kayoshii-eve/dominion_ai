@@ -1,4 +1,4 @@
-"""Compares learners trained by examples/train_solitaire.py on goal 2, the 8 Provinces held, on
+"""Compares learners trained by examples/train_solitaire.py on goal 5, the 8 Provinces held, on
 games that chose nothing.
 
     uv run --locked --group learn python examples/compare_arms.py --kingdom "Deck Top" --seed 10006 \\
@@ -27,7 +27,7 @@ from dominion.learn.ppo import greedy
 from dominion.solitaire import SETS
 from dominion.solitaire_env import TurnMeter
 
-GOAL = 2
+GOAL = 5
 SHOWN = ("actions", "coins", "cards", "deck_left", "chained", "rich", "whole_deck")
 
 

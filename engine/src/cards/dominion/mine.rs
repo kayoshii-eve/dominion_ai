@@ -144,4 +144,20 @@ mod tests {
         g.step(card(id::COPPER));
         assert_eq!(g.count(Loc::Hand(P0), id::COPPER), 1, "the only choice, which the engine takes");
     }
+
+    /// The cap holds a Potion only when the trashed card's cost does (Dominion-Alchemy-Rules p.2).
+    #[test]
+    fn the_cap_admits_a_potion_cost_only_after_one() {
+        for (trashed, admitted) in [(id::SILVER, false), (id::PHILOSOPHERS_STONE, true)] {
+            let mut g = Game::new(&["Mine", "Philosopher's Stone"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::MINE, trashed], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(id::MINE);
+            g.step(card(trashed));
+            let legal = g.legal();
+            assert!(legal.contains(&card(id::GOLD)));
+            assert_eq!(legal.contains(&card(id::PHILOSOPHERS_STONE)), admitted, "after {}", trashed.name());
+        }
+    }
 }

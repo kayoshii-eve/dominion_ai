@@ -42,8 +42,8 @@ from dominion.evaluate import Evaluation, compare, evaluate
 from dominion.layout import FIELDS, PHASES
 from dominion.learn.ppo import Config, Trainer, greedy
 from dominion.policies import choice_of
-from dominion.solitaire import SETS
-from dominion.solitaire_env import SolitaireEnv, TurnMeter
+from dominion.solitaire import GOALS, SETS
+from dominion.solitaire_env import STRENGTH_GOALS, SolitaireEnv, TurnMeter
 
 EVAL_ROWS = 256
 
@@ -52,7 +52,7 @@ def arguments() -> argparse.Namespace:
     d = Config(kingdom=(), goal=2, seed=1)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
-    p.add_argument("--goal", type=int, choices=(1, 2, 3, 6, 7), default=2)
+    p.add_argument("--goal", type=int, choices=(*GOALS, *STRENGTH_GOALS), default=2)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--row-seed", type=int, help="deals other games from here on, after a run stopped on one")
     p.add_argument("--decisions", type=int, default=20_000_000)

@@ -41,6 +41,7 @@ card text and images belong to Rio Grande Games). The importer reads `card_tag`,
 `cards_en_us.json`. The importer parses the upstream files in full, but from the language file
 it keeps only the `name`. It writes no `description`, `extra` or `notes` content.
 Every card file records the commit in `[source].sha`.
+Where dominiontabs lists a card's types wrong, `TYPE_FIXES` in the importer replaces them.
 
 ## Current-edition rule (docs/adr/0006)
 

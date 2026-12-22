@@ -1,4 +1,4 @@
-"""Prints what the most probable legal action of each run's checkpoint buys per game on goal 2, the
+"""Prints what the most probable legal action of each run's checkpoint buys per game on goal 5, the
 8 Provinces held, over games 0 to 99 of seed 10002.
 
     uv run --locked --group learn python examples/buys_of.py --kingdom "Deck Top" runs/a runs/b
@@ -25,7 +25,7 @@ def main() -> None:
     p.add_argument("runs", nargs="+", type=Path)
     args = p.parse_args()
     torch.set_num_threads(1)
-    settings = argparse.Namespace(kingdom=args.kingdom, goal=2, cap=100, eval_seed=10002, buys=100)
+    settings = argparse.Namespace(kingdom=args.kingdom, goal=5, cap=100, eval_seed=10002, buys=100)
     for run in args.runs:
         policy, _ = learner_of(run)
         print(run.name, end=" ", flush=True)
