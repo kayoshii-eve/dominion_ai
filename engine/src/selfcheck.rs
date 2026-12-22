@@ -202,17 +202,28 @@ const SEASIDE: [&str; 13] = [
 /// `SEASIDE_POOL` and the Empires cards that needed nothing new of the kernel: pool 45. About
 /// half the pile cards are older, so each new pile card is in about one kingdom in five, and
 /// each of its Events in the games `with_ways` draws it for.
-pub const EMPIRES_POOL: [&str; 56] = joined(&SEASIDE_POOL, &EMPIRES);
+pub const EMPIRES_POOL: [&str; 62] = joined(&SEASIDE_POOL, &EMPIRES);
 
-const EMPIRES: [&str; 4] = ["City Quarter", "Royal Blacksmith", "Delve", "Windfall"];
+const EMPIRES: [&str; 10] = [
+    "City Quarter",
+    "Royal Blacksmith",
+    "Sacrifice",
+    "Chariot Race",
+    "Delve",
+    "Windfall",
+    "Dominate",
+    "Ritual",
+    "Wedding",
+    "Salt the Earth",
+];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 2] = ["Delve", "Windfall"];
+const EVENTS: [&str; 6] = ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth"];
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 57] = joined(&WITH_SEASIDE, &EMPIRES);
+pub const EVERY_CARD: [&str; 63] = joined(&WITH_SEASIDE, &EMPIRES);
 
 const WITH_SEASIDE: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
 
@@ -554,7 +565,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -565,6 +576,9 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::SACRIFICE, 0),
+    (id::RITUAL, 1),
+    (id::SALT_THE_EARTH, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -594,7 +608,8 @@ impl TrashRecord {
         self.by[d.subject.index()] += 1;
         // In a possessed turn the possessor answers for the possessed player, and for themselves
         // when they are a Bandit's victim.
-        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
+        // Salt the Earth trashes a card of the Supply, which comes back to nobody.
+        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject && by != id::SALT_THE_EARTH);
         self.victims += u64::from(by == id::BANDIT);
         self.pooka += u64::from(by == id::POOKA);
     }

@@ -150,7 +150,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 79] = [
+const RUNS: [Runs; 85] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -295,6 +295,15 @@ const RUNS: [Runs; 79] = [
     // decision, at most 3 (Windfall), below a Treasure play's 5.
     row(id::DELVE, 0, 0, 0),
     row(id::WINDFALL, 0, 0, 0),
+    row(id::DOMINATE, 0, 0, 0),
+    row(id::RITUAL, 0, 0, 0),
+    row(id::WEDDING, 0, 0, 0),
+    row(id::SALT_THE_EARTH, 0, 0, 0),
+    // The Action, the draw, `Drawn` below it; then the two reveals over `Shown`: 3.
+    row(id::CHARIOT_RACE, 3, 3, 0),
+    // Answer: the trash, then its window over the draw, the Actions and the tokens of a card with
+    // two types; three types would be one more: 5.
+    row(id::SACRIFICE, 1, 5, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1112,9 +1121,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            57,
+            63,
             "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
-             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and four Empires cards"
+             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and ten Empires cards"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1161,7 +1170,7 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            let events = [id::DELVE, id::WINDFALL];
+            let events = [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
             if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) || events.contains(&r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark: a trigger only.
@@ -1359,6 +1368,8 @@ mod tests {
             "Tide Pools plan",
             "Tide Pools starts",
             "Royal Blacksmith cont",
+            "Chariot Race cont",
+            "Sacrifice plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
