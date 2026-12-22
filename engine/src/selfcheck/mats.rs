@@ -63,8 +63,20 @@ const RETURN: u8 = 2;
 
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 7] =
-    [id::REMODEL, id::SALVAGER, id::RATCATCHER, id::APPRENTICE, id::TRANSMUTE, id::THE_FLAMES_GIFT, id::SCRAP];
+const TRASH_ONE: [(CardId, u8); 12] = [
+    (id::REMODEL, 0),
+    (id::SALVAGER, 0),
+    (id::RATCATCHER, 0),
+    (id::APPRENTICE, 0),
+    (id::TRANSMUTE, 0),
+    (id::THE_FLAMES_GIFT, 0),
+    (id::SCRAP, 0),
+    (id::MAROON, 0),
+    (id::CRUCIBLE, 0),
+    (id::ROPE, 1),
+    (id::ENLARGE, 0),
+    (id::ENLARGE, 3),
+];
 
 /// Where a run of a Treasure Map's acts stands in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -120,8 +132,7 @@ impl MatRecord {
             self.may_strand[d.subject.index()] += 2;
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && d.kind.step == 0
-            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by));
+            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&(by, d.kind.step)));
         if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
@@ -347,5 +358,22 @@ fn left_play(e: &Entry) -> Option<CardId> {
     match e {
         Entry::Moved { verb: Verb::LeavePlay | Verb::TrashThis, cards, .. } => cards.first().copied(),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A decision that trashes one card from a hand stands in both lists. Left out of
+    /// `TRASH_ONE` are those of `TRASHING` that cannot trash a Treasure Map by itself from a
+    /// hand: Bandit's and Lookout's looked-at cards, Chapel's set, Mine's Treasure, Moneylender's
+    /// Copper, Pooka's Treasure.
+    #[test]
+    fn the_two_lists_of_trashing_decisions_agree() {
+        let apart = [id::BANDIT, id::CHAPEL, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA];
+        for t in super::super::TRASHING {
+            assert_eq!(TRASH_ONE.contains(&t), !apart.contains(&t.0), "{} step {}", t.0.name(), t.1);
+        }
     }
 }

@@ -161,6 +161,14 @@ impl State {
         found
     }
 
+    /// The number of kinds present in `at` that pass `f` (Pendant: differently named Treasures
+    /// in play).
+    pub(crate) fn kinds_passing(&self, at: Loc, f: &dyn Fn(Slot) -> bool) -> u8 {
+        let mut n = 0;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| n += u8::from(f(k)));
+        n
+    }
+
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
         self.zones.count(at, card)
     }

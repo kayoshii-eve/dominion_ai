@@ -883,7 +883,7 @@ expect owed_record_counts_a_lost_second_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/lost = self\.picks\[i\]\.1;/lost \&= self.picks[i].1;/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_takes_a_replay_for_the_second_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ && !std::mem::take\(&mut call\) \{/ \&\& (!std::mem::take(\&mut call) || true) {/'" \
+  "edit src/selfcheck.rs 's/ && !replay \{/ \&\& (!replay || true) {/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
   "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
@@ -952,7 +952,7 @@ expect vineyard_a_point_per_two "test result: FAILED" \
   "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
   "cards::alchemy::vineyard::"
 expect stone_record_blind_to_the_coins "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"Philosopher/(got > want + 99).then(|| format!(\"Philosopher/'" \
   "the_stone_record_reports_a_wrong_count"
 expect potion_record_blind "test result: FAILED" \
   "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
@@ -1277,6 +1277,68 @@ expect a_group_gone_unshown_forgotten "test result: FAILED" \
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
+
+# Plunder, pool 49.
+expect silver_mine_gains_its_own_price "test result: FAILED" \
+  "edit src/cards/plunder/silver_mine.rs 's/\.lt\(s\.cost_of/.le(s.cost_of/'" \
+  "cards::plunder::silver_mine::"
+expect tools_looks_at_one_player_s_play_area "test result: FAILED" \
+  "edit src/cards/plunder/tools.rs 's/\[Player::P0, Player::P1\]/[Player::P0]/'" \
+  "cards::plunder::tools::"
+expect pilgrim_draws_three "test result: FAILED" \
+  "edit src/cards/plunder/pilgrim.rs 's/p\.draw\(me\.owner\(\), 4\);/p.draw(me.owner(), 3);/'" \
+  "cards::plunder::pilgrim::"
+expect maroon_draws_one_card_a_type "test result: FAILED" \
+  "edit src/cards/plunder/maroon.rs 's/2 \* types/types/'" \
+  "cards::plunder::maroon::"
+expect swamp_shacks_counts_by_two "test result: FAILED" \
+  "edit src/cards/plunder/swamp_shacks.rs 's/\/ 3\) as u8/\/ 2) as u8/'" \
+  "cards::plunder::swamp_shacks::"
+expect pendant_counts_actions "test result: FAILED" \
+  "edit src/cards/plunder/pendant.rs 's/has\(Types::TREASURE\)/has(Types::ACTION)/'" \
+  "cards::plunder::pendant::"
+expect crucible_pays_one_coin "test result: FAILED" \
+  "edit src/cards/plunder/crucible.rs 's/p\.add_coins\(coins\);/p.add_coins(coins.min(1));/'" \
+  "cards::plunder::crucible::"
+expect figurine_pays_two_coins "test result: FAILED" \
+  "edit src/cards/plunder/figurine.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "cards::plunder::figurine::"
+expect first_mate_draws_to_five "test result: FAILED" \
+  "edit src/cards/plunder/first_mate.rs 's/6u16/5u16/'" \
+  "cards::plunder::first_mate::"
+expect first_mate_takes_another_name "test result: FAILED" \
+  "edit src/cards/plunder/first_mate.rs 's/c == self\.name && //'" \
+  "cards::plunder::first_mate::"
+expect king_s_cache_plays_twice "test result: FAILED" \
+  "edit src/cards/plunder/king_s_cache.rs 's/Some\(self\.me\), 3\)/Some(self.me), 2)/'" \
+  "cards::plunder::king_s_cache::"
+expect king_s_cache_stays_for_nothing "test result: FAILED" \
+  "edit src/cards/plunder/king_s_cache.rs 's/Some\(self\.me\), 3\)/None, 3)/'" \
+  "cards::plunder::king_s_cache::"
+expect rope_draws_two "test result: FAILED" \
+  "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/p.draw(f.player, 2);/'" \
+  "cards::plunder::rope::"
+expect longship_draws_one "test result: FAILED" \
+  "edit src/cards/plunder/longship.rs 's/draw\(f\.player, 2\)/draw(f.player, 1)/'" \
+  "cards::plunder::longship::"
+expect enlarge_caps_at_three_more "test result: FAILED" \
+  "edit src/cards/plunder/enlarge.rs 's/plus\(2\)/plus(3)/'" \
+  "cards::plunder::enlarge::"
+expect enlarge_owes_nothing "test result: FAILED" \
+  "edit src/cards/plunder/enlarge.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
+  "cards::plunder::enlarge::"
+expect first_mate_keeps_no_frame_below_its_play "test result: FAILED" \
+  "edit src/setup.rs 's/\.pins\(1\)\.under\(1\),/.pins(1),/'" \
+  "a_chain_of_first_mates_stays_within_the_bound"
+expect count_record_blind_to_counts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{what\}/(got > want + 99).then(|| format!(\"{what}/'" \
+  "the_count_record_reports"
+expect count_record_allows_every_gain "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if !ok \{/if !ok \&\& false {/'" \
+  "the_count_record_reports"
+expect owed_record_blind_to_the_kept_host "test result: FAILED" \
+  "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
+  "the_owed_record_reports_a_host_gone_from_play"
 
 if [[ $list == yes ]]; then
   exit 0
