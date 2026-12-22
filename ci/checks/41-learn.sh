@@ -23,5 +23,5 @@ print(f"torch {torch.__version__}, CUDA {torch.version.cuda}, CUDA packages {cud
 if sys.platform == "linux" and (torch.version.cuda or cuda):
     sys.exit("a CUDA build or package came in")
 PY
-uv run --locked --group learn pytest -q -s tests/test_learn.py
+uv run --locked --group learn pytest -q -s tests/test_learn.py tests/test_ppo.py
 echo "41-learn: ok"
