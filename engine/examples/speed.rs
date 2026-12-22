@@ -20,7 +20,7 @@
 //!
 //! `state` plays games on one thread until it holds `positions` decisions, one in every
 //! `stride` decisions, and times at each one, over repeats of the same position, the copy of the
-//! whole state, `legal()`, one `step` (the time of copy and step, less the copy), and the parts
+//! whole state, the copy into a state already there (`clone_from`), `legal()`, one `step` (the time of copy and step, less the copy), and the parts
 //! of one observation row: `observe`, `encode`, and `actor_row` (observation, encoding and mask,
 //! the call every `VecEnv` row goes through). One figure per position is the mean over its
 //! repeats, so the quantiles are over positions, not over single calls, which are too
@@ -192,7 +192,8 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
         encode::LEN * std::mem::size_of::<i16>(),
         Choice::SPACE,
     );
-    let (mut copy, mut legal, mut step, mut observe, mut enc, mut row, mut kinds_of) = (
+    let (mut copy, mut copy_into, mut legal, mut step, mut observe, mut enc, mut row, mut kinds_of) = (
+        Series::default(),
         Series::default(),
         Series::default(),
         Series::default(),
@@ -236,6 +237,10 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
                     black_box(&t);
                 });
                 copy.0.push(base);
+                let mut there = pos;
+                copy_into.0.push(per_call(2000, || {
+                    black_box(&mut there).clone_from(black_box(&pos));
+                }));
                 legal.0.push(per_call(500, || {
                     black_box(black_box(&pos).legal());
                 }));
@@ -267,6 +272,7 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
     }
     println!("positions pool={} games_played={games} positions={taken} stride={stride} decisions_played={decisions} step_reps={steps_run}", pool.len());
     copy.print("copy");
+    copy_into.print("copy_into");
     legal.print("legal");
     step.print("step_less_copy");
     observe.print("observe");

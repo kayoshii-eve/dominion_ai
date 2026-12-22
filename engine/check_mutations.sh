@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# Applies one card-author mistake at a time to a copy of the crate and requires the build to
-# reject it with the expected error, then runs the crate's unit tests. Prints the number of
-# mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. The copies are checked by workers, each with its own
-# target directory and CARGO_BUILD_JOBS jobs; workers x jobs stays at or under CHECK_THREADS
-# (default min(12, cores), never above 12: the limit for checks on a shared machine). The
-# workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS); the results
-# print in the order below. Exit status: the number of mutations that compiled, plus one if the
-# unit tests failed. Two mutations with one name stop the script with status 64 before anything
-# runs. With --no-unit-tests, a caller that has run the unit tests itself
+# Applies one card-author mistake at a time to a copy of the crate and requires the build to reject
+# it with the expected error, then runs the crate's unit tests. Prints the number of mutations and
+# the number of unit tests separately. The copies are checked by workers. A worker has one crate
+# path, next to a link to the repository's data/ (which build.rs reads), and its own target
+# directory; it puts one copy's sources at the path at a time, so each build is incremental against
+# the one before. An edit may change engine/src only, the one part of a copy that is built: a line
+# whose edit changes, creates or deletes anything else in its copy of engine/ and data/ fails.
+# Before its first mutation and again after its last, a worker builds and tests the unchanged crate
+# at its path: a line whose pattern that prints too fails, and so does every line of a kind (check
+# or test) that does not pass there, or of a worker that stopped before the second pass. The first
+# pass runs the test filters of all the worker's lines, the second those of its quickest test line
+# only: it does not see a worker gone bad in a way that other tests alone would show. A build
+# that did not happen or ran past MUTATION_TIMEOUT seconds (default 900) fails its line. One run at
+# a time per checkout: a second one stops with status 2. CARGO_BUILD_JOBS jobs each; workers x jobs
+# stays at or
+# under CHECK_THREADS (default min(12, cores), never above 12: the limit for checks on a shared
+# machine). The workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS);
+# the results print in the order below. Exit status: the number of mutations that compiled, plus
+# one if the unit tests failed. Two mutations with one name stop the script with status 64 before
+# anything runs. With --no-unit-tests, a caller that has run the unit tests itself
 # (ci/checks/30-engine.sh) skips the second run.
 #
 # With --shard K/N (K from 1 to N), only the mutations dealt to shard K are prepared and checked,
@@ -54,12 +64,27 @@ cd "$(dirname "$0")"
 crate=$(pwd)
 data=$(cd ../data && pwd)
 work="$crate/target/mutation-copies"
-if [[ $list == no ]]; then
-  rm -rf "$work"
-  mkdir -p "$work"
-  trap 'rm -rf "$work"' EXIT
-fi
 targets="$crate/target/mutations"
+clean="$work/.clean"
+if [[ $list == no ]]; then
+  # The workers' paths belong to one run. The kernel holds this lock while any process of the run
+  # lives (the workers and cargo inherit descriptor 9) and drops it with the last one, so a killed
+  # run leaves no lock to remove.
+  mkdir -p "$crate/target"
+  exec 9>"$crate/target/mutations.lock"
+  if ! perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or die "fd 9: $!"; flock($f, LOCK_EX | LOCK_NB) or exit 1'; then
+    echo "check_mutations: another run, or a process left by a killed one, holds $crate/target/mutations.lock" >&2
+    exit 2
+  fi
+  rm -rf "$work" "$targets"/*/debug/incremental
+  mkdir -p "$clean/engine"
+  cp -R Cargo.toml Cargo.lock build.rs src "$clean/engine/"
+  cp -R "$data" "$clean/data"
+  # The incremental state is most of a worker's target directory and only serves this run.
+  trap 'rm -rf "$work" "$targets"/*/debug/incremental' EXIT
+fi
+# The longest one build, or one run of a line's tests, may take.
+build_limit=${MUTATION_TIMEOUT:-900}
 failures=0
 all_names=" "
 total=0
@@ -100,31 +125,124 @@ expect() {
   patterns+=("$pattern")
   filters+=("$filter")
   indexes+=("$index")
-  mkdir -p "$dir/engine"
-  cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
-  ln -s "$data" "$dir/data"
+  cp -R "$clean" "$dir"
   (cd "$dir/engine" && eval "$edit")
-  if diff -rq src "$dir/engine/src" >/dev/null; then
+  local outside
+  outside=$({ cd "$work" && diff -rq .clean "$name" 2>&1 || true; } | grep -v '/engine/src[/:]' || true)
+  if [[ -n $outside ]]; then
+    {
+      echo "FAIL $name: the edit changes something outside engine/src, which the workers do not build"
+      head -5 <<<"$outside"
+    } >"$dir.result"
+  elif diff -rq "$clean/engine/src" "$dir/engine/src" >/dev/null; then
     echo "FAIL $name: the edit changed nothing" >"$dir.result"
   fi
 }
 
-check() {
-  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
-  local dir="$work/$name" out start=$SECONDS
-  [[ -e "$dir.result" ]] && return
+# cargo under a time limit. The whole process group is killed, so that no test binary stays
+# behind; the status is then 124.
+bounded() {
+  perl -e '
+    my $limit = shift;
+    my $pid = fork // die "fork: $!\n";
+    if (!$pid) { setpgrp; exec @ARGV; die "exec: $!\n" }
+    $SIG{ALRM} = sub { kill "KILL", -$pid; print "TIMEOUT after ${limit}s\n"; exit 124 };
+    $SIG{INT} = $SIG{TERM} = sub { kill "KILL", -$pid; exit 130 };
+    alarm $limit;
+    waitpid $pid, 0;
+    exit($? ? 1 : 0);
+  ' "$build_limit" "$@"
+}
+
+# Builds the crate at the worker's path ($tree), and runs the unit tests the filters name. Sets
+# out to what cargo and the tests printed and build_status to the status of the build alone, and
+# returns the status of the whole (124: out of time). Without filters, only cargo check runs.
+build() {
+  local filter=$1 status=0 tests
   if [[ -n $filter ]]; then
+    out=$(cd "$tree" && bounded cargo test --color never --verbose --locked --lib --no-run 2>&1) || status=$?
+    build_status=$status
+    ((status == 0)) || return "$status"
     # shellcheck disable=SC2086 # the filters are separate words
-    out=$(cd "$dir/engine" && cargo test --quiet --locked --lib -- $filter 2>&1 || true)
+    tests=$(cd "$tree" && bounded cargo test --color never --quiet --locked --lib -- $filter 2>&1) || status=$?
+    out+=$'\n'$tests
   else
     # --keep-going: every unit (the library, its test build, the other targets) is checked
     # whatever the number of jobs, so the output does not depend on which unit failed first.
-    out=$(cd "$dir/engine" && cargo check --quiet --locked --keep-going --all-targets 2>&1 || true)
+    out=$(cd "$tree" && bounded cargo check --color never --verbose --locked --keep-going --all-targets 2>&1) || status=$?
+    build_status=$status
   fi
-  if grep -qF -- "$pattern" <<<"$out"; then
+  return "$status"
+}
+
+# Builds the unchanged crate, which is at the worker's path, as the worker's lines do, and runs the
+# tests the filters in $2 name. A line whose pattern that prints too, or whose kind of build fails
+# on the unchanged crate, cannot tell its mutation from the clean crate and fails. $1 says when, for
+# the message; the rest are the worker's lines.
+clean_pass() {
+  local when=$1 test_filters=$2 i kind name pattern out status build_status
+  shift 2
+  for kind in check test; do
+    local lines=()
+    for i in "$@"; do
+      if [[ $kind == check && -z ${filters[$i]} ]] || [[ $kind == test && -n ${filters[$i]} ]]; then
+        lines+=("$i")
+      fi
+    done
+    ((${#lines[@]})) || continue
+    status=0
+    if [[ $kind == check ]]; then
+      build "" || status=$?
+    else
+      build "$test_filters" || status=$?
+    fi
+    for i in "${lines[@]}"; do
+      name=${names[$i]} pattern=${patterns[$i]}
+      grep -q '^FAIL ' "$work/$name.result" 2>/dev/null && continue
+      if ((status != 0)); then
+        { echo "FAIL $name: the unchanged crate does not pass $when (status $status)"; tail -20 <<<"$out"; } >"$work/$name.result"
+      elif grep -qF -- "$pattern" <<<"$out"; then
+        echo "FAIL $name: the unchanged crate prints $pattern too" >"$work/$name.result"
+      fi
+    done
+  done
+}
+
+# Whether cargo compiled the library in the build that printed $out, or, when that build failed
+# (its status is $1), ran the build script, which can fail before the library is reached.
+built() {
+  grep -Eq 'Running `[^`]*rustc --crate-name dominion_engine [^`]*src/lib\.rs ' <<<"$out" && return
+  (($1 != 0)) && grep -Eq 'Running `[^`]*dominion-engine[^`]*build[-_]script[-_]build`' <<<"$out"
+}
+
+# What a FAIL line shows of $out: the errors, not cargo's list of the commands it ran.
+excerpt() {
+  awk '!/^ *(Running|Fresh|Dirty) / && n++ < 20' <<<"$out"
+}
+
+# Puts the copy's sources at the worker's path and builds them there. Every file is new there, so
+# cargo must rebuild; cargo's own record that it did is required, and the sources at the path must
+# be the copy's. rustc compares contents, not times, so its incremental state never stands in for
+# a changed file.
+check() {
+  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
+  local dir="$work/$name" out status=0 build_status=0 start=$SECONDS
+  [[ -e "$dir.result" ]] && return
+  rm -rf "$tree/src"
+  cp -R "$dir/engine/src" "$tree/src"
+  if ! diff -rq "$dir/engine/src" "$tree/src" >/dev/null; then
+    echo "FAIL $name: the sources at the build path are not the copy's" >"$dir.result"
+    return
+  fi
+  build "$filter" || status=$?
+  if ((status == 124)); then
+    echo "FAIL $name: timed out after ${build_limit}s" >"$dir.result"
+  elif ! built "$build_status"; then
+    { echo "FAIL $name: cargo did not build the crate again"; excerpt; } >"$dir.result"
+  elif grep -qF -- "$pattern" <<<"$out"; then
     echo "ok   $name: rejected with $pattern" >"$dir.result"
   else
-    { echo "FAIL $name: expected $pattern"; head -20 <<<"$out"; } >"$dir.result"
+    { echo "FAIL $name: expected $pattern"; excerpt; } >"$dir.result"
   fi
   echo $((SECONDS - start)) >"$dir.seconds"
 }
@@ -353,11 +471,16 @@ expect read_skips_plays "test result: FAILED" \
   "edit src/obscheck.rs 's/Step::Play \{ owner, card, from, \.\. \} => \{/Step::Play { owner, card, from, .. } if false => {/'" \
   "clean_up_takes_away_in_the_same_step_is_read"
 expect play_forgotten_without_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::InPlay)/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, DRAWN_POSSESSED)/'" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::Hand)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
+
+# `State::clone_from` (state.rs): the target keeps frames of the deeper stack it held.
+expect clone_from_keeps_the_old_frames "test result: FAILED" \
+  "edit src/state.rs 's/self\.items\[new\.\.old\]\.fill\(T::default\(\)\);//'" \
+  "clone_from_makes_the_target_equal"
 
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
 # one card is refused again; and the encoding's check that a game fits a row.
@@ -419,13 +542,13 @@ expect read_leaves_out_calls "test result: FAILED" \
   "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::Fire\(_\)\) =>/Frame::Engine(EngineFrame::Fire(_)) if false =>/'" \
   "every_way_of_playing_a_card"
 expect play_rule_blind_to_the_player "test result: FAILED" \
-  "edit src/obscheck.rs 's/\.position\(\|e\| e\.verb == verb && e\.player == p\)/.position(|e| e.verb == verb)/'" \
+  "edit src/obscheck.rs 's/if x\.player != e\.player \{/if false {/'" \
   "a_play_is_forgotten_after_its_own_player_s"
 expect supply_play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_ASIDE)/'" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_ASIDE => Place::PlayCounts/'" \
   "a_supply_play_followed_by_the_next_turn_s_start"
 expect aside_play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(shown\[i\]\.verb, PLAY_SUPPLY \| PLAY_ASIDE\)/matches!(shown[i].verb, PLAY_SUPPLY)/'" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_SUPPLY => Place::PlayCounts/'" \
   "a_play_aside_followed_by_the_next_turn_s_start"
 expect way_offered_on_the_aside_play "test result: FAILED" \
   "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this, This::Aside\) && /s.has_way() \&\& /'" \
@@ -493,20 +616,20 @@ expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FA
 expect cut_game_compared_one_turn_short "test result: FAILED" \
   "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
   "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
-expect refused_pool_taken_as_the_largest "test result: FAILED" \
+expect refused_card_left_in_the_full_pool "test result: FAILED" \
   "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+  "the_full_pool_is_every_card_but_the_refused"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
+  "edit src/obscheck.rs 's/e\.verb == TURN && \*place == Place::PlayCounts/e.verb == CLEANUP \&\& *place == Place::PlayCounts/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"
 expect turn_marker_at_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
+  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player, cards: Counts::default\(\), moved: 0, at: None \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0, at: None \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0, at: None });/'" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
 # A hand drawn under Possession left out of the play rule of `forgotten`: the pair whose drawn
 # hand went to the discard pile at Clean-up and into the deck by the shuffle fails again
 # (m1-possessed-leak, pair 6474 of possessed_worlds at seed 20261222, pool 35).
 expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, PLAY | PLAY_AGAIN)/'" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::InPlay)/'" \
   "a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten"
 # Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
 # player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
@@ -597,7 +720,7 @@ expect second_time_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
   "a_reckless_card_s_second_time_and_its_return_are_read"
 expect second_time_read_with_a_hidden_count "test result: FAILED" \
-  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0 \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _ };/'" \
+  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0, at: None \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _, at: None };/'" \
   "the_start_of_a_second_time_alone_tells_two_worlds_apart"
 
 # Tomb and Pooka (m1-tomb-pooka): Tomb never fired; its token to the possessor; its token only on
@@ -652,7 +775,7 @@ expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
   "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
   "a_row_holds_each_field_of_the_turn_for_both_players"
 expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
-  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
   "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
 expect row_wraps_the_turn_s_coins "test result: FAILED" \
   "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
@@ -709,6 +832,42 @@ expect tide_pools_discards_one "test result: FAILED" \
 expect astrolabe_left_out_of_play_all "test result: FAILED" \
   "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
   "cards::seaside::astrolabe::"
+expect island_keeps_the_card_from_hand "test result: FAILED" \
+  "edit src/cards/seaside/island.rs 's/h\.plan\(\)\.hand_to_island_mat\(self\.owner, card\);/let _ = (h, card);/'" \
+  "cards::seaside::island::"
+expect island_mat_left_out_of_the_score "test result: FAILED" \
+  "edit src/turn.rs 's/(for \(k, n\) in s\.zones\.owned\(p\)\.iter\(\) \{\n)/\$1            let n = n - s.zones.count(crate::zones::Loc::IslandMat(p), k);\n/'" \
+  "cards::seaside::island::"
+expect native_village_takes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/native_village.rs 's/h\.plan\(\)\.village_to_hand\(self\.owner\)/h.plan().top_to_village(self.owner)/'" \
+  "cards::seaside::native_village::"
+expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
+  "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
+  "the_card_on_the_mat_is_hidden_from_the_other_player"
+expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
+  "edit src/turn.rs 's/if e\.player == p && e\.when == self\.when && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { p };\n            if e.player == p && e.when == self.when && e.frame.is_some_and/'" \
+  "cards::seaside::haven::"
+expect haven_card_set_aside_face_up "test result: FAILED" \
+  "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
+  "which_card_waits_is_hidden_from_the_other_player"
+expect returned_card_of_a_group_told_to_who_had_seen_it "test result: FAILED" \
+  "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);//'" \
+  "which_of_two_seen_cards_returned_first_is_its_owner_s_to_know"
+expect possessor_s_own_pick_forgets_the_others "test result: FAILED" \
+  "edit src/zones.rs 's/!l\.by\(p\.other\(\)\) && self\.size\(at\) > 1/self.size(at) > 1/'" \
+  "a_possessor_who_picks_the_return_keeps_knowing_the_others"
+expect possessor_does_not_look_at_stranded_cards "test result: FAILED" \
+  "edit src/turn.rs 's/apply\(s, p, Move::LookMat\(Loc::Stranded\(p\)\), chance\);//'" \
+  "a_possessor_looks_at_a_card_stranded_in_an_earlier_turn"
+expect treasure_map_paid_after_one_trash "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/if self\.this && did\.moved > 0 \{/if did.moved > 0 {/'" \
+  "cards::seaside::treasure_map::"
+expect treasure_map_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/seaside/treasure_map.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
+  "cards::seaside::treasure_map::"
+expect mat_record_drops_a_map_at_a_decision "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/let mut run = self\.run;/let mut run = Run::Out;/'" \
+  "two_maps_trashed_around_a_decision_are_read_as_a_pair"
 
 # Dark Ages, pool 43.
 expect altar_gains_up_to_four "test result: FAILED" \
@@ -751,7 +910,7 @@ expect vagrant_leaves_victory_cards "test result: FAILED" \
   "edit src/cards/dark_ages/vagrant.rs 's/Types::VICTORY\]/Types::TREASURE]/'" \
   "cards::dark_ages::vagrant::"
 expect wandering_minstrel_shows_the_order_put_back "test result: FAILED" \
-  "edit src/cards/dark_ages/wandering_minstrel.rs 's/p\.unshow\(owner, n\);//'" \
+  "edit src/cards/dark_ages/wandering_minstrel.rs 's/p\.place_known\(self\.owner, card, self\.at, self\.n\);/let _ = card;/'" \
   "cards::dark_ages::wandering_minstrel::"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
@@ -797,9 +956,63 @@ expect debt_paid_in_the_window_not_read "test result: FAILED" \
 expect untold_replay_not_counted "test result: FAILED" \
   "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
   "a_replay_the_record_cannot_tell_is_read_from_the_log"
-expect pool_0_taken_for_the_smallest "test result: FAILED" \
-  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
-  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+
+# Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's records of the Stone's
+# coins and of the Potions made blind.
+expect familiar_curse_to_the_hand "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/curse, GainTo::Discard\)/curse, GainTo::Hand)/'" \
+  "cards::alchemy::familiar::"
+expect familiar_draws_two "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/p\.draw\(me\.owner\(\), 1\);/p.draw(me.owner(), 2);/'" \
+  "cards::alchemy::familiar::"
+expect university_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(5\)\)/s.cost_of(card).coins <= 5/'" \
+  "cards::alchemy::university::"
+expect university_asks_with_nothing_to_gain "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/a\.map_or_else\(\|\| s\.any\(Loc::Supply, &\|k\| gainable\(s, k\)\), \|k\| gainable\(s, k\)\)/a.is_none_or(|k| gainable(s, k))/'" \
+  "cards::alchemy::university::"
+expect apprentice_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
+  "cards::alchemy::apprentice::"
+expect transmute_gives_one_gain_only "test result: FAILED" \
+  "edit src/cards/alchemy/transmute.rs 's/gains\.into_iter\(\)\.flatten\(\)/gains.into_iter().flatten().take(1)/'" \
+  "cards::alchemy::transmute::"
+expect transmute_planned_gain_unreached "test result: FAILED" \
+  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _ } => {}/Step::Gain { player: _, card: _, to: _ } => { v.unreached(\"a planned step\") }/'" \
+  "cards::alchemy::transmute::"
+expect stone_counts_the_discard_pile_only "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/s\.size\(Loc::Deck\(owner\)\) \+ //'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect stone_left_to_play_all "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
+  "edit src/state.rs 's/info\(self\.id\(k\)\)\.types\.has\(t\)\);/self.types_of(k).has(t));/'" \
+  "cards::alchemy::vineyard::"
+expect vineyard_a_point_per_two "test result: FAILED" \
+  "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
+  "cards::alchemy::vineyard::"
+expect stone_record_blind_to_the_coins "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
+  "the_stone_record_reports_a_wrong_count"
+expect potion_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
+  "a_potion_cost_among_the_choices_up_to_coins_is_reported"
+expect potion_not_spent_by_a_purchase "test result: FAILED" \
+  "edit src/turn.rs 's/t\.potions = t\.potions\.saturating_sub\(cost\.potion as u8\);//'" \
+  "a_purchase_spends_the_potion"
+expect potion_money_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"the turn/(got > want + 99).then(|| format!(\"the turn/'" \
+  "the_potion_money_record_reports_a_wrong_count"
+expect earth_s_gift_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/nocturne/the_earth_s_gift.rs 's/s\.cost_of\(a\)\.le\(Cost::coins\(4\)\)/s.cost_of(a).coins <= 4/'" \
+  "cards::nocturne::the_earth_s_gift::"
+expect remodel_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/remodel.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(2\);/Cost { potion: true, ..h.state().cost_of(card).plus(2) };/'" \
+  "cards::dominion::remodel::"
+expect mine_cap_admits_a_potion "test result: FAILED" \
+  "edit src/cards/dominion/mine.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\);/Cost { potion: true, ..h.state().cost_of(card).plus(3) };/'" \
+  "cards::dominion::mine::"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
@@ -862,6 +1075,216 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
 
+# Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
+# ends, not as it begins; Miserable's points counted again when it is turned over; the card put back
+# for Haunting shown; Famine's cards put back without the shuffle, left set aside, or not shuffled
+# when it puts none back; a Hex received by one player alone left out of the discard pile; a player
+# Moat protected following the Hex; Deluded returned with no effect on the turn; the Hexes left out of
+# the bounds; a game with Werewolf encoded; the self-check's record blind to the States; the
+# observation check forgetting all Famine revealed.
+expect a_hex_for_each_player "test result: FAILED" \
+  "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
+expect deluded_returned_after_the_buy_phase "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart, live: Live::Held\(StateCard::Deluded\)/when: When::TurnEnd, live: Live::Held(StateCard::Deluded)/'" \
+  "deluded_keeps_actions_out_of_one_buy_phase selfcheck_runs_clean_with_werewolf"
+expect miserable_counted_again_when_turned_over "test result: FAILED" \
+  "edit src/cards/nocturne/miserable_twice_miserable.rs 's/-4/-6/'" \
+  "misery_costs_two_points_then_four"
+expect haunting_shows_the_card "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/plan\(\)\.topdeck/plan().reveal_topdeck/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards selfcheck_runs_clean_with_werewolf"
+expect famine_without_the_shuffle "test result: FAILED" \
+  "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest selfcheck_runs_clean_with_werewolf"
+expect famine_leaves_the_cards_aside "test result: FAILED" \
+  "edit src/cards/nocturne/famine.rs 's/    plan\.shuffle_aside_into_deck\(p\);\n//'" \
+  "selfcheck_runs_clean_with_werewolf"
+expect famine_shuffles_only_what_it_puts_back "test result: FAILED" \
+  "edit src/zones.rs 's/if n == 0 && o\.deck\.cells\(\)\.iter\(\)\.all\(\|c\| c\.card\(\)\.is_none\(\)\) \|\|/if n == 0 ||/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest"
+expect famine_keeps_an_older_mark "test result: FAILED" \
+  "edit src/zones.rs 's/        o\.deck = Deck \{ pool, len: \(len \+ n\) as u16, \.\.Deck::EMPTY \};/        let old = o.deck;\n        for c in old.cells() { if let Some((k, _)) = c.card() { pool.remove(k); } }\n        o.deck = Deck { pool, len: (len + n) as u16, cells: old.cells };\n        o.deck.cells[len..len + n].fill(Cell::UNKNOWN);/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest"
+expect bad_omens_takes_its_coppers_one_by_one "test result: FAILED" \
+  "edit src/zones.rs 's/(            done \+= 1;\n)(        \}\n        if done == 0 \{)/\$1            if let Some(t) = pick.top(p, \&o.discard) { o.show_top(t); }\n\$2/'" \
+  "copies_put_on_the_deck_in_one_move_show_one_new_top"
+expect single_hex_never_discarded "test result: FAILED" \
+  "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
+  "one_player_receives_the_next_hex_and_it_is_discarded"
+expect protected_player_follows_the_hex "test result: FAILED" \
+  "edit src/turn.rs 's/if !s\.zones\.find\(me\.host\)\.is_some_and\(\|r\| r\.unaffected\(victim\)\) \{/if s.zones.find(me.host).is_some() {/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody throne_room_and_reckless_do_it_twice"
+expect states_left_out_of_the_buy_window "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
+  "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"
+expect hexes_left_out_of_the_bounds "test result: FAILED" \
+  "edit src/setup.rs 's/cards\.extend\(HEXES\);/cards.extend(\&HEXES[..0]);/'" \
+  "werewolf_bounds_and_the_kingdoms_setup_refuses"
+expect werewolf_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/if obs\.has_hexes\(\)/if false \&\& obs.has_hexes()/'" \
+  "a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it"
+expect hex_record_blind_to_the_states "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
+  "the_hex_record_reports_each_difference"
+expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect turn_s_start_missing_from_the_journal "test result: FAILED" \
+  "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !s.has_way() {\n        heir_play(s, p, n, out)/'" \
+  "a_call_counted_from_the_log_counts_the_card_under_the_token"
+expect haunting_checked_in_a_later_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
+  "the_card_put_back_for_haunting_is_checked_in_its_own_step_only"
+expect famine_s_whole_reveal_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
+  "famine_forgets_the_cards_it_shuffled_back_and_no_others"
+# Fear asking a hand of four, or reading printed types when it looks for a card to ask for;
+# Haunting asking a hand of three.
+expect fear_asks_from_four_cards "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/h\.hand_size\(p\) < 5/h.hand_size(p) < 4/'" \
+  "fear_takes_an_action_or_a_treasure_from_five_cards"
+expect fear_looks_at_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/s\.types_of\(c\)\.has/crate::ids::info(s.id(c)).types.has/'" \
+  "fear_asks_for_an_inherited_estate"
+expect haunting_asks_from_three_cards "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/h\.hand_size\(p\) >= 4/h.hand_size(p) >= 3/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards"
+
+# Cards that look at a deck or turn a pile over, each showing more than its instructions say: the
+# step, the marks and the log agree, so only the rules written in the checker tell (obscheck.rs,
+# REVEALS_IN_PLACE, may_show). The last marks a whole deck on its way to the discard pile.
+expect lookout_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect sea_chart_reveals_two "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/reveal_in_place\(me\.owner\(\), 1\)/reveal_in_place(me.owner(), 2)/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect war_reveals_the_card_under_the_last "test result: FAILED" \
+  "edit src/cards/nocturne/war.rs 's/(p\.trash\(owner, card, Loc::Aside\(owner\)\);)/\$1 p.reveal_in_place(owner, 1);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_shows_the_pile_whatever_it_took "test result: FAILED" \
+  "edit src/cards/nocturne/bad_omens.rs 's/if held < 2 \{/if held < 99 {/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_marks_the_deck_it_discards "test result: FAILED" \
+  "edit src/zones.rs 's/cell\.card\(\)\.filter\(\|\(_, s\)\| s\.by\(p\.other\(\)\)\)/cell.card().filter(|_| false)/; s/(let moving = o\.deck\.contents\(\);\n        let Some\(top\) = pick\.top\(p, &moving\) else \{ return NONE \};)/\$1 o.discard_seen.add_all(\&moving);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+
+# What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
+# places, held, read_apart): a deck card that only the engine's marks show the viewer fails the
+# pair, whether the mark or the card's own step shows too much (Sentry's look, the card under
+# the one Will-o'-Wisp reveals); a passing top of the discard pile is forgotten when the pile's
+# marks hold it or it may have left, and not otherwise; and what a step showed is compared where
+# it lies at the end of the step.
+expect a_look_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/Move::Look\(n\) => self\.look\(p, n, l, pick\)/Move::Look(n) => self.look(p, n, Seen::BOTH, pick)/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect sentry_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p\.look_top\(me\.owner\(\), 2\);/p.reveal_in_place(me.owner(), 2);/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect a_reveal_marks_the_card_under_it "test result: FAILED" \
+  "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_marks\(&vb\) && ra == rb && !told \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\) \{/if false {/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_map_that_war_trashed_counts_twice "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/\(Some\(Verb::Trash\), true\) if wars => false/(Some(Verb::Trash), true) if wars \&\& false => false/'" \
+  "a_map_that_war_trashes_is_counted_once"
+expect cards_put_back_in_their_order_keep_the_marks "test result: FAILED" \
+  "edit src/zones.rs 's/if !l\.by\(p\.other\(\)\) && end > at \+ 1 \{/if !l.by(p.other()) \&\& from < to {/'" \
+  "the_order_of_cards_put_back_shows_in_no_mark"
+expect sentry_moves_nothing_when_the_order_stays "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/if let Some\(card\) = top \{/if let (Some(card), OnTop::Second) = (top, a) {/'" \
+  "the_other_player_cannot_tell_whether_sentry_changed_the_order"
+expect a_card_put_back_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/(Move::Topdeck\(card\) \| Move::RevealTopdeck\(card\) => self\.mv\(Loc::Hand\(p\), card, Loc::Deck\(p\), )l, pick/\${1}Seen::BOTH, pick/'" \
+  "a_hidden_choice_is_not_steered_by_the_marks_it_leaves"
+expect a_shuffled_discard_from_the_deck_explains_nothing "test result: FAILED" \
+  "edit src/obscheck.rs 's/ra == rb && !told/ra == rb/'" \
+  "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
+expect any_card_that_left_a_deck_explains_any_mark "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.get\(k\) <= y\.get\(k\) \+ lost_y\.get\(k\) && y\.get\(k\) <= x\.get\(k\) \+ lost_x\.get\(k\)/{ let _ = (x.get(k), y.get(k), lost_x, lost_y); true }/'" \
+  "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
+expect a_mark_of_a_waiting_card_is_its_own_evidence "test result: FAILED" \
+  "edit src/obscheck.rs 's/if p != viewer && x != y && !acts/if false \&\& p != viewer \&\& x != y \&\& !acts/'" \
+  "a_waiting_card_only_the_marks_show_fails_the_pair"
+expect a_mark_of_a_waiting_card_tells_the_worlds_apart "test result: FAILED" \
+  "edit src/obscheck.rs 's/&& groups\(waiting\) == groups\(&other\.waiting\)/\&\& groups(waiting) == groups(\&other.waiting) \&\& waiting == \&other.waiting/'" \
+  "a_waiting_card_only_the_marks_show_fails_the_pair"
+expect a_card_seen_waiting_stays_set_aside "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(CAME_BACK, Place::Waiting\) if /(CAME_BACK, Place::Waiting) if false \&\& /'" \
+  "a_card_seen_waiting_is_followed_back_to_the_hand"
+expect a_card_put_on_a_mat_is_read_in_the_hand "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(TAKEN_TO_MAT, Place::Deck\(ix\)\) if e\.at == Some\(ix\) => Place::Rest/(TAKEN_TO_MAT, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand/'" \
+  "a_card_shown_on_the_deck_is_followed_to_the_mat"
+expect a_shuffled_discard_explains_no_mark_of_the_hand "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_marks\(&vb\)/if va.but_the_marks(\&vb)/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_shuffled_discard_explains_a_mark_of_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/let \[ra, rb\] = \[read_a, read_b\]\.map\(\|r\| lasting\(&forgotten_by_famine\(r\)\)\);/let [ra, rb] = [read_a.clone(), read_b.clone()];/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_card_in_the_hand_read_by_its_verb "test result: FAILED" \
+  "edit src/obscheck.rs 's/    in_one_hand\((&but_the_held\(&lasting\(&forgotten_by_famine\(read\)\), s, viewer\))\)/    (\$1).clone()/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect the_cards_of_the_hand_not_compared "test result: FAILED" \
+  "edit src/obscheck.rs 's/verb: IN_HAND, player, cards, moved,/verb: IN_HAND, player, cards: { let _ = cards; Counts::default() }, moved,/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect a_hand_shown_twice_added_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/                acts\.clear\(\);\n//'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
+expect a_hand_shown_twice_read_once "test result: FAILED" \
+  "edit src/obscheck.rs 's/            if whole \{\n                acts\.clear\(\);/            if whole \&\& acts.contains_key(IN_HAND) {\n                continue;/'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
+expect a_card_that_left_the_hand_kept_there "test result: FAILED" \
+  "edit src/obscheck.rs 's/all\.get\(k\)\.saturating_sub\(n\)\)\);/{ let _ = n; all.get(k) }));/'" \
+  "a_hand_shown_twice_is_the_hand_shown_last"
+expect any_card_may_reveal_in_place "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_passing_top_forgotten_whatever_the_marks "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.cards\.iter\(\)\.all\(\|\(k, _\)\| known\.get\(k\) > 0\)/{ let _ = known; true }/'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_passing_top_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == TOP && place == Place::Discard && /false \&\& place == Place::Discard \&\& /'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_top_that_left_the_pile_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/if x\.verb == TOP && \(e\.moved > 0/if false \&\& (e.moved > 0/'" \
+  "a_top_that_may_have_left_the_pile_is_forgotten"
+expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/let place = if e\.verb == REVEALED \{/let place = if matches!(e.verb, REVEALED | DRAWN_POSSESSED) {/'" \
+  "on_either_side_of_a_clean_up_are_read_apart"
+expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
+  "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
+  "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_mark_of_the_deck_excused_by_another_act "test result: FAILED" \
+  "edit src/obscheck.rs 's/!told \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\)/!told/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_card_picked_from_under_the_top_read_as_the_top "test result: FAILED" \
+  "edit src/obscheck.rs 's/if kept == now\.len\(\) \{/if kept > now.len() {/'" \
+  "a_known_top_moves_down_when_a_card_under_it_is_discarded"
+expect a_shuffle_that_left_nothing_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == SHUFFLE \|\| e\.verb == TOP/e.verb == TOP/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_taken_openly_read_as_drawn "test result: FAILED" \
+  "edit src/obscheck.rs 's/let verb = if openly \{ TAKEN_OPENLY \} else \{ TAKEN \};/let verb = if openly { TAKEN } else { TAKEN };/; s/\(TAKEN_OPENLY, Place::Deck\(ix\)\) if e\.at == Some\(ix\) => Place::Nowhere/(TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_below_that_left_moves_nothing "test result: FAILED" \
+  "edit src/obscheck.rs 's/is_some_and\(\|at\| at < ix\)/is_some_and(|at| at > 999 \&\& at < ix)/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
+expect a_shuffle_forgets_the_open_group "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::TurnedUp)/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_group_gone_unshown_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
@@ -884,13 +1307,49 @@ echo "check_mutations: $workers workers x $jobs cargo jobs = $((workers * jobs))
 for ((w = 0; w < workers; w++)); do
   (
     export CARGO_TARGET_DIR="$targets/$w" CARGO_BUILD_JOBS=$jobs
+    # One path for all of the worker's builds, so that rustc's incremental state carries over.
+    # Incremental builds are asked for because CI turns them off. Debug info and the link-time
+    # optimisation between codegen units cost more time than the tests save; debug assertions and
+    # overflow checks stay as the profiles set them.
+    export CARGO_INCREMENTAL=1 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_LTO=off
+    # The clean pass runs many tests at once: no more threads than the worker's share.
+    export RUST_TEST_THREADS=$jobs
+    tree="$work/.worker-$w/engine"
+    mkdir -p "$tree"
+    cp -R "$clean/engine/." "$tree/"
+    ln -s "$data" "$work/.worker-$w/data"
+    mine=()
     for ((i = w; i < ${#names[@]}; i += workers)); do
+      mine+=("$i")
+    done
+    ((${#mine[@]})) || exit 0
+    all_filters=""
+    for i in "${mine[@]}"; do
+      all_filters+=" ${filters[$i]}"
+    done
+    clean_pass "before the first mutation" "$all_filters" "${mine[@]}"
+    for i in "${mine[@]}"; do
       check "$i"
     done
+    start=$SECONDS
+    rm -rf "$tree/src"
+    cp -R "$clean/engine/src" "$tree/src"
+    quickest=$(for i in "${mine[@]}"; do
+      if [[ -n ${filters[$i]} && -e "$work/${names[$i]}.seconds" ]]; then
+        echo "$(cat "$work/${names[$i]}.seconds") $i"
+      fi
+    done | sort -n | awk 'NR == 1 { print $2 }')
+    clean_pass "after the last mutation" "${quickest:+${filters[$quickest]}}" "${mine[@]}"
+    echo $((SECONDS - start)) >"$work/.worker-$w/verified"
   ) &
 done
 wait
 mutations=${#names[@]}
+# A worker that stopped early leaves verdicts that the second clean pass never confirmed.
+for ((i = 0; i < mutations; i++)); do
+  [[ -e "$work/.worker-$((i % workers))/verified" ]] ||
+    echo "FAIL ${names[i]}: its worker stopped before the clean pass after the last mutation" >"$work/${names[i]}.result"
+done
 for name in "${names[@]}"; do
   if [[ -e "$work/$name.result" ]]; then
     cat "$work/$name.result"
@@ -903,6 +1362,10 @@ echo "mutations: $((mutations - failures)) of $mutations rejected for the stated
 # The seconds each mutation took (whole seconds, as its worker saw them): a measure, not a verdict.
 for ((i = 0; i < ${#names[@]}; i++)); do
   [[ -e "$work/${names[i]}.seconds" ]] && echo "seconds ${indexes[i]} ${names[i]}: $(cat "$work/${names[i]}.seconds")"
+done
+for ((w = 0; w < workers; w++)); do
+  [[ -e "$work/.worker-$w/verified" ]] &&
+    echo "seconds of the clean pass after the last mutation, worker $w: $(cat "$work/.worker-$w/verified")"
 done
 
 # Two effects written in one hook in an order the engine would run differently cannot be

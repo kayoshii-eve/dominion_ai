@@ -399,6 +399,33 @@ mod tests {
         assert!(g.legal().contains(&card(id::ESTATE)), "not an Action in P1's turn");
     }
 
+    /// An Estate that plays the card under the token leaves "this" where it is: Island puts the
+    /// card from hand alone on the mat, and Treasure Map trashes the copy from hand for no Gold.
+    /// The Estate stays in play. Seaside2nd p.4, p.6, `docs/rules/cards/seaside.md`.
+    #[test]
+    fn an_estate_moves_neither_itself_nor_the_card_it_plays() {
+        let mut g = heir(&["Island"], "Island", &[id::ESTATE, id::SILVER, id::COPPER], &[]);
+        g.play(id::ESTATE);
+        g.play(id::SILVER);
+        assert_eq!((g.size(Loc::IslandMat(P0)), g.count(Loc::IslandMat(P0), id::SILVER)), (1, 1));
+        assert_eq!(g.count(Loc::InPlay(P0), id::ESTATE), 1);
+        let map = id::TREASURE_MAP;
+        let mut g = heir(&["Treasure Map"], "Treasure Map", &[id::ESTATE, map, map], &[]);
+        let trash = g.count(Loc::Trash, map);
+        g.play(id::ESTATE);
+        assert_eq!((g.count(Loc::Trash, map) - trash, g.size(Loc::Deck(P0))), (1, 0));
+        assert_eq!([g.count(Loc::InPlay(P0), id::ESTATE), g.count(Loc::Hand(P0), map)], [1, 1]);
+    }
+
+    /// Native Village leaves no "this" behind to move, so an Estate plays it in full.
+    #[test]
+    fn an_estate_plays_native_village_onto_the_mat() {
+        let mut g = heir(&["Native Village"], "Native Village", &[id::ESTATE], &[id::GOLD]);
+        g.play(id::ESTATE);
+        g.step(Choice::Mode(0));
+        assert_eq!((g.actions(), g.count(Loc::VillageMat(P0), id::GOLD)), (2, 1));
+    }
+
     /// Discarding the Actions of the open set-aside group (Famine) discards an Estate in the
     /// buyer's turn, whoever owns it, and keeps it in the other player's turn.
     #[test]

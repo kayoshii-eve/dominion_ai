@@ -1,7 +1,7 @@
 //! A card and two Actions, then the deck's top three are shown: the Actions go back in an order
 //! their owner chooses, the others are discarded (Dominion-Rules-DarkAges p.10). The cards are
-//! public and their order is not (Q-0072): when two kinds go back, the other player forgets
-//! which position holds which.
+//! public and their order is not (Q-0072): when two kinds go back, `place_known` makes the other
+//! player forget which position holds which.
 
 use crate::card::prelude::*;
 
@@ -59,7 +59,6 @@ impl After<WanderingMinstrel> for Shown {
             p.discard_from_deck(owner, i);
         }
         if two_kinds {
-            p.unshow(owner, n);
             p.ask(Place { owner, at: 0, n });
         }
     }
@@ -91,7 +90,7 @@ impl Decide<WanderingMinstrel> for Place {
     fn resume(self, h: Hook<'_, WanderingMinstrel>, card: Slot) {
         let again = self.at + 2 < self.n && mixed(h.state(), self.owner, self.at, self.n, Some(card));
         let mut p = h.plan();
-        p.place_known(self.owner, card, self.at);
+        p.place_known(self.owner, card, self.at, self.n);
         if again {
             p.ask(Place { at: self.at + 1, ..self });
         }

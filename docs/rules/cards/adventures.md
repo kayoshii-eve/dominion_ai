@@ -2,7 +2,7 @@
 
 2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。Ratcatcher、Royal Carriage、Inheritance のほかの札は、エンジンにまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
 
-主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠り、後の変更がないことは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
+主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠る。2022 年の版（`sources/rulebooks/text/Adventures~Rulebook~English~2022.txt`、以下 AD22）を AD と読み比べて見つけた規則の違いは、手札が何枚かになるまで引く時の -1 Card のトークン、山札も捨て札もない時の Giant、Plan と廃棄のトークン、Haunted Woods、Swamp Hag、Messenger、Port、Bridge Troll、Storyteller、Inheritance、Bonfire で、どれもこの文書は後の規則を書いている。AD22 より後に変わったかは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
 
 そのほかの出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4 である。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）、Ratcatcher、Royal Carriage とその使い直し（`Step::Replay`）を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）と Estate の使用も動かす（Inheritance の節）。
 
@@ -34,7 +34,7 @@
 
 エンジンでの形。
 
-- 使うと `Plan::to_tavern(me)`（`Step::ToTavern`）が、`me` の「この札」（`This::InPlay` の場の記録 `PlayRef`）だけを動かす。記録は札が場を離れると世代が変わるので、古い記録の移動は何もしない（`Zones::apply` の `Move::LeavePlay`）。種類の数では動かさないので、同じ種類の別の札は動かない。「この札」が場の札でない時（`This::Supply`、`This::Aside`）も何もしない。この決まりは、置いたまま使う札の単位（Band of Misfits）がそのまま使う（[play-in-place.md](../../design/play-in-place.md) の「今の宣言では表せない規則」の 4）。
+- 使うと `Plan::to_tavern(me)`（`Step::MoveThis`）が、`me` の「この札」（`This::InPlay` の場の記録 `PlayRef`）だけを動かす。記録は札が場を離れると世代が変わるので、古い記録の移動は何もしない（`Zones::apply` の `Move::LeavePlay`）。種類の数では動かさないので、同じ種類の別の札は動かない。「この札」が場の札でない時（`This::Supply`、`This::Aside`）も何もしない。この決まりは、置いたまま使う札の単位（Band of Misfits）がそのまま使う（[play-in-place.md](../../design/play-in-place.md) の「今の宣言では表せない規則」の 4）。
 - 窓が酒場マットの札を選ぶと、`turn::fire` が札を呼ぶ。マットから場へ、自分の場の記録を持たせて出し（`Zones::enter_play`）、その `Me` を `Fired::me` に入れてトリガーを動かす。使用の数、`Played` の窓、Action の数は動かさない。呼んだ札の記録は使用中でないので、ほかの場の札と同じく数に落とせる。
 - 窓は酒場マットの源に使用済みの印を付けない。印を付けるかは、窓が出したトリガーの区画で決め、手札に同じ種類があるかを読まない。手札を読むと、相手に見える窓の印が、手札に同じ種類があることを示してしまう（テスト `calling_with_a_copy_in_hand_or_none_looks_the_same_to_the_other_player`）。
 - 酒場マットは観測で両方に見える（`Zone::Tavern`）。
@@ -74,6 +74,7 @@
 
 - 持ち主の山札の上に置く。空の山札にも置ける（AD p.7）。
 - 次に札を引く指示（+Cards、引く）で1枚少なく引き、トークンを外す。Clean-up の次の手札も対象で、5 枚が 4 枚になる（AD p.7）。
+- 手札が何枚かになるまで引く指示（基本セットの Library など）では、引きを1回飛ばしてトークンを外し、そのまま引き続ける。指示の枚数には届くので、トークンは何も減らさない（AD22 p.5）。
 - 公開する、見る指示には働かず、外れない。終わったら山札の上に戻す（AD p.7）。Raze と Scouting Party がそうである（AD p.14、p.18）。
 - トークンの面は、札を引くはずの時に、引く代わりにトークンを失うと書く（AD p.4 の画像）。そのため、引ける札が1枚もなくても外れると読む（Q-0100）。
 
@@ -197,7 +198,7 @@ Royal Carriage（コスト 5）は下の節にある。
   - どこにあっても持ち主の札に数える。Command が使っても置かれず、0 点のままである。
 - **Giant**（コスト 5、Action・Attack、AD p.12）: 旅トークンを裏返す。裏なら +1 コインだけ。表なら +5 コインを得て、他のプレイヤーは山札の一番上を公開し、コストが 3 以上 6 以下なら廃棄し、そうでなければ捨てて Curse を1枚獲得する。
   - 裏の回でも Attack の使用なので、Moat や Caravan Guard を使える。
-  - 範囲は Potion を含むコストを含まない。`*` の付くコストは含む。Curse の山が空なら獲得しない。山札も捨て札もない時は Q-0103。
+  - 範囲は Potion を含むコストを含まない。`*` の付くコストは含む。Curse の山が空なら獲得しない。山札も捨て札もない時も Curse を獲得する（AD22 p.7）。
 - **Haunted Woods**（コスト 5、Action・Attack・Duration、AD p.12–13、E22）: 持ち主の次のターンの始めまで、他のプレイヤーは、買った札を獲得した時に、手札を全部、好きな順で山札の上に置く。次のターンの始めに +3 Cards。
   - AD の「購入時」は、今は「買った札の獲得時」で、獲得への Reaction と並ぶ。買う以外の獲得と Event では起きない。
   - 手札がなければ何もない。順は手札を置く人だけが知り（読み: 裏向きの山札に置く）、枚数は両方に見える。

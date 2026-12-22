@@ -62,6 +62,8 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
+    /// Whether what the running play sets up for a later turn stands (`lasts`).
+    lasts: bool,
     /// With `measure`: the turns started since the last `take_started`, for the self-check's
     /// record of the effects a turn starts with.
     started: Vec<Started>,
@@ -199,6 +201,7 @@ impl Steps {
             deferred: Spill::new(),
             measure: None,
             auto: Vec::new(),
+            lasts: true,
             started: Vec::new(),
             opened: Vec::new(),
         }
@@ -299,6 +302,15 @@ impl Steps {
 
     pub(crate) fn push(&mut self, f: Frame) {
         self.planned.push(f);
+    }
+
+    /// Whether what the play now running sets up for a later turn stands (`EngineFrame::Playing`).
+    pub(crate) fn lasts(&self) -> bool {
+        self.lasts
+    }
+
+    pub(crate) fn set_lasts(&mut self, lasts: bool) {
+        self.lasts = lasts;
     }
 
     /// Drops the entries registered since the last flush that wait for a later turn: a play
@@ -478,7 +490,8 @@ impl Holds for Frame {
 /// The engine's frames (`turn.rs`). Every variant and every step is matched by its fields, so a
 /// new one does not compile until it is declared here. A step that names a card is planned and
 /// not run yet; the steps a hook plans run before the next decision unless the hook planned a
-/// decision ahead of them, and no card setup accepts does that with a step that names a card.
+/// decision ahead of them or one of them opens a window that asks. A gain can wait below a
+/// decision when an effect plans more than one step.
 impl Holds for EngineFrame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
         match self {
@@ -515,8 +528,8 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver(Outcome { moved: _, card }) => {
-                if card.is_some() {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+                if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
             }
@@ -549,7 +562,10 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::CleanupDraw(_)
         | Step::ReceiveBoon { player: _, druid: _ }
         | Step::DiscardBoon(_)
+        | Step::TopToVillage { player: _ }
+        | Step::VillageToHand { player: _ }
         | Step::ReceiveHex { player: _, hex: _ }
+        | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}
         Step::Replay { target, by } => {
@@ -558,18 +574,22 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
-        Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
+        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
+        // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
+        Step::Gain { player: _, card: _, to: _ } => {}
+        Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
-        | Step::Gain { player: _, card: _, to: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }
-        | Step::DiscardToDeck { player: _, card: _, shown: _ }
+        | Step::DiscardToDeck { player: _, card: _ }
+        | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
-        | Step::PlaceKnown { player: _, card: _, at: _ }
-        | Step::Unshow { player: _, n: _ }
+        | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
+        | Step::ToMat { player: _, card: _, mat: _ }
+        | Step::SetAsideDown { player: _, card: _, to: _ }
+        | Step::Return { card: _, group: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
         Step::Play { owner: _, card: _, from: _, by, times: _, repeats_last: _ } => {
             v.unreached("a planned step's card");
