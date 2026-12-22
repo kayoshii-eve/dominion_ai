@@ -21,7 +21,7 @@ use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_poo
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
-use crate::zones::{Cell, Counts, Loc, Move, DECK_CAP};
+use crate::zones::{Cell, Counts, Deck, Loc, Move, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -1142,6 +1142,32 @@ fn shown_in_the_deck(st: Step, by: Option<CardId>, before: &State, after: &State
     .collect()
 }
 
+/// The positions whose cards left a deck between `before` and `after`, the highest first. A card
+/// can leave from under others (picked among those looked at), so the length alone does not say
+/// which. Of equal cells next to each other the highest counts as gone. Empty when what is left
+/// is not the old deck without some cards.
+fn left_the_deck(before: &Deck, after: &Deck) -> Vec<u16> {
+    let (was, now) = (&before.cells[..before.len as usize], &after.cells[..after.len as usize]);
+    if now.len() >= was.len() {
+        return Vec::new();
+    }
+    let mut kept = 0;
+    let mut gone = Vec::new();
+    for (ix, cell) in was.iter().enumerate() {
+        if now.get(kept) == Some(cell) {
+            kept += 1;
+        } else {
+            gone.push(ix as u16);
+        }
+    }
+    gone.reverse();
+    if kept == now.len() {
+        gone
+    } else {
+        Vec::new()
+    }
+}
+
 /// `State::step`, run one frame at a time as the engine's run loop runs them, so that each step
 /// frame can be read as it runs (`shown_by`). `world_step` checks that the state it ends in is
 /// the one `State::step` reaches.
@@ -1180,7 +1206,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
         };
         let piles = [Player::P0, Player::P1]
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
-        let (mut face_up, mut open, mut under) = (None, None, 0);
+        let (mut face_up, mut open) = (None, None);
+        let mut gone = [Vec::new(), Vec::new()];
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
@@ -1193,9 +1220,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     face_up = e.filter(|e| e.verb == "discard face up");
                     open =
                         e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
-                    if let Step::DiscardFromDeck { i, .. } | Step::TrashFromDeck { i, .. } = st {
-                        under = u16::from(i);
-                    }
+                    gone = [0, 1].map(|p| left_the_deck(&before.zones.own[p].deck, &s.zones.own[p].deck));
                     if let Step::PlaceKnown { player, .. } = st {
                         let cells = |s: &State| s.zones.own[player.index()].deck.cells;
                         let at = cells(&before).iter().zip(cells(s)).position(|(x, y)| *x != y);
@@ -1302,8 +1327,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                 let at = Some(deck);
                 shown.push(Shown { verb: PUT_ON_DECK, player: p, cards: Counts::default(), moved: 0, at });
             }
-            for ix in (left..deck).rev() {
-                let at = Some(ix.saturating_sub(under));
+            for (n, ix) in (left..deck).rev().enumerate() {
+                let at = Some(gone[p.index()].get(n).copied().unwrap_or(ix));
                 shown.push(Shown { verb, player: p, cards: Counts::default(), moved: 0, at });
             }
         }
@@ -4141,6 +4166,39 @@ mod tests {
         };
         let at: [Vec<Option<u16>>; 2] = [shows(id::SENTRY), shows(id::WILL_O_WISP)];
         assert_eq!(at, [vec![], vec![Some(1)]]);
+    }
+
+    /// The Sun's Gift discards one of the four cards looked at from under a top everybody knows: the
+    /// mark moves down with its card, and the other world, which discards nothing, keeps it above.
+    #[test]
+    fn a_known_top_moves_down_when_a_card_under_it_is_discarded() {
+        use crate::selfcheck::kit::P1;
+        let known = |k: usize, seen| Cell::known(Slot::new(k).expect("a slot"), seen);
+        let deck = |cells: &[Cell]| {
+            let mut d = Deck { cells: [Cell::UNKNOWN; DECK_CAP], len: cells.len() as u16, pool: Counts::default() };
+            d.cells[..cells.len()].copy_from_slice(cells);
+            d
+        };
+        let own = |k| known(k, crate::zones::Seen::only(P1));
+        let top = known(0, crate::zones::Seen::BOTH);
+        let before = deck(&[Cell::UNKNOWN, own(0), own(1), own(2), top]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(0), own(2), top])), [2]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(1), top])), [3, 1]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(0), own(1), own(2)])), [4]);
+        assert_eq!(left_the_deck(&before, &before), [0; 0]);
+
+        let world = |cells: &[Cell]| {
+            let mut s = crate::selfcheck::kit::Game::new(&["Village"]).s;
+            s.zones.own[1].deck = deck(cells);
+            s
+        };
+        let worlds =
+            [world(&[Cell::UNKNOWN, own(0), own(2), top]), world(&[Cell::UNKNOWN, own(0), own(1), own(2), top])];
+        let read = |shown: &[Shown]| Read { answer: None, shown: shown.to_vec() };
+        let left = |at| read(&[Shown { at: Some(at), ..ev(TAKEN, P1, Counts::default()) }]);
+        let viewer = crate::selfcheck::kit::P0;
+        assert!(!marked_unshown([&worlds[0], &worlds[1]], viewer, [&left(2), &read(&[])]));
+        assert!(marked_unshown([&worlds[0], &worlds[1]], viewer, [&left(4), &read(&[])]), "had the top left");
     }
 
     /// Two cards revealed one after the other, the first drawn in between (Throne Room on a card

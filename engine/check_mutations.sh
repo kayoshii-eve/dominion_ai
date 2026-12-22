@@ -961,6 +961,9 @@ expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
 expect a_mark_of_the_deck_excused_by_another_act "test result: FAILED" \
   "edit src/obscheck.rs 's/ra == rb \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\)/ra == rb/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_card_picked_from_under_the_top_read_as_the_top "test result: FAILED" \
+  "edit src/obscheck.rs 's/if kept == now\.len\(\) \{/if kept > now.len() {/'" \
+  "a_known_top_moves_down_when_a_card_under_it_is_discarded"
 expect a_shuffle_that_left_nothing_kept "test result: FAILED" \
   "edit src/obscheck.rs 's/e\.verb == SHUFFLE \|\| e\.verb == TOP/e.verb == TOP/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"
