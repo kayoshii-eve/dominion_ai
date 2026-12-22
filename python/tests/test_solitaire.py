@@ -1,5 +1,6 @@
-"""The solitaire example (candidate (a) of docs/design/one-player-form.md): the idle seat
-declines, the learner's Provinces are counted the way the engine scores them."""
+"""``dominion.solitaire``, the one-player form (candidate (a) of docs/design/one-player-form.md):
+the idle seat declines, the learner's Provinces are counted the way the engine scores them, and a
+policy is handed the learner's rows alone. The learners are those of examples/solitaire.py."""
 
 import importlib.util
 import sys
@@ -9,15 +10,16 @@ from pathlib import Path
 import numpy as np
 
 import dominion as dm
+from dominion import solitaire
 from dominion.layout import FIELDS, PHASES
 from dominion.policies import BigMoney, choice_of
 
 _PATH = Path(__file__).resolve().parents[1] / "examples" / "solitaire.py"
 _SPEC = importlib.util.spec_from_file_location("solitaire_example", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
-solitaire = importlib.util.module_from_spec(_SPEC)
-sys.modules[_SPEC.name] = solitaire
-_SPEC.loader.exec_module(solitaire)
+example = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = example
+_SPEC.loader.exec_module(example)
 
 
 def test_decline_answers_stop_where_offered_and_the_lowest_entry_elsewhere():
@@ -43,7 +45,7 @@ def test_big_money_alone_reaches_both_province_goals_and_the_idle_seat_never_has
 def test_the_pile_buyer_ends_every_game_on_three_empty_piles():
     kingdom = solitaire.SETS["First Game"]
     env = dm.VecEnv(16, 7, kingdom=kingdom)
-    result = solitaire.run(env, solitaire.learner_of("piles", kingdom, 7), 32)
+    result = solitaire.run(env, example.learner_of("piles", kingdom, 7), 32)
     assert (result.games, result.limited, len(result.piles)) == (32, 0, 32)
     assert min(result.piles) >= 28
 
@@ -113,7 +115,7 @@ def test_the_turns_of_the_goals_equal_a_count_of_the_learners_own_turns_game_by_
     for k in (4, 8):
         assert result.provinces[k] == [money.province_turns(g, k) for g in money.games]
     env = dm.VecEnv(1, 3, kingdom=kingdom)
-    piles = Recorder(solitaire.learner_of("piles", kingdom, 3))
+    piles = Recorder(example.learner_of("piles", kingdom, 3))
     result = solitaire.run(env, piles, 6)
     assert result.piles == [list(piles.own_turns(g))[-1] for g in piles.games]
 
@@ -128,7 +130,7 @@ def test_a_final_province_is_not_read_as_a_pile_ending_without_the_final_score()
 def test_an_ending_with_the_provinces_gone_and_three_empty_piles_reaches_both_goals():
     kingdom = solitaire.SETS["Improvements"]
     env = dm.VecEnv(64, 1, kingdom=kingdom)
-    result = solitaire.run(env, solitaire.learner_of("witch", kingdom, 1), 256, province_points=True)
+    result = solitaire.run(env, example.learner_of("witch", kingdom, 1), 256, province_points=True)
     assert result.limited == 0 and len(result.provinces[8]) == 256
     assert 0 < len(result.piles) < 256
     assert not Counter(result.piles) - Counter(result.provinces[8])
@@ -168,7 +170,7 @@ def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
     assert (result.games, result.limited) == (16, 16)
     assert result.provinces == {4: [], 8: []} and result.piles == [] and result.idle_points == []
     env = dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=70)
-    result = solitaire.run(env, solitaire.learner_of("piles", kingdom, 7), 64)
+    result = solitaire.run(env, example.learner_of("piles", kingdom, 7), 64)
     assert 0 < len(result.piles) < 64 and result.limited + len(result.piles) == 64
     assert len(result.idle_points) == len(result.piles)
     assert max(result.piles) <= 35
@@ -176,3 +178,62 @@ def test_games_cut_by_the_turn_limit_are_counted_apart_and_enter_no_mean():
     result = solitaire.run(env, BigMoney(7), 48, province_points=True)
     assert result.limited == 48 and result.provinces[8] == [] and result.piles == []
     assert 0 < len(result.provinces[4]) < 48 and max(result.provinces[4]) <= 20
+
+
+class Watched(dm.VecEnv):
+    """A ``VecEnv`` that keeps the batch it last returned."""
+
+    def reset(self, out=None):
+        self.batch = super().reset(out)
+        return self.batch
+
+    def step(self, actions, out=None):
+        self.batch = super().step(actions, out)
+        return self.batch
+
+
+def test_a_policy_receives_the_learners_rows_and_never_one_of_the_idle_seat():
+    env = Watched(8, 5, kingdom=solitaire.SETS["First Game"])
+    money = BigMoney(5)
+    idle_rows = 0
+
+    def policy(obs, mask):
+        nonlocal idle_rows
+        learner = env.batch.seat == env.batch.seat_a
+        idle_rows += int((~learner).sum())
+        assert np.array_equal(obs, env.batch.obs[learner])
+        assert np.array_equal(mask, env.batch.mask[learner])
+        return money(obs, mask)
+
+    solitaire.run(env, policy, 16, province_points=True)
+    assert idle_rows > 0
+
+
+def games_below(env, policy, n):
+    """The ``Ended`` of games 0 to n - 1 of ``env``'s seed stream, by game number."""
+    driver = solitaire.Driver(env)
+    found = {}
+    while len(found) < n:
+        actions = policy(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        found.update((e.game, e) for e in driver.step(actions) if e.game < n)
+    return found
+
+
+def test_each_game_ends_the_same_however_many_games_run_side_by_side():
+    kingdom = solitaire.SETS["Improvements"]
+    alone, few, many = (
+        games_below(dm.VecEnv(rows, 1, kingdom=kingdom), example.learner_of("witch", kingdom, 1), 24)
+        for rows in (1, 5, 32)
+    )
+    assert alone == few == many
+    assert sorted(alone) == list(range(24))
+    assert all(set(e.provinces) == {4, 8} for e in alone.values())
+
+
+def test_a_game_cut_at_the_limit_is_reported_as_cut_and_reaches_no_goal_it_had_not_reached():
+    kingdom = solitaire.SETS["First Game"]
+    cut = games_below(dm.VecEnv(16, 7, kingdom=kingdom, turn_limit=40), BigMoney(7), 48)
+    for e in cut.values():
+        assert (e.limited, e.piles, e.score, e.idle_score) == (True, None, None, None)
+        assert set(e.provinces) <= {4} and all(turn <= 20 for turn in e.provinces.values())
+    assert 0 < sum(4 in e.provinces for e in cut.values()) < 48
