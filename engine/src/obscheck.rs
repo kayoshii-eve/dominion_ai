@@ -13,7 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
 use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
-use crate::ids::{id, info, CardId, Player, Slot, Types};
+use crate::ids::{id, info, CardId, Player, Slot, Types, HEXES};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
@@ -620,6 +620,9 @@ pub struct TwoWorlds {
     pub told_apart: u64,
     pub observations_differ: u64,
     pub forgotten: u64,
+    /// Of the forgotten ones, the pairs that only the cards Famine shuffled back excuse. Printed
+    /// only when there is one.
+    pub forgotten_by_famine: u64,
     /// Pairs that ended on a public counter that differed while the zones the viewer sees were
     /// equal: each is a failure.
     pub counters_differ: u64,
@@ -685,6 +688,9 @@ impl fmt::Display for TwoWorlds {
             self.unmatched,
             self.logs_compared
         )?;
+        if self.forgotten_by_famine > 0 {
+            writeln!(f, "forgotten_by_famine={}", self.forgotten_by_famine)?;
+        }
         writeln!(
             f,
             "extra_turns compared_possessed_as_possessor={} compared_possessed_as_possessed={} compared_outpost={} \
@@ -883,7 +889,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
-        Step::RevealTop { player, .. } => ("reveal from the deck", player, arrived(before, after, Loc::Aside(player))),
+        Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
         Step::RevealInPlace { player, n } => {
             let deck = &after.zones.own[player.index()].deck;
             let mut c = Counts::default();
@@ -930,6 +936,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
+        // The open group is face up, so both players know the cards that go back.
+        Step::ShuffleAsideIntoDeck { player } => {
+            let cards = all(Loc::Aside(player));
+            return Some(Shown { verb: SHUFFLED_BACK, player, cards, moved: cards.total() });
+        }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         Step::Play { owner, card, from, .. } => {
             let entered = before.zones.size(from) > after.zones.size(from);
@@ -945,6 +956,14 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let set =
                 after.inherited(player) == Heir::Bought(Some(k)) && before.inherited(player) != after.inherited(player);
             (INHERIT, player, if set { one(k) } else { Counts::default() })
+        }
+        // Public, whether or not anyone has to follow it: which Hex left the deck, which the discard
+        // pile may just have become.
+        Step::HexOthers(me) => {
+            let deck = if before.fate.hexes == 0 { before.fate.hexes_discard } else { before.fate.hexes };
+            let turned = deck & !after.fate.hexes;
+            let hex = HEXES.iter().enumerate().find(|&(i, _)| turned >> i & 1 != 0)?.1;
+            return Some(Shown { verb: hex.name(), player: me.owner(), cards: Counts::default(), moved: 0 });
         }
         // Public, whichever Boon it is and whatever it does.
         Step::ReceiveBoon { player, druid: Some(boon) } => {
@@ -1126,6 +1145,12 @@ const TURN: &str = "turn start";
 /// The marker `step_seen` puts where a player's discard pile went into the deck.
 const SHUFFLE: &str = "shuffle";
 
+/// Cards revealed from the deck that Famine shuffled back into it, straight from the open group.
+const SHUFFLED_BACK: &str = "shuffle back into the deck";
+
+/// The cards a player turned up from the deck (`Step::RevealTop`).
+const REVEALED: &str = "reveal from the deck";
+
 /// Several cards discarded at once: the number shows, and one card on top (`TOP`).
 const TOGETHER: &str = "discard together";
 
@@ -1144,6 +1169,35 @@ const TOP: &str = "top of the discard pile";
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
+    forgotten_with_the_pile(&forgotten_by_famine(read))
+}
+
+/// `read` without which cards Famine shuffled back into the deck. The viewer saw them turned up,
+/// and the observation keeps no "somewhere in the deck" for them, as for the cards that reach the
+/// deck by way of the discard pile. Only those cards go, out of that player's latest reveal before
+/// the shuffle: how many were revealed, how many went back, and the cards that did not (the
+/// Actions, which are discarded) stay.
+fn forgotten_by_famine(read: &Read) -> Read {
+    let mut shown = read.shown.clone();
+    for j in 0..shown.len() {
+        let back = shown[j];
+        if back.verb != SHUFFLED_BACK {
+            continue;
+        }
+        let Some(reveal) = shown[..j].iter_mut().rfind(|e| e.verb == REVEALED && e.player == back.player) else {
+            continue;
+        };
+        reveal.moved = reveal.cards.total();
+        for (k, n) in back.cards.iter() {
+            reveal.cards = reveal.cards.with(k, reveal.cards.get(k).saturating_sub(n));
+        }
+        shown[j].cards = Counts::default();
+    }
+    Read { answer: read.answer, shown }
+}
+
+/// `read` without what a shuffle of the discard pile, a Clean-up or a turn's start ends.
+fn forgotten_with_the_pile(read: &Read) -> Read {
     // The answer of a phase that plays cards, when a shuffle of the same player's discard pile
     // follows it in the step. What the answer showed is a card played face up, or none (Stop),
     // and the observation is a state, not a history: the card's play shows only in where the
@@ -1162,7 +1216,7 @@ fn forgotten(read: &Read) -> Read {
                 i += 1;
                 !(i - 1 < j
                     && x.player == e.player
-                    && matches!(x.verb, "reveal from the deck" | "discard face up" | TOP | TOGETHER))
+                    && matches!(x.verb, REVEALED | "discard face up" | TOP | TOGETHER))
             });
         }
     }
@@ -1205,8 +1259,9 @@ enum Apart {
     /// The observations differ.
     Observed,
     /// The observations agree, and the reads differ only in what a shuffle in the step took into
-    /// the deck (`forgotten`).
-    Forgotten,
+    /// the deck (`forgotten`). `famine`: they differ in cards Famine shuffled back, and would
+    /// not agree without `forgotten_by_famine`.
+    Forgotten { famine: bool },
 }
 
 /// The verdict on worlds `a` and `b` after a step the viewer reads apart (`visible`, or the
@@ -1219,7 +1274,7 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
     if a.observe(viewer) != b.observe(viewer) {
         Ok(Apart::Observed)
     } else if visible(a, viewer) == visible(b, viewer) && forgotten(read_a) == forgotten(read_b) {
-        Ok(Apart::Forgotten)
+        Ok(Apart::Forgotten { famine: forgotten_with_the_pile(read_a) != forgotten_with_the_pile(read_b) })
     } else if a == b {
         Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
              engine showed something or failed to record something during the step: read the pair before deciding \
@@ -1329,7 +1384,10 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             }
             match read_apart(&a, &b, viewer, &read_a, &read_b) {
                 Ok(Apart::Observed) => r.observations_differ += 1,
-                Ok(Apart::Forgotten) => r.forgotten += 1,
+                Ok(Apart::Forgotten { famine }) => {
+                    r.forgotten += 1;
+                    r.forgotten_by_famine += u64::from(famine);
+                }
                 Err(what) => fail(r, format!("{what}, at {at} after {last}")),
             }
             break;
@@ -1807,6 +1865,7 @@ impl TwoWorlds {
             told_apart,
             observations_differ,
             forgotten,
+            forgotten_by_famine,
             counters_differ,
             finished,
             own_choices,
@@ -1830,6 +1889,7 @@ impl TwoWorlds {
         self.told_apart += told_apart;
         self.observations_differ += observations_differ;
         self.forgotten += forgotten;
+        self.forgotten_by_famine += forgotten_by_famine;
         self.counters_differ += counters_differ;
         self.finished += finished;
         self.own_choices += own_choices;
@@ -2333,7 +2393,6 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -2356,7 +2415,7 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: None }),
+            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
             window(When::Gain, About::Moved(k)),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
@@ -2496,7 +2555,7 @@ mod tests {
         let ([a, b], [ra, rb]) = potion_pair();
         assert_ne!(ra, rb, "the viewer read the answers apart");
         assert!(ra.shown.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
-        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
     }
 
     /// A play followed in its step by a shuffle of the same player's pile with no Clean-up
@@ -2622,7 +2681,7 @@ mod tests {
             assert_eq!(ja.seen_by(P1)[0], play(id::VILLAGE), "{by:?}");
             assert_eq!(jb.seen_by(P1)[0], play(id::MERCHANT), "{by:?}");
             assert_ne!(ra, rb, "{by:?}");
-            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten), "{by:?}");
+            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }), "{by:?}");
         }
     }
 
@@ -2657,7 +2716,7 @@ mod tests {
         assert_eq!(a.decision().map(|d| d.actor), Some(P1), "the step ran into P1's turn");
         assert_eq!(a.observe(P1), b.observe(P1));
         assert_ne!(ra, rb);
-        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
     }
 
     /// Supply plays read at the Buy decision of the same turn (Village against Harbinger, each
@@ -2755,7 +2814,7 @@ mod tests {
         g.set_debt(P0, 2);
         g.until(P0, Phase::Treasure);
         let (_, verdict) = potion_in(&g, P0);
-        assert_eq!(verdict[P1.index()], Ok(Apart::Forgotten));
+        assert_eq!(verdict[P1.index()], Ok(Apart::Forgotten { famine: false }));
     }
 
     /// The play rule in a possessed turn: the possessed P1's Potion, played by P0, is forgotten
@@ -2775,7 +2834,7 @@ mod tests {
         g.until(P1, Phase::Treasure);
         assert_eq!(g.s.decision().map(|d| d.actor), Some(P0), "P0 decides for P1");
         let (_, verdict) = potion_in(&g, P1);
-        assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
+        assert_eq!(verdict, [Ok(Apart::Forgotten { famine: false }); 2]);
     }
 
     /// Pair 6474 of `possessed_worlds` in `obscheck 3000 5 60000 20261222 1000 35`, reduced. P0
@@ -2815,7 +2874,7 @@ mod tests {
         let [ra, rb] = [sa, sb].map(|shown| Read { answer: public_answer(&d, Choice::Stop), shown });
         let drawn = |r: &Read| r.shown.iter().find(|x| x.verb == DRAWN_POSSESSED).map(|x| x.cards);
         assert_ne!(drawn(&ra), drawn(&rb), "P0 saw the two hands apart");
-        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
         let hand = ev(DRAWN_POSSESSED, P1, one(s.slot_of(id::ESTATE).expect("Estate")));
         let [cleanup, shuffle] = [CLEANUP, SHUFFLE].map(|verb| move |p| ev(verb, p, Counts::default()));
         let kept = |shown: Vec<Shown>| forgotten(&Read { answer: None, shown }).shown.contains(&hand);

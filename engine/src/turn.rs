@@ -18,7 +18,7 @@ use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, State};
 use crate::view::Play;
-use crate::zones::{Counts, Loc, Move, PlayRef};
+use crate::zones::{Counts, Loc, Move, PlayRef, Vis};
 
 /// The brand of the turn structure's own hooks and pauses. Hidden from `cards/`.
 pub(in crate::kernel) struct Engine;
@@ -105,10 +105,9 @@ pub(crate) enum About {
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
-/// The outcome lives only for the instant between the step and its continuation, so no game that
-/// setup accepts holds one at a decision point. Its `card` may name a card the other player may
-/// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
-/// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
+/// The outcome lives from the step to its continuation. A decision comes between them only when
+/// the move opened a window (Tomb's, over the card Locusts trashed), and then the move was public
+/// (`moved_with_window`), so an observation hides nothing of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
     pub(crate) moved: u8,
@@ -1520,7 +1519,8 @@ fn shuffle_first(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance, p: P
     true
 }
 
-/// A move with the window it opens for the card it moved.
+/// A move with the window it opens for the card it moved. The window names the card to both
+/// players, so the move is one both see.
 fn moved_with_window(
     s: &mut State,
     steps: &mut Steps,
@@ -1529,6 +1529,7 @@ fn moved_with_window(
     m: Move,
     w: When,
 ) -> Outcome {
+    debug_assert_eq!(m.vis(), Vis::Public, "{m:?} opens a window that names its card");
     let o = apply(s, p, m, chance);
     if let (1.., Some(k)) = (o.moved, o.card) {
         steps.push(Frame::Engine(window(w, p, About::Moved(k))));

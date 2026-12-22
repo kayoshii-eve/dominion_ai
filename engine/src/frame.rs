@@ -442,11 +442,9 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver(Outcome { moved: _, card }) => {
-                if card.is_some() {
-                    v.unreached("a delivered outcome's card");
-                }
-            }
+            // At a decision it waits only under the window of the move it tells of, and a move
+            // that opens a window is public (`turn::moved_with_window`).
+            EngineFrame::Deliver(Outcome { moved: _, card: _ }) => {}
             EngineFrame::Step(st) => step_holds(st, v),
         }
     }

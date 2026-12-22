@@ -727,7 +727,7 @@ impl HexRecord {
         if let (Some(st), None) = (buyer, s.result) {
             return Some(format!("{st:?} still held in the {:?} phase of its holder's turn", s.turn.phase));
         }
-        let want = [StateCard::Deluded, StateCard::Envious].map(|st| self.returned == Some(st) && past_start);
+        let want = [StateCard::Deluded, StateCard::Envious].map(|st| self.returned == Some(st));
         if s.result.is_none() && flags != want {
             return Some(format!("the turn's rules are {flags:?} with {:?} returned in it", self.returned));
         }
@@ -1294,7 +1294,9 @@ impl Resolving {
                     self.open.clear();
                     self.lost = false;
                     match c {
-                        Choice::Card(card) if d.kind.asker == Asker::Turn(Phase::Action) => self.fresh_play(card, 1),
+                        Choice::Card(card) if matches!(d.kind.asker, Asker::Turn(Phase::Action | Phase::Night)) => {
+                            self.fresh_play(card, 1);
+                        }
                         _ => {}
                     }
                     None
@@ -4852,6 +4854,15 @@ pub(crate) mod kit {
             let mut measured = Steps::measuring();
             self.s.run_with(&mut self.rng, &mut measured);
             self.keep(&measured);
+        }
+
+        /// `run_steps` of one step on a copy: the log `viewer` reads of it.
+        pub(crate) fn log_of(&self, st: crate::turn::Step, viewer: Player) -> Vec<crate::view::Entry> {
+            let mut s = self.s;
+            s.stack.push(Frame::Engine(EngineFrame::Step(st)));
+            let mut watched = crate::view::Watched { inner: self.rng, journal: Default::default() };
+            s.run_with(&mut watched, &mut Steps::measuring());
+            watched.journal.seen_by(viewer)
         }
 
         pub(crate) fn step(&mut self, c: Choice) {
