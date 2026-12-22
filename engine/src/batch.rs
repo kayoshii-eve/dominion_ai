@@ -1846,10 +1846,11 @@ mod tests {
         let mut actions: Vec<u16> =
             (0..n).map(|i| a.mask(i).iter().position(|&legal| legal).expect("a legal choice") as u16).collect();
         actions[0] = Choice::Card(id::ESTATE).index();
+        let held = i16::from(env.rows[0].state.observe(Player::P0).known(Zone::Trash, id::ESTATE));
         env.step(&actions, &mut a.buffers()).unwrap();
         assert!(a.done[0], "the pick ends the game");
         let estate = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE);
-        assert_eq!((env.ended()[0].row, a.ended_trash[estate.expect("a base pile")]), (0, 1));
+        assert_eq!((env.ended()[0].row, a.ended_trash[estate.expect("a base pile")]), (0, held + 1));
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
