@@ -274,11 +274,13 @@ pub(crate) struct Me {
     /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
     /// follows, or the set-aside card an Estate or the Way plays.
     pub(in crate::kernel) card: Slot,
+    /// False for a play that loses what it sets up for a later turn (`Plan::play`).
+    pub(in crate::kernel) lasts: bool,
 }
 
 impl Me {
     pub(in crate::kernel) fn new(owner: Player, host: PlayRef, this: This, card: Slot) -> Me {
-        Me { owner, host, this, card }
+        Me { owner, host, this, card, lasts: true }
     }
 
     pub(crate) fn owner(self) -> Player {
@@ -709,9 +711,12 @@ impl<'a, C> Plan<'a, C> {
     // its player from `Fired::player` (`frames!` checks that it is zero-sized). --------------
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
-    /// stays in play until it has run.
+    /// stays in play until it has run. Nothing is registered for a play that does not last,
+    /// whether it registers in its hook or after a decision (Barge).
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
+        if me.lasts {
+            self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
+        }
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing

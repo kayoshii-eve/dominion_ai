@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 81] = [
+const RUNS: [Runs; 82] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -299,6 +299,9 @@ const RUNS: [Runs; 81] = [
     row(id::HUNTING_LODGE, 3, 2, 0),
     // The coins, the two gains and their windows, the Actions.
     row(id::PADDOCK, 4, 0, 0),
+    // The ask. Its answer: the draw over the Buy. Next turn: the Buy under the draw, or under
+    // the shuffle window and the draw again.
+    row(id::BARGE, 1, 3, 0).starts(3).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1128,7 +1131,7 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            58,
+            59,
             "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and the Menagerie cards"
         );
@@ -1386,6 +1389,8 @@ mod tests {
             "Groom plan",
             "Scrap plan",
             "Hunting Lodge cont",
+            "Barge plan",
+            "Barge cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

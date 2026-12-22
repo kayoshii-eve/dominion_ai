@@ -161,6 +161,9 @@ mod tests {
         };
         assert_eq!(horses(&["Village", "Smithy"]), None);
         assert_eq!(horses(&["Supplies"]), Some(30));
+        assert_eq!(horses(&["Supplies", "Paddock", "Groom", "Scrap"]), Some(30));
+        let mouse = Game::mouse(&["Village"], "Scrap", Rules::default(), 1);
+        assert_eq!(mouse.s.slot_of(id::HORSE).map(|k| mouse.s.count(Loc::Supply, k)), Some(30));
         assert!(Kingdom::from_names(&["Horse"], &[]).is_err(), "a Horse is no kingdom pile");
     }
 

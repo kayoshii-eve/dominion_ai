@@ -1149,7 +1149,7 @@ impl Paused for EngineFrame {
             }
             EngineFrame::Playing { me, follow, lasts } => {
                 steps.followed(follow < self::follow(s, me.card));
-                s.behavior(me.card).play(&*s, steps, me);
+                s.behavior(me.card).play(&*s, steps, Me { lasts, ..me });
                 if !lasts {
                     steps.drop_lasting();
                 }
