@@ -4,6 +4,8 @@
 
 結果は、到達点に届いていない。種 10001 の 2,000 局で、学習者は 23.97 ターン、固定の規則 `smithy-pure` は 23.64 ターンで、差は +0.34（95% 区間 +0.21 から +0.47）だった。学習は種 1 の 1 回で、約 2,000 万決定、約 30 分である。
 
+下の命令と曲線と調整の表の学習の走りは、どれも `--value-scale 100`（価値の頭が返り値 / 100 を出す）で回した。今の既定は 10 である。100 では価値の損失が共有の層をほとんど学ばせないためで、下の「いま限っているもの」に測った値がある。下の命令は、書いた値を出した走りの指定を付けてある。
+
 ## 命令
 
 `python/` で、`UV_PYTHON_DOWNLOADS=never` の下で動かす。出力の `runs/` は git に入らない。
@@ -11,14 +13,14 @@
 ```sh
 uv sync --locked --group learn
 # 学習。同じ命令が保存した所から再開する
-uv run --locked --group learn python examples/train_solitaire.py --kingdom "First Game" --goal 2 --seed 1 --out runs/fg-goal2
+uv run --locked --group learn python examples/train_solitaire.py --kingdom "First Game" --goal 2 --seed 1 --value-scale 100 --out runs/fg-goal2
 # 学習せずに、最後の比較と、買った札の数を出す
-uv run --locked --group learn python examples/train_solitaire.py --kingdom "First Game" --goal 2 --seed 1 --out runs/fg-goal2 --minutes 0 --buys 100 --final-seed 10001
+uv run --locked --group learn python examples/train_solitaire.py --kingdom "First Game" --goal 2 --seed 1 --value-scale 100 --out runs/fg-goal2 --minutes 0 --buys 100 --final-seed 10001
 ```
 
 `--out` のディレクトリには、`checkpoint.pt`（重み、Adam の状態、数えた値、構成）、`updates.jsonl`（更新ごとの記録: 決定の数、終わった局の数、学習中の min(T, C) の平均、entropy、切った割合、近似の KL、説明した分散、勾配のノルム、集めと学びの秒）、`curve.jsonl`（途中の評価）ができる。記録と曲線の返り値は、下の加算を含まない。
 
-止まって再開した学習は、止まらずに回した学習と同じ重みになる（1スレッド、`python/tests/test_ppo.py`）。対局は保存できないので、環境は `--restart-every`（20 更新）ごとに、走りの種と区切りの番号から作った種で作り直す。重みの保存と停止はこの区切りだけで行い、作り直しで打っている局と結果待ちの決定を捨てる。
+止まって再開した学習は、止まらずに回した学習と同じ重みになる（1スレッド、`python/tests/test_ppo.py`）。対局は保存できないので、環境は `--restart-every`（20 更新）ごとに、走りの種と区切りの番号から作った種で作り直す。重みの保存と停止はこの区切りだけで行い、作り直しで打っている局と結果待ちの決定を捨てる。`--row-seed`（下の「測っていないこと」）の値も保存する。0 でない値で保存した走りは、`--row-seed` を付けずに再開すると拒む。
 
 ## 構成
 
@@ -30,7 +32,7 @@ uv run --locked --group learn python examples/train_solitaire.py --kingdom "Firs
 | Adam | 3e-4 |
 | entropy の重み、価値の損失の重み、勾配のノルムの上限 | 0.01、0.5、0.5 |
 | 優位の正規化 | 最小の組ごと |
-| 価値の頭が出す数 | 返り値 / 100（C） |
+| 価値の頭が出す数 | 返り値 / 10（既定。下の走りは / 100） |
 | 加算の重み | Province 1枚で 2 ターン、Silver と Gold のコイン 1 で 0.25 ターン。下げない（`--bonus-decisions 0`） |
 | 学習の行動、評価の行動 | 方策から引く、合法手のうち確率が最大 |
 | 網 | `dominion.learn.net` の既定（重み 82,794） |
@@ -46,7 +48,7 @@ uv run --locked python -c 'from dominion.policies import Uniform; from dominion.
 種 1 の 1,000 局で、目標 1 に届いたのは 0 局、目標 2 も 0 局、目標 3 は 205 局だった。どの局の返り値も −100 になり、行動の良し悪しが返り値に出ない。加算なしで目標 1 を 3 分学ばせても、257 万決定の後の評価（種 10002、200 局）は 100.00 のままで、届いた局は 0 だった。
 
 ```sh
-uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 0.95 --province-bonus 0 --treasure-bonus 0 --minutes 3 --eval-games 200 --eval-every 1000000 --out runs/g1-plain
+uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 0.95 --value-scale 100 --province-bonus 0 --treasure-bonus 0 --minutes 3 --eval-games 200 --eval-every 1000000 --out runs/g1-plain
 ```
 
 ## 学習の報酬への加算
@@ -55,10 +57,12 @@ uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 
 
 この加算は、Silver、Gold、Province は良いものだと学習者に教える。最良の打ち方が序盤にそのどれも買わない王国では、学びが悪くなるおそれがある（測っていない）。
 
-先に答えの分かる課題として、目標 1 を同じ加算で 3 分学ばせた（λ は 0.95）。225 万決定で、種 10002 の 200 局の平均は 16.88（標準誤差 0.13）で、同じ局の BigMoney は 16.77（0.13）だった。
+重みは、先に答えの分かる課題の目標 1 を 3 分ずつ学ばせて選んだ（λ は 0.95、値は種 10002 の 200 局の平均）。Province の項だけ（Province 1枚で 2 ターン）では 20.74 だった。Silver と Gold の項を足した 2 と 0.25 では 16.88（標準誤差 0.13、225 万決定）で、同じ局の BigMoney は 16.77（0.13）だった。8 と 1 でも 16.88 で差が出ず、2 と 0.25 を使った。目標 2 ではほかの重みを比べていない。
 
 ```sh
-uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 0.95 --minutes 3 --eval-games 200 --eval-every 1000000 --out runs/g1-pot
+uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 0.95 --value-scale 100 --minutes 3 --eval-games 200 --eval-every 1000000 --out runs/g1-pot
+# Province の項だけ。8 と 1 は、上の命令に --province-bonus 8 --treasure-bonus 1 を足す
+uv run --locked --group learn python examples/train_solitaire.py --goal 1 --lam 0.95 --value-scale 100 --treasure-bonus 0 --minutes 3 --eval-games 200 --eval-every 1000000 --out runs/g1-prov
 uv run --locked python -c 'from dominion.evaluate import evaluate; from dominion.policies import BigMoney; from dominion.solitaire import SETS; print(evaluate(BigMoney(10002), SETS["First Game"], 1, 10002, 200).summary())'
 ```
 
@@ -107,7 +111,7 @@ uv run --locked python -c 'import json; u = [json.loads(l) for l in open("runs/f
 
 ## 調整したもの、していないもの
 
-どれも種 1 の 1 回ずつで、値は種 10002 の 500 局である。加算の重み（2 と 0.25）は最初に試した値を使った。
+どれも種 1 の 1 回ずつで、値は種 10002 の 500 局である。
 
 | 走り（学習の命令に足した指定） | 決定 | 平均 | 買った Smithy |
 |---|---:|---:|---|
@@ -120,20 +124,38 @@ uv run --locked python -c 'import json; u = [json.loads(l) for l in open("runs/f
 | 指定なし（λ = 0.99） | 2,028 万 | 23.72 | 2.68 |
 
 - 加算の重みを下げた走りは、下げない走りより悪かった。価値の頭が古い重みの返り値を覚えている間、札を得る手の優位が負になるためと読む（推定）。それで既定は下げない。
-- λ = 0.95 で重みを下げない 3 つの走りは、お金の札だけを買う方策（25.47 前後）で止まった。λ = 0.99 と 1 の走りは Smithy を買い始めた。1 ターンに 2 から 3 決定あり、0.95 では Smithy の得が買いの決定に届きにくいためと読む（推定）。
-- 網の大きさ、行の数、歩数、周の数、最小の組、切り、価値の損失の重みと目盛り、勾配のノルムの上限は変えていない。
+- λ = 0.95 で重みを下げない 3 つの走りは、お金の札だけを買う方策（25.47 前後）で止まった。λ = 0.99 と 1 の走りは Smithy を買い始めた。これは価値の頭の偏りで説明できる。λ が 1 より小さいほど、優位は後の決定の価値の推定に寄る。`runs/fg-goal2` の重みで、最初の Province の選び（下の節）を半々にした方策を固めて測ると、推定した Gold の優位 − Province の優位は λ = 1 で +0.37 ターン、0.99 で +0.19、0.95 で −0.25 で、0.95 では符号が逆になる（レビューの使い捨てのスクリプトの値で、命令はリポジトリにない）。0.95 の走りが止まった原因も同じというのは推定である。
+- λ = 0.99 と 1 は分けられていない（23.72 と 23.93、標準誤差はどちらも 0.10、学習の種は 1 つ）。
+- 網の大きさ、行の数、歩数、周の数、最小の組、切り、価値の損失の重み、勾配のノルムの上限は変えていない。
 
-## いま限っているものと次
+## いま限っているもの
 
-- 曲線は 2,000 万決定でもまだ下がっている（種 10002 で 1,229 万の 23.98 から 2,028 万の 23.72）。終わりの更新の価値の誤差は 1.3 ターン、説明した分散は 0.40、entropy は 0.23、切った割合は 0.023、近似の KL は 0.002 で、1 回の更新が方策を動かす幅は小さい。
-- 行はターンのコイン、残りの Buy と Action を持たない。これが限っているという測定はない。
-- 次に比べるもの。(1) この走りを同じ命令で `--decisions 100000000` まで続ける（今の速さで約 2 時間半の見積もり）。(2) 代わりの手として、設計の単位 7 の模倣: 固定の規則（`smithy-pure`）か (d) の進化させた規則の答えを方策に、その返り値を価値に写してから、加算なしの PPO を続ける。同じ決定の数で、模倣だけ、模倣と PPO、この走りの 3 つを種 10002 で比べ、選んだ 1 つを (d) の同じ時間の規則と、まだ使っていない種（例 10003）で比べる。
+`smithy-pure` との差は、1 つの選びで説明がつく。学習者は最初の Province を買えるとすぐ買い、`smithy-pure` は Gold が 3 枚になるまで待つ。学んだ方策のその答えだけを Gold に変えると、平均は種 30003 で 23.92 から 23.51（同じ局の `smithy-pure` は 23.52）、種 30004 で 23.92 から 23.57 になった（4,000 局ずつ）。学習者がここを直せない理由は 2 つある。この節の値はレビューの使い捨てのスクリプトで測ったもので、命令はリポジトリにない。
+
+1. 価値の頭の学びが共有の層に届かない。`value_scale` 100 では、共有の層での価値の項の勾配は方策の項の約 90 分の 1 だった。10 では同じくらいになる。
+2. その選びで Gold を試さない。学んだ方策が Gold に置く確率は 3e-5 で、およそ 200 更新に 1 回しか引かれない。
+
+2 つを分けるために、`runs/fg-goal2` の重みにその選びを半々で答えるよう教えてから、PPO を 120 更新続けた。平均は種 30002 の 4,000 局で、教える前は 23.74、`smithy-pure` は 23.61 である。
+
+| 続けた時の指定 | 学習の種 | 終わりの Gold の確率 | 45、90 更新の後の平均 |
+|---|---:|---:|---|
+| `value_scale` 100 | 1 | 0.002 | 24.08、23.94 |
+| `value_scale` 100 | 2 | 0.20 | 24.00、24.16 |
+| `value_scale` 10 | 1 | 0.84 | 23.61、23.63 |
+| `value_scale` 10 | 2 | 0.87 | 23.61、23.66 |
+
+`value_scale` 10 だけでは足りない。教えずに重みから続けると 23.97 前後のままで、最初から学ばせても Gold の確率は 0.01 以下に下がった。どの走りも `smithy-pure` を明らかには上回っていない。ここから、次は設計の単位 7 の模倣（`smithy-pure` の答えを写す）の後に、`value_scale` 10 の PPO を続ける。両方が要るというのは上の表からの推定である。
+
+続けて学ばせるだけでは届かない。同じ走りを `--decisions 100000000 --value-scale 100` で続けて 4,001 万決定で止めた評価（種 10002、500 局）は、2,028 万で 23.72、2,502 万で 23.75、3,041 万で 24.00、3,522 万で 24.20、4,001 万で 23.94 だった。
+
+行はターンのコインと残りの Buy を持つが（`turn_coins`、`turn_buys`）、`dominion.learn` の特徴は読まない。これが限っているという測定はなく、上の差の説明には要らない。
 
 ## 測っていないこと
 
-- 学習の種は 1 だけで、種による揺れは分からない。
+- 上の表を除き、学習の種は 1 だけで、種による揺れは分からない。
+- `value_scale` 10（今の既定）で 2,000 万決定を回した結果。
 - 目標 1 と 3 の長い学習、ほかの王国。
 - 目標 2 で、Province だけの加算や、ほかの重み。
 - λ = 0.99 で加算の重みを下げた走り。
 - torch 2 スレッドと MPS での学習の速さ。
-- `dominion.solitaire.Driver` には、局が 3 山か Province で終わる時に、最後に尋ねた決定がカードの獲得（Remodel など）で、続く買いを `auto_single` が答えると、AssertionError「end not read」で止まる不具合がある。この文書の走り（学習の局は合わせて約 97 万）では 0 回だった。起きたら、同じ命令に `--row-seed 1` を足して保存した所から再開する（評価で起きたら `--eval-seed` を変える）。ターンの上限の直前の最後の答えでカードが得た Province は、数えられずに黙って落ちる。どれだけ起きるかは測っていない。
+- `dominion.solitaire.Driver` には、局が 3 山か Province で終わる時に、最後に尋ねた決定がカードの獲得（Remodel など）で、続く買いを `auto_single` が答えると、AssertionError「end not read」で止まる不具合がある。最初の学習の走り（曲線、調整の表、目標 1。学習の局は合わせて約 97 万）では 0 回だった。起きたら、同じ命令に `--row-seed 1` を足して保存した所から再開し、その後の再開にも付ける（評価で起きたら `--eval-seed` を変える）。ターンの上限の直前の最後の答えでカードが得た Province は、数えられずに黙って落ちる。どれだけ起きるかは測っていない。
