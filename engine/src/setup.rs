@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 77] = [
+const RUNS: [Runs; 78] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -288,6 +288,9 @@ const RUNS: [Runs; 77] = [
     row(id::HORSE, 3, 0, 0),
     // The coin, then the gain and its window.
     row(id::SUPPLIES, 2, 0, 0),
+    // Answer: the gain, then its window under `Gained`; `Gained` writes a gain for each of two
+    // types and the draw and the Action for the third: 5.
+    row(id::GROOM, 1, 5, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1117,7 +1120,7 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            54,
+            55,
             "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and the Menagerie cards"
         );
@@ -1372,6 +1375,7 @@ mod tests {
             "Tide Pools starts",
             "Horse plan",
             "Supplies plan",
+            "Groom plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
