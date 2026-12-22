@@ -5450,7 +5450,7 @@ mod tests {
                 (id::SQUIRE, id::MILITIA, 1),
                 (id::HUNTING_GROUNDS, id::DUCHY, 1),
                 (id::CATACOMBS, id::SILVER, 2),
-                (id::CATACOMBS, id::DUCHY, 1),
+                (id::CATACOMBS, id::ESTATE, 1),
             ] {
                 let mut g = kit::Game::of(k, Rules { auto_single }, 17);
                 g.arrange(kit::P0, &[trashed, id::GOLD, id::GOLD], &[id::COPPER; 10], &[], &[]);
