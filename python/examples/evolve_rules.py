@@ -24,8 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
-from dominion.bots import GREENING, BIG_MONEY, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
+from solitaire import CHEAP_CARDS
+
 from dominion.batch import VecEnv
+from dominion.bots import BIG_MONEY, GREENING, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
 from dominion.evaluate import CAP, GOALS, ROWS, Evaluation, compare, evaluate
 from dominion.evolved import DATA, Genome, OwnAtLeast
 from dominion.solitaire import SETS, Driver, after_answer
@@ -33,12 +35,10 @@ from dominion.solitaire import SETS, Driver, after_answer
 TRAIN_SEED, CHOICE_SEED, REPORT_SEED = 1, 2, 10001
 BASIC = ("Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse")
 MAX_RULES = 16
-CHEAP = ("Cellar", "Chapel", "Moat", "Harbinger", "Merchant", "Vassal", "Village", "Workshop")
 
 
 def hand_written(kingdom: tuple[str, ...]) -> dict[str, Genome]:
     """The fixed rules of docs/research/solitaire-baselines.md that ``kingdom`` can run."""
-    plain = ("Province", "Gold", "Silver")
     found = {"money": Genome(BIG_MONEY), "money-greening": Genome(GREENING)}
     for card in ("Smithy", "Militia"):
         if card in kingdom:
@@ -59,9 +59,9 @@ def hand_written(kingdom: tuple[str, ...]) -> dict[str, Genome]:
         )
     for card in ("Militia", "Witch"):
         if card in kingdom:
-            rules = (Rule(plain[0]), Rule(plain[1]), Rule(card), Rule(plain[2]))
+            rules = (Rule("Province"), Rule("Gold"), Rule(card), Rule("Silver"))
             found[f"{card.lower()}-every"] = Genome(rules, (card,))
-    cheap = ("Estate", *(c for c in CHEAP if c in kingdom), "Curse")
+    cheap = ("Estate", *(c for c in CHEAP_CARDS if c in kingdom), "Curse")
     found["piles"] = Genome(tuple(Rule(c) for c in cheap))
     return found
 
@@ -195,6 +195,7 @@ def run(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: in
             raise
         TALLY["remeasured"] += 1
         return evaluate_past_unread_end(genome, kingdom, goal, seed, games, rows)
+
 
 def search(
     kingdom: str,
