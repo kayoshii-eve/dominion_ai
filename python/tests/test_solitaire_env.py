@@ -13,7 +13,7 @@ from dominion import bots, evolved, layout, solitaire, solitaire_env
 from dominion.evaluate import evaluate
 from dominion.layout import FIELDS
 from dominion.policies import choice_of
-from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter, advantages
+from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter, actions_played, advantages
 
 FIRST_GAME = solitaire.SETS["First Game"]
 IMPROVEMENTS = solitaire.SETS["Improvements"]
@@ -370,6 +370,11 @@ def hand_row(turn, phase, *, hand, in_play=(), deck=(), trash=(), played=(), vie
     obs[FIELDS["viewer"].offset] = viewer
     obs[FIELDS["turn_player"].offset] = turn_player
     return obs
+
+
+def test_an_action_played_twice_counts_twice_and_a_treasure_not_at_all():
+    row = hand_row(3, "action", hand=["Copper"], played=["Smithy", "Smithy", "Silver"])
+    assert actions_played(np.stack([row])).tolist() == [2]
 
 
 def test_the_trash_the_share_of_the_deck_seen_and_the_actions_of_a_hand_written_game():
