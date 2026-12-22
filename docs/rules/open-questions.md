@@ -860,7 +860,7 @@
 ## Q-0120 手元の出典で効果を全部は確かめられない Menagerie の Way 8種を、何を根拠に実装するか
 
 - 質問した日: 2026-12-22
-- 状態: 未回答
+- 状態: 未回答（2025 年の版のルールブックにも8種の効果はない。エンジンは8種を持たない）
 - 質問: Way of the Camel、Frog、Goat、Monkey、Mule、Otter、Pig、Worm の効果はどれか。
 - 分かっていること:
   - 手元の Menagerie のルールブックは、この8種の名前をセットの紹介に挙げるだけで、効果も札の画像もない（Way の解説は、簡単なものを省くと書く）。[確認: sources/rulebooks/Dominion-Menagerie-Rules.pdf の 13 ページ目から 16 ページ目]
@@ -928,6 +928,29 @@
   - A. 数える。廃棄はしたので、戻っても変わらない。
   - B. 数えない。
 - 回答（2026-12-22、出典から）: A。出典: Dominion-Alchemy-Rules の PDF 5 ページ目。反映先: [cards/menagerie.md](cards/menagerie.md) の Goatherd。
+
+## Q-0128 Inheritance の Estate が脇の札を使う使用に、Way を選べるようにするか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: Way は Estate の使用で尋ねる。その中の、脇の札の使用でも尋ねるか。
+- 分かっていること:
+  - [cards/menagerie.md](cards/menagerie.md) の「Way の一般の規則」は、脇の札の使用にも Way を使えるとする。
+  - エンジンは脇の札の使用に Way の選択を出さない。Way of the Mole、Owl、Ox、Sheep、Squirrel は Estate の使用で選んでも効果が同じで、違うのは脇の札の使用の回数だけである。Way of the Rat は、写しを獲得する札が Estate か脇の札かが違う。
+- 選択肢:
+  - A. 尋ねない。Way of the Rat と Inheritance の組は準備で拒む（エンジンが採る読み）。
+  - B. 尋ねる。自己検査の使用の記録も作り直す。
+
+## Q-0129 Way of the Rat は、写しを獲得できない時も Treasure を捨てられるか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: 山が空、または Supply にない札を Way of the Rat に使った時、Treasure を捨てられるか。
+- 分かっていること:
+  - ME p.14 は、獲得は Supply からだけだと書く。捨てることの条件は書かない。
+- 選択肢:
+  - A. 捨てられる。獲得はない（エンジンが採る読み）。
+  - B. 選択を出さない。
 
 ## Q-0130 Flagship の使い直しは、最初の使用の前か後か
 

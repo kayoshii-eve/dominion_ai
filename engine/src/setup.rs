@@ -63,6 +63,12 @@ pub enum SetupError {
         card: Option<CardId>,
         why: &'static str,
     },
+    /// A Way the engine does not run in this kingdom (`why`): a second Way, or Way of the Rat
+    /// with Inheritance.
+    Way {
+        card: CardId,
+        why: &'static str,
+    },
     /// A Trait, or the pile named for it, is wrong for it (`why`): a Trait goes on an Action or
     /// Treasure kingdom pile, one Trait a pile (DomPlunder p.3, p.4).
     Trait {
@@ -153,10 +159,10 @@ impl Runs {
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9), and Werewolf with the twelve Hexes and the two States
 /// they give (Dominion-Nocturne-Rules p.3, p.8, p.10, p.11); seventeen more Seaside cards (Seaside2nd
 /// p.4 to p.6); the Menagerie, Plunder and Adventures cards of the rows below; and the landscapes
-/// Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and Trade. A
+/// seven Ways, Inheritance, Cheap, Reckless, Tomb and Trade. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 130] = [
+const RUNS: [Runs; 136] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -230,6 +236,16 @@ const RUNS: [Runs; 130] = [
     // A landscape: its `WAY` hook writes the play of the set-aside card (1). It has no kind;
     // the set-aside card's own row counts for its play.
     row(id::WAY_OF_THE_MOUSE, 1, 0, 0),
+    // The other Ways, run in place of a card's instructions; their rows count as a kind's does.
+    // Mole: the Action, the pick, the draw; the pick's discard runs over the draw.
+    row(id::WAY_OF_THE_MOLE, 3, 2, 0),
+    row(id::WAY_OF_THE_OWL, 1, 0, 0),
+    row(id::WAY_OF_THE_OX, 1, 0, 0),
+    // The ask; its answer is the discard, then the gain and its window.
+    row(id::WAY_OF_THE_RAT, 1, 2, 0),
+    row(id::WAY_OF_THE_SHEEP, 1, 0, 0),
+    // A registration, not a step. The end-of-turn window fires the draw: within Clean-up's 4.
+    row(id::WAY_OF_THE_SQUIRREL, 0, 0, 0),
     // An Event: no `PLAY` hook. Bought, it writes `Event` over the Buy decision, which writes
     // the `Inherit` step and the ask: 3 frames, below Clean-up's 4.
     row(id::INHERITANCE, 0, 0, 0),
@@ -796,6 +812,11 @@ impl Kingdom {
         fires.filter(|_| r.trashes > 0).map_or(0, |fires| r.trashes - 1 + fires)
     }
 
+    /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
+    fn ways(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.landscapes.as_slice().iter().copied().filter(|&c| info(c).types.has(Types::WAY))
+    }
+
     /// Every card has a card file and is one the engine runs; Way of the Mouse has its card.
     fn check(&self) -> Result<(), SetupError> {
         let named = self.piles.as_slice().iter().chain(self.landscapes.as_slice());
@@ -825,6 +846,16 @@ impl Kingdom {
             if self.traits.as_slice()[..i].iter().any(|&(_, other)| other == pile) {
                 return refuse(pile, "has a Trait already");
             }
+        }
+        let mut ways = self.ways();
+        if let (Some(_), Some(card)) = (ways.next(), ways.next()) {
+            return Err(SetupError::Way { card, why: "a second Way: at most one a game" });
+        }
+        // The play of the card under the Estate token asks no Way (`turn::offers_way`), so the
+        // copy of that card could not be gained.
+        if self.has_inheritance() && self.ways().any(|w| w == id::WAY_OF_THE_RAT) {
+            let why = "not with Inheritance: the card under the token is offered no Way";
+            return Err(SetupError::Way { card: id::WAY_OF_THE_RAT, why });
         }
         match (self.has_mouse_way(), self.mouse) {
             (false, Some(c)) => Err(SetupError::Mouse { card: Some(c), why: "named without the Way" }),
@@ -997,7 +1028,8 @@ impl Kingdom {
     /// card where it lies, whose play can use the Way too. The set-aside card's own row counts
     /// for the deepest kind (`kinds` holds it).
     fn stack_bound_in(&self, table: &[Runs], plays: impl Fn(CardId) -> bool) -> usize {
-        let cards = self.bounded();
+        let mut cards = self.bounded();
+        cards.extend(self.ways());
         let rows = || cards.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
@@ -1038,7 +1070,8 @@ impl Kingdom {
     }
 
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
-        let kinds = self.bounded();
+        let mut kinds = self.bounded();
+        kinds.extend(self.ways());
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
         (later + holds) * Player::COUNT
@@ -1284,10 +1317,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            93,
+            99,
             "the whole base set, nineteen Seaside cards, seven Alchemy cards, thirteen Plunder cards, Treasure Trove, \
              Artificer, Magpie, Trade, Dungeon, Amulet, Guide, Transmogrify, Distant Lands, Miser, Ratcatcher, Royal \
-             Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, \
+             Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, the seven Ways, Inheritance, Cheap, \
              Reckless, Tomb and the Menagerie cards"
         );
     }
@@ -1316,9 +1349,12 @@ mod tests {
     #[test]
     fn each_hook_writes_the_frames_setup_counts() {
         for r in &RUNS {
-            if r.card == id::WAY_OF_THE_MOUSE {
+            if info(r.card).types.has(Types::WAY) {
                 // A landscape: its `WAY` hook, run in place of a Smithy's instructions.
-                let k = Kingdom::from_names(&["Smithy"], &["Way of the Mouse"]).and_then(|k| k.with_mouse("Village"));
+                let k = Kingdom::from_names(&["Smithy"], &[r.card.name()]).and_then(|k| match r.card {
+                    id::WAY_OF_THE_MOUSE => k.with_mouse("Village"),
+                    _ => Ok(k),
+                });
                 let mut s = k
                     .expect("a kingdom")
                     .start(Rules::default(), &mut crate::selfcheck::Capped::test(5))
@@ -1329,7 +1365,11 @@ mod tests {
                 let host = s.zones.enter_play(&s.kinds, P0, smithy, Loc::Hand(P0), s.pending.hosts(), &mut rng);
                 let host = host.expect("room");
                 let mut steps = Steps::new();
-                assert!(Impl::WayOfTheMouse.way(&s, &mut steps, Me::new(P0, host, This::InPlay(host), smithy)));
+                assert!(Impl::of(r.card).expect("a card file").way(
+                    &s,
+                    &mut steps,
+                    Me::new(P0, host, This::InPlay(host), smithy)
+                ));
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
@@ -1499,6 +1539,13 @@ mod tests {
             "Workshop cont",
             // A landscape has no kind: its play's frames are the set-aside card's row.
             "Way of the Mouse plan",
+            "Way of the Mole plan",
+            "Way of the Mole cont",
+            "Way of the Owl plan",
+            "Way of the Ox plan",
+            "Way of the Rat plan",
+            "Way of the Rat cont",
+            "Way of the Sheep plan",
             "Pooka trashes",
             "Pooka plan",
             "Pooka cont",

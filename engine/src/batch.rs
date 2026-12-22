@@ -1792,20 +1792,12 @@ mod tests {
         assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
     }
 
-    /// One kingdom, whatever cards setup accepts: Chapel, which trashes, and the base piles.
-    struct ChapelKingdom;
-
-    impl KingdomRule for ChapelKingdom {
-        fn generate(&self, _rng: &mut Rng) -> Result<Kingdom, SetupError> {
-            Kingdom::from_names(&["Chapel"], &[])
-        }
-    }
-
     #[test]
     fn a_done_row_gives_the_trash_of_the_ended_game() {
         let n = 8;
-        let mut env =
-            VecEnv::new(n, SEED, Rules::default(), Box::new(ChapelKingdom), DEFAULT_TURN_LIMIT).expect("n > 0");
+        // Chapel trashes, whatever cards setup accepts.
+        let kingdom = Box::new(FixedKingdom(Kingdom::from_names(&["Chapel"], &[]).expect("a kingdom")));
+        let mut env = VecEnv::new(n, SEED, Rules::default(), kingdom, DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
         let (mut rng, mut ended, mut trashed) = (Rng::new(SEED), 0, 0);
@@ -1830,27 +1822,31 @@ mod tests {
             }
         }
         assert!(trashed > 0, "no ended game had a card in the trash");
+    }
 
-        // The trash of the step that ends a game, which random answers may never reach: no
-        // Province is left and nothing costs 0, so Chapel's last pick ends the turn and the game.
-        let mut g = crate::selfcheck::kit::Game::new(&["Chapel"]);
-        for (card, held) in [(id::PROVINCE, 8), (id::COPPER, 46), (id::CURSE, 10)] {
-            g.drain(card, held);
-        }
-        g.arrange(Player::P0, &[id::CHAPEL, id::ESTATE], &[id::ESTATE; 2], &[], &[]);
+    /// Three piles are empty, Copper and Curse among them, so nothing is left to ask after
+    /// Chapel trashes the last card in hand, and that step ends the game.
+    #[test]
+    fn a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game() {
+        use crate::selfcheck::kit::{card, id, Game, P0};
+        let mut g = Game::new(&["Chapel"]);
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        g.drain(id::DUCHY, 8);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::ESTATE; 5], &[], &[]);
         g.action_phase();
         g.play(id::CHAPEL);
-        let (mut obs, mut mask) = (vec![0; encode::LEN], vec![false; Choice::SPACE]);
-        let wrote = actor_row(&g.s, &env.rows[0].kinds, &mut obs, &mut mask).expect("encodes").expect("a decision");
-        (env.rows[0].state, env.rows[0].offered) = (g.s, wrote.offered);
-        let mut actions: Vec<u16> =
-            (0..n).map(|i| a.mask(i).iter().position(|&legal| legal).expect("a legal choice") as u16).collect();
-        actions[0] = Choice::Card(id::ESTATE).index();
-        let held = i16::from(env.rows[0].state.observe(Player::P0).known(Zone::Trash, id::ESTATE));
-        env.step(&actions, &mut a.buffers()).unwrap();
-        assert!(a.done[0], "the pick ends the game");
-        let estate = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE);
-        assert_eq!((env.ended()[0].row, a.ended_trash[estate.expect("a base pile")]), (0, held + 1));
+        let kingdom = Box::new(FixedKingdom(Kingdom::from_names(&["Chapel"], &[]).expect("a kingdom")));
+        let mut env = VecEnv::new(1, SEED, Rules::default(), kingdom, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = check::Arrays::new(1);
+        env.reset(&mut a.buffers()).unwrap();
+        env.rows[0].state = g.s;
+        env.rows[0].offered = Offered::of(&g.s.legal());
+        let slot = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE).expect("the Estate pile");
+        let earlier = g.s.observe(Player::P0).known(Zone::Trash, id::ESTATE);
+        env.step(&[card(id::ESTATE).index() as u16], &mut a.buffers()).unwrap();
+        assert_eq!(env.ended().len(), 1, "the game is over");
+        assert_eq!(a.ended_trash[slot], i16::from(earlier) + 1);
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss

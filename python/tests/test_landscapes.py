@@ -183,3 +183,22 @@ def test_no_setup_message_states_a_maximum_of_zero():
     for landscapes, mouse in (([WAY], MOUSE), ([EVENT], None), ([WAY, EVENT], MOUSE)):
         dm.VecEnv(2, 1, KINGDOM, landscapes=landscapes, mouse=mouse).reset()
         dm.Game(KINGDOM, 1, landscapes=landscapes, mouse=mouse)
+
+
+def test_each_plain_way_is_offered_and_its_game_runs_to_the_end_from_python():
+    ways = ("Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep",
+            "Way of the Squirrel")
+    for way in ways:
+        g = dm.Game(KINGDOM, 7, landscapes=[way], auto_single=False)
+        policy = Uniform(7)
+        used = 0
+        for _ in range(20000):
+            if g.over:
+                break
+            actor = g.decision[0]
+            kind, asker, step = g.decision[2:]
+            _, mask = g.observe(actor)
+            choice = int(policy(None, mask[None])[0])
+            used += int(kind == 0 and step == WAY_CHOICE_STEP and choice != dm.STOP)
+            g.step(choice)
+        assert used > 0, way
