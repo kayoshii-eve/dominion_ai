@@ -1026,6 +1026,54 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
 
+# Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
+# self-check's recount.
+expect workers_village_without_its_buy "test result: FAILED" \
+  "edit src/cards/prosperity/worker_s_village.rs 's/p\.add_buys\(1\);//'" \
+  "cards::prosperity::worker_s_village::"
+expect monument_gives_two_tokens "test result: FAILED" \
+  "edit src/cards/prosperity/monument.rs 's/p\.add_vp\(me\.owner\(\), 1\);/p.add_vp(me.owner(), 2);/'" \
+  "cards::prosperity::monument::"
+expect bank_does_not_count_itself "test result: FAILED" \
+  "edit src/cards/prosperity/bank.rs 's/treasures\.min\(u8::MAX\.into\(\)\) as u8/treasures.saturating_sub(1).min(u8::MAX.into()) as u8/'" \
+  "cards::prosperity::bank::"
+expect expand_gains_two_more_only "test result: FAILED" \
+  "edit src/cards/prosperity/expand.rs 's/plus\(3\)/plus(2)/'" \
+  "cards::prosperity::expand::"
+expect bishop_a_token_a_coin "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/\.coins \/ 2;/.coins;/'" \
+  "cards::prosperity::bishop::"
+expect bishop_other_player_not_asked "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/p\.ask\(MayTrash \{ other: owner\.other\(\) \}\);//'" \
+  "cards::prosperity::bishop::"
+expect rabble_order_shown_to_the_attacker "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/p\.aside_to_deck\(self\.victim, card, false\);/p.aside_to_deck(self.victim, card, true);/'" \
+  "cards::prosperity::rabble::"
+expect city_buys_with_one_empty_pile "test result: FAILED" \
+  "edit src/cards/prosperity/city.rs 's/empty >= 2/empty >= 1/'" \
+  "cards::prosperity::city::"
+expect magnate_hides_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/magnate.rs 's/p\.reveal_hand\(owner\);//'" \
+  "cards::prosperity::magnate::"
+expect vault_draws_for_one_discard "test result: FAILED" \
+  "edit src/cards/prosperity/vault.rs 's/u8::from\(n == 2\)/u8::from(n >= 1)/'" \
+  "cards::prosperity::vault::"
+expect anvil_gains_up_to_five "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/Cost::coins\(4\)/Cost::coins(5)/'" \
+  "cards::prosperity::anvil::"
+expect anvil_left_to_play_all "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::prosperity::anvil::"
+expect forge_gains_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/prosperity/forge.rs 's/s\.cost_of\(card\) == Cost::coins\(self\.coins\)/s.cost_of(card).le(Cost::coins(self.coins))/'" \
+  "cards::prosperity::forge::"
+expect king_s_court_plays_twice "test result: FAILED" \
+  "edit src/cards/prosperity/king_s_court.rs 's/Some\(self\.me\), 3\)/Some(self.me), 2)/'" \
+  "cards::prosperity::king_s_court::"
+expect prosperity_record_blind_to_bank "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
+  "the_prosperity_records_report_a_wrong_count"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
