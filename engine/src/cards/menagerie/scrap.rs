@@ -324,7 +324,13 @@ mod tests {
     #[test]
     fn the_draw_is_hidden() {
         let worlds = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
-            g.arrange(P0, &[id::SCRAP, id::PROVINCE, x], &[y, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+            g.arrange(
+                P0,
+                &[id::SCRAP, id::PROVINCE, x],
+                &[y, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[],
+                &[],
+            );
             g.action_phase();
         });
         alike(P1, worlds, 1, playing(&[id::SCRAP, id::PROVINCE]));

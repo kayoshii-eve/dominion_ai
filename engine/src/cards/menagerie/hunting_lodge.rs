@@ -82,8 +82,7 @@ holds!(DiscardHand { owner });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 6] =
-        ["Hunting Lodge", "Throne Room", "Royal Carriage", "Overlord", "Possession", "Village"];
+    const PILES: [&str; 6] = ["Hunting Lodge", "Throne Room", "Royal Carriage", "Overlord", "Possession", "Village"];
     const LODGE: CardId = id::HUNTING_LODGE;
     const YES: Choice = Choice::Mode(0);
 
@@ -102,7 +101,8 @@ mod tests {
     /// discarded and five are drawn.
     #[test]
     fn keep_or_discard_the_hand() {
-        let mut g = ready(&[LODGE, id::ESTATE, id::ESTATE], &[id::DUCHY, id::GOLD, id::GOLD, id::GOLD, id::GOLD, id::GOLD]);
+        let mut g =
+            ready(&[LODGE, id::ESTATE, id::ESTATE], &[id::DUCHY, id::GOLD, id::GOLD, id::GOLD, id::GOLD, id::GOLD]);
         g.play(LODGE);
         assert_eq!(g.legal(), [Choice::Stop, YES]);
         let mut kept = g;
