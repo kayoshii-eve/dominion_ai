@@ -153,6 +153,20 @@ mod tests {
         assert_eq!((gained(&g), g.vp_tokens()), ([1, 0, 0], [1, 0]));
     }
 
+    /// The trash opens Tomb's window while the gain is still planned: both players observe that
+    /// state whole.
+    #[test]
+    fn the_gain_planned_under_tombs_window_is_public() {
+        let mut g = Game::traits(&PILES, &["Tomb"], &[]);
+        g.ask_everything();
+        g.arrange(P0, &[id::TRANSMUTE, id::VILLAGE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::TRANSMUTE);
+        g.step(card(id::VILLAGE));
+        assert_eq!(gained(&g), [0, 0, 0]);
+        assert_eq!([P0, P1].map(|p| g.s.observe(p).unreached()), [0, 0]);
+    }
+
     /// Dominion-Alchemy-Rules p.5: in a possessed turn the card is set aside and the possessor
     /// gains.
     #[test]
