@@ -40,4 +40,35 @@ jobs:
             prototypes/rust
             engine
             python
+      # A mutation shard that passed with the same inputs (ci/mutation-inputs.sh) is not run again.
+      # The record is saved only after the shard passed; a pull request sees its own records and
+      # those of main, never another pull request's.
+      - name: inputs of the mutation shard
+        id: inputs
+        if: startsWith(matrix.part, 'mutations-')
+        run: |
+          word=$(ci/mutation-inputs.sh)
+          echo "key=passed-${{ matrix.part }}-of-${{ strategy.job-total }}-$word" >>"$GITHUB_OUTPUT"
+      - name: record of the shard with these inputs
+        id: passed
+        if: startsWith(matrix.part, 'mutations-')
+        uses: actions/cache/restore@v6
+        with:
+          path: mutation-record
+          key: ${{ steps.inputs.outputs.key }}
+      - name: the shard passed before with these inputs
+        if: steps.passed.outputs.cache-hit == 'true'
+        run: cat mutation-record/passed
       - run: ci/run.sh --part ${{ matrix.part }} --parts ${{ strategy.job-total }}
+        if: steps.passed.outputs.cache-hit != 'true'
+      - name: record that the shard passed
+        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true'
+        run: |
+          mkdir mutation-record
+          echo "${{ matrix.part }} passed at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >mutation-record/passed
+      - name: save the record
+        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: mutation-record
+          key: ${{ steps.inputs.outputs.key }}
