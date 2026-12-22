@@ -21,9 +21,9 @@ from dominion.bots import View  # noqa: E402
 from dominion.learn import imitate, ppo  # noqa: E402
 from dominion.evaluate import evaluate  # noqa: E402
 from dominion.learn.features import featurize  # noqa: E402
-from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
+from dominion.learn.net import NetConfig, PolicyValueNet, to_torch  # noqa: E402
 from dominion.learn.ppo import Collector, Config, Decisions, Trainer, estimate, update  # noqa: E402
-from dominion.policies import BigMoney  # noqa: E402
+from dominion.policies import BigMoney, choice_of  # noqa: E402
 from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter  # noqa: E402
 
 FIRST_GAME = solitaire.SETS["First Game"]
@@ -137,25 +137,25 @@ def test_the_better_actions_probability_rises():
     assert after[0, a] > before[0, a] and after[0, b] < before[0, b]
 
 
-def test_the_uniform_pull_raises_an_action_the_policy_never_draws_and_entropy_does_not():
-    model = net()
-    batch = hand_batch(model, 1)
-    with torch.no_grad():
-        model.policy.bias[dm.STOP] = -20.0
-    assert batch.mask[0, dm.STOP]
+@pytest.mark.parametrize("own_output", [True, False])
+def test_only_with_its_own_card_vectors_does_training_leave_a_card_never_offered_where_it_was(own_output):
+    torch.manual_seed(0)
+    model = PolicyValueNet(NetConfig(own_output=own_output))
+    batch = hand_batch(model)
+    never = [choice_of("Province"), choice_of("Chapel")]  # no coins for one, no pile for the other
+    assert not batch.mask[:, never].any()
+    seen = featurize(batch.obs[:1], batch.mask[:1])
+    offered = seen._replace(mask=np.ones_like(seen.mask))
 
-    def stop_after(**changes) -> float:
-        trained = copy.deepcopy(model)
-        sgd = torch.optim.SGD(trained.parameters(), lr=1.0)
-        alone = config(epochs=1, value_coef=0.0, **changes)
-        update(trained, sgd, batch, np.zeros(1), np.zeros(1), alone, torch.Generator())
+    def apart() -> float:
         with torch.no_grad():
-            return float(trained(to_torch(featurize(batch.obs, batch.mask)))[0][0, dm.STOP])
+            log_policy = model(to_torch(offered))[0][0]
+        return float(log_policy[never[0]] - log_policy[never[1]])
 
-    with torch.no_grad():
-        before = float(model(to_torch(featurize(batch.obs, batch.mask)))[0][0, dm.STOP])
-    assert stop_after() < before + 0.01
-    assert stop_after(uniform_coef=0.01) > before + 0.01
+    before = apart()
+    adam = torch.optim.Adam(model.parameters(), lr=1e-2)
+    update(model, adam, batch, np.arange(32.0), np.full(32, -50.0), config(), torch.Generator())
+    assert (apart() == before == 0.0) if own_output else (apart() != before)
 
 
 class Recorded:

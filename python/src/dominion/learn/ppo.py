@@ -82,7 +82,6 @@ class Config:
     minibatch: int = 4096
     lr: float = 3e-4
     entropy: float = 0.01
-    uniform_coef: float = 0.0
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     value_scale: float = 10.0
@@ -281,10 +280,6 @@ def loss_of(
     value_loss = (value - returns / config.value_scale).square().mean()
     entropy = -(log_policy.exp() * log_policy).sum(1).mean()
     loss = policy_loss + config.value_coef * value_loss - config.entropy * entropy
-    if config.uniform_coef:
-        legal = features.mask
-        unlikely = -((log_policy * legal).sum(1) / legal.sum(1)).mean()
-        loss = loss + config.uniform_coef * unlikely
     with torch.no_grad():
         measured = {
             "policy_loss": float(policy_loss),
