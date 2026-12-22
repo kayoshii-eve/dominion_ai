@@ -1352,6 +1352,26 @@ mod tests {
             "The Swamp's Gift plan",
             "The Wind's Gift plan",
             "The Wind's Gift cont",
+            "Werewolf plan",
+            "Bad Omens plan",
+            "Bad Omens cont",
+            "Delusion plan",
+            "Envy plan",
+            "Fear plan",
+            "Fear cont",
+            "Greed plan",
+            "Haunting plan",
+            "Haunting cont",
+            "Locusts trashes",
+            "Locusts plan",
+            "Locusts cont",
+            "Misery plan",
+            "Plague plan",
+            "Poverty plan",
+            "Poverty cont",
+            "War trashes",
+            "War plan",
+            "War cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1856,6 +1876,45 @@ mod tests {
         println!("20,000 kingdoms of pool 37 with Druid: refused {refused}; worst accepted stack bound {worst}");
         println!("refused by: {why:?}");
         assert!(refused * 20 < 20_000, "{refused}");
+    }
+
+    /// Werewolf's bounds. A Hex's frames are under one more than a card's own, the step that puts it
+    /// on the discard pile, and no State adds a pending entry or a pinned record. The count of the
+    /// kingdoms Werewolf makes setup refuse, among those of pool 38 that it accepts, by the reason.
+    #[test]
+    fn werewolf_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        let (plain, wolf) = (b(&["Village"]), b(&["Village", "Werewolf"]));
+        println!("Village {plain:?}, with Werewolf {wolf:?}");
+        assert_eq!((wolf.0 - plain.0, wolf.1 - plain.1, wolf.2 - plain.2), (2, 0, 0));
+
+        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
+        let mut rng = Rng::new(39);
+        let (mut refused, mut worst) = (0u32, 0);
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::DRUID_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            let free = (0..k.piles.len()).rfind(|&i| {
+                let pile = k.piles.as_slice()[i];
+                pile != id::DRUID && k.traits.as_slice().iter().all(|&(p, _)| p != pile)
+            });
+            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::WEREWOLF;
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(e) => {
+                    refused += 1;
+                    let key = (names(k.landscapes.as_slice()).join("+"), k.mouse.map(CardId::name), format!("{e:?}"));
+                    *why.entry(key).or_insert(0) += 1;
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 38 with Werewolf: refused {refused}; worst accepted stack bound {worst}");
+        println!("refused by: {why:?}");
+        assert!(refused * 10 < 20_000, "{refused}");
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

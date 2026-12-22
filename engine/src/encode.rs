@@ -444,7 +444,8 @@ impl Kinds {
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game. So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
-/// the end of the turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
+/// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. Pooka is
+/// no refusal: its Heirloom is a kind of the row (`card`), placed as
 /// any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -456,6 +457,9 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             card: id::DRUID,
             why: "encoding version 3 has no field for Druid's Boons",
         });
+    }
+    if obs.has_hexes() {
+        return Err(SetupError::NotEncoded { card: id::WEREWOLF, why: "encoding version 3 has no field for the States" });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
@@ -1173,6 +1177,23 @@ mod tests {
         }
         let drawn = crate::batch::accepted_kingdom_cards();
         assert!(drawn.contains(&id::POOKA) && !drawn.contains(&id::DRUID), "{drawn:?}");
+    }
+
+    /// The encoding refuses a game with Werewolf by its own message: both players see the States,
+    /// and a row has no field for them. The kingdoms the batch environment draws leave it out.
+    #[test]
+    fn a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it() {
+        let g = crate::selfcheck::kit::Game::new(&["Werewolf"]);
+        for viewer in [P0, P1] {
+            match check_setup(&g.s.observe(viewer)) {
+                Err(SetupError::NotEncoded { card, why }) => {
+                    assert_eq!(card, id::WEREWOLF);
+                    assert!(why.contains("encoding version 3") && why.contains("the States"), "{why}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(!crate::batch::accepted_kingdom_cards().contains(&id::WEREWOLF));
     }
 
     /// A game without a Way has no landscape and no set-aside card in the row.

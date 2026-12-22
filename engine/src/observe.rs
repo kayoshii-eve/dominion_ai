@@ -605,6 +605,11 @@ impl Observation {
         StateCard::ALL.into_iter().filter(move |&st| self.masked.holds_state(p, st))
     }
 
+    /// Whether the game has the Hexes, and with them the States (a Doom card is in it).
+    pub(crate) fn has_hexes(&self) -> bool {
+        self.masked.fate.hexes | self.masked.fate.hexes_discard != 0
+    }
+
     /// The Hexes in the Hex discard pile, public to both players as each was turned over:
     /// ascending, since the order has no meaning.
     pub fn hex_discard(&self) -> impl Iterator<Item = CardId> + '_ {

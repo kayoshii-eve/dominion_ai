@@ -2524,6 +2524,61 @@ mod tests {
         assert_eq!(forgotten(&read(buy, shuffle(P0))).answer, buy);
     }
 
+    /// P1 follows Famine with the deck `a` in world A and `b`, the same cards, in world B; viewer P0.
+    fn famine_pair(a: [CardId; 5], b: [CardId; 5]) -> ([State; 2], [Read; 2]) {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let world = |deck: [CardId; 5], chance: &WorldChance| {
+            let mut g = Game::new(&["Werewolf", "Village", "Smithy"]);
+            g.arrange(P0, &[id::WEREWOLF, id::WEREWOLF], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::ESTATE; 5], &deck, &[], &[]);
+            g.set_hexes(&[id::FAMINE]);
+            g.action_phase();
+            g.until(P0, Phase::Night);
+            let c = Choice::Card(id::WEREWOLF);
+            let d = g.s.decision().expect("Night");
+            let (x, _, shown, _) = world_step(&g.s, chance, c).expect("P0 plays a Werewolf");
+            (x, Read { answer: public_answer(&d, c), shown })
+        };
+        let (ca, cb) = WorldChance::pair(P0, &mut Rng::new(5));
+        let ((sa, ra), (sb, rb)) = (world(a, &ca), world(b, &cb));
+        ([sa, sb], [ra, rb])
+    }
+
+    /// The cards Famine shuffled back end the proof of what was revealed, and only they: the
+    /// Action it discards is still read, and so is the reveal when no shuffle follows it.
+    #[test]
+    fn famine_forgets_the_cards_it_shuffled_back_and_no_others() {
+        use crate::selfcheck::kit::{P0, P1};
+        let differs = [
+            [id::COPPER, id::COPPER, id::ESTATE, id::SILVER, id::GOLD],
+            [id::COPPER, id::SILVER, id::ESTATE, id::COPPER, id::GOLD],
+        ];
+        let ([a, b], [ra, rb]) = famine_pair(differs[0], differs[1]);
+        assert_ne!(ra, rb);
+        assert_eq!(a.observe(P0).deck_position(P1, 0), b.observe(P0).deck_position(P1, 0));
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: true }));
+
+        let ([a, b], [ra, rb]) = famine_pair(
+            [id::COPPER, id::VILLAGE, id::ESTATE, id::SMITHY, id::GOLD],
+            [id::COPPER, id::SMITHY, id::ESTATE, id::VILLAGE, id::GOLD],
+        );
+        assert_ne!(forgotten(&ra), forgotten(&rb), "the Action discarded is read");
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Observed));
+
+        let ([a, b], reads) = famine_pair(differs[0], differs[1]);
+        let [ra, rb] = reads.map(|mut r| {
+            r.shown.retain(|e| e.verb != SHUFFLED_BACK);
+            r
+        });
+        assert!(read_apart(&a, &b, P0, &ra, &rb).is_err(), "a reveal with no shuffle after it");
+
+        let ([_, _], [ra, _]) = famine_pair([id::VILLAGE, id::VILLAGE, id::SILVER, id::GOLD, id::GOLD], differs[0]);
+        let moved = |r: &Read, verb| r.shown.iter().find(|e| e.verb == verb).map(|e| (e.cards.total(), e.moved));
+        assert_eq!((moved(&ra, REVEALED), moved(&ra, SHUFFLED_BACK)), (Some((3, 0)), Some((1, 1))));
+        let f = forgotten(&ra);
+        assert_eq!((moved(&f, REVEALED), moved(&f, SHUFFLED_BACK)), (Some((2, 3)), Some((0, 1))));
+    }
+
     /// Pair 5373 of `hand_worlds` in `obscheck 3000 5 12000 20261995 1000` (pool 33), reduced:
     /// P0, in Debt with no coin, plays a Potion in world A and plays nothing in world B. The Buy
     /// decision then offers only Stop, Clean-up discards everything, and the draw shuffles the

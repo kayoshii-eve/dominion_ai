@@ -426,6 +426,11 @@ impl DruidRecord {
         let Some(&Entry::Moved { player: p, verb: Verb::RevealInPlace, cards: ref shown, .. }) = last else {
             return true;
         };
+        // Played at Night (by a Vassal the Way of the Mouse set aside), a Will-o'-Wisp may leave no
+        // decision before Clean-up, whose draw takes the card: the log sorts it before the reveal.
+        if log.iter().any(|e| matches!(e, Entry::Moved { player, verb: Verb::Cleanup, .. } if *player == p)) {
+            return true;
+        }
         self.counts.shown_left += 1;
         let top = s.observe(p.other()).deck_position(p, 0);
         matches!(top, Some(Position::Known(card)) if shown.contains(&card))
@@ -3313,6 +3318,80 @@ mod tests {
         let mut drew = chosen;
         drew.see(Some(&early.s), &trashes, window, card(id::THE_RIVERS_GIFT));
         assert!(drew.wrong.is_some_and(|w| w.contains("before the hand for the next turn")), "{:?}", drew.wrong);
+    }
+
+    /// Both agents play Werewolf by day and at Night, and every Hex is turned over and received and
+    /// every State taken by each.
+    #[test]
+    fn selfcheck_runs_clean_with_werewolf() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 39, agent, turn_cap: 400, pool: &WEREWOLF_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let w = r.werewolves;
+            assert!(w.games > 200 && w.returned > 10 && w.trashed > 10, "{w:?}");
+            assert!(w.turned.iter().zip(w.received).all(|(&t, n)| n > 5 && t >= n), "{w:?}");
+            assert!(w.taken.iter().filter(|&&n| n > 5).count() >= 3, "{w:?}");
+        }
+    }
+
+    /// The Hex record reports what differs from the log: a Hex turned over by nothing, a receipt
+    /// and a State that no Hex gives, a State that stays or goes unsaid, a turn's rule that no
+    /// State set, a Hex missing from both piles, a purchase at Night, a card put back in sight of
+    /// the other player.
+    #[test]
+    fn the_hex_record_reports_each_difference() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Werewolf", "Village"]);
+        g.arrange(P0, &[id::WEREWOLF; 3], &[id::COPPER; 9], &[], &[]);
+        g.arrange(P1, &[id::ESTATE; 5], &[id::COPPER; 9], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Night);
+        let record = HexRecord::of(&g.s).expect("a game with Werewolf");
+        let says = |r: HexRecord, s: &State, log: &[Entry]| {
+            let mut r = r;
+            r.differs(s, s, log).unwrap_or_default()
+        };
+        assert_eq!(says(record, &g.s, &[]), "");
+        let turned = Entry::Fate { deck: FateDeck::Hexes, index: 0 };
+        let plays = Entry::Played { player: P0, card: id::WEREWOLF, how: crate::view::Play::Entered };
+        let state = |taken| Entry::State { player: P1, state: StateCard::Deluded, taken };
+        let mut unasked = g.s;
+        unasked.fate.hexes &= !1;
+        for (log, s, says_so) in [
+            (vec![turned.clone()], &unasked, "a Hex turned over in Night with 0 owed"),
+            (vec![plays.clone()], &g.s, "1 Hexes not turned over"),
+            (vec![plays.clone(), turned.clone(), turned.clone()], &unasked, "with 0 owed"),
+            (vec![plays, turned], &unasked, "did not come"),
+            (vec![Entry::Received { player: P1, fate: id::GREED }], &g.s, "was not turned over for them"),
+            (vec![state(true)], &g.s, "which no Hex gave"),
+            (vec![state(false)], &g.s, "which they did not hold"),
+            (vec![], &unasked, "the Hex deck is"),
+        ] {
+            let e = says(record, s, &log);
+            assert!(e.contains(says_so), "{log:?}: {e}");
+        }
+        let mut held = g;
+        held.hold(P1, StateCard::Miserable);
+        assert!(says(record, &held.s, &[]).contains("holds the States"), "{}", says(record, &held.s, &[]));
+        let mut kept = g;
+        kept.hold(P0, StateCard::Deluded);
+        let mut holder = record;
+        holder.held[0].take(StateCard::Deluded);
+        assert!(says(holder, &kept.s, &[]).contains("still held in the Night phase"));
+        let mut ruled = g.s;
+        ruled.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
+        assert!(says(record, &ruled, &[]).contains("the turn's rules are"));
+        let night = g.s.decision().expect("Night");
+        let mut bought = record;
+        bought.see(&g.s, night, card(id::VILLAGE));
+        assert!(says(bought, &g.s, &[]).contains("no Night card"));
+        let mut haunted = record;
+        haunted.haunted = Some(P1);
+        assert_eq!(says(haunted, &g.s, &[]), "");
+        let mut shown = g;
+        shown.show_top(P1, 1);
+        assert!(says(haunted, &shown.s, &[]).contains("put back for Haunting"));
     }
 
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
