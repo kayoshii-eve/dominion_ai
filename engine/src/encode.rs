@@ -460,7 +460,10 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         });
     }
     if obs.has_hexes() {
-        return Err(SetupError::NotEncoded { card: id::WEREWOLF, why: "encoding version 3 has no field for the States" });
+        return Err(SetupError::NotEncoded {
+            card: id::WEREWOLF,
+            why: "encoding version 3 has no field for the States",
+        });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }

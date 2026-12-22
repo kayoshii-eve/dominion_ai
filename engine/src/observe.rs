@@ -35,7 +35,7 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, Types, StateCard, HEXES};
+use crate::ids::{CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State};
 use crate::turn::{Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};

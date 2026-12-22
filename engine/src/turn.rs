@@ -3229,7 +3229,8 @@ mod boon_tests {
             g.s.stack.push(super::step(NEXT));
             g.s.run_with(&mut watched, &mut crate::frame::Steps::new());
             let log = watched.journal.seen_by(P1);
-            let Some(&Entry::Received { player: P0, fate: boon }) = log.iter().find(|e| matches!(e, Entry::Received { .. }))
+            let Some(&Entry::Received { player: P0, fate: boon }) =
+                log.iter().find(|e| matches!(e, Entry::Received { .. }))
             else {
                 panic!("a Boon received in P1's log: {log:?}")
             };

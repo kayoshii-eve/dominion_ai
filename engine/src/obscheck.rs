@@ -1214,9 +1214,7 @@ fn forgotten_with_the_pile(read: &Read) -> Read {
             let mut i = 0;
             shown.retain(|x| {
                 i += 1;
-                !(i - 1 < j
-                    && x.player == e.player
-                    && matches!(x.verb, REVEALED | "discard face up" | TOP | TOGETHER))
+                !(i - 1 < j && x.player == e.player && matches!(x.verb, REVEALED | "discard face up" | TOP | TOGETHER))
             });
         }
     }
