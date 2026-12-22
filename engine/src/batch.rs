@@ -1792,11 +1792,33 @@ mod tests {
         assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
     }
 
+    /// One kingdom, whatever cards setup accepts: Chapel trashes, and so does the Event Trade,
+    /// whose pick with the last Buy ends the turn, and with it a game that is over.
+    struct TradeKingdom;
+
+    impl KingdomRule for TradeKingdom {
+        fn generate(&self, _rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            let piles = [
+                "Chapel",
+                "Village",
+                "Smithy",
+                "Market",
+                "Festival",
+                "Laboratory",
+                "Council Room",
+                "Moat",
+                "Workshop",
+                "Remodel",
+            ];
+            Kingdom::from_names(&piles, &["Trade"])
+        }
+    }
+
     #[test]
     fn a_done_row_gives_the_trash_of_the_ended_game() {
         let n = 8;
         let mut env =
-            VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+            VecEnv::new(n, SEED, Rules::default(), Box::new(TradeKingdom), DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
         let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
