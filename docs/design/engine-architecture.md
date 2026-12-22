@@ -1205,7 +1205,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる札の 11 山で最も大きい王国は 111（`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 111 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 111 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | Inheritance の Estate の使用の鎖 | 準備で拒否 | Inheritance のある王国では、`stack_bound` が、脇の札になりうる札（王国の Command でも Duration でもない 4 コイン以下の Action）か Way の札が札を使う時は Estate 14 枚（山 8 と初期の 3 ずつ）の1枚ごとに3段、そうでなければ2段を足し、`pinned_bound` は前の場合に 14 を足す（`Kingdom::heir_levels`）。11 山の最も深い王国で 67 が 109、Way に Vassal を置くと 289 で、どちらも `STACK_CAP` に収まる（下の「Inheritance の単位」）。 |
-| 待つ効果の脇の札 `WAITING_CAP` | 60 | 準備の `waiting_bound` が、Haven のある王国で導く。1枚の Haven が一度に待たせる札は、使用1回に1枚である。場の Haven 10 枚は、手札から1回か Throne Room で2回使われ、Royal Carriage 10 枚が1回ずつ使い直し、Reckless はその全部を2倍にするので、(10 × 2 + 10) × 2 = 60。Band of Misfits、Overlord、Inheritance、Way of the Mouse は Duration を使えない。満杯の列への移動は何もしない。 |
+| 待つ効果の脇の札 `WAITING_CAP` | 80 | 準備の `waiting_bound` が、Haven のある王国で導く。1枚の Haven が一度に待たせる札は、使用1回に1枚である。場の Haven 10 枚は、手札から1回、Throne Room で2回、King's Court で3回使われ、Royal Carriage 10 枚が1回ずつ使い直し、Reckless はその全部を2倍にするので、(10 × 3 + 10) × 2 = 80。Band of Misfits、Overlord、Inheritance、Way of the Mouse は Duration を使えない。満杯の列への移動は何もしない。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |
 | `PlayRef::gen`、`InPlay::next_seq` | `u8` で巡回 | panic しない。1つの記録が 256 回使い回されると、古い参照が一致しうる。後の作業。 |
@@ -1570,7 +1570,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - `RUNS` に 12 行を足した。
 - まとめて廃棄する札が 4 枚（Chapel の上限）を超える時は、自分のトリガーを持たない札の窓を札ごとに積まず、種類ごとに数を持つ手順 `Step::TrashWindows` を1つ積む。窓が開く順は札ごとに積む時と同じである。自分のトリガーを持つ札（Rats、Squire、Hunting Grounds、Catacombs）は、順を選べるように1枚に1つの窓のままにする。Forge の `trashes` は種類の上限（`MAX_KINDS`）で、`trash_bound` はこれに、王国にある自分のトリガーを持つ札の山の枚数を足す。
 - King's Court のある王国は、1回の使用を3回まで数える（`waiting_bound`）。King's Court は `pins` が 1 である。
-- プール 53 の王国 20,000 個に King's Court を必ず入れると、setup は 11 個を拒む。理由はどれも「待って脇に置く札」の容量で、フレームの積み（512）ではない。受け付けた王国の積みの上限は最大 333 である（`cargo test --release --lib prosperity_bounds -- --nocapture`）。
+- プール 53 の王国 20,000 個に King's Court を必ず入れても、setup は1つも拒まない。受け付けた王国の積みの上限は最大 333 である（`cargo test --release --lib prosperity_bounds -- --nocapture`）。
 
 ### 確かめ
 

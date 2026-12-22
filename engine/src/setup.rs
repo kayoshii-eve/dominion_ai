@@ -2162,9 +2162,8 @@ mod tests {
         assert!(refused.iter().all(|&(_, n)| n * 20 < 20_000), "{refused:?}");
     }
 
-    /// King's Court is ten more cards that play a card, so some of the deepest chains no longer
-    /// fit: setup refuses those kingdoms by the stack. Forge, whose set is of any size, is not
-    /// refused with Tomb.
+    /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
+    /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
     #[test]
     fn prosperity_bounds_and_the_kingdoms_setup_refuses() {
         let forge = Kingdom::from_names(&["Village", "Forge"], &["Tomb"]).expect("runs");
