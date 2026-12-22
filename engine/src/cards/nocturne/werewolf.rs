@@ -182,8 +182,7 @@ mod tests {
     /// position.
     fn assert_knows(g: &Game, hand: &[(CardId, u8)], top: &[CardId], discard: &[(CardId, u8)], of: &str) {
         let seen = g.s.observe(P0);
-        for (zone, at, want) in
-            [(Zone::Hand(P1), Loc::Hand(P1), hand), (Zone::Discard(P1), Loc::Discard(P1), discard)]
+        for (zone, at, want) in [(Zone::Hand(P1), Loc::Hand(P1), hand), (Zone::Discard(P1), Loc::Discard(P1), discard)]
         {
             for &(c, n) in want {
                 assert_eq!(seen.known(zone, c), n, "{of}: {} in {at:?}", c.name());
