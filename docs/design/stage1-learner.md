@@ -172,7 +172,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 単位（各 100 回の道具の呼び出しより少なく、この順）:
 
-`python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）と `python/src/dominion/evaluate.py` がある。単位 1 は前者を前提にする。
+モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）があり、例 `python/examples/solitaire.py` はそれを呼ぶ。テストは `python/tests/test_solitaire.py` にある。1 と 2 はそのモジュールを前提にする。
 
 1. **1人用の環境**（前提: one-player-form.md の単位 1、`python/src/dominion/solitaire.py` が main にあること）: そのモジュールに、目標と上限 C を受け取り、学習者の行だけを返し、行ごとの報酬と課題の終わりを付ける環境を足す。目標 1 の後を終わりまで進める規則も置く。テストは `python/tests/test_solitaire.py`。依存なし。
 2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.evaluate` が評価（下の手順）を持ち、6 組 × 3 目標の固定の規則の表は [solitaire-baselines.md](../research/solitaire-baselines.md) にある。依存なし。

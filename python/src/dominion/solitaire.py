@@ -198,6 +198,9 @@ class Driver:
             game = int(batch.ended_game[i])
             turns = {k: int(t[i]) for k, t in self._turn_at.items() if t[i]}
             if batch.ended_limit[i]:
+                if mine[i]:  # the cut followed the learner's answer, which no later row shows
+                    end = int(own_turn[i])
+                    turns.update({k: end for k in PROVINCE_GOALS if k not in turns and final_provinces[i] >= k})
                 ended.append(Ended(game, True, turns, None, None, None))
             else:
                 assert mine[i], f"game {game} ended after the idle seat's decision"
@@ -272,7 +275,8 @@ def run(
 ) -> Results:
     """Plays until ``games`` games have ended with ``learner(obs, mask) -> actions`` answering
     the learner's rows (``Driver``), and collects the first ``games`` in the order they ended (by
-    step, then by row). Which games those are depends on ``env.n``. ``decisions`` and ``forced``
+    step, then by row). Which games those are depends on ``env.n``, and the first ``games`` to end
+    lean towards short games. ``decisions`` and ``forced``
     count every row answered, those of games left unfinished too."""
     out = Results()
     driver = Driver(env, province_points)
