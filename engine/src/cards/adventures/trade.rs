@@ -59,11 +59,17 @@ mod tests {
     /// Gold) and `rest` left in hand.
     fn buying(golds: usize, rest: &[CardId]) -> Game {
         let kingdom = Kingdom::from_names(&["Festival"], &["Trade"]).expect("a kingdom");
-        let mut g = Game::of(kingdom, Rules::default(), 17);
+        buying_in(Game::of(kingdom, Rules::default(), 17), golds, rest)
+    }
+
+    fn buying_in(mut g: Game, golds: usize, rest: &[CardId]) -> Game {
         let hand = [&[id::FESTIVAL][..], &vec![id::GOLD; golds], rest].concat();
         g.arrange(P0, &hand, &[id::COPPER; 10], &[], &[]);
         g.action_phase();
         g.play(id::FESTIVAL);
+        if g.asks().is_some_and(|a| a.1 == Asker::Turn(Phase::Action)) {
+            g.step(Choice::Stop);
+        }
         for _ in 0..golds {
             g.step(card(id::GOLD));
         }
@@ -151,6 +157,29 @@ mod tests {
             g.next_turn();
         }
         assert_eq!(g.count(Loc::Trash, id::ESTATE), before, "it went back to its owner");
+    }
+
+    /// With Tomb and `auto_single` off, the window of each trashed card asks while the Silvers
+    /// still wait to be gained. Which pile they come from is public: no observation leaves a
+    /// field of them out.
+    #[test]
+    fn the_silvers_waiting_behind_a_trash_window_are_public() {
+        let kingdom = Kingdom::from_names(&["Festival"], &["Trade"]).expect("a kingdom");
+        let kingdom = kingdom.with_landscape("Tomb").expect("Tomb");
+        let g = Game::of(kingdom, Rules { auto_single: false }, 17);
+        let mut g = buying_in(g, 1, &[id::ESTATE, id::ESTATE]);
+        g.step(EVENT);
+        g.step(card(id::ESTATE));
+        g.step(card(id::ESTATE));
+        let mut windows = 0;
+        while g.asks().is_some_and(|a| a.1 == Asker::Turn(Phase::Buy) && a.2 == 1) {
+            assert_eq!(g.count(Loc::Discard(P0), id::SILVER), 0, "the Silvers have not come yet");
+            assert_eq!([P0, P1].map(|p| g.s.observe(p).unreached()), [0, 0]);
+            windows += 1;
+            g.step(g.legal()[0]);
+        }
+        assert!(windows >= 2, "a window for each Estate: {windows}");
+        assert_eq!(g.count(Loc::Discard(P0), id::SILVER), 2);
     }
 
     /// The cards kept are the owner's to know.
