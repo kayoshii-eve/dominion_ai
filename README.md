@@ -116,7 +116,7 @@ for _ in range(100):
 
 ### A named kingdom with landscapes
 
-`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. A game with Tomb, Druid, Island, Haven or Native Village is refused: the engine runs them, but a row has no field for victory tokens, for Druid's three Boons, for the mats or for cards that wait set aside. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
+`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. A game with Tomb, Druid, Werewolf, Island, Haven or Native Village is refused: the engine runs them, but a row has no field for victory tokens, for Druid's three Boons, for the States a player holds, for the mats or for cards that wait set aside. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
 
 ```python
 import dominion as dm
@@ -158,7 +158,7 @@ The row holds what the observation's public readers return (the table in the des
 - What is known about the decks and about the viewer's own cards (`Seen`, `own_unseen`): who has seen each deck position, what the other player knows of the viewer's own hand and discard pile, and how the viewer's own deck splits between cards with no fixed order yet and positions already fixed by a shuffle that nobody has seen. A policy cannot tell which of its own cards the other player has seen, so it cannot tell what that player may infer about its hand.
 - The frames (`Stack`, `unreached`): the public fields of the paused card effects, and a count of the frame fields the observation could not hide (`Observation::unreached`, 0 at every decision of the cards setup accepts; the batch check fails otherwise). A policy sees the decision being asked (`asker`, `step`) but not what the effect that asked it has stored.
 - Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and `outpost_played` says whether an Outpost's own instructions were followed this turn (0 for an Outpost used for Way of the Mouse).
-- Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. Of the cards the engine runs, only Druid uses them, and a game with Druid is refused.
+- Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. Of the cards the engine runs, only Druid and Werewolf use them, and a game with either is refused.
 
 A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row. `dm.layout.get` refuses a row of another length and does not read that entry, so a caller that takes rows from another build compares `obs[..., 0]` with `dm.ENCODING_VERSION` itself.
 

@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard, Types};
+use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::State;
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
@@ -611,13 +611,13 @@ impl<'a, C> Plan<'a, C> {
 
     /// Discard pile to the top of the deck after a search of the pile, seen by the owner.
     pub(crate) fn discard_to_deck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: false })
+        self.step(Step::DiscardToDeck { player: p, card })
     }
 
-    /// Discard pile to the top of the deck, a card the effect names, so both players know it
-    /// (Bad Omens' Coppers).
-    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: true })
+    /// `n` copies of a card the effect names from the discard pile to the top of the deck at once,
+    /// so both players know them (Bad Omens' Coppers).
+    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToDeckShown { player: p, card, n })
     }
 
     /// Hand to the open set-aside group, face up.
@@ -646,12 +646,13 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::TrashFromDeck { player: p, i })
     }
 
-    /// Among the known top positions of `p`'s deck from position `at` down, moves a card of
-    /// kind `card` up to position `at` (0 is the top). Seen by the owner. Repeated for
+    /// Of the known cards `p` puts back at deck positions `at` to `end` (0 is the top, `end` not
+    /// included), a card of kind `card` goes to position `at`. Seen by the owner. Repeated for
     /// `at = 0, 1, ...`, it puts several known cards back in a chosen order (Sentry, The Sun's
-    /// Gift).
-    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8) -> Did<'_, 'a, C> {
-        self.step(Step::PlaceKnown { player: p, card, at })
+    /// Gift). Plan it for every answer, the order they lie in too: the other player's marks on
+    /// those positions must go whatever the order.
+    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8, end: u8) -> Did<'_, 'a, C> {
+        self.step(Step::PlaceKnown { player: p, card, at, end })
     }
 
     /// Discards `p`'s whole open set-aside group.
@@ -760,12 +761,7 @@ impl<'a, C> Plan<'a, C> {
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
     /// one Hex (Dominion-Nocturne-Rules p.3).
     pub(crate) fn hex_others(&mut self, attack: Me) -> Did<'_, 'a, C> {
-        self.step(Step::HexOthers { attack: attack.host })
-    }
-
-    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
-    pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveHex { player: p, hex })
+        self.step(Step::HexOthers(attack))
     }
 
     /// `p` takes this side of a State. A two-sided State is one card, so the other side goes

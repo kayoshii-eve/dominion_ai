@@ -589,6 +589,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TopToVillage { player: _ }
         | Step::VillageToHand { player: _ }
         | Step::ReceiveHex { player: _, hex: _ }
+        | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}
         Step::Replay { target, by } => {
@@ -597,18 +598,19 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } => public(me, v),
-        Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
+        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _ } => {}
+        Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }
-        | Step::DiscardToDeck { player: _, card: _, shown: _ }
+        | Step::DiscardToDeck { player: _, card: _ }
+        | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
-        | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }
         | Step::Return { card: _, group: _ }

@@ -38,7 +38,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - Night の札を Night フェイズでない時に使うと、その指示に従う。指示が「Night フェイズなら」と分けている時は、使った時点のターンとフェイズを見る。ターンの始めは Action フェイズに入る（W人狼）。Nocturne でこれに当たるのは Werewolf だけである。
 - ほかの札の指示を借りる札は、借りる先が Werewolf でも、手札から Night に使うことはできない。Band of Misfits（BM詳細）と Inheritance の Estate（IN屋敷）がそうである。Overlord も同じである（読み）。
 - Night フェイズに Action の札が使われる道筋が1つある（読み。NO p.8、ME p.14、W人狼、Vassal の決まりからの推論で、この組み合わせを書いた出典はない）。Night に使った Werewolf で Way of the Mouse を選び、脇の札が Vassal だと、Vassal が Night フェイズに働き、山札の上の Action の札を使える。それが Throne Room、Werewolf、指示を借りる札、Druid、Pooka のどれでも、使用は Night フェイズの使用で、フェイズを見る指示（Werewolf）は使った時点のフェイズに従う。
-- Night に使った札も、Action の札なら Way を選べる（ME p.3、W人狼）。使った後に場にあれば、Royal Carriage を呼べる（W人狼、RC詳細）。
+- Night に使った札も、Action の札なら Way を選べる（ME p.3、W人狼）。使った後に場にあれば、Royal Carriage を呼べる（W人狼、RC詳細）。Coin of the Realm も呼べる（Adventures のルールブックの 11 ページ目。テスト `coin_of_the_realm_is_called_after_a_werewolf_at_night`）。
 - Night の札は Action の種類を持たない限り、Throne Room、Royal Carriage、Way、Band of Misfits が扱えない。扱えるのは Werewolf だけである。
 - Night に使う Duration も、ふつうの Duration の決まり（[seaside.md](seaside.md) の「Duration と場に残る期間」「場を離れた Duration」）に従う。
 - 見えるもの: フェイズは公開で、使った札も公開である。
@@ -547,7 +547,7 @@ Heirloom は、王国の札に指定がある時だけ初期デッキに入る�
 
 | Hex | 頁 | 受けた人がすること | 見えるもの |
 |---|---|---|---|
-| Bad Omens | NO p.10 | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。捨て札の一番上も公開。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
+| Bad Omens | NO p.10 | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。捨て札の一番上は、山札を置いた時と、Copper を取り終えた後に公開。2枚は捨て札に目を通しながら一度に置く1つの行いなので、1枚目を取った後に一番上になる札は見えない（仮定、[Q-0310](../open-questions.md)。どの出典も、間の一番上には触れない）。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
 | Delusion | NO p.10 | Deluded も Envious も持っていなければ、Deluded を取る | 公開 |
 | Envy | NO p.10 | Deluded も Envious も持っていなければ、Envious を取る | 公開 |
 | Famine | NO p.10 | 山札の上 3 枚を公開し、Action を全部捨て、残りを山札に入れて混ぜる（NO p.10）。残りがなくても混ぜる（W呪詛） | 公開した3枚は両方が見る。混ぜた後の山札の順番は誰も知らない |
@@ -681,7 +681,7 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 
 ## エンジンのテスト
 
-エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp と 12 枚の Boon を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs` にあり、Boon の山のテストは `engine/src/turn.rs` にある。
+エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、12 枚の Boon、12 枚の Hex と、Hex が与える State（Deluded、Envious、Miserable、Twice Miserable）を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
 
 | 規則 | テスト |
 |---|---|
@@ -717,3 +717,29 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 | Will-o'-Wisp は 2 コインまでの札を手札に入れ、ほかは両者に見えたまま山札に残す。コストは今の値 | `the_card_turned_up_goes_to_the_hand_up_to_two_coins` |
 | Will-o'-Wisp の公開の前のシャッフル、札がない時 | `it_shuffles_for_the_reveal_and_does_nothing_with_no_card_left` |
 | Throne Room、Vassal、Royal Carriage、Way は Will-o'-Wisp を使える | `cards_that_play_an_action_card_play_it` |
+| Doom の札がある時だけ 12 枚の Hex を用意する | `setup_brings_the_twelve_hexes_for_a_doom_card_only` |
+| Werewolf は Night でなければ 3 枚引き、Night なら Hex を1枚めくる。Action は使わない | `werewolf_draws_by_day_and_hexes_by_night` |
+| Night には Night の札だけを使い、買わない。Debt は返せる | `nothing_is_bought_and_no_treasure_played_at_night` |
+| 1回の Night の 2 枚の Werewolf は Hex を1枚ずつめくる。空の山は捨て札を混ぜる | `two_werewolves_in_one_night_and_the_deck_shuffled_again` |
+| 1人が次の Hex を受け、捨て札に置く | `one_player_receives_the_next_hex_and_it_is_discarded` |
+| Moat は Hex より先に見せ、誰も従わなくても1枚めくる | `moat_comes_before_the_hex_which_is_turned_over_for_nobody` |
+| Hex に従った人の手札、山札、捨て札について相手が知るのは、公開して動かした札と見せた札だけ | `each_hex_shows_the_other_player_only_what_it_moves_in_the_open`、`a_hex_that_finds_nothing_shows_what_it_looked_through` |
+| Bad Omens | `bad_omens_leaves_two_coppers_on_the_deck_or_shows_the_pile` |
+| Delusion と Envy は、どちらかの面を持てば何もしない | `delusion_and_envy_give_one_state_between_them` |
+| Famine。戻す札がなくても混ぜる | `famine_discards_the_actions_of_three_and_shuffles_the_rest` |
+| Fear は手札 5 枚から。Inheritance を買った人のターンは Estate も捨てさせる | `fear_takes_an_action_or_a_treasure_from_five_cards`、`fear_asks_for_an_inherited_estate` |
+| Greed と Plague は捨て札を通らない。山が空なら何もない | `greed_and_plague_gain_past_the_discard_pile` |
+| Haunting は手札 4 枚から。戻した札は相手に見えない | `haunting_puts_a_card_back_unseen_from_four_cards` |
+| Locusts の種別とコスト（減額、Potion、Debt） | `locusts_trashes_the_top_card_for_a_cheaper_one_of_its_types`、`locusts_compares_potion_and_debt` |
+| Misery は 2 点、次に 4 点 | `misery_costs_two_points_then_four` |
+| Poverty | `poverty_leaves_three_cards` |
+| War。混ぜ直しに公開した札は入らない | `war_trashes_the_first_card_of_three_or_four` |
+| Locusts と War の廃棄に働く Tomb は、受けた人のトークン | `tomb_gives_the_receiver_of_locusts_and_war_the_token` |
+| Deluded と Envious は次の Buy フェイズの始めに返し、そのターンだけ効く | `deluded_keeps_actions_out_of_one_buy_phase`、`envious_makes_silver_and_gold_one_coin_for_a_turn` |
+| Buy フェイズの後に取った State は次の Buy フェイズを待つ。Outpost のターンも数える | `a_state_waits_for_the_next_buy_phase_an_outpost_turn_s_included` |
+| Inheritance の Estate は、買った人のターンだけ Deluded で買えない | `deluded_keeps_an_inherited_estate_out` |
+| Possession のターンの Werewolf と State | `under_possession_the_possessor_is_hexed_and_the_possessed_player_s_state_returned` |
+| Throne Room、Reckless、Royal Carriage | `throne_room_and_reckless_do_it_twice`、`royal_carriage_repeats_the_hex_at_night` |
+| Way of the Mouse と、その脇の Vassal が Night に使う札 | `way_of_the_mouse_at_night` |
+| 指示を借りる札（Overlord、Band of Misfits、Estate）は 3 枚引き、Night に使えない | `cards_that_borrow_werewolf_draw_and_are_no_night_cards` |
+| Boon の山と Hex の山は別である | `boons_and_hexes_are_apart` |

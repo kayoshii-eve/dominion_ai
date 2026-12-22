@@ -119,7 +119,8 @@ fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[Fate]) {
 }
 
 /// With two kept: which goes on top. Two of one kind give one choice, which the engine takes.
-/// `Second` moves the lower card up to the top (`place_known`).
+/// The card goes on top by `place_known`, `First` too, which leaves it there: the other player
+/// may not learn which answer it was.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Order {
     me: Me,
@@ -141,9 +142,9 @@ impl Decide<Sentry> for Order {
 
     fn resume(self, h: Hook<'_, Sentry>, a: OnTop) {
         let owner = self.me.owner();
-        let second = h.state().known_top(owner, 1);
-        if let (OnTop::Second, Some(card)) = (a, second) {
-            h.plan().place_known(owner, card, 0);
+        let top = h.state().known_top(owner, u8::from(a == OnTop::Second));
+        if let Some(card) = top {
+            h.plan().place_known(owner, card, 0, 2);
         }
     }
 }
@@ -342,5 +343,25 @@ mod tests {
         g.step(SECOND);
         assert_eq!(g.s.known_top(P0, 0), g.s.slot_of(id::ESTATE));
         assert_eq!((g.seen(P1, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::ESTATE)), (0, 0));
+    }
+
+    /// P1 had seen the upper of the two cards only. It learns nothing of the answer: its mark goes
+    /// when P0 leaves the order too.
+    #[test]
+    fn the_other_player_cannot_tell_whether_sentry_changed_the_order() {
+        let ends = [FIRST, SECOND].map(|order| {
+            let mut g = Game::new(&["Sentry"]);
+            g.arrange(P0, &[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[], &[]);
+            g.show_top(P0, 2);
+            g.action_phase();
+            g.play(id::SENTRY);
+            assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 1);
+            g.step(BACK);
+            g.step(BACK);
+            g.step(order);
+            g.s
+        });
+        assert_ne!(ends[0], ends[1]);
+        assert_eq!(ends[0].observe(P1), ends[1].observe(P1));
     }
 }

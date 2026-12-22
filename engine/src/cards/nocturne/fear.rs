@@ -60,8 +60,7 @@ mod tests {
     use crate::selfcheck::kit::{Game, Rules};
     use crate::setup::Kingdom;
 
-    /// Fear cannot run in a game yet (receiving a Hex is a later unit), so its reader of card
-    /// types is checked at the decision's legal test: in the turns of the player who bought
+    /// The reader of card types, at the decision's legal test: in the turns of the player who bought
     /// Inheritance, an Estate in a receiver's hand is an Action and may be discarded; in the
     /// other player's turns it is not.
     #[test]

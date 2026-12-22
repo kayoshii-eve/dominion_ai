@@ -13,7 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
 use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
-use crate::ids::{id, info, CardId, Player, Slot, Types};
+use crate::ids::{id, info, CardId, Player, Slot, Types, HEXES};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
@@ -21,7 +21,7 @@ use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_poo
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind, When};
 use crate::view::{shows_choice, Entry, Journal, Watched};
-use crate::zones::{Cell, Counts, Group, Loc, Move, DECK_CAP};
+use crate::zones::{Cell, Counts, Deck, Group, Loc, Move, Seen, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -489,9 +489,11 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
 
 /// What the viewer can see of the zones, read from the true state without `observe`: the
 /// decision and, at the viewer's own decision, its legal choices; every zone's size; the public
-/// zones; the tops of the discard piles; the viewer's own hand, discard pile and Native Village
-/// mat; and of every deck and of the cards that wait set aside, who has seen each and the kind of
-/// those the viewer has seen. The seen marks of hands, discard piles and that mat are left out on purpose: they are what is under test. What a
+/// zones; the tops of the discard piles; the viewer's own hand, discard pile, Native Village mat
+/// and set-aside cards; and of every deck and of the cards that wait set aside, who has seen each
+/// and the kind of those the viewer has seen. The last are the engine's own marks, so a difference
+/// in them alone is no evidence that the viewer can tell (`Visible::but_the_marks`). The seen marks
+/// of hands, discard piles and that mat are left out on purpose: they are what is under test. What a
 /// step showed and then hid again (a card revealed and returned, a hand shown, cards revealed
 /// and discarded) is read apart, from the steps themselves (`step_seen`), and the public
 /// counters by `counter_differing`.
@@ -513,6 +515,17 @@ struct Visible {
     decks: Vec<(bool, bool, bool, Option<Slot>)>,
     /// Sorted: which of two cards of a group the viewer has not seen is which does not show.
     waiting: Vec<(Group, bool, bool, Option<Slot>)>,
+}
+
+impl Visible {
+    /// Whether two worlds look the same but for the marks of the decks and of the cards that wait.
+    fn but_the_marks(&self, other: &Visible) -> bool {
+        let Visible { decision, event, legal, sizes, public, tops, own, decks: _, waiting } = self;
+        let groups = |w: &[(Group, bool, bool, Option<Slot>)]| w.iter().map(|w| w.0).collect::<Vec<_>>();
+        (decision, event, legal, sizes, public, tops, own)
+            == (&other.decision, &other.event, &other.legal, &other.sizes, &other.public, &other.tops, &other.own)
+            && groups(waiting) == groups(&other.waiting)
+    }
 }
 
 fn visible(s: &State, viewer: Player) -> Visible {
@@ -540,6 +553,11 @@ fn visible(s: &State, viewer: Player) -> Visible {
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
+    let waits = |p: Player| {
+        let of = s.zones.waiting.as_slice().iter().filter(move |w| w.group.owner() == p);
+        of.filter_map(|w| w.card.card().map(|(k, _)| k.index() as u8))
+    };
+    own.extend(waits(viewer));
     // While P1's turn is controlled, P1's hand and the cards picked so far are open to the
     // controller (Dominion-Alchemy-Rules p.5).
     let other = viewer.other();
@@ -548,9 +566,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         own.extend(s.kinds.slots().map(|k| s.zones.selected(other).get(k)));
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::VillageMat(other), k)));
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Stranded(other), k)));
-        for w in s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == other) {
-            own.extend(w.card.card().map(|(k, _)| k.index() as u8));
-        }
+        own.extend(waits(other));
     }
     let mut waiting: Vec<_> = (s.zones.waiting.as_slice().iter())
         .filter_map(|w| w.card.card().map(|(k, seen)| (w.group, k, seen)))
@@ -653,6 +669,9 @@ pub struct TwoWorlds {
     pub told_apart: u64,
     pub observations_differ: u64,
     pub forgotten: u64,
+    /// Of the forgotten ones, the pairs that only the cards Famine shuffled back excuse. Printed
+    /// only when there is one.
+    pub forgotten_by_famine: u64,
     /// Pairs that ended on a public counter that differed while the zones the viewer sees were
     /// equal: each is a failure.
     pub counters_differ: u64,
@@ -718,6 +737,9 @@ impl fmt::Display for TwoWorlds {
             self.unmatched,
             self.logs_compared
         )?;
+        if self.forgotten_by_famine > 0 {
+            writeln!(f, "forgotten_by_famine={}", self.forgotten_by_famine)?;
+        }
         writeln!(
             f,
             "extra_turns compared_possessed_as_possessor={} compared_possessed_as_possessed={} compared_outpost={} \
@@ -787,34 +809,48 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 }
 
 /// What the viewer read in one step beside the zones: the answer, when it is a public one, and
-/// what the step's moves showed. Two reads are the same when they hold the same answer and
-/// show the same cards for each verb and player, in any order: two plays of Bandit turning up
-/// the same four cards two by two in either order leave the viewer knowing the same of the
-/// zones. The cards shown on their way to a discard pile are compared between the same
-/// shuffles of that pile: one discarded before a shuffle went into the deck with it, one
-/// discarded after stays in the pile. Other cards stay where they went (a drawn card in the
-/// hand) whichever side of a shuffle they were shown on.
+/// what the step's moves showed. Two reads are the same when they hold the same answer and, for
+/// each verb and player, show the same cards lying in the same place at the end of the step
+/// (`places`), in any order: two plays of Bandit turning up the same four cards two by two in
+/// either order leave the viewer knowing the same of the zones, and two hands drawn under
+/// Possession do not when one of them is in the discard pile by then.
 #[derive(Clone, Debug, Default)]
 struct Read {
     answer: Option<Answer>,
     shown: Vec<Shown>,
 }
 
+/// The cards of each verb and player that lie in one place at the end of a step, and the number
+/// moved.
+type Summary = BTreeMap<(&'static str, usize, Place), (Counts, u16)>;
+
 impl Read {
-    /// The cards shown and the number moved, by verb and player, and for the cards shown on
-    /// their way to the discard pile by the player's shuffles before.
-    fn summary(&self) -> BTreeMap<(&'static str, usize, u16), (Counts, u16)> {
-        let mut out: BTreeMap<(&'static str, usize, u16), (Counts, u16)> = BTreeMap::new();
-        let mut shuffles = [0u16; Player::COUNT];
-        for e in &self.shown {
-            let p = e.player.index();
-            let to_the_pile = matches!(e.verb, "discard face up" | TOP | TOGETHER);
-            let (c, moved) = out.entry((e.verb, p, if to_the_pile { shuffles[p] } else { 0 })).or_default();
+    fn summary(&self) -> Summary {
+        let mut out = Summary::new();
+        for (e, place) in self.shown.iter().zip(places(&self.shown)) {
+            if matches!(
+                e.verb,
+                TAKEN
+                    | TAKEN_OPENLY
+                    | TAKEN_TO_MAT
+                    | CAME_BACK
+                    | LEFT_PILE
+                    | LEFT_HAND
+                    | PUT_ON_DECK
+                    | GROUP_SHOWN_OUT
+                    | GROUP_GONE
+            ) {
+                continue;
+            }
+            // Where a card turned up from the deck went, the act that took it there says.
+            let place = if e.verb == REVEALED { Place::TurnedUp } else { place };
+            let (c, moved) = out.entry((e.verb, e.player.index(), place)).or_default();
             for (k, n) in e.cards.iter() {
                 *c = c.with(k, c.get(k) + n);
             }
-            *moved += e.moved;
-            shuffles[p] += u16::from(e.verb == SHUFFLE);
+            // How large the shuffled pile was says how many cards reached it, which their own acts
+            // show.
+            *moved += if e.verb == SHUFFLE { 0 } else { e.moved };
         }
         out
     }
@@ -834,9 +870,108 @@ struct Shown {
     verb: &'static str,
     player: Player,
     cards: Counts,
-    /// Cards a several-at-once discard moved face down: their number is public, the cards are
-    /// not.
+    /// The number the act shows of cards it does not: cards discarded several at once, or
+    /// looked at by the other player. The cards the discard pile held, for a shuffle. For a card that
+    /// left a deck, whether the viewer had seen it there, 1 or 0.
     moved: u16,
+    /// The deck position, counted from the bottom, of the one card an act showed in a deck
+    /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`, `TAKEN_TO_MAT`).
+    at: Option<u16>,
+}
+
+impl Shown {
+    /// An act or a marker that shows no card.
+    fn mark(verb: &'static str, player: Player) -> Shown {
+        Shown { verb, player, cards: Counts::default(), moved: 0, at: None }
+    }
+}
+
+/// Where the cards an act showed lie at the end of the step. An observation is a state and keeps
+/// an act only there: by a mark on the card, or by the public zone it lies in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Place {
+    /// Where a later act of the step does not follow it: a zone `visible` reads, or the deck
+    /// under a card put there face up.
+    Rest,
+    /// The deck position, counted from the bottom.
+    Deck(u16),
+    Hand,
+    InPlay,
+    /// Turned up from the deck and still in the open group.
+    TurnedUp,
+    /// Among the cards that wait set aside face down.
+    Waiting,
+    Discard,
+    /// The turn's play counts, for a play that moves no card.
+    PlayCounts,
+    /// No mark or zone keeps the act: its cards are in the shuffled part of a deck, the turn that
+    /// counted the play is over, or a later act of the step showed the card again on its way
+    /// elsewhere and is compared in its place.
+    Nowhere,
+}
+
+/// Follows the cards of each act through the later acts of the step (`Place`). The one place
+/// where the reading says how long an act can be known: `Read::summary` compares by it and
+/// `forgotten` drops what is `Nowhere`.
+fn places(shown: &[Shown]) -> Vec<Place> {
+    followed(shown).into_iter().map(|(place, _)| place).collect()
+}
+
+/// `places`, each with the index of the act by which the cards came to the hand, or were shown
+/// there, if one did.
+fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
+    let mut out: Vec<(Place, Option<usize>)> = Vec::with_capacity(shown.len());
+    for (j, e) in shown.iter().enumerate() {
+        for (x, (place, came)) in shown.iter().zip(&mut out) {
+            if e.verb == TURN && *place == Place::PlayCounts {
+                *place = Place::Nowhere;
+            }
+            if x.player != e.player {
+                continue;
+            }
+            *place = match (e.verb, *place) {
+                (CLEANUP, Place::Hand | Place::InPlay) => Place::Discard,
+                (SHUFFLE, Place::Discard) => Place::Nowhere,
+                (SHUFFLE, Place::Deck(ix)) => Place::Deck(ix + e.moved),
+                (SHUFFLED_BACK, Place::Deck(_)) => Place::Nowhere,
+                (DECK_DISCARDED, Place::Deck(_)) => Place::Discard,
+                (GROUP_SHOWN_OUT, Place::TurnedUp) => Place::Nowhere,
+                (GROUP_GONE, Place::TurnedUp) => Place::Discard,
+                (TAKEN, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand,
+                (TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Nowhere,
+                (TAKEN_TO_MAT, Place::Deck(ix)) if e.at == Some(ix) => Place::Rest,
+                (TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT, Place::Deck(ix)) if e.at.is_some_and(|at| at < ix) => {
+                    Place::Deck(ix - 1)
+                }
+                (CAME_BACK, Place::Waiting) if e.cards.iter().all(|(k, _)| x.cards.get(k) > 0) => Place::Hand,
+                // One card of the kind on top was all the top proved, and it may be the one that
+                // left.
+                (LEFT_PILE, Place::Discard)
+                    if x.verb == TOP && (e.moved > 0 || x.cards.iter().any(|(k, _)| e.cards.get(k) > 0)) =>
+                {
+                    Place::Nowhere
+                }
+                (_, place) => place,
+            };
+            if *place == Place::Hand {
+                came.get_or_insert(j);
+            }
+        }
+        let place = match e.verb {
+            LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),
+            IN_HAND | OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => {
+                Place::Hand
+            }
+            PLAY | PLAY_AGAIN => Place::InPlay,
+            REVEALED => Place::TurnedUp,
+            LOOKED_WAITING => Place::Waiting,
+            "discard face up" | TOP | TOGETHER => Place::Discard,
+            PLAY_SUPPLY | PLAY_ASIDE => Place::PlayCounts,
+            _ => Place::Rest,
+        };
+        out.push((place, (place == Place::Hand).then_some(j)));
+    }
+    out
 }
 
 /// The cards of `at` that are in `after` and were not in `before`.
@@ -868,12 +1003,58 @@ fn played_in_place(before: &State, after: &State) -> Counts {
     c
 }
 
+/// Every card of `at`.
+fn all(s: &State, at: Loc) -> Counts {
+    s.kinds.slots().fold(Counts::default(), |c, k| c.with(k, s.zones.count(at, k)))
+}
+
+/// The card that step `st` took out of a discard pile, for `places`: its kind when the viewer
+/// sees which, else the number.
+fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player) -> Option<Shown> {
+    let player = [Player::P0, Player::P1]
+        .into_iter()
+        .find(|&p| (1..before.zones.size(Loc::Discard(p))).contains(&after.zones.size(Loc::Discard(p))))?;
+    let hidden = matches!(st, Step::DiscardToDeck { .. }) && player != viewer;
+    let gone = arrived(after, before, Loc::Discard(player));
+    let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
+    (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
+}
+
+/// The cards that a step took out of a hand, when its act `e` shows each of them.
+fn left_the_hand(e: Option<Shown>, before: &State, after: &State) -> Option<Shown> {
+    let e = e?;
+    let cards = arrived(after, before, Loc::Hand(e.player));
+    let each_shown = cards.total() > 0 && cards.iter().all(|(k, n)| e.cards.get(k) >= n);
+    each_shown.then_some(Shown { verb: LEFT_HAND, player: e.player, cards, moved: 0, at: None })
+}
+
+/// The marker for a player's open group that a step emptied: whether the acts that took its cards
+/// out, `e` the last of them, showed each. `unshown` keeps that for a group emptied card by card.
+fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut [bool; 2]) -> Option<Shown> {
+    let player = [Player::P0, Player::P1]
+        .into_iter()
+        .find(|&p| after.zones.size(Loc::Aside(p)) < before.zones.size(Loc::Aside(p)))?;
+    let gone = arrived(after, before, Loc::Aside(player));
+    let shows = |e: &Shown| {
+        e.player == player
+            && matches!(e.verb, "discard face up" | "trash")
+            && gone.iter().all(|(k, n)| e.cards.get(k) >= n)
+    };
+    let unshown = &mut unshown[player.index()];
+    *unshown |= !e.is_some_and(|e| shows(&e));
+    if after.zones.size(Loc::Aside(player)) > 0 {
+        return None;
+    }
+    let verb = if std::mem::take(unshown) { GROUP_GONE } else { GROUP_SHOWN_OUT };
+    Some(Shown { verb, player, cards: Counts::default(), moved: 0, at: None })
+}
+
 /// The cards of either player that left the Tavern mat between `before` and `after`: called,
 /// which puts them into play (`turn::call`).
 fn called(before: &State, after: &State) -> Option<Shown> {
     [Player::P0, Player::P1].into_iter().find_map(|p| {
         let cards = arrived(after, before, Loc::Tavern(p));
-        (cards.total() > 0).then_some(Shown { verb: PLAY, player: p, cards, moved: 0 })
+        (cards.total() > 0).then_some(Shown { verb: PLAY, player: p, cards, moved: 0, at: None })
     })
 }
 
@@ -885,13 +1066,7 @@ fn called(before: &State, after: &State) -> Option<Shown> {
 /// the Clean-up the step runs into), while the viewer's log keeps the act.
 fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     let in_hand = |p: Player, c: Slot| if before.zones.count(Loc::Hand(p), c) > 0 { one(c) } else { Counts::default() };
-    let all = |at: Loc| {
-        let mut c = Counts::default();
-        for k in before.kinds.slots() {
-            c = c.with(k, before.zones.count(at, k));
-        }
-        c
-    };
+    let all = |at: Loc| all(before, at);
     let trashed = |p: Player| {
         let (t, q) = (arrived(before, after, Loc::Trash), arrived(before, after, Loc::PossessedTrash(p)));
         let mut c = t;
@@ -913,30 +1088,26 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::TopToVillage { player } if possessed(player) => {
             (DOWN_POSSESSED, player, arrived(before, after, Loc::VillageMat(player)))
         }
+        Step::SetAsideDown { player, to, .. } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, to))
+        }
+        Step::Return { group, .. } if possessed(group.owner()) => {
+            let player = group.owner();
+            (CAME_BACK, player, arrived(before, after, Loc::Hand(player)))
+        }
+        // Public, on a face-up mat.
+        Step::ToMat { player, mat, .. } => ("put on the mat", player, arrived(before, after, mat)),
         Step::LookDiscard { player } if possessed(player) => {
             ("look at the discard pile", player, all(Loc::Discard(player)))
         }
         Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
-        Step::RevealTop { player, .. } => ("reveal from the deck", player, arrived(before, after, Loc::Aside(player))),
-        Step::RevealInPlace { player, n } => {
-            let deck = &after.zones.own[player.index()].deck;
-            let mut c = Counts::default();
-            if after.zones.size(Loc::Discard(player)) == before.zones.size(Loc::Discard(player)) {
-                for ix in (deck.len as usize).saturating_sub(n as usize)..deck.len as usize {
-                    if let Some((k, _)) = deck.cells[ix].card() {
-                        c = c.with(k, c.get(k) + 1);
-                    }
-                }
-            }
-            ("reveal in place", player, c)
-        }
+        Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
         Step::TopToHand { player } => ("reveal into the hand", player, arrived(before, after, Loc::Hand(player))),
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
-        Step::DiscardToDeck { player, card, shown: true } => {
-            let had = before.zones.count(Loc::Discard(player), card) > 0;
-            ("reveal onto the deck", player, if had { one(card) } else { Counts::default() })
+        Step::DiscardToDeckShown { player, .. } => {
+            ("reveal onto the deck", player, arrived(after, before, Loc::Discard(player)))
         }
         Step::Gain { player, .. } => {
             let mut c = Counts::default();
@@ -958,15 +1129,25 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::DiscardSelected { from } => {
             let moved = before.zones.size(from).saturating_sub(after.zones.size(from));
             let player = from.owner()?;
-            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved });
+            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
         }
         Step::DiscardTop { player, .. } => {
             let deck = Loc::Deck(player);
             let moved = before.zones.size(deck).saturating_sub(after.zones.size(deck));
-            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved });
+            return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
         }
         Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
+        }
+        Step::DeckToDiscard { player } => {
+            let moved = before.zones.size(Loc::Deck(player));
+            let cards = Counts::default();
+            return (moved > 0).then_some(Shown { verb: DECK_DISCARDED, player, cards, moved, at: None });
+        }
+        // The open group is face up, so both players know the cards that go back.
+        Step::ShuffleAsideIntoDeck { player } => {
+            let cards = all(Loc::Aside(player));
+            return Some(Shown { verb: SHUFFLED_BACK, player, cards, moved: cards.total(), at: None });
         }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         Step::Play { owner, card, from, .. } => {
@@ -984,23 +1165,111 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
                 after.inherited(player) == Heir::Bought(Some(k)) && before.inherited(player) != after.inherited(player);
             (INHERIT, player, if set { one(k) } else { Counts::default() })
         }
+        // Public, whether or not anyone has to follow it: which Hex left the deck, which the discard
+        // pile may just have become.
+        Step::HexOthers(me) => {
+            let deck = if before.fate.hexes == 0 { before.fate.hexes_discard } else { before.fate.hexes };
+            let turned = deck & !after.fate.hexes;
+            let hex = HEXES.iter().enumerate().find(|&(i, _)| turned >> i & 1 != 0)?.1;
+            return Some(Shown { verb: hex.name(), player: me.owner(), cards: Counts::default(), moved: 0, at: None });
+        }
         // Public, whichever Boon it is and whatever it does.
         Step::ReceiveBoon { player, druid: Some(boon) } => {
-            return Some(Shown { verb: boon.id().name(), player, cards: Counts::default(), moved: 0 });
+            return Some(Shown { verb: boon.id().name(), player, cards: Counts::default(), moved: 0, at: None });
         }
         _ => return None,
     };
-    (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0 })
+    (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0, at: None })
+}
+
+/// The cards whose instructions show everybody the top cards of a deck and leave them there, and
+/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5). Written from the rules, not read from
+/// the card files: a card that shows what it should only look at, or shows more, does so in the
+/// steps and in the log alike, and this list is what tells it from a card that may.
+const REVEALS_IN_PLACE: [(CardId, u8); 2] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1)];
+
+/// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
+/// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
+/// emptied (Dominion-Nocturne-Rules p.10). Written from the rules, as `REVEALS_IN_PLACE` is.
+fn may_show(st: Step, by: Option<CardId>, before: &State) -> bool {
+    match st {
+        Step::RevealDiscard { player } => by == Some(id::BAD_OMENS) && before.zones.size(Loc::Deck(player)) < 2,
+        _ => true,
+    }
+}
+
+/// The cards at the top of a deck that step `st` of the card `by` showed the viewer where they
+/// lie, one entry a position: revealed to everybody, as far as the card may (`REVEALS_IN_PLACE`),
+/// or looked at by their owner, which the viewer sees when it is the viewer's deck or turn
+/// (Dominion2nd p.8, Dominion-Alchemy-Rules p.5). Of another player's look the viewer sees the
+/// number.
+fn shown_in_the_deck(st: Step, by: Option<CardId>, before: &State, after: &State, viewer: Player) -> Vec<Shown> {
+    let (verb, player, n) = match st {
+        Step::RevealInPlace { player, n } => {
+            let may = REVEALS_IN_PLACE.iter().find(|&&(card, _)| Some(card) == by).map_or(0, |&(_, n)| n);
+            (IN_PLACE, player, n.min(may))
+        }
+        Step::Look { player, n } => (LOOK, player, n),
+        _ => return Vec::new(),
+    };
+    // The pass that shuffled first shows nothing.
+    if after.zones.size(Loc::Discard(player)) != before.zones.size(Loc::Discard(player)) {
+        return Vec::new();
+    }
+    let deck = &after.zones.own[player.index()].deck;
+    let top = deck.len.saturating_sub(n.into())..deck.len;
+    let t = &before.turn;
+    let decides = t.kind == TurnKind::Possessed && t.player == player && t.controller == viewer;
+    if verb == LOOK && player != viewer && !decides {
+        return vec![Shown { verb, player, cards: Counts::default(), moved: top.len() as u16, at: None }];
+    }
+    top.filter_map(|ix| {
+        let (k, _) = deck.cells[ix as usize].card()?;
+        Some(Shown { verb, player, cards: one(k), moved: 0, at: Some(ix) })
+    })
+    .collect()
+}
+
+/// The positions whose cards left a deck between `before` and `after`, the highest first. A card
+/// can leave from under others (picked among those looked at), so the length alone does not say
+/// which. Of equal cells next to each other the highest counts as gone. Empty when what is left
+/// is not the old deck without some cards.
+fn left_the_deck(before: &Deck, after: &Deck) -> Vec<u16> {
+    let (was, now) = (&before.cells[..before.len as usize], &after.cells[..after.len as usize]);
+    if now.len() >= was.len() {
+        return Vec::new();
+    }
+    let mut kept = 0;
+    let mut gone = Vec::new();
+    for (ix, cell) in was.iter().enumerate() {
+        if now.get(kept) == Some(cell) {
+            kept += 1;
+        } else {
+            gone.push(ix as u16);
+        }
+    }
+    gone.reverse();
+    if kept == now.len() {
+        gone
+    } else {
+        Vec::new()
+    }
 }
 
 /// `State::step`, run one frame at a time as the engine's run loop runs them, so that each step
 /// frame can be read as it runs (`shown_by`). `world_step` checks that the state it ends in is
 /// the one `State::step` reaches.
-fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Shown>, Illegal> {
+fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) -> Result<Vec<Shown>, Illegal> {
     if s.result.is_some() {
         return Err(Illegal::GameOver);
     }
     let mut steps = Steps::new();
+    // The card whose instructions run: the one that asked, then each whose play goes on and each
+    // Hex received.
+    let mut by = s.decision().and_then(|d| match d.kind.asker {
+        Asker::Card(card) => Some(card),
+        Asker::Turn(_) => None,
+    });
     let top = s.stack.pop().expect("a game in progress is paused at a decision");
     match top.answer(s, &mut steps, c) {
         Err(e) => {
@@ -1013,6 +1282,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
     steps.flush(s);
     let mut shown = Vec::new();
     let mut again: Vec<(usize, Shown)> = Vec::new();
+    // Whether each player's open group lost a card in this step that no act showed leaving.
+    let mut unshown = [false; Player::COUNT];
     loop {
         if s.result.is_some() {
             return Ok(shown);
@@ -1023,15 +1294,37 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
         };
         let piles = [Player::P0, Player::P1]
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
-        let mut face_up = None;
+        let (mut face_up, mut open) = (None, None);
+        let to_mat = matches!(top, Frame::Engine(EngineFrame::Step(Step::TopToVillage { .. })));
+        let mut gone: [Vec<(u16, Option<(Slot, Seen)>)>; Player::COUNT] = [Vec::new(), Vec::new()];
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
+                    if let Step::ReceiveHex { hex: Some(hex), .. } = st {
+                        by = Some(hex.id());
+                    }
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
-                    let e = shown_by(st, &before, s);
+                    let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
                     face_up = e.filter(|e| e.verb == "discard face up");
+                    open =
+                        e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
+                    gone = [0, 1].map(|p| {
+                        let was = &before.zones.own[p].deck;
+                        let at = left_the_deck(was, &s.zones.own[p].deck);
+                        at.into_iter().map(|ix| (ix, was.cells[ix as usize].card())).collect()
+                    });
+                    if let Step::PlaceKnown { player, .. } = st {
+                        let cells = |s: &State| s.zones.own[player.index()].deck.cells;
+                        let at = cells(&before).iter().zip(cells(s)).position(|(x, y)| *x != y);
+                        let at = at.map(|ix| ix as u16);
+                        shown.extend(at.map(|at| Shown { at: Some(at), ..Shown::mark(PUT_ON_DECK, player) }));
+                    }
                     shown.extend(e);
+                    shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
+                    shown.extend(group_emptied(e, &before, s, &mut unshown));
+                    shown.extend(left_the_pile(st, &before, s, viewer));
+                    shown.extend(left_the_hand(e, &before, s));
                 }
                 // Throne Room's later plays of its card, which is in play.
                 Frame::Engine(EngineFrame::NextPlay { me, .. }) => {
@@ -1039,14 +1332,16 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     top.proceed(s, &mut steps, chance);
                     let cards = played_in_place(&before, s);
                     if cards.total() > 0 {
-                        shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0 });
+                        shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0, at: None });
                     }
                 }
                 // A Reckless card's instructions start over. The entry lasts while the second time
                 // is under way: the stack is higher than it was under this frame.
                 Frame::Engine(EngineFrame::Playing { me, follow, .. }) => {
+                    by = Some(s.kinds.id_of(me.card));
                     if follow < crate::turn::follow(s, me.card) {
-                        let e = Shown { verb: FOLLOW_AGAIN, player: me.owner(), cards: one(me.card), moved: 0 };
+                        let e =
+                            Shown { verb: FOLLOW_AGAIN, player: me.owner(), cards: one(me.card), moved: 0, at: None };
                         again.push((s.stack.as_slice().len(), e));
                     }
                     top.proceed(s, &mut steps, chance);
@@ -1054,7 +1349,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 // An Event bought: public, and the observation keeps it (`Observation::inherited`).
                 Frame::Engine(EngineFrame::Event { player, .. }) => {
                     top.proceed(s, &mut steps, chance);
-                    shown.push(Shown { verb: BOUGHT, player, cards: Counts::default(), moved: 0 });
+                    shown.push(Shown { verb: BOUGHT, player, cards: Counts::default(), moved: 0, at: None });
                 }
                 // A Reserve card called from the Tavern mat.
                 Frame::Engine(EngineFrame::Fire(_)) => {
@@ -1067,10 +1362,14 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 Frame::Engine(EngineFrame::StartTurn) => {
                     top.proceed(s, &mut steps, chance);
                     let player = s.turn.player;
-                    shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });
-                    if s.turn.kind == TurnKind::Possessed {
-                        let cards = face_down(s, player);
-                        shown.extend((cards.total() > 0).then_some(Shown { verb: LOOKED, player, cards, moved: 0 }));
+                    shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0, at: None });
+                    // The possessor sees the hand and the cards that lie face down
+                    // (Dominion-Alchemy-Rules p.5, Q-0062), also when the turn offers nothing and
+                    // passes within the step.
+                    if s.turn.kind == TurnKind::Possessed && player != viewer {
+                        let hand = all(s, Loc::Hand(player));
+                        shown.push(Shown { verb: OPEN_HAND, player, cards: hand, moved: 0, at: None });
+                        shown.extend(looked_face_down(s, player));
                     }
                 }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
@@ -1079,9 +1378,9 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     top.proceed(s, &mut steps, chance);
                     let cards = arrived(&before, s, Loc::Supply);
                     if cards.total() > 0 {
-                        shown.push(Shown { verb: RETURN, player, cards, moved: 0 });
+                        shown.push(Shown { verb: RETURN, player, cards, moved: 0, at: None });
                     }
-                    shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0 });
+                    shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0, at: None });
                 }
                 _ => top.proceed(s, &mut steps, chance),
             }
@@ -1112,10 +1411,25 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
             let (now, size) = (s.zones.own[p.index()].discard_top, s.zones.size(Loc::Discard(p)));
             let discarded_face_up = |t: Slot| face_up.is_some_and(|e: Shown| e.player == p && e.cards.get(t) > 0);
             if let Some(t) = now.filter(|&t| (Some(t) != top || size != discard) && !discarded_face_up(t)) {
-                shown.push(Shown { verb: TOP, player: p, cards: one(t), moved: 0 });
+                shown.push(Shown { verb: TOP, player: p, cards: one(t), moved: 0, at: None });
             }
-            if discard > 0 && size == 0 && s.zones.size(Loc::Deck(p)) > deck {
-                shown.push(Shown { verb: SHUFFLE, player: p, cards: Counts::default(), moved: 0 });
+            let left = s.zones.size(Loc::Deck(p));
+            if discard > 0 && size == 0 && left > deck {
+                shown.push(Shown { verb: SHUFFLE, player: p, cards: Counts::default(), moved: discard, at: None });
+            }
+            let openly = open.is_some_and(|e: Shown| e.player == p && e.cards.total() == deck.saturating_sub(left));
+            let verb = if openly { TAKEN_OPENLY } else { TAKEN };
+            let verb = if to_mat { TAKEN_TO_MAT } else { verb };
+            if left > deck && size >= discard {
+                let at = Some(deck);
+                shown.push(Shown { verb: PUT_ON_DECK, player: p, cards: Counts::default(), moved: 0, at });
+            }
+            for (n, ix) in (left..deck).rev().enumerate() {
+                let (at, card) = gone[p.index()].get(n).copied().unwrap_or((ix, None));
+                let marked = card.filter(|(_, seen)| seen.by(viewer));
+                let alone = open.filter(|e: &Shown| openly && e.cards.total() == 1).map(|e| e.cards);
+                let cards = marked.map(|(k, _)| one(k)).or(alone).unwrap_or_default();
+                shown.push(Shown { verb, player: p, cards, moved: marked.is_some().into(), at: Some(at) });
             }
         }
         steps.flush(s);
@@ -1148,22 +1462,79 @@ const PLAY_ASIDE: &str = "play aside";
 /// drawn in its Clean-up included.
 const DRAWN_POSSESSED: &str = "drawn under possession";
 
-/// A card the possessed player put on the Native Village mat in a possessed turn.
+/// The hand of the possessed player when its possessed turn starts, which the possessor sees.
+const OPEN_HAND: &str = "hand open under possession";
+
+/// All the cards of a hand that a step showed (`in_one_hand`).
+const IN_HAND: &str = "shown and in the hand";
+
+/// A deck position a player looked at.
+const LOOK: &str = "look at the deck";
+
+/// A deck position shown to everybody.
+const IN_PLACE: &str = "reveal in place";
+
+/// A whole deck put into the discard pile, unseen but for the top.
+const DECK_DISCARDED: &str = "discard the deck";
+
+/// The marker `step_seen` puts where a card left a deck, with the position it left, for the hand.
+const TAKEN: &str = "taken from the deck";
+
+/// `TAKEN`, by an act that shows the card itself: turned up, discarded face up, trashed, or shown
+/// on its way to the hand.
+const TAKEN_OPENLY: &str = "taken from the deck face up";
+
+/// The marker `step_seen` puts where a card went onto a deck or cards of a deck changed places: the
+/// lowest position it touched.
+const PUT_ON_DECK: &str = "put onto the deck";
+
+/// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
+/// the act that took it out.
+const GROUP_SHOWN_OUT: &str = "the open group shown out";
+
+/// Where it ends otherwise: Famine shuffles cards of it back.
+const GROUP_GONE: &str = "the open group gone";
+
+/// The marker `step_seen` puts where a card left a discard pile that keeps others.
+const LEFT_PILE: &str = "taken from the discard pile";
+
+/// The marker `step_seen` puts where cards left a hand by an act that shows them: played,
+/// discarded face up, trashed, set aside, or put onto the deck openly.
+const LEFT_HAND: &str = "taken from the hand face up";
+
+/// Cards the possessed player put face down in a possessed turn: on the Native Village mat, or set
+/// aside by Haven.
 const DOWN_POSSESSED: &str = "put face down under possession";
 
-/// The cards of a player that lie face down from earlier turns, which the possessor sees when
-/// the possessed turn starts (Dominion-Alchemy-Rules p.5, Q-0062).
+/// The cards of a player that lie face down from earlier turns and stay there: the Native Village
+/// mat, and those set aside that nothing brings back. The possessor sees them when the possessed
+/// turn starts (Dominion-Alchemy-Rules p.5, Q-0062).
 const LOOKED: &str = "look at the face-down cards";
 
-/// `p`'s Native Village mat and the cards set aside, those that wait and those nothing brings back.
-fn face_down(s: &State, p: Player) -> Counts {
-    let mut c = Counts::default();
-    for k in s.kinds.slots() {
-        let places = [Loc::VillageMat(p), Loc::Waiting(Group::haven(p)), Loc::Stranded(p)];
-        c = c.with(k, places.iter().map(|&at| s.zones.count(at, k)).sum());
-    }
-    c
+/// Those that wait for an effect to bring them back, seen at the same time.
+const LOOKED_WAITING: &str = "look at the cards that wait set aside";
+
+/// The marker `step_seen` puts where the possessor saw such cards come back to the hand.
+const CAME_BACK: &str = "back from the cards set aside";
+
+/// What the possessor of a turn of `p` sees of `p`'s face-down cards when the turn starts.
+fn looked_face_down(s: &State, p: Player) -> impl Iterator<Item = Shown> {
+    let stay = all(s, Loc::Stranded(p)).iter().fold(all(s, Loc::VillageMat(p)), |c, (k, n)| c.with(k, c.get(k) + n));
+    [(LOOKED, stay), (LOOKED_WAITING, all(s, Loc::Waiting(Group::haven(p))))]
+        .into_iter()
+        .filter(|(_, cards)| cards.total() > 0)
+        .flat_map(move |(verb, cards)| {
+            let each: Vec<Counts> = match verb {
+                LOOKED_WAITING => cards.iter().map(|(k, n)| Counts::default().with(k, n)).collect(),
+                _ => vec![cards],
+            };
+            each.into_iter().map(move |cards| Shown { verb, player: p, cards, moved: 0, at: None })
+        })
 }
+
+/// The marker `step_seen` puts where a card left a deck for a mat, face down, with the position it
+/// left: a mark on it goes with it, and stays there.
+const TAKEN_TO_MAT: &str = "taken from the deck to a mat";
 
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
@@ -1186,6 +1557,12 @@ const TURN: &str = "turn start";
 /// The marker `step_seen` puts where a player's discard pile went into the deck.
 const SHUFFLE: &str = "shuffle";
 
+/// Cards revealed from the deck that Famine shuffled back into it, straight from the open group.
+const SHUFFLED_BACK: &str = "shuffle back into the deck";
+
+/// The cards a player turned up from the deck (`Step::RevealTop`).
+const REVEALED: &str = "reveal from the deck";
+
 /// Several cards discarded at once: the number shows, and one card on top (`TOP`).
 const TOGETHER: &str = "discard together";
 
@@ -1196,66 +1573,123 @@ const TOGETHER: &str = "discard together";
 /// the cards between them (Throne Room on Bandit), which the zones do not keep.
 const TOP: &str = "top of the discard pile";
 
-/// `read` without what the observation's marks keep no trace of: the cards of a player shown on
-/// their way to the discard pile before a shuffle in the same step put that pile into the deck,
-/// and the answer that played that player's cards before such a shuffle; a card of a player
-/// put into play or played again, or drawn under Possession, before that player's Clean-up, when a
-/// shuffle of that player follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
-/// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
-/// does not say.
-fn forgotten(read: &Read) -> Read {
+/// `read`, of a step that ended in `s`, without all that its observation need not show: what does
+/// not last (`lasting`), and a top of the discard pile that the marks hold already (`held`). The
+/// marks prove a lower bound of what a player knows (`zones.rs`), so an act is compared only by
+/// what the place its cards reached can carry; everything else that the reads differ in must
+/// differ in the observations.
+fn forgotten(read: &Read, s: &State, viewer: Player) -> Read {
+    in_one_hand(&but_the_held(&lasting(&forgotten_by_famine(read)), s, viewer))
+}
+
+/// `read` without which cards Famine shuffled back into the deck. The viewer saw them turned up,
+/// and the observation keeps no "somewhere in the deck" for them, as for the cards that reach the
+/// deck by way of the discard pile. Only those cards go, out of that player's latest reveal before
+/// the shuffle: how many were revealed, how many went back, and the cards that did not (the
+/// Actions, which are discarded) stay.
+fn forgotten_by_famine(read: &Read) -> Read {
+    let mut shown = read.shown.clone();
+    for j in 0..shown.len() {
+        let back = shown[j];
+        if back.verb != SHUFFLED_BACK {
+            continue;
+        }
+        let Some(reveal) = shown[..j].iter_mut().rfind(|e| e.verb == REVEALED && e.player == back.player) else {
+            continue;
+        };
+        reveal.moved = reveal.cards.total();
+        for (k, n) in back.cards.iter() {
+            reveal.cards = reveal.cards.with(k, reveal.cards.get(k).saturating_sub(n));
+        }
+        shown[j].cards = Counts::default();
+    }
+    Read { answer: read.answer, shown }
+}
+
+/// `read` without the acts whose cards lie `Nowhere`: no mark can hold them, so they neither have
+/// to show in the observation nor explain one that shows them.
+fn lasting(read: &Read) -> Read {
     // The answer of a phase that plays cards, when a shuffle of the same player's discard pile
     // follows it in the step. What the answer showed is a card played face up, or none (Stop),
     // and the observation is a state, not a history: the card's play shows only in where the
     // card is now. It is in a public zone (in play, the trash, the Supply, a set-aside place),
     // where `visible` reads it apart; or in the discard pile after the shuffle, where its mark
     // keeps it; or it went to the discard pile before the shuffle and is in the deck with it, as
-    // a shown card is (below). Any other answer, or one with no such shuffle, is kept.
+    // a shown card is. Any other answer, or one with no such shuffle, is kept.
     let answer = read
         .answer
         .filter(|a| a.plays_of.is_none_or(|p| !read.shown.iter().any(|e| e.verb == SHUFFLE && e.player == p)));
-    let mut shown = read.shown.clone();
-    for (j, e) in read.shown.iter().enumerate().rev() {
-        if e.verb == SHUFFLE {
-            let mut i = 0;
-            shown.retain(|x| {
-                i += 1;
-                !(i - 1 < j
-                    && x.player == e.player
-                    && matches!(x.verb, "reveal from the deck" | "discard face up" | TOP | TOGETHER))
-            });
+    let shown = read.shown.iter().zip(places(&read.shown)).filter(|x| x.1 != Place::Nowhere).map(|(e, _)| *e).collect();
+    Read { answer, shown }
+}
+
+/// `read` with the cards shown that lie in a player's hand taken together, whichever act showed
+/// each: the hand keeps the card and its mark, not whether it was drawn under Possession or
+/// turned up into the hand (Will-o'-Wisp). A whole hand shown tells the hand anew, so it replaces
+/// what the acts before it said of that hand (Royal Blacksmith twice); the cards that arrive after
+/// it count one by one. An act that shows cards where they lie may show the same ones again, so of
+/// those the most of a kind counts. A card that everybody saw leave the hand is no longer in it:
+/// the act that took it shows it where it went (`LEFT_HAND`), and is compared there.
+fn in_one_hand(read: &Read) -> Read {
+    let mut shown = Vec::new();
+    let mut hands: [BTreeMap<&str, Counts>; Player::COUNT] = Default::default();
+    let taken_together = |acts: &mut BTreeMap<&str, Counts>, player| {
+        let acts = std::mem::take(acts);
+        let mut cards = Counts::default();
+        for (k, n) in acts.values().flat_map(|c| c.iter()) {
+            cards = cards.with(k, n.max(cards.get(k)));
+        }
+        let moved = 0;
+        (!acts.is_empty()).then_some(Shown { verb: IN_HAND, player, cards, moved, at: None })
+    };
+    let followed = followed(&read.shown);
+    for (j, e) in read.shown.iter().enumerate() {
+        for (x, _) in read.shown.iter().zip(&followed).filter(|(_, (_, came))| *came == Some(j)) {
+            let acts = &mut hands[x.player.index()];
+            let whole = matches!(x.verb, OPEN_HAND | "reveal the hand");
+            if whole {
+                acts.clear();
+            }
+            let arrives = matches!(x.verb, DRAWN_POSSESSED | LOOKED_WAITING | "reveal into the hand");
+            let all = acts.entry(if whole || arrives { IN_HAND } else { x.verb }).or_default();
+            *all = x.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k) + n));
+        }
+        let acts = &mut hands[e.player.index()];
+        match e.verb {
+            LEFT_HAND => {
+                for all in acts.values_mut() {
+                    *all = e.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k).saturating_sub(n)));
+                }
+            }
+            CLEANUP => shown.extend(taken_together(acts, e.player).into_iter().chain([*e])),
+            _ if followed[j].1.is_none() => shown.push(*e),
+            _ => {}
         }
     }
-    // A card put into play or played again (the card is in play, the same card), then
-    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. So
-    // too a card drawn under Possession: the possessor's mark on it moves from the hand to the
-    // discard pile at Clean-up (`hand_seen` to `discard_seen`), and the shuffle ends it. A card in play when a shuffle comes without a Clean-up before it has
-    // not gone into the deck, and one that stays in play through Clean-up shows in `visible`.
-    let after = |v: &[Shown], from: usize, verb: &str, p: Player| {
-        v[from..].iter().position(|e| e.verb == verb && e.player == p).map(|k| from + k)
-    };
-    let gone: Vec<bool> = (0..shown.len())
-        .map(|i| {
-            let x = shown[i];
-            matches!(x.verb, PLAY | PLAY_AGAIN | DRAWN_POSSESSED)
-                && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
-        })
-        .collect();
-    let mut gone = gone.into_iter();
-    shown.retain(|_| !gone.next().unwrap_or(false));
-    // A Supply card played and left there, or Way of the Mouse's card played and left set
-    // aside, when a turn starts after it in the step. It moved no card; after it resolved, the
-    // observation keeps it only in the turn's play counts, which the next turn's start makes
-    // anew (Clean-up clears nothing of them, so a step stopped between Clean-up and that start
-    // still shows them). The set-aside card is public all game and never a Duration, so its
-    // play leaves nothing in play; a Duration that used the Way shows by staying or not, which
-    // is the card's own `PLAY` entry and `visible`, not this one.
-    let gone: Vec<bool> = (0..shown.len())
-        .map(|i| matches!(shown[i].verb, PLAY_SUPPLY | PLAY_ASIDE) && shown[i..].iter().any(|e| e.verb == TURN))
-        .collect();
-    let mut gone = gone.into_iter();
-    shown.retain(|_| !gone.next().unwrap_or(false));
-    Read { answer, shown }
+    for (player, acts) in [Player::P0, Player::P1].into_iter().zip(&mut hands) {
+        shown.extend(taken_together(acts, player));
+    }
+    Read { answer: read.answer, shown }
+}
+
+/// `read` without each top and shuffle that is `held`.
+fn but_the_held(read: &Read, s: &State, viewer: Player) -> Read {
+    let places = places(&read.shown);
+    let shown = read.shown.iter().zip(places).filter(|&(e, place)| !held(e, place, s, viewer)).map(|(e, _)| *e);
+    Read { answer: read.answer, shown: shown.collect() }
+}
+
+/// Whether the observation of `s` holds all that the top `e` of a discard pile showed. A top
+/// proves that one card of its kind is in the pile, whether or not one was known to be there, so
+/// once another card covers it the pile's marks hold it when they hold one of the kind. A pile
+/// whose marks missed it is not excused. A card seen to arrive proves one more, which this does
+/// not weigh. A shuffle shows no card: what it did is in the sizes of the deck and the pile, which
+/// `visible` reads, and in the marks it ended.
+fn held(e: &Shown, place: Place, s: &State, viewer: Player) -> bool {
+    let o = &s.zones.own[e.player.index()];
+    let known = if e.player == viewer { &o.discard } else { &o.discard_seen };
+    let top_known = || e.cards.iter().all(|(k, _)| known.get(k) > 0);
+    e.verb == SHUFFLE || e.verb == TOP && place == Place::Discard && top_known()
 }
 
 /// How a pair ends without a failure at the first step where the viewer reads its two worlds
@@ -1265,8 +1699,74 @@ enum Apart {
     /// The observations differ.
     Observed,
     /// The observations agree, and the reads differ only in what a shuffle in the step took into
-    /// the deck (`forgotten`).
-    Forgotten,
+    /// the deck (`forgotten`). `famine`: they differ in cards Famine shuffled back, and would
+    /// not agree without `forgotten_by_famine`.
+    Forgotten { famine: bool },
+}
+
+/// Whether the two worlds mark for the viewer different cards at one position of a deck that the
+/// step left in its place, and no act of either showed one there. The worlds looked the same to
+/// the viewer before the step, so such a mark came from nothing it saw, whatever else tells the
+/// worlds apart. A deck that a shuffle of the step changed is not compared. The other
+/// player's cards that wait set aside are compared the same way: only a turn the viewer controls
+/// shows it one.
+fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
+    [Player::P0, Player::P1].into_iter().any(|p| {
+        let acts = || reads.iter().flat_map(|r| &r.shown).filter(|e| e.player == p);
+        let [x, y] = worlds.map(|s| {
+            let of = s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p);
+            of.filter_map(|w| w.card.card().filter(|(_, seen)| seen.by(viewer)).map(|(k, _)| (w.group, k))).collect()
+        }) as [Vec<(Group, Slot)>; 2];
+        if p != viewer && x != y && !acts().any(|e| matches!(e.verb, LOOKED_WAITING | DOWN_POSSESSED)) {
+            return true;
+        }
+        if acts().any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED)) {
+            return false;
+        }
+        let decks = worlds.map(|s| &s.zones.own[p.index()].deck);
+        let touched =
+            acts().filter(|e| matches!(e.verb, TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT | PUT_ON_DECK)).filter_map(|e| e.at);
+        let still = touched.chain(decks.map(|d| d.len)).min().unwrap_or(0);
+        let shown: Vec<Place> = reads
+            .iter()
+            .flat_map(|r| r.shown.iter().zip(places(&r.shown)))
+            .filter(|(e, _)| e.player == p)
+            .map(|(_, place)| place)
+            .collect();
+        (0..still).any(|ix| {
+            let [x, y] = decks.map(|d| d.cells[ix as usize].card().filter(|(_, seen)| seen.by(viewer)).map(|(k, _)| k));
+            x != y && !shown.contains(&Place::Deck(ix))
+        })
+    })
+}
+
+/// Whether the cards that left the decks face up, which the viewer saw, tell the worlds apart, and
+/// explain every deck mark that differs: a kind one world marks more often is one of which the
+/// other world lost a marked card. Those acts explain it also when a later shuffle forgot where the
+/// cards went (Lookout twice, its first discard the known card in one world only). A mark that
+/// no lost card stands against came from no act.
+fn known_card_left(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
+    let sum = |c: Counts, e: &Shown| e.cards.iter().fold(c, |c, (k, n)| c.with(k, c.get(k) + n));
+    let left = |r: &Read, p: Player, of: fn(&Shown) -> bool| {
+        r.shown.iter().filter(|e| e.player == p && of(e)).fold(Counts::default(), sum)
+    };
+    let known = |s: &State, p: Player| {
+        let deck = &s.zones.own[p.index()].deck;
+        let marked =
+            deck.cells[..deck.len as usize].iter().filter_map(|c| c.card().filter(|(_, seen)| seen.by(viewer)));
+        marked.fold(Counts::default(), |c, (k, _)| c.with(k, c.get(k) + 1))
+    };
+    let players = [Player::P0, Player::P1];
+    let openly = |r| players.map(|p| left(r, p, |e| e.verb == TAKEN_OPENLY));
+    let [va, vb] = worlds.map(|s| visible(s, viewer));
+    va.waiting == vb.waiting
+        && openly(reads[0]) != openly(reads[1])
+        && players.into_iter().all(|p| {
+            let [x, y] = worlds.map(|s| known(s, p));
+            let [lost_x, lost_y] =
+                reads.map(|r| left(r, p, |e| matches!(e.verb, TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT) && e.moved > 0));
+            Slot::all().all(|k| x.get(k) <= y.get(k) + lost_y.get(k) && y.get(k) <= x.get(k) + lost_x.get(k))
+        })
 }
 
 /// The verdict on worlds `a` and `b` after a step the viewer reads apart (`visible`, or the
@@ -1276,10 +1776,20 @@ enum Apart {
 /// something no state keeps, or the engine may have shown something during the step, or failed
 /// to record what it showed, that the equal states no longer carry.
 fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
+    let (va, vb) = (visible(a, viewer), visible(b, viewer));
     if a.observe(viewer) != b.observe(viewer) {
-        Ok(Apart::Observed)
-    } else if visible(a, viewer) == visible(b, viewer) && forgotten(read_a) == forgotten(read_b) {
-        Ok(Apart::Forgotten)
+        let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
+        // An act that does not last can still have ended a mark of the hand (a top discarded from
+        // it, then shuffled), so it explains a difference anywhere but in the decks.
+        let told = known_card_left([a, b], viewer, [read_a, read_b]);
+        if va != vb && va.but_the_marks(&vb) && ra == rb && !told || marked_unshown([a, b], viewer, [&ra, &rb]) {
+            Err("the marks of a deck or of the set-aside cards tell the worlds apart, and no act of the step showed the viewer why")
+        } else {
+            Ok(Apart::Observed)
+        }
+    } else if va == vb && forgotten(read_a, a, viewer) == forgotten(read_b, b, viewer) {
+        let without = |read, s| in_one_hand(&but_the_held(&lasting(read), s, viewer));
+        Ok(Apart::Forgotten { famine: without(read_a, a) != without(read_b, b) })
     } else if a == b {
         Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
              engine showed something or failed to record something during the step: read the pair before deciding \
@@ -1298,7 +1808,7 @@ type Stepped = (State, WorldChance, Vec<Shown>, Journal);
 /// log is read.
 fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, String> {
     let (mut x, mut xc) = (*s, chance.clone());
-    let shown = step_seen(&mut x, c, &mut xc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
+    let shown = step_seen(&mut x, c, &mut xc, chance.viewer).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
     let mut y = *s;
     let mut yc = Watched { inner: chance.clone(), journal: Journal::default() };
     y.step(c, &mut yc).map_err(|e| format!("the checker chose {c:?}: {e:?}"))?;
@@ -1362,8 +1872,9 @@ struct Pair {
 /// are the same in both worlds, or the viewer could tell them apart; so are the other player's
 /// when the worlds offer the same, and then both take one choice. When the other player's
 /// choices differ (their hands differ), each world takes its own: every pair of choices is
-/// tried, and one is taken among those after which the viewer reads the same; with none, a pair
-/// at random, and the pair counts as unmatched.
+/// tried, and one is taken among those after which the viewer reads the same but for the marks of
+/// the decks and of the cards that wait (a mark that shows the hidden choice must not steer it);
+/// with none, a pair at random, and the pair counts as unmatched.
 fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
     let Pair { i, worlds: [mut a, mut b], chances: (mut ca, mut cb), viewer, pick, mut script } = pair;
     r.differ_at_start += u64::from(a != b);
@@ -1389,7 +1900,10 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             }
             match read_apart(&a, &b, viewer, &read_a, &read_b) {
                 Ok(Apart::Observed) => r.observations_differ += 1,
-                Ok(Apart::Forgotten) => r.forgotten += 1,
+                Ok(Apart::Forgotten { famine }) => {
+                    r.forgotten += 1;
+                    r.forgotten_by_famine += u64::from(famine);
+                }
                 Err(what) => fail(r, format!("{what}, at {at} after {last}")),
             }
             break;
@@ -1479,7 +1993,9 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             for (ia, xa) in options[0].iter().enumerate() {
                 let reads_a = reads(xa);
                 for (ib, (_, y)) in options[1].iter().enumerate() {
-                    if reads_a == reads_b[ib] && counter_differing(&xa.1 .0, &y.0).is_none() {
+                    let (seen, read) = &reads_b[ib];
+                    let alike = reads_a.0.but_the_marks(seen) && reads_a.1 == *read;
+                    if alike && counter_differing(&xa.1 .0, &y.0).is_none() {
                         matching.push((ia, ib));
                     }
                 }
@@ -1867,6 +2383,7 @@ impl TwoWorlds {
             told_apart,
             observations_differ,
             forgotten,
+            forgotten_by_famine,
             counters_differ,
             finished,
             own_choices,
@@ -1890,6 +2407,7 @@ impl TwoWorlds {
         self.told_apart += told_apart;
         self.observations_differ += observations_differ;
         self.forgotten += forgotten;
+        self.forgotten_by_famine += forgotten_by_famine;
         self.counters_differ += counters_differ;
         self.finished += finished;
         self.own_choices += own_choices;
@@ -2084,6 +2602,34 @@ mod tests {
         assert!(r.pairs * 10 >= PAIRS * 9 && r.compared >= COMPARED, "{r}");
         assert!(r.differ_at_start * 2 >= r.pairs, "most samples start apart\n{r}");
         assert!(r.depth >= 40 * r.pairs, "samples taken deep enough in\n{r}");
+    }
+
+    /// The cards that look at a deck, reveal from it or turn a pile over, in every kingdom, and the
+    /// Hexes in half of them: a card that shows more than its instructions say fails a pair.
+    #[test]
+    fn the_cards_that_look_or_reveal_show_only_what_they_may() {
+        const LOOKING: [&str; 11] = [
+            "Lookout",
+            "Sea Chart",
+            "Sentry",
+            "Bandit",
+            "Library",
+            "Vassal",
+            "Throne Room",
+            "Bureaucrat",
+            "Village",
+            "Festival",
+            "Werewolf",
+        ];
+        let reports = [two_worlds(1_200, 0x100c, &LOOKING), hand_worlds(1_200, 0x100c, &LOOKING)];
+        for r in &reports {
+            println!("{r}");
+            assert!(r.clean(), "{r}");
+        }
+        for c in [id::LOOKOUT, id::SEA_CHART, id::SENTRY, id::WEREWOLF] {
+            let n = [true, false].map(|own| reports.iter().filter_map(|r| r.plays.get(&(c, own))).sum::<u64>());
+            assert!(n.iter().all(|&n| n >= 10), "{} played {n:?} times", c.name());
+        }
     }
 
     /// Two worlds that share the other player's hand at its Action decision: the same checks,
@@ -2401,9 +2947,10 @@ mod tests {
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
-            EngineFrame::Step(Step::DiscardToDeck { player: p, card: k, shown: false }),
+            EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
+            EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
-            EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0 }),
+            EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),
             EngineFrame::Step(Step::Play {
                 owner: p,
                 card: k,
@@ -2462,8 +3009,13 @@ mod tests {
         }
     }
 
+    /// `read` without the acts that do not last: which are dropped, before a hand is taken together.
+    fn forgotten_by_the_acts(read: &Read) -> Read {
+        lasting(&forgotten_by_famine(read))
+    }
+
     fn ev(verb: &'static str, player: Player, cards: Counts) -> Shown {
-        Shown { verb, player, cards, moved: 0 }
+        Shown { verb, player, cards, moved: 0, at: None }
     }
 
     /// A shuffle in a step ends the proof of what its player showed on the way to the discard
@@ -2475,13 +3027,14 @@ mod tests {
     fn a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it() {
         use crate::selfcheck::kit::{P0, P1};
         let c = one(Slot::FIRST);
-        let together = Shown { verb: TOGETHER, player: P0, cards: Counts::default(), moved: 2 };
+        let together = Shown { verb: TOGETHER, player: P0, cards: Counts::default(), moved: 2, at: None };
         let shuffle = ev(SHUFFLE, P0, Counts::default());
         let read = Read {
             answer: None,
             shown: vec![
                 ev("reveal from the deck", P0, c),
                 ev("discard face up", P0, c),
+                ev(GROUP_SHOWN_OUT, P0, Counts::default()),
                 ev(TOP, P0, c),
                 together,
                 ev("reveal the hand", P0, c),
@@ -2490,11 +3043,16 @@ mod tests {
                 ev("discard face up", P0, c),
             ],
         };
-        let kept =
-            vec![ev("reveal the hand", P0, c), ev("discard face up", P1, c), shuffle, ev("discard face up", P0, c)];
-        assert_eq!(forgotten(&read).shown, kept);
+        let kept = vec![
+            ev(GROUP_SHOWN_OUT, P0, Counts::default()),
+            ev("reveal the hand", P0, c),
+            ev("discard face up", P1, c),
+            shuffle,
+            ev("discard face up", P0, c),
+        ];
+        assert_eq!(forgotten_by_the_acts(&read).shown, kept);
         let mut reordered = read.clone();
-        reordered.shown[..6].reverse();
+        reordered.shown[..7].reverse();
         assert_eq!(reordered, read, "reordered before the shuffle");
         let mut across = read.clone();
         let discard = across.shown.remove(1);
@@ -2504,7 +3062,7 @@ mod tests {
         revealed_across.shown.rotate_left(1);
         assert_eq!(revealed_across, read, "a card revealed from the deck moved after the shuffle");
         let mut across_other = read.clone();
-        across_other.shown.swap(5, 6);
+        across_other.shown.swap(6, 7);
         assert_eq!(across_other, read, "another player's discard moved across P0's shuffle");
         reordered.shown.pop();
         assert_ne!(reordered, read);
@@ -2520,10 +3078,75 @@ mod tests {
         let buy = Some(Answer { choice: Choice::Stop, plays_of: None });
         let shuffle = |p| vec![ev(SHUFFLE, p, Counts::default())];
         let read = |answer, shown| Read { answer, shown };
-        assert_eq!(forgotten(&read(play(P0), shuffle(P0))).answer, None);
-        assert_eq!(forgotten(&read(play(P0), shuffle(P1))).answer, play(P0));
-        assert_eq!(forgotten(&read(play(P0), vec![])).answer, play(P0));
-        assert_eq!(forgotten(&read(buy, shuffle(P0))).answer, buy);
+        assert_eq!(forgotten_by_the_acts(&read(play(P0), shuffle(P0))).answer, None);
+        assert_eq!(forgotten_by_the_acts(&read(play(P0), shuffle(P1))).answer, play(P0));
+        assert_eq!(forgotten_by_the_acts(&read(play(P0), vec![])).answer, play(P0));
+        assert_eq!(forgotten_by_the_acts(&read(buy, shuffle(P0))).answer, buy);
+    }
+
+    /// P1 follows Famine with the deck `a` in world A and `b`, the same cards, in world B; viewer P0.
+    fn famine_pair(a: [CardId; 5], b: [CardId; 5]) -> ([State; 2], [Read; 2]) {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let world = |deck: [CardId; 5], chance: &WorldChance| {
+            let mut g = Game::new(&["Werewolf", "Village", "Smithy"]);
+            g.arrange(P0, &[id::WEREWOLF, id::WEREWOLF], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::ESTATE; 5], &deck, &[], &[]);
+            g.set_hexes(&[id::FAMINE]);
+            g.action_phase();
+            g.until(P0, Phase::Night);
+            let c = Choice::Card(id::WEREWOLF);
+            let d = g.s.decision().expect("Night");
+            let (x, _, shown, _) = world_step(&g.s, chance, c).expect("P0 plays a Werewolf");
+            (x, Read { answer: public_answer(&d, c), shown })
+        };
+        let (ca, cb) = WorldChance::pair(P0, &mut Rng::new(5));
+        let ((sa, ra), (sb, rb)) = (world(a, &ca), world(b, &cb));
+        ([sa, sb], [ra, rb])
+    }
+
+    /// The cards Famine shuffled back end the proof of what was revealed, and only they: the
+    /// Action it discards is still read, and so is the reveal when no shuffle follows it.
+    #[test]
+    fn famine_forgets_the_cards_it_shuffled_back_and_no_others() {
+        use crate::selfcheck::kit::{P0, P1};
+        let differs = [
+            [id::COPPER, id::COPPER, id::ESTATE, id::SILVER, id::GOLD],
+            [id::COPPER, id::SILVER, id::ESTATE, id::COPPER, id::GOLD],
+        ];
+        let ([a, b], [ra, rb]) = famine_pair(differs[0], differs[1]);
+        assert_ne!(ra, rb);
+        assert_eq!(a.observe(P0).deck_position(P1, 0), b.observe(P0).deck_position(P1, 0));
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: true }));
+
+        let ([a, b], [ra, rb]) = famine_pair(
+            [id::COPPER, id::VILLAGE, id::ESTATE, id::SMITHY, id::GOLD],
+            [id::COPPER, id::SMITHY, id::ESTATE, id::VILLAGE, id::GOLD],
+        );
+        assert_ne!(forgotten_by_the_acts(&ra), forgotten_by_the_acts(&rb), "the Action discarded is read");
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Observed));
+
+        let ([a, b], reads) = famine_pair(differs[0], differs[1]);
+        let [ra, rb] = reads.map(|mut r| {
+            r.shown.retain(|e| e.verb != SHUFFLED_BACK);
+            r
+        });
+        assert!(read_apart(&a, &b, P0, &ra, &rb).is_err(), "a reveal with no shuffle after it");
+
+        // A position of the shuffled deck still marked with the card revealed there.
+        let ([mut a, mut b], [ra, rb]) = famine_pair(differs[0], differs[1]);
+        for (w, card) in [(&mut a, id::COPPER), (&mut b, id::SILVER)] {
+            let k = w.slot_of(card).expect("a card of the game");
+            let deck = &mut w.zones.own[1].deck;
+            deck.pool = deck.pool.with(k, deck.pool.get(k) - 1);
+            deck.cells[deck.len as usize - 1] = Cell::known(k, Seen::BOTH);
+        }
+        assert!(read_apart(&a, &b, P0, &ra, &rb).is_err_and(|what| what.starts_with("the marks of a deck")));
+
+        let ([_, _], [ra, _]) = famine_pair([id::VILLAGE, id::VILLAGE, id::SILVER, id::GOLD, id::GOLD], differs[0]);
+        let moved = |r: &Read, verb| r.shown.iter().find(|e| e.verb == verb).map(|e| (e.cards.total(), e.moved));
+        assert_eq!((moved(&ra, REVEALED), moved(&ra, SHUFFLED_BACK)), (Some((3, 0)), Some((1, 1))));
+        let f = forgotten_by_the_acts(&ra);
+        assert_eq!((moved(&f, REVEALED), moved(&f, SHUFFLED_BACK)), (Some((2, 3)), Some((0, 1))));
     }
 
     /// Pair 5373 of `hand_worlds` in `obscheck 3000 5 12000 20261995 1000` (pool 33), reduced:
@@ -2557,7 +3180,7 @@ mod tests {
         let ([a, b], [ra, rb]) = potion_pair();
         assert_ne!(ra, rb, "the viewer read the answers apart");
         assert!(ra.shown.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
-        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
     }
 
     /// A play followed in its step by a shuffle of the same player's pile with no Clean-up
@@ -2580,7 +3203,7 @@ mod tests {
         assert_eq!(a.decision().map(|d| d.actor), Some(P0), "the step stopped inside P0's turn");
         assert!(ra.shown.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
         assert!(!ra.shown.iter().any(|e| e.verb == CLEANUP), "no Clean-up");
-        assert!(forgotten(&ra).shown.contains(&ev(PLAY, P0, one(g.slot(id::SMITHY)))), "the play is kept");
+        assert!(forgotten_by_the_acts(&ra).shown.contains(&ev(PLAY, P0, one(g.slot(id::SMITHY)))), "the play is kept");
         assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
     }
 
@@ -2610,7 +3233,11 @@ mod tests {
         });
         assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
         assert!(ra.shown.iter().any(|e| e.verb == CLEANUP), "{:?}", ra.shown);
-        assert_eq!(forgotten(&ra), forgotten(&rb), "the reads agree once the shuffle is forgotten");
+        assert_eq!(
+            forgotten_by_the_acts(&ra),
+            forgotten_by_the_acts(&rb),
+            "the reads agree once the shuffle is forgotten"
+        );
         assert_ne!(visible(&a, P1), visible(&b, P1), "the Caravan in play");
         assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Observed));
     }
@@ -2683,7 +3310,7 @@ mod tests {
             assert_eq!(ja.seen_by(P1)[0], play(id::VILLAGE), "{by:?}");
             assert_eq!(jb.seen_by(P1)[0], play(id::MERCHANT), "{by:?}");
             assert_ne!(ra, rb, "{by:?}");
-            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten), "{by:?}");
+            assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }), "{by:?}");
         }
     }
 
@@ -2718,7 +3345,7 @@ mod tests {
         assert_eq!(a.decision().map(|d| d.actor), Some(P1), "the step ran into P1's turn");
         assert_eq!(a.observe(P1), b.observe(P1));
         assert_ne!(ra, rb);
-        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P1, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
     }
 
     /// Supply plays read at the Buy decision of the same turn (Village against Harbinger, each
@@ -2729,8 +3356,8 @@ mod tests {
         use crate::selfcheck::kit::P1;
         for by in [id::OVERLORD, id::BAND_OF_MISFITS] {
             let ([a, b], [ra, rb], _) = supply_pair(by, [id::VILLAGE, id::HARBINGER], false);
-            assert_eq!(forgotten(&ra), ra, "{by:?}: nothing forgotten");
-            assert_ne!(forgotten(&ra), forgotten(&rb), "{by:?}");
+            assert_eq!(forgotten_by_the_acts(&ra), ra, "{by:?}: nothing forgotten");
+            assert_ne!(forgotten_by_the_acts(&ra), forgotten_by_the_acts(&rb), "{by:?}");
             assert_eq!(visible(&a, P1), visible(&b, P1), "{by:?}: the zones look alike");
             let (mut x, mut y) = (a, b);
             assert_eq!(x.observe(P1).first_difference(&y.observe(P1)).as_deref(), Some("turn"), "{by:?}");
@@ -2752,9 +3379,9 @@ mod tests {
         let read = |shown| Read { answer: None, shown };
         let (supply, cleanup, turn) =
             (ev(PLAY_SUPPLY, P0, c), ev(CLEANUP, P0, Counts::default()), ev(TURN, P1, Counts::default()));
-        assert_eq!(forgotten(&read(vec![supply, cleanup])).shown, vec![supply, cleanup]);
-        assert_eq!(forgotten(&read(vec![supply, cleanup, turn])).shown, vec![cleanup, turn]);
-        assert_eq!(forgotten(&read(vec![turn, supply])).shown, vec![turn, supply]);
+        assert_eq!(forgotten_by_the_acts(&read(vec![supply, cleanup])).shown, vec![supply, cleanup]);
+        assert_eq!(forgotten_by_the_acts(&read(vec![supply, cleanup, turn])).shown, vec![cleanup, turn]);
+        assert_eq!(forgotten_by_the_acts(&read(vec![turn, supply])).shown, vec![turn, supply]);
     }
 
     /// The rule for a card put into play or played again: forgotten only after a Clean-up and
@@ -2770,10 +3397,17 @@ mod tests {
             for (cleanup, shuffle) in [(P1, P1), (P0, P1), (P1, P0)] {
                 let shown = vec![play, mark(CLEANUP, cleanup), mark(SHUFFLE, shuffle)];
                 let read = Read { answer: None, shown: shown.clone() };
-                assert_eq!(forgotten(&read).shown, shown, "{verb}: clean-up {cleanup:?}, shuffle {shuffle:?}");
+                assert_eq!(
+                    forgotten_by_the_acts(&read).shown,
+                    shown,
+                    "{verb}: clean-up {cleanup:?}, shuffle {shuffle:?}"
+                );
             }
             let shown = vec![play, mark(CLEANUP, P0), mark(SHUFFLE, P0)];
-            assert_eq!(forgotten(&Read { answer: None, shown }).shown, vec![mark(CLEANUP, P0), mark(SHUFFLE, P0)]);
+            assert_eq!(
+                forgotten_by_the_acts(&Read { answer: None, shown }).shown,
+                vec![mark(CLEANUP, P0), mark(SHUFFLE, P0)]
+            );
         }
     }
 
@@ -2795,7 +3429,7 @@ mod tests {
         let cleanup = ra.shown.iter().position(|e| e.verb == CLEANUP).expect("a Clean-up");
         assert_eq!(ra.shown[cleanup].player, owner, "whose Clean-up");
         assert!(ra.shown[cleanup..].iter().any(|e| e.verb == SHUFFLE && e.player == owner), "{:?}", ra.shown);
-        assert!(!forgotten(&ra).shown.contains(&potion), "the play is forgotten");
+        assert!(!forgotten_by_the_acts(&ra).shown.contains(&potion), "the play is forgotten");
         let verdict = [P0, P1].map(|v| read_apart(&a, &b, v, &ra, &rb));
         ([ra, rb], verdict)
     }
@@ -2816,7 +3450,7 @@ mod tests {
         g.set_debt(P0, 2);
         g.until(P0, Phase::Treasure);
         let (_, verdict) = potion_in(&g, P0);
-        assert_eq!(verdict[P1.index()], Ok(Apart::Forgotten));
+        assert_eq!(verdict[P1.index()], Ok(Apart::Forgotten { famine: false }));
     }
 
     /// The play rule in a possessed turn: the possessed P1's Potion, played by P0, is forgotten
@@ -2836,7 +3470,7 @@ mod tests {
         g.until(P1, Phase::Treasure);
         assert_eq!(g.s.decision().map(|d| d.actor), Some(P0), "P0 decides for P1");
         let (_, verdict) = potion_in(&g, P1);
-        assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
+        assert_eq!(verdict, [Ok(Apart::Forgotten { famine: false }); 2]);
     }
 
     /// Pair 6474 of `possessed_worlds` in `obscheck 3000 5 60000 20261222 1000 35`, reduced. P0
@@ -2876,13 +3510,14 @@ mod tests {
         let [ra, rb] = [sa, sb].map(|shown| Read { answer: public_answer(&d, Choice::Stop), shown });
         let drawn = |r: &Read| r.shown.iter().find(|x| x.verb == DRAWN_POSSESSED).map(|x| x.cards);
         assert_ne!(drawn(&ra), drawn(&rb), "P0 saw the two hands apart");
-        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten));
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
         let hand = ev(DRAWN_POSSESSED, P1, one(s.slot_of(id::ESTATE).expect("Estate")));
         let [cleanup, shuffle] = [CLEANUP, SHUFFLE].map(|verb| move |p| ev(verb, p, Counts::default()));
-        let kept = |shown: Vec<Shown>| forgotten(&Read { answer: None, shown }).shown.contains(&hand);
+        let kept = |shown: Vec<Shown>| forgotten_by_the_acts(&Read { answer: None, shown }).shown.contains(&hand);
         assert!(!kept(vec![hand, cleanup(P1), shuffle(P1)]));
         assert!(kept(vec![hand, shuffle(P1)]), "no Clean-up: the hand is still the hand");
         assert!(kept(vec![hand, cleanup(P1), shuffle(P0)]), "another player's shuffle");
+        assert!(kept(vec![hand, cleanup(P0), shuffle(P1)]), "another player's Clean-up");
         assert!(kept(vec![hand, shuffle(P1), cleanup(P1)]), "the shuffle before the Clean-up");
     }
 
@@ -3433,13 +4068,14 @@ mod tests {
         g.action_phase();
         let mut chance = g.rng;
         let mut s = g.s;
-        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("Village");
-        assert_eq!(shown, [ev(PLAY, P0, counts(&g, &[id::VILLAGE]))], "the play shows, the draw nothing");
-        let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
+        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance, Player::P0).expect("Village");
+        let village = counts(&g, &[id::VILLAGE]);
+        assert_eq!(shown, [ev(PLAY, P0, village), ev(LEFT_HAND, P0, village)], "the play shows, the draw nothing");
+        let shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance, Player::P0).expect("Bureaucrat");
         let hand = counts(&g, &[id::COPPER, id::COPPER, id::SILVER, id::GOLD, id::COPPER]);
         assert!(shown.contains(&ev("reveal the hand", P1, hand)), "{shown:?}");
         assert!(verbs(&shown).contains(&("gain", P0)), "{shown:?}");
-        let shown = step_seen(&mut s, Choice::Card(id::BANDIT), &mut chance).expect("Bandit");
+        let shown = step_seen(&mut s, Choice::Card(id::BANDIT), &mut chance, Player::P0).expect("Bandit");
         let both = counts(&g, &[id::GOLD, id::COPPER]);
         assert!(shown.contains(&ev("reveal from the deck", P1, both)), "{shown:?}");
         assert!(shown.contains(&ev("trash", P1, counts(&g, &[id::GOLD]))), "{shown:?}");
@@ -3457,21 +4093,21 @@ mod tests {
         g.s.turn.actions = 3;
         g.action_phase();
         let (mut s, mut chance) = (g.s, g.rng);
-        step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance).expect("Militia");
+        step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance, Player::P0).expect("Militia");
         let moat = g.slot(id::MOAT);
         let reveal = s.legal().as_slice()[1];
-        let shown = step_seen(&mut s, reveal, &mut chance).expect("Moat");
+        let shown = step_seen(&mut s, reveal, &mut chance, Player::P0).expect("Moat");
         assert!(shown.contains(&ev("reveal", P1, one(moat))), "{shown:?}");
         while s.decision().is_some_and(|d| d.actor == P1) {
-            step_seen(&mut s, Choice::Stop, &mut chance).expect("Stop");
+            step_seen(&mut s, Choice::Stop, &mut chance, Player::P0).expect("Stop");
         }
-        step_seen(&mut s, Choice::Card(id::LIBRARY), &mut chance).expect("Library");
-        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance).expect("set aside");
+        step_seen(&mut s, Choice::Card(id::LIBRARY), &mut chance, Player::P0).expect("Library");
+        let shown = step_seen(&mut s, Choice::Card(id::VILLAGE), &mut chance, Player::P0).expect("set aside");
         let village = counts(&g, &[id::VILLAGE]);
         assert!(shown.contains(&ev("set aside", P0, village)), "{shown:?}");
         assert!(shown.contains(&ev("discard face up", P0, village)), "{shown:?}");
-        step_seen(&mut s, Choice::Card(id::WORKSHOP), &mut chance).expect("Workshop");
-        let shown = step_seen(&mut s, Choice::Card(id::SILVER), &mut chance).expect("gain");
+        step_seen(&mut s, Choice::Card(id::WORKSHOP), &mut chance, Player::P0).expect("Workshop");
+        let shown = step_seen(&mut s, Choice::Card(id::SILVER), &mut chance, Player::P0).expect("gain");
         let silver = counts(&g, &[id::SILVER]);
         assert_eq!(shown, [ev("gain", P0, silver), ev(TOP, P0, silver)]);
 
@@ -3480,13 +4116,13 @@ mod tests {
         g.arrange(P0, &[id::BUREAUCRAT], &[], &[], &[]);
         g.action_phase();
         let (mut s, mut chance) = (g.s, g.rng);
-        let mut shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance).expect("Bureaucrat");
+        let mut shown = step_seen(&mut s, Choice::Card(id::BUREAUCRAT), &mut chance, Player::P0).expect("Bureaucrat");
         assert_eq!(
             s.decision().map(|d| d.actor),
             Some(P1),
             "two Victory kinds in hand: P1 chooses the one to put back"
         );
-        shown.extend(step_seen(&mut s, Choice::Card(id::ESTATE), &mut chance).expect("put back"));
+        shown.extend(step_seen(&mut s, Choice::Card(id::ESTATE), &mut chance, Player::P0).expect("put back"));
         let estate = counts(&g, &[id::ESTATE]);
         assert!(shown.contains(&ev("reveal onto the deck", P1, estate)), "{shown:?}");
         assert!(!verbs(&shown).contains(&("reveal the hand", P1)), "{shown:?}");
@@ -3496,12 +4132,621 @@ mod tests {
         g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
         g.action_phase();
         let (mut s, mut chance) = (g.s, g.rng);
-        let mut shown = step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance).expect("Militia");
+        let mut shown = step_seen(&mut s, Choice::Card(id::MILITIA), &mut chance, Player::P0).expect("Militia");
         while s.decision().is_some_and(|d| d.actor == P1) {
             let pick = s.legal().as_slice()[0];
-            shown.extend(step_seen(&mut s, pick, &mut chance).expect("P1 picks"));
+            shown.extend(step_seen(&mut s, pick, &mut chance, Player::P0).expect("P1 picks"));
         }
-        let together = Shown { verb: TOGETHER, player: P1, cards: Counts::default(), moved: 2 };
+        let together = Shown { verb: TOGETHER, player: P1, cards: Counts::default(), moved: 2, at: None };
         assert_eq!(shown.iter().filter(|e| e.verb == TOGETHER).collect::<Vec<_>>(), [&together], "{shown:?}");
+    }
+
+    /// The verdict on two worlds of P1's cards, each `[hand, deck from the top, discard pile]`, that
+    /// P0 observes alike, after P0 plays Werewolf at Night and P1 receives Bad Omens.
+    fn bad_omens(
+        worlds: [[&[CardId]; 2]; 2],
+        discard: &[CardId],
+    ) -> ([State; 2], [Read; 2], Result<Option<Apart>, &'static str>) {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let worlds = worlds.map(|[hand, deck]| {
+            let mut g = Game::new(&["Werewolf", "Village", "Smithy"]);
+            g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, hand, deck, &[], discard);
+            g.set_hexes(&[id::BAD_OMENS]);
+            g.action_phase();
+            g.until(P0, Phase::Night);
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::WEREWOLF)], 5);
+        let verdict = verdict(&a, &b, P0, &reads);
+        ([a, b], reads, verdict)
+    }
+
+    fn tops(r: &Read) -> Vec<Counts> {
+        r.shown.iter().filter(|e| e.verb == TOP && e.player == Player::P1).map(|e| e.cards).collect()
+    }
+
+    /// Pair 4335 of `hand_worlds` at seed 20262214, pool 39: Bad Omens puts P1's deck on the discard
+    /// pile, a Copper on top in one world and an Estate in the other, and takes two Coppers out. The
+    /// pile's marks held an Estate already and hold a Copper still, or the Copper on top may be one
+    /// of those that left: P0 can prove the same of both piles. A pile whose marks hold neither
+    /// kind lost what P0 saw, and the pair fails.
+    #[test]
+    fn a_top_covered_in_the_step_is_forgotten_only_when_the_pile_s_marks_hold_it() {
+        use crate::selfcheck::kit::P0;
+        let (c, e, s) = (id::COPPER, id::ESTATE, id::CURSE);
+        let worlds: [[&[CardId]; 2]; 2] = [[&[e, c, s], &[c, s]], [&[c, c, s], &[e, s]]];
+        let ([a, b], reads, verdict) = bad_omens(worlds, &[e, c, c, c]);
+        assert_ne!(tops(&reads[0])[0], tops(&reads[1])[0], "the tops that passed");
+        assert_eq!(verdict, Ok(Some(Apart::Forgotten { famine: false })));
+
+        let unmarked = [a, b].map(|mut w| {
+            w.zones.own[1].discard_seen = Counts::default();
+            w
+        });
+        assert_eq!(unmarked[0].observe(P0), unmarked[1].observe(P0));
+        assert!(read_apart(&unmarked[0], &unmarked[1], P0, &reads[0], &reads[1]).is_err(), "marks that lost the tops");
+    }
+
+    /// The two Coppers that leave are all the pile had, the one seen on top among them.
+    #[test]
+    fn a_top_that_may_have_left_the_pile_is_forgotten() {
+        use crate::selfcheck::kit::P1;
+        let (c, e, s) = (id::COPPER, id::ESTATE, id::CURSE);
+        let worlds: [[&[CardId]; 2]; 2] = [[&[e, c, s], &[c, s]], [&[c, c, s], &[e, s]]];
+        // World A's pile then holds two Coppers with the deck's, world B's two of its own.
+        let ([a, b], reads, _) = bad_omens(worlds, &[e, c, c]);
+        let coppers = [&a, &b].map(|w| w.count(Loc::Discard(P1), w.slot_of(c).expect("Copper")));
+        assert_eq!(coppers, [1, 0], "one Copper more in world A");
+        let top = |k: CardId| ev(TOP, P1, one(a.slot_of(k).expect("a card of the game")));
+        let left = |k: CardId| ev(LEFT_PILE, P1, one(a.slot_of(k).expect("a card of the game")));
+        let hidden = Shown { moved: 1, ..ev(LEFT_PILE, P1, Counts::default()) };
+        let kept = |shown: Vec<Shown>| forgotten_by_the_acts(&Read { answer: None, shown }).shown.contains(&top(c));
+        let both = Counts::default().with(a.slot_of(c).expect("Copper"), 2);
+        assert!(reads.iter().all(|r| r.shown.contains(&ev(LEFT_PILE, P1, both))), "the Coppers taken are read");
+        assert!(!kept(vec![top(c), left(c)]));
+        assert!(!kept(vec![top(c), hidden]), "a card P0 did not see leave may be the one on top");
+        assert!(kept(vec![top(c), left(e)]), "another card left");
+        assert!(kept(vec![left(c), top(c)]), "the top came after");
+    }
+
+    /// P1's possessed turn (P0 decides), in which P1 plays Smithy and draws three cards, then draws
+    /// the next hand in its Clean-up, all in one step, and P1's own turn asks. The same eight cards
+    /// come in both worlds, but the three drawn first, in the discard pile by then, differ.
+    fn two_hands() -> ([State; 2], [Read; 2]) {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (e, c, v) = (id::ESTATE, id::CURSE, id::VILLAGE);
+        let mut g = Game::with(&["Possession", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        let worlds = [[e, e, c, e, c, c, e, v], [e, c, c, e, e, c, e, v]].map(|top| {
+            let mut w = g;
+            w.arrange(P1, &[id::SMITHY, id::PROVINCE], &top, &[], &[]);
+            w.set_debt(P1, 2);
+            w.action_phase();
+            w.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        stepped(worlds, P0, &[card(id::SMITHY)], 5)
+    }
+
+    /// Pair 309 of the biased pairs around Debt (seed 3, pool 35): what P0 saw drawn is compared by
+    /// where it lies, not as one sum.
+    #[test]
+    fn cards_drawn_under_possession_on_either_side_of_a_clean_up_are_read_apart() {
+        use crate::selfcheck::kit::P0;
+        let ([a, b], reads) = two_hands();
+        let drawn =
+            |r: &Read| r.shown.iter().filter(|e| e.verb == DRAWN_POSSESSED).map(|e| e.cards).collect::<Vec<_>>();
+        let (x, y) = (drawn(&reads[0]), drawn(&reads[1]));
+        assert!(x.len() == 2 && x[0] != y[0] && x[1] != y[1], "{x:?} {y:?}");
+        assert!(a.slot_of(id::ESTATE).is_some_and(|k| x[0].get(k) + x[1].get(k) == y[0].get(k) + y[1].get(k)));
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        assert!(read_apart(&a, &a, P0, &reads[0], &reads[1]).is_err(), "an observation that kept neither");
+    }
+
+    /// Pair 201 of the biased pairs (seed 1, pool 35): the possessed turn offers nothing and passes
+    /// within the step in which P0 ends its own. P0 saw the hand it started with (the log shows its
+    /// Clean-up), the shuffle took it into the deck, and the pair is forgotten. With no shuffle the
+    /// discard pile's marks hold it.
+    #[test]
+    fn the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let (e, c) = (id::ESTATE, id::CURSE);
+        let run = |deck: &[CardId]| {
+            let mut g = Game::with(&["Possession", "Village", "Smithy"], Rules { auto_single: true }, 17);
+            g.arrange(P0, &[id::POSSESSION, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(id::POSSESSION);
+            g.until(P0, Phase::Buy);
+            let worlds = [[[e, e, e, c, c], [e, e, c, c, c]], [[e, e, c, c, c], [e, e, e, c, c]]].map(|[hand, pile]| {
+                let mut w = g;
+                w.arrange(P1, &hand, deck, &[], &pile);
+                w.hide_discard(P1);
+                w.set_debt(P1, 2);
+                w.s
+            });
+            assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+            // One chance for both worlds: they shuffle the same ten cards and draw alike.
+            let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+            let step = |s: &State| {
+                let d = s.decision().expect("P0's Buy decision");
+                let (x, _, shown, _) = world_step(s, &chance, Choice::Stop).expect("P0 ends its turn");
+                (x, Read { answer: public_answer(&d, Choice::Stop), shown })
+            };
+            let [(a, ra), (b, rb)] = [step(&worlds[0]), step(&worlds[1])];
+            let open = |r: &Read| r.shown.iter().find(|e| e.verb == OPEN_HAND).map(|e| e.cards);
+            assert!(open(&ra).is_some() && open(&ra) != open(&rb), "P0 saw the two hands");
+            verdict(&a, &b, P0, &[ra, rb])
+        };
+        assert_eq!(run(&[]), Ok(Some(Apart::Forgotten { famine: false })));
+        assert_eq!(run(&[id::VILLAGE; 5]), Ok(Some(Apart::Observed)));
+    }
+
+    /// The possessor sees the card a Haven of the possessed player holds, also when the turn passes
+    /// within the step. The card comes back to the hand and goes the way of the hand: the discard
+    /// pile's marks hold it, and a shuffle after the Clean-up forgets it.
+    #[test]
+    fn a_card_seen_waiting_is_followed_back_to_the_hand() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let (e, c) = (id::ESTATE, id::CURSE);
+        let run = |deck: &[CardId]| {
+            let worlds = [(e, c), (c, e)].map(|(held, other)| {
+                let mut g = Game::with(&["Possession", "Haven", "Village"], Rules { auto_single: true }, 17);
+                g.next_turn();
+                g.arrange(P1, &[id::HAVEN, held], &[id::COPPER; 12], &[], &[]);
+                g.action_phase();
+                g.play(id::HAVEN);
+                g.play(held);
+                g.next_turn();
+                g.arrange(P0, &[id::POSSESSION, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+                g.action_phase();
+                g.play(id::POSSESSION);
+                g.until(P0, Phase::Buy);
+                g.arrange(P1, &[e, e, e, c, c], deck, &[], &[other, e, e, c, c]);
+                g.hide_discard(P1);
+                g.set_debt(P1, 2);
+                g.s
+            });
+            assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+            let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+            let step = |s: &State| {
+                let d = s.decision().expect("P0's Buy decision");
+                let (x, _, shown, _) = world_step(s, &chance, Choice::Stop).expect("P0 ends its turn");
+                (x, Read { answer: public_answer(&d, Choice::Stop), shown })
+            };
+            let [(a, ra), (b, rb)] = [step(&worlds[0]), step(&worlds[1])];
+            let looked = |r: &Read| r.shown.iter().find(|e| e.verb == LOOKED_WAITING).map(|e| e.cards);
+            assert!(looked(&ra).is_some() && looked(&ra) != looked(&rb), "P0 saw the two cards");
+            ([a, b], [ra, rb])
+        };
+        let ([a, b], reads) = run(&[]);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Forgotten { famine: false })));
+        let ([a, b], reads) = run(&[id::VILLAGE; 5]);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        let unmarked = [a, b].map(|mut s| {
+            s.zones.own[P1.index()].discard_seen = Counts::default();
+            s
+        });
+        assert!(verdict(&unmarked[0], &unmarked[1], P0, &reads).is_err(), "the pile lost what P0 saw");
+    }
+
+    /// The engine's mark on a card that waits set aside is no evidence that the viewer saw it.
+    #[test]
+    fn a_waiting_card_only_the_marks_show_fails_the_pair() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let held = [id::ESTATE, id::CURSE];
+        let worlds = held.map(|held| {
+            let mut g = Game::new(&["Haven"]);
+            g.next_turn();
+            g.arrange(P1, &[id::HAVEN, id::ESTATE, id::CURSE], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::HAVEN);
+            g.play(held);
+            g.s
+        });
+        let quiet = [Read::default(), Read::default()];
+        assert_eq!(verdict(&worlds[0], &worlds[1], P0, &quiet), Ok(None), "P0 sees a card set aside, not which");
+        let [a, b] = worlds.map(|mut s| {
+            let w = &mut s.zones.waiting.as_mut_slice()[0];
+            let (k, _) = w.card.card().expect("the card Haven holds");
+            w.card = Cell::known(k, Seen::BOTH);
+            s
+        });
+        let with = |acts: [&[Shown]; 2]| {
+            let [x, y] = acts.map(|shown| Read { answer: None, shown: shown.to_vec() });
+            verdict(&a, &b, P0, &[x, y])
+        };
+        let looked = held.map(|c| ev(LOOKED_WAITING, P1, one(a.slot_of(c).expect("a card of the game"))));
+        let hand = ev("reveal the hand", P1, one(Slot::FIRST));
+        assert!(with([&[], &[]]).is_err_and(|what| what.starts_with("the marks of a deck")));
+        assert!(with([&[looked[0]], &[looked[0]]]).is_err(), "the act showed the same card in both worlds");
+        assert!(with([&[hand], &[]]).is_err(), "another act tells the worlds apart");
+        assert_eq!(with([&[looked[0]], &[looked[1]]]), Ok(Some(Apart::Observed)));
+    }
+
+    /// A card shown on a deck and then put on a mat keeps its mark there, whatever the hand and the
+    /// discard pile do later; one shown under it moves down.
+    #[test]
+    fn a_card_shown_on_the_deck_is_followed_to_the_mat() {
+        let p = Player::P1;
+        let at = |verb, ix| Shown { at: Some(ix), ..ev(verb, p, Counts::default()) };
+        let shown = [
+            at(IN_PLACE, 7),
+            at(IN_PLACE, 6),
+            at(TAKEN_TO_MAT, 6),
+            at(TAKEN_TO_MAT, 6),
+            ev(CLEANUP, p, Counts::default()),
+            Shown { moved: 4, ..ev(SHUFFLE, p, Counts::default()) },
+        ];
+        assert_eq!(places(&shown)[..2], [Place::Rest, Place::Rest]);
+        assert_eq!(places(&shown[..3])[..2], [Place::Deck(6), Place::Rest]);
+    }
+
+    /// Two worlds in which P1 holds the first card of each list and its deck the others, the top card
+    /// first, after P1 plays `by`: it draws a card and shows P1 or both players what lies under it.
+    /// The lists hold the same cards.
+    fn deck_shown(by: CardId, cards: [[CardId; 4]; 2], viewer: Player) -> ([State; 2], [Read; 2]) {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let worlds = cards.map(|[hand, top @ ..]| {
+            let mut g = Game::new(&["Sentry", "Druid", "Village"]);
+            g.arrange(P0, &[id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.next_turn();
+            assert_eq!(g.turn().0, P1);
+            g.arrange(P1, &[by, hand], &top, &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        stepped(worlds, viewer, &[card(by)], 5)
+    }
+
+    /// P0 controls P1's turn with Possession and sees P1's draws. Will-o'-Wisp draws one card and
+    /// turns up the next into the hand: Copper then Estate in one world, Estate then Copper in the
+    /// other. The hand keeps both cards and their marks, not which of the two was drawn.
+    #[test]
+    fn a_draw_and_a_card_turned_up_into_one_possessed_hand_are_one_hand() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let worlds = [[id::COPPER, id::ESTATE], [id::ESTATE, id::COPPER]].map(|top| {
+            let mut g = Game::new(&["Possession", "Druid"]);
+            let c = id::COPPER;
+            g.arrange(P0, &[id::POSSESSION, c, c, c, c], &[c; 12], &[], &[]);
+            g.arrange(P1, &[id::WILL_O_WISP, c, c, c, c], &top, &[], &[]);
+            g.action_phase();
+            g.play(id::POSSESSION);
+            g.next_turn();
+            assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the possessor cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::WILL_O_WISP)], 1);
+        assert_eq!(a.size(Loc::Hand(P1)), 6, "both cards in the hand");
+        assert_eq!(a, b, "the worlds end in one state");
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Forgotten { famine: false })));
+
+        let mut other = reads[1].clone();
+        let drawn = other.shown.iter_mut().find(|e| e.verb == DRAWN_POSSESSED).expect("a draw");
+        drawn.cards = one(b.slot_of(id::CURSE).expect("a card of the game"));
+        assert!(read_apart(&a, &b, P0, &reads[0], &other).is_err(), "a drawn card the hand does not hold");
+    }
+
+    /// The shape of a card that draws, shows the hand and discards its Coppers one by one, played
+    /// twice by Throne Room. The second time the hand is shown tells it anew: which of its cards were
+    /// there the first time no state keeps. A Copper shown and then discarded lies in the pile, and
+    /// one more there tells the worlds apart unless a shuffle took it; a pile that lost its mark
+    /// fails the pair, and so does a hand that lost one.
+    #[test]
+    fn a_hand_shown_twice_is_the_hand_shown_last_and_the_cards_discarded_since() {
+        use crate::selfcheck::kit::{P0, P1};
+        let ([mut s, _], _) = deck_shown(id::SENTRY, [[id::SILVER, id::COPPER, id::GOLD, id::ESTATE]; 2], P0);
+        let [c, e, g] = [id::COPPER, id::ESTATE, id::GOLD].map(|card| s.slot_of(card).expect("a card of the game"));
+        let sum = |ks: &[Slot]| ks.iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+        let show = |hand: &[Slot]| ev("reveal the hand", P1, sum(hand));
+        let discard = |k| [ev("discard face up", P1, one(k)), ev(LEFT_HAND, P1, one(k))];
+        let shuffle = Shown { moved: 1, ..Shown::mark(SHUFFLE, P1) };
+        let read = |shown: Vec<Shown>| Read { answer: None, shown };
+        let play = |hand: &[Slot]| {
+            let coppers = hand.iter().filter(|&&k| k == c).flat_map(|&k| discard(k));
+            std::iter::once(show(hand)).chain(coppers).collect::<Vec<_>>()
+        };
+        let twice = |first: &[Slot], between: &[Shown], second: &[Slot]| {
+            read([play(first), between.to_vec(), play(second)].concat())
+        };
+        s.zones.own[1].hand = sum(&[e, g]);
+        s.zones.own[1].hand_seen = sum(&[e, g]);
+        s.zones.own[1].discard = sum(&[c, c, c]);
+        s.zones.own[1].discard_seen = sum(&[c, c, c]);
+        let ends = |a: &Read, b: &Read, s: &State| read_apart(s, s, P0, a, b);
+        let same = Ok(Apart::Forgotten { famine: false });
+
+        let (a, b) = (twice(&[c, e], &[], &[c, c, e, g]), twice(&[c, c, g], &[], &[c, e, g]));
+        assert_ne!(a, b);
+        assert_eq!(ends(&a, &b, &s), same, "three Coppers discarded in two ways");
+        let (a, b) = (twice(&[c, e], &[shuffle], &[c, e, g]), twice(&[e], &[shuffle], &[c, e, g]));
+        assert_eq!(ends(&a, &b, &s), same, "a Copper that was shuffled away");
+        let (a, b) = (twice(&[c, e], &[], &[e, g]), twice(&[e], &[], &[e, g]));
+        assert!(ends(&a, &b, &s).is_err(), "a Copper of the first hand the pile's marks do not tell");
+        let (a, b) = (twice(&[e], &[], &[e, g]), twice(&[e], &[], &[e, e]));
+        assert!(ends(&a, &b, &s).is_err(), "a second hand the hand's marks do not tell");
+        let (mut a, b) = (twice(&[e], &[], &[e]), twice(&[e], &[], &[e]));
+        a.shown.push(ev("reveal into the hand", P1, one(e)));
+        assert!(ends(&a, &b, &s).is_err(), "a card that came after the hand was shown is one more");
+    }
+
+    /// The shape of a card that turns cards up until one fits and discards the rest, played twice
+    /// by Throne Room: the same three cards, split between the plays in two ways.
+    #[test]
+    fn cards_turned_up_and_discarded_by_two_plays_split_in_two_ways_are_forgotten() {
+        use crate::selfcheck::kit::{P0, P1};
+        let ([mut s, _], _) = deck_shown(id::SENTRY, [[id::SILVER, id::COPPER, id::GOLD, id::ESTATE]; 2], P0);
+        let [c, e, g] = [id::COPPER, id::ESTATE, id::GOLD].map(|card| s.slot_of(card).expect("a card of the game"));
+        let sum = |ks: &[Slot]| ks.iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+        let read = |plays: [&[Slot]; 2]| {
+            let shown = |verb, cards, moved| Shown { verb, player: P1, cards, moved, at: None };
+            let play = |ks: &[Slot]| {
+                let top = one(*ks.last().expect("a card turned up"));
+                [shown(REVEALED, sum(ks), 0), shown(TOGETHER, Counts::default(), ks.len() as u16), shown(TOP, top, 0)]
+            };
+            Read { answer: None, shown: plays.into_iter().flat_map(play).collect() }
+        };
+        let (a, b) = (read([&[c], &[e, g]]), read([&[c, e], &[g]]));
+        s.zones.own[1].discard = sum(&[c, e, g]);
+        s.zones.own[1].discard_seen = sum(&[c, e, g]);
+        assert_eq!(read_apart(&s, &s, P0, &a, &b), Ok(Apart::Forgotten { famine: false }));
+        s.zones.own[1].discard_seen = sum(&[c, g]);
+        assert!(read_apart(&s, &s, P0, &a, &b).is_err(), "a mark that lost a passing top");
+    }
+
+    #[test]
+    fn a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand_and_none_of_the_deck() {
+        use crate::selfcheck::kit::{P0, P1};
+        let (c, e, s) = (id::COPPER, id::ESTATE, id::SILVER);
+        let ([w, _], _) = deck_shown(id::SENTRY, [[s, c, c, e]; 2], P0);
+        let [k, other] = [e, c].map(|card| w.slot_of(card).expect("a card of the game"));
+        let read = |k| {
+            let shown = |verb, cards, moved| Shown { verb, player: P1, cards, moved, at: None };
+            Read { answer: None, shown: vec![shown(TOP, one(k), 0), shown(SHUFFLE, Counts::default(), 12)] }
+        };
+        let (mut a, mut b) = (w, w);
+        a.zones.own[1].hand_seen = one(k);
+        b.zones.own[1].hand_seen = Counts::default();
+        assert_ne!(a.observe(P0), b.observe(P0));
+        assert_eq!(read_apart(&a, &b, P0, &read(other), &read(k)), Ok(Apart::Observed));
+
+        let (mut a, b) = (w, w);
+        let deck = &mut a.zones.own[1].deck;
+        let cell = &mut deck.cells[deck.len as usize - 1];
+        let (top, _) = cell.card().expect("a card P1 looked at");
+        *cell = Cell::known(top, Seen::BOTH);
+        assert!(read_apart(&a, &b, P0, &read(other), &read(k)).is_err());
+    }
+
+    /// A deck position's mark is no evidence of itself: P1 looks at two cards with Sentry, and a
+    /// mark that shows them to P0 as well fails the pair, though it makes the observations differ.
+    /// So does a mark on the card under the one that Will-o'-Wisp reveals. P1, who looked, and P0,
+    /// for the card revealed, may tell.
+    #[test]
+    fn a_deck_card_only_the_marks_show_fails_the_pair() {
+        use crate::selfcheck::kit::{P0, P1};
+        let (c, e, g, s) = (id::COPPER, id::ESTATE, id::GOLD, id::SILVER);
+        let marked = |worlds: [State; 2], n: usize| {
+            worlds.map(|mut w| {
+                let deck = &mut w.zones.own[1].deck;
+                let len = deck.len as usize;
+                for cell in &mut deck.cells[len - n..len] {
+                    let (k, _) = cell.card().expect("a card P1 put there");
+                    *cell = Cell::known(k, Seen::BOTH);
+                }
+                w
+            })
+        };
+        let looks = [[s, c, g, e], [g, c, s, e]];
+        let ([a, b], reads) = deck_shown(id::SENTRY, looks, P0);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None));
+        let [x, y] = marked([a, b], 2);
+        assert_ne!(x.observe(P0), y.observe(P0));
+        assert!(verdict(&x, &y, P0, &reads).is_err_and(|what| what.starts_with("the marks of a deck")));
+        // Also when something else of the step tells the worlds apart, unless the deck was shuffled.
+        let hand = ev("reveal the hand", P1, one(Slot::FIRST));
+        let with = |acts: &[Shown]| {
+            let mut told = reads.clone();
+            told[0].shown.extend(acts);
+            read_apart(&x, &y, P0, &told[0], &told[1])
+        };
+        assert!(with(&[hand]).is_err());
+        assert_eq!(with(&[hand, ev(SHUFFLE, P1, Counts::default())]), Ok(Apart::Observed));
+        assert_eq!(with(&[hand, Shown { at: Some(0), ..ev(PUT_ON_DECK, P1, Counts::default()) }]), Ok(Apart::Observed));
+
+        let under = [[s, c, g, e], [e, c, g, s]];
+        let ([a, b], reads) = deck_shown(id::WILL_O_WISP, under, P0);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None), "only the top was revealed");
+        let [x, y] = marked([a, b], 2);
+        assert!(verdict(&x, &y, P0, &reads).is_err());
+
+        let ([a, b], reads) = deck_shown(id::WILL_O_WISP, looks, P0);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        let ([a, b], reads) = deck_shown(id::SENTRY, looks, P1);
+        assert_eq!(verdict(&a, &b, P1, &reads), Ok(Some(Apart::Observed)));
+        // What a card may show is written in `REVEALS_IN_PLACE`, whatever its step asks for.
+        let shows = |by| {
+            shown_in_the_deck(Step::RevealInPlace { player: P1, n: 2 }, Some(by), &a, &a, P0)
+                .iter()
+                .map(|e| e.at)
+                .collect()
+        };
+        let at: [Vec<Option<u16>>; 2] = [shows(id::SENTRY), shows(id::WILL_O_WISP)];
+        assert_eq!(at, [vec![], vec![Some(1)]]);
+    }
+
+    /// The Sun's Gift discards one of the four cards looked at from under a top everybody knows: the
+    /// mark moves down with its card, and the other world, which discards nothing, keeps it above.
+    #[test]
+    fn a_known_top_moves_down_when_a_card_under_it_is_discarded() {
+        use crate::selfcheck::kit::P1;
+        let known = |k: usize, seen| Cell::known(Slot::new(k).expect("a slot"), seen);
+        let deck = |cells: &[Cell]| {
+            let mut d = Deck { cells: [Cell::UNKNOWN; DECK_CAP], len: cells.len() as u16, pool: Counts::default() };
+            d.cells[..cells.len()].copy_from_slice(cells);
+            d
+        };
+        let own = |k| known(k, crate::zones::Seen::only(P1));
+        let top = known(0, Seen::BOTH);
+        let before = deck(&[Cell::UNKNOWN, own(0), own(1), own(2), top]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(0), own(2), top])), [2]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(1), top])), [3, 1]);
+        assert_eq!(left_the_deck(&before, &deck(&[Cell::UNKNOWN, own(0), own(1), own(2)])), [4]);
+        assert_eq!(left_the_deck(&before, &before), [0; 0]);
+
+        let world = |cells: &[Cell]| {
+            let mut s = crate::selfcheck::kit::Game::new(&["Village"]).s;
+            s.zones.own[1].deck = deck(cells);
+            s
+        };
+        let worlds =
+            [world(&[Cell::UNKNOWN, own(0), own(2), top]), world(&[Cell::UNKNOWN, own(0), own(1), own(2), top])];
+        let read = |shown: &[Shown]| Read { answer: None, shown: shown.to_vec() };
+        let left = |at| read(&[Shown { at: Some(at), ..ev(TAKEN, P1, Counts::default()) }]);
+        let viewer = crate::selfcheck::kit::P0;
+        assert!(!marked_unshown([&worlds[0], &worlds[1]], viewer, [&left(2), &read(&[])]));
+        assert!(marked_unshown([&worlds[0], &worlds[1]], viewer, [&left(4), &read(&[])]), "had the top left");
+    }
+
+    /// Two cards revealed one after the other, the first drawn in between (Throne Room on a card
+    /// that draws, then reveals): which of them is in the hand and which on the deck is read. When
+    /// both have been drawn their order is not.
+    #[test]
+    fn a_card_revealed_on_the_deck_is_read_where_it_lies() {
+        use crate::selfcheck::kit::{P0, P1};
+        let [x, y] = [0, 1].map(|i| one(Slot::new(i).expect("a slot")));
+        let shown = |cards, at| Shown { at: Some(at), ..ev(IN_PLACE, P1, cards) };
+        let taken = |p, at| Shown { at: Some(at), ..ev(TAKEN, p, Counts::default()) };
+        let read = |shown| Read { answer: None, shown };
+        let two = |a, b, then: &[Shown]| read([&[shown(a, 4), taken(P1, 4), shown(b, 3)], then].concat());
+        assert_ne!(two(x, y, &[]), two(y, x, &[]));
+        assert_eq!(two(x, y, &[taken(P1, 3)]), two(y, x, &[taken(P1, 3)]));
+        assert_ne!(two(x, y, &[taken(P0, 3)]), two(y, x, &[taken(P0, 3)]), "another player's deck");
+        let shuffle = Shown { moved: 6, ..ev(SHUFFLE, P1, Counts::default()) };
+        assert_eq!(places(&[shown(x, 2), shuffle])[0], Place::Deck(8), "the pile went beneath");
+        assert_eq!(places(&[shown(x, 2), taken(P1, 3)])[0], Place::Deck(2), "a card above it was taken");
+        assert_eq!(places(&[shown(x, 2), taken(P1, 1)])[0], Place::Deck(1), "a card below it was taken");
+        assert_eq!(places(&[shown(x, 2), taken(P1, 2)])[0], Place::Hand, "the card itself was drawn");
+        let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
+        assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
+    }
+
+    /// Cards turned up one by one into the open group until one goes to the hand, twice (Sage under
+    /// Throne Room), with a shuffle in one play or the other: the cards passed over are in the
+    /// discard pile at the end and known there, whichever play passed each. A card in the open
+    /// group is not shuffled, and one that left it unshown is read where it went.
+    #[test]
+    fn cards_passed_over_by_two_plays_are_read_where_they_end() {
+        use crate::selfcheck::kit::P1;
+        let [x, y, h] = [0, 1, 2].map(|i| one(Slot::new(i).expect("a slot")));
+        let none = Counts::default();
+        let mark = |verb, at| Shown { at: Some(at), ..ev(verb, P1, none) };
+        let show = |c, at| Shown { at: Some(at), ..ev(IN_PLACE, P1, c) };
+        let pass = |c, at| vec![show(c, at), ev(REVEALED, P1, c), mark(TAKEN_OPENLY, at)];
+        let hit = |at| vec![show(h, at), ev("reveal into the hand", P1, h), mark(TAKEN_OPENLY, at)];
+        let out = |c| vec![ev("discard face up", P1, c), ev(GROUP_SHOWN_OUT, P1, none)];
+        let shuffle = || vec![Shown { moved: 3, ..ev(SHUFFLE, P1, none) }];
+        let read = |acts: &[Vec<Shown>]| forgotten_by_the_acts(&Read { answer: None, shown: acts.concat() });
+        let before = [pass(x, 0), shuffle(), pass(y, 2), hit(1), out(x.with(Slot::new(1).expect("a slot"), 1))];
+        let after = [pass(y, 0), shuffle(), pass(x, 2), hit(1), out(x.with(Slot::new(1).expect("a slot"), 1))];
+        assert_eq!(read(&before), read(&after), "which of the two was passed before the shuffle");
+        let other = [pass(x, 0), shuffle(), pass(x, 2), hit(1), out(x)];
+        assert_ne!(read(&before), read(&other), "another card passed over");
+
+        // Both plays before the shuffle, or the first one's cards shuffled and turned up again.
+        let s = crate::selfcheck::kit::Game::new(&["Village"]).s;
+        let once = Read { answer: None, shown: [hit(3), pass(x, 2), pass(y, 1), out(x), out(y)].concat() };
+        let again = [pass(x, 2), hit(1), out(x), shuffle(), pass(y, 1), pass(x, 0), out(x), out(y)].concat();
+        let again = Read { answer: None, shown: again };
+        assert_ne!(once, again);
+        assert_eq!(forgotten(&once, &s, P1), forgotten(&again, &s, P1), "a shuffle that left nothing in the deck");
+
+        let group = |then: &[Shown]| places(&[&[ev(REVEALED, P1, x)], then].concat())[0];
+        assert_eq!(group(&shuffle()), Place::TurnedUp);
+        let gone = ev(GROUP_GONE, P1, none);
+        assert_eq!(group(&[gone]), Place::Discard);
+        assert_eq!(group(&[gone, shuffle()[0]]), Place::Nowhere);
+    }
+
+    /// A public discard that a shuffle of the step takes away still explains which known card stayed
+    /// on the deck. P0 knows P1's top card, and P1 plays Lookout twice (Throne Room): after one
+    /// trash it discards the card under the known one in world A and the known one in world B,
+    /// and the second play shuffles. A mark that no lost card stands against is not explained.
+    #[test]
+    fn a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (k, c, s, t) = (id::GOLD, id::COPPER, id::SILVER, id::ESTATE);
+        let worlds = [(s, [k, c, t]), (c, [k, s, t])].map(|(held, top)| {
+            let mut g = Game::new(&["Lookout", "Throne Room", "Village"]);
+            g.arrange(P0, &[id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.next_turn();
+            g.arrange(P1, &[id::THRONE_ROOM, id::LOOKOUT, held], &top, &[], &[id::DUCHY; 6]);
+            g.show_top(P1, 1);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        let (worlds, reads) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::LOOKOUT), card(t)], 5);
+        assert_eq!(verdict(&worlds[0], &worlds[1], P0, &reads), Ok(None));
+        let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+        let step = |s: &State, c| {
+            let (x, _, shown, _) = world_step(s, &chance, card(c)).expect("P1 discards a card");
+            (x, Read { answer: None, shown })
+        };
+        let [(a, ra), (b, rb)] = [step(&worlds[0], c), step(&worlds[1], k)];
+        let on_deck = |s: &State| s.observe(P0).known(Zone::Deck(P1), k);
+        assert_eq!((on_deck(&a), on_deck(&b)), (1, 0));
+        let reads = [ra, rb];
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+
+        let mut leaked = a;
+        let deck = &mut leaked.zones.own[P1.index()].deck;
+        let gold = deck.cells[..deck.len as usize].iter().position(|c| c.card().is_some_and(|(_, seen)| seen.by(P0)));
+        let silver = a.slot_of(s).expect("a card of the game");
+        deck.cells[gold.expect("the known card")] = Cell::known(silver, Seen::BOTH);
+        assert!(verdict(&leaked, &b, P0, &reads).is_err(), "no Silver was known, and none left the other deck");
+    }
+
+    /// Where the worlds offer the other player different choices, the pair takes two that the viewer
+    /// reads alike but for the engine's marks. P1 puts a card of its hand onto the deck (Artisan),
+    /// one it holds in one world only: were it marked for P0, the pair would have to fail, not to
+    /// go on with the card both worlds hold.
+    #[test]
+    fn a_hidden_choice_is_not_steered_by_the_marks_it_leaves() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let (x, y, both) = (id::GOLD, id::ESTATE, id::COPPER);
+        let worlds = [(x, y), (y, x)].map(|(held, under)| {
+            let mut g = Game::new(&["Artisan", "Village"]);
+            g.arrange(P0, &[id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.next_turn();
+            g.arrange(P1, &[id::ARTISAN, held, both], &[id::COPPER, id::COPPER, under], &[], &[]);
+            g.action_phase();
+            g.play(id::ARTISAN);
+            g.play(id::SILVER);
+            // The kit arranges cards through the deck; P0 has seen none of them.
+            let o = &mut g.s.zones.own[P1.index()];
+            o.hand_seen = Counts::default();
+            for cell in &mut o.deck.cells[..o.deck.len as usize] {
+                let (k, _) = cell.card().expect("an arranged card");
+                *cell = Cell::known(k, Seen::only(P1));
+            }
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        assert_eq!(kind_name(&worlds[0].decision().expect("Artisan asks")), "Artisan/1");
+        let mut r = TwoWorlds::default();
+        for i in 0..16 {
+            let mut agent = Rng::new(i);
+            let chances = WorldChance::pair(P0, &mut agent);
+            let pair = Pair { i, worlds, chances, viewer: P0, pick: Agent::Uniform, script: Vec::new() };
+            step_both(pair, &mut agent, &mut r);
+        }
+        assert!(r.own_choices >= 16 && r.clean(), "{r}");
     }
 }
