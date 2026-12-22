@@ -570,6 +570,11 @@ expect aside_play_uncounted_in_a_replay "test result: FAILED" \
 expect window_open_after_the_card_left_play "test result: FAILED" \
   "edit src/turn.rs 's/if self\.when == When::ActionResolved \&\& matches!/if false \&\& matches!/'" \
   "a_replay_that_moves_the_card_to_the_mat_closes_its_window"
+# The self-check's record of a card that left play by its own instructions while another copy
+# stays by the Way: it must give that copy's play no window.
+expect record_window_for_a_copy_that_left "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::RATCATCHER, id::ISLAND, id::TREASURE_MAP\]/id::RATCATCHER, id::RATCATCHER, id::RATCATCHER]/'" \
+  "a_copy_that_left_play_gets_no_window_while_another_copy_stays"
 # Encoding version 2 (m1-encoding-v2): setup refusing a game with a landscape; the other player's
 # Debt written where a player's own belongs; the card under an Estate token off by one in the
 # row; Way of the Mouse's card left out of the row; the landscape list in the engine's order and
