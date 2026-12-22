@@ -14,7 +14,7 @@ use crate::card::{Live, Me, This};
 use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::frame::{Frame, Measure, Paused, Started, Steps};
+use crate::frame::{Counters, Frame, Measure, Paused, Started, Steps};
 use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
 use crate::observe::{Position, Zone};
 use crate::par;
@@ -617,24 +617,26 @@ impl TrashRecord {
     }
 }
 
-/// The Duration cards that owe one effect a play at the start of their owner's next turn,
-/// written out here apart from the cards, whose registrations the record judges. Tactician owes
-/// it only for a play that discards a hand, Haven for each card it sets aside, and Outpost owes none.
-const OWING: [CardId; 9] = [
-    id::CARAVAN,
-    id::FISHING_VILLAGE,
-    id::MERCHANT_SHIP,
-    id::WHARF,
-    id::SEA_WITCH,
-    id::TIDE_POOLS,
-    id::ASTROLABE,
-    id::TACTICIAN,
-    id::HAVEN,
+/// The Duration cards that owe one effect a play at the start of their owner's next turn, and
+/// that effect, written out here apart from the cards, whose registrations the record judges:
+/// Actions, Buys, coins, cards drawn, cards discarded (`docs/rules/cards/seaside.md`). Tactician
+/// owes it only for a play that discards a hand, and Outpost owes none. Haven is not here: it owes
+/// one card back to the hand for each card it sets aside.
+const OWING: [(CardId, [i64; 5]); 8] = [
+    (id::CARAVAN, [0, 0, 0, 1, 0]),
+    (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
+    (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
+    (id::WHARF, [0, 1, 0, 2, 0]),
+    (id::SEA_WITCH, [0, 0, 0, 2, 2]),
+    (id::TIDE_POOLS, [0, 0, 0, 0, 2]),
+    (id::ASTROLABE, [0, 1, 1, 0, 0]),
+    (id::TACTICIAN, [1, 1, 0, 5, 0]),
 ];
 
 /// The start-of-turn effects the Durations owe each player, read from the plays and discards of
 /// the public log in the order they happened, never from the pending table. At each turn the
-/// player starts, the table must hold exactly these, and each card that owes one must be in play.
+/// player starts, the table must hold exactly these, and each card that owes one must be in play;
+/// when the start-of-turn window closes, the player must have what these effects give.
 #[derive(Clone, Debug, Default)]
 struct OwedRecord {
     by: [BTreeMap<CardId, i64>; Player::COUNT],
@@ -648,6 +650,9 @@ struct OwedRecord {
     latest: Option<(Player, CardId, i64)>,
     /// The latest play of a Haven has lost its effect: what it sets aside does not come back.
     haven_lost: bool,
+    /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
+    /// what its player had then.
+    due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
 }
 
 impl OwedRecord {
@@ -688,7 +693,7 @@ impl OwedRecord {
                     self.latest = None;
                     if card == id::HAVEN {
                         self.haven_lost = lost;
-                    } else if OWING.contains(&card) && !lost {
+                    } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
                         let n = if card == id::TACTICIAN { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
                         if card != id::TACTICIAN {
                             *self.by[player.index()].entry(card).or_default() += n;
@@ -735,7 +740,35 @@ impl OwedRecord {
                 return Some(format!("{p:?}'s {} owes an effect and is not in play", card.name()));
             }
         }
+        self.due.insert(t.number, (owed, t.has));
         None
+    }
+
+    /// The first difference when the start-of-turn window of turn `number` closes, its player
+    /// having `now`. A turn starts with one Action, one Buy and no coins (Dominion2nd p.4, p.5), and in
+    /// the window only the owed effects add to them and only Debt takes coins. The hand is compared
+    /// when no order of the effects can run short of cards: a call from the Tavern mat (Ratcatcher,
+    /// the one card called there) trashes one.
+    fn opened(&mut self, number: u16, now: &Counters) -> Option<String> {
+        let Some((owed, at)) = self.due.remove(&number) else {
+            return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
+        };
+        let mut sum = [0; 5];
+        for (card, effect) in OWING {
+            let n = owed.get(&card).copied().unwrap_or(0);
+            sum.iter_mut().zip(effect).for_each(|(total, e)| *total += n * e);
+        }
+        let [actions, buys, coins, drawn, discarded] = sum;
+        let returned = owed.get(&id::HAVEN).copied().unwrap_or(0);
+        let has = [now.actions, now.buys, now.coins + at.debt - now.debt];
+        let due = [1 + actions, 1 + buys, coins];
+        if has != due {
+            return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
+        }
+        let gone = discarded + at.tavern - now.tavern;
+        let hand = at.hand + drawn + returned - gone;
+        (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
+            .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
     }
 }
 
@@ -2674,6 +2707,7 @@ impl Game {
         *self.kinds.entry(kind_name(d)).or_default() += 1;
         self.owed.read(s, call.is_some(), &log);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
+        let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
@@ -3854,6 +3888,70 @@ mod tests {
         let mut forgot = OwedRecord::default();
         assert_eq!(started.iter().map(|t| record.started(&g.s, t)).collect::<Vec<_>>(), [None, None]);
         assert!(forgot.started(&g.s, &started[1]).is_some_and(|e| e.contains("to come")));
+    }
+
+    /// The effects of every Duration that owes one are in what the player has when the
+    /// start-of-turn window closes: Tide Pools discards two cards, a Ratcatcher called there
+    /// trashes one, and coins pay Debt. What a wrong turn has is reported, but not a hand that an
+    /// order of the effects can run out of.
+    #[test]
+    fn what_a_turn_opens_with_is_compared_with_what_it_owed() {
+        let at = Counters { actions: 1, buys: 1, coins: 0, debt: 3, hand: 5, to_draw: 9, tavern: 2 };
+        let opened = |owed: &[(CardId, i64)], at: Counters, now: Counters| {
+            let due = BTreeMap::from([(7, (owed.iter().copied().collect(), at))]);
+            OwedRecord { due, ..OwedRecord::default() }.opened(7, &now)
+        };
+        let all = OWING.map(|(c, _)| (c, 1));
+        let full = Counters { hand: 6, ..at };
+        // Two coins of the four pay Debt, and one Ratcatcher is called: 6 + 10 - 4 - 1 cards.
+        let now = Counters { actions: 3, buys: 4, coins: 2, debt: 1, hand: 11, to_draw: 3, tavern: 1 };
+        assert_eq!(opened(&all, Counters { to_draw: 10, ..full }, now), None);
+        let wrong = [
+            Counters { actions: 2, ..now },
+            Counters { buys: 3, ..now },
+            Counters { coins: 4, ..now },
+            Counters { hand: 13, ..now },
+            Counters { tavern: 2, ..now },
+        ];
+        for now in wrong {
+            assert!(opened(&all, Counters { to_draw: 10, ..full }, now).is_some(), "{now:?}");
+        }
+        let pools = [(id::TIDE_POOLS, 2)];
+        assert_eq!(opened(&pools, at, Counters { hand: 1, ..at }), None);
+        assert!(opened(&pools, at, at).is_some_and(|e| e.contains("cards in hand, 1 by")));
+        let three = Counters { hand: 3, ..at };
+        assert_eq!(opened(&pools, three, three), None, "too few cards to tell");
+        assert!(OwedRecord::default().opened(7, &at).is_some_and(|e| e.contains("did not start")));
+    }
+
+    /// The self-check's step compares what a turn opens with: silent when Tide Pools' owner has
+    /// discarded, and a report when the record holds a Wharf the turn did not run.
+    #[test]
+    fn the_step_that_closes_the_start_of_turn_window_is_compared() {
+        for wrong in [false, true] {
+            let mut g = kit::Game::with(&["Tide Pools", "Wharf"], Rules { auto_single: false }, 17);
+            g.arrange(Player::P0, &[id::TIDE_POOLS], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            let most = usize::MAX;
+            let mut game = Game { failure: None, ..Game::of(&g.s, (most, most, most), CHECKS) };
+            let mut steps = Steps::measuring();
+            let mut choices = vec![];
+            while game.failure.is_none() && (g.s.turn.number < 3 || g.s.turn.phase == Phase::Start) {
+                let play = Choice::Card(id::TIDE_POOLS);
+                let legal = g.legal();
+                let c = [play, Choice::Stop].into_iter().find(|c| choices.is_empty() && legal.contains(c));
+                let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+                choices.push(c);
+                game.step(&mut g.s, c, &mut g.rng, &mut steps);
+                if let (true, Some((owed, _))) = (wrong, game.owed.due.values_mut().next()) {
+                    *owed = BTreeMap::from([(id::WHARF, 1)]);
+                }
+            }
+            match game.failure {
+                None => assert!(!wrong, "a Wharf the turn did not run was not reported"),
+                Some((_, e)) => assert!(wrong && e.contains("opened with"), "{e}"),
+            }
+        }
     }
 
     /// The record of trashed cards against the end of a game: a token missing, one too many, one

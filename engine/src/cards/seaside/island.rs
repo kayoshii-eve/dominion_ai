@@ -50,7 +50,8 @@ holds!(PutOne { owner });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 7] = ["Island", "Throne Room", "Village", "Overlord", "Royal Carriage", "Vassal", "Band of Misfits"];
+    const PILES: [&str; 7] =
+        ["Island", "Throne Room", "Village", "Overlord", "Royal Carriage", "Vassal", "Band of Misfits"];
 
     fn ready(piles: &[&str], hand: &[CardId], top: &[CardId]) -> Game {
         let mut g = Game::new(piles);

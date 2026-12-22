@@ -115,7 +115,10 @@ mod tests {
     /// stays in play until that turn's Clean-up.
     #[test]
     fn a_card_waits_face_down_and_comes_back_at_the_start_of_the_next_turn() {
-        let mut g = ready(&[id::HAVEN, id::COPPER], &[id::PROVINCE, id::SILVER, id::SILVER, id::SILVER, id::SILVER, id::SILVER]);
+        let mut g = ready(
+            &[id::HAVEN, id::COPPER],
+            &[id::PROVINCE, id::SILVER, id::SILVER, id::SILVER, id::SILVER, id::SILVER],
+        );
         g.play(id::HAVEN);
         assert_eq!((g.actions(), g.asks()), (1, Some((P0, Asker::Card(id::HAVEN), 0))));
         g.refused(Choice::Stop);
@@ -145,12 +148,20 @@ mod tests {
     /// picks. By Throne Room, by a Royal Carriage, and by two Havens.
     #[test]
     fn two_plays_return_two_cards_one_at_a_time() {
-        for (hand, rc) in [([id::THRONE_ROOM, id::HAVEN], false), ([id::HAVEN, id::COPPER], true), ([id::HAVEN; 2], false)] {
+        for (hand, rc) in
+            [([id::THRONE_ROOM, id::HAVEN], false), ([id::HAVEN, id::COPPER], true), ([id::HAVEN; 2], false)]
+        {
             let mut g = Game::new(&PILES);
             if rc {
                 g.to_mat(P0, id::ROYAL_CARRIAGE);
             }
-            g.arrange(P0, &hand, &[id::GOLD, id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+            g.arrange(
+                P0,
+                &hand,
+                &[id::GOLD, id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[],
+                &[],
+            );
             g.action_phase();
             if hand[0] == id::THRONE_ROOM {
                 g.play(id::THRONE_ROOM);

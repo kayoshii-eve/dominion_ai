@@ -53,7 +53,8 @@ holds!(Choose { owner });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 6] = ["Native Village", "Throne Room", "Overlord", "Possession", "Bureaucrat", "Royal Carriage"];
+    const PILES: [&str; 6] =
+        ["Native Village", "Throne Room", "Overlord", "Possession", "Bureaucrat", "Royal Carriage"];
     const PUT: Choice = Choice::Mode(0);
     const TAKE: Choice = Choice::Mode(1);
     const MAT: Loc = Loc::VillageMat(P0);
@@ -161,7 +162,13 @@ mod tests {
     fn the_possessor_sees_the_possessed_player_s_mat() {
         let mut g = Game::new(&PILES);
         let village = [id::NATIVE_VILLAGE, id::NATIVE_VILLAGE];
-        g.arrange(P0, &village[..1], &[id::GOLD, id::NATIVE_VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::SILVER], &[], &[]);
+        g.arrange(
+            P0,
+            &village[..1],
+            &[id::GOLD, id::NATIVE_VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::SILVER],
+            &[],
+            &[],
+        );
         g.arrange(P1, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
         g.action_phase();
         g.play(id::NATIVE_VILLAGE);
