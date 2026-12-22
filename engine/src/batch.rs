@@ -1798,9 +1798,8 @@ mod tests {
             VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
-        let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
-        // Games go on until one trashed a card by the step that ended it, which few do.
-        while ended < 4 * n || (at_last_step == 0 && ended < 2000) {
+        let (mut rng, mut ended, mut trashed) = (Rng::new(SEED), 0, 0);
+        while ended < 4 * n {
             let actions: Vec<u16> = (0..n)
                 .map(|i| {
                     let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[usize::from(c)]).collect();
@@ -1808,7 +1807,6 @@ mod tests {
                 })
                 .collect();
             let kinds: Vec<Vec<CardId>> = env.rows.iter().map(|r| r.kinds.as_slice().to_vec()).collect();
-            let before: Vec<State> = env.rows.iter().map(|r| r.state).collect();
             env.step(&actions, &mut a.buffers()).unwrap();
             for e in env.ended() {
                 let at = e.row * encode::KINDS..(e.row + 1) * encode::KINDS;
@@ -1817,16 +1815,36 @@ mod tests {
                     let held = kinds[e.row].get(k).map_or(0, |&c| i16::from(view.known(Zone::Trash, c)));
                     assert_eq!(count, held, "row {}, slot {k}", e.row);
                     trashed += i64::from(count);
-                    let earlier = before[e.row].observe(Player::P0);
-                    at_last_step += i64::from(
-                        kinds[e.row].get(k).is_some_and(|&c| count > i16::from(earlier.known(Zone::Trash, c))),
-                    );
                 }
                 ended += 1;
             }
         }
         assert!(trashed > 0, "no ended game had a card in the trash");
-        assert!(at_last_step > 0, "no game trashed a card by the step that ended it");
+    }
+
+    /// Three piles are empty, Copper and Curse among them, so nothing is left to ask after
+    /// Chapel trashes the last card in hand, and that step ends the game.
+    #[test]
+    fn a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game() {
+        use crate::selfcheck::kit::{card, id, Game, P0};
+        let mut g = Game::new(&["Chapel"]);
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        g.drain(id::DUCHY, 8);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::ESTATE; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::CHAPEL);
+        let kingdom = Box::new(FixedKingdom(Kingdom::from_names(&["Chapel"], &[]).expect("a kingdom")));
+        let mut env = VecEnv::new(1, SEED, Rules::default(), kingdom, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = check::Arrays::new(1);
+        env.reset(&mut a.buffers()).unwrap();
+        env.rows[0].state = g.s;
+        env.rows[0].offered = Offered::of(&g.s.legal());
+        let slot = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE).expect("the Estate pile");
+        let earlier = g.s.observe(Player::P0).known(Zone::Trash, id::ESTATE);
+        env.step(&[card(id::ESTATE).index() as u16], &mut a.buffers()).unwrap();
+        assert_eq!(env.ended().len(), 1, "the game is over");
+        assert_eq!(a.ended_trash[slot], i16::from(earlier) + 1);
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
