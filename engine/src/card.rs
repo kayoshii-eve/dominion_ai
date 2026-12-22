@@ -635,7 +635,7 @@ impl<'a, C> Plan<'a, C> {
 
     /// Druid: receives one of its set-aside Boons, which stays set aside.
     pub(crate) fn receive_druid_boon(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveBoon { player: p, boon, druid: true })
+        self.step(Step::ReceiveBoon { player: p, druid: Some(boon) })
     }
 
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
@@ -1067,7 +1067,6 @@ macro_rules! registry {
                 }
             }
 
-            #[expect(dead_code, reason = "called when a Boon or Hex is received: a later probe unit (Druid, Werewolf)")]
             pub(crate) fn receive(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::RECEIVE {
@@ -1096,7 +1095,6 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::AUTOPLAY ),* }
             }
 
-            #[expect(dead_code, reason = "read by Clean-up for a received Boon: a later probe unit (Druid, the Gifts)")]
             pub(crate) fn keep_until_cleanup(self) -> bool {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::KEEP_UNTIL_CLEANUP ),* }
             }

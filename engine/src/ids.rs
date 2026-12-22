@@ -184,8 +184,30 @@ pub(crate) struct Hex(pub(in crate::kernel) u8);
 // In range: a `Boon` or `Hex` index names a bit of a 12-bit fate deck (`Chance::fate`), and card
 // code cannot build one.
 impl Boon {
+    /// Every Boon, as a deck.
+    pub(in crate::kernel) const ALL: u16 = (1 << BOONS.len()) - 1;
+
     pub(crate) fn id(self) -> CardId {
         BOONS[self.0 as usize]
+    }
+
+    /// The Boon that is the card `c`.
+    #[cfg(test)]
+    pub(crate) fn of(c: CardId) -> Boon {
+        Boon(BOONS.iter().position(|&b| b == c).expect("a Boon") as u8)
+    }
+
+    /// This Boon in a deck.
+    pub(crate) const fn bit(self) -> u16 {
+        1 << self.0
+    }
+
+    /// Takes one Boon, drawn by `chance`, out of `deck`, which is not empty.
+    pub(in crate::kernel) fn take(deck: &mut u16, chance: &mut dyn crate::chance::Chance) -> Boon {
+        let boon = Boon(chance.fate(crate::chance::FateDeck::Boons, *deck));
+        assert!(*deck & boon.bit() != 0, "a Boon of the deck");
+        *deck &= !boon.bit();
+        boon
     }
 }
 

@@ -302,7 +302,13 @@ impl Answer for Slot {
     fn each(among: Among, s: &State, f: &mut dyn FnMut(Slot)) {
         match among.place {
             Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
-            Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, f),
+            // The piles beside the Supply are in the same zone, and nothing gains from them by
+            // "a card from the Supply" (Dominion-Nocturne-Rules p.3).
+            Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, &mut |k| {
+                if s.in_supply(k) {
+                    f(k);
+                }
+            }),
         }
     }
 
