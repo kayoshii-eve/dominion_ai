@@ -12,7 +12,7 @@ which happens only where the environment restarts (``--minutes 0`` trains nothin
 ``--buys N`` prints what the most probable legal action buys per game, over games 0 to N-1 of
 ``--eval-seed``.
 
-Goals 4 and 5 are a turn with 16 coins to spend and a turn that draws the whole deck.
+Goals 6 and 7 are a turn with 16 coins to spend and a turn that draws the whole deck.
 ``--init-from`` starts a new run from the weights of another run's checkpoint, of any task; the
 checkpoint records which file, by its hash. ``--money-potential``, ``--action-bonus`` and
 ``--action-bonus-decisions`` are the extra training rewards of ``dominion.learn.ppo``.
@@ -52,7 +52,7 @@ def arguments() -> argparse.Namespace:
     d = Config(kingdom=(), goal=2, seed=1)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
-    p.add_argument("--goal", type=int, choices=(1, 2, 3, 4, 5), default=2)
+    p.add_argument("--goal", type=int, choices=(1, 2, 3, 6, 7), default=2)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--row-seed", type=int, help="deals other games from here on, after a run stopped on one")
     p.add_argument("--decisions", type=int, default=20_000_000)

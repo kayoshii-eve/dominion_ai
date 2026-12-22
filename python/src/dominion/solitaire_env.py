@@ -33,8 +33,9 @@ never sees that next decision: the rest of the game is played by ``dominion.poli
 because a ``VecEnv`` cannot reset one row. A goal reached on the learner's C-th turn counts, the cut
 that follows notwithstanding: the return is -C and the episode reads terminated.
 
-**Strength goals.** Goals 4 and 5 are about one turn: it has 16 coins to spend (4), or the draw
-pile and the discard pile are both empty, so that every card of the deck is in hand or in play (5).
+**Strength goals.** Goals 6 and 7 are about one turn: it has 16 coins to spend (6), or the draw
+pile and the discard pile are both empty, so that every card of the deck is in hand or in play (7).
+Their numbers leave 4 and 5 to other goals.
 A row of the learner's turn shows it, and T is the turn of that row. Like a Province goal it ends
 the episode, and the fixed rule plays the rest.
 
@@ -80,7 +81,7 @@ __all__ = [
 
 GOALS = (1, 2, 3)
 """The goals of ``dominion.solitaire``: 4 Provinces held, 8 Provinces held, three empty piles."""
-STRENGTH_GOALS = (4, 5)
+STRENGTH_GOALS = (6, 7)
 """A turn with ``COINS_GOAL`` coins to spend, and a turn that draws the whole deck."""
 COINS_GOAL = 16
 MEASURES = ("actions", "coins", "cards", "deck_left")

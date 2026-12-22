@@ -266,7 +266,7 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 @pytest.mark.parametrize(
     "kingdom, goal, limit, message",
     [
-        (FIRST_GAME, 6, 100, "goal"),
+        (FIRST_GAME, 4, 100, "goal"),
         (FIRST_GAME, 2, 0, "limit"),
         ((*FIRST_GAME[:9], "Outpost"), 2, 100, "extra turns"),
     ],
@@ -294,7 +294,7 @@ def turn_of(obs):
     return (int(obs[_TURN_NUMBER]) + 1 - int(layout.get(obs, "viewer"))) // 2
 
 
-@pytest.mark.parametrize("goal, kingdom", [(4, FIRST_GAME), (5, SILVER_AND_GOLD)])
+@pytest.mark.parametrize("goal, kingdom", [(6, FIRST_GAME), (7, SILVER_AND_GOLD)])
 def test_a_strength_goal_ends_the_episode_on_the_first_turn_that_shows_it(goal, kingdom, monkeypatch):
     # 16 coins is beyond these bots; 6 takes a Silver, so no game's first decision shows it.
     monkeypatch.setattr(solitaire_env, "COINS_GOAL", 6)
@@ -304,12 +304,12 @@ def test_a_strength_goal_ends_the_episode_on_the_first_turn_that_shows_it(goal, 
     thin = bots.FixedBot(
         (bots.Rule("Chapel", bots.OwnAtMost("Chapel", 0)), bots.Rule("Silver", bots.OwnAtMost("Silver", 1))), ("Chapel",)
     )
-    bot = lambda: fixed("money", kingdom) if goal == 4 else thin
+    bot = lambda: fixed("money", kingdom) if goal == 6 else thin
 
     def shows(obs):
         if int(layout.get(obs, "turn_player")) != int(layout.get(obs, "viewer")):
             return False
-        if goal == 4:
+        if goal == 6:
             return int(layout.get(obs, "turn_coins")) >= 6
         size, viewer = layout.get(obs, "size"), int(layout.get(obs, "viewer"))
         return not sum(int(size[dm.layout.ZONES.index(f"{z}{viewer}")]) for z in ("deck", "discard"))

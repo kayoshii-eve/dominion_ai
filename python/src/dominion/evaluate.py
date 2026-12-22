@@ -5,7 +5,7 @@
 reach the goal by turn ``C``, cut there or ended by the rules without it, counts as ``C`` and as
 not reached. The goals are those of docs/design/one-player-form.md: 1 the learner holds 4 Provinces,
 2 it holds 8, 3 the game ended on three empty piles. ``evaluate`` also takes the strength goals
-of ``dominion.solitaire_env`` (4 and 5), and a ``TurnMeter`` that measures the games' turns.
+of ``dominion.solitaire_env`` (6 and 7), and a ``TurnMeter`` that measures the games' turns.
 
 The games are chosen by number, so the result does not depend on the number of rows, as long as
 the policy's answer to a row depends on that row alone. A policy that draws random numbers

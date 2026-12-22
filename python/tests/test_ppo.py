@@ -492,8 +492,8 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
         train(tmp_path / "parts", 200, "--final-seed", "10003")
     # A new run from another task's weights: with a learning rate of 0 it keeps them.
     source = tmp_path / "whole" / "checkpoint.pt"
-    started = train(tmp_path / "from", 100, "--goal 4 --lr 0", f"--init-from {source}")
+    started = train(tmp_path / "from", 100, "--goal 6 --lr 0", f"--init-from {source}")
     assert all(torch.equal(started["model"][k], v) for k, v in whole["model"].items())
     assert json.loads(started["config"])["init_from"] == hashlib.sha256(source.read_bytes()).hexdigest()
     with pytest.raises(SystemExit, match="other arguments"):
-        train(tmp_path / "from", 200, "--goal 4 --lr 0")
+        train(tmp_path / "from", 200, "--goal 6 --lr 0")
