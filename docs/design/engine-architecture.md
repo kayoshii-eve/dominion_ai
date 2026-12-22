@@ -280,7 +280,7 @@ impl After<Vassal> for Flipped {
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - 回答済みの問い（Q-0003 から Q-0013、Q-0015 から Q-0021 など）は、答えのとおりにエンジンが動く。答えが「分からない」だったものは、エンジンが決めた規則を仮定として置いた。[docs/rules/open-questions.md](../rules/open-questions.md) で未回答なのは Q-0026（Royal Carriage が使い直した Throne Room の残り方）で、Q-0014 は、まとめて出す途中で Merchant が働く時の問いだけが答えを待つ。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 61 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
+- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 67 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
 
 ## 区画と乱数で確かめたこと
 
@@ -507,7 +507,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - `frame::Holds`: どのフレームの型にも要るトレイトで、札を一部のプレイヤーしか知らない欄を、1欄に1回、`frame::Hidden` に渡す。`frames!` はカードの止まる構造体ごとにそれを呼び、登録表（`registry!`）はカードごとに呼ぶ。宣言のない構造体はコンパイルできない。`EngineFrame` の実装は、変種と `Step` の変種の全部を、欄の名前を書いて照合するので、変種か欄を足すと、ここで宣言するまでコンパイルできない。
 - `holds!`: カードのファイルで、止まる構造体の欄を1つずつ、3つのどれかとして書く。最初の並びは、型が全員に同じことを言う欄（`frame::Public` を実装する型。`Player`、`u8`、`bool`、使用を表す `Me`）。`cards` は、札を名指すか札から決まるが、全員が知る欄。`drawn` は、`owner` の欄のプレイヤーが引いたばかりの札で、書いた型を持つ。パターンが全部の欄を名指すので、欄を足すと宣言するまでコンパイルできない。`Slot` と `Cost` は `Public` を実装しないので、最初の並びに書くとコンパイルできない。基本セットの外のカードのファイルにも、コンパイルが通る宣言を書いた（下の「基本セットの外のカード」）。
 - 観測（`observe.rs` の `Mask`）: `drawn` の欄を、持ち主でも持ち主のターンを操る人でもない見る側から隠す（種類を番号 0 に置き換える）。保留効果の `later` のフレームは、`frames!` が大きさ 0 に保つので札を持てない。
-- 届かない欄（`Hidden::unreached`）: 見る側の知らない札を名指しうるが、準備が受け入れるカードの対局では決定の下に来ないフレームの欄。観測は隠さずに数え（`Observation::unreached`）、観測の検査は、往復のたびと二つの世界の各手で、数が 0 でなければ落ちる。テスト `a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip`（`obscheck.rs`）は、届かない欄のある 15 のフレームを手で決定の下に置き、どれも 1 と数えられ往復が落ちること、届かない欄のない 6 つは数えられないことを確かめる。
+- 届かない欄（`Hidden::unreached`）: 見る側の知らない札を名指しうるが、準備が受け入れるカードの対局では決定の下に来ないフレームの欄。観測は隠さずに数え（`Observation::unreached`）、観測の検査は、往復のたびと二つの世界の各手で、数が 0 でなければ落ちる。テスト `a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip`（`obscheck.rs`）は、届かない欄のある 14 のフレームを手で決定の下に置き、どれも 1 と数えられ往復が落ちること、届かない欄のない 7 つは数えられないことを確かめる。
 
 ### 表
 
@@ -528,7 +528,8 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | エンジン `Window` | `used`（解決した手札と場の源） | 全員 | 手札の源は Moat だけで、解決で自分を公開する（p.13） |
 | エンジン `Fire` | `Source::Card`（選んだ源の札） | 届かない | 窓が選んだ源は、すぐに解決する。決定を尋ねる源は基本セットにない |
 | エンジン `Deliver` | `Outcome::card`（手順が動かした札） | 届かない | 次の `after` のフレームへすぐ渡る。間に開く窓に働くものが基本セットにない |
-| エンジン `Step` | 札を名指す 13 の手順の `card` | 届かない | 決定の前に札を名指す手順を計画するカードは、準備が受け入れる札にない |
+| エンジン `Step` | `Gain` の `card`（獲得する山） | 全員 | p.8（獲得は公開）。効果が手順を2つ以上計画する時、獲得は決定の下で待つことがある |
+| エンジン `Step` | 札を名指すほかの 12 の手順の `card` | 届かない | 決定の前にこれらの手順を計画して残すカードは、準備が受け入れる札にない |
 | エンジン `Pay` | 買った札 | 全員 | p.5 |
 | エンジン `Playing`、`Resolved`、`NextPlay`、`ChooseWay` | `me` | 全員 | p.9 |
 | 保留効果 | `player`、`when`、`count`、`hosts`、`frame` | 全員 | `later` のフレームは `frames!` が大きさ 0 に保つ。`hosts` は場の札 |
@@ -674,7 +675,7 @@ Caravan、Outpost、Possession と、Possession が要る Potion を動かした
   - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4、Tomb の `fires` 1（{Bandit} か {Chapel} と Tomb で 7）、Council Room、Festival、Outpost、Ratcatcher の `plan` 3（6）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Sentry、Will-o'-Wisp の `plan` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。
   - 保留効果: Outpost の `holds`（{Outpost} で 2）。
   - 固定: Band of Misfits、Caravan、Outpost、Overlord、Royal Carriage、Throne Room、Vassal の `pins` 1（11）。
-  - 残る 56 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 56 の名前の一覧を固定している。
+  - 残る 105 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 105 の名前の一覧を固定している。
 - 決定から使う Action が場の記録を見つけられない道: 準備は固定の上限が `IN_PLAY_CAP`（256）を超える王国を拒むので、256 の記録が全部生きていても、固定された記録は入る札を除いて 255 以下で、どれかを数に落とせる。届かないことを、上限の式と、256 の記録が全部生きている対局で Village が場に出るテスト（`an_action_played_from_the_decision_always_finds_an_in_play_record`）で示した。コードは変えていない。
 
 ### 決めたこと
@@ -1325,7 +1326,10 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。Duration を使い直した Throne Room が場に残ることも比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
 - 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（Druid か Tactician がある）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
-- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を、足した順に持つ。Druid と Seaside の札が同じ対局に入るのはこのプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
+- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を、足した順に持つ。Druid や Alchemy の札と Seaside の札が同じ対局に入るのはこのプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
+- 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
+- Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
+- `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
 
 ## Druid と Boon の単位
 
