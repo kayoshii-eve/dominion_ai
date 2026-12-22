@@ -429,6 +429,15 @@ mod tests {
         assert_eq!([g.count(Loc::InPlay(P0), id::ESTATE), g.count(Loc::Hand(P0), map)], [1, 1]);
     }
 
+    /// Native Village leaves no "this" behind to move, so an Estate plays it in full.
+    #[test]
+    fn an_estate_plays_native_village_onto_the_mat() {
+        let mut g = heir(&["Native Village"], "Native Village", &[id::ESTATE], &[id::GOLD]);
+        g.play(id::ESTATE);
+        g.step(Choice::Mode(0));
+        assert_eq!((g.actions(), g.count(Loc::VillageMat(P0), id::GOLD)), (2, 1));
+    }
+
     /// Discarding the Actions of the open set-aside group (Famine) discards an Estate in the
     /// buyer's turn, whoever owns it, and keeps it in the other player's turn.
     #[test]

@@ -53,7 +53,8 @@ holds!(Choose { owner });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 6] = ["Native Village", "Throne Room", "Overlord", "Possession", "Bureaucrat", "Royal Carriage"];
+    const PILES: [&str; 6] =
+        ["Native Village", "Throne Room", "Overlord", "Possession", "Bureaucrat", "Royal Carriage"];
     const PUT: Choice = Choice::Mode(0);
     const TAKE: Choice = Choice::Mode(1);
     const MAT: Loc = Loc::VillageMat(P0);
@@ -131,6 +132,20 @@ mod tests {
     }
 
     #[test]
+    fn vassal_and_band_of_misfits_play_it() {
+        let mut g = Game::new(&["Native Village", "Vassal", "Band of Misfits"]);
+        g.arrange(P0, &[id::VASSAL, id::BAND_OF_MISFITS], &[id::NATIVE_VILLAGE, id::GOLD, id::SILVER], &[], &[]);
+        g.action_phase();
+        g.play(id::VASSAL);
+        g.play(id::NATIVE_VILLAGE);
+        g.step(PUT);
+        g.play(id::BAND_OF_MISFITS);
+        g.play(id::NATIVE_VILLAGE);
+        g.step(PUT);
+        assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(MAT, c)), [1, 1]);
+    }
+
+    #[test]
     fn way_of_the_mouse_plays_it_for_the_card_s_player() {
         let mut g = Game::mouse(&["Smithy"], "Native Village", Rules::default(), 17);
         g.arrange(P0, &[id::SMITHY], &[id::GOLD], &[], &[]);
@@ -155,13 +170,42 @@ mod tests {
         }
     }
 
+    /// The worlds swap the top card with the one under it, so the mats differ: the other player
+    /// is told apart neither while the card waits nor when the mat goes into the hand. Past that
+    /// Clean-up the discard pile's top may show the card, by the public rule.
+    #[test]
+    fn the_card_on_the_mat_is_hidden_from_the_other_player() {
+        let build = |hand: &'static [CardId]| {
+            worlds(&PILES, id::ESTATE, id::DUCHY, move |g, x, y| {
+                g.arrange(P0, hand, &[x, y, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+                g.action_phase();
+            })
+        };
+        alike(P1, build(&[id::NATIVE_VILLAGE]), 1, playing(&[id::NATIVE_VILLAGE]));
+        let mut w = build(&[id::NATIVE_VILLAGE, id::NATIVE_VILLAGE]);
+        for pick in [PUT, TAKE] {
+            for g in &mut w {
+                g.play(id::NATIVE_VILLAGE);
+                g.step(pick);
+            }
+            assert_eq!(w[0].s.observe(P1), w[1].s.observe(P1), "after {pick:?}");
+        }
+        assert_eq!([&w[0], &w[1]].map(|g| g.count(Loc::Hand(P0), id::ESTATE)), [1, 0], "the worlds differ");
+    }
+
     /// Q-0062: the possessor sees the whole mat, what an earlier turn put there included, uses
     /// the possessed player's mat, and still knows its cards after the turn.
     #[test]
     fn the_possessor_sees_the_possessed_player_s_mat() {
         let mut g = Game::new(&PILES);
         let village = [id::NATIVE_VILLAGE, id::NATIVE_VILLAGE];
-        g.arrange(P0, &village[..1], &[id::GOLD, id::NATIVE_VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::SILVER], &[], &[]);
+        g.arrange(
+            P0,
+            &village[..1],
+            &[id::GOLD, id::NATIVE_VILLAGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::SILVER],
+            &[],
+            &[],
+        );
         g.arrange(P1, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
         g.action_phase();
         g.play(id::NATIVE_VILLAGE);

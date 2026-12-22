@@ -115,7 +115,10 @@ mod tests {
     /// stays in play until that turn's Clean-up.
     #[test]
     fn a_card_waits_face_down_and_comes_back_at_the_start_of_the_next_turn() {
-        let mut g = ready(&[id::HAVEN, id::COPPER], &[id::PROVINCE, id::SILVER, id::SILVER, id::SILVER, id::SILVER, id::SILVER]);
+        let mut g = ready(
+            &[id::HAVEN, id::COPPER],
+            &[id::PROVINCE, id::SILVER, id::SILVER, id::SILVER, id::SILVER, id::SILVER],
+        );
         g.play(id::HAVEN);
         assert_eq!((g.actions(), g.asks()), (1, Some((P0, Asker::Card(id::HAVEN), 0))));
         g.refused(Choice::Stop);
@@ -145,12 +148,20 @@ mod tests {
     /// picks. By Throne Room, by a Royal Carriage, and by two Havens.
     #[test]
     fn two_plays_return_two_cards_one_at_a_time() {
-        for (hand, rc) in [([id::THRONE_ROOM, id::HAVEN], false), ([id::HAVEN, id::COPPER], true), ([id::HAVEN; 2], false)] {
+        for (hand, rc) in
+            [([id::THRONE_ROOM, id::HAVEN], false), ([id::HAVEN, id::COPPER], true), ([id::HAVEN; 2], false)]
+        {
             let mut g = Game::new(&PILES);
             if rc {
                 g.to_mat(P0, id::ROYAL_CARRIAGE);
             }
-            g.arrange(P0, &hand, &[id::GOLD, id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+            g.arrange(
+                P0,
+                &hand,
+                &[id::GOLD, id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER],
+                &[],
+                &[],
+            );
             g.action_phase();
             if hand[0] == id::THRONE_ROOM {
                 g.play(id::THRONE_ROOM);
@@ -251,6 +262,19 @@ mod tests {
         assert_eq!((g.size(HELD[1]), g.seen(P0, Loc::Hand(P1), id::GOLD)), (0, 1));
     }
 
+    /// Which card waits is its owner's alone to know, at the pick and after it returns: the worlds
+    /// pick differently from one hand.
+    #[test]
+    fn which_card_waits_is_hidden_from_the_other_player() {
+        let w = [id::ESTATE, id::DUCHY].map(|aside| {
+            let mut g = ready(&[id::HAVEN, id::ESTATE, id::DUCHY], &[id::COPPER; 12]);
+            g.play(id::HAVEN);
+            g.play(aside);
+            g
+        });
+        alike(P1, w, 2, playing(&[]));
+    }
+
     /// The cards of both players' mats and Havens are theirs when the game ends.
     #[test]
     fn cards_that_wait_when_the_game_ends_are_their_owner_s() {
@@ -320,6 +344,23 @@ mod tests {
         assert!(g.s.decision().is_none(), "the Province pile is empty");
         assert_eq!((g.count(lost, id::DUCHY), g.vp()[0], g.known(P1, lost)), (1, 3, 0));
         assert_eq!(g.s.owned(P0), owned);
+    }
+
+    /// The other player is not told which card was set aside for good.
+    #[test]
+    fn which_card_stays_aside_is_hidden_from_the_other_player() {
+        let w = [id::ESTATE, id::DUCHY].map(|aside| {
+            let mut g = Game::new(&["Haven", "Band of Misfits", "Throne Room", "Village"]);
+            let hand = [id::BAND_OF_MISFITS, id::HAVEN, id::GOLD, id::ESTATE, id::DUCHY];
+            g.arrange(P0, &hand, &[id::COPPER; 14], &[], &[]);
+            g.action_phase();
+            for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::HAVEN, id::GOLD, aside] {
+                g.play(c);
+            }
+            assert_eq!(g.count(Loc::Stranded(P0), aside), 1);
+            g
+        });
+        alike(P1, w, 2, playing(&[]));
     }
 
     /// The same in a possessed turn: the possessor picked the card and knows it, and a possessor

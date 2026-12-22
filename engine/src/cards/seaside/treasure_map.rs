@@ -59,7 +59,8 @@ holds!(TrashedCopy { owner, this });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 7] = ["Treasure Map", "Throne Room", "Overlord", "Possession", "Royal Carriage", "Vassal", "Band of Misfits"];
+    const PILES: [&str; 7] =
+        ["Treasure Map", "Throne Room", "Overlord", "Possession", "Royal Carriage", "Vassal", "Band of Misfits"];
     const MAP: CardId = id::TREASURE_MAP;
 
     fn ready(hand: &[CardId], top: &[CardId]) -> Game {

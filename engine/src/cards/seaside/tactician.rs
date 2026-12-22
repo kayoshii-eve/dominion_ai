@@ -8,8 +8,7 @@ impl Behavior for Tactician {
 }
 
 /// With an empty hand it does nothing and registers nothing, so it is discarded at this turn's
-/// Clean-up (Seaside2nd p.3, p.6). The whole hand goes at once, picked in the kinds' slot order,
-/// which fixes the top of the discard pile (Q-0063).
+/// Clean-up (Seaside2nd p.3, p.6). The whole hand goes at once.
 fn play(h: Hook<'_, Tactician>, me: Me) {
     if h.hand_size(me.owner()) == 0 {
         return;
