@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 77] = [
+const RUNS: [Runs; 78] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -288,6 +288,9 @@ const RUNS: [Runs; 77] = [
     row(id::ISLAND, 2, 1, 0),
     // The Actions, the choice: its move runs alone, or under the shuffle window and again.
     row(id::NATIVE_VILLAGE, 2, 2, 0),
+    // The trash over the check; the copy's trash over its check; four gains, the first one's
+    // window over three.
+    row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {

@@ -1190,6 +1190,7 @@ mod tests {
 
     /// The encoding refuses a game with a card that uses a mat, in the kingdom or under Way of the
     /// Mouse, by the card's name, and the batch environment's default kingdoms leave it out.
+    /// Treasure Map moves cards among the zones of a row alone, so a row can say its games.
     #[test]
     fn a_game_with_a_mat_is_refused_by_the_encoding_and_not_drawn_for_it() {
         use crate::selfcheck::kit::Game;
@@ -1208,7 +1209,7 @@ mod tests {
             }
         }
         let drawn = crate::batch::accepted_kingdom_cards();
-        assert!(NO_FIELD.iter().all(|(c, _)| !drawn.contains(c)), "{drawn:?}");
+        assert!(drawn.contains(&id::TREASURE_MAP) && NO_FIELD.iter().all(|(c, _)| !drawn.contains(c)), "{drawn:?}");
     }
 
     /// A game without a Way has no landscape and no set-aside card in the row.
