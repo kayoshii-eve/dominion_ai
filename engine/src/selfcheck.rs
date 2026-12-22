@@ -201,14 +201,14 @@ const SEASIDE: [&str; 13] = [
 
 /// `SEASIDE_POOL` and the Menagerie cards that needed nothing new of the kernel: pool 47. The
 /// Horse pile comes with the cards that gain Horses and is no card of the pool.
-pub const MENAGERIE_POOL: [&str; 55] = joined(&SEASIDE_POOL, &MENAGERIE_A);
+pub const MENAGERIE_POOL: [&str; 57] = joined(&SEASIDE_POOL, &MENAGERIE_A);
 
-const MENAGERIE_A: [&str; 3] = ["Supplies", "Groom", "Scrap"];
+const MENAGERIE_A: [&str; 5] = ["Supplies", "Groom", "Scrap", "Hunting Lodge", "Paddock"];
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 56] = joined(&BEFORE_MENAGERIE, &MENAGERIE_A);
+pub const EVERY_CARD: [&str; 58] = joined(&BEFORE_MENAGERIE, &MENAGERIE_A);
 
 const BEFORE_MENAGERIE: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
 
