@@ -21,10 +21,10 @@ search would from a sampled position.
     uv run --locked python bench/learner_budget.py goal2 --learner smithy-plain --seed 10001
     uv run --locked python bench/learner_budget.py search
 
-``goal2`` plays a fixed rule as the learner and prints the own turn of its 8th Province (goal 2 of
-docs/design/one-player-form.md) over 2,000 games, read the way examples/solitaire.py reads it.
+``goal2`` plays a fixed rule as the learner and prints ``dominion.evaluate``'s summary of goal 2 (the
+8th Province, docs/design/one-player-form.md) over games 0 to 1,999.
 ``search`` tries a small grid of Smithy rules without end-game buying on one seed and prints the
-mean turn of each, to pick the "pure-goal" rule of docs/design/stage1-learner.md.
+mean ``min(T, C)`` of each, to pick the "pure-goal" rule of docs/design/stage1-learner.md.
 """
 
 import os
@@ -33,21 +33,18 @@ for _var in ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"
     os.environ.setdefault(_var, "4")
 
 import argparse  # noqa: E402
-import sys  # noqa: E402
 import time  # noqa: E402
 from collections import defaultdict  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 import numpy as np  # noqa: E402
 
 import dominion as dm  # noqa: E402
 from dominion import bots  # noqa: E402
+from dominion.evaluate import CAP, Evaluation, evaluate  # noqa: E402
 from dominion.layout import FIELDS, PHASES  # noqa: E402
 from dominion.policies import BigMoney, Uniform  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
-from solitaire import SETS, decline, own_turn_of, run  # noqa: E402
+from dominion.solitaire import SETS, decline, own_turn_of  # noqa: E402
 
 ENDGAME = ("Duchy", "Estate")
 
@@ -179,32 +176,29 @@ def problem(learner_name: str, kingdom: str | None, games: int, rows: int, seed:
         print(f"  {name:18s} {n:5d} of {field.length}")
 
 
-def goal2_turns(learner_name: str, games: int, rows: int, seed: int, kingdom: str, limit: int, learner=None) -> tuple[np.ndarray, int]:
-    """The own turn of the 8th Province in each game that reached it, and the games cut by the limit."""
-    env = dm.VecEnv(rows, seed, kingdom=SETS[kingdom], turn_limit=limit)
-    result = run(env, learner or LEARNERS[learner_name](seed + 1000), games)
-    return np.array(result.provinces[8]), result.limited
+def goal2_result(learner, games: int, rows: int, seed: int, kingdom: str, cap: int) -> Evaluation:
+    """Goal 2 (the 8th Province) of games 0 to ``games`` - 1."""
+    return evaluate(learner, SETS[kingdom], 2, seed, games, cap=cap, rows=rows)
 
 
-def goal2(learner_name: str, games: int, rows: int, seed: int, kingdom: str, limit: int) -> None:
-    t, cut = goal2_turns(learner_name, games, rows, seed, kingdom, limit)
+def goal2(learner_name: str, games: int, rows: int, seed: int, kingdom: str, cap: int) -> None:
+    s = goal2_result(LEARNERS[learner_name](seed + 1000), games, rows, seed, kingdom, cap).summary()
     print(
-        f"goal2: learner {learner_name}, kingdom {kingdom}, seed {seed}, games {games}, cut by the limit {cut}, reached in {len(t)},"
-        f" mean own turn {t.mean():.2f} (standard error {t.std(ddof=1) / np.sqrt(len(t)):.2f}), median {np.median(t):.0f},"
-        f" 10th to 90th {np.percentile(t, 10):.0f} to {np.percentile(t, 90):.0f}"
+        f"goal2: learner {learner_name}, kingdom {kingdom}, seed {seed}, games {games}, cap {cap}, reached in {s.reached},"
+        f" mean of min(T, C) {s.mean:.2f} (standard error {s.stderr:.2f}); of the reached: mean {s.mean_reached:.2f},"
+        f" median {s.median:.0f}, 10th to 90th {s.p10:.0f} to {s.p90:.0f}"
     )
 
 
-def search(games: int, rows: int, seed: int, kingdom: str, limit: int) -> None:
-    print(f"search: Smithy rules without end-game buying, kingdom {kingdom}, seed {seed}, games {games}: golds_before_province second_smithy_at_deck mean_turn")
+def search(games: int, rows: int, seed: int, kingdom: str, cap: int) -> None:
+    print(f"search: Smithy rules without end-game buying, kingdom {kingdom}, seed {seed}, games {games}: golds_before_province second_smithy_at_deck mean_min(T,C) reached")
     out = []
     for gold in (0, 1, 2, 3):
         for second in (12, 16, 20, 24):
-            t, cut = goal2_turns("", games, rows, seed, kingdom, limit, learner=pure_goal(gold, second)(seed + 1000))
-            assert not cut and len(t) == games
-            out.append((float(t.mean()), gold, second))
-    for mean, gold, second in sorted(out):
-        print(f"  {gold} {second} {mean:.2f}")
+            s = goal2_result(pure_goal(gold, second)(seed + 1000), games, rows, seed, kingdom, cap).summary()
+            out.append((s.mean, gold, second, s.reached))
+    for mean, gold, second, reached in sorted(out):
+        print(f"  {gold} {second} {mean:.2f} {reached}")
 
 
 class Perceptron:
@@ -354,13 +348,13 @@ def main() -> None:
     g.add_argument("--rows", type=int, default=256)
     g.add_argument("--seed", type=int, default=1)
     g.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
-    g.add_argument("--turn-limit", type=int, default=dm.DEFAULT_TURN_LIMIT)
+    g.add_argument("--cap", type=int, default=CAP)
     h = sub.add_parser("search")
     h.add_argument("--games", type=int, default=2000)
     h.add_argument("--rows", type=int, default=256)
     h.add_argument("--seed", type=int, default=1)
     h.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
-    h.add_argument("--turn-limit", type=int, default=dm.DEFAULT_TURN_LIMIT)
+    h.add_argument("--cap", type=int, default=CAP)
     c = sub.add_parser("rollout")
     c.add_argument("--games", type=int, default=200)
     c.add_argument("--seed", type=int, default=1)
@@ -369,9 +363,9 @@ def main() -> None:
     if args.part == "rollout":
         rollout(args.games, args.seed, args.kingdom)
     elif args.part == "goal2":
-        goal2(args.learner, args.games, args.rows, args.seed, args.kingdom, args.turn_limit)
+        goal2(args.learner, args.games, args.rows, args.seed, args.kingdom, args.cap)
     elif args.part == "search":
-        search(args.games, args.rows, args.seed, args.kingdom, args.turn_limit)
+        search(args.games, args.rows, args.seed, args.kingdom, args.cap)
     elif args.part == "problem":
         kingdom = None if args.kingdom == "random" else args.kingdom
         problem(args.learner, kingdom, args.games, args.rows, args.seed, not args.all_decisions, args.turn_limit)
