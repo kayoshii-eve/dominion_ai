@@ -400,16 +400,18 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
-    /// Whether the other player knows the card a Will-o'-Wisp showed in this step, when the log
-    /// has no later act of that deck's owner and the card is thus still on top.
+    /// Whether the other player knows the top of the deck when the last card a Will-o'-Wisp showed
+    /// in this step stayed there: when no act of the log that follows the reveals took it. The log
+    /// keeps the reveals of one step in one entry, by kind (`view::sort_moved`), so after two plays
+    /// the top is one of the cards shown, not a certain one.
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
-        let of = |e: &Entry| match e {
-            Entry::Moved { player, verb, cards, .. } => Some((*player, *verb, cards.first().copied())),
-            _ => None,
+        let last = log.iter().rfind(|e| matches!(e, Entry::Moved { .. }));
+        let Some(&Entry::Moved { player: p, verb: Verb::RevealInPlace, cards: ref shown, .. }) = last else {
+            return true;
         };
-        let Some((p, Verb::RevealInPlace, Some(card))) = log.iter().rev().find_map(of) else { return true };
         self.counts.shown_left += 1;
-        s.observe(p.other()).deck_position(p, 0) == Some(Position::Known(card))
+        let top = s.observe(p.other()).deck_position(p, 0);
+        matches!(top, Some(Position::Known(card)) if shown.contains(&card))
     }
 
     /// The first difference after the step from `before` to `s`, whose public log is `log`.
@@ -2897,6 +2899,21 @@ mod tests {
         let mut wisp = g;
         wisp.drain(id::WILL_O_WISP, 1);
         assert!(says(record, &wisp.s).contains("0 Will-o'-Wisps gained and 11 left"), "{}", says(record, &wisp.s));
+
+        let shown = |cards: &[CardId]| {
+            let count = cards.len() as u16;
+            [Entry::Moved { player: P0, verb: Verb::RevealInPlace, count, cards: cards.to_vec(), top: None }]
+        };
+        let reads = |s: &State, cards: &[CardId]| {
+            let mut record = record;
+            record.differs(s, s, &shown(cards), &trashes).unwrap_or_default()
+        };
+        assert!(reads(&g.s, &[id::COPPER]).contains("not known to the other player"), "{}", reads(&g.s, &[id::COPPER]));
+        let mut left = g;
+        left.show_top(P0, 1);
+        assert_eq!(reads(&left.s, &[id::COPPER]), "");
+        assert_eq!(reads(&left.s, &[id::SILVER, id::COPPER]), "", "of two reveals, either may be the last");
+        assert!(reads(&left.s, &[id::SILVER]).contains("not known to the other player"));
 
         g.play(id::DRUID);
         let mut chosen = record;
