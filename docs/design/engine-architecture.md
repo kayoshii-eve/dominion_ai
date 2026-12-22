@@ -1330,6 +1330,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Boon の置き場所: `FateDecks` が、山、捨て札、Druid の3つを持ち、`Tokens::kept_boons` が、Clean-up まで各プレイヤーの前に置く Boon を持つ。山と捨て札は 12 ビットの集合で、順番を持たない。次の Boon は、めくる時に `Chance` が山から一様に選ぶ（`Boon::take`）。どちらのプレイヤーの観測も、どの Boon がどこにあるかを持ち、山の順番はどこにもない。
 - 準備: 王国の札か Way of the Mouse の脇の札に Fate の種別があれば、12 枚を山にする。Druid があれば、初手を配る前に3つを山から取り、番号の順に並べて `FateDecks::druid` に置く（`Observation::druid_boons`）。
 - 受ける手順: `Step::ReceiveBoon { player, druid }` の `druid` は、Druid の3つのうちの1つか、なし（山の次の Boon）である。Druid の Boon は、残る種類（`KEEP_UNTIL_CLEANUP`）でも動かさない。山の Boon は、残る種類なら `kept_boons` に入れ、ほかは指示を終えてから `Step::DiscardBoon` で捨て札に置く。指示の間はどの山にもない。山が空なら捨て札だけを山に戻す。受け入れるカードは山から受けないので、山の道は手順を直接動かすテストだけが通る（`turn.rs` の `boon_tests`）。
+- 作っていないもの: ターンのプレイヤーでない人が、Clean-up まで残る Boon（The Field's Gift、The Forest's Gift、The River's Gift）を受けること。この3つの指示は進行中のターンに働くので、`Step::ReceiveBoon` は Boon の名前を示して panic で止まる。受け入れるカードには、ほかの人のターンに Boon を受けるものがない。ほかのプレイヤーが受ける Nocturne の札を足す単位で作る。
 - Supply の外の山: `Companion::Pile` の Will-o'-Wisp の 12 枚は、`Pile::in_supply` が偽の山になる。空の山の数、購入の候補、Supply の札を選ぶ答え（`Place::SupplyTops`）は `in_supply` の山だけを見る。
 - ターンの終わりの順: Possession のターンで脇に置いた廃棄の札を戻すことは、`TurnEnd` の窓の源（`Source::PossessedTrash`）として、ほかの効果が窓で待つ間だけ並ぶ。答えは Possession のカード番号である。待つ効果がなければ、窓の後で `end_turn` が戻す。
 - ログ: 受けた Boon は `Entry::Received` で、両者に見える。
