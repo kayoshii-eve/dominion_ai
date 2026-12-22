@@ -2235,12 +2235,6 @@ pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom 
 /// accepts out of the kingdom (`Kingdom::mouse_refusal`). A pool without a landscape draws
 /// nothing more, so its kingdoms are the ones it drew before the Way ran.
 pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
-    drawn_kingdom_of(rng, pool).0
-}
-
-/// `random_kingdom_of`, and whether the draw left out a Way of the Mouse card it had picked,
-/// for the kingdom would have passed a capacity with it.
-pub(crate) fn drawn_kingdom_of(rng: &mut Rng, pool: &[&str]) -> (Kingdom, bool) {
     let (mut names, ways) = split_pool(pool);
     let all = names.clone();
     let n = KINGDOM_SIZE.min(names.len());
@@ -2248,7 +2242,7 @@ pub(crate) fn drawn_kingdom_of(rng: &mut Rng, pool: &[&str]) -> (Kingdom, bool) 
         let j = i + rng.below((names.len() - i) as u32) as usize;
         names.swap(i, j);
     }
-    drawn_with_ways(rng, &names[..n], &all, &ways)
+    with_ways(rng, &names[..n], &all, &ways)
 }
 
 /// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes,
@@ -2270,11 +2264,6 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
 /// in two, left out in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
-    drawn_with_ways(rng, piles, cards, ways).0
-}
-
-fn drawn_with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> (Kingdom, bool) {
-    let mut way_left_out = false;
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
         piles[0] = "Pooka";
@@ -2299,13 +2288,7 @@ fn drawn_with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str])
                 false => {
                     let mouse = eligible[rng.below(eligible.len() as u32) as usize];
                     let way = Kingdom::from_names(piles, &["Way of the Mouse"]);
-                    let with = way.and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts");
-                    if with.capacity().is_ok() {
-                        with
-                    } else {
-                        way_left_out = true;
-                        k
-                    }
+                    way.and_then(|k| k.with_mouse(mouse)).expect("the Way and a card it accepts")
                 }
             }
         }
@@ -2334,7 +2317,7 @@ fn drawn_with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str])
             k = with;
         }
     }
-    (k, way_left_out)
+    k
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -4725,6 +4708,31 @@ mod tests {
         let mut merged = smaller;
         merged.absorb(larger);
         assert_eq!(merged, larger, "the smaller tally first, the larger merged after it");
+    }
+
+    /// `clone_from` gives the state, whatever the target held: at each decision into a state of
+    /// some decisions before, with a deeper stack and with a shallower one.
+    #[test]
+    fn clone_from_makes_the_target_equal_whatever_it_held() {
+        let (mut deeper, mut shallower) = (0, 0);
+        for seed in 0..20 {
+            let (mut rng, mut agent) = (Capped::test(seed), Rng::new(seed));
+            let mut s = random_kingdom(&mut agent).start(Rules::default(), &mut rng).expect("runs");
+            let mut held = s;
+            for n in 0.. {
+                let Some(d) = s.decision() else { break };
+                if n % 3 == 0 {
+                    deeper += (held.stack.len() > s.stack.len()) as u32;
+                    shallower += (held.stack.len() < s.stack.len()) as u32;
+                    held.clone_from(&s);
+                    assert!(held == s, "seed {seed}, decision {n}");
+                }
+                let c = choose(Agent::Uniform, d, &s.legal(), &mut agent);
+                s.step(c, &mut rng).expect("legal");
+            }
+        }
+        println!("targets with a deeper stack {deeper}, with a shallower one {shallower}");
+        assert!(deeper > 0 && shallower > 0);
     }
 
     /// `replay_check` reports a replay that ends in another state, and a copy whose step parts
