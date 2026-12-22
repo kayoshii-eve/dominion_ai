@@ -6,8 +6,8 @@
 //!
 //! What the viewer knows (design document, "観測、サンプリング、ログ（観測の単位）", the table):
 //! - Public zones in full: the Supply (Dominion2nd p.3), the trash, every card in play, the
-//!   face-up set-aside groups and records, the Tavern mats, the cards a possessed turn set aside
-//!   (`Zone::PossessedTrash`),
+//!   face-up set-aside groups and records, the Tavern and Island mats, the cards a
+//!   possessed turn set aside (`Zone::PossessedTrash`),
 //!   and the top of each discard pile (Dominion2nd p.8, p.9). So are the turn, its counters,
 //!   tokens, States, the pending effects, the extra turns queued, the landscapes, the Boon and Hex
 //!   piles, and the result: every event that changes them is public.
@@ -23,6 +23,9 @@
 //!   positions is known (`own_unseen`).
 //! - Of the other player's hand and discard pile, the cards the seen marks prove, which are a
 //!   lower bound of what the viewer can prove (`Zones`), and how many more there are.
+//! - Of the other player's Native Village mat and the cards that wait set aside face down
+//!   (Haven), how many there are and the ones the viewer has seen: before they went there, or in
+//!   a turn the viewer controlled (Q-0062). The viewer's own in full.
 //! - In a turn the viewer controls (Possession), the possessed player's hand: the possessor sees
 //!   that player's cards for the whole turn (Dominion-Alchemy-Rules p.5).
 //! - The paused position: the decision (actor, subject, kind) for both players, an assumption
@@ -38,7 +41,7 @@ use crate::frame::{Hidden, Holds};
 use crate::ids::{CardId, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Flag, Phase, TurnKind};
-use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
+use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
@@ -54,13 +57,15 @@ pub struct Observation {
     /// `HIDDEN` with its seen bits; the other player's deck has no pool. Private, so that it
     /// cannot be handed to `step`.
     masked: State,
-    /// The other player's cards whose place among their hand, discard pile and deck positions
-    /// the viewer cannot tell apart: the hand and discard pile less the marks, the deck positions
-    /// the viewer has not seen, and the unknown part of their deck.
+    /// The other player's cards whose place among their hand, discard pile, Native Village mat,
+    /// cards that wait set aside and deck positions the viewer cannot tell apart: the hand,
+    /// discard pile and mat less the marks, the waiting cards and deck positions the viewer has
+    /// not seen, and the unknown part of their deck.
     unknown: Counts,
-    /// How many of `unknown` sit in the other player's hand and discard pile.
+    /// How many of `unknown` sit in the other player's hand, discard pile and Native Village mat.
     hidden_hand: u16,
     hidden_discard: u16,
+    hidden_village: u16,
     /// The kinds of the viewer's own deck positions that the viewer has not seen.
     own_unseen: Counts,
     /// Frame fields the viewer may not know that the observation left in place: each is in a
@@ -76,6 +81,12 @@ pub enum Zone {
     Discard(Player),
     InPlay(Player),
     Tavern(Player),
+    /// Public.
+    IslandMat(Player),
+    /// Face down: the other player sees how many cards it holds.
+    VillageMat(Player),
+    /// The cards the player's waiting effects set aside face down (Haven).
+    Waiting(Player),
     /// The face-up set-aside group of the effect now resolving.
     Aside(Player),
     Supply,
@@ -254,6 +265,20 @@ fn hide_unseen(deck: &mut Deck, viewer: Player) -> Counts {
     kinds
 }
 
+/// The same for the other player's cards that wait set aside, which then go back in order: what
+/// the viewer has not seen has no place among its group's cards.
+fn hide_waiting(waiting: &mut [Waiting], viewer: Player) -> Counts {
+    let mut kinds = Counts::default();
+    for w in waiting.iter_mut() {
+        if let Some((k, seen)) = w.card.card().filter(|(_, seen)| !seen.by(viewer)) {
+            kinds = plus(kinds, k);
+            w.card = Cell::known(HIDDEN, seen);
+        }
+    }
+    waiting.sort_unstable();
+    kinds
+}
+
 impl State {
     /// The observation of `viewer`: everything `viewer` may know and nothing else (module
     /// documentation). Defined at every decision. Each frame declares what it holds
@@ -274,6 +299,11 @@ impl State {
         let sees_hand = controls(self, viewer, other);
         let o = &mut masked.zones.own[other.index()];
         let mut unknown = hide_unseen(&mut o.deck, viewer);
+        let village = minus(o.village, &o.village_seen);
+        unknown = sum(unknown, &village);
+        o.village = o.village_seen;
+        unknown = sum(unknown, &hide_waiting(masked.zones.waiting.as_mut_slice(), viewer));
+        let o = &mut masked.zones.own[other.index()];
         unknown = sum(unknown, &o.deck.pool);
         o.deck.pool = Counts::default();
         let discard = minus(o.discard, &o.discard_seen);
@@ -293,7 +323,8 @@ impl State {
             17..=64 => mask_frames::<64>(self, viewer, &mut masked, refine),
             _ => mask_frames::<IN_PLAY_CAP>(self, viewer, &mut masked, refine),
         };
-        Observation { viewer, masked, unknown, hidden_hand, hidden_discard: discard.total(), own_unseen, unreached }
+        let (hidden_discard, hidden_village) = (discard.total(), village.total());
+        Observation { viewer, masked, unknown, hidden_hand, hidden_discard, hidden_village, own_unseen, unreached }
     }
 }
 
@@ -426,6 +457,17 @@ impl Observation {
             let k = deal.one(&s, o, &mut left);
             s.zones.own[o.index()].discard = plus(s.zones.own[o.index()].discard, k);
         }
+        for _ in 0..self.hidden_village {
+            let k = deal.one(&s, o, &mut left);
+            s.zones.own[o.index()].village = plus(s.zones.own[o.index()].village, k);
+        }
+        for i in 0..s.zones.waiting.as_slice().len() {
+            if let Some((_, seen)) = s.zones.waiting.as_slice()[i].card.card().filter(|(_, seen)| !seen.by(v)) {
+                let k = deal.one(&s, o, &mut left);
+                s.zones.waiting.as_mut_slice()[i].card = Cell::known(k, seen);
+            }
+        }
+        s.zones.waiting.as_mut_slice().sort_unstable();
         deal.positions(&mut s, o, v, &mut left);
         s.zones.own[o.index()].deck.pool = left;
         s
@@ -528,6 +570,8 @@ impl Observation {
         match zone {
             Zone::Hand(p) if p == other => self.masked.zones.size(Loc::Hand(p)) + self.hidden_hand,
             Zone::Discard(p) if p == other => self.masked.zones.size(Loc::Discard(p)) + self.hidden_discard,
+            Zone::VillageMat(p) if p == other => self.masked.zones.size(Loc::VillageMat(p)) + self.hidden_village,
+            Zone::Waiting(p) => self.waiting(p).count() as u16,
             _ => self.masked.zones.size(self.loc(zone)),
         }
     }
@@ -548,6 +592,7 @@ impl Observation {
                 let unseen = if p == self.viewer { deck.pool.get(k) + self.own_unseen.get(k) } else { 0 };
                 seen + unseen
             }
+            Zone::Waiting(p) => self.waiting(p).filter(|&c| c == Some(k)).count() as u8,
             _ => self.masked.zones.count(self.loc(zone), k),
         }
     }
@@ -643,6 +688,8 @@ impl Observation {
             ("unknown".into(), self.unknown != other.unknown),
             ("hidden_hand".into(), self.hidden_hand != other.hidden_hand),
             ("hidden_discard".into(), self.hidden_discard != other.hidden_discard),
+            ("hidden_village".into(), self.hidden_village != other.hidden_village),
+            ("the cards that wait set aside".into(), a.zones.waiting != b.zones.waiting),
             ("own_unseen".into(), self.own_unseen != other.own_unseen),
             ("unreached".into(), self.unreached != other.unreached),
         ];
@@ -656,6 +703,7 @@ impl Observation {
                 (format!("P{n} discard marks"), x.discard_seen != y.discard_seen),
                 (format!("P{n} discard top"), x.discard_top != y.discard_top),
                 (format!("P{n} deck"), x.deck != y.deck),
+                (format!("P{n} Native Village mat"), (x.village, x.village_seen) != (y.village, y.village_seen)),
                 (format!("P{n} selection"), x.selected != y.selected),
             ]);
         }
@@ -676,6 +724,13 @@ impl Observation {
         parts.into_iter().find_map(|(name, differs)| differs.then_some(name))
     }
 
+    /// The cards `p`'s effects set aside face down, `None` for one the viewer has not seen.
+    fn waiting(&self, p: Player) -> impl Iterator<Item = Option<Slot>> + '_ {
+        let of = self.masked.zones.waiting.as_slice().iter().filter(move |w| w.group.owner() == p);
+        of.map(|w| w.card.card().filter(|(_, seen)| seen.by(self.viewer)).map(|(k, _)| k))
+    }
+
+    /// Where the zones hold `zone`, for every zone but `Waiting`, which is several groups.
     fn loc(&self, zone: Zone) -> Loc {
         match zone {
             Zone::Hand(p) => Loc::Hand(p),
@@ -683,6 +738,9 @@ impl Observation {
             Zone::Discard(p) => Loc::Discard(p),
             Zone::InPlay(p) => Loc::InPlay(p),
             Zone::Tavern(p) => Loc::Tavern(p),
+            Zone::IslandMat(p) => Loc::IslandMat(p),
+            Zone::VillageMat(p) => Loc::VillageMat(p),
+            Zone::Waiting(_) => unreachable!("read by `waiting`"),
             Zone::Aside(p) => Loc::Aside(p),
             Zone::Supply => Loc::Supply,
             Zone::Trash => Loc::Trash,

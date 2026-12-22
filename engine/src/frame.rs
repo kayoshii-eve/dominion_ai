@@ -476,6 +476,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::CleanupDraw(_)
         | Step::ReceiveBoon { player: _, druid: _ }
         | Step::DiscardBoon(_)
+        | Step::TopToVillage { player: _ }
+        | Step::VillageToHand { player: _ }
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}
@@ -485,7 +487,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
+        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Gain { player: _, card: _, to: _ }
@@ -496,6 +498,9 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::ToMat { player: _, card: _, mat: _ }
+        | Step::SetAsideDown { card: _, group: _ }
+        | Step::Return { card: _, group: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
         Step::Play { owner: _, card: _, from: _, by, times: _, repeats_last: _ } => {
             v.unreached("a planned step's card");

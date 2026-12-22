@@ -160,7 +160,9 @@ impl Seen {
 /// which is 63, so no known position can take it, and every pattern whose low 6 bits are 63
 /// reads as unknown. A known position may be seen by nobody: a kind fixed before a shuffle goes
 /// beneath it. No `Default`: an empty deck's cells are `UNKNOWN` past `len`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Ordered by those bits, so that a list of cards kept in this order is one value for one multiset
+/// (`Waiting`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) struct Cell(u8);
 
 impl Cell {
@@ -287,6 +289,13 @@ pub(crate) struct Own {
     pub(in crate::kernel) discard_top: Option<Slot>,
     /// Reserve cards on the Tavern mat. Public.
     tavern: Counts,
+    /// The Island mat: cards its owner's Islands put there for the rest of the game. Public.
+    island: Counts,
+    /// The Native Village mat, face down: its owner may look at it at any time, the other player
+    /// sees how many cards it holds.
+    pub(in crate::kernel) village: Counts,
+    /// The part of `village` the other player knows, as `hand_seen` is of the hand.
+    pub(in crate::kernel) village_seen: Counts,
     /// Cards set aside face up by the effect now resolving (Library's skipped Actions, the cards
     /// Bandit reveals). Public. One open group per player at a time (capacity table).
     pub(in crate::kernel) aside: Counts,
@@ -314,6 +323,9 @@ impl Own {
         discard_seen: Counts([0; MAX_KINDS]),
         discard_top: None,
         tavern: Counts([0; MAX_KINDS]),
+        island: Counts([0; MAX_KINDS]),
+        village: Counts([0; MAX_KINDS]),
+        village_seen: Counts([0; MAX_KINDS]),
         aside: Counts([0; MAX_KINDS]),
         possessed_trash: Counts([0; MAX_KINDS]),
         drawn_seen: Seen::NOBODY,
@@ -555,6 +567,48 @@ impl Default for Aside {
     }
 }
 
+/// The cards one waiting effect of one player set aside: the player in the low bit, the number of
+/// the effect above it. Which effects wait is public, so the group a card is in is too. A card
+/// whose effects may all share one group takes a number of its own here (Haven: which of its
+/// cards comes back first is its owner's choice, whichever play set it aside); one whose plays
+/// each keep a group apart (Archive) takes a free number for each play, which its frame holds.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) struct Group(u8);
+
+impl Group {
+    const HAVEN: u8 = 0;
+
+    pub(crate) const fn haven(p: Player) -> Group {
+        Group(Self::HAVEN << 1 | p.0)
+    }
+
+    pub(crate) fn owner(self) -> Player {
+        if self.0 & 1 == 0 {
+            Player::P0
+        } else {
+            Player::P1
+        }
+    }
+}
+
+/// A card set aside face down until its group's effect returns it, with who has seen it. Whose
+/// effect returns a card is public, so a player who had seen the card knows which one returned.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) struct Waiting {
+    pub(in crate::kernel) group: Group,
+    pub(in crate::kernel) card: Cell,
+}
+
+/// The value of an unused entry of `Zones::waiting`.
+impl Default for Waiting {
+    fn default() -> Waiting {
+        Waiting { group: Group(0), card: Cell::UNKNOWN }
+    }
+}
+
+/// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
+pub(crate) const WAITING_CAP: usize = 60;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
     pub(in crate::kernel) own: [Own; Player::COUNT],
@@ -564,6 +618,8 @@ pub(crate) struct Zones {
     /// Bounded by the rules: one Mouse card, one Inheritance card per player (capacity table).
     /// `Move::Inherit` does nothing when it is full.
     kept_aside: Inline<Aside, 4>,
+    /// Kept in the order of its items, so that it is one value for one multiset.
+    pub(in crate::kernel) waiting: Inline<Waiting, WAITING_CAP>,
 }
 
 /// A place a card can be.
@@ -580,6 +636,10 @@ pub(crate) enum Loc {
     /// Cards `p` has in play, with or without an identity record.
     InPlay(Player),
     Tavern(Player),
+    IslandMat(Player),
+    VillageMat(Player),
+    /// The cards a waiting effect set aside face down.
+    Waiting(Group),
     /// The open face-up set-aside group of a player.
     Aside(Player),
     PossessedTrash(Player),
@@ -597,8 +657,11 @@ impl Loc {
             | Loc::Discard(p)
             | Loc::InPlay(p)
             | Loc::Tavern(p)
+            | Loc::IslandMat(p)
+            | Loc::VillageMat(p)
             | Loc::Aside(p)
             | Loc::PossessedTrash(p) => Some(p),
+            Loc::Waiting(g) => Some(g.owner()),
             Loc::Supply | Loc::Trash => None,
         }
     }
@@ -704,6 +767,20 @@ pub(crate) enum Move {
     ReturnFromPlay(HostSet, Slot),
     /// Inheritance: a Supply card set aside for the game with the owner's Estate token. Public.
     Inherit(Slot),
+    /// Hand to a face-up mat of the owner (Island). Public.
+    ToMat(Slot, Loc),
+    /// Deck top to the Native Village mat, face down. Owner.
+    TopToVillage,
+    /// The whole Native Village mat to hand. Owner: the other player's marks go with the cards.
+    VillageToHand,
+    /// Hand to a waiting effect's group, face down. Owner.
+    SetAsideDown(Slot, Group),
+    /// From that group back to hand. Owner; a player who had seen the card knows it returned.
+    Return(Slot, Group),
+    /// Looking at the Native Village mat, and at one card of a group: the player who controls a
+    /// turn of their owner, whom the owner's right to look serves (`turn::look_face_down`). Owner.
+    LookVillage,
+    LookWaiting(Slot, Group),
 }
 
 impl Move {
@@ -714,7 +791,13 @@ impl Move {
             | Move::LookDiscard
             | Move::Topdeck(_)
             | Move::DiscardToDeck(_)
-            | Move::PlaceKnown(..) => Vis::Owner,
+            | Move::PlaceKnown(..)
+            | Move::TopToVillage
+            | Move::VillageToHand
+            | Move::SetAsideDown(..)
+            | Move::Return(..)
+            | Move::LookVillage
+            | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
             Move::Reveal(_)
@@ -735,7 +818,8 @@ impl Move {
             | Move::DiscardAside(_)
             | Move::LeavePlay(..)
             | Move::ReturnFromPlay(..)
-            | Move::Inherit(_) => Vis::Public,
+            | Move::Inherit(_)
+            | Move::ToMat(..) => Vis::Public,
         }
     }
 }
@@ -855,6 +939,7 @@ impl Zones {
                 settled: [Counts::default(); Player::COUNT],
             },
             kept_aside: Inline::default(),
+            waiting: Inline::default(),
         };
         for (own, deck) in z.own.iter_mut().zip(decks) {
             own.deck.pool = deck;
@@ -983,6 +1068,31 @@ impl Zones {
                 self.kept_aside.push(Aside { card, owner: Some(p), seen: Seen::BOTH });
                 did(1, Some(card))
             }
+            Move::ToMat(card, mat) => self.mv(Loc::Hand(p), card, mat, l, pick),
+            Move::TopToVillage => self.from_deck(p, 0, Loc::VillageMat(p), l, pick),
+            Move::VillageToHand => {
+                let o = &mut self.own[p.index()];
+                let (mat, seen) = (core::mem::take(&mut o.village), core::mem::take(&mut o.village_seen));
+                o.hand.add_all(&mat);
+                o.hand_seen.add_all(if l.by(p.other()) { &mat } else { &seen });
+                did(mat.total(), None)
+            }
+            Move::SetAsideDown(card, group) => self.mv(Loc::Hand(p), card, Loc::Waiting(group), l, pick),
+            Move::Return(card, group) => self.mv(Loc::Waiting(group), card, Loc::Hand(p), l, pick),
+            Move::LookVillage => {
+                let o = &mut self.own[p.index()];
+                if l.by(p.other()) {
+                    o.village_seen = o.village;
+                }
+                did(o.village.total(), None)
+            }
+            Move::LookWaiting(card, group) => match self.take(Loc::Waiting(group), card, Seen::NOBODY, pick) {
+                Some(seen) => {
+                    self.put(Loc::Waiting(group), card, seen.and(l));
+                    did(1, Some(card))
+                }
+                None => NONE,
+            },
         }
     }
 
@@ -1142,6 +1252,9 @@ impl Zones {
             Loc::Discard(p) => self.own[p.index()].discard.get(card) as u16,
             Loc::InPlay(p) => self.in_play(p).get(card) as u16,
             Loc::Tavern(p) => self.own[p.index()].tavern.get(card) as u16,
+            Loc::IslandMat(p) => self.own[p.index()].island.get(card) as u16,
+            Loc::VillageMat(p) => self.own[p.index()].village.get(card) as u16,
+            Loc::Waiting(g) => self.count_waiting(g, card) as u16,
             Loc::Aside(p) => self.own[p.index()].aside.get(card) as u16,
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.get(card) as u16,
             Loc::Supply => self.supply.counts.get(card) as u16,
@@ -1158,6 +1271,9 @@ impl Zones {
             Loc::Discard(p) => self.own[p.index()].discard.total(),
             Loc::InPlay(p) => self.in_play(p).total(),
             Loc::Tavern(p) => self.own[p.index()].tavern.total(),
+            Loc::IslandMat(p) => self.own[p.index()].island.total(),
+            Loc::VillageMat(p) => self.own[p.index()].village.total(),
+            Loc::Waiting(g) => self.waiting_in(g).count() as u16,
             Loc::Aside(p) => self.own[p.index()].aside.total(),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.total(),
             Loc::Supply => self.supply.counts.total(),
@@ -1167,8 +1283,9 @@ impl Zones {
 
     /// Kinds present in `at` and not yet selected, ascending by slot, from `floor`.
     pub(crate) fn kinds_in(&self, at: Loc, floor: Slot, f: &mut dyn FnMut(Slot)) {
+        let selected = at.owner().map(|p| &self.own[p.index()].selected);
         for card in Slot::all().filter(|&s| s >= floor) {
-            if self.unselected(at, card) > 0 {
+            if self.count(at, card) > selected.map_or(0, |c| c.get(card)) {
                 f(card);
             }
         }
@@ -1205,12 +1322,17 @@ impl Zones {
             for c in [&o.hand, &o.deck.contents(), &o.discard, &o.tavern, &o.aside, &o.possessed_trash] {
                 add(c);
             }
-            add(&self.in_play(p));
+            for c in [&o.island, &o.village, &self.in_play(p)] {
+                add(c);
+            }
         }
         add(&self.supply.counts);
         add(&self.trash);
         for a in self.kept_aside.as_slice() {
             sum[a.card.index()] += 1;
+        }
+        for (card, _) in self.waiting.as_slice().iter().filter_map(|w| w.card.card()) {
+            sum[card.index()] += 1;
         }
         let mut c = Counts::default();
         for (n, total) in c.0.iter_mut().zip(sum) {
@@ -1264,14 +1386,19 @@ impl Zones {
         self.supply.piles.as_slice().iter().filter(|p| p.in_supply).filter(empty).count() as u8
     }
 
-    /// Every card `p` has: hand, deck, discard pile, in play, Tavern mat, the open set-aside
-    /// group, a possessed turn's set-aside trash, and the kept-aside records `p` owns. For
-    /// scoring at game end (Dominion2nd p.6) and Gardens.
+    /// Every card `p` has: hand, deck, discard pile, in play, the mats, the open set-aside group,
+    /// the cards that wait set aside, a possessed turn's set-aside trash, and the kept-aside
+    /// records `p` owns. For scoring at game end (Dominion2nd p.6) and Gardens.
     pub(crate) fn owned(&self, p: Player) -> Counts {
         let o = &self.own[p.index()];
         let mut c = o.hand;
         for z in [&o.deck.contents(), &o.discard, &o.tavern, &o.aside, &o.possessed_trash, &self.in_play(p)] {
             c.add_all(z);
+        }
+        c.add_all(&o.island);
+        c.add_all(&o.village);
+        for (card, _) in self.waiting.as_slice().iter().filter(|w| w.group.owner() == p).filter_map(|w| w.card.card()) {
+            c.add(card);
         }
         for a in self.kept_aside.as_slice().iter().filter(|a| a.owner == Some(p)) {
             c.add(a.card);
@@ -1297,6 +1424,9 @@ impl Zones {
             if let Some((k, _)) = o.discard_seen.iter().find(|&(k, n)| n > o.discard.get(k)) {
                 return Some(format!("P{p} discard marks {k:?} past the pile"));
             }
+            if let Some((k, _)) = o.village_seen.iter().find(|&(k, n)| n > o.village.get(k)) {
+                return Some(format!("P{p} Native Village marks {k:?} past the mat"));
+            }
             let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
             if unknown != o.deck.pool.total() as usize {
                 return Some(format!("P{p} deck: {unknown} unknown positions, pool of {}", o.deck.pool.total()));
@@ -1309,6 +1439,13 @@ impl Zones {
             {
                 return Some(format!("P{p} discard top {:?} with {} cards", o.discard_top, o.discard.total()));
             }
+        }
+        let waiting = self.waiting.as_slice();
+        let bad = |w: &Waiting| w.card.card().is_none_or(|(_, seen)| !seen.by(w.group.owner()));
+        if waiting.windows(2).any(|w| w[0] > w[1]) || waiting.iter().any(bad) {
+            return Some(
+                "the cards that wait set aside are out of order, or their owner does not know one".to_string(),
+            );
         }
         let gone = |i: u16| i != NO && !self.play.live.contains(i as usize);
         if self.play.live.iter().any(|ix| gone(self.play.cards[ix].by) || gone(self.play.cards[ix].kept)) {
@@ -1353,6 +1490,12 @@ impl Zones {
         match at {
             Loc::Hand(p) if p != viewer => c = self.own[p.index()].hand_seen,
             Loc::Discard(p) if p != viewer => c = self.own[p.index()].discard_seen,
+            Loc::VillageMat(p) if p != viewer => c = self.own[p.index()].village_seen,
+            Loc::Waiting(g) => {
+                for (card, _) in self.waiting_in(g).filter(|(_, s)| s.by(viewer)) {
+                    c.add(card);
+                }
+            }
             Loc::Deck(p) => {
                 for cell in self.own[p.index()].deck.cells() {
                     if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(viewer)) {
@@ -1380,6 +1523,7 @@ impl Zones {
     fn has_room(&self, to: Loc) -> bool {
         match to {
             Loc::Deck(p) | Loc::DeckTop(p, _) => self.own[p.index()].deck.len() < DECK_CAP,
+            Loc::Waiting(_) => !self.waiting.is_full(),
             _ => true,
         }
     }
@@ -1449,6 +1593,25 @@ impl Zones {
                 Some(Seen::BOTH)
             }
             Loc::Tavern(p) => self.own[p.index()].tavern.remove(card).then_some(Seen::BOTH),
+            Loc::IslandMat(p) => self.own[p.index()].island.remove(card).then_some(Seen::BOTH),
+            Loc::VillageMat(p) => {
+                let o = &mut self.own[p.index()];
+                if !o.village.remove(card) {
+                    return None;
+                }
+                if l.by(p.other()) {
+                    o.village_seen.forget(card);
+                } else {
+                    o.village_seen.forget_one_of_each();
+                }
+                Some(l)
+            }
+            Loc::Waiting(g) => {
+                let held = |w: &Waiting| w.group == g && w.card.card().is_some_and(|(k, _)| k == card);
+                let i = self.waiting.as_slice().iter().position(held)?;
+                let (_, seen) = self.waiting.remove(i).card.card()?;
+                Some(seen.and(l))
+            }
             Loc::Aside(p) => self.own[p.index()].aside.remove(card).then_some(Seen::BOTH),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.remove(card).then_some(Seen::BOTH),
             Loc::Supply => self.supply.counts.remove(card).then_some(Seen::BOTH),
@@ -1482,6 +1645,18 @@ impl Zones {
             }
             Loc::InPlay(p) => self.play.settled[p.index()].add(card),
             Loc::Tavern(p) => self.own[p.index()].tavern.add(card),
+            Loc::IslandMat(p) => self.own[p.index()].island.add(card),
+            Loc::VillageMat(p) => {
+                let o = &mut self.own[p.index()];
+                o.village.add(card);
+                if knows.by(p.other()) {
+                    o.village_seen.add(card);
+                }
+            }
+            Loc::Waiting(group) => {
+                self.waiting.push(Waiting { group, card: Cell::known(card, knows) });
+                self.waiting.as_mut_slice().sort_unstable();
+            }
             Loc::Aside(p) => self.own[p.index()].aside.add(card),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.add(card),
             Loc::Supply => self.supply.counts.add(card),
@@ -1720,6 +1895,16 @@ impl Zones {
             }
         }
         c
+    }
+
+    /// Out of line, so that a count of any other zone stays a table read where it is asked for.
+    #[inline(never)]
+    fn count_waiting(&self, g: Group, card: Slot) -> usize {
+        self.waiting_in(g).filter(|&(k, _)| k == card).count()
+    }
+
+    fn waiting_in(&self, g: Group) -> impl Iterator<Item = (Slot, Seen)> + '_ {
+        self.waiting.as_slice().iter().filter(move |w| w.group == g).filter_map(|w| w.card.card())
     }
 
     fn unselected(&self, at: Loc, card: Slot) -> u8 {
@@ -3247,6 +3432,65 @@ mod tests {
         println!("mixed draws: 1800 outcomes over {N} trials, worst deviation {worst:.2} sd");
     }
 
+    // --- Mats and cards that wait set aside ------------------------------------------------
+
+    /// The Native Village mat: the other player sees its size and the cards it knew before they
+    /// went there, and still knows those when the mat is taken into the hand; whoever controls
+    /// the owner's turn sees a card go there, and a look shows the whole mat.
+    #[test]
+    fn the_village_mat_keeps_what_the_other_player_knew() {
+        let mut fx = Fx::new();
+        fx.apply(P0, Move::Draw);
+        let (known, _) = fx.o(P0).hand.iter().next().expect("one card");
+        fx.apply(P0, Move::RevealTopdeck(known));
+        assert_eq!(fx.apply(P0, Move::TopToVillage), outcome(1, Some(known)));
+        fx.apply(P0, Move::TopToVillage);
+        let mat = fx.o(P0).village;
+        assert_eq!((mat.total(), fx.o(P0).village_seen), (2, counts(&[(known.index(), 1)])));
+        assert_eq!(fx.z.seen_by(P1, Loc::VillageMat(P0)), counts(&[(known.index(), 1)]));
+        assert_eq!(fx.apply(P0, Move::VillageToHand), outcome(2, None));
+        assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (mat, counts(&[(known.index(), 1)])));
+        assert_eq!(fx.apply(P0, Move::VillageToHand), NOTHING, "an empty mat");
+        fx.apply(P0, Move::TopToVillage);
+        fx.z.apply(&fx.k, P0, P1, Move::TopToVillage, &mut fx.rng);
+        assert_eq!(fx.o(P0).village_seen.total(), 1, "P1 controlled the second only");
+        fx.z.apply(&fx.k, P0, P1, Move::LookVillage, &mut fx.rng);
+        assert_eq!(fx.o(P0).village_seen, fx.o(P0).village);
+        assert_eq!(fx.z.violation(), None);
+    }
+
+    /// Cards that wait set aside: one value whatever order they went in, counted as their
+    /// owner's, and a card the other player had seen is one they know when it comes back.
+    #[test]
+    fn a_card_that_waits_set_aside_comes_back_with_who_had_seen_it() {
+        let hand = [s(COPPER), s(ESTATE)];
+        let set = |order: [Slot; 2]| {
+            let mut fx = Fx::new();
+            for k in hand {
+                fx.z.supply.counts.remove(k);
+                fx.z.own[P0.index()].hand.add(k);
+            }
+            for k in order {
+                assert_eq!(fx.apply(P0, Move::SetAsideDown(k, Group::haven(P0))), outcome(1, Some(k)));
+            }
+            fx
+        };
+        let mut fx = set(hand);
+        assert_eq!(fx.z.waiting, set([hand[1], hand[0]]).z.waiting, "no order");
+        let g = Group::haven(P0);
+        assert_eq!((fx.z.size(Loc::Waiting(g)), fx.z.size(Loc::Waiting(Group::haven(P1)))), (2, 0));
+        assert_eq!(fx.z.owned(P0).get(hand[0]), 1 + fx.o(P0).deck.contents().get(hand[0]));
+        assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)).total(), 0);
+        fx.z.apply(&fx.k, P0, P1, Move::LookWaiting(hand[1], g), &mut fx.rng);
+        assert_eq!(fx.z.seen_by(P1, Loc::Waiting(g)), counts(&[(ESTATE, 1)]));
+        for (k, marks) in [(hand[0], 0), (hand[1], 1)] {
+            assert_eq!(fx.apply(P0, Move::Return(k, g)), outcome(1, Some(k)));
+            assert_eq!(fx.o(P0).hand_seen.total(), marks);
+        }
+        assert_eq!(fx.apply(P0, Move::Return(hand[0], g)), NOTHING);
+        assert_eq!(fx.z.violation(), None);
+    }
+
     // --- Conservation ---------------------------------------------------------------------
 
     /// Defines `VERBS`, and a `match` that stops the build when `Move` has a verb the list lacks.
@@ -3289,7 +3533,14 @@ mod tests {
         Shuffle,
         Cleanup,
         ReturnFromPlay,
-        Inherit
+        Inherit,
+        ToMat,
+        TopToVillage,
+        VillageToHand,
+        SetAsideDown,
+        Return,
+        LookVillage,
+        LookWaiting
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -3337,6 +3588,9 @@ mod tests {
                 Loc::Discard(p),
                 Loc::InPlay(p),
                 Loc::Tavern(p),
+                Loc::IslandMat(p),
+                Loc::VillageMat(p),
+                Loc::Waiting(Group::haven(p)),
                 Loc::Aside(p),
                 Loc::PossessedTrash(p),
                 Loc::Supply,
@@ -3415,9 +3669,11 @@ mod tests {
                         Move::Discard(k, from)
                     }
                 }
-                "Topdeck" | "RevealTopdeck" | "SetAside" => {
+                "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" => {
                     let Some(k) = self.one_of(&self.present(Loc::Hand(p))) else { return false };
                     match VERBS[v] {
+                        "ToMat" => Move::ToMat(k, Loc::IslandMat(p)),
+                        "SetAsideDown" => Move::SetAsideDown(k, Group::haven(p)),
                         "Topdeck" => Move::Topdeck(k),
                         "RevealTopdeck" => Move::RevealTopdeck(k),
                         _ => Move::SetAside(k),
@@ -3471,6 +3727,18 @@ mod tests {
                         [self.below(5)];
                     self.stale.push(r);
                     return self.run(owner, controller, Move::LeavePlay(r, to));
+                }
+                "TopToVillage" if deck > 0 => Move::TopToVillage,
+                "VillageToHand" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::VillageToHand,
+                "LookVillage" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::LookVillage,
+                "Return" | "LookWaiting" => {
+                    let g = Group::haven(p);
+                    let Some(k) = self.one_of(&self.present(Loc::Waiting(g))) else { return false };
+                    if VERBS[v] == "Return" {
+                        Move::Return(k, g)
+                    } else {
+                        Move::LookWaiting(k, g)
+                    }
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
                 "Cleanup" => {
@@ -3559,6 +3827,13 @@ mod tests {
                 "Topdeck" => Move::Topdeck(any(self, Loc::Hand(p))?),
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
+                "ToMat" => Move::ToMat(any(self, Loc::Hand(p))?, Loc::IslandMat(p)),
+                "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Group::haven(p)),
+                "TopToVillage" if deck == 0 => Move::TopToVillage,
+                "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
+                "LookVillage" if z.size(Loc::VillageMat(p)) == 0 => Move::LookVillage,
+                "Return" => Move::Return(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
+                "LookWaiting" => Move::LookWaiting(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
@@ -3638,6 +3913,9 @@ mod tests {
             for (k, n) in o.discard_seen.iter() {
                 assert!(n <= o.discard.get(k), "discard marks {k:?}");
             }
+            for (k, n) in o.village_seen.iter() {
+                assert!(n <= o.village.get(k), "Native Village marks {k:?}");
+            }
             let unknown = o.deck.cells().iter().filter(|c| c.card().is_none()).count();
             assert_eq!(unknown, o.deck.pool.total() as usize, "unknown positions match the pool");
             assert!(o.deck.len() <= DECK_CAP);
@@ -3655,7 +3933,7 @@ mod tests {
         }
     }
 
-    /// Acceptance 3. 1,000 seeds, 120 legal moves each, every verb of `Move` and `enter_play`;
+    /// Acceptance 3. 1,000 seeds, 150 legal moves each, every verb of `Move` and `enter_play`;
     /// after every move the census equals the setup totals.
     #[test]
     fn random_legal_moves_conserve_every_card() {
@@ -3666,7 +3944,7 @@ mod tests {
             let totals = w.fx.z.census();
             assert_eq!(totals.total(), 305);
             let mut done = 0;
-            while done < 120 {
+            while done < 150 {
                 // One verb twice as often: it needs a card of its kind leaving play.
                 let v = match w.below(VERBS.len() + 1) {
                     n if n == VERBS.len() => VERBS.iter().position(|&v| v == "ReturnFromPlay").expect("listed"),
@@ -3768,6 +4046,9 @@ mod tests {
                 Loc::Discard(q),
                 Loc::InPlay(q),
                 Loc::Tavern(q),
+                Loc::IslandMat(q),
+                Loc::VillageMat(q),
+                Loc::Waiting(Group::haven(q)),
                 Loc::Aside(q),
                 Loc::PossessedTrash(q),
                 Loc::Supply,
@@ -3798,7 +4079,10 @@ mod tests {
         fn any_move(&mut self, verb: &str, p: Player) -> Option<Move> {
             let at = self.loc();
             let card = match verb {
-                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" => self.near(Loc::Hand(p)),
+                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" => {
+                    self.near(Loc::Hand(p))
+                }
+                "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "Trash" | "Discard" => self.near(at),
@@ -3840,6 +4124,13 @@ mod tests {
                     Move::ReturnFromPlay(HostSet::from_bits(self.pick.next_u64() & self.pick.next_u64()), card)
                 }
                 "Inherit" => Move::Inherit(card),
+                "ToMat" => Move::ToMat(card, Loc::IslandMat(p)),
+                "TopToVillage" => Move::TopToVillage,
+                "VillageToHand" => Move::VillageToHand,
+                "SetAsideDown" => Move::SetAsideDown(card, Group::haven(p)),
+                "Return" => Move::Return(card, Group::haven(p)),
+                "LookVillage" => Move::LookVillage,
+                "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
                 "enter_play" => return None,
                 _ => unreachable!("no move for {verb}"),
             })
@@ -3924,10 +4215,15 @@ mod tests {
         supply: Counts,
         top: Option<Slot>,
         kept: Vec<(Slot, Option<Player>)>,
+        island: Counts,
+        village: u16,
+        waiting: Vec<Option<Slot>>,
     }
 
     fn visible_to_p1(z: &Zones) -> Visible {
         let o = &z.own[P0.index()];
+        let mut waiting: Vec<_> = z.waiting_in(Group::haven(P0)).map(|(k, s)| s.by(P1).then_some(k)).collect();
+        waiting.sort_unstable();
         Visible {
             hand: o.hand.total(),
             discard: o.discard.total(),
@@ -3940,12 +4236,15 @@ mod tests {
             supply: z.supply.counts,
             top: o.discard_top,
             kept: z.kept_aside.as_slice().iter().map(|a| (a.card, a.owner)).collect(),
+            island: o.island,
+            village: o.village.total(),
+            waiting,
         }
     }
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 26] = [
+    const TWO_WORLD_VERBS: [&str; 31] = [
         "Draw",
         "Look",
         "Reveal",
@@ -3972,11 +4271,16 @@ mod tests {
         "DeckToDiscard",
         "Shuffle",
         "Cleanup",
+        "ToMat",
+        "TopToVillage",
+        "VillageToHand",
+        "SetAsideDown",
+        "Return",
     ];
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 12] = [
+    const SHOWS_ITS_CARD: [&str; 13] = [
         "Reveal",
         "RevealTop",
         "RevealInPlace",
@@ -3989,6 +4293,7 @@ mod tests {
         "SetAside",
         "DiscardFromDeck",
         "TrashFromDeck",
+        "ToMat",
     ];
 
     /// One of two games with the same public history and different hidden cards.
@@ -4082,6 +4387,11 @@ mod tests {
                 "DeckToDiscard" => Move::DeckToDiscard,
                 "Shuffle" => Move::Shuffle,
                 "Cleanup" => Move::Cleanup(HostSet::EMPTY),
+                "ToMat" => Move::ToMat(self.one_in(hand)?, Loc::IslandMat(P0)),
+                "TopToVillage" => Move::TopToVillage,
+                "VillageToHand" => Move::VillageToHand,
+                "SetAsideDown" => Move::SetAsideDown(self.one_in(hand)?, Group::haven(P0)),
+                "Return" => Move::Return(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
                 _ => return None,
             })
         }
@@ -4095,7 +4405,7 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 23] = [
+        const WEIGHTED: [&str; 27] = [
             "Draw",
             "Draw",
             "Look",
@@ -4119,6 +4429,10 @@ mod tests {
             "ShuffleAsideIntoDeck",
             "Cleanup",
             "RevealInPlace",
+            "SetAsideDown",
+            "SetAsideDown",
+            "Return",
+            "Return",
         ];
         let k = kinds();
         let mut choose = Rng::new(0xbad_c0de);
@@ -4162,8 +4476,8 @@ mod tests {
                 steps += 1;
                 per_verb[v] += 1;
                 assert_eq!(
-                    (pa.hand_seen, pa.discard_seen),
-                    (pb.hand_seen, pb.discard_seen),
+                    (pa.hand_seen, pa.discard_seen, pa.village_seen),
+                    (pb.hand_seen, pb.discard_seen, pb.village_seen),
                     "trial {trial} step {step}: {ma:?} and {mb:?}: P1's marks tell apart two worlds it cannot\n\
                      hands {:?} and {:?}, discard piles {:?} and {:?}",
                     pa.hand,

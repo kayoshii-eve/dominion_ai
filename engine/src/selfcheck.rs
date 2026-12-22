@@ -22,7 +22,7 @@ use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
-use crate::zones::{Counts, Loc, DECK_CAP};
+use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
@@ -2355,7 +2355,8 @@ fn cards_of(s: &State, p: Player) -> Counts {
     let zones = [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::InPlay(p), Loc::Tavern(p), Loc::Aside(p)];
     let mut c = Counts::default();
     for k in s.kinds.slots() {
-        let n: u8 = zones.iter().chain(&[Loc::PossessedTrash(p)]).map(|&at| s.count(at, k)).sum();
+        let aside = [Loc::PossessedTrash(p), Loc::IslandMat(p), Loc::VillageMat(p), Loc::Waiting(Group::haven(p))];
+        let n: u8 = zones.iter().chain(&aside).map(|&at| s.count(at, k)).sum();
         c = c.with(k, n);
     }
     if let Heir::Bought(Some(k)) = s.inherited(p) {

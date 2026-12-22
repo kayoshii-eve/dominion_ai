@@ -20,7 +20,7 @@ Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage 
 
 エンジンでの形。
 
-- 使うと `Plan::to_tavern(me)`（`Step::ToTavern`）が、`me` の「この札」（`This::InPlay` の場の記録 `PlayRef`）だけを動かす。記録は札が場を離れると世代が変わるので、古い記録の移動は何もしない（`Zones::apply` の `Move::LeavePlay`）。種類の数では動かさないので、同じ種類の別の札は動かない。「この札」が場の札でない時（`This::Supply`、`This::Aside`）も何もしない。この決まりは、置いたまま使う札の単位（Band of Misfits）がそのまま使う（[play-in-place.md](../../design/play-in-place.md) の「今の宣言では表せない規則」の 4）。
+- 使うと `Plan::to_tavern(me)`（`Step::MoveThis`）が、`me` の「この札」（`This::InPlay` の場の記録 `PlayRef`）だけを動かす。記録は札が場を離れると世代が変わるので、古い記録の移動は何もしない（`Zones::apply` の `Move::LeavePlay`）。種類の数では動かさないので、同じ種類の別の札は動かない。「この札」が場の札でない時（`This::Supply`、`This::Aside`）も何もしない。この決まりは、置いたまま使う札の単位（Band of Misfits）がそのまま使う（[play-in-place.md](../../design/play-in-place.md) の「今の宣言では表せない規則」の 4）。
 - 窓が酒場マットの札を選ぶと、`turn::fire` が札を呼ぶ。マットから場へ、自分の場の記録を持たせて出し（`Zones::enter_play`）、その `Me` を `Fired::me` に入れてトリガーを動かす。使用の数、`Played` の窓、Action の数は動かさない。呼んだ札の記録は使用中でないので、ほかの場の札と同じく数に落とせる。
 - 窓は酒場マットの源に使用済みの印を付けない。印を付けるかは、窓が出したトリガーの区画で決め、手札に同じ種類があるかを読まない。手札を読むと、相手に見える窓の印が、手札に同じ種類があることを示してしまう（テスト `calling_with_a_copy_in_hand_or_none_looks_the_same_to_the_other_player`）。
 - 酒場マットは観測で両方に見える（`Zone::Tavern`）。
