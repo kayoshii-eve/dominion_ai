@@ -484,6 +484,15 @@ expect limited_game_counted_as_a_win "test result: FAILED" \
 expect row_past_the_turn_limit_not_cut "test result: FAILED" \
   "edit src/batch.rs 's/w\.turn <= self\.turn_limit/w.turn <= self.turn_limit + 5/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FAILED" \
+  "edit src/turn.rs 's/s\.empty_supply_piles\(\) >= 3/s.empty_supply_piles() >= 4/'" \
+  "a_row_gives_back_every_reader_it_carries_in_possessed_turns"
+expect cut_game_compared_one_turn_short "test result: FAILED" \
+  "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
+  "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
+expect refused_pool_taken_as_the_largest "test result: FAILED" \
+  "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"

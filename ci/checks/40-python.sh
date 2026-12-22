@@ -20,9 +20,9 @@ uv run --locked python examples/match.py --games 2000 --rows 256 --seed 1
 
 cd ../engine
 # 200 games with every observation round-tripped (a game past 1,000 turns is limited, and more
-# than 2% of them limited fails), 2,000 sampled and 200 opening pairs, 1,000 pairs in and after
+# than 2% of them limited fails, as does one that begins a turn after its end), 2,000 sampled and 200 opening pairs, 1,000 pairs in and after
 # possessed turns, rows of kingdoms with Possession and Outpost, 200 games per setting against
-# State::step, 20 games at four batch sizes, over the largest pool (`full`: every kingdom card the
-# engine runs, Way of the Mouse and Inheritance); exits non-zero on any failure.
+# State::step, 20 games at four batch sizes, over the largest pool whose games the encoding
+# takes (`full`, which prints the pool it is); exits non-zero on any failure.
 cargo run --quiet --release --locked --example batch -- check 200 2000 200 200 20 1 full
 echo "40-python: ok"
