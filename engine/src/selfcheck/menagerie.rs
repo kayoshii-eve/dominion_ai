@@ -12,7 +12,7 @@ use crate::turn::{EngineFrame, Phase, TurnKind, When};
 use crate::view::{Entry, Play};
 use crate::zones::Loc;
 
-/// The six benefits of Scrap, in the order of its picks.
+/// Scrap's benefits as bits, in the order of its picks. Bit 0, a card, adds nothing compared here.
 const ACTION: u8 = 1 << 1;
 const BUY: u8 = 1 << 2;
 const COIN: u8 = 1 << 3;
