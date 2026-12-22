@@ -884,3 +884,74 @@
   - A. 4（エンジンが採る読み）。
   - B. 3。`data/cards/` の2つを直す。
 - 回答:
+
+## Q-0120 手元の出典で効果を全部は確かめられない Menagerie の Way 8種を、何を根拠に実装するか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: Way of the Camel、Frog、Goat、Monkey、Mule、Otter、Pig、Worm の効果はどれか。
+- 分かっていること:
+  - 手元の Menagerie のルールブックは、この8種の名前をセットの紹介に挙げるだけで、効果も札の画像もない（Way の解説は、簡単なものを省くと書く）。[確認: sources/rulebooks/Dominion-Menagerie-Rules.pdf の 13 ページ目から 16 ページ目]
+  - Frog は、場から捨てる時にその札を山札の上に置く。[確認: 日本語のドミニオン wiki の無謀なのページと隠遁者のページ]
+  - Monkey は +購入がある。[確認: 同 wiki のドルイドのページの、購入を増やす札の一覧]
+  - Goat は、デッキを圧縮・変換する札の一覧にある。一覧は追放する札も含むので、廃棄かどうかは決まらない。[確認: 同 wiki のプーカのページ]
+  - Camel、Mule、Otter、Pig、Worm の効果を書いた記述は、手元の出典（保存した wiki のページ、ルールブック、`data/cards/`）にない。[確認]
+  - [cards/menagerie.md](cards/menagerie.md) の「Way」の節は、出典で確かめられない部分を未確認と書く。
+- 選択肢:
+  - A. 日本語のドミニオン wiki の習性のページを取ってから実装する（エンジンが採る読み。それまで8種は対局の準備で拒む）。
+  - B. 記憶の読みで実装し、後で照合する。
+
+## Q-0121 Buy フェイズを2回迎える時、Event を買った後の財宝は出せるか
+
+- 質問した日: 2026-12-22
+- 状態: 一部回答済み（2026-12-22、出典から。Event を買った後の場合は、戻る場合を直接書いた出典がない）
+- 質問: Cavalry や Villa で Action フェイズに戻った後の Buy フェイズで、財宝を出せるか。前の Buy フェイズで Event か札を買った後でも同じか。
+- 分かっていること:
+  - 札を買って Action フェイズに戻った場合、次の Buy フェイズは始めからで、財宝をまた出せる。[確認: sources/rulebooks/text/Dominion-Empires-Rules.txt の PDF 11 ページ目（Villa の解説）]
+  - Event を買った後は、そのターンは財宝を出せないと、4つのルールブックが書く。[確認: sources/rulebooks/text/ の Dominion-Menagerie-Rules.txt の PDF 4 ページ目、Dominion-Adventures-Rules.txt の PDF 5 ページ目、Dominion-Empires-Rules.txt の PDF 3 ページ目、DomPlunder.txt の PDF 3 ページ目]
+  - 略奪の発進は、Action フェイズに戻る Event である。その解説は財宝に触れない。[確認: sources/rulebooks/text/DomPlunder.txt の PDF 11 ページ目]
+- 選択肢（Event を買った後の場合）:
+  - A. 出せる。制限は Buy フェイズごとである。
+  - B. 出せない。そのターンに Event を買ったら、戻った後も出せない（エンジンが採る読み。ルールブックの文のとおり）。
+- 回答（2026-12-22、出典から）: 札を買った場合は、出せる。出典: Dominion-Empires-Rules の PDF 11 ページ目。反映先: [cards/menagerie.md](cards/menagerie.md) の Cavalry。Event を買った場合は、上の読みのまま。
+
+## Q-0122 Delay で脇に置く札は、表か裏か
+
+- 質問した日: 2026-12-22
+- 状態: 回答済み（2026-12-22、出典から）
+- 質問: Delay で手札から脇に置く Action は、相手に見えるか。
+- 分かっていること:
+  - Menagerie のルールブックは、表か裏かを書かない。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の PDF 11 ページ目]
+  - Adventures の Save の解説は、裏向きで置くと明記する。[確認: sources/rulebooks/text/Dominion-Adventures-Rules.txt の PDF 18 ページ目]
+  - 脇の札は、札の指示がなければ表向きである。[確認: sources/rulebooks/text/Dominion2nd.txt の PDF 8 ページ目]
+- 選択肢:
+  - A. 表向きで両方が知る。
+  - B. 裏向きで持ち主だけが知る。次のターンに使う時に公開になる。
+- 回答（2026-12-22、出典から）: A。出典: Dominion2nd の PDF 8 ページ目。反映先: [cards/menagerie.md](cards/menagerie.md) の Delay。
+
+## Q-0123 Outpost と Seize the Day を同じターンに使った時、追加ターンの順はどうなるか
+
+- 質問した日: 2026-12-22
+- 状態: 回答済み（2026-12-22、出典から）
+- 質問: 2つの追加ターンは、どちらを先に行うか。持ち主が選べるか。
+- 分かっていること:
+  - Outpost の追加ターンは、3回続けてのターンになる時は行わない。Seize the Day はこの制限の対象外である。[確認: 追加ターンに関する 2023 年のエラッタの wiki のページ（2025-03-04 の版）]
+  - 1人に追加ターンが同時に複数待つ時は、その人が順を自由に選ぶ。[確認: Possession の wiki のページ（2026-11-14 の版）の、ほかの追加ターンの効果との相互作用の節]
+  - Seize the Day を先に行うと、Outpost のターンは3ターン目になるので失われる。Outpost を先に行うと両方行える。[確認: 上の2つを当てはめた]
+- 選択肢:
+  - A. 持ち主が順を選ぶ。
+  - B. Outpost を先に固定する。
+- 回答（2026-12-22、出典から）: A。出典: Possession の wiki のページ。Q-0011 のユーザーの回答も、待っている追加ターンをこのページの決まりで行うとする。反映先: [cards/menagerie.md](cards/menagerie.md) の Seize the Day。
+
+## Q-0124 Goatherd は、相手の Possession のターンの廃棄を数えるか
+
+- 質問した日: 2026-12-22
+- 状態: 回答済み（2026-12-22、出典から）
+- 質問: 相手の直前のターンが、こちらが操った Possession のターンだった時、そのターンに廃棄した札を数えるか。
+- 分かっていること:
+  - Goatherd は相手が直前の自分のターンに廃棄した枚数を数える。[確認: sources/rulebooks/text/Dominion-Menagerie-Rules.txt の PDF 8 ページ目の画像]
+  - Possession のターンは操られる人のターンである。そこで廃棄した札は脇に置かれ、ターンの終わりに捨て札に戻るが、廃棄されたことに変わりはない。[確認: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目]
+- 選択肢:
+  - A. 数える。廃棄はしたので、戻っても変わらない。
+  - B. 数えない。
+- 回答（2026-12-22、出典から）: A。出典: Dominion-Alchemy-Rules の PDF 5 ページ目。反映先: [cards/menagerie.md](cards/menagerie.md) の Goatherd。
