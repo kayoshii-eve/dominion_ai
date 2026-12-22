@@ -144,7 +144,8 @@ impl ProsperityRecord {
             _ => {}
         }
         // The counters are the turn's: a step that passed to a later turn says nothing of them.
-        let same_turn = s.turn.number == before.turn.number;
+        // A step that paid Debt also spent a coin.
+        let same_turn = s.turn.number == before.turn.number && c != Choice::PAY_DEBT;
         if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;
             let got = s.turn.coins - before.turn.coins;

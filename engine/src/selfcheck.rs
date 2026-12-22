@@ -2867,7 +2867,8 @@ impl Game {
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
-        if self.failure.is_none() && c != Choice::PAY_DEBT {
+        // A step that paid Debt can still play: the one choice it leaves is made inside it.
+        if self.failure.is_none() {
             self.failure = self.prosperity.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
