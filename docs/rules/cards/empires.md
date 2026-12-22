@@ -5,9 +5,10 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 ## 出典
 
 - 「EM p.N」は手元の Empires のルールブック（`sources/rulebooks/` の PDF）の N ページ目で、印刷のページ番号と同じである。
-- EM は次の札と規則について旧い内容を書く。Overlord、Debt の返し方、Charm、Forum、Groundskeeper、Chariot Race、Capital、Ritual、Tax、Basilica、Colonnade、Defiled Shrine、Mountain Pass、Donate。これらは後のエラッタに従う（[ADR 0006](../../adr/0006-current-edition-only.md)）。
+- EM は次の札と規則について旧い内容を書く。Overlord、Debt の返し方、Charm、Forum、Groundskeeper、Chariot Race、Capital、Ritual、Tax、Basilica、Colonnade、Defiled Shrine、Mountain Pass、Donate、Gladiator、Opulent Castle、Rocks、Villa。これらは後のエラッタと規則の変更に従う（[ADR 0006](../../adr/0006-current-edition-only.md)）。
 - 出典の記号（E22命令、E24負債、E25表、E25持続、E25負債、OL表、OL詳細、BM詳細、PO詳細 など）は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。
 - 「E22表」は `errata_2022.txt`（2026-05-06 の版）の、札ごとの変更の表である。
+- 「21版ページ」は、手元の日本語のドミニオン wiki の2021 年版の表記の変更をまとめたページ（2025-12-21 の版）である。
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
@@ -22,7 +23,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - プレイヤーのトークンは終了の得点に 1 つ 1 点で足す。札を失っても減らない。
 - 「+N 勝利点トークン」は未使用の置き場から取る。山の上に足す分も同じで、プレイヤーの持ち分は減らない（EM p.3）。
 - 山や Landmark の上から取る時は、残っている数までである。0 になったら、そこからはもう得られない（EM p.5）。
-- Possession のターンでも、トークンは操られた人のものになる（下の Debt の節）。
+- Possession のターンでは、操られた人が得る分のトークンは操られた人のものになる（下の Debt の節）。獲得した時の能力は操る人に働くので、その能力が与えるトークンは操る人のものになる（下の「獲得した時と廃棄した時の能力」）。
 
 ### Debt
 
@@ -57,7 +58,9 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 「獲得する」は、買った場合を含むあらゆる獲得である。獲得先がどこでも働く。「廃棄する」も、手札、場、山、Supply のどこからの廃棄でも働く。
 - 1人に同時にいくつか働く時は、その人が順を選ぶ。任意と強制が混ざっていてもよい。複数の人なら手番の順である（EM p.6）。
 - 「あなたの Buy フェイズに獲得した時」は、そのプレイヤー自身のターンの Buy フェイズ中の獲得だけに働く。Possession のターンには、操られた人は何も獲得せず、操る人は自分の Buy フェイズでないので、どちらにも働かない（PO詳細、[alchemy.md](alchemy.md) の Possession の項目 9 からの読み）。
-- Possession のターンの獲得した時の能力は、実際に獲得した操る人に働く（PO詳細）。
+- Possession のターンの獲得した時の能力は、実際に獲得した操る人に働く（PO詳細、[alchemy.md](alchemy.md) の Possession の項目 9）。能力の「あなた」は操る人である。得る勝利点トークンと札は操る人のもので、数える手札と場も操る人のものである。Temple、Crumbling Castle、Grand Castle、Emporium、Sprawling Castle の獲得した時の能力と、Battlefield、Aqueduct の勝利点カードの獲得がその例である。
+- 「獲得できたら」で続く部分は、操られた人が何も獲得していないので起きない（Wild Hunt の Estate の側、Dominate、Triumph、Ritual。PO詳細、[alchemy.md](alchemy.md) の Possession の項目 8）。
+- Possession のターンに廃棄するのは操られた人なので、廃棄した時の能力（Crumbling Castle、Rocks、Tomb）は操られた人に働く。得る勝利点トークンは操られた人のもので、得るはずの札は操る人がふつうの獲得先に得る（[alchemy.md](alchemy.md) の Possession の項目 7、10、11）。
 
 ### Event
 
@@ -77,11 +80,11 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - Attack は Catapult、Enchantress、Legionary の3つだけで、Moat が働くのはこれだけである。相手の手札や山札に手を出す Gladiator と Haunted Castle は Attack でない。
 - Throne Room と Royal Carriage は札の指示をもう一度たどる。選ぶ部分は毎回選ぶ。Royal Carriage は、場に残った Action の使用の後だけ呼べるので、自分を廃棄した Engineer、Farmers' Market、Small Castle と、脇に移った Encampment には使えない。
 - Outpost の追加ターンは自分の次のターンである。「次の自分のターンまで」の Enchantress はそこで終わり、Donate もそこで行う。Baths と Labyrinth はターンごとに数える。
-- Possession のターン: 獲得する札は操る人へ、勝利点トークンは操られた人に残り、Debt は操る人へ行く。
+- Possession のターン: 獲得する札と Debt は操る人へ行く。勝利点トークンは、獲得した時の能力が与える分が操る人へ行き、ほかは操られた人に残る（上の各節）。
 - 置いたまま使う札が扱える Empires の Action は、次のとおりである（[dark_ages.md](dark_ages.md)、[adventures.md](adventures.md)、[menagerie.md](menagerie.md)）。一番上に出ている札だけが選べる。Duration、Command、コストに Debt のある札は、どれも扱えない。
   - Way of the Mouse（2 か 3 コイン）: Encampment、Patrician、Settlers、Chariot Race、Farmers' Market、Gladiator、Catapult。分割された山の札も脇に置けると読む。
-  - Band of Misfits と Inheritance（4 コイン以下）: 上の札と、Sacrifice、Temple、Villa。
-  - Overlord（5 コイン以下）: 上の札と、Forum、Groundskeeper、Legionary、Wild Hunt、Emporium、Bustling Village、Crown、Small Castle。
+  - Band of Misfits と Inheritance（4 コイン以下）: Way of the Mouse の行の札の全部と、Sacrifice、Temple、Villa。
+  - Overlord（5 コイン以下）: Band of Misfits の行の札の全部と、Forum、Groundskeeper、Legionary、Wild Hunt、Emporium、Bustling Village、Crown、Small Castle。
 - 置いたまま使う使用は獲得でないので、その札の獲得した時の能力は働かない。
 
 ## 王国の札（分割されない山）
@@ -114,6 +117,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 「次に」の1回で使い切り、獲得しないことを選んでも残らない。複数の Charm は同じ獲得にそれぞれ働き、得る札どうしは同じ名前でもよい（EM p.8）。順は持ち主が選ぶ。
 - コストは Debt と Potion を含めて完全に一致する必要がある（EM p.8）。当てはまる山がなければ何もない。
 - Crown などで2回使うと、選択は2回で、別々に選べる。
+- Possession のターンに操られた人が2つ目を選んでも、操られた人は何も獲得しないので働かない（読み）。
 
 ### City Quarter（コスト 8 Debt、Action、EM p.8）
 
@@ -161,7 +165,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - +3 Cards、+1 Action、手札を 2 枚捨てる（手札が足りなければある分）。
 - この札を獲得した時に +1 Buy（E22表。EM p.9 の購入を条件にする形は旧い）。自分のターンでない獲得の +1 Buy は使い道がない。
-- 捨てた札は全員に見え、引いた札は本人だけに見える。
+- 捨てた札は、相手には枚数と一番上の札だけが見える（Q-0009、[turn-structure.md](../turn-structure.md) の手順 8.3）。引いた札は本人だけに見える。
 
 ### Groundskeeper（コスト 5、Action、E22表、EM p.9）
 
@@ -174,7 +178,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - +3 コイン（未確認、Q-0090）。手札の Gold を1枚公開してもよい。公開したら、相手は手札が 2 枚になるまで捨て、その後 1 枚引く。
 - Moat などの反応は、Gold を公開するか決める前に行う（EM p.9）。
-- 相手の手札がもともと 2 枚以下でも、捨てずに 1 枚引くと読む。捨てる札は相手が選ぶ。捨てた札は見え、引いた札は本人だけに見える。
+- 相手の手札がもともと 2 枚以下でも、捨てずに 1 枚引くと読む。捨てる札は相手が選ぶ。相手が何枚かを捨てた時、もう一方には枚数と一番上の札だけが見える（Q-0009、[turn-structure.md](../turn-structure.md) の手順 8.3）。引いた札は本人だけに見える。
 - Throne Room で2回使うと、毎回 Gold の公開を決める。2回とも公開すると、相手は 2 枚に減らして 1 枚引き、また 2 枚に減らして 1 枚引くので 3 枚になる。
 
 ### Overlord（コスト 8 Debt、Action・Command、EM p.10、OL詳細）
@@ -209,6 +213,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - +2 Actions、+1 Buy、+1 コイン（コインの数は無謀なページ）。
 - この札を獲得した時、手札に移し、+1 Action を得る。自分の Buy フェイズなら、Action フェイズに戻る（EM p.11）。断れない。
+- Villa で Action フェイズに戻る時も、その Buy フェイズの終わりに働く能力は働く（E22表と同じページの「購入フェイズの終了時」の効果の節）。たとえば Wine Merchant は、条件を満たせばこの時にも捨てられる。
 - Action フェイズに戻った後、もう一度 Buy フェイズに入る。Buy フェイズの始めの能力（Arena など）はまた働き、財宝もまた出せる。ターンの始めの能力は繰り返さない（EM p.11）。何回でも起きる。
 - Action フェイズの獲得（Engineer など）なら、手札と +1 Action だけである。相手のターンの獲得なら、+1 Action は使えない（EM p.11）。Night フェイズの獲得は Buy フェイズでないので戻らない（読み）。
 - 買うのに Buy を1つ使うので、手札の Villa の +1 Buy で次を買う（EM p.11）。
@@ -251,7 +256,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 ### Bustling Village（コスト 5、Action、EM p.7）
 
 - +1 Card、+3 Actions。捨て札を見て、Settlers を1枚公開して手札に入れてもよい。
-- Settlers がないと分かっていても見られる（EM p.7）。
+- Settlers がないと分かっていても見られる（EM p.7）。捨て札を探すのは本人（と操る人）だけで、取った Settlers は公開する。
 
 ### Catapult（コスト 3、Action・Attack、EM p.7）
 
@@ -259,15 +264,17 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 手札がなければ何も起きない（EM p.7）。「3 以上」はコインの部分で見る。Curse の山が空なら Curse はない。
 - 廃棄で働く能力が先に解決する（Rocks の Silver など）。
 - Moat などの反応は使った時に決める。反応した相手はどちらも受けない。
+- 見え方: 廃棄した札と獲得した Curse は全員に見える。相手が何枚かを捨てた時、使った側には枚数と一番上の札だけが見える（Q-0009、[turn-structure.md](../turn-structure.md) の手順 8.3）。
 
 ### Rocks（コスト 4、Treasure、EM p.10）
 
-- +1 コイン。この札を獲得した時か廃棄した時、Silver を1枚獲得する。自分の Buy フェイズなら山札の上へ、それ以外なら手札へ（EM p.10）。
+- +1 コイン。この札を獲得した時か廃棄した時、Silver を1枚獲得する。自分の Buy フェイズなら山札の上に、それ以外なら手札に、捨て札置き場を通さず直接獲得する（21版ページ。EM p.10 は得てから移す書き方）。
+- Possession のターン: 操る人が Rocks を獲得すると、Silver は操る人の手札に入る。操られた人が Rocks を廃棄すると、Silver は操る人の捨て札に行く（上の「獲得した時と廃棄した時の能力」からの読み）。
 - 相手のターンは自分の Buy フェイズでないので手札に入る（EM p.10）。Silver の山が空なら何もない。
 
 ### Gladiator（コスト 3、Action、EM p.9）
 
-- +2 コイン（未確認、Q-0090）。手札の札を1枚公開する。左隣は、手札の同じ名前の札を公開してもよい。公開されなければ、+1 コインと、Supply の Gladiator を1枚廃棄する（EM p.9）。
+- +2 コイン（未確認、Q-0090）。手札の札を1枚公開する。左隣は、手札の同じ名前の札を公開してもよい。公開されなければ、+1 コインを得て、Gladiator の山の Gladiator を1枚廃棄する（EM p.9。EM の Supply という限定は、E25表と同じページの「サプライにある」の表記を外す節で外れた）。
 - 左隣は持っていても公開しなくてよい。自分の手札がなければ公開できず、相手も公開できないので、後半が起きる（EM p.9）。
 - 廃棄するのは Gladiator の山の一番上が Gladiator の時だけである。なくなっていれば廃棄はないが、+1 コインは得る（EM p.9）。廃棄した人は自分（Tomb は自分に働く）。
 - Attack でないので Moat は働かない。公開は両方に見える。相手が公開しなかったことは、持っていないことを意味しない。
@@ -308,8 +315,8 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Opulent Castle（コスト 7、Action・Victory・Castle、EM p.5）
 
-- 3 点。手札の勝利点カードを好きな枚数（0 枚も可）捨て、1 枚につき +2 コイン（未確認、Q-0090）。
-- 捨てた札は全員に見える。
+- 3 点。手札の勝利点カードを好きな枚数（0 枚も可）捨てて公開し、1 枚につき +2 コイン（21版ページ）。
+- 捨てた札は全部、全員に見える（21版ページ）。
 
 ### Sprawling Castle（コスト 8、Victory・Castle、EM p.5）
 
@@ -338,7 +345,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - 自分の捨て札を見て、5 枚まで選んで残し、ほかを全部山札に入れてシャッフルする。その後 Duchy を1枚獲得する。
 - Duchy の山が空でもシャッフルする。選んだ札は捨て札に残る（EM p.11）。Duchy は捨て札に入るので山札には混ざらない。
-- 中身を見るのは本人（と操る人）だけで、相手には残した枚数が分かる。シャッフルで働く能力がある。
+- 中身を見るのは本人（と操る人）だけで、相手には残した枚数が分かる。
 
 ### Banquet（コスト 3、Event、EM p.11）
 
@@ -467,7 +474,8 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 ### Mountain Pass（Landmark、E22表、EM p.13）
 
 - この対局で最初に Province を獲得した時に、競りを1回行う。獲得者の左隣から始め、獲得者を最後に、各自が1回ずつ、降りるか前より高い Debt の額を言う。上限は 40 Debt。最高額の人は、言った額の Debt を受け取り、勝利点トークン8つを得る。全員が降りれば何もない（E22表、EM p.13）。
-- 競りは獲得の時に起きる。EM p.13 の「そのターンの後」は旧い。詳しい時点と Possession の扱いは Q-0092。
+- 競りは獲得の時に起きる。EM p.13 の「そのターンの後」は旧い。ほかの獲得した時の能力との順は Q-0092。
+- Possession のターンに最初の Province の獲得が起きる時は、獲得者が操る人なので、競りは操られた人から始まり、操る人で終わる。操られた人の額は操る人が決める（PO詳細）。操られた人が競り落とすと、Debt は操る人が受け取り、勝利点トークン8つは操られた人に残る（EM p.4、[alchemy.md](alchemy.md) の Possession の項目 10）。
 - 獲得の方法は問わない。Salt the Earth の廃棄で山が減っていても、最初の獲得が対象である（EM p.13）。競りの額は全員に見える。
 
 ### Museum（Landmark、EM p.13）
