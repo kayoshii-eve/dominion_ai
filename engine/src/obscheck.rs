@@ -875,7 +875,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     };
     let (verb, player, cards) = match st {
         Step::Draw { player, .. } if possessed(player) => {
-            ("drawn under possession", player, arrived(before, after, Loc::Hand(player)))
+            (DRAWN_POSSESSED, player, arrived(before, after, Loc::Hand(player)))
         }
         Step::LookDiscard { player } if possessed(player) => {
             ("look at the discard pile", player, all(Loc::Discard(player)))
@@ -1097,6 +1097,10 @@ const PLAY_SUPPLY: &str = "play from the Supply";
 /// or the card under the Estate token of an Estate's player (Inheritance).
 const PLAY_ASIDE: &str = "play aside";
 
+/// Cards the possessed player drew in a possessed turn, which the possessor sees, the next hand
+/// drawn in its Clean-up included.
+const DRAWN_POSSESSED: &str = "drawn under possession";
+
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
 
@@ -1131,8 +1135,8 @@ const TOP: &str = "top of the discard pile";
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
 /// their way to the discard pile before a shuffle in the same step put that pile into the deck,
 /// and the answer that played that player's cards before such a shuffle; a card of a player
-/// put into play or played again before that player's Clean-up, when a shuffle of that player
-/// follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
+/// put into play or played again, or drawn under Possession, before that player's Clean-up, when a
+/// shuffle of that player follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
@@ -1159,7 +1163,9 @@ fn forgotten(read: &Read) -> Read {
         }
     }
     // A card put into play or played again (the card is in play, the same card), then
-    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. A card in play when a shuffle comes without a Clean-up before it has
+    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. So
+    // too a card drawn under Possession: the possessor's mark on it moves from the hand to the
+    // discard pile at Clean-up (`hand_seen` to `discard_seen`), and the shuffle ends it. A card in play when a shuffle comes without a Clean-up before it has
     // not gone into the deck, and one that stays in play through Clean-up shows in `visible`.
     let after = |v: &[Shown], from: usize, verb: &str, p: Player| {
         v[from..].iter().position(|e| e.verb == verb && e.player == p).map(|k| from + k)
@@ -1167,7 +1173,7 @@ fn forgotten(read: &Read) -> Read {
     let gone: Vec<bool> = (0..shown.len())
         .map(|i| {
             let x = shown[i];
-            matches!(x.verb, PLAY | PLAY_AGAIN)
+            matches!(x.verb, PLAY | PLAY_AGAIN | DRAWN_POSSESSED)
                 && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
         })
         .collect();
@@ -2766,6 +2772,53 @@ mod tests {
         assert_eq!(g.s.decision().map(|d| d.actor), Some(P0), "P0 decides for P1");
         let (_, verdict) = potion_in(&g, P1);
         assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
+    }
+
+    /// Pair 6474 of `possessed_worlds` in `obscheck 3000 5 60000 20261222 1000 35`, reduced. P0
+    /// possesses P1. In P1's possessed turn P0 ends the Action phase; with Debt and no coin the
+    /// rest of the turn offers nothing, and its Clean-up draws P1's next hand under Possession:
+    /// four Estates and a Curse in world A, three and two in world B (the deck held the cards the
+    /// discard pile holds in the other world). P1's own turn offers nothing either, its Clean-up
+    /// discards that hand, and the draw shuffles the pile into the deck before P0's turn. P0 saw
+    /// the hands, but its mark on them went to the discard pile and the shuffle ended it; the
+    /// observations agree and the pair is forgotten. A draw under Possession with no Clean-up of
+    /// its player before the shuffle, or with another player's shuffle, is kept.
+    #[test]
+    fn a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Possession", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!((g.turn().0, g.turn().1, g.actor()), (P1, TurnKind::Possessed, Some(P0)));
+        let world = |top: [CardId; 5], discard: [CardId; 2]| {
+            let mut w = g;
+            w.arrange(P1, &[id::VILLAGE, id::PROVINCE, id::PROVINCE, id::PROVINCE, id::PROVINCE], &top, &[], &discard);
+            w.hide_discard(P1);
+            w.set_debt(P1, 2);
+            w.action_phase();
+            w.s
+        };
+        let (e, c) = (id::ESTATE, id::CURSE);
+        let [s, t] = [world([e, e, e, e, c], [c, e]), world([e, e, e, c, c], [e, e])];
+        assert_eq!(s.observe(P0), t.observe(P0), "P0 cannot tell the worlds apart before the step");
+        let d = s.decision().expect("the possessed Action decision");
+        let (ca, cb) = WorldChance::pair(P0, &mut Rng::new(5));
+        let (a, _, sa, _) = world_step(&s, &ca, Choice::Stop).expect("world A ends the Action phase");
+        let (b, _, sb, _) = world_step(&t, &cb, Choice::Stop).expect("world B ends the Action phase");
+        assert_eq!((a.turn.player, a.turn.kind, a.decision().map(|d| d.actor)), (P0, TurnKind::Normal, Some(P0)));
+        let [ra, rb] = [sa, sb].map(|shown| Read { answer: public_answer(&d, Choice::Stop), shown });
+        let drawn = |r: &Read| r.shown.iter().find(|x| x.verb == DRAWN_POSSESSED).map(|x| x.cards);
+        assert_ne!(drawn(&ra), drawn(&rb), "P0 saw the two hands apart");
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten));
+        let hand = ev(DRAWN_POSSESSED, P1, one(s.slot_of(id::ESTATE).expect("Estate")));
+        let [cleanup, shuffle] = [CLEANUP, SHUFFLE].map(|verb| move |p| ev(verb, p, Counts::default()));
+        let kept = |shown: Vec<Shown>| forgotten(&Read { answer: None, shown }).shown.contains(&hand);
+        assert!(!kept(vec![hand, cleanup(P1), shuffle(P1)]));
+        assert!(kept(vec![hand, shuffle(P1)]), "no Clean-up: the hand is still the hand");
+        assert!(kept(vec![hand, cleanup(P1), shuffle(P0)]), "another player's shuffle");
+        assert!(kept(vec![hand, shuffle(P1), cleanup(P1)]), "the shuffle before the Clean-up");
     }
 
     /// The turn-start marker in the two other ways a turn starts inside a step, from P0's

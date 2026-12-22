@@ -1,0 +1,274 @@
+"""``dominion.solitaire_env``: the learner's decisions with their rewards and ends, checked
+against what ``solitaire.Driver`` records for the same games, and ``advantages`` against a plain
+recursion."""
+
+from collections import defaultdict
+
+import numpy as np
+import pytest
+from test_solitaire import example
+
+import dominion as dm
+from dominion import solitaire, solitaire_env
+from dominion.layout import FIELDS
+from dominion.policies import choice_of
+from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+
+FIRST_GAME = solitaire.SETS["First Game"]
+IMPROVEMENTS = solitaire.SETS["Improvements"]
+_TURN_NUMBER = FIELDS["turn_number"].offset
+
+
+def own_turn(obs):
+    return (int(obs[_TURN_NUMBER]) + 1) // 2
+
+
+def fixed(name, kingdom):
+    """A learner of examples/solitaire.py whose every answer depends on its row alone."""
+    policy = example.learner_of(name, kingdom, 0)
+    policy.uniform = lambda obs, mask: solitaire.decline(mask)[0]
+    return policy
+
+
+class Episodes:
+    """Plays ``env`` until games 0 to ``games`` - 1 of the seed stream have ended their episode,
+    keeping every decision handed out and everything resolved."""
+
+    def __init__(self, env, policy, games):
+        self.obs, self.actions, self.game, self.parts, self.ends_per_step = [], [], [], [], []
+        over = set()
+        while not over >= set(range(games)):
+            assert len(self.parts) < 5_000, f"games {sorted(set(range(games)) - over)} never ended their episode"
+            assert np.array_equal(env.ids, np.arange(len(self.game), len(self.game) + len(env.ids)))
+            self.obs.extend(env.obs)
+            self.game.extend(env.game.tolist())
+            actions = policy(env.obs, env.mask)
+            self.actions.extend(actions.tolist())
+            resolved = env.step(actions)
+            self.parts.append(resolved)
+            ended = resolved.next < 0
+            assert np.array_equal(ended, resolved.terminated | resolved.truncated)
+            assert not (resolved.terminated & resolved.truncated).any()
+            self.ends_per_step.append(int(ended.sum()))
+            over.update(resolved.game[ended].tolist())
+        self.all = Resolved.concat(self.parts)
+        self.of = {int(i): k for k, i in enumerate(self.all.id)}
+        assert len(self.of) == len(self.all.id), "a decision was resolved twice"
+        self.chains = self._chains(games)
+
+    def _chains(self, games):
+        """Game number to the positions in ``all`` of its episode's decisions, in order."""
+        ids = defaultdict(list)
+        for i, game in enumerate(self.game):
+            ids[game].append(i)
+        chains = {}
+        for game in range(games):
+            chain = [self.of[i] for i in ids[game]]
+            assert self.all.game[chain].tolist() == [game] * len(chain)
+            assert self.all.next[chain].tolist() == [*ids[game][1:], -1]
+            chains[game] = chain
+        return chains
+
+    def returns(self):
+        return {g: float(self.all.reward[c].sum()) for g, c in self.chains.items()}
+
+    def terminated(self):
+        return {g: bool(self.all.terminated[c[-1]]) for g, c in self.chains.items()}
+
+
+def driven(n, seed, kingdom, limit, policy, games):
+    """The ``Ended`` of games 0 to ``games`` - 1 as ``solitaire.Driver`` records them."""
+    driver = solitaire.Driver(dm.VecEnv(n, seed, kingdom=kingdom, turn_limit=2 * limit))
+    found = {}
+    while len(found) < games:
+        actions = policy(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        found.update((e.game, e) for e in driver.step(actions) if e.game < games)
+    return found
+
+
+def goal_turn(ended, goal):
+    return ended.piles if goal == 3 else ended.provinces.get(solitaire.PROVINCE_GOALS[goal - 1])
+
+
+@pytest.mark.parametrize(
+    "kingdom, goal, learner, limit",
+    [
+        (FIRST_GAME, 1, "money", 17),
+        (FIRST_GAME, 2, "money", 26),
+        (FIRST_GAME, 3, "piles", 35),
+        (IMPROVEMENTS, 1, "witch", 17),
+        (IMPROVEMENTS, 2, "witch", 28),
+        (IMPROVEMENTS, 3, "piles", 35),
+    ],
+)
+def test_an_episode_returns_minus_the_turns_the_driver_records_or_minus_the_limit(kingdom, goal, learner, limit):
+    games = 64
+    played = Episodes(SolitaireEnv(16, 5, kingdom, goal, limit), fixed(learner, kingdom), games)
+    ended = driven(16, 5, kingdom, limit, fixed(learner, kingdom), games)
+    turns = {g: goal_turn(e, goal) for g, e in ended.items()}
+    assert played.terminated() == {g: t is not None for g, t in turns.items()}
+    assert played.returns() == {g: -(limit if t is None else t) for g, t in turns.items()}
+    assert 0 < sum(played.terminated().values()) < games, "one kind of end was not reached"
+
+
+@pytest.mark.parametrize("goal, learner, limit", [(2, "piles", 60), (3, "money", 45)])
+def test_a_game_that_ends_by_its_rules_short_of_the_goal_returns_minus_the_limit(goal, learner, limit):
+    played = Episodes(SolitaireEnv(16, 5, FIRST_GAME, goal, limit), fixed(learner, FIRST_GAME), 64)
+    ended = driven(16, 5, FIRST_GAME, limit, fixed(learner, FIRST_GAME), 64)
+    short = [g for g, e in ended.items() if not e.limited and goal_turn(e, goal) is None]
+    assert short
+    for g in short:
+        assert played.returns()[g] == -limit and not played.terminated()[g]
+        assert played.all.truncated[played.chains[g][-1]]
+
+
+def test_a_goal_reached_on_the_turn_the_game_is_cut_ends_the_episode_reached():
+    limit, games = 17, 128
+    played = Episodes(SolitaireEnv(16, 5, FIRST_GAME, 1, limit), fixed("money", FIRST_GAME), games)
+    province = choice_of("Province")
+    bought_last = 0
+    for game, chain in played.chains.items():
+        ids = played.all.id[chain].tolist()
+        buys = [i for i in ids if played.actions[i] == province]
+        assert played.terminated()[game] == (len(buys) >= 4), f"game {game}"
+        bought_last += len(buys) == 4 and buys[-1] == ids[-1] and own_turn(played.obs[ids[-1]]) == limit
+    assert bought_last > 0, "no game was cut on the answer that reached the goal"
+
+
+def test_the_minus_one_of_a_turn_goes_to_the_decision_that_passed_it():
+    played = Episodes(SolitaireEnv(8, 2, FIRST_GAME, 1), fixed("money", FIRST_GAME), 16)
+    for chain in played.chains.values():
+        turns = [own_turn(played.obs[i]) for i in played.all.id[chain]]
+        assert turns[0] == 1
+        expected = [-1.0] + [0.0] * (len(chain) - 1)
+        for k in range(len(chain) - 1):
+            expected[k] -= turns[k + 1] - turns[k]
+        assert played.all.reward[chain].tolist() == expected
+
+
+class Watched(dm.VecEnv):
+    """A ``VecEnv`` that keeps its last batch and notes the games that ended on an answer of the
+    idle seat."""
+
+    def reset(self, out=None):
+        self.batch = super().reset(out)
+        self.ended_on_idle = []
+        Watched.last = self
+        return self.batch
+
+    def step(self, actions, out=None):
+        idle = self.batch.seat != self.batch.seat_a
+        self.batch = super().step(actions, out)
+        self.ended_on_idle += self.batch.ended_game[self.batch.done & idle].tolist()
+        return self.batch
+
+
+def test_only_the_learners_rows_are_handed_out(monkeypatch):
+    monkeypatch.setattr(solitaire_env, "VecEnv", Watched)
+    env = SolitaireEnv(8, 5, FIRST_GAME, 1, limit=30)
+    money = fixed("money", FIRST_GAME)
+    hidden = 0
+    for _ in range(600):
+        batch = Watched.last.batch
+        rows = [int(np.flatnonzero(batch.game == g)[0]) for g in env.game]
+        assert len(set(rows)) == len(rows) > 0
+        assert (batch.seat[rows] == batch.seat_a[rows]).all()
+        assert np.array_equal(env.obs, batch.obs[rows]) and np.array_equal(env.mask, batch.mask[rows])
+        hidden += int((batch.seat == batch.seat_a).sum()) - len(rows)
+        env.step(money(env.obs, env.mask))
+    assert hidden > 0 and env.ruled > 0, "no learner row of a finished episode was hidden"
+
+
+def test_a_game_cut_on_the_idle_seats_answer_ends_its_episode_and_so_do_several_at_once(monkeypatch):
+    monkeypatch.setattr(solitaire_env, "VecEnv", Watched)
+    env = SolitaireEnv(32, 7, FIRST_GAME, 2, limit=10)
+    played = Episodes(env, fixed("money", FIRST_GAME), 64)
+    on_idle = [g for g in Watched.last.ended_on_idle if g < 64]
+    assert 0 < len(on_idle) < 64
+    assert played.returns() == {g: -10.0 for g in range(64)}
+    assert not any(played.terminated().values())
+    assert max(played.ends_per_step) > 1
+
+
+@pytest.mark.parametrize("goal, learner, limit", [(1, "witch", 17), (2, "witch", 28), (3, "piles", 35)])
+def test_a_games_episode_is_the_same_however_many_games_run_side_by_side(goal, learner, limit):
+    def episodes(n):
+        env = SolitaireEnv(n, 1, IMPROVEMENTS, goal, limit)
+        played = Episodes(env, fixed(learner, IMPROVEMENTS), 24)
+        a = played.all
+        return {
+            g: [(played.obs[a.id[i]].tobytes(), a.reward[i], a.terminated[i], a.truncated[i]) for i in chain]
+            for g, chain in played.chains.items()
+        }
+
+    alone = episodes(1)
+    assert alone == episodes(5) == episodes(32)
+
+
+def plain_advantages(window, values, gamma, lam):
+    """The recursion that defines the estimate, one decision at a time."""
+    at = {int(i): k for k, i in enumerate(window.id)}
+
+    def of(k):
+        following = int(window.next[k])
+        delta = float(window.reward[k]) - values[window.id[k]]
+        if following < 0:
+            return delta
+        delta += gamma * values[following]
+        return delta + gamma * lam * of(at[following]) if following in at else delta
+
+    out = np.array([of(k) for k in range(len(window.id))])
+    return out, out + values[window.id]
+
+
+@pytest.mark.parametrize("lam", [0.0, 0.95, 1.0])
+@pytest.mark.parametrize("gamma", [1.0, 0.9])
+def test_advantages_and_returns_equal_the_plain_recursion_on_rollouts_cut_mid_episode(gamma, lam):
+    played = Episodes(SolitaireEnv(8, 3, FIRST_GAME, 1, limit=20), fixed("money", FIRST_GAME), 24)
+    values = np.random.default_rng(0).normal(-10.0, 5.0, len(played.game))
+    steps, cut, ended = 37, 0, 0
+    for start in range(0, len(played.parts), steps):
+        window = Resolved.concat(played.parts[start : start + steps])
+        cut += int(((window.next >= 0) & ~np.isin(window.next, window.id)).sum())
+        ended += int((window.next < 0).sum())
+        first = int(window.id.min())
+        got = advantages(window, values[first:], gamma, lam, first_id=first)
+        want = plain_advantages(window, values, gamma, lam)
+        np.testing.assert_allclose(got[0], want[0], rtol=0, atol=1e-9)
+        np.testing.assert_allclose(got[1], want[1], rtol=0, atol=1e-9)
+    assert cut > 0 and ended > 0
+
+
+def test_values_that_do_not_cover_a_window_are_refused():
+    env = SolitaireEnv(4, 3, FIRST_GAME, 2)
+    money = fixed("money", FIRST_GAME)
+    window = Resolved.concat([env.step(money(env.obs, env.mask)) for _ in range(20)])
+    values = np.zeros(int(env.ids.max()) + 1)
+    with pytest.raises(ValueError, match="values holds"):
+        advantages(window, values, 1.0, 0.95, first_id=int(window.id.min()) + 1)
+    with pytest.raises(ValueError, match="values holds"):
+        advantages(window, values[: int(window.next.max())], 1.0, 0.95)
+
+
+def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
+    env = SolitaireEnv(4, 3, FIRST_GAME, 2)
+    ids, obs = env.ids.copy(), env.obs.copy()
+    with pytest.raises(ValueError, match="integer actions"):
+        env.step(np.zeros(len(ids) + 1, np.int64))
+    with pytest.raises(dm.IllegalActionError):
+        env.step(np.full(len(ids), dm.ACTIONS - 1))
+    assert np.array_equal(env.ids, ids) and np.array_equal(env.obs, obs)
+    env.step(fixed("money", FIRST_GAME)(env.obs, env.mask))
+
+
+@pytest.mark.parametrize(
+    "kingdom, goal, limit, message",
+    [
+        (FIRST_GAME, 4, 100, "goal"),
+        (FIRST_GAME, 2, 0, "limit"),
+        ((*FIRST_GAME[:9], "Outpost"), 2, 100, "extra turns"),
+    ],
+)
+def test_a_task_the_environment_cannot_count_is_refused(kingdom, goal, limit, message):
+    with pytest.raises(ValueError, match=message):
+        SolitaireEnv(4, 1, kingdom, goal, limit)
