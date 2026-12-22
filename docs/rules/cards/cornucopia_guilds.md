@@ -37,7 +37,7 @@ Stonemason（2+）、Herald（4+）、Farrier（2+）、Infirmary（3+）の4種
 
 - 購入する時にだけ、コストより多く払える。ほかの方法の獲得では払えない（p.3）。
 - 払うかどうかと額は、購入する時に決める（p.3）。払わないこともできる。0 の過払いはない（p.3）。過払いの効果は、その札を獲得した時の効果で、獲得した時に働くほかの効果と同じ時点に並び、順は獲得した人が選ぶ（p.3、2022 年のエラッタのページ）。
-- 過払いの額は、払った額からその時のコストを引いた値である。コストが下がっていれば、払える額が同じなら過払いが増える。ただし下がったことで1あたりの効果が安くなることはない。p.3 の例では、Renown 2枚で Farrier が 0 になった時に 5 コインを払うと、+5 枚である。
+- 過払いの額は、払った額からその時のコストを引いた値である。コストが下がっても、過払い 1 あたりの効果は変わらない。p.3 の例では、Renown 2枚で Farrier のコストが 0 の時に 5 コインを払うと、+5 枚である。
 - Potion を過払いに入れられる。意味があるのは Stonemason だけである（p.3）。
 - Debt は過払いにできない（p.3）。
 - 「+」の札のコストは、ほかの全部の目的では印刷された値である（p.3）。
@@ -58,11 +58,11 @@ Carnival、Fairgrounds、Horn of Plenty、Hunting Party、Menagerie、Shop、Hou
 
 ### 公開して調べる札
 
-Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開し、Menagerie と Hunting Party は手札も公開する。公開した札は両方が知るので、後でまとめて捨てても、相手は何が捨てられたかを知る（一番上だけが見える Q-0009 の決まりは、公開していない札の話である）。途中で山札がなくなれば、公開中の札を混ぜずに捨て札をシャッフルして続ける。
+Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開し、Menagerie と Hunting Party は手札も公開する。公開した札は両方が知るので、後でまとめて捨てても、相手は何が捨てられたかを知る（一番上だけが見える Q-0009 の決まりは、公開していない札の話である）。途中で山札がなくなれば、公開中の札を混ぜずに捨て札をシャッフルして続ける（一般の決まり）。
 
 ### ほかの拡張の札との関係
 
-- Throne Room、Royal Carriage、Moat と反応の一般の決まりは [dominion.md](dominion.md)、[adventures.md](adventures.md)、[turn-structure.md](../turn-structure.md) にある。この2拡張に Duration の札はない。
+- Throne Room、Royal Carriage、Moat と反応の一般の決まりは [dominion.md](dominion.md)、[adventures.md](adventures.md)、[turn-structure.md](../turn-structure.md) にある。この2拡張に Duration の札はない。Outpost のターンは手札の枚数のほかは普通のターンで、ここの「次のターン」や「ターンの終わり」にも当たる（[seaside.md](seaside.md)）。
 - 札を場に出さずに使う手段で使える Action は次のとおりである（条件は [dark_ages.md](dark_ages.md)、[empires.md](empires.md)、[adventures.md](adventures.md)、[menagerie.md](menagerie.md)）。どれも、使う指示の中で自分自身を動かさないので、札によって失敗する部分はない。
   - Band of Misfits と Inheritance の Estate（コスト 4 以下）: Advisor、Candlestick Maker、Farmhands、Farrier、Hamlet、Herald、Infirmary、Menagerie、Plaza、Remake、Shop、Stonemason、Young Witch。
   - Overlord（コスト 5 以下）: 上の全部と、Baker、Butcher、Carnival、Ferryman、Footpad、Hunting Party、Jester、Journeyman、Joust、Merchant Guild、Soothsayer。
@@ -94,7 +94,7 @@ Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開�
   - Footpad のある対局で Action フェイズに獲得すると、1 枚引くことと脇に置くことの順を獲得した人が選ぶので、引いた札を置ける。
   - Possession のターンに操られた人がこれを買うと、獲得するのは操る人で、脇に置くのも操る人（自分の手札から、自分の次のターン）である（[alchemy.md](alchemy.md) の、獲得で働く効果は操る人のもの）。
 - **Farrier**（コスト 2+、Action、p.3、p.5）: 1 枚引き、+1 アクション、+1 購入。
-  - 過払い: このターンの終わり、次の手札を引いた後で、過払いの 1 コインにつき 1 枚引く（[turn-structure.md](../turn-structure.md) の手順 10.5 の窓）。Potion の分は数えない。複数の Farrier の分は足される。
+  - 過払い: このターンの終わり、次の手札を引いた後で、過払いの 1 コインにつき 1 枚引く（[turn-structure.md](../turn-structure.md) の手順 10.5 の窓）。Potion の分は数えない。複数の Farrier の分は足される。Outpost で次の手札が 3 枚でも、その後に足して引く。
   - 過払いなしの獲得では何もない（p.5）。
 - **Ferryman**（コスト 5、Action、p.2、p.5）: 2 枚引き、+1 アクション。その後、手札から1枚を捨てる（手札があれば必須。引いた札でもよい）。
   - 準備の山の札は、Ferryman を獲得することでだけ手に入る（p.5）。Ferryman を獲得した時（仕方を問わない）、その山の一番上を1枚獲得する（必須。空なら何もない）。分割された山なら、上に出ている札が順に出る（p.5）。
@@ -115,7 +115,7 @@ Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開�
   - 捨て札の中身を見るのは持ち主だけで、相手には枚数と、残った一番上だけが見える（[dominion.md](dominion.md) の Harbinger と同じ読み）。
 - **Horn of Plenty**（コスト 5、Treasure、p.3、p.4、p.6）: コインは出さない。使うと、自分の場にある名前の違う札の数を上限のコストとして、Supply から札を1枚獲得する（当てはまる札があれば必須）。獲得した札が Victory なら、Horn of Plenty を廃棄する。
   - 数えるのは使った時に場にある札で、この札自身、ほかの財宝と Action、前のターンから残る Duration を含む。場を離れた札（廃棄した札、マットに置いた札など）は数えない（p.6）。
-  - コストは比べる側が部分ごとなので、Potion か Debt のある札は獲得できない（Q-0008 の回答）。
+  - 上限はコインだけなので、コストに Potion か Debt のある札は獲得できない（Q-0008 の回答）。
   - 廃棄は、この効果で得た札が Victory の時だけである。場にある間の購入などで Victory を得ても廃棄しない（p.6）。
   - 使うかは任意で、財宝の順も持ち主が選ぶので、後に使うほど上限が高くなる（p.6）。獲得があるので、まとめて出す財宝に入れない。何かを購入した後は使えない。
   - Coronet は2回使える。1回目で廃棄されていれば、2回目はこの札を数えずに獲得し、廃棄の指示は失敗する。Coronet を Action フェイズに使ってこの札を使うと、獲得は Action フェイズの獲得である（Footpad）。
@@ -128,7 +128,7 @@ Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開�
   - 使った札は Clean-up まで場に残り、Horn of Plenty の名前の数に入る。使うたびに Way を選べ、Royal Carriage を呼べる（Way と Royal Carriage の決まりは [menagerie.md](menagerie.md) と [adventures.md](adventures.md)）。
   - 過払いなしの獲得では何もない（p.6）。
 - **Jester**（コスト 5、Action・Attack、p.6）: +2 コイン。他のプレイヤーは山札の一番上を捨てる。それが Victory の種別を持てば、そのプレイヤーは Curse を獲得する。そうでなければ、Jester を使った人が、相手か自分のどちらが同じ名前の札を獲得するかを選ぶ（必須）。
-  - 山札と捨て札がなければ、何も起きない。捨てた時に働く効果は、獲得より先である。
+  - 山札と捨て札がなければ、何も起きない。捨てた時に働く効果は、獲得より先である（一般の決まりの当てはめ）。
   - 写しは Supply から獲得する。山が空、Supply の外の札（Reward、Ferryman の山の札など）、分割された山で一番上が違う時は、どちらも獲得しない（p.6）。Curse の山が空なら Curse はない。
   - 捨てた札と選択は両方が知る。影響を受けない相手は、捨てない。
   - Possession のターンに、使った人の側を選ぶと、札は操る人に行く。
@@ -151,3 +151,44 @@ Advisor、Carnival、Hunting Party、Journeyman、Herald は山札から公開�
 - **Remake**（コスト 4、Action、p.7）: 次の手順を2回行う。手札から1枚を廃棄し、そのコストよりちょうど 1 コイン高い札を1枚獲得する（どちらも必須）。
   - 1回目の廃棄と獲得を解決してから、2回目の札を選ぶ。1回目に獲得した札は捨て札に行くので、2回目には選べない（手札に入る獲得を除く）。
   - ちょうどのコストの札がなければ、廃棄だけする。Potion と Debt の部分は廃棄した札と同じでなければならない。手札がなければ何もしない。1枚なら1回だけ行う。
+- **Shop**（コスト 3、Action、p.7）: 1 枚引き、+1 コイン。手札の Action のうち、同じ名前の札が自分の場にないものを1枚使ってよい（任意）。アクションは使わない。
+  - 場にあるかは、この指示を解決する時に見る。このターンに使っていても、場を離れていれば使える。前のターンから残る Duration は場にある。
+  - 使った Shop は場にあるので、手札の Shop は使えない。Command の札が Supply の Shop を使った時は、場に Shop がなければ手札の Shop を使える。
+  - Throne Room で使うと指示を2回行い、2回目には1回目に使った札が場にある。
+  - 使わなければ、手札は公開しない。
+- **Soothsayer**（コスト 5、Action・Attack、p.7）: Gold を1枚獲得する。他のプレイヤーは Curse を獲得し、獲得した人は 1 枚引く（必須）。
+  - Gold の山が空でも Attack は行う。Curse が足りなければ手番順に配る。獲得しなかった人は引かない。
+  - Watchtower で廃棄しても獲得はしているので引く（p.7）。
+  - Footpad のある対局では、相手の Action フェイズの獲得にもなるので、Q-0180 の仮の読みでは合わせて 2 枚引く。
+- **Stonemason**（コスト 2+、Action、p.3、p.8）: 手札から1枚を廃棄し（手札があれば必須）、廃棄した札より安い札を2枚、Supply から1枚ずつ獲得する（必須。同じ名前でも違う名前でもよい）。
+  - 安いかどうかは、コインと Potion と Debt の部分ごとに比べる（Q-0008 の回答）。安い札がなければ獲得しない。手札がなければ何もしない。
+  - 過払い: この札を獲得した時、過払いの額にちょうど等しいコストの Action を2枚獲得する（当てはまる札があれば必須。同じでもよい）。先に Stonemason 自身が獲得されている。
+  - Potion を過払いに入れると、コストに Potion がある Action を選ぶ（p.8）。払わなければこの効果はなく、コスト 0 の Action は得られない（p.8）。Potion だけを足す過払いは Q-0183。
+  - 当てはまる札が足りなければ、獲得できる分だけを得る。
+  - Action のコストは、獲得する時の値で過払いの額と比べる（読み）。
+- **Young Witch**（コスト 4、Action・Attack、p.2、p.8）: 2 枚引き、手札から2枚を一度に捨てる（必須。足りなければ全部）。その後、他のプレイヤーは手札の Bane の札を公開してよい。公開しなければ Curse を獲得する。
+  - 反応（Moat など）は、Bane の公開より前の、Attack を使った時の窓で行う（p.8）。影響を受けない相手には、公開の決定もない。
+  - 公開は任意である。公開した札は両方が知り、手札に残る。
+  - Curse は手番順に配る（p.8）。
+  - Bane は、開始時に Bane の山にあった札である（p.2）。山は Supply にあり、購入でき、Supply から獲得でき、空の山に数える（p.8）。分割された山なら、その山の全部の札が Bane である。
+
+## Reward
+
+Joust だけが配る（p.6、p.8）。2人戦は各1枚で、選ぶ人はその時残っている中から好きなものを選ぶ。
+
+- **Coronet**（コスト 0*、Action・Treasure・Reward、p.8）: 手札の Reward でない Action を1枚、2回使ってよい。その後、手札の Reward でない財宝を1枚、2回使ってよい。どちらも任意で、アクションは使わない。コインは、使った財宝の分だけである。
+  - Action フェイズに Action として使っても、Buy フェイズに財宝として使っても、両方の指示がある。Action フェイズに使った財宝のコインは、そのターンに使える。
+  - 2回使うとは、1回目を解決し終えてから、同じ札をもう一度使うことである（p.8）。札が場を離れていても2回目は行う（[dominion.md](dominion.md) の Throne Room と同じ）。
+  - Duration を2回使った時は、Throne Room と同じく、その札と一緒に場に残る。
+  - Throne Room は Coronet を使える。Buy フェイズに財宝として使った Coronet も Action の札の使用なので、Royal Carriage を呼べると読む。
+  - まとめて出す財宝に入れない（手札を選ぶ決定がある）。
+- **Courser**（コスト 0*、Action・Reward、p.9）: 次の4つから違うものを2つ選び（必須）、下の順で行う: 2 枚引く、+2 アクション、+2 コイン、Silver 4 枚を獲得する。
+  - 2つを先に選んでから行う。Silver は1枚ずつで、足りなければ残りだけである。
+- **Demesne**（コスト 0*、Action・Victory・Reward、p.9）: +2 アクション、+2 購入、Gold を1枚獲得する。終了時、自分の札全部の中の Gold 1 枚につき 1 点。
+- **Housecarl**（コスト 0*、Action・Reward、p.9）: 自分の場にある Action の名前の数だけ引く。この札自身も数える（p.9）。
+  - 使うたびに、その時の場を数える。他の種別も持つ Action も数え、前のターンから残る Duration も数える。
+- **Huge Turnip**（コスト 0*、Treasure・Reward、p.9）: +2 Coffers。次に、自分の Coffers の数だけコインを得る。今の 2 も数える（p.9）。トークンは減らない。
+  - 先に Coffers をコインに変えると、数える数が減る。
+- **Renown**（コスト 0*、Action・Reward、p.3、p.9）: +1 購入。このターン、全部の札のコストが 2 コイン下がる（0 が下限）。
+  - Supply、手札、山札など、どこの札も下がる。使用ごとに重なる（Throne Room なら 4）。この札が場を離れてもターンの終わりまで続く（読み: 効果は使用が登録する）。
+  - Event などの札でないものは下がらない（[adventures.md](adventures.md)）。Potion と Debt の部分は下がらない。過払いの扱いは上の「過払い」にある。
