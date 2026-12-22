@@ -33,6 +33,9 @@ pub(super) struct ProsperityRecord {
     latest: Option<Player>,
     latest_tokens: i64,
     gain: Gain,
+    /// The card last answered to the card's own gain. A card a trash trigger gains in between
+    /// (Hunting Grounds, Squire, Catacombs) is not held to the cost.
+    chosen: Option<CardId>,
     /// The latest play of the log was a Vault whose discard has not been seen.
     vault: bool,
     /// The turn `gain`, `vault` and `rabble` belong to: none of them outlives it.
@@ -93,6 +96,10 @@ impl ProsperityRecord {
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.heirs[d.subject.index()] = true;
+        }
+        if let (Asker::Card(id::EXPAND | id::ANVIL | id::FORGE), 1, Choice::Card(card)) = (d.kind.asker, d.kind.step, c)
+        {
+            self.chosen = Some(card);
         }
         if let (Asker::Card(id::BISHOP), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.tokens[d.subject.index()] += i64::from(cost(s, card).coins / 2);
@@ -182,7 +189,8 @@ impl ProsperityRecord {
                 let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(s, c).coins));
                 self.gain = Gain::Exactly(trashed);
             }
-            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) => {
+            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) if cards.first() == self.chosen.as_ref() => {
+                self.chosen = None;
                 let allowed = std::mem::take(&mut self.gain);
                 let got = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
                 let fits = match allowed {

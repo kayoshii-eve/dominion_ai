@@ -712,7 +712,7 @@ expect no_action_buys_reads_printed_types "test result: FAILED" \
   "edit src/turn.rs 's/let action = s\.types_of\(k\)\.has\(Types::ACTION\);/let action = crate::ids::info(s.id(k)).types.has(Types::ACTION);/'" \
   "no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns"
 expect discard_aside_reads_printed_types "test result: FAILED" \
-  "edit src/turn.rs 's/only\.is_none_or\(\|t\| s\.types_of\(k\)\.has\(Types\(1 << t\)\)\)/only.is_none_or(|t| crate::ids::info(s.id(k)).types.has(Types(1 << t)))/'" \
+  "edit src/turn.rs 's/s\.types_of\(k\)\.has\(Types\(1 << a \| 1 << b\)\)/crate::ids::info(s.id(k)).types.has(Types(1 << a \| 1 << b))/'" \
   "discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns"
 expect fear_reads_printed_types "test result: FAILED" \
   "edit src/cards/nocturne/fear.rs 's/        s\.types_of\(a\)\.has\(Types::ACTION/        crate::ids::info(s.id(a)).types.has(Types::ACTION/'" \
@@ -1376,7 +1376,7 @@ expect bishop_other_player_not_asked "test result: FAILED" \
   "edit src/cards/prosperity/bishop.rs 's/p\.ask\(MayTrash \{ other: owner\.other\(\) \}\);//'" \
   "cards::prosperity::bishop::"
 expect rabble_order_shown_to_the_attacker "test result: FAILED" \
-  "edit src/cards/prosperity/rabble.rs 's/p\.aside_to_deck\(self\.victim, card, false\);/p.aside_to_deck(self.victim, card, true);/'" \
+  "edit src/cards/prosperity/rabble.rs 's/let shown = h\.state\(\)\.only_kind\(aside\)\.is_some\(\);/let shown = true;/'" \
   "cards::prosperity::rabble::"
 expect city_buys_with_one_empty_pile "test result: FAILED" \
   "edit src/cards/prosperity/city.rs 's/empty >= 2/empty >= 1/'" \
