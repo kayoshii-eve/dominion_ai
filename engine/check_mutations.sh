@@ -958,6 +958,9 @@ expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
 expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
   "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
   "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_mark_of_the_deck_excused_by_another_act "test result: FAILED" \
+  "edit src/obscheck.rs 's/ra == rb \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\)/ra == rb/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_shuffle_that_left_nothing_kept "test result: FAILED" \
   "edit src/obscheck.rs 's/e\.verb == SHUFFLE \|\| e\.verb == TOP/e.verb == TOP/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"

@@ -790,7 +790,7 @@ impl Read {
     fn summary(&self) -> Summary {
         let mut out = Summary::new();
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
-            if matches!(e.verb, TAKEN | TAKEN_OPENLY | LEFT_PILE | GROUP_SHOWN_OUT | GROUP_GONE) {
+            if matches!(e.verb, TAKEN | TAKEN_OPENLY | LEFT_PILE | PUT_ON_DECK | GROUP_SHOWN_OUT | GROUP_GONE) {
                 continue;
             }
             // Where a card turned up from the deck went, the act that took it there says.
@@ -827,6 +827,13 @@ struct Shown {
     /// The deck position, counted from the bottom, of the one card an act showed in a deck
     /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`).
     at: Option<u16>,
+}
+
+impl Shown {
+    /// An act or a marker that shows no card.
+    fn mark(verb: &'static str, player: Player) -> Shown {
+        Shown { verb, player, cards: Counts::default(), moved: 0, at: None }
+    }
 }
 
 /// Where the cards an act showed lie at the end of the step. An observation is a state and keeps
@@ -1189,6 +1196,12 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     if let Step::DiscardFromDeck { i, .. } | Step::TrashFromDeck { i, .. } = st {
                         under = u16::from(i);
                     }
+                    if let Step::PlaceKnown { player, .. } = st {
+                        let cells = |s: &State| s.zones.own[player.index()].deck.cells;
+                        let at = cells(&before).iter().zip(cells(s)).position(|(x, y)| *x != y);
+                        let at = at.map(|ix| ix as u16);
+                        shown.extend(at.map(|at| Shown { at: Some(at), ..Shown::mark(PUT_ON_DECK, player) }));
+                    }
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
                     shown.extend(group_emptied(e, &before, s, &mut unshown));
@@ -1285,6 +1298,10 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
             }
             let openly = open.is_some_and(|e: Shown| e.player == p && e.cards.total() == deck.saturating_sub(left));
             let verb = if openly { TAKEN_OPENLY } else { TAKEN };
+            if left > deck && size >= discard {
+                let at = Some(deck);
+                shown.push(Shown { verb: PUT_ON_DECK, player: p, cards: Counts::default(), moved: 0, at });
+            }
             for ix in (left..deck).rev() {
                 let at = Some(ix.saturating_sub(under));
                 shown.push(Shown { verb, player: p, cards: Counts::default(), moved: 0, at });
@@ -1341,6 +1358,10 @@ const TAKEN: &str = "taken from the deck";
 /// `TAKEN`, by an act that shows the card itself: turned up, discarded face up, trashed, or shown
 /// on its way to the hand.
 const TAKEN_OPENLY: &str = "taken from the deck face up";
+
+/// The marker `step_seen` puts where a card went onto a deck or cards of a deck changed places: the
+/// lowest position it touched.
+const PUT_ON_DECK: &str = "put onto the deck";
 
 /// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
 /// the act that took it out.
@@ -1500,6 +1521,32 @@ enum Apart {
     Forgotten { famine: bool },
 }
 
+/// Whether the two worlds mark for the viewer different cards at one position of a deck that the
+/// step left in its place, and no act of either showed one there. The worlds looked the same to
+/// the viewer before the step, so such a mark came from nothing it saw, whatever else tells the
+/// worlds apart. A deck that a shuffle of the step changed is not compared.
+fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
+    [Player::P0, Player::P1].into_iter().any(|p| {
+        let acts = || reads.iter().flat_map(|r| &r.shown).filter(|e| e.player == p);
+        if acts().any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED)) {
+            return false;
+        }
+        let decks = worlds.map(|s| &s.zones.own[p.index()].deck);
+        let touched = acts().filter(|e| matches!(e.verb, TAKEN | TAKEN_OPENLY | PUT_ON_DECK)).filter_map(|e| e.at);
+        let still = touched.chain(decks.map(|d| d.len)).min().unwrap_or(0);
+        let shown: Vec<Place> = reads
+            .iter()
+            .flat_map(|r| r.shown.iter().zip(places(&r.shown)))
+            .filter(|(e, _)| e.player == p)
+            .map(|(_, place)| place)
+            .collect();
+        (0..still).any(|ix| {
+            let [x, y] = decks.map(|d| d.cells[ix as usize].card().filter(|(_, seen)| seen.by(viewer)).map(|(k, _)| k));
+            x != y && !shown.contains(&Place::Deck(ix))
+        })
+    })
+}
+
 /// The verdict on worlds `a` and `b` after a step the viewer reads apart (`visible`, or the
 /// step's reads). With the observations equal and more than forgotten cards between the reads,
 /// it fails: the viewer can tell and the observations agree. When the two states are equal, the
@@ -1512,7 +1559,7 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
         // An act that does not last can still have ended a mark of the hand (a top discarded from
         // it, then shuffled), so it explains a difference anywhere but in the decks.
-        if va != vb && va.but_the_decks(&vb) && ra == rb {
+        if va != vb && va.but_the_decks(&vb) && ra == rb || marked_unshown([a, b], viewer, [&ra, &rb]) {
             Err("the marks of a deck tell the worlds apart, and no act of the step showed the viewer why")
         } else {
             Ok(Apart::Observed)
@@ -4064,6 +4111,16 @@ mod tests {
         let [x, y] = marked([a, b], 2);
         assert_ne!(x.observe(P0), y.observe(P0));
         assert!(verdict(&x, &y, P0, &reads).is_err_and(|what| what.starts_with("the marks of a deck")));
+        // Also when something else of the step tells the worlds apart, unless the deck was shuffled.
+        let hand = ev("reveal the hand", P1, one(Slot::FIRST));
+        let with = |acts: &[Shown]| {
+            let mut told = reads.clone();
+            told[0].shown.extend(acts);
+            read_apart(&x, &y, P0, &told[0], &told[1])
+        };
+        assert!(with(&[hand]).is_err());
+        assert_eq!(with(&[hand, ev(SHUFFLE, P1, Counts::default())]), Ok(Apart::Observed));
+        assert_eq!(with(&[hand, Shown { at: Some(0), ..ev(PUT_ON_DECK, P1, Counts::default()) }]), Ok(Apart::Observed));
 
         let under = [[s, c, g, e], [e, c, g, s]];
         let ([a, b], reads) = deck_shown(id::WILL_O_WISP, under, P0);

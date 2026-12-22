@@ -1,0 +1,1041 @@
+#!/usr/bin/env bash
+# Applies one card-author mistake at a time to a copy of the crate and requires the build to
+# reject it with the expected error, then runs the crate's unit tests. Prints the number of
+# mutations and the number of unit tests separately. Each copy sits next to a link to the
+# repository's data/, which build.rs reads. The copies are checked by workers, each with its own
+# target directory and CARGO_BUILD_JOBS jobs; workers x jobs stays at or under CHECK_THREADS
+# (default min(12, cores), never above 12: the limit for checks on a shared machine). The
+# workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS); the results
+# print in the order below. Exit status: the number of mutations that compiled, plus one if the
+# unit tests failed. Two mutations with one name stop the script with status 64 before anything
+# runs. With --no-unit-tests, a caller that has run the unit tests itself
+# (ci/checks/30-engine.sh) skips the second run.
+#
+# With --shard K/N (K from 1 to N), only the mutations dealt to shard K are prepared and checked,
+# so that N CI jobs split the list (ci/checks/31-engine-mutations-K.sh). The lines with test
+# filters, which build the tests and run them, are slow; the others only run cargo check. Each
+# kind is dealt on its own, round-robin by its rank among its kind: a cargo check line of rank r
+# goes to shard r mod N + 1, and a test line of rank r to shard N - r mod N, so that every shard
+# holds the same number of each kind (give or take one) and the extra line of each kind goes to
+# the other end. The deal depends only on the order of the list, so any number of lines works.
+# With --list, nothing is prepared or run: the script prints "INDEX NAME" for each mutation it
+# would run (the whole list, or the shard), one per line; ci/checks/34-engine-mutation-shards.sh
+# uses it to require that the shards together are the whole list, each mutation exactly once.
+# A run whose shard holds no mutation (N larger than the list allows) stops with status 2.
+set -euo pipefail
+unit_tests=yes
+list=no
+shard_k=1
+shard_n=1
+sharded=no
+while (($#)); do
+  case $1 in
+    --no-unit-tests) unit_tests=no ;;
+    --list) list=yes ;;
+    --shard)
+      shift
+      if [[ ${1:-} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && ((BASH_REMATCH[1] <= BASH_REMATCH[2])); then
+        shard_k=${BASH_REMATCH[1]}
+        shard_n=${BASH_REMATCH[2]}
+        sharded=yes
+      else
+        echo "check_mutations: --shard wants K/N with 1 <= K <= N, got: ${1:-}" >&2
+        exit 2
+      fi
+      ;;
+    *)
+      echo "usage: check_mutations.sh [--no-unit-tests] [--list] [--shard K/N]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+cd "$(dirname "$0")"
+crate=$(pwd)
+data=$(cd ../data && pwd)
+work="$crate/target/mutation-copies"
+if [[ $list == no ]]; then
+  rm -rf "$work"
+  mkdir -p "$work"
+  trap 'rm -rf "$work"' EXIT
+fi
+targets="$crate/target/mutations"
+failures=0
+all_names=" "
+total=0
+rank_check=0
+rank_test=0
+names=()
+patterns=()
+filters=()
+indexes=()
+
+# expect NAME PATTERN EDIT [TEST FILTERS]: with test filters, the copy is built and those unit
+# tests run instead of cargo check, and the output must hold PATTERN (a failing test).
+expect() {
+  local name=$1 pattern=$2 edit=$3 filter=${4:-}
+  local dir="$work/$name" index shard
+  if [[ $all_names == *" $name "* ]]; then
+    echo "check_mutations: two mutations are named $name" >&2
+    exit 64
+  fi
+  [[ $name =~ $ONLY ]] || return 0
+  index=$total
+  total=$((total + 1))
+  all_names+="$name "
+  if [[ -n $filter ]]; then
+    shard=$((shard_n - rank_test % shard_n))
+    rank_test=$((rank_test + 1))
+  else
+    shard=$((rank_check % shard_n + 1))
+    rank_check=$((rank_check + 1))
+  fi
+  if [[ $sharded == yes && $shard -ne $shard_k ]]; then
+    return
+  fi
+  if [[ $list == yes ]]; then
+    echo "$index $name"
+    return
+  fi
+  names+=("$name")
+  patterns+=("$pattern")
+  filters+=("$filter")
+  indexes+=("$index")
+  mkdir -p "$dir/engine"
+  cp -R Cargo.toml Cargo.lock build.rs src "$dir/engine/"
+  ln -s "$data" "$dir/data"
+  (cd "$dir/engine" && eval "$edit")
+  if diff -rq src "$dir/engine/src" >/dev/null; then
+    echo "FAIL $name: the edit changed nothing" >"$dir.result"
+  fi
+}
+
+check() {
+  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
+  local dir="$work/$name" out start=$SECONDS
+  [[ -e "$dir.result" ]] && return
+  if [[ -n $filter ]]; then
+    # shellcheck disable=SC2086 # the filters are separate words
+    out=$(cd "$dir/engine" && cargo test --quiet --locked --lib -- $filter 2>&1 || true)
+  else
+    # --keep-going: every unit (the library, its test build, the other targets) is checked
+    # whatever the number of jobs, so the output does not depend on which unit failed first.
+    out=$(cd "$dir/engine" && cargo check --quiet --locked --keep-going --all-targets 2>&1 || true)
+  fi
+  if grep -qF -- "$pattern" <<<"$out"; then
+    echo "ok   $name: rejected with $pattern" >"$dir.result"
+  else
+    { echo "FAIL $name: expected $pattern"; head -20 <<<"$out"; } >"$dir.result"
+  fi
+  echo $((SECONDS - start)) >"$dir.seconds"
+}
+
+# shellcheck disable=SC2329 # called through eval in expect
+edit() {
+  perl -0pi -e "$2" "$1"
+}
+
+# The original twelve (m1-arch-synth), then the ones the reviews added.
+
+# A card not registered: the registry is generated from the files under src/cards, so the only
+# way to leave a card out is a card file that matches no data/cards entry, and build.rs refuses it.
+expect card_not_registered "has no card in" \
+  "cp src/cards/dominion/village.rs src/cards/dominion/vilage.rs"
+expect answer_type_not_produced "error[E0053]" \
+  "edit src/cards/dominion/throne_room.rs 's/fn resume\(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Option<Slot>\)/fn resume(self, h: Hook<'\"'\"'_, ThroneRoom>, a: Slot)/'"
+expect mode_not_handled "error[E0004]" \
+  "edit src/cards/dominion/sentry.rs 's/enum Fate \{\n        Trash,\n        Discard,\n        Back,\n/enum Fate {\n        Trash,\n        Discard,\n        Back,\n        Exile,\n/'"
+expect pause_not_in_frames "error[E0277]" \
+  "edit src/cards/dominion/sentry.rs 's/\n    ask Order\(Order\),//'"
+expect heap_field_in_state "error[E0204]" \
+  "edit src/state.rs 's/pub\(in crate::kernel\) result: Option<GameResult>,/pub(in crate::kernel) result: Option<GameResult>,\n    pub(in crate::kernel) log: Vec<u8>,/'"
+expect action_without_play "error[E0080]" \
+  "edit src/cards/seaside/caravan.rs 's/\n    const PLAY: Option<PlayFn<Self>> = Some\(play\);//'"
+expect reaction_without_trigger "error[E0080]" \
+  "edit src/cards/dominion/moat.rs 's/const TRIGGERS: &.static \[Trigger<Self>\] =\s*&\[Trigger \{.*?\}\];/const TRIGGERS: &'\"'\"'static [Trigger<Self>] = &[];/s'"
+expect card_changes_a_zone "error[E0616]" \
+  "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let zones = \&h.state().zones;\n    let mut p = h.plan();/'"
+expect selection_used_twice "error[E0382]" \
+  "edit src/cards/dominion/militia.rs 's/h.plan\(\).discard_selected\(sel\)/let mut p = h.plan();\n        let _ = p.discard_selected(sel);\n        p.trash_selected(sel)/'"
+expect selection_copied "error[E0599]" \
+  "edit src/cards/dominion/militia.rs 's/h.plan\(\).discard_selected\(sel\)/let again = sel.clone();\n        h.plan().discard_selected(again)/'"
+expect hook_reads_its_own_step "error[E0382]" \
+  "edit src/cards/dominion/village.rs 's/p.add_actions\(2\);/p.add_actions(2);\n    if h.hand_size(me.owner()) > 5 {\n        p.add_coins(1);\n    }/'"
+expect oversized_frame "error[E0080]" \
+  "edit src/cards/dominion/militia.rs 's/pub\(crate\) struct DiscardDown \{/pub(crate) struct DiscardDown {\n    pad: [u8; 16],/; s/DiscardDown \{ victim, excess \}/DiscardDown { pad: [0; 16], victim, excess }/'"
+
+# B4: a later effect carries nothing of its own, so identical registrations merge.
+expect later_frame_carries_data "a \`later\` frame carries nothing of its own" \
+  "edit src/cards/seaside/caravan.rs 's/pub\(crate\) struct NextTurn;/pub(crate) struct NextTurn(u8);/; s/p.at_next_turn\(me, NextTurn\);/p.at_next_turn(me, NextTurn(0));/'"
+
+# A2, B6: card code cannot make a Selection, ask an engine pause, make a Me, or number a Slot.
+expect selection_forged "error[E0451]" \
+  "edit src/cards/dominion/militia.rs 's/h.plan\(\).discard_selected\(sel\)/let forged = Selection { from: Loc::Hand(self.victim), count: 1 };\n        let mut p = h.plan();\n        let _ = p.trash_selected(forged);\n        p.discard_selected(sel)/'"
+expect card_asks_an_engine_pause "error[E0277]" \
+  "edit src/cards/dominion/village.rs 's/p.add_actions\(2\);/p.add_actions(2);\n    p.ask(crate::turn::Buys { player: me.owner() });/'"
+expect me_fabricated "error[E0599]" \
+  "edit src/cards/dominion/throne_room.rs 's/Some\(self.me\), 2\)/Some(Me::default()), 2)/'"
+expect slot_built_by_hand "error[E0423]" \
+  "edit src/cards/dominion/village.rs 's/p.add_actions\(2\);/p.add_actions(2);\n    p.trash(me.owner(), Slot(3), Loc::Hand(me.owner()));/'"
+
+# A: every Treasure says whether "play all" may play it, and a plan cannot be dropped unwritten.
+expect treasure_without_autoplay "error[E0080]" \
+  "edit src/cards/nocturne/cursed_gold.rs 's/\n    const AUTOPLAY: Autoplay = Autoplay::Unsafe;//'"
+expect plan_dropped "unused \`Plan\` that must be used" \
+  "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);\n    p.draw\(me.owner\(\), 1\);\n    p.add_actions\(2\);/h.plan();/'"
+
+# B8: the decline-name lint in build.rs (a name lint; it cannot read meaning).
+expect decline_as_a_mode "reads as decline" \
+  "edit src/cards/dominion/sentry.rs 's/enum OnTop \{\n        First,\n        Second,\n/enum OnTop {\n        First,\n        Second,\n        Pass,\n/'"
+
+# Round 2 (A required change 1, B required before cards 1 and 2, B7).
+expect slot_default "error[E0599]" \
+  "edit src/cards/dominion/village.rs 's/p.add_actions\(2\);/p.add_actions(2);\n    p.trash(me.owner(), Slot::default(), Loc::Hand(me.owner()));/'"
+expect player_from_a_number "error[E0423]" \
+  "edit src/cards/dominion/village.rs 's/p.draw\(me.owner\(\), 1\);/p.draw(Player(9), 1);/'"
+expect card_runs_another_cards_hook "error[E0308]" \
+  "edit src/cards/dominion/throne_room.rs 's/    h.plan\(\).ask\(Choose \{ me \}\);/    if let Some(f) = <crate::cards::Village as Behavior>::PLAY {\n        f(h, me)\n    }/'"
+expect card_runs_a_hook_through_the_registry "error[E0624]" \
+  "edit src/cards/dominion/throne_room.rs 's/    h.plan\(\).ask\(Choose \{ me \}\);/    let s = *h.state();\n    crate::cards::Impl::Village.play(\&s, \&mut crate::frame::Steps::new(), me);/'"
+expect reaction_pins_the_attacker "error[E0308]" \
+  "edit src/cards/dominion/moat.rs 's/p.unaffected\(f.player, attack\);/p.at_next_turn(attack, Hold);/; s/frames!\(Moat => enum Frame \{\}\);/#[derive(Clone, Copy, PartialEq, Eq, Debug)]\npub(crate) struct Hold;\n\nimpl Later<Moat> for Hold {\n    fn resume(self, h: Hook<'\"'\"'_, Moat>, f: Fired) {}\n}\n\nframes!(Moat => enum Frame { later Hold(Hold) });/'"
+expect after_without_a_step "error[E0599]" \
+  "edit src/cards/dominion/library.rs 's/p.draw\(self.owner, 1\).after\(Drew \{ owner: self.owner \}\);/p.after(Drew { owner: self.owner });/'"
+expect unsafe_in_a_card "usage of an \`unsafe\` block" \
+  "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let _ = unsafe { core::mem::zeroed::<u8>() };\n    let mut p = h.plan();/'"
+expect plays_without_declaring "error[E0599]" \
+  "edit src/cards/dominion/smithy.rs 's/h.plan\(\).draw\(me.owner\(\), 3\);/h.plan().play(me.owner(), me.card(), Loc::Hand(me.owner()), None, 1);/'"
+
+# The integration unit (frame::Holds): every frame type declares what it holds, field by field,
+# and a card drawn is hidden from the other player unless the declaration says who knows it.
+expect library_holds_removed "the trait bound \`library::Skip: Holds\` is not satisfied" \
+  "edit src/cards/dominion/library.rs 's/\nholds!\(Skip \{ owner \} drawn \{ card: owner, Types::ACTION \}\);//'"
+expect frame_field_not_declared "pattern requires \`..\` due to inaccessible fields" \
+  "edit src/cards/dominion/library.rs 's/    owner: Player,\n    card: Slot,\n\}/    owner: Player,\n    card: Slot,\n    seen: u8,\n}/'"
+expect drawn_card_listed_public "the trait bound \`ids::Slot: Public\` is not satisfied" \
+  "edit src/cards/dominion/library.rs 's/holds!\(Skip \{ owner \} drawn \{ card: owner, Types::ACTION \}\);/holds!(Skip { owner, card });/'"
+expect mine_cap_listed_public "the trait bound \`ids::Cost: Public\` is not satisfied" \
+  "edit src/cards/dominion/mine.rs 's/holds!\(GainTreasure \{ owner \} cards \{ cap \}\);/holds!(GainTreasure { owner, cap });/'"
+expect engine_frame_arm_removed "EngineFrame::Pay(_)\` not covered" \
+  "edit src/frame.rs 's/EngineFrame::Pay\(_\) \| EngineFrame::Event/EngineFrame::Event/'"
+# The probe unit's step that a possessed turn shows the possessor: its declaration in the
+# engine frames' match cannot be left out either.
+expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
+  "edit src/frame.rs 's/\n        \| Step::LookDiscard \{ player: _ \}//'"
+
+# The Reserve unit: a play's move of its own card names that card, and only the window calls a
+# card. A new kind of "this" must say whether the self-move can move it, and a new trigger zone
+# whether choosing its trigger calls the card; card code cannot aim its self-move at another card
+# by rebuilding its play, nor call a card itself.
+expect self_move_this_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
+expect call_zone_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Table \| Live::Held\(_\) => None,//'"
+expect card_reaims_its_self_move "error[E0451]" \
+  "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
+expect card_calls_a_card "error[E0603]" \
+  "edit src/cards/adventures/ratcatcher.rs 's/    h.plan\(\).ask\(TrashOne \{ owner: f.player \}\);/    let _ = crate::turn::call;\n    h.plan().ask(TrashOne { owner: f.player });/'"
+# Band of Misfits' play in place: every place that reads what "this" is must say what a card
+# played where it lies does (its Played window, whether a card it plays keeps it, the end of its
+# play), a window's play must say what it names when no record does, and card code cannot read
+# which record a play has.
+expect in_place_window_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n        This::Supply\(_\) \| This::Aside => About::InPlace\(played\),//'"
+expect in_place_keeper_unhandled "error[E0004]" \
+  "edit src/card.rs 's/\n            Some\(\(_, This::Supply\(_\) \| This::Aside\)\) => \(None, false\),//'"
+expect in_place_play_end_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n                This::Supply\(_\) => \{\}//'"
+expect in_place_fired_unhandled "error[E0004]" \
+  "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, host: None \}\)\),//'"
+expect card_reads_a_play_s_record "error[E0616]" \
+  "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
+
+# Debt (Q-0021, the user's answer B): the last mode is reserved for paying off Debt, which only
+# the turn's player is offered, at a decision with an answer of its own; paying asks the same
+# decision again; Debt refuses buying; bought Debt goes to the possessor.
+expect card_mode_takes_pay_debt "error[E0080]" \
+  "edit src/cards/dominion/sentry.rs 's/\nmodes!\(\n    pub\(crate\) enum OnTop \{/\nmodes!(\n    pub(crate) enum Eight {\n        A,\n        B,\n        C,\n        D,\n        E,\n        F,\n        G,\n        H,\n    }\n);\nmodes!(\n    pub(crate) enum OnTop {/'"
+expect debt_offered_to_the_other_player "test result: FAILED" \
+  "edit src/turn.rs 's/subject == s.turn.player \&\& s.tokens/s.tokens/'" \
+  the_other_player_does_not_pay_in_my_turn
+expect debt_does_not_refuse_buys "test result: FAILED" \
+  "edit src/turn.rs 's/if t.buys == 0 \|\| tokens.debt > 0 \{/if t.buys == 0 {/'" \
+  no_card_is_bought_while_in_debt
+expect payment_ends_the_decision "test result: FAILED" \
+  "edit src/frame.rs 's/pay_off_debt\(s\);\n            return Ok\(Answered::Stays\);/pay_off_debt(s);\n            return Ok(Answered::Done);/'" \
+  debt_is_paid_at
+expect payment_offered_with_no_other_answer "test result: FAILED" \
+  "edit src/frame.rs 's/if !out.is_empty\(\) \&\& self.asking/if self.asking/'" \
+  with_no_pile_allowed_overlord_asks_nothing_even_in_debt
+expect bought_debt_to_the_possessed_player "test result: FAILED" \
+  "edit src/turn.rs 's/s.tokens\[t.controller.index\(\)\]/s.tokens[t.player.index()]/'" \
+  in_a_possessed_turn_the_possessor
+
+# The in-play records (zones.rs, setup.rs): a record keeps its identity while it is busy, a
+# pending host, or the card that played one; any other settles when the table is full, and the
+# pinned bound counts one record a copy.
+expect pinned_ignores_hosts "test result: FAILED" \
+  "edit src/zones.rs 's/self\.staying\(pending_hosts\)\.union\(self\.staying\(self\.play\.busy\)\)/self.staying(self.play.busy)/'" \
+  "zones::tests::enter_play_settles zones::tests::a_player_and"
+expect pinned_ignores_players_of_busy_cards "test result: FAILED" \
+  "edit src/zones.rs 's/\.union\(self\.staying\(self\.play\.busy\)\)/.union(self.play.busy)/'" \
+  "zones::tests::a_player_and"
+expect nothing_settles "test result: FAILED" \
+  "edit src/zones.rs 's/self\.play\.live\.minus\(self\.pinned\(pending_hosts\)\)\.first\(\)/self.play.live.minus(self.pinned(pending_hosts)).first().filter(|_| false)/'" \
+  "zones::tests::a_player_and zones::tests::enter_play_settles"
+expect pinned_hosts_only_on_real_games "test result: FAILED" \
+  "edit src/zones.rs 's/self\.staying\(pending_hosts\)\.union\(self\.staying\(self\.play\.busy\)\)/pending_hosts.union(self.play.busy)/'" \
+  "selfcheck::tests::settling_every_record"
+expect throne_room_pins_two "test result: FAILED" \
+  "edit src/setup.rs 's/THRONE_ROOM, 1, 1, 0\)\.pins\(1\)/THRONE_ROOM, 1, 1, 0).pins(2)/'" \
+  "setup::tests::every_kingdom_of_today_s_cards"
+
+# Royal Carriage's replay: the called copy keeps the replayed card, `Zones::keep` (it stays with a
+# Duration card, and cannot settle while every record is in use), the replay keeps what it sets
+# up for a later turn, it opens no window of its own (the window it runs in offers the next call,
+# and nested windows would pass the stack bound), and a call is not a play that resolves.
+expect replay_keeps_nothing "test result: FAILED" \
+  "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
+  "a_carriage_that_replayed_caravan with_every_record_in_use"
+expect replay_drops_what_it_sets_up "test result: FAILED" \
+  "edit src/turn.rs 's/This::InPlay\(r\), card\), card, true\);/This::InPlay(r), card), card, false);/'" \
+  "a_carriage_that_replayed_caravan"
+expect replay_opens_its_own_window "test result: FAILED" \
+  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), card\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), card), card, 0, true, true);/'" \
+  "a_chain_with_royal_carriage two_carriages_both"
+expect call_resolves_like_a_play "test result: FAILED" \
+  "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
+  "a_called_ratcatcher_is_offered_no_call"
+
+# The parallel checks (par.rs): a tally's merge names every field, so a new field that the merge
+# does not add cannot compile; the split of the indices and the second pass over the ranges
+# after a failure are held by unit tests that compare the tallies at several thread counts.
+expect tally_field_not_merged "error[E0027]" \
+  "edit src/obscheck.rs 's/    pub unmatched: u64,\n/    pub unmatched: u64,\n    pub unread: u64,\n/'"
+expect report_field_not_merged "error[E0027]" \
+  "edit src/selfcheck.rs 's/    pub ties: u64,\n/    pub ties: u64,\n    pub unread: u64,\n/'"
+expect split_ends_one_early "test result: FAILED" \
+  "edit src/par.rs 's/\(\(k \+ 1\) \* size\)\.min\(n\)/((k + 1) * size).min(n).saturating_sub(1)/'" \
+  "par:: several_threads"
+expect ranges_after_a_failure_not_replayed "test result: FAILED" \
+  "edit src/obscheck.rs 's/tally\(range, true\)/tally(range, false)/'" \
+  "reaches_the_ranges several_threads"
+
+# The observation's in-play records (observe.rs, Zones::canonical_records): copied as they are,
+# a free record's generation tells how many plays went before; kept in index order, the index
+# tells which records were in play and left before each play.
+expect observe_copies_the_records_as_they_are "test result: FAILED" \
+  "edit src/observe.rs 's/    canonical_records\(masked, &mut mask\.places, refine\);\n//'" \
+  "leaves_no_trace observed_as_they_are_now"
+expect observe_keeps_the_records_in_index_order "test result: FAILED" \
+  "edit src/zones.rs 's/sort_unstable_by_key\(\|&k\| \(what\[k as usize\], at\[k as usize\], color\[k as usize\], k\)\)/sort_unstable_by_key(|\&k| k)/'" \
+  "observed_as_they_are_now"
+# The fast path of canonical_records (no refinement) taken when a record has a link: records
+# told apart only by the link then sit in index order.
+expect canonical_records_fast_with_a_link "test result: FAILED" \
+  "edit src/zones.rs 's/if linked \|\| refine \{/if refine {/'" \
+  "told_apart_only_by_a_link"
+
+# The two-world check's forgotten answer (obscheck.rs, forgotten): a play answer is forgotten
+# only after a shuffle of the same player's discard pile in the step; widened to every play
+# answer it is rejected, and an observation that hid the discard pile's top after such a step
+# still fails the pair.
+expect every_play_answer_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/a\.plays_of\.is_none_or\(\|p\| !read\.shown\.iter\(\)\.any\(\|e\| e\.verb == SHUFFLE && e\.player == p\)\)/a.plays_of.is_none()/'" \
+  "forgets_a_play_answer_of_the_same_player_only"
+expect observe_hides_the_discard_top "test result: FAILED" \
+  "edit src/observe.rs 's/(        let o = &mut masked\.zones\.own\[other\.index\(\)\];\n)/\$1        o.discard_top = None;\n/'" \
+  "does_not_excuse_a_public_card"
+
+# The two-world check's read of plays (obscheck.rs, shown_by and forgotten): a play the step's
+# Clean-up takes away again is read, as the log keeps it; it is forgotten only when the Clean-up
+# discarded it and a shuffle of the same player followed.
+expect read_skips_plays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::Play \{ owner, card, from, \.\. \} => \{/Step::Play { owner, card, from, .. } if false => {/'" \
+  "clean_up_takes_away_in_the_same_step_is_read"
+expect play_forgotten_without_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::InPlay)/'" \
+  "before_a_shuffle_without_clean_up_is_kept"
+expect play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::Hand)/'" \
+  "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
+
+# The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
+# one card is refused again; and the encoding's check that a game fits a row.
+expect deck_capacity_back_to_320 "test result: FAILED" \
+  "edit src/zones.rs 's/pub\(crate\) const DECK_CAP: usize = 1024;/pub(crate) const DECK_CAP: usize = 320;/'" \
+  "zones_new_refuses_more_cards_than_a_deck_holds"
+expect encoding_accepts_a_game_it_cannot_hold "test result: FAILED" \
+  "edit src/encode.rs 's/    if cards > DECK \{/    if cards > 99999 {/'" \
+  "a_game_the_row_cannot_hold_is_refused_at_setup"
+
+# The log a player may see (view.rs): each leak of a hidden card or choice is caught by the
+# constructed pairs, and the several-at-once discard also by the random pair checks; Sentry's
+# two discards go together.
+expect log_shows_every_card_discarded_together "test result: FAILED" \
+  "edit src/view.rs 's/Move::DiscardMany\(_\) => \(Verb::DiscardTogether, Count\)/Move::DiscardMany(_) => (Verb::DiscardTogether, All)/'" \
+  "view::tests::discards_beyond_the_top two_worlds_the_viewer_cannot"
+expect log_shows_the_other_player_s_draws "test result: FAILED" \
+  "edit src/view.rs 's/Move::Draw => \(Verb::Draw, Count\)/Move::Draw => (Verb::Draw, All)/'" \
+  "view::tests::a_card_kept_at_library"
+expect log_shows_a_card_put_on_the_deck "test result: FAILED" \
+  "edit src/view.rs 's/Move::Topdeck\(_\) => \(Verb::Topdeck, Count\)/Move::Topdeck(_) => (Verb::Topdeck, All)/'" \
+  "view::tests::a_card_put_on_the_deck"
+expect log_shows_the_other_player_s_choices "test result: FAILED" \
+  "edit src/view.rs 's/    actor == viewer \|\| plant::choice\(actor, viewer\)/    true/'" \
+  "view::tests::a_declined_reaction view::tests::the_log_a_player_sees_is_derived"
+expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
+  "edit src/view.rs 's/let full = knows\[viewer.index\(\)\] \|\| \*sight == Sight::All;/let full = *sight == Sight::All;/'" \
+  "view::tests::the_log_a_player_sees_holds_each_act_of_its_own_in_full"
+expect log_orders_a_step_by_its_first_acts "test result: FAILED" \
+  "edit src/view.rs 's/\n        sort_moved\(&mut out\);//'" \
+  "view::tests::a_doubled_card_that_splits"
+expect sentry_discards_one_at_a_time "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
+  "sentry_discards_go_together"
+expect log_count_narrowed_to_u8 "test result: FAILED" \
+  "edit src/view.rs 's/count: out.moved, cards, top \}\);/count: u16::from(out.moved as u8), cards, top });/'" \
+  "the_log_counts_a_move_of_more_than_255_cards_whole"
+expect batch_reset_skips_the_encoding_check "test result: FAILED" \
+  "edit src/batch.rs 's/\n        encode::check_setup\(&state.observe\(Player::P0\)\).map_err\(setup\)\?;//'" \
+  "reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error"
+
+# Every way of playing a card is in the viewer's log and in the two-world check's read, with
+# its case (view.rs, Play; obscheck.rs, shown_by and step_seen): a play again, a play from the
+# Supply or a call left out of either is caught. The play rule forgets only after the card's
+# own player's Clean-up and shuffle; a Supply play only after a turn's start, not a Clean-up.
+expect log_leaves_out_plays_in_place "test result: FAILED" \
+  "edit src/turn.rs 's/        j\.played_in_place\(owner, s\.kinds\.id_of\(card\), how\);\n//'" \
+  "view::tests::a_step_s_plays_come_first every_way_of_playing_a_card"
+expect read_leaves_out_supply_plays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::PlaySupply \{ me, \.\. \} =>/Step::PlaySupply { me, .. } if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_replays "test result: FAILED" \
+  "edit src/obscheck.rs 's/Step::Replay \{ target, \.\. \} =>/Step::Replay { target, .. } if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_throne_room_s_second_play "test result: FAILED" \
+  "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::NextPlay \{ me, \.\. \}\) =>/Frame::Engine(EngineFrame::NextPlay { me, .. }) if false =>/'" \
+  "every_way_of_playing_a_card"
+expect read_leaves_out_calls "test result: FAILED" \
+  "edit src/obscheck.rs 's/Frame::Engine\(EngineFrame::Fire\(_\)\) =>/Frame::Engine(EngineFrame::Fire(_)) if false =>/'" \
+  "every_way_of_playing_a_card"
+expect play_rule_blind_to_the_player "test result: FAILED" \
+  "edit src/obscheck.rs 's/if x\.player != e\.player \{/if false {/'" \
+  "a_play_is_forgotten_after_its_own_player_s"
+expect supply_play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_ASIDE => Place::PlayCounts/'" \
+  "a_supply_play_followed_by_the_next_turn_s_start"
+expect aside_play_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_SUPPLY => Place::PlayCounts/'" \
+  "a_play_aside_followed_by_the_next_turn_s_start"
+expect way_offered_on_the_aside_play "test result: FAILED" \
+  "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this, This::Aside\) && /s.has_way() \&\& /'" \
+  "each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not"
+expect way_runs_the_card_s_own_instructions "test result: FAILED" \
+  "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
+  "a_duration_played_only_by_the_way_is_discarded_at_clean_up"
+expect aside_card_moves_itself "test result: FAILED" \
+  "edit src/turn.rs 's/This::Supply\(_\) \| This::Aside => none,/This::Supply(_) => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
+  "a_set_aside_ratcatcher_does_not_go_to_the_mat"
+expect mouse_in_the_kingdom_accepted "test result: FAILED" \
+  "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \
+  "setup_refuses_a_mouse_card_the_way_cannot_take"
+# The set-aside card's play inside a Royal Carriage replay left out of the turn's play count:
+# the Way kit's random turns compare every step's plays with an independent record.
+expect aside_play_uncounted_in_a_replay "test result: FAILED" \
+  "edit src/turn.rs 's/    s\.turn\.played\.bump\(played\);\n/    if !(matches!(me.this, This::Aside) \&\& s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::ActionResolved))) { s.turn.played.bump(played); }\n/'" \
+  "the_way_kit_s_random_turns_agree_with_the_engine"
+expect window_open_after_the_card_left_play "test result: FAILED" \
+  "edit src/turn.rs 's/if self\.when == When::ActionResolved \&\& matches!/if false \&\& matches!/'" \
+  "a_replay_that_moves_the_card_to_the_mat_closes_its_window"
+# Encoding version 2 (m1-encoding-v2): setup refusing a game with a landscape; the other player's
+# Debt written where a player's own belongs; the card under an Estate token off by one in the
+# row; Way of the Mouse's card left out of the row; the landscape list in the engine's order and
+# not ascending; a game's possessed-trash zones left out of the row's zones.
+expect check_setup_refuses_a_landscape "test result: FAILED" \
+  "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if !obs.landscapes().is_empty() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
+  "_is_accepted_at_setup_and_its_row_carries"
+expect debt_of_the_other_player "test result: FAILED" \
+  "edit src/encode.rs 's/i16::from\(obs\.debt\(p\)\)/i16::from(obs.debt(p.other()))/'" \
+  "a_row_carries_each_players_debt"
+expect heir_card_off_by_one "test result: FAILED" \
+  "edit src/encode.rs 's/heir\.flatten\(\)\.map_or\(-1, card_number\)/heir.flatten().map_or(-1, |c| card_number(c) + 1)/'" \
+  "a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase"
+expect way_card_missing_from_the_row "test result: FAILED" \
+  "edit src/encode.rs 's/row\[f::MOUSE\.offset\] = obs\.mouse\(\)\.map_or\(-1, card_number\);/row[f::MOUSE.offset] = -1;/'" \
+  "a_game_with_a_way_is_accepted_at_setup_and_its_row_carries_the_way"
+expect landscapes_not_ascending "test result: FAILED" \
+  "edit src/encode.rs 's/\n        slots\[\.\.named\.len\(\)\]\.sort_unstable\(\);//'" \
+  "a_changed_entry_of_a_landscape_field_is_a_difference"
+expect capped_game_passes_the_lossless_check "test result: FAILED" \
+  "edit src/batch.rs 's/self\.differences > 0 \|\| self\.capped > 0 \|\| self\.unreached > 0/self.differences > 0 || self.unreached > 0/'" \
+  "a_lossless_tally_fails_on_a_capped_game"
+expect limited_share_line_ignored "test result: FAILED" \
+  "edit src/batch.rs 's/ \|\| too_many_limited//'" \
+  "a_lossless_tally_fails_on_a_capped_game"
+expect limited_game_dropped_from_the_lossless_count "test result: FAILED" \
+  "edit src/batch.rs 's/r\.limited \+= 1;//'" \
+  "a_game_past_the_turn_limit_is_limited_in_the_lossless_tally"
+expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
+  "edit src/batch.rs 's/(if decisions == limits\.decisions \{\s*r\.)capped/\$1limited/'" \
+  "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
+expect ended_game_without_its_final_supply "test result: FAILED" \
+  "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect limited_game_counted_as_a_win "test result: FAILED" \
+  "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect row_past_the_turn_limit_not_cut "test result: FAILED" \
+  "edit src/batch.rs 's/w\.turn <= self\.turn_limit/w.turn <= self.turn_limit + 5/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FAILED" \
+  "edit src/turn.rs 's/s\.empty_supply_piles\(\) >= 3/s.empty_supply_piles() >= 4/'" \
+  "a_row_gives_back_every_reader_it_carries_in_possessed_turns"
+expect cut_game_compared_one_turn_short "test result: FAILED" \
+  "edit src/batch.rs 's/if s\.turn\.number > limits\.turns/if s.turn.number >= limits.turns/'" \
+  "a_cut_game_is_compared_up_to_and_at_the_first_decision_past_the_limit"
+expect refused_pool_taken_as_the_largest "test result: FAILED" \
+  "edit src/batch.rs 's/if let Err\(e\) = accepts\(&obs\) \{\s*return Some\(e\);\s*\}/let _ = accepts(&obs);/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+expect supply_play_forgotten_at_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == TURN && \*place == Place::PlayCounts/e.verb == CLEANUP \&\& *place == Place::PlayCounts/'" \
+  "a_supply_play_is_forgotten_after_a_turn_start"
+expect turn_marker_at_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player, cards: Counts::default\(\), moved: 0, at: None \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0, at: None \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0, at: None });/'" \
+  "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
+# A hand drawn under Possession left out of the play rule of `forgotten`: the pair whose drawn
+# hand went to the discard pile at Clean-up and into the deck by the shuffle fails again
+# (m1-possessed-leak, pair 6474 of possessed_worlds at seed 20261222, pool 35).
+expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::InPlay)/'" \
+  "a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten"
+# Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
+# player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
+# card left out of its owner's cards; the Event offered with Debt outstanding; the self-check's
+# record missing an Estate's play of its card.
+expect event_bought_twice "test result: FAILED" \
+  "edit src/turn.rs 's/\.is_some_and\(\|e\| e\.once_per_game\(\)\) && tokens\.events_used >> i & 1 != 0/.is_some_and(|e| e.once_per_game()) \&\& false/'" \
+  "the_event_is_offered_only_when_it_can_be_bought"
+expect estates_actions_in_another_player_s_turn "test result: FAILED" \
+  "edit src/state.rs 's/self\.tokens\[self\.turn\.player\.index\(\)\]\.inherited != Heir::NotBought/self.tokens.iter().any(|t| t.inherited != Heir::NotBought)/'" \
+  "estates_are_actions_only_in_the_buyer_s_turns"
+expect inheritance_gains_the_card "test result: FAILED" \
+  "edit src/turn.rs 's/Some\(k\) => apply\(s, player, Move::Inherit\(k\), chance\),/Some(k) => apply(s, player, Move::Gain(k, GainTo::Discard), chance),/'" \
+  "buying_uses_a_buy_and_seven_coins_and_gains_nothing the_purchase_and_the_card_under_the_token"
+expect band_of_misfits_plays_an_estate "test result: FAILED" \
+  "edit src/cards/dark_ages/band_of_misfits.rs 's/types\.has\(Types::ACTION\) && !types\.has\(Types::COMMAND\) && !types\.has\(Types::DURATION\) && cost\.lt\(this\)/types.has(Types::ACTION) \&\& !types.has(Types::DURATION) \&\& cost.lt(this)/'" \
+  "band_of_misfits_and_overlord_cannot_play_an_estate"
+expect set_aside_card_not_its_owner_s "test result: FAILED" \
+  "edit src/zones.rs 's/for a in self\.kept_aside\.as_slice\(\)\.iter\(\)\.filter\(\|a\| a\.owner == Some\(p\)\) \{/for a in self.kept_aside.as_slice().iter().filter(|_| false) {/'" \
+  "buying_uses_a_buy_and_seven_coins_and_gains_nothing selfcheck_runs_clean_with_the_event"
+expect event_offered_with_debt "test result: FAILED" \
+  "edit src/turn.rs 's/if t\.buys == 0 \|\| tokens\.debt > 0 \{/if t.buys == 0 {/'" \
+  "the_event_is_offered_only_when_it_can_be_bought"
+expect record_misses_the_heir_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
+  "selfcheck_runs_clean_with_the_event"
+expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if p\.open\.card == id::ESTATE && p\.hi > 0 && p\.asks_left\(\) \{/if p.open.card == id::ESTATE \&\& p.hi > 0 {/'" \
+  "a_throne_room_s_pick_above_an_estate_keeps_the_record"
+expect heir_ask_unsure_above_a_throne_room_with_picks_left "test result: FAILED" \
+  "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asks_left\(\) && by != id::VASSAL \{\n                return HeirAsk::No;\n            \}\n//'" \
+  "a_throne_room_s_pick_above_an_estate_keeps_the_record"
+expect heir_ask_ignores_a_vassal_below_the_estate "test result: FAILED" \
+  "edit src/selfcheck.rs 's/return if other \|\| below \{/return if other {/'" \
+  "heir_ask_is_unsure_with_a_vassal_record_below_the_estate"
+expect library_reads_printed_types "test result: FAILED" \
+  "edit src/cards/dominion/library.rs 's/did\.card\.filter\(\|&c\| h\.state\(\)\.types_of\(c\)\.has\(Types::ACTION\)\)/did.card.filter(|\&c| crate::ids::info(h.state().id(c)).types.has(Types::ACTION))/'" \
+  "library_may_set_aside_an_estate_only_in_the_buyer_s_turns"
+expect no_action_buys_reads_printed_types "test result: FAILED" \
+  "edit src/turn.rs 's/let action = s\.types_of\(k\)\.has\(Types::ACTION\);/let action = crate::ids::info(s.id(k)).types.has(Types::ACTION);/'" \
+  "no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns"
+expect discard_aside_reads_printed_types "test result: FAILED" \
+  "edit src/turn.rs 's/only\.is_none_or\(\|t\| s\.types_of\(k\)\.has\(Types\(1 << t\)\)\)/only.is_none_or(|t| crate::ids::info(s.id(k)).types.has(Types(1 << t)))/'" \
+  "discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns"
+expect fear_reads_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/        s\.types_of\(a\)\.has\(Types::ACTION/        crate::ids::info(s.id(a)).types.has(Types::ACTION/'" \
+  "fear_may_discard_an_estate_only_in_the_buyer_s_turns"
+expect locusts_reads_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/locusts.rs 's/let shares = s\.types_of\(card\)\.has\(s\.types_of\(self\.was\)\);/let shares = crate::ids::info(s.id(card)).types.has(crate::ids::info(s.id(self.was)).types);/'" \
+  "locusts_may_gain_an_estate_only_in_the_buyer_s_turns"
+
+# Traits (m1-traits): Reckless followed once; followed once in Throne Room's later plays; the Way
+# followed twice; a returned card left in the discard pile too; the cards of a kind that stay
+# returned; Cheap lowering every pile; a Trait accepted on a Victory pile; a game with a Trait
+# encoded; the second time's frame left out of the bounds of the chain and of the innermost play;
+# the self-check's record blind to the second time; the start of the second time not read.
+expect reckless_followed_once "test result: FAILED" \
+  "edit src/cards/plunder/reckless.rs 's/follow: 2, cheaper: 0/follow: 1, cheaper: 0/'" \
+  "smithy_draws_twice_in_one_play_and_returns_to_its_pile"
+expect reckless_followed_once_under_throne_room "test result: FAILED" \
+  "edit src/turn.rs 's/(plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);)/let held = s.landscapes; s.landscapes.traits = crate::state::Inline::filled((played, 0)); \$1 s.landscapes = held;/'" \
+  "throne_room_on_a_reckless_card_is_two_plays_of_two selfcheck_runs_clean_with_the_traits"
+expect the_way_followed_twice "test result: FAILED" \
+  "edit src/card.rs 's/(let ran = crate::cards::Impl::of\(way\)\.is_some_and\(\|w\| w\.way\(self\.s, self\.steps, me\)\);)/\$1 if crate::turn::follow(self.s, me.card()) > 1 { let _ = crate::cards::Impl::of(way).map(|w| w.way(self.s, self.steps, me)); }/'" \
+  "the_way_is_followed_once_and_the_card_returns"
+expect returned_card_also_in_the_discard_pile "test result: FAILED" \
+  "edit src/zones.rs 's/(self\.supply\.counts = self\.supply\.counts\.with\(card, self\.supply\.counts\.get\(card\) \+ n\);)/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
+  "row_return_from_play selfcheck_runs_clean_with_the_traits"
+expect a_staying_card_returned "test result: FAILED" \
+  "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, pile\)/Move::ReturnFromPlay(Default::default(), pile)/'" \
+  "caravan_draws_twice_now_and_twice_next_turn_then_returns"
+expect cheap_lowers_every_pile "test result: FAILED" \
+  "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == s\)/filter(move |\&\&(pile, _)| pile == s || true)/'" \
+  "the_cards_of_the_pile_cost_one_less_and_never_below_zero"
+expect trait_on_a_victory_pile_accepted "test result: FAILED" \
+  "edit src/setup.rs 's/self\.piles\.as_slice\(\)\.contains\(&c\) && \(t\.has\(Types::ACTION\) \|\| t\.has\(Types::TREASURE\)\)/self.piles.as_slice().contains(\&c) \&\& t.0 != 0/'" \
+  "setup_refuses_a_pile_the_trait_cannot_take"
+expect setup_refuses_a_trait_again "test result: FAILED" \
+  "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if obs.traits().next().is_some() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
+  "a_kingdom_with_each_trait_is_played_to_the_end"
+expect second_time_missing_from_the_chain_bound "test result: FAILED" \
+  "edit src/setup.rs 's/ \+ self\.again_levels\(table, &plays\)//'" \
+  "the_deepest_chain_reaches_the_stack_bound"
+expect record_blind_to_the_second_time "test result: FAILED" \
+  "edit src/selfcheck.rs 's/1 \+ u8::from\(asking\.is_some\(\) && asking == self\.reckless\)/{ let _ = asking; 1 }/'" \
+  "the_kit_s_random_turns_with_reckless_agree_with_the_engine"
+expect second_time_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
+  "a_reckless_card_s_second_time_and_its_return_are_read"
+expect second_time_read_with_a_hidden_count "test result: FAILED" \
+  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0, at: None \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _, at: None };/'" \
+  "the_start_of_a_second_time_alone_tells_two_worlds_apart"
+
+# Tomb and Pooka (m1-tomb-pooka): Tomb never fired; its token to the possessor; its token only on
+# the trasher's own turn; one window for the cards trashed at once; those windows left out of the
+# stack bound; the Heirloom added without removing a Copper; the replaced Coppers taken from the
+# pile; Pooka's choice open to Cursed Gold; four cards drawn after no trash; Cursed Gold in "play
+# all"; a game with Tomb encoded; the self-check's records blind to the tokens and to the starting
+# decks.
+expect tomb_never_fired "test result: FAILED" \
+  "edit src/turn.rs 's/imp\.fire\(i, &\*s, steps, fired\);/let _ = (imp, i);/'" \
+  "chapel_gives_a_token_for_each_of_four_cards selfcheck_runs_clean_with_tomb_and_pooka"
+expect tomb_s_token_to_the_possessor "test result: FAILED" \
+  "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let p = if p == s.turn.player { s.turn.controller } else { p };/'" \
+  "a_possessed_player_takes_and_keeps_the_tokens_of_cards_that_come_back"
+expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
+  "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
+  "the_victim_of_a_bandit_takes_the_token"
+expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
+  "edit src/turn.rs 's/for \(k, n\) in picked\.iter\(\) \{\n(\s+)for _ in 0\.\.n \{/for (k, _) in picked.iter().take(1) {\n\$1for _ in 0..1 {/'" \
+  "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
+expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
+  "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
+  "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
+expect heirloom_without_removing_a_copper "test result: FAILED" \
+  "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
+  "each_player_starts_with_the_heirloom_in_place_of_a_copper selfcheck_runs_clean_with_tomb_and_pooka"
+expect replaced_coppers_taken_from_the_pile "test result: FAILED" \
+  "edit src/setup.rs 's/\{ coppers \* Player::COUNT as u8 \}/{ STARTING_COPPER * Player::COUNT as u8 }/'" \
+  "each_player_starts_with_the_heirloom_in_place_of_a_copper selfcheck_runs_clean_with_tomb_and_pooka"
+expect pooka_trashes_a_cursed_gold "test result: FAILED" \
+  "edit src/cards/nocturne/pooka.rs 's/ && s\.id\(c\) != id::CURSED_GOLD//'" \
+  "cursed_gold_alone_cannot_be_trashed"
+expect pooka_draws_after_no_trash "test result: FAILED" \
+  "edit src/cards/nocturne/pooka.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().draw(self.owner, 4); return };/'" \
+  "a_treasure_is_trashed_for_four_cards_or_nothing_happens"
+expect play_all_plays_cursed_gold "test result: FAILED" \
+  "edit src/cards/nocturne/cursed_gold.rs 's/Autoplay::Unsafe/Autoplay::Safe/'" \
+  "played_it_gives_three_coins_and_a_curse_and_play_all_never_plays_it"
+expect tomb_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/find\(\|&&c\| c == id::TOMB\)/find(|\&\&c| c == id::TOMB \&\& false)/'" \
+  "a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not"
+expect trash_record_blind_to_the_tokens "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(tokens != owed\)\.then/(tokens.len() != owed.len()).then/'" \
+  "the_trash_record_reports_a_wrong_token_and_a_wrong_trash"
+expect start_check_blind_to_the_decks "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
+  "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
+# The turn and the Traits in the row (encoding version 3). The first two write a fact only one
+# player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
+# the observation takes it from the other player's hand, and the two rows of one state differ.
+expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
+  "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
+expect row_wraps_the_turn_s_coins "test result: FAILED" \
+  "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_calls_a_possessed_turn_ordinary "test result: FAILED" \
+  "edit src/encode.rs 's/\(_, true\) => POSSESSED_TURN,/(_, true) => ORDINARY_TURN,/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
+  "edit src/encode.rs 's/row\[at\] = i16::from\(n\);/if at != f::MOUSE_PLAYED.offset {\n            row[at] = i16::from(n);\n        }/'" \
+  "a_row_counts_the_plays_of_the_way_s_card"
+expect row_names_no_pile_for_a_trait "test result: FAILED" \
+  "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
+  "a_game_with_a_trait_is_accepted_and_its_row_names"
+# Seaside, pool 40.
+expect bazaar_gives_one_action "test result: FAILED" \
+  "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
+  "cards::seaside::bazaar::"
+expect fishing_village_owes_nothing "test result: FAILED" \
+  "edit src/cards/seaside/fishing_village.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
+  "cards::seaside::fishing_village::"
+expect merchant_ship_pays_one_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/merchant_ship.rs 's/h\.plan\(\)\.add_coins\(2\);/h.plan().add_coins(1);/'" \
+  "cards::seaside::merchant_ship::"
+expect wharf_gives_no_buy_next_turn "test result: FAILED" \
+  "edit src/cards/seaside/wharf.rs 's/(p\.draw\(f\.player, 2\);\n        )p\.add_buys\(1\);/\$1/'" \
+  "cards::seaside::wharf::"
+expect cutpurse_reveals_instead_of_discarding "test result: FAILED" \
+  "edit src/cards/seaside/cutpurse.rs 's/p\.discard\(victim, copper, Loc::Hand\(victim\)\)/p.reveal_hand(victim)/'" \
+  "cards::seaside::cutpurse::"
+expect salvager_pays_one_coin "test result: FAILED" \
+  "edit src/cards/seaside/salvager.rs 's/p\.add_coins\(coins\);/p.add_coins(coins.min(1));/'" \
+  "cards::seaside::salvager::"
+expect warehouse_discards_two "test result: FAILED" \
+  "edit src/cards/seaside/warehouse.rs 's/min\(3\) as u8/min(2) as u8/'" \
+  "cards::seaside::warehouse::"
+expect lookout_discards_nothing "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner \}\);//'" \
+  "cards::seaside::lookout::"
+expect lookout_shows_the_cards_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "cards::seaside::lookout::"
+expect sea_chart_takes_any_card "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/is_some_and\(\|k\| s\.count\(Loc::InPlay\(self\.owner\), k\) > 0\)/is_some()/'" \
+  "cards::seaside::sea_chart::"
+expect tactician_owes_with_an_empty_hand "test result: FAILED" \
+  "edit src/cards/seaside/tactician.rs 's/if h\.hand_size\(me\.owner\(\)\) == 0 \{/if h.hand_size(me.owner()) == u16::MAX {/'" \
+  "cards::seaside::tactician::"
+expect sea_witch_curses_nobody "test result: FAILED" \
+  "edit src/cards/seaside/sea_witch.rs 's/p\.attack_others\(me, Hit\);/let _ = Hit;/'" \
+  "cards::seaside::sea_witch::"
+expect tide_pools_discards_one "test result: FAILED" \
+  "edit src/cards/seaside/tide_pools.rs 's/min\(2\) as u8/min(1) as u8/'" \
+  "cards::seaside::tide_pools::"
+expect astrolabe_left_out_of_play_all "test result: FAILED" \
+  "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
+  "cards::seaside::astrolabe::"
+expect owed_record_blind_to_the_counts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
+  "the_owed_record_reports_a_wrong_count_and_a_card_gone"
+# The records read from the public log: a second play a Throne Room out of play gives counted as
+# owed; a Royal Carriage's replay taken for that second play; the pick of a replayed Throne Room
+# asked in the name of the play below it; Tactician's discard not read; a play by the Way counted;
+# the first turn a step starts not compared, and only the last one kept; a replay the record cannot
+# tell not counted. And pool 0 taken for the smallest pool.
+expect owed_record_counts_a_lost_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/lost = self\.picks\[i\]\.1;/lost \&= self.picks[i].1;/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_takes_a_replay_for_the_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !std::mem::take\(&mut call\) \{/ \&\& (!std::mem::take(\&mut call) || true) {/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
+  "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if by != id::TACTICIAN \{/if by != id::TACTICIAN \&\& false {/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect started_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect only_the_last_started_turn_kept "test result: FAILED" \
+  "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
+  "a_turn_that_passes_within_a_step_is_compared"
+expect opened_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_opened\(\)\.iter\(\)\.find_map/steps.take_opened().iter().skip(1).find_map/'" \
+  "the_step_that_closes_the_start_of_turn_window_is_compared"
+expect opened_hand_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && now\.hand != hand\)/ \&\& false)/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect opened_hand_compared_when_it_may_run_short "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(at\.hand >= gone && /(/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect debt_paid_in_the_window_not_read "test result: FAILED" \
+  "edit src/selfcheck.rs 's/now\.coins \+ at\.debt - now\.debt/now.coins/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect untold_replay_not_counted "test result: FAILED" \
+  "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
+  "a_replay_the_record_cannot_tell_is_read_from_the_log"
+expect pool_0_taken_for_the_smallest "test result: FAILED" \
+  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
+
+# Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
+# hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
+# pile offered to a card that gains from the Supply; a card a Will-o'-Wisp leaves on the deck
+# forgotten by the other player; its line at three coins; a Gold for fewer than three cards; the
+# order at the end of a possessed turn not asked; the Boons kept in front of players shuffled in,
+# or never discarded, or received out of the receiver's turn without a stop; the Boons left out of
+# the bounds; a game with Druid encoded; the self-check's record blind to Druid's three, looking on
+# the deck for a shown card drawn since, or blind to the other player forgetting that card in the
+# hand; a receipt of one of Druid's Boons left out of the public log.
+expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
+  "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
+  "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
+expect river_s_gift_before_the_next_hand "test result: FAILED" \
+  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
+  "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
+expect empty_wisp_pile_ends_the_game "test result: FAILED" \
+  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.filter\(empty\)/.filter(empty)/'" \
+  "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
+expect wisps_offered_as_a_supply_card "test result: FAILED" \
+  "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \
+  "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
+expect shown_card_forgotten_by_the_other_player "test result: FAILED" \
+  "edit src/zones.rs 's/(Move::RevealInPlace\(n\) => )self\.look\(p, n, l, pick\),/\$1\{ let d = self.look(p, n, l, pick); let deck = \&mut self.own[p.index()].deck; if let Some(ix) = deck.at(0) { deck.cells[ix] = deck.cells[ix].without(p.other()); } d \}/'" \
+  "the_card_turned_up_goes_to_the_hand_up_to_two_coins selfcheck_runs_clean_with_druid"
+expect wisp_takes_a_card_of_three_coins "test result: FAILED" \
+  "edit src/cards/nocturne/will_o_wisp.rs 's/Cost::coins\(2\)/Cost::coins(3)/'" \
+  "the_card_turned_up_goes_to_the_hand_up_to_two_coins"
+expect sky_s_gift_gold_for_two_cards "test result: FAILED" \
+  "edit src/cards/nocturne/the_sky_s_gift.rs 's/sel\.len\(\) == 3/sel.len() >= 2/'" \
+  "the_sky_s_gift_gives_a_gold_for_three_cards_only"
+expect possessed_trash_returned_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/self\.when == When::TurnEnd && waiting\.get\(\)/self.when == When::TurnEnd \&\& false/'" \
+  "the_possessor_orders_the_river_s_gift_and_the_return_of_the_trash"
+expect kept_boons_shuffled_into_the_deck "test result: FAILED" \
+  "edit src/turn.rs 's/(fate\.boons = core::mem::take\(&mut fate\.boons_discard\))/\$1 | s.tokens[1].kept_boons/'" \
+  "the_deck_is_the_discard_pile_shuffled_and_nothing_else"
+expect kept_boons_never_discarded "test result: FAILED" \
+  "edit src/turn.rs 's/s\.fate\.boons_discard \|= core::mem::take\(&mut tokens\.kept_boons\);/let _ = \&tokens;/'" \
+  "a_kept_boon_stays_in_front_of_its_receiver_until_clean_up"
+expect kept_boon_received_out_of_turn "test result: FAILED" \
+  "edit src/turn.rs 's/player == s\.turn\.player \|\| !imp\.keep_until_cleanup\(\)/true/'" \
+  "a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn"
+expect boons_left_out_of_the_bounds "test result: FAILED" \
+  "edit src/setup.rs 's/cards\.extend\(BOONS\);/cards.extend(\&BOONS[..0]);/'" \
+  "druid_bounds_and_the_kingdoms_setup_refuses"
+expect druid_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/obs\.druid_boons\(\)\.next\(\)\.is_some\(\)/false/'" \
+  "a_game_with_druid_is_refused_by_the_encoding_and_not_drawn_for_it"
+expect druid_record_blind_to_the_three "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
+  "the_druid_record_reports_each_difference"
+expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
+  "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_receipt_left_out_of_the_log "test result: FAILED" \
+  "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
+  "selfcheck_runs_clean_with_druid"
+
+# Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
+# ends, not as it begins; Miserable's points counted again when it is turned over; the card put back
+# for Haunting shown; Famine's cards put back without the shuffle, left set aside, or not shuffled
+# when it puts none back; a Hex received by one player alone left out of the discard pile; a player
+# Moat protected following the Hex; Deluded returned with no effect on the turn; the Hexes left out of
+# the bounds; a game with Werewolf encoded; the self-check's record blind to the States; the
+# observation check forgetting all Famine revealed.
+expect a_hex_for_each_player "test result: FAILED" \
+  "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
+expect deluded_returned_after_the_buy_phase "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart, live: Live::Held\(StateCard::Deluded\)/when: When::TurnEnd, live: Live::Held(StateCard::Deluded)/'" \
+  "deluded_keeps_actions_out_of_one_buy_phase selfcheck_runs_clean_with_werewolf"
+expect miserable_counted_again_when_turned_over "test result: FAILED" \
+  "edit src/cards/nocturne/miserable_twice_miserable.rs 's/-4/-6/'" \
+  "misery_costs_two_points_then_four"
+expect haunting_shows_the_card "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/plan\(\)\.topdeck/plan().reveal_topdeck/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards selfcheck_runs_clean_with_werewolf"
+expect famine_without_the_shuffle "test result: FAILED" \
+  "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest selfcheck_runs_clean_with_werewolf"
+expect famine_leaves_the_cards_aside "test result: FAILED" \
+  "edit src/cards/nocturne/famine.rs 's/    plan\.shuffle_aside_into_deck\(p\);\n//'" \
+  "selfcheck_runs_clean_with_werewolf"
+expect famine_shuffles_only_what_it_puts_back "test result: FAILED" \
+  "edit src/zones.rs 's/if n == 0 && o\.deck\.cells\(\)\.iter\(\)\.all\(\|c\| c\.card\(\)\.is_none\(\)\) \|\|/if n == 0 ||/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest"
+expect single_hex_never_discarded "test result: FAILED" \
+  "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
+  "one_player_receives_the_next_hex_and_it_is_discarded"
+expect protected_player_follows_the_hex "test result: FAILED" \
+  "edit src/turn.rs 's/if !s\.zones\.find\(me\.host\)\.is_some_and\(\|r\| r\.unaffected\(victim\)\) \{/if s.zones.find(me.host).is_some() {/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody throne_room_and_reckless_do_it_twice"
+expect states_left_out_of_the_buy_window "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
+  "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"
+expect hexes_left_out_of_the_bounds "test result: FAILED" \
+  "edit src/setup.rs 's/cards\.extend\(HEXES\);/cards.extend(\&HEXES[..0]);/'" \
+  "werewolf_bounds_and_the_kingdoms_setup_refuses"
+expect werewolf_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/if obs\.has_hexes\(\)/if false \&\& obs.has_hexes()/'" \
+  "a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it"
+expect hex_record_blind_to_the_states "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
+  "the_hex_record_reports_each_difference"
+expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect turn_s_start_missing_from_the_journal "test result: FAILED" \
+  "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/        played\(before, p, card, 1, out\);/        let _ = (before, p);\n        *out.entry(card).or_default() += 1;/'" \
+  "a_call_counted_from_the_log_counts_the_card_under_the_token"
+expect haunting_checked_in_a_later_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
+  "the_card_put_back_for_haunting_is_checked_in_its_own_step_only"
+expect famine_s_whole_reveal_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
+  "famine_forgets_the_cards_it_shuffled_back_and_no_others"
+# Fear asking a hand of four, or reading printed types when it looks for a card to ask for;
+# Haunting asking a hand of three.
+expect fear_asks_from_four_cards "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/h\.hand_size\(p\) < 5/h.hand_size(p) < 4/'" \
+  "fear_takes_an_action_or_a_treasure_from_five_cards"
+expect fear_looks_at_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/s\.types_of\(c\)\.has/crate::ids::info(s.id(c)).types.has/'" \
+  "fear_asks_for_an_inherited_estate"
+expect haunting_asks_from_three_cards "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/h\.hand_size\(p\) >= 4/h.hand_size(p) >= 3/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards"
+
+# Cards that look at a deck or turn a pile over, each showing more than its instructions say: the
+# step, the marks and the log agree, so only the rules written in the checker tell (obscheck.rs,
+# REVEALS_IN_PLACE, may_show). The last marks a whole deck on its way to the discard pile.
+expect lookout_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect sea_chart_reveals_two "test result: FAILED" \
+  "edit src/cards/seaside/sea_chart.rs 's/reveal_in_place\(me\.owner\(\), 1\)/reveal_in_place(me.owner(), 2)/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect war_reveals_the_card_under_the_last "test result: FAILED" \
+  "edit src/cards/nocturne/war.rs 's/(p\.trash\(owner, card, Loc::Aside\(owner\)\);)/\$1 p.reveal_in_place(owner, 1);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_shows_the_pile_whatever_it_took "test result: FAILED" \
+  "edit src/cards/nocturne/bad_omens.rs 's/if held < 2 \{/if held < 99 {/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+expect bad_omens_marks_the_deck_it_discards "test result: FAILED" \
+  "edit src/zones.rs 's/cell\.card\(\)\.filter\(\|\(_, s\)\| s\.by\(p\.other\(\)\)\)/cell.card().filter(|_| false)/; s/(let moving = o\.deck\.contents\(\);\n        let Some\(top\) = pick\.top\(p, &moving\) else \{ return NONE \};)/\$1 o.discard_seen.add_all(\&moving);/'" \
+  "the_cards_that_look_or_reveal_show_only_what_they_may"
+
+# What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
+# places, held, read_apart): a deck card that only the engine's marks show the viewer fails the
+# pair, whether the mark or the card's own step shows too much (Sentry's look, the card under
+# the one Will-o'-Wisp reveals); a passing top of the discard pile is forgotten when the pile's
+# marks hold it or it may have left, and not otherwise; and what a step showed is compared where
+# it lies at the end of the step.
+expect a_look_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/Move::Look\(n\) => self\.look\(p, n, l, pick\)/Move::Look(n) => self.look(p, n, Seen::BOTH, pick)/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect sentry_reveals_what_it_looks_at "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/p\.look_top\(me\.owner\(\), 2\);/p.reveal_in_place(me.owner(), 2);/'" \
+  "two_worlds_the_viewer_cannot_tell_apart_observe_the_same"
+expect a_reveal_marks_the_card_under_it "test result: FAILED" \
+  "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\) && ra == rb \{/if false {/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_shuffled_discard_explains_no_mark_of_the_hand "test result: FAILED" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_decks\(&vb\)/if va.but_the_decks(\&vb)/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_shuffled_discard_explains_a_mark_of_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/let \[ra, rb\] = \[read_a, read_b\]\.map\(\|r\| lasting\(&forgotten_by_famine\(r\)\)\);/let [ra, rb] = [read_a.clone(), read_b.clone()];/'" \
+  "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_card_in_the_hand_read_by_its_verb "test result: FAILED" \
+  "edit src/obscheck.rs 's/    in_one_hand\((&but_the_held\(&lasting\(&forgotten_by_famine\(read\)\), s, viewer\))\)/    (\$1).clone()/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect the_cards_of_the_hand_not_compared "test result: FAILED" \
+  "edit src/obscheck.rs 's/verb: IN_HAND, player, cards, moved,/verb: IN_HAND, player, cards: { let _ = cards; Counts::default() }, moved,/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect any_card_may_reveal_in_place "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
+  "a_deck_card_only_the_marks_show_fails_the_pair"
+expect a_passing_top_forgotten_whatever_the_marks "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.cards\.iter\(\)\.all\(\|\(k, _\)\| known\.get\(k\) > 0\)/{ let _ = known; true }/'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_passing_top_never_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == TOP && place == Place::Discard && /false \&\& place == Place::Discard \&\& /'" \
+  "a_top_covered_in_the_step_is_forgotten_only"
+expect a_top_that_left_the_pile_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/if x\.verb == TOP && \(e\.moved > 0/if false \&\& (e.moved > 0/'" \
+  "a_top_that_may_have_left_the_pile_is_forgotten"
+expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/let place = if e\.verb == REVEALED \{/let place = if matches!(e.verb, REVEALED | DRAWN_POSSESSED) {/'" \
+  "on_either_side_of_a_clean_up_are_read_apart"
+expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
+  "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
+  "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_shuffle_that_left_nothing_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == SHUFFLE \|\| e\.verb == TOP/e.verb == TOP/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_taken_openly_read_as_drawn "test result: FAILED" \
+  "edit src/obscheck.rs 's/let verb = if openly \{ TAKEN_OPENLY \} else \{ TAKEN \};/let verb = if openly { TAKEN } else { TAKEN };/; s/\(TAKEN_OPENLY, Place::Deck\(ix\)\) if e\.at == Some\(ix\) => Place::Nowhere/(TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_below_that_left_moves_nothing "test result: FAILED" \
+  "edit src/obscheck.rs 's/is_some_and\(\|at\| at < ix\)/is_some_and(|at| at > 999 \&\& at < ix)/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
+expect a_shuffle_forgets_the_open_group "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::TurnedUp)/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_group_gone_unshown_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
+
+if [[ $list == yes ]]; then
+  exit 0
+fi
+if [[ $sharded == yes ]]; then
+  echo "check_mutations: shard $shard_k/$shard_n runs ${#names[@]} of $total mutations"
+fi
+# A run that checks nothing must not pass: a CI job on an empty shard would be green for no work.
+if ((${#names[@]} == 0)); then
+  echo "check_mutations: nothing to check (shard $shard_k/$shard_n of $total mutations holds none)" >&2
+  exit 2
+fi
+
+cores=$(getconf _NPROCESSORS_ONLN)
+threads=${CHECK_THREADS:-$((cores < 12 ? cores : 12))}
+((threads > 12)) && threads=12
+workers=${MUTATION_JOBS:-$((threads < 6 ? threads : 6))}
+((workers > threads)) && workers=$threads
+jobs=$((threads / workers))
+echo "check_mutations: $workers workers x $jobs cargo jobs = $((workers * jobs)) threads (CHECK_THREADS $threads)"
+for ((w = 0; w < workers; w++)); do
+  (
+    export CARGO_TARGET_DIR="$targets/$w" CARGO_BUILD_JOBS=$jobs
+    for ((i = w; i < ${#names[@]}; i += workers)); do
+      check "$i"
+    done
+  ) &
+done
+wait
+mutations=${#names[@]}
+for name in "${names[@]}"; do
+  if [[ -e "$work/$name.result" ]]; then
+    cat "$work/$name.result"
+  else
+    echo "FAIL $name: no result"
+  fi
+  grep -q '^ok ' "$work/$name.result" 2>/dev/null || failures=$((failures + 1))
+done
+echo "mutations: $((mutations - failures)) of $mutations rejected for the stated reason ($workers workers)"
+# The seconds each mutation took (whole seconds, as its worker saw them): a measure, not a verdict.
+for ((i = 0; i < ${#names[@]}; i++)); do
+  [[ -e "$work/${names[i]}.seconds" ]] && echo "seconds ${indexes[i]} ${names[i]}: $(cat "$work/${names[i]}.seconds")"
+done
+
+# Two effects written in one hook in an order the engine would run differently cannot be
+# written: steps run in the order the hook wrote them, by construction. The unit test
+# frame::tests::plan_runs_in_written_order checks the one place that turns a plan into stack order.
+if [[ $unit_tests == no ]]; then
+  echo "unit tests: skipped, the caller ran them"
+  exit "$failures"
+fi
+tests_out=$(CARGO_BUILD_JOBS=$threads cargo test --quiet --locked --lib 2>&1 || true)
+passed=$(grep -Eo '[0-9]+ passed' <<<"$tests_out" | head -1 | cut -d' ' -f1)
+if grep -q 'test result: ok' <<<"$tests_out"; then
+  echo "unit tests: ${passed:-0} passed"
+else
+  echo "FAIL unit tests"
+  tail -20 <<<"$tests_out"
+  failures=$((failures + 1))
+fi
+
+exit "$failures"
