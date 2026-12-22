@@ -4377,6 +4377,31 @@ mod tests {
         assert_eq!(merged, larger, "the smaller tally first, the larger merged after it");
     }
 
+    /// `clone_from` gives the state, whatever the target held: at each decision into a state of
+    /// some decisions before, with a deeper stack and with a shallower one.
+    #[test]
+    fn clone_from_makes_the_target_equal_whatever_it_held() {
+        let (mut deeper, mut shallower) = (0, 0);
+        for seed in 0..20 {
+            let (mut rng, mut agent) = (Capped::test(seed), Rng::new(seed));
+            let mut s = random_kingdom(&mut agent).start(Rules::default(), &mut rng).expect("runs");
+            let mut held = s;
+            for n in 0.. {
+                let Some(d) = s.decision() else { break };
+                if n % 3 == 0 {
+                    deeper += (held.stack.len() > s.stack.len()) as u32;
+                    shallower += (held.stack.len() < s.stack.len()) as u32;
+                    held.clone_from(&s);
+                    assert!(held == s, "seed {seed}, decision {n}");
+                }
+                let c = choose(Agent::Uniform, d, &s.legal(), &mut agent);
+                s.step(c, &mut rng).expect("legal");
+            }
+        }
+        println!("targets with a deeper stack {deeper}, with a shallower one {shallower}");
+        assert!(deeper > 0 && shallower > 0);
+    }
+
     /// `replay_check` reports a replay that ends in another state, and a copy whose step parts
     /// from the original's (the second review of pull request 16, S4).
     #[test]

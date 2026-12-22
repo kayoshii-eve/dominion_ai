@@ -399,8 +399,8 @@ impl PlayRef {
 }
 
 /// In-play records. When every record is pinned, `enter_play` refuses the card (capacity
-/// table, B4). 256 is the measured middle size (design document, the capacity of in-play
-/// records), below the ceiling of 471 that the conservative rule of `tools/cards/capacity.py`
+/// table, B4). 256 is a measured size (design document, the capacity of in-play records), below
+/// the ceiling of 471 that the conservative rule of `tools/cards/capacity.py`
 /// gives for the full game. The test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
 /// (`setup.rs`) fails when a card unit's row puts a legal kingdom over this.
 pub(crate) const IN_PLAY_CAP: usize = 256;
