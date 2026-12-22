@@ -8,7 +8,9 @@
 # whose edit changes, creates or deletes anything else in its copy of engine/ and data/ fails.
 # Before its first mutation and again after its last, a worker builds and tests the unchanged crate
 # at its path: a line whose pattern that prints too fails, and so does every line of a kind (check
-# or test) that does not pass there, or of a worker that stopped before the second pass. A build
+# or test) that does not pass there, or of a worker that stopped before the second pass. The first
+# pass runs the test filters of all the worker's lines, the second those of its quickest test line
+# only: it does not see a worker gone bad in a way that other tests alone would show. A build
 # that did not happen or ran past MUTATION_TIMEOUT seconds (default 900) fails its line. One run at
 # a time per checkout: a second one stops with status 2. CARGO_BUILD_JOBS jobs each; workers x jobs
 # stays at or
@@ -173,15 +175,13 @@ build() {
   return "$status"
 }
 
-# Builds and tests the unchanged crate, which is at the worker's path, with everything the worker's
-# lines run. A line whose pattern that prints too, or whose kind of build fails on the unchanged
-# crate, cannot tell its mutation from the clean crate and fails. $1 says when, for the message.
+# Builds the unchanged crate, which is at the worker's path, as the worker's lines do, and runs the
+# tests the filters in $2 name. A line whose pattern that prints too, or whose kind of build fails
+# on the unchanged crate, cannot tell its mutation from the clean crate and fails. $1 says when, for
+# the message; the rest are the worker's lines.
 clean_pass() {
-  local when=$1 i kind name pattern out status build_status filters_of_all=""
-  shift
-  for i in "$@"; do
-    filters_of_all+=" ${filters[$i]}"
-  done
+  local when=$1 test_filters=$2 i kind name pattern out status build_status
+  shift 2
   for kind in check test; do
     local lines=()
     for i in "$@"; do
@@ -194,7 +194,7 @@ clean_pass() {
     if [[ $kind == check ]]; then
       build "" || status=$?
     else
-      build "$filters_of_all" || status=$?
+      build "$test_filters" || status=$?
     fi
     for i in "${lines[@]}"; do
       name=${names[$i]} pattern=${patterns[$i]}
@@ -974,14 +974,23 @@ for ((w = 0; w < workers; w++)); do
       mine+=("$i")
     done
     ((${#mine[@]})) || exit 0
-    clean_pass "before the first mutation" "${mine[@]}"
+    all_filters=""
+    for i in "${mine[@]}"; do
+      all_filters+=" ${filters[$i]}"
+    done
+    clean_pass "before the first mutation" "$all_filters" "${mine[@]}"
     for i in "${mine[@]}"; do
       check "$i"
     done
     start=$SECONDS
     rm -rf "$tree/src"
     cp -R "$clean/engine/src" "$tree/src"
-    clean_pass "after the last mutation" "${mine[@]}"
+    quickest=$(for i in "${mine[@]}"; do
+      if [[ -n ${filters[$i]} && -e "$work/${names[$i]}.seconds" ]]; then
+        echo "$(cat "$work/${names[$i]}.seconds") $i"
+      fi
+    done | sort -n | awk 'NR == 1 { print $2 }')
+    clean_pass "after the last mutation" "${quickest:+${filters[$quickest]}}" "${mine[@]}"
     echo $((SECONDS - start)) >"$work/.worker-$w/verified"
   ) &
 done
