@@ -30,6 +30,9 @@ mod mats;
 use mats::MatRecord;
 pub use mats::Mats;
 
+#[path = "selfcheck/menagerie.rs"]
+mod menagerie;
+
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
 pub const BASE_SET: [&str; 26] = [
@@ -225,10 +228,19 @@ const fn with_alchemy() -> [&'static str; 46] {
     out
 }
 
+/// `SEASIDE_POOL` and the Menagerie cards that needed nothing new of the kernel: pool 47. The
+/// Horse pile comes with the cards that gain Horses and is no card of the pool.
+pub const MENAGERIE_POOL: [&str; 58] = joined(&SEASIDE_POOL, &MENAGERIE_A);
+
+const MENAGERIE_A: [&str; 6] = ["Supplies", "Groom", "Scrap", "Hunting Lodge", "Paddock", "Barge"];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
-/// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 69] = joined(&joined::<63>(&BEFORE_WAYS, &MATS), &PLAIN_WAYS);
+/// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only
+/// from this pool on.
+pub const EVERY_CARD: [&str; 75] = joined(&joined::<69>(&BEFORE_MENAGERIE, &MENAGERIE_A), &PLAIN_WAYS);
+
+const BEFORE_MENAGERIE: [&str; 63] = joined(&BEFORE_WAYS, &MATS);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -261,11 +273,12 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those of 38 and
-/// the Alchemy cards (41, `ALCHEMY_POOL`), those of 40 and four more Seaside cards (42,
-/// `MAT_POOL`), or those of 41, the thirteen and the six plain Ways (48, `WAYS_POOL`). Each draws,
-/// seed for seed, the kingdoms the self-check drew when its last card was the newest one the
-/// engine ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those of 38
+/// and the Alchemy cards (41, `ALCHEMY_POOL`), those of 40 and four more Seaside cards (42,
+/// `MAT_POOL`), those of 40 and Menagerie cards (47, `MENAGERIE_POOL`), or those of 41, the
+/// thirteen and the six plain Ways (48, `WAYS_POOL`). Each draws, seed for seed, the kingdoms the
+/// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom
+/// without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
@@ -280,6 +293,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
         42 => Some(&MAT_POOL),
+        47 => Some(&MENAGERIE_POOL),
         48 => Some(&WAYS_POOL),
         _ => None,
     }
@@ -589,19 +603,25 @@ impl DruidRecord {
     }
 }
 
-/// Whether a finished game had reason to end: no Province left, or three empty Supply piles
-/// (Dominion2nd p.6), counted over the cards that are Supply piles by the kingdom, not by the
-/// engine's list of piles: not Way of the Mouse's card, an Heirloom or Will-o'-Wisp.
-fn ends_for_a_reason(s: &State) -> bool {
+/// Empty Supply piles, counted over the cards that are Supply piles by the kingdom, not by the
+/// engine's list of piles: not Way of the Mouse's card, an Heirloom or a pile beside the Supply.
+fn empty_piles(s: &State) -> usize {
     let pile = |c: CardId| matches!(info(c).class, crate::ids::Class::Kingdom | crate::ids::Class::BasicSupply);
     let empty = |c: CardId| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) == 0);
     let piles = s.kinds.slots().filter(|&k| s.landscapes.mouse != Some(k)).map(|k| s.id(k)).filter(|&c| pile(c));
-    s.result.is_none() || empty(id::PROVINCE) || piles.filter(|&c| empty(c)).count() >= 3
+    piles.filter(|&c| empty(c)).count()
+}
+
+/// Whether a finished game had reason to end: no Province left, or three empty Supply piles
+/// (Dominion2nd p.6).
+fn ends_for_a_reason(s: &State) -> bool {
+    let provinces_gone = s.slot_of(id::PROVINCE).is_some_and(|k| s.count(Loc::Supply, k) == 0);
+    s.result.is_none() || provinces_gone || empty_piles(s) >= 3
 }
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 12] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -614,6 +634,7 @@ const TRASHING: [(CardId, u8); 12] = [
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::SCRAP, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -668,9 +689,10 @@ impl TrashRecord {
 /// The Duration cards that owe one effect a play at the start of their owner's next turn, and
 /// that effect, written out here apart from the cards, whose registrations the record judges:
 /// Actions, Buys, coins, cards drawn, cards discarded (`docs/rules/cards/seaside.md`). Tactician
-/// owes it only for a play that discards a hand, and Outpost owes none. Haven is not here: it owes
-/// one card back to the hand for each card it sets aside.
-const OWING: [(CardId, [i64; 5]); 8] = [
+/// owes it only for a play that discards a hand, Barge only for a play that put it off
+/// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
+/// back to the hand for each card it sets aside.
+const OWING: [(CardId, [i64; 5]); 9] = [
     (id::CARAVAN, [0, 0, 0, 1, 0]),
     (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
     (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
@@ -679,6 +701,7 @@ const OWING: [(CardId, [i64; 5]); 8] = [
     (id::TIDE_POOLS, [0, 0, 0, 0, 2]),
     (id::ASTROLABE, [0, 1, 1, 0, 0]),
     (id::TACTICIAN, [1, 1, 0, 5, 0]),
+    (id::BARGE, [0, 1, 0, 3, 0]),
 ];
 
 /// The start-of-turn effects the Durations owe each player, read from the plays and discards of
@@ -720,11 +743,16 @@ impl OwedRecord {
         if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {
             if way != id::WAY_OF_THE_MOUSE {
                 if let Some((p, card, n)) = self.latest.take() {
-                    if card != id::TACTICIAN {
+                    if card != id::TACTICIAN && card != id::BARGE {
                         *self.by[p.index()].entry(card).or_default() -= n;
                     }
                 }
             }
+        }
+        if let (Asker::Card(id::BARGE), 0, Choice::Mode(1), Some((p, id::BARGE, n))) =
+            (d.kind.asker, d.kind.step, c, self.latest)
+        {
+            *self.by[p.index()].entry(id::BARGE).or_default() += n;
         }
     }
 
@@ -732,13 +760,14 @@ impl OwedRecord {
     /// Royal Carriage, whose replay is the first card played again. A play owes its card's effect
     /// once each time it follows the instructions (twice on the Reckless pile), not when it was
     /// by the Way (the set-aside card is played right after it), nor when a Throne Room that is
-    /// not in play repeated it. Tactician's play owes it once, when the next act is its discard.
+    /// not in play repeated it. Tactician's play owes it once, when the next act is its discard,
+    /// and Barge's at each pick of the next turn (`see`).
     fn read(&mut self, s: &State, mut call: bool, log: &[Entry]) {
         for e in log {
             match *e {
                 Entry::Played { player, card, how } => {
                     if let (Play::Aside, Some((p, by, n))) = (how, self.latest) {
-                        if by != id::TACTICIAN {
+                        if by != id::TACTICIAN && by != id::BARGE {
                             *self.by[p.index()].entry(by).or_default() -= n;
                         }
                     }
@@ -753,8 +782,10 @@ impl OwedRecord {
                     if card == id::HAVEN {
                         self.haven_lost = lost;
                     } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
-                        let n = if card == id::TACTICIAN { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
-                        if card != id::TACTICIAN {
+                        // Tactician's and Barge's are owed by what follows the play.
+                        let later = card == id::TACTICIAN || card == id::BARGE;
+                        let n = if later { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
+                        if !later {
                             *self.by[player.index()].entry(card).or_default() += n;
                         }
                         self.latest = Some((player, card, n));
@@ -2729,6 +2760,7 @@ struct Game {
     traits: TraitRecord,
     trashes: TrashRecord,
     owed: OwedRecord,
+    menagerie: menagerie::MenagerieRecord,
     druid: Option<DruidRecord>,
     way_gifts: WayRecord,
     mats: Option<MatRecord>,
@@ -2886,6 +2918,7 @@ impl Game {
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
             way_gifts: WayRecord::default(),
+            menagerie: menagerie::MenagerieRecord::of(s),
             druid: DruidRecord::of(s),
             mats: MatRecord::of(s),
             inherited: [0; Player::COUNT],
@@ -2924,6 +2957,7 @@ impl Game {
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
+            self.menagerie.see(s, s.turn.kind, d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -2968,6 +3002,7 @@ impl Game {
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
+            self.menagerie.see(s, a.turn, a.decision, a.choice);
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -2996,6 +3031,8 @@ impl Game {
         if self.failure.is_none() {
             self.failure = self.way_gifts.differs(&before, s, rivers).map(|e| (Failure::Invariant, e));
         }
+        let counted = self.menagerie.stepped(&before, s, d, c, &log, chooses_way(s).is_some());
+        self.failure = self.failure.take().or_else(|| counted.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
@@ -4286,18 +4323,18 @@ mod tests {
         };
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 6, ..at };
-        // Two coins of the four pay Debt, and one Ratcatcher is called: 6 + 10 - 4 - 1 cards.
-        let now = Counters { actions: 3, buys: 4, coins: 2, debt: 1, hand: 11, to_draw: 3, tavern: 1 };
-        assert_eq!(opened(&all, Counters { to_draw: 10, ..full }, now), None);
+        // Two coins of the four pay Debt, and one Ratcatcher is called: 6 + 13 - 4 - 1 cards.
+        let now = Counters { actions: 3, buys: 5, coins: 2, debt: 1, hand: 14, to_draw: 3, tavern: 1 };
+        assert_eq!(opened(&all, Counters { to_draw: 13, ..full }, now), None);
         let wrong = [
             Counters { actions: 2, ..now },
-            Counters { buys: 3, ..now },
+            Counters { buys: 4, ..now },
             Counters { coins: 4, ..now },
-            Counters { hand: 13, ..now },
+            Counters { hand: 16, ..now },
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, Counters { to_draw: 10, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, Counters { to_draw: 13, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, at, Counters { hand: 1, ..at }), None);
@@ -5736,6 +5773,14 @@ pub(crate) mod kit {
         /// Test setup, not a game move: `p` holds `n` Debt tokens.
         pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
             self.s.tokens[p.index()].debt = n;
+        }
+
+        /// Test setup, not a game move: `p` has bought Inheritance with a `c` from the Supply
+        /// under the Estate token.
+        pub(crate) fn set_heir(&mut self, p: Player, c: CardId) {
+            let k = self.slot(c);
+            assert_eq!(self.mv(p, Move::Inherit(k)).moved, 1);
+            self.s.tokens[p.index()].inherited = crate::state::Heir::Bought(Some(k));
         }
 
         /// Test setup, not a game move: `p` has bought Inheritance with no card under the token,

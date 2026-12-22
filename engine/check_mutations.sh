@@ -884,7 +884,7 @@ expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if by != id::TACTICIAN \{/if by != id::TACTICIAN \&\& false {/'" \
+  "edit src/selfcheck.rs 's/if by != id::TACTICIAN \&\& by != id::BARGE \{/if by != id::TACTICIAN \&\& by != id::BARGE \&\& false {/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
 expect started_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
@@ -1047,6 +1047,40 @@ expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
 expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
+# Menagerie, pool 47.
+expect horse_stays_in_play "test result: FAILED" \
+  "edit src/cards/menagerie/horse.rs 's/p\.to_pile\(me\);//'" \
+  "cards::menagerie::horse::"
+expect a_returned_horse_played_again_takes_another "test result: FAILED" \
+  "edit src/zones.rs 's/let Some\(ix\) = self\.live\(r\) else \{ return NONE \};(\s+if !self\.has_room\(to\))/let Some(ix) = self.live(r).or_else(|| self.play.live.iter().find(|_| to == Loc::Supply)) else { return NONE };\$1/'" \
+  "cards::menagerie::horse::tests::a_second_play_returns_no_other_horse_in_play"
+expect supplies_horse_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/menagerie/supplies.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
+  "cards::menagerie::supplies::"
+expect groom_gains_to_five "test result: FAILED" \
+  "edit src/cards/menagerie/groom.rs 's/Cost::coins\(4\)/Cost::coins(5)/'" \
+  "cards::menagerie::groom::"
+expect scrap_gives_nothing_for_one_coin "test result: FAILED" \
+  "edit src/cards/menagerie/scrap.rs 's/coins > 0 \{/coins > 1 {/'" \
+  "cards::menagerie::scrap::"
+expect scrap_takes_a_benefit_twice "test result: FAILED" \
+  "edit src/cards/menagerie/scrap.rs 's/self\.picked >> i == 0 && /i < 8 \&\& /'" \
+  "cards::menagerie::scrap::"
+expect hunting_lodge_draws_four "test result: FAILED" \
+  "edit src/cards/menagerie/hunting_lodge.rs 's/p\.draw\(self\.owner, 5\);/p.draw(self.owner, 4);/'" \
+  "cards::menagerie::hunting_lodge::"
+expect paddock_counts_one_empty_pile "test result: FAILED" \
+  "edit src/cards/menagerie/paddock.rs 's/p\.add_actions\(empty\);/p.add_actions(empty.min(1));/'" \
+  "cards::menagerie::paddock::"
+expect barge_put_off_and_not_owed "test result: FAILED" \
+  "edit src/cards/menagerie/barge.rs 's/Turn::Next if self\.lasts => p\.at_next_turn\(self\.me, NextTurn\),/Turn::Next if self.lasts => { let _ = NextTurn; }/'" \
+  "cards::menagerie::barge::"
+expect a_play_that_does_not_last_registers_after_a_decision "test result: FAILED" \
+  "edit src/cards/menagerie/barge.rs 's/let lasts = h\.lasts\(\);/let lasts = true;/'" \
+  "cards::menagerie::barge::"
+expect a_trashed_card_waiting_under_a_window_is_left_in_place "test result: FAILED" \
+  "edit src/turn.rs 's/Step::Trash \{ \.\. \} \| Step::TrashFromDeck/Step::TrashFromDeck/'" \
+  "a_decision_over_the_trashed_card_is_observed"
 
 if [[ $list == yes ]]; then
   exit 0
