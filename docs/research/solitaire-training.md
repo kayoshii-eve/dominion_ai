@@ -162,7 +162,7 @@ uv run --locked python -c 'import json; u = [json.loads(l) for l in open("runs/f
 Province [own Gold>=3]; Gold; Smithy [own Smithy<=0]; Market [own Market<=1]; Smithy [own Smithy<=1]; Silver; Copper [own Smithy<=0] | play: Market, Smithy
 ```
 
-結果は、模倣の後に PPO を約 310 万決定回した網が、設定を選ぶのに使っていない種 10004 の 2,000 局で、規則より 0.27 と 0.28 ターン速かった（学習の種 1 と 2。対局ごとの差の 95% 区間はどちらも 0 より下）。模倣だけの網は規則と全部の局で同じ値になり、同じ決定の数の PPO だけでは規則に遠く届かなかった。
+結果は、模倣の後に PPO を約 310 万決定回した網が、設定を選ぶのに使っていない種 10004 の 2,000 局で、規則より 0.27 と 0.28 ターン速かった（学習の種 1 と 2。対局ごとの差の 95% 区間はどちらも 0 より下。差の大きさは対局の種で変わる）。今のファイルの目標 5 の規則は同じ 2,000 局で 23.53 で（下の「やり方と命令」の 2 つ目の命令）、網の 23.22 より遅い。模倣だけの網は規則と全部の局で同じ値になり、同じ決定の数の PPO だけでは規則に遠く届かなかった。
 
 ### やり方と命令
 
@@ -178,6 +178,12 @@ uv run --locked --group learn python examples/imitate_solitaire.py --out runs/ip
 uv run --locked --group learn python examples/imitate_solitaire.py --out runs/i-1 --goal 5 --seed 1 --decisions 0 --eval-games 500 --compare-seed 10004 --agreement 500
 # PPO だけ
 uv run --locked --group learn python examples/imitate_solitaire.py --out runs/p-1 --goal 5 --seed 1 --imitate 0 --decisions 3000000 --eval-games 500 --compare-seed 10004 --agreement 500
+```
+
+今のファイルの目標 5 の規則の値:
+
+```sh
+uv run --locked python -c 'from dominion import evolved; from dominion.evaluate import evaluate; from dominion.solitaire import SETS; print(evaluate(evolved.bot_of("First Game", 5), SETS["First Game"], 5, 10004, 2000).summary().mean)'
 ```
 
 決定の数は 20 更新の区切りで止まるので揃わない。模倣 + PPO は種 1 が 3,117,288、種 2 が 3,096,159、PPO だけは 3,402,417 と 3,299,256 だった。実際の走りは、学習と評価（`--minutes 0` を足した同じ命令）を分けて回した。
