@@ -79,4 +79,20 @@ mod tests {
         g.step(WAY);
         assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (1, 3));
     }
+
+    /// Of the hand discarded together the other player learns the number and the top card, and
+    /// of the three drawn nothing: the worlds swap a discarded card under the top with the first
+    /// card drawn.
+    #[test]
+    fn the_other_player_learns_only_the_number_and_the_top_of_the_discarded_hand() {
+        let [a, b] = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(x, y)| {
+            let mut g = game(&["Smithy"], &[id::SMITHY, x, id::COPPER], &[y, id::COPPER, id::COPPER], &[]);
+            g.play(id::SMITHY);
+            g.step(WAY);
+            g
+        });
+        assert_eq!((a.size(Loc::Discard(P0)), a.top_of_discard(P0)), (2, Some(id::COPPER)));
+        assert!(a.s.observe(P0) != b.s.observe(P0), "the worlds differ");
+        assert!(a.s.observe(P1) == b.s.observe(P1), "the other player told them apart");
+    }
 }

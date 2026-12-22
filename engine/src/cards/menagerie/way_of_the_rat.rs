@@ -99,4 +99,22 @@ mod tests {
             assert!(matches!(k, Err(crate::setup::SetupError::Way { .. })), "{other}: {k:?}");
         }
     }
+
+    /// The discarded Treasure is shown, the rest of the hand is not: the worlds swap a card
+    /// kept in hand with one in the deck.
+    #[test]
+    fn the_other_player_sees_the_treasure_discarded_and_nothing_kept() {
+        let [mut a, mut b] = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(x, y)| {
+            let mut g = game(&["Smithy"], &[id::SMITHY, id::COPPER, x], &[y, id::COPPER], &[]);
+            g.play(id::SMITHY);
+            g.step(WAY);
+            g
+        });
+        assert!(a.s.observe(P1) == b.s.observe(P1));
+        a.step(card(id::COPPER));
+        b.step(card(id::COPPER));
+        assert_eq!(a.seen(P1, Loc::Discard(P0), id::COPPER), 1);
+        assert!(a.s.observe(P0) != b.s.observe(P0), "the worlds differ");
+        assert!(a.s.observe(P1) == b.s.observe(P1), "the other player told them apart");
+    }
 }
