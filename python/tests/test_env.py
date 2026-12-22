@@ -88,6 +88,38 @@ def test_a_done_row_carries_the_ended_game_and_shows_the_next(scenario):
         reach.need(scenario, 500, 1000)
 
 
+def supply_of(obs: np.ndarray) -> tuple[list[int], list[int]]:
+    return layout.get(obs, "card").tolist(), layout.get(obs, "known")[layout.ZONES.index("supply")].tolist()
+
+
+@pytest.mark.parametrize("auto_single", [True, False])
+def test_a_done_row_gives_the_final_supply_of_the_game_that_ended(auto_single):
+    env = dm.VecEnv(8, 5, auto_single=auto_single)
+    batch, policy, compared = env.reset(), Uniform(5), 0
+    while compared < 24:
+        actions = policy(batch.obs, batch.mask)
+        before = [env.debug_true_game(i, 0) for i in range(env.n)]
+        batch = env.step(actions, out=batch)
+        for i, game in enumerate(before):
+            if not batch.done[i]:
+                assert (batch.ended_card[i] == -1).all() and not batch.ended_supply[i].any()
+                continue
+            game.step(int(actions[i]))
+            assert (batch.ended_card[i].tolist(), batch.ended_supply[i].tolist()) == supply_of(game.observe(0)[0])
+            compared += 1
+
+
+def test_a_game_cut_at_the_turn_limit_gives_the_supply_of_the_position_it_was_cut_at():
+    for seed in range(20):
+        cut, going = dm.VecEnv(1, seed, turn_limit=20), dm.VecEnv(1, seed)
+        batch, other, policy = cut.reset(), going.reset(), Uniform(seed)
+        while not batch.done[0]:
+            actions = policy(batch.obs, batch.mask)
+            batch, other = cut.step(actions, out=batch), going.step(actions, out=other)
+        assert batch.ended_limit[0] and not other.done[0]
+        assert (batch.ended_card[0].tolist(), batch.ended_supply[0].tolist()) == supply_of(other.obs[0])
+
+
 def test_new_games_come_from_the_seed_stream_in_row_order():
     """Game numbers of done rows in random kingdoms, which do not depend on the kind of a turn;
     the done rows of possessed and Outpost turns are in test_a_done_row_carries_the_ended_game_and_shows_the_next[possession]."""
