@@ -742,7 +742,7 @@ expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
   "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
   "the_victim_of_a_bandit_takes_the_token"
 expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
-  "edit src/turn.rs 's/for \(k, n\) in picked\.iter\(\) \{\n(\s+)for _ in 0\.\.n \{/for (k, _) in picked.iter().take(1) {\n\$1for _ in 0..1 {/'" \
+  "edit src/turn.rs 's/for \(k, n\) in picked\.iter\(\) \{/for (k, n) in picked.iter().take(1).map(|(k, _)| (k, 1)) {/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
