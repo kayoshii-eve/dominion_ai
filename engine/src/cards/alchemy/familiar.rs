@@ -120,6 +120,15 @@ mod tests {
                 g.play(command);
                 assert!(!g.legal().contains(&card(c)), "{pile} under {}", command.name());
             }
+            let mut g = Game::traits(&[pile, "Village"], &["Inheritance", "Cheap"], &[("Cheap", pile)]);
+            g.ask_everything();
+            g.arrange(P0, &[id::GOLD, id::GOLD, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.until(P0, Phase::Treasure);
+            g.step(Choice::Mode(0));
+            g.until(P0, Phase::Buy);
+            g.step(card(id::INHERITANCE));
+            assert_eq!(offered(&g.legal()), [Some("Village")], "{pile} under Inheritance");
         }
     }
 }

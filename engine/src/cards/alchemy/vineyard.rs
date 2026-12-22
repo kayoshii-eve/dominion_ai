@@ -59,7 +59,7 @@ mod tests {
         g.run_steps(&[Step::Inherit { player: P0, card: Some(k) }]);
         let rest = [id::ESTATE, id::ESTATE, id::ESTATE, id::VILLAGE];
         g.arrange(P0, &[id::VINEYARD], &[], &rest, &[]);
-        assert_eq!(g.vp(), [3 + 0, 3], "two Actions: the Village held and the one set aside");
+        assert_eq!(g.vp(), [3, 3], "two Actions: the Village held and the one set aside");
         g.arrange(P0, &[id::VINEYARD, id::VILLAGE], &[], &rest, &[]);
         assert_eq!(g.vp()[0], 3 + 1);
     }
