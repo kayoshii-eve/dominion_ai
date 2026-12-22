@@ -74,7 +74,7 @@
 
 ### ほかの札との関係
 
-- Throne Room と Royal Carriage: 指示に2回従う。Haggler、Highway、Scheme の効果は2つになり、Crossroads の +3 Actions は1回目だけである（p.4、p.5）。反応で使った Action にも、ターンの持ち主の番なら Royal Carriage が呼べる（[adventures.md](adventures.md) の Royal Carriage）。Throne Room は手札の札を使うので、反応の使用とは別である。
+- Throne Room と Royal Carriage: 指示に2回従う。Haggler、Highway、Scheme の効果は2つになり、Crossroads の +3 Actions は1回目だけである（p.4、p.5）。反応で使った Action には、他のプレイヤーのターンでも Royal Carriage を呼べる（[adventures.md](adventures.md) の Royal Carriage）。Throne Room は手札の札を使うので、反応の使用とは別である。
 - Moat: Berserker の相手の捨て、Margrave の引きと捨て、Witch's Hut の Curse、Cauldron の Curse を防ぐ。反応の窓は使用ごとに指示の前に開く（[turn-structure.md](../turn-structure.md)）。Cauldron は Treasure だが Attack なので、使った時点で窓が開き、そこで Moat を見せた相手は、そのターンの後の Curse を受けない（読み。Moat は使用ごとに身を守る）。
 - Possession: 上の「獲得した時の能力」と「このターンの間の効果」のとおり。操られた人の Fool's Gold は、操る人の Province の獲得で廃棄できる（操られた人が「購入」した Province も操る人が獲得する）。操る人の Fool's Gold は、自分の獲得には使えない。
 - Outpost: この拡張に、追加ターンで変わる能力はない。ターンの間の効果と数えは、追加ターンでは数え直す。
@@ -251,7 +251,7 @@
 
 ### Trader（コスト 4、Action・Reaction、Hinterlands-2022 p.6）
 
-- 使うと、手札を 1 枚廃棄する。手札があれば必須である。廃棄したら、その札のコストの 1 コインにつき Silver を 1 枚、1 枚ずつ獲得する。
+- 使うと、手札を 1 枚廃棄する。手札があれば必須である。廃棄したら、その札のコストの 1 コインにつき Silver を 1 枚、1 枚ずつ獲得して捨て札に置く。
 - コストは解決する時のもので、Highway の後は少なくなる。Potion と Debt の分は数えない。コスト 0 の札では何も得ない。Silver を廃棄すれば 3 枚得る（p.6）。
 - Silver の山が空になったら、そこで終わる。
 - Reaction: 札を獲得した時（購入でも効果でも）、手札からこの札を公開して、その札を Silver と交換してもよい（上の「獲得した札の交換」、p.6）。Trader は手札に残る。
