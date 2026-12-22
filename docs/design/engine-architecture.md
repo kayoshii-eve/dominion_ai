@@ -951,8 +951,8 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - フレーム: `stack_bound` は、種類ごとの深さの最大に、札を使う札の山ごとの「段 × 枚数」の和を足した値である。深さは `fires` と `starts` が大きいほど深いので、表全体の最大の `fires` と `starts` で最も深い種類の深さを取り、それに札を使う札の大きい 11 山の和（置いたまま使う札は2段）を足した値は、どの王国の値も超えない。テストは、札を使う札の全部と、`fires` が最大の札と `starts` が最大の札を入れた王国を作り、準備の `stack_bound` がその値を超えないことを確かめ、両方を出力する。
 
 今の行で出す値（`cargo test -- no_legal_kingdom --nocapture`）:
-- 記録: 最悪の王国は Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage、Overlord と、`pins` が 0 の 4 山で、71、余りは 256 − 71 = 185。Supply の外の行はない（0）。
-- フレーム: 札を使う札は Band of Misfits と Overlord（2段 × 10 ずつ）、Throne Room、Vassal、Royal Carriage（10 ずつ）で 70 段。最も深い種類は Witch の行（`fires` と `starts` に表の最大の 2 と 2 を当てて数える）で、上限は 77、余りは 179。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Moat、Caravan、Witch の王国が準備の値で 77 を要し、上限に届く。
+- 記録: 最悪の王国は Throne Room、Vassal、Astrolabe、Caravan、Fishing Village、Merchant Ship、Outpost、Sea Witch、Tactician、Tide Pools、Wharf の 11 山で、111、余りは 256 − 111 = 145。Supply の外の行はない（0）。この値に Inheritance の分は入っていない。Inheritance があれば Estate の 14 枚が加わり、11 山で 125 になる。災いを足す札は今の札にないので、対局の王国は 10 山で、最大は 101、Inheritance があれば 115 である。
+- フレーム: 札を使う札は Band of Misfits と Overlord（2段 × 10 ずつ）、Throne Room、Vassal、Royal Carriage（10 ずつ）で 70 段。最も深い種類は Tide Pools の行（`fires` と `starts` に表の最大の 2 と 4 を当てて数える）で、上限は 77、余りは 179。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Moat、Tactician、Tide Pools の王国が準備の値で 77 を要し、上限に届く。
 
 本物の鎖が要る段: 段は札を使う札1枚ごとに1つで、1つの鎖に同じ物理の札は2度入らない（使用中の札は場にある）。したがって鎖の長さは、王国の札を使う札の枚数以下である。11 山がどれも札を使う札で、全部が置いたまま使う札だとしても 11 × 10 × 2 = 220 段で、これに最も深い種類の深さ（今の表で 7）を足しても 256 に収まる。今の札では 70 段と 7 で 77（上）。
 
@@ -1030,7 +1030,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 
 「X になったら見直す」の X は、どれもテストが見つける。
 - カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は定数2つ（`IN_PLAY_CAP`、`STACK_CAP`）を、測った費用の行（512）まで上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 11 KiB）もその時に直す。
-- 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 71、フレーム 56）。
+- 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 111、フレーム 76）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。天井と容量は比べない（256 では必ず天井が上になるため）。
 - 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の版 1 には 320 枚の限りがあり、`encode::check_setup` が拒む。Way のある対局は、版 1 では Way と脇の札の列がないので `encode::check_setup` が拒んでいた。今の版は列を持つので拒まない（下の「符号化の行の単位」）。
 - 保守的な規則より強い規則（効果を読んで `pins` を決める）に替えれば天井は下がるが、その時は天井のテストと `capacity.py` を替える。
@@ -1061,7 +1061,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場に残す理由 `Played::keeps` | 256 ビット（`IN_PLAY_CAP`） | 溢れない。場の記録の集合なので、場の記録 256 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 1024 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は `capacity.py` の `deck_bound` が数える（771、上の節）。 |
-| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる札で最も大きい王国（Throne Room、Vassal、Caravan、Outpost、Band of Misfits、Royal Carriage、Overlord）は 71（`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 81 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 71 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
+| 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる札の 11 山で最も大きい王国は 111（`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 111 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 111 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | Inheritance の Estate の使用の鎖 | 準備で拒否 | Inheritance のある王国では、`stack_bound` が、脇の札になりうる札（王国の Command でも Duration でもない 4 コイン以下の Action）か Way の札が札を使う時は Estate 14 枚（山 8 と初期の 3 ずつ）の1枚ごとに3段、そうでなければ2段を足し、`pinned_bound` は前の場合に 14 を足す（`Kingdom::heir_levels`）。11 山の最も深い王国で 67 が 109、Way に Vassal を置くと 289 で `STACK_CAP` を超え、準備が拒む（下の「Inheritance の単位」）。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
@@ -1305,7 +1305,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 34 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
+- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 47 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1323,8 +1323,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 決めた答えをする Greedy は Cursed Gold を出さない（まとめて出す選択肢が除く）。Cursed Gold の使用を動かすのは Uniform である。
 - 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。
-- 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。
-- 記録が言えないこと: 比べるのは待っている表で、動いた効果そのもの（引いた札やコイン）ではない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
+- 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
+- 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。Duration を使い直した Throne Room が場に残ることも比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
 - 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（Druid か Tactician がある）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
 - 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を、足した順に持つ。Druid や Alchemy の札と Seaside の札が同じ対局に入るのはこのプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。37 までと 40 のプールの対局は変わらない。
