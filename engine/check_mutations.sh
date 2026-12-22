@@ -721,7 +721,7 @@ expect owed_record_counts_a_lost_second_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/lost = self\.picks\[i\]\.1;/lost \&= self.picks[i].1;/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_takes_a_replay_for_the_second_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ && !std::mem::take\(&mut call\) \{/ \&\& (!std::mem::take(\&mut call) || true) {/'" \
+  "edit src/selfcheck.rs 's/ && !replay \{/ \&\& (!replay || true) {/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
   "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
