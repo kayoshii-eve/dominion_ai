@@ -165,6 +165,14 @@ impl State {
         self.zones.owned(p).total()
     }
 
+    /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
+    /// (Vineyard: an Estate under Inheritance is no Action at the end of the game).
+    pub(crate) fn owned_printed(&self, p: Player, t: Types) -> u16 {
+        let owned = self.zones.owned(p);
+        let of_type = owned.iter().filter(|&(k, _)| info(self.id(k)).types.has(t));
+        of_type.map(|(_, n)| u16::from(n)).sum()
+    }
+
     /// Empty Supply piles. A pile counts once however many kinds it holds; kinds outside the
     /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
     pub(crate) fn empty_supply_piles(&self) -> u8 {

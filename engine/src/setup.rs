@@ -10,7 +10,7 @@ use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
 use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
-use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP};
+use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
 const PILES: usize = 11;
@@ -154,7 +154,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 88] = [
+const RUNS: [Runs; 98] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -291,6 +291,26 @@ const RUNS: [Runs; 88] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Alchemy. The draw, the Action; victim: the Curse's gain and its window.
+    row(id::FAMILIAR, 3, 1, 0),
+    // The Actions, the ask; the answer's gain and its window.
+    row(id::UNIVERSITY, 2, 1, 0),
+    // The Action, the ask; the answer's trash, then its window under the draw.
+    row(id::APPRENTICE, 2, 2, 0).trashes(1),
+    // The ask; the answer's trash over the three gains.
+    row(id::TRANSMUTE, 1, 4, 0).trashes(1),
+    // A Treasure: the look through the discard pile, the coins.
+    row(id::PHILOSOPHERS_STONE, 2, 0, 0),
+    row(id::VINEYARD, 0, 0, 0),
+    // The move to the mat, the pick: its move runs alone.
+    row(id::ISLAND, 2, 1, 0),
+    // The Actions, the choice: its move runs alone, or under the shuffle window and again.
+    row(id::NATIVE_VILLAGE, 2, 2, 0),
+    // The trash over the check; the copy's trash over its check; four gains, the first one's
+    // window over three.
+    row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
+    // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
+    row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
     // Plunder. The ask; its answer's gain and window.
     row(id::SILVER_MINE, 1, 2, 0),
     row(id::TOOLS, 1, 2, 0),
@@ -546,12 +566,27 @@ impl Kingdom {
             ("stack of frames", self.stack_bound(), STACK_CAP),
             ("pending effects", self.pending_bound(), PENDING_CAP),
             ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
+            ("cards that wait set aside", self.waiting_bound(), WAITING_CAP),
         ] {
             if need > max {
                 return Err(SetupError::Capacity { what, need, max });
             }
         }
         Ok(())
+    }
+
+    /// Most cards that wait set aside at once, both players' together: one for each time a
+    /// Haven's instructions were followed and its half has not run. Each Haven in play was played
+    /// once from where it lay, or twice by a Throne Room, and once more by each Royal Carriage;
+    /// Reckless follows the instructions twice in each. No card plays a Duration where it lies.
+    pub(crate) fn waiting_bound(&self) -> usize {
+        let has = |c: CardId| self.piles.as_slice().contains(&c);
+        if !has(id::HAVEN) {
+            return 0;
+        }
+        let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
+        let plays = copies(id::HAVEN) * if has(id::THRONE_ROOM) { 2 } else { 1 } + copies(id::ROYAL_CARRIAGE);
+        plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
     }
 
     /// Whether the kingdom has Inheritance.
@@ -1143,9 +1178,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            66,
-            "the whole base set, fifteen Seaside cards, thirteen Plunder cards, Possession, Ratcatcher, Royal Carriage, \
-             Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            76,
+            "the whole base set, nineteen Seaside cards, seven Alchemy cards, thirteen Plunder cards, Ratcatcher, \
+             Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless \
+             and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1388,6 +1424,20 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Familiar cont",
+            "University plan",
+            "University cont",
+            "Apprentice trashes",
+            "Apprentice plan",
+            "Apprentice cont",
+            "Transmute plan",
+            "Island plan",
+            "Island cont",
+            "Native Village plan",
+            "Native Village cont",
+            "Treasure Map plan",
+            "Haven cont",
+            "Haven starts",
             "Silver Mine plan",
             "Silver Mine cont",
             "Tools plan",
@@ -1967,7 +2017,7 @@ mod tests {
     #[test]
     fn every_kingdom_of_today_s_cards_and_the_next_units_rows_fits() {
         let mut table: Vec<Runs> = RUNS.to_vec();
-        table.push(row(id::HAVEN, 1, 0, 0).pins(1));
+        table.push(row(id::LIGHTHOUSE, 1, 0, 0).pins(1));
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let pinned = |piles: &[CardId]| kingdom_of(piles).pinned_bound_in(&table);
         let piles = table.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom);
