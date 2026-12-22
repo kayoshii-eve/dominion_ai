@@ -1042,7 +1042,8 @@ impl Ways {
 
 /// What a plain Way gives, counted from the choice and the state before it, apart from the
 /// engine's run of it: the turn's Actions and coins, its player's hand and, for Way of the Rat,
-/// the pile of the played card, compared at the next choice of the turn that is not the Way's own;
+/// the pile of the played card, compared at the next choice of the turn that is not the Way's own
+/// (not inside a play whose instructions are followed again);
 /// and the cards Way of the Squirrel adds to the next hand.
 #[derive(Clone, Copy, Debug, Default)]
 struct WayRecord {
@@ -1087,7 +1088,11 @@ impl WayRecord {
             }
             return;
         }
-        let mut due = |way, player, has| self.due = Some(WayDue { way, player, turn: s.turn.number, has });
+        // A play whose instructions a Trait follows again adds to the counts before anyone chooses:
+        // what a Way gave inside it is not read.
+        let again = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Playing { .. })));
+        let mut due =
+            |way, player, has| self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has });
         let p = d.subject;
         match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => {
@@ -1112,7 +1117,9 @@ impl WayRecord {
             (Asker::Card(by), 0, c) if by == id::WAY_OF_THE_RAT => {
                 let [actions, coins, hand, pile] = WayRecord::now(s, p, self.copy);
                 let taken = u16::from(c != Choice::Stop);
-                due(by, p, [actions, coins, hand - taken, pile - taken.min(pile)]);
+                // A card beside the Supply (a Will-o'-Wisp) is not gained.
+                let gained = if self.copy.is_some_and(|k| s.in_supply(k)) { taken.min(pile) } else { 0 };
+                due(by, p, [actions, coins, hand - taken, pile - gained]);
             }
             _ => {}
         }
