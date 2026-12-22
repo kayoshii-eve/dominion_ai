@@ -604,6 +604,9 @@ expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
 expect ended_game_without_its_final_supply "test result: FAILED" \
   "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect ended_game_without_its_final_trash "test result: FAILED" \
+  "edit src/batch.rs 's/\*trash = i16::from\(view\.known\(Zone::Trash, c\)\);/let _ = trash;/'" \
+  "a_done_row_gives_the_trash_of_the_ended_game"
 expect limited_game_counted_as_a_win "test result: FAILED" \
   "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"

@@ -13,7 +13,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from dominion import solitaire  # noqa: E402
+import dominion as dm  # noqa: E402
+from dominion import layout, solitaire  # noqa: E402
 from dominion.bots import View  # noqa: E402
 from dominion.learn import ppo  # noqa: E402
 from dominion.evaluate import evaluate  # noqa: E402
@@ -234,6 +235,42 @@ def test_the_bonuses_of_an_episode_from_a_decision_on_sum_to_minus_its_potential
     assert phi.max() > 16 and (phi[plain.batch.id < len(first)] == 0).all()
     np.testing.assert_allclose(shaped.returns[keep], (plain.returns - weight * phi)[keep], rtol=0, atol=1e-4)
     assert np.array_equal(plain.turns, shaped.turns)
+
+
+class Scripted:
+    """Three decisions of one game, the learner holding 0, 1 and 0 Provinces (the one it gained
+    is in the trash at the third), then the first decision of another game."""
+
+    def __init__(self):
+        self.at = 0
+        self._hand_out()
+
+    def _hand_out(self):
+        gained, trashed = [(0, 0), (1, 0), (1, 1), (0, 0)][self.at]
+        obs = np.zeros((1, dm.OBS_LEN), np.int16)
+        layout.get(obs, "card")[0, 0] = dm.card_number("Province")
+        known = layout.get(obs, "known")
+        known[0, layout.ZONES.index("supply"), 0] = 8 - gained
+        known[0, layout.ZONES.index("discard0"), 0] = gained - trashed
+        known[0, layout.ZONES.index("trash"), 0] = trashed
+        self.ids, self.obs = np.array([self.at]), obs
+        self.mask = np.zeros((1, dm.ACTIONS), np.bool_)
+
+    def step(self, actions):
+        d, last = self.at, self.at == 2
+        self.at += 1
+        self._hand_out()
+        return Resolved(np.array([d]), np.array([0]), np.zeros(1, np.float32), np.array([last]),
+                        np.array([False]), np.array([-1 if last else d + 1]))
+
+
+def test_no_bonus_is_kept_for_a_province_that_is_trashed_again():
+    trainer = Trainer(config(province_bonus=2.0))
+    zero = lambda obs, mask: (np.zeros(1, np.int64), np.zeros(1, np.float32), np.zeros(1, np.float32))
+    env = Scripted()
+    rollout = Collector(env, 1, trainer.potential).rollout(zero, 3, gamma=1.0, lam=1.0, bonus=1.0)
+    # With no value and no discount, a return is the bonuses from the decision to the end: -phi.
+    assert rollout.returns.tolist() == [0.0, -2.0, 0.0]
 
 
 def test_a_trainers_rollout_equals_the_one_recomputed_from_its_games(monkeypatch):

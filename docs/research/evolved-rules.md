@@ -1,6 +1,6 @@
 # 進化させた買い方則（候補 (d)）
 
-[1人用の形](../design/one-player-form.md) の課題の組（6組 × 3目標）で、種を固定した進化の探索が見つけた買い方則と、[固定の規則の基準](solitaire-baselines.md) の一番強い規則を並べる。[1段目の学習者](../design/stage1-learner.md) の対照（候補 (d)）で、学習者の相手になる。
+[1人用の形](../design/one-player-form.md) の課題の組（6組 × 目標。目標 1 から 3 と、下の「同時に持つ目標」の 4 と 5）で、種を固定した進化の探索が見つけた買い方則と、[固定の規則の基準](solitaire-baselines.md) の一番強い規則を並べる。[1段目の学習者](../design/stage1-learner.md) の対照（候補 (d)）で、学習者の相手になる。
 
 規則は `python/src/dominion/evolved_rules.json` にあり、`dominion.evolved.bot_of("First Game", 2)` が課題の bot を返す。パッケージの中に置くのは、学習者を評価するコードが、入れてある `dominion` から課題の名前で相手を読めるようにするためである。
 
@@ -70,6 +70,50 @@
 | Size Distortion | 2 | 20.32 | 29.77 |
 | Deck Top | 2 | 20.67 | 78.48 |
 | Silver & Gold | 2 | 19.02 | 22.25 |
+
+## 同時に持つ目標（4 と 5）
+
+目標 4（held 4）と 5（held 8）は、Province を同時に 4 枚、8 枚持ったターンである。個体には「Province を手放すか」の欄（`gives_up_provinces`）があり、この 2 目標の探索だけがこの欄を変える（無作為の個体は半々、変異は確率 0.1 で反転）。欄が偽の規則は Chapel と Sentry で Province を廃棄せず、Remodel では手札にほかの札がない時だけ廃棄する。欄が真の規則の答えは目標 1 から 3 と同じである。どちらの目標も合法な手は禁じない。初めの世代には、手で書いた規則に、同じ王国の目標 1 と 2 の規則を、そのままと欄を偽にしたものの両方で加える。選び直しの候補にも入れる。予算と種はほかの目標と同じである。
+
+**探したのは目標 4 の 6 課題だけである。** 目標 5 の規則はまだなく、`bot_of(組, 5)` は `KeyError` になる。探索は 2 つ並べて 40 分で打ち切った。残りは `python/` で次の命令で探す。
+
+```sh
+cp src/dominion/evolved_rules.json found.json
+python3 -I ../.orchestrate/tools/cores.py 2 uv run --locked python examples/evolve_rules.py search --goal 5 --processes 2 --out found.json --log search.log
+cp found.json src/dominion/evolved_rules.json
+uv run --locked python examples/evolve_rules.py report --goal 5
+```
+
+値は上の「結果」と同じく種 10001 の 2,000 局である。
+
+| kingdom | goal | best hand-written | mean | evolved | difference, 95% interval | kingdom cards bought |
+|---|---:|---|---:|---:|---|---|
+| First Game | 4 (held 4) | `smithy` | 14.79 | 14.79 | +0.00 [-0.11, +0.11] | Smithy |
+| Size Distortion | 4 (held 4) | `money` | 16.73 | 15.65 | -1.07 [-1.18, -0.96] | Sentry |
+| Deck Top | 4 (held 4) | `money` | 16.73 | 14.30 | -2.42 [-2.53, -2.31] | Council Room |
+| Sleight of Hand | 4 (held 4) | `smithy` | 14.79 | 14.47 | -0.32 [-0.44, -0.20] | Council Room, Smithy |
+| Improvements | 4 (held 4) | `money` | 16.73 | 14.60 | -2.12 [-2.23, -2.01] | Market, Poacher, Remodel |
+| Silver & Gold | 4 (held 4) | `money` | 16.73 | 14.40 | -2.32 [-2.43, -2.22] | Chapel, Laboratory |
+
+| kingdom | goal | rules (buy, top down) / play |
+|---|---:|---|
+| First Game | 4 (held 4) | `Province; Gold; Smithy [own Smithy<=0]; Smithy [own Smithy<=1, deck>=16]; Silver / play: Smithy` |
+| Size Distortion | 4 (held 4) | `Province; Gold; Sentry [own Sentry<=3]; Silver / play: Sentry / keeps Provinces` |
+| Deck Top | 4 (held 4) | `Province [deck>=14]; Gold [own Gold<=3]; Council Room [own Council Room<=2]; Gold; Silver / play: Council Room` |
+| Sleight of Hand | 4 (held 4) | `Province [deck>=14]; Gold; Silver [deck>=24]; Council Room [own Smithy<=4, own Council Room<=5]; Smithy [own Smithy<=0]; Silver / play: Council Room, Smithy` |
+| Improvements | 4 (held 4) | `Province [own Province<=5]; Remodel [own Remodel<=0]; Gold; Market; Poacher; Silver; Copper [own Copper<=6] / play: Poacher, Market, Remodel / keeps Provinces` |
+| Silver & Gold | 4 (held 4) | `Province [own Province<=7]; Laboratory [deck>=10]; Gold; Laboratory; Chapel [own Chapel<=0]; Silver / play: Laboratory, Chapel / keeps Provinces` |
+
+時間（2 つ並べた値、ほかの仕事が動いている機械の予備の値）:
+
+| kingdom | goal | search seconds | total seconds |
+|---|---:|---:|---:|
+| First Game | 4 (held 4) | 338 | 400 |
+| Size Distortion | 4 (held 4) | 973 | 1116 |
+| Deck Top | 4 (held 4) | 359 | 445 |
+| Sleight of Hand | 4 (held 4) | 316 | 400 |
+| Improvements | 4 (held 4) | 876 | 1029 |
+| Silver & Gold | 4 (held 4) | 654 | 789 |
 
 ## 探し方
 
