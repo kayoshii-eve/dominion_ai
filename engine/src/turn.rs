@@ -2271,15 +2271,16 @@ mod rules {
     }
 
     /// Q-0006 (the user's decision): "play all" plays every Treasure in hand marked safe and
-    /// leaves the rest. Cursed Gold is marked unsafe; the loop does not run it, so this game is
-    /// built without setup's check and Cursed Gold is never played.
+    /// leaves the rest. Cursed Gold, which Pooka's kingdom puts in each starting deck, is marked
+    /// unsafe.
     #[test]
     fn play_all_plays_exactly_the_treasures_marked_safe() {
         let mut k = Kingdom::EMPTY;
-        k.piles.push(id::CURSED_GOLD);
+        k.piles.push(id::POOKA);
         let mut rng = Capped::test(3);
         let s = k.build(Rules::default(), &mut rng).expect("built");
         let mut g = Game { s, rng };
+        g.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1); // for `hand` to give out
         g.hand(P0, &[(id::COPPER, 2), (id::SILVER, 1), (id::GOLD, 1), (id::CURSED_GOLD, 1), (id::ESTATE, 1)]);
         g.action_phase();
         g.until(P0, Phase::Treasure);

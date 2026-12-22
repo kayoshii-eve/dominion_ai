@@ -2610,6 +2610,23 @@ mod tests {
         }
     }
 
+    /// Games of pool 37, about half with Tomb and about half with Pooka: every step checked as
+    /// above, the starting decks before the first, and the trash and the tokens compared with the
+    /// record of the choices at every game's end. Only the random agent plays Cursed Gold: "play
+    /// all" leaves it.
+    #[test]
+    fn selfcheck_runs_clean_with_tomb_and_pooka() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 37, agent, turn_cap: 400, pool: &TOMB_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let (t, p) = (r.tombs, r.pookas);
+            assert!(t.games > 100 && t.tokens > 1000 && t.victims > 0, "{t:?}");
+            assert!(p.games > 100 && p.trashed > 100, "{p:?}");
+            assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
+        }
+    }
+
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
     /// the same games are played again with every record the rule allows settled at every
     /// entry into play. Settling hides no card that a later step reads, so each game follows
@@ -2980,6 +2997,59 @@ mod tests {
             plays.insert(id::COPPER, wrong);
             failed(plays_match(&s, &before, &plays), Failure::Invariant, "Copper played 1 times");
         }
+    }
+
+    /// The record of trashed cards against the end of a game: a token missing, one too many, one
+    /// with the other player, one without Tomb, and a card missing from the trash each differ.
+    #[test]
+    fn the_trash_record_reports_a_wrong_token_and_a_wrong_trash() {
+        use kit::*;
+        let hand = [id::CHAPEL, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE];
+        for tomb in [true, false] {
+            let mut g = Game::traits(&["Chapel"], if tomb { &["Tomb"] } else { &[] }, &[]);
+            assert_eq!(check_start(&g.s), None);
+            g.arrange(P0, &hand, &[], &[], &[]);
+            // `arrange` puts the cards it takes away in the trash; the record starts at none.
+            for k in g.s.kinds.slots() {
+                while g.s.count(Loc::Trash, k) > 0 {
+                    g.s.zones.trash_to_supply(k);
+                }
+            }
+            let mut record = TrashRecord::default();
+            g.action_phase();
+            g.play(id::CHAPEL);
+            for c in [card(id::COPPER), card(id::ESTATE), Choice::Stop] {
+                record.see(g.turn().1, g.s.decision().expect("Chapel asks"), c);
+                g.step(c);
+            }
+            assert_eq!((record.by, record.differs(&g.s)), ([2, 0], None), "Tomb {tomb}");
+            let owed = i16::from(tomb) * 2;
+            for wrong in [[owed - 1, 0], [owed + 1, 0], [owed - 1, 1], [owed, 1]] {
+                let mut s = g.s;
+                (s.tokens[0].vp, s.tokens[1].vp) = (wrong[0], wrong[1]);
+                assert!(record.differs(&s).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
+            }
+            let given_back = TrashRecord { possessed: 1, ..record };
+            assert!(given_back.differs(&g.s).is_some_and(|m| m.contains("the trash holds")));
+        }
+    }
+
+    /// The first check of a game: a Copper too many or too few with a player, or an Heirloom in
+    /// the Supply, fails.
+    #[test]
+    fn the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply() {
+        use kit::*;
+        let g = Game::new(&["Pooka"]);
+        assert_eq!(check_start(&g.s), None);
+        let mut deck = g;
+        deck.to_mat(P1, id::COPPER);
+        failed(check_start(&deck.s), Failure::Census, "Copper");
+        let mut supply = g;
+        supply.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1);
+        failed(check_start(&supply.s), Failure::Census, "Cursed Gold");
+        let mut pile = g;
+        pile.s.zones.set_supply(g.slot(id::COPPER), 46);
+        failed(check_start(&pile.s), Failure::Census, "Copper");
     }
 
     /// The end checks: a result whose points differ from the recount fails, and so do pinned

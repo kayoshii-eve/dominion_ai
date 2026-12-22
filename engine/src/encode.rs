@@ -875,6 +875,34 @@ mod tests {
         }
     }
 
+    /// The encoding refuses a game with Tomb by its own message: both players see the tokens, and
+    /// a row has no field for them. A game with Pooka is encoded, its Heirloom a kind like any
+    /// other, with no pile.
+    #[test]
+    fn a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not() {
+        let start = |landscapes: &[&str]| {
+            let k = crate::setup::Kingdom::from_names(&["Pooka", "Chapel"], landscapes).expect("runs");
+            k.start(crate::state::Rules::default(), &mut crate::selfcheck::Capped::test(3)).expect("the engine runs it")
+        };
+        let (tomb, pooka) = (start(&["Tomb"]), start(&[]));
+        for viewer in [P0, P1] {
+            match check_setup(&tomb.observe(viewer)) {
+                Err(SetupError::NotEncoded { card, why }) => {
+                    assert_eq!(card, id::TOMB);
+                    assert!(why.contains("encoding version 2") && why.contains("victory tokens"), "{why}");
+                }
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(check_setup(&pooka.observe(viewer)), Ok(()));
+        }
+        let (s, kinds) = reach(&["Pooka", "Chapel"], &[], None, &[id::POOKA, id::CURSED_GOLD], |s| {
+            s.slot_of(id::CURSED_GOLD).is_some_and(|k| s.played_this_turn(k) > 0)
+        });
+        for viewer in [P0, P1] {
+            row_of(&s, &kinds, viewer);
+        }
+    }
+
     /// A game without a Way has no landscape and no set-aside card in the row.
     #[test]
     fn a_game_without_landscapes_has_none_in_its_row() {

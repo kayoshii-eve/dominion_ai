@@ -1601,6 +1601,63 @@ mod tests {
         assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
     }
 
+    /// Tomb's bound: a window under each card's step, for the cards one instruction trashes, less
+    /// the one the continuation already counts, and nothing pending or pinned. It sets the bound
+    /// of a kingdom whose deepest row trashes several (Chapel), and is slack under a chain of
+    /// card players. The count of the kingdoms Tomb and Pooka make setup refuse, among those of
+    /// pool 36 that it accepts.
+    #[test]
+    fn tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str], landscapes: &[&str]| {
+            let k = Kingdom::from_names(piles, landscapes).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        for (piles, plain, tomb) in
+            [(&["Village"][..], 5, 5), (&["Mine"], 5, 5), (&["Chapel"], 5, 7), (&["Throne Room", "Smithy"], 15, 15)]
+        {
+            let ((stack, pending, pinned), with) = (b(piles, &[]), b(piles, &["Tomb"]));
+            assert_eq!((stack, with), (plain, (tomb, pending, pinned)), "{piles:?}");
+        }
+
+        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
+        let mut rng = Rng::new(37);
+        let (mut with, mut refused, mut worst) = ([0u32; 3], [0u32; 3], 0);
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let base = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TRAIT_POOL);
+            assert_eq!(base.capacity(), Ok(()));
+            let free = (0..base.piles.len())
+                .find(|&i| base.traits.as_slice().iter().all(|&(p, _)| p != base.piles.as_slice()[i]));
+            let free = free.expect("two Traits, ten piles");
+            for (i, (tomb, pooka)) in [(true, false), (false, true), (true, true)].into_iter().enumerate() {
+                let mut k = base;
+                if pooka {
+                    k.piles.as_mut_slice()[free] = id::POOKA;
+                }
+                if tomb {
+                    k.landscapes.push(id::TOMB);
+                }
+                with[i] += 1;
+                match k.capacity() {
+                    Ok(()) => worst = worst.max(k.stack_bound()),
+                    Err(e) => {
+                        refused[i] += 1;
+                        *why.entry((
+                            i,
+                            names(k.landscapes.as_slice()).join("+"),
+                            k.mouse.map(CardId::name),
+                            format!("{e:?}"),
+                        ))
+                        .or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 36 with Tomb, Pooka, both: refused {refused:?} of {with:?}; worst accepted stack bound {worst}");
+        println!("refused by: {why:?}");
+        assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.
