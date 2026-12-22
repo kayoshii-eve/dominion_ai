@@ -24,6 +24,12 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
+#[path = "selfcheck/mats.rs"]
+mod mats;
+
+use mats::MatRecord;
+pub use mats::Mats;
+
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
 pub const BASE_SET: [&str; 26] = [
@@ -214,11 +220,31 @@ const fn with_seaside() -> [&'static str; 52] {
     out
 }
 
+/// `SEASIDE_POOL`, Island, Native Village, Haven and Treasure Map: pool 42.
+pub const MAT_POOL: [&str; 56] = with_mats();
+
+const fn with_mats() -> [&'static str; 56] {
+    let mut out = ["Island", "Native Village", "Haven", "Treasure Map"].as_slice();
+    let mut all = [""; 56];
+    let mut i = 0;
+    while i < SEASIDE_POOL.len() {
+        all[i] = SEASIDE_POOL[i];
+        i += 1;
+    }
+    while let [name, rest @ ..] = out {
+        all[i] = name;
+        out = rest;
+        i += 1;
+    }
+    all
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), or those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws,
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those and four
+/// more (42, `MAT_POOL`). Each draws,
 /// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -231,6 +257,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        42 => Some(&MAT_POOL),
         _ => None,
     }
 }
@@ -310,6 +337,7 @@ pub struct Report {
     pub tombs: Tombs,
     pub pookas: Pookas,
     pub druids: Druids,
+    pub mats: Mats,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -551,7 +579,8 @@ const TRASHING: [(CardId, u8); 10] = [
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
-/// engine's windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`.
+/// engine's windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`. Treasure
+/// Map asks nothing: `MatRecord` adds what it trashed, from the public log.
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
@@ -600,8 +629,9 @@ impl TrashRecord {
 
 /// The Duration cards that owe one effect a play at the start of their owner's next turn,
 /// written out here apart from the cards, whose registrations the record judges. Tactician owes
-/// one each time it discards a hand (a Royal Carriage can bring a second), and Outpost none.
-const OWING: [CardId; 8] = [
+/// one each time it discards a hand (a Royal Carriage can bring a second), Haven one for each card it
+/// sets aside, and Outpost none.
+const OWING: [CardId; 9] = [
     id::CARAVAN,
     id::FISHING_VILLAGE,
     id::MERCHANT_SHIP,
@@ -610,6 +640,7 @@ const OWING: [CardId; 8] = [
     id::TIDE_POOLS,
     id::ASTROLABE,
     id::TACTICIAN,
+    id::HAVEN,
 ];
 
 /// The start-of-turn effects the Durations owe each player, counted from the plays the choices
@@ -623,7 +654,8 @@ struct OwedRecord {
     unsure: [bool; Player::COUNT],
     /// The last choice was one of Tactician's discard: the next such choice is of the same set.
     discarding: bool,
-    /// Tactician began a discard since the last step: the play may be an earlier step's.
+    /// Tactician began a discard, or Haven set a card aside, since the last step: the play may be
+    /// an earlier step's.
     discarded: bool,
 }
 
@@ -633,7 +665,12 @@ impl OwedRecord {
         1 + i64::from(reckless_pile(s) == Some(card))
     }
 
-    /// A choice that changes what a play owes: Tactician's discard, and a Throne Room that is
+    /// Whether each play of `card` owes an effect, whatever is chosen in it.
+    fn owes_each_play(card: CardId) -> bool {
+        OWING.contains(&card) && ![id::TACTICIAN, id::HAVEN].contains(&card)
+    }
+
+    /// A choice that changes what a play owes: Tactician's discard, Haven's card, and a Throne Room that is
     /// not in play (played where it lies, or under the Estate token) picking a Duration, whose
     /// second play is lost at the end of the turn.
     fn count(&mut self, play: Option<Me>, d: Decision, c: Choice) {
@@ -644,6 +681,10 @@ impl OwedRecord {
             self.discarded = true;
         }
         self.discarding = discards;
+        if (d.kind.asker, d.kind.step) == (Asker::Card(id::HAVEN), 0) {
+            *self.by[p].entry(id::HAVEN).or_default() += 1;
+            self.discarded = true;
+        }
         let (Asker::Card(by), Choice::Card(picked)) = (d.kind.asker, c) else { return };
         let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
         self.unsure[p] |= by == id::THRONE_ROOM && d.kind.step == 0 && in_place && OWING.contains(&picked);
@@ -660,7 +701,7 @@ impl OwedRecord {
             This::Aside => w.me.card(),
         };
         let card = s.id(card);
-        if c != Choice::Stop && card != id::TACTICIAN && OWING.contains(&card) {
+        if c != Choice::Stop && Self::owes_each_play(card) {
             *self.by[s.turn.player.index()].entry(card).or_default() -= Self::follows(s, card);
         }
     }
@@ -671,7 +712,7 @@ impl OwedRecord {
         let mut played = std::mem::take(&mut self.discarded);
         for (&card, &n) in plays {
             played |= OWING.contains(&card);
-            if card != id::TACTICIAN && OWING.contains(&card) {
+            if Self::owes_each_play(card) {
                 *self.by[mover.index()].entry(card).or_default() += n as i64 * Self::follows(before, card);
             }
         }
@@ -784,7 +825,8 @@ fn reckless_pile(s: &State) -> Option<CardId> {
 /// What the choices of one game say its plays did, counted apart from the engine's run of them:
 /// every play but one that used the Way follows its card's instructions once, and a card of the
 /// Reckless pile's twice; and every card of that pile put into play has gone back to the pile by
-/// the end, but for those on a Tavern mat or in play (no card of the pools trashes one from play).
+/// the end, but for those on a Tavern mat or in play and those that moved themselves out of play
+/// (Island, Treasure Map).
 #[derive(Clone, Copy, Debug, Default)]
 struct TraitRecord {
     /// Way choices answered with the Way, and those of them by a Reckless card.
@@ -824,7 +866,8 @@ impl TraitRecord {
     /// The first difference between the engine's counts of a game that ended in `s` and this
     /// record's, with `plays` the plays counted from the choices. Each call the record cannot
     /// tell leaves one play it did not count, which followed its instructions up to twice.
-    fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
+    /// `gone`: Reckless cards that left play for a mat or the trash by their own instructions.
+    fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>, gone: u64) -> Option<String> {
         let reckless = reckless_pile(s);
         let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
         let followed = plays.values().sum::<u64>() - self.ways + doubled;
@@ -841,9 +884,10 @@ impl TraitRecord {
             let zones = [Player::P0, Player::P1].into_iter().flat_map(|p| [Loc::Tavern(p), Loc::InPlay(p)]);
             zones.map(|at| u64::from(s.count(at, k))).sum()
         });
-        (m.returned + left != self.entered).then(|| {
+        (m.returned + left + gone != self.entered).then(|| {
             format!(
-                "{} cards returned from play to their pile and {left} on a mat or in play, of {} put into play",
+                "{} cards returned from play to their pile, {left} on a mat or in play and {gone} gone by themselves, of \
+                 {} put into play",
                 m.returned, self.entered
             )
         })
@@ -1680,6 +1724,7 @@ impl Report {
             tombs,
             pookas,
             druids,
+            mats,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1718,6 +1763,7 @@ impl Report {
         self.tombs.absorb(&tombs);
         self.pookas.absorb(&pookas);
         self.druids.absorb(&druids);
+        self.mats.absorb(&mats);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1839,6 +1885,14 @@ impl fmt::Display for Report {
                 write!(f, " {}={n}", boon.name())?;
             }
             writeln!(f)?;
+        }
+        let t = &self.mats;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "mats games={} islands={} put={} hidden={} taken={} held={} returned={} stranded={} maps={} alone={} golds={}",
+                t.games, t.islands, t.put, t.hidden, t.taken, t.held, t.returned, t.stranded, t.pairs, t.alone, t.golds
+            )?;
         }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
@@ -2335,6 +2389,7 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
 fn recount(s: &State) -> [i16; Player::COUNT] {
     let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
+        c if c == id::ISLAND => 2,
         c if c == id::DUCHY => 3,
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
@@ -2388,6 +2443,7 @@ struct Game {
     trashes: TrashRecord,
     owed: OwedRecord,
     druid: Option<DruidRecord>,
+    mats: Option<MatRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2545,6 +2601,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         trashes: TrashRecord::default(),
         owed: OwedRecord::default(),
         druid: DruidRecord::of(&s),
+        mats: MatRecord::of(&s),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -2583,6 +2640,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             if let Some(r) = &mut game.druid {
                 r.see(Some(&s), &game.trashes, d, c);
             }
+            if let Some(r) = &mut game.mats {
+                r.see(s.deciding_play(), d, c);
+            }
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
@@ -2592,9 +2652,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let before = s;
         // The log is kept only where a record reads it: it costs time.
         let mut watched = Watched { inner: chance, journal: Journal::default() };
-        let stepped = match game.druid {
-            Some(_) => s.step_with(c, &mut watched, &mut steps),
-            None => s.step_with(c, &mut watched.inner, &mut steps),
+        let stepped = if game.druid.is_some() || game.mats.is_some() {
+            s.step_with(c, &mut watched, &mut steps)
+        } else {
+            s.step_with(c, &mut watched.inner, &mut steps)
         };
         stepped.expect("a choice from the legal list");
         chance = watched.inner;
@@ -2606,6 +2667,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.trashes.see(a.turn, a.decision, a.choice);
             if let Some(r) = &mut game.druid {
                 r.see(None, &game.trashes, a.decision, a.choice);
+            }
+            if let Some(r) = &mut game.mats {
+                r.see(a.play, a.decision, a.choice);
             }
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
@@ -2629,6 +2693,11 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             let log = watched.journal.in_order_seen_by(Player::P0);
             game.failure = r.differs(&before, &s, &log, &game.trashes).map(|e| (Failure::Invariant, e));
         }
+        if let (None, Some(r)) = (&game.failure, &mut game.mats) {
+            let logs = [Player::P0, Player::P1].map(|p| watched.journal.in_order_seen_by(p));
+            let wrong = r.differs(&before, &s, &logs, reckless_pile(&s), &mut game.trashes);
+            game.failure = wrong.map(|e| (Failure::Invariant, e));
+        }
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
@@ -2645,7 +2714,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let e = game.traits.differs(&s, &game.measure, &game.plays);
+        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone);
+        let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
@@ -2741,6 +2811,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(d) = &game.druid {
             r.druids.absorb(&d.counts);
+        }
+        if let Some(m) = &game.mats {
+            r.mats.absorb(&m.counts);
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -3066,6 +3139,22 @@ mod tests {
                         == d.received[BOONS.iter().position(|&b| b == id::THE_RIVERS_GIFT).expect("a Boon")],
                 "{d:?}"
             );
+        }
+    }
+
+    /// Games of pool 42: the mats, the cards Havens hold and the maps' trashes compared with the
+    /// record of the choices and the public log after every step.
+    #[test]
+    fn selfcheck_runs_clean_with_the_mats() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 42, agent, turn_cap: 400, pool: &MAT_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let m = r.mats;
+            let all = [m.islands, m.put, m.hidden, m.taken, m.held, m.returned];
+            assert!(m.games > 100 && all.iter().all(|&n| n > 50), "{m:?}");
+            // Two maps are rarely in one hand; the long run of this pool has hundreds.
+            assert!(m.pairs > 0 && m.golds > 0, "{m:?}");
         }
     }
 
