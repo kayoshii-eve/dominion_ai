@@ -214,12 +214,32 @@ const fn with_seaside() -> [&'static str; 52] {
     out
 }
 
+/// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
+pub const ALCHEMY_POOL: [&str; 42] = with_alchemy();
+
+const ALCHEMY: [&str; 2] = ["Familiar", "University"];
+
+const fn with_alchemy() -> [&'static str; 42] {
+    let mut out = [""; 42];
+    let mut i = 0;
+    while i < DRUID_POOL.len() {
+        out[i] = DRUID_POOL[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < ALCHEMY.len() {
+        out[DRUID_POOL.len() + j] = ALCHEMY[j];
+        j += 1;
+    }
+    out
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), or those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws,
-/// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 38
+/// and the Alchemy cards (41, `ALCHEMY_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
@@ -231,6 +251,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        41 => Some(&ALCHEMY_POOL),
         _ => None,
     }
 }

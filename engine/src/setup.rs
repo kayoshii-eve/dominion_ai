@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 77] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +284,10 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Alchemy. The draw, the Action; victim: the Curse's gain and its window.
+    row(id::FAMILIAR, 3, 1, 0),
+    // The Actions, the ask; the answer's gain and its window.
+    row(id::UNIVERSITY, 2, 1, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1096,14 +1100,15 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = [&crate::selfcheck::SEASIDE_POOL[..], &["Druid"]].concat();
+        let druid_on = &crate::selfcheck::ALCHEMY_POOL[crate::selfcheck::TOMB_POOL.len()..];
+        let mut pool = [&crate::selfcheck::SEASIDE_POOL[..], druid_on].concat();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            53,
-            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
-             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            55,
+            "the whole base set, fifteen Seaside cards, three Alchemy cards, Ratcatcher, Royal Carriage, Band of \
+             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1346,6 +1351,9 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Familiar cont",
+            "University plan",
+            "University cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
