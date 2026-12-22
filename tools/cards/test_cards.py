@@ -14,6 +14,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -142,6 +143,13 @@ class ImporterTest(unittest.TestCase):
         shadow = [{**SUPPLEMENT[0], "id": "Smithy"}]
         with self.assertRaises(SystemExit):
             imp.build(imp.Sources(CARDS, SETS, EN_NAMES), SHA, shadow)
+
+    def test_a_type_fix_replaces_the_source_types_until_the_source_has_them(self):
+        with mock.patch.dict(imp.TYPE_FIXES, {"Smithy": ("Action", "Attack")}):
+            self.assertEqual({c.id: c.types for c in build().cards}["Smithy"], ("Action", "Attack"))
+        with mock.patch.dict(imp.TYPE_FIXES, {"Smithy": ("Action",)}):
+            with self.assertRaises(SystemExit):
+                build()
 
     def test_unknown_current_edition_set_stops_the_import(self):
         sets = {**SETS, "arcana": {"edition": ["1", "latest"]}}

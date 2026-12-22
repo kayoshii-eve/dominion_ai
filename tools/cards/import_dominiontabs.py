@@ -65,6 +65,12 @@ EXPANSION_ORDER = (
 SUPPLEMENT_HEADERS = frozenset({"Knights", "Castles", "Ruins", "Loot"})
 SUPPLEMENT_PATH = Path(__file__).with_name("supplement.toml")
 
+# Types that dominiontabs lists wrong, read from the card images in the Allies rulebook.
+TYPE_FIXES: dict[str, tuple[str, ...]] = {
+    "Barbarian": ("Action", "Attack"),
+    "Student": ("Action", "Wizard", "Liaison"),
+}
+
 # Kingdom pile counts from the Wikipedia table (docs/research/data-and-formats.md 1.1),
 # second-edition value where two are given. None means the table has no row.
 WIKI_KINGDOM_PILES: dict[str, int | None] = {
@@ -336,6 +342,10 @@ def build(sources: Sources, sha: str, supplement: list[dict], dropped: frozenset
         tag = entry["card_tag"]
         tags = tuple(entry["cardset_tags"])
         types = tuple(entry["types"])
+        if tag in TYPE_FIXES:
+            if types == TYPE_FIXES[tag]:
+                raise SystemExit(f"dominiontabs now has the types of {tag!r}; remove it from TYPE_FIXES")
+            types = TYPE_FIXES[tag]
         type_set = frozenset(types)
         if type_set & PLACEHOLDER_TYPES:
             built.excluded.append(Excluded(tag, tags, Reason.PLACEHOLDER, "not a card"))

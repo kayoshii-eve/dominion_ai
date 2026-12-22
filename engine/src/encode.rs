@@ -440,14 +440,24 @@ impl Kinds {
     }
 }
 
+/// The cards that put cards in a place this version has no field for. Each has a pile, full when
+/// `check_setup` reads it.
+const NO_FIELD: [(CardId, &str); 4] = [
+    (id::ISLAND, "encoding version 3 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 3 has no field for cards that wait set aside"),
+    (id::NATIVE_VILLAGE, "encoding version 3 has no field for the Native Village mats"),
+    (id::HIGHWAY, "encoding version 3 has no field for the turn's cost reduction"),
+];
+
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game. So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
-/// the end of the turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
-/// any other card is, and the Supply never holds one. Highway is refused: no field holds how much
-/// the costs are lowered.
+/// the end of the turn. So are Haven, Island and Native Village, in the kingdom or as Way of the Mouse's
+/// card: no field holds the cards on the players' mats, nor those that wait set aside. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
+/// any other card is, and the Supply never holds one. Highway is refused: no field
+/// holds how much the costs are lowered.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
@@ -459,11 +469,9 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             why: "encoding version 3 has no field for Druid's Boons",
         });
     }
-    if ZONES.iter().any(|&z| obs.known(z, id::HIGHWAY) > 0) || obs.unknown(id::HIGHWAY) > 0 {
-        return Err(SetupError::NotEncoded {
-            card: id::HIGHWAY,
-            why: "encoding version 3 has no field for the turn's cost reduction",
-        });
+    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
+    if let Some(&(card, why)) = no_field {
+        return Err(SetupError::NotEncoded { card, why });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
@@ -1181,6 +1189,30 @@ mod tests {
         }
         let drawn = crate::batch::accepted_kingdom_cards();
         assert!(drawn.contains(&id::POOKA) && !drawn.contains(&id::DRUID), "{drawn:?}");
+    }
+
+    /// The encoding refuses a game with a card that uses a mat, in the kingdom or under Way of the
+    /// Mouse, by the card's name, and the batch environment's default kingdoms leave it out.
+    /// Treasure Map moves cards among the zones of a row alone, so a row can say its games.
+    #[test]
+    fn a_game_with_a_mat_is_refused_by_the_encoding_and_not_drawn_for_it() {
+        use crate::selfcheck::kit::Game;
+        use crate::state::Rules;
+        let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
+        let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
+        for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
+            for viewer in [P0, P1] {
+                match check_setup(&g.s.observe(viewer)) {
+                    Err(SetupError::NotEncoded { card, why }) => {
+                        assert_eq!(card, want);
+                        assert!(why.contains("encoding version 3"), "{why}");
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+        let drawn = crate::batch::accepted_kingdom_cards();
+        assert!(drawn.contains(&id::TREASURE_MAP) && NO_FIELD.iter().all(|(c, _)| !drawn.contains(c)), "{drawn:?}");
     }
 
     /// A game without a Way has no landscape and no set-aside card in the row.

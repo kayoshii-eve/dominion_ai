@@ -25,7 +25,7 @@ use crate::decision::Choice;
 use crate::ids::{CardId, Player};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
-use crate::zones::{Counts, Done, Move, Own, Vis};
+use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
 
 /// What an act did, without the cards it named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,11 +56,25 @@ pub enum Verb {
     ShuffleAsideIntoDeck,
     DeckToDiscard,
     LeavePlay,
+    /// A card in play trashed by its own instructions (Treasure Map).
+    TrashThis,
     Shuffle,
     Cleanup,
     /// From play to the card's Supply pile, in Clean-up (Reckless).
     ReturnFromPlay,
     Inherit,
+    /// Hand to a face-up mat (Island).
+    ToMat,
+    /// Deck top to the Native Village mat.
+    TopToVillage,
+    VillageToHand,
+    /// Hand to a waiting effect's face-down cards, or to those none brings back (Haven).
+    SetAsideDown,
+    /// Such a card back to hand.
+    Return,
+    /// The controller of a possessed turn looks at the possessed player's face-down cards: the
+    /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
+    LookFaceDown,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -104,11 +118,18 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::DiscardAside(_) => (Verb::DiscardAside, All),
         Move::ShuffleAsideIntoDeck => (Verb::ShuffleAsideIntoDeck, Count),
         Move::DeckToDiscard => (Verb::DeckToDiscard, Count),
+        Move::LeavePlay(_, Loc::Trash) => (Verb::TrashThis, All),
         Move::LeavePlay(..) => (Verb::LeavePlay, All),
         Move::Shuffle => (Verb::Shuffle, Count),
         Move::Cleanup(_) => (Verb::Cleanup, Count),
         Move::ReturnFromPlay(..) => (Verb::ReturnFromPlay, All),
         Move::Inherit(_) => (Verb::Inherit, All),
+        Move::ToMat(..) => (Verb::ToMat, All),
+        Move::TopToVillage => (Verb::TopToVillage, Count),
+        Move::VillageToHand => (Verb::VillageToHand, Count),
+        Move::SetAsideDown(..) => (Verb::SetAsideDown, Count),
+        Move::Return(..) => (Verb::Return, Count),
+        Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
 
@@ -267,13 +288,20 @@ impl Journal {
             }
             Move::Shuffle => less(kinds, &before.discard, &after.discard),
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
+            Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
+            Move::LookMat(_) => less(kinds, &before.stranded, &none),
             Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
         let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
         let top = after.discard_top.filter(|_| changed).map(|k| kinds.id_of(k));
         let (verb, sight) = row(m);
-        let knows = knows_all(m.vis(), owner, controller);
+        let mut knows = knows_all(m.vis(), owner, controller);
+        // The mark goes with the card where a player who had seen it knows that it is the one
+        // returned (`Zones::forget_waiting`).
+        if matches!(m, Move::Return(..)) && after.hand_seen.total() > before.hand_seen.total() {
+            knows = [true; Player::COUNT];
+        }
         self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top });
     }
 
@@ -395,6 +423,13 @@ fn rank(verb: Verb) -> u8 {
         Verb::PlaceKnown => 27,
         Verb::LeavePlay => 28,
         Verb::ReturnFromPlay => 29,
+        Verb::ToMat => 30,
+        Verb::TopToVillage => 31,
+        Verb::VillageToHand => 32,
+        Verb::SetAsideDown => 33,
+        Verb::Return => 34,
+        Verb::LookFaceDown => 35,
+        Verb::TrashThis => 36,
     }
 }
 
@@ -609,10 +644,10 @@ mod tests {
     use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
     use crate::state::{HostSet, Rules};
     use crate::turn::GainTo;
-    use crate::zones::Loc as L;
+    use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 30;
+    const MOVES: usize = 37;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -649,6 +684,13 @@ mod tests {
             Move::Cleanup(_) => 27,
             Move::Inherit(_) => 28,
             Move::ReturnFromPlay(..) => 29,
+            Move::ToMat(..) => 30,
+            Move::TopToVillage => 31,
+            Move::VillageToHand => 32,
+            Move::SetAsideDown(..) => 33,
+            Move::Return(..) => 34,
+            Move::LookMat(_) => 35,
+            Move::LookWaiting(..) => 36,
         }
     }
 
@@ -707,6 +749,13 @@ mod tests {
             Move::Cleanup(HostSet::EMPTY),
             Move::Inherit(k),
             Move::ReturnFromPlay(HostSet::EMPTY, copper),
+            Move::ToMat(k, L::IslandMat(P0)),
+            Move::TopToVillage,
+            Move::VillageToHand,
+            Move::SetAsideDown(k, L::Waiting(Group::haven(P0))),
+            Move::Return(k, Group::haven(P0)),
+            Move::LookMat(L::VillageMat(P0)),
+            Move::LookWaiting(k, Group::haven(P0)),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

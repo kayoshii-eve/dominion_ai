@@ -233,7 +233,7 @@ impl KingdomRule for FixedKingdom {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid).
+/// refuses Druid and the cards on a mat or set aside).
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -559,7 +559,7 @@ pub mod check {
     use std::collections::HashMap;
     use std::fmt;
 
-    use super::{accepted_kingdom_cards, actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
+    use super::{actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
@@ -619,15 +619,16 @@ pub mod check {
         mask.iter().enumerate().filter(|(_, &m)| m).nth(k).map(|(i, _)| i as u16).expect("k < n")
     }
 
-    /// The kingdom cards setup accepts among `pool`, ten at random per game. Over
+    /// The kingdom cards of `pool`, ten at random per game, those a row has no field for too:
+    /// `encode::check_setup` is what refuses them. Over
     /// `selfcheck::BASE_SET` it draws, seed for seed, the kingdoms `random_kingdoms` drew while
     /// setup accepted those 26 cards alone.
     pub fn pool_kingdoms(pool: &[&str]) -> PoolKingdoms {
         let (cards, ways) = split_pool(pool);
+        let mut piles: Vec<CardId> = cards.iter().map(|n| CardId::by_name(n).expect("a card")).collect();
+        piles.sort();
         PoolKingdoms {
-            piles: UniformKingdom {
-                pool: accepted_kingdom_cards().into_iter().filter(|c| cards.contains(&c.name())).collect(),
-            },
+            piles: UniformKingdom { pool: piles },
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),
         }
@@ -665,14 +666,7 @@ pub mod check {
     /// Every card setup accepts (`selfcheck::EVERY_CARD`) less the ones `accepts` refuses in a game
     /// that holds them, and the refusals: computed, so that a card added to the engine is in it.
     pub fn full_pool(accepts: &Accepts) -> (Vec<&'static str>, Vec<SetupError>) {
-        // A card `accepted_kingdom_cards` leaves out is in no pile of `pool_kingdoms`; `ways` are
-        // drawn apart from the piles.
-        let (_, ways) = split_pool(&selfcheck::EVERY_CARD);
-        let piles = accepted_kingdom_cards();
-        let mut pool: Vec<&'static str> = selfcheck::EVERY_CARD
-            .into_iter()
-            .filter(|&n| ways.contains(&n) || piles.iter().any(|c| c.name() == n))
-            .collect();
+        let mut pool = selfcheck::EVERY_CARD.to_vec();
         let mut refused = Vec::new();
         while let Some(e) = pool_refusal(&pool, accepts) {
             let SetupError::NotEncoded { card, .. } = e else { panic!("a refusal that names no card: {e:?}") };
@@ -1770,7 +1764,7 @@ mod tests {
         let (pool, refused) = check::full_pool(&encode::check_setup);
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
-        assert_eq!(left_out, ["Druid", "Highway", "Tomb"], "{refused:?}");
+        assert_eq!(left_out, ["Druid", "Haven", "Highway", "Island", "Native Village", "Tomb"], "{refused:?}");
         let without_familiar = |obs: &Observation| {
             let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;
             let e = SetupError::NotEncoded { card: id::FAMILIAR, why: "a test" };
