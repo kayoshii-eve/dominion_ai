@@ -1,8 +1,10 @@
-# Adventures のカード（M1、別の札を使う群と Reserve の札）
+# Adventures のカード（全部）
 
-Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage の今の規則を、私たちの言葉で短く書く。カードの文面は写さない。手元の Adventures のルールブック（2015 年の版、以下 AD）の Inheritance は、2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。
+2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。Ratcatcher、Royal Carriage、Inheritance のほかの札は、エンジンにまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
 
-出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4、AD p.7、p.8、p.15 は AD の印刷されたページである。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）、Ratcatcher、Royal Carriage とその使い直し（`Step::Replay`）を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）と Estate の使用も動かす（Inheritance の節）。
+主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠り、後の変更がないことは確かめていない。
+
+そのほかの出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4 である。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）、Ratcatcher、Royal Carriage とその使い直し（`Step::Replay`）を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）と Estate の使用も動かす（Inheritance の節）。
 
 ## Reserve の札（共通の決まり）
 
@@ -25,6 +27,105 @@ Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage 
 - 窓は酒場マットの源に使用済みの印を付けない。印を付けるかは、窓が出したトリガーの区画で決め、手札に同じ種類があるかを読まない。手札を読むと、相手に見える窓の印が、手札に同じ種類があることを示してしまう（テスト `calling_with_a_copy_in_hand_or_none_looks_the_same_to_the_other_player`）。
 - 酒場マットは観測で両方に見える（`Zone::Tavern`）。
 
+## Traveller と交換（共通の決まり）
+
+- 系統は2つある。Page、Treasure Hunter、Warrior、Hero、Champion の順と、Peasant、Soldier、Fugitive、Disciple、Teacher の順である（AD p.6）。Champion と Teacher は Traveller でなく、交換の先がない。
+- Page と Peasant は Supply の王国の山（各 10 枚）である。残りの 8 種は Supply の外の山（各 5 枚、AD p.3）で、買うことも獲得することもできず、交換でだけ手に入る。この山が空でも、ゲームの終わりの空の山に数えない（AD p.6）。
+- 交換する時は、Traveller を場から捨てる時である。任意で、その札を元の山に戻し、次の札を山から取って持ち主の捨て札に置く（AD p.6）。手札などから捨てる時は交換できない。
+- 次の札の山が空なら交換できない。場から捨てる時に働くものが複数あれば、持ち主が順を選ぶ。そのため、先に Soldier を Fugitive にすれば、山に戻った Soldier を Peasant が取れる（AD p.6）。
+- 交換は獲得でも廃棄でもない。獲得や廃棄で働くもの（Travelling Fair、Duplicate、Tomb など）は起きない（AD p.6、p.19）。
+- Possession のターン: 交換した札は操られた人のもので、その人の捨て札に行き、交換するかは操る人が決める（読み: 交換は獲得でないので、獲得が操る人に回る決まりが当たらない。PO詳細は交換が廃棄でないことだけを書く）。
+- Command や Way が Supply の Page や Peasant を場に出さずに使っても、場から捨てないので交換は起きない（BM場外）。
+- 交換は公開の動きで、両方が分かる（読み: どちらの山も見えるところにある）。
+
+## 山に置くトークン
+
+- 各プレイヤーは +1 Card、+1 Action、+1 Buy、+1 コイン、-2 コスト、廃棄、Estate のトークンを1つずつ持つ（AD p.6–7）。置き直すと前の場所から離れる。全部公開である。
+- Estate のトークンのほかは、Action の Supply の山に置く。空の山にも置けて、空の山でも働く（AD p.6）。1つの山に何種類、何人分あってもよく、全部働く。
+- +1 のトークン4種: 持ち主がその山の札を使うたびに、札の指示の前にボーナスを得る（AD p.6）。使い直せば使い直すたびに得る。Duration の後のターンの効果では得ない。Way を使った使用でも得る（ME p.3）。Band of Misfits や Overlord が Supply の札を使う時は、使う側の山と使われる側の山の両方のトークンが働く（BM例2）。Estate が脇の札を使う時も、脇の札の山のトークンが働く（Q-0022）。Estate の山は Action の山でないので置けない（IN詳細）。
+- -2 コストのトークン（Ferry）: 持ち主のターンの間、その山の札のコストが 2 下がる。0 未満にならない（AD p.7、p.16）。
+- 廃棄のトークン（Plan）: 持ち主がその山の札を獲得した時、手札1枚を廃棄してよい（E22）。
+- 混ざった山（Knights など）のトークンは、山のどの札にも働く（AD p.19 の Seaway の例）。
+- Possession のターン: 働くのは操られた人のトークンだけで、そのターンに置くよう指示されたトークンは操られた人のもののままである（POトークン）。
+
+## 旅トークン
+
+- 各プレイヤーが1つ持ち、表で始まる。公開である（AD p.6、p.12）。
+- Ranger、Giant、Pilgrimage は、まず裏返し、次に向きを見て効果を決める。向きは3種で共有し、何が裏返したかは関係しない（AD p.14、p.18）。最初の裏返しでは裏になる。
+
+## -1 Card と -1 コインのトークン
+
+各プレイヤーが1つずつ持ち、公開である。すでに受けている人がもう一度受けても何も変わらない（AD p.7）。
+
+-1 Card のトークン（Relic、Borrow、Raid）。
+
+- 持ち主の山札の上に置く。空の山札にも置ける（AD p.7）。
+- 次に札を引く指示（+Cards、引く）で1枚少なく引き、トークンを外す。Clean-up の次の手札も対象で、5 枚が 4 枚になる（AD p.7）。
+- 公開する、見る指示には働かず、外れない。終わったら山札の上に戻す（AD p.7）。Raze と Scouting Party がそうである（AD p.14、p.18）。
+- 引ける札が1枚もない時にトークンが外れるかは Q-0100。
+
+-1 コインのトークン（Ball、Bridge Troll）。
+
+- 持ち主の前に置く。次にコインを得る時、出どころによらず 1 少なく得て、トークンを外す（AD p.7）。
+- 0 コインを得ても外れない（AD p.7 の Miser の例）。1 コインを得る時は、何も得ずに外れる。
+
+## Event（共通の決まり）
+
+- Buy フェイズに、カードを買える時に、代わりに Event を買える。コストを払い、Buy を1つ使い、効果を行う。Event は手に入らない（AD p.5）。
+- Event を買うことはカードの購入でも獲得でもない。Haunted Woods や Swamp Hag は働かない（AD p.5、p.12、p.15）。Event の効果で得る札は通常の獲得で、獲得で働くものが起きる。
+- Event を買った後は、そのターンに財宝を出せない（AD p.5）。
+- 同じ Event は、Buy とコインがあれば何回でも買える。ただし「ターンに1回」の Alms、Borrow、Mission（AD の版。今の版は下の項）、Pilgrimage、Save と、「ゲームに1回」の Inheritance は除く（AD p.5、p.16–18）。
+- Event のコストは、Bridge Troll のようなコストを下げる効果で変わらない（AD p.5）。
+- Possession のターン: 買うのは操る人が決め、「あなた」は操られた人を指す（PO詳細）。獲得は操る人に回る（[alchemy.md](alchemy.md)）。
+- 王国を決める時の Event は対局に 2 枚までが推奨である（AD p.4）。エンジンの決まりではない。
+
+## Duration（共通の決まり）
+
+- することが残る札は Clean-up で捨てず、最後に何かをするターンの Clean-up まで場に残る（AD p.5）。することがなくなれば、そのターンに捨てる。
+- 次のターンは、種類を問わず持ち主の次のターンである。同じ時の効果と、酒場マットの札を呼ぶことは、持ち主が順を選ぶ（AD p.8）。
+- Throne Room、Disciple、Royal Carriage が Duration を直接使い直すと、その札と一緒に場に残る（AD p.5、p.15、p.20）。別の使い直す札を通しただけの札は残らない（[seaside.md](seaside.md) の共通の決まり）。
+- ターンの終わりに場にない Duration の、後に残る効果は失う（E25持続）。
+- Band of Misfits、Overlord、Estate、Way of the Mouse は Duration を選べない（E25表）。
+- この拡張の Duration は Amulet、Bridge Troll、Caravan Guard、Champion、Dungeon、Gear、Haunted Woods、Hireling、Swamp Hag である。
+
+## ほかの札との関係
+
+札の項に書かない限り、次のとおりである。
+
+- Throne Room（と Disciple、呼んだ Royal Carriage）: 指示を2回行う。自分を動かす指示は、札がもう場になければ何もしない（上の Reserve の 8 と同じ）。
+- Band of Misfits、Overlord、Estate、Way of the Mouse: 選んだ札は場に出ない。自分を動かす指示（酒場マットへ置く、自分を廃棄する）は失敗し、場から捨てる時の指示は起きない（BM置く、BM場外）。そのため、これらで使った Reserve は酒場マットに置かれず、後で呼べない。Supply の外の札は選べない。
+- Moat（と Champion）: Attack の影響を受けるかは、使った時に決まる。後で働く部分（Haunted Woods、Swamp Hag）も、その時に見せなければ防げない（AD p.13、p.15）。
+- Outpost などの追加ターン: 次のターンが自分の追加ターンなら、「次の自分のターンまで」の効果は相手に働かないまま終わる（AD p.12–13、p.15）。
+- Possession: 操られたターンは操られた人のターンで、札の「あなた」は操られた人を指し、決定は操る人が行う（PO詳細）。獲得は操る人に回り、トークンと酒場マットは操られた人のものを使う（POトークン、Q-0024）。
+- 見え方: 使う、獲得する、廃棄する、公開する、捨て札の一番上、場、酒場マット、トークンは両方が見る。引いた札、手札、裏向きに脇に置いた札は持ち主（と操る人）だけが見る。
+
+## 王国カード: コスト 2 と 3
+
+Ratcatcher（コスト 2）は次の節にある。Page と Peasant（コスト 2）は Traveller の節にある。
+
+- **Raze**（コスト 2、Action、AD p.14）: +1 Action。この札か手札の1枚を廃棄する（どれか1枚は必須）。廃棄した札のコインのコストと同じ枚数を山札の上から見て、1枚を手札に加え、残りを捨てる。
+  - コスト 0 なら何も見ない。札が足りなければある分を見る。1枚でも見れば、手札に加える1枚は必須である。
+  - コストはその時の値で、Potion と Debt の部分は数えない（読み）。見る札は持ち主だけが知り、廃棄した札と捨てて一番上になる札は両方が見る。
+  - 見るので、-1 Card のトークンは働かず外れない。
+  - 手札が空なら、廃棄できるのはこの札だけである。この札を選んで動かせない時（Command 経由など）は、何も見ない（読み: 移動阻止の決まり）。自分を廃棄した Raze には Royal Carriage を呼べない。Throne Room の2回目は、手札の札を廃棄できる。
+- **Amulet**（コスト 3、Action・Duration、AD p.10）: 今と次のターンの始めに、それぞれ1つを選ぶ。+1 コイン、手札1枚の廃棄、Silver の獲得（捨て札へ）である。
+  - 2回の選択は同じでも違ってもよい。手札がなくても廃棄を、Silver の山が空でも獲得を選べて、その時は何もしない（読み）。
+  - 次のターンの選択は必ずあるので、必ず次のターンまで場に残る。Throne Room なら今2回、次のターンに2回選ぶ。
+- **Caravan Guard**（コスト 3、Action・Duration・Reaction、AD p.11）: +1 Card、+1 Action。次のターンの始めに +1 コイン。
+  - 他のプレイヤーが Attack を使った時、その解決の前に、手札のこの札を使ってよい。札は場に出て、指示を行う。防ぐ効果はない。
+  - 何枚でも順に使え、その引きで手に入れた Caravan Guard や Moat も続けて使える（AD p.8、p.11）。
+  - 相手のターンに得る +1 Action、+1 Buy は使い道がなく、持ち越さない。+1 コインは、相手から受けた -1 コインのトークンを外すのに使われる（AD p.11）。
+  - 使用なので、山のトークンと Champion の +1 Action が働く。相手のターンの Clean-up では場に残り、持ち主の次のターンの Clean-up で捨てる。
+  - Relic に使うと、先に Caravan Guard の引きを行い、その後でトークンを受ける（AD p.14）。
+  - 反応の窓の有無と使った札は両方が見る。引いた札は持ち主だけが見る。
+- **Dungeon**（コスト 3、Action・Duration、AD p.11）: +1 Action。2枚引き、その後手札2枚を捨てる（必須。引いた札でなくてもよい）。次のターンの始めにも、2枚引いて2枚捨てる。手札が 2 枚未満ならある分を捨てる。
+- **Gear**（コスト 3、Action・Duration、AD p.12）: 2枚引く。その後、手札から 2 枚まで（0 枚でもよい）を裏向きに脇に置く。次のターンの始めに手札に加える。
+  - 0 枚なら、することがなく、そのターンに捨てる。脇の札は持ち主が見られ、相手には枚数が分かる。
+  - Throne Room では使用ごとに引いて脇に置き、次のターンに全部戻る。
+- **Guide**（コスト 3、Action・Reserve、AD p.12）: +1 Card、+1 Action、自分を酒場マットに置く。持ち主のターンの始めに呼んでよい。呼ぶと、手札を全部捨てて 5 枚引く。
+  - 手札が空でも呼べる（読み。Q-0023 と同じ）。引きには -1 Card のトークンが働く。
+  - Gear の脇の札を戻す、Amulet の選択などとの順は持ち主が選ぶので、捨てる札が変わる（AD p.8）。
+
 ## Ratcatcher
 
 - コストは 2 コイン、種別は Action と Reserve（`data/cards/adventures/ratcatcher.toml`）。
@@ -35,6 +136,21 @@ Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage 
 - 呼んだ Ratcatcher は、そのターンの Clean-up で場のほかの札と一緒に捨てる（AD p.14）。
 - Throne Room で使うと、+1 Card と +1 Action を2回ずつ得て、マットへの移動は1回だけ起きる。Throne Room はそのターンの Clean-up で捨てる（上の 8）。
 - テスト（`engine/src/cards/adventures/ratcatcher.rs`）: `ratcatcher_draws_a_card_gives_an_action_and_goes_to_its_owner_s_mat`、`ratcatcher_is_called_at_its_owner_s_next_turn_and_trashes_a_card_from_hand`、`two_ratcatchers_on_the_mat_are_called_one_at_a_time_in_one_window`、`a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`、`with_caravan_s_draw_waiting_the_player_orders_the_call_and_the_draw`、`throne_room_moves_its_ratcatcher_to_the_mat_once_and_never_the_called_copy`、`in_a_possessed_turn_the_possessor_calls_from_the_possessed_player_s_mat`、`the_possessor_s_own_mat_offers_nothing_in_the_possessed_turn`、`a_ratcatcher_played_before_an_outpost_turn_is_called_at_its_start`、`a_ratcatcher_on_the_mat_counts_among_its_owner_s_cards_at_the_end`、`a_ratcatcher_on_the_mat_is_counted_once_at_the_end`、見え方の5つ（引いた札、手札に同じ種類があるかないか、廃棄した札、持ち主から見た使用と呼び出し、Possession のターンの両方のプレイヤー）。
+
+## Royal Carriage
+
+- コストは 5 コイン、種別は Action と Reserve（RC表）。
+- 使うと +1 Action、自分を酒場マットに置く（RC表、AD p.14）。酒場マットの札は場になく、Clean-up で捨てない。ゲームの終わりにはデッキに数える（RC詳細、AD p.5）。
+- 呼ぶ時: Action の札の使用を解決し終えた直後で、その札がまだ場にある時に、呼んでもよい。呼んだら、その札を必ずもう一度使う（RC詳細、AD p.14–15）。呼ぶことは使うことでなく、Action を使わない（AD p.5）。
+- 呼んだ Royal Carriage は場に出て、呼んだターンの Clean-up に捨てる（RC詳細、AD p.5）。
+- 何回か使われる札（Throne Room で使った札など）は、使用ごとに解決の後で呼べる。別の札を使う札では、使われた札と使った札のそれぞれの解決の後に呼べる（RC詳細）。
+- 同じ札に何枚でも呼べる（AD p.15）。
+- 呼べない時: 使った後に場にない札（酒場マットに置いた Reserve、自分を廃棄した札、島など）、Command が Supply から使った札や Estate が使った脇の札（場にない）、呼んだ Reserve の札（呼ぶことは使うことでない）、一度場を離れて戻った札（RC詳細、AD p.14、BM場外）。Command の使用そのものの後には呼べる（RC詳細）。
+- Buy フェイズの Treasure でもある Action、Night の Action、相手のターンに Reaction で使った Action にも呼べる（RC詳細）。
+- 使い直しの扱いは Throne Room の規則による（RC詳細）。そのため、Band of Misfits や Overlord を使い直すと、使うたびに選び直す（RC詳細と BM詳細 からの読み）。Way のある対局では、使い直すたびに Way を使うかを選ぶ（Dominion-Menagerie-Rules p.3 からの読み）。
+- Duration を使い直した Royal Carriage は、その Duration が場を離れるまで残る。Duration が場を離れたターン（多くは次のターン）の Clean-up で捨てる（RC詳細、AD p.15）。Duration の後のターンの効果の時には呼べない（RC詳細）。使い直しに Way を使って Duration が場を離れた時は、そのターンの Clean-up で捨てる（RC詳細）。
+- Duration でない札を使い直した Royal Carriage は、その札が残る理由を持たないので、呼んだターンの Clean-up で捨てる（RC詳細、RCコメント の 2026-05 の答え。E19持続）。
+- Possession のターン: 呼ぶのは操られた人の酒場マットの Royal Carriage で、呼ぶかは操る人が決める（PO詳細 と RC詳細 からの読み。直接書いた出典はない。上の Reserve の札の 9、Q-0024）。
 
 ## Inheritance（Event）
 
@@ -62,18 +178,3 @@ Reserve の札の共通の決まり、Ratcatcher、Inheritance、Royal Carriage 
 
 - 操られたターンは操られた人のターンで、カードの「あなた」は操られた人を指す（PO詳細）。そのため、操られた人が Inheritance を買っていれば、そのターンの Estate は Command の Action で、使うと操られた人の脇の札を使う。決定は操る人が行う（PO詳細と IN屋敷 からの読み。直接書いた出典はない）。
 - 脇の札は操られた人のもので、そのターンに動くことはない。脇に置くことは獲得でないので、Possession の獲得の扱いは関係しない（PO詳細）。
-
-## Royal Carriage
-
-- コストは 5 コイン、種別は Action と Reserve（RC表）。
-- 使うと +1 Action、自分を酒場マットに置く（RC表、AD p.14）。酒場マットの札は場になく、Clean-up で捨てない。ゲームの終わりにはデッキに数える（RC詳細、AD p.5）。
-- 呼ぶ時: Action の札の使用を解決し終えた直後で、その札がまだ場にある時に、呼んでもよい。呼んだら、その札を必ずもう一度使う（RC詳細、AD p.14–15）。呼ぶことは使うことでなく、Action を使わない（AD p.5）。
-- 呼んだ Royal Carriage は場に出て、呼んだターンの Clean-up に捨てる（RC詳細、AD p.5）。
-- 何回か使われる札（Throne Room で使った札など）は、使用ごとに解決の後で呼べる。別の札を使う札では、使われた札と使った札のそれぞれの解決の後に呼べる（RC詳細）。
-- 同じ札に何枚でも呼べる（AD p.15）。
-- 呼べない時: 使った後に場にない札（酒場マットに置いた Reserve、自分を廃棄した札、島など）、Command が Supply から使った札や Estate が使った脇の札（場にない）、呼んだ Reserve の札（呼ぶことは使うことでない）、一度場を離れて戻った札（RC詳細、AD p.14、BM場外）。Command の使用そのものの後には呼べる（RC詳細）。
-- Buy フェイズの Treasure でもある Action、Night の Action、相手のターンに Reaction で使った Action にも呼べる（RC詳細）。
-- 使い直しの扱いは Throne Room の規則による（RC詳細）。そのため、Band of Misfits や Overlord を使い直すと、使うたびに選び直す（RC詳細と BM詳細 からの読み）。Way のある対局では、使い直すたびに Way を使うかを選ぶ（Dominion-Menagerie-Rules p.3 からの読み）。
-- Duration を使い直した Royal Carriage は、その Duration が場を離れるまで残る。Duration が場を離れたターン（多くは次のターン）の Clean-up で捨てる（RC詳細、AD p.15）。Duration の後のターンの効果の時には呼べない（RC詳細）。使い直しに Way を使って Duration が場を離れた時は、そのターンの Clean-up で捨てる（RC詳細）。
-- Duration でない札を使い直した Royal Carriage は、その札が残る理由を持たないので、呼んだターンの Clean-up で捨てる（RC詳細、RCコメント の 2026-05 の答え。E19持続）。
-- Possession のターン: 呼ぶのは操られた人の酒場マットの Royal Carriage で、呼ぶかは操る人が決める（PO詳細 と RC詳細 からの読み。直接書いた出典はない。上の Reserve の札の 9、Q-0024）。
