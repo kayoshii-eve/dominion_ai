@@ -136,3 +136,4 @@ uv run --locked python -c 'import json; u = [json.loads(l) for l in open("runs/f
 - 目標 2 で、Province だけの加算や、ほかの重み。
 - λ = 0.99 で加算の重みを下げた走り。
 - torch 2 スレッドと MPS での学習の速さ。
+- `dominion.solitaire.Driver` には、局が 3 山か Province で終わる時に、最後に尋ねた決定がカードの獲得（Remodel など）で、続く買いを `auto_single` が答えると、AssertionError「end not read」で止まる不具合がある。この文書の走り（学習の局は合わせて約 97 万）では 0 回だった。起きたら、同じ命令に `--row-seed 1` を足して保存した所から再開する（評価で起きたら `--eval-seed` を変える）。ターンの上限の直前の最後の答えでカードが得た Province は、数えられずに黙って落ちる。どれだけ起きるかは測っていない。

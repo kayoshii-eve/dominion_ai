@@ -247,6 +247,7 @@ def test_a_seed_gives_the_same_weights_again_and_so_does_a_resumed_run(tmp_path)
     whole = run(Trainer(config()), 4)
     assert all(torch.equal(a, b) for a, b in zip(whole, run(Trainer(config()), 4)))
     assert not all(torch.equal(a, b) for a, b in zip(whole, run(Trainer(config(seed=2)), 4)))
+    assert not all(torch.equal(a, b) for a, b in zip(whole, run(Trainer(config(), row_seed=1), 4)))
     first = Trainer(config())
     first.step()
     with pytest.raises(RuntimeError, match="complete only every"):

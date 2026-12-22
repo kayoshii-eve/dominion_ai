@@ -288,15 +288,17 @@ def greedy(model: PolicyValueNet) -> Callable[[np.ndarray, np.ndarray], np.ndarr
     return policy
 
 
-def _derived(seed: int, stream: int, index: int = 0) -> int:
-    return int(np.random.SeedSequence((seed, stream, index)).generate_state(1)[0])
+def _derived(*words: int) -> int:
+    return int(np.random.SeedSequence(words).generate_state(1)[0])
 
 
 class Trainer:
-    """A training run of ``config``: the network, Adam, the counters and the running games."""
+    """A training run of ``config``: the network, Adam, the counters and the running games.
+    A ``row_seed`` other than 0 deals other games from the next restart on: the way past a game
+    that stops the run, which a resume would otherwise meet again."""
 
-    def __init__(self, config: Config):
-        self.config = config
+    def __init__(self, config: Config, row_seed: int = 0):
+        self.config, self.row_seed = config, row_seed
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(_derived(config.seed, _INIT))
             self.model = PolicyValueNet(config.net)
@@ -337,7 +339,8 @@ class Trainer:
         """One rollout and one update; returns the log of them."""
         config = self.config
         if self.at_restart:
-            seed = _derived(config.seed, _ENV, self.updates // config.restart_every)
+            words = (config.seed, _ENV, self.updates // config.restart_every)
+            seed = _derived(*words, self.row_seed) if self.row_seed else _derived(*words)
             env = SolitaireEnv(config.rows, seed, config.kingdom, config.goal, config.cap)
             self._collector = Collector(env, config.rows, self.potential)
         elif self._collector is None:
@@ -369,6 +372,7 @@ class Trainer:
         ended = len(rollout.turns)
         return {
             "update": self.updates,
+            "row_seed": self.row_seed,
             "decisions": self.decisions,
             "episodes": self.episodes,
             "ended": ended,

@@ -47,6 +47,7 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
     p.add_argument("--goal", type=int, choices=(1, 2, 3), default=2)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--row-seed", type=int, default=0, help="deals other games from here on, after a run stopped on one")
     p.add_argument("--decisions", type=int, default=20_000_000)
     p.add_argument("--minutes", type=float, default=60.0, help="wall time of this invocation")
     p.add_argument("--threads", type=int, default=1, help="torch threads; 1 gives the same weights every run")
@@ -188,7 +189,7 @@ def main() -> None:
     torch.set_num_threads(args.threads)
     torch.use_deterministic_algorithms(True)
     args.out.mkdir(parents=True, exist_ok=True)
-    trainer = Trainer(configuration(args))
+    trainer = Trainer(configuration(args), args.row_seed)
     checkpoint, updates, curve = (args.out / name for name in ("checkpoint.pt", "updates.jsonl", "curve.jsonl"))
     if checkpoint.exists():
         resume(checkpoint, trainer)
