@@ -37,8 +37,8 @@ pub use triggers::Triggers;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
-/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
-/// the games it played before the probe cards ran, seed for seed.
+/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone draws
+/// the kingdoms it drew before the probe cards ran, seed for seed.
 pub const BASE_SET: [&str; 26] = [
     "Artisan",
     "Bandit",

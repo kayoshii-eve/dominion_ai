@@ -37,11 +37,13 @@
 //!   could tell apart two states that differ only in which card left.
 //! - A shuffle turns the discard pile into unknown deck positions and clears its seen marks and
 //!   its top.
-//! - After any card leaves the discard pile (a search of it: Harbinger, The Moon's Gift, Bad
-//!   Omens; or a play or trash from it), the new top is drawn by `Chance` from what is left and
-//!   becomes public, whichever card moved: the pile's order need not be kept (Dominion2nd p.9),
-//!   and a rule that redraws only when the top moved would tell the other player whether it did
-//!   (assumption, Q-0004).
+//! - When cards leave the discard pile by their kind (a search of it: Harbinger, The Moon's Gift,
+//!   Bad Omens), the card on top stays while the pile holds another of its kind: which copy left is
+//!   its owner's to say, and shows nobody anything (Q-0004). When the last of the top's kind
+//!   leaves, or the move names the top itself (`Loc::DiscardTop`), the top has gone, and the new one
+//!   is drawn by `Chance` from what is left: the pile's order is not kept (Dominion2nd p.9). The
+//!   other player sees that the top has gone, so it knows that card where it went, also when the
+//!   move is Owner. A top that stays says only that the card that left was not the last of its kind.
 //! - A deck that is too short for a verb that takes cards from it (draw, look, reveal, discard,
 //!   trash, move to hand): the step applies `Move::Shuffle` first, which fixes every position
 //!   left (an unknown position gets its kind from `pool` through `Chance`, seen by nobody), then
@@ -282,10 +284,11 @@ pub(crate) struct Own {
     pub(in crate::kernel) discard: Counts,
     /// The part of `discard` the other player saw arrive.
     pub(in crate::kernel) discard_seen: Counts,
-    /// The top card of the discard pile, public. Assumption (Q-0004, Q-0009): after Clean-up,
-    /// and after any several-at-once discard, the top is drawn by `Chance` from the cards
-    /// discarded together (hand and in-play cards alike at Clean-up). A fixed order would show
-    /// the highest kind and so tell the other player which kinds were not there (B3).
+    /// The top card of the discard pile, public. It stays when another card leaves the pile
+    /// (Q-0004). Assumption (Q-0004, Q-0009): after Clean-up, and after any several-at-once
+    /// discard, the top is drawn by `Chance` from the cards discarded together (hand and in-play
+    /// cards alike at Clean-up). A fixed order would show the highest kind and so tell the other
+    /// player which kinds were not there (B3).
     pub(in crate::kernel) discard_top: Option<Slot>,
     /// Reserve cards on the Tavern mat. Public.
     tavern: Counts,
@@ -345,6 +348,17 @@ impl Own {
         if self.discard_seen.get(t) == 0 {
             self.discard_seen.add(t);
         }
+    }
+
+    /// Whether the top of the discard pile went with a `card` that has just left it: the move
+    /// `named` the top itself, or no other card of its kind is left. The pile then has no top
+    /// until `Zones::uncover`.
+    fn lost_top(&mut self, card: Slot, named: bool) -> bool {
+        let gone = self.discard_top == Some(card) && (named || self.discard.get(card) == 0);
+        if gone {
+            self.discard_top = None;
+        }
+        gone
     }
 }
 
@@ -653,6 +667,10 @@ pub(crate) enum Loc {
     /// shorter.
     DeckTop(Player, u8),
     Discard(Player),
+    /// The discard pile, for a move of the very card on top of it (Vassal plays the card it has
+    /// just discarded): that card goes, and not another of its kind. A card that something has
+    /// covered since moves as from `Discard`.
+    DiscardTop(Player),
     /// Cards `p` has in play, with or without an identity record.
     InPlay(Player),
     Tavern(Player),
@@ -677,6 +695,7 @@ impl Loc {
             | Loc::Deck(p)
             | Loc::DeckTop(p, _)
             | Loc::Discard(p)
+            | Loc::DiscardTop(p)
             | Loc::InPlay(p)
             | Loc::Tavern(p)
             | Loc::IslandMat(p)
@@ -742,12 +761,12 @@ pub(crate) enum Move {
     Topdeck(Slot),
     /// Hand to deck top, shown on the way. Public (Bureaucrat).
     RevealTopdeck(Slot),
-    /// Discard pile to deck top after a search. Owner. The new top of the discard pile is drawn
-    /// by `Chance`.
+    /// Discard pile to deck top after a search. Owner; when the top of the pile went, everybody
+    /// saw which card that was.
     DiscardToDeck(Slot),
     /// Discard pile to deck top, so many copies of a card the effect names, or those there are.
-    /// Public. The new top is drawn by `Chance` once all have left: what lies on top in between is
-    /// not shown.
+    /// Public. A new top, when the last of its kind went, is drawn once all have left: what lies on
+    /// top in between is not shown.
     DiscardToDeckShown(Slot, u8),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
@@ -1138,7 +1157,7 @@ impl Zones {
                 }
                 did(mat.total(), None)
             }
-            Move::LookWaiting(card, group) => match self.take(Loc::Waiting(group), card, Seen::NOBODY, pick) {
+            Move::LookWaiting(card, group) => match self.take(Loc::Waiting(group), card, Seen::NOBODY) {
                 Some(seen) => {
                     self.put(Loc::Waiting(group), card, seen.and(l));
                     did(1, Some(card))
@@ -1208,7 +1227,9 @@ impl Zones {
             Some(ix) => (ix, false),
             None => (self.settleable(pending_hosts)?, true),
         };
-        self.take(from, card, Seen::BOTH, &mut Picker { kinds, chance })?;
+        let pick = &mut Picker { kinds, chance };
+        self.take(from, card, Seen::BOTH)?;
+        self.uncover(from, pick);
         if settle {
             self.settle(ix);
         }
@@ -1325,7 +1346,7 @@ impl Zones {
                     + deck.cells().iter().filter(|c| matches!(c.card(), Some((k, _)) if k == card)).count() as u16
             }
             Loc::DeckTop(p, n) => self.deck_top(p, n).get(card) as u16,
-            Loc::Discard(p) => self.own[p.index()].discard.get(card) as u16,
+            Loc::Discard(p) | Loc::DiscardTop(p) => self.own[p.index()].discard.get(card) as u16,
             Loc::InPlay(p) => self.in_play(p).get(card) as u16,
             Loc::Tavern(p) => self.own[p.index()].tavern.get(card) as u16,
             Loc::IslandMat(p) => self.own[p.index()].island.get(card) as u16,
@@ -1345,7 +1366,7 @@ impl Zones {
             Loc::Hand(p) => self.own[p.index()].hand.total(),
             Loc::Deck(p) => self.own[p.index()].deck.len,
             Loc::DeckTop(p, n) => self.deck_top(p, n).total(),
-            Loc::Discard(p) => self.own[p.index()].discard.total(),
+            Loc::Discard(p) | Loc::DiscardTop(p) => self.own[p.index()].discard.total(),
             Loc::InPlay(p) => self.in_play(p).total(),
             Loc::Tavern(p) => self.own[p.index()].tavern.total(),
             Loc::IslandMat(p) => self.own[p.index()].island.total(),
@@ -1612,9 +1633,10 @@ impl Zones {
     }
 
     /// Takes one `card` out of `from`. `l` learn which card left; the result is everybody who
-    /// knows it, including a player who had seen that deck position. `None`, and no change, when
+    /// knows it, including a player who had seen that deck position, and everybody when it was the
+    /// top of a discard pile, which `uncover` then gives a new one. `None`, and no change, when
     /// the card is not there.
-    fn take(&mut self, from: Loc, card: Slot, l: Seen, pick: &mut Picker<'_>) -> Option<Seen> {
+    fn take(&mut self, from: Loc, card: Slot, l: Seen) -> Option<Seen> {
         match from {
             Loc::Hand(p) => {
                 let o = &mut self.own[p.index()];
@@ -1659,19 +1681,17 @@ impl Zones {
                 }
                 Some(l)
             }
-            Loc::Discard(p) => {
+            Loc::Discard(p) | Loc::DiscardTop(p) => {
                 let o = &mut self.own[p.index()];
                 if !o.discard.remove(card) {
                     return None;
                 }
+                let gone = o.lost_top(card, matches!(from, Loc::DiscardTop(_)));
+                let l = if gone { Seen::BOTH } else { l };
                 if l.by(p.other()) {
                     o.discard_seen.forget(card);
                 } else {
                     o.discard_seen.forget_one_of_each();
-                }
-                o.discard_top = None;
-                if let Some(t) = pick.top(p, &o.discard) {
-                    o.show_top(t);
                 }
                 Some(l)
             }
@@ -1713,6 +1733,17 @@ impl Zones {
         }
     }
 
+    /// After every card of a move has left `from`: a discard pile shows its top, a new one drawn by
+    /// `Chance` from the cards left when the old one went.
+    fn uncover(&mut self, from: Loc, pick: &mut Picker<'_>) {
+        if let Loc::Discard(p) | Loc::DiscardTop(p) = from {
+            let o = &mut self.own[p.index()];
+            if let Some(t) = o.discard_top.or_else(|| pick.top(p, &o.discard)) {
+                o.show_top(t);
+            }
+        }
+    }
+
     /// Puts `card` into `to`, known to `knows`. A deck must have room (`has_room`).
     fn put(&mut self, to: Loc, card: Slot, knows: Seen) {
         match to {
@@ -1727,7 +1758,7 @@ impl Zones {
                 // Room was checked before the card left its source.
                 let _ = self.own[p.index()].deck.push(Cell::known(card, knows));
             }
-            Loc::Discard(p) => {
+            Loc::Discard(p) | Loc::DiscardTop(p) => {
                 let o = &mut self.own[p.index()];
                 o.discard.add(card);
                 // Only a card the other player sees arrive becomes the top; a several-at-once
@@ -1762,7 +1793,8 @@ impl Zones {
         if !self.has_room(to) {
             return NONE;
         }
-        let Some(knows) = self.take(from, card, l, pick) else { return NONE };
+        let Some(knows) = self.take(from, card, l) else { return NONE };
+        self.uncover(from, pick);
         self.put(to, card, knows);
         did(1, Some(card))
     }
@@ -1822,18 +1854,19 @@ impl Zones {
         let (mut done, mut last) = (0u16, None);
         if let Some(t) = top {
             rest.remove(t);
-            if self.take_one(from, done, t, Seen::BOTH, to, pick) {
+            if self.take_one(from, done, t, Seen::BOTH, to) {
                 done += 1;
             }
         }
         for (card, n) in rest.iter() {
             for _ in 0..n {
-                if self.take_one(from, done, card, l, to, pick) {
+                if self.take_one(from, done, card, l, to) {
                     done += 1;
                     last = Some(card);
                 }
             }
         }
+        self.uncover(from, pick);
         if let Some(t) = top.filter(|_| done > 0) {
             self.own[p.index()].show_top(t);
             last = Some(t);
@@ -1843,7 +1876,7 @@ impl Zones {
 
     /// One card of a bulk move, the `done`-th: a window of deck positions shrinks by the cards
     /// already taken from it, so that its lowest position stays put.
-    fn take_one(&mut self, from: Loc, done: u16, card: Slot, l: Seen, to: Loc, pick: &mut Picker<'_>) -> bool {
+    fn take_one(&mut self, from: Loc, done: u16, card: Slot, l: Seen, to: Loc) -> bool {
         let from = match from {
             Loc::DeckTop(q, n) => Loc::DeckTop(q, n.saturating_sub(u8::try_from(done).unwrap_or(u8::MAX))),
             other => other,
@@ -1851,7 +1884,7 @@ impl Zones {
         if !self.has_room(to) {
             return false;
         }
-        let Some(knows) = self.take(from, card, l, pick) else { return false };
+        let Some(knows) = self.take(from, card, l) else { return false };
         self.put(to, card, knows);
         true
     }
@@ -1867,10 +1900,8 @@ impl Zones {
         if done == 0 {
             return NONE;
         }
-        o.discard_top = None;
-        if let Some(t) = pick.top(p, &o.discard) {
-            o.show_top(t);
-        }
+        o.lost_top(card, false);
+        self.uncover(Loc::Discard(p), pick);
         did(done.into(), Some(card))
     }
 
@@ -2226,7 +2257,7 @@ impl Zones {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chance::Rng;
+    use crate::chance::{DrawPick, FateDeck, Rng};
     use crate::ids::id;
     use std::collections::BTreeMap;
 
@@ -2889,24 +2920,81 @@ mod tests {
         assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 2)]));
     }
 
-    /// Row `discard_to_deck`: discard pile to deck top, seen by the owner; the new top of the
-    /// pile is drawn from what is left, whichever card moved.
+    /// Row `discard_to_deck`: discard pile to deck top, seen by the owner; the top of the pile
+    /// stays, and nothing is asked of `Chance`.
     #[test]
     fn row_discard_to_deck() {
         let mut fx = Fx::new();
         fx.om(P0).discard = counts(&[(COPPER, 3), (GOLD, 1)]);
         fx.om(P0).discard_seen = counts(&[(COPPER, 2), (GOLD, 1)]);
         fx.om(P0).discard_top = Some(s(GOLD));
+        let rng = fx.rng;
         assert_eq!(fx.apply(P0, Move::DiscardToDeck(s(COPPER))), outcome(1, Some(s(COPPER))));
         assert_eq!(fx.cell(P0, 0), Some((s(COPPER), owner_only())));
         assert_eq!(fx.o(P0).discard, counts(&[(COPPER, 2), (GOLD, 1)]));
-        let top = fx.o(P0).discard_top.expect("a new top");
-        assert!(fx.o(P0).discard.get(top) > 0);
-        let mut expect = counts(&[(COPPER, 1)]);
-        if expect.get(top) == 0 {
-            expect.add(top);
+        assert_eq!((fx.o(P0).discard_top, fx.rng), (Some(s(GOLD)), rng));
+        assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 1), (GOLD, 1)]), "a hidden departure; the top shows");
+    }
+
+    /// The last of the top's kind goes to the deck: everybody sees that the top has gone, so the
+    /// other player knows the deck's top card, and no mark on another kind goes. The new top is one
+    /// of the cards left, each of them for some seed. The only card of a pile leaves none.
+    #[test]
+    fn the_last_of_the_top_s_kind_is_known_where_it_went() {
+        let mut tops = Counts::default();
+        for seed in 0..50 {
+            let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
+            fx.om(P0).discard = counts(&[(COPPER, 3), (SILVER, 2), (GOLD, 1)]);
+            fx.om(P0).discard_seen = counts(&[(COPPER, 2), (GOLD, 1)]);
+            fx.om(P0).discard_top = Some(s(GOLD));
+            fx.apply(P0, Move::DiscardToDeck(s(GOLD)));
+            assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)));
+            let top = fx.o(P0).discard_top.expect("five cards are left");
+            let seen = counts(&[(COPPER, 2)]);
+            assert_eq!(fx.o(P0).discard_seen, if top == s(COPPER) { seen } else { seen.with(top, 1) });
+            tops.add(top);
         }
-        assert_eq!(fx.o(P0).discard_seen, expect, "hidden departure, then the new top");
+        assert_eq!(tops.iter().map(|(k, _)| k).collect::<Vec<_>>(), [s(COPPER), s(SILVER)]);
+
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        fx.apply(P0, Move::DiscardToDeck(s(GOLD)));
+        assert_eq!((fx.cell(P0, 0), fx.o(P0).discard_top), (Some((s(GOLD), Seen::BOTH)), None));
+    }
+
+    /// Several cards trashed from the discard pile at once: the top stays when one of its kind is
+    /// left, and otherwise `Chance` is asked once, after all have left, for one of the cards left.
+    #[test]
+    fn cards_that_leave_the_discard_pile_together_leave_one_top() {
+        struct Asked(Vec<Counts>);
+        impl Chance for Asked {
+            fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
+                self.0.push(*ev.pool);
+                ev.nth(0)
+            }
+
+            fn fate(&mut self, _: FateDeck, _: u16) -> u8 {
+                unreachable!("no Boon and no Hex")
+            }
+        }
+        for golds in [1, 2] {
+            let mut fx = Fx::new();
+            fx.om(P0).discard = counts(&[(COPPER, 3), (SILVER, 3), (GOLD, 2), (ESTATE, 3)]);
+            fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+            fx.om(P0).discard_top = Some(s(GOLD));
+            for (k, n) in [(COPPER, 2), (SILVER, 2), (GOLD, golds), (ESTATE, 2)] {
+                (0..n).for_each(|_| fx.z.select(Loc::Discard(P0), s(k)));
+            }
+            let mut asked = Asked(Vec::new());
+            fx.z.apply(&fx.k, P0, P0, Move::TrashMany(Loc::Discard(P0)), &mut asked);
+            let left = counts(&[(COPPER, 1), (SILVER, 1), (GOLD, 2 - golds), (ESTATE, 1)]);
+            let (top, asks) = if golds == 1 { (GOLD, vec![]) } else { (COPPER, vec![left]) };
+            assert_eq!((fx.o(P0).discard, asked.0), (left, asks));
+            assert_eq!((fx.o(P0).discard_top, fx.o(P0).discard_seen), (Some(s(top)), counts(&[(top, 1)])));
+        }
     }
 
     /// Row `discard_to_deck_shown`: a named card from the discard pile to deck top, public.
@@ -2928,9 +3016,12 @@ mod tests {
     /// that lay on top between them. More than there are moves those there are.
     #[test]
     fn copies_put_on_the_deck_in_one_move_show_one_new_top() {
-        for n in [2, 5] {
+        for (n, seed) in [2, 5].into_iter().flat_map(|n| (0..20).map(move |seed| (n, seed))) {
             let mut fx = Fx::new();
+            fx.rng = Rng::new(seed);
             fx.om(P0).discard = counts(&[(COPPER, 2), (GOLD, 1), (ESTATE, 1), (8, 1)]);
+            fx.om(P0).discard_seen = counts(&[(COPPER, 1)]);
+            fx.om(P0).discard_top = Some(s(COPPER));
             assert_eq!(fx.apply(P0, Move::DiscardToDeckShown(s(COPPER), n)), outcome(2, Some(s(COPPER))));
             assert_eq!([0, 1].map(|i| fx.cell(P0, i)), [Some((s(COPPER), Seen::BOTH)); 2]);
             let top = fx.o(P0).discard_top.expect("three cards are left");
@@ -4239,6 +4330,7 @@ mod tests {
                 Loc::Deck(q),
                 Loc::DeckTop(q, n),
                 Loc::Discard(q),
+                Loc::DiscardTop(q),
                 Loc::InPlay(q),
                 Loc::Tavern(q),
                 Loc::IslandMat(q),
