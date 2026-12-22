@@ -371,6 +371,7 @@ where
             }
         };
         let Some(victim) = next else { return };
+        steps.attack_reaches(s, self.attacker.card, victim);
         self.victim.hit(Hook::new(s, steps), self.attacker, victim);
         if left != 0 {
             steps.push(Frame::Card(EachOther { left, ..self }.into()));

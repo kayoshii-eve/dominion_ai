@@ -173,7 +173,7 @@ impl Runs {
 /// Hinterlands cards (Hinterlands~Rulebook~English~2022); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 120] = [
+const RUNS: [Runs; 138] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -379,6 +379,41 @@ const RUNS: [Runs; 120] = [
     row(id::CARTOGRAPHER, 5, 3, 0),
     // Draw, Action, the reduction.
     row(id::HIGHWAY, 3, 0, 0),
+    // Intrigue. A Treasure: the coins.
+    row(id::HAREM, 1, 0, 0),
+    row(id::DUKE, 0, 0, 0),
+    // The draw, the Action, the ask. Pick: the bulk discard over the coins.
+    row(id::MILL, 3, 2, 0),
+    // The draw, which may shuffle, over the ask; the topdeck.
+    row(id::COURTYARD, 2, 1, 0),
+    // The Actions, the reveal, the check; the check's draw.
+    row(id::SHANTY_TOWN, 3, 1, 0),
+    // The Buy, the ask; the discard and the coins, or the gain and its window.
+    row(id::BARON, 2, 2, 0),
+    // The pick; its trash over the gain.
+    row(id::TRADING_POST, 1, 2, 0).trashes(2),
+    // The draw, the Action, the ask; the answer's trash over the gain ask.
+    row(id::UPGRADE, 3, 2, 0).trashes(1),
+    // The ask; the gain over its continuation; an Action, a coin and a draw.
+    row(id::IRONWORKS, 1, 3, 0),
+    // The ask; the trash over the gain ask; the gain over its continuation; the move to the deck
+    // over the attack.
+    row(id::REPLACE, 1, 2, 0).trashes(1),
+    // The coins, the attack; victim: the trash over its continuation.
+    row(id::SWINDLER, 2, 2, 0).trashes(1),
+    // The draw, the Action, the ask; the reveal over its continuation.
+    row(id::WISHING_WELL, 3, 2, 0),
+    // The ask; its answer is one step, the pick's trash another.
+    row(id::STEWARD, 1, 1, 0).trashes(2),
+    row(id::NOBLES, 1, 1, 0),
+    // The Action, the ask; the answer's or the pick's discard, draw and attack.
+    row(id::MINION, 2, 3, 0),
+    // The draw, the attack; victim: the ask, then the pick or the gain.
+    row(id::TORTURER, 2, 1, 0),
+    // The ask; the second ask; the two chosen.
+    row(id::PAWN, 1, 2, 0),
+    // The ask; the reveal over the choice; the four chosen.
+    row(id::COURTIER, 1, 4, 0),
     // Dark Ages and Adventures cards with a trigger of their own.
     // The draw, the Action, the gain, `Gained`; then the ask, whose answer's trash runs alone.
     // Trashed: the draw, or the shuffle window over the draw again.
@@ -1276,10 +1311,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            84,
+            102,
             "the whole base set, nineteen Seaside cards, nine with triggers of Dark Ages and Adventures, seven \
-             Alchemy cards, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, Way of \
-             the Mouse, Inheritance, Cheap, Reckless and Tomb, and eleven Hinterlands cards"
+             Alchemy cards, eleven Hinterlands cards, eighteen Intrigue cards, Ratcatcher, Royal Carriage, Band of \
+             Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
     }
 
@@ -1574,6 +1609,37 @@ mod tests {
             "Develop plan",
             "Develop cont",
             "Cartographer cont",
+            "Harem plan",
+            "Mill cont",
+            "Courtyard plan",
+            "Courtyard cont",
+            "Shanty Town cont",
+            "Baron plan",
+            "Baron cont",
+            "Trading Post plan",
+            "Upgrade trashes",
+            "Upgrade cont",
+            "Ironworks plan",
+            "Ironworks cont",
+            "Replace trashes",
+            "Replace plan",
+            "Replace cont",
+            "Swindler trashes",
+            "Swindler plan",
+            "Swindler cont",
+            "Wishing Well cont",
+            "Steward trashes",
+            "Steward plan",
+            "Steward cont",
+            "Nobles plan",
+            "Nobles cont",
+            "Minion plan",
+            "Minion cont",
+            "Torturer plan",
+            "Torturer cont",
+            "Pawn plan",
+            "Pawn cont",
+            "Courtier plan",
             "Rats trashes",
             "Rats plan",
             "Rats cont",

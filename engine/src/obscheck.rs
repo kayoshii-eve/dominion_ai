@@ -1195,10 +1195,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 }
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
-/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5). Written from the rules, not read from
-/// the card files: a card that shows what it should only look at, or shows more, does so in the
-/// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 2] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1)];
+/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, `docs/rules/cards/intrigue.md`). Written
+/// from the rules, not read from the card files: a card that shows what it should only look at, or
+/// shows more, does so in the steps and in the log alike, and this list is what tells it from a card
+/// that may.
+const REVEALS_IN_PLACE: [(CardId, u8); 3] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::WISHING_WELL, 1)];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
 /// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
@@ -1861,8 +1862,9 @@ fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, Str
 }
 
 /// What `viewer`'s log shows of one step: the choice when it is the viewer's, then the acts.
-fn log_of(viewer: Player, actor: Player, c: Choice, journal: &Journal) -> Vec<Entry> {
-    let mut out: Vec<Entry> = shows_choice(actor, viewer).then_some(Entry::Chose(c)).into_iter().collect();
+fn log_of(viewer: Player, d: Decision, c: Choice, journal: &Journal) -> Vec<Entry> {
+    let mut out: Vec<Entry> =
+        shows_choice(d.actor, d.kind.asker, viewer).then_some(Entry::Chose(c)).into_iter().collect();
     out.extend(journal.seen_by(viewer));
     out
 }
@@ -2054,7 +2056,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             (c, (x, public_answer(&d, c), c), (y, public_answer(&d, cy), cy))
         };
         let (c, ((na, nca, sa, ja), answer_a, choice_a), ((nb, ncb, sb, jb), answer_b, choice_b)) = next;
-        logs = Some((log_of(viewer, d.actor, choice_a, &ja), log_of(viewer, d.actor, choice_b, &jb)));
+        logs = Some((log_of(viewer, d, choice_a, &ja), log_of(viewer, d, choice_b, &jb)));
         *r.by_kind.entry((kind_name(&d), own)).or_default() += 1;
         if let Choice::Card(id) = c {
             *r.by_card.entry(id).or_default() += 1;
@@ -3872,7 +3874,7 @@ mod tests {
         assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
         assert!(sb.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
         assert_eq!(visible(&a, P1), visible(&b, P1), "the zones end alike for P1");
-        assert_ne!(log_of(P1, P0, Choice::Stop, &ja), log_of(P1, P0, throne, &jb), "P1's log holds the play");
+        assert_ne!(log_of(P1, d, Choice::Stop, &ja), log_of(P1, d, throne, &jb), "P1's log holds the play");
         let (ra, rb) = (
             Read { answer: public_answer(&d, Choice::Stop), shown: sa },
             Read { answer: public_answer(&d, throne), shown: sb },

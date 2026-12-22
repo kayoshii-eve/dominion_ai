@@ -233,13 +233,44 @@ const fn with_alchemy() -> [&'static str; 46] {
     out
 }
 
+/// Pools 41 and 40 together and the eighteen Intrigue cards that needed nothing new of the
+/// kernel: pool 52.
+pub const INTRIGUE_POOL: [&str; 77] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &INTRIGUE);
+
+const INTRIGUE: [&str; 18] = [
+    "Harem",
+    "Duke",
+    "Mill",
+    "Courtyard",
+    "Shanty Town",
+    "Baron",
+    "Trading Post",
+    "Upgrade",
+    "Ironworks",
+    "Replace",
+    "Swindler",
+    "Wishing Well",
+    "Steward",
+    "Nobles",
+    "Minion",
+    "Torturer",
+    "Pawn",
+    "Courtier",
+];
+
 /// Every card setup accepts: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
-/// their games. Only this pool holds Werewolf with the Seaside or Alchemy cards, and `TRIGGERS` or
-/// the cards of `MATS` with Druid, the Alchemy cards or the Hinterlands cards.
-pub const EVERY_CARD: [&str; 84] = joined(
-    &joined::<73>(&joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS), &TRIGGERS),
-    &HINTERLANDS,
+/// their games. Only this pool holds Werewolf with the Seaside or Alchemy cards, `TRIGGERS` or the
+/// cards of `MATS` with Druid, the Alchemy, Hinterlands or Intrigue cards, and the last two together.
+pub const EVERY_CARD: [&str; 102] = joined(
+    &joined::<84>(
+        &joined::<73>(
+            &joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS),
+            &TRIGGERS,
+        ),
+        &HINTERLANDS,
+    ),
+    &INTRIGUE,
 );
 
 /// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
@@ -303,7 +334,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// (38, `DRUID_POOL`), those and Werewolf (39, `WEREWOLF_POOL`), those of 37 and thirteen Seaside
 /// cards (40, `SEASIDE_POOL`), those of 38 and the Alchemy cards (41, `ALCHEMY_POOL`), those of
 /// 40 and four more Seaside cards (42, `MAT_POOL`), those of 42 and nine more (44,
-/// `TRIGGER_POOL`), or those of 40 and 41 and the Hinterlands cards (51, `HINTERLANDS_POOL`). Each draws, seed for seed, the kingdoms the
+/// `TRIGGER_POOL`), those of 40 and 41 and the Hinterlands cards (51, `HINTERLANDS_POOL`), or those
+/// of 40 and 41 and the Intrigue cards (52, `INTRIGUE_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom
 /// without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -323,6 +355,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         42 => Some(&MAT_POOL),
         44 => Some(&TRIGGER_POOL),
         51 => Some(&HINTERLANDS_POOL),
+        52 => Some(&INTRIGUE_POOL),
         _ => None,
     }
 }
@@ -956,7 +989,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 16] = [
+const TRASHING: [(CardId, u8); 20] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -973,6 +1006,10 @@ const TRASHING: [(CardId, u8); 16] = [
     (id::DEVELOP, 0),
     (id::JACK_OF_ALL_TRADES, 2),
     (id::THE_FLAMES_GIFT, 0),
+    (id::UPGRADE, 0),
+    (id::REPLACE, 0),
+    (id::TRADING_POST, 0),
+    (id::STEWARD, 1),
 ];
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
@@ -1007,6 +1044,15 @@ impl TrashRecord {
         self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
         self.victims += u64::from(by == id::BANDIT);
         self.pooka += u64::from(by == id::POOKA);
+    }
+
+    /// A Swindler's trash is no choice. It owes one card to the trash for each player it reaches
+    /// who has a card to trash, counted from the engine's attack loop and not from the card's own
+    /// acts, which this judges.
+    fn owe(&mut self, hits: &[(CardId, Player, bool)]) {
+        for &(card, victim, has) in hits {
+            self.by[victim.index()] += u64::from(card == id::SWINDLER && has);
+        }
     }
 
     /// The first difference between this record and a game that ended in `s`: the trash holds
@@ -2957,8 +3003,8 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
 /// The choices of a card "costing up to" a number of coins alone, which is never a card with a
 /// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
 /// comparison the cards make.
-const COINS_ALONE: [CardId; 6] =
-    [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
+const COINS_ALONE: [CardId; 7] =
+    [id::IRONWORKS, id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
 
 /// Also the gains of The Earth's Gift, and of Remodel, Mine and Wheelwright when the card they
 /// trashed or discarded has no Potion in its cost (`trashed_potion`). Develop gains an exact cost,
@@ -2982,7 +3028,7 @@ fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<St
 }
 
 /// The cards whose gain is capped by the cost of the card they trash or discard first.
-const CAPPED_BY_A_CARD: [CardId; 3] = [id::REMODEL, id::MINE, id::WHEELWRIGHT];
+const CAPPED_BY_A_CARD: [CardId; 5] = [id::REMODEL, id::MINE, id::REPLACE, id::UPGRADE, id::WHEELWRIGHT];
 
 /// Keeps in `trashed_potion` whether the card last chosen first by one of `CAPPED_BY_A_CARD`, or
 /// by Develop, has a Potion in its cost.
@@ -3024,6 +3070,8 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
         c if c == id::GARDENS => (cards / 10) as i16,
+        c if c == id::MILL => 1,
+        c if c == id::HAREM || c == id::NOBLES => 2,
         _ => 0,
     };
     [Player::P0, Player::P1].map(|p| {
@@ -3031,7 +3079,13 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
         let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
         let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
-        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        // Duke: a point per Duchy the owner has.
+        let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        let other = |c: CardId| match c {
+            c if c == id::VINEYARD => (actions / 3) as i16,
+            c if c == id::DUKE => duchies,
+            _ => value(c, owned.total()),
+        };
         let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         let misery = match (s.holds_state(p, StateCard::Miserable), s.holds_state(p, StateCard::TwiceMiserable)) {
             (_, true) => -4,
@@ -3311,6 +3365,7 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
+        self.trashes.owe(&steps.take_hits());
         let mut unshown = None;
         if call == Some(Call::Unknown) {
             match replayed(&log) {
@@ -3892,6 +3947,17 @@ mod tests {
             assert!(m.games > 100 && all.iter().all(|&n| n > 50), "{m:?}");
             // Two maps are rarely in one hand; the long run of this pool has hundreds.
             assert!(m.pairs > 0 && m.golds > 0, "{m:?}");
+        }
+    }
+
+    /// Games of pool 52: the Intrigue cards against the records of what was owed, a Swindler's
+    /// trash and a Potion in a cost among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_intrigue_cards() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 52, agent, turn_cap: 400, pool: &INTRIGUE_POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.plays.get(&id::SWINDLER).is_some_and(|&n| n > 100), "{r}");
         }
     }
 

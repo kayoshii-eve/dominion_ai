@@ -504,7 +504,7 @@ expect log_shows_a_card_put_on_the_deck "test result: FAILED" \
   "edit src/view.rs 's/Move::Topdeck\(_\) => \(Verb::Topdeck, Count\)/Move::Topdeck(_) => (Verb::Topdeck, All)/'" \
   "view::tests::a_card_put_on_the_deck"
 expect log_shows_the_other_player_s_choices "test result: FAILED" \
-  "edit src/view.rs 's/    actor == viewer \|\| plant::choice\(actor, viewer\)/    true/'" \
+  "edit src/view.rs 's/    actor == viewer \|\| asker == Asker::Card\(id::WISHING_WELL\) \|\| plant::choice\(actor, viewer\)/    true/'" \
   "view::tests::a_declined_reaction view::tests::the_log_a_player_sees_is_derived"
 expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
   "edit src/view.rs 's/let full = knows\[viewer.index\(\)\] \|\| \*sight == Sight::All;/let full = *sight == Sight::All;/'" \
@@ -1042,6 +1042,101 @@ expect remodel_cap_admits_a_potion "test result: FAILED" \
 expect mine_cap_admits_a_potion "test result: FAILED" \
   "edit src/cards/dominion/mine.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\);/Cost { potion: true, ..h.state().cost_of(card).plus(3) };/'" \
   "cards::dominion::mine::"
+
+# Intrigue (m2-intrigue-a).
+expect replace_gains_three_more "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/\.plus\(2\)/.plus(3)/'" \
+  "cards::intrigue::replace::"
+expect torturer_takes_one_discard "test result: FAILED" \
+  "edit src/cards/intrigue/torturer.rs 's/min: n, max: n/min: n.min(1), max: n/'" \
+  "cards::intrigue::torturer::"
+expect steward_takes_one_trash "test result: FAILED" \
+  "edit src/cards/intrigue/steward.rs 's/min: n, max: n/min: n.min(1), max: n/'" \
+  "cards::intrigue::steward::"
+expect shanty_town_draws_with_an_estate_in_hand "test result: FAILED" \
+  "edit src/cards/intrigue/shanty_town.rs 's/if !h\.state\(\)\.hand_has\(self\.owner, Types::ACTION\)/if !h.state().hand_has(self.owner, Types::ACTION) || h.state().slot_of(id::ESTATE).is_some_and(|e| h.state().count(Loc::Hand(self.owner), e) > 0)/'" \
+  "cards::intrigue::shanty_town::"
+expect duke_misses_a_duchy_on_a_mat "test result: FAILED" \
+  "edit src/cards/intrigue/duke.rs 's/s\.owned_of\(p, duchy\) as i16/s.owned_of(p, duchy) as i16 - i16::from(s.count(Loc::IslandMat(p), duchy))/'" \
+  "cards::intrigue::duke::"
+expect ironworks_offers_a_potion_cost "test result: FAILED" \
+  "edit src/cards/intrigue/ironworks.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
+  "cards::intrigue::ironworks::"
+expect replace_offers_a_potion_cost "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/s\.cost_of\(card\)\.le\(self\.cap\)/s.cost_of(card).coins <= self.cap.coins/'" \
+  "cards::intrigue::replace::"
+expect upgrade_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/intrigue/upgrade.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).coins == self.cost.coins/'" \
+  "cards::intrigue::upgrade::"
+expect swindler_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).coins == self.cost.coins/'" \
+  "cards::intrigue::swindler::"
+expect swindler_discards_the_card "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/trash_from_deck\(victim, 0\)/discard_from_deck(victim, 0)/'" \
+  "selfcheck::tests::selfcheck_runs_clean_with_the_intrigue_cards"
+expect wishing_well_name_is_not_heard "test result: FAILED" \
+  "edit src/view.rs 's/\|\| asker == Asker::Card\(id::WISHING_WELL\) \|\|/||/'" \
+  "view::tests::the_name_for_a_wishing_well_is_in_the_other_players_log"
+expect harem_pays_one_coin "test result: FAILED" \
+  "edit src/cards/intrigue/harem.rs 's/add_coins\(2\)/add_coins(1)/'" \
+  "cards::intrigue::harem::"
+expect duke_worth_one_point "test result: FAILED" \
+  "edit src/cards/intrigue/duke.rs 's/s\.owned_of\(p, duchy\) as i16/1 + 0 * s.owned_of(p, duchy) as i16/'" \
+  "cards::intrigue::duke::"
+expect mill_pays_for_one_discard "test result: FAILED" \
+  "edit src/cards/intrigue/mill.rs 's/sel\.len\(\) == 2/sel.len() >= 1/'" \
+  "cards::intrigue::mill::"
+expect courtyard_draws_two "test result: FAILED" \
+  "edit src/cards/intrigue/courtyard.rs 's/draw\(me\.owner\(\), 3\)/draw(me.owner(), 2)/'" \
+  "cards::intrigue::courtyard::"
+expect courtyard_shows_the_card_put_back "test result: FAILED" \
+  "edit src/cards/intrigue/courtyard.rs 's/h\.plan\(\)\.topdeck\(self\.owner, card\);/h.plan().reveal_topdeck(self.owner, card);/'" \
+  "cards::intrigue::courtyard::"
+expect shanty_town_draws_with_an_action "test result: FAILED" \
+  "edit src/cards/intrigue/shanty_town.rs 's/if !h\.state\(\)\.hand_has/if h.state().hand_has/'" \
+  "cards::intrigue::shanty_town::"
+expect baron_gains_after_a_discard "test result: FAILED" \
+  "edit src/cards/intrigue/baron.rs 's/p\.add_coins\(4\);/p.add_coins(4); if let Some(e) = estate { p.gain(self.owner, e, GainTo::Discard); }/'" \
+  "cards::intrigue::baron::"
+expect trading_post_silver_for_one "test result: FAILED" \
+  "edit src/cards/intrigue/trading_post.rs 's/sel\.len\(\) == 2/sel.len() >= 1/'" \
+  "cards::intrigue::trading_post::"
+expect upgrade_takes_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/intrigue/upgrade.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
+  "cards::intrigue::upgrade::"
+expect ironworks_no_card_for_victory "test result: FAILED" \
+  "edit src/cards/intrigue/ironworks.rs 's/p\.draw\(self\.owner, 1\);/p.draw(self.owner, 0);/'" \
+  "cards::intrigue::ironworks::"
+expect replace_leaves_the_card_in_the_discard "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/p\.discard_to_deck_shown\(owner, card, 1\);/p.add_coins(0);/'" \
+  "cards::intrigue::replace::"
+expect replace_curses_for_any_card "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) || lies/'" \
+  "cards::intrigue::replace::"
+expect swindler_swaps_for_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
+  "cards::intrigue::swindler::"
+expect wishing_well_takes_any_card "test result: FAILED" \
+  "edit src/cards/intrigue/wishing_well.rs 's/did\.card == Some\(self\.name\) \&\& /did.card.is_some() \&\& /'" \
+  "cards::intrigue::wishing_well::"
+expect steward_draws_one "test result: FAILED" \
+  "edit src/cards/intrigue/steward.rs 's/p\.draw\(self\.owner, 2\)/p.draw(self.owner, 1)/'" \
+  "cards::intrigue::steward::"
+expect nobles_draws_two "test result: FAILED" \
+  "edit src/cards/intrigue/nobles.rs 's/p\.draw\(self\.owner, 3\)/p.draw(self.owner, 2)/'" \
+  "cards::intrigue::nobles::"
+expect minion_cycles_a_hand_of_four "test result: FAILED" \
+  "edit src/cards/intrigue/minion.rs 's/h\.hand_size\(victim\) >= 5/h.hand_size(victim) >= 4/'" \
+  "cards::intrigue::minion::"
+expect torturer_curse_to_discard "test result: FAILED" \
+  "edit src/cards/intrigue/torturer.rs 's/curse, GainTo::Hand/curse, GainTo::Discard/'" \
+  "cards::intrigue::torturer::"
+expect pawn_takes_one_twice "test result: FAILED" \
+  "edit src/cards/intrigue/pawn.rs 's/mode != self\.first/mode != self.first || true/'" \
+  "cards::intrigue::pawn::"
+expect courtier_one_choice "test result: FAILED" \
+  "edit src/cards/intrigue/courtier.rs 's/let left = types\.min\([^;]*;/let left = types.min(1) as u8;/'" \
+  "cards::intrigue::courtier::"
 
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the

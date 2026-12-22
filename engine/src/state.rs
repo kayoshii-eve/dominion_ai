@@ -197,6 +197,18 @@ impl State {
         self.zones.owned(p).total()
     }
 
+    /// Whether `p`'s hand holds a card that has type `t` right now (Shanty Town).
+    pub(crate) fn hand_has(&self, p: Player, t: Types) -> bool {
+        let mut any = false;
+        self.zones.kinds_in(Loc::Hand(p), Slot::FIRST, &mut |k| any |= self.types_of(k).has(t));
+        any
+    }
+
+    /// `owned`'s cards of the kind `k` (Duke).
+    pub(crate) fn owned_of(&self, p: Player, k: Slot) -> u16 {
+        u16::from(self.zones.owned(p).get(k))
+    }
+
     /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
     /// (Vineyard: an Estate under Inheritance is no Action at the end of the game).
     pub(crate) fn owned_printed(&self, p: Player, t: Types) -> u16 {

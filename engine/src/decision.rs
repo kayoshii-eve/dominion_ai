@@ -274,6 +274,8 @@ pub(crate) enum Place {
     Zone(Loc),
     /// Supply piles whose top card can be taken (buy, gain, Band of Misfits, Overlord).
     SupplyTops,
+    /// Every card of the game, wherever its copies are: a card to name.
+    Kinds,
 }
 
 impl Among {
@@ -289,6 +291,10 @@ impl Among {
         Among { place: Place::SupplyTops, floor: Slot::FIRST }
     }
 
+    pub(crate) fn kinds() -> Among {
+        Among { place: Place::Kinds, floor: Slot::FIRST }
+    }
+
     #[expect(dead_code, reason = "no caller; a candidate for deletion if no pick needs to set its floor")]
     pub(in crate::kernel) fn from(self, floor: Slot) -> Among {
         Among { floor, ..self }
@@ -302,6 +308,7 @@ impl Answer for Slot {
     fn each(among: Among, s: &State, f: &mut dyn FnMut(Slot)) {
         match among.place {
             Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
+            Place::Kinds => s.kinds.slots().filter(|&k| k >= among.floor).for_each(f),
             // The piles beside the Supply are in the same zone, and nothing gains from them by
             // "a card from the Supply" (Dominion-Nocturne-Rules p.3).
             Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, &mut |k| {
