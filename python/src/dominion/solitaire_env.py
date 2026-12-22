@@ -23,14 +23,14 @@ past the learner's C-th own turn (the engine cuts it there, at turn number 2C) o
 rules first (a goal 2 game that ends on three empty piles). Both count as -C and neither is
 bootstrapped: the return is complete.
 
-**How the last decision learns of the end.** Goals 2 and 3, and every truncation, arrive with the
-step that ends the game. With the turn limit that step may be an answer of the idle seat, after
-the learner's last decision. Goal 1, and a Province goal reached before the game is over, shows in
-the Supply at the learner's next decision, after the idle seat has played; that resolves the
-decision that gained the Province, with T its own turn. The learner never sees that next
-decision: the rest of the game is played by ``dominion.policies.BigMoney``, because a ``VecEnv``
-cannot reset one row. A goal reached on the learner's C-th turn counts, the cut that follows
-notwithstanding: the return is -C and the episode reads terminated.
+**How the last decision learns of the end.** A goal reached by the answer that ends the game, and
+every truncation, arrives with the step that ends the game. With the turn limit that step may be an
+answer of the idle seat, after the learner's last decision. Goal 1, and a Province goal reached
+before the game is over, shows in the Supply at the learner's next decision, after the idle seat has
+played; that resolves the decision that gained the Province, with T its own turn. The learner never
+sees that next decision: the rest of the game is played by ``dominion.policies.BigMoney``, because a
+``VecEnv`` cannot reset one row. A goal reached on the learner's C-th turn counts, the cut that
+follows notwithstanding: the return is -C and the episode reads terminated.
 
 So a decision is unresolved while the idle seat plays: at most one per running game is carried
 from one rollout into the next.

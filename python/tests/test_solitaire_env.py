@@ -111,6 +111,17 @@ def test_an_episode_returns_minus_the_turns_the_driver_records_or_minus_the_limi
     assert 0 < sum(played.terminated().values()) < games, "one kind of end was not reached"
 
 
+@pytest.mark.parametrize("goal, learner, limit", [(2, "piles", 60), (3, "money", 45)])
+def test_a_game_that_ends_by_its_rules_short_of_the_goal_returns_minus_the_limit(goal, learner, limit):
+    played = Episodes(SolitaireEnv(16, 5, FIRST_GAME, goal, limit), fixed(learner, FIRST_GAME), 64)
+    ended = driven(16, 5, FIRST_GAME, limit, fixed(learner, FIRST_GAME), 64)
+    short = [g for g, e in ended.items() if not e.limited and goal_turn(e, goal) is None]
+    assert short
+    for g in short:
+        assert played.returns()[g] == -limit and not played.terminated()[g]
+        assert played.all.truncated[played.chains[g][-1]]
+
+
 def test_a_goal_reached_on_the_turn_the_game_is_cut_ends_the_episode_reached():
     limit, games = 17, 128
     played = Episodes(SolitaireEnv(16, 5, FIRST_GAME, 1, limit), fixed("money", FIRST_GAME), games)
