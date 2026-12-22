@@ -3347,11 +3347,27 @@ mod tests {
         hands: [&[CardId]; 2],
         top: &[CardId],
         mat: &[CardId],
+        next: impl FnMut(&State, Decision) -> Choice,
+    ) -> (std::collections::BTreeSet<String>, BTreeMap<CardId, u8>) {
+        heir_turn_on(piles, way, None, heirs, hands, top, mat, next)
+    }
+
+    /// `heir_turn`, with Reckless on the pile named.
+    #[allow(clippy::too_many_arguments)]
+    fn heir_turn_on(
+        piles: &[&str],
+        way: bool,
+        reckless: Option<&str>,
+        heirs: [Option<Option<CardId>>; 2],
+        hands: [&[CardId]; 2],
+        top: &[CardId],
+        mat: &[CardId],
         mut next: impl FnMut(&State, Decision) -> Choice,
     ) -> (std::collections::BTreeSet<String>, BTreeMap<CardId, u8>) {
         let landscapes: &[&str] = if way { &["Way of the Mouse", "Inheritance"] } else { &["Inheritance"] };
         let k = Kingdom::from_names(piles, landscapes).expect("the kit");
         let k = if way { k.with_mouse("Cellar").expect("Cellar for the Way") } else { k };
+        let k = reckless.map_or(k, |pile| k.with_trait("Reckless", pile).expect("a pile that takes it"));
         let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
         for (p, heir) in [Player::P0, Player::P1].into_iter().zip(heirs) {
             let Some(heir) = heir else { continue };
@@ -3415,6 +3431,9 @@ mod tests {
                 if o.card == id::ESTATE {
                     shapes.insert("an Estate replayed by Royal Carriage".to_string());
                 }
+                if Some(o.card) == reckless_pile(&g.s) {
+                    shapes.insert(format!("a Reckless {} replayed", name(o.card)));
+                }
             }
             let how = match (d.kind.asker, d.kind.step) {
                 (Asker::Turn(Phase::Action), 0) => Some("from the hand"),
@@ -3445,7 +3464,7 @@ mod tests {
             let before = g.s;
             g.step(c);
             if let Some((_, e)) = plays_match(&g.s, &before, &plays) {
-                panic!("{e}: hands {hands:?}, top {top:?}, heirs {heirs:?}, way {way}");
+                panic!("{e}: hands {hands:?}, top {top:?}, heirs {heirs:?}, way {way}, Reckless {reckless:?}");
             }
             if c == Choice::Card(id::INHERITANCE) && g.s.inherited(d.subject) == Heir::Bought(None) {
                 shapes.insert("bought with no card that qualifies".to_string());
@@ -3535,6 +3554,47 @@ mod tests {
         for w in want {
             assert!(shapes.contains(w), "{w} not reached: {shapes:?}");
         }
+    }
+
+    /// Random turns of the Inheritance kit with Reckless on each pile whose card asks, or that
+    /// another card plays where it lies: the record follows a card that asks twice in a play, so
+    /// that it sees which play each Carriage replays.
+    #[test]
+    fn the_kit_s_random_turns_with_reckless_agree_with_the_engine() {
+        let mut rng = Rng::new(0x7e57);
+        let mut shapes = std::collections::BTreeSet::new();
+        let on = ["Throne Room", "Band of Misfits", "Overlord", "Vassal", "Village"];
+        let heirs = [None, Some(Some(id::THRONE_ROOM)), Some(Some(id::VILLAGE))];
+        for i in 0..6000 {
+            let pick = |rng: &mut Rng, n, deck: &[CardId]| -> Vec<CardId> {
+                (0..n).map(|_| deck[rng.below(deck.len() as u32) as usize]).collect()
+            };
+            let kit = [id::THRONE_ROOM, id::VASSAL, id::BAND_OF_MISFITS, id::OVERLORD, id::VILLAGE, id::COPPER];
+            let mut h0 = pick(&mut rng, 5, &kit);
+            if rng.below(2) == 1 {
+                h0[4] = id::ESTATE;
+            }
+            let top = pick(&mut rng, 6, &kit);
+            let mat = vec![id::ROYAL_CARRIAGE; 1 + rng.below(2) as usize];
+            let (way, heir) = (rng.below(2) == 1, heirs[rng.below(3) as usize]);
+            let mut answers = Rng::new(rng.next_u64());
+            let (got, _) = heir_turn_on(
+                &HEIR_PILES,
+                way,
+                Some(on[i % on.len()]),
+                [heir, None],
+                [&h0, &[id::COPPER; 5]],
+                &top,
+                &mat,
+                |s, d| choose(Agent::Greedy, d, &s.legal(), &mut answers),
+            );
+            shapes.extend(got);
+        }
+        println!("Reckless kit shapes {shapes:?}");
+        for pile in on {
+            assert!(shapes.contains(&format!("a Reckless {pile} replayed")), "{pile}: {shapes:?}");
+        }
+        assert!(shapes.contains("an Estate replayed by Royal Carriage"), "{shapes:?}");
     }
 
     /// Plays `first` from the hand, picks the first of `picks` it can, declines the first

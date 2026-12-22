@@ -534,10 +534,10 @@ expect reckless_followed_once "test result: FAILED" \
   "edit src/cards/plunder/reckless.rs 's/follow: 2, cheaper: 0/follow: 1, cheaper: 0/'" \
   "smithy_draws_twice_in_one_play_and_returns_to_its_pile"
 expect reckless_followed_once_under_throne_room "test result: FAILED" \
-  "edit src/turn.rs 's/(plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);)/let t = core::mem::take(\&mut s.landscapes.traits); \$1 s.landscapes.traits = t;/'" \
+  "edit src/turn.rs 's/(plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);)/let held = s.landscapes; s.landscapes.traits = crate::state::Inline::filled((played, 0)); \$1 s.landscapes = held;/'" \
   "throne_room_on_a_reckless_card_is_two_plays_of_two selfcheck_runs_clean_with_the_traits"
 expect the_way_followed_twice "test result: FAILED" \
-  "edit src/turn.rs 's/h\.way\(way, self\.me\);/h.way(way, self.me); if self.follow > 1 { h.way(way, self.me); }/'" \
+  "edit src/card.rs 's/(let ran = crate::cards::Impl::of\(way\)\.is_some_and\(\|w\| w\.way\(self\.s, self\.steps, me\)\);)/\$1 if crate::turn::follow(self.s, me.card()) > 1 { let _ = crate::cards::Impl::of(way).map(|w| w.way(self.s, self.steps, me)); }/'" \
   "the_way_is_followed_once_and_the_card_returns"
 expect returned_card_also_in_the_discard_pile "test result: FAILED" \
   "edit src/zones.rs 's/(self\.supply\.counts = self\.supply\.counts\.with\(card, self\.supply\.counts\.get\(card\) \+ n\);)/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
@@ -558,8 +558,8 @@ expect second_time_missing_from_the_chain_bound "test result: FAILED" \
   "edit src/setup.rs 's/ \+ self\.again_levels\(table, &plays\)//'" \
   "the_deepest_chain_reaches_the_stack_bound"
 expect record_blind_to_the_second_time "test result: FAILED" \
-  "edit src/selfcheck.rs 's/1 \+ u8::from\(asking\.is_some\(\) && asking == self\.reckless\)/1 + u8::from(asking.is_none() \&\& asking == self.reckless) * 0/'" \
-  "selfcheck_runs_clean_with_the_traits"
+  "edit src/selfcheck.rs 's/1 \+ u8::from\(asking\.is_some\(\) && asking == self\.reckless\)/{ let _ = asking; 1 }/'" \
+  "the_kit_s_random_turns_with_reckless_agree_with_the_engine"
 expect second_time_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
   "a_reckless_card_s_second_time_and_its_return_are_read"
