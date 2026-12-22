@@ -1177,6 +1177,12 @@ pub(crate) enum Call {
     Unknown,
 }
 
+/// The cards whose own instructions put them on the Tavern mat (Dominion-Adventures-Rules p.11,
+/// p.12, p.14, p.15). Another copy can be in play all the same (one that was called, or one
+/// played by a Way), so the zones do not say that a play of one has left.
+const PUTS_ITSELF_ON_THE_MAT: [CardId; 5] =
+    [id::ROYAL_CARRIAGE, id::RATCATCHER, id::GUIDE, id::TRANSMOGRIFY, id::DISTANT_LANDS];
+
 /// One card's plays that `Resolving` keeps: two plays of the card a Throne Room played, one of
 /// any other.
 #[derive(Clone, Copy, Debug)]
@@ -1184,9 +1190,9 @@ struct Plays {
     open: Open,
     times: u8,
     /// The end of each play is a window when a Carriage waits on the mat: the card stays in play
-    /// while it resolves and has a record of its own. Not for Royal Carriage and Ratcatcher (they
-    /// put themselves on the mat, p.14, p.15), a replay (it runs inside its target's window) or
-    /// a card played where it lies.
+    /// while it resolves and has a record of its own. Not for a card that puts itself on the mat
+    /// (`PUTS_ITSELF_ON_THE_MAT`), a replay (it runs inside its target's window) or a card played
+    /// where it lies.
     shows: bool,
     /// The plays not yet over, the one resolving included: at least `lo`, at most `hi`.
     lo: u8,
@@ -1197,7 +1203,7 @@ struct Plays {
     /// Plays that have asked the Way choice: in a game with Way of the Mouse every play with a
     /// record asks it once, as it starts.
     started: u8,
-    /// A Royal Carriage or a Ratcatcher with a record of its own that has not yet moved itself
+    /// A card of `PUTS_ITSELF_ON_THE_MAT` with a record of its own that has not yet moved itself
     /// to the mat: a play of it by the Way leaves it in play, where its end is a window.
     moves: bool,
     /// A replay by a Royal Carriage of the play below it.
@@ -1497,7 +1503,7 @@ impl Resolving {
         *nth += 1;
         self.mat += u8::from(card == id::ROYAL_CARRIAGE);
         if !self.lost {
-            let moves = card == id::ROYAL_CARRIAGE || card == id::RATCATCHER;
+            let moves = PUTS_ITSELF_ON_THE_MAT.contains(&card);
             self.open.push(Plays { moves, ..Plays::new(open, times, !moves, self.follow(card)) });
         }
     }
@@ -4355,7 +4361,7 @@ mod tests {
         top: &[CardId],
         mat: &[CardId],
         withheld: usize,
-        mut next: impl FnMut(&State, Decision) -> Choice,
+        next: impl FnMut(&State, Decision) -> Choice,
     ) -> (Vec<Call>, Vec<String>) {
         let piles = ["Throne Room", "Vassal", "Band of Misfits", "Caravan", "Outpost", "Village", "Royal Carriage"];
         let mut g = kit::Game::with(&piles, Rules { auto_single: false }, 17);
@@ -4364,6 +4370,15 @@ mod tests {
         }
         g.arrange(Player::P0, hand, top, &[id::SILVER; 8], &[]);
         g.action_phase();
+        carriage_turn_of(g, withheld, next)
+    }
+
+    /// `carriage_turn` from a game already arranged, at P0's first Action decision.
+    fn carriage_turn_of(
+        mut g: kit::Game,
+        withheld: usize,
+        mut next: impl FnMut(&State, Decision) -> Choice,
+    ) -> (Vec<Call>, Vec<String>) {
         let (mut record, mut calls, mut words) = (Resolving::default(), Vec::new(), Vec::new());
         let named = |c: Choice| match c {
             Choice::Card(id) => id.name().to_string(),
@@ -4407,6 +4422,23 @@ mod tests {
             let legal = s.legal();
             let after = if legal.contains(Choice::Stop) { Choice::Stop } else { legal.as_slice()[0] };
             rest.next().unwrap_or(after)
+        }
+    }
+
+    /// Throne Room plays a card that puts itself on the mat while another copy of it is in play.
+    /// Neither play leaves a window of its own: the call after them replays the Throne Room.
+    #[test]
+    fn a_play_of_a_card_that_put_itself_on_the_mat_ends_in_no_window() {
+        for card in [id::GUIDE, id::TRANSMOGRIFY, id::DISTANT_LANDS] {
+            let piles = ["Throne Room", "Royal Carriage", "Guide", "Transmogrify", "Distant Lands"];
+            let mut g = kit::Game::with(&piles, Rules { auto_single: false }, 17);
+            g.to_mat(Player::P0, id::ROYAL_CARRIAGE);
+            g.arrange(Player::P0, &[id::THRONE_ROOM, card, id::COPPER], &[id::SILVER; 4], &[], &[]);
+            g.to_play(Player::P0, card);
+            g.action_phase();
+            let choices = [Choice::Card(id::THRONE_ROOM), Choice::Card(card), RC];
+            let (calls, _) = carriage_turn_of(g, 0, scripted(&choices));
+            assert_eq!(calls, [Call::Replays(Open { card: id::THRONE_ROOM, nth: 0 })], "{}", card.name());
         }
     }
 
@@ -5203,10 +5235,16 @@ pub(crate) mod kit {
         /// Test setup, not a game move: a `c` from the Supply goes onto `p`'s Tavern mat in public,
         /// through play, as if `p` had played it.
         pub(crate) fn to_mat(&mut self, p: Player, c: CardId) {
+            let r = self.to_play(p, c);
+            assert_eq!(self.mv(p, Move::LeavePlay(r, Loc::Tavern(p))).moved, 1);
+        }
+
+        /// Test setup, not a game move: a `c` from the Supply goes into play under `p`, as a card
+        /// called or left there by an earlier play.
+        pub(crate) fn to_play(&mut self, p: Player, c: CardId) -> crate::zones::PlayRef {
             self.gain(p, c, GainTo::Hand);
             let (k, hosts) = (self.slot(c), self.s.pending.hosts());
-            let r = self.s.zones.enter_play(&self.s.kinds, p, k, Loc::Hand(p), hosts, &mut self.rng).expect("a record");
-            assert_eq!(self.mv(p, Move::LeavePlay(r, Loc::Tavern(p))).moved, 1);
+            self.s.zones.enter_play(&self.s.kinds, p, k, Loc::Hand(p), hosts, &mut self.rng).expect("a record")
         }
 
         /// Test setup, not a game move: the turn in progress has `n` Actions.
