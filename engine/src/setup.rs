@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 75] = [
+const RUNS: [Runs; 83] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -284,6 +284,19 @@ const RUNS: [Runs; 75] = [
     row(id::SEA_CHART, 4, 1, 0),
     // Next turn: the pick, whose discard runs alone.
     row(id::TIDE_POOLS, 2, 0, 0).starts(1).pins(1),
+    // Plunder. The ask; its answer's gain and window.
+    row(id::SILVER_MINE, 1, 2, 0),
+    row(id::TOOLS, 1, 2, 0),
+    // The draw, the ask.
+    row(id::PILGRIM, 2, 1, 0),
+    // The ask; the answer's trash over the draw: 2, or the shuffle window over the draw again.
+    row(id::MAROON, 1, 2, 0).trashes(1),
+    // The Actions, the draw.
+    row(id::SWAMP_SHACKS, 2, 0, 0),
+    row(id::PENDANT, 1, 0, 0),
+    row(id::CRUCIBLE, 1, 2, 0).trashes(1),
+    // The draw, the ask; the answer's discard over the Buy and the coin: 3.
+    row(id::FIGURINE, 2, 3, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1101,9 +1114,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            53,
-            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
-             Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            61,
+            "the whole base set, fifteen Seaside cards, eight Plunder cards, Possession, Ratcatcher, Royal Carriage, \
+             Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1346,6 +1359,20 @@ mod tests {
             "Sea Chart cont",
             "Tide Pools plan",
             "Tide Pools starts",
+            "Silver Mine plan",
+            "Silver Mine cont",
+            "Tools plan",
+            "Tools cont",
+            "Pilgrim plan",
+            "Pilgrim cont",
+            "Maroon trashes",
+            "Maroon plan",
+            "Maroon cont",
+            "Swamp Shacks plan",
+            "Pendant plan",
+            "Crucible plan",
+            "Figurine plan",
+            "Figurine cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

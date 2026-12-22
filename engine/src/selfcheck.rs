@@ -199,10 +199,16 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `SEASIDE_POOL` and the Plunder cards that needed nothing new of the kernel: pool 49.
+pub const PLUNDER_POOL: [&str; 60] = joined(&SEASIDE_POOL, &PLUNDER);
+
+const PLUNDER: [&str; 8] =
+    ["Silver Mine", "Tools", "Pilgrim", "Maroon", "Swamp Shacks", "Pendant", "Crucible", "Figurine"];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 61] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &PLUNDER);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -234,6 +240,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        49 => Some(&PLUNDER_POOL),
         _ => None,
     }
 }
@@ -540,7 +547,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 12] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -551,6 +558,8 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::MAROON, 0),
+    (id::CRUCIBLE, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -5270,6 +5279,26 @@ pub(crate) mod kit {
         pub(crate) fn set_inherited(&mut self, p: Player) {
             self.s.tokens[p.index()].inherited = crate::state::Heir::Bought(None);
         }
+    }
+
+    /// P0 buys Inheritance in turn 1 and sets `heir` aside; returns at P0's Action decision of
+    /// turn 3.
+    pub(crate) fn inheriting(piles: &[&str], heir: CardId) -> Game {
+        let k = crate::setup::Kingdom::from_names(piles, &["Inheritance"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::GOLD, id::GOLD, id::COPPER], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.step(Choice::Card(id::INHERITANCE));
+        if g.asks().is_some_and(|a| a.1 == Asker::Card(id::INHERITANCE)) {
+            g.step(Choice::Card(heir));
+        }
+        while g.turn().2 < 3 {
+            g.next_turn();
+        }
+        assert_eq!((g.turn().0, g.s.inherited(P0)), (P0, crate::state::Heir::Bought(Some(g.slot(heir)))));
+        g
     }
 
     pub(crate) fn card(c: CardId) -> Choice {
