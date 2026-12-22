@@ -203,7 +203,7 @@ s.step(int(s.legal_mask().argmax()))
 
 `Decoded` が、`debt`、`landscapes`、`mouse`、`inherited` を行だけから読み戻し、`difference` が観測の読み手と比べる。区画は16で、`size` と `known` の比べも Possession の廃棄置き場の 2 区画を含む。バッチの検査 `lossless` の王国は、`selfcheck::pool` の 35 で Overlord、Way、Event を含む（`pool_kingdoms` と `WithCards` も、プールがランドスケープを持てば `random_kingdom_of` と同じに Way と Event を引く。ランドスケープのないプールは、前と同じ王国を引く）。`lossless` は対局を `par` で分けて走らせ、数は足し合わせるので、出力はスレッド数に依らない。`lossless_turns` は札のある観測の数を `possessed_trash=` と出す。例 `batch check` は、対局が 200 以上で、プールが Overlord、Way、Event を持つ時、`lossless_landscapes debt= mouse= inherited=` の 3 つの数が 0 でないことを要る。
 
-ターンの番号が 32,768 に届く終わらない対局は、`DECISION_CAP` の前に符号化の限りに当たることがある。`lossless` はそれを `capped` に数えて失敗にする（テスト `a_lossless_tally_fails_on_a_capped_game_a_difference_or_an_unreached_one`）。そういう対局がなぜ起きるかは調べていない。
+`lossless` は、環境と同じターンの上限（`DEFAULT_TURN_LIMIT`）で対局を止めて `limited` に数え、`limited` が対局の `MAX_LIMITED_PERCENT` を超える時に失敗にする。上限の中で `DECISION_CAP` に届く対局（終わらないターン）と符号化の誤りは `capped` に数え、1 局でも失敗にする（テスト `a_game_past_the_turn_limit_is_limited_in_the_lossless_tally`、`a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails`）。上限に届く対局がなぜ起きるかは [capped-games.md](../research/capped-games.md) にある。
 
 ### 行に入れないもの（版 2）
 
@@ -238,11 +238,11 @@ s.step(int(s.legal_mask().argmax()))
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は準備が受け入れる王国カードの全部 `selfcheck::KINGDOM_CARDS`）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は王国カードの全部 `selfcheck::KINGDOM_CARDS`。`full` は Way と Event を含む一番大きい候補で、CI はこれを使う）:
 
-- `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。`differences`、`capped`、`unreached` のどれかが 0 でなければ失敗する。
+- `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。`differences`、`capped`、`unreached` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
-- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席を持ち、ほかの行が結果を持たないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
+- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席を持ち（上限で打ち切った対局は `ended_limit` で、結果を持たない）、ほかの行が結果を持たず、上限を超えたターンの行がないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
 - `possessed_worlds`: Possession を入れた王国を欲張りの方策で打ち、Possession のターンの決定（操る人が決める）と、それより前に操られたプレイヤーの後の決定で、本物の状態と、決める人の観測から `determinize` した状態の `actor_row` を比べる。操る人は操られる人の手札を見るが、捨て札と見ていない山札は見ないので、2つの世界はそこで違う。main の `obscheck::possessed_worlds` は観測が等しいことを示し、こちらはその観測から書いた行と印が等しいことを示す。
 - `equivalence`: `auto_single` の真と偽の両方で、並べて進めた対局の最後の状態が、`game_seeds` から1局ずつ `State::step` で進めた状態と等しい。
 - `reproducible` と `seats_alternate`: 同じ種の2回の実行で呼び出しの配列が全部同じで、対局の行の並びと結果が行の数 1、7、64、256 で同じであること、席が1局おきに入れ替わること。
