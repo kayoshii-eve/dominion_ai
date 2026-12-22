@@ -346,6 +346,8 @@ struct DruidRecord {
     /// The three Boons dealt for Druid, read from the first state.
     three: [CardId; 3],
     counts: Druids,
+    /// The Boon chosen in the step in progress, and the player who receives it.
+    chosen: Option<(Player, CardId)>,
     /// The turn in progress: The River's Gifts each player chose, and of them the draws made.
     rivers: [u8; Player::COUNT],
     drawn: [u8; Player::COUNT],
@@ -359,7 +361,7 @@ impl DruidRecord {
     fn of(s: &State) -> Option<DruidRecord> {
         let three = s.fate.druid?.map(|b| b.id());
         let counts = Druids { games: 1, ..Druids::default() };
-        Some(DruidRecord { three, counts, rivers: [0; 2], drawn: [0; 2], possessed: 0, wrong: None })
+        Some(DruidRecord { three, counts, chosen: None, rivers: [0; 2], drawn: [0; 2], possessed: 0, wrong: None })
     }
 
     /// A choice, made in `s` when a caller made it: a Boon of Druid's, or the end-of-turn window's
@@ -375,6 +377,7 @@ impl DruidRecord {
                     Some(i) => self.counts.received[i] += 1,
                     None => self.wrong = Some("Druid offered a card that is not one of its three Boons"),
                 }
+                self.chosen = Some((d.subject, card));
                 self.rivers[p] += u8::from(card == id::THE_RIVERS_GIFT);
             }
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
@@ -444,7 +447,11 @@ impl DruidRecord {
         };
         self.counts.wisps += log.iter().map(gained).sum::<usize>() as u64;
         let left = s.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
-        let received = log.iter().filter(|e| matches!(e, Entry::Received { .. })).count();
+        let chosen = self.chosen.take();
+        let received = log.iter().filter_map(|e| match *e {
+            Entry::Received { player, boon } => Some((player, boon)),
+            _ => None,
+        });
         let p = before.turn.player;
         let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
         let ended = over || next > 0;
@@ -465,8 +472,8 @@ impl DruidRecord {
             Some(format!("{} Will-o'-Wisps gained and {left} left, for {swamp} Swamp's Gifts", self.counts.wisps))
         } else if !self.shown_stays_known(s, log) {
             Some("a card shown on top of a deck and left there is not known to the other player".to_string())
-        } else if received > 1 {
-            Some(format!("{received} Boons received in one step"))
+        } else if !received.clone().eq(chosen) {
+            Some(format!("the log shows the Boons {:?} received, chosen {chosen:?}", received.collect::<Vec<_>>()))
         } else if ended && self.rivers != self.drawn {
             Some(format!("{:?} The River's Gifts, {:?} drawn at the end of the turn", self.rivers, self.drawn))
         } else if (over || next == 1 && s.turn.player != p) && !self.holds(s, p, &full, trashes) {
@@ -2896,7 +2903,8 @@ mod tests {
 
     /// The Druid record reports what differs from the choices and the log: a Boon that left
     /// Druid's three, one of the other nine out of its deck, a Will-o'-Wisp gained by nothing, a
-    /// River's Gift not drawn, and a draw before the hand for the next turn.
+    /// receipt the log leaves out, repeats or gives another Boon or player, a River's Gift not
+    /// drawn, and a draw before the hand for the next turn.
     #[test]
     fn the_druid_record_reports_each_difference() {
         use kit::{card, Game, P0};
@@ -2939,7 +2947,20 @@ mod tests {
         chosen.see(Some(&g.s), &trashes, g.s.decision().expect("Druid asks"), card(id::THE_RIVERS_GIFT));
         assert_eq!((chosen.counts.received.iter().sum::<u64>(), chosen.rivers), (1, [1, 0]));
         g.step(card(id::THE_RIVERS_GIFT));
-        assert_eq!(says(chosen, &g.s), "", "owed until the turn is over");
+        let receipt = |player, boon| Entry::Received { player, boon };
+        let river = receipt(P0, id::THE_RIVERS_GIFT);
+        let unlike = [
+            vec![],
+            vec![receipt(P0, id::THE_SEAS_GIFT)],
+            vec![receipt(P0.other(), id::THE_RIVERS_GIFT)],
+            vec![river.clone(), river.clone()],
+        ];
+        for log in unlike {
+            let e = { chosen }.differs(&g.s, &g.s, &log, &trashes).unwrap_or_default();
+            assert!(e.contains("the log shows the Boons"), "{log:?}: {e}");
+        }
+        assert!({ record }.differs(&g.s, &g.s, &[river.clone()], &trashes).is_some(), "received, not chosen");
+        assert_eq!(chosen.differs(&g.s, &g.s, &[river], &trashes), None, "owed until the turn is over");
         let mut over = g.s;
         over.turn.number += 1;
         let mut undrawn = chosen;
