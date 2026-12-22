@@ -1488,7 +1488,7 @@ expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "called_after_an_action_in_play_it_gives_two_actions"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
-  "edit src/obscheck.rs 's/, \(id::CHARIOT_RACE, 1\)\];/, (id::CHARIOT_RACE, 0)];/'" \
+  "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\), /(id::CHARIOT_RACE, 0), /'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 
 # Empires (m2-empires-a): City Quarter drawing for every card held; Royal Blacksmith discarding one
