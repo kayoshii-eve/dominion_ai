@@ -77,7 +77,14 @@ impl NameRecord {
                         return wrong;
                     }
                 }
+                Entry::Bought { .. } => self.latest = None,
                 Entry::Moved { player, verb, count, cards, .. } => {
+                    // Its player gains a Gold and then does nothing more for this play: any
+                    // other move of theirs ends it, as their Clean-up does.
+                    let own = self.latest.is_some_and(|(p, _)| p == *player);
+                    if own && !matches!(verb, Verb::Gain | Verb::Shuffle) {
+                        self.latest = None;
+                    }
                     let attacked = self.latest.is_some_and(|(p, c)| c == id::SOOTHSAYER && p != *player);
                     if attacked && *verb == Verb::Gain && cards.contains(&id::CURSE) {
                         owed[player.index()] += i32::from(*count);

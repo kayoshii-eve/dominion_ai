@@ -638,14 +638,33 @@ struct TrashRecord {
     victims: u64,
     /// Pooka's.
     pooka: u64,
+    /// Horns of Plenty trashed, and whether the one played last is among them: one play trashes
+    /// its card once, however often it follows its instructions.
+    horns: u64,
+    horn_out: bool,
 }
 
 impl TrashRecord {
+    /// The Reckless cards these trashes took out of play: Horns of Plenty, when theirs is the pile.
+    fn reckless_horns(&self, s: &State) -> u64 {
+        if reckless_pile(s) == Some(id::HORN_OF_PLENTY) {
+            self.horns
+        } else {
+            0
+        }
+    }
+
     fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
+        self.horn_out &= !matches!((d.kind.asker, c), (Asker::Turn(_), Choice::Card(id::HORN_OF_PLENTY)));
         let Asker::Card(by) = d.kind.asker else { return };
         // In a possessed turn Horn of Plenty gains nothing for itself and stays.
         let trashes = match c {
-            Choice::Card(card) if names::horn_trashes(by, d.kind.step, card) => turn != TurnKind::Possessed,
+            Choice::Card(card) if names::horn_trashes(by, d.kind.step, card) => {
+                let first = turn != TurnKind::Possessed && !self.horn_out;
+                self.horns += u64::from(first);
+                self.horn_out |= first;
+                first
+            }
             Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
             Choice::Mode(m) => (by, d.kind.step, m) == (id::SENTRY, 0, 0),
             _ => false,
@@ -2922,7 +2941,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone);
+        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&s);
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
@@ -3931,7 +3950,7 @@ mod tests {
         }
         game.measure = steps.measured().unwrap_or_default();
         if game.failure.is_none() {
-            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone);
+            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&g.s);
             let e = game.traits.differs(&g.s, &game.measure, &game.plays, gone);
             game.failure = e.map(|e| (Failure::Invariant, e));
         }
