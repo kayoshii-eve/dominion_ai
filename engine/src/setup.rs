@@ -1017,14 +1017,14 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::TOMB_POOL.to_vec();
+        let mut pool = crate::selfcheck::SEASIDE_POOL.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            39,
-            "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, \
-             Pooka, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            52,
+            "the whole base set, fifteen Seaside cards, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+             Overlord, Pooka, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         for name in ["Werewolf", "Druid"] {
             let c = CardId::by_name(name).expect("a card");
@@ -1216,6 +1216,27 @@ mod tests {
             "Pooka trashes",
             "Pooka plan",
             "Pooka cont",
+            "Fishing Village plan",
+            "Fishing Village starts",
+            "Merchant Ship plan",
+            "Merchant Ship starts",
+            "Wharf plan",
+            "Warehouse cont",
+            "Salvager trashes",
+            "Salvager plan",
+            "Salvager cont",
+            "Cutpurse plan",
+            "Cutpurse cont",
+            "Sea Witch plan",
+            "Sea Witch cont",
+            "Astrolabe starts",
+            "Tactician plan",
+            "Tactician cont",
+            "Lookout trashes",
+            "Lookout cont",
+            "Sea Chart cont",
+            "Tide Pools plan",
+            "Tide Pools starts",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1722,7 +1743,7 @@ mod tests {
     #[test]
     fn every_kingdom_of_today_s_cards_and_the_next_units_rows_fits() {
         let mut table: Vec<Runs> = RUNS.to_vec();
-        table.push(row(id::WHARF, 1, 0, 0).pins(1));
+        table.push(row(id::HAVEN, 1, 0, 0).pins(1));
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let pinned = |piles: &[CardId]| kingdom_of(piles).pinned_bound_in(&table);
         let piles = table.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom);
@@ -1731,7 +1752,7 @@ mod tests {
         let worst: Vec<CardId> = terms.iter().take(11).map(|&(_, c)| c).collect();
         let sum: usize = terms.iter().take(11).map(|&(term, _)| term).sum();
         assert_eq!(pinned(&worst), 1 + sum, "a term per pile");
-        assert_eq!(pinned(&worst), 81, "eight kinds of pins 1, ten copies each, and the play in progress");
+        assert_eq!(pinned(&worst), 111, "eleven piles of pins 1, ten copies each, and the play in progress");
         let stack = kingdom_of(&worst).stack_bound_in(&table, plays);
         println!("today's worst kingdom with the next rows: {} records, {stack} frames", pinned(&worst));
         assert!(pinned(&worst) <= IN_PLAY_CAP && stack <= STACK_CAP);

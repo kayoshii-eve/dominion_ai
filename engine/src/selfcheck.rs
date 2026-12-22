@@ -160,10 +160,47 @@ const fn with_tomb() -> [&'static str; 39] {
     out
 }
 
+/// `TOMB_POOL` and the thirteen Seaside cards that needed nothing new of the kernel: pool 40. A
+/// kingdom takes ten of its 46 pile cards, so each of the thirteen is in about one kingdom in
+/// five.
+pub const SEASIDE_POOL: [&str; 52] = with_seaside();
+
+const SEASIDE: [&str; 13] = [
+    "Bazaar",
+    "Fishing Village",
+    "Merchant Ship",
+    "Wharf",
+    "Cutpurse",
+    "Salvager",
+    "Warehouse",
+    "Lookout",
+    "Sea Chart",
+    "Tactician",
+    "Sea Witch",
+    "Tide Pools",
+    "Astrolabe",
+];
+
+const fn with_seaside() -> [&'static str; 52] {
+    let mut out = [""; 52];
+    let mut i = 0;
+    while i < TOMB_POOL.len() {
+        out[i] = TOMB_POOL[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < SEASIDE.len() {
+        out[TOMB_POOL.len() + j] = SEASIDE[j];
+        j += 1;
+    }
+    out
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
-/// the two Traits (36, `TRAIT_POOL`), or those, Tomb and Pooka (37, `TOMB_POOL`). Each draws, seed
+/// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), or those and
+/// thirteen Seaside cards (40, `SEASIDE_POOL`). Each draws, seed
 /// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
 /// so the games of a kingdom without the newer cards compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -174,6 +211,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         35 => Some(&EVENT_POOL),
         36 => Some(&TRAIT_POOL),
         37 => Some(&TOMB_POOL),
+        40 => Some(&SEASIDE_POOL),
         _ => None,
     }
 }
@@ -353,6 +391,114 @@ impl TrashRecord {
         let tokens = s.tokens.map(|t| i64::from(t.vp));
         let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
+    }
+}
+
+/// The Duration cards that owe one effect a play at the start of their owner's next turn,
+/// written out here apart from the cards, whose registrations the record judges. Tactician owes
+/// one in a turn in which it discarded, and Outpost none.
+const OWING: [CardId; 8] = [
+    id::CARAVAN,
+    id::FISHING_VILLAGE,
+    id::MERCHANT_SHIP,
+    id::WHARF,
+    id::SEA_WITCH,
+    id::TIDE_POOLS,
+    id::ASTROLABE,
+    id::TACTICIAN,
+];
+
+/// The start-of-turn effects the Durations owe each player, counted from the plays the choices
+/// asked for (`plays_match` holds them to the engine's own count), never from the pending table.
+/// At the next turn the player starts, the table must have held exactly these, and each card
+/// that owes one must still be in play.
+#[derive(Clone, Debug, Default)]
+struct OwedRecord {
+    by: [BTreeMap<CardId, i64>; Player::COUNT],
+    /// The record could not follow what the player owes; it compares again from their next turn.
+    unsure: [bool; Player::COUNT],
+}
+
+impl OwedRecord {
+    /// Plays of `card`'s instructions in one play of it: two on the Reckless pile.
+    fn follows(s: &State, card: CardId) -> i64 {
+        1 + i64::from(reckless_pile(s) == Some(card))
+    }
+
+    /// A choice that changes what a play owes: Tactician's discard, and a Throne Room that is
+    /// not in play (played where it lies, or under the Estate token) picking a Duration, whose
+    /// second play is lost at the end of the turn.
+    fn count(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+        let (Asker::Card(by), Choice::Card(picked)) = (d.kind.asker, c) else { return };
+        let p = d.subject.index();
+        if by == id::TACTICIAN {
+            self.by[p].insert(id::TACTICIAN, 1);
+        }
+        let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
+        self.unsure[p] |= by == id::THRONE_ROOM && d.kind.step == 0 && in_place && OWING.contains(&picked);
+    }
+
+    /// The same for a choice the agent made in `s`, the Way among them: a play that used it
+    /// did not follow the card's instructions.
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        self.count(s.deciding_play(), d, c);
+        let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return };
+        let card = match w.me.this {
+            This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
+            This::Supply(k) => k,
+            This::Aside => w.me.card(),
+        };
+        let card = s.id(card);
+        if c != Choice::Stop && card != id::TACTICIAN && OWING.contains(&card) {
+            *self.by[s.turn.player.index()].entry(card).or_default() -= Self::follows(s, card);
+        }
+    }
+
+    /// The step from `before` to `s`, whose choices asked for `plays`.
+    fn stepped(&mut self, before: &State, s: &State, plays: &BTreeMap<CardId, u64>) -> Option<String> {
+        let mover = before.turn.player;
+        let mut played = false;
+        for (&card, &n) in plays {
+            if card != id::TACTICIAN && OWING.contains(&card) {
+                *self.by[mover.index()].entry(card).or_default() += n as i64 * Self::follows(before, card);
+                played = true;
+            }
+        }
+        if s.turn.number == before.turn.number || s.status().over().is_some() {
+            return None;
+        }
+        // A turn that passed inside the step, or one that follows its own player's with a play
+        // in this step, is not compared: `before` does not hold all that was owed.
+        let next = s.turn.player;
+        if s.turn.number != before.turn.number + 1 {
+            *self = OwedRecord { unsure: [true; Player::COUNT], ..OwedRecord::default() };
+            return None;
+        }
+        let skip = next == mover && played;
+        let owed = std::mem::take(&mut self.by[next.index()]);
+        let unsure = std::mem::take(&mut self.unsure[next.index()]) || skip;
+        if unsure {
+            return None;
+        }
+        let owed: BTreeMap<CardId, i64> = owed.into_iter().filter(|&(_, n)| n != 0).collect();
+        let mut held = BTreeMap::new();
+        for e in before.pending.entries() {
+            if let (true, true, Some(Frame::Card(f))) = (e.player == next, e.next_turn, e.frame) {
+                *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
+            }
+        }
+        if held != owed {
+            return Some(format!("{next:?} started a turn with {held:?} to come, {owed:?} owed by its plays"));
+        }
+        for p in [Player::P0, Player::P1] {
+            let gone = self.by[p.index()].iter().chain(owed.iter().filter(|_| p == next)).find(|&(&card, &n)| {
+                n > 0 && !self.unsure[p.index()] && s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(p), k) == 0)
+            });
+            if let Some((&card, _)) = gone {
+                return Some(format!("{p:?}'s {} owes an effect and is not in play", card.name()));
+            }
+        }
+        None
     }
 }
 
@@ -2002,6 +2148,7 @@ struct Game {
     ways: Ways,
     traits: TraitRecord,
     trashes: TrashRecord,
+    owed: OwedRecord,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2157,6 +2304,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         traits: TraitRecord::default(),
         trashes: TrashRecord::default(),
+        owed: OwedRecord::default(),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -2190,6 +2338,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
             game.trashes.see(s.turn.kind, d, c);
+            game.owed.see(&s, d, c);
+            game.owed.unsure[s.turn.player.index()] |= call == Some(Call::Unknown);
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
@@ -2206,6 +2356,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.trashes.see(a.turn, a.decision, a.choice);
             game.resolving.see(None, a.decision, a.choice);
             game.misfits.count(a.turn, a.play, a.decision, a.choice);
+            game.owed.count(a.play, a.decision, a.choice);
             game.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut digest, a.decision, a.choice, 1, &s);
@@ -2219,6 +2370,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let unseen = call == Some(Call::Unknown);
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
+        let owed = game.owed.stepped(&before, &s, &plays);
+        game.failure = game.failure.take().or_else(|| owed.map(|e| (Failure::Invariant, e)));
         for (c, n) in plays {
             *game.plays.entry(c).or_default() += n;
         }
@@ -3000,6 +3153,36 @@ mod tests {
         for wrong in [0, 2] {
             plays.insert(id::COPPER, wrong);
             failed(plays_match(&s, &before, &plays), Failure::Invariant, "Copper played 1 times");
+        }
+    }
+
+    /// Hand-built: P0 played one Wharf, and the step from `before` starts P0's next turn. The
+    /// record is silent when it owes one Wharf, and reports none, two, and a Wharf of P1's that
+    /// is not in play.
+    #[test]
+    fn the_owed_record_reports_a_wrong_count_and_a_card_gone() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Wharf"]);
+        g.arrange(P0, &[id::WHARF], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::WHARF);
+        g.next_turn();
+        let mut before = g.s;
+        while g.s.turn.number == before.turn.number {
+            before = g.s;
+            let legal = g.legal();
+            g.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+        }
+        let report = |owed: [i64; 2]| {
+            let mut record = OwedRecord::default();
+            for (by, n) in record.by.iter_mut().zip(owed) {
+                by.insert(id::WHARF, n);
+            }
+            record.stepped(&before, &g.s, &BTreeMap::new())
+        };
+        assert_eq!(report([1, 0]), None);
+        for wrong in [[0, 0], [2, 0], [1, 1]] {
+            assert!(report(wrong).is_some(), "{wrong:?}");
         }
     }
 
