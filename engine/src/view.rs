@@ -7,9 +7,10 @@
 //! visibility (`zones::Move::vis`), which already decides who learns each card.
 //!
 //! What the viewer sees (design document, "プレイヤーが見るログ"):
-//! - The viewer's own choices, in full. The other player's choices never appear: a choice shows
-//!   only through the acts it causes (a declined Reaction, a card kept at a question, an answer
-//!   that plays every Treasure at once leave no entry of their own).
+//! - The viewer's own choices, in full. Of the other player's choices only the card named for a
+//!   Wishing Well appears, which is said aloud; every other shows only through the acts it causes
+//!   (a declined Reaction, a card kept at a question, an answer that plays every Treasure at once
+//!   leave no entry of their own).
 //! - Each act a player who knows its cards sees in full: a public act, and an act the viewer
 //!   owns or makes for its owner in a possessed turn (`Vis::Owner` and `Vis::TopOnly`), and a
 //!   hidden act of the viewer's own cards (`Vis::Hidden`).
@@ -22,8 +23,8 @@
 //!   from the Supply and left there. And each Boon or Hex.
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
-use crate::decision::Choice;
-use crate::ids::{CardId, Player, StateCard};
+use crate::decision::{Asker, Choice};
+use crate::ids::{id, CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
@@ -646,9 +647,10 @@ pub(crate) mod plant {
     }
 }
 
-/// Whether `viewer`'s log shows a choice of `actor`: its own only.
-pub(crate) fn shows_choice(actor: Player, viewer: Player) -> bool {
-    actor == viewer || plant::choice(actor, viewer)
+/// Whether `viewer`'s log shows a choice that `actor` made when `asker` asked: its own, and the
+/// card named for a Wishing Well, which is said aloud (`docs/rules/cards/intrigue.md`).
+pub(crate) fn shows_choice(actor: Player, asker: Asker, viewer: Player) -> bool {
+    actor == viewer || asker == Asker::Card(id::WISHING_WELL) || plant::choice(actor, viewer)
 }
 
 /// A `Chance` that keeps a journal of the acts of the steps it answers, and answers as `inner`.
@@ -710,6 +712,7 @@ mod tests {
     use crate::observe::Observation;
     use crate::selfcheck::kit::*;
     use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
+    use crate::setup::Kingdom;
     use crate::state::{HostSet, Rules};
     use crate::turn::GainTo;
     use crate::zones::{Group, Loc as L};
@@ -899,7 +902,7 @@ mod tests {
                 own += 1;
             }
             let c = choose(&g);
-            let mut step = shows_choice(d.actor, viewer).then_some(Entry::Chose(c)).into_iter().collect();
+            let mut step = shows_choice(d.actor, d.kind.asker, viewer).then_some(Entry::Chose(c)).into_iter().collect();
             let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
             g.s.step(c, &mut chance).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
             g.rng = chance.inner.0;
@@ -1227,6 +1230,18 @@ mod tests {
     fn recorded(seed: u64) -> (GameLog, [Vec<Entry>; 2], Vec<(Option<(Player, Choice)>, Journal)>) {
         let mut pick = Rng::new(seed ^ 0xa9e);
         let kingdom = random_kingdom(&mut pick);
+        let (log, live, steps, _) = recorded_in(kingdom, pick, seed);
+        (log, live, steps)
+    }
+
+    /// `recorded` in a given kingdom, with the names given for a Wishing Well.
+    #[allow(clippy::type_complexity)]
+    fn recorded_in(
+        kingdom: Kingdom,
+        mut pick: Rng,
+        seed: u64,
+    ) -> (GameLog, [Vec<Entry>; 2], Vec<(Option<(Player, Choice)>, Journal)>, Vec<(Player, Choice)>) {
+        let mut named = Vec::new();
         let rules = Rules { auto_single: seed % 2 == 0 };
         let mut rng = Rng::new(seed);
         let mut events: Vec<Event> = Vec::new();
@@ -1245,24 +1260,65 @@ mod tests {
             assert!(s.turn.number < 1_000, "seed {seed}: a game that does not end");
             let c = choose(if seed % 3 == 0 { Agent::Greedy } else { Agent::Uniform }, d, &s.legal(), &mut pick);
             events.push(Event::Choice { actor: d.actor, choice: c });
+            if d.kind.asker == Asker::Card(id::WISHING_WELL) {
+                named.push((d.actor, c));
+            }
             let mut watched =
                 Watched { inner: Recorder { inner: &mut rng, events: &mut events }, journal: Journal::default() };
             s.step(c, &mut watched).expect("legal");
             journal = core::mem::take(&mut watched.journal);
             drop(watched);
             for v in [P0, P1] {
-                let mut step: Vec<Entry> = shows_choice(d.actor, v).then_some(Entry::Chose(c)).into_iter().collect();
+                let mut step: Vec<Entry> =
+                    shows_choice(d.actor, d.kind.asker, v).then_some(Entry::Chose(c)).into_iter().collect();
                 append(&mut step, journal.seen_by(v));
                 append(&mut live[v.index()], step);
             }
             steps.push((Some((d.actor, c)), journal));
         }
-        (GameLog { kingdom, rules, fallback_seed: seed, events }, live, steps)
+        (GameLog { kingdom, rules, fallback_seed: seed, events }, live, steps, named)
+    }
+
+    /// The card named for a Wishing Well is said aloud: the other player's log holds each name,
+    /// and no other choice of the player who gave it.
+    #[test]
+    fn the_name_for_a_wishing_well_is_in_the_other_players_log() {
+        let piles = [
+            "Wishing Well",
+            "Village",
+            "Smithy",
+            "Chapel",
+            "Market",
+            "Moat",
+            "Militia",
+            "Cellar",
+            "Workshop",
+            "Gardens",
+        ];
+        let kingdom = Kingdom::from_names(&piles, &[]).expect("cards setup accepts");
+        let mut names = 0;
+        for seed in 0..6 {
+            let (log, _, _, named) = recorded_in(kingdom.clone(), Rng::new(seed ^ 0xa9e), seed);
+            for v in [P0, P1] {
+                let theirs: Vec<Choice> = named.iter().filter(|(a, _)| *a != v).map(|&(_, c)| c).collect();
+                let seen = log.seen_by(v).expect("replays");
+                let chose = seen.entries().iter().filter_map(|e| match *e {
+                    Entry::Chose(c) => Some(c),
+                    _ => None,
+                });
+                let own = log.events.iter().filter(|e| matches!(e, Event::Choice { actor, .. } if *actor == v));
+                assert_eq!(chose.count(), own.count() + theirs.len(), "seed {seed} {v:?}");
+                assert!(theirs.iter().all(|&c| seen.entries().contains(&Entry::Chose(c))), "seed {seed} {v:?}");
+                names += theirs.len();
+            }
+        }
+        assert!(names > 0, "no Wishing Well was played");
     }
 
     /// Derived exactly: the log `GameLog::seen_by` replays is the one built while the game ran,
     /// for each player, also with one draw in three left out of the log (the fallback deals the
-    /// same cards). And it is no `GameLog`: a choice of the other player never appears.
+    /// same cards). And it is no `GameLog`: of the other player's choices only a name said aloud
+    /// appears, and this draw of kingdoms has no Wishing Well.
     #[test]
     fn the_log_a_player_sees_is_derived_from_the_game_log_exactly() {
         for seed in 0..30 {

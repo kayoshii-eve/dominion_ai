@@ -5,8 +5,9 @@ counts), the second zero when the pile has no Trait; the present slots are
 pooled by sum and by maximum, so the output does not depend on the order of the slots. A trunk
 reads the pooled vector and the context. The policy head gives the ``FIRST_CARD`` actions that
 are not cards (modes and Stop) and one vector, whose inner product with each card's embedding is
-that card's logit. The value head gives one number, the predicted return (for stage 1, minus the
-own turns left).
+that card's logit. With ``own_output`` the policy head takes the inner product with card vectors
+of its own, 0 at first, so a card that was never a legal action keeps logit 0. The value head
+gives one number, the predicted return (for stage 1, minus the own turns left).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ class NetConfig:
     embed: int = 32
     slot: int = 64
     trunk: int = 128
+    own_output: bool = False  # the policy head's card vectors are a table of their own, 0 at first
 
 
 def _layers(inputs: int, width: int) -> nn.Sequential:
@@ -48,6 +50,8 @@ class PolicyValueNet(nn.Module):
         self.trunk = _layers(2 * config.slot + CONTEXT + 2 * config.embed, config.trunk)
         self.policy = nn.Linear(config.trunk, FIRST_CARD + config.embed)
         self.value = nn.Linear(config.trunk, 1)
+        if config.own_output:
+            self.output = nn.Parameter(torch.zeros(CARDS, config.embed))
 
     def forward(self, features: Features) -> tuple[torch.Tensor, torch.Tensor]:
         """Log-probabilities ``(n, ACTIONS)`` and values ``(n,)`` of a batch of tensors.
@@ -63,6 +67,7 @@ class PolicyValueNet(nn.Module):
             torch.cat([slots.sum(1), slots.amax(1), context, self.embed(context_card).flatten(1)], -1)
         )
         other, query = self.policy(hidden).split([FIRST_CARD, self.config.embed], -1)
-        logits = torch.cat([other, query @ self.embed.weight[:CARDS].T], -1)
+        cards = self.output if self.config.own_output else self.embed.weight[:CARDS]
+        logits = torch.cat([other, query @ cards.T], -1)
         logits = logits.masked_fill(~mask, -1e9)
         return logits.log_softmax(-1), self.value(hidden).squeeze(-1)

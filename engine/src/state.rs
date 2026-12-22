@@ -133,11 +133,12 @@ impl State {
         self.result.is_none() && self.tokens[self.turn.player.index()].inherited != Heir::NotBought
     }
 
-    /// Cost right now: printed cost, then a Trait on its pile (Cheap, never below 0). No card
-    /// this engine runs reduces costs for a turn yet.
+    /// Cost right now: printed cost, then a Trait on its pile (Cheap) and the turn's reductions
+    /// (Highway), never below 0.
     pub(crate) fn cost_of(&self, s: Slot) -> Cost {
         let printed = info(self.id(s)).cost.unwrap_or_default();
-        let cheaper = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
+        let traits = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
+        let cheaper = traits.saturating_add(self.turn.cheaper);
         Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
     }
 
@@ -159,6 +160,17 @@ impl State {
         let mut found = false;
         self.zones.kinds_in(at, Slot::FIRST, &mut |k| found |= f(k));
         found
+    }
+
+    /// Cards at `at` with type `t` (Crossroads: Victory cards in hand).
+    pub(crate) fn count_of_type(&self, at: Loc, t: Types) -> u8 {
+        let mut n = 0u8;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| {
+            if self.types_of(k).has(t) {
+                n = n.saturating_add(self.zones.count(at, k));
+            }
+        });
+        n
     }
 
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
@@ -183,6 +195,18 @@ impl State {
     /// aside with an owner, Inheritance's card. For end-of-game counts (Gardens).
     pub(crate) fn owned(&self, p: Player) -> u16 {
         self.zones.owned(p).total()
+    }
+
+    /// Whether `p`'s hand holds a card that has type `t` right now (Shanty Town).
+    pub(crate) fn hand_has(&self, p: Player, t: Types) -> bool {
+        let mut any = false;
+        self.zones.kinds_in(Loc::Hand(p), Slot::FIRST, &mut |k| any |= self.types_of(k).has(t));
+        any
+    }
+
+    /// `owned`'s cards of the kind `k` (Duke).
+    pub(crate) fn owned_of(&self, p: Player, k: Slot) -> u16 {
+        u16::from(self.zones.owned(p).get(k))
     }
 
     /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
