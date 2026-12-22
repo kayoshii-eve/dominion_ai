@@ -1,6 +1,6 @@
 # Alchemy の全カード（王国カード 12 種と Potion）
 
-Alchemy の王国カード 12 種と基本の財宝 Potion の裁定を、カードごとに短く書く。エンジンが動かすのはこのうち Potion と Possession の2種で、ほかの 11 種の項は実装の拠り所になる。
+Alchemy の王国カード 12 種と基本の財宝 Potion の裁定を、カードごとに短く書く。エンジンが動かすのはこのうち Potion、Possession、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard の8種で、ほかの5種の項は実装の拠り所になる。
 
 出典は `sources/rulebooks/text/Dominion-Alchemy-Rules.txt` と同じ PDF（以下「ルールブック」。2018 年の版）で、ページは PDF のページ順（文字起こしの改ページで数えた番号）である。ルールブックの後の変更は、次の日本語のドミニオン wiki のページに従う。ルールブックとページが食い違う所では、後の裁定であるページを採る。どのページもリポジトリには入れない（`sources/` の下、[ADR 0007](../../adr/0007-external-sources-stay-local.md)）。
 
@@ -12,7 +12,7 @@ Alchemy の王国カード 12 種と基本の財宝 Potion の裁定を、カー
 
 Apothecary、Apprentice、Transmute、University、Vineyard、Potion は、カードのページが手元になく、ルールブックに従う。カードの文面は写さず、私たちの言葉で書いた。ルールブックで決まらない読みは「仮定」か「読み」と書き、[未決の質問](../open-questions.md) にしたものは ID を添える。
 
-コストと種別は `data/cards/alchemy/` に従う。引く枚数などの数は、PDF の 4 ページ目から 6 ページ目の画像で読んだ。Potion と Possession のテストは、そのカードのファイル `engine/src/cards/alchemy/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。ターンの手順と窓は [turn-structure.md](../turn-structure.md) にある。
+コストと種別は `data/cards/alchemy/` に従う。引く枚数などの数は、PDF の 4 ページ目から 6 ページ目の画像で読んだ。動かすカードのテストは、そのカードのファイル `engine/src/cards/alchemy/<名前>.rs` の `tests` にあり、コメントに確かめたページを書いた。ターンの手順と窓は [turn-structure.md](../turn-structure.md) にある。
 
 本文の「+P」は、コストに Potion が1つあることを表す。
 
