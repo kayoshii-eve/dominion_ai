@@ -2854,6 +2854,7 @@ impl Game {
                 None => unshown = Some("the log shows no play again by the Royal Carriage called".to_string()),
             }
         }
+        let mut asks = u16::from(s.decision().is_some_and(names::shop_asks));
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         for a in steps.take_auto() {
@@ -2871,6 +2872,7 @@ impl Game {
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
             self.names.see(s, a.decision, a.choice);
+            asks += u16::from(names::shop_asks(a.decision));
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -2884,7 +2886,7 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
-        let names = offered.or_else(|| self.names.differs(s, &log));
+        let names = offered.or_else(|| self.names.differs(&before, s, d, &log, asks));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
@@ -3404,6 +3406,55 @@ mod tests {
             // Two maps are rarely in one hand; the long run of this pool has hundreds.
             assert!(m.pairs > 0 && m.golds > 0, "{m:?}");
         }
+    }
+
+    /// A step that plays Menagerie is read to its end: an empty hand shows nothing on the first
+    /// follow of a Reckless Menagerie, a Reckless Shop draws again after the card it played, and
+    /// Clean-up draws a new hand once a deck that had run out is shuffled. A Curse bought in a
+    /// possessed turn is not Soothsayer's.
+    #[test]
+    fn the_names_record_reads_a_step_to_its_end() {
+        use crate::selfcheck::kit::{self, card, id, Loc, P0};
+        const PILES: [&str; 4] = ["Menagerie", "Shop", "Soothsayer", "Vassal"];
+        let ready = |on: &[(&str, &str)], hand: &[CardId], deck: &[CardId]| {
+            let traits: Vec<&str> = on.iter().map(|&(t, _)| t).collect();
+            let mut g = kit::Game::traits(&PILES, &traits, on);
+            g.arrange(P0, hand, deck, &[], &[]);
+            g.action_phase();
+            g
+        };
+        let read = |g: &mut kit::Game, choices: &[CardId]| {
+            let mut game = Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+            game.failure = None;
+            for &c in choices {
+                game.step(&mut g.s, card(c), &mut g.rng, &mut Steps::measuring());
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{}", c.name());
+            }
+        };
+
+        let mut g = ready(&[("Reckless", "Menagerie")], &[id::MENAGERIE], &[id::COPPER; 8]);
+        read(&mut g, &[id::MENAGERIE]);
+        assert_eq!(g.size(Loc::Hand(P0)), 4);
+
+        let hand = [id::SHOP, id::MENAGERIE, id::COPPER, id::COPPER];
+        let mut g = ready(&[("Reckless", "Shop")], &hand, &[id::ESTATE; 8]);
+        read(&mut g, &[id::SHOP, id::MENAGERIE]);
+        assert_eq!(g.size(Loc::Hand(P0)), 2 + 1 + 1 + 1);
+
+        let mut g = ready(&[], &[id::MENAGERIE, id::ESTATE, id::ESTATE], &[]);
+        g.s.turn.buys = 0;
+        read(&mut g, &[id::MENAGERIE]);
+        assert_eq!((g.s.turn.number, g.size(Loc::Hand(P0))), (2, 3));
+
+        // The Menagerie that Vassal plays leaves the discard pile, and one card is all there is.
+        let mut g = ready(&[], &[id::VASSAL], &[id::MENAGERIE, id::GOLD]);
+        read(&mut g, &[id::VASSAL, id::MENAGERIE]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0))), (1, 0));
+
+        // The record reads an earlier step of the turn first: a new turn forgets the last play.
+        let mut g = kit::possessed(&PILES, &[id::MENAGERIE, id::SOOTHSAYER], &[id::ESTATE; 6]);
+        read(&mut g, &[id::MENAGERIE, id::SOOTHSAYER, id::CURSE]);
+        assert_eq!(g.count(Loc::Discard(P0), id::CURSE), 2);
     }
 
     /// The Druid record reports what differs from the choices and the log: a Boon that left

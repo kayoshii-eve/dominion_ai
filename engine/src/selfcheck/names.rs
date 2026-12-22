@@ -5,6 +5,7 @@
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
+use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -25,6 +26,11 @@ impl NameRecord {
     }
 
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        // What a purchase gains is no play's: in a possessed turn a Curse bought goes to the
+        // possessor, the other player.
+        if d.kind.asker == Asker::Turn(Phase::Buy) {
+            self.latest = None;
+        }
         if let (Asker::Card(id::REMAKE), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.trashed = s.slot_of(card).map(|k| s.cost_of(k)).unwrap_or_default();
         }
@@ -58,17 +64,28 @@ impl NameRecord {
     /// The first difference between what the log of the step to `s` shows and what the plays in
     /// it should have done. A kingdom with a Way is not read: the Way's choice stands between a
     /// play and its instructions.
-    pub(super) fn differs(&mut self, s: &State, log: &[Entry]) -> Option<String> {
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        log: &[Entry],
+        asks: u16,
+    ) -> Option<String> {
         if s.has_way() {
             return None;
         }
         let mut owed = [0i32; Player::COUNT];
+        let mut counted = false;
         for (i, e) in log.iter().enumerate() {
             match e {
                 Entry::Played { player, card, .. } => {
                     self.latest = Some((*player, *card));
                     let wrong = match *card {
-                        id::MENAGERIE => menagerie(s, *player, &log[i + 1..]),
+                        id::MENAGERIE if !counted => {
+                            counted = true;
+                            menagerie(before, d, *player, log, i, asks)
+                        }
                         id::CARNIVAL => carnival(*player, &log[i + 1..]),
                         id::HUNTING_PARTY => hunting_party(*player, &log[i + 1..]),
                         _ => None,
@@ -117,22 +134,43 @@ fn moves(p: Player, after: &[Entry]) -> impl Iterator<Item = (Verb, u16, &[CardI
     })
 }
 
-/// Three cards for a hand with no name twice, one for a hand with one, short only when the deck
-/// and the discard pile ran out. A Reckless play shows the hand and draws twice.
-fn menagerie(s: &State, p: Player, after: &[Entry]) -> Option<String> {
-    let (mut want, mut drawn) = (0, 0);
-    for (verb, count, cards) in moves(p, after) {
-        match verb {
-            Verb::RevealHand => want += if cards.windows(2).any(|w| w[0] == w[1]) { 1 } else { 3 },
-            Verb::Draw => drawn += count,
-            Verb::Shuffle => {}
-            _ => break,
+/// Whether `d` is Shop's question, which follows the card each of its follows draws.
+pub(super) fn shop_asks(d: Decision) -> bool {
+    d.kind.asker == Asker::Card(id::SHOP)
+}
+
+/// The draws of a step from its first Menagerie play, `log[first]`, on. Each follow of a play
+/// draws three cards for a hand with no name twice, one for a hand with one (an empty hand shows
+/// nothing), and each question Shop went on to ask came after one card more: a Reckless Shop
+/// follows again after the card it played, with no entry of its own. Short only when the deck
+/// and the discard pile had run out, before whatever the step did next.
+fn menagerie(before: &State, d: Decision, p: Player, log: &[Entry], first: usize, asks: u16) -> Option<String> {
+    let each = if super::reckless_pile(before) == Some(id::MENAGERIE) { 2 } else { 1 };
+    let earlier: u16 = moves(p, &log[..first]).filter(|m| m.0 == Verb::Draw).map(|m| m.1).sum();
+    let (mut want, mut drawn, mut follows, mut shown): (u16, u16, u16, u16) = (asks, 0, 0, 0);
+    for e in &log[first..] {
+        match e {
+            Entry::Played { card: id::MENAGERIE, .. } => follows += each,
+            Entry::Played { card: id::SHOP, .. } => {}
+            Entry::Played { .. } => break,
+            Entry::Moved { player, verb, count, cards, .. } if *player == p => match verb {
+                Verb::RevealHand => {
+                    shown += 1;
+                    want += if cards.windows(2).any(|w| w[0] == w[1]) { 1 } else { 3 };
+                }
+                Verb::Draw => drawn += count,
+                Verb::Shuffle => {}
+                _ => break,
+            },
+            _ => {}
         }
     }
-    // An empty hand shows nothing.
-    let want = if want == 0 { 3 } else { want };
-    let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
-    (drawn > want || drawn < want && !spent).then(|| format!("Menagerie drew {drawn} cards, not {want}"))
+    want += 3 * follows.saturating_sub(shown);
+    // Vassal's Menagerie was in the discard pile as the step began.
+    let taken = u16::from(d.kind.asker == Asker::Card(id::VASSAL));
+    let left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) - taken;
+    (drawn > want || drawn < want && earlier + drawn < left)
+        .then(|| format!("Menagerie drew {drawn} cards, not {want}"))
 }
 
 /// Of each four shown: one of each name taken, and nothing passed over whose name was not. A
@@ -194,4 +232,30 @@ pub(super) fn fairgrounds(names: usize) -> i16 {
 /// Horn of Plenty trashes itself when the card chosen to gain is a Victory card.
 pub(super) fn horn_trashes(by: CardId, step: u8, card: CardId) -> bool {
     by == id::HORN_OF_PLENTY && step == 0 && info(card).types.has(Types::VICTORY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selfcheck::kit::{Game, P0};
+
+    /// Two Coppers were shown: one card is owed, and one more for each question Shop asked.
+    #[test]
+    fn menagerie_draws_are_counted_exactly() {
+        let mut g = Game::new(&["Menagerie"]);
+        g.arrange(P0, &[], &[id::GOLD; 4], &[], &[]);
+        let d = g.s.decision().expect("a decision");
+        let moved =
+            |verb, cards: &[CardId]| Entry::Moved { player: P0, verb, count: 1, cards: cards.to_vec(), top: None };
+        let wrong = |draws: usize, asks| {
+            let mut log = vec![
+                Entry::Played { player: P0, card: id::MENAGERIE, how: crate::view::Play::Entered },
+                moved(Verb::RevealHand, &[id::COPPER, id::COPPER]),
+            ];
+            log.extend(std::iter::repeat_n(moved(Verb::Draw, &[]), draws));
+            menagerie(&g.s, d, P0, &log, 0, asks).is_some()
+        };
+        assert_eq!([0, 1, 2].map(|n| wrong(n, 0)), [true, false, true]);
+        assert_eq!([1, 2, 3].map(|n| wrong(n, 1)), [true, false, true]);
+    }
 }
