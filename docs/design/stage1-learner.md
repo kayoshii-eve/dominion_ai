@@ -192,7 +192,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 ### (d) 買い方則の進化（対照）
 
-- 遺伝子は `dominion.bots` の `Rule` の並び（札、`PileAtMost`、`OwnAtMost`、`OwnTotalAtLeast` のしきい値）と、出す札の順。世代ごとに同じ種の 200 局で、min(T, C) の平均を適合度にする。
+- 遺伝子は `dominion.bots` の `Rule` の並び（札、`PileAtMost`、`OwnAtMost`、`OwnTotalAtLeast`、`dominion.evolved.OwnAtLeast` のしきい値）と、出す札の順。世代ごとに同じ種の 200 局で、min(T, C) の平均を適合度にする。
 - 費用: 1つの王国と目標につき 1,000 回の評価（各 200 局）で、1 コアで約 7 分から 40 分（M4 Max、混んだ機械の予備の値、[evolved-rules.md](../research/evolved-rules.md)）。
 - 役目: 王国と目標ごとの一番強い固定の相手を作り、(a) の物差しと模倣の教師にする。網は要らない。
 

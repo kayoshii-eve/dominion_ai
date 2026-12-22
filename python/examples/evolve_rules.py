@@ -3,11 +3,13 @@ docs/design/stage1-learner.md, and the table of docs/research/evolved-rules.md.
 
     uv run --locked python examples/evolve_rules.py search --processes 4 --out found.json --log search.log
     uv run --locked python examples/evolve_rules.py report found.json
+    uv run --locked python examples/evolve_rules.py provinces
 
 ``search`` writes each task's rules to ``--out`` (the package's data file is such a file). It
 reads two seeds: fitness is the mean of min(T, C) over the same 200 games of seed 1 for every
 genome, and the choice among the finalists is made on 2,000 games of seed 2. ``report`` alone
-reads seed 10001. ``--random`` is the control: the same seed rules and the same number of
+reads seed 10001. ``provinces`` prints, on the 2,000 games of seed 2, what the stored goal 2 rules
+owe to trashing Provinces. ``--random`` is the control: the same seed rules and the same number of
 evaluations, every other genome drawn at random instead of bred.
 
 The result depends on ``--seed`` and the budget, not on ``--processes`` or ``--rows``.
@@ -25,14 +27,28 @@ import numpy as np
 
 from solitaire import CHEAP_CARDS
 
+from dominion import layout
+from dominion._core import card_number
+from dominion.batch import VecEnv
 from dominion.bots import BIG_MONEY, GREENING, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
 from dominion.evaluate import CAP, GOALS, ROWS, Evaluation, compare, evaluate
-from dominion.evolved import DATA, Genome, OwnAtLeast
-from dominion.solitaire import SETS
+from dominion.evolved import BASIC, DATA, Genome, OwnAtLeast, load
+from dominion.policies import choice_of
+from dominion.solitaire import SETS, Driver
 
-TRAIN_SEED, CHOICE_SEED, REPORT_SEED = 1, 2, 10001
-BASIC = ("Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse")
+SEEDS = {"search": 1, "choice": 2, "report": 10001}
+"""The seed whose games each stage reads. No stage may read another's."""
 MAX_RULES = 16
+# The kingdoms whose stored goal 2 rules trash Provinces.
+TRASH_PROVINCES = ("First Game", "Size Distortion", "Deck Top", "Silver & Gold")
+
+
+def refuse_shared_seeds(seeds: dict[str, int]) -> None:
+    if len(set(seeds.values())) < len(seeds):
+        raise ValueError(f"two stages share a seed: {seeds}")
+
+
+refuse_shared_seeds(SEEDS)
 
 
 def hand_written(kingdom: tuple[str, ...]) -> dict[str, Genome]:
@@ -155,7 +171,7 @@ def run(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: in
 def search(
     kingdom: str,
     goal: int,
-    seed: int = TRAIN_SEED,
+    seed: int = SEEDS["search"],
     *,
     population: int = 40,
     evaluations: int = 1000,
@@ -211,12 +227,12 @@ def choose(seen: dict[Genome, float], kingdom: str, goal: int, finalists: int = 
     without the rules and plays whose removal changes no game of that seed."""
     fittest = sorted(seen, key=lambda g: (seen[g], len(g.rules)))[:finalists]
     final = dict.fromkeys([*fittest, *hand_written(SETS[kingdom]).values()])
-    results = {g: run(g, kingdom, goal, CHOICE_SEED, games).values for g in final}
+    results = {g: run(g, kingdom, goal, SEEDS["choice"], games).values for g in final}
     best = min(results, key=lambda g: (results[g].mean(), len(g.rules)))
     values = results[best]
 
     def same(g: Genome) -> bool:
-        return np.array_equal(run(g, kingdom, goal, CHOICE_SEED, games).values, values)
+        return np.array_equal(run(g, kingdom, goal, SEEDS["choice"], games).values, values)
 
     for field in ("rules", "plays"):
         i = len(getattr(best, field)) - 1
@@ -246,10 +262,10 @@ def task(job: tuple) -> tuple[str, int, dict, list[str]]:
     searched = time.perf_counter() - start
     best = choose(seen, kingdom, goal)
     train = float(run(best, kingdom, goal, args.seed, 200).values.mean())
-    choice = float(run(best, kingdom, goal, CHOICE_SEED, 2000).values.mean())
+    choice = float(run(best, kingdom, goal, SEEDS["choice"], 2000).values.mean())
     log(f"{kingdom}, goal {goal}: done, evaluations {len(seen)}, search seconds {searched:.0f},"
         f" total seconds {time.perf_counter() - start:.0f}, seed {args.seed} {train:.3f},"
-        f" seed {CHOICE_SEED} {choice:.3f}: {best.describe()}")
+        f" seed {SEEDS['choice']} {choice:.3f}: {best.describe()}")
     return kingdom, goal, best.to_json(), lines
 
 
@@ -261,19 +277,19 @@ def write(path: Path, found: dict) -> None:
 def report(path: Path, rows: int) -> None:
     """For each task of ``path``: the hand-written rule that ranks first at the training seed
     and the rules of ``path``, both on 2,000 games of the report seed."""
-    found = json.loads(path.read_text())
+    found = load(path)
     print("| kingdom | goal | best hand-written | mean | evolved | difference, 95% interval | kingdom cards bought |")
     print("|---|---:|---|---:|---:|---|---|")
     genomes = []
     for kingdom, goals in found.items():
         hand = hand_written(SETS[kingdom])
         for goal in GOALS:
-            if str(goal) not in goals:
+            if goal not in goals:
                 continue
-            genome = Genome.from_json(goals[str(goal)])
-            first = min(hand, key=lambda n: run(hand[n], kingdom, goal, TRAIN_SEED, 2000, rows).values.mean())
-            theirs = run(hand[first], kingdom, goal, REPORT_SEED, 2000, rows)
-            ours = run(genome, kingdom, goal, REPORT_SEED, 2000, rows)
+            genome = goals[goal]
+            first = min(hand, key=lambda n: run(hand[n], kingdom, goal, SEEDS["search"], 2000, rows).values.mean())
+            theirs = run(hand[first], kingdom, goal, SEEDS["report"], 2000, rows)
+            ours = run(genome, kingdom, goal, SEEDS["report"], 2000, rows)
             d = compare(ours, theirs)
             used = ", ".join(c for c in SETS[kingdom] if c in genome.cards()) or "none"
             print(f"| {kingdom} | {goal} | `{first}` | {theirs.values.mean():.2f} | {ours.values.mean():.2f} |"
@@ -283,13 +299,56 @@ def report(path: Path, rows: int) -> None:
     print("\n".join(genomes))
 
 
+def keeping_province(bot):
+    """``bot`` with a Chapel, Sentry or Remodel that trashes no Province while it can do else."""
+    province = choice_of("Province")
+
+    def policy(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        card = layout.get(obs, "asker_kind") == 1
+        asker, first = layout.get(obs, "asker"), layout.get(obs, "step") == 0
+        trashes = card & ((asker == card_number("Chapel")) | (asker == card_number("Remodel")) & first)
+        kept = mask.copy()
+        kept[trashes & (mask.sum(axis=1) > 1), province] = False
+        actions = bot(obs, kept)
+        top = layout.get(obs, "deck_position")[np.arange(len(obs)), layout.get(obs, "viewer"), 0]
+        # Sentry's first decision: action 2 puts the card back.
+        actions[card & first & (asker == card_number("Sentry")) & (top == card_number("Province"))] = 2
+        return actions
+
+    return policy
+
+
+def provinces(path: Path) -> None:
+    """The goal 2 rules of ``path`` with and without trashing Provinces, and what First Game's
+    Remodel trashes, on 2,000 games of the choice seed."""
+    found, seed, games = load(path), SEEDS["choice"], 2000
+    print("| kingdom | goal | as is | no Province trashed |\n|---|---:|---:|---:|")
+    for kingdom in TRASH_PROVINCES:
+        bot = found[kingdom][2].bot()
+        as_is, kept = (evaluate(p, SETS[kingdom], 2, seed, games).values.mean() for p in (bot, keeping_province(bot)))
+        print(f"| {kingdom} | 2 | {as_is:.2f} | {kept:.2f} |", flush=True)
+    # Without auto_single a Remodel with one card to trash asks too.
+    driver = Driver(VecEnv(ROWS, seed, kingdom=SETS["First Game"], turn_limit=2 * CAP, auto_single=False))
+    bot = found["First Game"][2].bot()
+    ended = trashed = of_them = 0
+    while ended < games:
+        obs = driver.obs
+        actions = bot(obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        remodel = (layout.get(obs, "asker_kind") == 1) & (layout.get(obs, "asker") == card_number("Remodel"))
+        remodel &= (layout.get(obs, "step") == 0) & (driver.game < games)
+        trashed += int(remodel.sum())
+        of_them += int((actions[remodel] == choice_of("Province")).sum())
+        ended += sum(e.game < games for e in driver.step(actions))
+    print(f"\nFirst Game, goal 2: Remodel trashed {trashed} cards, {of_them} of them Provinces.")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("search")
     s.add_argument("--kingdom", action="append", choices=tuple(SETS))
     s.add_argument("--goal", type=int, action="append", choices=tuple(GOALS))
-    s.add_argument("--seed", type=int, default=TRAIN_SEED)
+    s.add_argument("--seed", type=int, default=SEEDS["search"])
     s.add_argument("--population", type=int, default=40)
     s.add_argument("--evaluations", type=int, default=1000)
     s.add_argument("--processes", type=int, default=4)
@@ -299,10 +358,16 @@ def main() -> None:
     r = sub.add_parser("report")
     r.add_argument("path", type=Path, nargs="?", default=DATA)
     r.add_argument("--rows", type=int, default=ROWS)
+    t = sub.add_parser("provinces")
+    t.add_argument("path", type=Path, nargs="?", default=DATA)
     args = p.parse_args()
     if args.command == "report":
         report(args.path, args.rows)
         return
+    if args.command == "provinces":
+        provinces(args.path)
+        return
+    refuse_shared_seeds(SEEDS | {"search": args.seed})
     jobs = [(k, g, args) for g in (args.goal or GOALS) for k in (args.kingdom or SETS)]
     found = json.loads(args.out.read_text()) if args.out.exists() else {}
     with multiprocessing.Pool(args.processes) as pool:

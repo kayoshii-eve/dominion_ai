@@ -75,7 +75,7 @@ DA より後の変更と、DA で決まらない点は、日本語のドミニ�
 ### Throne Room、Royal Carriage
 
 - Throne Room（Procession も同じ）の 2 回目の使用は、1 回目で札が場を離れていても指示に従う。自分を動かす指示だけが失敗する（DA p.3、p.11）。
-- Royal Carriage は、解決の終わった Action が場に残っていないと呼べない。自分を廃棄した Death Cart と Pillage、山に戻った Madman、相討ちになった Knight の使用の後は呼べない（RC詳細 からの読み）。
+- Royal Carriage は、解決の終わった Action が場に残っていないと呼べない。自分を廃棄した Death Cart と Pillage、山に戻った Madman、相討ちになった Knight の使用の後は呼べない（RC詳細、[adventures.md](adventures.md) の Royal Carriage）。
 
 ### 反応、Attack、Moat
 
@@ -294,7 +294,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 - 使うと、1 枚引き、Action +1、Buy +1。
 - 反応: 自分の札が廃棄された時、手札からこれを捨てて、Gold を 1 枚獲得してよい（任意）。Gold の山が空なら捨てても何も得ない。
 - 誰のターンでも働く。廃棄が 1 回なら、手札の Market Square を何枚でも順に捨てられる。同時に何枚も廃棄した時は、廃棄した札ごとに反応の機会がある。
-- 廃棄で引いた Market Square も、同じ廃棄にまだ反応できる。後の指示で引いた札は、その廃棄に反応できない（プーカのページ。同じ廃棄の順の中の扱いは読み。Q-0081）。
+- 廃棄で引いた Market Square も、同じ廃棄にまだ反応できる。後の指示で引いた札は、その廃棄に反応できない（プーカのページ。同じ廃棄の順の中の扱いは読み。反応の機会の途中で引いた Reaction も使えるという決まり（Dominion-Adventures-Rules の PDF 11 ページ目、Dominion-Menagerie-Rules の p.4）はこの読みに沿う。Q-0081）。
 - 捨てる札と獲得する Gold は両方が見る。
 
 ### Mystic（コスト 5、Action、DA p.8）
