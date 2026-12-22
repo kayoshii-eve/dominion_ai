@@ -229,7 +229,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 expect self_move_this_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Table \| Live::Held\(_\) => None,//'"
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
@@ -445,8 +445,8 @@ expect aside_play_uncounted_in_a_replay "test result: FAILED" \
   "edit src/turn.rs 's/    s\.turn\.played\.bump\(played\);\n/    if !(matches!(me.this, This::Aside) \&\& s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::ActionResolved))) { s.turn.played.bump(played); }\n/'" \
   "the_way_kit_s_random_turns_agree_with_the_engine"
 expect window_open_after_the_card_left_play "test result: FAILED" \
-  "edit src/turn.rs 's/if self\.when == When::ActionResolved \&\& matches!/if false \&\& matches!/'" \
-  "a_replay_that_moves_the_card_to_the_mat_closes_its_window"
+  "edit src/cards/adventures/royal_carriage.rs 's/f\.play\.is_some_and\(PlayId::in_play\)/f.play.is_some()/'" \
+  "a_replay_that_moves_the_card_to_the_mat_closes_its_window it_is_called_after_an_action_that_left_play"
 # Encoding version 2 (m1-encoding-v2): setup refusing a game with a landscape; the other player's
 # Debt written where a player's own belongs; the card under an Estate token off by one in the
 # row; Way of the Mouse's card left out of the row; the landscape list in the engine's order and
@@ -689,7 +689,7 @@ expect warehouse_discards_two "test result: FAILED" \
   "edit src/cards/seaside/warehouse.rs 's/min\(3\) as u8/min(2) as u8/'" \
   "cards::seaside::warehouse::"
 expect lookout_discards_nothing "test result: FAILED" \
-  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner \}\);//'" \
+  "edit src/cards/seaside/lookout.rs 's/p\.ask\(DiscardOne \{ owner: self\.owner, deck \}\);/let _ = deck;/'" \
   "cards::seaside::lookout::"
 expect lookout_shows_the_cards_it_looks_at "test result: FAILED" \
   "edit src/cards/seaside/lookout.rs 's/p\.look_top\(me\.owner\(\), 3\);/p.reveal_in_place(me.owner(), 3);/'" \
@@ -859,9 +859,6 @@ expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
 expect second_market_square_not_offered "test result: FAILED" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
   "two_answer_one_trash two_answer_one_attack"
-expect carriage_offered_after_a_card_that_left_play "test result: FAILED" \
-  "edit src/cards/adventures/royal_carriage.rs 's/f\.play\.is_some_and\(PlayId::in_play\)/f.play.is_some()/'" \
-  "it_is_called_after_an_action_that_left_play no_call_after_a_card_that_left_play"
 expect trigger_record_blind_to_the_fires "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
   "the_trigger_record_reports_each_difference"
