@@ -23,7 +23,7 @@ pub struct Kingdom {
     pub(crate) shelters: bool,
     /// Way of the Mouse: the card set aside for it.
     pub(crate) mouse: Option<CardId>,
-    /// Traits and the pile each is attached to. `from_names` refuses more than two.
+    /// Traits and the pile each is attached to (`with_trait`), at most two.
     pub(crate) traits: Inline<(CardId, CardId), 2>,
 }
 
@@ -60,6 +60,18 @@ pub enum SetupError {
     /// the supplied page on the February 2025 errata).
     Mouse {
         card: Option<CardId>,
+        why: &'static str,
+    },
+    /// A Trait, or the pile named for it, is wrong for it (`why`): a Trait goes on an Action or
+    /// Treasure kingdom pile, one Trait a pile (DomPlunder p.3, p.4).
+    Trait {
+        card: CardId,
+        why: &'static str,
+    },
+    /// The engine runs a game with this card, and the encoding of an observation cannot say what
+    /// the card does to it (`encode::check_setup`).
+    NotEncoded {
+        card: CardId,
         why: &'static str,
     },
 }
@@ -119,11 +131,10 @@ impl Runs {
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
 /// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher and Royal Carriage
 /// (Dominion-Adventures-Rules p.5, p.14), Band of Misfits (Dominion-Rules-DarkAges p.5), and
-/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007). A kingdom that needs any other card
-/// is refused
-/// at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
+/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007); and the landscapes Way of the Mouse,
+/// Inheritance, Cheap and Reckless. A kingdom that needs any other card is refused at setup with `NotRunYet`, so the unfinished bodies that wait for later units cannot be
 /// reached. Those units add their cards here.
-const RUNS: [Runs; 43] = [
+const RUNS: [Runs; 45] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -199,6 +210,9 @@ const RUNS: [Runs; 43] = [
     // An Event: no `PLAY` hook. Bought, it writes `Event` over the Buy decision, which writes
     // the `Inherit` step and the ask: 3 frames, below Clean-up's 4.
     row(id::INHERITANCE, 0, 0, 0),
+    // Traits: no hook. What Reckless adds to a play of its pile's card is `Kingdom::again_levels`.
+    row(id::CHEAP, 0, 0, 0),
+    row(id::RECKLESS, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -257,20 +271,23 @@ fn kingdom_pile_size(c: CardId) -> u8 {
 ///   shuffle window and itself again, a move pushes its window and a `Deliver` when an `after`
 ///   waits. A bulk move pushes no window in a kingdom where nothing listens at its timing
 ///   (`turn::listens`), which holds for every base-set kind;
-/// - a continuation keeps at most `cont` frames above `Resolved`.
+/// - a continuation keeps at most `cont` frames above `Resolved`;
+/// - `again`: the play follows the instructions twice (Reckless), and the second time waits as
+///   one more `Playing` below the frames of the first.
 ///
 /// Outside a play the deepest points are Clean-up: `EndTurn`, the end-of-turn window, the draw,
 /// and the shuffle window (4); and the start-of-turn window when it fires a later effect: the
 /// Action decision and `SetPhase` below it, the window again, and the effect's `starts` frames
 /// (the deepest of the kingdom's kinds).
-fn stack_bound_of(r: &Runs, fires: usize, starts: usize) -> usize {
+fn stack_bound_of(r: &Runs, fires: usize, starts: usize, again: bool) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
     let types = info(r.card).types;
     let under = if types.has(Types::TREASURE) { 3 } else { 2 };
     let opens = 2 + types.has(Types::ATTACK) as usize + fires;
     let running = if r.plan == 0 { 0 } else { r.plan - 1 + STEP_OPENS };
-    (under + opens.max(running).max(r.cont)).max(CLEANUP).max(START + starts)
+    let again = again as usize;
+    (under + opens.max(running + again).max(r.cont + again)).max(CLEANUP).max(START + starts)
 }
 
 /// The frames under a later effect the start-of-turn window fires: the Action decision and
@@ -287,6 +304,13 @@ const START: usize = 3;
 fn card_players(kinds: &[CardId], table: &[Runs], plays: impl Fn(CardId) -> bool) -> usize {
     let levels = |c: CardId| 1 + find(table, c).is_some_and(|r| r.in_place) as usize;
     kinds.iter().filter(|&&c| plays(c)).map(|&c| levels(c) * kingdom_pile_size(c) as usize).sum()
+}
+
+/// An Action that a card can play where it lies (Band of Misfits, Overlord, the Estate token):
+/// neither a Command nor a Duration.
+fn lies_and_plays(c: CardId) -> bool {
+    let t = info(c).types;
+    t.has(Types::ACTION) && !t.has(Types::COMMAND) && !t.has(Types::DURATION)
 }
 
 impl Kingdom {
@@ -345,6 +369,39 @@ impl Kingdom {
         Ok(self)
     }
 
+    /// Puts the Trait `name` on the kingdom pile `pile` (both the `id` field of `data/cards`),
+    /// and adds it to the landscapes when they lack it. A method for the reason `with_mouse` is.
+    pub fn with_trait(mut self, name: &str, pile: &str) -> Result<Kingdom, SetupError> {
+        let parse = |n: &str| CardId::by_name(n).ok_or_else(|| SetupError::UnknownName(n.to_string()));
+        let (t, pile) = (parse(name)?, parse(pile)?);
+        if !self.landscapes.as_slice().contains(&t) {
+            self = self.with_landscape(name)?;
+        }
+        if self.traits.as_slice().iter().any(|&(on, _)| on == t) {
+            return Err(SetupError::Duplicate(t));
+        }
+        if self.traits.is_full() {
+            let max = self.traits.len();
+            return Err(SetupError::Capacity { what: "Traits", need: max + 1, max });
+        }
+        self.traits.push((t, pile));
+        self.check()?;
+        Ok(self)
+    }
+
+    /// Whether a Trait can go on the pile of `c`: a pile of this kingdom, of Actions or Treasures
+    /// (DomPlunder p.3, p.4).
+    pub(crate) fn takes_trait(&self, c: CardId) -> bool {
+        let t = info(c).types;
+        self.piles.as_slice().contains(&c) && (t.has(Types::ACTION) || t.has(Types::TREASURE))
+    }
+
+    /// The kind whose plays follow its instructions twice (Reckless).
+    fn follows_twice(&self) -> Option<CardId> {
+        let twice = |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.follow > 1);
+        self.traits.as_slice().iter().find(|&&(t, _)| twice(t)).map(|&(_, pile)| pile)
+    }
+
     /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
     /// out of the kingdom, costing 2 or 3 coins and nothing else, not a Duration (the February
     /// 2025 errata) and not a Command, and one the engine runs (Dominion-Menagerie-Rules p.14).
@@ -388,18 +445,31 @@ impl Kingdom {
 
     /// Whether a card Inheritance could set aside in this kingdom plays cards: a kingdom pile's
     /// non-Command, non-Duration Action (`docs/rules/cards/adventures.md`, Inheritance), of at
-    /// most 4 coins, or of any cost when a Trait could make it cheaper.
+    /// most 4 coins with the Trait on its pile (Cheap).
     fn heir_plays(&self, plays: &impl Fn(CardId) -> bool) -> bool {
-        let cheaper = !self.traits.as_slice().is_empty();
-        let heir = |c: CardId| {
-            let i = info(c);
-            let t = i.types;
-            t.has(Types::ACTION)
-                && !t.has(Types::COMMAND)
-                && !t.has(Types::DURATION)
-                && i.cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (cost.coins <= 4 || cheaper))
-        };
-        self.piles.as_slice().iter().any(|&c| heir(c) && plays(c))
+        self.piles.as_slice().iter().any(|&c| self.may_inherit(c) && plays(c))
+    }
+
+    fn may_inherit(&self, c: CardId) -> bool {
+        let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
+        let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
+        lies_and_plays(c)
+            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && cost.coins <= 4 + cheaper)
+    }
+
+    /// The frames a card that plays cards adds to a chain of plays when its plays follow the
+    /// instructions twice (Reckless): while the first time runs, the second waits as a `Playing`
+    /// frame under the play it started. One for each level of the chain that can be such a play:
+    /// each copy of the card; each copy of a card that plays Supply cards where they lie, when
+    /// this card can be one of those; each Estate, when this card can lie under the token. A play
+    /// that uses the Way keeps no such frame, and one that plays no card is a chain's innermost
+    /// play, whose frame `stack_bound_of` counts.
+    fn again_levels(&self, table: &[Runs], plays: &impl Fn(CardId) -> bool) -> usize {
+        let Some(c) = self.follows_twice().filter(|&c| plays(c)) else { return 0 };
+        let in_place = |c: CardId| find(table, c).is_some_and(|r| r.in_place);
+        let hosts = self.piles.as_slice().iter().filter(|&&h| lies_and_plays(c) && in_place(h));
+        let estates = if self.has_inheritance() && self.may_inherit(c) { ESTATES } else { 0 };
+        kingdom_pile_size(c) as usize + hosts.map(|&h| kingdom_pile_size(h) as usize).sum::<usize>() + estates
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -436,6 +506,21 @@ impl Kingdom {
                 return Err(SetupError::NotRunYet(c));
             }
         }
+        for (i, &(t, pile)) in self.traits.as_slice().iter().enumerate() {
+            let refuse = |card, why| Err(SetupError::Trait { card, why });
+            if Impl::of(t).and_then(Impl::trait_rule).is_none() {
+                return refuse(t, "not a Trait");
+            }
+            if !self.piles.as_slice().contains(&pile) {
+                return refuse(pile, "not a pile of this kingdom");
+            }
+            if !self.takes_trait(pile) {
+                return refuse(pile, "not an Action or Treasure pile");
+            }
+            if self.traits.as_slice()[..i].iter().any(|&(_, other)| other == pile) {
+                return refuse(pile, "has a Trait already");
+            }
+        }
         match (self.has_mouse_way(), self.mouse) {
             (false, Some(c)) => Err(SetupError::Mouse { card: Some(c), why: "named without the Way" }),
             (true, Some(c)) => {
@@ -470,11 +555,16 @@ impl Kingdom {
     /// takes the first turn; which agent sits at `P0` is the caller's random choice.
     ///
     /// A kingdom with Way of the Mouse and no card for it is refused here and not by
-    /// `from_names`, so that `with_mouse` can follow it.
+    /// `from_names`, so that `with_mouse` can follow it; so is a Trait with no pile.
     pub fn start(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         self.check()?;
         if self.has_mouse_way() && self.mouse.is_none() {
             return Err(SetupError::Mouse { card: None, why: "the Way has no card named" });
+        }
+        let on_a_pile = |l: CardId| self.traits.as_slice().iter().any(|&(t, _)| t == l);
+        let is_trait = |l: CardId| Impl::of(l).and_then(Impl::trait_rule).is_some();
+        if let Some(&card) = self.landscapes.as_slice().iter().find(|&&l| is_trait(l) && !on_a_pile(l)) {
+            return Err(SetupError::Trait { card, why: "no pile is named for it" });
         }
         self.build(rules, chance)
     }
@@ -523,6 +613,12 @@ impl Kingdom {
             landscapes.ids.push(l);
         }
         landscapes.mouse = mouse;
+        let slot = |c: CardId| kinds.slots().find(|&k| kinds.id_of(k) == c);
+        for &(t, pile) in self.traits.as_slice() {
+            let index = self.landscapes.as_slice().iter().position(|&l| l == t);
+            let (pile, index) = slot(pile).zip(index).expect("`check` found the pile and `with_trait` added the Trait");
+            landscapes.traits.push((pile, index as u8));
+        }
         for p in [Player::P0, Player::P1] {
             for _ in 0..FIRST_HAND {
                 zones.apply(&kinds, p, p, Move::Draw, chance);
@@ -570,7 +666,8 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let starts = rows().map(|r| r.starts).max().unwrap_or(0);
-        let deepest = rows().map(|r| stack_bound_of(r, fires, starts)).max().unwrap_or(0);
+        let twice = self.follows_twice();
+        let deepest = rows().map(|r| stack_bound_of(r, fires, starts, twice == Some(r.card))).max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
         let piles = self.piles.as_slice();
@@ -583,14 +680,15 @@ impl Kingdom {
             }
             Some(_) => card_players(piles, table, &plays) + 1,
         };
-        deepest + levels + self.heir_levels(&plays)
+        deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays)
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
     /// frame is zero-sized and identical ones merge: each player can hold one entry per
     /// `later` struct of each kind (`Impl::later_frames`: Merchant 1, Caravan 1). The entries
     /// that only keep a card in play are one value per player whatever card registered them, so
-    /// a kingdom with a kind that holds (Outpost) adds one per player.
+    /// a kingdom with a kind that holds (Outpost) adds one per player. A play that follows its
+    /// instructions twice (Reckless) registers the same entries again, which merge.
     pub(crate) fn pending_bound(&self) -> usize {
         self.pending_bound_in(&RUNS)
     }
@@ -634,6 +732,10 @@ impl Kingdom {
     /// With Inheritance an Estate is busy while the card under its player's token plays. When
     /// that card or the Way's plays a card, every Estate of the game can be busy in one chain;
     /// otherwise an Estate is a chain's innermost record, the 1.
+    ///
+    /// A play that follows its instructions twice (Reckless) pins the record it pins once: what
+    /// the first time played is done when the second starts. A copy returned to its pile has no
+    /// record, so no more copies than the pile's are in play.
     fn pinned_bound_in(&self, table: &[Runs]) -> usize {
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let chain = self.mouse.is_some_and(plays);
@@ -834,23 +936,21 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::EVENT_POOL.to_vec();
+        let mut pool = crate::selfcheck::TRAIT_POOL.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            35,
+            37,
             "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, \
-             Way of the Mouse and Inheritance"
+             Way of the Mouse, Inheritance, Cheap and Reckless"
         );
         for name in ["Werewolf", "Druid", "Pooka"] {
             let c = CardId::by_name(name).expect("a card");
             assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
         }
-        for name in ["Reckless", "Tomb"] {
-            let c = CardId::by_name(name).expect("a landscape");
-            assert_eq!(Kingdom::from_names(&["Village"], &[name]), Err(SetupError::NotRunYet(c)), "{name}");
-        }
+        let tomb = CardId::by_name("Tomb").expect("a landscape");
+        assert_eq!(Kingdom::from_names(&["Village"], &["Tomb"]), Err(SetupError::NotRunYet(tomb)));
     }
 
     #[test]
@@ -894,8 +994,9 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            if r.card == id::INHERITANCE {
-                // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames).
+            if [id::INHERITANCE, id::CHEAP, id::RECKLESS].contains(&r.card) {
+                // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
+                // Trait: no hook at all.
                 continue;
             }
             let pile = match info(r.card).class {
@@ -1225,7 +1326,7 @@ mod tests {
 
         let fires = RUNS.iter().map(|r| r.fires).max().unwrap_or(0);
         let starts = RUNS.iter().map(|r| r.starts).max().unwrap_or(0);
-        let deepest = RUNS.iter().max_by_key(|r| stack_bound_of(r, fires, starts)).expect("rows");
+        let deepest = RUNS.iter().max_by_key(|r| stack_bound_of(r, fires, starts, false)).expect("rows");
         let levels = |c: CardId| 1 + runs(c).is_some_and(|r| r.in_place) as usize;
         let mut players: Vec<(usize, CardId)> = RUNS
             .iter()
@@ -1234,7 +1335,8 @@ mod tests {
             .collect();
         players.sort_by_key(|&(levels, c)| (std::cmp::Reverse(levels), c));
         let top: Vec<CardId> = players.iter().take(PILES).map(|&(_, c)| c).collect();
-        let bound = stack_bound_of(deepest, fires, starts) + players.iter().take(PILES).map(|&(l, _)| l).sum::<usize>();
+        let bound =
+            stack_bound_of(deepest, fires, starts, false) + players.iter().take(PILES).map(|&(l, _)| l).sum::<usize>();
         let driver =
             |f: fn(&Runs) -> usize| RUNS.iter().filter(|r| is_pile(r.card)).max_by_key(|r| f(r)).map(|r| r.card);
         let mut reaching = top.clone();
@@ -1361,6 +1463,68 @@ mod tests {
         }
         println!("pool 35 kingdoms with the Event: {drawn}, refused by a capacity: {refused}");
         assert!(refused * 20 < drawn, "{refused} of {drawn}");
+    }
+
+    /// Reckless's bounds: one more frame for each level of a chain that can be a play of its
+    /// card, and nothing pending or pinned. On a card that plays none, one more under its own
+    /// frames, which sets the bound only when that card is the deepest kind. Cheap changes a bound
+    /// only by letting a card of 5 coins lie under the Estate token.
+    #[test]
+    fn trait_bounds_and_the_kingdoms_setup_refuses() {
+        let piles = ["Band of Misfits", "Overlord", "Throne Room", "Vassal", "Royal Carriage", "Smithy", "Bandit"];
+        let k = |on: &[(&str, &str)], ways: &[&str]| {
+            let k = Kingdom::from_names(&piles, ways).expect("runs");
+            on.iter().fold(k, |k, (t, pile)| k.with_trait(t, pile).expect("takes it"))
+        };
+        let b = |k: &Kingdom| (k.stack_bound(), k.pending_bound(), k.pinned_bound());
+        let (stack, pending, pinned) = b(&k(&[], &[]));
+        let (event, ..) = b(&k(&[], &["Inheritance"]));
+        for (pile, more) in [
+            // Its own ten copies, and the ten of each card that plays it where it lies.
+            ("Throne Room", 30),
+            // One more: Vassal is this kingdom's deepest kind, whose own frames get one too.
+            ("Vassal", 31),
+            // A Command: nothing plays it where it lies.
+            ("Band of Misfits", 10),
+            ("Overlord", 10),
+            // Its instructions play nothing, only its call does: a bound above the need.
+            ("Royal Carriage", 30),
+            ("Smithy", 0),
+        ] {
+            let on = [("Reckless", pile)];
+            assert_eq!(b(&k(&on, &[])), (stack + more, pending, pinned), "{pile}");
+            let heirs = if ["Throne Room", "Vassal"].contains(&pile) { ESTATES } else { 0 };
+            assert_eq!(b(&k(&on, &["Inheritance"])).0, event + more + heirs, "{pile} with the Event");
+            assert_eq!(b(&k(&[("Cheap", pile)], &[])), (stack, pending, pinned), "Cheap on {pile}");
+        }
+
+        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
+        let mut rng = Rng::new(36);
+        let (mut with, mut refused, mut worst) = ([0u32; 3], [0u32; 3], 0);
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let base = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::EVENT_POOL);
+            let mut takers: Vec<CardId> =
+                base.piles.as_slice().iter().copied().filter(|&c| base.takes_trait(c)).collect();
+            let mut draw = || takers.swap_remove(rng.below(takers.len() as u32) as usize).name();
+            let (cheap, reckless) = (("Cheap", draw()), ("Reckless", draw()));
+            for (i, on) in [&[cheap][..], &[reckless], &[cheap, reckless]].into_iter().enumerate() {
+                let k = on.iter().fold(base, |k, (t, pile)| k.with_trait(t, pile).expect("takes it"));
+                with[i] += 1;
+                match k.capacity() {
+                    Ok(()) => worst = worst.max(k.stack_bound()),
+                    Err(e) => {
+                        refused[i] += 1;
+                        assert!(matches!(e, SetupError::Capacity { what: "stack of frames", .. }), "{e:?}");
+                        let key = (i, names(k.landscapes.as_slice()).join("+"), k.mouse.map(CardId::name));
+                        *why.entry(key).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 35 with Cheap, Reckless, both: refused {refused:?} of {with:?}; worst accepted stack bound {worst}");
+        println!("refused by (Traits, landscapes, Mouse): {why:?}");
+        assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
@@ -1504,7 +1668,8 @@ mod tests {
     /// on through ten of each, the last Vassal turning up `leaf`; an Attack leaf is answered by
     /// Moat. Every card player is one level and the leaf's own play the deepest kind, so for each
     /// of the four Attacks the measured stack equals the bound setup derived; for any other leaf
-    /// it stays within it. The pending and pinned measurements stay within their bounds. The
+    /// it stays within it. So it is with Reckless on Throne Room or on Vassal, whose ten copies
+    /// each leave their second time waiting. The pending and pinned measurements stay within their bounds. The
     /// fillers are cards whose own rows stay below the Attacks' and Moat's (not Market, Sentry or
     /// Poacher, whose plan rows alone reach seven frames), so the Attack and Reaction rows set
     /// the bound and lowering one of them by one fails the equality.
@@ -1516,7 +1681,8 @@ mod tests {
         let actions = crate::selfcheck::KINGDOM_CARDS.iter().map(|n| CardId::by_name(n).expect("a card"));
         let leaves = actions.filter(|&c| info(c).types.has(Types::ACTION) && c != id::THRONE_ROOM && c != id::VASSAL);
         let mut lines = Vec::new();
-        for leaf in leaves {
+        let on = [None, Some("Throne Room"), Some("Vassal")];
+        for (leaf, on) in leaves.flat_map(|leaf| on.map(|on| (leaf, on))) {
             let mut piles = vec!["Throne Room", "Vassal", "Moat"];
             if leaf != id::MOAT {
                 piles.push(leaf.name());
@@ -1526,8 +1692,12 @@ mod tests {
                     piles.push(f);
                 }
             }
-            let mut g = Game::new(&piles);
-            let (stack, pending, pinned) = g.bounds(&piles);
+            let mut k = Kingdom::from_names(&piles, &[]).expect("cards the loop runs");
+            if let Some(pile) = on {
+                k = k.with_trait("Reckless", pile).expect("takes it");
+            }
+            let mut g = Game::of(k, Rules::default(), 17);
+            let (stack, pending, pinned) = (k.stack_bound(), k.pending_bound(), k.pinned_bound());
             let hand: Vec<CardId> = [id::THRONE_ROOM].into_iter().chain([id::VASSAL; 10]).collect();
             let top: Vec<CardId> = [id::THRONE_ROOM; 9].into_iter().chain([leaf]).collect();
             g.arrange(ME, &hand, &top, &[id::COPPER; 6], &[]);
@@ -1563,8 +1733,9 @@ mod tests {
             assert!(back(&g), "{}: the chain ended at a phase decision of its player", leaf.name());
             let m = g.max;
             lines.push(format!(
-                "{:12} stack {}/{stack} pinned {}/{pinned} pending {}/{pending}",
+                "{:12} Reckless {:11} stack {}/{stack} pinned {}/{pinned} pending {}/{pending}",
                 leaf.name(),
+                on.unwrap_or("-"),
                 m.stack,
                 m.pinned,
                 m.pending
@@ -1580,7 +1751,7 @@ mod tests {
             }
         }
         println!("{}", lines.join("\n"));
-        assert_eq!(lines.len(), 30, "every Action the engine runs but Throne Room and Vassal");
+        assert_eq!(lines.len(), 30 * on.len(), "every Action the engine runs but Throne Room and Vassal");
     }
 
     /// A chain of plays in place: nine Throne Rooms from hand play one another, the last plays a

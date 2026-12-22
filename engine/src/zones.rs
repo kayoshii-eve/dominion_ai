@@ -699,6 +699,9 @@ pub(crate) enum Move {
     /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004). The whole hand
     /// goes, so the other player's marks on it move to the discard pile.
     Cleanup(HostSet),
+    /// Clean-up: the owner's cards of this kind in play that do not stay, to their Supply pile
+    /// (Reckless). The payload names the hosts as `Cleanup`'s does. Public.
+    ReturnFromPlay(HostSet, Slot),
     /// Inheritance: a Supply card set aside for the game with the owner's Estate token. Public.
     Inherit(Slot),
 }
@@ -731,6 +734,7 @@ impl Move {
             | Move::TrashMany(_)
             | Move::DiscardAside(_)
             | Move::LeavePlay(..)
+            | Move::ReturnFromPlay(..)
             | Move::Inherit(_) => Vis::Public,
         }
     }
@@ -970,6 +974,7 @@ impl Zones {
             }
             Move::Shuffle => self.shuffle(p, pick),
             Move::Cleanup(hosts) => self.cleanup(p, hosts, l, pick),
+            Move::ReturnFromPlay(hosts, card) => self.return_from_play(p, hosts, card),
             Move::Inherit(card) => {
                 if self.kept_aside.is_full() || !self.supply.counts.remove(card) {
                     return NONE;
@@ -1651,9 +1656,28 @@ impl Zones {
         did(n as u16, None)
     }
 
+    /// `p`'s records that Clean-up takes out of play.
+    fn leaving(&self, p: Player, hosts: HostSet) -> HostSet {
+        self.play.live.minus(self.staying(hosts)).iter().filter(|&ix| self.play.cards[ix].owner == p).collect()
+    }
+
+    /// A settled card hosts nothing, so it leaves play as a record that does not stay does.
+    fn return_from_play(&mut self, p: Player, hosts: HostSet, card: Slot) -> Done {
+        let settled = &mut self.play.settled[p.index()];
+        let mut n = settled.get(card);
+        *settled = settled.with(card, 0);
+        for ix in
+            self.leaving(p, hosts).iter().filter(|&ix| self.play.cards[ix].card == card).collect::<HostSet>().iter()
+        {
+            self.release(ix);
+            n += 1;
+        }
+        self.supply.counts = self.supply.counts.with(card, self.supply.counts.get(card) + n);
+        did(n as u16, (n > 0).then_some(card))
+    }
+
     fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Done {
-        let stay = self.staying(hosts);
-        let leaving: HostSet = self.play.live.minus(stay).iter().filter(|&ix| self.play.cards[ix].owner == p).collect();
+        let leaving = self.leaving(p, hosts);
         let mut played = self.play.settled[p.index()];
         for ix in leaving.iter() {
             played.add(self.play.cards[ix].card);
@@ -2696,6 +2720,30 @@ mod tests {
         }
     }
 
+    /// ReturnFromPlay: the owner's cards of one kind in play that do not stay, settled or not, go
+    /// to their pile at once, in public. The hand, the discard pile and its top, other kinds,
+    /// the other player's copies and the copies that stay are not touched.
+    #[test]
+    fn row_return_from_play() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (9, 1)]);
+        let mut play = |p: Player, k: usize| {
+            fx.z.enter_play(&fx.k, p, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record")
+        };
+        let (gone, stays, village, theirs) = (play(P0, 8), play(P0, 8), play(P0, 9), play(P1, 8));
+        fx.z.play.settled[P0.index()] = counts(&[(8, 1)]);
+        let (supply, before) = (fx.z.count(Loc::Supply, s(8)), *fx.o(P0));
+        let o = fx.apply(P0, Move::ReturnFromPlay(HostSet::of(Some(stays)), s(8)));
+        assert_eq!(o, outcome(2, Some(s(8))), "one settled, one with a record");
+        assert_eq!(fx.z.count(Loc::Supply, s(8)), supply + 2);
+        assert!(fx.z.find(gone).is_none());
+        assert!([stays, village, theirs].iter().all(|&r| fx.z.find(r).is_some()));
+        assert_eq!(fx.z.count(Loc::InPlay(P0), s(8)), 1);
+        assert_eq!(*fx.o(P0), before);
+        let none = fx.apply(P0, Move::ReturnFromPlay(HostSet::of(Some(stays)), s(8)));
+        assert_eq!(none, outcome(0, None));
+    }
+
     /// Inherit (added to the table by this unit): a Supply card set aside for the game, public.
     #[test]
     fn row_inherit() {
@@ -3194,38 +3242,48 @@ mod tests {
 
     // --- Conservation ---------------------------------------------------------------------
 
-    /// Every verb of `Move`, plus `enter_play`, by name.
-    const VERBS: [&str; 29] = [
-        "Draw",
-        "Look",
-        "Reveal",
-        "RevealHand",
-        "RevealTop",
-        "RevealInPlace",
-        "TopToHand",
-        "RevealDiscard",
-        "Gain",
-        "Trash",
-        "Discard",
-        "Topdeck",
-        "RevealTopdeck",
-        "DiscardToDeck",
-        "DiscardToDeckShown",
-        "SetAside",
-        "DiscardFromDeck",
-        "TrashFromDeck",
-        "PlaceKnown",
-        "DiscardMany",
-        "TrashMany",
-        "DiscardAside",
-        "ShuffleAsideIntoDeck",
-        "DeckToDiscard",
-        "LeavePlay",
-        "Shuffle",
-        "Cleanup",
-        "Inherit",
-        "enter_play",
-    ];
+    /// Defines `VERBS`, and a `match` that stops the build when `Move` has a verb the list lacks.
+    macro_rules! verbs {
+        ($($verb:ident),*) => {
+            /// Every verb of `Move`, plus `enter_play`, by name.
+            const VERBS: &[&str] = &[$(stringify!($verb),)* "enter_play"];
+            const _: fn(Move) = |m| match m {
+                $(Move::$verb { .. })|* => (),
+            };
+        };
+    }
+    verbs!(
+        Draw,
+        Look,
+        Reveal,
+        RevealHand,
+        RevealTop,
+        RevealInPlace,
+        TopToHand,
+        RevealDiscard,
+        LookDiscard,
+        Gain,
+        Trash,
+        Discard,
+        Topdeck,
+        RevealTopdeck,
+        DiscardToDeck,
+        DiscardToDeckShown,
+        SetAside,
+        DiscardFromDeck,
+        TrashFromDeck,
+        PlaceKnown,
+        DiscardMany,
+        TrashMany,
+        DiscardAside,
+        ShuffleAsideIntoDeck,
+        DeckToDiscard,
+        LeavePlay,
+        Shuffle,
+        Cleanup,
+        ReturnFromPlay,
+        Inherit
+    );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
     /// generator for choosing moves, and the handles of cards put into play.
@@ -3295,6 +3353,26 @@ mod tests {
                 .collect()
         }
 
+        fn random_hosts(&mut self) -> HostSet {
+            let mut hosts = HostSet::EMPTY;
+            for &r in &self.refs.clone() {
+                if self.below(3) == 0 {
+                    hosts.insert(r.ix());
+                }
+            }
+            hosts
+        }
+
+        /// Kinds of `p`'s cards in play that do not stay with `hosts`.
+        fn leaving_kinds(&self, p: Player, hosts: HostSet) -> Vec<Slot> {
+            let z = &self.fx.z;
+            let mut leaving = z.play.settled[p.index()];
+            for ix in z.play.live.minus(z.staying(hosts)).iter().filter(|&ix| z.play.cards[ix].owner == p) {
+                leaving.add(z.play.cards[ix].card);
+            }
+            Slot::all().filter(|&k| leaving.get(k) > 0).collect()
+        }
+
         /// A random legal move of verb `v` (its card is at its source), applied; `false` when
         /// the state offers none.
         fn legal(&mut self, v: usize) -> bool {
@@ -3313,6 +3391,7 @@ mod tests {
                 "RevealInPlace" if deck > 0 => Move::RevealInPlace(1 + self.below(3) as u8),
                 "TopToHand" if deck > 0 => Move::TopToHand,
                 "RevealDiscard" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::RevealDiscard,
+                "LookDiscard" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::LookDiscard,
                 "Gain" => {
                     let to = [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)];
                     match self.one_of(&self.present(Loc::Supply)) {
@@ -3388,19 +3467,16 @@ mod tests {
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
                 "Cleanup" => {
-                    let mut hosts = HostSet::EMPTY;
-                    for &r in &self.refs.clone() {
-                        if self.below(3) == 0 {
-                            hosts.insert(r.ix());
-                        }
-                    }
-                    let z = &self.fx.z;
-                    let stay = z.staying(hosts);
-                    let leaving = z.play.live.minus(stay).iter().filter(|&ix| z.play.cards[ix].owner == p).count();
-                    if z.size(Loc::Hand(p)) + z.play.settled[p.index()].total() + leaving as u16 == 0 {
+                    let hosts = self.random_hosts();
+                    if self.fx.z.size(Loc::Hand(p)) == 0 && self.leaving_kinds(p, hosts).is_empty() {
                         return false;
                     }
                     Move::Cleanup(hosts)
+                }
+                "ReturnFromPlay" => {
+                    let hosts = self.random_hosts();
+                    let Some(k) = self.one_of(&self.leaving_kinds(p, hosts)) else { return false };
+                    Move::ReturnFromPlay(hosts, k)
                 }
                 "Inherit" if !self.fx.z.kept_aside.is_full() => match self.one_of(&self.present(Loc::Supply)) {
                     Some(k) => Move::Inherit(k),
@@ -3478,6 +3554,7 @@ mod tests {
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
+                "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
                 "Shuffle" if z.size(Loc::Discard(p)) == 0 => Move::Shuffle,
                 "Gain" => {
                     Move::Gain(any(self, Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)])
@@ -3518,6 +3595,12 @@ mod tests {
                 }
                 "Cleanup" if z.size(Loc::Hand(p)) + z.size(Loc::InPlay(p)) == 0 => {
                     Move::Cleanup(HostSet::from_bits(u64::MAX))
+                }
+                "ReturnFromPlay" => {
+                    let hosts = HostSet::from_bits(self.pick.next_u64());
+                    let leaving = self.leaving_kinds(p, hosts);
+                    let k = self.one_of(&Slot::all().filter(|k| !leaving.contains(k)).collect::<Vec<_>>())?;
+                    Move::ReturnFromPlay(hosts, k)
                 }
                 "enter_play" => {
                     let from =
@@ -3577,7 +3660,11 @@ mod tests {
             assert_eq!(totals.total(), 305);
             let mut done = 0;
             while done < 120 {
-                let v = w.below(VERBS.len());
+                // One verb twice as often: it needs a card of its kind leaving play.
+                let v = match w.below(VERBS.len() + 1) {
+                    n if n == VERBS.len() => VERBS.iter().position(|&v| v == "ReturnFromPlay").expect("listed"),
+                    n => n,
+                };
                 if !w.legal(v) {
                     continue;
                 }
@@ -3708,6 +3795,7 @@ mod tests {
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "Trash" | "Discard" => self.near(at),
+                "ReturnFromPlay" => self.near(Loc::InPlay(p)),
                 _ => self.kind(),
             };
             let n = 1 + self.below(5) as u8;
@@ -3721,6 +3809,7 @@ mod tests {
                 "RevealInPlace" => Move::RevealInPlace(n),
                 "TopToHand" => Move::TopToHand,
                 "RevealDiscard" => Move::RevealDiscard,
+                "LookDiscard" => Move::LookDiscard,
                 "Gain" => Move::Gain(card, to),
                 "Trash" => Move::Trash(card, at),
                 "Discard" => Move::Discard(card, at),
@@ -3740,8 +3829,12 @@ mod tests {
                 "LeavePlay" => Move::LeavePlay(self.handle()?, at),
                 "Shuffle" => Move::Shuffle,
                 "Cleanup" => Move::Cleanup(HostSet::from_bits(self.pick.next_u64() & self.pick.next_u64())),
+                "ReturnFromPlay" => {
+                    Move::ReturnFromPlay(HostSet::from_bits(self.pick.next_u64() & self.pick.next_u64()), card)
+                }
                 "Inherit" => Move::Inherit(card),
-                _ => return None,
+                "enter_play" => return None,
+                _ => unreachable!("no move for {verb}"),
             })
         }
     }
@@ -3750,7 +3843,7 @@ mod tests {
     /// after every move. Bulk moves over `Loc::Deck` are included and refused.
     #[test]
     fn conservation_holds_under_any_verb_with_any_argument() {
-        const RARE: [&str; 9] = [
+        const RARE: [&str; 10] = [
             "DiscardAside",
             "ShuffleAsideIntoDeck",
             "DeckToDiscard",
@@ -3760,6 +3853,7 @@ mod tests {
             "Inherit",
             "PlaceKnown",
             "RevealInPlace",
+            "ReturnFromPlay",
         ];
         let (mut moves, mut moved) = (0u32, 0u32);
         for seed in 0..4000 {

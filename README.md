@@ -49,7 +49,7 @@ for _ in range(200):
     wins_a = (batch.agent_outcome[batch.done & ~batch.ended_limit, 0] == 1).sum()
 ```
 
-A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (2 today), and a later version moves fields.
+A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (3 today), and a later version moves fields.
 
 What these arrays mean, and how not to corrupt a training signal with them:
 
@@ -114,6 +114,20 @@ for _ in range(100):
 
 `dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
 
+### A named kingdom with landscapes
+
+`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
+
+```python
+import dominion as dm
+
+piles = ["Village", "Smithy", "Militia", "Moat", "Market", "Cellar", "Chapel", "Library", "Witch", "Gardens"]
+game = dm.Game(piles, seed=7, traits={"Cheap": "Village", "Reckless": "Smithy"})
+row, _ = game.observe(0)
+slot = list(dm.layout.get(row, "card")).index(dm.card_number("Village"))
+assert dm.card_name(int(dm.layout.get(row, "pile_trait")[slot])) == "Cheap"
+```
+
 ### One learner alone
 
 `dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The three goals are the learner's own turn of its 4th Province, of its 8th Province, and of the end of a game on three or more empty Supply piles. Lower is better.
@@ -134,19 +148,19 @@ What was measured, not promised. In the repository's tests, a second thread wrot
 
 These tests need a second thread to run at the right moment, so each decides from what it measured in its own run. It passes when it saw the situation it tests and the code behaved, fails when it saw the situation and the code misbehaved, and is skipped, with the reason printed by `pytest -rs`, when the machine did not give it the situation (a stalled process, a thread that never ran). A skipped run proves nothing about the code. The design document says what each decides from.
 
-### What encoding version 2 does not carry
+### What encoding version 3 does not carry
 
-The row holds what the observation's public readers return (the table in the design document): since version 2 that includes each player's Debt, the game's landscapes (Events and Ways), the card Way of the Mouse sets aside, whether each player bought Inheritance and the card under that player's Estate token, and the two zones that hold the cards a possessed player trashed. The engine's observation holds more than those readers give, and the row does not carry it. A policy without memory cannot know any of the following from the row alone; a policy with memory can only rebuild some of it from the rows it saw. Each group names the engine's own types in brackets.
+The row holds what the observation's public readers return (the table in the design document): each player's Debt, the game's landscapes, the card Way of the Mouse sets aside, whether each player bought Inheritance and the card under that player's Estate token, the two zones that hold the cards a possessed player trashed, the Trait on each pile, and the turn in progress (Actions, Buys, coins and Potions left, the plays made, and whether it is an ordinary turn, Outpost's extra turn or a turn under Possession). The engine's observation holds more than those readers give, and the row does not carry it. A policy without memory cannot know any of the following from the row alone; a policy with memory can only rebuild some of it from the rows it saw. Each group names the engine's own types in brackets.
 
-- The turn (`Turn`, `returned`, `return_first`): the Actions, Buys, coins and Potions left, and the marks of rule A1 that tell whether the turn before returned no decision. Only the Buy decision's mask shows what is affordable, Potion costs included (the row holds no card's cost and no Potion left to spend), so a policy infers what is left from the cards in play and the decisions it has answered.
-- Tokens and effects waiting (`Tokens`, `Pending`): victory point tokens, States, the Boons kept until Clean-up, effects that run at a later time, and which Events were used. The cards in play are in the row, but not which of them stay through the Clean-up (Caravan, Outpost, and a Throne Room that played one) or that Caravan draws a card at the start of its owner's next turn. A policy cannot see that an effect will fire at the start of its next turn. Of the 33 kingdom cards setup accepts, Merchant, Caravan and Outpost make waiting entries. Debt is in the row (`debt`), but the coins of the turn are not, so a policy knows what it owes and not what it can pay: the mask offers paying off one Debt (`dominion.policies.PAY_DEBT`, mode 7) at a decision of the turn's player exactly when that player holds Debt and the turn has a coin.
+- The turn (`Turn`, `returned`, `return_first`): the marks of rule A1 that tell whether the turn before returned no decision. They are the engine's bookkeeping, not a fact a player at the table reads.
+- Tokens and effects waiting (`Tokens`, `Pending`): victory point tokens, States, the Boons kept until Clean-up, which Events were used, the number of ordinary turns each player has taken (the tie-breaker), and effects that run at a later time. The cards in play are in the row, but not which of them stay through the Clean-up (Caravan, Outpost, and a Throne Room that played one) or that Caravan draws a card at the start of its owner's next turn. A policy cannot see that an effect will fire at the start of its next turn. Of the 33 kingdom cards setup accepts, Merchant, Caravan and Outpost make waiting entries.
 - The selection in progress (`Own::selected`): the cards the actor has already picked in a set pick such as Cellar or Chapel. After picking a card the next row can be byte-equal to the one before it, so a policy without memory cannot tell what it has already picked.
 - What is known about the decks and about the viewer's own cards (`Seen`, `own_unseen`): who has seen each deck position, what the other player knows of the viewer's own hand and discard pile, and how the viewer's own deck splits between cards with no fixed order yet and positions already fixed by a shuffle that nobody has seen. A policy cannot tell which of its own cards the other player has seen, so it cannot tell what that player may infer about its hand.
 - The frames (`Stack`, `unreached`): the public fields of the paused card effects, and a count of the frame fields the observation could not hide (`Observation::unreached`, 0 at every decision of the cards setup accepts; the batch check fails otherwise). A policy sees the decision being asked (`asker`, `step`) but not what the effect that asked it has stored.
-- Extra turns and controlled turns (`ExtraTurns`, `TurnKind`, `Turn::controller`): the queue of extra turns waiting, and the kind of the current turn and who controls it. (The cards a possessed player trashed in a possessed turn, set aside until after its Clean-up, are in the row since version 2, in the zones `possessed_trash0` and `possessed_trash1`.) Outpost and Possession make these. Every mask still lists exactly the legal choices, so a policy acts legally; what it cannot tell from one row is whether it will take another turn after this one, whether the turn is an Outpost turn, and, when the possessor answers an attack on itself, whether the turn is possessed. A row whose `actor` differs from `turn_player` while `subject` equals it is a decision of a possessed turn.
+- Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and `outpost_played` says whether an Outpost's own instructions were followed this turn (0 for an Outpost used for Way of the Mouse).
 - Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. The 33 kingdom cards setup accepts today never use them.
 
-A later version adds these and moves fields, as version 2 did, which is why `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row.
+A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row.
 
 ### Search and the referee
 

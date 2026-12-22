@@ -141,7 +141,8 @@ pub(crate) struct TraitRule {
     pub(crate) follow: u8,
     /// Coins taken off the cost, never below 0 (Cheap: 1, DomPlunder p.7).
     pub(crate) cheaper: u8,
-    /// At Clean-up, back to its pile instead of the discard pile (Reckless).
+    /// Discarded from play, it goes back to its pile (Reckless, DomPlunder p.8): at Clean-up, the
+    /// only discard from play the engine's cards make.
     pub(crate) return_from_play: bool,
 }
 

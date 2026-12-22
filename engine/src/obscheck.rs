@@ -875,7 +875,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     };
     let (verb, player, cards) = match st {
         Step::Draw { player, .. } if possessed(player) => {
-            ("drawn under possession", player, arrived(before, after, Loc::Hand(player)))
+            (DRAWN_POSSESSED, player, arrived(before, after, Loc::Hand(player)))
         }
         Step::LookDiscard { player } if possessed(player) => {
             ("look at the discard pile", player, all(Loc::Discard(player)))
@@ -970,6 +970,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
     }
     steps.flush(s);
     let mut shown = Vec::new();
+    let mut again: Vec<(usize, Shown)> = Vec::new();
     loop {
         if s.result.is_some() {
             return Ok(shown);
@@ -999,6 +1000,15 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                         shown.push(Shown { verb: PLAY_AGAIN, player: me.owner(), cards, moved: 0 });
                     }
                 }
+                // A Reckless card's instructions start over. The entry lasts while the second time
+                // is under way: the stack is higher than it was under this frame.
+                Frame::Engine(EngineFrame::Playing { me, follow, .. }) => {
+                    if follow < crate::turn::follow(s, me.card) {
+                        let e = Shown { verb: FOLLOW_AGAIN, player: me.owner(), cards: one(me.card), moved: 0 };
+                        again.push((s.stack.as_slice().len(), e));
+                    }
+                    top.proceed(s, &mut steps, chance);
+                }
                 // An Event bought: public, and the observation keeps it (`Observation::inherited`).
                 Frame::Engine(EngineFrame::Event { player, .. }) => {
                     top.proceed(s, &mut steps, chance);
@@ -1018,7 +1028,12 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                 }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
                     let player = s.turn.player;
+                    let before = *s;
                     top.proceed(s, &mut steps, chance);
+                    let cards = arrived(&before, s, Loc::Supply);
+                    if cards.total() > 0 {
+                        shown.push(Shown { verb: RETURN, player, cards, moved: 0 });
+                    }
                     shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0 });
                 }
                 _ => top.proceed(s, &mut steps, chance),
@@ -1041,6 +1056,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
                     s.stack.push(top);
                     s.turn.returned = true;
                     s.turn.return_first = false;
+                    shown.extend(again.into_iter().map(|(_, e)| e));
                     return Ok(shown);
                 }
             }
@@ -1056,8 +1072,15 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance) -> Result<Vec<Sh
             }
         }
         steps.flush(s);
+        again.retain(|&(under, _)| s.stack.as_slice().len() > under);
     }
 }
+
+/// A Reckless card's instructions followed for the second time in one play, and not to their end
+/// when the step paused. Public, as Throne Room's second play is: everybody sees the player
+/// carry the instructions out and start them over, and the observation keeps it (the frame
+/// stack, where the play waits for its second time or no longer does).
+const FOLLOW_AGAIN: &str = "follow the instructions again";
 
 /// A card put into play from where it lay (`view::Play::Entered`), or called from the Tavern
 /// mat.
@@ -1074,6 +1097,10 @@ const PLAY_SUPPLY: &str = "play from the Supply";
 /// or the card under the Estate token of an Estate's player (Inheritance).
 const PLAY_ASIDE: &str = "play aside";
 
+/// Cards the possessed player drew in a possessed turn, which the possessor sees, the next hand
+/// drawn in its Clean-up included.
+const DRAWN_POSSESSED: &str = "drawn under possession";
+
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
 
@@ -1083,6 +1110,10 @@ const INHERIT: &str = "set aside under the Estate token";
 /// The marker `step_seen` puts where a player's Clean-up discarded the hand and the cards in
 /// play that do not stay.
 const CLEANUP: &str = "clean-up";
+
+/// Cards a player's Clean-up returned from play to their Supply pile
+/// (`view::Verb::ReturnFromPlay`), read from the pile's count.
+const RETURN: &str = "return from play";
 
 /// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
 /// play counts (`Turn::played`) start empty there.
@@ -1104,8 +1135,8 @@ const TOP: &str = "top of the discard pile";
 /// `read` without what the observation's marks keep no trace of: the cards of a player shown on
 /// their way to the discard pile before a shuffle in the same step put that pile into the deck,
 /// and the answer that played that player's cards before such a shuffle; a card of a player
-/// put into play or played again before that player's Clean-up, when a shuffle of that player
-/// follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
+/// put into play or played again, or drawn under Possession, before that player's Clean-up, when a
+/// shuffle of that player follows the Clean-up; and a Supply card or Way of the Mouse's card played before a turn's start. The marks prove a lower bound of what a player knows, and a shuffle ends the proof for the
 /// discard pile (`zones.rs`); the cards are then somewhere in the deck, which the observation
 /// does not say.
 fn forgotten(read: &Read) -> Read {
@@ -1132,7 +1163,9 @@ fn forgotten(read: &Read) -> Read {
         }
     }
     // A card put into play or played again (the card is in play, the same card), then
-    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. A card in play when a shuffle comes without a Clean-up before it has
+    // discarded from play by its player's Clean-up and shuffled into the deck with the pile. So
+    // too a card drawn under Possession: the possessor's mark on it moves from the hand to the
+    // discard pile at Clean-up (`hand_seen` to `discard_seen`), and the shuffle ends it. A card in play when a shuffle comes without a Clean-up before it has
     // not gone into the deck, and one that stays in play through Clean-up shows in `visible`.
     let after = |v: &[Shown], from: usize, verb: &str, p: Player| {
         v[from..].iter().position(|e| e.verb == verb && e.player == p).map(|k| from + k)
@@ -1140,7 +1173,7 @@ fn forgotten(read: &Read) -> Read {
     let gone: Vec<bool> = (0..shown.len())
         .map(|i| {
             let x = shown[i];
-            matches!(x.verb, PLAY | PLAY_AGAIN)
+            matches!(x.verb, PLAY | PLAY_AGAIN | DRAWN_POSSESSED)
                 && after(&shown, i, CLEANUP, x.player).is_some_and(|j| after(&shown, j, SHUFFLE, x.player).is_some())
         })
         .collect();
@@ -2741,6 +2774,53 @@ mod tests {
         assert_eq!(verdict, [Ok(Apart::Forgotten); 2]);
     }
 
+    /// Pair 6474 of `possessed_worlds` in `obscheck 3000 5 60000 20261222 1000 35`, reduced. P0
+    /// possesses P1. In P1's possessed turn P0 ends the Action phase; with Debt and no coin the
+    /// rest of the turn offers nothing, and its Clean-up draws P1's next hand under Possession:
+    /// four Estates and a Curse in world A, three and two in world B (the deck held the cards the
+    /// discard pile holds in the other world). P1's own turn offers nothing either, its Clean-up
+    /// discards that hand, and the draw shuffles the pile into the deck before P0's turn. P0 saw
+    /// the hands, but its mark on them went to the discard pile and the shuffle ended it; the
+    /// observations agree and the pair is forgotten. A draw under Possession with no Clean-up of
+    /// its player before the shuffle, or with another player's shuffle, is kept.
+    #[test]
+    fn a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let mut g = Game::with(&["Possession", "Village", "Smithy"], Rules { auto_single: true }, 17);
+        g.arrange(P0, &[id::POSSESSION, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!((g.turn().0, g.turn().1, g.actor()), (P1, TurnKind::Possessed, Some(P0)));
+        let world = |top: [CardId; 5], discard: [CardId; 2]| {
+            let mut w = g;
+            w.arrange(P1, &[id::VILLAGE, id::PROVINCE, id::PROVINCE, id::PROVINCE, id::PROVINCE], &top, &[], &discard);
+            w.hide_discard(P1);
+            w.set_debt(P1, 2);
+            w.action_phase();
+            w.s
+        };
+        let (e, c) = (id::ESTATE, id::CURSE);
+        let [s, t] = [world([e, e, e, e, c], [c, e]), world([e, e, e, c, c], [e, e])];
+        assert_eq!(s.observe(P0), t.observe(P0), "P0 cannot tell the worlds apart before the step");
+        let d = s.decision().expect("the possessed Action decision");
+        let (ca, cb) = WorldChance::pair(P0, &mut Rng::new(5));
+        let (a, _, sa, _) = world_step(&s, &ca, Choice::Stop).expect("world A ends the Action phase");
+        let (b, _, sb, _) = world_step(&t, &cb, Choice::Stop).expect("world B ends the Action phase");
+        assert_eq!((a.turn.player, a.turn.kind, a.decision().map(|d| d.actor)), (P0, TurnKind::Normal, Some(P0)));
+        let [ra, rb] = [sa, sb].map(|shown| Read { answer: public_answer(&d, Choice::Stop), shown });
+        let drawn = |r: &Read| r.shown.iter().find(|x| x.verb == DRAWN_POSSESSED).map(|x| x.cards);
+        assert_ne!(drawn(&ra), drawn(&rb), "P0 saw the two hands apart");
+        assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten));
+        let hand = ev(DRAWN_POSSESSED, P1, one(s.slot_of(id::ESTATE).expect("Estate")));
+        let [cleanup, shuffle] = [CLEANUP, SHUFFLE].map(|verb| move |p| ev(verb, p, Counts::default()));
+        let kept = |shown: Vec<Shown>| forgotten(&Read { answer: None, shown }).shown.contains(&hand);
+        assert!(!kept(vec![hand, cleanup(P1), shuffle(P1)]));
+        assert!(kept(vec![hand, shuffle(P1)]), "no Clean-up: the hand is still the hand");
+        assert!(kept(vec![hand, cleanup(P1), shuffle(P0)]), "another player's shuffle");
+        assert!(kept(vec![hand, shuffle(P1), cleanup(P1)]), "the shuffle before the Clean-up");
+    }
+
     /// The turn-start marker in the two other ways a turn starts inside a step, from P0's
     /// Clean-up. Outpost: `start_turn` takes `(P0, Outpost)` from the queue, so the marker
     /// carries P0, the player whose Clean-up ran (the step may go on into the next turn).
@@ -2793,6 +2873,81 @@ mod tests {
             assert_eq!(entries.iter().filter(|e| set_aside(e)).count(), 1, "{viewer:?}: {entries:?}");
             assert!(!entries.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Gain, .. })), "nothing gained");
         }
+    }
+
+    /// The start of a Reckless card's second time is read while it is under way (Chapel, which
+    /// asks each time), and not once it is over (Smithy, which asks nothing), nor for a card
+    /// with no Trait. A return to the pile is read with the card, as the log holds it.
+    #[test]
+    fn a_reckless_card_s_second_time_and_its_return_are_read() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let read = |pile: &str, c: CardId, choices: &[Choice]| {
+            let mut g = Game::traits(&["Chapel", "Smithy"], &[], &[("Reckless", pile)]);
+            g.arrange(P0, &[c, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            let (mut s, mut chance) = (g.s, WorldChance::pair(P1, &mut Rng::new(5)).0);
+            let (mut verbs, mut logged) = (Vec::new(), Vec::new());
+            for &x in choices {
+                let (next, next_chance, shown, journal) = world_step(&s, &chance, x).expect("the choice");
+                (s, chance) = (next, next_chance);
+                let of = |e: &Shown| e.cards.iter().map(|(k, n)| (e.verb, s.kinds.id_of(k), n)).next();
+                verbs.extend(shown.iter().filter(|e| matches!(e.verb, FOLLOW_AGAIN | RETURN)).filter_map(of));
+                logged.extend(journal.seen_by(P1).into_iter().filter(|e| {
+                    matches!(e, crate::view::Entry::Moved { verb: crate::view::Verb::ReturnFromPlay, .. })
+                }));
+            }
+            (verbs, logged)
+        };
+        let play = |c: CardId| [card(c), Choice::Stop, Choice::Stop];
+        let (again, _) = read("Chapel", id::CHAPEL, &play(id::CHAPEL));
+        assert_eq!(again, vec![(FOLLOW_AGAIN, id::CHAPEL, 1)]);
+        assert_eq!(read("Smithy", id::CHAPEL, &play(id::CHAPEL)[..2]).0, vec![]);
+        let stops = [card(id::SMITHY), Choice::Stop, Choice::Stop];
+        let (back, logged) = read("Smithy", id::SMITHY, &stops);
+        assert_eq!(back, vec![(RETURN, id::SMITHY, 1)]);
+        let entry = crate::view::Entry::Moved {
+            player: P0,
+            verb: crate::view::Verb::ReturnFromPlay,
+            count: 1,
+            cards: vec![id::SMITHY],
+            top: None,
+        };
+        assert_eq!(logged, vec![entry]);
+    }
+
+    /// Reckless Chapel, to P1. World A ends the first time and is asked again; world B picks a
+    /// Copper and is still in it. Nothing has moved, so the start of the second time alone tells
+    /// them apart. Two worlds that both start it and differ in P0's hand alone read the same.
+    #[test]
+    fn the_start_of_a_second_time_alone_tells_two_worlds_apart() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let chapel = |[fourth, top]: [CardId; 2]| {
+            let mut deck = [id::COPPER; 12];
+            deck[0] = top;
+            let mut g = Game::traits(&["Chapel", "Smithy"], &[], &[("Reckless", "Chapel")]);
+            g.arrange(P0, &[id::CHAPEL, id::COPPER, id::COPPER, fourth, id::COPPER], &deck, &[], &[]);
+            g.action_phase();
+            g.play(id::CHAPEL);
+            g.s
+        };
+        let s = chapel([id::COPPER, id::SILVER]);
+        let d = s.decision().expect("Chapel asks");
+        let choices = [Choice::Stop, card(id::COPPER)];
+        assert_eq!(public_answer(&d, choices[0]), public_answer(&d, choices[1]));
+        let chance = WorldChance::pair(P1, &mut Rng::new(5)).0;
+        let [(a, ra), (b, rb)] = choices.map(|c| {
+            let (next, _, shown, _) = world_step(&s, &chance, c).expect("the choice");
+            (next, Read { answer: public_answer(&d, c), shown })
+        });
+        assert_eq!(visible(&a, P1), visible(&b, P1));
+        let mut without = ra.clone();
+        without.shown.retain(|e| e.verb != FOLLOW_AGAIN);
+        assert_eq!(without, rb);
+        assert_eq!(verdict(&a, &b, P1, &[ra, rb.clone()]), Ok(Some(Apart::Observed)));
+        assert!(verdict(&a, &b, P1, &[without, rb]).is_err());
+        let ([x, y], reads) = stepped([s, chapel([id::SILVER, id::COPPER])], P1, &[Choice::Stop], 5);
+        assert!(reads[0].shown.iter().any(|e| e.verb == FOLLOW_AGAIN));
+        assert_eq!(verdict(&x, &y, P1, &reads), Ok(None));
     }
 
     /// Each way of playing a card is read with its case, as the log holds it: Throne Room on

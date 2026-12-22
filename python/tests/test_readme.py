@@ -22,8 +22,13 @@ def run(fragment: str) -> dict:
     return space
 
 
-def test_the_readme_has_its_three_examples():
-    assert len(examples()) == 3
+def test_the_readme_has_its_four_examples():
+    assert len(examples()) == 4
+
+
+def test_the_landscape_example_runs():
+    space = run('traits={"Cheap": "Village"')
+    assert space["game"].decision is not None
 
 
 def test_the_two_agent_example_runs():
