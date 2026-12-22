@@ -504,6 +504,15 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     assert read("updates.jsonl")[-1]["update"] == saved["updates"]
     with pytest.raises(SystemExit, match="other arguments"):
         train(tmp_path / "parts", 200, "--seed", "2")
+    with pytest.raises(SystemExit, match="other arguments"):
+        train(tmp_path / "parts", 200, "--own-output")
+    assert "output" in train(tmp_path / "own", 100, "--own-output")["model"]
+    # A checkpoint saved before the network had the choice resumes as one without it.
+    old = torch.load(tmp_path / "parts" / "checkpoint.pt", weights_only=True)
+    old_config = json.loads(old["config"])
+    del old_config["net"]["own_output"]
+    torch.save({**old, "config": json.dumps(old_config)}, tmp_path / "parts" / "checkpoint.pt")
+    assert train(tmp_path / "parts", 200)["updates"] == whole["updates"]
     assert train(tmp_path / "rows", 100, "--row-seed 5")["row_seed"] == 5
     with pytest.raises(SystemExit, match="--row-seed"):
         train(tmp_path / "rows", 200)
@@ -519,6 +528,22 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     assert json.loads(started["config"])["init_from"] == hashlib.sha256(source.read_bytes()).hexdigest()
     with pytest.raises(SystemExit, match="other arguments"):
         train(tmp_path / "from", 200, "--goal 6 --lr 0")
+
+
+def test_the_diagnosis_reports_each_window_of_a_run(tmp_path, monkeypatch):
+    path = Path(__file__).parent.parent / "examples" / "diagnose_training.py"
+    spec = importlib.util.spec_from_file_location("diagnose_training", path)
+    command = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(command)
+    args = f"--out {tmp_path} --decisions 3000 --window 1000 --rows 32 --steps 16 --minibatch 64 --cap 30"
+    monkeypatch.setattr(sys, "argv", ["diagnose_training", *args.split()])
+    command.main()
+    windows = [json.loads(line) for line in (tmp_path / "diagnose.jsonl").read_text().splitlines()]
+    assert len(windows) == 3
+    for w in windows:
+        assert 0 < w["critic_share"] < 1 and 0 < w["p_shadow"] < 1
+        assert sum(w["buys"].values()) > 0
+        assert (w["offered"] == 0) == (w["taken"] is None)
 
 
 def rule():
