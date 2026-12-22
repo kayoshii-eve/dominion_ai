@@ -2,7 +2,7 @@
 
 2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。Ratcatcher、Royal Carriage、Inheritance のほかの札は、エンジンにまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
 
-主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠る。2022 年の版（`sources/rulebooks/text/Adventures~Rulebook~English~2022.txt`、以下 AD22）を AD と読み比べると、規則の違いは Plan と廃棄のトークン、Haunted Woods、Swamp Hag、Messenger、Port、Bridge Troll、Storyteller、Inheritance、Bonfire で、どれもこの文書は後の規則を書いている。AD22 より後に変わったかは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
+主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠る。2022 年の版（`sources/rulebooks/text/Adventures~Rulebook~English~2022.txt`、以下 AD22）を AD と読み比べて見つけた規則の違いは、手札が何枚かになるまで引く時の -1 Card のトークン、山札も捨て札もない時の Giant、Plan と廃棄のトークン、Haunted Woods、Swamp Hag、Messenger、Port、Bridge Troll、Storyteller、Inheritance、Bonfire で、どれもこの文書は後の規則を書いている。AD22 より後に変わったかは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
 
 そのほかの出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。ほかに、DA p.4 は `sources/rulebooks/text/Dominion-Rules-DarkAges.txt`（2020 年の版）の印刷された p.4 である。モデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは、酒場マットの札を呼ぶこと（`turn::fire`）、Ratcatcher、Royal Carriage とその使い直し（`Step::Replay`）を動かす（下の節）。Inheritance の購入（`BuyAnswer::Event`）と Estate の使用も動かす（Inheritance の節）。
 
@@ -74,6 +74,7 @@
 
 - 持ち主の山札の上に置く。空の山札にも置ける（AD p.7）。
 - 次に札を引く指示（+Cards、引く）で1枚少なく引き、トークンを外す。Clean-up の次の手札も対象で、5 枚が 4 枚になる（AD p.7）。
+- 手札が何枚かになるまで引く指示（基本セットの Library など）では、引きを1回飛ばしてトークンを外し、そのまま引き続ける。指示の枚数には届くので、トークンは何も減らさない（AD22 p.5）。
 - 公開する、見る指示には働かず、外れない。終わったら山札の上に戻す（AD p.7）。Raze と Scouting Party がそうである（AD p.14、p.18）。
 - トークンの面は、札を引くはずの時に、引く代わりにトークンを失うと書く（AD p.4 の画像）。そのため、引ける札が1枚もなくても外れると読む（Q-0100）。
 

@@ -5,7 +5,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 ## 出典
 
 - 「EM p.N」は手元の Empires のルールブック（`sources/rulebooks/` の PDF）の N ページ目で、印刷のページ番号と同じである。
-- 「EM21 p.N」は 2021 年の版（`sources/rulebooks/Empires~Rulebook~English~2021.pdf`）の N ページ目である。EM と読み比べると、EM21 は Overlord を今の効果で書き（p.9）、Donate（p.11）と Mountain Pass（p.13）をターンの終わりに行うと書く。この2つと Villa（p.10）の Buy フェイズの終わりの扱いは、今の規則より前のもので、下の項のとおり後のエラッタに従う。
+- 「EM21 p.N」は 2021 年の版（`sources/rulebooks/Empires~Rulebook~English~2021.pdf`）の N ページ目である。EM と読み比べると、EM21 は Overlord を今の効果で書き（p.9）、Donate（p.11）と Mountain Pass（p.13）をターンの終わりに行うと書き、Villa で Buy フェイズを離れる時は「Buy フェイズの終わり」の能力が働かないと書く（p.10）。Overlord を除く3つは今の規則より前のもので、下の項のとおり後のエラッタに従う。
 - EM は次の札と規則について旧い内容を書く。Overlord、Debt の返し方、Charm、Forum、Groundskeeper、Chariot Race、Capital、Ritual、Tax、Basilica、Colonnade、Defiled Shrine、Mountain Pass、Donate、Gladiator、Opulent Castle、Rocks、Villa。これらは後のエラッタと規則の変更に従う（[ADR 0006](../../adr/0006-current-edition-only.md)）。
 - 出典の記号（E22命令、E24負債、E25表、E25持続、E25負債、OL表、OL詳細、BM詳細、PO詳細 など）は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。
 - 「E22表」は `errata_2022.txt`（2026-05-06 の版）の、札ごとの変更の表である。
