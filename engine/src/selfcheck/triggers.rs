@@ -225,7 +225,18 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
         cards.sort_unstable();
         cards
     };
-    let mut rest = known(before, before.looked(p));
+    // Looked at in this step, or before it.
+    let mut rest = log
+        .iter()
+        .filter(|e| matches!(e, Entry::Moved { .. }))
+        .take(at)
+        .filter_map(|e| match e {
+            Entry::Moved { player, verb: Verb::Look, cards, .. } if *player == p => Some(cards.clone()),
+            _ => None,
+        })
+        .last()
+        .unwrap_or_else(|| known(before, before.looked(p)));
+    rest.sort_unstable();
     rest.remove(rest.iter().position(|&c| c == id::RATS)?);
     let kept = match moves.get(at + 2) {
         None => known(s, rest.len() as u8) == rest,

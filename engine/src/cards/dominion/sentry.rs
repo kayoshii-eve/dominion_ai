@@ -84,12 +84,19 @@ impl Decide<Sentry> for FateOf {
     }
 }
 
-/// Carries out the fates of the cards looked at. Each leaves by its kind: the other player sees
-/// which card left, and not from which place.
+/// Carries out the fates of the cards looked at. One of two leaves by its kind: the other player
+/// sees which card left, and not from which place. The discard of the one left after a trash waits
+/// below what the trash sets off, so its step names no card: the other player may not know it yet.
 fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[(Option<Slot>, Fate)]) {
     let owner = me.owner();
-    let of = |fate| fates.iter().filter(|f| f.1 == fate).filter_map(|f| f.0).collect::<Vec<Slot>>();
-    let (trash, discard) = (of(Fate::Trash), of(Fate::Discard));
+    let (mut trash, mut discard, mut back) = (Vec::new(), Vec::new(), 0);
+    for &(card, fate) in fates {
+        match fate {
+            Fate::Trash => trash.extend(card),
+            Fate::Discard => discard.extend(card),
+            Fate::Back => back += 1,
+        }
+    }
     let looked = fates.len() as u8;
     match trash[..] {
         [] => {}
@@ -102,15 +109,17 @@ fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[(Option<Slot>, Fate)]) {
     }
     match discard[..] {
         [] => {}
-        [card] => {
-            // By then a card trashed has left.
-            p.discard(owner, card, Loc::DeckTop(owner, looked - trash.len() as u8));
+        [card] if trash.is_empty() => {
+            p.discard(owner, card, Loc::DeckTop(owner, looked));
+        }
+        [_] => {
+            p.discard_from_deck(owner, 0);
         }
         _ => {
             p.discard_top(owner, 2);
         }
     }
-    if of(Fate::Back).len() == 2 {
+    if back == 2 {
         p.ask(Order { me });
     }
 }
@@ -239,6 +248,27 @@ mod tests {
             g.step(card(id::WITCH));
             assert!(g.past_actions(), "{:?}", g.asks());
             assert_eq!((g.count(Loc::Discard(P0), id::WITCH), g.count(Loc::Hand(P0), id::GOLD)), (1, 1));
+        }
+    }
+
+    /// While what a trash sets off is asked, the other player does not see which card Sentry
+    /// discards after it.
+    #[test]
+    fn the_card_sentry_discards_after_a_trash_is_hidden_until_then() {
+        for (trashed_first, fates) in [(false, [DISCARD, TRASH]), (true, [TRASH, DISCARD])] {
+            let seen = [id::GOLD, id::ESTATE].map(|other| {
+                let top = if trashed_first { [id::SQUIRE, other] } else { [other, id::SQUIRE] };
+                let mut g = Game::new(&["Sentry", "Squire", "Witch", "Militia"]);
+                let held = if other == id::GOLD { id::ESTATE } else { id::GOLD };
+                g.arrange(P0, &[id::SENTRY, held], &[id::COPPER, top[0], top[1]], &[], &[]);
+                g.action_phase();
+                g.play(id::SENTRY);
+                fates.iter().for_each(|&f| g.step(f));
+                assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
+                g.s.observe(P1)
+            });
+            assert_eq!(seen[0].unreached(), 0, "{fates:?}");
+            assert!(seen[0] == seen[1], "{fates:?}: P1 sees the card to discard");
         }
     }
 
