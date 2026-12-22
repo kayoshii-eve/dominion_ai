@@ -1242,7 +1242,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};
-    pub(crate) use crate::zones::Loc;
+    pub(crate) use crate::zones::{Group, Loc};
 }
 
 #[cfg(test)]

@@ -442,8 +442,9 @@ impl Kinds {
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 2] = [
+const NO_FIELD: [(CardId, &str); 3] = [
     (id::ISLAND, "encoding version 3 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 3 has no field for cards that wait set aside"),
     (id::NATIVE_VILLAGE, "encoding version 3 has no field for the Native Village mats"),
 ];
 
@@ -452,8 +453,8 @@ const NO_FIELD: [(CardId, &str); 2] = [
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game. So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
-/// the end of the turn. So are Island and Native Village, in the kingdom or as Way of the Mouse's
-/// card: no field holds the cards on the players' mats. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
+/// the end of the turn. So are Haven, Island and Native Village, in the kingdom or as Way of the Mouse's
+/// card: no field holds the cards on the players' mats, nor those that wait set aside. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
 /// any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {

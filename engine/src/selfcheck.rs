@@ -4577,7 +4577,7 @@ pub(crate) mod kit {
     pub(crate) use crate::ids::{id, CardId, Player, Slot};
     pub(crate) use crate::state::Rules;
     pub(crate) use crate::turn::{Phase, TurnKind};
-    pub(crate) use crate::zones::Loc;
+    pub(crate) use crate::zones::{Group, Loc};
 
     use super::Capped;
     use crate::frame::{Frame, Measure, Paused, Steps};
