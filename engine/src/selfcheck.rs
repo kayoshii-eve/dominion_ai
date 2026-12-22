@@ -580,6 +580,22 @@ const TRASHING: [(CardId, u8); 13] = [
     (id::THE_FLAMES_GIFT, 0),
 ];
 
+/// Two things a player of Wandering Minstrel or Sage must find true, read from the observation and
+/// the log. While Wandering Minstrel asks for an order, the other player knows no card on top of
+/// that deck (Q-0072; a possessor sees what its player sees). And no card shown into the open group
+/// goes back into the deck: Sage discards what it passes over (only Famine shuffles it back, which
+/// no game here has).
+fn dark_ages_differs(s: &State, log: &[Entry]) -> Option<String> {
+    let shuffled = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::ShuffleAsideIntoDeck, .. });
+    if log.iter().any(shuffled) {
+        return Some("cards shown went back into the deck".to_string());
+    }
+    let d = s.decision().filter(|d| d.kind.asker == Asker::Card(id::WANDERING_MINSTREL))?;
+    let possessed = s.turn.kind == TurnKind::Possessed && d.subject == s.turn.player;
+    let known = matches!(s.observe(d.subject.other()).deck_position(d.subject, 0), Some(Position::Known(_)));
+    (!possessed && known).then(|| "the other player knows the card on top before the order is chosen".to_string())
+}
+
 /// Forager's coins counted a second way, at the answer that trashes for it: one for each kind
 /// that is a Treasure as printed and is in the trash or goes there with this answer (a possessed
 /// player's card goes aside instead). Only with `auto_single` off, where a step holds one play's
@@ -2687,7 +2703,7 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || OwedRecord::reads_moves(s);
+        let moves = self.druid.is_some() || OwedRecord::reads_moves(s) || s.slot_of(id::SAGE).is_some();
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -2729,7 +2745,8 @@ impl Game {
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
         if self.failure.is_none() {
-            self.failure = forager_differs(&before, s, d, c).map(|e| (Failure::Invariant, e));
+            let dark = forager_differs(&before, s, d, c).or_else(|| dark_ages_differs(s, &log));
+            self.failure = dark.map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
