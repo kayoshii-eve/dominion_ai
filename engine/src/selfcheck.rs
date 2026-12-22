@@ -201,14 +201,14 @@ const SEASIDE: [&str; 13] = [
 
 /// `SEASIDE_POOL` and the Menagerie cards that needed nothing new of the kernel: pool 47. The
 /// Horse pile comes with the cards that gain Horses and is no card of the pool.
-pub const MENAGERIE_POOL: [&str; 54] = joined(&SEASIDE_POOL, &MENAGERIE_A);
+pub const MENAGERIE_POOL: [&str; 55] = joined(&SEASIDE_POOL, &MENAGERIE_A);
 
-const MENAGERIE_A: [&str; 2] = ["Supplies", "Groom"];
+const MENAGERIE_A: [&str; 3] = ["Supplies", "Groom", "Scrap"];
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 55] = joined(&BEFORE_MENAGERIE, &MENAGERIE_A);
+pub const EVERY_CARD: [&str; 56] = joined(&BEFORE_MENAGERIE, &MENAGERIE_A);
 
 const BEFORE_MENAGERIE: [&str; 53] = joined(&DRUID_POOL, &SEASIDE);
 
@@ -550,7 +550,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 11] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -561,6 +561,7 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::SCRAP, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
