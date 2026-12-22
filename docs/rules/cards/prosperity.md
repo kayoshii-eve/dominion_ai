@@ -31,8 +31,9 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - 手札の財宝は好きな順で使え、使わずに残してもよい。順は結果を変える（p.3）。
 - 札を買った後は、そのターンはもう財宝を使えない（p.3）。
 - 「このターン」に続く効果（Collection、Hoard、Quarry、Tiara）は使用で登録し、札が場を離れても（Mint の廃棄など）ターンの終わりまで働く。使用の回数だけ重なる。
+- Outpost の追加ターンと Possession のターンは別のターンである。前のターンの「このターン」の効果と War Chest の名指しは残らない。
 - Throne Room と King's Court は Action の札だけを扱う。財宝を2回使うのは Tiara と Crown（[empires.md](empires.md)）などである。
-- 「財宝を全部出す」（Q-0006）で自動に使ってよい候補は、決定がなく害もない Platinum、Collection、Hoard、Quarry である（読み）。Anvil、Crystal Ball、Investment、Tiara、War Chest は決定があるので含めない。Bank は先に出すとコインが減るので含めない。Collection と Hoard と Quarry は、獲得する財宝（Anvil、War Chest）より先に使わないと、その獲得に働かない。
+- 「財宝を全部出す」（Q-0006）で自動に使ってよい候補は、決定がなく害もない Platinum、Collection、Hoard、Quarry である（読み）。Anvil、Crystal Ball、Investment、Tiara、War Chest は決定があるので含めない。Bank は先に出すとコインが減るので含めない。Collection を Anvil や War Chest より後に使うと、その獲得には働かない。Quarry を後に使うと、その獲得の上限には効かない。
 
 ### 買うことと獲得すること
 
@@ -46,6 +47,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - King's Court は Action を3回、Tiara は財宝を2回使う。1回の使用を解決し切ってから次を使う。使うたびに指示の全部を行い、Attack の反応の窓と Way の選択も使用ごとに開く。
 - 使い直す札は場に1枚である。場の札の枚数を数える効果（Bank、Peddler）には1枚と数える。
+- Royal Carriage は、解決した後も場に残る Action の使用を使い直せる。Buy フェイズの Crystal Ball や、ターンの始めの Clerk で使った Action も同じである（[adventures.md](adventures.md)）。
 - 1回目で札が場を離れても、後の使用は指示に従う。札自身を動かす指示だけが失敗する（[dark_ages.md](dark_ages.md)）。
 - 一般の決まり（Throne Room を Throne Room で使う形、Duration と一緒に場に残る形）は [dominion.md](dominion.md) と [seaside.md](seaside.md) にある。
 
@@ -55,6 +57,10 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - 下げたコストは、どこにある札にも、どの目的にも効く。購入、獲得の上限、Expand と Forge と Bishop が読む廃棄した札のコスト、Command の札と Inheritance が選ぶ条件がそうである。
 - コストは、効果がそれを読む時点の値である。廃棄した札は、廃棄置き場に移った後のコストを読む（2025 年 2 月のエラッタのページ）。
 - Cheap などの他の増減と重なる。
+
+### Attack
+
+- この版の Attack は Charlatan、Clerk、Rabble で、Moat などの反応が働く。Bishop、Vault、War Chest は相手に選ばせるが Attack でない。
 
 ### 見えるもの
 
@@ -86,11 +92,10 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 ### Charlatan（コスト 5、Action・Attack、Prosperity-2022 p.4）
 
 - +3 コイン。他のプレイヤーは Curse を1枚獲得する。Curse の山が空なら獲得はない。
-- Charlatan を使う対局では、Curse はゲームを通じて、どこにあっても Curse であり財宝でもある。使っていない時も、誰も Charlatan を持たない時も同じである。
+- Charlatan を使う対局では、Curse はゲームを通じて、どこにあっても Curse であり財宝でもある。Charlatan を誰も持たず、誰も使っていなくても同じである。
 - 財宝の段で使うと +1 コイン。終了時は −1 点のままである。
 - 財宝としての扱いは次に及ぶ。Mint は場の Curse を廃棄し、手札の Curse を公開して Curse を獲得できる。Magnate と Bank と Investment は数える（Investment では「Curse」という1つの名前）。Anvil で捨てられる。Crystal Ball で使える。Tiara で2回使える。Rabble は公開した Curse を捨てさせる。Mine は廃棄でき、Bandit は銅貨でない財宝として廃棄できる。
 - Curse を使うことは財宝の使用で、Action の使用でないので、Way は使えない。
-- エンジンには、札の種別が対局の王国で変わる仕組みと、Curse の使用が要る。
 
 ### City（コスト 5、Action、Prosperity-2022 p.4）
 
@@ -100,7 +105,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 ### Clerk（コスト 4、Action・Reaction・Attack、Prosperity-2022 p.4）
 
-- +2 コイン。手札が 5 枚以上の他のプレイヤーは、手札を1枚、山札の上に置く（必須。どれを置くかは置く人が選ぶ）。
+- +2 コイン。相手は、手札が 5 枚以上なら、そのうち1枚を選んで山札の上へ移す（必須）。
 - 置いた札は公開しない。相手には枚数だけが分かる。山札が空なら、その札が山札の唯一の札になる（シャッフルしない）。
 - 自分のターンの始めに、手札の Clerk を使ってもよい。何枚でも1枚ずつ使え、Action の残り回数を使わない。
   - これは Action の使用である。Attack の反応の窓が開き、Way を選べ、Royal Carriage で使い直せる。札は場に出て、そのターンの Clean-up で捨てる。
@@ -130,7 +135,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - 手札を1枚廃棄し（手札があれば必須）、コストが「廃棄した札のコスト + 3 コイン」以下の札を1枚獲得する（必須）。
 - 手札がなければ何も獲得しない。ちょうど 3 高くなくてよく、安い札や、廃棄した札と同じ名前の札でもよい。
-- Potion と Debt は廃棄した札の分まで入る（[alchemy.md](alchemy.md)）。
+- Potion と Debt は廃棄した札の分まで入る（[alchemy.md](alchemy.md)）。合う札が Supply になければ、廃棄だけが起きる。
 - 例: Gold を廃棄して Platinum、Province を廃棄して Colony を獲得できる。
 
 ### Forge（コスト 7、Action、Prosperity-2022 p.5）
@@ -171,7 +176,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - King's Court で King's Court を使うと、手札の Action を3回まで別々に選び、それぞれを3回使う。同じ札を9回使うことはない。
 - Duration を使うと、Throne Room と同じく、その Duration と一緒に場に残る（[seaside.md](seaside.md)）。次のターンの効果は3回分である。
 - 選ぶのは手札の札なので、手札に Action がなければ何もない。
-- Band of Misfits、Overlord、Inheritance、Way of the Mouse からは、ふつうは使えない（コストが 7）。Quarry でコストが下がった時は下の「Command の札と Way」を見る。
+- コストが 7 なので、Way of the Mouse の脇の札にはできず、Band of Misfits、Overlord、Inheritance はふつう選べない。Quarry でコストが下がった時は下の「Command の札と Way」を見る。
 - 例: King's Court で Village を使うと、3枚引き、+6 Actions になる。
 
 ### Magnate（コスト 5、Action、Prosperity-2022 p.6）
@@ -203,8 +208,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - 誰かの Buy フェイズの間、そのプレイヤーの場の Action の札1枚につき、コストが 2 下がる。0 未満にはならない。手札や山札の Peddler も同じである。
   - 数えるのは場の札の枚数で、使用の回数ではない。King's Court で Worker's Village を使えば、場の Action は2枚である。
   - Action でもある財宝（Crown）や、前のターンから残る Duration も数える。置いたまま使われた Supply の札は場にないので数えない（使った Command の札は数える）。
-- Buy フェイズ以外（Action フェイズ、Night フェイズ、Clean-up、相手への効果の中の自分の番でない時など）は 8 である。Buy フェイズは財宝の段を含む。
-- 支払いの時点のコストを使う。Debt の返済などは変わらない。
+- Buy フェイズ以外（Action フェイズ、Night フェイズ、Clean-up）は 8 である。Buy フェイズは財宝の段を含む。
 
 ### Platinum（コスト 9、Treasure、Prosperity-2022 p.2）
 
@@ -216,7 +220,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - +1 コイン。このターン、Action の札のコストは 2 下がる（0 未満にはならない）。Supply、場、山札、手札のどこにある札も下がる。
 - 使用ごとに重なる。2枚なら King's Court は 3 である。Quarry 自身が場を離れても、ターンの終わりまで働く。
 - ほかのコストの増減と重なる。Action の種別を持つ札が対象で、そのターンに Action である札（Inheritance の Estate）も含む。
-- Buy フェイズより前に使う手段がなければ、Action フェイズの獲得には効かない。
+- 財宝は Buy フェイズで使うので、ふつう Action フェイズの獲得の上限には効かない。
 
 ### Rabble（コスト 5、Action・Attack、Prosperity-2022 p.6）
 
@@ -239,7 +243,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 - +2 Cards。手札を好きな数（0 枚でもよい）捨て、1枚につき +1 コイン。引いたばかりの札も捨てられる。
 - その後、他のプレイヤーは手札を2枚捨てることを選んでもよい。2枚捨てたら1枚引く。
   - 手札が1枚の相手は、その1枚を捨てることを選べるが、引かない。手札がなければ何もない。
-  - 捨てた後で山札も捨て札も空にはならない。捨てた札を混ぜてから引く。
+  - 山札が空なら、今捨てた2枚を含む捨て札を混ぜてから引く。
 - Attack でないので Moat は働かない。相手に見えるのは、捨てた枚数と一番上の1枚だけである（Q-0009）。
 
 ### War Chest（コスト 5、Treasure、Prosperity-2022 p.7、p.3）
