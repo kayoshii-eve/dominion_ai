@@ -592,7 +592,8 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
     // Nothing under the play that could give coins in the same step: a Reckless's second time,
     // a Throne Room's next play.
     let quiet = |f: &Frame| {
-        waits(f) || matches!(f, Frame::Engine(EngineFrame::ActionPhase(_) | EngineFrame::Resolved { plays_left: 0, .. }))
+        waits(f)
+            || matches!(f, Frame::Engine(EngineFrame::ActionPhase(_) | EngineFrame::Resolved { plays_left: 0, .. }))
     };
     let asked = (d.kind.asker, d.kind.step) == (Asker::Card(id::FORAGER), 0);
     // With the last card of the hand, a second play (Throne Room, Reckless) asks nothing and
