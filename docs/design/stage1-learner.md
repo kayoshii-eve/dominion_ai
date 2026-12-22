@@ -21,7 +21,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 ### 観測
 
-行は版 2 の `int16` 1,952 個（[batch-and-python.md](batch-and-python.md) の「符号化の表」）。学習者の行で値が1度でも変わった項目の数（P、PU）:
+下の数は版 2 の行（`int16` 1,952 個）で測った。今の行は版 3 の 2,090 個で、版 2 の欄の名前、形、意味はそのままである（[batch-and-python.md](batch-and-python.md) の「符号化の表」）。学習者の行で値が1度でも変わった項目の数（P、PU）:
 
 | 欄 | 項目 | money、First Game | smithy、First Game | smithy、Improvements | uniform、無作為の王国 | 1段目での扱い（提案） |
 |---|---:|---:|---:|---:|---:|---|

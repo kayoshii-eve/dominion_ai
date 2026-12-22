@@ -1,6 +1,6 @@
 """The fields of an encoded observation row, read from the engine (``encode::FIELDS``).
 
-``get(obs, "known")`` returns the field as a view of shape ``(..., 14, 63)``; every field and its
+``get(obs, "known")`` returns the field as a view of shape ``(..., 16, 63)``; every field and its
 meaning is in ``FIELDS`` and in the design document's table.
 """
 

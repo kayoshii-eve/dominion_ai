@@ -1472,7 +1472,7 @@ mod tests {
     use super::check::{self, Arrays, WithCards};
     use super::*;
     use crate::decision::Status;
-    use crate::selfcheck::{Agent, BASE_SET, KINGDOM_CARDS};
+    use crate::selfcheck::{pool, Agent, BASE_SET, KINGDOM_CARDS};
     use crate::turn::TurnKind;
 
     const SEED: u64 = 20261216;
@@ -1517,6 +1517,61 @@ mod tests {
         println!("{r}");
         assert_eq!(r.mismatches, 0, "{r}");
         assert!(r.done >= 5 && r.possessed > 0 && r.outpost > 0 && r.actor_not_turn_player > r.possessed, "{r}");
+    }
+
+    /// The first kingdom of pool 36 that holds exactly the Traits named, drawn as every kingdom of
+    /// that pool is.
+    struct WithTraits(&'static [&'static str]);
+
+    impl KingdomRule for WithTraits {
+        fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
+            let pool = check::pool_kingdoms(pool(36).expect("the pool with the Traits"));
+            loop {
+                let k = pool.generate(rng)?;
+                let names: Vec<&str> = k.traits.as_slice().iter().map(|&(t, _)| t.name()).collect();
+                if names.len() == self.0.len() && self.0.iter().all(|t| names.contains(t)) {
+                    return Ok(k);
+                }
+            }
+        }
+    }
+
+    /// Kingdoms of pool 36 with each Trait, and with both, played to their end through the batch
+    /// environment; every row names the Traits' piles as the game has them.
+    #[test]
+    fn a_kingdom_with_each_trait_is_played_to_the_end_through_the_environment() {
+        for traits in [&["Cheap"][..], &["Reckless"], &["Cheap", "Reckless"]] {
+            let n = 4;
+            let mut env = VecEnv::new(n, SEED, Rules::default(), Box::new(WithTraits(traits)), DEFAULT_TURN_LIMIT)
+                .expect("n > 0");
+            let mut a = Arrays::new(n);
+            env.reset(&mut a.buffers()).expect("a game with a Trait is set up");
+            let (mut ended, mut rng) = (0, Rng::new(SEED));
+            for _ in 0..20_000 {
+                for i in 0..n {
+                    let row = &a.obs[i * encode::LEN..(i + 1) * encode::LEN];
+                    let state = env.state(i).expect("a game");
+                    let view = state.observe(state.decision().expect("a decision").actor);
+                    let mut want: Vec<(CardId, CardId)> = view.traits().collect();
+                    want.sort_unstable_by_key(|&(_, pile)| pile);
+                    assert_eq!(want.len(), traits.len(), "{traits:?}");
+                    assert_eq!(encode::Decoded::new(row).traits(), want, "{traits:?}");
+                }
+                let actions: Vec<u16> = (0..n)
+                    .map(|i| {
+                        let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[c as usize]).collect();
+                        legal[rng.below(legal.len() as u32) as usize]
+                    })
+                    .collect();
+                env.step(&actions, &mut a.buffers()).expect("legal answers");
+                assert!(!a.ended_limit.iter().any(|&l| l), "{traits:?}: a game passed the turn limit");
+                ended += a.done.iter().filter(|&&d| d).count();
+                if ended >= 2 * n {
+                    break;
+                }
+            }
+            assert!(ended >= 2 * n, "{traits:?}: {ended} games ended");
+        }
     }
 
     #[test]
@@ -1706,7 +1761,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "320 cards");
         }
         let _copper = ExtraCopper::add(35);
-        let what = "cards in the game that a row of encoding version 2 can encode";
+        let what = "cards in the game that a row of encoding version 3 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 321, max: 320 } }),

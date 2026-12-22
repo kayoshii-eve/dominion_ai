@@ -551,9 +551,9 @@ expect cheap_lowers_every_pile "test result: FAILED" \
 expect trait_on_a_victory_pile_accepted "test result: FAILED" \
   "edit src/setup.rs 's/self\.piles\.as_slice\(\)\.contains\(&c\) && \(t\.has\(Types::ACTION\) \|\| t\.has\(Types::TREASURE\)\)/self.piles.as_slice().contains(\&c) \&\& t.0 != 0/'" \
   "setup_refuses_a_pile_the_trait_cannot_take"
-expect trait_game_encoded "test result: FAILED" \
-  "edit src/encode.rs 's/if let Some\(\(card, _\)\) = obs\.traits\(\)\.next\(\) \{/if let Some((card, _)) = obs.traits().next().filter(|_| false) {/'" \
-  "a_game_with_a_trait_is_refused_by_the_encoding"
+expect setup_refuses_a_trait_again "test result: FAILED" \
+  "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if obs.traits().next().is_some() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
+  "a_kingdom_with_each_trait_is_played_to_the_end"
 expect second_time_missing_from_the_chain_bound "test result: FAILED" \
   "edit src/setup.rs 's/ \+ self\.again_levels\(table, &plays\)//'" \
   "the_deepest_chain_reaches_the_stack_bound"
@@ -563,6 +563,28 @@ expect record_blind_to_the_second_time "test result: FAILED" \
 expect second_time_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
   "a_reckless_card_s_second_time_and_its_return_are_read"
+
+# The turn and the Traits in the row (encoding version 3). The first two write a fact only one
+# player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
+# the observation takes it from the other player's hand, and the two rows of one state differ.
+expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
+  "edit src/encode.rs 's/row\[f::TURN_POTIONS\.offset\] = i16::from\(obs\.potions\(\)\);/row[f::TURN_POTIONS.offset] = i16::from(obs.known(Zone::Hand(obs.viewer()), kinds.as_slice()[0]));/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect observation_reads_the_other_hand_into_the_coins "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{ viewer, masked, unknown,)/\n        masked.turn.coins = u16::from(self.zones.count(Loc::Hand(other), Slot::FIRST));\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart both_players_rows_hold_the_turn a_row_holds_each_field_of_the_turn"
+expect row_wraps_the_turn_s_coins "test result: FAILED" \
+  "edit src/encode.rs 's/int\(obs\.coins\(\), \"the turn.s coins\"\)\?/obs.coins() as i16/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_calls_a_possessed_turn_ordinary "test result: FAILED" \
+  "edit src/encode.rs 's/\(_, true\) => POSSESSED_TURN,/(_, true) => ORDINARY_TURN,/'" \
+  "a_row_holds_each_field_of_the_turn_for_both_players"
+expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
+  "edit src/encode.rs 's/row\[at\] = i16::from\(n\);/if at != f::MOUSE_PLAYED.offset {\n            row[at] = i16::from(n);\n        }/'" \
+  "a_row_counts_the_plays_of_the_way_s_card"
+expect row_names_no_pile_for_a_trait "test result: FAILED" \
+  "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
+  "a_game_with_a_trait_is_accepted_and_its_row_names"
 
 if [[ $list == yes ]]; then
   exit 0
