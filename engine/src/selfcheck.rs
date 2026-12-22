@@ -209,10 +209,30 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
+pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
+
+const ALCHEMY: [&str; 6] = ["Familiar", "University", "Apprentice", "Transmute", "Philosopher's Stone", "Vineyard"];
+
+const fn with_alchemy() -> [&'static str; 46] {
+    let mut out = [""; 46];
+    let mut i = 0;
+    while i < DRUID_POOL.len() {
+        out[i] = DRUID_POOL[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < ALCHEMY.len() {
+        out[DRUID_POOL.len() + j] = ALCHEMY[j];
+        j += 1;
+    }
+    out
+}
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
-/// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 66] = joined(&joined::<57>(&joined::<53>(&DRUID_POOL, &SEASIDE), &MATS), &TRIGGERS);
+/// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
+pub const EVERY_CARD: [&str; 72] = joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &TRIGGERS);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -252,10 +272,11 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those and four
-/// more (42, `MAT_POOL`), or those and nine more (44, `TRIGGER_POOL`). Each draws,
-/// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
-/// ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those of 38 and
+/// the Alchemy cards (41, `ALCHEMY_POOL`), those of 40 and four more Seaside cards (42, `MAT_POOL`),
+/// or those of 42 and nine more (44, `TRIGGER_POOL`). Each draws, seed for seed, the kingdoms the
+/// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom
+/// without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
@@ -268,6 +289,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
+        41 => Some(&ALCHEMY_POOL),
         42 => Some(&MAT_POOL),
         44 => Some(&TRIGGER_POOL),
         _ => None,
@@ -578,7 +600,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 11] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -589,6 +611,8 @@ const TRASHING: [(CardId, u8); 11] = [
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
+    (id::APPRENTICE, 0),
+    (id::TRANSMUTE, 0),
     (id::THE_FLAMES_GIFT, 0),
 ];
 
@@ -2463,6 +2487,73 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     })
 }
 
+/// Philosopher's Stone's coins, from the sizes of the deck and the discard pile, which both
+/// players see: a fifth of the sum, rounded down, for each time the play follows the card.
+fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    if d.kind.asker != Asker::Turn(Phase::Treasure) || c != Choice::Card(id::PHILOSOPHERS_STONE) {
+        return None;
+    }
+    let fifth = (before.size(Loc::Deck(d.subject)) + before.size(Loc::Discard(d.subject))) / 5;
+    let follows = 1 + u16::from(reckless_pile(before) == Some(id::PHILOSOPHERS_STONE));
+    let (got, want) = (s.turn.coins - before.turn.coins, follows * fifth);
+    (got != want).then(|| format!("Philosopher's Stone gave {got} coins, the pile sizes say {want}"))
+}
+
+/// The choices of a card "costing up to" a number of coins alone, which is never a card with a
+/// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
+/// comparison the cards make.
+const COINS_ALONE: [CardId; 6] =
+    [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
+
+/// Also the gains of The Earth's Gift, and of Remodel and Mine when the card they trashed has no
+/// Potion in its cost (`trashed_potion`).
+fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<String> {
+    let Asker::Card(by) = d.kind.asker else { return None };
+    let coins_alone = match d.kind.step {
+        0 => COINS_ALONE.contains(&by),
+        1 => by == id::THE_EARTHS_GIFT || (TRASH_TO_GAIN.contains(&by) && !trashed_potion),
+        _ => false,
+    };
+    if !coins_alone {
+        return None;
+    }
+    let dear = legal.as_slice().iter().find_map(|&c| match c {
+        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) => Some(card),
+        _ => None,
+    })?;
+    Some(format!("{} offers {}, which costs a Potion", by.name(), dear.name()))
+}
+
+/// The cards whose gain is capped by the cost of the card they trash first.
+const TRASH_TO_GAIN: [CardId; 2] = [id::REMODEL, id::MINE];
+
+/// Keeps in `trashed_potion` whether the card last trashed to one of `TRASH_TO_GAIN` has a
+/// Potion in its cost.
+fn see_trash_to_gain(d: Decision, c: Choice, trashed_potion: &mut bool) {
+    if let (Asker::Card(by), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
+        if TRASH_TO_GAIN.contains(&by) {
+            *trashed_potion = info(card).cost.is_some_and(|cost| cost.potion);
+        }
+    }
+}
+
+/// The turn's Potions to spend: none when a turn begins, one more for each Potion played
+/// (the engine's count of plays, which `plays_match` checks), one less for a card bought with a
+/// Potion in its cost (Dominion-Alchemy-Rules p.2).
+fn potion_money(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    let bought = match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(Phase::Buy), 0, Choice::Card(card)) => info(card).cost.is_some_and(|cost| cost.potion),
+        _ => false,
+    };
+    let played = |s: &State| s.slot_of(id::POTION).map_or(0, |k| i64::from(s.turn.played.get(k)));
+    let want = match s.turn.number == before.turn.number {
+        true => i64::from(before.turn.potions) + played(s) - played(before) - i64::from(bought),
+        false => 0,
+    };
+    let got = i64::from(s.turn.potions);
+    (got != want).then(|| format!("the turn has {got} Potions to spend, the plays and purchases say {want}"))
+}
+
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
 /// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
@@ -2479,7 +2570,11 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
     };
     [Player::P0, Player::P1].map(|p| {
         let owned = cards_of(s, p);
-        let cards: i16 = owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum();
+        // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
+        let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
+        let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
+        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         cards + s.tokens[p.index()].vp
     })
 }
@@ -2531,6 +2626,8 @@ struct Game {
     triggers: Option<TriggerRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
+    /// `see_trash_to_gain`.
+    trashed_potion: bool,
     end: Option<State>,
     measure: Measure,
     bounds: Bounds,
@@ -2684,6 +2781,7 @@ impl Game {
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
             inherited: [0; Player::COUNT],
+            trashed_potion: false,
             end: None,
             measure: Measure::default(),
             bounds,
@@ -2700,6 +2798,7 @@ impl Game {
     /// Takes the agent's choice `c` in `s` and checks the step.
     fn step(&mut self, s: &mut State, c: Choice, chance: &mut Capped, steps: &mut Steps) {
         let d = s.decision().expect("a decision to answer");
+        let potion = potion_offered(d, &s.legal(), self.trashed_potion);
         let legal = s.legal().len();
         let mut plays = BTreeMap::new();
         let mut call = None;
@@ -2715,6 +2814,7 @@ impl Game {
             self.reserve.see(s, d, c, call);
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
+            see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
@@ -2753,6 +2853,7 @@ impl Game {
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
+            see_trash_to_gain(a.decision, a.choice, &mut self.trashed_potion);
             if let Some(r) = &mut self.druid {
                 r.see(None, &self.trashes, a.decision, a.choice);
             }
@@ -2780,7 +2881,11 @@ impl Game {
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
-            .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
+            .or_else(|| {
+                let found = unshown.or(owed).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found = found.or_else(|| potion_money(&before, s, d, c));
+                found.map(|e| (Failure::Invariant, e))
+            });
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
@@ -4062,6 +4167,90 @@ mod tests {
         assert!(forgot.started(&g.s, &started[1]).is_some_and(|e| e.contains("to come")));
     }
 
+    /// Hand-built: a Stone played over seven cards of deck and discard pile. The record is
+    /// silent on the step as it was, and reports one that gave other coins.
+    #[test]
+    fn the_stone_record_reports_a_wrong_count() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Philosopher's Stone"]);
+        g.arrange(P0, &[id::PHILOSOPHERS_STONE], &[id::COPPER; 4], &[], &[id::ESTATE; 3]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        let before = g.s;
+        let d = before.decision().expect("a decision");
+        let c = card(id::PHILOSOPHERS_STONE);
+        g.step(c);
+        assert_eq!(stone_coins(&before, &g.s, d, c), None);
+        for coins in [0, 2] {
+            let mut wrong = g.s;
+            wrong.turn.coins = before.turn.coins + coins;
+            assert!(stone_coins(&before, &wrong, d, c).is_some(), "{coins}");
+        }
+    }
+
+    #[test]
+    fn a_potion_cost_among_the_choices_up_to_coins_is_reported() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["University", "Village", "Familiar"]);
+        g.arrange(P0, &[id::UNIVERSITY], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::UNIVERSITY);
+        let d = g.s.decision().expect("a decision");
+        let mut legal = g.s.legal();
+        assert_eq!(potion_offered(d, &legal, false), None);
+        legal.push(card(id::FAMILIAR));
+        assert!(potion_offered(d, &legal, false).is_some());
+    }
+
+    /// Hand-built: Remodel's gain after an Estate and after a Familiar, with a Familiar among
+    /// the choices.
+    #[test]
+    fn a_potion_cost_after_a_trash_is_reported_only_without_a_potion_trashed() {
+        use crate::selfcheck::kit::*;
+        for (trashed, silent) in [(id::ESTATE, false), (id::FAMILIAR, true)] {
+            let mut g = Game::new(&["Remodel", "Familiar"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::REMODEL, trashed], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(id::REMODEL);
+            let mut seen = false;
+            see_trash_to_gain(g.s.decision().expect("a decision"), card(trashed), &mut seen);
+            g.step(card(trashed));
+            let d = g.s.decision().expect("a decision");
+            let mut legal = g.s.legal();
+            if !silent {
+                legal.push(card(id::FAMILIAR));
+            }
+            assert!(legal.as_slice().contains(&card(id::FAMILIAR)));
+            assert_eq!(potion_offered(d, &legal, seen).is_none(), silent, "{}", trashed.name());
+        }
+    }
+
+    /// Hand-built: a Potion played and a Familiar bought with it. The record is silent on both
+    /// steps as they were, and reports a Potion not added or not spent.
+    #[test]
+    fn the_potion_money_record_reports_a_wrong_count() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Familiar"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::POTION, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::GOLD));
+        for (choice, wrong) in [(id::POTION, 0), (id::FAMILIAR, 1)] {
+            if choice == id::FAMILIAR {
+                g.until(P0, Phase::Buy);
+            }
+            let before = g.s;
+            let d = before.decision().expect("a decision");
+            g.step(card(choice));
+            assert_eq!(potion_money(&before, &g.s, d, card(choice)), None);
+            let mut s = g.s;
+            s.turn.potions = wrong;
+            assert!(potion_money(&before, &s, d, card(choice)).is_some(), "{}", choice.name());
+        }
+    }
+
     /// The effects of every Duration that owes one are in what the player has when the
     /// start-of-turn window closes: Tide Pools discards two cards, a Ratcatcher called there
     /// trashes one, and coins pay Debt. What a wrong turn has is reported, but not a hand that an
@@ -5210,6 +5399,12 @@ pub(crate) mod kit {
             let mut rng = Capped::test(seed);
             let s = k.start(rules, &mut rng).expect("setup");
             Game { s, rng, max: Measure::default() }
+        }
+
+        /// Test setup: from here on a decision with one legal choice is returned, not answered
+        /// by the run loop.
+        pub(crate) fn ask_everything(&mut self) {
+            self.s.rules.auto_single = false;
         }
 
         pub(crate) fn slot(&self, c: CardId) -> Slot {

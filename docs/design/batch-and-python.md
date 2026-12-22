@@ -269,7 +269,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ### 比べ方（往復の確かめ）
 
-`Decoded` が、`debt`、`landscapes`、`mouse`、`inherited`、ターンの読み手、`traits` を行だけから読み戻し、`difference` が観測の読み手と比べる。区画は16で、`size` と `known` の比べも Possession の廃棄置き場の 2 区画を含む。バッチの検査 `lossless` の王国は、`selfcheck::pool` のうち、すべてのカードを `check_setup` が受け付ける最大のもの（36）で、Overlord、Way、Event、Trait を含む（`pool_kingdoms` と `WithCards` も、プールがランドスケープを持てば `random_kingdom_of` と同じに Way、Event、Trait を引く。ランドスケープのないプールは、前と同じ王国を引く）。`lossless` は対局を `par` で分けて走らせ、数は足し合わせるので、出力はスレッド数に依らない。`lossless_turns` は札のある観測の数を `possessed_trash=` と出す。例 `batch check` は、対局が 200 以上で、プールが Overlord、Way、Event を持つ時、`lossless_landscapes debt= mouse= inherited=` の 3 つの数が 0 でないことを要る。
+`Decoded` が、`debt`、`landscapes`、`mouse`、`inherited`、ターンの読み手、`traits` を行だけから読み戻し、`difference` が観測の読み手と比べる。区画は16で、`size` と `known` の比べも Possession の廃棄置き場の 2 区画を含む。バッチの検査 `lossless` の王国は、`full` の候補（下の「Rust の検査」）から引き、Overlord、Way、Event、Trait を含む（`pool_kingdoms` と `WithCards` も、プールがランドスケープを持てば `random_kingdom_of` と同じに Way、Event、Trait を引く。ランドスケープのないプールは、前と同じ王国を引く）。`lossless` は対局を `par` で分けて走らせ、数は足し合わせるので、出力はスレッド数に依らない。`lossless_turns` は札のある観測の数を `possessed_trash=` と出す。例 `batch check` は、対局が 200 以上で、プールが Overlord、Way、Event を持つ時、`lossless_landscapes debt= mouse= inherited=` の 3 つの数が 0 でないことを要る。
 
 `lossless` は、環境と同じターンの上限（`DEFAULT_TURN_LIMIT`）で対局を止めて `limited` に数え、`limited` が対局の `MAX_LIMITED_PERCENT` を超える時に失敗にする。上限の中で `DECISION_CAP` に届く対局（終わらないターン）と符号化の誤りは `capped` に数え、1 局でも失敗にする（テスト `a_game_past_the_turn_limit_is_limited_in_the_lossless_tally`、`a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails`）。上限に届く対局がなぜ起きるかは [capped-games.md](../research/capped-games.md) にある。
 
@@ -306,7 +306,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は、候補のどの札を入れた対局も `encode::check_setup` が受け入れる一番大きい候補で、CI はこれを使う。それより大きい候補が断られた時は、番号と理由を出す。今は Druid のある候補 38 と Tomb のある候補 37 が断られて 36 を走らせるので、Pooka はこの検査に出ない。Pooka と Cursed Gold の行は、単体テスト `a_row_gives_back_a_deck_with_an_heirloom` が読み戻す）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は番号のある候補ではなく、準備が受け入れる全部の札（`selfcheck::EVERY_CARD`）から、その札を入れた対局を `encode::check_setup` が断るものを除いた候補で、実行のたびに計算する（`batchcheck::full_pool`）ので、足した札は一覧を直さずに入る。CI（`ci/checks/40-python.sh`）はこれを使う。除いた札は理由とともに出す。今の除外は Druid、Haven、Island、Native Village、Tomb である）:
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
@@ -379,7 +379,7 @@ Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数>
 README の「What encoding version 3 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_3_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
 - ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
-- トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す 57 枚の王国カードでは、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe が待っている項目を作る。
+- トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す 62 枚の王国カードでは、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe が待っている項目を作る。
 - 選んでいる途中（`Own::selected`）: Cellar や Chapel のような集合を選ぶ決定で、決める人がすでに選んだ札。選んだ後の行が選ぶ前の行とバイト単位で等しいことがあり、記憶のない方策は何を選んだかを知れない。
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
 - フレーム（`Stack`、`unreached`）: 止まっているカードの効果の公開の欄と、観測が隠せなかったフレームの欄の数（`Observation::unreached`。準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる）。方策は尋ねられている決定（`asker`、`step`）は見えるが、尋ねた効果が持っているものは見えない。

@@ -126,4 +126,20 @@ mod tests {
         assert!(g.past_actions());
         assert_eq!(g.size(Loc::Discard(P0)), discard);
     }
+
+    /// The cap holds a Potion only when the trashed card's cost does (Dominion-Alchemy-Rules p.2).
+    #[test]
+    fn the_cap_admits_a_potion_cost_only_after_one() {
+        for (trashed, admitted) in [(id::PROVINCE, false), (id::FAMILIAR, true)] {
+            let mut g = Game::new(&["Remodel", "Familiar", "Transmute", "Vineyard"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::REMODEL, trashed], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(id::REMODEL);
+            g.step(card(trashed));
+            for dear in [id::TRANSMUTE, id::VINEYARD] {
+                assert_eq!(g.legal().contains(&card(dear)), admitted, "{} after {}", dear.name(), trashed.name());
+            }
+        }
+    }
 }

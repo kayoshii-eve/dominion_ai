@@ -86,21 +86,34 @@ impl Decide<Sentry> for FateOf {
 /// Carries out the fates of the cards looked at, from the top.
 fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[Fate]) {
     let owner = me.owner();
-    let at = |f: Fate, among: &[Fate]| among.iter().position(|&x| x == f).map(|i| i as u8);
-    if fates == [Fate::Trash; 2] {
-        p.trash_top(owner, 2);
-        return;
+    let (mut trash, mut discard, mut back) = (Vec::new(), Vec::new(), 0);
+    for (i, fate) in (0..).zip(fates) {
+        match fate {
+            Fate::Trash => trash.push(i),
+            // By then the cards trashed above it have left.
+            Fate::Discard => discard.push(i - trash.len() as u8),
+            Fate::Back => back += 1,
+        }
     }
-    if let Some(i) = at(Fate::Trash, fates) {
-        p.trash_from_deck(owner, i);
+    match trash[..] {
+        [] => {}
+        [i] => {
+            p.trash_from_deck(owner, i);
+        }
+        _ => {
+            p.trash_top(owner, 2);
+        }
     }
-    let left: Vec<Fate> = fates.iter().copied().filter(|&f| f != Fate::Trash).collect();
-    if left == [Fate::Discard; 2] {
-        p.discard_top(owner, 2);
-    } else if let Some(i) = at(Fate::Discard, &left) {
-        p.discard_from_deck(owner, i);
+    match discard[..] {
+        [] => {}
+        [i] => {
+            p.discard_from_deck(owner, i);
+        }
+        _ => {
+            p.discard_top(owner, 2);
+        }
     }
-    if left == [Fate::Back; 2] {
+    if back == 2 {
         p.ask(Order { me });
     }
 }
