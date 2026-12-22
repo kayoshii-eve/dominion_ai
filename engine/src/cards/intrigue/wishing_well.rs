@@ -82,4 +82,16 @@ mod tests {
         assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Deck(P0))), (0, 2));
         assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 1));
     }
+
+    /// The reveal shuffles when the draw took the last card.
+    #[test]
+    fn the_reveal_shuffles_the_discard_pile() {
+        let mut g = Game::new(&["Wishing Well"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::WISHING_WELL], &[id::COPPER], &[], &[id::GOLD]);
+        g.action_phase();
+        g.play(id::WISHING_WELL);
+        g.step(card(id::GOLD));
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Deck(P0))), (1, 0));
+    }
 }

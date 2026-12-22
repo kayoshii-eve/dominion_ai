@@ -173,4 +173,20 @@ mod tests {
         g.step(Choice::Mode(1));
         assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Hand(P1))), (4, 5));
     }
+
+    /// Under Throne Room the hands are cycled twice; an empty hand still draws four.
+    #[test]
+    fn under_throne_room() {
+        let mut g = Game::new(&["Minion", "Throne Room"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::THRONE_ROOM, id::MINION], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::MINION));
+        g.step(Choice::Mode(1));
+        assert_eq!(g.size(Loc::Hand(P0)), 4);
+        g.step(Choice::Mode(0));
+        assert_eq!((g.coins(), g.actions(), g.size(Loc::Hand(P0))), (2, 2, 4));
+    }
 }

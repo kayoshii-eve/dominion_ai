@@ -88,6 +88,7 @@ holds!(Second { owner } cards { first });
 
 #[cfg(test)]
 mod tests {
+    use crate::Rules;
     use crate::selfcheck::kit::*;
 
     /// Two different ones: the first chosen is not offered again.
@@ -102,5 +103,40 @@ mod tests {
         assert_eq!(g.coins(), 0);
         g.step(Choice::Mode(0));
         assert_eq!((g.coins(), g.size(Loc::Hand(P0)), g.actions(), g.buys()), (1, 1, 0, 1));
+    }
+
+    /// Used where it lies (Band of Misfits), twice (Throne Room, chosen anew each time) and by
+    /// the Way of the Mouse.
+    #[test]
+    fn where_it_lies_twice_and_by_the_way() {
+        let mut g = Game::new(&["Pawn", "Band of Misfits", "Throne Room"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::BAND_OF_MISFITS], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::BAND_OF_MISFITS);
+        g.step(card(id::PAWN));
+        g.step(Choice::Mode(2));
+        g.step(Choice::Mode(3));
+        assert_eq!((g.buys(), g.coins()), (2, 1));
+
+        let mut g = Game::new(&["Pawn", "Throne Room"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::THRONE_ROOM, id::PAWN], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::PAWN));
+        for m in [2, 3, 1, 3] {
+            g.step(Choice::Mode(m));
+        }
+        assert_eq!((g.buys(), g.coins(), g.actions()), (2, 2, 1));
+
+        let mut g = Game::mouse(&["Village"], "Pawn", Rules { auto_single: false }, 17);
+        g.arrange(P0, &[id::VILLAGE], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.step(card(id::WAY_OF_THE_MOUSE));
+        g.step(Choice::Mode(1));
+        g.step(Choice::Mode(2));
+        assert_eq!((g.actions(), g.buys()), (1, 2));
     }
 }

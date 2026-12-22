@@ -1328,6 +1328,9 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（Druid か Tactician がある）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
 - 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を、足した順に持つ。Druid や Alchemy の札と Seaside の札が同じ対局に入るのはこのプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
+- 自己検査のプール 52（`INTRIGUE_POOL`）: プール 40 と 41 の札と、Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier。40 と 41 までのプールの対局は変わらない。
+- Intrigue の記録: Duke の点は持ち札の Duchy の枚数から数え直す。Harem、Mill、Nobles の点も数え直しに入る。Swindler の廃棄は選択ではないので、`TrashRecord` は公開のログにある、手番でない人の山札の一番上からの廃棄を数える。
+- Wishing Well の名前の選択肢は、その対局にある全部の札（`Among::kinds`）である。名指した名前は両方のプレイヤーのログに残る（`view::said_aloud`）。観測の行には入らない。
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
 - `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
 

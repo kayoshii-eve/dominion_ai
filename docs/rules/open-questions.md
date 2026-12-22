@@ -985,7 +985,7 @@
   - A. どちらも起きない。Ironworks と同じ扱いである。
   - B. 山札の上には置けないが、操る人が獲得した札が勝利点なら Curse は起きる。この場合、当たるのは操る人である（2人戦）。
 - 回答（2026-12-22、出典から）: A。山札の上に置くことも Curse も、獲得した札を見る効果である。出典: 日本語のドミニオン wiki の Possession のページ（2026-11-14 の版）。反映先: [cards/intrigue.md](cards/intrigue.md) の Replace。
-  - エンジンで変えるもの: Replace はまだないので、実装する時にこの答えに従う。
+  - エンジンで変えるもの: なし。Replace はこの答えに従う（`engine/src/cards/intrigue/replace.rs`）。
 
 ## Q-0162 Harem は今の版で名前が変わっているか
 

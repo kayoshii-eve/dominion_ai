@@ -68,4 +68,31 @@ mod tests {
         g.play(id::COURTYARD);
         assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0))), (0, 1));
     }
+
+    /// Two worlds that differ only in the card put back look the same to the other player.
+    #[test]
+    fn the_other_player_cannot_tell_which_card_went_back() {
+        let world = |back: CardId| {
+            let mut g = Game::new(&["Courtyard"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::COURTYARD, id::GOLD, id::SILVER], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::COURTYARD);
+            g.step(card(back));
+            g.s.observe(P1)
+        };
+        assert!(world(id::GOLD) == world(id::SILVER));
+    }
+
+    /// The draw shuffles in the middle; the card put back lies on what is left.
+    #[test]
+    fn with_a_shuffle_in_the_middle_of_the_draw() {
+        let mut g = Game::new(&["Courtyard"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::COURTYARD], &[id::GOLD], &[], &[id::SILVER, id::SILVER, id::SILVER]);
+        g.action_phase();
+        g.play(id::COURTYARD);
+        g.step(card(id::GOLD));
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0)), g.seen(P0, Loc::Deck(P0), id::GOLD)), (2, 2, 1));
+    }
 }

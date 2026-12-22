@@ -145,4 +145,21 @@ mod tests {
         let g = played(&[id::REPLACE, id::ESTATE], &[id::MOAT], id::MILL);
         assert_eq!(after(&g, id::MILL), (1, 0, 0));
     }
+
+    /// In a possessed turn the possessor gains, and neither the deck nor a Curse follows.
+    #[test]
+    fn in_a_possessed_turn_nothing_follows_the_gain() {
+        let mut g = Game::new(&["Replace", "Mill", "Possession"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::REPLACE, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        g.play(id::REPLACE);
+        g.step(card(id::ESTATE));
+        g.step(card(id::MILL));
+        assert_eq!((g.count(Loc::Discard(P0), id::MILL), g.count(Loc::Discard(P0), id::CURSE)), (1, 0));
+        assert_eq!(g.count(Loc::Deck(P1), id::MILL), 0);
+    }
 }

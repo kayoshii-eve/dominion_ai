@@ -104,6 +104,7 @@ holds!(Choose { owner, taken, left });
 #[cfg(test)]
 mod tests {
     use crate::decision::Asker;
+    use crate::turn::Step;
     use crate::selfcheck::kit::*;
 
     fn shown(c: CardId) -> Game {
@@ -141,5 +142,22 @@ mod tests {
         g.action_phase();
         g.play(id::COURTIER);
         assert!(!matches!(g.asks(), Some((_, Asker::Card(_), _))));
+    }
+
+    /// An Estate under Inheritance is a Victory, an Action and a Command card: three choices.
+    #[test]
+    fn an_inherited_estate_has_three_types() {
+        let mut g = Game::traits(&["Courtier", "Village"], &["Inheritance"], &[]);
+        g.ask_everything();
+        let k = g.slot(id::VILLAGE);
+        g.run_steps(&[Step::Inherit { player: P0, card: Some(k) }]);
+        g.arrange(P0, &[id::COURTIER, id::ESTATE], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::COURTIER);
+        g.step(card(id::ESTATE));
+        for m in [0, 1, 2] {
+            g.step(Choice::Mode(m));
+        }
+        assert_eq!((g.actions(), g.buys(), g.coins()), (1, 2, 3));
     }
 }

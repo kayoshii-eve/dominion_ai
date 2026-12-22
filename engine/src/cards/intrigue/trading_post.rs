@@ -72,4 +72,20 @@ mod tests {
         g.step(card(id::ESTATE));
         assert_eq!((g.count(Loc::Hand(P0), id::SILVER), g.size(Loc::Hand(P0))), (0, 0));
     }
+
+    /// In a possessed turn the Silver goes to the possessor's discard pile.
+    #[test]
+    fn in_a_possessed_turn_the_possessor_gets_the_silver() {
+        let mut g = Game::new(&["Trading Post", "Possession"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::TRADING_POST, id::COPPER, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        g.play(id::TRADING_POST);
+        g.step(card(id::COPPER));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.count(Loc::Hand(P1), id::SILVER)), (1, 0));
+    }
 }

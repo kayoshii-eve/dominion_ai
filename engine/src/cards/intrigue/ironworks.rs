@@ -70,6 +70,7 @@ holds!(Gained { owner });
 
 #[cfg(test)]
 mod tests {
+    use crate::turn::Step;
     use crate::selfcheck::kit::*;
 
     fn gain(c: CardId) -> Game {
@@ -105,5 +106,19 @@ mod tests {
         g.play(id::IRONWORKS);
         g.step(card(id::MILL));
         assert_eq!((g.actions(), g.size(Loc::Hand(P1)), g.count(Loc::Discard(P0), id::MILL)), (0, 0, 1));
+    }
+
+    /// An Estate gained by an Inheritance owner in their own turn is an Action and a Victory.
+    #[test]
+    fn an_inherited_estate_gives_an_action_and_a_card() {
+        let mut g = Game::traits(&["Ironworks", "Village"], &["Inheritance"], &[]);
+        g.ask_everything();
+        let k = g.slot(id::VILLAGE);
+        g.run_steps(&[Step::Inherit { player: P0, card: Some(k) }]);
+        g.arrange(P0, &[id::IRONWORKS], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::IRONWORKS);
+        g.step(card(id::ESTATE));
+        assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (1, 1));
     }
 }
