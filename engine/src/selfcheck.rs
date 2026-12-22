@@ -1067,8 +1067,10 @@ struct Kept {
     by: CardId,
     host: PlayRef,
     card: CardId,
-    /// Its plays still to show in the log, and what those shown owe.
+    /// Its plays still to show in the log, whether the first of them has, and what those shown
+    /// owe.
     left: u8,
+    entered: bool,
     owes: i64,
 }
 
@@ -1138,7 +1140,7 @@ impl OwedRecord {
             // Tactician is left out: whether a play of it owes is read from the next act.
             let owing = card != id::TACTICIAN && OWING.iter().any(|&(c, _)| c == card);
             if let (Some(me), true, false) = (play, owing, in_place) {
-                self.kept.push(Kept { player: d.subject, by, host: me.host, card, left: times, owes: 0 });
+                self.kept.push(Kept { player: d.subject, by, host: me.host, card, left: times, entered: false, owes: 0 });
             }
         }
         if let (Asker::Card(id::BARGE), 0, Choice::Mode(1), Some((p, id::BARGE, n))) =
@@ -1209,9 +1211,16 @@ impl OwedRecord {
                             *self.by[player.index()].entry(card).or_default() += n;
                         }
                         self.latest = Some((player, card, n));
-                        let of = |k: &Kept| (k.player, k.card) == (player, card) && k.left > 0;
+                        // The first play of a pick enters play straight after it; the ones after
+                        // it play that card again. Any other play of the name is another card's,
+                        // one a Vassal plays in between for one.
+                        let of = |k: &Kept| {
+                            let its_own = how == Play::Again || !k.entered;
+                            (k.player, k.card) == (player, card) && k.left > 0 && its_own
+                        };
                         if let Some(i) = self.kept.iter().rposition(of).filter(|_| !replay) {
                             self.kept[i].left -= 1;
+                            self.kept[i].entered = true;
                             self.kept[i].owes += owed;
                             self.latest_kept = Some(i);
                         }
@@ -5352,6 +5361,48 @@ mod tests {
         }
         assert_eq!(picked, 2);
         assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// Plays `script` under the record until turn 3, then `Stop` where it is legal and the first
+    /// legal choice elsewhere, and returns the record's finding and the Throne Rooms and
+    /// Enlarges in play at the start of turn 2.
+    fn throned_enlarge_by_the_mouse(script: &[Option<CardId>]) -> (Option<String>, [u8; 2]) {
+        use kit::*;
+        let rules = Rules { auto_single: false };
+        let mut g = Game::mouse(&["Throne Room", "Enlarge"], "Vassal", rules, 17);
+        let top = [id::ENLARGE, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &[id::THRONE_ROOM, id::ENLARGE, id::ESTATE, id::ESTATE], &top, &[], &[]);
+        g.action_phase();
+        let most = usize::MAX;
+        let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+        let mut steps = Steps::measuring();
+        let (mut script, mut next_turn) = (script.iter().peekable(), [0, 0]);
+        while game.failure.is_none() && g.s.turn.number < 3 {
+            let legal = g.legal();
+            let c = script.next_if(|&&c| legal.contains(&c.map_or(Choice::Stop, Choice::Card)));
+            let c = c.map(|c| c.map_or(Choice::Stop, Choice::Card)).unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            let turn = g.s.turn.number;
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+            if turn == 1 && g.s.turn.number == 2 {
+                next_turn = [id::THRONE_ROOM, id::ENLARGE].map(|c| g.count(Loc::InPlay(P0), c));
+            }
+        }
+        assert_eq!(script.next(), None, "the whole script was played");
+        (game.failure.map(|f| f.1), next_turn)
+    }
+
+    /// A Throne Room plays an Enlarge by Way of the Mouse both times, and the Mouse's Vassal
+    /// plays a second Enlarge: that play is not the Throne Room's, which is discarded (PL p.3).
+    /// Followed the second time, the Throne Room's Enlarge owes an effect and keeps it.
+    #[test]
+    fn the_owed_record_keeps_a_throne_room_only_for_its_own_plays() {
+        let (enlarge, mouse) = (id::ENLARGE, id::WAY_OF_THE_MOUSE);
+        // `None` is `Stop`: the play follows its own instructions.
+        let [tr, e, m] = [id::THRONE_ROOM, enlarge, mouse].map(Some);
+        let both = [tr, e, m, e, None, m];
+        assert_eq!(throned_enlarge_by_the_mouse(&both), (None, [0, 1]));
+        let first = [tr, e, m, e, None, None];
+        assert_eq!(throned_enlarge_by_the_mouse(&first), (None, [1, 2]));
     }
 
     /// The same game with the pick noted under a Throne Room, which is not in play: the start of

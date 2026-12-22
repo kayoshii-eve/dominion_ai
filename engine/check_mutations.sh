@@ -894,6 +894,9 @@ expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
 expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
   "edit src/selfcheck.rs 's/if by != id::TACTICIAN \&\& by != id::BARGE \{/if by != id::TACTICIAN \&\& by != id::BARGE \&\& false {/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect owed_record_credits_another_card_s_play_to_the_throne_room "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let its_own = how == Play::Again \|\| !k\.entered;/let its_own = true;/'" \
+  "the_owed_record_keeps_a_throne_room_only_for_its_own_plays"
 expect started_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
