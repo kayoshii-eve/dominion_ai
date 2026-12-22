@@ -7,7 +7,7 @@ so batches of different games can differ in ``k``.
 Card slots, one per kind of the row's game, in the row's order:
 
     card          (n, k)             int64    card number; 0 in an absent slot
-    counts        (n, k, 17)         float32  cards of the kind / 10: the 16 zones of ``ZONE_NAMES``,
+    counts        (n, k, 17)         float32  cards of the kind / 10: the 16 zones of ``layout.ZONES``,
                                               then the other player's ``unknown`` cards
     present       (n, k)             bool     false past the game's kinds
 
@@ -42,18 +42,17 @@ CARDS = ACTIONS - FIRST_CARD
 NO_CARD = CARDS
 SCALE = np.float32(10)
 
-ZONE_NAMES: tuple[str, ...] = tuple(layout.ZONES)
-COUNTS = len(ZONE_NAMES) + 1
-CONTEXT = len(layout.PHASES) + 7 + len(ZONE_NAMES)
+COUNTS = len(layout.ZONES) + 1
+CONTEXT = len(layout.PHASES) + 7 + len(layout.ZONES)
 
 
 def _other_seat(zone: str) -> int:
     swapped = zone[:-1] + {"0": "1", "1": "0"}.get(zone[-1], zone[-1])
-    return ZONE_NAMES.index(swapped)
+    return layout.ZONES.index(swapped)
 
 
-# ``_ORDER[viewer]`` lists the row's zones in the order of ``ZONE_NAMES`` seen from ``viewer``.
-_ORDER = np.array([range(len(ZONE_NAMES)), [_other_seat(z) for z in ZONE_NAMES]], np.intp)
+# ``_ORDER[viewer]`` lists the row's zones in the order of ``layout.ZONES`` seen from ``viewer``.
+_ORDER = np.array([range(len(layout.ZONES)), [_other_seat(z) for z in layout.ZONES]], np.intp)
 
 
 class Features(NamedTuple):
@@ -87,7 +86,7 @@ def featurize(obs: np.ndarray, mask: np.ndarray) -> Features:
     context[rows, layout.get(obs, "phase")] = 1
     asker_kind = layout.get(obs, "asker_kind")
     turn = layout.get(obs, "turn_number").astype(np.int64)
-    numbers = context[:, len(layout.PHASES) : -len(ZONE_NAMES)]
+    numbers = context[:, len(layout.PHASES) : -len(layout.ZONES)]
     numbers[:, 0] = asker_kind
     numbers[:, 1] = layout.get(obs, "step") / SCALE
     numbers[:, 2] = (turn + 1 - viewer) // 2 / SCALE
@@ -95,7 +94,7 @@ def featurize(obs: np.ndarray, mask: np.ndarray) -> Features:
     numbers[:, 4] = viewer
     numbers[:, 5] = layout.get(obs, "turn_player") == viewer
     numbers[:, 6] = layout.get(obs, "subject") == viewer
-    context[:, -len(ZONE_NAMES) :] = layout.get(obs, "size")[rows[:, None], order] / SCALE
+    context[:, -len(layout.ZONES) :] = layout.get(obs, "size")[rows[:, None], order] / SCALE
 
     context_card = np.empty((n, 2), np.int64)
     context_card[:, 0] = np.where(asker_kind == 1, layout.get(obs, "asker"), NO_CARD)
