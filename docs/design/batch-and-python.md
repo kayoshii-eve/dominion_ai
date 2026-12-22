@@ -23,6 +23,47 @@ s.step(int(s.legal_mask().argmax()))
 
 方策は `policy(obs, mask) -> actions` の形の関数である。`obs` は決めるプレイヤーの観測（`int16`、1行 1,952 個）、`mask` は 792 個の行動のうち合法なもの（`bool`）で、答えは行動の番号である。方策がエンジンから受け取るのは、この2つだけである。
 
+## 1人で打つ形（`dominion.solitaire`）
+
+1段目の学習は1人で打つ。形と課題の組は [one-player-form.md](one-player-form.md) にある。`dominion.solitaire` は `VecEnv` の片方の席（エージェント B）を何もしない空席にして、学習者（エージェント A）の行だけを方策に渡す。
+
+```python
+from dominion import VecEnv, policies, solitaire
+
+env = VecEnv(n=64, seed=1, kingdom=solitaire.SETS["First Game"])
+result = solitaire.run(env, policies.BigMoney(seed=1), games=200, province_points=True)
+print(result.summary())
+```
+
+受け渡すものは3つ。
+
+- 方策が受け取るもの: 学習者が決める行の `obs` と `mask` の写し。行の数は呼び出しごとに違い、1 から `env.n` である。
+- 方策が返すもの: 受け取った行ごとの行動の番号。
+- 終わった対局が出すもの: `Ended`。対局の番号、上限で切れたか、届いた Province の目標と学習者のターン、目標 3 に届いたターン、学習者と空席の点を持つ。上限で切れた対局は点を持たず、目標 3 には届かない。
+
+自分で回すなら `Driver` を使う。`rows`、`obs`、`mask`、`game` が学習者の分で、`step(actions)` は全部の対局を1手進めて、終わった対局の一覧を返す。空席だけが決める時は `rows` が空で、`step` には空の整数の配列を渡す。対局の番号 k の `Ended` は、答えがその行だけで決まる方策なら、並べる数によらない。
+
+`run` は、終わった順の最初の `games` 局を集める。どの対局が入るかは並べる数で変わり、短い対局に偏る。First Game の `piles`、2,000 局の3山の平均は、64、256、1,024 行で 34.82、34.73、34.59 だった（`python/` で `uv run --locked python examples/solitaire.py --games 2000 --rows <行の数> --seed 1 --learner piles`）。決まった対局の組を測るには、`Driver` で番号が N 未満の対局を全部終わらせて集める。
+
+学習者のターンの数は追加ターンのない王国でだけ正しい。6組はそうだが、`Driver` は王国を確かめない。テストは `python/tests/test_solitaire.py` にある。
+
+## 学習の環境（`dominion.solitaire_env`）
+
+`SolitaireEnv(n, seed, kingdom, goal, limit)` は、`dominion.solitaire` の1つの目標を課題にして、PPO の経験を集める。上限 `limit` は自分のターンの数（既定 100）で、エンジンの `turn_limit` はその 2 倍にする。
+
+```python
+from dominion import policies, solitaire
+from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+
+env = SolitaireEnv(n=64, seed=1, kingdom=solitaire.SETS["First Game"], goal=2)
+policy = policies.BigMoney(seed=1)
+window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128)])
+```
+
+データの形は、決定に通し番号 `id` を付けた平らな配列である。`env.ids`、`env.game`、`env.obs`、`env.mask` は今答える決定（学習者のものだけ、1 から `n` 個）で、`step` は前の決定のうち結果が分かったものを `Resolved` で返す。`Resolved` は `id`、`game`、`reward`、`terminated`、`truncated`、`next`（同じ対局の次の決定の番号、課題の終わりなら -1）を持ち、各 `id` は1回だけ現れる。空席が打つ間の決定は結果が出ていないので、回しは対局ごとに多くて1つを次の区切りへ持ち越す。`advantages(resolved, values, gamma, lam, first_id)` は番号で引いた価値の配列から GAE と λ 収益を出し、区切りで後ろが切れた決定は次の決定の価値で継ぐ。
+
+報酬の付く決定、課題の終わりと打ち切り、目標 1 の後の扱いは、モジュールの docstring にある。テストは `python/tests/test_solitaire_env.py` にある。
+
 ## 統括の決めたこと
 
 ### 1. 方策が受け取るものは観測だけから作る
