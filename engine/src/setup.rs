@@ -1434,6 +1434,8 @@ mod tests {
             "Haven cont",
             "Haven starts",
             "Royal Blacksmith cont",
+            "Legionary plan",
+            "Legionary cont",
             "Chariot Race cont",
             "Sacrifice plan",
         ];
