@@ -20,7 +20,7 @@ use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::Kingdom;
 use crate::state::{Heir, Rules, State};
-use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
+use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
@@ -4395,7 +4395,7 @@ mod tests {
     use super::*;
     use crate::frame::Frame;
     use crate::ids::Slot;
-    use crate::turn::{offers_debt, score, About, When, Window};
+    use crate::turn::{offers_debt, score, About, Window};
 
     /// The last mode is paying off Debt and nothing else (`Choice::PAY_DEBT`, Q-0021). Games of
     /// both agents over every accepted card, every decision returned: at each decision, as it is
