@@ -524,7 +524,7 @@ pub mod check {
     use std::collections::HashMap;
     use std::fmt;
 
-    use super::{accepted_kingdom_cards, actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
+    use super::{actor_row, game_seeds, outcome, Buffers, VecEnv, DEFAULT_TURN_LIMIT};
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
@@ -584,15 +584,16 @@ pub mod check {
         mask.iter().enumerate().filter(|(_, &m)| m).nth(k).map(|(i, _)| i as u16).expect("k < n")
     }
 
-    /// The kingdom cards setup accepts among `pool`, ten at random per game. Over
+    /// The kingdom cards of `pool`, ten at random per game, those a row has no field for too:
+    /// `encode::check_setup` is what refuses them. Over
     /// `selfcheck::BASE_SET` it draws, seed for seed, the kingdoms `random_kingdoms` drew while
     /// setup accepted those 26 cards alone.
     pub fn pool_kingdoms(pool: &[&str]) -> PoolKingdoms {
         let (cards, ways) = split_pool(pool);
+        let mut piles: Vec<CardId> = cards.iter().map(|n| CardId::by_name(n).expect("a card")).collect();
+        piles.sort();
         PoolKingdoms {
-            piles: UniformKingdom {
-                pool: accepted_kingdom_cards().into_iter().filter(|c| cards.contains(&c.name())).collect(),
-            },
+            piles: UniformKingdom { pool: piles },
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),
         }
@@ -628,10 +629,10 @@ pub mod check {
     pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
 
     /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
-    /// refusal of each larger one.
+    /// refusal of each larger one. Pool 0 holds every other.
     pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
         let mut refused = Vec::new();
-        for n in (0..=usize::from(u8::MAX)).rev() {
+        for n in std::iter::once(0).chain((1..=usize::from(u8::MAX)).rev()) {
             match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
                 None => {}
                 Some(Some(e)) => refused.push((n, e)),
@@ -1719,6 +1720,7 @@ mod tests {
         let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
         let (n, _) = check::largest_pool(&encode::check_setup);
         assert!(n >= 35, "every pool up to the Event's encodes: {n}");
+        assert_eq!(check::largest_pool(&|_| Ok(())).0, 0, "every card setup accepts");
         for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
             let (n, refused) = check::largest_pool(&without(card));
             assert_eq!(n, largest, "without {card}");

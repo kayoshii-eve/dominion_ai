@@ -223,6 +223,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// Keeps no act that moves a card (`Journal::of_plays`).
+    plays_only: bool,
 }
 
 /// The multiset `a` less `b`, as card ids, in slot order.
@@ -237,6 +239,16 @@ fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
 }
 
 impl Journal {
+    /// A journal of what was played, bought, received and turned over, without the moves: they
+    /// cost a copy of the owner's zones each.
+    pub(crate) fn of_plays() -> Journal {
+        Journal { plays_only: true, ..Journal::default() }
+    }
+
+    pub(crate) fn keeps_moves(&self) -> bool {
+        !self.plays_only
+    }
+
     /// A move `owner`'s cards made, with `controller` deciding for `owner`, given the owner's
     /// zones and the trash before and after it (`Zones::apply`). An act that moved nothing is
     /// not kept.
@@ -321,6 +333,7 @@ impl Journal {
     #[cfg(test)]
     pub(crate) fn seen_in_full(&self) -> Vec<Entry> {
         let all = Journal {
+            plays_only: false,
             acts: self
                 .acts
                 .iter()
@@ -763,7 +776,8 @@ mod tests {
             );
             seen[at] = true;
             // Every play is public: the other player sees it as its owner does.
-            let journal = Journal { acts: vec![Act::Played { player: P0, card: id::VILLAGE, how }] };
+            let acts = vec![Act::Played { player: P0, card: id::VILLAGE, how }];
+            let journal = Journal { acts, ..Journal::default() };
             let entry = Entry::Played { player: P0, card: id::VILLAGE, how };
             assert_eq!([journal.seen_by(P0), journal.seen_by(P1)], [vec![entry.clone()], vec![entry]], "{how:?}");
         }

@@ -9,12 +9,12 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Player, Slot, Types};
-use crate::state::{Inline, State, STACK_CAP};
+use crate::state::{Inline, Pending, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
     Treasures, TurnKind, When, Window,
 };
-use crate::zones::PlayRef;
+use crate::zones::{Counts, PlayRef};
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
 /// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
@@ -64,6 +64,17 @@ pub(crate) struct Steps {
     auto: Vec<Auto>,
     /// Whether what the running play sets up for a later turn stands (`lasts`).
     lasts: bool,
+    /// With `measure`: the turns started since the last `take_started`, for the self-check's
+    /// record of the effects a turn starts with.
+    started: Vec<Started>,
+}
+
+/// The start of a turn, before its first effect: what waits, and the cards in play.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Started {
+    pub player: Player,
+    pub pending: Pending,
+    pub in_play: [Counts; Player::COUNT],
 }
 
 /// A decision the run loop answered itself, with what the self-check's counters read of the
@@ -150,7 +161,14 @@ struct Deferred {
 
 impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
-        Steps { planned: Spill::new(), deferred: Spill::new(), measure: None, auto: Vec::new(), lasts: true }
+        Steps {
+            planned: Spill::new(),
+            deferred: Spill::new(),
+            measure: None,
+            auto: Vec::new(),
+            lasts: true,
+            started: Vec::new(),
+        }
     }
 
     /// A `Steps` that records the highest values the self-check reports.
@@ -165,6 +183,11 @@ impl Steps {
     /// The decisions the run loop answered itself since the last call, with their answers.
     pub(in crate::kernel) fn take_auto(&mut self) -> Vec<Auto> {
         std::mem::take(&mut self.auto)
+    }
+
+    /// The turns started since the last call, in order.
+    pub(in crate::kernel) fn take_started(&mut self) -> Vec<Started> {
+        std::mem::take(&mut self.started)
     }
 
     /// Frames planned and not flushed yet.
@@ -196,10 +219,12 @@ impl Steps {
         }
     }
 
-    /// A turn of `kind` started. When measuring, an extra turn is counted.
-    pub(in crate::kernel) fn turn_started(&mut self, kind: crate::turn::TurnKind) {
+    /// The turn of `s` started. When measuring, an extra turn is counted.
+    pub(in crate::kernel) fn turn_started(&mut self, s: &State) {
         if let Some(m) = &mut self.measure {
-            match kind {
+            let in_play = [Player::P0, Player::P1].map(|p| s.zones.in_play(p));
+            self.started.push(Started { player: s.turn.player, pending: s.pending, in_play });
+            match s.turn.kind {
                 crate::turn::TurnKind::Normal => {}
                 crate::turn::TurnKind::Outpost => m.extra_turns[0] += 1,
                 crate::turn::TurnKind::Possessed => m.extra_turns[1] += 1,
@@ -812,10 +837,12 @@ impl State {
         }
     }
 
-    /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it.
+    /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it, or
+    /// the nearest `NextPlay` for a play again by a Royal Carriage, which has no `Resolved` and runs
+    /// inside the window of the play it repeats (`Step::Replay`).
     pub(crate) fn deciding_play(&self) -> Option<Me> {
         self.stack.as_slice().iter().rev().find_map(|f| match *f {
-            Frame::Engine(EngineFrame::Resolved { me, .. }) => Some(me),
+            Frame::Engine(EngineFrame::Resolved { me, .. } | EngineFrame::NextPlay { me, .. }) => Some(me),
             _ => None,
         })
     }

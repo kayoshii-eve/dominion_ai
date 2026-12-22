@@ -28,8 +28,12 @@ fn main() -> ExitCode {
     let (games, playouts, pairs, seed) = (arg(0, 1000), arg(1, 5), arg(2, 1000), arg(3, 1));
     let turn_cap = u16::try_from(arg(4, 1000)).expect("a turn cap below 65536");
     let n = arg(5, KINGDOM_CARDS.len() as u64);
-    let pool = selfcheck::pool(n as usize)
-        .unwrap_or_else(|| panic!("a pool of 26, of 29 to {} cards, 34 to 38, 40 or 42, not {n}", KINGDOM_CARDS.len()));
+    let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
+        panic!(
+            "a pool of 26, of 29 to {} cards, 34 to 38, 40, 42, or 0 (every card setup accepts), not {n}",
+            KINGDOM_CARDS.len()
+        )
+    });
     let mut failed = false;
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();

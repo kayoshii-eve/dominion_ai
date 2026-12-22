@@ -1350,7 +1350,7 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         let t = &mut s.tokens[player.index()];
         t.normal_turns = t.normal_turns.saturating_add(1);
     }
-    steps.turn_started(kind);
+    steps.turn_started(s);
     if kind == TurnKind::Possessed {
         look_face_down(s, player, chance);
     }

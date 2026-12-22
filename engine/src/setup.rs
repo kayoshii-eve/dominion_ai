@@ -1120,9 +1120,9 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = [&crate::selfcheck::MAT_POOL[..], &["Druid"]].concat();
+        let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
-        assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
+        assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
             57,

@@ -6,7 +6,8 @@
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, which plays the games of the units before the probe cards seed for seed,
 //! 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
-//! `KINGDOM_CARDS` (the 33 kingdom cards that ran before Pooka).
+//! `KINGDOM_CARDS` (the 33 kingdom cards that ran before Pooka). 0 is every card setup accepts: that
+//! pool grows with the engine, so its games compare with no other version's.
 //!
 //! The games run on `CHECK_THREADS` threads (default: the machine's available parallelism, at
 //! most 12). The printed lines, apart from `seconds`, and the exit status do not depend on the
@@ -25,7 +26,7 @@ fn main() -> ExitCode {
     let n = arg(4, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
         panic!(
-            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse), 35 (and Inheritance), 36 (and the Traits), 37 (and Tomb and Pooka), 38 (and Druid), 40 (and thirteen Seaside cards) or 42 (and four more), not {n}",
+            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse), 35 (and Inheritance), 36 (and the Traits), 37 (and Tomb and Pooka), 38 (37 and Druid), 40 (37 and Seaside cards), 42 (40 and the cards with a mat or set aside) or 0 (every card setup accepts), not {n}",
             KINGDOM_CARDS.len()
         )
     });
