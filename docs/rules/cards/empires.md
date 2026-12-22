@@ -69,6 +69,18 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 準備で、Arena、Basilica、Baths、Battlefield、Colonnade、Labyrinth は、1人あたり 6 点、2人戦で 12 点のトークンを置く（EM p.5、p.12、p.14）。Aqueduct は Silver と Gold の山に 8 点ずつ、Defiled Shrine は Gathering でない Action の山に 2 点ずつ置く。Obelisk は Action の山を1つ無作為に選ぶ。Tax（Event）は全部の Supply の山に 1 Debt ずつ置く。
 - 対局中に働く Landmark と、終了の得点にだけ働く Landmark がある。終了の得点の「持っている札」は、山札、手札、捨て札、場、脇、マットの全部の札である。得点は負になりうる（EM p.12、p.14）。
 
+### すでに動く札との関係
+
+- Attack は Catapult、Enchantress、Legionary の3つだけで、Moat が働くのはこれだけである。相手の手札や山札に手を出す Gladiator と Haunted Castle は Attack でない。
+- Throne Room と Royal Carriage は札の指示をもう一度たどる。選ぶ部分は毎回選ぶ。Royal Carriage は、場に残った Action の使用の後だけ呼べるので、自分を廃棄した Engineer、Farmers' Market、Small Castle と、脇に移った Encampment には使えない。
+- Outpost の追加ターンは自分の次のターンである。「次の自分のターンまで」の Enchantress はそこで終わり、Donate もそこで行う。Baths と Labyrinth はターンごとに数える。
+- Possession のターン: 獲得する札は操る人へ、勝利点トークンは操られた人に残り、Debt は操る人へ行く。
+- 置いたまま使う札が扱える Empires の Action は、次のとおりである（[dark_ages.md](dark_ages.md)、[adventures.md](adventures.md)、[menagerie.md](menagerie.md)）。一番上に出ている札だけが選べる。Duration、Command、コストに Debt のある札は、どれも扱えない。
+  - Way of the Mouse（2 か 3 コイン）: Encampment、Patrician、Settlers、Chariot Race、Farmers' Market、Gladiator、Catapult。分割された山の札も脇に置けると読む。
+  - Band of Misfits と Inheritance（4 コイン以下）: 上の札と、Sacrifice、Temple、Villa。
+  - Overlord（5 コイン以下）: 上の札と、Forum、Groundskeeper、Legionary、Wild Hunt、Emporium、Bustling Village、Crown、Small Castle。
+- 置いたまま使う使用は獲得でないので、その札の獲得した時の能力は働かない。
+
 ## 王国の札（分割されない山）
 
 ### Archive（コスト 5、Action・Duration、EM p.7）
@@ -188,11 +200,11 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 勝利点トークン1つ。手札から、名前の違う札を 1 枚から 3 枚廃棄する。その後、Temple の山に 1 点足す（EM p.10）。
 - この札を獲得した時、Temple の山のトークンを全部取る。
 - 手札があれば 1 枚は必須である。手札がなければ廃棄せず、山への追加はする。山が空でも足す（EM p.10）。
-- 廃棄は同時である。Way of the Mouse の脇の札にした場合は Q-0091。
+- 廃棄は同時である。
 
 ### Villa（コスト 4、Action、EM p.11）
 
-- +2 Actions、+1 Buy、+1 コイン（数は EM p.6 の対局の例と無謀なページ）。
+- +2 Actions、+1 Buy、+1 コイン（コインの数は無謀なページ）。
 - この札を獲得した時、手札に移し、+1 Action を得る。自分の Buy フェイズなら、Action フェイズに戻る（EM p.11）。断れない。
 - Action フェイズに戻った後、もう一度 Buy フェイズに入る。Buy フェイズの始めの能力（Arena など）はまた働き、財宝もまた出せる。ターンの始めの能力は繰り返さない（EM p.11）。何回でも起きる。
 - Action フェイズの獲得（Engineer など）なら、手札と +1 Action だけである。相手のターンの獲得なら、+1 Action は使えない（EM p.11）。Night フェイズの獲得は Buy フェイズでないので戻らない（読み）。
@@ -385,7 +397,94 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - 自分の山札と捨て札がどちらも空なら、Gold を 3 枚獲得する。足りなければある分（EM p.12）。どちらかに札があれば何もない。
 
-## Tomb
+## Landmark
+
+共通の決まりと準備は上の「Landmark」にある。「得る」は勝利点トークン、「失う」は終了の得点から引くことである。
+
+### Aqueduct（Landmark、EM p.12）
+
+- 準備: Silver と Gold の山に 8 点ずつ。
+- Treasure を獲得した時、その山の上の 1 点を Aqueduct に移す。勝利点カードを獲得した時、Aqueduct の点を全部得る。
+- 両方の種別を持つ札（Humble Castle）は、順を選べる（EM p.12）。点のない山からは移らない。Silver と Gold 以外の Treasure の山に Defiled Shrine の点がある時（Crown の山）も移ると読む。
+
+### Arena（Landmark、EM p.12）
+
+- 準備: 2人戦で 12 点。
+- 自分の Buy フェイズの始めに、手札の Action を1枚捨ててもよい。捨てたら Arena から 2 点得る。
+- Villa で Buy フェイズに入り直せば、毎回使える（EM p.12）。点がなくなった後に捨てても何も得ないと読む。捨てた札は見える。
+
+### Bandit Fort（Landmark、EM p.12）
+
+- 終了時、持っている Silver と Gold 1 枚につき 2 点失う（EM p.12）。
+
+### Basilica（Landmark、E22表、EM p.12）
+
+- 準備: 2人戦で 12 点。
+- 自分の Buy フェイズに札を獲得した時、使っていないコインが 2 以上あれば、2 点得る（E22表）。コストを払った後の残りで見る。EM p.12 の「買った時」は旧い。
+- 買い以外の獲得（Event の効果など）でも、Buy フェイズ中なら働く。
+
+### Baths（Landmark、EM p.13）
+
+- 準備: 2人戦で 12 点。
+- 自分のターンを、何も獲得せずに終える時、2 点得る。獲得の仕方は問わない（EM p.13）。
+- 札を獲得しない Event の購入は、獲得に数えない。Possession のターンは、操られた人が何も獲得しないので得る（読み）。
+
+### Battlefield（Landmark、EM p.13）
+
+- 準備: 2人戦で 12 点。
+- 勝利点カードを獲得した時（方法を問わない）、2 点得る（EM p.13）。
+
+### Colonnade（Landmark、E22表、EM p.13）
+
+- 準備: 2人戦で 12 点。
+- 自分の Buy フェイズに Action の札を獲得した時、同じ名前の札が自分の場にあれば、2 点得る（E22表）。
+- 同じ山でも名前が違えば同じ札でない（EM p.13）。Overlord や Band of Misfits が置いたまま使った札の名前は、場の札の名前にならない（[dark_ages.md](dark_ages.md)）。
+
+### Defiled Shrine（Landmark、E22表、EM p.13）
+
+- 準備: Gathering でない Action の山に 2 点ずつ。分割された山は見出しの種別で決め、山に 2 点である（Catapult/Rocks も対象、Castle は対象でない）。
+- Action の札を獲得した時（誰のターンでも）、その札の山の 1 点を Defiled Shrine に移す。自分の Buy フェイズに Curse を獲得した時、Defiled Shrine の点を全部得る（E22表）。EM p.13 の「Curse を買った時」は旧い。
+- Temple を獲得した時の能力と同じ獲得で働くなら、順を選べる（EM p.6）。
+
+### Fountain（Landmark、EM p.13）
+
+- 終了時、Copper が 10 枚以上あれば 15 点。それより多くても 15 点である（EM p.13）。
+
+### Keep（Landmark、EM p.13）
+
+- 終了時、名前の違う Treasure ごとに、相手より多く持つか、並んで最多なら 5 点。同数なら両者が得る（EM p.13）。
+- 自分が1枚も持たない Treasure は数えないと読む。
+
+### Labyrinth（Landmark、EM p.13）
+
+- 準備: 2人戦で 12 点。
+- 自分のターンに 2 枚目の札を獲得した時、2 点得る。1 ターンに1回である（EM p.13）。
+- 相手のターンの獲得は数えない。Possession のターンは、誰も得ない（操られた人は獲得せず、操る人のターンでない。読み）。
+
+### Mountain Pass（Landmark、E22表、EM p.13）
+
+- この対局で最初に Province を獲得した時に、競りを1回行う。獲得者の左隣から始め、獲得者を最後に、各自が1回ずつ、降りるか前より高い Debt の額を言う。上限は 40 Debt。最高額の人は、言った額の Debt を受け取り、勝利点トークン8つを得る。全員が降りれば何もない（E22表、EM p.13）。
+- 競りは獲得の時に起きる。EM p.13 の「そのターンの後」は旧い。詳しい時点と Possession の扱いは Q-0092。
+- 獲得の方法は問わない。Salt the Earth の廃棄で山が減っていても、最初の獲得が対象である（EM p.13）。競りの額は全員に見える。
+
+### Museum（Landmark、EM p.13）
+
+- 終了時、名前の違う札 1 種につき 2 点。
+
+### Obelisk（Landmark、EM p.13）
+
+- 準備: Action の山を1つ無作為に選ぶ。全員に見える。
+- 終了時、その山の札 1 枚につき 2 点。分割された山なら両方の札を数える（EM p.13）。
+
+### Orchard（Landmark、EM p.14）
+
+- 終了時、3 枚以上持つ Action の札の名前ごとに 4 点。6 枚以上でも 1 回である（EM p.14）。
+
+### Palace（Landmark、EM p.14）
+
+- 終了時、Copper、Silver、Gold の組 1 つにつき 3 点。組の数は3つの枚数の最小である。
+
+### Tomb（Landmark、EM p.14）
 
 Landmark で、買うものでも使うものでもない。対局の初めから終わりまで、両方のプレイヤーに働く。
 
@@ -400,6 +499,23 @@ Landmark で、買うものでも使うものでもない。対局の初めか�
 - トークンの数は、両方のプレイヤーの分が両方に見える。
 
 受け入れる札のうち、廃棄するのは Bandit、Chapel、Mine、Moneylender、Pooka、Ratcatcher、Remodel、Sentry である。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Inheritance の Estate がそれらを使う時も、同じ手順を通る。
+
+### Tower（Landmark、EM p.14）
+
+- 終了時、空の Supply の山から来た、勝利点カードでない持っている札 1 枚につき 1 点。Curse は数える。
+- 分割された山は全部なくなって初めて空である（EM p.14）。
+
+### Triumphal Arch（Landmark、EM p.14）
+
+- 終了時、持っている Action の札を名前ごとに数え、2番目に多い名前の枚数 1 枚につき 3 点。1 位が並べばその片方の枚数が 2番目である（EM p.14）。Action の名前が1種なら 0 点である（読み）。
+
+### Wall（Landmark、EM p.14）
+
+- 終了時、持っている札の 16 枚目から、1 枚につき 1 点失う（EM p.14）。
+
+### Wolf Den（Landmark、EM p.14）
+
+- 終了時、ちょうど 1 枚だけ持つ札の名前ごとに 3 点失う（EM p.14）。
 
 ## エンジンのテスト
 
