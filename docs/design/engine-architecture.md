@@ -1276,7 +1276,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - ログ: 戻る札は `Verb::ReturnFromPlay` で、両者に札の名前と枚数を見せる。1手の並び（`rank`）では最後に来る。2回目にたどることは、ログの項目を持たない。観測がフレームの積みとして持つ。
 - 観測: どの山に Trait があるかは `Observation::traits()` で、両者に準備から見える。戻る札は、場（公開）から山（公開）へ動くので、持ち主の山札と捨て札の枚数にも、相手が知らない札の数（`Observation::unknown`）にも残らない。
 - 観測の確かめの読み: `obscheck.rs` の `step_seen` に2つ足した。戻る札の `RETURN` と、2回目にたどり始め、手が止まった時にその途中であることの `FOLLOW_AGAIN` である。後の方は、Throne Room の2回目の使用の `PLAY_AGAIN` に当たる公開の事実で、観測はフレームの積みに持つ。読みがないと、相手の Reckless の Chapel で、1回目の途中の世界と2回目に入った世界の観測の違いを、読みにない違いとして落とす（`obscheck 3000 5 12000 20262210 1000 36` の `throne_worlds` 4538 組目ほか）。`forgotten` に決まりは足していない。テスト `a_reckless_card_s_second_time_and_its_return_are_read`。
-- 符号化: 版 2 には、どの山に Trait があるかの列がない。`encode::check_setup` は Trait のある対局を `SetupError::NotEncoded` で拒み、エンジンの限りでなく符号化の限りであることをメッセージに書く。バッチの環境はこの確かめを通る。Python の束縛には Trait の山を指定する引数がないので、`Game` と `VecEnv` に Trait を渡すと `Kingdom::start` が山の指定がないと断る。束縛はこれを、列がないという理由の `NotEncoded` に置き換えて返す。
+- 符号化: 版 2 には、どの山に Trait があるかの列がない。`encode::check_setup` は Trait のある対局を `SetupError::NotEncoded` で拒み、エンジンの限りでなく符号化の限りであることをメッセージに書く。バッチの環境と Python の `Game` は、この確かめを通る。
 
 ### 容量
 
