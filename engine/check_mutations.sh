@@ -817,6 +817,55 @@ expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
 expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
+# Plunder, pool 49.
+expect silver_mine_gains_its_own_price "test result: FAILED" \
+  "edit src/cards/plunder/silver_mine.rs 's/\.lt\(s\.cost_of/.le(s.cost_of/'" \
+  "cards::plunder::silver_mine::"
+expect tools_looks_at_one_player_s_play_area "test result: FAILED" \
+  "edit src/cards/plunder/tools.rs 's/\[Player::P0, Player::P1\]/[Player::P0]/'" \
+  "cards::plunder::tools::"
+expect pilgrim_draws_three "test result: FAILED" \
+  "edit src/cards/plunder/pilgrim.rs 's/p\.draw\(me\.owner\(\), 4\);/p.draw(me.owner(), 3);/'" \
+  "cards::plunder::pilgrim::"
+expect maroon_draws_one_card_a_type "test result: FAILED" \
+  "edit src/cards/plunder/maroon.rs 's/2 \* types/types/'" \
+  "cards::plunder::maroon::"
+expect swamp_shacks_counts_by_two "test result: FAILED" \
+  "edit src/cards/plunder/swamp_shacks.rs 's/\/ 3\) as u8/\/ 2) as u8/'" \
+  "cards::plunder::swamp_shacks::"
+expect pendant_counts_actions "test result: FAILED" \
+  "edit src/cards/plunder/pendant.rs 's/has\(Types::TREASURE\)/has(Types::ACTION)/'" \
+  "cards::plunder::pendant::"
+expect crucible_pays_one_coin "test result: FAILED" \
+  "edit src/cards/plunder/crucible.rs 's/p\.add_coins\(coins\);/p.add_coins(coins.min(1));/'" \
+  "cards::plunder::crucible::"
+expect figurine_pays_two_coins "test result: FAILED" \
+  "edit src/cards/plunder/figurine.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "cards::plunder::figurine::"
+expect first_mate_draws_to_five "test result: FAILED" \
+  "edit src/cards/plunder/first_mate.rs 's/6u16/5u16/'" \
+  "cards::plunder::first_mate::"
+expect first_mate_takes_another_name "test result: FAILED" \
+  "edit src/cards/plunder/first_mate.rs 's/c == self\.name && //'" \
+  "cards::plunder::first_mate::"
+expect king_s_cache_plays_twice "test result: FAILED" \
+  "edit src/cards/plunder/king_s_cache.rs 's/Some\(self\.me\), 3\)/Some(self.me), 2)/'" \
+  "cards::plunder::king_s_cache::"
+expect king_s_cache_stays_for_nothing "test result: FAILED" \
+  "edit src/cards/plunder/king_s_cache.rs 's/Some\(self\.me\), 3\)/None, 3)/'" \
+  "cards::plunder::king_s_cache::"
+expect rope_draws_two "test result: FAILED" \
+  "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/p.draw(f.player, 2);/'" \
+  "cards::plunder::rope::"
+expect longship_draws_one "test result: FAILED" \
+  "edit src/cards/plunder/longship.rs 's/draw\(f\.player, 2\)/draw(f.player, 1)/'" \
+  "cards::plunder::longship::"
+expect enlarge_caps_at_three_more "test result: FAILED" \
+  "edit src/cards/plunder/enlarge.rs 's/plus\(2\)/plus(3)/'" \
+  "cards::plunder::enlarge::"
+expect enlarge_owes_nothing "test result: FAILED" \
+  "edit src/cards/plunder/enlarge.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
+  "cards::plunder::enlarge::"
 
 if [[ $list == yes ]]; then
   exit 0
