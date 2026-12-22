@@ -67,7 +67,7 @@ Shadow は Alley、Fishmonger、Ninja、Ronin、Tanuki の5種で、裏面がほ
 Debt の決まりは [empires.md](empires.md) の「Debt」にある。RisingSun-2024 p.3 も同じ内容で、返せる時は 2024 年の変更が正しい（E24負債。自分のターンならいつでも）。この拡張で加わる点は次のとおりである。
 
 - コストに Debt がある札は Artist（8 Debt）、Daimyo（6 Debt）、Mountain Shrine（5 Debt）、Event の Continue（8 Debt）である。
-- 指示で Debt を受け取るのは Change、Craftsman、Gold Mine、Imperial Envoy、Litter、Root Cellar、Event の Credit、Prophecy の Harsh Winter である。すでに Debt を持っていても受け取り、指示の残りは行う（RisingSun-2024 p.5、p.6）。受け取った後は、返すまで札も Event も買えない。
+- 指示で Debt を受け取るのは Change、Craftsman、Gold Mine、Imperial Envoy、Litter、Root Cellar、Event の Credit、Prophecy の Harsh Winter である。Change 以外は、すでに Debt を持っていても受け取り、指示の残りも行う（RisingSun-2024 p.5、p.6）。Change は Debt を持つと +3 コインだけになる。受け取った後は、返すまで札も Event も買えない。
 - 「コスト N 以下」「コストちょうど N」は Debt のある札を含まない（RisingSun-2024 p.3）。
 - コストの比べ方は、コインと Debt を別々に見る。コイン 4 と 6 Debt はどちらも他方より高くない。6 Debt はコイン 0 より高い（RisingSun-2024 p.3）。
 - 「廃棄した札よりコイン 2 多いまで」のような上限は、Debt の部分を持ち越す。Artist を廃棄した Tanuki は Daimyo を獲得できる（RisingSun-2024 p.3）。
@@ -322,7 +322,7 @@ Duration の場への残り方と、場を離れた時の扱いは [seaside.md](
 - 山札の上から Action が出るまで公開し、その Action を脇に置き、残りは捨てる。
 - 脇の札は、ターンの終わりに、次の手札を引いた後で手札に加える（p.10）。
 - 山札が尽きたら捨て札をシャッフルして続ける。Action がなければ、公開した札を全部捨てる。
-- 公開した札と脇の札は全員に見える。捨てた札は枚数と一番上だけが残って見える（Q-0009）。
+- 公開した札と脇の札は全員に見える。
 - 2回買うと2枚を脇に置き、両方を手札に加える。
 
 ### Gather（コスト 7、Event、RisingSun-2024 p.10）
@@ -358,3 +358,127 @@ Duration の場への残り方と、場を離れた時の扱いは [seaside.md](
 - 引くのは必須、廃棄は任意である（p.10）。場に Action がなければ何も起きない。
 - 引ける札が少なくても、廃棄できる数は場の Action の枚数である。
 - 前のターンから残る Duration も数える。
+
+## Prophecy
+
+Prophecy は買うことも獲得することもできない。コストはない。働き始める前は何もせず、働き始めた後は両方のプレイヤーに働く。1つの対局に1枚だけなので、Prophecy どうしは重ならない。
+
+### Approaching Army（Prophecy、RisingSun-2024 p.7）
+
+- 準備で、Attack の王国の山を1つ、ふつうの 10 山に加えて Supply に置く。10 山に Attack があっても足す（p.7）。分割された山は、その山のランダマイザーが Attack なら Attack の山とする（p.7）。
+- 足した山はふつうの王国の山で、獲得でき、空の山の数にも入る。この準備は Prophecy が働かなくても対局に影響する（p.7）。
+- 働いた後は、Attack の札を使うたびに +1 コイン。使用の指示がすべて終わった後で得る（p.7）。
+- Duration の Attack は、使ったターンだけである（p.7）。
+- Way を使うなど、札の指示に従わなくても得る（p.7）。
+
+### Biding Time（Prophecy、RisingSun-2024 p.7）
+
+- 自分の Clean-up の始めに、手札を全部、裏向きで脇に置く。次の自分のターンの始めに手札に加える（p.7）。
+- 全部が必須である。そのターンの Clean-up では手札を捨てず、次の手札の 5 枚はふつうに引く。
+- 脇の札の中身は持ち主（と操る人）だけが見る。相手には枚数が分かる。
+- 脇の札は持ち主の札で、ゲームが終われば得点に数える。
+
+### Bureaucracy（Prophecy、RisingSun-2024 p.7）
+
+- コストがコイン 0 ちょうどでない札を獲得した時、Copper を1枚獲得する。必須である。
+- Supply の外の札の獲得も含む（p.7）。Debt のコストを持つ札は 0 ちょうどでない（p.7）。Potion のある札も同じと読む。
+- コストは獲得した時点の値下げ後の値で見る。Copper の山が空なら何もない。
+
+### Divine Wind（Prophecy、RisingSun-2024 p.8）
+
+最後の Sun を取った時に、一度だけ次を行う。
+
+1. 王国の Supply の山を全部取り除く。10 山のほか、Young Witch の Bane のように足した山も取り除く（p.8）。
+2. 新しい王国の山を 10 組出す。それぞれの準備（Potion の山など）も行う（p.8）。選び方は Q-0224。
+
+- 取り除かないもの: Ruins、Potion、Platinum と Colony、基本の札の山（p.8）。
+- Heirloom は配らない。Shelter と Platinum・Colony の使用は決め直さない。Liaison が出て Ally がなければ Ally を配る（p.8）。
+- 取り除いた山はなくなる。空でも空の山に数えず、札を戻せない（p.8）。
+- その山から得た札は、引き続き使える。山の上のトークンは外れる。Trait と Obelisk は取り除いた山の札に働き続け、Bane は Bane のままで、「この札を使う対局では」の能力も働き続ける（p.8）。
+- 脇の札（Way of the Mouse、Riverboat）と廃棄置き場の札はそのままである（読み: Supply の王国の山でない）。
+- 解決中の Omen は、残りの指示を続ける。
+
+### Enlightenment（Prophecy、RisingSun-2024 p.8）
+
+- 働いた後、Treasure はすべて Action でもある。種別を問う効果は両方を見る（p.8）。場所は問わない。
+- Action フェイズに Treasure を使うと、指示に従わず、+1 Card、+1 Action だけを行う。Action を1つ使う。コインは得ない（p.8）。
+- Buy フェイズに出す財宝はふつうに働く（p.8）。
+- Action なので、Throne Room の対象になり、Way を使える（p.8）。Way を使えば Way の指示になる。
+- Action フェイズの判定は使う時点のフェイズで見る。
+
+### Flourishing Trade（Prophecy、RisingSun-2024 p.8）
+
+- すべての札のコインのコストが 1 少なくなる。Supply、手札、山札のどこにある札でも同じで、ほかの値下げと重なる（p.8）。0 未満にならない。
+- Debt と Event のコストは変わらない（p.3、p.4）。Potion の部分も変わらない（読み）。
+- Buy フェイズに残っている Action の回数を、Buy の代わりに使える（p.8）。数えるのは Action の回数で、Action の札の枚数ではない。Action を1枚も使わなければ、1回の Buy が増える（p.8）。
+- エンジンは Buy がなくなってから Action の回数を使う。Action の回数のほうが後で使い道が多いので、選ばせる必要がない（読み）。
+
+### Good Harvest（Prophecy、RisingSun-2024 p.8）
+
+- 各ターンに、名前の違う Treasure を最初に使うたびに、その財宝より先に +1 Buy、+1 コイン。
+- Copper 4 枚と Silver 1 枚なら、合わせて +2 Buys、+2 コインである（p.8）。
+- 働き始める前に使った財宝の分は、後から得ない（p.8）。同じ名前を後でもう一度出した時の扱いは Q-0223（読み: 得ない）。
+
+### Great Leader（Prophecy、RisingSun-2024 p.8）
+
+- Action の札を使うたびに、その後で +1 Action（p.8）。使用のたびで、Throne Room の2回は2回である（読み）。
+- 明示の例外（Snowy Village）がなければ、手札の Action は全部使える（p.8）。
+
+### Growth（Prophecy、RisingSun-2024 p.9）
+
+- Treasure を獲得した時、それより安い札を1枚獲得する。必須で、当てはまる札があれば獲得する（p.9）。
+- 安いはコストの比べ方（[Debt](#debt)）による。
+- 連鎖する。獲得した札が Treasure なら、また働く（p.9）。
+- Copper のようにそれより安い札がない時は何もない。
+
+### Harsh Winter（Prophecy、RisingSun-2024 p.9）
+
+- 自分のターンに札を獲得した時、その札の山に Debt トークンがあれば全部受け取り、なければ山に Debt を 2 個置く。
+- Supply の山でも Supply の外の山でも働く。廃棄置き場から獲得した札は、その札が属する山を見る。最初の Copper と Estate もそれぞれの山に属する（p.9）。山のない札は関係しない（読み）。
+- 自分のターンでない獲得では、置きも受け取りもしない（p.9）。
+- 山の上の Debt は両方に見える。受け取った Debt は返すまで買えない。
+- Possession のターンは、獲得するのが操る人でターンは操られた人のものなので、何も起きない（読み）。
+
+### Kind Emperor（Prophecy、RisingSun-2024 p.9）
+
+- 自分のターンの始めと、最後の Sun を取った時に、Action を1枚、手札に獲得する。
+- コストの上限はなく、任意でない（p.9）。Debt のある札も獲得でき、Debt は受け取らない。
+- 最後の Sun を取った時は、取った人だけが獲得する（p.9）。Omen の指示の途中で行う。
+- ターンの始めの窓の中で最後の Sun を取った時（Riverboat の脇の札が Omen の場合）は、取った時の1枚だけで、そのターンの始めの分はもうない（読み、Q-0229）。
+- ターンの始めの他の効果との順は持ち主が選ぶ。
+
+### Panic（Prophecy、RisingSun-2024 p.9）
+
+- Treasure を使うたびに +2 Buys。場から捨てる時、その Treasure を元の山に戻す（p.9）。
+- Supply の外の山にも戻す。山のない札（Heirloom）は戻さず、捨てる。Loot は山の一番上に戻す（p.9）。
+- 戻すのは場から捨てる時だけである。働き始める前に出た財宝も、働いた後に捨てれば戻す（読み）。場で廃棄した財宝は捨てない。
+
+### Progress（Prophecy、RisingSun-2024 p.9）
+
+- 札を獲得するたびに、山札の上に置く。任意でなく、自分のターンでない獲得も含む（p.9）。
+- 手札や脇に獲得する札も山札の上に置く（p.9 は獲得した札を全部置くとする）。
+- 同じ獲得に働くほかの能力との順は獲得した人が選び、札が先に別の場所へ移っていれば動かさない。
+
+### Rapid Expansion（Prophecy、RisingSun-2024 p.9）
+
+- Action か Treasure を獲得した時、脇に置き、次の自分のターンの始めに使う。任意でない（p.9）。
+- 脇の札は両方に見える。相手のターンに獲得した札も、次の自分のターンの始めに使う。
+- 複数の札の順と、ほかのターンの始めの効果との順は持ち主が選ぶ（p.9）。
+- 使用は Action の回数を使わない。財宝を使えばコインはそのターンに残る。
+- 使う前に対局が終われば、脇の札は持ち主の札である。
+
+### Sickness（Prophecy、RisingSun-2024 p.9）
+
+- 自分のターンの始めごとに、次の1つを選ぶ。Curse を1枚獲得して山札の上に置くか、手札を 3 枚捨てる。
+- どちらも、行えなくても選べる。手札が 3 枚未満なら、あるだけ捨てる（p.9）。
+- 選ぶのは必須である。ほかのターンの始めの効果との順は持ち主が選ぶ。
+
+## エンジンの既存の札との関係
+
+- Throne Room、Royal Carriage、Practice、Daimyo が Omen を2回使うと、Sun を2個取る。
+- Moat は Kitsune の Curse、Ninja、Samurai の捨て、Snake Witch の Curse を止める。
+- Band of Misfits は自分より安い、Overlord はコスト 5 以下の、Command でも Duration でもない Action を対象にする。Debt のある札はコインの上限と比べられないので対象にならない（[dark_ages.md](dark_ages.md)、[empires.md](empires.md)）。使う札は Supply に残るので、場の札を数える Aristocrat はその札を数えず、Snake Witch は山に戻せない。
+- Inheritance はコスト 4 以下の Alley、Aristocrat、Craftsman、Fishmonger、Ninja、Poet、River Shrine、Root Cellar、Rustic Village、Change、Snake Witch を脇に置ける。Estate は脇の札の種別を得ないので（[adventures.md](adventures.md)）、脇の札が Shadow でも Estate は山札から使えない。
+- Way of the Mouse の脇の札はコスト 2 か 3 で、この拡張では Aristocrat、Craftsman、Fishmonger、Root Cellar、Snake Witch が候補である。
+- Possession のターンに操られた人の Prophecy の能力が札を獲得させると、獲得は操る人のものになる（[turn-structure.md](../turn-structure.md) の手順 8.1）。
+- Outpost のターンも、ターンの始めの能力（Kind Emperor、Sickness、Samurai）が働く。
