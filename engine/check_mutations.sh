@@ -1405,6 +1405,18 @@ expect a_shuffle_forgets_the_open_group "test result: FAILED" \
 expect a_group_gone_unshown_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_put_back_alone_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(last && cards\.total\(\) == 1\)\.then_some/(last \&\& cards.total() == 99).then_some/'" \
+  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_first_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/before\.zones\.size\(group\) == 1 && !unshown/before.zones.size(group) >= 1 \&\& !unshown/'" \
+  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
+  "the_order_of_two_cards_put_back_is_not_read"
+expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
