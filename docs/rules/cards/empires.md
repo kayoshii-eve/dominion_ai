@@ -60,7 +60,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 - 「あなたの Buy フェイズに獲得した時」は、そのプレイヤー自身のターンの Buy フェイズ中の獲得だけに働く。Possession のターンには、操られた人は何も獲得せず、操る人は自分の Buy フェイズでないので、どちらにも働かない（PO詳細、[alchemy.md](alchemy.md) の Possession の項目 9 からの読み）。
 - Possession のターンの獲得した時の能力は、実際に獲得した操る人に働く（PO詳細、[alchemy.md](alchemy.md) の Possession の項目 9）。能力の「あなた」は操る人である。得る勝利点トークンと札は操る人のもので、数える手札と場も操る人のものである。Temple、Crumbling Castle、Grand Castle、Emporium、Sprawling Castle の獲得した時の能力と、Battlefield、Aqueduct の勝利点カードの獲得がその例である。
 - 「獲得できたら」で続く部分は、操られた人が何も獲得していないので起きない（Wild Hunt の Estate の側、Dominate、Triumph、Ritual。PO詳細、[alchemy.md](alchemy.md) の Possession の項目 8）。
-- Possession のターンに廃棄するのは操られた人なので、廃棄した時の能力（Crumbling Castle、Rocks、Tomb）は操られた人に働く。得る勝利点トークンは操られた人のもので、得るはずの札は操る人がふつうの獲得先に得る（[alchemy.md](alchemy.md) の Possession の項目 7、10、11）。
+- Possession のターンに操られた人が自分の札を廃棄すると、廃棄した時の能力（Crumbling Castle、Rocks、Tomb）は操られた人に働く。得る勝利点トークンは操られた人のもので、得るはずの札は操る人がふつうの獲得先に得る（[alchemy.md](alchemy.md) の Possession の項目 7、10、11）。操られた人の Attack（Bandit）で操る人が自分の札を廃棄した時は、能力はいつものとおり操る人に働く（同じ項目 12）。
 
 ### Event
 
