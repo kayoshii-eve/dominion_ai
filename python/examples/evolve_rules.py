@@ -157,7 +157,7 @@ def search(
     seed: int = TRAIN_SEED,
     *,
     population: int = 40,
-    evaluations: int = 2000,
+    evaluations: int = 1000,
     games: int = 200,
     rows: int = 200,
     seeds: dict[str, Genome] | None = None,
@@ -205,7 +205,7 @@ def search(
         generation += 1
 
 
-def choose(seen: dict[Genome, float], kingdom: str, goal: int, finalists: int = 20, games: int = 2000) -> Genome:
+def choose(seen: dict[Genome, float], kingdom: str, goal: int, finalists: int = 10, games: int = 2000) -> Genome:
     """The best on the choice seed among the ``finalists`` fittest and the hand-written rules,
     without the rules and plays whose removal changes no game of that seed."""
     fittest = sorted(seen, key=lambda g: (seen[g], len(g.rules)))[:finalists]
@@ -290,7 +290,7 @@ def main() -> None:
     s.add_argument("--goal", type=int, action="append", choices=tuple(GOALS))
     s.add_argument("--seed", type=int, default=TRAIN_SEED)
     s.add_argument("--population", type=int, default=40)
-    s.add_argument("--evaluations", type=int, default=2000)
+    s.add_argument("--evaluations", type=int, default=1000)
     s.add_argument("--processes", type=int, default=4)
     s.add_argument("--random", action="store_true")
     s.add_argument("--out", type=Path, default=DATA)
