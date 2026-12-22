@@ -770,7 +770,7 @@ mod tests {
             Move::SetAside(k),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
-            Move::PlaceKnown(k, 0),
+            Move::PlaceKnown(k, 0, 2),
             Move::DiscardMany(L::Hand(P0)),
             Move::TrashMany(L::Hand(P0)),
             Move::DiscardAside(1),
