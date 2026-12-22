@@ -27,7 +27,8 @@ frames!(Werewolf => enum Frame {});
 /// Werewolf's own tests, and those of the Hexes and the States, which every game reaches through it.
 #[cfg(test)]
 mod tests {
-    use crate::ids::StateCard;
+    use crate::ids::{StateCard, HEXES};
+    use crate::observe::{Position, Zone};
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
     use crate::turn::Step;
@@ -176,6 +177,85 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 3, "the draw is not stopped");
     }
 
+    /// P0's observation holds `hand` and `discard`, each card with its number, and nothing else of
+    /// P1's hand and discard pile; of P1's deck it holds `top`, from the top down, and no other
+    /// position.
+    fn assert_knows(g: &Game, hand: &[(CardId, u8)], top: &[CardId], discard: &[(CardId, u8)], of: &str) {
+        let seen = g.s.observe(P0);
+        for (zone, at, want) in
+            [(Zone::Hand(P1), Loc::Hand(P1), hand), (Zone::Discard(P1), Loc::Discard(P1), discard)]
+        {
+            for &(c, n) in want {
+                assert_eq!(seen.known(zone, c), n, "{of}: {} in {at:?}", c.name());
+            }
+            let all: u16 = want.iter().map(|&(_, n)| u16::from(n)).sum();
+            assert_eq!(g.known(P0, at), all, "{of}: known in {at:?}");
+        }
+        let positions: Vec<_> = (0..g.size(Loc::Deck(P1)))
+            .filter_map(|i| match seen.deck_position(P1, i) {
+                Some(Position::Known(c)) => Some((i, c)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(positions, (0..).zip(top.iter().copied()).collect::<Vec<_>>(), "{of}: the deck");
+        assert_eq!(g.known(P0, Loc::Deck(P1)), top.len() as u16, "{of}: known in the deck");
+    }
+
+    /// What P0 knows of P1's cards once P1 has followed each Hex, nothing of them known before:
+    /// what the Hex moves or shows in the open, and no other card. Where P1 decides, every answer.
+    #[test]
+    fn each_hex_shows_the_other_player_only_what_it_moves_in_the_open() {
+        let hand = [id::GOLD, id::ESTATE, id::VILLAGE, id::DUCHY, id::SILVER];
+        let deck = [id::GOLD, id::COPPER, id::VILLAGE, id::COPPER, id::ESTATE, id::DUCHY];
+        // For Bad Omens the pile holds one kind besides the Coppers, so that the tops turned up
+        // while the two are taken out are all of it.
+        let omens = [id::GOLD, id::COPPER, id::GOLD, id::COPPER, id::GOLD, id::GOLD];
+        for hexed in HEXES {
+            let deck = if hexed == id::BAD_OMENS { omens } else { deck };
+            let g = Game::new(&["Werewolf", "Village"]);
+            let before = at_night(g, &[hexed], &WOLF, [&hand, &deck, &[]]);
+            assert_knows(&before, &[], &[], &[], "before");
+            let mut after = before;
+            after.play(id::WEREWOLF);
+            for g in after.every_end(Asker::Card(hexed)) {
+                let top = || [(g.top_of_discard(P1).expect("a card on the discard pile"), 1)];
+                let of = hexed.name();
+                match hexed {
+                    // The pile the deck made, of which only the top card shows, and two Coppers
+                    // back on the deck.
+                    id::BAD_OMENS => assert_knows(&g, &[], &[id::COPPER; 2], &top(), of),
+                    id::DELUSION | id::ENVY | id::MISERY => assert_knows(&g, &[], &[], &[], of),
+                    // The Action of the three revealed; the two others are shuffled back.
+                    id::FAMINE => assert_knows(&g, &[], &[], &[(id::VILLAGE, 1)], of),
+                    // The one card discarded, or the one gained.
+                    id::FEAR | id::LOCUSTS | id::POVERTY => assert_knows(&g, &[], &[], &top(), of),
+                    id::GREED => assert_knows(&g, &[], &[id::COPPER], &[], of),
+                    // The card put back was not shown.
+                    id::HAUNTING => assert_knows(&g, &[], &[], &[], of),
+                    id::PLAGUE => assert_knows(&g, &[(id::CURSE, 1)], &[], &[], of),
+                    // The two revealed before the Village, which is trashed, and not the next.
+                    id::WAR => assert_knows(&g, &[], &[], &[(id::GOLD, 1), (id::COPPER, 1)], of),
+                    _ => panic!("no expectation for {of}"),
+                }
+            }
+        }
+    }
+
+    /// The branches of a Hex that show other cards: the whole pile with fewer than two Coppers,
+    /// the whole hand with no Action or Treasure, the Curse for a Copper, and every card revealed
+    /// when War finds none to trash.
+    #[test]
+    fn a_hex_that_finds_nothing_shows_what_it_looked_through() {
+        let g = follows(id::BAD_OMENS, [&GREEN, &[id::GOLD, id::COPPER, id::GOLD, id::DUCHY], &[]]);
+        assert_knows(&g, &[], &[id::COPPER], &[(id::GOLD, 2), (id::DUCHY, 1)], "Bad Omens");
+        let g = follows(id::FEAR, [&GREEN, &COPPERS, &[]]);
+        assert_knows(&g, &[(id::ESTATE, 3), (id::DUCHY, 1), (id::CURSE, 1)], &[], &[], "Fear");
+        let g = follows(id::LOCUSTS, [&GREEN, &[id::COPPER, id::GOLD], &[]]);
+        assert_knows(&g, &[], &[], &[(id::CURSE, 1)], "Locusts");
+        let g = follows(id::WAR, [&GREEN, &[id::GOLD, id::COPPER, id::DUCHY], &[]]);
+        assert_knows(&g, &[], &[], &[(id::GOLD, 1), (id::COPPER, 1), (id::DUCHY, 1)], "War");
+    }
+
     /// Bad Omens (Dominion-Nocturne-Rules p.10): the deck into the discard pile, two Coppers of it
     /// onto the deck; with fewer, those there are, and the pile shown.
     #[test]
@@ -257,7 +337,22 @@ mod tests {
         let g = follows(id::FEAR, [&GREEN, &COPPERS, &[]]);
         assert_eq!((g.size(Loc::Hand(P1)), g.known(P0, Loc::Hand(P1))), (5, 5));
         let g = follows_in(Game::new(&kingdom), id::FEAR, [&five[..4], &COPPERS, &[]]);
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Night), 0)), "nothing is asked of four cards");
         assert_eq!((g.size(Loc::Hand(P1)), g.known(P0, Loc::Hand(P1))), (4, 0));
+    }
+
+    /// In the turns of a player who bought Inheritance an Estate is an Action, so Fear asks a
+    /// receiver whose hand has no other Action or Treasure for one.
+    #[test]
+    fn fear_asks_for_an_inherited_estate() {
+        for buyer in [P0, P1] {
+            let k = Kingdom::from_names(&["Werewolf"], &["Inheritance"]).expect("runs");
+            let mut g = Game::of(k, Rules { auto_single: false }, 17);
+            g.set_inherited(buyer);
+            let g = follows_in(g, id::FEAR, [&GREEN, &COPPERS, &[]]);
+            let asked = g.asks() == Some((P1, hex(id::FEAR), 0));
+            assert_eq!(asked, buyer == P0, "bought by {buyer:?}");
+        }
     }
 
     /// Greed onto the deck and Plague into the hand, neither through the discard pile, and nothing
@@ -290,6 +385,7 @@ mod tests {
         assert_eq!([P0, P1].map(|p| g.known(p, Loc::Deck(P1))), [0, 10], "its deck was known to P1");
         assert_eq!(g.s.known_top(P1, 0), g.s.slot_of(id::GOLD));
         let g = follows(id::HAUNTING, [&four[..3], &COPPERS, &[]]);
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Night), 0)), "nothing is asked of three cards");
         assert_eq!(zones(&g, P1), [3, 9, 0]);
     }
 
