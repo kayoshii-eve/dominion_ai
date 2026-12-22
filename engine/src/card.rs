@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard, Types};
+use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::State;
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Loc, PlayRef};
@@ -641,12 +641,7 @@ impl<'a, C> Plan<'a, C> {
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
     /// one Hex (Dominion-Nocturne-Rules p.3).
     pub(crate) fn hex_others(&mut self, attack: Me) -> Did<'_, 'a, C> {
-        self.step(Step::HexOthers { attack: attack.host })
-    }
-
-    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
-    pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveHex { player: p, hex })
+        self.step(Step::HexOthers(attack))
     }
 
     /// `p` takes this side of a State. A two-sided State is one card, so the other side goes

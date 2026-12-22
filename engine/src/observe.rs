@@ -35,7 +35,7 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, Types};
+use crate::ids::{CardId, Player, Slot, Types, StateCard, HEXES};
 use crate::state::{Heir, State};
 use crate::turn::{Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Zones, IN_PLAY_CAP};
@@ -598,6 +598,17 @@ impl Observation {
     /// empty in a game without Druid.
     pub fn druid_boons(&self) -> impl Iterator<Item = CardId> + '_ {
         self.masked.fate.druid.iter().flatten().map(|b| b.id())
+    }
+
+    /// The States `p` holds, by the side that is up: public to both players.
+    pub fn states(&self, p: Player) -> impl Iterator<Item = StateCard> + '_ {
+        StateCard::ALL.into_iter().filter(move |&st| self.masked.holds_state(p, st))
+    }
+
+    /// The Hexes in the Hex discard pile, public to both players as each was turned over:
+    /// ascending, since the order has no meaning.
+    pub fn hex_discard(&self) -> impl Iterator<Item = CardId> + '_ {
+        HEXES.into_iter().enumerate().filter(|&(i, _)| self.masked.fate.hexes_discard >> i & 1 != 0).map(|(_, c)| c)
     }
 
     /// The Traits of the game and the pile each is on: public from setup.

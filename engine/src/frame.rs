@@ -477,6 +477,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ReceiveBoon { player: _, druid: _ }
         | Step::DiscardBoon(_)
         | Step::ReceiveHex { player: _, hex: _ }
+        | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}
         Step::Replay { target, by } => {
@@ -485,8 +486,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
-        Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
+        Step::PlayAside { me, card: _ } | Step::ToTavern(me) | Step::HexOthers(me) => public(me, v),
+        Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Gain { player: _, card: _, to: _ }
         | Step::Trash { player: _, card: _, from: _ }

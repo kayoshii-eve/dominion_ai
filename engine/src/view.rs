@@ -22,7 +22,7 @@
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::Choice;
-use crate::ids::{CardId, Player};
+use crate::ids::{CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Move, Own, Vis};
@@ -152,7 +152,12 @@ enum Act {
     },
     Received {
         player: Player,
-        boon: CardId,
+        fate: CardId,
+    },
+    State {
+        player: Player,
+        state: StateCard,
+        taken: bool,
     },
 }
 
@@ -191,9 +196,11 @@ pub enum Entry {
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
-    /// A Boon `player` received, whether one of Druid's three or one turned over just before
-    /// (`Fate`). Public.
-    Received { player: Player, boon: CardId },
+    /// A Boon or Hex `player` received, whether one of Druid's three Boons or one turned over just
+    /// before (`Fate`). Public.
+    Received { player: Player, fate: CardId },
+    /// `player` took a side of a State (`taken`), or returned it. Public.
+    State { player: Player, state: StateCard, taken: bool },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -279,9 +286,14 @@ impl Journal {
         self.acts.push(Act::Bought { player, event });
     }
 
-    /// A Boon `player` received (`Step::ReceiveBoon`).
-    pub(crate) fn received(&mut self, player: Player, boon: CardId) {
-        self.acts.push(Act::Received { player, boon });
+    /// A Boon or Hex `player` received (`Step::ReceiveBoon`, `Step::ReceiveHex`).
+    pub(crate) fn received(&mut self, player: Player, fate: CardId) {
+        self.acts.push(Act::Received { player, fate });
+    }
+
+    /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
+    pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
+        self.acts.push(Act::State { player, state, taken });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -392,9 +404,12 @@ fn sort_moved(entries: &mut [Entry]) {
     }
     entries.sort_by_key(|e| match e {
         Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
-        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } | Entry::Received { .. } => {
-            (false, 0, 0)
-        }
+        Entry::Chose(_)
+        | Entry::Played { .. }
+        | Entry::Fate { .. }
+        | Entry::Bought { .. }
+        | Entry::Received { .. }
+        | Entry::State { .. } => (false, 0, 0),
     });
 }
 
@@ -447,7 +462,8 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
         &Act::Bought { player, event } => Entry::Bought { player, event },
-        &Act::Received { player, boon } => Entry::Received { player, boon },
+        &Act::Received { player, fate } => Entry::Received { player, fate },
+        &Act::State { player, state, taken } => Entry::State { player, state, taken },
     })
 }
 

@@ -15,7 +15,7 @@ use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Frame, Measure, Paused, Steps};
-use crate::ids::{id, info, CardId, Cost, Player, Types, BOONS};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types, BOONS, HEXES};
 use crate::observe::Position;
 use crate::par;
 use crate::setup::Kingdom;
@@ -177,11 +177,26 @@ const fn with_druid() -> [&'static str; 40] {
     out
 }
 
+/// `DRUID_POOL` and Werewolf, with the Hexes and the States it brings: pool 39. About half the
+/// kingdoms drawn from it have Werewolf in place of one of the ten piles (`with_ways`).
+pub const WEREWOLF_POOL: [&str; 41] = with_werewolf();
+
+const fn with_werewolf() -> [&'static str; 41] {
+    let mut out = [""; 41];
+    let mut i = 0;
+    while i < DRUID_POOL.len() {
+        out[i] = DRUID_POOL[i];
+        i += 1;
+    }
+    out[DRUID_POOL.len()] = "Werewolf";
+    out
+}
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
-/// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), or those and Druid
-/// (38, `DRUID_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last
+/// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
+/// (38, `DRUID_POOL`), or those and Werewolf (39, `WEREWOLF_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last
 /// card was the newest one the engine ran, so the games of a kingdom without the newer cards
 /// compare byte for byte.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -193,6 +208,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         36 => Some(&TRAIT_POOL),
         37 => Some(&TOMB_POOL),
         38 => Some(&DRUID_POOL),
+        39 => Some(&WEREWOLF_POOL),
         _ => None,
     }
 }
@@ -272,6 +288,7 @@ pub struct Report {
     pub tombs: Tombs,
     pub pookas: Pookas,
     pub druids: Druids,
+    pub werewolves: Werewolves,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -423,7 +440,8 @@ impl DruidRecord {
         };
         self.counts.wisps += log.iter().map(gained).sum::<usize>() as u64;
         let left = s.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
-        let received = log.iter().filter(|e| matches!(e, Entry::Received { .. })).count();
+        let boon = |e: &&Entry| matches!(e, Entry::Received { fate, .. } if info(*fate).types.has(Types::BOON));
+        let received = log.iter().filter(boon).count();
         let p = before.turn.player;
         let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
         let ended = over || next > 0;
@@ -460,6 +478,316 @@ impl DruidRecord {
     }
 }
 
+/// Werewolf: the games that had it, the Hexes turned over and received by kind (in the order of
+/// `HEXES`), the times each State was taken (in the order of `StateCard::ALL`), the Deluded and
+/// Envious returned, the cards Locusts and War trashed, and the points the States cost the players
+/// of finished games, all as `HexRecord` counts them. Printed only when a game had Werewolf.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Werewolves {
+    pub games: u64,
+    pub turned: [u64; HEXES.len()],
+    pub received: [u64; HEXES.len()],
+    pub taken: [u64; StateCard::ALL.len()],
+    pub returned: u64,
+    pub trashed: u64,
+    pub points: u64,
+}
+
+impl Werewolves {
+    fn absorb(&mut self, later: &Werewolves) {
+        let Werewolves { games, turned, received, taken, returned, trashed, points } = *later;
+        self.games += games;
+        self.turned.iter_mut().zip(turned).for_each(|(n, x)| *n += x);
+        self.received.iter_mut().zip(received).for_each(|(n, x)| *n += x);
+        self.taken.iter_mut().zip(taken).for_each(|(n, x)| *n += x);
+        self.returned += returned;
+        self.trashed += trashed;
+        self.points += points;
+    }
+}
+
+/// The States of one player, by the side that is up, as the Hexes received say
+/// (Dominion-Nocturne-Rules p.10, p.11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Held {
+    /// Deluded or Envious.
+    buying: Option<StateCard>,
+    /// Miserable or Twice Miserable.
+    misery: Option<StateCard>,
+}
+
+impl Held {
+    /// The State a receipt of `hex` makes its receiver take, if any.
+    fn takes(self, hex: CardId) -> Option<StateCard> {
+        match hex {
+            id::DELUSION if self.buying.is_none() => Some(StateCard::Deluded),
+            id::ENVY if self.buying.is_none() => Some(StateCard::Envious),
+            id::MISERY => match self.misery {
+                None => Some(StateCard::Miserable),
+                Some(StateCard::Miserable) => Some(StateCard::TwiceMiserable),
+                Some(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn take(&mut self, st: StateCard) {
+        match st {
+            StateCard::Deluded | StateCard::Envious => self.buying = Some(st),
+            _ => self.misery = Some(st),
+        }
+    }
+
+    fn points(self) -> i16 {
+        match self.misery {
+            Some(StateCard::Miserable) => -2,
+            Some(_) => -4,
+            None => 0,
+        }
+    }
+}
+
+/// What a game with Werewolf should show, kept from the choices and the public log and never from
+/// the engine's Hex deck, States or turn flags, which it is compared with after every step.
+#[derive(Clone, Copy, Debug)]
+struct HexRecord {
+    counts: Werewolves,
+    /// The Hexes left in the deck, a bit per index in `HEXES`.
+    left: u16,
+    held: [Held; Player::COUNT],
+    /// Deluded or Envious returned in the turn in progress.
+    returned: Option<StateCard>,
+    /// The latest play of any card, and of a Werewolf whether the other player showed a Moat to
+    /// it (or to a later Attack).
+    last: Option<(Player, CardId)>,
+    protected: bool,
+    /// Hexes the Werewolves played at Night have still to turn over.
+    owed: u8,
+    /// A receipt or a State that must be the log's next entry of its kind.
+    receipt: Option<(Player, CardId)>,
+    state: Option<(Player, StateCard)>,
+    /// The player who put a card back for Haunting in this step.
+    haunted: Option<Player>,
+    wrong: Option<&'static str>,
+}
+
+impl HexRecord {
+    /// The record at the start of a game with Werewolf; `None` in a game without it.
+    fn of(s: &State) -> Option<HexRecord> {
+        s.slot_of(id::WEREWOLF)?;
+        Some(HexRecord {
+            counts: Werewolves { games: 1, ..Werewolves::default() },
+            left: (1 << HEXES.len()) - 1,
+            held: [Held::default(); 2],
+            returned: None,
+            last: None,
+            protected: false,
+            owed: 0,
+            receipt: None,
+            state: None,
+            haunted: None,
+            wrong: None,
+        })
+    }
+
+    /// The Hexes one play of a Werewolf at Night turns over: Reckless on its pile follows it twice
+    /// (DomPlunder p.8).
+    fn times(s: &State) -> u8 {
+        1 + u8::from(reckless_pile(s) == Some(id::WEREWOLF))
+    }
+
+    /// A choice made in `s`.
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        self.haunted = (d.kind.asker == Asker::Card(id::HAUNTING)).then_some(d.subject);
+        let Choice::Card(card) = c else { return };
+        let types = info(card).types;
+        match (d.kind.asker, d.kind.step) {
+            // Dominion-Nocturne-Rules p.3: only Night cards from the hand, and nothing bought.
+            (Asker::Turn(Phase::Night), 0) if !types.has(Types::NIGHT) => {
+                self.wrong = Some("a card that is no Night card chosen at the Night decision");
+            }
+            (Asker::Turn(Phase::Night), 1) if card == id::MOAT => self.protected = true,
+            (Asker::Turn(Phase::Night), 2) if self.last.is_some_and(|l| l.1 == id::WEREWOLF) => {
+                self.owed = self.owed.saturating_sub(HexRecord::times(s));
+            }
+            (Asker::Turn(Phase::Buy), 0) if self.returned == Some(StateCard::Deluded) && types.has(Types::ACTION) => {
+                self.wrong = Some("an Action bought in a turn Deluded was returned in");
+            }
+            _ => {}
+        }
+    }
+
+    /// One entry of the public log of a step from `before`.
+    fn read(&mut self, before: &State, e: &Entry) -> Result<(), String> {
+        let night = before.turn.phase == Phase::Night;
+        match *e {
+            Entry::Played { player, card, .. } => {
+                self.last = Some((player, card));
+                if night && card == id::WEREWOLF {
+                    self.protected = false;
+                    self.owed += HexRecord::times(before);
+                }
+                if night && info(card).types.has(Types::TREASURE) {
+                    return Err(format!("{} played at Night", card.name()));
+                }
+            }
+            Entry::Bought { .. } if night => return Err("an Event bought at Night".to_string()),
+            Entry::Fate { deck: FateDeck::Hexes, index } => {
+                let (Some((attacker, _)), true, true) = (self.last, night, self.owed > 0) else {
+                    return Err(format!("a Hex turned over in {:?} with {} owed", before.turn.phase, self.owed));
+                };
+                if self.receipt.is_some() {
+                    return Err("a second Hex turned over before the first was received".to_string());
+                }
+                self.owed -= 1;
+                if self.left == 0 {
+                    self.left = (1 << HEXES.len()) - 1;
+                }
+                if self.left >> index & 1 == 0 {
+                    return Err(format!("Hex {index} turned over, of {:b} left", self.left));
+                }
+                self.left &= !(1 << index);
+                self.counts.turned[index as usize] += 1;
+                self.receipt = (!self.protected).then_some((attacker.other(), HEXES[index as usize]));
+            }
+            Entry::Received { player, fate } if info(fate).types.has(Types::HEX) => {
+                if self.receipt.take() != Some((player, fate)) {
+                    return Err(format!("{player:?} received {}, which was not turned over for them", fate.name()));
+                }
+                let i = HEXES.iter().position(|&h| h == fate).expect("a Hex");
+                self.counts.received[i] += 1;
+                self.state = self.held[player.index()].takes(fate).map(|st| (player, st));
+            }
+            Entry::State { player, state, taken: true } => {
+                if self.state.take() != Some((player, state)) {
+                    return Err(format!("{player:?} took {state:?}, which no Hex gave"));
+                }
+                self.held[player.index()].take(state);
+                let i = StateCard::ALL.iter().position(|&st| st == state).expect("a State");
+                self.counts.taken[i] += 1;
+            }
+            Entry::State { player, state, taken: false } => {
+                if self.held[player.index()].buying.take() != Some(state) {
+                    return Err(format!("{player:?} returned {state:?}, which they did not hold"));
+                }
+                self.returned = Some(state);
+                self.counts.returned += 1;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The first difference after the step from `before` to `s`, whose public log is `log`.
+    fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        if let Some(wrong) = self.wrong {
+            return Some(wrong.to_string());
+        }
+        let turns = s.turn.number.wrapping_sub(before.turn.number);
+        let same_turn = turns == 0 && s.result.is_none();
+        if turns > 0 {
+            self.returned = None;
+        }
+        for e in log {
+            if let Err(e) = self.read(before, e) {
+                return Some(e);
+            }
+        }
+        let past_start = matches!(s.turn.phase, Phase::Treasure | Phase::Buy | Phase::Night);
+        let obs = s.observe(Player::P0);
+        let flags = [obs.no_action_buys(), obs.envious_treasure()];
+        if turns > 0 && !past_start {
+            self.returned = None;
+        } else if turns > 1 {
+            // The log does not say in which of the turns a State was returned.
+            let on = [StateCard::Deluded, StateCard::Envious].into_iter().zip(flags).find(|&(_, on)| on);
+            self.returned = on.map(|(st, _)| st);
+        }
+        if self.receipt.is_some() || self.state.is_some() {
+            return Some(format!("a receipt {:?} or a State {:?} did not come", self.receipt, self.state));
+        }
+        let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
+        if self.owed > 0 && (!same_turn || asks == Some((Asker::Turn(Phase::Night), 0))) {
+            return Some(format!("{} Hexes not turned over for the Werewolves played at Night", self.owed));
+        }
+        if s.fate.hexes != self.left && !(s.fate.hexes == 0 && self.left == 0) {
+            return Some(format!("the Hex deck is {:b}, by the log {:b}", s.fate.hexes, self.left));
+        }
+        for p in [Player::P0, Player::P1] {
+            let held = self.held[p.index()];
+            let want = held.buying.into_iter().chain(held.misery).fold(0, |m, st| m | st.bit());
+            if s.tokens[p.index()].states != want {
+                return Some(format!("{p:?} holds the States {:b}, by the log {held:?}", s.tokens[p.index()].states));
+            }
+        }
+        // Dominion-Nocturne-Rules p.10: returned when the Buy phase begins, before a Treasure. The
+        // window that returns it asks in the same phase.
+        let window = asks == Some((Asker::Turn(Phase::Treasure), 1));
+        let buyer = self.held[s.turn.player.index()].buying.filter(|_| past_start && !window);
+        if let (Some(st), None) = (buyer, s.result) {
+            return Some(format!("{st:?} still held in the {:?} phase of its holder's turn", s.turn.phase));
+        }
+        let want = [StateCard::Deluded, StateCard::Envious].map(|st| self.returned == Some(st) && past_start);
+        if s.result.is_none() && flags != want {
+            return Some(format!("the turn's rules are {flags:?} with {:?} returned in it", self.returned));
+        }
+        self.hides(s, log).filter(|_| same_turn)
+    }
+
+    /// What nobody, or only the owner, may know once a Hex is done: the card put back for Haunting
+    /// (the owner's alone), and the deck that Famine shuffled (Dominion-Nocturne-Rules p.10).
+    /// Read while no other Hex came after it in the step.
+    fn hides(&self, s: &State, log: &[Entry]) -> Option<String> {
+        let last = log.iter().rfind(|e| matches!(e, Entry::Fate { .. } | Entry::Received { .. }));
+        if let (Some(p), None) = (self.haunted, last) {
+            if matches!(s.observe(p.other()).deck_position(p, 0), Some(Position::Known(_))) {
+                return Some("the card put back for Haunting is known to the other player".to_string());
+            }
+        }
+        if let Some(&Entry::Received { player: p, fate: id::FAMINE }) = last {
+            let known = |v: Player| {
+                let obs = s.observe(v);
+                (0..s.size(Loc::Deck(p))).any(|i| matches!(obs.deck_position(p, i), Some(Position::Known(_))))
+            };
+            if known(p) || known(p.other()) {
+                return Some("a card's place in the deck Famine shuffled is known".to_string());
+            }
+        }
+        None
+    }
+
+    /// The cards Locusts and War trashed in the step from `before`, which no choice names: read
+    /// from the log. When one Hex alone came in the step, and its receiver did not move a card in
+    /// it before, it is what the receiver's deck and discard pile say.
+    fn trashes(&mut self, before: &State, d: Decision, log: &[Entry]) -> Result<Option<(Player, u64)>, String> {
+        let hexes = |e: &&Entry| matches!(e, Entry::Received { fate, .. } if info(*fate).types.has(Types::HEX));
+        let received: Vec<&Entry> = log.iter().filter(hexes).collect();
+        let trashing = received.iter().find_map(|e| match **e {
+            Entry::Received { player, fate: fate @ (id::LOCUSTS | id::WAR) } => Some((player, fate)),
+            _ => None,
+        });
+        let Some((p, hex)) = trashing else { return Ok(None) };
+        let n: u64 = log
+            .iter()
+            .map(|e| match *e {
+                Entry::Moved { player, verb: Verb::Trash | Verb::TrashFromDeck, count, .. } if player == p => {
+                    u64::from(count)
+                }
+                _ => 0,
+            })
+            .sum();
+        let costs = |c: Cost| c == Cost::coins(3) || c == Cost::coins(4);
+        let hit = |k: Slot| hex == id::LOCUSTS || costs(before.cost_of(k));
+        let piles = [Loc::Deck(p), Loc::Discard(p)];
+        let there = before.kinds.slots().any(|k| hit(k) && piles.iter().any(|&at| before.count(at, k) > 0));
+        if received.len() == 1 && d.subject != p && n != u64::from(there) {
+            return Err(format!("{} trashed {n} cards of {p:?}", hex.name()));
+        }
+        self.counts.trashed += n;
+        Ok(Some((p, n)))
+    }
+}
+
 /// Whether a finished game had reason to end: no Province left, or three empty Supply piles
 /// (Dominion2nd p.6), counted over the cards that are Supply piles by the kingdom, not by the
 /// engine's list of piles: not Way of the Mouse's card, an Heirloom or Will-o'-Wisp.
@@ -483,8 +811,9 @@ const TRASHING: [(CardId, u8); 8] = [
     (id::THE_FLAMES_GIFT, 0),
 ];
 
-/// The cards each player of one game trashed, counted from the choices alone, never from the
-/// engine's windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`.
+/// The cards each player of one game trashed, counted from the choices, never from the engine's
+/// windows, moves or tokens: an answer of `TRASHING`, or Sentry's fate `Trash`. The cards of
+/// Locusts and War, which no choice names, come from `HexRecord::trashes`.
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
@@ -1498,6 +1827,7 @@ impl Report {
             tombs,
             pookas,
             druids,
+            werewolves,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1536,6 +1866,7 @@ impl Report {
         self.tombs.absorb(&tombs);
         self.pookas.absorb(&pookas);
         self.druids.absorb(&druids);
+        self.werewolves.absorb(&werewolves);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1658,6 +1989,18 @@ impl fmt::Display for Report {
             }
             writeln!(f)?;
         }
+        let w = &self.werewolves;
+        if w.games > 0 {
+            write!(f, "werewolf games={} trashed={} points_lost={} taken", w.games, w.trashed, w.points)?;
+            for (st, n) in StateCard::ALL.iter().zip(w.taken).filter(|&(_, n)| n > 0) {
+                write!(f, " {st:?}={n}")?;
+            }
+            write!(f, " returned={} turned/received", w.returned)?;
+            for (hex, (t, r)) in HEXES.iter().zip(w.turned.iter().zip(w.received)) {
+                write!(f, " {}={t}/{r}", hex.name())?;
+            }
+            writeln!(f)?;
+        }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
             writeln!(
@@ -1736,16 +2079,17 @@ pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
 }
 
 /// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes,
-/// Pooka and Druid. Each in the pool's order.
+/// Pooka, Druid and Werewolf. Each in the pool's order.
 pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     let landscape = |n: &str| CardId::by_name(n).is_some_and(|c| info(c).class == crate::ids::Class::Landscape);
-    pool.iter().copied().partition(|&n| !landscape(n) && !["Pooka", "Druid"].contains(&n))
+    pool.iter().copied().partition(|&n| !landscape(n) && !["Pooka", "Druid", "Werewolf"].contains(&n))
 }
 
 /// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
 /// the first pile (a caller that forces a card puts it last), and then, when it holds Druid, with
-/// one chance in two Druid in place of the second. A Druid out of the piles is one of the cards the
-/// Way draws from. Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its
+/// one chance in two Druid in place of the second, and when it holds Werewolf, with one chance in two
+/// Werewolf in place of the third. A Druid out of the piles is one of the cards the Way draws from.
+/// Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its
 /// card drawn from `cards`; then, when `ways` holds Inheritance, the Event with one chance in two. A pool without Inheritance draws what it drew
 /// before the Event ran. A kingdom whose bounds the Event would take past a capacity
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
@@ -1761,6 +2105,9 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     let druid = ways.contains(&"Druid");
     if druid && rng.below(2) == 1 {
         piles[1] = "Druid";
+    }
+    if ways.contains(&"Werewolf") && rng.below(2) == 1 {
+        piles[2] = "Werewolf";
     }
     let piles = &piles[..];
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
@@ -2149,7 +2496,8 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
 /// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
-/// tokens a player should have is `TrashRecord`'s to say.
+/// tokens a player should have is `TrashRecord`'s to say. Miserable is two points less and Twice
+/// Miserable four (Dominion-Nocturne-Rules p.11); who should hold them is `HexRecord`'s to say.
 fn recount(s: &State) -> [i16; Player::COUNT] {
     let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
@@ -2162,7 +2510,12 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
     [Player::P0, Player::P1].map(|p| {
         let owned = cards_of(s, p);
         let cards: i16 = owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum();
-        cards + s.tokens[p.index()].vp
+        let misery = match (s.holds_state(p, StateCard::Miserable), s.holds_state(p, StateCard::TwiceMiserable)) {
+            (_, true) => -4,
+            (true, false) => -2,
+            (false, false) => 0,
+        };
+        cards + s.tokens[p.index()].vp + misery
     })
 }
 
@@ -2198,6 +2551,7 @@ struct Game {
     traits: TraitRecord,
     trashes: TrashRecord,
     druid: Option<DruidRecord>,
+    hexes: Option<HexRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2354,6 +2708,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         traits: TraitRecord::default(),
         trashes: TrashRecord::default(),
         druid: DruidRecord::of(&s),
+        hexes: HexRecord::of(&s),
         inherited: [0; Player::COUNT],
         end: None,
         measure: Measure::default(),
@@ -2390,6 +2745,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             if let Some(r) = &mut game.druid {
                 r.see(Some(&s), &game.trashes, d, c);
             }
+            if let Some(r) = &mut game.hexes {
+                r.see(&s, d, c);
+            }
         }
         game.overlords.see(&s, d, c, call);
         game.ways.see(&s, d, c);
@@ -2399,9 +2757,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let before = s;
         // The log is kept only where a record reads it: it costs time.
         let mut watched = Watched { inner: chance, journal: Journal::default() };
-        let stepped = match game.druid {
-            Some(_) => s.step_with(c, &mut watched, &mut steps),
-            None => s.step_with(c, &mut watched.inner, &mut steps),
+        let stepped = match game.druid.is_some() || game.hexes.is_some() {
+            true => s.step_with(c, &mut watched, &mut steps),
+            false => s.step_with(c, &mut watched.inner, &mut steps),
         };
         stepped.expect("a choice from the legal list");
         chance = watched.inner;
@@ -2429,8 +2787,18 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         let unseen = call == Some(Call::Unknown);
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
+        let log = watched.journal.seen_by(Player::P0);
+        if let Some(r) = &mut game.hexes {
+            let wrong = match r.trashes(&before, d, &log) {
+                Ok(trashed) => {
+                    trashed.into_iter().for_each(|(p, n)| game.trashes.by[p.index()] += n);
+                    r.differs(&before, &s, &log)
+                }
+                Err(e) => Some(e),
+            };
+            game.failure = game.failure.or(wrong.map(|e| (Failure::Invariant, e)));
+        }
         if let (None, Some(r)) = (&game.failure, &mut game.druid) {
-            let log = watched.journal.seen_by(Player::P0);
             game.failure = r.differs(&before, &s, &log, &game.trashes).map(|e| (Failure::Invariant, e));
         }
         for (c, n) in plays {
@@ -2545,6 +2913,11 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(d) = &game.druid {
             r.druids.absorb(&d.counts);
+        }
+        if let Some(h) = &game.hexes {
+            let over = game.end.as_ref().is_some_and(|s| s.status().over().is_some());
+            let points = if over { h.held.iter().map(|h| u64::from(h.points().unsigned_abs())).sum() } else { 0 };
+            r.werewolves.absorb(&Werewolves { points, ..h.counts });
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -4308,7 +4681,7 @@ pub(crate) mod kit {
 
     use super::Capped;
     use crate::frame::{Frame, Measure, Paused, Steps};
-    use crate::ids::{Boon, BOONS};
+    use crate::ids::{Boon, Hex, StateCard, BOONS, HEXES};
     use crate::setup::Kingdom;
     use crate::state::State;
     use crate::turn::{ActionPhase, EngineFrame, GainTo, Outcome};
@@ -4679,16 +5052,40 @@ pub(crate) mod kit {
         }
 
         pub(crate) fn boon_deck(&self) -> Vec<CardId> {
-            boons_in(self.s.fate.boons)
+            fate_in(&BOONS, self.s.fate.boons)
         }
 
         pub(crate) fn boon_discard(&self) -> Vec<CardId> {
-            boons_in(self.s.fate.boons_discard)
+            fate_in(&BOONS, self.s.fate.boons_discard)
         }
 
         /// The Boons in front of `p`.
         pub(crate) fn boons_kept(&self, p: Player) -> Vec<CardId> {
-            boons_in(self.s.tokens[p.index()].kept_boons)
+            fate_in(&BOONS, self.s.tokens[p.index()].kept_boons)
+        }
+
+        /// Test setup: the Hex deck is `hexes`, and the others are its discard pile.
+        pub(crate) fn set_hexes(&mut self, hexes: &[CardId]) {
+            let bits = hexes.iter().fold(0, |m, &c| m | Hex::of(c).bit());
+            (self.s.fate.hexes, self.s.fate.hexes_discard) = (bits, Hex::ALL & !bits);
+        }
+
+        pub(crate) fn hex_deck(&self) -> Vec<CardId> {
+            fate_in(&HEXES, self.s.fate.hexes)
+        }
+
+        pub(crate) fn hex_discard(&self) -> Vec<CardId> {
+            fate_in(&HEXES, self.s.fate.hexes_discard)
+        }
+
+        /// The States `p` holds.
+        pub(crate) fn states(&self, p: Player) -> Vec<StateCard> {
+            StateCard::ALL.into_iter().filter(|&st| self.s.holds_state(p, st)).collect()
+        }
+
+        /// Test setup: `p` holds `st`, as after a Hex.
+        pub(crate) fn hold(&mut self, p: Player, st: StateCard) {
+            self.s.tokens[p.index()].states |= st.bit();
         }
 
         /// Sets the turn's `NoActionBuys`, as Deluded does.
@@ -4712,8 +5109,9 @@ pub(crate) mod kit {
         Choice::Card(c)
     }
 
-    fn boons_in(pile: u16) -> Vec<CardId> {
-        BOONS.into_iter().filter(|&b| pile & Boon::of(b).bit() != 0).collect()
+    /// The cards of `table` whose bit `pile` has.
+    fn fate_in(table: &[CardId], pile: u16) -> Vec<CardId> {
+        table.iter().enumerate().filter(|&(i, _)| pile >> i & 1 != 0).map(|(_, &c)| c).collect()
     }
 
     /// Two worlds that `build` makes from the same game: world A with `(x, y)`, world B with
