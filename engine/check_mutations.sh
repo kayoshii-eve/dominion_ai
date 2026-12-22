@@ -469,6 +469,21 @@ expect landscapes_not_ascending "test result: FAILED" \
 expect capped_game_passes_the_lossless_check "test result: FAILED" \
   "edit src/batch.rs 's/self\.differences > 0 \|\| self\.capped > 0 \|\| self\.unreached > 0/self.differences > 0 || self.unreached > 0/'" \
   "a_lossless_tally_fails_on_a_capped_game"
+expect limited_share_line_ignored "test result: FAILED" \
+  "edit src/batch.rs 's/ \|\| too_many_limited//'" \
+  "a_lossless_tally_fails_on_a_capped_game"
+expect limited_game_dropped_from_the_lossless_count "test result: FAILED" \
+  "edit src/batch.rs 's/r\.limited \+= 1;//'" \
+  "a_game_past_the_turn_limit_is_limited_in_the_lossless_tally"
+expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
+  "edit src/batch.rs 's/(if decisions == limits\.decisions \{\s*r\.)capped/\$1limited/'" \
+  "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
+expect limited_game_counted_as_a_win "test result: FAILED" \
+  "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect row_past_the_turn_limit_not_cut "test result: FAILED" \
+  "edit src/batch.rs 's/w\.turn <= self\.turn_limit/w.turn <= self.turn_limit + 5/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
 expect supply_play_forgotten_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\[i\.\.\]\.iter\(\)\.any\(\|e\| e\.verb == TURN\)/shown[i..].iter().any(|e| e.verb == CLEANUP)/'" \
   "a_supply_play_is_forgotten_after_a_turn_start"

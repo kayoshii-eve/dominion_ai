@@ -12,19 +12,25 @@
 //! for the base set alone, which plays the games of the units before the probe cards seed for
 //! seed, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
 //! every kingdom card the engine runs (`KINGDOM_CARDS`), 34 with Way of the Mouse, or 35 with
-//! the Event Inheritance as well.
+//! the Event Inheritance as well; `full` names the largest of them.
+//!
+//! A `lossless` game that passes `DEFAULT_TURN_LIMIT` turns is counted as `limited`, and more than
+//! `MAX_LIMITED_PERCENT` of the games limited fails the check; one that reaches the decision cap
+//! is `capped`, and any fails it.
 
 use std::hint::black_box;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::batchcheck::{self, Arrays, WithCards};
+use dominion_engine::batchcheck::{self, Arrays, Limits, WithCards};
 use dominion_engine::encode::{self, Kinds};
 use dominion_engine::selfcheck::{self, Agent, KINGDOM_CARDS};
 use dominion_engine::{Choice, Observation, Player, Rng, Rules, State, VecEnv, DEFAULT_TURN_LIMIT};
 
+/// The arguments as numbers; `full` is the size of the largest pool there is.
 fn numbers(args: &[String]) -> Vec<u64> {
-    args.iter().map(|a| a.parse().expect("numbers only")).collect()
+    let full = || (26..=u16::MAX as usize).rev().find(|&n| selfcheck::pool(n).is_some()).expect("a pool") as u64;
+    args.iter().map(|a| if a == "full" { full() } else { a.parse().expect("numbers or full") }).collect()
 }
 
 /// The pool named by its size, `KINGDOM_CARDS` when none is given.
@@ -50,14 +56,20 @@ fn check(args: &[u64]) -> ExitCode {
         failed |= !ok;
     };
     let probe = pool.contains(&"Possession");
+    let mut capped = false;
     timed("lossless", &mut || {
-        let l = batchcheck::lossless(games, seed, pool);
+        let l = batchcheck::lossless(games, seed, pool, Limits::default());
         // At a size where every landscape field must have been exercised, a pool that names Overlord,
         // the Way or the Event must have reached Debt, the set-aside card and a purchase.
         let seen = |card: &str, count: u64| games < 200 || !pool.contains(&card) || count > 0;
         let live = seen("Overlord", l.debt) && seen("Way of the Mouse", l.mouse) && seen("Inheritance", l.inherited);
+        capped = l.capped > 0;
         (l.to_string(), !l.failed() && live)
     });
+    // A game with no end inside the turn limit may keep a later part from ever returning.
+    if capped {
+        return ExitCode::FAILURE;
+    }
     timed("two_worlds", &mut || {
         let t = batchcheck::two_worlds(sampled, opening, seed, pool);
         (t.to_string(), !t.failed())
@@ -69,13 +81,14 @@ fn check(args: &[u64]) -> ExitCode {
         });
     }
     timed("actor_rows", &mut || {
-        let a = batchcheck::actor_rows(64, 1000, seed, Box::new(batchcheck::pool_kingdoms(pool)), Agent::Uniform);
+        let rule = Box::new(batchcheck::pool_kingdoms(pool));
+        let a = batchcheck::actor_rows(64, 1000, seed, rule, Agent::Uniform, DEFAULT_TURN_LIMIT);
         (a.to_string(), a.mismatches == 0 && a.done > 0)
     });
     if probe {
         timed("actor_rows", &mut || {
             let rule = WithCards { pool, cards: &["Possession", "Outpost"] };
-            let a = batchcheck::actor_rows(64, 1000, seed, Box::new(rule), Agent::Greedy);
+            let a = batchcheck::actor_rows(64, 1000, seed, Box::new(rule), Agent::Greedy, DEFAULT_TURN_LIMIT);
             let looked = a.possessed > 0 && a.outpost > 0 && a.actor_not_turn_player > a.possessed;
             (format!("with Possession and Outpost, greedy: {a}"), a.mismatches == 0 && a.done > 0 && looked)
         });
