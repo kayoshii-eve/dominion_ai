@@ -1987,7 +1987,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 for first in [true, false] {
                     for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, w).is_some() == first) {
                         if counted && !first {
-                            steps.push(Frame::Engine(EngineFrame::Step(Step::TrashWindows { player: p, card, left: n })));
+                            steps.push(Frame::Engine(EngineFrame::Step(Step::TrashWindows {
+                                player: p,
+                                card,
+                                left: n,
+                            })));
                             continue;
                         }
                         for _ in 0..n {

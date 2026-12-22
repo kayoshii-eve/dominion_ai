@@ -4679,7 +4679,8 @@ mod tests {
             g.play(id::TIDE_POOLS);
             g.next_turn();
             g.set_debt(kit::P1, debt);
-            let owed = OwedRecord { by: [BTreeMap::from([(id::TIDE_POOLS, 1)]), BTreeMap::new()], ..OwedRecord::default() };
+            let owed =
+                OwedRecord { by: [BTreeMap::from([(id::TIDE_POOLS, 1)]), BTreeMap::new()], ..OwedRecord::default() };
             let (game, _) = checked_owing(g, owed, &[kit::card(id::VAULT), Choice::Stop], 2);
             assert_eq!(game.failure.map(|f| f.1), None, "debt {debt}");
         }
