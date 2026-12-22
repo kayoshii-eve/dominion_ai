@@ -811,7 +811,7 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 /// What the viewer read in one step beside the zones: the answer, when it is a public one, and
 /// what the step's moves showed. Two reads are the same when they hold the same answer and, for
 /// each verb and player, show the same cards lying in the same place at the end of the step
-/// (`places`), in any order: two plays of Bandit turning up the same four cards two by two in
+/// (`places`), in any order but for whole hands (Crossroads twice): two plays of Bandit turning up the same four cards two by two in
 /// either order leave the viewer knowing the same of the zones, and two hands drawn under
 /// Possession do not when one of them is in the discard pile by then.
 #[derive(Clone, Debug, Default)]
@@ -821,12 +821,14 @@ struct Read {
 }
 
 /// The cards of each verb and player that lie in one place at the end of a step, and the number
-/// moved.
-type Summary = BTreeMap<(&'static str, usize, Place), (Counts, u16)>;
+/// moved. A whole hand shown is not added to another of the step: the number is how many of that
+/// player's hands were shown up to it, 0 for every other act.
+type Summary = BTreeMap<(&'static str, usize, Place, usize), (Counts, u16)>;
 
 impl Read {
     fn summary(&self) -> Summary {
         let mut out = Summary::new();
+        let mut hands = [0; Player::COUNT];
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
             if matches!(
                 e.verb,
@@ -844,7 +846,13 @@ impl Read {
             }
             // Where a card turned up from the deck went, the act that took it there says.
             let place = if e.verb == REVEALED { Place::TurnedUp } else { place };
-            let (c, moved) = out.entry((e.verb, e.player.index(), place)).or_default();
+            let hand = if e.shows_a_whole_hand() {
+                hands[e.player.index()] += 1;
+                hands[e.player.index()]
+            } else {
+                0
+            };
+            let (c, moved) = out.entry((e.verb, e.player.index(), place, hand)).or_default();
             for (k, n) in e.cards.iter() {
                 *c = c.with(k, c.get(k) + n);
             }
@@ -883,6 +891,10 @@ impl Shown {
     /// An act or a marker that shows no card.
     fn mark(verb: &'static str, player: Player) -> Shown {
         Shown { verb, player, cards: Counts::default(), moved: 0, at: None }
+    }
+
+    fn shows_a_whole_hand(&self) -> bool {
+        matches!(self.verb, OPEN_HAND | "reveal the hand")
     }
 }
 
@@ -1183,10 +1195,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 }
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
-/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5). Written from the rules, not read from
-/// the card files: a card that shows what it should only look at, or shows more, does so in the
-/// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 2] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1)];
+/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, `docs/rules/cards/intrigue.md`). Written
+/// from the rules, not read from the card files: a card that shows what it should only look at, or
+/// shows more, does so in the steps and in the log alike, and this list is what tells it from a card
+/// that may.
+const REVEALS_IN_PLACE: [(CardId, u8); 3] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::WISHING_WELL, 1)];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
 /// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
@@ -1676,7 +1689,7 @@ fn in_one_hand(read: &Read) -> Read {
     for (j, e) in read.shown.iter().enumerate() {
         for (x, _) in read.shown.iter().zip(&followed).filter(|(_, (_, came))| *came == Some(j)) {
             let acts = &mut hands[x.player.index()];
-            let whole = matches!(x.verb, OPEN_HAND | "reveal the hand");
+            let whole = x.shows_a_whole_hand();
             if whole {
                 acts.clear();
             }
@@ -1849,8 +1862,9 @@ fn world_step(s: &State, chance: &WorldChance, c: Choice) -> Result<Stepped, Str
 }
 
 /// What `viewer`'s log shows of one step: the choice when it is the viewer's, then the acts.
-fn log_of(viewer: Player, actor: Player, c: Choice, journal: &Journal) -> Vec<Entry> {
-    let mut out: Vec<Entry> = shows_choice(actor, viewer).then_some(Entry::Chose(c)).into_iter().collect();
+fn log_of(viewer: Player, d: Decision, c: Choice, journal: &Journal) -> Vec<Entry> {
+    let mut out: Vec<Entry> =
+        shows_choice(d.actor, d.kind.asker, viewer).then_some(Entry::Chose(c)).into_iter().collect();
     out.extend(journal.seen_by(viewer));
     out
 }
@@ -2042,7 +2056,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             (c, (x, public_answer(&d, c), c), (y, public_answer(&d, cy), cy))
         };
         let (c, ((na, nca, sa, ja), answer_a, choice_a), ((nb, ncb, sb, jb), answer_b, choice_b)) = next;
-        logs = Some((log_of(viewer, d.actor, choice_a, &ja), log_of(viewer, d.actor, choice_b, &jb)));
+        logs = Some((log_of(viewer, d, choice_a, &ja), log_of(viewer, d, choice_b, &jb)));
         *r.by_kind.entry((kind_name(&d), own)).or_default() += 1;
         if let Choice::Card(id) = c {
             *r.by_card.entry(id).or_default() += 1;
@@ -3860,7 +3874,7 @@ mod tests {
         assert_eq!(a.decision().map(|d| d.actor), Some(P1), "P0's turn ended inside the step");
         assert!(sb.iter().any(|e| e.verb == SHUFFLE), "the step shuffled");
         assert_eq!(visible(&a, P1), visible(&b, P1), "the zones end alike for P1");
-        assert_ne!(log_of(P1, P0, Choice::Stop, &ja), log_of(P1, P0, throne, &jb), "P1's log holds the play");
+        assert_ne!(log_of(P1, d, Choice::Stop, &ja), log_of(P1, d, throne, &jb), "P1's log holds the play");
         let (ra, rb) = (
             Read { answer: public_answer(&d, Choice::Stop), shown: sa },
             Read { answer: public_answer(&d, throne), shown: sb },
@@ -4504,6 +4518,22 @@ mod tests {
         let (mut a, b) = (twice(&[e], &[], &[e]), twice(&[e], &[], &[e]));
         a.shown.push(ev("reveal into the hand", P1, one(e)));
         assert!(ends(&a, &b, &s).is_err(), "a card that came after the hand was shown is one more");
+    }
+
+    /// Crossroads twice in a step: the hand and two cards more. Both worlds show four Coppers, four
+    /// Estates and two Curses in all, but not in the same two hands.
+    #[test]
+    fn two_hands_shown_in_a_step_are_compared_one_by_one() {
+        use crate::selfcheck::kit::P1;
+        let k: Vec<Slot> = Slot::all().take(3).collect();
+        let hand = |n: [u8; 3]| {
+            let cards = k.iter().zip(n).fold(Counts::default(), |all, (&k, n)| all.with(k, n));
+            ev("reveal the hand", P1, cards)
+        };
+        let read = |shown: [Shown; 2]| Read { answer: None, shown: shown.to_vec() };
+        let a = read([hand([2, 2, 0]), hand([2, 2, 2])]);
+        assert_ne!(a, read([hand([1, 2, 1]), hand([3, 2, 1])]));
+        assert_eq!(a, a.clone());
     }
 
     /// The shape of a card that turns cards up until one fits and discards the rest, played twice

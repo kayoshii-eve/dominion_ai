@@ -371,6 +371,7 @@ where
             }
         };
         let Some(victim) = next else { return };
+        steps.attack_reaches(s, self.attacker.card, victim);
         self.victim.hit(Hook::new(s, steps), self.attacker, victim);
         if left != 0 {
             steps.push(Frame::Card(EachOther { left, ..self }.into()));
@@ -507,6 +508,11 @@ impl<'a, C> Plan<'a, C> {
     /// Potions to spend this turn (Potion, Dominion-Alchemy-Rules p.2).
     pub(crate) fn add_potions(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))
+    }
+
+    /// Every card costs `n` coins less for the rest of this turn (Highway, Hinterlands-2022 p.5).
+    pub(crate) fn lower_costs(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Cheaper(n)))
     }
 
     /// Victory tokens (Tomb). In a possessed turn they stay with `p`, the possessed player too.
