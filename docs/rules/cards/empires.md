@@ -5,6 +5,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 ## 出典
 
 - 「EM p.N」は手元の Empires のルールブック（`sources/rulebooks/` の PDF）の N ページ目で、印刷のページ番号と同じである。
+- 「EM21 p.N」は 2021 年の版（`sources/rulebooks/Empires~Rulebook~English~2021.pdf`）の N ページ目である。EM と読み比べると、EM21 は Overlord を今の効果で書き（p.9）、Donate（p.11）と Mountain Pass（p.13）をターンの終わりに行うと書き、Villa で Buy フェイズを離れる時は「Buy フェイズの終わり」の能力が働かないと書く（p.10）。Overlord を除く3つは今の規則より前のもので、下の項のとおり後のエラッタに従う。
 - EM は次の札と規則について旧い内容を書く。Overlord、Debt の返し方、Charm、Forum、Groundskeeper、Chariot Race、Capital、Ritual、Tax、Basilica、Colonnade、Defiled Shrine、Mountain Pass、Donate、Gladiator、Opulent Castle、Rocks、Villa。これらは後のエラッタと規則の変更に従う（[ADR 0006](../../adr/0006-current-edition-only.md)）。
 - 出典の記号（E22命令、E24負債、E25表、E25持続、E25負債、OL表、OL詳細、BM詳細、PO詳細 など）は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。
 - 「E22表」は `errata_2022.txt`（2026-05-06 の版）の、札ごとの変更の表である。
@@ -13,7 +14,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
 エンジンは Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
-- 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。本文や別の出典で確かめられなかった数には「未確認、Q-0090」と書く。
+- 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。そうした数は EM21 の札の画像を高い解像度で読み、項にページを添えた。
 
 ## 共通の決まり
 
@@ -244,7 +245,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Emporium（コスト 5、Action、EM p.8）
 
-- +1 Card、+1 Action、+1 コイン（未確認、Q-0090）。
+- +1 Card、+1 Action、+1 コイン（EM21 p.8）。
 - この札を獲得した時、自分の場に Action の札が 5 枚以上あれば、勝利点トークン2つ。
 - 数えるのは、このターンに使った Action、前のターンから残る Duration、呼んだ Reserve である（EM p.8）。Action である Treasure（Crown）も数える。置いたまま使う札の先の札は数えない。
 
@@ -260,7 +261,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Catapult（コスト 3、Action・Attack、EM p.7）
 
-- +1 コイン（未確認、Q-0090）。手札を1枚廃棄する。コストが 3 以上なら相手は Curse を獲得する。Treasure なら相手は手札が 3 枚になるまで捨てる。両方当てはまれば両方で、順は Curse、捨て札の順（EM p.7）。
+- +1 コイン（EM21 p.7）。手札を1枚廃棄する。コストが 3 以上なら相手は Curse を獲得する。Treasure なら相手は手札が 3 枚になるまで捨てる。両方当てはまれば両方で、順は Curse、捨て札の順（EM p.7）。
 - 手札がなければ何も起きない（EM p.7）。「3 以上」はコインの部分で見る。Curse の山が空なら Curse はない。
 - 廃棄で働く能力が先に解決する（Rocks の Silver など）。
 - Moat などの反応は使った時に決める。反応した相手はどちらも受けない。
@@ -274,7 +275,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Gladiator（コスト 3、Action、EM p.9）
 
-- +2 コイン（未確認、Q-0090）。手札の札を1枚公開する。左隣は、手札の同じ名前の札を公開してもよい。公開されなければ、+1 コインを得て、Gladiator の山の Gladiator を1枚廃棄する（EM p.9。EM の Supply という限定は、E25表と同じページの「サプライにある」の表記を外す節で外れた）。
+- +2 コイン（EM21 p.9）。手札の札を1枚公開する。左隣は、手札の同じ名前の札を公開してもよい。公開されなければ、+1 コインを得て、Gladiator の山の Gladiator を1枚廃棄する（EM p.9。EM の Supply という限定は、E25表と同じページの「サプライにある」の表記を外す節で外れた）。
 - 左隣は持っていても公開しなくてよい。自分の手札がなければ公開できず、相手も公開できないので、後半が起きる（EM p.9）。
 - 廃棄するのは Gladiator の山の一番上が Gladiator の時だけである。なくなっていれば廃棄はないが、+1 コインは得る（EM p.9）。廃棄した人は自分（Tomb は自分に働く）。
 - Attack でないので Moat は働かない。公開は両方に見える。相手が公開しなかったことは、持っていないことを意味しない。
