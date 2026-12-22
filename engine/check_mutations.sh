@@ -516,8 +516,25 @@ expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"
 expect log_count_narrowed_to_u8 "test result: FAILED" \
-  "edit src/view.rs 's/count: out.moved, cards, top \}\);/count: u16::from(out.moved as u8), cards, top });/'" \
+  "edit src/view.rs 's/count: out.moved, cards, top, pile: changed \}\);/count: u16::from(out.moved as u8), cards, top, pile: changed });/'" \
   "the_log_counts_a_move_of_more_than_255_cards_whole"
+expect log_keeps_which_covered_top_came_last "test result: FAILED" \
+  "edit src/view.rs 's/changed_later\[p\], true\)/changed_later[p], false)/'" \
+  "view::tests::tops_covered_in_the_step"
+expect a_top_covered_in_a_later_step_merged_away "test result: FAILED" \
+  "edit src/view.rs 's/if !cards\.contains\(top\) => Some\(first\)/if cards.len() > 9999 \&\& !cards.contains(top) => Some(first)/'" \
+  "a_top_covered_in_a_later_step_stays_in_the_log"
+# Who saw the card drawn last (`Own::drawn_seen`): kept in the observation after the frame that
+# holds the card is gone, dropped while it is there, or marked for both players at every draw.
+expect the_drawn_mark_outlives_its_frame "test result: FAILED" \
+  "edit src/observe.rs 's/filter\(\|\(_, held\)\| !held\)/filter(|_| false)/'" \
+  "who_saw_the_card_drawn_last_is_history_once_no_frame_holds_it"
+expect the_drawn_mark_dropped_under_its_frame "test result: FAILED" \
+  "edit src/observe.rs 's/filter\(\|\(_, held\)\| !held\)/filter(|_| true)/'" \
+  "a_drawn_card_whose_deck_position_the_viewer_saw_is_kept"
+expect every_draw_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/drawn_seen = knows;/drawn_seen = Seen::BOTH;/'" \
+  "the_card_library_drew_is_hidden_from_the_other_player"
 expect batch_reset_skips_the_encoding_check "test result: FAILED" \
   "edit src/batch.rs 's/\n        encode::check_setup\(&state.observe\(Player::P0\)\).map_err\(setup\)\?;//'" \
   "reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error"

@@ -308,7 +308,8 @@ pub(crate) struct Own {
     /// Who has seen the card this player drew last: the player, whoever controlled the turn it
     /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
     /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
-    /// Who saw a deck position is public, so this is too.
+    /// Who saw a deck position is public, so this is too. An observation keeps it only while a frame
+    /// holds that card (`observe::mask_frames`).
     pub(in crate::kernel) drawn_seen: Seen,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.

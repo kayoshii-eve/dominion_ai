@@ -4669,4 +4669,62 @@ mod tests {
         }
         assert!(r.own_choices >= 16 && r.clean(), "{r}");
     }
+
+    /// Pair 1141 of `obscheck 0 0 3000 5150 1000 47`. P0 plays a Reckless Sea Chart with Throne
+    /// Room: four times it draws a card and turns up the next, a Throne Room into the hand. Both
+    /// worlds end with the same marks in the hand, but P1 had seen the card drawn last on the deck in
+    /// world B alone. No frame holds that card, and which card of the hand came last is history.
+    #[test]
+    fn who_saw_the_card_drawn_last_is_history_once_no_frame_holds_it() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (c, e, t) = (id::COPPER, id::ESTATE, id::THRONE_ROOM);
+        let worlds = [[c, c, c, t, e, c], [e, t, c, c, c, c]].map(|top| {
+            let mut g = Game::traits(&["Throne Room", "Sea Chart"], &[], &[("Reckless", "Sea Chart")]);
+            g.arrange(P0, &[t, id::SEA_CHART], &top, &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P1), worlds[1].observe(P1), "P1 cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P1, &[card(t), card(id::SEA_CHART)], 5);
+        let marks = [&a, &b].map(|s| s.zones.own[P0.index()].drawn_seen.by(P1));
+        assert_eq!(marks, [false, true]);
+        assert_eq!(verdict(&a, &b, P1, &reads), Ok(None));
+    }
+
+    /// While Library's frame holds the card just drawn, a wrong mark of who saw it fails the pair:
+    /// P0 marked for a card it did not see, in both worlds (the card then shows) or in one.
+    #[test]
+    fn a_wrong_mark_on_the_card_drawn_last_fails_the_pair() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let worlds = [[id::VILLAGE, id::SMITHY], [id::SMITHY, id::VILLAGE]].map(|[drawn, under]| {
+            let mut g = Game::new(&["Library", "Village", "Smithy"]);
+            g.next_turn();
+            let c = id::COPPER;
+            g.arrange(P1, &[id::LIBRARY, c, c, c, c], &[drawn, c, c, c, under], &[], &[]);
+            g.action_phase();
+            g.play(id::LIBRARY);
+            assert_eq!(kind_name(&g.s.decision().expect("Library asks")), "Library/2");
+            g.s
+        });
+        let run = |marked: [bool; 2]| {
+            let mut worlds = worlds;
+            for (s, marked) in worlds.iter_mut().zip(marked) {
+                assert!(!s.zones.own[P1.index()].drawn_seen.by(P0));
+                if marked {
+                    s.zones.own[P1.index()].drawn_seen = Seen::BOTH;
+                }
+            }
+            let mut agent = Rng::new(3);
+            let chances = WorldChance::pair(P0, &mut agent);
+            let mut r = TwoWorlds::default();
+            let script = vec![Choice::Stop];
+            step_both(Pair { i: 0, worlds, chances, viewer: P0, pick: Agent::Uniform, script }, &mut agent, &mut r);
+            r
+        };
+        let clean = run([false; 2]);
+        assert!(clean.clean() && clean.compared > 0, "{clean}");
+        for marked in [[true, true], [true, false], [false, true]] {
+            assert!(!run(marked).clean(), "{marked:?}");
+        }
+    }
 }
