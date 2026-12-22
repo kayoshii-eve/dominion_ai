@@ -4111,6 +4111,30 @@ mod tests {
         }
     }
 
+    /// King's Cache that played a Rope is in play while the Rope owes its draw: the self-check's
+    /// record of the pick is silent through the next turn's start.
+    #[test]
+    fn a_king_s_cache_that_played_a_duration_stays_with_it() {
+        use kit::*;
+        let mut g = Game::with(&["King's Cache", "Rope"], Rules { auto_single: false }, 17);
+        g.arrange(Player::P0, &[id::KINGS_CACHE, id::ROPE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let most = usize::MAX;
+        let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+        let mut steps = Steps::measuring();
+        let mut picked = 0;
+        while game.failure.is_none() && (g.s.turn.number < 3 || g.s.turn.phase == Phase::Start) {
+            let next = [id::KINGS_CACHE, id::ROPE].get(picked).map(|&c| Choice::Card(c));
+            let legal = g.legal();
+            let c = next.filter(|c| legal.contains(c));
+            picked += usize::from(c.is_some());
+            let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+        }
+        assert_eq!(picked, 2);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// The record of trashed cards against the end of a game: a token missing, one too many, one
     /// with the other player, one without Tomb, and a card missing from the trash each differ.
     #[test]
