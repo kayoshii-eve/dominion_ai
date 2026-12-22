@@ -263,7 +263,9 @@ mod tests {
                 g.arrange(P0, &[id::SENTRY, held], &[id::COPPER, top[1], top[0]], &[], &[]);
                 g.action_phase();
                 g.play(id::SENTRY);
-                fates.map(|f| g.step(f));
+                for f in fates {
+                    g.step(f);
+                }
                 assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
                 g.s.observe(P1)
             });
