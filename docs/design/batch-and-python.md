@@ -266,7 +266,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless、Tomb の 5 つで、Tomb のほかはどれも持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
-- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし Tomb のある対局は、勝利点トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局は3つの Boon の列、Werewolf のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Island、Haven、Native Village（Way の脇の札を含む）である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
+- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし Tomb のある対局は、勝利点トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局は3つの Boon の列、Werewolf のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Island、Haven、Native Village（Way の脇の札を含む）と、コストの下げ幅の列がない Highway である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
 
 ### 比べ方（往復の確かめ）
 
@@ -307,7 +307,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は番号のある候補ではなく、準備が受け入れる全部の札（`selfcheck::EVERY_CARD`）から、その札を入れた対局を `encode::check_setup` が断るものを除いた候補で、実行のたびに計算する（`batchcheck::full_pool`）ので、足した札は一覧を直さずに入る。CI（`ci/checks/40-python.sh`）はこれを使う。除いた札は理由とともに出す。今の除外は Druid、Haven、Island、Native Village、Tomb、Werewolf である）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は番号のある候補ではなく、準備が受け入れる全部の札（`selfcheck::EVERY_CARD`）から、その札を入れた対局を `encode::check_setup` が断るものを除いた候補で、実行のたびに計算する（`batchcheck::full_pool`）ので、足した札は一覧を直さずに入る。CI（`ci/checks/40-python.sh`）はこれを使う。除いた札は理由とともに出す。今の除外は Druid、Haven、Highway、Island、Native Village、Tomb、Werewolf である）:
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
@@ -379,7 +379,7 @@ Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数>
 
 README の「What encoding version 3 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_3_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
-- ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
+- ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印と、Highway がこのターンにコストを下げた幅（`cheaper`）。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
 - トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す王国カード（`accepted_kingdom_cards`）では、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe が待っている項目を作る。
 - 選んでいる途中（`Own::selected`）: Cellar や Chapel のような集合を選ぶ決定で、決める人がすでに選んだ札。選んだ後の行が選ぶ前の行とバイト単位で等しいことがあり、記憶のない方策は何を選んだかを知れない。
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
