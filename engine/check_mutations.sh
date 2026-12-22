@@ -771,6 +771,18 @@ expect werewolf_game_encoded "test result: FAILED" \
 expect hex_record_blind_to_the_states "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
   "the_hex_record_reports_each_difference"
+expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect turn_s_start_missing_from_the_journal "test result: FAILED" \
+  "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/        played\(before, p, card, 1, out\);/        let _ = (before, p);\n        *out.entry(card).or_default() += 1;/'" \
+  "a_call_counted_from_the_log_counts_the_card_under_the_token"
+expect haunting_checked_in_a_later_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
+  "the_card_put_back_for_haunting_is_checked_in_its_own_step_only"
 expect famine_s_whole_reveal_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
   "famine_forgets_the_cards_it_shuffled_back_and_no_others"

@@ -697,7 +697,6 @@ impl HexRecord {
                 if self.held[player.index()].buying.take() != Some(state) {
                     return Err(format!("{player:?} returned {state:?}, which they did not hold"));
                 }
-                self.returned = Some(state);
                 self.counts.returned += 1;
             }
             _ => {}
@@ -705,8 +704,11 @@ impl HexRecord {
         Ok(())
     }
 
-    /// The first difference after the step from `before` to `s`, whose public log is `log`.
-    fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose public log is `log`, and
+    /// `latest` the part of it that belongs to the turn in progress in `s`.
+    fn differs(&mut self, before: &State, s: &State, log: &[Entry], latest: &[Entry]) -> Option<String> {
+        // Of this step alone: `see` is not told of the next choice when it pays off Debt.
+        let haunted = self.haunted.take();
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
         }
@@ -721,15 +723,13 @@ impl HexRecord {
             }
         }
         let past_start = matches!(s.turn.phase, Phase::Treasure | Phase::Buy | Phase::Night);
-        let obs = s.observe(Player::P0);
-        let flags = [obs.no_action_buys(), obs.envious_treasure()];
-        if turns > 0 && !past_start {
-            self.returned = None;
-        } else if turns > 1 {
-            // The log does not say in which of the turns a State was returned.
-            let on = [StateCard::Deluded, StateCard::Envious].into_iter().zip(flags).find(|&(_, on)| on);
-            self.returned = on.map(|(st, _)| st);
-        }
+        // A State's rule holds for the turn it is returned in (Dominion-Nocturne-Rules p.10), which
+        // the step may have ended: Debt can leave a Buy phase nothing to ask.
+        let returned = latest.iter().find_map(|e| match *e {
+            Entry::State { state, taken: false, .. } => Some(state),
+            _ => None,
+        });
+        self.returned = returned.or(self.returned);
         if self.receipt.is_some() || self.state.is_some() {
             return Some(format!("a receipt {:?} or a State {:?} did not come", self.receipt, self.state));
         }
@@ -760,19 +760,21 @@ impl HexRecord {
         if let (Some(st), None) = (buyer, s.result) {
             return Some(format!("{st:?} still held in the {:?} phase of its holder's turn", s.turn.phase));
         }
+        let obs = s.observe(Player::P0);
+        let flags = [obs.no_action_buys(), obs.envious_treasure()];
         let want = [StateCard::Deluded, StateCard::Envious].map(|st| self.returned == Some(st));
         if s.result.is_none() && flags != want {
             return Some(format!("the turn's rules are {flags:?} with {:?} returned in it", self.returned));
         }
-        self.hides(s, log).filter(|_| same_turn)
+        HexRecord::hides(s, log, haunted).filter(|_| same_turn)
     }
 
     /// What nobody, or only the owner, may know once a Hex is done: the card put back for Haunting
-    /// (the owner's alone), and the deck that Famine shuffled (Dominion-Nocturne-Rules p.10).
-    /// Read while no other Hex came after it in the step.
-    fn hides(&self, s: &State, log: &[Entry]) -> Option<String> {
+    /// (the owner's alone; `haunted` put one back in this step), and the deck that Famine shuffled
+    /// (Dominion-Nocturne-Rules p.10). Read while no other Hex came after it in the step.
+    fn hides(s: &State, log: &[Entry], haunted: Option<Player>) -> Option<String> {
         let last = log.iter().rfind(|e| matches!(e, Entry::Fate { .. } | Entry::Received { .. }));
-        if let (Some(p), None) = (self.haunted, last) {
+        if let (Some(p), None) = (haunted, last) {
             if matches!(s.observe(p.other()).deck_position(p, 0), Some(Position::Known(_))) {
                 return Some("the card put back for Haunting is known to the other player".to_string());
             }
@@ -972,9 +974,6 @@ struct TraitRecord {
     reckless_ways: u64,
     /// Reckless cards put into play from a hand or a discard pile.
     entered: u64,
-    /// Royal Carriage calls whose replayed play the record cannot tell (`Call::Unknown`): each is
-    /// one play that `Game::plays` lacks.
-    unseen: u64,
 }
 
 impl TraitRecord {
@@ -1002,19 +1001,16 @@ impl TraitRecord {
     }
 
     /// The first difference between the engine's counts of a game that ended in `s` and this
-    /// record's, with `plays` the plays counted from the choices. Each call the record cannot
-    /// tell leaves one play it did not count, which followed its instructions up to twice.
+    /// record's, with `plays` the plays counted from the choices, and for a call the record cannot
+    /// tell from the log (`replayed`).
     fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
         let reckless = reckless_pile(s);
         let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
         let followed = plays.values().sum::<u64>() - self.ways + doubled;
-        let seen = |engine: u64, counted: u64, slack: u64| (counted..=counted + slack).contains(&engine);
-        let again_slack = if reckless.is_some() { self.unseen } else { 0 };
-        if !seen(m.followed, followed, self.unseen + again_slack) || !seen(m.followed_again, doubled, again_slack) {
+        if (m.followed, m.followed_again) != (followed, doubled) {
             return Some(format!(
-                "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}, \
-                 with {} calls the record cannot tell",
-                m.followed, m.followed_again, self.unseen
+                "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}",
+                m.followed, m.followed_again
             ));
         }
         let left = reckless.and_then(|c| s.slot_of(c)).map_or(0, |k| {
@@ -2511,6 +2507,19 @@ fn owed(s: &State) -> Counts {
     owed
 }
 
+/// The plays a Royal Carriage called in `before` made, for a call whose target the choices do not
+/// tell (`Call::Unknown`): the card is the one the step's `log` first shows played again, and an
+/// Estate plays the card under its player's token too.
+fn replayed(before: &State, log: &[Entry], out: &mut BTreeMap<CardId, u64>) {
+    let again = log.iter().find_map(|e| match *e {
+        Entry::Played { player, card, how: Play::Again } => Some((player, card)),
+        _ => None,
+    });
+    if let Some((p, card)) = again {
+        played(before, p, card, 1, out);
+    }
+}
+
 /// The plays counted from a choice against the engine's own count, when the step stayed in one
 /// turn: the plays the engine made this step, plus what the stack owes now less what it owed
 /// before, equal the plays the choice asked for.
@@ -2584,6 +2593,8 @@ struct Game {
     overlords: Overlords,
     ways: Ways,
     traits: TraitRecord,
+    /// The plays of the Royal Carriage calls the record cannot tell, which `plays` lacks.
+    replayed: BTreeMap<CardId, u64>,
     trashes: TrashRecord,
     druid: Option<DruidRecord>,
     hexes: Option<HexRecord>,
@@ -2741,6 +2752,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         overlords: Overlords::default(),
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         traits: TraitRecord::default(),
+        replayed: BTreeMap::new(),
         trashes: TrashRecord::default(),
         druid: DruidRecord::of(&s),
         hexes: HexRecord::of(&s),
@@ -2773,7 +2785,6 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
                 played(&s, s.turn.player, r.card, 1, &mut plays);
             }
             game.traits.see(&s, d, c);
-            game.traits.unseen += u64::from(call == Some(Call::Unknown));
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
             game.trashes.see(s.turn.kind, d, c);
@@ -2790,9 +2801,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.inherited[d.subject.index()] += 1;
         }
         let before = s;
+        let unseen = call == Some(Call::Unknown);
         // The log is kept only where a record reads it: it costs time.
         let mut watched = Watched { inner: chance, journal: Journal::default() };
-        let stepped = match game.druid.is_some() || game.hexes.is_some() {
+        let stepped = match game.druid.is_some() || game.hexes.is_some() || unseen {
             true => s.step_with(c, &mut watched, &mut steps),
             false => s.step_with(c, &mut watched.inner, &mut steps),
         };
@@ -2819,15 +2831,17 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
-        let unseen = call == Some(Call::Unknown);
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         let log = watched.journal.seen_by(Player::P0);
+        if unseen {
+            replayed(&before, &log, &mut game.replayed);
+        }
         if let Some(r) = &mut game.hexes {
             let wrong = match r.trashes(&before, d, &log) {
                 Ok(trashed) => {
                     trashed.into_iter().for_each(|(p, n)| game.trashes.by[p.index()] += n);
-                    r.differs(&before, &s, &log)
+                    r.differs(&before, &s, &log, &watched.journal.latest_turn_seen_by(Player::P0))
                 }
                 Err(e) => Some(e),
             };
@@ -2853,7 +2867,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let e = game.traits.differs(&s, &game.measure, &game.plays);
+        let mut plays = game.plays.clone();
+        game.replayed.iter().for_each(|(&c, n)| *plays.entry(c).or_default() += n);
+        let e = game.traits.differs(&s, &game.measure, &plays);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
@@ -3391,7 +3407,7 @@ mod tests {
         let record = HexRecord::of(&g.s).expect("a game with Werewolf");
         let says = |r: HexRecord, s: &State, log: &[Entry]| {
             let mut r = r;
-            r.differs(s, s, log).unwrap_or_default()
+            r.differs(s, s, log, log).unwrap_or_default()
         };
         assert_eq!(says(record, &g.s, &[]), "");
         let turned = Entry::Fate { deck: FateDeck::Hexes, index: 0 };
@@ -3436,6 +3452,87 @@ mod tests {
         let mut shown = g;
         shown.show_top(P1, 1);
         assert!(says(haunted, &shown.s, &[]).contains("put back for Haunting"));
+    }
+
+    /// A Reckless Werewolf turns over Haunting and then Bad Omens, which puts two Coppers on the
+    /// deck in sight of all (Dominion-Nocturne-Rules p.10). The attacker then pays off a Debt, a
+    /// choice `play_one` keeps from the record: the known top of the deck is no longer the card put
+    /// back for Haunting, and the record agrees with the engine after each step.
+    #[test]
+    fn the_card_put_back_for_haunting_is_checked_in_its_own_step_only() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::traits(&["Werewolf"], &[], &[("Reckless", "Werewolf")]);
+        g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 9], &[], &[]);
+        let theirs = [id::ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P1, &theirs, &[], &[], &[id::COPPER; 2]);
+        g.set_debt(P0, 2);
+        g.set_hexes(&[id::HAUNTING]);
+        g.action_phase();
+        g.until(P0, Phase::Night);
+        g.s.turn.coins = 2;
+        g.play(id::WEREWOLF);
+        g.set_hexes(&[id::BAD_OMENS]);
+        let mut record = HexRecord::of(&g.s).expect("a game with Werewolf");
+        (record.left, record.last, record.owed) = (g.s.fate.hexes, Some((P0, id::WEREWOLF)), 1);
+        for (c, asker) in [(card(id::COPPER), Asker::Card(id::HAUNTING)), (Choice::PAY_DEBT, Asker::Turn(Phase::Night))]
+        {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            assert_eq!(d.kind.asker, asker);
+            if c != Choice::PAY_DEBT {
+                record.see(&before, d, c);
+            }
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.s.step_with(c, &mut watched, &mut Steps::new()).expect("a legal choice");
+            let (log, latest) = (watched.journal.seen_by(P0), watched.journal.latest_turn_seen_by(P0));
+            assert_eq!(record.differs(&before, &g.s, &log, &latest), None, "{c:?}: {log:?}");
+            assert_eq!(g.s.observe(P0).deck_position(P1, 0), Some(Position::Known(id::COPPER)));
+        }
+        assert_eq!((g.s.tokens[P0.index()].debt, g.asks()), (1, Some((P0, Asker::Turn(Phase::Night), 0))));
+    }
+
+    /// Deluded and Envious hold for the turn they are returned in (Dominion-Nocturne-Rules p.10),
+    /// also when one step ends that turn and stops in a later one, as with Debt that leaves nothing
+    /// to buy. P0 answers its last Action decision, and the step stops at the Treasure decision of
+    /// the next turn (P1's, P0's Outpost turn, P1's possessed turn), or runs through all of a turn
+    /// of P1 without cards, whose Clean-up moves none and so leaves no act in the log. The record
+    /// agrees with the engine, and reports the rule left out of its turn or in force in the next.
+    #[test]
+    fn a_state_s_rule_ends_with_its_turn_also_inside_one_step() {
+        use crate::turn::Flag;
+        use kit::{Game, TurnKind::*, P0, P1};
+        let coppers = [id::COPPER; 12];
+        for (first, theirs, holder, stop, holds) in [
+            (Choice::Stop, &[id::COPPER][..], P0, (P1, Normal, 2, Phase::Treasure), false),
+            (Choice::Stop, &[id::COPPER], P1, (P1, Normal, 2, Phase::Treasure), true),
+            (Choice::Card(id::OUTPOST), &[id::COPPER], P0, (P0, Outpost, 2, Phase::Treasure), false),
+            (Choice::Card(id::POSSESSION), &[id::COPPER], P1, (P1, Possessed, 2, Phase::Treasure), true),
+            (Choice::Card(id::POSSESSION), &[], P1, (P1, Normal, 3, Phase::Action), false),
+            (Choice::Stop, &[], P1, (P0, Normal, 3, Phase::Action), false),
+        ] {
+            for (state, flag) in [(StateCard::Deluded, Flag::NoActionBuys), (StateCard::Envious, Flag::EnviousTreasure)]
+            {
+                let mut g = Game::new(&["Werewolf", "Outpost", "Possession"]);
+                g.arrange(P0, &[id::OUTPOST, id::POSSESSION], &coppers, &[], &[]);
+                g.arrange(P1, theirs, &coppers, &[], &[]);
+                [P0, P1].into_iter().for_each(|p| g.set_debt(p, 5));
+                g.hold(holder, state);
+                g.action_phase();
+                let mut record = HexRecord::of(&g.s).expect("a game with Werewolf");
+                record.held[holder.index()].take(state);
+                let before = g.s;
+                let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+                g.s.step_with(first, &mut watched, &mut Steps::new()).expect("a legal choice");
+                let (player, kind, number) = g.turn();
+                assert_eq!((player, kind, number, g.s.turn.phase), stop, "{state:?}");
+                assert_eq!((g.states(holder), g.s.turn.has(flag)), (vec![], holds), "{state:?} {stop:?}");
+
+                let (log, latest) = (watched.journal.seen_by(P0), watched.journal.latest_turn_seen_by(P0));
+                assert_eq!({ record }.differs(&before, &g.s, &log, &latest), None, "{state:?} {stop:?}");
+                g.s.turn.flags ^= flag.bit();
+                let e = record.differs(&before, &g.s, &log, &latest).unwrap_or_default();
+                assert!(e.contains("the turn's rules are"), "{state:?} {stop:?}: {e}");
+            }
+        }
     }
 
     /// A card a Will-o'-Wisp shows and leaves on the deck (over two coins, Dominion-Nocturne-Rules
@@ -4785,6 +4882,41 @@ mod tests {
             let (shapes, _) = heir_turn(&HEIR_PILES, false, heirs, [hand, &[c; 5]], top, mat, answers);
             assert!(shapes.contains("an Estate played with Throne Room"), "{hand:?}: {shapes:?}");
         }
+    }
+
+    /// A Royal Carriage's call the record cannot tell is counted from the log. Called for an Estate
+    /// with a Reckless Throne Room under the token (Dominion-Adventures-Rules p.11, p.14), it makes
+    /// two plays, of the Estate and of the Throne Room, which follow their instructions three
+    /// times. The Trait record agrees with the engine's count, and reports the Throne Room's play
+    /// left out.
+    #[test]
+    fn a_call_counted_from_the_log_counts_the_card_under_the_token() {
+        use kit::{Game, P0};
+        let k = Kingdom::from_names(&["Throne Room", "Royal Carriage"], &["Inheritance"]).expect("runs");
+        let k = k.with_trait("Reckless", "Throne Room").expect("a pile that takes it");
+        let mut g = Game::of(k, Rules::default(), 17);
+        let throne = g.slot(id::THRONE_ROOM);
+        g.s.zones.apply(&g.s.kinds.clone(), P0, P0, crate::zones::Move::Inherit(throne), &mut Capped::test(1));
+        g.s.tokens[P0.index()].inherited = Heir::Bought(Some(throne));
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.arrange(P0, &[id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::ESTATE);
+        assert!(g.legal().contains(&RC), "{:?}", g.asks());
+
+        let before = g.s;
+        let mut steps = Steps::measuring();
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(RC, &mut watched, &mut steps).expect("a legal call");
+        let mut plays = BTreeMap::new();
+        replayed(&before, &watched.journal.seen_by(P0), &mut plays);
+        assert_eq!(plays, BTreeMap::from([(id::ESTATE, 1), (id::THRONE_ROOM, 1)]));
+        let engine = steps.measured().expect("measured");
+        assert_eq!((engine.followed, engine.followed_again), (3, 1));
+        assert_eq!(TraitRecord::default().differs(&g.s, &engine, &plays), None);
+        plays.remove(&id::THRONE_ROOM);
+        let e = TraitRecord::default().differs(&g.s, &engine, &plays).unwrap_or_default();
+        assert!(e.contains("counted 1 and 0"), "{e}");
     }
 
     /// Vassal under the token, in the two shapes where the record cannot tell which Vassal play

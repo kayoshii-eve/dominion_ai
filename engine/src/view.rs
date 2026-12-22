@@ -125,7 +125,7 @@ fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUN
 }
 
 /// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
-/// `Journal::seen_by` and `Journal::in_order_seen_by` read them.
+/// `Journal::seen_by`, `Journal::in_order_seen_by` and `Journal::latest_turn_seen_by` read them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Act {
     Moved {
@@ -209,6 +209,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// How many of the acts came before the latest turn began.
+    before_turn: usize,
 }
 
 /// The multiset `a` less `b`, as card ids, in slot order.
@@ -276,6 +278,11 @@ impl Journal {
         self.acts.push(Act::Fate { deck, index });
     }
 
+    /// A turn begins (`EngineFrame::StartTurn`): the acts that follow are its own.
+    pub(crate) fn turn_began(&mut self) {
+        self.before_turn = self.acts.len();
+    }
+
     /// A card `owner` put into play (`Zones::enter_play`).
     pub(crate) fn played(&mut self, owner: Player, card: CardId) {
         self.acts.push(Act::Played { player: owner, card, how: Play::Entered });
@@ -322,6 +329,7 @@ impl Journal {
                     other => other.clone(),
                 })
                 .collect(),
+            ..Journal::default()
         };
         all.seen_by(Player::P0)
     }
@@ -329,7 +337,7 @@ impl Journal {
     /// What `viewer` saw of the acts kept so far, which are then dropped.
     pub(crate) fn drain_seen_by(&mut self, viewer: Player) -> Vec<Entry> {
         let seen = self.seen_by(viewer);
-        self.acts.clear();
+        *self = Journal::default();
         seen
     }
 
@@ -338,6 +346,14 @@ impl Journal {
     /// reveal. Never for a player: a player's log keeps no such order (`sort_moved`).
     pub(crate) fn in_order_seen_by(&self, viewer: Player) -> Vec<Entry> {
         self.acts.iter().filter_map(|a| seen(a, viewer)).collect()
+    }
+
+    /// `in_order_seen_by` of the acts of the latest turn alone, for the self-check's record of a
+    /// State's return, which holds for the turn it came in: a step can end one turn, or more, and
+    /// stop in the next. The turn's start is marked and not read from the Clean-up, which leaves
+    /// no act when it moves no card.
+    pub(crate) fn latest_turn_seen_by(&self, viewer: Player) -> Vec<Entry> {
+        self.acts[self.before_turn..].iter().filter_map(|a| seen(a, viewer)).collect()
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
@@ -731,7 +747,8 @@ mod tests {
             );
             seen[at] = true;
             // Every play is public: the other player sees it as its owner does.
-            let journal = Journal { acts: vec![Act::Played { player: P0, card: id::VILLAGE, how }] };
+            let journal =
+                Journal { acts: vec![Act::Played { player: P0, card: id::VILLAGE, how }], ..Journal::default() };
             let entry = Entry::Played { player: P0, card: id::VILLAGE, how };
             assert_eq!([journal.seen_by(P0), journal.seen_by(P1)], [vec![entry.clone()], vec![entry]], "{how:?}");
         }
