@@ -978,6 +978,9 @@ expect mill_pays_for_one_discard "test result: FAILED" \
 expect courtyard_draws_two "test result: FAILED" \
   "edit src/cards/intrigue/courtyard.rs 's/draw\(me\.owner\(\), 3\)/draw(me.owner(), 2)/'" \
   "cards::intrigue::courtyard::"
+expect courtyard_shows_the_card_put_back "test result: FAILED" \
+  "edit src/cards/intrigue/courtyard.rs 's/h\.plan\(\)\.topdeck\(self\.owner, card\);/h.plan().reveal_topdeck(self.owner, card);/'" \
+  "cards::intrigue::courtyard::"
 expect shanty_town_draws_with_an_action "test result: FAILED" \
   "edit src/cards/intrigue/shanty_town.rs 's/if !h\.state\(\)\.hand_has/if h.state().hand_has/'" \
   "cards::intrigue::shanty_town::"
