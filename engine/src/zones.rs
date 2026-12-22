@@ -4674,7 +4674,8 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 30] = [
+        const WEIGHTED: [&str; 31] = [
+            "DiscardToDeckShown",
             "AsideToHand",
             "AsideToHand",
             "DiscardFromTop",
@@ -4771,6 +4772,8 @@ mod tests {
         );
         for (name, n) in TWO_WORLD_VERBS.iter().zip(per_verb) {
             println!("  {name}: {n}");
+        }
+        for (name, n) in TWO_WORLD_VERBS.iter().zip(per_verb) {
             assert!(n >= 300, "{name} compared {n} times");
         }
         assert!(compared > 20_000, "only {compared} comparable moves");
