@@ -768,6 +768,39 @@ expect university_takes_a_potion_cost "test result: FAILED" \
 expect university_asks_with_nothing_to_gain "test result: FAILED" \
   "edit src/cards/alchemy/university.rs 's/a\.map_or_else\(\|\| s\.any\(Loc::Supply, &\|k\| gainable\(s, k\)\), \|k\| gainable\(s, k\)\)/a.is_none_or(|k| gainable(s, k))/'" \
   "cards::alchemy::university::"
+expect crossroads_gives_actions_every_time "test result: FAILED" \
+  "edit src/cards/hinterlands/crossroads.rs 's/<= 1;/<= 99;/'" \
+  "cards::hinterlands::crossroads::"
+expect margrave_cuts_to_four "test result: FAILED" \
+  "edit src/cards/hinterlands/margrave.rs 's/if n > 3 \{/if n > 4 {/'" \
+  "cards::hinterlands::margrave::"
+expect oasis_gives_no_coin "test result: FAILED" \
+  "edit src/cards/hinterlands/oasis.rs 's/p\.add_coins\(1\)/p.add_coins(0)/'" \
+  "cards::hinterlands::oasis::"
+expect stables_draws_two "test result: FAILED" \
+  "edit src/cards/hinterlands/stables.rs 's/p\.draw\(self\.owner, 3\)/p.draw(self.owner, 2)/'" \
+  "cards::hinterlands::stables::"
+expect spice_merchant_gives_one_coin "test result: FAILED" \
+  "edit src/cards/hinterlands/spice_merchant.rs 's/p\.add_coins\(2\)/p.add_coins(1)/'" \
+  "cards::hinterlands::spice_merchant::"
+expect wheelwright_gains_any_type "test result: FAILED" \
+  "edit src/cards/hinterlands/wheelwright.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && //'" \
+  "cards::hinterlands::wheelwright::"
+expect witchs_hut_curses_for_one_action "test result: FAILED" \
+  "edit src/cards/hinterlands/witch_s_hut.rs 's/self\.action && h/h/'" \
+  "cards::hinterlands::witch_s_hut::"
+expect jack_fills_to_four "test result: FAILED" \
+  "edit src/cards/hinterlands/jack_of_all_trades.rs 's/5u16\.saturating_sub/4u16.saturating_sub/'" \
+  "cards::hinterlands::jack_of_all_trades::"
+expect develop_gains_two_more "test result: FAILED" \
+  "edit src/cards/hinterlands/develop.rs 's/cost\.plus\(1\)/cost.plus(2)/'" \
+  "cards::hinterlands::develop::"
+expect cartographer_looks_at_three "test result: FAILED" \
+  "edit src/cards/hinterlands/cartographer.rs 's/look_top\(me\.owner\(\), 4\)/look_top(me.owner(), 3)/'" \
+  "cards::hinterlands::cartographer::"
+expect highway_lowers_nothing "test result: FAILED" \
+  "edit src/cards/hinterlands/highway.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
+  "cards::hinterlands::highway::"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
   "cards::alchemy::apprentice::"
