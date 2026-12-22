@@ -1011,6 +1011,39 @@ expect mine_cap_admits_a_potion "test result: FAILED" \
   "cards::dominion::mine::"
 
 # Intrigue (m2-intrigue-a).
+expect replace_gains_three_more "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/\.plus\(2\)/.plus(3)/'" \
+  "cards::intrigue::replace::"
+expect torturer_takes_one_discard "test result: FAILED" \
+  "edit src/cards/intrigue/torturer.rs 's/min: n, max: n/min: n.min(1), max: n/'" \
+  "cards::intrigue::torturer::"
+expect steward_takes_one_trash "test result: FAILED" \
+  "edit src/cards/intrigue/steward.rs 's/min: n, max: n/min: n.min(1), max: n/'" \
+  "cards::intrigue::steward::"
+expect shanty_town_draws_with_an_estate_in_hand "test result: FAILED" \
+  "edit src/cards/intrigue/shanty_town.rs 's/if !h\.state\(\)\.hand_has\(self\.owner, Types::ACTION\)/if !h.state().hand_has(self.owner, Types::ACTION) || h.state().slot_of(id::ESTATE).is_some_and(|e| h.state().count(Loc::Hand(self.owner), e) > 0)/'" \
+  "cards::intrigue::shanty_town::"
+expect duke_misses_a_duchy_on_a_mat "test result: FAILED" \
+  "edit src/cards/intrigue/duke.rs 's/s\.owned_of\(p, duchy\) as i16/s.owned_of(p, duchy) as i16 - i16::from(s.count(Loc::IslandMat(p), duchy))/'" \
+  "cards::intrigue::duke::"
+expect ironworks_offers_a_potion_cost "test result: FAILED" \
+  "edit src/cards/intrigue/ironworks.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
+  "cards::intrigue::ironworks::"
+expect replace_offers_a_potion_cost "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/s\.cost_of\(card\)\.le\(self\.cap\)/s.cost_of(card).coins <= self.cap.coins/'" \
+  "cards::intrigue::replace::"
+expect upgrade_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/intrigue/upgrade.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).coins == self.cost.coins/'" \
+  "cards::intrigue::upgrade::"
+expect swindler_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).coins == self.cost.coins/'" \
+  "cards::intrigue::swindler::"
+expect swindler_discards_the_card "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/trash_from_deck\(victim, 0\)/discard_from_deck(victim, 0)/'" \
+  "selfcheck::tests::selfcheck_runs_clean_with_the_intrigue_cards"
+expect wishing_well_name_is_not_heard "test result: FAILED" \
+  "edit src/view.rs 's/\|\| asker == Asker::Card\(id::WISHING_WELL\) \|\|/||/'" \
+  "view::tests::the_name_for_a_wishing_well_is_in_the_other_players_log"
 expect harem_pays_one_coin "test result: FAILED" \
   "edit src/cards/intrigue/harem.rs 's/add_coins\(2\)/add_coins(1)/'" \
   "cards::intrigue::harem::"
@@ -1042,7 +1075,7 @@ expect ironworks_no_card_for_victory "test result: FAILED" \
   "edit src/cards/intrigue/ironworks.rs 's/p\.draw\(self\.owner, 1\);/p.draw(self.owner, 0);/'" \
   "cards::intrigue::ironworks::"
 expect replace_leaves_the_card_in_the_discard "test result: FAILED" \
-  "edit src/cards/intrigue/replace.rs 's/p\.discard_to_deck_shown\(owner, card\);/p.add_coins(0);/'" \
+  "edit src/cards/intrigue/replace.rs 's/p\.discard_to_deck_shown\(owner, card, 1\);/p.add_coins(0);/'" \
   "cards::intrigue::replace::"
 expect replace_curses_for_any_card "test result: FAILED" \
   "edit src/cards/intrigue/replace.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) || lies/'" \

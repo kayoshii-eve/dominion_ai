@@ -3841,6 +3841,17 @@ mod tests {
         }
     }
 
+    /// Games of pool 52: the Intrigue cards against the records of what was owed, a Swindler's
+    /// trash and a Potion in a cost among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_intrigue_cards() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 52, agent, turn_cap: 400, pool: &INTRIGUE_POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.plays.get(&id::SWINDLER).is_some_and(|&n| n > 100), "{r}");
+        }
+    }
+
     /// Games of pool 44: every own trigger, counted from the public log, was fired once by the
     /// engine for the same player, and each of the nine cards does what it is there for.
     #[test]
