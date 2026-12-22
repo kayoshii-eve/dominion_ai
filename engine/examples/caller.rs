@@ -22,11 +22,11 @@ fn random_playout(kingdom: &Kingdom, seed: u64) -> Result<State, SetupError> {
     Ok(s)
 }
 
-/// One step of search: copy the state (a memcpy) and step the copy.
-fn child(node: &State, c: Choice, rng: &mut Rng) -> State {
-    let mut next = *node;
+/// One step of search: copy the state and step the copy. `next` is any state, written over:
+/// `clone_from` copies less than `*next = *node`, which gives the same.
+fn child(node: &State, c: Choice, rng: &mut Rng, next: &mut State) {
+    next.clone_from(node);
     next.step(c, rng).expect("chosen from node.legal()");
-    next
 }
 
 /// The points `viewer` ends ahead after `c`, in one random playout of a state dealt from
@@ -34,11 +34,13 @@ fn child(node: &State, c: Choice, rng: &mut Rng) -> State {
 /// cards, so it cannot read the real game's future.
 fn sampled_value(real: &State, viewer: Player, c: Choice, rng: &mut Rng) -> i32 {
     let sample = real.observe(viewer).determinize(rng);
-    let mut s = child(&sample, c, rng);
+    let (mut s, mut next) = (sample, sample);
+    child(&sample, c, rng, &mut s);
     while s.decision().is_some() {
         let legal = s.legal();
-        let next = legal.as_slice()[rng.below(legal.len() as u32) as usize];
-        s = child(&s, next, rng);
+        let c = legal.as_slice()[rng.below(legal.len() as u32) as usize];
+        child(&s, c, rng, &mut next);
+        std::mem::swap(&mut s, &mut next);
     }
     let Some(result) = s.status().over() else { unreachable!("the loop ends when the game is over") };
     result.vp[viewer.index()] as i32 - result.vp[viewer.other().index()] as i32
