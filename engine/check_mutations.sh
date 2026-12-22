@@ -709,6 +709,50 @@ expect tide_pools_discards_one "test result: FAILED" \
 expect astrolabe_left_out_of_play_all "test result: FAILED" \
   "edit src/cards/seaside/astrolabe.rs 's/Autoplay::Safe;/Autoplay::Unsafe;/'" \
   "cards::seaside::astrolabe::"
+
+# Dark Ages, pool 43.
+expect altar_gains_up_to_four "test result: FAILED" \
+  "edit src/cards/dark_ages/altar.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \
+  "cards::dark_ages::altar::"
+expect armory_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/dark_ages/armory.rs 's/card, GainTo::DeckTop\);/card, GainTo::Discard);/'" \
+  "cards::dark_ages::armory::"
+expect count_trashes_one_card_of_the_hand "test result: FAILED" \
+  "edit src/cards/dark_ages/count.rs 's/p\.then\(self\);//'" \
+  "cards::dark_ages::count::"
+expect count_gains_no_copper "test result: FAILED" \
+  "edit src/cards/dark_ages/count.rs 's/p\.gain\(owner, copper, GainTo::Discard\);/let _ = copper;/'" \
+  "cards::dark_ages::count::"
+expect forager_counts_copies "test result: FAILED" \
+  "edit src/cards/dark_ages/forager.rs 's/n \+= u8::from\(s\.types_of\(k\)\.has\(Types::TREASURE\)\)/n += u8::from(s.types_of(k).has(Types::TREASURE)) * s.count(Loc::Trash, k)/'" \
+  "cards::dark_ages::forager::"
+expect ironmonger_draws_nothing_for_a_victory_card "test result: FAILED" \
+  "edit src/cards/dark_ages/ironmonger.rs 's/p\.draw\(self\.owner, 1\);//'" \
+  "cards::dark_ages::ironmonger::"
+expect junk_dealer_gives_no_coin "test result: FAILED" \
+  "edit src/cards/dark_ages/junk_dealer.rs 's/p\.add_coins\(1\);//'" \
+  "cards::dark_ages::junk_dealer::"
+expect poor_house_takes_one_coin_at_most "test result: FAILED" \
+  "edit src/cards/dark_ages/poor_house.rs 's/p\.lose_coins\(n\);/p.lose_coins(n.min(1));/'" \
+  "cards::dark_ages::poor_house::"
+expect sage_leaves_the_cards_passed_over_on_the_deck "test result: FAILED" \
+  "edit src/cards/dark_ages/sage.rs 's/p\.reveal_top\(owner, 1\);\n                p\.then\(Next \{ owner \}\);/p.discard_aside(owner);/'" \
+  "cards::dark_ages::sage::"
+expect sage_takes_a_card_of_cost_two "test result: FAILED" \
+  "edit src/cards/dark_ages/sage.rs 's/coins >= 3/coins >= 2/'" \
+  "cards::dark_ages::sage::"
+expect scavenger_leaves_the_deck "test result: FAILED" \
+  "edit src/cards/dark_ages/scavenger.rs 's/h\.plan\(\)\.deck_to_discard\(self\.owner\);//'" \
+  "cards::dark_ages::scavenger::"
+expect storeroom_draws_one "test result: FAILED" \
+  "edit src/cards/dark_ages/storeroom.rs 's/p\.draw\(self\.owner, n\);/p.draw(self.owner, n.min(1));/'" \
+  "cards::dark_ages::storeroom::"
+expect vagrant_leaves_victory_cards "test result: FAILED" \
+  "edit src/cards/dark_ages/vagrant.rs 's/Types::VICTORY\]/Types::TREASURE]/'" \
+  "cards::dark_ages::vagrant::"
+expect wandering_minstrel_shows_the_order_put_back "test result: FAILED" \
+  "edit src/cards/dark_ages/wandering_minstrel.rs 's/p\.unshow\(owner, n\);//'" \
+  "cards::dark_ages::wandering_minstrel::"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"

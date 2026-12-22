@@ -1304,7 +1304,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 47 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
+- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 59 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1355,6 +1355,19 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
 - 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
+
+## Dark Ages の単位
+
+Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage、Scavenger、Storeroom、Vagrant、Wandering Minstrel。カーネルに足したのは小さいものだけである。
+
+- コインを減らす手順（`Counter::LoseCoins`、0 で止まる。Poor House）。
+- ある区画の札の種類をたどる読み（`State::each_kind`。Forager、Poor House）。
+- 公開した札を持ち主の順で戻す時に、相手が上の `n` 枚の位置を忘れる手順（`Move::Unshow`、ログには `PlaceKnown` と同じに載らない。Wandering Minstrel、Q-0072、Q-0085）。戻す札が1種類なら順が1つなので、忘れない。
+- Count の手札の廃棄は、1枚ずつの手順を手札がなくなるまで繰り返す。まとめて廃棄すると札の数だけ廃棄の窓が同時に積まれ、Tomb の王国で手札の大きさに上限がないためである。今の廃棄で働く札（Tomb）では結果が変わらない。廃棄で働く札（Catacombs など）を足す単位は、同時の廃棄とその上限を作る。
+
+Shelters はこの単位にない。これらの札の対局も初期デッキは Estate である。使うかどうかは王国を作る側が決めて渡す設定（`Kingdom::shelters`）で、エンジンは確率を持たない（[cards/dark_ages.md](../rules/cards/dark_ages.md) の「Shelters と初期デッキ」）。準備は今、この設定のある王国を拒む。
+
+確かめは自己検査のプール 43（`DARK_AGES_POOL`、プール 38 とこの 12 枚）。`TrashRecord` は Count の手札の廃棄を、選んだ時の手札の枚数として数える。Forager のコインは、札と別の読みで廃棄置き場の財宝の種類を数え直して比べる（`forager_differs`）。比べるのは `auto_single` を切った対局で、手札が2枚以上あり、ほかの使用が下で待っていない時だけである。
 
 ## 符号化の行の単位
 

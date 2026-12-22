@@ -583,14 +583,23 @@ const TRASHING: [(CardId, u8); 13] = [
 /// Forager's coins counted a second way, at the answer that trashes for it: one for each kind
 /// that is a Treasure as printed and is in the trash or goes there with this answer (a possessed
 /// player's card goes aside instead). Only with `auto_single` off, where a step holds one play's
-/// coins; only where the card is asked for, not with an empty hand; and not while a window over
-/// the trash still asks.
+/// coins; not with the last card of a hand or an empty one, not under another play, and not
+/// while a window over the trash still asks.
 fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
     // The count waits while a window over the trash asks (Tomb).
     use crate::cards::CardFrame;
     let waits = |f: &Frame| matches!(f, Frame::Card(CardFrame::Forager(_)));
+    // Nothing under the play that could give coins in the same step: a Reckless's second time,
+    // a Throne Room's next play.
+    let quiet = |f: &Frame| {
+        waits(f) || matches!(f, Frame::Engine(EngineFrame::ActionPhase(_) | EngineFrame::Resolved { plays_left: 0, .. }))
+    };
     let asked = (d.kind.asker, d.kind.step) == (Asker::Card(id::FORAGER), 0);
-    if before.rules.auto_single || !asked || s.stack.as_slice().iter().any(waits) {
+    // With the last card of the hand, a second play (Throne Room, Reckless) asks nothing and
+    // counts in the same step.
+    let last = before.size(Loc::Hand(d.subject)) < 2;
+    let alone = before.stack.as_slice().iter().all(quiet);
+    if before.rules.auto_single || !asked || last || !alone || s.stack.as_slice().iter().any(waits) {
         return None;
     }
     let aside = before.turn.kind == TurnKind::Possessed && d.subject == before.turn.player;

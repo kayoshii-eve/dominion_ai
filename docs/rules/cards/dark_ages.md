@@ -1,6 +1,6 @@
 # Dark Ages のカード（2人戦で使う全種）
 
-Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Band of Misfits だけで、ほかの項は実装の拠り所になる。
+Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Altar、Armory、Band of Misfits、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage、Scavenger、Storeroom、Vagrant、Wandering Minstrel で、ほかの項は実装の拠り所になる。
 
 ## 出典
 

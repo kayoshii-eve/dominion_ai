@@ -100,6 +100,24 @@ mod tests {
         }
     }
 
+    /// Two discarded draw two, and two more discarded give two coins.
+    #[test]
+    fn as_many_as_were_discarded() {
+        let mut g = Game::new(&["Storeroom"]);
+        let hand = [id::STOREROOM, id::ESTATE, id::ESTATE, id::CURSE];
+        g.arrange(P0, &hand, &[id::DUCHY, id::DUCHY, id::GOLD], &[], &[]);
+        g.action_phase();
+        g.play(id::STOREROOM);
+        g.step(card(id::ESTATE));
+        g.step(card(id::ESTATE));
+        g.step(Choice::Stop);
+        assert_eq!((g.count(Loc::Hand(P0), id::DUCHY), g.size(Loc::Deck(P0))), (2, 1));
+        g.step(card(id::DUCHY));
+        g.step(card(id::DUCHY));
+        g.step(Choice::Stop);
+        assert_eq!(g.coins(), 2);
+    }
+
     /// Both discards may be empty, and an empty hand asks nothing that can be answered.
     #[test]
     fn may_discard_nothing() {
