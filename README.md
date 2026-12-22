@@ -31,7 +31,7 @@ uv run --locked python examples/match.py --games 10000 --rows 512 --seed 1
 
 `uv sync` builds the engine and the binding in release mode with maturin and installs the package into `python/.venv`. The last line plays a uniform random agent against a money-buying agent over 10,000 complete games with seats alternating, and prints the result table.
 
-The learner needs PyTorch, which `uv sync --locked` does not install: `uv sync --locked --group learn` does.
+The planned learner (`docs/design/stage1-learner.md`) needs PyTorch, which `uv sync --locked` does not install: `uv sync --locked --group learn` does.
 
 To use the package from another project, install it into that project's environment: `uv pip install --python <project>/.venv/bin/python -e <clone>/python` (the build needs the same Rust toolchain). Then `import dominion as dm` gives `dm.VecEnv`, `dm.Game`, `dm.act`, `dm.play`, `dm.layout` and `dm.policies`.
 
