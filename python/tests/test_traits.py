@@ -140,3 +140,12 @@ def test_get_refuses_a_row_of_another_version_and_names_both():
     old[:, 0] = 2
     with pytest.raises(ValueError, match="1952 entries and says encoding version 2; this dominion reads version 3"):
         layout.get(old, "turn_coins")
+
+
+@pytest.mark.parametrize("traits", [[("Cheap", "Village"), ("Cheap", "Smithy")], [("Cheap", "Village")], "Cheap"])
+def test_both_environments_refuse_traits_that_are_no_dict_with_one_message(traits):
+    with pytest.raises(TypeError) as batch:
+        dm.VecEnv(1, 1, kingdom=KINGDOM, traits=traits)
+    with pytest.raises(TypeError) as single:
+        dm.Game(KINGDOM, 1, traits=traits)
+    assert str(batch.value) == str(single.value)

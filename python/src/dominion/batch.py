@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 
 import numpy as np
 
-from dominion._core import ACTIONS, DEFAULT_TURN_LIMIT, OBS_LEN, Game, IllegalActionError, NativeVecEnv
+from dominion._core import ACTIONS, DEFAULT_TURN_LIMIT, KINDS, OBS_LEN, Game, IllegalActionError, NativeVecEnv
 
 
 @dataclass
@@ -26,6 +26,13 @@ class Batch:
     ``score`` or ``outcome`` of a row with ``ended_limit`` true; select ``done & ~ended_limit``
     first.
 
+    The last position of a game is never returned. Its final Supply, which both players see, is
+    in ``ended_card`` and ``ended_supply`` of the row, by the card slots of the game that ended,
+    not of the game the row now shows: ``ended_card`` is its rows' ``card`` field and
+    ``ended_supply`` the cards of each left in the Supply; a kind that never had a pile there is
+    0, as an empty pile is. Both are given at the turn limit too.
+    Where ``done`` is false they are -1 and 0.
+
     The arrays belong to the call that wrote them. A call given ``out=batch`` overwrites them in
     place, so copy what you keep (``batch.obs.copy()``) before the next call.
     """
@@ -41,6 +48,8 @@ class Batch:
     ended_game: np.ndarray  # (n,) uint64, the number of the game that ended
     ended_seat_a: np.ndarray  # (n,) uint8, the seat agent A took in the game that ended
     ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit: score and outcome are no result
+    ended_card: np.ndarray  # (n, KINDS) int16, the card numbers of the game that ended; -1 for no card
+    ended_supply: np.ndarray  # (n, KINDS) int16, cards left in its Supply, by the slots of ended_card
 
     @staticmethod
     def empty(n: int) -> Batch:
@@ -56,6 +65,8 @@ class Batch:
             ended_game=np.zeros(n, np.uint64),
             ended_seat_a=np.zeros(n, np.uint8),
             ended_limit=np.zeros(n, np.bool_),
+            ended_card=np.full((n, KINDS), -1, np.int16),
+            ended_supply=np.zeros((n, KINDS), np.int16),
         )
 
     def arrays(self) -> list[np.ndarray]:
@@ -142,7 +153,8 @@ class VecEnv:
     sees.
 
     A ``done`` row already shows the first decision of the next game; the last position of the
-    game that ended is never returned. ``debug_true_game`` and ``debug_true_state`` hold the
+    game that ended is never returned, only its results and its final Supply (``Batch``).
+    ``debug_true_game`` and ``debug_true_state`` hold the
     true state, hidden cards and all: never give them, or a handle built from them, to a policy.
     A search starts from ``sample_game``.
     """
@@ -157,7 +169,7 @@ class VecEnv:
         *,
         landscapes: Sequence[str] = (),
         mouse: str | None = None,
-        traits: Mapping[str, str] | None = None,
+        traits: dict[str, str] | None = None,
     ):
         self._env = NativeVecEnv(
             n,
@@ -167,7 +179,7 @@ class VecEnv:
             turn_limit,
             list(landscapes),
             mouse,
-            dict(traits) if traits is not None else None,
+            traits,
         )
         self.seed = seed
 
