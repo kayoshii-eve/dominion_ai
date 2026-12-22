@@ -114,6 +114,18 @@ for _ in range(100):
 
 `dm.split(batch)` and `dm.join(...)` do the same routing by hand: `split` returns the row indices of agent A and agent B, `join` refuses a missing, doubled or non-integer answer.
 
+### One learner alone
+
+`dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The three goals are the learner's own turn of its 4th Province, of its 8th Province, and of the end of a game on three or more empty Supply piles. Lower is better.
+
+`dm.solitaire.run(env, policy, games)` asks `policy(obs, mask)` about the learner's rows only and returns those turns. `dm.solitaire.Driver(env)` is the step it is built on, for a caller with its own loop: `rows`, `obs`, `mask` and `game` are the learner's, and `step(actions)` returns the games that ended. A game cut at the turn limit is reported as cut and never reaches the three-pile goal. `run` collects the first `games` games to end, so its means lean towards short games and move with `env.n`; to measure a fixed set, collect games 0 to N-1 from a `Driver`. The turn count is exact only in kingdoms without extra turns.
+
+To play a fixed buy rule, from `python/`:
+
+```
+uv run --locked python examples/solitaire.py --games 2000 --rows 256 --seed 1 --learner piles
+```
+
 ### Threads
 
 Use one environment from one thread. `VecEnv.reset` and `VecEnv.step` release the GIL while the engine runs, so another thread of yours keeps running. The arrays passed to a call (`actions`, and every array of `out`) must not be written by another thread until the call returns. Writing them is outside what the package supports: the engine holds the output arrays as mutable slices, so a second writer is a data race in Rust's memory model, and the package promises nothing about the result.

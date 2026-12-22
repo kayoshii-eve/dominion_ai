@@ -9,7 +9,7 @@ policy another player's observation, a ``Game`` built from a kingdom and seed or
 rows. The design is ``docs/design/batch-and-python.md``.
 """
 
-from dominion import layout, policies
+from dominion import evaluate, layout, policies, solitaire, solitaire_env
 from dominion._core import (
     ACTIONS,
     DECK,
@@ -55,11 +55,14 @@ __all__ = [
     "act",
     "card_name",
     "card_number",
+    "evaluate",
     "game_seeds",
     "join",
     "kingdom_cards",
     "layout",
     "play",
     "policies",
+    "solitaire",
+    "solitaire_env",
     "split",
 ]

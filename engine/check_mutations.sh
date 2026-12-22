@@ -356,7 +356,7 @@ expect play_forgotten_without_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/after\(&shown, i, CLEANUP, x\.player\)\.is_some_and\(\|j\| after\(&shown, j, SHUFFLE, x\.player\)\.is_some\(\)\)/after(&shown, i, SHUFFLE, x.player).is_some()/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
-  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN\)/false/'" \
+  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, DRAWN_POSSESSED)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
@@ -475,6 +475,12 @@ expect supply_play_forgotten_at_clean_up "test result: FAILED" \
 expect turn_marker_at_clean_up "test result: FAILED" \
   "edit src/obscheck.rs 's/\n\s*shown\.push\(Shown \{ verb: TURN, player: s\.turn\.player, cards: Counts::default\(\), moved: 0 \}\);//; s/(shown\.push\(Shown \{ verb: CLEANUP, player, cards: Counts::default\(\), moved: 0 \}\);)/\$1 shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0 });/'" \
   "a_supply_play_followed_by_the_next_turn_s_start the_turn_marker_carries_the_player"
+# A hand drawn under Possession left out of the play rule of `forgotten`: the pair whose drawn
+# hand went to the discard pile at Clean-up and into the deck by the shuffle fails again
+# (m1-possessed-leak, pair 6474 of possessed_worlds at seed 20261222, pool 35).
+expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
+  "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, PLAY | PLAY_AGAIN)/'" \
+  "a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten"
 # Inheritance (m1-inheritance): the Event bought twice by one player; Estates Actions in another
 # player's turn; the card set aside by a gain; Band of Misfits playing an Estate; the set-aside
 # card left out of its owner's cards; the Event offered with Debt outstanding; the self-check's
