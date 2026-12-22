@@ -699,6 +699,9 @@ pub(crate) enum Move {
     /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004). The whole hand
     /// goes, so the other player's marks on it move to the discard pile.
     Cleanup(HostSet),
+    /// Clean-up: the owner's cards of this kind in play that do not stay, to their Supply pile
+    /// (Reckless). The payload names the hosts as `Cleanup`'s does. Public.
+    ReturnFromPlay(HostSet, Slot),
     /// Inheritance: a Supply card set aside for the game with the owner's Estate token. Public.
     Inherit(Slot),
 }
@@ -731,6 +734,7 @@ impl Move {
             | Move::TrashMany(_)
             | Move::DiscardAside(_)
             | Move::LeavePlay(..)
+            | Move::ReturnFromPlay(..)
             | Move::Inherit(_) => Vis::Public,
         }
     }
@@ -970,6 +974,7 @@ impl Zones {
             }
             Move::Shuffle => self.shuffle(p, pick),
             Move::Cleanup(hosts) => self.cleanup(p, hosts, l, pick),
+            Move::ReturnFromPlay(hosts, card) => self.return_from_play(p, hosts, card),
             Move::Inherit(card) => {
                 if self.kept_aside.is_full() || !self.supply.counts.remove(card) {
                     return NONE;
@@ -1651,9 +1656,28 @@ impl Zones {
         did(n as u16, None)
     }
 
+    /// `p`'s records that Clean-up takes out of play.
+    fn leaving(&self, p: Player, hosts: HostSet) -> HostSet {
+        self.play.live.minus(self.staying(hosts)).iter().filter(|&ix| self.play.cards[ix].owner == p).collect()
+    }
+
+    /// A settled card hosts nothing, so it leaves play as a record that does not stay does.
+    fn return_from_play(&mut self, p: Player, hosts: HostSet, card: Slot) -> Done {
+        let settled = &mut self.play.settled[p.index()];
+        let mut n = settled.get(card);
+        *settled = settled.with(card, 0);
+        for ix in
+            self.leaving(p, hosts).iter().filter(|&ix| self.play.cards[ix].card == card).collect::<HostSet>().iter()
+        {
+            self.release(ix);
+            n += 1;
+        }
+        self.supply.counts = self.supply.counts.with(card, self.supply.counts.get(card) + n);
+        did(n as u16, (n > 0).then_some(card))
+    }
+
     fn cleanup(&mut self, p: Player, hosts: HostSet, l: Seen, pick: &mut Picker<'_>) -> Done {
-        let stay = self.staying(hosts);
-        let leaving: HostSet = self.play.live.minus(stay).iter().filter(|&ix| self.play.cards[ix].owner == p).collect();
+        let leaving = self.leaving(p, hosts);
         let mut played = self.play.settled[p.index()];
         for ix in leaving.iter() {
             played.add(self.play.cards[ix].card);
@@ -2694,6 +2718,30 @@ mod tests {
             assert_eq!(fx.o(P0).discard_top, Some(top));
             assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (Counts::default(), Counts::default()));
         }
+    }
+
+    /// ReturnFromPlay: the owner's cards of one kind in play that do not stay, settled or not, go
+    /// to their pile at once, in public. The hand, the discard pile and its top, other kinds,
+    /// the other player's copies and the copies that stay are not touched.
+    #[test]
+    fn row_return_from_play() {
+        let mut fx = Fx::new();
+        fx.om(P0).hand = counts(&[(COPPER, 2), (9, 1)]);
+        let mut play = |p: Player, k: usize| {
+            fx.z.enter_play(&fx.k, p, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record")
+        };
+        let (gone, stays, village, theirs) = (play(P0, 8), play(P0, 8), play(P0, 9), play(P1, 8));
+        fx.z.play.settled[P0.index()] = counts(&[(8, 1)]);
+        let (supply, before) = (fx.z.count(Loc::Supply, s(8)), *fx.o(P0));
+        let o = fx.apply(P0, Move::ReturnFromPlay(HostSet::of(Some(stays)), s(8)));
+        assert_eq!(o, outcome(2, Some(s(8))), "one settled, one with a record");
+        assert_eq!(fx.z.count(Loc::Supply, s(8)), supply + 2);
+        assert!(fx.z.find(gone).is_none());
+        assert!([stays, village, theirs].iter().all(|&r| fx.z.find(r).is_some()));
+        assert_eq!(fx.z.count(Loc::InPlay(P0), s(8)), 1);
+        assert_eq!(*fx.o(P0), before);
+        let none = fx.apply(P0, Move::ReturnFromPlay(HostSet::of(Some(stays)), s(8)));
+        assert_eq!(none, outcome(0, None));
     }
 
     /// Inherit (added to the table by this unit): a Supply card set aside for the game, public.

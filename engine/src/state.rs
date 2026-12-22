@@ -1,5 +1,6 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
+use crate::card::TraitRule;
 use crate::cards::Impl;
 use crate::decision::GameResult;
 use crate::frame::Frame;
@@ -113,16 +114,21 @@ impl State {
     /// this engine runs reduces costs for a turn yet.
     pub(crate) fn cost_of(&self, s: Slot) -> Cost {
         let printed = info(self.id(s)).cost.unwrap_or_default();
-        let cheaper = self
-            .landscapes
-            .traits
-            .as_slice()
-            .iter()
-            .filter(|&&(pile, _)| pile == s)
-            .filter_map(|&(_, i)| Impl::of(self.landscape_id(i)).and_then(Impl::trait_rule))
-            .map(|t| t.cheaper)
-            .fold(0u8, u8::saturating_add);
+        let cheaper = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
         Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
+    }
+
+    /// Test setup: the `i`-th Trait goes onto pile `to`, past setup's checks.
+    #[cfg(test)]
+    pub(crate) fn move_trait(&mut self, i: usize, to: Slot) {
+        self.landscapes.traits.items[i].0 = to;
+    }
+
+    /// The rules of the Traits on pile `s`, for a card of kind `s` wherever it is and whoever has
+    /// it, also when the pile is empty (DomPlunder p.4).
+    pub(crate) fn traits_of(&self, s: Slot) -> impl Iterator<Item = TraitRule> + '_ {
+        let on = self.landscapes.traits.as_slice().iter().filter(move |&&(pile, _)| pile == s);
+        on.filter_map(|&(_, i)| Impl::of(self.landscape_id(i)).and_then(Impl::trait_rule))
     }
 
     /// Whether some kind present in `at` passes `f` (Bureaucrat: a Victory card in hand).

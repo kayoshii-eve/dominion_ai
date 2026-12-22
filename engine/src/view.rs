@@ -58,6 +58,8 @@ pub enum Verb {
     LeavePlay,
     Shuffle,
     Cleanup,
+    /// From play to the card's Supply pile, in Clean-up (Reckless).
+    ReturnFromPlay,
     Inherit,
 }
 
@@ -105,6 +107,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::LeavePlay(..) => (Verb::LeavePlay, All),
         Move::Shuffle => (Verb::Shuffle, Count),
         Move::Cleanup(_) => (Verb::Cleanup, Count),
+        Move::ReturnFromPlay(..) => (Verb::ReturnFromPlay, All),
         Move::Inherit(_) => (Verb::Inherit, All),
     }
 }
@@ -245,6 +248,7 @@ impl Journal {
             }
             Move::Shuffle => less(kinds, &before.discard, &after.discard),
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
+            Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
         let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
@@ -325,7 +329,8 @@ impl Journal {
 /// doubled card (Throne Room on Bandit) can do the same things in a different order in two worlds
 /// the viewer cannot tell apart, and an observation keeps no trace of the order; so the log must
 /// not either. The order is that of the common single act: a cleanup, a shuffle, then what is
-/// drawn, looked at or revealed, then what is trashed, gained, discarded, and put on the deck.
+/// drawn, looked at or revealed, then what is trashed, gained, discarded, put on the deck, and
+/// what leaves play for another place than the discard pile.
 fn rank(verb: Verb) -> u8 {
     match verb {
         Verb::Cleanup => 0,
@@ -357,6 +362,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::ShuffleAsideIntoDeck => 26,
         Verb::PlaceKnown => 27,
         Verb::LeavePlay => 28,
+        Verb::ReturnFromPlay => 29,
     }
 }
 
@@ -571,7 +577,7 @@ mod tests {
     use crate::zones::Loc as L;
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 29;
+    const MOVES: usize = 30;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -607,6 +613,7 @@ mod tests {
             Move::Shuffle => 26,
             Move::Cleanup(_) => 27,
             Move::Inherit(_) => 28,
+            Move::ReturnFromPlay(..) => 29,
         }
     }
 
@@ -664,6 +671,7 @@ mod tests {
             Move::Shuffle,
             Move::Cleanup(HostSet::EMPTY),
             Move::Inherit(k),
+            Move::ReturnFromPlay(HostSet::EMPTY, copper),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

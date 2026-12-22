@@ -526,7 +526,13 @@ impl Observation {
         self.masked.tokens[p.index()].debt
     }
 
-    /// The landscapes of the game (Events, Ways), in the order the kingdom named them: public to
+    /// The Traits of the game and the pile each is on: public from setup.
+    pub fn traits(&self) -> impl Iterator<Item = (CardId, CardId)> + '_ {
+        let l = &self.masked.landscapes;
+        l.traits.as_slice().iter().map(|&(pile, i)| (l.ids.as_slice()[i as usize], self.masked.id(pile)))
+    }
+
+    /// The landscapes of the game (Events, Ways, Traits), in the order the kingdom named them: public to
     /// both players all game, as every landscape is.
     pub fn landscapes(&self) -> &[CardId] {
         self.masked.landscapes.ids.as_slice()
