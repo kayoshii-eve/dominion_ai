@@ -4649,6 +4649,13 @@ mod tests {
             g.action_phase();
             g.play(id::ARTISAN);
             g.play(id::SILVER);
+            // The kit arranges cards through the deck; P0 has seen none of them.
+            let o = &mut g.s.zones.own[P1.index()];
+            o.hand_seen = Counts::default();
+            for cell in &mut o.deck.cells[..o.deck.len as usize] {
+                let (k, _) = cell.card().expect("an arranged card");
+                *cell = Cell::known(k, Seen::only(P1));
+            }
             g.s
         });
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
