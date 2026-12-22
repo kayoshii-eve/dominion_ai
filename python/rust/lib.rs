@@ -274,6 +274,7 @@ impl NativeVecEnv {
         mut ended_limit: PyReadwriteArray1<'_, bool>,
         mut ended_card: PyReadwriteArray2<'_, i16>,
         mut ended_supply: PyReadwriteArray2<'_, i16>,
+        mut ended_trash: PyReadwriteArray2<'_, i16>,
     ) -> PyResult<()> {
         let mut out = Buffers {
             obs: obs.as_slice_mut()?,
@@ -289,6 +290,7 @@ impl NativeVecEnv {
             ended_limit: ended_limit.as_slice_mut()?,
             ended_card: ended_card.as_slice_mut()?,
             ended_supply: ended_supply.as_slice_mut()?,
+            ended_trash: ended_trash.as_slice_mut()?,
         };
         let env = &mut self.env;
         py.detach(|| env.reset(&mut out)).map_err(batch_error)
@@ -312,6 +314,7 @@ impl NativeVecEnv {
         mut ended_limit: PyReadwriteArray1<'_, bool>,
         mut ended_card: PyReadwriteArray2<'_, i16>,
         mut ended_supply: PyReadwriteArray2<'_, i16>,
+        mut ended_trash: PyReadwriteArray2<'_, i16>,
     ) -> PyResult<()> {
         // One copy of the caller's answers: the check and the apply below both read it, so a
         // thread that writes the caller's array during the call cannot make them differ.
@@ -330,6 +333,7 @@ impl NativeVecEnv {
             ended_limit: ended_limit.as_slice_mut()?,
             ended_card: ended_card.as_slice_mut()?,
             ended_supply: ended_supply.as_slice_mut()?,
+            ended_trash: ended_trash.as_slice_mut()?,
         };
         let env = &mut self.env;
         py.detach(|| env.step(&actions, &mut out)).map_err(step_error)

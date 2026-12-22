@@ -477,6 +477,11 @@ expect play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/matches!\(x\.verb, PLAY \| PLAY_AGAIN \| DRAWN_POSSESSED\)/matches!(x.verb, DRAWN_POSSESSED)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
+# `State::clone_from` (state.rs): the target keeps frames of the deeper stack it held.
+expect clone_from_keeps_the_old_frames "test result: FAILED" \
+  "edit src/state.rs 's/self\.items\[new\.\.old\]\.fill\(T::default\(\)\);//'" \
+  "clone_from_makes_the_target_equal"
+
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
 # one card is refused again; and the encoding's check that a game fits a row.
 expect deck_capacity_back_to_320 "test result: FAILED" \
@@ -599,6 +604,9 @@ expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
 expect ended_game_without_its_final_supply "test result: FAILED" \
   "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect ended_game_without_its_final_trash "test result: FAILED" \
+  "edit src/batch.rs 's/\*trash = i16::from\(view\.known\(Zone::Trash, c\)\);/let _ = trash;/'" \
+  "a_done_row_gives_the_trash_of_the_ended_game"
 expect limited_game_counted_as_a_win "test result: FAILED" \
   "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"

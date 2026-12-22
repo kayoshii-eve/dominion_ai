@@ -30,8 +30,9 @@ class Batch:
     in ``ended_card`` and ``ended_supply`` of the row, by the card slots of the game that ended,
     not of the game the row now shows: ``ended_card`` is its rows' ``card`` field and
     ``ended_supply`` the cards of each left in the Supply; a kind that never had a pile there is
-    0, as an empty pile is. Both are given at the turn limit too.
-    Where ``done`` is false they are -1 and 0.
+    0, as an empty pile is. ``ended_trash`` is the cards of each in the trash, which both players
+    see too. All three are given at the turn limit as well.
+    Where ``done`` is false they are -1, 0 and 0.
 
     The arrays belong to the call that wrote them. A call given ``out=batch`` overwrites them in
     place, so copy what you keep (``batch.obs.copy()``) before the next call.
@@ -50,6 +51,7 @@ class Batch:
     ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit: score and outcome are no result
     ended_card: np.ndarray  # (n, KINDS) int16, the card numbers of the game that ended; -1 for no card
     ended_supply: np.ndarray  # (n, KINDS) int16, cards left in its Supply, by the slots of ended_card
+    ended_trash: np.ndarray  # (n, KINDS) int16, cards in its trash, by the slots of ended_card
 
     @staticmethod
     def empty(n: int) -> Batch:
@@ -67,6 +69,7 @@ class Batch:
             ended_limit=np.zeros(n, np.bool_),
             ended_card=np.full((n, KINDS), -1, np.int16),
             ended_supply=np.zeros((n, KINDS), np.int16),
+            ended_trash=np.zeros((n, KINDS), np.int16),
         )
 
     def arrays(self) -> list[np.ndarray]:

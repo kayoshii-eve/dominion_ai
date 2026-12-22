@@ -6,7 +6,7 @@ from collections import defaultdict
 
 import numpy as np
 import pytest
-from test_solitaire import example
+from test_solitaire import example, trashing_provinces
 
 import dominion as dm
 from dominion import solitaire, solitaire_env
@@ -87,7 +87,7 @@ def driven(n, seed, kingdom, limit, policy, games):
 
 
 def goal_turn(ended, goal):
-    return ended.piles if goal == 3 else ended.provinces.get(solitaire.PROVINCE_GOALS[goal - 1])
+    return solitaire.GOALS[goal].turn(ended)
 
 
 @pytest.mark.parametrize(
@@ -109,6 +109,17 @@ def test_an_episode_returns_minus_the_turns_the_driver_records_or_minus_the_limi
     assert played.terminated() == {g: t is not None for g, t in turns.items()}
     assert played.returns() == {g: -(limit if t is None else t) for g, t in turns.items()}
     assert 0 < sum(played.terminated().values()) < games, "one kind of end was not reached"
+
+
+@pytest.mark.parametrize("goal", [1, 2, 4, 5])
+def test_an_episode_of_games_that_trash_ends_when_the_driver_says_so(goal):
+    policy, limit, games = trashing_provinces("First Game"), 60, 64
+    played = Episodes(SolitaireEnv(16, 5, FIRST_GAME, goal, limit), policy, games)
+    ended = driven(16, 5, FIRST_GAME, limit, policy, games)
+    turns = {g: goal_turn(e, goal) for g, e in ended.items()}
+    assert played.returns() == {g: -(limit if t is None else t) for g, t in turns.items()}
+    if goal == 4:
+        assert any(e.held.get(4) != e.taken.get(4) for e in ended.values()), "trashing changed no game"
 
 
 @pytest.mark.parametrize("goal, learner, limit", [(2, "piles", 60), (3, "money", 45)])
@@ -264,7 +275,7 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 @pytest.mark.parametrize(
     "kingdom, goal, limit, message",
     [
-        (FIRST_GAME, 4, 100, "goal"),
+        (FIRST_GAME, 6, 100, "goal"),
         (FIRST_GAME, 2, 0, "limit"),
         ((*FIRST_GAME[:9], "Outpost"), 2, 100, "extra turns"),
     ],
