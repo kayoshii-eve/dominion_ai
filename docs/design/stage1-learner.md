@@ -1,6 +1,6 @@
 # 1段目の最初の学習者
 
-AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 3目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）である。First Game の目標 2 では、約 2,000 万決定の学習者は到達点にまだ届いていない（評価の種で 23.97 ターン、`smithy-pure` は 23.64。[solitaire-training.md](../research/solitaire-training.md)）。
+AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 3目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）と、規則の模倣から始める命令（`python/examples/imitate_solitaire.py`、単位 7）である。First Game の目標 2（属州を同時に 8 枚持つ）では、規則の模倣から始めた学習者が到達点を超え、PPO だけの学習者は届いていない（[solitaire-training.md](../research/solitaire-training.md)）。
 
 推す形（提案）: 最初の学習者は、カードの埋め込みと集合を読む小さな方策・価値の網を、合法手で覆った行動の空間の上で PPO で学ぶもの（候補 (a)）。対照は、買い方則を進化で探すもの（候補 (d)、NumPy だけ）。依存は PyTorch で、既定でない依存の組 `learn` にある。最初の到達点は、First Game の目標 2 で、手で書いた固定の規則のうち測った一番強いもの（評価の種で 23.64 ターン、下の「物差し」）より少ないこと。BigMoney より 1 ターン少ない（24.97）は、学習なしの固定の規則が通るので到達点にしない。真の比較は、同じ時間で進化させた規則（候補 (d)）との差である。
 
@@ -42,7 +42,7 @@ S の網は、行の `known`（1,008 個）と 5 つの数（`asker_kind`、`ask
 
 - 1つの王国では `card` が変わらず、生きている札の欄は種類の数（First Game は王国 10 と基本の 7 で 17）までである。網は欄を札の番号で埋め込みに引き、欄の並びに依らない形（集合）で読む。
 - 空席の区画（手札 P1 など）と `unknown` は動くが、空席は Copper と Estate を回すだけで、学習者には意味がない。2段目の網と同じ形を保つために入れる（提案）。
-- 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。ターンのコインと残りの Buy は行にある（`turn_coins`、`turn_buys`）が、`dominion.learn` の特徴量は読まないので、網は `mask` と場の札から推す。
+- 1段目の学習者が要るのは、自分の 6 区画、Supply、廃棄置き場の札ごとの枚数と、決定の文脈である。特徴はほかに、残りの Action と Buy、使えるコインと Potion（`turn_actions`、`turn_buys`、`turn_coins`、`turn_potions`）、このターンに使った回数（`turn_played`）、山の Trait（`pile_trait`）を読む。
 
 ### 行動
 
@@ -120,7 +120,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 ### PyTorch の網の速さ（開発機 M4 Max）
 
-`python/` で `uv run --locked --group learn python bench/learner_net.py --threads 1` と `--threads 4` を `nice -n 15` で動かした。行は First Game（欄 17）で smithy の規則を両席に置いた対局のもの、装置は CPU と MPS、値は 7 回の中央値で、単位は万行/秒。前向きと学習の1歩（前向き、損失、逆向き、Adam）はバッチを装置に移す時間を含み、前向きは値を CPU に戻す。機械はほかの仕事で混んでいた（1 分の load average は 31 から 47）。MPS の2つの値は `--threads 1` の回と `--threads 4` の回である。
+`python/` で `uv run --locked --group learn python bench/learner_net.py --threads 1` と `--threads 4` を `nice -n 15` で動かした。行は First Game（欄 17）で smithy の規則を両席に置いた対局のもの、装置は CPU と MPS、値は 7 回の中央値で、単位は万行/秒。前向きと学習の1歩（前向き、損失、逆向き、Adam）はバッチを装置に移す時間を含み、前向きは値を CPU に戻す。機械はほかの仕事で混んでいた（1 分の load average は 31 から 47）。MPS の2つの値は `--threads 1` の回と `--threads 4` の回である。この表は、ターンの Action、Buy、コインなどの欄を読む前の網（重み 82,794 個）の値である。欄を足した前後の時間の比は [solitaire-training.md](../research/solitaire-training.md) の「特徴を足した費用」にある。
 
 | 部分 | 装置、スレッド | 256 行 | 1,024 行 | 4,096 行 |
 |---|---|---:|---:|---:|
@@ -169,9 +169,9 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 ### (a) 方策・価値の網と PPO
 
-- 入力（`dominion.learn.features`）: 札の欄 j（バッチの中で一番大きい `kinds` まで）ごとに、札の番号、16 区画と `unknown` の枚数 17 個（10 で割る）、欄の有無。区画は見ている席から並べる（先が自分の区画、次が相手の区画）。文脈は、フェイズの one-hot 6、`asker_kind`、`step`、自分のターン、`legal_len`、自分の席、手番が自分か、決定が規則の上で自分のものか（Possession で偽）、16 区画の `size`（`step` から `size` までは 10 で割り、真偽と席はそのまま）と、カードが尋ねる時のそのカードの番号、自分の `discard_top` の番号。自分のターンは追加ターンのない局で正確である。
-- 網（`dominion.learn.net`）: 欄ごとに `card[j]` の埋め込み（783 × 32 の表と、「札なし」の 0 の行）と枚数を、幅 64 の2層に通し、ある欄だけを和と最大で集める。文脈は 2 つの札の番号を埋め込みに引いてつなぐ。幹は 128 を2層。
-- 出力: 上の「出力の形」の対数確率（`mask` の外の確率は 0）と、価値（残りの自分のターンの負）1 個。重みは 82,794 個（`bench/learner_net.py` が印字する）。
+- 入力（`dominion.learn.features`）: 札の欄 j（バッチの中で一番大きい `kinds` まで）ごとに、札の番号、その山の Trait の番号（なければ「札なし」）、16 区画と `unknown` の枚数とこのターンに使った回数の 18 個（10 で割る）、欄の有無。区画は見ている席から並べる（先が自分の区画、次が相手の区画）。文脈は、フェイズの one-hot 6、`asker_kind`、`step`、自分のターン、`legal_len`、自分の席、手番が自分か、決定が規則の上で自分のものか（Possession で偽）、残りの Action と Buy、使えるコインと Potion（10 で割り、255 で止める）、16 区画の `size`（`step` から `size` までは 10 で割り、真偽と席はそのまま）と、カードが尋ねる時のそのカードの番号、自分の `discard_top` の番号。自分のターンは追加ターンのない局で正確である。
+- 網（`dominion.learn.net`）: 欄ごとに `card[j]` の埋め込み（783 × 32 の表と、「札なし」の 0 の行）、Trait の埋め込み（同じ表）、枚数を、幅 64 の2層に通し、ある欄だけを和と最大で集める。文脈は 2 つの札の番号を埋め込みに引いてつなぐ。幹は 128 を2層。
+- 出力: 上の「出力の形」の対数確率（`mask` の外の確率は 0）と、価値（残りの自分のターンの負）1 個。重みは 85,418 個（`bench/learner_net.py` が印字する）。
 - 回し方: 学習者の行だけを集める環境（下の単位 1）で n = 256 から 1,024、128 歩ためて、γ = 1、λ = 0.99 の GAE、4 周、最小の組 4,096、切り 0.2（λ のほかは調整していない）。
 - 計算機: 1段目は CPU で足りる（推定。M1 の NumPy の速さと、M4 Max の網の速さから、2 節）。MPS は学習の最小の組 4,096 で CPU より速く、256 行では遅い（2 節）。1回の学習が1日を超えるか、2段目の自己対戦を多くの王国で回す時に、クラウドに移る。メモリは、1,024 行 × 128 歩の行を `int16` のまま持って 512 MiB で、16 GiB に収まる。
 - 依存: `torch`。既定でない依存の組 `learn` にある（`python/pyproject.toml`）。`uv sync --locked` は入れず、`uv sync --locked --group learn` で入る。Linux では PyTorch の CPU 版の置き場所から取り、CUDA の包みを入れない。macOS arm64 と Python 3.12 で、2.16.0 の取り込みと線形層1つの逆伝播が動くことを確かめた。
@@ -215,7 +215,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。
 6. **PPO の回し**（できている）: `dominion.learn.ppo`（集め、優位の推定、更新）と `python/examples/train_solitaire.py`（記録、重みの保存と再開、途中の評価、最後の比較）。テストは `python/tests/test_ppo.py`。First Game の目標 2 の学習曲線と評価の表は [solitaire-training.md](../research/solitaire-training.md) にある。
-7. （6 が届かない時）(d) の一番良い規則の模倣で網を始める。
+7. **規則の模倣**（できている）: `dominion.learn.imitate` が、課題の (d) の規則の答えを、合法手で覆った方策の交差エントロピーで写し、価値の頭を同じ対局の返り値に合わせる。初めは規則どうしの対局、次からは網が打った対局の全部の決定に規則の答えを付ける。`python/examples/imitate_solitaire.py` がその重みから PPO を続け、規則と対局ごとの差を出す。PPO に持ち越すのは重みだけで、Adam は空から始める。テストは `python/tests/test_ppo.py`、結果は [solitaire-training.md](../research/solitaire-training.md)。
 
 ### 評価の手順（提案）
 
