@@ -7,7 +7,7 @@ Rising Sun の札と Event と Prophecy の裁定を、札ごとに短く書く�
 - 旭日発表に伴う 2024 年版エラッタ（2025-03-04 の版。以下 E24負債）: Debt の返し方
 - 2025 年 2 月のエラッタ（以下 E25）: Band of Misfits と Overlord と Inheritance と Way of the Mouse の対象、場を離れた Duration
 - 2026 年 4 月のエラッタ（2026-05-06 の版）: この拡張の札はない
-- 錬金術・冒険・帝国・夜想曲・ルネサンスの 2021 年版の発表（以下 E2021）: 移動した札の使用
+- 2021 年の版替わり（Alchemy、Adventures、Empires、Nocturne、Renaissance）に伴う変更の解説（以下 E2021）: 移動した札の使用
 
 ほかの本は Dominion-2021（基本の第2版、2021 年）と Intrigue-2022 を使う。どちらも `sources/rulebooks/text/` にあり、ページは PDF のページである。
 
@@ -412,7 +412,7 @@ Prophecy は買うことも獲得することもできない。コストはな�
 - Action フェイズに Treasure を使うと、指示に従わず、+1 Card、+1 Action だけを行う。Action を1つ使う。コインは得ない（p.8）。
 - Buy フェイズに出す財宝はふつうに働く（p.8）。
 - Action なので、Throne Room の対象になり、Way を使える（p.8）。Way を使えば Way の指示になる。
-- Highwayman（[allies.md](allies.md)）は、Action フェイズに使う最初の Treasure の +1 Card、+1 Action を止められない（p.8）。
+- Highwayman（Allies）は、Action フェイズに使う最初の Treasure の +1 Card、+1 Action を止められない（p.8）。
 - Action フェイズの判定は使う時点のフェイズで見る。
 
 ### Flourishing Trade（Prophecy、RisingSun-2024 p.8）
