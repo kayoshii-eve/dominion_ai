@@ -140,6 +140,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pile_that_costs_a_potion_is_refused() {
+        let mut g = Game::new(&["Altar", "Familiar"]);
+        g.arrange(P0, &[id::ALTAR, id::ESTATE], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::ALTAR);
+        assert!(g.legal().contains(&card(id::DUCHY)));
+        g.refused(card(id::FAMILIAR));
+    }
+
     /// It gives no Action, and the hand is not shown: the worlds swap a card in hand and one on
     /// the deck.
     #[test]
@@ -148,7 +158,7 @@ mod tests {
             g.arrange(P0, &[id::ALTAR, id::ESTATE, x], &[id::COPPER, y], &[], &[]);
             g.action_phase();
         });
-        let mut g = w[0].clone();
+        let mut g = w[0];
         g.play(id::ALTAR);
         assert_eq!(g.actions(), 0);
         alike(P1, w, 1, playing(&[id::ALTAR, id::ESTATE]));
