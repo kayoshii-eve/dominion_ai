@@ -249,7 +249,8 @@ pub struct Journal {
     plays_only: bool,
 }
 
-/// The multiset `a` less `b`, as card ids, in slot order.
+/// The multiset `a` less `b`, as card ids, sorted, as `merge` leaves the cards of two acts: one act
+/// that moves several cards and two acts that share them list the same.
 fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
     let mut out = Vec::new();
     for (k, n) in a.iter() {
@@ -257,6 +258,7 @@ fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
             out.push(kinds.id_of(k));
         }
     }
+    out.sort();
     out
 }
 
@@ -324,6 +326,10 @@ impl Journal {
         // The mark goes with the card where a player who had seen it knows that it is the one
         // returned (`Zones::forget_waiting`).
         if matches!(m, Move::Return(..)) && after.hand_seen.total() > before.hand_seen.total() {
+            knows = [true; Player::COUNT];
+        }
+        // Everybody saw the top of the pile go (`Own::lost_top`).
+        if matches!(m, Move::DiscardToDeck(_)) && before.discard_top != after.discard_top {
             knows = [true; Player::COUNT];
         }
         self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top, pile: changed });
@@ -1004,6 +1010,23 @@ mod tests {
         pair_holds(P1, w, 0, choose, Plant::Topdecked);
     }
 
+    /// Harbinger takes an Estate from P0's discard pile with an Estate on top: P1's log names it when
+    /// it was the last, because P1 sees the top go, and not when another keeps the top (Q-0004).
+    #[test]
+    fn the_log_names_a_card_put_on_the_deck_when_the_top_of_the_pile_went() {
+        for (under, cards) in [(id::GOLD, vec![id::ESTATE]), (id::ESTATE, vec![])] {
+            let mut g = Game::new(&["Harbinger"]);
+            g.arrange(P0, &[id::HARBINGER], &[id::COPPER], &[], &[under, id::ESTATE]);
+            g.action_phase();
+            g.play(id::HARBINGER);
+            let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+            g.s.step(card(id::ESTATE), &mut chance).expect("an Estate is in the pile");
+            let put = Entry::Moved { player: P0, verb: Verb::DiscardToDeck, count: 1, cards, top: Some(under) };
+            let seen = chance.journal.seen_by(P1);
+            assert!(seen.contains(&put), "{put:?} is not in {seen:?}");
+        }
+    }
+
     /// Overlord on a Supply Smithy (Q-0007): each log holds Overlord's play, the Smithy's play
     /// from the Supply right after it, and the Smithy's draw, P1's with the count only. The
     /// Smithy is played where it lies and moves no card; the observation counts it in the
@@ -1123,6 +1146,29 @@ mod tests {
                 chance.journal.seen_by(viewer)
             })
             .collect()
+    }
+
+    /// Sage under Throne Room passes over an Estate and a Curse, both in the first play or one in
+    /// each: the log lists the cards discarded the same.
+    #[test]
+    fn one_act_lists_its_cards_as_two_acts_do() {
+        use crate::frame::Steps;
+        let [one, two] = [[id::ESTATE, id::CURSE, id::SILVER, id::GOLD], [id::ESTATE, id::SILVER, id::CURSE, id::GOLD]]
+            .map(|top| {
+                let mut g = Game::new(&["Sage", "Throne Room"]);
+                g.arrange(P0, &[id::THRONE_ROOM, id::SAGE], &top, &[], &[]);
+                g.action_phase();
+                g.play(id::THRONE_ROOM);
+                let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+                g.s.step_with(card(id::SAGE), &mut watched, &mut Steps::measuring()).expect("legal");
+                let log = watched.journal.seen_by(P1);
+                let discarded = log.into_iter().find_map(|e| match e {
+                    Entry::Moved { verb: Verb::DiscardAside, cards, .. } => Some(cards),
+                    _ => None,
+                });
+                discarded.expect("two cards passed over")
+            });
+        assert_eq!((one.len(), &one), (2, &two));
     }
 
     /// The three steps of the order rule (`sort_moved`): Throne Room on Village, Throne Room on

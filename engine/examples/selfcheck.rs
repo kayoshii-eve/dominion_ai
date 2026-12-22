@@ -4,7 +4,7 @@
 //! `cargo run --release --example selfcheck -- [games per agent] [replay games] [seed] [turn cap] [pool]`
 //!
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
-//! the base set alone, which plays the games of the units before the probe cards seed for seed,
+//! the base set alone, which draws the kingdoms of the units before the probe cards seed for seed,
 //! 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
 //! `KINGDOM_CARDS` (the 33 kingdom cards that ran before Pooka). 0 is every card setup accepts: that
 //! pool grows with the engine, so its games compare with no other version's.
