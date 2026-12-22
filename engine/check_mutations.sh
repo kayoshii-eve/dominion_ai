@@ -1312,7 +1312,7 @@ expect sentry_trashes_the_first_card_at_its_fate "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p\.swap_looked\(owner\);/p.trash_from_deck(owner, 0);/'" \
   "sentry_trashes_both_cards_before_either_acts"
 expect sentry_discards_before_it_trashes "test result: FAILED" \
-  "edit src/cards/dominion/sentry.rs 's/discard\.push\(i - trash\.len\(\) as u8\)/discard.push(i)/; s/(    match trash\[\.\.\] \{.*?\n    \}\n)(    match discard\[\.\.\] \{.*?\n    \}\n)/    let trash: Vec<u8> = trash.iter().map(|\&i| i - discard.iter().filter(|\&\&d| d < i).count() as u8).collect();\n\$2\$1/s'" \
+  "edit src/cards/dominion/sentry.rs 's/looked - trash\.len\(\) as u8/looked/; s/(    match trash\[\.\.\] \{.*?\n    \}\n)(    match discard\[\.\.\] \{.*?\n    \}\n)/\$2\$1/s'" \
   "sentry_discards_after_the_trash_and_what_it_sets_off"
 expect a_draw_of_a_card_looked_at_not_compared "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/\(!kept\)\.then/(false \&\& !kept).then/'" \
