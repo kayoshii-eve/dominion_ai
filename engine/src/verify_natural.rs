@@ -872,9 +872,9 @@ fn env(name: &str) -> Option<u64> {
 /// Plays `games` games per agent (`NATURAL_GAMES` replaces it in the full run) from `SEED` or
 /// `NATURAL_SEED`, prints every count, and fails on any difference from the documents or on a
 /// kind of boundary the games never reached. The small run requires only the kinds whose count
-/// was never below 12 over sixteen seeds (`SEED`, 1 to 15) at its size over the 30 cards (9 over
+/// was never below 7 over sixteen seeds (`SEED`, 1 to 15) at its size over the 33 cards (9 over
 /// the 29 before Ratcatcher), so that a change in the games alone does not fail it; the others
-/// fell to 0 or 2 there, and only the full run requires them. `NATURAL_BIAS` (nonzero) makes the
+/// fell to 0 or 1 there, and only the full run requires them. `NATURAL_BIAS` (nonzero) makes the
 /// full run's games the biased ones of `play`.
 /// `NATURAL_POOL` draws the kingdoms from a shorter pool (`selfcheck::pool`): 29 plays the games of
 /// the units before Ratcatcher ran.

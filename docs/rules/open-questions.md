@@ -352,9 +352,9 @@
   - 2025 年 2 月の規則の変更: Duration か、それを使い直した札がターンの終わりに場にないと、その分の使用時の効果を失う。[確認: ユーザーが提供した 2025 年 2 月のエラッタのページの、Duration の規則の変更の節]
   - Band of Misfits のページの、置いたまま使う意味の節は、置いたまま使う札と Duration を使い直す札の組み合わせに注意が要るとし、詳細を別のページ（Duration のページ）に回している。そのページは手元にない。[未確認]
   - 同じエラッタのページのコメント欄に、ちょうどこの場合を尋ねた書き込みがあり、答えはない。[確認]
-  - モデルは A の形で書いてある（`docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps`、1つの式）。回答は B なので、モデルは回答と食い違い、直しておらず走らせ直していない。エンジンは B で動く（下のエンジンへの反映）。
+  - モデルは B の形で書いてあり、確かめてある（`docs/design/models/play-in-place/PlayInPlace.tla` の `TRKeeps` と、P4 の歴史の側 `SourceStay`）。A は変種 `HostKept` で、P4 が落とす。確かめた数は [設計の文書の「数」](../design/play-in-place.md)、実行のコマンドは [モデルの README](../design/models/play-in-place/README.md) にある。エンジンも B で動く（下のエンジンへの反映）。
 - 選択肢:
-  - A. Band of Misfits が Throne Room の代わりに残り、効果も残る（モデルの今の仮定）。
+  - A. Band of Misfits が Throne Room の代わりに残り、効果も残る。
   - B. 2回目の効果を失い、Band of Misfits はこのターンに捨てる。
   - C. ユーザーが Duration のページを提供し、それに従う。
 - 回答（2026-12-17、ユーザー）: 残らない。Band of Misfits は、そのターンの Clean-up で捨て札になる（答え B）。
@@ -480,3 +480,36 @@
 - 選択肢:
   - A. 1段で読み、Royal Carriage は捨てる（エンジンの今の仮定）。
   - B. 使い直した札が残る間だけ残る。エンジンでは、使い直した Royal Carriage を的と同じだけ残す決まりを `Zones::staying` に足す。照合では `Carriage` に Throne Room の場合を足す。
+
+## Q-0060 Sailor は、使わずに見送った後の Duration の獲得に働くか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: Sailor を使ったターンに、最初に獲得した Duration を使わなかった。同じターンの次の Duration の獲得で、Sailor の効果で使えるか。
+  - 最小の例: Sailor を使い、Workshop で Fishing Village を獲得して使わず、その後で Caravan を買う。この Caravan を使えるか。
+- 分かっていること:
+  - このターンに獲得した Duration を使うことは任意で、Sailor 1回につき1枚である。[確認: sources/rulebooks/text/Seaside2nd.txt の PDF 5 ページ目と、4 ページ目のカードの画像]
+  - 見送った時に権利が残るかは、そのページに書かれていない。[確認: 同]
+  - 日本語のドミニオン wiki の船乗りのページ（2026-07-22 の版）は、使わないことを選べるとする。コメント欄の回答は、獲得した札を動かせず適用できなかった Sailor の効果は、後の獲得に使えるとする。どちらも A に沿うが、自分で見送った場合は決めていない。[二次]
+- 選択肢:
+  - A. 使うまで、このターンの後の Duration の獲得にも働く（仮の読み）。
+  - B. 最初の獲得だけで、見送れば終わる。
+- 回答:
+
+## Q-0061 Blockade が Curse を脇に置いた時、相手の Curse の獲得はどこまで続くか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: 脇の札が Curse の時、相手が自分のターンに Curse を1枚獲得すると、その Curse の獲得でまた Blockade が働くか。
+- 分かっていること:
+  - ルールブックは、脇の札が Curse の場合を書いていない。[確認: sources/rulebooks/text/Seaside2nd.txt の PDF 4 ページ目]
+- 回答（2026-12-22、出典から）: 得た Curse にもまた働き、Curse の山が尽きるまで続く。順は獲得する人が選び、Watchtower と Trader も使える。出典: 日本語のドミニオン wiki の封鎖のページ（2026-11-23 の版）の詳細なルールの節。反映先: [cards/seaside.md](cards/seaside.md) の Blockade。
+
+## Q-0062 Possession のターンに、操る人は操られた人の Native Village マットを見るか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: Possession で相手のターンを操る間、相手の Native Village マットにある札（前のターンまでに置いたものを含む）の種類は、操る人に見えるか。
+- 分かっていること:
+  - Q-0010 の回答は、捨て札の中身と前に見た山札の位置についてで、マットには触れていない。
+- 回答（2026-12-22、出典から）: 見る。裏向きに脇に置いた札も同じである。出典: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目（Native Village の札を名指しする）、日本語のドミニオン wiki の Possession のページ（2026-11-14 の版）。反映先: [cards/seaside.md](cards/seaside.md) の「マットと脇の札」、[turn-structure.md](turn-structure.md) の手順 1.5。

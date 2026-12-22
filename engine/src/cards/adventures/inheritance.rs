@@ -344,6 +344,28 @@ mod tests {
         g.play(id::ESTATE);
         assert_eq!((g.coins(), g.size(Loc::Hand(P1))), (2, 3));
     }
+
+    /// Q-0020 B with an Estate as the host, as Band of Misfits' and Overlord's tests: the Estate
+    /// plays the set-aside Throne Room, which plays a Caravan from the hand twice. The Throne
+    /// Room is not in play, so the Estate does not stay for the Caravan and is discarded at
+    /// Clean-up, and the second play's draw at the next turn is lost. The Caravan stays and
+    /// draws one card.
+    #[test]
+    fn a_set_aside_throne_room_s_second_caravan_play_is_lost_and_the_estate_leaves() {
+        let hand = [id::ESTATE, id::CARAVAN, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = heir(&["Throne Room", "Caravan"], "Throne Room", &hand, &[id::COPPER; 14]);
+        g.play(id::ESTATE);
+        g.step(card(id::CARAVAN));
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions(), g.played(id::CARAVAN)), (5, 2, 2));
+        g.next_turn();
+        let stay = [id::CARAVAN, id::ESTATE, id::THRONE_ROOM].map(|c| g.count(Loc::InPlay(P0), c));
+        assert_eq!((stay, g.count(Loc::Discard(P0), id::ESTATE)), ([1, 0, 0], 1));
+        g.next_turn();
+        assert_eq!(g.turn().0, P0);
+        assert_eq!(g.size(Loc::Hand(P0)), 6, "one card: the first play's");
+        g.next_turn();
+        assert_eq!((g.size(Loc::InPlay(P0)), g.count(Loc::Discard(P0), id::CARAVAN)), (0, 1));
+    }
     /// Library, drawing an Estate in the buyer's turn, may set it aside as an Action; in the
     /// turn of the other player, who did not buy, the Estate is drawn with no choice.
     #[test]

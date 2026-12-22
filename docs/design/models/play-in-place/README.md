@@ -25,7 +25,8 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
 
 - 本体（`Model checking completed. No error has been found.` が正しい）: `Commands.cfg`、`Inherit.cfg`、`Mouse.cfg`。広げた組の `InheritWide.cfg`、`MouseWide.cfg` も同じ。
 - 双子の組（同じ）: `TwinEstate.cfg`、`TwinOverlord.cfg`、`TwinMouse.cfg`。
-- 変種（`Error: Invariant ... is violated.` と反例が正しい。TLC は終了コード 12 を返す）: `LoopCommand.cfg`、`LoopMouse.cfg`（`PlaysEnd`）、`MovesInPlace.cfg`（`NotMovedWhenNotInPlay`）、`ThisIsHost.cfg`（`ThisIsThePlayedCard`）、`HostNotKept.cfg`、`HostStays.cfg`、`KeepsTransitive.cfg`、`DurWayStays.cfg`（`StaysAsTheSourcesSay`）、`ChargePile.cfg`（`PileChangesOnlyByGains`）、`EngineFilters.cfg`、`EngineInherit.cfg`、`RcOnHost.cfg`（`OfferedIsLegal`）、`OldEstate.cfg`、`OverlordBecomes.cfg`（`SameResultAnyHost`）、`CountOnce.cfg`（`EveryPlayCounted`）、`EstateAnyTurn.cfg`（`EstateOnlyInInheritorsTurn`）、`SkipAfterEmpty.cfg`（`ThroneRoomPlaysTwice`）。
+- 変種（`Error: Invariant ... is violated.` と反例が正しい。TLC は終了コード 12 を返す）: `LoopCommand.cfg`、`LoopMouse.cfg`（`PlaysEnd`）、`MovesInPlace.cfg`（`NotMovedWhenNotInPlay`）、`ThisIsHost.cfg`（`ThisIsThePlayedCard`）、`HostKept.cfg`、`HostStays.cfg`、`KeepsTransitive.cfg`、`DurWayStays.cfg`（`StaysAsTheSourcesSay`）、`ChargePile.cfg`（`PileChangesOnlyByGains`）、`EngineFilters.cfg`、`EngineInherit.cfg`、`RcOnHost.cfg`（`OfferedIsLegal`）、`OldEstate.cfg`、`OverlordBecomes.cfg`（`SameResultAnyHost`）、`CountOnce.cfg`（`EveryPlayCounted`）、`EstateAnyTurn.cfg`（`EstateOnlyInInheritorsTurn`）、`SkipAfterEmpty.cfg`（`ThroneRoomPlaysTwice`）。
+- 小さい合格の実行（`No error has been found` が正しい）: `ThroneRoomElsewhere.cfg`（`StaysAsTheSourcesSay`）。手札の Throne Room、Band of Misfits、Duration で、Band of Misfits が Supply の Throne Room を選ぶ。`TRKeeps` が「使った Throne Room」でなく「場に Throne Room がある」で札を残す誤った形なら、この実行が `StaysAsTheSourcesSay` の破れで落ちる。数は設計の文書の「数」。
 - Q-0019 の2つの答えの比べ: `MouseReadsA.cfg`（`No error has been found` が正しい）、`MouseReadsB.cfg`（`Invariant ReadsAtMostThreePlays is violated.` が正しい）。
 
 どの「確かめた」も、各 `.cfg` の値（手札、山の枚数、`MaxDepth` など）の境界の中でのことである。
@@ -35,7 +36,7 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
     out="$(mktemp -d)"
     for c in *.cfg; do "$J" -XX:+UseParallelGC -cp "$T" tlc2.TLC -workers 4 -metadir "$out/states-${c%.cfg}" -noGenerateSpecTE -config "$c" MC.tla > "$out/${c%.cfg}.txt"; printf '%s: %s\n' "$c" "$(grep -E 'No error|is violated' "$out/${c%.cfg}.txt" | head -1)"; done
 
-最も長いのは `Commands.cfg` である（数、時間、測り方は設計の文書の「数」）。macOS の `mktemp -d` は利用者ごとの一時ディレクトリに作り、`$out` は残る。出力を見終えたら消す。
+最も長いのは `Commands.cfg`（約 22 分）と `MouseWide.cfg`（約 21 分）である。数、時間、測り方は設計の文書の「数」にある。この2つの `VIEW ProcView` の実行（下）も同じ大きさの探索である。macOS の `mktemp -d` は利用者ごとの一時ディレクトリに作り、`$out` は残る。出力を見終えたら消す。
 
 歴史（`log`、`open`）は手順が読まない記録なので、手順が届く状態は歴史を足す前と同じはずである。それを、歴史を除いた見方 `ProcView` で数えて確かめる。各本体と双子の組の `.cfg` に `VIEW ProcView` を足した一時の設定で動かし、「異なる状態」が設計の文書の「数」の表の「歴史を除いた異なる状態」の列と同じになることを見る:
 
@@ -55,4 +56,4 @@ TLC は統括が入れた tla2tools v1.8.0 の jar と、その JDK 21 を使う
 
     "$J" -cp "$T" pcal.trans -nocfg PlayInPlace.tla && rm PlayInPlace.old
 
-未決の質問の答えで仮定を変える場所は1か所ずつである。Q-0019 は `WayLegal`（と、変種用の `WayOffered`）、Q-0020 は `TRKeeps`。どちらも `define` の中にある。Q-0020 の答えを B に変える時は、P4 の歴史の側（`SourceStay`）も同じ答えに直す。
+質問の答えを書いた場所は、Q-0019 が `WayLegal`（と、変種用の `WayOffered`）、Q-0020 が `TRKeeps` と P4 の歴史の側 `SourceStay` である。どれも `define` の中にある。

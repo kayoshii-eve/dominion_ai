@@ -30,10 +30,11 @@ BoMHand == One({"BoM"})
 BoMDurHand == One({"BoM", "Dur"})
 OvlHand == One({"Ovl"})
 NoHand == One({})
-TRBoMDurHand == One({"TR", "BoM", "Dur"})
 TRBoMHand == One({"TR", "BoM"})
 EstVilHand == One({"Est", "Vil"})
 TRDurHand == One({"TR", "Dur"})
+TRBoMDurHand == One({"TR", "BoM", "Dur"})
+TRTRDurHand == [c \in {1} |-> [H({"TR", "Dur"}) EXCEPT !["TR"] = 2]]
 
 \* Q-0019: what answer A takes from a player if B is the rule. A Village and a
 \* card that reads the turn's play count in hand; under A the count it reads
