@@ -18,10 +18,14 @@ from pathlib import Path
 import numpy as np
 
 from dominion.bots import FixedBot, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, View
+from dominion.evaluate import GOALS
+from dominion.solitaire import SETS
 
-__all__ = ["DATA", "Genome", "OwnAtLeast", "bot_of", "genome_of"]
+__all__ = ["BASIC", "DATA", "Genome", "OwnAtLeast", "bot_of", "genome_of", "load"]
 
 DATA = Path(__file__).with_name("evolved_rules.json")
+BASIC = ("Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse")
+"""The cards a rule may name in every kingdom."""
 
 
 @dataclass(frozen=True)
@@ -88,9 +92,32 @@ class Genome:
         return "; ".join(buys) + (f" | play: {', '.join(self.plays)}" if self.plays else "")
 
 
+def load(path: Path = DATA) -> dict[str, dict[int, Genome]]:
+    """The rules of a rule file, by kingdom and goal. Raises ``ValueError``, naming the entry, on a
+    key the format does not know and on a card that is neither basic nor of the task's kingdom."""
+    found: dict[str, dict[int, Genome]] = {}
+    for kingdom, goals in json.loads(path.read_text()).items():
+        if kingdom not in SETS:
+            raise ValueError(f"{path.name}: unknown key {kingdom!r}, not a kingdom of solitaire.SETS")
+        found[kingdom] = {}
+        for goal, entry in goals.items():
+            where = f"{path.name}: {kingdom}, goal {goal}"
+            if goal not in map(str, GOALS):
+                raise ValueError(f"{where}: unknown key, not a goal of evaluate.GOALS")
+            if unknown := sorted(set(entry) - {"buy", "play"}):
+                raise ValueError(f"{where}: unknown keys {unknown}")
+            genome = Genome.from_json(entry)
+            conditions = (c for r in genome.rules for c in r.when if not isinstance(c, OwnTotalAtLeast))
+            named = {*genome.cards(), *genome.plays, *(c.card for c in conditions)}
+            if outside := sorted(named - {*BASIC, *SETS[kingdom]}):
+                raise ValueError(f"{where}: cards not of this kingdom: {outside}")
+            found[kingdom][int(goal)] = genome
+    return found
+
+
 def genome_of(kingdom: str, goal: int) -> Genome:
     """The evolved rules of the task (``kingdom``, a name of ``solitaire.SETS``, and ``goal``)."""
-    return Genome.from_json(json.loads(DATA.read_text())[kingdom][str(goal)])
+    return load()[kingdom][goal]
 
 
 def bot_of(kingdom: str, goal: int) -> FixedBot:

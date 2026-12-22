@@ -1,7 +1,10 @@
 """The evolved buy rules (dominion.evolved), the fixed card answers of bots.FixedBot, and the
 search of examples/evolve_rules.py."""
 
+import itertools
+import json
 import sys
+from argparse import Namespace
 from pathlib import Path
 
 import numpy as np
@@ -11,13 +14,14 @@ import dominion as dm
 from dominion import layout
 from dominion.bots import BigMilitia, FixedBot, OwnAtMost, Rule
 from dominion._core import STOP, card_number
-from dominion.evaluate import GOALS, evaluate_goals
-from dominion.evolved import Genome, bot_of, genome_of
+from dominion.evaluate import GOALS, Evaluation, evaluate_goals
+from dominion.evolved import BASIC, Genome, bot_of, genome_of, load
 from dominion.policies import Uniform, choice_of
 from dominion.solitaire import SETS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
-from evolve_rules import MAX_RULES, Variation, hand_written, search  # noqa: E402
+import evolve_rules  # noqa: E402
+from evolve_rules import MAX_RULES, SEEDS, Variation, hand_written, search  # noqa: E402
 
 KINGDOMS = tuple(SETS)
 # Remodel's gain of a Curse takes the third pile, and no decision with a choice is left in the game.
@@ -110,9 +114,73 @@ def test_a_tiny_search_improves_on_a_poor_start_and_repeats_from_its_seed():
 def test_every_task_has_a_bot_that_reaches_its_goal(kingdom):
     for goal in GOALS:
         genome = genome_of(kingdom, goal)
-        assert genome.cards() <= {*SETS[kingdom], "Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse"}
+        assert genome.cards() <= {*SETS[kingdom], *BASIC}
         result = evaluate_goals(bot_of(kingdom, goal), SETS[kingdom], 1, 20)[goal]
         assert result.reached.any()
+
+
+def test_search_choice_and_table_each_read_their_own_seed(monkeypatch, tmp_path, capsys):
+    asked = []
+
+    def run(genome, kingdom, goal, seed, games, rows=None):
+        asked.append(seed)
+        return Evaluation(np.full(games, len(genome.rules)), np.ones(games, np.bool_))
+
+    def stages() -> list[int]:
+        return [seed for seed, _ in itertools.groupby(asked)]
+
+    monkeypatch.setattr(evolve_rules, "run", run)
+    args = Namespace(seed=SEEDS["search"], population=12, evaluations=20, random=False, log=None)
+    evolve_rules.task(("First Game", 2, args))
+    # search, choice, then the two values the log line states
+    assert stages() == [SEEDS[s] for s in ("search", "choice", "search", "choice")]
+
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"First Game": {"2": Genome((Rule("Silver"),)).to_json()}}))
+    asked.clear()
+    evolve_rules.report(path, 64)
+    # the hand-written rules are ranked on the search seed, both columns read the report seed
+    assert stages() == [SEEDS["search"], SEEDS["report"]] and asked.count(SEEDS["report"]) == 2
+
+
+@pytest.mark.parametrize("stage", ["choice", "report"])
+def test_a_search_on_another_stages_seed_is_refused(monkeypatch, tmp_path, stage):
+    argv = ["evolve_rules.py", "search", "--seed", str(SEEDS[stage]), "--out", str(tmp_path / "found.json")]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(evolve_rules.multiprocessing, "Pool", None)
+    with pytest.raises(ValueError, match="share a seed"):
+        evolve_rules.main()
+
+
+def rule_file(path: Path, buy=(("Silver", []),), play=(), goal="2", kingdom="First Game", **more) -> Path:
+    path.write_text(json.dumps({kingdom: {goal: {"buy": list(buy), "play": list(play), **more}}}))
+    return path
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"buy": [["Witch", []]]},
+        {"buy": [["Silver", [["own_at_most", "Witch", 0]]]]},
+        {"play": ["Witch"]},
+    ],
+)
+def test_a_rule_file_with_a_card_outside_the_kingdom_is_refused(tmp_path, entry):
+    with pytest.raises(ValueError, match="First Game, goal 2: .*Witch"):
+        load(rule_file(tmp_path / "rules.json", **entry))
+
+
+@pytest.mark.parametrize(
+    "entry, named",
+    [
+        ({"note": 1}, "First Game, goal 2: .*note"),
+        ({"goal": "4"}, "First Game, goal 4: unknown key"),
+        ({"kingdom": "Frist Game"}, "unknown key 'Frist Game'"),
+    ],
+)
+def test_a_rule_file_with_an_unknown_key_is_refused(tmp_path, entry, named):
+    with pytest.raises(ValueError, match=named):
+        load(rule_file(tmp_path / "rules.json", **entry))
 
 
 def test_evaluate_reads_a_game_that_ends_on_a_gain():
