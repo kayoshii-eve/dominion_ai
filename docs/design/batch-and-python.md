@@ -233,7 +233,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ## 版 3
 
-版 3 の行は、準備が受け入れる王国のうち Tomb のないものの全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
+版 3 の行は、準備が受け入れる王国のうち勝利点トークンを与える札と Druid のないものの全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
 
 ### 観測が読めるものと、行の欄
 
@@ -262,10 +262,10 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `mouse_played` が別の欄なのは、Way の脇の札が王国の山を持たず、種類の欄に入らないからである。
 - `pile_trait` が山ごとに1つの数で足りるのは、準備が1つの山に2つの Trait を付けることを拒むからである。
 - 行に入れないターンの値は、A1 の印（`returned`、`return_first`）だけである。エンジンが次の決定を返すかを決める帳簿で、卓の事実ではない。
-- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless、Tomb の 5 つで、Tomb のほかはどれも持てる。
+- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは、Way of the Mouse、Trait の Cheap と Reckless、Event の Inheritance、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、ランドスケープの Tomb である。符号化は、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth を拒み、ほかは持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
-- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし Tomb のある対局は、勝利点トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局も、3つの Boon の列がないので同じく拒む。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
+- `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし勝利点トークンを与える札のある対局（Tomb、Chariot Race、Sacrifice、Dominate、Ritual、Wedding、Salt the Earth。Chariot Race は Way of the Mouse の脇の札でも）は、トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局も、3つの Boon の列がないので同じく拒む。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
 
 ### 比べ方（往復の確かめ）
 
@@ -306,7 +306,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は、候補のどの札を入れた対局も `encode::check_setup` が受け入れる一番大きい候補で、CI はこれを使う。それより大きい候補が断られた時は、番号と理由を出す。今は Druid のある候補 38 と Tomb のある候補 37 が断られて 36 を走らせるので、Pooka はこの検査に出ない。Pooka と Cursed Gold の行は、単体テスト `a_row_gives_back_a_deck_with_an_heirloom` が読み戻す）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は、候補のどの札を入れた対局も `encode::check_setup` が受け入れる一番大きい候補で、CI はこれを使う。それより大きい候補が断られた時は、番号と理由を出す。今は Druid や勝利点トークンの札のある候補 37 以上が断られて 36 を走らせるので、Pooka はこの検査に出ない。Pooka と Cursed Gold の行は、単体テスト `a_row_gives_back_a_deck_with_an_heirloom` が読み戻す）:
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。

@@ -116,7 +116,7 @@ for _ in range(100):
 
 ### A named kingdom with landscapes
 
-`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. A game with Tomb or Druid is refused: the engine runs them, but a row has no field for victory tokens or for Druid's three Boons. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
+`kingdom` names ten kingdom piles. `landscapes` names its Events and Ways, `mouse` the card Way of the Mouse sets aside, and `traits` maps each Trait to the pile it is on (an Action or Treasure pile, one Trait a pile). `dm.Game` and `dm.VecEnv` take the same arguments; `dominion.solitaire` takes only the ten piles. A game with Druid, or with a card that gives victory tokens (Tomb, Chariot Race, Sacrifice, Dominate, Ritual, Wedding, Salt the Earth), is refused: the engine runs them, but a row has no field for victory tokens or for Druid's three Boons. In a row, `pile_trait` gives the Trait of each kind slot, in the order of the `card` field:
 
 ```python
 import dominion as dm

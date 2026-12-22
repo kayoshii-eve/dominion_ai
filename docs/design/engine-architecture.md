@@ -280,7 +280,7 @@ impl After<Vassal> for Flipped {
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - 回答済みの問い（Q-0003 から Q-0013、Q-0015 から Q-0021 など）は、答えのとおりにエンジンが動く。答えが「分からない」だったものは、エンジンが決めた規則を仮定として置いた。[docs/rules/open-questions.md](../rules/open-questions.md) で未回答なのは Q-0026（Royal Carriage が使い直した Throne Room の残り方）で、Q-0014 は、まとめて出す途中で Merchant が働く時の問いだけが答えを待つ。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 61 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
+- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 85 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
 
 ## 区画と乱数で確かめたこと
 
@@ -517,6 +517,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 |---|---|---|---|
 | Library `Skip` | `card`（引いたばかりの Action） | 持ち主と、持ち主のターンを操る人と、その札の山札の位置を見ていた人（試金石の第1群の単位、`Own::drawn_seen`） | Dominion2nd p.13（Library は札を1枚ずつ見て手札に入れるか脇に置く）、p.9（手札の中身は非公開）、Dominion-Alchemy-Rules p.5（操る人は手札を見る）。`drawn` |
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
+| Chariot Race `Shown` | `mine`（引いて公開した札） | 全員 | 公開した札は両者が見る。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |
 | Throne Room `Choose`、Sentry `FateOf` と `Order`、各 Attack の `EachOther` | `me`、`attacker`（使った札） | 全員 | p.9（場の札は公開）。型 `Me` が `Public` |
@@ -1321,6 +1322,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 観測の確かめ（`obscheck`）は、読みも `forgotten` も変えずに、プール 37 を通る。
 - 決めた答えをする Greedy は Cursed Gold を出さない（まとめて出す選択肢が除く）。Cursed Gold の使用を動かすのは Uniform である。
 - 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
+- 自己検査のプール 45（`EMPIRES_POOL`）: プール 40 と、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Event の Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth。Event はほかの引きの後に、王国に残るランドスケープの数（全部で 6 まで）を上限に、0 を含めて一様に選んだ数だけ引くので、40 までのプールの対局は変わらない。このプールの王国 20,000 で準備が拒むのは 0 で、上限の最大は、フレームの積みが 250（`STACK_CAP` は 256）、保留効果が 14、場の記録が 115 だった（`Kingdom::capacity` を回す一時のテストで測った）。
+- 独立の記録（`EmpiresRecord`）: 上の 10 枚のどれかがある対局で、選択と公開のログから数える。与える勝利点トークンは、対局の終わりに `TrashRecord` が Tomb の分と合わせて比べる。Event の購入で得る札、手札から使った4枚と Sacrifice の廃棄と Event の購入で変わる Action、Buy、コイン、引いた枚数、Royal Blacksmith が捨てた Copper は、1手ごとに比べる。窓の決定で止まった手と、Way のある対局の使用は比べない。
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。
 - 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。Duration を使い直した Throne Room が場に残ることも比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。

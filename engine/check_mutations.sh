@@ -818,6 +818,43 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
 
+# Empires (m2-empires-a): City Quarter drawing for every card held; Royal Blacksmith discarding one
+# Copper; Delve without its Buy; Windfall over a full discard pile; Chariot Race winning a tie;
+# Sacrifice giving a Victory card that is an Action no tokens; Dominate and Ritual going on with no card gained; Wedding's
+# tokens doubled; Salt the Earth taking any card; a game with victory tokens encoded.
+expect city_quarter_draws_for_every_card_held "test result: FAILED" \
+  "edit src/cards/empires/city_quarter.rs 's/count_of\(Loc::Hand\(owner\), Types::ACTION\)/size(Loc::Hand(owner))/'" \
+  "cards::empires::city_quarter::"
+expect royal_blacksmith_discards_one_copper "test result: FAILED" \
+  "edit src/cards/empires/royal_blacksmith.rs 's/p\.then\(self\);\n/\n/'" \
+  "cards::empires::royal_blacksmith::"
+expect delve_gives_no_buy "test result: FAILED" \
+  "edit src/cards/empires/delve.rs 's/p\.add_buys\(1\);/p.add_buys(0);/'" \
+  "cards::empires::delve::"
+expect windfall_with_a_full_discard_pile "test result: FAILED" \
+  "edit src/cards/empires/windfall.rs 's/ && s\.size\(Loc::Discard\(buyer\)\) == 0//'" \
+  "cards::empires::windfall::"
+expect chariot_race_wins_a_tie "test result: FAILED" \
+  "edit src/cards/empires/chariot_race.rs 's/s\.cost_of\(theirs\)\.lt\(s\.cost_of\(mine\)\)/!s.cost_of(mine).lt(s.cost_of(theirs))/'" \
+  "cards::empires::chariot_race::"
+expect sacrifice_gives_an_action_no_victory_gift "test result: FAILED" \
+  "edit src/cards/empires/sacrifice.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) && !types.has(Types::ACTION)/'" \
+  "cards::empires::sacrifice::"
+expect dominate_points_without_a_province "test result: FAILED" \
+  "edit src/cards/empires/dominate.rs 's/if did\.moved > 0 \{/{/'" \
+  "cards::empires::dominate::"
+expect ritual_trashes_without_a_curse "test result: FAILED" \
+  "edit src/cards/empires/ritual.rs 's/if did\.moved > 0 \{/{/'" \
+  "cards::empires::ritual::"
+expect wedding_gives_two_tokens "test result: FAILED" \
+  "edit src/cards/empires/wedding.rs 's/p\.add_vp\(buyer, 1\);/p.add_vp(buyer, 2);/'" \
+  "cards::empires::wedding::"
+expect salt_the_earth_takes_any_supply_card "test result: FAILED" \
+  "edit src/cards/empires/salt_the_earth.rs 's/s\.types_of\(card\)\.has\(Types::VICTORY\) && //'" \
+  "cards::empires::salt_the_earth::"
+expect empires_token_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/TOKEN_GIVERS\.iter\(\)\.find/[id::TOMB].iter().find/'" \
+  "a_game_that_can_give_victory_tokens_is_refused_by_the_encoding"
 if [[ $list == yes ]]; then
   exit 0
 fi

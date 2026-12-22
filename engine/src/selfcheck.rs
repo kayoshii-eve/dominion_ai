@@ -915,7 +915,10 @@ impl EmpiresRecord {
                             return Some(format!("Royal Blacksmith discarded {cards:?}"));
                         }
                     }
-                    (Verb::Reveal, Some(id::CHARIOT_RACE)) => self.mine = cards.first().copied(),
+                    // The player's own top card first, then the other's.
+                    (Verb::RevealInPlace, Some(id::CHARIOT_RACE)) if *player == before.turn.player => {
+                        self.mine = cards.first().copied();
+                    }
                     (Verb::RevealInPlace, Some(id::CHARIOT_RACE)) => {
                         let pair = self.mine.take().and_then(cost).zip(cards.first().copied().and_then(cost));
                         // Dearer in some part and cheaper in none (Empires rulebook p.8).

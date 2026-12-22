@@ -15,7 +15,10 @@ fn play(h: Hook<'_, ChariotRace>, me: Me) {
     let owner = me.owner();
     let mut p = h.plan();
     p.add_actions(1);
-    p.draw(owner, 1).after(Drawn { owner });
+    // The card is drawn and shown (Empires rulebook p.8 as later changed). Shown where it lies
+    // first, it keeps what each player learned of it in the hand; a reveal in the hand would
+    // only say that one card of its kind is there.
+    p.reveal_in_place(owner, 1).after(Drawn { owner });
 }
 
 /// The card drawn is shown; nothing is drawn with deck and discard pile both empty.
@@ -27,9 +30,7 @@ pub(crate) struct Drawn {
 impl After<ChariotRace> for Drawn {
     fn resume(self, h: Hook<'_, ChariotRace>, did: Outcome) {
         let mut p = h.plan();
-        if let Some(mine) = did.card {
-            p.reveal(self.owner, mine);
-        }
+        p.draw(self.owner, 1);
         p.reveal_in_place(self.owner.other(), 1).after(Shown { owner: self.owner, mine: did.card });
     }
 }
@@ -204,6 +205,15 @@ mod tests {
 
     /// What is under the two cards shown stays unknown: the worlds swap a card under the top of
     /// each deck.
+    /// Two cards of one kind drawn and shown are two the other player knows of.
+    #[test]
+    fn a_second_card_of_a_kind_shown_is_known_too() {
+        let mut g = ready(&[id::THRONE_ROOM, RACE], &[id::GOLD, id::GOLD], &[id::COPPER]);
+        g.play(id::THRONE_ROOM);
+        g.step(card(RACE));
+        assert_eq!(g.s.observe(P1).known(crate::Zone::Hand(P0), id::GOLD), 2);
+    }
+
     #[test]
     fn the_cards_under_the_tops_stay_hidden() {
         for mine_differs in [true, false] {
