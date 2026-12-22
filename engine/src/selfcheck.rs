@@ -1896,7 +1896,10 @@ impl WayRecord {
                 let mut drawn_up = due.has;
                 let left = s.size(Loc::Deck(due.player)) + s.size(Loc::Discard(due.player));
                 drawn_up[2] = drawn_up[2].max((has[2] + left).min(6));
-                if due.turn == s.turn.number && due.has != has && !(due.mate && has == drawn_up) {
+                // A Way used at Night can have no further choice before Clean-up's, by when the
+                // next hand has replaced the one the Way left.
+                let redrawn = s.turn.phase == Phase::Cleanup;
+                if due.turn == s.turn.number && !redrawn && due.has != has && !(due.mate && has == drawn_up) {
                     self.wrong = Some((due, has));
                 }
             }
@@ -5666,6 +5669,23 @@ mod tests {
             let script = [Some(id::FIRST_MATE), None, Some(id::VILLAGE), Some(w)];
             assert_eq!(under_the_records(g, &script).0, None, "{way}");
         }
+    }
+
+    #[test]
+    fn the_way_record_reads_no_hand_after_clean_up() {
+        use kit::*;
+        let g = Game::new(&[]);
+        let d = g.s.decision().expect("a decision");
+        let wrong = |phase| {
+            let mut s = g.s;
+            s.turn.phase = phase;
+            let (way, turn, has) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, [0, 0, 1, 0]);
+            let due = super::WayDue { way, player: P0, turn, has, mate: false };
+            let mut r = super::WayRecord { due: Some(due), ..Default::default() };
+            r.see(&s, d, Choice::Stop);
+            r.wrong.is_some()
+        };
+        assert_eq!([wrong(Phase::Night), wrong(Phase::Cleanup)], [true, false]);
     }
 
     #[test]

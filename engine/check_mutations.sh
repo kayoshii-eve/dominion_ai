@@ -935,6 +935,9 @@ expect way_record_allows_no_first_mate_draw "test result: FAILED" \
 expect owed_record_owes_for_a_plain_way "test result: FAILED" \
   "edit src/selfcheck.rs 's/if way != id::WAY_OF_THE_MOUSE \{\n                self\.used_a_way\(\);/if way != id::WAY_OF_THE_MOUSE \&\& false {\n                self.used_a_way();/'" \
   "a_throne_room_is_not_kept_for_a_duration_played_by_a_plain_way"
+expect way_record_reads_the_hand_after_clean_up "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let redrawn = s\.turn\.phase == Phase::Cleanup;/let redrawn = false;/'" \
+  "the_way_record_reads_no_hand_after_clean_up"
 expect started_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
