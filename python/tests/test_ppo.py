@@ -24,6 +24,7 @@ from dominion.learn.features import featurize  # noqa: E402
 from dominion.learn.net import NetConfig, PolicyValueNet, to_torch  # noqa: E402
 from dominion.learn.ppo import Collector, Config, Decisions, Trainer, estimate, update  # noqa: E402
 from dominion.policies import BigMoney, choice_of  # noqa: E402
+from dominion.solitaire import own_turn_of  # noqa: E402
 from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter  # noqa: E402
 
 FIRST_GAME = solitaire.SETS["First Game"]
@@ -62,7 +63,7 @@ def hand_batch(model: PolicyValueNet, n: int = 32) -> Decisions:
     action = torch.multinomial(log_policy.exp(), 1, generator=torch.Generator().manual_seed(1))
     zeros = np.zeros(n, np.float32)
     logp = log_policy.gather(1, action)[:, 0].numpy()
-    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros, zeros, zeros)
+    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros, zeros, zeros, np.zeros(n, np.bool_))
 
 
 def config(**changes) -> Config:
@@ -376,7 +377,8 @@ def test_a_trainers_rollout_equals_the_one_recomputed_from_its_games(monkeypatch
         handed.append((batch, advantage, returns))
         return update(model, optimizer, batch, advantage, returns, config, generator)
 
-    def loss_seen(model, features, action, logp_old, advantage, returns, config, loss_of=ppo.loss_of):
+    def loss_seen(model, features, action, logp_old, advantage, returns, config, learned, loss_of=ppo.loss_of):
+        assert learned is None
         minibatches.append(np.stack([logp_old.numpy(), advantage.numpy(), returns.numpy()], 1))
         return loss_of(model, features, action, logp_old, advantage, returns, config)
 
@@ -719,3 +721,118 @@ def test_the_comparison_is_paired_by_game():
     second = command.Evaluation(np.array([21, 31, 26, 41]), np.ones(4, bool))
     difference = command.paired(first, second)
     assert (difference.mean, difference.low, difference.high) == (-1.0, -1.0, -1.0)
+
+
+def test_the_entropy_weight_falls_in_a_straight_line_and_stays_at_its_end():
+    c = config(entropy=0.03, entropy_end=0.003, entropy_decisions=1000)
+    assert [ppo.entropy_weight(c, d) for d in (0, 500, 1000, 3000)] == pytest.approx([0.03, 0.0165, 0.003, 0.003])
+    assert ppo.entropy_weight(config(), 10**9) == config().entropy
+    trainer = Trainer(config(entropy=0.03, entropy_end=0.003, entropy_decisions=200))
+    first, second = trainer.step(), trainer.step()
+    assert first["entropy_weight"] == 0.03
+    assert second["entropy_weight"] == pytest.approx(0.03 - 0.027 * first["decisions"] / 200)
+
+
+def test_the_share_of_games_that_opens_at_random_and_their_turns():
+    games = np.arange(100_000)
+    turns = ppo.opening_turns(7, games, 0.5, 8)
+    assert abs((turns > 0).mean() - 0.5) < 0.01
+    counts = np.bincount(turns[turns > 0], minlength=9)
+    assert counts[0] == 0 and len(counts) == 9 and abs(counts[1:] / counts.sum() - 1 / 8).max() < 0.01
+    # A game's number of turns does not depend on which other games are asked about.
+    assert np.array_equal(ppo.opening_turns(7, games[::-1], 0.5, 8), turns[::-1])
+    assert not np.array_equal(ppo.opening_turns(8, games, 0.5, 8), turns)
+    assert not ppo.opening_turns(7, games, 0.0, 8).any() and (ppo.opening_turns(7, games, 1.0, 8) > 0).all()
+
+
+def test_a_random_opening_draws_every_legal_buy_and_stop_and_nothing_else():
+    env = SolitaireEnv(2000, 11, FIRST_GAME, 1)
+    draw = ppo.uniform_openings(5, 1.0, 8, torch.Generator().manual_seed(0))
+    seen, buys, stop_at = np.zeros(dm.ACTIONS), 0, dm.STOP
+    offered = np.zeros(dm.ACTIONS)
+    for _ in range(60):
+        obs, mask, game = env.obs, env.mask, env.game
+        actions = money()(obs, mask)
+        before = actions.copy()
+        drawn = draw(game, obs, mask, actions)
+        turn = own_turn_of(obs[:, layout.FIELDS["turn_number"].offset], 0)
+        buying = (obs[:, layout.FIELDS["asker_kind"].offset] == 0) & (
+            obs[:, layout.FIELDS["asker"].offset] == layout.PHASES.index("buy")
+        )
+        within = turn <= ppo.opening_turns(5, game, 1.0, 8)
+        # No First Game card was bought by BigMoney, so no trash choice comes up: buys alone.
+        assert np.array_equal(drawn[buying], within[buying])
+        assert np.array_equal(actions[~drawn], before[~drawn])
+        assert mask[np.arange(len(actions)), actions].all()
+        seen += np.bincount(actions[drawn & buying], minlength=dm.ACTIONS)
+        legal = mask[drawn & buying] & ((np.arange(dm.ACTIONS) >= dm.FIRST_CARD) | (np.arange(dm.ACTIONS) == stop_at))
+        offered += (legal / legal.sum(1, keepdims=True)).sum(0)
+        env.step(before)
+    assert offered[stop_at] > 0 and (offered > 0).sum() > 8
+    # Each legal buy as often as a uniform draw gives it, within 5 standard deviations.
+    assert (np.abs(seen - offered) <= 5 * np.sqrt(offered) + 1e-9).all()
+
+
+def test_a_random_opening_draws_the_choice_of_what_to_trash():
+    kind, asker, step = (layout.FIELDS[n].offset for n in ("asker_kind", "asker", "step"))
+    rows = np.zeros((5, dm.OBS_LEN), np.int16)
+    rows[:, kind] = 1
+    for row, (name, at) in enumerate([("Chapel", 1), ("Remodel", 0), ("Remodel", 1), ("Mine", 0), ("Smithy", 0)]):
+        rows[row, asker], rows[row, step] = dm.card_number(name), at
+    assert ppo.opening_choices(rows).tolist() == [True, True, False, True, False]
+    # And in real games: with every turn drawn, bought Chapels and Moneylenders are asked about.
+    env = SolitaireEnv(500, 2, solitaire.SETS["Silver & Gold"], 1, 30)
+    draw = ppo.uniform_openings(3, 1.0, 1000, torch.Generator().manual_seed(0))
+    play, trashing = money(), 0
+    for _ in range(200):
+        actions = play(env.obs, env.mask)
+        acting = (env.obs[:, layout.FIELDS["asker_kind"].offset] == 0) & (
+            env.obs[:, layout.FIELDS["asker"].offset] == layout.PHASES.index("action")
+        )
+        actions[acting] = dm.FIRST_CARD + env.mask[acting, dm.FIRST_CARD :].argmax(1)
+        actions[~env.mask[np.arange(len(actions)), actions]] = dm.STOP
+        drawn = draw(env.game, env.obs, env.mask, actions)
+        assert env.mask[np.arange(len(actions)), actions].all()
+        trashing += int((drawn & (env.obs[:, layout.FIELDS["asker_kind"].offset] != 0)).sum())
+        env.step(actions)
+    assert trashing > 100
+
+
+def test_drawn_rows_are_left_out_of_the_policy_loss_and_kept_in_the_value_loss():
+    model = net()
+    batch = hand_batch(model)
+    features = to_torch(featurize(batch.obs, batch.mask))
+    action, logp = torch.from_numpy(batch.action), torch.from_numpy(batch.logp)
+    advantage, returns = torch.arange(32.0), torch.arange(32.0) - 40
+    learned = torch.arange(32) % 2 == 0
+    c = config()
+
+    def measured(advantage, action, learned):
+        return ppo.loss_of(model, features, action, logp, advantage, returns, c, learned)[1]
+
+    both = measured(advantage, action, learned)
+    other = torch.where(learned, action, torch.from_numpy(batch.mask).float().argmax(1))
+    changed = measured(torch.where(learned, advantage, advantage * 7), other, learned)
+    for name in ("policy_loss", "entropy", "kl", "value_loss"):
+        assert changed[name] == both[name], name
+    assert both["value_loss"] == measured(advantage, action, None)["value_loss"]
+    assert both["entropy"] != measured(advantage, action, None)["entropy"]
+
+
+def test_random_openings_reach_the_learner_marked_and_a_resumed_run_plays_the_same_games(tmp_path):
+    c = config(goal=1, steps=64, restart_every=1, random_openings=0.5)
+
+    def run(trainer, updates):
+        logs = [trainer.step() for _ in range(updates)]
+        return logs, weights(trainer)
+
+    logs, whole = run(Trainer(c), 2)
+    assert 0 < logs[0]["drawn"] < 1 and Trainer(config()).step()["drawn"] == 0
+    first = Trainer(c)
+    run(first, 1)
+    torch.save(first.state_dict(), tmp_path / "state.pt")
+    second = Trainer(c)
+    second.load_state_dict(torch.load(tmp_path / "state.pt", weights_only=True))
+    again, resumed = run(second, 1)
+    assert again[0]["drawn"] == logs[1]["drawn"]
+    assert all(torch.equal(a, b) for a, b in zip(whole, resumed))

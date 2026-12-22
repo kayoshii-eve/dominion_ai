@@ -26,6 +26,16 @@ the same property. ``action_bonus`` is not of that kind: it pays that many turns
 card played, can change which policy is best, and its weight falls in a straight line to 0 at
 ``action_bonus_decisions`` decisions, after which the run trains on the goal and ``phi`` alone.
 
+**Exploration that ends.** With ``entropy_decisions``, the entropy bonus's weight goes in a
+straight line from ``entropy`` to ``entropy_end`` over that many decisions and stays there.
+
+**Random openings.** A share ``random_openings`` of the training games opens at random: in the
+first K own turns, K drawn from 1 to ``opening_turns`` for each game, the Buy decisions (Stop
+among them) and the choices of what to trash are drawn uniformly from the legal entries. The
+critic learns from them, the policy loss and the entropy leave them out, and evaluation has none.
+Which games open so follows from the environment's seed and the game's number, and the entries
+drawn from the update's generator, so a resumed run does the same.
+
 **Restarts.** A game cannot be saved, so every ``restart_every`` updates the environment is
 built anew from a seed derived from the run's seed and the segment's number, and the running
 games and carried decisions are dropped. ``state_dict`` is taken only there, and each update
@@ -42,11 +52,12 @@ from dataclasses import dataclass, field, fields, replace
 import numpy as np
 import torch
 
-from dominion import ACTIONS, OBS_LEN
+from dominion import ACTIONS, FIRST_CARD, OBS_LEN, STOP, card_number
 from dominion.bots import View
 from dominion.learn.features import Features, featurize
 from dominion.learn.net import NetConfig, PolicyValueNet, to_torch
-from dominion.layout import FIELDS
+from dominion.layout import FIELDS, PHASES
+from dominion.solitaire import own_turn_of
 from dominion.solitaire_env import (
     ACTION_CARDS,
     Resolved,
@@ -57,6 +68,15 @@ from dominion.solitaire_env import (
 )
 
 _TURN_NUMBER = FIELDS["turn_number"].offset
+_ASKER_KIND = FIELDS["asker_kind"].offset
+_ASKER = FIELDS["asker"].offset
+_STEP = FIELDS["step"].offset
+
+# The decisions in which a card of ``solitaire.SETS`` has its owner name what to trash: the
+# asker's card number, and its step (None for every step).
+_TRASH_CHOICES = tuple(
+    (card_number(name), step) for name, step in (("Chapel", None), ("Moneylender", None), ("Mine", 0), ("Remodel", 0), ("Sentry", 0))
+)
 
 __all__ = ["Collector", "Config", "Decisions", "Rollout", "Trainer", "estimate", "greedy", "loss_of", "update"]
 
@@ -92,6 +112,10 @@ class Config:
     action_bonus: float = 0.0
     action_bonus_decisions: int = 0
     init_from: str = ""  # the weights the run started from, named by whoever loaded them
+    entropy_end: float = 0.0
+    entropy_decisions: int = 0  # 0: the entropy weight stays at ``entropy``
+    random_openings: float = 0.0  # the share of training games that open at random
+    opening_turns: int = 8
     net: NetConfig = field(default_factory=NetConfig)
 
 
@@ -108,6 +132,7 @@ class Decisions:
     phi: np.ndarray  # float32, the bonus's potential of the state decided in, at full weight
     played: np.ndarray  # float32, Action cards played in the turn before this decision
     turn: np.ndarray  # float32, the game's turn number of this decision
+    drawn: np.ndarray  # bool, the action was drawn uniformly (a random opening), not by the policy
 
     @classmethod
     def empty(cls) -> Decisions:
@@ -118,6 +143,7 @@ class Decisions:
             np.zeros((0, ACTIONS), np.bool_),
             np.zeros(0, np.int64),
             *floats,
+            np.zeros(0, np.bool_),
         )
 
     @classmethod
@@ -187,10 +213,13 @@ class Collector:
         lam: float,
         bonus: float = 0.0,
         action_bonus: float = 0.0,
+        opening: Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray] | None = None,
     ) -> Rollout:
         """``steps`` steps of the environment answered by ``act(obs, mask) -> (actions,
         log-probabilities, values)``. ``bonus`` is the weight of the potential's bonus and
-        ``action_bonus`` the turns paid per Action card played. Neither enters ``turns``."""
+        ``action_bonus`` the turns paid per Action card played. Neither enters ``turns``.
+        ``opening(game, obs, mask, actions)`` may replace entries of ``actions`` and returns which
+        it replaced."""
         env = self.env
         parts, outcomes, seconds = [self.carried], [], 0.0
         for _ in range(steps):
@@ -198,7 +227,11 @@ class Collector:
             actions, logp, value = act(env.obs, env.mask)
             seconds += time.perf_counter() - start
             now = (self.potential(env.obs), *_turn_of(env.obs))
-            parts.append(Decisions(env.ids, env.obs, env.mask, actions, logp, value, *now))
+            if opening is None:
+                drawn = np.zeros(len(actions), np.bool_)
+            else:
+                drawn = opening(env.game, env.obs, env.mask, actions)
+            parts.append(Decisions(env.ids, env.obs, env.mask, actions, logp, value, *now, drawn))
             outcomes.append(env.step(actions))
         # The decisions handed out and not yet answered: successors of some resolved ones.
         _, _, ahead_value = act(env.obs, env.mask)
@@ -253,6 +286,55 @@ def _turn_of(obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return actions_played(obs).astype(np.float32), obs[:, _TURN_NUMBER].astype(np.float32)
 
 
+def entropy_weight(config: Config, decisions: int) -> float:
+    """The entropy bonus's weight once a run has made ``decisions``."""
+    if not config.entropy_decisions:
+        return config.entropy
+    done = min(1.0, decisions / config.entropy_decisions)
+    return config.entropy + (config.entropy_end - config.entropy) * done
+
+
+def opening_turns(seed: int, game: np.ndarray, share: float, most: int) -> np.ndarray:
+    """K of each game of the environment of seed ``seed``: 0 for a game that does not open at
+    random, which ``1 - share`` of them do not, else 1 to ``most``. A hash (splitmix64) of the two
+    numbers, so it does not depend on when a game is asked about."""
+    x = game.astype(np.uint64) + np.uint64(seed * 0x9E3779B97F4A7C15 % 2**64)
+    x = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+    x = (x ^ (x >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+    x = x ^ (x >> np.uint64(31))
+    opens = (x >> np.uint64(32)).astype(np.float64) < share * 2.0**32
+    return np.where(opens, 1 + ((x & np.uint64(0xFFFFFFFF)) % np.uint64(most)).astype(np.int64), 0)
+
+
+def opening_choices(obs: np.ndarray) -> np.ndarray:
+    """Which rows of ``obs`` a random opening draws: a Buy decision or a choice of what to trash."""
+    kind, asker, step = obs[:, _ASKER_KIND], obs[:, _ASKER], obs[:, _STEP]
+    drawn = (kind == 0) & (asker == PHASES.index("buy")) & (step == 0)
+    for card, at in _TRASH_CHOICES:
+        drawn |= (kind != 0) & (asker == card) & ((step == at) if at is not None else True)
+    return drawn
+
+
+def uniform_openings(
+    seed: int, share: float, most: int, generator: torch.Generator
+) -> Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    """``opening`` of ``Collector.rollout`` for the environment of seed ``seed``."""
+
+    def opening(game: np.ndarray, obs: np.ndarray, mask: np.ndarray, actions: np.ndarray) -> np.ndarray:
+        turn = own_turn_of(obs[:, _TURN_NUMBER], 0)
+        drawn = (turn <= opening_turns(seed, game, share, most)) & opening_choices(obs)
+        if drawn.any():
+            legal = torch.from_numpy(mask[drawn].astype(np.float32))
+            # Of the buys only the cards and Stop: not the modes, which pay off Debt.
+            buys = torch.from_numpy(obs[drawn, _ASKER_KIND] == 0)
+            modes = torch.tensor([i < FIRST_CARD and i != STOP for i in range(ACTIONS)])
+            legal[buys[:, None] & modes] = 0.0
+            actions[drawn] = torch.multinomial(legal, 1, generator=generator)[:, 0].numpy()
+        return drawn
+
+    return opening
+
+
 def action_weight(config: Config, decisions: int) -> float:
     """The turns paid per Action card played once a run has made ``decisions``."""
     if not config.action_bonus:
@@ -268,11 +350,15 @@ def loss_of(
     advantage: torch.Tensor,
     returns: torch.Tensor,
     config: Config,
+    learned: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """The loss of one minibatch and what it measured. Advantages are normalised over the
-    minibatch; the value loss is of the scaled returns."""
+    minibatch; the value loss is of the scaled returns. ``learned`` marks the rows the policy
+    loss and the entropy are of (all when None); the value loss is of every row."""
     log_policy, value = model(features)
     logp = log_policy.gather(1, action[:, None])[:, 0]
+    if learned is not None:
+        log_policy, logp, logp_old, advantage = (t[learned] for t in (log_policy, logp, logp_old, advantage))
     normal = (advantage - advantage.mean()) / (advantage.std(correction=0) + 1e-8)
     log_ratio = logp - logp_old
     ratio = log_ratio.exp()
@@ -308,12 +394,14 @@ def update(
     action, logp_old = torch.from_numpy(batch.action), torch.from_numpy(batch.logp)
     adv = torch.from_numpy(advantage.astype(np.float32))
     ret = torch.from_numpy(returns.astype(np.float32))
+    learned = torch.from_numpy(~batch.drawn) if batch.drawn.any() else None
     seen = []
     for _ in range(config.epochs):
         order = torch.randperm(len(batch), generator=generator)
         for rows in order.tensor_split(max(1, len(batch) // config.minibatch)):
             part = Features(*(t[rows] for t in features))
-            loss, measured = loss_of(model, part, action[rows], logp_old[rows], adv[rows], ret[rows], config)
+            keep = None if learned is None else learned[rows]
+            loss, measured = loss_of(model, part, action[rows], logp_old[rows], adv[rows], ret[rows], config, keep)
             optimizer.zero_grad()
             loss.backward()
             measured["grad_norm"] = float(torch.nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm))
@@ -350,8 +438,11 @@ class Trainer:
         self.config, self.row_seed = config, row_seed
         if config.action_bonus and config.action_bonus_decisions <= 0:
             raise ValueError("action_bonus needs action_bonus_decisions, the point where its weight is 0")
-        if config.action_bonus and (unknown := sorted(set(config.kingdom) - ACTION_CARDS - {"Gardens"})):
+        unknown = sorted(set(config.kingdom) - ACTION_CARDS - {"Gardens"})
+        if config.action_bonus and unknown:
             raise ValueError(f"Action cards are counted only for the cards of solitaire.SETS, not {unknown}")
+        if config.random_openings and unknown:
+            raise ValueError(f"the choices of what to trash are known only for the cards of solitaire.SETS, not {unknown}")
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(_derived(config.seed, _INIT))
             self.model = PolicyValueNet(config.net)
@@ -395,13 +486,16 @@ class Trainer:
             phi = phi + self.config.money_potential * average_turn_coins(obs)
         return phi.astype(np.float32)
 
+    def _env_seed(self) -> int:
+        """The seed of the environment of the present segment."""
+        words = (self.config.seed, _ENV, self.updates // self.config.restart_every)
+        return _derived(*words, self.row_seed) if self.row_seed else _derived(*words)
+
     def step(self) -> dict[str, float]:
         """One rollout and one update; returns the log of them."""
         config = self.config
         if self.at_restart:
-            words = (config.seed, _ENV, self.updates // config.restart_every)
-            seed = _derived(*words, self.row_seed) if self.row_seed else _derived(*words)
-            env = SolitaireEnv(config.rows, seed, config.kingdom, config.goal, config.cap)
+            env = SolitaireEnv(config.rows, self._env_seed(), config.kingdom, config.goal, config.cap)
             self._collector = Collector(env, config.rows, self.potential)
         elif self._collector is None:
             raise RuntimeError("a state is loaded only where the environment restarts")
@@ -419,11 +513,15 @@ class Trainer:
             bonus = 0.0
         paid = action_weight(config, self.decisions)
         start = time.perf_counter()
-        rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus, paid)
+        opening = None
+        if config.random_openings:
+            opening = uniform_openings(self._env_seed(), config.random_openings, config.opening_turns, generator)
+        rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus, paid, opening)
         self.rollout = rollout
         collected = time.perf_counter()
+        now = replace(config, entropy=entropy_weight(config, self.decisions))
         measured = update(
-            self.model, self.optimizer, rollout.batch, rollout.advantage, rollout.returns, config, generator
+            self.model, self.optimizer, rollout.batch, rollout.advantage, rollout.returns, now, generator
         )
         learned = time.perf_counter()
 
@@ -442,6 +540,8 @@ class Trainer:
             "reached": float(rollout.reached.mean()) if ended else float("nan"),
             "bonus": bonus,
             "action_bonus": paid,
+            "entropy_weight": now.entropy,
+            "drawn": float(rollout.batch.drawn.mean()) if len(rollout.batch) else 0.0,
             **measured,
             "value_rmse": float(np.sqrt(np.mean(error**2))),
             "explained_variance": float(1 - error.var() / max(rollout.returns.var(), 1e-12)),
