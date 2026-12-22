@@ -3,7 +3,7 @@
 the result against the rule.
 
     uv run --locked --group learn python examples/imitate_solitaire.py --out runs/fg-imitate \\
-        --seed 1 --decisions 3900000 --compare-seed 10004
+        --goal 5 --seed 1 --decisions 3900000 --compare-seed 10004
 
 The arguments below are this command's; every other one is train_solitaire.py's and means what it
 means there. The rule is the one ``dominion.evolved`` stores for the task (``--kingdom``,
@@ -54,7 +54,7 @@ from dominion.learn.imitate import Imitation, collect, imitate  # noqa: E402
 from dominion.learn.net import to_torch  # noqa: E402
 from dominion.learn.ppo import Trainer, greedy  # noqa: E402
 from dominion.policies import choice_of  # noqa: E402
-from dominion.solitaire import SETS  # noqa: E402
+from dominion.solitaire import GOALS, SETS  # noqa: E402
 from learner_budget import LEARNERS  # noqa: E402
 
 
@@ -94,9 +94,8 @@ def rule_of(args: argparse.Namespace):
 
 def task_of(args: argparse.Namespace) -> dict:
     """The task and the rule in words, for the records: a goal's number alone names nothing."""
-    goals = {1: "4 Provinces held", 2: "8 Provinces held", 3: "three or more empty piles"}
     rule = evolved.genome_of(args.kingdom, args.goal).describe()
-    return {"kingdom": args.kingdom, "goal": args.goal, "goal_means": goals[args.goal], "rule": rule}
+    return {"kingdom": args.kingdom, "goal": args.goal, "goal_means": GOALS[args.goal].name, "rule": rule}
 
 
 def start_by_imitation(args: argparse.Namespace, settings: Imitation | None) -> None:
