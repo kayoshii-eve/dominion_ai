@@ -137,6 +137,71 @@ Ratcatcher（コスト 2）は次の節にある。Page と Peasant（コスト 
 - Throne Room で使うと、+1 Card と +1 Action を2回ずつ得て、マットへの移動は1回だけ起きる。Throne Room はそのターンの Clean-up で捨てる（上の 8）。
 - テスト（`engine/src/cards/adventures/ratcatcher.rs`）: `ratcatcher_draws_a_card_gives_an_action_and_goes_to_its_owner_s_mat`、`ratcatcher_is_called_at_its_owner_s_next_turn_and_trashes_a_card_from_hand`、`two_ratcatchers_on_the_mat_are_called_one_at_a_time_in_one_window`、`a_ratcatcher_called_with_an_empty_hand_moves_into_play_and_trashes_nothing`、`with_caravan_s_draw_waiting_the_player_orders_the_call_and_the_draw`、`throne_room_moves_its_ratcatcher_to_the_mat_once_and_never_the_called_copy`、`in_a_possessed_turn_the_possessor_calls_from_the_possessed_player_s_mat`、`the_possessor_s_own_mat_offers_nothing_in_the_possessed_turn`、`a_ratcatcher_played_before_an_outpost_turn_is_called_at_its_start`、`a_ratcatcher_on_the_mat_counts_among_its_owner_s_cards_at_the_end`、`a_ratcatcher_on_the_mat_is_counted_once_at_the_end`、見え方の5つ（引いた札、手札に同じ種類があるかないか、廃棄した札、持ち主から見た使用と呼び出し、Possession のターンの両方のプレイヤー）。
 
+## 王国カード: コスト 4
+
+Royal Carriage（コスト 5）は下の節にある。
+
+- **Coin of the Realm**（コスト 2、Treasure・Reserve、AD p.11）: 財宝として使うと +1 コインを得て、自分を酒場マットに置く。
+  - Action の札の使用を解決し終えた直後に呼んでよい。呼ぶと +2 Actions。その札が場に残っていなくてもよい（AD p.11、RC詳細の余談）。呼んでも、もうコインは出ない。
+  - 何枚でも呼べる。Royal Carriage と同じ時に並び、順は持ち主が選ぶ（AD p.8）。呼んだ札はそのターンの Clean-up で捨てる。
+  - 財宝なので Throne Room は使えない。Storyteller で Action フェイズに使える。使うと山札の巡りから外れるので、まとめて出す財宝に入れない（読み）。
+- **Duplicate**（コスト 4、Action・Reserve、AD p.11–12）: 使うと自分を酒場マットに置く。コスト 6 以下の札を獲得した時に呼んでよい。呼ぶと、同じ札をもう1枚、Supply から捨て札に獲得する。
+  - 相手のターンの獲得でも呼べる。呼んだ札は、そのターンの Clean-up で捨てる。
+  - コストは獲得した時の値である。Potion や Debt を含むコストは対象外と読む。
+  - 何枚でも呼べる。複製で得た札にも、残りの Duplicate を呼べる。
+  - Supply の外の札は複製できない。山が空なら呼んでも何も得ない（読み。呼ぶことは任意である）。
+  - Possession のターンに操る人へ回る獲得で呼べる酒場マットは Q-0101。
+- **Magpie**（コスト 4、Action、AD p.13）: +1 Card、+1 Action。山札の一番上を公開する。財宝なら手札に加える。Action か勝利点カードなら Magpie を1枚獲得する。両方の種別を持つ札は両方を行う。ほかは山札の上に残る。
+  - Magpie の山が空なら獲得しない。公開する札がなければ何もしない。
+- **Messenger**（コスト 4、Action、AD p.13、E22）: +1 Buy、+2 コイン。山札の全部を捨て札置き場に置いてよい（捨てることではない）。
+  - この札の獲得が、自分の Buy フェイズで最初の獲得の時、コスト 4 以下の札を1枚獲得し、他のプレイヤーも同じ札を1枚ずつ獲得する（必須）。AD の「そのターン最初の購入」は旧い規則である。
+  - 買う以外の獲得（Alms などの Event）でもよい。Action フェイズの獲得では起きない。
+  - 配る山が尽きたら、残りのプレイヤーは何も得ない。選べる札がなければ何も起きない。
+  - Possession のターンは、獲得するのが操る人で、手番の人の Buy フェイズの獲得でないので起きないと読む。
+- **Miser**（コスト 4、Action、AD p.13）: 1つを選ぶ。手札の Copper 1枚を酒場マットに置く。または、酒場マットの Copper 1枚につき +1 コイン。
+  - どちらも、何も起きなくても選べる。マットの Copper は場になく、終了時に数える。両方に見える。呼ぶ札ではない。
+- **Port**（コスト 4、Action、AD p.14、E22）: +1 Card、+2 Actions。山は 12 枚。
+  - この札を獲得した時（買う以外でも）、Port をもう1枚獲得する。そのもう1枚ではこの効果は起きない。山が空なら何もない。
+  - Duplicate で得た Port では起きると読む（この効果で得た札ではない）。AD の「買った時だけ」は旧い規則である。
+- **Ranger**（コスト 4、Action、AD p.14）: +1 Buy。旅トークンを裏返し、表なら +5 Cards。
+- **Transmogrify**（コスト 4、Action・Reserve、AD p.15）: +1 Action、自分を酒場マットに置く。持ち主のターンの始めに呼んでよい。呼ぶと手札1枚を廃棄し、その札よりコストが 1 多いまでの札を1枚、Supply から手札に獲得する。
+  - 廃棄も獲得も必須である。同じ名前や安い札も選べる。手札がなければ何もしない（呼ぶことはできる、Q-0023）。獲得できる札がなければ廃棄だけになる。
+  - Potion と Debt を含むコストの比べ方は Q-0008。
+
+## 王国カード: コスト 5 と 6
+
+- **Artificer**（コスト 5、Action、AD p.10）: +1 Card、+1 Action、+1 コイン。手札を何枚でも捨てる（0 枚でもよい）。その後、捨てた枚数とちょうど同じコインのコストの札を、Supply から山札の上に獲得してよい。
+  - 0 枚ならコスト 0 の札を獲得できる。捨てた後に獲得しないこともできる。Potion や Debt を含むコストは「ちょうど」にならない。
+- **Bridge Troll**（コスト 5、Action・Duration・Attack、AD p.10–11、E22）: 他のプレイヤーは -1 コインのトークンを受ける。このターンと持ち主の次のターンの間、札のコストが 1 下がる（0 未満にならない）。今と次のターンの始めに +1 Buy。
+  - コストの減少は全部の札（手札、山札、Supply）にかかり、使用ごとに重なる。Event は下がらない。
+  - AD の「場にある間」は旧い規則である。効果は場ではなく使用が登録する。ただし、ターンの終わりに場になければ後の効果は失う（E25持続）。
+  - Moat や Champion は、トークンを防ぐ。コストの減少は持ち主のターンの効果で、防げない。
+- **Distant Lands**（コスト 5、Action・Reserve・Victory、AD p.11）: 使うと自分を酒場マットに置く。呼べない。終了時に酒場マットにあれば 4 勝利点、ほかの場所なら 0 点。2人戦の山は 8 枚。
+  - どこにあっても持ち主の札に数える。Command が使っても置かれず、0 点のままである。
+- **Giant**（コスト 5、Action・Attack、AD p.12）: 旅トークンを裏返す。裏なら +1 コインだけ。表なら +5 コインを得て、他のプレイヤーは山札の一番上を公開し、コストが 3 以上 6 以下なら廃棄し、そうでなければ捨てて Curse を1枚獲得する。
+  - 裏の回でも Attack の使用なので、Moat や Caravan Guard を使える。
+  - 範囲は Potion を含むコストを含まない。`*` の付くコストは含む。Curse の山が空なら獲得しない。山札も捨て札もない時は Q-0103。
+- **Haunted Woods**（コスト 5、Action・Duration・Attack、AD p.12–13、E22）: 持ち主の次のターンの始めまで、他のプレイヤーは、買った札を獲得した時に、手札を全部、好きな順で山札の上に置く。次のターンの始めに +3 Cards。
+  - AD の「購入時」は、今は「買った札の獲得時」で、獲得への Reaction と並ぶ。買う以外の獲得と Event では起きない。
+  - 手札がなければ何もない。順は持ち主だけが知り、枚数は両方に見える。
+  - Attack の効果は次のターンが始まると消え、+3 Cards より後には残らない（E22）。
+- **Lost City**（コスト 5、Action、AD p.13）: +2 Cards、+2 Actions。この札を獲得した時、他のプレイヤーは1枚引く（必須。-1 Card のトークンが働く）。
+- **Relic**（コスト 5、Treasure・Attack、AD p.14）: +2 コイン。他のプレイヤーは -1 Card のトークンを受ける。
+  - 財宝の使用でも Attack なので、Moat の公開と Caravan Guard を使える。財宝なので Throne Room は使えない。
+- **Royal Carriage** は下の節にある。
+- **Storyteller**（コスト 5、Action、AD p.15、E22）: +1 Action。手札の財宝を 3 枚まで使う（1枚ずつ、順は自由）。その後 +1 Card。持っているコインを全部払い、払った 1 コインにつき +1 Card。
+  - 支払いは必須で、ターンの前の分も含む。Potion と Debt は払わない。AD の「+1 コイン」は旧い規則で、今は +1 Card である。
+  - 使った財宝は場に残り、財宝の使用時の効果（Relic、Treasure Trove、Coin of the Realm）も働く。これは購入ではないので、Buy フェイズで財宝を出せる。
+  - -1 コインのトークンがあれば、次に得るコインが 1 減ってから払う。
+- **Swamp Hag**（コスト 5、Action・Duration・Attack、AD p.15、E22）: 持ち主の次のターンの始めまで、他のプレイヤーは、買った札を獲得した時に Curse を1枚獲得する。次のターンの始めに +3 コイン。
+  - 使った Swamp Hag の数だけ重なる。Curse の山が空なら何もない。買う以外の獲得と Event では起きない。Port がもう1枚獲得する分は買った札でない。
+  - Possession のターンに操られた人が札を買う時の扱いは Q-0102（Haunted Woods も同じ）。
+- **Treasure Trove**（コスト 5、Treasure、AD p.16）: +2 コイン。Gold と Copper を1枚ずつ捨て札に獲得する（必須）。片方の山が空でも、もう片方は得る。順は Gold、Copper と読む。
+- **Wine Merchant**（コスト 5、Action・Reserve、AD p.16、E22）: +1 Buy、+4 コイン、自分を酒場マットに置く。自分の Buy フェイズの終わりに、使わずに残るコインが 2 以上なら、この札をマットから捨て札にしてよい。
+  - 何枚あっても、残り 2 コインで全部を捨てられる。場には出ない（場から捨てる時の効果は起きない）。
+  - 何も買わないターンにも Buy フェイズの終わりはある。Villa などで Action フェイズに戻る時の終わりにも起きる（E22）。
+- **Hireling**（コスト 6、Action・Duration、AD p.13）: この後のゲーム中、持ち主の各ターンの始めに +1 Card。場に残り続ける。Throne Room で使えば2枚で、Throne Room も残り続ける。
+
 ## Royal Carriage
 
 - コストは 5 コイン、種別は Action と Reserve（RC表）。
