@@ -1,7 +1,8 @@
 //! Two coins; the top deck card goes face up to the discard pile, and when that card is an Action the
 //! player may play it from there. That play uses no Action, and Vassal does not stay in play
-//! for it (Dominion2nd p.14). A card played from the discard pile leaves a new top there, drawn
-//! by chance from the rest (assumption, Q-0004).
+//! for it (Dominion2nd p.14). The card played is the one on top of the discard pile, so it leaves a
+//! new top there, drawn by chance from the rest, also when the pile holds another of its kind
+//! (`Loc::DiscardTop`).
 
 use crate::card::prelude::*;
 
@@ -61,7 +62,7 @@ impl Decide<Vassal> for PlayIt {
 
     fn resume(self, h: Hook<'_, Vassal>, a: Option<Slot>) {
         if let Some(card) = a {
-            h.plan().play(self.owner, card, Loc::Discard(self.owner), None, 1);
+            h.plan().play(self.owner, card, Loc::DiscardTop(self.owner), None, 1);
         }
     }
 }
@@ -100,6 +101,21 @@ mod tests {
         g.step(card(id::VILLAGE));
         assert_eq!((g.count(Loc::InPlay(P0), id::VILLAGE), g.count(Loc::Discard(P0), id::VILLAGE)), (1, 0));
         assert_eq!((g.actions(), g.count(Loc::Hand(P0), id::GOLD)), (2, 1), "no Action used; Village drew");
+    }
+
+    /// The card played is the one on top, so the cards under it show, a Gold among them for some
+    /// seed, though another Village lies in the pile.
+    #[test]
+    fn vassal_plays_the_card_on_top_and_not_its_twin_under_it() {
+        let tops = (0..20).map(|seed| {
+            let mut g = vassal_played(&[id::VILLAGE, id::COPPER], &[id::VILLAGE, id::GOLD]);
+            g.rng = crate::selfcheck::Capped::new(seed, 1_000);
+            g.step(card(id::VILLAGE));
+            assert_eq!(g.count(Loc::Discard(P0), id::VILLAGE), 1);
+            g.top_of_discard(P0)
+        });
+        let tops: std::collections::BTreeSet<_> = tops.collect();
+        assert_eq!(tops, [Some(id::GOLD), Some(id::VILLAGE)].into());
     }
 
     /// Dominion2nd p.14: playing it is optional; Stop leaves it in the discard pile.

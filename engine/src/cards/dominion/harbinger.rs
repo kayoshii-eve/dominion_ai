@@ -1,6 +1,7 @@
 //! One card and one more Action; then the player looks through the discard pile and may move any
 //! card from it to the top of the deck (Dominion2nd p.12). The moved card is shown to the owner
-//! only, and a new top of the discard pile is drawn whichever card moved (assumption, Q-0004).
+//! only. The top of the discard pile stays unless it is the card that moved, and then the other
+//! player sees that it has gone (Q-0004).
 //! The look is a step: in a possessed turn the possessor sees the pile it chooses from
 //! (Dominion-Alchemy-Rules p.5).
 
@@ -85,15 +86,39 @@ mod tests {
         assert_eq!((g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))), (2, 0));
     }
 
-    /// Dominion2nd p.8, p.9: the card goes onto the deck known to its owner only; the other
-    /// player sees a new top of the discard pile, drawn by chance whichever card moved (Q-0004).
+    /// Dominion2nd p.8, p.9: a card from under the top goes onto the deck known to its owner only,
+    /// and the top stays (Q-0004).
     #[test]
-    fn harbinger_hides_the_card_and_shows_a_new_top() {
-        let mut g = harbinger_played(&[id::GOLD, id::ESTATE]);
+    fn harbinger_takes_a_card_from_under_the_top_and_the_top_stays() {
+        let mut g = harbinger_played(&[id::GOLD, id::SILVER, id::SILVER, id::SILVER, id::COPPER, id::ESTATE]);
         g.step(card(id::GOLD));
         assert_eq!((g.seen(P0, Loc::Deck(P0), id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0));
         assert_eq!(g.top_of_discard(P0), Some(id::ESTATE));
         assert_eq!(g.seen(P1, Loc::Discard(P0), id::GOLD), 0);
+    }
+
+    /// The top's twin (Q-0004): from one pile with two Estates, one of them on top, P0 takes an
+    /// Estate or the Gold. An Estate is on top after both, and P1, who knew every card of the
+    /// pile, cannot tell which went.
+    #[test]
+    fn the_other_player_cannot_tell_the_top_s_twin_from_another_card() {
+        let [twin, other] = [id::ESTATE, id::GOLD].map(|taken| {
+            let mut g = harbinger_played(&[id::SILVER, id::SILVER, id::ESTATE, id::GOLD, id::ESTATE]);
+            g.step(card(taken));
+            assert_eq!((g.top_of_discard(P0), g.known(P1, Loc::Deck(P0))), (Some(id::ESTATE), 0));
+            g
+        });
+        assert!(twin.s.observe(P1) == other.s.observe(P1));
+    }
+
+    /// The last of the top's kind (Q-0004): P1 sees that the Estate has gone from the top and so
+    /// knows it on P0's deck, and sees a new top.
+    #[test]
+    fn the_other_player_sees_the_last_of_the_top_s_kind_go_onto_the_deck() {
+        let mut g = harbinger_played(&[id::GOLD, id::ESTATE]);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.seen(P1, Loc::Deck(P0), id::ESTATE), 1);
+        assert_eq!(g.top_of_discard(P0), Some(id::GOLD));
     }
 
     /// Dominion2nd p.9, p.12: the other player knows of the discard pile only its top card, at

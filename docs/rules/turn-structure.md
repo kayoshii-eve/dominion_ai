@@ -65,7 +65,7 @@
    1. 獲得は獲得の窓（`Gain`）を開く。Possession のターンでは、操られた人の獲得は操る人の獲得になり、効果が指す行き先でなくその札のふだんの獲得先（受け入れるカードではどれも捨て札）に行き、窓は操る人のものになる。獲得を頼んだ効果には、操られた人が何も得なかったと返す（Dominion-Alchemy-Rules の PDF 5 ページ目、wiki のページ）。テスト `a_gain_redirected_to_the_possessor_tells_the_effect_its_player_gained_nothing`。
    2. 廃棄は廃棄の窓（`Trash`）を開く。Tomb はここで働く（Dominion-Empires-Rules の PDF 14 ページ目。テスト `every_card_moves_first_then_each_has_its_own_window`）。何枚かを一度に廃棄する時は、全部を先に動かし、その後で札ごとに1つの廃棄の窓を開く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。札をまたいで解決の順を選べることは後の作業で、M1 では結果が変わらない。Possession のターンの持ち主の廃棄は、脇に置く（Dominion-Alchemy-Rules の PDF 5 ページ目）。エンジンは廃棄の移動の中で脇に置き、その後で廃棄の窓を開く。wiki のページでは、札はいったん廃棄置き場に入り、脇に置くことは他の廃棄の効果と並ぶ効果である。受け入れるカードには廃棄置き場の札を動かすものがないので、結果は変わらない。
    3. 捨ては捨ての窓（`Discard`）を開く。何枚かを一度に捨てる時は、枚数を公開し、捨てた札の中から `Chance` が選んだ1枚を一番上として公開する。仮定（Q-0009）。ルールブックは一番上だけ見せればよいとし（Dominion2nd の PDF 7 ページ目）、どれを上にするかはプレイヤーに任せている。
-   4. 捨て札を探して札を取った後は、どの札が動いたかによらず、残りから `Chance` で一番上を決めて公開する。仮定（Q-0004）。捨て札の順番は保たなくてよい（Dominion2nd の PDF 9 ページ目）。
+   4. 捨て札を探して札を取った後、一番上は取る前と同じ札である（Q-0004、ユーザーの回答）。一番上の種類の最後の1枚を取った時は、残りから `Chance` で新しい一番上を決めて公開する。捨て札の順番は保たなくてよい（Dominion2nd の PDF 9 ページ目）ので、エンジンは順番を持たない。
 9. Night フェイズ。Buy フェイズの後、手札の Night の札を何枚でも使える（Dominion-Nocturne-Rules の PDF 3 ページ目）。その対局の札の種類（王国の山のほか、Heirloom と Supply の外の山の札も数える）に Night がない時、エンジンは Night フェイズの決定を置かない。使う時は手順 7。Werewolf は Night に使うと Hex を1枚だけめくり、他の各プレイヤーがそれに従う（同 3 ページ目、8 ページ目）。Night に進んだ後は、財宝を出すことも買うこともしない。Debt の返済はできる（Q-0021）。Stop で Night を終え、Clean-up に進む。テスト `nothing_is_bought_and_no_treasure_played_at_night`、`werewolf_draws_by_day_and_hexes_by_night`。
 10. Clean-up。
     1. Clean-up の始めの窓（`CleanupStart`）を開く。M1 でこの窓を使うカードはない（Dominion2nd の PDF 5 ページ目の Clean-up の始まり）。
