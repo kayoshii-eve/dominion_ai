@@ -1541,6 +1541,9 @@ expect names_record_reads_no_log "test result: FAILED" \
 expect names_record_skips_menagerie "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, asks\)/None/'" \
   "selfcheck::names::"
+expect names_record_counts_a_later_shop_s_draw "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/want -= asks;//'" \
+  "selfcheck::names::"
 expect names_record_skips_carnival "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/carnival\(\*player, &log\[i \+ 1\.\.\]\),/None,/'" \
   "selfcheck::names::"

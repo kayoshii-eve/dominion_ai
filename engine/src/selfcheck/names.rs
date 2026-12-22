@@ -152,7 +152,11 @@ fn menagerie(before: &State, d: Decision, p: Player, log: &[Entry], first: usize
         match e {
             Entry::Played { card: id::MENAGERIE, .. } => follows += each,
             Entry::Played { card: id::SHOP, .. } => {}
-            Entry::Played { .. } => break,
+            // A question Shop goes on to ask belongs to a play after this one.
+            Entry::Played { .. } => {
+                want -= asks;
+                break;
+            }
             Entry::Moved { player, verb, count, cards, .. } if *player == p => match verb {
                 Verb::RevealHand => {
                     shown += 1;
@@ -257,6 +261,13 @@ mod tests {
         };
         assert_eq!([0, 1, 2].map(|n| wrong(n, 0)), [true, false, true]);
         assert_eq!([1, 2, 3].map(|n| wrong(n, 1)), [true, false, true]);
+
+        // An Estate that plays Shop again after the Menagerie draws for the question, not it.
+        let play = |card| Entry::Played { player: P0, card, how: crate::view::Play::Entered };
+        let shown = moved(Verb::RevealHand, &[id::COPPER, id::COPPER]);
+        let (menagerie_, estate) = (play(id::MENAGERIE), play(id::ESTATE));
+        let log = [menagerie_, shown, moved(Verb::Draw, &[]), estate, moved(Verb::Draw, &[])];
+        assert_eq!(menagerie(&g.s, d, P0, &log, 0, 1), None);
     }
 
     /// The record reports each difference: a decision that offers what the names and costs do not
