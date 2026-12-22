@@ -845,6 +845,9 @@ expect barge_put_off_and_not_owed "test result: FAILED" \
 expect a_play_that_does_not_last_registers_after_a_decision "test result: FAILED" \
   "edit src/card.rs 's/if me\.lasts \{/if me.lasts || true {/'" \
   "cards::menagerie::barge::"
+expect a_trashed_card_waiting_under_a_window_is_left_in_place "test result: FAILED" \
+  "edit src/turn.rs 's/Step::Trash \{ \.\. \} \| Step::TrashFromDeck/Step::TrashFromDeck/'" \
+  "a_decision_over_the_trashed_card_is_observed"
 
 if [[ $list == yes ]]; then
   exit 0

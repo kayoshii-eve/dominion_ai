@@ -105,9 +105,11 @@ pub(crate) enum About {
 /// step moved (0 when the card had already left its source); `card` is the last card moved.
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
-/// The outcome lives only for the instant between the step and its continuation, so no game that
-/// setup accepts holds one at a decision point. Its `card` may name a card the other player may
-/// not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
+/// The outcome lives until its continuation takes it, which is after the window its step opened: a
+/// decision there (Tomb's, over a Treasure Map) holds one. Such a step moved its card face up
+/// (`Step::shows_its_card`), so both players know it. No game that setup accepts holds the outcome
+/// of another step at a decision point; its `card` may name a card the other player may not know,
+/// and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
 /// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
@@ -521,8 +523,12 @@ pub(crate) enum EngineFrame {
         plays_left: u8,
         repeats_last: bool,
     },
-    /// Hands `Outcome` to the `After` continuation directly below it (B10).
-    Deliver(Outcome),
+    /// Hands `outcome` to the `After` continuation directly below it (B10). `shown`: its card
+    /// moved face up (`Step::shows_its_card`), so every player knows it.
+    Deliver {
+        outcome: Outcome,
+        shown: bool,
+    },
     Step(Step),
     /// The phase the turn in progress has reached.
     SetPhase(Phase),
@@ -1194,14 +1200,15 @@ impl Paused for EngineFrame {
             }
             EngineFrame::CleanupDiscard => cleanup_discard(s, steps, chance),
             EngineFrame::EndTurn => end_turn(s, chance),
-            EngineFrame::Deliver(o) => {
+            EngineFrame::Deliver { outcome, shown: _ } => {
                 let next = s.stack.pop().expect("Deliver is pushed only above an after frame");
-                next.deliver(&*s, steps, Delivery::Outcome(o));
+                next.deliver(&*s, steps, Delivery::Outcome(outcome));
             }
             EngineFrame::Step(st) => {
                 if let Some(o) = run_step(st, s, steps, chance) {
                     if s.stack.last().is_some_and(Paused::is_after) {
-                        steps.push(Frame::Engine(EngineFrame::Deliver(o)));
+                        let shown = st.shows_its_card();
+                        steps.push(Frame::Engine(EngineFrame::Deliver { outcome: o, shown }));
                     }
                 }
             }
@@ -1524,6 +1531,13 @@ fn moved_with_window(
         steps.push(Frame::Engine(window(w, p, About::Moved(k))));
     }
     o
+}
+
+impl Step {
+    /// Whether the step moves one card face up, in sight of both players: a trash or a gain.
+    fn shows_its_card(&self) -> bool {
+        matches!(self, Step::Trash { .. } | Step::TrashFromDeck { .. } | Step::Gain { .. })
+    }
 }
 
 /// Runs one step. `None` when it paused for a shuffle and runs again below the shuffle window;

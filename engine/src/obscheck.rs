@@ -2333,7 +2333,7 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -2355,7 +2355,7 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: None }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
             window(When::Gain, About::Moved(k)),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),

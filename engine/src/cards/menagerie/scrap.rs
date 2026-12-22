@@ -133,6 +133,7 @@ holds!(Pick { owner, picked, left });
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
 
     use super::Benefit;
 
@@ -318,6 +319,20 @@ mod tests {
         assert_eq!((g.actions(), g.buys(), g.coins(), g.size(Loc::Hand(P1))), (1, 2, 1, 1));
         assert_eq!((g.count(Loc::Discard(P0), id::HORSE), g.count(Loc::Discard(P0), id::SILVER)), (1, 1));
         assert_eq!(g.count(Loc::PossessedTrash(P1), id::GOLD), 1);
+    }
+
+    /// The trashed card waits under Tomb's window for the decision there. It went to the trash face
+    /// up, so the observation keeps it and counts nothing as left in place.
+    #[test]
+    fn a_decision_over_the_trashed_card_is_observed() {
+        let kingdom = Kingdom::from_names(&["Scrap"], &["Tomb"]).expect("cards the loop runs");
+        let mut g = Game::of(kingdom, Rules { auto_single: false, ..Rules::default() }, 17);
+        g.arrange(P0, &[id::SCRAP, id::ESTATE], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::SCRAP);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.vp_tokens(), [0, 0], "Tomb is asked about before it gives its token");
+        assert_eq!([g.s.observe(P0).unreached(), g.s.observe(P1).unreached()], [0, 0]);
     }
 
     /// The card drawn is its owner's alone.

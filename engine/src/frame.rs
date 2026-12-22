@@ -478,8 +478,8 @@ impl Holds for Frame {
 /// The engine's frames (`turn.rs`). Every variant and every step is matched by its fields, so a
 /// new one does not compile until it is declared here. A step that names a card is planned and
 /// not run yet; the steps a hook plans run before the next decision unless the hook planned a
-/// decision ahead of them or one of them opens a window that asks. A gain can wait below a
-/// decision when an effect plans more than one step.
+/// decision ahead of them or one of them opens a window that asks. Of the cards setup accepts
+/// only Transmute gets there with such a step, a gain.
 impl Holds for EngineFrame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
         match self {
@@ -516,8 +516,8 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver(Outcome { moved: _, card }) => {
-                if card.is_some() {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+                if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
             }
