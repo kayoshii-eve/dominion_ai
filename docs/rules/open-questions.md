@@ -481,6 +481,39 @@
   - A. 1段で読み、Royal Carriage は捨てる（エンジンの今の仮定）。
   - B. 使い直した札が残る間だけ残る。エンジンでは、使い直した Royal Carriage を的と同じだけ残す決まりを `Zones::staying` に足す。照合では `Carriage` に Throne Room の場合を足す。
 
+## Q-0060 Sailor は、使わずに見送った後の Duration の獲得に働くか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: Sailor を使ったターンに、最初に獲得した Duration を使わなかった。同じターンの次の Duration の獲得で、Sailor の効果で使えるか。
+  - 最小の例: Sailor を使い、Workshop で Fishing Village を獲得して使わず、その後で Caravan を買う。この Caravan を使えるか。
+- 分かっていること:
+  - このターンに獲得した Duration を使うことは任意で、Sailor 1回につき1枚である。[確認: sources/rulebooks/text/Seaside2nd.txt の PDF 5 ページ目と、4 ページ目のカードの画像]
+  - 見送った時に権利が残るかは、そのページに書かれていない。[確認: 同]
+  - 日本語のドミニオン wiki の船乗りのページ（2026-07-22 の版）は、使わないことを選べるとする。コメント欄の回答は、獲得した札を動かせず適用できなかった Sailor の効果は、後の獲得に使えるとする。どちらも A に沿うが、自分で見送った場合は決めていない。[二次]
+- 選択肢:
+  - A. 使うまで、このターンの後の Duration の獲得にも働く（仮の読み）。
+  - B. 最初の獲得だけで、見送れば終わる。
+- 回答:
+
+## Q-0061 Blockade が Curse を脇に置いた時、相手の Curse の獲得はどこまで続くか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: 脇の札が Curse の時、相手が自分のターンに Curse を1枚獲得すると、その Curse の獲得でまた Blockade が働くか。
+- 分かっていること:
+  - ルールブックは、脇の札が Curse の場合を書いていない。[確認: sources/rulebooks/text/Seaside2nd.txt の PDF 4 ページ目]
+- 回答（2026-12-22、出典から）: 得た Curse にもまた働き、Curse の山が尽きるまで続く。順は獲得する人が選び、Watchtower と Trader も使える。出典: 日本語のドミニオン wiki の封鎖のページ（2026-11-23 の版）の詳細なルールの節。反映先: [cards/seaside.md](cards/seaside.md) の Blockade。
+
+## Q-0062 Possession のターンに、操る人は操られた人の Native Village マットを見るか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: Possession で相手のターンを操る間、相手の Native Village マットにある札（前のターンまでに置いたものを含む）の種類は、操る人に見えるか。
+- 分かっていること:
+  - Q-0010 の回答は、捨て札の中身と前に見た山札の位置についてで、マットには触れていない。
+- 回答（2026-12-22、出典から）: 見る。裏向きに脇に置いた札も同じである。出典: sources/rulebooks/text/Dominion-Alchemy-Rules.txt の PDF 5 ページ目（Native Village の札を名指しする）、日本語のドミニオン wiki の Possession のページ（2026-11-14 の版）。反映先: [cards/seaside.md](cards/seaside.md) の「マットと脇の札」、[turn-structure.md](turn-structure.md) の手順 1.5。
+
 ## Q-0070 Herbalist の効果は、ある財宝で使わなければ後の財宝に使えるか
 
 - 質問した日: 2026-12-22
