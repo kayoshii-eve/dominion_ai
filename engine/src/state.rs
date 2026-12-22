@@ -213,6 +213,7 @@ impl State {
             Source::Pending(i) => self.pending.card_id(i),
             Source::Landscape(i) => self.landscape_id(i),
             Source::State(st) => st.card(),
+            Source::PossessedTrash => id::POSSESSION,
         }
     }
 
