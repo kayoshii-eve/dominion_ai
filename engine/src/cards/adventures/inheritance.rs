@@ -399,6 +399,17 @@ mod tests {
         assert!(g.legal().contains(&card(id::ESTATE)), "not an Action in P1's turn");
     }
 
+    /// An Estate that plays the card under the token leaves "this" where it is: Island puts the
+    /// card from hand alone on the mat. The Estate stays in play. Seaside2nd p.4, `docs/rules/cards/seaside.md`.
+    #[test]
+    fn an_estate_moves_neither_itself_nor_the_card_it_plays() {
+        let mut g = heir(&["Island"], "Island", &[id::ESTATE, id::SILVER, id::COPPER], &[]);
+        g.play(id::ESTATE);
+        g.play(id::SILVER);
+        assert_eq!((g.size(Loc::IslandMat(P0)), g.count(Loc::IslandMat(P0), id::SILVER)), (1, 1));
+        assert_eq!(g.count(Loc::InPlay(P0), id::ESTATE), 1);
+    }
+
     /// Discarding the Actions of the open set-aside group (Famine) discards an Estate in the
     /// buyer's turn, whoever owns it, and keeps it in the other player's turn.
     #[test]
