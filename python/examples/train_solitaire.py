@@ -40,6 +40,7 @@ import torch
 from dominion import STOP
 from dominion.evaluate import Evaluation, compare, evaluate
 from dominion.layout import FIELDS, PHASES
+from dominion.learn.net import NetConfig
 from dominion.learn.ppo import Config, Trainer, greedy
 from dominion.policies import choice_of
 from dominion.solitaire import GOALS, SETS
@@ -66,6 +67,8 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--minibatch", type=int, default=d.minibatch)
     p.add_argument("--lr", type=float, default=d.lr)
     p.add_argument("--entropy", type=float, default=d.entropy)
+    p.add_argument("--uniform-coef", type=float, default=d.uniform_coef, help="weight of the pull of every legal action")
+    p.add_argument("--own-output", action="store_true", help="the policy's card vectors are not the input's")
     p.add_argument("--lam", type=float, default=d.lam, help="the lambda of the advantage estimate")
     p.add_argument("--value-scale", type=float, default=d.value_scale)
     p.add_argument("--province-bonus", type=float, default=2.0, help="turns of potential per Province owned, in training")
@@ -96,6 +99,8 @@ def configuration(args: argparse.Namespace) -> Config:
         minibatch=args.minibatch,
         lr=args.lr,
         entropy=args.entropy,
+        uniform_coef=args.uniform_coef,
+        net=NetConfig(own_output=args.own_output),
         lam=args.lam,
         value_scale=args.value_scale,
         province_bonus=args.province_bonus,
@@ -121,8 +126,9 @@ def resume(path: Path, trainer: Trainer) -> None:
     given = json.loads(json.dumps(dataclasses.asdict(trainer.config)))
     # A checkpoint older than a setting was trained with that setting's default.
     defaults = json.loads(json.dumps(dataclasses.asdict(Config(kingdom=(), goal=2, seed=1))))
-    added = ("money_potential", "action_bonus", "action_bonus_decisions", "init_from")
+    added = ("money_potential", "action_bonus", "action_bonus_decisions", "init_from", "uniform_coef")
     saved = {**{name: defaults[name] for name in added}, **json.loads(data["config"])}
+    saved["net"] = {**defaults["net"], **saved["net"]}
     if differ := {name: (saved.get(name), given[name]) for name in given if saved.get(name) != given[name]}:
         raise SystemExit(f"{path} was trained with other arguments (saved, given): {differ}")
     saved_rows, given_rows = data.get("row_seed", 0), trainer.row_seed

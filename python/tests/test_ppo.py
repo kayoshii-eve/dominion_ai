@@ -137,6 +137,27 @@ def test_the_better_actions_probability_rises():
     assert after[0, a] > before[0, a] and after[0, b] < before[0, b]
 
 
+def test_the_uniform_pull_raises_an_action_the_policy_never_draws_and_entropy_does_not():
+    model = net()
+    batch = hand_batch(model, 1)
+    with torch.no_grad():
+        model.policy.bias[dm.STOP] = -20.0
+    assert batch.mask[0, dm.STOP]
+
+    def stop_after(**changes) -> float:
+        trained = copy.deepcopy(model)
+        sgd = torch.optim.SGD(trained.parameters(), lr=1.0)
+        alone = config(epochs=1, value_coef=0.0, **changes)
+        update(trained, sgd, batch, np.zeros(1), np.zeros(1), alone, torch.Generator())
+        with torch.no_grad():
+            return float(trained(to_torch(featurize(batch.obs, batch.mask)))[0][0, dm.STOP])
+
+    with torch.no_grad():
+        before = float(model(to_torch(featurize(batch.obs, batch.mask)))[0][0, dm.STOP])
+    assert stop_after() < before + 0.01
+    assert stop_after(uniform_coef=0.01) > before + 0.01
+
+
 class Recorded:
     """An ``act`` for ``Collector``: BigMoney, keeping what it answered to each id and marking
     log-probability and value with the id."""

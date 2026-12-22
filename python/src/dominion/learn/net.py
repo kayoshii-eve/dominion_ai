@@ -27,6 +27,7 @@ class NetConfig:
     embed: int = 32
     slot: int = 64
     trunk: int = 128
+    own_output: bool = False  # the policy head's card vectors are a table of their own, 0 at first
 
 
 def _layers(inputs: int, width: int) -> nn.Sequential:
@@ -48,6 +49,8 @@ class PolicyValueNet(nn.Module):
         self.trunk = _layers(2 * config.slot + CONTEXT + 2 * config.embed, config.trunk)
         self.policy = nn.Linear(config.trunk, FIRST_CARD + config.embed)
         self.value = nn.Linear(config.trunk, 1)
+        if config.own_output:
+            self.output = nn.Parameter(torch.zeros(CARDS, config.embed))
 
     def forward(self, features: Features) -> tuple[torch.Tensor, torch.Tensor]:
         """Log-probabilities ``(n, ACTIONS)`` and values ``(n,)`` of a batch of tensors.
@@ -63,6 +66,7 @@ class PolicyValueNet(nn.Module):
             torch.cat([slots.sum(1), slots.amax(1), context, self.embed(context_card).flatten(1)], -1)
         )
         other, query = self.policy(hidden).split([FIRST_CARD, self.config.embed], -1)
-        logits = torch.cat([other, query @ self.embed.weight[:CARDS].T], -1)
+        cards = self.output if self.config.own_output else self.embed.weight[:CARDS]
+        logits = torch.cat([other, query @ cards.T], -1)
         logits = logits.masked_fill(~mask, -1e9)
         return logits.log_softmax(-1), self.value(hidden).squeeze(-1)

@@ -82,6 +82,7 @@ class Config:
     minibatch: int = 4096
     lr: float = 3e-4
     entropy: float = 0.01
+    uniform_coef: float = 0.0
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     value_scale: float = 10.0
@@ -280,6 +281,10 @@ def loss_of(
     value_loss = (value - returns / config.value_scale).square().mean()
     entropy = -(log_policy.exp() * log_policy).sum(1).mean()
     loss = policy_loss + config.value_coef * value_loss - config.entropy * entropy
+    if config.uniform_coef:
+        legal = features.mask
+        unlikely = -((log_policy * legal).sum(1) / legal.sum(1)).mean()
+        loss = loss + config.uniform_coef * unlikely
     with torch.no_grad():
         measured = {
             "policy_loss": float(policy_loss),
@@ -358,6 +363,7 @@ class Trainer:
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=config.lr)
         self.updates = self.decisions = self.episodes = 0
         self._collector: Collector | None = None
+        self.rollout: Rollout | None = None  # of the last step, for diagnosis
 
     @property
     def at_restart(self) -> bool:
@@ -419,6 +425,7 @@ class Trainer:
         paid = action_weight(config, self.decisions)
         start = time.perf_counter()
         rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus, paid)
+        self.rollout = rollout
         collected = time.perf_counter()
         measured = update(
             self.model, self.optimizer, rollout.batch, rollout.advantage, rollout.returns, config, generator
