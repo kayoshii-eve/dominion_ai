@@ -12,13 +12,11 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 | ME p.3、p.14 | `sources/rulebooks/text/Dominion-Menagerie-Rules.txt` の Way と Way of the Mouse |
 | PL p.7、p.8 | `sources/rulebooks/text/DomPlunder.txt` の Cheap の項と Reckless の項 |
 | EM p.14 | `sources/rulebooks/text/Dominion-Empires-Rules.txt` の Tomb の項 |
-| E2019 | `sources/wiki-jp/errata_2019.txt`（2019 年のエラッタと、2021 年の規則の変更を集めた日本語のドミニオン wiki のページ） |
-| E2022 | `sources/wiki-jp/errata_2022.txt`（2022 年のエラッタのページ） |
-| E2025 | `sources/wiki-jp/errata_2025_02.txt`（2025 年 2 月のエラッタのページ） |
+| E2019、E2021、E2022、E2025 | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の、「2019年のルール変更とエラッタ」「錬金術・冒険・帝国・夜想曲・ルネサンスの2021年版について」「海辺・繁栄・異郷2版発表に伴う2022年版エラッタ」「英語版移動動物園（拡張）改版に伴う2025年2月エラッタ」の各ページ |
 | W祝福、W呪詛、Wドルイド、W人狼、Wプーカ、W無謀な | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の同じ名前のページ |
 | BM詳細、IN屋敷、RC詳細、PO詳細、POトークン | [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号) |
 
-2017 年のルールブックより後の裁定は wiki のページから取る。この文書の札に触れる後の変更は、Tracker と Crypt（E2022）、場を離れた Duration と、置いたまま使える札の範囲（E2025）、動かす先の札が移っていた時の扱い（E2019）である。2026 年 4 月のエラッタ（wiki の「2026年4月エラッタ」のページ）は Treasury と Royal Galley の変更で、この文書の札に触れない。効果のコインの数と獲得の上限は、文字の層に欠けるものがあるので、ページの画像で読んだ。「読み」と書いた所は、出典が直接は書いておらず、出典の決まりから導いたものである。
+2017 年のルールブックより後の裁定は wiki のページから取る。この文書の札に触れる後の変更は、Necromancer（E2021）、Tracker と Crypt（E2022）、場を離れた Duration と、置いたまま使える札の範囲（E2025）、想定の場所にない札の移動と使用（E2019、E2021）である。2021 年版の文面の書き直しは、Necromancer のほかは、この文書の札の動きを変えない。2026 年 4 月のエラッタ（wiki の「2026年4月エラッタ」のページ）は Treasury と Royal Galley の変更で、この文書の札に触れない。効果のコインの数と獲得の上限は、文字の層に欠けるものがあるので、ページの画像で読んだ。「読み」と書いた所は、出典が直接は書いておらず、出典の決まりから導いたものである。
 
 コストと種別は `data/cards/nocturne/` と同じである。Deluded / Envious の札は、データでは `Envious / Deluded` という名前である。
 
@@ -219,6 +217,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - 使うと 2 枚引く。
 - Clean-up 以外でこの札を捨てた時、脇に置いてもよい。置けば、そのターンの終わり（次の手札を引いた後）に手札に加える。任意である。
 - 手札からでなく、山札から捨てられた時も働く（Night Watchman など）。自分のターンでも相手のターンでも働く。
+- Vassal が山札から捨てた Hound は、脇に置くと Vassal は使えない。脇に置かなければ、捨て札から使える（E2021）。
 - 「捨てる」でない移動で捨て札に入った時は働かない。獲得した時と、山札を捨て札に置く時がそうである（NO p.6）。Bad Omens の山札の移動もそうである（読み）。
 - 何枚かを同時に捨てた中にあれば、それぞれの Hound で選べる。捨て札の一番上にない時も脇に置ける（読み。E2019 の捨て札から動かす扱い）。
 - 相手のターンに捨てた Hound は、そのターンの終わりに手札に加わり、次の自分のターンに持ち越す。
@@ -280,10 +279,10 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 ### Necromancer（コスト 4、Action、NO p.7）
 
 - 準備: Zombie Apprentice、Zombie Mason、Zombie Spy を廃棄置き場に置く（NO p.3）。
-- 廃棄置き場の表向きで、Duration でない Action の札を1枚、廃棄置き場に置いたまま使う。使った札は、そのターンの間は裏向きにし、ターンの終わりに表に戻す。選べる札があれば強制である。
+- 廃棄置き場の、表向きで Duration でない Action の札を1枚選び、そのターンの間だけ裏向きにしてから、廃棄置き場に置いたまま使う（E2021）。ターンの終わりに表に戻す。選べる札があれば強制である。
 - 使うのは札の個体ごとで、同じ名前が2枚あれば1枚ずつ使える。表向きの札がなければ何もしない。
 - 使った札は場にない。自分を動かす指示は失敗する。動かしたことを確かめる指示（Pixie）は働かず、確かめない指示（Tragic Hero の獲得）は働く。「場にある間」の効果は働かない（NO p.7）。
-- 別の Necromancer を使えるが、ふつうは役に立たない（NO p.7）。
+- 別の Necromancer を使えるが、ふつうは役に立たない（NO p.7）。選んだ札は使う前に裏向きになるので、自分を使い続けることはできない（E2021）。
 - Way は選べる（読み）。Way が札を動かす時は失敗する。
 - Werewolf を廃棄置き場から使うと、Action フェイズの使用なので +3 Cards になる（読み）。
 - Band of Misfits、Overlord、Inheritance で Necromancer を置いたまま使える（今の種別は Command でない）。
@@ -308,24 +307,229 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - Way を選ぶと、Boon はめくらない。
 - 見えるもの: めくった Boon と廃棄は公開である。
 
+### Pooka（コスト 5、Action、Heirloom は Cursed Gold、NO p.7）
+
+- 手札の財宝1枚を廃棄してもよい。Cursed Gold は選べない。廃棄した時は 4 枚引く。廃棄しなければ何も引かない（NO p.7、Wプーカ）。
+- 財宝の種類を持てば、ほかの種類があっても選べる。
+- 廃棄で起きることは、引く前に解決する（Wプーカ）。
+- 見えるもの: 廃棄した札は公開、引いた札は持ち主だけが見る。廃棄しない時、手札は見せない。
+
+### Raider（コスト 6、Night-Duration-Attack、NO p.7）
+
+- 相手は、手札が 5 枚以上なら、使ったプレイヤーの場にある札と同じ名前の札を1枚選んで捨てる。該当がなければ手札を公開して示す。強制で、どれを捨てるかは相手が選ぶ。4 枚以下なら何もしない。
+- 「場にある札」には Raider 自身、そのターンの財宝、前のターンから残る Duration が入る（NO p.7）。名前は使った時点の場で見る。
+- 次の自分のターンの始めに +3 コイン。強制で、次のターンの Clean-up まで場に残る。
+- Attack の使用なので、Reaction の公開と、Guardian などの防御がある。守られた相手は捨てない。
+- 捨てた Faithful Hound は脇に置ける（NO p.6）。
+- 見えるもの: 捨てた札、または公開した手札は両方が見る。
+
+### Sacred Grove（コスト 5、Action-Fate、NO p.8）
+
+- +1 Buy、+3 コイン、Boon を1枚受ける（強制）。その Boon が +1 コインを与えない種類なら、相手も同じ Boon を受けてよい（任意）。
+- +1 コインを与えるのは The Field's Gift と The Forest's Gift で、この2枚は共有しない（NO p.8）。
+- 受ける順は、使ったプレイヤー、次に相手。それぞれが自分の手札と山札で解決する。
+- The River's Gift は、受けた相手も使ったプレイヤーのターンの終わりに 1 枚引く（NO p.8）。
+- Boon の札は1枚で、全員が解決した後で、使ったプレイヤーの決まりに従って捨て札か前に置く（読み）。
+- 相手が受ける Boon は Attack でないので、Moat は働かない。
+- 見えるもの: 相手が受けるかどうかは公開で、引いた札は持ち主だけが見る。
+
+### Secret Cave（コスト 3、Action-Duration、Heirloom は Magic Lamp、NO p.8）
+
+- +1 Card、+1 アクションの後、手札を 3 枚捨ててもよい。3 枚捨てたら、次の自分のターンの始めに +3 コインを得る。
+- 手札が 3 枚未満でも捨てることを選べる。その時は全部を捨て、+3 コインはない（NO p.8）。
+- 3 枚捨てた時だけ、次のターンの Clean-up まで場に残る。捨てなかった時と、足りなかった時は、使ったターンの Clean-up で捨てる（NO p.8）。
+- Duration なので、Band of Misfits、Overlord、Inheritance は選べず、Way of the Mouse の脇の札にもできない（E2025）。Throne Room と Royal Carriage は扱える。
+- 見えるもの: 捨てた枚数と一番上は公開。残りの手札は見せない。
+
+### Shepherd（コスト 4、Action、Heirloom は Pasture、NO p.8）
+
+- +1 アクションの後、手札の勝利点の種別を持つ札を好きな枚数捨て、捨てた 1 枚につき 2 枚引く。0 枚でもよい。
+- 捨てる札は公開し、同時に捨ててから引く。勝利点の種別があれば、ほかの種別があっても捨てられる。
+- 引ける札が足りなければ、ある分だけ引く。
+- 見えるもの: 捨てた札は公開、引いた札は持ち主だけが見る。
+
+### Skulk（コスト 4、Action-Attack-Doom、NO p.8）
+
+- +1 Buy の後、相手が次の Hex を受ける。
+- 獲得した時、Gold を1枚獲得する。強制で、購入でもほかの獲得でも働く（NO p.8）。Gold の山が空なら何もない。
+- Changeling と交換しても、Gold の獲得は起きる（NO p.5）。
+- Attack の使用なので、Reaction の公開は Hex より前である。誰も従わなくても Hex は 1 枚めくる。
+- 見えるもの: 獲得した札とめくった Hex は公開である。
+
+### Tormentor（コスト 5、Action-Attack-Doom、NO p.8）
+
+- +2 コイン。自分の場にほかの札がなければ、Imp を1枚、Imp の山から獲得する。そうでなければ、相手が次の Hex を受ける。どちらになるかは場で決まり、選べない。
+- 「ほかの札」は、この Tormentor 以外の場の札である。前のターンから残る Duration は場の札で、場を離れた札は数えない（NO p.8）。Throne Room で使うと Throne Room が場にあるので、2回とも Hex になる。
+- 置いたまま使う時は、使う札（Overlord など）が場にあるので Hex になる（読み）。
+- Imp の山が空なら、Imp の枝では何もしない。
+- Attack の使用なので、どちらの枝でも Reaction の公開の時点がある（読み）。
+- 見えるもの: 獲得した札とめくった Hex は公開である。
+
+### Tracker（コスト 2、Action-Fate、Heirloom は Pouch、NO p.8、E2022）
+
+- +1 コインと、Boon を1枚受ける（強制）。そのターンに札を獲得する時、山札の上に置いてもよい。何枚獲得しても、1枚ごとに選べる（NO p.8）。
+- 今の文面は「このターン」の効果なので、Tracker が場を離れても、ターンの間は続く（E2022）。2017 年の版は「場にある間」である。
+- Boon で獲得する札（The Mountain's Gift の Silver など）も、山札の上に置ける（NO p.8。今の文面での順は Q-0113）。
+- 同じ獲得で働くほかの効果との順は、持ち主が選ぶ。
+- 置いたまま使った時も、このターンの効果は働く（読み。NO p.7 の「場にある間」の扱いは、今の文面では当たらない）。
+- 見えるもの: 山札の上に置いたことは公開である。
+
+### Tragic Hero（コスト 5、Action、NO p.8）
+
+- +3 Cards、+1 Buy の後、手札が 8 枚以上なら、Tragic Hero を廃棄して財宝を1枚獲得する。どちらも強制である。
+- 廃棄できない時（Throne Room の2回目で既に廃棄した時、置いたまま使った時、廃棄置き場から使った時）も、財宝は獲得する（NO p.7、p.8）。
+- 財宝は Supply の財宝から選ぶ。コストの上限はない。
+- 見えるもの: 廃棄と獲得した札は公開である。引いた札は持ち主だけが見る。
+
+### Vampire（コスト 5、Night-Attack-Doom、NO p.8）
+
+- 順に行う。相手が次の Hex を受ける。コストが 5 コイン以下の、Vampire でない札を1枚獲得する（強制、対象がなければ何もしない）。この Vampire を Bat と交換する。
+- Bat の山が空なら交換せず、ほかは行う（NO p.8）。交換した Bat は捨て札に置く（NO p.8）。
+- 「5 コイン以下」に Potion と Debt を含むコストは入らない（Q-0008）。
+- Attack の使用なので、Reaction の公開は Hex より前である。Moat があれば Hex に従わないが、獲得と交換は行う。
+- 見えるもの: Hex、獲得した札、交換は公開である。
+
+### Werewolf（コスト 5、Action-Night-Attack-Doom、NO p.8）
+
+- 自分の Night フェイズに使うと、相手が次の Hex を受ける。それ以外で使うと +3 Cards（NO p.8）。
+- Action フェイズの使用は Action を1つ使う。Night の使用は使わない。
+- どちらのフェイズでも Attack の使用なので、使った時に Reaction の時点がある。引く前、Hex をめくる前である（W人狼）。
+- 見えるもの: 使った札とフェイズ、めくった Hex は公開である。引いた札は持ち主だけが見る。
+
+## Heirloom の札
+
+Heirloom は、王国の札に指定がある時だけ初期デッキに入る。どれも財宝で Supply の外にある。出すのは任意で、出した後の指示は、「してよい」と書いた所のほかは強制である。財宝をまとめて出す選択肢は、獲得や決定を伴う札を含めない（読み。Q-0006）。
+
+### Cursed Gold（コスト 4、Treasure-Heirloom、NO p.9）
+
+- 3 コインを得て、Curse を1枚獲得する（NO p.9 の画像）。
+- 出さないこともでき、その時は Curse を獲得しない（NO p.9）。財宝をまとめて出す選択肢は、この札を含めない（読み）。
+- 出したら獲得は強制である。Curse の山が空なら、コインだけを得る。
+- Envious は Silver と Gold の決まりなので、この札の 3 コインは変わらない（NO p.10）。
+- 見えるもの: 出した札と獲得した Curse は公開である。
+
+### Goat（コスト 2、Treasure-Heirloom、NO p.9）
+
+- Pixie の Heirloom。+1 コインを得て、手札の1枚を廃棄してもよい（NO p.9）。
+- 廃棄で起きることは、廃棄したプレイヤーが解決する。
+- 見えるもの: 廃棄した札は公開である。
+
+### Haunted Mirror（コスト 0、Treasure-Heirloom、NO p.9）
+
+- Cemetery の Heirloom。出すと +1 コインだけ。
+- この札を廃棄した時、手札の Action の札を1枚捨ててもよく、捨てたら Ghost を1枚獲得する。廃棄の方法はこの札にはなく、ほかの効果による（NO p.9）。どの場所から廃棄しても働く。
+- 捨てる札がなければ何も起きない。Ghost の山が空なら、捨てても獲得はない（読み）。
+- 見えるもの: 捨てた札と獲得した札は公開である。
+
+### Lucky Coin（コスト 4、Treasure-Heirloom、NO p.9）
+
+- Fool の Heirloom。出すと +1 コインと、Silver を1枚獲得する。出すのは任意で、出したら獲得は強制である（NO p.9）。
+- Envious はこの札の 1 コインを変えない。獲得した Silver を後で出せば、Envious の決まりが効く（NO p.10）。
+- Silver の山が空なら、コインだけを得る。
+- 見えるもの: 出した札と獲得した札は公開である。
+
+### Magic Lamp（コスト 0、Treasure-Heirloom、NO p.9）
+
+- Secret Cave の Heirloom。出すと +1 コイン。その時、場の札のうち、同じ名前がちょうど1枚しかないものが 6 種類以上あれば、この札を廃棄し、廃棄した時は Wish を 3 枚獲得する。どちらも強制である。
+- この札も 1 種類に数え、前のターンから残る Duration も数える。2 枚以上ある名前は数えない（NO p.9）。
+- 廃棄の後もコインは残り、続けて財宝を出せる（NO p.9）。
+- Wish が 3 枚に足りなければ、ある分だけ獲得する。廃棄できない時は、Wish を得ない。
+- 見えるもの: 廃棄と獲得は公開である。
+
+### Pasture（コスト 2、Treasure-Victory-Heirloom、NO p.9）
+
+- Shepherd の Heirloom。出すと +1 コイン。ゲーム終了の得点では、持っている Estate 1 枚につき 1 点である（NO p.9 の例）。
+- 勝利点の種別を持つので、Shepherd で捨てられる。
+- 見えるもの: 出した札は公開である。
+
+### Pouch（コスト 2、Treasure-Heirloom、NO p.9）
+
+- Tracker の Heirloom。出すと +1 コインと +1 Buy。ほかの効果はない。
+- 見えるもの: 出した札は公開である。
+
+## Supply の外の札
+
+山と準備は「Spirit と Supply の外の札」の節にある。
+
+### Will-o'-Wisp（コスト 0*、Action-Spirit、NO p.9）
+
+- +1 Card と +1 Action の後、山札の一番上を公開する。コストが 2 コイン以下なら手札に入れ、そうでなければ山札の上に残す（NO p.9）。
+- Potion か Debt を含むコストは、2 コイン以下でない（NO p.9）。コストは公開した時点の値で、値下げが効く（読み）。
+- 山札も捨て札も空なら、公開する札がなく、何も起きない。
+- 見えるもの: +1 Card で引いた札は持ち主だけが見る。公開した札は両方が見る。山札に残れば、両方が一番上を知る。
+
+### Imp（コスト 2*、Action-Spirit、NO p.9）
+
+- 2 枚引き、その後で、同じ名前の札が自分の場にない Action の札を、手札から1枚使ってもよい。任意である。
+- 名前の判定は Conclave と同じで、廃棄などで場を離れた札の名前は妨げない（NO p.9）。
+- Imp 自身が場にあるので、ふつうは Imp を使えない（NO p.9）。
+- この使用はアクションを使わない。+1 アクションはない。
+- 獲得させるのは Devil's Workshop、Tormentor、Exorcist である。
+- 見えるもの: 使った札は公開、引いた札は持ち主だけが見る。
+
+### Ghost（コスト 4*、Night-Duration-Spirit、NO p.9）
+
+- 使うと、Action の札が出るまで山札を公開し、ほかの札を捨てて、その Action を脇に置く。次の自分のターンの始めに、その札を2回使う。どれも強制である（NO p.9）。
+- 山札が尽きたら、公開した札を除いた捨て札を混ぜて続ける。それでも Action がなければ、公開した札を全部捨て、何もしない。Ghost はそのターンの Clean-up で捨てる（NO p.9）。
+- 2回の使用は、間にほかのターンの始めの効果を挟まず、1回目を解決し終えてから2回目を行う。アクションは使わない（NO p.9）。
+- 脇の札が自分を廃棄しても、2回目を行う（NO p.9）。Duration なら、Ghost もその札と一緒に残る（NO p.9）。
+- Action でも Night でもある Werewolf は脇に置け、ターンの始めに使うので +3 Cards になる（読み）。
+- 脇に置く札は持ち主の札として数える。
+- 見えるもの: 公開した札、脇に置いた札、使うことは公開である。
+
+### Wish（コスト 0*、Action、NO p.10）
+
+- +1 アクションの後、この札を Wish の山に戻す。戻せた時は、コストが 6 コイン以下の札を1枚、手札に獲得する（強制、対象がなければ何もしない）。
+- 戻せなければ獲得しない（NO p.10）。Throne Room の2回目は戻せないので +1 アクションだけである（読み）。
+- 本来ほかの場所に行く札も、手札に入る（NO p.10）。
+- 「6 コイン以下」に Potion と Debt を含むコストは入らない（Q-0008）。
+- 見えるもの: 戻したことと獲得した札は公開である。
+
+### Bat（コスト 2*、Night、NO p.9）
+
+- 手札の札を 0 枚から 2 枚廃棄してよい。1 枚以上廃棄したら、この Bat を Vampire と交換する。
+- Vampire の山が空なら、交換はできず、廃棄は行う（NO p.9）。
+- Vampire は捨て札に置く（NO p.9）。
+- 廃棄は同時に行い、廃棄で起きることを解決してから交換する（読み）。
+- 見えるもの: 廃棄した札と交換は公開である。
+
+### Zombie Apprentice（コスト 3、Action-Zombie、NO p.10）
+
+- 手札の Action の札を1枚廃棄してもよい。廃棄したら、3 枚引き、+1 アクション。
+- Necromancer で廃棄置き場に置いたまま使う。Zombie 自身は廃棄置き場から動かない。
+- 見えるもの: 廃棄した札は公開、引いた札は持ち主だけが見る。
+
+### Zombie Mason（コスト 3、Action-Zombie、NO p.10）
+
+- 自分の山札の一番上を廃棄し、廃棄した札より 1 コイン高いコストまでの札を、1枚獲得してもよい。廃棄は強制で、獲得は任意である（NO p.10）。
+- 廃棄した札と同じ名前の札など、それ以下のコストも獲得できる（NO p.10）。Potion と Debt は、廃棄した札の分まで許す（Q-0008 の比べ方による読み）。
+- 山札と捨て札が空なら、何も廃棄せず、獲得もない。
+- 見えるもの: 廃棄した札と獲得した札は公開である。
+
+### Zombie Spy（コスト 3、Action-Zombie、NO p.10）
+
+- +1 Card、+1 アクションの後、山札の一番上を見て、捨てるか戻すかを選ぶ（NO p.10）。
+- 山札と捨て札が空なら、見る札はない。
+- 見えるもの: 見た札は持ち主だけで、捨てた札は公開である。
+
 ## Boon 12 枚
 
 出典は NO p.11 の札の画像と注、数は W祝福でも確かめた。「前に置く」は Clean-up まで持つ札である。
 
-| Boon | すること | 前に置く | 見えるもの |
-|---|---|---|---|
-| The Earth's Gift | 手札の財宝1枚を捨ててもよい。捨てたら、コスト 4 以下の Supply の札を1枚獲得する（対象があれば必ず） | | 捨てた札と獲得した札は公開 |
-| The Field's Gift | +1 Action、+1 コイン | はい | 公開 |
-| The Flame's Gift | 手札の1枚を廃棄してもよい | | 廃棄した札は公開 |
-| The Forest's Gift | +1 Buy、+1 コイン | はい | 公開 |
-| The Moon's Gift | 捨て札を調べ、1枚を山札の上に置いてもよい。捨て札が空なら何もしない（NO p.11） | | 捨て札と置いた札は持ち主だけ（[dominion.md](dominion.md) の Harbinger と同じ読み）。置いたことは公開 |
-| The Mountain's Gift | Silver を1枚獲得する | | 公開 |
-| The River's Gift | このターンの終わりに +1 Card。次の手札を引いた後に引く（NO p.11） | はい | 引いた札は持ち主だけ |
-| The Sea's Gift | +1 Card | | 引いた札は持ち主だけ |
-| The Sky's Gift | 手札3枚を捨てて Gold を1枚獲得してもよい。捨てると決めて手札が3枚未満なら、全部を捨て、Gold は得ない（NO p.11、W祝福） | | 捨てた枚数と一番上、獲得は公開 |
-| The Sun's Gift | 山札の上 4 枚を見て、好きな数を捨て、残りを好きな順で戻す。山札が足りなければ先に混ぜる（D2 p.8） | | 見た札と戻した順は持ち主だけ。捨てた枚数と一番上は公開 |
-| The Swamp's Gift | Will-o'-Wisp を1枚獲得する。山が空なら何もしない | | 公開 |
-| The Wind's Gift | +2 Cards の後、手札2枚を捨てる。強制で、引けた数によらず、手札が足りなければ全部を捨てる（W祝福） | | 引いた札は持ち主だけ。捨てた枚数と一番上は公開 |
+| Boon | 頁 | すること | 前に置く | 見えるもの |
+|---|---|---|---|---|
+| The Earth's Gift | NO p.11 | 手札の財宝1枚を捨ててもよい。捨てたら、コスト 4 以下の Supply の札を1枚獲得する（対象があれば必ず） | | 捨てた札と獲得した札は公開 |
+| The Field's Gift | NO p.11 | +1 Action、+1 コイン | はい | 公開 |
+| The Flame's Gift | NO p.11 | 手札の1枚を廃棄してもよい | | 廃棄した札は公開 |
+| The Forest's Gift | NO p.11 | +1 Buy、+1 コイン | はい | 公開 |
+| The Moon's Gift | NO p.11 | 捨て札を調べ、1枚を山札の上に置いてもよい。捨て札が空なら何もしない（NO p.11） | | 捨て札と置いた札は持ち主だけ（[dominion.md](dominion.md) の Harbinger と同じ読み）。置いたことは公開 |
+| The Mountain's Gift | NO p.11 | Silver を1枚獲得する | | 公開 |
+| The River's Gift | NO p.11 | このターンの終わりに +1 Card。次の手札を引いた後に引く（NO p.11） | はい | 引いた札は持ち主だけ |
+| The Sea's Gift | NO p.11 | +1 Card | | 引いた札は持ち主だけ |
+| The Sky's Gift | NO p.11 | 手札3枚を捨てて Gold を1枚獲得してもよい。捨てると決めて手札が3枚未満なら、全部を捨て、Gold は得ない（NO p.11、W祝福） | | 捨てた枚数と一番上、獲得は公開 |
+| The Sun's Gift | NO p.11 | 山札の上 4 枚を見て、好きな数を捨て、残りを好きな順で戻す。山札が足りなければ先に混ぜる（D2 p.8） | | 見た札と戻した順は持ち主だけ。捨てた枚数と一番上は公開 |
+| The Swamp's Gift | NO p.11 | Will-o'-Wisp を1枚獲得する。山が空なら何もしない | | 公開 |
+| The Wind's Gift | NO p.11 | +2 Cards の後、手札2枚を捨てる。強制で、引けた数によらず、手札が足りなければ全部を捨てる（W祝福） | | 引いた札は持ち主だけ。捨てた枚数と一番上は公開 |
 
 - 捨てる札が何枚かある時は、同時に捨てる。1枚目の捨てで起きることを挟まない（W祝福）。
 - 前に置く3枚も、得るものは受けた時に得る。札が前にあることは、山札と捨て札に入らないことだけを変える（NO p.3）。
@@ -334,20 +538,20 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 出典は NO p.10、p.11 の注と p.11 の画像、数は W呪詛でも確かめた。「受けた人」は Hex に従うプレイヤーである。
 
-| Hex | 受けた人がすること | 見えるもの |
-|---|---|---|
-| Bad Omens | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。捨て札の一番上も公開。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
-| Delusion | Deluded も Envious も持っていなければ、Deluded を取る | 公開 |
-| Envy | Deluded も Envious も持っていなければ、Envious を取る | 公開 |
-| Famine | 山札の上 3 枚を公開し、Action を全部捨て、残りを山札に入れて混ぜる（NO p.10）。残りがなくても混ぜる（W呪詛） | 公開した3枚は両方が見る。混ぜた後の山札の順番は誰も知らない |
-| Fear | 手札が 5 枚以上なら、Action か財宝を1枚選んで捨てる。どちらもなければ手札を全部公開する（NO p.10） | 捨てた札、または手札全部が公開 |
-| Greed | Copper を1枚、山札の上に獲得する | 公開 |
-| Haunting | 手札が 4 枚以上なら、1枚を選んで山札の上に置く | 置いた札は持ち主だけ |
-| Locusts | 山札の一番上を廃棄する。Copper か Estate なら Curse を獲得し、ほかの札なら、廃棄した札と種類を1つ以上共有し、より安い Supply の札を選んで獲得する。対象がなければ何も獲得しない（NO p.10、W呪詛） | 廃棄した札と獲得した札は公開 |
-| Misery | Miserable も Twice Miserable も持たなければ Miserable を取り、Miserable なら Twice Miserable に裏返し、Twice Miserable なら何もしない（NO p.11） | 公開 |
-| Plague | Curse を1枚、手札に獲得する | 公開 |
-| Poverty | 手札が 3 枚になるまで捨てる | 捨てた枚数と一番上が公開 |
-| War | コストが 3 か 4 コインの札が出るまで山札を公開し、その札を廃棄して、ほかの公開した札を捨てる（NO p.11） | 公開した札は全部両方が見る |
+| Hex | 頁 | 受けた人がすること | 見えるもの |
+|---|---|---|---|
+| Bad Omens | NO p.10 | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。捨て札の一番上も公開。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
+| Delusion | NO p.10 | Deluded も Envious も持っていなければ、Deluded を取る | 公開 |
+| Envy | NO p.10 | Deluded も Envious も持っていなければ、Envious を取る | 公開 |
+| Famine | NO p.10 | 山札の上 3 枚を公開し、Action を全部捨て、残りを山札に入れて混ぜる（NO p.10）。残りがなくても混ぜる（W呪詛） | 公開した3枚は両方が見る。混ぜた後の山札の順番は誰も知らない |
+| Fear | NO p.10 | 手札が 5 枚以上なら、Action か財宝を1枚選んで捨てる。どちらもなければ手札を全部公開する（NO p.10） | 捨てた札、または手札全部が公開 |
+| Greed | NO p.11 | Copper を1枚、山札の上に獲得する | 公開 |
+| Haunting | NO p.11 | 手札が 4 枚以上なら、1枚を選んで山札の上に置く | 置いた札は持ち主だけ |
+| Locusts | NO p.10 | 山札の一番上を廃棄する。Copper か Estate なら Curse を獲得し、ほかの札なら、廃棄した札と種類を1つ以上共有し、より安い Supply の札を選んで獲得する。対象がなければ何も獲得しない（NO p.10、W呪詛） | 廃棄した札と獲得した札は公開 |
+| Misery | NO p.11 | Miserable も Twice Miserable も持たなければ Miserable を取り、Miserable なら Twice Miserable に裏返し、Twice Miserable なら何もしない（NO p.11） | 公開 |
+| Plague | NO p.11 | Curse を1枚、手札に獲得する | 公開 |
+| Poverty | NO p.11 | 手札が 3 枚になるまで捨てる | 捨てた枚数と一番上が公開 |
+| War | NO p.11 | コストが 3 か 4 コインの札が出るまで山札を公開し、その札を廃棄して、ほかの公開した札を捨てる（NO p.11） | 公開した札は全部両方が見る |
 
 - Locusts の「より安い」は、今のコストで比べる。Potion と Debt を含むコストの比べ方は Q-0008 に従う。山札が空なら先に混ぜ、札がなければ何もしない。
 - War は、Potion か Debt を含むコストを 3 か 4 と数えない（W呪詛）。山札が尽きたら、公開した札を除いた捨て札を混ぜて続ける。それでも出なければ、何も廃棄せず、公開した札を全部捨てる（NO p.11、W呪詛）。廃棄で起きることを解決する時、ほかの公開した札はまだ捨て札にない（W呪詛）。
@@ -355,13 +559,16 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 ## State
 
-| State | 効果 | 取る、返す |
-|---|---|---|
-| Deluded | 次に Buy フェイズが始まる時に返し、そのターンは Action の札を買えない（NO p.10） | Delusion で取る |
-| Envious | 次に Buy フェイズが始まる時に返し、そのターンは Silver と Gold が各 1 コインになる（NO p.10） | Envy で取る |
-| Miserable | ゲーム終了の得点で −2（NO p.11） | 最初の Misery で取り、返さない |
-| Twice Miserable | ゲーム終了の得点で −4。Miserable の −2 と足さない（NO p.11） | 2 回目の Misery で裏返す |
+| State | 頁 | 効果 | 取る、返す |
+|---|---|---|---|
+| Deluded | NO p.10 | 次に Buy フェイズが始まる時に返し、そのターンは Action の札を買えない（NO p.10） | Delusion で取る |
+| Envious | NO p.10 | 次に Buy フェイズが始まる時に返し、そのターンは Silver と Gold が各 1 コインになる（NO p.10） | Envy で取る |
+| Miserable | NO p.11 | ゲーム終了の得点で −2（NO p.11） | 最初の Misery で取り、返さない |
+| Twice Miserable | NO p.11 | ゲーム終了の得点で −4。Miserable の −2 と足さない（NO p.11） | 2 回目の Misery で裏返す |
+| Lost in the Woods | NO p.10 | 持つ人は、自分のターンの始めに手札を1枚捨てて Boon を1枚受けてもよい。任意である | Fool で取る。別のプレイヤーが Fool で取るまで持つ |
 
+- Lost in the Woods の Boon は、ターンの始めの窓でほかの効果と順を選んで受ける。手札がなければ捨てられず、受けられない。
+- State のうち、Lost in the Woods だけは Hex で取らず、2人で1枚を取り合う。
 - Deluded と Envious は、返すまで何もしない（W呪詛）。自分のターンの Buy フェイズの開始より前に取れば、そのターンに働き、後に取れば、次の Buy フェイズの開始で働く（NO p.10、W呪詛）。返すと、同じプレイヤーは次の Delusion か Envy で取り直せる。
 - 開始の時点は、最初の財宝を出す前である。
 - Deluded は購入だけを止める。ほかの方法の獲得と、Action の種類を持たない札の購入はできる。Werewolf は Action なので買えない（W呪詛）。Inheritance を買ったプレイヤーは、自分のターンの Estate が Action なので、Deluded の間は Estate も買えない（IN屋敷からの読み）。
@@ -382,10 +589,19 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 - Werewolf の使い直しは新しい使用なので、Reaction も使用ごとに公開する（Q-0013 の回答）。
 - Throne Room と Royal Carriage は、これらの札のために場に残らない（3枚とも Duration でない）。
+- ほかの王国の Action の札は、指示を2回目もそのままたどる。結果が変わるのは次の札である。
+  - Conclave: 2回目は、1回目で使った札が場にあれば同じ名前を使えない。
+  - Tormentor: Throne Room が場にあるので Hex の側になる。Leprechaun は場の枚数に Throne Room が入る。
+  - Tragic Hero、Pixie、Wish: 1回目で場を離れると、2回目は自分を動かせない。各カードの項を参照。
+  - Secret Cave: 回ごとに捨てるかを選ぶ。どちらかで +3 コインを得るなら、Throne Room も場に残る（[seaside.md](seaside.md) の Duration の決まり）。
+- Night の札と財宝は Action でないので、Throne Room と Royal Carriage は扱えない（Werewolf を除く）。
 
 ### Moat
 
 - Werewolf の使用に Moat を公開すると、その使用は公開した人に効かない。Night なら Hex に従わないが、Hex は1枚めくる（W呪詛、W人狼）。Action フェイズなら、守るものがなくても公開できる（W人狼）。
+- Skulk、Tormentor、Vampire、Idol、Raider も Attack で、同じ時点に公開できる。公開した人は、Skulk、Tormentor、Vampire の Hex に従わず、Idol の Curse を受けず、Raider で捨てない。Hex は1枚めくる（W呪詛）。
+- Vampire の獲得と交換、Idol の Boon、Tormentor の Imp は、使ったプレイヤーの側で起き、Moat で止まらない。
+- Guardian を持つ相手にも同じ扱いになる（反応の公開は別に行える）。
 - Boon、Cursed Gold、Attack でない原因の Hex には、Moat は働かない。
 
 ### Way of the Mouse
@@ -393,6 +609,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - Druid、Werewolf、Pooka の使用は、どれも Way を選べる。Way を選ぶと、札の指示を何もしない（ME p.3）。Boon を選ばず、Buy を得ず、引かず、Hex をめくらず、廃棄しない。
 - Werewolf は、Way を選んでも Attack の使用で、Reaction の公開は Way の選択より前である（ME p.3）。
 - Druid はコストが 2 なので、脇の札にできる（ME p.14）。その時は Boon の準備をし、Way で使うたびに脇の3枚から受ける。Werewolf と Pooka は脇の札にできない。
+- 脇の札にできる Nocturne の札は、コスト 2 か 3 で Duration でない Action の Druid、Faithful Hound、Fool、Leprechaun、Pixie、Tracker である。脇の札の準備を行う（Boon、Wish、Lost in the Woods、Heirloom。Heirloom は Q-0110）。Way で使うと、札は動かないので、Pixie は自分を廃棄できず Boon を受けない。Faithful Hound は 2 枚引くだけである（読み）。
 
 ### Band of Misfits、Overlord、Inheritance の Estate
 
@@ -400,13 +617,16 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 | 使う札 | 置いたまま使える | Cheap の時に増える |
 |---|---|---|
-| Band of Misfits（より安い） | Druid | Werewolf、Pooka |
-| Overlord（5 コイン以下） | Druid、Werewolf、Pooka | |
-| Inheritance の Estate（4 コイン以下を脇に置く） | Druid | Werewolf、Pooka |
+| Band of Misfits（コスト 5 未満） | Bard、Blessed Village、Conclave、Druid、Faithful Hound、Fool、Leprechaun、Necromancer、Pixie、Shepherd、Skulk、Tracker | Cursed Village、Pooka、Sacred Grove、Tormentor、Tragic Hero、Werewolf |
+| Overlord（5 コイン以下） | 上の 12 種と、Cursed Village、Pooka、Sacred Grove、Tormentor、Tragic Hero、Werewolf | |
+| Inheritance の Estate（4 コイン以下を脇に置く） | Band of Misfits の 12 種 | Band of Misfits の 6 種 |
 
+- どれも Supply の王国の Action の札で、Duration でも Command でもないものに限る（E2025）。Secret Cave、Night の札だけを持つ札、Cemetery、Idol は使えない。
 - 従うのは置いたままの札の指示で、その使用も Action の札の使用である。Werewolf は、借りる札が Action フェイズに使われるので +3 Cards になる（BM詳細、IN屋敷）。Night フェイズに使われた時（「Night フェイズ」の節の道筋）は Hex をめくる（読み）。Attack の使用なので、Reaction の時点がある（読み）。
 - Druid は、王国の Druid と同じ脇の3枚を使う。
 - Pooka の廃棄と引く効果は、自分を動かさないので、そのまま働く。
+- Pixie と Tragic Hero は自分を廃棄できず、Wish は Supply にないので置いたまま使えない。札の指示の「場の札」は、使う札（Overlord など）が場にあることに注意する（Leprechaun、Tormentor）。
+- Fate や Doom の札を置いたまま使う時は、Boon と Hex の準備は、Supply にその札があるので済んでいる。
 
 ### Possession
 
@@ -418,15 +638,20 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - 操られたターンに Night で Werewolf を使うと、Hex を受けるのは操る人である。その決定は操る人自身のもので、廃棄した札は脇に置かない。Moat は操る人が自分の手札から公開する。
 - 前から Deluded か Envious を持っていれば、操られたターンの Buy フェイズの始めに返し、そのターンに効く。
 - トークンは受けた人に残る。Debt だけが操る人に行く（POトークン）。
+- 操られた人の Night の札の使用、Hex の相手、Attack の相手は、操られた人から見て決まる。Skulk、Vampire、Raider の相手は操る人である。
+- 操られた人が獲得するはずの札は操る人が得て、獲得で起きること（Cursed Village の Hex、Skulk の Gold、Cemetery の廃棄、Blessed Village の Boon、手札に入る札）は操る人が受ける（読み。AL p.5 と [turn-structure.md](../turn-structure.md) の手順 8.1）。
+- Devil's Workshop と Monastery が数える、操られた人の獲得は 0 である（「このターンに獲得した札」の節）。
+- 操られた人の廃棄した札は脇に置くので、Necromancer は使えない（読み）。
 
 ### Outpost と Caravan
 
 - Outpost のターンも1つのターンである。Night フェイズがあり、前に置いた Boon はそのターンの Clean-up で戻る。The River's Gift の1枚は、3 枚の手札を引いた後に引く（NO p.11。追加ターンの決まりは [turn-structure.md](../turn-structure.md)）。持っている Deluded か Envious は、そのターンの Buy フェイズの始めで返す。
+- 追加ターンでも、Night-Duration の次のターンの効果と Lost in the Woods はそのプレイヤーの次のターンに働く。Outpost のターンが先に来れば、Guardian の守りはその前に終わる。
 - Caravan には、この文書の札との特別な決まりがない。Caravan の次のターンの1枚はターンの始めに引き、Hex は場の Caravan に触れない（読み）。
 
 ### Cheap と Reckless
 
-Trait は Supply の王国の山に付くので、Druid、Werewolf、Pooka の山に付きうる。Cursed Gold と Will-o'-Wisp の山には付かない。
+Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemetery と Night の札だけを持つ札の山、Heirloom と Supply の外の札の山には付かない。以下は Druid、Werewolf、Pooka に付く場合である。ほかの王国の Action の札の山にも同じ決まりで付く。
 
 - Cheap（PL p.7）: その山の札のコストが、ゲームを通して 1 下がる。Druid は 1、Werewolf と Pooka は 4 になる。4 になった Werewolf と Pooka は War の対象になり、Band of Misfits と Inheritance で使える。
 - Reckless（PL p.8、W無謀な）: 1回の使用で指示に2回従い、場から捨てる時は山に戻す。使用は1回なので、Reaction の公開は指示の前に1回で、2回分に効く。
@@ -439,8 +664,9 @@ Trait は Supply の王国の山に付くので、Druid、Werewolf、Pooka の�
 ### 得点とゲームの終了
 
 - State の Miserable と Twice Miserable は、終了の得点で引く（NO p.11）。
-- Boon、Hex、State は「カード」でないので、持ち札の枚数に数えない（NO p.3）。Cursed Gold は持ち札の1枚で、獲得した Curse は −1 点である。
-- この文書の札、Boon、Hex は、勝利点トークンを与えない。Tomb があれば、The Flame's Gift、Pooka、Locusts、War の廃棄で、廃棄したプレイヤーがトークンを得る（EM p.14）。
+- Cemetery は 2 点。Pasture は持っている Estate 1 枚につき 1 点（NO p.9）。脇に置いた札と、Crypt の下の札も持ち札である。
+- Boon、Hex、State は「カード」でないので、持ち札の枚数に数えない（NO p.3）。Heirloom、Spirit、Zombie、Wish、Bat は持ち札に数える。Cursed Gold で獲得した Curse は −1 点である。
+- この文書の札、Boon、Hex は、勝利点トークンを与えない。Tomb があれば、この文書の札、Boon、Hex による廃棄で、廃棄したプレイヤーがトークンを得る（EM p.14）。
 - Curse の山は、Cursed Gold や Plague で空になれば、終了条件の山に数える（D2 p.6）。
 
 ## エンジンのテスト
