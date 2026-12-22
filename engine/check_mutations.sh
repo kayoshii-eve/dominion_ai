@@ -895,7 +895,7 @@ expect junk_dealer_gives_no_coin "test result: FAILED" \
   "edit src/cards/dark_ages/junk_dealer.rs 's/p\.add_coins\(1\);//'" \
   "cards::dark_ages::junk_dealer::"
 expect poor_house_takes_one_coin_at_most "test result: FAILED" \
-  "edit src/cards/dark_ages/poor_house.rs 's/p\.lose_coins\(n\);/p.lose_coins(n.min(1));/'" \
+  "edit src/cards/dark_ages/poor_house.rs 's/\.lose_coins\(n\);/.lose_coins(n.min(1));/'" \
   "cards::dark_ages::poor_house::"
 expect sage_leaves_the_cards_passed_over_on_the_deck "test result: FAILED" \
   "edit src/cards/dark_ages/sage.rs 's/p\.reveal_top\(owner, 1\);\n                p\.then\(Next \{ owner \}\);/p.discard_aside(owner);/'" \

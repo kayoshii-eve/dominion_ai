@@ -4546,11 +4546,13 @@ mod tests {
     /// between two of them: a Treasure Map trashed in a later step is still Count's choice.
     #[test]
     fn a_map_that_count_trashes_with_the_hand_is_counted_once() {
-        let mut g = kit::Game::traits(&["Treasure Map", "Count"], &["Tomb"], &[]);
-        g.arrange(kit::P0, &[id::COUNT, id::COPPER, id::TREASURE_MAP], &[id::COPPER; 5], &[], &[]);
+        let mut g = kit::Game::traits(&["Treasure Map", "Count", "Fishing Village"], &["Tomb"], &[]);
+        let hand = [id::FISHING_VILLAGE, id::COUNT, id::COPPER, id::TREASURE_MAP];
+        g.arrange(kit::P0, &hand, &[id::COPPER; 5], &[], &[]);
         g.action_phase();
         g.set_debt(kit::P0, 1);
-        let choices = [kit::card(id::COUNT), Choice::Mode(2), Choice::Mode(1)];
+        let [village, count] = [id::FISHING_VILLAGE, id::COUNT].map(kit::card);
+        let choices = [village, count, Choice::Mode(2), Choice::Mode(1), Choice::PAY_DEBT];
         let (game, _) = checked(g, &choices, 1);
         assert_eq!(game.failure.map(|f| f.1), None);
         assert_eq!(game.trashes.by, [2, 0]);
