@@ -400,6 +400,25 @@ mod tests {
         assert_eq!((g.size(lost), g.seen(P1, lost, id::DUCHY)), (1, 1));
     }
 
+    /// The possessor who picks which card returns sees it, so goes on knowing the other two.
+    #[test]
+    fn a_possessor_who_picks_the_return_keeps_knowing_the_others() {
+        let cards = [id::HAVEN, id::HAVEN, id::HAVEN, id::GOLD, id::DUCHY, id::ESTATE];
+        let mut g = ready(&cards, &[id::COPPER; 12]);
+        g.arrange(P1, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
+        for aside in [id::GOLD, id::DUCHY, id::ESTATE] {
+            g.play(id::HAVEN);
+            g.play(aside);
+        }
+        g.next_turn();
+        g.play(id::POSSESSION);
+        g.next_turn();
+        assert_eq!((g.turn().1, g.actor()), (TurnKind::Possessed, Some(P1)));
+        assert_eq!((g.size(HELD[0]), g.known(P1, HELD[0])), (3, 3));
+        g.play(id::GOLD);
+        assert_eq!((g.size(HELD[0]), g.known(P1, HELD[0])), (2, 2));
+    }
+
     /// The possessor saw both cards of one Haven go aside. In its owner's next turn they come back
     /// in the order the owner picks, with Tide Pools' discard between them, and the possessor is
     /// not told which came first: the worlds differ in that pick alone.
