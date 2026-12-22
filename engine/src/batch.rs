@@ -1792,25 +1792,12 @@ mod tests {
         assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
     }
 
-    /// One kingdom, whatever cards setup accepts: Chapel trashes, and so does the Event Trade,
-    /// whose pick with the last Buy ends the turn, and with it a game that is over.
-    struct TradeKingdom;
+    /// One kingdom, whatever cards setup accepts: Chapel, which trashes, and the base piles.
+    struct ChapelKingdom;
 
-    impl KingdomRule for TradeKingdom {
+    impl KingdomRule for ChapelKingdom {
         fn generate(&self, _rng: &mut Rng) -> Result<Kingdom, SetupError> {
-            let piles = [
-                "Chapel",
-                "Village",
-                "Smithy",
-                "Market",
-                "Festival",
-                "Laboratory",
-                "Council Room",
-                "Moat",
-                "Workshop",
-                "Remodel",
-            ];
-            Kingdom::from_names(&piles, &["Trade"])
+            Kingdom::from_names(&["Chapel"], &[])
         }
     }
 
@@ -1818,12 +1805,11 @@ mod tests {
     fn a_done_row_gives_the_trash_of_the_ended_game() {
         let n = 8;
         let mut env =
-            VecEnv::new(n, SEED, Rules::default(), Box::new(TradeKingdom), DEFAULT_TURN_LIMIT).expect("n > 0");
+            VecEnv::new(n, SEED, Rules::default(), Box::new(ChapelKingdom), DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
-        let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
-        // Games go on until one trashed a card by the step that ended it, which few do.
-        while ended < 4 * n || (at_last_step == 0 && ended < 2000) {
+        let (mut rng, mut ended, mut trashed) = (Rng::new(SEED), 0, 0);
+        while ended < 4 * n {
             let actions: Vec<u16> = (0..n)
                 .map(|i| {
                     let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[usize::from(c)]).collect();
@@ -1831,7 +1817,6 @@ mod tests {
                 })
                 .collect();
             let kinds: Vec<Vec<CardId>> = env.rows.iter().map(|r| r.kinds.as_slice().to_vec()).collect();
-            let before: Vec<State> = env.rows.iter().map(|r| r.state).collect();
             env.step(&actions, &mut a.buffers()).unwrap();
             for e in env.ended() {
                 let at = e.row * encode::KINDS..(e.row + 1) * encode::KINDS;
@@ -1840,16 +1825,31 @@ mod tests {
                     let held = kinds[e.row].get(k).map_or(0, |&c| i16::from(view.known(Zone::Trash, c)));
                     assert_eq!(count, held, "row {}, slot {k}", e.row);
                     trashed += i64::from(count);
-                    let earlier = before[e.row].observe(Player::P0);
-                    at_last_step += i64::from(
-                        kinds[e.row].get(k).is_some_and(|&c| count > i16::from(earlier.known(Zone::Trash, c))),
-                    );
                 }
                 ended += 1;
             }
         }
         assert!(trashed > 0, "no ended game had a card in the trash");
-        assert!(at_last_step > 0, "no game trashed a card by the step that ended it");
+
+        // The trash of the step that ends a game, which random answers may never reach: no
+        // Province is left and nothing costs 0, so Chapel's last pick ends the turn and the game.
+        let mut g = crate::selfcheck::kit::Game::new(&["Chapel"]);
+        for (card, held) in [(id::PROVINCE, 8), (id::COPPER, 46), (id::CURSE, 10)] {
+            g.drain(card, held);
+        }
+        g.arrange(Player::P0, &[id::CHAPEL, id::ESTATE], &[id::ESTATE; 2], &[], &[]);
+        g.action_phase();
+        g.play(id::CHAPEL);
+        let (mut obs, mut mask) = (vec![0; encode::LEN], vec![false; Choice::SPACE]);
+        let wrote = actor_row(&g.s, &env.rows[0].kinds, &mut obs, &mut mask).expect("encodes").expect("a decision");
+        (env.rows[0].state, env.rows[0].offered) = (g.s, wrote.offered);
+        let mut actions: Vec<u16> =
+            (0..n).map(|i| a.mask(i).iter().position(|&legal| legal).expect("a legal choice") as u16).collect();
+        actions[0] = Choice::Card(id::ESTATE).index();
+        env.step(&actions, &mut a.buffers()).unwrap();
+        assert!(a.done[0], "the pick ends the game");
+        let estate = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE);
+        assert_eq!((env.ended()[0].row, a.ended_trash[estate.expect("a base pile")]), (0, 1));
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
