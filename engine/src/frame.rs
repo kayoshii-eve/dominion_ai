@@ -478,7 +478,8 @@ impl Holds for Frame {
 /// The engine's frames (`turn.rs`). Every variant and every step is matched by its fields, so a
 /// new one does not compile until it is declared here. A step that names a card is planned and
 /// not run yet; the steps a hook plans run before the next decision unless the hook planned a
-/// decision ahead of them, and no card setup accepts does that with a step that names a card.
+/// decision ahead of them or one of them opens a window that asks. A gain can wait below a
+/// decision when an effect plans more than one step.
 impl Holds for EngineFrame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
         match self {
@@ -560,8 +561,9 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         }
         Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
+        // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
+        Step::Gain { player: _, card: _, to: _ } => {}
         Step::Reveal { player: _, card: _ }
-        | Step::Gain { player: _, card: _, to: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
