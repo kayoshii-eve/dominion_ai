@@ -1,5 +1,5 @@
-"""City Quarter, Royal Blacksmith, Delve and Windfall through ``Game``: a policy plays both cards
-and buys both Events. The Empires cards that give victory tokens are refused: a row has no field
+"""City Quarter, Royal Blacksmith, Legionary, Delve, Windfall, Advance and Banquet through ``Game``:
+a policy plays the cards and buys the Events. The Empires cards that give victory tokens are refused: a row has no field
 for the tokens."""
 
 import pytest
@@ -14,16 +14,16 @@ KINGDOM = [
     "Smithy",
     "Market",
     "Festival",
-    "Cellar",
+    "Legionary",
     "Workshop",
     "Moat",
     "Militia",
 ]
-EVENTS = ["Delve", "Windfall"]
+EVENTS = ["Delve", "Windfall", "Advance", "Banquet"]
 
 
 def test_a_game_with_the_cards_and_events_is_played_and_encoded():
-    names = ["City Quarter", "Royal Blacksmith", *EVENTS]
+    names = ["City Quarter", "Royal Blacksmith", "Legionary", *EVENTS]
     taken = {choice_of(name): 0 for name in names}
     for seed in range(40):
         g = dm.Game(KINGDOM, seed, landscapes=EVENTS)

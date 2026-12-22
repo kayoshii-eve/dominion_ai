@@ -1376,8 +1376,9 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
 - 自己検査のプール 42（`MAT_POOL`）: プール 40 と Island、Native Village、Haven、Treasure Map。それより小さい番号のプールの対局は変わらない。
 - 独立の記録（`MatRecord`、`selfcheck/mats.rs`）: 選択と公開のログから、各マットと Haven の群にあるはずの札を数え、1手ごとに区画と比べる。Treasure Map は、この札と手札の札の2枚の廃棄と Gold の獲得の数を比べる。
-- 自己検査のプール 45（`EMPIRES_POOL`）: プール 40 と、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Event の Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth。Event はほかの引きの後に、王国に残るランドスケープの数（全部で 6 まで）を上限に、0 を含めて一様に選んだ数だけ引くので、40 までのプールの対局は変わらない。このプールの王国 20,000 で準備が拒むのは 0 で、上限の最大は、フレームの積みが 250（`STACK_CAP` は 256）、保留効果が 14、場の記録が 115 だった（`Kingdom::capacity` を回す一時のテストで測った）。
-- 独立の記録（`EmpiresRecord`）: 上の 10 枚のどれかがある対局で、選択と公開のログから数える。与える勝利点トークンは、対局の終わりに `TrashRecord` が Tomb の分と合わせて比べる。Event の購入で得る札、手札から使った4枚と Sacrifice の廃棄と Event の購入で変わる Action、Buy、コイン、引いた枚数、Royal Blacksmith が捨てた Copper は、1手ごとに比べる。窓の決定で止まった手と、Way のある対局の使用は比べない。
+- 自己検査のプール 45（`EMPIRES_POOL`）: プール 40 と、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Event の Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Event の Advance、Banquet。Event はほかの引きの後に、王国に残るランドスケープの数（全部で 6 まで）を上限に、0 を含めて一様に選んだ数だけ引くので、40 までのプールの対局は変わらない。このプールから生成した王国は準備が断らない。Legionary、Advance、Banquet は、フレームの積みの上限の最大を上げない（`Kingdom::stack_bound` を回す一時のテストで測った。Event はフレームの上限を持たない）。積みが `STACK_CAP` を超える組になるランドスケープは、生成（`with_ways`）が足さない。
+- 独立の記録（`EmpiresRecord`）: 上の Empires の札か Event がある対局で、選択と公開のログから数える。与える勝利点トークンは、対局の終わりに `TrashRecord` が Tomb の分と合わせて比べる。Event の購入で得る札、手札から使った5枚と Sacrifice の廃棄と Event の購入で変わる Action、Buy、コイン、引いた枚数、Royal Blacksmith が捨てた Copper は、1手ごとに比べる。Advance と Banquet で選んで得る札は、種別とコストの上限を比べる。Legionary の Gold の公開の後は、相手の手札の枚数を比べる（Moat を公開した相手は除く）。窓の決定で止まった手と、Way のある対局の使用は比べない。
+- Debt の記録（`DebtRecord`）: 全部の対局で、購入と返済の手だけから各プレイヤーの Debt を数え、1手ごとに比べる。購入は、そのターンを操る人に印刷の Debt を足す。返済は手番の人から 1 を引く。手番の人が Debt を持つ間の購入は失敗にする。
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。
 - 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。Duration を使い直した Throne Room が場に残ることも比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
@@ -1418,13 +1419,13 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ## 符号化の行の単位
 
-行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国の全部を、学習側が遊べる。`VERSION` は 3 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 3」の節にある。
+行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国のうち、符号化が拒むもの（勝利点トークンを与える札、Druid、Island、Haven、Native Village のある王国。[batch-and-python.md](batch-and-python.md) の「版 3」）を除いて、学習側が遊べる。`VERSION` は 3 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 3」の節にある。
 
 ### 決めたこと
 
 - 観測の読み手はどれも公開の状態をそのまま返し、`State` の欄は変えない。行のための読み手は、`Observation::debt(p)`、`Observation::landscapes()`、ターンの読み手（`actions`、`buys`、`coins`、`potions`、`bought`、`outpost_turn`、`possessed_turn`、`previous_turn_same_player`、`outpost_played`、`no_action_buys`、`envious_treasure`、`cleanup_draw`、`plays`）である。ターンの種類は2つの真偽の読み手にした。`TurnKind` は crate の外に出していない。
 - 区画は Possession の廃棄置き場の 2 つ（`Zone::PossessedTrash`）を含む 16 である。行は 2,090 個である。
-- `check_setup` はランドスケープを拒まない。
+- `check_setup` が拒むランドスケープは、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth である。
 - ランドスケープのために合法手の欄は足さない。Way の選択は、ターンの構造が `step` 2 で尋ね、合法手は Stop と Way のカード番号の 2 つである。Event を買う答えは、Buy の決定の合法手にカード番号で並ぶ。どちらもテストが行で確かめる。
 
 ### 速さ（`actor_row` の中央値）

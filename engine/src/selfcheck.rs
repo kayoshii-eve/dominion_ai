@@ -205,12 +205,12 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
-/// `SEASIDE_POOL` and the Empires cards that needed nothing new of the kernel: pool 45. About
-/// half the pile cards are older, so each new pile card is in about one kingdom in five, and
-/// each of its Events in the games `with_ways` draws it for.
-pub const EMPIRES_POOL: [&str; 62] = joined(&SEASIDE_POOL, &EMPIRES);
+/// `SEASIDE_POOL` and the Empires cards that needed nothing new of the kernel: pool 45. Most of
+/// its pile cards are older, so each new pile card is in about one kingdom in five, and each of
+/// its Events in the games `with_ways` draws it for.
+pub const EMPIRES_POOL: [&str; 65] = joined(&SEASIDE_POOL, &EMPIRES);
 
-const EMPIRES: [&str; 10] = [
+const EMPIRES: [&str; 13] = [
     "City Quarter",
     "Royal Blacksmith",
     "Sacrifice",
@@ -221,10 +221,14 @@ const EMPIRES: [&str; 10] = [
     "Ritual",
     "Wedding",
     "Salt the Earth",
+    "Legionary",
+    "Advance",
+    "Banquet",
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 6] = ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth"];
+const EVENTS: [&str; 8] =
+    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
@@ -249,7 +253,7 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 73] = joined(&WITHOUT_EMPIRES, &EMPIRES);
+pub const EVERY_CARD: [&str; 76] = joined(&WITHOUT_EMPIRES, &EMPIRES);
 
 const WITHOUT_EMPIRES: [&str; 63] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS);
 
@@ -602,7 +606,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 15] = [
+const TRASHING: [(CardId, u8); 16] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -618,6 +622,7 @@ const TRASHING: [(CardId, u8); 15] = [
     (id::SACRIFICE, 0),
     (id::RITUAL, 1),
     (id::SALT_THE_EARTH, 0),
+    (id::ADVANCE, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -827,10 +832,12 @@ impl OwedRecord {
 }
 
 /// The Empires Events, in the order the report prints them.
-const BOUGHT_EVENTS: [CardId; 6] = [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
+const BOUGHT_EVENTS: [CardId; 8] =
+    [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH, id::ADVANCE, id::BANQUET];
 
 /// The Empires kingdom cards whose counts `EmpiresRecord` keeps.
-const EMPIRES_PLAYS: [CardId; 4] = [id::CITY_QUARTER, id::ROYAL_BLACKSMITH, id::SACRIFICE, id::CHARIOT_RACE];
+const EMPIRES_PLAYS: [CardId; 5] =
+    [id::CITY_QUARTER, id::ROYAL_BLACKSMITH, id::SACRIFICE, id::CHARIOT_RACE, id::LEGIONARY];
 
 /// The games with an Empires card: the times each Event of `BOUGHT_EVENTS` was bought, the
 /// victory tokens the cards and Events owe, and the steps whose counts were compared. Printed
@@ -841,15 +848,48 @@ pub struct Empires {
     pub bought: [u64; BOUGHT_EVENTS.len()],
     pub tokens: u64,
     pub checked: u64,
+    /// Legionary's Attacks whose victim's hand was compared.
+    pub attacks: u64,
 }
 
 impl Empires {
     fn absorb(&mut self, later: &Empires) {
-        let Empires { games, bought, tokens, checked } = *later;
+        let Empires { games, bought, tokens, checked, attacks } = *later;
         self.games += games;
         self.bought.iter_mut().zip(bought).for_each(|(n, x)| *n += x);
         self.tokens += tokens;
         self.checked += checked;
+        self.attacks += attacks;
+    }
+}
+
+/// Debt, from the purchases and payments alone (`docs/rules/cards/empires.md`, Debt): a purchase
+/// gives the turn's controller the printed Debt of what is bought and the other player none, a
+/// payment takes one from the turn's player, nothing is bought while the turn's player holds
+/// Debt, and nothing else changes anybody's Debt: no card here gives any.
+#[derive(Clone, Copy, Debug, Default)]
+struct DebtRecord([i64; Player::COUNT]);
+
+impl DebtRecord {
+    fn of(s: &State) -> DebtRecord {
+        DebtRecord([Player::P0, Player::P1].map(|p| i64::from(s.tokens[p.index()].debt)))
+    }
+
+    /// The first difference after the choice `c` of `d`, made in `before`, led to `s`.
+    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+        let player = before.turn.player;
+        let controller = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
+        let mut wrong = None;
+        if c == Choice::PAY_DEBT {
+            self.0[player.index()] -= 1;
+        } else if let (Asker::Turn(Phase::Buy), 0, Choice::Card(bought)) = (d.kind.asker, d.kind.step, c) {
+            if self.0[player.index()] > 0 {
+                wrong = Some(format!("{bought:?} bought by a player who holds Debt"));
+            }
+            self.0[controller.index()] += info(bought).cost.map_or(0, |c| i64::from(c.debt));
+        }
+        let held = DebtRecord::of(s).0;
+        wrong.or_else(|| (held != self.0).then(|| format!("{held:?} Debt, {:?} by the purchases and payments", self.0)))
     }
 }
 
@@ -876,6 +916,10 @@ struct EmpiresRecord {
     /// Chariot Race's card drawn and shown, until the other top card shows.
     mine: Option<CardId>,
     due: Due,
+    /// A player revealed Moat against the latest play.
+    immune: bool,
+    /// Legionary's victim, whose Attack is running, and the cards that hand should end with.
+    attack: Option<(Player, u16)>,
 }
 
 impl EmpiresRecord {
@@ -931,7 +975,15 @@ impl EmpiresRecord {
                 self.due.actions += times;
                 self.due.drawn += times;
             }
+            Some(id::LEGIONARY) => self.due.coins += 3 * times,
             _ => {}
+        }
+        // A Gold shown: the victim ends with two cards at most, and one drawn card more.
+        if step == (Asker::Card(id::LEGIONARY), 0) && chosen == Some(id::GOLD) && !self.immune {
+            let victim = d.subject.other();
+            let held = before.size(Loc::Hand(victim));
+            let more = held > 2 || before.size(Loc::Deck(victim)) + before.size(Loc::Discard(victim)) > 0;
+            self.attack = Some((victim, held.min(2) + u16::from(more)));
         }
         let types = |c: CardId| s.slot_of(c).map(|k| s.types_of(k));
         let cost = |c: CardId| s.slot_of(c).map(|k| s.cost_of(k));
@@ -946,9 +998,11 @@ impl EmpiresRecord {
                 Entry::Played { card, .. } => {
                     self.latest = Some(*card);
                     self.mine = None;
+                    self.immune = false;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => match (verb, self.latest) {
                     (Verb::Draw, _) => drawn += i64::from(*count),
+                    (Verb::Reveal, _) if cards.contains(&id::MOAT) => self.immune = true,
                     // A card is drawn for each Action held.
                     (Verb::RevealHand, Some(id::CITY_QUARTER)) => {
                         let actions = cards.iter().filter(|&&c| types(c).is_some_and(|t| t.has(Types::ACTION)));
@@ -1009,7 +1063,10 @@ impl EmpiresRecord {
                             self.tokens[player.index()] += 1;
                             gains = one(id::GOLD);
                         }
-                        _ => self.tokens[player.index()] += 1,
+                        id::SALT_THE_EARTH => self.tokens[player.index()] += 1,
+                        // Banquet's third card is the player's choice, held below to its limit.
+                        id::BANQUET => gains = vec![id::COPPER; usize::from(left(id::COPPER).min(2))],
+                        _ => {}
                     }
                 }
                 _ => {}
@@ -1019,8 +1076,71 @@ impl EmpiresRecord {
         if let Some(n) = coppers.filter(|&n| n != 0) {
             return Some(format!("Royal Blacksmith left {n} Coppers of the hand it showed"));
         }
-        if event.is_some() && gained != gains {
+        // What Advance and Banquet let their buyer gain: an Action card up to six coins, a card that
+        // is no Victory card up to five, neither with a Potion or Debt in its cost.
+        let offered = |of: CardId, k: crate::ids::Slot| {
+            let (t, price) = (before.types_of(k), before.cost_of(k));
+            let (kind, most) = match of {
+                id::ADVANCE => (t.has(Types::ACTION), 6),
+                _ => (!t.has(Types::VICTORY), 5),
+            };
+            kind && !price.potion && price.debt == 0 && price.coins <= most
+        };
+        let may = |of: CardId, c: CardId| before.slot_of(c).is_some_and(|k| offered(of, k));
+        // A step that reached the turn's next decision has made every gain the card owes.
+        let over = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        let owes = |of: CardId| {
+            let supply = before.kinds.slots().filter(|&k| before.in_supply(k));
+            over && { supply }
+                .any(|k| before.count(Loc::Supply, k) > u8::from(before.id(k) == id::COPPER) * 2 && offered(of, k))
+        };
+        let picked = match step {
+            (Asker::Card(of @ id::ADVANCE), 1) | (Asker::Card(of @ id::BANQUET), 0) => chosen.map(|c| (of, c)),
+            _ => None,
+        };
+        if let Some((of, pick)) = picked.filter(|&(of, pick)| !may(of, pick) || gained != [pick]) {
+            return Some(format!("{of:?} let {pick:?} be picked and gained {gained:?}"));
+        }
+        if step == (Asker::Card(id::ADVANCE), 0) {
+            if let Some(trashed) = chosen {
+                if !types(trashed).is_some_and(|t| t.has(Types::ACTION)) {
+                    return Some(format!("Advance trashed {trashed:?}, no Action"));
+                }
+                if gained.is_empty() && owes(id::ADVANCE) {
+                    return Some("Advance trashed an Action and gained nothing".to_string());
+                }
+            }
+        }
+        if event == Some(id::BANQUET) {
+            let extra = gained.strip_prefix(gains.as_slice());
+            let fits = extra.is_some_and(|x| match x {
+                [] => !owes(id::BANQUET),
+                [one] => may(id::BANQUET, *one),
+                _ => false,
+            });
+            if !fits {
+                return Some(format!("Banquet gained {gained:?}, {gains:?} and one card by its text"));
+            }
+        } else if event.is_some() && gained != gains {
             return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
+        }
+        let picking = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 2;
+        if !s.decision().is_some_and(picking) {
+            if let Some((victim, want)) = self.attack.take() {
+                self.counts.attacks += 1;
+                let held = s.size(Loc::Hand(victim));
+                if held != want {
+                    return Some(format!("Legionary left its victim {held} cards, {want} by its text"));
+                }
+            }
+        }
+        // Legionary's coins come before it asks for the Gold.
+        let asks_gold = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 0;
+        if play == Some(id::LEGIONARY) && s.decision().is_some_and(asks_gold) {
+            let (has, want) = (s.turn.coins, before.turn.coins + 3);
+            if has != want {
+                return Some(format!("Legionary left {has} coins, {want} by its text"));
+            }
         }
         // Its gifts alone follow the trash when the card was played from the hand with nothing left
         // to follow: the phase, the play and the choice. A replay below would act in the same step.
@@ -2187,6 +2307,7 @@ impl fmt::Display for Report {
             for (event, n) in BOUGHT_EVENTS.iter().zip(e.bought) {
                 write!(f, " {}={n}", event.name().replace(' ', "_"))?;
             }
+            write!(f, " attacks={}", e.attacks)?;
             writeln!(f)?;
         }
         let t = &self.mats;
@@ -2843,6 +2964,7 @@ struct Game {
     owed: OwedRecord,
     druid: Option<DruidRecord>,
     empires: Option<EmpiresRecord>,
+    debts: DebtRecord,
     mats: Option<MatRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
@@ -2999,6 +3121,7 @@ impl Game {
             owed: OwedRecord::default(),
             druid: DruidRecord::of(s),
             empires: EmpiresRecord::of(s),
+            debts: DebtRecord::of(s),
             mats: MatRecord::of(s),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
@@ -3105,6 +3228,10 @@ impl Game {
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
+        let debt = self.debts.differs(&before, s, d, c);
+        if self.failure.is_none() {
+            self.failure = debt.map(|e| (Failure::Invariant, e));
+        }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
@@ -3452,6 +3579,20 @@ mod tests {
     use crate::frame::Frame;
     use crate::ids::Slot;
     use crate::turn::{offers_debt, score, About, When, Window};
+
+    /// A purchase that leaves the buyer's Debt as it was, and a purchase by a player in Debt.
+    #[test]
+    fn the_debt_record_fails_a_purchase_that_gives_no_debt() {
+        let mut g = kit::Game::new(&["City Quarter"]);
+        g.buy_phase(Player::P0, &[id::GOLD]);
+        let d = g.s.decision().expect("the Buy decision");
+        let bought = Choice::Card(id::CITY_QUARTER);
+        let unpaid = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, bought);
+        assert!(unpaid.is_some_and(|w| w.contains("by the purchases")));
+        g.set_debt(Player::P0, 1);
+        let indebted = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, Choice::Card(id::COPPER));
+        assert!(indebted.is_some_and(|w| w.contains("holds Debt")));
+    }
 
     /// The last mode is paying off Debt and nothing else (`Choice::PAY_DEBT`, Q-0021). Games of
     /// both agents over every accepted card, every decision returned: at each decision, as it is

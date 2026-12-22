@@ -147,10 +147,11 @@ impl Runs {
 /// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), Pooka with its Heirloom Cursed Gold
 /// (Dominion-Nocturne-Rules p.7, p.9), and Druid with the twelve Boons and Will-o'-Wisp
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9); and the landscapes Way of the Mouse, Inheritance,
-/// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
+/// Cheap, Reckless and Tomb; the Empires cards and Events that pool 45 adds
+/// (`selfcheck::EMPIRES_POOL`). A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 95] = [
+const RUNS: [Runs; 98] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -319,6 +320,13 @@ const RUNS: [Runs; 95] = [
     row(id::RITUAL, 0, 0, 0),
     row(id::WEDDING, 0, 0, 0),
     row(id::SALT_THE_EARTH, 0, 0, 0),
+    // The ask; the answer's trash and its window under the gain ask.
+    row(id::ADVANCE, 0, 0, 0),
+    // Two gains over the ask.
+    row(id::BANQUET, 0, 0, 0),
+    // The coins, the ask; the answer's reveal and the Attack; per victim the discard over the
+    // draw, with its shuffle window and the draw again: 3.
+    row(id::LEGIONARY, 2, 3, 0),
     // The Action, the draw, `Drawn` below it; then the two reveals over `Shown`: 3.
     row(id::CHARIOT_RACE, 3, 3, 0),
     // Answer: the trash, then its window over the draw, the Actions and the tokens of a card with
@@ -1156,9 +1164,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            73,
+            76,
             "the whole base set, nineteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and the Empires cards"
+             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and thirteen Empires cards"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1205,7 +1213,16 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            let events = [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
+            let events = [
+                id::DELVE,
+                id::WINDFALL,
+                id::DOMINATE,
+                id::RITUAL,
+                id::WEDDING,
+                id::SALT_THE_EARTH,
+                id::ADVANCE,
+                id::BANQUET,
+            ];
             if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) || events.contains(&r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark: a trigger only.

@@ -12,7 +12,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
-エンジンは Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
+エンジンは Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。本文や別の出典で確かめられなかった数には「未確認、Q-0090」と書く。
 
 ## 共通の決まり
@@ -176,7 +176,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Legionary（コスト 5、Action・Attack、EM p.9）
 
-- +3 コイン（未確認、Q-0090）。手札の Gold を1枚公開してもよい。公開したら、相手は手札が 2 枚になるまで捨て、その後 1 枚引く。
+- +3 コイン（EM21 p.9）。手札の Gold を1枚公開してもよい。公開したら、相手は手札が 2 枚になるまで捨て、その後 1 枚引く。
 - Moat などの反応は、Gold を公開するか決める前に行う（EM p.9）。
 - 相手の手札がもともと 2 枚以下でも、捨てずに 1 枚引くと読む。捨てる札は相手が選ぶ。相手が何枚かを捨てた時、もう一方には枚数と一番上の札だけが見える（Q-0009、[turn-structure.md](../turn-structure.md) の手順 8.3）。引いた札は本人だけに見える。
 - Throne Room で2回使うと、毎回 Gold の公開を決める。2回とも公開すると、相手は 2 枚に減らして 1 枚引き、また 2 枚に減らして 1 枚引くので 3 枚になる。
@@ -338,7 +338,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Advance（コスト 0、Event、EM p.11）
 
-- 手札の Action を1枚廃棄してもよい。廃棄したら、コスト 6 以下（未確認、Q-0090）の Action を1枚獲得する。廃棄しなければ何もない（EM p.11）。
+- 手札の Action を1枚廃棄してもよい。廃棄したら、コスト 6 以下（EM21 p.11）の Action を1枚獲得する。廃棄しなければ何もない（EM p.11）。
 - 獲得できる札は、コストに Debt や Potion がなく、一番上が Action の山の札である。当てはまる札があれば獲得は必須である。
 
 ### Annex（コスト 8 Debt、Event、EM p.11）
@@ -349,7 +349,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Banquet（コスト 3、Event、EM p.11）
 
-- Copper を 2 枚獲得し、その後、勝利点カードでないコスト 5 以下（未確認、Q-0090）の札を1枚獲得する。
+- Copper を 2 枚獲得し、その後、勝利点カードでないコスト 5 以下（EM21 p.11）の札を1枚獲得する。
 - Copper の山が空でも後の獲得はする（EM p.11）。
 
 ### Conquest（コスト 6、Event、EM p.11）

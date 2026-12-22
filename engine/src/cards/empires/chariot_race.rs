@@ -203,8 +203,6 @@ mod tests {
         assert_eq!((g.turn().1, g.coins(), g.vp_tokens()), (TurnKind::Possessed, 1, [0, 1]));
     }
 
-    /// What is under the two cards shown stays unknown: the worlds swap a card under the top of
-    /// each deck.
     /// Two cards of one kind drawn and shown are two the other player knows of.
     #[test]
     fn a_second_card_of_a_kind_shown_is_known_too() {
@@ -214,6 +212,8 @@ mod tests {
         assert_eq!(g.s.observe(P1).known(crate::Zone::Hand(P0), id::GOLD), 2);
     }
 
+    /// What is under the two cards shown stays unknown: the worlds swap a card under the top of
+    /// each deck.
     #[test]
     fn the_cards_under_the_tops_stay_hidden() {
         for mine_differs in [true, false] {

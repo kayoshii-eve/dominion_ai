@@ -637,7 +637,7 @@ expect play_all_plays_cursed_gold "test result: FAILED" \
   "edit src/cards/nocturne/cursed_gold.rs 's/Autoplay::Unsafe/Autoplay::Safe/'" \
   "played_it_gives_three_coins_and_a_curse_and_play_all_never_plays_it"
 expect tomb_game_encoded "test result: FAILED" \
-  "edit src/encode.rs 's/find\(\|&&c\| c == id::TOMB\)/find(|\&\&c| c == id::TOMB \&\& false)/'" \
+  "edit src/encode.rs 's/\[id::TOMB, id::CHARIOT_RACE/[id::CHARIOT_RACE, id::CHARIOT_RACE/'" \
   "a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not"
 expect trash_record_blind_to_the_tokens "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(tokens != owed\)\.then/(tokens.len() != owed.len()).then/'" \
@@ -945,6 +945,23 @@ expect salt_the_earth_takes_any_supply_card "test result: FAILED" \
 expect empires_token_game_encoded "test result: FAILED" \
   "edit src/encode.rs 's/TOKEN_GIVERS\.iter\(\)\.find/[id::TOMB].iter().find/'" \
   "a_game_that_can_give_victory_tokens_is_refused_by_the_encoding"
+# Legionary cutting the hand to three, or drawing its victim nothing; Advance gaining a card that is no Action; Banquet
+# gaining a Victory card; the self-check's Debt record blind to a purchase.
+expect legionary_leaves_three_cards "test result: FAILED" \
+  "edit src/cards/empires/legionary.rs 's/saturating_sub\(2\)/saturating_sub(3)/'" \
+  "cards::empires::legionary::"
+expect legionary_victim_draws_nothing "test result: FAILED" \
+  "edit src/cards/empires/legionary.rs 's/p\.draw\(victim, 1\);/p.draw(victim, 0);/'" \
+  "cards::empires::legionary::"
+expect advance_gains_any_card "test result: FAILED" \
+  "edit src/cards/empires/advance.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && //'" \
+  "cards::empires::advance::"
+expect banquet_gains_a_victory_card "test result: FAILED" \
+  "edit src/cards/empires/banquet.rs 's/!s\.types_of\(card\)\.has\(Types::VICTORY\) && //'" \
+  "cards::empires::banquet::"
+expect debt_record_takes_no_purchase "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.0\[controller\.index\(\)\] \+= /self.0[controller.index()] += 0 * /'" \
+  "the_debt_record_fails_a_purchase_that_gives_no_debt"
 if [[ $list == yes ]]; then
   exit 0
 fi
