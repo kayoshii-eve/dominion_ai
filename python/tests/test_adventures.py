@@ -39,7 +39,7 @@ def test_games_with_the_cards_run_to_their_end_and_show_the_mats():
                 choice = int(rng(None, mask[None])[0])
             taken.add(wanted.get(choice, ""))
             g.step(choice)
-            obs = g.observe(0)
+            obs = g.observe(0)[0]
             seen.update(c for c in ("Copper", "Distant Lands") if on_a_mat(obs, c))
         assert g.over
         if taken >= set(CARDS) and seen == {"Copper", "Distant Lands"}:
