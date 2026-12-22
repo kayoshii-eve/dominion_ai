@@ -1,7 +1,9 @@
-"""``dominion.learn.ppo`` and examples/train_solitaire.py: the loss against it written out, the
-bookkeeping of decisions that wait for their outcome, and that a run can be repeated and resumed."""
+"""``dominion.learn.ppo``, ``dominion.learn.imitate`` and examples/train_solitaire.py: the losses
+against them written out, the bookkeeping of decisions that wait for their outcome, what imitation
+collects and fits, and that a run can be repeated and resumed."""
 
 import copy
+import hashlib
 import importlib.util
 import json
 import math
@@ -14,15 +16,15 @@ import pytest
 torch = pytest.importorskip("torch")
 
 import dominion as dm  # noqa: E402
-from dominion import layout, solitaire  # noqa: E402
+from dominion import evolved, layout, solitaire  # noqa: E402
 from dominion.bots import View  # noqa: E402
-from dominion.learn import ppo  # noqa: E402
+from dominion.learn import imitate, ppo  # noqa: E402
 from dominion.evaluate import evaluate  # noqa: E402
 from dominion.learn.features import featurize  # noqa: E402
 from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
 from dominion.learn.ppo import Collector, Config, Decisions, Trainer, estimate, update  # noqa: E402
 from dominion.policies import BigMoney  # noqa: E402
-from dominion.solitaire_env import Resolved, SolitaireEnv  # noqa: E402
+from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter  # noqa: E402
 
 FIRST_GAME = solitaire.SETS["First Game"]
 
@@ -60,7 +62,7 @@ def hand_batch(model: PolicyValueNet, n: int = 32) -> Decisions:
     action = torch.multinomial(log_policy.exp(), 1, generator=torch.Generator().manual_seed(1))
     zeros = np.zeros(n, np.float32)
     logp = log_policy.gather(1, action)[:, 0].numpy()
-    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros)
+    return Decisions(np.arange(n), obs, mask, action[:, 0].numpy(), logp, value.numpy(), zeros, zeros, zeros)
 
 
 def config(**changes) -> Config:
@@ -235,6 +237,67 @@ def test_the_bonuses_of_an_episode_from_a_decision_on_sum_to_minus_its_potential
     assert phi.max() > 16 and (phi[plain.batch.id < len(first)] == 0).all()
     np.testing.assert_allclose(shaped.returns[keep], (plain.returns - weight * phi)[keep], rtol=0, atol=1e-4)
     assert np.array_equal(plain.turns, shaped.turns)
+
+
+def engine_rollouts(cap, bonus=0.0, action_bonus=0.0, potential=None):
+    """One long rollout of the Village and Council Room rule of Deck Top, with all values 0, and
+    which of its decisions belong to an episode that ended in it."""
+    env = SolitaireEnv(8, 5, solitaire.SETS["Deck Top"], 2, cap)
+    bot, game_of = evolved.bot_of("Deck Top", 1), {}
+
+    def answer(obs, mask):
+        game_of.update(zip(env.ids.tolist(), env.game.tolist()))
+        zeros = np.zeros(len(obs), np.float32)
+        return bot(obs, mask), zeros, zeros
+
+    rollout = Collector(env, 8, potential).rollout(answer, 600, 1.0, 1.0, bonus, action_bonus)
+    keep = np.array([game_of[i] in set(rollout.game.tolist()) for i in rollout.batch.id.tolist()])
+    return rollout, keep, game_of
+
+
+def test_the_action_bonus_pays_for_each_action_played_and_stays_out_of_the_turns():
+    cap, weight = 26, 0.5
+    plain, keep, game_of = engine_rollouts(cap)
+    paid, _, _ = engine_rollouts(cap, action_bonus=weight)
+    assert np.array_equal(plain.batch.id, paid.batch.id)
+    assert np.array_equal(plain.turns, paid.turns) and np.array_equal(plain.reached, paid.reached)
+    games = 1 + max(plain.game.tolist())
+    meter = TurnMeter(games, cap)
+    evaluate(evolved.bot_of("Deck Top", 1), solitaire.SETS["Deck Top"], 2, 5, games, cap=cap, rows=8, meter=meter)
+    last = dict(zip(plain.game.tolist(), plain.turns.astype(int).tolist()))
+    bonus = paid.returns - plain.returns
+    first = {}
+    for i, b in sorted(zip(plain.batch.id[keep].tolist(), bonus[keep].tolist())):
+        first.setdefault(game_of[i], b)
+    want = {g: weight * np.maximum(meter.table[g, 1 : last[g] + 1, 0], 0).sum() for g in first}
+    assert max(want.values()) > 5 * weight and first == pytest.approx(want, abs=1e-4)
+
+
+def test_the_money_potentials_bonuses_sum_to_minus_the_potential_of_the_first_state():
+    cap, weight = 26, 0.5
+    potential = Trainer(config(money_potential=2.0)).potential
+    plain, keep, _ = engine_rollouts(cap, potential=potential)
+    shaped, _, _ = engine_rollouts(cap, bonus=weight, potential=potential)
+    phi = plain.batch.phi
+    # 7 Coppers in 10 cards: 3.5 coins a turn at the start of every game.
+    assert (phi[plain.batch.id < 8] == 7.0).all() and phi.max() > 12
+    np.testing.assert_allclose(shaped.returns[keep], (plain.returns - weight * phi)[keep], rtol=0, atol=1e-4)
+    assert np.array_equal(plain.turns, shaped.turns)
+
+
+def test_the_action_bonus_falls_to_0_at_its_point_and_the_run_then_trains_on_the_goal_alone():
+    paid = config(action_bonus=0.4, action_bonus_decisions=100)
+    weights_at = [ppo.action_weight(paid, d) for d in (0, 50, 100, 101, 10_000)]
+    assert weights_at == pytest.approx([0.4, 0.2, 0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="action_bonus_decisions"):
+        Trainer(config(action_bonus=0.4))
+    runs = {}
+    for name, c in (("plain", config()), ("paid", paid)):
+        trainer = Trainer(c)
+        trainer.decisions = 100
+        assert trainer.step()["action_bonus"] == 0.0
+        runs[name] = weights(trainer)
+    assert all(torch.equal(a, b) for a, b in zip(runs["plain"], runs["paid"]))
 
 
 class Scripted:
@@ -428,3 +491,185 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     (tmp_path / "parts" / "final.json").write_text("{}")
     with pytest.raises(SystemExit, match="move it to another name"):
         train(tmp_path / "parts", 200, "--final-seed", "10003")
+    # A new run from another task's weights: with a learning rate of 0 it keeps them.
+    source = tmp_path / "whole" / "checkpoint.pt"
+    started = train(tmp_path / "from", 100, "--goal 6 --lr 0", f"--init-from {source}")
+    assert all(torch.equal(started["model"][k], v) for k, v in whole["model"].items())
+    assert json.loads(started["config"])["init_from"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    with pytest.raises(SystemExit, match="other arguments"):
+        train(tmp_path / "from", 200, "--goal 6 --lr 0")
+
+
+def rule():
+    return evolved.bot_of("First Game", 5)
+
+
+@pytest.mark.parametrize("network", [False, True])
+def test_each_example_holds_the_rules_answer_to_its_own_row(network):
+    c = config(goal=5, cap=20)
+    actor = imitate.sampled(net(), 3) if network else None
+    examples = imitate.collect(c, rule(), actor, 5, 4, Trainer(c).potential)
+    np.testing.assert_array_equal(examples.target, rule()(examples.obs, examples.mask))
+    assert examples.mask[np.arange(len(examples)), examples.target].all()
+    # The rule's answers differ from row to row, so another row's would show.
+    assert len(set(examples.target.tolist())) > 3
+    if network:  # the network went its own way, and the rule was asked there all the same
+        rules = imitate.collect(c, rule(), None, 5, 4, Trainer(c).potential)
+        assert len(examples) != len(rules) or (examples.obs != rules.obs).any()
+
+
+def test_an_examples_return_is_the_training_reward_to_the_end_of_its_game():
+    c = config(goal=5, province_bonus=2.0, treasure_bonus=0.25)
+    examples = imitate.collect(c, rule(), None, 5, 1, Trainer(c).potential)
+    turns = evaluate(rule(), FIRST_GAME, 5, 5, 1).values[0]
+    number = layout.get(examples.obs, "turn_number").astype(int)
+    passed = (number + 1 - layout.get(examples.obs, "viewer")) // 2  # the own turn decided in
+    passed[0] = 0
+    view = View(examples.obs)
+    phi = 2.0 * view.own_count("Province") + 0.25 * (2 * view.own_count("Silver") + 3 * view.own_count("Gold"))
+    assert phi.max() > 0
+    np.testing.assert_allclose(examples.returns, -(turns - passed) - phi, rtol=0, atol=1e-4)
+
+
+def test_the_imitation_loss_is_of_the_masked_policy_and_of_the_rows_asked_for():
+    c = config(goal=5, cap=20)
+    examples = imitate.collect(c, rule(), None, 5, 2, Trainer(c).potential)
+    rows = np.random.default_rng(0).permutation(len(examples))[:40]
+    model = net()
+    loss, _ = imitate.loss_of(model, examples, rows, value_scale=10.0, value_coef=0.5)
+    expected = []
+    for i in rows.tolist():
+        log_policy, value = model(to_torch(featurize(examples.obs[i : i + 1], examples.mask[i : i + 1])))
+        error = value[0] - float(examples.returns[i]) / 10
+        expected.append(-log_policy[0, int(examples.target[i])] + 0.5 * error**2)
+    torch.testing.assert_close(loss, torch.stack(expected).mean())
+    # With every logit 0 the masked policy is uniform over the legal actions.
+    with torch.no_grad():
+        model.policy.weight.zero_()
+        model.policy.bias.zero_()
+    _, measured = imitate.loss_of(model, examples, rows, value_scale=10.0, value_coef=0.5)
+    assert measured["cross_entropy"] == pytest.approx(np.log(examples.mask[rows].sum(1)).mean(), rel=1e-5)
+
+
+def test_imitation_trains_the_value_head_on_the_returns():
+    c = config(goal=5, cap=30)
+    examples = imitate.collect(c, rule(), None, 5, 4, Trainer(c).potential)
+    model = net()
+    head = model.value.weight.detach().clone()
+
+    def error() -> float:
+        with torch.no_grad():
+            _, value = model(to_torch(featurize(examples.obs, examples.mask)))
+        return float(np.mean((value.numpy() * c.value_scale - examples.returns) ** 2))
+
+    before = error()
+    settings = imitate.Imitation(epochs=60, minibatch=64, lr=3e-3)
+    adam = torch.optim.Adam(model.parameters(), lr=settings.lr)
+    imitate.fit(model, adam, examples, settings, c.value_scale, torch.Generator().manual_seed(1))
+    assert not torch.equal(model.value.weight, head)
+    assert error() < before / 10
+
+
+def test_each_round_after_the_first_plays_the_networks_games_and_keeps_the_earlier_ones(monkeypatch):
+    c = config(goal=5, cap=20)
+    fitted, logged = [], []
+
+    def fit_seen(model, optimizer, examples, *rest, fit=imitate.fit):
+        fitted.append(examples)
+        return fit(model, optimizer, examples, *rest)
+
+    monkeypatch.setattr(imitate, "fit", fit_seen)
+    # At learning rate 0 the network stays untrained and wanders far from BigMoney.
+    settings = imitate.Imitation(games=2, rounds=1, round_games=2, epochs=1, lr=0.0)
+    imitate.imitate(net(), money(), c, settings, Trainer(c).potential, logged.append)
+
+    first, both = fitted
+    assert [e["rows_fitted"] for e in logged] == [logged[0]["rows"], logged[0]["rows"] + logged[1]["rows"]]
+    assert np.array_equal(both.obs[: len(first)], first.obs)
+    # BigMoney buys no kingdom card, so only the network's own games hold one.
+    kingdom_cards = sum(View(both.obs).own_count(card) for card in FIRST_GAME)
+    assert kingdom_cards[: len(first)].max() == 0 and kingdom_cards[len(first) :].max() > 0
+
+
+def example_command():
+    path = Path(__file__).parent.parent / "examples" / "imitate_solitaire.py"
+    spec = importlib.util.spec_from_file_location("imitate_solitaire", path)
+    command = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(command)
+    return command
+
+
+def test_the_command_goes_on_with_ppo_from_the_imitations_weights(tmp_path, monkeypatch):
+    command = example_command()
+
+    def train(out, decisions, *more):
+        args = f"--out {out} --decisions {decisions} --rows 16 --steps 8 --minibatch 32 --restart-every 1"
+        args += " --eval-games 4 --eval-every 1000000 --cap 30 --goal 5 --imitate 8 --imitate-rounds 1 --imitate-round-games 4"
+        monkeypatch.setattr(sys, "argv", ["imitate_solitaire", *args.split(), "--imitate-epochs", "1", *more])
+        command.main()
+        return torch.load(out / "checkpoint.pt", weights_only=True)
+
+    def same(a, b):
+        return all(torch.equal(a[k], v) for k, v in b.items())
+
+    def start(out):
+        return torch.load(out / "imitation.pt", weights_only=True)["model"]
+
+    # At learning rate 0 PPO leaves what it started from.
+    frozen = train(tmp_path / "frozen", 100, "--lr", "0")
+    assert frozen["updates"] > 0 and same(frozen["model"], start(tmp_path / "frozen"))
+    fresh = Trainer(config(goal=5, cap=30)).model.state_dict()
+    assert not same(frozen["model"], fresh)
+    rounds = [json.loads(line)["round"] for line in (tmp_path / "frozen" / "imitation.jsonl").read_text().splitlines()]
+    assert rounds == [0, 1]
+
+    only = train(tmp_path / "only", 0)
+    assert only["updates"] == 0 and same(only["model"], start(tmp_path / "only"))
+
+    whole = train(tmp_path / "whole", 200)
+    assert not same(whole["model"], start(tmp_path / "whole"))
+    train(tmp_path / "parts", 100)
+    parts = train(tmp_path / "parts", 200)
+    assert parts["updates"] == whole["updates"] and same(parts["model"], whole["model"])
+    with pytest.raises(SystemExit, match="imitated with other arguments"):
+        train(tmp_path / "parts", 200, "--imitate-lr", "0.002")
+    with pytest.raises(SystemExit, match="imitated with other arguments"):
+        train(tmp_path / "parts", 200, "--imitate", "0")
+
+    train(tmp_path / "only", 0, "--compare-seed", "10002", "--compare-games", "4", "--agreement", "2")
+    result = json.loads((tmp_path / "only" / "compare.json").read_text())
+    for name in ("rule", "smithy-pure"):
+        difference = result["learner minus, paired"][name]
+        assert difference["mean"] == pytest.approx(result["learner"]["mean"] - result[name]["mean"])
+    with pytest.raises(SystemExit, match="one comparison"):
+        train(tmp_path / "only", 0, "--compare-seed", "10002", "--compare-games", "4")
+
+
+def test_the_comparison_plays_everyone_on_the_same_games_and_the_learner_greedily(tmp_path, monkeypatch):
+    command = example_command()
+    calls = []
+
+    def measure_seen(policy, args, seed, games, measure=command.train.measure):
+        calls.append((policy, seed, games))
+        return measure(policy, args, seed, games)
+
+    monkeypatch.setattr(command.train, "measure", measure_seen)
+    args = f"train_solitaire --out {tmp_path} --goal 5 --cap 10 --decisions 0"
+    monkeypatch.setattr(sys, "argv", args.split())
+    trainer = Trainer(config(goal=5, cap=10))
+    command.comparison(trainer, command.train.arguments(), 10002, 4, "smithy-pure")
+
+    assert [(seed, games) for _, seed, games in calls] == [(10002, 4)] * 3
+    batch = hand_batch(trainer.model)
+    with torch.no_grad():
+        log_policy, _ = trainer.model(to_torch(featurize(batch.obs, batch.mask)))
+    np.testing.assert_array_equal(calls[0][0](batch.obs, batch.mask), log_policy.argmax(1).numpy())
+    np.testing.assert_array_equal(calls[1][0](batch.obs, batch.mask), rule()(batch.obs, batch.mask))
+
+
+def test_the_comparison_is_paired_by_game():
+    command = example_command()
+    first = command.Evaluation(np.array([20, 30, 25, 40]), np.ones(4, bool))
+    second = command.Evaluation(np.array([21, 31, 26, 41]), np.ones(4, bool))
+    difference = command.paired(first, second)
+    assert (difference.mean, difference.low, difference.high) == (-1.0, -1.0, -1.0)

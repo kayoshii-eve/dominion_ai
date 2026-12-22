@@ -7,8 +7,11 @@ so batches of different games can differ in ``k``.
 Card slots, one per kind of the row's game, in the row's order:
 
     card          (n, k)             int64    card number; 0 in an absent slot
-    counts        (n, k, 17)         float32  cards of the kind / 10: the 16 zones of ``layout.ZONES``,
-                                              then the other player's ``unknown`` cards
+    trait         (n, k)             int64    card number of the Trait on the kind's pile; NO_CARD
+                                              when there is none
+    counts        (n, k, 18)         float32  cards of the kind / 10: the 16 zones of ``layout.ZONES``,
+                                              then the other player's ``unknown`` cards; then the
+                                              times the kind was played this turn / 10
     present       (n, k)             bool     false past the game's kinds
 
 Context:
@@ -16,8 +19,9 @@ Context:
     context       (n, CONTEXT)       float32  phase one-hot (6), asker_kind, step / 10, own turn / 10,
                                               legal_len / 10, the viewer's seat, whether the turn is
                                               the viewer's, whether the decision is the viewer's by
-                                              the rules (false under Possession), size of the 16
-                                              zones / 10
+                                              the rules (false under Possession), Actions and Buys
+                                              left / 10, coins to spend / 10, Potions left / 10,
+                                              size of the 16 zones / 10
     context_card  (n, 2)             int64    the card that asks, and the top of the viewer's
                                               discard pile; NO_CARD when there is none
 
@@ -27,7 +31,8 @@ Legal actions:
 
 Zones are ordered from the viewer: a ``*0`` column is the viewer's own zone and a ``*1`` column
 the other player's, whichever seat the viewer takes. Own turn counts from 1 and is exact in a
-game without extra turns. ``deck_position`` and the other fields of a row are left out.
+game without extra turns. The engine stops Actions, Buys, Potions and the times played at 255, and
+the coins are stopped there too. ``deck_position`` and the other fields of a row are left out.
 """
 
 from __future__ import annotations
@@ -41,9 +46,11 @@ from dominion import ACTIONS, FIRST_CARD, layout
 CARDS = ACTIONS - FIRST_CARD
 NO_CARD = CARDS
 SCALE = np.float32(10)
+MOST = 255
 
-COUNTS = len(layout.ZONES) + 1
-CONTEXT = len(layout.PHASES) + 7 + len(layout.ZONES)
+_TURN = ("turn_actions", "turn_buys", "turn_coins", "turn_potions")
+COUNTS = len(layout.ZONES) + 2
+CONTEXT = len(layout.PHASES) + 7 + len(_TURN) + len(layout.ZONES)
 
 
 def _other_seat(zone: str) -> int:
@@ -59,6 +66,7 @@ class Features(NamedTuple):
     """A feature batch (module docstring): NumPy arrays here, tensors after ``net.to_torch``."""
 
     card: Any
+    trait: Any
     counts: Any
     present: Any
     context: Any
@@ -77,9 +85,12 @@ def featurize(obs: np.ndarray, mask: np.ndarray) -> Features:
     present = np.arange(k) < kinds[:, None]
 
     card = np.maximum(layout.get(obs, "card")[:, :k], 0).astype(np.int64)
+    pile_trait = layout.get(obs, "pile_trait")[:, :k]
+    trait = np.where(present & (pile_trait >= 0), pile_trait, NO_CARD).astype(np.int64)
     counts = np.empty((n, k, COUNTS), np.float32)
-    counts[:, :, :-1] = layout.get(obs, "known")[rows[:, None], order, :k].swapaxes(1, 2)
-    counts[:, :, -1] = layout.get(obs, "unknown")[:, :k]
+    counts[:, :, :-2] = layout.get(obs, "known")[rows[:, None], order, :k].swapaxes(1, 2)
+    counts[:, :, -2] = layout.get(obs, "unknown")[:, :k]
+    counts[:, :, -1] = layout.get(obs, "turn_played")[:, :k]
     counts /= SCALE
 
     context = np.zeros((n, CONTEXT), np.float32)
@@ -94,6 +105,8 @@ def featurize(obs: np.ndarray, mask: np.ndarray) -> Features:
     numbers[:, 4] = viewer
     numbers[:, 5] = layout.get(obs, "turn_player") == viewer
     numbers[:, 6] = layout.get(obs, "subject") == viewer
+    for column, name in enumerate(_TURN, 7):
+        numbers[:, column] = np.minimum(layout.get(obs, name), MOST) / SCALE
     context[:, -len(layout.ZONES) :] = layout.get(obs, "size")[rows[:, None], order] / SCALE
 
     context_card = np.empty((n, 2), np.int64)
@@ -101,4 +114,4 @@ def featurize(obs: np.ndarray, mask: np.ndarray) -> Features:
     top = layout.get(obs, "discard_top")[rows, viewer]
     context_card[:, 1] = np.where(top >= 0, top, NO_CARD)
 
-    return Features(card, counts, present, context, context_card, mask)
+    return Features(card, trait, counts, present, context, context_card, mask)

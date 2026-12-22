@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Boon, CardId, Hex, Player, Slot, StateCard, Types};
+use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::State;
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
@@ -47,6 +47,7 @@ pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
+pub(crate) type WantsFn = fn(&State, &Fired) -> bool;
 
 /// What a named thing does. Every hook has a default of "none".
 ///
@@ -80,6 +81,10 @@ pub(crate) trait Behavior: Sized + 'static {
     const SCORE: Option<ScoreFn> = None;
     /// Reactions, Reserve calls, Landmark triggers, the start-of-Buy-phase rule of a State.
     const TRIGGERS: &'static [Trigger<Self>] = &[];
+    /// Whether an event concerns the card's triggers in a zone; none: every event at their timing
+    /// does (Royal Carriage: only an Action still in play). Not read for `Live::Moved`, `Table`
+    /// and `Held`.
+    const WANTS: Option<WantsFn> = None;
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
     const COMPANIONS: &'static [Companion] = &[];
@@ -186,7 +191,15 @@ pub(crate) struct TriggerSpec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Live {
+    /// In hand, and it stays there (Moat).
     Hand,
+    /// In hand. Choosing it discards it, before its hook's steps (Beggar, Market Square), so each
+    /// copy can be chosen in one window.
+    HandDiscard,
+    /// The card the window's move moved: gained or trashed itself, and wherever it is by the time
+    /// it acts. The window's player is the one it acts for: who gained it, or was told to trash
+    /// it.
+    Moved,
     #[expect(
         dead_code,
         reason = "no card declares a trigger that is live while it is in play yet; a later card unit will"
@@ -198,6 +211,13 @@ pub(crate) enum Live {
     Table,
     /// A State, for a player who holds this side of it (Deluded, Envious).
     Held(StateCard),
+}
+
+impl Live {
+    /// Choosing the source takes the card out of the place that offers it, before anything else.
+    pub(crate) fn leaves(self) -> bool {
+        matches!(self, Live::Tavern | Live::HandDiscard)
+    }
 }
 
 /// What a trigger or a pending effect receives. Built by the engine when it fires; never stored
@@ -243,7 +263,7 @@ pub(crate) struct PlayId {
     pub(in crate::kernel) owner: Player,
     pub(in crate::kernel) card: Slot,
     /// The played card's record in play; `None` for a card played where it lies (a Supply card
-    /// Band of Misfits plays), which no record names.
+    /// Band of Misfits plays), which no record names, and for one that has left play.
     pub(in crate::kernel) host: Option<PlayRef>,
 }
 
@@ -254,6 +274,11 @@ impl PlayId {
 
     pub(crate) fn card(self) -> Slot {
         self.card
+    }
+
+    /// Whether the played card is in play, where this play put it or found it.
+    pub(crate) fn in_play(self) -> bool {
+        self.host.is_some()
     }
 }
 
@@ -404,7 +429,7 @@ impl<'a, C> Hook<'a, C> {
 
     /// Ends reading and starts writing steps.
     pub(crate) fn plan(self) -> Plan<'a, C> {
-        Plan { steps: self.steps, card: PhantomData }
+        Plan { steps: self.steps, card: PhantomData, looks: None }
     }
 }
 
@@ -415,6 +440,17 @@ impl<'a, C> Hook<'a, C> {
 pub(crate) struct Plan<'a, C> {
     steps: &'a mut Steps,
     card: PhantomData<fn() -> C>,
+    /// Whose deck this hook looks at. Its end is planned when the plan is dropped, below
+    /// everything the hook wrote (`EngineFrame::Looked`).
+    looks: Option<Player>,
+}
+
+impl<C> Drop for Plan<'_, C> {
+    fn drop(&mut self) {
+        if let Some(player) = self.looks {
+            self.steps.push(Frame::Engine(EngineFrame::Looked { player, n: 0 }));
+        }
+    }
 }
 
 /// Returned by every step. Borrows the plan, so `after` follows its step directly: no other
@@ -440,6 +476,14 @@ impl<'a, C> Plan<'a, C> {
 
     fn card(&mut self, f: CardFrame) {
         self.steps.push(Frame::Card(f));
+    }
+
+    /// A step that shows `p` cards of `p`'s deck where they lie. They lie apart from the deck until
+    /// this hook and everything it leads to is done.
+    fn look(&mut self, p: Player, s: Step) -> Did<'_, 'a, C> {
+        assert!(self.looks.is_none_or(|q| q == p), "one hook looks at one deck");
+        self.looks = Some(p);
+        self.step(s)
     }
 
     /// The turn structure's own pauses. Hidden from `cards/`: a card cannot ask an
@@ -480,9 +524,27 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Draw { player: p, left: n })
     }
 
-    /// Looks at the top `n` cards of `p`'s deck. They stay on the deck, known to `p`.
+    /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.
+    /// Until the card is done they lie apart: whatever else happens to the deck in between happens
+    /// to the cards under them (`turn::apart`). `State::looked` counts those still there.
+    ///
+    /// A card whose text goes on to draw, reveal or gain onto the deck after it puts cards back must
+    /// plan `put_back` first, once they are in their order (Catacombs, before its draw). Without it
+    /// the later step passes over the cards put back; nothing else reports the omission. Two or more
+    /// put back in an order the player chooses go by `place_known`, for the first of them too.
     pub(crate) fn look_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Look { player: p, n })
+        self.look(p, Step::Look { player: p, n })
+    }
+
+    /// The cards `p` looks at are back on the deck, before the card is done.
+    pub(crate) fn put_back(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::PutBack { player: p })
+    }
+
+    /// The second of the cards `p` looks at trades places with the first. They lie apart, so this
+    /// moves nothing in the game: it puts the card a decision is about on top.
+    pub(crate) fn swap_looked(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::SwapLooked { player: p })
     }
 
     /// Reveals a card in hand to both players. It stays in hand.
@@ -499,10 +561,11 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::RevealTop { player: p, n })
     }
 
-    /// Reveals the top `n` cards of `p`'s deck to both players. They stay where they are.
+    /// Reveals the top `n` cards of `p`'s deck to both players. They keep their positions, and lie
+    /// apart as the cards of `look_top` do.
     /// `after` receives the top one.
     pub(crate) fn reveal_in_place(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::RevealInPlace { player: p, n })
+        self.look(p, Step::RevealInPlace { player: p, n })
     }
 
     /// The top card of `p`'s deck to `p`'s hand, shown to both (Will-o'-Wisp, after
@@ -523,7 +586,13 @@ impl<'a, C> Plan<'a, C> {
     }
 
     pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
-        self.step(Step::Gain { player: p, card, to })
+        self.step(Step::Gain { player: p, card, to, own: true })
+    }
+
+    /// A gain that the gained card's own trigger does not act on (Port's second Port). Everything
+    /// else that acts on a gain does.
+    pub(crate) fn gain_plain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::Gain { player: p, card, to, own: false })
     }
 
     pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
@@ -547,13 +616,13 @@ impl<'a, C> Plan<'a, C> {
 
     /// Discard pile to the top of the deck after a search of the pile, seen by the owner.
     pub(crate) fn discard_to_deck(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: false })
+        self.step(Step::DiscardToDeck { player: p, card })
     }
 
-    /// Discard pile to the top of the deck, a card the effect names, so both players know it
-    /// (Bad Omens' Coppers).
-    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToDeck { player: p, card, shown: true })
+    /// `n` copies of a card the effect names from the discard pile to the top of the deck at once,
+    /// so both players know them (Bad Omens' Coppers).
+    pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToDeckShown { player: p, card, n })
     }
 
     /// Hand to the open set-aside group, face up.
@@ -567,7 +636,9 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::AsideToDeck { player: p, card, shown })
     }
 
-    /// Discards the `i`-th card from the top of `p`'s deck, face up.
+    /// Discards the `i`-th card from the top of `p`'s deck, face up. The other player sees the
+    /// position, as for `trash_from_deck`: one of several cards that `p` looks at leaves by `discard`
+    /// or `trash` from `Loc::DeckTop`, which names the cards looked at.
     pub(crate) fn discard_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::DiscardFromDeck { player: p, i })
     }
@@ -578,16 +649,23 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DiscardTop { player: p, n })
     }
 
+    /// Trashes the top `n` cards of `p`'s deck, which `p` has seen, at once: all move before the
+    /// first trash window opens.
+    pub(crate) fn trash_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::TrashTop { player: p, n })
+    }
+
     pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::TrashFromDeck { player: p, i })
     }
 
-    /// Among the known top positions of `p`'s deck from position `at` down, moves a card of
-    /// kind `card` up to position `at` (0 is the top). Seen by the owner. Repeated for
+    /// Of the known cards `p` puts back at deck positions `at` to `end` (0 is the top, `end` not
+    /// included), a card of kind `card` goes to position `at`. Seen by the owner. Repeated for
     /// `at = 0, 1, ...`, it puts several known cards back in a chosen order (Sentry, The Sun's
-    /// Gift).
-    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8) -> Did<'_, 'a, C> {
-        self.step(Step::PlaceKnown { player: p, card, at })
+    /// Gift). Plan it for every answer, the order they lie in too: the other player's marks on
+    /// those positions must go whatever the order.
+    pub(crate) fn place_known(&mut self, p: Player, card: Slot, at: u8, end: u8) -> Did<'_, 'a, C> {
+        self.step(Step::PlaceKnown { player: p, card, at, end })
     }
 
     /// Discards `p`'s whole open set-aside group.
@@ -696,12 +774,7 @@ impl<'a, C> Plan<'a, C> {
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
     /// one Hex (Dominion-Nocturne-Rules p.3).
     pub(crate) fn hex_others(&mut self, attack: Me) -> Did<'_, 'a, C> {
-        self.step(Step::HexOthers { attack: attack.host })
-    }
-
-    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
-    pub(crate) fn receive_hex(&mut self, p: Player, hex: Hex) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveHex { player: p, hex })
+        self.step(Step::HexOthers(attack))
     }
 
     /// `p` takes this side of a State. A two-sided State is one card, so the other side goes
@@ -1136,6 +1209,12 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
             }
 
+            /// Whether the event `f` builds concerns the kind's triggers (`Behavior::WANTS`).
+            pub(crate) fn wants(self, s: &$crate::state::State, f: impl FnOnce() -> $crate::card::Fired) -> bool {
+                let wants = match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::WANTS ),* };
+                wants.is_none_or(|w| w(s, &f()))
+            }
+
             /// Runs the `i`-th trigger's hook.
             pub(crate) fn fire(self, i: usize, s: &$crate::state::State, steps: &mut $crate::frame::Steps, f: $crate::card::Fired) {
                 match self {
@@ -1254,8 +1333,8 @@ pub(crate) use holds;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlaysCards,
-        ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim,
+        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlayId,
+        PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};

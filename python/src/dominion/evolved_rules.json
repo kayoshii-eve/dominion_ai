@@ -172,6 +172,55 @@
    "play": [
     "Smithy"
    ]
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     [
+      [
+       "own_at_least",
+       "Gold",
+       3
+      ]
+     ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Smithy",
+     [
+      [
+       "own_at_most",
+       "Smithy",
+       0
+      ]
+     ]
+    ],
+    [
+     "Smithy",
+     [
+      [
+       "own_at_most",
+       "Smithy",
+       1
+      ],
+      [
+       "deck_at_least",
+       16
+      ]
+     ]
+    ],
+    [
+     "Silver",
+     []
+    ]
+   ],
+   "play": [
+    "Smithy"
+   ]
   }
  },
  "Size Distortion": {
@@ -272,6 +321,46 @@
    ],
    "play": [
     "Sentry"
+   ],
+   "gives_up_provinces": false
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     [
+      [
+       "deck_at_least",
+       12
+      ]
+     ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Sentry",
+     [
+      [
+       "own_at_most",
+       "Sentry",
+       5
+      ]
+     ]
+    ],
+    [
+     "Festival",
+     []
+    ],
+    [
+     "Silver",
+     []
+    ]
+   ],
+   "play": [
+    "Sentry",
+    "Festival"
    ],
    "gives_up_provinces": false
   }
@@ -395,6 +484,44 @@
     [
      "Gold",
      []
+    ],
+    [
+     "Silver",
+     []
+    ]
+   ],
+   "play": [
+    "Council Room"
+   ]
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     [
+      [
+       "deck_at_least",
+       15
+      ],
+      [
+       "deck_at_least",
+       18
+      ]
+     ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Council Room",
+     [
+      [
+       "own_at_most",
+       "Council Room",
+       2
+      ]
+     ]
     ],
     [
      "Silver",
@@ -635,6 +762,52 @@
     "Council Room",
     "Smithy"
    ]
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     [
+      [
+       "own_at_least",
+       "Gold",
+       4
+      ]
+     ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Council Room",
+     [
+      [
+       "own_at_most",
+       "Smithy",
+       2
+      ],
+      [
+       "own_at_most",
+       "Council Room",
+       2
+      ]
+     ]
+    ],
+    [
+     "Silver",
+     [
+      [
+       "own_at_least",
+       "Estate",
+       3
+      ]
+     ]
+    ]
+   ],
+   "play": [
+    "Council Room"
+   ]
   }
  },
  "Improvements": {
@@ -843,6 +1016,72 @@
     "Remodel"
    ],
    "gives_up_provinces": false
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     [
+      [
+       "deck_at_least",
+       19
+      ]
+     ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Market",
+     [
+      [
+       "own_at_most",
+       "Market",
+       5
+      ]
+     ]
+    ],
+    [
+     "Poacher",
+     [
+      [
+       "own_at_least",
+       "Poacher",
+       2
+      ]
+     ]
+    ],
+    [
+     "Cellar",
+     [
+      [
+       "pile_at_most",
+       "Province",
+       3
+      ]
+     ]
+    ],
+    [
+     "Poacher",
+     []
+    ],
+    [
+     "Silver",
+     [
+      [
+       "own_at_most",
+       "Silver",
+       3
+      ]
+     ]
+    ]
+   ],
+   "play": [
+    "Market",
+    "Poacher",
+    "Cellar"
+   ]
   }
  },
  "Silver & Gold": {
@@ -977,6 +1216,41 @@
        10
       ]
      ]
+    ],
+    [
+     "Gold",
+     []
+    ],
+    [
+     "Laboratory",
+     []
+    ],
+    [
+     "Chapel",
+     [
+      [
+       "own_at_most",
+       "Chapel",
+       0
+      ]
+     ]
+    ],
+    [
+     "Silver",
+     []
+    ]
+   ],
+   "play": [
+    "Laboratory",
+    "Chapel"
+   ],
+   "gives_up_provinces": false
+  },
+  "5": {
+   "buy": [
+    [
+     "Province",
+     []
     ],
     [
      "Gold",

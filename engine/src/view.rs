@@ -15,14 +15,15 @@
 //!   hidden act of the viewer's own cards (`Vis::Hidden`).
 //! - Of every other act, its verb, whose cards, how many, and the card on top of the owner's
 //!   discard pile after it when the act changed the pile. Several cards discarded at once show
-//!   their number and the top only (Q-0009). A known card moved up the deck shows nothing
+//!   their number and the top only (Q-0009). A top covered or taken away within the step is kept
+//!   without its act (`Entry::Covered`). A known card moved up the deck shows nothing
 //!   (`PlaceKnown`): the move is a choice of order made in secret.
 //! - Each card played, and how (`Play`): put into play, played again while in play, or played
 //!   from the Supply and left there. And each Boon or Hex.
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::Choice;
-use crate::ids::{CardId, Player};
+use crate::ids::{CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
@@ -103,12 +104,14 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealDiscard => (Verb::RevealDiscard, All),
         Move::LookDiscard => (Verb::LookDiscard, Count),
         Move::Gain(..) => (Verb::Gain, All),
+        Move::Trash(_, Loc::DeckTop(..)) => (Verb::TrashFromDeck, All),
         Move::Trash(..) => (Verb::Trash, All),
+        Move::Discard(_, Loc::DeckTop(..)) => (Verb::DiscardFromDeck, All),
         Move::Discard(..) => (Verb::Discard, All),
         Move::Topdeck(_) => (Verb::Topdeck, Count),
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
-        Move::DiscardToDeckShown(_) => (Verb::DiscardToDeckShown, All),
+        Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::AsideToDeck(_, false) => (Verb::Topdeck, Count),
         Move::AsideToDeck(_, true) => (Verb::RevealTopdeck, All),
@@ -148,7 +151,7 @@ fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUN
 }
 
 /// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
-/// `Journal::seen_by` and `Journal::in_order_seen_by` read them.
+/// `Journal::seen_by`, `Journal::in_order_seen_by` and `Journal::latest_turn_seen_by` read them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Act {
     Moved {
@@ -159,6 +162,8 @@ enum Act {
         count: u16,
         cards: Vec<CardId>,
         top: Option<CardId>,
+        /// Whether the act changed `player`'s discard pile, also when it left it empty.
+        pile: bool,
     },
     Played {
         player: Player,
@@ -175,7 +180,12 @@ enum Act {
     },
     Received {
         player: Player,
-        boon: CardId,
+        fate: CardId,
+    },
+    State {
+        player: Player,
+        state: StateCard,
+        taken: bool,
     },
 }
 
@@ -205,18 +215,24 @@ pub enum Entry {
     Chose(Choice),
     /// Cards of `player` moved, looked at or shown. `cards` are the ones the viewer saw, in the
     /// order of their kinds (empty when the viewer saw none); `count` is how many the act took;
-    /// `top` is the card on top of `player`'s discard pile after the act, when the act changed
-    /// the pile.
+    /// `top` is the card on top of `player`'s discard pile after the act, when no later act of the
+    /// step changed the pile.
     Moved { player: Player, verb: Verb, count: u16, cards: Vec<CardId>, top: Option<CardId> },
+    /// The cards that lay on top of `player`'s discard pile during a step and were covered or taken
+    /// away before its end, less those the acts show in `cards`, in the order of their kinds. The
+    /// viewer saw each; which act put which one there is not kept, as an observation keeps none.
+    Covered { player: Player, tops: Vec<CardId> },
     /// A card of `player` played, and how.
     Played { player: Player, card: CardId, how: Play },
     /// A Boon or Hex turned over: its pile and its index there.
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
-    /// A Boon `player` received, whether one of Druid's three or one turned over just before
-    /// (`Fate`). Public.
-    Received { player: Player, boon: CardId },
+    /// A Boon or Hex `player` received, whether one of Druid's three Boons or one turned over just
+    /// before (`Fate`). Public.
+    Received { player: Player, fate: CardId },
+    /// `player` took a side of a State (`taken`), or returned it. Public.
+    State { player: Player, state: StateCard, taken: bool },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -225,6 +241,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// How many of the acts came before the latest turn began.
+    before_turn: usize,
     /// Keeps no act that moves a card (`Journal::of_plays`).
     plays_only: bool,
 }
@@ -292,7 +310,7 @@ impl Journal {
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
             Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
             Move::LookMat(_) => less(kinds, &before.stranded, &none),
-            Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
+            Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
         let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
@@ -304,11 +322,16 @@ impl Journal {
         if matches!(m, Move::Return(..)) && after.hand_seen.total() > before.hand_seen.total() {
             knows = [true; Player::COUNT];
         }
-        self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top });
+        self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top, pile: changed });
     }
 
     pub(crate) fn fate(&mut self, deck: FateDeck, index: u8) {
         self.acts.push(Act::Fate { deck, index });
+    }
+
+    /// A turn begins (`EngineFrame::StartTurn`): the acts that follow are its own.
+    pub(crate) fn turn_began(&mut self) {
+        self.before_turn = self.acts.len();
     }
 
     /// A card `owner` put into play (`Zones::enter_play`).
@@ -321,9 +344,14 @@ impl Journal {
         self.acts.push(Act::Bought { player, event });
     }
 
-    /// A Boon `player` received (`Step::ReceiveBoon`).
-    pub(crate) fn received(&mut self, player: Player, boon: CardId) {
-        self.acts.push(Act::Received { player, boon });
+    /// A Boon or Hex `player` received (`Step::ReceiveBoon`, `Step::ReceiveHex`).
+    pub(crate) fn received(&mut self, player: Player, fate: CardId) {
+        self.acts.push(Act::Received { player, fate });
+    }
+
+    /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
+    pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
+        self.acts.push(Act::State { player, state, taken });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -341,7 +369,7 @@ impl Journal {
                 .acts
                 .iter()
                 .map(|a| match a {
-                    Act::Moved { player, verb, count, cards, top, .. } => Act::Moved {
+                    Act::Moved { player, verb, count, cards, top, pile, .. } => Act::Moved {
                         player: *player,
                         verb: *verb,
                         sight: Sight::All,
@@ -349,10 +377,12 @@ impl Journal {
                         count: *count,
                         cards: cards.clone(),
                         top: *top,
+                        pile: *pile,
                     },
                     other => other.clone(),
                 })
                 .collect(),
+            ..Journal::default()
         };
         all.seen_by(Player::P0)
     }
@@ -360,7 +390,7 @@ impl Journal {
     /// What `viewer` saw of the acts kept so far, which are then dropped.
     pub(crate) fn drain_seen_by(&mut self, viewer: Player) -> Vec<Entry> {
         let seen = self.seen_by(viewer);
-        self.acts.clear();
+        *self = Journal { plays_only: self.plays_only, ..Journal::default() };
         seen
     }
 
@@ -371,15 +401,42 @@ impl Journal {
         self.acts.iter().filter_map(|a| seen(a, viewer)).collect()
     }
 
+    /// `in_order_seen_by` of the acts of the latest turn alone, for the self-check's record of a
+    /// State's return, which holds for the turn it came in: a step can end one turn, or more, and
+    /// stop in the next. The turn's start is marked and not read from the Clean-up, which leaves
+    /// no act when it moves no card.
+    pub(crate) fn latest_turn_seen_by(&self, viewer: Player) -> Vec<Entry> {
+        self.acts[self.before_turn..].iter().filter_map(|a| seen(a, viewer)).collect()
+    }
+
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
     /// verb and one player made one entry (`merge`), and the step's entries put in a fixed
-    /// order (`sort_moved`).
+    /// order (`sort_moved`). A discard pile's top is kept with the last act that changed the pile;
+    /// the tops before it are together in one entry (`Entry::Covered`).
     pub(crate) fn seen_by(&self, viewer: Player) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut changed_later = [false; Player::COUNT];
+        let mut covered: [Vec<CardId>; Player::COUNT] = Default::default();
+        for a in self.acts.iter().rev() {
+            let mut e = seen(a, viewer);
+            if let Act::Moved { player, pile: true, .. } = a {
+                let p = player.index();
+                let later = std::mem::replace(&mut changed_later[p], true);
+                if let (true, Some(Entry::Moved { cards, top, .. })) = (later, &mut e) {
+                    covered[p].extend(top.take().filter(|t| !cards.contains(t)));
+                }
+            }
+            entries.extend(e);
+        }
         let mut out: Vec<Entry> = Vec::new();
-        for e in self.acts.iter().filter_map(|a| seen(a, viewer)) {
+        for e in entries.into_iter().rev() {
             if let Some(e) = out.iter_mut().try_fold(e, |e, last| merge(last, e)) {
                 out.push(e);
             }
+        }
+        for (player, mut tops) in [Player::P0, Player::P1].into_iter().zip(covered) {
+            tops.sort();
+            out.extend((!tops.is_empty()).then_some(Entry::Covered { player, tops }));
         }
         sort_moved(&mut out);
         out
@@ -437,9 +494,9 @@ fn rank(verb: Verb) -> u8 {
 
 /// Puts the entries of one step in a fixed order: first the entries that keep their places,
 /// each card played and each Boon or Hex, in the order the engine made them; then the moved
-/// entries, in the order of `rank`, then by player. Each (player, verb) is one entry by now
-/// (`merge`), so the order is total and depends on no act's place in the step. Plays and Boons
-/// are public, so their order is too; where a move fell between two of them is not, when a card
+/// entries, in the order of `rank`, then by player; then the covered tops. Each (player, verb) is
+/// one entry by now (`merge`), so the order is total and depends on no act's place in the step.
+/// Plays and Boons are public, so their order is too; where a move fell between two of them is not, when a card
 /// plays a card it found among hidden ones (the moves of a doubled Bandit and those that found
 /// the card stand between plays in an order the zones do not keep), so the moves do not keep
 /// places among them.
@@ -449,19 +506,25 @@ fn sort_moved(entries: &mut [Entry]) {
     }
     entries.sort_by_key(|e| match e {
         Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
-        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } | Entry::Received { .. } => {
-            (false, 0, 0)
-        }
+        Entry::Covered { player, .. } => (true, u8::MAX, player.index()),
+        Entry::Chose(_)
+        | Entry::Played { .. }
+        | Entry::Fate { .. }
+        | Entry::Bought { .. }
+        | Entry::Received { .. }
+        | Entry::State { .. } => (false, 0, 0),
     });
 }
 
 /// Appends the entries of one step to a log, the first folded into the log's last entry when
 /// both moved cards of one player with one verb (`merge`): a decision of the other player that
-/// leaves no entry (a card kept at Library's question) does not split a draw in two.
+/// leaves no entry (a card kept at Library's question) does not split a draw in two. An entry whose
+/// `top` its `cards` do not show stays as it is: the merged entry would lose that card.
 pub(crate) fn append(log: &mut Vec<Entry>, step: Vec<Entry>) {
     let mut step = step.into_iter();
     let Some(first) = step.next() else { return };
     let first = match log.last_mut() {
+        Some(Entry::Moved { cards, top: Some(top), .. }) if !cards.contains(top) => Some(first),
         Some(last) => merge(last, first),
         None => Some(first),
     };
@@ -493,7 +556,7 @@ fn merge(into: &mut Entry, e: Entry) -> Option<Entry> {
 
 fn seen(a: &Act, viewer: Player) -> Option<Entry> {
     Some(match a {
-        Act::Moved { player, verb, sight, knows, count, cards, top } => {
+        Act::Moved { player, verb, sight, knows, count, cards, top, .. } => {
             let full = knows[viewer.index()] || *sight == Sight::All;
             if !full && *sight == Sight::Nothing {
                 return None;
@@ -504,7 +567,8 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
         &Act::Bought { player, event } => Entry::Bought { player, event },
-        &Act::Received { player, boon } => Entry::Received { player, boon },
+        &Act::Received { player, fate } => Entry::Received { player, fate },
+        &Act::State { player, state, taken } => Entry::State { player, state, taken },
     })
 }
 
@@ -671,7 +735,7 @@ mod tests {
             Move::Topdeck(_) => 12,
             Move::RevealTopdeck(_) => 13,
             Move::DiscardToDeck(_) => 14,
-            Move::DiscardToDeckShown(_) => 15,
+            Move::DiscardToDeckShown(..) => 15,
             Move::SetAside(_) => 16,
             Move::DiscardFromDeck(_) => 17,
             Move::TrashFromDeck(_) => 18,
@@ -738,13 +802,13 @@ mod tests {
             Move::Topdeck(k),
             Move::RevealTopdeck(k),
             Move::DiscardToDeck(k),
-            Move::DiscardToDeckShown(k),
+            Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
             Move::AsideToDeck(k, false),
             Move::AsideToDeck(k, true),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
-            Move::PlaceKnown(k, 0),
+            Move::PlaceKnown(k, 0, 2),
             Move::DiscardMany(L::Hand(P0)),
             Move::TrashMany(L::Hand(P0)),
             Move::DiscardAside(1),
@@ -982,6 +1046,65 @@ mod tests {
         pair_holds(P0, w, 2, |g| first_of(g, &[id::THRONE_ROOM, id::BANDIT, id::COPPER]), Plant::FirstActOrder);
     }
 
+    /// Curse and then Estate on top of P0's discard pile in one world, Estate and then Curse in the
+    /// other, both gone from there by the end of the step: P1 saw each on top, and no observation
+    /// keeps which came first. P0 discards to Tide Pools at the start of its turn and, with Debt and
+    /// so no buy, passes the turn in the same step. Under Throne Room both tops come from Tide Pools
+    /// and the Clean-up covers them; without it the second is the Clean-up's, and a shuffle takes
+    /// both. The second Curse is the only choice after the first, so the engine takes it.
+    #[test]
+    fn tops_covered_in_the_step_are_logged_without_their_order() {
+        for (first, deck) in [(id::THRONE_ROOM, 8), (id::TIDE_POOLS, 0)] {
+            let mut g = Game::with(&["Throne Room", "Tide Pools"], Rules::default(), 17);
+            g.arrange(P0, &[id::THRONE_ROOM, id::TIDE_POOLS], &[id::COPPER; 20], &[], &[]);
+            g.action_phase();
+            g.play(first);
+            if first == id::THRONE_ROOM {
+                g.step(card(id::TIDE_POOLS));
+            }
+            g.next_turn();
+            g.set_debt(P0, 1);
+            g.arrange(P0, &[id::CURSE, id::CURSE, id::ESTATE, id::ESTATE], &[id::COPPER; 8][..deck], &[], &[]);
+            g.next_turn();
+            let last = |before: &[CardId], c: CardId| {
+                let mut g = g;
+                before.iter().for_each(|&c| g.step(card(c)));
+                let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+                g.s.step(card(c), &mut chance).expect("legal");
+                (g.s.observe(P1), chance.journal.seen_by(P1))
+            };
+            let worlds = [last(&[], id::CURSE), last(&[id::ESTATE], id::ESTATE)];
+            assert!(worlds[0].0 == worlds[1].0, "{first:?}: a pair P1's observation does not tell apart");
+            assert_eq!(worlds[0].1, worlds[1].1, "{first:?}");
+            let covered = Entry::Covered { player: P0, tops: vec![id::CURSE, id::ESTATE] };
+            assert!(worlds[0].1.contains(&covered), "{first:?}: {:?}", worlds[0].1);
+        }
+    }
+
+    /// P0 discards to a doubled Tide Pools in two steps of its own. The log puts entries of one
+    /// verb together across steps, but P1 saw a Curse and then an Estate on top, and keeps both. The
+    /// second card of each kind is the only choice after the first, so the engine takes it.
+    #[test]
+    fn a_top_covered_in_a_later_step_stays_in_the_log() {
+        let mut g = Game::with(&["Throne Room", "Tide Pools"], Rules::default(), 17);
+        g.arrange(P0, &[id::THRONE_ROOM, id::TIDE_POOLS], &[id::COPPER; 20], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::TIDE_POOLS));
+        g.next_turn();
+        g.arrange(P0, &[id::CURSE, id::CURSE, id::ESTATE, id::ESTATE, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        g.next_turn();
+        let mut log = Vec::new();
+        for c in [id::CURSE, id::ESTATE] {
+            let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+            g.s.step(card(c), &mut chance).expect("legal");
+            append(&mut log, chance.journal.seen_by(P1));
+        }
+        let discard =
+            |top| Entry::Moved { player: P0, verb: Verb::DiscardTogether, count: 2, cards: vec![], top: Some(top) };
+        assert_eq!(log, [discard(id::CURSE), discard(id::ESTATE)]);
+    }
+
     /// `viewer`'s log of the steps `g` takes with `choices`, each step's entries kept apart.
     fn steps_seen(mut g: Game, choices: &[Choice], viewer: Player) -> Vec<Vec<Entry>> {
         choices
@@ -1184,5 +1307,38 @@ mod tests {
         }
         println!("own entries in full: {own_acts}; other player's entries that hide cards: {other_hidden}");
         assert!(own_acts > 10_000 && other_hidden > 1_000);
+    }
+
+    /// Every card a player saw on top of a discard pile, and in no act's cards, is in that player's
+    /// log: of each step, and of the game, whose entries of one verb are put together across steps.
+    #[test]
+    fn the_log_keeps_every_top_the_viewer_saw() {
+        let tops = |log: &[Entry]| {
+            let mut out = Vec::new();
+            for e in log {
+                match e {
+                    Entry::Moved { player, cards, top: Some(t), .. } if !cards.contains(t) => out.push((*player, *t)),
+                    Entry::Covered { player, tops } => out.extend(tops.iter().map(|&t| (*player, t))),
+                    _ => {}
+                }
+            }
+            out.sort_by_key(|&(p, t)| (p.index(), t));
+            out
+        };
+        let mut covered = 0;
+        for seed in 0..30 {
+            let (_, live, steps) = recorded(seed);
+            for v in [P0, P1] {
+                let mut game = Vec::new();
+                for (choice, journal) in &steps {
+                    let (log, acts) = (journal.seen_by(v), journal.in_order_seen_by(v));
+                    assert_eq!(tops(&log), tops(&acts), "seed {seed} {v:?}: {choice:?}");
+                    covered += log.iter().filter(|e| matches!(e, Entry::Covered { .. })).count();
+                    game.extend(acts);
+                }
+                assert_eq!(tops(&live[v.index()]), tops(&game), "seed {seed} {v:?}: the whole game");
+            }
+        }
+        assert!(covered > 20, "{covered}");
     }
 }

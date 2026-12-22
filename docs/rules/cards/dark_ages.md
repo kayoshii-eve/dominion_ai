@@ -1,6 +1,6 @@
 # Dark Ages のカード（2人戦で使う全種）
 
-Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Band of Misfits だけで、ほかの項は実装の拠り所になる。
+Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Band of Misfits、Beggar、Catacombs、Hunting Grounds、Market Square、Rats、Squire の 7 種で（テストは `engine/src/cards/dark_ages/<名前>.rs` にある）、ほかの項は実装の拠り所になる。
 
 ## 出典
 
@@ -334,7 +334,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 - 1 枚引き、Action +1。次に Rats を 1 枚獲得し（山が空ならなし）、次に手札の Rats でない札を 1 枚廃棄する（あれば必須）。順は指示の通りである。
 - 手札が Rats だけ、または空なら、廃棄せず手札を公開する。
 - 山は 2 人戦でも 20 枚である。
-- 廃棄された時、1 枚引く。
+- 廃棄された時、1 枚引く。Sentry や Lookout で見ている札の中から廃棄した時は、見ている残りの札でなく、その下の札を引く（[turn-structure.md](../turn-structure.md) の W10、Q-0141）。
 - Inheritance を買った人は Rats の指示で Estate を廃棄でき、獲得するのは Rats である（IN詳細）。
 
 ### Rebuild（コスト 5、Action、DA p.9）

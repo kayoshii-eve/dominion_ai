@@ -183,46 +183,45 @@ pub(crate) struct Hex(pub(in crate::kernel) u8);
 
 // In range: a `Boon` or `Hex` index names a bit of a 12-bit fate deck (`Chance::fate`), and card
 // code cannot build one.
-impl Boon {
-    /// Every Boon, as a deck.
-    pub(in crate::kernel) const ALL: u16 = (1 << BOONS.len()) - 1;
+macro_rules! fate_card {
+    ($T:ident, $table:ident, $deck:ident) => {
+        impl $T {
+            /// Every one, as a deck.
+            pub(in crate::kernel) const ALL: u16 = (1 << $table.len()) - 1;
 
-    pub(crate) fn id(self) -> CardId {
-        BOONS[self.0 as usize]
-    }
+            pub(crate) fn id(self) -> CardId {
+                $table[self.0 as usize]
+            }
 
-    /// The Boon that is the card `c`.
-    #[cfg(test)]
-    pub(crate) fn of(c: CardId) -> Boon {
-        Boon(BOONS.iter().position(|&b| b == c).expect("a Boon") as u8)
-    }
+            /// The one that is the card `c`.
+            #[cfg(test)]
+            pub(crate) fn of(c: CardId) -> $T {
+                $T($table.iter().position(|&b| b == c).expect("a card of this deck") as u8)
+            }
 
-    /// This Boon in a deck.
-    pub(crate) const fn bit(self) -> u16 {
-        1 << self.0
-    }
+            /// This one in a deck.
+            pub(crate) const fn bit(self) -> u16 {
+                1 << self.0
+            }
 
-    /// Takes one Boon, drawn by `chance`, out of `deck`, which is not empty.
-    pub(in crate::kernel) fn take(deck: &mut u16, chance: &mut dyn crate::chance::Chance) -> Boon {
-        let boon = Boon(chance.fate(crate::chance::FateDeck::Boons, *deck));
-        assert!(*deck & boon.bit() != 0, "a Boon of the deck");
-        *deck &= !boon.bit();
-        boon
-    }
+            /// Takes one, drawn by `chance`, out of `deck`, which is not empty.
+            pub(in crate::kernel) fn take(deck: &mut u16, chance: &mut dyn crate::chance::Chance) -> $T {
+                let it = $T(chance.fate(crate::chance::FateDeck::$deck, *deck));
+                assert!(*deck & it.bit() != 0, "a card of the deck");
+                *deck &= !it.bit();
+                it
+            }
+        }
+    };
 }
-
-impl Hex {
-    #[expect(dead_code, reason = "called by the Hex cards: a later probe unit (Werewolf)")]
-    pub(crate) fn id(self) -> CardId {
-        HEXES[self.0 as usize]
-    }
-}
+fate_card!(Boon, BOONS, Boons);
+fate_card!(Hex, HEXES, Hexes);
 
 /// A State a player can hold. States are not cards and take no `Slot`. A two-sided State card
 /// in `data/cards` gives two values here, its sides; `card` names the `data/cards` entry, and a
 /// player holds at most one side of each card (Dominion-Nocturne-Rules p.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum StateCard {
+pub enum StateCard {
     Deluded,
     Envious,
     Miserable,
@@ -231,6 +230,15 @@ pub(crate) enum StateCard {
 }
 
 impl StateCard {
+    /// Every side of every State card.
+    pub(crate) const ALL: [StateCard; 5] = [
+        StateCard::Deluded,
+        StateCard::Envious,
+        StateCard::Miserable,
+        StateCard::TwiceMiserable,
+        StateCard::LostInTheWoods,
+    ];
+
     pub(crate) const fn bit(self) -> u8 {
         1 << self as u8
     }
@@ -245,10 +253,6 @@ impl StateCard {
 
     /// Both sides of this side's card, as bits: taking one side returns the other (Misery turns
     /// Miserable into Twice Miserable).
-    #[expect(
-        dead_code,
-        reason = "called when a State is taken and its other side goes: a later probe unit (Delusion, Envy, Misery)"
-    )]
     pub(crate) const fn card_bits(self) -> u8 {
         match self {
             StateCard::Deluded | StateCard::Envious => StateCard::Deluded.bit() | StateCard::Envious.bit(),

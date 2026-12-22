@@ -1,7 +1,7 @@
 """Buy rules found by evolution (python/examples/evolve_rules.py), one per solitaire task searched.
 
 A task is a kingdom of ``dominion.solitaire.SETS`` and a goal of ``dominion.evaluate.GOALS``.
-``bot_of`` returns its bot (``KeyError`` for a task not searched: goal 5); ``evolved_rules.json``,
+``bot_of`` returns its bot (``KeyError`` for a task not searched); ``evolved_rules.json``,
 beside this module, holds the rules. They live in the package so that whatever evaluates a learner
 can load its opponent by task name from an installed ``dominion``.
 
