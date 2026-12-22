@@ -9,6 +9,9 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 出典の記号（E22命令、E24負債、E25表、E25持続、E25負債、OL表、OL詳細、BM詳細、PO詳細 など）は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。
 - 「E22表」は `errata_2022.txt`（2026-05-06 の版）の、札ごとの変更の表である。
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
+- 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
+
+エンジンは Overlord、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。本文や別の出典で確かめられなかった数には「未確認、Q-0090」と書く。
 
 ## 共通の決まり
