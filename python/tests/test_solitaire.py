@@ -221,13 +221,17 @@ def games_below(env, policy, n):
 
 def test_each_game_ends_the_same_however_many_games_run_side_by_side():
     kingdom = solitaire.SETS["Improvements"]
-    alone, few, many = (
-        games_below(dm.VecEnv(rows, 1, kingdom=kingdom), example.learner_of("witch", kingdom, 1), 24)
-        for rows in (1, 5, 32)
-    )
-    assert alone == few == many
-    assert sorted(alone) == list(range(24))
-    assert all(set(e.provinces) == {4, 8} for e in alone.values())
+    for limit, learner in ((dm.DEFAULT_TURN_LIMIT, "witch"), (34, "money")):
+        alone, few, many = (
+            games_below(
+                dm.VecEnv(rows, 1, kingdom=kingdom, turn_limit=limit), example.learner_of(learner, kingdom, 1), 24
+            )
+            for rows in (1, 5, 32)
+        )
+        assert alone == few == many
+        assert sorted(alone) == list(range(24))
+        reached = sum(4 in e.provinces for e in alone.values())
+        assert reached == 24 if learner == "witch" else 0 < reached < 24
 
 
 def test_a_game_cut_at_the_limit_is_reported_as_cut_and_reaches_no_goal_it_had_not_reached():
