@@ -115,4 +115,16 @@ mod tests {
         g.next_turn();
         assert_eq!(g.count(Loc::Discard(P1), id::GOLD), 1);
     }
+
+    /// The cards drawn are the owner's secret: the deck's top card is swapped with one far below.
+    #[test]
+    fn the_draw_is_hidden_from_the_other_player() {
+        let worlds = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = [id::COPPER; 12];
+            (top[0], top[11]) = (x, y);
+            g.arrange(P0, &[id::MAROON, id::ESTATE], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, worlds, 1, playing(&[id::MAROON]));
+    }
 }

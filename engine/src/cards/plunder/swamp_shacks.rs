@@ -94,4 +94,16 @@ mod tests {
         g.play(id::ESTATE);
         assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (2, 0));
     }
+
+    /// The cards drawn are the owner's secret.
+    #[test]
+    fn the_draw_is_hidden_from_the_other_player() {
+        let worlds = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = [id::COPPER; 12];
+            (top[2], top[11]) = (x, y);
+            g.arrange(P0, &[id::VILLAGE, id::VILLAGE, id::SWAMP_SHACKS], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, worlds, 1, playing(&[id::VILLAGE, id::SWAMP_SHACKS]));
+    }
 }
