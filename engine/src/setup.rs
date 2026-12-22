@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 88] = [
+const RUNS: [Runs; 91] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -309,6 +309,12 @@ const RUNS: [Runs; 88] = [
     row(id::WHEELWRIGHT, 3, 2, 0),
     // Discard and the second pick, then discard and the attack loop.
     row(id::WITCHS_HUT, 2, 2, 0),
+    // Gain, look, the fate, the fill and the trash's pick.
+    row(id::JACK_OF_ALL_TRADES, 5, 2, 0).trashes(1),
+    // Trash and the first pick, then its gain and the second.
+    row(id::DEVELOP, 1, 2, 0).trashes(1),
+    // Draw, Action, look, pick; then the cards put in order.
+    row(id::CARTOGRAPHER, 4, 2, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
