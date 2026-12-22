@@ -90,7 +90,7 @@ mod tests {
         }
     }
 
-    /// With an empty hand it still gains; a card costing 6 is not offered.
+    /// With an empty hand it still gains, and it gives no Action; a card costing 6 is not offered.
     #[test]
     fn gains_with_an_empty_hand() {
         let mut g = Game::new(&["Altar"]);
@@ -100,7 +100,7 @@ mod tests {
         g.refused(card(id::GOLD));
         g.refused(Choice::Stop);
         g.step(card(id::DUCHY));
-        assert_eq!(g.top_of_discard(P0), Some(id::DUCHY));
+        assert_eq!((g.top_of_discard(P0), g.actions()), (Some(id::DUCHY), 0));
     }
 
     /// Empty piles are not offered; with every pile of 5 or less empty it only trashes. The
@@ -150,7 +150,7 @@ mod tests {
         g.refused(card(id::FAMILIAR));
     }
 
-    /// It gives no Action, and the hand is not shown: the worlds swap a card in hand and one on
+    /// The hand is not shown: the worlds swap a card in hand and one on
     /// the deck.
     #[test]
     fn the_hand_stays_hidden() {
@@ -158,9 +158,6 @@ mod tests {
             g.arrange(P0, &[id::ALTAR, id::ESTATE, x], &[id::COPPER, y], &[], &[]);
             g.action_phase();
         });
-        let mut g = w[0];
-        g.play(id::ALTAR);
-        assert_eq!(g.actions(), 0);
         alike(P1, w, 1, playing(&[id::ALTAR, id::ESTATE]));
     }
 }
