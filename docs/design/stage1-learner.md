@@ -187,6 +187,8 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 
 単位（各 100 回の道具の呼び出しより少なく、この順）:
 
+モジュール `python/src/dominion/solitaire.py`（[one-player-form.md](one-player-form.md) の単位 1）があり、例 `python/examples/solitaire.py` はそれを呼ぶ。テストは `python/tests/test_solitaire.py` にある。1 と 2 はそのモジュールを前提にする。
+
 1. **1人用の環境**（`dominion.solitaire_env`。`dominion.solitaire` の `Driver` の上）: 目標と上限 C を受け取り、学習者の決定だけを返し、決定ごとの報酬、課題の終わりと打ち切り、同じ対局の次の決定の番号を付け、GAE の関数を持つ。目標 1 の後は BigMoney で終わりまで進める。テストは `python/tests/test_solitaire_env.py`。依存なし。
 2. **評価の道具と基準の表**（前提: 単位 1）: `dominion.solitaire` に評価（下の手順）を足し、6 組 × 3 目標で固定の規則の表を出し、`docs/research/` に置く。依存なし。
 3. **対照 (d)**（進化の適合度が課題の組の目標を使う）: `python/examples/evolve_rules.py` とテスト、結果の表。依存なし。4 から 6 と並べられる。
