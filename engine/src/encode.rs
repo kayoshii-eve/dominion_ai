@@ -343,7 +343,8 @@ impl Kinds {
 /// A Way or an Event is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`).
 /// A Trait is one: no field of version 2 says which pile it is on, so two games that differ in
 /// that alone would encode to one row (`NotEncoded`). So is Tomb: no field holds the victory
-/// tokens the players have during the game. Pooka is no refusal: its Heirloom is a kind of the
+/// tokens the players have during the game. So is Druid: no field holds its three Boons, nor the
+/// cards The River's Gift still owes at the end of the turn. Pooka is no refusal: its Heirloom is a kind of the
 /// row (`card`), placed as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -352,6 +353,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     }
     if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
         return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for victory tokens" });
+    }
+    if obs.druid_boons().next().is_some() {
+        return Err(SetupError::NotEncoded {
+            card: id::DRUID,
+            why: "encoding version 2 has no field for Druid's Boons",
+        });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }

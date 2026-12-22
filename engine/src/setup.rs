@@ -5,7 +5,7 @@ use crate::card::Companion;
 use crate::cards::Impl;
 use crate::chance::{Chance, Rng};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Class, Player, Types};
+use crate::ids::{id, info, Boon, CardId, Class, Player, Types, BOONS};
 use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
@@ -141,12 +141,13 @@ impl Runs {
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
 /// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher and Royal Carriage
 /// (Dominion-Adventures-Rules p.5, p.14), Band of Misfits (Dominion-Rules-DarkAges p.5),
-/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), and Pooka with its Heirloom Cursed
-/// Gold (Dominion-Nocturne-Rules p.7, p.9); and the landscapes Way of the Mouse, Inheritance,
+/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), Pooka with its Heirloom Cursed Gold
+/// (Dominion-Nocturne-Rules p.7, p.9), and Druid with the twelve Boons and Will-o'-Wisp
+/// (Dominion-Nocturne-Rules p.3, p.6, p.9); and the landscapes Way of the Mouse, Inheritance,
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 48] = [
+const RUNS: [Runs; 62] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -233,6 +234,30 @@ const RUNS: [Runs; 48] = [
     row(id::CURSED_GOLD, 2, 0, 0),
     // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bound`).
     row(id::TOMB, 0, 0, 1),
+    // The Buy, then the ask; its answer is the receipt (1), which the Boon's frames replace.
+    row(id::DRUID, 2, 1, 0),
+    // The draw, the Action, the reveal, and `Shown` below its outcome; then the move to the hand.
+    row(id::WILL_O_WISP, 4, 1, 0),
+    // The Boons. `plan`: the frames its `RECEIVE` hook writes, which run over the `Resolved` of
+    // the play that received it, as a play's own frames do.
+    // Answer: the discard, then its window under the gain ask; then the gain and its window.
+    row(id::THE_EARTHS_GIFT, 1, 2, 0),
+    row(id::THE_FIELDS_GIFT, 2, 0, 0),
+    row(id::THE_FLAMES_GIFT, 1, 1, 0).trashes(1),
+    row(id::THE_FORESTS_GIFT, 2, 0, 0),
+    // The look, the ask.
+    row(id::THE_MOONS_GIFT, 2, 1, 0),
+    row(id::THE_MOUNTAINS_GIFT, 1, 0, 0),
+    // A registration, not a step. At the end of the turn the window fires the draw: within
+    // Clean-up's 4.
+    row(id::THE_RIVERS_GIFT, 0, 0, 0),
+    row(id::THE_SEAS_GIFT, 1, 0, 0),
+    // Pick: the bulk discard over the gain.
+    row(id::THE_SKYS_GIFT, 1, 2, 0),
+    // The look, which may shuffle, over the pick. Pick: the bulk discard over `Arrange`.
+    row(id::THE_SUNS_GIFT, 2, 2, 0),
+    row(id::THE_SWAMPS_GIFT, 1, 0, 0),
+    row(id::THE_WINDS_GIFT, 2, 1, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -271,6 +296,11 @@ const ESTATES: usize = 8 + STARTING_ESTATE as usize * Player::COUNT;
 /// Each player draws a first hand of 5 (Dominion2nd p.4).
 const FIRST_HAND: u8 = 5;
 
+/// Will-o'-Wisps in the pile beside the Supply (Dominion-Nocturne-Rules p.2).
+const WISPS: u8 = 12;
+/// Boons set aside face up for Druid (Dominion-Nocturne-Rules p.6).
+const DRUID_BOONS: usize = 3;
+
 /// A kingdom pile holds 10 cards, a Victory one 8 with two players (Dominion2nd p.3).
 fn kingdom_pile_size(c: CardId) -> u8 {
     if info(c).types.has(Types::VICTORY) {
@@ -278,6 +308,12 @@ fn kingdom_pile_size(c: CardId) -> u8 {
     } else {
         10
     }
+}
+
+/// The cards of a pile beside the Supply.
+fn beside_size(c: CardId) -> u8 {
+    assert_eq!(c, id::WILL_O_WISP, "the only pile beside the Supply that a card of `RUNS` brings");
+    WISPS
 }
 
 /// The deepest stack of frames a game reaches while `r` is played, not counting the plays it
@@ -523,6 +559,22 @@ impl Kingdom {
         cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied())
     }
 
+    /// Whether the game has the Boons: a Fate card in the kingdom, or as Way of the Mouse's card
+    /// (Dominion-Nocturne-Rules p.3, Dominion-Menagerie-Rules p.14).
+    fn has_boons(&self) -> bool {
+        self.piles.as_slice().iter().chain(&self.mouse).any(|&c| info(c).types.has(Types::FATE))
+    }
+
+    /// What the bounds read: the kinds of the game, and with a Fate card the twelve Boons, any of
+    /// which a play can receive. The three Druid gets are not known before the game starts.
+    fn bounded(&self) -> Vec<CardId> {
+        let mut cards = self.kinds();
+        if self.has_boons() {
+            cards.extend(BOONS);
+        }
+        cards
+    }
+
     /// The frames that firing the landscapes' triggers adds where `r` trashes: the windows of
     /// the cards trashed at once after the first, which `cont` and `starts` count, and the frames
     /// of the trigger over the first window again. 0 when no landscape listens to trashes.
@@ -541,6 +593,7 @@ impl Kingdom {
         let extras = [(self.colony, id::COLONY), (self.shelters, id::NECROPOLIS)];
         let more = self.mouse.into_iter().chain(self.traits.as_slice().iter().flat_map(|&(t, pile)| [t, pile]));
         let more = more.chain(self.companions().map(Companion::card));
+        let more = more.chain(BOONS.into_iter().filter(|_| self.has_boons()));
         for c in named.copied().chain(extras.into_iter().filter(|e| e.0).map(|e| e.1)).chain(more) {
             if Impl::of(c).is_none() {
                 return Err(SetupError::NotImplemented(c));
@@ -574,9 +627,9 @@ impl Kingdom {
     }
 
     /// The kinds of this game in slot order: the base cards, the Potion pile when a kingdom pile
-    /// costs a Potion, the kingdom piles as given, then the kinds that have no pile: Way of the
-    /// Mouse's card and the Heirlooms. A kingdom without one of these has the slots it had
-    /// before that kind ran.
+    /// costs a Potion, the kingdom piles as given, then the kinds that are no pile of the Supply:
+    /// Way of the Mouse's card, the Heirlooms and Will-o'-Wisp. A kingdom without one of these
+    /// has the slots it had before that kind ran.
     fn kinds(&self) -> Vec<CardId> {
         let mut kinds = self.pile_kinds();
         kinds.extend(self.mouse);
@@ -633,7 +686,7 @@ impl Kingdom {
                     deck = deck.with(slot_of(c), 1);
                     coppers -= 1;
                 }
-                Companion::Pile(_) => todo!("a pile beside the Supply: the probe unit (Druid)"),
+                Companion::Pile(c) => supply = supply.with(slot_of(c), beside_size(c)),
             }
         }
         deck = deck.with(slot_of(id::COPPER), coppers);
@@ -657,6 +710,12 @@ impl Kingdom {
         for &c in &piles {
             zones.add_pile(slot_of(c), true);
         }
+        for c in self.companions() {
+            if let Companion::Pile(c) = c {
+                zones.add_pile(slot_of(c), false);
+            }
+        }
+        let fate = self.fate(chance);
         // Way of the Mouse's card, set aside for the game, before the first hands: no pile, no
         // owner, seen by both players (Dominion-Menagerie-Rules p.14).
         if let Some(m) = mouse {
@@ -685,7 +744,7 @@ impl Kingdom {
             pending: Pending::default(),
             stack: Inline::default(),
             landscapes,
-            fate: FateDecks::default(),
+            fate,
             tokens: Default::default(),
             rules,
             result: None,
@@ -693,6 +752,22 @@ impl Kingdom {
         s.stack.push(Frame::Engine(EngineFrame::StartTurn));
         s.run(chance);
         Ok(s)
+    }
+
+    /// The Boon deck: all twelve when the game has them, and out of it for the whole game the
+    /// three of Druid, dealt face up. Those are kept in card-number order, the order `ChooseBoon`
+    /// offers them in: which was dealt first means nothing.
+    fn fate(&self, chance: &mut dyn Chance) -> FateDecks {
+        if !self.has_boons() {
+            return FateDecks::default();
+        }
+        let mut boons = Boon::ALL;
+        let druid = self.piles.as_slice().iter().chain(&self.mouse).any(|&c| c == id::DRUID).then(|| {
+            let mut three = [(); DRUID_BOONS].map(|()| Boon::take(&mut boons, chance));
+            three.sort_by_key(|b| b.bit());
+            three
+        });
+        FateDecks { boons, druid, ..FateDecks::default() }
     }
 
     /// The deepest frame stack a game of this kingdom can reach: the deepest of its kinds'
@@ -715,13 +790,17 @@ impl Kingdom {
     /// card where it lies, whose play can use the Way too. The set-aside card's own row counts
     /// for the deepest kind (`kinds` holds it).
     fn stack_bound_in(&self, table: &[Runs], plays: impl Fn(CardId) -> bool) -> usize {
-        let kinds = self.kinds();
-        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let cards = self.bounded();
+        let rows = || cards.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let starts = rows().filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
-        let twice = self.follows_twice();
-        let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), twice == Some(r.card)));
+        // A Boon is received under the play of a Fate card, which may be the one followed twice.
+        let twice = |r: &Runs| {
+            let boon = BOONS.contains(&r.card);
+            self.follows_twice().is_some_and(|c| c == r.card || boon && info(c).types.has(Types::FATE))
+        };
+        let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), twice(r)));
         let deepest = deepest.max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
@@ -740,7 +819,8 @@ impl Kingdom {
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
     /// frame is zero-sized and identical ones merge: each player can hold one entry per
-    /// `later` struct of each kind (`Impl::later_frames`: Merchant 1, Caravan 1). The entries
+    /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
+    /// River's Gift 1). The entries
     /// that only keep a card in play are one value per player whatever card registered them, so
     /// a kingdom with a kind that holds (Outpost) adds one per player. A play that follows its
     /// instructions twice (Reckless) registers the same entries again, which merge.
@@ -749,7 +829,7 @@ impl Kingdom {
     }
 
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
-        let kinds = self.kinds();
+        let kinds = self.bounded();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
         (later + holds) * Player::COUNT

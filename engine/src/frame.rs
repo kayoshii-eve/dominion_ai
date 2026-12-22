@@ -440,7 +440,7 @@ impl Holds for EngineFrame {
             },
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
-                Source::Landscape(_) | Source::State(_) | Source::Pending(_) => {}
+                Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
             EngineFrame::Deliver(Outcome { moved: _, card }) => {
                 if card.is_some() {
@@ -474,7 +474,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::SetFlag(_)
         | Step::CleanupDraw(_)
-        | Step::ReceiveBoon { player: _, boon: _, druid: _ }
+        | Step::ReceiveBoon { player: _, druid: _ }
+        | Step::DiscardBoon(_)
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}

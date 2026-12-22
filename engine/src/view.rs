@@ -150,6 +150,10 @@ enum Act {
         player: Player,
         event: CardId,
     },
+    Received {
+        player: Player,
+        boon: CardId,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -187,6 +191,9 @@ pub enum Entry {
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
+    /// A Boon `player` received, whether one of Druid's three or one turned over just before
+    /// (`Fate`). Public.
+    Received { player: Player, boon: CardId },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -270,6 +277,11 @@ impl Journal {
     /// An Event `player` bought (`turn::buy_event`).
     pub(crate) fn bought(&mut self, player: Player, event: CardId) {
         self.acts.push(Act::Bought { player, event });
+    }
+
+    /// A Boon `player` received (`Step::ReceiveBoon`).
+    pub(crate) fn received(&mut self, player: Player, boon: CardId) {
+        self.acts.push(Act::Received { player, boon });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -380,7 +392,9 @@ fn sort_moved(entries: &mut [Entry]) {
     }
     entries.sort_by_key(|e| match e {
         Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
-        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } => (false, 0, 0),
+        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } | Entry::Received { .. } => {
+            (false, 0, 0)
+        }
     });
 }
 
@@ -433,6 +447,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
         &Act::Bought { player, event } => Entry::Bought { player, event },
+        &Act::Received { player, boon } => Entry::Received { player, boon },
     })
 }
 

@@ -531,6 +531,12 @@ impl Observation {
         self.masked.tokens[p.index()].vp
     }
 
+    /// The Boons set aside face up for Druid, public to both players all game: ascending, and
+    /// empty in a game without Druid.
+    pub fn druid_boons(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.masked.fate.druid.iter().flatten().map(|b| b.id())
+    }
+
     /// The Traits of the game and the pile each is on: public from setup.
     pub fn traits(&self) -> impl Iterator<Item = (CardId, CardId)> + '_ {
         let l = &self.masked.landscapes;
