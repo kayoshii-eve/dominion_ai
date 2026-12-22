@@ -771,6 +771,12 @@ expect werewolf_game_encoded "test result: FAILED" \
 expect hex_record_blind_to_the_states "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
   "the_hex_record_reports_each_difference"
+expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
+expect turn_s_start_missing_from_the_journal "test result: FAILED" \
+  "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
+  "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect famine_s_whole_reveal_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
   "famine_forgets_the_cards_it_shuffled_back_and_no_others"
