@@ -1140,11 +1140,26 @@ expect a_reveal_marks_the_card_under_it "test result: FAILED" \
   "edit src/zones.rs 's/Move::RevealInPlace\(n\) => self\.look\(p, n, l, pick\)/Move::RevealInPlace(n) => self.look(p, n + 1, l, pick)/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_deck_mark_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if va != vb && va\.but_the_marks\(&vb\) && ra == rb \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\) \{/if false {/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
+  "edit src/obscheck.rs 's/if va != vb && va\.but_the_marks\(&vb\) && ra == rb && !told \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\) \{/if false {/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_map_that_war_trashed_counts_twice "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/\(Some\(Verb::Trash\), true\) if wars => false/(Some(Verb::Trash), true) if wars \&\& false => false/'" \
   "a_map_that_war_trashes_is_counted_once"
+expect cards_put_back_in_their_order_keep_the_marks "test result: FAILED" \
+  "edit src/zones.rs 's/if !l\.by\(p\.other\(\)\) && end > at \+ 1 \{/if !l.by(p.other()) \&\& from < to {/'" \
+  "the_order_of_cards_put_back_shows_in_no_mark"
+expect sentry_moves_nothing_when_the_order_stays "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/if let Some\(card\) = top \{/if let (Some(card), OnTop::Second) = (top, a) {/'" \
+  "the_other_player_cannot_tell_whether_sentry_changed_the_order"
+expect a_card_put_back_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/(Move::Topdeck\(card\) \| Move::RevealTopdeck\(card\) => self\.mv\(Loc::Hand\(p\), card, Loc::Deck\(p\), )l, pick/\${1}Seen::BOTH, pick/'" \
+  "a_hidden_choice_is_not_steered_by_the_marks_it_leaves"
+expect a_shuffled_discard_from_the_deck_explains_nothing "test result: FAILED" \
+  "edit src/obscheck.rs 's/ra == rb && !told/ra == rb/'" \
+  "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
+expect any_card_that_left_a_deck_explains_any_mark "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.get\(k\) <= y\.get\(k\) \+ lost_y\.get\(k\) && y\.get\(k\) <= x\.get\(k\) \+ lost_x\.get\(k\)/{ let _ = (x.get(k), y.get(k), lost_x, lost_y); true }/'" \
+  "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
 expect a_mark_of_a_waiting_card_is_its_own_evidence "test result: FAILED" \
   "edit src/obscheck.rs 's/if p != viewer && x != y && !acts/if false \&\& p != viewer \&\& x != y \&\& !acts/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
@@ -1197,7 +1212,7 @@ expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
   "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
   "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
 expect a_mark_of_the_deck_excused_by_another_act "test result: FAILED" \
-  "edit src/obscheck.rs 's/ra == rb \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\)/ra == rb/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
+  "edit src/obscheck.rs 's/!told \|\| marked_unshown\(\[a, b\], viewer, \[&ra, &rb\]\)/!told/; s/fn marked_unshown/#[allow(dead_code)]\nfn marked_unshown/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 expect a_card_picked_from_under_the_top_read_as_the_top "test result: FAILED" \
   "edit src/obscheck.rs 's/if kept == now\.len\(\) \{/if kept > now.len() {/'" \
