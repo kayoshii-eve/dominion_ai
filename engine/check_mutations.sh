@@ -958,6 +958,9 @@ expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
 expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
   "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
   "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_shuffle_that_left_nothing_kept "test result: FAILED" \
+  "edit src/obscheck.rs 's/e\.verb == SHUFFLE \|\| e\.verb == TOP/e.verb == TOP/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
 expect a_card_taken_openly_read_as_drawn "test result: FAILED" \
   "edit src/obscheck.rs 's/let verb = if openly \{ TAKEN_OPENLY \} else \{ TAKEN \};/let verb = if openly { TAKEN } else { TAKEN };/; s/\(TAKEN_OPENLY, Place::Deck\(ix\)\) if e\.at == Some\(ix\) => Place::Nowhere/(TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"

@@ -1468,7 +1468,7 @@ fn in_one_hand(read: &Read) -> Read {
     Read { answer: read.answer, shown }
 }
 
-/// `read` without each top that is `held`.
+/// `read` without each top and shuffle that is `held`.
 fn but_the_held(read: &Read, s: &State, viewer: Player) -> Read {
     let places = places(&read.shown);
     let shown = read.shown.iter().zip(places).filter(|&(e, place)| !held(e, place, s, viewer)).map(|(e, _)| *e);
@@ -1479,11 +1479,13 @@ fn but_the_held(read: &Read, s: &State, viewer: Player) -> Read {
 /// proves that one card of its kind is in the pile, whether or not one was known to be there, so
 /// once another card covers it the pile's marks hold it when they hold one of the kind. A pile
 /// whose marks missed it is not excused. A card seen to arrive proves one more, which this does
-/// not weigh.
+/// not weigh. A shuffle shows no card: what it did is in the sizes of the deck and the pile, which
+/// `visible` reads, and in the marks it ended.
 fn held(e: &Shown, place: Place, s: &State, viewer: Player) -> bool {
     let o = &s.zones.own[e.player.index()];
     let known = if e.player == viewer { &o.discard } else { &o.discard_seen };
-    e.verb == TOP && place == Place::Discard && e.cards.iter().all(|(k, _)| known.get(k) > 0)
+    let top_known = || e.cards.iter().all(|(k, _)| known.get(k) > 0);
+    e.verb == SHUFFLE || e.verb == TOP && place == Place::Discard && top_known()
 }
 
 /// How a pair ends without a failure at the first step where the viewer reads its two worlds
@@ -4127,6 +4129,14 @@ mod tests {
         assert_eq!(read(&before), read(&after), "which of the two was passed before the shuffle");
         let other = [pass(x, 0), shuffle(), pass(x, 2), hit(1), out(x)];
         assert_ne!(read(&before), read(&other), "another card passed over");
+
+        // Both plays before the shuffle, or the first one's cards shuffled and turned up again.
+        let s = crate::selfcheck::kit::Game::new(&["Village"]).s;
+        let once = Read { answer: None, shown: [hit(3), pass(x, 2), pass(y, 1), out(x), out(y)].concat() };
+        let again = [pass(x, 2), hit(1), out(x), shuffle(), pass(y, 1), pass(x, 0), out(x), out(y)].concat();
+        let again = Read { answer: None, shown: again };
+        assert_ne!(once, again);
+        assert_eq!(forgotten(&once, &s, P1), forgotten(&again, &s, P1), "a shuffle that left nothing in the deck");
 
         let group = |then: &[Shown]| places(&[&[ev(REVEALED, P1, x)], then].concat())[0];
         assert_eq!(group(&shuffle()), Place::TurnedUp);
