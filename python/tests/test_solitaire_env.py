@@ -299,8 +299,12 @@ def test_a_strength_goal_ends_the_episode_on_the_first_turn_that_shows_it(goal, 
     # 16 coins is beyond these bots; 6 takes a Silver, so no game's first decision shows it.
     monkeypatch.setattr(solitaire_env, "COINS_GOAL", 6)
     games, cap = 12, 30
-    # Chapel thins the deck until Laboratories draw all of it.
-    bot = lambda: fixed("money", kingdom) if goal == 4 else evolved.bot_of("Silver & Gold", 1)
+    # Chapel trashes the deck down to 5 cards or fewer, so a turn starts with all of it in hand:
+    # the decision before the one that shows it is then of the turn before.
+    thin = bots.FixedBot(
+        (bots.Rule("Chapel", bots.OwnAtMost("Chapel", 0)), bots.Rule("Silver", bots.OwnAtMost("Silver", 1))), ("Chapel",)
+    )
+    bot = lambda: fixed("money", kingdom) if goal == 4 else thin
 
     def shows(obs):
         if int(layout.get(obs, "turn_player")) != int(layout.get(obs, "viewer")):
