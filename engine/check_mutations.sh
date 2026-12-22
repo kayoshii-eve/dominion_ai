@@ -811,6 +811,12 @@ expect a_shuffled_discard_explains_no_mark_of_the_hand "test result: FAILED" \
 expect a_shuffled_discard_explains_a_mark_of_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/let \[ra, rb\] = \[read_a, read_b\]\.map\(\|r\| lasting\(&forgotten_by_famine\(r\)\)\);/let [ra, rb] = [read_a.clone(), read_b.clone()];/'" \
   "a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand"
+expect a_card_in_the_hand_read_by_its_verb "test result: FAILED" \
+  "edit src/obscheck.rs 's/    in_one_hand\((&but_the_held\(&lasting\(&forgotten_by_famine\(read\)\), s, viewer\))\)/    (\$1).clone()/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
+expect the_cards_of_the_hand_not_compared "test result: FAILED" \
+  "edit src/obscheck.rs 's/verb: IN_HAND, player, cards, moved,/verb: IN_HAND, player, cards: { let _ = cards; Counts::default() }, moved,/'" \
+  "a_draw_and_a_card_turned_up_into_one_possessed_hand"
 expect any_card_may_reveal_in_place "test result: FAILED" \
   "edit src/obscheck.rs 's/\(IN_PLACE, player, n\.min\(may\)\)/{ let _ = may; (IN_PLACE, player, n) }/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"

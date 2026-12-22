@@ -883,7 +883,9 @@ fn places(shown: &[Shown]) -> Vec<Place> {
         }
         out.push(match e.verb {
             LOOK | IN_PLACE => e.at.map_or(Place::Rest, Place::Deck),
-            OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => Place::Hand,
+            IN_HAND | OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => {
+                Place::Hand
+            }
             PLAY | PLAY_AGAIN => Place::InPlay,
             REVEALED => Place::TurnedUp,
             "discard face up" | TOP | TOGETHER => Place::Discard,
@@ -1271,6 +1273,9 @@ const DRAWN_POSSESSED: &str = "drawn under possession";
 /// The hand of the possessed player when its possessed turn starts, which the possessor sees.
 const OPEN_HAND: &str = "hand open under possession";
 
+/// All the cards of a hand that a step showed (`in_one_hand`).
+const IN_HAND: &str = "shown and in the hand";
+
 /// A deck position a player looked at.
 const LOOK: &str = "look at the deck";
 
@@ -1329,7 +1334,7 @@ const TOP: &str = "top of the discard pile";
 /// what the place its cards reached can carry; everything else that the reads differ in must
 /// differ in the observations.
 fn forgotten(read: &Read, s: &State, viewer: Player) -> Read {
-    but_the_held(&lasting(&forgotten_by_famine(read)), s, viewer)
+    in_one_hand(&but_the_held(&lasting(&forgotten_by_famine(read)), s, viewer))
 }
 
 /// `read` without which cards Famine shuffled back into the deck. The viewer saw them turned up,
@@ -1371,6 +1376,35 @@ fn lasting(read: &Read) -> Read {
         .filter(|a| a.plays_of.is_none_or(|p| !read.shown.iter().any(|e| e.verb == SHUFFLE && e.player == p)));
     let shown = read.shown.iter().zip(places(&read.shown)).filter(|x| x.1 != Place::Nowhere).map(|(e, _)| *e).collect();
     Read { answer, shown }
+}
+
+/// `read` with the cards shown that lie in a player's hand taken together, whichever act showed
+/// each: the hand keeps the card and its mark, not whether it was drawn under Possession or
+/// turned up into the hand (Will-o'-Wisp). The cards that arrived count one by one; an act that
+/// shows cards where they lie may show the same ones again, so of those the most of a kind counts.
+fn in_one_hand(read: &Read) -> Read {
+    let places = places(&read.shown);
+    let mut shown: Vec<Shown> =
+        read.shown.iter().zip(&places).filter(|x| *x.1 != Place::Hand).map(|(e, _)| *e).collect();
+    for player in [Player::P0, Player::P1] {
+        let mut acts = BTreeMap::<&str, Counts>::new();
+        let mut moved = 0;
+        for (e, _) in read.shown.iter().zip(&places).filter(|(e, at)| **at == Place::Hand && e.player == player) {
+            let arrives = matches!(e.verb, OPEN_HAND | DRAWN_POSSESSED | "reveal into the hand");
+            let all = acts.entry(if arrives { IN_HAND } else { e.verb }).or_default();
+            *all = e.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k) + n));
+            moved += e.moved;
+        }
+        if acts.is_empty() {
+            continue;
+        }
+        let mut cards = Counts::default();
+        for (k, n) in acts.values().flat_map(|c| c.iter()) {
+            cards = cards.with(k, n.max(cards.get(k)));
+        }
+        shown.push(Shown { verb: IN_HAND, player, cards, moved, at: None });
+    }
+    Read { answer: read.answer, shown }
 }
 
 /// `read` without each top that is `held`.
@@ -1421,7 +1455,7 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
             Ok(Apart::Observed)
         }
     } else if va == vb && forgotten(read_a, a, viewer) == forgotten(read_b, b, viewer) {
-        let without = |read, s| but_the_held(&lasting(read), s, viewer);
+        let without = |read, s| in_one_hand(&but_the_held(&lasting(read), s, viewer));
         Ok(Apart::Forgotten { famine: without(read_a, a) != without(read_b, b) })
     } else if a == b {
         Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
@@ -2610,7 +2644,7 @@ mod tests {
 
     /// `forgotten` in a state whose discard piles are empty, so that no top is `held`.
     fn forgotten_by_the_acts(read: &Read) -> Read {
-        forgotten(read, &crate::selfcheck::kit::Game::new(&["Village", "Smithy"]).s, Player::P0)
+        lasting(&forgotten_by_famine(read))
     }
 
     fn ev(verb: &'static str, player: Player, cards: Counts) -> Shown {
@@ -3835,6 +3869,59 @@ mod tests {
     /// mark that shows them to P0 as well fails the pair, though it makes the observations differ.
     /// So does a mark on the card under the one that Will-o'-Wisp reveals. P1, who looked, and P0,
     /// for the card revealed, may tell.
+    /// P0 controls P1's turn with Possession and sees P1's draws. Will-o'-Wisp draws one card and
+    /// turns up the next into the hand: Copper then Estate in one world, Estate then Copper in the
+    /// other. The hand keeps both cards and their marks, not which of the two was drawn.
+    #[test]
+    fn a_draw_and_a_card_turned_up_into_one_possessed_hand_are_one_hand() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let worlds = [[id::COPPER, id::ESTATE], [id::ESTATE, id::COPPER]].map(|top| {
+            let mut g = Game::new(&["Possession", "Druid"]);
+            let c = id::COPPER;
+            g.arrange(P0, &[id::POSSESSION, c, c, c, c], &[c; 12], &[], &[]);
+            g.arrange(P1, &[id::WILL_O_WISP, c, c, c, c], &top, &[], &[]);
+            g.action_phase();
+            g.play(id::POSSESSION);
+            g.next_turn();
+            assert_eq!(g.turn(), (P1, TurnKind::Possessed, 2));
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the possessor cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::WILL_O_WISP)], 1);
+        assert_eq!(a.size(Loc::Hand(P1)), 6, "both cards in the hand");
+        assert_eq!(a, b, "the worlds end in one state");
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Forgotten { famine: false })));
+
+        let mut other = reads[1].clone();
+        let drawn = other.shown.iter_mut().find(|e| e.verb == DRAWN_POSSESSED).expect("a draw");
+        drawn.cards = one(b.slot_of(id::CURSE).expect("a card of the game"));
+        assert!(read_apart(&a, &b, P0, &reads[0], &other).is_err(), "a drawn card the hand does not hold");
+    }
+
+    /// The shape of a card that turns cards up until one fits and discards the rest, played twice
+    /// by Throne Room: the same three cards, split between the plays in two ways.
+    #[test]
+    fn cards_turned_up_and_discarded_by_two_plays_split_in_two_ways_are_forgotten() {
+        use crate::selfcheck::kit::{P0, P1};
+        let ([mut s, _], _) = deck_shown(id::SENTRY, [[id::SILVER, id::COPPER, id::GOLD, id::ESTATE]; 2], P0);
+        let [c, e, g] = [id::COPPER, id::ESTATE, id::GOLD].map(|card| s.slot_of(card).expect("a card of the game"));
+        let sum = |ks: &[Slot]| ks.iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+        let read = |plays: [&[Slot]; 2]| {
+            let shown = |verb, cards, moved| Shown { verb, player: P1, cards, moved, at: None };
+            let play = |ks: &[Slot]| {
+                let top = one(*ks.last().expect("a card turned up"));
+                [shown(REVEALED, sum(ks), 0), shown(TOGETHER, Counts::default(), ks.len() as u16), shown(TOP, top, 0)]
+            };
+            Read { answer: None, shown: plays.into_iter().flat_map(play).collect() }
+        };
+        let (a, b) = (read([&[c], &[e, g]]), read([&[c, e], &[g]]));
+        s.zones.own[1].discard = sum(&[c, e, g]);
+        s.zones.own[1].discard_seen = sum(&[c, e, g]);
+        assert_eq!(read_apart(&s, &s, P0, &a, &b), Ok(Apart::Forgotten { famine: false }));
+        s.zones.own[1].discard_seen = sum(&[c, g]);
+        assert!(read_apart(&s, &s, P0, &a, &b).is_err(), "a mark that lost a passing top");
+    }
+
     #[test]
     fn a_discard_that_was_shuffled_away_explains_a_mark_of_the_hand_and_none_of_the_deck() {
         use crate::selfcheck::kit::{P0, P1};
