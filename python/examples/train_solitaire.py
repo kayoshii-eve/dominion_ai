@@ -4,7 +4,7 @@
 
 The output directory holds ``checkpoint.pt`` (weights, optimiser, counters, configuration),
 ``updates.jsonl`` (one line per update) and ``curve.jsonl`` (one line per evaluation of the most
-probable legal action). The same command resumes from the checkpoint; a training argument that
+probable legal action, with the turn measures of ``dominion.solitaire_env.TurnMeter``). The same command resumes from the checkpoint; a training argument that
 differs from the checkpoint's is refused. A run that was given ``--row-seed`` is resumed only with
 ``--row-seed``: the same number, or another to deal other games. ``--decisions`` and ``--minutes`` say when to stop,
 which happens only where the environment restarts (``--minutes 0`` trains nothing).
@@ -43,7 +43,7 @@ from dominion.layout import FIELDS, PHASES
 from dominion.learn.ppo import Config, Trainer, greedy
 from dominion.policies import choice_of
 from dominion.solitaire import SETS
-from dominion.solitaire_env import SolitaireEnv
+from dominion.solitaire_env import SolitaireEnv, TurnMeter
 
 EVAL_ROWS = 256
 
@@ -148,8 +148,10 @@ def record(path: Path, entry: dict) -> None:
         f.write(json.dumps(entry, allow_nan=False) + "\n")
 
 
-def measure(policy, args: argparse.Namespace, seed: int, games: int) -> Evaluation:
-    return evaluate(policy, SETS[args.kingdom], args.goal, seed, games, cap=args.cap, rows=EVAL_ROWS)
+def measure(
+    policy, args: argparse.Namespace, seed: int, games: int, meter: TurnMeter | None = None
+) -> Evaluation:
+    return evaluate(policy, SETS[args.kingdom], args.goal, seed, games, cap=args.cap, rows=EVAL_ROWS, meter=meter)
 
 
 def described(evaluation: Evaluation) -> dict:
@@ -159,8 +161,11 @@ def described(evaluation: Evaluation) -> dict:
 
 def point(trainer: Trainer, args: argparse.Namespace) -> None:
     start = time.perf_counter()
-    result = described(measure(greedy(trainer.model), args, args.eval_seed, args.eval_games))
+    meter = TurnMeter(args.eval_games, args.cap)
+    evaluation = measure(greedy(trainer.model), args, args.eval_seed, args.eval_games, meter)
+    result = described(evaluation)
     entry = {"update": trainer.updates, "decisions": trainer.decisions, "episodes": trainer.episodes, **result}
+    entry.update(meter.means(evaluation.values))
     entry["seconds"] = time.perf_counter() - start
     record(args.out / "curve.jsonl", entry)
     print(
