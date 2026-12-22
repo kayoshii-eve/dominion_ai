@@ -95,8 +95,8 @@ impl Offered {
 }
 
 /// Output arrays, one row per game, laid out row-major. Lengths: `obs` n * `encode::LEN`,
-/// `mask` n * `Choice::SPACE`, `ended_card` and `ended_supply` n * `encode::KINDS`, `score` and
-/// `outcome` n * 2, the rest n.
+/// `mask` n * `Choice::SPACE`, `ended_card`, `ended_supply` and `ended_trash` n * `encode::KINDS`,
+/// `score` and `outcome` n * 2, the rest n.
 pub struct Buffers<'a> {
     /// The observation of the deciding player (`encode`).
     pub obs: &'a mut [i16],
@@ -128,6 +128,9 @@ pub struct Buffers<'a> {
     /// By the slots of `ended_card`, the cards of each kind left in the Supply when that game
     /// ended (public to both players); 0 where `done` is false.
     pub ended_supply: &'a mut [i16],
+    /// By the slots of `ended_card`, the cards of each kind in the trash when that game ended
+    /// (public to both players); 0 where `done` is false.
+    pub ended_trash: &'a mut [i16],
 }
 
 impl Buffers<'_> {
@@ -146,6 +149,7 @@ impl Buffers<'_> {
             ("ended_limit", self.ended_limit.len(), n),
             ("ended_card", self.ended_card.len(), n * encode::KINDS),
             ("ended_supply", self.ended_supply.len(), n * encode::KINDS),
+            ("ended_trash", self.ended_trash.len(), n * encode::KINDS),
         ];
         match want.into_iter().find(|&(_, got, expected)| got != expected) {
             Some((what, got, expected)) => Err(BatchError::Shape { what, expected, got }),
@@ -525,25 +529,27 @@ impl VecEnv {
     }
 }
 
-fn supply_slices<'b>(out: &'b mut Buffers<'_>, i: usize) -> (&'b mut [i16], &'b mut [i16]) {
+fn ended_slices<'b>(out: &'b mut Buffers<'_>, i: usize) -> [&'b mut [i16]; 3] {
     let at = i * encode::KINDS..(i + 1) * encode::KINDS;
-    (&mut out.ended_card[at.clone()], &mut out.ended_supply[at])
+    [&mut out.ended_card[at.clone()], &mut out.ended_supply[at.clone()], &mut out.ended_trash[at]]
 }
 
 fn clear_ended_supply(out: &mut Buffers<'_>, i: usize) {
-    let (card, supply) = supply_slices(out, i);
+    let [card, supply, trash] = ended_slices(out, i);
     card.fill(-1);
     supply.fill(0);
+    trash.fill(0);
 }
 
-/// The Supply is public, so either player's observation gives the same counts.
+/// The Supply and the trash are public, so either player's observation gives the same counts.
 fn write_ended_supply(state: &State, kinds: &Kinds, out: &mut Buffers<'_>, i: usize) {
     clear_ended_supply(out, i);
     let view = state.observe(Player::P0);
-    let (card, supply) = supply_slices(out, i);
-    for ((card, supply), &c) in card.iter_mut().zip(supply).zip(kinds.as_slice()) {
+    let [card, supply, trash] = ended_slices(out, i);
+    for (((card, supply), trash), &c) in card.iter_mut().zip(supply).zip(trash).zip(kinds.as_slice()) {
         *card = c.index() as i16;
         *supply = i16::from(view.known(Zone::Supply, c));
+        *trash = i16::from(view.known(Zone::Trash, c));
     }
 }
 
@@ -748,6 +754,7 @@ pub mod check {
         pub ended_limit: Vec<bool>,
         pub ended_card: Vec<i16>,
         pub ended_supply: Vec<i16>,
+        pub ended_trash: Vec<i16>,
     }
 
     impl Arrays {
@@ -766,6 +773,7 @@ pub mod check {
                 ended_limit: vec![false; n],
                 ended_card: vec![0; n * encode::KINDS],
                 ended_supply: vec![0; n * encode::KINDS],
+                ended_trash: vec![0; n * encode::KINDS],
             }
         }
 
@@ -784,6 +792,7 @@ pub mod check {
                 ended_limit: &mut self.ended_limit,
                 ended_card: &mut self.ended_card,
                 ended_supply: &mut self.ended_supply,
+                ended_trash: &mut self.ended_trash,
             }
         }
 
@@ -810,6 +819,7 @@ pub mod check {
             self.ended_limit.iter().for_each(|&v| fnv(h, v as u64));
             self.ended_card.iter().for_each(|&v| fnv(h, v as u16 as u64));
             self.ended_supply.iter().for_each(|&v| fnv(h, v as u16 as u64));
+            self.ended_trash.iter().for_each(|&v| fnv(h, v as u16 as u64));
         }
     }
 
@@ -1341,16 +1351,19 @@ pub mod check {
                     fail(&mut r, format!("step {step} row {i}: the row is not the deciding player's observation"));
                 }
                 let (mut card, mut supply) = (vec![-1i16; encode::KINDS], vec![0i16; encode::KINDS]);
+                let mut trash = vec![0i16; encode::KINDS];
                 if let Some(e) = env.ended().iter().find(|e| e.row == i) {
                     let last = e.state.observe(P0);
                     for (j, &c) in Kinds::of(&last).as_slice().iter().enumerate() {
                         card[j] = c.index() as i16;
                         supply[j] = i16::from(last.known(Zone::Supply, c));
+                        trash[j] = i16::from(last.known(Zone::Trash, c));
                     }
                 }
                 let at = i * encode::KINDS..(i + 1) * encode::KINDS;
-                if a.ended_card[at.clone()] != card[..] || a.ended_supply[at] != supply[..] {
-                    fail(&mut r, format!("step {step} row {i}: not the final Supply of the game that ended"));
+                let supplied = a.ended_card[at.clone()] == card[..] && a.ended_supply[at.clone()] == supply[..];
+                if !supplied || a.ended_trash[at] != trash[..] {
+                    fail(&mut r, format!("step {step} row {i}: not the final Supply and trash of the game that ended"));
                 }
                 let mut legal = vec![false; Choice::SPACE];
                 s.legal().as_slice().iter().for_each(|c| legal[c.index() as usize] = true);
@@ -1777,6 +1790,44 @@ mod tests {
         };
         let (less, _) = check::full_pool(&without_familiar);
         assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
+    }
+
+    #[test]
+    fn a_done_row_gives_the_trash_of_the_ended_game() {
+        let n = 8;
+        let mut env =
+            VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = check::Arrays::new(n);
+        env.reset(&mut a.buffers()).unwrap();
+        let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
+        // Games go on until one trashed a card by the step that ended it, which few do.
+        while ended < 4 * n || (at_last_step == 0 && ended < 2000) {
+            let actions: Vec<u16> = (0..n)
+                .map(|i| {
+                    let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[usize::from(c)]).collect();
+                    legal[rng.below(legal.len() as u32) as usize]
+                })
+                .collect();
+            let kinds: Vec<Vec<CardId>> = env.rows.iter().map(|r| r.kinds.as_slice().to_vec()).collect();
+            let before: Vec<State> = env.rows.iter().map(|r| r.state).collect();
+            env.step(&actions, &mut a.buffers()).unwrap();
+            for e in env.ended() {
+                let at = e.row * encode::KINDS..(e.row + 1) * encode::KINDS;
+                let view = e.state.observe(Player::P0);
+                for (k, &count) in a.ended_trash[at].iter().enumerate() {
+                    let held = kinds[e.row].get(k).map_or(0, |&c| i16::from(view.known(Zone::Trash, c)));
+                    assert_eq!(count, held, "row {}, slot {k}", e.row);
+                    trashed += i64::from(count);
+                    let earlier = before[e.row].observe(Player::P0);
+                    at_last_step += i64::from(
+                        kinds[e.row].get(k).is_some_and(|&c| count > i16::from(earlier.known(Zone::Trash, c))),
+                    );
+                }
+                ended += 1;
+            }
+        }
+        assert!(trashed > 0, "no ended game had a card in the trash");
+        assert!(at_last_step > 0, "no game trashed a card by the step that ended it");
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
