@@ -205,7 +205,8 @@ mod tests {
     /// what the Hex moves or shows in the open, and no other card. Where P1 decides, every answer.
     #[test]
     fn each_hex_shows_the_other_player_only_what_it_moves_in_the_open() {
-        let hand = [id::GOLD, id::ESTATE, id::VILLAGE, id::DUCHY, id::SILVER];
+        // Three Silvers: a hand shown before one or two cards leave it would still be known after.
+        let hand = [id::SILVER, id::SILVER, id::SILVER, id::VILLAGE, id::ESTATE];
         let deck = [id::GOLD, id::COPPER, id::VILLAGE, id::COPPER, id::ESTATE, id::DUCHY];
         // For Bad Omens the pile holds one kind besides the Coppers, so that the tops turned up
         // while the two are taken out are all of it.
