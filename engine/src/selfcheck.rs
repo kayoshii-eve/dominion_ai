@@ -4098,6 +4098,21 @@ mod tests {
         (game, waiting)
     }
 
+    /// A plain Way runs in place of the card's instructions: the record counts none of the
+    /// Horses, Actions or coins they would give, and no Barge to come.
+    #[test]
+    fn menagerie_cards_by_a_plain_way_owe_the_record_nothing() {
+        let mut g = kit::Game::traits(&["Paddock", "Hunting Lodge", "Barge"], &["Way of the Ox"], &[]);
+        let cards = [id::PADDOCK, id::HUNTING_LODGE, id::BARGE];
+        g.arrange(kit::P0, &cards, &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let way = kit::card(id::WAY_OF_THE_OX);
+        let choices: Vec<Choice> = cards.iter().flat_map(|&c| [kit::card(c), way]).collect();
+        let (game, _) = checked(g, &choices, 2);
+        assert_eq!(game.failure.map(|f| f.1), None);
+        assert_eq!(game.plays.get(&id::PADDOCK), Some(&1));
+    }
+
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
     /// trashes of a Treasure Map. The record still reads the two as one play.
     #[test]

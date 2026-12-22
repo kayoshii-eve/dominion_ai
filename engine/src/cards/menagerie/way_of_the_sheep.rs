@@ -169,6 +169,52 @@ mod every_way {
         }
     }
 
+    /// The Horse stays in play and in no pile, the Barge waits for no turn and Scrap trashes
+    /// nothing: all are discarded in that turn. A Horse is not in the Supply, so the Rat gains none
+    /// (Q-0129).
+    #[test]
+    fn a_menagerie_card_that_moves_itself_or_waits_may_use_the_way() {
+        for way in WAYS {
+            for of in [id::HORSE, id::BARGE, id::SCRAP] {
+                for times in [1, 2] {
+                    let mut g = game(&["Scrap", "Barge", "Throne Room"], &[way.name()]);
+                    let first = if times == 2 { id::THRONE_ROOM } else { of };
+                    let mut hand = [&[first][..], &HAND].concat();
+                    if times == 2 {
+                        hand.push(of);
+                    }
+                    g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+                    g.action_phase();
+                    let (horses, trashed) = (g.count(Loc::Supply, id::HORSE), g.size(Loc::Trash));
+                    g.play(first);
+                    if times == 2 {
+                        // Throne Room's own play uses no Way.
+                        g.step(Choice::Stop);
+                        g.step(card(of));
+                    }
+                    for _ in 0..times {
+                        by_way(&mut g, way);
+                    }
+                    let name = format!("{} on {} {times} times", way.name(), of.name());
+                    let stayed = (g.count(Loc::InPlay(P0), of), g.count(Loc::Supply, id::HORSE), g.size(Loc::Trash));
+                    assert_eq!(stayed, (1, horses, trashed), "{name}");
+                    assert_eq!(g.played(of), times, "{name}");
+                    let mut later = g;
+                    later.next_turn();
+                    let left = later.count(Loc::InPlay(P0), of) + later.count(Loc::InPlay(P0), id::THRONE_ROOM);
+                    assert_eq!(left, 0, "{name}");
+                    let gains = if of == id::HORSE { 0 } else { times };
+                    if way == id::WAY_OF_THE_RAT {
+                        assert_eq!(g.count(Loc::Discard(P0), of), gains, "{name}");
+                        assert_eq!(g.size(Loc::Hand(P0)), 3 - u16::from(times), "{name}");
+                    } else {
+                        gave(g, way, times, P0, P0, of);
+                    }
+                }
+            }
+        }
+    }
+
     /// The possessed player has the effect; a card the Rat gains goes to the possessor
     /// (Dominion-Alchemy-Rules p.5).
     #[test]

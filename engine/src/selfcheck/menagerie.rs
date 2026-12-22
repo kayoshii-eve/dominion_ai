@@ -72,6 +72,8 @@ impl MenagerieRecord {
     /// One answer, the agent's or the run loop's own.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice) {
         match (d.kind.asker, d.kind.step, c) {
+            // A plain Way runs in place of the play's instructions and logs no play of its own.
+            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
             (Asker::Card(id::SCRAP), 0, Choice::Card(card)) => {
                 if self.scrap.is_some() {
                     self.wrong = Some("a Scrap trashed again with picks of the last still to go");
