@@ -143,12 +143,16 @@ mod tests {
     /// Declining the discard shows nothing of the hand.
     #[test]
     fn a_declined_discard_shows_nothing() {
-        let seen = |held: CardId| {
-            let mut g = ready(&[id::ANVIL, id::COPPER, held]);
+        // The other card lies unseen in the deck: the Supply is the same in both worlds.
+        let seen = |held: CardId, under: CardId| {
+            let mut g = Game::new(&PILES);
+            g.arrange(P0, &[id::ANVIL, id::COPPER, held], &[under], &[], &[]);
+            g.action_phase();
+            g.until(P0, Phase::Treasure);
             g.step(card(id::ANVIL));
             g.step(Choice::Stop);
             g.s.observe(P1)
         };
-        assert_eq!(seen(id::ESTATE), seen(id::DUCHY));
+        assert_eq!(seen(id::ESTATE, id::DUCHY), seen(id::DUCHY, id::ESTATE));
     }
 }

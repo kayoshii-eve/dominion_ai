@@ -161,12 +161,13 @@ mod tests {
     /// Declining the Action shows nothing of the hand.
     #[test]
     fn a_declined_action_shows_nothing() {
-        let seen = |held: CardId| {
-            let mut g = ready(&[id::KINGS_COURT, held], &[]);
+        // The other card lies unseen in the deck: the Supply is the same in both worlds.
+        let seen = |held: CardId, under: CardId| {
+            let mut g = ready(&[id::KINGS_COURT, held], &[under]);
             g.play(id::KINGS_COURT);
             g.step(Choice::Stop);
             g.s.observe(P1)
         };
-        assert_eq!(seen(id::VILLAGE), seen(id::MONUMENT));
+        assert_eq!(seen(id::VILLAGE, id::MONUMENT), seen(id::MONUMENT, id::VILLAGE));
     }
 }

@@ -211,8 +211,14 @@ mod tests {
     /// declines.
     #[test]
     fn the_cards_kept_stay_hidden() {
-        let worlds = |mine: CardId, theirs: CardId, discards: bool| {
-            let mut g = ready(&[id::VAULT, id::ESTATE, mine], &[id::COPPER; 2], &[id::DUCHY, id::DUCHY, theirs]);
+        // The card a world does not hold lies unseen in the same player's deck, so that the
+        // Supply is the same in both.
+        let worlds = |mine: [CardId; 2], theirs: [CardId; 2], discards: bool| {
+            let mut g = Game::new(&PILES);
+            let c = id::COPPER;
+            g.arrange(P0, &[id::VAULT, id::ESTATE, mine[0]], &[c, c, mine[1]], &[], &[]);
+            g.arrange(P1, &[id::DUCHY, id::DUCHY, theirs[0]], &[id::GOLD, id::GOLD, theirs[1]], &[], &[]);
+            g.action_phase();
             g.play(id::VAULT);
             g.step(card(id::ESTATE));
             g.step(Choice::Stop);
@@ -226,10 +232,12 @@ mod tests {
             }
             (by_other, g.s.observe(P0))
         };
+        let (one, two) = ([id::CURSE, id::PROVINCE], [id::PROVINCE, id::CURSE]);
+        let (silver, gold) = ([id::SILVER, id::GOLD], [id::GOLD, id::SILVER]);
         for discards in [false, true] {
-            let a = worlds(id::CURSE, id::SILVER, discards);
-            assert_eq!(a.0, worlds(id::PROVINCE, id::SILVER, discards).0, "what the player keeps");
-            assert_eq!(a.1, worlds(id::CURSE, id::PROVINCE, discards).1, "what the other keeps");
+            let a = worlds(one, silver, discards);
+            assert_eq!(a.0, worlds(two, silver, discards).0, "what the player keeps");
+            assert_eq!(a.1, worlds(one, gold, discards).1, "what the other keeps");
         }
     }
 }

@@ -180,13 +180,17 @@ mod tests {
     /// Declining the trash shows nothing of the hand.
     #[test]
     fn a_declined_trash_shows_nothing() {
-        let seen = |held: CardId| {
-            let mut g = ready(&[id::BISHOP, id::COPPER], &[id::ESTATE, held]);
+        // The other card lies unseen in the deck: the Supply is the same in both worlds.
+        let seen = |held: CardId, under: CardId| {
+            let mut g = game();
+            g.arrange(P0, &[id::BISHOP, id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::ESTATE, held], &[id::COPPER, under], &[], &[]);
+            g.action_phase();
             g.play(id::BISHOP);
             g.step(card(id::COPPER));
             g.step(Choice::Stop);
             g.s.observe(P0)
         };
-        assert_eq!(seen(id::DUCHY), seen(id::MOAT));
+        assert_eq!(seen(id::DUCHY, id::MOAT), seen(id::MOAT, id::DUCHY));
     }
 }

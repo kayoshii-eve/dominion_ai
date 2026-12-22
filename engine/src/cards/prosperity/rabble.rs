@@ -104,8 +104,8 @@ impl Decide<Rabble> for Place {
 frames!(Rabble => enum Frame {
     then Each(EachOther<Hit>),
     then PutBack(PutBack),
-    then Arrange(Arrange),
     ask Place(Place),
+    then Arrange(Arrange),
 });
 holds!(Hit {});
 holds!(PutBack { victim });

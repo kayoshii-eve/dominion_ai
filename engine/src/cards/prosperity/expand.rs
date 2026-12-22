@@ -152,7 +152,7 @@ mod tests {
     fn a_potion_or_debt_cost_carries_over() {
         let piles = ["Expand", "Familiar", "University", "Overlord", "Village", "Smithy"];
         let offered_after = |trashed: CardId| {
-            let mut g = Game::new(&piles);
+            let mut g = Game::with(&piles, Rules { auto_single: false }, 17);
             g.arrange(P0, &[id::EXPAND, trashed], &[id::COPPER; 5], &[], &[]);
             g.action_phase();
             g.play(id::EXPAND);

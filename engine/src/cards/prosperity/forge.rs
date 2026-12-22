@@ -95,6 +95,16 @@ mod tests {
         g
     }
 
+    /// Picks `cards` for the set in the order the engine offers them.
+    fn pick_in_order(g: &mut Game, cards: &[CardId]) {
+        let mut left = cards.to_vec();
+        while !left.is_empty() {
+            let legal = g.legal();
+            let next = legal.iter().find_map(|&x| left.iter().position(|&c| x == card(c)));
+            g.step(card(left.remove(next.expect("a card of the set is offered"))));
+        }
+    }
+
     fn gained(g: &Game) -> Vec<Option<&'static str>> {
         offered(&g.legal())
     }
@@ -207,11 +217,9 @@ mod tests {
         g.arrange(P0, &[id::FORGE, e, e, e, c, c], &[], &[], &[]);
         g.action_phase();
         g.play(id::FORGE);
-        for x in [e, e, e, c, c] {
-            g.step(card(x));
-        }
+        pick_in_order(&mut g, &[e, e, e, c, c]);
         for _ in 0..20 {
-            if !g.asks().is_some_and(|a| matches!(a.1, Asker::Turn(_)) && a.2 == 1) {
+            if g.asks().is_some_and(|a| a.1 == Asker::Card(id::FORGE)) {
                 break;
             }
             let first = g.legal()[0];
@@ -230,9 +238,7 @@ mod tests {
         g.arrange(P0, &[id::FORGE, r, r, r, e, e], &[id::COPPER; 5], &[], &[]);
         g.action_phase();
         g.play(id::FORGE);
-        for x in [r, r, r, e, e] {
-            g.step(card(x));
-        }
+        pick_in_order(&mut g, &[r, r, r, e, e]);
         assert_eq!(g.count(Loc::Hand(P0), id::COPPER), 3);
         assert!(g.max.stack <= g.bounds(&piles).0, "{:?}", g.max);
     }
