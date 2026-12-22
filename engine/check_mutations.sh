@@ -944,7 +944,7 @@ expect vineyard_a_point_per_two "test result: FAILED" \
   "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
   "cards::alchemy::vineyard::"
 expect stone_record_blind_to_the_coins "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"Philosopher/(got > want + 99).then(|| format!(\"Philosopher/'" \
   "the_stone_record_reports_a_wrong_count"
 expect potion_record_blind "test result: FAILED" \
   "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
