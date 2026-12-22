@@ -83,9 +83,9 @@ def _provinces_shown(obs: np.ndarray) -> np.ndarray:
 
 
 def _empty_piles(card: np.ndarray, left: np.ndarray) -> np.ndarray:
-    """The empty Supply piles of each row. Every pile counts, the Province pile too, as the engine
-    counts them for the end of a game; the slots past the game's kinds hold no card (-1) and are
-    no pile."""
+    """The kinds of each row with no card left in the Supply, the Province too; the slots past the
+    game's kinds hold no card (-1). These are the empty piles where every kind has a pile of its
+    own, as in the kingdoms of ``SETS``."""
     return ((card >= 0) & (left == 0)).sum(axis=1)
 
 
