@@ -1,7 +1,7 @@
 //! Kingdoms and the first state. The boundary where card names from outside become `CardId`s
 //! and every check that needs the whole kingdom runs once.
 
-use crate::card::Companion;
+use crate::card::{Companion, Live};
 use crate::cards::Impl;
 use crate::chance::{Chance, Rng};
 use crate::frame::Frame;
@@ -9,7 +9,7 @@ use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, B
 use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
-use crate::turn::{EngineFrame, ExtraTurns, Turn};
+use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
@@ -791,7 +791,18 @@ impl Kingdom {
         if fires == 0 || r.trashes == 0 {
             return 0;
         }
-        r.trashes - 1 + fires + self.gain_bound(table)
+        // A set of any size holds one counted step a kind, but a window each for the cards with a
+        // trigger of their own (`Step::TrashSelected`).
+        let own = |&&c: &&CardId| {
+            let mut triggers = (0..).map_while(|i| Impl::of(c).and_then(|imp| imp.trigger(i)));
+            triggers.any(|t| t.when == When::Trash && t.live == Live::Moved)
+        };
+        let alone = if r.trashes < MAX_KINDS {
+            0
+        } else {
+            kinds.iter().filter(own).map(|&c| usize::from(kingdom_pile_size(c))).sum()
+        };
+        r.trashes - 1 + alone + fires + self.gain_bound(table)
     }
 
     /// Every card has a card file and is one the engine runs; Way of the Mouse has its card.
@@ -2158,6 +2169,9 @@ mod tests {
     fn prosperity_bounds_and_the_kingdoms_setup_refuses() {
         let forge = Kingdom::from_names(&["Village", "Forge"], &["Tomb"]).expect("runs");
         assert!(forge.stack_bound() < STACK_CAP / 2, "{}", forge.stack_bound());
+        // Twenty Rats have a window each; a Reaction to trashes is counted by its kind.
+        let with = |c| Kingdom::from_names(&["Forge", c], &[]).expect("runs").stack_bound();
+        assert!(with("Rats") >= with("Market Square") + 20, "{} {}", with("Rats"), with("Market Square"));
 
         let mut rng = Rng::new(53);
         let (mut refused, mut had, mut worst, mut full) = (0u32, 0u32, 0, std::collections::BTreeSet::new());

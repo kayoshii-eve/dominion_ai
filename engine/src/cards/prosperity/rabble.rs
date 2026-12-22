@@ -25,13 +25,14 @@ impl Victim<Rabble> for Hit {
     fn hit(self, h: Hook<'_, Rabble>, _attacker: Me, victim: Player) {
         let mut p = h.plan();
         p.reveal_top(victim, 3);
-        p.discard_aside_of(victim, Types::ACTION);
-        p.discard_aside_of(victim, Types::TREASURE);
+        p.discard_aside_of(victim, Types::ACTION.with(Types::TREASURE));
         p.then(PutBack { victim });
     }
 }
 
-/// With one kind left there is no order to choose or to hide.
+/// With one kind left there is no order to choose or to hide, and the cards go back in the open.
+/// Else they all go back hidden before the order is chosen: a group that shrank pick by pick
+/// would show the attacker which card went first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PutBack {
     victim: Player,
@@ -40,24 +41,42 @@ pub(crate) struct PutBack {
 impl Then<Rabble> for PutBack {
     fn resume(self, h: Hook<'_, Rabble>) {
         let aside = Loc::Aside(self.victim);
-        let (one, n) = (h.state().only_kind(aside), h.state().size(aside));
+        let shown = h.state().only_kind(aside).is_some();
+        let cards = h.state().cards_in(aside);
+        let kept = cards.len() as u8;
         let mut p = h.plan();
-        match one {
-            Some(card) => {
-                for _ in 0..n {
-                    p.aside_to_deck(self.victim, card, true);
-                }
-            }
-            None => p.ask(Place { victim: self.victim }),
+        for card in cards {
+            p.aside_to_deck(self.victim, card, shown);
+        }
+        if !shown {
+            p.then(Arrange { victim: self.victim, at: 0, kept });
         }
     }
 }
 
-/// The card that goes onto the deck next: the last one placed is on top. Asked until none is
-/// left; one kind left gives one choice, which the engine takes.
+/// Fixes the cards put back from the top down: position `at` next, among positions `at..kept`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Arrange {
+    victim: Player,
+    at: u8,
+    kept: u8,
+}
+
+impl Then<Rabble> for Arrange {
+    fn resume(self, h: Hook<'_, Rabble>) {
+        if self.at + 1 < self.kept {
+            h.plan().ask(Place { victim: self.victim, at: self.at, kept: self.kept });
+        }
+    }
+}
+
+/// Which kind goes at position `at`, 0 being the top. One kind left gives one choice, which the
+/// engine takes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Place {
     victim: Player,
+    at: u8,
+    kept: u8,
 }
 
 impl Decide<Rabble> for Place {
@@ -68,24 +87,30 @@ impl Decide<Rabble> for Place {
     }
 
     fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::Aside(self.victim))
+        Among::zone(Loc::DeckTop(self.victim, self.kept))
+    }
+
+    fn allows(&self, s: &State, card: Slot) -> bool {
+        (self.at..self.kept).any(|i| s.known_top(self.victim, i) == Some(card))
     }
 
     fn resume(self, h: Hook<'_, Rabble>, card: Slot) {
         let mut p = h.plan();
-        p.aside_to_deck(self.victim, card, false);
-        p.ask(self);
+        p.place_known(self.victim, card, self.at, self.kept);
+        p.then(Arrange { victim: self.victim, at: self.at + 1, kept: self.kept });
     }
 }
 
 frames!(Rabble => enum Frame {
     then Each(EachOther<Hit>),
     then PutBack(PutBack),
+    then Arrange(Arrange),
     ask Place(Place),
 });
 holds!(Hit {});
 holds!(PutBack { victim });
-holds!(Place { victim });
+holds!(Arrange { victim, at, kept });
+holds!(Place { victim, at, kept });
 
 #[cfg(test)]
 mod tests {
@@ -107,17 +132,22 @@ mod tests {
     }
 
     /// Prosperity-2022 p.6: Actions and Treasures are discarded; the victim orders the rest,
-    /// the last placed on top, and only the victim knows the order.
+    /// the first placed on top, and only the victim knows the order.
     #[test]
     fn discards_actions_and_treasures_and_the_victim_orders_the_rest() {
         let mut g = ready(&[id::RABBLE], &[id::ESTATE, id::SILVER, id::DUCHY], &[], &[]);
         g.play(id::RABBLE);
         assert_eq!((g.size(Loc::Hand(P0)), g.asks()), (3, Some((P1, Asker::Card(id::RABBLE), 2))));
         assert_eq!(g.count(Loc::Discard(P1), id::SILVER), 1);
-        g.step(card(id::ESTATE));
+        g.step(card(id::DUCHY));
         assert_eq!(top(&g, 2), [id::DUCHY, id::ESTATE]);
         assert_eq!(g.known(P0, Loc::Deck(P1)), 0);
         assert_eq!(g.size(Loc::Aside(P1)), 0);
+
+        let mut g = ready(&[id::RABBLE], &[id::THRONE_ROOM, id::ESTATE, id::SILVER], &[], &[]);
+        g.play(id::RABBLE);
+        assert_eq!((g.count(Loc::Discard(P1), id::THRONE_ROOM), g.count(Loc::Discard(P1), id::SILVER)), (1, 1));
+        assert_eq!((g.size(Loc::Discard(P1)), top(&g, 1)), (2, vec![id::ESTATE]));
     }
 
     /// Cards of one kind go back with nothing to choose, and the attacker knows them.
@@ -167,18 +197,23 @@ mod tests {
     #[test]
     fn in_a_possessed_turn_the_possessor_is_attacked() {
         let mut g = Game::new(&PILES);
-        g.arrange(P0, &[id::POSSESSION], &[id::ESTATE, id::DUCHY, id::COPPER], &[id::COPPER; 8], &[]);
-        g.arrange(P1, &[id::RABBLE], &[id::COPPER; 8], &[], &[]);
+        let c = id::COPPER;
+        // Five go to P0's hand in Clean-up; the three under them are revealed.
+        g.arrange(P0, &[id::POSSESSION], &[c, c, c, c, c, id::ESTATE, id::DUCHY, c], &[], &[]);
+        g.arrange(P1, &[id::RABBLE], &[c; 8], &[], &[]);
         g.action_phase();
         g.play(id::POSSESSION);
         g.next_turn();
         g.play(id::RABBLE);
-        assert_eq!(g.size(Loc::Hand(P1)), 3);
-        assert_eq!(g.size(Loc::Aside(P0)), 0);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::RABBLE), 2)));
+        g.step(card(id::DUCHY));
+        assert_eq!(g.s.known_top(P0, 0).map(|k| g.s.id(k)), Some(id::DUCHY));
+        assert_eq!(g.s.known_top(P0, 1).map(|k| g.s.id(k)), Some(id::ESTATE));
+        assert_eq!(g.known(P1, Loc::Deck(P0)), 0);
     }
 
-    /// The attacker tells two worlds apart by nothing but the public reveal: two different
-    /// orders of the same cards look the same.
+    /// The attacker tells two worlds apart by nothing but the public reveal, after every pick:
+    /// two different orders of the same cards look the same throughout.
     #[test]
     fn the_attacker_does_not_see_the_order() {
         let build = || {
@@ -187,12 +222,12 @@ mod tests {
             g
         };
         let (mut a, mut b) = (build(), build());
-        for (g, order) in [(&mut a, [id::ESTATE, id::DUCHY]), (&mut b, [id::DUCHY, id::ESTATE])] {
-            for c in order {
-                g.step(card(c));
-            }
+        let picks = [[id::ESTATE, id::DUCHY], [id::PROVINCE, id::ESTATE]];
+        for i in 0..2 {
+            a.step(card(picks[0][i]));
+            b.step(card(picks[1][i]));
+            assert_eq!(a.s.observe(P0), b.s.observe(P0), "after pick {i}");
         }
         assert_ne!(top(&a, 3), top(&b, 3));
-        assert_eq!(a.s.observe(P0), b.s.observe(P0));
     }
 }

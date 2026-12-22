@@ -139,4 +139,16 @@ mod tests {
         g.step(card(id::SMITHY));
         assert_eq!((g.count(Loc::Discard(P0), id::SMITHY), g.count(Loc::Discard(P1), id::COPPER)), (1, 1));
     }
+
+    /// Declining the discard shows nothing of the hand.
+    #[test]
+    fn a_declined_discard_shows_nothing() {
+        let seen = |held: CardId| {
+            let mut g = ready(&[id::ANVIL, id::COPPER, held]);
+            g.step(card(id::ANVIL));
+            g.step(Choice::Stop);
+            g.s.observe(P1)
+        };
+        assert_eq!(seen(id::ESTATE), seen(id::DUCHY));
+    }
 }

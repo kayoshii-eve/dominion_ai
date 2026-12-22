@@ -1,6 +1,7 @@
 //! What the Prosperity cards give, recounted from the choices, the public log and the states
 //! around each step, apart from the cards' code: the victory tokens of Monument and Bishop, the
-//! counters of the cards that count something, and the cost of what Expand, Forge and Anvil gain
+//! counters of the cards that count something, what Rabble's victim discards and puts back, and
+//! the cost of what Expand, Forge and Anvil gain
 //! (`docs/rules/cards/prosperity.md`).
 
 use crate::decision::{Asker, Choice, Decision};
@@ -34,6 +35,36 @@ pub(super) struct ProsperityRecord {
     gain: Gain,
     /// The latest play of the log was a Vault whose discard has not been seen.
     vault: bool,
+    /// The turn `gain`, `vault` and `rabble` belong to: none of them outlives it.
+    turn: u16,
+    /// The latest play of the log was a Rabble, and its attack on each player.
+    rabble: bool,
+    revealed: [Revealed; Player::COUNT],
+}
+
+/// Rabble's attack on one player: what they revealed, what of it they discarded, and how many
+/// cards went back on the deck.
+#[derive(Clone, Debug, Default)]
+struct Revealed {
+    cards: Vec<CardId>,
+    discarded: Vec<CardId>,
+    back: usize,
+}
+
+impl Revealed {
+    /// Once every card revealed has gone somewhere: the Actions and Treasures were discarded, and
+    /// no other card.
+    fn done(&mut self) -> Option<String> {
+        if self.cards.is_empty() || self.discarded.len() + self.back < self.cards.len() {
+            return None;
+        }
+        let Revealed { cards, mut discarded, .. } = std::mem::take(self);
+        let due = |c: &CardId| info(*c).types.has(Types::ACTION.with(Types::TREASURE));
+        let mut want: Vec<_> = cards.iter().copied().filter(due).collect();
+        want.sort_unstable_by_key(|c| c.name());
+        discarded.sort_unstable_by_key(|c| c.name());
+        (discarded != want).then(|| format!("Rabble: {cards:?} revealed, {discarded:?} discarded, {want:?} due"))
+    }
 }
 
 /// The cards in `at` whose printed types have `t`.
@@ -52,7 +83,7 @@ fn gives_tokens(c: CardId) -> bool {
 impl ProsperityRecord {
     /// Whether a game of `s` needs the log's moves for this record.
     pub(super) fn reads_moves(s: &State) -> bool {
-        [id::EXPAND, id::FORGE, id::ANVIL, id::VAULT].into_iter().any(|c| s.slot_of(c).is_some())
+        [id::EXPAND, id::FORGE, id::ANVIL, id::VAULT, id::RABBLE].into_iter().any(|c| s.slot_of(c).is_some())
     }
 
     /// A choice: the card Bishop trashed gives a token for each two coins of its cost.
@@ -71,8 +102,10 @@ impl ProsperityRecord {
         c: Choice,
         log: &[Entry],
     ) -> Option<String> {
-        if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0 {
+        if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0 || self.turn != before.turn.number {
             (self.gain, self.vault) = (Gain::None, false);
+            (self.rabble, self.revealed) = (false, Default::default());
+            self.turn = before.turn.number;
         }
         let mut wrong = None;
         for e in log {
@@ -84,6 +117,11 @@ impl ProsperityRecord {
                 }
                 _ => {}
             }
+        }
+        // Vault's own discard is in the step that closes its player's pick.
+        let pick = |d: Decision| d.kind.asker == Asker::Card(id::VAULT) && d.subject == before.turn.player;
+        if pick(d) && !s.decision().is_some_and(pick) {
+            self.vault = false;
         }
         wrong
             .or_else(|| self.gain_missing(s))
@@ -109,6 +147,7 @@ impl ProsperityRecord {
             _ => Gain::None,
         };
         self.vault = card == id::VAULT;
+        self.rabble = card == id::RABBLE;
     }
 
     /// A gain while one of these plays waits for it costs what the play allows; Vault's player
@@ -124,6 +163,9 @@ impl ProsperityRecord {
         count: u16,
         cards: &[CardId],
     ) -> Option<String> {
+        if let Some(wrong) = self.rabbled(player, verb, count, cards) {
+            return Some(wrong);
+        }
         match (self.gain, verb) {
             (Gain::Waits(by), Verb::Trash) if by == id::EXPAND => {
                 let cap = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
@@ -155,6 +197,17 @@ impl ProsperityRecord {
             return (got != count).then(|| format!("Vault gave {got} coins for {count} cards"));
         }
         None
+    }
+
+    fn rabbled(&mut self, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> Option<String> {
+        let shown = &mut self.revealed[player.index()];
+        match verb {
+            Verb::RevealTop if self.rabble => shown.cards.extend_from_slice(cards),
+            Verb::DiscardAside => shown.discarded.extend_from_slice(cards),
+            Verb::Topdeck | Verb::RevealTopdeck if !shown.cards.is_empty() => shown.back += usize::from(count),
+            _ => return None,
+        }
+        shown.done()
     }
 
     /// A gain is required while a pile has a card that fits.
@@ -251,5 +304,19 @@ mod tests {
         let mut wrong = g.s;
         wrong.turn.coins += 1;
         assert!(bank(&before, &wrong, d, c).is_some_and(|m| m.contains("Bank gave")));
+    }
+
+    /// An Action or Treasure Rabble's victim keeps is reported, as is another card discarded.
+    #[test]
+    fn the_rabble_record_reports_a_wrong_discard() {
+        let shown = [id::VILLAGE, id::ESTATE, id::SILVER];
+        for (gone, ok) in [(vec![id::SILVER, id::VILLAGE], true), (vec![id::SILVER], false), (shown.to_vec(), false)] {
+            let mut r = ProsperityRecord { rabble: true, ..ProsperityRecord::default() };
+            assert_eq!(r.rabbled(P0, Verb::RevealTop, 3, &shown), None);
+            let wrong = r.rabbled(P0, Verb::DiscardAside, gone.len() as u16, &gone);
+            let back = (shown.len() - gone.len()) as u16;
+            let wrong = wrong.or_else(|| r.rabbled(P0, Verb::Topdeck, back, &[]));
+            assert_eq!(wrong.is_none(), ok, "{gone:?}: {wrong:?}");
+        }
     }
 }

@@ -197,4 +197,43 @@ mod tests {
         }
         assert_eq!(g.vp_tokens(), [6, 0]);
     }
+
+    /// A set of more than four holds the windows of its cards as one step a kind: each card
+    /// still has its own, and Tomb gives a token for every one.
+    #[test]
+    fn each_card_of_a_large_set_has_its_window() {
+        let mut g = Game::traits(&["Forge"], &["Tomb"], &[]);
+        let (e, c) = (id::ESTATE, id::COPPER);
+        g.arrange(P0, &[id::FORGE, e, e, e, c, c], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::FORGE);
+        for x in [e, e, e, c, c] {
+            g.step(card(x));
+        }
+        for _ in 0..20 {
+            if !g.asks().is_some_and(|a| matches!(a.1, Asker::Turn(_)) && a.2 == 1) {
+                break;
+            }
+            let first = g.legal()[0];
+            g.step(first);
+        }
+        assert_eq!(g.vp_tokens(), [5, 0]);
+    }
+
+    /// In a large set the cards with a trigger of their own keep a window each, so that each
+    /// acts, and the stack bound counts them.
+    #[test]
+    fn a_large_set_of_cards_with_their_own_trigger() {
+        let piles = ["Forge", "Rats"];
+        let mut g = Game::new(&piles);
+        let (r, e) = (id::RATS, id::ESTATE);
+        g.arrange(P0, &[id::FORGE, r, r, r, e, e], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::FORGE);
+        for x in [r, r, r, e, e] {
+            g.step(card(x));
+        }
+        assert_eq!(g.count(Loc::Hand(P0), id::COPPER), 3);
+        assert!(g.max.stack <= g.bounds(&piles).0, "{:?}", g.max);
+    }
 }

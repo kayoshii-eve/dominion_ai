@@ -1878,7 +1878,7 @@ struct Answer {
 fn played(d: &Decision, c: Choice) -> Option<CardId> {
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure), 0, Choice::Card(card)) => Some(card),
-        (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM => Some(card),
+        (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM || by == id::KINGS_COURT => Some(card),
         (Asker::Card(by), 1, Choice::Card(card)) if by == id::VASSAL => Some(card),
         _ => None,
     }

@@ -176,4 +176,17 @@ mod tests {
         g.step(card(id::PROVINCE));
         assert_eq!((g.vp_tokens(), g.count(Loc::PossessedTrash(P1), id::PROVINCE)), ([0, 5], 1));
     }
+
+    /// Declining the trash shows nothing of the hand.
+    #[test]
+    fn a_declined_trash_shows_nothing() {
+        let seen = |held: CardId| {
+            let mut g = ready(&[id::BISHOP, id::COPPER], &[id::ESTATE, held]);
+            g.play(id::BISHOP);
+            g.step(card(id::COPPER));
+            g.step(Choice::Stop);
+            g.s.observe(P0)
+        };
+        assert_eq!(seen(id::DUCHY), seen(id::MOAT));
+    }
 }

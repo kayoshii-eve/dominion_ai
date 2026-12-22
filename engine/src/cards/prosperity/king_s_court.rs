@@ -130,15 +130,17 @@ mod tests {
         g.step(card(id::MONUMENT));
         g.step(card(id::MONUMENT));
         assert_eq!(g.played(id::MONUMENT), 6);
-        let mut g = ready(&[id::KINGS_COURT, id::MONUMENT], &[]);
+        let mut g = ready(&[id::KINGS_COURT, id::MONUMENT, id::MONUMENT], &[]);
         g.to_mat(P0, id::ROYAL_CARRIAGE);
         g.play(id::KINGS_COURT);
         g.step(card(id::MONUMENT));
-        for _ in 0..2 {
+        // Not on the Monument: on King's Court, which then asks for an Action again.
+        for _ in 0..3 {
             g.step(Choice::Stop);
         }
-        g.step(Choice::Stop);
-        assert_eq!(g.played(id::MONUMENT), 3);
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.step(card(id::MONUMENT));
+        assert_eq!(g.played(id::MONUMENT), 6);
     }
 
     /// In a possessed turn the possessor chooses, and the possessed player keeps the tokens.
@@ -154,5 +156,17 @@ mod tests {
         assert_eq!(g.actor(), Some(P0));
         g.step(card(id::MONUMENT));
         assert_eq!((g.vp_tokens(), g.coins()), ([0, 3], 6));
+    }
+
+    /// Declining the Action shows nothing of the hand.
+    #[test]
+    fn a_declined_action_shows_nothing() {
+        let seen = |held: CardId| {
+            let mut g = ready(&[id::KINGS_COURT, held], &[]);
+            g.play(id::KINGS_COURT);
+            g.step(Choice::Stop);
+            g.s.observe(P1)
+        };
+        assert_eq!(seen(id::VILLAGE), seen(id::MONUMENT));
     }
 }

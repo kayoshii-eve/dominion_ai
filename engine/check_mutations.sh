@@ -777,7 +777,7 @@ expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
   "edit src/turn.rs 's/for _ in 0\.\.n \{\n(\s+)left -= 1;/for _ in 0..1 {\n\$1left -= u16::from(n);/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
+  "edit src/setup.rs 's/r\.trashes - 1 \+ alone \+ fires/fires/'" \
   "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
 expect heirloom_without_removing_a_copper "test result: FAILED" \
   "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
@@ -1391,6 +1391,36 @@ expect forge_gains_a_cheaper_card "test result: FAILED" \
 expect king_s_court_plays_twice "test result: FAILED" \
   "edit src/cards/prosperity/king_s_court.rs 's/Some\(self\.me\), 3\)/Some(self.me), 2)/'" \
   "cards::prosperity::king_s_court::"
+expect rabble_keeps_the_revealed_actions "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/Types::ACTION\.with\(Types::TREASURE\)/Types::TREASURE/'" \
+  "cards::prosperity::rabble::"
+expect expand_forgets_potion_and_debt "test result: FAILED" \
+  "edit src/cards/prosperity/expand.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\)/Cost::coins(h.state().cost_of(card).coins + 3)/'" \
+  "cards::prosperity::expand::"
+expect vault_shows_the_other_hand "test result: FAILED" \
+  "edit src/cards/prosperity/vault.rs 's/(        p\.draw\(self\.other, u8::from\(n == 2\)\);\n)/\$1        p.reveal_hand(self.other);\n/'" \
+  "cards::prosperity::vault::"
+expect bishop_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/if let Some\(card\) = a \{/if a.is_none() { h.plan().reveal_hand(self.other); } else if let Some(card) = a {/'" \
+  "cards::prosperity::bishop::"
+expect anvil_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.owner); return };/'" \
+  "cards::prosperity::anvil::"
+expect king_s_court_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/king_s_court.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.me.owner()); return };/'" \
+  "cards::prosperity::king_s_court::"
+expect one_window_a_kind_of_a_large_set "test result: FAILED" \
+  "edit src/turn.rs 's/if left > 1 \{/if left > 99 {/'" \
+  "each_card_of_a_large_set_has_its_window"
+expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
+  "edit src/setup.rs 's/r\.trashes - 1 \+ alone/r.trashes - 1/'" \
+  "prosperity_bounds_and_the_kingdoms_setup_refuses"
+expect rabble_record_blind_to_the_discard "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
+  "the_rabble_record_reports_a_wrong_discard"
+expect vault_record_outlives_the_vault "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if pick\(d\) &&/if false \&\& pick(d) \&\&/; s/ \|\| self\.turn != before\.turn\.number//'" \
+  "a_vault_that_discards_nothing_is_not_read_into_the_next_turn"
 expect prosperity_record_blind_to_bank "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
   "the_prosperity_records_report_a_wrong_count"

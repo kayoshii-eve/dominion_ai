@@ -454,11 +454,11 @@ pub(crate) enum Step {
         card: Slot,
         left: u8,
     },
-    /// The open set-aside group, or its cards that have the type whose bit index is `only`
-    /// (`Types::lowest`), discarded at once.
+    /// The open set-aside group, or its cards that have either type whose bit index is in
+    /// `only`, discarded at once.
     DiscardAside {
         player: Player,
-        only: Option<u8>,
+        only: Option<[u8; 2]>,
     },
     ShuffleAsideIntoDeck {
         player: Player,
@@ -2009,7 +2009,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             none
         }
         Step::DiscardAside { player, only } => {
-            let has = |k: Slot| only.is_none_or(|t| s.types_of(k).has(Types(1 << t)));
+            let has = |k: Slot| only.is_none_or(|[a, b]| s.types_of(k).has(Types(1 << a | 1 << b)));
             let mask = s.kinds.slots().filter(|&k| has(k)).fold(0u64, |m, k| m | 1 << k.index());
             apply(s, player, Move::DiscardAside(mask), chance)
         }

@@ -178,6 +178,13 @@ impl State {
         n
     }
 
+    /// The cards of `at`, one entry a copy, by kind.
+    pub(crate) fn cards_in(&self, at: Loc) -> Vec<Slot> {
+        let mut cards = Vec::new();
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| cards.extend((0..self.count(at, k)).map(|_| k)));
+        cards
+    }
+
     /// The kind of every card of `at`, when they are all of one.
     pub(crate) fn only_kind(&self, at: Loc) -> Option<Slot> {
         let mut first = None;

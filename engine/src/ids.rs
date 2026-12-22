@@ -135,6 +135,11 @@ impl Types {
     pub(crate) const fn lowest(self) -> u8 {
         self.0.trailing_zeros() as u8
     }
+
+    /// The highest type in a set that is not empty, as a bit index.
+    pub(crate) const fn highest(self) -> u8 {
+        63 - self.0.leading_zeros() as u8
+    }
 }
 
 /// The `kind` column of `data/cards`, plus `Retired` for a number whose card left the database.

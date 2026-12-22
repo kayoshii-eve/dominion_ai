@@ -206,4 +206,30 @@ mod tests {
         g.step(Choice::Stop);
         assert_eq!((g.coins(), g.actor(), g.asks().map(|a| a.0)), (1, Some(P0), Some(P0)));
     }
+
+    /// Neither player is shown the cards the other keeps, whether the other discards or
+    /// declines.
+    #[test]
+    fn the_cards_kept_stay_hidden() {
+        let worlds = |mine: CardId, theirs: CardId, discards: bool| {
+            let mut g = ready(&[id::VAULT, id::ESTATE, mine], &[id::COPPER; 2], &[id::DUCHY, id::DUCHY, theirs]);
+            g.play(id::VAULT);
+            g.step(card(id::ESTATE));
+            g.step(Choice::Stop);
+            let by_other = g.s.observe(P1);
+            if discards {
+                g.step(Choice::Mode(0));
+                g.step(card(id::DUCHY));
+                g.step(card(id::DUCHY));
+            } else {
+                g.step(Choice::Stop);
+            }
+            (by_other, g.s.observe(P0))
+        };
+        for discards in [false, true] {
+            let a = worlds(id::CURSE, id::SILVER, discards);
+            assert_eq!(a.0, worlds(id::PROVINCE, id::SILVER, discards).0, "what the player keeps");
+            assert_eq!(a.1, worlds(id::CURSE, id::PROVINCE, discards).1, "what the other keeps");
+        }
+    }
 }

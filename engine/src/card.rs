@@ -674,9 +674,10 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Discards, at once, the cards of `p`'s open set-aside group that have type `t` (Famine's
-    /// Actions); the rest stay in the group. `t` is one type, such as `Types::ACTION`.
+    /// Actions); the rest stay in the group. `t` is one type, such as `Types::ACTION`, or two
+    /// (Rabble's Actions and Treasures).
     pub(crate) fn discard_aside_of(&mut self, p: Player, t: Types) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardAside { player: p, only: Some(t.lowest()) })
+        self.step(Step::DiscardAside { player: p, only: Some([t.lowest(), t.highest()]) })
     }
 
     /// Shuffles `p`'s open set-aside group into `p`'s deck: every card of the deck and the group

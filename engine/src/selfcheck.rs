@@ -4660,6 +4660,27 @@ mod tests {
         (game, waiting)
     }
 
+    /// A Vault that discards nothing is done with: with no Debt and with some, under which the
+    /// rest of its turn is answered by the engine, the two cards Tide Pools makes the other
+    /// player discard at the next turn's start are not read as Vault's.
+    #[test]
+    fn a_vault_that_discards_nothing_is_not_read_into_the_next_turn() {
+        for debt in [0u8, 1] {
+            let e = id::ESTATE;
+            let mut g = kit::Game::new(&["Vault", "Overlord", "Tide Pools"]);
+            let (c, x) = (id::COPPER, id::CURSE);
+            g.arrange(kit::P0, &[id::TIDE_POOLS], &[c, x, c, x, c, x, c, x, c, x, c, x], &[], &[]);
+            g.arrange(kit::P1, &[id::VAULT, e, e], &[id::DUCHY; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::TIDE_POOLS);
+            g.next_turn();
+            g.set_debt(kit::P1, debt);
+            let owed = OwedRecord { by: [BTreeMap::from([(id::TIDE_POOLS, 1)]), BTreeMap::new()], ..OwedRecord::default() };
+            let (game, _) = checked_owing(g, owed, &[kit::card(id::VAULT), Choice::Stop], 2);
+            assert_eq!(game.failure.map(|f| f.1), None, "debt {debt}");
+        }
+    }
+
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
     /// trashes of a Treasure Map. The record still reads the two as one play.
     #[test]

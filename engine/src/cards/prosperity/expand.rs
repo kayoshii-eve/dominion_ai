@@ -146,4 +146,24 @@ mod tests {
         assert_eq!(g.count(Loc::PossessedTrash(P1), id::ESTATE), 1);
         assert_eq!((g.count(Loc::Discard(P0), id::DUCHY), g.count(Loc::Discard(P1), id::DUCHY)), (1, 0));
     }
+
+    /// The trashed card's Potion and Debt carry over into what may be gained.
+    #[test]
+    fn a_potion_or_debt_cost_carries_over() {
+        let piles = ["Expand", "Familiar", "University", "Overlord", "Village", "Smithy"];
+        let offered_after = |trashed: CardId| {
+            let mut g = Game::new(&piles);
+            g.arrange(P0, &[id::EXPAND, trashed], &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
+            g.play(id::EXPAND);
+            g.step(card(trashed));
+            offered(&g.legal()).into_iter().flatten().collect::<Vec<_>>()
+        };
+        let potion = offered_after(id::FAMILIAR);
+        assert!(["Gold", "University", "Familiar"].iter().all(|c| potion.contains(c)), "{potion:?}");
+        assert!(!potion.contains(&"Province") && !potion.contains(&"Overlord"), "{potion:?}");
+        let debt = offered_after(id::OVERLORD);
+        assert!(debt.contains(&"Overlord") && debt.contains(&"Village"), "{debt:?}");
+        assert!(!debt.contains(&"Smithy") && !debt.contains(&"University"), "{debt:?}");
+    }
 }
