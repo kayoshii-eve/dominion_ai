@@ -177,6 +177,15 @@ def test_setup_errors_come_back_as_value_errors_with_the_engines_message():
         dm.Game(KINGDOM, 1, landscapes=[EVENT, EVENT])
 
 
+@pytest.mark.parametrize("trait", ["Cheap", "Reckless"])
+def test_a_trait_is_refused_for_the_encodings_reason(trait):
+    reason = f"runs {trait}, but encoding version 2 has no column for a Trait's pile"
+    with pytest.raises(ValueError, match=reason):
+        dm.VecEnv(2, 1, KINGDOM, landscapes=[trait])
+    with pytest.raises(ValueError, match=reason):
+        dm.Game(KINGDOM, 1, landscapes=[trait])
+
+
 def test_no_setup_message_states_a_maximum_of_zero():
     """A Way or an Event was once refused with a maximum of 0 (a row could not hold it). Both are
     accepted now, and no error of this package says that something fits 0 times."""

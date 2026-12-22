@@ -138,7 +138,16 @@ fn kingdom(names: &[String], landscapes: &[String], mouse: Option<&str>) -> PyRe
 /// A game of `k` as the batch environment and the single-game handle set it up: the engine's
 /// start, then the encoding's own check (`encode::check_setup`).
 fn set_up(k: Kingdom, rules: Rules, chance: &mut Rng) -> PyResult<State> {
-    let state = k.start(rules, chance).map_err(setup_error)?;
+    // No argument of this package names a Trait's pile, so the engine's "no pile is named" asks
+    // for what a caller cannot give. The reason to report is the encoding's (`check_setup`).
+    let state = k.start(rules, chance).map_err(|e| {
+        setup_error(match e {
+            SetupError::Trait { card, .. } => {
+                SetupError::NotEncoded { card, why: "encoding version 2 has no column for a Trait's pile" }
+            }
+            e => e,
+        })
+    })?;
     encode::check_setup(&state.observe(Player::P0)).map_err(setup_error)?;
     Ok(state)
 }

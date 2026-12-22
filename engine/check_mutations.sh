@@ -569,6 +569,9 @@ expect record_blind_to_the_second_time "test result: FAILED" \
 expect second_time_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/if follow < crate::turn::follow\(s, me\.card\) \{/if false {/'" \
   "a_reckless_card_s_second_time_and_its_return_are_read"
+expect second_time_read_with_a_hidden_count "test result: FAILED" \
+  "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0 \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _ };/'" \
+  "the_start_of_a_second_time_alone_tells_two_worlds_apart"
 
 if [[ $list == yes ]]; then
   exit 0
