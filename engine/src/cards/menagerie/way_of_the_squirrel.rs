@@ -55,4 +55,16 @@ mod tests {
         g.next_turn();
         assert_eq!(g.size(Loc::Hand(P0)), 9);
     }
+
+    /// The cards drawn are the owner's to know: the other player cannot tell a Gold in hand and a
+    /// Silver drawn from the reverse, through its next turn.
+    #[test]
+    fn the_other_player_does_not_learn_the_draw() {
+        let worlds = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(held, drawn)| {
+            let hand = [id::SMITHY, held, held, id::COPPER, id::COPPER];
+            let top = [&[id::COPPER; 5][..], &[drawn, drawn], &[id::COPPER; 6]].concat();
+            game(&["Smithy"], &hand, &top, &[])
+        });
+        alike(P1, worlds, 1, playing(&[id::SMITHY, id::WAY_OF_THE_SQUIRREL]));
+    }
 }

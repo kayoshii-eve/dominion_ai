@@ -39,8 +39,9 @@ whose size no rule fixes.
 
 `--check` exits non-zero when the tables the Rust test uses (WORST and BEYOND in
 engine/src/setup.rs) no longer match the data, so a new expansion or a changed count makes
-them stale in CI here, and when DECK_CAP is below `deck_bound` (a new card or a changed count
-that raises the bound must raise the cap with it). It does not compare the in-play ceiling with
+them stale in CI here, and when DECK_CAP or the deck positions of an encoded row (`DECK` in
+engine/src/encode.rs) are below `deck_bound` (a new card or a changed count that raises the bound
+must raise both with it). It does not compare the in-play ceiling with
 the caps.
 """
 
@@ -329,6 +330,9 @@ def main() -> int:
         bad.append(f"Player::COUNT is {players}: ENGINE_PLAYERS in this script is {ENGINE_PLAYERS}")
     if caps["DECK_CAP"] < bound["total"]:
         bad.append(f"DECK_CAP {caps['DECK_CAP']} is below the deck bound {bound['total']}: raise it in engine/src/zones.rs")
+    row = int(rust_const("engine/src/encode.rs", r"pub const DECK: usize = (\d+);"))
+    if row < bound["total"]:
+        bad.append(f"encode::DECK {row} is below the deck bound {bound['total']}: raise it, with a new encoding version")
     for b in bad:
         print(b, file=sys.stderr)
     return 1 if bad else 0

@@ -301,14 +301,14 @@ impl After<Vassal> for Flipped {
 
 この4つの形で `State` は 750 バイト増えた。内訳は、Island マットが 126、Native Village マットと戻す効果を失った札が相手の知る分を含めて 252 ずつ、待つ効果の群が 120 である。
 
-**符号化の版 3 にない欄。** `encode::check_setup` は、Island、Haven、Native Village のある対局と、Way の脇の札が Native Village の対局を、カードの名前で拒む。次の版に要るのは次の欄である。
+**符号化の版 4 にない欄。** `encode::check_setup` は、Island、Haven、Native Village のある対局と、Way の脇の札が Native Village の対局を、カードの名前で拒む。次の版に要るのは次の欄である。
 
 - 両プレイヤーの Island マットの札の数（公開）。
 - 両プレイヤーの Native Village マットの枚数。見る人のマット（操る人には操られる人のマットも）の中身と、相手のマットのうち見る人が知っている札。
 - 待つ効果の群ごと（持ち主と効果の番号）の枚数。見る人が持ち主なら中身、相手なら見る人が知っている札。
 - 両プレイヤーの戻す効果を失った札の枚数と、同じく中身か知っている札。
 
-Treasure Map は行の区画の間で札を動かすだけなので、版 3 で通る。
+Treasure Map は行の区画の間で札を動かすだけなので、版 4 で通る。
 
 ## 動いた札自身のトリガー、手札を離れる Reaction、場を離れた Action の後
 
@@ -354,7 +354,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 - 交換: 交換は獲得でないので、窓も自身のトリガーも開かない。
 - Duplicate: 手番の外で呼んだ札を、そのターンの Clean-up で捨てる仕組みがない（`cleanup_discard` は手番のプレイヤーの場だけを片付ける）。それができるまで加えない。
 
-**符号化。** 9枚とも版 3 の行で通る（テスト `a_row_gives_back_the_games_of_the_cards_with_a_trigger_of_their_own`）。新しい問いは、どれも行にある欄（尋ねるカードと何番目か、手札、酒場マット、山札の見た位置、Supply、合法手）で答えられる。行にないものは2つある。フェイズの窓の問いがどの出来事についてか（廃棄か、獲得か、Attack か、Action の後か）と、同じ移動の窓が後にいくつ待つかである。前は合法手の札が示す。後は、Market Square を今捨てても次の窓で捨てても得るものが同じなので、拒む理由にしなかった。
+**符号化。** 9枚とも版 4 の行で通る（テスト `a_row_gives_back_the_games_of_the_cards_with_a_trigger_of_their_own`）。新しい問いは、どれも行にある欄（尋ねるカードと何番目か、手札、酒場マット、山札の見た位置、Supply、合法手）で答えられる。行にないものは2つある。フェイズの窓の問いがどの出来事についてか（廃棄か、獲得か、Attack か、Action の後か）と、同じ移動の窓が後にいくつ待つかである。前は合法手の札が示す。後は、Market Square を今捨てても次の窓で捨てても得るものが同じなので、拒む理由にしなかった。
 
 **自己検査のプール 44**（`TRIGGER_POOL`）: プール 42 と9枚。それより小さい番号のプールの対局は変わらない。独立の記録（`TriggerRecord`、`selfcheck/triggers.rs`）は、公開のログの廃棄と獲得から、札自身のトリガーが誰のために何回働くはずかを数え、エンジンが働かせた数（`Measure::own_fired`）と、窓が残っていない決定のたびに比べる。Market Square と Beggar の答えには、その札を捨てたことと、得る札の数を比べる。手札にもう1枚あった時は、同じ窓がすぐにそれを出すことも確かめる。見ている札の中から廃棄した Rats が引いた後は、次に山札から捨てる札か、山札の上に残る札が、見ていた残りの札であることを確かめる。どの札が自身のトリガーを持つかは、カードの宣言を読まず、記録の側に書いてある。
 
@@ -1109,7 +1109,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | `Outcome::moved`（`turn.rs`） | `u8` | 255 | 255 で止まる。エンジンは零か零でないか、または小さい枚数としてしか読まない（`turn.rs` の `o.moved + 1` は止まる足し算）。`State` の `EngineFrame::Deliver` が持つので、広げると `Frame` が 15 から 16 バイトになり `State` が約 300 バイト増える。広げない |
 | 記録の `count`（`view.rs` の `Entry::Moved`、`Act::Moved`） | `u16` | 65,535 | 足りる。`Zones::apply` が知る `u16` の枚数（`zones::Done`）を、日記（`Journal`、`State` の外）が受け取る。1回の動きが 255 枚を超える対局は今の札でも作れる（レビューの 286 枚の王国で、1人が 260 枚を持ち、シャッフルが 260 枚を動かす）ので、`u8` にすると記録が 255 と言う。テスト `the_log_counts_a_move_of_more_than_255_cards_whole`、植え `log_count_narrowed_to_u8`。`State` の大きさは変わらない |
 | 決定の枚数（Cellar の `max`、Poacher、Militia の `excess`） | `u8` | 255 | 255 で止める（`.min(u8::MAX as u16)`）。手札が 255 枚を超える決定は今の札では起きない: Militia の相手の手札は他人の手番では Council Room（と Overlord が使う Council Room）でしか増えず、最大でも約 65 枚（レビューの上限）。Cellar と Poacher は自分の手番の手札で、255 枚を超えるには 1 手番に引き続ける札が要る。255 を超えた時は、決定が選ばせる枚数が 255 で止まる（Militia なら、相手の手札が 3 枚より多く残る）。手札に上限なく加える札を足す単位で見直す。この単位では決定の枚数を広げない |
-| 符号化の版 1 の `deck_position`（`encode::DECK`） | 320 の位置 | 320 | 足りない。符号化は変えない。`encode::check_setup` が、320 枚を超える対局を、バッチ環境（`BatchError::Setup`）と Python の `Game` の準備で拒む。`encode` は、山札が 320 を超えれば今もエラーを返す。今の版も 320 の位置で、広げていない |
+| 符号化の行の `deck_position`（`encode::DECK`） | 832 の位置 | 832 | 足りる。1局の上限 771 を 64 の倍数に切り上げた値で、512 では足りない。`capacity.py --check` は `DECK` が `deck_bound` を下回ると失敗する。`encode::check_setup` は、832 枚を超える対局を、バッチ環境（`BatchError::Setup`）と Python の `Game` の準備で拒み、`encode` は、832 枚を超える山札にエラーを返す |
 | `obscheck.rs`、`selfcheck.rs` の引く回数の上限 | `u64`（ターン数 + 2 に `DECK_CAP`） | | 足りる。上限が 3 倍になるので、終わらない対局を捕まえるまでが長くなる（通る対局には影響しない） |
 
 測った費用（マットを足す前の、`DECK_CAP` 320 の頭と 1024 の頭を交互に 7 回、Apple M4 Max、1 スレッド、中央値。load gate は各回 CLEAR）: `size_of::<State>()` は release のビルドで 9,908 から 11,316 バイト、`Observation` は 10,040 から 11,448（`speed state` の `sizes` の行）。テストのビルド（`print_sizes`）は、どちらも 2 バイト大きく、`State` は 9,910 から 11,318、`Observation` は 10,042 から 11,450 である（2 バイトの差の理由は調べていない）。増えた分はどちらのビルドでも 1,408 バイト。`speed state 32 5000 40 1` の複製は 104.3 ns から 138.9 ns（+33.2 パーセント）、`observe` は 367.1 ns から 405.6 ns（+10.5 パーセント）、複製を除いた 1 手は 638.1 ns から 645.4 ns（+1.1 パーセント）、`encode` は 1,180.2 ns から 1,186.0 ns（+0.5 パーセント）、`actor_row` は 1,706.0 ns から 1,748.1 ns（+2.5 パーセント）。`speed play 32 4000 1 1` は 1 秒に 931,413 から 915,774 決定（-1.7 パーセント）。ただし、この行は、関係のない変更でコードの分かれ方（codegen unit）が変わるだけで数パーセント動くことを、後で測った（同じ機械で、別の変更が -5.8 パーセント、`codegen-units = 1` では差なし）。-1.7 パーセントは、その揺れの中にある。複製と `observe` の増加は、大きさの分で、揺れではない。CI の大きさの `selfcheck 2000 200 1 1000` の出力は、`seconds` の行を除いて同じである。原因は、観測が山札の位置の配列（山札ごとに `DECK_CAP` バイト）をそのまま持つことと、複製が配列の全部を複製することである（プロファイルは取っていない。大きさの差 1,408 バイトからの推定）。直す案は、山札を対局ごとの上限に合わせた長さの配列（準備で決まる定数）に持つことと、位置を 2 ビットずつに詰めることである。前者は `State` の型が対局ごとに変わるので総称にするか、準備で上限別の型を選ぶ必要がある。後者は位置の読み書きが遅くなる。
@@ -1177,7 +1177,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 - カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は、超えた定数（`IN_PLAY_CAP` か `STACK_CAP`）を上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 16 KiB）もその時に直す。
 - 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 111、フレーム 76）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。フレームの天井は `STACK_CAP` と比べる。記録の天井は `IN_PLAY_CAP` と比べない（256 では必ず天井が上になるため）。
-- 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の版 1 には 320 枚の限りがあり、`encode::check_setup` が拒む。Way のある対局は、版 1 では Way と脇の札の列がないので `encode::check_setup` が拒んでいた。今の版は列を持つので拒まない（下の「符号化の行の単位」）。
+- 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の行は 832 枚までで、`encode::check_setup` が超える対局を拒む（下の「符号化の行の単位」）。
 - 保守的な規則より強い規則（効果を読んで `pins` を決める）に替えれば天井は下がるが、その時は天井のテストと `capacity.py` を替える。
 
 ### 確かめたこと
@@ -1450,7 +1450,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札である（Pooka を含む）。同じシードで引く王国は、この候補が増えるたびに変わる。
+- 符号化: 版 4 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札である（Pooka を含む）。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1493,7 +1493,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Supply の外の山: `Companion::Pile` の Will-o'-Wisp の 12 枚は、`Pile::in_supply` が偽の山になる。空の山の数、購入の候補、Supply の札を選ぶ答え（`Place::SupplyTops`）は `in_supply` の山だけを見る。
 - ターンの終わりの順: Possession のターンで脇に置いた廃棄の札を戻すことは、`TurnEnd` の窓の源（`Source::PossessedTrash`）として、ほかの効果が窓で待つ間だけ並ぶ。答えは Possession のカード番号である。待つ効果がなければ、窓の後で `end_turn` が戻す。
 - ログ: 受けた Boon は `Entry::Received` で、両者に見える。
-- 符号化: 版 3 には Druid の3つの Boon の列がない。`encode::check_setup` は Druid のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Druid を引かない（テスト `a_game_with_druid_is_refused_by_the_encoding_and_not_drawn_for_it`）。
+- 符号化: 版 4 には Druid の3つの Boon の列がない。`encode::check_setup` は Druid のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Druid を引かない（テスト `a_game_with_druid_is_refused_by_the_encoding_and_not_drawn_for_it`）。
 
 ### 容量
 
@@ -1521,7 +1521,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Night フェイズ: 対局の札の種類（王国の山のほか、Heirloom と Supply の外の山の札も数える）に Night がある時だけ、Buy フェイズが `NightPhase` を積む。Clean-up へ進む2つのフレームは Night を終える答えが積む。Night の使用の下に待つフレームは、Action フェイズと同じく決定の1つだけである。
 - 観測: 各プレイヤーの State（`Observation::states`）と Hex の捨て札（`Observation::hex_discard`）は両者に見える。Hex の山は、どれが残るかを持ち、順番はどこにもない。
 - ログ: めくった Hex は `Entry::Fate`、受けた人は `Entry::Received`、State を取る、返すのは `Entry::State` で、どれも両者に見える。
-- 符号化: 版 3 には State の列がない。`encode::check_setup` は Hex のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Werewolf を引かない（テスト `a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it`）。
+- 符号化: 版 4 には State の列がない。`encode::check_setup` は Hex のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Werewolf を引かない（テスト `a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it`）。
 
 ### 容量
 
@@ -1538,14 +1538,19 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ## Menagerie のカードの単位
 
-規則は [cards/menagerie.md](../rules/cards/menagerie.md)。動かすのは Horse と、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge である。Event、Way（Way of the Mouse を除く）、Exile は動かさない。
+規則は [cards/menagerie.md](../rules/cards/menagerie.md)。動かすのは Horse と、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge である。Event と Exile は動かさない。Way は、上の Way of the Mouse のほかに、札を使わない Mole、Owl、Ox、Rat、Sheep、Squirrel を動かす。
+
+- 札を使わない Way: 自己検査のプール 48（`WAYS_POOL`、プール 41 の札と Seaside の 13 枚と 6 つの Way）が引く。独立の記録（`WayRecord`）は、Way を選んだ時の状態から、Action、Buy、コイン、手札の枚数、Way of the Rat の写しの山の枚数を数え、Way 自身のものでない次の決定で比べる。Way of the Squirrel が足す 2 枚は、次の手札の枚数で比べる。
+- `WayRecord` が読まないもの: Trait が指示をもう一度たどる使用の中の Way、ターンか Clean-up をまたいだ後の値、廃棄置き場、相手の区画、Way of the Rat の写しの行き先。
+- 札を使わない Way の使用は、ログに Way の名前を書かない（札の使用だけを書く）。どの Way を選んだかは公開なので、ログに足すのは後の単位の仕事である。
+- Inheritance のトークンの下の札の使用には、Way の選択を出さない。規則からの逸脱で、Q-0128 に書いてある。
 
 - Horse の山: Will-o'-Wisp と同じ `Companion::Pile` で、Supply の外の 30 枚である。どの札が連れてくるかは、札の `COMPANIONS`（`horse::BRINGS`）だけが言う。何枚の札が連れてきても、準備は山を1つ置く。Horse は `Step::MoveThis`（`Plan::to_pile`）で場から山に戻り、場にない札は戻らない。
 - 後のターンの効果: Barge は次のターンの効果を決定の後で登録するので、使用の時の `Hook::lasts` を決定（`barge::Timing`）が持つ。場にない Throne Room がした2回目の使用は、登録しない（Q-0020）。
 - Scrap の利益は、カードの項の順に1つずつ選ぶ。利益の組ごとに道は1つである。
 - 容量: {Village} の上限（積み、保留効果、場の記録）は (5, 0, 1) で、1枚ずつ足すと Supplies (6, 0, 1)、Groom (7, 0, 1)、Scrap (9, 0, 1)、Hunting Lodge (6, 0, 1)、Paddock (7, 0, 1)、Barge (6, 2, 11) になる。プール 47 の王国 20,000 は準備が全部受け入れ、最大は (252, 14, 115) である（テスト `menagerie_bounds_and_the_kingdoms_setup_refuses`）。`State` の大きさは変わらない。
 - 自己検査のプール 47（`MENAGERIE_POOL`）: プール 40 と Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge。10 山を 52 種から引く。40 までのプールの対局は変わらない。
-- 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock、Hunting Lodge が増やす Action、Buy、コイン、Silver は手ごとに比べる。Hunting Lodge で手札を引き直した時は、引き直しの直後の手札の枚数が、5 枚か、手札と山札と捨て札にあった枚数の少ない方であることを確かめる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
+- 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock、Hunting Lodge が増やす Action、Buy、コイン、Silver は手ごとに比べる。Groom が獲得した札の種別で足すものは、獲得の窓（Port の山など）が閉じた後に数える。Hunting Lodge で手札を引き直した時は、引き直しの直後の手札の枚数が、5 枚か、手札と山札と捨て札にあった枚数の少ない方であることを確かめる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
 - Barge の次のターンの選択は `OwedRecord` が数え、始まったターンの Buy と手札の枚数を比べる。
 
 ## Adventures の10枚の単位
@@ -1556,19 +1561,19 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - `build.rs` は、Victory でもある Reserve（Distant Lands）には `TRIGGERS` を求めない。呼べないためである。
 - Treasure Trove は「財宝をまとめて使う」に入れない（Q-0105）。
 - 自己検査のプール 46（`ADVENTURES_A_POOL`）: プール 40 と上の10枚。46 より小さいプールの対局は変わらない。Trade は、プールにある時だけ、Tomb の後にランドスケープとして引く。
-- 独立の記録: Dungeon と Amulet の次のターンの効果は `OwedRecord` が数える。すぐに与える分は `AdventureRecord` が、選択から数えてステップの結果と比べる（Treasure Trove の2回の獲得、Trade の Silver、Artificer のコスト、Transmogrify の上限、Amulet のコインと Silver、Miser の酒場の Copper とコイン）。Distant Lands の点は、点の数え直しが足す。
+- 独立の記録: Dungeon と Amulet の次のターンの効果は `OwedRecord` が数える。すぐに与える分は `AdventureRecord` が、選択から数えてステップの結果と比べる（Treasure Trove の2回の獲得、Trade の Silver（廃棄した札の問いが全部終わった後に比べ、廃棄した Catacombs が獲得した Silver を足す）、Artificer のコスト、Transmogrify の上限、Amulet のコインと Silver、Miser の酒場の Copper とコイン）。Distant Lands の点は、点の数え直しが足す。
 - ターンの始めの窓の手札の枚数は、`OwedRecord` が窓の選択（保留効果と呼び出しの順、Amulet の答え、Transmogrify の獲得）を順にたどって数え、窓が閉じた時の枚数と比べる。どの窓も比べる。自動の答えは、そのターンの開始を読むより先に記録へ届き、1回のステップが2つのターンの窓を含むことがあるので、選択はターンの番号ごとに持つ（`frame.rs` の `Auto::number`）。
 - 記録が言えないこと: Amulet と Miser のコインは、手札から直接使い、ほかの使用が待っていない時だけ比べる。
 - 大きさ: プール 46 の 20,000 王国（種 0 から 19999、一時の測定テスト）で、断った王国は 0、`stack_bound` の最大は 275（`STACK_CAP` は 512）。
 
 ## 符号化の行の単位
 
-行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国の全部を、学習側が遊べる。`VERSION` は 3 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 3」の節にある。
+行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国の全部を、学習側が遊べる。`VERSION` は 4 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 4」の節にある。
 
 ### 決めたこと
 
 - 観測の読み手はどれも公開の状態をそのまま返し、`State` の欄は変えない。行のための読み手は、`Observation::debt(p)`、`Observation::landscapes()`、ターンの読み手（`actions`、`buys`、`coins`、`potions`、`bought`、`outpost_turn`、`possessed_turn`、`previous_turn_same_player`、`outpost_played`、`no_action_buys`、`envious_treasure`、`cleanup_draw`、`plays`）である。ターンの種類は2つの真偽の読み手にした。`TurnKind` は crate の外に出していない。
-- 区画は Possession の廃棄置き場の 2 つ（`Zone::PossessedTrash`）を含む 16 である。行は 2,090 個である。
+- 区画は Possession の廃棄置き場の 2 つ（`Zone::PossessedTrash`）を含む 16 である。行は 3,114 個である。
 - `check_setup` はランドスケープを拒まない。
 - ランドスケープのために合法手の欄は足さない。Way の選択は、ターンの構造が `step` 2 で尋ね、合法手は Stop と Way のカード番号の 2 つである。Event を買う答えは、Buy の決定の合法手にカード番号で並ぶ。どちらもテストが行で確かめる。
 
@@ -1579,6 +1584,5 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 ### 後の作業
 
 - 見る人のログ（`view.rs`）は行に入れない。形が学習側の作りに依る。
-- 待っている追加ターンの列、待っている効果、集合を選ぶ途中の札は行にない。一覧は batch-and-python.md の「版 3 が持たないもの」にある。
+- 待っている追加ターンの列、待っている効果、集合を選ぶ途中の札は行にない。一覧は batch-and-python.md の「版 4 が持たないもの」にある。
 - Way の選択が、どのカードのプレイについて尋ねているかは、行にない（フレームの欄）。
-- 山札の位置（320）と行動空間（792）は変えていない。

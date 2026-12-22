@@ -47,8 +47,8 @@ holds!(TrashOne { owner });
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 7] =
-        ["Maroon", "Throne Room", "Overlord", "Band of Misfits", "Royal Carriage", "Moat", "Possession"];
+    const PILES: [&str; 8] =
+        ["Maroon", "Throne Room", "Overlord", "Band of Misfits", "Royal Carriage", "Moat", "Possession", "Rats"];
 
     fn ready(hand: &[CardId]) -> Game {
         let mut g = Game::new(&PILES);
@@ -60,7 +60,8 @@ mod tests {
     /// PL p.6: two cards for each type of the trashed card.
     #[test]
     fn draws_two_cards_for_each_type() {
-        for (trashed, drawn) in [(id::ESTATE, 2), (id::MOAT, 4)] {
+        // A Rats draws one more for its own trash (Dominion-Rules-DarkAges p.9).
+        for (trashed, drawn) in [(id::ESTATE, 2), (id::MOAT, 4), (id::RATS, 3)] {
             let mut g = ready(&[id::MAROON, trashed]);
             let before = g.count(Loc::Trash, trashed);
             g.play(id::MAROON);

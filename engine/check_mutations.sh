@@ -552,7 +552,7 @@ expect every_draw_marked_for_both_players "test result: FAILED" \
   "the_card_library_drew_is_hidden_from_the_other_player"
 expect batch_reset_skips_the_encoding_check "test result: FAILED" \
   "edit src/batch.rs 's/\n        encode::check_setup\(&state.observe\(Player::P0\)\).map_err\(setup\)\?;//'" \
-  "reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error"
+  "reset_refuses_a_game_of_more_cards_than_a_row_holds_with_the_capacity_error"
 
 # Every way of playing a card is in the viewer's log and in the two-world check's read, with
 # its case (view.rs, Play; obscheck.rs, shown_by and step_seen): a play again, a play from the
@@ -808,7 +808,7 @@ expect trash_record_blind_to_the_tokens "test result: FAILED" \
 expect start_check_blind_to_the_decks "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
   "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
-# The turn and the Traits in the row (encoding version 3). The first two write a fact only one
+# The turn and the Traits in the row. The first two write a fact only one
 # player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
 # the observation takes it from the other player's hand, and the two rows of one state differ.
 expect turn_field_holds_a_fact_of_the_viewer_s_own "test result: FAILED" \
@@ -987,6 +987,12 @@ expect way_rat_discards_any_card "test result: FAILED" \
 expect way_squirrel_draws_one "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_squirrel.rs 's/draw\(f\.player, 2\)/draw(f.player, 1)/'" \
   "cards::menagerie::way_of_the_squirrel::"
+expect way_record_blind_to_buys "test result: FAILED" \
+  "edit src/selfcheck.rs 's/pile, u16::from\(s\.turn\.buys\)\]/pile, 0]/'" \
+  "the_way_record_reports_a_buy_too_many"
+expect owl_shows_its_draw "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_owl.rs 's/\.draw\(me\.owner\(\), short as u8\)/.reveal_top(me.owner(), short as u8)/'" \
+  "way_of_the_owl::tests::the_other_player_does_not_learn_the_draw"
 expect setup_allows_two_ways "test result: FAILED" \
   "edit src/setup.rs 's/\(ways\.next\(\), ways\.next\(\)\)/(ways.next(), None::<CardId>)/'" \
   "cards::menagerie::way_of_the_rat::"
@@ -1466,6 +1472,21 @@ expect miser_pays_one_at_most "test result: FAILED" \
 expect adventure_record_blind_to_the_gains "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(had - n\.min\(had\) != has\)\.then/(had - n.min(had) != has \&\& false).then/'" \
   "the_adventure_record_reports_a_wrong_count"
+# The records of cards that trash or gain read their count too early or leave out what the moved
+# card did: the questions of a card Trade trashed, the card a Rats draws under Maroon, the window of
+# the card a Groom gained.
+expect trade_record_reads_before_the_trashed_card_answered "test result: FAILED" \
+  "edit src/selfcheck.rs 's/Asker::Card\(_\) => true,/Asker::Card(_) => false,/'" \
+  "trade_s_silvers_wait_for_what_the_trashed_card_asks"
+expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
+  "edit src/selfcheck.rs 's/=> self\.catacombs \+= 1/=> self.catacombs += 0/'" \
+  "trade_s_silvers_wait_for_what_the_trashed_card_asks"
+expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
+  "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
+  "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"
 
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).

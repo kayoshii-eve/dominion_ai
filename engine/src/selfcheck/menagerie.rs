@@ -42,6 +42,9 @@ pub(super) struct MenagerieRecord {
     scrap: Option<(u8, u8)>,
     /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
     all_six: bool,
+    /// What a Groom owes for the types of the card it gained, once the gain's window (Port's) has
+    /// closed: the turn's part and whether a Horse is among it.
+    groom: Option<(Gives, bool)>,
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
@@ -67,6 +70,15 @@ impl MenagerieRecord {
         if set & HORSE != 0 {
             self.take_horses(1);
         }
+    }
+
+    /// The gain a Groom made is over: what it owes for the card's types happens.
+    fn groomed(&mut self) {
+        let Some((owed, horse)) = self.groom.take() else { return };
+        let g = self.gives.get_or_insert_default();
+        g.silvers += owed.silvers;
+        g.actions += owed.actions;
+        self.take_horses(u8::from(horse));
     }
 
     /// One answer, the agent's or the run loop's own.
@@ -112,17 +124,15 @@ impl MenagerieRecord {
             }
             // A possessed player gains nothing, so nothing follows the gain.
             (Asker::Card(id::GROOM), 0, Choice::Card(card)) => {
+                self.groomed();
                 let possessed = turn == TurnKind::Possessed;
                 let t = info(card).types;
                 let heir = card == id::ESTATE && s.inherited(d.subject) != Heir::NotBought;
-                let g = self.gives.get_or_insert_default();
-                g.silvers += u8::from(card == id::SILVER);
+                self.gives.get_or_insert_default().silvers += u8::from(card == id::SILVER);
                 if !possessed {
-                    g.silvers += u8::from(t.has(Types::TREASURE));
-                    g.actions += u8::from(t.has(Types::VICTORY));
-                    if t.has(Types::ACTION) || heir {
-                        self.take_horses(1);
-                    }
+                    let silvers = u8::from(t.has(Types::TREASURE));
+                    let actions = u8::from(t.has(Types::VICTORY));
+                    self.groom = Some((Gives { silvers, actions, ..Gives::default() }, t.has(Types::ACTION) || heir));
                 }
             }
             _ => {}
@@ -183,13 +193,14 @@ impl MenagerieRecord {
                 self.ran(s, before, held, goes_back);
             }
         }
-        let trashing = s
-            .stack
-            .as_slice()
-            .iter()
-            .any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Trash));
-        if !trashing && std::mem::take(&mut self.all_six) {
+        let open = |when: When| {
+            s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
+        };
+        if !open(When::Trash) && std::mem::take(&mut self.all_six) {
             self.benefits((1 << ALL_SIX) - 1);
+        }
+        if !open(When::Gain) {
+            self.groomed();
         }
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.

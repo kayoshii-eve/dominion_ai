@@ -932,14 +932,16 @@
 ## Q-0128 Inheritance の Estate が脇の札を使う使用に、Way を選べるようにするか
 
 - 質問した日: 2026-12-22
-- 状態: 未回答
+- 状態: 反映済み（2026-12-23。答えは出典から出た。ユーザーの回答ではない。エンジンはまだ従っていない）
 - 質問: Way は Estate の使用で尋ねる。その中の、脇の札の使用でも尋ねるか。
 - 分かっていること:
   - [cards/menagerie.md](cards/menagerie.md) の「Way の一般の規則」は、脇の札の使用にも Way を使えるとする。
-  - エンジンは脇の札の使用に Way の選択を出さない。Way of the Mole、Owl、Ox、Sheep、Squirrel は Estate の使用で選んでも効果が同じで、違うのは脇の札の使用の回数だけである。Way of the Rat は、写しを獲得する札が Estate か脇の札かが違う。
+  - Way of the Mole、Owl、Ox、Sheep、Squirrel は、Estate の使用で選んでも脇の札の使用で選んでも効果が同じである。違うのは、脇の札の使用の回数と、脇の札が Attack の時の順である。Militia が脇の札なら、規則では相手が Moat を見せた後に選ぶ。Way of the Rat は、写しを獲得する札が Estate か脇の札かが違う。
 - 選択肢:
-  - A. 尋ねない。Way of the Rat と Inheritance の組は準備で拒む（エンジンが採る読み）。
-  - B. 尋ねる。自己検査の使用の記録も作り直す。
+  - A. 尋ねない。
+  - B. 尋ねる。
+- 回答（2026-12-23、出典から）: B。出典: [cards/menagerie.md](cards/menagerie.md) の「Way の一般の規則」と Q-0019。
+- エンジンの逸脱: 脇の札の使用に Way の選択を出さない（`turn.rs` の `offers_way`）。Way of the Rat と Inheritance の組は準備で拒む。直すのは後の単位で、自己検査の使用の記録も作り直す。
 
 ## Q-0129 Way of the Rat は、写しを獲得できない時も Treasure を捨てられるか
 

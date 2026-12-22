@@ -18,16 +18,17 @@ use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 3;
+pub const VERSION: i16 = 4;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
-/// Positions one deck can hold in this version of the row: 320. The engine's own deck holds
-/// more (`DECK_CAP` in `zones.rs`, 1,024), so the engine accepts a game this row cannot encode
-/// once a deck passes 320 cards. `check_setup` refuses such a game when it is set up for the
-/// batch environment or the Python binding, and `encode` still returns an error for a deck past
-/// `DECK`. Widening the row is a new encoding version.
-pub const DECK: usize = 320;
+/// Positions one deck can hold in this version of the row. No two-player game of any expansion
+/// holds more cards than 771 (`deck_bound` in `tools/cards/capacity.py`, which CI compares with
+/// this constant); 832 is the next multiple of 64. The engine's own deck holds more (`DECK_CAP` in
+/// `zones.rs`): `check_setup` refuses a game past `DECK` when it is set up for the batch
+/// environment or the Python binding, and `encode` returns an error for such a deck. Widening the
+/// row is a new encoding version.
+pub const DECK: usize = 832;
 /// The largest turn number a row holds: `turn_number` and `turns` are `int16`.
 pub const MAX_TURN: u16 = i16::MAX as u16;
 /// Landscapes one game can hold: the capacity of the engine's list of them, which `encode`
@@ -244,7 +245,7 @@ pub mod field {
         &UNKNOWN,
         "deck_position",
         2 * DECK,
-        "(2, 320)",
+        "(2, 832)",
         "deck_position",
         "each deck from the top: card number when known, -1 when not, -2 past its end",
     );
@@ -443,9 +444,9 @@ impl Kinds {
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
 const NO_FIELD: [(CardId, &str); 3] = [
-    (id::ISLAND, "encoding version 3 has no field for the Island mats"),
-    (id::HAVEN, "encoding version 3 has no field for cards that wait set aside"),
-    (id::NATIVE_VILLAGE, "encoding version 3 has no field for the Native Village mats"),
+    (id::ISLAND, "encoding version 4 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 4 has no field for cards that wait set aside"),
+    (id::NATIVE_VILLAGE, "encoding version 4 has no field for the Native Village mats"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -461,18 +462,18 @@ const NO_FIELD: [(CardId, &str); 3] = [
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 3 has no field for victory tokens" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 4 has no field for victory tokens" });
     }
     if obs.druid_boons().next().is_some() {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
-            why: "encoding version 3 has no field for Druid's Boons",
+            why: "encoding version 4 has no field for Druid's Boons",
         });
     }
     if obs.has_hexes() {
         return Err(SetupError::NotEncoded {
             card: id::WEREWOLF,
-            why: "encoding version 3 has no field for the States",
+            why: "encoding version 4 has no field for the States",
         });
     }
     let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
@@ -485,7 +486,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 3 can encode",
+            what: "cards in the game that a row of encoding version 4 can encode",
             need: cards,
             max: DECK,
         });
@@ -1004,14 +1005,16 @@ mod tests {
         assert_eq!(Kinds::of(&s.observe(P1)), kinds, "both players see the same kinds");
     }
 
-    /// The row holds 320 positions a deck, the engine's deck more: a game of more cards than the
-    /// row can hold is refused when it is set up for a caller that encodes, at 320 and no later,
+    /// The row holds `DECK` positions a deck, the engine's deck more: a game of more cards than the
+    /// row can hold is refused when it is set up for a caller that encodes, at `DECK` and no later,
     /// and every game the engine runs today is inside it.
     #[test]
     fn a_game_the_row_cannot_hold_is_refused_at_setup() {
         assert!(DECK < crate::zones::DECK_CAP, "the row is the narrower of the two");
         assert!(fits(DECK).is_ok());
-        let Err(SetupError::Capacity { need, max, .. }) = fits(DECK + 1) else { panic!("321 cards refused") };
+        let Err(SetupError::Capacity { need, max, .. }) = fits(DECK + 1) else {
+            panic!("one card too many was accepted")
+        };
         assert_eq!((need, max), (DECK + 1, DECK));
         let (s, _) = game(5, 0);
         assert_eq!(
@@ -1162,7 +1165,7 @@ mod tests {
             match check_setup(&tomb.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::TOMB);
-                    assert!(why.contains("encoding version 3") && why.contains("victory tokens"), "{why}");
+                    assert!(why.contains("encoding version 4") && why.contains("victory tokens"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1188,7 +1191,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::DRUID);
-                    assert!(why.contains("encoding version 3") && why.contains("Druid's Boons"), "{why}");
+                    assert!(why.contains("encoding version 4") && why.contains("Druid's Boons"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1206,7 +1209,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::WEREWOLF);
-                    assert!(why.contains("encoding version 3") && why.contains("the States"), "{why}");
+                    assert!(why.contains("encoding version 4") && why.contains("the States"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1228,7 +1231,7 @@ mod tests {
                 match check_setup(&g.s.observe(viewer)) {
                     Err(SetupError::NotEncoded { card, why }) => {
                         assert_eq!(card, want);
-                        assert!(why.contains("encoding version 3"), "{why}");
+                        assert!(why.contains("encoding version 4"), "{why}");
                     }
                     other => panic!("{other:?}"),
                 }
@@ -1351,19 +1354,19 @@ mod tests {
     fn a_row_of_another_version_is_refused() {
         let (s, kinds) = game(5, 10);
         let (_, mut row) = row_of(&s, &kinds, P0);
-        row[field::VERSION.offset] = 2;
+        row[field::VERSION.offset] = VERSION - 1;
         Decoded::new(&row);
     }
 
-    /// A row of another length, such as a version 2 row of 1,952 entries, is refused at the length
+    /// A row of another length, such as a version 3 row of 2,090 entries, is refused at the length
     /// check, before the version is read.
     #[test]
     #[should_panic(expected = "an encoded row holds encode::LEN entries")]
     fn a_row_of_another_length_is_refused() {
         let (s, kinds) = game(5, 10);
         let (_, mut row) = row_of(&s, &kinds, P0);
-        row.truncate(1952);
-        row[field::VERSION.offset] = 2;
+        row.truncate(2090);
+        row[field::VERSION.offset] = 3;
         Decoded::new(&row);
     }
 
@@ -1381,7 +1384,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 3", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 4", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.

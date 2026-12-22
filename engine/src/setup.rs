@@ -427,8 +427,9 @@ const RUNS: [Runs; 145] = [
     row(id::TREASURE_TROVE, 3, 0, 0),
     // Pick: the bulk discard over the gain ask.
     row(id::ARTIFICER, 4, 2, 0),
-    // The draw, the Action, the reveal, `Shown`; then the move to the hand over the gain.
-    row(id::MAGPIE, 4, 2, 0),
+    // The draw, the Action, the reveal, `Shown`, the end of the look; then the move to the hand
+    // over the gain.
+    row(id::MAGPIE, 5, 2, 0),
     // An Event: bought, it writes the pick, whose answer is the trash and the two gains: 3
     // frames, below Clean-up's 4.
     row(id::TRADE, 0, 0, 0).trashes(2),
@@ -996,11 +997,18 @@ impl Kingdom {
         deck = deck.with(slot_of(id::COPPER), coppers);
         let mouse = self.mouse.and_then(slot);
         let piles = self.pile_kinds();
+        #[cfg(test)]
+        let mut extra = test_only::EXTRA_CARDS.get();
         for &c in &piles {
             let s = slot_of(c);
             let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
             #[cfg(test)]
-            let size = if c == id::COPPER { size + test_only::EXTRA_COPPER.get() } else { size };
+            let size = {
+                // Room for the copies in the starting decks: a kind counts to 255.
+                let more = extra.min(240 - u16::from(size));
+                extra -= more;
+                size + more as u8
+            };
             // The Coppers the Heirlooms replace stay in the pile (Dominion-Nocturne-Rules p.2).
             let dealt = if c == id::COPPER { coppers * Player::COUNT as u8 } else { 0 };
             supply = supply.with(s, size - dealt);
@@ -1193,28 +1201,28 @@ impl Kingdom {
 }
 
 /// A seam for tests of the places that refuse a game too big for the encoding: no game of the
-/// engine's cards holds more than 301 cards, so the tests add Coppers to the Copper pile of the
-/// games set up on their own thread, and put the number back when the guard drops.
+/// engine's cards is that big, so the tests add cards to the first piles of the games set up on
+/// their own thread, and put the number back when the guard drops.
 #[cfg(test)]
 pub(crate) mod test_only {
     use std::cell::Cell;
 
     thread_local! {
-        pub(crate) static EXTRA_COPPER: Cell<u8> = const { Cell::new(0) };
+        pub(crate) static EXTRA_CARDS: Cell<u16> = const { Cell::new(0) };
     }
 
-    pub(crate) struct ExtraCopper;
+    pub(crate) struct ExtraCards;
 
-    impl ExtraCopper {
-        pub(crate) fn add(n: u8) -> ExtraCopper {
-            EXTRA_COPPER.set(n);
-            ExtraCopper
+    impl ExtraCards {
+        pub(crate) fn add(n: u16) -> ExtraCards {
+            EXTRA_CARDS.set(n);
+            ExtraCards
         }
     }
 
-    impl Drop for ExtraCopper {
+    impl Drop for ExtraCards {
         fn drop(&mut self) {
-            EXTRA_COPPER.set(0);
+            EXTRA_CARDS.set(0);
         }
     }
 }

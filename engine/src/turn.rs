@@ -2209,6 +2209,11 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
 /// Whether a play of `played` asks the Way choice: in a game with a Way, a play of an Action
 /// card (Dominion-Menagerie-Rules p.3), except the play of Way of the Mouse's card (Q-0019).
 /// A game without a Way asks nothing new.
+///
+/// The play of the card under the Estate token is not asked either. Here the engine departs from
+/// the rules, which let it use the Way (Q-0128). With a Militia under the token the order differs
+/// too: the engine asks at the Estate, before a Moat can answer; the rules ask at the Militia,
+/// after it.
 fn offers_way(s: &State, me: Me, played: Slot) -> bool {
     s.has_way() && !matches!(me.this, This::Aside) && s.types_of(played).has(Types::ACTION)
 }

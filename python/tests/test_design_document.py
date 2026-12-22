@@ -60,11 +60,11 @@ def bullets(path: Path, heading: str) -> list[str]:
     return [line for line in section.splitlines() if line.startswith("- ")]
 
 
-def test_the_list_of_what_version_3_does_not_carry_is_the_readmes():
+def test_the_list_of_what_version_4_does_not_carry_is_the_readmes():
     """The README and the design document name the same seven groups, each by the same engine
     types: a group added to one and not the other fails here."""
-    readme = bullets(README, "### What encoding version 3 does not carry")
-    design = bullets(DESIGN, "## 版 3 が持たないもの")
+    readme = bullets(README, "### What encoding version 4 does not carry")
+    design = bullets(DESIGN, "## 版 4 が持たないもの")
     assert len(readme) == len(design) == 7
     names = [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in readme]
     assert [set(re.findall(r"`([^`]+)`", b.split(": ", 1)[0])) for b in design] == names
