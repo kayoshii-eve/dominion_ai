@@ -143,8 +143,8 @@ impl Runs {
 /// (Dominion-Adventures-Rules p.5, p.14), Band of Misfits (Dominion-Rules-DarkAges p.5),
 /// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), Pooka with its Heirloom Cursed Gold
 /// (Dominion-Nocturne-Rules p.7, p.9), and Druid with the twelve Boons and Will-o'-Wisp
-/// (Dominion-Nocturne-Rules p.3, p.6, p.9); and the landscapes Way of the Mouse, Inheritance,
-/// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
+/// (Dominion-Nocturne-Rules p.3, p.6, p.9); the Seaside, Alchemy and Adventures cards of the rows
+/// below; and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and Trade. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
 const RUNS: [Runs; 95] = [

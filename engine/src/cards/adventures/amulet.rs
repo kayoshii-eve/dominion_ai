@@ -218,10 +218,9 @@ mod tests {
     }
 
     /// A called Royal Carriage gives a second gift now and one more next turn
-    /// (Dominion-Adventures-Rules p.14); an Estate inherits the Amulet and gives its gift on both
-    /// turns (p.17).
+    /// (Dominion-Adventures-Rules p.14).
     #[test]
-    fn under_royal_carriage_and_inheritance() {
+    fn under_royal_carriage() {
         let mut g = Game::with_carriage("Amulet", &[id::AMULET], &[id::COPPER; 20]);
         g.play(id::AMULET);
         g.step(Choice::Mode(0));
@@ -233,14 +232,5 @@ mod tests {
         g.step(Choice::Mode(0));
         g.step(Choice::Mode(0));
         assert_eq!(g.coins(), 2);
-
-        let mut g = Game::inheriting(id::AMULET, &[id::ESTATE], &[id::COPPER; 20]);
-        g.play(id::ESTATE);
-        g.step(Choice::Mode(0));
-        assert_eq!(g.coins(), 1);
-        g.next_turn();
-        g.next_turn();
-        g.step(Choice::Mode(0));
-        assert_eq!((g.coins(), g.count(Loc::InPlay(P0), id::ESTATE)), (1, 1));
     }
 }

@@ -204,4 +204,15 @@ mod tests {
         g.step(card(id::COPPER));
         assert_eq!((g.actions(), g.coins(), g.count(Loc::DeckTop(P0, 1), id::COPPER)), (1, 1, 1));
     }
+
+    /// Two cards discarded together, the swapped one under the Curse.
+    #[test]
+    fn the_other_player_does_not_learn_the_discards() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::ARTIFICER, x, id::CURSE], &[id::COPPER, y], &[], &[]);
+            g.action_phase();
+            g.play(id::ARTIFICER);
+        });
+        alike_discarding(w, P0, [id::GOLD, id::SILVER], &[card(id::CURSE)]);
+    }
 }

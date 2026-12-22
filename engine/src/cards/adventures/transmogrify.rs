@@ -121,6 +121,27 @@ mod tests {
         assert_eq!(g.count(Loc::InPlay(P0), id::TRANSMOGRIFY), 1);
     }
 
+    /// The limit is a cost: its Debt and its Potion count, not the coins alone (Dominion-Alchemy-Rules
+    /// p.2; Dominion-Empires-Rules p.4).
+    #[test]
+    fn debt_and_potion_are_part_of_the_limit() {
+        for (trashed, possession) in [(id::COPPER, false), (id::POSSESSION, true)] {
+            let mut g = Game::with(&["Transmogrify", "Possession", "Overlord"], Rules::default(), 17);
+            g.to_mat(P0, id::TRANSMOGRIFY);
+            g.arrange(P0, &[], &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
+            g.next_turn();
+            g.next_turn();
+            g.arrange(P0, &[trashed], &[id::COPPER; 10], &[], &[]);
+            g.step(card(id::TRANSMOGRIFY));
+            if g.legal().contains(&card(trashed)) {
+                g.step(card(trashed));
+            }
+            let offers = [id::POSSESSION, id::OVERLORD].map(|c| g.legal().contains(&card(c)));
+            assert_eq!(offers, [possession, false], "after {}", trashed.name());
+        }
+    }
+
     /// With an empty hand it can be called and does nothing (Q-0023).
     #[test]
     fn called_with_an_empty_hand() {

@@ -187,4 +187,25 @@ mod tests {
         assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 1);
         assert_ne!(g.asks().map(|a| a.2), Some(1));
     }
+
+    /// The hand is discarded together: the other player learns its count and its top card only.
+    #[test]
+    fn the_other_player_does_not_learn_the_hand_discarded() {
+        let [a, b] = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            g.to_mat(P0, id::GUIDE);
+            g.action_phase();
+            g.next_turn();
+            let deck = [&[id::COPPER; 8][..], &[y]].concat();
+            g.arrange(P0, &[x, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &deck, &[], &[]);
+            g.next_turn();
+        })
+        .map(|mut g| {
+            g.step(card(id::GUIDE));
+            discard(&mut g);
+            g
+        });
+        assert_eq!(a.top_of_discard(P0), b.top_of_discard(P0), "the public card is the same");
+        assert!(a.s.observe(P0) != b.s.observe(P0), "the worlds differ for their owner");
+        assert!(a.s.observe(P1) == b.s.observe(P1), "a card under the top one shows");
+    }
 }

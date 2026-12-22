@@ -1063,6 +1063,9 @@ expect guide_draws_four "test result: FAILED" \
 expect transmogrify_allows_two_more "test result: FAILED" \
   "edit src/cards/adventures/transmogrify.rs 's/\.plus\(1\);/.plus(2);/'" \
   "cards::adventures::transmogrify::"
+expect transmogrify_limit_reads_coins_alone "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/s\.cost_of\(card\)\.le\(self\.cap\)/s.cost_of(card).coins <= self.cap.coins/'" \
+  "cards::adventures::transmogrify::"
 expect transmogrify_gains_to_discard "test result: FAILED" \
   "edit src/cards/adventures/transmogrify.rs 's/card, GainTo::Hand\)/card, GainTo::Discard)/'" \
   "cards::adventures::transmogrify::"

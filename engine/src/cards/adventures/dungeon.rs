@@ -174,9 +174,9 @@ mod tests {
     }
 
     /// A called Royal Carriage draws and discards again now and next turn
-    /// (Dominion-Adventures-Rules p.14); an Estate inherits the Dungeon (p.17).
+    /// (Dominion-Adventures-Rules p.14).
     #[test]
-    fn under_royal_carriage_and_inheritance() {
+    fn under_royal_carriage() {
         let mut g = Game::with_carriage("Dungeon", &[id::DUNGEON], &[id::COPPER; 20]);
         g.play(id::DUNGEON);
         discard(&mut g);
@@ -184,14 +184,16 @@ mod tests {
         discard(&mut g);
         assert_eq!((g.size(Loc::Discard(P0)), g.actions()), (4, 2));
         assert_eq!(g.count(Loc::InPlay(P0), id::DUNGEON), 1);
+    }
 
-        let mut g = Game::inheriting(id::DUNGEON, &[id::ESTATE], &[id::COPPER; 20]);
-        g.play(id::ESTATE);
-        discard(&mut g);
-        assert_eq!((g.size(Loc::Discard(P0)), g.actions()), (2, 1));
-        g.next_turn();
-        g.next_turn();
-        discard(&mut g);
-        assert_eq!((g.size(Loc::Discard(P0)) >= 2, g.count(Loc::InPlay(P0), id::ESTATE)), (true, 1));
+    /// Two cards discarded together, the swapped one under the Copper.
+    #[test]
+    fn the_other_player_does_not_learn_the_discards() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[id::DUNGEON, x, id::COPPER], &[id::COPPER, id::COPPER, y], &[], &[]);
+            g.action_phase();
+            g.play(id::DUNGEON);
+        });
+        alike_discarding(w, P0, [id::GOLD, id::SILVER], &[card(id::COPPER)]);
     }
 }

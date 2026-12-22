@@ -245,8 +245,7 @@ const ADVENTURES_A: [&str; 10] = [
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid, the Alchemy, the Seaside and the Adventures cards
 /// meet only here.
-pub const EVERY_CARD: [&str; 73] =
-    joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &ADVENTURES_A);
+pub const EVERY_CARD: [&str; 73] = joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &ADVENTURES_A);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -703,12 +702,23 @@ struct OwedRecord {
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
     /// what its player had then.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
-    /// In the open window: the coins and the trashes Amulet's choices took, and the calls of
-    /// Guide and of Transmogrify, which change the hand by another rule than a trash.
-    gift_coins: i64,
-    gift_trashes: i64,
-    guides: u8,
-    transmogrifies: u8,
+    /// What the choices of a start-of-turn window did, in their order, each with the number of
+    /// the turn it was asked in: an answer the run loop gives itself is seen before the start of
+    /// its turn is read, and one step can hold the choices of two turns.
+    acts: Vec<(u16, Act)>,
+}
+
+/// What one choice of a start-of-turn window does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    /// An effect of a Duration or a call from the Tavern mat, by its card.
+    Took(CardId),
+    Coin,
+    Trash,
+    /// Amulet's Silver, to the discard pile.
+    ToDiscard,
+    /// Transmogrify's gain.
+    ToHand,
 }
 
 impl OwedRecord {
@@ -718,21 +728,29 @@ impl OwedRecord {
         s.slot_of(id::TACTICIAN).is_some() || s.slot_of(id::HAVEN).is_some()
     }
 
-    /// A choice, `play` the play whose card asks it: Throne Room's pick.
-    fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+    /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's pick, and
+    /// what a start-of-turn window does. A card gained in a possessed turn goes to the
+    /// possessor, so it changes neither hand nor discard pile of the player of the turn.
+    fn see(&mut self, s: &State, number: u16, play: Option<Me>, d: Decision, c: Choice) {
         if let (Asker::Card(id::THRONE_ROOM), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_)))));
         }
-        if self.due.is_empty() {
-            return;
-        }
-        match (d.kind.asker, d.kind.step, c) {
-            (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => self.gift_coins += 1,
-            (Asker::Card(id::AMULET), 0, Choice::Mode(1)) => self.gift_trashes += 1,
-            (Asker::Turn(Phase::Start), _, Choice::Card(id::GUIDE)) => self.guides += 1,
-            (Asker::Turn(Phase::Start), _, Choice::Card(id::TRANSMOGRIFY)) => self.transmogrifies += 1,
-            _ => {}
-        }
+        let own = d.actor == d.subject;
+        let silver = || s.slot_of(id::SILVER).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        let act = match (d.kind.asker, d.kind.step, c) {
+            // An inherited card is called as the Estate.
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
+                Heir::Bought(Some(k)) => Act::Took(s.id(k)),
+                _ => Act::Took(id::ESTATE),
+            },
+            (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
+            (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
+            (Asker::Card(id::AMULET), 0, Choice::Mode(1)) => Act::Trash,
+            (Asker::Card(id::AMULET), 0, Choice::Mode(2)) if own && silver() => Act::ToDiscard,
+            (Asker::Card(id::TRANSMOGRIFY), 1, Choice::Card(_)) if own => Act::ToHand,
+            _ => return,
+        };
+        self.acts.push((number, act));
     }
 
     /// The public acts of one step in the order performed. `call`: the step's choice called a
@@ -812,9 +830,12 @@ impl OwedRecord {
 
     /// The first difference when the start-of-turn window of turn `number` closes, its player
     /// having `now`. A turn starts with one Action, one Buy and no coins (Dominion2nd p.4, p.5), and in
-    /// the window only the owed effects add to them and only Debt takes coins. The hand is compared
-    /// when no order of the effects can run short of cards: a call from the Tavern mat (Ratcatcher,
-    /// the one card called there) trashes one.
+    /// the window only the owed effects add to them and only Debt takes coins. The hand is
+    /// replayed from the window's choices in their order: each effect draws and discards what
+    /// `OWING` says, as far as there are cards, and Haven's returns one card; a call of Ratcatcher
+    /// or of Transmogrify trashes one, and Transmogrify gains one to hand; a call of Guide
+    /// discards the hand and draws five (`docs/rules/cards/adventures.md`). Every effect owed is
+    /// taken once.
     fn opened(&mut self, number: u16, now: &Counters) -> Option<String> {
         let Some((owed, at)) = self.due.remove(&number) else {
             return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
@@ -824,31 +845,52 @@ impl OwedRecord {
             let n = owed.get(&card).copied().unwrap_or(0);
             sum.iter_mut().zip(effect).for_each(|(total, e)| *total += n * e);
         }
-        let [actions, buys, coins, drawn, discarded] = sum;
-        let returned = owed.get(&id::HAVEN).copied().unwrap_or(0);
-        let coins = coins + std::mem::take(&mut self.gift_coins);
-        let trashes = std::mem::take(&mut self.gift_trashes);
-        let (guides, transmogrifies) = (std::mem::take(&mut self.guides), std::mem::take(&mut self.transmogrifies));
+        let [actions, buys, coins, ..] = sum;
+        let acts: Vec<Act> = self.acts.iter().filter(|&&(n, _)| n == number).map(|&(_, act)| act).collect();
+        self.acts.retain(|&(n, _)| n > number);
+        let coins = coins + acts.iter().filter(|&&act| act == Act::Coin).count() as i64;
         let has = [now.actions, now.buys, now.coins + at.debt - now.debt];
         let due = [1 + actions, 1 + buys, coins];
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
         }
-        // Transmogrify's gain to hand depends on the pile it takes; Guide replaces the hand, so
-        // its count is checked only when no other effect can follow it.
-        let (gone, hand) = if transmogrifies > 0 {
-            return None;
-        } else if guides > 0 {
-            if !owed.is_empty() || trashes > 0 || at.tavern - now.tavern != i64::from(guides) {
-                return None;
+        let calls = |act: &&Act| matches!(act, Act::Took(id::RATCATCHER | id::GUIDE | id::TRANSMOGRIFY));
+        let left_mat = acts.iter().filter(calls).count() as i64;
+        if at.tavern - now.tavern != left_mat {
+            return Some(format!("turn {number}: the Tavern mat lost {}, {left_mat} called", at.tavern - now.tavern));
+        }
+        for (card, _) in OWING {
+            let taken = acts.iter().filter(|&&act| act == Act::Took(card)).count() as i64;
+            let n = owed.get(&card).copied().unwrap_or(0);
+            if taken != n {
+                return Some(format!("turn {number} took {taken} effects of {}, {n} owed", card.name()));
             }
-            (0, (at.hand + at.to_draw).min(5))
-        } else {
-            let gone = discarded + trashes + at.tavern - now.tavern;
-            (gone, at.hand + drawn + returned - gone)
-        };
-        (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
-            .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
+        }
+        // The cards of hand, and of deck and discard pile together.
+        let (mut hand, mut left) = (at.hand, at.to_draw);
+        for act in acts {
+            match act {
+                Act::Took(id::GUIDE) => {
+                    left += hand;
+                    hand = left.min(5);
+                    left -= hand;
+                }
+                Act::Took(id::RATCATCHER | id::TRANSMOGRIFY) | Act::Trash => hand -= hand.min(1),
+                Act::Took(id::HAVEN) => hand += 1,
+                Act::Took(card) => {
+                    let [_, _, _, drawn, discarded] = OWING.iter().find(|o| o.0 == card).map_or([0; 5], |o| o.1);
+                    let n = drawn.min(left);
+                    hand += n;
+                    let gone = discarded.min(hand);
+                    hand -= gone;
+                    left += gone - n;
+                }
+                Act::ToHand => hand += 1,
+                Act::ToDiscard => left += 1,
+                Act::Coin => {}
+            }
+        }
+        (now.hand != hand).then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
     }
 }
 
@@ -861,7 +903,7 @@ struct AdventureRecord {
     traded: u8,
     discarded: u8,
     /// The cost of the card Transmogrify trashed.
-    transmogrified: Option<u8>,
+    transmogrified: Option<Cost>,
     /// Coppers Miser put onto each player's mat.
     saved: [u8; Player::COUNT],
     /// Once Trade's picks are over, until its gains have run: the Silvers owed and the pile's
@@ -884,11 +926,15 @@ impl AdventureRecord {
                     return (!exact).then(|| format!("Artificer gained {} for {n} discarded", card.name()));
                 }
             }
-            (id::TRANSMOGRIFY, 0, Choice::Card(card)) => self.transmogrified = cost(card).map(|x| x.coins),
+            (id::TRANSMOGRIFY, 0, Choice::Card(card)) => self.transmogrified = cost(card),
             (id::TRANSMOGRIFY, 1, Choice::Card(card)) => {
-                let cap = self.transmogrified.take().map(|n| n + 1);
-                let within = cap.is_some_and(|cap| cost(card).is_some_and(|x| x.coins <= cap));
-                return (!within).then(|| format!("Transmogrify gained {}, over {cap:?}", card.name()));
+                // Up to one coin more, and no Potion or Debt the trashed card does not have.
+                let old = self.transmogrified.take();
+                let within = old.zip(cost(card)).is_some_and(|(old, x)| {
+                    x.coins <= old.coins + 1 && (old.potion || !x.potion) && x.debt <= old.debt
+                });
+                return (!within)
+                    .then(|| format!("Transmogrify gained {}, after trashing a cost of {old:?}", card.name()));
             }
             _ => {}
         }
@@ -1296,8 +1342,9 @@ impl Plays {
 /// The rule: a play may be called on only when its own resolution ends, and only while a
 /// Carriage is on its owner's mat and the card is in play. Plays end in the reverse order they
 /// started. So the end of a play that stays in play is a window exactly when a Carriage waits;
-/// with none on the mat it passes unseen, and so does every end of a Carriage, a Ratcatcher, a
-/// replay or a card played where it lies. A Carriage reaches the mat only through a choice that
+/// with none on the mat it passes unseen, and so does every end of a Carriage, a card whose own
+/// instructions move it to the mat (Ratcatcher, Guide, Transmogrify, Distant Lands), a replay or
+/// a card played where it lies. A Carriage reaches the mat only through a choice that
 /// plays it, and leaves only through a call, so the record knows the count between choices.
 ///
 /// What each choice shows:
@@ -1320,9 +1367,9 @@ impl Plays {
 ///   the set-aside card's play never does. So it starts the next play of the topmost record with
 ///   plays not yet started, and every play above that record is over. Answered with the Way,
 ///   that play does not ask (Throne Room, Band of Misfits, Overlord, Vassal), and a Royal
-///   Carriage or a Ratcatcher stays in play, so its end is a window; answered with its own
-///   instructions, a Royal Carriage or a Ratcatcher still in play moves to the mat, and a replay
-///   that does so takes its target out of play. The set-aside card is not in the Supply, so a
+///   Carriage or a card that moves to the mat stays in play, so its end is a window; answered
+///   with its own instructions, such a card still in play moves to the mat, and a replay that
+///   does so takes its target out of play. The set-aside card is not in the Supply, so a
 ///   card of its kind asking is the set-aside play, which has no record.
 ///
 /// - A card of the Reckless pile follows its instructions twice in one play, and asks each time.
@@ -2937,7 +2984,7 @@ impl Game {
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
-            self.owed.see(s.deciding_play(), d, c);
+            self.owed.see(s, s.turn.number, s.deciding_play(), d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -2982,7 +3029,7 @@ impl Game {
             }
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
-            self.owed.see(a.play, a.decision, a.choice);
+            self.owed.see(s, a.number, a.play, a.decision, a.choice);
             wrong = wrong.or_else(|| self.adventures.see(s, a.decision, a.choice));
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
@@ -4084,6 +4131,31 @@ mod tests {
         assert_eq!(game.mats.expect("a map in the kingdom").counts.golds, 4);
     }
 
+    /// Amulet and Trade trash a Treasure Map by itself: the record of what was trashed counts it
+    /// once, from the choice and not again as a Treasure Map's own trash.
+    #[test]
+    fn a_map_trashed_by_another_card_is_counted_once() {
+        let (map, amulet) = (id::TREASURE_MAP, id::AMULET);
+        let cases: [(CardId, &[Choice]); 2] = [
+            (amulet, &[kit::card(amulet), Choice::Mode(1), kit::card(map)]),
+            (
+                id::TRADE,
+                &[Choice::Stop, kit::card(id::GOLD), kit::card(id::GOLD), kit::card(id::TRADE), kit::card(map)],
+            ),
+        ];
+        for (by, choices) in cases {
+            let mut g = match by {
+                id::TRADE => kit::Game::traits(&["Treasure Map"], &["Trade"], &[]),
+                _ => kit::Game::new(&["Treasure Map", "Amulet"]),
+            };
+            let held = if by == amulet { amulet } else { id::GOLD };
+            g.arrange(kit::P0, &[held, map, id::CURSE, id::GOLD], &[id::COPPER; 9], &[], &[]);
+            g.action_phase();
+            let (game, _) = checked(g, choices, 1);
+            assert_eq!(game.failure.map(|f| f.1), None, "{}", by.name());
+        }
+    }
+
     /// A Vassal under the Estate token, on the Reckless pile, offers a card while the Vassal that
     /// played the Estate has an offer left: the record cannot tell whose window comes next. The
     /// Carriage called there replays the Estate, which plays the Vassal, twice through its
@@ -4323,15 +4395,18 @@ mod tests {
     #[test]
     fn what_a_turn_opens_with_is_compared_with_what_it_owed() {
         let at = Counters { actions: 1, buys: 1, coins: 0, debt: 3, hand: 5, to_draw: 9, tavern: 2 };
-        let opened = |owed: &[(CardId, i64)], at: Counters, now: Counters| {
+        let opened = |owed: &[(CardId, i64)], calls: &[CardId], at: Counters, now: Counters| {
             let due = BTreeMap::from([(7, (owed.iter().copied().collect(), at))]);
-            OwedRecord { due, ..OwedRecord::default() }.opened(7, &now)
+            let taken = owed.iter().flat_map(|&(c, n)| (0..n).map(move |_| c)).chain(calls.iter().copied());
+            let acts = taken.map(|c| (7, Act::Took(c))).collect();
+            OwedRecord { due, acts, ..OwedRecord::default() }.opened(7, &now)
         };
+        let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
         // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 12 - 6 - 1 cards.
         let now = Counters { actions: 3, buys: 4, coins: 2, debt: 1, hand: 13, to_draw: 3, tavern: 1 };
-        assert_eq!(opened(&all, Counters { to_draw: 12, ..full }, now), None);
+        assert_eq!(opened(&all, &called, Counters { to_draw: 12, ..full }, now), None);
         let wrong = [
             Counters { actions: 2, ..now },
             Counters { buys: 3, ..now },
@@ -4340,13 +4415,18 @@ mod tests {
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, Counters { to_draw: 12, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, &called, Counters { to_draw: 12, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
-        assert_eq!(opened(&pools, at, Counters { hand: 1, ..at }), None);
-        assert!(opened(&pools, at, at).is_some_and(|e| e.contains("cards in hand, 1 by")));
+        assert_eq!(opened(&pools, &[], at, Counters { hand: 1, ..at }), None);
+        assert!(opened(&pools, &[], at, at).is_some_and(|e| e.contains("cards in hand, 1 by")));
         let three = Counters { hand: 3, ..at };
-        assert_eq!(opened(&pools, three, three), None, "too few cards to tell");
+        assert_eq!(opened(&pools, &[], three, Counters { hand: 0, ..at }), None, "as far as there are cards");
+        // Guide after the discard draws five of the deck and discard pile, the discarded included.
+        let guide = [id::GUIDE];
+        let five = Counters { hand: 5, tavern: 1, ..at };
+        assert_eq!(opened(&pools, &guide, at, five), None);
+        assert!(opened(&pools, &guide, at, Counters { hand: 4, ..five }).is_some());
         assert!(OwedRecord::default().opened(7, &at).is_some_and(|e| e.contains("did not start")));
     }
 
@@ -5898,6 +5978,23 @@ pub(crate) mod kit {
             b.step(c);
         }
         panic!("no decision of {viewer:?} after turn {after} within {STEP_CAP} steps");
+    }
+
+    /// Several cards discarded together, the swapped one among them: each world answers the pick
+    /// with its own card of `swapped` and then both with `rest`, ending in the same top card. The
+    /// owner tells the worlds apart and the other player does not, after any of these answers.
+    pub(crate) fn alike_discarding([mut a, mut b]: [Game; 2], owner: Player, swapped: [CardId; 2], rest: &[Choice]) {
+        a.step(card(swapped[0]));
+        b.step(card(swapped[1]));
+        for &c in rest {
+            assert!(a.s.observe(owner.other()) == b.s.observe(owner.other()), "a card picked so far shows");
+            a.step(c);
+            b.step(c);
+        }
+        assert_eq!(a.s.decision(), b.s.decision());
+        assert_eq!(a.top_of_discard(owner), b.top_of_discard(owner), "the public card is the same");
+        assert!(a.s.observe(owner) != b.s.observe(owner), "the worlds differ for their owner");
+        assert!(a.s.observe(owner.other()) == b.s.observe(owner.other()), "a card under the top one shows");
     }
 
     /// The worlds for a draw of `n` cards in P0's turn: P0 holds `card`, `n` swapped cards and

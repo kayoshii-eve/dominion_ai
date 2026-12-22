@@ -61,10 +61,19 @@ const MAT: Asker = Asker::Card(id::NATIVE_VILLAGE);
 const HOLD: Asker = Asker::Card(id::HAVEN);
 const RETURN: u8 = 2;
 
-/// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
-/// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 6] =
-    [id::REMODEL, id::SALVAGER, id::RATCATCHER, id::APPRENTICE, id::TRANSMUTE, id::THE_FLAMES_GIFT];
+/// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
+/// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
+const TRASH_ONE: [(CardId, u8); 9] = [
+    (id::REMODEL, 0),
+    (id::SALVAGER, 0),
+    (id::RATCATCHER, 0),
+    (id::APPRENTICE, 0),
+    (id::TRANSMUTE, 0),
+    (id::THE_FLAMES_GIFT, 0),
+    (id::TRADE, 0),
+    (id::AMULET, 2),
+    (id::TRANSMOGRIFY, 0),
+];
 
 /// Where a run of a Treasure Map's acts stands in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -120,8 +129,7 @@ impl MatRecord {
             self.may_strand[d.subject.index()] += 2;
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && d.kind.step == 0
-            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by));
+            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&(by, d.kind.step)));
         if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
