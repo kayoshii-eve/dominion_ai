@@ -1558,7 +1558,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ### 動かし方
 
-- 足した手順は `Step::AsideToDeck`（脇の札を山札の上へ戻す。見せて戻すか、持ち主だけが知って戻すか。動きは `Move::AsideToDeck`）と、下の「容量」の `Step::TrashWindows` である。Rabble は公開した Action と財宝を1回の `Step::DiscardAside` で捨てる。残った札が1種類なら見せて戻す。2種類以上なら、全部を持ち主だけが知る形で戻してから、持ち主が上から順に `Step::PlaceKnown` で決める（Sentry と同じ形。脇の組が1枚ずつ減ると、使った側に先に戻した札が分かる）。使った側の観測は、後の場合は戻った位置を不明にする（Q-0270）。
+- 足した手順は `Step::AsideToDeck`（脇の札を山札の上へ戻す。見せて戻すか、持ち主だけが知って戻すか。動きは `Move::AsideToDeck`）と、下の「容量」の `Step::TrashWindows` である。Rabble は公開した Action と財宝を1回の `Step::DiscardAside` で捨てる。残った札が1種類なら見せて戻す。2種類以上なら、脇に表向きのまま持ち主が一番上の札を選び、その答えで全部を持ち主だけが知る形で一度に戻して（選んだ札を最後に置く）、2枚目からは `Step::PlaceKnown` で決める（脇の組が1枚ずつ減ると、使った側に先に戻した札が分かる。frame は相手の知らない札を持てない）。使った側の観測は、一番上を選ぶ間は公開した札を持ち、戻した後は位置を不明にする（Q-0270）。
 - 数える札（Bank、City、Magnate、Forge）は、状態の読み手 `State::count_of`、`only_kind`、`selected_coins` を使う。
 - Forge の獲得の決定は、廃棄した札のコインの合計をフレームの公開の欄に持つ。Expand の上限と同じ扱いである。
 - King's Court は、Throne Room と同じ `Plan::play` に回数 3 を渡す。

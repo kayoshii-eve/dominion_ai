@@ -31,8 +31,8 @@ impl Victim<Rabble> for Hit {
 }
 
 /// With one kind left there is no order to choose or to hide, and the cards go back in the open.
-/// Else they all go back hidden before the order is chosen: a group that shrank pick by pick
-/// would show the attacker which card went first.
+/// Else they lie face up while the top card is chosen (`Place` at 0), so the attacker sees them
+/// for as long as the victim decides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PutBack {
     victim: Player,
@@ -45,16 +45,17 @@ impl Then<Rabble> for PutBack {
         let cards = h.state().cards_in(aside);
         let kept = cards.len() as u8;
         let mut p = h.plan();
-        for card in cards {
-            p.aside_to_deck(self.victim, card, shown);
-        }
-        if !shown {
-            p.then(Arrange { victim: self.victim, at: 0, kept });
+        if shown {
+            for card in cards {
+                p.aside_to_deck(self.victim, card, true);
+            }
+        } else {
+            p.ask(Place { victim: self.victim, at: 0, kept });
         }
     }
 }
 
-/// Fixes the cards put back from the top down: position `at` next, among positions `at..kept`.
+/// Fixes the cards put back from the second down: position `at` next, among positions `at..kept`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Arrange {
     victim: Player,
@@ -71,7 +72,9 @@ impl Then<Rabble> for Arrange {
 }
 
 /// Which kind goes at position `at`, 0 being the top. One kind left gives one choice, which the
-/// engine takes.
+/// engine takes. The answer for the top sends every card back hidden at once, the chosen one last:
+/// a group that shrank pick by pick would show the attacker which card went first. No frame can
+/// hold a card the attacker may not know, so the later picks are made among the cards on the deck.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Place {
     victim: Player,
@@ -87,16 +90,30 @@ impl Decide<Rabble> for Place {
     }
 
     fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.victim, self.kept))
+        Among::zone(match self.at {
+            0 => Loc::Aside(self.victim),
+            _ => Loc::DeckTop(self.victim, self.kept),
+        })
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        (self.at..self.kept).any(|i| s.known_top(self.victim, i) == Some(card))
+        self.at == 0 || (self.at..self.kept).any(|i| s.known_top(self.victim, i) == Some(card))
     }
 
     fn resume(self, h: Hook<'_, Rabble>, card: Slot) {
+        let mut rest = if self.at == 0 { h.state().cards_in(Loc::Aside(self.victim)) } else { Vec::new() };
         let mut p = h.plan();
-        p.place_known(self.victim, card, self.at, self.kept);
+        if self.at == 0 {
+            if let Some(i) = rest.iter().position(|&c| c == card) {
+                rest.remove(i);
+            }
+            for other in rest {
+                p.aside_to_deck(self.victim, other, false);
+            }
+            p.aside_to_deck(self.victim, card, false);
+        } else {
+            p.place_known(self.victim, card, self.at, self.kept);
+        }
         p.then(Arrange { victim: self.victim, at: self.at + 1, kept: self.kept });
     }
 }
@@ -210,6 +227,20 @@ mod tests {
         assert_eq!(g.s.known_top(P0, 0).map(|k| g.s.id(k)), Some(id::DUCHY));
         assert_eq!(g.s.known_top(P0, 1).map(|k| g.s.id(k)), Some(id::ESTATE));
         assert_eq!(g.known(P1, Loc::Deck(P0)), 0);
+    }
+
+    /// While the victim chooses the top card, the revealed cards lie where the attacker sees
+    /// them.
+    #[test]
+    fn the_attacker_sees_the_revealed_cards_while_the_top_is_chosen() {
+        let reveal = |third, fourth| {
+            let mut g = ready(&[id::RABBLE], &[id::ESTATE, id::PROVINCE, third, fourth], &[], &[]);
+            g.play(id::RABBLE);
+            g
+        };
+        let (a, b) = (reveal(id::DUCHY, id::CURSE), reveal(id::CURSE, id::DUCHY));
+        assert_eq!((a.size(Loc::Aside(P1)), b.size(Loc::Aside(P1))), (3, 3));
+        assert_ne!(a.s.observe(P0), b.s.observe(P0));
     }
 
     /// The attacker tells two worlds apart by nothing but the public reveal, after every pick:

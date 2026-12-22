@@ -1378,6 +1378,9 @@ expect bishop_other_player_not_asked "test result: FAILED" \
 expect rabble_order_shown_to_the_attacker "test result: FAILED" \
   "edit src/cards/prosperity/rabble.rs 's/let shown = h\.state\(\)\.only_kind\(aside\)\.is_some\(\);/let shown = true;/'" \
   "cards::prosperity::rabble::"
+expect rabble_top_card_shown "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/p\.aside_to_deck\(self\.victim, card, false\);/p.aside_to_deck(self.victim, card, true);/'" \
+  "the_attacker_does_not_see_the_order"
 expect city_buys_with_one_empty_pile "test result: FAILED" \
   "edit src/cards/prosperity/city.rs 's/empty >= 2/empty >= 1/'" \
   "cards::prosperity::city::"
