@@ -175,12 +175,12 @@ def point(trainer: Trainer, args: argparse.Namespace) -> None:
     )
 
 
-def buys(trainer: Trainer, args: argparse.Namespace) -> None:
+def buys(policy, args: argparse.Namespace) -> None:
     kingdom = SETS[args.kingdom]
     names = {choice_of(n): n for n in (*kingdom, "Copper", "Silver", "Gold", "Estate", "Duchy", "Province", "Curse")}
     names[STOP] = "nothing"
     env = SolitaireEnv(EVAL_ROWS, args.eval_seed, kingdom, args.goal, args.cap)
-    policy, counts, done = greedy(trainer.model), collections.Counter(), set()
+    counts, done = collections.Counter(), set()
     while not done.issuperset(range(args.buys)):
         actions = policy(env.obs, env.mask)
         buying = (env.obs[:, FIELDS["asker_kind"].offset] == 0) & (
@@ -267,7 +267,7 @@ def main() -> None:
         flush=True,
     )
     if args.buys:
-        buys(trainer, args)
+        buys(greedy(trainer.model), args)
     if args.final_seed is not None:
         final(trainer, args)
 
