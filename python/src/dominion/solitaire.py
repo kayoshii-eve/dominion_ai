@@ -121,10 +121,10 @@ class Driver:
     have ended. The first N to end lean towards short games.
 
     A Province that leaves the Supply in a step, and a game's end, are dated to the learner's
-    turn in which the step answered a decision, or to its last turn before it. The decision can be
-    the idle seat's: a learner's decision with one legal answer is answered unseen, so its last
-    gain may come before the idle seat's answer to a Militia. The Provinces
-    and empty piles of an ended game are read from its final Supply (``Batch.ended_supply``).
+    turn in which the step answered a decision. The decision can be the idle seat's: a learner's
+    decision with one legal answer is answered unseen, so its last gain may come before the idle
+    seat's answer to a Militia. In the idle seat's own turn neither happens, or the run stops; only
+    the turn limit may cut a game there. The Provinces and empty piles of an ended game are read from its final Supply (``Batch.ended_supply``).
     ``province_points`` says the learner's points are its Provinces and starting
     Estates only, and the final score must then give the same Provinces.
 
