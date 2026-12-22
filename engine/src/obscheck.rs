@@ -1242,6 +1242,33 @@ fn left_the_deck(before: &Deck, after: &Deck) -> Vec<u16> {
     }
 }
 
+/// The player whose looked-at cards step `st` takes from, and how many lie there.
+fn looked_at(st: Step) -> Option<(Player, u8)> {
+    match st {
+        Step::Trash { from: Loc::DeckTop(p, n), .. }
+        | Step::Discard { from: Loc::DeckTop(p, n), .. }
+        | Step::TrashSelected { from: Loc::DeckTop(p, n) }
+        | Step::DiscardSelected { from: Loc::DeckTop(p, n) } => Some((p, n)),
+        _ => None,
+    }
+}
+
+/// The cards that left the top `n` cards of a deck while their owner looked at them. They lie in the
+/// owner's hand then (Dominion2nd p.8), so no place of theirs is public: each counts as gone from the
+/// lowest of the `n`. One that left alone is known to have been one the viewer had seen when the
+/// viewer had seen one of its kind there; of several, the viewer sees no more than one.
+fn left_the_looked_at(before: &Deck, after: &Deck, n: u8, viewer: Player) -> Vec<(u16, Option<(Slot, Seen)>)> {
+    let base = before.len.saturating_sub(n.into());
+    let gone = before.len.saturating_sub(after.len);
+    let window = |d: &Deck| d.cells[base as usize..d.len as usize].iter().filter_map(|c| c.card()).collect::<Vec<_>>();
+    let (was, now) = (window(before), window(after));
+    let count = |cards: &[(Slot, Seen)], k: Slot| cards.iter().filter(|c| c.0 == k).count();
+    let card = was.iter().map(|c| c.0).find(|&k| count(&was, k) > count(&now, k)).filter(|_| gone == 1);
+    let known = |k| was.iter().any(|&(x, seen)| x == k && seen.by(viewer));
+    let card = card.map(|k| (k, if known(k) { Seen::only(viewer) } else { Seen::NOBODY }));
+    vec![(base, card); gone as usize]
+}
+
 /// `State::step`, run one frame at a time as the engine's run loop runs them, so that each step
 /// frame can be read as it runs (`shown_by`). `world_step` checks that the state it ends in is
 /// the one `State::step` reaches.
@@ -1296,8 +1323,11 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     open =
                         e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
                     gone = [0, 1].map(|p| {
-                        let was = &before.zones.own[p].deck;
-                        let at = left_the_deck(was, &s.zones.own[p].deck);
+                        let (was, now) = (&before.zones.own[p].deck, &s.zones.own[p].deck);
+                        if let Some((_, n)) = looked_at(st).filter(|(q, _)| q.index() == p) {
+                            return left_the_looked_at(was, now, n, viewer);
+                        }
+                        let at = left_the_deck(was, now);
                         at.into_iter().map(|ix| (ix, was.cells[ix as usize].card())).collect()
                     });
                     if let Step::PlaceKnown { player, .. } = st {
@@ -4672,5 +4702,146 @@ mod tests {
             step_both(pair, &mut agent, &mut r);
         }
         assert!(r.own_choices >= 16 && r.clean(), "{r}");
+    }
+
+    /// Pair 1141 of `obscheck 0 0 3000 5150 1000 47`. P0 plays a Reckless Sea Chart with Throne
+    /// Room: four times it draws a card and turns up the next, a Throne Room into the hand. Both
+    /// worlds end with the same marks in the hand, but P1 had seen the card drawn last on the deck in
+    /// world B alone. No frame holds that card, and which card of the hand came last is history.
+    #[test]
+    fn who_saw_the_card_drawn_last_is_history_once_no_frame_holds_it() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (c, e, t) = (id::COPPER, id::ESTATE, id::THRONE_ROOM);
+        let worlds = [[c, c, c, t, e, c], [e, t, c, c, c, c]].map(|top| {
+            let mut g = Game::traits(&["Throne Room", "Sea Chart"], &[], &[("Reckless", "Sea Chart")]);
+            g.arrange(P0, &[t, id::SEA_CHART], &top, &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P1), worlds[1].observe(P1), "P1 cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P1, &[card(t), card(id::SEA_CHART)], 5);
+        let marks = [&a, &b].map(|s| s.zones.own[P0.index()].drawn_seen.by(P1));
+        assert_eq!(marks, [false, true]);
+        assert_eq!(verdict(&a, &b, P1, &reads), Ok(None));
+    }
+
+    /// While Library's frame holds the card just drawn, a wrong mark of who saw it fails the pair:
+    /// P0 marked for a card it did not see, in both worlds (the card then shows) or in one.
+    #[test]
+    fn a_wrong_mark_on_the_card_drawn_last_fails_the_pair() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let worlds = [[id::VILLAGE, id::SMITHY], [id::SMITHY, id::VILLAGE]].map(|[drawn, under]| {
+            let mut g = Game::new(&["Library", "Village", "Smithy"]);
+            g.next_turn();
+            let c = id::COPPER;
+            g.arrange(P1, &[id::LIBRARY, c, c, c, c], &[drawn, c, c, c, under], &[], &[]);
+            g.action_phase();
+            g.play(id::LIBRARY);
+            assert_eq!(kind_name(&g.s.decision().expect("Library asks")), "Library/2");
+            g.s
+        });
+        let run = |marked: [bool; 2]| {
+            let mut worlds = worlds;
+            for (s, marked) in worlds.iter_mut().zip(marked) {
+                assert!(!s.zones.own[P1.index()].drawn_seen.by(P0));
+                if marked {
+                    s.zones.own[P1.index()].drawn_seen = Seen::BOTH;
+                }
+            }
+            let mut agent = Rng::new(3);
+            let chances = WorldChance::pair(P0, &mut agent);
+            let mut r = TwoWorlds::default();
+            let script = vec![Choice::Stop];
+            step_both(Pair { i: 0, worlds, chances, viewer: P0, pick: Agent::Uniform, script }, &mut agent, &mut r);
+            r
+        };
+        let clean = run([false; 2]);
+        assert!(clean.clean() && clean.compared > 0, "{clean}");
+        for marked in [[true, true], [true, false], [false, true]] {
+            assert!(!run(marked).clean(), "{marked:?}");
+        }
+    }
+
+    /// The verdict of P0 after P1 answers `script` in both worlds, which differ in one card of P1's
+    /// deck and hand, and in which P0 knows the card at position `known` of P1's deck.
+    fn one_of_two_leaves(
+        kingdom: &[&str],
+        play: CardId,
+        decks: [(&[CardId], CardId); 2],
+        known: usize,
+        script: &[Choice],
+    ) -> ([State; 2], Result<Option<Apart>, &'static str>) {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let worlds = decks.map(|(top, held)| {
+            let mut g = Game::new(kingdom);
+            if kingdom.contains(&"Druid") {
+                g.deal_boons([id::THE_SUNS_GIFT, id::THE_SEAS_GIFT, id::THE_FIELDS_GIFT]);
+            }
+            g.arrange(P0, &[id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.next_turn();
+            g.arrange(P1, &[play, held], top, &[], &[]);
+            let deck = &mut g.s.zones.own[P1.index()].deck;
+            let cell = &mut deck.cells[deck.len as usize - 1 - known];
+            *cell = Cell::known(cell.card().expect("an arranged card").0, Seen::BOTH);
+            g.action_phase();
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        let (before, reads) = stepped(worlds, P0, &script[..script.len() - 1], 5);
+        assert_eq!(verdict(&before[0], &before[1], P0, &reads), Ok(None));
+        let (worlds, reads) = stepped(before, P0, &script[script.len() - 1..], 5);
+        let verdict = verdict(&worlds[0], &worlds[1], P0, &reads);
+        (worlds, verdict)
+    }
+
+    /// P0 knows one Gold among the cards P1 looks at with Lookout, and P1 trashes a Gold. World A
+    /// holds a second one: P0 does not see which of the two left, nor from where, so its mark goes in
+    /// both worlds. A mark left on the second Gold fails the pair. Where a card of another kind
+    /// leaves, P0 still knows the Gold, wherever that card lay.
+    #[test]
+    fn a_looked_at_card_that_leaves_takes_the_mark_of_its_kind_from_lookout() {
+        use crate::selfcheck::kit::{card, P0, P1};
+        let (k, x, e, d) = (id::GOLD, id::SILVER, id::ESTATE, id::DUCHY);
+        let on_deck = |s: &State| s.observe(P0).known(Zone::Deck(P1), k);
+        let run = |a: [CardId; 4], b: [CardId; 4], held: [CardId; 2], gone: &[CardId]| {
+            let script: Vec<Choice> = std::iter::once(&id::LOOKOUT).chain(gone).map(|&c| card(c)).collect();
+            one_of_two_leaves(&["Lookout", "Village"], id::LOOKOUT, [(&a, held[0]), (&b, held[1])], 1, &script)
+        };
+        let (mut worlds, end) = run([k, k, e, d], [x, k, e, d], [x, k], &[k]);
+        assert_eq!((end, worlds.map(|s| on_deck(&s))), (Ok(None), [0, 0]));
+        let gold = worlds[1].slot_of(k).expect("a card of the game");
+        let deck = &mut worlds[0].zones.own[P1.index()].deck;
+        let left = deck.cells.iter_mut().find(|c| c.card().is_some_and(|(c, _)| c == gold)).expect("the second Gold");
+        *left = Cell::known(gold, Seen::BOTH);
+        assert!(verdict(&worlds[0], &worlds[1], P0, &[Read::default(), Read::default()]).is_err(), "a leaked mark");
+
+        // P1 trashes the second Gold in world A and a Silver in world B: P0 sees which kind left, and
+        // keeps its mark in B alone.
+        let (worlds, _) = run([k, k, e, d], [x, k, e, d], [x, k], &[]);
+        let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+        let [(a, ra), (b, rb)] = [(0, k), (1, x)].map(|(i, c): (usize, CardId)| {
+            let (s, _, shown, _) = world_step(&worlds[i], &chance, card(c)).expect("P1 trashes a card");
+            (s, Read { answer: None, shown })
+        });
+        assert_eq!((on_deck(&a), on_deck(&b)), (0, 1));
+        assert!(known_card_left([&a, &b], P0, [&ra, &rb]), "a Gold that left explains the mark that went");
+        assert_eq!(verdict(&a, &b, P0, &[ra, rb]), Ok(Some(Apart::Observed)));
+
+        let (worlds, end) = run([e, k, x, d], [x, k, e, d], [d, d], &[e]);
+        assert_eq!((end, worlds.map(|s| on_deck(&s))), (Ok(None), [1, 1]), "the place of the Estate");
+        let (worlds, end) = run([e, k, x, d], [x, k, e, d], [d, d], &[e, x]);
+        assert_eq!((end, worlds.map(|s| on_deck(&s))), (Ok(None), [1, 1]), "the Gold is what is left");
+    }
+
+    /// The same with The Sun's Gift on a deck of two cards, one of them discarded.
+    #[test]
+    fn a_looked_at_card_that_leaves_takes_the_mark_of_its_kind_from_the_sun_s_gift() {
+        use crate::selfcheck::kit::{card, P0, P1};
+        let (k, x) = (id::SILVER, id::GOLD);
+        let script = [card(id::DRUID), card(id::THE_SUNS_GIFT), card(k), Choice::Stop];
+        let decks: [(&[CardId], CardId); 2] = [(&[k, k], x), (&[x, k], k)];
+        let (worlds, end) = one_of_two_leaves(&["Druid", "Village"], id::DRUID, decks, 1, &script);
+        assert_eq!(end, Ok(None));
+        assert_eq!(worlds.map(|s| s.observe(P0).known(Zone::Deck(P1), k)), [0, 0]);
     }
 }

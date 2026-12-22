@@ -516,8 +516,40 @@ expect sentry_discards_one_at_a_time "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/p.discard_top\(owner, 2\);/p.discard_from_deck(owner, 0);\n            p.discard_from_deck(owner, 0);/'" \
   "sentry_discards_go_together"
 expect log_count_narrowed_to_u8 "test result: FAILED" \
-  "edit src/view.rs 's/count: out.moved, cards, top \}\);/count: u16::from(out.moved as u8), cards, top });/'" \
+  "edit src/view.rs 's/count: out.moved, cards, top, pile: changed \}\);/count: u16::from(out.moved as u8), cards, top, pile: changed });/'" \
   "the_log_counts_a_move_of_more_than_255_cards_whole"
+expect log_keeps_which_covered_top_came_last "test result: FAILED" \
+  "edit src/view.rs 's/changed_later\[p\], true\)/changed_later[p], false)/'" \
+  "view::tests::tops_covered_in_the_step"
+expect a_top_covered_in_a_later_step_merged_away "test result: FAILED" \
+  "edit src/view.rs 's/if !cards\.contains\(top\) => Some\(first\)/if cards.len() > 9999 \&\& !cards.contains(top) => Some(first)/'" \
+  "a_top_covered_in_a_later_step_stays_in_the_log"
+# Cards looked at lie in the owner's hand: the mark of the lowest card put back kept when the order
+# stays; the mark of a second card of the kind that left kept; the place a card left told by the
+# marks that stay; and the checker blind to a known card of the kind that left.
+expect lowest_card_put_back_keeps_its_mark "test result: FAILED" \
+  "edit src/zones.rs 's/deck\.cells\[deck\.len as usize - end\.\.=to\]/deck.cells[from..=to]/'" \
+  "the_other_player_cannot_tell_whether_sentry_changed_the_order"
+expect a_looked_at_card_leaves_the_mark_of_its_kind "test result: FAILED" \
+  "edit src/zones.rs 's/alike\.filter\(\|_\| !marked\)/alike.filter(|_| marked \&\& false)/'" \
+  "a_looked_at_card_that_leaves_takes_the_mark_of_its_kind"
+expect the_place_a_looked_at_card_left_shows "test result: FAILED" \
+  "edit src/zones.rs 's/\n +stay\.sort_unstable\(\);//'" \
+  "a_looked_at_card_that_leaves_takes_the_mark_of_its_kind_from_lookout"
+expect a_known_looked_at_card_not_counted_as_gone "test result: FAILED" \
+  "edit src/obscheck.rs 's/if known\(k\) \{ Seen::only\(viewer\) \}/if known(k) \&\& false { Seen::only(viewer) }/'" \
+  "a_looked_at_card_that_leaves_takes_the_mark_of_its_kind_from_lookout"
+# Who saw the card drawn last (`Own::drawn_seen`): kept in the observation after the frame that
+# holds the card is gone, dropped while it is there, or marked for both players at every draw.
+expect the_drawn_mark_outlives_its_frame "test result: FAILED" \
+  "edit src/observe.rs 's/filter\(\|\(_, held\)\| !held\)/filter(|_| false)/'" \
+  "who_saw_the_card_drawn_last_is_history_once_no_frame_holds_it"
+expect the_drawn_mark_dropped_under_its_frame "test result: FAILED" \
+  "edit src/observe.rs 's/filter\(\|\(_, held\)\| !held\)/filter(|_| true)/'" \
+  "a_drawn_card_whose_deck_position_the_viewer_saw_is_kept"
+expect every_draw_marked_for_both_players "test result: FAILED" \
+  "edit src/zones.rs 's/drawn_seen = knows;/drawn_seen = Seen::BOTH;/'" \
+  "the_card_library_drew_is_hidden_from_the_other_player"
 expect batch_reset_skips_the_encoding_check "test result: FAILED" \
   "edit src/batch.rs 's/\n        encode::check_setup\(&state.observe\(Player::P0\)\).map_err\(setup\)\?;//'" \
   "reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error"

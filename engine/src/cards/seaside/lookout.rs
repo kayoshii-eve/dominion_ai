@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Where the card of kind `card` lies among the top `n` cards the owner knows.
-fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
-    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
+/// Whether a card of kind `card` is among the top `n` cards the owner knows.
+fn looked_at(s: &State, owner: Player, card: Slot, n: u8) -> bool {
+    (0..n).any(|i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,13 +38,12 @@ impl Decide<Lookout> for TrashOne {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 3).is_some()
+        looked_at(s, self.owner, card, 3)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card, 3) else { return };
         let mut p = h.plan();
-        p.trash_from_deck(self.owner, i);
+        p.trash(self.owner, card, Loc::DeckTop(self.owner, 3));
         p.ask(DiscardOne { owner: self.owner });
     }
 }
@@ -66,13 +65,11 @@ impl Decide<Lookout> for DiscardOne {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 2).is_some()
+        looked_at(s, self.owner, card, 2)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card, 2) {
-            h.plan().discard_from_deck(self.owner, i);
-        }
+        h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, 2));
     }
 }
 

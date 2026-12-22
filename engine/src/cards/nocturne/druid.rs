@@ -420,10 +420,10 @@ mod tests {
     /// P1 had seen the top two of the four. Whatever order P0 puts them back in, P1 knows none of
     /// the four after, and cannot tell the orders apart.
     #[test]
-    fn the_sun_s_gift_hides_the_order_from_a_player_who_knew_two_of_the_cards() {
+    fn the_sun_s_gift_hides_the_order_from_a_player_who_knew_the_cards() {
         let top = [id::SILVER, id::CURSE, id::GOLD, id::DUCHY];
         let mut g = at(Game::new(&["Druid"]), with(id::THE_SUNS_GIFT), &PLAIN, &top, &[]);
-        g.show_top(P0, 2);
+        g.show_top(P0, 4);
         g.play(id::DRUID);
         g.step(card(id::THE_SUNS_GIFT));
         g.step(Choice::Stop);

@@ -77,20 +77,23 @@ impl Decide<Sentry> for FateOf {
             h.plan().ask(next);
             return;
         }
+        let [first, card] = [0, self.at()].map(|i| h.state().known_top(owner, i));
         let mut p = h.plan();
         if self.held && a == Fate::Discard {
             p.discard_top(owner, 2);
             return;
         }
-        if self.held {
-            p.discard_from_deck(owner, 0);
+        if let Some(first) = first.filter(|_| self.held) {
+            p.discard(owner, first, Loc::DeckTop(owner, 2));
         }
+        let Some(card) = card else { return };
+        let looked = Loc::DeckTop(owner, self.back + 2 - self.i);
         match a {
             Fate::Trash => {
-                p.trash_from_deck(owner, self.back);
+                p.trash(owner, card, looked);
             }
             Fate::Discard => {
-                p.discard_from_deck(owner, self.back);
+                p.discard(owner, card, looked);
             }
             Fate::Back => {}
         }
@@ -311,7 +314,7 @@ mod tests {
         let ends = [FIRST, SECOND].map(|order| {
             let mut g = Game::new(&["Sentry"]);
             g.arrange(P0, &[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[], &[]);
-            g.show_top(P0, 2);
+            g.show_top(P0, 3);
             g.action_phase();
             g.play(id::SENTRY);
             assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 1);
