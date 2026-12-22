@@ -504,7 +504,7 @@ expect log_shows_a_card_put_on_the_deck "test result: FAILED" \
   "edit src/view.rs 's/Move::Topdeck\(_\) => \(Verb::Topdeck, Count\)/Move::Topdeck(_) => (Verb::Topdeck, All)/'" \
   "view::tests::a_card_put_on_the_deck"
 expect log_shows_the_other_player_s_choices "test result: FAILED" \
-  "edit src/view.rs 's/    actor == viewer \|\| plant::choice\(actor, viewer\)/    true/'" \
+  "edit src/view.rs 's/    actor == viewer \|\| asker == Asker::Card\(id::WISHING_WELL\) \|\| plant::choice\(actor, viewer\)/    true/'" \
   "view::tests::a_declined_reaction view::tests::the_log_a_player_sees_is_derived"
 expect log_hides_the_viewer_s_own_cards "test result: FAILED" \
   "edit src/view.rs 's/let full = knows\[viewer.index\(\)\] \|\| \*sight == Sight::All;/let full = *sight == Sight::All;/'" \
