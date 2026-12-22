@@ -972,9 +972,6 @@ struct TraitRecord {
     reckless_ways: u64,
     /// Reckless cards put into play from a hand or a discard pile.
     entered: u64,
-    /// Royal Carriage calls whose replayed play the record cannot tell (`Call::Unknown`): each is
-    /// one play that `Game::plays` lacks.
-    unseen: u64,
 }
 
 impl TraitRecord {
@@ -1002,19 +999,16 @@ impl TraitRecord {
     }
 
     /// The first difference between the engine's counts of a game that ended in `s` and this
-    /// record's, with `plays` the plays counted from the choices. Each call the record cannot
-    /// tell leaves one play it did not count, which followed its instructions up to twice.
+    /// record's, with `plays` the plays counted from the choices, and for a call the record cannot
+    /// tell from the log (`replayed`).
     fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
         let reckless = reckless_pile(s);
         let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
         let followed = plays.values().sum::<u64>() - self.ways + doubled;
-        let seen = |engine: u64, counted: u64, slack: u64| (counted..=counted + slack).contains(&engine);
-        let again_slack = if reckless.is_some() { self.unseen } else { 0 };
-        if !seen(m.followed, followed, self.unseen + again_slack) || !seen(m.followed_again, doubled, again_slack) {
+        if (m.followed, m.followed_again) != (followed, doubled) {
             return Some(format!(
-                "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}, \
-                 with {} calls the record cannot tell",
-                m.followed, m.followed_again, self.unseen
+                "plays followed their instructions {} times, {} of them again; counted {followed} and {doubled}",
+                m.followed, m.followed_again
             ));
         }
         let left = reckless.and_then(|c| s.slot_of(c)).map_or(0, |k| {
@@ -2511,6 +2505,19 @@ fn owed(s: &State) -> Counts {
     owed
 }
 
+/// The plays a Royal Carriage called in `before` made, for a call whose target the choices do not
+/// tell (`Call::Unknown`): the card is the one the step's `log` first shows played again, and an
+/// Estate plays the card under its player's token too.
+fn replayed(before: &State, log: &[Entry], out: &mut BTreeMap<CardId, u64>) {
+    let again = log.iter().find_map(|e| match *e {
+        Entry::Played { player, card, how: Play::Again } => Some((player, card)),
+        _ => None,
+    });
+    if let Some((p, card)) = again {
+        played(before, p, card, 1, out);
+    }
+}
+
 /// The plays counted from a choice against the engine's own count, when the step stayed in one
 /// turn: the plays the engine made this step, plus what the stack owes now less what it owed
 /// before, equal the plays the choice asked for.
@@ -2584,6 +2591,8 @@ struct Game {
     overlords: Overlords,
     ways: Ways,
     traits: TraitRecord,
+    /// The plays of the Royal Carriage calls the record cannot tell, which `plays` lacks.
+    replayed: BTreeMap<CardId, u64>,
     trashes: TrashRecord,
     druid: Option<DruidRecord>,
     hexes: Option<HexRecord>,
@@ -2741,6 +2750,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         overlords: Overlords::default(),
         ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
         traits: TraitRecord::default(),
+        replayed: BTreeMap::new(),
         trashes: TrashRecord::default(),
         druid: DruidRecord::of(&s),
         hexes: HexRecord::of(&s),
@@ -2773,7 +2783,6 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
                 played(&s, s.turn.player, r.card, 1, &mut plays);
             }
             game.traits.see(&s, d, c);
-            game.traits.unseen += u64::from(call == Some(Call::Unknown));
             game.reserve.see(&s, d, c, call);
             game.misfits.see(&s, d, c);
             game.trashes.see(s.turn.kind, d, c);
@@ -2790,9 +2799,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.inherited[d.subject.index()] += 1;
         }
         let before = s;
+        let unseen = call == Some(Call::Unknown);
         // The log is kept only where a record reads it: it costs time.
         let mut watched = Watched { inner: chance, journal: Journal::default() };
-        let stepped = match game.druid.is_some() || game.hexes.is_some() {
+        let stepped = match game.druid.is_some() || game.hexes.is_some() || unseen {
             true => s.step_with(c, &mut watched, &mut steps),
             false => s.step_with(c, &mut watched.inner, &mut steps),
         };
@@ -2819,10 +2829,12 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.steps += 1;
         game.decisions += (legal.len() >= 2) as u64;
         *game.kinds.entry(kind_name(d)).or_default() += 1;
-        let unseen = call == Some(Call::Unknown);
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         let log = watched.journal.seen_by(Player::P0);
+        if unseen {
+            replayed(&before, &log, &mut game.replayed);
+        }
         if let Some(r) = &mut game.hexes {
             let wrong = match r.trashes(&before, d, &log) {
                 Ok(trashed) => {
@@ -2853,7 +2865,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let e = game.traits.differs(&s, &game.measure, &game.plays);
+        let mut plays = game.plays.clone();
+        game.replayed.iter().for_each(|(&c, n)| *plays.entry(c).or_default() += n);
+        let e = game.traits.differs(&s, &game.measure, &plays);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
@@ -4830,6 +4844,41 @@ mod tests {
             let (shapes, _) = heir_turn(&HEIR_PILES, false, heirs, [hand, &[c; 5]], top, mat, answers);
             assert!(shapes.contains("an Estate played with Throne Room"), "{hand:?}: {shapes:?}");
         }
+    }
+
+    /// A Royal Carriage's call the record cannot tell is counted from the log. Called for an Estate
+    /// with a Reckless Throne Room under the token (Dominion-Adventures-Rules p.11, p.14), it makes
+    /// two plays, of the Estate and of the Throne Room, which follow their instructions three
+    /// times. The Trait record agrees with the engine's count, and reports the Throne Room's play
+    /// left out.
+    #[test]
+    fn a_call_counted_from_the_log_counts_the_card_under_the_token() {
+        use kit::{Game, P0};
+        let k = Kingdom::from_names(&["Throne Room", "Royal Carriage"], &["Inheritance"]).expect("runs");
+        let k = k.with_trait("Reckless", "Throne Room").expect("a pile that takes it");
+        let mut g = Game::of(k, Rules::default(), 17);
+        let throne = g.slot(id::THRONE_ROOM);
+        g.s.zones.apply(&g.s.kinds.clone(), P0, P0, crate::zones::Move::Inherit(throne), &mut Capped::test(1));
+        g.s.tokens[P0.index()].inherited = Heir::Bought(Some(throne));
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.arrange(P0, &[id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::ESTATE);
+        assert!(g.legal().contains(&RC), "{:?}", g.asks());
+
+        let before = g.s;
+        let mut steps = Steps::measuring();
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(RC, &mut watched, &mut steps).expect("a legal call");
+        let mut plays = BTreeMap::new();
+        replayed(&before, &watched.journal.seen_by(P0), &mut plays);
+        assert_eq!(plays, BTreeMap::from([(id::ESTATE, 1), (id::THRONE_ROOM, 1)]));
+        let engine = steps.measured().expect("measured");
+        assert_eq!((engine.followed, engine.followed_again), (3, 1));
+        assert_eq!(TraitRecord::default().differs(&g.s, &engine, &plays), None);
+        plays.remove(&id::THRONE_ROOM);
+        let e = TraitRecord::default().differs(&g.s, &engine, &plays).unwrap_or_default();
+        assert!(e.contains("counted 1 and 0"), "{e}");
     }
 
     /// Vassal under the token, in the two shapes where the record cannot tell which Vassal play
