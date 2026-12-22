@@ -879,6 +879,17 @@ expect haunting_checked_in_a_later_step "test result: FAILED" \
 expect famine_s_whole_reveal_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
   "famine_forgets_the_cards_it_shuffled_back_and_no_others"
+# Fear asking a hand of four, or reading printed types when it looks for a card to ask for;
+# Haunting asking a hand of three.
+expect fear_asks_from_four_cards "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/h\.hand_size\(p\) < 5/h.hand_size(p) < 4/'" \
+  "fear_takes_an_action_or_a_treasure_from_five_cards"
+expect fear_looks_at_printed_types "test result: FAILED" \
+  "edit src/cards/nocturne/fear.rs 's/s\.types_of\(c\)\.has/crate::ids::info(s.id(c)).types.has/'" \
+  "fear_asks_for_an_inherited_estate"
+expect haunting_asks_from_three_cards "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/h\.hand_size\(p\) >= 4/h.hand_size(p) >= 3/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards"
 
 # What the two-world check counts as known and as forgotten (m1-obscheck-forget; obscheck.rs,
 # places, held, read_apart): a deck card that only the engine's marks show the viewer fails the

@@ -1140,7 +1140,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 `engine/src/cards/` の 77 枚は、M1 のカードの全部である。カードを書く人が書く形で、実際の止まった位置と手順を使い、足りない操作の代わりの置き物はない（`grep -rn 'GAP\|todo!' engine/src/cards/` は何も出さない）。準備が受け入れる種類は `setup.rs` の `RUNS` が決める。効果は書く前にルールブックの文字起こしと照らし、説明は私たちの言葉で書いた。
 
-振る舞いのテストの限り（`grep -c '#\[test\]' engine/src/cards/*/*.rs`）: 77 のファイルのうち 47 にテストがあり（合わせて 386 個）、30 にない。ないのは、基本の6枚（Copper、Gold、Estate、Duchy、Province、Curse。基本セットの対局が動かす）と、Nocturne の 24（Boon の 12 枚、Hex の 10 枚、State の 2 枚）である。Boon のテストは、どれも Druid を通して受けるので `druid.rs` に、Hex と State のテストは、どれも Werewolf を通して受けるので `werewolf.rs` にある。`fear.rs` と `locusts.rs` のテスト 1 個ずつは、札を選ぶ答えが読む種別とコストだけを確かめる。
+振る舞いのテストの限り（`grep -c '#\[test\]' engine/src/cards/*/*.rs`）: 77 のファイルのうち 47 にテストがあり（合わせて 389 個）、30 にない。ないのは、基本の6枚（Copper、Gold、Estate、Duchy、Province、Curse。基本セットの対局が動かす）と、Nocturne の 24（Boon の 12 枚、Hex の 10 枚、State の 2 枚）である。Boon のテストは、どれも Druid を通して受けるので `druid.rs` に、Hex と State のテストは、どれも Werewolf を通して受けるので `werewolf.rs` にある。`fear.rs` と `locusts.rs` のテスト 1 個ずつは、札を選ぶ答えが読む種別とコストだけを確かめる。
 
 新しい手順か読み取りが要ったもの。
 
@@ -1180,7 +1180,6 @@ B が上限に届かせた最小の状態が、今どうなるか。
 - 実行のループに残るもの:
   - エンジンは、いつも P0 から始める（「実行のループの単位で決めたこと」）。まとめて進める環境は、エージェントの席を自分で無作為に決める必要がある。
 - カードを別の crate に移す: `pub(crate)` のものがカードから見えなくなり、封印が網羅になる。
-- Fear の `receive` の種別の確かめ: 買った人のターンには、手札の Estate が Action なので、5枚以上の手札が Estate と勝利点だけでも捨てる札を尋ねる。Hex の受け取り（`Step::ReceiveHex`）を動かす単位で、この確かめのテストと変異の行を足す。
 - Royal Carriage の呼び出しの記録が、Vassal が申し出ずに終わったことを公開の捨て札から読み、上の2つの Vassal の形と `window_two` の形を解くのは、記録を作り直す後の単位の仕事である。
 - Inheritance の選ぶ札の条件 `in_supply`: Supply の外の札で条件に合うものが今はないので、テストがない。Supply の外に 4 コイン以下の Command でも Duration でもない Action を置く単位で、テストを足す。
 
@@ -1371,7 +1370,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Hex の置き場所: `FateDecks` の `hexes` と `hexes_discard`。Boon の山と同じ 12 ビットの集合で、次の Hex は、めくる時に `Chance` が山から一様に選ぶ（`Hex::take`）。山が空なら、捨て札だけを山に戻す。準備は、王国の札か Way of the Mouse の脇の札に Doom の種別があれば 12 枚を山にする。
 - めくる手順: `Step::HexOthers(me)` は、守られた人がいても1枚だけめくり、使用 `me` で守られていない相手に `Step::ReceiveHex { player, hex }` を積む。その下に `Step::DiscardHex(hex)` を置くので、従う間の Hex はどの山にもない。`hex` を持たない `ReceiveHex` は、1人が山の次の Hex を受ける形で、受け入れるカードは使わない。テスト `one_player_receives_the_next_hex_and_it_is_discarded` が手順を直接動かす。
 - State: `Tokens::states` のビット。`Step::TakeState` は同じカードの裏の面を外して立て、`Step::ReturnState` は外す。Deluded と Envious は、Buy フェイズの始めの窓（`When::BuyPhaseStart`）の源（`Source::State`）で、返してターンの印を立てる。決定のない必須の源なので、`auto_single` では尋ねない。
-- Night フェイズ: 王国に Night の種類がある時だけ、Buy フェイズが `NightPhase` を積む。Clean-up へ進む2つのフレームは Night を終える答えが積む。Night の使用の下に待つフレームは、Action フェイズと同じく決定の1つだけである。
+- Night フェイズ: 対局の札の種類（王国の山のほか、Heirloom と Supply の外の山の札も数える）に Night がある時だけ、Buy フェイズが `NightPhase` を積む。Clean-up へ進む2つのフレームは Night を終える答えが積む。Night の使用の下に待つフレームは、Action フェイズと同じく決定の1つだけである。
 - 観測: 各プレイヤーの State（`Observation::states`）と Hex の捨て札（`Observation::hex_discard`）は両者に見える。Hex の山は、どれが残るかを持ち、順番はどこにもない。
 - ログ: めくった Hex は `Entry::Fate`、受けた人は `Entry::Received`、State を取る、返すのは `Entry::State` で、どれも両者に見える。
 - 符号化: 版 3 には State の列がない。`encode::check_setup` は Hex のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Werewolf を引かない（テスト `a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it`）。

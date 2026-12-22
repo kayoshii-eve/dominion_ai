@@ -680,7 +680,7 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 
 ## エンジンのテスト
 
-エンジンは、この文書の札の全部を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
+エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、12 枚の Boon、12 枚の Hex と、Hex が与える State（Deluded、Envious、Miserable、Twice Miserable）を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
 
 | 規則 | テスト |
 |---|---|
@@ -722,10 +722,11 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 | 1回の Night の 2 枚の Werewolf は Hex を1枚ずつめくる。空の山は捨て札を混ぜる | `two_werewolves_in_one_night_and_the_deck_shuffled_again` |
 | 1人が次の Hex を受け、捨て札に置く | `one_player_receives_the_next_hex_and_it_is_discarded` |
 | Moat は Hex より先に見せ、誰も従わなくても1枚めくる | `moat_comes_before_the_hex_which_is_turned_over_for_nobody` |
+| Hex に従った人の手札、山札、捨て札について相手が知るのは、公開して動かした札と見せた札だけ | `each_hex_shows_the_other_player_only_what_it_moves_in_the_open`、`a_hex_that_finds_nothing_shows_what_it_looked_through` |
 | Bad Omens | `bad_omens_leaves_two_coppers_on_the_deck_or_shows_the_pile` |
 | Delusion と Envy は、どちらかの面を持てば何もしない | `delusion_and_envy_give_one_state_between_them` |
 | Famine。戻す札がなくても混ぜる | `famine_discards_the_actions_of_three_and_shuffles_the_rest` |
-| Fear は手札 5 枚から | `fear_takes_an_action_or_a_treasure_from_five_cards` |
+| Fear は手札 5 枚から。Inheritance を買った人のターンは Estate も捨てさせる | `fear_takes_an_action_or_a_treasure_from_five_cards`、`fear_asks_for_an_inherited_estate` |
 | Greed と Plague は捨て札を通らない。山が空なら何もない | `greed_and_plague_gain_past_the_discard_pile` |
 | Haunting は手札 4 枚から。戻した札は相手に見えない | `haunting_puts_a_card_back_unseen_from_four_cards` |
 | Locusts の種別とコスト（減額、Potion、Debt） | `locusts_trashes_the_top_card_for_a_cheaper_one_of_its_types`、`locusts_compares_potion_and_debt` |
