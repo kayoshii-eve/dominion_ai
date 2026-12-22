@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 79] = [
+const RUNS: [Runs; 81] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -292,6 +292,9 @@ const RUNS: [Runs; 79] = [
     row(id::APPRENTICE, 2, 2, 0).trashes(1),
     // The ask; the answer's trash over the three gains.
     row(id::TRANSMUTE, 1, 4, 0).trashes(1),
+    // A Treasure: the look through the discard pile, the coins.
+    row(id::PHILOSOPHERS_STONE, 2, 0, 0),
+    row(id::VINEYARD, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1110,8 +1113,8 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            57,
-            "the whole base set, fifteen Seaside cards, five Alchemy cards, Ratcatcher, Royal Carriage, Band of \
+            59,
+            "the whole base set, fifteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
              Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);

@@ -215,12 +215,12 @@ const fn with_seaside() -> [&'static str; 52] {
 }
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
-pub const ALCHEMY_POOL: [&str; 44] = with_alchemy();
+pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
 
-const ALCHEMY: [&str; 4] = ["Familiar", "University", "Apprentice", "Transmute"];
+const ALCHEMY: [&str; 6] = ["Familiar", "University", "Apprentice", "Transmute", "Philosopher's Stone", "Vineyard"];
 
-const fn with_alchemy() -> [&'static str; 44] {
-    let mut out = [""; 44];
+const fn with_alchemy() -> [&'static str; 46] {
+    let mut out = [""; 46];
     let mut i = 0;
     while i < DRUID_POOL.len() {
         out[i] = DRUID_POOL[i];
@@ -846,7 +846,7 @@ impl TraitRecord {
 
     /// The first difference between the engine's counts of a game that ended in `s` and this
     /// record's, with `plays` the plays counted from the choices. Each call the record cannot
-    /// tell leaves one play it did not count, which followed its instructions up to twice.
+    /// tell leaves one play it did not count, which followed its instructions up to twice,.
     fn differs(&self, s: &State, m: &Measure, plays: &BTreeMap<CardId, u64>) -> Option<String> {
         let reckless = reckless_pile(s);
         let doubled = reckless.map_or(0, |c| plays.get(&c).copied().unwrap_or(0)) - self.reckless_ways;
@@ -2351,6 +2351,18 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     })
 }
 
+/// Philosopher's Stone's coins, from the sizes of the deck and the discard pile, which both
+/// players see: a fifth of the sum, rounded down, for each time the play follows the card.
+fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    if d.kind.asker != Asker::Turn(Phase::Treasure) || c != Choice::Card(id::PHILOSOPHERS_STONE) {
+        return None;
+    }
+    let fifth = (before.size(Loc::Deck(d.subject)) + before.size(Loc::Discard(d.subject))) / 5;
+    let follows = 1 + u16::from(reckless_pile(before) == Some(id::PHILOSOPHERS_STONE));
+    let (got, want) = (s.turn.coins - before.turn.coins, follows * fifth);
+    (got != want).then(|| format!("Philosopher's Stone gave {got} coins, the pile sizes say {want}"))
+}
+
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
 /// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
@@ -2366,7 +2378,11 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
     };
     [Player::P0, Player::P1].map(|p| {
         let owned = cards_of(s, p);
-        let cards: i16 = owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum();
+        // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
+        let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
+        let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
+        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         cards + s.tokens[p.index()].vp
     })
 }
@@ -2640,6 +2656,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         let owed = game.owed.stepped(&before, &s, &plays);
+        let owed = owed.or_else(|| stone_coins(&before, &s, d, c));
         game.failure = game.failure.take().or_else(|| owed.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&game.failure, &mut game.druid) {
             let log = watched.journal.in_order_seen_by(Player::P0);
@@ -3604,6 +3621,27 @@ mod tests {
         assert_eq!(report([1, 0]), None);
         for wrong in [[0, 0], [2, 0], [1, 1]] {
             assert!(report(wrong).is_some(), "{wrong:?}");
+        }
+    }
+
+    /// Hand-built: a Stone played over seven cards of deck and discard pile. The record is
+    /// silent on the step as it was, and reports one that gave other coins.
+    #[test]
+    fn the_stone_record_reports_a_wrong_count() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Philosopher's Stone"]);
+        g.arrange(P0, &[id::PHILOSOPHERS_STONE], &[id::COPPER; 4], &[], &[id::ESTATE; 3]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        let before = g.s;
+        let d = before.decision().expect("a decision");
+        let c = card(id::PHILOSOPHERS_STONE);
+        g.step(c);
+        assert_eq!(stone_coins(&before, &g.s, d, c), None);
+        for coins in [0, 2] {
+            let mut wrong = g.s;
+            wrong.turn.coins = before.turn.coins + coins;
+            assert!(stone_coins(&before, &wrong, d, c).is_some(), "{coins}");
         }
     }
 
