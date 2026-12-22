@@ -13,7 +13,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 | PL p.7、p.8 | `sources/rulebooks/text/DomPlunder.txt` の Cheap の項と Reckless の項 |
 | EM p.14 | `sources/rulebooks/text/Dominion-Empires-Rules.txt` の Tomb の項 |
 | E2019、E2021、E2022、E2025 | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の、「2019年のルール変更とエラッタ」「錬金術・冒険・帝国・夜想曲・ルネサンスの2021年版について」「海辺・繁栄・異郷2版発表に伴う2022年版エラッタ」「英語版移動動物園（拡張）改版に伴う2025年2月エラッタ」の各ページ |
-| W祝福、W呪詛、Wドルイド、W人狼、Wプーカ、W無謀な | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の同じ名前のページ |
+| W祝福、W呪詛、Wドルイド、W人狼、Wプーカ、W封鎖、W無謀な | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の同じ名前のページ |
 | BM詳細、IN屋敷、RC詳細、PO詳細、POトークン | [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号) |
 
 2017 年のルールブックより後の裁定は wiki のページから取る。この文書の札に触れる後の変更は、Necromancer（E2021）、Tracker と Crypt（E2022）、場を離れた Duration と、置いたまま使える札の範囲（E2025）、想定の場所にない札の移動と使用（E2019、E2021）である。2021 年版の文面の書き直しは、Necromancer のほかは、この文書の札の動きを変えない。2026 年 4 月のエラッタ（wiki の「2026年4月エラッタ」のページ）は Treasury と Royal Galley の変更で、この文書の札に触れない。効果のコインの数と獲得の上限は、文字の層に欠けるものがあるので、ページの画像で読んだ。「読み」と書いた所は、出典が直接は書いておらず、出典の決まりから導いたものである。
@@ -30,6 +30,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 ## Night フェイズ
 
 - ターンは Action、Buy、Night、Clean-up の順に進む。Night フェイズは Night の札を使うゲームにある（NO p.3）。
+- Supply の外の Night の札も、この「Night の札」に入る。Cemetery のある対局は、王国に Night の種類の札がなくても、Haunted Mirror で Ghost を獲得できるので、Night フェイズがある（読み）。
 - 手札の Night の札を、何枚でも使える。Action は使わず、使わなくてもよい（NO p.3、W人狼）。
 - Night の種類だけを持つ札は、手札から Action フェイズや Buy フェイズに使えない。Werewolf は Action の種類もあるので、どちらのフェイズでも使える（NO p.8）。
 - Night に進んだ後は、財宝を出すことも買うこともしない（NO p.3 の順番からの読み）。Debt の返済は、ほかの決定と同じく Night の決定でもできる（Q-0021）。
@@ -43,7 +44,9 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 ## 手札に獲得する札
 
-- Den of Sin、Ghost Town、Guardian、Night Watchman は、獲得すると捨て札でなく手札に入る（NO p.6、p.7）。購入でも、ほかの効果の獲得でも同じである。獲得の行き先を指定する効果（山札の上など）がある時も、札自身の決まりと、後から働く効果の順は、動かす先の札が移っていた時の扱い（E2019）に従う（読み）。
+- Den of Sin、Ghost Town、Guardian、Night Watchman は、獲得すると捨て札でなく手札に入る（NO p.6、p.7）。購入でも、ほかの効果の獲得でも同じである。
+- 札自身の決まりが置き換えるのは、既定の行き先である捨て札だけである。獲得させる効果が場所を指定すれば、そこに獲得する。Blockade は脇に獲得し、札は手札に入らない（W封鎖）。手札を指定する Cobbler と Wish が、通常は山札の上に行く札を手札に入れるのと同じ形である（NO p.5、p.10）。山札の上を指定する効果なら、山札の上に入る（読み）。
+- 獲得した後に札を動かす効果は、獲得した場所から動かせる。Tracker は、Blockade で脇に獲得した札を山札の上に置ける（W封鎖）。手札に入った札も同じである（読み）。
 - Buy フェイズに買えば、そのターンの Night で使える（NO p.6、p.7）。相手のターンに獲得した札は手札に持ったままになる。
 - Possession のターンに操られた人が獲得するはずの札は、操る人がその札の通常の獲得先に得る（[alchemy.md](alchemy.md)、[turn-structure.md](../turn-structure.md) の手順 8.1）。これらの札では操る人の手札である（読み）。
 - 見えるもの: 獲得した札と、手札に入ることは公開である。
@@ -66,7 +69,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 - 準備: 王国に Fate の札があれば、12 枚の Boon を混ぜて裏向きの山札にし、Will-o'-Wisp の山を Supply の外に置く（NO p.3）。
 - Druid があるゲームでは、先に3枚を表向きで Druid の脇に置く。残る9枚が山札で、脇の3枚は、ほかの札の Boon として出ることがない（NO p.3、p.6）。
-- Way of the Mouse の脇の札が Druid なら、同じ準備をする（ME p.14 の、脇の札の準備も行う決まりからの読み）。
+- Way of the Mouse の脇の札が Fate の札（Druid、Fool、Pixie、Tracker）の時も、Boon の山と Will-o'-Wisp の山を用意する。脇の札が Druid なら、3枚を Druid の脇に置く（ME p.14、NO p.3）。
 - 受ける: 山札の一番上を公開し、書かれたことをする。受けるのは強制で、任意なのは各 Boon が任意とする部分だけである（NO p.3、W祝福）。
 - 終わった Boon は Boon の捨て札に置く。The Field's Gift、The Forest's Gift、The River's Gift は、受けたプレイヤーの前に置き、そのターンの Clean-up で捨て札に置く（NO p.3）。
 - 山札が空の時に受けるなら、先に捨て札を混ぜて山札にする。全部の Boon が捨て札にある時は、いつ混ぜてもよい（NO p.3）。エンジンは必要な時に混ぜる。出る札の確率は変わらない（読み）。
@@ -78,7 +81,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 ## Hex
 
-- 準備: 王国に Doom の札があれば、12 枚の Hex を混ぜて裏向きの山札にし、2種類の State の札を用意する（NO p.3）。
+- 準備: 王国に Doom の札があれば、12 枚の Hex を混ぜて裏向きの山札にし、2種類の State の札を用意する（NO p.3）。Way of the Mouse の脇の札が Leprechaun の時も同じである（ME p.14）。
 - 受ける: 山札の一番上を公開し、書かれたことをして、Hex の捨て札に置く。前に残る Hex はない（NO p.3）。
 - 他のプレイヤー全員が受ける効果は、1枚だけをめくり、全員がその1枚に従う（NO p.3）。守られていて従う人がいなくても、1枚めくる（W呪詛）。
 - 山札が空になったら、捨て札を混ぜて山札にする（NO p.3）。エンジンは次に必要になった時に混ぜる。解決の途中で別の Hex がめくられることがある（Locusts が Cursed Village を獲得させる時）。解決中の Hex は捨て札になく、混ぜ直しに入らない（読み）。
@@ -109,6 +112,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - 枚数は Will-o'-Wisp 12、Imp 13、Ghost 6、Wish 12、Bat 10、Zombie 各1（NO p.2）。Supply の外の山は、空になってもゲームの終了条件に数えない（D2 p.6 は Supply の山を数える）。
 - 買えず、Supply から獲得する効果の対象にならない（コストの後の * は、買えない印）。獲得させる効果があれば獲得し、獲得は獲得として扱う（獲得の時点の効果が働き、数に入る）。
 - 山を用意する条件（NO p.3）: Fate の札があれば Will-o'-Wisp。Exorcist があれば3つの Spirit の山すべて。Devil's Workshop か Tormentor があれば Imp。Cemetery があれば Ghost。Vampire があれば Bat。Leprechaun か Secret Cave があれば Wish。Necromancer があれば Zombie 3 枚を廃棄置き場に置く。
+- Way of the Mouse の脇の札が必要とする山も用意する（ME p.14）。Fool、Pixie、Tracker、Druid は Will-o'-Wisp、Leprechaun は Wish である。
 - Possession のターンの獲得は操る人のものになる（AL p.5）。
 - 見えるもの: 山の残りと、出し入れした札は公開である。
 
@@ -140,17 +144,19 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 
 ### Changeling（コスト 3、Night、NO p.5）
 
-- Night に使うと、Changeling を廃棄し、自分の場にある札1枚の写しを獲得する。写しは、その札の山があり、札が残っていれば得る。前のターンから残る Duration や、財宝も選べる。場に札がなければ何も獲得しない。
-- 山のない札（Heirloom）や空の山の札を選ぶと何も得ないかと、Supply の外の札の写しを得られるかは、Q-0111 の読みに従う。
+- Night に使うと、Changeling を廃棄し、自分の場にある札1枚の写しを獲得する。場のどの札も選べ、財宝や、前のターンから残る Duration も含む（NO p.5）。場に札がなければ何も獲得しない。
+- 写しは Supply の山から獲得する。山のない札（Heirloom）や、空の山の札を選ぶと、何も得ない。Spirit、Bat、Wish のような Supply の外の札を選んでも何も得ない（読み。Q-0111）。
 - Changeling の山が Supply にある対局で、この山が空でない間は、コストが 3 コイン以上の札を獲得するたびに、その札を Changeling と交換してよい。自分のターンでも相手のターンでも、両方のプレイヤーに働く。任意である（NO p.5）。
 - 条件は、獲得した札を元の山に戻せることと、Changeling の山に札があること。コインの部分が 3 未満の札は、値下げでそうなった時も交換できない。Potion か Debt だけでコインが 0 の札（Transmute など）もできない（NO p.5）。コインが 3 以上なら、Potion や Debt が付いていてもできる（読み。比べ方は Q-0008）。
 - 交換した Changeling は、獲得した札がどこへ行ったかによらず、捨て札に置く（NO p.5）。獲得した札で起きることは起きる（NO p.5）。
 - 同じ獲得で働くほかの効果との順は、獲得した人が選ぶ。先に獲得した札を動かした後の扱いは Q-0112 の読みに従う。
+- Blockade で脇に獲得した札も交換できる。この時も、交換した Changeling は捨て札に置く（W封鎖）。
 - 見えるもの: 交換の有無、戻した札、取った Changeling は公開である。
 
 ### Cobbler（コスト 5、Night-Duration、NO p.5）
 
 - 次の自分のターンの始めに、コストが 4 コイン以下の札を1枚、手札に獲得する。強制で、対象がなければ何もしない。「4 コイン以下」に Potion と Debt を含むコストは入らない（Q-0008 の比べ方）。
+- 通常は山札の上などに行く札も、手札に入る（NO p.5）。
 - 手札に来た札は、そのターンに使える。Night の札なら、同じターンの Night で使える。
 - この獲得は、そのターンに獲得した枚数に入る。
 - 次のターンの Clean-up まで場に残る。
@@ -162,7 +168,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - この使用はアクションを使わない。同じ名前かは、使う時点の場で決まる。前のターンから残る Duration も場の札で、廃棄などで場を離れた札の名前は妨げない（NO p.5）。
 - 使えるのは任意なので、使える札がなくても +2 コインだけは得る。
 - Conclave 自身は場にあるので、ふつうは別の Conclave を使えない。Throne Room で2回使うと、1回目で使った札が場にあれば、2回目は同じ名前を使えない。
-- Royal Carriage と Throne Room は Conclave で使った札にも働く。Band of Misfits、Overlord、Inheritance で置いたまま使うと、Conclave は場に出ないので、場に同じ名前があるかは実際の場の札で決まる。
+- Conclave で使った Action は、場に残っていれば Royal Carriage を呼べる（E2021 の Royal Carriage の文面）。Conclave で手札の Throne Room を使うこともできる。Throne Room は手札の札を使うので、Conclave がすでに使った札を使い直すことはできない。Band of Misfits、Overlord、Inheritance で置いたまま使うと、Conclave は場に出ないので、場に同じ名前があるかは実際の場の札で決まる。
 - 見えるもの: 使った札は公開である。使わない時、手札は見せない。
 
 ### Crypt（コスト 5、Night-Duration、NO p.5、E2022）
@@ -561,15 +567,17 @@ Heirloom は、王国の札に指定がある時だけ初期デッキに入る�
 
 | State | 頁 | 効果 | 取る、返す |
 |---|---|---|---|
-| Deluded | NO p.10 | 次に Buy フェイズが始まる時に返し、そのターンは Action の札を買えない（NO p.10） | Delusion で取る |
-| Envious | NO p.10 | 次に Buy フェイズが始まる時に返し、そのターンは Silver と Gold が各 1 コインになる（NO p.10） | Envy で取る |
+| Deluded | NO p.10 | Buy フェイズの開始時に返し、そのターンは Action の札を買えない（NO p.10） | Delusion で取る |
+| Envious | NO p.10 | Buy フェイズの開始時に返し、そのターンは Silver と Gold が各 1 コインになる（NO p.10） | Envy で取る |
 | Miserable | NO p.11 | ゲーム終了の得点で −2（NO p.11） | 最初の Misery で取り、返さない |
 | Twice Miserable | NO p.11 | ゲーム終了の得点で −4。Miserable の −2 と足さない（NO p.11） | 2 回目の Misery で裏返す |
 | Lost in the Woods | NO p.10 | 持つ人は、自分のターンの始めに手札を1枚捨てて Boon を1枚受けてもよい。任意である | Fool で取る。別のプレイヤーが Fool で取るまで持つ |
 
 - Lost in the Woods の Boon は、ターンの始めの窓でほかの効果と順を選んで受ける。手札がなければ捨てられず、受けられない。
+- ターンの始めの効果を解決している間に Lost in the Woods を取った場合（Ghost が脇の Fool を使う時）は、そのターンの始めにも使える（読み。W呪詛の Buy フェイズ開始時の扱いと同じ形、[turn-structure.md](../turn-structure.md) の W3）。
+- Lost in the Woods で捨てた札は、捨て札の一番上になるので、両方が見る（Q-0009 の回答）。捨てるかどうかと、受けた Boon も公開である。
 - State のうち、Lost in the Woods だけは Hex で取らず、2人で1枚を取り合う。
-- Deluded と Envious は、返すまで何もしない（W呪詛）。自分のターンの Buy フェイズの開始より前に取れば、そのターンに働き、後に取れば、次の Buy フェイズの開始で働く（NO p.10、W呪詛）。返すと、同じプレイヤーは次の Delusion か Envy で取り直せる。
+- Deluded と Envious は、返すまで何もしない（W呪詛）。自分のターンの Buy フェイズの開始より前に取れば、そのターンに働く。開始時の効果を解決している間に取った場合（開始時の Market Towns で使った Leprechaun など）も、すぐに返してそのターンに働く。開始時の効果が終わった後に取れば、次の Buy フェイズの開始で働く（NO p.10、W呪詛）。返すと、同じプレイヤーは次の Delusion か Envy で取り直せる。
 - 開始の時点は、最初の財宝を出す前である。
 - Deluded は購入だけを止める。ほかの方法の獲得と、Action の種類を持たない札の購入はできる。Werewolf は Action なので買えない（W呪詛）。Inheritance を買ったプレイヤーは、自分のターンの Estate が Action なので、Deluded の間は Estate も買えない（IN屋敷からの読み）。
 - Envious は、そのターンに後から出す Silver と Gold にも効く（W呪詛）。ほかの財宝と、Merchant の追加のコインは変わらない（NO p.10、Merchant の方は読み）。
@@ -610,7 +618,7 @@ Heirloom は、王国の札に指定がある時だけ初期デッキに入る�
 - Druid、Werewolf、Pooka の使用は、どれも Way を選べる。Way を選ぶと、札の指示を何もしない（ME p.3）。Boon を選ばず、Buy を得ず、引かず、Hex をめくらず、廃棄しない。
 - Werewolf は、Way を選んでも Attack の使用で、Reaction の公開は Way の選択より前である（ME p.3）。
 - Druid はコストが 2 なので、脇の札にできる（ME p.14）。その時は Boon の準備をし、Way で使うたびに脇の3枚から受ける。Werewolf と Pooka は脇の札にできない。
-- 脇の札にできる Nocturne の札は、コスト 2 か 3 で Duration でない Action の Druid、Faithful Hound、Fool、Leprechaun、Pixie、Tracker である。脇の札の準備を行う（Boon、Wish、Lost in the Woods、Heirloom。Heirloom は Q-0110）。Way で使うと、札は動かないので、Pixie は自分を廃棄できず Boon を受けない。Faithful Hound は 2 枚引くだけである（読み）。
+- 脇の札にできる Nocturne の札は、コスト 2 か 3 で Duration でない Action の Druid、Faithful Hound、Fool、Leprechaun、Pixie、Tracker である。脇の札の準備を行う（ME p.14、NO p.3）。Druid、Fool、Pixie、Tracker は Boon の山と Will-o'-Wisp の山、Druid はさらに脇の3枚、Fool はさらに Lost in the Woods である。Leprechaun は Hex の山、Deluded / Envious と Miserable / Twice Miserable の札、Wish の山である。Fool、Pixie、Tracker の Heirloom は Q-0110 の読みに従う。Faithful Hound に準備はない。Way で使うと、札は動かないので、Pixie は自分を廃棄できず Boon を受けない。Faithful Hound は 2 枚引くだけである（読み）。
 
 ### Band of Misfits、Overlord、Inheritance の Estate
 
@@ -633,7 +641,7 @@ Heirloom は、王国の札に指定がある時だけ初期デッキに入る�
 
 - 操る人が、操られた人の決定を全部する（AL p.5）。どの Boon を Druid で選ぶか、Pooka で廃棄するか、Cursed Gold を出すか、Werewolf を使うかも操る人が決める。
 - Boon と State は、操られた人が受け、持つ。「カード」でなく獲得でないので、操る人には移らない（NO p.3、AL p.5 からの読み）。
-- 操られた人の獲得は操る人が得る（AL p.5）。Cursed Gold の Curse、The Earth's Gift の札、Silver、Gold、Will-o'-Wisp は、操る人の捨て札に行く。
+- 操られた人の獲得は操る人が得る（AL p.5）。Cursed Gold の Curse、The Earth's Gift の札、Silver、Gold、Will-o'-Wisp は、操る人の捨て札に行く。ただし The Earth's Gift で Ghost Town などの手札に獲得する札を得れば、操る人の手札に入る（読み）。
 - 操られた人の札の廃棄（Pooka、The Flame's Gift）は脇に置き、ターンの終わりに操られた人の捨て札に戻す（AL p.5）。
 - 戻すことと The River's Gift の引く効果は、どちらもターンの終わりに起き、順番は操る人が決める（PO詳細）。先に戻せば、引く時の混ぜ直しに戻した札が入りうる。
 - 操られたターンに Night で Werewolf を使うと、Hex を受けるのは操る人である。その決定は操る人自身のもので、廃棄した札は脇に置かない。Moat は操る人が自分の手札から公開する。
