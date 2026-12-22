@@ -184,7 +184,8 @@ class Driver:
                     end = int(own_turn[i])
                     turns.update({k: end for k in PROVINCE_GOALS if k not in turns and final_provinces[i] >= k})
                 else:
-                    assert final_provinces[i] == self._gained[i], "a Province left the Supply after the idle seat's decision"
+                    late = "a Province left the Supply after the idle seat's decision"
+                    assert final_provinces[i] == self._gained[i], late
                 ended.append(Ended(game, True, turns, None, None, None))
             else:
                 assert mine[i], f"game {game} ended after the idle seat's decision"
@@ -195,7 +196,8 @@ class Driver:
                 if self.province_points:
                     points, rest = divmod(score - _STARTING_ESTATES, _PROVINCE_VP)
                     assert rest == 0 and points == final, f"game {game}: score {score}"
-                assert final == _PROVINCES or empty >= 3, f"game {game}: ended with Provinces left and {empty} empty piles"
+                short = f"game {game}: ended with Provinces left and {empty} empty piles"
+                assert final == _PROVINCES or empty >= 3, short
                 turns = {k: turns.get(k, end) for k in PROVINCE_GOALS if k in turns or final >= k}
                 piles = end if empty >= 3 else None
                 ended.append(Ended(game, False, turns, piles, score, int(batch.score[i, 1 - seat])))
