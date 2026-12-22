@@ -226,4 +226,22 @@ mod tests {
         });
         alike(P1, worlds, 1, playing(&[id::FIRST_MATE]));
     }
+
+    /// Ten First Mates one inside the other: the stack stays within its bound, which the frames
+    /// each keeps below the play it starts are part of.
+    #[test]
+    fn a_chain_of_first_mates_stays_within_the_bound() {
+        const PILES: [&str; 2] = ["First Mate", "Moat"];
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::FIRST_MATE; 10], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::FIRST_MATE);
+        for _ in 0..9 {
+            g.step(card(id::FIRST_MATE));
+        }
+        assert_eq!(g.count(Loc::InPlay(P0), id::FIRST_MATE), 10);
+        let (stack, ..) = g.bounds(&PILES);
+        assert!(g.max.stack <= stack, "{} frames, bound {stack}", g.max.stack);
+        println!("{} frames, bound {stack}", g.max.stack);
+    }
 }

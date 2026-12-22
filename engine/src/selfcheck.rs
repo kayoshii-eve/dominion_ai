@@ -247,8 +247,7 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid, the Alchemy, mat and Plunder cards meet only here.
-pub const EVERY_CARD: [&str; 76] =
-    joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &PLUNDER);
+pub const EVERY_CARD: [&str; 76] = joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &PLUNDER);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -923,7 +922,7 @@ impl CountRecord {
     }
 
     /// The first difference in the step the agent's choice `c` of `d` made, from `before` to
-    /// `s`, showing `log`; `stopped`: the run loop answered First Mate with Stop in it.
+    /// `s`, showing `log`.
     fn differs(&self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
         let p = d.subject;
         let asked = match d.kind.asker {
@@ -2236,6 +2235,12 @@ pub fn random_kingdom_with(rng: &mut Rng, pool: &[&str], card: &str) -> Kingdom 
 /// accepts out of the kingdom (`Kingdom::mouse_refusal`). A pool without a landscape draws
 /// nothing more, so its kingdoms are the ones it drew before the Way ran.
 pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
+    drawn_kingdom_of(rng, pool).0
+}
+
+/// `random_kingdom_of`, and whether the draw left out a Way of the Mouse card it had picked,
+/// for the kingdom would have passed a capacity with it.
+pub(crate) fn drawn_kingdom_of(rng: &mut Rng, pool: &[&str]) -> (Kingdom, bool) {
     let (mut names, ways) = split_pool(pool);
     let all = names.clone();
     let n = KINGDOM_SIZE.min(names.len());
@@ -2243,7 +2248,7 @@ pub fn random_kingdom_of(rng: &mut Rng, pool: &[&str]) -> Kingdom {
         let j = i + rng.below((names.len() - i) as u32) as usize;
         names.swap(i, j);
     }
-    with_ways(rng, &names[..n], &all, &ways)
+    drawn_with_ways(rng, &names[..n], &all, &ways)
 }
 
 /// The ten piles' cards of a pool, and what `with_ways` draws after the piles: its landscapes,
@@ -2265,6 +2270,11 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
 /// in two, left out in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
+    drawn_with_ways(rng, piles, cards, ways).0
+}
+
+fn drawn_with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> (Kingdom, bool) {
+    let mut way_left_out = false;
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
         piles[0] = "Pooka";
@@ -2293,6 +2303,7 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
                     if with.capacity().is_ok() {
                         with
                     } else {
+                        way_left_out = true;
                         k
                     }
                 }
@@ -2323,7 +2334,7 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             k = with;
         }
     }
-    k
+    (k, way_left_out)
 }
 
 /// `Rng` that hands out at most a fixed number of cards. A game that never ends loops inside
@@ -4439,6 +4450,61 @@ mod tests {
         }
         assert_eq!(picked, 2);
         assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// The same game with the pick noted under a Throne Room, which is not in play: the start of
+    /// the next turn reports the missing host.
+    #[test]
+    fn the_owed_record_reports_a_host_gone_from_play() {
+        use kit::*;
+        let mut g = Game::with(&["King's Cache", "Rope"], Rules { auto_single: false }, 17);
+        g.arrange(Player::P0, &[id::KINGS_CACHE, id::ROPE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let most = usize::MAX;
+        let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+        let mut steps = Steps::measuring();
+        let mut picked = 0;
+        while game.failure.is_none() && g.s.turn.number < 3 {
+            let next = [id::KINGS_CACHE, id::ROPE].get(picked).map(|&c| Choice::Card(c));
+            let legal = g.legal();
+            let c = next.filter(|c| legal.contains(c));
+            picked += usize::from(c.is_some());
+            let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+            game.owed.kept.iter_mut().for_each(|k| k.by = id::THRONE_ROOM);
+        }
+        let found = game.failure.map(|f| f.1).unwrap_or_default();
+        assert!(found.contains("0 Throne Room in play, 1 keeping a Rope"), "{found:?}");
+    }
+
+    /// The counts and the allowed gains of `CountRecord`, each against a step that is right and
+    /// against one that is wrong: a coin too many, and a gain the card may not make.
+    #[test]
+    fn the_count_record_reports_a_wrong_count_and_a_wrong_gain() {
+        use kit::*;
+        let differs = |before: &State, after: &State, g: &Game, c: CardId| {
+            let d = g.s.decision().expect("a decision");
+            CountRecord::default().differs(before, after, d, Choice::Card(c), &[])
+        };
+        let mut g = Game::new(&["Crucible", "Silver Mine"]);
+        g.arrange(P0, &[id::CRUCIBLE, id::DUCHY, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::CRUCIBLE);
+        let asked = g;
+        let mut done = g;
+        done.step(Choice::Card(id::DUCHY));
+        assert_eq!(differs(&asked.s, &done.s, &asked, id::DUCHY), None);
+        done.s.turn.coins += 1;
+        let found = differs(&asked.s, &done.s, &asked, id::DUCHY);
+        assert_eq!(found.as_deref(), Some("Crucible's coins: 6, 5 by the count"));
+
+        let mut g = Game::new(&["Crucible", "Silver Mine"]);
+        g.arrange(P0, &[id::SILVER_MINE], &[id::COPPER; 12], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::SILVER_MINE);
+        assert_eq!(differs(&g.s, &g.s, &g, id::SILVER), None);
+        let found = differs(&g.s, &g.s, &g, id::GOLD);
+        assert_eq!(found.as_deref(), Some("Silver Mine gained Gold, which it may not"));
     }
 
     /// The record of trashed cards against the end of a game: a token missing, one too many, one

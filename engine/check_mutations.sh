@@ -1074,6 +1074,18 @@ expect enlarge_caps_at_three_more "test result: FAILED" \
 expect enlarge_owes_nothing "test result: FAILED" \
   "edit src/cards/plunder/enlarge.rs 's/p\.at_next_turn\(me, NextTurn\);/let _ = NextTurn;/'" \
   "cards::plunder::enlarge::"
+expect first_mate_keeps_no_frame_below_its_play "test result: FAILED" \
+  "edit src/setup.rs 's/\.pins\(1\)\.under\(1\),/.pins(1),/'" \
+  "a_chain_of_first_mates_stays_within_the_bound"
+expect count_record_blind_to_counts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{what\}/(got > want + 99).then(|| format!(\"{what}/'" \
+  "the_count_record_reports"
+expect count_record_allows_every_gain "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if !ok \{/if !ok \&\& false {/'" \
+  "the_count_record_reports"
+expect owed_record_blind_to_the_kept_host "test result: FAILED" \
+  "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
+  "the_owed_record_reports_a_host_gone_from_play"
 
 if [[ $list == yes ]]; then
   exit 0

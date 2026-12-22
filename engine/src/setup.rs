@@ -1940,10 +1940,15 @@ mod tests {
     #[test]
     fn every_kingdom_the_self_check_draws_from_the_plunder_pool_is_accepted() {
         let mut rng = Rng::new(49);
+        let mut left_out = 0;
         for _ in 0..20_000 {
-            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::PLUNDER_POOL);
+            let (k, out) = crate::selfcheck::drawn_kingdom_of(&mut rng, &crate::selfcheck::PLUNDER_POOL);
             assert_eq!(k.capacity(), Ok(()));
+            left_out += u32::from(out);
         }
+        // A bound that grows too fast would hide here as Ways the draw leaves out.
+        println!("Ways left out of 20,000 kingdoms of pool 49: {left_out}");
+        assert!(left_out <= 5, "{left_out}");
     }
 
     #[test]
