@@ -710,6 +710,45 @@ expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"
 
+# Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's record of the Stone's
+# coins made blind.
+expect familiar_curse_to_the_hand "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/curse, GainTo::Discard\)/curse, GainTo::Hand)/'" \
+  "cards::alchemy::familiar::"
+expect familiar_draws_two "test result: FAILED" \
+  "edit src/cards/alchemy/familiar.rs 's/p\.draw\(me\.owner\(\), 1\);/p.draw(me.owner(), 2);/'" \
+  "cards::alchemy::familiar::"
+expect university_takes_a_potion_cost "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(5\)\)/s.cost_of(card).coins <= 5/'" \
+  "cards::alchemy::university::"
+expect university_asks_with_nothing_to_gain "test result: FAILED" \
+  "edit src/cards/alchemy/university.rs 's/a\.map_or_else\(\|\| s\.any\(Loc::Supply, &\|k\| gainable\(s, k\)\), \|k\| gainable\(s, k\)\)/a.is_none_or(|k| gainable(s, k))/'" \
+  "cards::alchemy::university::"
+expect apprentice_ignores_the_potion "test result: FAILED" \
+  "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
+  "cards::alchemy::apprentice::"
+expect transmute_gives_one_gain_only "test result: FAILED" \
+  "edit src/cards/alchemy/transmute.rs 's/gains\.into_iter\(\)\.flatten\(\)/gains.into_iter().flatten().take(1)/'" \
+  "cards::alchemy::transmute::"
+expect stone_counts_the_discard_pile_only "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/s\.size\(Loc::Deck\(owner\)\) \+ //'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect stone_left_to_play_all "test result: FAILED" \
+  "edit src/cards/alchemy/philosopher_s_stone.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::alchemy::philosopher_s_stone::"
+expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
+  "edit src/state.rs 's/info\(self\.id\(k\)\)\.types\.has\(t\)\);/self.types_of(k).has(t));/'" \
+  "cards::alchemy::vineyard::"
+expect vineyard_a_point_per_two "test result: FAILED" \
+  "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
+  "cards::alchemy::vineyard::"
+expect stone_record_blind_to_the_coins "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
+  "the_stone_record_reports_a_wrong_count"
+expect potion_record_blind "test result: FAILED" \
+  "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
+  "a_potion_cost_among_the_choices_up_to_coins_is_reported"
+
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
 # pile offered to a card that gains from the Supply; a card a Will-o'-Wisp leaves on the deck

@@ -2375,6 +2375,23 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
     (got != want).then(|| format!("Philosopher's Stone gave {got} coins, the pile sizes say {want}"))
 }
 
+/// The choices of a card "costing up to" a number of coins alone, which is never a card with a
+/// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
+/// comparison the cards make.
+const COINS_ALONE: [CardId; 5] = [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY];
+
+fn potion_offered(d: Decision, legal: &Legal) -> Option<String> {
+    let Asker::Card(by) = d.kind.asker else { return None };
+    if d.kind.step != 0 || !COINS_ALONE.contains(&by) {
+        return None;
+    }
+    let dear = legal.as_slice().iter().find_map(|&c| match c {
+        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) => Some(card),
+        _ => None,
+    })?;
+    Some(format!("{} offers {}, which costs a Potion", by.name(), dear.name()))
+}
+
 /// Victory points recounted from the cards each player has, with the printed values of the
 /// cards the run loop runs, for comparison with the engine's result. Gardens is worth one point
 /// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
@@ -2635,6 +2652,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             game.inherited[d.subject.index()] += 1;
         }
         let before = s;
+        let potion = potion_offered(d, &legal);
         // The log is kept only where a record reads it: it costs time.
         let mut watched = Watched { inner: chance, journal: Journal::default() };
         let stepped = match game.druid {
@@ -2669,7 +2687,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.step)(&s, &totals, bounds)
             .or_else(|| (!unseen).then(|| (checks.plays)(&s, &before, &plays)).flatten());
         let owed = game.owed.stepped(&before, &s, &plays);
-        let owed = owed.or_else(|| stone_coins(&before, &s, d, c));
+        let owed = owed.or_else(|| stone_coins(&before, &s, d, c)).or(potion);
         game.failure = game.failure.take().or_else(|| owed.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&game.failure, &mut game.druid) {
             let log = watched.journal.in_order_seen_by(Player::P0);
@@ -3670,6 +3688,20 @@ mod tests {
             record.differs(&g.s, &m, &BTreeMap::new()).is_some()
         };
         assert_eq!([found(0, 2), found(0, 3), found(1, 3), found(1, 4)], [false, true, false, true]);
+    }
+
+    #[test]
+    fn a_potion_cost_among_the_choices_up_to_coins_is_reported() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["University", "Village", "Familiar"]);
+        g.arrange(P0, &[id::UNIVERSITY], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        g.play(id::UNIVERSITY);
+        let d = g.s.decision().expect("a decision");
+        let mut legal = g.s.legal();
+        assert_eq!(potion_offered(d, &legal), None);
+        legal.push(card(id::FAMILIAR));
+        assert!(potion_offered(d, &legal).is_some());
     }
 
     /// The record of trashed cards against the end of a game: a token missing, one too many, one
