@@ -5,7 +5,7 @@ use crate::card::Companion;
 use crate::cards::Impl;
 use crate::chance::{Chance, Rng};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Class, Player, Types};
+use crate::ids::{id, info, Boon, CardId, Class, Player, Types, BOONS};
 use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
@@ -141,12 +141,13 @@ impl Runs {
 /// (Dominion2nd p.2), Caravan and Outpost (Seaside2nd p.4, p.5), Possession with the Potion it
 /// needs (Dominion-Alchemy-Rules p.2, p.5), Ratcatcher and Royal Carriage
 /// (Dominion-Adventures-Rules p.5, p.14), Band of Misfits (Dominion-Rules-DarkAges p.5),
-/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), and Pooka with its Heirloom Cursed
-/// Gold (Dominion-Nocturne-Rules p.7, p.9); and the landscapes Way of the Mouse, Inheritance,
+/// Overlord with Debt (Dominion-Empires-Rules p.4, Q-0007), Pooka with its Heirloom Cursed Gold
+/// (Dominion-Nocturne-Rules p.7, p.9), and Druid with the twelve Boons and Will-o'-Wisp
+/// (Dominion-Nocturne-Rules p.3, p.6, p.9); and the landscapes Way of the Mouse, Inheritance,
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 48] = [
+const RUNS: [Runs; 62] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -233,6 +234,30 @@ const RUNS: [Runs; 48] = [
     row(id::CURSED_GOLD, 2, 0, 0),
     // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bound`).
     row(id::TOMB, 0, 0, 1),
+    // The Buy, then the ask; its answer is the receipt (1), which the Boon's frames replace.
+    row(id::DRUID, 2, 1, 0),
+    // The draw, the Action, the reveal, and `Shown` below its outcome; then the move to the hand.
+    row(id::WILL_O_WISP, 4, 1, 0),
+    // The Boons. `plan`: the frames its `RECEIVE` hook writes, which run over the `Resolved` of
+    // the play that received it, as a play's own frames do.
+    // Answer: the discard, then its window under the gain ask; then the gain and its window.
+    row(id::THE_EARTHS_GIFT, 1, 2, 0),
+    row(id::THE_FIELDS_GIFT, 2, 0, 0),
+    row(id::THE_FLAMES_GIFT, 1, 1, 0).trashes(1),
+    row(id::THE_FORESTS_GIFT, 2, 0, 0),
+    // The look, the ask.
+    row(id::THE_MOONS_GIFT, 2, 1, 0),
+    row(id::THE_MOUNTAINS_GIFT, 1, 0, 0),
+    // A registration, not a step. At the end of the turn the window fires the draw: within
+    // Clean-up's 4.
+    row(id::THE_RIVERS_GIFT, 0, 0, 0),
+    row(id::THE_SEAS_GIFT, 1, 0, 0),
+    // Pick: the bulk discard over the gain.
+    row(id::THE_SKYS_GIFT, 1, 2, 0),
+    // The look, which may shuffle, over the pick. Pick: the bulk discard over `Arrange`.
+    row(id::THE_SUNS_GIFT, 2, 2, 0),
+    row(id::THE_SWAMPS_GIFT, 1, 0, 0),
+    row(id::THE_WINDS_GIFT, 2, 1, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -271,6 +296,11 @@ const ESTATES: usize = 8 + STARTING_ESTATE as usize * Player::COUNT;
 /// Each player draws a first hand of 5 (Dominion2nd p.4).
 const FIRST_HAND: u8 = 5;
 
+/// Will-o'-Wisps in the pile beside the Supply (Dominion-Nocturne-Rules p.2).
+const WISPS: u8 = 12;
+/// Boons set aside face up for Druid (Dominion-Nocturne-Rules p.6).
+const DRUID_BOONS: usize = 3;
+
 /// A kingdom pile holds 10 cards, a Victory one 8 with two players (Dominion2nd p.3).
 fn kingdom_pile_size(c: CardId) -> u8 {
     if info(c).types.has(Types::VICTORY) {
@@ -278,6 +308,12 @@ fn kingdom_pile_size(c: CardId) -> u8 {
     } else {
         10
     }
+}
+
+/// The cards of a pile beside the Supply.
+fn beside_size(c: CardId) -> u8 {
+    assert_eq!(c, id::WILL_O_WISP, "the only pile beside the Supply that a card of `RUNS` brings");
+    WISPS
 }
 
 /// The deepest stack of frames a game reaches while `r` is played, not counting the plays it
@@ -523,6 +559,22 @@ impl Kingdom {
         cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied())
     }
 
+    /// Whether the game has the Boons: a Fate card in the kingdom, or as Way of the Mouse's card
+    /// (Dominion-Nocturne-Rules p.3, Dominion-Menagerie-Rules p.14).
+    fn has_boons(&self) -> bool {
+        self.piles.as_slice().iter().chain(&self.mouse).any(|&c| info(c).types.has(Types::FATE))
+    }
+
+    /// What the bounds read: the kinds of the game, and with a Fate card the twelve Boons, any of
+    /// which a play can receive. The three Druid gets are not known before the game starts.
+    fn bounded(&self) -> Vec<CardId> {
+        let mut cards = self.kinds();
+        if self.has_boons() {
+            cards.extend(BOONS);
+        }
+        cards
+    }
+
     /// The frames that firing the landscapes' triggers adds where `r` trashes: the windows of
     /// the cards trashed at once after the first, which `cont` and `starts` count, and the frames
     /// of the trigger over the first window again. 0 when no landscape listens to trashes.
@@ -541,6 +593,7 @@ impl Kingdom {
         let extras = [(self.colony, id::COLONY), (self.shelters, id::NECROPOLIS)];
         let more = self.mouse.into_iter().chain(self.traits.as_slice().iter().flat_map(|&(t, pile)| [t, pile]));
         let more = more.chain(self.companions().map(Companion::card));
+        let more = more.chain(BOONS.into_iter().filter(|_| self.has_boons()));
         for c in named.copied().chain(extras.into_iter().filter(|e| e.0).map(|e| e.1)).chain(more) {
             if Impl::of(c).is_none() {
                 return Err(SetupError::NotImplemented(c));
@@ -574,9 +627,9 @@ impl Kingdom {
     }
 
     /// The kinds of this game in slot order: the base cards, the Potion pile when a kingdom pile
-    /// costs a Potion, the kingdom piles as given, then the kinds that have no pile: Way of the
-    /// Mouse's card and the Heirlooms. A kingdom without one of these has the slots it had
-    /// before that kind ran.
+    /// costs a Potion, the kingdom piles as given, then the kinds that are no pile of the Supply:
+    /// Way of the Mouse's card, the Heirlooms and Will-o'-Wisp. A kingdom without one of these
+    /// has the slots it had before that kind ran.
     fn kinds(&self) -> Vec<CardId> {
         let mut kinds = self.pile_kinds();
         kinds.extend(self.mouse);
@@ -633,7 +686,7 @@ impl Kingdom {
                     deck = deck.with(slot_of(c), 1);
                     coppers -= 1;
                 }
-                Companion::Pile(_) => todo!("a pile beside the Supply: the probe unit (Druid)"),
+                Companion::Pile(c) => supply = supply.with(slot_of(c), beside_size(c)),
             }
         }
         deck = deck.with(slot_of(id::COPPER), coppers);
@@ -657,6 +710,12 @@ impl Kingdom {
         for &c in &piles {
             zones.add_pile(slot_of(c), true);
         }
+        for c in self.companions() {
+            if let Companion::Pile(c) = c {
+                zones.add_pile(slot_of(c), false);
+            }
+        }
+        let fate = self.fate(chance);
         // Way of the Mouse's card, set aside for the game, before the first hands: no pile, no
         // owner, seen by both players (Dominion-Menagerie-Rules p.14).
         if let Some(m) = mouse {
@@ -685,7 +744,7 @@ impl Kingdom {
             pending: Pending::default(),
             stack: Inline::default(),
             landscapes,
-            fate: FateDecks::default(),
+            fate,
             tokens: Default::default(),
             rules,
             result: None,
@@ -693,6 +752,22 @@ impl Kingdom {
         s.stack.push(Frame::Engine(EngineFrame::StartTurn));
         s.run(chance);
         Ok(s)
+    }
+
+    /// The Boon deck: all twelve when the game has them, and out of it for the whole game the
+    /// three of Druid, dealt face up. Those are kept in card-number order, the order `ChooseBoon`
+    /// offers them in: which was dealt first means nothing.
+    fn fate(&self, chance: &mut dyn Chance) -> FateDecks {
+        if !self.has_boons() {
+            return FateDecks::default();
+        }
+        let mut boons = Boon::ALL;
+        let druid = self.piles.as_slice().iter().chain(&self.mouse).any(|&c| c == id::DRUID).then(|| {
+            let mut three = [(); DRUID_BOONS].map(|()| Boon::take(&mut boons, chance));
+            three.sort_by_key(|b| b.bit());
+            three
+        });
+        FateDecks { boons, druid, ..FateDecks::default() }
     }
 
     /// The deepest frame stack a game of this kingdom can reach: the deepest of its kinds'
@@ -715,13 +790,17 @@ impl Kingdom {
     /// card where it lies, whose play can use the Way too. The set-aside card's own row counts
     /// for the deepest kind (`kinds` holds it).
     fn stack_bound_in(&self, table: &[Runs], plays: impl Fn(CardId) -> bool) -> usize {
-        let kinds = self.kinds();
-        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let cards = self.bounded();
+        let rows = || cards.iter().filter_map(|&c| find(table, c));
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let starts = rows().filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
-        let twice = self.follows_twice();
-        let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), twice == Some(r.card)));
+        // A Boon is received under the play of a Fate card, which may be the one followed twice.
+        let twice = |r: &Runs| {
+            let boon = BOONS.contains(&r.card);
+            self.follows_twice().is_some_and(|c| c == r.card || boon && info(c).types.has(Types::FATE))
+        };
+        let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), twice(r)));
         let deepest = deepest.max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
@@ -740,16 +819,17 @@ impl Kingdom {
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
     /// frame is zero-sized and identical ones merge: each player can hold one entry per
-    /// `later` struct of each kind (`Impl::later_frames`: Merchant 1, Caravan 1). The entries
-    /// that only keep a card in play are one value per player whatever card registered them, so
-    /// a kingdom with a kind that holds (Outpost) adds one per player. A play that follows its
-    /// instructions twice (Reckless) registers the same entries again, which merge.
+    /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
+    /// River's Gift 1). The entries that only keep a card in play are one value per player
+    /// whatever card registered them, so a kingdom with a kind that holds (Outpost) adds one per
+    /// player. A play that follows its instructions twice (Reckless) registers the same entries
+    /// again, which merge.
     pub(crate) fn pending_bound(&self) -> usize {
         self.pending_bound_in(&RUNS)
     }
 
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
-        let kinds = self.kinds();
+        let kinds = self.bounded();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
         (later + holds) * Player::COUNT
@@ -806,7 +886,7 @@ impl Kingdom {
 }
 
 /// A seam for tests of the places that refuse a game too big for the encoding: no game of the
-/// engine's cards holds more than 286 cards, so the tests add Coppers to the Copper pile of the
+/// engine's cards holds more than 301 cards, so the tests add Coppers to the Copper pile of the
 /// games set up on their own thread, and put the number back when the guard drops.
 #[cfg(test)]
 pub(crate) mod test_only {
@@ -960,8 +1040,7 @@ mod tests {
     /// Every card with a card file is accepted when the loop runs it and refused by name when it
     /// does not, so no game reaches a body that waits for later work: a kingdom card as a pile, a
     /// landscape as a landscape. The other card files (Boons, Hexes, States, Potion, Heirlooms,
-    /// non-Supply piles) cannot be named in a kingdom at all, and only refused kingdom cards
-    /// bring them.
+    /// piles beside the Supply) cannot be named in a kingdom at all, and come with a kingdom card.
     #[test]
     fn setup_refuses_every_card_the_loop_does_not_run_by_name() {
         let (mut accepted, mut refused) = (Vec::new(), 0);
@@ -991,19 +1070,17 @@ mod tests {
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
         accepted.sort();
-        let mut pool = crate::selfcheck::TOMB_POOL.to_vec();
+        let mut pool = crate::selfcheck::DRUID_POOL.to_vec();
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool");
         assert_eq!(
             accepted.len(),
-            39,
+            40,
             "the whole base set, Caravan, Outpost, Possession, Ratcatcher, Royal Carriage, Band of Misfits, Overlord, \
-             Pooka, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
-        for name in ["Werewolf", "Druid"] {
-            let c = CardId::by_name(name).expect("a card");
-            assert_eq!(Kingdom::from_names(&["Village", name], &[]), Err(SetupError::NotRunYet(c)), "{name}");
-        }
+        let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
+        assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
     }
 
     #[test]
@@ -1024,8 +1101,8 @@ mod tests {
     }
 
     /// The `plan` column of `RUNS`, which the stack bound reads, is the number of frames each
-    /// kind's `PLAY` hook writes, and the `holds` column whether it registers an entry that only
-    /// keeps the card in play: each hook runs on a card put into play, and its frames and
+    /// kind's `PLAY` hook writes, or a Boon's `RECEIVE` hook, and the `holds` column whether it
+    /// registers an entry that only keeps the card in play: each hook runs on a card put into play, and its frames and
     /// entries are counted. Potion runs in a kingdom with Possession, which brings its pile.
     #[test]
     fn each_hook_writes_the_frames_setup_counts() {
@@ -1057,12 +1134,20 @@ mod tests {
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::ESTATE => vec!["Village"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ => vec![],
             };
             let mut s = start(&pile, 5);
+            if BOONS.contains(&r.card) {
+                // A Boon: its `RECEIVE` hook. It takes no slot.
+                let mut steps = Steps::new();
+                assert!(Impl::of(r.card).expect("a card file").receive(&s, &mut steps, P0));
+                assert_eq!((steps.planned(), steps.holds()), (r.plan, 0), "{}", r.card.name());
+                continue;
+            }
             let k = slot(&s, r.card);
             let mut rng = Rng::new(9);
-            if !s.in_supply(k) {
+            if s.count(Loc::Supply, k) == 0 {
                 s.zones.set_supply(k, 1);
             }
             s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
@@ -1082,7 +1167,8 @@ mod tests {
     /// Each value of each `RUNS` row either sets a bound in some kingdom or is slack in every
     /// kingdom. A copy of the table with that one value lowered by one is compared with the
     /// table on the kingdom of the row's card alone (the base piles alone for a basic card,
-    /// Possession's kingdom for Potion, Pooka's for Cursed Gold), with Tomb when the card
+    /// Possession's kingdom for Potion, Pooka's for Cursed Gold, Druid's for a Boon and
+    /// Will-o'-Wisp), with Tomb when the card
     /// trashes. The stack bound is the deepest row's term plus the card players: a kingdom with
     /// more kinds adds competing terms and can raise the kingdom-wide `fires` and `starts`, which
     /// raises every row's window term, so a value slack in its own card's kingdom is slack in
@@ -1099,6 +1185,7 @@ mod tests {
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if r.card == id::TOMB => vec!["Chapel"],
                 _ => vec![],
             };
@@ -1190,6 +1277,28 @@ mod tests {
             "Pooka trashes",
             "Pooka plan",
             "Pooka cont",
+            // Will-o'-Wisp's four frames are the deepest of Druid's kingdom, by two.
+            "Druid plan",
+            "Druid cont",
+            "Will-o'-Wisp cont",
+            "The Earth's Gift plan",
+            "The Earth's Gift cont",
+            "The Field's Gift plan",
+            "The Flame's Gift trashes",
+            "The Flame's Gift plan",
+            "The Flame's Gift cont",
+            "The Forest's Gift plan",
+            "The Moon's Gift plan",
+            "The Moon's Gift cont",
+            "The Mountain's Gift plan",
+            "The Sea's Gift plan",
+            "The Sky's Gift plan",
+            "The Sky's Gift cont",
+            "The Sun's Gift plan",
+            "The Sun's Gift cont",
+            "The Swamp's Gift plan",
+            "The Wind's Gift plan",
+            "The Wind's Gift cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1659,6 +1768,43 @@ mod tests {
         assert!(refused.iter().zip(with).all(|(&r, n)| r * 20 < n), "{refused:?}");
     }
 
+    /// Druid's bounds: Will-o'-Wisp's four frames are two more than a Village's, and each player can
+    /// hold the pending entry of The River's Gift, whose receipts share it. The count of the
+    /// kingdoms Druid makes setup refuse, among those of pool 37 that it accepts, by the reason.
+    #[test]
+    fn druid_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        let (plain, druid) = (b(&["Village"]), b(&["Village", "Druid"]));
+        println!("Village {plain:?}, with Druid {druid:?}");
+        assert_eq!((druid.0 - plain.0, druid.1 - plain.1, druid.2 - plain.2), (2, 2, 0));
+
+        let names = |l: &[CardId]| l.iter().map(|c| c.name()).collect::<Vec<_>>();
+        let mut rng = Rng::new(38);
+        let (mut refused, mut worst) = (0u32, 0);
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TOMB_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            let free =
+                (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(p, _)| p != k.piles.as_slice()[i]));
+            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::DRUID;
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(e) => {
+                    refused += 1;
+                    let key = (names(k.landscapes.as_slice()).join("+"), k.mouse.map(CardId::name), format!("{e:?}"));
+                    *why.entry(key).or_insert(0) += 1;
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 37 with Druid: refused {refused}; worst accepted stack bound {worst}");
+        println!("refused by: {why:?}");
+        assert!(refused * 20 < 20_000, "{refused}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.
@@ -1711,8 +1857,9 @@ mod tests {
         assert!(pinned(&worst) <= IN_PLAY_CAP && stack <= STACK_CAP);
     }
 
-    /// The largest game today's cards allow (ten piles of ten, one of them costing a Potion: 286
-    /// cards) with one player's deck holding nearly all of it: the player plays a card that
+    /// The largest game today's cards allow (ten piles of ten, one of them costing a Potion, with
+    /// the Will-o'-Wisps and two Heirlooms: 300 cards, and Way of the Mouse would set aside one
+    /// more) with one player's deck holding nearly all of it: the player plays a card that
     /// draws from that deck, the turn ends, and both players' observations place every card of
     /// the game (sizes add up to the game, every deck position of the big deck is read, and the
     /// position past its end is not). The zones' own test at the full capacity is
@@ -1722,13 +1869,11 @@ mod tests {
         use crate::encode::ZONES;
         use crate::selfcheck::kit::{Game, P0 as ME, P1 as THEM};
         use crate::{Position, Zone};
-        let piles = ["Possession", "Village", "Smithy", "Militia", "Moat", "Library", "Market", "Laboratory"]
-            .into_iter()
-            .chain(["Festival", "Witch"]);
-        let piles: Vec<&str> = piles.collect();
+        let piles = ["Possession", "Druid", "Pooka", "Village", "Smithy", "Library", "Market", "Laboratory"];
+        let piles = [&piles[..], &["Festival", "Witch"]].concat();
         let mut g = Game::new(&piles);
         let cards = |g: &Game, v| ZONES.iter().map(|&z| usize::from(g.s.observe(v).size(z))).sum::<usize>();
-        assert_eq!(cards(&g, ME), 286, "the largest game of today's cards");
+        assert_eq!(cards(&g, ME), 300, "the largest game of today's cards");
         let mut rest: Vec<CardId> = Vec::new();
         for k in g.s.kinds.slots() {
             rest.extend(std::iter::repeat(g.s.id(k)).take(usize::from(g.s.count(Loc::Supply, k))));
@@ -1742,7 +1887,7 @@ mod tests {
         assert_eq!(usize::from(g.size(Loc::Deck(ME))), big - 3);
         g.next_turn();
         for (viewer, other) in [(ME, THEM), (THEM, ME)] {
-            assert_eq!(cards(&g, viewer), 286, "the observation places every card");
+            assert_eq!(cards(&g, viewer), 300, "the observation places every card");
             let obs = g.s.observe(viewer);
             let len = obs.size(Zone::Deck(ME));
             assert_eq!(usize::from(len), usize::from(g.size(Loc::Deck(ME))));

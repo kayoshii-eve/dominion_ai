@@ -285,6 +285,28 @@ def test_a_province_gained_in_the_idle_seats_turn_stops_the_run(monkeypatch):
         solitaire.run(dm.VecEnv(16, 7, kingdom=solitaire.SETS["First Game"]), never_buys, 16)
 
 
+def test_the_last_province_gained_in_the_idle_seats_turn_stops_the_run(monkeypatch):
+    env = dm.VecEnv(16, 7, kingdom=solitaire.SETS["First Game"])
+    learner, driver = BigMoneyGreening(7), solitaire.Driver(env)
+    supply, province = solitaire.ZONES.index("supply"), dm.card_number("Province")
+    left_after = []
+
+    def buys_the_last(mask):
+        batch, actions = driver._batch, []
+        for row, legal in zip(batch.obs[driver._idle], mask, strict=True):
+            left = int(solitaire.get(row, "known")[supply][solitaire.get(row, "card") == province].sum())
+            wanted = [choice_of(name) for name in (["Province"] if left == 1 else []) + ["Gold", "Silver", "Copper"]]
+            actions.append(next((a for a in [*wanted, dm.STOP] if legal[a]), int(legal.argmax())))
+            left_after.append(left - (left == 1 and actions[-1] == choice_of("Province")))
+        return np.array(actions, np.int64), np.zeros(len(mask), np.bool_)
+
+    monkeypatch.setattr(solitaire, "decline", buys_the_last)
+    with pytest.raises(AssertionError, match="in the idle seat's turn"):
+        for _ in range(20_000):
+            driver.step(learner(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64))
+    assert 0 in left_after
+
+
 def test_a_kind_outside_the_supply_is_no_empty_pile():
     with_pooka = ("Pooka", "Cellar", "Market", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop")
     cursed_gold = dm.card_number("Cursed Gold")

@@ -79,6 +79,11 @@ pub(crate) enum Source {
     /// A pending effect, by its index in `State::pending`. Shown in a decision as the card that
     /// registered it, which may be a kind, a Boon, a landscape or a State (B2).
     Pending(u8),
+    /// The return of a possessed player's set-aside trash at the end of the possessed turn, shown
+    /// as Possession. It happens at the same time as the other effects of the turn's end, and the
+    /// possessor picks the order (`docs/rules/cards/nocturne.md`, Possession): offered only while
+    /// another effect waits. Otherwise `end_turn` returns the cards.
+    PossessedTrash,
 }
 
 /// What a window is about, beside its timing.
@@ -445,12 +450,16 @@ pub(crate) enum Step {
     },
     SetFlag(Flag),
     CleanupDraw(u8),
+    /// `player` receives a Boon: one of Druid's three, which stays set aside for Druid whatever
+    /// its kind (Dominion-Nocturne-Rules p.6), or, with none named, the next Boon of the deck.
+    /// Panics on a Boon kept until Clean-up when it is not `player`'s turn: not built.
     ReceiveBoon {
         player: Player,
-        boon: Boon,
-        /// Druid's Boons stay set aside for Druid after being received.
-        druid: bool,
+        druid: Option<Boon>,
     },
+    /// A Boon from the deck, resolved, goes to the Boon discard pile. While it resolves it is in
+    /// no pile, so a shuffle then leaves it out.
+    DiscardBoon(Boon),
     /// Turns over the next Hex; every other player not made unaffected by the play of
     /// `attack` follows it (Dominion-Nocturne-Rules p.3).
     HexOthers {
@@ -867,7 +876,7 @@ impl Decide<Engine> for Window {
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::State(_) | Source::Pending(_) => {}
+            Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
         }
         let mut p = h.plan();
         p.engine(EngineFrame::Fire(src));
@@ -920,6 +929,11 @@ impl Window {
             return;
         }
         let p = self.player;
+        let waiting = core::cell::Cell::new(false);
+        let mut f = |src: Source, optional: bool| {
+            waiting.set(true);
+            f(src, optional);
+        };
         if s.kinds.triggers {
             for k in s.kinds.slots() {
                 if let Some((_, t)) = self.card_trigger(s, k) {
@@ -948,6 +962,9 @@ impl Window {
                 f(src, false);
             }
         }
+        if self.when == When::TurnEnd && waiting.get() && s.zones.size(Loc::PossessedTrash(p)) > 0 {
+            f(Source::PossessedTrash, false);
+        }
     }
 
     /// The `Fired` a source of this window receives, built when it fires.
@@ -966,7 +983,7 @@ impl Window {
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
-            Source::Card(_) | Source::Landscape(_) | Source::State(_) => self.player,
+            Source::Card(_) | Source::Landscape(_) | Source::State(_) | Source::PossessedTrash => self.player,
         };
         Fired { player, source, attack, play, moved, me }
     }
@@ -1229,6 +1246,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             imp.fire(i, &*s, steps, fired);
         }
         Source::State(_) => todo!("firing a State: the probe unit (Deluded, Envious)"),
+        Source::PossessedTrash => return_possessed_trash(s, w.player, chance),
     }
 }
 
@@ -1365,9 +1383,9 @@ fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance
 /// two, so that the top `Chance` draws is a card that is still in the discard pile.
 fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let p = s.turn.player;
-    let tokens = &mut s.tokens[p.index()];
-    s.fate.boons_discard |= tokens.kept_boons;
-    tokens.kept_boons = 0;
+    for tokens in &mut s.tokens {
+        s.fate.boons_discard |= core::mem::take(&mut tokens.kept_boons);
+    }
     let hosts = s.pending.hosts();
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
@@ -1388,21 +1406,37 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
     s.pending.retain(|e| e.next_turn);
     let p = s.turn.player;
-    // Not a discard: no Discard window opens, so nothing can react to the return (the Japanese
-    // Dominion wiki's page for Possession).
     if s.turn.kind == TurnKind::Possessed {
-        let set_aside = Loc::PossessedTrash(p);
-        for k in s.kinds.slots() {
-            for _ in 0..s.count(set_aside, k) {
-                apply(s, p, Move::Discard(k, set_aside), chance);
-            }
-        }
+        return_possessed_trash(s, p, chance);
     }
     s.extra.end_turn(p);
     let provinces_gone = s.slot_of(id::PROVINCE).is_some_and(|k| s.count(Loc::Supply, k) == 0);
     if provinces_gone || s.empty_supply_piles() >= 3 {
         s.result = Some(score(s));
     }
+}
+
+/// Puts `p`'s cards trashed in a possessed turn into their discard pile
+/// (Dominion-Alchemy-Rules p.5). Not a discard: no Discard window opens, so nothing can react to
+/// the return (the Japanese Dominion wiki's page for Possession).
+fn return_possessed_trash(s: &mut State, p: Player, chance: &mut dyn Chance) {
+    let set_aside = Loc::PossessedTrash(p);
+    for k in s.kinds.slots() {
+        for _ in 0..s.count(set_aside, k) {
+            apply(s, p, Move::Discard(k, set_aside), chance);
+        }
+    }
+}
+
+/// Takes the next Boon off the deck. An empty deck is first the discard pile shuffled, and only
+/// that: the Boons kept in front of players, Druid's and one being resolved stay where they are
+/// (Dominion-Nocturne-Rules p.3). `None` when no Boon is in either.
+fn next_boon(s: &mut State, chance: &mut dyn Chance) -> Option<Boon> {
+    let fate = &mut s.fate;
+    if fate.boons == 0 {
+        fate.boons = core::mem::take(&mut fate.boons_discard);
+    }
+    (fate.boons != 0).then(|| Boon::take(&mut fate.boons, chance))
 }
 
 /// Victory points of every card a player has, wherever it is, plus tokens and the States held,
@@ -1717,7 +1751,33 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
             none
         }
-        Step::ReceiveBoon { .. } => todo!("receiving a Boon: the probe unit (Druid)"),
+        Step::ReceiveBoon { player, druid } => {
+            let Some(boon) = druid.or_else(|| next_boon(s, chance)) else { return Some(none) };
+            let imp = Impl::of(boon.id()).expect("every Boon has a card file");
+            // The Boons kept until Clean-up are also the ones that give Actions, Buys or coins, or
+            // draw at the end of the turn, and those steps act on the turn in progress.
+            assert!(
+                player == s.turn.player || !imp.keep_until_cleanup(),
+                "{} received by a player whose turn it is not: not built",
+                boon.id().name()
+            );
+            if let Some(j) = chance.journal() {
+                j.received(player, boon.id());
+            }
+            imp.receive(&*s, steps, player);
+            if druid.is_none() {
+                if imp.keep_until_cleanup() {
+                    s.tokens[player.index()].kept_boons |= boon.bit();
+                } else {
+                    steps.push(step(Step::DiscardBoon(boon)));
+                }
+            }
+            none
+        }
+        Step::DiscardBoon(boon) => {
+            s.fate.boons_discard |= boon.bit();
+            none
+        }
         Step::HexOthers { .. } | Step::ReceiveHex { .. } => todo!("Hexes: the probe unit (Werewolf)"),
         Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),
     };
@@ -3071,5 +3131,106 @@ mod play_in_place {
         g.step(card(id::WORKSHOP));
         asked(&g, id::WORKSHOP);
         assert_eq!(records(&g), (2, 2), "the inner Workshop's decision");
+    }
+}
+
+/// The Boon deck's way of receiving a Boon, which no card setup accepts uses yet: the step is run
+/// as a hook would plan it.
+#[cfg(test)]
+mod boon_tests {
+    use super::Step;
+    use crate::selfcheck::kit::*;
+    use crate::view::{Entry, Watched};
+
+    const NEXT: Step = Step::ReceiveBoon { player: P0, druid: None };
+
+    /// Twelve Boons: Druid's three, `deck`, `discard`, and the rest kept in front of P1.
+    fn game(deck: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Druid"]);
+        g.deal_boons([id::THE_EARTHS_GIFT, id::THE_SKYS_GIFT, id::THE_SUNS_GIFT]);
+        g.arrange(P0, &[id::GOLD, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.set_boons(deck, discard);
+        g
+    }
+
+    /// Dominion-Nocturne-Rules p.3: the next Boon is turned over and received, then goes to the
+    /// Boon discard pile. An empty deck is the discard pile shuffled, without the Boons kept in
+    /// front of a player or beside Druid; both players see which Boon comes.
+    #[test]
+    fn the_deck_is_the_discard_pile_shuffled_and_nothing_else() {
+        let discard = [id::THE_MOUNTAINS_GIFT, id::THE_SWAMPS_GIFT];
+        let mut first = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            let mut g = game(&[id::THE_SEAS_GIFT], &discard);
+            g.rng = crate::selfcheck::Capped::test(seed);
+            let (kept, druid) = (g.boons_kept(P1), g.s.fate.druid);
+            assert_eq!(kept.len(), 6);
+            g.run_steps(&[NEXT]);
+            assert_eq!((g.size(Loc::Hand(P0)), g.boon_deck(), g.boon_discard().len()), (3, vec![], 3));
+            let mut watched = Watched { inner: g.rng, journal: Default::default() };
+            g.s.stack.push(super::step(NEXT));
+            g.s.run_with(&mut watched, &mut crate::frame::Steps::new());
+            let log = watched.journal.seen_by(P1);
+            let Some(&Entry::Received { player: P0, boon }) = log.iter().find(|e| matches!(e, Entry::Received { .. }))
+            else {
+                panic!("a Boon received in P1's log: {log:?}")
+            };
+            assert!(matches!(log[0], Entry::Fate { .. }), "turned over first: {log:?}");
+            assert!(boon == id::THE_SEAS_GIFT || discard.contains(&boon), "{}", boon.name());
+            first.insert(boon);
+            assert_eq!((g.boon_deck().len(), g.boon_discard()), (2, vec![boon]));
+            assert_eq!((g.boons_kept(P1), g.s.fate.druid), (kept, druid));
+            for viewer in [P0, P1] {
+                let sample = g.s.observe(viewer).determinize(&mut crate::chance::Rng::new(seed));
+                assert_eq!(sample.fate, g.s.fate, "{viewer:?} knows which Boon is where");
+            }
+        }
+        assert_eq!(first.len(), 3, "each of the three can come");
+    }
+
+    /// A Boon of the kind kept goes in front of its receiver and to the discard pile in the
+    /// turn's Clean-up; until then a shuffle leaves it out.
+    #[test]
+    fn a_kept_boon_stays_in_front_of_its_receiver_until_clean_up() {
+        for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
+            let mut g = game(&[boon], &[id::THE_MOUNTAINS_GIFT]);
+            g.run_steps(&[NEXT, NEXT]);
+            assert_eq!((g.boons_kept(P0), g.boon_deck()), (vec![boon], vec![]));
+            assert_eq!(g.boon_discard(), [id::THE_MOUNTAINS_GIFT], "shuffled alone, and received");
+            g.next_turn();
+            assert_eq!(g.boons_kept(P0), []);
+            assert!(g.boon_discard().contains(&boon));
+            assert_eq!(g.size(Loc::Hand(P0)), 5 + u16::from(boon == id::THE_RIVERS_GIFT));
+        }
+    }
+
+    /// Received by a player whose turn it is not, the Boons whose instructions act on the turn in
+    /// progress stop the engine by name; another Boon is followed by its receiver.
+    #[test]
+    fn a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn() {
+        const THEIRS: Step = Step::ReceiveBoon { player: P1, druid: None };
+        for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
+            let mut g = game(&[boon], &[]);
+            let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.run_steps(&[THEIRS])));
+            let message = stop.expect_err("stopped").downcast::<String>().expect("a message");
+            assert!(message.contains(boon.name()) && message.contains("whose turn it is not"), "{message}");
+        }
+        let mut g = Game::new(&["Druid"]);
+        g.deal_boons([id::THE_EARTHS_GIFT, id::THE_SKYS_GIFT, id::THE_SUNS_GIFT]);
+        g.set_boons(&[id::THE_SEAS_GIFT], &[]);
+        g.run_steps(&[THEIRS]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Hand(P1))), (5, 6));
+    }
+
+    /// While a Boon is being followed it is in no pile, and goes to the discard pile after it.
+    #[test]
+    fn a_boon_being_followed_is_not_in_the_discard_pile_yet() {
+        let mut g = game(&[id::THE_FLAMES_GIFT], &[]);
+        g.run_steps(&[NEXT]);
+        assert_eq!(g.asks(), Some((P0, Asker::Card(id::THE_FLAMES_GIFT), 0)));
+        assert_eq!((g.boon_deck(), g.boon_discard()), (vec![], vec![]));
+        g.step(Choice::Stop);
+        assert_eq!(g.boon_discard(), [id::THE_FLAMES_GIFT]);
+        assert_eq!(g.size(Loc::Hand(P0)), 2);
     }
 }
