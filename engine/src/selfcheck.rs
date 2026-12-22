@@ -1037,9 +1037,7 @@ struct WayDue {
 impl WayRecord {
     fn now(s: &State, p: Player, copy: Option<Slot>) -> [u16; 4] {
         let pile = copy.map_or(0, |k| u16::from(s.count(Loc::Supply, k)));
-        // Paying Debt takes a coin and a token, so their difference is counted, offset by 255.
-        let debt = u16::from(s.tokens[s.turn.player.index()].debt);
-        [u16::from(s.turn.actions), s.turn.coins.saturating_add(u16::from(u8::MAX)) - debt, s.size(Loc::Hand(p)), pile]
+        [u16::from(s.turn.actions), s.turn.coins, s.size(Loc::Hand(p)), pile]
     }
 
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
@@ -1047,11 +1045,18 @@ impl WayRecord {
             if d.kind.asker != Asker::Card(due.way) {
                 self.due = None;
                 let has = WayRecord::now(s, due.player, self.copy);
-                // Clean-up resets the counters before the turn's number moves.
-                if due.turn == s.turn.number && s.turn.phase != Phase::Cleanup && due.has != has {
+                if due.turn == s.turn.number && due.has != has {
                     self.wrong = Some((due, has));
                 }
             }
+        }
+        // Debt may be paid off at any decision of the turn, the Way's own among them (Q-0021):
+        // one coin less, and no answer to what the Way asked.
+        if c == Choice::PAY_DEBT {
+            if let Some(due) = &mut self.due {
+                due.has[1] = due.has[1].saturating_sub(1);
+            }
+            return;
         }
         let mut due = |way, player, has| self.due = Some(WayDue { way, player, turn: s.turn.number, has });
         let p = d.subject;
