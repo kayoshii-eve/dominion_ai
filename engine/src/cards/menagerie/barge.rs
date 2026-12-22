@@ -71,7 +71,8 @@ holds!(NextTurn {});
 mod tests {
     use crate::selfcheck::kit::*;
 
-    const PILES: [&str; 6] = ["Barge", "Throne Room", "Royal Carriage", "Outpost", "Possession", "Band of Misfits"];
+    const PILES: [&str; 7] =
+        ["Barge", "Throne Room", "Royal Carriage", "Outpost", "Possession", "Band of Misfits", "Overlord"];
     const BARGE: CardId = id::BARGE;
     const NOW: Choice = Choice::Mode(0);
     const NEXT: Choice = Choice::Mode(1);
@@ -153,6 +154,22 @@ mod tests {
             g.next_turn();
             assert_eq!(g.size(Loc::Hand(P0)), 5 + 3 * later as u16);
         }
+    }
+
+    /// Overlord plays it where it lies (Q-0007) and is the card that stays for what it puts off.
+    #[test]
+    fn where_it_lies_in_the_supply() {
+        let mut g = ready(&[id::OVERLORD]);
+        g.play(id::OVERLORD);
+        g.step(card(BARGE));
+        g.step(NEXT);
+        assert_eq!(g.pending(), 1);
+        g.next_turn();
+        assert_eq!(g.count(Loc::InPlay(P0), id::OVERLORD), 1);
+        g.next_turn();
+        assert_eq!((g.size(Loc::Hand(P0)), g.buys()), (8, 2));
+        g.next_turn();
+        assert_eq!(g.count(Loc::InPlay(P0), id::OVERLORD), 0);
     }
 
     /// Royal Carriage replays it while it is in play, and stays for a put-off replay.

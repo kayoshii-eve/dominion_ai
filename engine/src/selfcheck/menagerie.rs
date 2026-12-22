@@ -5,6 +5,7 @@
 //! the turn's Actions, Buys and coins and takes from the Silver pile. What a Barge owes is
 //! `OwedRecord`'s.
 
+use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Types};
@@ -36,9 +37,7 @@ pub(super) struct MenagerieRecord {
     pile: Option<u8>,
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
-    held: Option<CardId>,
-    /// The Horse put into play last has gone back to its pile.
-    returned: bool,
+    held: Option<(CardId, bool)>,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
     /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
@@ -128,12 +127,11 @@ impl MenagerieRecord {
         }
     }
 
-    /// A play whose instructions ran.
-    fn ran(&mut self, s: &State, before: &State, card: CardId) {
+    /// A play whose instructions ran; `goes_back`: a Horse's play of a copy that is in play.
+    fn ran(&mut self, s: &State, before: &State, card: CardId, goes_back: bool) {
         let passes = 1 + u8::from(super::reckless_pile(s) == Some(card));
         match card {
-            id::HORSE if !self.returned => {
-                self.returned = true;
+            id::HORSE if goes_back => {
                 self.pile = self.pile.map(|p| p + 1);
             }
             id::SUPPLIES => self.take_horses(passes),
@@ -161,23 +159,26 @@ impl MenagerieRecord {
         log: &[Entry],
         way_waits: bool,
     ) -> Option<String> {
-        for e in log {
+        // A card put into play is there to go back. One played again may have gone back the first
+        // time; only a Way can have kept it, and then each play asks for the Way and the question
+        // names the copy.
+        let waiting_copy_in_play = matches!(s.stack.as_slice().last(),
+            Some(Frame::Engine(EngineFrame::ChooseWay(w)))
+                if matches!(w.me.this, This::InPlay(r) if s.zones.find(r).is_some()));
+        let last = log.iter().rposition(|e| matches!(e, Entry::Played { .. }));
+        for (i, e) in log.iter().enumerate() {
             let Entry::Played { card, how, .. } = *e else { continue };
-            if how == Play::Aside {
-                self.held = Some(card);
-                continue;
+            let goes_back = how == Play::Entered || (Some(i) == last && waiting_copy_in_play);
+            if how != Play::Aside {
+                if let Some((held, goes_back)) = self.held.take() {
+                    self.ran(s, before, held, goes_back);
+                }
             }
-            if let Some(held) = self.held.take() {
-                self.ran(s, before, held);
-            }
-            if how == Play::Entered && card == id::HORSE {
-                self.returned = false;
-            }
-            self.held = Some(card);
+            self.held = Some((card, goes_back));
         }
         if !way_waits {
-            if let Some(held) = self.held.take() {
-                self.ran(s, before, held);
+            if let Some((held, goes_back)) = self.held.take() {
+                self.ran(s, before, held, goes_back);
             }
         }
         let trashing = s
