@@ -146,7 +146,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 48] = [
+const RUNS: [Runs; 52] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -233,6 +233,12 @@ const RUNS: [Runs; 48] = [
     row(id::CURSED_GOLD, 2, 0, 0),
     // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bound`).
     row(id::TOMB, 0, 0, 1),
+    // Seaside. A Duration's `starts` is its next-turn half.
+    row(id::BAZAAR, 3, 0, 0),
+    row(id::FISHING_VILLAGE, 2, 0, 0).starts(2).pins(1),
+    row(id::MERCHANT_SHIP, 1, 0, 0).starts(1).pins(1),
+    // Next turn: the buy under the draw, or under the shuffle window and the draw again.
+    row(id::WHARF, 2, 0, 0).starts(3).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
