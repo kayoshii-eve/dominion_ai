@@ -7,6 +7,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 | 記号 | 出典 |
 |---|---|
 | NO p.N | `sources/rulebooks/Dominion-Nocturne-Rules.pdf`（2017 年の版）の N ページ目。コインの数はページの画像で読んだ |
+| NO2021 p.N | `sources/rulebooks/Nocturne~Rulebook~English~2021.pdf`（2021 年の版）の N ページ目 |
 | D2 p.N | `sources/rulebooks/text/Dominion2nd.txt` の N ページ目 |
 | AL p.5 | `sources/rulebooks/text/Dominion-Alchemy-Rules.txt` の Possession の項 |
 | ME p.3、p.14 | `sources/rulebooks/text/Dominion-Menagerie-Rules.txt` の Way と Way of the Mouse |
@@ -16,7 +17,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 | W祝福、W呪詛、Wドルイド、W人狼、Wプーカ、W封鎖、W無謀な | `sources/wiki-jp-crawl/text/` に保存した日本語のドミニオン wiki の同じ名前のページ |
 | BM詳細、IN屋敷、RC詳細、PO詳細、POトークン | [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号) |
 
-2017 年のルールブックより後の裁定は wiki のページから取る。この文書の札に触れる後の変更は、Necromancer（E2021）、Tracker と Crypt（E2022）、場を離れた Duration と、置いたまま使える札の範囲（E2025）、想定の場所にない札の移動と使用（E2019、E2021）である。2021 年版の文面の書き直しは、Necromancer のほかは、この文書の札の動きを変えない。2026 年 4 月のエラッタ（wiki の「2026年4月エラッタ」のページ）は Treasury と Royal Galley の変更で、この文書の札に触れない。効果のコインの数と獲得の上限は、文字の層に欠けるものがあるので、ページの画像で読んだ。「読み」と書いた所は、出典が直接は書いておらず、出典の決まりから導いたものである。
+2017 年のルールブックより後の裁定は wiki のページから取る。この文書の札に触れる後の変更は、Necromancer（E2021）、Tracker と Crypt（E2022）、場を離れた Duration と、置いたまま使える札の範囲（E2025）、想定の場所にない札の移動と使用（E2019、E2021）である。2021 年版の文面の書き直しは、Necromancer のほかは、この文書の札の動きを変えない。NO と NO2021 を読み比べても、違いは札の文面だけで、Necromancer の順（NO2021 p.7）のほかに規則の違いはなかった。2026 年 4 月のエラッタ（wiki の「2026年4月エラッタ」のページ）は Treasury と Royal Galley の変更で、この文書の札に触れない。効果のコインの数と獲得の上限は、文字の層に欠けるものがあるので、ページの画像で読んだ。「読み」と書いた所は、出典が直接は書いておらず、出典の決まりから導いたものである。
 
 コストと種別は `data/cards/nocturne/` と同じである。Deluded / Envious の札は、データでは `Envious / Deluded` という名前である。
 
@@ -285,7 +286,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 ### Necromancer（コスト 4、Action、NO p.7）
 
 - 準備: Zombie Apprentice、Zombie Mason、Zombie Spy を廃棄置き場に置く（NO p.3）。
-- 廃棄置き場の、表向きで Duration でない Action の札を1枚選び、そのターンの間だけ裏向きにしてから、廃棄置き場に置いたまま使う（E2021）。ターンの終わりに表に戻す。選べる札があれば強制である。
+- 廃棄置き場の、表向きで Duration でない Action の札を1枚選び、そのターンの間だけ裏向きにしてから、廃棄置き場に置いたまま使う（NO2021 p.7、E2021）。ターンの終わりに表に戻す。選べる札があれば強制である。
 - 使うのは札の個体ごとで、同じ名前が2枚あれば1枚ずつ使える。表向きの札がなければ何もしない。
 - 使った札は場にない。自分を動かす指示は失敗する。動かしたことを確かめる指示（Pixie）は働かず、確かめない指示（Tragic Hero の獲得）は働く。「場にある間」の効果は働かない（NO p.7）。
 - 別の Necromancer を使えるが、ふつうは役に立たない（NO p.7）。選んだ札は使う前に裏向きになるので、自分を使い続けることはできない（E2021）。
