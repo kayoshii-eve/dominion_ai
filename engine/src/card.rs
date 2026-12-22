@@ -391,7 +391,8 @@ impl<'a, C> Hook<'a, C> {
 
     /// In a `PLAY` hook: whether what this play sets up for a later turn stands. `at_next_turn` is
     /// dropped without a word when it does not (the second play by a Throne Room that is not in
-    /// play, Q-0020); a card that puts something aside until then asks.
+    /// play, Q-0020); a card that puts something aside until then asks, and so does a card that
+    /// registers only after a decision, which nothing drops (Barge).
     pub(crate) fn lasts(&self) -> bool {
         self.steps.lasts()
     }
@@ -666,6 +667,11 @@ impl<'a, C> Plan<'a, C> {
     /// A card a waiting effect set aside, back to its owner's hand.
     pub(crate) fn return_to_hand(&mut self, group: Group, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::Return { card, group })
+    }
+
+    /// Moves this card, the one `me` played, from play back to its pile (Horse), as `to_tavern`.
+    pub(crate) fn to_pile(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::MoveThis { me, to: Loc::Supply })
     }
 
     // --- Turn and other effects. ----------------------------------------------------------

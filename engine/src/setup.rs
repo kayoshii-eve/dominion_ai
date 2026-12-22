@@ -148,7 +148,7 @@ impl Runs {
 /// p.4 to p.6); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 100] = [
+const RUNS: [Runs; 107] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -322,6 +322,24 @@ const RUNS: [Runs; 100] = [
     // A Treasure: the look through the discard pile, the coins.
     row(id::PHILOSOPHERS_STONE, 2, 0, 0),
     row(id::VINEYARD, 0, 0, 0),
+    // Menagerie. The draw, the Action, the move to the pile.
+    row(id::HORSE, 3, 0, 0),
+    // The coin, then the gain and its window.
+    row(id::SUPPLIES, 2, 0, 0),
+    // Answer: the gain, then its window under `Gained`; `Gained` writes a gain for each of two
+    // types and the draw and the Action for the third: 5.
+    row(id::GROOM, 1, 5, 0),
+    // Answer: the trash, then its window under `Trashed`. The last pick, or `Trashed` for a card
+    // of six coins, writes the six benefits; the draw runs while the other five wait: 7.
+    row(id::SCRAP, 1, 7, 0).trashes(1),
+    // The draw, the Actions, the ask. Its answer is the discard of the hand, then the draw, which
+    // may shuffle: 2.
+    row(id::HUNTING_LODGE, 3, 2, 0),
+    // The coins, the two gains and their windows, the Actions.
+    row(id::PADDOCK, 4, 0, 0),
+    // The ask. Its answer: the draw over the Buy. Next turn: the Buy under the draw, or under
+    // the shuffle window and the draw again.
+    row(id::BARGE, 1, 3, 0).starts(3).pins(1),
     // The move to the mat, the pick: its move runs alone.
     row(id::ISLAND, 2, 1, 0),
     // The Actions, the choice: its move runs alone, or under the shuffle window and again.
@@ -371,6 +389,8 @@ const FIRST_HAND: u8 = 5;
 
 /// Will-o'-Wisps in the pile beside the Supply (Dominion-Nocturne-Rules p.2).
 const WISPS: u8 = 12;
+/// Horses in the pile beside the Supply (Dominion-Menagerie-Rules p.4).
+const HORSES: u8 = 30;
 /// Boons set aside face up for Druid (Dominion-Nocturne-Rules p.6).
 const DRUID_BOONS: usize = 3;
 
@@ -385,8 +405,11 @@ fn kingdom_pile_size(c: CardId) -> u8 {
 
 /// The cards of a pile beside the Supply.
 fn beside_size(c: CardId) -> u8 {
-    assert_eq!(c, id::WILL_O_WISP, "the only pile beside the Supply that a card of `RUNS` brings");
-    WISPS
+    match c {
+        id::WILL_O_WISP => WISPS,
+        id::HORSE => HORSES,
+        _ => unreachable!("no card of `RUNS` brings a {} pile", c.name()),
+    }
 }
 
 /// The deepest stack of frames a game reaches while `r` is played, not counting the plays it
@@ -643,9 +666,16 @@ impl Kingdom {
 
     /// What the kingdom's cards bring beside their own piles, Way of the Mouse's card included:
     /// its setup is done too (Dominion-Menagerie-Rules p.14).
-    fn companions(&self) -> impl Iterator<Item = Companion> + '_ {
+    /// Each once, however many cards bring it (the Horse pile).
+    fn companions(&self) -> impl Iterator<Item = Companion> {
         let cards = self.piles.as_slice().iter().copied().chain(self.mouse);
-        cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied())
+        let mut all: Vec<Companion> = Vec::new();
+        for c in cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied()) {
+            if !all.contains(&c) {
+                all.push(c);
+            }
+        }
+        all.into_iter()
     }
 
     /// Whether a card of the kingdom, or Way of the Mouse's card, has type `t`
@@ -1187,9 +1217,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            64,
+            70,
             "the whole base set, nineteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and the \
+             Menagerie cards"
         );
     }
 
@@ -1247,6 +1278,7 @@ mod tests {
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
+                _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
                 _ => vec![],
             };
             let mut s = start(&pile, 5);
@@ -1277,6 +1309,12 @@ mod tests {
         }
     }
 
+    /// A kingdom card that brings `pile` beside the Supply.
+    fn bringer(pile: CardId) -> &'static str {
+        let brings = |c: CardId| Impl::of(c).is_some_and(|i| i.companions().contains(&Companion::Pile(pile)));
+        RUNS.iter().map(|r| r.card).find(|&c| info(c).class == Class::Kingdom && brings(c)).expect("a bringer").name()
+    }
+
     /// Each value of each `RUNS` row either sets a bound in some kingdom or is slack in every
     /// kingdom. A copy of the table with that one value lowered by one is compared with the
     /// table on the kingdom of the row's card alone (the base piles alone for a basic card,
@@ -1300,6 +1338,7 @@ mod tests {
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
+                _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
                 _ if r.card == id::TOMB => vec!["Chapel"],
                 _ => vec![],
             };
@@ -1461,6 +1500,13 @@ mod tests {
             "Apprentice plan",
             "Apprentice cont",
             "Transmute plan",
+            "Horse plan",
+            "Supplies plan",
+            "Groom plan",
+            "Scrap plan",
+            "Hunting Lodge cont",
+            "Barge plan",
+            "Barge cont",
             "Island plan",
             "Island cont",
             "Native Village plan",
@@ -1978,6 +2024,42 @@ mod tests {
         println!("20,000 kingdoms of pool 38 with Werewolf: refused {refused}; worst accepted stack bound {worst}");
         println!("refused by: {why:?}");
         assert!(refused * 10 < 20_000, "{refused}");
+    }
+
+    /// The Menagerie cards' bounds beside a Village, and the kingdoms of pool 47 setup refuses
+    /// out of 20,000, by the reason. A Barge waits for its next turn; a Scrap trashes.
+    #[test]
+    fn menagerie_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        let plain = b(&["Village"]);
+        println!("Village {plain:?}");
+        for card in ["Supplies", "Groom", "Scrap", "Hunting Lodge", "Paddock", "Barge"] {
+            println!("with {card} {:?}", b(&["Village", card]));
+        }
+        assert_eq!(b(&["Village", "Barge"]).1 - plain.1, 2, "a put-off Barge of each player");
+
+        let mut rng = Rng::new(47);
+        let (mut refused, mut worst) = (0u32, (0, 0, 0));
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::MENAGERIE_POOL);
+            match k.capacity() {
+                Ok(()) => {
+                    worst =
+                        (worst.0.max(k.stack_bound()), worst.1.max(k.pending_bound()), worst.2.max(k.pinned_bound()))
+                }
+                Err(e) => {
+                    refused += 1;
+                    *why.entry(format!("{e:?}")).or_insert(0) += 1;
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 47: refused {refused}; worst accepted bounds {worst:?}");
+        println!("refused by: {why:?}");
+        assert!(refused * 20 < 20_000, "{refused}");
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

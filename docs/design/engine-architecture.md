@@ -276,7 +276,7 @@ impl After<Vassal> for Flipped {
    - 列はいつも値の順に並べる。同じ札の集まりが、置いた順によらず同じ値になる。観測は、相手の見ていない札を隠してから並べ直す。
    - 次のターンのフレームは大きさ 0 のままで、札を持たない。Haven の札は全部で1つの群に入り、保留効果は数を持つ1項目にまとまる。解決のたびに、群のどの札を手札に戻すかを持ち主が選ぶ。別々の Haven の順を選べる決まりと同じ結果になる。
    - 1回の使用の札をまとめて扱う効果（下の表）は、空いている番号の群を使用ごとに1つ取り、その番号（公開）を保留効果が持つ。
-3. **「この札」が、使用が置いた所にまだあれば動かす。** `Step::MoveThis { me, to }` の1つにした。`This::InPlay(r)` の記録だけを動かし、離れた札、Supply の札、脇の札では何もせず、`moved: 0` を返す。続きはその数で、動いたかどうかを知る。先は酒場マット、Island マット、廃棄置き場（廃棄の窓を開く）である。
+3. **「この札」が、使用が置いた所にまだあれば動かす。** `Step::MoveThis { me, to }` の1つにした。`This::InPlay(r)` の記録だけを動かし、離れた札、Supply の札、脇の札では何もせず、`moved: 0` を返す。続きはその数で、動いたかどうかを知る。先は酒場マット、Island マット、Horse の山（`Loc::Supply`）、廃棄置き場（廃棄の窓を開く）である。
 4. **戻す効果を失った脇の札。** 場にない Throne Room の2回目のように次のターンの効果が失われても、脇に置く指示は実行される（Q-0066）。この札は、プレイヤーごとに1つの区画 `Own::stranded`（相手が知っている分は `stranded_seen`、`Loc::Stranded`）に置く。戻す効果がないので、どの使用の札かは区別しない。脇に札を置く後のカード（Gear、Church、Crypt、Research、Archive、Cargo Ship など）も、戻す効果を失った札は全部この区画に入れる。持ち主が見られ（Possession の操る人も見る）、対局の終わりまで残って点に数える。費用は `State` が 252 バイト増えることと、`step` の命令数が多くて 2.7% 増え、`observe` が約 5% 遅くなることである（この区画のある頭とない頭を、共有の機械で比べた目安の値）。
 
 | 形 | 使う後のカード |
@@ -330,7 +330,7 @@ Treasure Map は行の区画の間で札を動かすだけなので、版 3 で�
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - 回答済みの問い（Q-0003 から Q-0013、Q-0015 から Q-0021 など）は、答えのとおりにエンジンが動く。答えが「分からない」だったものは、エンジンが決めた規則を仮定として置いた。[docs/rules/open-questions.md](../rules/open-questions.md) で未回答なのは Q-0026（Royal Carriage が使い直した Throne Room の残り方）で、Q-0014 は、まとめて出す途中で Merchant が働く時の問いだけが答えを待つ。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 100 行について導き、テストで測った最大と比べる。新しいカードを受け入れる単位は、行を足して式を確かめ、自己検査で測り直す。
+- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の全行について導き、テストで測った最大と比べる。新しいカードを受け入れる単位は、行を足して式を確かめ、自己検査で測り直す。
 
 ## 区画と乱数で確かめたこと
 
@@ -577,7 +577,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | エンジン `Window` | `when` が捨てる時の `Moved(card)` | 届かない（`unreached`） | 何枚かを一度に捨てる時の札は隠れる（p.7）。その窓は捨てる時に働く札がある時だけ開き、準備が受け入れる札にはない |
 | エンジン `Window` | `used`（解決した手札と場の源） | 全員 | 手札の源は Moat だけで、解決で自分を公開する（p.13） |
 | エンジン `Fire` | `Source::Card`（選んだ源の札） | 届かない | 窓が選んだ源は、すぐに解決する。決定を尋ねる源は基本セットにない |
-| エンジン `Deliver` | `Outcome::card`（手順が動かした札） | 廃棄と獲得は全員、ほかは届かない | 間に開いた窓の決定の間、フレームが持つ（Treasure Map の廃棄と、Locusts が廃棄した札に働く Tomb）。窓を開く移動は全部公開で（`turn.rs` の `moved_with_window` が確かめる）、廃棄と獲得は札を表で動かすので、`shown` を立てて全員が知る札とする（`Step::shows_its_card`）。ほかの手順の窓に働く札は、まだない |
+| エンジン `Deliver` | `Outcome::card`（手順が動かした札） | 廃棄と獲得は全員、ほかは届かない | 間に開いた窓の決定の間、フレームが持つ（Scrap と Treasure Map の廃棄と、Locusts が廃棄した札に働く Tomb）。窓を開く移動は全部公開で（`turn.rs` の `moved_with_window` が確かめる）、廃棄と獲得は札を表で動かすので、`shown` を立てて全員が知る札とする（`Step::shows_its_card`）。ほかの手順の窓に働く札は、まだない |
 | エンジン `Step` | `Gain` の `card`（獲得する山） | 全員 | p.8（獲得は公開）。効果が手順を2つ以上計画する時、獲得は決定の下で待つことがある |
 | エンジン `Step` | 札を名指すほかの 13 の手順の `card` | 届かない | 決定の前にこれらの手順を計画して残すカードは、準備が受け入れる札にない |
 | エンジン `Pay` | 買った札 | 全員 | p.5 |
@@ -733,7 +733,7 @@ Caravan、Outpost、Possession と、Possession が要る Potion を動かした
   - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4、Tomb の `fires` 1（{Bandit} か {Chapel} と Tomb で 7）、Council Room、Festival、Outpost、Ratcatcher の `plan` 3（6）、Famine の `plan` 3（{Werewolf} で 7）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Sentry、Will-o'-Wisp の `plan` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。
   - 保留効果: Outpost の `holds`（{Outpost} で 2）。
   - 固定: Band of Misfits、Caravan、Outpost、Overlord、Royal Carriage、Throne Room、Vassal の `pins` 1（11）。
-  - 残る 125 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 125 の名前の一覧を固定している。
+  - 残りの値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この値の名前の一覧を固定している。
 - 決定から使う Action が場の記録を見つけられない道: 準備は固定の上限が `IN_PLAY_CAP`（256）を超える王国を拒むので、256 の記録が全部生きていても、固定された記録は入る札を除いて 255 以下で、どれかを数に落とせる。届かないことを、上限の式と、256 の記録が全部生きている対局で Village が場に出るテスト（`an_action_played_from_the_decision_always_finds_an_in_play_record`）で示した。コードは変えていない。
 
 ### 決めたこと
@@ -838,9 +838,9 @@ Dominion2nd の PDF 6 ページ目は、同点ならターンの少ない方が�
 - 使用の名指し方: `Played` の窓は、`me.this` が `This::InPlay(r)` なら今までどおり `About::Play(r)`、置いたまま使う使用なら新しい `About::InPlace(種類)` で開く。窓が作る `Fired::play` は `PlayId { owner, card, host: None }` で、`PlayId::host` を `Option<PlayRef>` にした。「使った時」の効果は Supply の札の種類を読み、Band of Misfits を読まない。場の記録がないことは `host` が空であることで表し、カードは `PlayId::host` を読めない（`check_mutations.sh` の `card_reads_a_play_s_record`）。`Step::Replay` の `target` も `Option<PlayRef>` にした（Royal Carriage の単位 3 は、空の時に何もしない形で書いた）。採らなかった形: (1) `PlayId::host` に Band of Misfits の記録を入れる。`Me::host` と同じ意味になるが、使い直しの的が Band of Misfits になり、場にない使用を場の使用と区別できない。(2) `About::Play` に種類を足す。窓の欄が1バイト増え、`Attack` の窓まで形が変わる。(3) `About` に `Me` を持たせる。`Me` は 6 バイトで、フレームの 16 バイトの上限（`FRAME_MAX`）に収まらない。`PlayRef` と場の記録の表は変えていない。
 - `ActionResolved` の窓: `EngineFrame::Resolved` は `me.this` が `This::InPlay(r)` で、`r` がまだ場にある Action の時だけ窓を開く。置いたまま使う使用には開かないので、Royal Carriage は Supply の札に呼べず、内側の使用の終わりに Band of Misfits へ早く呼ぶこともできない（AD p.14、BM場外）。Band of Misfits の使用の終わりには、今までどおり開く。`NextPlay` も `me.this` を読む。場の記録の使用は、使い直しの種類を記録から取り、最後に記録の使用中の印を外す。置いたまま使う使用は種類を `This::Supply` から取り、使用中の印に触れない（印は外側の Band of Misfits の使用のもので、まだ終わっていない）。単位 1 のレビューが測った「`NextPlay` が使い直しの種類を `me.host` の記録から取る」所はこれで直った。
 - Attack の窓: 置いたまま使う Attack（Supply の Militia）の `AttackPlayed` の窓は `About::Play(me.host)` のままで、誰が影響を受けないかの印は Band of Misfits の記録に付く。印は使用ごとに消す（`plan_play` の `clear_unaffected`）ので、Throne Room で2回使っても混ざらない。
-- 自分を動かす指示: `Plan` の手順で `Me` を受け取り「この札」を動かすのは `to_tavern`、`to_island_mat`、`trash_this` だけである（`grep -n 'fn [a-z_]*(&mut self, [a-z]*: Me' engine/src/card.rs` は `to_tavern`、`to_island_mat`、`trash_this`、`hex_others`、`hold_until_next_turn`、`play_aside`、`become_card` を出し、動かすのはこの3つだけ）。ほかの移動は種類と区画で札を名指すが、受け入れる札のカードのコードで `Loc::InPlay` を名指す所はない（テストを除いて検索して 0 件）。`Step::MoveThis` は `me.this` を読み、`This::Supply` では何もしない。
+- 自分を動かす指示: `Plan` の手順で `Me` を受け取り「この札」を動かすのは `to_tavern`、`to_island_mat`、`to_pile`、`trash_this` だけである（`grep -n 'fn [a-z_]*(&mut self, [a-z]*: Me' engine/src/card.rs` は `to_tavern`、`to_island_mat`、`trash_this`、`to_pile`、`hex_others`、`hold_until_next_turn`、`play_aside` を出し、動かすのは初めの4つだけ）。ほかの移動は種類と区画で札を名指すが、受け入れる札のカードのコードで `Loc::InPlay` を名指す所はない（テストを除いて検索して 0 件）。`Step::MoveThis` は `me.this` を読み、`This::Supply` では何もしない。
 - 選べる札: `Choose::allows` は関数 `eligible` を呼ぶ。Action で、Command でも Duration でもなく（E25表）、コストが全部の部分で小さい（Q-0008）。Supply の札の種別とコストは `types_of` と `cost_of` で読む。Inheritance を買った人のターンの Estate は Command なので選べない。
-- Q-0020（ユーザーの答え B、2026-12-17）: 決める所は `Plan::play` の1つの `match` である。使う札（`by`）が場の記録なら、今までどおり使った札の `keeps` に入り、2回目からの使用も後のターンのものを残す。使う札が置いたまま使われた札（Supply の Throne Room）なら、`keeps` に何も足さず、`Step::Play::repeats_last` を偽にする。偽の時、2回目からの使用の `EngineFrame::Playing::lasts` が偽になり、フックが書いた後のターンのための項目（`next_turn` の保留効果と、場に残すだけの項目）を、その場で落とす（`Steps::drop_lasting`）。このターンのための項目（Merchant のような）は残す。Band of Misfits は `keeps` に入らないので、Clean-up で場を離れる。限界: 落とすのは、フックが直接書いた項目だけである。続き（`then`、決定の答え）から後のターンの項目を書く Duration は、受け入れる札にない。そうした札が入る単位は、`lasts` を続きまで運ぶか、保留効果の項目に印を付ける。また、手札の Throne Room が場を離れた後の使い直しの分を落とすこと（2025 年の規則の残りの場合）は、そうできる札が受け入れる札にないので作っていない。
+- Q-0020（ユーザーの答え B、2026-12-17）: 決める所は `Plan::play` の1つの `match` である。使う札（`by`）が場の記録なら、今までどおり使った札の `keeps` に入り、2回目からの使用も後のターンのものを残す。使う札が置いたまま使われた札（Supply の Throne Room）なら、`keeps` に何も足さず、`Step::Play::repeats_last` を偽にする。偽の時、2回目からの使用の `EngineFrame::Playing::lasts` が偽になり、フックが書いた後のターンのための項目（`next_turn` の保留効果と、場に残すだけの項目）を、その場で落とす（`Steps::drop_lasting`）。このターンのための項目（Merchant のような）は残す。Band of Misfits は `keeps` に入らないので、Clean-up で場を離れる。限界: 落とすのは、フックが直接書いた項目だけである。決定の答えから後のターンのことを書く札（Haven、Barge）は、使用の時の `Hook::lasts` を決定の型に持たせ、偽なら書かない。続き（`then`）から後のターンの項目を書く Duration は、受け入れる札にない。そうした札が入る単位は、同じように `lasts` を運ぶか、保留効果の項目に印を付ける。また、手札の Throne Room が場を離れた後の使い直しの分を落とすこと（2025 年の規則の残りの場合）は、そうできる札が受け入れる札にないので作っていない。
 - 準備の上限: `RUNS` の行は `plan` 1（選ぶ決定）、`cont` 1（答えの手順）、`pins` 1、新しい列 `in_place`。Band of Misfits は何も `keeps` しないので、使用中の間だけ自分を固定する（Vassal と同じ 1）。`in_place` の札の1枚は、入れ子の使用の鎖で2段になる（自分と、置いたまま使う使用。同じ Supply の Throne Room は鎖の中で何度も使える）。`card_players` はそれを2倍に数える。Band of Misfits だけの王国の `stack_bound` は 25（`the_stack_bound_follows_the_deepest_kind`）、`pinned_bound` は 11。固定の上限が最も大きい王国は、Throne Room、Vassal、Caravan、Outpost、Band of Misfits で 51、Royal Carriage を足して 61 で、どちらも `IN_PLAY_CAP`（256）より小さい（`each_copy_pins_the_records_of_its_row`）。
 - 検査の組: `selfcheck::KINGDOM_CARDS` の最後に Band of Misfits を足した（31 種）。`selfcheck::pool(30)` は Band of Misfits の前の並びを出す。自己検査は、Band of Misfits の選んだ札の使用を、選んだ札の1回の使用として数える（`plays_of`）。選べる山が1つだけの時は、実行のループが自分で答え、決定を返さない（`auto_single`）。この単位の最初の 100,000 局の実行（シード 20261216）は、その使用を数えずに `invariant_failures=32`（Uniform）と `98`（Greedy）を出した（最初の例 `game 266: Remodel played 1 times, counted 0`）。そこで、測る `Steps` が、ループが自分で答えた決定と答えを記録し（`Steps::take_auto`。測らない時は何も記録せず、対局は変わらない）、自己検査がそれも数えるようにした（テスト `a_choice_the_run_loop_makes_itself_is_counted`）。行 `misfits` の数も、ループが自分で答えた選択を数える（記録に、その時のターンの種類と、選択を問うた札の使用を足した。`Auto`。テスト `the_misfits_counters_count_a_choice_the_run_loop_makes_itself`）。Band of Misfits が使われた時だけ行 `misfits` を出す（使った対局、Supply の Throne Room と Ratcatcher を選んだ回数、Throne Room が手札の Band of Misfits を使った回数、Supply の Throne Room が手札の Duration を使った回数、Possession のターンの選択）。
 - 照合（`verify_turns::natural`）: 照合の対局も 31 種から選ぶ。照合の `Tracker` に、Band of Misfits の選んだ札（Supply の Throne Room なら、場にない Throne Room の1回の問い）と、Supply の Throne Room が2回使う Caravan の2回目の引きを失うこと（Q-0020 の答え B と E25持続 の読み）を足した。あわせて、実行のループが自分で答えた決定も `Tracker` に渡す（`Steps::take_auto`）。選べる山が1つの時の Band of Misfits の選択は決定として返らないためである。
@@ -1382,7 +1382,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 47 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
+- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札である（Pooka を含む）。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1465,6 +1465,18 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`HexRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。Night に使った Werewolf の指示1回に Hex が1枚で、守られていなければ相手がそれを受けること。まだ出ていない Hex が山にあること。各プレイヤーの State が、受けた Hex の言うとおりであること。Deluded と Envious が持ち主の Buy フェイズの始めに返り、そのターンの印だけが立つこと。Debt で買えるものがない時は、1手が State を返したターンを終えて次のターンで止まるので、返った行いがどのターンのものかは、`Journal` が持つターンの始めの印で分ける（`Journal::latest_turn_seen_by`。札を1枚も動かさない Clean-up は行いを残さないので、境目に使えない）。Deluded を返したターンに Action を買わず、Night に財宝も購入もないこと。終わった対局の点から、Miserable が 2 点、Twice Miserable が 4 点を引くこと。Haunting で戻した札を相手が知らず、Famine の後の山札の位置を誰も知らないこと。使用と使用の間に、脇に置いたままの札がないこと。
 - Locusts と War が廃棄した札は、答えが名指さないので、ログから数えて Tomb のトークンの記録（`TrashRecord`）に足す。
 - 観測の確かめ（`obscheck`）は、めくった Hex を見えた出来事として読む。Famine が混ぜて戻した札は、ほかのシャッフルした札と同じく忘れてよい（「知っていることと忘れること」）。
+
+## Menagerie のカードの単位
+
+規則は [cards/menagerie.md](../rules/cards/menagerie.md)。動かすのは Horse と、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge である。Event、Way（Way of the Mouse を除く）、Exile は動かさない。
+
+- Horse の山: Will-o'-Wisp と同じ `Companion::Pile` で、Supply の外の 30 枚である。どの札が連れてくるかは、札の `COMPANIONS`（`horse::BRINGS`）だけが言う。何枚の札が連れてきても、準備は山を1つ置く。Horse は `Step::MoveThis`（`Plan::to_pile`）で場から山に戻り、場にない札は戻らない。
+- 後のターンの効果: Barge は次のターンの効果を決定の後で登録するので、使用の時の `Hook::lasts` を決定（`barge::Timing`）が持つ。場にない Throne Room がした2回目の使用は、登録しない（Q-0020）。
+- Scrap の利益は、カードの項の順に1つずつ選ぶ。利益の組ごとに道は1つである。
+- 容量: {Village} の上限（積み、保留効果、場の記録）は (5, 0, 1) で、1枚ずつ足すと Supplies (6, 0, 1)、Groom (7, 0, 1)、Scrap (9, 0, 1)、Hunting Lodge (6, 0, 1)、Paddock (7, 0, 1)、Barge (6, 2, 11) になる。プール 47 の王国 20,000 は準備が全部受け入れ、最大は (252, 14, 115) である（テスト `menagerie_bounds_and_the_kingdoms_setup_refuses`）。`State` の大きさは変わらない。
+- 自己検査のプール 47（`MENAGERIE_POOL`）: プール 40 と Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge。10 山を 52 種から引く。40 までのプールの対局は変わらない。
+- 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock、Hunting Lodge が増やす Action、Buy、コイン、Silver は手ごとに比べる。Hunting Lodge で手札を引き直した時は、引き直しの直後の手札の枚数が、5 枚か、手札と山札と捨て札にあった枚数の少ない方であることを確かめる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
+- Barge の次のターンの選択は `OwedRecord` が数え、始まったターンの Buy と手札の枚数を比べる。
 
 ## 符号化の行の単位
 
