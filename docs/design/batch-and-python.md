@@ -303,7 +303,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は王国カードの全部 `selfcheck::KINGDOM_CARDS`。`full` は、候補のどの札を入れた対局も `encode::check_setup` が受け入れる一番大きい候補で、CI はこれを使う。それより大きい候補が断られた時は、番号と理由を出す）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は、候補のどの札を入れた対局も `encode::check_setup` が受け入れる一番大きい候補で、CI はこれを使う。それより大きい候補が断られた時は、番号と理由を出す。今は Druid のある候補 38 と Tomb のある候補 37 が断られて 36 を走らせるので、Pooka はこの検査に出ない。Pooka と Cursed Gold の行は、単体テスト `a_row_gives_back_a_deck_with_an_heirloom` が読み戻す）:
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。

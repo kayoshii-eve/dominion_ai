@@ -1938,8 +1938,8 @@ mod tests {
     const COMPARED: u64 = 40_000;
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
-    /// pairs, every decision kind with each player deciding, every card the engine runs named
-    /// by a choice (100 times; Possession, which random agents buy late and pairs seldom reach,
+    /// pairs, every decision kind with each player deciding, every card of the default
+    /// pool (`KINGDOM_CARDS`) and the basic cards named by a choice (100 times; Possession, which random agents buy late and pairs seldom reach,
     /// 20 times, and `possessed_worlds` covers its turns), and at every first visible difference
     /// the observations differ. Most pairs
     /// start as different worlds, and some are told apart (the second review of pull request 18,
