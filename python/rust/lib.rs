@@ -110,6 +110,7 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::RuleUnknown => "the rule that chooses kingdoms is not known".to_string(),
         SetupError::Mouse { card: Some(c), why } => format!("{} cannot be Way of the Mouse's card: {why}", c.name()),
         SetupError::Mouse { card: None, why } => format!("Way of the Mouse: {why}"),
+        SetupError::Way { card, why } => format!("{}: {why}", card.name()),
         SetupError::Trait { card, why } => format!("Trait: {}: {why}", card.name()),
         SetupError::NotEncoded { card, why } => {
             format!("the engine runs {}, but {why}: such a game has no encoded row yet", card.name())
