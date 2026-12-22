@@ -53,7 +53,8 @@ pub const BASE_SET: [&str; 26] = [
     "Workshop",
 ];
 
-/// The kingdom cards the run loop runs: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
+/// The default pool: every kingdom card the run loop runs except Pooka, which pool 37 adds with
+/// Tomb. In order: the base set, Caravan and Outpost (Seaside2nd p.4, p.5)
 /// and Possession (Dominion-Alchemy-Rules p.5) in alphabetical order, then each card a later
 /// unit made playable, in the order they came: Ratcatcher (Dominion-Adventures-Rules p.14) and
 /// Band of Misfits (Dominion-Rules-DarkAges p.5), Royal Carriage (Dominion-Adventures-Rules

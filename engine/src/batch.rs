@@ -2362,7 +2362,7 @@ mod tests {
         }
     }
 
-    /// Over every kingdom card setup accepts, and in kingdoms with Outpost and Possession played by
+    /// Over the default pool, and in kingdoms with Outpost and Possession played by
     /// the greedy agent, where the final turn number counts extra turns and the normal turns do
     /// not.
     #[test]

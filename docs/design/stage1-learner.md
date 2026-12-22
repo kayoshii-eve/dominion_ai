@@ -9,7 +9,7 @@ AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で�
 計算機は Apple M1（8 コア、16 GiB）。別のエージェントが隣でビルドしていた。命令は `python/` で `UV_PYTHON_DOWNLOADS=never UV_OFFLINE=1` の下で動かした。測る道具は [python/bench/learner_budget.py](../../python/bench/learner_budget.py) で、3つの部分を持つ。
 
 - `uv run --locked python bench/learner_budget.py problem --games 2000 --learner <money|smithy> [--kingdom <組>] [--all-decisions]`（以下 P）: 固定の bot を学習者の席に置いて 2,000 局を終え、学習者の行だけを数える。`money` は `dominion.policies.BigMoney`、`smithy` は `dominion.bots.BigSmithy`。`--all-decisions` は `auto_single` を切る。
-- `... problem --games 500 --learner uniform --kingdom random`（以下 PU）: 一様に選ぶ学習者、準備が受け入れる札から対局ごとに無作為の王国、500 局。
+- `... problem --games 500 --learner uniform --kingdom random`（以下 PU）: 一様に選ぶ学習者、準備が受け入れる札から対局ごとに無作為の王国、500 局。値はコミット 82b139e の 33 枚の候補で測った。候補が増えると同じ種でも王国が変わる。
 - `... speed --sizes 64,256,1024 --seconds 20 --seed <1|2>`（以下 S）: 下の網を NumPy で学習者に置き、行の数ごとに 20 秒回す。4回動かした。回 1 と回 2 は種 1 と種 2 で、各回の前後の 1 分の load average は 2.1 から 4.2（命令の前後の `uptime`）。回 3 は別の測定者の再測定で、256 行だけ、種 1、load 7.5。回 4 は種 1 で、前後の load は 9.7 と 12.2（別のエージェントのビルドが隣で動いていた）。
 - `... rollout --games 200`（以下 R）: 1局の取っ手 `Game` で、BigMoney と空席が1決定ずつ対局の終わりまで進む。
 - `... goal2 --learner 名前 --seed 種`（以下 G）: 固定の規則を学習者の席に置き、First Game の番号 0 から 1,999 の 2,000 局を `dominion.evaluate` で測る（目標 2、上限は自分の 100 ターン）。名前は `money`、`money-greening`、`smithy`、`smithy-plain`、`militia`、`militia-plain`、`smithy-pure`。
