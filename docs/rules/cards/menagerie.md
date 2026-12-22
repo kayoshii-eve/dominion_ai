@@ -2,7 +2,7 @@
 
 Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Way of the Mole、Mouse、Owl、Ox、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
 
-手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
+手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。エラッタの後の 2025 年の版（`sources/rulebooks/text/Menagerie_(expansion)~Rulebook~English~2025.txt`、以下 ME25）も手元にあり、ページの並びは同じである。規則の違いは、場を離れた Duration が後の効果を失うこと（p.2）、Cavalry で Action フェイズに戻る時に「Buy フェイズの終わり」の能力が働くこと（p.7）、Way of the Mouse の脇の札が Duration でないこと（p.14）で、どれもこの文書の規則と合う。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
 
 出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。Way of the Mouse のモデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way の選択（`ChooseWay`）と脇の札の使用（`Step::PlayAside`）を動かす。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` にある。
 
@@ -84,7 +84,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 
 ## Way of the Mouse
 
-- 準備: この対局の王国にない、コストが 2 コインか 3 コインで Duration でない王国の Action の札を1枚、脇に置く。その札の準備も行う（ME p.14、E25表）。
+- 準備: この対局の王国にない、コストが 2 コインか 3 コインで Duration でない王国の Action の札を1枚、脇に置く。その札の準備も行う（ME25 p.14、E25表）。
 - Way として使うと、脇の札を、脇に置いたまま使う（ME p.14、E25表）。
 - 脇の札は場にないので、自分を動かす指示は失敗する（ME p.14 の Embargo の例）。区切り線の下の文（準備を除く）は何もしない（ME p.14）。
 - Way に使った札（手札から使った札）は場に出ている。その使用は、その札の使用として数える。脇の札の使用も1回の使用である（ME p.3 と ME p.14 からの読み。直接書いた出典はない）。
@@ -103,7 +103,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - **Bounty Hunter**（コスト 4、Action、ME p.7）: +1 アクションの後、手札を1枚 Exile する（必須）。その札の写しがマットにその1枚だけなら +3 コイン。手札がなければ Exile せず、コインもない。Exile した札は公開である。Throne Room の2回目は、別の札を Exile する。
 - **Camel Train**（コスト 3、Action、ME p.7）: 使った時、Supply の勝利点でない札を1枚 Exile する（必須。Curse も選べる）。下の段: これを獲得した時、Supply の Gold を1枚 Exile する（必須。Gold の山が空なら何もしない）。どちらも獲得ではなく、公開である。Possession で操る人が獲得した時は、操る人のマットに Gold が置かれる（読み）。Band of Misfits などが Supply の Camel Train を置いたまま使う時は、その札自身も Exile できる（Band of Misfits のページ）。
 - **Cardinal**（コスト 4、Action・Attack、ME p.7）: +2 コイン。ほかの各プレイヤーは山札の上の2枚を公開し、コストが 3 から 6 コインの札が1枚あれば Exile し、残りを捨て札にする。2枚とも当てはまる時は、攻撃される側がどちらを Exile するか選ぶ。当てはまる札がなければ2枚とも捨てる。山札が足りなければ捨て札を切り直し、それでも足りなければある分を公開する。Potion や Debt を含むコストは範囲の外である（Dominion-Alchemy-Rules の p.3、EM p.4）。公開した2枚は両方が見る。山札から捨てる札は Village Green を使える。Moat で防げる。
-- **Cavalry**（コスト 4、Action、ME p.7）: Horse を2枚獲得する。下の段: これを獲得した時、2 枚引いて +1 購入を得て、自分の Buy フェイズなら Action フェイズに戻る。この能力は Cavalry の使用ではなく、札は場に出ない。戻る時は「Buy フェイズの終わり」の能力が働く（2022 年版エラッタのページ）。戻っても残りのアクションは増えず、ターンの始めの効果は繰り返さない。次に Buy フェイズに入ると、Buy フェイズの始めの能力（Arena）はもう一度起きる（ME p.7、EM p.12）。札を買って戻った時は、次の Buy フェイズでまた財宝を出せる（同じ戻り方をする Villa の解説、EM p.11）。Event を買った後は Q-0121。相手のターンに獲得した時は引いて +購入を得るだけである。
+- **Cavalry**（コスト 4、Action、ME p.7）: Horse を2枚獲得する。下の段: これを獲得した時、2 枚引いて +1 購入を得て、自分の Buy フェイズなら Action フェイズに戻る。この能力は Cavalry の使用ではなく、札は場に出ない。戻る時は「Buy フェイズの終わり」の能力が働く（ME25 p.7、2022 年版エラッタのページ）。戻っても残りのアクションは増えず、ターンの始めの効果は繰り返さない。次に Buy フェイズに入ると、Buy フェイズの始めの能力（Arena）はもう一度起きる（ME p.7、EM p.12）。札を買って戻った時は、次の Buy フェイズでまた財宝を出せる（同じ戻り方をする Villa の解説、EM p.11）。Event を買った後は Q-0121。相手のターンに獲得した時は引いて +購入を得るだけである。
 - **Coven**（コスト 5、Action・Attack、ME p.7）: +1 アクション、+2 コイン。ほかの各プレイヤーは Supply の Curse を1枚 Exile する。Curse の山が空で Exile できなければ、マットの Curse を全部捨て札にする（ME p.3 の捨てること）。ターンの順に処理するので、ある人は Exile し、次の人は捨てることがある。Exile は獲得ではないので、Curse の獲得に反応する札は働かない。Moat で防げる。
 - **Destrier**（コスト 6*、Action、ME p.8）: 2 枚引き、+1 アクション。下の段: 自分のターン中は、そのターンに自分が獲得した札1枚につきコストが 1 下がる。数えるのはターンの持ち主の獲得だけで、相手に獲得させた札は数えない。Possession のターンはターンの持ち主の獲得がないので、下がらないと読む（獲得は操る人のものになる）。
 - **Displace**（コスト 5、Action、ME p.8）: 手札を1枚 Exile し（必須）、その札と名前が違い、コストがその札より 2 コインまで高い札を獲得する（安い札でよい）。手札がなければ何もしない。Exile した札は公開である。Potion と Debt を含むコストの比べ方は [alchemy.md](alchemy.md) と [empires.md](empires.md)。
