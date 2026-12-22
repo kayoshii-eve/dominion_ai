@@ -214,7 +214,7 @@ mod tests {
         // The card a world does not hold lies unseen in the same player's deck, so that the
         // Supply is the same in both.
         let worlds = |mine: [CardId; 2], theirs: [CardId; 2], discards: bool| {
-            let mut g = Game::new(&PILES);
+            let mut g = Game::with(&PILES, crate::state::Rules { auto_single: false }, 17);
             let c = id::COPPER;
             g.arrange(P0, &[id::VAULT, id::ESTATE, mine[0]], &[c, c, mine[1]], &[], &[]);
             g.arrange(P1, &[id::DUCHY, id::DUCHY, theirs[0]], &[id::GOLD, id::GOLD, theirs[1]], &[], &[]);
