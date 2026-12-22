@@ -442,7 +442,10 @@ impl Kinds {
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 1] = [(id::ISLAND, "encoding version 3 has no field for the Island mats")];
+const NO_FIELD: [(CardId, &str); 2] = [
+    (id::ISLAND, "encoding version 3 has no field for the Island mats"),
+    (id::NATIVE_VILLAGE, "encoding version 3 has no field for the Native Village mats"),
+];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
@@ -1190,8 +1193,10 @@ mod tests {
     #[test]
     fn a_game_with_a_mat_is_refused_by_the_encoding_and_not_drawn_for_it() {
         use crate::selfcheck::kit::Game;
+        use crate::state::Rules;
+        let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
         let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
-        for (want, g) in piles {
+        for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
             for viewer in [P0, P1] {
                 match check_setup(&g.s.observe(viewer)) {
                     Err(SetupError::NotEncoded { card, why }) => {
