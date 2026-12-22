@@ -106,9 +106,8 @@ def evaluate_goals(
     """Plays games 0 to ``games`` - 1 of ``seed`` on ``kingdom`` (ten card names) with
     ``policy(obs, mask) -> actions`` as the learner of ``dominion.solitaire.Driver``, up to
     ``rows`` at a time, and returns every goal of ``GOALS`` from those same games."""
-    # A turn number counts both seats' turns. One past 2 * cap lets either seat finish its turn
-    # ``cap``: a gain in the step that crosses the limit would be lost with the cut game.
-    env = VecEnv(min(rows, games), seed, kingdom=kingdom, turn_limit=2 * cap + 1)
+    # A turn number counts both seats' turns, so 2 * cap gives either seat its own turn ``cap``.
+    env = VecEnv(min(rows, games), seed, kingdom=kingdom, turn_limit=2 * cap)
     driver = Driver(env)
     finished: list[Ended | None] = [None] * games
     left = games
