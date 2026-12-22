@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn the_second_trash_is_required() {
         let mut g = chosen(2, &[id::STEWARD, id::ESTATE, id::COPPER, id::GOLD]);
-        g.step(card(id::ESTATE));
+        g.step(card(id::COPPER));
         g.refused(Choice::Stop);
     }
 }
