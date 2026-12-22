@@ -602,6 +602,11 @@ expect aside_play_uncounted_in_a_replay "test result: FAILED" \
 expect window_open_after_the_card_left_play "test result: FAILED" \
   "edit src/cards/adventures/royal_carriage.rs 's/f\.play\.is_some_and\(PlayId::in_play\)/f.play.is_some()/'" \
   "a_replay_that_moves_the_card_to_the_mat_closes_its_window it_is_called_after_an_action_that_left_play"
+# The self-check's record of a card that left play by its own instructions while another copy
+# stays by the Way: it must give that copy's play no window.
+expect record_window_for_a_copy_that_left "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::RATCATCHER, id::ISLAND, id::TREASURE_MAP\]/id::RATCATCHER, id::RATCATCHER, id::RATCATCHER]/'" \
+  "a_copy_that_left_play_gets_no_window_while_another_copy_stays"
 # Encoding version 2 (m1-encoding-v2): setup refusing a game with a landscape; the other player's
 # Debt written where a player's own belongs; the card under an Estate token off by one in the
 # row; Way of the Mouse's card left out of the row; the landscape list in the engine's order and
@@ -1314,6 +1319,9 @@ expect sentry_trashes_the_first_card_at_its_fate "test result: FAILED" \
 expect sentry_discards_before_it_trashes "test result: FAILED" \
   "edit src/cards/dominion/sentry.rs 's/(    match trash\[\.\.\] \{.*?\n    \}\n)(    match discard\[\.\.\] \{.*?\n    \}\n)/\$2\$1/s'" \
   "sentry_discards_after_the_trash_and_what_it_sets_off"
+expect sentry_names_the_card_it_discards_after_a_trash "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/\[_\] => \{\n            p\.discard_from_deck\(owner, 0\);/[card] => {\n            p.discard(owner, card, Loc::DeckTop(owner, 1));/'" \
+  "the_card_sentry_discards_after_a_trash_is_hidden_until_then"
 expect a_draw_of_a_card_looked_at_not_compared "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/\(!kept\)\.then/(false \&\& !kept).then/'" \
   "the_trigger_record_reports_each_difference"
