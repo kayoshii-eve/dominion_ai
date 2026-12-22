@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 83] = [
+const RUNS: [Runs; 85] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -304,6 +304,10 @@ const RUNS: [Runs; 83] = [
     // The Action, the move. Called, the ask; its answer's trash, then the trash window under
     // the gain ask.
     row(id::TRANSMOGRIFY, 2, 0, 0).starts(2).trashes(1),
+    // The move to the Tavern mat.
+    row(id::DISTANT_LANDS, 1, 0, 0),
+    // The ask; its answer is one step.
+    row(id::MISER, 1, 1, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1121,9 +1125,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            61,
+            63,
             "the whole base set, fifteen Seaside cards, Treasure Trove, Artificer, Magpie, Trade, Dungeon, Amulet, Guide, \
-             Transmogrify, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+             Transmogrify, Distant Lands, Miser, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1379,6 +1383,9 @@ mod tests {
             "Amulet starts",
             "Guide starts",
             "Transmogrify plan",
+            "Distant Lands plan",
+            "Miser plan",
+            "Miser cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

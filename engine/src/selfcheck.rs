@@ -200,15 +200,25 @@ const SEASIDE: [&str; 13] = [
 ];
 
 /// `SEASIDE_POOL` and the Adventures cards that needed nothing new of the kernel: pool 46.
-pub const ADVENTURES_A_POOL: [&str; 60] = joined(&SEASIDE_POOL, &ADVENTURES_A);
+pub const ADVENTURES_A_POOL: [&str; 62] = joined(&SEASIDE_POOL, &ADVENTURES_A);
 
-const ADVENTURES_A: [&str; 8] =
-    ["Treasure Trove", "Artificer", "Magpie", "Trade", "Dungeon", "Amulet", "Guide", "Transmogrify"];
+const ADVENTURES_A: [&str; 10] = [
+    "Treasure Trove",
+    "Artificer",
+    "Magpie",
+    "Trade",
+    "Dungeon",
+    "Amulet",
+    "Guide",
+    "Transmogrify",
+    "Distant Lands",
+    "Miser",
+];
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 61] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &ADVENTURES_A);
+pub const EVERY_CARD: [&str; 63] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &ADVENTURES_A);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -2429,7 +2439,9 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
     [Player::P0, Player::P1].map(|p| {
         let owned = cards_of(s, p);
         let cards: i16 = owned.iter().map(|(k, n)| value(s.id(k), owned.total()) * n as i16).sum();
-        cards + s.tokens[p.index()].vp
+        // Distant Lands scores only on the mat (Dominion-Adventures-Rules p.11).
+        let far = s.slot_of(id::DISTANT_LANDS).map_or(0, |k| i16::from(s.count(Loc::Tavern(p), k)));
+        cards + 4 * far + s.tokens[p.index()].vp
     })
 }
 

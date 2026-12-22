@@ -78,6 +78,8 @@ pub(crate) trait Behavior: Sized + 'static {
     /// Victory, Curse: the points one copy is worth to its owner at game end. State: the points
     /// to a player who holds it, counted once per player (Miserable).
     const SCORE: Option<ScoreFn> = None;
+    /// Victory: `SCORE` counts only the copies on their owner's Tavern mat (Distant Lands).
+    const SCORES_ON_MAT: bool = false;
     /// Reactions, Reserve calls, Landmark triggers, the start-of-Buy-phase rule of a State.
     const TRIGGERS: &'static [Trigger<Self>] = &[];
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
@@ -552,6 +554,11 @@ impl<'a, C> Plan<'a, C> {
     /// Hand to the open set-aside group, face up.
     pub(crate) fn set_aside(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::SetAside { player: p, card })
+    }
+
+    /// Hand to the Tavern mat (Miser's Copper). Public.
+    pub(crate) fn hand_to_tavern(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::HandToTavern { player: p, card })
     }
 
     /// Discards the `i`-th card from the top of `p`'s deck, face up.
@@ -1097,6 +1104,10 @@ macro_rules! registry {
 
             pub(crate) fn keep_until_cleanup(self) -> bool {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::KEEP_UNTIL_CLEANUP ),* }
+            }
+
+            pub(crate) fn scores_on_mat(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::SCORES_ON_MAT ),* }
             }
 
             pub(crate) fn once_per_game(self) -> bool {

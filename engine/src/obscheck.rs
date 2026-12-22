@@ -931,6 +931,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
+        Step::HandToTavern { player, .. } => ("to the mat", player, arrived(before, after, Loc::Tavern(player))),
         Step::Play { owner, card, from, .. } => {
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })

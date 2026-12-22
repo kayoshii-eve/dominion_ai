@@ -664,6 +664,8 @@ pub(crate) enum Move {
     DiscardToDeckShown(Slot),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
+    /// Hand to the Tavern mat (Miser's Copper). Public.
+    ToTavern(Slot),
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
@@ -729,6 +731,7 @@ impl Move {
             | Move::RevealTopdeck(_)
             | Move::DiscardToDeckShown(_)
             | Move::SetAside(_)
+            | Move::ToTavern(_)
             | Move::DiscardFromDeck(_)
             | Move::TrashFromDeck(_)
             | Move::TrashMany(_)
@@ -955,6 +958,7 @@ impl Zones {
                 self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick)
             }
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
+            Move::ToTavern(card) => self.mv(Loc::Hand(p), card, Loc::Tavern(p), l, pick),
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
             Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
@@ -3291,7 +3295,8 @@ mod tests {
         Shuffle,
         Cleanup,
         ReturnFromPlay,
-        Inherit
+        Inherit,
+        ToTavern
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -3417,11 +3422,12 @@ mod tests {
                         Move::Discard(k, from)
                     }
                 }
-                "Topdeck" | "RevealTopdeck" | "SetAside" => {
+                "Topdeck" | "RevealTopdeck" | "SetAside" | "ToTavern" => {
                     let Some(k) = self.one_of(&self.present(Loc::Hand(p))) else { return false };
                     match VERBS[v] {
                         "Topdeck" => Move::Topdeck(k),
                         "RevealTopdeck" => Move::RevealTopdeck(k),
+                        "ToTavern" => Move::ToTavern(k),
                         _ => Move::SetAside(k),
                     }
                 }
@@ -3561,6 +3567,7 @@ mod tests {
                 "Topdeck" => Move::Topdeck(any(self, Loc::Hand(p))?),
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
+                "ToTavern" => Move::ToTavern(any(self, Loc::Hand(p))?),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
@@ -3800,7 +3807,7 @@ mod tests {
         fn any_move(&mut self, verb: &str, p: Player) -> Option<Move> {
             let at = self.loc();
             let card = match verb {
-                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" => self.near(Loc::Hand(p)),
+                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToTavern" => self.near(Loc::Hand(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "Trash" | "Discard" => self.near(at),
@@ -3827,6 +3834,7 @@ mod tests {
                 "DiscardToDeck" => Move::DiscardToDeck(card),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(card),
                 "SetAside" => Move::SetAside(card),
+                "ToTavern" => Move::ToTavern(card),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
                 "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
@@ -3947,7 +3955,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 26] = [
+    const TWO_WORLD_VERBS: [&str; 27] = [
         "Draw",
         "Look",
         "Reveal",
@@ -3974,11 +3982,12 @@ mod tests {
         "DeckToDiscard",
         "Shuffle",
         "Cleanup",
+        "ToTavern",
     ];
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 12] = [
+    const SHOWS_ITS_CARD: [&str; 13] = [
         "Reveal",
         "RevealTop",
         "RevealInPlace",
@@ -3991,6 +4000,7 @@ mod tests {
         "SetAside",
         "DiscardFromDeck",
         "TrashFromDeck",
+        "ToTavern",
     ];
 
     /// One of two games with the same public history and different hidden cards.
@@ -4049,6 +4059,7 @@ mod tests {
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?),
                 "SetAside" => Move::SetAside(self.one_in(hand)?),
+                "ToTavern" => Move::ToTavern(self.one_in(hand)?),
                 "DiscardFromDeck" => Move::DiscardFromDeck(from_deck),
                 "TrashFromDeck" => Move::TrashFromDeck(from_deck),
                 "PlaceKnown" => {

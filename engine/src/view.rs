@@ -61,6 +61,7 @@ pub enum Verb {
     /// From play to the card's Supply pile, in Clean-up (Reckless).
     ReturnFromPlay,
     Inherit,
+    ToTavern,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -96,6 +97,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(_) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
+        Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
         Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
@@ -395,6 +397,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::PlaceKnown => 27,
         Verb::LeavePlay => 28,
         Verb::ReturnFromPlay => 29,
+        Verb::ToTavern => 30,
     }
 }
 
@@ -612,7 +615,7 @@ mod tests {
     use crate::zones::Loc as L;
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 30;
+    const MOVES: usize = 31;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -649,6 +652,7 @@ mod tests {
             Move::Cleanup(_) => 27,
             Move::Inherit(_) => 28,
             Move::ReturnFromPlay(..) => 29,
+            Move::ToTavern(_) => 30,
         }
     }
 
@@ -694,6 +698,7 @@ mod tests {
             Move::DiscardToDeck(k),
             Move::DiscardToDeckShown(k),
             Move::SetAside(k),
+            Move::ToTavern(k),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
             Move::PlaceKnown(k, 0),
