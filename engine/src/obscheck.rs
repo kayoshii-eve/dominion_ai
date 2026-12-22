@@ -1280,6 +1280,7 @@ fn played(d: &Decision, c: Choice) -> Option<CardId> {
         (Asker::Turn(Phase::Action | Phase::Treasure), 0, Choice::Card(card)) => Some(card),
         (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM => Some(card),
         (Asker::Card(by), 1, Choice::Card(card)) if by == id::VASSAL => Some(card),
+        (Asker::Card(by), step, Choice::Card(card)) if crate::selfcheck::plays_picked(by, step).is_some() => Some(card),
         _ => None,
     }
 }

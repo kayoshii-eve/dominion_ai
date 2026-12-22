@@ -109,10 +109,13 @@ struct Runs {
     /// Its hook plays a Supply card where it lies (Band of Misfits): in a chain of plays that
     /// play is a level of its own, below whatever the Supply card plays.
     in_place: bool,
+    /// Frames its continuation keeps below a play it started, over the play's `Resolved`
+    /// (First Mate's next pick).
+    under: usize,
 }
 
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
-    Runs { card, plan, cont, fires, trashes: 0, starts: 0, pins: 0, holds: false, in_place: false }
+    Runs { card, plan, cont, fires, trashes: 0, starts: 0, pins: 0, holds: false, in_place: false, under: 0 }
 }
 
 impl Runs {
@@ -135,6 +138,10 @@ impl Runs {
     const fn in_place(self) -> Runs {
         Runs { in_place: true, ..self }
     }
+
+    const fn under(self, under: usize) -> Runs {
+        Runs { under, ..self }
+    }
 }
 
 /// The kinds the run loop runs: the seven basic cards, the 26 kingdom cards of the base set
@@ -147,7 +154,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 83] = [
+const RUNS: [Runs; 88] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -297,6 +304,17 @@ const RUNS: [Runs; 83] = [
     row(id::CRUCIBLE, 1, 2, 0).trashes(1),
     // The draw, the ask; the answer's discard over the Buy and the coin: 3.
     row(id::FIGURINE, 2, 3, 0),
+    // The ask; the answer's play under the next ask, which stays below the play.
+    row(id::FIRST_MATE, 1, 2, 0).pins(1).under(1),
+    // The ask; its answer is the play, the nested play's own level.
+    row(id::KINGS_CACHE, 1, 1, 0).pins(1),
+    // The coin, the Buy. Next turn: the ask under the draw, or under the shuffle window and the
+    // draw again; its answer's trash.
+    row(id::ROPE, 2, 1, 0).starts(3).trashes(1).pins(1),
+    // Next turn: the draw, or the shuffle window over the draw again.
+    row(id::LONGSHIP, 1, 0, 0).starts(2).pins(1),
+    // The ask; its answer's trash over the gain ask. Next turn: the same.
+    row(id::ENLARGE, 1, 2, 0).starts(2).trashes(1).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -555,19 +573,30 @@ impl Kingdom {
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && cost.coins <= 4 + cheaper)
     }
 
-    /// The frames a card that plays cards adds to a chain of plays when its plays follow the
-    /// instructions twice (Reckless): while the first time runs, the second waits as a `Playing`
-    /// frame under the play it started. One for each level of the chain that can be such a play:
-    /// each copy of the card; each copy of a card that plays Supply cards where they lie, when
-    /// this card can be one of those; each Estate, when this card can lie under the token. A play
-    /// that uses the Way keeps no such frame, and one that plays no card is a chain's innermost
-    /// play, whose frame `stack_bound_of` counts.
-    fn again_levels(&self, table: &[Runs], plays: &impl Fn(CardId) -> bool) -> usize {
-        let Some(c) = self.follows_twice().filter(|&c| plays(c)) else { return 0 };
+    /// The levels of a chain of plays that can be a play of `c`, a card that plays cards: each
+    /// copy of the card; each copy of a card that plays Supply cards where they lie, when this
+    /// card can be one of those; each Estate, when this card can lie under the token.
+    fn levels_of(&self, c: CardId, table: &[Runs]) -> usize {
         let in_place = |c: CardId| find(table, c).is_some_and(|r| r.in_place);
         let hosts = self.piles.as_slice().iter().filter(|&&h| lies_and_plays(c) && in_place(h));
         let estates = if self.has_inheritance() && self.may_inherit(c) { ESTATES } else { 0 };
         kingdom_pile_size(c) as usize + hosts.map(|&h| kingdom_pile_size(h) as usize).sum::<usize>() + estates
+    }
+
+    /// The frames a card that plays cards adds to a chain of plays when its plays follow the
+    /// instructions twice (Reckless): while the first time runs, the second waits as a `Playing`
+    /// frame under the play it started. One for each level of the chain that can be such a play.
+    /// A play that uses the Way keeps no such frame, and one that plays no card is a chain's
+    /// innermost play, whose frame `stack_bound_of` counts.
+    fn again_levels(&self, table: &[Runs], plays: &impl Fn(CardId) -> bool) -> usize {
+        self.follows_twice().filter(|&c| plays(c)).map_or(0, |c| self.levels_of(c, table))
+    }
+
+    /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
+    /// level of a chain that can be a play of theirs.
+    fn under_levels(&self, table: &[Runs]) -> usize {
+        let rows = self.piles.as_slice().iter().filter_map(|&c| find(table, c));
+        rows.filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum()
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -853,7 +882,7 @@ impl Kingdom {
             }
             Some(_) => card_players(piles, table, &plays) + 1,
         };
-        deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays)
+        deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays) + self.under_levels(table)
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -1114,8 +1143,8 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            61,
-            "the whole base set, fifteen Seaside cards, eight Plunder cards, Possession, Ratcatcher, Royal Carriage, \
+            66,
+            "the whole base set, fifteen Seaside cards, thirteen Plunder cards, Possession, Ratcatcher, Royal Carriage, \
              Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1373,6 +1402,16 @@ mod tests {
             "Crucible plan",
             "Figurine plan",
             "Figurine cont",
+            "First Mate plan",
+            "First Mate cont",
+            "King's Cache plan",
+            "King's Cache cont",
+            "Rope plan",
+            "Rope cont",
+            "Longship plan",
+            "Longship starts",
+            "Enlarge plan",
+            "Enlarge cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -1595,7 +1634,8 @@ mod tests {
             .collect();
         players.sort_by_key(|&(levels, c)| (std::cmp::Reverse(levels), c));
         let top: Vec<CardId> = players.iter().take(PILES).map(|&(_, c)| c).collect();
-        let bound = deep(deepest) + players.iter().take(PILES).map(|&(l, _)| l).sum::<usize>();
+        let under = accepted(&top).under_levels(&RUNS);
+        let bound = deep(deepest) + players.iter().take(PILES).map(|&(l, _)| l).sum::<usize>() + under;
         let driver =
             |f: &dyn Fn(&Runs) -> usize| RUNS.iter().filter(|r| is_pile(r.card)).max_by_key(|r| f(r)).map(|r| r.card);
         let mut reaching = top.clone();
