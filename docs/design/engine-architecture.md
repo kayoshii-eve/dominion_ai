@@ -1338,8 +1338,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ### 容量
 
-- `RUNS`: Druid（`plan` 2、`cont` 1）、Will-o'-Wisp（`plan` 4、`cont` 1）、Boon 12 枚の行を足した。The Flame's Gift は `trashes` が 1 である。どの3つが出るかは準備で決まるので、上限は 12 枚の全部を数える（`Kingdom::bounded`）。
-- {Village} の上限は、Druid を足すと、積みが 5 から 7、保留効果が 0 から 2 になり、場の記録は変わらない。`State` は 11,316 バイトのままである。
+- `RUNS`: Druid（`plan` 2、`cont` 1）、Will-o'-Wisp（`plan` 4、`cont` 1）、Boon 12 枚の行がある。The Flame's Gift は `trashes` が 1 である。どの3つが出るかは準備で決まるので、上限は 12 枚の全部を数える（`Kingdom::bounded`）。
+- {Village} の上限は、Druid を足すと、積みが 5 から 7、保留効果が 0 から 2 になり、場の記録は変わらない。`State` は 11,316 バイトである。
 - 拒む王国: プール 37 の王国 20,000 の山の1つを Druid に替えると、準備が拒むのは 6 で、理由はどれもフレームの積みの上限である。どれも Way の脇の札が Vassal で、替えた山が Action になって鎖が伸びる（テスト `druid_bounds_and_the_kingdoms_setup_refuses`）。
 - 今の札で最も大きい対局は 301 枚である（Will-o'-Wisp の 12 枚、Heirloom の 2 枚、Way の脇の札を含む）。
 
@@ -1348,7 +1348,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 38（`DRUID_POOL`）: プール 37 と Druid。約半分の王国で山の1つを Druid に替え、替えない王国では Way の脇の札の候補に Druid を足す。Druid を持つプールだけが引くので、37 までのプールの対局は変わらない。
 - 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
-- 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` は変えていない。
+- 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
 
 ## 符号化の行の単位
 
