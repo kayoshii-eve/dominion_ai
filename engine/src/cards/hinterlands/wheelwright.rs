@@ -80,8 +80,7 @@ mod tests {
     use crate::selfcheck::kit::*;
     use crate::turn::Step;
 
-    const PILES: [&str; 6] =
-        ["Wheelwright", "Throne Room", "Village", "Overlord", "Royal Carriage", "Band of Misfits"];
+    const PILES: [&str; 6] = ["Wheelwright", "Throne Room", "Village", "Overlord", "Royal Carriage", "Band of Misfits"];
     const DECK: [CardId; 14] = [id::COPPER; 14];
 
     fn ready(hand: &[CardId]) -> Game {

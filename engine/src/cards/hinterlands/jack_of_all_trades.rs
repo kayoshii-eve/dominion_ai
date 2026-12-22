@@ -156,7 +156,8 @@ mod tests {
     /// Silver shuffles it in for the look; an empty Silver pile gains nothing and goes on.
     #[test]
     fn with_a_full_hand_an_empty_deck_or_no_silver() {
-        let mut g = ready(&[id::JACK_OF_ALL_TRADES, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::GOLD]);
+        let mut g =
+            ready(&[id::JACK_OF_ALL_TRADES, id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::COPPER], &[id::GOLD]);
         g.play(id::JACK_OF_ALL_TRADES);
         finish(&mut g, BACK, Choice::Stop);
         assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0))), (5, 1));

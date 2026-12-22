@@ -52,5 +52,5 @@ def test_the_hinterlands_cards_from_python():
 
 
 def test_a_game_with_highway_is_refused():
-    with pytest.raises(dm.SetupError, match="Highway"):
+    with pytest.raises(ValueError, match="Highway"):
         dm.Game(["Highway"] + KINGDOM[1:], 1)
