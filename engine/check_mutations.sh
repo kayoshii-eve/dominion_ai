@@ -655,7 +655,7 @@ expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
   "edit src/selfcheck.rs 's/if p\.open\.card == id::ESTATE && p\.hi > 0 && p\.asks_left\(\) \{/if p.open.card == id::ESTATE \&\& p.hi > 0 {/'" \
   "a_throne_room_s_pick_above_an_estate_keeps_the_record"
 expect heir_ask_unsure_above_a_throne_room_with_picks_left "test result: FAILED" \
-  "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asks_left\(\) && by != id::VASSAL \{\n                return HeirAsk::No;\n            \}\n//'" \
+  "edit src/selfcheck.rs 's/            if p\.open\.card == by && p\.asks_left\(\) && !may_end_unasked\(by\) \{\n                return HeirAsk::No;\n            \}\n//'" \
   "a_throne_room_s_pick_above_an_estate_keeps_the_record"
 expect heir_ask_ignores_a_vassal_below_the_estate "test result: FAILED" \
   "edit src/selfcheck.rs 's/return if other \|\| below \{/return if other {/'" \
@@ -1017,7 +1017,7 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
 expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "edit src/selfcheck.rs 's/drawn\.append\(&mut top\)/{}/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
 expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
@@ -1029,6 +1029,49 @@ expect druid_receipt_left_out_of_the_log "test result: FAILED" \
 if [[ $list == yes ]]; then
   exit 0
 fi
+expect fairgrounds_counts_four_names "test result: FAILED" \
+  "edit src/cards/cornucopia/fairgrounds.rs 's/\/ 5 \* 2/\/ 4 * 2/'" \
+  "cards::cornucopia::fairgrounds::"
+expect shop_offers_a_name_in_play "test result: FAILED" \
+  "edit src/cards/cornucopia/shop.rs 's/ && s\.count\(Loc::InPlay\(self\.owner\), c\) == 0//'" \
+  "cards::cornucopia::shop::"
+expect shop_without_the_coin "test result: FAILED" \
+  "edit src/cards/cornucopia/shop.rs 's/p\.add_coins\(1\);//'" \
+  "cards::cornucopia::shop::"
+expect menagerie_allows_a_name_twice "test result: FAILED" \
+  "edit src/cards/cornucopia/menagerie.rs 's/> 1\);/> 2);/'" \
+  "cards::cornucopia::menagerie::"
+expect hamlet_gives_an_action_for_the_buy "test result: FAILED" \
+  "edit src/cards/cornucopia/hamlet.rs 's/p\.add_buys\(1\);/p.add_actions(1);/'" \
+  "cards::cornucopia::hamlet::"
+expect hunting_party_takes_a_name_held_once "test result: FAILED" \
+  "edit src/cards/cornucopia/hunting_party.rs 's/c\) > 0\)/c) > 1)/'" \
+  "cards::cornucopia::hunting_party::"
+expect horn_of_plenty_forgets_itself "test result: FAILED" \
+  "edit src/cards/cornucopia/horn_of_plenty.rs 's/names\(Loc::InPlay\(me\.owner\(\)\)\)/names(Loc::InPlay(me.owner())) - 1/'" \
+  "cards::cornucopia::horn_of_plenty::"
+expect horn_of_plenty_stays_after_a_victory_card "test result: FAILED" \
+  "edit src/cards/cornucopia/horn_of_plenty.rs 's/h\.plan\(\)\.trash_this\(self\.me\);//'" \
+  "cards::cornucopia::horn_of_plenty::"
+expect carnival_takes_every_card "test result: FAILED" \
+  "edit src/cards/cornucopia/carnival.rs 's/cards\[\.\.i\]\.contains\(card\)/i > 9/'" \
+  "cards::cornucopia::carnival::"
+expect remake_gains_up_to_the_cost "test result: FAILED" \
+  "edit src/cards/cornucopia/remake.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
+  "cards::cornucopia::remake::"
+expect advisor_lets_its_player_pick "test result: FAILED" \
+  "edit src/cards/guilds/advisor.rs 's/self\.owner\.other\(\)/self.owner/'" \
+  "cards::guilds::advisor::"
+expect jester_curses_a_treasure "test result: FAILED" \
+  "edit src/cards/cornucopia/jester.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "cards::cornucopia::jester::"
+expect jester_gives_mine_away "test result: FAILED" \
+  "edit src/cards/cornucopia/jester.rs 's/Side::Mine => self\.owner,/Side::Mine => self.victim,/'" \
+  "cards::cornucopia::jester::"
+expect soothsayer_draws_without_a_curse "test result: FAILED" \
+  "edit src/cards/guilds/soothsayer.rs 's/did\.moved > 0/true/'" \
+  "cards::guilds::soothsayer::"
+
 if [[ $sharded == yes ]]; then
   echo "check_mutations: shard $shard_k/$shard_n runs ${#names[@]} of $total mutations"
 fi
@@ -1085,48 +1128,6 @@ for ((w = 0; w < workers; w++)); do
   ) &
 done
 wait
-expect fairgrounds_counts_four_names "test result: FAILED" \
-  "edit src/cards/cornucopia/fairgrounds.rs 's/\/ 5 \* 2/\/ 4 * 2/'" \
-  "cards::cornucopia::fairgrounds::"
-expect shop_offers_a_name_in_play "test result: FAILED" \
-  "edit src/cards/cornucopia/shop.rs 's/ && s\.count\(Loc::InPlay\(self\.owner\), c\) == 0//'" \
-  "cards::cornucopia::shop::"
-expect shop_without_the_coin "test result: FAILED" \
-  "edit src/cards/cornucopia/shop.rs 's/p\.add_coins\(1\);//'" \
-  "cards::cornucopia::shop::"
-expect menagerie_allows_a_name_twice "test result: FAILED" \
-  "edit src/cards/cornucopia/menagerie.rs 's/> 1\);/> 2);/'" \
-  "cards::cornucopia::menagerie::"
-expect hamlet_gives_an_action_for_the_buy "test result: FAILED" \
-  "edit src/cards/cornucopia/hamlet.rs 's/p\.add_buys\(1\);/p.add_actions(1);/'" \
-  "cards::cornucopia::hamlet::"
-expect hunting_party_takes_a_name_held_once "test result: FAILED" \
-  "edit src/cards/cornucopia/hunting_party.rs 's/c\) > 0\)/c) > 1)/'" \
-  "cards::cornucopia::hunting_party::"
-expect horn_of_plenty_forgets_itself "test result: FAILED" \
-  "edit src/cards/cornucopia/horn_of_plenty.rs 's/names\(Loc::InPlay\(me\.owner\(\)\)\)/names(Loc::InPlay(me.owner())) - 1/'" \
-  "cards::cornucopia::horn_of_plenty::"
-expect horn_of_plenty_stays_after_a_victory_card "test result: FAILED" \
-  "edit src/cards/cornucopia/horn_of_plenty.rs 's/h\.plan\(\)\.trash_this\(self\.me\);//'" \
-  "cards::cornucopia::horn_of_plenty::"
-expect carnival_takes_every_card "test result: FAILED" \
-  "edit src/cards/cornucopia/carnival.rs 's/cards\[\.\.i\]\.contains\(card\)/i > 9/'" \
-  "cards::cornucopia::carnival::"
-expect remake_gains_up_to_the_cost "test result: FAILED" \
-  "edit src/cards/cornucopia/remake.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
-  "cards::cornucopia::remake::"
-expect advisor_lets_its_player_pick "test result: FAILED" \
-  "edit src/cards/guilds/advisor.rs 's/self\.owner\.other\(\)/self.owner/'" \
-  "cards::guilds::advisor::"
-expect jester_curses_a_treasure "test result: FAILED" \
-  "edit src/cards/cornucopia/jester.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
-  "cards::cornucopia::jester::"
-expect jester_gives_mine_away "test result: FAILED" \
-  "edit src/cards/cornucopia/jester.rs 's/Side::Mine => self\.owner,/Side::Mine => self.victim,/'" \
-  "cards::cornucopia::jester::"
-expect soothsayer_draws_without_a_curse "test result: FAILED" \
-  "edit src/cards/guilds/soothsayer.rs 's/did\.moved > 0/true/'" \
-  "cards::guilds::soothsayer::"
 mutations=${#names[@]}
 # A worker that stopped early leaves verdicts that the second clean pass never confirmed.
 for ((i = 0; i < mutations; i++)); do

@@ -128,22 +128,34 @@ fn menagerie(s: &State, p: Player, after: &[Entry]) -> Option<String> {
     (drawn > want || drawn < want && !spent).then(|| format!("Menagerie drew {drawn} cards, not {want}"))
 }
 
-/// Of the cards shown: one of each name taken, and nothing passed over whose name was not.
+/// Of each four shown: one of each name taken, and nothing passed over whose name was not. A
+/// Reckless play shows four twice.
 fn carnival(p: Player, after: &[Entry]) -> Option<String> {
     let (mut shown, mut taken, mut passed) = (Vec::new(), Vec::new(), Vec::new());
+    let wrong = |shown: &[CardId], taken: &[CardId], passed: &[CardId]| {
+        let twice = taken.iter().enumerate().any(|(i, c)| taken[..i].contains(c));
+        let lost = passed.iter().any(|c| !taken.contains(c));
+        let short = taken.len() + passed.len() != shown.len();
+        (twice || lost || short).then(|| format!("Carnival showed {shown:?}, took {taken:?} and passed {passed:?}"))
+    };
     for (verb, _, cards) in moves(p, after) {
         match verb {
-            Verb::RevealInPlace => shown.extend_from_slice(cards),
+            Verb::RevealInPlace => {
+                if !taken.is_empty() {
+                    if let Some(found) = wrong(&shown, &taken, &passed) {
+                        return Some(found);
+                    }
+                    (shown, taken, passed) = (Vec::new(), Vec::new(), Vec::new());
+                }
+                shown.extend_from_slice(cards);
+            }
             Verb::TopToHand => taken.extend_from_slice(cards),
             Verb::RevealTop => passed.extend_from_slice(cards),
             Verb::Shuffle => {}
             _ => break,
         }
     }
-    let twice = taken.iter().enumerate().any(|(i, c)| taken[..i].contains(c));
-    let lost = passed.iter().any(|c| !taken.contains(c));
-    let short = taken.len() + passed.len() != shown.len();
-    (twice || lost || short).then(|| format!("Carnival showed {shown:?}, took {taken:?} and passed {passed:?}"))
+    wrong(&shown, &taken, &passed)
 }
 
 /// The card taken has a name the hand lacked, and every card passed over one it had.
