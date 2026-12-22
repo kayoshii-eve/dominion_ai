@@ -57,12 +57,12 @@
 ### 手で書いた規則にないもの
 
 - どの課題の規則も王国の札を使う。First Game の目標 1 だけは `smithy` と同じ値で、探索はそれを超える規則を見つけなかった。
-- First Game の目標 2 は、Gold を 2 枚持ってから Province を買い、Remodel で Gold や Province を Province にする。種 2 の 2,000 局で Remodel が廃棄した 9,570 枚のうち 4,571 枚が Province だった。
+- First Game の目標 2 は、Gold を 2 枚持ってから Province を買い、Remodel で Gold や Province を Province にする。種 2 の 2,000 局（番号 0 から 1999、`auto_single` を切って 1 択の廃棄も数える）で Remodel が廃棄した 8,860 枚のうち 4,238 枚が Province だった。
 - Size Distortion と Deck Top の目標 2 は Sentry を、Silver & Gold は Laboratory と Chapel 1 枚を使い、死に札を廃棄して山札を薄くする。
 - Sleight of Hand の目標 2 は、Smithy を買わず Council Room を使い、Gold を 4 枚持ってから Province を買う。
 - 目標 3 は、Workshop、Remodel、Festival などで安い山と呪いを早く空にする。手で書いた `piles` は王国の札を出さない。
 
-下の 4 課題の規則は、点を数えないことに頼る。Province の廃棄と、廃棄して Province を得る Remodel が得になる。同じ規則で Province を廃棄しないことにすると、種 2 の値は次のように遅くなる。規則はこの答えの下で探したので、廃棄しない条件で探した規則の値ではない。ほかの課題でこの影響は測っていない。
+下の 4 課題の規則は、点を数えないことに頼る。Province の廃棄と、廃棄して Province を得る Remodel が得になる。同じ規則で、Chapel、Sentry、Remodel がほかに選べる時は Province を廃棄しないことにすると、種 2 の値は次のように遅くなる。規則はこの答えの下で探したので、廃棄しない条件で探した規則の値ではない。ほかの課題でこの影響は測っていない。
 
 | kingdom | goal | そのまま | Province を廃棄しない |
 |---|---:|---:|---:|
@@ -117,11 +117,11 @@ uv run --locked python examples/evolve_rules.py search --random --kingdom "First
 
 ## 探索は止まっていたか
 
-評価の回数ごとの、その時点で一番良い適合度（種 1 の 200 局）。
+評価の回数ごと（8、16、24、32 世代目）の、その時点で一番良い適合度（種 1 の 200 局）。
 
 18 課題のうち 14 課題が、750 回を超えてからも良くなった。探索は止まっておらず、予算を増やせばさらに速い規則が出る見込みである（推定）。
 
-| kingdom | goal | 250 | 500 | 750 | 1000 | last improvement at |
+| kingdom | goal | 280 | 520 | 760 | 1000 | last improvement at |
 |---|---:|---:|---:|---:|---:|---:|
 | First Game | 1 | 14.71 | 14.71 | 14.71 | 14.70 | 880 |
 | First Game | 2 | 23.41 | 23.27 | 22.08 | 22.04 | 970 |
