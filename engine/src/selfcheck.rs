@@ -6007,7 +6007,7 @@ mod tests {
         let wrong = |phase| {
             let mut s = g.s;
             s.turn.phase = phase;
-            let (way, turn, has) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, [0, 0, 1, 0]);
+            let (way, turn, has) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, [0, 0, 1, 0, 0]);
             let due = super::WayDue { way, player: P0, turn, has, mate: false };
             let mut r = super::WayRecord { due: Some(due), ..Default::default() };
             r.see(&s, d, Choice::Stop);
