@@ -28,7 +28,7 @@ from dominion.solitaire import SETS
 from dominion.solitaire_env import TurnMeter
 
 GOAL = 5
-SHOWN = ("actions", "coins", "cards", "deck_left", "chained", "rich", "whole_deck")
+SHOWN = ("actions", "junk_trashed", "deck_seen", "coins", "cards", "deck_left", "chained", "rich", "whole_deck")
 
 
 def learner_of(run: Path) -> tuple[object, int]:

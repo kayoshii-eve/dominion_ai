@@ -1,6 +1,8 @@
 # コンボ作りを促す信号は学習者を早くするか
 
-[1段目の学習者](../design/stage1-learner.md) の PPO は、本来の目標だけでは手で書いた規則に届かないことがある（[solitaire-training.md](solitaire-training.md)）。同じ決定の数で、どの追加の信号が本来の目標への到達を早くするかを測る。本来の目標は「Province を同時に 8 枚持つ」（`--goal 2`）で、小さいターン数ほどよい。追加の信号は学習にだけ入り、評価はターン数だけで比べる。
+[1段目の学習者](../design/stage1-learner.md) の PPO は、本来の目標だけでは手で書いた規則に届かないことがある（[solitaire-training.md](solitaire-training.md)）。同じ決定の数で、どの追加の信号が本来の目標への到達を早くするかを測る。本来の目標は「Province を同時に 8 枚持つ」（`--goal 5`）で、小さいターン数ほどよい。追加の信号は学習にだけ入り、評価はターン数だけで比べる。
+
+この文書の表と値は、コミット fcb1f57 の版で回した走りのものである。その版は、8 枚持つ目標の番号が 2 で、比べた進化させた規則はコミット b9522e2 の `evolved_rules.json` のもので、特徴は残りの Action やコインを読まない。今の版は番号、規則、特徴が違うので、下の命令を今の版で回した値は変わりうる（測っていない）。
 
 結果は、約 220 万決定ではどの追加の信号も本来の目標を確かには早くしなかった。腕の差より学習の種の差がはるかに大きい。種 2 はどの腕も両方の王国で、学習の終わりの評価の 500 局が 1 局も目標に届かず、種 3 は A、B1、D がそろって速かった。届かない学習者は Province を一度も買わない。
 
@@ -15,19 +17,19 @@
 | C、C25 | 「平均のターンのコイン」を φ に足す。重みは 1.0 と 0.25 ターン（`--money-potential`） |
 | D | 先に「1ターンに使えるコインが 16」を約 700,000 決定学び（`--goal 6`、Province の加算なし）、その重みから本来の目標を約 1,500,000 決定学ぶ（`--init-from`） |
 
-C の φ は、持っている札の枚数だけから計算する。カードが引く枚数の合計を d、山札全体を N 枚とすると、1ターンに山札の 5 / (N − d) を見る。コインの合計にこれを掛ける。Action を使う札は、そのターンに使える Action がある分だけ数える（`dominion.solitaire_env.average_turn_coins`）。終わりの φ は 0 で、γ = 1 なので、局の加算の和は −φ(最初) である。どの局も最初は 3.5 コインで同じである。
+C の φ は、持っている札の枚数だけから計算する。カードが引く枚数の合計を d、山札全体を N 枚とすると、1ターンに山札の 5 / (N − d) を見る。コインの合計にこれを掛ける。Action を使う札は、そのターンに使える Action がある分だけ数える（`dominion.solitaire_env.average_turn_coins`）。終わりの φ は 0 で、γ = 1 なので、局の加算の和は −φ(最初) である。どの局も最初は 3.5 コインで同じである。C の φ は札を廃棄する効果をすでに数えている。山札の枚数が式に入るためである。
 
-`dominion.solitaire_env.TurnMeter` がターンごとの量を行から数える。使った Action の札、使えるコイン、Action フェイズの後の手札と場の札の数、同じ時の山札の残りである。行には引いた札の数そのものはないので、手札と場の札の数で代える。
+`dominion.solitaire_env.TurnMeter` がターンごとの量を行から数える。使った Action の札、使えるコイン、Action フェイズの後の手札と場の札の数、同じ時の山札の残りである。行には引いた札の数そのものはないので、手札と場の札の数で代える。Copper と Estate を廃棄した枚数（1局あたり、`junk_trashed`）と、自分の札のうち Action フェイズの後に手札か場にある割合（`deck_seen`。それより前に捨てた札は入らない）も数え、`compare_arms.py` が 1ターンの Action の枚数と並べて出す。この 2 つは下の表を出した後に足したので、表にない。
 
 ## 王国の選び
 
 First Game はお金の規則が強い王国である。もう一つは Deck Top で、Village、Council Room、Laboratory のように Action と札を与える Action がある。固定の規則で、Action を重ねる打ち方が得になることを確かめた。
 
 ```sh
-uv run --locked python -c 'from dominion import evolved; from dominion.evaluate import evaluate; from dominion.policies import BigMoney; from dominion.solitaire import SETS; [print(n, round(evaluate(p, SETS["Deck Top"], 2, 10002, 500).summary().mean, 2)) for n, p in (("money", BigMoney(10002)), ("village-council", evolved.bot_of("Deck Top", 1)), ("sentry-laboratory", evolved.bot_of("Deck Top", 2)))]'
+uv run --locked python -c 'from dominion import evolved; from dominion.evaluate import evaluate; from dominion.policies import BigMoney; from dominion.solitaire import SETS; [print(n, round(evaluate(p, SETS["Deck Top"], 5, 10002, 500).summary().mean, 2)) for n, p in (("money", BigMoney(10002)), ("village-council", evolved.bot_of("Deck Top", 4)), ("sentry-laboratory", evolved.bot_of("Deck Top", 5)))]'
 ```
 
-種 10002 の 500 局で、お金だけは 25.86 ターン、Village と Council Room の規則は 22.91、Sentry と Laboratory の規則は 23.35 だった。
+この命令を fcb1f57 で（番号を 5 から 2、4 から 1 にして）回すと、種 10002 の 500 局で、お金だけは 25.86 ターン、Village と Council Room の規則は 22.91、Sentry と Laboratory の規則は 23.35 だった。
 
 ## 命令
 
@@ -36,21 +38,21 @@ uv run --locked python -c 'from dominion import evolved; from dominion.evaluate 
 ```sh
 T="uv run --locked --group learn python examples/train_solitaire.py --kingdom KINGDOM --seed S --restart-every 10 --eval-games 500 --minutes 9.7"
 # A
-$T --goal 2 --decisions 2200000 --eval-every 750000 --out runs/A
+$T --goal 5 --decisions 2200000 --eval-every 750000 --out runs/A
 # B1、B3（0.3 は --action-bonus 0.3）
-$T --goal 2 --decisions 2200000 --eval-every 750000 --action-bonus 0.1 --action-bonus-decisions 1300000 --out runs/B1
+$T --goal 5 --decisions 2200000 --eval-every 750000 --action-bonus 0.1 --action-bonus-decisions 1300000 --out runs/B1
 # C、C25（0.25 は --money-potential 0.25）
-$T --goal 2 --decisions 2200000 --eval-every 750000 --money-potential 1.0 --out runs/C
+$T --goal 5 --decisions 2200000 --eval-every 750000 --money-potential 1.0 --out runs/C
 # D
 $T --goal 6 --decisions 700000 --eval-every 750000 --province-bonus 0 --out runs/D-pre
-$T --goal 2 --decisions 1500000 --eval-every 500000 --init-from runs/D-pre/checkpoint.pt --out runs/D
+$T --goal 5 --decisions 1500000 --eval-every 500000 --init-from runs/D-pre/checkpoint.pt --out runs/D
 # 価値の頭の目盛りの確かめ（種 2 の A に足す）
-$T --goal 2 --decisions 2200000 --eval-every 750000 --value-scale 100 --out runs/A100
+$T --goal 5 --decisions 2200000 --eval-every 750000 --value-scale 100 --out runs/A100
 # 比較。腕ごとに学習の種の走りを並べる
 uv run --locked --group learn python examples/compare_arms.py --kingdom KINGDOM --seed 10006 --games 2000 --arm A=runs/A-s1,runs/A-s2 --arm B1=...
 ```
 
-D の種 1 と 2 の事前の学習は、走りの記録の上では目標の番号 4 で回した。番号を 6 に変えただけで、課題の中身は同じである。基にしたコミットの目標 2 は「8 枚持つ」で、この番号は後の変更で別の番号に移る。番号が出るのは `train_solitaire.py` の `--goal`、`compare_arms.py` と `buys_of.py` の中の 2、`dominion.solitaire_env.STRENGTH_GOALS` の (6, 7) である。
+走りの記録の目標の番号は回した時のもので、D の種 1 と 2 の事前の学習は番号 4 で回した（課題の中身は `--goal 6` と同じである）。
 
 ## 結果
 
@@ -112,6 +114,7 @@ D の種 1 と 2 の事前の学習は、走りの記録の上では目標の番
 | A100 | - | 26.11 | - | - |
 
 - D の事前の学習が 16 コインに届いた局（種 10002、500 局）は、種 1 から 4 の順に First Game で 0、0、500、0、Deck Top で 28、500、500、253 だった。
+- 最初から学ばせる走りが学習の種によって失敗する間は、C について何も結論できない。
 - 種 2 は、A から D のどの腕でも届かなかった。D の Deck Top では、事前の学習が 500 局すべてで 16 コインに届いた後でも、本来の目標に移ると届かなかった。
 - 種 2 の A だけを `--value-scale 100` で回すと、Deck Top は 26.11、First Game は 50.55 になった（どちらも 500 局すべてが届いた。First Game は約 236 万決定の最後の評価で初めて届いた）。
 - ここから、`value_scale` 10 では価値の頭が加算の φ を早く覚え、まだ一度も Province に届かないうちに加算の手がかりが打ち消されるためと読む（推定）。価値の頭が正しければ、方策を変えない形の加算は優位に何も残さない。
@@ -145,9 +148,9 @@ uv run --locked --group learn python examples/buys_of.py --kingdom "Deck Top" ru
 
 ```sh
 for K in "First Game" "Deck Top"; do for S in 1 2 3 4 5 6 7 8; do
-  uv run --locked --group learn python examples/train_solitaire.py --kingdom "$K" --seed $S --goal 2 --value-scale 100 --decisions 10000000 --minutes 120 --eval-games 500 --out "runs/long/$K-A-s$S"
+  uv run --locked --group learn python examples/train_solitaire.py --kingdom "$K" --seed $S --goal 5 --value-scale 100 --decisions 10000000 --minutes 120 --eval-games 500 --out "runs/long/$K-A-s$S"
   uv run --locked --group learn python examples/train_solitaire.py --kingdom "$K" --seed $S --goal 6 --province-bonus 0 --value-scale 100 --decisions 3000000 --minutes 60 --eval-games 500 --out "runs/long/$K-D-pre-s$S"
-  uv run --locked --group learn python examples/train_solitaire.py --kingdom "$K" --seed $S --goal 2 --value-scale 100 --decisions 7000000 --minutes 90 --eval-games 500 --init-from "runs/long/$K-D-pre-s$S/checkpoint.pt" --out "runs/long/$K-D-s$S"
+  uv run --locked --group learn python examples/train_solitaire.py --kingdom "$K" --seed $S --goal 5 --value-scale 100 --decisions 7000000 --minutes 90 --eval-games 500 --init-from "runs/long/$K-D-pre-s$S/checkpoint.pt" --out "runs/long/$K-D-s$S"
 done; done
 ```
 
@@ -158,4 +161,4 @@ done; done
 - D の事前の学習の「山札を引き切る」（`--goal 7`）。課題は入っているが、回していない。
 - B の重みが 0 になる点と、D の事前の学習の長さ。それぞれ 1 通りだけである。
 - `value_scale` 100 で腕 B、C、D を比べること。
-- 学習者の特徴はターンのコインや使った枚数を読まない。16 コインの課題への影響は測っていない。
+- 表の走りの特徴はターンのコインや使った枚数を読まない（今の特徴は読む）。16 コインの課題への影響は測っていない。

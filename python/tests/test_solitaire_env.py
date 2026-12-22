@@ -351,3 +351,43 @@ def test_each_turns_measures_are_those_of_its_own_game():
     assert (cards[actions == 0] == 5).all()
     means = meters[1].means(np.full(games, 2))
     assert means["actions"] == 0 and means["cards"] == 5 and means["coins"] == 3.5
+
+
+def hand_row(turn, phase, *, hand, in_play=(), deck=(), trash=(), played=(), viewer=0, turn_player=0):
+    """A row written by hand: the zones of seat 0 and the trash as lists of card names, at seat
+    0's own turn ``turn``."""
+    names = ("Copper", "Estate", "Silver", "Smithy")
+    obs = np.zeros(dm.OBS_LEN, np.int16)
+    layout.get(obs, "card")[: len(names)] = [dm.card_number(n) for n in names]
+    zones = {"hand0": hand, "in_play0": in_play, "deck0": deck, "trash": trash}
+    for zone, cards in zones.items():
+        at = layout.ZONES.index(zone)
+        layout.get(obs, "known")[at, : len(names)] = [cards.count(n) for n in names]
+        layout.get(obs, "size")[at] = len(cards)
+    layout.get(obs, "turn_played")[: len(names)] = [played.count(n) for n in names]
+    obs[_TURN_NUMBER] = 2 * turn - 1
+    obs[FIELDS["phase"].offset] = layout.PHASES.index(phase)
+    obs[FIELDS["viewer"].offset] = viewer
+    obs[FIELDS["turn_player"].offset] = turn_player
+    return obs
+
+
+def test_the_trash_the_share_of_the_deck_seen_and_the_actions_of_a_hand_written_game():
+    meter = TurnMeter(2, 10)
+    rows = [
+        # Game 0, turn 1: an Estate and a Silver are trashed; 5 of the 8 cards are in hand or play.
+        (0, hand_row(1, "action", hand=["Copper"] * 5, deck=["Copper"] * 5)),
+        (0, hand_row(1, "buy", hand=["Copper"] * 3, in_play=["Smithy"] * 2, deck=["Copper"] * 3, trash=["Estate", "Silver"])),
+        # Turn 2: two Coppers more, one Smithy played, all 6 cards in hand or play.
+        (0, hand_row(2, "buy", hand=["Copper"] * 5, in_play=["Smithy"], played=["Smithy"], trash=["Estate", "Copper", "Copper", "Silver"])),
+        # Game 1, turn 1: nothing trashed, 5 of 10 seen.
+        (1, hand_row(1, "buy", hand=["Copper"] * 5, deck=["Estate"] * 5)),
+    ]
+    for game, row in rows:
+        meter.see(np.array([game]), row[None])
+    means = meter.means(np.array([2, 1]))
+    assert means["junk_trashed"] == (3 + 0) / 2
+    assert means["deck_seen"] == pytest.approx((5 / 8 + 6 / 6 + 5 / 10) / 3)
+    assert means["actions"] == pytest.approx(1 / 3)
+    # Up to turn 1 only, the second turn's trash is not there yet.
+    assert meter.means(np.array([1, 1]))["junk_trashed"] == (1 + 0) / 2

@@ -82,9 +82,12 @@ __all__ = [
 STRENGTH_GOALS = (6, 7)
 """A turn with ``COINS_GOAL`` coins to spend, and a turn that draws the whole deck."""
 COINS_GOAL = 16
-MEASURES = ("actions", "coins", "cards", "deck_left")
+MEASURES = ("actions", "coins", "cards", "deck_left", "own_cards", "junk_trashed")
 """Of one turn: Action cards played, coins to spend, cards in hand and in play when the Action
-phase is over, and cards left in the draw pile then."""
+phase is over, cards left in the draw pile and cards owned then, and the Coppers and Estates in the
+trash. The idle seat trashes neither, and in a kingdom of ``solitaire.SETS`` the learner trashes
+in its Action phase, so its Buy decision shows every one of the turn."""
+_GROWING, _SETTLED = [0, 1, 5], [2, 3, 4]
 
 # Per card, what playing or holding it gives an average turn: coins, cards drawn, and Actions
 # beyond the one it takes (-1 takes one away). Treasures take none. A card whose yield depends on
@@ -104,7 +107,9 @@ ACTION_CARDS = frozenset(c for cards in SETS.values() for c in cards) - {"Garden
 _ACTION_NUMBERS = np.array(sorted(card_number(c) for c in ACTION_CARDS))
 _BEFORE_BUYS = tuple(PHASES.index(p) for p in ("start", "action"))
 _HAND, _DECK, _DISCARD, _IN_PLAY = (ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play"))
+_TRASH = ZONES.index("trash")
 
+_JUNK = np.array([card_number("Copper"), card_number("Estate")])
 _EXTRA_TURN_CARDS = frozenset({"Outpost", "Possession"})
 _TURN_NUMBER = FIELDS["turn_number"].offset
 
@@ -122,14 +127,17 @@ def _own_sizes(obs: np.ndarray, zone: int) -> np.ndarray:
 
 
 def row_measures(obs: np.ndarray) -> np.ndarray:
-    """``(n, len(MEASURES))``: each row's turn so far. ``cards`` and ``deck_left`` are -1 in the
-    Action phase and before it, where they are not yet what the turn ends the phase with."""
+    """``(n, len(MEASURES))``: each row's turn so far. ``cards``, ``deck_left`` and ``own_cards``
+    are -1 in the Action phase and before it, where they are not yet what the turn ends the phase
+    with."""
     out = np.empty((len(obs), len(MEASURES)), np.int64)
     out[:, 0] = actions_played(obs)
     out[:, 1] = get(obs, "turn_coins")
     early = np.isin(get(obs, "phase"), _BEFORE_BUYS)
     out[:, 2] = np.where(early, -1, _own_sizes(obs, _HAND) + _own_sizes(obs, _IN_PLAY))
     out[:, 3] = np.where(early, -1, _own_sizes(obs, _DECK))
+    out[:, 4] = np.where(early, -1, View(obs).own_total())
+    out[:, 5] = (get(obs, "known")[:, _TRASH, :] * np.isin(get(obs, "card"), _JUNK)).sum(axis=1)
     return out
 
 
@@ -181,19 +189,22 @@ class TurnMeter:
         kept = (game < games) & (turn <= turns) & (get(obs, "turn_player") == get(obs, "viewer"))
         game, turn, obs = game[kept], turn[kept], obs[kept]
         now, seen = row_measures(obs), self.table[game, turn]
-        # Plays and coins only grow before the first buy; cards are those of the first row after
-        # the Action phase.
-        now[:, :2] = np.maximum(now[:, :2], seen[:, :2])
-        now[:, 2:] = np.where(seen[:, 2:] >= 0, seen[:, 2:], now[:, 2:])
+        # Plays, coins and the trash only grow before the first buy; cards are those of the first
+        # row after the Action phase.
+        now[:, _GROWING] = np.maximum(now[:, _GROWING], seen[:, _GROWING])
+        now[:, _SETTLED] = np.where(seen[:, _SETTLED] >= 0, seen[:, _SETTLED], now[:, _SETTLED])
         self.table[game, turn] = now
         for goal, first in self.first.items():
             met = strength_met(goal, obs)
             np.minimum.at(first, game[met], turn[met])
 
     def means(self, last: np.ndarray) -> dict[str, float]:
-        """Over the turns 1 to ``last[g]`` of every game g: the mean of each of ``MEASURES``, the
-        share of turns with 2 Actions or more (``chained``) and with ``COINS_GOAL`` coins or more
-        (``rich``), and the share of games that had drawn the whole deck (``whole_deck``)."""
+        """Over the turns 1 to ``last[g]`` of every game g: the mean of each of ``MEASURES``
+        (``junk_trashed`` per game: the Coppers and Estates trashed by then), the share of the own
+        cards in hand or in play when the Action phase is over (``deck_seen``, which leaves out a
+        card discarded before that), the share of turns with 2 Actions or more (``chained``) and
+        with ``COINS_GOAL`` coins or more (``rich``), and the share of games that had drawn the
+        whole deck (``whole_deck``)."""
         turns = np.arange(self.table.shape[1])
         inside = (turns[None, :] >= 1) & (turns[None, :] <= np.asarray(last)[:, None])
         rows = self.table[inside]
@@ -201,6 +212,9 @@ class TurnMeter:
         for i, name in enumerate(MEASURES):
             column = rows[:, i]
             out[name] = float(column[column >= 0].mean())
+        out["junk_trashed"] = float(np.where(inside, self.table[:, :, 5], 0).max(axis=1).mean())
+        settled = rows[rows[:, 2] >= 0]
+        out["deck_seen"] = float((settled[:, 2] / settled[:, 4]).mean())
         out["chained"] = float((rows[rows[:, 0] >= 0, 0] >= 2).mean())
         out["rich"] = float((rows[rows[:, 1] >= 0, 1] >= COINS_GOAL).mean())
         out["whole_deck"] = float((self.first[STRENGTH_GOALS[1]] <= np.asarray(last)).mean())

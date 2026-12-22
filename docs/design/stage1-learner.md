@@ -216,7 +216,7 @@ S の2回（回 1、回 2）。割合は壁時計に対するもの。エンジ�
 3. **対照 (d)**（できている）: `python/examples/evolve_rules.py` が課題の組の目標を適合度にして規則を探す。見つけた規則は `dominion.evolved`（`bot_of(王国, 目標)`）、結果の表は [evolved-rules.md](../research/evolved-rules.md) にある。依存なし。
 4. **依存**: 組 `learn` は main にある。`ci/checks/41-learn.sh` が CI の python の仕事で組を入れ、網のテストを動かす。
 5. **特徴と網**（できている）: `python/src/dominion/learn/` の `features`（NumPy だけ）と `net`（PyTorch）。`import dominion` は torch を読まない。テストは `python/tests/test_learn.py`、速さは `python/bench/learner_net.py`。
-6. **PPO の回し**（できている）: `dominion.learn.ppo`（集め、優位の推定、更新）と `python/examples/train_solitaire.py`（記録、重みの保存と再開、途中の評価、最後の比較）。テストは `python/tests/test_ppo.py`。ターンごとの量（使った Action、コイン、手札と場の札、山札の残り）は `dominion.solitaire_env.TurnMeter` が数え、腕の比較は `python/examples/compare_arms.py` が出す。First Game の目標 2 の学習曲線と評価の表は [solitaire-training.md](../research/solitaire-training.md) にある。
+6. **PPO の回し**（できている）: `dominion.learn.ppo`（集め、優位の推定、更新）と `python/examples/train_solitaire.py`（記録、重みの保存と再開、途中の評価、最後の比較）。テストは `python/tests/test_ppo.py`。ターンごとの量（使った Action、コイン、手札と場の札、山札の残り、廃棄した Copper と Estate、自分の札のうち手札か場にある割合）は `dominion.solitaire_env.TurnMeter` が数え、腕の比較は `python/examples/compare_arms.py` が出す。First Game の目標 2 の学習曲線と評価の表は [solitaire-training.md](../research/solitaire-training.md) にある。
 7. **規則の模倣**（できている）: `dominion.learn.imitate` が、課題の (d) の規則の答えを、合法手で覆った方策の交差エントロピーで写し、価値の頭を同じ対局の返り値に合わせる。初めは規則どうしの対局、次からは網が打った対局の全部の決定に規則の答えを付ける。`python/examples/imitate_solitaire.py` がその重みから PPO を続け、規則と対局ごとの差を出す。PPO に持ち越すのは重みだけで、Adam は空から始める。テストは `python/tests/test_ppo.py`、結果は [solitaire-training.md](../research/solitaire-training.md)。
 
 ### 評価の手順（提案）
