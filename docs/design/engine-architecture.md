@@ -1264,7 +1264,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 |---|---|
 | 終わりの条件（`end_turn`、`State::empty_supply_piles`） | Clean-up の後に今の枚数を読む。空の山の数を覚える欄はない |
 | 札の総数の検査（`Zones::census`） | 山の枚数も足した総数を準備の数と比べるので、増減の向きによらない |
-| 決定化（`Observation::sample`）と `obscheck` の札の数え合わせ（`accounts_for_every_card`） | 山の枚数は公開で、観測がそのまま持つ。隠れた札は持ち主の札から決まり、山からは導かない |
+| 決定化（`Observation::determinize`）と `obscheck` の札の数え合わせ（`accounts_for_every_card`） | 山の枚数は公開で、観測がそのまま持つ。隠れた札は持ち主の札から決まり、山からは導かない |
 | `obscheck` の `Step::Gain` の読み | 1つの獲得の手順の前後の差を読む。戻る動きは Clean-up の手順の中にあり、重ならない |
 | `obscheck` の Clean-up の読み | 増えた分を `RETURN` として読む（下） |
 | ログ（`view.rs`） | 獲得も戻る動きも、動いた枚数から項目を作る |
