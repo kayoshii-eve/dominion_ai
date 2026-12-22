@@ -1501,6 +1501,11 @@ pub(crate) fn plays_in_place(c: CardId) -> bool {
     c == id::BAND_OF_MISFITS || c == id::OVERLORD
 }
 
+/// The cards whose own instructions move them out of play: a play of one is followed by no
+/// window, unless it used the Way and the card stayed. Another copy may stay in play that way,
+/// so the public zones alone do not say which play's card left.
+const MOVES_ITSELF: [CardId; 4] = [id::ROYAL_CARRIAGE, id::RATCATCHER, id::ISLAND, id::TREASURE_MAP];
+
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
 const REPLAYED: [(CardId, &str); 6] = [
     (id::CARAVAN, "caravan"),
@@ -1536,9 +1541,8 @@ struct Plays {
     open: Open,
     times: u8,
     /// The end of each play is a window when a Carriage waits on the mat: the card stays in play
-    /// while it resolves and has a record of its own. Not for Royal Carriage and Ratcatcher (they
-    /// put themselves on the mat, p.14, p.15), a replay (it runs inside its target's window) or
-    /// a card played where it lies.
+    /// while it resolves and has a record of its own. Not for a card of `MOVES_ITSELF`, a replay
+    /// (it runs inside its target's window) or a card played where it lies.
     shows: bool,
     /// The plays not yet over, the one resolving included: at least `lo`, at most `hi`.
     lo: u8,
@@ -1549,8 +1553,8 @@ struct Plays {
     /// Plays that have asked the Way choice: in a game with Way of the Mouse every play with a
     /// record asks it once, as it starts.
     started: u8,
-    /// A Royal Carriage or a Ratcatcher with a record of its own that has not yet moved itself
-    /// to the mat: a play of it by the Way leaves it in play, where its end is a window.
+    /// A card of `MOVES_ITSELF` with a record of its own that has not yet moved itself out of
+    /// play: a play of it by the Way leaves it in play, where its end is a window.
     moves: bool,
     /// A replay by a Royal Carriage of the play below it.
     replay: bool,
@@ -1587,8 +1591,8 @@ impl Plays {
 /// The rule: a play may be called on only when its own resolution ends, and only while a
 /// Carriage is on its owner's mat and the card is in play. Plays end in the reverse order they
 /// started. So the end of a play that stays in play is a window exactly when a Carriage waits;
-/// with none on the mat it passes unseen, and so does every end of a Carriage, a Ratcatcher, a
-/// replay or a card played where it lies. A Carriage reaches the mat only through a choice that
+/// with none on the mat it passes unseen, and so does every end of a card that moved itself out
+/// of play, a replay or a card played where it lies. A Carriage reaches the mat only through a choice that
 /// plays it, and leaves only through a call, so the record knows the count between choices.
 ///
 /// What each choice shows:
@@ -1610,10 +1614,10 @@ impl Plays {
 /// - The Way choice (Way of the Mouse): every play with a record asks it once, as it starts, and
 ///   the set-aside card's play never does. So it starts the next play of the topmost record with
 ///   plays not yet started, and every play above that record is over. Answered with the Way,
-///   that play does not ask (Throne Room, Band of Misfits, Overlord, Vassal), and a Royal
-///   Carriage or a Ratcatcher stays in play, so its end is a window; answered with its own
-///   instructions, a Royal Carriage or a Ratcatcher still in play moves to the mat, and a replay
-///   that does so takes its target out of play. The set-aside card is not in the Supply, so a
+///   that play does not ask (Throne Room, Band of Misfits, Overlord, Vassal), and a card of
+///   `MOVES_ITSELF` stays in play, so its end is a window; answered with its own instructions,
+///   such a card still in play moves out of it, and a replay that does so takes its target out
+///   of play. The set-aside card is not in the Supply, so a
 ///   card of its kind asking is the set-aside play, which has no record.
 ///
 /// - A card of the Reckless pile follows its instructions twice in one play, and asks each time.
@@ -1851,7 +1855,7 @@ impl Resolving {
         *nth += 1;
         self.mat += u8::from(card == id::ROYAL_CARRIAGE);
         if !self.lost {
-            let moves = card == id::ROYAL_CARRIAGE || card == id::RATCATCHER;
+            let moves = MOVES_ITSELF.contains(&card);
             self.open.push(Plays { moves, ..Plays::new(open, times, !moves, self.follow(card)) });
         }
     }
@@ -4765,6 +4769,34 @@ mod tests {
         assert_eq!(game.reserve.calls_unseen, 1);
         let plays = [id::VASSAL, id::ESTATE].map(|c| game.plays.get(&c).copied());
         assert_eq!((plays, game.measure.followed, game.measure.followed_again), ([Some(3), Some(2)], 8, 3));
+    }
+
+    /// The first copy uses the Way, so it stays in play; Vassal turns up a second copy, which
+    /// follows its own instructions and leaves play. The window after that is Vassal's: the
+    /// record must not give it to the copy that left (pool 53, seed 20261222, game 56756 on
+    /// `m2/prosperity-a`).
+    #[test]
+    fn a_copy_that_left_play_gets_no_window_while_another_copy_stays() {
+        for card in [id::ISLAND, id::TREASURE_MAP] {
+            let piles = ["Vassal", "Royal Carriage", "Island", "Treasure Map"];
+            let k = Kingdom::from_names(&piles, &["Way of the Mouse"]);
+            let k = k.and_then(|k| k.with_mouse("Village")).expect("the kit");
+            let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
+            g.to_mat(Player::P0, id::ROYAL_CARRIAGE);
+            let top = [id::COPPER, card, id::COPPER];
+            g.arrange(Player::P0, &[card, id::VASSAL, id::COPPER], &top, &[id::SILVER; 8], &[]);
+            g.action_phase();
+            let (copy, way, own) = (Choice::Card(card), Choice::Card(id::WAY_OF_THE_MOUSE), Choice::Stop);
+            let mut choices = vec![copy, way, Choice::Stop, Choice::Card(id::VASSAL), own, copy, own];
+            if card == id::ISLAND {
+                choices.push(Choice::Card(id::COPPER));
+            }
+            choices.extend([RC, own]);
+            let (game, _) = checked(g, &choices, 1);
+            assert_eq!(game.failure, None, "{card:?}");
+            let plays = [card, id::VASSAL].map(|c| game.plays.get(&c).copied());
+            assert_eq!((plays, game.reserve.calls, game.reserve.calls_unseen), ([Some(2), Some(2)], 1, 0), "{card:?}");
+        }
     }
 
     /// Tide Pools answered by its own instructions at the Way choice, the last decision of a turn
