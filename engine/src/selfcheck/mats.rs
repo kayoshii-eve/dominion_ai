@@ -63,7 +63,7 @@ const RETURN: u8 = 2;
 
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 10] = [
+const TRASH_ONE: [CardId; 15] = [
     id::RATS,
     id::REMODEL,
     id::SALVAGER,
@@ -71,6 +71,11 @@ const TRASH_ONE: [CardId; 10] = [
     id::APPRENTICE,
     id::TRANSMUTE,
     id::THE_FLAMES_GIFT,
+    id::SPICE_MERCHANT,
+    id::DEVELOP,
+    id::JACK_OF_ALL_TRADES,
+    id::UPGRADE,
+    id::REPLACE,
     id::SACRIFICE,
     id::RITUAL,
     id::ADVANCE,
@@ -129,6 +134,7 @@ impl MatRecord {
         if in_place && d.kind.asker == Asker::Card(id::THRONE_ROOM) && c == Choice::Card(id::HAVEN) {
             self.may_strand[d.subject.index()] += 2;
         }
+        // Jack of All Trades' trash is its third pause; the others trash at their first.
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
             && matches!(d.kind.asker, Asker::Card(by)
                 if TRASH_ONE.contains(&by) && super::TRASHING.contains(&(by, d.kind.step)));
