@@ -78,12 +78,9 @@ mod sizes {
         println!("Observation {}", size_of::<crate::observe::Observation>());
         println!("Legal {}", size_of::<crate::decision::Legal>());
         assert!(frame <= crate::frame::FRAME_MAX);
-        // 10,420 bytes with 256 in-play records and 256 frames: a copy took 116.3 ns, against 55.6 ns
-        // at 5,734 bytes with 64 and 96, and 322.3 ns at 17,652 bytes with 512 and 512 (median of
-        // five, `speed state 31 5000 40`; design document, the capacity of in-play records).
-        // 12,066 bytes in a release build with a deck capacity of 1,024 (12,068 in this test build;
-        // the deck's cells are 2 x 1,024 of it): a copy is dearer by the extra bytes copied (design
-        // document, the capacity of the deck).
-        assert!(state <= 12 * 1024, "State grew past 12 KiB: revisit the capacity table");
+        // 15,908 bytes (15,906 in a release build), with 512 frames, 256 in-play records and a deck of
+        // 1,024. The time of a copy follows the bytes; the design document has it measured at each
+        // size (the capacity of the frame stack).
+        assert!(state <= 16 * 1024, "State grew past 16 KiB: revisit the capacity table");
     }
 }

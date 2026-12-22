@@ -477,6 +477,11 @@ expect play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::Hand)/'" \
   "a_potion_played_in_debt_and_shuffled_away_is_forgotten"
 
+# `State::clone_from` (state.rs): the target keeps frames of the deeper stack it held.
+expect clone_from_keeps_the_old_frames "test result: FAILED" \
+  "edit src/state.rs 's/self\.items\[new\.\.old\]\.fill\(T::default\(\)\);//'" \
+  "clone_from_makes_the_target_equal"
+
 # The deck's capacity (zones.rs): lowered to the value before it was raised, the old limit plus
 # one card is refused again; and the encoding's check that a game fits a row.
 expect deck_capacity_back_to_320 "test result: FAILED" \

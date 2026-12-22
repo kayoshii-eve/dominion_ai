@@ -5,8 +5,8 @@
 # ///
 """The ceiling of the engine's two capacities that grow with the kingdom, from data/cards.
 
-This is a CEILING under a conservative rule, not the capacity and not the alarm. IN_PLAY_CAP
-and STACK_CAP are set below it on purpose (docs/design/engine-architecture.md, the capacity of
+This is a CEILING under a conservative rule, not the capacity and not the alarm. STACK_CAP holds
+it; IN_PLAY_CAP is set below it on purpose (docs/design/engine-architecture.md, the capacity of
 in-play records). The alarm that tells when they stop being enough is the Rust test
 `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` in engine/src/setup.rs, which reads
 the rows of the cards the engine runs.
