@@ -26,9 +26,12 @@ use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
 #[path = "selfcheck/mats.rs"]
 mod mats;
+#[path = "selfcheck/names.rs"]
+mod names;
 
 use mats::MatRecord;
 pub use mats::Mats;
+use names::NameRecord;
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
@@ -228,13 +231,31 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 63] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS);
+pub const EVERY_CARD: [&str; 74] = joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &CORNUCOPIA);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
 
 /// `SEASIDE_POOL` and those four: pool 42.
 pub const MAT_POOL: [&str; 56] = joined(&SEASIDE_POOL, &MATS);
+
+/// The cards of Cornucopia and Guilds that needed nothing new of the kernel.
+const CORNUCOPIA: [&str; 11] = [
+    "Fairgrounds",
+    "Shop",
+    "Menagerie",
+    "Hamlet",
+    "Hunting Party",
+    "Horn of Plenty",
+    "Carnival",
+    "Remake",
+    "Advisor",
+    "Jester",
+    "Soothsayer",
+];
+
+/// `MAT_POOL` and those eleven: pool 54.
+pub const CORNUCOPIA_POOL: [&str; 67] = joined(&MAT_POOL, &CORNUCOPIA);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -252,8 +273,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those of 38 and
-/// the Alchemy cards (41, `ALCHEMY_POOL`), or those of 40 and four more Seaside cards (42,
-/// `MAT_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card was
+/// the Alchemy cards (41, `ALCHEMY_POOL`), those of 40 and four more Seaside cards (42,
+/// `MAT_POOL`), or those of 42 and eleven cards of Cornucopia and Guilds (54, `CORNUCOPIA_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card was
 /// the newest one the engine ran, so the games of a kingdom without the newer cards compare byte
 /// for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -270,6 +291,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
         42 => Some(&MAT_POOL),
+        54 => Some(&CORNUCOPIA_POOL),
         _ => None,
     }
 }
@@ -481,34 +503,45 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
-    /// Whether the other player still knows the cards a Will-o'-Wisp showed in this step and left
-    /// on the deck: the last one on top of it, one drawn since (by the next play, or as part of
+    /// Whether the other player still knows the cards shown in this step and left on the deck, as
+    /// a Will-o'-Wisp leaves one: those on top of it, one drawn since (by the next play, or as part of
     /// the next hand when the step runs through Clean-up) in the hand. A card is followed until an
     /// act that could move it elsewhere.
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
         let known = |p: Player| {
-            let (mut top, mut drawn) = (None, Vec::new());
+            // In a log the cards of one reveal stand in the order of their kinds, not of their
+            // places: of several, only which cards lie on top is compared.
+            let (mut top, mut drawn) = (Vec::new(), Vec::new());
             for e in log {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        Verb::RevealInPlace => top = cards.last().copied(),
-                        Verb::Draw => drawn.extend(top.take()),
-                        Verb::TopToHand => top = None,
+                        Verb::RevealInPlace => top.clone_from(cards),
+                        Verb::Draw if top.len() > 1 => (top, drawn) = (Vec::new(), Vec::new()),
+                        Verb::Draw => drawn.append(&mut top),
+                        Verb::TopToHand => top.retain({
+                            let mut left = cards.first().copied();
+                            move |&c| left.take_if(|l| *l == c).is_none()
+                        }),
                         Verb::Cleanup => drawn.clear(),
                         Verb::Shuffle | Verb::ReturnFromPlay => {}
-                        _ => (top, drawn) = (None, Vec::new()),
+                        _ => (top, drawn) = (Vec::new(), Vec::new()),
                     },
                     _ => {}
                 }
             }
-            if top.is_none() && drawn.is_empty() {
+            if top.is_empty() && drawn.is_empty() {
                 return true;
             }
-            self.counts.shown_left += u64::from(top.is_some()) + drawn.len() as u64;
+            self.counts.shown_left += (top.len() + drawn.len()) as u64;
             let seen = s.observe(p.other());
             let copies = |c: CardId| drawn.iter().filter(|&&d| d == c).count();
-            top.is_none_or(|c| seen.deck_position(p, 0) == Some(Position::Known(c)))
+            let mut lie = top.clone();
+            let mut on_top = |i| match seen.deck_position(p, i) {
+                Some(Position::Known(c)) => lie.iter().position(|&l| l == c).map(|j| lie.swap_remove(j)).is_some(),
+                _ => false,
+            };
+            (0..top.len()).all(|i| on_top(i as _))
                 && drawn.iter().all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
         };
         [Player::P0, Player::P1].map(known) == [true; 2]
@@ -577,7 +610,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 12] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -585,6 +618,7 @@ const TRASHING: [(CardId, u8); 12] = [
     (id::POOKA, 0),
     (id::RATCATCHER, 0),
     (id::REMODEL, 0),
+    (id::REMAKE, 0),
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
     (id::APPRENTICE, 0),
@@ -609,7 +643,9 @@ struct TrashRecord {
 impl TrashRecord {
     fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
         let Asker::Card(by) = d.kind.asker else { return };
+        // In a possessed turn Horn of Plenty gains nothing for itself and stays.
         let trashes = match c {
+            Choice::Card(card) if names::horn_trashes(by, d.kind.step, card) => turn != TurnKind::Possessed,
             Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
             Choice::Mode(m) => (by, d.kind.step, m) == (id::SENTRY, 0, 0),
             _ => false,
@@ -894,7 +930,7 @@ impl TraitRecord {
                 self.entered += u64::from(Some(card) == reckless);
             }
             (Asker::Card(by), step, Choice::Card(card))
-                if (by, step) == (id::THRONE_ROOM, 0) || (by, step) == (id::VASSAL, 1) =>
+                if [(id::THRONE_ROOM, 0), (id::VASSAL, 1), (id::SHOP, 0)].contains(&(by, step)) =>
             {
                 self.entered += u64::from(Some(card) == reckless);
             }
@@ -1033,6 +1069,11 @@ pub struct Reserve {
 /// picked card, which has no record of its own.
 pub(crate) fn plays_in_place(c: CardId) -> bool {
     c == id::BAND_OF_MISFITS || c == id::OVERLORD
+}
+
+/// Whether a play of `c` may end without asking for the card it plays.
+fn may_end_unasked(c: CardId) -> bool {
+    c == id::VASSAL || c == id::SHOP
 }
 
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
@@ -1243,6 +1284,7 @@ impl Resolving {
             (b, 0) if b == id::THRONE_ROOM => 2,
             (b, 0) if plays_in_place(b) => 1,
             (b, 1) if b == id::VASSAL => 1,
+            (b, 0) if b == id::SHOP => 1,
             _ => return None,
         };
         let heir = if self.lost { HeirAsk::No } else { self.heir_ask(by) };
@@ -1254,13 +1296,13 @@ impl Resolving {
             HeirAsk::No => {}
         }
         if !self.lost && Some(by) != self.mouse && heir == HeirAsk::No {
-            let asker = if by == id::VASSAL {
-                self.offering()
+            let asker = if may_end_unasked(by) {
+                self.offering(by)
             } else {
                 self.open.iter().rposition(|p| p.open.card == by && p.asks_left())
             };
             match asker {
-                Some(i) => self.asks(i, by == id::VASSAL),
+                Some(i) => self.asks(i, may_end_unasked(by)),
                 None => self.lost = true,
             }
         }
@@ -1294,9 +1336,9 @@ impl Resolving {
         for (i, p) in self.open.iter().enumerate().rev() {
             if p.open.card == id::ESTATE && p.hi > 0 && p.asks_left() {
                 let mut below = false;
-                if by == id::VASSAL {
+                if may_end_unasked(by) {
                     for q in self.open[..i].iter().rev() {
-                        below |= q.open.card == id::VASSAL && q.asks_left();
+                        below |= q.open.card == by && q.asks_left();
                         if q.lo > 0 {
                             break;
                         }
@@ -1304,7 +1346,7 @@ impl Resolving {
                 }
                 return if other || below { HeirAsk::Unsure } else { HeirAsk::Estate(i) };
             }
-            if p.open.card == by && p.asks_left() && by != id::VASSAL {
+            if p.open.card == by && p.asks_left() && !may_end_unasked(by) {
                 return HeirAsk::No;
             }
             other |= p.open.card == by && p.asks_left();
@@ -1357,12 +1399,12 @@ impl Resolving {
         p.asked += 1;
     }
 
-    /// The record of the Vassal play that offers: the topmost one that can still offer, if no
-    /// other below it could be the one resolving.
-    fn offering(&self) -> Option<usize> {
+    /// The record of the Vassal or Shop play that offers: the topmost one of `by` that can still
+    /// offer, if no other below it could be the one resolving.
+    fn offering(&self, by: CardId) -> Option<usize> {
         let mut found = None;
         for (i, p) in self.open.iter().enumerate().rev() {
-            if p.open.card == id::VASSAL && p.can_ask() {
+            if p.open.card == by && p.can_ask() {
                 if found.is_some() {
                     return None;
                 }
@@ -2310,6 +2352,9 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
             played(s, p, id, 1, out);
         }
+        (Asker::Card(by), 0, Choice::Card(id)) if by == id::SHOP => {
+            played(s, p, id, 1, out);
+        }
         (Asker::Card(by), 0, Choice::Card(id)) if plays_in_place(by) => {
             *out.entry(id).or_default() += 1;
         }
@@ -2512,7 +2557,12 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
         let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
         let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
-        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        let grounds = names::fairgrounds(owned.iter().count());
+        let other = |c: CardId| match c {
+            c if c == id::VINEYARD => (actions / 3) as i16,
+            c if c == id::FAIRGROUNDS => grounds,
+            c => value(c, owned.total()),
+        };
         let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         cards + s.tokens[p.index()].vp
     })
@@ -2560,6 +2610,7 @@ struct Game {
     traits: TraitRecord,
     trashes: TrashRecord,
     owed: OwedRecord,
+    names: NameRecord,
     druid: Option<DruidRecord>,
     mats: Option<MatRecord>,
     /// Inheritance bought by each player, counted from the choices.
@@ -2715,6 +2766,7 @@ impl Game {
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
+            names: NameRecord::default(),
             druid: DruidRecord::of(s),
             mats: MatRecord::of(s),
             inherited: [0; Player::COUNT],
@@ -2736,6 +2788,7 @@ impl Game {
     fn step(&mut self, s: &mut State, c: Choice, chance: &mut Capped, steps: &mut Steps) {
         let d = s.decision().expect("a decision to answer");
         let potion = potion_offered(d, &s.legal(), self.trashed_potion);
+        let offered = self.names.offered(s, d, &s.legal());
         let legal = s.legal().len();
         let mut plays = BTreeMap::new();
         let mut call = None;
@@ -2753,6 +2806,7 @@ impl Game {
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
+            self.names.see(s, d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -2767,7 +2821,8 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || self.mats.is_some() || OwedRecord::reads_moves(s);
+        let read = OwedRecord::reads_moves(s) || NameRecord::reads_moves(s);
+        let moves = self.druid.is_some() || self.mats.is_some() || read;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -2796,6 +2851,7 @@ impl Game {
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
+            self.names.see(s, a.decision, a.choice);
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -2809,10 +2865,11 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
+        let names = offered.or_else(|| self.names.differs(s, &log));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
-                let found = unshown.or(owed).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found = names.or(unshown).or(owed).or_else(|| stone_coins(&before, s, d, c)).or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
@@ -5567,6 +5624,53 @@ pub(crate) mod kit {
 
     pub(crate) fn card(c: CardId) -> Choice {
         Choice::Card(c)
+    }
+
+    /// `x` played by each card or Way that plays a card which is not in play, as far as its cost
+    /// allows: Overlord, Band of Misfits, an Estate under Inheritance and Way of the Mouse. P0
+    /// holds `hand` beside the card that plays, over `top`, and `x`'s instructions have run up to
+    /// their first decision.
+    pub(crate) fn commanded(x: CardId, hand: &[CardId], top: &[CardId]) -> Vec<(CardId, Game)> {
+        let cost = crate::ids::info(x).cost.expect("a card with a cost").coins;
+        let start = |mut g: Game, by: CardId| {
+            g.arrange(P0, &[&[by], hand].concat(), top, &[], &[]);
+            g.action_phase();
+            g.play(by);
+            g
+        };
+        let mut out = Vec::new();
+        for by in [id::OVERLORD, id::BAND_OF_MISFITS] {
+            if cost <= if by == id::OVERLORD { 5 } else { 4 } {
+                let mut g = start(Game::new(&[x.name(), by.name(), "Village", "Moat"]), by);
+                g.play(x);
+                out.push((by, g));
+            }
+        }
+        if cost <= 4 {
+            let mut g = Game::traits(&[x.name(), "Village", "Moat"], &["Inheritance"], &[]);
+            let k = g.slot(x);
+            g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(k) }]);
+            out.push((id::INHERITANCE, start(g, id::ESTATE)));
+        }
+        if (2..=3).contains(&cost) {
+            let mut g = start(Game::mouse(&["Village", "Moat"], x.name(), Rules::default(), 17), id::VILLAGE);
+            g.step(card(id::WAY_OF_THE_MOUSE));
+            out.push((id::WAY_OF_THE_MOUSE, g));
+        }
+        out
+    }
+
+    /// P1's turn under P0's Possession, at its Action decision: P1 holds `hand` over `top`.
+    pub(crate) fn possessed(piles: &[&str], hand: &[CardId], top: &[CardId]) -> Game {
+        let mut g = Game::new(&[piles, &["Possession"]].concat());
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, hand, top, &[], &[]);
+        g.next_turn();
+        g.action_phase();
+        assert_eq!((g.turn().0, g.turn().1), (P1, TurnKind::Possessed));
+        g
     }
 
     fn boons_in(pile: u16) -> Vec<CardId> {

@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 85] = [
+const RUNS: [Runs; 96] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -304,6 +304,30 @@ const RUNS: [Runs; 85] = [
     row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
     // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
     row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
+    // Cornucopia and Guilds.
+    row(id::FAIRGROUNDS, 0, 0, 0),
+    // The draw, the coin, the ask; the answer is the play, the nested play's own level.
+    row(id::SHOP, 3, 1, 0).pins(1),
+    // The Action, the reveal, the draw.
+    row(id::MENAGERIE, 3, 0, 0),
+    // The draw, the Action, the two asks; the first answer's discard, then its window and the
+    // Action over the second ask.
+    row(id::HAMLET, 4, 3, 0),
+    // The draw, the Action, the reveal, the reveal of the top and `Shown`; `Next` over the move
+    // to the group, or the shuffle window over the reveal again.
+    row(id::HUNTING_PARTY, 5, 3, 0),
+    // A Treasure: the ask; the answer's gain and its window over `Gained`, then the trash.
+    row(id::HORN_OF_PLENTY, 1, 2, 0).trashes(1),
+    // The reveal and `Shown`; then four moves over the group's discard.
+    row(id::CARNIVAL, 2, 5, 0),
+    // The two asks; an answer's trash and its window over the gain ask and the second ask.
+    row(id::REMAKE, 2, 3, 0).trashes(1),
+    // The Action, the reveal and `Shown`; the pick's discard and two moves.
+    row(id::ADVISOR, 3, 3, 0),
+    // The coins, the attack; the discard, its window and `Flipped`, or the shuffle window.
+    row(id::JESTER, 2, 3, 0),
+    // The Gold, the attack; victim: the gain and its window over `Cursed`.
+    row(id::SOOTHSAYER, 2, 2, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1136,9 +1160,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            63,
-            "the whole base set, nineteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            74,
+            "the whole base set, nineteen Seaside cards, seven Alchemy cards, eleven of Cornucopia and Guilds, \
+             Ratcatcher, Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, \
+             Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1395,6 +1420,17 @@ mod tests {
             "Treasure Map plan",
             "Haven cont",
             "Haven starts",
+            "Shop cont",
+            "Hamlet cont",
+            "Hunting Party cont",
+            "Horn of Plenty plan",
+            "Carnival plan",
+            "Remake plan",
+            "Advisor cont",
+            "Jester plan",
+            "Jester cont",
+            "Soothsayer plan",
+            "Soothsayer cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

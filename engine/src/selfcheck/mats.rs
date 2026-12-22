@@ -63,8 +63,8 @@ const RETURN: u8 = 2;
 
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 6] =
-    [id::REMODEL, id::SALVAGER, id::RATCATCHER, id::APPRENTICE, id::TRANSMUTE, id::THE_FLAMES_GIFT];
+const TRASH_ONE: [CardId; 7] =
+    [id::REMODEL, id::REMAKE, id::SALVAGER, id::RATCATCHER, id::APPRENTICE, id::TRANSMUTE, id::THE_FLAMES_GIFT];
 
 /// Where a run of a Treasure Map's acts stands in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

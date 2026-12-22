@@ -1,0 +1,178 @@
+//! The self-check's record of the cards that compare names, and of the draw Soothsayer owes:
+//! what a decision offers, worked out apart from the card, and what the public log shows a play
+//! did.
+
+use crate::decision::{Asker, Choice, Decision, Legal};
+use crate::ids::{id, info, CardId, Cost, Player, Types};
+use crate::state::State;
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct NameRecord {
+    /// The cost of the card Remake trashed last.
+    trashed: Cost,
+    /// The latest card played this turn and its player.
+    latest: Option<(Player, CardId)>,
+    turn: u16,
+}
+
+impl NameRecord {
+    /// Whether the record of a game of `s` reads moves as well as plays.
+    pub(super) fn reads_moves(s: &State) -> bool {
+        let read = [id::MENAGERIE, id::CARNIVAL, id::HUNTING_PARTY, id::SOOTHSAYER];
+        read.iter().any(|&c| s.slot_of(c).is_some())
+    }
+
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if let (Asker::Card(id::REMAKE), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
+            self.trashed = s.slot_of(card).map(|k| s.cost_of(k)).unwrap_or_default();
+        }
+    }
+
+    /// The first difference between what `d` offers and what its card should.
+    pub(super) fn offered(&self, s: &State, d: Decision, legal: &Legal) -> Option<String> {
+        let Asker::Card(by) = d.kind.asker else { return None };
+        let supply = || s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0);
+        let in_play = |k| s.count(Loc::InPlay(d.subject), k) > 0;
+        let want: Vec<CardId> = match (by, d.kind.step) {
+            (id::HORN_OF_PLENTY, 0) => {
+                let names = s.kinds.slots().filter(|&k| in_play(k)).count() as u8;
+                supply().filter(|&k| s.cost_of(k).le(Cost::coins(names))).map(|k| s.id(k)).collect()
+            }
+            (id::REMAKE, 1) => {
+                let cost = Cost { coins: self.trashed.coins + 1, ..self.trashed };
+                supply().filter(|&k| s.cost_of(k) == cost).map(|k| s.id(k)).collect()
+            }
+            (id::SHOP, 0) => {
+                let held = s.kinds.slots().filter(|&k| s.count(Loc::Hand(d.subject), k) > 0);
+                held.filter(|&k| s.types_of(k).has(Types::ACTION) && !in_play(k)).map(|k| s.id(k)).collect()
+            }
+            _ => return None,
+        };
+        let cards = |&c: &Choice| if let Choice::Card(c) = c { Some(c) } else { None };
+        let got: Vec<CardId> = legal.as_slice().iter().filter_map(cards).collect();
+        (got != want).then(|| format!("{} offers {got:?}, the names and costs say {want:?}", by.name()))
+    }
+
+    /// The first difference between what the log of the step to `s` shows and what the plays in
+    /// it should have done. A kingdom with a Way is not read: the Way's choice stands between a
+    /// play and its instructions.
+    pub(super) fn differs(&mut self, s: &State, log: &[Entry]) -> Option<String> {
+        if s.has_way() {
+            return None;
+        }
+        let mut owed = [0i32; Player::COUNT];
+        for (i, e) in log.iter().enumerate() {
+            match e {
+                Entry::Played { player, card, .. } => {
+                    self.latest = Some((*player, *card));
+                    let wrong = match *card {
+                        id::MENAGERIE => menagerie(s, *player, &log[i + 1..]),
+                        id::CARNIVAL => carnival(*player, &log[i + 1..]),
+                        id::HUNTING_PARTY => hunting_party(*player, &log[i + 1..]),
+                        _ => None,
+                    };
+                    if wrong.is_some() {
+                        return wrong;
+                    }
+                }
+                Entry::Moved { player, verb, count, cards, .. } => {
+                    let attacked = self.latest.is_some_and(|(p, c)| c == id::SOOTHSAYER && p != *player);
+                    if attacked && *verb == Verb::Gain && cards.contains(&id::CURSE) {
+                        owed[player.index()] += i32::from(*count);
+                    }
+                    if attacked && *verb == Verb::Draw {
+                        owed[player.index()] -= i32::from(*count);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.turn != s.turn.number {
+            (self.turn, self.latest) = (s.turn.number, None);
+        }
+        [Player::P0, Player::P1].into_iter().find_map(|p| {
+            let left = owed[p.index()];
+            let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
+            (left < 0 || left > 0 && !spent)
+                .then(|| format!("Soothsayer: {p:?} drew {left} fewer than it gained Curses"))
+        })
+    }
+}
+
+/// The moves of `p` that follow a play, up to the next play.
+fn moves(p: Player, after: &[Entry]) -> impl Iterator<Item = (Verb, u16, &[CardId])> {
+    let same = after.iter().take_while(|e| !matches!(e, Entry::Played { .. }));
+    same.filter_map(move |e| match e {
+        Entry::Moved { player, verb, count, cards, .. } if *player == p => Some((*verb, *count, cards.as_slice())),
+        _ => None,
+    })
+}
+
+/// Three cards for a hand with no name twice, one for a hand with one, short only when the deck
+/// and the discard pile ran out. A Reckless play shows the hand and draws twice.
+fn menagerie(s: &State, p: Player, after: &[Entry]) -> Option<String> {
+    let (mut want, mut drawn) = (0, 0);
+    for (verb, count, cards) in moves(p, after) {
+        match verb {
+            Verb::RevealHand => want += if cards.windows(2).any(|w| w[0] == w[1]) { 1 } else { 3 },
+            Verb::Draw => drawn += count,
+            Verb::Shuffle => {}
+            _ => break,
+        }
+    }
+    // An empty hand shows nothing.
+    let want = if want == 0 { 3 } else { want };
+    let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
+    (drawn > want || drawn < want && !spent).then(|| format!("Menagerie drew {drawn} cards, not {want}"))
+}
+
+/// Of the cards shown: one of each name taken, and nothing passed over whose name was not.
+fn carnival(p: Player, after: &[Entry]) -> Option<String> {
+    let (mut shown, mut taken, mut passed) = (Vec::new(), Vec::new(), Vec::new());
+    for (verb, _, cards) in moves(p, after) {
+        match verb {
+            Verb::RevealInPlace => shown.extend_from_slice(cards),
+            Verb::TopToHand => taken.extend_from_slice(cards),
+            Verb::RevealTop => passed.extend_from_slice(cards),
+            Verb::Shuffle => {}
+            _ => break,
+        }
+    }
+    let twice = taken.iter().enumerate().any(|(i, c)| taken[..i].contains(c));
+    let lost = passed.iter().any(|c| !taken.contains(c));
+    let short = taken.len() + passed.len() != shown.len();
+    (twice || lost || short).then(|| format!("Carnival showed {shown:?}, took {taken:?} and passed {passed:?}"))
+}
+
+/// The card taken has a name the hand lacked, and every card passed over one it had.
+fn hunting_party(p: Player, after: &[Entry]) -> Option<String> {
+    let mut held: Vec<CardId> = Vec::new();
+    for (verb, _, cards) in moves(p, after) {
+        let wrong = match verb {
+            Verb::RevealHand => {
+                held = cards.to_vec();
+                false
+            }
+            Verb::TopToHand => cards.iter().any(|c| held.contains(c)),
+            Verb::RevealTop => cards.iter().any(|c| !held.contains(c)),
+            Verb::Draw | Verb::Shuffle | Verb::RevealInPlace => false,
+            _ => break,
+        };
+        if wrong {
+            return Some(format!("Hunting Party, with {held:?} in hand, {verb:?} {cards:?}"));
+        }
+    }
+    None
+}
+
+/// Fairgrounds: two points for each full five names among its owner's cards.
+pub(super) fn fairgrounds(names: usize) -> i16 {
+    (names / 5 * 2) as i16
+}
+
+/// Horn of Plenty trashes itself when the card chosen to gain is a Victory card.
+pub(super) fn horn_trashes(by: CardId, step: u8, card: CardId) -> bool {
+    by == id::HORN_OF_PLENTY && step == 0 && info(card).types.has(Types::VICTORY)
+}
