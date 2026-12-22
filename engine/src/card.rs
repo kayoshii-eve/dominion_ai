@@ -527,6 +527,11 @@ impl<'a, C> Plan<'a, C> {
     /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.
     /// Until the card is done they lie apart: whatever else happens to the deck in between happens
     /// to the cards under them (`turn::apart`). `State::looked` counts those still there.
+    ///
+    /// A card whose text goes on to draw, reveal or gain onto the deck after it puts cards back must
+    /// plan `put_back` first, once they are in their order (Catacombs, before its draw). Without it
+    /// the later step passes over the cards put back; nothing else reports the omission. Two or more
+    /// put back in an order the player chooses go by `place_known`, for the first of them too.
     pub(crate) fn look_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.look(p, Step::Look { player: p, n })
     }

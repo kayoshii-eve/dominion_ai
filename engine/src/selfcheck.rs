@@ -3866,6 +3866,24 @@ mod tests {
         let (out, silver) = (moved(P1, Verb::Discard, id::BEGGAR), moved(P1, Verb::Gain, id::SILVER));
         assert_eq!(answers(id::BEGGAR, &[out.clone(), silver.clone(), silver.clone()]), "");
         assert!(answers(id::BEGGAR, &[out, silver]).contains("2 cards due"));
+
+        // The Rats of a Sentry or Lookout draws from under the card looked at with it.
+        let mut look = Game::new(&["Lookout", "Rats"]);
+        look.arrange(P0, &[id::LOOKOUT], &[id::RATS, id::GOLD], &[], &[]);
+        look.action_phase();
+        look.play(id::LOOKOUT);
+        let mut taken = look;
+        taken.step(card(id::RATS));
+        let after = |s: &State, more: Option<CardId>| {
+            let mut log = vec![moved(P0, Verb::TrashFromDeck, id::RATS), moved(P0, Verb::Draw, id::COPPER)];
+            log.extend(more.map(|c| moved(P0, Verb::DiscardFromDeck, c)));
+            let mut r = TriggerRecord::of(&look.s).expect("a game with the cards");
+            r.differs(&look.s, s, &log, &fired([[1, 0], [0, 0]])).unwrap_or_default()
+        };
+        assert_eq!(after(&taken.s, Some(id::GOLD)), "");
+        for (more, s) in [(Some(id::COPPER), &taken.s), (None, &taken.s)] {
+            assert!(after(s, more).contains("which lie apart"), "{more:?}: {}", after(s, more));
+        }
     }
 
     /// The Druid record reports what differs from the choices and the log: a Boon that left

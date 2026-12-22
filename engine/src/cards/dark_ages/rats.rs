@@ -241,6 +241,19 @@ mod tests {
         }
     }
 
+    /// The cards War turned over before the Rats it trashes lie apart too, and are discarded after
+    /// the Rats draws the card under it.
+    #[test]
+    fn a_rats_trashed_by_war_draws_the_card_under_it() {
+        let mut g = Game::new(&["Rats", "Werewolf"]);
+        g.arrange(P0, &[], &[id::CURSE, id::RATS, id::GOLD, id::ESTATE], &[], &[]);
+        g.action_phase();
+        let war = crate::ids::Hex::of(id::WAR);
+        g.run_steps(&[crate::turn::Step::ReceiveHex { player: P0, hex: Some(war) }]);
+        assert_eq!([id::GOLD, id::CURSE].map(|c| g.count(Loc::Hand(P0), c)), [1, 0]);
+        assert_eq!((g.top_of_discard(P0), g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))), (Some(id::CURSE), 1, 1));
+    }
+
     /// In a possessed turn the possessed player's Rats, trashed, draws the possessed player the
     /// card (Dominion-Alchemy-Rules p.5: their cards, their draws), and it comes back at its end.
     #[test]

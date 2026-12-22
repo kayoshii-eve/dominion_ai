@@ -245,6 +245,23 @@ mod tests {
         }
     }
 
+    /// The discard comes after the trash and what that sets off, whichever fate was said first.
+    #[test]
+    fn sentry_discards_after_the_trash_and_what_it_sets_off() {
+        for (top, fates) in [([id::GOLD, id::SQUIRE], [DISCARD, TRASH]), ([id::SQUIRE, id::GOLD], [TRASH, DISCARD])] {
+            let mut g = Game::new(&["Sentry", "Squire", "Witch", "Militia"]);
+            g.arrange(P0, &[id::SENTRY], &[id::COPPER, top[0], top[1]], &[], &[]);
+            g.action_phase();
+            g.play(id::SENTRY);
+            g.step(fates[0]);
+            g.step(fates[1]);
+            assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
+            assert_eq!((g.count(Loc::Trash, id::SQUIRE), g.size(Loc::Discard(P0))), (1, 0), "{fates:?}");
+            g.step(card(id::WITCH));
+            assert_eq!(g.top_of_discard(P0), Some(id::GOLD), "{fates:?}");
+        }
+    }
+
     /// Dominion2nd p.8: looking shows the cards to their owner only; a card trashed or discarded
     /// is public; a card put back stays known to its owner only.
     #[test]

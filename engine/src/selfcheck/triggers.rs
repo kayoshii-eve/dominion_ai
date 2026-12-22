@@ -126,6 +126,9 @@ impl TriggerRecord {
         {
             return Some(e);
         }
+        if let Some(e) = drew_a_card_looked_at(before, s, log) {
+            return Some(e);
+        }
         for e in log {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
             if *verb != Verb::Shuffle {
@@ -201,6 +204,31 @@ impl TriggerRecord {
 
 fn has_cards(s: &State, p: Player) -> bool {
     s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0
+}
+
+/// What is wrong after a Rats trashed from among cards its player looks at drew a card: the others
+/// were not what it could draw (Q-0141), so the card discarded from the deck next is one of them,
+/// or, when nothing moves any more, they lie on top.
+fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    let of = |e: &Entry| match e {
+        Entry::Moved { player, verb, cards, .. } => Some((*player, *verb, cards.first().copied())),
+        _ => None,
+    };
+    let moves: Vec<_> = log.iter().filter_map(of).collect();
+    let drawn = |w: &[(Player, Verb, Option<CardId>)]| {
+        w[0].1 == Verb::TrashFromDeck && w[0].2 == Some(id::RATS) && (w[1].0, w[1].1) == (w[0].0, Verb::Draw)
+    };
+    let at = moves.windows(2).position(drawn)?;
+    let p = moves[at].0;
+    let known = |s: &State, n: u8| (0..n).filter_map(|i| s.known_top(p, i).map(|k| s.id(k))).collect::<Vec<_>>();
+    let mut rest = known(before, before.looked(p));
+    rest.remove(rest.iter().position(|&c| c == id::RATS)?);
+    let kept = match moves.get(at + 2) {
+        None => known(s, rest.len() as u8) == rest,
+        Some(&(q, Verb::DiscardFromDeck, Some(c))) if q == p => rest.contains(&c),
+        Some(_) => true,
+    };
+    (!kept).then(|| format!("{p:?} drew one of {rest:?}, which lie apart, for a Rats: {log:?}"))
 }
 
 /// What is wrong after `p` discarded the Reaction `REACTIONS[i]`: with another in hand
