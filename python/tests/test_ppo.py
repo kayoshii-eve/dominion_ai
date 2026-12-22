@@ -14,6 +14,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from dominion import solitaire  # noqa: E402
+from dominion.bots import View  # noqa: E402
+from dominion.learn import ppo  # noqa: E402
 from dominion.evaluate import evaluate  # noqa: E402
 from dominion.learn.features import featurize  # noqa: E402
 from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
@@ -91,7 +93,7 @@ def test_one_update_equals_the_loss_written_out():
         ratio = torch.exp(log_policy[i, batch.action[i]] - float(batch.logp[i]))
         clipped += abs(float(ratio.detach()) - 1) > 0.2
         policy_loss = policy_loss - torch.minimum(ratio * normal, torch.clamp(ratio, 0.8, 1.2) * normal)
-        value_loss = value_loss + (value[i] - returns[i] / 100) ** 2
+        value_loss = value_loss + (value[i] - returns[i] / one.value_scale) ** 2
         for action in np.flatnonzero(batch.mask[i]):
             entropy = entropy - torch.exp(log_policy[i, action]) * log_policy[i, action]
     (policy_loss / n + 0.5 * value_loss / n - 0.01 * entropy / n).backward()
@@ -234,6 +236,86 @@ def test_the_bonuses_of_an_episode_from_a_decision_on_sum_to_minus_its_potential
     assert np.array_equal(plain.turns, shaped.turns)
 
 
+def test_a_trainers_rollout_equals_the_one_recomputed_from_its_games(monkeypatch):
+    """What ``Trainer.step`` hands to the learner, against the games its environment played and the
+    network it had before the update."""
+    steps, outcomes, envs, handed, minibatches = [], [], [], [], []
+
+    class Recording(SolitaireEnv):
+        def __init__(self, *args):
+            super().__init__(*args)
+            envs.append(self)
+
+        def step(self, actions):
+            steps.append((self.ids.copy(), self.obs.copy(), self.mask.copy(), actions.copy()))
+            outcomes.append(super().step(actions))
+            return outcomes[-1]
+
+    def update_seen(model, optimizer, batch, advantage, returns, config, generator):
+        handed.append((batch, advantage, returns))
+        return update(model, optimizer, batch, advantage, returns, config, generator)
+
+    def loss_seen(model, features, action, logp_old, advantage, returns, config, loss_of=ppo.loss_of):
+        minibatches.append(np.stack([logp_old.numpy(), advantage.numpy(), returns.numpy()], 1))
+        return loss_of(model, features, action, logp_old, advantage, returns, config)
+
+    monkeypatch.setattr(ppo, "SolitaireEnv", Recording)
+    monkeypatch.setattr(ppo, "update", update_seen)
+    monkeypatch.setattr(ppo, "loss_of", loss_seen)
+    # gamma and lambda differ from 1 and from each other, so that neither can stand for the other.
+    c = config(steps=64, gamma=0.9, lam=0.8, epochs=2, minibatch=100, province_bonus=2.0, treasure_bonus=0.25)
+    trainer = Trainer(c)
+    with torch.no_grad():
+        trainer.model.value.bias.fill_(-3.0)  # values far from 0, as a trained critic's are
+    before = copy.deepcopy(trainer.model)
+    trainer.step()
+
+    (env,), ((batch, advantage, returns),) = envs, handed
+    ids, obs, mask = (np.concatenate([s[k] for s in steps] + [last]) for k, last in enumerate((env.ids, env.obs, env.mask)))
+    taken = np.concatenate([s[3] for s in steps])
+    with torch.no_grad():
+        log_policy, value = before(to_torch(featurize(obs, mask)))
+    log_policy, value = log_policy.numpy(), value.numpy() * c.value_scale
+    view = View(obs)
+    phi = 2.0 * view.own_count("Province") + 0.25 * (2 * view.own_count("Silver") + 3 * view.own_count("Gold"))
+    row = {i: k for k, i in enumerate(ids.tolist())}
+    reward, successor = {}, {}
+    for r in outcomes:
+        reward.update(zip(r.id.tolist(), r.reward.tolist()))
+        successor.update(zip(r.id.tolist(), r.next.tolist()))
+
+    assert sorted(batch.id.tolist()) == sorted(reward)
+    at = np.array([row[i] for i in batch.id.tolist()])
+    assert np.array_equal(batch.obs, obs[at]) and np.array_equal(batch.mask, mask[at])
+    assert np.array_equal(batch.action, taken[at])
+    np.testing.assert_allclose(batch.logp, log_policy[at, batch.action], rtol=0, atol=1e-5)
+    np.testing.assert_allclose(batch.value, value[at], rtol=0, atol=1e-4)
+    # Answers were drawn from the policy: as many are not its most probable action as it gives them.
+    p_other = 1 - np.exp(log_policy[: len(taken)].max(1))
+    others = int((taken != log_policy[: len(taken)].argmax(1)).sum())
+    assert p_other.sum() > 100 and abs(others - p_other.sum()) < 5 * math.sqrt((p_other * (1 - p_other)).sum())
+
+    want = {}
+    for i in sorted(reward, reverse=True):  # a successor's id is larger
+        k, n = row[i], successor[i]
+        v_next, phi_next = (value[row[n]], phi[row[n]]) if n >= 0 else (0.0, 0.0)
+        delta = reward[i] + c.gamma * phi_next - phi[k] + c.gamma * v_next - value[k]
+        want[i] = delta + c.gamma * c.lam * want.get(n, 0.0)
+    expected = np.array([want[i] for i in batch.id.tolist()])
+    np.testing.assert_allclose(advantage, expected, rtol=0, atol=1e-4)
+    np.testing.assert_allclose(returns, expected + value[at], rtol=0, atol=1e-4)
+    # The case holds what it is for: owned treasures, and successors past the rollout's last step.
+    assert phi[at].max() > 0 and any(n in env.ids for n in successor.values())
+
+    # Each epoch trains on every row once.
+    assert len(batch) % c.minibatch != 0
+    seen = np.concatenate(minibatches)
+    assert len(seen) == c.epochs * len(batch)
+    rows = np.stack([batch.logp, advantage.astype(np.float32), returns.astype(np.float32)], 1)
+    for epoch in np.split(seen, c.epochs):
+        assert sorted(map(tuple, epoch.tolist())) == sorted(map(tuple, rows.tolist()))
+
+
 def weights(trainer: Trainer) -> list[torch.Tensor]:
     return [p.detach().clone() for p in trainer.model.parameters()]
 
@@ -258,6 +340,12 @@ def test_a_seed_gives_the_same_weights_again_and_so_does_a_resumed_run(tmp_path)
     second.load_state_dict(torch.load(tmp_path / "state.pt", weights_only=True))
     assert second.decisions == first.decisions
     assert all(torch.equal(a, b) for a, b in zip(whole, run(second, 2)))
+    dealt = Trainer(config(), row_seed=5)
+    run(dealt, 2)
+    with pytest.raises(ValueError, match="row seed 5"):
+        Trainer(config()).load_state_dict(dealt.state_dict())
+    for given in (5, 0, 6):
+        Trainer(config(), row_seed=given).load_state_dict(dealt.state_dict())
 
 
 def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
@@ -295,3 +383,11 @@ def test_the_command_resumes_from_its_checkpoint(tmp_path, monkeypatch):
     assert read("updates.jsonl")[-1]["update"] == saved["updates"]
     with pytest.raises(SystemExit, match="other arguments"):
         train(tmp_path / "parts", 200, "--seed", "2")
+    assert train(tmp_path / "rows", 100, "--row-seed 5")["row_seed"] == 5
+    with pytest.raises(SystemExit, match="--row-seed"):
+        train(tmp_path / "rows", 200)
+    assert train(tmp_path / "rows", 200, "--row-seed 5")["row_seed"] == 5
+    assert train(tmp_path / "rows", 300, "--row-seed 6")["row_seed"] == 6
+    (tmp_path / "parts" / "final.json").write_text("{}")
+    with pytest.raises(SystemExit, match="move it to another name"):
+        train(tmp_path / "parts", 200, "--final-seed", "10003")

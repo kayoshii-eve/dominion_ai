@@ -9,7 +9,8 @@ trained on once, after its outcome is known. Values are looked up by id in an ar
 NaN, so a missing value raises instead of bootstrapping 0.
 
 **Units.** Rewards, values and returns are in own turns. The value head predicts
-``return / value_scale``.
+``return / value_scale``. The scale sets how much of the shared layers the critic trains: its loss
+is of the scaled returns, so a large scale leaves their gradient to the policy.
 
 **Training bonus.** Play that is close to uniform almost never gains a Province, so the task's
 return (-min(T, C)) is then the same in every episode and carries no signal. ``Config`` can add a
@@ -68,7 +69,7 @@ class Config:
     entropy: float = 0.01
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
-    value_scale: float = 100.0
+    value_scale: float = 10.0
     province_bonus: float = 0.0
     treasure_bonus: float = 0.0
     bonus_decisions: int = 0
@@ -295,9 +296,11 @@ def _derived(*words: int) -> int:
 class Trainer:
     """A training run of ``config``: the network, Adam, the counters and the running games.
     A ``row_seed`` other than 0 deals other games from the next restart on: the way past a game
-    that stops the run, which a resume would otherwise meet again."""
+    that stops the run, which a resume would otherwise meet again. It is saved with the state, and
+    loading a state that has one into a trainer given None raises, as that would change the games
+    without saying so."""
 
-    def __init__(self, config: Config, row_seed: int = 0):
+    def __init__(self, config: Config, row_seed: int | None = None):
         self.config, self.row_seed = config, row_seed
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(_derived(config.seed, _INIT))
@@ -320,9 +323,13 @@ class Trainer:
             "updates": self.updates,
             "decisions": self.decisions,
             "episodes": self.episodes,
+            "row_seed": self.row_seed or 0,
         }
 
     def load_state_dict(self, state: dict) -> None:
+        saved = state.get("row_seed", 0)
+        if saved and self.row_seed is None:
+            raise ValueError(f"row seed {saved} dealt the saved games: give {saved} to go on with them, or another")
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.updates, self.decisions, self.episodes = state["updates"], state["decisions"], state["episodes"]
@@ -372,7 +379,7 @@ class Trainer:
         ended = len(rollout.turns)
         return {
             "update": self.updates,
-            "row_seed": self.row_seed,
+            "row_seed": self.row_seed or 0,
             "decisions": self.decisions,
             "episodes": self.episodes,
             "ended": ended,

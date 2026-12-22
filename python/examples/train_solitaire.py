@@ -5,7 +5,8 @@
 The output directory holds ``checkpoint.pt`` (weights, optimiser, counters, configuration),
 ``updates.jsonl`` (one line per update) and ``curve.jsonl`` (one line per evaluation of the most
 probable legal action). The same command resumes from the checkpoint; a training argument that
-differs from the checkpoint's is refused. ``--decisions`` and ``--minutes`` say when to stop,
+differs from the checkpoint's is refused. A run that was given ``--row-seed`` is resumed only with
+``--row-seed``: the same number, or another to deal other games. ``--decisions`` and ``--minutes`` say when to stop,
 which happens only where the environment restarts (``--minutes 0`` trains nothing).
 
 ``--buys N`` prints what the most probable legal action buys per game, over games 0 to N-1 of
@@ -47,7 +48,7 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--kingdom", choices=tuple(SETS), default="First Game")
     p.add_argument("--goal", type=int, choices=(1, 2, 3), default=2)
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--row-seed", type=int, default=0, help="deals other games from here on, after a run stopped on one")
+    p.add_argument("--row-seed", type=int, help="deals other games from here on, after a run stopped on one")
     p.add_argument("--decisions", type=int, default=20_000_000)
     p.add_argument("--minutes", type=float, default=60.0, help="wall time of this invocation")
     p.add_argument("--threads", type=int, default=1, help="torch threads; 1 gives the same weights every run")
@@ -106,7 +107,13 @@ def resume(path: Path, trainer: Trainer) -> None:
     saved, given = json.loads(data["config"]), json.loads(json.dumps(dataclasses.asdict(trainer.config)))
     if differ := {name: (saved.get(name), given[name]) for name in given if saved.get(name) != given[name]}:
         raise SystemExit(f"{path} was trained with other arguments (saved, given): {differ}")
-    trainer.load_state_dict(data)
+    saved_rows, given_rows = data.get("row_seed", 0), trainer.row_seed
+    try:
+        trainer.load_state_dict(data)
+    except ValueError as error:
+        raise SystemExit(f"{path}: {error} (--row-seed)") from None
+    if given_rows is not None and given_rows != saved_rows:
+        print(f"row seed {saved_rows} -> {given_rows}: other games from here on", flush=True)
 
 
 def keep_up_to(path: Path, updates: int) -> None:
@@ -166,7 +173,11 @@ def buys(trainer: Trainer, args: argparse.Namespace) -> None:
 def final(trainer: Trainer, args: argparse.Namespace) -> None:
     path = args.out / "final.json"
     if path.exists():
-        raise SystemExit(f"{path} exists: the final seed is used once\n{path.read_text()}")
+        raise SystemExit(
+            f"{path} exists: an output directory holds one final evaluation. To evaluate the present "
+            "weights, move it to another name, keep it as the record, and give a --final-seed that "
+            f"chose nothing and that it does not name.\n{path.read_text()}"
+        )
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
     from learner_budget import LEARNERS
 
