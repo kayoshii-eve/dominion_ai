@@ -222,15 +222,16 @@ const fn with_alchemy() -> [&'static str; 46] {
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 62] = HINTERLANDS_POOL;
+pub const EVERY_CARD: [&str; 66] = HINTERLANDS_POOL;
 
 /// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
 /// pool 51. A kingdom takes ten of its pile cards.
-pub const HINTERLANDS_POOL: [&str; 62] = joined(&BEFORE_HINTERLANDS, &HINTERLANDS);
+pub const HINTERLANDS_POOL: [&str; 66] = joined(&BEFORE_HINTERLANDS, &HINTERLANDS);
 
 const BEFORE_HINTERLANDS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
 
-const HINTERLANDS: [&str; 3] = ["Crossroads", "Oasis", "Margrave"];
+const HINTERLANDS: [&str; 7] =
+    ["Crossroads", "Oasis", "Margrave", "Stables", "Spice Merchant", "Wheelwright", "Witch's Hut"];
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -571,7 +572,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 12] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -583,6 +584,7 @@ const TRASHING: [(CardId, u8); 12] = [
     (id::LOOKOUT, 0),
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
+    (id::SPICE_MERCHANT, 0),
     (id::THE_FLAMES_GIFT, 0),
 ];
 
