@@ -230,4 +230,22 @@ mod tests {
     fn the_cards_drawn_and_kept_are_hidden_from_the_other_player() {
         alike(P1, drawing(&PILES, id::WITCHS_HUT, 4), 1, playing(&[id::WITCHS_HUT, id::COPPER]));
     }
+
+    /// The worlds differ in a card drawn and kept, so the hands differ after the discards.
+    #[test]
+    fn the_hand_kept_is_hidden_from_the_other_player() {
+        let [a, b] = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![x];
+            top.extend([id::COPPER; 3]);
+            top.extend([y]);
+            g.arrange(P0, &[id::WITCHS_HUT, id::COPPER, id::COPPER], &top, &[], &[]);
+            g.action_phase();
+        })
+        .map(|mut g| {
+            g.play(id::WITCHS_HUT);
+            discard(&mut g, id::COPPER, id::COPPER);
+            g
+        });
+        assert!(a.s.observe(P1) == b.s.observe(P1), "the hand shows");
+    }
 }

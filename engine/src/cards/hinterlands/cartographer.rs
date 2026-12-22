@@ -86,7 +86,7 @@ impl Decide<Cartographer> for Place {
 
     fn resume(self, h: Hook<'_, Cartographer>, card: Slot) {
         let mut p = h.plan();
-        p.place_known(self.owner, card, self.at);
+        p.place_known(self.owner, card, self.at, self.kept);
         p.then(Arrange { owner: self.owner, at: self.at + 1, kept: self.kept });
     }
 }
@@ -238,5 +238,31 @@ mod tests {
                 _ => play(g),
             });
         }
+    }
+
+    #[test]
+    fn discards_all_of_a_look_of_three() {
+        let mut g = ready(&[id::CARTOGRAPHER], &TOP[..4], &[]);
+        g.play(id::CARTOGRAPHER);
+        discard(&mut g, &[id::SILVER, id::ESTATE, id::CURSE]);
+        assert_eq!((g.size(Loc::Discard(P0)), g.size(Loc::Deck(P0))), (3, 0));
+    }
+
+    /// The other player knew the top cards in place: a kept order and two changed ones look alike.
+    #[test]
+    fn the_order_of_cards_the_other_player_knew_is_hidden() {
+        let seen = [[id::SILVER, id::GOLD], [id::GOLD, id::SILVER], [id::ESTATE, id::SILVER]].map(|first| {
+            let mut g = ready(&[id::CARTOGRAPHER], &[id::COPPER, id::SILVER, id::GOLD, id::ESTATE, id::CURSE], &[]);
+            g.show_top(P0, 5);
+            g.play(id::CARTOGRAPHER);
+            g.step(Choice::Stop);
+            for c in first {
+                g.step(card(c));
+            }
+            discard(&mut g, &[]);
+            assert_eq!(top(&g, 2), first);
+            g.s.observe(P1)
+        });
+        assert!(seen[0] == seen[1] && seen[1] == seen[2], "the order shows");
     }
 }

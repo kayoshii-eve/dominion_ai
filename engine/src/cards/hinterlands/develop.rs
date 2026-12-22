@@ -132,8 +132,7 @@ mod tests {
         [0, 1].map(|i| g.s.known_top(P0, i).map(|k| g.s.id(k)))
     }
 
-    /// An Estate (2): one card of 3 and one of 1, none here, so the 3 alone; a Village (3) gives
-    /// no card of 2 but the Estate, and one of 4, in either order.
+    /// A Village (3): a card of 4 and the Estate (2), in either order, the later gain on top.
     #[test]
     fn gains_one_more_and_one_less_onto_the_deck_in_the_chosen_order() {
         for (first, second) in [(id::ESTATE, id::OVERLORD), (id::THRONE_ROOM, id::ESTATE)] {
@@ -153,8 +152,7 @@ mod tests {
         }
     }
 
-    /// A Copper (0) has no lower cost; a Province (8) has no higher one in the Supply; an empty
-    /// hand does nothing.
+    /// A Curse (0) has no lower cost, and here no card costs 1; an empty hand does nothing.
     #[test]
     fn with_one_cost_missing_or_an_empty_hand() {
         let mut g = ready(&[id::DEVELOP, id::CURSE, id::PROVINCE]);
@@ -166,6 +164,38 @@ mod tests {
         let mut g = ready(&[id::DEVELOP]);
         g.play(id::DEVELOP);
         assert!(g.asks().is_some_and(|(_, a, _)| a != Asker::Card(id::DEVELOP)), "nothing to trash");
+    }
+
+    /// The costs are those of now: after a Highway, and with the Potion of the trashed card.
+    #[test]
+    fn the_costs_are_those_of_now_potion_and_all() {
+        let ready = |hand: &[CardId]| {
+            let mut g = Game::new(&["Develop", "Highway", "Village", "Throne Room", "Familiar", "University"]);
+            g.ask_everything();
+            g.arrange(P0, hand, &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
+            g
+        };
+        let mut g = ready(&[id::HIGHWAY, id::DEVELOP, id::VILLAGE]);
+        g.play(id::HIGHWAY);
+        g.play(id::DEVELOP);
+        g.step(card(id::VILLAGE));
+        g.step(card(id::THRONE_ROOM));
+        g.step(card(id::ESTATE));
+        assert_eq!(top(&g), [Some(id::ESTATE), Some(id::THRONE_ROOM)]);
+
+        let mut g = ready(&[id::DEVELOP, id::VILLAGE]);
+        g.play(id::DEVELOP);
+        g.step(card(id::VILLAGE));
+        g.refused(card(id::UNIVERSITY));
+
+        let mut g = ready(&[id::DEVELOP, id::FAMILIAR]);
+        g.play(id::DEVELOP);
+        g.step(card(id::FAMILIAR));
+        g.refused(card(id::ESTATE));
+        g.refused(card(id::THRONE_ROOM));
+        g.step(card(id::UNIVERSITY));
+        assert_eq!(top(&g)[0], Some(id::UNIVERSITY));
     }
 
     #[test]

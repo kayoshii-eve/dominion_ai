@@ -237,7 +237,7 @@ impl KingdomRule for FixedKingdom {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid and the cards on a mat or set aside).
+/// refuses Druid, Werewolf and the cards on a mat or set aside).
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -1777,7 +1777,8 @@ mod tests {
         let (pool, refused) = check::full_pool(&encode::check_setup);
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
-        assert_eq!(left_out, ["Druid", "Haven", "Highway", "Island", "Native Village", "Tomb"], "{refused:?}");
+        let want = ["Druid", "Haven", "Highway", "Island", "Native Village", "Tomb", "Werewolf"];
+        assert_eq!(left_out, want, "{refused:?}");
         let without_familiar = |obs: &Observation| {
             let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;
             let e = SetupError::NotEncoded { card: id::FAMILIAR, why: "a test" };
@@ -1798,9 +1799,8 @@ mod tests {
             VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
-        let (mut rng, mut ended, mut trashed, mut at_last_step) = (Rng::new(SEED), 0, 0, 0);
-        // Games go on until one trashed a card by the step that ended it, which few do.
-        while ended < 4 * n || (at_last_step == 0 && ended < 2000) {
+        let (mut rng, mut ended, mut trashed) = (Rng::new(SEED), 0, 0);
+        while ended < 4 * n {
             let actions: Vec<u16> = (0..n)
                 .map(|i| {
                     let legal: Vec<u16> = (0..Choice::SPACE as u16).filter(|&c| a.mask(i)[usize::from(c)]).collect();
@@ -1808,7 +1808,6 @@ mod tests {
                 })
                 .collect();
             let kinds: Vec<Vec<CardId>> = env.rows.iter().map(|r| r.kinds.as_slice().to_vec()).collect();
-            let before: Vec<State> = env.rows.iter().map(|r| r.state).collect();
             env.step(&actions, &mut a.buffers()).unwrap();
             for e in env.ended() {
                 let at = e.row * encode::KINDS..(e.row + 1) * encode::KINDS;
@@ -1817,16 +1816,37 @@ mod tests {
                     let held = kinds[e.row].get(k).map_or(0, |&c| i16::from(view.known(Zone::Trash, c)));
                     assert_eq!(count, held, "row {}, slot {k}", e.row);
                     trashed += i64::from(count);
-                    let earlier = before[e.row].observe(Player::P0);
-                    at_last_step += i64::from(
-                        kinds[e.row].get(k).is_some_and(|&c| count > i16::from(earlier.known(Zone::Trash, c))),
-                    );
                 }
                 ended += 1;
             }
         }
         assert!(trashed > 0, "no ended game had a card in the trash");
-        assert!(at_last_step > 0, "no game trashed a card by the step that ended it");
+    }
+
+    /// A card trashed by the step that ends the game counts too: P0's last card goes to the trash for
+    /// a Chapel, no card without a cost is left to buy, and the Provinces are gone.
+    #[test]
+    fn a_done_row_counts_a_card_trashed_by_the_last_step() {
+        use crate::selfcheck::kit::{card, Game, Loc, P0};
+        let mut env =
+            VecEnv::new(1, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = check::Arrays::new(1);
+        env.reset(&mut a.buffers()).unwrap();
+        let mut g = Game::new(&["Chapel"]);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        for c in [id::COPPER, id::CURSE, id::PROVINCE] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        g.action_phase();
+        g.play(id::CHAPEL);
+        let kinds = Kinds::of(&g.s.observe(P0));
+        let estate = kinds.as_slice().iter().position(|&c| c == id::ESTATE).expect("a kind of every game");
+        let before = i16::from(g.s.observe(P0).known(Zone::Trash, id::ESTATE));
+        let offered = Offered::of(&g.s.legal());
+        let row = &mut env.rows[0];
+        (row.state, row.kinds, row.offered) = (g.s, kinds, offered);
+        env.step(&[u16::from(card(id::ESTATE).index())], &mut a.buffers()).unwrap();
+        assert_eq!((a.done[0], a.ended_trash[estate]), (true, before + 1));
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
@@ -1930,6 +1950,21 @@ mod tests {
         let r = check::lossless(40, SEED, &pool, check::Limits::default());
         println!("{r}");
         assert!(!r.failed() && r.over == 80, "both players after each game: {r}");
+    }
+
+    /// Over the kingdom cards and the nine cards with a trigger of their own, whose pools hold cards
+    /// the row has no field for: setup's check takes each of the nine, and every row gives back
+    /// every reader.
+    #[test]
+    fn a_row_gives_back_the_games_of_the_cards_with_a_trigger_of_their_own() {
+        let nine = crate::selfcheck::TRIGGERS;
+        let k = Kingdom::from_names(&nine, &[]).expect("runs");
+        let s = k.start(Rules::default(), &mut Rng::new(SEED)).expect("setup");
+        assert_eq!(encode::check_setup(&s.observe(Player::P0)), Ok(()));
+        let pool = [&KINGDOM_CARDS[..], &nine].concat();
+        let r = check::lossless(60, SEED, &pool, check::Limits::default());
+        println!("{r}");
+        assert!(!r.failed() && r.over == 120, "both players after each game: {r}");
     }
 
     /// Over the pool with Way of the Mouse and Inheritance the kingdoms draw them, and the check

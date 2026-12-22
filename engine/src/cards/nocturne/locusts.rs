@@ -79,8 +79,7 @@ mod tests {
     use crate::selfcheck::kit::{Game, Rules};
     use crate::setup::Kingdom;
 
-    /// Locusts cannot run in a game yet (receiving a Hex is a later unit), so its reader of card
-    /// types is checked at the decision's legal test: when the trashed card is a Village, an
+    /// The reader of card types, at the decision's legal test: when the trashed card is a Village, an
     /// Estate (cheaper) shares the Action type in the turns of the player who bought
     /// Inheritance and may be gained; in the other player's turns it shares no type.
     #[test]

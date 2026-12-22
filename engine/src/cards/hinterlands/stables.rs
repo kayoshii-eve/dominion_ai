@@ -155,4 +155,18 @@ mod tests {
     fn the_cards_drawn_are_hidden_from_the_other_player() {
         alike(P1, drawing(&PILES, id::STABLES, 3), 1, playing(&[id::STABLES, id::COPPER]));
     }
+
+    #[test]
+    fn a_declined_discard_shows_nothing_of_the_hand() {
+        let [a, b] = worlds(&PILES, id::ESTATE, id::DUCHY, |g, x, y| {
+            g.arrange(P0, &[id::STABLES, id::COPPER, x], &[y, id::COPPER], &[], &[]);
+            g.action_phase();
+        })
+        .map(|mut g| {
+            g.play(id::STABLES);
+            g.step(Choice::Stop);
+            g
+        });
+        assert!(a.s.observe(P1) == b.s.observe(P1), "the hand shows");
+    }
 }

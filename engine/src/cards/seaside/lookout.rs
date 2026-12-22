@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Where the card of kind `card` lies among the top `n` cards the owner knows.
-fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
-    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
+/// Where a card of kind `card` lies among those still looked at.
+fn position(s: &State, owner: Player, card: Slot) -> Option<u8> {
+    (0..s.looked(owner)).find(|&i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,16 +33,16 @@ impl Decide<Lookout> for TrashOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 3))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 3).is_some()
+        position(s, self.owner, card).is_some()
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card, 3) else { return };
+        let Some(i) = position(h.state(), self.owner, card) else { return };
         let mut p = h.plan();
         p.trash_from_deck(self.owner, i);
         p.ask(DiscardOne { owner: self.owner });
@@ -61,16 +61,16 @@ impl Decide<Lookout> for DiscardOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 2))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 2).is_some()
+        position(s, self.owner, card).is_some()
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card, 2) {
+        if let Some(i) = position(h.state(), self.owner, card) {
             h.plan().discard_from_deck(self.owner, i);
         }
     }

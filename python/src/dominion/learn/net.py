@@ -1,6 +1,7 @@
 """The policy and value network over a feature batch (``dominion.learn.features``).
 
-Every card slot goes through one encoder of (card embedding, 17 counts); the present slots are
+Every card slot goes through one encoder of (card embedding, embedding of the pile's Trait, 18
+counts), the second zero when the pile has no Trait; the present slots are
 pooled by sum and by maximum, so the output does not depend on the order of the slots. A trunk
 reads the pooled vector and the context. The policy head gives the ``FIRST_CARD`` actions that
 are not cards (modes and Stop) and one vector, whose inner product with each card's embedding is
@@ -43,7 +44,7 @@ class PolicyValueNet(nn.Module):
         self.config = config
         # The last row stands for "no card" and stays zero.
         self.embed = nn.Embedding(CARDS + 1, config.embed, padding_idx=NO_CARD)
-        self.slot = _layers(config.embed + COUNTS, config.slot)
+        self.slot = _layers(2 * config.embed + COUNTS, config.slot)
         self.trunk = _layers(2 * config.slot + CONTEXT + 2 * config.embed, config.trunk)
         self.policy = nn.Linear(config.trunk, FIRST_CARD + config.embed)
         self.value = nn.Linear(config.trunk, 1)
@@ -54,8 +55,8 @@ class PolicyValueNet(nn.Module):
         An action outside the mask has probability exactly 0: its logit is -1e9, which leaves
         ``p * log p`` at 0 and its gradient finite. -inf, or the most negative float32, gives NaN.
         """
-        card, counts, present, context, context_card, mask = features
-        slots = self.slot(torch.cat([self.embed(card), counts], -1))
+        card, trait, counts, present, context, context_card, mask = features
+        slots = self.slot(torch.cat([self.embed(card), self.embed(trait), counts], -1))
         # The encoder ends in a ReLU, so a zeroed absent slot changes neither the sum nor the maximum.
         slots = slots * present.unsqueeze(-1)
         hidden = self.trunk(

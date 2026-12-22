@@ -167,4 +167,14 @@ mod tests {
         });
         alike(P1, w, 1, playing(&[id::CROSSROADS]));
     }
+
+    #[test]
+    fn draws_one_for_each_of_five_victory_cards() {
+        let mut g = Game::new(&["Crossroads"]);
+        let hand = [id::CROSSROADS, id::ESTATE, id::ESTATE, id::ESTATE, id::DUCHY, id::PROVINCE];
+        g.arrange(P0, &hand, &[id::COPPER; 7], &[], &[]);
+        g.action_phase();
+        g.play(id::CROSSROADS);
+        assert_eq!(g.size(Loc::Hand(P0)), 10);
+    }
 }

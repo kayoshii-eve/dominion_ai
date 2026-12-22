@@ -147,6 +147,9 @@ pub(crate) struct Measure {
     pub(crate) followed_again: u64,
     /// Cards returned from play to their pile (Reckless).
     pub(crate) returned: u64,
+    /// Own triggers of moved cards fired (`Live::Moved`), for a trash and for a gain, by the player
+    /// each acted for.
+    pub(crate) own_fired: [[u64; Player::COUNT]; 2],
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -257,6 +260,13 @@ impl Steps {
         if let Some(m) = &mut self.measure {
             m.followed += 1;
             m.followed_again += u64::from(again);
+        }
+    }
+
+    /// The own trigger of a card moved at `when` fires for `p`.
+    pub(in crate::kernel) fn own_fired(&mut self, when: When, p: Player) {
+        if let Some(m) = &mut self.measure {
+            m.own_fired[usize::from(when == When::Gain)][p.index()] += 1;
         }
     }
 
@@ -461,6 +471,14 @@ impl Public for u8 {}
 
 impl Public for bool {}
 
+impl<T: Public> Public for Option<T> {
+    fn records(&mut self, v: &mut dyn Hidden) {
+        if let Some(x) = self {
+            x.records(v);
+        }
+    }
+}
+
 /// A play: the card is in play, face up, so every player knows what it is and follows. Its
 /// handles go to `Hidden::record`.
 impl Public for Me {
@@ -503,6 +521,7 @@ impl Holds for EngineFrame {
             | EngineFrame::CleanupDiscard
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
+            | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
             | EngineFrame::Treasures(Treasures { player: _ })
             | EngineFrame::Buys(Buys { player: _ })
@@ -513,8 +532,8 @@ impl Holds for EngineFrame {
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
             // A bought card or Event is public (Dominion2nd p.5).
             EngineFrame::Pay(_) | EngineFrame::Event { player: _, index: _ } => {}
-            // `used` marks the hand sources that resolved; the only one setup accepts, Moat,
-            // shows itself as it resolves. A window about a moved card follows a gain, a trash or
+            // `used` marks the hand sources that resolved and stay in hand; the only one setup
+            // accepts, Moat, shows itself as it resolves. A window about a moved card follows a gain, a trash or
             // a discard of one card, which every player sees, or a discard of several cards at
             // once, whose cards are hidden; those windows open only when a card listens to
             // discards, and none that setup accepts does.
@@ -526,6 +545,8 @@ impl Holds for EngineFrame {
             },
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
+                // The card a gain or trash moved: public.
+                Source::Moved(_) => {}
                 Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
             },
             EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
@@ -552,6 +573,9 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardFromDeck { player: _, i: _ }
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardTop { player: _, n: _ }
+        | Step::TrashTop { player: _, n: _ }
+        | Step::PutBack { player: _ }
+        | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
         | Step::DiscardAside { player: _, only: _ }
@@ -565,6 +589,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TopToVillage { player: _ }
         | Step::VillageToHand { player: _ }
         | Step::ReceiveHex { player: _, hex: _ }
+        | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ } => {}
         Step::Replay { target, by } => {
@@ -573,18 +598,19 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
             }
             v.record(by);
         }
-        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } => public(me, v),
-        Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
+        Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
-        Step::Gain { player: _, card: _, to: _ } => {}
+        Step::Gain { player: _, card: _, to: _, own: _ } => {}
+        Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }
-        | Step::DiscardToDeck { player: _, card: _, shown: _ }
+        | Step::DiscardToDeck { player: _, card: _ }
+        | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
-        | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }
         | Step::Return { card: _, group: _ }

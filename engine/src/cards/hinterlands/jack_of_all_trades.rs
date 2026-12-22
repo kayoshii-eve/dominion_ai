@@ -20,6 +20,7 @@ fn play(h: Hook<'_, JackOfAllTrades>, me: Me) {
     }
     p.look_top(owner, 1);
     p.ask(Top { owner });
+    p.put_back(owner);
     p.then(Fill { owner });
     p.ask(TrashOne { owner });
 }
@@ -47,7 +48,7 @@ impl Decide<JackOfAllTrades> for Top {
     fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, _a: Fate) -> bool {
-        s.known_top(self.owner, 0).is_some()
+        s.looked(self.owner) > 0
     }
 
     fn resume(self, h: Hook<'_, JackOfAllTrades>, a: Fate) {
@@ -205,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn by_an_estate_and_by_the_way_of_the_mouse() {
+    fn by_an_inherited_estate() {
         let mut g = Game::traits(&PILES, &["Inheritance"], &[]);
         g.ask_everything();
         let k = g.slot(id::JACK_OF_ALL_TRADES);
@@ -247,5 +248,22 @@ mod tests {
             Some((_, Asker::Card(id::JACK_OF_ALL_TRADES), 0)) => BACK,
             _ => play(g),
         });
+    }
+
+    #[test]
+    fn a_card_put_back_is_drawn_first() {
+        let mut g = Game::new(&PILES);
+        g.ask_everything();
+        g.arrange(
+            P0,
+            &[id::JACK_OF_ALL_TRADES],
+            &[id::GOLD, id::DUCHY, id::ESTATE, id::CURSE, id::COPPER, id::COPPER],
+            &[],
+            &[],
+        );
+        g.action_phase();
+        g.play(id::JACK_OF_ALL_TRADES);
+        g.step(BACK);
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0))), (1, 5, 1));
     }
 }

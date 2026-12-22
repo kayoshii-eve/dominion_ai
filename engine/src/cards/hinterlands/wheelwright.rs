@@ -203,4 +203,35 @@ mod tests {
     fn the_card_drawn_is_hidden_from_the_other_player() {
         alike(P1, drawing(&PILES, id::WHEELWRIGHT, 1), 1, playing(&[id::WHEELWRIGHT, id::COPPER]));
     }
+
+    /// Both costs are those of now, after a Highway, and a card without a Potion in its cost gains
+    /// none with one.
+    #[test]
+    fn the_cost_is_that_of_now_potion_and_all() {
+        let ready = |hand: &[CardId]| {
+            let mut g = Game::new(&["Wheelwright", "Highway", "Village", "Throne Room", "Familiar"]);
+            g.ask_everything();
+            g.arrange(P0, hand, &DECK, &[], &[]);
+            g.action_phase();
+            g
+        };
+        let mut g = ready(&[id::HIGHWAY, id::WHEELWRIGHT, id::VILLAGE]);
+        g.play(id::HIGHWAY);
+        g.play(id::WHEELWRIGHT);
+        g.step(card(id::VILLAGE));
+        g.refused(card(id::THRONE_ROOM));
+        g.refused(card(id::FAMILIAR));
+        g.step(card(id::VILLAGE));
+        assert_eq!(g.count(Loc::Discard(P0), id::VILLAGE), 2);
+
+        let mut g = ready(&[id::WHEELWRIGHT, id::PROVINCE]);
+        g.play(id::WHEELWRIGHT);
+        g.step(card(id::PROVINCE));
+        g.refused(card(id::FAMILIAR));
+
+        let mut g = ready(&[id::WHEELWRIGHT, id::FAMILIAR]);
+        g.play(id::WHEELWRIGHT);
+        gains(&mut g, id::FAMILIAR, id::FAMILIAR);
+        assert_eq!(g.count(Loc::Discard(P0), id::FAMILIAR), 2);
+    }
 }

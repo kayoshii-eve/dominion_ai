@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn by_an_estate_and_by_the_way_of_the_mouse() {
+    fn by_an_inherited_estate() {
         let mut g = Game::traits(&PILES, &["Inheritance"], &[]);
         g.ask_everything();
         let k = g.slot(id::SPICE_MERCHANT);
