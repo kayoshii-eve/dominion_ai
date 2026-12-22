@@ -38,10 +38,10 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, Types};
+use crate::ids::{CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State};
 use crate::turn::{Flag, Phase, TurnKind};
-use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Waiting, Zones, IN_PLAY_CAP};
+use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
@@ -127,6 +127,8 @@ fn knows_drawn(s: &State, viewer: Player, owner: Player) -> bool {
 struct Mask<'a, const N: usize> {
     s: &'a State,
     viewer: Player,
+    /// Whether a frame holds the card each player drew last.
+    drawn: [bool; Player::COUNT],
     unreached: u8,
     /// The places that hold each record, read in the same walk (`Zones::canonical_records`).
     places: Places<'a, N>,
@@ -134,6 +136,7 @@ struct Mask<'a, const N: usize> {
 
 impl<const N: usize> Hidden for Mask<'_, N> {
     fn drawn(&mut self, owner: Player, _types: Types, card: &mut Slot) {
+        self.drawn[owner.index()] = true;
         if !knows_drawn(self.s, self.viewer, owner) {
             *card = HIDDEN;
         }
@@ -357,10 +360,17 @@ impl State {
 /// Masks the frames of `masked`, a copy of `s`, for `viewer`, and puts its records in their
 /// canonical form, with work arrays of `N`, at least the number of records in play. Returns the
 /// count of fields left unreached.
+///
+/// Who saw the card a player drew last (`Own::drawn_seen`) stays only while a frame holds that
+/// card. After that it is history: the marks of the hand hold what the viewer knows of the cards
+/// there, not which of them came last.
 fn mask_frames<const N: usize>(s: &State, viewer: Player, masked: &mut State, refine: bool) -> u8 {
     let places = Places { zones: &s.zones, next: 0, at: [0; N], handles: false };
-    let mut mask = Mask { s, viewer, unreached: 0, places };
+    let mut mask = Mask { s, viewer, drawn: [false; Player::COUNT], unreached: 0, places };
     mask.frames(masked);
+    for (o, _) in masked.zones.own.iter_mut().zip(mask.drawn).filter(|(_, held)| !held) {
+        o.drawn_seen = Seen::NOBODY;
+    }
     canonical_records(masked, &mut mask.places, refine);
     mask.unreached
 }
@@ -674,6 +684,22 @@ impl Observation {
     /// empty in a game without Druid.
     pub fn druid_boons(&self) -> impl Iterator<Item = CardId> + '_ {
         self.masked.fate.druid.iter().flatten().map(|b| b.id())
+    }
+
+    /// The States `p` holds, by the side that is up: public to both players.
+    pub fn states(&self, p: Player) -> impl Iterator<Item = StateCard> + '_ {
+        StateCard::ALL.into_iter().filter(move |&st| self.masked.holds_state(p, st))
+    }
+
+    /// Whether the game has the Hexes, and with them the States (a Doom card is in it).
+    pub(crate) fn has_hexes(&self) -> bool {
+        self.masked.fate.hexes | self.masked.fate.hexes_discard != 0
+    }
+
+    /// The Hexes in the Hex discard pile, public to both players as each was turned over:
+    /// ascending, since the order has no meaning.
+    pub fn hex_discard(&self) -> impl Iterator<Item = CardId> + '_ {
+        HEXES.into_iter().enumerate().filter(|&(i, _)| self.masked.fate.hexes_discard >> i & 1 != 0).map(|(_, c)| c)
     }
 
     /// The Traits of the game and the pile each is on: public from setup.

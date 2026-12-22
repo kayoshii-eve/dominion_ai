@@ -80,7 +80,7 @@ impl After<Replace> for Gained {
         let lies = s.count(Loc::Discard(owner), card) > 0;
         let mut p = h.plan();
         if lies && (types.has(Types::ACTION) || types.has(Types::TREASURE)) {
-            p.discard_to_deck_shown(owner, card);
+            p.discard_to_deck_shown(owner, card, 1);
         }
         if types.has(Types::VICTORY) {
             p.attack_others(self.me, Cursed);
@@ -161,5 +161,26 @@ mod tests {
         g.step(card(id::MILL));
         assert_eq!((g.count(Loc::Discard(P0), id::MILL), g.count(Loc::Discard(P0), id::CURSE)), (1, 0));
         assert_eq!(g.count(Loc::Deck(P1), id::MILL), 0);
+    }
+
+    /// Up to two coins more, and no Potion the trashed card did not have.
+    #[test]
+    fn the_cap_is_two_coins_more_and_the_same_potions() {
+        let trashed = |c: CardId| {
+            let mut g = Game::new(&["Replace", "Mill", "Familiar", "University"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::REPLACE, c], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::REPLACE);
+            g.step(card(c));
+            g
+        };
+        let g = trashed(id::ESTATE);
+        assert!(g.legal().contains(&card(id::MILL)));
+        for above in [id::DUCHY, id::UNIVERSITY, id::FAMILIAR] {
+            g.refused(card(above));
+        }
+        let g = trashed(id::UNIVERSITY);
+        assert!(g.legal().contains(&card(id::FAMILIAR)) && g.legal().contains(&card(id::SILVER)));
     }
 }

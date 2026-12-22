@@ -5,8 +5,8 @@
 # ///
 """The ceiling of the engine's two capacities that grow with the kingdom, from data/cards.
 
-This is a CEILING under a conservative rule, not the capacity and not the alarm. IN_PLAY_CAP
-and STACK_CAP are set below it on purpose (docs/design/engine-architecture.md, the capacity of
+This is a CEILING under a conservative rule, not the capacity and not the alarm. STACK_CAP holds
+it; IN_PLAY_CAP is set below it on purpose (docs/design/engine-architecture.md, the capacity of
 in-play records). The alarm that tells when they stop being enough is the Rust test
 `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` in engine/src/setup.rs, which reads
 the rows of the cards the engine runs.
@@ -59,6 +59,8 @@ PILES = 12
 # Piles a `Kingdom` holds: ten and a bane. The twelfth pile of PILES goes to BEYOND.
 KINGDOM_PILES = 11
 VICTORY = {2: 8, 3: 12, 4: 12}
+# The pile sizes `kingdom_pile_size` (engine/src/setup.rs) knows beside 10 and 8.
+KINGDOM_PILE_SIZE = {"Rats": 20, "Port": 12}
 PLAYERS = (2, 3, 4)
 # Copies the data does not give. Each line names its source.
 COUNTS = {
@@ -267,9 +269,10 @@ def cap(name: str) -> int:
 def beyond(full: dict) -> tuple[list[str], int, int]:
     """What `Kingdom::pinned_bound_in` and `stack_bound_in` cannot see of the full game's worst
     kingdom when each of its first KINGDOM_PILES piles is one card with `pins` 1 (`in_place` for a Command card) of
-    `kingdom_pile_size` copies (8 for a Victory card, else 10): the records and levels past it."""
+    `kingdom_pile_size` copies (8 for a Victory card, Rats 20, Port 12, else 10): the records and levels
+    past it."""
     cards = full["cards"][:KINGDOM_PILES]
-    size = [8 if "Victory" in c["types"] else 10 for c in cards]
+    size = [KINGDOM_PILE_SIZE.get(c["id"], 8 if "Victory" in c["types"] else 10) for c in cards]
     levels = [2 if "Command" in c["types"] else 1 for c in cards]
     records = 1 + sum(size)
     chain = sum(n * lv for n, lv in zip(size, levels))
@@ -300,7 +303,7 @@ def main() -> int:
     records, frames = full["records"], full["levels"] + args.stack_base
     caps = {name: cap(name) for name in CAPS}
     print(f"full game ceiling: {records} records (IN_PLAY_CAP {caps['IN_PLAY_CAP']}), "
-          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 5: the setup.rs ceiling, 475)'} "
+          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 7: the setup.rs ceiling, 477)'} "
           f"(STACK_CAP {caps['STACK_CAP']})")
     per_game = {n: cards_in_game(cards, n) for n in PLAYERS}
     print("cards in one game, the most under the data's counts (DECK_CAP {}): {}".format(

@@ -15,7 +15,7 @@
 
 use crate::card::{Hook, Selection, Spent};
 use crate::cards::CardFrame;
-use crate::ids::{info, Boon, CardId, Class, Player, Slot, CARD_COUNT};
+use crate::ids::{Boon, CardId, Player, Slot, CARD_COUNT};
 use crate::state::State;
 use crate::turn::{Outcome, Phase, Source, Window};
 use crate::zones::Loc;
@@ -302,18 +302,13 @@ impl Among {
 }
 
 /// A required pick: Stop is never offered.
-/// A card, not a landscape, Boon, Hex or State.
-fn is_card(c: CardId) -> bool {
-    !matches!(info(c).class, Class::Landscape | Class::Component)
-}
-
 impl Answer for Slot {
     type Among = Among;
 
     fn each(among: Among, s: &State, f: &mut dyn FnMut(Slot)) {
         match among.place {
             Place::Zone(at) => s.zones.kinds_in(at, among.floor, f),
-            Place::Kinds => s.kinds.slots().filter(|&k| k >= among.floor && is_card(s.id(k))).for_each(f),
+            Place::Kinds => s.kinds.slots().filter(|&k| k >= among.floor).for_each(f),
             // The piles beside the Supply are in the same zone, and nothing gains from them by
             // "a card from the Supply" (Dominion-Nocturne-Rules p.3).
             Place::SupplyTops => s.zones.kinds_in(Loc::Supply, among.floor, &mut |k| {

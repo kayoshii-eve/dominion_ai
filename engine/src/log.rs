@@ -23,7 +23,7 @@ use crate::decision::{Choice, Illegal};
 use crate::ids::{CardId, Player};
 use crate::setup::{Kingdom, SetupError};
 use crate::state::{Rules, State};
-use crate::view::{said_aloud, shows_choice, Entry, Journal};
+use crate::view::{shows_choice, Entry, Journal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -250,7 +250,7 @@ pub(crate) fn run(log: &GameLog, viewer: Option<Player>) -> Result<(State, Vec<E
     while let Some(d) = s.decision() {
         let at = script.at();
         let c = script.next_choice(d.actor)?;
-        if viewer.is_some_and(|v| shows_choice(d.actor, v) || said_aloud(d.kind.asker)) {
+        if viewer.is_some_and(|v| shows_choice(d.actor, d.kind.asker, v)) {
             entries.push(Entry::Chose(c));
         }
         s.step(c, &mut script).map_err(|illegal| Mismatch::Choice { at, illegal })?;

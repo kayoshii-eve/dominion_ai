@@ -5,6 +5,10 @@ docs/design/stage1-learner.md, and the table of docs/research/evolved-rules.md.
     uv run --locked python examples/evolve_rules.py report found.json
     uv run --locked python examples/evolve_rules.py provinces
 
+A held goal's search also starts from the kingdom's stored rules of goals 1 and 2, each as it is
+and keeping its Provinces, and may set whether a genome gives up Provinces. The other goals'
+searches leave that field alone.
+
 ``search`` writes each task's rules to ``--out`` (the package's data file is such a file). It
 reads two seeds: fitness is the mean of min(T, C) over the same 200 games of seed 1 for every
 genome, and the choice among the finalists is made on 2,000 games of seed 2. ``report`` alone
@@ -21,6 +25,7 @@ import argparse
 import json
 import multiprocessing
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -80,12 +85,23 @@ def hand_written(kingdom: tuple[str, ...]) -> dict[str, Genome]:
     return found
 
 
+def first_candidates(kingdom: str, goal: int) -> dict[str, Genome]:
+    """The rules a task's search starts from and its choice always considers."""
+    found = hand_written(SETS[kingdom])
+    if GOALS[goal].held:
+        stored = load()[kingdom]
+        for taken in (1, 2):
+            found[f"goal-{taken}"] = stored[taken]
+            found[f"goal-{taken}-keeping"] = replace(stored[taken], gives_up_provinces=False)
+    return found
+
+
 class Variation:
     """Random genomes, mutation and crossover over one kingdom's cards. Every result is a valid
     genome: any list of rules and any list of distinct Actions is a bot."""
 
-    def __init__(self, kingdom: tuple[str, ...], rng: np.random.Generator):
-        self.rng = rng
+    def __init__(self, kingdom: tuple[str, ...], rng: np.random.Generator, held: bool = False):
+        self.rng, self.held = rng, held
         self.cards = (*BASIC, *kingdom)
         self.actions = tuple(c for c in kingdom if c != "Gardens")
 
@@ -110,7 +126,9 @@ class Variation:
     def random(self) -> Genome:
         rules = tuple(self.rule() for _ in range(self.rng.integers(2, 10)))
         plays = self.rng.permutation(self.actions)[: self.rng.integers(0, len(self.actions) + 1)]
-        return Genome(rules, self._with_bought(rules, tuple(map(str, plays))))
+        plays = self._with_bought(rules, tuple(map(str, plays)))
+        # No draw outside the held goals, so their searches repeat as documented.
+        return Genome(rules, plays, not self.held or bool(self.rng.random() < 0.5))
 
     def _with_bought(self, rules, plays: tuple[str, ...]) -> tuple[str, ...]:
         """``plays`` plus any Action the rules buy that it misses, at a random place."""
@@ -152,7 +170,9 @@ class Variation:
                 if self.rng.random() < 0.8:
                     plays.insert(int(self.rng.integers(len(plays) + 1)), card)
         rules = tuple(rules[:MAX_RULES])
-        return Genome(rules, self._with_bought(rules, tuple(plays)))
+        plays = self._with_bought(rules, tuple(plays))
+        flip = self.held and self.rng.random() < 0.1
+        return Genome(rules, plays, g.gives_up_provinces != flip)
 
     def cross(self, a: Genome, b: Genome) -> Genome:
         i = int(self.rng.integers(len(a.rules) + 1))
@@ -160,7 +180,7 @@ class Variation:
         rules = (a.rules[:i] + b.rules[j:])[:MAX_RULES]
         first, second = (a, b) if self.rng.random() < 0.5 else (b, a)
         plays = first.plays + tuple(c for c in second.plays if c not in first.plays)
-        return Genome(rules, plays)
+        return Genome(rules, plays, first.gives_up_provinces)
 
 
 def run(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: int = ROWS) -> Evaluation:
@@ -182,10 +202,10 @@ def search(
     log=print,
 ) -> dict[Genome, float]:
     """The fitness (lower is better) of every genome evaluated. Generation 0 is ``seeds`` (the
-    hand-written rules by default) filled up with random genomes; each later one keeps the best
+    ``first_candidates`` by default) filled up with random genomes; each later one keeps the best
     quarter and fills up with mutated crossovers of two tournament winners."""
     rng = np.random.default_rng([seed, goal, list(SETS).index(kingdom)])
-    v = Variation(SETS[kingdom], rng)
+    v = Variation(SETS[kingdom], rng, GOALS[goal].held)
     seen: dict[Genome, float] = {}
 
     def fitness(g: Genome) -> float:
@@ -196,7 +216,7 @@ def search(
     def rank(g: Genome):
         return fitness(g), len(g.rules)
 
-    now = list((hand_written(SETS[kingdom]) if seeds is None else seeds).values())
+    now = list((first_candidates(kingdom, goal) if seeds is None else seeds).values())
     now += [v.random() for _ in range(population - len(now))]
     generation, start = 0, time.perf_counter()
     while True:
@@ -223,10 +243,10 @@ def search(
 
 
 def choose(seen: dict[Genome, float], kingdom: str, goal: int, finalists: int = 10, games: int = 2000) -> Genome:
-    """The best on the choice seed among the ``finalists`` fittest and the hand-written rules,
+    """The best on the choice seed among the ``finalists`` fittest and the first candidates,
     without the rules and plays whose removal changes no game of that seed."""
     fittest = sorted(seen, key=lambda g: (seen[g], len(g.rules)))[:finalists]
-    final = dict.fromkeys([*fittest, *hand_written(SETS[kingdom]).values()])
+    final = dict.fromkeys([*fittest, *first_candidates(kingdom, goal).values()])
     results = {g: run(g, kingdom, goal, SEEDS["choice"], games).values for g in final}
     best = min(results, key=lambda g: (results[g].mean(), len(g.rules)))
     values = results[best]
@@ -239,10 +259,12 @@ def choose(seen: dict[Genome, float], kingdom: str, goal: int, finalists: int = 
         while i >= 0:
             items = getattr(best, field)
             without = items[:i] + items[i + 1 :]
-            shorter = Genome(without, best.plays) if field == "rules" else Genome(best.rules, without)
+            shorter = replace(best, **{field: without})
             if same(shorter):
                 best = shorter
             i -= 1
+    if not best.gives_up_provinces and same(replace(best, gives_up_provinces=True)):
+        best = replace(best, gives_up_provinces=True)
     return best
 
 
@@ -274,7 +296,7 @@ def write(path: Path, found: dict) -> None:
     path.write_text(json.dumps(ordered, indent=1) + "\n")
 
 
-def report(path: Path, rows: int) -> None:
+def report(path: Path, rows: int, chosen: list[int] | None = None) -> None:
     """For each task of ``path``: the hand-written rule that ranks first at the training seed
     and the rules of ``path``, both on 2,000 games of the report seed."""
     found = load(path)
@@ -283,7 +305,7 @@ def report(path: Path, rows: int) -> None:
     genomes = []
     for kingdom, goals in found.items():
         hand = hand_written(SETS[kingdom])
-        for goal in GOALS:
+        for goal in chosen or GOALS:
             if goal not in goals:
                 continue
             genome = goals[goal]
@@ -292,9 +314,9 @@ def report(path: Path, rows: int) -> None:
             ours = run(genome, kingdom, goal, SEEDS["report"], 2000, rows)
             d = compare(ours, theirs)
             used = ", ".join(c for c in SETS[kingdom] if c in genome.cards()) or "none"
-            print(f"| {kingdom} | {goal} | `{first}` | {theirs.values.mean():.2f} | {ours.values.mean():.2f} |"
+            print(f"| {kingdom} | {goal} ({GOALS[goal].name}) | `{first}` | {theirs.values.mean():.2f} | {ours.values.mean():.2f} |"
                   f" {d.mean:+.2f} [{d.low:+.2f}, {d.high:+.2f}] | {used} |", flush=True)
-            genomes.append(f"| {kingdom} | {goal} | {genome.describe().replace('|', '/')} |")
+            genomes.append(f"| {kingdom} | {goal} ({GOALS[goal].name}) | {genome.describe().replace('|', '/')} |")
     print("\n| kingdom | goal | rules (buy, top down) / play |\n|---|---:|---|")
     print("\n".join(genomes))
 
@@ -358,11 +380,12 @@ def main() -> None:
     r = sub.add_parser("report")
     r.add_argument("path", type=Path, nargs="?", default=DATA)
     r.add_argument("--rows", type=int, default=ROWS)
+    r.add_argument("--goal", type=int, action="append", choices=tuple(GOALS))
     t = sub.add_parser("provinces")
     t.add_argument("path", type=Path, nargs="?", default=DATA)
     args = p.parse_args()
     if args.command == "report":
-        report(args.path, args.rows)
+        report(args.path, args.rows, args.goal)
         return
     if args.command == "provinces":
         provinces(args.path)

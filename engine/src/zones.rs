@@ -308,7 +308,8 @@ pub(crate) struct Own {
     /// Who has seen the card this player drew last: the player, whoever controlled the turn it
     /// was drawn in, and a player who had seen its deck position. A frame that holds "the card
     /// just drawn" (Library's `Skip`) is known to whoever is marked here (`frame::Hidden::drawn`).
-    /// Who saw a deck position is public, so this is too.
+    /// Who saw a deck position is public, so this is too. An observation keeps it only while a frame
+    /// holds that card (`observe::mask_frames`).
     pub(in crate::kernel) drawn_seen: Seen,
     /// Cards picked so far by a set pick in progress (G3). They stay in their zone for every
     /// rule; this only marks them. Picks are non-decreasing, so the floor is the highest kind.
@@ -399,8 +400,8 @@ impl PlayRef {
 }
 
 /// In-play records. When every record is pinned, `enter_play` refuses the card (capacity
-/// table, B4). 256 is the measured middle size (design document, the capacity of in-play
-/// records), below the ceiling of 471 that the conservative rule of `tools/cards/capacity.py`
+/// table, B4). 256 is a measured size (design document, the capacity of in-play records), below
+/// the ceiling of 471 that the conservative rule of `tools/cards/capacity.py`
 /// gives for the full game. The test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`
 /// (`setup.rs`) fails when a card unit's row puts a legal kingdom over this.
 pub(crate) const IN_PLAY_CAP: usize = 256;
@@ -744,18 +745,20 @@ pub(crate) enum Move {
     /// Discard pile to deck top after a search. Owner. The new top of the discard pile is drawn
     /// by `Chance`.
     DiscardToDeck(Slot),
-    /// Discard pile to deck top, a card the effect names. Public. The new top is drawn by
-    /// `Chance`.
-    DiscardToDeckShown(Slot),
+    /// Discard pile to deck top, so many copies of a card the effect names, or those there are.
+    /// Public. The new top is drawn by `Chance` once all have left: what lies on top in between is
+    /// not shown.
+    DiscardToDeckShown(Slot, u8),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
-    /// The nearest known position the owner has seen holding the kind, from top position `at`
-    /// down, moves up to `at`. Owner: the other player forgets which of the positions it passed
-    /// holds what.
-    PlaceKnown(Slot, u8),
+    /// The owner fixes top position `at` of the cards put back at positions `at` to `end`, `end` not
+    /// included: the nearest of them that the owner has seen and that is of the kind moves up to
+    /// `at`. Owner: which card it was is hidden, so the other player forgets what each of those
+    /// positions holds, also when the card was at `at` already.
+    PlaceKnown(Slot, u8, u8),
     /// The owner's selected cards in one zone to the discard pile at once. TopOnly. Clears the
     /// selection. Does nothing over `Loc::Deck`, whose move takes only the top position: a pick
     /// among deck positions uses `Loc::DeckTop`, and no card selects from the whole deck.
@@ -806,6 +809,22 @@ pub(crate) enum Move {
 }
 
 impl Move {
+    /// Whether the move names cards by their place on top of the deck, as a card does with the
+    /// ones it is looking at.
+    pub(crate) fn names_the_top(self) -> bool {
+        matches!(
+            self,
+            Move::DiscardFromDeck(_)
+                | Move::TrashFromDeck(_)
+                | Move::TopToHand
+                | Move::PlaceKnown(..)
+                | Move::Trash(_, Loc::DeckTop(..))
+                | Move::Discard(_, Loc::DeckTop(..))
+                | Move::TrashMany(Loc::DeckTop(..))
+                | Move::DiscardMany(Loc::DeckTop(..))
+        )
+    }
+
     pub(crate) fn vis(self) -> Vis {
         match self {
             Move::Draw
@@ -832,7 +851,7 @@ impl Move {
             | Move::Trash(..)
             | Move::Discard(..)
             | Move::RevealTopdeck(_)
-            | Move::DiscardToDeckShown(_)
+            | Move::DiscardToDeckShown(..)
             | Move::SetAside(_)
             | Move::DiscardFromDeck(_)
             | Move::TrashFromDeck(_)
@@ -1058,13 +1077,12 @@ impl Zones {
             Move::Trash(card, from) => self.mv(from, card, trash_for(p, controller, from.owner()), l, pick),
             Move::Discard(card, from) => self.mv(from, card, Loc::Discard(p), l, pick),
             Move::Topdeck(card) | Move::RevealTopdeck(card) => self.mv(Loc::Hand(p), card, Loc::Deck(p), l, pick),
-            Move::DiscardToDeck(card) | Move::DiscardToDeckShown(card) => {
-                self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick)
-            }
+            Move::DiscardToDeck(card) => self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick),
+            Move::DiscardToDeckShown(card, n) => self.discard_to_deck_shown(p, card, n, pick),
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
-            Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
+            Move::PlaceKnown(card, at, end) => self.place_known(p, card, at as usize, end as usize, l),
             Move::DiscardMany(from) => self.many(p, from, Loc::Discard(p), l, pick),
             Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
             Move::DiscardAside(mask) => self.discard_aside(p, mask, pick),
@@ -1134,6 +1152,30 @@ impl Zones {
     #[cfg(test)]
     pub(crate) fn deck_empty(&self, owner: Player) -> bool {
         self.own[owner.index()].deck.len == 0
+    }
+
+    /// Runs `f` with the top `n` cards of `owner`'s deck lifted off it, and puts them back on top.
+    pub(crate) fn beneath<R>(&mut self, owner: Player, n: usize, f: impl FnOnce(&mut Zones) -> R) -> R {
+        let deck = &mut self.own[owner.index()].deck;
+        let from = deck.len().saturating_sub(n);
+        let lifted = deck.cells()[from..].to_vec();
+        for ix in (from..deck.len()).rev() {
+            deck.remove(ix);
+        }
+        let out = f(self);
+        for c in lifted {
+            // Moves conserve cards, so there is room for the ones that were there.
+            let _ = self.own[owner.index()].deck.push(c);
+        }
+        out
+    }
+
+    /// The top two cards of `owner`'s deck trade places, each with who has seen it.
+    pub(crate) fn swap_top(&mut self, owner: Player) {
+        let deck = &mut self.own[owner.index()].deck;
+        if let (Some(a), Some(b)) = (deck.at(0), deck.at(1)) {
+            deck.cells.swap(a, b);
+        }
     }
 
     /// The `i`-th card from the top of `owner`'s deck, when `owner` has seen it. A position
@@ -1593,10 +1635,21 @@ impl Zones {
                 let deck = &mut self.own[p.index()].deck;
                 let ix = deck.find_seen(p, card, 0, n as usize)?;
                 let base = deck.len().saturating_sub(n as usize);
+                let marked = deck.cells[ix].card().is_some_and(|(_, seen)| seen.by(p.other()));
                 deck.remove(ix);
-                if !l.by(p.other()) {
-                    let len = deck.len();
-                    for c in &mut deck.cells[base..len] {
+                let len = deck.len();
+                let stay = &mut deck.cells[base..len];
+                if l.by(p.other()) {
+                    // The cards looked at are in the owner's hand: the other player sees which card
+                    // left and not from where. So a marked one of its kind is known no longer, and
+                    // the others lie in an order that does not say which place is empty.
+                    let alike = stay.iter_mut().find(|c| **c == Cell::known(card, Seen::BOTH));
+                    if let Some(c) = alike.filter(|_| !marked) {
+                        *c = c.without(p.other());
+                    }
+                    stay.sort_unstable();
+                } else {
+                    for c in stay {
                         *c = c.without(p.other());
                     }
                 }
@@ -1710,8 +1763,9 @@ impl Zones {
         did(1, Some(card))
     }
 
-    /// The deck position `i` from the top, fixed if unknown, to `to`. Its position is public, so
-    /// whoever had seen it knows the card that left.
+    /// The deck position `i` from the top, fixed if unknown, to `to`. For a card that nobody is
+    /// looking at: its position is public, so whoever had seen it knows the card that left. A card
+    /// looked at leaves by its kind from `Loc::DeckTop`, whose places are not public (`take`).
     fn from_deck(&mut self, p: Player, i: usize, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
         let deck = &mut self.own[p.index()].deck;
         let Some(ix) = deck.at(i) else { return NONE };
@@ -1735,16 +1789,15 @@ impl Zones {
         did(done, top)
     }
 
-    fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Done {
+    fn place_known(&mut self, p: Player, card: Slot, at: usize, end: usize, l: Seen) -> Done {
         let deck = &mut self.own[p.index()].deck;
+        let end = end.min(deck.len());
         let Some(to) = deck.at(at) else { return NONE };
-        let Some(from) = deck.find_seen(p, card, at, deck.len()) else { return NONE };
-        if from < to {
-            deck.cells[from..=to].rotate_left(1);
-            if !l.by(p.other()) {
-                for c in &mut deck.cells[from..=to] {
-                    *c = c.without(p.other());
-                }
+        let Some(from) = deck.find_seen(p, card, at, end) else { return NONE };
+        deck.cells[from..=to].rotate_left(1);
+        if !l.by(p.other()) && end > at + 1 {
+            for c in &mut deck.cells[deck.len as usize - end..=to] {
+                *c = c.without(p.other());
             }
         }
         did(1, Some(card))
@@ -1797,6 +1850,24 @@ impl Zones {
         let Some(knows) = self.take(from, card, l, pick) else { return false };
         self.put(to, card, knows);
         true
+    }
+
+    fn discard_to_deck_shown(&mut self, p: Player, card: Slot, n: u8, pick: &mut Picker<'_>) -> Done {
+        let o = &mut self.own[p.index()];
+        let mut done = 0;
+        while done < n && o.deck.len() < DECK_CAP && o.discard.remove(card) {
+            o.discard_seen.forget(card);
+            let _ = o.deck.push(Cell::known(card, Seen::BOTH));
+            done += 1;
+        }
+        if done == 0 {
+            return NONE;
+        }
+        o.discard_top = None;
+        if let Some(t) = pick.top(p, &o.discard) {
+            o.show_top(t);
+        }
+        did(done.into(), Some(card))
     }
 
     fn discard_aside(&mut self, p: Player, mask: u64, pick: &mut Picker<'_>) -> Done {
@@ -2324,7 +2395,7 @@ mod tests {
             Move::Topdeck(s(SILVER)),
             Move::RevealTopdeck(s(SILVER)),
             Move::DiscardToDeck(s(GOLD)),
-            Move::DiscardToDeckShown(s(GOLD)),
+            Move::DiscardToDeckShown(s(GOLD), 1),
             Move::Shuffle,
             Move::ShuffleAsideIntoDeck,
             Move::LeavePlay(r, Loc::Deck(P0)),
@@ -2841,12 +2912,26 @@ mod tests {
         fx.om(P0).discard = counts(&[(COPPER, 2)]);
         fx.om(P0).discard_seen = counts(&[(COPPER, 2)]);
         fx.om(P0).discard_top = Some(s(COPPER));
-        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER)));
+        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER), 1));
         assert_eq!(fx.cell(P0, 0), Some((s(COPPER), Seen::BOTH)));
         assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 1)]));
-        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER)));
+        fx.apply(P0, Move::DiscardToDeckShown(s(COPPER), 1));
         assert_eq!(fx.o(P0).discard_top, None, "an empty pile has no top");
         assert_eq!(fx.o(P0).discard_seen, Counts::default());
+    }
+
+    /// Two copies that go in one move leave one new top, and the other player learns of no card
+    /// that lay on top between them. More than there are moves those there are.
+    #[test]
+    fn copies_put_on_the_deck_in_one_move_show_one_new_top() {
+        for n in [2, 5] {
+            let mut fx = Fx::new();
+            fx.om(P0).discard = counts(&[(COPPER, 2), (GOLD, 1), (ESTATE, 1), (8, 1)]);
+            assert_eq!(fx.apply(P0, Move::DiscardToDeckShown(s(COPPER), n)), outcome(2, Some(s(COPPER))));
+            assert_eq!([0, 1].map(|i| fx.cell(P0, i)), [Some((s(COPPER), Seen::BOTH)); 2]);
+            let top = fx.o(P0).discard_top.expect("three cards are left");
+            assert_eq!(fx.o(P0).discard_seen, Counts::default().with(top, 1));
+        }
     }
 
     /// Row `set_aside`: hand to the open face-up group, public.
@@ -2866,15 +2951,34 @@ mod tests {
     fn row_place_known() {
         let mut fx = Fx::new();
         fx.deck(P0, &[(COPPER, 1)], &[(ESTATE, Seen::BOTH), (GOLD, Seen::BOTH), (SILVER, owner_only())]);
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)), outcome(1, Some(s(ESTATE))));
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0, 3)), outcome(1, Some(s(ESTATE))));
         assert_eq!(fx.cell(P0, 0), Some((s(ESTATE), owner_only())));
         assert_eq!(fx.cell(P0, 1), Some((s(SILVER), owner_only())));
         assert_eq!(fx.cell(P0, 2), Some((s(GOLD), owner_only())));
         assert_eq!(fx.cell(P0, 3), None, "the unknown position below is untouched");
         let before = fx.z;
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0)).moved, 1, "already there");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 0, 3)).moved, 1, "already there");
         assert_eq!(fx.z, before);
-        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 1)), NOTHING, "not at or below position 1");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(ESTATE), 1, 3)), NOTHING, "not at or below position 1");
+        assert_eq!(fx.apply(P0, Move::PlaceKnown(s(GOLD), 0, 2)), NOTHING, "not among the cards put back");
+    }
+
+    /// Whichever of two cards goes on top, the other player's marks on both go, and on no card under
+    /// them; to the player who controls the turn they stay. One card put back has no order.
+    #[test]
+    fn the_order_of_cards_put_back_shows_in_no_mark() {
+        let marks = |card: usize, end: u8, controller: Player| {
+            let mut fx = Fx::new();
+            fx.deck(P0, &[], &[(COPPER, Seen::BOTH), (ESTATE, owner_only()), (GOLD, Seen::BOTH)]);
+            let k = fx.k;
+            fx.z.apply(&k, P0, controller, Move::PlaceKnown(s(card), 0, end), &mut fx.rng);
+            assert_eq!(fx.cell(P0, 0).map(|(k, _)| k), Some(s(card)));
+            [0, 1, 2].map(|i| fx.cell(P0, i).is_some_and(|(_, seen)| seen.by(P1)))
+        };
+        assert_eq!(marks(GOLD, 2, P0), [false, false, true], "the order kept");
+        assert_eq!(marks(ESTATE, 2, P0), [false, false, true], "the order changed");
+        assert_eq!((marks(GOLD, 2, P1), marks(ESTATE, 2, P1)), ([true, false, true], [false, true, true]));
+        assert_eq!(marks(GOLD, 1, P0), [true, false, true]);
     }
 
     /// Row `使う、呼ぶ、酒場へ` (play, call, to the Tavern): into and out of play, public, with an
@@ -3101,7 +3205,7 @@ mod tests {
     /// leaves the window unseen, the other player cannot tell which position it came from, so
     /// the positions left in the window lose that player's marks. The position below the window
     /// keeps them, because the window shrinks by each card already taken. A trash shows every
-    /// card, so it clears nothing.
+    /// card, so it takes the marks of the kinds that left and no other.
     #[test]
     fn a_hidden_pick_from_a_seen_window_clears_the_marks_on_the_positions_left() {
         let both = |k: usize| (k, Seen::BOTH);
@@ -3130,7 +3234,7 @@ mod tests {
         fx.z.select(window, s(SILVER));
         fx.z.select(window, s(COPPER));
         assert_eq!(fx.apply(P0, Move::TrashMany(window)).moved, 2);
-        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)), "a public pick clears nothing");
+        assert_eq!(fx.cell(P0, 0), Some((s(GOLD), Seen::BOTH)), "a public pick of other kinds");
         assert_eq!(fx.cell(P0, 1), Some((s(ESTATE), Seen::BOTH)));
     }
 
@@ -3316,7 +3420,7 @@ mod tests {
             }),
             ("place_known", |fx| {
                 fx.apply(P0, Move::Look(4));
-                fx.apply(P0, Move::PlaceKnown(s(COPPER), 0));
+                fx.apply(P0, Move::PlaceKnown(s(COPPER), 0, 4));
                 (0..4).map(|i| fx.z.known_top(P0, i)).collect()
             }),
         ];
@@ -3765,7 +3869,7 @@ mod tests {
                     if VERBS[v] == "DiscardToDeck" {
                         Move::DiscardToDeck(k)
                     } else {
-                        Move::DiscardToDeckShown(k)
+                        Move::DiscardToDeckShown(k, 1 + self.below(3) as u8)
                     }
                 }
                 "DiscardFromDeck" if deck > 0 => Move::DiscardFromDeck(self.below(deck.min(4)) as u8),
@@ -3773,7 +3877,7 @@ mod tests {
                 "PlaceKnown" => {
                     let at = self.below(3);
                     let Some(k) = self.one_of(&self.seen_from(p, at)) else { return false };
-                    Move::PlaceKnown(k, at as u8)
+                    Move::PlaceKnown(k, at as u8, u8::MAX)
                 }
                 "DiscardMany" | "TrashMany" => {
                     let from = if self.below(3) == 0 { Loc::DeckTop(p, 1 + self.below(4) as u8) } else { Loc::Hand(p) };
@@ -3933,12 +4037,12 @@ mod tests {
                     }
                 }
                 "DiscardToDeck" => Move::DiscardToDeck(any(self, Loc::Discard(p))?),
-                "DiscardToDeckShown" => Move::DiscardToDeckShown(any(self, Loc::Discard(p))?),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(any(self, Loc::Discard(p))?, 1),
                 "PlaceKnown" => {
                     let at = self.below(3);
                     let seen = self.seen_from(p, at);
                     let k = self.one_of(&Slot::all().filter(|k| !seen.contains(k)).collect::<Vec<_>>())?;
-                    Move::PlaceKnown(k, at as u8)
+                    Move::PlaceKnown(k, at as u8, u8::MAX)
                 }
                 "DiscardMany" => Move::DiscardMany(Loc::Hand(p)),
                 "TrashMany" => Move::TrashMany(Loc::DeckTop(p, 3)),
@@ -4192,11 +4296,11 @@ mod tests {
                 "Topdeck" => Move::Topdeck(card),
                 "RevealTopdeck" => Move::RevealTopdeck(card),
                 "DiscardToDeck" => Move::DiscardToDeck(card),
-                "DiscardToDeckShown" => Move::DiscardToDeckShown(card),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(card, n),
                 "SetAside" => Move::SetAside(card),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
-                "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
+                "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8, self.below(6) as u8),
                 "DiscardMany" => Move::DiscardMany(at),
                 "TrashMany" => Move::TrashMany(at),
                 "DiscardAside" => Move::DiscardAside(self.pick.next_u64()),
@@ -4438,20 +4542,21 @@ mod tests {
                 "Topdeck" => Move::Topdeck(self.one_in(hand)?),
                 "RevealTopdeck" => Move::RevealTopdeck(self.one_in(hand)?),
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
-                "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?),
+                "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?, 1),
                 "SetAside" => Move::SetAside(self.one_in(hand)?),
                 "DiscardFromDeck" => Move::DiscardFromDeck(from_deck),
                 "TrashFromDeck" => Move::TrashFromDeck(from_deck),
                 "PlaceKnown" => {
                     let a = at % 3;
+                    let end = a + 1 + usize::from(n);
                     let d = &self.fx.o(P0).deck;
-                    let seen: Vec<Slot> = (0..d.len().saturating_sub(a))
+                    let seen: Vec<Slot> = (d.len().saturating_sub(end)..d.len().saturating_sub(a))
                         .filter_map(|i| d.cells[i].card())
                         .filter(|(_, s)| s.by(P0))
                         .map(|(k, _)| k)
                         .collect();
                     let k = *seen.get(self.pick.below(seen.len() as u32) as usize)?;
-                    Move::PlaceKnown(k, a as u8)
+                    Move::PlaceKnown(k, a as u8, end as u8)
                 }
                 "DiscardMany" => {
                     let total = self.fx.z.size(hand);

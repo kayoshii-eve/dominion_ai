@@ -121,4 +121,15 @@ mod tests {
         g.step(card(id::ESTATE));
         assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (1, 1));
     }
+
+    /// Four coins alone: no card with a Potion in its cost.
+    #[test]
+    fn no_potion_cost() {
+        let mut g = Game::new(&["Ironworks", "University"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::IRONWORKS], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::IRONWORKS);
+        g.refused(card(id::UNIVERSITY));
+    }
 }

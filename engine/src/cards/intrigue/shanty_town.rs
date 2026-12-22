@@ -37,6 +37,7 @@ holds!(Check { owner });
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::turn::Step;
 
     fn played(hand: &[CardId]) -> Game {
         let mut g = Game::new(&["Shanty Town", "Mill"]);
@@ -55,5 +56,17 @@ mod tests {
 
         let g = played(&[id::SHANTY_TOWN, id::MILL]);
         assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (2, 1));
+    }
+
+    /// An Estate under its owner's Inheritance token is an Action: no draw.
+    #[test]
+    fn an_inherited_estate_is_an_action() {
+        let mut g = Game::traits(&["Shanty Town", "Village"], &["Inheritance"], &[]);
+        let k = g.slot(id::VILLAGE);
+        g.run_steps(&[Step::Inherit { player: P0, card: Some(k) }]);
+        g.arrange(P0, &[id::SHANTY_TOWN, id::ESTATE], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::SHANTY_TOWN);
+        assert_eq!(g.size(Loc::Hand(P0)), 1);
     }
 }

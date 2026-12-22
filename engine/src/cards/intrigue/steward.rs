@@ -115,4 +115,12 @@ mod tests {
         let g = chosen(2, &[id::STEWARD]);
         assert!(!matches!(g.asks(), Some((_, Asker::Card(_), _))));
     }
+
+    /// With two cards or more, one trashed is not enough.
+    #[test]
+    fn the_second_trash_is_required() {
+        let mut g = chosen(2, &[id::STEWARD, id::ESTATE, id::COPPER, id::GOLD]);
+        g.step(card(id::ESTATE));
+        g.refused(Choice::Stop);
+    }
 }

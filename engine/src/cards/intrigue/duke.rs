@@ -26,5 +26,7 @@ mod tests {
         g.arrange(P0, &[id::DUKE, id::DUCHY], &[id::DUCHY], &[id::COPPER], &[id::DUCHY]);
         assert_eq!(super::score(&g.s, P0), 3);
         assert_eq!(super::score(&g.s, P1), 0);
+        g.to_mat(P0, id::DUCHY);
+        assert_eq!((g.count(Loc::IslandMat(P0), id::DUCHY), super::score(&g.s, P0)), (1, 4));
     }
 }

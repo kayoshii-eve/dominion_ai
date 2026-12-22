@@ -111,4 +111,24 @@ mod tests {
         g.step(card(id::PROVINCE));
         assert_eq!((g.count(Loc::Hand(P0), id::PROVINCE), g.actions()), (0, 2));
     }
+
+    /// The gain costs one coin more and the same Potions: an Estate gives no Familiar (3 and a
+    /// Potion), a University (2 and a Potion) gives a Familiar and no Silver.
+    #[test]
+    fn a_potion_is_part_of_the_cost() {
+        let trashed = |c: CardId| {
+            let mut g = Game::new(&["Upgrade", "Familiar", "University"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::UPGRADE, c], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::UPGRADE);
+            g.step(card(c));
+            g
+        };
+        let g = trashed(id::ESTATE);
+        g.refused(card(id::FAMILIAR));
+        let g = trashed(id::UNIVERSITY);
+        g.refused(card(id::SILVER));
+        assert!(g.legal().contains(&card(id::FAMILIAR)));
+    }
 }

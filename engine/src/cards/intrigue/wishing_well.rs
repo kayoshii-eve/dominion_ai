@@ -17,7 +17,7 @@ fn play(h: Hook<'_, WishingWell>, me: Me) {
     p.ask(Name { owner: me.owner() });
 }
 
-/// Both players hear the name (`view::said_aloud`).
+/// Both players hear the name (`view::shows_choice`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Name {
     owner: Player,

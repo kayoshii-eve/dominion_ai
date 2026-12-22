@@ -1,0 +1,262 @@
+//! The self-check's record of the cards that act when they are gained or trashed themselves, and
+//! of the Reactions and calls beside them. The moves are read from the public log and the answers
+//! from the choices; the engine's count of the triggers it fired is compared with them.
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::{Frame, Measure};
+use crate::ids::{id, CardId, Player, Types};
+use crate::state::State;
+use crate::turn::{About, EngineFrame};
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// The cards with a trigger of their own, written out here apart from the cards: those that act
+/// when trashed, with the pause each asks at and its position (Rats draws), and those that act
+/// when gained.
+const TRASHED: [(CardId, Option<u8>); 4] =
+    [(id::RATS, None), (id::SQUIRE, Some(1)), (id::HUNTING_GROUNDS, Some(0)), (id::CATACOMBS, Some(1))];
+const GAINED: [CardId; 2] = [id::LOST_CITY, id::PORT];
+
+/// The Reactions that leave the hand, and what each brings its player.
+const REACTIONS: [(CardId, CardId, usize); 2] = [(id::MARKET_SQUARE, id::GOLD, 1), (id::BEGGAR, id::SILVER, 2)];
+
+/// Games whose kingdom had one of the nine cards, and what the cards did. Printed only when a game
+/// had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Triggers {
+    pub games: u64,
+    /// Cards trashed and gained that act on it, in the order of `TRASHED` and `GAINED`.
+    pub trashed: [u64; 4],
+    pub gained: [u64; 2],
+    /// Second Ports, which bring none.
+    pub plain_ports: u64,
+    /// Of the cards trashed, those of a possessed player.
+    pub possessed: u64,
+    /// Cards with a trigger trashed at once with another such card.
+    pub together: u64,
+    /// Market Squares and Beggars discarded in reply, and of them those right after another of the
+    /// same kind.
+    pub reactions: [u64; 2],
+    pub again: [u64; 2],
+    /// Calls of Coin of the Realm, and of them those after an Action that had left play.
+    pub calls: u64,
+    pub calls_gone: u64,
+}
+
+impl Triggers {
+    pub(super) fn absorb(&mut self, later: &Triggers) {
+        let Triggers { games, trashed, gained, plain_ports, possessed, together, reactions, again, calls, calls_gone } =
+            *later;
+        self.games += games;
+        self.trashed.iter_mut().zip(trashed).for_each(|(n, x)| *n += x);
+        self.gained.iter_mut().zip(gained).for_each(|(n, x)| *n += x);
+        self.plain_ports += plain_ports;
+        self.possessed += possessed;
+        self.together += together;
+        self.reactions.iter_mut().zip(reactions).for_each(|(n, x)| *n += x);
+        self.again.iter_mut().zip(again).for_each(|(n, x)| *n += x);
+        self.calls += calls;
+        self.calls_gone += calls_gone;
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TriggerRecord {
+    pub(super) counts: Triggers,
+    /// Triggers due by the log: when trashed, when gained, by the player each acts for.
+    due: [[u64; Player::COUNT]; 2],
+    /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
+    unasked: [[i64; Player::COUNT]; 4],
+    /// The next Port the player gains is a second one.
+    second_port: [bool; Player::COUNT],
+    /// The Ports in the pile, by the moves of the step in progress.
+    ports_left: u8,
+    /// A Lost City was gained: this player draws next.
+    city: Option<Player>,
+    /// The reaction the step in progress began with, and the one the step before did.
+    reaction: Option<(usize, Player)>,
+    last: Option<(usize, Player)>,
+}
+
+impl TriggerRecord {
+    /// The record at the start of a game with one of the cards; `None` in a game without.
+    pub(super) fn of(s: &State) -> Option<TriggerRecord> {
+        let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
+        cards
+            .chain([id::COIN_OF_THE_REALM])
+            .any(|c| s.slot_of(c).is_some())
+            .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
+    }
+
+    /// `s`: the state the decision was asked in, or `None` for one the run loop answered itself.
+    pub(super) fn see(&mut self, s: Option<&State>, d: Decision, c: Choice) {
+        if let Asker::Card(by) = d.kind.asker {
+            let asked = TRASHED.iter().position(|&t| t == (by, Some(d.kind.step)));
+            if let Some(i) = asked {
+                self.unasked[i][d.subject.index()] -= 1;
+            }
+            return;
+        }
+        let (Choice::Card(c), 1, Some(s)) = (c, d.kind.step, s) else { return };
+        if let Some(i) = REACTIONS.iter().position(|r| r.0 == c) {
+            self.reaction = Some((i, d.subject));
+            self.counts.reactions[i] += 1;
+            self.counts.again[i] += u64::from(self.last == self.reaction);
+        }
+        if c == id::COIN_OF_THE_REALM {
+            self.counts.calls += 1;
+            let gone = match s.stack.last() {
+                Some(Frame::Engine(EngineFrame::Window(w))) => {
+                    matches!(w.about, About::Play(r) if s.zones.find(r).is_none())
+                }
+                _ => false,
+            };
+            self.counts.calls_gone += u64::from(gone);
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`, whose acts are `log`. `fired`:
+    /// the engine's measurements of the game so far.
+    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], fired: &Measure) -> Option<String> {
+        // A Reckless Port goes back to its pile, so the count starts anew at each step.
+        self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
+        self.last = self.reaction.take();
+        if let Some(e) =
+            self.last.and_then(|(i, p)| reacted(before, log, i, p).or_else(|| offered_again(before, s, i, p)))
+        {
+            return Some(e);
+        }
+        if let Some(e) = drew_a_card_looked_at(before, s, log) {
+            return Some(e);
+        }
+        for e in log {
+            let Entry::Moved { player, verb, cards, .. } = e else { continue };
+            if *verb != Verb::Shuffle {
+                if let Some(p) = self.city.take() {
+                    if (*player, *verb) != (p, Verb::Draw) && has_cards(before, p) && has_cards(s, p) {
+                        return Some(format!("{p:?} drew nothing for a Lost City: {log:?}"));
+                    }
+                }
+            }
+            match verb {
+                Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis => {
+                    self.trashed(before, *player, cards);
+                }
+                Verb::Gain => cards.iter().for_each(|&c| self.gained(*player, c)),
+                _ => {}
+            }
+        }
+        let quiet =
+            s.decision().is_none_or(|d| matches!(d.kind, k if k.step == 0 && matches!(k.asker, Asker::Turn(_))));
+        if !quiet {
+            return None;
+        }
+        if fired.own_fired != self.due {
+            return Some(format!("own triggers fired {:?}, by the moves {:?}", fired.own_fired, self.due));
+        }
+        let pile = |c: CardId| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        let attacks = s.kinds.slots().any(|k| s.types_of(k).has(Types::ATTACK) && s.in_supply(k) && pile(s.id(k)));
+        for ((c, _), left) in TRASHED.into_iter().zip(&mut self.unasked) {
+            // A gain with no card to choose asks nothing.
+            let must_ask = match c {
+                id::RATS => false,
+                id::SQUIRE => attacks,
+                id::CATACOMBS => pile(id::COPPER) || pile(id::CURSE),
+                _ => true,
+            };
+            if left.iter().any(|&n| n < 0 || must_ask && n > 0) {
+                return Some(format!("{}: trashed and not asked about {left:?} times by each player", c.name()));
+            }
+            *left = [0; Player::COUNT];
+        }
+        None
+    }
+
+    fn trashed(&mut self, before: &State, p: Player, cards: &[CardId]) {
+        let mut acting = 0;
+        for i in cards.iter().filter_map(|&c| TRASHED.iter().position(|t| t.0 == c)) {
+            acting += 1;
+            self.counts.trashed[i] += 1;
+            self.due[0][p.index()] += 1;
+            self.unasked[i][p.index()] += 1;
+            let t = &before.turn;
+            self.counts.possessed += u64::from(t.player == p && t.controller != p);
+        }
+        self.counts.together += if acting > 1 { acting } else { 0 };
+    }
+
+    fn gained(&mut self, p: Player, c: CardId) {
+        let Some(i) = GAINED.iter().position(|&g| g == c) else { return };
+        if c == id::PORT {
+            self.ports_left -= 1;
+            if std::mem::take(&mut self.second_port[p.index()]) {
+                self.counts.plain_ports += 1;
+                return;
+            }
+            self.second_port[p.index()] = self.ports_left > 0;
+        } else {
+            self.city = Some(p.other());
+        }
+        self.counts.gained[i] += 1;
+        self.due[1][p.index()] += 1;
+    }
+}
+
+fn has_cards(s: &State, p: Player) -> bool {
+    s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0
+}
+
+/// What is wrong after a Rats trashed from among cards its player looks at drew a card: the others
+/// were not what it could draw (Q-0141), so the card discarded from the deck next is one of them,
+/// or, when nothing moves any more, they lie on top. Their places among themselves say nothing.
+fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    let of = |e: &Entry| match e {
+        Entry::Moved { player, verb, cards, .. } => Some((*player, *verb, cards.first().copied())),
+        _ => None,
+    };
+    let moves: Vec<_> = log.iter().filter_map(of).collect();
+    let drawn = |w: &[(Player, Verb, Option<CardId>)]| {
+        w[0].1 == Verb::TrashFromDeck && w[0].2 == Some(id::RATS) && (w[1].0, w[1].1) == (w[0].0, Verb::Draw)
+    };
+    let at = moves.windows(2).position(drawn)?;
+    let p = moves[at].0;
+    let known = |s: &State, n: u8| {
+        let mut cards: Vec<_> = (0..n).filter_map(|i| s.known_top(p, i).map(|k| s.id(k))).collect();
+        cards.sort_unstable();
+        cards
+    };
+    let mut rest = known(before, before.looked(p));
+    rest.remove(rest.iter().position(|&c| c == id::RATS)?);
+    let kept = match moves.get(at + 2) {
+        None => known(s, rest.len() as u8) == rest,
+        Some(&(q, Verb::DiscardFromDeck, Some(c))) if q == p => rest.contains(&c),
+        Some(_) => true,
+    };
+    (!kept).then(|| format!("{p:?} drew one of {rest:?}, which lie apart, for a Rats: {log:?}"))
+}
+
+/// What is wrong after `p` discarded the Reaction `REACTIONS[i]`: with another in hand
+/// then, the same event offers it next. One a later instruction draws (Pooka's) comes too late.
+fn offered_again(before: &State, s: &State, i: usize, p: Player) -> Option<String> {
+    let reaction = REACTIONS[i].0;
+    let held = before.slot_of(reaction).is_some_and(|k| before.count(Loc::Hand(p), k) > 1);
+    let asked =
+        s.decision().is_some_and(|d| d.subject == p && matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)))
+            && s.legal().contains(Choice::Card(reaction));
+    (held && !asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
+}
+
+/// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
+/// at once as many of the cards it brings as the pile has.
+fn reacted(before: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
+    let (reaction, brings, n) = REACTIONS[i];
+    let of =
+        |e: &Entry, v: Verb, c: CardId| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [c]);
+    let mut rest = log.iter().skip_while(|e| matches!(e, Entry::Chose(_)));
+    let left = rest
+        .next()
+        .is_some_and(|e| of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p));
+    let brought = rest.take_while(|e| of(e, Verb::Gain, brings)).count();
+    let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
+    (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
+}

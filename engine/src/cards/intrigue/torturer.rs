@@ -128,4 +128,12 @@ mod tests {
         let g = chosen(0, &[], 10);
         assert_eq!(g.size(Loc::Discard(P1)), 0);
     }
+
+    /// With two cards or more, one discard is not enough.
+    #[test]
+    fn the_second_discard_is_required() {
+        let mut g = chosen(0, &[id::ESTATE, id::DUCHY, id::GOLD], 10);
+        g.step(card(id::ESTATE));
+        g.refused(Choice::Stop);
+    }
 }

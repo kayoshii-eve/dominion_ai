@@ -114,4 +114,24 @@ mod tests {
         g.play(id::SWINDLER);
         assert_eq!((g.coins(), g.size(Loc::Discard(P1))), (2, 0));
     }
+
+    /// A cost with a Potion is its own cost: a Silver (3) does not give a Familiar (3 and a
+    /// Potion), and a trashed Familiar gives no card of 3 coins alone.
+    #[test]
+    fn a_potion_is_part_of_the_cost() {
+        let top = |c: CardId| {
+            let mut g = Game::new(&["Swindler", "Familiar"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::SWINDLER], &[id::COPPER; 6], &[], &[]);
+            g.arrange(P1, &[], &[c, id::COPPER], &[], &[]);
+            g.action_phase();
+            g.play(id::SWINDLER);
+            g
+        };
+        let g = top(id::SILVER);
+        g.refused(card(id::FAMILIAR));
+        let g = top(id::FAMILIAR);
+        g.refused(card(id::SILVER));
+        assert!(g.legal().contains(&card(id::FAMILIAR)));
+    }
 }
