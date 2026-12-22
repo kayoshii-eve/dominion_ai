@@ -1,6 +1,7 @@
 """The evolved buy rules (dominion.evolved), the fixed card answers of bots.FixedBot, and the
 search of examples/evolve_rules.py."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -17,9 +18,15 @@ from dominion.policies import Uniform, choice_of
 from dominion.solitaire import SETS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
-from evolve_rules import MAX_RULES, Variation, hand_written, search  # noqa: E402
+from evolve_rules import MAX_RULES, Variation, every_decision, hand_written, run, search  # noqa: E402
 
 KINGDOMS = tuple(SETS)
+ENDS_ON_A_GAIN = (
+    '{"buy":[["Copper",[]],["Province",[["own_at_most","Province",2]]],["Smithy",[["deck_at_least",30]]],'
+    '["Remodel",[["own_at_most","Remodel",3]]],["Curse",[["deck_at_least",24]]],["Province",[]],["Remodel'
+    '",[["pile_at_most","Mine",2]]],["Remodel",[["own_at_least","Smithy",3],["own_at_most","Remodel",4]]]'
+    '],"play":["Remodel","Smithy","Militia"]}'
+)
 
 
 def card_heavy(kingdom: str) -> FixedBot:
@@ -111,3 +118,18 @@ def test_every_task_has_a_bot_that_reaches_its_goal(kingdom):
         assert genome.cards() <= {*SETS[kingdom], "Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse"}
         result = evaluate_goals(bot_of(kingdom, goal), SETS[kingdom], 1, 20)[goal]
         assert result.reached.any()
+
+
+def test_asking_the_forced_decisions_too_plays_the_same_games():
+    genome = Genome(card_heavy("Silver & Gold").RULES, card_heavy("Silver & Gold").PLAYS)
+    usual = evaluate_goals(genome.bot(), SETS["Silver & Gold"], 1, 40)[2]
+    every = every_decision(genome, "Silver & Gold", 2, 1, 40, 64)
+    assert np.array_equal(usual.values, every.values)
+
+
+def test_rules_that_end_a_game_on_a_gain_are_still_measured():
+    # Remodel's gain can take the third pile with no decision left in the turn, which
+    # dominion.evaluate refuses to read.
+    genome = Genome.from_json(json.loads(ENDS_ON_A_GAIN))
+    result = run(genome, "First Game", 2, 1, 200, rows=200)
+    assert len(result.values) == 200 and result.values[35] == 100

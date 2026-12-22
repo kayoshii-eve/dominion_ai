@@ -24,9 +24,10 @@ from pathlib import Path
 import numpy as np
 
 from dominion.bots import GREENING, BIG_MONEY, OwnAtMost, OwnTotalAtLeast, PileAtMost, Rule, with_terminal
-from dominion.evaluate import GOALS, ROWS, Evaluation, compare, evaluate
+from dominion.batch import VecEnv
+from dominion.evaluate import CAP, GOALS, ROWS, Evaluation, compare, evaluate
 from dominion.evolved import DATA, Genome, OwnAtLeast
-from dominion.solitaire import SETS
+from dominion.solitaire import SETS, Driver
 
 TRAIN_SEED, CHOICE_SEED, REPORT_SEED = 1, 2, 10001
 BASIC = ("Province", "Gold", "Silver", "Duchy", "Estate", "Copper", "Curse")
@@ -147,8 +148,33 @@ class Variation:
         return Genome(rules, plays)
 
 
+def every_decision(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: int) -> Evaluation:
+    """The games of ``dominion.evaluate`` with the forced decisions asked too (``auto_single``
+    off). The answers are the same, so the games are."""
+    env = VecEnv(min(rows, games), seed, kingdom=SETS[kingdom], turn_limit=2 * CAP, auto_single=False)
+    driver, bot = Driver(env), genome.bot()
+    turns: list[int | None] = [None] * games
+    left = set(range(games))
+    while left:
+        actions = bot(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
+        for ended in driver.step(actions):
+            if ended.game in left:
+                left.remove(ended.game)
+                turns[ended.game] = GOALS[goal](ended)
+    reached = np.array([t is not None and t <= CAP for t in turns])
+    return Evaluation(np.array([t if r else CAP for t, r in zip(turns, reached)], np.int64), reached)
+
+
 def run(genome: Genome, kingdom: str, goal: int, seed: int, games: int, rows: int = ROWS) -> Evaluation:
-    return evaluate(genome.bot(), SETS[kingdom], goal, seed, games, rows=rows)
+    """``dominion.evaluate``. A game ended on three piles by a gain, with the buy decision after
+    it forced, is one ``dominion.solitaire`` cannot read (it raises "end not read"); those rules
+    are measured by ``every_decision`` instead."""
+    try:
+        return evaluate(genome.bot(), SETS[kingdom], goal, seed, games, rows=rows)
+    except AssertionError as error:
+        if "end not read" not in str(error):
+            raise
+        return every_decision(genome, kingdom, goal, seed, games, rows)
 
 
 def search(
