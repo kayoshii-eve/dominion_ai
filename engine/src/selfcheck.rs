@@ -26,9 +26,13 @@ use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
 #[path = "selfcheck/mats.rs"]
 mod mats;
+#[path = "selfcheck/triggers.rs"]
+mod triggers;
 
 use mats::MatRecord;
 pub use mats::Mats;
+use triggers::TriggerRecord;
+pub use triggers::Triggers;
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
@@ -208,13 +212,30 @@ const SEASIDE: [&str; 13] = [
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 57] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &MATS);
+pub const EVERY_CARD: [&str; 66] = joined(&joined::<57>(&joined::<53>(&DRUID_POOL, &SEASIDE), &MATS), &TRIGGERS);
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
 
 /// `SEASIDE_POOL` and those four: pool 42.
 pub const MAT_POOL: [&str; 56] = joined(&SEASIDE_POOL, &MATS);
+
+/// The Dark Ages and Adventures cards that act when they are gained or trashed themselves, the
+/// Reactions that leave the hand, and the Reserve card called after any Action.
+const TRIGGERS: [&str; 9] = [
+    "Rats",
+    "Squire",
+    "Hunting Grounds",
+    "Catacombs",
+    "Market Square",
+    "Beggar",
+    "Lost City",
+    "Port",
+    "Coin of the Realm",
+];
+
+/// `MAT_POOL` and those nine: pool 44.
+pub const TRIGGER_POOL: [&str; 65] = joined(&MAT_POOL, &TRIGGERS);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -231,8 +252,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
-/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those and four
-/// more (42, `MAT_POOL`). Each draws,
+/// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those and four
+/// more (42, `MAT_POOL`), or those and nine more (44, `TRIGGER_POOL`). Each draws,
 /// seed for seed, the kingdoms the self-check drew when its last card was the newest one the engine
 /// ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -248,6 +269,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
         42 => Some(&MAT_POOL),
+        44 => Some(&TRIGGER_POOL),
         _ => None,
     }
 }
@@ -328,6 +350,7 @@ pub struct Report {
     pub pookas: Pookas,
     pub druids: Druids,
     pub mats: Mats,
+    pub triggers: Triggers,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -555,13 +578,14 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 11] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
     (id::MONEYLENDER, 0),
     (id::POOKA, 0),
     (id::RATCATCHER, 0),
+    (id::RATS, 1),
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
@@ -1341,7 +1365,7 @@ impl Resolving {
     }
 
     /// A window that offers the subject's Carriage: a call replays the play it ends once more,
-    /// inside its window; any other answer closes that window.
+    /// inside its window; Stop closes that window.
     fn window(&mut self, s: &State, d: Decision, c: Choice) -> Option<Call> {
         let carriage = s.slot_of(id::ROYAL_CARRIAGE)?;
         if s.count(Loc::Tavern(d.subject), carriage) == 0 || !s.legal().contains(Choice::Card(id::ROYAL_CARRIAGE)) {
@@ -1375,6 +1399,10 @@ impl Resolving {
             let open = p.open;
             self.open.push(Plays { replay: true, ..Plays::new(open, 1, false, self.follow(open.card)) });
             return Some(Call::Replays(open));
+        }
+        // Another card called here (Coin of the Realm) leaves the window open.
+        if c != Choice::Stop {
+            return None;
         }
         (p.lo, p.hi) = (p.lo - 1, p.hi - 1);
         if p.hi == 0 {
@@ -1703,6 +1731,7 @@ impl Report {
             pookas,
             druids,
             mats,
+            triggers,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1742,6 +1771,7 @@ impl Report {
         self.pookas.absorb(&pookas);
         self.druids.absorb(&druids);
         self.mats.absorb(&mats);
+        self.triggers.absorb(&triggers);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1870,6 +1900,26 @@ impl fmt::Display for Report {
                 f,
                 "mats games={} islands={} put={} hidden={} taken={} held={} returned={} stranded={} maps={} alone={} golds={}",
                 t.games, t.islands, t.put, t.hidden, t.taken, t.held, t.returned, t.stranded, t.pairs, t.alone, t.golds
+            )?;
+        }
+        let t = &self.triggers;
+        if t.games > 0 {
+            let ([rats, squires, grounds, catacombs], [cities, ports]) = (t.trashed, t.gained);
+            writeln!(
+                f,
+                "triggers games={} trashed: rats={rats} squires={squires} hunting_grounds={grounds} \
+                 catacombs={catacombs} possessed={} together={} gained: lost_cities={cities} ports={ports} \
+                 second_ports={} market_squares={} again={} beggars={} again={} calls={} calls_gone={}",
+                t.games,
+                t.possessed,
+                t.together,
+                t.plain_ports,
+                t.reactions[0],
+                t.again[0],
+                t.reactions[1],
+                t.again[1],
+                t.calls,
+                t.calls_gone
             )?;
         }
         let o = &self.overlords;
@@ -2434,6 +2484,7 @@ struct Game {
     owed: OwedRecord,
     druid: Option<DruidRecord>,
     mats: Option<MatRecord>,
+    triggers: Option<TriggerRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2587,6 +2638,7 @@ impl Game {
             owed: OwedRecord::default(),
             druid: DruidRecord::of(s),
             mats: MatRecord::of(s),
+            triggers: TriggerRecord::of(s),
             inherited: [0; Player::COUNT],
             end: None,
             measure: Measure::default(),
@@ -2626,6 +2678,9 @@ impl Game {
             if let Some(r) = &mut self.mats {
                 r.see(s.deciding_play(), d, c);
             }
+            if let Some(r) = &mut self.triggers {
+                r.see(Some(s), d, c);
+            }
         }
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
@@ -2634,7 +2689,8 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || self.mats.is_some() || OwedRecord::reads_moves(s);
+        let moves =
+            self.druid.is_some() || self.mats.is_some() || self.triggers.is_some() || OwedRecord::reads_moves(s);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -2659,6 +2715,9 @@ impl Game {
             if let Some(r) = &mut self.mats {
                 r.see(a.play, a.decision, a.choice);
             }
+            if let Some(r) = &mut self.triggers {
+                r.see(None, a.decision, a.choice);
+            }
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
@@ -2679,6 +2738,10 @@ impl Game {
             .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
+        }
+        if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
+            let fired = steps.measured().unwrap_or_default();
+            self.failure = r.differs(&before, s, &log, &fired).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
             let logs = [log, watched.journal.in_order_seen_by(Player::P1)];
@@ -2826,6 +2889,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(m) = &game.mats {
             r.mats.absorb(&m.counts);
+        }
+        if let Some(t) = &game.triggers {
+            r.triggers.absorb(&t.counts);
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;

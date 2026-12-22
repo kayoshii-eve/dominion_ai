@@ -19,7 +19,7 @@ use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
 use crate::state::{Heir, Rules, State};
-use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
+use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind, When};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Group, Loc, Move, DECK_CAP};
 
@@ -498,6 +498,10 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
 #[derive(PartialEq, Debug)]
 struct Visible {
     decision: Option<Decision>,
+    /// The event the open window's question is about, and whose turn to answer: a decision a game
+    /// stopped at shows both players what is asked (Q-0012), and one kind of question serves every
+    /// window of a phase (a trash inside the window of the turn's start).
+    event: Option<(When, Player)>,
     legal: Option<Legal>,
     sizes: Vec<u16>,
     public: Vec<u8>,
@@ -551,8 +555,13 @@ fn visible(s: &State, viewer: Player) -> Visible {
         .collect();
     waiting.sort_unstable();
     let decision = s.decision();
+    let event = match s.stack.last() {
+        Some(Frame::Engine(EngineFrame::Window(w))) if decision.is_some() => Some((w.when, w.player)),
+        _ => None,
+    };
     Visible {
         decision,
+        event,
         legal: decision.filter(|d| d.actor == viewer).map(|_| s.legal()),
         sizes,
         public,

@@ -1073,11 +1073,9 @@ impl Window {
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
-            Source::Card(_)
-            | Source::Moved(_)
-            | Source::Landscape(_)
-            | Source::State(_)
-            | Source::PossessedTrash => self.player,
+            Source::Card(_) | Source::Moved(_) | Source::Landscape(_) | Source::State(_) | Source::PossessedTrash => {
+                self.player
+            }
         };
         Fired { player, source, attack, play, moved, me }
     }
@@ -1360,7 +1358,9 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
         Source::Moved(k) => {
             let w = take_own(s, k);
             let (i, _) = own_trigger(s, k, w.when).expect("an own trigger the window listed is the card's");
-            s.behavior(k).fire(i, &*s, steps, w.fired(s, src, None));
+            let fired = w.fired(s, src, None);
+            steps.own_fired(w.when, fired.player);
+            s.behavior(k).fire(i, &*s, steps, fired);
         }
         Source::Pending(i) => {
             if let Some(f) = s.pending.take_one(i as usize).frame {

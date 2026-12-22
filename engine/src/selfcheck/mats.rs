@@ -10,7 +10,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::TurnKind;
+use crate::turn::{EngineFrame, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::{Group, Loc};
 
@@ -64,18 +64,18 @@ const RETURN: u8 = 2;
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
 const TRASH_ONE: [CardId; 4] = [id::REMODEL, id::SALVAGER, id::RATCATCHER, id::THE_FLAMES_GIFT];
+/// Rats' answer does so too, at its second pause.
+const RATS_TRASH: (Asker, u8) = (Asker::Card(id::RATS), 1);
 
 /// Where a run of a Treasure Map's acts stands in the log.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Run {
+    #[default]
     Out,
     /// The map trashed itself.
     This,
     /// And then a copy: Golds follow, as many as four and the pile allow.
-    Both {
-        want: u8,
-        golds: u8,
-    },
+    Both { golds: u8 },
     /// A copy alone, by a play whose map had gone or was never in play.
     Copy,
 }
@@ -90,6 +90,8 @@ pub(super) struct MatRecord {
     /// The most of them that may have none: a Throne Room that is not in play itself picked a
     /// Haven, and the second play's effect is lost (Q-0020); two cards when Reckless.
     may_strand: [i32; Player::COUNT],
+    /// The run a decision in the window of its trash interrupted (a Market Square's).
+    run: Run,
     /// The choices of the step in progress.
     chosen: Vec<(Asker, u8, Player, Choice)>,
     /// Reckless cards that moved themselves out of play, to a mat or the trash.
@@ -118,8 +120,8 @@ impl MatRecord {
             self.may_strand[d.subject.index()] += 2;
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && d.kind.step == 0
-            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by));
+            && ((d.kind.asker, d.kind.step) == RATS_TRASH
+                || d.kind.step == 0 && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&by)));
         if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
@@ -148,7 +150,7 @@ impl MatRecord {
         };
         self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
         let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
-        self.maps(before, &logs[0], maps, trashes)
+        self.maps(before, s, &logs[0], maps, trashes)
     }
 
     /// `p`'s mats and Havens: the other player's log holds as many moves as the choices asked for,
@@ -259,28 +261,50 @@ impl MatRecord {
     /// from hand, four or as many as the pile has, and after nothing less. `chosen`: maps another
     /// card's choice trashed in this step. Each card a map trashed is added to `trashes`, which
     /// counts choices and sees none here.
-    fn maps(&mut self, before: &State, log: &[Entry], mut chosen: usize, trashes: &mut TrashRecord) -> Option<String> {
+    fn maps(
+        &mut self,
+        before: &State,
+        s: &State,
+        log: &[Entry],
+        mut chosen: usize,
+        trashes: &mut TrashRecord,
+    ) -> Option<String> {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
-        let mut run = Run::Out;
+        let mut run = std::mem::take(&mut self.run);
+        let paused = matches!(s.stack.last(), Some(Frame::Engine(EngineFrame::Window(w))) if w.when == When::Trash);
+        let mut squares = 0;
         for e in log.iter().map(Some).chain([None]) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
                 _ => (None, None),
             };
+            // A Market Square discarded in reply to a trash, and its Gold, are no part of the run.
+            if (verb, card) == (Some(Verb::Discard), Some(id::MARKET_SQUARE)) {
+                squares = 1;
+                continue;
+            }
+            if std::mem::take(&mut squares) > 0 && (verb, card) == (Some(Verb::Gain), Some(id::GOLD)) {
+                pile -= 1;
+                continue;
+            }
+            if e.is_none() && paused {
+                self.run = run;
+                break;
+            }
             let gold = verb == Some(Verb::Gain) && card == Some(id::GOLD);
             run = match run {
                 Run::This | Run::Copy if gold => return Some(format!("Golds after one Treasure Map: {log:?}")),
-                Run::Both { want, golds } if gold => Run::Both { want, golds: golds + 1 },
-                Run::Both { want, golds } if golds != want => {
-                    return Some(format!("{golds} Golds for two Treasure Maps, {want} due: {log:?}"));
+                Run::Both { golds } if gold => Run::Both { golds: golds + 1 },
+                Run::Both { golds } if golds > 4 || golds < 4 && pile > 0 => {
+                    return Some(format!("{golds} Golds for two Treasure Maps, {pile} left: {log:?}"));
                 }
-                Run::Both { golds, .. } => {
+                Run::Both { golds } => {
                     self.counts.pairs += 1;
                     self.counts.golds += u64::from(golds);
                     Run::Out
                 }
-                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { want: pile.min(4), golds: 0 },
+                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { golds: 0 },
                 Run::This => {
                     self.counts.alone += 1;
                     Run::Out
