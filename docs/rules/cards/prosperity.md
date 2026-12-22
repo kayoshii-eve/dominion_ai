@@ -103,6 +103,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
   - Pooka は Curse を廃棄して 4 枚引ける（[nocturne.md](nocturne.md) の Pooka、日本語のドミニオン wiki の「プーカ」のページ）。
   - The Earth's Gift は手札の Curse を捨てて獲得に換えられる（[nocturne.md](nocturne.md)）。
   - Locusts が Curse より高い財宝を廃棄した時は、種類が共通でより安い札として Curse を選んで獲得できる（[nocturne.md](nocturne.md)）。
+  - Transmute が Curse を廃棄すると、財宝なので Transmute を獲得する。Herbalist は場の Curse を山札の上に置ける（[alchemy.md](alchemy.md)）。
 - Curse を使うことは財宝の使用で、Action の使用でないので、Way は使えない。
 
 ### City（コスト 5、Action、Prosperity-2022 p.4）
@@ -282,7 +283,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 ## Command の札と Way
 
 - Prosperity の王国に Duration と Command の札はないので、条件はコストだけである。値引きがない時、Band of Misfits（自分の今のコストより安い札。ふつうは 5 より安い）と Inheritance の Estate（4 以下）が選べるのは Bishop、Clerk、Monument、Watchtower、Worker's Village である。Overlord（5 以下）は、これに Charlatan、City、Magnate、Mint、Rabble、Vault を加えて選べる（[dark_ages.md](dark_ages.md)、[empires.md](empires.md)、[adventures.md](adventures.md)）。
-- 値引きが効くのは、Quarry を使った後のそのターン（Villa で Action フェイズに戻った後も含む）と、Peddler では Buy フェイズ（Crystal Ball で Command の札を使う時、Inheritance を買う時）である。
+- 値引きがある時は次のとおりである。Quarry はそれを使ったターンの終わりまで（Villa で Action フェイズに戻った後も）、Peddler は Buy フェイズ（Crystal Ball で Command の札を使う時、Inheritance を買う時）に下がる。
   - Overlord と Inheritance は上限が固定なので、値引きで選べる札が増える。
   - Band of Misfits は自分も Action の札なので、Quarry で一緒に下がる（[dark_ages.md](dark_ages.md)、`engine/src/cards/dark_ages/band_of_misfits.rs`）。Quarry では選べる札が増えない。Band of Misfits のコストが 0 になると、何も選べない。
   - Peddler の値引きは Peddler だけに効く。場に Action が2枚以上（使っている Band of Misfits も数える）あれば、Band of Misfits のコストが 0 でない限り、Band of Misfits は Peddler を選べる。
