@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     let n = arg(5, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
         panic!(
-            "a pool of 26, of 29 to {} cards, 34 to 40, or 0 (every card setup accepts), not {n}",
+            "a pool of 26, of 29 to {} cards, 34 to 41, or 0 (every card setup accepts), not {n}",
             KINGDOM_CARDS.len()
         )
     });

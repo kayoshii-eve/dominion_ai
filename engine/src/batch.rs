@@ -662,18 +662,26 @@ pub mod check {
     /// The check of a game's first observation at setup, as `encode::check_setup` makes it.
     pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
 
-    /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
-    /// refusal of each larger one. Pool 0 holds every other.
-    pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
+    /// Every card setup accepts (`selfcheck::EVERY_CARD`) less the ones `accepts` refuses in a game
+    /// that holds them, and the refusals: computed, so that a card added to the engine is in it.
+    pub fn full_pool(accepts: &Accepts) -> (Vec<&'static str>, Vec<SetupError>) {
+        // A card `accepted_kingdom_cards` leaves out is in no pile of `pool_kingdoms`; `ways` are
+        // drawn apart from the piles.
+        let (_, ways) = split_pool(&selfcheck::EVERY_CARD);
+        let piles = accepted_kingdom_cards();
+        let mut pool: Vec<&'static str> = selfcheck::EVERY_CARD
+            .into_iter()
+            .filter(|&n| ways.contains(&n) || piles.iter().any(|c| c.name() == n))
+            .collect();
         let mut refused = Vec::new();
-        for n in std::iter::once(0).chain((1..=usize::from(u8::MAX)).rev()) {
-            match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
-                None => {}
-                Some(Some(e)) => refused.push((n, e)),
-                Some(None) => return (n, refused),
-            }
+        while let Some(e) = pool_refusal(&pool, accepts) {
+            let SetupError::NotEncoded { card, .. } = e else { panic!("a refusal that names no card: {e:?}") };
+            let before = pool.len();
+            pool.retain(|&n| n != card.name());
+            assert!(pool.len() < before, "{e:?} names a card outside the pool");
+            refused.push(e);
         }
-        panic!("every pool is refused: {refused:?}")
+        (pool, refused)
     }
 
     /// The kingdoms of `pool_kingdoms`: ten piles as `UniformKingdom` draws them, then, when the
@@ -1756,30 +1764,24 @@ mod tests {
         assert!(by_province > 0 && by_piles > 0);
     }
 
-    /// `full` of `examples/batch.rs`: a pool is taken whole or refused, and the check that decides
-    /// is asked about each of its cards.
+    /// `full` of `examples/batch.rs`: every card setup accepts, less the refused ones.
     #[test]
-    fn the_largest_pool_is_the_largest_whose_every_card_is_accepted() {
-        let without = |name: &'static str| {
-            move |obs: &Observation| {
-                let c = CardId::by_name(name).expect("a card");
-                let has = obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0;
-                if has {
-                    Err(SetupError::UnknownName(name.into()))
-                } else {
-                    encode::check_setup(obs)
-                }
+    fn the_full_pool_is_every_card_but_the_refused() {
+        let (pool, refused) = check::full_pool(&encode::check_setup);
+        let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
+        left_out.sort_unstable();
+        assert_eq!(left_out, ["Druid", "Tomb", "Werewolf"], "{refused:?}");
+        let without_familiar = |obs: &Observation| {
+            let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;
+            let e = SetupError::NotEncoded { card: id::FAMILIAR, why: "a test" };
+            if has {
+                Err(e)
+            } else {
+                encode::check_setup(obs)
             }
         };
-        let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
-        let (n, _) = check::largest_pool(&encode::check_setup);
-        assert!(n >= 35, "every pool up to the Event's encodes: {n}");
-        assert_eq!(check::largest_pool(&|_| Ok(())).0, 0, "every card setup accepts");
-        for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
-            let (n, refused) = check::largest_pool(&without(card));
-            assert_eq!(n, largest, "without {card}");
-            assert!(sizes(refused).ends_with(&[largest + 1]), "without {card}");
-        }
+        let (less, _) = check::full_pool(&without_familiar);
+        assert!(!less.contains(&"Familiar") && less.len() + 1 == pool.len(), "{less:?}");
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
