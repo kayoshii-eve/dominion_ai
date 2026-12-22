@@ -4,7 +4,7 @@ M1 で作るエンジンの型と骨格の設計を記録する。型、関数�
 
 ルールブックは `sources/rulebooks/text/` の文字起こしを、その場で読んだ。ページは PDF のページ順（文字起こしの改ページで数えた番号）で書く。ルールは私たちの言葉で書き、文面は写さない。
 
-この文書が書くエンジンの振る舞いは、断りがない限り動いている。各節の「確かめたこと」には、何を確かめるテストと検査があるかを書き、動かした結果として書くものにはコマンドを添える。`todo!` が、`engine/src/turn.rs` に 3 つ残る。どれも準備が `NotRunYet` で断る Werewolf の先にある。State の発火（Deluded、Envious）、Hex を受ける手順（`Step::HexOthers`、`Step::ReceiveHex`）、State を取る手順と返す手順（`Step::TakeState`、`Step::ReturnState`。Delusion、Envy、Misery）である。受け入れる王国からは、その札を呼ぶ経路がない: 断る札は `RUNS` に行がなく、テスト `setup_refuses_every_card_the_loop_does_not_run_by_name` が Werewolf の `NotRunYet` を確かめる。`hex_others` と `take_state` を呼ぶのは Werewolf と、Hex の札（Delusion、Envy、Misery）のファイルだけで（`grep -rln 'take_state\|hex_others' engine/src/cards`）、`receive_hex` を呼ぶ所はない。ただし Hex の札が実際にどの経路で出るかは確かめていないので、これらが受け入れる王国から届かないことは、断る札の検査（`NotRunYet`）と呼び出し元の検索から読んだもので、`todo!` までの実行では確かめていない。
+この文書が書くエンジンの振る舞いは、断りがない限り動いている。各節の「確かめたこと」には、何を確かめるテストと検査があるかを書き、動かした結果として書くものにはコマンドを添える。`engine/src` に `todo!` は残っていない（`grep -rn 'todo!' engine/src` は何も出さない）。
 
 ## 問題
 
@@ -280,7 +280,7 @@ impl After<Vassal> for Flipped {
 - 区画を種類の数で持つ前提は、全カードで成り立つか。手札や捨て札で同じ種類を1枚ずつ区別するカードが来たら、区画の形を変える（ADR 0010 の見直しの条件）。
 - 回答済みの問い（Q-0003 から Q-0013、Q-0015 から Q-0021 など）は、答えのとおりにエンジンが動く。答えが「分からない」だったものは、エンジンが決めた規則を仮定として置いた。[docs/rules/open-questions.md](../rules/open-questions.md) で未回答なのは Q-0026（Royal Carriage が使い直した Throne Room の残り方）で、Q-0014 は、まとめて出す途中で Merchant が働く時の問いだけが答えを待つ。
 - `types_of` と `cost_of` に、Inheritance、Trait、コストの減少を全部入れないと、選択の絞り込みと購入がずれる。
-- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 48 行について導き、テストで測った最大と比べる。準備が受け入れないカード（「後の作業」の「準備が受け入れないカード」）を受け入れる単位は、式を広げ、自己検査で測り直す。
+- 準備の拒否（容量の表）の `stack_bound`、`pending_bound`、`pinned_bound` は、準備が受け入れる `RUNS` の 77 行について導き、テストで測った最大と比べる。新しいカードを受け入れる単位は、行を足して式を確かめ、自己検査で測り直す。
 
 ## 区画と乱数で確かめたこと
 
@@ -436,7 +436,7 @@ impl After<Vassal> for Flipped {
 | 見た札を山札の上で並べ替える（`PlaceKnown`） | 何も見えない。順は秘密の選択である |
 | 公開、獲得、廃棄、表向きの捨て札、場を離れる、場から山に戻る（Reckless、`Verb::ReturnFromPlay`）、脇に置く、Inheritance | 全部（札の名前） |
 | Event を買う（`Entry::Bought`） | 全部（誰が、どの Event か）。獲得の項目はない |
-| 札を使う（`Entry::Played` と `Play`：場に出す、場にある札をもう一度使う、Supply の札を置いたまま使う）、Boon と Hex | 全部。どの使い方か、Supply から使った時はその札も。Supply から使った札を使ったのは、その前の使う項目の札である（Supply の札を使うのはその札の指示で、自分の使用の直後に走る） |
+| 札を使う（`Entry::Played` と `Play`：場に出す、場にある札をもう一度使う、Supply の札を置いたまま使う）、Boon と Hex | 全部。State を取る、返す（`Entry::State`）のも同じ。使用は、どの使い方か、Supply から使った時はその札も。Supply から使った札を使ったのは、その前の使う項目の札である（Supply の札を使うのはその札の指示で、自分の使用の直後に走る） |
 
 数について: シャッフルと捨て札を調べる行い（Harbinger）の枚数は、その時の捨て札の枚数である。観測がすでにその枚数を持つ（相手の捨て札は `Observation::size(Zone::Discard(p))`、中身は `masked` の区画の大きさに隠れた枚数の欄 `hidden_discard` を足したもの）ので、ログは新しいことを足さない。
 
@@ -481,7 +481,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 
 ## 基本セットの単位で決めたこと
 
-- 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。ランドスケープと State の源は試金石の単位の `todo!()` で、準備がそれらを持つカードを拒むので届かない。酒場マットの札の源は、Ratcatcher の単位で書いた（「Ratcatcher の単位で決めたこと」）。
+- 窓の源の解決（`turn.rs` の `fire`）: 窓が選んだ源を、窓の下のフレームから `Fired` を作って解決する。手札と場の札のトリガーは、窓が候補に挙げたトリガー（`Window::card_trigger`、同じ時点で札のある区画の最初のもの）を動かす。保留効果は1つ分を表から取り（`Pending::take_one`）、その `later` のフレームに `Fired` を渡す。ランドスケープの源は「Tomb と Pooka の単位」、State の源は「Werewolf、Hex、State の単位」に書く。酒場マットの札の源は、Ratcatcher の単位で書いた（「Ratcatcher の単位で決めたこと」）。
 - Attack の相手のループ（`card.rs` の `EachOther::resume`）: 攻撃した人の左から順に、この使用で影響を受けない印のない相手の `Victim::hit` を動かす。2人戦なので相手は1人で、ループの残りを積むことはない。印は使用ごとに消す（`turn.rs` の `plan_play` が `Zones::clear_unaffected` を呼ぶ）。Throne Room で2回使われた Attack の2回目には、1回目の印が効かない（推論、Q-0013）。
 - 1つしか手のない決定のループ（`docs/rules/turn-structure.md` の A1）: 決定を1つも返さなかったターンの次のターンでは、最初の決定を手が1つでも返す。統括の裁定に従った。`Turn` に2つの印を足した。状態だけで決まるので、再生は変わらない。
 - 何枚かを一度に動かす手順の窓（同 W8）: その時点で働きうるものが対局にある時だけ、札ごとの窓を開く（`turn.rs` の `listens`）。基本セットには捨てる時と廃棄する時に働くものがないので、Cellar が何枚捨ててもフレームは増えない。
@@ -507,7 +507,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - `frame::Holds`: どのフレームの型にも要るトレイトで、札を一部のプレイヤーしか知らない欄を、1欄に1回、`frame::Hidden` に渡す。`frames!` はカードの止まる構造体ごとにそれを呼び、登録表（`registry!`）はカードごとに呼ぶ。宣言のない構造体はコンパイルできない。`EngineFrame` の実装は、変種と `Step` の変種の全部を、欄の名前を書いて照合するので、変種か欄を足すと、ここで宣言するまでコンパイルできない。
 - `holds!`: カードのファイルで、止まる構造体の欄を1つずつ、3つのどれかとして書く。最初の並びは、型が全員に同じことを言う欄（`frame::Public` を実装する型。`Player`、`u8`、`bool`、使用を表す `Me`）。`cards` は、札を名指すか札から決まるが、全員が知る欄。`drawn` は、`owner` の欄のプレイヤーが引いたばかりの札で、書いた型を持つ。パターンが全部の欄を名指すので、欄を足すと宣言するまでコンパイルできない。`Slot` と `Cost` は `Public` を実装しないので、最初の並びに書くとコンパイルできない。基本セットの外のカードのファイルにも、コンパイルが通る宣言を書いた（下の「基本セットの外のカード」）。
 - 観測（`observe.rs` の `Mask`）: `drawn` の欄を、持ち主でも持ち主のターンを操る人でもない見る側から隠す（種類を番号 0 に置き換える）。保留効果の `later` のフレームは、`frames!` が大きさ 0 に保つので札を持てない。
-- 届かない欄（`Hidden::unreached`）: 見る側の知らない札を名指しうるが、準備が受け入れるカードの対局では決定の下に来ないフレームの欄。観測は隠さずに数え（`Observation::unreached`）、観測の検査は、往復のたびと二つの世界の各手で、数が 0 でなければ落ちる。テスト `a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip`（`obscheck.rs`）は、届かない欄のある 15 のフレームを手で決定の下に置き、どれも 1 と数えられ往復が落ちること、届かない欄のない 6 つは数えられないことを確かめる。
+- 届かない欄（`Hidden::unreached`）: 見る側の知らない札を名指しうるが、準備が受け入れるカードの対局では決定の下に来ないフレームの欄。観測は隠さずに数え（`Observation::unreached`）、観測の検査は、往復のたびと二つの世界の各手で、数が 0 でなければ落ちる。テスト `a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip`（`obscheck.rs`）は、届かない欄のある 13 のフレームを手で決定の下に置き、どれも 1 と数えられ往復が落ちること、届かない欄のない 6 つは数えられないことを確かめる。
 
 ### 表
 
@@ -527,7 +527,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | エンジン `Window` | `when` が捨てる時の `Moved(card)` | 届かない（`unreached`） | 何枚かを一度に捨てる時の札は隠れる（p.7）。その窓は捨てる時に働く札がある時だけ開き、準備が受け入れる札にはない |
 | エンジン `Window` | `used`（解決した手札と場の源） | 全員 | 手札の源は Moat だけで、解決で自分を公開する（p.13） |
 | エンジン `Fire` | `Source::Card`（選んだ源の札） | 届かない | 窓が選んだ源は、すぐに解決する。決定を尋ねる源は基本セットにない |
-| エンジン `Deliver` | `Outcome::card`（手順が動かした札） | 届かない | 次の `after` のフレームへすぐ渡る。間に開く窓に働くものが基本セットにない |
+| エンジン `Deliver` | `Outcome::card`（手順が動かした札） | 全員 | 次の `after` のフレームへすぐ渡る。間に決定が入るのは、動かした札の窓が開いた時だけである（Locusts が廃棄した札に働く Tomb）。窓を開く移動は全部公開なので（`turn.rs` の `moved_with_window` が確かめる）、札は両者が知っている |
 | エンジン `Step` | 札を名指す 13 の手順の `card` | 届かない | 決定の前に札を名指す手順を計画するカードは、準備が受け入れる札にない |
 | エンジン `Pay` | 買った札 | 全員 | p.5 |
 | エンジン `Playing`、`Resolved`、`NextPlay`、`ChooseWay` | `me` | 全員 | p.9 |
@@ -539,7 +539,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 
 - Locusts の `GainCheaper::was`: 廃棄した札として `cards`（全員が知る）にした。山札の上から廃棄する時の公開を、カードを動かす時に確かめる。
 - The Sun's Gift の `Arrange` と `Place` の `at`、`kept`: 見た札を戻す位置と枚数で、型 `u8` なので公開になる。見た札のうち捨てた枚数から決まるとして公開としたが、確かめていない。
-- War の `Revealed` と Will-o'-Wisp の `Shown`: 公開の手順の結果を受け取る `after` のフレームで、結果は `Deliver` が運ぶ。`Deliver` の札は届かない欄なので、公開の時に働く札が入って、間に窓が開くようになったら決め直す。
+- War の `Revealed` と Will-o'-Wisp の `Shown`: 公開の手順の結果を受け取る `after` のフレームで、結果は `Deliver` が運ぶ。
 - Ratcatcher と Royal Carriage（酒場マットの札）、手札の Reaction で自分を公開しないもの: 窓が選んだ源（`Fire` の `Source::Card`）を届かない欄にした。Ratcatcher の単位で決め直した。Ratcatcher の源は決定（廃棄する札）を尋ねるが、その時 `Fire` のフレームはもうスタックにない（`Fire` は動くとトリガーのフレームに替わる）ので、届かない欄のままでよい。窓の `used` も、手札の源が自分を公開しない時は隠す必要がある。酒場の源には印を付けず、印を付けるかを手札の中身で決めないので、`used` は手札について何も示さない（同じ単位で直した。「Ratcatcher の単位で決めたこと」）。
 - `PlaySupply`、`Inherit` の札: `Step` の札として、届かない欄にした。`PlaySupply` は Band of Misfits の単位から動くが、答えのすぐ後に走って決定の時には積みにないので、届かない欄のままにした（届けば観測の検査が数える）。
 - 捨てる時に働くカード（基本セットにはない）: 何枚かを一度に捨てた時の札ごとの窓は、札を名指すので隠す必要がある。今は届かない欄である。
@@ -595,7 +595,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - (b) 選ぶ手は、いつもその決定が出す手である。Action と財宝の決定の Stop は、合法手にある時だけ選ぶ（マージした木では、Merchant の窓に Stop を選んでいた）。テスト `the_other_player_s_choice_is_one_the_decision_offers`。
 - (c) 見る側の読み（`obscheck.rs`）は、観測と見た印を読まない。区画を読む `visible` に加えて、各手を `State::step` と同じ実行のループで1フレームずつ進め（`step_seen`）、手順のフレームが動いた時に、その動詞と、前後の区画の枚数から、公開された札を読む。読む出来事は、公開して戻した札（Moat の公開、Bureaucrat が見せて山札に戻す札）、手札全部の公開（Bureaucrat）、山札から公開して廃棄するか捨てた札（Bandit）、表向きに脇に置いた札（Library）、表向きに捨てた札（Vassal、Sentry、Library の脇の札）、廃棄、獲得、捨て札の一番上に出た札、何枚かを一度に捨てた枚数、シャッフル、使った札（同じ手の Clean-up が場から外す札も。見る側のログはその札を残すので、読みも持つ）、Clean-up、フェイズの決定への答え（使った札、財宝をまとめて出す、買った札、フェイズを終える）である。最後のものは、財宝をまとめて出す途中で Silver の窓が止まる時、まとめて出したことが場の札よりも先に見えるからである（Q-0014）。フレームごとの実行は、毎手 `State::step` の結果と比べ、違えば失敗にする。テスト `the_reading_of_the_steps_holds_each_public_event_of_the_base_set` は、各出来事を基本セットのカードで1つずつ起こして読む。
 - 読みの比べ方: 同じ手の中で、どの動詞とプレイヤーについても同じ札を見せたなら、順が違っても同じ読みとする。Throne Room で2回使った Bandit が、同じ4枚を2枚ずつ逆の順で公開した組は、知ることが同じだからである（シード 20261216 の 60,000 組で、順まで比べると `two_worlds` の組 12661 で落ちた。一時の出力で調べた）。
-- 忘れる組（`forgotten`）: 捨て札に向かう途中で見せた札（公開して捨てた札、捨て札の一番上、何枚かを一度に捨てた枚数）は、同じ手の中で同じプレイヤーのシャッフルが捨て札を山札に入れると、印が証明できなくなる（`zones.rs` の印は下限）。それだけが違って観測が等しい組は、失敗でなく `forgotten` と数える。ほかの違いで観測が等しければ、今までどおり失敗である。テスト `a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it`。札を使うフェイズの答えも、同じ手の中で同じプレイヤーの捨て札のシャッフルが後に続く時は落とす（下の「観測の場の記録」）。使った札（`PLAY`）は、同じ手の中でそのプレイヤーの Clean-up が場から捨て札に移し、その後に同じプレイヤーのシャッフルが続いた時だけ落とす。Clean-up の前のシャッフルでは札はまだ場にあって山札に入っておらず、Clean-up の後も場に残る札（Caravan）は `visible` が読み分けるからである。Possession のターンに引いた札（`DRAWN_POSSESSED`。操る人が見た札で、Clean-up で引いた次の手札を含む）も、同じ決まりで落とす。操る人の見た印は、そのプレイヤーの Clean-up で手札から捨て札に移り（`hand_seen` から `discard_seen`）、シャッフルで消えるからである。テスト `a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten` は、`possessed_worlds` の種 20261222、35 種の組 6474 を縮めたもので、直す前は `the viewer can tell, the observations agree` で落ちた。仕込み `drawn_under_possession_kept_through_the_shuffle` はこのテストが落とす。読みの使う項目は、ログの `Play` と同じ3つの場合を持つ。`PLAY`（場に出す。酒場マットから呼んだ札も、`EngineFrame::Fire` の前後でマットから減った札として読む）、`PLAY_AGAIN`（場にある札をもう一度使う。`EngineFrame::NextPlay` と `Step::Replay` の前後で、そのターンの種類ごとの使用の数 `Turn::played` が増えた札）、`PLAY_SUPPLY`（Supply の札を置いたまま使う。`Step::PlaySupply` の前後で同じく読む）。もう一度使った札は場にある同じ札なので、`PLAY` と同じ決まりで落とす。Supply から使った札（`PLAY_SUPPLY`）は、同じ手の中で後にターンの始まりが続いた時だけ落とす（`step_seen` が `EngineFrame::StartTurn` に置く印 `TURN`）。札は動かないので、使い終わった後に観測に残るのはそのターンの使用の数だけで、それを空にするのは次のターンの始まり（`start_turn` が `Turn` を新しく作る。Outpost のターンも Possession のターンも、誰のターンでも同じ）である。Clean-up は使用の数を消さず、`cleanup_discard` は捨てた後に `TurnEnd` の窓を積むので、その窓かそれより前の Clean-up に決定を持つカードがあれば、手は Clean-up の印の後、ターンの始まりの前で止まり、観測はまだ使用の数を持つ。だから落とす目印は Clean-up ではなくターンの始まりである。今あるカードには、`CleanupStart` にも `TurnEnd` にも決定を持つものがない（`TurnEnd` に書くのは決定のない The River's Gift だけで、Boon はまだ動かない）ので、この違いを対局で示す手は作れない。単体のテスト `a_supply_play_is_forgotten_after_a_turn_start_only` と仕込み `supply_play_forgotten_at_clean_up` は、`forgotten` の決まりが目印に Clean-up でなくターンの始まりを読むことを固定する。目印そのものを置く場所（`step_seen` が `StartTurn` で `TURN` を置くこと）は、`a_supply_play_followed_by_the_next_turn_s_start_is_forgotten` と `the_turn_marker_carries_the_player_of_the_turn_that_starts_after_an_outpost_or_a_possession` が固定する。2つとも、読みの Clean-up、シャッフル、ターンの始まりの印の並びを調べる。印は Clean-up とそのプレイヤーのシャッフルの後に置き、始まるターンのプレイヤー（`start_turn` が作る `Turn::player`）を持つ。普通の次のターンは P1、Outpost の追加のターンは P0、Possession のターンは憑かれた P1 である。仕込み `turn_marker_at_clean_up`（印を `CleanupDiscard` の腕に、Clean-up のプレイヤーで置く）はこの2つのテストが落とす。
+- 忘れる組（`forgotten`）: 捨て札に向かう途中で見せた札（公開して捨てた札、捨て札の一番上、何枚かを一度に捨てた枚数）は、同じ手の中で同じプレイヤーのシャッフルが捨て札を山札に入れると、印が証明できなくなる（`zones.rs` の印は下限）。それだけが違って観測が等しい組は、失敗でなく `forgotten` と数える。ほかの違いで観測が等しければ、今までどおり失敗である。テスト `a_shuffle_forgets_only_what_went_to_the_discard_pile_before_it`。Famine が公開した札のうち、同じ手の中で山札に混ぜて戻した札も、同じ限りに入る（`forgotten_by_famine`）。観測は「この札は混ぜた山札のどこかにある」を持たないからで、捨て札を経るか、公開した所から直に戻るかは違わない。落とすのは戻した札の種類だけで、公開した枚数、戻した枚数、捨てた Action の札は比べ続ける。エージェントが失うのは、Famine の後に、相手の山札に今見た札があることを1つの行から読むことである。この決まりだけで許した組は `forgotten_by_famine` に別に数えて出す。テスト `famine_forgets_the_cards_it_shuffled_back_and_no_others`、仕込み `famine_s_whole_reveal_forgotten`。札を使うフェイズの答えも、同じ手の中で同じプレイヤーの捨て札のシャッフルが後に続く時は落とす（下の「観測の場の記録」）。使った札（`PLAY`）は、同じ手の中でそのプレイヤーの Clean-up が場から捨て札に移し、その後に同じプレイヤーのシャッフルが続いた時だけ落とす。Clean-up の前のシャッフルでは札はまだ場にあって山札に入っておらず、Clean-up の後も場に残る札（Caravan）は `visible` が読み分けるからである。Possession のターンに引いた札（`DRAWN_POSSESSED`。操る人が見た札で、Clean-up で引いた次の手札を含む）も、同じ決まりで落とす。操る人の見た印は、そのプレイヤーの Clean-up で手札から捨て札に移り（`hand_seen` から `discard_seen`）、シャッフルで消えるからである。テスト `a_hand_drawn_under_possession_then_discarded_and_shuffled_is_forgotten` は、`possessed_worlds` の種 20261222、35 種の組 6474 を縮めたもので、直す前は `the viewer can tell, the observations agree` で落ちた。仕込み `drawn_under_possession_kept_through_the_shuffle` はこのテストが落とす。読みの使う項目は、ログの `Play` と同じ3つの場合を持つ。`PLAY`（場に出す。酒場マットから呼んだ札も、`EngineFrame::Fire` の前後でマットから減った札として読む）、`PLAY_AGAIN`（場にある札をもう一度使う。`EngineFrame::NextPlay` と `Step::Replay` の前後で、そのターンの種類ごとの使用の数 `Turn::played` が増えた札）、`PLAY_SUPPLY`（Supply の札を置いたまま使う。`Step::PlaySupply` の前後で同じく読む）。もう一度使った札は場にある同じ札なので、`PLAY` と同じ決まりで落とす。Supply から使った札（`PLAY_SUPPLY`）は、同じ手の中で後にターンの始まりが続いた時だけ落とす（`step_seen` が `EngineFrame::StartTurn` に置く印 `TURN`）。札は動かないので、使い終わった後に観測に残るのはそのターンの使用の数だけで、それを空にするのは次のターンの始まり（`start_turn` が `Turn` を新しく作る。Outpost のターンも Possession のターンも、誰のターンでも同じ）である。Clean-up は使用の数を消さず、`cleanup_discard` は捨てた後に `TurnEnd` の窓を積むので、その窓かそれより前の Clean-up に決定を持つカードがあれば、手は Clean-up の印の後、ターンの始まりの前で止まり、観測はまだ使用の数を持つ。だから落とす目印は Clean-up ではなくターンの始まりである。今あるカードには、`CleanupStart` にも `TurnEnd` にも決定を持つものがない（`TurnEnd` に書くのは決定のない The River's Gift だけで、Boon はまだ動かない）ので、この違いを対局で示す手は作れない。単体のテスト `a_supply_play_is_forgotten_after_a_turn_start_only` と仕込み `supply_play_forgotten_at_clean_up` は、`forgotten` の決まりが目印に Clean-up でなくターンの始まりを読むことを固定する。目印そのものを置く場所（`step_seen` が `StartTurn` で `TURN` を置くこと）は、`a_supply_play_followed_by_the_next_turn_s_start_is_forgotten` と `the_turn_marker_carries_the_player_of_the_turn_that_starts_after_an_outpost_or_a_possession` が固定する。2つとも、読みの Clean-up、シャッフル、ターンの始まりの印の並びを調べる。印は Clean-up とそのプレイヤーのシャッフルの後に置き、始まるターンのプレイヤー（`start_turn` が作る `Turn::player`）を持つ。普通の次のターンは P1、Outpost の追加のターンは P0、Possession のターンは憑かれた P1 である。仕込み `turn_marker_at_clean_up`（印を `CleanupDiscard` の腕に、Clean-up のプレイヤーで置く）はこの2つのテストが落とす。
 - 判定の順（`read_apart`、`obscheck.rs`）: 観測が違えば通る。観測が等しく、`visible` が等しく、読みの違いが `forgotten` の外せる項目だけなら通る（`forgotten` と数える）。そのほかで、二つの状態が等しければ `the reads of the step differ on equal states` で落ち、状態が違えば `the viewer can tell, the observations agree` で落ちる。前者は、読みが状態の持たないものを読んでいるか、エンジンが手の途中で見せたものを記録していないか、どちらも起こりうるので、組を読んでから直す側を決める。後者は、漏れか、観測が写していないものがあることを指す。縮めたテストも `step_both` と同じ `read_apart` を使う。
 - 相手の手札を共有する組（`hand_worlds`）: 二つの世界の相手の手札が違うと、相手が札を使う手は、両方の手札に同じ札がある時しか比べられない。`hand_worlds` は、対局を進めて相手が札を使える Action の決定で止め、見る側の観測を determinize した状態と、その相手の手札以外の隠れた札（捨て札の隠れた札、見る側の見ていない位置、山札の未知の部分）を配り直した状態を組にする。2つの観測が元と等しいことを確かめてから、同じ検査で進める。テスト `two_worlds_sharing_the_other_player_s_hand_observe_the_same_until_told_apart`。
 - 失敗の報告: 観測が違うのに読みが等しい手は、決定の種類、直前の手、観測の違った所（スタックなら違った2つのフレーム）を挙げて落ちる。例: 下の植えた誤り 1 の出力。
@@ -670,11 +670,11 @@ Caravan、Outpost、Possession と、Possession が要る Potion を動かした
 - フレームの積み: 使用の外の深い所に、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム）を足した。`RUNS` の新しい列 `starts` が効果のフレームの数で、Caravan は 2（引く手順と、シャッフルの窓ともう一度の引く手順）である。3 + 2 = 5 は、どの王国にもある財宝の使用の 5 と等しいので、上限を決めない。
 - 保留効果: Caravan の `later` が1つ加わる。場に残すだけの項目は、どのカードが登録しても同じ値なので、プレイヤーごとに1項目で、`RUNS` の `holds`（Outpost）のある王国ではプレイヤーの数を足す。
 - 固定される場の記録: 種類ごとの `pins` と山の枚数の積の和に、使用中の1枚の 1 を足す式に決め直した（容量の表の場の記録の行に導き方）。Throne Room は 2、Vassal は 1、Caravan と Outpost は 1。この式で、Throne Room、Vassal、Caravan、Outpost のある王国は 51 である。
-- `RUNS` の各値が上限を決めるか: テスト `each_runs_value_sets_a_bound_or_is_slack` は、表の写しで1つの値を1つ下げ、その行のカードだけの王国（基本のカードは基本の山だけ、Potion は Possession の王国、Cursed Gold は Pooka の王国、Will-o'-Wisp と Boon は Druid の王国。廃棄する札には Tomb を足す）で3つの上限が変わるかを見る。積みの上限は種類ごとの項の最大と札を使う種類の段の和で、種類を足すと競う項が増え、王国全体の `fires` と `starts` が上がって窓の項も上がるだけなので、自分のカードだけの王国で上限を決めない値は、どの王国でも決めない。保留効果と固定の上限は和なので、その列はカードのある王国でいつも決める。`cargo test --locked --lib each_runs_value -- --nocapture` が出した、上限を決める値と王国は次のとおりである。
-  - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4、Tomb の `fires` 1（{Bandit} か {Chapel} と Tomb で 7）、Council Room、Festival、Outpost、Ratcatcher の `plan` 3（6）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Sentry、Will-o'-Wisp の `plan` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。
+- `RUNS` の各値が上限を決めるか: テスト `each_runs_value_sets_a_bound_or_is_slack` は、表の写しで1つの値を1つ下げ、その行のカードだけの王国（基本のカードは基本の山だけ、Potion は Possession の王国、Cursed Gold は Pooka の王国、Will-o'-Wisp と Boon は Druid の王国、Hex と State は Werewolf の王国。廃棄する札には Tomb を足す）で3つの上限が変わるかを見る。積みの上限は種類ごとの項の最大と札を使う種類の段の和で、種類を足すと競う項が増え、王国全体の `fires` と `starts` が上がって窓の項も上がるだけなので、自分のカードだけの王国で上限を決めない値は、どの王国でも決めない。保留効果と固定の上限は和なので、その列はカードのある王国でいつも決める。`cargo test --locked --lib each_runs_value -- --nocapture` が出した、上限を決める値と王国は次のとおりである。
+  - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4、Tomb の `fires` 1（{Bandit} か {Chapel} と Tomb で 7）、Council Room、Festival、Outpost、Ratcatcher の `plan` 3（6）、Famine の `plan` 3（{Werewolf} で 7）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Sentry、Will-o'-Wisp の `plan` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。
   - 保留効果: Outpost の `holds`（{Outpost} で 2）。
   - 固定: Band of Misfits、Caravan、Outpost、Overlord、Royal Carriage、Throne Room、Vassal の `pins` 1（11）。
-  - 残る 56 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 56 の名前の一覧を固定している。
+  - 残る 97 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 97 の名前の一覧を固定している。
 - 決定から使う Action が場の記録を見つけられない道: 準備は固定の上限が `IN_PLAY_CAP`（256）を超える王国を拒むので、256 の記録が全部生きていても、固定された記録は入る札を除いて 255 以下で、どれかを数に落とせる。届かないことを、上限の式と、256 の記録が全部生きている対局で Village が場に出るテスト（`an_action_played_from_the_decision_always_finds_an_in_play_record`）で示した。コードは変えていない。
 
 ### 決めたこと
@@ -932,7 +932,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | seaside | 121 | 123 | 120 | 122 |
 | 全体 | 471 | 471 | 470 | 470 |
 
-- 全体の最悪の王国は Joust、Peasant、Page、Vampire、Urchin、Rats、Hermit、Wizards、Tracker、Townsfolk、Shepherd、Secret Cave の 12 山と、結ばれない組の全部。Treasure を除くと 425 と 424。天井は、記録 471、フレーム 475（鎖の 470 段に最も深い種類の深さを足す）で、テスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が上限の関数を通した値を `capacity.py` の値と突き合わせる。容量とは比べない。
+- 全体の最悪の王国は Joust、Peasant、Page、Vampire、Urchin、Rats、Hermit、Wizards、Tracker、Townsfolk、Shepherd、Secret Cave の 12 山と、結ばれない組の全部。Treasure を除くと 425 と 424。天井は、記録 471、フレーム 477（鎖の 470 段に最も深い種類の深さを足す）で、テスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が上限の関数を通した値を `capacity.py` の値と突き合わせる。容量とは比べない。
 - 3人以上の対局はエンジンにない（`Player::COUNT` は 2）。4人の列は、その時に容量が足りるかを見るためである。
 
 ### 決めた容量: 256 と 256
@@ -1052,11 +1052,11 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | Supply の山 | 24 | 準備で拒否。 |
 | 分割の山の種類 `PileOrder::Runs` | 4 | 準備で拒否。M1 にはない。Castles の 8 は後の作業。 |
 | 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。全カードから名前を選ぶ決定は M1 になく、後の作業。 |
-| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くランドスケープのある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 475 の下で、今の札の最悪の王国の 57 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
+| フレームの積み `STACK_CAP` | 256 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くランドスケープのある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 7 + 20 = 27 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 477 の下で、今の札の最悪の王国の 57 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
 | 窓の使用済み | 64 + 8 ビット | 溢れない。手札と場の札は `Slot` ごと、ランドスケープは番号ごと。酒場の札と保留効果は印を使わない（マットの枚数と項目の数で消える）。 |
 | 1つのフレーム | 16 バイト | コンパイル時の確認。実測 15 バイト（下の「サイズの測り方」）。 |
 | 1つのフックの手順 `Steps` | 上限なし | 32 個まで状態の外の固定の場所に、それを超えるとヒープに移る（`STEPS_INLINE`）。複製されない。テスト `plan_runs_in_written_order` が 35 個で順を確かめる。本当の上限は上のフレームの積み。 |
-| 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。試金石の第1群の単位で、Caravan の `later` が 1 つ加わった。場に残すだけの項目は、どのカードが登録しても（プレイヤー、ターンの始め、次のターン、フレームなし）の同じ値なので、プレイヤーごとに1項目にまとまり、それを登録する種類（`RUNS` の `holds`、Outpost）のある王国ではプレイヤーの数だけ足す。Merchant、Caravan、Outpost のある王国で 6。Druid のある王国では、The River's Gift の `later` が 1 つ加わる。State は、それを受け入れる単位が足す。ランドスケープの Tomb は保留効果を持たない。 |
+| 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、寿命、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。試金石の第1群の単位で、Caravan の `later` が 1 つ加わった。場に残すだけの項目は、どのカードが登録しても（プレイヤー、ターンの始め、次のターン、フレームなし）の同じ値なので、プレイヤーごとに1項目にまとまり、それを登録する種類（`RUNS` の `holds`、Outpost）のある王国ではプレイヤーの数だけ足す。Merchant、Caravan、Outpost のある王国で 6。Druid のある王国では、The River's Gift の `later` が 1 つ加わる。State と Hex は保留効果を持たない。ランドスケープの Tomb は保留効果を持たない。 |
 | 場に残す理由 `Played::keeps` | 256 ビット（`IN_PLAY_CAP`） | 溢れない。場の記録の集合なので、場の記録 256 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 1024 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は `capacity.py` の `deck_bound` が数える（771、上の節）。 |
@@ -1134,7 +1134,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 `engine/src/cards/` の 77 枚は、M1 のカードの全部である。カードを書く人が書く形で、実際の止まった位置と手順を使い、足りない操作の代わりの置き物はない（`grep -rn 'GAP\|todo!' engine/src/cards/` は何も出さない）。準備が受け入れる種類は `setup.rs` の `RUNS` が決める。効果は書く前にルールブックの文字起こしと照らし、説明は私たちの言葉で書いた。
 
-振る舞いのテストの限り（`grep -c '#\[test\]' engine/src/cards/*/*.rs`）: 77 のファイルのうち 46 にテストがあり（合わせて 358 個）、31 にない。ないのは、基本の6枚（Copper、Gold、Estate、Duchy、Province、Curse。基本セットの対局が動かす）と、Nocturne の 25（Werewolf、Boon の 12 枚、Hex の 10 枚、State の 2 枚）である。Boon の 12 枚のテストは、どれも Druid を通して受けるので `druid.rs` にある。Fear と Locusts のテストは 1 個ずつで、Fear は `allows` だけを確かめる。準備が受け入れない Werewolf は、どの対局にも届かない（「後の作業」の「準備が受け入れないカード」）。
+振る舞いのテストの限り（`grep -c '#\[test\]' engine/src/cards/*/*.rs`）: 77 のファイルのうち 47 にテストがあり（合わせて 386 個）、30 にない。ないのは、基本の6枚（Copper、Gold、Estate、Duchy、Province、Curse。基本セットの対局が動かす）と、Nocturne の 24（Boon の 12 枚、Hex の 10 枚、State の 2 枚）である。Boon のテストは、どれも Druid を通して受けるので `druid.rs` に、Hex と State のテストは、どれも Werewolf を通して受けるので `werewolf.rs` にある。`fear.rs` と `locusts.rs` のテスト 1 個ずつは、札を選ぶ答えが読む種別とコストだけを確かめる。
 
 新しい手順か読み取りが要ったもの。
 
@@ -1170,7 +1170,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
   - 方策が相手の決定の種類を見るなら、Library の飛ばす決定と、Sentry の自動の順は、札の種類を漏らす。
   - 種類で持つ `Fired::moved` は札を見失えない（後の Watchtower）。
   - Mint は Famine と同じ種別で絞った一括の移動を使える。
-- 準備が受け入れないカード: Werewolf は、`setup.rs` が `SetupError::NotRunYet` で名指しして拒む（テスト `setup_refuses_every_card_the_loop_does_not_run_by_name`）。それを通してだけ届く Hex と State のカードも動かしていない。受け入れる単位がすること: `RUNS` に行を足して準備の3つの上限の式を広げ、自己検査で測り直す。77 枚の全部のフックについて、書く手順の数と、それが積むスタックの深さを測る道具を作る（`Steps` に上限がないので、測る対象はスタックの深さになる）。Night フェイズのある Possession のターンで、操る人が Night の決定にも答えることを確かめる。カードの振る舞いのテストを書く（「書いたカード」にある、テストのないファイル）。
+- M1 のカードは全部、準備が受け入れる。残る作業: 77 枚の全部のフックについて、書く手順の数と、それが積むスタックの深さを測る道具を作る（`Steps` に上限がないので、測る対象はスタックの深さになる）。
 - 実行のループに残るもの:
   - エンジンは、いつも P0 から始める（「実行のループの単位で決めたこと」）。まとめて進める環境は、エージェントの席を自分で無作為に決める必要がある。
 - カードを別の crate に移す: `pub(crate)` のものがカードから見えなくなり、封印が網羅になる。
@@ -1348,6 +1348,33 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
 - 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` は変えていない。
+
+## Werewolf、Hex、State の単位
+
+規則は [cards/nocturne.md](../rules/cards/nocturne.md) の Night フェイズ、Hex、State、Werewolf の項にある。
+
+### 動かし方
+
+- Hex の置き場所: `FateDecks` の `hexes` と `hexes_discard`。Boon の山と同じ 12 ビットの集合で、次の Hex は、めくる時に `Chance` が山から一様に選ぶ（`Hex::take`）。山が空なら、捨て札だけを山に戻す。準備は、王国の札か Way of the Mouse の脇の札に Doom の種別があれば 12 枚を山にする。
+- めくる手順: `Step::HexOthers(me)` は、守られた人がいても1枚だけめくり、使用 `me` で守られていない相手に `Step::ReceiveHex { player, hex }` を積む。その下に `Step::DiscardHex(hex)` を置くので、従う間の Hex はどの山にもない。`hex` を持たない `ReceiveHex` は、1人が山の次の Hex を受ける形で、受け入れるカードは使わない。テスト `one_player_receives_the_next_hex_and_it_is_discarded` が手順を直接動かす。
+- State: `Tokens::states` のビット。`Step::TakeState` は同じカードの裏の面を外して立て、`Step::ReturnState` は外す。Deluded と Envious は、Buy フェイズの始めの窓（`When::BuyPhaseStart`）の源（`Source::State`）で、返してターンの印を立てる。決定のない必須の源なので、`auto_single` では尋ねない。
+- Night フェイズ: 王国に Night の種類がある時だけ、Buy フェイズが `NightPhase` を積む。Clean-up へ進む2つのフレームは Night を終える答えが積む。Night の使用の下に待つフレームは、Action フェイズと同じく決定の1つだけである。
+- 観測: 各プレイヤーの State（`Observation::states`）と Hex の捨て札（`Observation::hex_discard`）は両者に見える。Hex の山は、どれが残るかを持ち、順番はどこにもない。
+- ログ: めくった Hex は `Entry::Fate`、受けた人は `Entry::Received`、State を取る、返すのは `Entry::State` で、どれも両者に見える。
+- 符号化: 版 3 には State の列がない。`encode::check_setup` は Hex のある対局を `SetupError::NotEncoded` で拒み、`random_kingdoms` は Werewolf を引かない（テスト `a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it`）。
+
+### 容量
+
+- `RUNS`: Werewolf、Hex 12 枚、State のカード 2 枚の行を足した。どの Hex が出るかは分からないので、上限は 12 枚の全部を数える（`Kingdom::bounded`）。Hex の指示の下には、Hex を捨て札に置く手順が1つ待つので、`stack_bound_of` は Hex の段に 1 を足す。
+- {Village} の上限は、Werewolf を足すと、積みが 5 から 7 になり、保留効果と場の記録は変わらない。`State` は 11,316 バイトのままである。
+- 拒む王国: プール 38 の王国 20,000 の山の1つを Werewolf に替えると、準備が拒むのは 7 で、理由はどれもフレームの積みの上限である。どれも Way の脇の札が Vassal で、Inheritance があり、替えた山が Action になって鎖が伸びる（テスト `werewolf_bounds_and_the_kingdoms_setup_refuses`）。
+
+### 確かめ
+
+- 自己検査のプール 39（`WEREWOLF_POOL`）: プール 38 と Werewolf。約半分の王国で山の1つを Werewolf に替える。Werewolf を持つプールだけが引くので、38 までのプールの対局は変わらない。
+- 独立の記録（`HexRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。Night に使った Werewolf の指示1回に Hex が1枚で、守られていなければ相手がそれを受けること。まだ出ていない Hex が山にあること。各プレイヤーの State が、受けた Hex の言うとおりであること。Deluded と Envious が持ち主の Buy フェイズの始めに返り、そのターンの印だけが立つこと。Deluded を返したターンに Action を買わず、Night に財宝も購入もないこと。終わった対局の点から、Miserable が 2 点、Twice Miserable が 4 点を引くこと。Haunting で戻した札を相手が知らず、Famine の後の山札の位置を誰も知らないこと。
+- Locusts と War が廃棄した札は、答えが名指さないので、ログから数えて Tomb のトークンの記録（`TrashRecord`）に足す。
+- 観測の確かめ（`obscheck`）は、めくった Hex を見えた出来事として読む。`forgotten` に足したのは、Famine が混ぜて戻した札だけである（「忘れる組」）。
 
 ## 符号化の行の単位
 

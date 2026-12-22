@@ -711,6 +711,49 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
 
+# Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
+# ends, not as it begins; Miserable's points counted again when it is turned over; the card put back
+# for Haunting shown; Famine's cards put back without the shuffle; a Hex received by one player alone
+# left out of the discard pile; a player Moat protected following the Hex; Deluded returned with no
+# effect on the turn; the Hexes left out of the bounds; a game with Werewolf encoded; the self-check's
+# record blind to the States; the observation check forgetting all Famine revealed.
+expect a_hex_for_each_player "test result: FAILED" \
+  "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
+expect deluded_returned_after_the_buy_phase "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart, live: Live::Held\(StateCard::Deluded\)/when: When::TurnEnd, live: Live::Held(StateCard::Deluded)/'" \
+  "deluded_keeps_actions_out_of_one_buy_phase selfcheck_runs_clean_with_werewolf"
+expect miserable_counted_again_when_turned_over "test result: FAILED" \
+  "edit src/cards/nocturne/miserable_twice_miserable.rs 's/-4/-6/'" \
+  "misery_costs_two_points_then_four"
+expect haunting_shows_the_card "test result: FAILED" \
+  "edit src/cards/nocturne/haunting.rs 's/plan\(\)\.topdeck/plan().reveal_topdeck/'" \
+  "haunting_puts_a_card_back_unseen_from_four_cards selfcheck_runs_clean_with_werewolf"
+expect famine_without_the_shuffle "test result: FAILED" \
+  "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \
+  "famine_discards_the_actions_of_three_and_shuffles_the_rest selfcheck_runs_clean_with_werewolf"
+expect single_hex_never_discarded "test result: FAILED" \
+  "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
+  "one_player_receives_the_next_hex_and_it_is_discarded"
+expect protected_player_follows_the_hex "test result: FAILED" \
+  "edit src/turn.rs 's/if !s\.zones\.find\(me\.host\)\.is_some_and\(\|r\| r\.unaffected\(victim\)\) \{/if s.zones.find(me.host).is_some() {/'" \
+  "moat_comes_before_the_hex_which_is_turned_over_for_nobody throne_room_and_reckless_do_it_twice"
+expect states_left_out_of_the_buy_window "test result: FAILED" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
+  "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"
+expect hexes_left_out_of_the_bounds "test result: FAILED" \
+  "edit src/setup.rs 's/cards\.extend\(HEXES\);/cards.extend(\&HEXES[..0]);/'" \
+  "werewolf_bounds_and_the_kingdoms_setup_refuses"
+expect werewolf_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/if obs\.has_hexes\(\)/if false \&\& obs.has_hexes()/'" \
+  "a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it"
+expect hex_record_blind_to_the_states "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
+  "the_hex_record_reports_each_difference"
+expect famine_s_whole_reveal_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/reveal\.cards\.get\(k\)\.saturating_sub\(n\)/0/; s/        reveal\.moved = reveal\.cards\.total\(\);/        reveal.cards = Counts::default();/'" \
+  "famine_forgets_the_cards_it_shuffled_back_and_no_others"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
