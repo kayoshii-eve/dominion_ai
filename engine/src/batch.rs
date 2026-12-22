@@ -1952,6 +1952,21 @@ mod tests {
         assert!(!r.failed() && r.over == 80, "both players after each game: {r}");
     }
 
+    /// Over the kingdom cards and the nine cards with a trigger of their own, whose pools hold cards
+    /// the row has no field for: setup's check takes each of the nine, and every row gives back
+    /// every reader.
+    #[test]
+    fn a_row_gives_back_the_games_of_the_cards_with_a_trigger_of_their_own() {
+        let nine = crate::selfcheck::TRIGGERS;
+        let k = Kingdom::from_names(&nine, &[]).expect("runs");
+        let s = k.start(Rules::default(), &mut Rng::new(SEED)).expect("setup");
+        assert_eq!(encode::check_setup(&s.observe(Player::P0)), Ok(()));
+        let pool = [&KINGDOM_CARDS[..], &nine].concat();
+        let r = check::lossless(60, SEED, &pool, check::Limits::default());
+        println!("{r}");
+        assert!(!r.failed() && r.over == 120, "both players after each game: {r}");
+    }
+
     /// Over the pool with Way of the Mouse and Inheritance the kingdoms draw them, and the check
     /// reaches Debt, the set-aside card and a purchase: every row gives back every reader.
     #[test]

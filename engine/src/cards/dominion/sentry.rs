@@ -1,10 +1,13 @@
 //! A card-defined answer enum (`Fate`), and cards one player has seen and the other has not.
-//! Looking leaves the cards on the deck (Dominion2nd p.8): they become known deck positions
-//! seen by the owner, and the frames hold positions, never the cards. The cards discarded go at
-//! once, after the last fate (Q-0009): two show their number and one on top, as every
-//! several-at-once discard does; one alone is public.
+//! The cards looked at are known deck positions seen by the owner, and the frames hold positions,
+//! never the cards. The player says both fates first; then the cards to trash go at once, what
+//! that sets off acts (Dominion-Rules-DarkAges p.6), the cards to discard go at once (Q-0009: two
+//! show their number and one on top, as every several-at-once discard does; one alone is public),
+//! and the rest goes back on top.
 
 use crate::card::prelude::*;
+use crate::card::Plan;
+use crate::frame::Public;
 
 pub(crate) struct Sentry;
 
@@ -18,7 +21,7 @@ fn play(h: Hook<'_, Sentry>, me: Me) {
     p.draw(me.owner(), 1);
     p.add_actions(1);
     p.look_top(me.owner(), 2);
-    p.ask(FateOf { me, i: 0, back: 0, held: false });
+    p.ask(FateOf { me, first: None });
 }
 
 modes!(
@@ -35,23 +38,16 @@ modes!(
     }
 );
 
-/// The fate of the `i`-th looked-at card. `back` counts the cards kept on top so far; `held`
-/// says the first card waits on top to be discarded with the second, so the card being decided
-/// is at deck position `back + held`. Offered only while a looked-at card is there: with fewer
-/// than two cards in deck and discard pile together, there is one decision (Dominion2nd p.8,
-/// p.14).
+impl Public for Fate {}
+
+/// The fate of a card looked at: the first, or the second once the `first` is said. The card asked
+/// about is on top, unless the first stays on the deck or waits there to be discarded; then it is
+/// under it. Asked only while a looked-at card is there: with fewer than two cards in deck and
+/// discard pile together, there is one decision (Dominion2nd p.8, p.14).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct FateOf {
     me: Me,
-    i: u8,
-    back: u8,
-    held: bool,
-}
-
-impl FateOf {
-    fn at(&self) -> u8 {
-        self.back + u8::from(self.held)
-    }
+    first: Option<Fate>,
 }
 
 impl Decide<Sentry> for FateOf {
@@ -64,44 +60,67 @@ impl Decide<Sentry> for FateOf {
     fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, _a: Fate) -> bool {
-        s.known_top(self.me.owner(), self.at()).is_some()
+        s.looked(self.me.owner()) > 0
     }
 
-    /// The first card to discard waits for the second fate. Two to discard go together
-    /// (`discard_top`); one goes alone, before the second card's own move, as it did when each
-    /// went at its fate.
+    /// A first card to trash changes places with the second, so that the second is on top when it
+    /// is asked about, as the row of a policy shows it.
     fn resume(self, h: Hook<'_, Sentry>, a: Fate) {
         let owner = self.me.owner();
-        let next = FateOf { i: 1, held: a == Fate::Discard, back: self.back + u8::from(a == Fate::Back), ..self };
-        if self.i == 0 && a == Fate::Discard && h.state().known_top(owner, 1).is_some() {
-            h.plan().ask(next);
-            return;
-        }
-        let [first, card] = [0, self.at()].map(|i| h.state().known_top(owner, i));
+        let both = h.state().looked(owner) == 2;
+        let [top, second] = [0, 1].map(|i| h.state().known_top(owner, i));
         let mut p = h.plan();
-        if self.held && a == Fate::Discard {
+        match self.first {
+            None if both => {
+                if a == Fate::Trash {
+                    p.swap_looked(owner);
+                }
+                p.ask(FateOf { first: Some(a), ..self });
+            }
+            None => settle(p, self.me, &[(top, a)]),
+            Some(Fate::Trash) => settle(p, self.me, &[(top, a), (second, Fate::Trash)]),
+            Some(first) => settle(p, self.me, &[(top, first), (second, a)]),
+        }
+    }
+}
+
+/// Carries out the fates of the cards looked at. One of two leaves by its kind: the other player
+/// sees which card left, and not from which place. The discard of the one left after a trash waits
+/// below what the trash sets off, so its step names no card: the other player may not know it yet.
+fn settle(mut p: Plan<'_, Sentry>, me: Me, fates: &[(Option<Slot>, Fate)]) {
+    let owner = me.owner();
+    let (mut trash, mut discard, mut back) = (Vec::new(), Vec::new(), 0);
+    for &(card, fate) in fates {
+        match fate {
+            Fate::Trash => trash.extend(card),
+            Fate::Discard => discard.extend(card),
+            Fate::Back => back += 1,
+        }
+    }
+    let looked = fates.len() as u8;
+    match trash[..] {
+        [] => {}
+        [card] => {
+            p.trash(owner, card, Loc::DeckTop(owner, looked));
+        }
+        _ => {
+            p.trash_top(owner, 2);
+        }
+    }
+    match discard[..] {
+        [] => {}
+        [card] if trash.is_empty() => {
+            p.discard(owner, card, Loc::DeckTop(owner, looked));
+        }
+        [_] => {
+            p.discard_from_deck(owner, 0);
+        }
+        _ => {
             p.discard_top(owner, 2);
-            return;
         }
-        if let Some(first) = first.filter(|_| self.held) {
-            p.discard(owner, first, Loc::DeckTop(owner, 2));
-        }
-        let Some(card) = card else { return };
-        let looked = Loc::DeckTop(owner, self.back + 2 - self.i);
-        match a {
-            Fate::Trash => {
-                p.trash(owner, card, looked);
-            }
-            Fate::Discard => {
-                p.discard(owner, card, looked);
-            }
-            Fate::Back => {}
-        }
-        if self.i == 0 && a != Fate::Discard {
-            p.ask(next);
-        } else if next.back == 2 {
-            p.ask(Order { me: self.me });
-        }
+    }
+    if back == 2 {
+        p.ask(Order { me });
     }
 }
 
@@ -140,7 +159,7 @@ frames!(Sentry => enum Frame {
     ask FateOf(FateOf),
     ask Order(Order),
 });
-holds!(FateOf { me, i, back, held });
+holds!(FateOf { me, first });
 holds!(Order { me });
 
 #[cfg(test)]
@@ -205,6 +224,69 @@ mod tests {
         same.step(BACK);
         same.step(BACK);
         assert!(same.past_actions(), "one kind: one order, which the engine takes");
+    }
+
+    /// Dominion-Rules-DarkAges p.6: the fates come first and both cards are trashed before what that
+    /// sets off acts; the player then orders the two.
+    #[test]
+    fn sentry_trashes_both_cards_before_either_acts() {
+        for first in [id::SQUIRE, id::RATS] {
+            let mut g = Game::new(&["Sentry", "Rats", "Squire", "Witch", "Militia"]);
+            g.arrange(P0, &[id::SENTRY], &[id::COPPER, id::SQUIRE, id::RATS, id::GOLD], &[], &[]);
+            g.action_phase();
+            g.play(id::SENTRY);
+            let trashed = |g: &Game| [id::SQUIRE, id::RATS].map(|c| g.count(Loc::Trash, c));
+            g.step(TRASH);
+            assert_eq!((g.asks(), trashed(&g)), (Some((P0, Asker::Card(id::SENTRY), 0)), [0, 0]));
+            assert_eq!(g.s.known_top(P0, 0), g.s.slot_of(id::RATS), "the card asked about is on top");
+            g.step(TRASH);
+            assert_eq!((g.asks(), trashed(&g)), (Some((P0, Asker::Turn(Phase::Action), 1)), [1, 1]));
+            assert_eq!((g.size(Loc::Hand(P0)), g.legal().len()), (1, 2), "neither has acted");
+            g.step(card(first));
+            assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
+            assert_eq!(g.count(Loc::Hand(P0), id::GOLD), u8::from(first == id::RATS), "{first:?} goes first");
+            g.step(card(id::WITCH));
+            assert!(g.past_actions(), "{:?}", g.asks());
+            assert_eq!((g.count(Loc::Discard(P0), id::WITCH), g.count(Loc::Hand(P0), id::GOLD)), (1, 1));
+        }
+    }
+
+    /// While what a trash sets off is asked, the other player does not see which card Sentry
+    /// discards after it.
+    #[test]
+    fn the_card_sentry_discards_after_a_trash_is_hidden_until_then() {
+        for (trashed_first, fates) in [(false, [DISCARD, TRASH]), (true, [TRASH, DISCARD])] {
+            let seen = [id::GOLD, id::ESTATE].map(|other| {
+                let top = if trashed_first { [id::SQUIRE, other] } else { [other, id::SQUIRE] };
+                let mut g = Game::new(&["Sentry", "Squire", "Witch", "Militia"]);
+                let held = if other == id::GOLD { id::ESTATE } else { id::GOLD };
+                g.arrange(P0, &[id::SENTRY, held], &[id::COPPER, top[0], top[1]], &[], &[]);
+                g.action_phase();
+                g.play(id::SENTRY);
+                fates.iter().for_each(|&f| g.step(f));
+                assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
+                g.s.observe(P1)
+            });
+            assert_eq!(seen[0].unreached(), 0, "{fates:?}");
+            assert!(seen[0] == seen[1], "{fates:?}: P1 sees the card to discard");
+        }
+    }
+
+    /// The discard comes after the trash and what that sets off, whichever fate was said first.
+    #[test]
+    fn sentry_discards_after_the_trash_and_what_it_sets_off() {
+        for (top, fates) in [([id::GOLD, id::SQUIRE], [DISCARD, TRASH]), ([id::SQUIRE, id::GOLD], [TRASH, DISCARD])] {
+            let mut g = Game::new(&["Sentry", "Squire", "Witch", "Militia"]);
+            g.arrange(P0, &[id::SENTRY], &[id::COPPER, top[0], top[1]], &[], &[]);
+            g.action_phase();
+            g.play(id::SENTRY);
+            g.step(fates[0]);
+            g.step(fates[1]);
+            assert_eq!(g.asks(), Some((P0, Asker::Card(id::SQUIRE), 1)), "which Attack");
+            assert_eq!((g.count(Loc::Trash, id::SQUIRE), g.size(Loc::Discard(P0))), (1, 0), "{fates:?}");
+            g.step(card(id::WITCH));
+            assert_eq!(g.top_of_discard(P0), Some(id::GOLD), "{fates:?}");
+        }
     }
 
     /// Dominion2nd p.8: looking shows the cards to their owner only; a card trashed or discarded

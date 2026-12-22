@@ -50,8 +50,8 @@ pub(crate) enum When {
     AttackPlayed,
     /// A card was played: after it entered play, before its instructions (Merchant's Silver).
     Played,
-    /// An Action has finished resolving and remains in play (Royal Carriage,
-    /// Dominion-Adventures-Rules p.14).
+    /// An Action played from a zone has finished resolving (Dominion-Adventures-Rules p.8, p.14),
+    /// in play still or not: `Fired::play` says which (`PlayId::in_play`).
     ActionResolved,
     /// The Buy phase starts: when the Action phase ends, before the first Treasure decision.
     /// Deluded and Envious take hold here (Dominion-Nocturne-Rules p.10, Dominion2nd p.5).
@@ -72,6 +72,9 @@ pub(crate) enum When {
 pub(crate) enum Source {
     /// A card in a zone: a Reaction in hand, a Reserve card on the Tavern mat, a card in play.
     Card(Slot),
+    /// The card this window's move moved, for its own trigger (`Live::Moved`), wherever the card
+    /// is by now.
+    Moved(Slot),
     /// A landscape by its index in `Landscapes::ids` (Tomb; later Projects, Allies).
     Landscape(u8),
     /// A State a player holds (Deluded, Envious).
@@ -97,8 +100,20 @@ pub(crate) enum About {
     /// A play of a card where it lies, by kind: it has no record in play (Band of Misfits'
     /// Supply card). Only its `Played` window is about it.
     InPlace(Slot),
-    /// The card a gain, trash or discard moved, by kind (Tomb, later Watchtower and Trader).
-    Moved(Slot),
+    /// The card a gain, trash or discard moved (Tomb, Market Square, Rats).
+    Moved(Moved),
+}
+
+/// The card a window's move moved, by kind.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Moved {
+    pub(crate) card: Slot,
+    /// Its own trigger may still act in this window: it has not, and the move does not rule it out
+    /// (`Plan::gain_plain`).
+    pub(crate) own: bool,
+    /// The window right below is about another card of the same move (`Step::TrashSelected`). The
+    /// own triggers of all of them wait together (`Window::group`).
+    pub(crate) more: bool,
 }
 
 /// What a step did, delivered to an `After` continuation (B10). `moved` counts the cards the
@@ -342,6 +357,8 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
         to: GainTo,
+        /// Whether the card's own trigger acts on this gain (`Moved::own`).
+        own: bool,
     },
     Trash {
         player: Player,
@@ -400,6 +417,20 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
+    /// The top `n` positions of the deck, which the owner has seen, trashed at once.
+    TrashTop {
+        player: Player,
+        n: u8,
+    },
+    /// The cards the player looks at are back on the deck (`EngineFrame::Looked`).
+    PutBack {
+        player: Player,
+    },
+    /// The first two cards the player looks at trade places.
+    SwapLooked {
+        player: Player,
+    },
+    /// Moves a known card of kind `card` from position `at` or below up to position `at`.
     /// Of the known cards put back at positions `at` to `end`, `end` not included, one of kind
     /// `card` goes to position `at`.
     PlaceKnown {
@@ -600,6 +631,14 @@ pub(crate) enum EngineFrame {
     CleanupDiscard,
     /// Resolves the source a window picked. The window is the frame below.
     Fire(Source),
+    /// Below everything a hook that looks at or reveals cards on top of `player`'s deck wrote: the
+    /// top `n` positions are those cards, set apart from the deck until this frame ends, when the
+    /// card has placed them (`apart`). The step that shows the cards sets `n`; a move that takes
+    /// one of them lowers it.
+    Looked {
+        player: Player,
+        n: u8,
+    },
 }
 
 /// "Play an Action card, or stop."
@@ -887,7 +926,8 @@ impl Decide<Engine> for NightPhase {
 /// When effects of both players wait, the turn's player resolves first (Dominion2nd p.9).
 ///
 /// Candidates: the triggers of cards in the zones their `Live` names, listed by
-/// `State::behavior` (an Estate gains no trigger of the card under a token); landscapes; the
+/// `State::behavior` (an Estate gains no trigger of the card under a token); the own trigger of
+/// the moved card, and of the other cards of the same move (`Window::group`); landscapes; the
 /// States the player holds; pending entries that have a frame and `wants` the event. An entry
 /// that only keeps a card in play is never a candidate.
 ///
@@ -900,10 +940,11 @@ pub(crate) struct Window {
     pub(crate) player: Player,
     pub(crate) about: About,
     /// Hand and in-play sources already used in this window, a bit per `Slot`. Assumption
-    /// (Q-0005): each reaction kind in hand is offered once per window. Tavern sources are not
-    /// marked: calling one moves it off the mat, so the mat count limits it and a second copy
-    /// can be called in the same window (Dominion-Adventures-Rules p.5). Pending effects are not
-    /// marked either: each copy resolves once and is gone. A bit set cannot overflow.
+    /// (Q-0005): a reaction kind that stays in hand is offered once per window. A source that
+    /// leaves its place when chosen (`Live::leaves`) is not marked: the count there limits it, and
+    /// a second copy, one drawn in this window too, can be chosen (Dominion-Adventures-Rules p.5,
+    /// p.11). Pending effects are not marked either: each copy resolves once and is gone. A bit
+    /// set cannot overflow.
     pub(crate) used: [u8; 8],
     /// Landscape sources already used, a bit per landscape index.
     pub(crate) used_landscapes: u8,
@@ -921,21 +962,22 @@ impl Decide<Engine> for Window {
     }
 
     /// Stop closes the window. A source resolves (`Fire`), and the window opens again with that
-    /// source marked used, unless it is a Tavern card or a pending effect, which leave by
-    /// resolving. The mark follows the zone of the trigger the window offered, not the hand: a
-    /// mark set because a copy of a called Tavern card is in hand would show that copy to the
-    /// other player, who sees the window.
+    /// source marked used, unless it leaves by resolving: a Tavern card, a Reaction discarded from
+    /// hand, a pending effect. The mark follows the zone of the trigger the window offered, not
+    /// the hand: a mark set because a copy of a called Tavern card is in hand would show that copy
+    /// to the other player, who sees the window. An own trigger is marked as it fires
+    /// (`take_own`), because its window may be one below this one.
     fn resume(self, h: Hook<'_, Engine>, a: Option<Source>) {
         let Some(src) = a else { return };
         let mut again = self;
         match src {
             Source::Card(k) => {
-                if self.card_trigger(h.state(), k).is_some_and(|(_, t)| t.live != Live::Tavern) {
+                if self.card_trigger(h.state(), k).is_some_and(|(_, t)| !t.live.leaves()) {
                     again.used[k.index() / 8] |= 1 << (k.index() % 8);
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
+            Source::Moved(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
         }
         let mut p = h.plan();
         p.engine(EngineFrame::Fire(src));
@@ -953,17 +995,51 @@ impl Window {
     }
 
     /// The trigger this window offers for the player's card of kind `k`, with its index: the
-    /// first of the card's triggers at this timing whose `Live` zone holds the card.
+    /// first of the card's triggers at this timing whose `Live` zone holds the card, if the card
+    /// wants this event.
     fn card_trigger(&self, s: &State, k: Slot) -> Option<(usize, TriggerSpec)> {
         let p = self.player;
         let here = |live: Live| match live {
             Live::Hand => self.unused(k) && s.count(Loc::Hand(p), k) > 0,
+            Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
             Live::InPlay => self.unused(k) && s.count(Loc::InPlay(p), k) > 0,
             Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
-            Live::Table | Live::Held(_) => false,
+            Live::Moved | Live::Table | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
-        (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == self.when && here(t.live))
+        (0..)
+            .map_while(|i| imp.trigger(i).map(|t| (i, t)))
+            .find(|(_, t)| t.when == self.when && here(t.live))
+            .filter(|_| imp.wants(s, || self.fired(s, Source::Card(k), None)))
+    }
+
+    /// The own trigger of the card this window is about, while it may act. It is found by the
+    /// card's kind alone: the card may have moved on (`docs/rules/turn-structure.md` W9).
+    fn own_trigger(&self, s: &State) -> Option<(Slot, usize, TriggerSpec)> {
+        let About::Moved(Moved { card, own: true, .. }) = self.about else { return None };
+        own_trigger(s, card, self.when).map(|(i, t)| (card, i, t))
+    }
+
+    /// The windows below this one that are about other cards of the same move, top first. This
+    /// window is the top frame or has just been taken off it; an equal window below it offers the
+    /// same own trigger, so skipping one does not matter.
+    pub(in crate::kernel) fn group<'s>(&self, s: &'s State) -> impl Iterator<Item = Window> + 's {
+        let mut below = s.stack.as_slice();
+        if below.last() == Some(&Frame::Engine(EngineFrame::Window(*self))) {
+            below = &below[..below.len() - 1];
+        }
+        let mut more = self.shares_its_move();
+        below.iter().rev().map_while(move |f| match f {
+            Frame::Engine(EngineFrame::Window(w)) if more => {
+                more = w.shares_its_move();
+                Some(*w)
+            }
+            _ => None,
+        })
+    }
+
+    fn shares_its_move(&self) -> bool {
+        matches!(self.about, About::Moved(Moved { more: true, .. }))
     }
 
     /// The trigger this window offers for the landscape at index `l`: its first at this timing.
@@ -981,19 +1057,11 @@ impl Window {
     }
 
     /// The effects waiting in this window for its player, each with whether it is optional
-    /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
-    /// effects with a frame that want this event (a pending effect is mandatory).
+    /// (W3): the moved card's own trigger, card triggers in the zones their `Live` names,
+    /// landscapes, held States, and pending effects with a frame that want this event (a pending
+    /// effect is mandatory). While one of these waits, so do the own triggers of the other cards
+    /// of the same move, in the windows below: any may go first, and none holds this window open.
     pub(crate) fn sources(&self, s: &State, f: &mut dyn FnMut(Source, bool)) {
-        // A resolved Action is replayed only while it is in play (Dominion-Adventures-Rules
-        // p.14): a replay that moved it to the mat (a Royal Carriage or a Ratcatcher following
-        // its own instructions after a play by the Way) closes the window it was called in.
-        // This is Royal Carriage's condition, kept here because the Carriage is the only source
-        // at this window today. A source that may answer a resolved Action that has left play
-        // (a Reserve card called after any Action) needs this check moved into the Carriage's
-        // own condition first: here it would silence that source too.
-        if self.when == When::ActionResolved && matches!(self.about, About::Play(r) if s.zones.find(r).is_none()) {
-            return;
-        }
         let p = self.player;
         let waiting = core::cell::Cell::new(false);
         let mut f = |src: Source, optional: bool| {
@@ -1001,6 +1069,9 @@ impl Window {
             f(src, optional);
         };
         if s.kinds.triggers {
+            if let Some((k, _, t)) = self.own_trigger(s) {
+                f(Source::Moved(k), t.optional);
+            }
             for k in s.kinds.slots() {
                 if let Some((_, t)) = self.card_trigger(s, k) {
                     f(Source::Card(k), t.optional);
@@ -1027,6 +1098,11 @@ impl Window {
         if self.when == When::TurnEnd && waiting.get() && s.zones.size(Loc::PossessedTrash(p)) > 0 {
             f(Source::PossessedTrash, false);
         }
+        if waiting.get() && s.kinds.triggers {
+            for (k, ..) in self.group(s).filter_map(|w| w.own_trigger(s)) {
+                f(Source::Moved(k), true);
+            }
+        }
     }
 
     /// The `Fired` a source of this window receives, built when it fires.
@@ -1034,25 +1110,49 @@ impl Window {
         let (attack, play) = match self.about {
             About::Play(host) if self.when == When::AttackPlayed => (Some(AttackId { host }), None),
             About::Play(host) => {
-                (None, s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), host: Some(host) }))
+                let there = s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), host: Some(host) });
+                (None, there.or_else(|| self.resolved_and_gone(s, host)))
             }
             About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, host: None })),
             About::Nothing | About::Moved(_) => (None, None),
         };
         let moved = match self.about {
-            About::Moved(k) => Some(k),
+            About::Moved(m) => Some(m.card),
             About::Nothing | About::Play(_) | About::InPlace(_) => None,
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
-            Source::Card(_) | Source::Landscape(_) | Source::State(_) | Source::PossessedTrash => self.player,
+            Source::Card(_) | Source::Moved(_) | Source::Landscape(_) | Source::State(_) | Source::PossessedTrash => {
+                self.player
+            }
         };
         Fired { player, source, attack, play, moved, me }
+    }
+
+    /// The play an `ActionResolved` window is about, once its card has left play and `host` names
+    /// no record: the window's `NextPlay`, the nearest one below it, holds the kind.
+    fn resolved_and_gone(&self, s: &State, host: PlayRef) -> Option<PlayId> {
+        if self.when != When::ActionResolved {
+            return None;
+        }
+        s.stack.as_slice().iter().rev().find_map(|f| match f {
+            Frame::Engine(EngineFrame::NextPlay { me, .. }) if me.this == This::InPlay(host) => {
+                Some(PlayId { owner: me.owner, card: me.card, host: None })
+            }
+            _ => None,
+        })
     }
 }
 
 fn window(when: When, player: Player, about: About) -> EngineFrame {
     EngineFrame::Window(Window::new(when, player, about))
+}
+
+/// The trigger of `card` that acts when `card` itself is moved at `when` (`Live::Moved`), with
+/// its index.
+fn own_trigger(s: &State, card: Slot, when: When) -> Option<(usize, TriggerSpec)> {
+    let imp = s.behavior(card);
+    (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == when && t.live == Live::Moved)
 }
 
 /// "Use a Way instead of this card's instructions, or not." Stop: the card's own instructions.
@@ -1216,11 +1316,10 @@ impl Paused for EngineFrame {
                 }
             }
             EngineFrame::Resolved { me, plays_left, repeats_last } => {
-                // The window is for an Action in play: a card played where it lies is not, and
-                // its host's own play has not resolved yet (Dominion-Adventures-Rules p.14).
+                // A card played where it lies opens no window of its own: its host's play resolves
+                // right after it, with nothing between the two, and opens one (Q-0140).
                 if let This::InPlay(r) = me.this {
-                    let action = s.zones.find(r).map(|c| s.types_of(c.card()));
-                    if action.is_some_and(|t| t.has(Types::ACTION)) {
+                    if s.types_of(me.card).has(Types::ACTION) {
                         steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
                     }
                 }
@@ -1265,7 +1364,7 @@ impl Paused for EngineFrame {
                 }
             }
             EngineFrame::Fire(src) => fire(s, steps, src, chance),
-            EngineFrame::Idle => {}
+            EngineFrame::Idle | EngineFrame::Looked { .. } => {}
             EngineFrame::ActionPhase(_)
             | EngineFrame::Treasures(_)
             | EngineFrame::Buys(_)
@@ -1282,8 +1381,8 @@ fn step(st: Step) -> Frame {
 
 /// Resolves the source a window picked. The window, with that source marked used, is the frame
 /// below (`Window::resume`). `Fired` is built from it now, at the moment of firing. A card source
-/// runs the trigger the window offered for it, a Tavern card once it is called; a pending effect
-/// gives up one copy and runs.
+/// runs the trigger the window offered for it, a Tavern card once it is called and a Reaction
+/// that leaves the hand once it is discarded; a pending effect gives up one copy and runs.
 fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) {
     let Some(&Frame::Engine(EngineFrame::Window(w))) = s.stack.last() else {
         unreachable!("Fire is planned above the window it fires from")
@@ -1298,9 +1397,20 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                     Some(me) => Some(me),
                     None => return,
                 },
-                Live::Hand | Live::InPlay | Live::Table | Live::Held(_) => None,
+                Live::HandDiscard => {
+                    steps.push(step(Step::Discard { player: w.player, card: k, from: Loc::Hand(w.player) }));
+                    None
+                }
+                Live::Hand | Live::InPlay | Live::Moved | Live::Table | Live::Held(_) => None,
             };
             s.behavior(k).fire(i, &*s, steps, Fired { me, ..fired });
+        }
+        Source::Moved(k) => {
+            let w = take_own(s, k);
+            let (i, _) = own_trigger(s, k, w.when).expect("an own trigger the window listed is the card's");
+            let fired = w.fired(s, src, None);
+            steps.own_fired(w.when, fired.player);
+            s.behavior(k).fire(i, &*s, steps, fired);
         }
         Source::Pending(i) => {
             if let Some(f) = s.pending.take_one(i as usize).frame {
@@ -1316,6 +1426,36 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             imp.fire(i, &*s, steps, fired);
         }
         Source::PossessedTrash => return_possessed_trash(s, w.player, chance),
+    }
+}
+
+/// Marks the own trigger of a moved `card` used and returns its window: the top one, or the
+/// nearest below it of the same move (`Window::group`), which changes places with the top one. So
+/// what the trigger leads to, and the rest of its window, comes before the window it was picked in
+/// goes on.
+fn take_own(s: &mut State, card: Slot) -> Window {
+    let stack = s.stack.as_mut_slice();
+    let top = stack.len() - 1;
+    let at = |f: &Frame| match f {
+        Frame::Engine(EngineFrame::Window(Window { about: About::Moved(m), .. })) => *m,
+        _ => unreachable!("an own trigger is listed from the windows of one move, on top of the stack"),
+    };
+    let mut i = top;
+    while !(at(&stack[i]).own && at(&stack[i]).card == card) {
+        assert!(at(&stack[i]).more, "the window listed an own trigger of its move");
+        i -= 1;
+    }
+    let mores = [i, top].map(|j| at(&stack[j]).more);
+    stack.swap(i, top);
+    for (j, more) in [i, top].into_iter().zip(mores) {
+        if let Frame::Engine(EngineFrame::Window(Window { about: About::Moved(m), .. })) = &mut stack[j] {
+            m.more = more;
+            m.own &= j != top;
+        }
+    }
+    match stack[top] {
+        Frame::Engine(EngineFrame::Window(w)) => w,
+        _ => unreachable!("matched above"),
     }
 }
 
@@ -1581,16 +1721,56 @@ fn controller(s: &State, owner: Player) -> Player {
     }
 }
 
+/// The look at the top of `p`'s deck that the resolving card has open: its `Looked` frame's index
+/// and count. Another card resolves inside a card's text only from a window (`Window::resume`), so
+/// the resolving card's frames are those above the nearest one.
+pub(crate) fn own_look(s: &State, p: Player) -> Option<(usize, u8)> {
+    let mut own = s.stack.as_slice().iter().enumerate().rev();
+    own.find_map(|(i, f)| match f {
+        Frame::Engine(EngineFrame::Window(_)) => Some(None),
+        Frame::Engine(EngineFrame::Looked { player, n }) if *player == p => Some(Some((i, *n))),
+        _ => None,
+    })?
+}
+
+/// How many cards on top of `p`'s deck lie apart from it now, looked at or revealed by a card
+/// whose text is not done: a move takes, puts and shuffles the cards under them, and the card puts
+/// back on top what it has left (DomPlunder p.5 for one card, read as the rule for every card:
+/// Q-0141). `own`: without the resolving card's, for a move that names those.
+fn apart(s: &State, p: Player, own: bool) -> usize {
+    let looked = s.stack.as_slice().iter().map(|f| match f {
+        Frame::Engine(EngineFrame::Looked { player, n }) if *player == p => usize::from(*n),
+        _ => 0,
+    });
+    let mine = if own { own_look(s, p).map_or(0, |(_, n)| usize::from(n)) } else { 0 };
+    looked.sum::<usize>() - mine
+}
+
+fn set_looked(s: &mut State, p: Player, count: impl FnOnce(u8) -> u8) {
+    if let Some((i, was)) = own_look(s, p) {
+        s.stack.as_mut_slice()[i] = Frame::Engine(EngineFrame::Looked { player: p, n: count(was) });
+    }
+}
+
 fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
     let ctl = controller(s, owner);
-    s.zones.apply(&s.kinds, owner, ctl, m, chance)
+    let o = match apart(s, owner, m.names_the_top()) {
+        0 => s.zones.apply(&s.kinds, owner, ctl, m, chance),
+        n => s.zones.beneath(owner, n, |z| z.apply(&s.kinds, owner, ctl, m, chance)),
+    };
+    if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
+        set_looked(s, owner, |n| n.saturating_sub(o.moved));
+    }
+    o
 }
 
 /// D1: a verb that needs `n` cards from a deck holding fewer shuffles first, when the discard
 /// pile has cards, then opens the shuffle window (D2), and runs again below it. `true` when it
 /// shuffled: the step is not done.
 fn shuffle_first(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance, p: Player, n: u16, again: Step) -> bool {
-    if s.zones.size(Loc::Deck(p)) >= n || s.zones.size(Loc::Discard(p)) == 0 {
+    let named = matches!(again, Step::DiscardFromDeck { .. } | Step::TrashFromDeck { .. } | Step::TopToHand { .. });
+    let there = usize::from(s.zones.size(Loc::Deck(p))) - apart(s, p, named);
+    if there >= usize::from(n) || s.zones.size(Loc::Discard(p)) == 0 {
         return false;
     }
     if apply(s, p, Move::Shuffle, chance).moved == 0 {
@@ -1611,10 +1791,22 @@ fn moved_with_window(
     m: Move,
     w: When,
 ) -> Outcome {
+    moved_with_window_of(s, steps, chance, p, m, (w, true))
+}
+
+/// `moved_with_window`, where the second of `w` says whether the card's own trigger may act.
+fn moved_with_window_of(
+    s: &mut State,
+    steps: &mut Steps,
+    chance: &mut dyn Chance,
+    p: Player,
+    m: Move,
+    (w, own): (When, bool),
+) -> Outcome {
     debug_assert_eq!(m.vis(), Vis::Public, "{m:?} opens a window that names its card");
     let o = apply(s, p, m, chance);
-    if let (1.., Some(k)) = (o.moved, o.card) {
-        steps.push(Frame::Engine(window(w, p, About::Moved(k))));
+    if let (1.., Some(card)) = (o.moved, o.card) {
+        steps.push(Frame::Engine(window(w, p, About::Moved(Moved { card, own, more: false }))));
     }
     o
 }
@@ -1667,8 +1859,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             if shuffle_first(s, steps, chance, player, n as u16, st) {
                 return None;
             }
+            assert_eq!(
+                apart(s, player, false),
+                0,
+                "a look inside a look at one deck: the inner card reads positions from the top (`State::known_top`)"
+            );
             let m = if matches!(st, Step::Look { .. }) { Move::Look(n) } else { Move::RevealInPlace(n) };
-            apply(s, player, m, chance)
+            let o = apply(s, player, m, chance);
+            set_looked(s, player, |_| o.moved);
+            o
         }
         Step::RevealTop { player, n } => {
             if shuffle_first(s, steps, chance, player, n as u16, st) {
@@ -1706,7 +1905,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealHand { player } => apply(s, player, Move::RevealHand, chance),
         Step::RevealDiscard { player } => apply(s, player, Move::RevealDiscard, chance),
         Step::LookDiscard { player } => apply(s, player, Move::LookDiscard, chance),
-        Step::Gain { player, card, to } => {
+        Step::Gain { player, card, to, own } => {
             // F7: what a possessed player would gain, the possessor gains, at the card's own gain
             // place and not the one the effect names (Dominion-Alchemy-Rules p.5, the Japanese
             // Dominion wiki's page for Possession). Every card setup accepts is gained to the
@@ -1716,10 +1915,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             let possessed = s.turn.kind == TurnKind::Possessed && player == s.turn.player;
             if possessed {
                 let possessor = s.turn.controller;
-                moved_with_window(s, steps, chance, possessor, Move::Gain(card, GainTo::Discard), When::Gain);
+                let gain = Move::Gain(card, GainTo::Discard);
+                moved_with_window_of(s, steps, chance, possessor, gain, (When::Gain, own));
                 none
             } else {
-                moved_with_window(s, steps, chance, player, Move::Gain(card, to), When::Gain)
+                moved_with_window_of(s, steps, chance, player, Move::Gain(card, to), (When::Gain, own))
             }
         }
         Step::Trash { player, card, from } => {
@@ -1739,14 +1939,26 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
-        Step::DiscardTop { player, n } => {
+        Step::DiscardTop { player, n } | Step::TrashTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {
                 if let Some(k) = s.known_top(player, i) {
                     s.zones.select(from, k);
                 }
             }
-            return run_step(Step::DiscardSelected { from }, s, steps, chance);
+            let all = match st {
+                Step::DiscardTop { .. } => Step::DiscardSelected { from },
+                _ => Step::TrashSelected { from },
+            };
+            return run_step(all, s, steps, chance);
+        }
+        Step::PutBack { player } => {
+            set_looked(s, player, |_| 0);
+            none
+        }
+        Step::SwapLooked { player } => {
+            s.zones.swap_top(player);
+            none
         }
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };
@@ -1758,10 +1970,17 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             let o = apply(s, p, m, chance);
             s.zones.clear_selected(p);
             // Every card moves first; then one window per card (Dominion-Rules-DarkAges p.3, p.6).
+            // Those of cards with an own trigger come first, so that a Reaction one of them draws
+            // can still answer the others.
             if o.moved > 0 && listens(s, w) {
-                for (k, n) in picked.iter() {
-                    for _ in 0..n {
-                        steps.push(Frame::Engine(window(w, p, About::Moved(k))));
+                let mut left = picked.total();
+                for first in [true, false] {
+                    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, w).is_some() == first) {
+                        for _ in 0..n {
+                            left -= 1;
+                            let moved = Moved { card, own: true, more: left > 0 };
+                            steps.push(Frame::Engine(window(w, p, About::Moved(moved))));
+                        }
                     }
                 }
             }
@@ -2967,7 +3186,7 @@ mod rules {
     fn a_gain_redirected_to_the_possessor_tells_the_effect_its_player_gained_nothing() {
         let mut g = Game::new(&["Possession"], Rules::default());
         let silver = g.slot(id::SILVER);
-        let gain = Step::Gain { player: P1, card: silver, to: GainTo::Hand };
+        let gain = Step::Gain { player: P1, card: silver, to: GainTo::Hand, own: true };
         let own = run_step(gain, &mut g.s, &mut Steps::new(), &mut g.rng);
         assert_eq!((own, g.s.count(Loc::Hand(P1), silver)), (Some(Outcome { moved: 1, card: Some(silver) }), 1));
         g.s.turn.kind = TurnKind::Possessed;
@@ -3395,5 +3614,91 @@ mod boon_tests {
         g.step(Choice::Stop);
         assert_eq!(g.boon_discard(), [id::THE_FLAMES_GIFT]);
         assert_eq!(g.size(Loc::Hand(P0)), 2);
+    }
+}
+
+/// The cards a card looks at lie apart from the deck (`apart`, Q-0141).
+#[cfg(test)]
+mod looking {
+    use super::*;
+    use crate::selfcheck::kit::*;
+
+    /// P0 looks at an Estate, a Duchy and a Curse with a Lookout. `under`: the deck below them.
+    fn looking(under: &[CardId], discard: &[CardId]) -> Game {
+        let mut g = Game::new(&["Lookout", "Village"]);
+        let top = [&[id::ESTATE, id::DUCHY, id::CURSE], under].concat();
+        g.arrange(P0, &[id::LOOKOUT, id::VILLAGE], &top, &[], discard);
+        g.action_phase();
+        g.play(id::LOOKOUT);
+        assert_eq!(g.s.looked(P0), 3);
+        g
+    }
+
+    /// Runs `st` as another card would inside the Lookout: from a window over its question.
+    fn inside(g: &mut Game, st: Step) {
+        g.s.stack.push(Frame::Engine(window(When::Trash, P0, About::Nothing)));
+        g.run_steps(&[st]);
+        assert_eq!((g.asks(), g.s.looked(P0)), (Some((P0, crate::decision::Asker::Card(id::LOOKOUT), 0)), 3), "{st:?}");
+    }
+
+    fn deck(g: &Game, n: u8) -> Vec<Option<CardId>> {
+        (0..n).map(|i| g.s.known_top(P0, i).map(|k| g.s.id(k))).collect()
+    }
+
+    /// Every move of another card takes from under the cards looked at, or puts there, and
+    /// leaves them as they were.
+    #[test]
+    fn the_moves_of_another_card_pass_over_the_cards_looked_at() {
+        let [estate, duchy, curse] = [id::ESTATE, id::DUCHY, id::CURSE].map(Some);
+        let from: [(fn(Player) -> Step, fn(Player) -> Loc); 6] = [
+            (|p| Step::Draw { player: p, left: 2 }, Loc::Hand),
+            (|p| Step::RevealTop { player: p, n: 2 }, Loc::Aside),
+            (|p| Step::TopToHand { player: p }, Loc::Hand),
+            (|p| Step::TopToVillage { player: p }, Loc::VillageMat),
+            (|p| Step::DiscardFromDeck { player: p, i: 0 }, Loc::Discard),
+            (|p| Step::TrashFromDeck { player: p, i: 0 }, |_| Loc::Trash),
+        ];
+        for (st, to) in from {
+            let mut g = looking(&[id::GOLD, id::GOLD, id::SILVER], &[]);
+            let (st, to) = (st(P0), to(P0));
+            let there = g.count(to, id::GOLD);
+            inside(&mut g, st);
+            let two = matches!(st, Step::Draw { .. } | Step::RevealTop { .. });
+            assert_eq!(g.count(to, id::GOLD) - there, 1 + u8::from(two), "{st:?}");
+            assert_eq!(deck(&g, 3), [estate, duchy, curse], "{st:?}");
+        }
+        let mut g = looking(&[id::GOLD], &[]);
+        let village = g.slot(id::VILLAGE);
+        inside(&mut g, Step::Topdeck { player: P0, card: village });
+        inside(&mut g, Step::Gain { player: P0, card: village, to: GainTo::DeckTop, own: true });
+        assert_eq!(deck(&g, 5), [estate, duchy, curse, Some(id::VILLAGE), Some(id::VILLAGE)]);
+    }
+
+    /// A draw with too few cards under them shuffles the discard pile, without them.
+    #[test]
+    fn a_draw_past_the_cards_under_them_shuffles_the_discard_pile() {
+        let mut g = looking(&[id::GOLD], &[id::SILVER, id::SILVER]);
+        inside(&mut g, Step::Draw { player: P0, left: 5 });
+        assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 2]);
+        assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 0));
+        assert_eq!(deck(&g, 3), [id::ESTATE, id::DUCHY, id::CURSE].map(Some));
+    }
+
+    /// Once the card is done nothing lies apart: a draw takes what it put back.
+    #[test]
+    fn the_cards_put_back_are_the_top_of_the_deck_again() {
+        let mut g = looking(&[id::GOLD], &[]);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.s.looked(P0), 2);
+        g.step(card(id::DUCHY));
+        assert_eq!(g.s.looked(P0), 0);
+        g.run_steps(&[Step::Draw { player: P0, left: 1 }]);
+        assert_eq!(g.count(Loc::Hand(P0), id::CURSE), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a look inside a look")]
+    fn a_look_inside_a_look_is_not_built() {
+        inside(&mut looking(&[id::GOLD; 3], &[]), Step::Look { player: P0, n: 1 });
     }
 }

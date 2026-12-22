@@ -811,6 +811,22 @@ pub(crate) enum Move {
 }
 
 impl Move {
+    /// Whether the move names cards by their place on top of the deck, as a card does with the
+    /// ones it is looking at.
+    pub(crate) fn names_the_top(self) -> bool {
+        matches!(
+            self,
+            Move::DiscardFromDeck(_)
+                | Move::TrashFromDeck(_)
+                | Move::TopToHand
+                | Move::PlaceKnown(..)
+                | Move::Trash(_, Loc::DeckTop(..))
+                | Move::Discard(_, Loc::DeckTop(..))
+                | Move::TrashMany(Loc::DeckTop(..))
+                | Move::DiscardMany(Loc::DeckTop(..))
+        )
+    }
+
     pub(crate) fn vis(self) -> Vis {
         match self {
             Move::Draw
@@ -1140,6 +1156,30 @@ impl Zones {
     #[cfg(test)]
     pub(crate) fn deck_empty(&self, owner: Player) -> bool {
         self.own[owner.index()].deck.len == 0
+    }
+
+    /// Runs `f` with the top `n` cards of `owner`'s deck lifted off it, and puts them back on top.
+    pub(crate) fn beneath<R>(&mut self, owner: Player, n: usize, f: impl FnOnce(&mut Zones) -> R) -> R {
+        let deck = &mut self.own[owner.index()].deck;
+        let from = deck.len().saturating_sub(n);
+        let lifted = deck.cells()[from..].to_vec();
+        for ix in (from..deck.len()).rev() {
+            deck.remove(ix);
+        }
+        let out = f(self);
+        for c in lifted {
+            // Moves conserve cards, so there is room for the ones that were there.
+            let _ = self.own[owner.index()].deck.push(c);
+        }
+        out
+    }
+
+    /// The top two cards of `owner`'s deck trade places, each with who has seen it.
+    pub(crate) fn swap_top(&mut self, owner: Player) {
+        let deck = &mut self.own[owner.index()].deck;
+        if let (Some(a), Some(b)) = (deck.at(0), deck.at(1)) {
+            deck.cells.swap(a, b);
+        }
     }
 
     /// The `i`-th card from the top of `owner`'s deck, when `owner` has seen it. A position

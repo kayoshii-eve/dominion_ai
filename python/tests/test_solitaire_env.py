@@ -9,13 +9,15 @@ import pytest
 from test_solitaire import example, trashing_provinces
 
 import dominion as dm
-from dominion import solitaire, solitaire_env
+from dominion import bots, evolved, layout, solitaire, solitaire_env
+from dominion.evaluate import evaluate
 from dominion.layout import FIELDS
 from dominion.policies import choice_of
-from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter, actions_played, advantages
 
 FIRST_GAME = solitaire.SETS["First Game"]
 IMPROVEMENTS = solitaire.SETS["Improvements"]
+SILVER_AND_GOLD = solitaire.SETS["Silver & Gold"]
 _TURN_NUMBER = FIELDS["turn_number"].offset
 
 
@@ -275,7 +277,7 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 @pytest.mark.parametrize(
     "kingdom, goal, limit, message",
     [
-        (FIRST_GAME, 6, 100, "goal"),
+        (FIRST_GAME, 8, 100, "goal"),
         (FIRST_GAME, 2, 0, "limit"),
         ((*FIRST_GAME[:9], "Outpost"), 2, 100, "extra turns"),
     ],
@@ -283,3 +285,114 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 def test_a_task_the_environment_cannot_count_is_refused(kingdom, goal, limit, message):
     with pytest.raises(ValueError, match=message):
         SolitaireEnv(4, 1, kingdom, goal, limit)
+
+
+def rows_of(kingdom, seed, policy, games, cap):
+    """Every learner row of games 0 to ``games`` - 1, by game, one game at a time."""
+    driver = solitaire.Driver(dm.VecEnv(1, seed, kingdom=kingdom, turn_limit=2 * cap))
+    rows = defaultdict(list)
+    ended = set()
+    while not ended >= set(range(games)):
+        actions = np.zeros(0, np.int64)
+        if len(driver.rows):
+            rows[int(driver.game[0])].append(driver.obs[0])
+            actions = policy(driver.obs, driver.mask)
+        ended.update(e.game for e in driver.step(actions))
+    return rows
+
+
+def turn_of(obs):
+    return (int(obs[_TURN_NUMBER]) + 1 - int(layout.get(obs, "viewer"))) // 2
+
+
+@pytest.mark.parametrize("goal, kingdom", [(6, FIRST_GAME), (7, SILVER_AND_GOLD)])
+def test_a_strength_goal_ends_the_episode_on_the_first_turn_that_shows_it(goal, kingdom, monkeypatch):
+    # 16 coins is beyond these bots; 6 takes a Silver, so no game's first decision shows it.
+    monkeypatch.setattr(solitaire_env, "COINS_GOAL", 6)
+    games, cap = 12, 30
+    # Chapel trashes the deck down to 5 cards or fewer, so a turn starts with all of it in hand:
+    # the decision before the one that shows it is then of the turn before.
+    thin = bots.FixedBot(
+        (bots.Rule("Chapel", bots.OwnAtMost("Chapel", 0)), bots.Rule("Silver", bots.OwnAtMost("Silver", 1))), ("Chapel",)
+    )
+    bot = lambda: fixed("money", kingdom) if goal == 6 else thin
+
+    def shows(obs):
+        if int(layout.get(obs, "turn_player")) != int(layout.get(obs, "viewer")):
+            return False
+        if goal == 6:
+            return int(layout.get(obs, "turn_coins")) >= 6
+        size, viewer = layout.get(obs, "size"), int(layout.get(obs, "viewer"))
+        return not sum(int(size[dm.layout.ZONES.index(f"{z}{viewer}")]) for z in ("deck", "discard"))
+
+    rows = rows_of(kingdom, 3, bot(), games, cap)
+    first = [next((turn_of(o) for o in rows[g] if shows(o)), None) for g in range(games)]
+    episodes = Episodes(SolitaireEnv(4, 3, kingdom, goal, cap), bot(), games)
+    assert [-episodes.returns()[g] for g in range(games)] == [cap if t is None else t for t in first]
+    assert [episodes.terminated()[g] for g in range(games)] == [t is not None for t in first]
+    assert any(t is not None for t in first)
+    assert evaluate(bot(), kingdom, goal, 3, games, cap=cap, rows=4).values.tolist() == [cap if t is None else t for t in first]
+
+
+def test_each_turns_measures_are_those_of_its_own_game():
+    """Smithy draws 3, so a turn that plays one Smithy and nothing else has 8 cards in hand and in
+    play; the first turn has 5 cards, 5 left to draw and as many coins as Coppers in hand."""
+    games, cap = 24, 30
+    meters = [TurnMeter(games, cap) for _ in range(2)]
+    smithy = bots.FixedBot(bots.BigSmithy.RULES, ("Smithy",))
+    for meter, rows in zip(meters, (1, 8)):
+        evaluate(smithy, FIRST_GAME, 2, 3, games, cap=cap, rows=rows, meter=meter)
+    assert np.array_equal(meters[0].table, meters[1].table)
+    actions, coins, cards, deck = (meters[1].table[:, :, i] for i in range(4))
+    assert (actions[:, 1] == 0).all() and (cards[:, 1] == 5).all() and (deck[:, 1] == 5).all()
+    assert ((coins[:, 1] >= 2) & (coins[:, 1] <= 5)).all()
+    assert (coins[:, 1] + coins[:, 2] == 7).all(), "the first two turns see the 7 Coppers once"
+    assert (actions == 1).sum() > games and (cards[actions == 1] == 8).mean() > 0.9
+    assert (cards[actions == 0] == 5).all()
+    means = meters[1].means(np.full(games, 2))
+    assert means["actions"] == 0 and means["cards"] == 5 and means["coins"] == 3.5
+
+
+def hand_row(turn, phase, *, hand, in_play=(), deck=(), trash=(), played=(), viewer=0, turn_player=0):
+    """A row written by hand: the zones of seat 0 and the trash as lists of card names, at seat
+    0's own turn ``turn``."""
+    names = ("Copper", "Estate", "Silver", "Smithy")
+    obs = np.zeros(dm.OBS_LEN, np.int16)
+    layout.get(obs, "card")[: len(names)] = [dm.card_number(n) for n in names]
+    zones = {"hand0": hand, "in_play0": in_play, "deck0": deck, "trash": trash}
+    for zone, cards in zones.items():
+        at = layout.ZONES.index(zone)
+        layout.get(obs, "known")[at, : len(names)] = [cards.count(n) for n in names]
+        layout.get(obs, "size")[at] = len(cards)
+    layout.get(obs, "turn_played")[: len(names)] = [played.count(n) for n in names]
+    obs[_TURN_NUMBER] = 2 * turn - 1
+    obs[FIELDS["phase"].offset] = layout.PHASES.index(phase)
+    obs[FIELDS["viewer"].offset] = viewer
+    obs[FIELDS["turn_player"].offset] = turn_player
+    return obs
+
+
+def test_an_action_played_twice_counts_twice_and_a_treasure_not_at_all():
+    row = hand_row(3, "action", hand=["Copper"], played=["Smithy", "Smithy", "Silver"])
+    assert actions_played(np.stack([row])).tolist() == [2]
+
+
+def test_the_trash_the_share_of_the_deck_seen_and_the_actions_of_a_hand_written_game():
+    meter = TurnMeter(2, 10)
+    rows = [
+        # Game 0, turn 1: an Estate and a Silver are trashed; 5 of the 8 cards are in hand or play.
+        (0, hand_row(1, "action", hand=["Copper"] * 5, deck=["Copper"] * 5)),
+        (0, hand_row(1, "buy", hand=["Copper"] * 3, in_play=["Smithy"] * 2, deck=["Copper"] * 3, trash=["Estate", "Silver"])),
+        # Turn 2: two Coppers more, one Smithy played, all 6 cards in hand or play.
+        (0, hand_row(2, "buy", hand=["Copper"] * 5, in_play=["Smithy"], played=["Smithy"], trash=["Estate", "Copper", "Copper", "Silver"])),
+        # Game 1, turn 1: nothing trashed, 5 of 10 seen.
+        (1, hand_row(1, "buy", hand=["Copper"] * 5, deck=["Estate"] * 5)),
+    ]
+    for game, row in rows:
+        meter.see(np.array([game]), row[None])
+    means = meter.means(np.array([2, 1]))
+    assert means["junk_trashed"] == (3 + 0) / 2
+    assert means["deck_seen"] == pytest.approx((5 / 8 + 6 / 6 + 5 / 10) / 3)
+    assert means["actions"] == pytest.approx(1 / 3)
+    # Up to turn 1 only, the second turn's trash is not there yet.
+    assert meter.means(np.array([1, 1]))["junk_trashed"] == (1 + 0) / 2

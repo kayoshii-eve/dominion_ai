@@ -709,6 +709,20 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 6);
     }
 
+    /// A Werewolf played at Night is an Action too, so Coin of the Realm may be called after it
+    /// (Dominion-Adventures-Rules p.11).
+    #[test]
+    fn coin_of_the_realm_is_called_after_a_werewolf_at_night() {
+        let g = Game::new(&["Werewolf", "Coin of the Realm"]);
+        let mut g = at_night(g, &[id::PLAGUE], &[id::WEREWOLF; 2], [&GREEN, &COPPERS, &[]]);
+        g.to_mat(P0, id::COIN_OF_THE_REALM);
+        let actions = g.actions();
+        g.play(id::WEREWOLF);
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Night), 1)));
+        g.step(card(id::COIN_OF_THE_REALM));
+        assert_eq!((g.actions(), g.count(Loc::Tavern(P0), id::COIN_OF_THE_REALM)), (actions + 2, 0));
+    }
+
     /// Way of the Mouse at Night (Dominion-Menagerie-Rules p.3): the Reaction comes first, no Hex is
     /// turned over, and the set-aside card is played. Werewolf costs 5, so the Way cannot set it
     /// aside. A Vassal set aside plays the Action it turns up in the Night phase: a Werewolf turns

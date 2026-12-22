@@ -16,9 +16,9 @@ fn play(h: Hook<'_, Lookout>, me: Me) {
     p.ask(TrashOne { owner: me.owner() });
 }
 
-/// Whether a card of kind `card` is among the top `n` cards the owner knows.
-fn looked_at(s: &State, owner: Player, card: Slot, n: u8) -> bool {
-    (0..n).any(|i| s.known_top(owner, i) == Some(card))
+/// Whether a card of kind `card` is among those still looked at.
+fn looked_at(s: &State, owner: Player, card: Slot) -> bool {
+    (0..s.looked(owner)).any(|i| s.known_top(owner, i) == Some(card))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,17 +33,18 @@ impl Decide<Lookout> for TrashOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 3))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        looked_at(s, self.owner, card, 3)
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
+        let looked = h.state().looked(self.owner);
         let mut p = h.plan();
-        p.trash(self.owner, card, Loc::DeckTop(self.owner, 3));
+        p.trash(self.owner, card, Loc::DeckTop(self.owner, looked));
         p.ask(DiscardOne { owner: self.owner });
     }
 }
@@ -60,16 +61,17 @@ impl Decide<Lookout> for DiscardOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 2))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, s.looked(self.owner)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        looked_at(s, self.owner, card, 2)
+        looked_at(s, self.owner, card)
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, 2));
+        let looked = h.state().looked(self.owner);
+        h.plan().discard(self.owner, card, Loc::DeckTop(self.owner, looked));
     }
 }
 
