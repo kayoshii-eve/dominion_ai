@@ -84,4 +84,14 @@ mod tests {
         g.play(id::DISTANT_LANDS);
         assert_eq!((g.s.owned(P0), g.vp()[0]), (10, 5));
     }
+
+    /// It has left play once resolved, so a Royal Carriage on the mat is offered no call
+    /// (Dominion-Adventures-Rules p.14).
+    #[test]
+    fn a_royal_carriage_cannot_replay_it() {
+        let mut g = Game::with_carriage("Distant Lands", &[id::DISTANT_LANDS, id::COPPER], &[]);
+        g.play(id::DISTANT_LANDS);
+        assert_eq!(g.asks().map(|a| (a.2, a.1)), Some((0, Asker::Turn(Phase::Treasure))));
+        assert_eq!((on_mat(&g, P0), g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE)), (1, 1));
+    }
 }

@@ -143,4 +143,29 @@ mod tests {
         });
         alike(P1, w, 0, playing(&[id::MISER]));
     }
+
+    /// A called Royal Carriage chooses again (Dominion-Adventures-Rules p.14); Band of Misfits
+    /// plays the one in the pile and an Estate the one under its token (p.17), and either Copper
+    /// goes to the player's own mat.
+    #[test]
+    fn under_royal_carriage_band_of_misfits_and_inheritance() {
+        let mut g = Game::with_carriage("Miser", &[id::MISER, id::COPPER], &[]);
+        g.play(id::MISER);
+        g.step(Choice::Mode(0));
+        g.call_carriage();
+        g.step(Choice::Mode(1));
+        assert_eq!((mat(&g, P0), g.coins()), (1, 1));
+
+        let mut g = Game::new(&["Miser", "Band of Misfits"]);
+        g.arrange(P0, &[id::BAND_OF_MISFITS, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::BAND_OF_MISFITS);
+        g.step(Choice::Mode(0));
+        assert_eq!(mat(&g, P0), 1);
+
+        let mut g = Game::inheriting(id::MISER, &[id::ESTATE, id::COPPER], &[]);
+        g.play(id::ESTATE);
+        g.step(Choice::Mode(0));
+        assert_eq!(mat(&g, P0), 1);
+    }
 }

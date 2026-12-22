@@ -179,4 +179,26 @@ mod tests {
         });
         alike(P1, w, 2, playing(&[id::TRANSMOGRIFY, id::ESTATE]));
     }
+
+    /// A Transmogrify played where it lies, under Band of Misfits or the Estate token, gives its
+    /// Action and nothing goes to the mat (Dominion-Rules-DarkAges p.5;
+    /// Dominion-Adventures-Rules p.17). The played one leaves play, so a Royal Carriage is offered
+    /// no call (p.14).
+    #[test]
+    fn played_where_it_lies_it_stays_off_the_mat() {
+        let mut lies = Game::new(&["Transmogrify", "Band of Misfits"]);
+        lies.arrange(P0, &[id::BAND_OF_MISFITS], &[id::COPPER; 5], &[], &[]);
+        lies.action_phase();
+        lies.play(id::BAND_OF_MISFITS);
+        let mut heir = Game::inheriting(id::TRANSMOGRIFY, &[id::ESTATE], &[id::COPPER; 5]);
+        heir.play(id::ESTATE);
+        for g in [lies, heir] {
+            assert_eq!((g.actions(), g.count(Loc::Tavern(P0), id::TRANSMOGRIFY)), (1, 0));
+        }
+
+        let mut g = Game::with_carriage("Transmogrify", &[id::TRANSMOGRIFY, id::COPPER], &[]);
+        g.play(id::TRANSMOGRIFY);
+        assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 1);
+        assert_ne!(g.asks().map(|a| a.2), Some(1));
+    }
 }

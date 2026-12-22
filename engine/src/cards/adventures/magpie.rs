@@ -131,4 +131,19 @@ mod tests {
     fn the_other_player_does_not_learn_the_draw() {
         alike(P1, drawing(&PILES, id::MAGPIE, 1), 1, playing(&[id::MAGPIE]));
     }
+
+    /// A called Royal Carriage draws and shows again (Dominion-Adventures-Rules p.14); an Estate
+    /// inherits the Magpie (p.17).
+    #[test]
+    fn under_royal_carriage_and_inheritance() {
+        let top = [id::COPPER, id::SILVER, id::COPPER, id::SILVER];
+        let mut g = Game::with_carriage("Magpie", &[id::MAGPIE], &top);
+        g.play(id::MAGPIE);
+        g.call_carriage();
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (4, 2));
+
+        let mut g = Game::inheriting(id::MAGPIE, &[id::ESTATE], &[id::COPPER, id::ESTATE]);
+        g.play(id::ESTATE);
+        assert_eq!(after_play(&g, P0), (1, 1, 1));
+    }
 }

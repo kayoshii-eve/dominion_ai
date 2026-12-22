@@ -5525,6 +5525,38 @@ pub(crate) mod kit {
         pub(crate) fn set_inherited(&mut self, p: Player) {
             self.s.tokens[p.index()].inherited = crate::state::Heir::Bought(None);
         }
+
+        /// Test setup, not a game move: `p` has bought Inheritance with `card` under the token.
+        pub(crate) fn set_heir(&mut self, p: Player, card: CardId) {
+            let k = self.slot(card);
+            self.s.tokens[p.index()].inherited = crate::state::Heir::Bought(Some(k));
+        }
+
+        /// A kit game at P0's Action decision with `hand` over `top` and a Royal Carriage on
+        /// P0's mat.
+        pub(crate) fn with_carriage(card: &str, hand: &[CardId], top: &[CardId]) -> Game {
+            let mut g = Game::new(&[card, "Royal Carriage"]);
+            g.to_mat(Player::P0, id::ROYAL_CARRIAGE);
+            g.arrange(Player::P0, hand, top, &[], &[]);
+            g.action_phase();
+            g
+        }
+
+        /// Calls the Carriage in the window of a resolved Action.
+        pub(crate) fn call_carriage(&mut self) {
+            assert_eq!(self.asks().map(|a| a.2), Some(1), "no window");
+            self.step(Choice::Card(id::ROYAL_CARRIAGE));
+        }
+
+        /// A kit game at P0's Action decision, P0 holding `hand` over `top`, with `heir` under
+        /// P0's Estate token.
+        pub(crate) fn inheriting(heir: CardId, hand: &[CardId], top: &[CardId]) -> Game {
+            let mut g = Game::new(&[heir.name()]);
+            g.set_heir(Player::P0, heir);
+            g.arrange(Player::P0, hand, top, &[], &[]);
+            g.action_phase();
+            g
+        }
     }
 
     pub(crate) fn card(c: CardId) -> Choice {

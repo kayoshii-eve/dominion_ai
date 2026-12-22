@@ -160,4 +160,31 @@ mod tests {
         assert!(a.s.observe(P0) != b.s.observe(P0), "the worlds differ");
         assert!(a.s.observe(P1) == b.s.observe(P1), "P1 told the worlds apart");
     }
+
+    /// A Guide played where it lies, under Band of Misfits, the Estate token or Way of the Mouse,
+    /// is not "this card" in play: its card and Action come, and nothing goes to the mat
+    /// (Dominion-Rules-DarkAges p.5; Dominion-Adventures-Rules p.17; Dominion-Menagerie-Rules
+    /// p.14). The played one leaves play, so a Royal Carriage is offered no call (p.14).
+    #[test]
+    fn played_where_it_lies_it_stays_off_the_mat() {
+        let mut lies = Game::new(&["Guide", "Band of Misfits"]);
+        lies.arrange(P0, &[id::BAND_OF_MISFITS], &[id::COPPER; 5], &[], &[]);
+        lies.action_phase();
+        lies.play(id::BAND_OF_MISFITS);
+        let mut heir = Game::inheriting(id::GUIDE, &[id::ESTATE], &[id::COPPER; 5]);
+        heir.play(id::ESTATE);
+        let mut mouse = Game::mouse(&["Village"], "Guide", Rules::default(), 17);
+        mouse.arrange(P0, &[id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        mouse.action_phase();
+        mouse.play(id::VILLAGE);
+        mouse.step(card(id::WAY_OF_THE_MOUSE));
+        for g in [lies, heir, mouse] {
+            assert_eq!((g.size(Loc::Hand(P0)), g.actions(), g.count(Loc::Tavern(P0), id::GUIDE)), (1, 1, 0));
+        }
+
+        let mut g = Game::with_carriage("Guide", &[id::GUIDE, id::COPPER], &[id::COPPER; 5]);
+        g.play(id::GUIDE);
+        assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 1);
+        assert_ne!(g.asks().map(|a| a.2), Some(1));
+    }
 }

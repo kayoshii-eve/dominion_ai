@@ -183,4 +183,25 @@ mod tests {
     fn the_other_player_does_not_learn_the_draw() {
         alike(P1, drawing(&PILES, id::ARTIFICER, 1), 1, playing(&[id::ARTIFICER]));
     }
+
+    /// A called Royal Carriage does all of it again (Dominion-Adventures-Rules p.14); Overlord
+    /// plays the one in the pile (Dominion-Rules-DarkAges p.5 for a card played where it lies).
+    #[test]
+    fn under_royal_carriage_and_overlord() {
+        let mut g = Game::with_carriage("Artificer", &[id::ARTIFICER], &[id::COPPER; 20]);
+        g.play(id::ARTIFICER);
+        answer(&mut g, &[], None);
+        g.call_carriage();
+        answer(&mut g, &[], None);
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions(), g.coins()), (2, 2, 2));
+
+        let mut g = Game::new(&["Artificer", "Overlord"]);
+        g.arrange(P0, &[id::OVERLORD], &[id::SILVER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::OVERLORD);
+        g.step(Choice::Stop);
+        assert_eq!(g.asks().map(|a| a.2), Some(1), "its gain of a card of no coins");
+        g.step(card(id::COPPER));
+        assert_eq!((g.actions(), g.coins(), g.count(Loc::DeckTop(P0, 1), id::COPPER)), (1, 1, 1));
+    }
 }
