@@ -904,10 +904,13 @@ expect opened_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_opened\(\)\.iter\(\)\.find_map/steps.take_opened().iter().skip(1).find_map/'" \
   "the_step_that_closes_the_start_of_turn_window_is_compared"
 expect opened_hand_not_compared "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ && now\.hand != hand\)/ \&\& false)/'" \
+  "edit src/selfcheck.rs 's/\(now\.hand != hand\)\.then/(now.hand != hand \&\& false).then/'" \
   "what_a_turn_opens_with_is_compared_with_what_it_owed"
-expect opened_hand_compared_when_it_may_run_short "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(at\.hand >= gone && /(/'" \
+expect opened_hand_discards_past_the_hand "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let gone = discarded\.min\(hand\);/let gone = discarded;/'" \
+  "what_a_turn_opens_with_is_compared_with_what_it_owed"
+expect opened_reads_the_next_turn_s_choices "test result: FAILED" \
+  "edit src/selfcheck.rs 's/n == number\)\.map/n >= number).map/'" \
   "what_a_turn_opens_with_is_compared_with_what_it_owed"
 expect debt_paid_in_the_window_not_read "test result: FAILED" \
   "edit src/selfcheck.rs 's/now\.coins \+ at\.debt - now\.debt/now.coins/'" \
@@ -1339,6 +1342,59 @@ expect count_record_allows_every_gain "test result: FAILED" \
 expect owed_record_blind_to_the_kept_host "test result: FAILED" \
   "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
   "the_owed_record_reports_a_host_gone_from_play"
+
+# Adventures, pool 46.
+expect treasure_trove_gains_two_golds "test result: FAILED" \
+  "edit src/cards/adventures/treasure_trove.rs 's/\[id::GOLD, id::COPPER\]/[id::GOLD, id::GOLD]/'" \
+  "cards::adventures::treasure_trove::"
+expect treasure_trove_in_play_all "test result: FAILED" \
+  "edit src/cards/adventures/treasure_trove.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::adventures::treasure_trove::"
+expect artificer_gains_any_cheaper "test result: FAILED" \
+  "edit src/cards/adventures/artificer.rs 's/s\.cost_of\(c\) == Cost::coins\(self\.coins\)/s.cost_of(c).le(Cost::coins(self.coins))/'" \
+  "cards::adventures::artificer::"
+expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
+  "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
+  "cards::adventures::magpie::"
+expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
+  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
+  "cards::adventures::trade::"
+expect record_keeps_a_guide_that_left_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::RATCATCHER, id::GUIDE, id::TRANSMOGRIFY/id::RATCATCHER, id::TRANSMOGRIFY/; s/PUTS_ITSELF_ON_THE_MAT: \[CardId; 5\]/PUTS_ITSELF_ON_THE_MAT: [CardId; 4]/'" \
+  "a_play_of_a_card_that_put_itself_on_the_mat"
+expect trade_gains_one_silver "test result: FAILED" \
+  "edit src/cards/adventures/trade.rs 's/0\.\.trashed \{/0..trashed.min(1) {/'" \
+  "cards::adventures::trade::"
+expect dungeon_discards_one "test result: FAILED" \
+  "edit src/cards/adventures/dungeon.rs 's/min\(2\) as u8/min(1) as u8/'" \
+  "cards::adventures::dungeon::"
+expect dungeon_draws_one_next_turn "test result: FAILED" \
+  "edit src/cards/adventures/dungeon.rs 's/p\.draw\(f\.player, 2\);/p.draw(f.player, 1);/'" \
+  "cards::adventures::dungeon::"
+expect amulet_pays_two "test result: FAILED" \
+  "edit src/cards/adventures/amulet.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "cards::adventures::amulet::"
+expect guide_draws_four "test result: FAILED" \
+  "edit src/cards/adventures/guide.rs 's/p\.draw\(f\.player, 5\);/p.draw(f.player, 4);/'" \
+  "cards::adventures::guide::"
+expect transmogrify_allows_two_more "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/\.plus\(1\);/.plus(2);/'" \
+  "cards::adventures::transmogrify::"
+expect transmogrify_limit_reads_coins_alone "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/s\.cost_of\(card\)\.le\(self\.cap\)/s.cost_of(card).coins <= self.cap.coins/'" \
+  "cards::adventures::transmogrify::"
+expect transmogrify_gains_to_discard "test result: FAILED" \
+  "edit src/cards/adventures/transmogrify.rs 's/card, GainTo::Hand\)/card, GainTo::Discard)/'" \
+  "cards::adventures::transmogrify::"
+expect distant_lands_scores_anywhere "test result: FAILED" \
+  "edit src/cards/adventures/distant_lands.rs 's/SCORES_ON_MAT: bool = true/SCORES_ON_MAT: bool = false/'" \
+  "cards::adventures::distant_lands::"
+expect miser_pays_one_at_most "test result: FAILED" \
+  "edit src/cards/adventures/miser.rs 's/p?add_coins\(coins\)/add_coins(coins.min(1))/'" \
+  "cards::adventures::miser::"
+expect adventure_record_blind_to_the_gains "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(had - n\.min\(had\) != has\)\.then/(had - n.min(had) != has \&\& false).then/'" \
+  "the_adventure_record_reports_a_wrong_count"
 
 if [[ $list == yes ]]; then
   exit 0

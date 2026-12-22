@@ -152,10 +152,11 @@ impl Runs {
 /// (Dominion-Nocturne-Rules p.7, p.9), Druid with the twelve Boons and Will-o'-Wisp
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9), and Werewolf with the twelve Hexes and the two States
 /// they give (Dominion-Nocturne-Rules p.3, p.8, p.10, p.11); seventeen more Seaside cards (Seaside2nd
-/// p.4 to p.6); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
+/// p.4 to p.6); the Menagerie, Plunder and Adventures cards of the rows below; and the landscapes
+/// Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and Trade. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 120] = [
+const RUNS: [Runs; 130] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -380,6 +381,30 @@ const RUNS: [Runs; 120] = [
     row(id::LONGSHIP, 1, 0, 0).starts(2).pins(1),
     // The ask; its answer's trash over the gain ask. Next turn: the same.
     row(id::ENLARGE, 1, 2, 0).starts(2).trashes(1).pins(1),
+    // Adventures. The coins and the two gains.
+    row(id::TREASURE_TROVE, 3, 0, 0),
+    // Pick: the bulk discard over the gain ask.
+    row(id::ARTIFICER, 4, 2, 0),
+    // The draw, the Action, the reveal, `Shown`; then the move to the hand over the gain.
+    row(id::MAGPIE, 4, 2, 0),
+    // An Event: bought, it writes the pick, whose answer is the trash and the two gains: 3
+    // frames, below Clean-up's 4.
+    row(id::TRADE, 0, 0, 0).trashes(2),
+    // The Action, the draw, the pick: its discard runs alone. Next turn: the pick under the
+    // draw, or under the shuffle window and the draw again.
+    row(id::DUNGEON, 3, 1, 0).starts(3).pins(1),
+    // The ask; its answer is one step, or the trash ask. Next turn: the ask.
+    row(id::AMULET, 1, 1, 0).starts(1).pins(1).trashes(1),
+    // The draw, the Action, the move to the Tavern mat. Called, the pick under the draw, or
+    // under the shuffle window and the draw again.
+    row(id::GUIDE, 3, 0, 0).starts(2),
+    // The Action, the move. Called, the ask; its answer's trash, then the trash window under
+    // the gain ask.
+    row(id::TRANSMOGRIFY, 2, 0, 0).starts(2).trashes(1),
+    // The move to the Tavern mat.
+    row(id::DISTANT_LANDS, 1, 0, 0),
+    // The ask; its answer is one step.
+    row(id::MISER, 1, 1, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1259,9 +1284,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            83,
-            "the whole base set, nineteen Seaside cards, seven Alchemy cards, thirteen Plunder cards, Ratcatcher, \
-             Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, \
+            93,
+            "the whole base set, nineteen Seaside cards, seven Alchemy cards, thirteen Plunder cards, Treasure Trove, \
+             Artificer, Magpie, Trade, Dungeon, Amulet, Guide, Transmogrify, Distant Lands, Miser, Ratcatcher, Royal \
+             Carriage, Band of Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, \
              Reckless, Tomb and the Menagerie cards"
         );
     }
@@ -1308,7 +1334,11 @@ mod tests {
                 continue;
             }
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
-            if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].iter().chain(&states).any(|&c| c == r.card) {
+            if [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS, id::TOMB]
+                .iter()
+                .chain(&states)
+                .any(|&c| c == r.card)
+            {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark or a State: triggers or a score only.
                 continue;
@@ -1580,6 +1610,21 @@ mod tests {
             "Longship starts",
             "Enlarge plan",
             "Enlarge cont",
+            "Artificer cont",
+            "Magpie cont",
+            "Trade trashes",
+            "Dungeon plan",
+            "Dungeon cont",
+            "Dungeon starts",
+            "Amulet trashes",
+            "Amulet plan",
+            "Amulet cont",
+            "Amulet starts",
+            "Guide starts",
+            "Transmogrify plan",
+            "Distant Lands plan",
+            "Miser plan",
+            "Miser cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

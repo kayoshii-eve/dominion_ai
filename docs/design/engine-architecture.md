@@ -571,6 +571,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |
 | First Mate `Next` | `name`（使うと決めた名前の札） | 全員 | 直前にその名前の札を表で使っている。`cards` |
 | Enlarge `GainUpTo` | `cap`（廃棄した札のコイン + 2 と、Potion の有無） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
+| Transmogrify `GainUpTo` | `cap`（廃棄した札のコスト + 1） | 全員 | p.8。`cards` |
 | Throne Room `Choose`、Sentry `FateOf` と `Order`、各 Attack の `EachOther` | `me`、`attacker`（使った札） | 全員 | p.9（場の札は公開）。型 `Me` が `Public` |
 | Sentry `FateOf` | `back`（戻した枚数）、`i` | 全員 | 廃棄と捨てるは公開（p.8）なので、残りが戻した数。型 `u8` |
 | Militia `DiscardDown` | `excess`（手札 − 3） | 全員 | p.9（手札の枚数は公開）。型 `u8` |
@@ -1481,6 +1482,19 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 47（`MENAGERIE_POOL`）: プール 40 と Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge。10 山を 52 種から引く。40 までのプールの対局は変わらない。
 - 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock、Hunting Lodge が増やす Action、Buy、コイン、Silver は手ごとに比べる。Hunting Lodge で手札を引き直した時は、引き直しの直後の手札の枚数が、5 枚か、手札と山札と捨て札にあった枚数の少ない方であることを確かめる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
 - Barge の次のターンの選択は `OwedRecord` が数え、始まったターンの Buy と手札の枚数を比べる。
+
+## Adventures の10枚の単位
+
+規則は [cards/adventures.md](../rules/cards/adventures.md)。Treasure Trove、Artificer、Magpie、Trade（Event）、Dungeon、Amulet、Guide、Transmogrify、Distant Lands、Miser を足した。
+
+- カーネルに足したもの: 手札の札を酒場マットに置く動詞（`Move::ToTavern`、`Step::HandToTavern`、記録の `Verb::ToTavern`。公開）と、酒場マットにある分だけを数える得点（`Behavior::SCORES_ON_MAT`）。`State` の欄は増やさない。
+- `build.rs` は、Victory でもある Reserve（Distant Lands）には `TRIGGERS` を求めない。呼べないためである。
+- Treasure Trove は「財宝をまとめて使う」に入れない（Q-0105）。
+- 自己検査のプール 46（`ADVENTURES_A_POOL`）: プール 40 と上の10枚。46 より小さいプールの対局は変わらない。Trade は、プールにある時だけ、Tomb の後にランドスケープとして引く。
+- 独立の記録: Dungeon と Amulet の次のターンの効果は `OwedRecord` が数える。すぐに与える分は `AdventureRecord` が、選択から数えてステップの結果と比べる（Treasure Trove の2回の獲得、Trade の Silver、Artificer のコスト、Transmogrify の上限、Amulet のコインと Silver、Miser の酒場の Copper とコイン）。Distant Lands の点は、点の数え直しが足す。
+- ターンの始めの窓の手札の枚数は、`OwedRecord` が窓の選択（保留効果と呼び出しの順、Amulet の答え、Transmogrify の獲得）を順にたどって数え、窓が閉じた時の枚数と比べる。どの窓も比べる。自動の答えは、そのターンの開始を読むより先に記録へ届き、1回のステップが2つのターンの窓を含むことがあるので、選択はターンの番号ごとに持つ（`frame.rs` の `Auto::number`）。
+- 記録が言えないこと: Amulet と Miser のコインは、手札から直接使い、ほかの使用が待っていない時だけ比べる。
+- 大きさ: プール 46 の 20,000 王国（種 0 から 19999、一時の測定テスト）で、断った王国は 0、`stack_bound` の最大は 275（`STACK_CAP` は 512）。
 
 ## 符号化の行の単位
 

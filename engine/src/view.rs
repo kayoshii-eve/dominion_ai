@@ -75,6 +75,7 @@ pub enum Verb {
     /// The controller of a possessed turn looks at the possessed player's face-down cards: the
     /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
+    ToTavern,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -110,6 +111,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
+        Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
         Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
@@ -458,6 +460,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::Return => 34,
         Verb::LookFaceDown => 35,
         Verb::TrashThis => 36,
+        Verb::ToTavern => 37,
     }
 }
 
@@ -679,7 +682,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 37;
+    const MOVES: usize = 38;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -723,6 +726,7 @@ mod tests {
             Move::Return(..) => 34,
             Move::LookMat(_) => 35,
             Move::LookWaiting(..) => 36,
+            Move::ToTavern(_) => 37,
         }
     }
 
@@ -768,6 +772,7 @@ mod tests {
             Move::DiscardToDeck(k),
             Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
+            Move::ToTavern(k),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
             Move::PlaceKnown(k, 0, 2),

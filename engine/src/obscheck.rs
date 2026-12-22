@@ -1134,6 +1134,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             return Some(Shown { verb: SHUFFLED_BACK, player, cards, moved: cards.total(), at: None });
         }
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
+        Step::HandToTavern { player, .. } => ("to the mat", player, arrived(before, after, Loc::Tavern(player))),
         Step::Play { owner, card, from, .. } => {
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
@@ -1166,11 +1167,12 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0, at: None })
 }
 
-/// The cards whose instructions show everybody the top cards of a deck and leave them there, and
-/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5). Written from the rules, not read from
-/// the card files: a card that shows what it should only look at, or shows more, does so in the
-/// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 2] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1)];
+/// The cards whose instructions show everybody the top cards of a deck and leave them there for
+/// their effect to read, and how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5,
+/// Dominion-Adventures-Rules p.13). Written from the rules, not read from the card files: a card
+/// that shows what it should only look at, or shows more, does so in the steps and in the log
+/// alike, and this list is what tells it from a card that may.
+const REVEALS_IN_PLACE: [(CardId, u8); 3] = [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::MAGPIE, 1)];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
 /// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
@@ -2935,6 +2937,7 @@ mod tests {
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
+            EngineFrame::Step(Step::HandToTavern { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),
             EngineFrame::Step(Step::Play {
                 owner: p,

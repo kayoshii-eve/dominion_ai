@@ -163,7 +163,8 @@ fn required_hooks(types: &[String]) -> Vec<(&'static str, &'static str)> {
     if has("Treasure") {
         out.push(("AUTOPLAY.is_set()", "AUTOPLAY"));
     }
-    if has("Reaction") || has("Reserve") {
+    // A Victory Reserve card is never called (Distant Lands), so it has no trigger.
+    if has("Reaction") || (has("Reserve") && !has("Victory")) {
         out.push(("!TRIGGERS.is_empty()", "TRIGGERS"));
     }
     if has("Event") || has("Project") {

@@ -1,6 +1,6 @@
 # Adventures のカード（全部）
 
-2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。Ratcatcher、Royal Carriage、Inheritance のほかの札は、エンジンにまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
+2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。エンジンにあるのは Ratcatcher、Royal Carriage、Inheritance、Treasure Trove、Artificer、Magpie、Trade、Dungeon、Amulet、Guide、Transmogrify、Distant Lands、Miser で、ほかの札はまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
 
 主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠る。2022 年の版（`sources/rulebooks/text/Adventures~Rulebook~English~2022.txt`、以下 AD22）を AD と読み比べて見つけた規則の違いは、手札が何枚かになるまで引く時の -1 Card のトークン、山札も捨て札もない時の Giant、Plan と廃棄のトークン、Haunted Woods、Swamp Hag、Messenger、Port、Bridge Troll、Storyteller、Inheritance、Bonfire で、どれもこの文書は後の規則を書いている。AD22 より後に変わったかは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
 

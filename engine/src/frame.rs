@@ -119,6 +119,8 @@ pub(crate) struct Auto {
     pub decision: Decision,
     pub choice: Choice,
     pub turn: TurnKind,
+    /// The number of the turn it was asked in: one step can end a turn and start the next.
+    pub number: u16,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
 }
@@ -586,6 +588,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _ }
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
+        | Step::HandToTavern { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }
@@ -869,8 +872,8 @@ impl State {
                         if steps.measure.is_some() {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
-                                let (turn, play) = (self.turn.kind, self.deciding_play());
-                                steps.auto.push(Auto { decision: d, choice: only, turn, play });
+                                let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
+                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");

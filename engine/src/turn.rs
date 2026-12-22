@@ -380,6 +380,11 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
+    /// Hand to the Tavern mat (Miser).
+    HandToTavern {
+        player: Player,
+        card: Slot,
+    },
     /// The `i`-th card from the top of the deck: discarded, or trashed. Public.
     DiscardFromDeck {
         player: Player,
@@ -1539,7 +1544,9 @@ pub(crate) fn score(s: &State) -> GameResult {
     for p in [Player::P0, Player::P1] {
         let mut total = s.tokens[p.index()].vp;
         for (k, n) in s.zones.owned(p).iter() {
-            if let Some(f) = s.behavior(k).score() {
+            let card = s.behavior(k);
+            if let Some(f) = card.score() {
+                let n = if card.scores_on_mat() { s.count(Loc::Tavern(p), k).into() } else { n };
                 total = total.saturating_add(f(s, p).saturating_mul(n as i16));
             }
         }
@@ -1730,6 +1737,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
+        Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
         Step::DiscardTop { player, n } => {
             let from = Loc::DeckTop(player, n);

@@ -61,9 +61,9 @@ const MAT: Asker = Asker::Card(id::NATIVE_VILLAGE);
 const HOLD: Asker = Asker::Card(id::HAVEN);
 const RETURN: u8 = 2;
 
-/// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
-/// Treasure Map's copy is trashed.
-const TRASH_ONE: [(CardId, u8); 12] = [
+/// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
+/// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
+const TRASH_ONE: [(CardId, u8); 15] = [
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::RATCATCHER, 0),
@@ -76,6 +76,9 @@ const TRASH_ONE: [(CardId, u8); 12] = [
     (id::ROPE, 1),
     (id::ENLARGE, 0),
     (id::ENLARGE, 3),
+    (id::TRADE, 0),
+    (id::AMULET, 2),
+    (id::TRANSMOGRIFY, 0),
 ];
 
 /// Where a run of a Treasure Map's acts stands in the log.
