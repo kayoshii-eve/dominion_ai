@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Applies one card-author mistake at a time to a copy of the crate and requires the build to
-# reject it with the expected error, then runs the crate's unit tests. Prints the number of
-# mutations and the number of unit tests separately. Each copy sits next to a link to the
-# repository's data/, which build.rs reads. The copies are checked by workers, each with its own
-# target directory and CARGO_BUILD_JOBS jobs; workers x jobs stays at or under CHECK_THREADS
-# (default min(12, cores), never above 12: the limit for checks on a shared machine). The
-# workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS); the results
-# print in the order below. Exit status: the number of mutations that compiled, plus one if the
-# unit tests failed. Two mutations with one name stop the script with status 64 before anything
-# runs. With --no-unit-tests, a caller that has run the unit tests itself
+# Applies one card-author mistake at a time to a copy of the crate and requires the build to reject
+# it with the expected error, then runs the crate's unit tests. Prints the number of mutations and
+# the number of unit tests separately. The copies are checked by workers. A worker has one crate
+# path, next to a link to the repository's data/ (which build.rs reads), and its own target
+# directory; it puts one copy's sources at the path at a time, so each build is incremental against
+# the one before. Before its first mutation it builds and tests the unchanged crate there: a line
+# whose pattern that prints too fails. A build that did not happen or ran past MUTATION_TIMEOUT
+# seconds (default 900) fails its line. CARGO_BUILD_JOBS jobs each; workers x jobs stays at or
+# under CHECK_THREADS (default min(12, cores), never above 12: the limit for checks on a shared
+# machine). The workers are min(CHECK_THREADS, 6) (MUTATION_JOBS overrides, at most CHECK_THREADS);
+# the results print in the order below. Exit status: the number of mutations that compiled, plus
+# one if the unit tests failed. Two mutations with one name stop the script with status 64 before
+# anything runs. With --no-unit-tests, a caller that has run the unit tests itself
 # (ci/checks/30-engine.sh) skips the second run.
 #
 # With --shard K/N (K from 1 to N), only the mutations dealt to shard K are prepared and checked,
@@ -54,12 +57,15 @@ cd "$(dirname "$0")"
 crate=$(pwd)
 data=$(cd ../data && pwd)
 work="$crate/target/mutation-copies"
+targets="$crate/target/mutations"
 if [[ $list == no ]]; then
   rm -rf "$work"
   mkdir -p "$work"
-  trap 'rm -rf "$work"' EXIT
+  # The incremental state is most of a worker's target directory and only serves this run.
+  trap 'rm -rf "$work" "$targets"/*/debug/incremental' EXIT
 fi
-targets="$crate/target/mutations"
+# The longest one build, or one run of a line's tests, may take.
+build_limit=${MUTATION_TIMEOUT:-900}
 failures=0
 all_names=" "
 total=0
@@ -109,22 +115,109 @@ expect() {
   fi
 }
 
-check() {
-  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
-  local dir="$work/$name" out start=$SECONDS
-  [[ -e "$dir.result" ]] && return
+# cargo under a time limit. The whole process group is killed, so that no test binary stays
+# behind; the status is then 124.
+bounded() {
+  perl -e '
+    my $limit = shift;
+    my $pid = fork // die "fork: $!\n";
+    if (!$pid) { setpgrp; exec @ARGV; die "exec: $!\n" }
+    $SIG{ALRM} = sub { kill "KILL", -$pid; print "TIMEOUT after ${limit}s\n"; exit 124 };
+    $SIG{INT} = $SIG{TERM} = sub { kill "KILL", -$pid; exit 130 };
+    alarm $limit;
+    waitpid $pid, 0;
+    exit($? ? 1 : 0);
+  ' "$build_limit" "$@"
+}
+
+# Builds the crate at the worker's path ($tree), and runs the unit tests the filters name. Sets
+# out to what cargo and the tests printed, and returns their status (124: out of time). Without
+# filters, only cargo check runs.
+build() {
+  local filter=$1 status=0 tests
   if [[ -n $filter ]]; then
+    out=$(cd "$tree" && bounded cargo test --color never --verbose --locked --lib --no-run 2>&1) || status=$?
+    ((status == 0)) || return "$status"
     # shellcheck disable=SC2086 # the filters are separate words
-    out=$(cd "$dir/engine" && cargo test --quiet --locked --lib -- $filter 2>&1 || true)
+    tests=$(cd "$tree" && bounded cargo test --color never --quiet --locked --lib -- $filter 2>&1) || status=$?
+    out+=$'\n'$tests
   else
     # --keep-going: every unit (the library, its test build, the other targets) is checked
     # whatever the number of jobs, so the output does not depend on which unit failed first.
-    out=$(cd "$dir/engine" && cargo check --quiet --locked --keep-going --all-targets 2>&1 || true)
+    out=$(cd "$tree" && bounded cargo check --color never --verbose --locked --keep-going --all-targets 2>&1) || status=$?
   fi
-  if grep -qF -- "$pattern" <<<"$out"; then
+  return "$status"
+}
+
+# Builds and tests the unchanged crate at the worker's path with everything the worker's lines
+# run. A line whose pattern that prints too, or whose kind of build fails on the unchanged crate,
+# cannot tell its mutation from the clean crate and fails.
+clean_pass() {
+  local i kind name pattern out status filters_of_all=""
+  for i in "$@"; do
+    filters_of_all+=" ${filters[$i]}"
+  done
+  for kind in check test; do
+    local lines=()
+    for i in "$@"; do
+      if [[ $kind == check && -z ${filters[$i]} ]] || [[ $kind == test && -n ${filters[$i]} ]]; then
+        lines+=("$i")
+      fi
+    done
+    ((${#lines[@]})) || continue
+    status=0
+    if [[ $kind == check ]]; then
+      build "" || status=$?
+    else
+      build "$filters_of_all" || status=$?
+    fi
+    for i in "${lines[@]}"; do
+      name=${names[$i]} pattern=${patterns[$i]}
+      [[ -e "$work/$name.result" ]] && continue
+      if ((status != 0)); then
+        { echo "FAIL $name: the unchanged crate does not pass (status $status)"; tail -20 <<<"$out"; } >"$work/$name.result"
+      elif grep -qF -- "$pattern" <<<"$out"; then
+        echo "FAIL $name: the unchanged crate prints $pattern too" >"$work/$name.result"
+      fi
+    done
+  done
+}
+
+# Whether cargo compiled the library in the build that printed $out, or, when the build failed
+# (status $1), ran the build script, which can fail before the library is reached.
+built() {
+  grep -Eq 'Running `[^`]*rustc --crate-name dominion_engine [^`]*src/lib\.rs ' <<<"$out" && return
+  (($1 != 0)) && grep -Eq 'Running `[^`]*dominion-engine[^`]*build[-_]script[-_]build`' <<<"$out"
+}
+
+# What a FAIL line shows of $out: the errors, not cargo's list of the commands it ran.
+excerpt() {
+  awk '!/^ *(Running|Fresh|Dirty) / && n++ < 20' <<<"$out"
+}
+
+# Puts the copy's sources at the worker's path and builds them there. Every file is new there, so
+# cargo must rebuild; cargo's own record that it did is required, and the sources at the path must
+# be the copy's. rustc compares contents, not times, so its incremental state never stands in for
+# a changed file.
+check() {
+  local name=${names[$1]} pattern=${patterns[$1]} filter=${filters[$1]}
+  local dir="$work/$name" out status=0 start=$SECONDS
+  [[ -e "$dir.result" ]] && return
+  rm -rf "$tree/src"
+  cp -R "$dir/engine/src" "$tree/src"
+  if ! diff -rq "$dir/engine/src" "$tree/src" >/dev/null; then
+    echo "FAIL $name: the sources at the build path are not the copy's" >"$dir.result"
+    return
+  fi
+  build "$filter" || status=$?
+  if ((status == 124)); then
+    echo "FAIL $name: timed out after ${build_limit}s" >"$dir.result"
+  elif ! built "$status"; then
+    { echo "FAIL $name: cargo did not build the crate again"; excerpt; } >"$dir.result"
+  elif grep -qF -- "$pattern" <<<"$out"; then
     echo "ok   $name: rejected with $pattern" >"$dir.result"
   else
-    { echo "FAIL $name: expected $pattern"; head -20 <<<"$out"; } >"$dir.result"
+    { echo "FAIL $name: expected $pattern"; excerpt; } >"$dir.result"
   fi
   echo $((SECONDS - start)) >"$dir.seconds"
 }
@@ -840,7 +933,24 @@ echo "check_mutations: $workers workers x $jobs cargo jobs = $((workers * jobs))
 for ((w = 0; w < workers; w++)); do
   (
     export CARGO_TARGET_DIR="$targets/$w" CARGO_BUILD_JOBS=$jobs
+    # One path for all of the worker's builds, so that rustc's incremental state carries over.
+    # Incremental builds are asked for because CI turns them off. Debug info and the link-time
+    # optimisation between codegen units cost more time than the tests save; debug assertions and
+    # overflow checks stay as the profiles set them.
+    export CARGO_INCREMENTAL=1 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_LTO=off
+    # The clean pass runs many tests at once: no more threads than the worker's share.
+    export RUST_TEST_THREADS=$jobs
+    tree="$work/.worker-$w/engine"
+    mkdir -p "$tree"
+    cp -R Cargo.toml Cargo.lock build.rs src "$tree/"
+    ln -s "$data" "$work/.worker-$w/data"
+    mine=()
     for ((i = w; i < ${#names[@]}; i += workers)); do
+      mine+=("$i")
+    done
+    ((${#mine[@]})) || exit 0
+    clean_pass "${mine[@]}"
+    for i in "${mine[@]}"; do
       check "$i"
     done
   ) &
