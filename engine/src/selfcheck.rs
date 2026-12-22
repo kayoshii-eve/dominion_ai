@@ -219,10 +219,35 @@ const fn with_alchemy() -> [&'static str; 46] {
     out
 }
 
+/// Pools 41 and 40 together and the eighteen Intrigue cards that needed nothing new of the
+/// kernel: pool 52.
+pub const INTRIGUE_POOL: [&str; 77] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &INTRIGUE);
+
+const INTRIGUE: [&str; 18] = [
+    "Harem",
+    "Duke",
+    "Mill",
+    "Courtyard",
+    "Shanty Town",
+    "Baron",
+    "Trading Post",
+    "Upgrade",
+    "Ironworks",
+    "Replace",
+    "Swindler",
+    "Wishing Well",
+    "Steward",
+    "Nobles",
+    "Minion",
+    "Torturer",
+    "Pawn",
+    "Courtier",
+];
+
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+pub const EVERY_CARD: [&str; 77] = INTRIGUE_POOL;
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -240,7 +265,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), or those of 38
-/// and the Alchemy cards (41, `ALCHEMY_POOL`). Each draws, seed for seed, the kingdoms the
+/// and the Alchemy cards (41, `ALCHEMY_POOL`), or 40, 41 and the Intrigue cards (52,
+/// `INTRIGUE_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -255,6 +281,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         38 => Some(&DRUID_POOL),
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
+        52 => Some(&INTRIGUE_POOL),
         _ => None,
     }
 }
@@ -561,7 +588,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 12] = [
+const TRASHING: [(CardId, u8); 16] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -574,6 +601,10 @@ const TRASHING: [(CardId, u8); 12] = [
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::UPGRADE, 0),
+    (id::REPLACE, 0),
+    (id::TRADING_POST, 0),
+    (id::STEWARD, 1),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -606,6 +637,18 @@ impl TrashRecord {
         self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
         self.victims += u64::from(by == id::BANDIT);
         self.pooka += u64::from(by == id::POOKA);
+    }
+
+    /// A Swindler's trash is no choice. It is the one trash from the top of the deck of a player
+    /// whose turn it is not: the public log names it.
+    fn read(&mut self, turn: Player, log: &[Entry]) {
+        for e in log {
+            if let Entry::Moved { player, verb: Verb::TrashFromDeck, count, .. } = *e {
+                if player != turn {
+                    self.by[player.index()] += u64::from(count);
+                }
+            }
+        }
     }
 
     /// The first difference between this record and a game that ended in `s`: the trash holds
@@ -2464,6 +2507,8 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
         c if c == id::GARDENS => (cards / 10) as i16,
+        c if c == id::MILL => 1,
+        c if c == id::HAREM || c == id::NOBLES => 2,
         _ => 0,
     };
     [Player::P0, Player::P1].map(|p| {
@@ -2471,7 +2516,13 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
         let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
         let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
-        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        // Duke: a point per Duchy the owner has.
+        let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        let other = |c: CardId| match c {
+            c if c == id::VINEYARD => (actions / 3) as i16,
+            c if c == id::DUKE => duchies,
+            _ => value(c, owned.total()),
+        };
         let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         cards + s.tokens[p.index()].vp
     })
@@ -2711,12 +2762,16 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || OwedRecord::reads_moves(s);
+        let swindles = s.slot_of(id::SWINDLER).is_some();
+        let moves = self.druid.is_some() || OwedRecord::reads_moves(s) || swindles;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
+        if swindles {
+            self.trashes.read(before.turn.player, &log);
+        }
         let mut unshown = None;
         if call == Some(Call::Unknown) {
             match replayed(&log) {

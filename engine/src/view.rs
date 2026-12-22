@@ -21,8 +21,8 @@
 //!   from the Supply and left there. And each Boon or Hex.
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
-use crate::decision::Choice;
-use crate::ids::{CardId, Player};
+use crate::decision::{Asker, Choice};
+use crate::ids::{id, CardId, Player};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Move, Own, Vis};
@@ -546,6 +546,12 @@ pub(crate) mod plant {
 /// Whether `viewer`'s log shows a choice of `actor`: its own only.
 pub(crate) fn shows_choice(actor: Player, viewer: Player) -> bool {
     actor == viewer || plant::choice(actor, viewer)
+}
+
+/// Whether every viewer's log shows the choice `asker` asks for: the card named for a Wishing
+/// Well is said aloud (`docs/rules/cards/intrigue.md`).
+pub(crate) fn said_aloud(asker: Asker) -> bool {
+    asker == Asker::Card(id::WISHING_WELL)
 }
 
 /// A `Chance` that keeps a journal of the acts of the steps it answers, and answers as `inner`.

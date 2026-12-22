@@ -811,6 +811,65 @@ expect mine_cap_admits_a_potion "test result: FAILED" \
   "edit src/cards/dominion/mine.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\);/Cost { potion: true, ..h.state().cost_of(card).plus(3) };/'" \
   "cards::dominion::mine::"
 
+# Intrigue (m2-intrigue-a).
+expect harem_pays_one_coin "test result: FAILED" \
+  "edit src/cards/intrigue/harem.rs 's/add_coins\(2\)/add_coins(1)/'" \
+  "cards::intrigue::harem::"
+expect duke_worth_one_point "test result: FAILED" \
+  "edit src/cards/intrigue/duke.rs 's/s\.owned_of\(p, duchy\) as i16/1 + 0 * s.owned_of(p, duchy) as i16/'" \
+  "cards::intrigue::duke::"
+expect mill_pays_for_one_discard "test result: FAILED" \
+  "edit src/cards/intrigue/mill.rs 's/sel\.len\(\) == 2/sel.len() >= 1/'" \
+  "cards::intrigue::mill::"
+expect courtyard_draws_two "test result: FAILED" \
+  "edit src/cards/intrigue/courtyard.rs 's/draw\(me\.owner\(\), 3\)/draw(me.owner(), 2)/'" \
+  "cards::intrigue::courtyard::"
+expect shanty_town_draws_with_an_action "test result: FAILED" \
+  "edit src/cards/intrigue/shanty_town.rs 's/if !h\.state\(\)\.hand_has/if h.state().hand_has/'" \
+  "cards::intrigue::shanty_town::"
+expect baron_gains_after_a_discard "test result: FAILED" \
+  "edit src/cards/intrigue/baron.rs 's/p\.add_coins\(4\);/p.add_coins(4); if let Some(e) = estate { p.gain(self.owner, e, GainTo::Discard); }/'" \
+  "cards::intrigue::baron::"
+expect trading_post_silver_for_one "test result: FAILED" \
+  "edit src/cards/intrigue/trading_post.rs 's/sel\.len\(\) == 2/sel.len() >= 1/'" \
+  "cards::intrigue::trading_post::"
+expect upgrade_takes_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/intrigue/upgrade.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
+  "cards::intrigue::upgrade::"
+expect ironworks_no_card_for_victory "test result: FAILED" \
+  "edit src/cards/intrigue/ironworks.rs 's/p\.draw\(self\.owner, 1\);/p.draw(self.owner, 0);/'" \
+  "cards::intrigue::ironworks::"
+expect replace_leaves_the_card_in_the_discard "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/p\.discard_to_deck_shown\(owner, card\);/p.add_coins(0);/'" \
+  "cards::intrigue::replace::"
+expect replace_curses_for_any_card "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) || lies/'" \
+  "cards::intrigue::replace::"
+expect swindler_swaps_for_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/intrigue/swindler.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
+  "cards::intrigue::swindler::"
+expect wishing_well_takes_any_card "test result: FAILED" \
+  "edit src/cards/intrigue/wishing_well.rs 's/did\.card == Some\(self\.name\) \&\& /did.card.is_some() \&\& /'" \
+  "cards::intrigue::wishing_well::"
+expect steward_draws_one "test result: FAILED" \
+  "edit src/cards/intrigue/steward.rs 's/p\.draw\(self\.owner, 2\)/p.draw(self.owner, 1)/'" \
+  "cards::intrigue::steward::"
+expect nobles_draws_two "test result: FAILED" \
+  "edit src/cards/intrigue/nobles.rs 's/p\.draw\(self\.owner, 3\)/p.draw(self.owner, 2)/'" \
+  "cards::intrigue::nobles::"
+expect minion_cycles_a_hand_of_four "test result: FAILED" \
+  "edit src/cards/intrigue/minion.rs 's/h\.hand_size\(victim\) >= 5/h.hand_size(victim) >= 4/'" \
+  "cards::intrigue::minion::"
+expect torturer_curse_to_discard "test result: FAILED" \
+  "edit src/cards/intrigue/torturer.rs 's/curse, GainTo::Hand/curse, GainTo::Discard/'" \
+  "cards::intrigue::torturer::"
+expect pawn_takes_one_twice "test result: FAILED" \
+  "edit src/cards/intrigue/pawn.rs 's/mode != self\.first/mode != self.first || true/'" \
+  "cards::intrigue::pawn::"
+expect courtier_one_choice "test result: FAILED" \
+  "edit src/cards/intrigue/courtier.rs 's/let left = types\.min\([^;]*;/let left = types.min(1) as u8;/'" \
+  "cards::intrigue::courtier::"
+
 # Druid (m1-druid): the chosen Boon replaced by one of the deck; The River's Gift drawn before the
 # hand for the next turn; the empty Will-o'-Wisp pile counted among the empty Supply piles, and the
 # pile offered to a card that gains from the Supply; a card a Will-o'-Wisp leaves on the deck
