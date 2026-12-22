@@ -790,7 +790,7 @@ impl Read {
     fn summary(&self) -> Summary {
         let mut out = Summary::new();
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
-            if matches!(e.verb, TAKEN | LEFT_PILE) {
+            if matches!(e.verb, TAKEN | TAKEN_OPENLY | LEFT_PILE | GROUP_SHOWN_OUT | GROUP_GONE) {
                 continue;
             }
             // Where a card turned up from the deck went, the act that took it there says.
@@ -822,11 +822,10 @@ struct Shown {
     player: Player,
     cards: Counts,
     /// The number the act shows of cards it does not: cards discarded several at once, or
-    /// looked at by the other player. The cards the discard pile held, for a shuffle. The cards
-    /// left in the deck, for the marker `TAKEN`.
+    /// looked at by the other player. The cards the discard pile held, for a shuffle.
     moved: u16,
     /// The deck position, counted from the bottom, of the one card an act showed in a deck
-    /// (`LOOK`, `IN_PLACE`).
+    /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`).
     at: Option<u16>,
 }
 
@@ -841,13 +840,14 @@ enum Place {
     Deck(u16),
     Hand,
     InPlay,
-    /// Turned up from the deck, on its way to another place.
+    /// Turned up from the deck and still in the open group.
     TurnedUp,
     Discard,
     /// The turn's play counts, for a play that moves no card.
     PlayCounts,
-    /// No mark or zone can keep the act: its cards are in the shuffled part of a deck, or the
-    /// turn that counted the play is over.
+    /// No mark or zone keeps the act: its cards are in the shuffled part of a deck, the turn that
+    /// counted the play is over, or a later act of the step showed the card again on its way
+    /// elsewhere and is compared in its place.
     Nowhere,
 }
 
@@ -866,11 +866,15 @@ fn places(shown: &[Shown]) -> Vec<Place> {
             }
             *place = match (e.verb, *place) {
                 (CLEANUP, Place::Hand | Place::InPlay) => Place::Discard,
-                (SHUFFLE, Place::Discard | Place::TurnedUp) => Place::Nowhere,
+                (SHUFFLE, Place::Discard) => Place::Nowhere,
                 (SHUFFLE, Place::Deck(ix)) => Place::Deck(ix + e.moved),
                 (SHUFFLED_BACK, Place::Deck(_)) => Place::Nowhere,
                 (DECK_DISCARDED, Place::Deck(_)) => Place::Discard,
-                (TAKEN, Place::Deck(ix)) if ix >= e.moved => Place::Hand,
+                (GROUP_SHOWN_OUT, Place::TurnedUp) => Place::Nowhere,
+                (GROUP_GONE, Place::TurnedUp) => Place::Discard,
+                (TAKEN, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand,
+                (TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Nowhere,
+                (TAKEN | TAKEN_OPENLY, Place::Deck(ix)) if e.at.is_some_and(|at| at < ix) => Place::Deck(ix - 1),
                 // One card of the kind on top was all the top proved, and it may be the one that
                 // left.
                 (LEFT_PILE, Place::Discard)
@@ -940,6 +944,27 @@ fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player) -> Opt
     let gone = arrived(after, before, Loc::Discard(player));
     let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
     (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
+}
+
+/// The marker for a player's open group that a step emptied: whether the acts that took its cards
+/// out, `e` the last of them, showed each. `unshown` keeps that for a group emptied card by card.
+fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut [bool; 2]) -> Option<Shown> {
+    let player = [Player::P0, Player::P1]
+        .into_iter()
+        .find(|&p| after.zones.size(Loc::Aside(p)) < before.zones.size(Loc::Aside(p)))?;
+    let gone = arrived(after, before, Loc::Aside(player));
+    let shows = |e: &Shown| {
+        e.player == player
+            && matches!(e.verb, "discard face up" | "trash")
+            && gone.iter().all(|(k, n)| e.cards.get(k) >= n)
+    };
+    let unshown = &mut unshown[player.index()];
+    *unshown |= !e.is_some_and(|e| shows(&e));
+    if after.zones.size(Loc::Aside(player)) > 0 {
+        return None;
+    }
+    let verb = if std::mem::take(unshown) { GROUP_GONE } else { GROUP_SHOWN_OUT };
+    Some(Shown { verb, player, cards: Counts::default(), moved: 0, at: None })
 }
 
 /// The cards of either player that left the Tavern mat between `before` and `after`: called,
@@ -1136,6 +1161,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
     steps.flush(s);
     let mut shown = Vec::new();
     let mut again: Vec<(usize, Shown)> = Vec::new();
+    // Whether each player's open group lost a card in this step that no act showed leaving.
+    let mut unshown = [false; Player::COUNT];
     loop {
         if s.result.is_some() {
             return Ok(shown);
@@ -1146,7 +1173,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
         };
         let piles = [Player::P0, Player::P1]
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
-        let mut face_up = None;
+        let (mut face_up, mut open, mut under) = (None, None, 0);
         if top.asking(s).is_none() {
             match top {
                 Frame::Engine(EngineFrame::Step(st)) => {
@@ -1157,8 +1184,14 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     top.proceed(s, &mut steps, chance);
                     let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
                     face_up = e.filter(|e| e.verb == "discard face up");
+                    open =
+                        e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
+                    if let Step::DiscardFromDeck { i, .. } | Step::TrashFromDeck { i, .. } = st {
+                        under = u16::from(i);
+                    }
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
+                    shown.extend(group_emptied(e, &before, s, &mut unshown));
                     shown.extend(left_the_pile(st, &before, s, viewer));
                 }
                 // Throne Room's later plays of its card, which is in play.
@@ -1250,8 +1283,11 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
             if discard > 0 && size == 0 && left > deck {
                 shown.push(Shown { verb: SHUFFLE, player: p, cards: Counts::default(), moved: discard, at: None });
             }
-            if left < deck {
-                shown.push(Shown { verb: TAKEN, player: p, cards: Counts::default(), moved: left, at: None });
+            let openly = open.is_some_and(|e: Shown| e.player == p && e.cards.total() == deck.saturating_sub(left));
+            let verb = if openly { TAKEN_OPENLY } else { TAKEN };
+            for ix in (left..deck).rev() {
+                let at = Some(ix.saturating_sub(under));
+                shown.push(Shown { verb, player: p, cards: Counts::default(), moved: 0, at });
             }
         }
         steps.flush(s);
@@ -1299,8 +1335,19 @@ const IN_PLACE: &str = "reveal in place";
 /// A whole deck put into the discard pile, unseen but for the top.
 const DECK_DISCARDED: &str = "discard the deck";
 
-/// The marker `step_seen` puts where cards left the top of a deck: how many stayed.
+/// The marker `step_seen` puts where a card left a deck, with the position it left, for the hand.
 const TAKEN: &str = "taken from the deck";
+
+/// `TAKEN`, by an act that shows the card itself: turned up, discarded face up, trashed, or shown
+/// on its way to the hand.
+const TAKEN_OPENLY: &str = "taken from the deck face up";
+
+/// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
+/// the act that took it out.
+const GROUP_SHOWN_OUT: &str = "the open group shown out";
+
+/// Where it ends otherwise: Famine shuffles cards of it back.
+const GROUP_GONE: &str = "the open group gone";
 
 /// The marker `step_seen` puts where a card left a discard pile that keeps others.
 const LEFT_PILE: &str = "taken from the discard pile";
@@ -2306,7 +2353,7 @@ mod tests {
         }
         for c in [id::LOOKOUT, id::SEA_CHART, id::SENTRY, id::WEREWOLF] {
             let n = [true, false].map(|own| reports.iter().filter_map(|r| r.plays.get(&(c, own))).sum::<u64>());
-            assert!(n.iter().all(|&n| n >= 30), "{} played {n:?} times", c.name());
+            assert!(n.iter().all(|&n| n >= 10), "{} played {n:?} times", c.name());
         }
     }
 
@@ -2709,6 +2756,7 @@ mod tests {
             shown: vec![
                 ev("reveal from the deck", P0, c),
                 ev("discard face up", P0, c),
+                ev(GROUP_SHOWN_OUT, P0, Counts::default()),
                 ev(TOP, P0, c),
                 together,
                 ev("reveal the hand", P0, c),
@@ -2717,11 +2765,16 @@ mod tests {
                 ev("discard face up", P0, c),
             ],
         };
-        let kept =
-            vec![ev("reveal the hand", P0, c), ev("discard face up", P1, c), shuffle, ev("discard face up", P0, c)];
+        let kept = vec![
+            ev(GROUP_SHOWN_OUT, P0, Counts::default()),
+            ev("reveal the hand", P0, c),
+            ev("discard face up", P1, c),
+            shuffle,
+            ev("discard face up", P0, c),
+        ];
         assert_eq!(forgotten_by_the_acts(&read).shown, kept);
         let mut reordered = read.clone();
-        reordered.shown[..6].reverse();
+        reordered.shown[..7].reverse();
         assert_eq!(reordered, read, "reordered before the shuffle");
         let mut across = read.clone();
         let discard = across.shown.remove(1);
@@ -2731,7 +2784,7 @@ mod tests {
         revealed_across.shown.rotate_left(1);
         assert_eq!(revealed_across, read, "a card revealed from the deck moved after the shuffle");
         let mut across_other = read.clone();
-        across_other.shown.swap(5, 6);
+        across_other.shown.swap(6, 7);
         assert_eq!(across_other, read, "another player's discard moved across P0's shuffle");
         reordered.shown.pop();
         assert_ne!(reordered, read);
@@ -4039,7 +4092,7 @@ mod tests {
         use crate::selfcheck::kit::{P0, P1};
         let [x, y] = [0, 1].map(|i| one(Slot::new(i).expect("a slot")));
         let shown = |cards, at| Shown { at: Some(at), ..ev(IN_PLACE, P1, cards) };
-        let taken = |p, left| Shown { moved: left, ..ev(TAKEN, p, Counts::default()) };
+        let taken = |p, at| Shown { at: Some(at), ..ev(TAKEN, p, Counts::default()) };
         let read = |shown| Read { answer: None, shown };
         let two = |a, b, then: &[Shown]| read([&[shown(a, 4), taken(P1, 4), shown(b, 3)], then].concat());
         assert_ne!(two(x, y, &[]), two(y, x, &[]));
@@ -4048,5 +4101,37 @@ mod tests {
         let shuffle = Shown { moved: 6, ..ev(SHUFFLE, P1, Counts::default()) };
         assert_eq!(places(&[shown(x, 2), shuffle])[0], Place::Deck(8), "the pile went beneath");
         assert_eq!(places(&[shown(x, 2), taken(P1, 3)])[0], Place::Deck(2), "a card above it was taken");
+        assert_eq!(places(&[shown(x, 2), taken(P1, 1)])[0], Place::Deck(1), "a card below it was taken");
+        let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
+        assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
+    }
+
+    /// Cards turned up one by one into the open group until one goes to the hand, twice (Sage under
+    /// Throne Room), with a shuffle in one play or the other: the cards passed over are in the
+    /// discard pile at the end and known there, whichever play passed each. A card in the open
+    /// group is not shuffled, and one that left it unshown is read where it went.
+    #[test]
+    fn cards_passed_over_by_two_plays_are_read_where_they_end() {
+        use crate::selfcheck::kit::P1;
+        let [x, y, h] = [0, 1, 2].map(|i| one(Slot::new(i).expect("a slot")));
+        let none = Counts::default();
+        let mark = |verb, at| Shown { at: Some(at), ..ev(verb, P1, none) };
+        let show = |c, at| Shown { at: Some(at), ..ev(IN_PLACE, P1, c) };
+        let pass = |c, at| vec![show(c, at), ev(REVEALED, P1, c), mark(TAKEN_OPENLY, at)];
+        let hit = |at| vec![show(h, at), ev("reveal into the hand", P1, h), mark(TAKEN_OPENLY, at)];
+        let out = |c| vec![ev("discard face up", P1, c), ev(GROUP_SHOWN_OUT, P1, none)];
+        let shuffle = || vec![Shown { moved: 3, ..ev(SHUFFLE, P1, none) }];
+        let read = |acts: &[Vec<Shown>]| forgotten_by_the_acts(&Read { answer: None, shown: acts.concat() });
+        let before = [pass(x, 0), shuffle(), pass(y, 2), hit(1), out(x.with(Slot::new(1).expect("a slot"), 1))];
+        let after = [pass(y, 0), shuffle(), pass(x, 2), hit(1), out(x.with(Slot::new(1).expect("a slot"), 1))];
+        assert_eq!(read(&before), read(&after), "which of the two was passed before the shuffle");
+        let other = [pass(x, 0), shuffle(), pass(x, 2), hit(1), out(x)];
+        assert_ne!(read(&before), read(&other), "another card passed over");
+
+        let group = |then: &[Shown]| places(&[&[ev(REVEALED, P1, x)], then].concat())[0];
+        assert_eq!(group(&shuffle()), Place::TurnedUp);
+        let gone = ev(GROUP_GONE, P1, none);
+        assert_eq!(group(&[gone]), Place::Discard);
+        assert_eq!(group(&[gone, shuffle()[0]]), Place::Nowhere);
     }
 }

@@ -353,7 +353,7 @@ expect read_skips_plays "test result: FAILED" \
   "edit src/obscheck.rs 's/Step::Play \{ owner, card, from, \.\. \} => \{/Step::Play { owner, card, from, .. } if false => {/'" \
   "clean_up_takes_away_in_the_same_step_is_read"
 expect play_forgotten_without_clean_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard \| Place::TurnedUp\)/(SHUFFLE, Place::Discard | Place::TurnedUp | Place::InPlay)/'" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::InPlay)/'" \
   "before_a_shuffle_without_clean_up_is_kept"
 expect play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(CLEANUP, Place::Hand \| Place::InPlay\)/(CLEANUP, Place::Hand)/'" \
@@ -958,8 +958,20 @@ expect drawn_under_possession_summed_over_a_clean_up "test result: FAILED" \
 expect a_possessed_hand_not_read_at_the_turn_s_start "test result: FAILED" \
   "edit src/obscheck.rs 's/if s\.turn\.kind == TurnKind::Possessed && player != viewer \{/if false {/'" \
   "the_hand_of_a_possessed_turn_that_passes_within_the_step_is_read"
+expect a_card_taken_openly_read_as_drawn "test result: FAILED" \
+  "edit src/obscheck.rs 's/let verb = if openly \{ TAKEN_OPENLY \} else \{ TAKEN \};/let verb = if openly { TAKEN } else { TAKEN };/; s/\(TAKEN_OPENLY, Place::Deck\(ix\)\) if e\.at == Some\(ix\) => Place::Nowhere/(TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_below_that_left_moves_nothing "test result: FAILED" \
+  "edit src/obscheck.rs 's/is_some_and\(\|at\| at < ix\)/is_some_and(|at| at > 999 \&\& at < ix)/'" \
+  "a_card_revealed_on_the_deck_is_read_where_it_lies"
+expect a_shuffle_forgets_the_open_group "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(SHUFFLE, Place::Discard\)/(SHUFFLE, Place::Discard | Place::TurnedUp)/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_group_gone_unshown_forgotten "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
+  "cards_passed_over_by_two_plays_are_read_where_they_end"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
-  "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if ix >= e\.moved =>/(TAKEN, Place::Deck(ix)) if false \&\& ix >= e.moved =>/'" \
+  "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
 
 if [[ $list == yes ]]; then
