@@ -1902,6 +1902,13 @@ impl Zones {
     pub(in crate::kernel) fn set_supply(&mut self, k: Slot, n: u8) {
         self.supply.counts = self.supply.counts.with(k, n);
     }
+
+    /// Test setup, not a game move: a `k` leaves the trash for the Supply's counts, from where
+    /// the kit hands it out.
+    pub(in crate::kernel) fn trash_to_supply(&mut self, k: Slot) {
+        assert!(self.trash.remove(k), "no copy in the trash");
+        self.supply.counts = self.supply.counts.with(k, self.supply.counts.get(k) + 1);
+    }
 }
 
 #[cfg(test)]

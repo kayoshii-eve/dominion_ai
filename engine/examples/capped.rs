@@ -690,7 +690,7 @@ fn shorten(text: &str) -> String {
 /// `capped game <seed> <pool> <uniform|greedy> <game> <from turn> <to turn>`: one game told turn by turn.
 fn story(args: &[String]) -> ExitCode {
     let num = |i: usize| -> u64 { args.get(i).expect("seven arguments").parse().expect("numbers only") };
-    let pool = selfcheck::pool(num(2) as usize).expect("a pool of 26, 29 to 36");
+    let pool = selfcheck::pool(num(2) as usize).expect("a pool of 26, 29 to 37");
     let agent = match args[3].as_str() {
         "uniform" => Agent::Uniform,
         "greedy" => Agent::Greedy,
@@ -719,7 +719,7 @@ fn main() -> ExitCode {
     }
     let num = |i: usize| -> Option<u64> { args.get(i).map(|a| a.parse().expect("numbers only")) };
     let games = num(0).expect("games");
-    let pool = selfcheck::pool(num(2).expect("pool") as usize).expect("a pool of 26, 29 to 36");
+    let pool = selfcheck::pool(num(2).expect("pool") as usize).expect("a pool of 26, 29 to 37");
     let mode = match args[3].as_str() {
         "uniform" => Mode::Agent(Agent::Uniform),
         "greedy" => Mode::Agent(Agent::Greedy),

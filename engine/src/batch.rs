@@ -567,7 +567,7 @@ pub mod check {
         let (cards, ways) = split_pool(pool);
         PoolKingdoms {
             piles: UniformKingdom {
-                pool: accepted_kingdom_cards().into_iter().filter(|c| pool.contains(&c.name())).collect(),
+                pool: accepted_kingdom_cards().into_iter().filter(|c| cards.contains(&c.name())).collect(),
             },
             cards: cards.into_iter().map(String::from).collect(),
             ways: ways.into_iter().map(String::from).collect(),

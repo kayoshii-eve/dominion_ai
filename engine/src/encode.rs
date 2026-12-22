@@ -12,6 +12,7 @@
 
 use core::fmt;
 
+use crate::ids::id;
 use crate::setup::SetupError;
 use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
@@ -341,11 +342,16 @@ impl Kinds {
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// A Way or an Event is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`).
 /// A Trait is one: no field of version 2 says which pile it is on, so two games that differ in
-/// that alone would encode to one row (`NotEncoded`).
+/// that alone would encode to one row (`NotEncoded`). So is Tomb: no field holds the victory
+/// tokens the players have during the game. Pooka is none: its Heirloom is a kind of the row
+/// (`card`), which places it as any other card, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if let Some((card, _)) = obs.traits().next() {
         return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for a Trait's pile" });
+    }
+    if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
+        return Err(SetupError::NotEncoded { card, why: "encoding version 2 has no field for victory tokens" });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }

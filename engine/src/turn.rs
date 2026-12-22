@@ -898,6 +898,13 @@ impl Window {
         (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == self.when && here(t.live))
     }
 
+    /// The trigger this window offers for the landscape at index `l`: its first at this timing.
+    fn table_trigger(&self, s: &State, l: u8) -> Option<(Impl, usize, TriggerSpec)> {
+        let imp = Impl::of(s.landscape_id(l))?;
+        let mut all = (0..).map_while(|i| imp.trigger(i).map(|t| (imp, i, t)));
+        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Table)
+    }
+
     /// The effects waiting in this window for its player, each with whether it is optional
     /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
     /// effects with a frame that want this event (a pending effect is mandatory).
@@ -913,9 +920,6 @@ impl Window {
             return;
         }
         let p = self.player;
-        let triggers = |imp: Impl, live: &dyn Fn(Live) -> bool| {
-            (0..).map_while(|i| imp.trigger(i)).find(|t| t.when == self.when && live(t.live))
-        };
         if s.kinds.triggers {
             for k in s.kinds.slots() {
                 if let Some((_, t)) = self.card_trigger(s, k) {
@@ -923,14 +927,17 @@ impl Window {
                 }
             }
         }
-        for (i, &id) in s.landscapes.ids.as_slice().iter().enumerate() {
-            let fresh = self.used_landscapes >> i & 1 == 0;
-            if let Some(t) = Impl::of(id).filter(|_| fresh).and_then(|imp| triggers(imp, &|l| l == Live::Table)) {
-                f(Source::Landscape(i as u8), t.optional);
+        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| self.used_landscapes >> i & 1 == 0) {
+            if let Some((_, _, t)) = self.table_trigger(s, i) {
+                f(Source::Landscape(i), t.optional);
             }
         }
         for st in STATES.into_iter().filter(|&st| s.holds_state(p, st)) {
-            if let Some(t) = Impl::of(st.card()).and_then(|imp| triggers(imp, &|l| l == Live::Held(st))) {
+            let held = |imp: Impl| {
+                let mut all = (0..).map_while(|i| imp.trigger(i));
+                all.find(|t| t.when == self.when && t.live == Live::Held(st))
+            };
+            if let Some(t) = Impl::of(st.card()).and_then(held) {
                 f(Source::State(st), t.optional);
             }
         }
@@ -1217,9 +1224,11 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                 f.deliver(&*s, steps, Delivery::Fired(fired));
             }
         }
-        Source::Landscape(_) | Source::State(_) => {
-            todo!("firing a landscape or a State: the probe unit (Tomb, Deluded, Envious)")
+        Source::Landscape(l) => {
+            let (imp, i, _) = w.table_trigger(s, l).expect("a landscape source the window listed has its trigger");
+            imp.fire(i, &*s, steps, fired);
         }
+        Source::State(_) => todo!("firing a State: the probe unit (Deluded, Envious)"),
     }
 }
 
