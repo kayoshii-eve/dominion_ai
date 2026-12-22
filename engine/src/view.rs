@@ -98,7 +98,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
-        Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
+        Move::PlaceKnown(..) | Move::Unshow(_) => (Verb::PlaceKnown, Nothing),
         Move::DiscardMany(_) => (Verb::DiscardTogether, Count),
         Move::TrashMany(_) => (Verb::TrashTogether, All),
         Move::DiscardAside(_) => (Verb::DiscardAside, All),
@@ -612,7 +612,7 @@ mod tests {
     use crate::zones::Loc as L;
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 30;
+    const MOVES: usize = 31;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -649,6 +649,7 @@ mod tests {
             Move::Cleanup(_) => 27,
             Move::Inherit(_) => 28,
             Move::ReturnFromPlay(..) => 29,
+            Move::Unshow(_) => 30,
         }
     }
 
@@ -697,6 +698,7 @@ mod tests {
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
             Move::PlaceKnown(k, 0),
+            Move::Unshow(2),
             Move::DiscardMany(L::Hand(P0)),
             Move::TrashMany(L::Hand(P0)),
             Move::DiscardAside(1),

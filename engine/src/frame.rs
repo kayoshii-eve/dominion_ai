@@ -569,6 +569,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
+        | Step::Unshow { player: _, n: _ }
         | Step::Inherit { player: _, card: _ } => v.unreached("a planned step's card"),
         Step::Play { owner: _, card: _, from: _, by, times: _, repeats_last: _ } => {
             v.unreached("a planned step's card");

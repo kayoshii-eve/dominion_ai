@@ -453,6 +453,11 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Coins(n)))
     }
 
+    /// Coins taken away, never under 0 (Poor House).
+    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::LoseCoins(n)))
+    }
+
     /// Potions to spend this turn (Potion, Dominion-Alchemy-Rules p.2).
     pub(crate) fn add_potions(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))
@@ -567,6 +572,12 @@ impl<'a, C> Plan<'a, C> {
 
     pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::TrashFromDeck { player: p, i })
+    }
+
+    /// The other player forgets which of `p`'s top `n` deck positions holds what: cards shown
+    /// that go back in the owner's order (Wandering Minstrel).
+    pub(crate) fn unshow(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Unshow { player: p, n })
     }
 
     /// Among the known top positions of `p`'s deck from position `at` down, moves a card of

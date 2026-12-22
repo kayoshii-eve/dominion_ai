@@ -667,6 +667,9 @@ pub(crate) enum Move {
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
+    /// The top `n` positions, shown, go back in an order their owner chooses: the other player
+    /// forgets which holds what (Wandering Minstrel, Q-0072). Owner.
+    Unshow(u8),
     /// The nearest known position the owner has seen holding the kind, from top position `at`
     /// down, moves up to `at`. Owner: the other player forgets which of the positions it passed
     /// holds what.
@@ -713,6 +716,7 @@ impl Move {
             | Move::Look(_)
             | Move::LookDiscard
             | Move::Topdeck(_)
+            | Move::Unshow(_)
             | Move::DiscardToDeck(_)
             | Move::PlaceKnown(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
@@ -958,6 +962,7 @@ impl Zones {
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
             Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
+            Move::Unshow(n) => self.unshow(p, n as usize, l),
             Move::DiscardMany(from) => self.many(p, from, Loc::Discard(p), l, pick),
             Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
             Move::DiscardAside(mask) => self.discard_aside(p, mask, pick),
@@ -1523,6 +1528,19 @@ impl Zones {
             done += 1;
         }
         did(done, top)
+    }
+
+    fn unshow(&mut self, p: Player, n: usize, l: Seen) -> Done {
+        let deck = &mut self.own[p.index()].deck;
+        let mut done = 0;
+        for i in 0..n {
+            let Some(ix) = deck.at(i) else { break };
+            if !l.by(p.other()) {
+                deck.cells[ix] = deck.cells[ix].without(p.other());
+            }
+            done += 1;
+        }
+        did(done, None)
     }
 
     fn place_known(&mut self, p: Player, card: Slot, at: usize, l: Seen) -> Done {
@@ -3282,6 +3300,7 @@ mod tests {
         DiscardFromDeck,
         TrashFromDeck,
         PlaceKnown,
+        Unshow,
         DiscardMany,
         TrashMany,
         DiscardAside,
@@ -3440,6 +3459,7 @@ mod tests {
                     let Some(k) = self.one_of(&self.seen_from(p, at)) else { return false };
                     Move::PlaceKnown(k, at as u8)
                 }
+                "Unshow" if deck > 0 => Move::Unshow(1 + self.below(3) as u8),
                 "DiscardMany" | "TrashMany" => {
                     let from = if self.below(3) == 0 { Loc::DeckTop(p, 1 + self.below(4) as u8) } else { Loc::Hand(p) };
                     for _ in 0..1 + self.below(4) {
@@ -3586,6 +3606,7 @@ mod tests {
                     let k = self.one_of(&Slot::all().filter(|k| !seen.contains(k)).collect::<Vec<_>>())?;
                     Move::PlaceKnown(k, at as u8)
                 }
+                "Unshow" => Move::Unshow(0),
                 "DiscardMany" => Move::DiscardMany(Loc::Hand(p)),
                 "TrashMany" => Move::TrashMany(Loc::DeckTop(p, 3)),
                 "DiscardAside" => {
@@ -3830,6 +3851,7 @@ mod tests {
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
                 "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
+                "Unshow" => Move::Unshow(self.below(5) as u8),
                 "DiscardMany" => Move::DiscardMany(at),
                 "TrashMany" => Move::TrashMany(at),
                 "DiscardAside" => Move::DiscardAside(self.pick.next_u64()),

@@ -278,6 +278,8 @@ pub(crate) enum Counter {
     Actions(u8),
     Buys(u8),
     Coins(u8),
+    /// Coins taken away, never under 0 (Poor House).
+    LoseCoins(u8),
     /// Potions to spend (`Turn::potions`).
     Potions(u8),
     /// Victory tokens for a player. In a possessed turn the possessed player keeps them: of the
@@ -384,6 +386,11 @@ pub(crate) enum Step {
     /// The top `n` positions of the deck, which the owner has seen, discarded at once: the
     /// number is public, and one of them on top (`Move::DiscardMany`).
     DiscardTop {
+        player: Player,
+        n: u8,
+    },
+    /// The other player forgets which of the top `n` positions holds what.
+    Unshow {
         player: Player,
         n: u8,
     },
@@ -1535,6 +1542,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 Counter::Actions(n) => t.actions = t.actions.saturating_add(n),
                 Counter::Buys(n) => t.buys = t.buys.saturating_add(n),
                 Counter::Coins(n) => t.coins = t.coins.saturating_add(n as u16),
+                Counter::LoseCoins(n) => t.coins = t.coins.saturating_sub(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
                 Counter::VpTokens(p, n) => {
                     let vp = &mut s.tokens[p.index()].vp;
@@ -1634,6 +1642,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
+        Step::Unshow { player, n } => apply(s, player, Move::Unshow(n), chance),
         Step::DiscardTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {
