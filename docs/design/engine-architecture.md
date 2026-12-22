@@ -1472,6 +1472,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - `RUNS` に 12 行を足した。
 - まとめて廃棄する札が 4 枚（Chapel の上限）を超える時は、窓を札ごとに積まず、種類ごとに数を持つ手順 `Step::TrashWindows` を1つ積む。窓が開く順は札ごとに積む時と同じである。Forge の `trashes` は種類の上限（`MAX_KINDS`）で、手札の枚数はフレームの積みに効かない。
 - King's Court のある王国は、1回の使用を3回まで数える（`waiting_bound`）。King's Court は `pins` が 1 である。
+- プール 53 の王国 20,000 個に King's Court を必ず入れると、setup は 11 個を拒む。理由はどれも「待って脇に置く札」の容量で、フレームの積み（512）ではない。受け付けた王国の積みの上限は最大 333 である（`cargo test --release --lib prosperity_bounds -- --nocapture`）。
 
 ### 確かめ
 

@@ -1923,7 +1923,7 @@ mod tests {
         assert!(forge.stack_bound() < STACK_CAP / 2, "{}", forge.stack_bound());
 
         let mut rng = Rng::new(53);
-        let (mut refused, mut had, mut worst) = (0u32, 0u32, 0);
+        let (mut refused, mut had, mut worst, mut full) = (0u32, 0u32, 0, std::collections::BTreeSet::new());
         for _ in 0..20_000 {
             let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::PROSPERITY_POOL);
             assert_eq!(k.capacity(), Ok(()));
@@ -1936,11 +1936,14 @@ mod tests {
             }
             match k.capacity() {
                 Ok(()) => worst = worst.max(k.stack_bound()),
-                Err(SetupError::Capacity { .. }) => refused += 1,
+                Err(SetupError::Capacity { what, .. }) => {
+                    refused += 1;
+                    full.insert(what);
+                }
                 Err(e) => panic!("{e:?}"),
             }
         }
-        println!("20,000 kingdoms of pool 53 with King's Court ({had} drew it): refused {refused}; worst accepted stack bound {worst}");
+        println!("20,000 kingdoms of pool 53 with King's Court ({had} drew it): refused {refused}, for {full:?}; worst accepted stack bound {worst}");
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
