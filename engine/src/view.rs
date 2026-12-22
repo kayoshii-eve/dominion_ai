@@ -297,7 +297,8 @@ impl Journal {
         let top = after.discard_top.filter(|_| changed).map(|k| kinds.id_of(k));
         let (verb, sight) = row(m);
         let mut knows = knows_all(m.vis(), owner, controller);
-        // A player who had seen a card that waits set aside sees that it is the one returned.
+        // The mark goes with the card where a player who had seen it knows that it is the one
+        // returned (`Zones::forget_waiting`).
         if matches!(m, Move::Return(..)) && after.hand_seen.total() > before.hand_seen.total() {
             knows = [true; Player::COUNT];
         }

@@ -363,8 +363,7 @@ mod tests {
         alike(P1, w, 2, playing(&[]));
     }
 
-    /// The same in a possessed turn: the possessor picked the card and knows it, and a possessor
-    /// of a later turn looks at what lies there.
+    /// The same in a possessed turn: the possessor picked the card and knows it.
     #[test]
     fn a_possessor_sees_a_card_whose_return_is_lost() {
         let lost = Loc::Stranded(P1);
@@ -378,5 +377,55 @@ mod tests {
             g.play(c);
         }
         assert_eq!((g.size(lost), g.known(P0, lost), g.known(P1, lost)), (1, 1, 1));
+    }
+
+    /// The possessor sees a card its owner's own earlier turn left there, from the start of the
+    /// possessed turn (Q-0062).
+    #[test]
+    fn a_possessor_looks_at_a_card_stranded_in_an_earlier_turn() {
+        let lost = Loc::Stranded(P0);
+        let mut g = Game::new(&["Haven", "Band of Misfits", "Throne Room", "Possession", "Village"]);
+        let hand = [id::BAND_OF_MISFITS, id::HAVEN, id::GOLD, id::DUCHY];
+        g.arrange(P0, &hand, &[id::COPPER; 14], &[], &[]);
+        g.arrange(P1, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY] {
+            g.play(c);
+        }
+        g.next_turn();
+        g.play(id::POSSESSION);
+        assert_eq!((g.size(lost), g.known(P1, lost)), (1, 0));
+        g.next_turn();
+        assert_eq!((g.turn().0, g.turn().1, g.actor()), (P0, TurnKind::Possessed, Some(P1)));
+        assert_eq!((g.size(lost), g.seen(P1, lost, id::DUCHY)), (1, 1));
+    }
+
+    /// The possessor saw both cards of one Haven go aside. In its owner's next turn they come back
+    /// in the order the owner picks, with Tide Pools' discard between them, and the possessor is
+    /// not told which came first: the worlds differ in that pick alone.
+    #[test]
+    fn which_of_two_seen_cards_returned_first_is_its_owner_s_to_know() {
+        let w = [id::GOLD, id::DUCHY].map(|first| {
+            let piles = ["Haven", "Possession", "Tide Pools", "Village"];
+            let mut g = Game::traits(&piles, &[], &[("Reckless", "Haven")]);
+            g.arrange(P1, &[id::POSSESSION], &[id::COPPER; 6], &[], &[]);
+            g.next_turn();
+            g.play(id::POSSESSION);
+            let hand = [id::HAVEN, id::TIDE_POOLS, id::GOLD, id::DUCHY, id::ESTATE];
+            g.arrange(P0, &hand, &[id::COPPER; 20], &[], &[]);
+            g.next_turn();
+            for c in [id::HAVEN, id::GOLD, id::DUCHY, id::TIDE_POOLS] {
+                g.play(c);
+            }
+            assert_eq!(g.known(P1, HELD[0]), 2);
+            g.next_turn();
+            assert_eq!((g.turn().0, g.turn().1), (P0, TurnKind::Normal));
+            g.play(id::HAVEN);
+            g.play(first);
+            assert_eq!((g.size(HELD[0]), g.count(Loc::Hand(P0), first)), (1, 1));
+            g
+        });
+        let asked = alike(P1, w, 3, playing(&[id::TIDE_POOLS, id::COPPER, id::HAVEN]));
+        assert!(asked.contains(&Asker::Card(id::TIDE_POOLS)), "{asked:?}");
     }
 }
