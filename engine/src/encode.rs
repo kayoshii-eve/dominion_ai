@@ -255,38 +255,14 @@ pub mod field {
         "legal",
         "the legal choices as action indices, in the engine's order; -1 past `legal_len`",
     );
-    pub const TURN_ACTIONS: Field = Field::after(
-        &LEGAL,
-        "turn_actions",
-        1,
-        "()",
-        "actions",
-        "Actions the turn has left, at most 255",
-    );
-    pub const TURN_BUYS: Field = Field::after(
-        &TURN_ACTIONS,
-        "turn_buys",
-        1,
-        "()",
-        "buys",
-        "Buys the turn has left, at most 255",
-    );
-    pub const TURN_COINS: Field = Field::after(
-        &TURN_BUYS,
-        "turn_coins",
-        1,
-        "()",
-        "coins",
-        "coins the turn has to spend",
-    );
-    pub const TURN_POTIONS: Field = Field::after(
-        &TURN_COINS,
-        "turn_potions",
-        1,
-        "()",
-        "potions",
-        "Potions the turn has to spend, at most 255",
-    );
+    pub const TURN_ACTIONS: Field =
+        Field::after(&LEGAL, "turn_actions", 1, "()", "actions", "Actions the turn has left, at most 255");
+    pub const TURN_BUYS: Field =
+        Field::after(&TURN_ACTIONS, "turn_buys", 1, "()", "buys", "Buys the turn has left, at most 255");
+    pub const TURN_COINS: Field =
+        Field::after(&TURN_BUYS, "turn_coins", 1, "()", "coins", "coins the turn has to spend");
+    pub const TURN_POTIONS: Field =
+        Field::after(&TURN_COINS, "turn_potions", 1, "()", "potions", "Potions the turn has to spend, at most 255");
     pub const TURN_BOUGHT: Field = Field::after(
         &TURN_POTIONS,
         "turn_bought",
@@ -335,14 +311,8 @@ pub mod field {
         "envious_treasure",
         "1 when Envious holds this Buy phase: Silver and Gold make one coin",
     );
-    pub const CLEANUP_DRAW: Field = Field::after(
-        &ENVIOUS_TREASURE,
-        "cleanup_draw",
-        1,
-        "()",
-        "cleanup_draw",
-        "cards this turn's Clean-up draws",
-    );
+    pub const CLEANUP_DRAW: Field =
+        Field::after(&ENVIOUS_TREASURE, "cleanup_draw", 1, "()", "cleanup_draw", "cards this turn's Clean-up draws");
     pub const TURN_PLAYED: Field = Field::after(
         &CLEANUP_DRAW,
         "turn_played",
@@ -1101,7 +1071,10 @@ mod tests {
         let (s, kinds) = reach(&["Smithy"], &["Way of the Mouse"], Some("Village"), &[id::SMITHY], played);
         for viewer in [P0, P1] {
             let (view, row) = row_of(&s, &kinds, viewer);
-            assert_eq!(view.plays().collect::<Vec<_>>().len(), field::TURN_PLAYED.of(&row).iter().filter(|&&n| n > 0).count() + 1);
+            assert_eq!(
+                view.plays().collect::<Vec<_>>().len(),
+                field::TURN_PLAYED.of(&row).iter().filter(|&&n| n > 0).count() + 1
+            );
             assert_eq!(field::MOUSE_PLAYED.at(&row), i16::from(plays(&s)));
             assert!(field::MOUSE_PLAYED.at(&row) > 0);
         }
