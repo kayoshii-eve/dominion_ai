@@ -21,7 +21,7 @@ use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_poo
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind};
 use crate::view::{shows_choice, Entry, Journal, Watched};
-use crate::zones::{Cell, Counts, Deck, Loc, Move, DECK_CAP};
+use crate::zones::{Cell, Counts, Deck, Group, Loc, Move, DECK_CAP};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -195,8 +195,8 @@ fn cap(turn_cap: u16) -> u64 {
 /// The observation's readers account for every card of the game: for each kind, the cards
 /// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens,
 /// and the cards `unknown` leaves unplaced add up to the census,
-/// and the unplaced cards fill exactly the places of the other player's hand, deck and discard
-/// pile that `size` counts and `known` does not. A reader that encodes an observation sees one
+/// and the unplaced cards fill exactly the places of the other player's hand, deck, discard pile
+/// and face-down mat and set-aside cards that `size` counts and `known` does not. A reader that encodes an observation sees one
 /// consistent picture.
 fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Result<(), String> {
     let (v, o) = (obs.viewer(), obs.viewer().other());
@@ -208,6 +208,10 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
             Zone::Discard(p),
             Zone::InPlay(p),
             Zone::Tavern(p),
+            Zone::IslandMat(p),
+            Zone::VillageMat(p),
+            Zone::Stranded(p),
+            Zone::Waiting(p),
             Zone::Aside(p),
             Zone::PossessedTrash(p),
         ]);
@@ -229,10 +233,11 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
         }
         unplaced += u16::from(obs.unknown(c));
     }
-    let places: u16 = [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o)]
-        .into_iter()
-        .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
-        .sum();
+    let places: u16 =
+        [Zone::Hand(o), Zone::Deck(o), Zone::Discard(o), Zone::VillageMat(o), Zone::Waiting(o), Zone::Stranded(o)]
+            .into_iter()
+            .map(|z| obs.size(z) - s.kinds.slots().map(|k| u16::from(obs.known(z, s.id(k)))).sum::<u16>())
+            .sum();
     if places != unplaced {
         return Err(format!("P{} observes {places} places it cannot fill and {unplaced} unplaced cards", v.index()));
     }
@@ -484,11 +489,11 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
 
 /// What the viewer can see of the zones, read from the true state without `observe`: the
 /// decision and, at the viewer's own decision, its legal choices; every zone's size; the public
-/// zones; the tops of the discard piles; the viewer's own hand and discard pile; and of every
-/// deck, who has seen each position and the kind of those the viewer has seen. The last are the
-/// engine's own marks, so a difference in them alone is no evidence that the viewer can tell
-/// (`Visible::but_the_decks`). The seen marks of hands and discard piles are left out on
-/// purpose: they are what is under test. What a
+/// zones; the tops of the discard piles; the viewer's own hand, discard pile, Native Village mat
+/// and set-aside cards; and of every deck and of the cards that wait set aside, who has seen each
+/// and the kind of those the viewer has seen. The last are the engine's own marks, so a difference
+/// in them alone is no evidence that the viewer can tell (`Visible::but_the_marks`). The seen marks
+/// of hands, discard piles and that mat are left out on purpose: they are what is under test. What a
 /// step showed and then hid again (a card revealed and returned, a hand shown, cards revealed
 /// and discarded) is read apart, from the steps themselves (`step_seen`), and the public
 /// counters by `counter_differing`.
@@ -501,14 +506,18 @@ struct Visible {
     tops: [Option<Slot>; Player::COUNT],
     own: Vec<u8>,
     decks: Vec<(bool, bool, bool, Option<Slot>)>,
+    /// Sorted: which of two cards of a group the viewer has not seen is which does not show.
+    waiting: Vec<(Group, bool, bool, Option<Slot>)>,
 }
 
 impl Visible {
-    /// Whether two worlds look the same but for the marks of the decks.
-    fn but_the_decks(&self, other: &Visible) -> bool {
-        let Visible { decision, legal, sizes, public, tops, own, decks: _ } = self;
+    /// Whether two worlds look the same but for the marks of the decks and of the cards that wait.
+    fn but_the_marks(&self, other: &Visible) -> bool {
+        let Visible { decision, legal, sizes, public, tops, own, decks: _, waiting } = self;
+        let groups = |w: &[(Group, bool, bool, Option<Slot>)]| w.iter().map(|w| w.0).collect::<Vec<_>>();
         (decision, legal, sizes, public, tops, own)
             == (&other.decision, &other.legal, &other.sizes, &other.public, &other.tops, &other.own)
+            && groups(waiting) == groups(&other.waiting)
     }
 }
 
@@ -518,10 +527,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let mut public = Vec::new();
     let mut decks = Vec::new();
     for p in players {
-        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p)] {
+        for at in [Loc::Hand(p), Loc::Deck(p), Loc::Discard(p), Loc::VillageMat(p), Loc::Stranded(p)] {
             sizes.push(s.zones.size(at));
         }
-        for at in [Loc::InPlay(p), Loc::Tavern(p), Loc::Aside(p), Loc::PossessedTrash(p)] {
+        for at in [Loc::InPlay(p), Loc::Tavern(p), Loc::IslandMat(p), Loc::Aside(p), Loc::PossessedTrash(p)] {
             public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
         }
         let deck = &s.zones.own[p.index()].deck;
@@ -533,17 +542,30 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer)]
+    let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
         .collect();
+    let waits = |p: Player| {
+        let of = s.zones.waiting.as_slice().iter().filter(move |w| w.group.owner() == p);
+        of.filter_map(|w| w.card.card().map(|(k, _)| k.index() as u8))
+    };
+    own.extend(waits(viewer));
     // While P1's turn is controlled, P1's hand and the cards picked so far are open to the
     // controller (Dominion-Alchemy-Rules p.5).
     let other = viewer.other();
     if s.turn.kind == TurnKind::Possessed && s.turn.player == other && s.turn.controller == viewer {
         own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Hand(other), k)));
         own.extend(s.kinds.slots().map(|k| s.zones.selected(other).get(k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::VillageMat(other), k)));
+        own.extend(s.kinds.slots().map(|k| s.zones.count(Loc::Stranded(other), k)));
+        own.extend(waits(other));
     }
+    let mut waiting: Vec<_> = (s.zones.waiting.as_slice().iter())
+        .filter_map(|w| w.card.card().map(|(k, seen)| (w.group, k, seen)))
+        .map(|(g, k, seen)| (g, seen.by(Player::P0), seen.by(Player::P1), seen.by(viewer).then_some(k)))
+        .collect();
+    waiting.sort_unstable();
     let decision = s.decision();
     Visible {
         decision,
@@ -553,6 +575,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         tops: players.map(|p| s.zones.own[p.index()].discard_top),
         own,
         decks,
+        waiting,
     }
 }
 
@@ -792,7 +815,15 @@ impl Read {
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
             if matches!(
                 e.verb,
-                TAKEN | TAKEN_OPENLY | LEFT_PILE | LEFT_HAND | PUT_ON_DECK | GROUP_SHOWN_OUT | GROUP_GONE
+                TAKEN
+                    | TAKEN_OPENLY
+                    | TAKEN_TO_MAT
+                    | CAME_BACK
+                    | LEFT_PILE
+                    | LEFT_HAND
+                    | PUT_ON_DECK
+                    | GROUP_SHOWN_OUT
+                    | GROUP_GONE
             ) {
                 continue;
             }
@@ -828,7 +859,7 @@ struct Shown {
     /// looked at by the other player. The cards the discard pile held, for a shuffle.
     moved: u16,
     /// The deck position, counted from the bottom, of the one card an act showed in a deck
-    /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`).
+    /// (`LOOK`, `IN_PLACE`), or that a card left (`TAKEN`, `TAKEN_OPENLY`, `TAKEN_TO_MAT`).
     at: Option<u16>,
 }
 
@@ -852,6 +883,8 @@ enum Place {
     InPlay,
     /// Turned up from the deck and still in the open group.
     TurnedUp,
+    /// Among the cards that wait set aside face down.
+    Waiting,
     Discard,
     /// The turn's play counts, for a play that moves no card.
     PlayCounts,
@@ -890,7 +923,11 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
                 (GROUP_GONE, Place::TurnedUp) => Place::Discard,
                 (TAKEN, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand,
                 (TAKEN_OPENLY, Place::Deck(ix)) if e.at == Some(ix) => Place::Nowhere,
-                (TAKEN | TAKEN_OPENLY, Place::Deck(ix)) if e.at.is_some_and(|at| at < ix) => Place::Deck(ix - 1),
+                (TAKEN_TO_MAT, Place::Deck(ix)) if e.at == Some(ix) => Place::Rest,
+                (TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT, Place::Deck(ix)) if e.at.is_some_and(|at| at < ix) => {
+                    Place::Deck(ix - 1)
+                }
+                (CAME_BACK, Place::Waiting) if e.cards.iter().all(|(k, _)| x.cards.get(k) > 0) => Place::Hand,
                 // One card of the kind on top was all the top proved, and it may be the one that
                 // left.
                 (LEFT_PILE, Place::Discard)
@@ -911,6 +948,7 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
             }
             PLAY | PLAY_AGAIN => Place::InPlay,
             REVEALED => Place::TurnedUp,
+            LOOKED_WAITING => Place::Waiting,
             "discard face up" | TOP | TOGETHER => Place::Discard,
             PLAY_SUPPLY | PLAY_ASIDE => Place::PlayCounts,
             _ => Place::Rest,
@@ -1031,6 +1069,18 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Draw { player, .. } if possessed(player) => {
             (DRAWN_POSSESSED, player, arrived(before, after, Loc::Hand(player)))
         }
+        Step::TopToVillage { player } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::VillageMat(player)))
+        }
+        Step::SetAsideDown { player, to, .. } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, to))
+        }
+        Step::Return { group, .. } if possessed(group.owner()) => {
+            let player = group.owner();
+            (CAME_BACK, player, arrived(before, after, Loc::Hand(player)))
+        }
+        // Public, on a face-up mat.
+        Step::ToMat { player, mat, .. } => ("put on the mat", player, arrived(before, after, mat)),
         Step::LookDiscard { player } if possessed(player) => {
             ("look at the discard pile", player, all(Loc::Discard(player)))
         }
@@ -1054,6 +1104,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             ("gain", player, c)
         }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
+        Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
         Step::TrashSelected { from } => {
             let player = from.owner()?;
             ("trash", player, trashed(player))
@@ -1227,6 +1278,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
         let piles = [Player::P0, Player::P1]
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
         let (mut face_up, mut open) = (None, None);
+        let to_mat = matches!(top, Frame::Engine(EngineFrame::Step(Step::TopToVillage { .. })));
         let mut gone = [Vec::new(), Vec::new()];
         if top.asking(s).is_none() {
             match top {
@@ -1290,11 +1342,13 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     top.proceed(s, &mut steps, chance);
                     let player = s.turn.player;
                     shown.push(Shown { verb: TURN, player, cards: Counts::default(), moved: 0, at: None });
-                    // The possessor sees the hand (Dominion-Alchemy-Rules p.5), also when the turn
-                    // offers nothing and passes within the step.
+                    // The possessor sees the hand and the cards that lie face down
+                    // (Dominion-Alchemy-Rules p.5, Q-0062), also when the turn offers nothing and
+                    // passes within the step.
                     if s.turn.kind == TurnKind::Possessed && player != viewer {
                         let hand = all(s, Loc::Hand(player));
                         shown.push(Shown { verb: OPEN_HAND, player, cards: hand, moved: 0, at: None });
+                        shown.extend(looked_face_down(s, player));
                     }
                 }
                 Frame::Engine(EngineFrame::CleanupDiscard) => {
@@ -1344,6 +1398,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
             }
             let openly = open.is_some_and(|e: Shown| e.player == p && e.cards.total() == deck.saturating_sub(left));
             let verb = if openly { TAKEN_OPENLY } else { TAKEN };
+            let verb = if to_mat { TAKEN_TO_MAT } else { verb };
             if left > deck && size >= discard {
                 let at = Some(deck);
                 shown.push(Shown { verb: PUT_ON_DECK, player: p, cards: Counts::default(), moved: 0, at });
@@ -1422,6 +1477,40 @@ const LEFT_PILE: &str = "taken from the discard pile";
 /// The marker `step_seen` puts where cards left a hand by an act that shows them: played,
 /// discarded face up, trashed, set aside, or put onto the deck openly.
 const LEFT_HAND: &str = "taken from the hand face up";
+
+/// Cards the possessed player put face down in a possessed turn: on the Native Village mat, or set
+/// aside by Haven.
+const DOWN_POSSESSED: &str = "put face down under possession";
+
+/// The cards of a player that lie face down from earlier turns and stay there: the Native Village
+/// mat, and those set aside that nothing brings back. The possessor sees them when the possessed
+/// turn starts (Dominion-Alchemy-Rules p.5, Q-0062).
+const LOOKED: &str = "look at the face-down cards";
+
+/// Those that wait for an effect to bring them back, seen at the same time.
+const LOOKED_WAITING: &str = "look at the cards that wait set aside";
+
+/// The marker `step_seen` puts where the possessor saw such cards come back to the hand.
+const CAME_BACK: &str = "back from the cards set aside";
+
+/// What the possessor of a turn of `p` sees of `p`'s face-down cards when the turn starts.
+fn looked_face_down(s: &State, p: Player) -> impl Iterator<Item = Shown> {
+    let stay = all(s, Loc::Stranded(p)).iter().fold(all(s, Loc::VillageMat(p)), |c, (k, n)| c.with(k, c.get(k) + n));
+    [(LOOKED, stay), (LOOKED_WAITING, all(s, Loc::Waiting(Group::haven(p))))]
+        .into_iter()
+        .filter(|(_, cards)| cards.total() > 0)
+        .flat_map(move |(verb, cards)| {
+            let each: Vec<Counts> = match verb {
+                LOOKED_WAITING => cards.iter().map(|(k, n)| Counts::default().with(k, n)).collect(),
+                _ => vec![cards],
+            };
+            each.into_iter().map(move |cards| Shown { verb, player: p, cards, moved: 0, at: None })
+        })
+}
+
+/// The marker `step_seen` puts where a card left a deck for a mat, face down, with the position it
+/// left: a mark on it goes with it, and stays there.
+const TAKEN_TO_MAT: &str = "taken from the deck to a mat";
 
 /// An Event bought (`view::Entry::Bought`).
 const BOUGHT: &str = "buy an Event";
@@ -1537,7 +1626,7 @@ fn in_one_hand(read: &Read) -> Read {
             if whole {
                 acts.clear();
             }
-            let arrives = matches!(x.verb, DRAWN_POSSESSED | "reveal into the hand");
+            let arrives = matches!(x.verb, DRAWN_POSSESSED | LOOKED_WAITING | "reveal into the hand");
             let all = acts.entry(if whole || arrives { IN_HAND } else { x.verb }).or_default();
             *all = x.cards.iter().fold(*all, |all, (k, n)| all.with(k, all.get(k) + n));
         }
@@ -1594,15 +1683,25 @@ enum Apart {
 /// Whether the two worlds mark for the viewer different cards at one position of a deck that the
 /// step left in its place, and no act of either showed one there. The worlds looked the same to
 /// the viewer before the step, so such a mark came from nothing it saw, whatever else tells the
-/// worlds apart. A deck that a shuffle of the step changed is not compared.
+/// worlds apart. A deck that a shuffle of the step changed is not compared. The other
+/// player's cards that wait set aside are compared the same way: only a turn the viewer controls
+/// shows it one.
 fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
     [Player::P0, Player::P1].into_iter().any(|p| {
         let acts = || reads.iter().flat_map(|r| &r.shown).filter(|e| e.player == p);
+        let [x, y] = worlds.map(|s| {
+            let of = s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p);
+            of.filter_map(|w| w.card.card().filter(|(_, seen)| seen.by(viewer)).map(|(k, _)| (w.group, k))).collect()
+        }) as [Vec<(Group, Slot)>; 2];
+        if p != viewer && x != y && !acts().any(|e| matches!(e.verb, LOOKED_WAITING | DOWN_POSSESSED)) {
+            return true;
+        }
         if acts().any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED)) {
             return false;
         }
         let decks = worlds.map(|s| &s.zones.own[p.index()].deck);
-        let touched = acts().filter(|e| matches!(e.verb, TAKEN | TAKEN_OPENLY | PUT_ON_DECK)).filter_map(|e| e.at);
+        let touched =
+            acts().filter(|e| matches!(e.verb, TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT | PUT_ON_DECK)).filter_map(|e| e.at);
         let still = touched.chain(decks.map(|d| d.len)).min().unwrap_or(0);
         let shown: Vec<Place> = reads
             .iter()
@@ -1629,8 +1728,8 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
         // An act that does not last can still have ended a mark of the hand (a top discarded from
         // it, then shuffled), so it explains a difference anywhere but in the decks.
-        if va != vb && va.but_the_decks(&vb) && ra == rb || marked_unshown([a, b], viewer, [&ra, &rb]) {
-            Err("the marks of a deck tell the worlds apart, and no act of the step showed the viewer why")
+        if va != vb && va.but_the_marks(&vb) && ra == rb || marked_unshown([a, b], viewer, [&ra, &rb]) {
+            Err("the marks of a deck or of the set-aside cards tell the worlds apart, and no act of the step showed the viewer why")
         } else {
             Ok(Apart::Observed)
         }
@@ -2783,6 +2882,7 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
             window(When::Discard, About::Moved(k)),
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -2805,7 +2905,8 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver(Outcome { moved: 1, card: Some(k) }),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
             window(When::Gain, About::Moved(k)),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
@@ -4062,6 +4163,106 @@ mod tests {
         };
         assert_eq!(run(&[]), Ok(Some(Apart::Forgotten { famine: false })));
         assert_eq!(run(&[id::VILLAGE; 5]), Ok(Some(Apart::Observed)));
+    }
+
+    /// The possessor sees the card a Haven of the possessed player holds, also when the turn passes
+    /// within the step. The card comes back to the hand and goes the way of the hand: the discard
+    /// pile's marks hold it, and a shuffle after the Clean-up forgets it.
+    #[test]
+    fn a_card_seen_waiting_is_followed_back_to_the_hand() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let (e, c) = (id::ESTATE, id::CURSE);
+        let run = |deck: &[CardId]| {
+            let worlds = [(e, c), (c, e)].map(|(held, other)| {
+                let mut g = Game::with(&["Possession", "Haven", "Village"], Rules { auto_single: true }, 17);
+                g.next_turn();
+                g.arrange(P1, &[id::HAVEN, held], &[id::COPPER; 12], &[], &[]);
+                g.action_phase();
+                g.play(id::HAVEN);
+                g.play(held);
+                g.next_turn();
+                g.arrange(P0, &[id::POSSESSION, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+                g.action_phase();
+                g.play(id::POSSESSION);
+                g.until(P0, Phase::Buy);
+                g.arrange(P1, &[e, e, e, c, c], deck, &[], &[e, e, c, c, other]);
+                g.hide_discard(P1);
+                g.set_debt(P1, 2);
+                g.s
+            });
+            assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+            let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+            let step = |s: &State| {
+                let d = s.decision().expect("P0's Buy decision");
+                let (x, _, shown, _) = world_step(s, &chance, Choice::Stop).expect("P0 ends its turn");
+                (x, Read { answer: public_answer(&d, Choice::Stop), shown })
+            };
+            let [(a, ra), (b, rb)] = [step(&worlds[0]), step(&worlds[1])];
+            let looked = |r: &Read| r.shown.iter().find(|e| e.verb == LOOKED_WAITING).map(|e| e.cards);
+            assert!(looked(&ra).is_some() && looked(&ra) != looked(&rb), "P0 saw the two cards");
+            ([a, b], [ra, rb])
+        };
+        let ([a, b], reads) = run(&[]);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Forgotten { famine: false })));
+        let ([a, b], reads) = run(&[id::VILLAGE; 5]);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        let unmarked = [a, b].map(|mut s| {
+            s.zones.own[P1.index()].discard_seen = Counts::default();
+            s
+        });
+        assert!(verdict(&unmarked[0], &unmarked[1], P0, &reads).is_err(), "the pile lost what P0 saw");
+    }
+
+    /// The engine's mark on a card that waits set aside is no evidence that the viewer saw it.
+    #[test]
+    fn a_waiting_card_only_the_marks_show_fails_the_pair() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let held = [id::ESTATE, id::CURSE];
+        let worlds = held.map(|held| {
+            let mut g = Game::new(&["Haven"]);
+            g.next_turn();
+            g.arrange(P1, &[id::HAVEN, id::ESTATE, id::CURSE], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::HAVEN);
+            g.play(held);
+            g.s
+        });
+        let quiet = [Read::default(), Read::default()];
+        assert_eq!(verdict(&worlds[0], &worlds[1], P0, &quiet), Ok(None), "P0 sees a card set aside, not which");
+        let [a, b] = worlds.map(|mut s| {
+            let w = &mut s.zones.waiting.as_mut_slice()[0];
+            let (k, _) = w.card.card().expect("the card Haven holds");
+            w.card = Cell::known(k, crate::zones::Seen::BOTH);
+            s
+        });
+        let with = |acts: [&[Shown]; 2]| {
+            let [x, y] = acts.map(|shown| Read { answer: None, shown: shown.to_vec() });
+            verdict(&a, &b, P0, &[x, y])
+        };
+        let looked = held.map(|c| ev(LOOKED_WAITING, P1, one(a.slot_of(c).expect("a card of the game"))));
+        let hand = ev("reveal the hand", P1, one(Slot::FIRST));
+        assert!(with([&[], &[]]).is_err_and(|what| what.starts_with("the marks of a deck")));
+        assert!(with([&[looked[0]], &[looked[0]]]).is_err(), "the act showed the same card in both worlds");
+        assert!(with([&[hand], &[]]).is_err(), "another act tells the worlds apart");
+        assert_eq!(with([&[looked[0]], &[looked[1]]]), Ok(Some(Apart::Observed)));
+    }
+
+    /// A card shown on a deck and then put on a mat keeps its mark there, whatever the hand and the
+    /// discard pile do later; one shown under it moves down.
+    #[test]
+    fn a_card_shown_on_the_deck_is_followed_to_the_mat() {
+        let p = Player::P1;
+        let at = |verb, ix| Shown { at: Some(ix), ..ev(verb, p, Counts::default()) };
+        let shown = [
+            at(IN_PLACE, 7),
+            at(IN_PLACE, 6),
+            at(TAKEN_TO_MAT, 6),
+            at(TAKEN_TO_MAT, 6),
+            ev(CLEANUP, p, Counts::default()),
+            Shown { moved: 4, ..ev(SHUFFLE, p, Counts::default()) },
+        ];
+        assert_eq!(places(&shown)[..2], [Place::Rest, Place::Rest]);
+        assert_eq!(places(&shown[..3])[..2], [Place::Deck(6), Place::Rest]);
     }
 
     /// Two worlds in which P1 holds the first card of each list and its deck the others, the top card
