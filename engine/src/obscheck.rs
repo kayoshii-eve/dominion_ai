@@ -4226,7 +4226,7 @@ mod tests {
                 g.action_phase();
                 g.play(id::POSSESSION);
                 g.until(P0, Phase::Buy);
-                g.arrange(P1, &[e, e, e, c, c], deck, &[], &[e, e, c, c, other]);
+                g.arrange(P1, &[e, e, e, c, c], deck, &[], &[other, e, e, c, c]);
                 g.hide_discard(P1);
                 g.set_debt(P1, 2);
                 g.s

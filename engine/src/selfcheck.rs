@@ -4429,13 +4429,18 @@ mod tests {
     /// War trashes a Treasure Map it turned up: one card trashed, by the Hex, and no map played.
     #[test]
     fn a_map_that_war_trashes_is_counted_once() {
-        let mut g = kit::Game::new(&["Werewolf", "Treasure Map"]);
-        g.arrange(kit::P0, &[id::WEREWOLF], &[id::COPPER; 6], &[], &[]);
-        g.arrange(kit::P1, &[], &[id::COPPER, id::TREASURE_MAP, id::COPPER], &[], &[]);
-        g.set_hexes(&[id::WAR]);
-        g.action_phase();
-        g.until(kit::P0, Phase::Night);
-        let (game, _) = checked(g, &[kit::card(id::WEREWOLF)], 1);
+        // The record starts from the whole Hex deck, so the seed picks the Hex.
+        let turns_war_over = (0..200).find_map(|seed| {
+            let mut g = kit::Game::with(&["Werewolf", "Treasure Map"], Rules::default(), seed);
+            g.arrange(kit::P0, &[id::WEREWOLF], &[id::COPPER; 6], &[], &[]);
+            g.arrange(kit::P1, &[], &[id::COPPER, id::TREASURE_MAP, id::COPPER], &[], &[]);
+            g.action_phase();
+            g.until(kit::P0, Phase::Night);
+            let start = g;
+            g.play(id::WEREWOLF);
+            (g.hex_discard() == [id::WAR]).then_some(start)
+        });
+        let (game, _) = checked(turns_war_over.expect("a seed with War"), &[kit::card(id::WEREWOLF)], 1);
         assert_eq!(game.failure, None);
         assert_eq!(game.trashes.by, [0, 1]);
         assert_eq!(game.mats.expect("a map in the kingdom").counts.alone, 0);
