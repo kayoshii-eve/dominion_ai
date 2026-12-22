@@ -358,7 +358,7 @@ Q-0019 の2つの答えの比べ（誤った変種ではない）:
 | 4 | Overlord と Debt の返済 | 1（`Step::Become`、`Plan::become_card`、`State::acting_as`、`Zones::act_as` を消し、`play_supply` に移す）、6 のうち Overlord の `allows`（Command と Duration の除外）、7（`PayDebt` を返せる決定に置く。turn-structure の手順 6） | P6（Overlord の合法な手）、P7（Band of Misfits と Overlord の双子）、T9 のうち作ったコストでの単体、Debt の返済の単体 | Q-0021（Debt をどの決定で返せるか） |
 | 5 | Inheritance と Way of the Mouse | 2（`inherited_by`、`behavior_of` と `types_of` の Estate の扱い。turn-structure の W3、7.5、10.2）、3（`This::Aside` と `Step::PlayAside` が脇の記録を名指す）、6 のうち Inheritance の `allows` | P7（Estate と Way of the Mouse の双子）、P9（T7）、P2（脇の記録が残る）、P4（T2）、T8（Band of Misfits の分と Estate の分）、Q-0019 の答えに合わせた P1 | Q-0019（Way of the Mouse の札の使用の Way）、Q-0022（Adventures のトークン） |
 
-この群の後は、Reserve の札と Trait と Landmark、次に Nocturne の札の順に進める計画である。
+この群の後は、Reserve の札と Landmark、次に Nocturne の札の順に進める計画である。
 
 ## 確かめていないこと
 

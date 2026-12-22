@@ -1117,6 +1117,7 @@ impl Paused for EngineFrame {
                 }
             }
             EngineFrame::Playing { me, follow, lasts } => {
+                steps.followed(follow < self::follow(s, me.card));
                 s.behavior(me.card).play(&*s, steps, me);
                 if !lasts {
                     steps.drop_lasting();
@@ -1350,21 +1351,21 @@ fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance
 
 /// Turn-structure 10.2 to 10.5: hand and every in-play card that does not stay go to the
 /// discard pile at once, the next hand is drawn, the end-of-turn window opens, the turn ends.
+/// Of the in-play cards, those of a Reckless pile go to that pile (DomPlunder p.8). They are
+/// discarded and then returned; they move before the rest because nothing can act between the
+/// two, so that the top `Chance` draws is a card that is still in the discard pile.
 fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
-    let reckless = s
-        .landscapes
-        .traits
-        .as_slice()
-        .iter()
-        .any(|&(_, i)| Impl::of(s.landscape_id(i)).and_then(Impl::trait_rule).is_some_and(|t| t.return_from_play));
-    if reckless {
-        todo!("Clean-up returning Reckless cards to their pile: the probe unit (DomPlunder p.8)")
-    }
     let p = s.turn.player;
     let tokens = &mut s.tokens[p.index()];
     s.fate.boons_discard |= tokens.kept_boons;
     tokens.kept_boons = 0;
     let hosts = s.pending.hosts();
+    let traits = s.landscapes.traits;
+    for &(pile, _) in traits.as_slice() {
+        if s.traits_of(pile).any(|t| t.return_from_play) {
+            steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+        }
+    }
     apply(s, p, Move::Cleanup(hosts), chance);
     steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw }));
     steps.push(Frame::Engine(window(When::TurnEnd, p, About::Nothing)));
@@ -1571,6 +1572,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             moved_with_window(s, steps, chance, player, Move::Trash(card, from), When::Trash)
         }
         Step::Discard { player, card, from } => {
+            assert!(
+                !matches!(from, Loc::InPlay(_)) || s.traits_of(card).all(|t| !t.return_from_play),
+                "a card that returns to its pile when discarded from play, discarded outside Clean-up: return it here"
+            );
             moved_with_window(s, steps, chance, player, Move::Discard(card, from), When::Discard)
         }
         Step::Topdeck { player, card } => apply(s, player, Move::Topdeck(card), chance),
@@ -1759,14 +1764,8 @@ fn offers_way(s: &State, me: Me, played: Slot) -> bool {
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).
-fn follow(s: &State, played: Slot) -> u8 {
-    let traits = s.landscapes.traits.as_slice().iter().filter(|&&(pile, _)| pile == played);
-    traits
-        .filter_map(|&(_, i)| Impl::of(s.landscape_id(i)).and_then(Impl::trait_rule))
-        .map(|t| t.follow)
-        .max()
-        .unwrap_or(1)
-        .max(1)
+pub(crate) fn follow(s: &State, played: Slot) -> u8 {
+    s.traits_of(played).map(|t| t.follow).max().unwrap_or(1).max(1)
 }
 
 macro_rules! engine_into {

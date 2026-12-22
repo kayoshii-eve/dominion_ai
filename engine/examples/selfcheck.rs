@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     let n = arg(4, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
         panic!(
-            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse) or 35 (and Inheritance), not {n}",
+            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse), 35 (and Inheritance) or 36 (and the Traits), not {n}",
             KINGDOM_CARDS.len()
         )
     });

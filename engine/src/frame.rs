@@ -93,6 +93,12 @@ pub(crate) struct Measure {
     pub(crate) extra_turns_not_taken: [usize; 2],
     /// The longest queue of extra turns waiting (`ExtraTurns::queue`, capacity 4).
     pub(crate) queue: usize,
+    /// Times a play followed its card's own instructions, and those of them that were not the
+    /// play's first (Reckless).
+    pub(crate) followed: u64,
+    pub(crate) followed_again: u64,
+    /// Cards returned from play to their pile (Reckless).
+    pub(crate) returned: u64,
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -171,6 +177,21 @@ impl Steps {
         let mut d = self.deferred.inline.as_slice().to_vec();
         d.extend(&self.deferred.more);
         d.iter().filter(|e| e.frame.is_none()).count()
+    }
+
+    /// A play follows its card's instructions, `again` when it has followed them before.
+    pub(in crate::kernel) fn followed(&mut self, again: bool) {
+        if let Some(m) = &mut self.measure {
+            m.followed += 1;
+            m.followed_again += u64::from(again);
+        }
+    }
+
+    /// Clean-up returned `n` cards from play to their pile.
+    pub(in crate::kernel) fn returned(&mut self, n: u8) {
+        if let Some(m) = &mut self.measure {
+            m.returned += u64::from(n);
+        }
     }
 
     /// A turn of `kind` started. When measuring, an extra turn is counted.
