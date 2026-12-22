@@ -1025,7 +1025,7 @@ expect stone_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
   "the_stone_record_reports_a_wrong_count"
 expect potion_record_blind "test result: FAILED" \
-  "edit src/selfcheck.rs 's/cost\.potion != potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
+  "edit src/selfcheck.rs 's/cost\.potion\) != potion => Some\(card\),/cost.debt > 99) != potion => Some(card),/'" \
   "a_potion_cost_among_the_choices_up_to_coins_is_reported"
 expect potion_not_spent_by_a_purchase "test result: FAILED" \
   "edit src/turn.rs 's/t\.potions = t\.potions\.saturating_sub\(cost\.potion as u8\);//'" \
