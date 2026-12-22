@@ -200,14 +200,15 @@ const SEASIDE: [&str; 13] = [
 ];
 
 /// `SEASIDE_POOL` and the Adventures cards that needed nothing new of the kernel: pool 46.
-pub const ADVENTURES_A_POOL: [&str; 55] = joined(&SEASIDE_POOL, &ADVENTURES_A);
+pub const ADVENTURES_A_POOL: [&str; 60] = joined(&SEASIDE_POOL, &ADVENTURES_A);
 
-const ADVENTURES_A: [&str; 3] = ["Treasure Trove", "Artificer", "Magpie"];
+const ADVENTURES_A: [&str; 8] =
+    ["Treasure Trove", "Artificer", "Magpie", "Trade", "Dungeon", "Amulet", "Guide", "Transmogrify"];
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
 /// that keep a number keep their games. Druid and the Seaside cards meet only here.
-pub const EVERY_CARD: [&str; 56] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &ADVENTURES_A);
+pub const EVERY_CARD: [&str; 61] = joined(&joined::<53>(&DRUID_POOL, &SEASIDE), &ADVENTURES_A);
 
 const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
@@ -546,7 +547,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 10] = [
+const TRASHING: [(CardId, u8); 13] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -557,6 +558,9 @@ const TRASHING: [(CardId, u8); 10] = [
     (id::SALVAGER, 0),
     (id::LOOKOUT, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::TRADE, 0),
+    (id::AMULET, 2),
+    (id::TRANSMOGRIFY, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -610,8 +614,9 @@ impl TrashRecord {
 /// The Duration cards that owe one effect a play at the start of their owner's next turn, and
 /// that effect, written out here apart from the cards, whose registrations the record judges:
 /// Actions, Buys, coins, cards drawn, cards discarded (`docs/rules/cards/seaside.md`). Tactician
-/// owes it only for a play that discards a hand, and Outpost owes none.
-const OWING: [(CardId, [i64; 5]); 8] = [
+/// owes it only for a play that discards a hand, and Outpost owes none. Amulet owes a choice
+/// (`docs/rules/cards/adventures.md`).
+const OWING: [(CardId, [i64; 5]); 10] = [
     (id::CARAVAN, [0, 0, 0, 1, 0]),
     (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
     (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
@@ -620,6 +625,9 @@ const OWING: [(CardId, [i64; 5]); 8] = [
     (id::TIDE_POOLS, [0, 0, 0, 0, 2]),
     (id::ASTROLABE, [0, 1, 1, 0, 0]),
     (id::TACTICIAN, [1, 1, 0, 5, 0]),
+    (id::DUNGEON, [0, 0, 0, 2, 2]),
+    // Its effect is a choice, counted as the window takes it (`OwedRecord::see`).
+    (id::AMULET, [0, 0, 0, 0, 0]),
 ];
 
 /// The start-of-turn effects the Durations owe each player, read from the plays and discards of
@@ -640,6 +648,12 @@ struct OwedRecord {
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
     /// what its player had then.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
+    /// In the open window: the coins and the trashes Amulet's choices took, and the calls of
+    /// Guide and of Transmogrify, which change the hand by another rule than a trash.
+    gift_coins: i64,
+    gift_trashes: i64,
+    guides: u8,
+    transmogrifies: u8,
 }
 
 impl OwedRecord {
@@ -652,6 +666,16 @@ impl OwedRecord {
     fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
         if let (Asker::Card(id::THRONE_ROOM), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
             self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_)))));
+        }
+        if self.due.is_empty() {
+            return;
+        }
+        match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => self.gift_coins += 1,
+            (Asker::Card(id::AMULET), 0, Choice::Mode(1)) => self.gift_trashes += 1,
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::GUIDE)) => self.guides += 1,
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::TRANSMOGRIFY)) => self.transmogrifies += 1,
+            _ => {}
         }
     }
 
@@ -740,13 +764,27 @@ impl OwedRecord {
             sum.iter_mut().zip(effect).for_each(|(total, e)| *total += n * e);
         }
         let [actions, buys, coins, drawn, discarded] = sum;
+        let coins = coins + std::mem::take(&mut self.gift_coins);
+        let trashes = std::mem::take(&mut self.gift_trashes);
+        let (guides, transmogrifies) = (std::mem::take(&mut self.guides), std::mem::take(&mut self.transmogrifies));
         let has = [now.actions, now.buys, now.coins + at.debt - now.debt];
         let due = [1 + actions, 1 + buys, coins];
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
         }
-        let gone = discarded + at.tavern - now.tavern;
-        let hand = at.hand + drawn - gone;
+        // Transmogrify's gain to hand depends on the pile it takes; Guide replaces the hand, so
+        // its count is checked only when no other effect can follow it.
+        let (gone, hand) = if transmogrifies > 0 {
+            return None;
+        } else if guides > 0 {
+            if !owed.is_empty() || trashes > 0 || at.tavern - now.tavern != i64::from(guides) {
+                return None;
+            }
+            (0, (at.hand + at.to_draw).min(5))
+        } else {
+            let gone = discarded + trashes + at.tavern - now.tavern;
+            (gone, at.hand + drawn - gone)
+        };
         (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
             .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
     }
@@ -1966,7 +2004,7 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
 /// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
 /// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
-/// in two, left out in the same way.
+/// in two, left out in the same way; then the Event Trade in the same way.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -2017,6 +2055,12 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     }
     if ways.contains(&"Tomb") && rng.below(2) == 1 {
         let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
+        if with.capacity().is_ok() {
+            k = with;
+        }
+    }
+    if ways.contains(&"Trade") && rng.below(2) == 1 {
+        let with = k.with_landscape("Trade").expect("the Event the run loop runs");
         if with.capacity().is_ok() {
             k = with;
         }
@@ -3824,19 +3868,19 @@ mod tests {
             OwedRecord { due, ..OwedRecord::default() }.opened(7, &now)
         };
         let all = OWING.map(|(c, _)| (c, 1));
-        let full = Counters { hand: 6, ..at };
-        // Two coins of the four pay Debt, and one Ratcatcher is called: 6 + 10 - 4 - 1 cards.
-        let now = Counters { actions: 3, buys: 4, coins: 2, debt: 1, hand: 11, to_draw: 3, tavern: 1 };
-        assert_eq!(opened(&all, Counters { to_draw: 10, ..full }, now), None);
+        let full = Counters { hand: 8, ..at };
+        // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 12 - 6 - 1 cards.
+        let now = Counters { actions: 3, buys: 4, coins: 2, debt: 1, hand: 13, to_draw: 3, tavern: 1 };
+        assert_eq!(opened(&all, Counters { to_draw: 12, ..full }, now), None);
         let wrong = [
             Counters { actions: 2, ..now },
             Counters { buys: 3, ..now },
             Counters { coins: 4, ..now },
-            Counters { hand: 13, ..now },
+            Counters { hand: 15, ..now },
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, Counters { to_draw: 10, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, Counters { to_draw: 12, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, at, Counters { hand: 1, ..at }), None);

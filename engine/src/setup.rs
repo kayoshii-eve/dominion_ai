@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 78] = [
+const RUNS: [Runs; 83] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -290,6 +290,20 @@ const RUNS: [Runs; 78] = [
     row(id::ARTIFICER, 4, 2, 0),
     // The draw, the Action, the reveal, `Shown`; then the move to the hand over the gain.
     row(id::MAGPIE, 4, 2, 0),
+    // An Event: bought, it writes the pick, whose answer is the trash and the two gains: 3
+    // frames, below Clean-up's 4.
+    row(id::TRADE, 0, 0, 0).trashes(2),
+    // The Action, the draw, the pick: its discard runs alone. Next turn: the pick under the
+    // draw, or under the shuffle window and the draw again.
+    row(id::DUNGEON, 3, 1, 0).starts(3).pins(1),
+    // The ask; its answer is one step, or the trash ask. Next turn: the ask.
+    row(id::AMULET, 1, 1, 0).starts(1).pins(1).trashes(1),
+    // The draw, the Action, the move to the Tavern mat. Called, the pick under the draw, or
+    // under the shuffle window and the draw again.
+    row(id::GUIDE, 3, 0, 0).starts(2),
+    // The Action, the move. Called, the ask; its answer's trash, then the trash window under
+    // the gain ask.
+    row(id::TRANSMOGRIFY, 2, 0, 0).starts(2).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1107,8 +1121,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            56,
-            "the whole base set, fifteen Seaside cards, Treasure Trove, Artificer, Magpie, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
+            61,
+            "the whole base set, fifteen Seaside cards, Treasure Trove, Artificer, Magpie, Trade, Dungeon, Amulet, Guide, \
+             Transmogrify, Possession, Ratcatcher, Royal Carriage, Band of Misfits, \
              Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
@@ -1156,7 +1171,7 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            if [id::INHERITANCE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) {
+            if [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS, id::TOMB].contains(&r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark: a trigger only.
                 continue;
@@ -1354,6 +1369,16 @@ mod tests {
             "Tide Pools starts",
             "Artificer cont",
             "Magpie cont",
+            "Trade trashes",
+            "Dungeon plan",
+            "Dungeon cont",
+            "Dungeon starts",
+            "Amulet trashes",
+            "Amulet plan",
+            "Amulet cont",
+            "Amulet starts",
+            "Guide starts",
+            "Transmogrify plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
