@@ -22,18 +22,6 @@ fn play(h: Hook<'_, HuntingParty>, me: Me) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Next {
-    owner: Player,
-}
-
-impl Then<HuntingParty> for Next {
-    fn resume(self, h: Hook<'_, HuntingParty>) {
-        h.plan().reveal_in_place(self.owner, 1).after(Shown { owner: self.owner });
-    }
-}
-
-/// When nothing is left to show, the group is discarded and nothing is taken.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Shown {
     owner: Player,
 }
@@ -49,8 +37,9 @@ impl After<HuntingParty> for Shown {
                 p.discard_aside(owner);
             }
             Some(true) => {
+                p.put_back(owner);
                 p.reveal_top(owner, 1);
-                p.then(Next { owner });
+                p.reveal_in_place_again(owner, 1).after(Shown { owner });
             }
             None => {
                 p.discard_aside(owner);
@@ -60,10 +49,8 @@ impl After<HuntingParty> for Shown {
 }
 
 frames!(HuntingParty => enum Frame {
-    then Next(Next),
     after Shown(Shown),
 });
-holds!(Next { owner });
 holds!(Shown { owner });
 
 #[cfg(test)]

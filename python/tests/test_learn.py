@@ -81,6 +81,7 @@ def test_shapes_and_probabilities(rows):
     f = featurize(obs, mask)
     assert [(a.shape, a.dtype) for a in f] == [
         ((n, k), np.int64),
+        ((n, k), np.int64),
         ((n, k, COUNTS), np.float32),
         ((n, k), np.bool_),
         ((n, CONTEXT), np.float32),
@@ -109,6 +110,7 @@ def test_order_of_slots_and_rows(rows):
     slots = random.permuted(np.tile(np.arange(f.card.shape[1]), (len(f.card), 1)), axis=1)
     shuffled = f._replace(
         card=np.take_along_axis(f.card, slots, 1),
+        trait=np.take_along_axis(f.trait, slots, 1),
         counts=np.take_along_axis(f.counts, slots[:, :, None], 1),
         present=np.take_along_axis(f.present, slots, 1),
     )
@@ -130,13 +132,15 @@ def test_absent_slots_have_no_influence(rows):
     card = np.concatenate([f.card, random.integers(0, NO_CARD, (n, extra))], 1)
     counts = np.concatenate([f.counts, random.random((n, extra, COUNTS), np.float32) * 5], 1)
     present = np.concatenate([f.present, np.zeros((n, extra), np.bool_)], 1)
+    trait = np.concatenate([f.trait, np.full((n, extra), NO_CARD)], 1)
     absent = ~present
     assert absent[:, :k].any(), "some rows have fewer kinds than the batch"
     card[absent] = random.integers(0, NO_CARD, absent.sum())
     counts[absent] = random.random((absent.sum(), COUNTS), np.float32) * 5
+    trait[absent] = random.integers(0, NO_CARD, absent.sum())
     model = net()
     log_policy, value = run(model, f)
-    again, value_again = run(model, f._replace(card=card, counts=counts, present=present))
+    again, value_again = run(model, f._replace(card=card, trait=trait, counts=counts, present=present))
     torch.testing.assert_close(again.exp(), log_policy.exp(), atol=1e-6, rtol=1e-5)
     torch.testing.assert_close(value_again, value, atol=1e-5, rtol=1e-5)
 
@@ -162,6 +166,9 @@ def test_features_agree_with_the_row(rows):
         for column, z in enumerate(order):
             assert (f.counts[i, :kinds, column] == row["known"][z, :kinds] / np.float32(10)).all(), zones[column]
         assert (f.counts[i, :kinds, len(zones)] == row["unknown"][:kinds] / np.float32(10)).all()
+        assert (f.counts[i, :kinds, len(zones) + 1] == row["turn_played"][:kinds] / np.float32(10)).all()
+        traits = [int(c) if c >= 0 else NO_CARD for c in row["pile_trait"][:kinds]]
+        assert f.trait[i].tolist() == traits + [NO_CARD] * (f.card.shape[1] - kinds)
         assert (f.counts[i, kinds:] == 0).all()
         turn = int(row["turn_number"])
         expected = [float(p == row["phase"]) for p in range(len(layout.PHASES))]
@@ -174,11 +181,31 @@ def test_features_agree_with_the_row(rows):
             row["turn_player"] == viewer,
             row["subject"] == viewer,
         ]
+        expected += [min(int(row[f"turn_{n}"]), 255) / 10 for n in ("actions", "buys", "coins", "potions")]
         expected += [row["size"][z] / 10 for z in order]
         assert f.context[i].tolist() == np.array(expected, np.float32).tolist()
         asker = int(row["asker"]) if row["asker_kind"] == 1 else NO_CARD
         top = int(row["discard_top"][viewer])
         assert f.context_card[i].tolist() == [asker, top if top >= 0 else NO_CARD]
+
+
+def test_the_fields_of_the_turn_and_the_traits_are_read_and_saturated(rows):
+    obs = rows[0][:4].copy()
+    mask = rows[1][:4]
+    values = {"turn_actions": 3, "turn_buys": 2, "turn_coins": 1000, "turn_potions": 1}
+    for name, value in values.items():
+        obs[:, layout.FIELDS[name].offset] = value
+    for name, value in (("turn_played", 4), ("pile_trait", 7)):
+        obs[:, layout.FIELDS[name].offset + 1] = value
+    f = featurize(obs, mask)
+    after_phase = len(layout.PHASES) + 7
+    np.testing.assert_allclose(f.context[:, after_phase : after_phase + 4], [[0.3, 0.2, 25.5, 0.1]] * 4, rtol=1e-6)
+    np.testing.assert_allclose(f.counts[:, 1, -1], 0.4, rtol=1e-6)
+    assert f.trait[:, 1].tolist() == [7] * 4
+    # The network reads the Trait: taking it away changes the values.
+    model = net()
+    without = f._replace(trait=np.full(f.trait.shape, NO_CARD))
+    assert not torch.equal(run(model, f)[1], run(model, without)[1])
 
 
 def test_every_parameter_gets_a_gradient(rows):
@@ -196,7 +223,8 @@ def test_every_parameter_gets_a_gradient(rows):
 
 def batch_of(card, counts, context, context_card, mask) -> Features:
     present = np.ones(card.shape, np.bool_)
-    return to_torch(Features(card, counts, present, context, context_card, mask))
+    trait = np.full(card.shape, NO_CARD)
+    return to_torch(Features(card, trait, counts, present, context, context_card, mask))
 
 
 def test_the_counts_of_each_slot_are_read():

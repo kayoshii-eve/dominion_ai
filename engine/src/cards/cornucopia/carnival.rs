@@ -32,6 +32,7 @@ impl After<Carnival> for Shown {
             cards[usize::from(i)] = h.state().known_top(owner, i);
         }
         let mut p = h.plan();
+        p.put_back(owner);
         for (i, card) in cards.iter().enumerate().filter(|(_, c)| c.is_some()) {
             if cards[..i].contains(card) {
                 p.reveal_top(owner, 1);

@@ -32,12 +32,6 @@ impl After<Advisor> for Shown {
     }
 }
 
-/// Where the card of kind `card` lies among the top `n` cards of `owner`'s deck.
-fn position(s: &State, owner: Player, card: Slot, n: u8) -> Option<u8> {
-    (0..n).find(|&i| s.known_top(owner, i) == Some(card))
-}
-
-/// `owner` is the Advisor's player; the other player decides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct DiscardOne {
     owner: Player,
@@ -55,14 +49,9 @@ impl Decide<Advisor> for DiscardOne {
         Among::zone(Loc::DeckTop(self.owner, self.shown))
     }
 
-    fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, self.shown).is_some()
-    }
-
     fn resume(self, h: Hook<'_, Advisor>, card: Slot) {
-        let Some(i) = position(h.state(), self.owner, card, self.shown) else { return };
         let mut p = h.plan();
-        p.discard_from_deck(self.owner, i);
+        p.discard(self.owner, card, Loc::DeckTop(self.owner, self.shown));
         for _ in 1..self.shown {
             p.top_to_hand(self.owner);
         }
@@ -165,5 +154,17 @@ mod tests {
             g.action_phase();
         });
         alike(P1, w, 1, playing(&[id::ADVISOR, id::ESTATE]));
+    }
+
+    /// The other player picks the discard with the hand of Advisor's player still unseen.
+    #[test]
+    fn the_hand_is_hidden_from_the_player_who_picks() {
+        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = [id::COPPER; 16];
+            (top[1], top[12]) = (id::ESTATE, y);
+            g.arrange(P0, &[id::ADVISOR, x], &top, &[], &[]);
+            g.action_phase();
+        });
+        alike(P1, w, 0, playing(&[id::ADVISOR]));
     }
 }

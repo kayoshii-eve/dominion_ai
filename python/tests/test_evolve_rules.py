@@ -5,6 +5,7 @@ import itertools
 import json
 import sys
 from argparse import Namespace
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -112,8 +113,9 @@ def test_a_tiny_search_improves_on_a_poor_start_and_repeats_from_its_seed():
 
 @pytest.mark.parametrize("kingdom", KINGDOMS)
 def test_every_task_has_a_bot_that_reaches_its_goal(kingdom):
-    for goal in GOALS:
-        genome = genome_of(kingdom, goal)
+    stored = load()[kingdom]
+    assert {1, 2, 3} <= set(stored) <= set(GOALS)
+    for goal, genome in stored.items():
         assert genome.cards() <= {*SETS[kingdom], *BASIC}
         result = evaluate_goals(bot_of(kingdom, goal), SETS[kingdom], 1, 20)[goal]
         assert result.reached.any()
@@ -174,7 +176,7 @@ def test_a_rule_file_with_a_card_outside_the_kingdom_is_refused(tmp_path, entry)
     "entry, named",
     [
         ({"note": 1}, "First Game, goal 2: .*note"),
-        ({"goal": "4"}, "First Game, goal 4: unknown key"),
+        ({"goal": "6"}, "First Game, goal 6: unknown key"),
         ({"kingdom": "Frist Game"}, "unknown key 'Frist Game'"),
     ],
 )
@@ -186,6 +188,71 @@ def test_a_rule_file_with_an_unknown_key_is_refused(tmp_path, entry, named):
 def test_evaluate_reads_a_game_that_ends_on_a_gain():
     result = evaluate_goals(ENDS_ON_A_GAIN.bot(), SETS["First Game"], 1, 25, rows=25)[3]
     assert result.reached[24]
+
+
+@pytest.mark.parametrize("gives_up", [True, False])
+def test_only_a_bot_that_gives_up_provinces_trashes_one_while_it_can_do_else(gives_up):
+    """Remodel takes a Province first, or a Gold first and a Province only when nothing else is
+    offered; Chapel and Sentry trash one or leave it."""
+    province, gold, met = choice_of("Province"), choice_of("Gold"), dict.fromkeys(("Remodel", "Chapel", "Sentry"), 0)
+    for kingdom in ("First Game", "Size Distortion", "Silver & Gold"):
+        bot = card_heavy(kingdom)
+        seen = Recorded(FixedBot(bot.RULES, bot.PLAYS, gives_up))
+        evaluate_goals(seen, SETS[kingdom], 1, 24)
+        for obs, mask, actions in seen.batches:
+            asker = np.where(obs[:, layout.FIELDS["asker_kind"].offset] == 1, obs[:, layout.FIELDS["asker"].offset], -1)
+            step = obs[:, layout.FIELDS["step"].offset]
+            known = layout.get(obs, "known")[:, layout.ZONES.index("supply")]
+            left = (known * (layout.get(obs, "card") == card_number("Province"))).sum(axis=1)
+            remodel = (asker == card_number("Remodel")) & (step == 0) & mask[:, province] & (left > 0)
+            if gives_up:
+                assert (actions[remodel] == province).all()
+            else:
+                assert (actions[remodel & mask[:, gold]] == gold).all()
+                assert not (actions[remodel & (mask.sum(axis=1) > 1)] == province).any()
+            if remodel.any():
+                # The same rows with a Province and a Silver alone to trash.
+                two = np.zeros_like(mask[remodel])
+                two[:, [province, choice_of("Silver")]] = True
+                answers = FixedBot(bot.RULES, bot.PLAYS, gives_up).other(obs[remodel], two)
+                assert (answers == (province if gives_up else choice_of("Silver"))).all()
+            met["Remodel"] += int(remodel.sum())
+            chapel = (asker == card_number("Chapel")) & mask[:, province]
+            top = layout.get(obs, "deck_position")[np.arange(len(obs)), layout.get(obs, "viewer"), 0]
+            sentry = (asker == card_number("Sentry")) & (step == 0) & (top == card_number("Province"))
+            if gives_up:
+                assert (actions[chapel] != STOP).all()
+                assert (actions[sentry] == 0).all()
+            else:
+                assert not (actions[chapel] == province).any() and not (actions[sentry] == 0).any()
+            met["Chapel"] += int(chapel.sum())
+            met["Sentry"] += int(sentry.sum())
+    assert all(met.values()), met
+
+
+def test_the_field_is_written_only_when_a_rule_keeps_its_provinces(tmp_path):
+    kept = Genome((Rule("Silver"),), (), False)
+    assert "gives_up_provinces" not in Genome(kept.rules).to_json()
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"First Game": {"4": kept.to_json()}}))
+    assert load(path)["First Game"][4] == kept and kept.bot().other.gives_up_provinces is False
+
+
+def test_only_a_held_goals_search_sets_whether_provinces_are_given_up():
+    for held in (False, True):
+        v = Variation(SETS["First Game"], np.random.default_rng(0), held)
+        g, found = v.random(), set()
+        for _ in range(200):
+            g = v.mutate(v.cross(g, v.random()))
+            found.add(g.gives_up_provinces)
+        assert found == ({True, False} if held else {True})
+
+
+def test_a_held_goals_search_starts_from_the_stored_rules_of_goals_1_and_2():
+    stored, found = load()["Improvements"], evolve_rules.first_candidates("Improvements", 4).values()
+    for goal in (1, 2):
+        assert stored[goal] in found and replace(stored[goal], gives_up_provinces=False) in found
+    assert evolve_rules.first_candidates("Improvements", 2) == hand_written(SETS["Improvements"])
 
 
 def test_under_a_militia_the_bot_gives_up_dead_cards_first():
