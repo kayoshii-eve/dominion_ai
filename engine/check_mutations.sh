@@ -831,6 +831,9 @@ expect artificer_gains_any_cheaper "test result: FAILED" \
 expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
   "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
   "cards::adventures::magpie::"
+expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
+  "edit src/frame.rs 's/\n        \| Step::Gain \{ player: _, card: _, to: _ \} => \{\}/ => {}/; s/(        \| Step::Trash \{)/        | Step::Gain { .. }\n\$1/'" \
+  "cards::adventures::trade::"
 expect trade_gains_one_silver "test result: FAILED" \
   "edit src/cards/adventures/trade.rs 's/0\.\.trashed \{/0..trashed.min(1) {/'" \
   "cards::adventures::trade::"

@@ -477,8 +477,9 @@ impl Holds for Frame {
 
 /// The engine's frames (`turn.rs`). Every variant and every step is matched by its fields, so a
 /// new one does not compile until it is declared here. A step that names a card is planned and
-/// not run yet; the steps a hook plans run before the next decision unless the hook planned a
-/// decision ahead of them, and no card setup accepts does that with a step that names a card.
+/// not run yet. A gain names a Supply pile, which every player sees, and it waits at a decision
+/// when an earlier step of the same plan opens a window that asks (Trade's Silvers behind the
+/// trash windows). No card setup accepts leaves another step that names a card under a decision.
 impl Holds for EngineFrame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
         match self {
@@ -551,7 +552,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardBoon(_)
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::TakeState { player: _, state: _ }
-        | Step::ReturnState { player: _, state: _ } => {}
+        | Step::ReturnState { player: _, state: _ }
+        | Step::Gain { player: _, card: _, to: _ } => {}
         Step::Replay { target, by } => {
             if let Some(t) = target {
                 v.record(t);
@@ -561,7 +563,6 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::ToTavern(me) => public(me, v),
         Step::HexOthers { attack } | Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
-        | Step::Gain { player: _, card: _, to: _ }
         | Step::Trash { player: _, card: _, from: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
