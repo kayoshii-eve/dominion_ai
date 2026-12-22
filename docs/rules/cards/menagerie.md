@@ -2,7 +2,7 @@
 
 Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Way of the Mouse だけで、ほかの項は実装の拠り所になる。
 
-手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
+手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。エラッタの後の 2025 年の版（`sources/rulebooks/text/Menagerie_(expansion)~Rulebook~English~2025.txt`、以下 ME25）も手元にあり、ページの並びは同じである。規則の違いは、場を離れた Duration が後の効果を失うこと（p.2）と、Way of the Mouse の脇の札が Duration でないこと（p.14）で、どちらもこの文書の規則と合う。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
 
 出典の記号は [play-in-place.md の「出典の記号」](../../design/play-in-place.md#出典の記号)にある。Way of the Mouse のモデルと性質は [play-in-place.md](../../design/play-in-place.md)。エンジンは Way の選択（`ChooseWay`）と脇の札の使用（`Step::PlayAside`）を動かす。テストは `engine/src/cards/menagerie/way_of_the_mouse.rs` にある。
 
@@ -82,7 +82,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 
 ## Way of the Mouse
 
-- 準備: この対局の王国にない、コストが 2 コインか 3 コインで Duration でない王国の Action の札を1枚、脇に置く。その札の準備も行う（ME p.14、E25表）。
+- 準備: この対局の王国にない、コストが 2 コインか 3 コインで Duration でない王国の Action の札を1枚、脇に置く。その札の準備も行う（ME25 p.14、E25表）。
 - Way として使うと、脇の札を、脇に置いたまま使う（ME p.14、E25表）。
 - 脇の札は場にないので、自分を動かす指示は失敗する（ME p.14 の Embargo の例）。区切り線の下の文（準備を除く）は何もしない（ME p.14）。
 - Way に使った札（手札から使った札）は場に出ている。その使用は、その札の使用として数える。脇の札の使用も1回の使用である（ME p.3 と ME p.14 からの読み。直接書いた出典はない）。
