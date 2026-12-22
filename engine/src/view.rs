@@ -22,7 +22,7 @@
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::Choice;
-use crate::ids::{CardId, Player};
+use crate::ids::{CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
@@ -108,7 +108,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::Topdeck(_) => (Verb::Topdeck, Count),
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
-        Move::DiscardToDeckShown(_) => (Verb::DiscardToDeckShown, All),
+        Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
@@ -146,7 +146,7 @@ fn knows_all(vis: Vis, owner: Player, controller: Player) -> [bool; Player::COUN
 }
 
 /// One act in full, as the engine performed it. Only a `Journal` holds acts, and only
-/// `Journal::seen_by` and `Journal::in_order_seen_by` read them.
+/// `Journal::seen_by`, `Journal::in_order_seen_by` and `Journal::latest_turn_seen_by` read them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Act {
     Moved {
@@ -173,7 +173,12 @@ enum Act {
     },
     Received {
         player: Player,
-        boon: CardId,
+        fate: CardId,
+    },
+    State {
+        player: Player,
+        state: StateCard,
+        taken: bool,
     },
 }
 
@@ -212,9 +217,11 @@ pub enum Entry {
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
-    /// A Boon `player` received, whether one of Druid's three or one turned over just before
-    /// (`Fate`). Public.
-    Received { player: Player, boon: CardId },
+    /// A Boon or Hex `player` received, whether one of Druid's three Boons or one turned over just
+    /// before (`Fate`). Public.
+    Received { player: Player, fate: CardId },
+    /// `player` took a side of a State (`taken`), or returned it. Public.
+    State { player: Player, state: StateCard, taken: bool },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -223,6 +230,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// How many of the acts came before the latest turn began.
+    before_turn: usize,
     /// Keeps no act that moves a card (`Journal::of_plays`).
     plays_only: bool,
 }
@@ -290,7 +299,7 @@ impl Journal {
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
             Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
             Move::LookMat(_) => less(kinds, &before.stranded, &none),
-            Move::ReturnFromPlay(_, k) => vec![kinds.id_of(k); out.moved as usize],
+            Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
         let changed = (before.discard_top, before.discard.total()) != (after.discard_top, after.discard.total());
@@ -309,6 +318,11 @@ impl Journal {
         self.acts.push(Act::Fate { deck, index });
     }
 
+    /// A turn begins (`EngineFrame::StartTurn`): the acts that follow are its own.
+    pub(crate) fn turn_began(&mut self) {
+        self.before_turn = self.acts.len();
+    }
+
     /// A card `owner` put into play (`Zones::enter_play`).
     pub(crate) fn played(&mut self, owner: Player, card: CardId) {
         self.acts.push(Act::Played { player: owner, card, how: Play::Entered });
@@ -319,9 +333,14 @@ impl Journal {
         self.acts.push(Act::Bought { player, event });
     }
 
-    /// A Boon `player` received (`Step::ReceiveBoon`).
-    pub(crate) fn received(&mut self, player: Player, boon: CardId) {
-        self.acts.push(Act::Received { player, boon });
+    /// A Boon or Hex `player` received (`Step::ReceiveBoon`, `Step::ReceiveHex`).
+    pub(crate) fn received(&mut self, player: Player, fate: CardId) {
+        self.acts.push(Act::Received { player, fate });
+    }
+
+    /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
+    pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
+        self.acts.push(Act::State { player, state, taken });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -351,6 +370,7 @@ impl Journal {
                     other => other.clone(),
                 })
                 .collect(),
+            ..Journal::default()
         };
         all.seen_by(Player::P0)
     }
@@ -358,7 +378,7 @@ impl Journal {
     /// What `viewer` saw of the acts kept so far, which are then dropped.
     pub(crate) fn drain_seen_by(&mut self, viewer: Player) -> Vec<Entry> {
         let seen = self.seen_by(viewer);
-        self.acts.clear();
+        *self = Journal { plays_only: self.plays_only, ..Journal::default() };
         seen
     }
 
@@ -367,6 +387,14 @@ impl Journal {
     /// reveal. Never for a player: a player's log keeps no such order (`sort_moved`).
     pub(crate) fn in_order_seen_by(&self, viewer: Player) -> Vec<Entry> {
         self.acts.iter().filter_map(|a| seen(a, viewer)).collect()
+    }
+
+    /// `in_order_seen_by` of the acts of the latest turn alone, for the self-check's record of a
+    /// State's return, which holds for the turn it came in: a step can end one turn, or more, and
+    /// stop in the next. The turn's start is marked and not read from the Clean-up, which leaves
+    /// no act when it moves no card.
+    pub(crate) fn latest_turn_seen_by(&self, viewer: Player) -> Vec<Entry> {
+        self.acts[self.before_turn..].iter().filter_map(|a| seen(a, viewer)).collect()
     }
 
     /// What `viewer` saw of the acts of one step, by the table's rule, with the acts of one
@@ -447,9 +475,12 @@ fn sort_moved(entries: &mut [Entry]) {
     }
     entries.sort_by_key(|e| match e {
         Entry::Moved { player, verb, .. } => (true, rank(*verb), player.index()),
-        Entry::Chose(_) | Entry::Played { .. } | Entry::Fate { .. } | Entry::Bought { .. } | Entry::Received { .. } => {
-            (false, 0, 0)
-        }
+        Entry::Chose(_)
+        | Entry::Played { .. }
+        | Entry::Fate { .. }
+        | Entry::Bought { .. }
+        | Entry::Received { .. }
+        | Entry::State { .. } => (false, 0, 0),
     });
 }
 
@@ -502,7 +533,8 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Played { player, card, how } => Entry::Played { player, card, how },
         &Act::Fate { deck, index } => Entry::Fate { deck, index },
         &Act::Bought { player, event } => Entry::Bought { player, event },
-        &Act::Received { player, boon } => Entry::Received { player, boon },
+        &Act::Received { player, fate } => Entry::Received { player, fate },
+        &Act::State { player, state, taken } => Entry::State { player, state, taken },
     })
 }
 
@@ -669,7 +701,7 @@ mod tests {
             Move::Topdeck(_) => 12,
             Move::RevealTopdeck(_) => 13,
             Move::DiscardToDeck(_) => 14,
-            Move::DiscardToDeckShown(_) => 15,
+            Move::DiscardToDeckShown(..) => 15,
             Move::SetAside(_) => 16,
             Move::DiscardFromDeck(_) => 17,
             Move::TrashFromDeck(_) => 18,
@@ -734,11 +766,11 @@ mod tests {
             Move::Topdeck(k),
             Move::RevealTopdeck(k),
             Move::DiscardToDeck(k),
-            Move::DiscardToDeckShown(k),
+            Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
-            Move::PlaceKnown(k, 0),
+            Move::PlaceKnown(k, 0, 2),
             Move::DiscardMany(L::Hand(P0)),
             Move::TrashMany(L::Hand(P0)),
             Move::DiscardAside(1),

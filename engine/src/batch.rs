@@ -233,7 +233,7 @@ impl KingdomRule for FixedKingdom {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid and the cards on a mat or set aside).
+/// refuses Druid, Werewolf and the cards on a mat or set aside).
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -1778,6 +1778,7 @@ mod tests {
             "Salt the Earth",
             "Tomb",
             "Wedding",
+            "Werewolf",
         ];
         assert_eq!(left_out, no_field, "{refused:?}");
         let without_familiar = |obs: &Observation| {

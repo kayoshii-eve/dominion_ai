@@ -84,7 +84,7 @@ impl Decide<TheSunsGift> for Place {
 
     fn resume(self, h: Hook<'_, TheSunsGift>, card: Slot) {
         let mut p = h.plan();
-        p.place_known(self.owner, card, self.at);
+        p.place_known(self.owner, card, self.at, self.kept);
         p.then(Arrange { owner: self.owner, at: self.at + 1, kept: self.kept });
     }
 }

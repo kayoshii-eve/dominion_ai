@@ -271,7 +271,8 @@ impl MatRecord {
     /// from hand, four or as many as the pile has, and after nothing less. `chosen`: maps another
     /// card's choice trashed in this step. `resolved`: the step ended with no card's effect
     /// waiting for an answer, so no play goes on. Each card a map trashed is added to `trashes`,
-    /// which counts choices and sees none here.
+    /// which counts choices and sees none here. A map that a War turned up is that Hex's
+    /// (`HexRecord::trashes`): the first card its receiver trashes after it.
     fn maps(
         &mut self,
         before: &State,
@@ -283,6 +284,7 @@ impl MatRecord {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
         let mut run = self.run;
+        let mut war = None;
         for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
@@ -309,7 +311,13 @@ impl MatRecord {
                 Run::Out => Run::Out,
             };
             pile -= u8::from(gold);
+            if let Some(Entry::Received { player, fate: id::WAR }) = e {
+                war = Some(*player);
+            }
+            let wars = verb == Some(Verb::Trash) && war.is_some() && e.and_then(player_of) == war;
+            war = war.filter(|_| !wars);
             let own = match (verb, card == map) {
+                (Some(Verb::Trash), true) if wars => false,
                 (Some(Verb::TrashThis), true) => {
                     run = Run::This;
                     true

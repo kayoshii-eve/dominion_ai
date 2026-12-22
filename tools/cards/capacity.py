@@ -5,8 +5,8 @@
 # ///
 """The ceiling of the engine's two capacities that grow with the kingdom, from data/cards.
 
-This is a CEILING under a conservative rule, not the capacity and not the alarm. IN_PLAY_CAP
-and STACK_CAP are set below it on purpose (docs/design/engine-architecture.md, the capacity of
+This is a CEILING under a conservative rule, not the capacity and not the alarm. STACK_CAP holds
+it; IN_PLAY_CAP is set below it on purpose (docs/design/engine-architecture.md, the capacity of
 in-play records). The alarm that tells when they stop being enough is the Rust test
 `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` in engine/src/setup.rs, which reads
 the rows of the cards the engine runs.
@@ -300,7 +300,7 @@ def main() -> int:
     records, frames = full["records"], full["levels"] + args.stack_base
     caps = {name: cap(name) for name in CAPS}
     print(f"full game ceiling: {records} records (IN_PLAY_CAP {caps['IN_PLAY_CAP']}), "
-          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 5: the setup.rs ceiling, 475)'} "
+          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 7: the setup.rs ceiling, 477)'} "
           f"(STACK_CAP {caps['STACK_CAP']})")
     per_game = {n: cards_in_game(cards, n) for n in PLAYERS}
     print("cards in one game, the most under the data's counts (DECK_CAP {}): {}".format(

@@ -18,7 +18,7 @@ use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, State};
 use crate::view::Play;
-use crate::zones::{Counts, Group, Loc, Move, PlayRef};
+use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
 
 /// The brand of the turn structure's own hooks and pauses. Hidden from `cards/`.
 pub(in crate::kernel) struct Engine;
@@ -106,7 +106,8 @@ pub(crate) enum About {
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
 /// The outcome lives until its continuation takes it, which is after the window its step opened: a
-/// decision there (Tomb's, over a Treasure Map) holds one. Such a step moved its card face up
+/// decision there (Tomb's, over a Treasure Map or a card Locusts trashed) holds one. A move that
+/// opens a window is public (`moved_with_window`), and such a step moved its card face up
 /// (`Step::shows_its_card`), so both players know it. No game that setup accepts holds the outcome
 /// of another step at a decision point; its `card` may name a card the other player may not know,
 /// and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
@@ -362,12 +363,17 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
-    /// Discard pile to the top of the deck: after a search (Harbinger), or a named card shown
-    /// to both (`shown`, Bad Omens).
+    /// Discard pile to the top of the deck after a search (Harbinger).
     DiscardToDeck {
         player: Player,
         card: Slot,
-        shown: bool,
+    },
+    /// `n` copies of a named card from the discard pile to the top of the deck at once, shown to
+    /// both (Bad Omens).
+    DiscardToDeckShown {
+        player: Player,
+        card: Slot,
+        n: u8,
     },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
@@ -389,11 +395,13 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
-    /// Moves a known card of kind `card` from position `at` or below up to position `at`.
+    /// Of the known cards put back at positions `at` to `end`, `end` not included, one of kind
+    /// `card` goes to position `at`.
     PlaceKnown {
         player: Player,
         card: Slot,
         at: u8,
+        end: u8,
     },
     /// Bulk moves: one step whatever the number of cards (B10).
     DiscardSelected {
@@ -491,15 +499,18 @@ pub(crate) enum Step {
     /// A Boon from the deck, resolved, goes to the Boon discard pile. While it resolves it is in
     /// no pile, so a shuffle then leaves it out.
     DiscardBoon(Boon),
-    /// Turns over the next Hex; every other player not made unaffected by the play of
-    /// `attack` follows it (Dominion-Nocturne-Rules p.3).
-    HexOthers {
-        attack: PlayRef,
-    },
+    /// Turns over the next Hex; every other player not made unaffected by the play of this Attack
+    /// follows it (Dominion-Nocturne-Rules p.3).
+    HexOthers(Me),
+    /// `player` receives a Hex: the one `HexOthers` turned over, or, with none named, the next
+    /// Hex of the deck.
     ReceiveHex {
         player: Player,
-        hex: Hex,
+        hex: Option<Hex>,
     },
+    /// A Hex, followed by all who received it, goes to the Hex discard pile. Until then it is in
+    /// no pile.
+    DiscardHex(Hex),
     /// Takes a side of a State; the other side of the same card goes.
     TakeState {
         player: Player,
@@ -817,9 +828,10 @@ impl Decide<Engine> for Buys {
                 if night {
                     p.engine(EngineFrame::SetPhase(Phase::Night));
                     p.engine(EngineFrame::Night(NightPhase { player: self.player }));
+                } else {
+                    p.engine(EngineFrame::SetPhase(Phase::Cleanup));
+                    p.engine(EngineFrame::Cleanup);
                 }
-                p.engine(EngineFrame::SetPhase(Phase::Cleanup));
-                p.engine(EngineFrame::Cleanup);
             }
         }
     }
@@ -846,13 +858,20 @@ impl Decide<Engine> for NightPhase {
     }
 
     /// Night cards, each by its own decision, as many as the player likes
-    /// (Dominion-Nocturne-Rules p.3). Stop leaves the phase: what follows it is already below on
-    /// the stack.
+    /// (Dominion-Nocturne-Rules p.3). Stop ends the phase and starts Clean-up. As in the Action
+    /// phase, only this decision waits below a play, which the stack bound counts
+    /// (`setup::stack_bound_of`).
     fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
-        if let Some(c) = a {
-            let mut p = h.plan();
-            p.play(self.player, c, Loc::Hand(self.player), None, 1);
-            p.engine(EngineFrame::Night(self));
+        let mut p = h.plan();
+        match a {
+            Some(c) => {
+                p.play(self.player, c, Loc::Hand(self.player), None, 1);
+                p.engine(EngineFrame::Night(self));
+            }
+            None => {
+                p.engine(EngineFrame::SetPhase(Phase::Cleanup));
+                p.engine(EngineFrame::Cleanup);
+            }
         }
     }
 }
@@ -949,6 +968,13 @@ impl Window {
         all.find(|(_, _, t)| t.when == self.when && t.live == Live::Table)
     }
 
+    /// The trigger this window offers for a held State: its card's trigger for that side.
+    fn held_trigger(&self, st: StateCard) -> Option<(Impl, usize, TriggerSpec)> {
+        let imp = Impl::of(st.card())?;
+        let mut all = (0..).map_while(|i| imp.trigger(i).map(|t| (imp, i, t)));
+        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Held(st))
+    }
+
     /// The effects waiting in this window for its player, each with whether it is optional
     /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
     /// effects with a frame that want this event (a pending effect is mandatory).
@@ -981,12 +1007,8 @@ impl Window {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        for st in STATES.into_iter().filter(|&st| s.holds_state(p, st)) {
-            let held = |imp: Impl| {
-                let mut all = (0..).map_while(|i| imp.trigger(i));
-                all.find(|t| t.when == self.when && t.live == Live::Held(st))
-            };
-            if let Some(t) = Impl::of(st.card()).and_then(held) {
+        for st in StateCard::ALL.into_iter().filter(|&st| s.holds_state(p, st)) {
+            if let Some((_, _, t)) = self.held_trigger(st) {
                 f(Source::State(st), t.optional);
             }
         }
@@ -1023,15 +1045,6 @@ impl Window {
         Fired { player, source, attack, play, moved, me }
     }
 }
-
-/// Every side of every State card, to list the ones a player holds.
-const STATES: [StateCard; 5] = [
-    StateCard::Deluded,
-    StateCard::Envious,
-    StateCard::Miserable,
-    StateCard::TwiceMiserable,
-    StateCard::LostInTheWoods,
-];
 
 fn window(when: When, player: Player, about: About) -> EngineFrame {
     EngineFrame::Window(Window::new(when, player, about))
@@ -1157,7 +1170,12 @@ impl Paused for EngineFrame {
     /// The turn procedure and the steps; `docs/rules/turn-structure.md` numbers each step.
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         match self {
-            EngineFrame::StartTurn => start_turn(s, steps, chance),
+            EngineFrame::StartTurn => {
+                if let Some(j) = chance.journal() {
+                    j.turn_began();
+                }
+                start_turn(s, steps, chance);
+            }
             EngineFrame::SetPhase(phase) => {
                 if phase == Phase::Action {
                     steps.window_closed(s);
@@ -1288,7 +1306,10 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             let (imp, i, _) = w.table_trigger(s, l).expect("a landscape source the window listed has its trigger");
             imp.fire(i, &*s, steps, fired);
         }
-        Source::State(_) => todo!("firing a State: the probe unit (Deluded, Envious)"),
+        Source::State(st) => {
+            let (imp, i, _) = w.held_trigger(st).expect("a State source the window listed has its trigger");
+            imp.fire(i, &*s, steps, fired);
+        }
         Source::PossessedTrash => return_possessed_trash(s, w.player, chance),
     }
 }
@@ -1314,7 +1335,7 @@ fn listens(s: &State, when: When) -> bool {
     let held = |st: StateCard| [Player::P0, Player::P1].into_iter().any(|p| s.holds_state(p, st));
     s.kinds.triggers && s.kinds.slots().any(|k| at(s.behavior(k)))
         || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
-        || STATES.into_iter().filter(|&st| held(st)).filter_map(|st| Impl::of(st.card())).any(at)
+        || StateCard::ALL.into_iter().filter(|&st| held(st)).filter_map(|st| Impl::of(st.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
 }
 
@@ -1500,6 +1521,16 @@ fn next_boon(s: &mut State, chance: &mut dyn Chance) -> Option<Boon> {
     (fate.boons != 0).then(|| Boon::take(&mut fate.boons, chance))
 }
 
+/// Takes the next Hex off the deck, as `next_boon` does a Boon. `None` when no Hex is in either
+/// pile.
+fn next_hex(s: &mut State, chance: &mut dyn Chance) -> Option<Hex> {
+    let fate = &mut s.fate;
+    if fate.hexes == 0 {
+        fate.hexes = core::mem::take(&mut fate.hexes_discard);
+    }
+    (fate.hexes != 0).then(|| Hex::take(&mut fate.hexes, chance))
+}
+
 /// Victory points of every card a player has, wherever it is, plus tokens and the States held,
 /// each State card once (Dominion2nd p.6, Dominion-Nocturne-Rules p.11). On a tie the player
 /// with fewer turns wins, counting no extra turn (Dominion2nd p.6, Dominion-Alchemy-Rules
@@ -1514,7 +1545,7 @@ pub(crate) fn score(s: &State) -> GameResult {
             }
         }
         let mut cards = Vec::new();
-        for st in STATES.into_iter().filter(|&st| s.holds_state(p, st)) {
+        for st in StateCard::ALL.into_iter().filter(|&st| s.holds_state(p, st)) {
             if !cards.contains(&st.card()) {
                 cards.push(st.card());
                 if let Some(f) = Impl::of(st.card()).and_then(Impl::score) {
@@ -1564,7 +1595,8 @@ fn shuffle_first(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance, p: P
     true
 }
 
-/// A move with the window it opens for the card it moved.
+/// A move with the window it opens for the card it moved. The window names the card to both
+/// players, so the move is one both see.
 fn moved_with_window(
     s: &mut State,
     steps: &mut Steps,
@@ -1573,6 +1605,7 @@ fn moved_with_window(
     m: Move,
     w: When,
 ) -> Outcome {
+    debug_assert_eq!(m.vis(), Vis::Public, "{m:?} opens a window that names its card");
     let o = apply(s, p, m, chance);
     if let (1.., Some(k)) = (o.moved, o.card) {
         steps.push(Frame::Engine(window(w, p, About::Moved(k))));
@@ -1695,12 +1728,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::Topdeck { player, card } => apply(s, player, Move::Topdeck(card), chance),
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
-        Step::DiscardToDeck { player, card, shown } => {
-            let m = if shown { Move::DiscardToDeckShown(card) } else { Move::DiscardToDeck(card) };
-            apply(s, player, m, chance)
-        }
+        Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
+        Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
-        Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
+        Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
         Step::DiscardTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {
@@ -1863,8 +1894,47 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.fate.boons_discard |= boon.bit();
             none
         }
-        Step::HexOthers { .. } | Step::ReceiveHex { .. } => todo!("Hexes: the probe unit (Werewolf)"),
-        Step::TakeState { .. } | Step::ReturnState { .. } => todo!("States: the probe unit (Delusion, Envy, Misery)"),
+        // One Hex for all, turned over also when nobody has to follow it (the Japanese Dominion
+        // wiki's page for Hexes).
+        Step::HexOthers(me) => {
+            let Some(hex) = next_hex(s, chance) else { return Some(none) };
+            let victim = me.owner.other();
+            if !s.zones.find(me.host).is_some_and(|r| r.unaffected(victim)) {
+                steps.push(step(Step::ReceiveHex { player: victim, hex: Some(hex) }));
+            }
+            steps.push(step(Step::DiscardHex(hex)));
+            none
+        }
+        Step::ReceiveHex { player, hex: turned } => {
+            let Some(hex) = turned.or_else(|| next_hex(s, chance)) else { return Some(none) };
+            if let Some(j) = chance.journal() {
+                j.received(player, hex.id());
+            }
+            Impl::of(hex.id()).expect("every Hex has a card file").receive(&*s, steps, player);
+            if turned.is_none() {
+                steps.push(step(Step::DiscardHex(hex)));
+            }
+            none
+        }
+        Step::DiscardHex(hex) => {
+            s.fate.hexes_discard |= hex.bit();
+            none
+        }
+        Step::TakeState { player, state } => {
+            let states = &mut s.tokens[player.index()].states;
+            *states = *states & !state.card_bits() | state.bit();
+            if let Some(j) = chance.journal() {
+                j.state(player, state, true);
+            }
+            none
+        }
+        Step::ReturnState { player, state } => {
+            s.tokens[player.index()].states &= !state.bit();
+            if let Some(j) = chance.journal() {
+                j.state(player, state, false);
+            }
+            none
+        }
     };
     Some(o)
 }
@@ -3256,7 +3326,8 @@ mod boon_tests {
             g.s.stack.push(super::step(NEXT));
             g.s.run_with(&mut watched, &mut crate::frame::Steps::new());
             let log = watched.journal.seen_by(P1);
-            let Some(&Entry::Received { player: P0, boon }) = log.iter().find(|e| matches!(e, Entry::Received { .. }))
+            let Some(&Entry::Received { player: P0, fate: boon }) =
+                log.iter().find(|e| matches!(e, Entry::Received { .. }))
             else {
                 panic!("a Boon received in P1's log: {log:?}")
             };
