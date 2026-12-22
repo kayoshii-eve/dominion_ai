@@ -94,6 +94,7 @@ mod tests {
     #[test]
     fn the_attacker_picks_a_card_of_the_same_cost() {
         let mut g = played(id::SILVER);
+        g.refused(card(id::COPPER));
         g.step(card(id::SWINDLER));
         assert_eq!((g.coins(), g.count(Loc::Trash, id::SILVER), g.count(Loc::Discard(P1), id::SWINDLER)), (2, 1, 1));
     }

@@ -70,8 +70,8 @@ holds!(Gained { owner });
 
 #[cfg(test)]
 mod tests {
-    use crate::turn::Step;
     use crate::selfcheck::kit::*;
+    use crate::turn::Step;
 
     fn gain(c: CardId) -> Game {
         let mut g = Game::new(&["Ironworks", "Mill", "Possession"]);

@@ -116,7 +116,20 @@ mod tests {
         assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (0, 2));
     }
 
-    /// One card in hand may be discarded for nothing.
+    /// With one card after the draw, that card is discarded and no coins come.
+    #[test]
+    fn discarding_the_only_card_gives_no_coins() {
+        let mut g = Game::new(&PILES);
+        g.ask_everything();
+        g.arrange(P0, &[id::MILL, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::MILL);
+        g.step(Choice::Mode(0));
+        g.step(card(id::COPPER));
+        assert_eq!((g.coins(), g.count(Loc::Discard(P0), id::COPPER)), (0, 1));
+    }
+
+    /// An empty hand is not offered the discard.
     #[test]
     fn one_card_gives_no_coins() {
         let mut g = Game::new(&PILES);

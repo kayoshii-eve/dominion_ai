@@ -104,8 +104,8 @@ holds!(Choose { owner, taken, left });
 #[cfg(test)]
 mod tests {
     use crate::decision::Asker;
-    use crate::turn::Step;
     use crate::selfcheck::kit::*;
+    use crate::turn::Step;
 
     fn shown(c: CardId) -> Game {
         let mut g = Game::new(&["Courtier", "Mill"]);

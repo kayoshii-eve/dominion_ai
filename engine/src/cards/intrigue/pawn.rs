@@ -88,8 +88,8 @@ holds!(Second { owner } cards { first });
 
 #[cfg(test)]
 mod tests {
-    use crate::Rules;
     use crate::selfcheck::kit::*;
+    use crate::Rules;
 
     /// Two different ones: the first chosen is not offered again.
     #[test]
