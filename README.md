@@ -54,7 +54,7 @@ A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encod
 What these arrays mean, and how not to corrupt a training signal with them:
 
 - `out=batch` reuses and overwrites the arrays of the previous call. Copy what you keep (`batch.obs.copy()`) before the next call; without `out=`, every call returns new arrays.
-- A row with `done` already holds the next game's first decision: the finished game's last observation is never returned. Its result is in `score` and `outcome` (by seat: seat 0 took the first turn) and in `agent_score` and `agent_outcome` (column 0 is agent A); use the per-agent arrays rather than indexing by seat.
+- A row with `done` already holds the next game's first decision: the finished game's last observation is never returned. Its result is in `score` and `outcome` (by seat: seat 0 took the first turn) and in `agent_score` and `agent_outcome` (column 0 is agent A); use the per-agent arrays rather than indexing by seat. Its final Supply, which both players see, is in `ended_card` and `ended_supply`, by the card slots of the game that ended.
 - Every game ends. A game whose turn number passes `turn_limit` (default 1000) ends there with `ended_limit` set. Such a game has no result: its `score` and `outcome` are 0, which means "no result", not a tie and not zero points, because the engine gives no public reader of the points of a game in progress. Never sum, average or compare the `score` or `outcome` of a row with `ended_limit` set, as a reward or as a statistic. Select `done & ~ended_limit` first; `dm.Tally` already counts such games in their own row.
 - `env.reset()` and `dm.play()` start games 0 to n-1 of the seed stream again; a second run replays the same games.
 - `dm.act` hands each policy a different subset of rows on every call: position `j` of its arguments is not the same game from one call to the next. A policy with memory keys it by game number. That number (`batch.game`, `with_ids=True`) is a key for memory and never a model input: with the run's seed, `dm.game_seeds` and a second `reset` replay the same games, so a model that sees the number can memorize those deals instead of learning to play.
@@ -160,7 +160,7 @@ The row holds what the observation's public readers return (the table in the des
 - Extra turns waiting (`ExtraTurns`): the queue of extra turns, and the mark that a Possession played this turn has earned one. Outpost and Possession make these. The kind of the turn in progress is in `turn_kind`, and `outpost_played` says whether an Outpost's own instructions were followed this turn (0 for an Outpost used for Way of the Mouse).
 - Piles of other card kinds (`FateDecks`): the Boon and Hex piles and their discard piles. A policy cannot count which Boons or Hexes remain. Of the cards the engine runs, only Druid uses them, and a game with Druid is refused.
 
-A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row.
+A later version adds these at the end of the row. `obs` is read through `dm.layout` by name and never by fixed position. The row's first entry is its encoding version (`dm.ENCODING_VERSION`); a reader of another version must refuse the row. `dm.layout.get` refuses a row of another length and does not read that entry, so a caller that takes rows from another build compares `obs[..., 0]` with `dm.ENCODING_VERSION` itself.
 
 ### Search and the referee
 

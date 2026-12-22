@@ -478,6 +478,9 @@ expect limited_game_dropped_from_the_lossless_count "test result: FAILED" \
 expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
   "edit src/batch.rs 's/(if decisions == limits\.decisions \{\s*r\.)capped/\$1limited/'" \
   "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
+expect ended_game_without_its_final_supply "test result: FAILED" \
+  "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
+  "a_limited_done_row_of_the_batch_check_carries_no_result"
 expect limited_game_counted_as_a_win "test result: FAILED" \
   "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
