@@ -130,7 +130,7 @@ assert dm.card_name(int(dm.layout.get(row, "pile_trait")[slot])) == "Cheap"
 
 ### One learner alone
 
-`dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The three goals are the learner's own turn on which it first holds 4 Provinces, on which it first holds 8, and of the end of a game on three or more empty Supply piles. Lower is better.
+`dominion.solitaire` is the one-player form the first learner trains on. It is a two-seat game in which the other seat never plays a card: it answers Stop, else its lowest legal entry. `dm.solitaire.SETS` names six recommended kingdoms of the base-set rulebook. The goals, in the table `dm.solitaire.GOALS`, are the learner's own turn on which it takes its 4th and 8th Province from the Supply (1 and 2), of the end of a game on three or more empty Supply piles (3), and on which it first holds 4 and 8 Provinces at once (4 and 5). Lower is better.
 
 `dm.solitaire.run(env, policy, games)` asks `policy(obs, mask)` about the learner's rows only and returns those turns. `dm.solitaire.Driver(env)` is the step it is built on, for a caller with its own loop: `rows`, `obs`, `mask` and `game` are the learner's, and `step(actions)` returns the games that ended. A game cut at the turn limit is reported as cut and never reaches the three-pile goal. `run` collects the first `games` games to end, so its means lean towards short games and move with `env.n`; to measure a fixed set, collect games 0 to N-1 from a `Driver`. The turn count is exact only in kingdoms without extra turns.
 

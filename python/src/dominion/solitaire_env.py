@@ -20,10 +20,10 @@ first turn to the first decision.
 
 **Ends.** ``terminated``: the goal was reached. ``truncated``: it was not, because the game ran
 past the learner's C-th own turn (the engine cuts it there, at turn number 2C) or ended by its
-rules first (a goal 2 game that ends on three empty piles). Both count as -C and neither is
+rules first (a Province goal's game that ends on three empty piles). Both count as -C and neither is
 bootstrapped: the return is complete.
 
-**How the last decision learns of the end.** Goal 3, and every truncation, arrives with the step
+**How the last decision learns of the end.** Three piles, and every truncation, arrives with the step
 that ends the game, as does a Province goal reached by the answer that ends it. That
 step may be an answer of the idle seat, after the learner's last decision. A Province goal
 reached before the game is over shows in the row of the learner's next decision (in the same turn
@@ -51,12 +51,9 @@ import numpy as np
 from dominion.batch import VecEnv
 from dominion.layout import FIELDS
 from dominion.policies import BigMoney
-from dominion.solitaire import PROVINCE_GOALS, Driver, _provinces_shown, own_turn_of
+from dominion.solitaire import GOALS, Driver, _provinces_shown, own_turn_of
 
 __all__ = ["GOALS", "Resolved", "SolitaireEnv", "advantages"]
-
-GOALS = (1, 2, 3)
-"""The goals of ``dominion.solitaire``: 4 Provinces held, 8 Provinces held, three empty piles."""
 
 _EXTRA_TURN_CARDS = frozenset({"Outpost", "Possession"})
 _TURN_NUMBER = FIELDS["turn_number"].offset
@@ -107,7 +104,7 @@ class SolitaireEnv:
 
     def __init__(self, n: int, seed: int, kingdom: Sequence[str], goal: int, limit: int = 100):
         if goal not in GOALS:
-            raise ValueError(f"goal must be one of {GOALS}, got {goal}")
+            raise ValueError(f"goal must be one of {tuple(GOALS)}, got {goal}")
         if limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit}")
         if extra := sorted(_EXTRA_TURN_CARDS & set(kingdom)):
@@ -150,8 +147,9 @@ class SolitaireEnv:
         self._row_game[rows[new]] = game[new]
         self._over[rows[new]] = False
         self._open[rows[new]] = -1
-        if self.goal != 3:
-            met = ~self._over[rows] & (_provinces_shown(obs) >= PROVINCE_GOALS[self.goal - 1])
+        spec = GOALS[self.goal]
+        if spec.provinces:
+            met = ~self._over[rows] & (_provinces_shown(obs, spec.held) >= spec.provinces)
             r = rows[met]
             parts.append(_entries(self._open[r], game[met], self._from[r] - self._turn[r], terminated=True))
             self._over[r] = True
@@ -191,7 +189,7 @@ class SolitaireEnv:
             [row] = np.flatnonzero(self._row_game == e.game)
             if self._over[row]:
                 continue
-            reached = e.piles if self.goal == 3 else e.provinces.get(PROVINCE_GOALS[self.goal - 1])
+            reached = GOALS[self.goal].turn(e)
             end = self.limit if reached is None else reached
             parts.append(
                 _entries(
