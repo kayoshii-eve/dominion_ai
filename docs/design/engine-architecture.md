@@ -1304,7 +1304,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 何枚かの廃棄: 全部を動かした後、廃棄した札ごとに窓を1つ積む。トークンは窓のプレイヤー（廃棄した人）が得る。
 - 札が連れてくるもの: 準備は、王国の札と Way of the Mouse の脇の札の `COMPANIONS` を読む（`Kingdom::companions`）。Heirloom は種類の最後の `Slot` に入り、山を持たず、各プレイヤーの初期デッキの Copper 1枚と入れ替わる。Copper の山は、60 枚から配った分を引いた枚数である。Supply の外の山は「Druid と Boon の単位」にある。
 - 観測: トークンは `Observation::vp_tokens` で両者に見える。Heirloom の種類と枚数は公開の種類の表と札の総数から分かり、どこにあるかは普通の札と同じに隠れる。
-- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 47 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
+- 符号化: 版 3 には勝利点トークンの列がない。`encode::check_setup` は Tomb のある対局を `SetupError::NotEncoded` で拒む。Pooka のある対局は通る（テスト `a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not`）。`random_kingdoms` の候補は、準備が受け入れ、`check_setup` も通す王国の札で、Pooka を含む 53 枚である。同じシードで引く王国は、この候補が増えるたびに変わる。
 
 ### 容量
 
@@ -1355,6 +1355,18 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
 - 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
+
+## Menagerie のカードの単位
+
+規則は [cards/menagerie.md](../rules/cards/menagerie.md)。動かすのは Horse と、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge である。Event、Way（Way of the Mouse を除く）、Exile は動かさない。
+
+- Horse の山: Will-o'-Wisp と同じ `Companion::Pile` で、Supply の外の 30 枚である。どの札が連れてくるかは、札の `COMPANIONS`（`horse::BRINGS`）だけが言う。何枚の札が連れてきても、準備は山を1つ置く。Horse は `Step::ToPile` で場から山に戻り、場にない札は戻らない。
+- 後のターンの効果: 場にない Throne Room がした2回目の使用は、決定の後で登録する効果（Barge の次のターン）も登録しない（`Me::lasts` を `Plan::at_next_turn` が読む。Q-0020）。
+- Scrap の利益は、カードの項の順に1つずつ選ぶ。利益の組ごとに道は1つである。
+- 容量: {Village} の上限（積み、保留効果、場の記録）は (5, 0, 1) で、1枚ずつ足すと Supplies (6, 0, 1)、Groom (7, 0, 1)、Scrap (9, 0, 1)、Hunting Lodge (6, 0, 1)、Paddock (7, 0, 1)、Barge (6, 2, 11) になる。プール 47 の王国 20,000 は準備が全部受け入れ、最大は (252, 14, 115) である（テスト `menagerie_bounds_and_the_kingdoms_setup_refuses`）。`State` の大きさは変わらない。
+- 自己検査のプール 47（`MENAGERIE_POOL`）: プール 40 と Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge。10 山を 52 種から引く。40 までのプールの対局は変わらない。
+- 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock が増やす Action、Buy、コイン、Silver は手ごとに比べる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
+- Barge の次のターンの選択は `OwedRecord` が数え、始まったターンの Buy と手札の枚数を比べる。
 
 ## 符号化の行の単位
 

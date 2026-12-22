@@ -1897,6 +1897,42 @@ mod tests {
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
+    /// The Menagerie cards' bounds beside a Village, and the kingdoms of pool 47 setup refuses
+    /// out of 20,000, by the reason. A Barge waits for its next turn; a Scrap trashes.
+    #[test]
+    fn menagerie_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        let plain = b(&["Village"]);
+        println!("Village {plain:?}");
+        for card in ["Supplies", "Groom", "Scrap", "Hunting Lodge", "Paddock", "Barge"] {
+            println!("with {card} {:?}", b(&["Village", card]));
+        }
+        assert_eq!(b(&["Village", "Barge"]).1 - plain.1, 2, "a put-off Barge of each player");
+
+        let mut rng = Rng::new(47);
+        let (mut refused, mut worst) = (0u32, (0, 0, 0));
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::MENAGERIE_POOL);
+            match k.capacity() {
+                Ok(()) => {
+                    worst =
+                        (worst.0.max(k.stack_bound()), worst.1.max(k.pending_bound()), worst.2.max(k.pinned_bound()))
+                }
+                Err(e) => {
+                    refused += 1;
+                    *why.entry(format!("{e:?}")).or_insert(0) += 1;
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 47: refused {refused}; worst accepted bounds {worst:?}");
+        println!("refused by: {why:?}");
+        assert!(refused * 20 < 20_000, "{refused}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.

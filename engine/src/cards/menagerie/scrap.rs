@@ -293,6 +293,18 @@ mod tests {
         assert_eq!(g.legal(), [1, 2, 3, 4].map(Choice::Mode), "three coins: two more picks");
     }
 
+    /// Cellar costs one coin under Cheap: one pick, any of the six.
+    #[test]
+    fn one_coin_gives_one_benefit() {
+        let mut g = Game::traits(&["Scrap", "Cellar"], &["Cheap"], &[("Cheap", "Cellar")]);
+        g.arrange(P0, &[id::SCRAP, id::CELLAR], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::SCRAP);
+        assert_eq!(g.legal(), [0, 1, 2, 3, 4, 5].map(Choice::Mode));
+        g.step(pick(Benefit::Buy));
+        assert_eq!(got(&g), (0, 2, 0, 0, 0, 0));
+    }
+
     /// Dominion-Alchemy-Rules p.5: the possessor picks; the gains go to the possessor, and the
     /// trashed card comes back.
     #[test]

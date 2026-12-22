@@ -125,7 +125,8 @@ mod tests {
         g.play(id::GROOM);
         let legal = g.legal();
         assert!(!legal.contains(&Choice::Stop) && !legal.contains(&card(id::HORSE)));
-        assert!(legal.contains(&card(id::VILLAGE)) && !legal.contains(&card(id::OVERLORD)));
+        assert!(legal.contains(&card(id::VILLAGE)) && legal.contains(&card(id::GARDENS)));
+        assert!(!legal.contains(&card(id::DUCHY)) && !legal.contains(&card(id::OVERLORD)), "five coins and Debt");
     }
 
     /// An empty Horse pile and an empty Silver pile give nothing.
