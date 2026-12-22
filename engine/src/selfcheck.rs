@@ -1145,6 +1145,9 @@ impl OwedRecord {
             (d.kind.asker, d.kind.step, c, self.latest)
         {
             *self.by[p.index()].entry(id::BARGE).or_default() += n;
+            if let Some(i) = self.latest_kept {
+                self.kept[i].owes += n;
+            }
         }
         let own = d.actor == d.subject;
         let silver = || s.slot_of(id::SILVER).is_some_and(|k| s.count(Loc::Supply, k) > 0);
@@ -1180,9 +1183,9 @@ impl OwedRecord {
                     if let (Play::Aside, Some((p, by, n))) = (how, self.latest) {
                         if by != id::TACTICIAN && by != id::BARGE {
                             *self.by[p.index()].entry(by).or_default() -= n;
-                        }
-                        if let Some(i) = self.latest_kept {
-                            self.kept[i].owes -= n;
+                            if let Some(i) = self.latest_kept {
+                                self.kept[i].owes -= n;
+                            }
                         }
                     }
                     let mut lost = false;
@@ -1201,6 +1204,7 @@ impl OwedRecord {
                         // Tactician's and Barge's are owed by what follows the play.
                         let later = card == id::TACTICIAN || card == id::BARGE;
                         let n = if later { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
+                        let owed = if later { 0 } else { n };
                         if !later {
                             *self.by[player.index()].entry(card).or_default() += n;
                         }
@@ -1208,7 +1212,7 @@ impl OwedRecord {
                         let of = |k: &Kept| (k.player, k.card) == (player, card) && k.left > 0;
                         if let Some(i) = self.kept.iter().rposition(of).filter(|_| !replay) {
                             self.kept[i].left -= 1;
-                            self.kept[i].owes += n;
+                            self.kept[i].owes += owed;
                             self.latest_kept = Some(i);
                         }
                     }
@@ -4960,6 +4964,21 @@ mod tests {
         assert_eq!(game.failure, None);
         assert_eq!(game.trashes.by, [0, 1]);
         assert_eq!(game.mats.expect("a map in the kingdom").counts.alone, 0);
+    }
+
+    /// A Throne Room stays for a Barge only for a play of it that was put off: both taken at
+    /// once, it is discarded like any other card.
+    #[test]
+    fn a_throne_room_stays_for_a_barge_only_when_it_is_put_off() {
+        for modes in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let mut g = kit::Game::new(&["Throne Room", "Barge"]);
+            g.arrange(kit::P0, &[id::THRONE_ROOM, id::BARGE], &[id::COPPER; 20], &[], &[]);
+            g.action_phase();
+            let picks = [kit::card(id::THRONE_ROOM), kit::card(id::BARGE)];
+            let choices = [picks[0], picks[1], Choice::Mode(modes[0]), Choice::Mode(modes[1])];
+            let (game, _) = checked(g, &choices, 3);
+            assert_eq!(game.failure.map(|f| f.1), None, "{modes:?}");
+        }
     }
 
     /// Amulet and Trade trash a Treasure Map by itself: the record of what was trashed counts it
