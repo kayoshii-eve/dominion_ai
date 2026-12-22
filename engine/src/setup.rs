@@ -146,8 +146,7 @@ impl Runs {
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9), and Werewolf with the twelve Hexes and the two States
 /// they give (Dominion-Nocturne-Rules p.3, p.8, p.10, p.11); and the landscapes Way of the Mouse, Inheritance,
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
-/// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
-/// add their cards here.
+/// `NotRunYet`; a unit that runs another card adds its row here.
 const RUNS: [Runs; 77] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
