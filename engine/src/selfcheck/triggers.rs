@@ -121,7 +121,9 @@ impl TriggerRecord {
         // A Reckless Port goes back to its pile, so the count starts anew at each step.
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
-        if let Some(e) = self.last.and_then(|(i, p)| reacted(before, log, i, p)) {
+        if let Some(e) =
+            self.last.and_then(|(i, p)| reacted(before, log, i, p).or_else(|| offered_again(before, s, i, p)))
+        {
             return Some(e);
         }
         for e in log {
@@ -199,6 +201,17 @@ impl TriggerRecord {
 
 fn has_cards(s: &State, p: Player) -> bool {
     s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0
+}
+
+/// What is wrong after `p` discarded the Reaction `REACTIONS[i]`: with another in hand
+/// then, the same event offers it next. One a later instruction draws (Pooka's) comes too late.
+fn offered_again(before: &State, s: &State, i: usize, p: Player) -> Option<String> {
+    let reaction = REACTIONS[i].0;
+    let held = before.slot_of(reaction).is_some_and(|k| before.count(Loc::Hand(p), k) > 1);
+    let asked =
+        s.decision().is_some_and(|d| d.subject == p && matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)))
+            && s.legal().contains(Choice::Card(reaction));
+    (held && !asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
 }
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then

@@ -3371,6 +3371,13 @@ mod tests {
         assert_eq!(answers(id::MARKET_SQUARE, &[out.clone(), gold.clone()]), "");
         assert!(answers(id::MARKET_SQUARE, &[gold]).contains("answered with Market Square"));
         assert!(answers(id::MARKET_SQUARE, &[out]).contains("1 cards due"));
+        let log = [moved(P0, Verb::Discard, id::MARKET_SQUARE), moved(P0, Verb::Gain, id::GOLD)];
+        let mut held = g;
+        held.arrange(P0, &[id::MARKET_SQUARE; 2], &[id::COPPER; 6], &[], &[]);
+        let mut r = TriggerRecord::of(&s).expect("a game with the cards");
+        r.see(Some(&s), Decision { actor: P0, subject: P0, ..window }, card(id::MARKET_SQUARE));
+        let e = r.differs(&held.s, &s, &log, &Measure::default()).unwrap_or_default();
+        assert!(e.contains("holds another Market Square"), "{e}");
         let (out, silver) = (moved(P1, Verb::Discard, id::BEGGAR), moved(P1, Verb::Gain, id::SILVER));
         assert_eq!(answers(id::BEGGAR, &[out.clone(), silver.clone(), silver.clone()]), "");
         assert!(answers(id::BEGGAR, &[out, silver]).contains("2 cards due"));
