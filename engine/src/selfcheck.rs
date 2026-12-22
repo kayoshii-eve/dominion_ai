@@ -338,6 +338,7 @@ pub struct Report {
     pub tombs: Tombs,
     pub pookas: Pookas,
     pub druids: Druids,
+    pub empires: Empires,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -617,15 +618,16 @@ impl TrashRecord {
     /// The first difference between this record and a game that ended in `s`: the trash holds
     /// every card trashed but the possessed players' own; with Tomb each player has one token for
     /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
-    /// without it none.
-    fn differs(&self, s: &State) -> Option<String> {
+    /// without it none. `empires`: the tokens the Empires cards and Events owe beside them.
+    fn differs(&self, s: &State, empires: [i64; Player::COUNT]) -> Option<String> {
         let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
         if trash + self.possessed != all {
             let back = self.possessed;
             return Some(format!("the trash holds {trash} cards, of {all} trashed by the choices, {back} given back"));
         }
         let tokens = s.tokens.map(|t| i64::from(t.vp));
-        let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        let tomb = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        let owed = [tomb[0] + empires[0], tomb[1] + empires[1]];
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
     }
 }
@@ -772,6 +774,228 @@ impl OwedRecord {
         let hand = at.hand + drawn - gone;
         (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
             .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
+    }
+}
+
+/// The Empires Events, in the order the report prints them.
+const BOUGHT_EVENTS: [CardId; 6] = [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
+
+/// The Empires kingdom cards whose counts `EmpiresRecord` keeps.
+const EMPIRES_PLAYS: [CardId; 4] = [id::CITY_QUARTER, id::ROYAL_BLACKSMITH, id::SACRIFICE, id::CHARIOT_RACE];
+
+/// The games with an Empires card: the times each Event of `BOUGHT_EVENTS` was bought, the
+/// victory tokens the cards and Events owe, and the steps whose counts were compared. Printed
+/// only when a game had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Empires {
+    pub games: u64,
+    pub bought: [u64; BOUGHT_EVENTS.len()],
+    pub tokens: u64,
+    pub checked: u64,
+}
+
+impl Empires {
+    fn absorb(&mut self, later: &Empires) {
+        let Empires { games, bought, tokens, checked } = *later;
+        self.games += games;
+        self.bought.iter_mut().zip(bought).for_each(|(n, x)| *n += x);
+        self.tokens += tokens;
+        self.checked += checked;
+    }
+}
+
+/// What a step should add to the turn's counts, by the cards' text.
+#[derive(Clone, Copy, Debug, Default)]
+struct Due {
+    actions: i64,
+    buys: i64,
+    coins: i64,
+    drawn: i64,
+}
+
+/// What the Empires cards count and owe, kept from the choices and the public log and never from
+/// the cards' steps. Victory tokens are summed over the game and compared at its end
+/// (`TrashRecord::differs`). The counts of a turn and the cards drawn are compared after a step
+/// in which nothing else acts: the play of one of `EMPIRES_PLAYS` from the hand in a game without
+/// a Way, Sacrifice's trash, or an Event's purchase.
+#[derive(Clone, Copy, Debug, Default)]
+struct EmpiresRecord {
+    counts: Empires,
+    tokens: [i64; Player::COUNT],
+    /// The card of the latest play in the log.
+    latest: Option<CardId>,
+    /// Chariot Race's card drawn and shown, until the other top card shows.
+    mine: Option<CardId>,
+    due: Due,
+}
+
+impl EmpiresRecord {
+    fn of(s: &State) -> Option<EmpiresRecord> {
+        let has = |&c: &CardId| s.slot_of(c).is_some() || has_landscape(s, c);
+        EMPIRES_PLAYS
+            .iter()
+            .chain(&BOUGHT_EVENTS)
+            .any(has)
+            .then(|| EmpiresRecord { counts: Empires { games: 1, ..Empires::default() }, ..EmpiresRecord::default() })
+    }
+
+    /// A choice: the card Sacrifice or Ritual trashes, by its types and cost as they are.
+    fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
+        let Some(k) = s.slot_of(card) else { return };
+        let p = d.subject.index();
+        match (by, d.kind.step) {
+            (id::SACRIFICE, 0) => {
+                let t = s.types_of(k);
+                if t.has(Types::ACTION) {
+                    self.due.actions += 2;
+                    self.due.drawn += 2;
+                }
+                if t.has(Types::TREASURE) {
+                    self.due.coins += 2;
+                }
+                if t.has(Types::VICTORY) {
+                    self.tokens[p] += 2;
+                }
+            }
+            (id::RITUAL, 1) => self.tokens[p] += i64::from(s.cost_of(k).coins),
+            _ => {}
+        }
+    }
+
+    /// The first difference after the choice `c` of `d`, made in `before`, led to `s` by the
+    /// public acts `log`.
+    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+        let chosen = match c {
+            Choice::Card(card) => Some(card),
+            _ => None,
+        };
+        let step = (d.kind.asker, d.kind.step);
+        let play = chosen.filter(|c| step == (Asker::Turn(Phase::Action), 0) && EMPIRES_PLAYS.contains(c));
+        let play = play.filter(|_| !before.has_way());
+        let event = chosen.filter(|c| step == (Asker::Turn(Phase::Buy), 0) && BOUGHT_EVENTS.contains(c));
+        let times = i64::from(1 + u8::from(play.is_some() && reckless_pile(before) == play));
+        match play {
+            Some(id::CITY_QUARTER) => self.due.actions += 2 * times,
+            Some(id::ROYAL_BLACKSMITH) => self.due.drawn += 5 * times,
+            Some(id::CHARIOT_RACE) => {
+                self.due.actions += times;
+                self.due.drawn += times;
+            }
+            _ => {}
+        }
+        let types = |c: CardId| s.slot_of(c).map(|k| s.types_of(k));
+        let cost = |c: CardId| s.slot_of(c).map(|k| s.cost_of(k));
+        let left = |c: CardId| before.slot_of(c).map_or(0, |k| before.count(Loc::Supply, k));
+        // `coppers`: the Coppers of the hand Royal Blacksmith showed in this step, not yet
+        // discarded.
+        let (mut drawn, mut coppers, mut discarded) = (0, None, 0i64);
+        let (mut gained, mut gains) = (Vec::new(), Vec::new());
+        let mut buyer = None;
+        for e in log {
+            match e {
+                Entry::Played { card, .. } => {
+                    self.latest = Some(*card);
+                    self.mine = None;
+                }
+                Entry::Moved { player, verb, count, cards, .. } => match (verb, self.latest) {
+                    (Verb::Draw, _) => drawn += i64::from(*count),
+                    // A card is drawn for each Action held.
+                    (Verb::RevealHand, Some(id::CITY_QUARTER)) => {
+                        let actions = cards.iter().filter(|&&c| types(c).is_some_and(|t| t.has(Types::ACTION)));
+                        self.due.drawn += actions.count() as i64;
+                    }
+                    (Verb::RevealHand, Some(id::ROYAL_BLACKSMITH)) => {
+                        coppers = Some(cards.iter().filter(|&&c| c == id::COPPER).count() as i64);
+                    }
+                    (Verb::Discard, Some(id::ROYAL_BLACKSMITH)) if coppers.is_some() => {
+                        coppers = coppers.map(|n| n - i64::from(*count));
+                        discarded += i64::from(*count);
+                        if cards.iter().any(|&c| c != id::COPPER) {
+                            return Some(format!("Royal Blacksmith discarded {cards:?}"));
+                        }
+                    }
+                    (Verb::Reveal, Some(id::CHARIOT_RACE)) => self.mine = cards.first().copied(),
+                    (Verb::RevealInPlace, Some(id::CHARIOT_RACE)) => {
+                        let pair = self.mine.take().and_then(cost).zip(cards.first().copied().and_then(cost));
+                        // Dearer in some part and cheaper in none (Empires rulebook p.8).
+                        let dearer = pair.is_some_and(|(a, b)| {
+                            a != b && a.coins >= b.coins && a.debt >= b.debt && a.potion >= b.potion
+                        });
+                        if dearer {
+                            self.tokens[player.other().index()] += 1;
+                            self.due.coins += 1;
+                        }
+                    }
+                    (Verb::Gain, _) => {
+                        gained.extend_from_slice(cards);
+                        if cards.contains(&id::PROVINCE) && buyer == Some((*player, id::DOMINATE)) {
+                            self.tokens[player.index()] += 9;
+                        }
+                    }
+                    _ => {}
+                },
+                Entry::Bought { player, event } => {
+                    let Some(i) = BOUGHT_EVENTS.iter().position(|b| b == event) else { continue };
+                    self.counts.bought[i] += 1;
+                    buyer = Some((*player, *event));
+                    gained.clear();
+                    let one = |c: CardId| if left(c) > 0 { vec![c] } else { Vec::new() };
+                    match *event {
+                        id::DELVE => {
+                            self.due.buys += 1;
+                            gains = one(id::SILVER);
+                        }
+                        id::WINDFALL => {
+                            let empty = before.size(Loc::Deck(*player)) + before.size(Loc::Discard(*player)) == 0;
+                            gains = vec![id::GOLD; usize::from(if empty { left(id::GOLD).min(3) } else { 0 })];
+                        }
+                        id::DOMINATE => gains = one(id::PROVINCE),
+                        id::RITUAL => gains = one(id::CURSE),
+                        id::WEDDING => {
+                            self.tokens[player.index()] += 1;
+                            gains = one(id::GOLD);
+                        }
+                        _ => self.tokens[player.index()] += 1,
+                    }
+                }
+                _ => {}
+            }
+        }
+        let due = std::mem::take(&mut self.due);
+        if let Some(n) = coppers.filter(|&n| n != 0) {
+            return Some(format!("Royal Blacksmith left {n} Coppers of the hand it showed"));
+        }
+        if event.is_some() && gained != gains {
+            return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
+        }
+        let trash = step == (Asker::Card(id::SACRIFICE), 0);
+        // Only a step that ran to the next decision of the turn itself has run the whole effect:
+        // a trash or gain window can pause it in the middle.
+        let done = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        if (play.is_none() && event.is_none() && !trash) || !done || s.turn.number != before.turn.number {
+            return None;
+        }
+        self.counts.checked += 1;
+        let (a, b, p) = (&before.turn, &s.turn, before.turn.player);
+        let paid = event.and_then(|e| info(e).cost).map_or(0, |c| i64::from(c.coins));
+        let has = [i64::from(b.actions), i64::from(b.buys), i64::from(b.coins)];
+        let want = [
+            i64::from(a.actions) - i64::from(play.is_some()) + due.actions,
+            i64::from(a.buys) - i64::from(event.is_some()) + due.buys,
+            i64::from(a.coins) - paid + due.coins,
+        ];
+        // A draw takes what the deck and discard pile hold, at most. A Reckless Royal
+        // Blacksmith's second draw can take back the Coppers its first discarded.
+        let held = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
+        let can = due.drawn.min(held)..=due.drawn.min(held + discarded);
+        if has != want {
+            Some(format!("{c:?} left {has:?} Actions, Buys and coins, {want:?} by its text"))
+        } else if !can.contains(&drawn) {
+            Some(format!("{c:?} drew {drawn} cards, {can:?} by its text"))
+        } else {
+            None
+        }
     }
 }
 
@@ -1735,6 +1959,7 @@ impl Report {
             tombs,
             pookas,
             druids,
+            empires,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -1773,6 +1998,7 @@ impl Report {
         self.tombs.absorb(&tombs);
         self.pookas.absorb(&pookas);
         self.druids.absorb(&druids);
+        self.empires.absorb(&empires);
     }
 
     pub fn failures(&self) -> u64 {
@@ -1892,6 +2118,14 @@ impl fmt::Display for Report {
             )?;
             for (boon, n) in BOONS.iter().zip(d.received) {
                 write!(f, " {}={n}", boon.name())?;
+            }
+            writeln!(f)?;
+        }
+        let e = &self.empires;
+        if e.games > 0 {
+            write!(f, "empires games={} tokens={} checked={}", e.games, e.tokens, e.checked)?;
+            for (event, n) in BOUGHT_EVENTS.iter().zip(e.bought) {
+                write!(f, " {}={n}", event.name().replace(' ', "_"))?;
             }
             writeln!(f)?;
         }
@@ -2458,6 +2692,7 @@ struct Game {
     trashes: TrashRecord,
     owed: OwedRecord,
     druid: Option<DruidRecord>,
+    empires: Option<EmpiresRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     end: Option<State>,
@@ -2610,6 +2845,7 @@ impl Game {
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
             druid: DruidRecord::of(s),
+            empires: EmpiresRecord::of(s),
             inherited: [0; Player::COUNT],
             end: None,
             measure: Measure::default(),
@@ -2643,6 +2879,9 @@ impl Game {
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
             self.owed.see(s.deciding_play(), d, c);
+            if let Some(r) = &mut self.empires {
+                r.see(s, d, c);
+            }
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -2654,7 +2893,7 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || OwedRecord::reads_moves(s);
+        let moves = self.druid.is_some() || self.empires.is_some() || OwedRecord::reads_moves(s);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -2679,6 +2918,9 @@ impl Game {
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
+            if let Some(r) = &mut self.empires {
+                r.see(s, a.decision, a.choice);
+            }
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -2697,6 +2939,12 @@ impl Game {
             .or_else(|| unshown.or(owed).map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
+        }
+        if let Some(r) = &mut self.empires {
+            let wrong = r.differs(&before, s, d, c, &log);
+            if self.failure.is_none() && c != Choice::PAY_DEBT {
+                self.failure = wrong.map(|e| (Failure::Invariant, e));
+            }
         }
         for (c, n) in plays {
             *self.plays.entry(c).or_default() += n;
@@ -2743,7 +2991,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
-        game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
+        let tokens = game.empires.map_or([0; 2], |r| r.tokens);
+        game.failure = game.trashes.differs(&s, tokens).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() && !ends_for_a_reason(&s) {
         let e = "the game ended with Provinces left and fewer than three empty Supply piles";
@@ -2835,6 +3084,10 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(d) = &game.druid {
             r.druids.absorb(&d.counts);
+        }
+        if let Some(e) = &game.empires {
+            let tokens = e.tokens.iter().sum::<i64>() as u64;
+            r.empires.absorb(&Empires { tokens, ..e.counts });
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -3935,15 +4188,15 @@ mod tests {
                 record.see(g.turn().1, g.s.decision().expect("Chapel asks"), c);
                 g.step(c);
             }
-            assert_eq!((record.by, record.differs(&g.s)), ([2, 0], None), "Tomb {tomb}");
+            assert_eq!((record.by, record.differs(&g.s, [0; 2])), ([2, 0], None), "Tomb {tomb}");
             let owed = i16::from(tomb) * 2;
             for wrong in [[owed - 1, 0], [owed + 1, 0], [owed - 1, 1], [owed, 1]] {
                 let mut s = g.s;
                 (s.tokens[0].vp, s.tokens[1].vp) = (wrong[0], wrong[1]);
-                assert!(record.differs(&s).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
+                assert!(record.differs(&s, [0; 2]).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
             }
             let given_back = TrashRecord { possessed: 1, ..record };
-            assert!(given_back.differs(&g.s).is_some_and(|m| m.contains("the trash holds")));
+            assert!(given_back.differs(&g.s, [0; 2]).is_some_and(|m| m.contains("the trash holds")));
         }
     }
 

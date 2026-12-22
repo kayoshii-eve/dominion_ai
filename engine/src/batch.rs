@@ -639,7 +639,9 @@ pub mod check {
     /// Why `accepts` refuses the pool: its first refusal among kingdoms drawn from the pool until
     /// each card and landscape of it was in one.
     fn pool_refusal(pool: &[&str], accepts: &Accepts) -> Option<SetupError> {
-        let rule = pool_kingdoms(pool);
+        let mut rule = pool_kingdoms(pool);
+        // Every card of the pool, refused ones too: the rule of a game leaves those out.
+        rule.piles.pool = split_pool(pool).0.iter().filter_map(|n| CardId::by_name(n)).collect();
         let mut rng = Rng::new(0);
         let mut unseen = pool.to_vec();
         for _ in 0..POOL_DRAWS {
