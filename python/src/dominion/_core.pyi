@@ -49,6 +49,7 @@ class NativeVecEnv:
         ended_limit: npt.NDArray[np.bool_],
         ended_card: npt.NDArray[np.int16],
         ended_supply: npt.NDArray[np.int16],
+        ended_trash: npt.NDArray[np.int16],
     ) -> None: ...
     def step(
         self,
@@ -66,6 +67,7 @@ class NativeVecEnv:
         ended_limit: npt.NDArray[np.bool_],
         ended_card: npt.NDArray[np.int16],
         ended_supply: npt.NDArray[np.int16],
+        ended_trash: npt.NDArray[np.int16],
     ) -> None: ...
     def sample_game(self, i: int, seed: int) -> Game:
         """A game dealt from what row i's deciding player knows: where a search starts."""

@@ -510,7 +510,7 @@ Landmark で、買うものでも使うものでもない。対局の初めか�
 - Trait と Way: Reckless の札が指示を2回たどって2枚廃棄すれば、2つ得る。Way を選んだ札は自分の指示の廃棄をせず、脇の札（Chapel など）が廃棄すればその分を得る。
 - トークンの数は、両方のプレイヤーの分が両方に見える。
 
-受け入れる札のうち、廃棄するのは Bandit、Chapel、Mine、Moneylender、Pooka、Ratcatcher、Remodel、Ritual、Sacrifice、Salt the Earth、Sentry である。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Inheritance の Estate がそれらを使う時も、同じ手順を通る。
+受け入れるどの札の廃棄でも Tomb は働く。札を使う札（Band of Misfits、Throne Room など）や Inheritance の Estate が廃棄する札を使う時も、同じ手順を通る。
 
 ### Tower（Landmark、EM p.14）
 

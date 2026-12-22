@@ -222,6 +222,22 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 3);
     }
 
+    /// With other cards in the hand, the Gold alone is shown: the worlds swap one of them.
+    #[test]
+    fn only_the_gold_is_shown() {
+        let w = worlds(&PILES, id::PROVINCE, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[LEG, id::GOLD, x, id::ESTATE], &[y, id::COPPER], &[], &[]);
+            g.action_phase();
+        });
+        let [a, b] = w.map(|mut g| {
+            g.play(LEG);
+            g.step(card(id::GOLD));
+            g
+        });
+        assert_eq!((a.known(P1, Loc::Hand(P0)), a.seen(P1, Loc::Hand(P0), id::GOLD)), (1, 1));
+        assert!(a.s != b.s && a.s.observe(P1) == b.s.observe(P1));
+    }
+
     /// The other player sees the Gold, the number discarded and the top card; the attacker does
     /// not see which card the victim drew.
     #[test]

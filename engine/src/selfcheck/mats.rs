@@ -63,7 +63,8 @@ const RETURN: u8 = 2;
 
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 9] = [
+const TRASH_ONE: [CardId; 10] = [
+    id::RATS,
     id::REMODEL,
     id::SALVAGER,
     id::RATCATCHER,
@@ -83,7 +84,7 @@ enum Run {
     /// The map trashed itself.
     This,
     /// And then a copy: Golds follow, as many as four and the pile allow.
-    Both { want: u8, golds: u8 },
+    Both { golds: u8 },
     /// A copy alone, by a play whose map had gone or was never in play.
     Copy,
 }
@@ -284,25 +285,35 @@ impl MatRecord {
         let map = Some(id::TREASURE_MAP);
         let mut pile = before.slot_of(id::GOLD).map_or(0, |k| before.count(Loc::Supply, k));
         let mut run = self.run;
+        let mut square = false;
         let mut war = None;
         for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
                 _ => (None, None),
             };
+            // A Market Square discarded in reply to a trash, and its Gold, are no part of the run.
+            if (verb, card) == (Some(Verb::Discard), Some(id::MARKET_SQUARE)) {
+                square = true;
+                continue;
+            }
             let gold = verb == Some(Verb::Gain) && card == Some(id::GOLD);
+            if std::mem::take(&mut square) && gold {
+                pile -= 1;
+                continue;
+            }
             run = match run {
                 Run::This | Run::Copy if gold => return Some(format!("Golds after one Treasure Map: {log:?}")),
-                Run::Both { want, golds } if gold => Run::Both { want, golds: golds + 1 },
-                Run::Both { want, golds } if golds != want => {
-                    return Some(format!("{golds} Golds for two Treasure Maps, {want} due: {log:?}"));
+                Run::Both { golds } if gold => Run::Both { golds: golds + 1 },
+                Run::Both { golds } if golds > 4 || golds < 4 && pile > 0 => {
+                    return Some(format!("{golds} Golds for two Treasure Maps, {pile} left: {log:?}"));
                 }
-                Run::Both { golds, .. } => {
+                Run::Both { golds } => {
                     self.counts.pairs += 1;
                     self.counts.golds += u64::from(golds);
                     Run::Out
                 }
-                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { want: pile.min(4), golds: 0 },
+                Run::This if (verb, card) == (Some(Verb::Trash), map) => Run::Both { golds: 0 },
                 Run::This => {
                     self.counts.alone += 1;
                     Run::Out

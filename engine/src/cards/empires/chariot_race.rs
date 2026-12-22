@@ -30,6 +30,8 @@ pub(crate) struct Drawn {
 impl After<ChariotRace> for Drawn {
     fn resume(self, h: Hook<'_, ChariotRace>, did: Outcome) {
         let mut p = h.plan();
+        // Back first: a draw passes over the cards still lying apart.
+        p.put_back(self.owner);
         p.draw(self.owner, 1);
         p.reveal_in_place(self.owner.other(), 1).after(Shown { owner: self.owner, mine: did.card });
     }
@@ -210,6 +212,30 @@ mod tests {
         g.play(id::THRONE_ROOM);
         g.step(card(RACE));
         assert_eq!(g.s.observe(P1).known(crate::Zone::Hand(P0), id::GOLD), 2);
+    }
+
+    /// With another card in the hand, the card drawn alone is shown: the worlds swap the other.
+    #[test]
+    fn only_the_card_drawn_is_shown_of_the_hand() {
+        let w = worlds(&PILES, id::PROVINCE, id::SILVER, |g, x, y| {
+            g.arrange(P1, &[], &[id::COPPER], &[], &[]);
+            g.arrange(P0, &[RACE, x], &[id::GOLD, id::COPPER, y], &[], &[]);
+            g.action_phase();
+        });
+        let [a, b] = w.map(|mut g| {
+            g.play(RACE);
+            g
+        });
+        assert_eq!((a.known(P1, Loc::Hand(P0)), a.seen(P1, Loc::Hand(P0), id::GOLD)), (1, 1));
+        assert!(a.s != b.s && a.s.observe(P1) == b.s.observe(P1));
+    }
+
+    /// The card shown where it lies is the card drawn, with more of the deck under it.
+    #[test]
+    fn the_card_shown_is_the_card_drawn() {
+        let mut g = ready(&[RACE], &[id::GOLD, id::COPPER], &[id::SILVER]);
+        g.play(RACE);
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Deck(P0), id::COPPER)), (1, 1));
     }
 
     /// What is under the two cards shown stays unknown: the worlds swap a card under the top of

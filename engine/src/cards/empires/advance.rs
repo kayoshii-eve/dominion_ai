@@ -122,6 +122,24 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_trash_asks_for_no_gain() {
+        let mut g = at(&[id::VILLAGE, id::COPPER]);
+        g.step(EVENT);
+        g.step(Choice::Stop);
+        assert_ne!(g.asks().map(|a| a.1), Some(ASKS));
+    }
+
+    #[test]
+    fn an_action_costing_six_is_offered() {
+        let k = Kingdom::from_names(&["Village", "Artisan"], &["Advance"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules { auto_single: false }, 17);
+        g.buy_phase(P0, &[id::VILLAGE, id::COPPER]);
+        g.step(EVENT);
+        g.step(card(id::VILLAGE));
+        assert!(g.legal().contains(&card(id::ARTISAN)));
+    }
+
+    #[test]
     fn with_the_pile_empty_the_rest_are_offered() {
         let mut g = at(&[id::VILLAGE, id::COPPER]);
         for pile in [id::VILLAGE, id::SMITHY, id::LABORATORY, id::POSSESSION] {

@@ -38,7 +38,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 - Night の札を Night フェイズでない時に使うと、その指示に従う。指示が「Night フェイズなら」と分けている時は、使った時点のターンとフェイズを見る。ターンの始めは Action フェイズに入る（W人狼）。Nocturne でこれに当たるのは Werewolf だけである。
 - ほかの札の指示を借りる札は、借りる先が Werewolf でも、手札から Night に使うことはできない。Band of Misfits（BM詳細）と Inheritance の Estate（IN屋敷）がそうである。Overlord も同じである（読み）。
 - Night フェイズに Action の札が使われる道筋が1つある（読み。NO p.8、ME p.14、W人狼、Vassal の決まりからの推論で、この組み合わせを書いた出典はない）。Night に使った Werewolf で Way of the Mouse を選び、脇の札が Vassal だと、Vassal が Night フェイズに働き、山札の上の Action の札を使える。それが Throne Room、Werewolf、指示を借りる札、Druid、Pooka のどれでも、使用は Night フェイズの使用で、フェイズを見る指示（Werewolf）は使った時点のフェイズに従う。
-- Night に使った札も、Action の札なら Way を選べる（ME p.3、W人狼）。使った後に場にあれば、Royal Carriage を呼べる（W人狼、RC詳細）。
+- Night に使った札も、Action の札なら Way を選べる（ME p.3、W人狼）。使った後に場にあれば、Royal Carriage を呼べる（W人狼、RC詳細）。Coin of the Realm も呼べる（Adventures のルールブックの 11 ページ目。テスト `coin_of_the_realm_is_called_after_a_werewolf_at_night`）。
 - Night の札は Action の種類を持たない限り、Throne Room、Royal Carriage、Way、Band of Misfits が扱えない。扱えるのは Werewolf だけである。
 - Night に使う Duration も、ふつうの Duration の決まり（[seaside.md](seaside.md) の「Duration と場に残る期間」「場を離れた Duration」）に従う。
 - 見えるもの: フェイズは公開で、使った札も公開である。

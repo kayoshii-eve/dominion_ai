@@ -95,7 +95,8 @@ def supply_of(obs: np.ndarray) -> tuple[list[int], list[int]]:
 @pytest.mark.parametrize("auto_single", [True, False])
 def test_a_done_row_gives_the_final_supply_of_the_game_that_ended(auto_single):
     env = dm.VecEnv(8, 5, auto_single=auto_single)
-    batch, policy, compared = env.reset(), Uniform(5), 0
+    batch, policy, compared, trashed = env.reset(), Uniform(5), 0, 0
+    trash = layout.ZONES.index("trash")
     while compared < 24:
         actions = policy(batch.obs, batch.mask)
         before = [env.debug_true_game(i, 0) for i in range(env.n)]
@@ -103,10 +104,14 @@ def test_a_done_row_gives_the_final_supply_of_the_game_that_ended(auto_single):
         for i, game in enumerate(before):
             if not batch.done[i]:
                 assert (batch.ended_card[i] == -1).all() and not batch.ended_supply[i].any()
+                assert not batch.ended_trash[i].any()
                 continue
             game.step(int(actions[i]))
-            assert (batch.ended_card[i].tolist(), batch.ended_supply[i].tolist()) == supply_of(game.observe(0)[0])
-            compared += 1
+            obs = game.observe(0)[0]
+            assert (batch.ended_card[i].tolist(), batch.ended_supply[i].tolist()) == supply_of(obs)
+            assert batch.ended_trash[i].tolist() == layout.get(obs, "known")[trash].tolist()
+            compared, trashed = compared + 1, trashed + int(batch.ended_trash[i].sum())
+    assert trashed, "no compared game had a card in the trash"
 
 
 def test_a_game_cut_at_the_turn_limit_gives_the_supply_of_the_position_it_was_cut_at():

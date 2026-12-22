@@ -39,7 +39,7 @@ print(result.summary())
 
 - 方策が受け取るもの: 学習者が決める行の `obs` と `mask` の写し。行の数は呼び出しごとに違い、1 から `env.n` である。
 - 方策が返すもの: 受け取った行ごとの行動の番号。
-- 終わった対局が出すもの: `Ended`。対局の番号、上限で切れたか、届いた Province の目標と学習者のターン、目標 3 に届いたターン、学習者と空席の点を持つ。上限で切れた対局は点を持たず、目標 3 には届かない。
+- 終わった対局が出すもの: `Ended`。対局の番号、上限で切れたか、得た枚数（`taken`）と同時に持った枚数（`held`）の Province の目標ごとの学習者のターン、3山の終わりのターン、学習者と空席の点を持つ。上限で切れた対局は点を持たず、3山の終わりには届かない。
 
 自分で回すなら `Driver` を使う。`rows`、`obs`、`mask`、`game` が学習者の分で、`step(actions)` は全部の対局を1手進めて、終わった対局の一覧を返す。空席だけが決める時は `rows` が空で、`step` には空の整数の配列を渡す。対局の番号 k の `Ended` は、答えがその行だけで決まる方策なら、並べる数によらない。
 
@@ -104,7 +104,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 ### 6. 結果
 
 - 対局を終えた `step` の行は `done` が真で、`score`（席ごとの勝利点）と `outcome`（席ごとに勝ち 1、引き分け 0、負け -1）、`ended_game`（終わった対局の番号）、`ended_seat_a` を持つ。`done` でない行では、これらは 0 である。
-- 終わった対局の最後の位置は返さない。両方のプレイヤーに見える最後の Supply だけを、`ended_card` と `ended_supply`（どちらも行ごとに 63 個）で返す。`ended_card` は終わった対局の種類のカード番号で、その対局の行の `card` の欄と同じ並びである。`ended_supply` は同じ添字の種類が Supply に残した枚数である。Supply に山のない種類（Pooka の対局の Cursed Gold など）も 0 で、尽きた山と区別が付かない。空の山を数える時は、対局の初めの行で Supply に札があった種類だけを数える。行はすでに次の対局を見せるので、`card` の欄とは対応しない。ターンの上限で終わった対局でも返す。`done` でない行では、`ended_card` は -1、`ended_supply` は 0 である。
+- 終わった対局の最後の位置は返さない。両方のプレイヤーに見える最後の Supply と廃棄置き場だけを、`ended_card`、`ended_supply`、`ended_trash`（どれも行ごとに 63 個）で返す。`ended_card` は終わった対局の種類のカード番号で、その対局の行の `card` の欄と同じ並びである。`ended_supply` は同じ添字の種類が Supply に残した枚数である。Supply に山のない種類（Pooka の対局の Cursed Gold など）も 0 で、尽きた山と区別が付かない。空の山を数える時は、対局の初めの行で Supply に札があった種類だけを数える。行はすでに次の対局を見せるので、`card` の欄とは対応しない。`ended_trash` は同じ添字の種類が廃棄置き場にある枚数である。どれもターンの上限で終わった対局でも返す。`done` でない行では、`ended_card` は -1、`ended_supply` と `ended_trash` は 0 である。
 - 勝ち負けはエンジンの `GameResult::winner` から作る。勝利点が多い方が勝ち、同点ならターンの少ない方が勝ち、ターンも同じなら引き分けである（Dominion2nd の PDF 6 ページ目）。2人戦では先手のターンが後手より少なくなることはないので、同点で先手が勝つことはない。
 - 終わった対局の行には、種の列の次の対局がすぐに入る。行が新しい対局を取る順は、行の番号の小さい順である。
 - ターンの上限で終わった対局（`ended_limit` が真）は結果を持たない。その行の `score` と `outcome` の 0 は「結果なし」の意味で、引き分けでも 0 点でもない。足す、平均する、勝ち負けとして比べる、のどれにも使わない。`dominion.Tally` は、勝ち、引き分け、点、勝率、平均の点を点のついた対局（`games - limited`）だけで数え、上限で終わった対局は専用の行にだけ出す。点のついた対局がなければ、勝率と平均の点は 0 でなく `-` と出す。表の行は、点のついた対局で数えるか（`scored games going first`、`Tally.scored_first`）、見出しの `games N, S scored` と専用の行でそうでないと言うか、のどちらかである。`Tally.add` の `limited` は必須で、名前でしか渡せない。README のプレイヤーごとの遷移の例は、上限で終わった対局の最後の遷移（報酬 0、次の観測なし。引き分けの終わりと見分けがつかなくなる）を作らない。
@@ -228,12 +228,13 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `ended_limit` | (n,) | bool | 終わった対局はターンの上限を超えて終わった。結果を持たない（`score` と `outcome` の 0 は引き分けでも 0 点でもない） |
 | `ended_card` | (n, 63) | int16 | 終わった対局の種類のカード番号。種類がない添字と `done` でない行は -1 |
 | `ended_supply` | (n, 63) | int16 | 終わった対局の最後の Supply の枚数。添字は `ended_card` と同じ |
+| `ended_trash` | (n, 63) | int16 | 終わった対局の廃棄置き場の枚数。添字は `ended_card` と同じ |
 
 `Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
 ## 版 3
 
-版 3 の行は、準備が受け入れる王国のうち勝利点トークンを与える札と Druid のないものの全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
+版 3 の行は、準備が受け入れる王国のうち`check_setup` が拒むもの（下の `check_setup` の項）を除く全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
 
 ### 観測が読めるものと、行の欄
 
@@ -262,7 +263,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `mouse_played` が別の欄なのは、Way の脇の札が王国の山を持たず、種類の欄に入らないからである。
 - `pile_trait` が山ごとに1つの数で足りるのは、準備が1つの山に2つの Trait を付けることを拒むからである。
 - 行に入れないターンの値は、A1 の印（`returned`、`return_first`）だけである。エンジンが次の決定を返すかを決める帳簿で、卓の事実ではない。
-- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは、Way of the Mouse、Trait の Cheap と Reckless、Event の Inheritance、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、ランドスケープの Tomb である。符号化は、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth を拒み、ほかは持てる。
+- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。準備が受け入れるランドスケープは、`setup.rs` の `RUNS` に行があるものである。符号化は、そのうち勝利点トークンを与えるものを拒み、ほかは持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
 - `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし勝利点トークンを与える札のある対局（Tomb、Chariot Race、Sacrifice、Dominate、Ritual、Wedding、Salt the Earth。Chariot Race は Way of the Mouse の脇の札でも）は、トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局は3つの Boon の列、Werewolf のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Island、Haven、Native Village（Way の脇の札を含む）である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
@@ -310,7 +311,7 @@ Rust の検査（`cd engine && cargo run --release --locked --example batch -- c
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
-- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席と最後の Supply（`ended_card`、`ended_supply`）を持ち（上限で打ち切った対局は `ended_limit` で、結果を持たない）、ほかの行が結果を持たず、上限を超えたターンの行がないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
+- `actor_rows`: 選ばない人の行がないこと。毎回の全部の行について、`viewer` と `seat` が状態の決める人と等しいこと、行がその状態の `actor_row` と等しく、その人の観測を `encode` で符号化したものと等しいこと、印が状態の合法手と等しいこと、`done` の行が終わった対局の結果と席と最後の Supply と廃棄置き場（`ended_card`、`ended_supply`、`ended_trash`）を持ち（上限で打ち切った対局は `ended_limit` で、結果を持たない）、ほかの行が結果を持たず、上限を超えたターンの行がないことを確かめる。答えは印の中から選ぶので、合法な答えで panic しないことも確かめる。一様な方策は Possession をほとんど買わないので、同じ検査を、どの対局にも Possession と Outpost を入れた王国（`WithCards`）と欲張りの方策でも動かし、`actor_rows_turns possessed= outpost= actor_not_turn_player=` が Possession と Outpost のターンに届いたことを出す。
 - `possessed_worlds`: Possession を入れた王国を欲張りの方策で打ち、Possession のターンの決定（操る人が決める）と、それより前に操られたプレイヤーの後の決定で、本物の状態と、決める人の観測から `determinize` した状態の `actor_row` を比べる。操る人は操られる人の手札を見るが、捨て札と見ていない山札は見ないので、2つの世界はそこで違う。main の `obscheck::possessed_worlds` は観測が等しいことを示し、こちらはその観測から書いた行と印が等しいことを示す。
 - `equivalence`: `auto_single` の真と偽の両方で、並べて進めた対局の最後の状態が、`game_seeds` から1局ずつ `State::step` で進めた状態と等しい。
 - `reproducible` と `seats_alternate`: 同じ種の2回の実行で呼び出しの配列が全部同じで、対局の行の並びと結果が行の数 1、7、64、256 で同じであること、席が1局おきに入れ替わること。

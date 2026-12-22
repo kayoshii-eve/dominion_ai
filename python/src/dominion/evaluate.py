@@ -3,8 +3,8 @@
 
 ``T`` is the learner's own turn that reached the goal and ``C`` the cap. A game that does not
 reach the goal by turn ``C``, cut there or ended by the rules without it, counts as ``C`` and as
-not reached. The goals are those of docs/design/one-player-form.md: 1 the 4th Province gained,
-2 the 8th, 3 the game ended on three empty piles.
+not reached. The goals are ``dominion.solitaire.GOALS``. ``evaluate`` also takes the strength
+goals of ``dominion.solitaire_env`` (6 and 7), and a ``TurnMeter`` that measures the games' turns.
 
 The games are chosen by number, so the result does not depend on the number of rows, as long as
 the policy's answer to a row depends on that row alone. A policy that draws random numbers
@@ -22,7 +22,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from dominion.batch import VecEnv
-from dominion.solitaire import PROVINCE_GOALS, Driver, Ended
+from dominion.solitaire import GOALS, Driver, Ended
+from dominion.solitaire_env import STRENGTH_GOALS, TurnMeter
 
 __all__ = ["CAP", "GOALS", "Difference", "Evaluation", "Summary", "compare", "evaluate", "evaluate_goals"]
 
@@ -30,14 +31,6 @@ CAP = 100
 """The default cap ``C`` in the learner's own turns."""
 ROWS = 64
 _Z95 = 1.96
-
-GOALS: dict[int, Callable[[Ended], int | None]] = {
-    1: lambda game: game.provinces.get(PROVINCE_GOALS[0]),
-    2: lambda game: game.provinces.get(PROVINCE_GOALS[1]),
-    3: lambda game: game.piles,
-}
-"""Each goal's number to the own turn on which a finished game reached it, or ``None``."""
-
 
 @dataclass(frozen=True)
 class Summary:
@@ -102,16 +95,20 @@ def evaluate_goals(
     *,
     cap: int = CAP,
     rows: int = ROWS,
+    meter: TurnMeter | None = None,
 ) -> dict[int, Evaluation]:
     """Plays games 0 to ``games`` - 1 of ``seed`` on ``kingdom`` (ten card names) with
     ``policy(obs, mask) -> actions`` as the learner of ``dominion.solitaire.Driver``, up to
-    ``rows`` at a time, and returns every goal of ``GOALS`` from those same games."""
+    ``rows`` at a time, and returns every goal of ``GOALS`` from those same games. ``meter``
+    sees every row of the learner."""
     # A turn number counts both seats' turns, so 2 * cap gives either seat its own turn ``cap``.
     env = VecEnv(min(rows, games), seed, kingdom=kingdom, turn_limit=2 * cap)
     driver = Driver(env)
     finished: list[Ended | None] = [None] * games
     left = games
     while left:
+        if meter is not None and len(driver.rows):
+            meter.see(driver.game.astype(np.int64), driver.obs)
         actions = policy(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64)
         for ended in driver.step(actions):
             if ended.game < games:
@@ -119,11 +116,11 @@ def evaluate_goals(
                 left -= 1
 
     out = {}
-    for goal, turn_of in GOALS.items():
-        turns = [turn_of(g) for g in finished]
+    for number, goal in GOALS.items():
+        turns = [goal.turn(g) for g in finished]
         reached = np.array([t is not None and t <= cap for t in turns])
         values = np.array([t if r else cap for t, r in zip(turns, reached)], np.int64)
-        out[goal] = Evaluation(values, reached)
+        out[number] = Evaluation(values, reached)
     return out
 
 
@@ -136,6 +133,12 @@ def evaluate(
     *,
     cap: int = CAP,
     rows: int = ROWS,
+    meter: TurnMeter | None = None,
 ) -> Evaluation:
-    """``evaluate_goals`` for one goal."""
-    return evaluate_goals(policy, kingdom, seed, games, cap=cap, rows=rows)[goal]
+    """``evaluate_goals`` for one goal, or the evaluation of a strength goal."""
+    if goal not in STRENGTH_GOALS:
+        return evaluate_goals(policy, kingdom, seed, games, cap=cap, rows=rows, meter=meter)[goal]
+    meter = meter or TurnMeter(games, cap)
+    evaluate_goals(policy, kingdom, seed, games, cap=cap, rows=rows, meter=meter)
+    first = meter.first[goal]
+    return Evaluation(np.minimum(first, cap), first <= cap)
