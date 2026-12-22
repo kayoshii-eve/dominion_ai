@@ -390,8 +390,9 @@ const RUNS: [Runs; 122] = [
     // The coins, the ask; the answer's reveal and the Attack; per victim the discard over the
     // draw, with its shuffle window and the draw again: 3.
     row(id::LEGIONARY, 2, 3, 0),
-    // The Action, the draw, `Drawn` below it; then the two reveals over `Shown`: 3.
-    row(id::CHARIOT_RACE, 3, 3, 0),
+    // The Action, the end of the look, the reveal, `Drawn`: 4. Then the put-back, the draw, the
+    // second reveal and `Shown` over both ends of looks: 6.
+    row(id::CHARIOT_RACE, 4, 6, 0),
     // Answer: the trash, then its window over the draw, the Actions and the tokens of a card with
     // two types; three types would be one more: 5.
     row(id::SACRIFICE, 1, 5, 0).trashes(1),
@@ -1580,9 +1581,12 @@ mod tests {
             "Coin of the Realm plan",
             "Coin of the Realm fires",
             "Royal Blacksmith cont",
+            "Ritual trashes",
+            "Salt the Earth trashes",
+            "Advance trashes",
             "Legionary plan",
             "Legionary cont",
-            "Chariot Race cont",
+            "Chariot Race plan",
             "Sacrifice plan",
         ];
         assert_eq!(slack, expected, "the slack values");
