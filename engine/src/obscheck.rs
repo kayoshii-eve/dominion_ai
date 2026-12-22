@@ -500,8 +500,11 @@ struct Visible {
     decision: Option<Decision>,
     /// The event the open window's question is about, and whose turn to answer: a decision a game
     /// stopped at shows both players what is asked (Q-0012), and one kind of question serves every
-    /// window of a phase (a trash inside the window of the turn's start).
-    event: Option<(When, Player)>,
+    /// window of a phase (a trash inside the window of the turn's start). Last, at the other
+    /// player's decision only, how many windows of the same move wait below: part of which decision
+    /// is stopped. At the viewer's own decision it would tell the viewer something of the other's
+    /// hand, so it is not read there and a difference is a leak.
+    event: Option<(When, Player, usize)>,
     legal: Option<Legal>,
     sizes: Vec<u16>,
     public: Vec<u8>,
@@ -556,7 +559,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
     waiting.sort_unstable();
     let decision = s.decision();
     let event = match s.stack.last() {
-        Some(Frame::Engine(EngineFrame::Window(w))) if decision.is_some() => Some((w.when, w.player)),
+        Some(Frame::Engine(EngineFrame::Window(w))) => decision.map(|d| {
+            let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
+            (w.when, w.player, waiting)
+        }),
         _ => None,
     };
     Visible {
@@ -944,6 +950,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
+        Step::TrashTop { player, .. } => ("trash", player, trashed(player)),
         Step::TrashSelected { from } => {
             let player = from.owner()?;
             ("trash", player, trashed(player))
@@ -3102,8 +3109,47 @@ mod tests {
         assert_eq!([a.asks(), b.asks()], [Some((P1, start, 1)); 2]);
         assert_ne!(a.s.observe(P0), b.s.observe(P0));
         let [x, y] = [a, b].map(|g| visible(&g.s, P0));
-        assert_eq!([x.event, y.event], [Some((When::Trash, P1)), Some((When::StartOfTurn, P1))]);
+        assert_eq!([x.event, y.event], [Some((When::Trash, P1, 0)), Some((When::StartOfTurn, P1, 0))]);
         assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+    }
+
+    /// Pair 1208 of `two_worlds` in `obscheck 500 5 3000 1 1000 44` (pool 44), reduced: P1 trashes two
+    /// Coppers at once and takes Tomb's token for the first. With a Market Square P1 is asked again
+    /// about the first, and one window waits; without one, about the second, and none does. P0 reads
+    /// the number at P1's decision. At a decision of P0's own over the same windows it is a leak.
+    #[test]
+    fn the_number_of_windows_waiting_is_read_at_the_other_player_s_decision_only() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let k = crate::setup::Kingdom::from_names(&["Market Square", "Chapel"], &["Tomb"]).expect("runs");
+        let rules = Rules { auto_single: false, ..Rules::default() };
+        let [a, b] = [(id::MARKET_SQUARE, id::ESTATE), (id::ESTATE, id::MARKET_SQUARE)].map(|(x, y)| {
+            let mut g = Game::of(k, rules, 17);
+            g.next_turn();
+            g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::CHAPEL, id::COPPER, id::COPPER, x], &[id::COPPER, y], &[], &[]);
+            g.action_phase();
+            for c in [id::CHAPEL, id::COPPER, id::COPPER] {
+                g.step(Choice::Card(c));
+            }
+            g.step(Choice::Stop);
+            g.step(Choice::Card(id::TOMB));
+            g.s
+        });
+        assert_ne!(a.observe(P0), b.observe(P0));
+        let [x, y] = [&a, &b].map(|s| visible(s, P0));
+        assert_eq!([x.event, y.event], [Some((When::Trash, P1, 1)), Some((When::Trash, P1, 0))]);
+        assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+
+        let own = [a, b].map(|mut s| {
+            let mut w = crate::turn::Window::new(When::Trash, P0, crate::turn::About::Nothing);
+            if let Some(&Frame::Engine(EngineFrame::Window(below))) = s.stack.last() {
+                w.about = below.about;
+            }
+            s.stack.push(Frame::Engine(EngineFrame::Window(w)));
+            s
+        });
+        assert_eq!(visible(&own[0], P0), visible(&own[1], P0), "the reading excuses nothing");
+        assert_ne!(own[0].observe(P0), own[1].observe(P0));
     }
 
     /// The forgotten answer excuses nothing left in a public zone: after the Potion pair, two
