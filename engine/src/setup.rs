@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 91] = [
+const RUNS: [Runs; 92] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -315,6 +315,8 @@ const RUNS: [Runs; 91] = [
     row(id::DEVELOP, 1, 2, 0).trashes(1),
     // Draw, Action, look, pick; then the cards put in order.
     row(id::CARTOGRAPHER, 4, 2, 0),
+    // Draw, Action, the reduction.
+    row(id::HIGHWAY, 3, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -569,8 +571,10 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
+        // Highway takes a coin off each time it is played, so it puts no limit on the reach.
+        let highway = self.piles.as_slice().contains(&id::HIGHWAY);
         lies_and_plays(c)
-            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && cost.coins <= 4 + cheaper)
+            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
 
     /// The frames a card that plays cards adds to a chain of plays when its plays follow the
@@ -1132,9 +1136,9 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            59,
+            70,
             "the whole base set, fifteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb, and eleven Hinterlands cards"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1383,7 +1387,7 @@ mod tests {
             "Apprentice trashes",
             "Apprentice plan",
             "Apprentice cont",
-            "Transmute plan",
+            "Transmute plan", "Oasis cont", "Margrave cont", "Stables plan", "Spice Merchant plan", "Wheelwright cont", "Witch's Hut plan", "Witch's Hut cont", "Jack of All Trades trashes", "Jack of All Trades cont", "Develop trashes", "Develop plan", "Develop cont", "Cartographer cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

@@ -446,7 +446,8 @@ impl Kinds {
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game. So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
 /// the end of the turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as
-/// any other card is, and the Supply never holds one.
+/// any other card is, and the Supply never holds one. Highway is refused: no field holds how much
+/// the costs are lowered.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
@@ -456,6 +457,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
             why: "encoding version 3 has no field for Druid's Boons",
+        });
+    }
+    if ZONES.iter().any(|&z| obs.known(z, id::HIGHWAY) > 0) || obs.unknown(id::HIGHWAY) > 0 {
+        return Err(SetupError::NotEncoded {
+            card: id::HIGHWAY,
+            why: "encoding version 3 has no field for the turn's cost reduction",
         });
     }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())

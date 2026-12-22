@@ -110,11 +110,12 @@ impl State {
         self.result.is_none() && self.tokens[self.turn.player.index()].inherited != Heir::NotBought
     }
 
-    /// Cost right now: printed cost, then a Trait on its pile (Cheap, never below 0). No card
-    /// this engine runs reduces costs for a turn yet.
+    /// Cost right now: printed cost, then a Trait on its pile (Cheap) and the turn's reductions
+    /// (Highway), never below 0.
     pub(crate) fn cost_of(&self, s: Slot) -> Cost {
         let printed = info(self.id(s)).cost.unwrap_or_default();
-        let cheaper = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
+        let traits = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
+        let cheaper = traits.saturating_add(self.turn.cheaper);
         Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
     }
 

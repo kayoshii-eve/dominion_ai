@@ -15,7 +15,8 @@ fn play(h: Hook<'_, Crossroads>, me: Me) {
     let owner = me.owner();
     let s = h.state();
     let victories = s.count_of_type(Loc::Hand(owner), Types::VICTORY);
-    let first = s.played_this_turn(me.card()) == 1;
+    // The current play is counted.
+    let first = s.played_this_turn(me.card()) <= 1;
     let mut p = h.plan();
     p.reveal_hand(owner);
     p.draw(owner, victories);
