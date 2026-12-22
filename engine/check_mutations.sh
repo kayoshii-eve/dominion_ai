@@ -616,7 +616,7 @@ expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
   "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
   "the_victim_of_a_bandit_takes_the_token"
 expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
-  "edit src/turn.rs 's/for \(k, n\) in picked\.iter\(\) \{\n(\s+)for _ in 0\.\.n \{/for (k, _) in picked.iter().take(1) {\n\$1for _ in 0..1 {/'" \
+  "edit src/turn.rs 's/for _ in 0\.\.n \{\n(\s+)left -= 1;/for _ in 0..1 {\n\$1left -= u16::from(n);/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
@@ -844,6 +844,63 @@ expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
 expect druid_receipt_left_out_of_the_log "test result: FAILED" \
   "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
+
+# The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
+# Action that left play (pool 44).
+expect own_trigger_for_the_turn_player "test result: FAILED" \
+  "edit src/turn.rs 's/let fired = w\.fired\(s, src, None\);\n(\s+)steps\.own_fired/let fired = Fired { player: s.turn.player, ..w.fired(s, src, None) };\n\$1steps.own_fired/'" \
+  "gained_from_a_possessed_turn_it_draws both_ports_of_a_possessed_turn"
+expect own_trigger_twice_for_one_move "test result: FAILED" \
+  "edit src/turn.rs 's/m\.own &= j != top;/m.own \&= true;/'" \
+  "gained_to_the_hand_it_acts_once each_rats_trashed_draws_one_card"
+expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
+  "edit src/turn.rs 's/more: left > 0 \}/more: false }/'" \
+  "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
+expect second_market_square_not_offered "test result: FAILED" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "two_answer_one_trash two_answer_one_attack"
+expect carriage_offered_after_a_card_that_left_play "test result: FAILED" \
+  "edit src/cards/adventures/royal_carriage.rs 's/f\.play\.is_some_and\(PlayId::in_play\)/f.play.is_some()/'" \
+  "it_is_called_after_an_action_that_left_play no_call_after_a_card_that_left_play"
+expect trigger_record_blind_to_the_fires "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
+  "the_trigger_record_reports_each_difference"
+expect event_of_a_window_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/if decision\.is_some\(\) => Some\(\(w\.when, w\.player\)\)/if decision.is_some() \&\& w.player == viewer => Some((w.when, w.player))/'" \
+  "the_event_a_window_asks_about_is_read"
+expect rats_trashes_a_rats "test result: FAILED" \
+  "edit src/cards/dark_ages/rats.rs 's/s\.id\(card\) != id::RATS/s.id(card) != id::CURSE/'" \
+  "rats_brings_a_rats_and_trashes_a_card_that_is_not_one"
+expect sentry_decides_a_card_it_did_not_look_at "test result: FAILED" \
+  "edit src/cards/dominion/sentry.rs 's/self\.i == 0 \|\| /self.i < 2 || /'" \
+  "a_rats_trashed_from_the_deck_draws_a_card_looked_at"
+expect squire_gains_any_action "test result: FAILED" \
+  "edit src/cards/dark_ages/squire.rs 's/has\(Types::ATTACK\)/has(Types::ACTION)/'" \
+  "a_trashed_squire_gains_an_attack_from_the_supply"
+expect hunting_grounds_gains_two_estates "test result: FAILED" \
+  "edit src/cards/dark_ages/hunting_grounds.rs 's/\(id::ESTATE, 3\)/(id::ESTATE, 2)/'" \
+  "trashed_it_gains_a_duchy_or_three_estates"
+expect catacombs_gains_a_card_of_its_cost "test result: FAILED" \
+  "edit src/cards/dark_ages/catacombs.rs 's/\.lt\(s\.cost_of/.le(s.cost_of/'" \
+  "a_trashed_catacombs_gains_a_cheaper_card"
+expect catacombs_reveals_the_three "test result: FAILED" \
+  "edit src/cards/dark_ages/catacombs.rs 's/p\.look_top\(/p.reveal_in_place(/'" \
+  "the_cards_looked_at_and_taken_stay_hidden catacombs_takes_the_three"
+expect market_square_gains_to_the_hand "test result: FAILED" \
+  "edit src/cards/dark_ages/market_square.rs 's/gold, GainTo::Discard/gold, GainTo::Hand/'" \
+  "a_trash_lets_its_holder_discard_it_for_a_gold"
+expect beggar_s_last_silver_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/dark_ages/beggar.rs 's/(silver, GainTo::)DeckTop(\);\n.*?silver, GainTo::)Discard/\$1Discard\$2DeckTop/s'" \
+  "a_last_silver_goes_onto_the_deck"
+expect lost_city_draws_its_gainer_a_card "test result: FAILED" \
+  "edit src/cards/adventures/lost_city.rs 's/f\.player\.other\(\)/f.player/'" \
+  "gained_it_draws_the_other_player_a_card"
+expect second_port_brings_a_third "test result: FAILED" \
+  "edit src/cards/adventures/port.rs 's/gain_plain\(/gain(/'" \
+  "a_gained_port_brings_one_more_and_no_third"
+expect coin_of_the_realm_gives_one_action "test result: FAILED" \
+  "edit src/cards/adventures/coin_of_the_realm.rs 's/add_actions\(2\)/add_actions(1)/'" \
+  "called_after_an_action_in_play_it_gives_two_actions"
 
 if [[ $list == yes ]]; then
   exit 0

@@ -18,7 +18,7 @@ fn play(h: Hook<'_, Sentry>, me: Me) {
     p.draw(me.owner(), 1);
     p.add_actions(1);
     p.look_top(me.owner(), 2);
-    p.ask(FateOf { me, i: 0, back: 0, held: false });
+    p.ask(FateOf { me, i: 0, back: 0, held: false, deck: 0 });
 }
 
 modes!(
@@ -46,6 +46,9 @@ pub(crate) struct FateOf {
     i: u8,
     back: u8,
     held: bool,
+    /// The deck's size (its low byte) at the second fate while the second card is there. The first
+    /// card, trashed, can draw it (Rats, Q-0141).
+    deck: u8,
 }
 
 impl FateOf {
@@ -64,7 +67,9 @@ impl Decide<Sentry> for FateOf {
     fn among(&self, _s: &State) {}
 
     fn allows(&self, s: &State, _a: Fate) -> bool {
-        s.known_top(self.me.owner(), self.at()).is_some()
+        let owner = self.me.owner();
+        let there = self.i == 0 || s.size(Loc::Deck(owner)) as u8 == self.deck;
+        there && s.known_top(owner, self.at()).is_some()
     }
 
     /// The first card to discard waits for the second fate. Two to discard go together
@@ -72,7 +77,8 @@ impl Decide<Sentry> for FateOf {
     /// went at its fate.
     fn resume(self, h: Hook<'_, Sentry>, a: Fate) {
         let owner = self.me.owner();
-        let next = FateOf { i: 1, held: a == Fate::Discard, back: self.back + u8::from(a == Fate::Back), ..self };
+        let deck = (h.state().size(Loc::Deck(owner)) as u8).wrapping_sub(u8::from(a == Fate::Trash));
+        let next = FateOf { i: 1, held: a == Fate::Discard, back: self.back + u8::from(a == Fate::Back), deck, ..self };
         if self.i == 0 && a == Fate::Discard && h.state().known_top(owner, 1).is_some() {
             h.plan().ask(next);
             return;
@@ -136,7 +142,7 @@ frames!(Sentry => enum Frame {
     ask FateOf(FateOf),
     ask Order(Order),
 });
-holds!(FateOf { me, i, back, held });
+holds!(FateOf { me, i, back, held, deck });
 holds!(Order { me });
 
 #[cfg(test)]

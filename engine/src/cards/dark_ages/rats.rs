@@ -205,6 +205,32 @@ mod tests {
         }
     }
 
+    /// Assumption (Q-0141): the cards Sentry and Lookout look at stay on the deck, so a Rats trashed
+    /// from among them draws the top one, and what the two cards do next is with the ones left, even
+    /// where the player knows the next card of the deck.
+    #[test]
+    fn a_rats_trashed_from_the_deck_draws_a_card_looked_at() {
+        let game = |host| {
+            let mut g = Game::new(&["Rats", "Lookout", "Sentry"]);
+            let mut top = vec![id::RATS, id::SILVER, id::GOLD, id::ESTATE, id::COPPER, id::COPPER];
+            if host == id::SENTRY {
+                top.insert(0, id::COPPER);
+            }
+            g.arrange(P0, &[host], &top, &[], &[]);
+            g.action_phase();
+            g.play(host);
+            g
+        };
+        let mut g = game(id::LOOKOUT);
+        g.step(card(id::RATS));
+        assert_eq!((g.count(Loc::Hand(P0), id::SILVER), g.count(Loc::Discard(P0), id::GOLD)), (1, 1), "the last one");
+        assert_eq!((g.size(Loc::Deck(P0)), g.count(Loc::DeckTop(P0, 1), id::ESTATE)), (3, 1));
+        let mut g = game(id::SENTRY);
+        g.step(Choice::Mode(0));
+        assert!(g.past_actions(), "no second fate: {:?}", g.asks());
+        assert_eq!((g.count(Loc::Hand(P0), id::SILVER), g.count(Loc::DeckTop(P0, 1), id::GOLD)), (1, 1));
+    }
+
     /// In a possessed turn the possessed player's Rats, trashed, draws the possessed player the
     /// card (Dominion-Alchemy-Rules p.5: their cards, their draws), and it comes back at its end.
     #[test]

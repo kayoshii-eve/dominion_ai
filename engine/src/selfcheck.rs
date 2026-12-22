@@ -222,7 +222,7 @@ pub const MAT_POOL: [&str; 56] = joined(&SEASIDE_POOL, &MATS);
 
 /// The Dark Ages and Adventures cards that act when they are gained or trashed themselves, the
 /// Reactions that leave the hand, and the Reserve card called after any Action.
-const TRIGGERS: [&str; 9] = [
+pub(crate) const TRIGGERS: [&str; 9] = [
     "Rats",
     "Squire",
     "Hunting Grounds",
@@ -675,12 +675,10 @@ struct OwedRecord {
     /// The latest play of a Haven has lost its effect: what it sets aside does not come back.
     haven_lost: bool,
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
-    /// what its player had then.
+    /// what its player had then, a Market Square discarded since in reply to a trash taken from the
+    /// hand, and the card a Rats trashed since draws moved into it. A turn may open and end in one
+    /// step, after the next one has started, so the count is with its own turn.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
-    /// Since the latest turn started, in its start-of-turn window: the Rats a call from the mat
-    /// trashed, each of which draws a card, and the Market Squares discarded in reply to a trash.
-    rats: i64,
-    squares: i64,
 }
 
 impl OwedRecord {
@@ -696,7 +694,9 @@ impl OwedRecord {
             self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_)))));
         }
         let window = (Asker::Turn(Phase::Start), 1);
-        self.squares += i64::from((d.kind.asker, d.kind.step) == window && c == Choice::Card(id::MARKET_SQUARE));
+        if let (true, Some((_, at))) = ((d.kind.asker, d.kind.step) == window, self.due.values_mut().last()) {
+            at.hand -= i64::from(c == Choice::Card(id::MARKET_SQUARE));
+        }
     }
 
     /// The public acts of one step in the order performed. `call`: the step's choice called a
@@ -732,8 +732,9 @@ impl OwedRecord {
                     }
                 }
                 Entry::Moved { player, verb, count, ref cards, .. } => {
-                    if verb == Verb::Trash && !self.due.is_empty() {
-                        self.rats += cards.iter().filter(|&&c| c == id::RATS).count() as i64;
+                    if let (Verb::Trash, Some((_, at))) = (verb, self.due.values_mut().last()) {
+                        let rats = cards.iter().filter(|&&c| c == id::RATS).count() as i64;
+                        (at.hand, at.to_draw) = (at.hand + rats, at.to_draw - rats);
                     }
                     if verb == Verb::SetAsideDown && !self.haven_lost {
                         *self.by[player.index()].entry(id::HAVEN).or_default() += i64::from(count);
@@ -774,7 +775,6 @@ impl OwedRecord {
             }
         }
         self.due.insert(t.number, (owed, t.has));
-        (self.rats, self.squares) = (0, 0);
         None
     }
 
@@ -800,8 +800,7 @@ impl OwedRecord {
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
         }
-        let gone = discarded + at.tavern - now.tavern + self.squares;
-        let drawn = drawn + self.rats;
+        let gone = discarded + at.tavern - now.tavern;
         let hand = at.hand + drawn + returned - gone;
         (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
             .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
@@ -4118,6 +4117,40 @@ mod tests {
                 Some((_, e)) => assert!(wrong && e.contains("opened with"), "{e}"),
             }
         }
+    }
+
+    /// Game 52196 of `selfcheck 100000 2000 440101 1000 44`, reduced: a Market Square answers the
+    /// trash of a Ratcatcher called at the turn's start, and the rest of the turn has no question (no
+    /// Treasure, and Debt), so the next turn starts in the same step. The opening hand is compared with
+    /// that Market Square gone.
+    #[test]
+    fn a_market_square_in_the_start_of_turn_window_leaves_the_opening_hand() {
+        use kit::{card, P0, P1};
+        let mut g = kit::Game::new(&["Ratcatcher", "Market Square"]);
+        g.to_mat(P1, id::RATCATCHER);
+        g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 5], &[], &[]);
+        g.arrange(P1, &[id::COPPER, id::MARKET_SQUARE, id::ESTATE, id::ESTATE], &[id::COPPER; 9], &[], &[]);
+        g.set_debt(P1, 3);
+        let most = usize::MAX;
+        let mut game = Game { failure: None, ..Game::of(&g.s, (most, most, most), CHECKS) };
+        let mut steps = Steps::measuring();
+        let mut turns = vec![];
+        for _ in 0..12 {
+            let legal = g.legal();
+            let wanted = [id::RATCATCHER, id::MARKET_SQUARE, id::COPPER].map(card);
+            let start = g.s.turn.phase == Phase::Start;
+            let c = wanted.into_iter().find(|c| start && legal.contains(c));
+            let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            let square = c == wanted[1];
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+            assert_eq!(game.failure, None);
+            if square {
+                turns.push(g.s.turn.number);
+                break;
+            }
+        }
+        assert_eq!(turns, [3], "the answer ended P1's turn");
+        assert_eq!(g.count(Loc::Discard(P1), id::GOLD), 1);
     }
 
     /// The record of trashed cards against the end of a game: a token missing, one too many, one

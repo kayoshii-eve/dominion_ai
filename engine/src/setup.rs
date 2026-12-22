@@ -1967,6 +1967,45 @@ mod tests {
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
+    /// What the nine cards with a trigger of their own add to the bounds of a kingdom that trashes
+    /// four cards at once: the frames of the deepest trigger (Squire's or Catacombs' question, and
+    /// over the gain the trigger of a gained Lost City or Port) over the four windows. And the count
+    /// of the kingdoms each of them makes setup refuse, put in place of a pile of the kingdoms of
+    /// pool 42 that it accepts.
+    #[test]
+    fn trigger_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+        };
+        let alone = b(&["Chapel"]);
+        let with = |more: &str| b(&["Chapel", more]).0;
+        let depths = crate::selfcheck::TRIGGERS.map(|n| (n, with(n)));
+        println!("Chapel alone {alone:?}, with each {depths:?}");
+        assert!(depths.iter().all(|&(_, d)| d >= alone.0));
+        assert!(b(&["Chapel", "Squire", "Port"]).0 > with("Squire"), "a gained card's own trigger comes over it");
+
+        let mut rng = Rng::new(44);
+        let (mut refused, mut worst) = ([0u32; 9], 0);
+        for _ in 0..20_000 {
+            let base = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::MAT_POOL);
+            assert_eq!(base.capacity(), Ok(()));
+            let taken = |i: &usize| base.traits.as_slice().iter().any(|&(p, _)| p == base.piles.as_slice()[*i]);
+            let free = (0..base.piles.len()).find(|i| !taken(i)).expect("two Traits, ten piles");
+            for (n, name) in crate::selfcheck::TRIGGERS.iter().enumerate() {
+                let mut k = base;
+                k.piles.as_mut_slice()[free] = CardId::by_name(name).expect("a card");
+                match k.capacity() {
+                    Ok(()) => worst = worst.max(k.stack_bound()),
+                    Err(_) => refused[n] += 1,
+                }
+            }
+        }
+        let refused: Vec<_> = crate::selfcheck::TRIGGERS.into_iter().zip(refused).collect();
+        println!("20,000 kingdoms of pool 42 with each card: refused {refused:?}; worst accepted stack bound {worst}");
+        assert!(refused.iter().all(|&(_, n)| n * 20 < 20_000), "{refused:?}");
+    }
+
     /// The called copy's record is not busy, and every record is in use, by idle cards that can
     /// settle: the replay makes the Carriage keep the Caravan (`Zones::keep`) before anything
     /// else, so both are fixed when the play is over and both stay through Clean-up.

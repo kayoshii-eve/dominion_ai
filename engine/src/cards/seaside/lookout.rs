@@ -43,15 +43,25 @@ impl Decide<Lookout> for TrashOne {
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
         let Some(i) = position(h.state(), self.owner, card, 3) else { return };
+        let deck = (h.state().size(Loc::Deck(self.owner)) as u8).wrapping_sub(1);
         let mut p = h.plan();
         p.trash_from_deck(self.owner, i);
-        p.ask(DiscardOne { owner: self.owner });
+        p.ask(DiscardOne { owner: self.owner, deck });
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct DiscardOne {
     owner: Player,
+    /// The deck's size (its low byte) after the trash. The trashed card can draw one of the two
+    /// left (Rats, Q-0141).
+    deck: u8,
+}
+
+impl DiscardOne {
+    fn left(&self, s: &State) -> u8 {
+        2u8.saturating_sub(self.deck.wrapping_sub(s.size(Loc::Deck(self.owner)) as u8))
+    }
 }
 
 impl Decide<Lookout> for DiscardOne {
@@ -61,16 +71,16 @@ impl Decide<Lookout> for DiscardOne {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::zone(Loc::DeckTop(self.owner, 2))
+    fn among(&self, s: &State) -> Among {
+        Among::zone(Loc::DeckTop(self.owner, self.left(s)))
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        position(s, self.owner, card, 2).is_some()
+        position(s, self.owner, card, self.left(s)).is_some()
     }
 
     fn resume(self, h: Hook<'_, Lookout>, card: Slot) {
-        if let Some(i) = position(h.state(), self.owner, card, 2) {
+        if let Some(i) = position(h.state(), self.owner, card, self.left(h.state())) {
             h.plan().discard_from_deck(self.owner, i);
         }
     }
@@ -81,7 +91,7 @@ frames!(Lookout => enum Frame {
     ask DiscardOne(DiscardOne),
 });
 holds!(TrashOne { owner });
-holds!(DiscardOne { owner });
+holds!(DiscardOne { owner, deck });
 
 #[cfg(test)]
 mod tests {
