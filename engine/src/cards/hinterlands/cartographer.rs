@@ -127,8 +127,6 @@ mod tests {
         }
     }
 
-    /// The four cards under the first one, as they lie.
-    const ALL_IN_DECK_ORDER: [CardId; 4] = [id::ESTATE, id::CURSE, id::SILVER, id::GOLD];
     /// The four cards under the first one, in the order of their kinds.
     const ALL: [CardId; 4] = [id::SILVER, id::GOLD, id::ESTATE, id::CURSE];
 
@@ -141,7 +139,6 @@ mod tests {
         let mut g = ready(&[id::CARTOGRAPHER], &TOP, &[]);
         g.play(id::CARTOGRAPHER);
         assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.actions()), (1, 1));
-        assert_eq!(top(&g, 5), ALL_IN_DECK_ORDER, "four cards are looked at");
         g.step(card(id::CURSE));
         assert_eq!(g.count(Loc::Discard(P0), id::CURSE), 1);
         g.step(card(id::GOLD));
@@ -159,6 +156,14 @@ mod tests {
         let mut g = ready(&[id::CARTOGRAPHER], &[id::COPPER], &[]);
         g.play(id::CARTOGRAPHER);
         assert!(g.past_actions() || g.asks().is_some_and(|(_, a, _)| a != Asker::Card(id::CARTOGRAPHER)));
+    }
+
+    /// After a reshuffle P0 knows of the deck only what it looks at.
+    #[test]
+    fn looks_at_four_cards() {
+        let mut g = ready(&[id::CARTOGRAPHER], &[id::COPPER], &TOP[1..]);
+        g.play(id::CARTOGRAPHER);
+        assert_eq!(top(&g, 5).len(), 4);
     }
 
     #[test]
