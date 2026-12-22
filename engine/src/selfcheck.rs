@@ -677,8 +677,10 @@ struct OwedRecord {
     /// and which of them `latest` is a play of.
     kept: Vec<Kept>,
     latest_kept: Option<usize>,
-    /// Cards trashed by a start-of-turn effect of Rope or Enlarge in the window that is open.
-    trashed: u16,
+    /// Cards each player trashed by a start-of-turn effect of Rope or Enlarge and not yet
+    /// compared, and whose each turn in `due` is: one step can close two turns' windows.
+    trashed: [u16; 2],
+    opening: BTreeMap<u16, usize>,
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
     /// what its player had then.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
@@ -694,7 +696,7 @@ impl OwedRecord {
     fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
         let Choice::Card(card) = c else { return };
         let Asker::Card(by) = d.kind.asker else { return };
-        self.trashed += u16::from(matches!((by, d.kind.step), (id::ROPE, 1) | (id::ENLARGE, 3)));
+        self.trashed[d.subject.index()] += u16::from(matches!((by, d.kind.step), (id::ROPE, 1) | (id::ENLARGE, 3)));
         let times = match (by, d.kind.step) {
             (id::THRONE_ROOM, 0) => 2,
             (id::KINGS_CACHE, 0) => 3,
@@ -806,6 +808,7 @@ impl OwedRecord {
         self.kept.retain(|k| k.player != next);
         self.latest_kept = None;
         self.due.insert(t.number, (owed, t.has));
+        self.opening.insert(t.number, next.index());
         None
     }
 
@@ -829,7 +832,8 @@ impl OwedRecord {
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
         }
-        let gone = discarded + at.tavern - now.tavern + i64::from(std::mem::take(&mut self.trashed));
+        let player = self.opening.remove(&number).unwrap_or(0);
+        let gone = discarded + at.tavern - now.tavern + i64::from(std::mem::take(&mut self.trashed[player]));
         let hand = at.hand + drawn - gone;
         (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
             .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
@@ -840,8 +844,10 @@ impl OwedRecord {
 /// Each rule is written here apart from the cards (`docs/rules/cards/plunder.md`).
 #[derive(Clone, Debug, Default)]
 struct CountRecord {
-    /// The coins of the card Enlarge trashed last.
+    /// The coins of the card Enlarge trashed last, and as of the agent's choice: the step after
+    /// it can trash again.
     enlarged: u8,
+    gaining: u8,
     /// The cards whose questions the run loop answered in the step, and whether one answer was
     /// First Mate's Stop.
     again: Vec<CardId>,
@@ -884,7 +890,7 @@ impl CountRecord {
                     .slot_of(by)
                     .is_some_and(|m| info(name).types.has(Types::TREASURE) && before.cost_of(k).lt(before.cost_of(m))),
                 (id::TOOLS, 0) => in_play(Player::P0) || in_play(Player::P1),
-                (id::ENLARGE, 1) => before.cost_of(k).coins <= self.enlarged + 2,
+                (id::ENLARGE, 1) => before.cost_of(k).coins <= self.gaining + 2,
                 _ => true,
             };
             if !ok {
@@ -2843,6 +2849,7 @@ impl Game {
             self.owed.see(s.deciding_play(), d, c);
             self.counted.see(s, d, c);
             (self.counted.again, self.counted.mate_stopped) = (Vec::new(), false);
+            self.counted.gaining = self.counted.enlarged;
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -4078,6 +4085,11 @@ mod tests {
         for now in wrong {
             assert!(opened(&all, Counters { to_draw: 13, ..full }, now).is_some(), "{now:?}");
         }
+        // A trash by the other player's start of turn is not this turn's.
+        let due = BTreeMap::from([(7, (BTreeMap::new(), at))]);
+        let mut theirs = OwedRecord { due, trashed: [0, 1], ..OwedRecord::default() };
+        assert_eq!(theirs.opened(7, &at), None);
+        assert_eq!(theirs.trashed, [0, 1]);
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, at, Counters { hand: 1, ..at }), None);
         assert!(opened(&pools, at, at).is_some_and(|e| e.contains("cards in hand, 1 by")));
