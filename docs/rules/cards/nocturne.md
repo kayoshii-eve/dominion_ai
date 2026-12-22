@@ -207,7 +207,7 @@ Nocturne のうち、2人戦の対局に入りうる札の全部について、�
 ### Exorcist（コスト 4、Night、NO p.6）
 
 - 手札の札を1枚廃棄し、廃棄した札より安い Spirit を、Spirit の山のどれかから1枚獲得する。廃棄も獲得も強制である。手札がなければ何もしない。
-- 「より安い」は今のコストで比べる。Will-o'-Wisp 0、Imp 2、Ghost 4 が基本で、値下げは Spirit にも効く。Potion と Debt は Q-0008 の比べ方に従う。0 コインの札を廃棄すると、獲得できる Spirit はない。
+- 「より安い」は今のコストで比べる。Will-o'-Wisp 0、Imp 2、Ghost 4 が基本で、値下げは Spirit にも効く。Potion と Debt は Q-0008 の比べ方に従う。Potion も Debt もない 0 コインの札を廃棄すると、獲得できる Spirit はない。
 - 廃棄で起きることを解決してから獲得する。候補の山がすべて空なら何も得ない。
 - Silver を廃棄すれば、Will-o'-Wisp か Imp を獲得できる（NO p.6）。
 - 見えるもの: 廃棄した札と獲得した札は公開である。
@@ -595,13 +595,14 @@ Heirloom は、王国の札に指定がある時だけ初期デッキに入る�
   - Tragic Hero、Pixie、Wish: 1回目で場を離れると、2回目は自分を動かせない。各カードの項を参照。
   - Secret Cave: 回ごとに捨てるかを選ぶ。どちらかで +3 コインを得るなら、Throne Room も場に残る（[seaside.md](seaside.md) の Duration の決まり）。
 - Night の札と財宝は Action でないので、Throne Room と Royal Carriage は扱えない（Werewolf を除く）。
+- Royal Carriage は、使った後に場を離れた札（廃棄した Pixie と Tragic Hero、山に戻した Wish）には呼べない（E2021 の Royal Carriage の文面）。
 
 ### Moat
 
 - Werewolf の使用に Moat を公開すると、その使用は公開した人に効かない。Night なら Hex に従わないが、Hex は1枚めくる（W呪詛、W人狼）。Action フェイズなら、守るものがなくても公開できる（W人狼）。
 - Skulk、Tormentor、Vampire、Idol、Raider も Attack で、同じ時点に公開できる。公開した人は、Skulk、Tormentor、Vampire の Hex に従わず、Idol の Curse を受けず、Raider で捨てない。Hex は1枚めくる（W呪詛）。
 - Vampire の獲得と交換、Idol の Boon、Tormentor の Imp は、使ったプレイヤーの側で起き、Moat で止まらない。
-- Guardian を持つ相手にも同じ扱いになる（反応の公開は別に行える）。
+- Guardian で守られたプレイヤーにも、これらの Attack は同じように効かない。守られていても Reaction は公開できる（NO p.7）。
 - Boon、Cursed Gold、Attack でない原因の Hex には、Moat は働かない。
 
 ### Way of the Mouse
