@@ -33,7 +33,8 @@ M1 の試金石で使う Nocturne の札について、エンジンがするこ�
 - Night の種類だけを持つ札は、手札から Action フェイズや Buy フェイズに使えない。Werewolf は Action の種類もあるので、どちらのフェイズでも使える（NO p.8）。
 - Night に進んだ後は、財宝を出すことも買うこともしない（NO p.3 の順番からの読み）。Debt の返済は、ほかの決定と同じく Night の決定でもできる（Q-0021）。
 - Night の札を Night フェイズでない時に使うと、その指示に従う。指示が「Night フェイズなら」と分けている時は、使った時点のターンとフェイズを見る。ターンの始めは Action フェイズに入る（W人狼）。M1 でこれに当たるのは Werewolf だけである。
-- ほかの札の指示を借りる札は、借りる先が Werewolf でも Night に使えない。Band of Misfits（BM詳細）と Inheritance の Estate（IN屋敷）がそうである。Overlord も同じである（読み）。
+- ほかの札の指示を借りる札は、借りる先が Werewolf でも、手札から Night に使うことはできない。Band of Misfits（BM詳細）と Inheritance の Estate（IN屋敷）がそうである。Overlord も同じである（読み）。
+- Night フェイズに Action の札が使われる道筋が1つある（読み。NO p.8、ME p.14、W人狼、Vassal の決まりからの推論で、この組み合わせを書いた出典はない）。Night に使った Werewolf で Way of the Mouse を選び、脇の札が Vassal だと、Vassal が Night フェイズに働き、山札の上の Action の札を使える。それが Throne Room、Werewolf、指示を借りる札、Druid、Pooka のどれでも、使用は Night フェイズの使用で、フェイズを見る指示（Werewolf）は使った時点のフェイズに従う。
 - Night に使った札も、Action の札なら Way を選べる（ME p.3、W人狼）。使った後に場にあれば、Royal Carriage を呼べる（W人狼、RC詳細）。
 - 見えるもの: フェイズは公開で、使った札も公開である。
 
@@ -147,7 +148,7 @@ M1 の試金石で使う Nocturne の札について、エンジンがするこ�
 
 | Hex | 受けた人がすること | 見えるもの |
 |---|---|---|
-| Bad Omens | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
+| Bad Omens | 山札を全部捨て札に置き、捨て札から Copper 2枚を山札の上に置く。2枚ない時は、ある数だけ置き、捨て札を全部公開する（NO p.10、W呪詛） | 置いた Copper は公開。捨て札の一番上も公開。足りない時の捨て札は公開。それ以外の中身は持ち主だけ |
 | Delusion | Deluded も Envious も持っていなければ、Deluded を取る | 公開 |
 | Envy | Deluded も Envious も持っていなければ、Envious を取る | 公開 |
 | Famine | 山札の上 3 枚を公開し、Action を全部捨て、残りを山札に入れて混ぜる（NO p.10）。残りがなくても混ぜる（W呪詛） | 公開した3枚は両方が見る。混ぜた後の山札の順番は誰も知らない |
@@ -188,7 +189,7 @@ M1 の試金石で使う Nocturne の札について、エンジンがするこ�
 | 札 | Throne Room | Royal Carriage |
 |---|---|---|
 | Druid | 2回とも Boon を選び直せる（Wドルイド） | 使った後に呼ぶと、もう一度選んで受ける |
-| Werewolf | Action フェイズにしか使えないので、合わせて 6 枚引く。Hex は出ない | Action フェイズに呼べば +3 Cards、Night に呼べば Hex がもう1枚出る（W人狼、RC詳細） |
+| Werewolf | Action フェイズなら合わせて 6 枚引く。Night フェイズなら（道筋は「Night フェイズ」の節）使用ごとに Hex を1枚めくり、合わせて2枚になる（読み） | Action フェイズに呼べば +3 Cards、Night に呼べば Hex がもう1枚出る（W人狼、RC詳細） |
 | Pooka | 各回に廃棄を選べる | もう一度、廃棄を選ぶ |
 
 - Werewolf の使い直しは新しい使用なので、Reaction も使用ごとに公開する（Q-0013 の回答）。
@@ -215,7 +216,7 @@ M1 の試金石で使う Nocturne の札について、エンジンがするこ�
 | Overlord（5 コイン以下） | Druid、Werewolf、Pooka | |
 | Inheritance の Estate（4 コイン以下を脇に置く） | Druid | Werewolf、Pooka |
 
-- 従うのは置いたままの札の指示で、その使用も Action の札の使用である。Werewolf は Action フェイズの使用になるので +3 Cards になる（BM詳細、IN屋敷）。Attack の使用なので、Reaction の時点がある（読み）。
+- 従うのは置いたままの札の指示で、その使用も Action の札の使用である。Werewolf は、借りる札が Action フェイズに使われるので +3 Cards になる（BM詳細、IN屋敷）。Night フェイズに使われた時（「Night フェイズ」の節の道筋）は Hex をめくる（読み）。Attack の使用なので、Reaction の時点がある（読み）。
 - Druid は、王国の Druid と同じ脇の3枚を使う。
 - Pooka の廃棄と引く効果は、自分を動かさないので、そのまま働く。
 
