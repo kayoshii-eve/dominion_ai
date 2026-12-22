@@ -628,10 +628,10 @@ pub mod check {
     pub type Accepts = dyn Fn(&Observation) -> Result<(), SetupError>;
 
     /// The largest pool of `selfcheck::pool` that `accepts` takes whole, by its number, and the
-    /// refusal of each larger one.
+    /// refusal of each larger one. Pool 0 holds every other.
     pub fn largest_pool(accepts: &Accepts) -> (usize, Vec<(usize, SetupError)>) {
         let mut refused = Vec::new();
-        for n in (0..=usize::from(u8::MAX)).rev() {
+        for n in std::iter::once(0).chain((1..=usize::from(u8::MAX)).rev()) {
             match selfcheck::pool(n).map(|p| pool_refusal(p, accepts)) {
                 None => {}
                 Some(Some(e)) => refused.push((n, e)),
@@ -1719,6 +1719,7 @@ mod tests {
         let sizes = |r: Vec<(usize, SetupError)>| r.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
         let (n, _) = check::largest_pool(&encode::check_setup);
         assert!(n >= 35, "every pool up to the Event's encodes: {n}");
+        assert_eq!(check::largest_pool(&|_| Ok(())).0, 0, "every card setup accepts");
         for (card, largest) in [("Inheritance", 34), ("Way of the Mouse", 33), (KINGDOM_CARDS[32], 32)] {
             let (n, refused) = check::largest_pool(&without(card));
             assert_eq!(n, largest, "without {card}");

@@ -1290,7 +1290,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 ### 確かめ
 
 - 自己検査のプール 36（`TRAIT_POOL`）: プール 35 と2つの Trait。王国の約半分に Cheap、Reckless、両方のどれかが同じ確からしさで入り、山は Trait を受ける山から一様に選ぶ。引くのは Way と Event の後なので、35 までのプールの対局は変わらない。上限を超えさせる Trait は、Event と同じく足さない。
-- 独立の記録（`TraitRecord`）: 選択だけから、使用の数、Way を使った使用の数、場に出た Reckless の札の数を数える。対局の終わりに、エンジンが指示をたどった回数とそのうちの2回目の回数、山に戻した枚数と比べる。戻した枚数は、場に出た枚数から、終わりにマットと場にある枚数を引いたものに等しい。Royal Carriage の使い直しの的が分からない対局だけは、分からない1回ごとに2まで、その的が脇の札を使う Estate でありうる時は3までの幅を許す。
+- 独立の記録（`TraitRecord`）: 選択だけから、使用の数、Way を使った使用の数、場に出た Reckless の札の数を数える。対局の終わりに、エンジンが指示をたどった回数とそのうちの2回目の回数、山に戻した枚数と比べる。戻した枚数は、場に出た枚数から、終わりにマットと場にある枚数を引いたものに等しい。Royal Carriage の使い直しの的を `Resolving` が言えない時は、公開のログで呼び出しの後に最初に「もう一度使った」札を読み、その使用を数える（`replayed`）。幅は許さない。
 - 使い直しの記録（`Resolving`）: Throne Room、Band of Misfits、Overlord、Vassal が Reckless なら、1回の使用で2回尋ねる。記録は尋ねた回数を、使用の回数にたどる回数を掛けたものと比べる。
 - 形式モデルとターンの確かめ: `PlayInPlace.tla` は Trait を持たない。Reckless は使用を増やさず、場に残る札の決まりを変えず、残らない札の行き先だけを変えるので、モデルが言うこと（使用の入れ子、残る札、置いたまま使う使用）は今のコードと同じで、変えていない。Reckless の使用そのものはモデルで確かめていない。`verify-turn-sequence` の対局は、王国の山だけのプール（33 種まで）から選ぶので Trait が入らない。Outpost、Possession、Caravan を2回たどる時のターンの列は、札のテストと、プール 36 の自己検査が動かす。
 
@@ -1321,7 +1321,11 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 観測の確かめ（`obscheck`）は、読みも `forgotten` も変えずに、プール 37 を通る。
 - 決めた答えをする Greedy は Cursed Gold を出さない（まとめて出す選択肢が除く）。Cursed Gold の使用を動かすのは Uniform である。
 - 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
-- 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、選択が頼んだ使用から数える（Way を使った使用は除き、Reckless の山は2回。Tactician は手札を捨てた回数）。次にそのプレイヤーがターンを始める時に、待っている効果の表と比べ、効果を残す札が場にあることを確かめる。場にない Throne Room がした2回目、Royal Carriage の呼び出しを数え切れないターン、1手の中で過ぎたターンは比べない。
+- 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。
+- 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。
+- 記録が言えないこと: 比べるのは待っている表で、動いた効果そのもの（引いた札やコイン）ではない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
+- 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（Druid か Tactician がある）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
+- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を、足した順に持つ。Druid や Alchemy の札と Seaside の札が同じ対局に入るのはこのプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。37 までと 40 のプールの対局は変わらない。
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits）には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。
 - `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。

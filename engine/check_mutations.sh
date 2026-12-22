@@ -709,6 +709,38 @@ expect astrolabe_left_out_of_play_all "test result: FAILED" \
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"
+# The records read from the public log: a second play a Throne Room out of play gives counted as
+# owed; a Royal Carriage's replay taken for that second play; the pick of a replayed Throne Room
+# asked in the name of the play below it; Tactician's discard not read; a play by the Way counted;
+# the first turn a step starts not compared, and only the last one kept; a replay the record cannot
+# tell not counted. And pool 0 taken for the smallest pool.
+expect owed_record_counts_a_lost_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/lost = self\.picks\[i\]\.1;/lost \&= self.picks[i].1;/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_takes_a_replay_for_the_second_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !std::mem::take\(&mut call\) \{/ \&\& (!std::mem::take(\&mut call) || true) {/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
+  "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
+  "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
+expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if by != id::TACTICIAN \{/if by != id::TACTICIAN \&\& false {/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect started_turn_not_compared "test result: FAILED" \
+  "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
+  "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
+expect only_the_last_started_turn_kept "test result: FAILED" \
+  "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
+  "a_turn_that_passes_within_a_step_is_compared"
+expect untold_replay_not_counted "test result: FAILED" \
+  "edit src/selfcheck.rs 's/Some\(card\) => played\(&before, before\.turn\.player, card, 1, &mut plays\),/Some(_) => {}/'" \
+  "a_replay_the_record_cannot_tell_is_read_from_the_log"
+expect pool_0_taken_for_the_smallest "test result: FAILED" \
+  "edit src/batch.rs 's/std::iter::once\(0\)\.chain\(\(1\.\.=usize::from\(u8::MAX\)\)\.rev\(\)\)/(0..=usize::from(u8::MAX)).rev()/'" \
+  "the_largest_pool_is_the_largest_whose_every_card_is_accepted"
 
 # Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's record of the Stone's
 # coins made blind.
