@@ -967,6 +967,39 @@ expect university_takes_a_potion_cost "test result: FAILED" \
 expect university_asks_with_nothing_to_gain "test result: FAILED" \
   "edit src/cards/alchemy/university.rs 's/a\.map_or_else\(\|\| s\.any\(Loc::Supply, &\|k\| gainable\(s, k\)\), \|k\| gainable\(s, k\)\)/a.is_none_or(|k| gainable(s, k))/'" \
   "cards::alchemy::university::"
+expect crossroads_gives_actions_every_time "test result: FAILED" \
+  "edit src/cards/hinterlands/crossroads.rs 's/<= 1;/<= 99;/'" \
+  "cards::hinterlands::crossroads::"
+expect margrave_cuts_to_four "test result: FAILED" \
+  "edit src/cards/hinterlands/margrave.rs 's/if n > 3 \{/if n > 4 {/'" \
+  "cards::hinterlands::margrave::"
+expect oasis_gives_no_coin "test result: FAILED" \
+  "edit src/cards/hinterlands/oasis.rs 's/p\.add_coins\(1\)/p.add_coins(0)/'" \
+  "cards::hinterlands::oasis::"
+expect stables_draws_two "test result: FAILED" \
+  "edit src/cards/hinterlands/stables.rs 's/p\.draw\(self\.owner, 3\)/p.draw(self.owner, 2)/'" \
+  "cards::hinterlands::stables::"
+expect spice_merchant_gives_one_coin "test result: FAILED" \
+  "edit src/cards/hinterlands/spice_merchant.rs 's/p\.add_coins\(2\)/p.add_coins(1)/'" \
+  "cards::hinterlands::spice_merchant::"
+expect wheelwright_gains_any_type "test result: FAILED" \
+  "edit src/cards/hinterlands/wheelwright.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && //'" \
+  "cards::hinterlands::wheelwright::"
+expect witchs_hut_curses_for_one_action "test result: FAILED" \
+  "edit src/cards/hinterlands/witch_s_hut.rs 's/self\.action && h/h/'" \
+  "cards::hinterlands::witch_s_hut::"
+expect jack_fills_to_four "test result: FAILED" \
+  "edit src/cards/hinterlands/jack_of_all_trades.rs 's/5u16\.saturating_sub/4u16.saturating_sub/'" \
+  "cards::hinterlands::jack_of_all_trades::"
+expect develop_gains_two_more "test result: FAILED" \
+  "edit src/cards/hinterlands/develop.rs 's/cost\.plus\(1\)/cost.plus(2)/'" \
+  "cards::hinterlands::develop::"
+expect cartographer_looks_at_three "test result: FAILED" \
+  "edit src/cards/hinterlands/cartographer.rs 's/look_top\(me\.owner\(\), 4\)/look_top(me.owner(), 3)/'" \
+  "cards::hinterlands::cartographer::"
+expect highway_lowers_nothing "test result: FAILED" \
+  "edit src/cards/hinterlands/highway.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
+  "cards::hinterlands::highway::"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
   "cards::alchemy::apprentice::"
@@ -992,7 +1025,7 @@ expect stone_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then/(got > want + 99).then/'" \
   "the_stone_record_reports_a_wrong_count"
 expect potion_record_blind "test result: FAILED" \
-  "edit src/selfcheck.rs 's/cost\.potion\) => Some\(card\),/cost.debt > 99) => Some(card),/'" \
+  "edit src/selfcheck.rs 's/cost\.potion\) != potion => Some\(card\),/cost.debt > 99) != potion => Some(card),/'" \
   "a_potion_cost_among_the_choices_up_to_coins_is_reported"
 expect potion_not_spent_by_a_purchase "test result: FAILED" \
   "edit src/turn.rs 's/t\.potions = t\.potions\.saturating_sub\(cost\.potion as u8\);//'" \
@@ -1375,6 +1408,9 @@ expect a_group_gone_unshown_forgotten "test result: FAILED" \
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
+expect two_hands_shown_in_a_step_added_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/^                hands\[e\.player\.index\(\)\] \+= 1;/                hands[e.player.index()] = 1;/'" \
+  "two_hands_shown_in_a_step_are_compared_one_by_one"
 
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).

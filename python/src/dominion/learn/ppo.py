@@ -358,6 +358,7 @@ class Trainer:
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=config.lr)
         self.updates = self.decisions = self.episodes = 0
         self._collector: Collector | None = None
+        self.rollout: Rollout | None = None  # of the last step, for diagnosis
 
     @property
     def at_restart(self) -> bool:
@@ -419,6 +420,7 @@ class Trainer:
         paid = action_weight(config, self.decisions)
         start = time.perf_counter()
         rollout = self._collector.rollout(act, config.steps, config.gamma, config.lam, bonus, paid)
+        self.rollout = rollout
         collected = time.perf_counter()
         measured = update(
             self.model, self.optimizer, rollout.batch, rollout.advantage, rollout.returns, config, generator

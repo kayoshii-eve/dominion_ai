@@ -811,7 +811,7 @@ fn other_choice(pick: Agent, d: Decision, legal: &Legal, rng: &mut Rng) -> Choic
 /// What the viewer read in one step beside the zones: the answer, when it is a public one, and
 /// what the step's moves showed. Two reads are the same when they hold the same answer and, for
 /// each verb and player, show the same cards lying in the same place at the end of the step
-/// (`places`), in any order: two plays of Bandit turning up the same four cards two by two in
+/// (`places`), in any order but for whole hands (Crossroads twice): two plays of Bandit turning up the same four cards two by two in
 /// either order leave the viewer knowing the same of the zones, and two hands drawn under
 /// Possession do not when one of them is in the discard pile by then.
 #[derive(Clone, Debug, Default)]
@@ -821,12 +821,14 @@ struct Read {
 }
 
 /// The cards of each verb and player that lie in one place at the end of a step, and the number
-/// moved.
-type Summary = BTreeMap<(&'static str, usize, Place), (Counts, u16)>;
+/// moved. A whole hand shown is not added to another of the step: the number is how many of that
+/// player's hands were shown up to it, 0 for every other act.
+type Summary = BTreeMap<(&'static str, usize, Place, usize), (Counts, u16)>;
 
 impl Read {
     fn summary(&self) -> Summary {
         let mut out = Summary::new();
+        let mut hands = [0; Player::COUNT];
         for (e, place) in self.shown.iter().zip(places(&self.shown)) {
             if matches!(
                 e.verb,
@@ -844,7 +846,13 @@ impl Read {
             }
             // Where a card turned up from the deck went, the act that took it there says.
             let place = if e.verb == REVEALED { Place::TurnedUp } else { place };
-            let (c, moved) = out.entry((e.verb, e.player.index(), place)).or_default();
+            let hand = if e.shows_a_whole_hand() {
+                hands[e.player.index()] += 1;
+                hands[e.player.index()]
+            } else {
+                0
+            };
+            let (c, moved) = out.entry((e.verb, e.player.index(), place, hand)).or_default();
             for (k, n) in e.cards.iter() {
                 *c = c.with(k, c.get(k) + n);
             }
@@ -883,6 +891,10 @@ impl Shown {
     /// An act or a marker that shows no card.
     fn mark(verb: &'static str, player: Player) -> Shown {
         Shown { verb, player, cards: Counts::default(), moved: 0, at: None }
+    }
+
+    fn shows_a_whole_hand(&self) -> bool {
+        matches!(self.verb, OPEN_HAND | "reveal the hand")
     }
 }
 
@@ -1677,7 +1689,7 @@ fn in_one_hand(read: &Read) -> Read {
     for (j, e) in read.shown.iter().enumerate() {
         for (x, _) in read.shown.iter().zip(&followed).filter(|(_, (_, came))| *came == Some(j)) {
             let acts = &mut hands[x.player.index()];
-            let whole = matches!(x.verb, OPEN_HAND | "reveal the hand");
+            let whole = x.shows_a_whole_hand();
             if whole {
                 acts.clear();
             }
@@ -4506,6 +4518,22 @@ mod tests {
         let (mut a, b) = (twice(&[e], &[], &[e]), twice(&[e], &[], &[e]));
         a.shown.push(ev("reveal into the hand", P1, one(e)));
         assert!(ends(&a, &b, &s).is_err(), "a card that came after the hand was shown is one more");
+    }
+
+    /// Crossroads twice in a step: the hand and two cards more. Both worlds show four Coppers, four
+    /// Estates and two Curses in all, but not in the same two hands.
+    #[test]
+    fn two_hands_shown_in_a_step_are_compared_one_by_one() {
+        use crate::selfcheck::kit::P1;
+        let k: Vec<Slot> = Slot::all().take(3).collect();
+        let hand = |n: [u8; 3]| {
+            let cards = k.iter().zip(n).fold(Counts::default(), |all, (&k, n)| all.with(k, n));
+            ev("reveal the hand", P1, cards)
+        };
+        let read = |shown: [Shown; 2]| Read { answer: None, shown: shown.to_vec() };
+        let a = read([hand([2, 2, 0]), hand([2, 2, 2])]);
+        assert_ne!(a, read([hand([1, 2, 1]), hand([3, 2, 1])]));
+        assert_eq!(a, a.clone());
     }
 
     /// The shape of a card that turns cards up until one fits and discards the rest, played twice
