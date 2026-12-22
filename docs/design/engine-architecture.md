@@ -1558,7 +1558,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ### 動かし方
 
-- 足した手順は `Step::AsideToDeck`（脇の札を山札の上へ戻す。見せて戻すか、持ち主だけが知って戻すか。動きは `Move::AsideToDeck`）と、下の「容量」の `Step::TrashWindows` である。Rabble は、残った札が1種類なら見せて戻し、2種類以上なら持ち主が1枚ずつ上へ置く順を選ぶ。使った側の観測は、後の場合は戻った位置を不明にする（Q-0270）。
+- 足した手順は `Step::AsideToDeck`（脇の札を山札の上へ戻す。見せて戻すか、持ち主だけが知って戻すか。動きは `Move::AsideToDeck`）と、下の「容量」の `Step::TrashWindows` である。Rabble は公開した Action と財宝を1回の `Step::DiscardAside` で捨てる。残った札が1種類なら見せて戻す。2種類以上なら、全部を持ち主だけが知る形で戻してから、持ち主が上から順に `Step::PlaceKnown` で決める（Sentry と同じ形。脇の組が1枚ずつ減ると、使った側に先に戻した札が分かる）。使った側の観測は、後の場合は戻った位置を不明にする（Q-0270）。
 - 数える札（Bank、City、Magnate、Forge）は、状態の読み手 `State::count_of`、`only_kind`、`selected_coins` を使う。
 - Forge の獲得の決定は、廃棄した札のコインの合計をフレームの公開の欄に持つ。Expand の上限と同じ扱いである。
 - King's Court は、Throne Room と同じ `Plan::play` に回数 3 を渡す。
@@ -1568,11 +1568,11 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 ### 容量
 
 - `RUNS` に 12 行を足した。
-- まとめて廃棄する札が 4 枚（Chapel の上限）を超える時は、窓を札ごとに積まず、種類ごとに数を持つ手順 `Step::TrashWindows` を1つ積む。窓が開く順は札ごとに積む時と同じである。Forge の `trashes` は種類の上限（`MAX_KINDS`）で、手札の枚数はフレームの積みに効かない。
+- まとめて廃棄する札が 4 枚（Chapel の上限）を超える時は、自分のトリガーを持たない札の窓を札ごとに積まず、種類ごとに数を持つ手順 `Step::TrashWindows` を1つ積む。窓が開く順は札ごとに積む時と同じである。自分のトリガーを持つ札（Rats、Squire、Hunting Grounds、Catacombs）は、順を選べるように1枚に1つの窓のままにする。Forge の `trashes` は種類の上限（`MAX_KINDS`）で、`trash_bound` はこれに、王国にある自分のトリガーを持つ札の山の枚数を足す。
 - King's Court のある王国は、1回の使用を3回まで数える（`waiting_bound`）。King's Court は `pins` が 1 である。
 - プール 53 の王国 20,000 個に King's Court を必ず入れると、setup は 11 個を拒む。理由はどれも「待って脇に置く札」の容量で、フレームの積み（512）ではない。受け付けた王国の積みの上限は最大 333 である（`cargo test --release --lib prosperity_bounds -- --nocapture`）。
 
 ### 確かめ
 
 - 自己検査のプール 53（`PROSPERITY_POOL`）: プール 42 と 41 の札の全部と、この 12 枚。52 までのプールの対局は変わらない。
-- 独立の記録（`ProsperityRecord`、`selfcheck/prosperity.rs`）: Monument と Bishop の勝利点トークンを選択とログから数える（比べるのは `TrashRecord`）。Bank のコインを場の財宝の印刷された種別から、Monument、Worker's Village、City、Magnate のカウンターと手札の枚数を、札の宣言と別に書いた値から比べる。Expand、Anvil、Forge の獲得のコストと、Vault のコインを、ログの札から比べる。
+- 独立の記録（`ProsperityRecord`、`selfcheck/prosperity.rs`）: Monument と Bishop の勝利点トークンを選択とログから数える（比べるのは `TrashRecord`）。Bank のコインを場の財宝の印刷された種別から、Monument、Worker's Village、City、Magnate のカウンターと手札の枚数を、札の宣言と別に書いた値から比べる。Expand、Anvil、Forge の獲得のコストと、Vault のコインと、Rabble が公開させた札のうち捨てた札を、ログの札から比べる。
