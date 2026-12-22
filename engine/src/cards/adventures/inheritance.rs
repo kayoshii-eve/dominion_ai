@@ -328,6 +328,18 @@ mod tests {
         assert_ne!(g.asks().map(|a| a.1), Some(Asker::Card(id::MOAT)));
     }
 
+    /// Nor do they act as the set-aside card when trashed or gained: with a Rats under the token an
+    /// Estate trashed draws nothing, and its play is a Rats' play.
+    #[test]
+    fn an_estate_does_not_act_as_its_set_aside_rats_when_trashed() {
+        let hand = [id::ESTATE, id::ESTATE, id::COPPER, id::COPPER, id::COPPER];
+        let mut g = heir(&["Rats", "Village"], "Rats", &hand, &[id::COPPER, id::GOLD, id::GOLD]);
+        g.play(id::ESTATE);
+        assert_eq!((g.asks(), g.count(Loc::Discard(P0), id::RATS)), (Some((P0, Asker::Card(id::RATS), 1)), 1));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Hand(P0))), (0, 4));
+    }
+
     /// The set-aside card's own instructions run, and cards it plays enter play: a Throne
     /// Room under the token plays a Village twice; a Militia attacks.
     #[test]

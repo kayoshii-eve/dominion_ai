@@ -1282,7 +1282,7 @@ mod tests {
     /// table on the kingdom of the row's card alone (the base piles alone for a basic card,
     /// Possession's kingdom for Potion, Pooka's for Cursed Gold, Druid's for a Boon and
     /// Will-o'-Wisp), with Tomb when the card
-    /// trashes. The stack bound is the deepest row's term plus the card players: a kingdom with
+    /// trashes and with Chapel when it acts on a trash. The stack bound is the deepest row's term plus the card players: a kingdom with
     /// more kinds adds competing terms and can raise the kingdom-wide `fires` and `starts`, which
     /// raises every row's window term, so a value slack in its own card's kingdom is slack in
     /// every kingdom. The pending and pinned bounds are sums, so their
@@ -1295,6 +1295,7 @@ mod tests {
         let mut lines = Vec::new();
         for (i, r) in RUNS.iter().enumerate() {
             let piles = match info(r.card).class {
+                Class::Kingdom if r.on_trash > 0 => vec![r.card.name(), "Chapel"],
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
@@ -1442,6 +1443,20 @@ mod tests {
             "Treasure Map plan",
             "Haven cont",
             "Haven starts",
+            "Rats trashes",
+            "Rats plan",
+            "Rats cont",
+            "Squire plan",
+            "Squire cont",
+            "Hunting Grounds plan",
+            "Catacombs plan",
+            "Catacombs cont",
+            "Market Square plan",
+            "Beggar plan",
+            "Lost City plan",
+            "Port plan",
+            "Coin of the Realm plan",
+            "Coin of the Realm fires",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

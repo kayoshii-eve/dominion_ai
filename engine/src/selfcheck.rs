@@ -3257,6 +3257,80 @@ mod tests {
         }
     }
 
+    /// Games of pool 44: every own trigger, counted from the public log, was fired once by the
+    /// engine for the same player, and each of the nine cards does what it is there for.
+    #[test]
+    fn selfcheck_runs_clean_with_the_triggers() {
+        let (mut all, mut plays) = (Triggers::default(), BTreeMap::new());
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 44, agent, turn_cap: 400, pool: &TRIGGER_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            all.absorb(&r.triggers);
+            plays.extend(r.plays);
+        }
+        for c in TRIGGERS.iter().filter_map(|n| CardId::by_name(n)) {
+            assert!(plays.contains_key(&c), "{} is never played", c.name());
+        }
+        assert!(all.games > 600 && all.trashed.iter().chain(&all.gained).all(|&n| n > 5), "{all:?}");
+        assert!(all.together > 5 && all.plain_ports > 50, "{all:?}");
+        assert!(all.reactions.iter().all(|&n| n > 20) && all.again.iter().sum::<u64>() > 0, "{all:?}");
+        assert!(all.calls > 100 && all.calls_gone > 5, "{all:?}");
+    }
+
+    /// The trigger record reports what differs from the moves of the log and the choices: a
+    /// trigger fired for the other player, twice or not at all, a trashed card whose question did
+    /// not come, an answer whose card stayed in hand or brought too little, and a Lost City that
+    /// drew nobody a card.
+    #[test]
+    fn the_trigger_record_reports_each_difference() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Rats", "Hunting Grounds", "Market Square", "Beggar", "Lost City", "Port", "Village"]);
+        g.arrange(P0, &[id::VILLAGE, id::COPPER], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        let s = g.s;
+        let moved = |player, verb, c| Entry::Moved { player, verb, count: 1, cards: vec![c], top: None };
+        let fired = |own_fired| Measure { own_fired, ..Measure::default() };
+        let says = |log: &[Entry], own| {
+            let mut r = TriggerRecord::of(&s).expect("a game with the cards");
+            r.differs(&s, &s, log, &fired(own)).unwrap_or_default()
+        };
+        assert!(TriggerRecord::of(&Game::new(&["Village"]).s).is_none());
+        let rats = [moved(P1, Verb::Trash, id::RATS)];
+        assert_eq!(says(&rats, [[0, 1], [0, 0]]), "");
+        for wrong in [[[1, 0], [0, 0]], [[0, 2], [0, 0]], [[0, 0], [0, 0]]] {
+            assert!(says(&rats, wrong).contains("own triggers fired"), "{wrong:?}: {}", says(&rats, wrong));
+        }
+        let grounds = [moved(P0, Verb::Trash, id::HUNTING_GROUNDS)];
+        assert!(says(&grounds, [[1, 0], [0, 0]]).contains("not asked about"), "{}", says(&grounds, [[1, 0], [0, 0]]));
+        let port = moved(P0, Verb::Gain, id::PORT);
+        let two = [port.clone(), port.clone()];
+        assert_eq!(says(&two, [[0, 0], [1, 0]]), "");
+        assert!(says(&two, [[0, 0], [2, 0]]).contains("own triggers fired"));
+        let city = moved(P0, Verb::Gain, id::LOST_CITY);
+        assert_eq!(says(&[city.clone(), moved(P1, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]), "");
+        let nobody = says(&[city, moved(P0, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]);
+        assert!(nobody.contains("drew nothing for a Lost City"), "{nobody}");
+
+        let window = Decision {
+            actor: P1,
+            subject: P1,
+            kind: crate::decision::DecisionKind { asker: Asker::Turn(Phase::Action), step: 1 },
+        };
+        let answers = |c, log: &[Entry]| {
+            let mut r = TriggerRecord::of(&s).expect("a game with the cards");
+            r.see(Some(&s), window, card(c));
+            r.differs(&s, &s, log, &Measure::default()).unwrap_or_default()
+        };
+        let (out, gold) = (moved(P1, Verb::Discard, id::MARKET_SQUARE), moved(P1, Verb::Gain, id::GOLD));
+        assert_eq!(answers(id::MARKET_SQUARE, &[out.clone(), gold.clone()]), "");
+        assert!(answers(id::MARKET_SQUARE, &[gold]).contains("answered with Market Square"));
+        assert!(answers(id::MARKET_SQUARE, &[out]).contains("1 cards due"));
+        let (out, silver) = (moved(P1, Verb::Discard, id::BEGGAR), moved(P1, Verb::Gain, id::SILVER));
+        assert_eq!(answers(id::BEGGAR, &[out.clone(), silver.clone(), silver.clone()]), "");
+        assert!(answers(id::BEGGAR, &[out, silver]).contains("2 cards due"));
+    }
+
     /// The Druid record reports what differs from the choices and the log: a Boon that left
     /// Druid's three, one of the other nine out of its deck, a Will-o'-Wisp gained by nothing, a
     /// receipt the log leaves out, repeats or gives another Boon or player, a River's Gift not
@@ -5167,6 +5241,14 @@ pub(crate) mod kit {
                 }
             }
             ends
+        }
+
+        /// Ends the set pick of `by` where it still asks: it ends by itself once no kind is left to
+        /// pick.
+        pub(crate) fn close(&mut self, by: CardId) {
+            if self.s.decision().is_some_and(|d| d.kind.asker == Asker::Card(by)) {
+                self.step(Choice::Stop);
+            }
         }
 
         /// Answers Stop until `p` faces the decision of `phase`.

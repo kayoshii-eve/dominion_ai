@@ -69,6 +69,7 @@ pub(super) struct TriggerRecord {
     unasked: [[i64; Player::COUNT]; 4],
     /// The next Port the player gains is a second one.
     second_port: [bool; Player::COUNT],
+    /// The Ports in the pile, by the moves of the step in progress.
     ports_left: u8,
     /// A Lost City was gained: this player draws next.
     city: Option<Player>,
@@ -81,11 +82,10 @@ impl TriggerRecord {
     /// The record at the start of a game with one of the cards; `None` in a game without.
     pub(super) fn of(s: &State) -> Option<TriggerRecord> {
         let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
-        cards.chain([id::COIN_OF_THE_REALM]).any(|c| s.slot_of(c).is_some()).then(|| TriggerRecord {
-            counts: Triggers { games: 1, ..Triggers::default() },
-            ports_left: s.slot_of(id::PORT).map_or(0, |k| s.count(Loc::Supply, k)),
-            ..TriggerRecord::default()
-        })
+        cards
+            .chain([id::COIN_OF_THE_REALM])
+            .any(|c| s.slot_of(c).is_some())
+            .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
     }
 
     /// `s`: the state the decision was asked in, or `None` for one the run loop answered itself.
@@ -118,6 +118,8 @@ impl TriggerRecord {
     /// The first difference after the step from `before` to `s`, whose acts are `log`. `fired`:
     /// the engine's measurements of the game so far.
     pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], fired: &Measure) -> Option<String> {
+        // A Reckless Port goes back to its pile, so the count starts anew at each step.
+        self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
         if let Some(e) = self.last.and_then(|(i, p)| reacted(before, log, i, p)) {
             return Some(e);

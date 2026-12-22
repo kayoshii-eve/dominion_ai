@@ -3081,6 +3081,31 @@ mod tests {
         }
     }
 
+    /// Pair 580 of `two_worlds` in `obscheck 500 5 1000 1 1000 44` (pool 44), reduced: P1 trashes a
+    /// Copper with Ratcatcher in the window of its turn's start. Holding a Market Square, P1 is
+    /// asked about the trash; without one, about the turn's start again. Both are the same kind of
+    /// question, and P0 reads which event it is about, as the observation shows it.
+    #[test]
+    fn the_event_a_window_asks_about_is_read() {
+        use crate::selfcheck::kit::{worlds, P0, P1};
+        let piles = ["Market Square", "Ratcatcher"];
+        let [a, b] = worlds(&piles, id::MARKET_SQUARE, id::ESTATE, |g, x, y| {
+            g.to_mat(P1, id::RATCATCHER);
+            g.to_mat(P1, id::RATCATCHER);
+            g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::COPPER, id::COPPER, x], &[id::COPPER, id::COPPER, y], &[], &[]);
+            g.next_turn();
+            g.play(id::RATCATCHER);
+            g.step(Choice::Card(id::COPPER));
+        });
+        let start = Asker::Turn(Phase::Start);
+        assert_eq!([a.asks(), b.asks()], [Some((P1, start, 1)); 2]);
+        assert_ne!(a.s.observe(P0), b.s.observe(P0));
+        let [x, y] = [a, b].map(|g| visible(&g.s, P0));
+        assert_eq!([x.event, y.event], [Some((When::Trash, P1)), Some((When::StartOfTurn, P1))]);
+        assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+    }
+
     /// The forgotten answer excuses nothing left in a public zone: after the Potion pair, two
     /// gains leave the same cards in P0's discard pile with another card on top in each world.
     /// The observations must differ by that top; an observation that hid it would fail.
