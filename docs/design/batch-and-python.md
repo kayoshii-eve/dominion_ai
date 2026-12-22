@@ -47,6 +47,23 @@ print(result.summary())
 
 学習者のターンの数は追加ターンのない王国でだけ正しい。6組はそうだが、`Driver` は王国を確かめない。テストは `python/tests/test_solitaire.py` にある。
 
+## 学習の環境（`dominion.solitaire_env`）
+
+`SolitaireEnv(n, seed, kingdom, goal, limit)` は、`dominion.solitaire` の1つの目標を課題にして、PPO の経験を集める。上限 `limit` は自分のターンの数（既定 100）で、エンジンの `turn_limit` はその 2 倍にする。
+
+```python
+from dominion import policies, solitaire
+from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+
+env = SolitaireEnv(n=64, seed=1, kingdom=solitaire.SETS["First Game"], goal=2)
+policy = policies.BigMoney(seed=1)
+window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128)])
+```
+
+データの形は、決定に通し番号 `id` を付けた平らな配列である。`env.ids`、`env.game`、`env.obs`、`env.mask` は今答える決定（学習者のものだけ、1 から `n` 個）で、`step` は前の決定のうち結果が分かったものを `Resolved` で返す。`Resolved` は `id`、`game`、`reward`、`terminated`、`truncated`、`next`（同じ対局の次の決定の番号、課題の終わりなら -1）を持ち、各 `id` は1回だけ現れる。空席が打つ間の決定は結果が出ていないので、回しは対局ごとに多くて1つを次の区切りへ持ち越す。`advantages(resolved, values, gamma, lam, first_id)` は番号で引いた価値の配列から GAE と λ 収益を出し、区切りで後ろが切れた決定は次の決定の価値で継ぐ。
+
+報酬の付く決定、課題の終わりと打ち切り、目標 1 の後の扱いは、モジュールの docstring にある。テストは `python/tests/test_solitaire_env.py` にある。
+
 ## 統括の決めたこと
 
 ### 1. 方策が受け取るものは観測だけから作る
