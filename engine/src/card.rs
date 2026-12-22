@@ -154,6 +154,14 @@ pub(crate) enum Companion {
     Pile(CardId),
 }
 
+impl Companion {
+    pub(crate) fn card(self) -> CardId {
+        match self {
+            Companion::Heirloom(c) | Companion::Pile(c) => c,
+        }
+    }
+}
+
 /// "When `when` happens, while this is in `live`, `fire` may (or must) run."
 pub(crate) struct Trigger<C> {
     pub(crate) when: When,
@@ -1112,7 +1120,6 @@ macro_rules! registry {
                 match self { $( Impl::$Name => (&$crate::card::Probe::<$Name>::NEW).plays_cards() ),* }
             }
 
-            #[expect(dead_code, reason = "read by setup for the Heirlooms and non-Supply piles of a kingdom: a later probe unit (Pooka, Druid)")]
             pub(crate) fn companions(self) -> &'static [$crate::card::Companion] {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COMPANIONS ),* }
             }

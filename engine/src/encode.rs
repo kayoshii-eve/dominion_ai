@@ -12,6 +12,7 @@
 
 use core::fmt;
 
+use crate::ids::id;
 use crate::setup::SetupError;
 use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
@@ -411,7 +412,8 @@ fn card(n: usize) -> CardId {
 impl Kinds {
     /// Every card number the observation places or counts somewhere. Every card of the game is
     /// in some zone or among the other player's `unknown` cards, and every kind starts with a
-    /// pile, so a kind of the game always shows up here.
+    /// pile or, an Heirloom, with a card in each player's deck, so a kind of the game always
+    /// shows up here.
     pub fn of(obs: &Observation) -> Kinds {
         let mut zones = [Zone::Supply; ZONES.len()];
         let mut live = 0;
@@ -440,10 +442,15 @@ impl Kinds {
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
-/// A landscape is no refusal: the row carries them (`landscapes`, `mouse`, `inherited_*`,
-/// `pile_trait`).
+/// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
+/// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
+/// game. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed as any other card
+/// is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
+    if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
+        return Err(SetupError::NotEncoded { card, why: "encoding version 3 has no field for victory tokens" });
+    }
     fits(ZONES.iter().map(|&z| usize::from(obs.size(z))).sum())
 }
 
@@ -1110,6 +1117,34 @@ mod tests {
                 let (_, row) = row_of(&s, &kinds, viewer);
                 assert_eq!(field::PILE_TRAIT.of(&row), want, "{on:?} {viewer:?}");
             }
+        }
+    }
+
+    /// The encoding refuses a game with Tomb by its own message: both players see the tokens, and
+    /// a row has no field for them. A game with Pooka is encoded, its Heirloom a kind like any
+    /// other, with no pile.
+    #[test]
+    fn a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not() {
+        let start = |landscapes: &[&str]| {
+            let k = crate::setup::Kingdom::from_names(&["Pooka", "Chapel"], landscapes).expect("runs");
+            k.start(crate::state::Rules::default(), &mut crate::selfcheck::Capped::test(3)).expect("the engine runs it")
+        };
+        let (tomb, pooka) = (start(&["Tomb"]), start(&[]));
+        for viewer in [P0, P1] {
+            match check_setup(&tomb.observe(viewer)) {
+                Err(SetupError::NotEncoded { card, why }) => {
+                    assert_eq!(card, id::TOMB);
+                    assert!(why.contains("encoding version 3") && why.contains("victory tokens"), "{why}");
+                }
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(check_setup(&pooka.observe(viewer)), Ok(()));
+        }
+        let (s, kinds) = reach(&["Pooka", "Chapel"], &[], None, &[id::POOKA, id::CURSED_GOLD], |s| {
+            s.slot_of(id::CURSED_GOLD).is_some_and(|k| s.played_this_turn(k) > 0)
+        });
+        for viewer in [P0, P1] {
+            row_of(&s, &kinds, viewer);
         }
     }
 

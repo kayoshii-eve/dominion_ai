@@ -11,8 +11,8 @@
 //! The pool is the number of kingdom cards random kingdoms are drawn from (`selfcheck::pool`): 26
 //! for the base set alone, which plays the games of the units before the probe cards seed for
 //! seed, 29 for the cards before Ratcatcher, 30 for those before Band of Misfits, or the default,
-//! every kingdom card the engine runs (`KINGDOM_CARDS`), 34 with Way of the Mouse, or 35 with
-//! the Event Inheritance as well; `full` names the largest one whose games the encoding takes
+//! `KINGDOM_CARDS` (every kingdom card the engine runs except Pooka), 34 with Way of the Mouse, 35
+//! with the Event Inheritance as well, 36 with the Traits, or 37 with Tomb and Pooka; `full` names the largest one whose games the encoding takes
 //! (`encode::check_setup`), and the larger ones it refuses are printed.
 //!
 //! A `lossless` game that passes `DEFAULT_TURN_LIMIT` turns is counted as `limited`, and more than

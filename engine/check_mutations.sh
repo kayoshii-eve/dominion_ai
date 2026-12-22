@@ -600,6 +600,51 @@ expect second_time_read_with_a_hidden_count "test result: FAILED" \
   "edit src/obscheck.rs 's/cards: one\(me\.card\), moved: 0 \};/cards: one(me.card), moved: s.zones.own[me.owner().index()].hand.iter().count() as _ };/'" \
   "the_start_of_a_second_time_alone_tells_two_worlds_apart"
 
+# Tomb and Pooka (m1-tomb-pooka): Tomb never fired; its token to the possessor; its token only on
+# the trasher's own turn; one window for the cards trashed at once; those windows left out of the
+# stack bound; the Heirloom added without removing a Copper; the replaced Coppers taken from the
+# pile; Pooka's choice open to Cursed Gold; four cards drawn after no trash; Cursed Gold in "play
+# all"; a game with Tomb encoded; the self-check's records blind to the tokens and to the starting
+# decks.
+expect tomb_never_fired "test result: FAILED" \
+  "edit src/turn.rs 's/imp\.fire\(i, &\*s, steps, fired\);/let _ = (imp, i);/'" \
+  "chapel_gives_a_token_for_each_of_four_cards selfcheck_runs_clean_with_tomb_and_pooka"
+expect tomb_s_token_to_the_possessor "test result: FAILED" \
+  "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let p = if p == s.turn.player { s.turn.controller } else { p };/'" \
+  "a_possessed_player_takes_and_keeps_the_tokens_of_cards_that_come_back"
+expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
+  "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
+  "the_victim_of_a_bandit_takes_the_token"
+expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
+  "edit src/turn.rs 's/for \(k, n\) in picked\.iter\(\) \{\n(\s+)for _ in 0\.\.n \{/for (k, _) in picked.iter().take(1) {\n\$1for _ in 0..1 {/'" \
+  "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
+expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
+  "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
+  "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
+expect heirloom_without_removing_a_copper "test result: FAILED" \
+  "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
+  "each_player_starts_with_the_heirloom_in_place_of_a_copper selfcheck_runs_clean_with_tomb_and_pooka"
+expect replaced_coppers_taken_from_the_pile "test result: FAILED" \
+  "edit src/setup.rs 's/\{ coppers \* Player::COUNT as u8 \}/{ STARTING_COPPER * Player::COUNT as u8 }/'" \
+  "each_player_starts_with_the_heirloom_in_place_of_a_copper selfcheck_runs_clean_with_tomb_and_pooka"
+expect pooka_trashes_a_cursed_gold "test result: FAILED" \
+  "edit src/cards/nocturne/pooka.rs 's/ && s\.id\(c\) != id::CURSED_GOLD//'" \
+  "cursed_gold_alone_cannot_be_trashed"
+expect pooka_draws_after_no_trash "test result: FAILED" \
+  "edit src/cards/nocturne/pooka.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().draw(self.owner, 4); return };/'" \
+  "a_treasure_is_trashed_for_four_cards_or_nothing_happens"
+expect play_all_plays_cursed_gold "test result: FAILED" \
+  "edit src/cards/nocturne/cursed_gold.rs 's/Autoplay::Unsafe/Autoplay::Safe/'" \
+  "played_it_gives_three_coins_and_a_curse_and_play_all_never_plays_it"
+expect tomb_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/find\(\|&&c\| c == id::TOMB\)/find(|\&\&c| c == id::TOMB \&\& false)/'" \
+  "a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not"
+expect trash_record_blind_to_the_tokens "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(tokens != owed\)\.then/(tokens.len() != owed.len()).then/'" \
+  "the_trash_record_reports_a_wrong_token_and_a_wrong_trash"
+expect start_check_blind_to_the_decks "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
+  "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
 # The turn and the Traits in the row (encoding version 3). The first two write a fact only one
 # player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
 # the observation takes it from the other player's hand, and the two rows of one state differ.

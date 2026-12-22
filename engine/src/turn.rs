@@ -898,6 +898,13 @@ impl Window {
         (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == self.when && here(t.live))
     }
 
+    /// The trigger this window offers for the landscape at index `l`: its first at this timing.
+    fn table_trigger(&self, s: &State, l: u8) -> Option<(Impl, usize, TriggerSpec)> {
+        let imp = Impl::of(s.landscape_id(l))?;
+        let mut all = (0..).map_while(|i| imp.trigger(i).map(|t| (imp, i, t)));
+        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Table)
+    }
+
     /// The effects waiting in this window for its player, each with whether it is optional
     /// (W3): card triggers in the zones their `Live` names, landscapes, held States, and pending
     /// effects with a frame that want this event (a pending effect is mandatory).
@@ -913,9 +920,6 @@ impl Window {
             return;
         }
         let p = self.player;
-        let triggers = |imp: Impl, live: &dyn Fn(Live) -> bool| {
-            (0..).map_while(|i| imp.trigger(i)).find(|t| t.when == self.when && live(t.live))
-        };
         if s.kinds.triggers {
             for k in s.kinds.slots() {
                 if let Some((_, t)) = self.card_trigger(s, k) {
@@ -923,14 +927,17 @@ impl Window {
                 }
             }
         }
-        for (i, &id) in s.landscapes.ids.as_slice().iter().enumerate() {
-            let fresh = self.used_landscapes >> i & 1 == 0;
-            if let Some(t) = Impl::of(id).filter(|_| fresh).and_then(|imp| triggers(imp, &|l| l == Live::Table)) {
-                f(Source::Landscape(i as u8), t.optional);
+        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| self.used_landscapes >> i & 1 == 0) {
+            if let Some((_, _, t)) = self.table_trigger(s, i) {
+                f(Source::Landscape(i), t.optional);
             }
         }
         for st in STATES.into_iter().filter(|&st| s.holds_state(p, st)) {
-            if let Some(t) = Impl::of(st.card()).and_then(|imp| triggers(imp, &|l| l == Live::Held(st))) {
+            let held = |imp: Impl| {
+                let mut all = (0..).map_while(|i| imp.trigger(i));
+                all.find(|t| t.when == self.when && t.live == Live::Held(st))
+            };
+            if let Some(t) = Impl::of(st.card()).and_then(held) {
                 f(Source::State(st), t.optional);
             }
         }
@@ -1217,9 +1224,11 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                 f.deliver(&*s, steps, Delivery::Fired(fired));
             }
         }
-        Source::Landscape(_) | Source::State(_) => {
-            todo!("firing a landscape or a State: the probe unit (Tomb, Deluded, Envious)")
+        Source::Landscape(l) => {
+            let (imp, i, _) = w.table_trigger(s, l).expect("a landscape source the window listed has its trigger");
+            imp.fire(i, &*s, steps, fired);
         }
+        Source::State(_) => todo!("firing a State: the probe unit (Deluded, Envious)"),
     }
 }
 
@@ -2262,15 +2271,12 @@ mod rules {
     }
 
     /// Q-0006 (the user's decision): "play all" plays every Treasure in hand marked safe and
-    /// leaves the rest. Cursed Gold is marked unsafe; the loop does not run it, so this game is
-    /// built without setup's check and Cursed Gold is never played.
+    /// leaves the rest. Cursed Gold, which Pooka's kingdom puts in each starting deck, is marked
+    /// unsafe.
     #[test]
     fn play_all_plays_exactly_the_treasures_marked_safe() {
-        let mut k = Kingdom::EMPTY;
-        k.piles.push(id::CURSED_GOLD);
-        let mut rng = Capped::test(3);
-        let s = k.build(Rules::default(), &mut rng).expect("built");
-        let mut g = Game { s, rng };
+        let mut g = Game::new(&["Pooka"], Rules::default());
+        g.s.zones.set_supply(g.slot(id::CURSED_GOLD), 1); // for `hand` to give out
         g.hand(P0, &[(id::COPPER, 2), (id::SILVER, 1), (id::GOLD, 1), (id::CURSED_GOLD, 1), (id::ESTATE, 1)]);
         g.action_phase();
         g.until(P0, Phase::Treasure);
@@ -2696,8 +2702,8 @@ mod rules {
 
     /// Dominion-Alchemy-Rules p.5 and the 2023 errata: victory tokens a player gets stay with
     /// that player, in a possessed turn too; of the tokens the possessed player would get, only
-    /// Debt goes to the possessor. No card setup accepts gives tokens, so the step runs on its
-    /// own, in P0's turn and then in P1's turn possessed by P0.
+    /// Debt goes to the possessor. The step alone, in P0's turn and then in P1's turn possessed
+    /// by P0; Tomb's games are in `cards/empires/tomb.rs`.
     #[test]
     fn victory_tokens_of_a_possessed_turn_stay_with_the_possessed_player() {
         let mut g = Game::new(&["Possession"], Rules::default());
@@ -2710,8 +2716,8 @@ mod rules {
         assert_eq!((g.s.tokens[0].vp, g.s.tokens[1].vp), (0, 4), "P1 possessed by P0: P1 keeps them");
     }
 
-    /// The same on a game path: P0 plays Possession, and in P1's possessed turn a step gives P1
-    /// two victory tokens, as a card played there would. After the turn P1 holds them, and they
+    /// The same to the end of a game: P0 plays Possession, and in P1's possessed turn a step gives
+    /// P1 two victory tokens. After the turn P1 holds them, and they
     /// count for P1 when the game ends.
     #[test]
     fn victory_tokens_got_in_a_possessed_turn_count_for_the_possessed_player_at_the_end() {
