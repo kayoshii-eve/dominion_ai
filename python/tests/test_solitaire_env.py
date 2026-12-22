@@ -9,13 +9,15 @@ import pytest
 from test_solitaire import example
 
 import dominion as dm
-from dominion import solitaire, solitaire_env
+from dominion import bots, evolved, layout, solitaire, solitaire_env
+from dominion.evaluate import evaluate
 from dominion.layout import FIELDS
 from dominion.policies import choice_of
-from dominion.solitaire_env import Resolved, SolitaireEnv, advantages
+from dominion.solitaire_env import Resolved, SolitaireEnv, TurnMeter, advantages
 
 FIRST_GAME = solitaire.SETS["First Game"]
 IMPROVEMENTS = solitaire.SETS["Improvements"]
+SILVER_AND_GOLD = solitaire.SETS["Silver & Gold"]
 _TURN_NUMBER = FIELDS["turn_number"].offset
 
 
@@ -264,7 +266,7 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 @pytest.mark.parametrize(
     "kingdom, goal, limit, message",
     [
-        (FIRST_GAME, 4, 100, "goal"),
+        (FIRST_GAME, 6, 100, "goal"),
         (FIRST_GAME, 2, 0, "limit"),
         ((*FIRST_GAME[:9], "Outpost"), 2, 100, "extra turns"),
     ],
@@ -272,3 +274,65 @@ def test_a_call_that_cannot_be_answered_is_refused_and_moves_nothing():
 def test_a_task_the_environment_cannot_count_is_refused(kingdom, goal, limit, message):
     with pytest.raises(ValueError, match=message):
         SolitaireEnv(4, 1, kingdom, goal, limit)
+
+
+def rows_of(kingdom, seed, policy, games, cap):
+    """Every learner row of games 0 to ``games`` - 1, by game, one game at a time."""
+    driver = solitaire.Driver(dm.VecEnv(1, seed, kingdom=kingdom, turn_limit=2 * cap))
+    rows = defaultdict(list)
+    ended = set()
+    while not ended >= set(range(games)):
+        actions = np.zeros(0, np.int64)
+        if len(driver.rows):
+            rows[int(driver.game[0])].append(driver.obs[0])
+            actions = policy(driver.obs, driver.mask)
+        ended.update(e.game for e in driver.step(actions))
+    return rows
+
+
+def turn_of(obs):
+    return (int(obs[_TURN_NUMBER]) + 1 - int(layout.get(obs, "viewer"))) // 2
+
+
+@pytest.mark.parametrize("goal, kingdom", [(4, FIRST_GAME), (5, SILVER_AND_GOLD)])
+def test_a_strength_goal_ends_the_episode_on_the_first_turn_that_shows_it(goal, kingdom, monkeypatch):
+    # 16 coins is beyond these bots; 6 takes a Silver, so no game's first decision shows it.
+    monkeypatch.setattr(solitaire_env, "COINS_GOAL", 6)
+    games, cap = 12, 30
+    # Chapel thins the deck until Laboratories draw all of it.
+    bot = lambda: fixed("money", kingdom) if goal == 4 else evolved.bot_of("Silver & Gold", 1)
+
+    def shows(obs):
+        if int(layout.get(obs, "turn_player")) != int(layout.get(obs, "viewer")):
+            return False
+        if goal == 4:
+            return int(layout.get(obs, "turn_coins")) >= 6
+        size, viewer = layout.get(obs, "size"), int(layout.get(obs, "viewer"))
+        return not sum(int(size[dm.layout.ZONES.index(f"{z}{viewer}")]) for z in ("deck", "discard"))
+
+    rows = rows_of(kingdom, 3, bot(), games, cap)
+    first = [next((turn_of(o) for o in rows[g] if shows(o)), None) for g in range(games)]
+    episodes = Episodes(SolitaireEnv(4, 3, kingdom, goal, cap), bot(), games)
+    assert [-episodes.returns()[g] for g in range(games)] == [cap if t is None else t for t in first]
+    assert [episodes.terminated()[g] for g in range(games)] == [t is not None for t in first]
+    assert any(t is not None for t in first)
+    assert evaluate(bot(), kingdom, goal, 3, games, cap=cap, rows=4).values.tolist() == [cap if t is None else t for t in first]
+
+
+def test_each_turns_measures_are_those_of_its_own_game():
+    """Smithy draws 3, so a turn that plays one Smithy and nothing else has 8 cards in hand and in
+    play; the first turn has 5 cards, 5 left to draw and as many coins as Coppers in hand."""
+    games, cap = 24, 30
+    meters = [TurnMeter(games, cap) for _ in range(2)]
+    smithy = bots.FixedBot(bots.BigSmithy.RULES, ("Smithy",))
+    for meter, rows in zip(meters, (1, 8)):
+        evaluate(smithy, FIRST_GAME, 2, 3, games, cap=cap, rows=rows, meter=meter)
+    assert np.array_equal(meters[0].table, meters[1].table)
+    actions, coins, cards, deck = (meters[1].table[:, :, i] for i in range(4))
+    assert (actions[:, 1] == 0).all() and (cards[:, 1] == 5).all() and (deck[:, 1] == 5).all()
+    assert ((coins[:, 1] >= 2) & (coins[:, 1] <= 5)).all()
+    assert (coins[:, 1] + coins[:, 2] == 7).all(), "the first two turns see the 7 Coppers once"
+    assert (actions == 1).sum() > games and (cards[actions == 1] == 8).mean() > 0.9
+    assert (cards[actions == 0] == 5).all()
+    means = meters[1].means(np.full(games, 2))
+    assert means["actions"] == 0 and means["cards"] == 5 and means["coins"] == 3.5

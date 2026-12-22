@@ -33,6 +33,15 @@ never sees that next decision: the rest of the game is played by ``dominion.poli
 because a ``VecEnv`` cannot reset one row. A goal reached on the learner's C-th turn counts, the cut
 that follows notwithstanding: the return is -C and the episode reads terminated.
 
+**Strength goals.** Goals 4 and 5 are about one turn: it has 16 coins to spend (4), or the draw
+pile and the discard pile are both empty, so that every card of the deck is in hand or in play (5).
+A row of the learner's turn shows it, and T is the turn of that row. Like a Province goal it ends
+the episode, and the fixed rule plays the rest.
+
+**Measures.** ``row_measures`` reads from a row what its turn holds so far, and ``TurnMeter``
+keeps them per game and own turn. ``actions_played`` and ``average_turn_coins`` are what the
+extra training rewards of ``dominion.learn.ppo`` are made of. None of them enters a reward here.
+
 So a decision is unresolved while the idle seat plays: at most one per running game is carried
 from one rollout into the next.
 
@@ -48,18 +57,155 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
+from dominion._core import card_number
 from dominion.batch import VecEnv
-from dominion.layout import FIELDS
+from dominion.bots import View
+from dominion.layout import FIELDS, PHASES, ZONES, get
 from dominion.policies import BigMoney
-from dominion.solitaire import PROVINCE_GOALS, Driver, _provinces_shown, own_turn_of
+from dominion.solitaire import PROVINCE_GOALS, SETS, Driver, _provinces_shown, own_turn_of
 
-__all__ = ["GOALS", "Resolved", "SolitaireEnv", "advantages"]
+__all__ = [
+    "GOALS",
+    "MEASURES",
+    "STRENGTH_GOALS",
+    "Resolved",
+    "SolitaireEnv",
+    "TurnMeter",
+    "actions_played",
+    "advantages",
+    "average_turn_coins",
+    "row_measures",
+    "strength_met",
+]
 
 GOALS = (1, 2, 3)
 """The goals of ``dominion.solitaire``: 4 Provinces held, 8 Provinces held, three empty piles."""
+STRENGTH_GOALS = (4, 5)
+"""A turn with ``COINS_GOAL`` coins to spend, and a turn that draws the whole deck."""
+COINS_GOAL = 16
+MEASURES = ("actions", "coins", "cards", "deck_left")
+"""Of one turn: Action cards played, coins to spend, cards in hand and in play when the Action
+phase is over, and cards left in the draw pile then."""
+
+# Per card, what playing or holding it gives an average turn: coins, cards drawn, and Actions
+# beyond the one it takes (-1 takes one away). Treasures take none. A card whose yield depends on
+# a choice has a typical one.
+_YIELD = {
+    "Copper": (1, 0, 0), "Silver": (2, 0, 0), "Gold": (3, 0, 0),
+    "Artisan": (0, 0, -1), "Bandit": (0, 0, -1), "Bureaucrat": (0, 0, -1), "Cellar": (0, 0, 0),
+    "Chapel": (0, 0, -1), "Council Room": (0, 4, -1), "Festival": (2, 0, 1), "Harbinger": (0, 1, 0),
+    "Laboratory": (0, 2, 0), "Library": (0, 3, -1), "Market": (1, 1, 0), "Merchant": (0, 1, 0),
+    "Militia": (2, 0, -1), "Mine": (0, 0, -1), "Moat": (0, 2, -1), "Moneylender": (2, 0, -1),
+    "Poacher": (1, 1, 0), "Remodel": (0, 0, -1), "Sentry": (0, 1, 0), "Smithy": (0, 3, -1),
+    "Throne Room": (0, 0, -1), "Vassal": (2, 0, -1), "Village": (0, 1, 1), "Witch": (0, 2, -1),
+    "Workshop": (0, 0, -1),
+}  # fmt: skip
+ACTION_CARDS = frozenset(c for cards in SETS.values() for c in cards) - {"Gardens"}
+"""The Actions of the kingdoms of ``solitaire.SETS``: the cards the measures count."""
+_ACTION_NUMBERS = np.array(sorted(card_number(c) for c in ACTION_CARDS))
+_BEFORE_BUYS = tuple(PHASES.index(p) for p in ("start", "action"))
+_HAND, _DECK, _DISCARD, _IN_PLAY = (ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play"))
 
 _EXTRA_TURN_CARDS = frozenset({"Outpost", "Possession"})
 _TURN_NUMBER = FIELDS["turn_number"].offset
+
+
+def actions_played(obs: np.ndarray) -> np.ndarray:
+    """Action cards played so far in the turn of each row, a card played twice counting twice."""
+    action = np.isin(get(obs, "card"), _ACTION_NUMBERS)
+    return (get(obs, "turn_played").astype(np.int64) * action).sum(axis=1)
+
+
+def _own_sizes(obs: np.ndarray, zone: int) -> np.ndarray:
+    """The size of the viewer's ``zone``, given by its index for seat 0, in each row."""
+    viewer = get(obs, "viewer").astype(np.intp)
+    return get(obs, "size")[np.arange(len(obs)), zone + viewer].astype(np.int64)
+
+
+def row_measures(obs: np.ndarray) -> np.ndarray:
+    """``(n, len(MEASURES))``: each row's turn so far. ``cards`` and ``deck_left`` are -1 in the
+    Action phase and before it, where they are not yet what the turn ends the phase with."""
+    out = np.empty((len(obs), len(MEASURES)), np.int64)
+    out[:, 0] = actions_played(obs)
+    out[:, 1] = get(obs, "turn_coins")
+    early = np.isin(get(obs, "phase"), _BEFORE_BUYS)
+    out[:, 2] = np.where(early, -1, _own_sizes(obs, _HAND) + _own_sizes(obs, _IN_PLAY))
+    out[:, 3] = np.where(early, -1, _own_sizes(obs, _DECK))
+    return out
+
+
+def strength_met(goal: int, obs: np.ndarray) -> np.ndarray:
+    """Which rows show goal ``goal`` of ``STRENGTH_GOALS`` in a turn of the viewer."""
+    mine = get(obs, "turn_player") == get(obs, "viewer")
+    if goal == STRENGTH_GOALS[0]:
+        return mine & (get(obs, "turn_coins") >= COINS_GOAL)
+    return mine & (_own_sizes(obs, _DECK) + _own_sizes(obs, _DISCARD) == 0)
+
+
+def average_turn_coins(obs: np.ndarray) -> np.ndarray:
+    """Coins an average turn of the viewer's deck yields, from its card counts alone. With N cards
+    of which d are drawn by cards, a turn sees 5 / (N - d) of the deck. Cards that take an Action
+    count only as far as a turn has Actions for them."""
+    view = View(obs)
+    total = view.own_total()
+    coins, draws, extra = (np.zeros(len(obs)) for _ in range(3))
+    terminal_coins, terminal_draws, terminals = (np.zeros(len(obs)) for _ in range(3))
+    for name, (c, d, a) in _YIELD.items():
+        owned = (view.own * (view.cards == card_number(name))).sum(axis=1)
+        if a < 0:
+            terminals += owned
+            terminal_coins += c * owned
+            terminal_draws += d * owned
+        else:
+            coins += c * owned
+            draws += d * owned
+            extra += a * owned
+    share = 5 / np.maximum(total, 5)
+    usable = np.minimum(1.0, (1 + extra * share) / np.maximum(terminals * share, 1e-9))
+    coins += usable * terminal_coins
+    draws += usable * terminal_draws
+    return (coins * np.minimum(1.0, 5 / np.maximum(total - draws, 1))).astype(np.float32)
+
+
+class TurnMeter:
+    """``MEASURES`` per game and own turn of games 0 to ``games`` - 1, turns 1 to ``turns``, and
+    the first turn of each that showed each strength goal. ``see(game, obs)`` takes the learner's
+    rows as a driver hands them out."""
+
+    def __init__(self, games: int, turns: int):
+        self.table = np.full((games, turns + 1, len(MEASURES)), -1, np.int64)
+        self.first = {goal: np.full(games, turns + 1) for goal in STRENGTH_GOALS}
+
+    def see(self, game: np.ndarray, obs: np.ndarray) -> None:
+        games, turns = len(self.table), self.table.shape[1] - 1
+        turn = own_turn_of(obs[:, _TURN_NUMBER], get(obs, "viewer"))
+        kept = (game < games) & (turn <= turns) & (get(obs, "turn_player") == get(obs, "viewer"))
+        game, turn, obs = game[kept], turn[kept], obs[kept]
+        now, seen = row_measures(obs), self.table[game, turn]
+        # Plays and coins only grow before the first buy; cards are those of the first row after
+        # the Action phase.
+        now[:, :2] = np.maximum(now[:, :2], seen[:, :2])
+        now[:, 2:] = np.where(seen[:, 2:] >= 0, seen[:, 2:], now[:, 2:])
+        self.table[game, turn] = now
+        for goal, first in self.first.items():
+            met = strength_met(goal, obs)
+            np.minimum.at(first, game[met], turn[met])
+
+    def means(self, last: np.ndarray) -> dict[str, float]:
+        """Over the turns 1 to ``last[g]`` of every game g: the mean of each of ``MEASURES``, the
+        share of turns with 2 Actions or more (``chained``) and with ``COINS_GOAL`` coins or more
+        (``rich``), and the share of games that had drawn the whole deck (``whole_deck``)."""
+        turns = np.arange(self.table.shape[1])
+        inside = (turns[None, :] >= 1) & (turns[None, :] <= np.asarray(last)[:, None])
+        rows = self.table[inside]
+        out = {}
+        for i, name in enumerate(MEASURES):
+            column = rows[:, i]
+            out[name] = float(column[column >= 0].mean())
+        out["chained"] = float((rows[rows[:, 0] >= 0, 0] >= 2).mean())
+        out["rich"] = float((rows[rows[:, 1] >= 0, 1] >= COINS_GOAL).mean())
+        out["whole_deck"] = float((self.first[STRENGTH_GOALS[1]] <= np.asarray(last)).mean())
+        return out
 
 
 @dataclass
@@ -106,8 +252,8 @@ class SolitaireEnv:
     decisions answered by the fixed rule after a game's goal was reached."""
 
     def __init__(self, n: int, seed: int, kingdom: Sequence[str], goal: int, limit: int = 100):
-        if goal not in GOALS:
-            raise ValueError(f"goal must be one of {GOALS}, got {goal}")
+        if goal not in GOALS + STRENGTH_GOALS:
+            raise ValueError(f"goal must be one of {GOALS + STRENGTH_GOALS}, got {goal}")
         if limit < 1:
             raise ValueError(f"limit must be at least 1, got {limit}")
         if extra := sorted(_EXTRA_TURN_CARDS & set(kingdom)):
@@ -151,9 +297,17 @@ class SolitaireEnv:
         self._over[rows[new]] = False
         self._open[rows[new]] = -1
         if self.goal != 3:
-            met = ~self._over[rows] & (_provinces_shown(obs) >= PROVINCE_GOALS[self.goal - 1])
+            strength = self.goal in STRENGTH_GOALS
+            if strength:
+                # No turn can show one before the game's first decision has been taken.
+                met = ~self._over[rows] & (self._open[rows] >= 0) & strength_met(self.goal, obs)
+            else:
+                met = ~self._over[rows] & (_provinces_shown(obs) >= PROVINCE_GOALS[self.goal - 1])
             r = rows[met]
-            parts.append(_entries(self._open[r], game[met], self._from[r] - self._turn[r], terminated=True))
+            # A Province was gained in the turn of the unresolved decision; a strength goal is of
+            # the turn of this row.
+            end = own_turn_of(obs[met, _TURN_NUMBER], 0) if strength else self._turn[r]
+            parts.append(_entries(self._open[r], game[met], self._from[r] - end, terminated=True))
             self._over[r] = True
             self._open[r] = -1
         keep = ~self._over[rows]
@@ -191,7 +345,10 @@ class SolitaireEnv:
             [row] = np.flatnonzero(self._row_game == e.game)
             if self._over[row]:
                 continue
-            reached = e.piles if self.goal == 3 else e.provinces.get(PROVINCE_GOALS[self.goal - 1])
+            if self.goal in STRENGTH_GOALS:  # a row shows these, never the end of a game
+                reached = None
+            else:
+                reached = e.piles if self.goal == 3 else e.provinces.get(PROVINCE_GOALS[self.goal - 1])
             end = self.limit if reached is None else reached
             parts.append(
                 _entries(
