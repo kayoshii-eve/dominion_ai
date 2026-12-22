@@ -1314,7 +1314,7 @@ expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
 expect two_hands_shown_in_a_step_added_up "test result: FAILED" \
-  "edit src/obscheck.rs 's/^                hands\[e\.player\.index\(\)\] \+= 1;/                hands[e.player.index()] = 1;/'" \
+  "edit src/obscheck.rs 's/hands\[e\.player\.index\(\)\] \+= 1;/hands[e.player.index()] = 1;/'" \
   "two_hands_shown_in_a_step_are_compared_one_by_one"
 
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
