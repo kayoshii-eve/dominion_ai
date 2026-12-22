@@ -1193,3 +1193,50 @@
   - A. 配らない（エンジンが採る読み）。
   - B. 捨てた札が全部 Action なら配る。
 - 回答:
+
+## Q-0200 Buy フェイズを2回迎えるターンに、Pageant は2回使えるか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: Villa などで Buy フェイズに戻って Buy フェイズが2回終わるターンに、Pageant の持ち主は2回とも1コインを払って +1 Coffers を得られるか。
+- 分かっていること:
+  - Renaissance のルールブックは、ターンに1度だけと書く。[確認: sources/rulebooks/Renaissance~Rulebook~English~2021.pdf の PDF 9 ページ目]
+  - 2022 年の規則の変更で、「Buy フェイズの終了時」の能力は Buy フェイズが終わるたびに働くようになった。手元の wiki のページは、Pageant をその例に挙げる。[確認]
+- 回答（2026-12-22、出典から）: 得られる。1回の終わりにつき1コインまでである。後の裁定がルールブックの説明に優先する。出典: 日本語のドミニオン wiki の 2022 年版エラッタのページ。反映先: [cards/renaissance.md](cards/renaissance.md) の Pageant。
+
+## Q-0201 Fleet の追加ターンは、同点の判定のターン数に数えるか
+
+- 質問した日: 2026-12-22
+- 状態: 反映済み（2026-12-22。答えは出典から出た。ユーザーの回答ではない）
+- 質問: 勝利点が同じ時に比べるターンの数に、Fleet で得たターンを数えるか。
+- 分かっていること:
+  - Renaissance のルールブックは Fleet のターンを追加ターンと呼ぶ。[確認: sources/rulebooks/Renaissance~Rulebook~English~2021.pdf の PDF 9 ページ目]
+- 回答（2026-12-22、出典から）: 数えない。Possession のターンもほかの追加ターンも、同点の判定に数えない。出典: sources/rulebooks/Dominion-Alchemy-Rules.pdf の PDF 6 ページ目、sources/rulebooks/Alchemy~Rulebook~English~2021.pdf の PDF 7 ページ目。反映先: [cards/renaissance.md](cards/renaissance.md) の Fleet。
+
+## Q-0202 対局を終えたターンに得た追加ターンは、Fleet の一巡の前に行うか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: 対局を終えたターンに Outpost などで追加ターンを得ていて、Fleet の持ち主がいる時、その追加ターンを行うか。
+- 分かっていること:
+  - ふつうは、対局が終わるターンに得た追加ターンは行わない。[確認: docs/rules/turn-structure.md の手順 1.1]
+  - Fleet の一巡の間には他の追加ターンが入ってよく、Fleet の最後の追加ターンの後にはどの追加ターンもない。[確認: sources/rulebooks/Renaissance~Rulebook~English~2021.pdf の PDF 9 ページ目]
+  - 対局を終えたターンそのもので得た追加ターンがこれに当たるかは書かれていない。[未確認]
+- 選択肢:
+  - A. Fleet のターンが後に残る時は行う（エンジンが採る読み）。
+  - B. 対局を終えたターンに得たものは行わず、Fleet の一巡の中で得たものだけ行う。
+- 回答:
+
+## Q-0203 Possession のターンに、Artifact と Project のキューブは誰のものか
+
+- 質問した日: 2026-12-22
+- 状態: 未回答
+- 質問: 操られたターンに Artifact を取る指示や Project の購入があった時、持ち主は操られた人か操る人か。また、操る人は操られた人の Coffers と Villagers を使えるか。
+- 分かっていること:
+  - 操る人はそのターンの決定を全部行う。操られた人が得るはずの札は操る人が得るが、操られた人が得るトークンは操られた人のもの（Debt を除く）。[確認: docs/rules/cards/alchemy.md の Possession の今の規則 5、7、10]
+  - 獲得した時の能力は操る人に働くので、その獲得で取る Artifact と得るトークンは操る人のものである。以下の問いはこれを含まない。[確認: docs/rules/cards/alchemy.md の Possession の今の規則 9]
+  - Artifact と Project のキューブは、札でもトークンでもなく、手元の出典は名指ししない。[未確認]
+- 選択肢:
+  - A. どちらも操られた人のものになり、操る人はそのターンの間、操られた人の Coffers と Villagers を使える（エンジンが採る読み）。
+  - B. Artifact は操る人が取る。
+- 回答:
