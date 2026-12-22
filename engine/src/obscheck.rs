@@ -4820,6 +4820,7 @@ mod tests {
             (s, Read { answer: None, shown })
         });
         assert_eq!((on_deck(&a), on_deck(&b)), (0, 1));
+        assert!(known_card_left([&a, &b], P0, [&ra, &rb]), "a Gold that left explains the mark that went");
         assert_eq!(verdict(&a, &b, P0, &[ra, rb]), Ok(Some(Apart::Observed)));
 
         let (worlds, end) = run([e, k, x, d], [x, k, e, d], [d, d], &[e]);
