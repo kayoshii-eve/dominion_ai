@@ -1,0 +1,243 @@
+//! What the Prosperity cards give, recounted from the choices, the public log and the states
+//! around each step, apart from the cards' code: the victory tokens of Monument and Bishop, the
+//! counters of the cards that count something, and the cost of what Expand, Forge and Anvil gain
+//! (`docs/rules/cards/prosperity.md`).
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::ids::{id, info, CardId, Cost, Player, Types};
+use crate::state::State;
+use crate::turn::Phase;
+use crate::view::{Entry, Play, Verb};
+use crate::zones::Loc;
+
+use super::reckless_pile;
+
+/// What the play in progress allows its gain to cost.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Gain {
+    #[default]
+    None,
+    /// Expand or Anvil, before the card that opens the gain has moved.
+    Waits(CardId),
+    UpTo(u8),
+    /// Forge: the sum so far.
+    Exactly(u8),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ProsperityRecord {
+    /// The victory tokens each player has from these cards.
+    pub(super) tokens: [i64; Player::COUNT],
+    /// The latest play of the log when it gave a token: a Way used instead takes it back.
+    latest: Option<Player>,
+    latest_tokens: i64,
+    gain: Gain,
+    /// The latest play of the log was a Vault whose discard has not been seen.
+    vault: bool,
+}
+
+/// The cards in `at` whose printed types have `t`.
+fn printed(s: &State, at: Loc, t: Types) -> u16 {
+    s.kinds.slots().filter(|&k| info(s.id(k)).types.has(t)).map(|k| u16::from(s.count(at, k))).sum()
+}
+
+fn cost(s: &State, c: CardId) -> Cost {
+    s.slot_of(c).map_or_else(Cost::default, |k| s.cost_of(k))
+}
+
+fn gives_tokens(c: CardId) -> bool {
+    c == id::MONUMENT || c == id::BISHOP
+}
+
+impl ProsperityRecord {
+    /// Whether a game of `s` needs the log's moves for this record.
+    pub(super) fn reads_moves(s: &State) -> bool {
+        [id::EXPAND, id::FORGE, id::ANVIL, id::VAULT].into_iter().any(|c| s.slot_of(c).is_some())
+    }
+
+    /// A choice: the card Bishop trashed gives a token for each two coins of its cost.
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if let (Asker::Card(id::BISHOP), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
+            self.tokens[d.subject.index()] += i64::from(cost(s, card).coins / 2);
+        }
+    }
+
+    /// The first difference of the step from `before` to `s`, taken at decision `d` with `c`.
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+    ) -> Option<String> {
+        if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0 {
+            (self.gain, self.vault) = (Gain::None, false);
+        }
+        let mut wrong = None;
+        for e in log {
+            match *e {
+                Entry::Played { player, card, how } => self.played(before, player, card, how),
+                Entry::Moved { player, verb, count, ref cards, .. } => {
+                    wrong = wrong.or_else(|| self.moved(before, s, player, verb, count, cards));
+                }
+                _ => {}
+            }
+        }
+        wrong
+            .or_else(|| self.gain_missing(s))
+            .or_else(|| bank(before, s, d, c))
+            .or_else(|| plain_plays(before, s, d, c, log))
+    }
+
+    fn played(&mut self, s: &State, player: Player, card: CardId, how: Play) {
+        if let (Play::Aside, Some(p)) = (how, self.latest) {
+            self.tokens[p.index()] -= self.latest_tokens;
+        }
+        self.latest = None;
+        if gives_tokens(card) {
+            let follows = 1 + i64::from(reckless_pile(s) == Some(card));
+            self.tokens[player.index()] += follows;
+            (self.latest, self.latest_tokens) = (Some(player), follows);
+        }
+        self.gain = match card {
+            c if c == id::EXPAND || c == id::ANVIL => Gain::Waits(c),
+            c if c == id::FORGE => Gain::Exactly(0),
+            _ => Gain::None,
+        };
+        self.vault = card == id::VAULT;
+    }
+
+    /// A gain while one of these plays waits for it costs what the play allows; Vault's player
+    /// gets a coin for each card discarded.
+    fn moved(
+        &mut self,
+        before: &State,
+        s: &State,
+        player: Player,
+        verb: Verb,
+        count: u16,
+        cards: &[CardId],
+    ) -> Option<String> {
+        match (self.gain, verb) {
+            (Gain::Waits(by), Verb::Trash) if by == id::EXPAND => {
+                let coins = cards.first().map_or(0, |&c| cost(s, c).coins);
+                self.gain = Gain::UpTo(coins + 3);
+            }
+            (Gain::Waits(by), Verb::Discard) if by == id::ANVIL => self.gain = Gain::UpTo(4),
+            (Gain::Exactly(sum), Verb::TrashTogether) => {
+                let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(s, c).coins));
+                self.gain = Gain::Exactly(trashed);
+            }
+            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) => {
+                let allowed = std::mem::take(&mut self.gain);
+                let got = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
+                let fits = match allowed {
+                    Gain::UpTo(n) => got.le(Cost::coins(n)),
+                    Gain::Exactly(n) => got == Cost::coins(n),
+                    _ => true,
+                };
+                return (!fits).then(|| format!("{:?} was gained where {allowed:?} allows", cards));
+            }
+            _ => {}
+        }
+        if self.vault && verb == Verb::DiscardTogether && player == before.turn.player {
+            self.vault = false;
+            let got = s.turn.coins - before.turn.coins;
+            return (got != count).then(|| format!("Vault gave {got} coins for {count} cards"));
+        }
+        None
+    }
+
+    /// A gain is required while a pile has a card that fits.
+    /// Read once the turn's own decision is back, when every play of it has resolved.
+    fn gain_missing(&mut self, s: &State) -> Option<String> {
+        if !s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0) {
+            return None;
+        }
+        let Gain::Exactly(n) = std::mem::take(&mut self.gain) else { return None };
+        let fits = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && s.cost_of(k) == Cost::coins(n);
+        let pile = s.kinds.slots().find(|&k| fits(k))?;
+        Some(format!("Forge gained nothing with {} in the Supply", s.id(pile).name()))
+    }
+}
+
+/// Bank is worth a coin for each Treasure in play, itself included.
+fn bank(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    if d.kind.asker != Asker::Turn(Phase::Treasure) || c != Choice::Card(id::BANK) {
+        return None;
+    }
+    let follows = 1 + u16::from(reckless_pile(before) == Some(id::BANK));
+    let want = follows * (1 + printed(before, Loc::InPlay(d.subject), Types::TREASURE));
+    let got = s.turn.coins - before.turn.coins;
+    (got != want).then(|| format!("Bank gave {got} coins, the Treasures in play say {want}"))
+}
+
+/// The counters and the hand after a step that played, from the hand, one card that asks
+/// nothing: once, or several times by the card that picked it.
+fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    let Choice::Card(card) = c else { return None };
+    let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
+    let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
+    let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
+    if !(direct || repeated) || !counted || before.has_way() || reckless_pile(before) == Some(card) {
+        return None;
+    }
+    let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));
+    let n = plays.clone().count() as i64;
+    let same = plays.clone().all(|e| matches!(e, Entry::Played { card: c, .. } if *c == card));
+    if n == 0 || !same || (card == id::MAGNATE && n > 1) {
+        return None;
+    }
+    let p = d.subject;
+    let size = |at| i64::from(before.size(at));
+    let to_draw = size(Loc::Deck(p)) + size(Loc::Discard(p));
+    let empty = before.empty_supply_piles();
+    let (second, third) = (i64::from(empty >= 1), i64::from(empty >= 2));
+    // Actions, Buys, coins, cards drawn.
+    let [actions, buys, coins, drawn] = match card {
+        x if x == id::MONUMENT => [0, 0, 2 * n, 0],
+        x if x == id::WORKERS_VILLAGE => [2 * n, n, 0, n],
+        x if x == id::CITY => [2 * n, n * third, n * third, n * (1 + second)],
+        _ => [0, 0, 0, i64::from(printed(before, Loc::Hand(p), Types::TREASURE))],
+    };
+    let used = i64::from(direct);
+    let want = [
+        i64::from(before.turn.actions) - used + actions,
+        i64::from(before.turn.buys) + buys,
+        i64::from(before.turn.coins) + coins,
+        size(Loc::Hand(p)) - 1 + drawn.min(to_draw),
+    ];
+    let got = [s.turn.actions.into(), s.turn.buys.into(), s.turn.coins.into(), i64::from(s.size(Loc::Hand(p)))];
+    (got != want).then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selfcheck::kit::{Game, P0};
+
+    /// A wrong coin of Bank and a wrong counter of a card that asks nothing are each reported,
+    /// and the engine's own step is not.
+    #[test]
+    fn the_prosperity_records_report_a_wrong_count() {
+        let mut g = Game::new(&["Bank", "Monument"]);
+        g.arrange(P0, &[id::MONUMENT, id::BANK], &[], &[], &[]);
+        g.action_phase();
+        let (before, d, c) = (g.s, g.s.decision().expect("an Action"), Choice::Card(id::MONUMENT));
+        g.play(id::MONUMENT);
+        let log = [Entry::Played { player: P0, card: id::MONUMENT, how: Play::Entered }];
+        assert_eq!(plain_plays(&before, &g.s, d, c, &log), None);
+        let mut wrong = g.s;
+        wrong.turn.coins -= 1;
+        assert!(plain_plays(&before, &wrong, d, c, &log).is_some_and(|m| m.contains("Monument")));
+
+        g.until(P0, Phase::Treasure);
+        let (before, d, c) = (g.s, g.s.decision().expect("a Treasure"), Choice::Card(id::BANK));
+        g.play(id::BANK);
+        assert_eq!(bank(&before, &g.s, d, c), None);
+        let mut wrong = g.s;
+        wrong.turn.coins += 1;
+        assert!(bank(&before, &wrong, d, c).is_some_and(|m| m.contains("Bank gave")));
+    }
+}

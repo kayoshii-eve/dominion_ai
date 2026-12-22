@@ -26,9 +26,12 @@ use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
 #[path = "selfcheck/mats.rs"]
 mod mats;
+#[path = "selfcheck/prosperity.rs"]
+mod prosperity;
 
 use mats::MatRecord;
 pub use mats::Mats;
+use prosperity::ProsperityRecord;
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
 /// the games it played before the probe cards ran, seed for seed.
@@ -227,8 +230,28 @@ const fn with_alchemy() -> [&'static str; 46] {
 
 /// Every card setup accepts, in the order they were added: pool 0. It grows with the engine, so its
 /// kingdoms change with every card added and its games compare with no other version's; the pools
-/// that keep a number keep their games. Druid and the Alchemy cards meet the Seaside cards only here.
-pub const EVERY_CARD: [&str; 63] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS);
+/// that keep a number keep their games.
+pub const EVERY_CARD: [&str; 75] = PROSPERITY_POOL;
+
+/// `ALCHEMY_POOL`, the Seaside cards of pools 40 and 42 and the first twelve Prosperity cards:
+/// pool 53. Druid and the Alchemy cards meet the Seaside cards from here.
+pub const PROSPERITY_POOL: [&str; 75] =
+    joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &PROSPERITY);
+
+const PROSPERITY: [&str; 12] = [
+    "Worker's Village",
+    "Monument",
+    "Bank",
+    "Expand",
+    "Bishop",
+    "Rabble",
+    "City",
+    "Magnate",
+    "Vault",
+    "Anvil",
+    "Forge",
+    "King's Court",
+];
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -253,7 +276,7 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those of 37 and thirteen Seaside cards (40, `SEASIDE_POOL`), those of 38 and
 /// the Alchemy cards (41, `ALCHEMY_POOL`), or those of 40 and four more Seaside cards (42,
-/// `MAT_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card was
+/// `MAT_POOL`), or those of 41 and 42 and the Prosperity cards (53, `PROSPERITY_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card was
 /// the newest one the engine ran, so the games of a kingdom without the newer cards compare byte
 /// for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -270,6 +293,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         40 => Some(&SEASIDE_POOL),
         41 => Some(&ALCHEMY_POOL),
         42 => Some(&MAT_POOL),
+        53 => Some(&PROSPERITY_POOL),
         _ => None,
     }
 }
@@ -577,7 +601,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 12] = [
+const TRASHING: [(CardId, u8); 16] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -590,6 +614,10 @@ const TRASHING: [(CardId, u8); 12] = [
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
     (id::THE_FLAMES_GIFT, 0),
+    (id::EXPAND, 0),
+    (id::BISHOP, 0),
+    (id::BISHOP, 1),
+    (id::FORGE, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices alone, never from the
@@ -629,14 +657,16 @@ impl TrashRecord {
     /// every card trashed but the possessed players' own; with Tomb each player has one token for
     /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
     /// without it none.
-    fn differs(&self, s: &State) -> Option<String> {
+    /// `more`: the tokens each player has from other cards than Tomb (`ProsperityRecord`).
+    fn differs(&self, s: &State, more: [i64; Player::COUNT]) -> Option<String> {
         let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
         if trash + self.possessed != all {
             let back = self.possessed;
             return Some(format!("the trash holds {trash} cards, of {all} trashed by the choices, {back} given back"));
         }
         let tokens = s.tokens.map(|t| i64::from(t.vp));
-        let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        let tomb = has_landscape(s, id::TOMB);
+        let owed = [0, 1].map(|p| if tomb { self.by[p] as i64 } else { 0 } + more[p]);
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
     }
 }
@@ -664,11 +694,12 @@ const OWING: [(CardId, [i64; 5]); 8] = [
 #[derive(Clone, Debug, Default)]
 struct OwedRecord {
     by: [BTreeMap<CardId, i64>; Player::COUNT],
-    /// Throne Room's picks of the turn whose second play the log has not shown, the latest last
+    /// Throne Room's and King's Court's picks of the turn whose later plays the log has not all
+    /// shown, the latest last
     /// (plays end in the reverse order they started), and whether that play owes nothing: the
     /// effect of a play repeated by a Throne Room that is not in play (played where it lies) is
     /// lost at the end of the turn (Q-0020).
-    picks: Vec<(CardId, bool)>,
+    picks: Vec<(CardId, bool, u8)>,
     /// The latest play of the log when its card owes an effect: its player, its card and what it
     /// owes. The next play says whether it was by the Way.
     latest: Option<(Player, CardId, i64)>,
@@ -686,10 +717,13 @@ impl OwedRecord {
         s.slot_of(id::TACTICIAN).is_some() || s.slot_of(id::HAVEN).is_some()
     }
 
-    /// A choice, `play` the play whose card asks it: Throne Room's pick.
+    /// A choice, `play` the play whose card asks it: Throne Room's or King's Court's pick.
     fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
-        if let (Asker::Card(id::THRONE_ROOM), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
-            self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_)))));
+        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT)), 0, Choice::Card(card)) =
+            (d.kind.asker, d.kind.step, c)
+        {
+            let later = if by == id::KINGS_COURT { 2 } else { 1 };
+            self.picks.push((card, play.is_some_and(|me| !matches!(me.this, This::InPlay(_))), later));
         }
     }
 
@@ -709,9 +743,10 @@ impl OwedRecord {
                     }
                     let mut lost = false;
                     if how == Play::Again && !std::mem::take(&mut call) {
-                        if let Some(i) = self.picks.iter().rposition(|&(c, _)| c == card) {
+                        if let Some(i) = self.picks.iter().rposition(|&(c, ..)| c == card) {
                             lost = self.picks[i].1;
-                            self.picks.truncate(i);
+                            self.picks[i].2 -= 1;
+                            self.picks.truncate(i + usize::from(self.picks[i].2 > 0));
                         }
                     }
                     self.latest = None;
@@ -894,7 +929,9 @@ impl TraitRecord {
                 self.entered += u64::from(Some(card) == reckless);
             }
             (Asker::Card(by), step, Choice::Card(card))
-                if (by, step) == (id::THRONE_ROOM, 0) || (by, step) == (id::VASSAL, 1) =>
+                if (by, step) == (id::THRONE_ROOM, 0)
+                    || (by, step) == (id::KINGS_COURT, 0)
+                    || (by, step) == (id::VASSAL, 1) =>
             {
                 self.entered += u64::from(Some(card) == reckless);
             }
@@ -1241,6 +1278,7 @@ impl Resolving {
         };
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
+            (b, 0) if b == id::KINGS_COURT => 3,
             (b, 0) if plays_in_place(b) => 1,
             (b, 1) if b == id::VASSAL => 1,
             _ => return None,
@@ -2307,6 +2345,9 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         (Asker::Card(by), 0, Choice::Card(id)) if by == id::THRONE_ROOM => {
             played(s, p, id, 2, out);
         }
+        (Asker::Card(by), 0, Choice::Card(id)) if by == id::KINGS_COURT => {
+            played(s, p, id, 3, out);
+        }
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
             played(s, p, id, 1, out);
         }
@@ -2559,6 +2600,7 @@ struct Game {
     ways: Ways,
     traits: TraitRecord,
     trashes: TrashRecord,
+    prosperity: ProsperityRecord,
     owed: OwedRecord,
     druid: Option<DruidRecord>,
     mats: Option<MatRecord>,
@@ -2714,6 +2756,7 @@ impl Game {
             ways: Ways { games: u64::from(s.landscapes.mouse.is_some()), ..Ways::default() },
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
+            prosperity: ProsperityRecord::default(),
             owed: OwedRecord::default(),
             druid: DruidRecord::of(s),
             mats: MatRecord::of(s),
@@ -2752,6 +2795,7 @@ impl Game {
             self.misfits.see(s, d, c);
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
+            self.prosperity.see(s, d, c);
             self.owed.see(s.deciding_play(), d, c);
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
@@ -2767,7 +2811,10 @@ impl Game {
         }
         let before = *s;
         // The log keeps the moves only where a record reads them: they cost time.
-        let moves = self.druid.is_some() || self.mats.is_some() || OwedRecord::reads_moves(s);
+        let moves = self.druid.is_some()
+            || self.mats.is_some()
+            || OwedRecord::reads_moves(s)
+            || ProsperityRecord::reads_moves(s);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -2787,6 +2834,7 @@ impl Game {
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
             see_trash_to_gain(a.decision, a.choice, &mut self.trashed_potion);
+            self.prosperity.see(s, a.decision, a.choice);
             if let Some(r) = &mut self.druid {
                 r.see(None, &self.trashes, a.decision, a.choice);
             }
@@ -2818,6 +2866,9 @@ impl Game {
             });
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
+        }
+        if self.failure.is_none() && c != Choice::PAY_DEBT {
+            self.failure = self.prosperity.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
             let logs = [log, watched.journal.in_order_seen_by(Player::P1)];
@@ -2870,7 +2921,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
-        game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
+        game.failure = game.trashes.differs(&s, game.prosperity.tokens).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() && !ends_for_a_reason(&s) {
         let e = "the game ended with Provinces left and fewer than three empty Supply piles";
@@ -4180,15 +4231,15 @@ mod tests {
                 record.see(g.turn().1, g.s.decision().expect("Chapel asks"), c);
                 g.step(c);
             }
-            assert_eq!((record.by, record.differs(&g.s)), ([2, 0], None), "Tomb {tomb}");
+            assert_eq!((record.by, record.differs(&g.s, [0; 2])), ([2, 0], None), "Tomb {tomb}");
             let owed = i16::from(tomb) * 2;
             for wrong in [[owed - 1, 0], [owed + 1, 0], [owed - 1, 1], [owed, 1]] {
                 let mut s = g.s;
                 (s.tokens[0].vp, s.tokens[1].vp) = (wrong[0], wrong[1]);
-                assert!(record.differs(&s).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
+                assert!(record.differs(&s, [0; 2]).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
             }
             let given_back = TrashRecord { possessed: 1, ..record };
-            assert!(given_back.differs(&g.s).is_some_and(|m| m.contains("the trash holds")));
+            assert!(given_back.differs(&g.s, [0; 2]).is_some_and(|m| m.contains("the trash holds")));
         }
     }
 

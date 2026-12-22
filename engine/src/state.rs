@@ -146,6 +146,28 @@ impl State {
         self.zones.size(at)
     }
 
+    /// Cards of `at` that have type `t` now (Bank's Treasures in play, Magnate's in hand).
+    pub(crate) fn count_of(&self, at: Loc, t: Types) -> u16 {
+        let mut n = 0;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| {
+            n += if self.types_of(k).has(t) { u16::from(self.count(at, k)) } else { 0 };
+        });
+        n
+    }
+
+    /// The kind of every card of `at`, when they are all of one.
+    pub(crate) fn only_kind(&self, at: Loc) -> Option<Slot> {
+        let mut first = None;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| first = first.or(Some(k)));
+        first.filter(|&k| u16::from(self.count(at, k)) == self.size(at))
+    }
+
+    /// The coins in the costs of the cards `p`'s set pick has marked (Forge).
+    pub(crate) fn selected_coins(&self, p: Player) -> u8 {
+        let marked = self.zones.selected(p).iter();
+        marked.fold(0, |sum: u8, (k, n)| sum.saturating_add(self.cost_of(k).coins.saturating_mul(n)))
+    }
+
     /// The `i`-th card from the top of `p`'s deck when `p` knows it (after a look or a reveal).
     pub(crate) fn known_top(&self, p: Player, i: u8) -> Option<Slot> {
         self.zones.known_top(p, i)

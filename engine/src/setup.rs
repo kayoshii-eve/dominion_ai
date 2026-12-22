@@ -147,7 +147,7 @@ impl Runs {
 /// Cheap, Reckless and Tomb. A kingdom that needs any other card is refused at setup with
 /// `NotRunYet`, so the unfinished bodies that wait for later units cannot be reached. Those units
 /// add their cards here.
-const RUNS: [Runs; 85] = [
+const RUNS: [Runs; 97] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -304,6 +304,29 @@ const RUNS: [Runs; 85] = [
     row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
     // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
     row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
+    // Prosperity.
+    row(id::WORKERS_VILLAGE, 3, 0, 0),
+    row(id::MONUMENT, 2, 0, 0),
+    // A Treasure: the coins.
+    row(id::BANK, 1, 0, 0),
+    // The ask; the answer's trash, then its window under the gain ask.
+    row(id::EXPAND, 1, 2, 0).trashes(1),
+    // The coin, the token, the two asks. An answer's trash over the tokens: 2.
+    row(id::BISHOP, 4, 2, 0).trashes(1),
+    // The draw, then the attack. Victim: the reveal (with a shuffle window and itself again)
+    // over two discards and `PutBack`: 5.
+    row(id::RABBLE, 2, 5, 0),
+    row(id::CITY, 5, 0, 0),
+    // The reveal, the draw.
+    row(id::MAGNATE, 2, 0, 0),
+    // The draw, the pick, the ask. A draw after the other player's pick: 2, with the ask gone.
+    row(id::VAULT, 3, 2, 0),
+    // A Treasure: the coin, the ask; the answer's discard over the gain ask.
+    row(id::ANVIL, 2, 2, 0),
+    // Pick: the bulk trash over the gain ask. A hand of any size.
+    row(id::FORGE, 1, 2, 0).trashes(MAX_KINDS),
+    // As Throne Room.
+    row(id::KINGS_COURT, 1, 1, 0).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -546,7 +569,8 @@ impl Kingdom {
 
     /// Most cards that wait set aside at once, both players' together: one for each time a
     /// Haven's instructions were followed and its half has not run. Each Haven in play was played
-    /// once from where it lay, or twice by a Throne Room, and once more by each Royal Carriage;
+    /// once from where it lay, twice by a Throne Room or three times by a King's Court, and once
+    /// more by each Royal Carriage;
     /// Reckless follows the instructions twice in each. No card plays a Duration where it lies.
     pub(crate) fn waiting_bound(&self) -> usize {
         let has = |c: CardId| self.piles.as_slice().contains(&c);
@@ -554,7 +578,14 @@ impl Kingdom {
             return 0;
         }
         let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
-        let plays = copies(id::HAVEN) * if has(id::THRONE_ROOM) { 2 } else { 1 } + copies(id::ROYAL_CARRIAGE);
+        let each = if has(id::KINGS_COURT) {
+            3
+        } else if has(id::THRONE_ROOM) {
+            2
+        } else {
+            1
+        };
+        let plays = copies(id::HAVEN) * each + copies(id::ROYAL_CARRIAGE);
         plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
     }
 
@@ -1136,9 +1167,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            63,
-            "the whole base set, nineteen Seaside cards, seven Alchemy cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+            75,
+            "the whole base set, nineteen Seaside cards, seven Alchemy cards, twelve Prosperity cards, Ratcatcher, \
+             Royal Carriage, Band of Misfits, Overlord, Pooka, Druid, Way of the Mouse, Inheritance, Cheap, Reckless \
+             and Tomb"
         );
         let werewolf = Kingdom::from_names(&["Village", "Werewolf"], &[]);
         assert_eq!(werewolf, Err(SetupError::NotRunYet(id::WEREWOLF)));
@@ -1395,6 +1427,20 @@ mod tests {
             "Treasure Map plan",
             "Haven cont",
             "Haven starts",
+            "Monument plan",
+            "Bank plan",
+            "Expand trashes",
+            "Expand plan",
+            "Expand cont",
+            "Bishop trashes",
+            "Bishop cont",
+            "Rabble plan",
+            "Magnate plan",
+            "Vault cont",
+            "Anvil cont",
+            "Forge plan",
+            "King's Court plan",
+            "King's Court cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

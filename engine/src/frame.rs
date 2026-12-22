@@ -554,6 +554,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardTop { player: _, n: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
+        | Step::TrashWindows { player: _, card: _, left: _ }
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
         | Step::DeckToDiscard { player: _ }
@@ -584,6 +585,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealTopdeck { player: _, card: _ }
         | Step::DiscardToDeck { player: _, card: _, shown: _ }
         | Step::SetAside { player: _, card: _ }
+        | Step::AsideToDeck { player: _, card: _, shown: _ }
         | Step::PlaceKnown { player: _, card: _, at: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }

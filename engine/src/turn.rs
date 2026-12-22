@@ -374,6 +374,12 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
+    /// The open set-aside group to deck top (`Move::AsideToDeck`).
+    AsideToDeck {
+        player: Player,
+        card: Slot,
+        shown: bool,
+    },
     /// The `i`-th card from the top of the deck: discarded, or trashed. Public.
     DiscardFromDeck {
         player: Player,
@@ -401,6 +407,13 @@ pub(crate) enum Step {
     },
     TrashSelected {
         from: Loc,
+    },
+    /// The windows left for the copies of one kind that left together with a large set
+    /// (`TrashSelected`).
+    TrashWindows {
+        player: Player,
+        card: Slot,
+        left: u8,
     },
     /// The open set-aside group, or its cards that have the type whose bit index is `only`
     /// (`Types::lowest`), discarded at once.
@@ -1699,6 +1712,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             apply(s, player, m, chance)
         }
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
+        Step::AsideToDeck { player, card, shown } => apply(s, player, Move::AsideToDeck(card, shown), chance),
         Step::PlaceKnown { player, card, at } => apply(s, player, Move::PlaceKnown(card, at), chance),
         Step::DiscardTop { player, n } => {
             let from = Loc::DeckTop(player, n);
@@ -1720,13 +1734,31 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.zones.clear_selected(p);
             // Every card moves first; then one window per card (Dominion-Rules-DarkAges p.3, p.6).
             if o.moved > 0 && listens(s, w) {
+                // A set of more than Chapel's four holds its windows as one counted step a kind, so
+                // that the stack is bounded by the kinds, not by the size of a hand (Forge).
+                let counted = w == When::Trash && picked.total() > 4;
                 for (k, n) in picked.iter() {
+                    if counted {
+                        steps.push(Frame::Engine(EngineFrame::Step(Step::TrashWindows {
+                            player: p,
+                            card: k,
+                            left: n,
+                        })));
+                        continue;
+                    }
                     for _ in 0..n {
                         steps.push(Frame::Engine(window(w, p, About::Moved(k))));
                     }
                 }
             }
             o
+        }
+        Step::TrashWindows { player, card, left } => {
+            steps.push(Frame::Engine(window(When::Trash, player, About::Moved(card))));
+            if left > 1 {
+                steps.push(Frame::Engine(EngineFrame::Step(Step::TrashWindows { player, card, left: left - 1 })));
+            }
+            none
         }
         Step::DiscardAside { player, only } => {
             let has = |k: Slot| only.is_none_or(|t| s.types_of(k).has(Types(1 << t)));

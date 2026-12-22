@@ -561,6 +561,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::SetAside { player: p, card })
     }
 
+    /// A card of `p`'s open set-aside group to the top of the deck, where `p` alone knows it
+    /// unless `shown` (Rabble).
+    pub(crate) fn aside_to_deck(&mut self, p: Player, card: Slot, shown: bool) -> Did<'_, 'a, C> {
+        self.step(Step::AsideToDeck { player: p, card, shown })
+    }
+
     /// Discards the `i`-th card from the top of `p`'s deck, face up.
     pub(crate) fn discard_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
         self.step(Step::DiscardFromDeck { player: p, i })
@@ -1263,7 +1269,7 @@ mod tests {
     use crate::cards::Impl;
 
     /// B7: the registry reads the `PlaysCards` declaration, which the compiler requires of every
-    /// card that plays a card. Exactly the six declaring cards answer true.
+    /// card that plays a card. Exactly the seven declaring cards answer true.
     #[test]
     fn registry_reads_the_plays_cards_declaration() {
         let declared = [
@@ -1273,6 +1279,7 @@ mod tests {
             Impl::Overlord,
             Impl::RoyalCarriage,
             Impl::WayOfTheMouse,
+            Impl::KingsCourt,
         ];
         for i in declared {
             assert!(i.plays_cards(), "{i:?} declares PlaysCards");

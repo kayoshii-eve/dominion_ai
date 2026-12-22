@@ -1764,7 +1764,11 @@ mod tests {
         let (pool, refused) = check::full_pool(&encode::check_setup);
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
-        assert_eq!(left_out, ["Druid", "Haven", "Island", "Native Village", "Tomb"], "{refused:?}");
+        assert_eq!(
+            left_out,
+            ["Bishop", "Druid", "Haven", "Island", "Monument", "Native Village", "Tomb"],
+            "{refused:?}"
+        );
         let without_familiar = |obs: &Observation| {
             let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;
             let e = SetupError::NotEncoded { card: id::FAMILIAR, why: "a test" };

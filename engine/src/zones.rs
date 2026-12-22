@@ -749,6 +749,9 @@ pub(crate) enum Move {
     DiscardToDeckShown(Slot),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
+    /// The open set-aside group to deck top (Rabble). Owner; public when `true`, where the
+    /// cards left leave no order to hide.
+    AsideToDeck(Slot, bool),
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
@@ -818,6 +821,7 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
@@ -834,6 +838,7 @@ impl Move {
             | Move::RevealTopdeck(_)
             | Move::DiscardToDeckShown(_)
             | Move::SetAside(_)
+            | Move::AsideToDeck(_, true)
             | Move::DiscardFromDeck(_)
             | Move::TrashFromDeck(_)
             | Move::TrashMany(_)
@@ -1062,6 +1067,15 @@ impl Zones {
                 self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick)
             }
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
+            // The group is face up, so `take` says both know the card; its new place is known
+            // to `l` alone.
+            Move::AsideToDeck(card, _) => {
+                if !self.has_room(Loc::Deck(p)) || self.take(Loc::Aside(p), card, l, pick).is_none() {
+                    return NONE;
+                }
+                self.put(Loc::Deck(p), card, l);
+                did(1, Some(card))
+            }
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
             Move::PlaceKnown(card, at) => self.place_known(p, card, at as usize, l),
@@ -3601,6 +3615,7 @@ mod tests {
         DiscardToDeck,
         DiscardToDeckShown,
         SetAside,
+        AsideToDeck,
         DiscardFromDeck,
         TrashFromDeck,
         PlaceKnown,
@@ -3768,6 +3783,10 @@ mod tests {
                         Move::DiscardToDeckShown(k)
                     }
                 }
+                "AsideToDeck" => {
+                    let Some(k) = self.one_of(&self.present(Loc::Aside(p))) else { return false };
+                    Move::AsideToDeck(k, self.below(2) == 0)
+                }
                 "DiscardFromDeck" if deck > 0 => Move::DiscardFromDeck(self.below(deck.min(4)) as u8),
                 "TrashFromDeck" if deck > 0 => Move::TrashFromDeck(self.below(deck.min(4)) as u8),
                 "PlaceKnown" => {
@@ -3909,6 +3928,7 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
                 "ToMat" => Move::ToMat(any(self, Loc::Hand(p))?, Loc::IslandMat(p)),
+                "AsideToDeck" => Move::AsideToDeck(any(self, Loc::Aside(p))?, false),
                 "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Loc::Waiting(Group::haven(p))),
                 "TopToVillage" if deck == 0 => Move::TopToVillage,
                 "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
@@ -4168,6 +4188,7 @@ mod tests {
                     self.near(Loc::Hand(p))
                 }
                 "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
+                "AsideToDeck" => self.near(Loc::Aside(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "Trash" | "Discard" => self.near(at),
@@ -4194,6 +4215,7 @@ mod tests {
                 "DiscardToDeck" => Move::DiscardToDeck(card),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(card),
                 "SetAside" => Move::SetAside(card),
+                "AsideToDeck" => Move::AsideToDeck(card, n % 2 == 0),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
                 "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8),
