@@ -10,20 +10,15 @@ impl Behavior for Baron {
 }
 
 fn play(h: Hook<'_, Baron>, me: Me) {
-    let owner = me.owner();
-    let s = h.state();
-    let holds = s.slot_of(id::ESTATE).is_some_and(|k| s.count(Loc::Hand(owner), k) > 0);
     let mut p = h.plan();
     p.add_buys(1);
-    p.ask(Offer { owner, holds });
+    p.ask(Offer { owner: me.owner() });
 }
 
-/// Stop discards nothing and gains. `holds`: an Estate was in hand when the card was played,
-/// which the +1 Buy before this ask does not change.
+/// Stop discards nothing and gains; with no Estate in hand it is the one choice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Offer {
     owner: Player,
-    holds: bool,
 }
 
 impl Decide<Baron> for Offer {
@@ -60,7 +55,7 @@ impl Decide<Baron> for Offer {
 frames!(Baron => enum Frame {
     ask Offer(Offer),
 });
-holds!(Offer { owner, holds });
+holds!(Offer { owner });
 
 #[cfg(test)]
 mod tests {
