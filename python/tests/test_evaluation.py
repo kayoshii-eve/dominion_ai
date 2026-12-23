@@ -9,7 +9,7 @@ from dominion.policies import PLAY_ALL, choice_of
 from dominion.selfplay import kingdoms
 from dominion.selfplay.collect import TURN_CAP, Answer
 from dominion.selfplay.evaluation import versus
-from dominion.selfplay.tokens import tokenize
+from dominion.selfplay.tokens import NO_CARD, tokenize
 
 SETS = kingdoms.split().new_sets
 WITH_SMITHY = [k for k in SETS if "Smithy" in k][:8]
@@ -35,9 +35,9 @@ class RankedPlayer:
         for j in (0, len(rows) - 1):
             game = roots.sample_game(int(rows[j]), 1)
             obs, mask = game.observe(game.decision[0])
-            dealt = tokenize(obs[None], mask[None], TURN_CAP)
+            dealt = tokenize(obs[None], mask[None])
             np.testing.assert_array_equal(dealt.action[0], tokens.action[j][tokens.action[j] >= 0])
-            np.testing.assert_array_equal(dealt.card_numbers[0], tokens.card_numbers[j][tokens.present[j]])
+            np.testing.assert_array_equal(dealt.card_numbers[0], tokens.card_numbers[j][tokens.card[j] != NO_CARD])
         policy = np.where(tokens.action >= 0, self.rank[tokens.action], 0).astype(np.float32)
         return Answer(np.zeros(len(rows), np.int64), policy, np.zeros(len(rows), np.float32))
 

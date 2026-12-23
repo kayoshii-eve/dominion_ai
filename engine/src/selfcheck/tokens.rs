@@ -22,7 +22,7 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 45] = [
+const DRAWS_ONE: [CardId; 47] = [
     id::SETTLERS,
     id::BUSTLING_VILLAGE,
     id::PATRICIAN,
@@ -31,6 +31,7 @@ const DRAWS_ONE: [CardId; 45] = [
     id::ARTIFICER,
     id::BAKER,
     id::BAZAAR,
+    id::BORDER_VILLAGE,
     id::CARAVAN,
     id::CARTOGRAPHER,
     id::CHARIOT_RACE,
@@ -51,6 +52,7 @@ const DRAWS_ONE: [CardId; 45] = [
     id::MARKET_SQUARE,
     id::MERCHANT,
     id::MILL,
+    id::MINING_VILLAGE,
     id::OASIS,
     id::POACHER,
     id::PORT,
@@ -95,7 +97,7 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 75] = [
+const GIVES_COINS: [CardId; 79] = [
     id::EMPORIUM,
     id::HUMBLE_CASTLE,
     id::OPULENT_CASTLE,
@@ -115,6 +117,7 @@ const GIVES_COINS: [CardId; 75] = [
     id::BARON,
     id::BAZAAR,
     id::BISHOP,
+    id::BRIDGE,
     id::CHARIOT_RACE,
     id::CITY,
     id::COIN_OF_THE_REALM,
@@ -142,10 +145,12 @@ const GIVES_COINS: [CardId; 75] = [
     id::MERCHANT_SHIP,
     id::MILITIA,
     id::MILL,
+    id::MINING_VILLAGE,
     id::MINION,
     id::MISER,
     id::MONEYLENDER,
     id::MONUMENT,
+    id::NOMADS,
     id::OASIS,
     id::PADDOCK,
     id::PAWN,
@@ -161,6 +166,7 @@ const GIVES_COINS: [CardId; 75] = [
     id::SCAVENGER,
     id::SCRAP,
     id::SHOP,
+    id::SOUK,
     id::SPICE_MERCHANT,
     id::SQUIRE,
     id::STEWARD,
@@ -371,6 +377,15 @@ impl TokenRecord {
                         }
                     }
                 }
+                // Nomads' two coins, in the other player's turn too.
+                Entry::Moved {
+                    player,
+                    verb: Verb::Gain | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
+                    ref cards,
+                    ..
+                } if player != turn && cards.contains(&id::NOMADS) => {
+                    self.coin[player.index()] = Lies::No;
+                }
                 Entry::Moved { player, verb, count, ref cards, .. } => match verb {
                     Verb::Draw if player == d.subject && taken > 0 => taken -= count.min(taken),
                     Verb::Draw if count > 0 => {
@@ -408,7 +423,8 @@ impl TokenRecord {
                 _ => {}
             }
         }
-        if same_turn && s.turn.coins > before.turn.coins {
+        // A purchase can cost more than the Nomads bought gives back.
+        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, log) > 0 {
             self.coin[t] = Lies::No;
         }
         // A draw of any size that finds no card shows nothing and takes the token (Q-0100).
@@ -429,19 +445,23 @@ impl TokenRecord {
     }
 
     /// After `read`: what the Durations gave at a start of turn in the step, by what `owed` holds of
-    /// them or by a play in the step itself; and the Key its holder has a coin of.
+    /// them or by a play in the step itself; and the Key its holder has a coin of. A turn that asked
+    /// nothing began and ended in the step, and the turn now open need not be its player's.
     pub(super) fn starts(&mut self, before: &State, s: &State, log: &[Entry], owed: &OwedRecord) {
         if s.turn.number == before.turn.number && before.turn.phase != Phase::Start {
             return;
         }
-        let p = s.turn.player;
-        let gives =
-            |c: &CardId| owed.owes(p, *c) || log.iter().any(|e| matches!(e, Entry::Played { card, .. } if card == c));
-        if DRAWS_ONE_LATER.iter().any(gives) {
-            self.card[p.index()].may_go();
-        }
-        if GIVES_COINS_LATER.iter().any(gives) || s.holder(Artifact::Key) == Some(p) {
-            self.coin[p.index()].may_go();
+        let passed = s.turn.number.wrapping_sub(before.turn.number) > 1;
+        for p in [Player::P0, Player::P1].into_iter().filter(|&p| passed || p == s.turn.player) {
+            let gives = |c: &CardId| {
+                owed.owes(p, *c) || log.iter().any(|e| matches!(e, Entry::Played { card, .. } if card == c))
+            };
+            if DRAWS_ONE_LATER.iter().any(gives) {
+                self.card[p.index()].may_go();
+            }
+            if GIVES_COINS_LATER.iter().any(gives) || s.holder(Artifact::Key) == Some(p) {
+                self.coin[p.index()].may_go();
+            }
         }
     }
 
@@ -677,6 +697,20 @@ mod tests {
         let picks = [Choice::Card(id::WEREWOLF), Choice::Card(id::WAY_OF_THE_SHEEP)];
         assert_eq!(says(g, &picks, |_| {}), "");
         assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
+    }
+
+    /// A Nomads that Barbarian trashes from the other player's deck pays its owner, whose -1 coin
+    /// token takes one coin.
+    #[test]
+    fn a_nomads_trashed_from_the_deck_takes_the_coin_token() {
+        let mut g = Game::new(&["Baker", "Barbarian", "Nomads"]);
+        g.arrange(P0, &[id::BARBARIAN], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[id::ESTATE; 3], &[id::NOMADS, id::COPPER], &[], &[]);
+        g.set_tokens(P1, 0, 0, COIN);
+        g.action_phase();
+        let picks = [Choice::Card(id::BARBARIAN)];
+        assert_eq!(says(g, &picks, |_| {}), "");
+        assert!(says(g, &picks, |g| marks(g, P1, COIN)).contains("holds"));
     }
 
     /// The same of a Vassal played as Way of the Mouse, whose two coins the log does not show. The

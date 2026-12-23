@@ -133,6 +133,8 @@ struct Runs {
     /// windows of the moves it makes.
     on_trash: usize,
     on_gain: usize,
+    /// Its gain trigger can gain, itself or through what it trashes, a card with a gain trigger.
+    chains: bool,
 }
 
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
@@ -152,6 +154,7 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
         under: 0,
         on_trash: 0,
         on_gain: 0,
+        chains: false,
     }
 }
 
@@ -170,6 +173,10 @@ impl Runs {
 
     const fn on_gain(self, on_gain: usize) -> Runs {
         Runs { on_gain, ..self }
+    }
+
+    const fn chains(self) -> Runs {
+        Runs { chains: true, ..self }
     }
 
     const fn pins(self, pins: usize) -> Runs {
@@ -191,7 +198,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 315] = [
+const RUNS: [Runs; 322] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -563,6 +570,18 @@ const RUNS: [Runs; 315] = [
     row(id::CARTOGRAPHER, 5, 3, 0),
     // Draw, Action, the reduction.
     row(id::HIGHWAY, 3, 0, 0),
+    row(id::BRIDGE, 3, 0, 0),
+    // Answer: the trash, then Deliver and the trash window: 3.
+    row(id::MINING_VILLAGE, 3, 3, 0).trashes(1),
+    row(id::NOMADS, 2, 0, 0).on_gain(1).on_trash(1),
+    // Trigger: the ask, then the gain.
+    row(id::BORDER_VILLAGE, 2, 0, 0).on_gain(1).chains(),
+    // Trigger: the trash window under the second ask.
+    row(id::FARMLAND, 0, 0, 0).trashes(1).on_gain(2).chains(),
+    // Play: the pick under the draw's shuffle window. Trigger: the look, the ask, and the ask again.
+    row(id::INN, 3, 0, 0).on_gain(2),
+    // Trigger: the pick, then the trash windows.
+    row(id::SOUK, 4, 0, 0).trashes(2).on_gain(2).chains(),
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
@@ -994,6 +1013,9 @@ fn acts_each_time(c: CardId) -> bool {
 /// plays each card it plays once, or a Treasure (King's Cache).
 const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
 
+/// The Hexes that trash a card: War and Locusts.
+const TRASHING_HEXES: usize = 2;
+
 /// The cards one can gain through a trigger on a trash.
 type Gains = Option<fn(CardId) -> bool>;
 
@@ -1001,7 +1023,7 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 9] = [
+const TRASH_GAINS: [(CardId, Gains); 10] = [
     // A cheaper card: any one.
     (id::CATACOMBS, Some(|_| true)),
     (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
@@ -1012,6 +1034,7 @@ const TRASH_GAINS: [(CardId, Gains); 9] = [
     (id::TOMB, None),
     (id::FLAG_BEARER, None),
     (id::SEWERS, None),
+    (id::NOMADS, None),
 ];
 
 /// The least levels an Action copy counts for in a chain of plays where every Action copy can use a
@@ -1305,8 +1328,8 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway takes a coin off each time it is played, so it puts no limit on the reach.
-        let highway = self.has(id::HIGHWAY);
+        // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
+        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|&c| self.has(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -1433,8 +1456,35 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
-        let frames = |r: &Runs| marks * r.on_gain + if r.trashes > 0 { sewers } else { 0 };
-        each + rows().filter(|r| !acts_each_time(r.card)).map(frames).max().unwrap_or(0)
+        let frames = |r: &Runs| marks * r.on_gain;
+        // The own triggers that can open a window inside their own are one inside another, each
+        // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
+        // cards), and what one trashes has its trigger over the trash window.
+        let singles = || rows().filter(|r| !acts_each_time(r.card));
+        // Sewers' loop takes another card at each of its levels (`sewers_bound`), so along one stack
+        // its frames are there once, however many own triggers trash.
+        let over = |r: &Runs| if r.trashes > 0 { sewers } else { 0 };
+        let chain_sewers = singles().filter(|r| r.chains).map(over).max().unwrap_or(0);
+        let leaf = singles()
+            .filter(|r| !r.chains)
+            .map(|r| frames(r) + if chain_sewers > 0 { 0 } else { over(r) })
+            .max()
+            .unwrap_or(0);
+        let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
+        let chained: usize = singles()
+            .filter(|r| r.chains)
+            .map(|r| {
+                // With Cheap a Souk costs less than a Catacombs, so each Souk a trashed Catacombs
+                // gains opens its window inside the last one.
+                let again = r.card == id::SOUK
+                    && kinds.contains(&id::CATACOMBS)
+                    && self.traits.as_slice().contains(&(id::CHEAP, id::SOUK));
+                let levels = if again { kingdom_pile_size(id::SOUK) as usize } else { 1 };
+                let over_trash = if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 };
+                levels * (frames(r) + marks * over_trash)
+            })
+            .sum();
+        each + chained + chain_sewers + leaf
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1482,10 +1532,14 @@ impl Kingdom {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let deepest = |of: &dyn Fn(&&Runs) -> bool, frames: fn(&Runs) -> usize| {
-            let (copies, most) = rows()
-                .filter(of)
-                .fold((0, 0), |(n, most), r| (n + kingdom_pile_size(r.card) as usize, most.max(frames(r))));
-            (copies, most)
+            rows().filter(of).fold((0, 0), |(n, most), r| {
+                let copies = kingdom_pile_size(r.card) as usize;
+                // A Cursed Village trashes only through its Hex. War and Locusts alone trash, and a
+                // Hex is in neither pile while it resolves, so two such gains at most are one inside
+                // the other.
+                let levels = if r.card == id::CURSED_VILLAGE { copies.min(TRASHING_HEXES) } else { copies };
+                (n + levels, most.max(frames(r)))
+            })
         };
         let (gained, trashes) = deepest(&|r| r.on_gain > 0 && r.trashes > 0, |r| r.on_gain);
         // A card is a level of the loop only if it can gain one of those.
@@ -2180,7 +2234,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 263, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 270, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2680,6 +2734,12 @@ mod tests {
             "Develop plan",
             "Develop cont",
             "Cartographer cont",
+            "Mining Village trashes",
+            "Mining Village plan",
+            "Mining Village cont",
+            "Nomads plan",
+            "Border Village plan",
+            "Farmland trashes",
             "Haggler plan",
             "Harem plan",
             "Mill cont",
@@ -2983,7 +3043,7 @@ mod tests {
     /// a card unit adds one that puts a legal kingdom over a cap, this fails in CI. The remedy is
     /// two constants, at a measured cost (design document, the capacity of in-play records).
     ///
-    /// It is the worst case, not a sample, because of the shape of the bounds:
+    /// The records' bound is the worst case, not a sample, because of its shape:
     /// - `pinned_bound` is 1 plus a sum, over the distinct kinds of the kingdom, of the kind's
     ///   `pins` times its copies. A sum over distinct piles is largest on the `PILES` largest
     ///   terms, so the worst kingdom takes the largest terms of the kingdom cards with a row.
@@ -2996,7 +3056,8 @@ mod tests {
     ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
     ///   With the greatest `fires` and `starts` of the whole table, Tomb's windows over every kind
     ///   that trashes (with the deepest own triggers of a trashed and of a gained card), and the
-    ///   largest terms of the players, no kingdom exceeds it. The test also
+    ///   largest terms of the players. Its trash and gain terms are those of kingdoms it picks, so
+    ///   it is not above every kingdom: the kingdoms at the end of the test need more. The test also
     ///   builds the kingdom of every card player, the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
     ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
     ///   one.
@@ -3158,6 +3219,62 @@ mod tests {
         let (need, pile) = reckless.max().expect("an Action pile");
         println!("the largest kingdom found, Reckless on {pile}: {need} of {STACK_CAP}");
         assert!(need <= with, "the ceiling holds it");
+
+        // Kingdoms the ceiling above leaves below itself, so it is no upper bound: it takes its
+        // trash and gain terms from kingdoms it picks. Each is the largest a search over the piles
+        // found, with `Tomb`, `Sewers`, the Way of the Mouse, `Inheritance` and `Reckless`
+        // (docs/design/kernel-extensions.md): Cursed Village beside Catacombs, then Souk beside
+        // Bridge, then the same with Cheap Souks.
+        let base = ["Tomb", "Sewers", "Way of the Mouse", "Inheritance"];
+        let of = |found: [&str; 11], reckless: &str, cheap: bool| {
+            let k = Kingdom::from_names(&found, &base).expect("runs");
+            let k = k.with_mouse("Vassal").expect("a card the Way takes");
+            let k = k.with_trait("Reckless", reckless).expect("an Action pile");
+            let k = if cheap { k.with_trait("Cheap", "Souk").expect("a pile that takes the Trait") } else { k };
+            k.stack_bound()
+        };
+        let cursed = [
+            "Conclave",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Rats",
+            "Count",
+            "Highway",
+            "Port",
+        ];
+        let souk = [
+            "Souk",
+            "Cursed Village",
+            "Conclave",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Haggler",
+            "Rats",
+            "Count",
+            "Bridge",
+        ];
+        let cheap = [
+            "Souk",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Hunting Grounds",
+            "Overlord",
+            "First Mate",
+            "Conclave",
+            "Band of Misfits",
+            "Rats",
+            "Count",
+        ];
+        let needs = [of(cursed, "First Mate", false), of(souk, "Conclave", false), of(cheap, "Conclave", true)];
+        println!("kingdoms found with Sewers: Cursed Village, Souk, Cheap Souk need {needs:?} of {STACK_CAP}");
+        assert!(needs.iter().all(|&n| n <= STACK_CAP), "setup refuses a legal kingdom: {needs:?} of {STACK_CAP}");
     }
 
     /// The listeners that act on each gain: their frames over a gain window add up, an own trigger's
@@ -3180,7 +3297,8 @@ mod tests {
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
         // Setup refuses none of 20,000 kingdoms of pool 58, nor of all the cards it accepts.
-        for (n, pool) in [(58, &crate::selfcheck::LISTENER_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+        let pools = [(58, &crate::selfcheck::LISTENER_POOL[..]), (63, &crate::selfcheck::VILLAGE_POOL)];
+        for (n, pool) in pools.into_iter().chain([(0, &crate::selfcheck::EVERY_CARD[..])]) {
             let (mut rng, mut worst, mut heard) = (Rng::new(n), (0, 0, 0), 0);
             for _ in 0..20_000 {
                 let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
@@ -3916,6 +4034,15 @@ mod tests {
         for (stack, bound) in [swindler, replace, locusts, horn, soothsayer, barbarian] {
             assert_eq!(stack, bound);
         }
+        // Mining Village's trash is a mode, which `reached` cannot say. Its `PLAY` sets the bound;
+        // the trash reaches the two frames of a play, `cont` and the second time's `Playing`.
+        let k = twice(&["Mining Village"]);
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::MINING_VILLAGE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::MINING_VILLAGE));
+        g.step(crate::decision::Choice::Mode(1));
+        assert_eq!(g.max.stack, 2 + 3 + 1);
     }
 
     /// Sentinel's two trashes open their windows over its `Arrange` and the look that holds the

@@ -1892,6 +1892,7 @@ mod tests {
         let want = [
             "Archive",
             "Bishop",
+            "Bridge",
             "Chariot Race",
             "Collection",
             "Crypt",

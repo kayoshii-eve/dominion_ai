@@ -14,11 +14,11 @@ use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 /// unknown marker (`zones::Cell`).
 pub(crate) const MAX_KINDS: usize = 63;
 /// Deepest stack of paused computations. `Steps::flush` checks it at run time, and setup refuses
-/// a kingdom whose `Kingdom::stack_bound` passes it. 512 holds the 477 frames of the full game's
-/// worst kingdom under the conservative rule (design document, the capacity of the frame stack);
+/// a kingdom whose `Kingdom::stack_bound` passes it. 800 holds the largest kingdom a search
+/// found, 776 frames (docs/design/kernel-extensions.md); no kingdom comes near it in play;
 /// the test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a
 /// card unit's row puts a legal kingdom over it.
-pub(crate) const STACK_CAP: usize = 512;
+pub(crate) const STACK_CAP: usize = 800;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
@@ -304,6 +304,11 @@ impl State {
     /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
     pub(crate) fn empty_supply_piles(&self) -> u8 {
         self.zones.empty_supply_piles()
+    }
+
+    /// The card `me`'s instructions call "this" is still in play, where the play put it.
+    pub(crate) fn still_in_play(&self, me: crate::card::Me) -> bool {
+        matches!(me.this, crate::card::This::InPlay(r) if self.zones.find(r).is_some())
     }
 
     pub(crate) fn phase(&self) -> Phase {

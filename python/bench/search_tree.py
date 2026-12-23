@@ -39,15 +39,14 @@ def uniform(obs: np.ndarray, mask: np.ndarray) -> Leaves:
 def network(size: str, device: str, seed: int):
     import torch
 
-    from dominion.selfplay import effects, net
+    from dominion.selfplay import net
     from dominion.selfplay.tokens import tokenize
 
     torch.manual_seed(seed)
-    cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    model = net.EntityTransformer(net.SIZES[size], cards, effects.rows(cards)).to(device).eval()
+    model = net.EntityTransformer(net.SIZES[size]).to(device).eval()
 
     def evaluate(obs: np.ndarray, mask: np.ndarray) -> Leaves:
-        t = tokenize(obs, mask, TURN_CAP)
+        t = tokenize(obs, mask)
         with torch.no_grad():
             out = model(net.to_torch(t, device))
             both = torch.cat([out.policy.exp(), out.value()[:, None]], 1).cpu().numpy()

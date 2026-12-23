@@ -181,7 +181,7 @@ class Collector:
                 continue
             every = len(rows) == self.n  # then no copy: the rows are held before the environment steps
             obs, mask = (batch.obs, batch.mask) if every else (batch.obs[rows], batch.mask[rows])
-            tokens = tokenize(obs, mask, self.turn_cap)
+            tokens = tokenize(obs, mask)
             answer = who.answer(tokens, rows, self._env)
             legal = (tokens.action >= 0).sum(1)
             if ((answer.column < 0) | (answer.column >= legal)).any():
@@ -261,7 +261,7 @@ class Collector:
         many = [len(x) for x in slots]
         obs, bits, column, value, policy = self._held.take([slot for x in slots for slot in x])
         mask = np.unpackbits(bits, axis=1, count=ACTIONS).view(np.bool_)
-        tokens = tokenize(obs, mask, self.turn_cap)
+        tokens = tokenize(obs, mask)
         kinds = (np.int64, np.uint8, np.float32, np.float32, np.bool_)
         game, seat, result, margin, capped = (np.repeat(np.array(x, t), many) for x, t in zip(shared, kinds))
         self._ready = []

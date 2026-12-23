@@ -11,11 +11,16 @@ use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
 /// The cards with a trigger of their own, written out here apart from the cards: those that act
-/// when trashed, with the pause each asks at and its position (Rats draws), and those that act
+/// when trashed, with the pause each asks at and its position (Rats draws, Nomads pays), and those that act
 /// when gained.
-const TRASHED: [(CardId, Option<u8>); 4] =
-    [(id::RATS, None), (id::SQUIRE, Some(1)), (id::HUNTING_GROUNDS, Some(0)), (id::CATACOMBS, Some(1))];
-const GAINED: [CardId; 2] = [id::LOST_CITY, id::PORT];
+const TRASHED: [(CardId, Option<u8>); 5] = [
+    (id::RATS, None),
+    (id::SQUIRE, Some(1)),
+    (id::HUNTING_GROUNDS, Some(0)),
+    (id::CATACOMBS, Some(1)),
+    (id::NOMADS, None),
+];
+const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
 /// fires once a move is compared here.
 const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
@@ -34,14 +39,14 @@ const GAINED_APART: [CardId; 9] = [
 /// The Reactions that leave the hand, and what each brings its player.
 const REACTIONS: [(CardId, CardId, usize); 2] = [(id::MARKET_SQUARE, id::GOLD, 1), (id::BEGGAR, id::SILVER, 2)];
 
-/// Games whose kingdom had one of the nine cards, and what the cards did. Printed only when a game
+/// Games whose kingdom had one of these cards, and what the cards did. Printed only when a game
 /// had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Triggers {
     pub games: u64,
     /// Cards trashed and gained that act on it, in the order of `TRASHED` and `GAINED`.
-    pub trashed: [u64; 4],
-    pub gained: [u64; 2],
+    pub trashed: [u64; 5],
+    pub gained: [u64; 7],
     /// Second Ports, which bring none.
     pub plain_ports: u64,
     /// Of the cards trashed, those of a possessed player.
@@ -80,7 +85,7 @@ pub(super) struct TriggerRecord {
     /// Triggers due by the log: when trashed, when gained, by the player each acts for.
     due: [[u64; Player::COUNT]; 2],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
-    unasked: [[i64; Player::COUNT]; 4],
+    unasked: [[i64; Player::COUNT]; 5],
     /// The next Port the player gains is a second one.
     second_port: [bool; Player::COUNT],
     /// The Ports in the pile, by the moves of the step in progress.
@@ -194,7 +199,7 @@ impl TriggerRecord {
         for ((c, _), left) in TRASHED.into_iter().zip(&mut self.unasked) {
             // A gain with no card to choose asks nothing.
             let must_ask = match c {
-                id::RATS => false,
+                id::RATS | id::NOMADS => false,
                 id::SQUIRE => attacks,
                 id::CATACOMBS => pile(id::COPPER) || pile(id::CURSE),
                 _ => true,
@@ -249,7 +254,7 @@ impl TriggerRecord {
                 return;
             }
             self.second_port[p.index()] = self.ports_left > 0;
-        } else {
+        } else if c == id::LOST_CITY {
             self.city[p.other().index()] += city;
         }
         self.counts.gained[i] += 1;
