@@ -9563,7 +9563,6 @@ pub(crate) mod kit {
             self.mv(p, Move::RevealInPlace(n));
         }
 
-        /// Test setup: `n` cards of `c` leave the Supply for the trash.
         /// Test setup: the card in play whose play set aside the first group goes to `to`. No card
         /// that setup accepts takes such a card out of play.
         pub(crate) fn group_host_leaves(&mut self, to: Loc) {
@@ -9571,6 +9570,7 @@ pub(crate) mod kit {
             assert_eq!(self.mv(e.group.owner(), Move::LeavePlay(e.host, to)).moved, 1);
         }
 
+        /// Test setup: `n` cards of `c` leave the Supply for the trash.
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);
             for _ in 0..n {

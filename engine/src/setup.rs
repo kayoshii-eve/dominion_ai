@@ -971,7 +971,8 @@ impl Kingdom {
         (played + self.replays(&PER_PLAY) + third + crypt).min(self.cards())
     }
 
-    /// At least as many as the cards of the game: the Copper pile's 60 count those dealt.
+    /// At least as many as the cards of the game that move, the Copper pile's 60 counting those
+    /// dealt. Way of the Mouse's card, set aside for the whole game, is not counted.
     fn cards(&self) -> usize {
         let beside = self.companions().map(|c| match c {
             Companion::Pile(c) => beside_size(c) as usize,
