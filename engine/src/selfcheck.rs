@@ -7718,6 +7718,24 @@ mod tests {
         }
     }
 
+    /// The Actions of a Reckless Hunting Lodge's second time come in the step that answers its first
+    /// question, and are counted there, with a Conclave around it or alone.
+    #[test]
+    fn a_hunting_lodge_s_second_time_is_counted() {
+        let k = Kingdom::from_names(&["Conclave", "Hunting Lodge"], &["Reckless"]).expect("cards the loop runs");
+        let k = k.with_trait("Reckless", "Hunting Lodge").expect("a pile that takes the Trait");
+        let lodge = [id::CONCLAVE, id::HUNTING_LODGE];
+        for wanted in [&lodge[..], &lodge[1..]] {
+            let g = fated(k, &lodge, &[], &[]);
+            assert_eq!(said(g, wanted, 1), None, "{wanted:?}");
+        }
+        let mut g = fated(k, &lodge, &[], &[]);
+        g.step(kit::card(id::HUNTING_LODGE));
+        let first = g.actions();
+        g.step(Choice::Mode(0));
+        assert_eq!((first, g.actions()), (2, 4), "each time gives two");
+    }
+
     /// What a Boon, a Hex, a gained Skulk and Conclave add to a step is in no other card's count
     /// (`docs/rules/cards/nocturne.md`): a purchase with a Haggler in play, an Event's pick, a
     /// Way's counters, the next hand, a turn's start, a Swindler's trash, a Tragic Hero's hand.

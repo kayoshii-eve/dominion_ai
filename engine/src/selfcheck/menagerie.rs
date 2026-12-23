@@ -158,7 +158,7 @@ impl MenagerieRecord {
                 self.pile = self.pile.map(|p| p + 1);
             }
             id::SUPPLIES => self.take_horses(passes),
-            id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2,
+            id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2 * passes,
             id::PADDOCK => {
                 let empty = super::empty_piles(before) as u8;
                 for _ in 0..passes {
@@ -280,9 +280,9 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
-        self.owing = is != Gives::default();
         // Conclave's Action is `Beside`'s, which counts it when it comes: not as one to come.
         let (waited, waits) = beside.waiting;
+        self.owing = is != Gives { actions: waits, ..Gives::default() };
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions - waits,
@@ -458,8 +458,9 @@ fn horses_to_come(s: &State) -> u8 {
     s.stack.as_slice().iter().map(to_come).sum()
 }
 
-/// The Actions, coins and Silver gains that are planned, or a Paddock has still to follow. The
-/// record counts them with the play or the pick, and a gain's window can ask before they happen.
+/// The Actions, coins and Silver gains that are planned, or a Paddock or Hunting Lodge has still to
+/// follow. The record counts them with the play or the pick, and a gain's window or the Lodge's own
+/// question can ask before they happen.
 fn counters_to_come(s: &State) -> Gives {
     let silver = s.slot_of(id::SILVER);
     let empty = super::empty_piles(s) as u8;
@@ -474,6 +475,9 @@ fn counters_to_come(s: &State) -> Gives {
             Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::PADDOCK => {
                 to_come.actions += follow * empty;
                 to_come.coins += 2 * u16::from(follow);
+            }
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::HUNTING_LODGE => {
+                to_come.actions += 2 * follow;
             }
             _ => {}
         }
