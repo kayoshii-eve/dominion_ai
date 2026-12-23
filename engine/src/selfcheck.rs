@@ -6804,9 +6804,14 @@ mod tests {
         let log = [moved(P0, Verb::Discard, id::MARKET_SQUARE), moved(P0, Verb::Gain, id::GOLD)];
         let mut held = g;
         held.arrange(P0, &[id::MARKET_SQUARE; 2], &[id::COPPER; 6], &[], &[]);
-        let mut r = TriggerRecord::of(&s).expect("a game with the cards");
-        r.see(Some(&s), Decision { actor: P0, subject: P0, ..window }, card(id::MARKET_SQUARE));
-        let e = r.differs(&held.s, &s, &log, &Measure::default(), false).unwrap_or_default();
+        let mut left = g;
+        left.arrange(P0, &[id::MARKET_SQUARE], &[id::COPPER; 6], &[], &[]);
+        let after = |s: &State| {
+            let mut r = TriggerRecord::of(&held.s).expect("a game with the cards");
+            r.see(Some(&held.s), Decision { actor: P0, subject: P0, ..window }, card(id::MARKET_SQUARE));
+            r.differs(&held.s, s, &log, &Measure::default(), false).unwrap_or_default()
+        };
+        let e = after(&left.s);
         assert!(e.contains("holds another Market Square"), "{e}");
         let (out, silver) = (moved(P1, Verb::Discard, id::BEGGAR), moved(P1, Verb::Gain, id::SILVER));
         assert_eq!(answers(id::BEGGAR, &[out.clone(), silver.clone(), silver.clone()]), "");
@@ -6842,31 +6847,26 @@ mod tests {
     #[test]
     fn a_second_market_square_is_due_over_an_open_gain_window() {
         use kit::*;
-        for second in [false, true] {
+        let square = card(id::MARKET_SQUARE);
+        let tower = card(id::WATCHTOWER);
+        // The second Market Square is declined or taken for the bought card's trash, or spent on
+        // the trash of the first one's Gold, which leaves none for the bought card's.
+        for then in [&[Choice::Stop, Choice::Stop][..], &[Choice::Stop, square], &[tower, Choice::Mode(0), square]] {
             let mut g = Game::new(&["Watchtower", "Market Square"]);
             g.arrange(P0, &[id::WATCHTOWER, id::MARKET_SQUARE, id::MARKET_SQUARE], &[id::COPPER; 6], &[], &[]);
             g.action_phase();
             let most = usize::MAX;
             let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
-            let square = card(id::MARKET_SQUARE);
-            let script = [
-                Choice::Stop,
-                card(id::COPPER),
-                card(id::WATCHTOWER),
-                Choice::Mode(0),
-                square,
-                Choice::Stop,
-                if second { square } else { Choice::Stop },
-            ];
-            for c in script {
-                assert!(g.s.legal().contains(c), "{second} {c:?}: {:?} {:?}", g.s.decision(), g.legal());
+            let bought = [Choice::Stop, card(id::COPPER), tower, Choice::Mode(0), square];
+            for &c in bought.iter().chain(then) {
+                assert!(g.s.legal().contains(c), "{then:?} {c:?}: {:?} {:?}", g.s.decision(), g.legal());
                 game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
-                assert_eq!(game.failure.take().map(|f| f.1), None, "{second} {c:?}");
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{then:?} {c:?}");
             }
             while g.s.turn.number == 1 {
                 let c = if g.s.legal().contains(Choice::Stop) { Choice::Stop } else { g.legal()[0] };
                 game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
-                assert_eq!(game.failure.take().map(|f| f.1), None, "{second} {c:?}");
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{then:?} {c:?}");
             }
         }
     }
