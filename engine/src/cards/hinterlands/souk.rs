@@ -51,6 +51,7 @@ holds!(Trash { owner });
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
 
     const PILES: [&str; 4] = ["Souk", "Throne Room", "Nomads", "Possession"];
 
@@ -115,6 +116,26 @@ mod tests {
         let trash = g.size(Loc::Trash);
         g.step(card(id::SOUK));
         assert_eq!((g.size(Loc::Trash), g.asks().map(|a| a.1)), (trash, Some(Asker::Turn(Phase::Buy))));
+    }
+
+    /// With Cheap a trashed Catacombs gains a Souk, which trashes the next Catacombs, one window
+    /// inside another.
+    #[test]
+    fn a_cheap_souk_and_catacombs_stay_within_the_stack_bound() {
+        let k = Kingdom::from_names(&["Souk", "Catacombs"], &[]).expect("cards the loop runs");
+        let bound = k.with_trait("Cheap", "Souk").expect("a pile that takes the Trait").stack_bound();
+        let mut g = Game::traits(&["Souk", "Catacombs"], &[], &[("Cheap", "Souk")]);
+        g.arrange(P0, &[id::CATACOMBS; 10], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Buy);
+        g.add_coins(6);
+        g.step(card(id::SOUK));
+        while g.asks().is_some_and(|a| a.1 != Asker::Turn(Phase::Buy)) {
+            let legal = g.legal();
+            let next = [id::SOUK, id::CATACOMBS].map(card).into_iter().find(|c| legal.contains(c));
+            g.step(next.unwrap_or(legal[legal.len() - 1]));
+        }
+        assert!(g.max.stack > 16 && g.max.stack <= bound, "{} frames, bound {bound}", g.max.stack);
     }
 
     /// The possessor gains it, so the cards trashed are of the possessor's hand.

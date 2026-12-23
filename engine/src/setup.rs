@@ -1255,7 +1255,15 @@ impl Kingdom {
         let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
         let chained: usize = singles()
             .filter(|r| r.chains)
-            .map(|r| r.on_gain + if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 })
+            .map(|r| {
+                // With Cheap a Souk costs less than a Catacombs, so each Souk a trashed Catacombs
+                // gains opens its window inside the last one.
+                let again = r.card == id::SOUK
+                    && kinds.contains(&id::CATACOMBS)
+                    && self.traits.as_slice().contains(&(id::CHEAP, id::SOUK));
+                let levels = if again { kingdom_pile_size(id::SOUK) as usize } else { 1 };
+                levels * (r.on_gain + if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 })
+            })
             .sum();
         let own = chained + leaf;
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();

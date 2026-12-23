@@ -1498,7 +1498,7 @@ fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[E
     for e in log {
         match *e {
             Entry::Received { player, fate: id::FAMINE } => famines[player.index()] += 1,
-            Entry::Moved { player, verb: Verb::ShuffleAsideIntoDeck, count, .. } if count > 0 => {
+            Entry::Moved { player, verb: Verb::ShuffleAsideIntoDeck, .. } => {
                 if famines[player.index()] == 0 {
                     return Some("cards shown went back into the deck".to_string());
                 }
@@ -2457,7 +2457,8 @@ impl CountRecord {
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
             (Some((id::CRUCIBLE, 0)), Some((_, k))) => {
-                return wrong("Crucible's coins", coins, paid(before.cost_of(k).coins.into()));
+                let trashed = u16::from(before.cost_of(k).coins) + villages::gave(before, s, log);
+                return wrong("Crucible's coins", coins, paid(trashed.into()));
             }
             (Some((id::FIGURINE, 0)), _) => {
                 let given = i64::from(card.is_some());
@@ -7550,6 +7551,62 @@ mod tests {
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure, None);
         assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
+    }
+
+    /// What a card's own trigger does in the step of the card that trashed or gained it.
+    #[test]
+    fn a_record_knows_what_a_trashed_or_gained_card_brings() {
+        let play = Choice::Card;
+        let games = [
+            (
+                "Crucible trashes a Nomads",
+                kit::Game::new(&["Crucible", "Nomads"]),
+                vec![id::CRUCIBLE, id::NOMADS],
+                vec![Choice::Stop, play(id::CRUCIBLE)],
+            ),
+            (
+                "Demand gains an Inn, which shuffles itself away",
+                kit::Game::traits(&["Inn"], &["Demand"], &[("Cheap", "Inn")]),
+                vec![],
+                vec![play(id::DEMAND), play(id::INN)],
+            ),
+            (
+                "Demand gains a Farmland, which gains a Nomads",
+                kit::Game::of(Kingdom::from_names(&["Farmland", "Highway", "Nomads"], &["Demand"]).expect("runs"), Rules::default(), 17),
+                vec![id::HIGHWAY, id::HIGHWAY, id::COPPER],
+                vec![play(id::HIGHWAY), play(id::HIGHWAY), Choice::Stop, play(id::DEMAND), play(id::FARMLAND), play(id::COPPER), play(id::NOMADS)],
+            ),
+            (
+                "Groom gains a Border Village, which gains a Silver",
+                kit::Game::new(&["Groom", "Highway", "Border Village"]),
+                vec![id::HIGHWAY, id::HIGHWAY, id::GROOM],
+                vec![play(id::HIGHWAY), play(id::HIGHWAY), play(id::GROOM), play(id::BORDER_VILLAGE), play(id::SILVER)],
+            ),
+            (
+                "Groom gains a Souk, which trashes a Catacombs, which gains a Silver",
+                kit::Game::new(&["Groom", "Highway", "Souk", "Catacombs"]),
+                vec![id::HIGHWAY, id::GROOM, id::CATACOMBS],
+                vec![play(id::HIGHWAY), play(id::GROOM), play(id::SOUK), play(id::CATACOMBS), play(id::SILVER)],
+            ),
+            (
+                "a Reckless Mining Village asks in its first pass",
+                kit::Game::traits(&["Mining Village"], &[], &[("Reckless", "Mining Village")]),
+                vec![id::MINING_VILLAGE],
+                vec![play(id::MINING_VILLAGE)],
+            ),
+        ];
+        for (name, mut g, hand, script) in games {
+            g.arrange(kit::P0, &hand, &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            if hand.is_empty() {
+                g.until(kit::P0, Phase::Buy);
+            }
+            if name.starts_with("Demand") {
+                g.add_coins(6);
+            }
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure, None, "{name}");
+        }
     }
 
     /// Transmogrify, called at the start of a possessed turn, gains a Lost City: it is the

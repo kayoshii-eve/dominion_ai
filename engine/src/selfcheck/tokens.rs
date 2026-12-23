@@ -355,9 +355,12 @@ impl TokenRecord {
                     }
                 }
                 // Nomads' two coins, in the other player's turn too.
-                Entry::Moved { player, verb: Verb::Gain | Verb::Trash | Verb::TrashTogether, ref cards, .. }
-                    if player != turn && cards.contains(&id::NOMADS) =>
-                {
+                Entry::Moved {
+                    player,
+                    verb: Verb::Gain | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
+                    ref cards,
+                    ..
+                } if player != turn && cards.contains(&id::NOMADS) => {
                     self.coin[player.index()] = Lies::No;
                 }
                 Entry::Moved { player, verb, count, ref cards, .. } => match verb {
@@ -667,6 +670,20 @@ mod tests {
         let picks = [Choice::Card(id::WEREWOLF), Choice::Card(id::WAY_OF_THE_SHEEP)];
         assert_eq!(says(g, &picks, |_| {}), "");
         assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
+    }
+
+    /// A Nomads that Barbarian trashes from the other player's deck pays its owner, whose -1 coin
+    /// token takes one coin.
+    #[test]
+    fn a_nomads_trashed_from_the_deck_takes_the_coin_token() {
+        let mut g = Game::new(&["Baker", "Barbarian", "Nomads"]);
+        g.arrange(P0, &[id::BARBARIAN], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[id::ESTATE; 3], &[id::NOMADS, id::COPPER], &[], &[]);
+        g.set_tokens(P1, 0, 0, COIN);
+        g.action_phase();
+        let picks = [Choice::Card(id::BARBARIAN)];
+        assert_eq!(says(g, &picks, |_| {}), "");
+        assert!(says(g, &picks, |g| marks(g, P1, COIN)).contains("holds"));
     }
 
     /// The same of a Vassal played as Way of the Mouse, whose two coins the log does not show. The

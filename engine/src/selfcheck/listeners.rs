@@ -167,7 +167,10 @@ impl ListenerRecord {
                 Entry::Moved { verb: Verb::ReturnFromPlay, cards, .. } if self.bought.is_some() => {
                     self.returned.extend(cards);
                 }
-                Entry::Moved { verb: Verb::Trash | Verb::TrashTogether, .. } => self.trashed = true,
+                Entry::Moved { verb: Verb::Trash | Verb::TrashTogether, cards, .. } => {
+                    let gains = [id::SQUIRE, id::HUNTING_GROUNDS, id::CATACOMBS];
+                    self.trashed |= cards.iter().any(|c| gains.contains(c));
+                }
                 _ => {}
             }
         }
@@ -230,8 +233,8 @@ impl ListenerRecord {
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
 /// Haggler's and of Border Village and Farmland, a Gold for each effect of Hoard's and each Market
 /// Square discarded (`golds`), and a second Port with each Port, each as far as its pile has them,
-/// all onto the discard pile. Where a card was trashed (Farmland, Souk), what its trigger gained may
-/// come on top (`TriggerRecord`). No other card run here moves a gain elsewhere or makes another on
+/// all onto the discard pile. Where a card that gains when trashed was trashed (by Farmland, Souk),
+/// what its trigger gained may come on top (`TriggerRecord`). No other card run here moves a gain elsewhere or makes another on
 /// a purchase (Tomb acts on a trash, Lost City draws): a unit that adds one adds it here.
 fn gains_differ(
     s: &State,

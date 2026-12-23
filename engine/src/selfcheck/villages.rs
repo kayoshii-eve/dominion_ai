@@ -313,11 +313,14 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     for &(card, entered) in &run {
         held -= i64::from(entered);
         let again = reckless_pile(before) == Some(card);
-        let asks = [id::MINING_VILLAGE, id::INN].contains(&card);
-        if again && asks || draws > 0 && card == id::SOUK {
+        // A Reckless Mining Village stops its first pass at its question. Where no question is
+        // left open, and for an Inn, one pass or two may have run.
+        let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
+        let unsaid = card == id::INN || card == id::MINING_VILLAGE && !asking;
+        if again && unsaid || draws > 0 && card == id::SOUK {
             return None;
         }
-        for _ in 0..1 + u8::from(again) {
+        for _ in 0..1 + u8::from(again && !asking) {
             let [a, b, gives, drawn] = play_gives(card)?;
             (actions, buys, draws) = (actions + i64::from(a), buys + i64::from(b), draws + drawn);
             coins += earn(gives);

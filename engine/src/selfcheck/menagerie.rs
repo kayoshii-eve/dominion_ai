@@ -47,6 +47,8 @@ pub(super) struct MenagerieRecord {
     /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
     /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
+    /// The Silvers that the step's picks of other cards take, for a step that is compared.
+    further_silvers: u8,
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
@@ -99,6 +101,12 @@ impl MenagerieRecord {
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         self.events.see(s, d, c, named);
+        // What a card gained by a Groom goes on to gain: the pick of Border Village or of a
+        // trashed Catacombs takes from the Silver pile too.
+        let further = [(id::BORDER_VILLAGE, 0), (id::CATACOMBS, 1)];
+        if let (Asker::Card(by), Choice::Card(id::SILVER)) = (d.kind.asker, c) {
+            self.further_silvers += u8::from(further.contains(&(by, d.kind.step)));
+        }
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
@@ -261,6 +269,7 @@ impl MenagerieRecord {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let called = std::mem::take(&mut self.called);
+        let further = std::mem::take(&mut self.further_silvers);
         let gives = self.gives.take();
         if !std::mem::take(&mut self.owing) && gives.is_none() {
             return None;
@@ -292,7 +301,7 @@ impl MenagerieRecord {
             before.turn.actions + was.actions + gives.actions + called + villager,
             before.turn.buys + gives.buys,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers),
+            silvers(before).saturating_sub(was.silvers + gives.silvers + further),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))

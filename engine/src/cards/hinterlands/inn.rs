@@ -162,12 +162,15 @@ mod tests {
     /// card lies under it.
     #[test]
     fn the_rest_of_the_discard_pile_is_the_owner_s_to_know() {
-        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+        let mut w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
             g.buy_phase(P0, &[id::COPPER]);
             g.arrange(P0, &[], &[], &[y, id::COPPER], &[id::VILLAGE, x, id::ESTATE]);
             g.hide_discard(P0);
             g.add_coins(4);
             g.set_buys(2);
+        });
+        w.iter_mut().for_each(|g| {
+            g.step(card(id::INN));
         });
         // Inn, the top of the pile, stays: taking it would show what lies under it.
         alike(P1, w, 1, playing(&[id::VILLAGE]));
