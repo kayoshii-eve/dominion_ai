@@ -143,6 +143,11 @@ impl TriggerRecord {
             before.slot_of(REACTIONS[i].0).is_some_and(|k| before.count(Loc::Hand(p), k) > 1)
         };
         let height = |s: &State| s.stack.as_slice().len();
+        // The last copy in hand goes to this event: one below it has none left to offer. What the
+        // state holds later does not say so, a hand is discarded when the turn ends.
+        if let Some(last) = self.last.filter(|l| !held(l)) {
+            self.offers.take_if(|o| (o.0, o.1) == last);
+        }
         let next = self.last.filter(held).map(|(i, p)| (i, p, height(before))).or(self.offers.take());
         if let Some((i, p, own)) = next {
             if height(s) > own {
@@ -305,12 +310,9 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
     (!kept).then(|| format!("{p:?} drew one of {rest:?}, which lie apart, for a Rats: {log:?}"))
 }
 
-/// What is wrong after `p` discarded the Reaction `REACTIONS[i]` with another in hand: the same event offers it next, unless the other went to an event inside what the first one brought. One a later instruction draws (Pooka's) comes too late.
+/// What is wrong after `p` discarded the Reaction `REACTIONS[i]` with another in hand: the same event offers it next. One a later instruction draws (Pooka's) comes too late.
 fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
     let reaction = REACTIONS[i].0;
-    if s.slot_of(reaction).is_none_or(|k| s.count(Loc::Hand(p), k) == 0) {
-        return None;
-    }
     let asked =
         s.decision().is_some_and(|d| d.subject == p && matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)))
             && s.legal().contains(Choice::Card(reaction));
