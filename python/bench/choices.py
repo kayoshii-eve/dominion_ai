@@ -477,10 +477,9 @@ class Found:
     row: np.ndarray
     mask: np.ndarray
 
-    def game(self, turns: int = 2) -> dominion.Game:
-        """The game at the decision, cut ``turns`` turns later. The counted answers are for 2: the game ends
-        with the player's next turn."""
-        g = dominion.Game(list(self.kingdom), self.seed, turn_limit=int(layout.get(self.row, "turn_number")) + turns)
+    def game(self) -> dominion.Game:
+        """The game at the decision, cut after the player's next turn: the counted answers are for this cap."""
+        g = dominion.Game(list(self.kingdom), self.seed, turn_limit=int(layout.get(self.row, "turn_number")) + 2)
         for a in self.actions:
             g.step(a)
         return g
@@ -659,8 +658,10 @@ def row_with_villages(p: Position, row: np.ndarray, villages: int) -> np.ndarray
 def swaps(args: argparse.Namespace) -> list[Counted]:
     """Positions where the same cards by number and coins, but other shares of Villages and Smithies in
     the discard pile, turn the right answer. A changed position has no game behind it, only a row."""
-    begin, tried, kept, spread, smithy = time.perf_counter(), 0, [], [], _number("Smithy")
-    for f, p in shuffle_positions(args.games, args.seed):
+    tried, kept, spread, smithy = 0, [], [], _number("Smithy")
+    positions = shuffle_positions(args.games, args.seed)
+    begin = time.perf_counter()
+    for f, p in positions:
         many = p.discard["Village"] + p.discard["Smithy"]
         if many < 3 or coins_of(p.hand) < 8:
             continue
@@ -680,7 +681,7 @@ def swaps(args: argparse.Namespace) -> list[Counted]:
                 changed = dataclasses.replace(f, row=row_with_villages(p, f.row, v))
                 kept.append(Counted(changed, with_villages(p, v), dict(zip((smithy, STOP), w)), tried))
     clear = [k for k in kept if k.gap >= args.least]
-    print(f"seed {args.seed}, {args.games} games, {time.perf_counter() - begin:.0f} s: {tried} positions with a Province in hand and 3 or "
+    print(f"seed {args.seed}, {args.games} games, counted for {time.perf_counter() - begin:.0f} s: {tried} positions with a Province in hand and 3 or "
           f"more Villages and Smithies in the discard pile, {len(spread)} of them open; the share moves the worth of the draw by "
           f"{np.median(spread):.3f} (median), {max(spread):.3f} (most); it turns the answer, {args.least} or more each way, in "
           f"{len({k.group for k in kept})}, with {len(clear)} clear answers, {sum(k.win[smithy] > k.win[STOP] for k in clear)} of them to draw")  # fmt: skip

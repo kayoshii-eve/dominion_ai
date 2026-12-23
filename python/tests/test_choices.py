@@ -101,19 +101,16 @@ def test_a_position_is_reached_again_in_the_engine_and_is_cut_after_the_next_tur
 
 def _finish(g, me, act, buy):
     """Plays ``act`` and buys ``buy``, lets the other player buy nothing, then plays every card of the
-    last turn, the best draw first, and buys the most points. Returns the points ahead."""
+    last turn, the best draw first, and buys the most points. Returns the chance to win the result is."""
     first = int(choices.layout.get(g.observe(me)[0], "turn_number"))
     g.step(act)
     draws = [choices._number(c) for c in ("Village", "Council Room", "Smithy")]
     victory = [choices._number(c) for c in choices.VICTORY]
     bought = False
-    while True:
+    while not g.over:
         actor, _, kind, asker, _ = g.decision
         row, mask = g.observe(actor)
         turn = int(choices.layout.get(row, "turn_number"))
-        if turn > first + 2:
-            p = choices.read(g.observe(me)[0])
-            return choices.points(p.owned) - choices.points(p.their_owned)
         phase = choices.layout.PHASES[asker] if kind == 0 else None
         wanted = []
         if phase == "treasure":
@@ -123,6 +120,7 @@ def _finish(g, me, act, buy):
         elif turn == first and phase == "buy" and not bought:
             wanted, bought = [choices._number(buy)], True
         g.step(int(next((a for a in wanted if mask[a]), STOP)))
+    return choices.win(g.result[1][me])
 
 
 @pytest.mark.parametrize("buy", (None, "Silver", "Council Room"))
@@ -138,10 +136,10 @@ def test_the_counted_chance_is_the_share_of_games_the_engine_plays_out(draws, bu
             open_.append((found, counted))
     assert open_
     found, counted = open_[0]
-    start = found.game(turns=9)
+    start = found.game()
     me = start.decision[0]
     for act, want in zip((choices._number("Smithy"), STOP), counted):
-        wins = [choices.win(_finish(start.determinize(me, int(rng.integers(1 << 40))), me, act, buy)) for _ in range(1000)]
+        wins = [_finish(start.determinize(me, int(rng.integers(1 << 40))), me, act, buy) for _ in range(1000)]
         assert np.mean(wins) == pytest.approx(want, abs=0.06)
 
 
