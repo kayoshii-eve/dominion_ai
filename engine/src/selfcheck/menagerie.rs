@@ -336,7 +336,9 @@ fn counters_to_come(s: &State) -> Gives {
         match *f {
             Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(n)))) => to_come.actions += n,
             Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Coins(n)))) => to_come.coins += u16::from(n),
-            Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => to_come.silvers += u8::from(Some(card) == silver),
+            Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => {
+                to_come.silvers += u8::from(Some(card) == silver)
+            }
             Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::PADDOCK => {
                 to_come.actions += follow * empty;
                 to_come.coins += 2 * u16::from(follow);
