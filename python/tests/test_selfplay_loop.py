@@ -220,16 +220,16 @@ def test_the_same_seed_and_players_give_the_same_record_byte_for_byte():
 
 
 def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
-    """With a past self, games cut at the cap and games stopped for a long turn; the state is taken
-    before the first call and twice in the middle of games, and goes through bytes."""
+    """With a past self, games cut at the cap and games stopped for a long turn, which some of the
+    states find in the middle of that turn; the states go through bytes."""
 
     def made():
-        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=8)
+        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=5)
 
     whole, parts = made(), made()
-    for calls in (0, 2, 1, 3):
+    for calls in (0, 2, *[1] * 6, 2):
         for _ in range(calls):
-            a, b = whole.collect(Hashed(value=0.25), 700), parts.collect(Hashed(value=0.25), 700)
+            a, b = whole.collect(Hashed(value=0.25), 300), parts.collect(Hashed(value=0.25), 300)
             assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
             assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
         state = pickle.loads(pickle.dumps(parts.state()))

@@ -138,10 +138,13 @@ def test_the_losses_are_those_of_ppo(record):
 
 
 def test_the_parts_of_a_minibatch_do_not_change_the_step(record):
+    """With plain gradient steps: Adam's hardly depend on the size of the gradient."""
     nets = []
     for part in (64, 10_000):
         net = network()
-        Learner(net, Settings(minibatch=256, part=part), np.random.default_rng(4)).learn(record, estimate(record, 0.99))
+        learner = Learner(net, Settings(minibatch=256, part=part, norm=1e9), np.random.default_rng(4))
+        learner.optimizer = torch.optim.SGD(net.parameters(), 0.05)
+        learner.learn(record, estimate(record, 0.99))
         nets.append(torch.cat([p.detach().ravel() for p in net.parameters()]))
     assert torch.allclose(*nets, atol=1e-4) and not torch.allclose(nets[0], torch.cat([p.detach().ravel() for p in network().parameters()]), atol=1e-4)
 

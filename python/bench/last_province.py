@@ -39,6 +39,7 @@ PROVINCE = choice_of("Province")
 class Position:
     start: Start
     wins: bool  # buying the last Province wins the game; otherwise it loses it
+    apart: int  # the points between the players after it
 
 
 def positions(count: int, seed: int, near: int) -> list[Position]:
@@ -60,8 +61,9 @@ def positions(count: int, seed: int, near: int) -> list[Position]:
                 me, after = game.decision[0], game.clone(0)
                 after.step(PROVINCE)
                 (points, won, _, _) = after.result
-                if won[me] and abs(points[me] - points[1 - me]) <= near:
-                    found[won[me] > 0].append(Position(Start(kingdom, "last Province", game), won[me] > 0))
+                apart = abs(points[me] - points[1 - me])
+                if won[me] and apart <= near:
+                    found[won[me] > 0].append(Position(Start(kingdom, "last Province", game), won[me] > 0, apart))
                 open_[i] = False
             batch = env.step(act(batch, a, b), out=batch)
             open_ &= ~batch.done
@@ -92,10 +94,12 @@ def judged(player: Sampler, those: Sequence[Position]) -> dict[str, float]:
     buys = tokens.action[np.arange(len(those)), legal.argmax(1)] == PROVINCE
     wins = np.array([p.wins for p in those])
     chance = (answer.value + 1) / 2
+    close = np.array([p.apart for p in those]) <= 2
     return {
         "right": float((buys == wins).mean()),
         "right_where_it_wins": float(buys[wins].mean()),
         "right_where_it_loses": float(1 - buys[~wins].mean()),
+        "right_within_2_points": float((buys == wins)[close].mean()),
         "chance_where_it_wins": float(chance[wins].mean()),
         "chance_where_it_loses": float(chance[~wins].mean()),
     }
