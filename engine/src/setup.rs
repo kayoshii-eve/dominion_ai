@@ -1739,6 +1739,9 @@ mod tests {
             id::KINGS_CACHE,
             id::SHOP,
             id::VASSAL,
+            id::TOIL,
+            id::GAMBLE,
+            id::MARCH,
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
         ];
