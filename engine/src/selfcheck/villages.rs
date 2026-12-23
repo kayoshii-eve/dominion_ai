@@ -205,6 +205,7 @@ mod tests {
         let mut g = Game::new(&["Nomads"]);
         g.buy_phase(P0, &[id::COPPER]);
         g.add_coins(4);
+        g.set_buys(2);
         check(&mut g, card(id::NOMADS));
     }
 }

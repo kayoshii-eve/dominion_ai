@@ -66,6 +66,8 @@ mod tests {
         let mut g = Game::new(&PILES);
         g.buy_phase(P0, &[id::COPPER]);
         g.add_coins(coins - 1);
+        // A Buy stays, so the turn does not end with the purchase.
+        g.set_buys(2);
         g
     }
 
@@ -92,8 +94,8 @@ mod tests {
         assert_eq!((discard, g.coins(), g.top_of_discard(P0)), ([1, 1], 2, Some(id::NOMADS)));
     }
 
-    /// The cost is the one when the ability resolves: two Highways take it to 4, so a card of 3
-    /// is the most it gains.
+    /// Both costs are read when the ability resolves: two Highways take Border Village to 4, so
+    /// Gold, at 4 too, is not offered, and Lost City, at 3, is.
     #[test]
     fn the_cost_is_read_when_it_is_gained() {
         let mut g = Game::new(&PILES);
@@ -103,10 +105,11 @@ mod tests {
         g.play(id::HIGHWAY);
         g.until(P0, Phase::Buy);
         g.add_coins(4);
+        g.set_buys(2);
         g.step(card(id::BORDER_VILLAGE));
-        g.refused(card(id::LOST_CITY));
-        g.step(card(id::SILVER));
-        assert_eq!(g.count(Loc::Discard(P0), id::SILVER), 1);
+        g.refused(card(id::GOLD));
+        g.step(card(id::LOST_CITY));
+        assert_eq!(g.count(Loc::Discard(P0), id::LOST_CITY), 1);
     }
 
     #[test]

@@ -103,6 +103,7 @@ mod tests {
         g.buy_phase(P0, &[id::COPPER]);
         g.arrange(P0, &[], &[id::GOLD, id::GOLD], &[], discard);
         g.add_coins(4);
+        g.set_buys(2);
         g
     }
 
@@ -163,10 +164,13 @@ mod tests {
     fn the_rest_of_the_discard_pile_is_the_owner_s_to_know() {
         let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
             g.buy_phase(P0, &[id::COPPER]);
-            g.arrange(P0, &[], &[y], &[], &[id::VILLAGE, x, id::ESTATE]);
+            g.arrange(P0, &[], &[], &[y, id::COPPER], &[id::VILLAGE, x, id::ESTATE]);
+            g.hide_discard(P0);
             g.add_coins(4);
+            g.set_buys(2);
         });
-        alike(P1, w, 1, playing(&[id::INN, id::VILLAGE]));
+        // Inn, the top of the pile, stays: taking it would show what lies under it.
+        alike(P1, w, 1, playing(&[id::VILLAGE]));
     }
 
     /// The possessor gains it, so the pile and the deck are the possessor's.

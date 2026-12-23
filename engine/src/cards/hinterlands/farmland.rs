@@ -90,6 +90,7 @@ mod tests {
         g.action_phase();
         g.until(P0, Phase::Buy);
         g.add_coins(6);
+        g.set_buys(2);
         g.step(card(id::FARMLAND));
         g
     }
