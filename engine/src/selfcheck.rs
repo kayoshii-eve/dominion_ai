@@ -8064,6 +8064,22 @@ mod tests {
         assert_eq!(choices_under_the_records(g, &script).0, None);
     }
 
+    /// Scrap's sixth answer is the number that spends a Villager at the Action phase's own
+    /// decision; at Scrap's question it is a pick, also for a player who holds Villagers.
+    #[test]
+    fn scrap_keeps_its_sixth_pick_from_a_player_with_villagers() {
+        use kit::*;
+        let mut g = Game::new(&["Scrap", "Acting Troupe", "Baker"]);
+        g.arrange(P0, &[id::ACTING_TROUPE, id::SCRAP, id::DUCHY], &[id::COPPER; 8], &[], &[]);
+        g.set_tokens(P0, 1, 0, 0);
+        g.set_tokens(P1, 1, 0, 0);
+        let picks = [5, 4, 3, 2, 1].map(Choice::Mode);
+        let troupe = [card(id::ACTING_TROUPE), Choice::SPEND_VILLAGER];
+        let script = [troupe.to_vec(), vec![card(id::SCRAP), card(id::DUCHY)], picks.to_vec()].concat();
+        let (found, next_turn) = choices_under_the_records(g, &script);
+        assert_eq!((found, next_turn.s.villagers(P0)), (None, 3));
+    }
+
     /// The step that calls a Coin of the Realm between a Throne Room's two plays runs the second
     /// Paddock too, and a Reckless Scrap can trash two Provinces in the step of its play.
     #[test]

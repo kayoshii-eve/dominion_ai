@@ -2519,6 +2519,37 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
+    /// No coin and no card to draw leave the two one-less tokens where they lie.
+    #[test]
+    fn no_coin_and_a_draw_of_none_keep_the_tokens() {
+        use super::{Counter, Drawing, Step};
+        use crate::state::Tokens;
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Baker"]);
+        let both = Tokens::MINUS_COIN | Tokens::MINUS_CARD;
+        g.set_tokens(P0, 0, 0, both);
+        g.run_steps(&[Step::Counter(Counter::Coins(0))]);
+        g.run_steps(&[Step::Draw { player: P0, left: 0, kind: Drawing::Cards }]);
+        assert_eq!(g.tokens(P0).2, both);
+    }
+
+    /// Later cards rely on these two.
+    #[test]
+    fn the_journey_token_turns_back_and_coffers_leave_one_for_one() {
+        use super::{Counter, Step};
+        use crate::state::Tokens;
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Baker"]);
+        g.set_tokens(P0, 5, 0, 0);
+        let flip = Step::Counter(Counter::FlipJourney(P0));
+        g.run_steps(&[flip]);
+        assert_eq!(g.tokens(P0).2, Tokens::JOURNEY_DOWN);
+        g.run_steps(&[flip]);
+        assert_eq!(g.tokens(P0).2, 0);
+        g.run_steps(&[Step::Counter(Counter::RemoveCoffers(P0, 2))]);
+        assert_eq!((g.tokens(P0).0, g.coins()), (3, 0));
+    }
+
     use super::{ExtraTurn, ExtraTurns, NotTaken, Player, ThisTurn, Turn, TurnKind};
     use std::collections::{BTreeSet, HashSet, VecDeque};
 

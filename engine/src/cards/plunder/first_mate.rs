@@ -114,6 +114,14 @@ mod tests {
         ["First Mate", "Village", "Smithy", "Caravan", "Throne Room", "Overlord", "Royal Carriage", "Possession"];
     const MATE: Asker = Asker::Card(id::FIRST_MATE);
 
+    #[test]
+    fn under_the_card_token_still_draws_to_six() {
+        let mut g = ready(&[id::FIRST_MATE], &[id::COPPER; 10]);
+        g.set_tokens(P0, 0, 0, crate::state::Tokens::MINUS_CARD);
+        g.play(id::FIRST_MATE);
+        assert_eq!((g.size(Loc::Hand(P0)), g.tokens(P0).2), (6, 0));
+    }
+
     fn ready(hand: &[CardId], top: &[CardId]) -> Game {
         let mut g = Game::new(&PILES);
         g.arrange(P0, hand, top, &[], &[]);
