@@ -2189,7 +2189,14 @@ impl CountRecord {
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
         let coins = i64::from(s.turn.coins) - i64::from(before.turn.coins);
         let buys = i64::from(s.turn.buys) - i64::from(before.turn.buys);
-        let left = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
+        // What a draw of the step could take: what the step drew and what deck and discard pile
+        // hold after it. A card gained before the draw (a trashed Squire's Attack) is among them.
+        let pool = |s: &State| i64::from(s.size(Loc::Deck(p))) + i64::from(s.size(Loc::Discard(p)));
+        let took = |e: &Entry| match *e {
+            Entry::Moved { player, verb: Verb::Draw, count, .. } if player == p => i64::from(count),
+            _ => 0,
+        };
+        let left = pool(s) + log.iter().map(took).sum::<i64>();
         let wrong =
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
@@ -7004,6 +7011,21 @@ mod tests {
             let mut g = kit::Game::of(k, Rules { auto_single }, 17);
             g.arrange(kit::P0, &[id::MAROON, id::RATS, id::COPPER], &[id::COPPER; 10], &[], &[]);
             assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::RATS)]).0, None, "{auto_single}");
+        }
+    }
+
+    /// Maroon trashes a Squire with one card in deck and discard pile together: the Attack the
+    /// Squire gains is there to be drawn too, so two cards are.
+    #[test]
+    fn a_maroon_can_draw_the_card_its_trashed_card_gained() {
+        for auto_single in [true, false] {
+            let k = Kingdom::from_names(&["Maroon", "Squire", "Militia"], &[]).expect("the kit");
+            let mut g = kit::Game::of(k, Rules { auto_single }, 17);
+            g.arrange(kit::P0, &[id::MAROON, id::SQUIRE, id::ESTATE], &[id::COPPER], &[], &[]);
+            // The one Attack pile is an answer the run loop gives where it answers such.
+            let mut script = vec![Some(id::MAROON), Some(id::SQUIRE)];
+            script.extend((!auto_single).then_some(Some(id::MILITIA)));
+            assert_eq!(under_the_records(g, &script).0, None, "{auto_single}");
         }
     }
 
