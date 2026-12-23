@@ -321,12 +321,12 @@ cleanup	Herbalist	own	order among discards from play (Treasure must still be in 
 cleanup	Coastal Haven	own		Allies rulebook p.9	
 cleanup	Merchant Camp	own		Allies rulebook p.5	
 cleanup	Tent	own		Allies rulebook p.8	
-cleanup	Capital	own	versus other discard-from-play effects; coins left	Empires2021 p7; errata 2025-02	
+cleanup	Capital	own	versus other discard-from-play effects; coins left	Empires2021 p7; errata 2025-02; user, 2026-12-24: coins left from the turn may pay it then	
 cleanup	Scheme	own	order of discarding from play (what lies on top); other effects at this discard	Hinterlands rulebook 2022 p5 (face and note)	
 cleanup	Way of the Frog	any		Menagerie rulebook 2025 p.3	
 cleanup	Friendly	own		Plunder rulebook p.8	
 cleanup	Patient	own		Plunder rulebook p.8	
-cleanup	Reckless	own		docs/rules/cards/plunder.md	
+cleanup	Reckless	own	versus other effects of the same discard from play; no choice among the cards that go back to one mixed pile: they go in the order they were played	docs/rules/cards/plunder.md	
 cleanup	Tireless	own		docs/rules/cards/plunder.md	
 cleanup	Trickster	own		Plunder rulebook p.7	
 cleanup	Walled Village	own		none at hand	

@@ -12,7 +12,7 @@ Basilica	1	player	own	gain	none					versus other effects of the same gain	coins 
 Baths	1				none								Empires2021 p12	
 Battlefield	1				none								Empires2021 p12	
 Bustling Village	1	player	own	play	may	discard	0	1		reveal a Settlers from the discard pile into hand	discard contents are looked through		Empires2021 p7	
-Capital	1	player	own	cleanup	amount	coins	0	X		how much of the Debt to repay right after taking it (also later in the turn: repayment is free on own turn)	unspent coins and Coffers are lost or kept after this	after taking 6 Debt on discard: repay with coins left (they vanish at end of turn)	Empires2021 p7; errata 2025-02	whether coins unspent in the Buy phase are still there at this point of Clean-up
+Capital	1	player	own	cleanup	amount	coins	0	X		how much of the Debt to repay right after taking it (also later in the turn: repayment is free on own turn)	unspent coins and Coffers are lost or kept after this	after taking 6 Debt on discard: repay with coins left (they vanish at end of turn)	Empires2021 p7; errata 2025-02; user, 2026-12-24: coins left from the turn may pay it then	
 Catapult	1	player	own	play	one	hand	1	1		forced if hand not empty	cost and type decide the attack; on-trash effects		Empires2021 p8	
 Catapult	2	other	others	play	set	hand	0	X	yes	only if a Treasure was trashed: discard down to 3	whether a Curse is also gained; top of discard is public		Empires2021 p8	
 Chariot Race	1				none								Empires2021 p8; errata 2025-02	
