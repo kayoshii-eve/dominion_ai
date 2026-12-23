@@ -2146,6 +2146,15 @@ expect token_record_reads_no_next_hand "test result: FAILED" \
 expect token_record_counts_no_coffers "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/let counted = .*/let counted = true;/'" \
   "selfcheck::tokens::"
+expect token_record_misses_way_of_the_sheep "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/if way == id::WAY_OF_THE_SHEEP \{/if false {/'" \
+  "selfcheck::tokens::"
+expect listener_record_counts_no_market_square "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
+  "selfcheck::tests::the_listener_record_reports_each_difference"
+expect ball_is_listed_and_never_drawn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\"Banquet\", \"Ball\"\];/\"Banquet\", \"Banquet\"];/'" \
+  "selfcheck::tests::the_token_pool_draws_ball"
 expect ducat_trashes_any_card "test result: FAILED" \
   "edit src/cards/renaissance/ducat.rs 's/s\.id\(c\) == id::COPPER/true/'" \
   "cards::renaissance::ducat::"

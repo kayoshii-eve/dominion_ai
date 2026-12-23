@@ -276,6 +276,10 @@ impl TokenRecord {
             if way != id::WAY_OF_THE_MOUSE {
                 self.take_back();
             }
+            // The one Way that gives coins: the card played with it may give none of its own.
+            if way == id::WAY_OF_THE_SHEEP {
+                self.coin[d.subject.index()] = Lies::No;
+            }
         }
         // A Reaction can still save the victim while it is asked.
         let asked = |p: Player| same_turn && s.decision().is_some_and(|d| d.subject == p);
@@ -598,6 +602,19 @@ mod tests {
                 assert_ne!(says(g, &[c], spoil), "", "{name}, wrong {i}");
             }
         }
+    }
+
+    /// Smithy gives no coin; played as Way of the Sheep it does, which takes the coin token.
+    #[test]
+    fn the_token_record_sees_way_of_the_sheep_take_the_coin_token() {
+        let mut g = Game::traits(&["Baker", "Smithy"], &["Way of the Sheep"], &[]);
+        g.arrange(P0, &[id::SMITHY], &[id::COPPER; 12], &[], &[]);
+        g.set_tokens(P0, 0, 0, COIN);
+        g.set_tokens(P1, 0, 0, 0);
+        g.until(P0, Phase::Action);
+        let picks = [Choice::Card(id::SMITHY), Choice::Card(id::WAY_OF_THE_SHEEP)];
+        assert_eq!(says(g, &picks, |_| {}), "");
+        assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
     }
 
     /// The next hand is one card short under the token, and the token is gone after it.

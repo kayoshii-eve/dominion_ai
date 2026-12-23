@@ -5829,6 +5829,15 @@ mod tests {
 
     /// Games of pool 58: each time the turn's player gained a card, every effect made before it
     /// acted on it once, by the record that reads the log and the choices.
+    /// Ball is an Event: pool 59 lists it, and its kingdoms have it only when `EVENTS` does too.
+    #[test]
+    fn the_token_pool_draws_ball() {
+        let tokens = pool(59).expect("the pool of the spent tokens");
+        let mut rng = Rng::new(1);
+        let has = |k: Kingdom| k.landscapes.as_slice().contains(&id::BALL);
+        assert!((0..200).any(|_| has(random_kingdom_of(&mut rng, tokens))));
+    }
+
     #[test]
     fn selfcheck_runs_clean_with_the_listeners() {
         let (mut all, mut plays) = (Listeners::default(), BTreeMap::new());
