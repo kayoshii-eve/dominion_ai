@@ -35,11 +35,12 @@ class Searched(NamedTuple):
     """One root's result."""
 
     visits: np.ndarray  # (a,) int32, by the root's legal actions, ascending
-    value: float  # in -1..1 for the root's deciding player
+    value: float  # in -1..1 for the root's deciding player; NaN with one legal action, where nothing is searched
 
 
 class Search(Protocol):
     def run(self, roots: Callable[[int, int], Game], rows: np.ndarray, evaluate: Evaluate, seed: int) -> list[Searched]:
         """Searches ``rows`` together, one leaf a root in each network call. ``roots(row, seed)`` deals a
-        game from what the row's deciding player knows; each simulation asks for its own."""
+        game from what the row's deciding player knows; it is asked once a row, and every simulation deals
+        again from what that player knows in it."""
         ...
