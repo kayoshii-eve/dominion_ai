@@ -169,7 +169,7 @@ gain	Ferryman	any	gaining the set-aside pile card among other effects on this ga
 gain	Death Cart	any	the 2 Ruins on gain versus other on-gain effects and reactions; top Ruins is public; where the card was gained to	DarkAges2020 p6	
 gain	Hovel	any	Hovel versus other on-gain reactions; effects waiting from the same gain	errata 2022	
 gain	Aqueduct	any	for a Treasure-Victory card: move a coin-pile VP or take the VP first; VP on the pile and on the landmark	Empires2021 p12	
-gain	Basilica	own	versus other effects of the same gain; coins unspent; Debt	errata 2022	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+gain	Basilica	own	versus other effects of the same gain; coins unspent; Debt	errata 2022; user, 2026-12-23 (Q-0181)	
 gain	Charm	own	each waiting Charm versus other effects of the same gain; the original card may be moved by another effect	Empires2021 p7; errata 2022	
 gain	Crumbling Castle	any	VP and Silver versus other effects of the gain; draw then gain or gain then draw	Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
 gain	Grand Castle	any	versus effects that change the hand (the VP counts Victory cards in hand and in play); hand and in-play Victory cards	Empires2021 p7	
@@ -349,7 +349,7 @@ end-of-turn	Puzzle Box	own		docs/rules/cards/plunder.md
 end-of-turn	Tireless	own		docs/rules/cards/plunder.md	
 end-of-turn	Trickster	own		docs/rules/cards/plunder.md	
 end-of-turn	Foresight	own		docs/rules/cards/rising_sun.md	
-end-of-buy	Wine Merchant	own	versus other end-of-Buy effects	Adventures2022 p10	
+end-of-buy	Wine Merchant	own	versus other end-of-Buy effects	Adventures2022 p10; user, 2026-12-23 (Q-0181)	
 end-of-buy	Hermit	own	exchange for Madman (forced, if no card gained in this Buy phase) versus other end-of-Buy effects; whether any card was gained in this Buy phase	errata 2022	no case found where this order changes the outcome
 end-of-buy	Merchant Guild	own	the Coffers gain among other end-of-Buy effects; cards gained this Buy phase; other effects due	Cornucopia & Guilds rulebook 2024 p7 (face and note)	
 end-of-buy	Exploration	own	condition is no card gained in the Buy phase; gains in this Buy phase	Renaissance rulebook 2021 p.8; errata 2022	

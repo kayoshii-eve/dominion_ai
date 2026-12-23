@@ -11,7 +11,7 @@ Cheap	1				none								Plunder rulebook p.7
 Crew	1				none								Plunder rulebook p.4	
 Crucible	1	player	own	play	one	hand	1	1		card to trash for Coins equal to its coin cost			Plunder rulebook p.4	
 Cursed	1				none								Plunder rulebook p.7	
-Cutthroat	1	other	others	play	set	hand	X	X	yes	discard down to 3			Plunder rulebook p.4	
+Cutthroat	1	other	others	play	set	hand	X	X		discard down to 3			Plunder rulebook p.4	
 Deliver	1				none								Plunder rulebook p.10	
 Doubloons	1				none								Plunder rulebook p.9	
 Endless Chalice	1				none								Plunder rulebook p.9	
@@ -26,11 +26,11 @@ Figurehead	1				none								Plunder rulebook p.9
 Figurine	1	player	own	play	one	hand	0	1		discard an Action card for +1 Buy +1 Coin	the two cards just drawn; unused Actions		Plunder rulebook p.4	
 First Mate	1	player	own	play	play	hand	0	X	yes	Action cards all of one name, one at a time, then draw to 6	the name fixed by the first; draws during them; which First Mate is resolving		Plunder rulebook p.4	
 Flagship	1				none								Plunder rulebook p.4; Plunder rulebook p.5	
-Foray	1	player	own	buy	set	hand	3	3	yes	3 cards revealed and discarded (all if fewer); 3 different names give a Loot			Plunder rulebook p.10	
+Foray	1	player	own	buy	set	hand	3	3		3 cards revealed and discarded (all if fewer); 3 different names give a Loot			Plunder rulebook p.10	
 Fortune Hunter	1	player	own	play	play	looked-at	0	1		a Treasure among the top 3	the other two, which return afterwards		Plunder rulebook p.5	
 Fortune Hunter	2	player	own	play	order	looked-at	all	all	yes	order of the rest on top of the deck, after the Treasure has resolved	draws still to come this turn		Plunder rulebook p.5	
 Friendly	1	player	own	cleanup	one	hand	0	1		discard a Friendly card to gain one, once a turn	other start-of-Clean-up effects		Plunder rulebook p.8	
-Frigate	1	other	any	play	set	hand	X	X	yes	down to 4, after each Action they have fully resolved until the attacker's next turn	phase and what remains to play		Plunder rulebook p.5	
+Frigate	1	other	any	play	set	hand	X	X		down to 4, after each Action they have fully resolved until the attacker's next turn	phase and what remains to play		Plunder rulebook p.5	
 Gondola	1	player	own	play	mode	modes	1	1		+2 Coins now or at the next turn start; asked at each play	Buys and Debt now; next turn		Plunder rulebook p.5	
 Gondola	2	player	any	gain	play	hand	0	1		an Action card	whose turn and phase it is; other on-gain effects waiting		Plunder rulebook p.5	
 Grotto	1	player	own	play	set	hand	0	4		set aside face down, swapped for new cards next turn	Actions left		Plunder rulebook p.5	
@@ -87,7 +87,7 @@ Scrounge	2	player	own	buy	one	hand	1	1		card to trash			Plunder rulebook p.11
 Scrounge	3	player	own	buy	pile	supply	1	1		costing up to 5, only if the Estate was gained	on-gain effects of the Estate first		Plunder rulebook p.11	
 Search	1				none								Plunder rulebook p.6	
 Secluded Shrine	1	player	any	gain	set	hand	0	2		trash up to 2, at the next Treasure gain	whose turn; which Treasure		Plunder rulebook p.6	
-Sextant	1	player	own	play	set	looked-at	0	5	yes	discard any number of the top 5			Plunder rulebook p.10	
+Sextant	1	player	own	play	set	looked-at	0	5		discard any number of the top 5			Plunder rulebook p.10	
 Sextant	2	player	own	play	order	looked-at	all	all	yes	order of the rest on top of the deck	draws still to come		Plunder rulebook p.10	
 Shaman	1	player	own	play	one	hand	0	1		card to trash	that it can be gained back by either player		Plunder rulebook p.6	
 Shaman	2	each	own	start-of-turn	one	trash	1	1		in any game using it: card costing up to 6 gained from the trash by the turn player	other start-of-turn effects waiting; applies to every player each turn		Plunder rulebook p.6; Plunder rulebook p.7	
@@ -100,7 +100,7 @@ Spell Scroll	2	player	own	play	may	other: the gained card	0	1		play it if Action
 Staff	1	player	own	play	play	hand	0	1		an Action card	phase: Buy		Plunder rulebook p.10	
 Stowaway	1	each	any	gain	react	hand	0	1		on any Duration card gain: play this from hand	whose gain and turn		Plunder rulebook p.7	
 Swamp Shacks	1				none								Plunder rulebook p.7	
-Sword	1	other	others	play	set	hand	X	X	yes	down to 4			Plunder rulebook p.10	
+Sword	1	other	others	play	set	hand	X	X		down to 4			Plunder rulebook p.10	
 Taskmaster	1				none								Plunder rulebook p.7	
 Tireless	1				none								Plunder rulebook p.9	
 Tools	1	player	own	play	pile	supply	1	1		a copy of a card either player has in play, gained			Plunder rulebook p.7	

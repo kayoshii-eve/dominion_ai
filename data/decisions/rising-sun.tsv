@@ -36,7 +36,7 @@ Kintsugi	2	player	own	buy	pile	supply	1	1		if a Gold was ever gained: costing up
 Kitsune	1	player	own	play	mode	modes	2	2		two different of: +2 Actions, +2 Coins, others gain a Curse, gain a Silver; done in printed order	the Sun already taken; whether a Prophecy is now active		Rising Sun rulebook p.6	
 Litter	1				none								Rising Sun rulebook p.6	
 Mountain Shrine	1	player	own	play	one	hand	0	1		card to trash	whether the trash already holds an Action (then +2 Cards anyway)		Rising Sun rulebook p.6	
-Ninja	1	other	others	play	set	hand	X	X	yes	discard down to 3			Rising Sun rulebook p.6	
+Ninja	1	other	others	play	set	hand	X	X		discard down to 3			Rising Sun rulebook p.6	
 Ninja	2	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	positions known to both		Rising Sun rulebook p.4; Rising Sun rulebook p.6	
 Panic	1				none								Rising Sun rulebook p.9	
 Poet	1				none								Rising Sun rulebook p.6	
@@ -51,11 +51,11 @@ River Shrine	2	player	own	cleanup	pile	supply	1	1		costing up to 4, if nothing w
 Riverboat	1				none								Rising Sun rulebook p.6	
 Ronin	1	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	hand size: playing it from the deck keeps the hand		Rising Sun rulebook p.4; Rising Sun rulebook p.6	
 Root Cellar	1				none								Rising Sun rulebook p.6	
-Rustic Village	1	player	own	play	set	hand	0	2	yes	discard 2 for +1 Card (with 1 card: it may be discarded, no draw)	the card just drawn		Rising Sun rulebook p.7	
-Samurai	1	other	others	play	set	hand	X	X	yes	discard down to 3			Rising Sun rulebook p.7	
+Rustic Village	1	player	own	play	set	hand	0	2		discard 2 for +1 Card (with 1 card: it may be discarded, no draw)	the card just drawn		Rising Sun rulebook p.7	
+Samurai	1	other	others	play	set	hand	X	X		discard down to 3			Rising Sun rulebook p.7	
 Sea Trade	1	player	own	buy	set	hand	0	X		trash up to as many as the Actions in play, after drawing that many	cards just drawn; no more Treasures this Buy phase		Rising Sun rulebook p.10	
 Sickness	1	player	own	start-of-turn	mode	modes	1	1		gain a Curse onto the deck, or discard 3; either may be chosen even if it cannot be done fully	draws still to come at this turn start; other start-of-turn effects		Rising Sun rulebook p.9	
-Sickness	2	player	own	start-of-turn	set	hand	3	3	yes	the discards (all if fewer)			Rising Sun rulebook p.9	
+Sickness	2	player	own	start-of-turn	set	hand	3	3		the discards (all if fewer)			Rising Sun rulebook p.9	
 Snake Witch	1	player	own	play	may	in-play	0	1		hand has no duplicate names: reveal it and return this to its pile for Curses	hand after the draw; showing the hand; whether this is still in play		Rising Sun rulebook p.7	
 Tanuki	1	player	own	play	one	hand	1	1		card to trash			Rising Sun rulebook p.7	
 Tanuki	2	player	own	play	pile	supply	1	1		costing up to 2 more than the trashed card	trashed card's cost, Debt included		Rising Sun rulebook p.7	

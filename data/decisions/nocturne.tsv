@@ -42,19 +42,19 @@ Miserable / Twice Miserable	1				none								Nocturne rulebook 2021 p.11
 Misery	1				none								Nocturne rulebook 2021 p.11	
 Monastery	1	player	own	play	set	hand, and Coppers in play	0	X	yes	X is cards gained this turn; each trash optional, one at a time	gains this turn; on-trash effects can change the hand between trashes		Nocturne rulebook 2021 p.7	
 Necromancer	1	player	own	play	one	face-up non-Duration Actions in the trash	1	1		turned face down until end of turn; played where it is	which ones are face down; Actions left; turn state		Nocturne rulebook 2021 p.7; errata 2022	
-Night Watchman	1	player	own	play	set	looked-at 5	0	5	yes	discard any; order of discards	top cards and deck size		Nocturne rulebook 2021 p.7	
+Night Watchman	1	player	own	play	set	looked-at 5	0	5		discard any	top cards and deck size		Nocturne rulebook 2021 p.7	
 Night Watchman	2	player	own	play	order	looked-at cards kept	0	all	yes	back onto the deck	what was discarded; draws to come		Nocturne rulebook 2021 p.7	
 Pasture	1				none								Nocturne rulebook 2021 p.9	
 Pixie	1	player	own	play	may	trash Pixie to receive the discarded Boon twice	0	1		Boon is seen first	which Boon; whether Pixie is still in play		Nocturne rulebook 2021 p.7	
 Plague	1				none								Nocturne rulebook 2021 p.11	
 Pooka	1	player	own	play	one	Treasures in hand except Cursed Gold	0	1		trash for +4 Cards	deck and discard size		Nocturne rulebook 2021 p.7	
 Pouch	1				none								Nocturne rulebook 2021 p.9	
-Poverty	1	player	any	other:hex	set	hand	X	X	yes	discard down to 3; order of discards	player is the one receiving the Hex; draws to come		Nocturne rulebook 2021 p.11	
+Poverty	1	player	any	other:hex	set	hand	X	X		discard down to 3	player is the one receiving the Hex; draws to come		Nocturne rulebook 2021 p.11	
 Raider	1	other	others	play	one	hand cards that match a card the attacker has in play	1	1		only with 5+ cards in hand; if none, reveal hand	which cards the attacker has in play		Nocturne rulebook 2021 p.7	
 Sacred Grove	1	other	others	play	may	receive the same Boon as the player	0	1		Boon does not give +1 coin	which Boon; the player's state		Nocturne rulebook 2021 p.8	
 Secret Cave	1	player	own	play	may	discard 3 cards or not	0	1		Magic Lamp and draws aside, only all three give the bonus	hand after the draw		Nocturne rulebook 2021 p.8	
-Secret Cave	2	player	own	play	set	hand	3	3	yes	all cards if fewer than 3, then no bonus	chosen to discard; order of discards		Nocturne rulebook 2021 p.8	
-Shepherd	1	player	own	play	set	Victory cards in hand	0	all	yes	revealed and discarded; 2 cards each	deck and discard size; reshuffle		Nocturne rulebook 2021 p.8	
+Secret Cave	2	player	own	play	set	hand	3	3		all cards if fewer than 3, then no bonus	chosen to discard; order of discards		Nocturne rulebook 2021 p.8	
+Shepherd	1	player	own	play	set	Victory cards in hand	0	all		revealed and discarded; 2 cards each	deck and discard size; reshuffle		Nocturne rulebook 2021 p.8	
 Skulk	1				none								Nocturne rulebook 2021 p.8	
 The Earth's Gift	1	player	any	other:boon	one	Treasures in hand	0	1		discard one to gain	player is the one receiving the Boon		Nocturne rulebook 2021 p.11	
 The Earth's Gift	2	player	any	other:boon	pile	supply	1	1		costs up to 4; only after a discard	which Treasure was discarded; turn state		Nocturne rulebook 2021 p.11	
@@ -66,11 +66,11 @@ The Mountain's Gift	1				none								Nocturne rulebook 2021 p.11
 The River's Gift	1				none								Nocturne rulebook 2021 p.11	
 The Sea's Gift	1				none								Nocturne rulebook 2021 p.11	
 The Sky's Gift	1	player	any	other:boon	may	discard 3 cards or not	0	1		Gold only if 3 discarded	hand; player is the one receiving the Boon		Nocturne rulebook 2021 p.11	
-The Sky's Gift	2	player	any	other:boon	set	hand	3	3	yes	all cards if fewer than 3	order of discards		Nocturne rulebook 2021 p.11	
-The Sun's Gift	1	player	any	other:boon	set	looked-at 4	0	4	yes	discard any; order of discards	top cards and deck size; player is the one receiving		Nocturne rulebook 2021 p.11	
+The Sky's Gift	2	player	any	other:boon	set	hand	3	3		all cards if fewer than 3	order of discards		Nocturne rulebook 2021 p.11	
+The Sun's Gift	1	player	any	other:boon	set	looked-at 4	0	4		discard any	top cards and deck size; player is the one receiving		Nocturne rulebook 2021 p.11	
 The Sun's Gift	2	player	any	other:boon	order	looked-at cards kept	0	all	yes	back onto the deck	draws to come		Nocturne rulebook 2021 p.11	
 The Swamp's Gift	1				none								Nocturne rulebook 2021 p.11	
-The Wind's Gift	1	player	any	other:boon	set	hand after drawing 2	2	2	yes	order of discards	player is the one receiving the Boon; hand after the draw		Nocturne rulebook 2021 p.11	
+The Wind's Gift	1	player	any	other:boon	set	hand after drawing 2	2	2			player is the one receiving the Boon; hand after the draw		Nocturne rulebook 2021 p.11	
 Tormentor	1				none								Nocturne rulebook 2021 p.8	
 Tracker	1	player	any	gain	may	put the gained card onto the deck	0	1		each gain for the rest of the turn Tracker was played, in play or not	draws to come (this Clean-up); where the card was gained to		Nocturne rulebook 2021 p.8; errata 2022	
 Tragic Hero	1	player	own	play	pile	Treasures in the supply	1	1		only with 8+ cards in hand after drawing; gains even if the trash fails	hand just drawn		Nocturne rulebook 2021 p.8	

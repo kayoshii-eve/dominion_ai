@@ -23,5 +23,5 @@ Remake	3	player	own	play	one	hand	1	1		second card to trash	hand after the first
 Remake	4	player	own	play	pile	supply	1	1		cost exactly $1 more than the second trashed card	the trashed card		Cornucopia & Guilds rulebook 2024 p7 (face and note)	
 Renown	1				none								Cornucopia & Guilds rulebook 2024 p4-9 (face and note)	
 Shop	1	player	own	play	one	hand	0	1		an Action with no copy in play; may decline	Actions left; what is in play		Cornucopia & Guilds rulebook 2024 p7 (face and note)	
-Young Witch	1	player	own	play	set	hand	2	2	yes	discard 2 after drawing 2 (before the attack part)	top of discard is public; discard triggers		Cornucopia & Guilds rulebook 2024 p8 (face and note)	
+Young Witch	1	player	own	play	set	hand	2	2		discard 2 after drawing 2 (before the attack part)	top of discard is public; discard triggers		Cornucopia & Guilds rulebook 2024 p8 (face and note)	
 Young Witch	2	other	others	reveal	may	hand	0	1		reveal a Bane card to take no Curse	that Young Witch is resolving; attack reactions come before		Cornucopia & Guilds rulebook 2024 p8 (face and note)	

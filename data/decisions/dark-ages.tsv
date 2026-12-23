@@ -10,7 +10,7 @@ Catacombs	1	player	own	play	mode	modes	1	1		into hand, or discard the three and 
 Catacombs	2	player	own	play	order	looked-at	3	3	yes	only when discarding: order of the three onto discard	whether the following draw will shuffle them back		DarkAges2020 p5	
 Catacombs	3	player	any	trash	pile	supply	1	1		cost less than this card at that moment; gain is forced	what is being resolved; current costs; other effects due from the same trash		DarkAges2020 p5	
 Count	1	player	own	play	mode	modes	1	1		discard 2 / topdeck 1 / gain a Copper; may pick one that cannot be done	the second choice still to come (hand trash)		DarkAges2020 p5-6	
-Count	2	player	own	play	set	hand	2	2	yes	discard mode: fewer only if hand is smaller	second choice still to come; top of discard is public		DarkAges2020 p5	
+Count	2	player	own	play	set	hand	2	2		discard mode: fewer only if hand is smaller	second choice still to come; top of discard is public		DarkAges2020 p5	
 Count	3	player	own	play	one	hand	1	1		topdeck mode	second choice still to come		DarkAges2020 p5	
 Count	4	player	own	play	mode	modes	1	1		+3 coins / trash hand / gain a Duchy	what the first choice did		DarkAges2020 p5-6	
 Counterfeit	1	player	own	play	one	hand	0	1		a Treasure that is not Duration; played twice, then trashed	which Treasures remain to play; effects of the Treasure		DarkAges2020 p6; errata 2022	
@@ -46,12 +46,12 @@ Marauder	1				none								DarkAges2020 p8
 Market Square	1	player	any	trash	react	hand	0	all		discard each copy to gain a Gold, when one of your cards is trashed	which card was trashed; copies drawn by on-trash effects first		DarkAges2020 p8	
 Mercenary	1	player	own	play	may	hand	0	1		trash 2 cards (1 if hand has 1, then no bonus)	attack reactions are answered before this		DarkAges2020 p11	
 Mercenary	2	player	own	play	set	hand	1	2		exactly 2 when possible	the draws, coins and attack that follow only if 2 are trashed		DarkAges2020 p11	
-Mercenary	3	other	others	play	set	hand	0	X	yes	discard down to 3; order onto discard	the attacker trashed 2; top of discard is public		DarkAges2020 p11	
+Mercenary	3	other	others	play	set	hand	0	X		discard down to 3	the attacker trashed 2; top of discard is public		DarkAges2020 p11	
 Mystic	1	player	own	play	name	names	1	1		any card name	known deck contents and order		DarkAges2020 p8	
 Necropolis	1				none								DarkAges2020 p11	
 Overgrown Estate	1				none								DarkAges2020 p11	
 Pillage	1	player	own	play	one	revealed hand of other	1	1		one card the other player must discard; only if they hold 5 or more	whole revealed hand; Spoils are gained too		DarkAges2020 p8; errata 2019	
-Poor House	1				none							between +4 coins and the reveal that takes 1 coin per Treasure: Debt may be repaid with coins that would otherwise be lost (and Coffers should be held back until after)	DarkAges2020 p8	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+Poor House	1				none							between +4 coins and the reveal that takes 1 coin per Treasure: Debt may be repaid with coins that would otherwise be lost (and Coffers should be held back until after)	DarkAges2020 p8; user, 2026-12-23 (Q-0181)	
 Procession	1	player	own	play	play	hand	0	1		an Action card, not Duration; played twice, then trashed	whether a card exists costing exactly 1 more; other Procession still resolving		DarkAges2020 p8-9; errata 2019	
 Procession	2	player	own	play	pile	supply	1	1		Action costing exactly 1 more than the trashed card; forced if one exists	on-trash effects resolve first		DarkAges2020 p8	
 Rats	1	player	own	play	one	hand	1	1		forced; not a Rats	the draw and the gained Rats come first		DarkAges2020 p9	
@@ -73,7 +73,7 @@ Sir Destry	1	other	others	play	one	revealed	1	1		which to trash; a choice only i
 Sir Destry	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Sir Martin	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
 Sir Martin	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
-Sir Michael	1	other	others	play	set	hand	0	X	yes	first discard down to 3; order onto discard	the Knight trash attack follows		DarkAges2020 p7	
+Sir Michael	1	other	others	play	set	hand	0	X		first discard down to 3	the Knight trash attack follows		DarkAges2020 p7	
 Sir Michael	2	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
 Sir Michael	3	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Sir Vander	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
@@ -81,11 +81,11 @@ Sir Vander	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: o
 Spoils	1				none								DarkAges2020 p11	
 Squire	1	player	own	play	mode	modes	1	1		+2 Actions, +2 Buys, or a Silver	hand and plays still to make		DarkAges2020 p10	
 Squire	2	player	any	trash	pile	supply	1	1		any Attack card in the Supply; forced if one exists	what is being resolved; other on-trash effects		DarkAges2020 p10	
-Storeroom	1	player	own	play	set	hand	0	all	yes	discard, then draw as many	second discard still to come; top of discard is public; a shuffle may bring them back		DarkAges2020 p10	
-Storeroom	2	player	own	play	set	hand	0	all	yes	discard for 1 coin each, may include cards just drawn	which cards were just drawn		DarkAges2020 p10	
+Storeroom	1	player	own	play	set	hand	0	all		discard, then draw as many	second discard still to come; top of discard is public; a shuffle may bring them back		DarkAges2020 p10	
+Storeroom	2	player	own	play	set	hand	0	all		discard for 1 coin each, may include cards just drawn	which cards were just drawn		DarkAges2020 p10	
 Survivors	1	player	own	play	mode	looked-at	1	1		discard both, or put both back	the two cards; draws still to come		DarkAges2020 p10	
 Survivors	2	player	own	play	order	looked-at	2	2	yes	order on the deck, or order onto discard	next draws; top of discard is public		DarkAges2020 p10	
-Urchin	1	other	others	play	set	hand	0	X	yes	discard down to 4; order onto discard	top of discard is public		DarkAges2020 p10	
+Urchin	1	other	others	play	set	hand	0	X		discard down to 4	top of discard is public		DarkAges2020 p10	
 Urchin	2	player	own	play	may	in-play	0	1		when you play another Attack: trash an Urchin in play first, for a Mercenary; which copy if several; not by the same Urchin replayed	which Attack is being played; comes before the opponents' reactions (Q-0083); Mercenaries left		DarkAges2020 p10	
 Vagrant	1				none								DarkAges2020 p10	
 Wandering Minstrel	1	player	own	play	order	revealed	0	3	yes	Actions go back on top in chosen order	draws still to come; Actions left		DarkAges2020 p10	

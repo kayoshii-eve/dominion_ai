@@ -15,7 +15,7 @@ Governor	2	player	own	play	one	hand	0	1		trash-and-gain: card to trash			none at
 Governor	3	player	own	play	pile	supply	1	1		costing exactly 2 more	trashed card's cost		none at hand	no current text at hand
 Governor	4	other	others	play	one	hand	0	1		trash-and-gain: card to trash	that the turn player resolves first		none at hand	no current text at hand
 Governor	5	other	others	play	pile	supply	1	1		costing exactly 1 more	trashed card's cost		none at hand	no current text at hand
-Marchland	1	player	any	gain	set	hand	0	X	yes	discard any number for 1 Coin each, with +1 Buy	whether the coins and Buy can still be used (phase, whose turn)		none at hand	no current text at hand
+Marchland	1	player	any	gain	set	hand	0	X		discard any number for 1 Coin each, with +1 Buy	whether the coins and Buy can still be used (phase, whose turn)		none at hand	no current text at hand
 Prince	1	player	own	play	one	hand	0	1		non-Duration non-Command Action costing up to 4, set aside and played each turn after	the card is kept for the rest of the game; current costs		errata 2022 page	no card face at hand
 Sauna	1	player	own	play	play	hand	0	1		an Avanto	cards just drawn		errata 2022 page	no card face at hand
 Sauna	2	player	own	play	one	hand	0	1		after each Silver played this turn: trash a card	Silvers still to play; whether this is the Buy phase		errata 2022 page	no card face at hand

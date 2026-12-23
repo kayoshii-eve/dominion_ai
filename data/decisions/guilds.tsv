@@ -6,7 +6,7 @@ Butcher	2	player	own	play	number	coffers	0	X		Coffers to remove, raising the gai
 Butcher	3	player	own	play	pile	supply	1	1		cost up to trashed cost plus Coffers removed	the trashed card and the number removed		Cornucopia & Guilds rulebook 2024 p4 (face and note)	
 Candlestick Maker	1				none								Cornucopia & Guilds rulebook 2024 p4-8 (face and note)	
 Farrier	1	player	own	buy	amount	coins	0	X		overpay: +1 card at end of turn per $1	coins left after the cost; Coffers to spend first; Buys left (paying Debt first changes it)		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
-Footpad	1	other	others	play	set	hand	X	X	yes	discard down to 3 cards	that Footpad is resolving; top of discard is public; discard triggers		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
+Footpad	1	other	others	play	set	hand	X	X		discard down to 3 cards	that Footpad is resolving; top of discard is public; discard triggers		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
 Herald	1	player	own	buy	amount	coins	0	X		overpay: 1 card from discard onto deck per $1	coins left after the cost; Coffers to spend first; Buys left (paying Debt first changes it); the discard may not be looked at before deciding		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
 Herald	2	player	own	gain	set	discard	0	X	yes	the overpaid number of cards onto the deck (all if fewer), in any order; may include this Herald	whole discard seen now; draws to come		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
 Infirmary	1	player	own	play	one	hand	0	1		may trash one card (after +1 card)	deck composition; trash triggers		Cornucopia & Guilds rulebook 2024 p6 (face and note)	

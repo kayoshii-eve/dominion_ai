@@ -37,6 +37,13 @@ class Accepting(unittest.TestCase):
         self.assertNotIn("Souk", self.built)
         self.assertTrue(any("Souk is accepted" in p and "its gap" in p for p in self.found({"Souk": NO_PAUSE})))
 
+    def test_a_gap_is_not_put_off_with_a_line(self):
+        line = {"card": "Souk", "n": "1", "asked": "-", "gap": "-", "why": "not built: later", "at": "engine.tsv:0"}
+        self.assertIn(
+            "engine.tsv:0: Souk is accepted by the engine and its gap is not built",
+            self.found({"Souk": NO_PAUSE}, [*self.lines, line]),
+        )
+
     def test_a_card_accepted_with_a_choice_it_does_not_ask_fails(self):
         self.assertNotIn("Masquerade", self.built)
         self.assertTrue(any("Masquerade is accepted" in p for p in self.found({"Masquerade": NO_PAUSE})))

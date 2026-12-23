@@ -57,6 +57,9 @@ KINDS = {
     "turn-order", "where", "none",
 }
 REASONS = re.compile(r"(not built|cannot matter): .|recorded: Q-\d{4} .")
+# Accepted cards whose gap waits for the engine. A unit that builds a card builds its gap, or says why
+# the gap cannot matter; it does not add a name here.
+OPEN_GAPS = {"Poor House"}
 TOGETHER_COLUMNS = "moment card turn matters source doubt".split()
 # The moments at which effects of several cards can be due, and the window of turn.rs that lists them.
 MOMENTS = {
@@ -280,6 +283,8 @@ def engine_problems(
             out.append(f"{line['at']}: {key[0]} {key[1]}: `gap` must be filled exactly when the row has a gap")
         if (open_ends or line["why"]) and not REASONS.match(line["why"]):
             out.append(f"{line['at']}: {key[0]} {key[1]}: `why` holds no reason")
+        if line["gap"] == "-" and line["why"].startswith("not built") and key[0] in built and key[0] not in OPEN_GAPS:
+            out.append(f"{line['at']}: {key[0]} is accepted by the engine and its gap is not built")
     for card, moment in sorted(silent):
         out.append(f"{card} is accepted by the engine and does nothing at {moment}, where together.tsv lists it")
     for key, row in rows.items():

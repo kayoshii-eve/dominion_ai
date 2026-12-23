@@ -1,14 +1,14 @@
 card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
 Advance	1	player	own	buy	one	hand	0	1		may trash an Action	Action cards that could be gained		Empires2021 p11	
 Advance	2	player	own	buy	pile	supply	1	1		only if trashed: Action costing up to 6 (no potion or debt)	what was trashed and what that triggered		Empires2021 p11	
-Annex	1	player	own	buy	set	discard	0	5		cards that stay in the discard pile; the rest are shuffled into the deck	contents of discard and deck; a shuffle happens even with none moved		Empires2021 p11	whether the order of the cards left in the discard pile (which is on top) can be chosen
+Annex	1	player	own	buy	set	discard	0	5		cards that stay in the discard pile; the rest are shuffled into the deck	contents of discard and deck; a shuffle happens even with none moved		Empires2021 p11; user, probable, 2026-12-23: no order among the cards left in the discard pile	
 Aqueduct	1				none								Empires2021 p12	
 Archive	1	player	own	play	one	set-aside	1	1		one of the cards set aside by this Archive	the cards still to come; draws this turn		Empires2021 p7	
 Archive	2	player	own	next-turn	one	set-aside	1	1		each Archive keeps its own set	other start-of-turn effects waiting		Empires2021 p7	
 Arena	1	player	own	start-of-buy	one	hand	0	1		may discard an Action for 2 VP; again each time the Buy phase starts again (Villa)	whether the Action can still be played; VP left		Empires2021 p12	
 Bandit Fort	1				none								Empires2021 p12	
 Banquet	1	player	own	buy	pile	supply	1	1		non-Victory card costing up to 5 (no potion or debt)	the 2 Coppers were gained first		Empires2021 p11	
-Basilica	1	player	own	gain	none					versus other effects of the same gain	coins unspent; Debt	between the gain and the check of 2 coins left: spend Coffers to reach 2; do not repay Debt until after the check	errata 2022	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+Basilica	1	player	own	gain	none					versus other effects of the same gain	coins unspent; Debt	between the gain and the check of 2 coins left: spend Coffers to reach 2; do not repay Debt until after the check	errata 2022; user, 2026-12-23 (Q-0181)	
 Baths	1				none								Empires2021 p12	
 Battlefield	1				none								Empires2021 p12	
 Bustling Village	1	player	own	play	may	discard	0	1		reveal a Settlers from the discard pile into hand	discard contents are looked through		Empires2021 p7	
@@ -35,8 +35,8 @@ Engineer	1	player	own	play	pile	supply	1	1		cost up to 4, no potion or debt	a se
 Engineer	2	player	own	play	may	in-play	0	1		trash this for a second gain	what was gained first		Empires2021 p8	
 Engineer	3	player	own	play	pile	supply	1	1		only if trashed: cost up to 4	first gain and on-trash effects		Empires2021 p8	
 Farmers' Market	1				none								Empires2021 p9	
-Fortune	1				none							between +1 Buy and the doubling of coins: spend Coffers first (they are doubled too); repay Debt only after	Empires2021 p9	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
-Forum	1	player	own	play	set	hand	2	2	yes	discard 2 after drawing	top of discard is public		Empires2021 p9	
+Fortune	1				none							between +1 Buy and the doubling of coins: spend Coffers first (they are doubled too); repay Debt only after	Empires2021 p9; user, 2026-12-23 (Q-0181)	
+Forum	1	player	own	play	set	hand	2	2		discard 2 after drawing	top of discard is public		Empires2021 p9	
 Fountain	1				none								Empires2021 p13	
 Gladiator	1	player	own	play	one	hand	1	1		reveal one card; forced if hand not empty	what the left player is likely to hold; Gladiators left in Supply		Empires2021 p9	
 Gladiator	2	other	others	play	may	hand	0	1		reveal a copy of the revealed card	the revealed card; a reveal denies 1 coin and the trash		Empires2021 p9	
@@ -48,11 +48,11 @@ Keep	1				none								Empires2021 p13
 King's Castle	1				none								Empires2021 p7	
 Labyrinth	1				none								Empires2021 p13	
 Legionary	1	player	own	play	may	hand	0	1		reveal a Gold to attack	attack reactions are answered first		Empires2021 p9	
-Legionary	2	other	others	play	set	hand	0	X	yes	discard down to 2, then draw 1	top of discard is public; one draw follows		Empires2021 p9	
+Legionary	2	other	others	play	set	hand	0	X		discard down to 2, then draw 1	top of discard is public; one draw follows		Empires2021 p9	
 Mountain Pass	1	each	any	gain	number	numbers	0	40		bid Debt once or pass; higher than the current high bid; left neighbour first, first Province gainer last	current high bid and bidder; own place in the order; score so far		Empires2021 p13; errata 2022	
 Museum	1				none								Empires2021 p13	
 Obelisk	1				none								Empires2021 p13	
-Opulent Castle	1	player	own	play	set	hand	0	all	yes	discard Victory cards, revealed, +2 coins each	top of discard is public; next shuffle		Empires2021 p7; errata 2021	
+Opulent Castle	1	player	own	play	set	hand	0	all		discard Victory cards, revealed, +2 coins each	top of discard is public; next shuffle		Empires2021 p7; errata 2021	
 Orchard	1				none								Empires2021 p13	
 Overlord	1	player	own	play	play	supply	1	1		top card of a pile; Action, not Command, not Duration, costs up to 5	current costs; the card stays on its pile		Empires2021 p9; errata 2025-02	
 Palace	1				none								Empires2021 p13	

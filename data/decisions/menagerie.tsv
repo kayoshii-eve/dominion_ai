@@ -35,7 +35,7 @@ Gatekeeper	1	other	any	gain	may	discard from Exile all copies of the gained card
 Goatherd	1	player	own	play	one	hand	0	1		optional trash; draws count the other player's last turn	how many the other player trashed		Menagerie rulebook 2025 p.8	
 Groom	1	player	own	play	pile	supply	1	1		costs up to 4; bonuses by type follow in fixed order	types of the candidates		Menagerie rulebook 2025 p.8	
 Horse	1				none								Menagerie rulebook 2025 p.4	
-Hostelry	1	player	any	gain	set	Treasures in hand	0	all	yes	revealed and discarded, a Horse each	Horse pile stock; phase		Menagerie rulebook 2025 p.8	
+Hostelry	1	player	any	gain	set	Treasures in hand	0	all		revealed and discarded, a Horse each	Horse pile stock; phase		Menagerie rulebook 2025 p.8	
 Hunting Lodge	1	player	own	play	may	discard the hand to draw 5	0	1		after drawing 1	hand with the card just drawn; deck size		Menagerie rulebook 2025 p.9	
 Hunting Lodge	2	player	own	play	order	hand being discarded	0	all	yes	only when discarding	reshuffle may include these		Menagerie rulebook 2025 p.9	
 Invest	1	player	own	buy	pile	Action cards in the supply	1	1		to Exile	what the other player is likely to gain		Menagerie rulebook 2025 p.12	

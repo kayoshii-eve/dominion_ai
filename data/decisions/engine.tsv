@@ -12,7 +12,7 @@ Dungeon	1	step:Discard
 Dungeon	2	step:Discard		
 Gear	1	step:SetAside		
 Guide	1	window:StartOfTurn		
-Guide	2	step:DiscardHand		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Inheritance	1	step:Choose		
 Miser	1	step:Choose		
 Ratcatcher	1	window:StartOfTurn		
@@ -33,7 +33,7 @@ Courier	1	step:PlayOne
 Hunter	1	step:Take		
 Hunter	2	step:Take		
 Hunter	3	step:Take		
-Hunter	4	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Hunter	4	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Innkeeper	1	step:Choose		
 Innkeeper	2	step:Discard		
 Marquis	1	step:DownToTen		
@@ -43,11 +43,11 @@ Modify	3	step:GainUpTo
 Sentinel	1	step:TrashLooked		
 Sentinel	2	step:Place		
 Town	1	step:Choose		
-Carnival	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Carnival	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Hamlet	1	step:ForAction		
 Hamlet	2	step:ForBuy		
 Horn of Plenty	1	step:Choose		
-Hunting Party	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Hunting Party	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Jester	1	step:Who		
 Remake	1	step:TrashOne		
 Remake	2	step:GainExactly		
@@ -60,7 +60,7 @@ Armory	1	step:Gain
 Band of Misfits	1	step:Choose		
 Beggar	1	window:AttackPlayed		
 Catacombs	1	step:Choose		
-Catacombs	2	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Catacombs	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Catacombs	3	step:GainCheaper		
 Count	1	step:First		
 Count	2	step:Discard		
@@ -73,7 +73,7 @@ Junk Dealer	1	step:TrashOne
 Market Square	1	window:Trash		
 Poor House	1	-	-	not built: the engine has no place for an answer between the coins and the loss
 Rats	1	step:TrashOne		
-Sage	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Sage	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Scavenger	1	step:Deck		
 Scavenger	2	step:FromDiscard		
 Squire	1	step:Choose		
@@ -81,17 +81,17 @@ Squire	2	step:GainAttack
 Storeroom	1	step:ForCards		
 Storeroom	2	step:ForCoins		
 Wandering Minstrel	1	step:Place		
-Wandering Minstrel	2	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Wandering Minstrel	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Artisan	1	step:GainToHand		
 Artisan	2	step:PutBack		
 Bandit	1	step:TrashOne		
-Bandit	2	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Bandit	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Bureaucrat	1	step:PutBack		
 Cellar	1	step:Discard		
 Chapel	1	step:Trash		
 Harbinger	1	step:FromDiscard		
 Library	1	step:Skip		
-Library	2	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Library	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Militia	1	step:Discard		
 Mine	1	step:TrashTreasure		
 Mine	2	step:GainTreasure		
@@ -142,8 +142,8 @@ Courtyard	1	step:PutBack
 Ironworks	1	step:GainUpTo		
 Mill	1	step:Offer,step:DiscardTwo		
 Minion	1	step:Choose		
-Minion	2	step:DiscardOwn		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
-Minion	3	step:DiscardTheirs		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Minion	2	step:DiscardOwn		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Minion	3	step:DiscardTheirs		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Nobles	1	step:Choose		
 Pawn	1	step:First,step:Second		
 Replace	1	step:TrashOne		
@@ -166,7 +166,7 @@ Enhance	2	step:GainUpTo
 Gamble	1	step:PlayIt		
 Groom	1	step:GainUpTo		
 Hunting Lodge	1	step:Offer		
-Hunting Lodge	2	step:DiscardHand		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Hunting Lodge	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 March	1	step:PlayOne		
 Populate	1	step:Next		
 Scrap	1	step:TrashOne		
@@ -180,7 +180,7 @@ Way of the Goat	1	turn:ChooseWay
 Way of the Goat	2	step:TrashOne		
 Way of the Horse	1	turn:ChooseWay		
 Way of the Mole	1	turn:ChooseWay		
-Way of the Mole	2	step:DiscardHand		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Way of the Mole	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Way of the Monkey	1	turn:ChooseWay		
 Way of the Mouse	1	turn:ChooseWay		
 Way of the Mule	1	turn:ChooseWay		
@@ -196,7 +196,7 @@ Crypt	1	step:Hide
 Crypt	2	step:Take		
 Cursed Gold	1	turn:Treasures		
 Druid	1	step:ChooseBoon		
-Famine	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Famine	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Fear	1	step:DiscardOne		
 Haunting	1	step:PutBack		
 Locusts	1	step:GainCheaper		
@@ -211,7 +211,7 @@ The Sky's Gift	2	step:DiscardThree
 The Sun's Gift	1	step:DiscardLooked		
 The Sun's Gift	2	step:Place		
 The Wind's Gift	1	step:DiscardTwo		
-War	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+War	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Werewolf	1	turn:ActionPhase,turn:NightPhase		
 Crucible	1	step:TrashOne		
 Enlarge	1	step:TrashNow		
@@ -223,7 +223,7 @@ First Mate	1	step:First,step:Next
 King's Cache	1	step:Choose		
 Maroon	1	step:TrashOne		
 Pilgrim	1	step:PutBack		
-Reckless	1	-	-	not built: no accepted card reads Debt or coins between the two plays of an Action it stands on, and the engine has no place between them
+Reckless	1	-	-	cannot matter: the only accepted card that reads coins, Poor House, gives four before it takes, so its own gap covers the second following
 Rope	1	step:MayTrash		
 Silver Mine	1	step:Gain		
 Tools	1	step:Gain		
@@ -236,14 +236,14 @@ Expand	2	step:GainUpTo
 Forge	1	step:TrashAny		
 Forge	2	step:GainExactly		
 King's Court	1	step:Choose		
-Rabble	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Rabble	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Rabble	2	step:Place		
 Vault	1	step:DiscardForCoins		
 Vault	2	step:Offer,step:DiscardTwo		
 Ducat	1	step:MayTrash		
 Hideout	1	step:TrashOne		
 Old Witch	1	step:TrashCurse		
-Scholar	1	step:DiscardHand		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Scholar	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Seer	1	step:Place		
 Amass	1	step:GainAction		
 Gather	1	step:GainExactly		
@@ -258,7 +258,7 @@ Lookout	2	step:DiscardOne
 Native Village	1	step:Choose		
 Salvager	1	step:TrashOne		
 Sea Witch	1	step:Discard		
-Tactician	1	step:DiscardHand		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Tactician	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Tide Pools	1	step:Discard		
 Warehouse	1	step:Discard		
 Outpost	between-turns	-		cannot matter: the queue holds at most this turn and that of Possession, and their order is fixed by the errata
@@ -302,8 +302,9 @@ Gain	4	window:Gain
 Exile	1	-		not built: the Exile mat
 Trash	1	window:Trash		
 Trash	2	window:Trash		
-Discard	1	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Discard	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Discard	2	window:Discard		
+Discard	3	window:Discard		
 Reveal	1	-		not built: no accepted card does something when it is revealed
 Looking at cards	1	Cartographer:Place,Rabble:Place,Sentry:Order		
 Shuffle	1	window:Shuffle		
@@ -314,7 +315,7 @@ Reaction played	1	-		not built: no accepted Reaction is played
 Duration	1	window:StartOfTurn		
 Clean-up	1	window:CleanupStart		not built: only the start of Clean-up has a window, the discard from play has none
 Clean-up	2	-		not built: the discard from play has no window
-Clean-up	3	-		recorded: Q-0004 which card of a discard ends on top is drawn by chance; it is news for the other player only
+Clean-up	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 End of turn	1	window:TurnEnd		
 Between turns	1	-		cannot matter: only Outpost and Possession give turns, and their order is fixed
 Possessed turn	1	turn:ActionPhase,turn:Treasures,turn:Buys,turn:NightPhase		

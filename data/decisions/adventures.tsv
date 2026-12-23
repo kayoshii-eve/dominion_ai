@@ -4,7 +4,7 @@ Amulet	1	player	own	play	mode	modes	1	1		+1 coin / trash a card / gain a Silver	
 Amulet	2	player	own	play	one	hand	1	1		trash mode			Adventures2022 p6	
 Amulet	3	player	own	next-turn	mode	modes	1	1		chosen anew, may differ	hand after other start-of-turn effects		Adventures2022 p6	
 Amulet	4	player	own	next-turn	one	hand	1	1		trash mode			Adventures2022 p6	
-Artificer	1	player	own	play	set	hand	0	all	yes	discard any number	which costs exist in the Supply; top of discard is public		Adventures2022 p6	
+Artificer	1	player	own	play	set	hand	0	all		discard any number	which costs exist in the Supply; top of discard is public		Adventures2022 p6	
 Artificer	2	player	own	play	pile	supply	0	1		cost exactly the number discarded; onto deck	number discarded; draws still to come		Adventures2022 p6	
 Ball	1	player	own	buy	pile	supply	1	1		first of two gains; cost up to 4	a second gain follows; -1 coin token is taken		Adventures2022 p11	
 Ball	2	player	own	buy	pile	supply	1	1		second gain; cost up to 4, may be the same card	what was gained first and what it triggered		Adventures2022 p11	
@@ -17,8 +17,8 @@ Coin of the Realm	1	player	own	call	may	Tavern mat	0	all		after playing an Actio
 Disciple	1	player	own	play	play	hand	0	1		an Action card, played twice, then a copy is gained if the Supply has one	what stays in play (Duration); piles		Adventures2022 p14	
 Disciple	2	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Teacher, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
 Distant Lands	1				none								Adventures2022 p6	
-Dungeon	1	player	own	play	set	hand	2	2	yes	discard 2 after drawing	the same follows next turn; top of discard is public		Adventures2022 p7	
-Dungeon	2	player	own	next-turn	set	hand	2	2	yes	discard 2 after drawing	other start-of-turn effects still waiting		Adventures2022 p7	
+Dungeon	1	player	own	play	set	hand	2	2		discard 2 after drawing	the same follows next turn; top of discard is public		Adventures2022 p7	
+Dungeon	2	player	own	next-turn	set	hand	2	2		discard 2 after drawing	other start-of-turn effects still waiting		Adventures2022 p7	
 Duplicate	1	player	any	call	may	Tavern mat	0	all		when you gain a card costing up to 6: call to gain a copy; each copy of Duplicate	which card was gained; pile left; other on-gain effects		Adventures2022 p7	
 Expedition	1				none								Adventures2022 p11	
 Ferry	1	player	own	buy	pile	piles	1	1		an Action Supply pile gets the cost-2 token	coins and buys left (costs change at once)		Adventures2022 p11	
@@ -49,7 +49,7 @@ Plan	2	player	any	gain	one	hand	0	1		when gaining from the token pile: may trash
 Port	1				none								Adventures2022 p9; errata 2022	
 Quest	1	player	own	buy	mode	modes	0	1		discard an Attack / two Curses / six cards; may choose one that cannot be completed	a Gold only if fully done		Adventures2022 p12	
 Quest	2	player	own	buy	one	hand	1	1		Attack mode: which Attack			Adventures2022 p12	
-Quest	3	player	own	buy	set	hand	1	6	yes	six-card mode (all of the hand if fewer): which and in what order	top of discard is public; the two-Curse mode has no real choice		Adventures2022 p12	
+Quest	3	player	own	buy	set	hand	1	6		six-card mode (all of the hand if fewer): which	top of discard is public; the two-Curse mode has no real choice		Adventures2022 p12	
 Raid	1				none								Adventures2022 p12	
 Ranger	1				none								Adventures2022 p9	
 Ratcatcher	1	player	own	start-of-turn	may	Tavern mat	0	all		call to trash a card; each copy	hand now and after other start-of-turn effects		Adventures2022 p9	
@@ -60,12 +60,12 @@ Raze	3	player	own	play	order	looked-at	0	all	yes	order of discarding the rest	to
 Relic	1				none								Adventures2022 p9	
 Royal Carriage	1	player	any	call	may	Tavern mat	0	all		after an Action that is still in play: call to replay it; one copy at a time, again after the replay	which Action; whether it is still in play; other copies; also after a Caravan Guard played as a reaction		Adventures2022 p9; errata 2021	
 Save	1	player	own	buy	one	hand	1	1		set aside face down; returns after the end-of-turn draw; once per turn	the Buy still to use (+1 Buy)		Adventures2022 p13	
-Scouting Party	1	player	own	buy	set	looked-at	3	3	yes	discard 3 of 5 (all if 3 or fewer)	top of discard is public; next draws		Adventures2022 p13	
+Scouting Party	1	player	own	buy	set	looked-at	3	3		discard 3 of 5 (all if 3 or fewer)	top of discard is public; next draws		Adventures2022 p13	
 Scouting Party	2	player	own	buy	order	looked-at	0	2	yes	rest back onto the deck	next draws		Adventures2022 p13	
 Seaway	1	player	own	buy	pile	supply	1	1		Action costing up to 4; the +1 Buy token moves to its pile	which pile should hold the token		Adventures2022 p13	
 Soldier	1	other	others	play	one	hand	1	1		discards 1 if 4 or more cards in hand	top of discard is public		Adventures2022 p14	
 Soldier	2	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Fugitive, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
-Storyteller	1	player	own	play	play	hand	0	3	yes	play up to 3 Treasures, one at a time	coins become cards: draws possible	after the Treasures and the +1 Card, before all coins are paid for cards: repay Debt (those coins draw nothing) or spend Coffers (to draw more)	Adventures2022 p10	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+Storyteller	1	player	own	play	play	hand	0	3	yes	play up to 3 Treasures, one at a time	coins become cards: draws possible	after the Treasures and the +1 Card, before all coins are paid for cards: repay Debt (those coins draw nothing) or spend Coffers (to draw more)	Adventures2022 p10; user, 2026-12-23 (Q-0181)	
 Swamp Hag	1				none								Adventures2022 p10; errata 2022	
 Teacher	1	player	own	start-of-turn	may	Tavern mat	0	1		call	hand and piles		Adventures2022 p14-15	
 Teacher	2	player	own	start-of-turn	mode	modes	1	1		which token: +1 Action / Card / Buy / coin	where own tokens are now		Adventures2022 p15	
@@ -79,4 +79,4 @@ Travelling Fair	1	player	own	gain	may	gained card	0	1		put a gained card on the 
 Treasure Hunter	1	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Warrior, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
 Treasure Trove	1				none								Adventures2022 p10	
 Warrior	1	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Hero, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
-Wine Merchant	1	player	own	end-of-buy	may	Tavern mat	0	all		each copy, if at least 2 coins are unspent (2 in all, not per copy)	unspent coins; next shuffle	before the check of unspent coins: spend Coffers to reach 2, or keep coins rather than repay Debt first	Adventures2022 p10	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+Wine Merchant	1	player	own	end-of-buy	may	Tavern mat	0	all		each copy, if at least 2 coins are unspent (2 in all, not per copy)	unspent coins; next shuffle	before the check of unspent coins: spend Coffers to reach 2, or keep coins rather than repay Debt first	Adventures2022 p10; user, 2026-12-23 (Q-0181)	

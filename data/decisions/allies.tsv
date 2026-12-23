@@ -15,7 +15,7 @@ Bauble	2	player	own	gain	may	discard	0	1		only if the fourth option was taken: p
 Blacksmith	1	player	own	play	mode	modes	1	1		draw to 6, +2 Cards, or +1 Card +1 Action	deck size and a possible shuffle		Allies rulebook p.7	
 Broker	1	player	own	play	one	hand	1	1		card to trash	its coin cost sets the bonus size		Allies rulebook p.4	
 Broker	2	player	own	play	mode	modes	1	1		Cards, Actions, Coins or Favors per coin of the trashed card's cost	the trashed card's cost; Debt and Potion count nothing		Allies rulebook p.4	
-Capital City	1	player	own	play	set	hand	0	2	yes	discard 2 for +2 Coins (fewer than 2 in hand: what there is, no Coins)	the card drawn; order sets the top of the discard pile		Allies rulebook p.4	
+Capital City	1	player	own	play	set	hand	0	2		discard 2 for +2 Coins (fewer than 2 in hand: what there is, no Coins)	the card drawn; order sets the top of the discard pile		Allies rulebook p.4	
 Capital City	2	player	own	play	may	amount	0	1		pay 2 Coins for +2 Cards	coins now, from the discard or earlier; Coffers may be spent to pay; Treasures cannot be played here	between the discard and the payment: spend Coffers to reach 2, so the question must come up when coins plus Coffers reach 2; returning Debt here would use the coins	Allies rulebook p.4	
 Carpenter	1	player	own	play	pile	supply	1	1		no empty Supply pile: gain a card costing up to 4	whether a pile is empty when played		Allies rulebook p.4	
 Carpenter	2	player	own	play	one	hand	1	1		a pile is empty: card to trash			Allies rulebook p.4	
@@ -39,11 +39,11 @@ Emissary	1				none								Allies rulebook p.4
 Family of Inventors	1	player	own	start-of-buy	pile	piles	0	1		put 1 Favor on a non-Victory Supply pile: cards in it cost 1 less	Favors held; tokens already placed; purchases planned		Allies rulebook p.10	
 Fellowship of Scribes	1	player	any	play	may	modes	0	1		after an Action has fully resolved, with 4 or fewer cards in hand: 1 Favor for +1 Card	hand size; draw pile		Allies rulebook p.10	
 Forest Dwellers	1	player	own	start-of-turn	may	modes	0	1		spend 1 Favor, once per turn	Favors held; other start-of-turn effects waiting		Allies rulebook p.10	
-Forest Dwellers	2	player	own	start-of-turn	set	looked-at	0	3	yes	cards to discard of the top 3	what draws are still to come this turn		Allies rulebook p.10	
+Forest Dwellers	2	player	own	start-of-turn	set	looked-at	0	3		cards to discard of the top 3	what draws are still to come this turn		Allies rulebook p.10	
 Forest Dwellers	3	player	own	start-of-turn	order	looked-at	all	all	yes	order of the rest on top of the deck	same		Allies rulebook p.10	
 Galleria	1				none								Allies rulebook p.4	
 Gang of Pickpockets	1	player	own	start-of-turn	may	modes	0	1		spend 1 Favor; otherwise discard down to 4	other start-of-turn effects waiting (drawing first or after changes the result)		Allies rulebook p.10	
-Gang of Pickpockets	2	player	own	start-of-turn	set	hand	X	X	yes	down to 4 cards	draws still to come at this turn start		Allies rulebook p.10	
+Gang of Pickpockets	2	player	own	start-of-turn	set	hand	X	X		down to 4 cards	draws still to come at this turn start		Allies rulebook p.10	
 Garrison	1				none								Allies rulebook p.7	
 Guildmaster	1				none								Allies rulebook p.5	
 Herb Gatherer	1	player	own	play	play	discard	0	1		Treasure in the discard pile after the deck was put into it	whole discard pile, which the next shuffle draws from		Allies rulebook p.7	
@@ -57,13 +57,13 @@ Hunter	3	player	own	play	one	revealed	1	1		a Victory card among the rest, if any
 Hunter	4	player	own	play	order	revealed	all	all	yes	order in which the unchosen cards are discarded			Allies rulebook p.5	
 Importer	1	player	own	next-turn	pile	supply	1	1		costing up to 5	other start-of-turn effects waiting		Allies rulebook p.5	
 Innkeeper	1	player	own	play	mode	modes	1	1		+1 Card; +3 Cards then discard 3; +5 Cards then discard 6	deck size and a possible shuffle		Allies rulebook p.5	
-Innkeeper	2	player	own	play	set	hand	X	X	yes	discard 3 or 6, after the draw	which mode; order sets the top of the discard pile		Allies rulebook p.5	
+Innkeeper	2	player	own	play	set	hand	X	X		discard 3 or 6, after the draw	which mode; order sets the top of the discard pile		Allies rulebook p.5	
 Island Folk	1	player	own	end-of-turn	may	modes	0	1		spend 5 Favors for an extra turn, never a third in a row	the hand for that turn is already drawn; extra turns already queued		Allies rulebook p.10; extra-turn errata 2023	
 League of Bankers	1				none								Allies rulebook p.10	
 League of Shopkeepers	1				none								Allies rulebook p.10	
 Lich	1	player	any	trash	one	other: trash	1	1		after Lich leaves the trash for the discard pile: gain a card from the trash costing less than it	current costs; other on-trash effects waiting		Allies rulebook p.7	
 Market Towns	1	player	own	start-of-buy	play	hand	0	1		spend 1 Favor to play an Action; asked again after it resolves	Favors left; that this is the Buy phase		Allies rulebook p.10	
-Marquis	1	player	own	play	set	hand	X	X	yes	down to 10 cards after drawing	draws just made		Allies rulebook p.5	
+Marquis	1	player	own	play	set	hand	X	X		down to 10 cards after drawing	draws just made		Allies rulebook p.5	
 Merchant Camp	1	player	own	cleanup	may	in-play	0	1	yes	when discarded from play: put this on the deck; with several, how many and in which order with other cards going there	the next draw of 5		Allies rulebook p.5	
 Miller	1	player	own	play	one	looked-at	1	1		one of the top 4 into hand			Allies rulebook p.8	
 Miller	2	player	own	play	order	looked-at	all	all	yes	order in which the rest are discarded			Allies rulebook p.8	
@@ -85,7 +85,7 @@ Sentinel	1	player	own	play	set	looked-at	0	2		trash up to 2 of the top 5			Allie
 Sentinel	2	player	own	play	order	looked-at	all	all	yes	order of the rest on top of the deck	draws still to come this turn		Allies rulebook p.6	
 Sibyl	1	player	own	play	one	hand	1	1		card put on top of the deck	the 4 drawn; a second card goes to the bottom next		Allies rulebook p.8	
 Sibyl	2	player	own	play	one	hand	1	1		card put on the bottom of the deck	with an empty deck the first card stays the top one		Allies rulebook p.8	
-Skirmisher	1	other	others	gain	set	hand	X	X	yes	the attacker gained an Attack card: discard down to 3	that Skirmisher is waiting; may recur for each gain		Allies rulebook p.6	
+Skirmisher	1	other	others	gain	set	hand	X	X		the attacker gained an Attack card: discard down to 3	that Skirmisher is waiting; may recur for each gain		Allies rulebook p.6	
 Sorcerer	1	other	others	play	name	names	1	1		name a card, then reveal the top of own deck; wrong gives a Curse	what is known of the own deck (for example from an earlier play)		Allies rulebook p.8	
 Sorceress	1	player	own	play	name	names	1	1		name a card; the top card goes to hand, a match curses the others	what is known of the own deck		Allies rulebook p.8	
 Specialist	1	player	own	play	play	hand	0	1		Action or Treasure			Allies rulebook p.6	
@@ -96,7 +96,7 @@ Student	2	player	own	play	one	hand	1	1		card to trash; a Treasure gives a Favor 
 Sunken Treasure	1	player	own	play	pile	supply	1	1		Action card with no copy in play	cards in play		Allies rulebook p.8	
 Swap	1	player	own	play	one	hand	0	1		Action card returned to its pile	the card drawn		Allies rulebook p.6	
 Swap	2	player	own	play	pile	supply	1	1		Action costing up to 5, another name, gained into hand	what was returned		Allies rulebook p.6	
-Sycophant	1	player	own	play	set	hand	X	X	yes	discard 3 (all if fewer); +3 Coins if at least one	order sets the top of the discard pile		Allies rulebook p.6	
+Sycophant	1	player	own	play	set	hand	X	X		discard 3 (all if fewer); +3 Coins if at least one	order sets the top of the discard pile		Allies rulebook p.6	
 Tent	1	player	own	play	may	piles	0	1		rotate the Forts	top card of the pile and what is under it		Allies rulebook p.8	
 Tent	2	player	own	cleanup	may	in-play	0	1	yes	when discarded from play: put this on the deck; how many of several, order with other cards going there	the next draw of 5		Allies rulebook p.8	
 Territory	1				none								Allies rulebook p.8	
