@@ -1227,10 +1227,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
 /// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Dominion-Adventures-Rules p.13, Empires
-/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`). Written from the rules, not read
+/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 11] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 12] = [
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),
@@ -1242,6 +1242,7 @@ const REVEALS_IN_PLACE: [(CardId, u8); 11] = [
     (id::ADVISOR, 3),
     (id::CARNIVAL, 4),
     (id::HUNTING_PARTY, 1),
+    (id::HUNTER, 3),
 ];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
@@ -1941,14 +1942,15 @@ struct Answer {
     plays_of: Option<Player>,
 }
 
-/// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, or the
-/// card Vassal turned up.
+/// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, the card
+/// Vassal turned up, or the card Courier plays from the discard pile.
 fn played(d: &Decision, c: Choice) -> Option<CardId> {
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure), 0, Choice::Card(card)) => Some(card),
         (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM => Some(card),
         (Asker::Card(by), 1, Choice::Card(card)) if by == id::VASSAL => Some(card),
         (Asker::Card(by), step, Choice::Card(card)) if crate::selfcheck::plays_picked(by, step).is_some() => Some(card),
+        (Asker::Card(by), 0, Choice::Card(card)) if by == id::COURIER => Some(card),
         _ => None,
     }
 }

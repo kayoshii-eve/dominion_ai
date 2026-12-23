@@ -1982,6 +1982,36 @@ expect vault_record_outlives_the_vault "test result: FAILED" \
 expect prosperity_record_blind_to_bank "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
   "the_prosperity_records_report_a_wrong_count"
+expect town_gives_one_action "test result: FAILED" \
+  "edit src/cards/allies/town.rs 's/p\.add_actions\(2\)/p.add_actions(1)/'" \
+  "cards::allies::town::"
+expect innkeeper_discards_two_after_three "test result: FAILED" \
+  "edit src/cards/allies/innkeeper.rs 's/n: 3 \}/n: 2 }/'" \
+  "cards::allies::innkeeper::"
+expect marquis_cuts_to_nine "test result: FAILED" \
+  "edit src/cards/allies/marquis.rs 's/saturating_sub\(10\)/saturating_sub(9)/'" \
+  "cards::allies::marquis::"
+expect hunter_takes_no_victory "test result: FAILED" \
+  "edit src/cards/allies/hunter.rs 's/\(at\.\.3\)\.find/(at..2).find/'" \
+  "cards::allies::hunter::"
+expect sentinel_trashes_one "test result: FAILED" \
+  "edit src/cards/allies/sentinel.rs 's/looked\.min\(2\)/looked.min(1)/'" \
+  "cards::allies::sentinel::"
+expect modify_gains_three_more "test result: FAILED" \
+  "edit src/cards/allies/modify.rs 's/\.plus\(2\)/.plus(3)/'" \
+  "cards::allies::modify::"
+expect carpenter_never_trashes "test result: FAILED" \
+  "edit src/cards/allies/carpenter.rs 's/if empty == 0 \{/if empty < 9 {/'" \
+  "cards::allies::carpenter::"
+expect courier_offers_any_card "test result: FAILED" \
+  "edit src/cards/allies/courier.rs 's/a\.is_none_or\(\|c\| s\.types_of\(c\)\.has\(Types::ACTION\.with\(Types::TREASURE\)\)\)/true/'" \
+  "cards::allies::courier::"
+expect barbarian_gives_a_dearer_card "test result: FAILED" \
+  "edit src/cards/allies/barbarian.rs 's/\.lt\(s\.cost_of\(self\.trashed\)\)/.le(s.cost_of(self.trashed))/'" \
+  "cards::allies::barbarian::"
+expect barbarian_curses_for_three "test result: FAILED" \
+  "edit src/cards/allies/barbarian.rs 's/Cost::coins\(3\)/Cost::coins(4)/'" \
+  "cards::allies::barbarian::"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\),/(id::CHARIOT_RACE, 0),/'" \

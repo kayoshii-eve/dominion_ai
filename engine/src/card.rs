@@ -1469,6 +1469,7 @@ mod tests {
             Impl::KingsCourt,
             Impl::Estate,
             Impl::Shop,
+            Impl::Courier,
         ];
         for i in declared {
             assert!(i.plays_cards(), "{i:?} declares PlaysCards");

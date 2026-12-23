@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 225] = [
+const RUNS: [Runs; 234] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -629,6 +629,24 @@ const RUNS: [Runs; 225] = [
     row(id::JESTER, 2, 3, 0),
     // The Gold, the attack; victim: the gain's window over `Deliver` over `Cursed`.
     row(id::SOOTHSAYER, 2, 3, 0),
+    // Allies. The ask; its draw and Actions, or its Buy and coins.
+    row(id::TOWN, 1, 2, 0),
+    // The Action, the ask; the draw, which may shuffle, over the pick.
+    row(id::INNKEEPER, 2, 3, 0),
+    // The Buy, the draw, the pick: its discard runs alone.
+    row(id::MARQUIS, 3, 0, 0),
+    // The Action, the reveal and the frame that ends it, the check; the check's three moves.
+    row(id::HUNTER, 4, 3, 0),
+    // The look and the frame that ends it, the pick. Pick: the bulk trash over `Arrange`.
+    row(id::SENTINEL, 3, 3, 0).trashes(2),
+    // The ask; the answer's trash over the choice; the draw, which may shuffle, and the Action.
+    row(id::MODIFY, 1, 3, 0).trashes(1),
+    // The Action and the gain's ask, or the trash's ask; its answer's trash over the gain's.
+    row(id::CARPENTER, 2, 2, 0).trashes(1),
+    // The coin, the discard, the look, the ask; its answer is the play, a level of its own.
+    row(id::COURIER, 4, 1, 0).pins(1),
+    // The coins, the attack; victim: the trash, which may shuffle, over its continuation.
+    row(id::BARBARIAN, 2, 3, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1596,7 +1614,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 188, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 197, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2091,6 +2109,18 @@ mod tests {
             "Jester cont",
             "Soothsayer plan",
             "Soothsayer cont",
+            "Town plan",
+            "Town cont",
+            "Innkeeper plan",
+            "Innkeeper cont",
+            "Hunter cont",
+            "Sentinel plan",
+            "Modify plan",
+            "Carpenter trashes",
+            "Carpenter plan",
+            "Carpenter cont",
+            "Courier cont",
+            "Barbarian plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -2828,12 +2858,46 @@ mod tests {
         let script = [id::COPPER, id::SILVER, id::GOLD, id::HORN_OF_PLENTY, id::PORT];
         let horn = reached(twice(&["Horn of Plenty", "Port"]), &hand, id::COPPER, &script);
         let soothsayer = reached(twice(&["Soothsayer"]), &[id::SOOTHSAYER], id::COPPER, &[id::SOOTHSAYER]);
-        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}");
+        let barbarian = reached(twice(&["Barbarian", "Squire"]), &[id::BARBARIAN], id::SQUIRE, &[id::BARBARIAN]);
+        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}, Barbarian {barbarian:?}");
         // The bound of a Treasure holds the `PlayAll` below it, and "play all" never plays a Horn of
         // Plenty, which asks a question.
         let horn = (horn.0 + 1, horn.1);
-        for (stack, bound) in [swindler, replace, locusts, horn, soothsayer] {
+        for (stack, bound) in [swindler, replace, locusts, horn, soothsayer, barbarian] {
             assert_eq!(stack, bound);
+        }
+    }
+
+    /// Sentinel's two trashes open their windows over its `Arrange` and the look that holds the
+    /// other cards off the deck: three frames, as its `cont` says. Each card that acts when it is
+    /// trashed, two of them among the five looked at, reaches the bound and does not pass it, with
+    /// Reckless on Sentinel or without.
+    #[test]
+    fn a_trash_of_two_looked_at_cards_counts_the_look() {
+        use crate::selfcheck::kit::{card, Choice, Game};
+        for other in [id::CATACOMBS, id::SQUIRE, id::HUNTING_GROUNDS, id::MARKET_SQUARE] {
+            for traits in [&[][..], &["Reckless"]] {
+                let mut k = Kingdom::from_names(&["Sentinel", other.name()], traits).expect("runs");
+                if !traits.is_empty() {
+                    k = k.with_trait("Reckless", "Sentinel").expect("an Action pile");
+                }
+                // Market Square answers from the hand; the others are trashed themselves.
+                let in_hand = other == id::MARKET_SQUARE;
+                let (held, top) = if in_hand { (other, id::ESTATE) } else { (id::COPPER, other) };
+                let mut g = Game::of(k, Rules::default(), 17);
+                g.arrange(P0, &[id::SENTINEL, held], &[top; 6], &[], &[]);
+                g.action_phase();
+                g.play(id::SENTINEL);
+                for _ in 0..60 {
+                    if matches!(g.asks(), Some((_, Asker::Turn(_), 0)) | None) {
+                        break;
+                    }
+                    let legal = g.legal();
+                    let c: Choice = if legal.contains(&card(top)) { card(top) } else { legal[legal.len() - 1] };
+                    g.step(c);
+                }
+                assert_eq!(g.max.stack, k.stack_bound(), "{} {traits:?}", other.name());
+            }
         }
     }
 

@@ -24,6 +24,8 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/allies.rs"]
+mod allies;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
 #[path = "selfcheck/mats.rs"]
@@ -35,6 +37,7 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
+use allies::AlliesRecord;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
 use mats::MatRecord;
@@ -316,19 +319,28 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 188] = joined(
-    &joined::<185>(
-        &joined::<174>(
-            &joined::<162>(
-                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
-                &DARK_AGES,
+pub const EVERY_CARD: [&str; 197] = joined(
+    &joined::<188>(
+        &joined::<185>(
+            &joined::<174>(
+                &joined::<162>(
+                    &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+                    &DARK_AGES,
+                ),
+                &PROSPERITY,
             ),
-            &PROSPERITY,
+            &CORNUCOPIA,
         ),
-        &CORNUCOPIA,
+        &LISTENING,
     ),
-    &LISTENING,
+    &ALLIES,
 );
+
+/// `INTRIGUE_POOL` and the nine Allies cards that needed nothing new of the kernel: pool 55.
+pub const ALLIES_POOL: [&str; 86] = joined(&INTRIGUE_POOL, &ALLIES);
+
+const ALLIES: [&str; 9] =
+    ["Town", "Innkeeper", "Marquis", "Hunter", "Sentinel", "Modify", "Carpenter", "Courier", "Barbarian"];
 
 const BATCH_ONE: [&str; 108] = joined(
     &joined::<99>(
@@ -504,7 +516,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), or those of 52 and the Allies cards (55,
+/// `ALLIES_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -533,6 +546,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
+        55 => Some(&ALLIES_POOL),
         58 => Some(&LISTENER_POOL),
         _ => None,
     }
@@ -1210,7 +1224,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 44] = [
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1252,6 +1266,9 @@ const TRASHING: [(CardId, u8); 41] = [
     (id::BISHOP, 0),
     (id::BISHOP, 1),
     (id::FORGE, 0),
+    (id::SENTINEL, 0),
+    (id::MODIFY, 0),
+    (id::CARPENTER, 0),
 ];
 
 /// Two things the Dark Ages cards must leave true, read from the observation and the log. No card
@@ -1438,12 +1455,12 @@ impl TrashRecord {
         self.pooka += u64::from(by == id::POOKA);
     }
 
-    /// A Swindler's trash is no choice. It owes one card to the trash for each player it reaches
+    /// A Swindler's or a Barbarian's trash is no choice. It owes one card to the trash for each player it reaches
     /// who has a card to trash, counted from the engine's attack loop and not from the card's own
     /// acts, which this judges.
     fn owe(&mut self, hits: &[(CardId, Player, bool)]) {
         for &(card, victim, has) in hits {
-            self.by[victim.index()] += u64::from(card == id::SWINDLER && has);
+            self.by[victim.index()] += u64::from((card == id::SWINDLER || card == id::BARBARIAN) && has);
         }
     }
 
@@ -2672,6 +2689,7 @@ impl TraitRecord {
             (Asker::Card(by), step, Choice::Card(card))
                 if (by, step) == (id::THRONE_ROOM, 0)
                     || (by, step) == (id::VASSAL, 1)
+                    || (by, step) == (id::COURIER, 0)
                     || plays_picked(by, step).is_some() =>
             {
                 self.entered += u64::from(Some(card) == reckless);
@@ -3205,6 +3223,7 @@ impl Resolving {
             // King's Cache plays Treasures, which no Carriage replays: it needs no record.
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
             (b, 0) if b == id::SHOP => 1,
+            (b, 0) if b == id::COURIER => 1,
             _ => return None,
         };
         // First Mate's later picks belong to the play its first pick counted.
@@ -3240,6 +3259,14 @@ impl Resolving {
         match c {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
                 self.open.push(Plays::new(Open { card, nth: 0 }, 1, false, self.follow(card)));
+            }
+            // Courier also plays a Treasure, which no window follows: it gets no record, as a
+            // Treasure of the Treasure phase gets none.
+            Choice::Card(card) if by == id::COURIER => {
+                let types = before.and_then(|s| s.slot_of(card).map(|k| s.types_of(k)));
+                if types.unwrap_or(info(card).types).has(Types::ACTION) {
+                    self.fresh_play(card, times);
+                }
             }
             Choice::Card(card) if !plays_in_place(by) => self.fresh_play(card, times),
             _ => {}
@@ -4402,6 +4429,9 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
         (Asker::Card(by), 1, Choice::Card(id)) if by == id::VASSAL => {
             played(s, p, id, 1, out);
         }
+        (Asker::Card(by), 0, Choice::Card(id)) if by == id::COURIER => {
+            played(s, p, id, 1, out);
+        }
         (Asker::Card(by), 0, Choice::Card(id)) if plays_in_place(by) => {
             *out.entry(id).or_default() += 1;
         }
@@ -4555,6 +4585,7 @@ fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<St
         (_, 0) if COINS_ALONE.contains(&by) => false,
         (id::THE_EARTHS_GIFT | id::ALTAR, 1) => false,
         (_, 1) if CAPPED_BY_A_CARD.contains(&by) && !trashed_potion => false,
+        (id::MODIFY, 2) if !trashed_potion => false,
         _ => return None,
     };
     let wrong = legal.as_slice().iter().find_map(|&c| match c {
@@ -4566,13 +4597,13 @@ fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<St
 }
 
 /// The cards whose gain is capped by the cost of the card they trash or discard first.
-const CAPPED_BY_A_CARD: [CardId; 5] = [id::REMODEL, id::MINE, id::REPLACE, id::UPGRADE, id::WHEELWRIGHT];
+const CAPPED_BY_A_CARD: [CardId; 6] = [id::REMODEL, id::MINE, id::REPLACE, id::UPGRADE, id::WHEELWRIGHT, id::CARPENTER];
 
 /// Keeps in `trashed_potion` whether the card last chosen first by one of `CAPPED_BY_A_CARD`, or
 /// by Develop, has a Potion in its cost.
 fn see_trash_to_gain(d: Decision, c: Choice, trashed_potion: &mut bool) {
     if let (Asker::Card(by), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
-        if CAPPED_BY_A_CARD.contains(&by) || by == id::DEVELOP {
+        if CAPPED_BY_A_CARD.contains(&by) || by == id::DEVELOP || by == id::MODIFY {
             *trashed_potion = info(card).cost.is_some_and(|cost| cost.potion);
         }
     }
@@ -4694,6 +4725,7 @@ struct Game {
     mats: Option<MatRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    allies: Option<AlliesRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     /// `see_trash_to_gain`.
@@ -4868,6 +4900,7 @@ impl Game {
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            allies: AlliesRecord::of(s),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
             end: None,
@@ -4933,6 +4966,10 @@ impl Game {
                 r.see(s, d, c, named);
             }
         }
+        let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
+        if let (Some(r), false) = (&mut self.allies, c == Choice::PAY_DEBT) {
+            r.see(d, c);
+        }
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
         self.way_gifts.see(s, d, c);
@@ -4948,7 +4985,8 @@ impl Game {
             || self.empires.is_some()
             || self.mats.is_some()
             || self.triggers.is_some()
-            || self.listeners.is_some();
+            || self.listeners.is_some()
+            || self.allies.is_some();
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
         let moves = records
@@ -4993,6 +5031,9 @@ impl Game {
                 r.see(&before, a.decision, a.choice, a.card);
             }
             self.resolving.see(None, a.decision, a.choice);
+            if let Some(r) = &mut self.allies {
+                r.see(a.decision, a.choice);
+            }
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.names.see(a.decision, a.card);
             if names::shop_asks(a.decision) && a.number == before.turn.number {
@@ -5078,6 +5119,10 @@ impl Game {
             if self.failure.is_none() && c != Choice::PAY_DEBT {
                 self.failure = wrong.map(|e| (Failure::Invariant, e));
             }
+        }
+        if let Some(r) = &mut self.allies {
+            let wrong = allies_offered.or_else(|| r.differs(&before, s, d, c, &log));
+            self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
@@ -5738,6 +5783,19 @@ mod tests {
             let r = run(&Config { games: 600, seed: 52, agent, turn_cap: 400, pool: &INTRIGUE_POOL });
             assert_eq!(r.failures(), 0, "{r}");
             assert!(r.plays.get(&id::SWINDLER).is_some_and(|&n| n > 100), "{r}");
+        }
+    }
+
+    /// Games of pool 55: the Allies cards against their record.
+    #[test]
+    fn selfcheck_runs_clean_with_the_allies_cards() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 55, agent, turn_cap: 400, pool: &ALLIES_POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            // Marquis costs six, so a run of this size plays it only a few times.
+            for c in ALLIES.iter().filter_map(|n| CardId::by_name(n)) {
+                assert!(r.plays.get(&c).is_some_and(|&n| n > 0), "{} is played: {r}", c.name());
+            }
         }
     }
 
