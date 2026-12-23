@@ -49,7 +49,9 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,318 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 1,114 バイトある。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,334 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 1,098 バイトある。
+
+フレームの積みの上限は `STACK_CAP` = 512 である。局所探索で見つけた最も大きい王国（Haggler、Rats、Count、Catacombs、Band of Misfits、Overlord、First Mate、Highway、Ducat、Port、Hunting Grounds と、Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、First Mate の Reckless）の `stack_bound` は 448 で、全部の項の最大を足した天井は 449 である（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。Priest と同じ形の廃棄の聞き手（1フレーム、開いた窓ごとの Marks）を Haggler の行に持たせた表で同じ探索をすると 490 で、余りは 22 である（使い捨ての探索で測った）。探索は局所なので、もっと大きい王国はあり得る。自己検査が届いた深さは、プール 66 と 0 の Uniform と Greedy の 20,000 局ずつ（シード 138101）で最大 13 だった（一時の計測を足して測った）。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
@@ -62,7 +64,7 @@
 | M 順のある山 | 山ごとの表向きの順 134、隠れた山の一番上 3 | +137 | なし |
 | B 山とランドスケープのトークン | 山は今の `Pile::tokens`。人ごとの 6 つのトークンの場所、ランドスケープごとの数 | +18 | 使用の前の足し 1 段 |
 | X 準備で加わる山、返却、交換 | `Companion` に種類を足す。準備の選択 | +4 | 種類が増える（上限 63） |
-| R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、Sun | +6 | ランドスケープの聞き手は表に入れない |
+| R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、聞き手のあるランドスケープのビット、Sun | +16（実測、Sun を除く） | ランドスケープの聞き手は表に入れない |
 | O 手番でない人の使用 | なし。数を足す手順にプレイヤーを付ける | 0 | 相手の使用の段が、手番の使用の上に積まれる |
 | H ターンの記録 | 今のターンの獲得の `Counts`、各人の前のターンの獲得の `Counts`、小さい数 3 | +192 | なし |
 | A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる | 0 | `Impl::plays_cards` の段が増える |

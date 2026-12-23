@@ -46,7 +46,7 @@ CARD_NUMBERS: tuple[str, ...] = (
 player's cards whose place the deciding player cannot tell; ``owned`` is every card of the player,
 those included. ``deck_i`` is 1 when the player knows this card is ``i`` from the top of that deck
 and ``deck_below`` counts the known ones deeper than ``LOOK``. ``picked`` is the cards already chosen
-in the decision in progress: encoding version 5 does not carry them, so it is 0 there and two
+in the decision in progress: the encoding does not carry them, so it is 0 there and two
 decisions that differ only in it look the same (unit 1 of the design)."""
 
 PLAYER_NUMBERS: tuple[str, ...] = ("hand", "deck", "discard", "in_play", "owned", "points", "seat", "debt")
