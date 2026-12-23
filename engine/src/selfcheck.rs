@@ -1322,8 +1322,8 @@ impl HexRecord {
     }
 
     /// The cards Locusts and War trashed in the step from `before`, which no choice names:
-    /// `trashed`, by player (`Beside`). When one Hex alone came in the step, and its receiver did not move a card in
-    /// it before, it is what the receiver's deck and discard pile say.
+    /// `trashed`, by player (`Beside`). When one Hex alone came in the step, and its receiver moved
+    /// no card in it before, it is what the receiver's deck and discard pile say.
     fn trashes(
         &mut self,
         before: &State,
@@ -6981,7 +6981,8 @@ mod tests {
             ahead.step(c);
         }
         assert_eq!(left.next(), None, "{wanted:?}: every card is offered");
-        checked(g, &choices, turns).0.failure.map(|f| f.1)
+        let (game, _) = checked(g, &choices, turns);
+        game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s))
     }
 
     /// `P0` with these cards over Coppers, and the Boons and Hexes to come.
@@ -7011,9 +7012,19 @@ mod tests {
         for hex in [id::GREED, id::PLAGUE, id::LOCUSTS] {
             run(hex.name(), fated(haggler(), &rich, &[], &[hex]), &[id::HAGGLER, id::CURSED_VILLAGE], 1);
         }
-        let mut bare = fated(haggler(), &rich, &[], &[id::LOCUSTS]);
-        bare.arrange(kit::P0, &rich, &[], &[], &[]);
-        run("Locusts with no card to trash", bare, &[id::HAGGLER, id::CURSED_VILLAGE, id::SILVER], 1);
+        let mut spent = fated(haggler(), &rich, &[], &[id::LOCUSTS]);
+        spent.drain(id::CURSE, spent.count(Loc::Supply, id::CURSE));
+        run("Locusts with no Curse to give", spent, &[id::HAGGLER, id::CURSED_VILLAGE, id::SILVER], 1);
+        // A card that gains when Locusts trash it does so before the Hex gives its own.
+        let mut catacombs = fated(k(&["Haggler", "Cursed Village", "Catacombs"], &[]), &rich, &[], &[id::LOCUSTS]);
+        catacombs.arrange(kit::P0, &rich, &[id::CATACOMBS; 3], &[], &[]);
+        run("a Catacombs that Locusts trash", catacombs, &[id::HAGGLER, id::CURSED_VILLAGE, copper], 1);
+        let rat = k(&["Cursed Village", "Market Square"], &["Way of the Rat"]);
+        let hand = [id::CURSED_VILLAGE, gold, id::MARKET_SQUARE];
+        let mut rat = fated(rat, &hand, &[], &[id::LOCUSTS]);
+        rat.arrange(kit::P0, &hand, &[id::MARKET_SQUARE; 3], &[], &[]);
+        let wanted = [id::CURSED_VILLAGE, id::WAY_OF_THE_RAT, gold, id::MARKET_SQUARE];
+        run("a Market Square that answers Locusts", rat, &wanted, 1);
         let banquet = fated(k(&["Cursed Village"], &["Banquet"]), &[gold], &[], &[id::GREED]);
         run("a Banquet's pick", banquet, &[id::BANQUET, id::CURSED_VILLAGE], 1);
         let ox = k(&["Conclave", "Village"], &["Way of the Ox"]);
@@ -7027,17 +7038,22 @@ mod tests {
         let port = fated(k(&["Bard", "Port"], &[]), &[id::BARD, copper], &[id::THE_EARTHS_GIFT], &[]);
         run("a Port of The Earth's Gift", port, &[id::BARD, copper, id::PORT], 1);
         for hex in [id::PLAGUE, id::HAUNTING, id::FEAR, id::POVERTY] {
-            let cobbler = fated(k(&["Cobbler", "Cursed Village", "Workshop"], &[]), &[id::COBBLER], &[], &[hex]);
-            run(hex.name(), cobbler, &[id::COBBLER, id::CURSED_VILLAGE], 4);
+            let (transmogrify, laboratory) = (id::TRANSMOGRIFY, id::LABORATORY);
+            let mut called =
+                fated(k(&["Transmogrify", "Cursed Village", "Laboratory"], &[]), &[transmogrify], &[], &[hex]);
+            called.arrange(kit::P0, &[transmogrify], &[&[laboratory][..], &[copper; 12]].concat(), &[], &[]);
+            run(hex.name(), called, &[transmogrify, transmogrify, laboratory, id::CURSED_VILLAGE], 4);
         }
         // The Fool's three Boons, of which the Lost in the Woods brings one again.
         let (seas, winds, skys) = (id::THE_SEAS_GIFT, id::THE_WINDS_GIFT, id::THE_SKYS_GIFT);
         for boons in [[seas, winds, skys], [seas, winds, id::THE_FIELDS_GIFT], [skys, seas, id::THE_FLAMES_GIFT]] {
-            let mut fool = fated(k(&["Fool", "Village"], &[]), &[id::FOOL, estate], &boons, &[]);
+            let mut fool = fated(k(&["Fool", "Fishing Village"], &[]), &[], &boons, &[]);
             // The Duchy is in the next hand, also when the Boons draw three.
             let deck = [&[copper; 3][..], &[id::DUCHY], &[copper; 8]].concat();
-            fool.arrange(kit::P0, &[id::FOOL, estate], &deck, &[], &[]);
-            run("a Boon of Lost in the Woods", fool, &[id::FOOL, id::DUCHY], 4);
+            let hand = [id::FISHING_VILLAGE, id::FOOL, estate];
+            fool.arrange(kit::P0, &hand, &deck, &[], &[]);
+            fool.action_phase();
+            run("a Boon of Lost in the Woods", fool, &[id::FISHING_VILLAGE, id::FOOL, id::DUCHY], 4);
         }
         let mut swindler =
             fated(k(&["Swindler", "Cursed Village", "Laboratory"], &[]), &[id::SWINDLER], &[], &[id::WAR]);

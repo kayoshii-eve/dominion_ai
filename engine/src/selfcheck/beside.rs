@@ -1,5 +1,7 @@
 //! What comes in a step beside the card another record counts: the moves and counters of the Boons
-//! and Hexes received, the Gold a gained Skulk brings, and Conclave's Action. The records that
+//! and Hexes received, what a card they trash does and the Market Square
+//! that answers it, the Gold a gained Skulk brings,
+//! and Conclave's Action. The records that
 //! count a hand, the counters of the turn, trashes or gains take it from here, each step once, and
 //! read the public log without these moves (`docs/rules/cards/nocturne.md`).
 
@@ -58,6 +60,14 @@ const MOVES: [(CardId, &[Moves]); 14] = [
     (id::WAR, &[moves(Verb::Trash, 1, 0, -1)]),
 ];
 
+/// The moves a card makes when a Boon or Hex trashes it (`docs/rules/cards/dark_ages.md`).
+const TRASHED: [(CardId, Moves); 4] = [
+    (id::RATS, Moves { required: false, ..draw(1) }),
+    (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
+    (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
+    (id::HUNTING_GROUNDS, moves(Verb::Gain, 3, 0, 1)),
+];
+
 /// What was added to a player's hand, to deck and discard pile together, and to the counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Added {
@@ -95,6 +105,10 @@ pub(super) struct Beside {
     open: Vec<Open>,
     /// The River's Gifts of the turn in progress when the step ended the one before.
     next_rivers: Option<[u16; Player::COUNT]>,
+    /// The card that asked for the choice of the step.
+    asked: Option<CardId>,
+    /// The latest card trashed was so by a Boon or Hex: a Market Square can answer it.
+    fate_trashed: bool,
     /// Conclave's Actions to come: where each waits on the stack.
     conclaves: Vec<usize>,
 }
@@ -102,6 +116,16 @@ pub(super) struct Beside {
 impl Beside {
     /// A choice, made in `s`.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        self.asked = match d.kind.asker {
+            Asker::Card(by) => Some(by),
+            Asker::Turn(_) => None,
+        };
+        let window = matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 1;
+        if window && self.fate_trashed && c == Choice::Card(id::MARKET_SQUARE) {
+            let shown = Moves { card: Some(id::MARKET_SQUARE), ..moves(Verb::Discard, 1, -1, 1) };
+            let to_come = vec![shown, gain(id::GOLD)];
+            self.open.push(Open { by: id::MARKET_SQUARE, player: d.subject, to_come, place: None });
+        }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
         }
@@ -127,7 +151,7 @@ impl Beside {
         }
         let ended = s.turn.number != before.turn.number;
         let begins = if ended { log.len() - of_latest } else { log.len() };
-        let mut taken = Vec::new();
+        let (mut taken, mut gains) = (Vec::new(), false);
         for (i, e) in log.iter().enumerate() {
             if i == begins {
                 self.begin_turn();
@@ -142,10 +166,17 @@ impl Beside {
                 }
                 Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
                     self.close(s, false)?;
+                    self.fate_trashed = false;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
-                    if self.takes(before, *player, *verb, *count, cards) {
+                    // The first gain of a step is what the card that asked was answered.
+                    let answers = self.asked.filter(|_| *verb == Verb::Gain && !gains);
+                    let trashes = matches!(verb, Verb::Trash | Verb::TrashFromDeck);
+                    gains |= *verb == Verb::Gain;
+                    self.fate_trashed &= !trashes;
+                    if self.takes(before, answers, *player, *verb, *count, cards) {
                         taken.push(i);
+                        self.fate_trashed |= trashes;
                     }
                 }
                 _ => {}
@@ -160,7 +191,8 @@ impl Beside {
         } else {
             // A Boon or Hex with more to do waits on the stack.
             let waits = |by| s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == by));
-            self.open.retain(|o| matches!(o.by, id::SKULK | id::PORT) || waits(o.by));
+            let fate = |c: CardId| info(c).types.has(Types::BOON) || info(c).types.has(Types::HEX);
+            self.open.retain(|o| !fate(o.by) || waits(o.by));
         }
         // The Action comes once the card picked has resolved.
         let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));
@@ -210,8 +242,17 @@ impl Beside {
         }
     }
 
-    /// Whether the move belongs to what is open, the latest first.
-    fn takes(&mut self, before: &State, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> bool {
+    /// Whether the move belongs to what is open, the latest first. `answers`: the card whose
+    /// question it answers, when one did; a gain of any card is then that one's.
+    fn takes(
+        &mut self,
+        before: &State,
+        answers: Option<CardId>,
+        player: Player,
+        verb: Verb,
+        count: u16,
+        cards: &[CardId],
+    ) -> bool {
         // What a possessed player would gain goes to the possessor.
         let owner = |o: &Open| {
             let possessed = verb == Verb::Gain && o.player == before.turn.player;
@@ -224,23 +265,23 @@ impl Beside {
         let fits =
             |m: &Moves| m.verb == verb && count <= m.most && m.card.is_none_or(|c| cards.iter().all(|&x| x == c));
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
-            let at = o.to_come.iter().position(fits).filter(|_| owner(o) == player)?;
+            let its = |m: &Moves| fits(m) && (m.card.is_some() || answers.is_none_or(|by| by == o.by));
+            let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             Some((i, at))
         });
-        let mut second_port = false;
-        let of_fate = found.is_some_and(|(i, _)| self.open[i].place.is_some());
+        let by = found.map(|(i, _)| self.open[i].by);
+        let second_port = by == Some(id::PORT);
         let place = found.and_then(|(i, at)| {
             let o = &mut self.open[i];
             o.to_come.drain(..at);
             let m = o.to_come[0];
-            // Two cards are drawn one by one; any other move is one act.
-            if verb == Verb::Draw && count < m.most {
+            // Two cards are drawn, and three Estates gained, one by one; any other move is one act.
+            if matches!(verb, Verb::Draw | Verb::Gain) && count < m.most {
                 o.to_come[0].most -= count;
             } else {
                 o.to_come.remove(0);
             }
             let (by, n) = (o.by, i64::from(count));
-            second_port = by == id::PORT;
             // What the possessor gains is no card of the receiver's.
             let place = o.place.filter(|_| o.player == player);
             self.add(player, place, Added { hand: n * m.hand, left: n * m.left, ..Added::default() });
@@ -251,12 +292,19 @@ impl Beside {
             }
             place
         });
+        if let (Some(by), Verb::Trash | Verb::TrashFromDeck) = (by, verb) {
+            for &(c, m) in TRASHED.iter().filter(|t| cards.contains(&t.0)) {
+                // The start-of-turn record reads the others from the choices.
+                let place = place.filter(|_| c == id::RATS && by != id::THE_FLAMES_GIFT);
+                self.open.push(Open { by: c, player, to_come: vec![m], place });
+            }
+        }
         if verb == Verb::Gain {
             for &c in cards {
                 match c {
                     id::SKULK => self.open.push(Open { by: c, player, to_come: vec![gain(id::GOLD)], place }),
                     // The other records count the second Port of one gained in any other way.
-                    id::PORT if of_fate && !second_port => {
+                    id::PORT if by.is_some() && !second_port => {
                         self.open.push(Open { by: c, player, to_come: vec![gain(id::PORT)], place });
                     }
                     _ => {}

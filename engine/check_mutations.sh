@@ -2221,7 +2221,8 @@ expect lost_in_the_woods_gives_no_boon "test result: FAILED" \
   "a_card_for_a_boon_once_at_the_start_of_the_turn"
 # What comes beside a counted card (selfcheck/beside.rs), each part of it left out: a gained Skulk's
 # Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn; a Hex that
-# has ended still taking the next gain, a Boon's second Port asking for a third; War's count over a
+# has ended still taking the next gain, or taking a gain another card asked for, a card its trash
+# sets off, a Market Square's answer to it, a Boon's second Port asking for a third; War's count over a
 # Swindler's trash, a Shepherd's over a First Mate, a Tragic Hero's hand after a Market Square, an
 # Event's gains over the next turn; a card known on a deck under the one put back in sight, and
 # Famine without its shuffle under that card.
@@ -2240,11 +2241,20 @@ expect beside_without_the_moves_at_a_turn_s_start "test result: FAILED" \
 expect beside_keeps_a_hex_that_ended "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \|\| waits\(o\.by\)/ || waits(o.by) || true/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_takes_the_gain_of_another_card "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/answers\.is_none_or\(\|by\| by == o\.by\)/true || answers.is_none_or(|by| by == o.by)/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_a_trashed_card_s_moves "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/TRASHED\.iter\(\)\.filter/TRASHED[..0].iter().filter/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_the_market_square "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/if window && self\.fate_trashed/if false \&\& window \&\& self.fate_trashed/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_asks_for_a_third_port "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/ if of_fate && !second_port / if of_fate \&\& (true || second_port) /'" \
+  "edit src/selfcheck/beside.rs 's/ if by\.is_some\(\) && !second_port / if by.is_some() \&\& (true || second_port) /'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect war_counted_over_a_swindler "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ && !moved && n != / \&\& (true || moved) \&\& n != /'" \
+  "edit src/selfcheck.rs 's/let n = trashed\[p\.index\(\)\];/let _ = trashed;\n        let n = log.iter().filter(|e| matches!(e, Entry::Moved { player, verb: Verb::Trash | Verb::TrashFromDeck, .. } if *player == p)).count() as u64;/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect shepherd_counted_over_a_first_mate "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/spent \|\| more;/spent || more \&\& false;/'" \
