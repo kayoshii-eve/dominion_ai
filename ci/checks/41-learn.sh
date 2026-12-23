@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ci-part: python
-# The learner (dominion.learn): installs the dependency group learn (PyTorch) and runs its tests.
-# 40-python.sh runs the other tests without the group, where test_learn.py is skipped.
+# The learners (dominion.learn, dominion.selfplay): installs the dependency group learn (PyTorch) and runs its tests.
+# 40-python.sh runs the other tests without the group, where these are skipped.
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 export UV_PYTHON_PREFERENCE=only-managed
@@ -23,5 +23,5 @@ print(f"torch {torch.__version__}, CUDA {torch.version.cuda}, CUDA packages {cud
 if sys.platform == "linux" and (torch.version.cuda or cuda):
     sys.exit("a CUDA build or package came in")
 PY
-uv run --locked --group learn pytest -q -s tests/test_learn.py tests/test_ppo.py
+uv run --locked --group learn pytest -q -s tests/test_learn.py tests/test_ppo.py tests/test_selfplay.py
 echo "41-learn: ok"

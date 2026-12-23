@@ -1,5 +1,7 @@
 # 1段目の最初の学習者
 
+これは、1人用の課題のための最初の小さな学習者の設計である。2人の自己対戦の土台は [selfplay-base.md](selfplay-base.md) にある。
+
 AI の線の1段目（[docs/brief.md](../brief.md) の「AI の開発」）で、最初に作る学習者を決める。学習者は [1人用の形](one-player-form.md) の候補 (a)（外から動かす何もしない空席）の上で、決まった王国で目標までの自分のターンの数を縮める。この文書は、学習者から見た問題と今日の速さを測り、候補を比べ、1つを推す。推す形と、5 節の問いに書いた既定で進め、持ち主が違う答えを出したらそこを直す。課題の組（6組 × 5目標、[one-player-form.md](one-player-form.md)）も同じである。入っているのは依存の組 `learn`、学習の環境（`dominion.solitaire_env`）、評価（`dominion.evaluate`）、特徴と網と PPO（`python/src/dominion/learn/`）、学習の命令（`python/examples/train_solitaire.py`）と、規則の模倣から始める命令（`python/examples/imitate_solitaire.py`、単位 7）である。First Game の目標 5（属州を同時に 8 枚持つ。届くターンは目標 2 の 8 枚目より早くならない）では、規則の模倣から始めた学習者が到達点の `smithy-pure` を超え、教師の規則より 0.1 から 0.3 ターン速い（差は対局の種で変わる）。PPO だけの学習者は届いていない（[solitaire-training.md](../research/solitaire-training.md)）。
 
 推す形（提案）: 最初の学習者は、カードの埋め込みと集合を読む小さな方策・価値の網を、合法手で覆った行動の空間の上で PPO で学ぶもの（候補 (a)）。対照は、買い方則を進化で探すもの（候補 (d)、NumPy だけ）。依存は PyTorch で、既定でない依存の組 `learn` にある。最初の到達点は、First Game の目標 2 で、手で書いた固定の規則のうち測った一番強いもの（評価の種で 23.64 ターン、下の「物差し」）より少ないこと。BigMoney より 1 ターン少ない（24.97）は、学習なしの固定の規則が通るので到達点にしない。真の比較は、同じ時間で進化させた規則（候補 (d)）との差である。

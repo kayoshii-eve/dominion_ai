@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
 from typing import NamedTuple, Protocol
 
 import numpy as np
@@ -19,7 +18,7 @@ from dominion import Game
 from dominion.selfplay.kingdoms import Kingdom
 from dominion.selfplay.tokens import Tokens
 
-TURN_CAP = 100
+TURN_CAP = 200
 """Turns of both seats together after which a training game is cut and the points decide it."""
 
 
@@ -45,37 +44,23 @@ class Player(Protocol):
         ...
 
 
-class Seat(Enum):
-    """Who sits across from the learner. The learner's own decisions are the only ones learned from."""
-
-    SELF = "self"  # the learner on both seats: both are learned from
-    PAST = "past"  # a frozen earlier learner
-    BOT = "bot"  # a fixed bot
-
-
 @dataclass(frozen=True)
 class Opponents:
-    """The share of games against each; they sum to 1."""
+    """The share of games against each kind of opponent; they sum to 1. The learner's own decisions
+    are the only ones learned from: both seats' in ``self_play``, one seat's against ``past``, a
+    frozen earlier learner. The fixed bots are never trained against, so they stay a measure."""
 
     self_play: float = 0.8
     past: float = 0.2
-    bot: float = 0.0
-
-
-@dataclass(frozen=True)
-class Situation:
-    """A kind of position a game can be started from again (way A): ``name`` for reports."""
-
-    name: str
 
 
 @dataclass(frozen=True)
 class Start:
-    """Where a game starts: the setup of ``kingdom``, or ``position``, a kept copy of a game at a
-    decision. The cards ``position``'s deciding player cannot see are dealt again."""
+    """Where a game starts: the setup of ``kingdom``, or (way A) ``position``, a kept copy of a game at
+    a decision of the kind named ``situation``. The cards ``position``'s deciding player cannot see are dealt again."""
 
     kingdom: Kingdom
-    situation: Situation | None = None
+    situation: str | None = None
     position: Game | None = None
 
 
