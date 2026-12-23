@@ -604,15 +604,16 @@ mod tests {
         }
     }
 
-    /// Smithy gives no coin; played as Way of the Sheep it does, which takes the coin token.
+    /// Werewolf gives no coin; played at Night as Way of the Sheep it does, which takes the coin
+    /// token. The turn ends in that step, so no coins are seen to have risen.
     #[test]
     fn the_token_record_sees_way_of_the_sheep_take_the_coin_token() {
-        let mut g = Game::traits(&["Baker", "Smithy"], &["Way of the Sheep"], &[]);
-        g.arrange(P0, &[id::SMITHY], &[id::COPPER; 12], &[], &[]);
+        let mut g = Game::traits(&["Baker", "Werewolf"], &["Way of the Sheep"], &[]);
+        g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 12], &[], &[]);
         g.set_tokens(P0, 0, 0, COIN);
         g.set_tokens(P1, 0, 0, 0);
-        g.until(P0, Phase::Action);
-        let picks = [Choice::Card(id::SMITHY), Choice::Card(id::WAY_OF_THE_SHEEP)];
+        g.until(P0, Phase::Night);
+        let picks = [Choice::Card(id::WEREWOLF), Choice::Card(id::WAY_OF_THE_SHEEP)];
         assert_eq!(says(g, &picks, |_| {}), "");
         assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
     }
