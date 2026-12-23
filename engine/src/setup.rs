@@ -2730,6 +2730,19 @@ mod tests {
         println!("20,000 kingdoms of pool 45: none refused; worst stack bound {worst}");
     }
 
+    /// Setup accepts every kingdom the self-check draws from pool 59.
+    #[test]
+    fn no_drawn_kingdom_of_pool_59_passes_a_capacity() {
+        let mut rng = Rng::new(59);
+        let mut worst = (0, 0, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TOKEN_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            worst = (worst.0.max(k.stack_bound()), worst.1.max(k.pending_bound()), worst.2.max(k.pinned_bound()));
+        }
+        println!("20,000 kingdoms of pool 59: none refused; worst stack, pending and pinned bounds {worst:?}");
+    }
+
     /// The Menagerie cards' bounds beside a Village, and the kingdoms of pool 47 setup refuses
     /// out of 20,000, by the reason. A Barge waits for its next turn; a Scrap trashes.
     #[test]
