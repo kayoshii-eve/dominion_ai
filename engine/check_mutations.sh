@@ -2473,7 +2473,7 @@ expect druid_record_follows_no_two_cards_of_a_minstrel "test result: FAILED" \
   "edit src/selfcheck.rs 's/cards\.windows\(2\)\.any\(\|w\| w\[0\] != w\[1\]\)/cards.len() > 1/'" \
   "minstrel_s_cards_of_one_name_are_followed"
 expect horn_of_plenty_played_by_king_s_cache_trashed_before "test result: FAILED" \
-  "edit src/selfcheck.rs 's/Asker::Card\(by\) => plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
+  "edit src/selfcheck.rs 's/Asker::Card\(by\) => by == id::COURIER \|\| plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
   "the_records_agree_where_the_cards_of_two_units_meet"
 expect names_record_skips_carnival "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/carnival\(\*player, &log\[i \+ 1\.\.\]\),/None,/'" \
