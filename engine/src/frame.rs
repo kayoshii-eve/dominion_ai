@@ -8,7 +8,7 @@ use crate::card::{Fired, Me, This};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
-use crate::ids::{CardId, Player, Slot, Types};
+use crate::ids::{CardId, Cost, Player, Slot, Types};
 use crate::state::{Inline, Pending, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
@@ -126,6 +126,9 @@ pub(crate) struct Auto {
     pub number: u16,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
+    /// The types and the cost the card the choice names had when it was asked (`State::named`): the
+    /// state after the step may be in the next turn.
+    pub card: Option<(Types, Cost)>,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -913,7 +916,8 @@ impl State {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
-                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play });
+                                let card = self.named(only);
+                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");

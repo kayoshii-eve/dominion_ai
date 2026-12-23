@@ -663,6 +663,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | Library `Skip` | `card`（引いたばかりの Action） | 持ち主と、持ち主のターンを操る人と、その札の山札の位置を見ていた人（試金石の第1群の単位、`Own::drawn_seen`） | Dominion2nd p.13（Library は札を1枚ずつ見て手札に入れるか脇に置く）、p.9（手札の中身は非公開）、Dominion-Alchemy-Rules p.5（操る人は手札を見る）。`drawn` |
 | Way of the Rat `DiscardTreasure` | `copy`（Way に使った札の種類） | 全員 | Way を使った札は場にあり公開（Dominion-Menagerie-Rules p.3）。`cards` |
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
+| Chariot Race `Shown` | `mine`（引いて公開した札） | 全員 | 公開した札は両者が見る。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |
 | First Mate `Next` | `name`（使うと決めた名前の札） | 全員 | 直前にその名前の札を表で使っている。`cards` |
@@ -764,7 +765,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
   - 手札にある札は、どの動詞で見せたかを状態が持たない。Possession のターンに Will-o'-Wisp が1枚引き、次の1枚を公開して手札に加えた時、同じ2枚が逆の順で来た2つの世界は、手の終わりに同じ手札と同じ印になる。検査は、見せて手札にある札を1つにまとめて比べ（`in_one_hand`）、札の種類と枚数が同じなら忘れてよいとする。ログは履歴なので動詞の違いを残す。そのためこの組は同じ読みとはせず、忘れた組として終える。
   - 手札の全部を見せる行いは、その時の手札を全部言い直すので、同じ手の中でそれより前に見せた手札の札に取って代わる。後から来た札だけを足す。1回目に見せて2回目に無い札は、手札から出た行いが見せた所にある。表向きに捨てた札は捨て札にあり、その行い（`discard face up`）を捨て札の印と比べるので、印が失われれば落ちる。その札は、手札にある札からは引く（`LEFT_HAND`）。Throne Room で2回使った Royal Blacksmith が、同じ枚数の Copper を違う分け方で捨てた2つの世界は、手の終わりに同じ状態になる。見せずに手札から出た札は、印も種類を持たない（下限が下がるだけである）ので、2回目に見せた時に忘れてよい。
   - Famine が公開して山札に混ぜて戻した札も `Nowhere` に当たる。公開した枚数、戻した枚数、捨てた Action の札は比べ続ける（`forgotten_by_famine`。この決まりだけで許した組は別に数えて出す）。札を使うフェイズの答えは、同じ手の中で同じプレイヤーの捨て札のシャッフルが後に続く時に落とす（下の「観測の場の記録」）。
-  - 山札に置いたまま全員に見せてよい札の枚数は、カードごとにルールから書いた表 `REVEALS_IN_PLACE` が決める。手順がそれより多く見せても、読みは数えない。見るだけのカードが公開の手順を使う誤りは、印もログも観測もそろって札を見せるので、カードのファイルの外に書いた表がなければ見分けられない。山札に置いたまま見せるカードを足す時は、この表に1行足す。足し忘れると検査が落ちる。捨て札の全部を見せる手順は、`may_show` が同じようにルールから決める（Bad Omens が山札に置いた Copper が2枚に満たない時だけ）。手札を公開する札（Bureaucrat、Cutpurse、Fear、Moat）には表がない。ルールより多く手札を公開する誤りは、この検査では見つからない。
+  - 山札に置いたまま全員に見せてよい札の枚数は、カードごとにルールから書いた表 `REVEALS_IN_PLACE` が決める。手順がそれより多く見せても、読みは数えない。見るだけのカードが公開の手順を使う誤りは、印もログも観測もそろって札を見せるので、カードのファイルの外に書いた表がなければ見分けられない。山札に置いたまま見せるカードを足す時は、この表に1行足す。足し忘れると検査が落ちる。捨て札の全部を見せる手順は、`may_show` が同じようにルールから決める（Bad Omens が山札に置いた Copper が2枚に満たない時だけ）。手札を公開する札（Bureaucrat、Cutpurse、Fear、Moat、City Quarter、Royal Blacksmith、Legionary）には表がない。ルールより多く手札を公開する誤りは、この検査では見つからない。
   - 人なら覚えていられて状態が持たないものは、上の `Nowhere` の札（山札のどこかにあると知っている札）と、同じ種類の札が捨て札に2枚あると分かる場合（一番上の札と前から知っていた札が別の札だと分かる時）である。
 - 判定の順（`read_apart`、`obscheck.rs`）: 観測が違い、山札と脇の札の印のほかにも `visible` か読みに違いがあり、その印に説明のないもの（`marked_unshown`）がなければ通る。違いがその印だけか、説明のない印があれば `the marks of a deck or of the set-aside cards tell the worlds apart, and no act of the step showed the viewer why` で落ちる。観測が等しく、`visible` が等しく、読みの違いが `forgotten` の落とす項目だけなら通る（`forgotten` と数える）。そのほかで、二つの状態が等しければ `the reads of the step differ on equal states` で落ち、状態が違えば `the viewer can tell, the observations agree` で落ちる。前者は、読みが状態の持たないものを読んでいるか、エンジンが手の途中で見せたものを記録していないか、どちらも起こりうるので、組を読んでから直す側を決める。後者は、漏れか、観測が写していないものがあることを指す。縮めたテストも `step_both` と同じ `read_apart` を使う。
 - 相手の手札を共有する組（`hand_worlds`）: 二つの世界の相手の手札が違うと、相手が札を使う手は、両方の手札に同じ札がある時しか比べられない。`hand_worlds` は、対局を進めて相手が札を使える Action の決定で止め、見る側の観測を determinize した状態と、その相手の手札以外の隠れた札（捨て札の隠れた札、見る側の見ていない位置、山札の未知の部分）を配り直した状態を組にする。2つの観測が元と等しいことを確かめてから、同じ検査で進める。テスト `two_worlds_sharing_the_other_player_s_hand_observe_the_same_until_told_apart`。
@@ -1514,14 +1515,17 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 40（`SEASIDE_POOL`）: プール 37 と、Bazaar、Fishing Village、Merchant Ship、Wharf、Cutpurse、Salvager、Warehouse、Lookout、Sea Chart、Tactician、Sea Witch、Tide Pools、Astrolabe。10 山を 46 種から引くので、13 種はそれぞれ約5局に1局の王国に入る。37 までのプールの対局は変わらない。
 - 自己検査のプール 42（`MAT_POOL`）: プール 40 と Island、Native Village、Haven、Treasure Map。それより小さい番号のプールの対局は変わらない。
 - 独立の記録（`MatRecord`、`selfcheck/mats.rs`）: 選択と公開のログから、各マットと Haven の群にあるはずの札を数え、1手ごとに区画と比べる。Treasure Map は、この札と手札の札の2枚の廃棄と Gold の獲得の数を比べる。
+- 自己検査のプール 45（`EMPIRES_POOL`）: プール 40 と、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Event の Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Event の Advance、Banquet。Event はほかの引きの後に、王国に残るランドスケープの数（全部で 6 まで）を上限に、0 を含めて一様に選んだ数だけ引くので、40 までのプールの対局は変わらない。このプールから生成した王国は準備が断らない。Event の行は `plan` と `cont` が 0 で、廃棄する Event は `trashes` が 1 である。積みが `STACK_CAP` を超える組になるランドスケープは、生成（`with_ways`）が足さない。プール 45 の王国 20,000 の `stack_bound` の最大は 280 で、準備が断る王国はない（テスト `no_drawn_kingdom_of_pool_45_passes_a_capacity`）。
 - 自己検査のプール 49（`PLUNDER_POOL`）: プール 40 と、Silver Mine、Tools、Pilgrim、Maroon、Swamp Shacks、Pendant、Crucible、Figurine、First Mate、King's Cache、Rope、Longship、Enlarge。40 までのプールの対局は変わらない。
 - 自己検査のプール 51（`HINTERLANDS_POOL`）: プール 40 と 41 の札と、追加の仕組みが要らなかった Hinterlands の Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway の 11 種。Highway は使うたびに `Turn::cheaper` を 1 増やし、`State::cost_of` が引く。版 4 の行にその列がないので、`encode::check_setup` は Highway のある対局を拒む。自己検査は、ログの使用から数えた Highway の数と、各札のコスト（印刷のコストから Highway の数と Cheap を引いた値）を購入の決定で比べる。Develop と Wheelwright が出す獲得の候補の Potion は、廃棄か捨てた札の Potion と突き合わせる。そのターンの最初の Crossroads の +3 Actions を、手札と Throne Room の使用の直後に比べる（Way のある対局は除く）。
 - 独立の記録（`CountRecord`）: Plunder の札が1手で得るコイン、Buy、Action と引く枚数を、前後の状態と公開のログから、カードのコードと別に数える（Pendant、Crucible、Figurine、Maroon、Swamp Shacks、First Mate）。Silver Mine、Tools、Enlarge が獲得できる札も同じく確かめる。手の中で効果が終わらない時（窓や後の手順が残る時）、1手が Clean-up まで進んだ時、同じ決定がもう一度尋ねられる時は、数を比べない。
+- 独立の記録（`EmpiresRecord`）: 上の Empires の札か Event がある対局で、選択と公開のログから数える。与える勝利点トークンは、対局の終わりに `TrashRecord` が Tomb の分と合わせて比べる。Event の購入で得る札、手札から使った5枚と Sacrifice の廃棄と Event の購入で変わる Action、Buy、コイン、引いた枚数、Royal Blacksmith が捨てた Copper は、1手ごとに比べる。Advance と Banquet で選んで得る札は、種別とコストの上限を比べる。Legionary は、Gold を公開したことと、相手が手札を2枚にするまで捨ててから1枚引いたことを、ログの順と枚数で比べる（捨てと引きは、Moat を公開した相手を除く）。自分で働く札（Rats、Squire、Hunting Grounds、Catacombs の廃棄、Lost City と Port の獲得）がログにある手は、得た札と、ターンの数と引いた枚数を比べない。窓の決定で止まった手と、Way のある対局の使用は比べない。
+- Debt の記録（`DebtRecord`）: 全部の対局で、購入と返済の手だけから各プレイヤーの Debt を数え、1手ごとに比べる。購入は、そのターンを操る人に印刷の Debt を足す。返済は手番の人から 1 を引く。手番の人が Debt を持つ間の購入は失敗にする。
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。Rope と Enlarge が次のターンの始めに廃棄する枚数は、その札を名指す答えから数える。場の Throne Room か King's Cache が使った Duration に効果が残る間は、使った側の札も場にあることをターンの始めに確かめる（Tactician は除く）。
 - 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
-- 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（Druid か Tactician がある）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
-- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。次の組が同じ対局に入るのはこのプールだけである。Werewolf と Seaside や Alchemy の札。プール 44 の9枚や mat の4枚と、Druid、Alchemy、Intrigue、Hinterlands の札。プール 46（Adventures）、47（Menagerie）、49（Plunder）、51、52 で足した札と6つの Way のうち、違うプールで足したものどうし。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
+- 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（自己検査の `Game::step` の `records` と `OwedRecord::reads_moves`）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
+- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。番号のあるプールが一緒に持たない札の組が同じ対局に入るのは、このプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
 - 自己検査のプール 52（`INTRIGUE_POOL`）: プール 40 と 41 の札と、Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier。40 と 41 までのプールの対局は変わらない。
 - Intrigue の記録: Duke の点は持ち札の Duchy の枚数から数え直す。Harem、Mill、Nobles の点も数え直しに入る。Swindler の廃棄は選択ではないので、`TrashRecord` は Attack が届いた回ごとに、相手の山札か捨て札に札があれば1枚の廃棄が起きるはずと数える。届いた回はエンジンの Attack の繰り返し（`EachOther`）が測定の時だけ書き出すもの（`Steps::take_hits`）を読み、札の行いは読まない。捨てるだけの誤りと2枚廃棄する誤りは、終わりの廃棄置き場の枚数との食い違いになる。Potion を含むコストは、Ironworks を `COINS_ALONE`、Replace と Upgrade を `TRASH_TO_GAIN` に入れて見る。
@@ -1617,13 +1621,13 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ## 符号化の行の単位
 
-行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国の全部を、学習側が遊べる。`VERSION` は 4 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 4」の節にある。
+行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国のうち、`encode::check_setup` が拒むもの（行に欄がないカードのある王国。[batch-and-python.md](batch-and-python.md) の「版 4」）を除いて、学習側が遊べる。`VERSION` は 4 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 4」の節にある。
 
 ### 決めたこと
 
 - 観測の読み手はどれも公開の状態をそのまま返し、`State` の欄は変えない。行のための読み手は、`Observation::debt(p)`、`Observation::landscapes()`、ターンの読み手（`actions`、`buys`、`coins`、`potions`、`bought`、`outpost_turn`、`possessed_turn`、`previous_turn_same_player`、`outpost_played`、`no_action_buys`、`envious_treasure`、`cleanup_draw`、`plays`）である。ターンの種類は2つの真偽の読み手にした。`TurnKind` は crate の外に出していない。
 - 区画は Possession の廃棄置き場の 2 つ（`Zone::PossessedTrash`）を含む 16 である。行は 3,114 個である。
-- `check_setup` はランドスケープを拒まない。
+- `check_setup` が拒むランドスケープは、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth である。
 - ランドスケープのために合法手の欄は足さない。Way の選択は、ターンの構造が `step` 2 で尋ね、合法手は Stop と Way のカード番号の 2 つである。Event を買う答えは、Buy の決定の合法手にカード番号で並ぶ。どちらもテストが行で確かめる。
 
 ### 速さ（`actor_row` の中央値）

@@ -1592,7 +1592,8 @@ fn pay(s: &mut State, cost: Cost) {
 }
 
 /// Buying an Event is not a gain and moves no card: the purchase is logged for both players, and
-/// the Event's hook plans what it does (Inheritance). Its cost has no Debt or Potion yet.
+/// the Event's hook plans what it does (Inheritance). A Debt in its cost becomes Debt tokens
+/// (`pay`); no Event this engine runs has a Potion cost.
 fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
     let id = s.landscape_id(index);
     pay(s, info(id).cost.unwrap_or_default());

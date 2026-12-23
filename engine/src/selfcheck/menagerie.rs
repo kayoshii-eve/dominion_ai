@@ -8,7 +8,7 @@
 use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Types};
+use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::{Heir, State};
 use crate::turn::{EngineFrame, Phase, TurnKind, When};
 use crate::view::{Entry, Play};
@@ -38,8 +38,6 @@ pub(super) struct MenagerieRecord {
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
-    /// The Highways that lower the turn's costs (`TurnCounts`).
-    pub(super) highways: u8,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
     /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
@@ -83,24 +81,17 @@ impl MenagerieRecord {
         self.take_horses(u8::from(horse));
     }
 
-    /// One answer, the agent's or the run loop's own.
-    pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice) {
+    /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
+    pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
-            (Asker::Card(id::SCRAP), 0, Choice::Card(card)) => {
+            (Asker::Card(id::SCRAP), 0, Choice::Card(_)) => {
                 if self.scrap.is_some() {
                     self.wrong = Some("a Scrap trashed again with picks of the last still to go");
                 }
-                let cheap = s
-                    .landscapes
-                    .traits
-                    .as_slice()
-                    .iter()
-                    .any(|&(pile, i)| s.landscape_id(i) == id::CHEAP && s.id(pile) == card);
-                let coins = info(card).cost.map_or(0, |c| c.coins).saturating_sub(self.highways + u8::from(cheap));
                 self.gives.get_or_insert_default();
-                match coins {
+                match named.map_or(0, |(_, cost)| cost.coins) {
                     0 => {}
                     n if n >= ALL_SIX => self.all_six = true,
                     n => self.scrap = Some((0, n)),

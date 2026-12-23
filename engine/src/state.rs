@@ -2,7 +2,7 @@
 
 use crate::card::TraitRule;
 use crate::cards::Impl;
-use crate::decision::GameResult;
+use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
@@ -170,19 +170,21 @@ impl State {
         n
     }
 
-    /// Cards at `at` with type `t` (Crossroads: Victory cards in hand).
-    pub(crate) fn count_of_type(&self, at: Loc, t: Types) -> u8 {
-        let mut n = 0u8;
-        self.zones.kinds_in(at, Slot::FIRST, &mut |k| {
-            if self.types_of(k).has(t) {
-                n = n.saturating_add(self.zones.count(at, k));
-            }
-        });
-        n
-    }
-
     pub(crate) fn count(&self, at: Loc, card: Slot) -> u8 {
         self.zones.count(at, card)
+    }
+
+    /// Cards of `at` that have type `t` now, at most 255 (City Quarter the Actions, Crossroads the
+    /// Victory cards held).
+    pub(crate) fn count_of(&self, at: Loc, t: Types) -> u8 {
+        let of_type = self.kinds.slots().filter(|&k| self.types_of(k).has(t));
+        of_type.fold(0, |n: u8, k| n.saturating_add(self.count(at, k)))
+    }
+
+    /// The types and the cost, as they are now, of the card the choice names.
+    pub(crate) fn named(&self, c: Choice) -> Option<(Types, Cost)> {
+        let Choice::Card(card) = c else { return None };
+        self.slot_of(card).map(|k| (self.types_of(k), self.cost_of(k)))
     }
 
     pub(crate) fn size(&self, at: Loc) -> u16 {

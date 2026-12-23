@@ -1207,13 +1207,13 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
     (cards.total() > 0).then_some(Shown { verb, player, cards, moved: 0, at: None })
 }
 
-/// The cards whose instructions show everybody the top cards of a deck and leave them there for
-/// their effect to read, and how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5,
-/// Dominion-Adventures-Rules p.13, `docs/rules/cards/intrigue.md`). Written from the rules, not read from the card files: a card
-/// that shows what it should only look at, or shows more, does so in the steps and in the log
-/// alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 4] =
-    [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::MAGPIE, 1), (id::WISHING_WELL, 1)];
+/// The cards whose instructions show everybody the top cards of a deck and leave them there, and
+/// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Dominion-Adventures-Rules p.13, Empires
+/// rulebook p.8 as later changed, `docs/rules/cards/intrigue.md`). Written from the rules, not read
+/// from the card files: a card that shows what it should only look at, or shows more, does so in the
+/// steps and in the log alike, and this list is what tells it from a card that may.
+const REVEALS_IN_PLACE: [(CardId, u8); 5] =
+    [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::MAGPIE, 1), (id::CHARIOT_RACE, 1), (id::WISHING_WELL, 1)];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
 /// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
@@ -4692,8 +4692,8 @@ mod tests {
                 .map(|e| e.at)
                 .collect()
         };
-        let at: [Vec<Option<u16>>; 2] = [shows(id::SENTRY), shows(id::WILL_O_WISP)];
-        assert_eq!(at, [vec![], vec![Some(1)]]);
+        let at: [Vec<Option<u16>>; 3] = [shows(id::SENTRY), shows(id::WILL_O_WISP), shows(id::CHARIOT_RACE)];
+        assert_eq!(at, [vec![], vec![Some(1)], vec![Some(1)]]);
     }
 
     /// The Sun's Gift discards one of the four cards looked at from under a top everybody knows: the
