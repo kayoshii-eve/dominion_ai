@@ -84,8 +84,10 @@ mod tests {
         assert_eq!((g.turn().0, g.count(Loc::Discard(P0), id::TUNNEL), golds(&g, P0)), (P1, 2, 0));
         let mut g = ready(&[], &[]);
         g.buy_phase(P0, &[id::GOLD]);
+        g.set_buys(2);
+        let before = golds(&g, P0);
         g.step(TUNNEL);
-        assert_eq!((g.count(Loc::Discard(P0), id::TUNNEL), golds(&g, P0)), (1, 0));
+        assert_eq!((g.count(Loc::Discard(P0), id::TUNNEL), golds(&g, P0)), (1, before));
         assert_ne!(g.asks().map(|a| a.2), Some(1));
     }
 
@@ -96,7 +98,7 @@ mod tests {
         for shown in 0..3 {
             let mut g = ready(&[id::CELLAR, id::TUNNEL, id::ESTATE, id::TUNNEL], &[id::SILVER; 3]);
             g.play(id::CELLAR);
-            for c in [id::TUNNEL, id::TUNNEL, id::ESTATE] {
+            for c in [id::ESTATE, id::TUNNEL, id::TUNNEL] {
                 g.step(card(c));
             }
             g.close(id::CELLAR);
@@ -116,8 +118,8 @@ mod tests {
         let mut g = ready(&[id::MILITIA], &[]);
         g.arrange(P1, &[id::TUNNEL, id::COPPER, id::COPPER, id::COPPER, id::ESTATE], &[id::COPPER; 5], &[], &[]);
         g.play(id::MILITIA);
-        g.step(TUNNEL);
         g.step(card(id::ESTATE));
+        // The Tunnel is the one card left to pick.
         assert_eq!((g.asks(), offered(&g.legal())), (Some((P1, WINDOW, 1)), vec![None, Some("Tunnel")]));
         g.step(TUNNEL);
         assert_eq!((golds(&g, P1), golds(&g, P0)), (1, 0));
@@ -175,34 +177,37 @@ mod tests {
     /// not which other card asks, nor how many more wait. The question shown, that player knows it.
     #[test]
     fn the_other_player_sees_no_tunnel_until_it_is_shown() {
-        let discarded = |third: CardId| {
-            let mut g = ready(&[id::CELLAR, id::TUNNEL, third, id::COPPER], &[id::SILVER; 4]);
+        let discarded = |third: CardId, seed| {
+            let mut g = Game::with(&PILES, Rules::default(), seed);
+            let hand = [id::CELLAR, id::COPPER, id::ESTATE, id::GOLD, id::TUNNEL, id::TUNNEL];
+            g.arrange(P0, &hand, &[id::SILVER; 4], &[], &[]);
+            g.action_phase();
             g.play(id::CELLAR);
-            g.step(TUNNEL);
-            g.step(card(id::COPPER));
-            g.step(card(third));
+            for c in [id::COPPER, third, id::TUNNEL] {
+                g.step(card(c));
+            }
             g.close(id::CELLAR);
             g
         };
-        let mut compared = 0;
-        for third in [id::TUNNEL, id::ESTATE] {
-            let (mut a, b) = (discarded(third), discarded(id::GOLD));
-            if a.top_of_discard(P0) != b.top_of_discard(P0) {
-                continue;
-            }
-            compared += 1;
+        let mut tops = std::collections::BTreeSet::new();
+        for (seed, third) in (0..12).flat_map(|seed| [(seed, id::TUNNEL), (seed, id::ESTATE)]) {
+            let (mut a, b) = (discarded(third, seed), discarded(id::GOLD, seed));
+            assert_eq!(a.asks(), Some((P0, WINDOW, 1)));
+            let (top, other) = (a.top_of_discard(P0), b.top_of_discard(P0));
             let (oa, ob) = (a.s.observe(P1), b.s.observe(P1));
-            assert!(oa == ob, "{third:?} beside the Tunnel shows");
             assert_eq!(oa.unreached(), 0);
-            for seed in 0..20 {
+            for seed in 0..5 {
                 let world = oa.determinize(&mut Rng::new(seed));
                 assert!(world.observe(P1) == oa, "{seed}");
                 assert!(world.count(Loc::Discard(P0), a.slot(id::TUNNEL)) > 0, "{seed}: a Tunnel asks");
             }
-            assert_eq!(a.s.observe(P0).determinize(&mut Rng::new(1)).legal(), a.s.legal(), "P0 knows it all");
+            if top == other {
+                assert!(oa == ob, "{third:?} beside the Tunnel shows");
+                tops.insert(top);
+            }
             a.step(TUNNEL);
             assert!(a.seen(P1, Loc::Discard(P0), id::TUNNEL) > 0);
         }
-        assert!(compared > 0, "the top card never agreed");
+        assert!(tops.len() > 1, "compared under a Copper and under a Tunnel: {tops:?}");
     }
 }

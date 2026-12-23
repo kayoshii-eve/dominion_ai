@@ -373,7 +373,12 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 245] = joined(&joined::<240>(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS), &TOKENS);
+pub const EVERY_CARD: [&str; 248] =
+    joined(&joined::<245>(&joined::<240>(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS), &TOKENS), &MOVED);
+
+/// The cards that move the card just gained, that name their own place of gain, and that act when
+/// discarded.
+const MOVED: [&str; 3] = ["Watchtower", "Den of Sin", "Tunnel"];
 
 const EVERY_CARD_BUT_EVENTS: [&str; 229] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
 
@@ -4422,12 +4427,12 @@ impl fmt::Display for Report {
                 t.games, t.together, t.most
             )?;
         }
-        let m = &self.moved;
-        if m.games > 0 {
+        let on = &self.moved;
+        if on.games > 0 {
             writeln!(
                 f,
                 "moved games={} trashed={} onto_deck={} on_deck_already={} tunnels={} shown={} dens={}",
-                m.games, m.trashed, m.decked, m.stayed, m.tunnels, m.shown, m.dens
+                on.games, on.trashed, on.decked, on.stayed, on.tunnels, on.shown, on.dens
             )?;
         }
         let o = &self.overlords;

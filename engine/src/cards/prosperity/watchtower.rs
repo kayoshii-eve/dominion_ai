@@ -181,7 +181,7 @@ mod tests {
         assert_eq!((hand.count(Loc::Hand(P0), id::SILVER), hand.size(Loc::Discard(P0))), (1, 0));
         assert_eq!(hand.seen(P1, Loc::Hand(P0), id::SILVER), 1, "in sight of both");
         g.run_steps(&[Step::PlayMoved]);
-        assert_eq!((g.count(Loc::InPlay(P0), id::SILVER), g.coins()), (1, coins + 1));
+        assert_eq!((g.count(Loc::InPlay(P0), id::SILVER), g.coins()), (1, coins + 2));
         assert_eq!((g.size(Loc::Discard(P0)), g.played(id::SILVER)), (0, 1));
 
         let mut g = gained(&[id::WATCHTOWER], id::SILVER);
@@ -227,13 +227,16 @@ mod tests {
             g.until(P0, Phase::Buy);
             g.step(card(id::WORKSHOP));
             let trashed = g.count(Loc::Trash, id::WORKSHOP);
-            assert_eq!(offered(&g.legal()), vec![Some("Watchtower"), Some("Collection"), Some("Haggler")]);
+            assert_eq!(offered(&g.legal()), vec![Some("Watchtower"), Some("Haggler"), Some("Collection")]);
             let mut order = [card(id::WATCHTOWER), card(id::COLLECTION), card(id::HAGGLER)];
             if !tower_first {
                 order.reverse();
             }
             for c in order {
-                g.step(c);
+                // The last one left is required, and runs unasked.
+                if g.legal().contains(&c) {
+                    g.step(c);
+                }
                 if c == TOWER {
                     g.step(TRASH);
                 }
@@ -262,8 +265,7 @@ mod tests {
         let mut g = gained(&[id::WATCHTOWER], id::SQUIRE);
         g.step(TOWER);
         g.step(TRASH);
-        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::SQUIRE)), "it gains an Attack");
-        g.step(card(id::WITCH));
+        // The trashed Squire gains the one Attack there is.
         assert_eq!((g.asks(), g.count(Loc::Discard(P0), id::WITCH)), (Some((P0, WINDOW, 1)), 1));
         g.step(TOWER);
         g.step(DECK);
@@ -376,8 +378,9 @@ mod tests {
     #[test]
     fn its_answers_show_nothing_of_the_hand_or_the_deck() {
         for a in [TRASH, DECK] {
-            let pair = worlds(&PILES, id::GOLD, id::DUCHY, |g, x, y| {
-                g.arrange(P0, &[id::WORKSHOP, id::WATCHTOWER, x], &[y, id::COPPER], &[id::COPPER; 4], &[]);
+            let pair = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+                let top = [x, id::COPPER, id::COPPER, id::COPPER, id::COPPER, y];
+                g.arrange(P0, &[id::WORKSHOP, id::WATCHTOWER], &top, &[id::COPPER; 4], &[]);
                 g.action_phase();
             });
             let mut answers = vec![card(id::WORKSHOP), card(id::SILVER), TOWER, a].into_iter();

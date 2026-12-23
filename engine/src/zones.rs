@@ -4564,7 +4564,7 @@ mod tests {
             let totals = w.fx.z.census();
             assert_eq!(totals.total(), 305);
             let mut done = 0;
-            while done < 150 {
+            while done < 160 {
                 // One verb twice as often: it needs a card of its kind leaving play.
                 let v = match w.below(VERBS.len() + 1) {
                     n if n == VERBS.len() => VERBS.iter().position(|&v| v == "ReturnFromPlay").expect("listed"),
@@ -4596,7 +4596,7 @@ mod tests {
         let mut per_verb = [0u32; VERBS.len()];
         for seed in 0..1000 {
             let mut w = Walk::new(seed);
-            for _ in 0..80 {
+            for _ in 0..90 {
                 let v = w.below(VERBS.len());
                 if w.gone(v) {
                     per_verb[v] += 1;

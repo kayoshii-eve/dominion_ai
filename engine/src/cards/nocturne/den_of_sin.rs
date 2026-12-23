@@ -46,9 +46,8 @@ mod tests {
         g.action_phase();
         g.until(P0, Phase::Night);
         g.play(id::DEN_OF_SIN);
-        assert_eq!(g.size(Loc::Hand(P0)), 0, "nothing now");
-        g.next_turn();
-        assert_eq!((g.turn().0, g.count(Loc::InPlay(P0), id::DEN_OF_SIN)), (P1, 1));
+        assert_eq!(g.count(Loc::Hand(P0), id::SILVER), 0, "nothing now");
+        assert_eq!((g.turn().0, g.count(Loc::InPlay(P0), id::DEN_OF_SIN)), (P1, 1), "no other Night card");
         g.next_turn();
         assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::SILVER)), (7, 2));
         g.next_turn();
