@@ -358,8 +358,9 @@ mod tests {
     /// read.
     #[test]
     fn every_trigger_at_a_trash_is_read_or_known() {
-        // Market Square is read at the window it is chosen in (`see`); Tomb moves no card.
-        let known = [id::MARKET_SQUARE, id::TOMB];
+        // Market Square is read at the window it is chosen in (`see`); Tomb and Nomads move no
+        // card, and Nomads' coins are `villages::gave`'s.
+        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {
