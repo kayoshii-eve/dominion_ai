@@ -30,7 +30,7 @@ mod tests {
     use crate::selfcheck::kit::*;
     use crate::turn::Step;
 
-    const PILES: [&str; 8] = ["Tunnel", "Cellar", "Militia", "Rabble", "Watchtower", "Vault", "Library", "Oasis"];
+    const PILES: [&str; 9] = ["Tunnel", "Cellar", "Militia", "Rabble", "Watchtower", "Vault", "Library", "Oasis", "Vassal"];
     const TUNNEL: Choice = Choice::Card(id::TUNNEL);
     const WINDOW: Asker = Asker::Turn(Phase::Action);
 
@@ -147,6 +147,16 @@ mod tests {
         g.run_steps(&[Step::DiscardFromDeck { player: P0, i: 0 }]);
         g.run_steps(&[Step::Draw { player: P0, left: 9, kind: crate::turn::Drawing::UpTo }]);
         assert_ne!(g.asks().map(|a| a.2), Some(1), "{:?}", g.asks());
+    }
+
+    /// Vassal waits for the card it discards while Tunnel asks: that card is in the other player's
+    /// observation too.
+    #[test]
+    fn a_vassal_waits_over_the_window_for_a_card_both_see() {
+        let mut g = ready(&[id::VASSAL], &[id::TUNNEL, id::COPPER]);
+        g.play(id::VASSAL);
+        assert_eq!(offered(&g.legal()), vec![None, Some("Tunnel")]);
+        assert_eq!(g.s.observe(P1).unreached(), 0);
     }
 
     /// Its Gold is a gain, which a Watchtower answers.

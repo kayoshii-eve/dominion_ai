@@ -225,12 +225,12 @@ impl By {
 /// `moved` saturates at 255: the engine reads it only as zero or non-zero, or as a small count.
 /// The player's log holds the whole number (`zones::Done`).
 /// The outcome lives until its continuation takes it, which is after the window its step opened: a
-/// decision there (Tomb's, over a Treasure Map or a card Locusts trashed) holds one. A move that
-/// opens a window is public (`moved_with_window`), and such a step moved its card face up
-/// (`Step::shows_its_card`), so both players know it. No game that setup accepts holds the outcome
-/// of another step at a decision point; its `card` may name a card the other player may not know,
-/// and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds` of
-/// `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
+/// decision there (Tomb's, over a Treasure Map or a card Locusts trashed; Tunnel's, over the card
+/// Vassal discarded) holds one. A move that opens a window is public (`moved_with_window`), and such
+/// a step's card is in sight of both players (`Step::shows_its_card`). No game that setup accepts
+/// holds the outcome of another step at a decision point; its `card` may name a card the other
+/// player may not know, and `frame.rs` declares it unreached (`Hidden::unreached`, in the `Holds`
+/// of `EngineFrame::Deliver`): an observation that meets one counts it instead of hiding it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Outcome {
     pub(crate) moved: u8,
@@ -809,7 +809,7 @@ pub(crate) enum EngineFrame {
         repeats_last: bool,
     },
     /// Hands `outcome` to the `After` continuation directly below it (B10). `shown`: its card
-    /// moved face up (`Step::shows_its_card`), so every player knows it.
+    /// is in sight of both players (`Step::shows_its_card`).
     Deliver {
         outcome: Outcome,
         shown: bool,
@@ -2393,8 +2393,9 @@ fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, by: By, p
 }
 
 impl Step {
-    /// Whether the step moves or shows one card in sight of both players: a trash, a gain, or a
-    /// move of the card a window is about.
+    /// Whether the card of the step's outcome is in sight of both players: a trash, a gain, a
+    /// discard (of several together, the card is the one on top), or a move of the card a window
+    /// is about.
     fn shows_its_card(&self) -> bool {
         match self {
             Step::Trash { .. }
@@ -2402,7 +2403,13 @@ impl Step {
             | Step::Gain { .. }
             | Step::GainFromTrash { .. }
             | Step::TakeMoved { .. }
-            | Step::RevealMoved => true,
+            | Step::RevealMoved
+            | Step::Discard { .. }
+            | Step::DiscardFromDeck { .. }
+            | Step::DiscardTop { .. }
+            | Step::DiscardFromTop { .. }
+            | Step::DiscardSelected { .. }
+            | Step::DiscardAside { .. } => true,
             Step::MoveThis { to, .. } => *to == Loc::Trash,
             _ => false,
         }
