@@ -533,7 +533,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
     - 何枚かを一度に捨てる時の、一番上より下の札（Militia と Cellar）。一番上が同じで、下が違う世界で、観測は同じだが、ログには捨てた札の名前がある。
     - 手札や捨て札から山札の上へ置いた札（Harbinger と Artisan）。置いた札が違う世界で、観測は同じだが、ログには札の名前がある。
   - 観測が忘れることとログが覚えることの違いは、下の「止まった決定が相手に教えること」の表の、決定があること自体が示すことと同じ源から来る。まとめて進める環境の単位が、観測を作る決定点を選ぶ時、見てよいログにも同じ規則が要る。
-- `Event` は、選択（`Choice`）、山札の札（`Drew`）、捨て札の一番上（`Top`）、Boon と Hex（`Fate`）である。`Chance::card` は `DrawEvent::kind`（`DrawKind::Deck` と `DrawKind::Top`）で2つを分けて聞く。`Script` は、一番上を聞かれた時に山札の札を答えず、`Mismatch::Event` にする。
+- `Event` は、選択（`Choice`）、山札の札（`Drew`）、捨て札の一番上（`Top`）、Boon と Hex と Obelisk の山（`Fate`）である。`Chance::card` は `DrawEvent::kind`（`DrawKind::Deck` と `DrawKind::Top`）で2つを分けて聞く。`Script` は、一番上を聞かれた時に山札の札を答えず、`Mismatch::Event` にする。
 - `Drew` と `Top` は札を持たなくてよい（`card: None`）。札のない出来事は、そこで札が決まったことだけを言い、`Script` は別の乱数（`fallback_seed`）で答える。別の乱数は、ログにある結果でも毎回1回進める。そのため、シード `s` の乱数で記録したログは、`fallback_seed` が `s` なら、どの結果を抜いても同じ対局に戻る。別のシードでは、ほぼ最後まで届かない。PR 18 のレビュー役が、引きの3つに1つの札を抜き、別のシードで再生した 2,000 局は、1 局も最後まで届かなかった。止まった所は、ログの札が埋めた山札にない（`Mismatch::Draw`）が 1,492 局、選択が合法でなくなった（`Mismatch::Choice`）が 473 局、出来事の種類が合わない（`Mismatch::Event`）が 35 局だった（レビュー役の追跡しないテスト、シード 70000 から 71999）。この単位の数は下の「確かめたこと」にある。
 - 痕跡なしに抜けた引きは、同じプレイヤーの次の引きと区別できない。人の対局のログは一人のプレイヤーの視点で書かれたログで、`GameLog` とは別のものである。再生の前に、相手の見えない引き1枚ごとに `Drew` を1つ置き、その札を後の公開の出来事（使った札、捨て札の一番上、公開）から埋める必要がある。別の乱数で埋めると、上のとおり、ログにある札を山札が持たずに止まる。別の乱数は、シードで記録したログを、札を抜いても再生できるようにするだけである。サイトのログを読む道具は後の作業である。
 - `replay` は、最初に合わないところを、`events` の中の位置で返す。ログの札がその時点の山札にない（`Mismatch::Draw`）、出来事の種類、プレイヤー、決める人が違う（`Event`）、選択が合法でない（`Choice`）、ログと対局の長さが違う（`Length`）。
@@ -566,11 +566,11 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 ### 形と作り方
 
 - `PlayerLog` は `GameLog` と別の型で、見る側（`viewer`）と `Entry` の列だけを持つ。`GameLog::seen_by(viewer)` が作る。片方を受け取るコードは、もう片方を読めない。
-- `GameLog` の出来事は選択と偶然の結果だけで、何が動き、誰が見たかを持たない。そこで `seen_by` は対局を再生し、その間にエンジンが報告する行い（`Journal`）から作る。エンジンは、`Zones::apply` で札を動かすたび、`Zones::enter_play` で札を場に出すたび、札をその場で使うたび（Throne Room の2回目以降の使用と Royal Carriage の再使用は `EngineFrame::NextPlay` と `Step::Replay`、Band of Misfits と Overlord が Supply の札を置いたまま使うのは `Step::PlaySupply`。`turn.rs` の `played_in_place`）、Boon と Hex をめくるたびに、渡された `Chance` の `journal()` に行いを1つ書く。`journal()` の既定は `None` で、その時エンジンが足すのは、1 回の移動、1 回の場に出す行いにつき `journal()` の呼び出し 1 回（動的な呼び出しで、`None` を返すだけ）と、その `Option` の判定だけである。区画の写し、確保、文字列の組み立てはない。呼び出しそのものは `Chance` の中に記録があるので、なくせない。この費用を `speed play 31 10000 1 7` で測った（1 スレッド、同じ状態で 3 回ずつ、呼び出しを外した写しと交互ではなく続けて）。1 秒あたりの決定は、呼び出しがある時 927,346、931,057、931,898、外した時 935,860、940,944、948,056 で、差はおよそ 1%。`State` には何も足していない（`Copy` のまま、大きさも同じ）。記録を `GameLog` の横に別に持つ形は取らなかった。再生は `GameLog` だけで決まるので、再生しながら読めば、記録と食い違うことがない。`GameLog` の公開の形は変わらない（`seen_by` を足しただけ）。
+- `GameLog` の出来事は選択と偶然の結果だけで、何が動き、誰が見たかを持たない。そこで `seen_by` は対局を再生し、その間にエンジンが報告する行い（`Journal`）から作る。エンジンは、`Zones::apply` で札を動かすたび、`Zones::enter_play` で札を場に出すたび、札をその場で使うたび（Throne Room の2回目以降の使用と Royal Carriage の再使用は `EngineFrame::NextPlay` と `Step::Replay`、Band of Misfits と Overlord が Supply の札を置いたまま使うのは `Step::PlaySupply`。`turn.rs` の `played_in_place`）、Boon と Hex をめくるたび、準備で Obelisk の山を引くたびに、渡された `Chance` の `journal()` に行いを1つ書く。`journal()` の既定は `None` で、その時エンジンが足すのは、1 回の移動、1 回の場に出す行いにつき `journal()` の呼び出し 1 回（動的な呼び出しで、`None` を返すだけ）と、その `Option` の判定だけである。区画の写し、確保、文字列の組み立てはない。呼び出しそのものは `Chance` の中に記録があるので、なくせない。この費用を `speed play 31 10000 1 7` で測った（1 スレッド、同じ状態で 3 回ずつ、呼び出しを外した写しと交互ではなく続けて）。1 秒あたりの決定は、呼び出しがある時 927,346、931,057、931,898、外した時 935,860、940,944、948,056 で、差はおよそ 1%。`State` には何も足していない（`Copy` のまま、大きさも同じ）。記録を `GameLog` の横に別に持つ形は取らなかった。再生は `GameLog` だけで決まるので、再生しながら読めば、記録と食い違うことがない。`GameLog` の公開の形は変わらない（`seen_by` を足しただけ）。
 - `Journal` も公開の型だが、外から読む関数を持たない。読むのは `seen_by` と、自己検査の記録が行いを起きた順に読む `in_order_seen_by` だけで、後者をプレイヤーに渡さない。
 - 1 手（一つの決定から次の決定まで）の行いのうち、同じプレイヤーの同じ動詞は、最初の位置に 1 つの項目にまとめる（札は並べ替え、枚数は足す）。手をまたいでも、隣り合う同じ項目はまとめる。ただし、前の項目の一番上（`top`）がその項目の札に出ていない時は、まとめると見た札が消えるので、別の項目のまま残す（`append`）。観測は、1 手で同じ区画に入った札の順も、Throne Room で 2 回使った Bandit がどの札をどちらで公開したかも持たない。二つの世界の検査は、まとめる前の形で、まさにこの違いで落ちた（相手の Possession のターンに引いた 2 枚の順、Bandit が公開した 2 枚の順、Throne Room の Bandit の分け方）。
 - 1 手の中の移動の項目は、まとめた後で、動詞の固定の順（`view.rs` の `rank`、順を書いた 1 か所）、同じ動詞ならプレイヤーの順に並べる。行いの起きた順にも、動詞の最初の行いの位置にも従わない。Throne Room で 2 回使った Bandit は、Silver を 1 回目で廃棄する世界と 2 回目で廃棄する世界で、廃棄と捨てる項目の順が逆になる。観測はどちらの回かを持たないので、最初の行いの位置に置くと、観測が等しい二つの世界でログが違ってしまう（`obscheck 3000 5 60000 20262001 1000` の 16248 組目で見つかった。CI の大きさ 500 組には届かない）。順は、1 つの動詞の普通の 1 回の行いが読める順にした（Clean-up、シャッフル、引く、見る・公開、廃棄、獲得、捨てる、山札に置く）。
-- 1 手の項目の並び（`sort_moved`）: 位置を持つ項目（札を使う項目と Boon と Hex の項目）が先に、エンジンが行った順に並び、その後にまとめて並べた移動の項目が続く。使うことと Boon と Hex は公開なので、その順も公開である。移動の項目を使う項目の間に戻すと、隠れた札の中から見つけた札を使うカード（公開や山札の上から札を見つけて使う）では、その位置が隠れた札の並びで変わりうるので、後ろにまとめる。確かめる手は（`view.rs` のテスト `a_step_s_plays_come_first_in_the_engine_s_order_then_its_moves` の 3 つの手：Throne Room で Village、Throne Room で Bandit、Overlord で Supply の Smithy）。
+- 1 手の項目の並び（`sort_moved`）: 位置を持つ項目（札を使う項目、Boon と Hex の項目、Obelisk が山を引いた項目）が先に、エンジンが行った順に並び、その後にまとめて並べた移動の項目が続く。使うこと、Boon と Hex、Obelisk の引いた山は公開なので、その順も公開である。移動の項目を使う項目の間に戻すと、隠れた札の中から見つけた札を使うカード（公開や山札の上から札を見つけて使う）では、その位置が隠れた札の並びで変わりうるので、後ろにまとめる。確かめる手は（`view.rs` のテスト `a_step_s_plays_come_first_in_the_engine_s_order_then_its_moves` の 3 つの手：Throne Room で Village、Throne Room で Bandit、Overlord で Supply の Smithy）。
 
 ### 表（相手が見るもの）
 
@@ -585,7 +585,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 | 見た札を山札の上で並べ替える（`PlaceKnown`） | 何も見えない。順は秘密の選択である |
 | 公開、獲得、廃棄、表向きの捨て札、場を離れる、場から山に戻る（Reckless、`Verb::ReturnFromPlay`）、脇に置く、Inheritance | 全部（札の名前） |
 | Event を買う（`Entry::Bought`） | 全部（誰が、どの Event か）。獲得の項目はない |
-| 札を使う（`Entry::Played` と `Play`：場に出す、場にある札をもう一度使う、Supply の札を置いたまま使う）、Boon と Hex | 全部。State を取る、返す（`Entry::State`）のも同じ。使用は、どの使い方か、Supply から使った時はその札も。Supply から使った札を使ったのは、その前の使う項目の札である（Supply の札を使うのはその札の指示で、自分の使用の直後に走る） |
+| 札を使う（`Entry::Played` と `Play`：場に出す、場にある札をもう一度使う、Supply の札を置いたまま使う）、Boon と Hex、Obelisk の引いた山 | 全部。State を取る、返す（`Entry::State`）のも同じ。使用は、どの使い方か、Supply から使った時はその札も。Supply から使った札を使ったのは、その前の使う項目の札である（Supply の札を使うのはその札の指示で、自分の使用の直後に走る） |
 
 数について: シャッフルと捨て札を調べる行い（Harbinger）の枚数は、その時の捨て札の枚数である。観測がすでにその枚数を持つ（相手の捨て札は `Observation::size(Zone::Discard(p))`、中身は `masked` の区画の大きさに隠れた枚数の欄 `hidden_discard` を足したもの）ので、ログは新しいことを足さない。
 
@@ -1528,7 +1528,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 45（`EMPIRES_POOL`）: プール 40 と、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Event の Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Event の Advance、Banquet。Event はほかの引きの後に、王国に残るランドスケープの数（全部で 6 まで）を上限に、0 を含めて一様に選んだ数だけ引くので、40 までのプールの対局は変わらない。このプールから生成した王国は準備が断らない。Event の行は `plan` と `cont` が 0 で、廃棄する Event は `trashes` が 1 である。積みが `STACK_CAP` を超える組になるランドスケープは、生成（`with_ways`）が足さない。プール 45 の王国 20,000 の `stack_bound` の最大は 280 で、準備が断る王国はない（テスト `no_drawn_kingdom_of_pool_45_passes_a_capacity`）。
 - 自己検査のプール 49（`PLUNDER_POOL`）: プール 40 と、Silver Mine、Tools、Pilgrim、Maroon、Swamp Shacks、Pendant、Crucible、Figurine、First Mate、King's Cache、Rope、Longship、Enlarge。40 までのプールの対局は変わらない。
 - 自己検査のプール 51（`HINTERLANDS_POOL`）: プール 40 と 41 の札と、追加の仕組みが要らなかった Hinterlands の Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway の 11 種。Highway は使うたびに `Turn::cheaper` を 1 増やし、`State::cost_of` が引く。版 4 の行にその列がないので、`encode::check_setup` は Highway のある対局を拒む。自己検査は、ログの使用から数えた Highway の数と、各札のコスト（印刷のコストから Highway の数と Cheap を引いた値）を購入の決定で比べる。Develop と Wheelwright が出す獲得の候補の Potion は、廃棄か捨てた札の Potion と突き合わせる。そのターンの最初の Crossroads の +3 Actions を、手札と Throne Room の使用の直後に比べる（Way のある対局は除く）。
-- 独立の記録（`CountRecord`）: Plunder の札が1手で得るコイン、Buy、Action と引く枚数を、前後の状態と公開のログから、カードのコードと別に数える（Pendant、Crucible、Figurine、Maroon、Swamp Shacks、First Mate）。Silver Mine、Tools、Enlarge が獲得できる札も同じく確かめる。手の中で効果が終わらない時（窓や後の手順が残る時）、1手が Clean-up まで進んだ時、同じ決定がもう一度尋ねられる時は、数を比べない。
+- 独立の記録（`CountRecord`）: Plunder の札が1手で得るコイン、Buy、Action と引く枚数を、前後の状態と公開のログから、カードのコードと別に数える（Pendant、Crucible、Figurine、Maroon、Swamp Shacks、First Mate）。Silver Mine、Tools、Enlarge が獲得できる札も同じく確かめる。手の中で効果が終わらない時（窓や後の手順が残る時）、1手が Clean-up まで進んだ時、同じ決定がもう一度尋ねられる時は、数を比べない。積みの下の札にすることが残る時（Reckless の2回目、Throne Room の次の使用、First Mate の引き）も、同じ手でそれが走るので比べない。
 - 独立の記録（`EmpiresRecord`）: 上の Empires の札か Event がある対局で、選択と公開のログから数える。与える勝利点トークンは、対局の終わりに `TrashRecord` が Tomb の分と合わせて比べる。Event の購入で得る札、手札から使った5枚と Sacrifice の廃棄と Event の購入で変わる Action、Buy、コイン、引いた枚数、Royal Blacksmith が捨てた Copper は、1手ごとに比べる。Advance と Banquet で選んで得る札は、種別とコストの上限を比べる。Legionary は、Gold を公開したことと、相手が手札を2枚にするまで捨ててから1枚引いたことを、ログの順と枚数で比べる（捨てと引きは、Moat を公開した相手を除く）。自分で働く札（Rats、Squire、Hunting Grounds、Catacombs の廃棄、Lost City と Port の獲得）がログにある手は、得た札と、ターンの数と引いた枚数を比べない。窓の決定で止まった手と、Way のある対局の使用は比べない。
 - Debt の記録（`DebtRecord`）: 全部の対局で、購入と返済の手だけから各プレイヤーの Debt を数え、1手ごとに比べる。購入は、そのターンを操る人に印刷の Debt を足す。返済は手番の人から 1 を引く。手番の人が Debt を持つ間の購入は失敗にする。
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。Rope と Enlarge が次のターンの始めに廃棄する枚数は、その札を名指す答えから数える。場の Throne Room か King's Cache が使った Duration に効果が残る間は、使った側の札も場にあることをターンの始めに確かめる（Tactician は除く）。
@@ -1615,7 +1615,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Horse の山: Will-o'-Wisp と同じ `Companion::Pile` で、Supply の外の 30 枚である。どの札が連れてくるかは、札の `COMPANIONS`（`horse::BRINGS`）だけが言う。何枚の札が連れてきても、準備は山を1つ置く。Horse は `Step::MoveThis`（`Plan::to_pile`）で場から山に戻り、場にない札は戻らない。
 - 後のターンの効果: Barge は次のターンの効果を決定の後で登録するので、使用の時の `Hook::lasts` を決定（`barge::Timing`）が持つ。場にない Throne Room がした2回目の使用は、登録しない（Q-0020）。
 - Scrap の利益は、カードの項の順に1つずつ選ぶ。利益の組ごとに道は1つである。
-- 容量: {Village} の上限（積み、保留効果、場の記録）は (5, 0, 1) で、1枚ずつ足すと Supplies (6, 0, 1)、Groom (7, 0, 1)、Scrap (9, 0, 1)、Hunting Lodge (6, 0, 1)、Paddock (7, 0, 1)、Barge (6, 2, 11) になる。プール 47 の王国 20,000 は準備が全部受け入れ、最大は (252, 14, 115) である（テスト `menagerie_bounds_and_the_kingdoms_setup_refuses`）。`State` の大きさは変わらない。
+- 容量: {Village} の上限（積み、保留効果、場の記録）は (5, 0, 1) で、1枚ずつ足すと Supplies (6, 0, 1)、Groom (7, 0, 1)、Scrap (9, 0, 1)、Hunting Lodge (6, 0, 1)、Paddock (7, 0, 1)、Barge (6, 2, 11) になる。プール 47 の王国 20,000 は準備が全部受け入れ、最大は (279, 14, 115) である（テスト `menagerie_bounds_and_the_kingdoms_setup_refuses`）。`State` の大きさは変わらない。
 - 自己検査のプール 47（`MENAGERIE_POOL`）: プール 40 と Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge。10 山を 52 種から引く。40 までのプールの対局は変わらない。
 - 独立の記録（`MenagerieRecord`）: Horse の山の枚数を、公開のログの使用と選んだ答えから数え、1手ごとに状態と比べる。Scrap が利益を尋ねる回数は、廃棄した札のコストを札の表と Cheap から数える。Scrap、Groom、Paddock、Hunting Lodge が増やす Action、Buy、コイン、Silver は手ごとに比べる。Groom が獲得した札の種別で足すものは、獲得の窓（Port の山など）が閉じた後に数える。Hunting Lodge で手札を引き直した時は、引き直しの直後の手札の枚数が、5 枚か、手札と山札と捨て札にあった枚数の少ない方であることを確かめる。引いた枚数と、まわりの使用（Vassal の Reckless の2回目など）が後で足せる手は比べない。
 - Barge の次のターンの選択は `OwedRecord` が数え、始まったターンの Buy と手札の枚数を比べる。
@@ -1666,7 +1666,7 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 - 観測の読み手はどれも公開の状態をそのまま返し、`State` の欄は変えない。行のための読み手は、`Observation::debt(p)`、`Observation::landscapes()`、ターンの読み手（`actions`、`buys`、`coins`、`potions`、`bought`、`outpost_turn`、`possessed_turn`、`previous_turn_same_player`、`outpost_played`、`no_action_buys`、`envious_treasure`、`cleanup_draw`、`plays`）である。ターンの種類は2つの真偽の読み手にした。`TurnKind` は crate の外に出していない。
 - 区画は Possession の廃棄置き場の 2 つ（`Zone::PossessedTrash`）を含む 16 である。行は 3,114 個である。
-- `check_setup` が拒むランドスケープは、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth である。
+- `check_setup` が拒むランドスケープは、勝利点トークンを与える Tomb、Dominate、Ritual、Wedding、Salt the Earth と、山の欄がない Obelisk である。
 - ランドスケープのために合法手の欄は足さない。Way の選択は、ターンの構造が `step` 2 で尋ね、合法手は Stop と Way のカード番号の 2 つである。Event を買う答えは、Buy の決定の合法手にカード番号で並ぶ。どちらもテストが行で確かめる。
 
 ### 速さ（`actor_row` の中央値）
@@ -1678,6 +1678,17 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 - 見る人のログ（`view.rs`）は行に入れない。形が学習側の作りに依る。
 - 待っている追加ターンの列、待っている効果、集合を選ぶ途中の札は行にない。一覧は batch-and-python.md の「版 4 が持たないもの」にある。
 - Way の選択が、どのカードのプレイについて尋ねているかは、行にない（フレームの欄）。
+
+## 得点だけの Landmark の単位
+
+規則は [cards/empires.md](../rules/cards/empires.md) の各項にある。動かすのは Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den である。
+
+- 得点: Landmark は `Behavior::SCORE` だけを持つ。`turn::score` が、対局の Landmark ごと、プレイヤーごとに1回呼ぶ。種別は印刷のもので読む（終了時は誰のターンでもないので、Inheritance の Estate は Action でない）。得点は 0 より下になる。
+- Obelisk の山: 準備が、王国の Action の山から1つを `Chance::fate`（`FateDeck::ObeliskPiles`、番号は王国の中の山の順）で引き、`Landscapes::obelisk` に山の種類で持つ。全員に見える（`Observation::obelisk`）。Action の山がない王国では持たない。分割された山と Ruins が動く時は、山の全部の種類を数える形に直す。
+- 符号化: 版 4 の行には Obelisk の山の欄がないので、`encode::check_setup` は Obelisk のある対局を拒む。ほかの 10 個は `landscapes` の欄だけで通る。
+- 容量: `RUNS` の行はどれも 0 で、上限も拒む王国も変わらない。
+- 自己検査のプール 57（`LANDMARK_POOL`）: プール 52 とこの 11 個。王国を引く最後に、Tomb と合わせて 2 つまでの Landmark を引くので、ほかのプールの対局は変わらない。
+- 独立の記録（`selfcheck/landmarks.rs`）: 区画ごとに数えた持ち札と Supply の枚数から点を数え直し、終了の得点と比べる。Obelisk の山が Action の Supply の山であることも確かめる。
 
 ## Prosperity の単位（その1）
 

@@ -1520,12 +1520,25 @@ impl Zones {
 
     /// Supply piles with no card left, each pile once however many kinds it holds.
     pub(crate) fn empty_supply_piles(&self) -> u8 {
-        let empty = |p: &&Pile| match p.order {
+        self.supply.piles.as_slice().iter().filter(|p| p.in_supply && self.emptied(p)).count() as u8
+    }
+
+    /// Whether kind `k` comes from a Supply pile with no card left.
+    pub(crate) fn from_empty_supply_pile(&self, k: Slot) -> bool {
+        let holds = |p: &&Pile| match p.order {
+            PileOrder::Uniform(u) => u == k,
+            PileOrder::Runs(ks) => ks.as_slice().contains(&k),
+            PileOrder::Shuffled { .. } => false,
+        };
+        self.supply.piles.as_slice().iter().filter(|p| p.in_supply).find(holds).is_some_and(|p| self.emptied(p))
+    }
+
+    fn emptied(&self, p: &Pile) -> bool {
+        match p.order {
             PileOrder::Uniform(k) => self.supply.counts.get(k) == 0,
             PileOrder::Runs(ks) => ks.as_slice().iter().all(|&k| self.supply.counts.get(k) == 0),
             PileOrder::Shuffled { top } => top.is_none(),
-        };
-        self.supply.piles.as_slice().iter().filter(|p| p.in_supply).filter(empty).count() as u8
+        }
     }
 
     /// Every card `p` has: hand, deck, discard pile, in play, the mats, the open set-aside group,
