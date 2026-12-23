@@ -9,7 +9,7 @@ from dominion.bots import BigMoneyGreening
 from dominion.selfplay import kingdoms
 from dominion.selfplay.collect import TURN_CAP
 from dominion.selfplay.search import Leaves, SearchConfig
-from dominion.selfplay.tokens import PLAYER_NUMBERS, tokenize
+from dominion.selfplay.tokens import SCENE_NUMBERS, tokenize
 from dominion.selfplay.tree import Tree
 
 QUIET = SearchConfig(simulations=48, noise_share=0)
@@ -89,13 +89,14 @@ def test_cards_the_deciding_player_cannot_see_change_nothing(env):
 
 def test_the_last_province_is_bought_when_it_wins_and_left_when_it_loses():
     env = dominion.VecEnv(64, 2, kingdom=kingdoms.split().draw(np.random.default_rng(1)), turn_limit=TURN_CAP)
-    policy, batch, points = BigMoneyGreening(2), env.reset(), PLAYER_NUMBERS.index("points")
+    policy, batch = BigMoneyGreening(2), env.reset()
+    mine, theirs = SCENE_NUMBERS.index("my_points"), SCENE_NUMBERS.index("other_points")
     tree, seen = Tree(SearchConfig(simulations=200, noise_share=0)), {True: 0, False: 0}
     for _ in range(400):
-        t = tokenize(batch.obs, batch.mask, TURN_CAP)
+        t = tokenize(batch.obs, batch.mask)
         supply = layout.get(batch.obs, "known")[:, layout.ZONES.index("supply")]
         left = (supply * (layout.get(batch.obs, "card") == PROVINCE)).sum(1)
-        ahead = np.rint(10 * (t.player_numbers[:, 0, points] - t.player_numbers[:, 1, points])) + 6
+        ahead = np.rint(10 * (t.scene_numbers[:, mine] - t.scene_numbers[:, theirs])) + 6
         offered = batch.mask[:, dominion.FIRST_CARD + PROVINCE] & (left == 1) & (layout.get(batch.obs, "turn_buys") == 1)
         rows = np.flatnonzero(offered & (ahead != 0))
         for row, s in zip(rows, tree.run(env.sample_game, rows, even, 1), strict=True):
