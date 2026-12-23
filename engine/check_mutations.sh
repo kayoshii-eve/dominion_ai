@@ -1756,7 +1756,7 @@ expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
 expect count_record_counts_the_pool_as_the_step_began "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let left = pool\(s\) \+ log\.iter\(\)\.map\(took\)\.sum::<i64>\(\);/let left = pool(before);/'" \
+  "edit src/selfcheck.rs 's/\.min\(could\);/.min(left);/'" \
   "a_maroon_can_draw_the_card_its_trashed_card_gained"
 expect count_record_counts_over_a_card_under_it "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \

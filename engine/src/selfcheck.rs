@@ -2189,14 +2189,7 @@ impl CountRecord {
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
         let coins = i64::from(s.turn.coins) - i64::from(before.turn.coins);
         let buys = i64::from(s.turn.buys) - i64::from(before.turn.buys);
-        // What a draw of the step could take: what the step drew and what deck and discard pile
-        // hold after it. A card gained before the draw (a trashed Squire's Attack) is among them.
-        let pool = |s: &State| i64::from(s.size(Loc::Deck(p))) + i64::from(s.size(Loc::Discard(p)));
-        let took = |e: &Entry| match *e {
-            Entry::Moved { player, verb: Verb::Draw, count, .. } if player == p => i64::from(count),
-            _ => 0,
-        };
-        let left = pool(s) + log.iter().map(took).sum::<i64>();
+        let left = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
         let wrong =
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
@@ -2210,8 +2203,12 @@ impl CountRecord {
             (Some((id::MAROON, 0)), Some((_, k))) => {
                 // A trashed Rats draws its trasher a card first (`cards/dark_ages.md`).
                 let rats = i64::from(before.id(k) == id::RATS);
-                let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
-                return wrong("the hand after Maroon", held(s), held(before) - 1 + drawn);
+                // What its draws could take: what they took and what deck and discard pile still
+                // hold. A card gained before them (a trashed Squire's Attack) is among these.
+                let kept = held(before) - 1;
+                let could = held(s) - kept + i64::from(s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)));
+                let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(could);
+                return wrong("the hand after Maroon", held(s), kept + drawn);
             }
             _ => {}
         }
@@ -7012,6 +7009,16 @@ mod tests {
             g.arrange(kit::P0, &[id::MAROON, id::RATS, id::COPPER], &[id::COPPER; 10], &[], &[]);
             assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::RATS)]).0, None, "{auto_single}");
         }
+    }
+
+    /// No other record of this kingdom reads the step's moves, so none are logged: the draw of
+    /// the last cards is counted from the states alone.
+    #[test]
+    fn a_maroon_that_draws_the_last_cards_is_counted_without_the_moves() {
+        let k = Kingdom::from_names(&["Maroon"], &[]).expect("the kit");
+        let mut g = kit::Game::of(k, Rules { auto_single: true }, 17);
+        g.arrange(kit::P0, &[id::MAROON, id::ESTATE, id::DUCHY], &[id::COPPER; 2], &[], &[]);
+        assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::ESTATE)]).0, None);
     }
 
     /// Maroon trashes a Squire with one card in deck and discard pile together: the Attack the
