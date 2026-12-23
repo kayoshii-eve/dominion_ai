@@ -1533,6 +1533,21 @@ expect scholar_draws_six "test result: FAILED" \
 expect seer_takes_a_five_cost "test result: FAILED" \
   "edit src/cards/renaissance/seer.rs 's/\(2\.\.=4\)\.contains/(2..=5).contains/'" \
   "cards::renaissance::seer::"
+expect a_shown_card_reaches_the_hand_unknown "test result: FAILED" \
+  "edit src/zones.rs 's/Some\(i\) => (self\.from_deck\(p, i, Loc::Hand\(p\), l, pick\)),/Some(i) => { let d = \$1; self.own[p.index()].hand_seen.forget(card); d }/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_shown_card_leaves_from_the_top "test result: FAILED" \
+  "edit src/zones.rs 's/kinds\?\.iter\(\)\.position\(\|&k\| k == card\)/kinds?.contains(&card).then_some(0)/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_card_is_taken_openly_from_among_hidden_ones "test result: FAILED" \
+  "edit src/zones.rs 's/top\.map\(\|c\| c\.card\(\)\.filter\(\|&\(_, seen\)\| seen == Seen::BOTH\)/top.map(|c| c.card()/'" \
+  "zones::tests::row_shown_to_hand"
+expect a_card_shown_twice_in_place_counts_twice "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.verb == IN_PLACE && e\.at == Some\(ix\) && e\.cards == x\.cards/false/'" \
+  "obscheck::tests::a_card_two_plays"
+expect another_card_shown_there_hides_the_first "test result: FAILED" \
+  "edit src/obscheck.rs 's/ && e\.cards == x\.cards =>/ =>/'" \
+  "obscheck::tests::a_card_revealed_on_the_deck"
 expect old_witch_trashes_any_non_copper "test result: FAILED" \
   "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
   "cards::renaissance::old_witch::"

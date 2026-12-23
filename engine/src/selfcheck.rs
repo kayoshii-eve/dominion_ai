@@ -634,16 +634,15 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
-    /// Whether the other player still knows the cards a card showed on top of a deck in this step:
-    /// a card shown alone on top of it, and in the hand one drawn since (by the next play, or as
-    /// part of the next hand when the step runs through Clean-up) or taken there. A card is
-    /// followed until an act that could move it elsewhere. Of several shown together the owner
-    /// may choose the order, so only those taken are followed.
+    /// Whether the other player still knows the cards that the last reveal of this step showed in place
+    /// on a deck: those left on top of it, in any order, and in the hand those taken there and one
+    /// drawn since (by the next play, or as part of the next hand when the step runs through
+    /// Clean-up). A card is followed until an act that could move it elsewhere.
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
         let known = |p: Player| {
-            let (mut top, mut drawn, mut shown) = (None, Vec::new(), false);
-            // Checked as `drawn` is, and not counted with it in `shown_left`.
-            let mut taken = Vec::new();
+            // `top` holds the cards in the order of their kinds, as the log names them. `taken` is checked
+            // as `drawn` is, and not counted with it in `shown_left`.
+            let (mut top, mut drawn, mut taken) = (Vec::new(), Vec::new(), Vec::new());
             for e in log {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => {
@@ -651,32 +650,45 @@ impl DruidRecord {
                         taken.clear();
                     }
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        Verb::RevealInPlace => {
-                            (top, shown) = (cards.last().copied().filter(|_| cards.len() == 1), true)
+                        Verb::RevealInPlace => top.clone_from(cards),
+                        Verb::Draw => {
+                            // Of several, the log does not say which lay on top.
+                            if top.len() == 1 {
+                                drawn.append(&mut top);
+                            }
+                            top.clear();
                         }
-                        Verb::Draw => drawn.extend(top.take()),
                         Verb::TopToHand => {
-                            taken.extend(cards.iter().copied().filter(|_| shown));
-                            top = None;
+                            for c in cards {
+                                match top.iter().position(|t| t == c) {
+                                    Some(i) => taken.push(top.remove(i)),
+                                    None => top.clear(),
+                                }
+                            }
                         }
                         Verb::Cleanup => {
                             drawn.clear();
                             taken.clear();
                         }
                         Verb::Shuffle | Verb::ReturnFromPlay => {}
-                        _ => (top, drawn, taken) = (None, Vec::new(), Vec::new()),
+                        _ => (top, drawn, taken) = (Vec::new(), Vec::new(), Vec::new()),
                     },
                     _ => {}
                 }
             }
-            if top.is_none() && drawn.is_empty() && taken.is_empty() {
+            if top.is_empty() && drawn.is_empty() && taken.is_empty() {
                 return true;
             }
-            self.counts.shown_left += u64::from(top.is_some()) + drawn.len() as u64;
+            self.counts.shown_left += (top.len() + drawn.len()) as u64;
             let seen = s.observe(p.other());
-            let copies = |c: CardId| drawn.iter().chain(&taken).filter(|&&d| d == c).count();
-            top.is_none_or(|c| seen.deck_position(p, 0) == Some(Position::Known(c)))
-                && drawn.iter().chain(&taken).all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
+            let mut there: Vec<_> = (0..top.len()).map(|i| seen.deck_position(p, i as u16)).collect();
+            let left = top.iter().all(|&c| {
+                let at = there.iter().position(|&x| x == Some(Position::Known(c)));
+                at.map(|i| there.swap_remove(i)).is_some()
+            });
+            let hand: Vec<CardId> = drawn.into_iter().chain(taken).collect();
+            let copies = |c: CardId| hand.iter().filter(|&&d| d == c).count();
+            left && hand.iter().all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
         };
         [Player::P0, Player::P1].map(known) == [true; 2]
     }

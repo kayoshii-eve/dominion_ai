@@ -743,6 +743,8 @@ pub(crate) enum Move {
     RevealInPlace(u8),
     /// Deck top to hand, shown. Public.
     TopToHand,
+    /// One card of this kind among the top `n`, which both players have seen, to hand. Public.
+    ShownToHand(Slot, u8),
     /// Every card in the discard pile becomes seen by both. Public.
     RevealDiscard,
     /// The owner looks through the discard pile (Harbinger). Owner: it tells the owner nothing
@@ -836,6 +838,7 @@ impl Move {
             Move::DiscardFromDeck(_)
                 | Move::TrashFromDeck(_)
                 | Move::TopToHand
+                | Move::ShownToHand(..)
                 | Move::PlaceKnown(..)
                 | Move::Trash(_, Loc::DeckTop(..))
                 | Move::Discard(_, Loc::DeckTop(..))
@@ -865,6 +868,7 @@ impl Move {
             | Move::RevealTop
             | Move::RevealInPlace(_)
             | Move::TopToHand
+            | Move::ShownToHand(..)
             | Move::RevealDiscard
             | Move::Gain(..)
             | Move::Trash(..)
@@ -1073,6 +1077,10 @@ impl Zones {
             Move::RevealTop => self.from_deck(p, 0, Loc::Aside(p), l, pick),
             Move::RevealInPlace(n) => self.look(p, n, l, pick),
             Move::TopToHand => self.from_deck(p, 0, Loc::Hand(p), l, pick),
+            Move::ShownToHand(card, n) => match self.shown_at(p, card, n) {
+                Some(i) => self.from_deck(p, i, Loc::Hand(p), l, pick),
+                None => NONE,
+            },
             Move::RevealDiscard => {
                 let o = &mut self.own[p.index()];
                 o.discard_seen = o.discard;
@@ -1805,6 +1813,17 @@ impl Zones {
         deck.remove(ix);
         self.put(to, card, knows);
         did(1, Some(card))
+    }
+
+    /// The place from the top of the uppermost `card` among the top `n` cards of `p`'s deck, when both
+    /// players have seen every one of them. Then its place is public too, and those left keep theirs.
+    /// `None` when one of the `n` is hidden from a player: the empty place would tell of it (`take` from
+    /// `Loc::DeckTop` is for those).
+    fn shown_at(&self, p: Player, card: Slot, n: u8) -> Option<usize> {
+        let top = self.own[p.index()].deck.cells().iter().rev().take(n.into());
+        let kinds: Option<Vec<Slot>> =
+            top.map(|c| c.card().filter(|&(_, seen)| seen == Seen::BOTH).map(|(k, _)| k)).collect();
+        kinds?.iter().position(|&k| k == card)
     }
 
     /// Fixes the top `n` positions for `l`. The outcome's card is the top one.
@@ -2707,6 +2726,26 @@ mod tests {
         assert_eq!(fx.apply(P0, Move::TopToHand), outcome(1, Some(s(COPPER))));
         assert_eq!(fx.o(P0).hand, counts(&[(COPPER, 1)]));
         assert_eq!(fx.o(P0).hand_seen, counts(&[(COPPER, 1)]));
+    }
+
+    /// Row `shown_to_hand`: one shown card to hand by its kind, shown. The others keep their places
+    /// and their marks, and nothing moves while one of the cards named is hidden from a player.
+    #[test]
+    fn row_shown_to_hand() {
+        let top = [(GOLD, Seen::BOTH), (SILVER, Seen::BOTH), (COPPER, Seen::BOTH)];
+        let mut fx = Fx::new();
+        fx.deck(P0, &[(ESTATE, 1)], &top);
+        assert_eq!(fx.apply(P0, Move::ShownToHand(s(ESTATE), 3)), NOTHING);
+        assert_eq!(fx.apply(P0, Move::ShownToHand(s(SILVER), 1)), NOTHING, "not among those named");
+        assert_eq!(fx.apply(P0, Move::ShownToHand(s(SILVER), 4)), NOTHING, "the fourth is unknown");
+        assert_eq!(fx.apply(P0, Move::ShownToHand(s(SILVER), 3)), outcome(1, Some(s(SILVER))));
+        assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (counts(&[(SILVER, 1)]), counts(&[(SILVER, 1)])));
+        assert_eq!([0, 1].map(|i| fx.cell(P0, i)), [COPPER, GOLD].map(|k| Some((s(k), Seen::BOTH))));
+        assert_eq!(fx.z.size(Loc::Deck(P0)), 3);
+
+        let mut fx = Fx::new();
+        fx.deck(P0, &[], &[(GOLD, owner_only()), (SILVER, Seen::BOTH)]);
+        assert_eq!(fx.apply(P0, Move::ShownToHand(s(SILVER), 2)), NOTHING, "the place would tell of the Gold");
     }
 
     /// Row `reveal_discard`: every card in the discard pile becomes seen by both.
@@ -3786,6 +3825,7 @@ mod tests {
         RevealTop,
         RevealInPlace,
         TopToHand,
+        ShownToHand,
         RevealDiscard,
         LookDiscard,
         Gain,
@@ -3927,6 +3967,11 @@ mod tests {
                 "RevealTop" if deck > 0 => Move::RevealTop,
                 "RevealInPlace" if deck > 0 => Move::RevealInPlace(1 + self.below(3) as u8),
                 "TopToHand" if deck > 0 => Move::TopToHand,
+                "ShownToHand" => {
+                    let shown = shown_top(&self.fx.z, p);
+                    let Some(k) = self.one_of(&shown) else { return false };
+                    Move::ShownToHand(k, shown.len() as u8)
+                }
                 "RevealDiscard" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::RevealDiscard,
                 "LookDiscard" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::LookDiscard,
                 "Gain" => {
@@ -4096,6 +4141,11 @@ mod tests {
                 "RevealTop" if deck == 0 => Move::RevealTop,
                 "RevealInPlace" if deck == 0 => Move::RevealInPlace(2),
                 "TopToHand" if deck == 0 => Move::TopToHand,
+                "ShownToHand" => {
+                    let shown = shown_top(&self.fx.z, p);
+                    let k = self.one_of(&Slot::all().filter(|k| !shown.contains(k)).collect::<Vec<_>>())?;
+                    Move::ShownToHand(k, shown.len() as u8)
+                }
                 "DeckToDiscard" if deck == 0 => Move::DeckToDiscard,
                 "DiscardFromDeck" => Move::DiscardFromDeck((deck + self.below(3)) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck((deck + self.below(3)) as u8),
@@ -4169,6 +4219,12 @@ mod tests {
             };
             Some((p, Gone::Move(m)))
         }
+    }
+
+    /// The cards on top of `p`'s deck that both players have seen, up to four, the top first.
+    fn shown_top(z: &Zones, p: Player) -> Vec<Slot> {
+        let shown = |c: &Cell| c.card().filter(|&(_, seen)| seen == Seen::BOTH).map(|(k, _)| k);
+        z.own[p.index()].deck.cells().iter().rev().map_while(shown).take(4).collect()
     }
 
     #[derive(Debug)]
@@ -4380,6 +4436,7 @@ mod tests {
                 "RevealTop" => Move::RevealTop,
                 "RevealInPlace" => Move::RevealInPlace(n),
                 "TopToHand" => Move::TopToHand,
+                "ShownToHand" => Move::ShownToHand(card, n),
                 "RevealDiscard" => Move::RevealDiscard,
                 "LookDiscard" => Move::LookDiscard,
                 "Gain" => Move::Gain(card, to),
@@ -4527,7 +4584,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 32] = [
+    const TWO_WORLD_VERBS: [&str; 33] = [
         "Draw",
         "Look",
         "Reveal",
@@ -4535,6 +4592,7 @@ mod tests {
         "RevealTop",
         "RevealInPlace",
         "TopToHand",
+        "ShownToHand",
         "RevealDiscard",
         "Gain",
         "Trash",
@@ -4564,11 +4622,12 @@ mod tests {
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 13] = [
+    const SHOWS_ITS_CARD: [&str; 14] = [
         "Reveal",
         "RevealTop",
         "RevealInPlace",
         "TopToHand",
+        "ShownToHand",
         "Gain",
         "Trash",
         "Discard",
@@ -4627,6 +4686,11 @@ mod tests {
                 "RevealTop" => Move::RevealTop,
                 "RevealInPlace" => Move::RevealInPlace(n),
                 "TopToHand" => Move::TopToHand,
+                "ShownToHand" => {
+                    let shown = shown_top(&self.fx.z, P0);
+                    let k = *shown.get(self.pick.below(shown.len().max(1) as u32) as usize)?;
+                    Move::ShownToHand(k, shown.len() as u8)
+                }
                 "RevealDiscard" => Move::RevealDiscard,
                 "Gain" => Move::Gain(self.one_in(Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][to]),
                 "Trash" => Move::Trash(self.one_in(hand)?, hand),
@@ -4691,7 +4755,7 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 27] = [
+        const WEIGHTED: [&str; 28] = [
             "Draw",
             "Draw",
             "Look",
@@ -4715,6 +4779,7 @@ mod tests {
             "ShuffleAsideIntoDeck",
             "Cleanup",
             "RevealInPlace",
+            "ShownToHand",
             "SetAsideDown",
             "SetAsideDown",
             "Return",

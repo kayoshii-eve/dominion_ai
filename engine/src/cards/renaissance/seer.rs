@@ -42,27 +42,15 @@ impl Then<Seer> for Take {
     fn resume(self, h: Hook<'_, Seer>) {
         let s = h.state();
         let n = s.looked(self.owner);
-        let found = (0..n).find_map(|i| s.known_top(self.owner, i).filter(|&k| takes(s, k)).map(|k| (i, k)));
-        let Some((at, card)) = found else {
+        let shown = (0..n).filter_map(|i| s.known_top(self.owner, i)).find(|&k| takes(s, k));
+        let Some(card) = shown else {
             if mixed(s, self.owner, 0, n) {
                 h.plan().ask(Place { owner: self.owner, at: 0, n });
             }
             return;
         };
         let mut p = h.plan();
-        // A card below the second is brought up first; the one above it stays seen.
-        if at >= 2 {
-            p.place_known(self.owner, card, 1, n);
-        }
-        if at >= 1 {
-            p.swap_looked(self.owner);
-        }
-        p.top_to_hand(self.owner);
-        // Bringing a card up past two others drops what the other player knew of their places,
-        // the card's with them: it is shown again, so that its place in the hand stays known.
-        if at >= 2 {
-            p.reveal(self.owner, card);
-        }
+        p.shown_to_hand(self.owner, card, n);
         p.then(self);
     }
 }
@@ -188,18 +176,39 @@ mod tests {
 
         let mut g = ready(&[id::SEER], &[id::CURSE, id::GOLD, id::GOLD, id::VILLAGE], &[]);
         g.play(id::SEER);
-        assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 1, "the upper one");
+        assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 2);
         assert_eq!(top(&g, P0, 2), [id::GOLD, id::GOLD]);
     }
 
-    /// Wherever it lay, the other player knows the card that went to the hand.
+    /// Wherever it lay, the other player knows the card that went to the hand, and until the order is
+    /// chosen the two left where they were shown.
     #[test]
-    fn the_card_taken_is_known_to_the_other_player() {
+    fn the_other_player_knows_the_card_taken_and_those_left() {
         let dud = id::CURSE;
         for three in [[id::SILVER, dud, id::DUCHY], [dud, id::SILVER, id::DUCHY], [dud, id::DUCHY, id::SILVER]] {
             let mut g = ready(&[id::SEER], &[id::COPPER, three[0], three[1], three[2], id::PROVINCE], &[]);
             g.play(id::SEER);
             assert_eq!(g.seen(P1, Loc::Hand(P0), id::SILVER), 1, "{three:?}");
+            assert_eq!(top(&g, P0, 2), [dud, id::DUCHY]);
+            assert_eq!([dud, id::DUCHY].map(|c| g.seen(P1, Loc::Deck(P0), c)), [1, 1], "{three:?}");
+            g.step(card(dud));
+            assert_eq!([dud, id::DUCHY].map(|c| g.seen(P1, Loc::Deck(P0), c)), [0, 0], "the order is secret");
+        }
+    }
+
+    /// Worlds that differ in the order of the cards shown are one to the other player once one card
+    /// is left: the same cards went to the hand, and the same card lies on top.
+    #[test]
+    fn the_order_the_cards_lay_in_leaves_no_trace() {
+        let of = |three: [CardId; 3]| {
+            let mut g = ready(&[id::SEER], &[id::COPPER, three[0], three[1], three[2], id::PROVINCE], &[]);
+            g.play(id::SEER);
+            assert_eq!(top(&g, P0, 1), [id::CURSE]);
+            g.s.observe(P1)
+        };
+        let (e, v, c) = (id::ESTATE, id::VILLAGE, id::CURSE);
+        for three in [[e, c, v], [v, e, c], [v, c, e], [c, e, v], [c, v, e]] {
+            assert!(of(three) == of([e, v, c]), "{three:?}");
         }
     }
 
@@ -208,6 +217,11 @@ mod tests {
         let mut g = ready(&[id::SEER], &[id::COPPER, id::ESTATE], &[id::VILLAGE, id::GOLD]);
         g.play(id::SEER);
         assert_eq!(hand(&g, &[id::ESTATE, id::VILLAGE]), [1, 1], "shuffled in the middle of the reveal");
+
+        let mut g = ready(&[id::SEER], &[id::COPPER, id::GOLD, id::SILVER], &[]);
+        g.play(id::SEER);
+        assert_eq!((hand(&g, &[id::COPPER, id::SILVER]), top(&g, P0, 1)), (vec![1, 1], vec![id::GOLD]));
+        assert_eq!((g.size(Loc::Deck(P0)), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 1), "two were shown");
 
         let mut g = ready(&[id::SEER], &[id::COPPER], &[]);
         g.play(id::SEER);
@@ -246,6 +260,21 @@ mod tests {
             g.step(c);
         }
         assert_eq!((hand(&g, &[id::VILLAGE, id::SILVER]), g.actions()), (vec![1, 1], 2));
+    }
+
+    /// Reckless: the second time draws the card put on top by the first, and shows what is left.
+    #[test]
+    fn a_reckless_seer_draws_what_it_put_back() {
+        let mut g = Game::traits(&["Seer"], &[], &[("Reckless", "Seer")]);
+        let cards = [id::COPPER, id::GOLD, id::ESTATE, id::DUCHY, id::SILVER, id::CURSE, id::PROVINCE];
+        g.arrange(P0, &[id::SEER], &cards, &[], &[]);
+        g.action_phase();
+        g.play(id::SEER);
+        g.step(card(id::DUCHY));
+        assert_eq!((hand(&g, &[id::COPPER, id::ESTATE, id::DUCHY, id::SILVER]), g.actions()), (vec![1; 4], 2));
+        g.step(card(id::CURSE));
+        assert_eq!(top(&g, P0, 2), [id::CURSE, id::GOLD]);
+        assert_eq!(g.size(Loc::Deck(P0)), 3);
     }
 
     /// Cheap on its pile moves a card out of the range or into it.

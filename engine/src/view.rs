@@ -101,7 +101,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealHand => (Verb::RevealHand, All),
         Move::RevealTop => (Verb::RevealTop, All),
         Move::RevealInPlace(_) => (Verb::RevealInPlace, All),
-        Move::TopToHand => (Verb::TopToHand, All),
+        Move::TopToHand | Move::ShownToHand(..) => (Verb::TopToHand, All),
         Move::RevealDiscard => (Verb::RevealDiscard, All),
         Move::LookDiscard => (Verb::LookDiscard, Count),
         Move::Gain(..) => (Verb::Gain, All),
@@ -718,7 +718,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 37;
+    const MOVES: usize = 38;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -762,6 +762,7 @@ mod tests {
             Move::Return(..) => 34,
             Move::LookMat(_) => 35,
             Move::LookWaiting(..) => 36,
+            Move::ShownToHand(..) => 37,
         }
     }
 
@@ -827,6 +828,7 @@ mod tests {
             Move::Return(k, Group::haven(P0)),
             Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
+            Move::ShownToHand(k, 2),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

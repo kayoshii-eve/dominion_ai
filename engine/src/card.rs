@@ -580,6 +580,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::TopToHand { player: p })
     }
 
+    /// One card of kind `card` among the `n` that `reveal_in_place` showed and that still lie there, to
+    /// `p`'s hand, shown to both. The others keep their places, and both players still know them.
+    pub(crate) fn shown_to_hand(&mut self, p: Player, card: Slot, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::ShownToHand { player: p, card, n })
+    }
+
     /// Shows `p`'s whole discard pile to both players (Bad Omens, when fewer than two Coppers).
     pub(crate) fn reveal_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::RevealDiscard { player: p })
