@@ -2161,6 +2161,9 @@ expect listener_record_counts_no_market_square "test result: FAILED" \
 expect ball_is_listed_and_never_drawn "test result: FAILED" \
   "edit src/selfcheck.rs 's/\"Banquet\", \"Ball\"\];/\"Banquet\", \"Banquet\"];/'" \
   "selfcheck::tests::the_token_pool_draws_ball"
+expect observation_shows_no_minus_card_token "test result: FAILED" \
+  "edit src/observe.rs 's/self\.masked\.has_minus_card\(p\)/false/'" \
+  "observe::tests::the_observation_gives_each_player_s_tokens"
 expect ducat_trashes_any_card "test result: FAILED" \
   "edit src/cards/renaissance/ducat.rs 's/s\.id\(c\) == id::COPPER/true/'" \
   "cards::renaissance::ducat::"

@@ -920,6 +920,22 @@ mod tests {
         Some(t)
     }
 
+    /// The spent tokens are public: either viewer reads what each player holds. No pair of worlds
+    /// shows a reader that gives the same wrong answer in both.
+    #[test]
+    fn the_observation_gives_each_player_s_tokens() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        use crate::state::Tokens;
+        let mut g = Game::new(&["Baker", "Relic"]);
+        g.set_tokens(P0, 2, 3, Tokens::MINUS_CARD);
+        g.set_tokens(P1, 4, 5, Tokens::MINUS_COIN);
+        for viewer in [P0, P1] {
+            let o = g.s.observe(viewer);
+            let got = [P0, P1].map(|p| (o.coffers(p), o.villagers(p), o.minus_card(p), o.minus_coin(p)));
+            assert_eq!(got, [(2, 3, true, false), (4, 5, false, true)], "{viewer:?}");
+        }
+    }
+
     #[test]
     fn the_viewer_s_own_hand_in_full() {
         let (s, _) = game(1);
