@@ -19,7 +19,7 @@ use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types, BOONS, 
 use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::{Kingdom, LANDSCAPES};
-use crate::state::{Heir, Rules, State};
+use crate::state::{Heir, Life, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
@@ -1786,7 +1786,7 @@ impl OwedRecord {
         owed.retain(|_, n| *n != 0);
         let mut held = BTreeMap::new();
         for e in t.pending.entries() {
-            if let (true, true, Some(Frame::Card(f))) = (e.player == next, e.next_turn, e.frame) {
+            if let (true, true, Some(Frame::Card(f))) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
                 *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
             }
         }
@@ -6396,7 +6396,7 @@ mod tests {
         let depth = s.stack.len();
         assert_eq!(check(&s, &totals, (depth, 0, pinned)), None);
         failed(check(&s, &totals, (depth - 1, 0, pinned)), Failure::Invariant, "past its bound");
-        s.pending.add(Player::P0, When::StartOfTurn, true, None, None);
+        s.pending.add(Player::P0, When::StartOfTurn, crate::state::Policy::NEXT_START, None, None);
         assert_eq!(check(&s, &totals, (depth, 1, pinned)), None);
         failed(check(&s, &totals, (depth, 0, pinned)), Failure::Invariant, "pending entries past the bound");
     }
@@ -6538,7 +6538,8 @@ mod tests {
             let after = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
             game.step(&mut g.s, scripted.unwrap_or(after), &mut g.rng, &mut steps);
             if scripted.is_some() {
-                let later = g.s.pending.entries().iter().filter(|e| e.player == kit::P0 && e.next_turn);
+                let later =
+                    g.s.pending.entries().iter().filter(|e| e.player == kit::P0 && e.policy.life == Life::NextStart);
                 waiting = later.filter(|e| e.frame.is_some()).map(|e| e.count).sum();
             }
         }
