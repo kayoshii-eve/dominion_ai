@@ -498,6 +498,9 @@ pub(crate) trait Hidden {
     /// face up), but its index and generation are the engine's bookkeeping: the observation
     /// rewrites each handle to the records' canonical form (`Zones::canonical_records`).
     fn record(&mut self, _r: &mut PlayRef) {}
+    /// An answer the player already gave inside this effect, which the frame holds until the
+    /// effect acts on it. For `Observation::answered`; it hides nothing.
+    fn answered(&mut self, _a: Choice) {}
 }
 
 /// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field

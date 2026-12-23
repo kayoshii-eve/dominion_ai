@@ -36,16 +36,21 @@
 //!   A field declared as one no game reaches at a decision is counted (`unreached`), not hidden.
 
 use crate::chance::{Chance, DrawEvent, DrawKind};
-use crate::decision::{Decision, GameResult, Legal};
-use crate::frame::{Hidden, Holds};
+use crate::decision::{Choice, Decision, GameResult, Legal};
+use crate::frame::{Frame, Hidden, Holds};
 use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State};
-use crate::turn::{Flag, Phase, TurnKind};
+use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
 const HIDDEN: Slot = Slot::FIRST;
+
+/// The positions from the top of a deck that `Observation::deck_shown` answers for: what an `i16`
+/// holds as bits. The deepest card one player has seen lay 6 from the top in 2.9 million decisions
+/// of random games of every accepted card, and 4 from the top in 2.0 million of the base set.
+pub const SHOWN_DEPTH: usize = 15;
 
 /// One player's view. `Copy`, fixed size, no heap.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -241,6 +246,19 @@ fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_,
     }
     for e in masked.pending.groups_mut() {
         moved.record(&mut e.host);
+    }
+}
+
+/// Reads the answer a frame holds (`Hidden::answered`).
+struct Answered(Option<Choice>);
+
+impl Hidden for Answered {
+    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
+
+    fn unreached(&mut self, _what: &'static str) {}
+
+    fn answered(&mut self, a: Choice) {
+        self.0 = Some(a);
     }
 }
 
@@ -658,6 +676,15 @@ impl Observation {
         })
     }
 
+    /// Which of the top `SHOWN_DEPTH` cards of `p`'s deck the other player has seen: bit `i` for
+    /// position `i` from the top. Public, as who looks at a card and who sees it put there is.
+    pub fn deck_shown(&self, p: Player) -> u16 {
+        let deck = &self.masked.zones.own[p.index()].deck;
+        let top = deck.cells[..deck.len as usize].iter().rev().take(SHOWN_DEPTH).enumerate();
+        let seen = top.filter(|(_, c)| c.card().is_some_and(|(_, seen)| seen.by(self.viewer.other())));
+        seen.fold(0, |bits, (i, _)| bits | 1 << i)
+    }
+
     /// Way of the Mouse's card, set aside for the game with no owner: public to both players all
     /// game (Dominion-Menagerie-Rules p.14). `None` in a game without the Way. No zone holds it;
     /// the encoding's `mouse` field carries it (version 2).
@@ -766,6 +793,52 @@ impl Observation {
     /// the viewer cannot tell.
     pub fn unknown(&self, card: CardId) -> u8 {
         self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
+    }
+
+    /// The cards the actor has picked so far in the set the decision in progress takes one card at a
+    /// time, each kind with its number. They still lie where they were. Empty for a viewer who may
+    /// not know the picks.
+    pub fn picked(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        let picks = self.decision().map(|d| self.masked.zones.selected(d.subject));
+        self.named(picks)
+    }
+
+    /// The answer the actor already gave inside the effect that asks, while that effect still holds
+    /// it (Sentry: the fate of the first card). `None` for the other player.
+    pub fn answered(&self) -> Option<Choice> {
+        self.decision().filter(|d| d.actor == self.viewer)?;
+        let mut asks = *self.masked.stack.last()?;
+        let mut held = Answered(None);
+        asks.hidden(&mut held);
+        held.0
+    }
+
+    /// The plays that effects in progress still owe, by card: once the play that resolves now is
+    /// over, a Throne Room plays its card again. The innermost first, a card once for each effect
+    /// that owes it. Public: every player saw the card played.
+    pub fn plays_owed(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.masked.stack.as_slice().iter().rev().filter_map(|f| match *f {
+            Frame::Engine(
+                EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
+            ) if plays_left > 0 => Some((self.masked.id(me.card()), plays_left)),
+            _ => None,
+        })
+    }
+
+    /// The cards of the viewer's own hand the other player knows are there, each kind with its
+    /// number. The viewer may know it: a card is marked when an event both players saw showed it to
+    /// the other player, and the marks leave by what that player sees go (`Zones::apply`).
+    pub fn hand_shown(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.named(Some(&self.masked.zones.own[self.viewer.index()].hand_seen))
+    }
+
+    /// As `hand_shown`, of the viewer's own discard pile.
+    pub fn discard_shown(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.named(Some(&self.masked.zones.own[self.viewer.index()].discard_seen))
+    }
+
+    fn named<'a>(&'a self, of: Option<&'a Counts>) -> impl Iterator<Item = (CardId, u8)> + 'a {
+        of.into_iter().flat_map(|c| c.iter()).map(|(k, n)| (self.masked.id(k), n))
     }
 
     /// The public part of the game for in-crate readers (the turn, tokens, pending effects,

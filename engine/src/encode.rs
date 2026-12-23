@@ -18,7 +18,7 @@ use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 6;
+pub const VERSION: i16 = 7;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
@@ -372,8 +372,56 @@ pub mod field {
         "holder",
         "player who holds each Artifact (Flag, Horn, Key, Lantern, Treasure Chest); -1 when nobody",
     );
+    pub const PICKED: Field = Field::after(
+        &ARTIFACTS,
+        "picked",
+        KINDS,
+        "(63,)",
+        "picked",
+        "cards of each kind slot the actor has already picked in the set the decision takes; they still lie where they were",
+    );
+    pub const ANSWERED: Field = Field::after(
+        &PICKED,
+        "answered",
+        1,
+        "()",
+        "answered",
+        "action index of the answer the asking effect already has and holds (Sentry's first card); -1 when none",
+    );
+    pub const PLAYS_OWED: Field = Field::after(
+        &ANSWERED,
+        "plays_owed",
+        KINDS,
+        "(63,)",
+        "plays_owed",
+        "times effects in progress will still play the card of each kind slot again (Throne Room)",
+    );
+    pub const HAND_SHOWN: Field = Field::after(
+        &PLAYS_OWED,
+        "hand_shown",
+        KINDS,
+        "(63,)",
+        "hand_shown",
+        "cards of each kind slot in the viewer's own hand that the other player knows are there",
+    );
+    pub const DISCARD_SHOWN: Field = Field::after(
+        &HAND_SHOWN,
+        "discard_shown",
+        KINDS,
+        "(63,)",
+        "discard_shown",
+        "cards of each kind slot in the viewer's own discard pile that the other player knows are there",
+    );
+    pub const DECK_SHOWN: Field = Field::after(
+        &DISCARD_SHOWN,
+        "deck_shown",
+        2,
+        "(2,)",
+        "deck_shown",
+        "which of the top 15 cards of each deck the player who is not the viewer has seen: bit i for position i from the top",
+    );
 
-    pub const ALL: [Field; 51] = [
+    pub const ALL: [Field; 57] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -425,13 +473,19 @@ pub mod field {
         JOURNEY,
         PROJECTS,
         ARTIFACTS,
+        PICKED,
+        ANSWERED,
+        PLAYS_OWED,
+        HAND_SHOWN,
+        DISCARD_SHOWN,
+        DECK_SHOWN,
     ];
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 51] = field::ALL;
+pub const FIELDS: [Field; 57] = field::ALL;
 /// Entries in one row.
-pub const LEN: usize = field::ARTIFACTS.offset + field::ARTIFACTS.len;
+pub const LEN: usize = field::DECK_SHOWN.offset + field::DECK_SHOWN.len;
 
 /// The kinds of one game, ascending by card number. A game's kinds never change, so a caller
 /// finds them once, from the game's first observation, and passes them to every `encode` of
@@ -498,15 +552,15 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
 const NO_FIELD: [(CardId, &str); 9] = [
-    (id::ISLAND, "encoding version 6 has no field for the Island mats"),
-    (id::HAVEN, "encoding version 6 has no field for cards that wait set aside"),
-    (id::ARCHIVE, "encoding version 6 has no field for cards that wait set aside"),
-    (id::GEAR, "encoding version 6 has no field for cards that wait set aside"),
-    (id::CRYPT, "encoding version 6 has no field for cards that wait set aside"),
-    (id::NATIVE_VILLAGE, "encoding version 6 has no field for the Native Village mats"),
-    (id::HIGHWAY, "encoding version 6 has no field for the turn's cost reduction"),
-    (id::HAGGLER, "encoding version 6 has no field for the effects that act on each gain of the turn"),
-    (id::HOARD, "encoding version 6 has no field for the effects that act on each gain of the turn"),
+    (id::ISLAND, "encoding version 7 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
+    (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
+    (id::GEAR, "encoding version 7 has no field for cards that wait set aside"),
+    (id::CRYPT, "encoding version 7 has no field for cards that wait set aside"),
+    (id::NATIVE_VILLAGE, "encoding version 7 has no field for the Native Village mats"),
+    (id::HIGHWAY, "encoding version 7 has no field for the turn's cost reduction"),
+    (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
+    (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -527,30 +581,30 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     let in_game =
         |&c: &CardId| obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c);
     if let Some(&card) = TOKEN_GIVERS.iter().find(|&c| in_game(c)) {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 6 has no field for victory tokens" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for victory tokens" });
     }
     if in_game(&id::OBELISK) {
         return Err(SetupError::NotEncoded {
             card: id::OBELISK,
-            why: "encoding version 6 has no field for Obelisk's pile",
+            why: "encoding version 7 has no field for Obelisk's pile",
         });
     }
     if obs.druid_boons().next().is_some() {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
-            why: "encoding version 6 has no field for Druid's Boons",
+            why: "encoding version 7 has no field for Druid's Boons",
         });
     }
     if obs.landscapes().contains(&id::DESPERATION) {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
-            why: "encoding version 6 has no field for the Events bought this turn",
+            why: "encoding version 7 has no field for the Events bought this turn",
         });
     }
     if obs.has_hexes() {
         return Err(SetupError::NotEncoded {
             card: id::WEREWOLF,
-            why: "encoding version 6 has no field for the States",
+            why: "encoding version 7 has no field for the States",
         });
     }
     let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
@@ -563,7 +617,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 6 can encode",
+            what: "cards in the game that a row of encoding version 7 can encode",
             need: cards,
             max: DECK,
         });
@@ -608,6 +662,16 @@ fn phase_number(p: Phase) -> i16 {
 
 fn card_number(c: CardId) -> i16 {
     c.index() as i16
+}
+
+/// Fills the per-kind `field` with 0 and adds each number of `counts` in its card's slot.
+fn kind_counts(row: &mut [i16], field: &Field, ids: &[CardId], counts: impl Iterator<Item = (CardId, u8)>) {
+    let slots = &mut row[field.offset..field.offset + KINDS];
+    slots.fill(0);
+    for (c, n) in counts {
+        let j = ids.iter().position(|&k| k == c).expect("a counted card is a kind of the game");
+        slots[j] += i16::from(n);
+    }
 }
 
 /// Writes `obs` into `row`, which holds exactly `LEN` entries. `kinds` are the kinds of the
@@ -657,6 +721,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     row[f::TURN_PLAYER.offset] = player_number(obs.turn_player());
     row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number")?;
     for (i, p) in [P0, P1].into_iter().enumerate() {
+        row[f::DECK_SHOWN.offset + i] = obs.deck_shown(p) as i16;
         row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
         row[f::DEBT.offset + i] = i16::from(obs.debt(p));
         row[f::COFFERS.offset + i] = int(obs.coffers(p).into(), "the Coffers")?;
@@ -724,6 +789,11 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         };
         row[at] = i16::from(n);
     }
+    kind_counts(row, &f::PICKED, ids, obs.picked());
+    kind_counts(row, &f::PLAYS_OWED, ids, obs.plays_owed());
+    kind_counts(row, &f::HAND_SHOWN, ids, obs.hand_shown());
+    kind_counts(row, &f::DISCARD_SHOWN, ids, obs.discard_shown());
+    row[f::ANSWERED.offset] = obs.answered().map_or(-1, |c| c.index() as i16);
     let on_piles = &mut row[f::PILE_TRAIT.offset..f::PILE_TRAIT.offset + KINDS];
     on_piles.fill(-1);
     for (card, pile) in obs.traits() {
@@ -991,6 +1061,38 @@ impl<'a> Decoded<'a> {
         plays
     }
 
+    /// The kinds with a number above 0 in the per-kind `f`, ascending by card number.
+    fn counted(&self, f: &Field) -> Vec<(CardId, u8)> {
+        let slots = field::CARD.of(self.row).iter().zip(f.of(self.row));
+        slots.filter(|(_, &n)| n > 0).map(|(&c, &n)| (card(c as usize), n as u8)).collect()
+    }
+
+    pub fn picked(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::PICKED)
+    }
+
+    /// The plays owed, summed by card.
+    pub fn plays_owed(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::PLAYS_OWED)
+    }
+
+    pub fn hand_shown(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::HAND_SHOWN)
+    }
+
+    pub fn discard_shown(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::DISCARD_SHOWN)
+    }
+
+    pub fn answered(&self) -> Option<Choice> {
+        let v = field::ANSWERED.at(self.row);
+        (v >= 0).then(|| Choice::from_index(v as u16).expect("an action index"))
+    }
+
+    pub fn deck_shown(&self, p: Player) -> u16 {
+        field::DECK_SHOWN.of(self.row)[p.index()] as u16
+    }
+
     /// Each Trait and the pile it is on, in the piles' kind order.
     pub fn traits(&self) -> Vec<(CardId, CardId)> {
         let piles = field::CARD.of(self.row).iter().zip(field::PILE_TRAIT.of(self.row));
@@ -1009,6 +1111,15 @@ impl<'a> Decoded<'a> {
 
 fn zone_index(zone: Zone) -> usize {
     ZONES.iter().position(|&z| z == zone).expect("every zone is in ZONES")
+}
+
+/// `counts` summed by card, ascending by card number.
+fn by_card(counts: Vec<(CardId, u8)>) -> Vec<(CardId, u8)> {
+    let mut sums = std::collections::BTreeMap::new();
+    for (c, n) in counts {
+        *sums.entry(c).or_insert(0) += n;
+    }
+    sums.into_iter().collect()
 }
 
 /// The first reader of `obs` whose value `row` does not give back, by name: every reader, every
@@ -1053,7 +1164,17 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     let mut traits: Vec<(CardId, CardId)> = obs.traits().collect();
     traits.sort_unstable_by_key(|&(_, pile)| pile);
     check(&|| format!("traits {:?} against {traits:?}", d.traits()), d.traits() == traits);
+    let mut same_counts = |name: &str, row: Vec<(CardId, u8)>, obs: Vec<(CardId, u8)>| {
+        let obs = by_card(obs);
+        check(&|| format!("{name} {row:?} against {obs:?}"), row == obs);
+    };
+    same_counts("picked", d.picked(), obs.picked().collect());
+    same_counts("plays_owed", d.plays_owed(), obs.plays_owed().collect());
+    same_counts("hand_shown", d.hand_shown(), obs.hand_shown().collect());
+    same_counts("discard_shown", d.discard_shown(), obs.discard_shown().collect());
+    check(&|| format!("answered {:?} against {:?}", d.answered(), obs.answered()), d.answered() == obs.answered());
     for p in [P0, P1] {
+        check(&|| format!("deck_shown of {p:?}"), d.deck_shown(p) == obs.deck_shown(p));
         check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
         check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p));
         check(&|| format!("coffers of {p:?}"), d.coffers(p) == obs.coffers(p));
@@ -1086,6 +1207,7 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::ids::id;
+    use crate::selfcheck::kit::Game;
     use crate::{Kingdom, Rng, Rules, State};
 
     fn game(seed: u64, decisions: usize) -> (State, Kinds) {
@@ -1338,7 +1460,7 @@ mod tests {
             match check_setup(&tomb.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::TOMB);
-                    assert!(why.contains("encoding version 6") && why.contains("victory tokens"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("victory tokens"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1364,7 +1486,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::DRUID);
-                    assert!(why.contains("encoding version 6") && why.contains("Druid's Boons"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("Druid's Boons"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1382,7 +1504,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::WEREWOLF);
-                    assert!(why.contains("encoding version 6") && why.contains("the States"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("the States"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1404,7 +1526,7 @@ mod tests {
                 match check_setup(&g.s.observe(viewer)) {
                     Err(SetupError::NotEncoded { card, why }) => {
                         assert_eq!(card, want);
-                        assert!(why.contains("encoding version 6"), "{why}");
+                        assert!(why.contains("encoding version 7"), "{why}");
                     }
                     other => panic!("{other:?}"),
                 }
@@ -1580,6 +1702,127 @@ mod tests {
         }
     }
 
+    /// The fields in which the rows of the players deciding `a` and `b` differ.
+    fn fields_apart(a: &State, b: &State) -> Vec<&'static str> {
+        let [x, y] = [a, b].map(|s| {
+            let actor = s.decision().expect("in progress").actor;
+            row_of(s, &Kinds::of(&s.observe(actor)), actor).1
+        });
+        FIELDS.iter().filter(|f| f.of(&x) != f.of(&y)).map(|f| f.name).collect()
+    }
+
+    /// The numbers above 0 of a per-kind field in the row of the player deciding `s`.
+    fn numbers(s: &State, f: Field) -> Vec<(CardId, u8)> {
+        let actor = s.decision().expect("in progress").actor;
+        let row = row_of(s, &Kinds::of(&s.observe(actor)), actor).1;
+        Decoded::new(&row).counted(&f)
+    }
+
+    /// Chapel with one and with two Coppers picked: the cards still lie in the hand and the legal
+    /// choices are the same, and the row tells the two apart. The other player's row holds no pick.
+    #[test]
+    fn a_row_holds_the_cards_already_picked() {
+        let mut one = Game::new(&["Chapel"]);
+        one.arrange(P0, &[id::CHAPEL, id::COPPER, id::COPPER, id::COPPER, id::ESTATE], &[], &[], &[]);
+        one.action_phase();
+        one.play(id::CHAPEL);
+        one.step(Choice::Card(id::COPPER));
+        let mut two = one;
+        two.step(Choice::Card(id::COPPER));
+        assert_eq!(fields_apart(&one.s, &two.s), ["picked"]);
+        assert_eq!(numbers(&two.s, field::PICKED), [(id::COPPER, 2)]);
+        assert_eq!(two.s.observe(P1).picked().count(), 0);
+    }
+
+    /// Sentry asks for the fate of its second card after "discard" and after "keep" with the same
+    /// cards in the same places: the row holds the first answer, and holds none before it.
+    #[test]
+    fn a_row_holds_the_answer_sentry_already_has() {
+        let mut g = Game::new(&["Sentry"]);
+        g.arrange(P0, &[id::SENTRY], &[id::GOLD, id::COPPER, id::ESTATE], &[], &[]);
+        g.action_phase();
+        g.play(id::SENTRY);
+        let answered = |s: &State| s.observe(P0).answered();
+        assert_eq!(answered(&g.s), None);
+        let [discard, keep] = [1, 2].map(|m| {
+            let mut after = g;
+            after.step(Choice::Mode(m));
+            assert_eq!(answered(&after.s), Some(Choice::Mode(m)));
+            assert_eq!(after.s.observe(P1).answered(), None, "the other player's view holds no answer");
+            after
+        });
+        assert_eq!(fields_apart(&g.s, &discard.s), ["answered"]);
+        assert_eq!(fields_apart(&discard.s, &keep.s), ["answered"]);
+    }
+
+    /// A Throne Room that plays Vassal, whose top card is Cellar, and a Vassal whose top card is a
+    /// Throne Room that plays Cellar: the same cards are in play with the same plays, and what comes
+    /// after the Cellar is another Vassal in one and another Cellar in the other.
+    #[test]
+    fn a_row_holds_the_plays_a_throne_room_still_owes() {
+        let start = |hand: CardId, top: CardId, order: [CardId; 3]| {
+            let mut g = Game::new(&["Throne Room", "Vassal", "Cellar"]);
+            let other = if hand == id::THRONE_ROOM { id::VASSAL } else { id::CELLAR };
+            g.arrange(P0, &[hand, other, id::COPPER, id::ESTATE], &[top], &[], &[]);
+            g.action_phase();
+            order.into_iter().for_each(|c| g.play(c));
+            g
+        };
+        let vassal = start(id::THRONE_ROOM, id::CELLAR, [id::THRONE_ROOM, id::VASSAL, id::CELLAR]);
+        let cellar = start(id::VASSAL, id::THRONE_ROOM, [id::VASSAL, id::THRONE_ROOM, id::CELLAR]);
+        assert_eq!(numbers(&vassal.s, field::PLAYS_OWED), [(id::VASSAL, 1)]);
+        assert_eq!(numbers(&cellar.s, field::PLAYS_OWED), [(id::CELLAR, 1)]);
+        assert_eq!(fields_apart(&vassal.s, &cellar.s), ["plays_owed"]);
+        let mut second = cellar;
+        second.step(Choice::Stop);
+        assert_eq!(numbers(&second.s, field::PLAYS_OWED), [], "the last play owes none");
+    }
+
+    /// Two games with the same cards in the same places: in one the other player saw the card on top of
+    /// the deck and both cards of the discard pile, in the other the pile's top card alone. The rows
+    /// tell them apart, also once the card on top is in the hand.
+    #[test]
+    fn a_row_holds_what_the_other_player_knows_of_the_viewer_s_cards() {
+        let start = |shown: bool| {
+            let mut g = Game::new(&["Village"]);
+            g.arrange(P0, &[id::VILLAGE, id::VILLAGE], &[id::SILVER, id::COPPER], &[], &[id::ESTATE, id::GOLD]);
+            if shown {
+                g.show_top(P0, 1);
+            } else {
+                g.hide_discard(P0);
+            }
+            g.action_phase();
+            g
+        };
+        let (mut known, mut hidden) = (start(true), start(false));
+        assert_eq!(fields_apart(&known.s, &hidden.s), ["discard_shown", "deck_shown"]);
+        assert_eq!(numbers(&known.s, field::DISCARD_SHOWN), [(id::ESTATE, 1), (id::GOLD, 1)]);
+        assert_eq!(numbers(&hidden.s, field::DISCARD_SHOWN), [(id::GOLD, 1)]);
+        assert_eq!([known.s.observe(P0).deck_shown(P0), hidden.s.observe(P0).deck_shown(P0)], [1, 0]);
+        known.play(id::VILLAGE);
+        hidden.play(id::VILLAGE);
+        assert_eq!(fields_apart(&known.s, &hidden.s), ["hand_shown", "discard_shown"]);
+        assert_eq!(numbers(&known.s, field::HAND_SHOWN), [(id::SILVER, 1)]);
+        assert_eq!(numbers(&hidden.s, field::HAND_SHOWN), []);
+    }
+
+    /// The viewer sees that the other player looked at the top of a deck, and not the card.
+    #[test]
+    fn a_row_holds_which_top_cards_of_their_deck_the_other_player_has_seen() {
+        let deck = |top: CardId| {
+            let mut g = Game::new(&["Village"]);
+            g.arrange(P0, &[id::VILLAGE], &[], &[], &[]);
+            g.arrange(P1, &[id::COPPER], &[top, id::COPPER], &[id::ESTATE, id::SILVER, id::GOLD], &[]);
+            g.action_phase();
+            g
+        };
+        let (gold, silver) = (deck(id::GOLD), deck(id::SILVER));
+        let view = gold.s.observe(P0);
+        assert_eq!((view.deck_shown(P1), view.deck_position(P1, 0)), (0b11, Some(Position::Unknown)));
+        let row = |g: &Game| row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1;
+        assert_eq!(field::DECK_SHOWN.of(&row(&gold)), field::DECK_SHOWN.of(&row(&silver)));
+    }
+
     /// A row of another encoding version is refused, not read.
     #[test]
     #[should_panic(expected = "a row of another encoding version")]
@@ -1616,7 +1859,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 6", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 7", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.
@@ -1630,7 +1873,7 @@ mod tests {
         assert_eq!(difference(&view, &row), None);
         let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
         let turn = |f: Field| (f.name, f.offset, row[f.offset] + 1);
-        let changes: [(&str, usize, i16); 29] = [
+        let changes: [(&str, usize, i16); 35] = [
             ("viewer", field::VIEWER.offset, 1 - row[field::VIEWER.offset]),
             ("actor", field::ACTOR.offset, 1 - row[field::ACTOR.offset]),
             ("step", field::STEP.offset, row[field::STEP.offset] + 1),
@@ -1667,6 +1910,12 @@ mod tests {
             turn(field::CLEANUP_DRAW),
             turn(field::TURN_PLAYED),
             ("pile_trait", field::PILE_TRAIT.offset, row[field::CARD.offset]),
+            turn(field::PICKED),
+            turn(field::ANSWERED),
+            turn(field::PLAYS_OWED),
+            turn(field::HAND_SHOWN),
+            turn(field::DISCARD_SHOWN),
+            ("deck_shown", field::DECK_SHOWN.offset, row[field::DECK_SHOWN.offset] ^ 1),
         ];
         for (name, at, v) in changes {
             let mut changed = row.clone();
