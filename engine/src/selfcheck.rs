@@ -18,7 +18,7 @@ use crate::frame::{Counters, Frame, Measure, Paused, Started, Steps};
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types, BOONS, HEXES};
 use crate::observe::{Position, Zone};
 use crate::par;
-use crate::setup::Kingdom;
+use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
@@ -34,8 +34,8 @@ pub use mats::Mats;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
-/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone plays
-/// the games it played before the probe cards ran, seed for seed.
+/// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone draws
+/// the kingdoms it drew before the probe cards ran, seed for seed.
 pub const BASE_SET: [&str; 26] = [
     "Artisan",
     "Bandit",
@@ -213,6 +213,31 @@ const SEASIDE: [&str; 13] = [
     "Astrolabe",
 ];
 
+/// `SEASIDE_POOL` and the Empires cards that needed nothing new of the kernel: pool 45. Most of
+/// its pile cards are older, so each new pile card is in about one kingdom in five, and each of
+/// its Events in the games `with_ways` draws it for.
+pub const EMPIRES_POOL: [&str; 65] = joined(&SEASIDE_POOL, &EMPIRES);
+
+const EMPIRES: [&str; 13] = [
+    "City Quarter",
+    "Royal Blacksmith",
+    "Sacrifice",
+    "Chariot Race",
+    "Delve",
+    "Windfall",
+    "Dominate",
+    "Ritual",
+    "Wedding",
+    "Salt the Earth",
+    "Legionary",
+    "Advance",
+    "Banquet",
+];
+
+/// The Events `with_ways` draws by their number, after every other landscape.
+const EVENTS: [&str; 8] =
+    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
+
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
 
@@ -233,12 +258,68 @@ const fn with_alchemy() -> [&'static str; 46] {
     out
 }
 
+/// Pools 41 and 40 together and the eighteen Intrigue cards that needed nothing new of the
+/// kernel: pool 52.
+pub const INTRIGUE_POOL: [&str; 77] = joined(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &INTRIGUE);
+
+const INTRIGUE: [&str; 18] = [
+    "Harem",
+    "Duke",
+    "Mill",
+    "Courtyard",
+    "Shanty Town",
+    "Baron",
+    "Trading Post",
+    "Upgrade",
+    "Ironworks",
+    "Replace",
+    "Swindler",
+    "Wishing Well",
+    "Steward",
+    "Nobles",
+    "Minion",
+    "Torturer",
+    "Pawn",
+    "Courtier",
+];
+
 /// Every card setup accepts: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
-/// their games. Druid, Werewolf and the Alchemy cards meet the Seaside cards and `TRIGGERS` only
-/// here, and Werewolf the Alchemy cards.
-pub const EVERY_CARD: [&str; 73] =
-    joined(&joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS), &TRIGGERS);
+/// their games. Only this pool holds the cards of two of these together: Werewolf, the Seaside,
+/// Alchemy, Hinterlands, Intrigue and Empires cards, `TRIGGERS` and `MATS`, save where a numbered
+/// pool says otherwise.
+pub const EVERY_CARD: [&str; 115] = joined(&WITHOUT_EMPIRES, &EMPIRES);
+
+const WITHOUT_EMPIRES: [&str; 102] = joined(
+    &joined::<84>(
+        &joined::<73>(
+            &joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS),
+            &TRIGGERS,
+        ),
+        &HINTERLANDS,
+    ),
+    &INTRIGUE,
+);
+
+/// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
+/// pool 51. A kingdom takes ten of its pile cards.
+pub const HINTERLANDS_POOL: [&str; 70] = joined(&BEFORE_HINTERLANDS, &HINTERLANDS);
+
+const BEFORE_HINTERLANDS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
+
+const HINTERLANDS: [&str; 11] = [
+    "Crossroads",
+    "Oasis",
+    "Margrave",
+    "Stables",
+    "Spice Merchant",
+    "Wheelwright",
+    "Witch's Hut",
+    "Jack of All Trades",
+    "Develop",
+    "Cartographer",
+    "Highway",
+];
 
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
@@ -280,10 +361,12 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// the two Traits (36, `TRAIT_POOL`), those, Tomb and Pooka (37, `TOMB_POOL`), those and Druid
 /// (38, `DRUID_POOL`), those and Werewolf (39, `WEREWOLF_POOL`), those of 37 and thirteen Seaside
 /// cards (40, `SEASIDE_POOL`), those of 38 and the Alchemy cards (41, `ALCHEMY_POOL`), those of
-/// 40 and four more Seaside cards (42, `MAT_POOL`), or those of 42 and nine more (44,
-/// `TRIGGER_POOL`). Each draws, seed for seed, the kingdoms the
-/// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom
-/// without the newer cards compare byte for byte. Pool 0 is
+/// 40 and four more Seaside cards (42, `MAT_POOL`), those of 42 and nine more (44,
+/// `TRIGGER_POOL`), those of 40 and the Empires cards (45, `EMPIRES_POOL`), those of 40 and 41 and
+/// the Hinterlands cards (51, `HINTERLANDS_POOL`), or those of 40 and 41 and the Intrigue cards (52,
+/// `INTRIGUE_POOL`). Each draws, seed for seed, the kingdoms the self-check drew when its last card
+/// was the newest one the engine ran, so the games of a kingdom without the newer cards compare byte
+/// for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
     match n {
@@ -300,6 +383,9 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         41 => Some(&ALCHEMY_POOL),
         42 => Some(&MAT_POOL),
         44 => Some(&TRIGGER_POOL),
+        45 => Some(&EMPIRES_POOL),
+        51 => Some(&HINTERLANDS_POOL),
+        52 => Some(&INTRIGUE_POOL),
         _ => None,
     }
 }
@@ -379,6 +465,7 @@ pub struct Report {
     pub tombs: Tombs,
     pub pookas: Pookas,
     pub druids: Druids,
+    pub empires: Empires,
     pub werewolves: Werewolves,
     pub mats: Mats,
     pub triggers: Triggers,
@@ -933,7 +1020,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 13] = [
+const TRASHING: [(CardId, u8); 24] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -946,7 +1033,18 @@ const TRASHING: [(CardId, u8); 13] = [
     (id::LOOKOUT, 0),
     (id::APPRENTICE, 0),
     (id::TRANSMUTE, 0),
+    (id::SPICE_MERCHANT, 0),
+    (id::DEVELOP, 0),
+    (id::JACK_OF_ALL_TRADES, 2),
     (id::THE_FLAMES_GIFT, 0),
+    (id::UPGRADE, 0),
+    (id::REPLACE, 0),
+    (id::TRADING_POST, 0),
+    (id::STEWARD, 1),
+    (id::SACRIFICE, 0),
+    (id::RITUAL, 1),
+    (id::SALT_THE_EARTH, 0),
+    (id::ADVANCE, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
@@ -978,24 +1076,106 @@ impl TrashRecord {
         self.by[d.subject.index()] += 1;
         // In a possessed turn the possessor answers for the possessed player, and for themselves
         // when they are a Bandit's victim.
-        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
+        // Salt the Earth trashes a card of the Supply, which comes back to nobody.
+        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject && by != id::SALT_THE_EARTH);
         self.victims += u64::from(by == id::BANDIT);
         self.pooka += u64::from(by == id::POOKA);
+    }
+
+    /// A Swindler's trash is no choice. It owes one card to the trash for each player it reaches
+    /// who has a card to trash, counted from the engine's attack loop and not from the card's own
+    /// acts, which this judges.
+    fn owe(&mut self, hits: &[(CardId, Player, bool)]) {
+        for &(card, victim, has) in hits {
+            self.by[victim.index()] += u64::from(card == id::SWINDLER && has);
+        }
     }
 
     /// The first difference between this record and a game that ended in `s`: the trash holds
     /// every card trashed but the possessed players' own; with Tomb each player has one token for
     /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
-    /// without it none.
-    fn differs(&self, s: &State) -> Option<String> {
+    /// without it none. `empires`: the tokens the Empires cards and Events owe beside them.
+    fn differs(&self, s: &State, empires: [i64; Player::COUNT]) -> Option<String> {
         let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
         if trash + self.possessed != all {
             let back = self.possessed;
             return Some(format!("the trash holds {trash} cards, of {all} trashed by the choices, {back} given back"));
         }
         let tokens = s.tokens.map(|t| i64::from(t.vp));
-        let owed = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        let tomb = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
+        let owed = [tomb[0] + empires[0], tomb[1] + empires[1]];
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
+    }
+}
+
+/// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
+/// the engine's counters: the Highways played, which the turn's cost reduction must equal when
+/// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
+/// played, of which only the first gives three Actions
+/// (`docs/rules/cards/hinterlands.md`).
+#[derive(Clone, Copy, Debug, Default)]
+struct TurnCounts {
+    highways: u8,
+    crossroads: u8,
+    /// The latest play of the log was a Highway, which the Way may have replaced.
+    highway_last: bool,
+}
+
+impl TurnCounts {
+    fn read(&mut self, s: &State, log: &[Entry]) {
+        let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
+        for e in log {
+            let Entry::Played { card, how, .. } = *e else { continue };
+            if how == Play::Aside && self.highway_last {
+                self.highways -= times(id::HIGHWAY);
+            }
+            self.highway_last = card == id::HIGHWAY;
+            if card == id::HIGHWAY {
+                self.highways += times(card);
+            }
+            if card == id::CROSSROADS {
+                self.crossroads += 1;
+            }
+        }
+    }
+
+    /// The Actions a choice that plays Crossroads must leave: the play from the Action phase
+    /// costs one, and the turn's first gives three each time it follows the instructions. `None`
+    /// for another choice, and in a game with a Way, which asks before the instructions.
+    fn actions_after(&self, s: &State, d: Decision, c: Choice) -> Option<u8> {
+        let from_hand = d.kind.asker == Asker::Turn(Phase::Action);
+        let repeated = (d.kind.asker, d.kind.step) == (Asker::Card(id::THRONE_ROOM), 0);
+        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.has_way() {
+            return None;
+        }
+        let times = 1 + u8::from(reckless_pile(s) == Some(id::CROSSROADS));
+        let gained = if self.crossroads == 0 { 3 * times } else { 0 };
+        Some(s.turn.actions - u8::from(from_hand) + gained)
+    }
+
+    /// The first difference after a step that started from turn `number`.
+    fn differs(&mut self, s: &State, number: u16, actions: Option<u8>) -> Option<String> {
+        if s.turn.number != number {
+            *self = TurnCounts::default();
+            return None;
+        }
+        if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
+            return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
+        }
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {
+            return None;
+        }
+        let (has, want) = (s.turn.cheaper, self.highways);
+        if has != want {
+            return Some(format!("costs lowered by {has}, {want} Highways played"));
+        }
+        let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
+        s.kinds.slots().find_map(|k| {
+            let printed = info(s.id(k)).cost.unwrap_or_default().coins;
+            let want = printed.saturating_sub(want + u8::from(cheap.is_some_and(|&(pile, _)| pile == k)));
+            let has = s.cost_of(k).coins;
+            (has != want).then(|| format!("{} costs {has} in a purchase, {want} by the plays", s.id(k).name()))
+        })
     }
 }
 
@@ -1162,6 +1342,407 @@ impl OwedRecord {
         let hand = at.hand + drawn + returned - gone;
         (at.hand >= gone && at.to_draw >= drawn && now.hand != hand)
             .then(|| format!("turn {number} opened with {} cards in hand, {hand} by {owed:?}", now.hand))
+    }
+}
+
+/// The Empires Events, in the order the report prints them.
+const BOUGHT_EVENTS: [CardId; 8] =
+    [id::DELVE, id::WINDFALL, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH, id::ADVANCE, id::BANQUET];
+
+/// The Empires kingdom cards whose counts `EmpiresRecord` keeps.
+const EMPIRES_PLAYS: [CardId; 5] =
+    [id::CITY_QUARTER, id::ROYAL_BLACKSMITH, id::SACRIFICE, id::CHARIOT_RACE, id::LEGIONARY];
+
+/// The games with an Empires card: the times each Event of `BOUGHT_EVENTS` was bought, the
+/// victory tokens the cards and Events owe, and the steps whose counts were compared. Printed
+/// only when a game had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Empires {
+    pub games: u64,
+    pub bought: [u64; BOUGHT_EVENTS.len()],
+    pub tokens: u64,
+    pub checked: u64,
+    /// Legionary's Attacks whose victim's discards and draws were compared.
+    pub attacks: u64,
+}
+
+impl Empires {
+    fn absorb(&mut self, later: &Empires) {
+        let Empires { games, bought, tokens, checked, attacks } = *later;
+        self.games += games;
+        self.bought.iter_mut().zip(bought).for_each(|(n, x)| *n += x);
+        self.tokens += tokens;
+        self.checked += checked;
+        self.attacks += attacks;
+    }
+}
+
+/// Debt, from the purchases and payments alone (`docs/rules/cards/empires.md`, Debt): a purchase
+/// gives the turn's controller the printed Debt of what is bought and the other player none, a
+/// payment takes one from the turn's player, nothing is bought while the turn's player holds
+/// Debt, and nothing else changes anybody's Debt: no card here gives any.
+#[derive(Clone, Copy, Debug, Default)]
+struct DebtRecord([i64; Player::COUNT]);
+
+impl DebtRecord {
+    fn of(s: &State) -> DebtRecord {
+        DebtRecord([Player::P0, Player::P1].map(|p| i64::from(s.tokens[p.index()].debt)))
+    }
+
+    /// The first difference after the choice `c` of `d`, made in `before`, led to `s`.
+    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+        let player = before.turn.player;
+        let controller = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
+        let mut wrong = None;
+        if c == Choice::PAY_DEBT {
+            self.0[player.index()] -= 1;
+        } else if let (Asker::Turn(Phase::Buy), 0, Choice::Card(bought)) = (d.kind.asker, d.kind.step, c) {
+            if self.0[player.index()] > 0 {
+                wrong = Some(format!("{bought:?} bought by a player who holds Debt"));
+            }
+            self.0[controller.index()] += info(bought).cost.map_or(0, |c| i64::from(c.debt));
+        }
+        let held = DebtRecord::of(s).0;
+        wrong.or_else(|| (held != self.0).then(|| format!("{held:?} Debt, {:?} by the purchases and payments", self.0)))
+    }
+}
+
+/// Whether the entry trashes or gains a card whose own trigger then draws or gains.
+fn acts_by_itself(e: &Entry) -> bool {
+    let Entry::Moved { verb, cards, .. } = e else { return false };
+    let listeners: &[CardId] = match verb {
+        Verb::Trash | Verb::TrashTogether => &[id::RATS, id::SQUIRE, id::HUNTING_GROUNDS, id::CATACOMBS],
+        Verb::Gain => &[id::LOST_CITY, id::PORT],
+        _ => &[],
+    };
+    cards.iter().any(|c| listeners.contains(c))
+}
+
+/// What a step should add to the turn's counts, by the cards' text.
+#[derive(Clone, Copy, Debug, Default)]
+struct Due {
+    actions: i64,
+    buys: i64,
+    coins: i64,
+    drawn: i64,
+}
+
+/// What the Empires cards count and owe, kept from the choices and the public log and never from
+/// the cards' steps. Victory tokens are summed over the game and compared at its end
+/// (`TrashRecord::differs`). The counts of a turn and the cards drawn are compared after a step
+/// in which nothing else acts: the play of one of `EMPIRES_PLAYS` from the hand in a game without
+/// a Way, Sacrifice's trash, or an Event's purchase.
+#[derive(Clone, Copy, Debug, Default)]
+struct EmpiresRecord {
+    counts: Empires,
+    tokens: [i64; Player::COUNT],
+    /// The card of the latest play in the log.
+    latest: Option<CardId>,
+    /// Chariot Race's card drawn and shown, until the other top card shows.
+    mine: Option<CardId>,
+    due: Due,
+    /// A player revealed Moat against the latest play.
+    immune: bool,
+    attack: Option<Cut>,
+}
+
+/// Legionary's Attack while it runs: the hand is cut to two cards, then one card is drawn.
+#[derive(Clone, Copy, Debug)]
+struct Cut {
+    victim: Player,
+    /// The cards to discard, and those discarded so far.
+    due: u16,
+    discarded: u16,
+    /// The cards to draw (none with nothing to draw from), and those drawn so far.
+    draws: u16,
+    drawn: u16,
+}
+
+impl Cut {
+    /// Adds what the victim discarded and drew. A draw before the cut is made is wrong.
+    fn see(&mut self, player: Player, verb: Verb, count: u16) -> Option<String> {
+        if player == self.victim {
+            match verb {
+                Verb::DiscardTogether => self.discarded += count,
+                Verb::Draw if self.discarded != self.due => {
+                    return Some(format!("Legionary's victim drew after {} of {} discards", self.discarded, self.due));
+                }
+                Verb::Draw => self.drawn += count,
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+impl EmpiresRecord {
+    fn of(s: &State) -> Option<EmpiresRecord> {
+        let has = |&c: &CardId| s.slot_of(c).is_some() || has_landscape(s, c);
+        EMPIRES_PLAYS
+            .iter()
+            .chain(&BOUGHT_EVENTS)
+            .any(has)
+            .then(|| EmpiresRecord { counts: Empires { games: 1, ..Empires::default() }, ..EmpiresRecord::default() })
+    }
+
+    /// A choice: the card Sacrifice or Ritual trashes, by the types and the cost it had when the
+    /// decision was asked. The state after the step may be in the next turn, where a Highway no
+    /// longer lowers the cost.
+    fn see(&mut self, d: Decision, card: Option<(Types, Cost)>) {
+        let (Asker::Card(by), Some((t, cost))) = (d.kind.asker, card) else { return };
+        let p = d.subject.index();
+        match (by, d.kind.step) {
+            (id::SACRIFICE, 0) => {
+                if t.has(Types::ACTION) {
+                    self.due.actions += 2;
+                    self.due.drawn += 2;
+                }
+                if t.has(Types::TREASURE) {
+                    self.due.coins += 2;
+                }
+                if t.has(Types::VICTORY) {
+                    self.tokens[p] += 2;
+                }
+            }
+            (id::RITUAL, 1) => self.tokens[p] += i64::from(cost.coins),
+            _ => {}
+        }
+    }
+
+    /// The first difference after the choice `c` of `d`, made in `before`, led to `s` by the
+    /// public acts `log`.
+    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+        let chosen = match c {
+            Choice::Card(card) => Some(card),
+            _ => None,
+        };
+        let step = (d.kind.asker, d.kind.step);
+        let play = chosen.filter(|c| step == (Asker::Turn(Phase::Action), 0) && EMPIRES_PLAYS.contains(c));
+        let play = play.filter(|_| !before.has_way());
+        let event = chosen.filter(|c| step == (Asker::Turn(Phase::Buy), 0) && BOUGHT_EVENTS.contains(c));
+        let times = i64::from(1 + u8::from(play.is_some() && reckless_pile(before) == play));
+        match play {
+            Some(id::CITY_QUARTER) => self.due.actions += 2 * times,
+            Some(id::ROYAL_BLACKSMITH) => self.due.drawn += 5 * times,
+            Some(id::CHARIOT_RACE) => {
+                self.due.actions += times;
+                self.due.drawn += times;
+            }
+            Some(id::LEGIONARY) => self.due.coins += 3 * times,
+            _ => {}
+        }
+        // A Gold shown: the victim ends with two cards at most, and one drawn card more.
+        if step == (Asker::Card(id::LEGIONARY), 0) && chosen == Some(id::GOLD) && !self.immune {
+            let victim = d.subject.other();
+            let held = before.size(Loc::Hand(victim));
+            let due = held.saturating_sub(2);
+            let draws = u16::from(due + before.size(Loc::Deck(victim)) + before.size(Loc::Discard(victim)) > 0);
+            self.attack = Some(Cut { victim, due, discarded: 0, draws, drawn: 0 });
+        }
+        let shows = |e: &Entry| {
+            matches!(e, Entry::Moved { player, verb: Verb::Reveal, cards, .. }
+            if *player == d.subject && cards.contains(&id::GOLD))
+        };
+        if step == (Asker::Card(id::LEGIONARY), 0) && chosen == Some(id::GOLD) && !log.iter().any(shows) {
+            return Some("Legionary showed no Gold".to_string());
+        }
+        // As they were at the choice: the state after the step may be in the next turn, where no
+        // Highway lowers a cost.
+        let types = |c: CardId| before.slot_of(c).map(|k| before.types_of(k));
+        let cost = |c: CardId| before.slot_of(c).map(|k| before.cost_of(k));
+        let left = |c: CardId| before.slot_of(c).map_or(0, |k| before.count(Loc::Supply, k));
+        // `coppers`: the Coppers of the hand Royal Blacksmith showed in this step, not yet
+        // discarded.
+        let (mut drawn, mut coppers, mut discarded) = (0, None, 0i64);
+        let (mut gained, mut gains) = (Vec::new(), Vec::new());
+        let mut buyer = None;
+        for e in log {
+            if let (Some(cut), Entry::Moved { player, verb, count, .. }) = (&mut self.attack, e) {
+                if let Some(wrong) = cut.see(*player, *verb, *count) {
+                    return Some(wrong);
+                }
+            }
+            match e {
+                Entry::Played { card, .. } => {
+                    self.latest = Some(*card);
+                    self.mine = None;
+                    self.immune = false;
+                }
+                Entry::Moved { player, verb, count, cards, .. } => match (verb, self.latest) {
+                    (Verb::Draw, _) => drawn += i64::from(*count),
+                    (Verb::Reveal, _) if cards.contains(&id::MOAT) => self.immune = true,
+                    // A card is drawn for each Action held.
+                    (Verb::RevealHand, Some(id::CITY_QUARTER)) => {
+                        let actions = cards.iter().filter(|&&c| types(c).is_some_and(|t| t.has(Types::ACTION)));
+                        self.due.drawn += actions.count() as i64;
+                    }
+                    (Verb::RevealHand, Some(id::ROYAL_BLACKSMITH)) => {
+                        coppers = Some(cards.iter().filter(|&&c| c == id::COPPER).count() as i64);
+                    }
+                    // Until the last Copper shown: a later discard in the step is another effect's.
+                    (Verb::Discard, Some(id::ROYAL_BLACKSMITH)) if coppers.is_some_and(|n| n > 0) => {
+                        coppers = coppers.map(|n| n - i64::from(*count));
+                        discarded += i64::from(*count);
+                        if cards.iter().any(|&c| c != id::COPPER) {
+                            return Some(format!("Royal Blacksmith discarded {cards:?}"));
+                        }
+                    }
+                    // The player's own top card first, then the other's.
+                    (Verb::RevealInPlace, Some(id::CHARIOT_RACE)) if *player == before.turn.player => {
+                        self.mine = cards.first().copied();
+                    }
+                    (Verb::RevealInPlace, Some(id::CHARIOT_RACE)) => {
+                        let pair = self.mine.take().and_then(cost).zip(cards.first().copied().and_then(cost));
+                        // Dearer in some part and cheaper in none (Empires rulebook p.8).
+                        let dearer = pair.is_some_and(|(a, b)| {
+                            a != b && a.coins >= b.coins && a.debt >= b.debt && a.potion >= b.potion
+                        });
+                        if dearer {
+                            self.tokens[player.other().index()] += 1;
+                            self.due.coins += 1;
+                        }
+                    }
+                    (Verb::Gain, _) => {
+                        gained.extend_from_slice(cards);
+                        if cards.contains(&id::PROVINCE) && buyer == Some((*player, id::DOMINATE)) {
+                            self.tokens[player.index()] += 9;
+                        }
+                    }
+                    _ => {}
+                },
+                Entry::Bought { player, event } => {
+                    let Some(i) = BOUGHT_EVENTS.iter().position(|b| b == event) else { continue };
+                    self.counts.bought[i] += 1;
+                    buyer = Some((*player, *event));
+                    gained.clear();
+                    let one = |c: CardId| if left(c) > 0 { vec![c] } else { Vec::new() };
+                    match *event {
+                        id::DELVE => {
+                            self.due.buys += 1;
+                            gains = one(id::SILVER);
+                        }
+                        id::WINDFALL => {
+                            let empty = before.size(Loc::Deck(*player)) + before.size(Loc::Discard(*player)) == 0;
+                            gains = vec![id::GOLD; usize::from(if empty { left(id::GOLD).min(3) } else { 0 })];
+                        }
+                        id::DOMINATE => gains = one(id::PROVINCE),
+                        id::RITUAL => gains = one(id::CURSE),
+                        id::WEDDING => {
+                            self.tokens[player.index()] += 1;
+                            gains = one(id::GOLD);
+                        }
+                        id::SALT_THE_EARTH => self.tokens[player.index()] += 1,
+                        // Banquet's third card is the player's choice, held below to its limit.
+                        id::BANQUET => gains = vec![id::COPPER; usize::from(left(id::COPPER).min(2))],
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        let due = std::mem::take(&mut self.due);
+        // A card with a trigger of its own (`TRIGGERS`) trashed or gained draws or gains by itself,
+        // so this step's draws and gains are not the Empires card's alone. None gives Actions, Buys
+        // or coins: these are still compared.
+        let others = log.iter().any(acts_by_itself);
+        if let Some(n) = coppers.filter(|&n| n != 0) {
+            return Some(format!("Royal Blacksmith left {n} Coppers of the hand it showed"));
+        }
+        // What Advance and Banquet let their buyer gain: an Action card up to six coins, a card that
+        // is no Victory card up to five, neither with a Potion or Debt in its cost.
+        let offered = |of: CardId, k: crate::ids::Slot| {
+            let (t, price) = (before.types_of(k), before.cost_of(k));
+            let (kind, most) = match of {
+                id::ADVANCE => (t.has(Types::ACTION), 6),
+                _ => (!t.has(Types::VICTORY), 5),
+            };
+            kind && !price.potion && price.debt == 0 && price.coins <= most
+        };
+        let may = |of: CardId, c: CardId| before.slot_of(c).is_some_and(|k| offered(of, k));
+        // A step that reached the turn's next decision has made every gain the card owes.
+        let over = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        let owes = |of: CardId| {
+            let supply = before.kinds.slots().filter(|&k| before.in_supply(k));
+            over && { supply }
+                .any(|k| before.count(Loc::Supply, k) > u8::from(before.id(k) == id::COPPER) * 2 && offered(of, k))
+        };
+        let picked = match step {
+            (Asker::Card(of @ id::ADVANCE), 1) | (Asker::Card(of @ id::BANQUET), 0) => chosen.map(|c| (of, c)),
+            _ => None,
+        };
+        if let Some((of, pick)) = picked.filter(|&(of, pick)| !may(of, pick) || (!others && gained != [pick])) {
+            return Some(format!("{of:?} let {pick:?} be picked and gained {gained:?}"));
+        }
+        if step == (Asker::Card(id::ADVANCE), 0) {
+            if let Some(trashed) = chosen {
+                if !types(trashed).is_some_and(|t| t.has(Types::ACTION)) {
+                    return Some(format!("Advance trashed {trashed:?}, no Action"));
+                }
+                if gained.is_empty() && !others && owes(id::ADVANCE) {
+                    return Some("Advance trashed an Action and gained nothing".to_string());
+                }
+            }
+        }
+        if event == Some(id::BANQUET) && !others {
+            let extra = gained.strip_prefix(gains.as_slice());
+            let fits = extra.is_some_and(|x| match x {
+                [] => !owes(id::BANQUET),
+                [one] => may(id::BANQUET, *one),
+                _ => false,
+            });
+            if !fits {
+                return Some(format!("Banquet gained {gained:?}, {gains:?} and one card by its text"));
+            }
+        } else if event.is_some() && !others && gained != gains {
+            return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
+        }
+        let picking = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 2;
+        if !s.decision().is_some_and(picking) {
+            if let Some(c) = self.attack.take() {
+                self.counts.attacks += 1;
+                if (c.discarded, c.drawn) != (c.due, c.draws) {
+                    let (had, due) = ((c.discarded, c.drawn), (c.due, c.draws));
+                    return Some(format!("Legionary's victim discarded and drew {had:?}, {due:?} by its text"));
+                }
+            }
+        }
+        // Legionary's coins come before it asks for the Gold.
+        let asks_gold = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 0;
+        if play == Some(id::LEGIONARY) && s.decision().is_some_and(asks_gold) {
+            let (has, want) = (s.turn.coins, before.turn.coins + 3);
+            if has != want {
+                return Some(format!("Legionary left {has} coins, {want} by its text"));
+            }
+        }
+        // Its gifts alone follow the trash when the card was played from the hand with nothing left
+        // to follow: the phase, the play and the choice. A replay below would act in the same step.
+        let trash = step == (Asker::Card(id::SACRIFICE), 0) && before.stack.as_slice().len() == 3;
+        // Only a step that ran to the next decision of the turn itself has run the whole effect:
+        // a trash or gain window can pause it in the middle.
+        let done = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        if (play.is_none() && event.is_none() && !trash) || !done || s.turn.number != before.turn.number {
+            return None;
+        }
+        self.counts.checked += 1;
+        let (a, b, p) = (&before.turn, &s.turn, before.turn.player);
+        let paid = event.and_then(|e| info(e).cost).map_or(0, |c| i64::from(c.coins));
+        let has = [i64::from(b.actions), i64::from(b.buys), i64::from(b.coins)];
+        let want = [
+            i64::from(a.actions) - i64::from(play.is_some()) + due.actions,
+            i64::from(a.buys) - i64::from(event.is_some()) + due.buys,
+            i64::from(a.coins) - paid + due.coins,
+        ];
+        // A draw takes what the deck and discard pile hold, at most. A Reckless Royal
+        // Blacksmith's second draw can take back the Coppers its first discarded.
+        let held = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
+        let can = due.drawn.min(held)..=due.drawn.min(held + discarded);
+        if has != want {
+            Some(format!("{c:?} left {has:?} Actions, Buys and coins, {want:?} by its text"))
+        } else if !others && !can.contains(&drawn) {
+            Some(format!("{c:?} drew {drawn} cards, {can:?} by its text"))
+        } else {
+            None
+        }
     }
 }
 
@@ -2138,6 +2719,7 @@ impl Report {
             tombs,
             pookas,
             druids,
+            empires,
             werewolves,
             mats,
             triggers,
@@ -2179,6 +2761,7 @@ impl Report {
         self.tombs.absorb(&tombs);
         self.pookas.absorb(&pookas);
         self.druids.absorb(&druids);
+        self.empires.absorb(&empires);
         self.werewolves.absorb(&werewolves);
         self.mats.absorb(&mats);
         self.triggers.absorb(&triggers);
@@ -2302,6 +2885,15 @@ impl fmt::Display for Report {
             for (boon, n) in BOONS.iter().zip(d.received) {
                 write!(f, " {}={n}", boon.name())?;
             }
+            writeln!(f)?;
+        }
+        let e = &self.empires;
+        if e.games > 0 {
+            write!(f, "empires games={} tokens={} checked={}", e.games, e.tokens, e.checked)?;
+            for (event, n) in BOUGHT_EVENTS.iter().zip(e.bought) {
+                write!(f, " {}={n}", event.name().replace(' ', "_"))?;
+            }
+            write!(f, " attacks={}", e.attacks)?;
             writeln!(f)?;
         }
         let w = &self.werewolves;
@@ -2438,8 +3030,10 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// (`Kingdom::capacity`) is drawn without it: setup would refuse it. Then, when `ways` holds the
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
 /// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
-/// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
-/// in two, left out in the same way.
+/// capacity is left out in the same way. Then, when `ways` holds Tomb, the Landmark with one chance
+/// in two, left out in the same way. Last, when `ways` holds Events of `EVENTS`, some of them: a
+/// number from none to all that the kingdom has room for, each number equally likely, and that
+/// many different ones.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -2495,6 +3089,17 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
         if with.capacity().is_ok() {
             k = with;
+        }
+    }
+    let mut events: Vec<&str> = EVENTS.iter().copied().filter(|n| ways.contains(n)).collect();
+    if !events.is_empty() {
+        let room = LANDSCAPES - k.landscapes.len();
+        for _ in 0..rng.below(room.min(events.len()) as u32 + 1) {
+            let name = events.swap_remove(rng.below(events.len() as u32) as usize);
+            let with = k.with_landscape(name).expect("an Event the run loop runs, with room for it");
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     k
@@ -2860,36 +3465,38 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
 /// The choices of a card "costing up to" a number of coins alone, which is never a card with a
 /// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
 /// comparison the cards make.
-const COINS_ALONE: [CardId; 6] =
-    [id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
+const COINS_ALONE: [CardId; 7] =
+    [id::IRONWORKS, id::WORKSHOP, id::ARTISAN, id::OVERLORD, id::BAND_OF_MISFITS, id::UNIVERSITY, id::INHERITANCE];
 
-/// Also the gains of The Earth's Gift, and of Remodel and Mine when the card they trashed has no
-/// Potion in its cost (`trashed_potion`).
+/// Also the gains of The Earth's Gift, and of Remodel, Mine and Wheelwright when the card they
+/// trashed or discarded has no Potion in its cost (`trashed_potion`). Develop gains an exact cost,
+/// so both its gains have a Potion exactly when the card it trashed has one.
 fn potion_offered(d: Decision, legal: &Legal, trashed_potion: bool) -> Option<String> {
     let Asker::Card(by) = d.kind.asker else { return None };
-    let coins_alone = match d.kind.step {
-        0 => COINS_ALONE.contains(&by),
-        1 => by == id::THE_EARTHS_GIFT || (TRASH_TO_GAIN.contains(&by) && !trashed_potion),
-        _ => false,
+    // The Potion every card offered must have, or must lack, in its cost.
+    let potion = match (by, d.kind.step) {
+        (id::DEVELOP, 1 | 2) => trashed_potion,
+        (_, 0) if COINS_ALONE.contains(&by) => false,
+        (id::THE_EARTHS_GIFT, 1) => false,
+        (_, 1) if CAPPED_BY_A_CARD.contains(&by) && !trashed_potion => false,
+        _ => return None,
     };
-    if !coins_alone {
-        return None;
-    }
-    let dear = legal.as_slice().iter().find_map(|&c| match c {
-        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) => Some(card),
+    let wrong = legal.as_slice().iter().find_map(|&c| match c {
+        Choice::Card(card) if info(card).cost.is_some_and(|cost| cost.potion) != potion => Some(card),
         _ => None,
     })?;
-    Some(format!("{} offers {}, which costs a Potion", by.name(), dear.name()))
+    let cost = if potion { "lacks a Potion in its cost" } else { "costs a Potion" };
+    Some(format!("{} offers {}, which {cost}", by.name(), wrong.name()))
 }
 
-/// The cards whose gain is capped by the cost of the card they trash first.
-const TRASH_TO_GAIN: [CardId; 2] = [id::REMODEL, id::MINE];
+/// The cards whose gain is capped by the cost of the card they trash or discard first.
+const CAPPED_BY_A_CARD: [CardId; 5] = [id::REMODEL, id::MINE, id::REPLACE, id::UPGRADE, id::WHEELWRIGHT];
 
-/// Keeps in `trashed_potion` whether the card last trashed to one of `TRASH_TO_GAIN` has a
-/// Potion in its cost.
+/// Keeps in `trashed_potion` whether the card last chosen first by one of `CAPPED_BY_A_CARD`, or
+/// by Develop, has a Potion in its cost.
 fn see_trash_to_gain(d: Decision, c: Choice, trashed_potion: &mut bool) {
     if let (Asker::Card(by), 0, Choice::Card(card)) = (d.kind.asker, d.kind.step, c) {
-        if TRASH_TO_GAIN.contains(&by) {
+        if CAPPED_BY_A_CARD.contains(&by) || by == id::DEVELOP {
             *trashed_potion = info(card).cost.is_some_and(|cost| cost.potion);
         }
     }
@@ -2925,6 +3532,8 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
         c if c == id::GARDENS => (cards / 10) as i16,
+        c if c == id::MILL => 1,
+        c if c == id::HAREM || c == id::NOBLES => 2,
         _ => 0,
     };
     [Player::P0, Player::P1].map(|p| {
@@ -2932,7 +3541,13 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         // Vineyard: a point per three cards printed as Actions (Dominion-Alchemy-Rules p.6).
         let actions = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::ACTION));
         let actions: u16 = actions.map(|(_, n)| u16::from(n)).sum();
-        let other = |c: CardId| if c == id::VINEYARD { (actions / 3) as i16 } else { value(c, owned.total()) };
+        // Duke: a point per Duchy the owner has.
+        let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        let other = |c: CardId| match c {
+            c if c == id::VINEYARD => (actions / 3) as i16,
+            c if c == id::DUKE => duchies,
+            _ => value(c, owned.total()),
+        };
         let cards: i16 = owned.iter().map(|(k, n)| other(s.id(k)) * n as i16).sum();
         let misery = match (s.holds_state(p, StateCard::Miserable), s.holds_state(p, StateCard::TwiceMiserable)) {
             (_, true) => -4,
@@ -2985,7 +3600,10 @@ struct Game {
     traits: TraitRecord,
     trashes: TrashRecord,
     owed: OwedRecord,
+    counts: TurnCounts,
     druid: Option<DruidRecord>,
+    empires: Option<EmpiresRecord>,
+    debts: DebtRecord,
     hexes: Option<HexRecord>,
     mats: Option<MatRecord>,
     triggers: Option<TriggerRecord>,
@@ -3142,7 +3760,10 @@ impl Game {
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
             owed: OwedRecord::default(),
+            counts: TurnCounts::default(),
             druid: DruidRecord::of(s),
+            empires: EmpiresRecord::of(s),
+            debts: DebtRecord::of(s),
             hexes: HexRecord::of(s),
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
@@ -3182,6 +3803,10 @@ impl Game {
             self.trashes.see(s.turn.kind, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
+            if let Some(r) = &mut self.empires {
+                let named = if let Choice::Card(c) = c { s.slot_of(c) } else { None };
+                r.see(d, named.map(|k| (s.types_of(k), s.cost_of(k))));
+            }
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
             }
@@ -3201,14 +3826,20 @@ impl Game {
             self.inherited[d.subject.index()] += 1;
         }
         let before = *s;
+        let actions = self.counts.actions_after(s, d, c);
         // The log keeps the moves only where a record reads them: they cost time.
-        let records = self.druid.is_some() || self.hexes.is_some() || self.mats.is_some() || self.triggers.is_some();
+        let records = self.druid.is_some()
+            || self.hexes.is_some()
+            || self.empires.is_some()
+            || self.mats.is_some()
+            || self.triggers.is_some();
         let moves = records || OwedRecord::reads_moves(s);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
+        self.trashes.owe(&steps.take_hits());
         let mut unshown = None;
         if call == Some(Call::Unknown) {
             match replayed(&log) {
@@ -3235,6 +3866,9 @@ impl Game {
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
+            if let Some(r) = &mut self.empires {
+                r.see(a.decision, a.card);
+            }
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -3246,15 +3880,21 @@ impl Game {
         self.decisions += (legal >= 2) as u64;
         *self.kinds.entry(kind_name(d)).or_default() += 1;
         self.owed.read(s, call.is_some(), &log);
+        self.counts.read(s, &log);
+        let counted = self.counts.differs(s, before.turn.number, actions);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
-                let found = unshown.or(owed).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found = unshown.or(owed).or(counted).or_else(|| stone_coins(&before, s, d, c)).or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
+        let debt = self.debts.differs(&before, s, d, c);
+        if self.failure.is_none() {
+            self.failure = debt.map(|e| (Failure::Invariant, e));
+        }
         if let Some(r) = &mut self.hexes {
             let wrong = match r.trashes(&before, d, &log) {
                 Ok(trashed) => {
@@ -3267,6 +3907,12 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.druid) {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
+        }
+        if let Some(r) = &mut self.empires {
+            let wrong = r.differs(&before, s, d, c, &log);
+            if self.failure.is_none() && c != Choice::PAY_DEBT {
+                self.failure = wrong.map(|e| (Failure::Invariant, e));
+            }
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
@@ -3323,7 +3969,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
-        game.failure = game.trashes.differs(&s).map(|e| (Failure::Invariant, e));
+        let tokens = game.empires.map_or([0; 2], |r| r.tokens);
+        game.failure = game.trashes.differs(&s, tokens).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() && !ends_for_a_reason(&s) {
         let e = "the game ended with Provinces left and fewer than three empty Supply piles";
@@ -3415,6 +4062,10 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(d) = &game.druid {
             r.druids.absorb(&d.counts);
+        }
+        if let Some(e) = &game.empires {
+            let tokens = e.tokens.iter().sum::<i64>() as u64;
+            r.empires.absorb(&Empires { tokens, ..e.counts });
         }
         if let Some(h) = &game.hexes {
             let over = game.end.as_ref().is_some_and(|s| s.status().over().is_some());
@@ -3614,6 +4265,40 @@ mod tests {
     use crate::ids::Slot;
     use crate::turn::{offers_debt, score, About, When, Window};
 
+    /// A purchase that leaves the buyer's Debt as it was, and a purchase by a player in Debt.
+    #[test]
+    fn the_debt_record_fails_a_purchase_that_gives_no_debt() {
+        let mut g = kit::Game::new(&["City Quarter"]);
+        g.buy_phase(Player::P0, &[id::GOLD]);
+        let d = g.s.decision().expect("the Buy decision");
+        let bought = Choice::Card(id::CITY_QUARTER);
+        let unpaid = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, bought);
+        assert!(unpaid.is_some_and(|w| w.contains("by the purchases")));
+        g.set_debt(Player::P0, 1);
+        let indebted = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, Choice::Card(id::COPPER));
+        assert!(indebted.is_some_and(|w| w.contains("holds Debt")));
+    }
+
+    /// The Gold step's log doctored: without the reveal the record fails, and a cut fails a
+    /// discard too many and a draw before the last discard.
+    #[test]
+    fn the_empires_record_fails_a_wrong_legionary() {
+        let mut g = kit::Game::new(&["Legionary"]);
+        g.arrange(Player::P0, &[id::LEGIONARY, id::GOLD], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::LEGIONARY);
+        let d = g.s.decision().expect("the ask for the Gold");
+        let mut record = EmpiresRecord::of(&g.s).expect("Legionary is in the kingdom");
+        let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[]);
+        assert!(silent.is_some_and(|w| w.contains("showed no Gold")));
+        let victim = Player::P1;
+        let mut cut = Cut { victim, due: 3, discarded: 0, draws: 1, drawn: 0 };
+        assert!(cut.see(victim, Verb::DiscardTogether, 2).is_none());
+        assert!(cut.see(victim, Verb::Draw, 1).is_some_and(|w| w.contains("drew after 2 of 3")));
+        assert!(cut.see(victim.other(), Verb::Draw, 1).is_none());
+        assert_eq!((cut.discarded, cut.drawn), (2, 0));
+    }
+
     /// The last mode is paying off Debt and nothing else (`Choice::PAY_DEBT`, Q-0021). Games of
     /// both agents over every accepted card, every decision returned: at each decision, as it is
     /// and with the turn's player given one Debt and at least one coin, the payment is listed
@@ -3788,6 +4473,17 @@ mod tests {
             assert!(m.games > 100 && all.iter().all(|&n| n > 50), "{m:?}");
             // Two maps are rarely in one hand; the long run of this pool has hundreds.
             assert!(m.pairs > 0 && m.golds > 0, "{m:?}");
+        }
+    }
+
+    /// Games of pool 52: the Intrigue cards against the records of what was owed, a Swindler's
+    /// trash and a Potion in a cost among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_intrigue_cards() {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 52, agent, turn_cap: 400, pool: &INTRIGUE_POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.plays.get(&id::SWINDLER).is_some_and(|&n| n > 100), "{r}");
         }
     }
 
@@ -4586,6 +5282,60 @@ mod tests {
         checked_owing(g, OwedRecord::default(), choices, turns)
     }
 
+    /// The only card in hand is trashed without a decision, and the turn ends in the same step.
+    #[test]
+    fn a_ritual_after_a_highway_owes_the_lowered_cost() {
+        let k = Kingdom::from_names(&["Highway"], &["Ritual"]).expect("cards the loop runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::SILVER, id::ESTATE], &[id::GOLD], &[], &[]);
+        g.action_phase();
+        let script = [Choice::Card(id::HIGHWAY), Choice::Mode(0), Choice::Card(id::RITUAL)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
+    }
+
+    /// Two Highways make a Copper and an Estate cost alike, and the race between them, the turn's
+    /// last step, is a tie.
+    #[test]
+    fn a_race_under_highways_compares_the_lowered_costs() {
+        let mut g = kit::Game::new(&["Highway", "Chariot Race"]);
+        g.arrange(kit::P1, &[], &[id::COPPER], &[], &[]);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::HIGHWAY, id::CHARIOT_RACE], &[id::ESTATE; 3], &[], &[]);
+        g.action_phase();
+        g.set_debt(kit::P0, 1);
+        let (game, _) = checked(g, &[id::HIGHWAY, id::HIGHWAY, id::CHARIOT_RACE].map(Choice::Card), 1);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.empires.expect("Chariot Race is in the kingdom").tokens, [0, 0]);
+    }
+
+    /// Rats draw a card when trashed, which hides Sacrifice's draw from the count but neither its
+    /// Actions nor the coins.
+    #[test]
+    fn sacrifice_s_actions_are_counted_over_a_card_that_draws_when_trashed() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Sacrifice", "Rats", "Village"]);
+        g.arrange(P0, &[id::SACRIFICE, id::RATS, id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::SACRIFICE);
+        let (before, c) = (g.s, card(id::RATS));
+        let d = before.decision().expect("Sacrifice asks for a card");
+        let mut watched = Watched { inner: g.rng, journal: Default::default() };
+        g.s.step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
+        let log = watched.journal.seen_by(P1);
+        assert!(log.iter().any(acts_by_itself));
+        let differs = |s: &State| {
+            let mut record = EmpiresRecord::of(&before).expect("Sacrifice is in the kingdom");
+            let rats = before.slot_of(id::RATS).expect("a card of the game");
+            record.see(d, Some((before.types_of(rats), before.cost_of(rats))));
+            record.differs(&before, s, d, c, &log)
+        };
+        assert_eq!(differs(&g.s), None);
+        let mut wrong = g.s;
+        wrong.turn.actions -= 2;
+        assert!(differs(&wrong).is_some_and(|w| w.contains("Actions")));
+    }
+
     /// `checked`, with what the record holds owed before the first choice.
     fn checked_owing(mut g: kit::Game, owed: OwedRecord, choices: &[Choice], turns: u16) -> (Game, u16) {
         let most = usize::MAX;
@@ -4993,15 +5743,15 @@ mod tests {
                 record.see(g.turn().1, g.s.decision().expect("Chapel asks"), c);
                 g.step(c);
             }
-            assert_eq!((record.by, record.differs(&g.s)), ([2, 0], None), "Tomb {tomb}");
+            assert_eq!((record.by, record.differs(&g.s, [0; 2])), ([2, 0], None), "Tomb {tomb}");
             let owed = i16::from(tomb) * 2;
             for wrong in [[owed - 1, 0], [owed + 1, 0], [owed - 1, 1], [owed, 1]] {
                 let mut s = g.s;
                 (s.tokens[0].vp, s.tokens[1].vp) = (wrong[0], wrong[1]);
-                assert!(record.differs(&s).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
+                assert!(record.differs(&s, [0; 2]).is_some_and(|m| m.contains("victory tokens")), "{wrong:?}");
             }
             let given_back = TrashRecord { possessed: 1, ..record };
-            assert!(given_back.differs(&g.s).is_some_and(|m| m.contains("the trash holds")));
+            assert!(given_back.differs(&g.s, [0; 2]).is_some_and(|m| m.contains("the trash holds")));
         }
     }
 
@@ -6310,6 +7060,19 @@ pub(crate) mod kit {
                 self.step(Choice::Stop);
             }
             panic!("{p:?} did not face the {phase:?} decision within {STEP_CAP} steps");
+        }
+
+        /// Test setup: `p` holds `treasures` over a deck of Coppers, in its turn in progress or
+        /// the next one of its own, and has played them all: at its Buy decision.
+        pub(crate) fn buy_phase(&mut self, p: Player, treasures: &[CardId]) {
+            while self.turn().0 != p {
+                self.next_turn();
+            }
+            self.arrange(p, treasures, &[id::COPPER; 5], &[], &[]);
+            self.action_phase();
+            self.until(p, Phase::Treasure);
+            self.step(Choice::Mode(0));
+            self.until(p, Phase::Buy);
         }
 
         pub(crate) fn count(&self, at: Loc, c: CardId) -> u8 {

@@ -646,7 +646,9 @@ pub mod check {
     /// Why `accepts` refuses the pool: its first refusal among kingdoms drawn from the pool until
     /// each card and landscape of it was in one.
     fn pool_refusal(pool: &[&str], accepts: &Accepts) -> Option<SetupError> {
-        let rule = pool_kingdoms(pool);
+        let mut rule = pool_kingdoms(pool);
+        // Every card of the pool, refused ones too: the rule of a game leaves those out.
+        rule.piles.pool = split_pool(pool).0.iter().filter_map(|n| CardId::by_name(n)).collect();
         let mut rng = Rng::new(0);
         let mut unseen = pool.to_vec();
         for _ in 0..POOL_DRAWS {
@@ -1777,7 +1779,21 @@ mod tests {
         let (pool, refused) = check::full_pool(&encode::check_setup);
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
-        let want = ["Druid", "Haven", "Island", "Native Village", "Tomb", "Werewolf"];
+        let want = [
+            "Chariot Race",
+            "Dominate",
+            "Druid",
+            "Haven",
+            "Highway",
+            "Island",
+            "Native Village",
+            "Ritual",
+            "Sacrifice",
+            "Salt the Earth",
+            "Tomb",
+            "Wedding",
+            "Werewolf",
+        ];
         assert_eq!(left_out, want, "{refused:?}");
         let without_familiar = |obs: &Observation| {
             let has = obs.known(Zone::Supply, id::FAMILIAR) > 0;

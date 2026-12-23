@@ -70,6 +70,9 @@ pub(crate) struct Steps {
     /// With `measure`: the turns whose start-of-turn window closed since the last `take_opened`,
     /// by number, with what their players have then.
     opened: Vec<(u16, Counters)>,
+    /// With `measure`: the players an Attack reached since the last `take_hits`, by the card
+    /// whose instructions attack, each with whether it had a card in its deck or discard pile.
+    hits: Vec<(CardId, Player, bool)>,
 }
 
 /// What the player of a turn has: the counters of the turn, their Debt, and the sizes of the
@@ -121,6 +124,8 @@ pub(crate) struct Auto {
     pub turn: TurnKind,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
+    /// The types and the cost of the card the choice names.
+    pub card: Option<(Types, crate::Cost)>,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -207,6 +212,7 @@ impl Steps {
             lasts: true,
             started: Vec::new(),
             opened: Vec::new(),
+            hits: Vec::new(),
         }
     }
 
@@ -227,6 +233,18 @@ impl Steps {
     /// The turns started since the last call, in order.
     pub(in crate::kernel) fn take_started(&mut self) -> Vec<Started> {
         std::mem::take(&mut self.started)
+    }
+
+    /// The players Attacks reached since the last call, in order.
+    pub(in crate::kernel) fn take_hits(&mut self) -> Vec<(CardId, Player, bool)> {
+        std::mem::take(&mut self.hits)
+    }
+
+    pub(crate) fn attack_reaches(&mut self, s: &State, card: Slot, victim: Player) {
+        if self.measure.is_some() {
+            let has = s.size(Loc::Deck(victim)) + s.size(Loc::Discard(victim)) > 0;
+            self.hits.push((s.id(card), victim, has));
+        }
     }
 
     /// The turns whose start-of-turn window closed since the last call, in order.
@@ -894,7 +912,11 @@ impl State {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, play) = (self.turn.kind, self.deciding_play());
-                                steps.auto.push(Auto { decision: d, choice: only, turn, play });
+                                let card = match only {
+                                    Choice::Card(c) => self.slot_of(c).map(|k| (self.types_of(k), self.cost_of(k))),
+                                    _ => None,
+                                };
+                                steps.auto.push(Auto { decision: d, choice: only, turn, play, card });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");

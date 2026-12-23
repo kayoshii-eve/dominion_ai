@@ -1,6 +1,6 @@
 # Intrigue の王国カード（第2版、全26種）
 
-Intrigue 第2版の王国カード 26 種の裁定を、カードごとに短く書く。エンジンはこの 26 種をまだ1枚も動かさないので、ここが実装の拠り所になる。
+Intrigue 第2版の王国カード 26 種の裁定を、カードごとに短く書く。エンジンは Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier の 18 種を動かす。残りの 8 種はここが実装の拠り所になる。
 
 ## 出典
 
@@ -30,7 +30,7 @@ IN より後の変更は、手元に保存したドミニオン wiki のエラ�
 - 選んだものは、選んだ順でなく、札に並んでいる順に行う（`Allies~Rulebook~English~2023.pdf` の p.7、Elder の項が、複数を選ぶ時の順として書く）。
 - Throne Room などで2回使う時は、使用ごとに選び直す。
 - Allies の Elder が「選ぶ」札を使うと、別の選択肢をもう1つ選べる。Courtier は種別ごとに1つ増えるのではなく、全部で1つ増える（同 p.7）。
-- 何を選んだかは相手に見える。
+- 何を選んだかは相手に見える（卓では口に出して選ぶ）。エンジンは選んだ選択肢そのものを相手に示さず、行った効果だけを見せる（読み、Q-0267）。効果のない選択は区別できない。Curse の山が空で手札もない相手は、Torturer の2つのどちらを選んでも、使った側からは同じに見える。
 
 ### 獲得した札の行き先
 
