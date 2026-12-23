@@ -18,8 +18,9 @@ pub(super) struct NameRecord {
     turn: u16,
     /// First Mate played its last card in this step, and drew.
     drew_up: bool,
-    /// The cards each player is still to draw for Curses whose windows ask.
-    to_draw: [i32; Player::COUNT],
+    /// The cards each player is still to draw for Curses whose windows ask, and the gain windows
+    /// open under the Soothsayer.
+    to_draw: Option<(usize, [i32; Player::COUNT])>,
 }
 
 impl NameRecord {
@@ -129,15 +130,17 @@ impl NameRecord {
             (self.turn, self.latest) = (s.turn.number, None);
         }
         // The window of a Curse asks before its gainer draws for it.
-        let asks = super::window_open(s, When::Gain) && s.turn.number == before.turn.number;
-        let waited = std::mem::take(&mut self.to_draw);
+        let carried = self.to_draw.take();
+        let outer = carried.map_or_else(|| super::outer_windows(before, s, When::Gain), |c| c.0);
+        let asks = super::asks_above(s, When::Gain, outer) && s.turn.number == before.turn.number;
+        let waited = carried.map_or([0; Player::COUNT], |c| c.1);
         [Player::P0, Player::P1].into_iter().find_map(|p| {
             let i = p.index();
             let due = super::cards_due(before, p, &log[..first[i]], curses[i]);
             let left = i32::from(due) + waited[i] - i32::from(drew[i]);
             let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
             if asks && left >= 0 {
-                self.to_draw[i] = left;
+                self.to_draw.get_or_insert((outer, [0; Player::COUNT])).1[i] = left;
                 return None;
             }
             (left < 0 || left > 0 && !spent)

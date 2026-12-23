@@ -62,8 +62,9 @@ impl Triggers {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TriggerRecord {
-    /// The Reaction discarded with another of its kind in hand, while what it brought asks.
-    offers: Option<(usize, Player)>,
+    /// The Reaction discarded with another of its kind in hand, while what it brought asks, and
+    /// the height of the stack at that answer: its own event's window on top.
+    offers: Option<(usize, Player, usize)>,
     pub(super) counts: Triggers,
     /// Triggers due by the log: when trashed, when gained, and when discarded those that were shown,
     /// by the player each acts for.
@@ -141,11 +142,14 @@ impl TriggerRecord {
         let held = |&(i, p): &(usize, Player)| {
             before.slot_of(REACTIONS[i].0).is_some_and(|k| before.count(Loc::Hand(p), k) > 1)
         };
-        let next = self.last.filter(held).or(self.offers.take());
-        if super::window_open(s, When::Gain) && next.is_some() {
-            self.offers = next;
-        } else if let Some(e) = next.and_then(|(i, p)| offered_again(s, i, p)) {
-            return Some(e);
+        let height = |s: &State| s.stack.as_slice().len();
+        let next = self.last.filter(held).map(|(i, p)| (i, p, height(before))).or(self.offers.take());
+        if let Some((i, p, own)) = next {
+            if height(s) > own {
+                self.offers = next;
+            } else if let Some(e) = offered_again(s, i, p) {
+                return Some(e);
+            }
         }
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
             return Some(e);
@@ -323,6 +327,6 @@ fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Opt
     let brought = rest.take_while(|e| of(e, Verb::Gain, brings)).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
     // The window of the first gain can ask before the next.
-    let due = if brought > 0 && super::window_open(s, When::Gain) { due.min(brought) } else { due };
+    let due = if brought > 0 && super::opened(before, s, When::Gain) { due.min(brought) } else { due };
     (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
 }

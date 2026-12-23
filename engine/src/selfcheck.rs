@@ -1521,10 +1521,30 @@ fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[E
     (!possessed && known).then(|| "the other player knows the card put on top".to_string())
 }
 
-/// Whether a window of what happens `when` is open: what the effect it stopped does next is still
-/// to come.
-fn window_open(s: &State, when: When) -> bool {
-    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
+/// The open windows of `when` from the bottom up: where each stands, whom it asks and what it is
+/// about.
+fn windows(s: &State, when: When) -> impl Iterator<Item = (usize, Player, About)> + '_ {
+    s.stack.as_slice().iter().enumerate().filter_map(move |(i, f)| match f {
+        Frame::Engine(EngineFrame::Window(w)) if w.when == when => Some((i, w.player, w.about)),
+        _ => None,
+    })
+}
+
+/// How many windows of `when` were open under the step from `before` to `s` and still are. What
+/// the step did waits for none of them.
+fn outer_windows(before: &State, s: &State, when: When) -> usize {
+    windows(before, when).zip(windows(s, when)).take_while(|(a, b)| a == b).count()
+}
+
+/// Whether a window of `when` is open above the `outer` ones: what the effect that opened it does
+/// next is still to come.
+fn asks_above(s: &State, when: When, outer: usize) -> bool {
+    windows(s, when).count() > outer
+}
+
+/// Whether the step from `before` to `s` stopped at a window of `when` that it opened.
+fn opened(before: &State, s: &State, when: When) -> bool {
+    asks_above(s, when, outer_windows(before, s, when))
 }
 
 /// Whether the card the nearest window is about lay in the hand when the window opened.
@@ -1586,7 +1606,7 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
     };
     let alone = before.stack.as_slice().iter().all(quiet);
     // `MovedRecord` counts the coins once the cards discarded have asked.
-    if window_open(s, When::Discard) {
+    if opened(before, s, When::Discard) {
         return None;
     }
     if before.rules.auto_single || !alone || c.is_token_move(d.kind) || s.turn.number != before.turn.number {
@@ -2257,7 +2277,8 @@ struct AdventureRecord {
     catacombs: u64,
     /// Treasure Troves played whose gains a window may still stop, and the piles they gain from as
     /// they were.
-    trove: Option<(u64, [(CardId, u64); 2])>,
+    /// With the gain windows open under its play.
+    trove: Option<(u64, [(CardId, u64); 2], usize)>,
 }
 
 impl AdventureRecord {
@@ -2323,10 +2344,11 @@ impl AdventureRecord {
         if let Some(&n) = plays.get(&id::TREASURE_TROVE) {
             // On the Reckless pile a play follows the card twice.
             let n = n * (1 + u64::from(reckless_pile(s) == Some(id::TREASURE_TROVE)));
-            self.trove = Some((n, [id::GOLD, id::COPPER].map(|c| (c, supply(before, c)))));
+            let piles = [id::GOLD, id::COPPER].map(|c| (c, supply(before, c)));
+            self.trove = Some((n, piles, outer_windows(before, s, When::Gain)));
         }
         // The window of one of its gains can ask before the next.
-        if let Some((n, piles)) = self.trove.filter(|_| !window_open(s, When::Gain)) {
+        if let Some((n, piles, _)) = self.trove.filter(|t| !asks_above(s, When::Gain, t.2)) {
             self.trove = None;
             wrong = piles.into_iter().find_map(|(card, had)| {
                 let has = supply(s, card);
@@ -2619,7 +2641,8 @@ struct Due {
 #[derive(Clone, Debug, Default)]
 struct EmpiresRecord {
     /// An Event whose gains go on while the window of one asks: those made, and those by its text.
-    gaining: Option<(CardId, Vec<CardId>, Vec<CardId>)>,
+    /// Last, the gain windows open under it.
+    gaining: Option<(CardId, Vec<CardId>, Vec<CardId>, usize)>,
     counts: Empires,
     tokens: [i64; Player::COUNT],
     /// The card of the latest play in the log.
@@ -2642,6 +2665,8 @@ struct Cut {
     /// The cards to draw (none with nothing to draw from), and those drawn so far.
     draws: u16,
     drawn: u16,
+    /// The discard windows open under the play.
+    outer: usize,
 }
 
 impl Cut {
@@ -2732,7 +2757,8 @@ impl EmpiresRecord {
             let due = held.saturating_sub(2);
             let any = due + before.size(Loc::Deck(victim)) + before.size(Loc::Discard(victim)) > 0;
             let draws = cards_due(before, victim, &[], u16::from(any));
-            self.attack = Some(Cut { victim, due, discarded: 0, draws, drawn: 0 });
+            let outer = windows(before, When::Discard).count();
+            self.attack = Some(Cut { victim, due, discarded: 0, draws, drawn: 0, outer });
         }
         let shows = |e: &Entry| {
             matches!(e, Entry::Moved { player, verb: Verb::Reveal, cards, .. }
@@ -2881,15 +2907,15 @@ impl EmpiresRecord {
             }
         }
         // The window of one gain can ask before the next: the Event's gains are judged together.
-        let (event_made, gained, gains) = match self.gaining.take() {
-            Some((of, made, gains)) => (Some(of), [made, gained].concat(), gains),
-            None => (event, gained, gains),
+        let (event_made, gained, gains, outer) = match self.gaining.take() {
+            Some((of, made, gains, outer)) => (Some(of), [made, gained].concat(), gains, outer),
+            None => (event, gained, gains, outer_windows(before, s, When::Gain)),
         };
-        if let Some(of) = event_made.filter(|_| !others && window_open(s, When::Gain)) {
+        if let Some(of) = event_made.filter(|_| !others && asks_above(s, When::Gain, outer)) {
             if !gained.starts_with(&gains) && !gains.starts_with(&gained) {
                 return Some(format!("{of:?} gained {gained:?}, {gains:?} by its text"));
             }
-            self.gaining = Some((of, gained, gains));
+            self.gaining = Some((of, gained, gains, outer));
         } else if event_made == Some(id::BANQUET) && !others {
             let extra = gained.strip_prefix(gains.as_slice());
             let fits = extra.is_some_and(|x| match x {
@@ -2904,8 +2930,8 @@ impl EmpiresRecord {
             return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
         }
         let picking = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 2;
-        if !s.decision().is_some_and(picking) && !window_open(s, When::Discard) {
-            if let Some(c) = self.attack.take() {
+        if !s.decision().is_some_and(picking) {
+            if let Some(c) = self.attack.take_if(|c| !asks_above(s, When::Discard, c.outer)) {
                 self.counts.attacks += 1;
                 if (c.discarded, c.drawn) != (c.due, c.draws) {
                     let (had, due) = ((c.discarded, c.drawn), (c.due, c.draws));
@@ -3209,6 +3235,8 @@ struct WayDue {
     has: [u16; 5],
     /// A First Mate played the card: once its plays end it draws up to six, maybe in this step.
     mate: bool,
+    /// The gain and discard windows open when the Way was chosen.
+    outer: [usize; 2],
 }
 
 impl WayRecord {
@@ -3220,8 +3248,8 @@ impl WayRecord {
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
         // The gain of Way of the Rat goes on while a window of the gained card (Port's) asks.
         // So does the discard of Way of the Mole while a card discarded asks.
-        let asks = window_open(s, When::Gain) || window_open(s, When::Discard);
         if let Some(due) = self.due {
+            let asks = [When::Gain, When::Discard].iter().zip(due.outer).any(|(&w, n)| asks_above(s, w, n));
             if d.kind.asker != Asker::Card(due.way) && !asks {
                 self.due = None;
                 let has = WayRecord::now(s, due.player, self.copy);
@@ -3256,7 +3284,8 @@ impl WayRecord {
         let again = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Playing { .. })));
         let mate = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
         let mut due = |way, player, has| {
-            self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has, mate });
+            let outer = [When::Gain, When::Discard].map(|w| windows(s, w).count());
+            self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has, mate, outer });
         };
         let p = d.subject;
         match (d.kind.asker, d.kind.step, c) {
@@ -6091,7 +6120,7 @@ mod tests {
         let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[], 0);
         assert!(silent.is_some_and(|w| w.contains("showed no Gold")));
         let victim = Player::P1;
-        let mut cut = Cut { victim, due: 3, discarded: 0, draws: 1, drawn: 0 };
+        let mut cut = Cut { victim, due: 3, discarded: 0, draws: 1, drawn: 0, outer: 0 };
         assert!(cut.see(victim, Verb::DiscardTogether, 2).is_none());
         assert!(cut.see(victim, Verb::Draw, 1).is_some_and(|w| w.contains("drew after 2 of 3")));
         assert!(cut.see(victim.other(), Verb::Draw, 1).is_none());
@@ -6805,6 +6834,40 @@ mod tests {
         assert_eq!(r.differs(&look.s, &taken.s, &again, &fired([[1, 0], [0, 0]]), false), None);
         for (more, s) in [(Some(id::COPPER), &taken.s), (None, &taken.s)] {
             assert!(after(s, more).contains("which lie apart"), "{more:?}: {}", after(s, more));
+        }
+    }
+
+    /// A Market Square discarded for a card a Watchtower trashed as it was bought: the bought
+    /// card's gain window stays open under the trash window, which offers the second Market Square.
+    #[test]
+    fn a_second_market_square_is_due_over_an_open_gain_window() {
+        use kit::*;
+        for second in [true, false] {
+            let mut g = Game::new(&["Watchtower", "Market Square"]);
+            g.arrange(P0, &[id::WATCHTOWER, id::MARKET_SQUARE, id::MARKET_SQUARE], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            let most = usize::MAX;
+            let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+            let square = card(id::MARKET_SQUARE);
+            let script = [
+                Choice::Stop,
+                card(id::COPPER),
+                card(id::WATCHTOWER),
+                Choice::Mode(0),
+                square,
+                Choice::Stop,
+                if second { square } else { Choice::Stop },
+            ];
+            for c in script {
+                assert!(g.s.legal().contains(c), "{second} {c:?}: {:?} {:?}", g.s.decision(), g.legal());
+                game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{second} {c:?}");
+            }
+            while g.s.turn.number == 1 {
+                let c = if g.s.legal().contains(Choice::Stop) { Choice::Stop } else { g.legal()[0] };
+                game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{second} {c:?}");
+            }
         }
     }
 
@@ -9654,7 +9717,7 @@ mod tests {
             s.turn.phase = phase;
             let (way, turn, mut left) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, has);
             left[part] += 1;
-            let due = super::WayDue { way, player: P0, turn, has: left, mate: false };
+            let due = super::WayDue { way, player: P0, turn, has: left, mate: false, outer: [0; 2] };
             let mut r = super::WayRecord { due: Some(due), ..Default::default() };
             r.see(&s, d, Choice::Stop);
             r.wrong.is_some()

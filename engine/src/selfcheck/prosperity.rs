@@ -231,7 +231,7 @@ impl ProsperityRecord {
         if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;
             // `MovedRecord` counts the coins once the cards discarded have asked.
-            if super::window_open(s, When::Discard) {
+            if super::opened(before, s, When::Discard) {
                 return None;
             }
             let got = s.turn.coins - before.turn.coins;

@@ -60,8 +60,8 @@ pub(super) struct MovedRecord {
     unasked: [i64; Player::COUNT],
     shuffled: [bool; Player::COUNT],
     /// The turn, and its coins by the count of the cards Vault or Storeroom discarded, once the
-    /// windows of those cards have asked.
-    coins: Option<(u16, u16)>,
+    /// windows of those cards have asked; last, the discard windows open under them.
+    coins: Option<(u16, u16, usize)>,
 }
 
 fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
@@ -214,8 +214,8 @@ impl MovedRecord {
 
     /// A coin for each card discarded comes after the windows of the discard.
     fn paid(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
-        let (open, p) = (super::window_open(s, When::Discard), before.turn.player);
-        if let Some((turn, want)) = self.coins.filter(|_| !open) {
+        let p = before.turn.player;
+        if let Some((turn, want, _)) = self.coins.filter(|c| !super::asks_above(s, When::Discard, c.2)) {
             self.coins = None;
             let has = s.turn.coins;
             return (turn == s.turn.number && has != want)
@@ -223,12 +223,13 @@ impl MovedRecord {
         }
         let counts =
             matches!((d.kind.asker, d.kind.step), (Asker::Card(id::VAULT), 0) | (Asker::Card(id::STOREROOM), 1));
-        if open && counts && d.subject == p {
+        if super::opened(before, s, When::Discard) && counts && d.subject == p {
             let count = log.iter().find_map(|e| match *e {
                 Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p => Some(count),
                 _ => None,
             });
-            self.coins = count.map(|n| (before.turn.number, before.turn.coins + super::coins_due(before, n)));
+            let outer = super::outer_windows(before, s, When::Discard);
+            self.coins = count.map(|n| (before.turn.number, before.turn.coins + super::coins_due(before, n), outer));
         }
         None
     }

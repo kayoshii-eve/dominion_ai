@@ -46,8 +46,9 @@ struct Due {
 pub(super) struct EventRecord {
     /// The turn in which Desperation was bought last.
     desperate: Option<u16>,
-    /// The turn, and the Buys and coins Desperation leaves once the window of its gain has asked.
-    leaves: Option<(u16, (u8, u16))>,
+    /// The turn, and the Buys and coins Desperation leaves once the window of its gain has asked,
+    /// with the gain windows open under it.
+    leaves: Option<(u16, (u8, u16), usize)>,
     /// The gains a purchase is still to make.
     due: Option<Due>,
     /// Populate: the piles to take from, a bit per slot, and those picked.
@@ -193,7 +194,7 @@ impl EventRecord {
                 }
             }
         }
-        if let Some((turn, want)) = self.leaves.filter(|_| !super::window_open(s, When::Gain)) {
+        if let Some((turn, want, _)) = self.leaves.filter(|l| !super::asks_above(s, When::Gain, l.2)) {
             self.leaves = None;
             let has = (s.turn.buys, s.turn.coins);
             if turn == s.turn.number && has != want {
@@ -207,8 +208,8 @@ impl EventRecord {
             let has = (s.turn.buys, s.turn.coins);
             let want =
                 (before.turn.buys + u8::from(got), before.turn.coins + super::coins_due(before, 2 * u16::from(got)));
-            if super::window_open(s, When::Gain) {
-                self.leaves = Some((s.turn.number, want));
+            if super::opened(before, s, When::Gain) {
+                self.leaves = Some((s.turn.number, want, super::outer_windows(before, s, When::Gain)));
             } else if has != want {
                 wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
             }
