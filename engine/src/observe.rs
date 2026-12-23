@@ -675,6 +675,31 @@ impl Observation {
         self.masked.tokens[p.index()].debt
     }
 
+    /// `p`'s Coffers: public to both players.
+    pub fn coffers(&self, p: Player) -> u16 {
+        self.masked.coffers(p)
+    }
+
+    /// `p`'s Villagers: public to both players.
+    pub fn villagers(&self, p: Player) -> u16 {
+        self.masked.villagers(p)
+    }
+
+    /// Whether `p` holds their -1 Card token.
+    pub fn minus_card(&self, p: Player) -> bool {
+        self.masked.has_minus_card(p)
+    }
+
+    /// Whether `p` holds their -1 coin token.
+    pub fn minus_coin(&self, p: Player) -> bool {
+        self.masked.has_minus_coin(p)
+    }
+
+    /// Whether `p`'s Journey token lies face down.
+    pub fn journey_face_down(&self, p: Player) -> bool {
+        self.masked.journey_face_down(p)
+    }
+
     /// `p`'s victory tokens (Tomb): public to both players, as every token is.
     pub fn vp_tokens(&self, p: Player) -> i16 {
         self.masked.tokens[p.index()].vp
@@ -1993,7 +2018,7 @@ mod tests {
         let after_legal = encode::field::LEGAL.offset + encode::field::LEGAL.len;
         encode::FIELDS
             .iter()
-            .filter(|f| f.offset >= after_legal)
+            .filter(|f| f.offset >= after_legal && f.offset < encode::field::COFFERS.offset)
             .flat_map(|f| row[f.offset..f.offset + f.len].iter().map(|&v| (f.name, v)))
             .collect()
     }
