@@ -3,7 +3,6 @@
 //! did.
 
 use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
@@ -17,6 +16,8 @@ pub(super) struct NameRecord {
     /// The latest card played this turn and its player.
     latest: Option<(Player, CardId)>,
     turn: u16,
+    /// First Mate played its last card in this step, and drew.
+    drew_up: bool,
 }
 
 impl NameRecord {
@@ -36,6 +37,7 @@ impl NameRecord {
         if let (Asker::Card(id::REMAKE), 0, Some((_, cost))) = (d.kind.asker, d.kind.step, named) {
             self.trashed = cost;
         }
+        self.drew_up |= d.kind.asker == Asker::Card(id::FIRST_MATE) && named.is_none();
     }
 
     /// The first difference between what `d` offers and what its card should.
@@ -75,6 +77,7 @@ impl NameRecord {
         log: &[Entry],
         asks: &[u16],
     ) -> Option<String> {
+        let drew_up = std::mem::take(&mut self.drew_up);
         if s.has_way() {
             return None;
         }
@@ -87,7 +90,7 @@ impl NameRecord {
                     let wrong = match *card {
                         id::MENAGERIE if !counted => {
                             counted = true;
-                            menagerie(before, d, *player, log, i, asks)
+                            menagerie(before, d, *player, log, i, (asks, drew_up))
                         }
                         id::CARNIVAL => carnival(*player, &log[i + 1..]),
                         id::HUNTING_PARTY => hunting_party(*player, &log[i + 1..]),
@@ -147,15 +150,16 @@ pub(super) fn shop_asks(d: Decision) -> bool {
 /// nothing), and each question a Shop asked from that play on, up to the play of another card, came
 /// after one card more: a Reckless Shop follows again after the card it played, with no entry of
 /// its own. Short only when the deck and the discard pile had run out, before whatever the step did
-/// next. First Mate's own draw has no entry that tells it from Menagerie's: with one the draws are
-/// not counted.
-fn menagerie(before: &State, d: Decision, p: Player, log: &[Entry], first: usize, asks: &[u16]) -> Option<String> {
-    let mate = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE);
-    if before.stack.as_slice().iter().any(mate)
-        || log.iter().any(|e| matches!(e, Entry::Played { card: id::FIRST_MATE, .. }))
-    {
-        return None;
-    }
+/// next. More only when First Mate drew up in the step (`drew_up`): no entry tells its draw from
+/// Menagerie's.
+fn menagerie(
+    before: &State,
+    d: Decision,
+    p: Player,
+    log: &[Entry],
+    first: usize,
+    (asks, drew_up): (&[u16], bool),
+) -> Option<String> {
     let own = 1 + log[..first].iter().filter(|e| matches!(e, Entry::Played { .. })).count() as u16;
     let mut last = own - 1;
     let each = if super::reckless_pile(before) == Some(id::MENAGERIE) { 2 } else { 1 };
@@ -183,7 +187,7 @@ fn menagerie(before: &State, d: Decision, p: Player, log: &[Entry], first: usize
     // Vassal's Menagerie was in the discard pile as the step began.
     let taken = u16::from(d.kind.asker == Asker::Card(id::VASSAL));
     let left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) - taken;
-    (drawn > want || drawn < want && earlier + drawn < left)
+    (drawn > want && !drew_up || drawn < want && earlier + drawn < left)
         .then(|| format!("Menagerie drew {drawn} cards, not {want}"))
 }
 
@@ -267,7 +271,7 @@ mod tests {
                 moved(Verb::RevealHand, &[id::COPPER, id::COPPER]),
             ];
             log.extend(std::iter::repeat_n(moved(Verb::Draw, &[]), draws));
-            menagerie(&g.s, d, P0, &log, 0, asks).is_some()
+            menagerie(&g.s, d, P0, &log, 0, (asks, false)).is_some()
         };
         assert_eq!([0, 1, 2].map(|n| wrong(n, &[])), [true, false, true]);
         assert_eq!([1, 2, 3].map(|n| wrong(n, &[1])), [true, false, true]);
@@ -277,10 +281,10 @@ mod tests {
         let shown = moved(Verb::RevealHand, &[id::COPPER, id::COPPER]);
         let (menagerie_, estate) = (play(id::MENAGERIE), play(id::ESTATE));
         let log = [menagerie_, shown, moved(Verb::Draw, &[]), estate, moved(Verb::Draw, &[])];
-        assert_eq!(menagerie(&g.s, d, P0, &log, 0, &[2]), None);
+        assert_eq!(menagerie(&g.s, d, P0, &log, 0, (&[2], false)), None);
         // A Shop's question before the Menagerie is not its own either.
         let log = [&[play(id::SHOP), moved(Verb::Draw, &[])], &log[..3]].concat();
-        assert_eq!(menagerie(&g.s, d, P0, &log, 2, &[1]), None);
+        assert_eq!(menagerie(&g.s, d, P0, &log, 2, (&[1], false)), None);
     }
 
     /// The record reports each difference: a decision that offers what the names and costs do not

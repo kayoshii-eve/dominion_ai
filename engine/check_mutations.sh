@@ -2073,7 +2073,7 @@ expect names_record_reads_no_log "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, asks\)/None/'" \
+  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, drew_up\)\)/None/'" \
   "selfcheck::names::"
 expect names_record_counts_a_later_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(own..=last + 9).contains(n)/'" \
@@ -2082,8 +2082,8 @@ expect names_record_counts_an_earlier_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(0..=last).contains(n)/'" \
   "selfcheck::names::"
 expect names_record_reads_first_mate_s_draw "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/card: id::FIRST_MATE, \.\./card: id::ESTATE, ../; s/== id::FIRST_MATE/== id::ESTATE/'" \
-  "the_records_agree_where_the_cards_of_two_units_meet"
+  "edit src/selfcheck/names.rs 's/drawn > want && !drew_up/drawn > want/'" \
+  "a_first_mate_s_draw_is_not_the_menagerie_s"
 expect horn_of_plenty_played_by_king_s_cache_trashed_before "test result: FAILED" \
   "edit src/selfcheck.rs 's/Asker::Card\(by\) => plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
   "the_records_agree_where_the_cards_of_two_units_meet"
