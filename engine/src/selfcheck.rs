@@ -1550,7 +1550,8 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {
+        // A Way choice asked in the Buy phase comes before the play's instructions.
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) || chooses_way(s).is_some() {
             return None;
         }
         let (has, want) = (s.turn.cheaper, self.highways);
@@ -7565,6 +7566,8 @@ mod tests {
             (id::RIDE, vec![], vec![], 1),
             (id::STAMPEDE, vec![], vec![], 5),
             (id::BARGAIN, vec![], vec![id::SILVER], 1),
+            // The Port's own gain is asked for before the other player's Horse.
+            (id::BARGAIN, vec![], vec![id::PORT], 1),
             (id::ALLIANCE, vec![], vec![], 0),
             (id::TOIL, vec![id::SMITHY], vec![id::SMITHY], 0),
             (id::DEMAND, vec![], vec![id::SILVER], 1),
@@ -7576,7 +7579,8 @@ mod tests {
             (id::POPULATE, vec![], vec![id::SMITHY, id::VILLAGE], 0),
         ] {
             let golds = usize::from(crate::ids::info(event).cost.map_or(0, |c| c.coins)).div_ceil(3);
-            let mut g = Game::traits(&["Smithy", "Village", "Moat"], &[event.name()], &[]);
+            let third = if script.contains(&id::PORT) { "Port" } else { "Moat" };
+            let mut g = Game::traits(&["Smithy", "Village", third], &[event.name()], &[]);
             let hand = [gold(golds), more].concat();
             g.arrange(P0, &hand, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER], &[], &[id::SMITHY]);
             // With no Action in hand the game starts in the Buy phase.

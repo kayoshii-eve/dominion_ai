@@ -7,7 +7,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{EngineFrame, Phase, Step as Planned, TurnKind};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -30,12 +30,25 @@ fn recorded(event: CardId) -> bool {
     super::MENAGERIE_EVENTS.iter().any(|&n| n == event.name())
 }
 
+/// The gains a purchase's text makes by itself, in order.
+#[derive(Clone, Copy, Debug)]
+struct Due {
+    event: CardId,
+    gainer: Player,
+    want: [CardId; 6],
+    len: u8,
+    made: u8,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct EventRecord {
     /// The turn in which Desperation was bought last.
     desperate: Option<u16>,
-    /// Bargain's Horse is still to be gained.
-    bargain: bool,
+    /// Horses a purchase still owes their pile: each leaves it when its gain leaves the stack, and
+    /// a gain's window can ask before the next.
+    horses: u8,
+    /// The gains a purchase is still to make.
+    due: Option<Due>,
     /// Populate: the piles to take from, a bit per slot, and those picked.
     piles: Option<u64>,
     picked: u64,
@@ -72,6 +85,11 @@ impl EventRecord {
         }
     }
 
+    /// Whether no purchase's Horse is still to leave the pile.
+    pub(super) fn takes_nothing_yet(&self) -> bool {
+        self.horses == 0
+    }
+
     /// The first difference after a step, and the Horses the step took from their pile.
     pub(super) fn stepped(&mut self, step: Step<'_>, horses: Option<u8>) -> (u8, Option<String>) {
         let Step { before, s, d, c, log } = step;
@@ -89,7 +107,6 @@ impl EventRecord {
             .flatten()
             .collect();
         let horses = horses.unwrap_or(0);
-        let mut took = 0;
         let mut wrong = self.wrong.map(str::to_string);
         let bought = log.iter().find_map(|e| match *e {
             Entry::Bought { event, .. } if recorded(event) => Some(event),
@@ -110,9 +127,8 @@ impl EventRecord {
         };
         if let Some(event) = bought {
             match event {
-                id::RIDE | id::DEMAND => took = 1,
-                id::STAMPEDE if before.size(Loc::InPlay(buyer)) <= 5 => took = 5,
-                id::BARGAIN => self.bargain = true,
+                id::RIDE | id::DEMAND | id::BARGAIN => self.horses = 1,
+                id::STAMPEDE if before.size(Loc::InPlay(buyer)) <= 5 => self.horses = 5,
                 id::POPULATE => {
                     let action = |k: &Slot| {
                         before.in_supply(*k)
@@ -128,18 +144,10 @@ impl EventRecord {
                 }
                 _ => {}
             }
-            if let (Some(want), true) = (gains_of(event), same_turn) {
-                let got: Vec<CardId> = gained.iter().map(|&(_, c)| c).collect();
-                if got != want || gained.iter().any(|&(p, _)| p != gainer) {
-                    wrong = Some(format!("{event:?} gained {gained:?}, {want:?} for {gainer:?} by its text"));
-                }
-                // Horses onto the deck: they lie on top, unless a possessed turn took them.
-                if matches!(event, id::STAMPEDE | id::DEMAND) && !possessed {
-                    let top = (0..want.len() as u8).all(|i| before.slot_of(id::HORSE) == s.known_top(buyer, i));
-                    if !top {
-                        wrong = Some(format!("{event:?} left no Horses on top of the deck"));
-                    }
-                }
+            if let (Some(gains), true) = (gains_of(event), same_turn) {
+                let mut want = [id::HORSE; 6];
+                want[..gains.len()].copy_from_slice(&gains);
+                self.due = Some(Due { event, gainer, want, len: gains.len() as u8, made: 0 });
             }
             let one_looked = before.size(Loc::Deck(buyer)) + before.size(Loc::Discard(buyer)) > 0;
             let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::DiscardFromDeck, .. }));
@@ -156,11 +164,37 @@ impl EventRecord {
                 }
             }
         }
-        let asker = s.decision().map(|d| (d.kind.asker, d.kind.step));
-        if self.bargain && asker != Some((Asker::Card(id::BARGAIN), 0)) {
-            self.bargain = false;
-            took += 1;
+        let waiting = |card: Option<Slot>| {
+            let gain = |f: &&Frame| matches!(f, Frame::Engine(EngineFrame::Step(Planned::Gain { card: c, .. })) if card.is_none_or(|k| *c == k));
+            s.stack.as_slice().iter().filter(gain).count() as u8
+        };
+        let pending = before.slot_of(id::HORSE).map_or(0, |k| waiting(Some(k)));
+        let took = self.horses.saturating_sub(pending);
+        self.horses -= took;
+        if let Some(mut due) = self.due.take() {
+            for &(p, c) in &gained {
+                if p == due.gainer && due.made < due.len && c == due.want[usize::from(due.made)] {
+                    due.made += 1;
+                } else {
+                    wrong = Some(format!("{:?} gained {c:?} for {p:?}, not by its text", due.event));
+                }
+            }
+            if waiting(None) > 0 && s.turn.number == before.turn.number {
+                self.due = Some(due);
+            } else {
+                if due.made != due.len {
+                    wrong = Some(format!("{:?} made {} gains, {} by its text", due.event, due.made, due.len));
+                }
+                // Horses onto the deck: they lie on top, unless a possessed turn took them.
+                if matches!(due.event, id::STAMPEDE | id::DEMAND) && !possessed {
+                    let on_top = |i| before.slot_of(id::HORSE) == s.known_top(buyer, i);
+                    if !(0..due.len).all(on_top) {
+                        wrong = Some(format!("{:?} left no Horses on top of the deck", due.event));
+                    }
+                }
+            }
         }
+        let asker = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if let (Asker::Card(id::DESPERATION), 0, true) = (d.kind.asker, d.kind.step, same_turn) {
             let got = c == Choice::Card(id::CURSE) && !possessed && left(id::CURSE) > 0;
             let has = (s.turn.buys, s.turn.coins);

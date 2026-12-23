@@ -701,7 +701,7 @@ expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
 # card left out of its owner's cards; the Event offered with Debt outstanding; the self-check's
 # record missing an Estate's play of its card.
 expect event_bought_twice "test result: FAILED" \
-  "edit src/turn.rs 's/\.is_some_and\(\|e\| e\.once_per_game\(\)\) && tokens\.events_used >> i & 1 != 0/.is_some_and(|e| e.once_per_game()) \&\& false/'" \
+  "edit src/turn.rs 's/&& tokens\.events_used >> i & 1 != 0;/\&\& false;/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
 expect estates_actions_in_another_player_s_turn "test result: FAILED" \
   "edit src/state.rs 's/self\.tokens\[self\.turn\.player\.index\(\)\]\.inherited != Heir::NotBought/self.tokens.iter().any(|t| t.inherited != Heir::NotBought)/'" \
@@ -1803,7 +1803,10 @@ expect populate_takes_any_pile "test result: FAILED" \
   "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
   "cards::menagerie::populate::"
 expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
+  "edit src/selfcheck/events.rs 's/self\.horses = 5,/self.horses = 0,/'" \
+  "the_records_agree_with_each_menagerie_event"
+expect event_record_takes_a_horse_before_its_gain "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/self\.horses\.saturating_sub\(pending\)/self.horses.saturating_sub(pending.min(0))/'" \
   "the_records_agree_with_each_menagerie_event"
 expect event_record_gives_gamble_no_buy "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/id::TOIL \| id::GAMBLE\)\)/id::TOIL))/'" \

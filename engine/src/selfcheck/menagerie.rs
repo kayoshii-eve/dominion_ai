@@ -11,7 +11,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::{Heir, State};
-use crate::turn::{EngineFrame, Phase, TurnKind, When};
+use crate::turn::{EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play};
 use crate::zones::Loc;
 
@@ -229,7 +229,10 @@ impl MenagerieRecord {
             return Some(format!("Scrap picks to go by the record: {:?}, asked: {picking}", self.scrap));
         }
         let held = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
-        if !way_waits && held != self.pile {
+        // Supplies and Paddock are counted once for all they gain, and a gain's window can ask
+        // before the later Horses leave.
+        let to_come = horses_to_come(s, self.events.takes_nothing_yet());
+        if !way_waits && held.map(|n| n.saturating_sub(to_come)) != self.pile {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let gives = self.gives.take()?;
@@ -273,4 +276,29 @@ fn more_from_outside(s: &State) -> bool {
         }
         _ => false,
     })
+}
+
+/// The Horses that plays of Supplies and Paddock under way have yet to gain: one for each time
+/// Supplies is still to follow its instructions, two for Paddock, and the Horse gain a Paddock has
+/// planned (`planned`: no Event's purchase owns the gains that wait).
+fn horses_to_come(s: &State, planned: bool) -> u8 {
+    let stack = s.stack.as_slice();
+    let horse = s.slot_of(id::HORSE);
+    let mut to_come = 0;
+    let mut paddock = false;
+    for f in stack {
+        if let Frame::Engine(EngineFrame::Playing { me, follow, .. }) = f {
+            match s.id(me.card()) {
+                id::SUPPLIES => to_come += follow,
+                id::PADDOCK => (to_come, paddock) = (to_come + 2 * follow, true),
+                _ => {}
+            }
+        }
+    }
+    if paddock && planned {
+        let gain =
+            |f: &&Frame| matches!(f, Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) if Some(*card) == horse);
+        to_come += stack.iter().filter(gain).count() as u8;
+    }
+    to_come
 }
