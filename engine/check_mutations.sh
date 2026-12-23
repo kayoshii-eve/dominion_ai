@@ -1785,6 +1785,10 @@ expect empires_record_reads_the_next_turns_gain_as_the_events "test result: FAIL
   "edit src/selfcheck.rs 's/if i < own \{/if i < own + log.len() {/'" \
   "a_gain_of_the_next_turn_is_not_the_events"
 
+expect listener_record_counts_a_returned_port_as_left_in_the_pile "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/> back\);/> 0 * back);/'" \
+  "a_port_back_in_the_pile_after_the_purchase_was_not_there_to_gain"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

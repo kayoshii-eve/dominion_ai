@@ -7125,6 +7125,21 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// The last Port of its pile is bought, so no second one comes, and the Reckless Port in play
+    /// goes back to the pile as the turn ends in the same step.
+    #[test]
+    fn a_port_back_in_the_pile_after_the_purchase_was_not_there_to_gain() {
+        use crate::selfcheck::kit::*;
+        let (port, s, c) = (id::PORT, id::SILVER, id::COPPER);
+        let mut g = Game::traits(&["Port", "Haggler"], &["Reckless"], &[("Reckless", "Port")]);
+        g.arrange(P0, &[port, s, s], &[c; 8], &[], &[]);
+        g.action_phase();
+        g.drain(port, 10);
+        let script = [card(port), card(s), card(s), Choice::Stop, card(port)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)
