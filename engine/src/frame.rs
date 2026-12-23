@@ -124,6 +124,8 @@ pub(crate) struct Auto {
     pub turn: TurnKind,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
+    /// The types and the cost of the card the choice names.
+    pub card: Option<(Types, crate::Cost)>,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -910,7 +912,11 @@ impl State {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, play) = (self.turn.kind, self.deciding_play());
-                                steps.auto.push(Auto { decision: d, choice: only, turn, play });
+                                let card = match only {
+                                    Choice::Card(c) => self.slot_of(c).map(|k| (self.types_of(k), self.cost_of(k))),
+                                    _ => None,
+                                };
+                                steps.auto.push(Auto { decision: d, choice: only, turn, play, card });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");

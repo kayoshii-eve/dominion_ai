@@ -13,7 +13,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
-エンジンは Overlord、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
+エンジンは Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。そうした数は EM21 の札の画像を高い解像度で読み、項にページを添えた。
 
 ## 共通の決まり
@@ -502,7 +502,7 @@ Landmark で、買うものでも使うものでもない。対局の初めか�
 
 - 札を1枚廃棄するたびに、廃棄したプレイヤーが勝利点トークンを1つ得る（EM p.14）。断れない。トークンは終了の得点に足す。
 - 廃棄したプレイヤーは、廃棄の指示に従ったプレイヤーである。誰のターンか、誰の札の指示か、誰の札かによらない（EM p.14、W墓標）。Bandit で財宝を廃棄した相手は、自分でトークンを得る。Bandit を使った人は得ない。
-- Supply の札の廃棄でも得る（EM p.14、W墓標）。受け入れる札に、Supply の札を廃棄するものはない。
+- Supply の札の廃棄でも得る（EM p.14、W墓標）。受け入れる札で Supply の札を廃棄するのは Salt the Earth である。
 - 何枚かを一度に廃棄したら、枚数だけ得る（W墓標）。全部が廃棄置き場へ動いた後で、1枚ごとに働く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。
 - 廃棄した札が廃棄置き場を離れても、得たトークンは減らない（W墓標）。
 - Possession のターン: 操られた人が自分の札を廃棄すると、操られた人がトークンを得て持ち続ける。操る人に行くのは Debt だけである（POトークン、EM p.4）。廃棄した札は脇に置き、ターンの終わりに操られた人の捨て札に戻るが、廃棄したことは変わらない（Dominion-Alchemy-Rules p.5）。操る人が、操られた人の Bandit で自分の札を廃棄すると、操る人が得る。
@@ -510,7 +510,7 @@ Landmark で、買うものでも使うものでもない。対局の初めか�
 - Trait と Way: Reckless の札が指示を2回たどって2枚廃棄すれば、2つ得る。Way を選んだ札は自分の指示の廃棄をせず、脇の札（Chapel など）が廃棄すればその分を得る。
 - トークンの数は、両方のプレイヤーの分が両方に見える。
 
-受け入れる札のうち、廃棄するのは Bandit、Chapel、Mine、Moneylender、Pooka、Ratcatcher、Remodel、Sentry である。Band of Misfits、Overlord、Throne Room、Vassal、Royal Carriage、Inheritance の Estate がそれらを使う時も、同じ手順を通る。
+受け入れるどの札の廃棄でも Tomb は働く。札を使う札（Band of Misfits、Throne Room など）や Inheritance の Estate が廃棄する札を使う時も、同じ手順を通る。
 
 ### Tower（Landmark、EM p.14）
 

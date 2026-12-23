@@ -440,6 +440,10 @@ impl Kinds {
     }
 }
 
+/// The cards and landscapes that give victory tokens.
+pub(crate) const TOKEN_GIVERS: [CardId; 7] =
+    [id::TOMB, id::CHARIOT_RACE, id::SACRIFICE, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
+
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
 const NO_FIELD: [(CardId, &str); 4] = [
@@ -453,7 +457,7 @@ const NO_FIELD: [(CardId, &str); 4] = [
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
-/// game. So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
+/// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
 /// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
 /// Haven, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
@@ -461,7 +465,9 @@ const NO_FIELD: [(CardId, &str); 4] = [
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
-    if let Some(&card) = obs.landscapes().iter().find(|&&c| c == id::TOMB) {
+    let in_game =
+        |&c: &CardId| obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c);
+    if let Some(&card) = TOKEN_GIVERS.iter().find(|&c| in_game(c)) {
         return Err(SetupError::NotEncoded { card, why: "encoding version 3 has no field for victory tokens" });
     }
     if obs.druid_boons().next().is_some() {
@@ -1147,6 +1153,32 @@ mod tests {
                 assert_eq!(field::PILE_TRAIT.of(&row), want, "{on:?} {viewer:?}");
             }
         }
+    }
+
+    /// Every card and landscape that gives victory tokens is refused by name, Chariot Race as the
+    /// Way of the Mouse's card too; the other Empires cards of the same unit are encoded.
+    #[test]
+    fn a_game_that_can_give_victory_tokens_is_refused_by_the_encoding() {
+        let refused = |k: crate::setup::Kingdom| {
+            let s = k.start(crate::state::Rules::default(), &mut crate::selfcheck::Capped::test(3)).expect("runs");
+            match check_setup(&s.observe(P0)) {
+                Err(SetupError::NotEncoded { card, .. }) => Some(card),
+                Ok(()) => None,
+                other => panic!("{other:?}"),
+            }
+        };
+        let of = |piles: &[&str], landscapes: &[&str]| {
+            crate::setup::Kingdom::from_names(piles, landscapes).expect("cards the loop runs")
+        };
+        for name in ["Chariot Race", "Sacrifice"] {
+            assert_eq!(refused(of(&[name], &[])), CardId::by_name(name), "{name}");
+        }
+        for name in ["Dominate", "Ritual", "Wedding", "Salt the Earth"] {
+            assert_eq!(refused(of(&["Village"], &[name])), CardId::by_name(name), "{name}");
+        }
+        let mouse = of(&["Village"], &["Way of the Mouse"]).with_mouse("Chariot Race").expect("a Mouse card");
+        assert_eq!(refused(mouse), Some(id::CHARIOT_RACE));
+        assert_eq!(refused(of(&["City Quarter", "Royal Blacksmith"], &["Delve", "Windfall"])), None);
     }
 
     /// The encoding refuses a game with Tomb by its own message: both players see the tokens, and
