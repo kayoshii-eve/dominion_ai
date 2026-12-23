@@ -1789,6 +1789,10 @@ expect listener_record_counts_a_returned_port_as_left_in_the_pile "test result: 
   "edit src/selfcheck/listeners.rs 's/> back\);/> 0 * back);/'" \
   "a_port_back_in_the_pile_after_the_purchase_was_not_there_to_gain"
 
+expect rats_record_reads_the_next_pass_draw_as_the_rats "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/if nothing_below &&/if !nothing_below \&\&/'" \
+  "a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

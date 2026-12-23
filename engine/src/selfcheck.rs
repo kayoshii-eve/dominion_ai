@@ -7140,6 +7140,20 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// With nothing below the two Rats it looks at, the one a Sentry trashes draws nothing. A
+    /// Reckless Sentry then follows again and draws the one it kept, in the same step.
+    #[test]
+    fn a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed() {
+        use crate::selfcheck::kit::*;
+        let r = id::RATS;
+        let mut g = Game::traits(&["Sentry", "Rats"], &["Reckless"], &[("Reckless", "Sentry")]);
+        g.arrange(P0, &[id::SENTRY], &[id::SILVER, r, r], &[], &[]);
+        g.action_phase();
+        let script = [card(id::SENTRY), Choice::Mode(0), Choice::Mode(2)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)
