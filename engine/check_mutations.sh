@@ -1486,6 +1486,39 @@ expect second_port_brings_a_third "test result: FAILED" \
 expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "edit src/cards/adventures/coin_of_the_realm.rs 's/add_actions\(2\)/add_actions(1)/'" \
   "called_after_an_action_in_play_it_gives_two_actions"
+expect hideout_curses_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "cards::renaissance::hideout::"
+expect scholar_draws_six "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "cards::renaissance::scholar::"
+expect seer_takes_a_five_cost "test result: FAILED" \
+  "edit src/cards/renaissance/seer.rs 's/\(2\.\.=4\)\.contains/(2..=5).contains/'" \
+  "cards::renaissance::seer::"
+expect old_witch_trashes_any_non_copper "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
+  "cards::renaissance::old_witch::"
+expect aristocrat_stops_at_four "test result: FAILED" \
+  "edit src/cards/rising_sun/aristocrat.rs 's/3 \| 7 =>/3 =>/'" \
+  "cards::rising_sun::aristocrat::"
+expect artist_counts_every_name "test result: FAILED" \
+  "edit src/cards/rising_sun/artist.rs 's/s\.count\(at, k\) == 1/s.count(at, k) > 0/'" \
+  "cards::rising_sun::artist::"
+expect rice_counts_one_card_s_types "test result: FAILED" \
+  "edit src/cards/rising_sun/rice.rs 's/types\.get\(\) \| s\.types_of\(k\)\.0/s.types_of(k).0/'" \
+  "cards::rising_sun::rice::"
+expect rice_broker_draws_for_one_type "test result: FAILED" \
+  "edit src/cards/rising_sun/rice_broker.rs 's/if types\.has\(Types::ACTION\)/else if types.has(Types::ACTION)/'" \
+  "cards::rising_sun::rice_broker::"
+expect amass_stops_at_four "test result: FAILED" \
+  "edit src/cards/rising_sun/amass.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \
+  "cards::rising_sun::amass::"
+expect gather_gains_the_dearest_first "test result: FAILED" \
+  "edit src/cards/rising_sun/gather.rs 's/for coins in 3\.\.=5/for coins in (3..=5).rev()/'" \
+  "cards::rising_sun::gather::"
+expect sea_trade_trashes_one_more "test result: FAILED" \
+  "edit src/cards/rising_sun/sea_trade.rs 's/max: self\.n \}/max: self.n + 1 }/'" \
+  "cards::rising_sun::sea_trade::"
 
 if [[ $list == yes ]]; then
   exit 0
