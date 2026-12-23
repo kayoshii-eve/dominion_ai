@@ -363,7 +363,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 expect self_move_this_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Held\(_\) => None,//'"
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
@@ -1348,7 +1348,7 @@ expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
   "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
   "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
 expect river_s_gift_before_the_next_hand "test result: FAILED" \
-  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw, kind: Drawing::Cards \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
+  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left, kind: Drawing::Cards \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
   "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
 expect empty_wisp_pile_ends_the_game "test result: FAILED" \
   "edit src/zones.rs 's/p\.in_supply \&\& self\.emptied\(p\)/self.emptied(p)/'" \
@@ -1444,7 +1444,7 @@ expect a_hex_for_each_player "test result: FAILED" \
   "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
   "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
 expect deluded_returned_after_the_buy_phase "test result: FAILED" \
-  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart, live: Live::Held\(StateCard::Deluded\)/when: When::TurnEnd, live: Live::Held(StateCard::Deluded)/'" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart,(\s+live: Live::Held\(Held::State\(StateCard::Deluded\)\))/when: When::TurnEnd,\$1/'" \
   "deluded_keeps_actions_out_of_one_buy_phase selfcheck_runs_clean_with_werewolf"
 expect miserable_counted_again_when_turned_over "test result: FAILED" \
   "edit src/cards/nocturne/miserable_twice_miserable.rs 's/-4/-6/'" \

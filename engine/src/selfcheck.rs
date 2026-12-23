@@ -15,7 +15,7 @@ use crate::cards::Impl;
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::frame::{Counters, Frame, Measure, Paused, Started, Steps};
-use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types, BOONS, HEXES};
+use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, StateCard, Types, BOONS, HEXES};
 use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::{Kingdom, LANDSCAPES};
@@ -38,6 +38,8 @@ mod listeners;
 mod mats;
 #[path = "selfcheck/names.rs"]
 mod names;
+#[path = "selfcheck/owned.rs"]
+mod owned;
 #[path = "selfcheck/prosperity.rs"]
 mod prosperity;
 #[path = "selfcheck/tallies.rs"]
@@ -56,6 +58,8 @@ pub use listeners::Listeners;
 use mats::MatRecord;
 pub use mats::Mats;
 use names::NameRecord;
+pub use owned::Owned;
+use owned::OwnedRecord;
 use prosperity::ProsperityRecord;
 use tallies::Tallies;
 use tokens::{cards_due, coins_due, next_hand, Lies, TokenRecord};
@@ -369,7 +373,8 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 245] = joined(&joined::<240>(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS), &TOKENS);
+pub const EVERY_CARD: [&str; 249] =
+    joined(&joined::<245>(&joined::<240>(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS), &TOKENS), &OWNED);
 
 const EVERY_CARD_BUT_EVENTS: [&str; 229] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
 
@@ -621,6 +626,16 @@ const LANDMARKS: [&str; 11] = [
 /// Tomb among them (`with_ways`).
 pub const LANDMARK_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &LANDMARKS);
 
+/// Up to three of them stand in a kingdom, though a player has two cubes.
+const PROJECTS: [&str; 3] = ["Barracks", "Fair", "Sewers"];
+
+/// The Projects, and the card that gives the Flag.
+const OWNED: [&str; 4] = ["Flag Bearer", "Barracks", "Fair", "Sewers"];
+
+/// `INTRIGUE_POOL`, the cards of `TRIGGERS`, which gain and trash in the windows Sewers acts in,
+/// Ducat, whose gain trashes, and those four: pool 66.
+pub const OWNED_POOL: [&str; 91] = joined(&joined::<87>(&joined::<86>(&INTRIGUE_POOL, &TRIGGERS), &["Ducat"]), &OWNED);
+
 /// The cards that act each time their player gains a card for the rest of the turn.
 const LISTENING: [&str; 3] = ["Haggler", "Collection", "Hoard"];
 
@@ -646,7 +661,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// each gain (58, `LISTENER_POOL`), those of 53 and the first cards of the
 /// spent tokens (59, `TOKEN_POOL`), those of 52 and Archive, Gear and Crypt (60, `GROUP_POOL`),
 /// those of 52 and the Menagerie Events (61, `MENAGERIE_EVENTS_POOL`), or those of 58 and seven
-/// more plain Ways (62, `WAYS_B_POOL`). Each draws, seed for seed,
+/// more plain Ways (62, `WAYS_B_POOL`), or those of 52, the nine of 44, Ducat, the Projects and
+/// Flag Bearer (66, `OWNED_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -683,6 +699,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         60 => Some(&GROUP_POOL),
         61 => Some(&MENAGERIE_EVENTS_POOL),
         62 => Some(&WAYS_B_POOL),
+        66 => Some(&OWNED_POOL),
         _ => None,
     }
 }
@@ -787,6 +804,7 @@ pub struct Report {
     pub triggers: Triggers,
     pub landmarks: Landmarks,
     pub listeners: Listeners,
+    pub owned: Owned,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -1421,8 +1439,9 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 51] = [
+const TRASHING: [(CardId, u8); 52] = [
     (id::DUCAT, 0),
+    (id::SEWERS, 0),
     (id::ENHANCE, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
@@ -1768,7 +1787,7 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 14] = [
+const OWING: [(CardId, [i64; 5]); 16] = [
     (id::CARAVAN, [0, 0, 0, 1, 0]),
     (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
     (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
@@ -1785,6 +1804,10 @@ const OWING: [(CardId, [i64; 5]); 14] = [
     (id::DUNGEON, [0, 0, 0, 2, 2]),
     // Its effect is a choice, counted as the window takes it (`OwedRecord::see`).
     (id::AMULET, [0, 0, 0, 0, 0]),
+    // Projects: each owes this at every start of its owner's turn after the one that bought it
+    // (`docs/rules/cards/renaissance.md`).
+    (id::BARRACKS, [1, 0, 0, 0, 0]),
+    (id::FAIR, [0, 1, 0, 0, 0]),
 ];
 
 /// A Duration a Throne Room or King's Cache in play picked: it stays with the card it played
@@ -1809,6 +1832,8 @@ struct Kept {
 #[derive(Clone, Debug, Default)]
 struct OwedRecord {
     by: [BTreeMap<CardId, i64>; Player::COUNT],
+    /// The Projects each player has bought: those of `OWING` act at every start of their turns.
+    projects: [Vec<CardId>; Player::COUNT],
     /// Throne Room's and King's Court's picks of the turn whose later plays the log has not all
     /// shown, the latest last
     /// (plays end in the reverse order they started), and whether that play owes nothing: the
@@ -1947,7 +1972,7 @@ impl OwedRecord {
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
             | (Asker::Card(id::ROPE), 1, Choice::Card(_))
-            | (Asker::Card(id::DUCAT), 0, Choice::Card(_))
+            | (Asker::Card(id::DUCAT | id::SEWERS), 0, Choice::Card(_))
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
                 Act::ToDiscard(gained(card))
@@ -1997,6 +2022,9 @@ impl OwedRecord {
         for e in log {
             self.returns.read(e);
             match *e {
+                Entry::Bought { player, event } if OWING.iter().any(|&(c, _)| c == event) => {
+                    self.projects[player.index()].push(event);
+                }
                 Entry::Played { player, card, how } => {
                     if how == Play::Aside {
                         self.used_a_way();
@@ -2096,6 +2124,7 @@ impl OwedRecord {
         }
         self.kept.retain(|k| k.player != next);
         self.latest_kept = None;
+        owed.extend(self.projects[next.index()].iter().map(|&c| (c, 1)));
         self.due.insert(t.number, (owed, t.has));
         None
     }
@@ -2879,6 +2908,11 @@ impl EmpiresRecord {
             None
         }
     }
+}
+
+/// Whether buying `c` gains nothing: an Event or a Project.
+fn is_landscape(c: CardId) -> bool {
+    info(c).class == Class::Landscape
 }
 
 fn has_landscape(s: &State, c: CardId) -> bool {
@@ -4169,6 +4203,7 @@ impl Report {
             triggers,
             landmarks,
             listeners,
+            owned,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -4214,6 +4249,7 @@ impl Report {
         self.triggers.absorb(&triggers);
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
+        self.owned.absorb(&owned);
     }
 
     /// Records game `game`'s failure; games come here in their order.
@@ -4405,6 +4441,15 @@ impl fmt::Display for Report {
                 t.calls_gone
             )?;
         }
+        let t = &self.owned;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "owned games={} projects={} second={} flags={} captured={} longer hands={} starts={} \
+                 sewers={} of {} trashed",
+                t.games, t.bought, t.second, t.flags, t.captured, t.hands, t.starts, t.sewers, t.heard
+            )?;
+        }
         let t = &self.listeners;
         if t.games > 0 {
             let [hagglers, hoards, collections] = t.acts;
@@ -4521,7 +4566,7 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// number from none to all that the kingdom has room for, each number equally likely, and that
 /// many different ones. After all of that, when `ways` holds Landmarks of `LANDMARKS`, some of
 /// them: none to as many as leave the kingdom two Landmarks, Tomb counted, each number equally
-/// likely.
+/// likely. Last, when `ways` holds Projects, some of them: none to as many as there is room for.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -4615,6 +4660,17 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         for _ in 0..rng.below(room.min(landmarks.len()) as u32 + 1) {
             let name = landmarks.swap_remove(rng.below(landmarks.len() as u32) as usize);
             k = k.with_landscape(name).expect("a Landmark the run loop runs, with room for it");
+        }
+    }
+    let mut projects: Vec<&str> = PROJECTS.iter().copied().filter(|n| ways.contains(n)).collect();
+    if !projects.is_empty() {
+        let room = LANDSCAPES - k.landscapes.len();
+        for _ in 0..rng.below(room.min(projects.len()) as u32 + 1) {
+            let name = projects.swap_remove(rng.below(projects.len() as u32) as usize);
+            let with = k.with_landscape(name).expect("a Project the run loop runs, with room for it");
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     k
@@ -5149,6 +5205,7 @@ struct Game {
     groups: Option<GroupRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    owned: Option<OwnedRecord>,
     allies: Option<AlliesRecord>,
     tallies: Tallies,
     /// Inheritance bought by each player, counted from the choices.
@@ -5331,6 +5388,7 @@ impl Game {
             groups: GroupRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            owned: OwnedRecord::of(s),
             allies: AlliesRecord::of(s),
             tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
@@ -5408,6 +5466,9 @@ impl Game {
             if let Some(r) = &mut self.listeners {
                 r.see(s, d, c, named);
             }
+            if let Some(r) = &mut self.owned {
+                r.see(d, c);
+            }
         }
         let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
         if let (Some(r), false) = (&mut self.allies, c == Choice::PAY_DEBT) {
@@ -5431,6 +5492,7 @@ impl Game {
             || self.groups.is_some()
             || self.triggers.is_some()
             || self.listeners.is_some()
+            || self.owned.is_some()
             || self.allies.is_some();
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
@@ -5483,6 +5545,9 @@ impl Game {
             }
             if let Some(r) = &mut self.listeners {
                 r.see(&before, a.decision, a.choice, a.card);
+            }
+            if let Some(r) = &mut self.owned {
+                r.see(a.decision, a.choice);
             }
             self.resolving.see(None, a.decision, a.choice);
             if let Some(r) = &mut self.allies {
@@ -5598,6 +5663,11 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
+        }
+        if let (None, Some(r)) = (&self.failure, &mut self.owned) {
+            let token = self.tokens.at_cleanup;
+            let step = owned::Step { before: &before, s, d, c, log: &log, own, token, gifts };
+            self.failure = r.differs(&step).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {
@@ -5773,6 +5843,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.triggers {
             r.triggers.absorb(&t.counts);
+        }
+        if let Some(t) = &game.owned {
+            r.owned.absorb(&t.counts);
         }
         if let Some(t) = &game.listeners {
             r.listeners.absorb(&t.counts);
@@ -6399,6 +6472,23 @@ mod tests {
             assert!(plays.contains_key(&c), "{} is never played", c.name());
         }
         assert!(all.acts.iter().all(|&n| n > 100) && all.together > 10 && all.most > 2, "{all:?}");
+    }
+
+    /// Games of pool 66: the cubes and the Flag lie where the log says, and each Project and the Flag
+    /// acts for its owner once each time, by the record that reads the log and the choices.
+    #[test]
+    fn selfcheck_runs_clean_with_the_owned_landscapes() {
+        let (mut all, mut plays) = (Owned::default(), BTreeMap::new());
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 66, agent, turn_cap: 400, pool: &OWNED_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            all.absorb(&r.owned);
+            plays.extend(r.plays);
+        }
+        assert!(plays.contains_key(&id::FLAG_BEARER));
+        assert!(all.bought > 100 && all.second > 20 && all.flags > 100 && all.captured > 20, "{all:?}");
+        assert!(all.hands > 100 && all.starts > 100 && all.heard > 100 && all.sewers > 50, "{all:?}");
     }
 
     /// The listener record reports an effect that did not act on a gain, one that acted twice, one
@@ -8595,7 +8685,7 @@ mod tests {
         assert_eq!(counted, [0, 0, 0, 3, 3]);
     }
 
-    /// The effects of every Duration that owes one are in what the player has when the
+    /// The effects of every Duration and Project that owes one are in what the player has when the
     /// start-of-turn window closes: Tide Pools discards two cards, a Ratcatcher called there
     /// trashes one, and coins pay Debt. What a wrong turn has is reported, but not a hand that an
     /// order of the effects can run out of.
@@ -8625,8 +8715,8 @@ mod tests {
         let full = Counters { hand: 8, ..at };
         // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 18 - 6 - 1 cards.
         let now = Counters {
-            actions: 3,
-            buys: 5,
+            actions: 4,
+            buys: 6,
             coins: 2,
             debt: 1,
             coffers: 0,
@@ -8639,8 +8729,8 @@ mod tests {
         };
         assert_eq!(opened(&all, &called, Counters { to_draw: 18, ..full }, now), None);
         let wrong = [
-            Counters { actions: 2, ..now },
-            Counters { buys: 4, ..now },
+            Counters { actions: 3, ..now },
+            Counters { buys: 5, ..now },
             Counters { coins: 4, ..now },
             Counters { hand: 21, ..now },
             Counters { tavern: 2, ..now },
@@ -11202,6 +11292,22 @@ pub(crate) mod kit {
         /// Test setup: `p` holds `st`, as after a Hex.
         pub(crate) fn hold(&mut self, p: Player, st: StateCard) {
             self.s.tokens[p.index()].states |= st.bit();
+        }
+
+        /// Test setup: `p` has a cube on the Project `c`, as after buying it in an earlier turn.
+        pub(crate) fn own(&mut self, p: Player, c: CardId) {
+            let l = self.s.landscape_index(c).expect("a landscape of the game");
+            self.s.tokens[p.index()].projects |= 1 << l;
+        }
+
+        /// The Projects `p` has a cube on.
+        pub(crate) fn projects(&self, p: Player) -> Vec<CardId> {
+            self.s.observe(p.other()).projects(p).collect()
+        }
+
+        /// Test setup: `p` holds the Artifact `a`.
+        pub(crate) fn give(&mut self, p: Player, a: crate::ids::Artifact) {
+            self.s.landscapes.artifacts[a as usize] = Some(p);
         }
 
         /// Sets the turn's `NoActionBuys`, as Deluded does.

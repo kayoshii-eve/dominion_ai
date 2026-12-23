@@ -875,6 +875,14 @@ fn acts_each_time(c: CardId) -> bool {
 /// plays each card it plays once, or a Treasure (King's Cache).
 const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
 
+/// The cards whose own trigger gains, when they are trashed, a card that may trash another as it is
+/// gained (`Kingdom::sewers_bound`). Squire gains an Attack, Hunting Grounds Victory cards.
+const GAINS_WHEN_TRASHED: [CardId; 1] = [id::CATACOMBS];
+
+/// The least levels an Action copy counts for in a chain of plays where every Action copy can use a
+/// Way whose card plays a card: its own play and the set-aside card's.
+const ACTION_LEVELS: usize = 2;
+
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
 /// up a Throne Room), and no card is twice in one chain: Throne Room plays from hand and Vassal
@@ -1237,12 +1245,20 @@ impl Kingdom {
     /// another: a card one of them gains opens a window in which the others act, and none acts on
     /// what itself brought (Haggler and Hoard hear only a card bought). Each window an own trigger
     /// opens keeps marks for the listeners below it (`EngineFrame::Marks`).
+    ///
+    /// With Sewers, an own trigger that trashes (Ducat's) has all of `sewers_bound` over it.
     fn gain_bound(&self, table: &[Runs]) -> usize {
+        self.gain_bound_with(table, self.sewers_bound(table))
+    }
+
+    /// `gain_bound`, with `sewers` frames over an own trigger that trashes.
+    fn gain_bound_with(&self, table: &[Runs], sewers: usize) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
-        let own = rows().filter(|r| !acts_each_time(r.card)).map(|r| r.on_gain).max().unwrap_or(0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
-        each + if each > 0 { 2 * own } else { own }
+        let marks = if each > 0 { 2 } else { 1 };
+        let frames = |r: &Runs| marks * r.on_gain + if r.trashes > 0 { sewers } else { 0 };
+        each + rows().filter(|r| !acts_each_time(r.card)).map(frames).max().unwrap_or(0)
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1250,17 +1266,59 @@ impl Kingdom {
     /// trigger over the first window again. A card one of them gains fires its own trigger over
     /// that (`gain_bound`). 0 when nothing listens to trashes.
     fn trash_bound(&self, table: &[Runs], r: &Runs) -> usize {
+        let (fires, window) = self.trash_fires(table);
+        if fires == 0 || r.trashes == 0 {
+            return 0;
+        }
+        let again = self.sewers_bound(table);
+        (r.trashes.min(self.trash_windows()) - 1) * window + fires + self.gain_bound(table).max(again)
+    }
+
+    /// The frames of the deepest trigger over one trash window with those of the listeners that act
+    /// each time, and the frames of the window itself, which keeps the listeners' marks below it.
+    fn trash_fires(&self, table: &[Runs]) -> (usize, usize) {
         let kinds = self.kinds();
         let rows = kinds.iter().chain(self.landscapes.as_slice()).filter_map(|&c| find(table, c));
         let (each, own): (Vec<&Runs>, Vec<&Runs>) =
             rows.filter(|r| r.on_trash > 0).partition(|r| acts_each_time(r.card));
         let fires = own.iter().map(|r| r.on_trash).max().unwrap_or(0) + each.iter().map(|r| r.on_trash).sum::<usize>();
-        if fires == 0 || r.trashes == 0 {
+        (fires, if each.is_empty() { 1 } else { 2 })
+    }
+
+    /// The frames over a trash window once Sewers acts in it, 0 without Sewers. The card it trashes
+    /// has a window of its own, in which every trigger but Sewers acts again. It ends there, unless
+    /// that card gains one that trashes in its turn, on which Sewers acts: a Catacombs gains a
+    /// Ducat, whose owner trashes a Copper and, by Sewers, the next Catacombs. Below that stay the
+    /// window, the own triggers of the two cards, and the marks of a listener on gains.
+    ///
+    /// Sewers trashes from the hand, and a card there is in no chain of plays. So where each Action
+    /// copy counts as levels of a chain (`stack_bound_in`: `ACTION_LEVELS`), a Catacombs counts
+    /// here for what it adds to them.
+    fn sewers_bound(&self, table: &[Runs]) -> usize {
+        if !self.landscapes.as_slice().contains(&id::SEWERS) {
             return 0;
         }
-        // With a listener each window keeps its marks below it.
-        let window = if each.is_empty() { 1 } else { 2 };
-        (r.trashes.min(self.trash_windows()) - 1) * window + fires + self.gain_bound(table)
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let deepest = |of: &dyn Fn(&&Runs) -> bool, frames: fn(&Runs) -> usize| {
+            let (copies, most) = rows()
+                .filter(of)
+                .fold((0, 0), |(n, most), r| (n + kingdom_pile_size(r.card) as usize, most.max(frames(r))));
+            (copies, most)
+        };
+        let (gainers, gains) = deepest(&|r| GAINS_WHEN_TRASHED.contains(&r.card), |r| r.on_trash);
+        let (gained, trashes) = deepest(&|r| r.on_gain > 0 && r.trashes > 0, |r| r.on_gain);
+        let marks = usize::from(rows().any(|r| acts_each_time(r.card) && r.on_gain > 0));
+        let in_chain = if self.mouse_plays() { ACTION_LEVELS } else { 0 };
+        let (fires, window) = self.trash_fires(table);
+        let level = 2 * window - 1 + gains + marks + trashes - in_chain;
+        level * gainers.min(gained) + window + fires + self.gain_bound_with(table, 0)
+    }
+
+    /// Whether the set-aside card of Way of the Mouse plays a card (Vassal), so that every Action
+    /// copy can be in a chain of plays.
+    fn mouse_plays(&self) -> bool {
+        self.mouse.and_then(Impl::of).is_some_and(Impl::plays_cards)
     }
 
     /// The most frames the windows of one trash take, whatever it holds: one for each copy of a
@@ -1895,7 +1953,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 245, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 249, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1998,9 +2056,11 @@ mod tests {
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
-            if landmark || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
+            let owned = [Types::PROJECT, Types::ARTIFACT].into_iter().any(|t| info(r.card).types.has(t));
+            if landmark || owned || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
-                // Trait: no hook at all. A Landmark or a State: triggers or a score only.
+                // Trait: no hook at all. A Landmark, a Project, a State or an Artifact: triggers, a score
+                // or a fact the engine reads.
                 continue;
             }
             let pile = match info(r.card).class {
@@ -2072,13 +2132,15 @@ mod tests {
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
                 _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
-                _ if r.card == id::TOMB => vec!["Chapel"],
+                _ if [id::TOMB, id::SEWERS].contains(&r.card) => vec!["Chapel"],
+                _ if r.card == id::FLAG => vec!["Flag Bearer"],
                 _ => vec![],
             };
             // Tomb's windows count only over a card that trashes.
             let tomb: &[&str] = if r.trashes > 0 || r.card == id::TOMB { &["Tomb"] } else { &[] };
-            // An Event whose row counts its purchase is bought in its kingdom.
-            let event = (info(r.card).types.has(Types::EVENT) && r.plan > 0).then(|| r.card.name());
+            // An Event whose row counts its purchase is bought in its kingdom, and so is a Project.
+            let types = info(r.card).types;
+            let event = (types.has(Types::EVENT) && r.plan > 0 || types.has(Types::PROJECT)).then(|| r.card.name());
             let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
             let k = Kingdom::from_names(&piles, &on).expect("runs");
             let columns: [(&str, usize, fn(&mut Runs)); 10] = [
@@ -2471,6 +2533,12 @@ mod tests {
             "Relic plan",
             "Relic cont",
             "Ducat trashes",
+            "Flag Bearer plan",
+            "Key starts",
+            "Barracks starts",
+            "Fair starts",
+            "Sewers on_trash",
+            "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
         ];
@@ -2659,7 +2727,8 @@ mod tests {
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let is_pile = |c: CardId| info(c).class == Class::Kingdom;
         let names = |cards: &[CardId]| cards.iter().map(|c| c.name()).collect::<Vec<_>>();
-        let accepted = |cards: &[CardId]| Kingdom::from_names(&names(cards), &["Tomb"]).expect("the rows of RUNS run");
+        let accepted =
+            |cards: &[CardId]| Kingdom::from_names(&names(cards), &["Tomb", "Sewers"]).expect("the rows of RUNS run");
         // The deepest own triggers, and every card that acts on each gain: their frames add up.
         let deepest_own = |f: fn(&Runs) -> usize| {
             RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
@@ -2670,7 +2739,8 @@ mod tests {
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
         widest.sort_by_key(|&c| (!listeners.contains(&c), std::cmp::Reverse(accepted(&[c]).trash_windows())));
-        let widest = accepted(&widest[..PILES]);
+        let by_width = widest;
+        let widest = accepted(&by_width[..PILES]);
         let outside_piles = 10 + 2;
         let trash = |r: &Runs| {
             let in_piles = widest.trash_bound(&RUNS, r);
@@ -2740,7 +2810,6 @@ mod tests {
         assert!(reached <= bound, "the bound holds the kingdom built from it");
         assert!(bound <= STACK_CAP, "{bound} frames pass STACK_CAP {STACK_CAP}");
 
-        let deepest = RUNS.iter().map(|r| stack_bound_of(r, fires, most, trash(r), gain, true)).max().unwrap_or(0);
         let mut actions: Vec<usize> = RUNS
             .iter()
             .filter(|r| is_pile(r.card) && info(r.card).types.has(Types::ACTION))
@@ -2750,11 +2819,25 @@ mod tests {
         let in_place: usize =
             RUNS.iter().filter(|r| r.in_place).map(|r| kingdom_pile_size(r.card) as usize).sum::<usize>();
         let twice = players.iter().map(|&(_, c)| kingdom_pile_size(c) as usize).max().unwrap_or(0) + in_place + ESTATES;
-        let chain = actions.iter().take(PILES).sum::<usize>() + 3 * ESTATES + twice;
+        let chain = |piles: usize| actions.iter().take(piles).sum::<usize>() + 3 * ESTATES + twice;
         // What a card keeps below each play of its own (`Runs::under`), one level more under the Way.
         let kept: usize =
             RUNS.iter().map(|r| r.under * (levels(r.card) + 1) * kingdom_pile_size(r.card) as usize).sum();
-        let with = deepest + chain + kept;
+        // With Ducat, which is no Action pile, Sewers acts over and over (`Kingdom::sewers_bound`);
+        // without it, once.
+        let with = |ducat: bool| {
+            let piles: Vec<CardId> =
+                by_width.iter().copied().filter(|&c| ducat || c != id::DUCAT).take(PILES).collect();
+            let k = Kingdom::from_names(&names(&piles), &["Tomb", "Sewers", "Way of the Mouse"]).expect("runs");
+            let k = k.with_mouse("Vassal").expect("a card the Way takes");
+            let trash = |r: &Runs| k.trash_bound(&RUNS, r) + if r.trashes == HAND { outside_piles } else { 0 };
+            let starts = |r: &Runs| if r.starts > 0 { r.starts + trash(r) } else { 0 };
+            let most = RUNS.iter().map(starts).max().unwrap_or(0);
+            let gain = k.gain_bound(&RUNS);
+            let deepest = RUNS.iter().map(|r| stack_bound_of(r, fires, most, trash(r), gain, true)).max().unwrap_or(0);
+            deepest + chain(PILES - usize::from(ducat)) + kept
+        };
+        let with = with(false).max(with(true));
         println!("worst for frames with Vassal under the Way, Inheritance and Reckless: {with} of {STACK_CAP}");
         assert!(with <= STACK_CAP, "{with} frames pass STACK_CAP {STACK_CAP}");
     }

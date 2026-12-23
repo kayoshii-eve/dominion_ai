@@ -24,3 +24,152 @@ fn moved(h: Hook<'_, FlagBearer>, f: Fired) {
 }
 
 frames!(FlagBearer => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use super::Artifact;
+    use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
+    use crate::state::Tokens;
+    use crate::turn::Step;
+    use crate::view::Entry;
+
+    fn holder(g: &Game) -> Option<Player> {
+        let seen = [P0, P1].map(|p| g.s.observe(p).holder(Artifact::Flag));
+        assert_eq!(seen, [g.s.holder(Artifact::Flag); 2], "public");
+        seen[0]
+    }
+
+    /// P0 at its Buy decision with four coins.
+    fn buying(piles: &[&str]) -> Game {
+        let mut g = Game::new(&[piles, &["Flag Bearer"]].concat());
+        assert_eq!(holder(&g), None, "nobody's at first");
+        g.buy_phase(P0, &[id::SILVER, id::SILVER]);
+        g
+    }
+
+    /// Played it is two coins, and no Flag.
+    #[test]
+    fn played_it_gives_two_coins_and_no_flag() {
+        let mut g = Game::new(&["Flag Bearer", "Throne Room"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::FLAG_BEARER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::FLAG_BEARER));
+        assert_eq!((g.coins(), holder(&g)), (4, None));
+    }
+
+    /// Bought, it brings the Flag before that turn's Clean-up, which draws six. The other player
+    /// takes the Flag by gaining one in turn: then their hand is the longer one.
+    #[test]
+    fn a_gained_one_takes_the_flag_from_whoever_holds_it() {
+        let mut g = buying(&[]);
+        g.step(card(id::FLAG_BEARER));
+        assert_eq!(holder(&g), Some(P0));
+        g.next_turn();
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Hand(P1))), (6, 5));
+        g.buy_phase(P1, &[id::SILVER, id::SILVER]);
+        g.step(card(id::FLAG_BEARER));
+        assert_eq!(holder(&g), Some(P1));
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P1)), 6);
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P0)), 5, "P0 has it no more");
+    }
+
+    /// Trashed, it gives the Flag to its trasher: from P0's hand to P0, and the victim's to the
+    /// victim on the other player's turn.
+    #[test]
+    fn a_trashed_one_gives_its_trasher_the_flag() {
+        let mut g = Game::new(&["Flag Bearer", "Remodel"]);
+        g.give(P1, Artifact::Flag);
+        g.arrange(P0, &[id::REMODEL, id::FLAG_BEARER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::REMODEL);
+        g.step(card(id::DUCHY));
+        assert_eq!(holder(&g), Some(P0));
+
+        let mut g = Game::new(&["Flag Bearer", "Swindler"]);
+        g.arrange(P0, &[id::SWINDLER], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::COPPER; 5], &[&[id::FLAG_BEARER][..], &[id::COPPER; 8]].concat(), &[], &[]);
+        g.action_phase();
+        g.play(id::SWINDLER);
+        assert_eq!((g.turn().0, holder(&g)), (P0, Some(P1)));
+    }
+
+    /// Taking it again changes nothing and is no line of the log; taking it from the other player
+    /// is one.
+    #[test]
+    fn the_log_says_when_the_flag_changes_hands() {
+        let mut g = buying(&[]);
+        let take = |player| Step::TakeArtifact { player, artifact: Artifact::Flag };
+        let took = |player| vec![Entry::Took { player, artifact: Artifact::Flag }];
+        assert_eq!(g.log_of(take(P0), P1), took(P0));
+        g.give(P0, Artifact::Flag);
+        assert_eq!(g.log_of(take(P0), P1), []);
+        assert_eq!(g.log_of(take(P1), P0), took(P1));
+    }
+
+    /// The Flag adds one to whatever the hand is to be: under the -1 Card token five, in the
+    /// Clean-up before an Outpost turn four, and with both three.
+    #[test]
+    fn the_flag_adds_one_card_to_a_shorter_hand_too() {
+        for (outpost, token, hand) in [(false, false, 6), (false, true, 5), (true, false, 4), (true, true, 3)] {
+            let mut g = Game::new(&["Flag Bearer", "Outpost", "Relic"]);
+            g.give(P0, Artifact::Flag);
+            g.arrange(P0, &[id::OUTPOST], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            g.set_tokens(P0, 0, 0, if token { Tokens::MINUS_CARD } else { 0 });
+            if outpost {
+                g.play(id::OUTPOST);
+            }
+            g.next_turn();
+            assert_eq!(g.size(Loc::Hand(P0)), hand, "Outpost {outpost}, token {token}");
+            assert_eq!(g.tokens(P0).2, 0);
+        }
+    }
+
+    /// The River's Gift draws its card after the hand of six.
+    #[test]
+    fn the_river_s_gift_comes_on_top_of_the_flag() {
+        let mut g = Game::new(&["Flag Bearer", "Druid"]);
+        g.deal_boons([id::THE_RIVERS_GIFT, id::THE_SEAS_GIFT, id::THE_SUNS_GIFT]);
+        g.give(P0, Artifact::Flag);
+        g.arrange(P0, &[id::DRUID], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::DRUID);
+        g.step(card(id::THE_RIVERS_GIFT));
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P0)), 7);
+    }
+
+    /// In a possessed turn the possessor gains the Flag Bearer and so takes the Flag, too late for
+    /// no one: the possessed player's Clean-up draws five. One the possessed player trashes gives
+    /// the Flag to them (Q-0203), and that Clean-up draws six.
+    #[test]
+    fn in_a_possessed_turn_the_gainer_or_the_trasher_takes_it() {
+        let mut g = possessed(&["Flag Bearer"], &[id::SILVER, id::SILVER], &[id::COPPER; 12]);
+        g.until(P1, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.step(card(id::FLAG_BEARER));
+        assert_eq!(holder(&g), Some(P0));
+        g.next_turn();
+        assert_eq!(g.size(Loc::Hand(P1)), 5);
+
+        let mut g = possessed(&["Flag Bearer", "Remodel"], &[id::REMODEL, id::FLAG_BEARER], &[id::COPPER; 12]);
+        g.give(P0, Artifact::Flag);
+        g.play(id::REMODEL);
+        g.step(card(id::SILVER));
+        assert_eq!(holder(&g), Some(P1));
+        g.next_turn();
+        assert_eq!((g.turn().0, g.size(Loc::Hand(P1))), (P1, 6));
+    }
+
+    /// In the kingdom or not: a game without the card has no Flag, and one with it no more kinds.
+    #[test]
+    fn the_flag_is_no_kind_of_the_game() {
+        let g = Game::new(&["Flag Bearer"]);
+        assert!(g.s.slot_of(id::FLAG).is_none());
+        assert!(Kingdom::from_names(&["Flag"], &[]).is_err());
+    }
+}

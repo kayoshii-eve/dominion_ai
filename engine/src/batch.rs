@@ -1781,6 +1781,7 @@ mod tests {
         left_out.sort_unstable();
         let want = [
             "Archive",
+            "Barracks",
             "Bishop",
             "Chariot Race",
             "Collection",
@@ -1788,6 +1789,8 @@ mod tests {
             "Desperation",
             "Dominate",
             "Druid",
+            "Fair",
+            "Flag Bearer",
             "Gear",
             "Haggler",
             "Haven",
@@ -1800,6 +1803,7 @@ mod tests {
             "Ritual",
             "Sacrifice",
             "Salt the Earth",
+            "Sewers",
             "Tomb",
             "Wedding",
             "Werewolf",

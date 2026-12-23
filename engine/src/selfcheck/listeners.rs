@@ -11,7 +11,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{is_landscape, reckless_pile};
 
 /// The cards that listen, and the gains each hears, written out here apart from the cards: by the
 /// types of the card gained and whether its player bought it (`docs/rules/cards/prosperity.md`,
@@ -93,7 +93,7 @@ impl ListenerRecord {
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         let Choice::Card(card) = c else { return };
         match (d.kind.asker, d.kind.step) {
-            (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
+            (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
                 self.squares += u64::from(card == id::MARKET_SQUARE && d.subject == s.turn.player);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {

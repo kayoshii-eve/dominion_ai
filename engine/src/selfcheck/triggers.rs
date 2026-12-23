@@ -204,6 +204,8 @@ impl TriggerRecord {
 
     fn trashed(&mut self, before: &State, p: Player, cards: &[CardId]) {
         let mut acting = 0;
+        // Its own trigger takes the Flag, which `OwnedRecord` follows.
+        self.due[0][p.index()] += cards.iter().filter(|&&c| c == id::FLAG_BEARER).count() as u64;
         for i in cards.iter().filter_map(|&c| TRASHED.iter().position(|t| t.0 == c)) {
             acting += 1;
             self.counts.trashed[i] += 1;
@@ -217,8 +219,8 @@ impl TriggerRecord {
 
     /// `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, city: u64) {
-        // Ducat acts when gained too; the report counts the nine cards only.
-        if c == id::DUCAT {
+        // Ducat and Flag Bearer act when gained too; the report counts the nine cards only.
+        if [id::DUCAT, id::FLAG_BEARER].contains(&c) {
             self.due[1][p.index()] += 1;
             return;
         }

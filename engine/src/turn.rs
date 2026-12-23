@@ -1081,9 +1081,15 @@ pub(crate) struct Window {
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`). A bit set
     /// cannot overflow.
     pub(crate) used: [u8; 8],
-    /// Landscape sources already used, a bit per landscape index.
+    /// Landscape sources already used, a bit per landscape index, and `ARTIFACT_USED`.
     pub(crate) used_landscapes: u8,
 }
+
+/// In `Window::used_landscapes`: the Artifact of this timing has acted. One bit is enough while no
+/// two Artifacts act at one time (Key at the start of the turn, Treasure Chest at the start of the
+/// Buy phase, Horn in Clean-up), which the test `no_two_artifacts_act_at_one_time` holds.
+const ARTIFACT_USED: u8 = 1 << 7;
+const _: () = assert!(crate::encode::MAX_LANDSCAPES <= 7, "a landscape's bit is not `ARTIFACT_USED`");
 
 impl Decide<Engine> for Window {
     type Answer = Option<Source>;
@@ -1112,7 +1118,10 @@ impl Decide<Engine> for Window {
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::Moved(_) | Source::Held(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
+            Source::Held(Held::Artifact(_)) => again.used_landscapes |= ARTIFACT_USED,
+            // A State's trigger returns the State.
+            Source::Held(Held::State(_)) => {}
+            Source::Moved(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
         }
         let next = match src {
             Source::Group(group) if self.order_matters(h.state(), group) => {
@@ -1306,7 +1315,8 @@ impl Window {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        for held in s.held(p) {
+        let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
+        for held in s.held(p).filter(|h| !(artifact_used && matches!(h, Held::Artifact(_)))) {
             if let Some((_, _, t)) = self.held_trigger(held) {
                 f(Source::Held(held), t.optional);
             }

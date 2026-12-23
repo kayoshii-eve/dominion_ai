@@ -221,7 +221,14 @@ pub(super) fn cards_due(before: &State, p: Player, earlier: &[Entry], n: u16) ->
 /// The sizes the next hand of the turn's player can have, with cards enough: what Clean-up draws,
 /// less the -1 Card token as it lay then, and `gifts` cards that other effects draw after it.
 /// Outpost may have been played in the step from `before` itself.
+/// A game with a Flag Bearer allows for the Flag held or not: `OwnedRecord` knows which.
 pub(super) fn next_hand(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
+    let flags = 0..=u16::from(before.slot_of(id::FLAG_BEARER).is_some());
+    flags.flat_map(|flag| hand_sizes(before, token, gifts + flag)).collect()
+}
+
+/// `next_hand` with nothing said of the Flag.
+pub(super) fn hand_sizes(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
     let usual = u16::from(before.turn.cleanup_draw);
     let outpost = before.slot_of(id::OUTPOST).map_or(usual, |_| 3);
     [usual, outpost].iter().flat_map(|n| token.takes().iter().map(move |less| n - less + gifts)).collect()

@@ -16,3 +16,24 @@ fn fire(h: Hook<'_, Fair>, _: Fired) {
 }
 
 frames!(Fair => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
+
+    /// The Buy is there to use: two cards in the turn of its owner, one in the other player's.
+    #[test]
+    fn its_owner_buys_two_cards_a_turn() {
+        let k = Kingdom::from_names(&["Village"], &["Fair"]).expect("cards the loop runs");
+        let mut g = Game::of(k, Rules::default(), 5);
+        g.own(P0, id::FAIR);
+        g.next_turn();
+        for (p, buys) in [(P1, 1), (P0, 2)] {
+            g.buy_phase(p, &[id::GOLD, id::GOLD]);
+            assert_eq!(g.buys(), buys);
+            (0..buys).for_each(|_| g.step(card(id::SILVER)));
+            assert_ne!(g.turn().0, p, "no Buy is left, and the turn is over");
+        }
+    }
+}
