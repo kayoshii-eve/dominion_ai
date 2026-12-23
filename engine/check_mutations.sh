@@ -1554,6 +1554,12 @@ expect ritual_trashes_without_a_curse "test result: FAILED" \
 expect ritual_owes_the_cost_after_the_step "test result: FAILED" \
   "edit src/selfcheck.rs 's/r\.see\(a\.decision, a\.card\);/r.see(a.decision, if let Choice::Card(c) = a.choice { s.slot_of(c).map(|k| (s.types_of(k), s.cost_of(k))) } else { None });/'" \
   "a_ritual_after_a_highway_owes_the_lowered_cost"
+expect race_compares_the_costs_after_the_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let cost = \|c: CardId\| before\.slot_of\(c\)\.map\(\|k\| before\.cost_of\(k\)\);/let cost = |c: CardId| s.slot_of(c).map(|k| s.cost_of(k));/'" \
+  "a_race_under_highways_compares_the_lowered_costs"
+expect empires_record_blind_beside_a_trigger "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| !done \|\| s\.turn\.number/ || !done || others || s.turn.number/'" \
+  "sacrifice_s_actions_are_counted_over_a_card_that_draws_when_trashed"
 expect wedding_gives_two_tokens "test result: FAILED" \
   "edit src/cards/empires/wedding.rs 's/p\.add_vp\(buyer, 1\);/p.add_vp(buyer, 2);/'" \
   "cards::empires::wedding::"

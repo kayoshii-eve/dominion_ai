@@ -1546,8 +1546,10 @@ impl EmpiresRecord {
         if step == (Asker::Card(id::LEGIONARY), 0) && chosen == Some(id::GOLD) && !log.iter().any(shows) {
             return Some("Legionary showed no Gold".to_string());
         }
-        let types = |c: CardId| s.slot_of(c).map(|k| s.types_of(k));
-        let cost = |c: CardId| s.slot_of(c).map(|k| s.cost_of(k));
+        // As they were at the choice: the state after the step may be in the next turn, where no
+        // Highway lowers a cost.
+        let types = |c: CardId| before.slot_of(c).map(|k| before.types_of(k));
+        let cost = |c: CardId| before.slot_of(c).map(|k| before.cost_of(k));
         let left = |c: CardId| before.slot_of(c).map_or(0, |k| before.count(Loc::Supply, k));
         // `coppers`: the Coppers of the hand Royal Blacksmith showed in this step, not yet
         // discarded.
@@ -1640,7 +1642,8 @@ impl EmpiresRecord {
         }
         let due = std::mem::take(&mut self.due);
         // A card with a trigger of its own (`TRIGGERS`) trashed or gained draws or gains by itself,
-        // so this step's draws and gains are not the Empires card's alone.
+        // so this step's draws and gains are not the Empires card's alone. None gives Actions, Buys
+        // or coins: these are still compared.
         let others = log.iter().any(acts_by_itself);
         if let Some(n) = coppers.filter(|&n| n != 0) {
             return Some(format!("Royal Blacksmith left {n} Coppers of the hand it showed"));
@@ -1717,7 +1720,7 @@ impl EmpiresRecord {
         // Only a step that ran to the next decision of the turn itself has run the whole effect:
         // a trash or gain window can pause it in the middle.
         let done = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
-        if (play.is_none() && event.is_none() && !trash) || !done || others || s.turn.number != before.turn.number {
+        if (play.is_none() && event.is_none() && !trash) || !done || s.turn.number != before.turn.number {
             return None;
         }
         self.counts.checked += 1;
@@ -1735,7 +1738,7 @@ impl EmpiresRecord {
         let can = due.drawn.min(held)..=due.drawn.min(held + discarded);
         if has != want {
             Some(format!("{c:?} left {has:?} Actions, Buys and coins, {want:?} by its text"))
-        } else if !can.contains(&drawn) {
+        } else if !others && !can.contains(&drawn) {
             Some(format!("{c:?} drew {drawn} cards, {can:?} by its text"))
         } else {
             None
@@ -5290,6 +5293,47 @@ mod tests {
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure, None);
         assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
+    }
+
+    /// Two Highways make a Copper and an Estate cost alike, and the race between them, the turn's
+    /// last step, is a tie.
+    #[test]
+    fn a_race_under_highways_compares_the_lowered_costs() {
+        let mut g = kit::Game::new(&["Highway", "Chariot Race"]);
+        g.arrange(kit::P1, &[], &[id::COPPER], &[], &[]);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::HIGHWAY, id::CHARIOT_RACE], &[id::ESTATE; 3], &[], &[]);
+        g.action_phase();
+        g.set_debt(kit::P0, 1);
+        let (game, _) = checked(g, &[id::HIGHWAY, id::HIGHWAY, id::CHARIOT_RACE].map(Choice::Card), 1);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.empires.expect("Chariot Race is in the kingdom").tokens, [0, 0]);
+    }
+
+    /// Rats draw a card when trashed, which hides Sacrifice's draw from the count but neither its
+    /// Actions nor the coins.
+    #[test]
+    fn sacrifice_s_actions_are_counted_over_a_card_that_draws_when_trashed() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Sacrifice", "Rats", "Village"]);
+        g.arrange(P0, &[id::SACRIFICE, id::RATS, id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::SACRIFICE);
+        let (before, c) = (g.s, card(id::RATS));
+        let d = before.decision().expect("Sacrifice asks for a card");
+        let mut watched = Watched { inner: g.rng, journal: Default::default() };
+        g.s.step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
+        let log = watched.journal.seen_by(P1);
+        assert!(log.iter().any(acts_by_itself));
+        let differs = |s: &State| {
+            let mut record = EmpiresRecord::of(&before).expect("Sacrifice is in the kingdom");
+            let rats = before.slot_of(id::RATS).expect("a card of the game");
+            record.see(d, Some((before.types_of(rats), before.cost_of(rats))));
+            record.differs(&before, s, d, c, &log)
+        };
+        assert_eq!(differs(&g.s), None);
+        let mut wrong = g.s;
+        wrong.turn.actions -= 2;
+        assert!(differs(&wrong).is_some_and(|w| w.contains("Actions")));
     }
 
     /// `checked`, with what the record holds owed before the first choice.
