@@ -1782,8 +1782,10 @@ mod tests {
         let want = [
             "Bishop",
             "Chariot Race",
+            "Cursed Village",
             "Dominate",
             "Druid",
+            "Fool",
             "Haven",
             "Highway",
             "Island",
@@ -1792,6 +1794,7 @@ mod tests {
             "Ritual",
             "Sacrifice",
             "Salt the Earth",
+            "Skulk",
             "Tomb",
             "Wedding",
             "Werewolf",

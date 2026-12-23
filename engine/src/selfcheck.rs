@@ -28,6 +28,8 @@ use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 mod mats;
 #[path = "selfcheck/names.rs"]
 mod names;
+#[path = "selfcheck/nocturne.rs"]
+mod nocturne;
 #[path = "selfcheck/prosperity.rs"]
 mod prosperity;
 #[path = "selfcheck/triggers.rs"]
@@ -308,19 +310,40 @@ const ADVENTURES_A: [&str; 10] = [
     "Miser",
 ];
 
+/// The Nocturne cards that needed next to nothing new of the kernel.
+const NOCTURNE_B: [&str; 11] = [
+    "Bard",
+    "Tragic Hero",
+    "Conclave",
+    "Cobbler",
+    "Raider",
+    "Skulk",
+    "Cursed Village",
+    "Idol",
+    "Shepherd",
+    "Pixie",
+    "Fool",
+];
+
+/// `INTRIGUE_POOL` and those eleven: pool 50.
+pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
+
 /// Every card setup accepts: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 185] = joined(
-    &joined::<174>(
-        &joined::<162>(
-            &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
-            &DARK_AGES,
+pub const EVERY_CARD: [&str; 196] = joined(
+    &joined::<185>(
+        &joined::<174>(
+            &joined::<162>(
+                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+                &DARK_AGES,
+            ),
+            &PROSPERITY,
         ),
-        &PROSPERITY,
+        &CORNUCOPIA,
     ),
-    &CORNUCOPIA,
+    &NOCTURNE_B,
 );
 
 const BATCH_ONE: [&str; 108] = joined(
@@ -488,7 +511,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// 40 and four more Seaside cards (42, `MAT_POOL`), those of 38 and the Dark Ages cards (43, `DARK_AGES_POOL`), those of 42 and nine more (44,
 /// `TRIGGER_POOL`), those of 40 and the Empires cards (45, `EMPIRES_POOL`), Adventures cards (46,
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
-/// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
+/// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), those of 52 and the Nocturne cards (50,
+/// `NOCTURNE_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
 /// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
@@ -515,6 +539,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         47 => Some(&MENAGERIE_POOL),
         48 => Some(&WAYS_POOL),
         49 => Some(&PLUNDER_POOL),
+        50 => Some(&NOCTURNE_POOL),
         51 => Some(&HINTERLANDS_POOL),
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
@@ -685,6 +710,10 @@ struct DruidRecord {
     /// The possessed player's cards trashed before the turn in progress (`TrashRecord`).
     possessed: u64,
     wrong: Option<&'static str>,
+    /// Another card of the game takes Boons from the deck, so the nine move.
+    deck_used: bool,
+    /// The Swamp's Gifts received from the deck.
+    deck_swamps: u64,
 }
 
 impl DruidRecord {
@@ -701,6 +730,8 @@ impl DruidRecord {
             drawn: [0; 2],
             possessed: 0,
             wrong: None,
+            deck_swamps: 0,
+            deck_used: [id::BARD, id::IDOL, id::PIXIE, id::FOOL].iter().any(|&c| s.slot_of(c).is_some()),
         })
     }
 
@@ -718,7 +749,8 @@ impl DruidRecord {
                     None => self.wrong = Some("Druid offered a card that is not one of its three Boons"),
                 }
                 self.chosen = Some((d.subject, card));
-                self.rivers[p] += u8::from(card == id::THE_RIVERS_GIFT);
+                // With the deck in use every River's Gift is counted from the log.
+                self.rivers[p] += u8::from(card == id::THE_RIVERS_GIFT && !self.deck_used);
             }
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
                 if let Some(s) = s {
@@ -809,10 +841,27 @@ impl DruidRecord {
             _ => 0,
         };
         self.counts.wisps += log.iter().map(gained).sum::<usize>() as u64;
+        let mut deck_swamps = 0;
+        if self.deck_used {
+            for e in log {
+                match *e {
+                    Entry::Received { player, fate: id::THE_RIVERS_GIFT } => self.rivers[player.index()] += 1,
+                    Entry::Received { fate: id::THE_SWAMPS_GIFT, .. } if !self.three.contains(&id::THE_SWAMPS_GIFT) => {
+                        deck_swamps += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.deck_swamps += deck_swamps;
         let left = s.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
+        let swamp = swamp + self.deck_swamps;
         let chosen = self.chosen.take();
-        let received = log.iter().filter_map(|e| match *e {
-            Entry::Received { player, fate } if info(fate).types.has(Types::BOON) => Some((player, fate)),
+        let (three, deck_used) = (self.three, self.deck_used);
+        let received = log.iter().filter_map(move |e| match *e {
+            Entry::Received { player, fate } if info(fate).types.has(Types::BOON) => {
+                (!deck_used || three.contains(&fate)).then_some((player, fate))
+            }
             _ => None,
         });
         let p = before.turn.player;
@@ -826,10 +875,15 @@ impl DruidRecord {
             Some(wrong.to_string())
         } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
             Some(format!("Druid's Boons are {:?}, dealt {:?}", s.fate.druid, self.three))
-        } else if s.fate.boons.count_ones() != 9
-            || s.fate.boons_discard != 0
-            || s.tokens.iter().any(|t| t.kept_boons != 0)
-            || BOONS.iter().enumerate().any(|(i, b)| s.fate.boons >> i & 1 == 1 && self.three.contains(b))
+        } else if !self.deck_used
+            && (s.fate.boons.count_ones() != 9
+                || s.fate.boons_discard != 0
+                || s.tokens.iter().any(|t| t.kept_boons != 0))
+            || BOONS.iter().enumerate().any(|(i, b)| {
+                let kept = s.tokens.iter().fold(0, |m, t| m | t.kept_boons);
+                let out = s.fate.boons | s.fate.boons_discard | s.fate.turned | kept;
+                out >> i & 1 == 1 && self.three.contains(b)
+            })
         {
             Some(format!("the nine Boons Druid does not have left their deck: {:?}", s.fate))
         } else if (self.counts.wisps, left) != (swamp.min(12), 12 - swamp.min(12)) {
@@ -940,6 +994,10 @@ struct HexRecord {
     called: bool,
     /// Hexes the Werewolves played at Night have still to turn over.
     owed: u8,
+    /// Who gained a Cursed Village whose Hex is still to turn over.
+    gained: Option<Player>,
+    /// A State taken in its holder's own turn after the Buy phase began waits for the next one.
+    late: [bool; Player::COUNT],
     /// A receipt or a State that must be the log's next entry of its kind.
     receipt: Option<(Player, CardId)>,
     state: Option<(Player, StateCard)>,
@@ -951,7 +1009,7 @@ struct HexRecord {
 impl HexRecord {
     /// The record at the start of a game with Werewolf; `None` in a game without it.
     fn of(s: &State) -> Option<HexRecord> {
-        s.slot_of(id::WEREWOLF)?;
+        [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].iter().find_map(|&c| s.slot_of(c))?;
         Some(HexRecord {
             counts: Werewolves { games: 1, ..Werewolves::default() },
             left: (1 << HEXES.len()) - 1,
@@ -961,6 +1019,8 @@ impl HexRecord {
             protected: false,
             called: false,
             owed: 0,
+            gained: None,
+            late: [false; 2],
             receipt: None,
             state: None,
             haunted: None,
@@ -989,6 +1049,12 @@ impl HexRecord {
             (Asker::Turn(Phase::Night), 2) if self.last.is_some_and(|l| l.1 == id::WEREWOLF) => {
                 self.owed = self.owed.saturating_sub(HexRecord::times(s));
             }
+            (Asker::Turn(_), 1) if card == id::MOAT && self.last.is_some_and(|l| l.1 == id::SKULK) => {
+                self.protected = true;
+            }
+            (Asker::Turn(_), 2) if self.last.is_some_and(|l| l.1 == id::SKULK) => {
+                self.owed = self.owed.saturating_sub(1 + u8::from(reckless_pile(s) == Some(id::SKULK)));
+            }
             (Asker::Turn(Phase::Buy), 0) if self.returned == Some(StateCard::Deluded) && types.has(Types::ACTION) => {
                 self.wrong = Some("an Action bought in a turn Deluded was returned in");
             }
@@ -1006,20 +1072,34 @@ impl HexRecord {
                     self.protected = false;
                     self.owed += HexRecord::times(before);
                 }
+                if card == id::SKULK {
+                    self.protected = false;
+                    self.owed += 1 + u8::from(reckless_pile(before) == Some(id::SKULK));
+                }
                 let called = card == id::COIN_OF_THE_REALM && std::mem::take(&mut self.called);
                 if night && info(card).types.has(Types::TREASURE) && !called {
                     return Err(format!("{} played at Night", card.name()));
                 }
             }
             Entry::Bought { .. } if night => return Err("an Event bought at Night".to_string()),
+            Entry::Moved { player, verb: Verb::Gain, ref cards, .. } if cards.contains(&id::CURSED_VILLAGE) => {
+                let possessed = before.turn.player == player && before.turn.controller != player;
+                self.gained = Some(if possessed { before.turn.controller } else { player });
+            }
+            Entry::State { state: StateCard::LostInTheWoods, .. } => {}
             Entry::Fate { deck: FateDeck::Hexes, index } => {
-                let (Some((attacker, _)), true, true) = (self.last, night, self.owed > 0) else {
+                let gainer = self.gained.take();
+                let (Some((attacker, _)), true) =
+                    (self.last.or(gainer.map(|p| (p, id::CURSED_VILLAGE))), gainer.is_some() || self.owed > 0)
+                else {
                     return Err(format!("a Hex turned over in {:?} with {} owed", before.turn.phase, self.owed));
                 };
                 if self.receipt.is_some() {
                     return Err("a second Hex turned over before the first was received".to_string());
                 }
-                self.owed -= 1;
+                if gainer.is_none() {
+                    self.owed -= 1;
+                }
                 if self.left == 0 {
                     self.left = (1 << HEXES.len()) - 1;
                 }
@@ -1028,7 +1108,9 @@ impl HexRecord {
                 }
                 self.left &= !(1 << index);
                 self.counts.turned[index as usize] += 1;
-                self.receipt = (!self.protected).then_some((attacker.other(), HEXES[index as usize]));
+                let hex = HEXES[index as usize];
+                let attacked = (!self.protected).then_some((attacker.other(), hex));
+                self.receipt = gainer.map_or(attacked, |p| Some((p, hex)));
             }
             Entry::Received { player, fate } if info(fate).types.has(Types::HEX) => {
                 if self.receipt.take() != Some((player, fate)) {
@@ -1043,6 +1125,8 @@ impl HexRecord {
                     return Err(format!("{player:?} took {state:?}, which no Hex gave"));
                 }
                 self.held[player.index()].take(state);
+                let past = matches!(before.turn.phase, Phase::Treasure | Phase::Buy | Phase::Night);
+                self.late[player.index()] |= past && player == before.turn.player;
                 let i = StateCard::ALL.iter().position(|&st| st == state).expect("a State");
                 self.counts.taken[i] += 1;
             }
@@ -1069,6 +1153,7 @@ impl HexRecord {
         let same_turn = turns == 0 && s.result.is_none();
         if turns > 0 {
             self.returned = None;
+            self.late = [false; 2];
         }
         for e in log {
             if let Err(e) = self.read(before, e) {
@@ -1090,13 +1175,16 @@ impl HexRecord {
         if self.owed > 0 && (!same_turn || asks == Some((Asker::Turn(Phase::Night), 0))) {
             return Some(format!("{} Hexes not turned over for the Werewolves played at Night", self.owed));
         }
+        if self.gained.is_some() && !same_turn {
+            return Some("a Cursed Village gained brought no Hex".to_string());
+        }
         if s.fate.hexes != self.left && !(s.fate.hexes == 0 && self.left == 0) {
             return Some(format!("the Hex deck is {:b}, by the log {:b}", s.fate.hexes, self.left));
         }
         for p in [Player::P0, Player::P1] {
             let held = self.held[p.index()];
             let want = held.buying.into_iter().chain(held.misery).fold(0, |m, st| m | st.bit());
-            if s.tokens[p.index()].states != want {
+            if s.tokens[p.index()].states & !StateCard::LostInTheWoods.bit() != want {
                 return Some(format!("{p:?} holds the States {:b}, by the log {held:?}", s.tokens[p.index()].states));
             }
         }
@@ -1110,6 +1198,7 @@ impl HexRecord {
         // window that returns it asks in the same phase.
         let window = asks == Some((Asker::Turn(Phase::Treasure), 1));
         let buyer = self.held[s.turn.player.index()].buying.filter(|_| past_start && !window);
+        let buyer = buyer.filter(|_| !self.late[s.turn.player.index()]);
         if let (Some(st), None) = (buyer, s.result) {
             return Some(format!("{st:?} still held in the {:?} phase of its holder's turn", s.turn.phase));
         }
@@ -1133,9 +1222,16 @@ impl HexRecord {
             }
         }
         if let Some(&Entry::Received { player: p, fate: id::FAMINE }) = last {
+            // A gained Cursed Village brings its Hex before a reaction to the gain: a card shown
+            // on its way onto the deck after the shuffle lies on top, known.
+            let topped = |e: &Entry| match *e {
+                Entry::Moved { player, verb: Verb::DiscardToDeckShown, count, .. } if player == p => u16::from(count),
+                _ => 0,
+            };
+            let topped: u16 = log.iter().map(topped).sum();
             let known = |v: Player| {
                 let obs = s.observe(v);
-                (0..s.size(Loc::Deck(p))).any(|i| matches!(obs.deck_position(p, i), Some(Position::Known(_))))
+                (topped..s.size(Loc::Deck(p))).any(|i| matches!(obs.deck_position(p, i), Some(Position::Known(_))))
             };
             if known(p) || known(p.other()) {
                 return Some("a card's place in the deck Famine shuffled is known".to_string());
@@ -1194,7 +1290,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
+    (id::GOAT, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1528,7 +1625,10 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 14] = [
+const OWING: [(CardId, [i64; 5]); 16] = [
+    // Cobbler owes a gain to the hand, counted as its choice is made (`OwedRecord::see`).
+    (id::COBBLER, [0, 0, 0, 0, 0]),
+    (id::RAIDER, [0, 0, 3, 0, 0]),
     (id::CARAVAN, [0, 0, 0, 1, 0]),
     (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
     (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
@@ -1682,6 +1782,12 @@ impl OwedRecord {
             (Asker::Card(id::AMULET), 0, Choice::Mode(2)) if own => Act::ToDiscard(in_pile(id::SILVER).min(1)),
             (Asker::Card(id::TRANSMOGRIFY), 1, Choice::Card(card)) if own => {
                 self.acts.push((number, Act::ToDiscard(gained(card) - 1)));
+                Act::ToHand
+            }
+            (Asker::Card(id::COBBLER), 1, Choice::Card(card)) if own => {
+                // A Skulk gained brings a Gold to the discard pile.
+                let gold = if card == id::SKULK { in_pile(id::GOLD).min(1) } else { 0 };
+                self.acts.push((number, Act::ToDiscard(gained(card) - 1 + gold)));
                 Act::ToHand
             }
             // Amulet's, Ratcatcher's and Transmogrify's trash is counted with the choice before it.
@@ -1842,6 +1948,10 @@ impl OwedRecord {
         let acts: Vec<Act> = self.acts.iter().filter(|&&(n, _)| n == number).map(|&(_, act)| act).collect();
         self.acts.retain(|&(n, _)| n > number);
         let coins = coins + acts.iter().filter(|&&act| act == Act::Coin).count() as i64;
+        // The Boon Lost in the Woods brings may add to any of these (`NocturneRecord`).
+        if acts.contains(&Act::Took(id::LOST_IN_THE_WOODS)) {
+            return None;
+        }
         let has = [now.actions, now.buys, now.coins + at.debt - now.debt];
         let due = [1 + actions, 1 + buys, coins];
         if has != due {
@@ -2558,7 +2668,8 @@ fn has_landscape(s: &State, c: CardId) -> bool {
 
 /// The Heirloom each kingdom card brings (Dominion-Nocturne-Rules p.2, p.7), written out here
 /// apart from the cards' own declarations, which setup reads.
-const HEIRLOOMS: [(CardId, CardId); 1] = [(id::POOKA, id::CURSED_GOLD)];
+const HEIRLOOMS: [(CardId, CardId); 4] =
+    [(id::POOKA, id::CURSED_GOLD), (id::SHEPHERD, id::PASTURE), (id::PIXIE, id::GOAT), (id::FOOL, id::LUCKY_COIN)];
 
 /// The cards a game starts with: each player 3 Estates and 7 Coppers, a Copper replaced by each
 /// Heirloom of the kingdom; the other Coppers of the 60 in the pile; no Heirloom in the Supply,
@@ -2931,11 +3042,11 @@ pub struct Reserve {
 }
 
 /// The times a card picked at step `step` of `by`'s pauses is played, for the cards that play
-/// from hand beside Throne Room: First Mate's two picks and Shop's once, King's Cache's and King's Court's
+/// from hand beside Throne Room: First Mate's two picks, Shop's and Conclave's once, King's Cache's and King's Court's
 /// three times.
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
-        (id::FIRST_MATE, 0 | 1) | (id::SHOP, 0) => Some(1),
+        (id::FIRST_MATE, 0 | 1) | (id::SHOP | id::CONCLAVE, 0) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         _ => None,
     }
@@ -4588,7 +4699,10 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         let grounds = names::fairgrounds(owned.iter().count());
         // Duke: a point per Duchy the owner has.
         let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        // Pasture: a point per Estate the owner has.
+        let estates = owned.iter().filter(|&(k, _)| s.id(k) == id::ESTATE).map(|(_, n)| i16::from(n)).sum::<i16>();
         let other = |c: CardId| match c {
+            c if c == id::PASTURE => estates,
             c if c == id::VINEYARD => (actions / 3) as i16,
             c if c == id::FAIRGROUNDS => grounds,
             c if c == id::DUKE => duchies,
@@ -4658,6 +4772,7 @@ struct Game {
     empires: Option<EmpiresRecord>,
     debts: DebtRecord,
     hexes: Option<HexRecord>,
+    nocturne: Option<nocturne::NocturneRecord>,
     way_gifts: WayRecord,
     mats: Option<MatRecord>,
     triggers: Option<TriggerRecord>,
@@ -4825,6 +4940,7 @@ impl Game {
             empires: EmpiresRecord::of(s),
             debts: DebtRecord::of(s),
             hexes: HexRecord::of(s),
+            nocturne: nocturne::NocturneRecord::of(s),
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
             inherited: [0; Player::COUNT],
@@ -4882,6 +4998,9 @@ impl Game {
             if let Some(r) = &mut self.hexes {
                 r.see(s, d, c);
             }
+            if let Some(r) = &mut self.nocturne {
+                r.see(Some(s), d, c);
+            }
             if let Some(r) = &mut self.mats {
                 r.see(s.deciding_play(), d, c);
             }
@@ -4901,6 +5020,7 @@ impl Game {
         // The log keeps the moves only where a record reads them: they cost time.
         let records = self.druid.is_some()
             || self.hexes.is_some()
+            || self.nocturne.is_some()
             || self.empires.is_some()
             || self.mats.is_some()
             || self.triggers.is_some();
@@ -4942,6 +5062,9 @@ impl Game {
                 r.see(a.play, a.decision, a.choice);
             }
             if let Some(r) = &mut self.triggers {
+                r.see(None, a.decision, a.choice);
+            }
+            if let Some(r) = &mut self.nocturne {
                 r.see(None, a.decision, a.choice);
             }
             self.resolving.see(None, a.decision, a.choice);
@@ -4995,6 +5118,16 @@ impl Game {
         let debt = self.debts.differs(&before, s, d, c);
         if self.failure.is_none() {
             self.failure = debt.map(|e| (Failure::Invariant, e));
+        }
+        if let Some(r) = &mut self.nocturne {
+            for (i, n) in r.trashes(&before, &log).into_iter().enumerate() {
+                self.trashes.by[i] += n;
+                let possessed = before.turn.kind == TurnKind::Possessed && before.turn.player.index() == i;
+                self.trashes.possessed += if possessed { n } else { 0 };
+            }
+        }
+        if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, &log)) {
+            self.failure.get_or_insert((Failure::Invariant, e));
         }
         if let Some(r) = &mut self.hexes {
             let wrong = match r.trashes(&before, d, &log) {
@@ -5086,6 +5219,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
     }
     if game.failure.is_none() {
         let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&s);
+        let gone = gone + game.nocturne.as_ref().map_or(0, |r| r.reckless_gone);
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }

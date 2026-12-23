@@ -13,7 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 use crate::decision::{Asker, Choice, Decision, Illegal, Legal};
 use crate::frame::{Answered, Frame, Hidden, Holds, Paused, Steps};
-use crate::ids::{id, info, CardId, Player, Slot, Types, HEXES};
+use crate::ids::{id, info, CardId, Player, Slot, Types, BOONS, HEXES};
 use crate::log::{replay, Event, GameLog, Mismatch, Recorder};
 use crate::observe::{Observation, Zone};
 use crate::par;
@@ -1175,6 +1175,23 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let moved = before.zones.size(deck).saturating_sub(after.zones.size(deck));
             return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
         }
+        // Each card of the set is shown.
+        Step::DiscardShown { from } => {
+            let player = from.owner()?;
+            ("discard face up", player, *before.zones.selected(player))
+        }
+        // Public: which Boon left the deck.
+        Step::TurnBoon => {
+            let turned = after.fate.turned & !before.fate.turned;
+            let boon = BOONS.iter().enumerate().find(|&(i, _)| turned >> i & 1 != 0)?.1;
+            return Some(Shown {
+                verb: boon.name(),
+                player: before.turn.player,
+                cards: Counts::default(),
+                moved: 0,
+                at: None,
+            });
+        }
         Step::Discard { player, .. }
         | Step::DiscardFromDeck { player, .. }
         | Step::DiscardFromTop { player, .. }
@@ -1217,7 +1234,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             return Some(Shown { verb: hex.name(), player: me.owner(), cards: Counts::default(), moved: 0, at: None });
         }
         // Public, whichever Boon it is and whatever it does.
-        Step::ReceiveBoon { player, druid: Some(boon) } => {
+        Step::ReceiveBoon { player, held: Some(boon) } => {
             return Some(Shown { verb: boon.id().name(), player, cards: Counts::default(), moved: 0, at: None });
         }
         _ => return None,

@@ -1419,7 +1419,7 @@ expect werewolf_game_encoded "test result: FAILED" \
   "edit src/encode.rs 's/if obs\.has_hexes\(\)/if false \&\& obs.has_hexes()/'" \
   "a_game_with_werewolf_is_refused_by_the_encoding_and_not_drawn_for_it"
 expect hex_record_blind_to_the_states "test result: FAILED" \
-  "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states != want/false/'" \
+  "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states & !StateCard::LostInTheWoods\.bit\(\) != want/false/'" \
   "the_hex_record_reports_each_difference"
 expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
   "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
@@ -2108,6 +2108,52 @@ expect carnival_leaves_the_shown_cards_apart "test result: FAILED" \
 expect hunting_party_leaves_the_shown_card_apart "test result: FAILED" \
   "edit src/cards/cornucopia/hunting_party.rs 's/p\.put_back\(owner\);//'" \
   "cards::cornucopia::hunting_party::"
+# Nocturne, the cards that play in every phase (m2-nocturne-b): one edit a card.
+expect bard_receives_nothing "test result: FAILED" \
+  "edit src/cards/nocturne/bard.rs 's/p\.receive_boon\(me\.owner\(\)\);/let _ = me;/'" \
+  "two_coins_and_the_next_boon"
+expect tragic_hero_waits_for_nine "test result: FAILED" \
+  "edit src/cards/nocturne/tragic_hero.rs 's/< 8 \{/< 9 {/'" \
+  "eight_cards_after_the_draw_trash_it_for_a_treasure"
+expect conclave_plays_a_name_in_play "test result: FAILED" \
+  "edit src/cards/nocturne/conclave.rs 's/ && s\.count\(Loc::InPlay\(self\.owner\), card\) == 0//'" \
+  "a_throne_room_cannot_play_the_same_name_twice"
+expect cobbler_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/nocturne/cobbler.rs 's/GainTo::Hand/GainTo::Discard/'" \
+  "next_turn_a_card_of_four_or_less_to_the_hand"
+expect raider_attacks_four_cards "test result: FAILED" \
+  "edit src/cards/nocturne/raider.rs 's/< 5 \{/< 4 {/'" \
+  "with_no_such_card_the_hand_is_shown_and_four_cards_are_safe"
+expect skulk_gained_alone "test result: FAILED" \
+  "edit src/cards/nocturne/skulk.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let _ = (f, gold);/'" \
+  "a_gained_skulk_brings_a_gold"
+expect cursed_village_draws_to_five "test result: FAILED" \
+  "edit src/cards/nocturne/cursed_village.rs 's/6u16/5u16/'" \
+  "two_actions_and_up_to_six_cards"
+expect idol_takes_even_for_odd "test result: FAILED" \
+  "edit src/cards/nocturne/idol.rs 's/% 2 == 1/% 2 == 0/'" \
+  "a_boon_and_then_a_curse"
+expect shepherd_draws_one_a_card "test result: FAILED" \
+  "edit src/cards/nocturne/shepherd.rs 's/saturating_mul\(2\)/saturating_mul(1)/'" \
+  "two_cards_for_each_victory_card_shown_and_discarded"
+expect pasture_counts_provinces "test result: FAILED" \
+  "edit src/cards/nocturne/pasture.rs 's/id::ESTATE/id::PROVINCE/'" \
+  "a_coin_and_a_point_for_each_estate"
+expect pixie_receives_once "test result: FAILED" \
+  "edit src/cards/nocturne/pixie.rs 's/(            p\.receive_turned\(self\.owner, self\.boon\);\n)\1/\$1/'" \
+  "trashed_it_receives_the_boon_twice"
+expect goat_gives_two_coins "test result: FAILED" \
+  "edit src/cards/nocturne/goat.rs 's/add_coins\(1\)/add_coins(2)/'" \
+  "a_coin_and_an_optional_trash"
+expect fool_takes_the_state_it_holds "test result: FAILED" \
+  "edit src/cards/nocturne/fool.rs 's/if s\.holds_state\(owner, StateCard::LostInTheWoods\) \{/if false {/'" \
+  "a_holder_gets_nothing"
+expect lucky_coin_gains_no_silver "test result: FAILED" \
+  "edit src/cards/nocturne/lucky_coin.rs 's/p\.gain\(me\.owner\(\), silver, GainTo::Discard\);/let _ = (me, silver);/'" \
+  "a_coin_and_a_silver"
+expect lost_in_the_woods_gives_no_boon "test result: FAILED" \
+  "edit src/cards/nocturne/lost_in_the_woods.rs 's/p\.receive_boon\(self\.owner\);\n//'" \
+  "a_card_for_a_boon_once_at_the_start_of_the_turn"
 
 if [[ $list == yes ]]; then
   exit 0

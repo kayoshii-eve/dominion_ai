@@ -681,7 +681,7 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 
 ## エンジンのテスト
 
-エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、12 枚の Boon、12 枚の Hex と、Hex が与える State（Deluded、Envious、Miserable、Twice Miserable）を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
+エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、Bard、Tragic Hero、Conclave、Cobbler、Raider、Skulk、Cursed Village、Idol、Shepherd、Pasture、Pixie、Goat、Fool、Lucky Coin、12 枚の Boon、12 枚の Hex と、State（Deluded、Envious、Miserable、Twice Miserable、Lost in the Woods）を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
 
 | 規則 | テスト |
 |---|---|
@@ -743,3 +743,17 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 | Way of the Mouse と、その脇の Vassal が Night に使う札 | `way_of_the_mouse_at_night` |
 | 指示を借りる札（Overlord、Band of Misfits、Estate）は 3 枚引き、Night に使えない | `cards_that_borrow_werewolf_draw_and_are_no_night_cards` |
 | Boon の山と Hex の山は別である | `boons_and_hexes_are_apart` |
+| Bard はコインの後に次の Boon を受ける。Throne Room などで使うたびに1枚 | `two_coins_and_the_next_boon`、`every_play_receives_a_boon`、`an_empty_deck_is_the_discard_pile_shuffled`、`a_possessed_player_receives_the_boon` |
+| Tragic Hero は引いた後の手札を数える。廃棄できなくても財宝は得る | `eight_cards_after_the_draw_trash_it_for_a_treasure`、`a_hero_that_cannot_be_trashed_still_gains`、`a_short_deck_reshuffles_and_an_empty_one_keeps_the_hero`、`with_no_treasure_left_the_hero_is_trashed_for_nothing` |
+| Conclave は場にない名前の Action だけを使える。断っても手札は伝わらない | `an_action_of_another_name_is_played_for_an_action`、`declined_it_gives_the_coins_alone`、`a_throne_room_cannot_play_the_same_name_twice`、`every_way_of_playing_it_offers_the_action`、`a_declined_conclave_shows_no_hand` |
+| Cobbler は次のターンの始めに手札へ獲得する | `next_turn_a_card_of_four_or_less_to_the_hand`、`two_cobblers_gain_twice` |
+| Raider は 5 枚の相手に場の札と同じ名前を捨てさせるか手札を公開させる。次のターンに 3 コイン | `five_cards_discard_a_copy_of_a_card_in_play`、`with_no_such_card_the_hand_is_shown_and_four_cards_are_safe`、`moat_blocks_it`、`three_coins_next_turn`、`the_discard_shows_one_card_only` |
+| Skulk は使うと相手が Hex を受け、得ると Gold を得る | `a_buy_and_a_hex_for_the_other_player`、`moat_blocks_the_hex_which_is_turned_over_all_the_same`、`a_gained_skulk_brings_a_gold`、`with_no_gold_left_nothing_comes`、`every_play_hexes_again` |
+| Cursed Village は手札が 6 枚になるまで引き、得た人が Hex を受ける | `two_actions_and_up_to_six_cards`、`a_short_deck_gives_what_there_is`、`a_gained_cursed_village_hexes_its_gainer`、`every_play_draws_up_to_six` |
+| Idol は場の Idol が自分を含めて奇数なら Boon、偶数なら相手に Curse。まとめて出さない | `a_boon_and_then_a_curse`、`play_all_leaves_the_idol`、`moat_and_an_empty_curse_pile_stop_the_curse` |
+| Shepherd は公開して捨てた勝利点札 1 枚につき 2 枚引く。引いた札は隠れる | `two_cards_for_each_victory_card_shown_and_discarded`、`none_is_a_choice_and_a_short_deck_gives_what_there_is`、`every_play_asks_again`、`what_is_drawn_stays_hidden` |
+| Pasture は 1 コインで、Estate 1 枚につき 1 点 | `a_coin_and_a_point_for_each_estate` |
+| Pixie は次の Boon を見て、捨てるか、自分を廃棄して 2 回受ける。Goat は手札を 1 枚まで廃棄する | `a_boon_passed_over_is_discarded_unreceived`、`trashed_it_receives_the_boon_twice`、`a_pixie_already_trashed_receives_nothing`、`every_play_turns_a_boon`、`a_coin_and_an_optional_trash` |
+| Fool は Lost in the Woods を持たなければそれを取り、Boon を 3 枚めくって選んだ順に受ける。Lucky Coin は Silver を得る | `three_boons_in_the_order_chosen`、`a_holder_gets_nothing`、`fewer_than_three_boons_are_all_taken`、`each_way_of_playing_it_takes_the_state_once`、`a_coin_and_a_silver` |
+| Lost in the Woods はターンの始めに 1 回、手札を 1 枚捨てて Boon を受けてよい | `a_card_for_a_boon_once_at_the_start_of_the_turn`、`declined_it_does_nothing` |
+| Possession のターン | `under_possession_the_possessor_gains`、`under_possession_the_possessor_is_not_the_one_hexed`、`under_possession_the_possessor_gains_and_is_hexed`、`under_possession_the_possessor_gains_the_treasure`、`a_possessed_turn_curses_the_other_player`、`a_possessed_turn_draws_for_the_possessed_player`、`a_possessed_turn_decides_for_the_possessed_player`、`a_possessed_turn_plays_the_possessed_players_card`、`a_possessed_player_takes_the_state` |
