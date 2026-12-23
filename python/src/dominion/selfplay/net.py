@@ -4,6 +4,11 @@ scene row and one row a card kind. Needs PyTorch.
 A card's score is read from its row by one vector shared by all of them; the scores of the modes and
 of Stop, and the chance to win, from the scene row. The readouts start at 0, so an untrained network
 plays every legal action alike and gives one half. Nothing depends on the order of the card rows.
+
+A card's vector is learnt from random numbers. With a ``card_table``, a row of numbers by card
+number that is known before any game, it is instead a learnt linear map of the card's row plus a
+learnt remainder that starts at 0: cards with like rows start alike, and a card no game has held is
+read through the map the others taught.
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import NamedTuple
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -67,7 +73,9 @@ class Block(nn.Module):
 
 
 class EntityTransformer(nn.Module):
-    def __init__(self, config: NetConfig):
+    def __init__(self, config: NetConfig, card_table: np.ndarray | None = None):
+        """``card_table`` is ``(CARDS + 1, d)``, such as ``effects.table()``; its rows should have a
+        mean squared length near 1, so that the vectors start as large as without it."""
         super().__init__()
         width = config.width
         self.card = nn.Embedding(CARDS + 1, width)
@@ -85,11 +93,23 @@ class EntityTransformer(nn.Module):
             nn.init.normal_(vectors.weight, std=0.1)
         for weight in (self.card_score.weight, *self.mode_scores.parameters(), *self.win.parameters()):
             nn.init.zeros_(weight)
+        self.card_map = None
+        if card_table is not None:
+            self.register_buffer("card_table", torch.tensor(card_table, dtype=torch.float32))
+            self.card_map = nn.Linear(self.card_table.shape[1], width, bias=False)
+            nn.init.normal_(self.card_map.weight, std=0.1)
+            nn.init.zeros_(self.card.weight)
+
+    def card_vectors(self, card: torch.Tensor) -> torch.Tensor:
+        """``(*card.shape, width)``, the vectors of card numbers."""
+        if self.card_map is None:
+            return self.card(card)
+        return self.card_map(self.card_table[card]) + self.card(card)
 
     def forward(self, tokens: Tokens) -> Output:
         t = tokens
         scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
-        cards = self.card(t.card) + self.card_numbers(t.card_numbers)
+        cards = self.card_vectors(t.card) + self.card_numbers(t.card_numbers)
         x = torch.cat([scene[:, None], cards], 1)
         seen = nn.functional.pad(t.card != NO_CARD, (1, 0), value=True)
         for block in self.blocks:

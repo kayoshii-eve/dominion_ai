@@ -258,6 +258,17 @@ def test_no_two_cards_share_a_row():
     assert len(np.unique(table, axis=0)) == 33
 
 
+def test_the_table_of_vector_starts_holds_every_card_s_row_at_a_mean_length_of_1():
+    table = effects.table()
+    numbers = [dm.card_number(n) for n in effects.NAMES]
+    assert table.shape == (dm.ACTIONS - dm.FIRST_CARD + 1, effects.WIDTH) and table.dtype == np.float32
+    assert len(np.unique(table[numbers], axis=0)) == len(numbers)
+    np.testing.assert_allclose(np.square(table[numbers]).sum(1).mean(), 1, rtol=1e-6)
+    assert not np.delete(table, numbers, 0).any()
+    cards = effects.COLUMNS.index("cards")
+    np.testing.assert_allclose(table[dm.card_number("Smithy"), cards] / table[dm.card_number("Moat"), cards], 3 / 2, rtol=1e-6)
+
+
 def test_a_card_without_a_row_raises():
     for number in (dm.card_number("Courtyard"), -1, dm.ACTIONS):
         with pytest.raises(KeyError):

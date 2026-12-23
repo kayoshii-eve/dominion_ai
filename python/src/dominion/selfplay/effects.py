@@ -1,4 +1,5 @@
-"""What each card does, as ``WIDTH`` numbers. The network does not read them (``selfplay.net``).
+"""What each card does, as ``WIDTH`` numbers. A network reads them through ``table`` when its card
+vectors start from them (``selfplay.net``).
 
 ``rows(numbers)`` gives the rows of card numbers and raises ``KeyError`` for a card that has
 none. A flag is 1 or 0; 0 in a number column means the card does nothing of that sort. "Others"
@@ -150,3 +151,13 @@ def rows(numbers) -> np.ndarray:
     if missing.any():
         raise KeyError(f"no effects row for card numbers {sorted(set(numbers[missing].tolist()))}")
     return out
+
+
+def table() -> np.ndarray:
+    """``(ACTIONS - FIRST_CARD + 1, WIDTH)`` float32 by card number, for ``net.EntityTransformer``:
+    each column over its largest size, then all over one number so that the rows of the cards in
+    ``NAMES`` have a mean squared length of 1. 0 for every other card and for ``tokens.NO_CARD``."""
+    out = np.nan_to_num(_TABLE)
+    out /= np.maximum(np.abs(out).max(0), 1)
+    out /= np.sqrt(np.square(out).sum() / len(NAMES))
+    return np.vstack([out, np.zeros(WIDTH, np.float32)])

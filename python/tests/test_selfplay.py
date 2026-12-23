@@ -6,8 +6,8 @@ import pytest
 torch = pytest.importorskip("torch", reason="PyTorch is in the dependency group learn: uv sync --group learn")
 
 import dominion  # noqa: E402
-from dominion import FIRST_CARD, STOP, layout  # noqa: E402
-from dominion.selfplay import kingdoms, net, tokens  # noqa: E402
+from dominion import FIRST_CARD, STOP, card_number, layout  # noqa: E402
+from dominion.selfplay import effects, kingdoms, net, tokens  # noqa: E402
 
 TINY = net.NetConfig(width=32, layers=2)
 CARD = tokens.CARD_NUMBERS.index
@@ -253,6 +253,29 @@ def made_up(n, seed):
     right = 1 + counts[np.arange(n), rich].argmax(1)
     ahead = scene[:, SCENE("my_points")] > scene[:, SCENE("other_points")]
     return net.to_torch(tokens.Tokens(card, numbers, scene, zero, zero, zero, action, read)), torch.from_numpy(right), torch.from_numpy(ahead)
+
+
+@pytest.mark.parametrize("table", [None, effects.table()], ids=["learnt", "effects"])
+def test_learning_moves_the_vector_of_a_card_no_row_holds_only_through_a_card_table(rows, table):
+    """What the others teach reaches a card never held: with a table through the shared map, without
+    one not at all."""
+    obs, mask = rows
+    t = tokens.tokenize(obs, mask)
+    witch = card_number("Witch")
+    t = tokens.Tokens(*(x[~(t.card == witch).any(1)] for x in t))
+    torch.manual_seed(1)
+    m = net.EntityTransformer(TINY, table)
+    for readout in (m.card_score, m.mode_scores, m.win):
+        torch.nn.init.normal_(readout.weight, std=0.3)
+    before = m.card_vectors(torch.arange(tokens.CARDS)).detach()
+    out = m(net.to_torch(t))
+    (out.win.sum() + out.policy[out.policy > -torch.inf].square().sum()).backward()
+    torch.optim.SGD(m.parameters(), 0.01).step()
+    moved = (m.card_vectors(torch.arange(tokens.CARDS)).detach() - before).abs().amax(1)
+    assert moved[t.card[0, 0]] > 0
+    assert (moved[witch] > 0) == (table is not None)
+    # Cards start as large with a table as without one.
+    assert 0.05 < before[[card_number(c) for c in effects.NAMES]].square().mean().sqrt() < 0.2
 
 
 def test_a_rule_that_joins_the_scene_row_and_the_card_rows_is_learned():
