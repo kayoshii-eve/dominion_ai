@@ -477,7 +477,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 9] = [
+const NO_FIELD: [(CardId, &str); 12] = [
     (id::ISLAND, "encoding version 5 has no field for the Island mats"),
     (id::HAVEN, "encoding version 5 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 5 has no field for cards that wait set aside"),
@@ -487,6 +487,9 @@ const NO_FIELD: [(CardId, &str); 9] = [
     (id::HIGHWAY, "encoding version 5 has no field for the turn's cost reduction"),
     (id::HAGGLER, "encoding version 5 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 5 has no field for the effects that act on each gain of the turn"),
+    (id::WATCHTOWER, "encoding version 5 has no field for the card a window is about or whether it still lies there"),
+    (id::TUNNEL, "encoding version 5 has no field for the card a window is about or whether it still lies there"),
+    (id::DEN_OF_SIN, "encoding version 5 has no field for the card a window is about or whether it still lies there"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck

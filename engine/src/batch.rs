@@ -1785,6 +1785,7 @@ mod tests {
             "Chariot Race",
             "Collection",
             "Crypt",
+            "Den of Sin",
             "Desperation",
             "Dominate",
             "Druid",
@@ -1801,6 +1802,8 @@ mod tests {
             "Sacrifice",
             "Salt the Earth",
             "Tomb",
+            "Tunnel",
+            "Watchtower",
             "Wedding",
             "Werewolf",
         ];
