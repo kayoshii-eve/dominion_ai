@@ -7,8 +7,8 @@ use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
 use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
-    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, MAX_KINDS, PENDING_CAP,
-    STACK_CAP,
+    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
+    PENDING_CAP, STACK_CAP,
 };
 use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
@@ -186,7 +186,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 252] = [
+const RUNS: [Runs; 255] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -436,6 +436,11 @@ const RUNS: [Runs; 252] = [
     row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
     // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
     row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
+    // Set-aside groups. Archive's `PLAY`: the Action, three cards from the deck, the `then`; its
+    // answer and the strand. Gear: the draw and the pick; its moves. Crypt: the pick; its move.
+    row(id::ARCHIVE, 5, 2, 0).starts(1).pins(1),
+    row(id::GEAR, 2, 2, 0).starts(1).pins(1),
+    row(id::CRYPT, 1, 1, 0).starts(1).pins(1),
     // Plunder. The ask; its answer's gain and window.
     row(id::SILVER_MINE, 1, 2, 0),
     row(id::TOOLS, 1, 2, 0),
@@ -734,6 +739,11 @@ fn kingdom_pile_size(c: CardId) -> u8 {
     }
 }
 
+/// The cards of a Supply pile, a base card's included.
+fn pile_size(c: CardId) -> u8 {
+    BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1)
+}
+
 /// The cards of a pile beside the Supply.
 fn beside_size(c: CardId) -> u8 {
     match c {
@@ -933,6 +943,7 @@ impl Kingdom {
         for (what, need, max) in [
             ("stack of frames", self.stack_bound(), STACK_CAP),
             ("pending effects", self.pending_bound(), PENDING_CAP),
+            ("set-aside groups", self.groups_bound(), GROUPS_CAP),
             ("effects that act each time", self.each_time_bound(), EACH_TIME_CAP),
             ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
             ("cards that wait set aside", self.waiting_bound(), WAITING_CAP),
@@ -944,26 +955,90 @@ impl Kingdom {
         Ok(())
     }
 
-    /// Most cards that wait set aside at once, both players' together: one for each time a
-    /// Haven's instructions were followed and its half has not run. Each Haven in play was played
-    /// once from where it lay, twice by a Throne Room or three times by a King's Court, and once
-    /// more by each Royal Carriage;
-    /// Reckless follows the instructions twice in each. No card plays a Duration where it lies.
-    pub(crate) fn waiting_bound(&self) -> usize {
+    /// The most plays of the kingdom pile of `c` whose effects can wait at once, both players'
+    /// together, without the replays of Royal Carriage, which are counted once for all cards
+    /// (`replays`): each card in play was played once from where it lay, twice by a Throne Room
+    /// or three times by a King's Court, and Reckless follows the instructions twice in each. No
+    /// card plays a Duration where it lies, and only an Action is played more than once.
+    fn waiting_plays(&self, c: CardId) -> usize {
         let has = |c: CardId| self.piles.as_slice().contains(&c);
-        if !has(id::HAVEN) {
+        if !has(c) {
             return 0;
         }
-        let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
-        let each = if has(id::KINGS_COURT) {
+        let each = if !info(c).types.has(Types::ACTION) {
+            1
+        } else if has(id::KINGS_COURT) {
             3
         } else if has(id::THRONE_ROOM) {
             2
         } else {
             1
         };
-        let plays = copies(id::HAVEN) * each + copies(id::ROYAL_CARRIAGE);
-        plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
+        kingdom_pile_size(c) as usize * each * self.times_followed(c)
+    }
+
+    fn times_followed(&self, c: CardId) -> usize {
+        if self.follows_twice() == Some(c) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The most cards or entries the replays of Royal Carriage add: one replay a copy, of the
+    /// card that adds the most of `per_play`.
+    fn replays(&self, per_play: &[(CardId, usize)]) -> usize {
+        if !self.piles.as_slice().contains(&id::ROYAL_CARRIAGE) {
+            return 0;
+        }
+        let in_game = per_play.iter().filter(|&&(c, _)| self.piles.as_slice().contains(&c));
+        let most = in_game.map(|&(c, n)| n * self.times_followed(c)).max().unwrap_or(0);
+        most * kingdom_pile_size(id::ROYAL_CARRIAGE) as usize
+    }
+
+    /// Most cards that wait set aside at once, both players' together. Haven holds one card a
+    /// play and Gear two. An Archive holds two once it has taken the first of its three, and one
+    /// play at a time holds the third. Crypt can hold every Treasure of the game that is no
+    /// Duration. No more wait than the game has cards. `WAITING_CAP` is the most a search over the
+    /// kingdoms found (`a_search_finds_no_kingdom_past_the_waiting_cap`), not a proof; setup
+    /// refuses a kingdom that would need more.
+    pub(crate) fn waiting_bound(&self) -> usize {
+        const PER_PLAY: [(CardId, usize); 3] = [(id::HAVEN, 1), (id::GEAR, 2), (id::ARCHIVE, 2)];
+        let has = |c: CardId| self.piles.as_slice().contains(&c);
+        let played: usize = PER_PLAY.iter().map(|&(c, n)| self.waiting_plays(c) * n).sum();
+        let third = has(id::ARCHIVE) as usize;
+        let crypt = if has(id::CRYPT) { self.treasures() } else { 0 };
+        (played + self.replays(&PER_PLAY) + third + crypt).min(self.cards())
+    }
+
+    /// At least as many as the cards of the game that move, the Copper pile's 60 counting those
+    /// dealt. Way of the Mouse's card, set aside for the whole game, is not counted.
+    fn cards(&self) -> usize {
+        let beside = self.companions().map(|c| match c {
+            Companion::Pile(c) => beside_size(c) as usize,
+            Companion::Heirloom(_) => Player::COUNT,
+        });
+        let piles = self.pile_kinds().into_iter().map(|c| pile_size(c) as usize);
+        piles.sum::<usize>() + beside.sum::<usize>() + Player::COUNT * STARTING_ESTATE as usize
+    }
+
+    /// At least as many as the Treasures of the game that are no Duration.
+    fn treasures(&self) -> usize {
+        let treasure = |c: &CardId| info(*c).types.has(Types::TREASURE) && !info(*c).types.has(Types::DURATION);
+        self.kinds().into_iter().filter(treasure).map(|c| pile_size(c) as usize).sum()
+    }
+
+    /// `Pending::len` at most.
+    pub(crate) fn waiting_effects_bound(&self) -> usize {
+        self.pending_bound() + self.groups_bound()
+    }
+
+    /// The most plays whose set-aside groups can wait at once, both players' together. The most
+    /// of any kingdom is `GROUPS_CAP`: King's Court, Royal Carriage, Gear, Archive and Crypt, with
+    /// Reckless on Gear or Archive.
+    pub(crate) fn groups_bound(&self) -> usize {
+        const EACH: [(CardId, usize); 3] = [(id::ARCHIVE, 1), (id::GEAR, 1), (id::CRYPT, 1)];
+        EACH.iter().map(|&(c, _)| self.waiting_plays(c)).sum::<usize>() + self.replays(&EACH[..2])
     }
 
     /// Whether the kingdom has Inheritance.
@@ -1256,7 +1331,7 @@ impl Kingdom {
         let mut extra = test_only::EXTRA_CARDS.get();
         for &c in &piles {
             let s = slot_of(c);
-            let size = BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1);
+            let size = pile_size(c);
             #[cfg(test)]
             let size = {
                 // Room for the copies in the starting decks: a kind counts to 255.
@@ -1413,6 +1488,8 @@ impl Kingdom {
     /// whatever card registered them, so a kingdom with a kind that holds (Outpost) adds one per
     /// player. A play that follows its instructions twice (Reckless) registers the same entries
     /// again, which merge.
+    ///
+    /// The effects of set-aside groups are apart (`groups_bound`).
     pub(crate) fn pending_bound(&self) -> usize {
         self.pending_bound_in(&RUNS)
     }
@@ -1670,7 +1747,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 215, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 218, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2050,6 +2127,14 @@ mod tests {
             "Treasure Map plan",
             "Haven cont",
             "Haven starts",
+            "Archive cont",
+            "Archive starts",
+            "Gear plan",
+            "Gear cont",
+            "Gear starts",
+            "Crypt plan",
+            "Crypt cont",
+            "Crypt starts",
             "Silver Mine plan",
             "Silver Mine cont",
             "Tools plan",
@@ -2841,6 +2926,98 @@ mod tests {
         println!("20,000 kingdoms of pool 47: refused {refused}; worst accepted bounds {worst:?}");
         println!("refused by: {why:?}");
         assert!(refused * 20 < 20_000, "{refused}");
+    }
+
+    /// Each play with a group of its own is an effect of its own, as many as the copies can be
+    /// played at once, and its cards wait: Gear two a play, an Archive two after its first, Crypt
+    /// every Treasure. The worst kingdom fits, so setup refuses none for its groups.
+    #[test]
+    fn group_bounds_and_the_worst_kingdom() {
+        let b = |k: &Kingdom| (k.groups_bound(), k.waiting_bound());
+        let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs");
+        assert_eq!(b(&k(&["Gear"])), (10, 20));
+        assert_eq!(b(&k(&["Archive"])), (10, 21));
+        assert_eq!(b(&k(&["Gear", "Throne Room"])), (20, 40));
+        assert_eq!(b(&k(&["Archive", "Throne Room", "Royal Carriage"])), (30, 61));
+        assert_eq!(b(&k(&["Crypt"])), (10, 60 + 40 + 30));
+        assert_eq!(k(&["Gear", "Archive", "Crypt"]).pending_bound(), 0, "no entry that merges");
+        let worst = |r: &str| {
+            let piles = ["King's Court", "Royal Carriage", "Gear", "Archive", "Crypt"];
+            Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", r)).expect("runs")
+        };
+        assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
+        // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps and
+        // the Cursed Gold beside them.
+        let piles = [
+            "King's Court",
+            "Supplies",
+            "Archive",
+            "Crypt",
+            "Gear",
+            "Druid",
+            "Rats",
+            "Pooka",
+            "Port",
+            "Philosopher's Stone",
+        ];
+        let most =
+            Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
+        println!("the most cards that wait set aside: {} in {:?}", most.waiting_bound(), piles);
+        assert_eq!((most.waiting_bound(), most.capacity()), (WAITING_CAP, Ok(())));
+        for (n, pool) in [(60, &crate::selfcheck::GROUP_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+            let (mut rng, mut most) = (Rng::new(9 + n), (0, 0, 0));
+            for _ in 0..20_000 {
+                let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                most = (most.0.max(k.pending_bound()), most.1.max(k.groups_bound()), most.2.max(k.waiting_bound()));
+            }
+            println!("20,000 kingdoms of pool {n}: none refused; worst (pending, groups, waiting) {most:?}");
+        }
+    }
+
+    /// A climb from the kingdoms of the five cards that set the most aside, one pile or the Trait
+    /// changed at a time, over every card there is.
+    #[test]
+    fn a_search_finds_no_kingdom_past_the_waiting_cap() {
+        let names: Vec<&str> = crate::selfcheck::EVERY_CARD
+            .into_iter()
+            .filter(|n| CardId::by_name(n).is_some_and(|c| info(c).class != Class::Landscape))
+            .collect();
+        let value = |piles: &[&str], reckless: &str| {
+            let k = Kingdom::from_names(piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", reckless));
+            k.map_or((0, 0), |k| (k.waiting_bound(), k.cards()))
+        };
+        let mut rng = Rng::new(77);
+        let mut found = 0;
+        for _ in 0..2 {
+            let mut piles = vec!["King's Court", "Royal Carriage", "Gear", "Archive", "Crypt"];
+            while piles.len() < 10 {
+                let c = names[rng.below(names.len() as u32) as usize];
+                if !piles.contains(&c) {
+                    piles.push(c);
+                }
+            }
+            let (mut best, mut reckless) = (value(&piles, "Gear"), "Gear");
+            loop {
+                let before = best;
+                for (i, &c) in (0..10).flat_map(|i| names.iter().map(move |c| (i, c))) {
+                    if piles.contains(&c) {
+                        continue;
+                    }
+                    let old = std::mem::replace(&mut piles[i], c);
+                    match ["Gear", "Archive"].map(|r| (value(&piles, r), r)).into_iter().max() {
+                        Some((v, r)) if v > best => (best, reckless) = (v, r),
+                        _ => piles[i] = old,
+                    }
+                }
+                if best == before {
+                    break;
+                }
+            }
+            println!("a climb ends at {} waiting cards: {piles:?}, Reckless on {reckless}", best.0);
+            found = found.max(best.0);
+        }
+        assert_eq!(found, WAITING_CAP);
     }
 
     /// What the nine cards with a trigger of their own add to the bounds of a kingdom that trashes
