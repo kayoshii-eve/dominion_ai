@@ -2096,6 +2096,12 @@ expect names_record_counts_an_earlier_shop_s_draw "test result: FAILED" \
 expect names_record_reads_first_mate_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/drawn > want && !drew_up/drawn > want/'" \
   "a_first_mate_s_draw_is_not_the_menagerie_s"
+expect names_record_silent_on_any_hand_after_a_draw_up "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/drew_up \&\& s\.size\(Loc::Hand\(\*player\)\) <= 6/drew_up/'" \
+  "a_draw_up_hides_the_menagerie_s_count_only_up_to_six_cards"
+expect druid_record_follows_no_two_cards_of_a_minstrel "test result: FAILED" \
+  "edit src/selfcheck.rs 's/cards\.windows\(2\)\.any\(\|w\| w\[0\] != w\[1\]\)/cards.len() > 1/'" \
+  "minstrel_s_cards_of_one_name_are_followed"
 expect horn_of_plenty_played_by_king_s_cache_trashed_before "test result: FAILED" \
   "edit src/selfcheck.rs 's/Asker::Card\(by\) => plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
   "the_records_agree_where_the_cards_of_two_units_meet"

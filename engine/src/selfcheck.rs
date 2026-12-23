@@ -794,9 +794,11 @@ impl DruidRecord {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        // Several shown at once by Wandering Minstrel may go back in an order the
-                        // other player does not learn: they are not followed.
-                        Verb::RevealInPlace if cards.len() > 1 && may_reorder(last) => top.clear(),
+                        // Cards of several names shown at once by Wandering Minstrel may go back
+                        // in an order the other player does not learn: they are not followed.
+                        Verb::RevealInPlace if may_reorder(last) && cards.windows(2).any(|w| w[0] != w[1]) => {
+                            top.clear()
+                        }
                         Verb::RevealInPlace => top.clone_from(cards),
                         Verb::Draw if top.len() > 1 => (top, drawn) = (Vec::new(), Vec::new()),
                         Verb::Draw => drawn.append(&mut top),
@@ -6167,6 +6169,27 @@ mod tests {
             assert!(record.shown_stays_known(&g.s, &log), "{first:?}");
             g.s.zones.own[P0.index()].hand_seen = Counts::default();
             assert!(!record.shown_stays_known(&g.s, &log), "{first:?}: forgotten in the hand");
+        }
+    }
+
+    /// Cards of one name that Wandering Minstrel shows lie on top in any order: they are
+    /// followed, and a player who does not know them there is reported. Of two names, they are
+    /// not followed.
+    #[test]
+    fn minstrel_s_cards_of_one_name_are_followed() {
+        let mut g = kit::Game::new(&["Druid", "Wandering Minstrel", "Village", "Smithy"]);
+        g.arrange(kit::P0, &[], &[id::COPPER; 4], &[], &[]);
+        for (cards, followed) in [([id::VILLAGE, id::VILLAGE], true), ([id::VILLAGE, id::SMITHY], false)] {
+            let play = Entry::Played { player: kit::P0, card: id::WANDERING_MINSTREL, how: Play::Entered };
+            let shown = Entry::Moved {
+                player: kit::P0,
+                verb: Verb::RevealInPlace,
+                count: 2,
+                cards: cards.to_vec(),
+                top: None,
+            };
+            let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
+            assert_eq!(!record.shown_stays_known(&g.s, &[play, shown]), followed, "{cards:?}");
         }
     }
 
