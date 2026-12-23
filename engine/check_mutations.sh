@@ -1115,7 +1115,7 @@ expect way_butterfly_keeps_the_card "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_butterfly.rs 's/p\.to_pile\(self\.me\);//'" \
   "cards::menagerie::way_of_the_butterfly::"
 expect way_sends_back_a_card_with_no_pile "test result: FAILED" \
-  "edit src/turn.rs 's/to == Loc::Supply && !s\.can_return\(me\) => none/false => none/'" \
+  "edit src/zones.rs 's/to == Loc::Supply && !self\.has_pile\(rec\.card\)/false/'" \
   "cards::menagerie::way_of_the_horse::"
 expect setup_allows_a_duration_to_be_sent_back "test result: FAILED" \
   "edit src/setup.rs 's/if lasting && REPEATS/if false \&\& lasting \&\& REPEATS/'" \

@@ -1141,6 +1141,10 @@ impl Zones {
                     return NONE;
                 }
                 let rec = self.play.cards[ix];
+                // A card of a kind with no pile stays where it is.
+                if to == Loc::Supply && !self.has_pile(rec.card) {
+                    return NONE;
+                }
                 self.release(ix);
                 let to = if to == Loc::Trash { trash_for(p, controller, Some(rec.owner)) } else { to };
                 self.put(to, rec.card, Seen::BOTH);
