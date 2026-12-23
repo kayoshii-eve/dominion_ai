@@ -47,7 +47,9 @@ def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
             limited += 1
             assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
             assert highest[i] == limit, "the game was shown at the limit's turn, never after"
-            assert batch.score[i].tolist() == [3, 3], "three Estates each"
+            pasture = dm.card_number("Pasture") in batch.ended_card[i]
+            each = 6 if pasture else 3
+            assert batch.score[i].tolist() == [each, each], "three Estates each, and Shepherd's Pasture counts them again"
             assert (batch.outcome[i] == 0).all() and (batch.agent_outcome[i] == 0).all()
             highest[i] = 0
     print(f"limit={limit} games ended at the limit={limited}")
