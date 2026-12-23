@@ -29,11 +29,11 @@ frames!(FlagBearer => enum Frame {});
 mod tests {
     use super::Artifact;
     use crate::selfcheck::kit::*;
-    use crate::view::{Journal, Watched};
     use crate::setup::Kingdom;
     use crate::state::Tokens;
     use crate::turn::Step;
     use crate::view::Entry;
+    use crate::view::{Journal, Watched};
 
     fn holder(g: &Game) -> Option<Player> {
         let seen = [P0, P1].map(|p| g.s.observe(p).holder(Artifact::Flag));
