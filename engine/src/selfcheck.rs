@@ -7807,7 +7807,8 @@ mod tests {
         // A Hex moves the top of the deck after Demand put the Village there.
         for hex in [id::LOCUSTS, id::GREED] {
             let demand = k(&["Cursed Village"], &["Demand", "Cheap"]).with_trait("Cheap", "Cursed Village");
-            let demand = fated(demand.expect("a pile that takes the Trait"), &[gold, gold], &[], &[hex]);
+            let mut demand = fated(demand.expect("a pile that takes the Trait"), &[gold, gold], &[], &[hex]);
+            demand.set_buys(2);
             run("a Village that Demand gains", demand, &[id::DEMAND, id::CURSED_VILLAGE], 1);
         }
         let banquet = fated(k(&["Cursed Village"], &["Banquet"]), &[gold], &[], &[id::GREED]);
@@ -7819,9 +7820,10 @@ mod tests {
         run("Conclave's Action after a Scrap", scrap, &[id::CONCLAVE, id::SCRAP, estate], 1);
         let squirrel = k(&["Bard", "Village"], &["Way of the Squirrel"]);
         let squirrel = fated(squirrel, &[id::VILLAGE, id::BARD, id::VILLAGE], &[id::THE_RIVERS_GIFT], &[]);
-        // The turn's end asks which draws first, once the next hand has taken Stampede's Horses.
+        // The turn's end asks which draws first, once the next hand has taken Stampede's Horses. With the
+        // Copper the first Village draws, five cards are in play.
         let stampede = k(&["Bard", "Village"], &["Way of the Squirrel", "Stampede"]);
-        let hand = [id::VILLAGE, id::BARD, id::VILLAGE, gold, gold];
+        let hand = [id::VILLAGE, id::BARD, id::VILLAGE, gold];
         let stampede = fated(stampede, &hand, &[id::THE_RIVERS_GIFT], &[]);
         let wanted = [id::VILLAGE, id::BARD, id::VILLAGE, id::WAY_OF_THE_SQUIRREL, id::STAMPEDE];
         run("Stampede before The River's Gift", stampede, &wanted, 2);

@@ -1213,7 +1213,7 @@ expect card_taken_from_the_open_group_read_as_gone "test result: FAILED" \
   "edit src/obscheck.rs 's/ \\| \"reveal into the hand\" \\| PUT_BACK\)/ | PUT_BACK)/'" \
   "a_card_taken_from_the_open_group_to_the_hand_is_shown_there"
 expect placed_card_looked_for_in_the_next_turn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ \|\| s\.turn\.number != before\.turn\.number \|\| log\.iter\(\)\.any\(shown\)/ || log.iter().any(shown)/'" \
+  "edit src/selfcheck.rs 's/ \|\| !turn_goes_on\(before, s\) \|\| log\.iter\(\)\.any\(shown\)/ || log.iter().any(shown)/'" \
   "the_placed_card_is_looked_for_in_its_own_turn_only"
 expect counted_coins_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{got\} coins, and the log/(got > want + 9).then(|| format!(\"{got} coins, and the log/'" \
@@ -1909,7 +1909,7 @@ expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
   "a_trash_of_the_next_turn_is_not_the_hexes"
 
 expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\) \|\| goes_on/ || goes_on/'" \
+  "edit src/selfcheck.rs 's/(== before\.turn\.number) \&\& s\.result\.is_none\(\) \&\& !s\.stack/\$1 \&\& !s.stack/'" \
   "a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it"
 
 expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
