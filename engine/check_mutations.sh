@@ -2109,6 +2109,57 @@ expect hunting_party_leaves_the_shown_card_apart "test result: FAILED" \
   "edit src/cards/cornucopia/hunting_party.rs 's/p\.put_back\(owner\);//'" \
   "cards::cornucopia::hunting_party::"
 
+# Landmarks that only score (m2-landmarks): no Landmark scored; each one's count wrong; Obelisk's
+# pile drawn from the wrong piles, or a game with it encoded; the self-check's own count wrong.
+expect landmarks_left_out_of_the_score "test result: FAILED" \
+  "edit src/turn.rs 's/for \&l in s\.landscapes\.ids\.as_slice\(\) \{/for \&l in \&s.landscapes.ids.as_slice()[..0] {/'" \
+  "cards::empires::wall::"
+expect bandit_fort_spares_the_gold "test result: FAILED" \
+  "edit src/cards/empires/bandit_fort.rs 's/ \+ s\.owned_named\(p, id::GOLD\)//'" \
+  "cards::empires::bandit_fort::"
+expect fountain_from_nine_coppers "test result: FAILED" \
+  "edit src/cards/empires/fountain.rs 's/10\.\. => 15/9.. => 15/'" \
+  "cards::empires::fountain::"
+expect keep_wants_more_than_a_tie "test result: FAILED" \
+  "edit src/cards/empires/keep.rs 's/>= s\.owned_of/> s.owned_of/'" \
+  "cards::empires::keep::"
+expect museum_counts_cards_not_names "test result: FAILED" \
+  "edit src/cards/empires/museum.rs 's/s\.owned_names\(p\)/s.owned(p)/'" \
+  "cards::empires::museum::"
+expect obelisk_chooses_a_pile_that_is_no_action "test result: FAILED" \
+  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| info\(c\)/\&(usize, \&CardId)| !info(c)/'" \
+  "cards::empires::obelisk::"
+expect obelisk_one_point_a_card "test result: FAILED" \
+  "edit src/cards/empires/obelisk.rs 's/2 \* s\.owned_of/s.owned_of/'" \
+  "cards::empires::obelisk::"
+expect obelisk_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/if in_game\(\&id::OBELISK\)/if false/'" \
+  "the_encoding_refuses_obelisk_for_its_pile"
+expect orchard_from_two_copies "test result: FAILED" \
+  "edit src/cards/empires/orchard.rs 's/n >= 3/n >= 2/'" \
+  "cards::empires::orchard::"
+expect palace_counts_by_the_most "test result: FAILED" \
+  "edit src/cards/empires/palace.rs 's/\.min\(\)/.max()/'" \
+  "cards::empires::palace::"
+expect tower_counts_victory_piles "test result: FAILED" \
+  "edit src/cards/empires/tower.rs 's/!types\.has\(Types::VICTORY\) \&\& //'" \
+  "cards::empires::tower::"
+expect tower_counts_piles_with_cards_left "test result: FAILED" \
+  "edit src/cards/empires/tower.rs 's/ \&\& s\.from_empty_pile\(k\)//'" \
+  "cards::empires::tower::"
+expect triumphal_arch_scores_the_first "test result: FAILED" \
+  "edit src/cards/empires/triumphal_arch.rs 's/i16::from\(second\)/i16::from(most)/'" \
+  "cards::empires::triumphal_arch::"
+expect wall_from_the_fifteenth_card "test result: FAILED" \
+  "edit src/cards/empires/wall.rs 's/saturating_sub\(15\)/saturating_sub(14)/'" \
+  "cards::empires::wall::"
+expect wolf_den_counts_pairs "test result: FAILED" \
+  "edit src/cards/empires/wolf_den.rs 's/n == 1/n <= 2/'" \
+  "cards::empires::wolf_den::"
+expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
+  "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
+  "selfcheck_runs_clean_with_the_scoring_landmarks"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
