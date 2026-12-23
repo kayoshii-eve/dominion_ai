@@ -63,7 +63,8 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 32] = [
+const TRASH_ONE: [(CardId, u8); 33] = [
+    (id::ENHANCE, 0),
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::RATCATCHER, 0),
