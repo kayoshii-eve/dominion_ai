@@ -1310,15 +1310,18 @@ impl Window {
                 }
             }
         }
-        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| self.used_landscapes >> i & 1 == 0) {
+        let heard = s.landscapes.triggers & !self.used_landscapes;
+        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| heard >> i & 1 != 0) {
             if let Some((_, _, t)) = self.landscape_trigger(s, i) {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
-        for held in s.held(p).filter(|h| !(artifact_used && matches!(h, Held::Artifact(_)))) {
-            if let Some((_, _, t)) = self.held_trigger(held) {
-                f(Source::Held(held), t.optional);
+        if s.holds_any(p) {
+            let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
+            for held in s.held(p).filter(|h| !(artifact_used && matches!(h, Held::Artifact(_)))) {
+                if let Some((_, _, t)) = self.held_trigger(held) {
+                    f(Source::Held(held), t.optional);
+                }
             }
         }
         let mut place = 0;

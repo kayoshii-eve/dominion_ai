@@ -398,6 +398,11 @@ impl State {
         states.chain(Artifact::ALL.into_iter().filter(move |&a| self.holder(a) == Some(p)).map(Held::Artifact))
     }
 
+    /// False only when `held(p)` is empty, at less cost than running it.
+    pub(crate) fn holds_any(&self, p: Player) -> bool {
+        self.tokens[p.index()].states != 0 || self.landscapes.artifacts != [None; Artifact::COUNT]
+    }
+
     /// The index of a landscape of this game (`Plan::trash_unheard`).
     pub(crate) fn landscape_index(&self, c: CardId) -> Option<u8> {
         self.landscapes.ids.as_slice().iter().position(|&l| l == c).map(|i| i as u8)
@@ -884,6 +889,8 @@ impl Pending {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Landscapes {
     pub(crate) ids: Inline<CardId, 6>,
+    /// A bit per landscape index, set at setup for one with a trigger.
+    pub(crate) triggers: u8,
     /// Way of the Mouse's set-aside card. The card itself is an identity record in the
     /// set-aside zone, seen by both players.
     pub(crate) mouse: Option<Slot>,
@@ -900,6 +907,7 @@ pub(crate) struct Landscapes {
 impl Landscapes {
     pub(in crate::kernel) const NONE: Landscapes = Landscapes {
         ids: Inline::filled(CardId(0)),
+        triggers: 0,
         mouse: None,
         traits: Inline::filled((Slot::FIRST, 0)),
         obelisk: None,
