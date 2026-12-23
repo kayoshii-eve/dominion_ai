@@ -20,6 +20,8 @@ FIRST_GAME = ["Cellar", "Market", "Merchant", "Militia", "Mine", "Moat", "Remode
 # Cards that ask at the start of a turn (Start phase) and add a kind (Potion) for Possession.
 STARTING = ["Caravan", "Outpost", "Possession", "Ratcatcher", "Royal Carriage",
             "Cellar", "Village", "Militia", "Moat", "Throne Room"]  # fmt: skip
+# Cobbler is played at Night: the random kingdoms need not hold a Night card.
+NIGHT = ["Cobbler", *FIRST_GAME[1:]]
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -32,11 +34,11 @@ def one_thread():
 
 @pytest.fixture(scope="module")
 def rows():
-    """Rows of uniform self-play: random kingdoms, and one kingdom with start-of-turn cards where
-    Potion and Possession are bought and played whenever offered."""
-    wanted = [choice_of(c) for c in ("Potion", "Possession")]
+    """Rows of uniform self-play: random kingdoms, one kingdom with start-of-turn cards where Potion
+    and Possession are bought and played whenever offered, and one where Cobbler is."""
     obs, mask = [], []
-    for kingdom in (None, STARTING):
+    for kingdom, names in ((None, ()), (STARTING, ("Potion", "Possession")), (NIGHT, ("Cobbler",))):
+        wanted = [choice_of(c) for c in names]
         env, uniform = dm.VecEnv(32, 1, kingdom), Uniform(1)
         batch = env.reset()
         for step in range(400):
@@ -44,9 +46,8 @@ def rows():
                 obs.append(batch.obs.copy())
                 mask.append(batch.mask.copy())
             actions = uniform(batch.obs, batch.mask)
-            if kingdom:
-                for c in wanted:
-                    actions[batch.mask[:, c]] = c
+            for c in wanted:
+                actions[batch.mask[:, c]] = c
             batch = env.step(actions)
     return np.concatenate(obs), np.concatenate(mask)
 
