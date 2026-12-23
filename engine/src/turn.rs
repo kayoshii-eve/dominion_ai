@@ -416,6 +416,12 @@ pub(crate) enum Step {
         player: Player,
         n: u8,
     },
+    /// The cards looked at or revealed on the deck, but one of each in `kept`, discarded at once
+    /// from where they lie, so what the other player saw of them stays.
+    DiscardLooked {
+        player: Player,
+        kept: [Option<Slot>; 3],
+    },
     /// The top `n` positions of the deck, which the owner has seen, trashed at once.
     TrashTop {
         player: Player,
@@ -1938,6 +1944,17 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
+        Step::DiscardLooked { player, mut kept } => {
+            let from = Loc::DeckTop(player, s.looked(player));
+            for i in 0..s.looked(player) {
+                let Some(k) = s.known_top(player, i) else { continue };
+                match kept.iter_mut().find(|c| **c == Some(k)) {
+                    Some(keep) => *keep = None,
+                    None => s.zones.select(from, k),
+                }
+            }
+            return run_step(Step::DiscardSelected { from }, s, steps, chance);
+        }
         Step::DiscardTop { player, n } | Step::TrashTop { player, n } => {
             let from = Loc::DeckTop(player, n);
             for i in 0..n {

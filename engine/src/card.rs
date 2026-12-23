@@ -649,6 +649,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DiscardTop { player: p, n })
     }
 
+    /// Discards at once the cards `p` looks at or revealed on the deck, but one of each in
+    /// `kept`: the number is public, and one of them on top.
+    pub(crate) fn discard_looked(&mut self, p: Player, kept: [Option<Slot>; 3]) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardLooked { player: p, kept })
+    }
+
     /// Trashes the top `n` cards of `p`'s deck, which `p` has seen, at once: all move before the
     /// first trash window opens.
     pub(crate) fn trash_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {

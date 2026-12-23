@@ -35,7 +35,7 @@ pub(super) struct AlliesRecord {
     /// The hand the player of an Innkeeper or a Marquis must have once it is done.
     hand: Option<(Player, CardId, u16)>,
     /// What Hunter revealed, took and discarded, while its cards are on the way.
-    hunt: Option<(Player, Vec<CardId>, Vec<CardId>, Vec<CardId>)>,
+    hunt: Option<(Player, Vec<CardId>, Vec<CardId>, u16)>,
     /// The card chosen from the hand whose instructions have not run: a window or the Way choice
     /// comes first.
     chosen: Option<CardId>,
@@ -306,7 +306,7 @@ impl AlliesRecord {
                         self.trashed = None;
                     }
                     if *card == id::HUNTER {
-                        self.hunt = Some((*player, Vec::new(), Vec::new(), Vec::new()));
+                        self.hunt = Some((*player, Vec::new(), Vec::new(), 0));
                         over = false;
                     }
                     if *card == id::COURIER {
@@ -329,21 +329,10 @@ impl AlliesRecord {
                     match verb {
                         Verb::RevealInPlace => revealed.extend(cards),
                         Verb::TopToHand => taken.extend(cards),
-                        // Hunter's one discard is the rest, all at once: a single card discarded
-                        // is another card's (a Reckless Courier's second time). Several at once
-                        // are counted, not named: they are the revealed cards not taken, when
-                        // the number is theirs.
-                        Verb::DiscardTogether => {
-                            let mut rest = revealed.clone();
-                            for c in taken.iter() {
-                                if let Some(i) = rest.iter().position(|x| x == c) {
-                                    rest.remove(i);
-                                }
-                            }
-                            if rest.len() == usize::from(*count) {
-                                gone.extend(rest);
-                            }
-                        }
+                        // Hunter's one discard is the rest, all at once, counted and not named.
+                        // A single card discarded is another card's (a Reckless Courier's second
+                        // time).
+                        Verb::DiscardTogether if *gone == 0 => *gone = *count,
                         _ => {}
                     }
                 }
@@ -362,12 +351,23 @@ impl AlliesRecord {
             return None;
         }
         // Fewer than three only when the deck and the discard pile held no more.
-        let short = revealed.len() < 3 && usize::from(cards_left(s, p)) != gone.len();
+        let short = revealed.len() < 3 && cards_left(s, p) != gone;
         if before.turn.number == s.turn.number && short {
             return Some(format!("Hunter revealed {} cards with more there", revealed.len()));
         }
-        (revealed.len() > 3 || taken.len() + gone.len() != revealed.len() || !hunted(before, &taken, &gone, 0))
-            .then(|| format!("Hunter revealed {revealed:?}, took {taken:?}, discarded {gone:?}"))
+        // The cards discarded are the revealed ones not taken.
+        let mut rest = revealed.clone();
+        for c in &taken {
+            if let Some(i) = rest.iter().position(|x| x == c) {
+                rest.remove(i);
+            }
+        }
+        let count = usize::from(gone);
+        (revealed.len() > 3
+            || taken.len() + count != revealed.len()
+            || rest.len() != count
+            || !hunted(before, &taken, &rest, 0))
+        .then(|| format!("Hunter revealed {revealed:?}, took {taken:?}, discarded {gone}"))
     }
 }
 

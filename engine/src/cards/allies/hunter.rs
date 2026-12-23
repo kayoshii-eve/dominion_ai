@@ -54,17 +54,14 @@ impl Then<Hunter> for Next {
                 rest.remove(i);
             }
         }
-        // The cards taken go on top and to the hand; the rest are then the top ones, discarded at
-        // once, so chance picks the one that ends on top (Q-0009).
+        // The rest leave at once from where they lie, so chance picks the one that ends on top
+        // (Q-0009); then the cards taken are the top ones.
         let mut p = h.plan();
-        for (at, &card) in (0..).zip(taken.iter().flatten()) {
-            p.place_known(owner, card, at, looked);
+        if !rest.is_empty() {
+            p.discard_looked(owner, taken);
         }
         for _ in taken.iter().flatten() {
             p.top_to_hand(owner);
-        }
-        if !rest.is_empty() {
-            p.discard_top(owner, rest.len() as u8);
         }
     }
 }
