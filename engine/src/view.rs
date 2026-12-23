@@ -335,6 +335,9 @@ impl Journal {
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
             Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
             Move::LookMat(_) => less(kinds, &before.stranded, &none),
+            Move::SelectedToWaiting(..) => less(kinds, &before.selected, &after.selected),
+            Move::ReturnGroup(_) => less(kinds, &after.hand, &before.hand),
+            Move::StrandGroup(_) => less(kinds, &after.stranded, &before.stranded),
             Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
@@ -746,7 +749,7 @@ mod tests {
     use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
     use crate::setup::Kingdom;
     use crate::state::{HostSet, Rules};
-    use crate::turn::GainTo;
+    use crate::turn::{GainTo, Step};
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
@@ -1184,6 +1187,44 @@ mod tests {
                 chance.journal.seen_by(viewer)
             })
             .collect()
+    }
+
+    /// Its owner's log names all of them; the other player's names those that left play.
+    #[test]
+    fn the_acts_of_a_group_name_each_of_its_cards() {
+        let mut g = Game::new(&["Gear", "Crypt"]);
+        let group = g.s.free_group(P0);
+        let cards = vec![id::GOLD, id::SILVER];
+        for (from, back, verb) in [
+            (L::Hand(P0), Step::ReturnGroup { group }, Verb::GroupReturn),
+            (L::InPlay(P0), Step::StrandGroup { group }, Verb::Stranded),
+        ] {
+            g.arrange(P0, &[id::SILVER, id::GOLD], &[id::COPPER; 8], &[], &[]);
+            let public = from == L::InPlay(P0);
+            if public {
+                g.arrange(P0, &[], &[id::COPPER; 8], &[], &[]);
+                for &c in &cards {
+                    g.to_play(P0, c);
+                }
+            }
+            for &c in &cards {
+                let k = g.slot(c);
+                let own = &mut g.s.zones.own[P0.index()];
+                own.selected = own.selected.with(k, 1);
+            }
+            let named = |g: &Game, st: Step, viewer: Player| match g.log_of(st, viewer).as_slice() {
+                [Entry::Moved { verb, count, cards, .. }] => (*verb, *count, cards.clone()),
+                other => panic!("{other:?}"),
+            };
+            let aside = Step::SetAsideSelected { from, group };
+            let (put, shown) = if public { (Verb::SetAsidePlayed, cards.clone()) } else { (Verb::GroupAside, vec![]) };
+            assert_eq!(named(&g, aside, P0), (put, 2, cards.clone()));
+            assert_eq!(named(&g, aside, P1), (put, 2, shown));
+            g.run_steps(&[aside]);
+            assert_eq!(named(&g, back, P0), (verb, 2, cards.clone()));
+            assert_eq!(named(&g, back, P1), (verb, 2, vec![]));
+            g.run_steps(&[back]);
+        }
     }
 
     /// Sage under Throne Room passes over an Estate and a Curse, both in the first play or one in

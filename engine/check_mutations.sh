@@ -1883,6 +1883,12 @@ expect a_group_outlives_its_duration "test result: FAILED" \
 expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::TopToWaiting\(_\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::TopToWaiting(_) => Vis::Public,/'" \
   "the_cards_of_the_group_are_hidden_from_the_other_player"
+expect a_group_s_acts_name_one_card "test result: FAILED" \
+  "edit src/view.rs 's/Move::SelectedToWaiting\(\.\.\) => less\(kinds, &before\.selected, &after\.selected\),//'" \
+  "the_acts_of_a_group_name_each_of_its_cards"
+expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
+  "a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group"
 expect haggler_gains_a_victory_card "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
   "cards::hinterlands::haggler::"

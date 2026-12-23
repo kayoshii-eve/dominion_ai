@@ -5731,11 +5731,12 @@ mod tests {
     }
 
     /// A Throne Room under an Estate is not in play, so the Gear it plays again loses what the
-    /// second play set aside, while the Gear stays in play for the first (Q-0020).
+    /// second play set aside, while the Gear stays in play for the first (Q-0020). Island is there for the record of
+    /// the mats, which reads the cards no effect returns.
     #[test]
     fn a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group() {
         use crate::selfcheck::kit::{self, card, id, Loc, P0};
-        let mut g = kit::Game::traits(&["Throne Room", "Gear"], &["Inheritance"], &[]);
+        let mut g = kit::Game::traits(&["Throne Room", "Gear", "Island"], &["Inheritance"], &[]);
         let throne = g.slot(id::THRONE_ROOM);
         g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(throne) }]);
         let hand = [id::ESTATE, id::GEAR, id::SILVER, id::SILVER, id::GOLD, id::GOLD];
