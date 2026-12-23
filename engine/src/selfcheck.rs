@@ -8082,6 +8082,24 @@ mod tests {
         g
     }
 
+    /// A turn that asks nothing passes inside the step that ended the other player's. Its Astrolabe
+    /// gave a coin all the same, which took the token Ball had left.
+    #[test]
+    fn a_coin_at_the_start_of_a_turn_passed_in_the_step_takes_the_token() {
+        let k = Kingdom::from_names(&["Astrolabe"], &["Ball"]).expect("cards the loop runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        let hand = [id::COPPER, id::COPPER, id::COPPER, id::COPPER, id::ASTROLABE];
+        g.arrange(kit::P0, &hand, &[id::ESTATE; 5], &[], &[]);
+        g.arrange(kit::P1, &[id::COPPER; 5], &[id::COPPER; 12], &[], &[]);
+        // With nothing at no cost to buy, a turn of Estates and no coins has no choice.
+        for free in [id::COPPER, id::CURSE] {
+            let left = g.s.slot_of(free).map_or(0, |k| g.s.count(Loc::Supply, k));
+            g.drain(free, left);
+        }
+        g.action_phase();
+        assert_eq!(said(g, &[id::BALL, id::SILVER, id::SILVER], 3), None);
+    }
+
     /// Conclave's Action comes in the step of the card it picked, whatever counts that card's.
     #[test]
     fn a_conclave_s_action_is_in_no_count_of_the_card_it_picks() {
