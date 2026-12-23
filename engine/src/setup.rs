@@ -95,8 +95,9 @@ struct Runs {
     plan: usize,
     /// The most frames a continuation of one play keeps above the play's `Resolved` frame at
     /// once: an answer, a `then`, an `after`, a victim's part, with the window or `Deliver` that
-    /// a step of it pushes. 0 when the kind has none or `plan` covers it. Derived by hand from the
-    /// card file, as the row comment shows; the self-check measures the stack against the bound.
+    /// a step of it pushes: both, when an `after` waits for a trash or a gain. 0 when the kind has
+    /// none or `plan` covers it. Derived by hand from the card file, as the row comment shows; the
+    /// self-check measures the stack against the bound.
     cont: usize,
     /// Frames its trigger or later effect writes when the window of a play fires it.
     fires: usize,
@@ -320,8 +321,9 @@ const RUNS: [Runs; 211] = [
     row(id::FEAR, 1, 1, 0),
     row(id::GREED, 1, 0, 0),
     row(id::HAUNTING, 1, 1, 0),
-    // The trash over `Trashed`, whose answer is the ask or the gain and its window.
-    row(id::LOCUSTS, 2, 2, 0).trashes(1),
+    // The trash's window over `Deliver` over `Trashed`, whose answer is the ask or the gain and its
+    // window.
+    row(id::LOCUSTS, 2, 3, 0).trashes(1),
     row(id::MISERY, 1, 0, 0),
     row(id::PLAGUE, 1, 0, 0),
     row(id::POVERTY, 1, 1, 0),
@@ -509,11 +511,11 @@ const RUNS: [Runs; 211] = [
     row(id::UPGRADE, 3, 2, 0).trashes(1),
     // The ask; the gain over its continuation; an Action, a coin and a draw.
     row(id::IRONWORKS, 1, 3, 0),
-    // The ask; the trash over the gain ask; the gain over its continuation; the move to the deck
-    // over the attack.
-    row(id::REPLACE, 1, 2, 0).trashes(1),
-    // The coins, the attack; victim: the trash over its continuation.
-    row(id::SWINDLER, 2, 2, 0).trashes(1),
+    // The ask; the trash over the gain ask; the gain's window over `Deliver` over its continuation;
+    // the move to the deck over the attack.
+    row(id::REPLACE, 1, 3, 0).trashes(1),
+    // The coins, the attack; victim: the trash's window over `Deliver` over its continuation.
+    row(id::SWINDLER, 2, 3, 0).trashes(1),
     // The draw, the Action, the ask; the reveal over its continuation.
     row(id::WISHING_WELL, 3, 2, 0),
     // The ask; its answer is one step, the pick's trash another.
@@ -1942,12 +1944,8 @@ mod tests {
             "Upgrade cont",
             "Ironworks plan",
             "Ironworks cont",
-            "Replace trashes",
             "Replace plan",
-            "Replace cont",
-            "Swindler trashes",
             "Swindler plan",
-            "Swindler cont",
             "Wishing Well cont",
             "Steward trashes",
             "Steward plan",
@@ -2659,6 +2657,42 @@ mod tests {
         }
         println!("20,000 kingdoms of pool 53 with King's Court ({had} drew it): refused {refused}, for {full:?}; worst accepted stack bound {worst}");
         assert!(refused * 20 < 20_000, "{refused}");
+    }
+
+    /// A trash or a gain whose outcome a continuation waits for keeps three frames below what its
+    /// window fires: the continuation, `Deliver` and the window. Each card that waits so, with a card
+    /// that acts when it is trashed or gained and nothing deeper in the kingdom, on the pile
+    /// followed twice, reaches the bound and does not pass it.
+    #[test]
+    fn a_continuation_that_waits_for_an_outcome_counts_its_window() {
+        use crate::selfcheck::kit::{card, Game};
+        let reached = |k: Kingdom, hand: &[CardId], top: CardId, script: &[CardId]| {
+            let mut g = Game::of(k, Rules::default(), 17);
+            g.arrange(P1, &[], &[top; 3], &[], &[]);
+            g.arrange(P0, hand, &[id::COPPER; 3], &[], &[]);
+            if hand[0] == id::WEREWOLF {
+                g.set_hexes(&[id::LOCUSTS]);
+                g.until(P0, Phase::Night);
+            } else {
+                g.action_phase();
+            }
+            for &c in script {
+                g.step(card(c));
+            }
+            (g.max.stack, k.stack_bound())
+        };
+        let twice = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &["Reckless"]).expect("runs");
+            k.with_trait("Reckless", piles[0]).expect("an Action pile")
+        };
+        let swindler = reached(twice(&["Swindler", "Squire"]), &[id::SWINDLER], id::SQUIRE, &[id::SWINDLER]);
+        let (hand, script) = ([id::REPLACE, id::ESTATE], [id::REPLACE, id::PORT]);
+        let replace = reached(twice(&["Replace", "Port"]), &hand, id::COPPER, &script);
+        let locusts = reached(twice(&["Werewolf", "Squire"]), &[id::WEREWOLF], id::SQUIRE, &[id::WEREWOLF]);
+        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}");
+        for (stack, bound) in [swindler, replace, locusts] {
+            assert_eq!(stack, bound);
+        }
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

@@ -419,6 +419,12 @@ expect nothing_settles "test result: FAILED" \
 expect pinned_hosts_only_on_real_games "test result: FAILED" \
   "edit src/zones.rs 's/self\.staying\(pending_hosts\)\.union\(self\.staying\(self\.play\.busy\)\)/pending_hosts.union(self.play.busy)/'" \
   "selfcheck::tests::settling_every_record"
+expect a_waiting_trash_counts_no_window "test result: FAILED" \
+  "edit src/setup.rs 's/row\(id::SWINDLER, 2, 3, 0\)/row(id::SWINDLER, 2, 2, 0)/'" \
+  "a_continuation_that_waits_for_an_outcome_counts_its_window"
+expect a_waiting_gain_counts_no_window "test result: FAILED" \
+  "edit src/setup.rs 's/row\(id::REPLACE, 1, 3, 0\)/row(id::REPLACE, 1, 2, 0)/'" \
+  "a_continuation_that_waits_for_an_outcome_counts_its_window"
 expect throne_room_pins_two "test result: FAILED" \
   "edit src/setup.rs 's/THRONE_ROOM, 1, 1, 0\)\.pins\(1\)/THRONE_ROOM, 1, 1, 0).pins(2)/'" \
   "setup::tests::every_kingdom_of_today_s_cards"
