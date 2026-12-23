@@ -1348,7 +1348,7 @@ mod tests {
     use crate::cards::Impl;
 
     /// B7: the registry reads the `PlaysCards` declaration, which the compiler requires of every
-    /// card that plays a card. Exactly the six declaring cards answer true.
+    /// card that plays a card. Exactly the seven declaring cards answer true.
     #[test]
     fn registry_reads_the_plays_cards_declaration() {
         let declared = [
@@ -1358,6 +1358,7 @@ mod tests {
             Impl::Overlord,
             Impl::RoyalCarriage,
             Impl::WayOfTheMouse,
+            Impl::Courier,
         ];
         for i in declared {
             assert!(i.plays_cards(), "{i:?} declares PlaysCards");

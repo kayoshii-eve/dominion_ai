@@ -170,10 +170,10 @@ impl Runs {
 /// (Dominion-Nocturne-Rules p.3, p.6, p.9), and Werewolf with the twelve Hexes and the two States
 /// they give (Dominion-Nocturne-Rules p.3, p.8, p.10, p.11); seventeen more Seaside cards (Seaside2nd
 /// p.4 to p.6); nine cards with triggers of Dark Ages and Adventures; eleven
-/// Hinterlands cards (Hinterlands~Rulebook~English~2022); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb. A
+/// Hinterlands cards (Hinterlands~Rulebook~English~2022); and the landscapes Way of the Mouse, Inheritance, Cheap, Reckless and Tomb; nine Allies cards. A
 /// kingdom that needs any other card is refused at setup with `NotRunYet`; a unit that runs another
 /// card adds its row here.
-const RUNS: [Runs; 143] = [
+const RUNS: [Runs; 147] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -445,6 +445,14 @@ const RUNS: [Runs; 143] = [
     row(id::HUNTER, 4, 3, 0),
     // The look and the frame that ends it, the pick. Pick: the bulk trash over `Arrange`.
     row(id::SENTINEL, 3, 2, 0).trashes(2),
+    // The ask; the answer's trash over the choice; the draw, which may shuffle, and the Action.
+    row(id::MODIFY, 1, 3, 0).trashes(1),
+    // The Action and the gain's ask, or the trash's ask; its answer's trash over the gain's.
+    row(id::CARPENTER, 2, 2, 0).trashes(1),
+    // The coin, the discard, the look, the ask; its answer is the play, a level of its own.
+    row(id::COURIER, 4, 1, 0).pins(1),
+    // The coins, the attack; victim: the trash, which may shuffle, over its continuation.
+    row(id::BARBARIAN, 2, 3, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1321,10 +1329,10 @@ mod tests {
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
         assert_eq!(
             accepted.len(),
-            102,
+            111,
             "the whole base set, nineteen Seaside cards, nine with triggers of Dark Ages and Adventures, seven \
              Alchemy cards, eleven Hinterlands cards, eighteen Intrigue cards, Ratcatcher, Royal Carriage, Band of \
-             Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless and Tomb"
+             Misfits, Overlord, Pooka, Druid, Werewolf, Way of the Mouse, Inheritance, Cheap, Reckless, Tomb and nine Allies cards"
         );
     }
 
@@ -1664,6 +1672,20 @@ mod tests {
             "Port plan",
             "Coin of the Realm plan",
             "Coin of the Realm fires",
+            "Town plan",
+            "Town cont",
+            "Innkeeper plan",
+            "Innkeeper cont",
+            "Hunter cont",
+            "Sentinel trashes",
+            "Sentinel plan",
+            "Sentinel cont",
+            "Modify plan",
+            "Carpenter trashes",
+            "Carpenter plan",
+            "Carpenter cont",
+            "Courier cont",
+            "Barbarian plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

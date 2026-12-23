@@ -335,6 +335,8 @@ Treasure Map は行の区画の間で札を動かすだけなので、版 3 で�
 | カード | 札を持つ場所 | 間に働きうるもの | 決まりに従うか |
 |---|---|---|---|
 | Sentry | 山札の上（`Looked`） | 廃棄で働く札、Tomb、Market Square、それらが獲得した札のトリガー | 従う |
+| Sentinel | 同じ | Sentry と同じ | 従う |
+| Hunter | 同じ | なし。型ごとに選んだ後、捨てと手札への移動がすぐ続く。捨てた時に働くものは、今のカードにない | 従う |
 | Lookout | 同じ | 同じ | 従う |
 | Catacombs | 同じ | なし。選ぶとすぐ全部が動く | 従う |
 | Sea Chart、Will-o'-Wisp | 同じ | なし。引いた後にめくり、すぐ動く | 従う |
@@ -622,6 +624,9 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | Library `Skip` | `card`（引いたばかりの Action） | 持ち主と、持ち主のターンを操る人と、その札の山札の位置を見ていた人（試金石の第1群の単位、`Own::drawn_seen`） | Dominion2nd p.13（Library は札を1枚ずつ見て手札に入れるか脇に置く）、p.9（手札の中身は非公開）、Dominion-Alchemy-Rules p.5（操る人は手札を見る）。`drawn` |
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
+| Hunter `Next`、`Take` | `taken`（公開した札のうち手札に入れると決めた札） | 全員 | 公開した札。`cards` |
+| Modify、Carpenter の `GainUpTo`、Modify `Choose` | `cap`、`trashed`（廃棄した札から決まる） | 全員 | 廃棄置き場は表向き。`cards` |
+| Barbarian `Cheaper` | `trashed`（山札の上から廃棄した札） | 全員 | 廃棄置き場は表向き。`cards` |
 | Remodel `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | p.8。`cards` |
 | Throne Room `Choose`、Sentry `FateOf` と `Order`、各 Attack の `EachOther` | `me`、`attacker`（使った札） | 全員 | p.9（場の札は公開）。型 `Me` が `Public` |
 | Sentry `FateOf` | `first`（1 枚目の運命。1 枚目を尋ねている間は無い） | 全員 | 2 枚目を尋ねる時、札はまだ動いていないので、1 枚目の運命が札より先に見える（下の「検査がまだ読まないこと」）。2 枚目の答えの後に、廃棄と捨てるは公開で動く（p.8）。型 `Fate` が `Public` |
@@ -1477,6 +1482,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。次の組が同じ対局に入るのはこのプールだけである。Werewolf と Seaside や Alchemy の札。プール 44 の9枚や mat の4枚と、Druid、Alchemy、Intrigue、Hinterlands の札。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
 - 自己検査のプール 52（`INTRIGUE_POOL`）: プール 40 と 41 の札と、Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier。40 と 41 までのプールの対局は変わらない。
+- 自己検査のプール 55（`ALLIES_POOL`）: プール 52 の札と、Town、Innkeeper、Marquis、Hunter、Sentinel、Modify、Carpenter、Courier、Barbarian。52 までのプールの対局は変わらない。Allies の記録（`selfcheck/allies.rs`）は、獲得の選択肢と Courier の選択肢、Town と Innkeeper と Marquis の後の数、Hunter が取る札と捨てる札、Barbarian の廃棄と Curse を、ルールから数え直す。
 - Intrigue の記録: Duke の点は持ち札の Duchy の枚数から数え直す。Harem、Mill、Nobles の点も数え直しに入る。Swindler の廃棄は選択ではないので、`TrashRecord` は Attack が届いた回ごとに、相手の山札か捨て札に札があれば1枚の廃棄が起きるはずと数える。届いた回はエンジンの Attack の繰り返し（`EachOther`）が測定の時だけ書き出すもの（`Steps::take_hits`）を読み、札の行いは読まない。捨てるだけの誤りと2枚廃棄する誤りは、終わりの廃棄置き場の枚数との食い違いになる。Potion を含むコストは、Ironworks を `COINS_ALONE`、Replace と Upgrade を `TRASH_TO_GAIN` に入れて見る。
 - Wishing Well の名前の選択肢は、その対局にある全部の札（`Among::kinds`）である。名指した名前は両方のプレイヤーのログに残る（`view::said_aloud`）。観測の行には入らない。
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
