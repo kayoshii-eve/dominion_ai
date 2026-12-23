@@ -807,7 +807,7 @@ expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
   "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/min\(self\.trash_windows\(\)\)/min(1)/'" \
+  "edit src/setup.rs 's/min\(windows\)/min(1)/'" \
   "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
 expect heirloom_without_removing_a_copper "test result: FAILED" \
   "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
@@ -1962,8 +1962,16 @@ expect event_of_a_window_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/Window\(w\)\)\) => decision\.map/Window(w))) if w.player == viewer => decision.map/'" \
   "the_event_a_window_asks_about_is_read"
 expect waiting_windows_excused_at_the_viewer_s_own_decision "test result: FAILED" \
-  "edit src/obscheck.rs 's/if d\.actor == viewer \{ 0 \} else \{ w\.group\(s\)\.count\(\) \}/w.group(s).count()/'" \
+  "edit src/obscheck.rs 's/if theirs \{ w\.group\(s\)\.count\(\) \} else \{ 0 \}/w.group(s).count()/'" \
   "the_number_of_windows_waiting_is_read_at_the_other_player_s_decision_only"
+expect card_of_a_window_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/theirs\.then_some\(\(w\.about, w\.used_landscapes\)\)/theirs.then_some((About::Nothing, 0))/'" \
+  "the_card_a_window_asks_about_is_read_at_the_other_player_s_decision"
+# A window left open below that only a hidden card explains: a reading of every open window
+# would excuse it.
+expect window_left_open_below_excused "test result: FAILED" \
+  "edit src/obscheck.rs 's/w\.group\(s\)\.count\(\) \} else/s.stack.as_slice().iter().filter(|f| matches!(f, Frame::Engine(EngineFrame::Window(_)))).count() } else/'" \
+  "the_card_a_window_asks_about_is_read_at_the_other_player_s_decision"
 expect rats_trashes_a_rats "test result: FAILED" \
   "edit src/cards/dark_ages/rats.rs 's/s\.id\(card\) != id::RATS/s.id(card) != id::CURSE/'" \
   "rats_brings_a_rats_and_trashes_a_card_that_is_not_one"
@@ -2183,7 +2191,7 @@ expect one_window_a_kind_of_a_large_set "test result: FAILED" \
   "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "each_card_of_a_large_set_has_its_window"
 expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/if own\(c\) \{ kingdom_pile_size\(c\) as usize \} else \{ 1 \}/if own(c) { 1 } else { 1 }/'" \
+  "edit src/setup.rs 's/if own\(c\) && !in_chain\(c\) \{ kingdom_pile_size\(c\) as usize \}/if own(c) \&\& !in_chain(c) { 1 }/'" \
   "prosperity_bounds_and_the_kingdoms_setup_refuses"
 expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/cost\(before, c\)/cost(s, c)/g'" \
