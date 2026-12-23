@@ -2652,7 +2652,7 @@ expect beside_without_skulk_s_gold "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/id::SKULK => self\.open\.push\(.*?\}\),/id::SKULK => {}/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_conclave_s_action "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/\(waited - self\.conclaves\.len\(\)\) as i64/0 * waited as i64/'" \
+  "edit src/selfcheck/beside.rs 's/\(waited - self\.conclaves\.len\(\)\) as u8/0 * waited as u8/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_the_river_s_gift "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/\[player\.index\(\)\] \+= 1;/[player.index()] += 0;/'" \
