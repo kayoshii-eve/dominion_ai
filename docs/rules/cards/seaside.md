@@ -43,7 +43,7 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
 - エンジンは、札が場を離れても登録済みの保留効果を消さない（`engine/src/zones.rs` の `release`）。場の Duration を動かせるのは Way of the Horse と Way of the Butterfly だけで、効果が消し残るのは次の2つの場合である。
   - Duration を戻す。Throne Room が使った Caravan を、1回目は自分の指示で、2回目をこの Way で使うと、次の手札が5枚でなく6枚になる。項目は空いた場の記録も指したままになり、次に使った Smithy がその記録を使って、相手のターンの間も場に残る。
   - 使い直した札を戻す。Throne Room が使った Throne Room を、1回目は自分の指示で（Caravan を2回使う）、2回目をこの Way で使うと、Caravan は場に残り、次の手札が6枚でなく7枚になる。
-- そこでエンジンは、王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage）があると、この2つの Way を準備で拒む（`setup.rs`）。Treasure の Duration は使い直す札も Way も扱えないので、拒む理由にならない。拒否を外すには、保留効果の項目が、Duration の札ごと、かつそれを使い直した札ごとの登録の数を持ち、空いた場の記録をターンの終わりに項目の持ち主の一覧から落とす必要がある（[kernel-extensions.md](../../design/kernel-extensions.md) の `times`）。場の札を動かすほかのカードを加える時は、この決まりを実装する。
+- そこでエンジンは、王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage）があると、この2つの Way を準備で拒む（`setup.rs`）。Action でない Duration（Rope などの Treasure、Crypt などの Night）は使い直す札も Way も扱えないので、拒む理由にならない。拒否を外すには、保留効果の項目が、Duration の札ごと、かつそれを使い直した札ごとの登録の数を持ち、空いた場の記録をターンの終わりに項目の持ち主の一覧から落とす必要がある（[kernel-extensions.md](../../design/kernel-extensions.md) の `times`）。場の札を動かすほかのカードを加える時は、この決まりを実装する。
 
 ### 次のターンの始めの効果
 

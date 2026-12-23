@@ -1749,16 +1749,18 @@ mod tests {
         }
     }
 
-    /// A card that plays one again takes no Treasure, and no Way applies to one.
+    /// A card that plays one again takes only an Action, and only an Action takes a Way.
     #[test]
-    fn a_treasure_duration_does_not_refuse_the_ways_that_send_back() {
+    fn only_an_action_duration_refuses_the_ways_that_send_back() {
         for way in ["Way of the Horse", "Way of the Butterfly"] {
-            for treasure in ["Rope", "Astrolabe"] {
-                let k = Kingdom::from_names(&["Throne Room", treasure], &[way]);
-                assert!(k.is_ok(), "{treasure} {way}");
+            for other in ["Rope", "Astrolabe", "Crypt"] {
+                let k = Kingdom::from_names(&["Throne Room", other], &[way]);
+                assert!(k.is_ok(), "{other} {way}");
             }
-            let caravan = Kingdom::from_names(&["Throne Room", "Caravan"], &[way]);
-            assert!(matches!(caravan, Err(SetupError::Way { .. })), "{way}");
+            for action in ["Caravan", "Gear", "Archive"] {
+                let k = Kingdom::from_names(&["Throne Room", action], &[way]);
+                assert!(matches!(k, Err(SetupError::Way { .. })), "{action} {way}");
+            }
         }
     }
 
