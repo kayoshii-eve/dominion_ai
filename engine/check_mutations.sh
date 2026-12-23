@@ -804,7 +804,7 @@ expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
   "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
   "the_victim_of_a_bandit_takes_the_token"
 expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
-  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/min\(self\.trash_windows\(\)\)/min(1)/'" \
@@ -910,7 +910,7 @@ expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
   "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
   "the_card_on_the_mat_is_hidden_from_the_other_player"
 expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
-  "edit src/turn.rs 's/if e\.player == p && e\.when == self\.when && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { p };\n            if e.player == p && e.when == self.when && e.frame.is_some_and/'" \
+  "edit src/turn.rs 's/if owes && e\.stands_in\(self\) && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { self.player };\n            if owes \&\& e.player == p \&\& e.when == self.when \&\& e.frame.is_some_and/'" \
   "cards::seaside::haven::"
 expect haven_card_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
@@ -1131,7 +1131,7 @@ expect transmute_gives_one_gain_only "test result: FAILED" \
   "edit src/cards/alchemy/transmute.rs 's/gains\.into_iter\(\)\.flatten\(\)/gains.into_iter().flatten().take(1)/'" \
   "cards::alchemy::transmute::"
 expect transmute_planned_gain_unreached "test result: FAILED" \
-  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _, own: _ } => {}/Step::Gain { player: _, card: _, to: _, own: _ } => { v.unreached(\"a planned step\") }/'" \
+  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}/Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => { v.unreached(\"a planned step\") }/'" \
   "cards::alchemy::transmute::"
 expect stone_counts_the_discard_pile_only "test result: FAILED" \
   "edit src/cards/alchemy/philosopher_s_stone.rs 's/s\.size\(Loc::Deck\(owner\)\) \+ //'" \
@@ -1705,7 +1705,7 @@ expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
   "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
   "cards::adventures::magpie::"
 expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
-  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
+  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _, bought: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
   "cards::adventures::trade::"
 expect record_keeps_a_guide_that_left_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 8\]/MOVES_ITSELF: [CardId; 7]/'" \
@@ -1780,7 +1780,7 @@ expect own_trigger_twice_for_one_move "test result: FAILED" \
   "edit src/turn.rs 's/m\.own &= j != top;/m.own \&= true;/'" \
   "gained_to_the_hand_it_acts_once each_rats_trashed_draws_one_card"
 expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
-  "edit src/turn.rs 's/more: left > 0 \}/more: false }/'" \
+  "edit src/turn.rs 's/open\(s, steps, window_each\(when, player, card, left > 0\)\)/open(s, steps, window_each(when, player, card, false))/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
@@ -1849,6 +1849,53 @@ expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.next_pick\(c\);/let _ = Self::next_pick;/'" \
   "a_carriage_called_on_a_first_mate_replays_it_and_not_a_card_it_played_earlier"
 
+# Listeners for the turn (m2-k-l1): the marks of an event, the purchase, and the three cards.
+expect each_listener_acts_twice "test result: FAILED" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 2 * e.count as u8;/'" \
+  "cards::prosperity::hoard::"
+expect equal_listeners_act_as_one "test result: FAILED" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 1;/'" \
+  "cards::prosperity::collection::"
+expect marks_shared_by_the_windows_of_one_move "test result: FAILED" \
+  "edit src/turn.rs 's/stack\.swap\(i - 1, top - 1\);//'" \
+  "the_marks_stay_with_their_window"
+expect only_the_last_window_of_a_kind_has_marks "test result: FAILED" \
+  "edit src/turn.rs 's/steps\.push\(marks\);//'" \
+  "two_copies_act_once_on_each_card_of_a_bulk_trash"
+expect every_gain_counts_as_bought "test result: FAILED" \
+  "edit src/turn.rs 's/By::gain\(player, bought\)/By::gain(player, true)/'" \
+  "cards::prosperity::hoard::"
+expect haggler_gains_a_victory_card "test result: FAILED" \
+  "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
+  "cards::hinterlands::haggler::"
+expect haggler_hears_every_gain "test result: FAILED" \
+  "edit src/cards/hinterlands/haggler.rs 's/\n        f\.bought\n/\n        f.moved.is_some()\n/'" \
+  "cards::hinterlands::haggler::"
+expect hoard_hears_every_purchase "test result: FAILED" \
+  "edit src/cards/prosperity/hoard.rs 's/f\.bought && f\.moved\.is_some_and\(\|card\| s\.types_of\(card\)\.has\(Types::VICTORY\)\)/f.bought/'" \
+  "cards::prosperity::hoard::"
+expect collection_hears_victory_cards "test result: FAILED" \
+  "edit src/cards/prosperity/collection.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\)/!s.types_of(card).has(Types::TREASURE)/'" \
+  "cards::prosperity::collection::"
+expect listener_record_owes_one_act_a_card "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.owed\[i\] \+= self\.made\[i\];/self.owed[i] += self.made[i].min(1);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_nothing "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_twice "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let mut p = h.plan(); p.gain(f.player, gold, GainTo::Discard); p.gain(f.player, gold, GainTo::Discard);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect haggler_s_card_goes_to_the_hand "not onto the discard pile" \
+  "edit src/cards/hinterlands/haggler.rs 's/card, GainTo::Discard\);/card, GainTo::Hand);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect lost_city_waits_after_any_game_with_a_listener "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.made != \[0; 3\] \|\| log/true || log/'" \
+  "the_listener_record_reports_each_difference"
+expect a_listening_row_without_its_column "Haggler: no on_gain" \
+  "edit src/setup.rs 's/(row\(id::HAGGLER[^\n]*?)\.on_gain\(\d+\)/\$1/'" \
+  "each_listening_row_has_the_column_of_its_window"
+
 # Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
 # self-check's recount.
 expect workers_village_without_its_buy "test result: FAILED" \
@@ -1915,7 +1962,7 @@ expect king_s_court_declined_shows_the_hand "test result: FAILED" \
   "edit src/cards/prosperity/king_s_court.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.me.owner()); return };/'" \
   "cards::prosperity::king_s_court::"
 expect one_window_a_kind_of_a_large_set "test result: FAILED" \
-  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "each_card_of_a_large_set_has_its_window"
 expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/if own\(c\) \{ kingdom_pile_size\(c\) as usize \} else \{ 1 \}/if own(c) { 1 } else { 1 }/'" \
