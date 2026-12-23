@@ -1845,7 +1845,7 @@ expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
   "a_trash_of_the_next_turn_is_not_the_hexes"
 
 expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED" \
-  "edit src/selfcheck/prosperity.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\);/;/'" \
+  "edit src/selfcheck.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\) \|\| before\.stack/ || before.stack/'" \
   "a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it"
 
 expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
