@@ -187,6 +187,11 @@ impl State {
         self.slot_of(card).map(|k| (self.types_of(k), self.cost_of(k)))
     }
 
+    /// Calls `f` once for each kind with a card in `at` (Forager, Poor House).
+    pub(crate) fn each_kind(&self, at: Loc, f: &mut dyn FnMut(Slot)) {
+        self.zones.kinds_in(at, Slot::FIRST, f);
+    }
+
     pub(crate) fn size(&self, at: Loc) -> u16 {
         self.zones.size(at)
     }

@@ -564,6 +564,11 @@ impl Holds for EngineFrame {
                 // A card played where it lies is a Supply pile's top card, which every player sees.
                 About::Moved(_) | About::InPlace(_) | About::Nothing => {}
             },
+            EngineFrame::WindowEach { when, player: _, card: _, n: _, more: _ } => {
+                if *when == When::Discard {
+                    v.unreached("the card of a discard window")
+                }
+            }
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 // The card a gain or trash moved: public.
@@ -595,6 +600,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardTop { player: _, n: _ }
         | Step::TrashTop { player: _, n: _ }
+        | Step::DiscardFromTop { player: _, positions: _ }
+        | Step::TrashHand { player: _ }
         | Step::PutBack { player: _ }
         | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
@@ -632,6 +639,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::HandToTavern { player: _, card: _ }
+        | Step::AsideToHand { player: _, card: _ }
         | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }

@@ -1061,7 +1061,7 @@ fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut 
     let gone = arrived(after, before, Loc::Aside(player));
     let shows = |e: &Shown| {
         e.player == player
-            && matches!(e.verb, "discard face up" | "trash")
+            && matches!(e.verb, "discard face up" | "trash" | "reveal into the hand")
             && gone.iter().all(|(k, n)| e.cards.get(k) >= n)
     };
     let unshown = &mut unshown[player.index()];
@@ -1128,7 +1128,9 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
-        Step::TopToHand { player } => ("reveal into the hand", player, arrived(before, after, Loc::Hand(player))),
+        Step::TopToHand { player } | Step::AsideToHand { player, .. } => {
+            ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
+        }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
         Step::DiscardToDeckShown { player, .. } => {
             ("reveal onto the deck", player, arrived(after, before, Loc::Discard(player)))
@@ -1145,7 +1147,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
-        Step::TrashTop { player, .. } => ("trash", player, trashed(player)),
+        Step::TrashTop { player, .. } | Step::TrashHand { player } => ("trash", player, trashed(player)),
         Step::TrashSelected { from } => {
             let player = from.owner()?;
             ("trash", player, trashed(player))
@@ -1160,7 +1162,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let moved = before.zones.size(deck).saturating_sub(after.zones.size(deck));
             return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
         }
-        Step::Discard { player, .. } | Step::DiscardFromDeck { player, .. } | Step::DiscardAside { player, .. } => {
+        Step::Discard { player, .. }
+        | Step::DiscardFromDeck { player, .. }
+        | Step::DiscardFromTop { player, .. }
+        | Step::DiscardAside { player, .. } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::DeckToDiscard { player } => {
@@ -1212,8 +1217,16 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 /// rulebook p.8 as later changed, `docs/rules/cards/intrigue.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 5] =
-    [(id::WILL_O_WISP, 1), (id::SEA_CHART, 1), (id::MAGPIE, 1), (id::CHARIOT_RACE, 1), (id::WISHING_WELL, 1)];
+const REVEALS_IN_PLACE: [(CardId, u8); 8] = [
+    (id::WILL_O_WISP, 1),
+    (id::SEA_CHART, 1),
+    (id::MAGPIE, 1),
+    (id::CHARIOT_RACE, 1),
+    (id::VAGRANT, 1),
+    (id::IRONMONGER, 1),
+    (id::WANDERING_MINSTREL, 3),
+    (id::WISHING_WELL, 1),
+];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
 /// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
@@ -3006,6 +3019,7 @@ mod tests {
         let unreached = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
             window(When::Discard, About::Moved(Moved { card: k, own: true, more: false })),
+            EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
             EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
@@ -3031,6 +3045,7 @@ mod tests {
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
             window(When::Gain, About::Moved(Moved { card: k, own: true, more: false })),
+            EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
             EngineFrame::Step(Step::Draw { player: p, left: 1 }),
@@ -4750,6 +4765,22 @@ mod tests {
         assert_eq!(places(&[shown(x, 2), taken(P1, 2)])[0], Place::Hand, "the card itself was drawn");
         let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
         assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
+    }
+
+    /// The card Sage takes leaves the open group for the hand in sight of both players, so the group
+    /// is shown out, also when that card was the only one turned up.
+    #[test]
+    fn a_card_taken_from_the_open_group_to_the_hand_is_shown_there() {
+        use crate::selfcheck::kit::*;
+        for passed in [&[][..], &[id::COPPER, id::ESTATE]] {
+            let mut g = Game::new(&["Sage"]);
+            g.arrange(P0, &[id::SAGE, id::CURSE], &[passed, &[id::GOLD, id::COPPER]].concat(), &[], &[]);
+            g.action_phase();
+            let shown = step_seen(&mut g.s, card(id::SAGE), &mut g.rng, P1).expect("legal");
+            let of = |verb: &str| shown.iter().filter(|e| e.verb == verb).count();
+            assert_eq!((of(REVEALED), of("reveal into the hand")), (passed.len() + 1, 1));
+            assert_eq!((of(GROUP_SHOWN_OUT), of(GROUP_GONE)), (1, 0), "{shown:?}");
+        }
     }
 
     /// Cards turned up one by one into the open group until one goes to the hand, twice (Sage under

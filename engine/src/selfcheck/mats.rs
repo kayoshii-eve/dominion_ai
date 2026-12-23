@@ -63,7 +63,7 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 24] = [
+const TRASH_ONE: [(CardId, u8); 27] = [
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::RATCATCHER, 0),
@@ -88,6 +88,9 @@ const TRASH_ONE: [(CardId, u8); 24] = [
     (id::SACRIFICE, 0),
     (id::RITUAL, 1),
     (id::ADVANCE, 0),
+    (id::ALTAR, 0),
+    (id::FORAGER, 0),
+    (id::JUNK_DEALER, 0),
 ];
 
 /// Where a run of a Treasure Map's acts stands in the log.
@@ -390,11 +393,12 @@ mod tests {
     /// A decision that trashes one card from a hand stands in both lists. Left out of
     /// `TRASH_ONE` are those of `TRASHING` that cannot trash a Treasure Map by itself from a
     /// hand: Bandit's and Lookout's looked-at cards, the sets of Chapel, Steward and Trading Post,
-    /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure.
+    /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure, and Salt the Earth's card of the Supply.
     #[test]
     fn the_two_lists_of_trashing_decisions_agree() {
         let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST];
-        let apart = [&sets[..], &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA]].concat();
+        let apart =
+            [&sets[..], &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA, id::SALT_THE_EARTH]].concat();
         for t in super::super::TRASHING {
             assert_eq!(TRASH_ONE.contains(&t), !apart.contains(&t.0), "{} step {}", t.0.name(), t.1);
         }

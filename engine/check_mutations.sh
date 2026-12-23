@@ -779,10 +779,10 @@ expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
   "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
   "the_victim_of_a_bandit_takes_the_token"
 expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
-  "edit src/turn.rs 's/for _ in 0\.\.n \{\n(\s+)left -= 1;/for _ in 0..1 {\n\$1left -= u16::from(n);/'" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/r\.trashes - 1 \+ fires/fires/'" \
+  "edit src/setup.rs 's/min\(self\.trash_windows\(\)\)/min(1)/'" \
   "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
 expect heirloom_without_removing_a_copper "test result: FAILED" \
   "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
@@ -908,6 +908,56 @@ expect treasure_map_gains_to_the_discard_pile "test result: FAILED" \
 expect mat_record_drops_a_map_at_a_decision "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/let mut run = self\.run;/let mut run = Run::Out;/'" \
   "two_maps_trashed_around_a_decision_are_read_as_a_pair"
+
+# Dark Ages, pool 43.
+expect altar_gains_up_to_four "test result: FAILED" \
+  "edit src/cards/dark_ages/altar.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \
+  "cards::dark_ages::altar::"
+expect armory_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/dark_ages/armory.rs 's/card, GainTo::DeckTop\);/card, GainTo::Discard);/'" \
+  "cards::dark_ages::armory::"
+expect count_trashes_one_card_of_the_hand "test result: FAILED" \
+  "edit src/turn.rs 's/for _ in 0\.\.s\.zones\.count\(from, k\) \{/for _ in 0..1 {/'" \
+  "cards::dark_ages::count::"
+expect window_each_opens_two_at_most "test result: FAILED" \
+  "edit src/turn.rs 's/card, n: n - 1, more \}/card, n: 1, more }/'" \
+  "cards::dark_ages::count::"
+expect count_gains_no_copper "test result: FAILED" \
+  "edit src/cards/dark_ages/count.rs 's/p\.gain\(owner, copper, GainTo::Discard\);/let _ = copper;/'" \
+  "cards::dark_ages::count::"
+expect forager_counts_copies "test result: FAILED" \
+  "edit src/cards/dark_ages/forager.rs 's/n \+= u8::from\(s\.types_of\(k\)\.has\(Types::TREASURE\)\)/n += u8::from(s.types_of(k).has(Types::TREASURE)) * s.count(Loc::Trash, k)/'" \
+  "cards::dark_ages::forager::"
+expect ironmonger_draws_nothing_for_a_victory_card "test result: FAILED" \
+  "edit src/cards/dark_ages/ironmonger.rs 's/p\.draw\(self\.owner, 1\);//'" \
+  "cards::dark_ages::ironmonger::"
+expect ironmonger_draws_the_card_below "test result: FAILED" \
+  "edit src/cards/dark_ages/ironmonger.rs 's/Fate::Back => p\.put_back\(self\.owner\)/Fate::Back => p.add_actions(0)/'" \
+  "cards::dark_ages::ironmonger::"
+expect junk_dealer_gives_no_coin "test result: FAILED" \
+  "edit src/cards/dark_ages/junk_dealer.rs 's/p\.add_coins\(1\);//'" \
+  "cards::dark_ages::junk_dealer::"
+expect poor_house_takes_one_coin_at_most "test result: FAILED" \
+  "edit src/cards/dark_ages/poor_house.rs 's/\.lose_coins\(n\);/.lose_coins(n.min(1));/'" \
+  "cards::dark_ages::poor_house::"
+expect sage_leaves_the_cards_shown_set_aside "test result: FAILED" \
+  "edit src/cards/dark_ages/sage.rs 's/p\.discard_aside\(owner\);//'" \
+  "cards::dark_ages::sage::"
+expect sage_takes_a_card_of_cost_two "test result: FAILED" \
+  "edit src/cards/dark_ages/sage.rs 's/coins >= 3/coins >= 2/'" \
+  "cards::dark_ages::sage::"
+expect scavenger_leaves_the_deck "test result: FAILED" \
+  "edit src/cards/dark_ages/scavenger.rs 's/h\.plan\(\)\.deck_to_discard\(self\.owner\);//'" \
+  "cards::dark_ages::scavenger::"
+expect storeroom_draws_one "test result: FAILED" \
+  "edit src/cards/dark_ages/storeroom.rs 's/p\.draw\(self\.owner, n\);/p.draw(self.owner, n.min(1));/'" \
+  "cards::dark_ages::storeroom::"
+expect vagrant_leaves_victory_cards "test result: FAILED" \
+  "edit src/cards/dark_ages/vagrant.rs 's/Types::VICTORY\]/Types::TREASURE]/'" \
+  "cards::dark_ages::vagrant::"
+expect wandering_minstrel_shows_the_order_put_back "test result: FAILED" \
+  "edit src/cards/dark_ages/wandering_minstrel.rs 's/self\.owner, card, self\.at, self\.n\)/self.owner, card, self.at, self.at + 1)/'" \
+  "cards::dark_ages::wandering_minstrel::"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
   "the_owed_record_reports_a_wrong_count_and_a_card_gone"
@@ -1070,6 +1120,18 @@ expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
 expect vineyard_a_point_per_two "test result: FAILED" \
   "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
   "cards::alchemy::vineyard::"
+expect one_act_s_cards_listed_in_slot_order "test result: FAILED" \
+  "edit src/view.rs 's/out\.sort\(\);\n    out\n/out\n/'" \
+  "one_act_lists_its_cards_as_two_acts_do"
+expect card_taken_from_the_open_group_read_as_gone "test result: FAILED" \
+  "edit src/obscheck.rs 's/ \\| \"reveal into the hand\"\)\n(\s+)&& gone/)\n\$1&& gone/'" \
+  "a_card_taken_from_the_open_group_to_the_hand_is_shown_there"
+expect placed_card_looked_for_in_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| s\.turn\.number != before\.turn\.number \|\| log\.iter\(\)\.any\(shown\)/ || log.iter().any(shown)/'" \
+  "the_placed_card_is_looked_for_in_its_own_turn_only"
+expect counted_coins_record_blind_to_the_coins "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{got\} coins, and the log/(got > want + 9).then(|| format!(\"{got} coins, and the log/'" \
+  "the_counted_coins_record_reports_a_wrong_count"
 expect stone_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"Philosopher/(got > want + 99).then(|| format!(\"Philosopher/'" \
   "the_stone_record_reports_a_wrong_count"
@@ -1742,7 +1804,7 @@ expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "called_after_an_action_in_play_it_gives_two_actions"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
-  "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\), /(id::CHARIOT_RACE, 0), /'" \
+  "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\),/(id::CHARIOT_RACE, 0),/'" \
   "a_deck_card_only_the_marks_show_fails_the_pair"
 
 # Empires (m2-empires-a): City Quarter drawing for every card held; Royal Blacksmith discarding one

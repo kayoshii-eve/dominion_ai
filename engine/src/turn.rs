@@ -298,6 +298,8 @@ pub(crate) enum Counter {
     Actions(u8),
     Buys(u8),
     Coins(u8),
+    /// Coins taken away, never under 0 (Poor House).
+    LoseCoins(u8),
     /// Potions to spend (`Turn::potions`).
     Potions(u8),
     /// Coins off every cost this turn.
@@ -406,6 +408,11 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
+    /// A card of the open set-aside group to hand, face up (Sage).
+    AsideToHand {
+        player: Player,
+        card: Slot,
+    },
     /// The `i`-th card from the top of the deck: discarded, or trashed. Public.
     DiscardFromDeck {
         player: Player,
@@ -425,6 +432,16 @@ pub(crate) enum Step {
     TrashTop {
         player: Player,
         n: u8,
+    },
+    /// The positions from the top whose bit is set, which both players have seen, discarded at
+    /// once (Wandering Minstrel).
+    DiscardFromTop {
+        player: Player,
+        positions: u8,
+    },
+    /// The whole hand, trashed at once (Count).
+    TrashHand {
+        player: Player,
     },
     /// The cards the player looks at are back on the deck (`EngineFrame::Looked`).
     PutBack {
@@ -585,6 +602,16 @@ pub(crate) enum EngineFrame {
     Cleanup,
     EndTurn,
     Window(Window),
+    /// The windows of `n` cards of kind `card` that one move took, none of which has an own trigger:
+    /// opens one and waits below it for the rest, so that a large hand trashed at once keeps one
+    /// frame a kind and not one a card. `more`: the frame below is about other cards of the move.
+    WindowEach {
+        when: When,
+        player: Player,
+        card: Slot,
+        n: u8,
+        more: bool,
+    },
     /// One play of `me`: the reaction window if it is an Attack (once per play), the `Played`
     /// window, the Way choice, then its instructions `follow` times (Reckless: twice, still one
     /// play, F2), then `Resolved`. `lasts`: what the instructions set up for a later turn is
@@ -1033,13 +1060,18 @@ impl Window {
             below = &below[..below.len() - 1];
         }
         let mut more = self.shares_its_move();
-        below.iter().rev().map_while(move |f| match f {
-            Frame::Engine(EngineFrame::Window(w)) if more => {
-                more = w.shares_its_move();
-                Some(*w)
-            }
-            _ => None,
-        })
+        let of_the_move = below.iter().rev().map_while(move |f| {
+            let (w, n) = match *f {
+                Frame::Engine(EngineFrame::Window(w)) if more => (w, 1),
+                Frame::Engine(EngineFrame::WindowEach { when, player, card, n, more: below }) if more => {
+                    (Window::new(when, player, About::Moved(Moved { card, own: true, more: below })), n)
+                }
+                _ => return None,
+            };
+            more = w.shares_its_move();
+            Some(std::iter::repeat_n(w, n.into()))
+        });
+        of_the_move.flatten()
     }
 
     fn shares_its_move(&self) -> bool {
@@ -1368,6 +1400,13 @@ impl Paused for EngineFrame {
                 }
             }
             EngineFrame::Fire(src) => fire(s, steps, src, chance),
+            EngineFrame::WindowEach { when, player, card, n, more } => {
+                let moved = Moved { card, own: true, more: n > 1 || more };
+                steps.push(Frame::Engine(window(when, player, About::Moved(moved))));
+                if n > 1 {
+                    steps.push(Frame::Engine(EngineFrame::WindowEach { when, player, card, n: n - 1, more }));
+                }
+            }
             EngineFrame::Idle | EngineFrame::Looked { .. } => {}
             EngineFrame::ActionPhase(_)
             | EngineFrame::Treasures(_)
@@ -1817,6 +1856,27 @@ fn moved_with_window_of(
     o
 }
 
+/// The windows of the cards `picked` that one move took: every card moves first, then each has its
+/// own (Dominion-Rules-DarkAges p.3, p.6). Those of cards with an own trigger come first, so that a
+/// Reaction one of them draws can still answer the others.
+fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, picked: &Counts) {
+    if !listens(s, when) {
+        return;
+    }
+    let mut left = picked.total();
+    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, when).is_some()) {
+        for _ in 0..n {
+            left -= 1;
+            let moved = Moved { card, own: true, more: left > 0 };
+            steps.push(Frame::Engine(window(when, player, About::Moved(moved))));
+        }
+    }
+    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, when).is_none()) {
+        left -= u16::from(n);
+        steps.push(Frame::Engine(EngineFrame::WindowEach { when, player, card, n, more: left > 0 }));
+    }
+}
+
 impl Step {
     /// Whether the step moves one card face up, in sight of both players: a trash or a gain.
     fn shows_its_card(&self) -> bool {
@@ -1839,6 +1899,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 Counter::Actions(n) => t.actions = t.actions.saturating_add(n),
                 Counter::Buys(n) => t.buys = t.buys.saturating_add(n),
                 Counter::Coins(n) => t.coins = t.coins.saturating_add(n as u16),
+                Counter::LoseCoins(n) => t.coins = t.coins.saturating_sub(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
                 Counter::Cheaper(n) => t.cheaper = t.cheaper.saturating_add(n),
                 Counter::VpTokens(p, n) => {
@@ -1945,6 +2006,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
+        Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),
         Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
         Step::DiscardTop { player, n } | Step::TrashTop { player, n } => {
             let from = Loc::DeckTop(player, n);
@@ -1958,6 +2020,28 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 _ => Step::TrashSelected { from },
             };
             return run_step(all, s, steps, chance);
+        }
+        Step::DiscardFromTop { player, positions } => {
+            let mut picked = Counts::default();
+            for i in (0..u8::BITS as u8).filter(|i| positions >> i & 1 != 0) {
+                if let Some(k) = s.known_top(player, i) {
+                    picked = picked.with(k, picked.get(k) + 1);
+                }
+            }
+            let o = apply(s, player, Move::DiscardFromTop(positions), chance);
+            if o.moved > 0 {
+                open_each(s, steps, player, When::Discard, &picked);
+            }
+            o
+        }
+        Step::TrashHand { player } => {
+            let from = Loc::Hand(player);
+            for k in s.kinds.slots() {
+                for _ in 0..s.zones.count(from, k) {
+                    s.zones.select(from, k);
+                }
+            }
+            return run_step(Step::TrashSelected { from }, s, steps, chance);
         }
         Step::PutBack { player } => {
             set_looked(s, player, |_| 0);
@@ -1976,20 +2060,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             };
             let o = apply(s, p, m, chance);
             s.zones.clear_selected(p);
-            // Every card moves first; then one window per card (Dominion-Rules-DarkAges p.3, p.6).
-            // Those of cards with an own trigger come first, so that a Reaction one of them draws
-            // can still answer the others.
-            if o.moved > 0 && listens(s, w) {
-                let mut left = picked.total();
-                for first in [true, false] {
-                    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, w).is_some() == first) {
-                        for _ in 0..n {
-                            left -= 1;
-                            let moved = Moved { card, own: true, more: left > 0 };
-                            steps.push(Frame::Engine(window(w, p, About::Moved(moved))));
-                        }
-                    }
-                }
+            if o.moved > 0 {
+                open_each(s, steps, p, w, &picked);
             }
             o
         }

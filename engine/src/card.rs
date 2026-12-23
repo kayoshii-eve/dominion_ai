@@ -508,6 +508,11 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Coins(n)))
     }
 
+    /// Coins taken away, never under 0 (Poor House).
+    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::LoseCoins(n)))
+    }
+
     /// Potions to spend this turn (Potion, Dominion-Alchemy-Rules p.2).
     pub(crate) fn add_potions(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))
@@ -644,6 +649,13 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::HandToTavern { player: p, card })
     }
 
+    /// A card of `p`'s open set-aside group to `p`'s hand. A card that reveals until it finds one
+    /// (Sage) shows each by `reveal_top`, takes the one it wants by this, and discards the rest by
+    /// `discard_aside`: no look stays open however long the search.
+    pub(crate) fn aside_to_hand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::AsideToHand { player: p, card })
+    }
+
     /// Discards the `i`-th card from the top of `p`'s deck, face up. The other player sees the
     /// position, as for `trash_from_deck`: one of several cards that `p` looks at leaves by `discard`
     /// or `trash` from `Loc::DeckTop`, which names the cards looked at.
@@ -661,6 +673,17 @@ impl<'a, C> Plan<'a, C> {
     /// first trash window opens.
     pub(crate) fn trash_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::TrashTop { player: p, n })
+    }
+
+    /// Discards at once some of the cards `p` revealed in place: those at the `positions` whose bit
+    /// is set, bit 0 the top. The others stay in their order, known to both players.
+    pub(crate) fn discard_from_top(&mut self, p: Player, positions: u8) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardFromTop { player: p, positions })
+    }
+
+    /// Trashes `p`'s whole hand at once: all move before the first trash window opens.
+    pub(crate) fn trash_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::TrashHand { player: p })
     }
 
     pub(crate) fn trash_from_deck(&mut self, p: Player, i: u8) -> Did<'_, 'a, C> {
