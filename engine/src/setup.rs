@@ -7,8 +7,8 @@ use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
 use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
-    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS, PENDING_CAP,
-    STACK_CAP,
+    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
+    PENDING_CAP, STACK_CAP,
 };
 use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
@@ -186,7 +186,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 292] = [
+const RUNS: [Runs; 297] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -759,6 +759,16 @@ const RUNS: [Runs; 292] = [
     row(id::ENHANCE, 1, 3, 0).trashes(1),
     // The ask; an answer's gain and its window over the next ask.
     row(id::POPULATE, 1, 3, 0),
+    // Tokens and payment. The draw, the Action, the Coffers.
+    row(id::BAKER, 3, 0, 0),
+    // The victim's part and its token.
+    row(id::RELIC, 2, 1, 0),
+    // Gained: the ask, or its trash and that trash's window.
+    row(id::DUCAT, 2, 0, 0).trashes(1).on_gain(2),
+    // The Villagers, then the trash: it runs last, so its window is within a running step's two.
+    row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
+    // An Event: the gain over the second ask.
+    row(id::BALL, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1482,6 +1492,9 @@ impl Kingdom {
                 zones.apply(&kinds, p, p, Move::Draw, chance);
             }
         }
+        // With Baker in the game each player starts with one Coffers, once whatever the number of
+        // Bakers (CornucopiaGuilds-2024 p.4).
+        let coffers = u16::from(self.piles.as_slice().contains(&id::BAKER));
         let mut s = State {
             kinds,
             zones,
@@ -1491,7 +1504,7 @@ impl Kingdom {
             stack: Inline::default(),
             landscapes,
             fate,
-            tokens: Default::default(),
+            tokens: [Tokens { coffers, ..Tokens::default() }; 2],
             rules,
             result: None,
         };
@@ -1908,7 +1921,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 251, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 256, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1997,6 +2010,7 @@ mod tests {
                 id::AMASS,
                 id::GATHER,
                 id::SEA_TRADE,
+                id::BALL,
             ];
             if info(r.card).types.has(Types::EVENT) && r.plan > 0 {
                 // An Event whose row counts its `BUY` hook, bought beside a Smithy.
@@ -2522,6 +2536,11 @@ mod tests {
             "Enhance cont",
             "Populate plan",
             "Populate cont",
+            "Relic plan",
+            "Relic cont",
+            "Ducat trashes",
+            "Acting Troupe trashes",
+            "Acting Troupe plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -3147,6 +3166,19 @@ mod tests {
             worst = worst.max(k.stack_bound());
         }
         println!("20,000 kingdoms of pool 45: none refused; worst stack bound {worst}");
+    }
+
+    /// Setup accepts every kingdom the self-check draws from pool 59.
+    #[test]
+    fn no_drawn_kingdom_of_pool_59_passes_a_capacity() {
+        let mut rng = Rng::new(59);
+        let mut worst = (0, 0, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::TOKEN_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            worst = (worst.0.max(k.stack_bound()), worst.1.max(k.pending_bound()), worst.2.max(k.pinned_bound()));
+        }
+        println!("20,000 kingdoms of pool 59: none refused; worst stack, pending and pinned bounds {worst:?}");
     }
 
     /// The Menagerie cards' bounds beside a Village, and the kingdoms of pool 47 setup refuses

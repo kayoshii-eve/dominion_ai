@@ -68,7 +68,7 @@ impl Then<JackOfAllTrades> for Fill {
     fn resume(self, h: Hook<'_, JackOfAllTrades>) {
         let short = 5u16.saturating_sub(h.hand_size(self.owner)) as u8;
         if short > 0 {
-            h.plan().draw(self.owner, short);
+            h.plan().draw_up(self.owner, short);
         }
     }
 }

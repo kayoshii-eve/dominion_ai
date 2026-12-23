@@ -16,7 +16,7 @@ fn play(h: Hook<'_, CursedVillage>, me: Me) {
     let short = 6u16.saturating_sub(h.hand_size(me.owner())) as u8;
     let mut p = h.plan();
     p.add_actions(2);
-    p.draw(me.owner(), short);
+    p.draw_up(me.owner(), short);
 }
 
 fn gained(h: Hook<'_, CursedVillage>, f: Fired) {

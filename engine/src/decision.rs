@@ -46,6 +46,19 @@ impl Choice {
     /// Pay off one Debt (Q-0021): the last mode, kept out of every decision's own answers (the
     /// assert in `modes!`, `TreasureAnswer`), so it means the same at every decision.
     pub const PAY_DEBT: Choice = Choice::Mode(MAX_MODES as u8 - 1);
+    /// Return one Coffers for a coin, offered beside `PAY_DEBT` and like it (`offers_coffers`).
+    pub const SPEND_COFFERS: Choice = Choice::Mode(MAX_MODES as u8 - 2);
+    /// Return one Villagers for an Action, offered at the Action phase's decision.
+    pub const SPEND_VILLAGER: Choice = Choice::Mode(MAX_MODES as u8 - 3);
+
+    /// Whether this choice, answering a decision of `kind`, moves a token and leaves the decision
+    /// to be asked again. `SPEND_VILLAGER` is that only at the Action phase's decision: a card
+    /// with six modes means something else by it.
+    pub fn is_token_move(self, kind: DecisionKind) -> bool {
+        self == Choice::PAY_DEBT
+            || self == Choice::SPEND_COFFERS
+            || (self == Choice::SPEND_VILLAGER && kind == DecisionKind { asker: Asker::Turn(Phase::Action), step: 0 })
+    }
 
     pub fn index(self) -> u16 {
         match self {
@@ -520,7 +533,8 @@ impl<M: Modes> Answer for Option<M> {
 }
 
 /// Declares a card's own answer enum ("trash, discard, or put back"). Each variant is one
-/// `Choice::Mode`. At most `MAX_MODES - 1` variants: the last mode is `Choice::PAY_DEBT`. For
+/// `Choice::Mode`. At most `MAX_MODES - 2` variants: the last two modes are
+/// `Choice::SPEND_COFFERS` and `Choice::PAY_DEBT`, offered beside any decision's answers. For
 /// "or decline", answer `Option<ThisEnum>`.
 macro_rules! modes {
     ($vis:vis enum $M:ident { $($V:ident),+ $(,)? }) => {
@@ -535,7 +549,7 @@ macro_rules! modes {
         }
 
         // A free constant, evaluated whether or not the enum is used.
-        const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() < $crate::decision::MAX_MODES);
+        const _: () = assert!(<$M as $crate::decision::Modes>::ALL.len() <= $crate::decision::MAX_MODES - 2);
     };
 }
 pub(crate) use modes;

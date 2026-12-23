@@ -11,7 +11,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{mate_left, ran_on, reckless_pile};
+use super::{cards_due, coins_due, mate_left, ran_on, reckless_pile};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -137,7 +137,7 @@ impl ProsperityRecord {
             match *e {
                 Entry::Played { player, card, how } => self.played(before, player, card, how),
                 Entry::Moved { player, verb, count, ref cards, .. } => {
-                    let paid = c == Choice::PAY_DEBT;
+                    let paid = c == Choice::PAY_DEBT || c == Choice::SPEND_COFFERS;
                     wrong = wrong.or_else(|| self.moved(before, s, paid, player, verb, count, cards));
                 }
                 _ => {}
@@ -226,11 +226,12 @@ impl ProsperityRecord {
             _ => {}
         }
         // The counters are the turn's: a step that passed to a later turn says nothing of them.
-        // A step that paid Debt also spent a coin.
+        // A step that paid Debt or spent a Coffers also changed the coins.
         let same_turn = s.turn.number == before.turn.number && !paid;
         if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;
             let got = s.turn.coins - before.turn.coins;
+            let count = coins_due(before, count);
             return (got != count).then(|| format!("Vault gave {got} coins for {count} cards"));
         }
         None
@@ -273,7 +274,7 @@ fn bank(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
         return None;
     }
     let follows = 1 + u16::from(reckless_pile(before) == Some(id::BANK));
-    let want = follows * (1 + printed(before, Loc::InPlay(d.subject), Types::TREASURE));
+    let want = coins_due(before, follows * (1 + printed(before, Loc::InPlay(d.subject), Types::TREASURE)));
     let got = s.turn.coins - before.turn.coins;
     (got != want).then(|| format!("Bank gave {got} coins, the Treasures in play say {want}"))
 }
@@ -308,11 +309,12 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
         _ => [0, 0, 0, i64::from(printed(before, Loc::Hand(p), Types::TREASURE))],
     };
     let used = i64::from(direct);
+    let drawn = i64::from(cards_due(before, p, &[], drawn as u16));
     let hand = size(Loc::Hand(p)) - 1 + drawn.min(to_draw);
     let want = [
         i64::from(before.turn.actions) - used + actions,
         i64::from(before.turn.buys) + buys,
-        i64::from(before.turn.coins) + coins,
+        i64::from(before.turn.coins) + i64::from(coins_due(before, coins as u16)),
         hand,
     ];
     // A First Mate under the card that picked this one can end in the step too, and leaves the

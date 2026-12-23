@@ -118,6 +118,9 @@ pub(super) struct Beside {
 impl Beside {
     /// A choice, made in `s`.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if c.is_token_move(d.kind) {
+            return;
+        }
         self.asked = match d.kind.asker {
             Asker::Card(by) => Some(by),
             Asker::Turn(_) => None,
@@ -164,7 +167,9 @@ impl Beside {
                     if info(*fate).types.has(Types::BOON) {
                         self.close(s, false)?;
                     }
-                    self.received(*player, *fate);
+                    // The -1 Card token takes a card of the gift's draw.
+                    let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
+                    self.received(*player, *fate, lost);
                 }
                 Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
                     self.close(s, false)?;
@@ -210,7 +215,7 @@ impl Beside {
         self.open.clear();
     }
 
-    fn received(&mut self, player: Player, fate: CardId) {
+    fn received(&mut self, player: Player, fate: CardId, lost: u16) {
         let mut now = Added::default();
         match fate {
             id::THE_FIELDS_GIFT => (now.actions, now.coins) = (1, 1),
@@ -224,7 +229,10 @@ impl Beside {
         let place = Some(self.of_turn.len() - 1);
         self.add(player, place, now);
         if let Some(&(by, to_come)) = MOVES.iter().find(|m| m.0 == fate) {
-            self.open.push(Open { by, player, to_come: to_come.to_vec(), place });
+            let mut to_come = to_come.to_vec();
+            to_come.iter_mut().filter(|m| m.verb == Verb::Draw).for_each(|m| m.most -= lost.min(m.most));
+            to_come.retain(|m| m.most > 0);
+            self.open.push(Open { by, player, to_come, place });
         }
     }
 

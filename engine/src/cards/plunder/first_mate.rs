@@ -93,7 +93,7 @@ pub(crate) struct DrawUp {
 impl Then<FirstMate> for DrawUp {
     fn resume(self, h: Hook<'_, FirstMate>) {
         let n = 6u16.saturating_sub(h.hand_size(self.owner)) as u8;
-        h.plan().draw(self.owner, n);
+        h.plan().draw_up(self.owner, n);
     }
 }
 
@@ -113,6 +113,14 @@ mod tests {
     const PILES: [&str; 8] =
         ["First Mate", "Village", "Smithy", "Caravan", "Throne Room", "Overlord", "Royal Carriage", "Possession"];
     const MATE: Asker = Asker::Card(id::FIRST_MATE);
+
+    #[test]
+    fn under_the_card_token_still_draws_to_six() {
+        let mut g = ready(&[id::FIRST_MATE], &[id::COPPER; 10]);
+        g.set_tokens(P0, 0, 0, crate::state::Tokens::MINUS_CARD);
+        g.play(id::FIRST_MATE);
+        assert_eq!((g.size(Loc::Hand(P0)), g.tokens(P0).2), (6, 0));
+    }
 
     fn ready(hand: &[CardId], top: &[CardId]) -> Game {
         let mut g = Game::new(&PILES);

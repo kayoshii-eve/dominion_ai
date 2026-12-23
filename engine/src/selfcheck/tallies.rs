@@ -11,7 +11,7 @@
 
 use core::cell::Cell;
 
-use super::{goes_on_around, mate_left, reckless_pile, TRIGGERS};
+use super::{cards_due, coins_due, goes_on_around, mate_left, reckless_pile, TRIGGERS};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
@@ -60,6 +60,8 @@ pub(super) struct Tallies {
 #[derive(Clone, Copy, Debug)]
 struct Followed {
     card: CardId,
+    /// The cards it draws by its text, one less under the -1 Card token.
+    due: u16,
     drawn: u16,
     /// Cards were left to draw after the latest one.
     left: bool,
@@ -82,18 +84,9 @@ struct Followed {
 }
 
 impl Followed {
-    /// The cards it draws by its text.
-    fn draws(&self) -> u16 {
-        match self.card {
-            id::HIDEOUT => 1,
-            id::SCHOLAR => 7,
-            _ => 3,
-        }
-    }
-
     /// `curses` is what the Supply holds at the end of the play.
     fn close(self, curses: u8) -> Option<String> {
-        let n = self.draws();
+        let n = self.due;
         let name = self.card.name();
         if self.drawn > n || (self.drawn < n && self.left) {
             return Some(format!("{name} drew {} cards, {n} by its text", self.drawn));
@@ -232,11 +225,11 @@ impl Tallies {
         };
         let mut after_scholar = None;
         // Old Witch's answer: at most one card trashed, a Curse, by the player asked.
-        let mut answer = (d.kind.asker == Asker::Card(id::OLD_WITCH)).then_some(c);
+        let mut answer = (d.kind.asker == Asker::Card(id::OLD_WITCH) && !c.is_token_move(d.kind)).then_some(c);
         let (mut hideouts, mut others) = (0, false);
         // A First Mate around the play draws up to six in the step it leaves.
         let mate = mate_left(before, s);
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             match e {
                 Entry::Played { player, card, how } => {
                     let done = self.open.take();
@@ -259,8 +252,14 @@ impl Tallies {
                     others |= !(followed && *card == id::HIDEOUT);
                     after_scholar = None;
                     answer = None;
+                    let text = match *card {
+                        id::HIDEOUT => 1,
+                        id::SCHOLAR => 7,
+                        _ => 3,
+                    };
                     self.open = followed.then_some(Followed {
                         card: *card,
+                        due: cards_due(before, p, &log[..i], text),
                         drawn: 0,
                         left: left > 0,
                         drew_all: false,
@@ -311,7 +310,7 @@ impl Tallies {
                     match (f.card, verb) {
                         (_, Verb::Shuffle) => {}
                         // Past its own cards, the draw is that of the card around it.
-                        (_, Verb::Draw) if own && f.drawn == f.draws() && (mate || goes_on_around(before, f.card)) => {
+                        (_, Verb::Draw) if own && f.drawn == f.due && (mate || goes_on_around(before, f.card)) => {
                             f.drew_all = true;
                         }
                         (_, Verb::Draw) if own && !f.drew_all => {
@@ -378,7 +377,7 @@ impl Tallies {
         self.direct = played.filter(|&k| next == Some((Asker::Card(k), 0)));
         if d.kind.asker == Asker::Card(id::SEA_TRADE) {
             let (n, picked) = self.trade?;
-            let picked = picked + u8::from(c != Choice::Stop);
+            let picked = picked + u8::from(matches!(c, Choice::Card(_)));
             self.trade = trading.then_some((n, picked));
             // Picks go in kind order, so a set closes by itself once no kind is left to pick.
             return (picked > n).then(|| format!("Sea Trade trashes {picked} cards, {n} Actions in play"));
@@ -410,7 +409,7 @@ impl Tallies {
                 match n {
                     1 | 5 => actions += 3 * j.times,
                     2 | 6 => draws = 3 * u16::from(j.times),
-                    3 | 7 => coins += 3 * u16::from(j.times),
+                    3 | 7 => coins += coins_due(before, 3 * u16::from(j.times)),
                     4 | 8 => buys += 3 * j.times,
                     _ => {}
                 }
@@ -425,7 +424,7 @@ impl Tallies {
                 let all = Cell::new(0);
                 cards.iter().for_each(|&(k, _)| all.set(all.get() | types(before, p, k).0));
                 buys += j.times;
-                coins += u16::from(all.get().count_ones() as u8 * j.times);
+                coins += coins_due(before, u16::from(all.get().count_ones() as u8 * j.times));
             }
             id::RICE_BROKER => {
                 hand -= 1;
@@ -439,12 +438,12 @@ impl Tallies {
                 coins = coins.saturating_sub(info(j.card).cost.unwrap_or_default().coins.into());
                 if trading {
                     self.trade = Some((n, 0));
-                } else if n > 0 && hand + draws.min(left) > 0 {
+                } else if n > 0 && hand + cards_due(before, p, &[], draws).min(left) > 0 {
                     return Some(format!("Sea Trade asked no trash with {n} Actions in play"));
                 }
             }
         }
-        hand += draws.min(left);
+        hand += cards_due(before, p, &[], draws).min(left);
         let want = (hand, actions, buys, coins);
         let has = counters(s, p);
         (has != want)

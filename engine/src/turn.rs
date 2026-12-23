@@ -16,7 +16,7 @@ use crate::decision::{
 };
 use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
-use crate::state::{Heir, Inline, Marks, State, Uses};
+use crate::state::{Heir, Inline, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
 
@@ -337,6 +337,29 @@ pub(crate) enum Counter {
     /// tokens that player would get, only Debt goes to the possessor (Dominion-Alchemy-Rules p.5,
     /// and the 2023 errata).
     VpTokens(Player, i8),
+    /// Coffers and Villagers a player gets; in a possessed turn too they stay with that player.
+    Coffers(Player, u8),
+    Villagers(Player, u8),
+    /// Coffers removed without the coin (Butcher), never under 0.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
+    RemoveCoffers(Player, u8),
+    /// The -1 Card and -1 coin tokens put on a player; one already there stays one.
+    MinusCard(Player),
+    MinusCoin(Player),
+    /// The Journey token turns over.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
+    FlipJourney(Player),
+}
+
+/// What the -1 Card token does to the cards a `Step::Draw` moves to the hand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Drawing {
+    /// "+n Cards": the token takes one and goes.
+    Cards,
+    /// Up to a number of cards in hand: the token goes and takes none (`Plan::draw_up`).
+    UpTo,
+    /// Cards looked at go to the hand, which is no draw: the token stays (`Plan::take_looked`).
+    Take,
 }
 
 /// One step of a plan (G1). Each runs to completion, with every window it opens, before the
@@ -351,6 +374,7 @@ pub(crate) enum Step {
     Draw {
         player: Player,
         left: u8,
+        kind: Drawing,
     },
     /// Looks at the top `n` cards; they stay, known to the owner.
     Look {
@@ -1841,6 +1865,48 @@ pub(crate) fn offers_debt(s: &State, subject: Player) -> bool {
     subject == s.turn.player && s.tokens[subject.index()].debt > 0 && s.turn.coins > 0
 }
 
+/// A Coffers may be returned at every decision of its player's own turn, a card's as much as a
+/// phase's, as Debt is paid (`offers_debt`); `subject` is the player the decision is for. In a
+/// possessed turn that is the possessed player, whose Coffers these are, and the possessor
+/// answers.
+pub(crate) fn offers_coffers(s: &State, subject: Player) -> bool {
+    subject == s.turn.player && s.tokens[subject.index()].coffers > 0
+}
+
+/// One Coffers less, one coin more; the same decision is asked again.
+pub(crate) fn spend_coffers(s: &mut State) {
+    s.tokens[s.turn.player.index()].coffers -= 1;
+    gain_coins(s, 1);
+}
+
+/// One Villagers less, one Action more; the same decision is asked again.
+pub(crate) fn spend_villager(s: &mut State) {
+    s.tokens[s.turn.player.index()].villagers -= 1;
+    s.turn.actions = s.turn.actions.saturating_add(1);
+}
+
+/// The turn's coins grow by `n`, one less under the -1 coin token, which then goes. Getting no
+/// coin leaves it (Dominion-Adventures-Rules p.7). The one place coins are got.
+fn gain_coins(s: &mut State, n: u8) {
+    let marks = &mut s.tokens[s.turn.player.index()].marks;
+    let less = u8::from(n > 0 && *marks & Tokens::MINUS_COIN != 0);
+    *marks &= !(less * Tokens::MINUS_COIN);
+    s.turn.coins = s.turn.coins.saturating_add((n - less) as u16);
+}
+
+/// The cards an instruction to draw `left` draws for `p`: under the -1 Card token one less, and
+/// the token goes, also when no card can be drawn (Q-0100). An instruction to draw up to a
+/// number of cards still reaches its number (Dominion-Adventures-Rules, 2022, p.5), and one to
+/// take cards looked at is no draw (p.7).
+fn lose_minus_card(s: &mut State, p: Player, left: u8, kind: Drawing) -> u8 {
+    let marks = &mut s.tokens[p.index()].marks;
+    if left == 0 || kind == Drawing::Take || *marks & Tokens::MINUS_CARD == 0 {
+        return left;
+    }
+    *marks &= !Tokens::MINUS_CARD;
+    left - u8::from(kind == Drawing::Cards)
+}
+
 /// One coin less, one Debt less; the same decision is asked again.
 pub(crate) fn pay_off_debt(s: &mut State) {
     s.turn.coins -= 1;
@@ -1896,7 +1962,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
-    steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw }));
+    steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw, kind: Drawing::Cards }));
     steps.push(Frame::Engine(window(When::TurnEnd, p, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::EndTurn));
 }
@@ -2149,7 +2215,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             match c {
                 Counter::Actions(n) => t.actions = t.actions.saturating_add(n),
                 Counter::Buys(n) => t.buys = t.buys.saturating_add(n),
-                Counter::Coins(n) => t.coins = t.coins.saturating_add(n as u16),
+                Counter::Coins(n) => gain_coins(s, n),
                 Counter::LoseCoins(n) => t.coins = t.coins.saturating_sub(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
                 Counter::Cheaper(n) => t.cheaper = t.cheaper.saturating_add(n),
@@ -2157,10 +2223,29 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                     let vp = &mut s.tokens[p.index()].vp;
                     *vp = vp.saturating_add(n as i16);
                 }
+                Counter::Coffers(p, n) => {
+                    let c = &mut s.tokens[p.index()].coffers;
+                    *c = c.saturating_add(n as u16);
+                }
+                Counter::Villagers(p, n) => {
+                    let v = &mut s.tokens[p.index()].villagers;
+                    *v = v.saturating_add(n as u16);
+                }
+                Counter::RemoveCoffers(p, n) => {
+                    let c = &mut s.tokens[p.index()].coffers;
+                    *c = c.saturating_sub(n as u16);
+                }
+                Counter::MinusCard(p) => s.tokens[p.index()].marks |= Tokens::MINUS_CARD,
+                Counter::MinusCoin(p) => s.tokens[p.index()].marks |= Tokens::MINUS_COIN,
+                Counter::FlipJourney(p) => s.tokens[p.index()].marks ^= Tokens::JOURNEY_DOWN,
             }
             none
         }
-        Step::Draw { player, left } => {
+        Step::Draw { player, left, kind } => {
+            // The token goes before the shuffle is asked for, so a step that runs again below the
+            // shuffle window finds it gone.
+            let left = lose_minus_card(s, player, left, kind);
+            let st = Step::Draw { player, left, kind };
             if shuffle_first(s, steps, chance, player, left as u16, st) {
                 return None;
             }
@@ -2627,6 +2712,37 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
+    /// No coin and no card to draw leave the two one-less tokens where they lie.
+    #[test]
+    fn no_coin_and_a_draw_of_none_keep_the_tokens() {
+        use super::{Counter, Drawing, Step};
+        use crate::selfcheck::kit::*;
+        use crate::state::Tokens;
+        let mut g = Game::new(&["Baker"]);
+        let both = Tokens::MINUS_COIN | Tokens::MINUS_CARD;
+        g.set_tokens(P0, 0, 0, both);
+        g.run_steps(&[Step::Counter(Counter::Coins(0))]);
+        g.run_steps(&[Step::Draw { player: P0, left: 0, kind: Drawing::Cards }]);
+        assert_eq!(g.tokens(P0).2, both);
+    }
+
+    /// Later cards rely on these two.
+    #[test]
+    fn the_journey_token_turns_back_and_coffers_leave_one_for_one() {
+        use super::{Counter, Step};
+        use crate::selfcheck::kit::*;
+        use crate::state::Tokens;
+        let mut g = Game::new(&["Baker"]);
+        g.set_tokens(P0, 5, 0, 0);
+        let flip = Step::Counter(Counter::FlipJourney(P0));
+        g.run_steps(&[flip]);
+        assert_eq!(g.tokens(P0).2, Tokens::JOURNEY_DOWN);
+        g.run_steps(&[flip]);
+        assert_eq!(g.tokens(P0).2, 0);
+        g.run_steps(&[Step::Counter(Counter::RemoveCoffers(P0, 2))]);
+        assert_eq!((g.tokens(P0).0, g.coins()), (3, 0));
+    }
+
     use super::{ExtraTurn, ExtraTurns, NotTaken, Player, ThisTurn, Turn, TurnKind};
     use std::collections::{BTreeSet, HashSet, VecDeque};
 
@@ -4049,7 +4165,7 @@ mod looking {
     fn the_moves_of_another_card_pass_over_the_cards_looked_at() {
         let [estate, duchy, curse] = [id::ESTATE, id::DUCHY, id::CURSE].map(Some);
         let from: [(fn(Player) -> Step, fn(Player) -> Loc); 6] = [
-            (|p| Step::Draw { player: p, left: 2 }, Loc::Hand),
+            (|p| Step::Draw { player: p, left: 2, kind: Drawing::Cards }, Loc::Hand),
             (|p| Step::RevealTop { player: p, n: 2 }, Loc::Aside),
             (|p| Step::TopToHand { player: p }, Loc::Hand),
             (|p| Step::TopToVillage { player: p }, Loc::VillageMat),
@@ -4076,7 +4192,7 @@ mod looking {
     #[test]
     fn a_draw_past_the_cards_under_them_shuffles_the_discard_pile() {
         let mut g = looking(&[id::GOLD], &[id::SILVER, id::SILVER]);
-        inside(&mut g, Step::Draw { player: P0, left: 5 });
+        inside(&mut g, Step::Draw { player: P0, left: 5, kind: Drawing::Cards });
         assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 2]);
         assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 0));
         assert_eq!(deck(&g, 3), [id::ESTATE, id::DUCHY, id::CURSE].map(Some));
@@ -4090,7 +4206,7 @@ mod looking {
         assert_eq!(g.s.looked(P0), 2);
         g.step(card(id::DUCHY));
         assert_eq!(g.s.looked(P0), 0);
-        g.run_steps(&[Step::Draw { player: P0, left: 1 }]);
+        g.run_steps(&[Step::Draw { player: P0, left: 1, kind: Drawing::Cards }]);
         assert_eq!(g.count(Loc::Hand(P0), id::CURSE), 1);
     }
 

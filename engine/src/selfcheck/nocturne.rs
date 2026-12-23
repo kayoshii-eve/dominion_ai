@@ -3,7 +3,7 @@
 //! turned over and received, Idol's side, Fool's three, Pixie's two, the draws at Cursed
 //! Village, Tragic Hero's eight, and Shepherd's two cards for each one discarded.
 
-use super::{goes_on_around, mate_left, reckless_pile, Entry, Verb};
+use super::{cards_due, goes_on_around, mate_left, reckless_pile, Entry, Verb};
 use crate::chance::FateDeck;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -41,7 +41,7 @@ pub(super) fn wrong_draws(before: &State, s: &State, p: Player, owed: u32, log: 
         })
         .sum();
     let there = u32::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p))) + owed / 2;
-    let want = owed.min(there);
+    let want = u32::from(cards_due(before, p, &[], owed as u16)).min(there);
     let cleaned = log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. }));
     let six = mate_left(before, s) && (cleaned || s.size(Loc::Hand(p)) == 6);
     let right = drawn == want || drawn > want && (shop_again(before) && drawn == want + 1 || six);
@@ -109,6 +109,9 @@ impl NocturneRecord {
     /// A choice made in `s`; `None` for one the run loop made inside a step.
     pub(super) fn see(&mut self, s: Option<&State>, d: Decision, c: Choice) {
         let p = d.subject;
+        if c.is_token_move(d.kind) {
+            return;
+        }
         if let (Some(_), Choice::Card(card)) = (s, c) {
             let hand = match (d.kind.asker, d.kind.step) {
                 (Asker::Turn(Phase::Action), 0) => true,
@@ -162,7 +165,7 @@ impl NocturneRecord {
         let there = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
         if card == id::TRAGIC_HERO {
             let passes = 1 + u16::from(reckless_pile(before) == Some(card));
-            if held + there.min(3 * passes) >= 8 {
+            if held + cards_due(before, p, &[], 3 * passes).min(there) >= 8 {
                 self.hero = Some((p, true));
             }
             return;

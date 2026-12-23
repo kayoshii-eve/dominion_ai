@@ -2,7 +2,7 @@
 //! a choice leaves the turn and the hand with, which cards a decision may offer, and what Hunter
 //! takes, Sentinel trashes and Barbarian gives (`docs/rules/cards/allies.md`).
 
-use super::{mate_left, ran_on};
+use super::{cards_due, coins_due, mate_left, ran_on};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, Types};
 use crate::state::State;
@@ -183,9 +183,9 @@ impl AlliesRecord {
         c: Choice,
         log: &[Entry],
     ) -> Option<String> {
-        // Paying off Debt is offered at a card's decision and answers nothing of it, but the run loop
-        // may finish the card in the same step, once one choice is left.
-        let answered = c != Choice::PAY_DEBT;
+        // Paying off Debt or spending a Coffers is offered at a card's decision and answers nothing
+        // of it, but the run loop may finish the card in the same step, once one choice is left.
+        let answered = !c.is_token_move(d.kind);
         let p = d.subject;
         // A window of the trash (Market Square) is a turn's decision of step 1: the gain may wait.
         let step = |d: Option<Decision>| d.and_then(|d| matches!(d.kind.asker, Asker::Turn(_)).then_some(d.kind.step));
@@ -202,14 +202,14 @@ impl AlliesRecord {
                 i32::from(b.buys) - i32::from(a.buys),
                 i32::from(b.coins) - i32::from(a.coins),
             );
-            let want = if mode == 0 { (2, 0, 0) } else { (0, 1, 2) };
+            let want = if mode == 0 { (2, 0, 0) } else { (0, 1, i32::from(coins_due(before, 2))) };
             if got != want {
                 return Some(format!("Town gave {got:?} Actions, Buys and coins, not {want:?}"));
             }
         }
         if let (Asker::Card(id::INNKEEPER), 0, Choice::Mode(mode), true) = (d.kind.asker, d.kind.step, c, answered) {
             let (drawn, gone) = [(1, 0), (3, 3), (5, 6)][usize::from(mode)];
-            let held = before.size(Loc::Hand(p)) + cards_left(before, p).min(drawn);
+            let held = before.size(Loc::Hand(p)) + cards_left(before, p).min(cards_due(before, p, &[], drawn));
             self.hand = Some((p, id::INNKEEPER, held - held.min(gone)));
         }
         let from_hand = d.kind.asker == Asker::Turn(crate::turn::Phase::Action) && d.kind.step == 0;
@@ -226,7 +226,8 @@ impl AlliesRecord {
         let own = own.filter(|&c| !reckless(s, c));
         if own == Some(id::MARQUIS) {
             let held = before.size(Loc::Hand(p)) - u16::from(from_hand);
-            self.hand = Some((p, id::MARQUIS, (held + held.min(cards_left(before, p))).min(10)));
+            self.hand =
+                Some((p, id::MARQUIS, (held + cards_due(before, p, &[], held).min(cards_left(before, p))).min(10)));
         }
         if let Some((q, card, want)) = self.hand {
             let busy = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));

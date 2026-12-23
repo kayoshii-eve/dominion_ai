@@ -368,6 +368,26 @@ impl State {
         (0..12).find(|i| self.fate.turned >> i & 1 != 0).map(crate::ids::Boon)
     }
 
+    pub(crate) fn coffers(&self, p: Player) -> u16 {
+        self.tokens[p.index()].coffers
+    }
+
+    pub(crate) fn villagers(&self, p: Player) -> u16 {
+        self.tokens[p.index()].villagers
+    }
+
+    pub(crate) fn has_minus_card(&self, p: Player) -> bool {
+        self.tokens[p.index()].marks & Tokens::MINUS_CARD != 0
+    }
+
+    pub(crate) fn has_minus_coin(&self, p: Player) -> bool {
+        self.tokens[p.index()].marks & Tokens::MINUS_COIN != 0
+    }
+
+    pub(crate) fn journey_face_down(&self, p: Player) -> bool {
+        self.tokens[p.index()].marks & Tokens::JOURNEY_DOWN != 0
+    }
+
     pub(crate) fn holds_state(&self, p: Player, st: StateCard) -> bool {
         self.tokens[p.index()].states & st.bit() != 0
     }
@@ -881,6 +901,13 @@ pub(crate) struct Tokens {
     pub(crate) vp: i16,
     /// Having any blocks buying cards and Events (Dominion-Empires-Rules p.4).
     pub(crate) debt: u8,
+    /// Coffers: a token is one coin, returned at any decision of its player's own turn.
+    pub(crate) coffers: u16,
+    /// Villagers: a token is one Action, returned in its player's own Action phase.
+    pub(crate) villagers: u16,
+    /// The tokens a player has one of at most, a bit each: `MINUS_CARD`, `MINUS_COIN`,
+    /// `JOURNEY_DOWN`.
+    pub(crate) marks: u8,
     /// States held, a bit per `StateCard`.
     pub(crate) states: u8,
     /// Boons kept until Clean-up (`Behavior::KEEP_UNTIL_CLEANUP`), a bit per Boon. Clean-up
@@ -894,6 +921,15 @@ pub(crate) struct Tokens {
     /// Turns taken that count for the tie-breaker: extra turns do not
     /// (Dominion2nd p.6, Dominion-Alchemy-Rules p.6).
     pub(crate) normal_turns: u16,
+}
+
+impl Tokens {
+    /// The -1 Card token: the next instruction to draw draws one card less.
+    pub(crate) const MINUS_CARD: u8 = 1;
+    /// The -1 coin token: the next coins got are one less.
+    pub(crate) const MINUS_COIN: u8 = 2;
+    /// The Journey token lies face down. It starts face up.
+    pub(crate) const JOURNEY_DOWN: u8 = 4;
 }
 
 /// A player's Inheritance. Bought with no card when none qualified: the player's turns still
