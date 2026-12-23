@@ -8915,11 +8915,16 @@ mod tests {
             game.failure
         };
         let both = Tokens::MINUS_COIN | Tokens::MINUS_CARD;
-        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B) {
+        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B).chain(&OWNED) {
             let c = CardId::by_name(name).expect("a card");
             let types = info(c).types;
-            let event = types.has(Types::EVENT);
-            let (piles, lands): (Vec<&str>, Vec<&str>) = if types.has(Types::WAY) || event {
+            // A Project is bought as an Event is, but Sewers lies under the player's cube
+            // already, and Chapel trashes the cards it hears of.
+            let sewers = c == id::SEWERS;
+            let event = types.has(Types::EVENT) || (PROJECTS.contains(name) && !sewers);
+            let (piles, lands): (Vec<&str>, Vec<&str>) = if sewers {
+                (vec!["Baker", "Chapel", "Smithy"], vec![name])
+            } else if types.has(Types::WAY) || event {
                 (vec!["Baker", "Festival", "Smithy"], vec![name])
             } else {
                 (vec!["Baker", "Village", "Smithy", name], vec![])
@@ -8928,7 +8933,11 @@ mod tests {
                 let marks = [0, Tokens::MINUS_COIN, Tokens::MINUS_CARD, both][n / 8];
                 let (spends, last, drained) = (n & 1 != 0, n & 2 != 0, n & 4 != 0);
                 let mut g = Game::of(Kingdom::from_names(&piles, &lands).expect("a kingdom"), Rules::default(), 17);
-                let own = if event || types.has(Types::WAY) { id::FESTIVAL } else { c };
+                let own = match () {
+                    () if sewers => id::CHAPEL,
+                    () if event || types.has(Types::WAY) => id::FESTIVAL,
+                    () => c,
+                };
                 let more = if event { id::GOLD } else { id::SILVER };
                 let hand = [own, more, id::GOLD, id::GOLD, id::ESTATE];
                 if drained {
@@ -8938,12 +8947,18 @@ mod tests {
                 g.arrange(P1, &[id::CURSE, id::ESTATE], &[id::DUCHY; 7], &[], &[]);
                 g.set_tokens(P0, 9, 0, marks);
                 g.set_tokens(P1, 1, 0, 0);
+                if sewers {
+                    g.own(P0, c);
+                }
+                if c == id::FLAG_BEARER && last {
+                    g.give(P0, crate::ids::Artifact::Flag);
+                }
                 g.action_phase();
                 let first = if event {
                     vec![card(own), card(id::GOLD), card(id::GOLD), card(id::GOLD), Choice::Stop, card(c)]
                 } else if types.has(Types::WAY) {
                     vec![card(own), card(c)]
-                } else if types.has(Types::ACTION) {
+                } else if types.has(Types::ACTION) || sewers {
                     vec![card(own)]
                 } else {
                     vec![Choice::Stop, card(own)]

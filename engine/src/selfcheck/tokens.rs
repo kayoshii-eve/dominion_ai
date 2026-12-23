@@ -90,7 +90,7 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 64] = [
+const GIVES_COINS: [CardId; 65] = [
     id::AMULET,
     id::ANVIL,
     id::ARISTOCRAT,
@@ -114,6 +114,7 @@ const GIVES_COINS: [CardId; 64] = [
     id::FESTIVAL,
     id::FIGURINE,
     id::FISHING_VILLAGE,
+    id::FLAG_BEARER,
     id::FORAGER,
     id::HAGGLER,
     id::HAREM,

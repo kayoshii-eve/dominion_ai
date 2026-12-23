@@ -875,9 +875,24 @@ fn acts_each_time(c: CardId) -> bool {
 /// plays each card it plays once, or a Treasure (King's Cache).
 const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
 
-/// The cards whose own trigger gains, when they are trashed, a card that may trash another as it is
-/// gained (`Kingdom::sewers_bound`). Squire gains an Attack, Hunting Grounds Victory cards.
-const GAINS_WHEN_TRASHED: [CardId; 1] = [id::CATACOMBS];
+/// The cards one can gain through a trigger on a trash.
+type Gains = Option<fn(CardId) -> bool>;
+
+/// Every card with frames over a trash window (`Runs::on_trash`), and what its trigger can gain
+/// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
+/// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
+/// card left out, and on one that gains what its entry does not allow.
+const TRASH_GAINS: [(CardId, Gains); 8] = [
+    // A cheaper card: any one.
+    (id::CATACOMBS, Some(|_| true)),
+    (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
+    (id::HUNTING_GROUNDS, Some(|c| c == id::DUCHY || c == id::ESTATE)),
+    (id::MARKET_SQUARE, Some(|c| c == id::GOLD)),
+    (id::RATS, None),
+    (id::TOMB, None),
+    (id::FLAG_BEARER, None),
+    (id::SEWERS, None),
+];
 
 /// The least levels an Action copy counts for in a chain of plays where every Action copy can use a
 /// Way whose card plays a card: its own play and the set-aside card's.
@@ -1306,12 +1321,19 @@ impl Kingdom {
                 .fold((0, 0), |(n, most), r| (n + kingdom_pile_size(r.card) as usize, most.max(frames(r))));
             (copies, most)
         };
-        let (gainers, gains) = deepest(&|r| GAINS_WHEN_TRASHED.contains(&r.card), |r| r.on_trash);
         let (gained, trashes) = deepest(&|r| r.on_gain > 0 && r.trashes > 0, |r| r.on_gain);
+        // A card is a level of the loop only if it can gain one of those.
+        let trashes_on_gain = |c| find(table, c).is_some_and(|r| r.on_gain > 0 && r.trashes > 0);
+        let loops = |r: &&Runs| {
+            let can = |gains: fn(CardId) -> bool| kinds.iter().any(|&c| gains(c) && trashes_on_gain(c));
+            TRASH_GAINS.iter().any(|&(c, gains)| c == r.card && gains.is_some_and(can))
+        };
+        let (gainers, gains) = deepest(&loops, |r| r.on_trash);
         let marks = usize::from(rows().any(|r| acts_each_time(r.card) && r.on_gain > 0));
         let in_chain = if self.mouse_plays() { ACTION_LEVELS } else { 0 };
         let (fires, window) = self.trash_fires(table);
-        let level = 2 * window - 1 + gains + marks + trashes - in_chain;
+        // Without both halves there is no level, and `level` alone may be less than `in_chain`.
+        let level = (2 * window - 1 + gains + marks + trashes).saturating_sub(in_chain);
         level * gainers.min(gained) + window + fires + self.gain_bound_with(table, 0)
     }
 
@@ -3253,6 +3275,65 @@ mod tests {
             }
         }
         println!("{drawn} kingdoms of pool 58 with no Way: refused {refused:?} of {WAYS_B:?}; worst {worst:?}");
+    }
+
+    /// `TRASH_GAINS` holds every card that hears a trash, and each one is trashed here, or hears a
+    /// Copper trashed, and gains only what its entry allows: a Ducat where it is on offer.
+    #[test]
+    fn every_card_that_hears_a_trash_says_what_it_gains() {
+        use crate::decision::Choice;
+        use crate::selfcheck::kit::{card, Game};
+        let hears = |c: CardId| {
+            let imp = Impl::of(c);
+            let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
+            all.any(|t| t.when == When::Trash)
+        };
+        for r in RUNS.iter().filter(|r| r.on_trash > 0 || hears(r.card)) {
+            let c = r.card;
+            let entry = TRASH_GAINS.iter().find(|e| e.0 == c);
+            let &(_, gains) = entry.unwrap_or_else(|| panic!("{} hears a trash: add it to TRASH_GAINS", c.name()));
+            let landscape = info(c).class == Class::Landscape;
+            let mut piles = vec!["Chapel", "Ducat", "Witch"];
+            piles.extend((!landscape).then(|| c.name()));
+            let on: Vec<&str> = landscape.then(|| c.name()).into_iter().collect();
+            let mut gained = Vec::new();
+            // The card itself is trashed, then a Copper with the card in hand.
+            for target in [Some(c).filter(|_| !landscape), Some(id::COPPER)].into_iter().flatten() {
+                let mut g = Game::traits(&piles, &on, &[]);
+                let held = (!landscape).then_some(c);
+                let hand: Vec<CardId> = [id::CHAPEL, id::COPPER, id::COPPER].into_iter().chain(held).collect();
+                g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+                if c == id::SEWERS {
+                    g.own(P0, c);
+                }
+                let left = |g: &Game| g.s.kinds.slots().map(|k| g.s.count(Loc::Supply, k)).collect::<Vec<_>>();
+                g.action_phase();
+                let before = left(&g);
+                g.play(id::CHAPEL);
+                g.step(card(target));
+                // A window asks under the Action phase too: with no Action left, the Buy phase
+                // is the end of the play.
+                while let Some((_, by, _)) = g.asks() {
+                    if matches!(by, Asker::Turn(p) if p != Phase::Action) {
+                        break;
+                    }
+                    let legal = g.legal();
+                    let picks = legal.iter().copied().filter(|&c| c != Choice::Stop);
+                    let pick = match by {
+                        Asker::Card(id::CHAPEL) => Choice::Stop,
+                        _ if legal.contains(&card(id::DUCAT)) => card(id::DUCAT),
+                        _ => picks.chain([Choice::Stop]).next().expect("a choice"),
+                    };
+                    g.step(pick);
+                }
+                let slots = g.s.kinds.slots().zip(before).zip(left(&g));
+                gained.extend(slots.filter(|((_, had), has)| has < had).map(|((k, _), _)| g.s.id(k)));
+            }
+            for &d in &gained {
+                assert!(gains.is_some_and(|may| may(d)), "{} gains {}: say so in TRASH_GAINS", c.name(), d.name());
+            }
+            assert_eq!(gains.is_some(), !gained.is_empty(), "{}: its entry and what it did", c.name());
+        }
     }
 
     /// Each play with a group of its own is an effect of its own, as many as the copies can be
