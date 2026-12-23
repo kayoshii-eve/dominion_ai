@@ -2821,6 +2821,23 @@ mod tests {
         assert!(refused.iter().all(|&(_, n)| n * 20 < 20_000), "{refused:?}");
     }
 
+    /// Menagerie's Events beside the cards of pool 52: the kingdoms of pool 61 setup refuses are
+    /// counted, and there is none.
+    #[test]
+    fn menagerie_event_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(61);
+        let (mut refused, mut worst) = (0u32, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::MENAGERIE_EVENTS_POOL);
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(_) => refused += 1,
+            }
+        }
+        println!("20,000 kingdoms of pool 61: refused {refused}; worst accepted stack bound {worst}");
+        assert_eq!(refused, 0);
+    }
+
     /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
     /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
     #[test]
