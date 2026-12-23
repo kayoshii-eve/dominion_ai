@@ -1421,6 +1421,9 @@ expect werewolf_game_encoded "test result: FAILED" \
 expect hex_record_blind_to_the_states "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states & !StateCard::LostInTheWoods\.bit\(\) != want/false/'" \
   "the_hex_record_reports_each_difference"
+expect lost_in_the_woods_returned_as_a_hex_s_state "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ if state != StateCard::LostInTheWoods => Some\(state\)/ => Some(state)/'" \
+  "the_hex_record_reports_each_difference"
 expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
   "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"

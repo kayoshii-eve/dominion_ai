@@ -1215,7 +1215,8 @@ impl HexRecord {
         // A State's rule holds for the turn it is returned in (Dominion-Nocturne-Rules p.10), which
         // the step may have ended: Debt can leave a Buy phase nothing to ask.
         let returned = latest.iter().find_map(|e| match *e {
-            Entry::State { state, taken: false, .. } => Some(state),
+            // The Lost in the Woods goes from one player to the other.
+            Entry::State { state, taken: false, .. } if state != StateCard::LostInTheWoods => Some(state),
             _ => None,
         });
         self.returned = returned.or(self.returned);
@@ -6413,6 +6414,10 @@ mod tests {
         let mut ruled = g.s;
         ruled.turn.flags |= crate::turn::Flag::NoActionBuys.bit();
         assert!(says(record, &ruled, &[]).contains("the turn's rules are"));
+        // A Fool takes the Lost in the Woods from the other player in the step that returns Deluded.
+        let lost = |player, taken| Entry::State { player, state: StateCard::LostInTheWoods, taken };
+        let deluded = Entry::State { player: P0, state: StateCard::Deluded, taken: false };
+        assert_eq!(says(holder, &ruled, &[lost(P1, false), lost(P0, true), deluded]), "");
         let night = g.s.decision().expect("Night");
         let mut bought = record;
         bought.see(&g.s, night, card(id::VILLAGE));
