@@ -1361,6 +1361,18 @@ mod tests {
         assert!(names > 0, "no Wishing Well was played");
     }
 
+    /// Obelisk's pile is drawn at setup in front of both players: each log holds that draw.
+    #[test]
+    fn obelisks_draw_is_in_both_players_logs() {
+        let kingdom = Kingdom::from_names(&["Village", "Smithy"], &["Obelisk"]).expect("cards setup accepts");
+        let (log, ..) = recorded_in(kingdom, Rng::new(1), 1);
+        for v in [P0, P1] {
+            let seen = log.seen_by(v).expect("replays");
+            let drawn = |e: &&Entry| matches!(e, Entry::Fate { deck: FateDeck::ObeliskPiles, .. });
+            assert_eq!(seen.entries().iter().filter(drawn).count(), 1, "{v:?}");
+        }
+    }
+
     /// Derived exactly: the log `GameLog::seen_by` replays is the one built while the game ran,
     /// for each player, also with one draw in three left out of the log (the fallback deals the
     /// same cards). And it is no `GameLog`: of the other player's choices only a name said aloud

@@ -73,4 +73,13 @@ mod tests {
         assert_eq!(g.count(Loc::Supply, id::CURSED_GOLD), 0);
         assert!(!g.s.from_empty_pile(k));
     }
+
+    /// A Horse's pile lies beside the Supply: emptied, it is no empty Supply pile.
+    #[test]
+    fn an_empty_pile_beside_the_supply_gives_nothing() {
+        let mut g = game(&["Supplies"], &[id::HORSE]);
+        empty(&mut g, id::HORSE);
+        assert_eq!(g.count(Loc::Supply, id::HORSE), 0);
+        assert_eq!(g.landmark_vp()[0], 0);
+    }
 }

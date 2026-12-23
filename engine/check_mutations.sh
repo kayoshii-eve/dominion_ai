@@ -2138,6 +2138,9 @@ expect obelisk_chooses_a_pile_that_is_no_action "test result: FAILED" \
 expect obelisk_one_point_a_card "test result: FAILED" \
   "edit src/cards/empires/obelisk.rs 's/2 \* s\.owned_of/s.owned_of/'" \
   "cards::empires::obelisk::"
+expect obelisk_draw_left_out_of_the_logs "test result: FAILED" \
+  "edit src/view.rs 's/(self\.acts\.push\(Act::Fate \{ deck, index \}\);)/if deck != FateDeck::ObeliskPiles { \$1 }/'" \
+  "obelisks_draw_is_in_both_players_logs"
 expect obelisk_game_encoded "test result: FAILED" \
   "edit src/encode.rs 's/if in_game\(\&id::OBELISK\)/if false/'" \
   "the_encoding_refuses_obelisk_for_its_pile"
@@ -2152,6 +2155,9 @@ expect tower_counts_victory_piles "test result: FAILED" \
   "cards::empires::tower::"
 expect tower_counts_piles_with_cards_left "test result: FAILED" \
   "edit src/cards/empires/tower.rs 's/ \&\& s\.from_empty_pile\(k\)//'" \
+  "cards::empires::tower::"
+expect tower_counts_piles_beside_the_supply "test result: FAILED" \
+  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.find\(holds\)/.find(holds)/'" \
   "cards::empires::tower::"
 expect triumphal_arch_scores_the_first "test result: FAILED" \
   "edit src/cards/empires/triumphal_arch.rs 's/i16::from\(second\)/i16::from(most)/'" \
