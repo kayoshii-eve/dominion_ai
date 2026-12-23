@@ -11,7 +11,7 @@
 
 use core::cell::Cell;
 
-use super::{reckless_pile, TRIGGERS};
+use super::{goes_on_around, reckless_pile, TRIGGERS};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
@@ -82,13 +82,18 @@ struct Followed {
 }
 
 impl Followed {
-    /// `curses` is what the Supply holds at the end of the play.
-    fn close(self, curses: u8) -> Option<String> {
-        let n = match self.card {
+    /// The cards it draws by its text.
+    fn draws(&self) -> u16 {
+        match self.card {
             id::HIDEOUT => 1,
             id::SCHOLAR => 7,
             _ => 3,
-        };
+        }
+    }
+
+    /// `curses` is what the Supply holds at the end of the play.
+    fn close(self, curses: u8) -> Option<String> {
+        let n = self.draws();
         let name = self.card.name();
         if self.drawn > n || (self.drawn < n && self.left) {
             return Some(format!("{name} drew {} cards, {n} by its text", self.drawn));
@@ -303,6 +308,10 @@ impl Tallies {
                     let Some(f) = &mut self.open else { continue };
                     match (f.card, verb) {
                         (_, Verb::Shuffle) => {}
+                        // Past its own cards, the draw is that of the card around it.
+                        (_, Verb::Draw) if own && f.drawn == f.draws() && goes_on_around(before, f.card) => {
+                            f.drew_all = true;
+                        }
                         (_, Verb::Draw) if own && !f.drew_all => {
                             f.drawn += count;
                             f.left = left > 0;

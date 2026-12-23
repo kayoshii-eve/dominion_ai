@@ -1614,10 +1614,11 @@ impl TrashRecord {
     }
 
     fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
-        // A Horn of Plenty is played from the hand: in the Treasure phase or by King's Cache.
+        // A Horn of Plenty is played from the hand, in the Treasure phase or by King's Cache, or
+        // from the discard pile by Courier.
         let plays = match d.kind.asker {
             Asker::Turn(_) => true,
-            Asker::Card(by) => plays_picked(by, d.kind.step).is_some(),
+            Asker::Card(by) => by == id::COURIER || plays_picked(by, d.kind.step).is_some(),
         };
         self.horn_out &= !(plays && c == Choice::Card(id::HORN_OF_PLENTY));
         let Asker::Card(by) = d.kind.asker else { return };
@@ -3277,14 +3278,19 @@ pub(crate) fn mate_left(before: &State, s: &State) -> bool {
 /// the game ended (a turn that ends the game keeps its number after its Clean-up), or a card
 /// around the play had still to follow its instructions again (Reckless) or to be played again.
 pub(crate) fn ran_on(before: &State, s: &State, card: CardId) -> bool {
-    let again = |f: &Frame| match f {
+    s.turn.number != before.turn.number || s.status().over().is_some() || goes_on_around(before, card)
+}
+
+/// Whether a card around the play of `card` has still to follow its instructions again (Reckless)
+/// or to be played again when that play is done.
+pub(crate) fn goes_on_around(before: &State, card: CardId) -> bool {
+    before.stack.as_slice().iter().any(|f| match f {
         Frame::Engine(EngineFrame::Playing { me, follow, .. }) => *follow > 0 && before.id(me.card()) != card,
         Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
             *plays_left > 0 && before.id(me.card()) != card
         }
         _ => false,
-    };
-    s.turn.number != before.turn.number || s.status().over().is_some() || before.stack.as_slice().iter().any(again)
+    })
 }
 
 /// The cards whose hook plays a Supply card where it lies, once in each of their plays (Band of
@@ -7853,6 +7859,24 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// Two plays of a Courier each play a Horn of Plenty from the discard pile, with no decision
+    /// of the turn between them: each trashes its own card.
+    #[test]
+    fn each_horn_of_plenty_a_courier_plays_is_counted() {
+        use crate::selfcheck::kit::*;
+        let (horn, estate) = (card(id::HORN_OF_PLENTY), card(id::ESTATE));
+        let mut g = Game::new(&["Throne Room", "Courier", "Horn of Plenty"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::COURIER], &[id::HORN_OF_PLENTY; 2], &[], &[]);
+        g.action_phase();
+        let mut record = super::TrashRecord { before: g.size(Loc::Trash).into(), ..Default::default() };
+        for c in [card(id::THRONE_ROOM), card(id::COURIER), horn, estate, horn, estate] {
+            record.see(g.s.turn.kind, g.s.decision().expect("a decision"), c);
+            g.step(c);
+        }
+        assert_eq!(record.by, [2, 0]);
+        assert_eq!(record.differs(&g.s, [0, 0]), None);
+    }
+
     /// A Coin of the Realm is called between a Throne Room's two plays of a Hunting Lodge: the
     /// step that calls it runs the second play too, and both give their Actions.
     #[test]
@@ -7986,6 +8010,18 @@ mod tests {
             g.action_phase();
             let (game, _) = checked(g, &then.iter().map(|&c| kit::card(c)).collect::<Vec<_>>(), 1);
             assert_eq!(game.failure, None, "{held:?}");
+        }
+        // A Reckless Shop around them draws once more in the step that ends them.
+        for (card, then) in [(scholar, vec![]), (witch, vec![curse])] {
+            let piles = ["Shop", "Scholar", "Old Witch"];
+            let mut g = kit::Game::traits(&piles, &["Reckless"], &[("Reckless", "Shop")]);
+            g.arrange(Player::P0, &[id::SHOP, card], &[copper; 12], &[], &[]);
+            g.arrange(Player::P1, &[curse], &[copper; 5], &[], &[]);
+            g.action_phase();
+            g.drain(curse, g.count(Loc::Supply, curse));
+            let script = [&[id::SHOP, card][..], &then].concat();
+            let (game, _) = checked(g, &script.into_iter().map(kit::card).collect::<Vec<_>>(), 1);
+            assert_eq!(game.failure, None, "{}", card.name());
         }
         // A Debt paid off with a Copper, between the Scholar and the Buy.
         let mut g = kit::Game::with(&piles, Rules::default(), 17);

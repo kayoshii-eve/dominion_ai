@@ -1906,7 +1906,7 @@ expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
   "a_trash_of_the_next_turn_is_not_the_hexes"
 
 expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\) \|\| before\.stack/ || before.stack/'" \
+  "edit src/selfcheck.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\) \|\| goes_on/ || goes_on/'" \
   "a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it"
 
 expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
@@ -2203,6 +2203,12 @@ expect allies_record_counts_an_innkeeper_with_what_follows "test result: FAILED"
 expect hex_record_refuses_a_treasure_a_card_plays_at_night "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \&\& !called \&\& !by_a_card/ \&\& !called/'" \
   "a_courier_plays_a_treasure_at_night"
+expect trash_record_misses_a_horn_of_plenty_by_courier "test result: FAILED" \
+  "edit src/selfcheck.rs 's/by == id::COURIER \|\| plays_picked/plays_picked/'" \
+  "each_horn_of_plenty_a_courier_plays_is_counted"
+expect followed_record_counts_the_draw_of_a_shop_around "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/ \&\& goes_on_around\(before, f\.card\)/ \&\& false/'" \
+  "hideout_scholar_and_old_witch_are_followed"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if false \&\& mate_left(before, s) {/'" \
   "a_first_mate_that_draws_up_is_not_a_wrong_count"
