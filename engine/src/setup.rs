@@ -801,9 +801,10 @@ const DRUID_BOONS: usize = 3;
 
 /// A kingdom pile of several kinds, in the order every player knows.
 struct ColumnPile {
-    /// Each kind from the top down and its copies in a two-player game. The first names the pile
-    /// in a `Kingdom`.
-    cards: &'static [(CardId, u8)],
+    /// Each kind from the top down. The first names the pile in a `Kingdom`.
+    kinds: &'static [CardId],
+    /// The copies of each kind in a two-player game.
+    copies: u8,
     /// The types of the pile's heading card, where they are not those of the card on top at setup.
     types: Option<Types>,
 }
@@ -812,33 +813,33 @@ struct ColumnPile {
 /// a row in `RUNS` for each of its cards, and the first card's name to its pool; the kingdom, the
 /// bounds and the zones read the pile from here.
 const COLUMN_PILES: [ColumnPile; 3] = [
-    ColumnPile { cards: &[(id::SETTLERS, 5), (id::BUSTLING_VILLAGE, 5)], types: None },
-    ColumnPile { cards: &[(id::PATRICIAN, 5), (id::EMPORIUM, 5)], types: None },
+    ColumnPile { kinds: &[id::SETTLERS, id::BUSTLING_VILLAGE], copies: 5, types: None },
+    ColumnPile { kinds: &[id::PATRICIAN, id::EMPORIUM], copies: 5, types: None },
     // One of each with two players; the heading card is a Victory and a Castle and no Treasure
     // (Dominion-Empires-Rules p.5).
     ColumnPile {
-        cards: &[
-            (id::HUMBLE_CASTLE, 1),
-            (id::CRUMBLING_CASTLE, 1),
-            (id::SMALL_CASTLE, 1),
-            (id::HAUNTED_CASTLE, 1),
-            (id::OPULENT_CASTLE, 1),
-            (id::SPRAWLING_CASTLE, 1),
-            (id::GRAND_CASTLE, 1),
-            (id::KINGS_CASTLE, 1),
+        kinds: &[
+            id::HUMBLE_CASTLE,
+            id::CRUMBLING_CASTLE,
+            id::SMALL_CASTLE,
+            id::HAUNTED_CASTLE,
+            id::OPULENT_CASTLE,
+            id::SPRAWLING_CASTLE,
+            id::GRAND_CASTLE,
+            id::KINGS_CASTLE,
         ],
+        copies: 1,
         types: Some(Types::VICTORY.with(Types::CASTLE)),
     },
 ];
 
-/// The pile of several kinds that holds `c`.
 fn column_pile(c: CardId) -> Option<&'static ColumnPile> {
-    COLUMN_PILES.iter().find(|p| p.cards.iter().any(|&(k, _)| k == c))
+    COLUMN_PILES.iter().find(|p| p.kinds.contains(&c))
 }
 
 /// The card that names the kingdom pile of `c`: `c` itself, or the first of a pile of several kinds.
 fn heading(c: CardId) -> CardId {
-    column_pile(c).map_or(c, |p| p.cards[0].0)
+    column_pile(c).map_or(c, |p| p.kinds[0])
 }
 
 /// The types of the pile that `heading` names, for what asks for a kind of pile.
@@ -850,8 +851,8 @@ pub(crate) fn pile_types(heading: CardId) -> Types {
 /// players (Dominion2nd p.3), Rats 20 (Dominion-Rules-DarkAges p.9), Port 12
 /// (Dominion-Adventures-Rules p.14), and one of several kinds what `COLUMN_PILES` says.
 fn kingdom_pile_size(c: CardId) -> u8 {
-    if let Some(&(_, n)) = column_pile(c).and_then(|p| p.cards.iter().find(|&&(k, _)| k == c)) {
-        n
+    if let Some(p) = column_pile(c) {
+        p.copies
     } else if c == id::RATS {
         20
     } else if c == id::PORT {
@@ -869,10 +870,9 @@ fn pile_size(c: CardId) -> u8 {
 }
 
 /// The kinds of the kingdom pile that `pile` names, from the top down.
-fn kinds_in_pile(pile: CardId) -> impl Iterator<Item = CardId> {
-    let column = column_pile(pile).map_or(&[][..], |p| p.cards);
-    let alone = column.is_empty().then_some(pile);
-    alone.into_iter().chain(column.iter().map(|&(c, _)| c))
+fn kinds_in_pile(pile: &CardId) -> &[CardId] {
+    // Setup walks the kinds many times a game, and a pile is named by its first kind.
+    COLUMN_PILES.iter().find(|p| p.kinds[0] == *pile).map_or(core::slice::from_ref(pile), |p| p.kinds)
 }
 
 /// The cards of a pile beside the Supply.
@@ -1048,7 +1048,7 @@ impl Kingdom {
 
     /// The kinds of the kingdom piles, pile by pile and from the top down.
     fn kingdom_kinds(&self) -> impl Iterator<Item = CardId> + '_ {
-        self.piles.as_slice().iter().flat_map(|&pile| kinds_in_pile(pile))
+        self.piles.as_slice().iter().flat_map(kinds_in_pile).copied()
     }
 
     /// Whether a kingdom pile holds copies of `c`.
@@ -1060,7 +1060,7 @@ impl Kingdom {
     fn follows_twice(&self) -> impl Iterator<Item = CardId> + '_ {
         let twice = |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.follow > 1);
         let on = self.traits.as_slice().iter().filter(move |&&(t, _)| twice(t));
-        on.flat_map(|&(_, pile)| kinds_in_pile(pile))
+        on.flat_map(|(_, pile)| kinds_in_pile(pile)).copied()
     }
 
     /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
@@ -1201,7 +1201,7 @@ impl Kingdom {
     }
 
     fn may_inherit(&self, c: CardId) -> bool {
-        let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| kinds_in_pile(pile).any(|k| k == c));
+        let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
         // Highway takes a coin off each time it is played, so it puts no limit on the reach.
         let highway = self.has(id::HIGHWAY);
@@ -1516,7 +1516,7 @@ impl Kingdom {
             match column_pile(c) {
                 None => zones.add_pile(slot_of(c), true),
                 Some(p) if heading(c) == c => {
-                    zones.add_column(&p.cards.iter().map(|&(k, n)| (slot_of(k), n)).collect::<Vec<_>>())
+                    zones.add_column(&p.kinds.iter().map(|&k| (slot_of(k), p.copies)).collect::<Vec<_>>())
                 }
                 Some(_) => {}
             }
