@@ -2306,7 +2306,7 @@ impl OwedRecord {
                 Act::Took(id::CURSED_VILLAGE) | Act::Lost => {
                     let f = fates.next().expect("as many as the acts");
                     // A draw of the Boon's takes the -1 Card token.
-                    if f.left < 0 {
+                    if f.left < 0 || f.token {
                         less(1);
                     }
                     (hand, left) = (hand + f.hand, left + f.left);

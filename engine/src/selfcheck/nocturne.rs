@@ -253,6 +253,10 @@ impl NocturneRecord {
                 }
             }
         }
+        // March plays in the Buy phase, and the turn can end with no decision of its own after it.
+        if s.turn.number != before.turn.number {
+            (self.village, self.hero) = (None, None);
+        }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if !matches!(asks, None | Some((Asker::Turn(Phase::Action | Phase::Treasure | Phase::Buy | Phase::Night), 0))) {
             return None;

@@ -76,6 +76,8 @@ pub(super) struct Added {
     pub(super) coins: i64,
     pub(super) hand: i64,
     pub(super) left: i64,
+    /// The -1 Card token took a card of the gift's draw.
+    pub(super) token: bool,
 }
 
 /// A Boon or Hex received, or a card gained that brings another, with the moves it has still to
@@ -103,6 +105,8 @@ pub(super) struct Beside {
     /// The same for the turn before.
     pub(super) of_last_turn: Vec<(Player, Added)>,
     open: Vec<Open>,
+    /// How many of them were open when the choice of the step was made.
+    older: usize,
     /// The River's Gifts of the turn in progress when the step ended the one before.
     next_rivers: Option<[u16; Player::COUNT]>,
     /// The card that asked for the choice of the step.
@@ -136,6 +140,7 @@ impl Beside {
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
         }
+        self.older = self.open.len();
         if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.conclaves.push(s.stack.as_slice().len() - 1);
         }
@@ -230,6 +235,7 @@ impl Beside {
         }
         self.of_turn.push((player, Added::default()));
         let place = Some(self.of_turn.len() - 1);
+        now.token = lost > 0 && MOVES.iter().any(|m| m.0 == fate && m.1.iter().any(|x| x.verb == Verb::Draw));
         self.add(player, place, now);
         if let Some(&(by, to_come)) = MOVES.iter().find(|m| m.0 == fate) {
             let mut to_come = to_come.to_vec();
@@ -246,6 +252,7 @@ impl Beside {
             a.coins += more.coins;
             a.hand += more.hand;
             a.left += more.left;
+            a.token |= more.token;
         };
         to(&mut self.added[player.index()]);
         if let Some(i) = place {
@@ -275,8 +282,12 @@ impl Beside {
         };
         let fits =
             |m: &Moves| m.verb == verb && count <= m.most && m.card.is_none_or(|c| cards.iter().all(|&x| x == c));
+        let (asked, older) = (self.asked, self.older);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
-            let its = |m: &Moves| fits(m) && (m.card.is_some() || answers.is_none_or(|by| by == o.by));
+            // What a Hex of an earlier step left open takes no gain of another card's choice.
+            let theirs = i < older && asked.is_some_and(|by| by != o.by);
+            let gains = |m: &Moves| !(theirs && m.verb == Verb::Gain) && answers.is_none_or(|by| by == o.by);
+            let its = |m: &Moves| fits(m) && (m.card.is_some() || gains(m));
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             Some((i, at))
         });
