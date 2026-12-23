@@ -807,9 +807,10 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::TopToWaiting { player: group.owner(), group })
     }
 
-    /// The picked cards in play, face down into `group` (Crypt).
-    pub(crate) fn set_aside_played(&mut self, group: Group, sel: Selection) -> Spent {
-        self.step(Step::SetAsidePlayed { player: group.owner(), group });
+    /// The picked cards, of the group owner's hand (Gear) or cards in play (Crypt), face down
+    /// into `group`.
+    pub(crate) fn set_aside_selected(&mut self, group: Group, sel: Selection) -> Spent {
+        self.step(Step::SetAsideSelected { from: sel.from, group });
         Spent::of(sel)
     }
 

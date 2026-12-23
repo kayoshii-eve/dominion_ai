@@ -554,9 +554,9 @@ pub(crate) enum Step {
         player: Player,
         group: Group,
     },
-    /// The selected cards in play to a group, face down.
-    SetAsidePlayed {
-        player: Player,
+    /// The selected cards of the hand or in play to a group, face down.
+    SetAsideSelected {
+        from: Loc,
         group: Group,
     },
     /// Every card of a group back to its owner's hand.
@@ -2168,8 +2168,9 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             apply(s, player, Move::TopToWaiting(group), chance)
         }
-        Step::SetAsidePlayed { player, group } => {
-            let o = apply(s, player, Move::PlayToWaiting(group), chance);
+        Step::SetAsideSelected { from, group } => {
+            let player = group.owner();
+            let o = apply(s, player, Move::SelectedToWaiting(from, group), chance);
             s.zones.clear_selected(player);
             o
         }

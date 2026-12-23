@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 222] = [
+const RUNS: [Runs; 225] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -423,6 +423,11 @@ const RUNS: [Runs; 222] = [
     row(id::TREASURE_MAP, 2, 4, 0).trashes(1),
     // The draw, the Action, the pick: its move runs alone. Next turn: the pick, whose move does.
     row(id::HAVEN, 3, 1, 0).starts(1).pins(1),
+    // Set-aside groups. Archive's `PLAY`: the Action, three cards from the deck, the `then`; its
+    // answer and the strand. Gear: the draw and the pick; its moves. Crypt: the pick; its move.
+    row(id::ARCHIVE, 5, 2, 0).starts(1).pins(1),
+    row(id::GEAR, 2, 2, 0).starts(1).pins(1),
+    row(id::CRYPT, 1, 1, 0).starts(1).pins(1),
     // Plunder. The ask; its answer's gain and window.
     row(id::SILVER_MINE, 1, 2, 0),
     row(id::TOOLS, 1, 2, 0),
@@ -878,26 +883,70 @@ impl Kingdom {
         Ok(())
     }
 
-    /// Most cards that wait set aside at once, both players' together: one for each time a
-    /// Haven's instructions were followed and its half has not run. Each Haven in play was played
-    /// once from where it lay, twice by a Throne Room or three times by a King's Court, and once
-    /// more by each Royal Carriage;
-    /// Reckless follows the instructions twice in each. No card plays a Duration where it lies.
-    pub(crate) fn waiting_bound(&self) -> usize {
+    /// The most plays of the kingdom pile of `c` whose effects can wait at once, both players'
+    /// together, without the replays of Royal Carriage, which are counted once for all cards
+    /// (`replays`): each card in play was played once from where it lay, twice by a Throne Room
+    /// or three times by a King's Court, and Reckless follows the instructions twice in each. No
+    /// card plays a Duration where it lies, and only an Action is played more than once.
+    fn waiting_plays(&self, c: CardId) -> usize {
         let has = |c: CardId| self.piles.as_slice().contains(&c);
-        if !has(id::HAVEN) {
+        if !has(c) {
             return 0;
         }
-        let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
-        let each = if has(id::KINGS_COURT) {
+        let each = if !info(c).types.has(Types::ACTION) {
+            1
+        } else if has(id::KINGS_COURT) {
             3
         } else if has(id::THRONE_ROOM) {
             2
         } else {
             1
         };
-        let plays = copies(id::HAVEN) * each + copies(id::ROYAL_CARRIAGE);
-        plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
+        kingdom_pile_size(c) as usize * each * self.times_followed(c)
+    }
+
+    fn times_followed(&self, c: CardId) -> usize {
+        if self.follows_twice() == Some(c) {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The most cards or entries the replays of Royal Carriage add: one replay a copy, of the
+    /// card that adds the most of `per_play`.
+    fn replays(&self, per_play: &[(CardId, usize)]) -> usize {
+        if !self.piles.as_slice().contains(&id::ROYAL_CARRIAGE) {
+            return 0;
+        }
+        let in_game = per_play.iter().filter(|&&(c, _)| self.piles.as_slice().contains(&c));
+        let most = in_game.map(|&(c, n)| n * self.times_followed(c)).max().unwrap_or(0);
+        most * kingdom_pile_size(id::ROYAL_CARRIAGE) as usize
+    }
+
+    /// Most cards that wait set aside at once, both players' together. Haven holds one card a
+    /// play and Gear two. An Archive holds two once it has taken the first of its three, and one
+    /// play at a time holds the third. Crypt can hold every Treasure of the game that is no
+    /// Duration.
+    pub(crate) fn waiting_bound(&self) -> usize {
+        const PER_PLAY: [(CardId, usize); 3] = [(id::HAVEN, 1), (id::GEAR, 2), (id::ARCHIVE, 2)];
+        let has = |c: CardId| self.piles.as_slice().contains(&c);
+        let played: usize = PER_PLAY.iter().map(|&(c, n)| self.waiting_plays(c) * n).sum();
+        let third = has(id::ARCHIVE) as usize;
+        let crypt = if has(id::CRYPT) { self.treasures() } else { 0 };
+        played + self.replays(&PER_PLAY) + third + crypt
+    }
+
+    /// At least as many as the Treasures of the game that are no Duration, starting decks
+    /// counted.
+    fn treasures(&self) -> usize {
+        let treasure = |c: &CardId| info(*c).types.has(Types::TREASURE) && !info(*c).types.has(Types::DURATION);
+        let count = |c: CardId| {
+            let base = BASE.iter().chain([&POTIONS]).find(|&&(b, _)| b == c);
+            base.map_or_else(|| kingdom_pile_size(c), |&(_, n)| n) as usize
+        };
+        let kinds: usize = self.kinds().into_iter().filter(treasure).map(count).sum();
+        kinds + Player::COUNT * STARTING_COPPER as usize
     }
 
     /// Whether the kingdom has Inheritance.
@@ -1314,16 +1363,22 @@ impl Kingdom {
     /// whatever card registered them, so a kingdom with a kind that holds (Outpost) adds one per
     /// player. A play that follows its instructions twice (Reckless) registers the same entries
     /// again, which merge.
+    ///
+    /// The later effect of a play with its own group (Archive, Gear, Crypt) names the group, so
+    /// no two merge: one entry for each play that can wait at once.
     pub(crate) fn pending_bound(&self) -> usize {
         self.pending_bound_in(&RUNS)
     }
 
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
+        const GROUPS: [(CardId, usize); 3] = [(id::ARCHIVE, 1), (id::GEAR, 1), (id::CRYPT, 1)];
         let mut kinds = self.bounded();
         kinds.extend(self.ways());
-        let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
+        let merged = kinds.iter().filter(|&&c| GROUPS.iter().all(|&(g, _)| g != c));
+        let later: usize = merged.filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
-        (later + holds) * Player::COUNT
+        let groups: usize = GROUPS.iter().map(|&(c, n)| self.waiting_plays(c) * n).sum();
+        (later + holds) * Player::COUNT + groups + self.replays(&GROUPS[..2])
     }
 
     /// In-play records that cannot settle at once (`Zones::pinned`): busy, acting as another

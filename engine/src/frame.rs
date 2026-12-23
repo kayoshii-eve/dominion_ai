@@ -14,7 +14,7 @@ use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
     Treasures, TurnKind, When, Window,
 };
-use crate::zones::{Counts, Loc, PlayRef};
+use crate::zones::{Counts, Group, Loc, PlayRef};
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
 /// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
@@ -503,6 +503,9 @@ impl Public for Player {}
 
 impl Public for u8 {}
 
+/// Which effects wait is public, so the group a card lies in is too.
+impl Public for Group {}
+
 impl Public for bool {}
 
 impl<T: Public> Public for Option<T> {
@@ -634,7 +637,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ }
         | Step::TopToWaiting { player: _, group: _ }
-        | Step::SetAsidePlayed { player: _, group: _ }
+        | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
         | Step::StrandGroup { group: _ } => {}
         Step::Replay { target, by } => {

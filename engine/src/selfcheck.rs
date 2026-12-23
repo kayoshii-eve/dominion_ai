@@ -312,7 +312,8 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 185] = joined(
+pub const EVERY_CARD: [&str; 188] = joined(
+    &joined::<185>(
     &joined::<174>(
         &joined::<162>(
             &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
@@ -320,8 +321,15 @@ pub const EVERY_CARD: [&str; 185] = joined(
         ),
         &PROSPERITY,
     ),
-    &CORNUCOPIA,
+        &CORNUCOPIA,
+    ),
+    &SET_ASIDE_GROUPS,
 );
+
+const SET_ASIDE_GROUPS: [&str; 3] = ["Archive", "Gear", "Crypt"];
+
+/// `INTRIGUE_POOL` and the three cards whose plays set aside a group of their own: pool 60.
+pub const GROUP_POOL: [&str; 80] = joined(&INTRIGUE_POOL, &SET_ASIDE_GROUPS);
 
 const BATCH_ONE: [&str; 108] = joined(
     &joined::<99>(
@@ -490,7 +498,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52 and Archive, Gear and Crypt (60,
+/// `GROUP_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -519,6 +528,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
+        60 => Some(&GROUP_POOL),
         _ => None,
     }
 }

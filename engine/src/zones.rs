@@ -838,9 +838,9 @@ pub(crate) enum Move {
     Return(Slot, Group),
     /// Deck top to a waiting effect's group, face down. Owner.
     TopToWaiting(Group),
-    /// The selected cards of the player's in play to a group, face down. Which cards left play is
-    /// public.
-    PlayToWaiting(Group),
+    /// The selected cards of `from`, the player's hand or cards in play, to a group, face down.
+    /// Owner from hand; which cards left play is public.
+    SelectedToWaiting(Loc, Group),
     /// Every card of a group to hand. Owner: the other player's marks go with the cards.
     ReturnGroup(Group),
     /// Every card of a group to those no effect brings back. Owner, as `ReturnGroup`.
@@ -882,6 +882,7 @@ impl Move {
             | Move::SetAsideDown(..)
             | Move::Return(..)
             | Move::TopToWaiting(_)
+            | Move::SelectedToWaiting(Loc::Hand(_), _)
             | Move::ReturnGroup(_)
             | Move::StrandGroup(_)
             | Move::AsideToDeck(_, false)
@@ -913,7 +914,7 @@ impl Move {
             | Move::ReturnFromPlay(..)
             | Move::Inherit(_)
             | Move::ToMat(..)
-            | Move::PlayToWaiting(_) => Vis::Public,
+            | Move::SelectedToWaiting(..) => Vis::Public,
         }
     }
 }
@@ -1193,7 +1194,7 @@ impl Zones {
                 self.mv(at, card, Loc::Hand(p), l, pick)
             }
             Move::TopToWaiting(group) => self.from_deck(p, 0, Loc::Waiting(group), l, pick),
-            Move::PlayToWaiting(group) => self.many(p, Loc::InPlay(p), Loc::Waiting(group), l, pick),
+            Move::SelectedToWaiting(from, group) => self.many(p, from, Loc::Waiting(group), l, pick),
             Move::ReturnGroup(group) => self.empty_group(group, Loc::Hand(p), l, pick),
             Move::StrandGroup(group) => self.empty_group(group, Loc::Stranded(p), l, pick),
             Move::LookMat(at) => {
