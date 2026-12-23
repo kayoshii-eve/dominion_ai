@@ -416,7 +416,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 
 ## 受け入れた交換条件
 
-- 状態は 17,392 バイトで、案 B の 2,860 バイトの約 6.1 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、山札の位置、場の記録、保留効果、追加ターンの容量に、上限での扱いが決まり、入れ子の使用とその残る理由を表せる。複製の時間は「フレームの積みの大きさと、測った費用」にある。
+- 状態は 17,904 バイトで、案 B の 2,860 バイトの約 6.3 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、山札の位置、場の記録、保留効果、追加ターンの容量に、上限での扱いが決まり、入れ子の使用とその残る理由を表せる。複製の時間は「フレームの積みの大きさと、測った費用」にある。
 - 同じ種類のカードを区別しない区画を受け入れる。代わりに状態が小さく、山札の順番が引くまで存在せず、ログの再生が1枚ずつの引きでできる。
 - 複数枚の選択は決定の数が増える（Militia で2枚捨てるなら2回）。代わりに行動空間が 792 の固定長で、組み合わせごとに道が1本になる。
 - 全部の効果が手順なので、フックの中で自分の手順の結果を読めない。読むには続きを登録する。代わりに、書いた順が実行の順になり、後の拡張で割り込みや置き換えの窓を足しても、カードの形が変わらない。
@@ -516,7 +516,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 
 ### 観測の形
 
-`Observation` は、見えないものを抜いた `State`（`masked`）と、次のものを持つ。大きさは 17,452 バイトである。
+`Observation` は、見えないものを抜いた `State`（`masked`）と、次のものを持つ。大きさは 18,040 バイトである。
 
 - `unknown`: 相手の札のうち、手札、捨て札、山札のどこにあるかが見る側に分からないもの（種類ごとの枚数）。手札と捨て札から印の分を引いたものと、見る側が見ていない山札の位置と、山札の未知の部分の合計である。これは公開の出来事だけで決まる。相手の手札、山札、捨て札を合わせた中身は、出入りが全部公開なので見る側に分かり、`unknown` はそこから印と見た位置を引いた残りだからである。
 - `hidden_hand` と `hidden_discard`: そのうち手札と捨て札にある枚数。
@@ -1433,20 +1433,20 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 ## サイズの測り方
 
-型の大きさは `std::mem::size_of` で測る。`State` と `Observation` は `cd engine && cargo run --release --locked --example speed -- state 33 200 40 1` の `sizes` 行に出る。ほかの型は `cargo test --release --locked --lib print_sizes -- --nocapture` で測った（テスト用の欄があるので、その `State` は 17,394 バイトで、表の値より 2 多い）。
+型の大きさは `std::mem::size_of` で測る。`State` と `Observation` は `cd engine && cargo run --release --locked --example speed -- state 33 200 40 1` の `sizes` 行に出る。ほかの型は `cargo test --release --locked --lib print_sizes -- --nocapture` で測った（どちらのビルドでも `State` は同じ大きさである）。
 
 脇の札の2つの表（`Zones::waiting` と `Pending::groups`）の費用は、`cargo build --release --example speed` の後の `/usr/bin/time -l target/release/examples/speed state 33 200 40 1` を、表のない main（342fb4c）とある版（0a829fb）で 5 回ずつ交互に動かした中央値で、命令数が 92.36 億から 94.13 億に 1.9% 増え、`copy_into`（`clone_from`）は 89.8 ns と 88.7 ns で変わらない（時間は共有の機械）。`b.clone_from(&a)` は2つの表の生きている項目だけを写す。命令数の残りの差は、全体の複製と `observe` の分である。
 
 | 型 | 大きさ（バイト） |
 |---|---:|
-| `State` | 17,392 |
-| `Observation` | 17,528 |
-| `Frame`（最大のフレーム、`FRAME_MAX` は 16） | 15 |
-| `Zones`（`WAITING_CAP` = 342 枚） | 7,186 |
+| `State` | 17,904 |
+| `Observation` | 18,040 |
+| `Frame`（最大のフレーム、`FRAME_MAX` は 16） | 16 |
+| `Zones`（`WAITING_CAP` = 342 枚） | 7,260 |
 | `Own`（1人分） | 1,912 |
-| `InPlay`（場の記録 `IN_PLAY_CAP` = 256 件） | 2,240 |
+| `InPlay`（場の記録 `IN_PLAY_CAP` = 256 件） | 2,260 |
 | `Pending`（`PENDING_CAP` = 24 項目、`GROUPS_CAP` = 120 項目） | 2,020 |
-| `Stack`（`STACK_CAP` = 512 フレーム） | 7,682 |
+| `Stack`（`STACK_CAP` = 512 フレーム） | 8,194 |
 | `Deck`（`DECK_CAP` = 1024 位置） | 1,090 |
 | `KindTable` | 256 |
 | `Turn` | 82 |
@@ -1785,5 +1785,5 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 - 新しい山: `COLUMN_PILES` の行、札ごとの `RUNS` の行、自己検査の `selfcheck/columns.rs` の `COLUMNS` の行、プールへの先頭の札の名前を足す。
 - 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。戻る順は、ログの「使った」の行から自分で持つ列で決め、エンジンが戻したと言う順は使わない。`obscheck` は、サンプリングした局面が使った順を保つことを確かめる。植えた誤りは `check_mutations.sh` の `column_` と `crumbling_castle_token_` の行である。
 - 一度に捨てて全部を見せる: Opulent Castle は手札の勝利点の札を先に選び、まとめて捨てる（`Plan::discard_selected_shown`）。1枚ずつの公開の移動をしてから、捨てた時の窓を開く（Q-0421）。
-- 大きさと速さ: 列（`Supply::columns`）と使った順（`InPlay::order` と `InPlay::ordered`、22 バイト）を含めて、`State` は 17,392 バイト（release の `speed state` の `sizes` の行）。王国の札の種類の一覧は `Kingdom::kinds` に1度だけ作る。`speed play 33 3000 1 5` は 633 億命令、`speed play 0 3000 1 5` は 847 億命令である（`/usr/bin/time -l`）。この3つの山のない対局も、`in_supply` が山の一番上を見る分などを払う。その内訳は切り分けていない。
+- 大きさと速さ: 列（`Supply::columns`）と使った順（`InPlay::order` と `InPlay::ordered`、22 バイト）を含めて、`State` は 17,904 バイト（release の `speed state` の `sizes` の行）。王国の札の種類の一覧は `Kingdom::kinds` に1度だけ作る。`speed play 33 3000 1 5` は 633 億命令、`speed play 0 3000 1 5` は 846 億命令である（`/usr/bin/time -l`）。この3つの山のない対局も、`in_supply` が山の一番上を見る分などを払う。その内訳は切り分けていない。
 - 上限（プール 65 の王国 20,000 個、テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。種類は、3つの山を全部入れて最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。

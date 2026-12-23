@@ -2726,7 +2726,7 @@ expect columns_go_back_by_the_records_and_not_the_plays "test result: FAILED" \
   "the_columns_record_follows_the_order_of_play"
 expect order_of_play_lost_in_the_observation "test result: FAILED" \
   "edit src/zones.rs 's/map_or\(0, \|i\| i as u64 \+ 1\)/map_or(0, |_| 1)/; s/(leaves the order with its record\"\) as u8;\n\s*\})/\$1 self.play.order.as_mut_slice().sort_unstable();/'" \
-  "the_order_of_play_is_observed_only_where_it_decides"
+  "obscheck_runs_clean_with_reckless_on_the_columns"
 expect placed_card_settles "test result: FAILED" \
   "edit src/zones.rs 's/\.union\(placed\)/.union({ let _: HostSet = placed; HostSet::EMPTY })/'" \
   "selfcheck_runs_clean_with_reckless_on_the_columns"

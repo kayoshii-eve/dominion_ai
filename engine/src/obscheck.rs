@@ -2782,6 +2782,15 @@ mod tests {
         assert!(other >= r.pairs, "most pairs compare an Action of the other player: {other}\n{r}");
     }
 
+    /// Few piles, so that both kinds of a Reckless pile are often in play at once: a sampled world
+    /// keeps the order they were played in.
+    #[test]
+    fn obscheck_runs_clean_with_reckless_on_the_columns() {
+        const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        let r = run(&Config { games: 150, seed: 65, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+    }
+
     /// A short run of the observation check in a debug build. The CI check runs the release
     /// example over more games.
     #[test]
