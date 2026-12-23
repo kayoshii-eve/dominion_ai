@@ -3913,8 +3913,8 @@ mod play_in_place {
     }
 }
 
-/// The Boon deck's way of receiving a Boon, which no card setup accepts uses yet: the step is run
-/// as a hook would plan it.
+/// The Boon deck's way of receiving a Boon, the step run here by itself, as a card's hook plans
+/// it.
 #[cfg(test)]
 mod boon_tests {
     use super::Step;
