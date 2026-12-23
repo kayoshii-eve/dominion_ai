@@ -48,6 +48,8 @@ pub(super) struct MenagerieRecord {
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
+    /// The Actions of the Coins of the Realm called in this step.
+    called: u8,
     wrong: Option<&'static str>,
 }
 
@@ -86,6 +88,8 @@ impl MenagerieRecord {
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
+            // Called between two plays of one card, the second runs in the step of the call.
+            (Asker::Turn(_), 1, Choice::Card(id::COIN_OF_THE_REALM)) => self.called += 2,
             (Asker::Card(id::SCRAP), 0, Choice::Card(_)) => {
                 if self.scrap.is_some() {
                     self.wrong = Some("a Scrap trashed again with picks of the last still to go");
@@ -226,6 +230,7 @@ impl MenagerieRecord {
         if !way_waits && held.map(|n| n.saturating_sub(to_come)) != self.pile {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
+        let called = std::mem::take(&mut self.called);
         let gives = self.gives.take()?;
         // A step that ran into the next turn has reset the counters, and the rest of a card
         // around this one can add to them after it (Vassal's second pass).
@@ -239,7 +244,7 @@ impl MenagerieRecord {
         let paid = u16::from(c == Choice::PAY_DEBT);
         let has = (s.turn.actions + spent, s.turn.buys, s.turn.coins + paid, silvers(s));
         let due = (
-            before.turn.actions + gives.actions,
+            before.turn.actions + gives.actions + called,
             before.turn.buys + gives.buys,
             before.turn.coins + gives.coins,
             silvers(before).saturating_sub(gives.silvers),

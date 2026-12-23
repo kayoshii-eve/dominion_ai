@@ -1801,6 +1801,10 @@ expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED
   "edit src/selfcheck/prosperity.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\);/;/'" \
   "a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it"
 
+expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/self\.called \+= 2,/self.called += 0,/'" \
+  "a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

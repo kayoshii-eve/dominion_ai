@@ -7207,6 +7207,21 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// A Coin of the Realm is called between a Throne Room's two plays of a Hunting Lodge: the
+    /// step that calls it runs the second play too, and both give their Actions.
+    #[test]
+    fn a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions() {
+        use crate::selfcheck::kit::*;
+        let (throne, lodge, coin) = (id::THRONE_ROOM, id::HUNTING_LODGE, id::COIN_OF_THE_REALM);
+        let mut g = Game::new(&["Throne Room", "Hunting Lodge", "Coin of the Realm"]);
+        g.arrange(P0, &[throne, lodge], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, coin);
+        g.action_phase();
+        let script = [card(throne), card(lodge), Choice::Stop, card(coin)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)
