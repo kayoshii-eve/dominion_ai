@@ -7188,6 +7188,25 @@ mod tests {
         assert_eq!(game.hexes.expect("a Werewolf").counts.trashed, 1);
     }
 
+    /// A Worker's Village played as the game's last card: the turn ends the game in the same
+    /// step and keeps its number, so the counters and the hand are not the play's any more.
+    #[test]
+    fn a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it() {
+        use crate::selfcheck::kit::*;
+        let village = id::WORKERS_VILLAGE;
+        let mut g = Game::new(&["Worker's Village"]);
+        g.arrange(P0, &[village], &[id::PROVINCE], &[id::COPPER; 5], &[]);
+        g.action_phase();
+        g.drain(id::PROVINCE, 7);
+        // With Debt and no coins nothing is left to ask.
+        g.set_debt(P0, 1);
+        let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None; // the arranged cards are not those a game starts with
+        game.step(&mut g.s, card(village), &mut g.rng, &mut Steps::measuring());
+        assert!(g.s.status().over().is_some(), "{:?}", g.asks());
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)

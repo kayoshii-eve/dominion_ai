@@ -279,8 +279,9 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
-    let other_turn = s.turn.number != before.turn.number;
-    if !(direct || repeated) || !counted || other_turn || before.has_way() || reckless_pile(before) == Some(card) {
+    // A turn that ends the game keeps its number after its Clean-up.
+    let ended = s.turn.number != before.turn.number || s.status().over().is_some();
+    if !(direct || repeated) || !counted || ended || before.has_way() || reckless_pile(before) == Some(card) {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));
