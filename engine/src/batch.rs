@@ -1792,6 +1792,7 @@ mod tests {
             "Island",
             "Monument",
             "Native Village",
+            "Obelisk",
             "Ritual",
             "Sacrifice",
             "Salt the Earth",

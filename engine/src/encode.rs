@@ -474,8 +474,9 @@ const NO_FIELD: [(CardId, &str); 6] = [
 /// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
 /// Haven, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
-/// much the costs are lowered. Haggler and Hoard are refused, and Collection by its tokens: no field
-/// holds how many effects of theirs act on a gain of the turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
+/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. Haggler and
+/// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
+/// on a gain of the turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -483,6 +484,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         |&c: &CardId| obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c);
     if let Some(&card) = TOKEN_GIVERS.iter().find(|&c| in_game(c)) {
         return Err(SetupError::NotEncoded { card, why: "encoding version 4 has no field for victory tokens" });
+    }
+    if in_game(&id::OBELISK) {
+        return Err(SetupError::NotEncoded {
+            card: id::OBELISK,
+            why: "encoding version 4 has no field for Obelisk's pile",
+        });
     }
     if obs.druid_boons().next().is_some() {
         return Err(SetupError::NotEncoded {

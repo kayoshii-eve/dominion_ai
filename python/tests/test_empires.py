@@ -5,6 +5,8 @@ for the tokens."""
 import pytest
 
 import dominion as dm
+from dominion import layout
+from dominion._core import card_number
 from dominion.policies import Uniform, choice_of
 
 KINGDOM = [
@@ -48,3 +50,29 @@ def test_a_kingdom_card_that_gives_tokens_is_refused(card):
 def test_an_event_that_gives_tokens_is_refused(event):
     with pytest.raises(Exception, match="victory tokens"):
         dm.Game(KINGDOM, 0, landscapes=[event])
+
+
+@pytest.mark.parametrize(
+    "landmarks",
+    [
+        ["Bandit Fort", "Fountain", "Keep", "Museum", "Orchard"],
+        ["Palace", "Tower", "Triumphal Arch", "Wall", "Wolf Den"],
+    ],
+)
+def test_a_game_with_the_scoring_landmarks_is_played_and_encoded(landmarks):
+    g = dm.Game(KINGDOM, 0, landscapes=landmarks)
+    policy = Uniform(0)
+    for _ in range(20000):
+        if g.over:
+            break
+        g.step(int(policy(None, g.legal_mask()[None])[0]))
+    assert g.over
+    for viewer in (0, 1):
+        row = g.observe(viewer)[0]
+        named = [n for n in layout.get(row, "landscapes") if n >= 0]
+        assert sorted(named) == sorted(card_number(name) for name in landmarks)
+
+
+def test_obelisk_is_refused():
+    with pytest.raises(Exception, match="Obelisk's pile"):
+        dm.Game(KINGDOM, 0, landscapes=["Obelisk"])
