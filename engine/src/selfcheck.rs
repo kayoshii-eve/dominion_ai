@@ -1956,6 +1956,14 @@ impl OwedRecord {
             },
             // Gained in the window by the possessor: the player of the turn draws.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::LOST_CITY)) if kind == TurnKind::Possessed => Act::Drew,
+            // Its draw, noted at the trash, comes where its player puts it: after a Market Square's
+            // reply there is a card to draw.
+            (Asker::Turn(Phase::Start), 1, Choice::Card(id::RATS)) => {
+                if let Some(i) = self.acts.iter().rposition(|&act| act == (number, Act::Drew)) {
+                    self.acts.remove(i);
+                }
+                Act::Drew
+            }
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
@@ -8017,6 +8025,25 @@ mod tests {
         run(&[id::EXPAND], &[c; 8], &[id::EXPAND, id::MONUMENT]);
         run(&[id::FORGE, e], &[e, c, c], &[id::FORGE, e, e, id::SILVER]);
         run(&[id::FORGE, id::GOLD], &[e, c, c], &[id::FORGE, id::GOLD, e]);
+    }
+
+    /// A Rats trashed at the start of a turn with no card to draw: put after the reply of a Market
+    /// Square, its draw finds the Market Square and the Gold.
+    #[test]
+    fn a_rats_draws_after_the_market_square_put_before_it() {
+        use crate::selfcheck::kit::*;
+        for (first, second, hand) in [(id::MARKET_SQUARE, id::RATS, 2), (id::RATS, id::MARKET_SQUARE, 1)] {
+            let mut g = Game::with(&["Rats", "Market Square", "Ratcatcher"], Rules { auto_single: false }, 17);
+            g.arrange(P0, &[], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::RATS, id::MARKET_SQUARE, id::ESTATE], &[], &[], &[]);
+            g.to_mat(P1, id::RATCATCHER);
+            g.until(P0, Phase::Buy);
+            let script = [Choice::Stop, card(id::RATCATCHER), card(id::RATS), card(first), card(second)];
+            let mut ran = g;
+            script.iter().for_each(|&c| ran.step(c));
+            assert_eq!(ran.size(Loc::Hand(P1)), hand, "{first:?} first");
+            assert_eq!(checked(g, &script, 2).0.failure, None, "{first:?} first");
+        }
     }
 
     /// A Mining Village kept at its offer stays in play, so its end is a window a Royal Carriage
