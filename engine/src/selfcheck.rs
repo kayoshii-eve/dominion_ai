@@ -38,6 +38,8 @@ mod names;
 mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
+#[path = "selfcheck/villages.rs"]
+mod villages;
 
 pub use alone::game_alone;
 pub use landmarks::Landmarks;
@@ -344,7 +346,7 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 210] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+pub const EVERY_CARD: [&str; 217] = joined(&joined::<210>(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS), &VILLAGES);
 
 const EVERY_CARD_BUT_EVENTS: [&str; 199] = joined(
     &joined::<196>(
@@ -545,6 +547,11 @@ const LISTENING: [&str; 3] = ["Haggler", "Collection", "Hoard"];
 /// in, and those three: pool 58.
 pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIGGERS), &LISTENING);
 
+/// `LISTENER_POOL` and seven cards of Hinterlands and Intrigue: pool 63.
+pub const VILLAGE_POOL: [&str; 96] = joined(&LISTENER_POOL, &VILLAGES);
+
+const VILLAGES: [&str; 7] = ["Bridge", "Mining Village", "Nomads", "Border Village", "Farmland", "Inn", "Souk"];
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
@@ -559,7 +566,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
 /// `CORNUCOPIA_POOL`), those of 52 and the Menagerie Events (61,
 /// `MENAGERIE_EVENTS_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), or those of
-/// 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`). Each draws, seed
+/// 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), those and seven
+/// cards of Hinterlands and Intrigue (63, `VILLAGE_POOL`). Each draws, seed
 /// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
 /// so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
@@ -592,6 +600,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         57 => Some(&LANDMARK_POOL),
         58 => Some(&LISTENER_POOL),
         61 => Some(&MENAGERIE_EVENTS_POOL),
+        63 => Some(&VILLAGE_POOL),
         _ => None,
     }
 }
@@ -1299,7 +1308,9 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 42] = [
+const TRASHING: [(CardId, u8); 44] = [
+    (id::FARMLAND, 0),
+    (id::SOUK, 0),
     (id::ENHANCE, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
@@ -1355,7 +1366,7 @@ fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[E
     for e in log {
         match *e {
             Entry::Received { player, fate: id::FAMINE } => famines[player.index()] += 1,
-            Entry::Moved { player, verb: Verb::ShuffleAsideIntoDeck, .. } => {
+            Entry::Moved { player, verb: Verb::ShuffleAsideIntoDeck, count, .. } if count > 0 => {
                 if famines[player.index()] == 0 {
                     return Some("cards shown went back into the deck".to_string());
                 }
@@ -4856,6 +4867,7 @@ struct Game {
     mats: Option<MatRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    villages: villages::VillageRecord,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     /// `see_trash_to_gain`.
@@ -5033,6 +5045,7 @@ impl Game {
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            villages: Default::default(),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
             end: None,
@@ -5097,6 +5110,7 @@ impl Game {
             if let Some(r) = &mut self.listeners {
                 r.see(s, d, c, named);
             }
+            self.villages.see(s, d, c, named);
         }
         self.overlords.see(s, d, c, call);
         self.ways.see(s, d, c);
@@ -5113,7 +5127,8 @@ impl Game {
             || self.empires.is_some()
             || self.mats.is_some()
             || self.triggers.is_some()
-            || self.listeners.is_some();
+            || self.listeners.is_some()
+            || villages::VillageRecord::reads_moves(s);
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
         let moves = records
@@ -5158,6 +5173,7 @@ impl Game {
             if let Some(r) = &mut self.listeners {
                 r.see(&before, a.decision, a.choice, a.card);
             }
+            self.villages.see(&before, a.decision, a.choice, a.card);
             self.resolving.see(None, a.decision, a.choice);
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.names.see(a.decision, a.card);
@@ -5253,6 +5269,9 @@ impl Game {
             let fired = steps.measured().unwrap_or_default();
             let listened = self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
             self.failure = r.differs(&before, s, &log, &fired, listened).map(|e| (Failure::Invariant, e));
+        }
+        if self.failure.is_none() {
+            self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
@@ -9921,6 +9940,16 @@ pub(crate) mod kit {
             let mut watched = crate::view::Watched { inner: self.rng, journal: Default::default() };
             s.run_with(&mut watched, &mut Steps::measuring());
             watched.journal.seen_by(viewer)
+        }
+
+        /// `step`, with what the first player saw of it.
+        pub(crate) fn logged(&mut self, c: Choice) -> Vec<crate::view::Entry> {
+            let mut steps = Steps::measuring();
+            let mut watched = crate::view::Watched { inner: self.rng, journal: Default::default() };
+            self.s.step_with(c, &mut watched, &mut steps).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            self.rng = watched.inner;
+            self.keep(&steps);
+            watched.journal.in_order_seen_by(Player::P0)
         }
 
         pub(crate) fn step(&mut self, c: Choice) {

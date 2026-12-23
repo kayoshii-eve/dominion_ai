@@ -1124,6 +1124,37 @@ expect turn_counts_blind_to_ways "test result: FAILED" \
 expect highway_lowers_nothing "test result: FAILED" \
   "edit src/cards/hinterlands/highway.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
   "cards::hinterlands::highway::"
+# The cards of pool 63.
+expect bridge_lowers_nothing "test result: FAILED" \
+  "edit src/cards/intrigue/bridge.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
+  "cards::intrigue::bridge::"
+expect mining_village_offered_after_its_trash "test result: FAILED" \
+  "edit src/cards/intrigue/mining_village.rs 's/a == Fate::Keep \|\| s\.still_in_play\(self\.me\)/true/'" \
+  "cards::intrigue::mining_village::"
+expect nomads_pays_no_trash "test result: FAILED" \
+  "edit src/cards/hinterlands/nomads.rs 's/Trigger \{ when: When::Trash, live: Live::Moved, optional: false, fire: paid \},//'" \
+  "cards::hinterlands::nomads::"
+expect nomads_pays_the_turn_of_another "test result: FAILED" \
+  "edit src/cards/hinterlands/nomads.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
+  "cards::hinterlands::nomads::"
+expect border_village_gains_at_its_own_cost "test result: FAILED" \
+  "edit src/cards/hinterlands/border_village.rs 's/\.lt\(s\.cost_of\(self\.border\)\)/.le(s.cost_of(self.border))/'" \
+  "cards::hinterlands::border_village::"
+expect farmland_gains_a_farmland "test result: FAILED" \
+  "edit src/cards/hinterlands/farmland.rs 's/ && s\.id\(card\) != id::FARMLAND//'" \
+  "cards::hinterlands::farmland::"
+expect inn_shuffles_any_card "test result: FAILED" \
+  "edit src/cards/hinterlands/inn.rs 's/a\.is_none_or\(\|card\| s\.types_of\(card\)\.has\(Types::ACTION\)\)/true/'" \
+  "cards::hinterlands::inn::"
+expect inn_leaves_the_deck_as_it_was "test result: FAILED" \
+  "edit src/cards/hinterlands/inn.rs 's/p\.shuffle_aside_into_deck\(self\.owner\);//'" \
+  "cards::hinterlands::inn::"
+expect souk_keeps_its_coins "test result: FAILED" \
+  "edit src/cards/hinterlands/souk.rs 's/p\.lose_coins\(held\);//'" \
+  "cards::hinterlands::souk::"
+expect souk_trashes_one "test result: FAILED" \
+  "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
+  "cards::hinterlands::souk::"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
   "cards::alchemy::apprentice::"
