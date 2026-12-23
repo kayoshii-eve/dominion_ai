@@ -2137,9 +2137,11 @@ impl OwedRecord {
             // Its draw, noted at the trash, comes where its player puts it: after a Market Square's
             // reply there is a card to draw.
             (Asker::Turn(Phase::Start), 1, Choice::Card(id::RATS)) => {
-                if let Some(i) = self.acts.iter().rposition(|&act| act == (number, Act::Drew)) {
-                    self.acts.remove(i);
-                }
+                // With none noted, a Hex trashed it from the deck: its draw is in `fates`.
+                let Some(i) = self.acts.iter().rposition(|&act| act == (number, Act::Drew)) else {
+                    return;
+                };
+                self.acts.remove(i);
                 Act::Drew
             }
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
@@ -8119,9 +8121,9 @@ mod tests {
 
     /// Nomads gained or trashed at a turn's start: by Cobbler's gain, by The Earth's Gift that Lost
     /// in the Woods brings, by the choice of The Flame's Gift, and from the deck by War, whose Hex
-    /// came of Transmogrify's gain.
+    /// came of Transmogrify's gain. The Rats that War trashes there draw one card.
     #[test]
-    fn nomads_at_a_turn_s_start_are_in_its_coins() {
+    fn a_turn_s_start_counts_nomads_and_rats_once() {
         let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("cards the loop runs");
         let (copper, nomads) = (id::COPPER, id::NOMADS);
         let quiet = |mut g: kit::Game, hand: &[CardId], top: &[CardId]| {
@@ -8150,6 +8152,10 @@ mod tests {
         let war = quiet(war, &[transmogrify], &top);
         let wanted = [transmogrify, transmogrify, laboratory, id::CURSED_VILLAGE];
         assert_eq!(said(war, &wanted, 3), None, "War");
+        let rats = fated(k(&["Transmogrify", "Cursed Village", "Laboratory", "Rats"]), &[], &[], &[id::WAR]);
+        let top = [laboratory, copper, copper, copper, copper, id::RATS];
+        let rats = quiet(rats, &[transmogrify], &top);
+        assert_eq!(said(rats, &wanted, 3), None, "War and Rats");
     }
 
     /// Cursed Village draws to six and no further, and the one card of a Reckless Shop's second
