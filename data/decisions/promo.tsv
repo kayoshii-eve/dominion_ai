@@ -1,0 +1,24 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Avanto	1	player	own	play	play	hand	0	1		a Sauna	cards just drawn; Actions are not used		none at hand	no current text at hand
+Black Market	1	player	own	play	play	hand	0	X	yes	Treasures, during the Action phase, before buying	the 3 revealed cards; coins and Debt now		none at hand	no current text at hand
+Black Market	2	player	own	play	buy	revealed	0	1		may buy one of the 3	coins, Coffers and Debt now; no Buy phase needed	between the Treasures and the purchase: return Debt and spend Coffers; the purchase must be offered when only those make a card affordable	none at hand	no current text at hand
+Black Market	3	player	own	play	order	revealed	all	all	yes	order of the unbought cards on the bottom of the Black Market deck	who knows that order; later Black Markets		none at hand	no current text at hand
+Captain	1	player	own	play	pile	supply	1	1		non-Duration non-Command Action costing up to 4, played without moving it			errata 2019 page	no card face at hand
+Captain	2	player	own	next-turn	pile	supply	1	1		the same, at the next turn start	other start-of-turn effects		errata 2019 page	no card face at hand
+Church	1	player	own	play	set	hand	0	3		set aside face down until next turn			none at hand	no current text at hand
+Church	2	player	own	next-turn	one	hand	0	1		trash a card, after taking the set-aside cards back	other start-of-turn effects		none at hand	no current text at hand
+Dismantle	1	player	own	play	one	hand	1	1		card to trash	cost decides whether anything is gained		none at hand	no current text at hand
+Dismantle	2	player	own	play	pile	supply	1	1		cheaper than the trashed card (costing 1 or more); a Gold follows	trashed card's cost		none at hand	no current text at hand
+Envoy	1	other	others	play	one	revealed	1	1		of the 5 revealed, the one the owner discards	owner's deck, hand and phase		none at hand	no current text at hand
+Governor	1	player	own	play	mode	modes	1	1		cards, a Silver or Gold, or trash-and-gain; the player gets the larger version	the other player's state		none at hand	no current text at hand
+Governor	2	player	own	play	one	hand	0	1		trash-and-gain: card to trash			none at hand	no current text at hand
+Governor	3	player	own	play	pile	supply	1	1		costing exactly 2 more	trashed card's cost		none at hand	no current text at hand
+Governor	4	other	others	play	one	hand	0	1		trash-and-gain: card to trash	that the turn player resolves first		none at hand	no current text at hand
+Governor	5	other	others	play	pile	supply	1	1		costing exactly 1 more	trashed card's cost		none at hand	no current text at hand
+Marchland	1	player	any	gain	set	hand	0	X	yes	discard any number for 1 Coin each, with +1 Buy	whether the coins and Buy can still be used (phase, whose turn)		none at hand	no current text at hand
+Prince	1	player	own	play	one	hand	0	1		non-Duration non-Command Action costing up to 4, set aside and played each turn after	the card is kept for the rest of the game; current costs		errata 2022 page	no card face at hand
+Sauna	1	player	own	play	play	hand	0	1		an Avanto	cards just drawn		errata 2022 page	no card face at hand
+Sauna	2	player	own	play	one	hand	0	1		after each Silver played this turn: trash a card	Silvers still to play; whether this is the Buy phase		errata 2022 page	no card face at hand
+Stash	1	player	any	shuffle	where	other: positions in the shuffled cards	0	1		may put this anywhere among the shuffled cards, for each Stash	draws still to come and by what effect; both see where its back lies		none at hand	no current text at hand
+Summon	1	player	own	buy	pile	supply	1	1		Action costing up to 4, set aside and played at the next turn start			none at hand	no current text at hand
+Walled Village	1	player	own	cleanup	may	in-play	0	1	yes	with at most one other Action in play: put this on the deck	cards in play; next draw		none at hand	no current text at hand
