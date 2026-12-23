@@ -1781,7 +1781,6 @@ mod tests {
         left_out.sort_unstable();
         let want = [
             "Archive",
-            "Barracks",
             "Bishop",
             "Chariot Race",
             "Collection",
@@ -1789,8 +1788,6 @@ mod tests {
             "Desperation",
             "Dominate",
             "Druid",
-            "Fair",
-            "Flag Bearer",
             "Gear",
             "Haggler",
             "Haven",
@@ -1803,7 +1800,6 @@ mod tests {
             "Ritual",
             "Sacrifice",
             "Salt the Earth",
-            "Sewers",
             "Tomb",
             "Wedding",
             "Werewolf",
@@ -2181,7 +2177,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "832 cards");
         }
         let _more = ExtraCards::add(547);
-        let what = "cards in the game that a row of encoding version 5 can encode";
+        let what = "cards in the game that a row of encoding version 6 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 833, max: 832 } }),

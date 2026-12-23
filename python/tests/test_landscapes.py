@@ -56,7 +56,7 @@ def rows(g: dm.Game):
 
 
 def test_the_encoding_names_the_landscape_fields():
-    assert dm.ENCODING_VERSION == 5
+    assert dm.ENCODING_VERSION == 6
     names = list(layout.FIELDS)
     for name in ("debt", "landscapes", "mouse", "inherited_bought", "inherited_card"):
         assert name in names
