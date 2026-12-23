@@ -539,3 +539,62 @@ fn a_wrong_answer_is_refused() {
         assert_eq!(search.live, 0);
     }
 }
+
+/// A network that says something else at each row.
+fn by_sum(row: &[i16], legal: &[usize]) -> (Vec<f32>, f32) {
+    (even(row, legal).0, (row.iter().map(|&x| i64::from(x)).sum::<i64>().rem_euclid(199) as f32 - 99.0) / 100.0)
+}
+
+/// Each answer of the network counts once, for its own player, and the root's own answer is not in the root's value.
+#[test]
+fn each_answer_counts_once() {
+    let p = Position::new(before_their_last_turn());
+    for seed in 0..8 {
+        let mut one = Search::new(config(1));
+        one.start([(&p.state, &p.kinds, p.limit, 0)].into_iter(), seed);
+        let said = finish(&mut one, by_sum);
+        assert_eq!(f64::from_bits(said.results[0].1), f64::from(by_sum(&said.rows[1], &[0]).1));
+    }
+    let root = &searched(&p, config(300), 1, by_sum).roots[0];
+    for n in &root.nodes {
+        let (visits, total) = root.edges[n.edges.clone()].iter().fold((0, 0.0), |a, e| (a.0 + e.visits, a.1 + e.total));
+        assert_eq!(n.visits, visits + 1);
+        assert!((n.total - total - f64::from(n.value)).abs() < 1e-9);
+    }
+    let bound = searched(&p, Config { depth: 1, ..config(50) }, 1, |_, legal| (even(&[], legal).0, 0.5));
+    assert_eq!(bound.roots[0].result().1, 0.5, "the root's player decides next after each of its actions");
+}
+
+/// Two roots at one position have streams of their own.
+#[test]
+fn roots_have_their_own_streams() {
+    let p = Position::new(before_their_last_turn());
+    let run = |share: f64| {
+        let mut search = Search::new(Config { noise_share: share, ..config(40) });
+        search.start([0, 1].map(|id| (&p.state, &p.kinds, p.limit, id)).into_iter(), 1);
+        finish(&mut search, by_sum);
+        let priors = |r: &Root| r.edges[r.nodes[0].edges.clone()].iter().map(|e| e.prior).collect::<Vec<_>>();
+        [0, 1].map(|i| (priors(&search.roots[i]), search.roots[i].result().1))
+    };
+    let ([a, b], [c, d]) = (run(0.25), run(0.0));
+    assert_ne!(a.0, b.0, "the noise");
+    assert_ne!(c.1, d.1, "the deals");
+}
+
+/// Each entry of a row that is not past a deck's end reaches the fingerprint.
+#[test]
+fn every_entry_reaches_the_fingerprint() {
+    let sizes = |p: &Position| [Player::P0, Player::P1].map(|q| p.state.observe(ROOT).size(Zone::Deck(q)));
+    let p = middles(24).into_iter().find(|p| sizes(p).iter().all(|&n| n > 0)).expect("two decks");
+    let v = p.state.observe(ROOT);
+    let mut row = p.row(&p.state, ROOT);
+    let decks = [Player::P0, Player::P1].map(|q| usize::from(v.size(Zone::Deck(q))));
+    let at = encode::FIELDS.iter().find(|f| f.name == "deck_position").unwrap().offset;
+    let real = fingerprint(&row, at, decks);
+    for i in 0..row.len() {
+        let tail = |d: usize| (at + d * DECK + decks[d]..at + (d + 1) * DECK).contains(&i);
+        row[i] += 1;
+        assert_eq!(fingerprint(&row, at, decks) == real, tail(0) || tail(1), "entry {i}");
+        row[i] -= 1;
+    }
+}
