@@ -1684,6 +1684,9 @@ expect count_record_blind_to_counts "test result: FAILED" \
 expect count_record_allows_every_gain "test result: FAILED" \
   "edit src/selfcheck.rs 's/if !ok \{/if !ok \&\& false {/'" \
   "the_count_record_reports"
+expect owed_record_deaf_to_the_possessor_s_lost_city "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if kind == TurnKind::Possessed => Act::Drew/if false \&\& kind == TurnKind::Possessed => Act::Drew/'" \
+  "a_lost_city_gained_as_a_possessed_turn_starts_draws_for_its_player"
 expect owed_record_blind_to_the_kept_host "test result: FAILED" \
   "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
   "the_owed_record_reports_a_host_gone_from_play"
@@ -1774,7 +1777,7 @@ expect own_trigger_twice_for_one_move "test result: FAILED" \
   "edit src/turn.rs 's/m\.own &= j != top;/m.own \&= true;/'" \
   "gained_to_the_hand_it_acts_once each_rats_trashed_draws_one_card"
 expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
-  "edit src/turn.rs 's/more: left > 0 \}/more: false }/'" \
+  "edit src/turn.rs 's/open\(s, steps, window_each\(when, player, card, left > 0\)\)/open(s, steps, window_each(when, player, card, false))/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
@@ -1845,10 +1848,10 @@ expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
 
 # Listeners for the turn (m2-k-l1): the marks of an event, the purchase, and the three cards.
 expect each_listener_acts_twice "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 2 * e.count as u8;/'" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 2 * e.count as u8;/'" \
   "cards::prosperity::hoard::"
 expect equal_listeners_act_as_one "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 1;/'" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 1;/'" \
   "cards::prosperity::collection::"
 expect marks_shared_by_the_windows_of_one_move "test result: FAILED" \
   "edit src/turn.rs 's/stack\.swap\(i - 1, top - 1\);//'" \
@@ -1895,6 +1898,21 @@ expect collection_hears_victory_cards "test result: FAILED" \
 expect listener_record_owes_one_act_a_card "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.owed\[i\] \+= self\.made\[i\];/self.owed[i] += self.made[i].min(1);/'" \
   "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_nothing "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_twice "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let mut p = h.plan(); p.gain(f.player, gold, GainTo::Discard); p.gain(f.player, gold, GainTo::Discard);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect haggler_s_card_goes_to_the_hand "not onto the discard pile" \
+  "edit src/cards/hinterlands/haggler.rs 's/card, GainTo::Discard\);/card, GainTo::Hand);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect lost_city_waits_after_any_game_with_a_listener "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.made != \[0; 3\] \|\| log/true || log/'" \
+  "the_listener_record_reports_each_difference"
+expect a_listening_row_without_its_column "Haggler: no on_gain" \
+  "edit src/setup.rs 's/(row\(id::HAGGLER[^\n]*?)\.on_gain\(\d+\)/\$1/'" \
+  "each_listening_row_has_the_column_of_its_window"
 
 # Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
 # self-check's recount.
@@ -1973,6 +1991,9 @@ expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
 expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if mate_waits\(before\) \{/if false \&\& mate_waits(before) {/'" \
+  "a_first_mate_that_draws_up_is_not_a_wrong_count"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
   "the_rabble_record_reports_a_wrong_discard"
