@@ -163,29 +163,30 @@ mod tests {
         assert_eq!(g.count(Loc::PossessedTrash(P1), id::ESTATE), 1);
     }
 
-    /// Every Action card of a kingdom with Druid, the Will-o'-Wisps beside the Supply included, is
-    /// in play and as many cards are trashed at once, with Tomb listening.
+    /// In a kingdom whose Action cards are Druid and the Will-o'-Wisps beside the Supply, all of
+    /// them are in play, and one card of each other kind is trashed at once, with Tomb
+    /// listening. The other nine piles are no Actions, so the stack this reaches is over what
+    /// the bound would be without the Wisps.
     #[test]
     fn the_stack_bound_holds_the_will_o_wisps() {
-        let piles = ["Village", "Smithy", "Market", "Festival", "Laboratory", "Moat", "Militia", "Workshop", "Bazaar"];
+        let piles =
+            ["Gardens", "Duke", "Harem", "Astrolabe", "Philosopher's Stone", "Vineyard", "Anvil", "Bank", "Collection"];
         let mut names = piles.to_vec();
         names.push("Druid");
         let k = Kingdom::from_names(&names, &["Sea Trade", "Tomb"]).expect("a kingdom");
         let mut g = Game::of(k.clone(), Rules::default(), 17);
         g.ask_everything();
-        let actions: u16 = names
-            .iter()
-            .map(|&n| CardId::by_name(n).expect("a card"))
-            .chain([id::WILL_O_WISP])
-            .map(|c| g.all_into_play(P0, c))
-            .sum();
+        g.arrange(P0, &[], &[], &[], &[]);
+        let beside = [id::DRUID, id::WILL_O_WISP];
+        let actions: u16 = beside.into_iter().map(|c| g.all_into_play(P0, c)).sum();
+        let basics = [id::COPPER, id::SILVER, id::GOLD, id::ESTATE, id::DUCHY, id::PROVINCE, id::CURSE, id::POTION];
+        let kinds = piles.iter().map(|&n| CardId::by_name(n).expect("a card")).chain(basics);
         let mut held = 0;
-        for c in [id::COPPER, id::SILVER, id::GOLD] {
-            while held < actions && g.count(Loc::Supply, c) > 0 {
-                g.to_hand(P0, c);
-                held += 1;
-            }
+        for c in kinds {
+            g.to_hand(P0, c);
+            held += 1;
         }
+        assert!(held <= actions, "the Event draws for {actions} Actions and trashes {held} cards");
         g.action_phase();
         g.until(P0, Phase::Buy);
         g.run_steps(&[Step::Counter(Counter::Coins(4))]);
@@ -196,7 +197,7 @@ mod tests {
             g.step(pick);
             trashed += 1;
         }
-        assert_eq!(trashed, actions);
+        assert_eq!(trashed, held);
         assert!(g.max.stack <= k.stack_bound(), "stack {} over {}", g.max.stack, k.stack_bound());
     }
 
