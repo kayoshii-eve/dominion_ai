@@ -7717,6 +7717,42 @@ mod tests {
         }
     }
 
+    /// With Debt the step of Shepherd's discards can run through the next hand's draw and ask which
+    /// of The River's Gift and Way of the Squirrel draws first: those cards are not Shepherd's.
+    #[test]
+    fn shepherd_s_draws_end_where_the_clean_up_begins() {
+        let k = Kingdom::from_names(&["Pixie", "Village", "Shepherd"], &["Way of the Squirrel"]);
+        let hand = [id::VILLAGE, id::VILLAGE, id::PIXIE, id::VILLAGE, id::SHEPHERD, id::ESTATE, id::ESTATE];
+        let mut g = fated(k.expect("cards the loop runs"), &hand, &[id::THE_RIVERS_GIFT], &[]);
+        g.arrange(kit::P0, &hand, &[id::DUCHY; 8], &[], &[]);
+        g.set_debt(kit::P0, 3);
+        let v = id::VILLAGE;
+        let wanted =
+            [v, v, id::PIXIE, id::THE_RIVERS_GIFT, v, id::WAY_OF_THE_SQUIRREL, id::SHEPHERD, id::ESTATE, id::ESTATE];
+        assert_eq!(said(g, &wanted, 2), None);
+    }
+
+    /// A card below Shepherd that can add no draw without a new play adds none: a Throne Room. A
+    /// Reckless Shop's second time adds one card.
+    #[test]
+    fn only_a_shop_or_a_first_mate_adds_to_shepherd_s_draws() {
+        let shop =
+            Kingdom::from_names(&["Shop", "Shepherd"], &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Shop"));
+        let throne = Kingdom::from_names(&["Throne Room", "Shepherd"], &[]);
+        for (k, around, more) in [(shop, id::SHOP, 1), (throne, id::THRONE_ROOM, 0)] {
+            let hand = [around, id::SHEPHERD, id::ESTATE, id::ESTATE, id::ESTATE];
+            let mut g = fated(k.expect("cards the loop runs"), &hand, &[], &[]);
+            g.play(around);
+            g.play(id::SHEPHERD);
+            let log = |count| {
+                [Entry::Moved { player: kit::P0, verb: Verb::Draw, count, cards: Default::default(), top: None }]
+            };
+            let said = |count| nocturne::wrong_draws(&g.s, &g.s, kit::P0, 2, &log(count));
+            assert_eq!((said(2), said(2 + more)), (None, None), "{}", around.name());
+            assert!(said(3 + more).is_some(), "{}", around.name());
+        }
+    }
+
     /// Replace puts a Cursed Village on the deck after its Hex: that card is known there. The
     /// record still tells a card left in sight, or in another order, after Famine's shuffle, and
     /// the card put back for Haunting shown under it (Dominion-Nocturne-Rules p.10).

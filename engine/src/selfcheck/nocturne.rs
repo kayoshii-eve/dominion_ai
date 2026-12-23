@@ -1,9 +1,9 @@
 //! What the Nocturne cards that play in every phase owe and count, taken from the choices and the
 //! public log and compared with what the step left (`docs/rules/cards/nocturne.md`): the Boons
-//! turned over and received, Idol's side, Fool's three, Pixie's two, the hand after Cursed
+//! turned over and received, Idol's side, Fool's three, Pixie's two, the draws at Cursed
 //! Village, Tragic Hero's eight, and Shepherd's two cards for each one discarded.
 
-use super::{goes_on_around, nothing_below, reckless_pile, Entry, Verb};
+use super::{goes_on_around, mate_left, reckless_pile, Entry, Verb};
 use crate::chance::FateDeck;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -24,6 +24,28 @@ fn shop_again(s: &State) -> bool {
         && s.stack.as_slice().iter().any(|f| {
             matches!(f, Frame::Engine(EngineFrame::Playing { me, follow, .. }) if *follow > 0 && s.id(me.card()) == id::SHOP)
         })
+}
+
+/// Shepherd's draws and what they should have been, when they differ: `owed` by its discards, as
+/// far as there were cards at the last of its choices, made in `before`. Its draws end where the
+/// Clean-up or another play begins in `log`. Without a new play only a Reckless Shop around it
+/// adds one card, and a First Mate draws up to six.
+pub(super) fn wrong_draws(before: &State, s: &State, p: Player, owed: u32, log: &[Entry]) -> Option<(u32, u32)> {
+    let after = |e: &&Entry| !matches!(e, Entry::Played { .. } | Entry::Moved { verb: Verb::Cleanup, .. });
+    let drawn: u32 = log
+        .iter()
+        .take_while(after)
+        .filter_map(|e| match e {
+            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => Some(u32::from(*count)),
+            _ => None,
+        })
+        .sum();
+    let there = u32::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p))) + owed / 2;
+    let want = owed.min(there);
+    let cleaned = log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. }));
+    let six = mate_left(before, s) && (cleaned || s.size(Loc::Hand(p)) == 6);
+    let right = drawn == want || drawn > want && (shop_again(before) && drawn == want + 1 || six);
+    (!right).then_some((drawn, want))
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -223,18 +245,8 @@ impl NocturneRecord {
         if let Some((p, owed)) = self.shepherd {
             if s.selected_count(p) == 0 {
                 self.shepherd = None;
-                let drawn: u32 = log
-                    .iter()
-                    .filter_map(|e| match e {
-                        Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => Some(u32::from(*count)),
-                        _ => None,
-                    })
-                    .sum();
-                let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
-                let more = drawn > owed && !nothing_below(before, Some(id::SHEPHERD));
-                let right = drawn == owed || drawn < owed && spent || more;
-                if !right && s.turn.number == before.turn.number {
-                    return Some(format!("Shepherd drew {drawn}, {owed} owed by its discards"));
+                if let Some((drawn, want)) = wrong_draws(before, s, p, owed, log) {
+                    return Some(format!("Shepherd drew {drawn}, {want} owed by its discards"));
                 }
             }
         }

@@ -2580,7 +2580,7 @@ expect war_counted_over_a_swindler "test result: FAILED" \
   "edit src/selfcheck.rs 's/let n = trashed\[p\.index\(\)\];/let _ = trashed;\n        let n = log.iter().filter(|e| matches!(e, Entry::Moved { player, verb: Verb::Trash | Verb::TrashFromDeck, .. } if *player == p)).count() as u64;/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect shepherd_counted_over_a_first_mate "test result: FAILED" \
-  "edit src/selfcheck/nocturne.rs 's/spent \|\| more;/spent || more \&\& false;/'" \
+  "edit src/selfcheck/nocturne.rs 's/\|\| six\);/|| six \&\& false);/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect tragic_hero_counted_without_the_reaction "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/ \+ self\.reacted < 8/ < 8/'" \
@@ -2592,6 +2592,14 @@ expect a_tragic_hero_counted_with_a_later_draw "test result: FAILED" \
 expect a_cursed_village_that_stopped_at_five_passed "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/if drew != want \{/if drew > want \{/'" \
   "a_cursed_village_is_judged_by_its_own_draws"
+
+expect the_next_hand_counted_as_shepherd_s_draws "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/\| Entry::Moved \{ verb: Verb::Cleanup, \.\. \}\)/)/'" \
+  "shepherd_s_draws_end_where_the_clean_up_begins"
+
+expect a_card_shepherd_drew_too_many_passed "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/let right = drawn == want \|\| drawn > want \&\& /let right = drawn >= want \|\| /'" \
+  "only_a_shop_or_a_first_mate_adds_to_shepherd_s_draws"
 
 expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
   "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n < top \&\& of_placed.is_none()/'" \
