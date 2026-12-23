@@ -1,7 +1,8 @@
 //! The self-check's record of the effects that act each time their player gains a card
 //! (`Plan::each_time`), kept apart from the engine's table and marks: the plays that made one are
 //! read from the public log, the gains they answer too, and each answer from the choices. When the
-//! windows of a gain have closed, each effect made before it has acted on it once.
+//! windows of a gain have closed, each effect made before it has acted on it once, and the log
+//! shows the gains a purchase brings with those effects.
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Cost, Player, Types};
@@ -21,6 +22,7 @@ const HEARD: [(CardId, fn(Types, bool) -> bool); 3] = [
     (id::COLLECTION, |types, _| types.has(Types::ACTION)),
 ];
 const HAGGLER: usize = 0;
+const HOARD: usize = 1;
 
 /// Games with a card that listens, and how often each acted, in the order of `HEARD`. Printed only
 /// when a game had one.
@@ -60,7 +62,10 @@ pub(super) struct ListenerRecord {
     paid: Option<CardId>,
     bought: Option<CardId>,
     /// Cards Haggler's effects let their player pick.
-    picked: u64,
+    picked: Vec<CardId>,
+    /// The turn's player's gains since the last settling, each with whether the card went onto
+    /// their discard pile.
+    gains: Vec<(CardId, bool)>,
     /// The first pick that was no cheaper card, or a Victory card.
     wrong: Option<String>,
 }
@@ -94,7 +99,7 @@ impl ListenerRecord {
                 }
             }
             (Asker::Card(id::HAGGLER), _) => {
-                self.picked += 1;
+                self.picked.push(card);
                 let limit = self.bought.or(self.paid).and_then(|b| s.slot_of(b)).map(|k| s.cost_of(k));
                 let fits = |(types, cost): (Types, Cost)| {
                     !types.has(Types::VICTORY) && limit.is_some_and(|limit| cost.lt(limit))
@@ -105,6 +110,15 @@ impl ListenerRecord {
             }
             _ => {}
         }
+    }
+
+    /// An effect has been made in the turn of `before`, by the steps so far or by a play in `log`.
+    pub(super) fn made_in(&self, before: &State, log: &[Entry]) -> bool {
+        let plays = |e: &Entry| {
+            matches!(e, Entry::Played { player, card, .. }
+                if *player == before.turn.player && HEARD.iter().any(|h| h.0 == *card))
+        };
+        self.made != [0; 3] || log.iter().any(plays)
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`.
@@ -120,7 +134,7 @@ impl ListenerRecord {
                         self.latest = Some((i, n));
                     }
                 }
-                Entry::Moved { player: p, verb: Verb::Gain, cards, .. } => {
+                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } => {
                     for card in cards {
                         let bought = self.paid == Some(*card);
                         if bought {
@@ -128,6 +142,7 @@ impl ListenerRecord {
                         }
                         // What the possessor gains in the turn is not its player's gain.
                         if *p == player {
+                            self.gains.push((*card, *top == Some(*card)));
                             self.gained(before, *card, bought);
                         }
                     }
@@ -145,6 +160,7 @@ impl ListenerRecord {
         }
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
+        let gains = std::mem::take(&mut self.gains);
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);
@@ -159,8 +175,11 @@ impl ListenerRecord {
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0);
             kinds.any(|k| s.cost_of(k).lt(limit) && !s.types_of(k).has(Types::VICTORY))
         };
-        (!over && picked != acted[HAGGLER] && bought.is_some_and(cheaper))
-            .then(|| format!("{} effects of Haggler for {bought:?} gave {picked} cards", acted[HAGGLER]))
+        let (n, picks) = (acted[HAGGLER], picked.len() as u64);
+        if !over && picks != n && bought.is_some_and(cheaper) {
+            return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
+        }
+        bought.and_then(|b| gains_differ(s, b, &picked, acted[HOARD], &gains))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -182,4 +201,27 @@ impl ListenerRecord {
         self.counts.together += u64::from(acts > 1);
         self.counts.most = self.counts.most.max(acts);
     }
+}
+
+/// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
+/// Haggler's, a Gold for each effect of Hoard's and a second Port with each Port, each as far as
+/// its pile has them, all onto the discard pile. No card run here moves a gain elsewhere or makes
+/// another on a purchase (Tomb acts on a trash, Lost City draws): a unit that adds one adds it
+/// here.
+fn gains_differ(s: &State, bought: CardId, picks: &[CardId], golds: u64, gains: &[(CardId, bool)]) -> Option<String> {
+    let mut due: Vec<CardId> = picks.to_vec();
+    due.push(bought);
+    due.extend((0..golds).map(|_| id::GOLD));
+    let ports = due.iter().filter(|&&c| c == id::PORT).count();
+    due.extend(std::iter::repeat_n(id::PORT, ports));
+    if let Some((c, _)) = gains.iter().find(|g| !g.1) {
+        return Some(format!("{} gained and not onto the discard pile", c.name()));
+    }
+    due.iter().chain(gains.iter().map(|g| &g.0)).find_map(|&c| {
+        let want = due.iter().filter(|&&d| d == c).count();
+        let got = gains.iter().filter(|g| g.0 == c).count();
+        let left = s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        (got > want || got < want && left)
+            .then(|| format!("{} gained {got} times after buying {}, {want} due", c.name(), bought.name()))
+    })
 }
