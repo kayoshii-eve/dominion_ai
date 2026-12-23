@@ -278,7 +278,7 @@ Playing a card	1	window:Played,turn:WhichFirst
 Playing a card	2	turn:ChooseWay		
 Playing a card	3	turn:ActionPhase		recorded: Q-0351 cards of one kind are one choice, also where one copy has another past
 Playing a card	4	window:ActionResolved		
-Villagers	1	turn:ActionPhase	-	not built: Villagers are spent only at the decision of the Action phase
+Villagers	1	turn:ActionPhase		cannot matter: they are offered at the decision of the Action phase only, and no card reads the Actions left
 Coffers	1	always	-	not built: no place for an answer before an instruction that has no decision
 Debt	1	always	-	not built: no place for an answer before an instruction that has no decision
 Debt	2	turn:Buys		

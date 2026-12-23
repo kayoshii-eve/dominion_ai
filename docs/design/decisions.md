@@ -33,8 +33,7 @@
 
 次の仕組みは、受け入れた札では困らないが、残りの札に要る。
 
-- 指示と指示の間で手を挟む場所。`gap` を持つ行は 21 個ある（Storyteller、Wine Merchant、Capital City、Huge Turnip、Poor House、Basilica、Capital、Fortune、Tax、Souk、Snowy Village、Reckless、Rush、Black Market、Swashbuckler、Change、Continue、Villagers、Coffers、Debt）。どれも、決定のない所で負債を返すか、Coffers を使うか、Coffers を待たせる。負債を返す手と Coffers を使う手は、今は別の決定に並ぶ時だけ出る。決定がなければ出ない。
-- Villagers は Action フェイズの決定でだけ使える。残りの Action を数える指示の前では使えない。
+- 指示と指示の間で手を挟む場所。`gap` を持つ行は 20 個ある（Storyteller、Wine Merchant、Capital City、Huge Turnip、Poor House、Basilica、Capital、Fortune、Tax、Souk、Snowy Village、Reckless、Rush、Black Market、Swashbuckler、Change、Continue、Coffers、Debt）。どれも、決定のない所で負債を返すか、Coffers を使うか、Coffers を待たせる。同じ効果の中で、何かの後にコイン、Coffers、負債を読む札がこの形である。手札の枚数、場の札、購入の数は、いつでも使える手では変わらないので当たらない。Swashbuckler、Snowy Village、Huge Turnip では、間で手を挟んでも得をしない。`docs/rules/cards/` の全部の札をこの決まりで探し、一覧の外の札は見つからなかった。負債を返す手と Coffers を使う手は、今は別の決定に並ぶ時だけ出る。決定がなければ出ない。
 - 場から捨てる時の窓。Clean-up の窓は始めだけにある。Alchemist、Herbalist、Treasury、Traveller に要る。
 - Buy フェイズの終わりの窓。Pageant、Exploration、Merchant Guild、Wine Merchant に要る。
 - 札を公開した時の窓（Patron）、余分に払う購入、2人が同時に選ぶ決定（Masquerade）。
@@ -46,6 +45,7 @@
 | 合法手が1つの決定は答えて進む（`auto_single`） | 効かない。Coffers か負債の手があれば合法手は2つになる |
 | 何枚か捨てた後に一番上になる札を、乱数で選ぶ（Q-0004） | 相手に見える1枚が変わるだけである。Clean-up と、めくって捨てる札の全部に当てはまる |
 | Possession のターンに廃棄した札を、種類の順で戻す（Q-0015） | 同上 |
+| Villagers を使う手を、Action フェイズの決定でだけ出す | 効かない。残りの Action を読む札はない |
 | 同じ種類の札を1つの選択にまとめる | 片方だけが場に残る時（Q-0351）と、片方だけを相手が知っている時に効く。前は上の表の Crypt である。後は知らせの違いである |
 | 「財宝を全部出す」は、種類の番号の順に、順の効かない財宝だけを出す | 効かない。1枚ずつ出す手も並ぶ |
 | 集合は、番号の順にだけ選ばせる。Courtier、Pawn、Scrap の効果は書かれた順に起きる | 効かない。全部を選んでから起きる |
@@ -88,7 +88,7 @@
 | 同じ時に動く効果の順 | 382 | ターンの始めに Wharf と Guide のどちらを先にするか | 効果を持つ札を指す手 | 待っている効果の一覧（`Pending`）。同じ札が2つの理由で待つ時、どちらを指すか |
 | シャッフルの途中 | 11 | Star Chart で一番上にする1枚を選ぶ | 行き先の札を指す手と Stop | 混ぜている札 |
 | Clean-up に選ぶ | 4 | Coastal Haven で手札に残す札 | 行き先の札を指す手を1枚ずつ | すでに選んだ札 |
-| 効果を1つ選ぶ、今か次のターンか | 85 | Steward、Barge | モードの番号の手 | 何度目の選択か、もう選んだ効果（Pawn、Courtier、Scrap） |
+| 効果を1つ選ぶ、今か次のターンか | 85 | Steward、Barge | モードの番号の手。選ばないなら Stop | 何度目の選択か、もう選んだ効果（Pawn、Courtier、Scrap）。Artifact の持ち主 |
 | 札の効果か Way か | 21 | Way of the Mole | モードの番号の手 | どの札の使用か（`ChooseWay` の札） |
 | 札の名前を言う | 9 | Wishing Well | 行き先の札を指す手 | 対局にない札を指すトークン。War Chest で言える名前は Q-0172 |
 | 数を選ぶ | 8 | Farrier で余分に払う額 | 今は1つずつ払う手。大きい数は手の数が増える | 払った額 |
@@ -97,6 +97,8 @@
 | Boon と Hex | 20 | The Sun's Gift で捨てる札を選ぶ | 元の決定と同じ | State、残る Boon と Hex |
 | 操られたターンの決定 | 2 | Possession のターンの全部の決定 | 元の決定と同じ | 操る人が相手の手札の全部を見る。獲得した札が自分に来ること |
 | 準備の選択 | 2 | Inherited で取り替える初期の札 | 行き先の札を指す手 | 何を取り替えるための決定か |
+
+「効果を1つ選ぶ」組には、選ばないことができ、その値打ちが札の外の状態で決まるものがある。Lantern を持って Border Guard を使い、公開した3枚が全部 Action なら、Horn を取るか、何も取らないかを選ぶ。選ぶには、Lantern と Horn を今だれが持つかが要る。Artifact はまだエンジンになく、行にも網にも持ち主の欄がない。取らない答えは Stop の手で表せ、網の Stop は決定のトークンを指す。Horn を取る答えには、指す Artifact のトークンが要る。モードの番号だけでは、どの Artifact のことかが網に伝わらない。
 
 答え方は、1つの手が1つのトークンを指す形で足りる。順は1枚ずつ、集合は1枚ずつと Stop、数は1つずつで表せる。足りないのは次の3つである。
 

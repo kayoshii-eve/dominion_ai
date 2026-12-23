@@ -1,13 +1,13 @@
 card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
 Advance	1	player	own	buy	one	hand	0	1		may trash an Action	Action cards that could be gained		Empires2021 p11	
-Advance	2	player	own	buy	one	supply	1	1		only if trashed: Action costing up to 6 (no potion or debt)	what was trashed and what that triggered		Empires2021 p11	
+Advance	2	player	own	buy	pile	supply	1	1		only if trashed: Action costing up to 6 (no potion or debt)	what was trashed and what that triggered		Empires2021 p11	
 Annex	1	player	own	buy	set	discard	0	5		cards that stay in the discard pile; the rest are shuffled into the deck	contents of discard and deck; a shuffle happens even with none moved		Empires2021 p11	whether the order of the cards left in the discard pile (which is on top) can be chosen
 Aqueduct	1				none								Empires2021 p12	
 Archive	1	player	own	play	one	set-aside	1	1		one of the cards set aside by this Archive	the cards still to come; draws this turn		Empires2021 p7	
 Archive	2	player	own	next-turn	one	set-aside	1	1		each Archive keeps its own set	other start-of-turn effects waiting		Empires2021 p7	
 Arena	1	player	own	start-of-buy	one	hand	0	1		may discard an Action for 2 VP; again each time the Buy phase starts again (Villa)	whether the Action can still be played; VP left		Empires2021 p12	
 Bandit Fort	1				none								Empires2021 p12	
-Banquet	1	player	own	buy	one	supply	1	1		non-Victory card costing up to 5 (no potion or debt)	the 2 Coppers were gained first		Empires2021 p11	
+Banquet	1	player	own	buy	pile	supply	1	1		non-Victory card costing up to 5 (no potion or debt)	the 2 Coppers were gained first		Empires2021 p11	
 Basilica	1	player	own	gain	none					versus other effects of the same gain	coins unspent; Debt	between the gain and the check of 2 coins left: spend Coffers to reach 2; do not repay Debt until after the check	errata 2022	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Baths	1				none								Empires2021 p12	
 Battlefield	1				none								Empires2021 p12	
@@ -17,13 +17,13 @@ Catapult	1	player	own	play	one	hand	1	1		forced if hand not empty	cost and type 
 Catapult	2	other	others	play	set	hand	0	X	yes	only if a Treasure was trashed: discard down to 3	whether a Curse is also gained; top of discard is public		Empires2021 p8	
 Chariot Race	1				none								Empires2021 p8; errata 2025-02	
 Charm	1	player	own	play	mode	modes	1	1		+1 Buy and +2 coins, or a bonus on the next gain this turn	buys and gains still to come		Empires2021 p7; errata 2022	
-Charm	2	player	own	gain	one	supply	0	1		on the next gain: may gain a differently named card of the same cost	which card was gained; other Charms waiting		Empires2021 p7; errata 2022	
+Charm	2	player	own	gain	pile	supply	0	1		on the next gain: may gain a differently named card of the same cost	which card was gained; other Charms waiting		Empires2021 p7; errata 2022	
 City Quarter	1				none								Empires2021 p8	
 Colonnade	1				none								Empires2021 p13; errata 2022	
 Conquest	1				none								Empires2021 p11	
 Crown	1	player	own	play	play	hand	0	1		Action phase: an Action, twice	actions and cards left; what stays in play		Empires2021 p8	
 Crown	2	player	own	play	play	hand	0	1		Buy phase: a Treasure, twice	Treasures still to play; no more after buying		Empires2021 p8	
-Crumbling Castle	1				none								Empires2021 p7	
+Crumbling Castle	1				none								Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
 Defiled Shrine	1				none								errata 2022	
 Delve	1				none								Empires2021 p11	
 Dominate	1				none								Empires2021 p11	
@@ -31,9 +31,9 @@ Donate	1	player	own	start-of-turn	set	all own cards	0	all		first thing of the ne
 Emporium	1				none								Empires2021 p9	
 Encampment	1	player	own	play	may	hand	0	1		reveal a Gold or Plunder, else set aside to return at Clean-up	cards just drawn; pile order		Empires2021 p9	
 Enchantress	1				none								Empires2021 p8	
-Engineer	1	player	own	play	one	supply	1	1		cost up to 4, no potion or debt	a second gain may follow		Empires2021 p8	
+Engineer	1	player	own	play	pile	supply	1	1		cost up to 4, no potion or debt	a second gain may follow		Empires2021 p8	
 Engineer	2	player	own	play	may	in-play	0	1		trash this for a second gain	what was gained first		Empires2021 p8	
-Engineer	3	player	own	play	one	supply	1	1		only if trashed: cost up to 4	first gain and on-trash effects		Empires2021 p8	
+Engineer	3	player	own	play	pile	supply	1	1		only if trashed: cost up to 4	first gain and on-trash effects		Empires2021 p8	
 Farmers' Market	1				none								Empires2021 p9	
 Fortune	1				none							between +1 Buy and the doubling of coins: spend Coffers first (they are doubled too); repay Debt only after	Empires2021 p9	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Forum	1	player	own	play	set	hand	2	2	yes	discard 2 after drawing	top of discard is public		Empires2021 p9	

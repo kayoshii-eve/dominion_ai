@@ -171,7 +171,7 @@ gain	Hovel	any	Hovel versus other on-gain reactions; effects waiting from the sa
 gain	Aqueduct	any	for a Treasure-Victory card: move a coin-pile VP or take the VP first; VP on the pile and on the landmark	Empires2021 p12	
 gain	Basilica	own	versus other effects of the same gain; coins unspent; Debt	errata 2022	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 gain	Charm	own	each waiting Charm versus other effects of the same gain; the original card may be moved by another effect	Empires2021 p7; errata 2022	
-gain	Crumbling Castle	any	VP and Silver versus other effects of the gain; draw then gain or gain then draw	Empires2021 p7	
+gain	Crumbling Castle	any	VP and Silver versus other effects of the gain; draw then gain or gain then draw	Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
 gain	Grand Castle	any	versus effects that change the hand (the VP counts Victory cards in hand and in play); hand and in-play Victory cards	Empires2021 p7	
 gain	Haunted Castle	any	Gold and attack versus other effects of the gain; attack reactions are not allowed (not a played Attack)	Empires2021 p7	
 gain	Mountain Pass	any	the auction versus other effects of the first Province gain; Debt and VP the auction may change	Empires2021 p6; errata 2022	
@@ -285,7 +285,7 @@ trash	Overgrown Estate	any	draw 1 versus other on-trash effects; cards trashed t
 trash	Rats	any	draw 1 versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p9	
 trash	Sir Vander	any	gain a Gold versus other on-trash effects; who trashed it does not matter	DarkAges2020 p8	
 trash	Squire	any	gain versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p10	
-trash	Crumbling Castle	any	VP and Silver versus other on-trash effects and reactions; draw then gain or gain then draw	Empires2021 p7	
+trash	Crumbling Castle	any	VP and Silver versus other on-trash effects and reactions; draw then gain or gain then draw	Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
 trash	Donate	own	on-trash effects of the trashed cards, all before the shuffle; all cards trashed together; gains go to discard or hand before or after the shuffle	Empires2021 p11	
 trash	Rocks	any	the Silver versus other on-trash effects; in Buy phase to deck, else to hand	Empires2021 p10; errata 2021	
 trash	Temple	own	the on-trash effects of the trashed cards; all trashed together first	Empires2021 p10	
