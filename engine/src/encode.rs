@@ -508,7 +508,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if in_game(&id::OBELISK) {
         return Err(SetupError::NotEncoded {
             card: id::OBELISK,
-            why: "encoding version 4 has no field for Obelisk's pile",
+            why: "encoding version 5 has no field for Obelisk's pile",
         });
     }
     if obs.druid_boons().next().is_some() {
