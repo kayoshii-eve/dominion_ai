@@ -30,7 +30,8 @@ mod tests {
     use crate::selfcheck::kit::*;
     use crate::turn::Step;
 
-    const PILES: [&str; 9] = ["Tunnel", "Cellar", "Militia", "Rabble", "Watchtower", "Vault", "Library", "Oasis", "Vassal"];
+    const PILES: [&str; 9] =
+        ["Tunnel", "Cellar", "Militia", "Rabble", "Watchtower", "Vault", "Library", "Oasis", "Vassal"];
     const TUNNEL: Choice = Choice::Card(id::TUNNEL);
     const WINDOW: Asker = Asker::Turn(Phase::Action);
 
