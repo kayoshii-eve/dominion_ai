@@ -1793,6 +1793,10 @@ expect rats_record_reads_the_next_pass_draw_as_the_rats "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/if nothing_below &&/if !nothing_below \&\&/'" \
   "a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed"
 
+expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\{ ended \} else \{ begun \};/{ \&log[..] } else { begun };/'" \
+  "a_trash_of_the_next_turn_is_not_the_hexes"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

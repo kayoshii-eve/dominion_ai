@@ -1217,8 +1217,17 @@ impl HexRecord {
     /// The cards Locusts and War trashed in the step from `before`, which no choice names: read
     /// from the log. When one Hex alone came in the step, and its receiver did not move a card in
     /// it before, it is what the receiver's deck and discard pile say.
-    fn trashes(&mut self, before: &State, d: Decision, log: &[Entry]) -> Result<Option<(Player, u64)>, String> {
+    /// `own`: as in `EmpiresRecord::differs`; the turn the Hex did not come in trashes by itself.
+    fn trashes(
+        &mut self,
+        before: &State,
+        d: Decision,
+        log: &[Entry],
+        own: usize,
+    ) -> Result<Option<(Player, u64)>, String> {
         let hexes = |e: &&Entry| matches!(e, Entry::Received { fate, .. } if info(*fate).types.has(Types::HEX));
+        let (ended, begun) = log.split_at(own);
+        let log = if ended.iter().any(|e| hexes(&e)) { ended } else { begun };
         let received: Vec<&Entry> = log.iter().filter(hexes).collect();
         let trashing = received.iter().find_map(|e| match **e {
             Entry::Received { player, fate: fate @ (id::LOCUSTS | id::WAR) } => Some((player, fate)),
@@ -5158,8 +5167,12 @@ impl Game {
         if self.failure.is_none() {
             self.failure = debt.map(|e| (Failure::Invariant, e));
         }
+        // `own`: how many entries of `log` came before the turn that began in the step, if one did.
+        let began = s.turn.number != before.turn.number;
+        let next = if began { watched.journal.latest_turn_seen_by(Player::P0).len() } else { 0 };
+        let own = log.len() - next;
         if let Some(r) = &mut self.hexes {
-            let wrong = match r.trashes(&before, d, &log) {
+            let wrong = match r.trashes(&before, d, &log, own) {
                 Ok(trashed) => {
                     trashed.into_iter().for_each(|(p, n)| self.trashes.by[p.index()] += n);
                     r.differs(&before, s, &log, &watched.journal.latest_turn_seen_by(Player::P0))
@@ -5188,9 +5201,7 @@ impl Game {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
         if let Some(r) = &mut self.empires {
-            let began = s.turn.number != before.turn.number;
-            let next = if began { watched.journal.latest_turn_seen_by(Player::P0).len() } else { 0 };
-            let wrong = r.differs(&before, s, d, c, &log, log.len() - next);
+            let wrong = r.differs(&before, s, d, c, &log, own);
             if self.failure.is_none() && c != Choice::PAY_DEBT {
                 self.failure = wrong.map(|e| (Failure::Invariant, e));
             }
@@ -7152,6 +7163,29 @@ mod tests {
         let script = [card(id::SENTRY), Choice::Mode(0), Choice::Mode(2)];
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// The turn that begins in the step of a Locusts trashes too: the card its Enlarge trashes is
+    /// not the Hex's.
+    #[test]
+    fn a_trash_of_the_next_turn_is_not_the_hexes() {
+        use crate::selfcheck::kit::*;
+        let c = id::COPPER;
+        let mut g = Game::new(&["Enlarge", "Werewolf"]);
+        g.set_hexes(&[id::LOCUSTS]);
+        g.arrange(P0, &[id::ENLARGE, c], &[c; 8], &[], &[]);
+        g.arrange(P1, &[id::WEREWOLF], &[c; 8], &[], &[]);
+        g.action_phase();
+        let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None; // the arranged cards are not those a game starts with
+        game.hexes.as_mut().expect("a Werewolf").left = 1 << crate::ids::Hex::of(id::LOCUSTS).0;
+        let mut steps = Steps::measuring();
+        let (stop, wolf) = (Choice::Stop, card(id::WEREWOLF));
+        for c in [card(id::ENLARGE), card(c), stop, stop, stop, wolf] {
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+            assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{c:?}");
+        }
+        assert_eq!(game.hexes.expect("a Werewolf").counts.trashed, 1);
     }
 
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
