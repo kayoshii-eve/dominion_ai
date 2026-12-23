@@ -36,11 +36,22 @@ pub(super) struct AlliesRecord {
     hand: Option<(Player, CardId, u16)>,
     /// What Hunter revealed, took and discarded, while its cards are on the way.
     hunt: Option<(Player, Vec<CardId>, Vec<CardId>, Vec<CardId>)>,
+    /// The card chosen from the hand whose instructions have not run: a window or the Way choice
+    /// comes first.
+    chosen: Option<CardId>,
+    /// The player of a Courier whose offer has not been seen.
+    courier: Option<Player>,
+    offered: bool,
+    /// The card Modify trashed, while its gain is chosen and not asked.
+    gain_due: Option<CardId>,
+    /// The card of three coins or more a Barbarian trashed, until its victim is asked or gains.
+    owed: Option<(Player, CardId)>,
 }
 
-/// No Way and no Reckless pile: a play follows its card's instructions once.
-fn plain(s: &State) -> bool {
-    !s.has_way() && s.landscapes.traits.as_slice().iter().all(|&(_, i)| s.landscape_id(i) != id::RECKLESS)
+/// Reckless is on the pile of `card`, so one play follows its instructions twice.
+fn reckless(s: &State, card: CardId) -> bool {
+    let on = |&(k, i): &(Slot, u8)| s.id(k) == card && s.landscape_id(i) == id::RECKLESS;
+    s.landscapes.traits.as_slice().iter().any(on)
 }
 
 /// The kinds on top of a Supply pile that `fits`, in slot order.
@@ -96,8 +107,9 @@ impl AlliesRecord {
         let want = match (by, d.kind.step) {
             (id::MODIFY, 2) | (id::CARPENTER, 1) => {
                 let cap = match self.trashed {
+                    // With no pile empty it trashes nothing: a card named here is an earlier one's.
+                    _ if by == id::CARPENTER && empty_piles(s) == 0 => Cost::coins(4),
                     Some(card) => cost(card).plus(2),
-                    None if by == id::CARPENTER && empty_piles(s) == 0 => Cost::coins(4),
                     None => return Some(format!("{} asks for a gain with nothing trashed", by.name())),
                 };
                 piles(s, |k| s.cost_of(k).le(cap))
@@ -125,7 +137,7 @@ impl AlliesRecord {
                 if looked != there {
                     return Some(format!("Sentinel looks at {looked} cards, {there} are there"));
                 }
-                return (self.named >= 2 && !offered.is_empty() && plain(s))
+                return (self.named >= 2 && !offered.is_empty() && !reckless(s, id::SENTINEL))
                     .then(|| "Sentinel offers a third card to trash".to_string());
             }
             _ => return None,
@@ -141,10 +153,19 @@ impl AlliesRecord {
         match (d.kind.asker, d.kind.step, c) {
             (Asker::Card(id::MODIFY | id::CARPENTER), 0, Choice::Card(card)) => self.trashed = Some(card),
             (Asker::Card(id::MODIFY), 2, _) | (Asker::Card(id::CARPENTER), 1, _) => self.trashed = None,
+            // The other mode of Modify asks for no gain.
+            (Asker::Card(id::MODIFY), 1, Choice::Mode(0)) => self.trashed = None,
+            (Asker::Card(id::MODIFY), 1, Choice::Mode(1)) => self.gain_due = self.trashed,
             (Asker::Card(id::SENTINEL), 0, Choice::Card(_)) => self.named += 1,
             (Asker::Card(id::SENTINEL), 0, Choice::Stop) => self.named = 0,
             // A window during a card's trash is step 1: only the turn's own decisions end the card.
             (Asker::Turn(_), 0, _) => (self.trashed, self.named) = (None, 0),
+            _ => {}
+        }
+        match (d.kind.asker, d.kind.step) {
+            (Asker::Card(id::COURIER), 0) => self.offered = true,
+            (Asker::Card(id::MODIFY), 2) => self.gain_due = None,
+            (Asker::Card(id::BARBARIAN), 2) => self.owed = None,
             _ => {}
         }
         if d.kind.asker != Asker::Card(id::SENTINEL) {
@@ -152,8 +173,7 @@ impl AlliesRecord {
         }
     }
 
-    /// The first difference after the step that answered `d` with `c` from `before`. `plain`: no
-    /// Way and no Reckless pile, so a play follows its card's instructions once.
+    /// The first difference after the step that answered `d` with `c` from `before`.
     pub(super) fn differs(
         &mut self,
         before: &State,
@@ -162,16 +182,19 @@ impl AlliesRecord {
         c: Choice,
         log: &[Entry],
     ) -> Option<String> {
-        // Paying off Debt is offered at a card's decision and answers nothing of it.
-        if c == Choice::PAY_DEBT {
-            return None;
-        }
+        // Paying off Debt is offered at a card's decision and answers nothing of it, but the run loop
+        // may finish the card in the same step, once one choice is left.
+        let answered = c != Choice::PAY_DEBT;
         let p = d.subject;
-        let plain = plain(s);
         // A window of the trash (Market Square) is a turn's decision of step 1: the gain may wait.
-        let turn = |d: Option<Decision>| matches!(d.map(|d| (d.kind.asker, d.kind.step)), Some((Asker::Turn(_), 0)));
+        let step = |d: Option<Decision>| d.and_then(|d| matches!(d.kind.asker, Asker::Turn(_)).then_some(d.kind.step));
+        let turn = |d: Option<Decision>| step(d) == Some(0);
         let same_turn = s.turn.number == before.turn.number;
-        if let (Asker::Card(id::TOWN), 0, Choice::Mode(mode), true) = (d.kind.asker, d.kind.step, c, same_turn) {
+        // The Town itself logs only its draw: another entry is another card's, which goes on in the
+        // same step (a Vassal played again, whose coins would be counted here).
+        let alone = log.iter().all(|e| matches!(e, Entry::Moved { verb: Verb::Draw | Verb::Shuffle, .. }));
+        let judged = same_turn && answered && alone;
+        if let (Asker::Card(id::TOWN), 0, Choice::Mode(mode), true) = (d.kind.asker, d.kind.step, c, judged) {
             let (a, b) = (&before.turn, &s.turn);
             let got = (
                 i32::from(b.actions) - i32::from(a.actions),
@@ -183,14 +206,24 @@ impl AlliesRecord {
                 return Some(format!("Town gave {got:?} Actions, Buys and coins, not {want:?}"));
             }
         }
-        if let (Asker::Card(id::INNKEEPER), 0, Choice::Mode(mode)) = (d.kind.asker, d.kind.step, c) {
+        if let (Asker::Card(id::INNKEEPER), 0, Choice::Mode(mode), true) = (d.kind.asker, d.kind.step, c, answered) {
             let (drawn, gone) = [(1, 0), (3, 3), (5, 6)][usize::from(mode)];
             let held = before.size(Loc::Hand(p)) + cards_left(before, p).min(drawn);
             self.hand = Some((p, id::INNKEEPER, held - held.min(gone)));
         }
-        let from_hand = d.kind.asker == Asker::Turn(crate::turn::Phase::Action);
-        if from_hand && c == Choice::Card(id::MARQUIS) && plain {
-            let held = before.size(Loc::Hand(p)) - 1;
+        let from_hand = d.kind.asker == Asker::Turn(crate::turn::Phase::Action) && d.kind.step == 0;
+        if let (true, Choice::Card(card)) = (from_hand, c) {
+            self.chosen = Some(card);
+        }
+        // A play by a Way runs nothing of the card's own: it is not judged.
+        if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2 && matches!(c, Choice::Card(_)) {
+            (self.chosen, self.hunt, self.courier) = (None, None, None);
+        }
+        // Its instructions have started once no window and no Way choice is left before them.
+        let own = if matches!(step(s.decision()), Some(1 | 2)) { None } else { self.chosen.take() };
+        let own = own.filter(|&c| !reckless(s, c));
+        if own == Some(id::MARQUIS) {
+            let held = before.size(Loc::Hand(p)) - u16::from(from_hand);
             self.hand = Some((p, id::MARQUIS, (held + held.min(cards_left(before, p))).min(10)));
         }
         if let Some((q, card, want)) = self.hand {
@@ -203,10 +236,11 @@ impl AlliesRecord {
                 }
             }
         }
-        self.read(before, s, log, plain).or_else(|| {
-            // With nothing left to ask of it, a Barbarian played by this step has attacked: a card
-            // under three coins, or none (Q-0212), gave a Curse.
-            let settled = c == Choice::Card(id::BARBARIAN) && from_hand && plain && turn(s.decision());
+        let missed = self.unasked(before, s, turn(s.decision()));
+        self.read(before, s, log).or(missed).or_else(|| {
+            // With nothing left to ask of it, a Barbarian that started in this step has attacked: a
+            // card under three coins, or none (Q-0212), gave a Curse.
+            let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn;
             let curse = before.slot_of(id::CURSE).filter(|&k| before.count(Loc::Supply, k) > 0);
             if !settled || curse.is_none() {
                 return None;
@@ -220,12 +254,49 @@ impl AlliesRecord {
         })
     }
 
+    /// At a turn's decision the cards are done: a Courier with an Action or Treasure to play has
+    /// offered it, Modify has asked for the gain chosen, and Barbarian's victim has had the
+    /// cheaper card.
+    fn unasked(&mut self, before: &State, s: &State, done: bool) -> Option<String> {
+        let ended = s.turn.number != before.turn.number;
+        if !done && !ended {
+            return None;
+        }
+        let courier = self.courier.take();
+        let offered = std::mem::take(&mut self.offered);
+        let (gain, owed) = (self.gain_due.take(), self.owed.take());
+        // The hands and costs of a turn that ended are gone: nothing is judged.
+        if ended {
+            return None;
+        }
+        let cost = |c: CardId| before.slot_of(c).map_or(Cost::default(), |k| before.cost_of(k));
+        let types = |c: CardId| before.slot_of(c).map_or(Types::default(), |k| before.types_of(k));
+        if let (Some(p), false) = (courier, offered) {
+            let played = Types::ACTION.with(Types::TREASURE);
+            let there = |k: Slot| s.count(Loc::Discard(p), k) > 0 && s.types_of(k).has(played);
+            if s.kinds.slots().any(there) {
+                return Some("Courier offers nothing with a card to play".to_string());
+            }
+        }
+        if let Some(card) = gain {
+            if !piles(s, |k| s.cost_of(k).le(cost(card).plus(2))).is_empty() {
+                return Some(format!("Modify gains nothing for {}", card.name()));
+            }
+        }
+        let (_, card) = owed?;
+        let cheaper = piles(s, |k| s.cost_of(k).lt(cost(card)) && s.types_of(k).has(types(card)));
+        (!cheaper.is_empty()).then(|| format!("Barbarian gives nothing for {}", card.name()))
+    }
+
     /// The acts of the step: the card Barbarian trashes, and what Hunter reveals, takes and
     /// discards.
-    fn read(&mut self, before: &State, s: &State, log: &[Entry], plain: bool) -> Option<String> {
+    fn read(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        // The next play ends Hunter's: what is discarded after it is not Hunter's.
+        let mut over = false;
         for e in log {
             match e {
                 Entry::Played { player, card, .. } => {
+                    over = true;
                     // A second Sentinel's picks may follow the first's with no other decision.
                     self.named = 0;
                     self.attacked = *card == id::BARBARIAN;
@@ -234,33 +305,57 @@ impl AlliesRecord {
                     }
                     if *card == id::HUNTER {
                         self.hunt = Some((*player, Vec::new(), Vec::new(), Vec::new()));
+                        over = false;
+                    }
+                    if *card == id::COURIER {
+                        self.courier = Some(*player);
                     }
                 }
-                Entry::Moved { verb: Verb::TrashFromDeck, cards, .. } if self.attacked => {
+                Entry::Moved { player, verb: Verb::TrashFromDeck, cards, .. } if self.attacked => {
                     self.trashed = cards.first().copied();
+                    let coins = |c: CardId| before.slot_of(c).map_or(0, |k| before.cost_of(k).coins);
+                    self.owed = self.trashed.filter(|&c| coins(c) >= 3).map(|c| (*player, c));
                 }
-                Entry::Moved { player, verb, cards, .. } => {
+                Entry::Moved { player, verb: Verb::Gain, .. } if self.owed.is_some_and(|o| o.0 == *player) => {
+                    self.owed = None;
+                }
+                Entry::Moved { player, verb, cards, count, .. } => {
                     let Some((p, revealed, taken, gone)) = &mut self.hunt else { continue };
-                    if player != p {
+                    if player != p || over {
                         continue;
                     }
                     match verb {
                         Verb::RevealInPlace => revealed.extend(cards),
                         Verb::TopToHand => taken.extend(cards),
                         Verb::Discard | Verb::DiscardFromDeck => gone.extend(cards),
+                        // Several at once are counted, not named: they are the revealed cards not
+                        // taken, when the number is theirs.
+                        Verb::DiscardTogether => {
+                            let mut rest = revealed.clone();
+                            for c in taken.iter() {
+                                if let Some(i) = rest.iter().position(|x| x == c) {
+                                    rest.remove(i);
+                                }
+                            }
+                            if rest.len() == usize::from(*count) {
+                                gone.extend(rest);
+                            }
+                        }
                         _ => {}
                     }
                 }
                 _ => {}
             }
         }
-        let asked = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER));
-        if asked {
+        // While a window or the Way choice comes first, nothing is revealed yet.
+        let waits = self.hunt.as_ref().is_some_and(|h| h.1.is_empty())
+            && s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0);
+        if waits || s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER)) {
             return None;
         }
         let (p, revealed, taken, gone) = self.hunt.take()?;
-        // A Way's play reveals nothing, and a Reckless one reveals twice with one entry of the log.
-        if !plain {
+        // A Reckless one reveals twice with one entry of the log.
+        if reckless(s, id::HUNTER) {
             return None;
         }
         // Fewer than three only when the deck and the discard pile held no more.
@@ -435,6 +530,134 @@ mod tests {
             g.play(c);
             resolve(&mut g);
             assert_eq!(plays(&g, c), 1, "{}", c.name());
+        }
+    }
+
+    /// Steps `c` as the self-check does, and gives what the record finds in the step.
+    fn judged(g: &mut Game, record: &mut AlliesRecord, c: Choice) -> Option<String> {
+        let d = g.s.decision().expect("a decision");
+        let offered = record.offers(&g.s, d, &g.s.legal());
+        let before = g.s;
+        // Only a measuring run keeps the decisions the engine answers itself.
+        let mut steps = Steps::measuring();
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(c, &mut watched, &mut steps).expect("a legal choice");
+        g.rng = watched.inner;
+        if c != Choice::PAY_DEBT {
+            record.see(d, c);
+        }
+        for a in steps.take_auto() {
+            record.see(a.decision, a.choice);
+        }
+        let log = watched.journal.in_order_seen_by(d.subject);
+        offered.or_else(|| record.differs(&before, &g.s, d, c, &log))
+    }
+
+    /// Steps each choice and then the next turn's first: the record finds nothing.
+    fn clean(g: &mut Game, script: &[Choice]) {
+        let mut record = AlliesRecord::of(&g.s).expect("a kingdom with an Allies card");
+        for &c in script {
+            assert_eq!(judged(g, &mut record, c), None, "{c:?}");
+        }
+        while g.asks().is_some_and(|(_, a, _)| matches!(a, Asker::Card(_))) {
+            let first = g.legal()[0];
+            assert_eq!(judged(g, &mut record, first), None, "{first:?}");
+        }
+        assert_eq!(judged(g, &mut record, Choice::Stop), None, "the step after");
+        assert!(record.hunt.is_none(), "Hunter's cards were judged");
+    }
+
+    /// Debt paid off at Hunter's decision leaves one card to take: the same step finishes it.
+    #[test]
+    fn debt_paid_in_the_step_that_ends_the_card() {
+        let mut g = ready(&["Hunter"], &[id::HUNTER, id::ESTATE], &[id::COPPER, id::CURSE, id::CURSE], &[]);
+        g.set_debt(P0, 1);
+        g.s.turn.coins = 1;
+        g.set_actions(2);
+        let mut record = AlliesRecord::of(&g.s).expect("a kingdom with Hunter");
+        assert_eq!(judged(&mut g, &mut record, card(id::HUNTER)), None);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::HUNTER)));
+        assert_eq!(judged(&mut g, &mut record, Choice::PAY_DEBT), None);
+        assert!(record.hunt.is_none(), "Hunter's cards were judged in this step");
+    }
+
+    /// A Vassal under Throne Room plays Town, and its second play's coins come in the step of
+    /// Town's choice.
+    #[test]
+    fn town_followed_by_a_vassal_played_again() {
+        let piles = ["Town", "Vassal", "Throne Room"];
+        let mut g = ready(&piles, &[id::THRONE_ROOM, id::VASSAL], &[id::TOWN, id::COPPER, id::CURSE], &[]);
+        let script = [card(id::THRONE_ROOM), card(id::VASSAL), card(id::TOWN), Choice::Mode(0)];
+        clean(&mut g, &script);
+    }
+
+    /// The first Modify draws nothing and the second has no card to trash: its gain mode asks for
+    /// none.
+    #[test]
+    fn modify_s_other_mode_keeps_no_trashed_card() {
+        let mut g = ready(&["Modify", "Throne Room"], &[id::THRONE_ROOM, id::MODIFY, id::ESTATE], &[], &[]);
+        let script = [card(id::THRONE_ROOM), card(id::MODIFY), Choice::Mode(0), Choice::Mode(1)];
+        clean(&mut g, &script);
+    }
+
+    /// Courier under Throne Room plays Barbarian, which trashes a Gold, and then Carpenter, which
+    /// with no pile empty gains a card of four or less.
+    #[test]
+    fn carpenter_after_another_card_s_trash() {
+        let piles = ["Courier", "Barbarian", "Carpenter", "Throne Room"];
+        let mut g =
+            ready(&piles, &[id::THRONE_ROOM, id::COURIER], &[id::COPPER, id::COPPER], &[id::BARBARIAN, id::CARPENTER]);
+        g.arrange(P1, &[], &[id::GOLD], &[], &[]);
+        let script =
+            [card(id::THRONE_ROOM), card(id::COURIER), card(id::BARBARIAN), card(id::SILVER), card(id::CARPENTER)];
+        clean(&mut g, &script);
+    }
+
+    /// The second play of a Vassal discards a card in the step in which the Hunter that its first
+    /// play turned up ends.
+    #[test]
+    fn hunter_followed_by_another_play() {
+        let piles = ["Hunter", "Vassal", "Throne Room"];
+        let top = [id::HUNTER, id::CURSE, id::CURSE, id::CURSE, id::ESTATE, id::CURSE];
+        let mut g = ready(&piles, &[id::THRONE_ROOM, id::VASSAL], &top, &[]);
+        clean(&mut g, &[card(id::THRONE_ROOM), card(id::VASSAL), card(id::HUNTER)]);
+    }
+
+    /// In a game with a Way, a play that takes it is not judged and a play that does not is.
+    #[test]
+    fn in_a_game_with_a_way_each_play_is_judged_by_its_choice() {
+        for c in [id::HUNTER, id::MARQUIS, id::BARBARIAN] {
+            for way in [Choice::Stop, Choice::Card(id::WAY_OF_THE_MOUSE)] {
+                let mut g = Game::mouse(&[c.name(), "Village"], "Sentinel", Rules::default(), 17);
+                g.arrange(P0, &[c, id::COPPER], &DECK, &[], &[]);
+                g.action_phase();
+                let mut record = AlliesRecord::of(&g.s).expect("a kingdom with an Allies card");
+                assert_eq!(judged(&mut g, &mut record, card(c)), None);
+                assert_eq!(judged(&mut g, &mut record, way), None, "{}", c.name());
+                for _ in 0..20 {
+                    if matches!(g.asks(), Some((_, Asker::Turn(_), 0))) {
+                        break;
+                    }
+                    let first = g.legal()[0];
+                    assert_eq!(judged(&mut g, &mut record, first), None, "{}", c.name());
+                }
+                assert!(record.hunt.is_none() && record.chosen.is_none(), "{}", c.name());
+            }
+        }
+    }
+
+    /// What is owed at a turn's decision and was never asked is a difference.
+    #[test]
+    fn a_decision_not_asked_is_noticed() {
+        let g = ready(&["Courier", "Modify", "Barbarian"], &[], &[], &[id::COPPER]);
+        let owing = [
+            AlliesRecord { courier: Some(P0), ..AlliesRecord::default() },
+            AlliesRecord { gain_due: Some(id::ESTATE), ..AlliesRecord::default() },
+            AlliesRecord { owed: Some((P1, id::GOLD)), ..AlliesRecord::default() },
+        ];
+        for mut record in owing {
+            assert_eq!(record.clone().unasked(&g.s, &g.s, false), None);
+            assert!(record.unasked(&g.s, &g.s, true).is_some());
         }
     }
 }
