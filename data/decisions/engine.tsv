@@ -245,6 +245,7 @@ Hideout	1	step:TrashOne
 Old Witch	1	step:TrashCurse		
 Scholar	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Seer	1	step:Place		
+Sewers	1	window:Trash,step:TrashOne		
 Amass	1	step:GainAction		
 Gather	1	step:GainExactly		
 Gather	2	step:GainExactly		
