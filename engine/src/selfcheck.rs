@@ -7533,13 +7533,13 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 18 - 6 - 1 cards.
-        let now = Counters { actions: 3, buys: 5, coins: 2, debt: 1, hand: 19, to_draw: 3, tavern: 1 };
+        // Two coins of the seven pay Debt, and one Ratcatcher is called: 8 + 18 - 6 - 1 cards.
+        let now = Counters { actions: 3, buys: 5, coins: 5, debt: 1, hand: 19, to_draw: 3, tavern: 1 };
         assert_eq!(opened(&all, &called, Counters { to_draw: 18, ..full }, now), None);
         let wrong = [
             Counters { actions: 2, ..now },
             Counters { buys: 4, ..now },
-            Counters { coins: 4, ..now },
+            Counters { coins: 7, ..now },
             Counters { hand: 21, ..now },
             Counters { tavern: 2, ..now },
         ];
