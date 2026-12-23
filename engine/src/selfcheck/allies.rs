@@ -219,8 +219,9 @@ impl AlliesRecord {
         if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2 && matches!(c, Choice::Card(_)) {
             (self.chosen, self.hunt, self.courier) = (None, None, None);
         }
-        // Its instructions have started once no window and no Way choice is left before them.
-        let own = if matches!(step(s.decision()), Some(1 | 2)) { None } else { self.chosen.take() };
+        // Its instructions start in the step that chose it, or in the one that answers the Way
+        // choice. A window that comes first leaves them unjudged: a reply to the Attack may block it.
+        let own = if step(s.decision()) == Some(2) { None } else { self.chosen.take() };
         let own = own.filter(|&c| !reckless(s, c));
         if own == Some(id::MARQUIS) {
             let held = before.size(Loc::Hand(p)) - u16::from(from_hand);
@@ -236,8 +237,9 @@ impl AlliesRecord {
                 }
             }
         }
+        let read = self.read(before, s, log);
         let missed = self.unasked(before, s, turn(s.decision()));
-        self.read(before, s, log).or(missed).or_else(|| {
+        read.or(missed).or_else(|| {
             // With nothing left to ask of it, a Barbarian that started in this step has attacked: a
             // card under three coins, or none (Q-0212), gave a Curse.
             let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn;
@@ -327,9 +329,10 @@ impl AlliesRecord {
                     match verb {
                         Verb::RevealInPlace => revealed.extend(cards),
                         Verb::TopToHand => taken.extend(cards),
-                        Verb::Discard | Verb::DiscardFromDeck => gone.extend(cards),
-                        // Several at once are counted, not named: they are the revealed cards not
-                        // taken, when the number is theirs.
+                        // Hunter's one discard is the rest, all at once: a single card discarded
+                        // is another card's (a Reckless Courier's second time). Several at once
+                        // are counted, not named: they are the revealed cards not taken, when
+                        // the number is theirs.
                         Verb::DiscardTogether => {
                             let mut rest = revealed.clone();
                             for c in taken.iter() {
@@ -644,6 +647,26 @@ mod tests {
                 assert!(record.hunt.is_none() && record.chosen.is_none(), "{}", c.name());
             }
         }
+    }
+
+    /// A Moat answers the Attack before Barbarian's instructions: a later step is not judged for
+    /// a Curse.
+    #[test]
+    fn a_blocked_barbarian_owes_no_curse() {
+        let mut g = ready(&["Barbarian", "Moat"], &[id::BARBARIAN], &[], &[]);
+        g.arrange(P1, &[id::MOAT], &[id::COPPER], &[], &[]);
+        clean(&mut g, &[card(id::BARBARIAN), card(id::MOAT)]);
+    }
+
+    /// A Reckless Courier plays Hunter and, in the same step, discards a card for its second time
+    /// with no new play in the log.
+    #[test]
+    fn a_discard_after_hunter_s_own_is_another_card_s() {
+        let mut g = Game::traits(&["Courier", "Hunter"], &["Reckless"], &[("Reckless", "Courier")]);
+        let top = [id::COPPER, id::CURSE, id::CURSE, id::CURSE, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &[id::COURIER], &top, &[], &[id::HUNTER]);
+        g.action_phase();
+        clean(&mut g, &[card(id::COURIER), card(id::HUNTER)]);
     }
 
     /// What is owed at a turn's decision and was never asked is a difference.
