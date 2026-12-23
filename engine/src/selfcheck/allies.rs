@@ -321,7 +321,7 @@ impl AlliesRecord {
                 Entry::Moved { player, verb: Verb::Gain, .. } if self.owed.is_some_and(|o| o.0 == *player) => {
                     self.owed = None;
                 }
-                Entry::Moved { player, verb, cards, count, .. } => {
+                Entry::Moved { player, verb, cards, .. } => {
                     let Some((p, revealed, taken, gone)) = &mut self.hunt else { continue };
                     if player != p || over {
                         continue;
