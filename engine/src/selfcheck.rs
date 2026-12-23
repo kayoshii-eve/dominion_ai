@@ -6400,8 +6400,17 @@ mod tests {
     #[test]
     fn selfcheck_runs_clean_with_the_columns() {
         const PILES: [&str; 11] = [
-            "Settlers", "Patrician", "Humble Castle", "Village", "Workshop", "Remodel", "Haggler",
-            "Salvager", "Throne Room", "Festival", "Way of the Horse",
+            "Settlers",
+            "Patrician",
+            "Humble Castle",
+            "Village",
+            "Workshop",
+            "Remodel",
+            "Haggler",
+            "Salvager",
+            "Throne Room",
+            "Festival",
+            "Way of the Horse",
         ];
         for agent in [Agent::Uniform, Agent::Greedy] {
             let r = run(&Config { games: 300, seed: 65, agent, turn_cap: 400, pool: &PILES });

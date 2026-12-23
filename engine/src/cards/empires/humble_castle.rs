@@ -101,13 +101,9 @@ mod tests {
     /// another's turn does nothing.
     #[test]
     fn castles_bought_in_a_possessed_turn_are_the_possessor_s() {
-        for castle in [
-            id::CRUMBLING_CASTLE,
-            id::HAUNTED_CASTLE,
-            id::SPRAWLING_CASTLE,
-            id::GRAND_CASTLE,
-            id::KINGS_CASTLE,
-        ] {
+        for castle in
+            [id::CRUMBLING_CASTLE, id::HAUNTED_CASTLE, id::SPRAWLING_CASTLE, id::GRAND_CASTLE, id::KINGS_CASTLE]
+        {
             let mut g = possessed(&[id::GOLD; 4], castle);
             g.until(P1, Phase::Treasure);
             for _ in 0..4 {
