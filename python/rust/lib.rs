@@ -19,6 +19,8 @@ use pyo3::exceptions::{PyOverflowError, PyRuntimeError, PyTypeError, PyValueErro
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict};
 
+mod search;
+
 create_exception!(_core, IllegalActionError, PyValueError, "An action the decision does not offer.");
 create_exception!(_core, GameOverError, PyRuntimeError, "A call that needs a decision on a game that has ended.");
 
@@ -713,6 +715,8 @@ fn seeds_of(#[pyo3(from_py_with = seed_arg)] seed: u64, #[pyo3(from_py_with = ga
 #[pymodule]
 #[pyo3(name = "_core")]
 mod core_module {
+    #[pymodule_export]
+    use super::search::NativeSearch;
     #[pymodule_export]
     use super::{
         card_name, card_number, fields, kingdom_cards, phases, seeds_of, zones, Game, GameOverError,

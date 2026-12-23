@@ -16,5 +16,9 @@ dominion-engine = { path = "../engine" }
 numpy = "0.30.0"
 pyo3 = "0.30.1"
 
+# The search's tests count positions to their end, over every deal: optimised as the engine's are.
+[profile.test]
+opt-level = 1
+
 # Standalone: not a member of any other workspace in the repository.
 [workspace]
