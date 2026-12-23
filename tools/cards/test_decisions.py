@@ -34,8 +34,9 @@ class Accepting(unittest.TestCase):
         return run(self.built | (add or {}), self.lines if lines is None else lines) - run(self.built, self.lines)
 
     def test_a_card_accepted_without_its_gap_fails(self):
-        self.assertNotIn("Souk", self.built)
-        self.assertTrue(any("Souk is accepted" in p and "its gap" in p for p in self.found({"Souk": NO_PAUSE})))
+        self.assertNotIn("Storyteller", self.built)
+        found = self.found({"Storyteller": NO_PAUSE})
+        self.assertTrue(any("Storyteller is accepted" in p and "its gap" in p for p in found))
 
     def test_a_gap_is_not_put_off_with_a_line(self):
         line = {"card": "Souk", "n": "1", "asked": "-", "gap": "-", "why": "not built: later", "at": "engine.tsv:0"}
