@@ -603,33 +603,41 @@ impl DruidRecord {
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
         let known = |p: Player| {
             let (mut top, mut drawn, mut shown) = (None, Vec::new(), false);
+            // Checked as `drawn` is, and not counted with it in `shown_left`.
+            let mut taken = Vec::new();
             for e in log {
                 match e {
-                    Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
+                    Entry::Played { player, how: Play::Entered, .. } if *player == p => {
+                        drawn.clear();
+                        taken.clear();
+                    }
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
                         Verb::RevealInPlace => {
                             (top, shown) = (cards.last().copied().filter(|_| cards.len() == 1), true)
                         }
                         Verb::Draw => drawn.extend(top.take()),
                         Verb::TopToHand => {
-                            drawn.extend(cards.iter().copied().filter(|_| shown));
+                            taken.extend(cards.iter().copied().filter(|_| shown));
                             top = None;
                         }
-                        Verb::Cleanup => drawn.clear(),
+                        Verb::Cleanup => {
+                            drawn.clear();
+                            taken.clear();
+                        }
                         Verb::Shuffle | Verb::ReturnFromPlay => {}
-                        _ => (top, drawn) = (None, Vec::new()),
+                        _ => (top, drawn, taken) = (None, Vec::new(), Vec::new()),
                     },
                     _ => {}
                 }
             }
-            if top.is_none() && drawn.is_empty() {
+            if top.is_none() && drawn.is_empty() && taken.is_empty() {
                 return true;
             }
             self.counts.shown_left += u64::from(top.is_some()) + drawn.len() as u64;
             let seen = s.observe(p.other());
-            let copies = |c: CardId| drawn.iter().filter(|&&d| d == c).count();
+            let copies = |c: CardId| drawn.iter().chain(&taken).filter(|&&d| d == c).count();
             top.is_none_or(|c| seen.deck_position(p, 0) == Some(Position::Known(c)))
-                && drawn.iter().all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
+                && drawn.iter().chain(&taken).all(|&c| usize::from(seen.known(Zone::Hand(p), c)) >= copies(c))
         };
         [Player::P0, Player::P1].map(known) == [true; 2]
     }

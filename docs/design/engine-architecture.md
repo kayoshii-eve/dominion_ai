@@ -1483,7 +1483,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
 - `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
 - 自己検査のプール 56（`RENAISSANCE_RISING_POOL`）: プール 52 の札と、Hideout、Scholar、Seer、Old Witch、Aristocrat、Artist、Rice、Rice Broker の 8 種と、Event の Amass、Gather、Sea Trade。Event は王国を選んだ後にそれぞれ 2 分の 1 で足し、ランドスケープの欄（6）と容量に空きがある時だけ置く。52 までのプールの対局は変わらない。
-- 独立の記録（`Tallies`、`selfcheck/tallies.rs`）: Aristocrat、Artist、Rice は場の札の名前、枚数、種別から、Rice Broker は廃棄した札の種別から、Sea Trade は場の Action の数から、手札、Action、Buy、コインを数え、すぐ次の決定で比べる。Way のある対局と、途中で別の問いを挟む使用は比べない。
+- 独立の記録（`Tallies`、`selfcheck/tallies.rs`）: Aristocrat、Artist、Rice は場の札の名前、枚数、種別から、Rice Broker は廃棄した札の種別から、Sea Trade は場の Action の数から、手札、Action、Buy、コインを数え、すぐ次の決定で比べる。Way のある対局と、途中で別の問いを挟む使用、ほかの札が使った Throne Room と Rice Broker は比べない。
 
 ## Druid と Boon の単位
 
@@ -1510,7 +1510,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 ### 確かめ
 
 - 自己検査のプール 38（`DRUID_POOL`）: プール 37 と Druid。約半分の王国で山の1つを Druid に替え、替えない王国では Way の脇の札の候補に Druid を足す。Druid を持つプールだけが引くので、37 までのプールの対局は変わらない。
-- 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。
+- 独立の記録（`DruidRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。3つの Boon が変わらず、残りの 9 枚が山にあること。1手のログにある受けた Boon とプレイヤーが、その手で選んだものと等しいこと。得た Will-o'-Wisp が The Swamp's Gift の数（12 枚まで）と等しいこと。The River's Gift を引いた数が受けた数と等しく、次の手札を引いた後に引くこと。Will-o'-Wisp が見せて山札に残した札を、相手の観測が一番上の札として持つこと。同じ手の中で持ち主がその札を引けば（次の手札として引く時と、2回目の使用で引く時）、手札の札として持つこと。引いたのが見せた後かどうかは、行いを起きた順に読んで決める。見せて手札に取った札も同じく手札の札として比べる。数枚を同時に見せる札（Seer）は戻す順が持ち主の秘密なので、一番上は比べない。
 - 対局が終わる理由（`ends_for_a_reason`）: Province が空か、カードの種別で Supply に置く山が3つ空であることを、エンジンの山の一覧を使わずに確かめる。どのプールでも、終わった対局ごとに見る。
 - 観測の確かめ（`obscheck`）は、Druid の Boon を受けることを見えた出来事として読む。`forgotten` に Druid だけの場合分けはない。
 
