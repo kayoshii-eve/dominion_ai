@@ -35,8 +35,9 @@
 //!   `determinize` deals that field a hidden card of the owner's hand with the declared types.
 //!   A field declared as one no game reaches at a decision is counted (`unreached`), not hidden.
 
+use crate::answers::EFFECT_MODES;
 use crate::chance::{Chance, DrawEvent, DrawKind};
-use crate::decision::{Choice, Decision, GameResult, Legal};
+use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Frame, Hidden, Holds};
 use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State, MAX_KINDS};
@@ -249,19 +250,6 @@ fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_,
     }
 }
 
-/// Reads the answer a frame holds (`Hidden::answered`).
-struct Answered(Option<Choice>);
-
-impl Hidden for Answered {
-    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
-
-    fn unreached(&mut self, _what: &'static str) {}
-
-    fn answered(&mut self, a: Choice) {
-        self.0 = Some(a);
-    }
-}
-
 fn plus(c: Counts, k: Slot) -> Counts {
     c.with(k, c.get(k) + 1)
 }
@@ -338,6 +326,7 @@ impl State {
     fn observe_by(&self, viewer: Player, refine: bool) -> Observation {
         let other = viewer.other();
         let mut masked = *self;
+        masked.answers.keep_only(viewer);
         let own_unseen = hide_unseen(&mut masked.zones.own[viewer.index()].deck, viewer);
         let sees_hand = controls(self, viewer, other);
         let o = &mut masked.zones.own[other.index()];
@@ -854,14 +843,10 @@ impl Observation {
         self.named(picks)
     }
 
-    /// The answer the actor already gave inside the effect that asks, while that effect still holds
-    /// it (Sentry: the fate of the first card). `None` for the other player.
-    pub fn answered(&self) -> Option<Choice> {
-        self.decision().filter(|d| d.actor == self.viewer)?;
-        let mut asks = *self.masked.stack.last()?;
-        let mut held = Answered(None);
-        asks.hidden(&mut held);
-        held.0
+    /// How often the actor has chosen each mode so far in the effect that asks: entry `m` for mode
+    /// `m`. All 0 for the other player, and when no card asks.
+    pub fn answered(&self) -> [u8; EFFECT_MODES] {
+        self.masked.answered()
     }
 
     /// The plays that effects in progress still owe, by card: once the play that resolves now is

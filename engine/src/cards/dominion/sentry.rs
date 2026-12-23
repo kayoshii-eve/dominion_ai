@@ -7,8 +7,7 @@
 
 use crate::card::prelude::*;
 use crate::card::Plan;
-use crate::decision::{Choice, Modes};
-use crate::frame::{Hidden, Public};
+use crate::frame::Public;
 
 pub(crate) struct Sentry;
 
@@ -39,11 +38,7 @@ modes!(
     }
 );
 
-impl Public for Fate {
-    fn records(&mut self, v: &mut dyn Hidden) {
-        v.answered(Choice::Mode(self.index()));
-    }
-}
+impl Public for Fate {}
 
 /// The fate of a card looked at: the first, or the second once the `first` is said. The card asked
 /// about is on top, unless the first stays on the deck or waits there to be discarded; then it is

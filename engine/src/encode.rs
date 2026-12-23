@@ -12,6 +12,7 @@
 
 use core::fmt;
 
+pub use crate::answers::EFFECT_MODES;
 use crate::ids::{id, Artifact};
 use crate::setup::SetupError;
 use crate::{Asker, CARD_COUNT};
@@ -36,6 +37,9 @@ pub const MAX_TURN: u16 = i16::MAX as u16;
 pub const MAX_LANDSCAPES: usize = 6;
 /// Cubes a player can have on Projects.
 pub const PROJECT_CUBES: usize = crate::state::Tokens::CUBES as usize;
+
+/// The plays still owed whose order a row holds: what an `i16` holds as bits.
+pub const OWED_PLAYS: usize = 15;
 
 const P0: Player = Player::P0;
 const P1: Player = Player::P1;
@@ -108,7 +112,7 @@ impl Field {
 
 /// The layout. Each field starts where the one before it ends; `FIELDS` lists them in order.
 pub mod field {
-    use super::{Artifact, Field, DECK, KINDS, MAX_LANDSCAPES, PROJECT_CUBES, ZONES};
+    use super::{Artifact, Field, DECK, EFFECT_MODES, KINDS, MAX_LANDSCAPES, PROJECT_CUBES, ZONES};
     use crate::Legal;
 
     pub const VERSION: Field = Field {
@@ -383,10 +387,10 @@ pub mod field {
     pub const ANSWERED: Field = Field::after(
         &PICKED,
         "answered",
-        1,
-        "()",
+        EFFECT_MODES,
+        "(6,)",
         "answered",
-        "action index of the answer the asking effect already has and holds (Sentry's first card); -1 when none",
+        "times the actor has already chosen each mode in the effect that asks (Sentry's first card); 0 for the other player",
     );
     pub const PLAYS_OWED: Field = Field::after(
         &ANSWERED,
@@ -396,8 +400,16 @@ pub mod field {
         "plays_owed",
         "times effects in progress will still play the card of each kind slot again (Throne Room)",
     );
-    pub const HAND_SHOWN: Field = Field::after(
+    pub const OWED_AT: Field = Field::after(
         &PLAYS_OWED,
+        "owed_at",
+        KINDS,
+        "(63,)",
+        "plays_owed",
+        "which of the next 15 plays still owed are of the kind slot's card: bit i for the play that i others come before",
+    );
+    pub const HAND_SHOWN: Field = Field::after(
+        &OWED_AT,
         "hand_shown",
         KINDS,
         "(63,)",
@@ -421,7 +433,7 @@ pub mod field {
         "which of the top 15 cards of each deck the player who is not the viewer has seen: bit i for position i from the top",
     );
 
-    pub const ALL: [Field; 57] = [
+    pub const ALL: [Field; 58] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -476,6 +488,7 @@ pub mod field {
         PICKED,
         ANSWERED,
         PLAYS_OWED,
+        OWED_AT,
         HAND_SHOWN,
         DISCARD_SHOWN,
         DECK_SHOWN,
@@ -483,7 +496,7 @@ pub mod field {
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 57] = field::ALL;
+pub const FIELDS: [Field; 58] = field::ALL;
 /// Entries in one row.
 pub const LEN: usize = field::DECK_SHOWN.offset + field::DECK_SHOWN.len;
 
@@ -681,6 +694,23 @@ fn kind_counts(row: &mut [i16], field: &Field, ids: &[CardId], counts: impl Iter
     }
 }
 
+/// Fills `plays_owed` and `owed_at` from the plays owed, the next to come first.
+fn owed_plays(row: &mut [i16], ids: &[CardId], owed: impl Iterator<Item = (CardId, u8)>) {
+    let (counts, order) = row[field::PLAYS_OWED.offset..].split_at_mut(KINDS);
+    let order = &mut order[..KINDS];
+    counts.fill(0);
+    order.fill(0);
+    let mut before = 0;
+    for (c, n) in owed {
+        let j = ids.iter().position(|&k| k == c).expect("a card played again is a kind of the game");
+        counts[j] += i16::from(n);
+        for i in before..(before + usize::from(n)).min(OWED_PLAYS) {
+            order[j] |= 1 << i;
+        }
+        before += usize::from(n);
+    }
+}
+
 /// Writes `obs` into `row`, which holds exactly `LEN` entries. `kinds` are the kinds of the
 /// observed game (`Kinds::of`). On `Err` the row is partly written.
 pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), EncodeError> {
@@ -762,6 +792,10 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
 
     let ids = kinds.as_slice();
     let at = &kinds.at[..ids.len()];
+    debug_assert!(
+        ids.iter().zip(at).all(|(c, &i)| obs.kinds().get(usize::from(i)) == Some(c)),
+        "`Kinds` of a game with other cards, or with these in another order"
+    );
     row[f::KIND_COUNT.offset] = ids.len() as i16;
     let cards = &mut row[f::CARD.offset..f::CARD.offset + KINDS];
     cards.fill(-1);
@@ -800,10 +834,12 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         row[at] = i16::from(n);
     }
     kind_counts(row, &f::PICKED, ids, obs.picked());
-    kind_counts(row, &f::PLAYS_OWED, ids, obs.plays_owed());
+    owed_plays(row, ids, obs.plays_owed());
     kind_counts(row, &f::HAND_SHOWN, ids, obs.hand_shown());
     kind_counts(row, &f::DISCARD_SHOWN, ids, obs.discard_shown());
-    row[f::ANSWERED.offset] = obs.answered().map_or(-1, |c| c.index() as i16);
+    for (o, n) in row[f::ANSWERED.offset..].iter_mut().zip(obs.answered()) {
+        *o = i16::from(n);
+    }
     let on_piles = &mut row[f::PILE_TRAIT.offset..f::PILE_TRAIT.offset + KINDS];
     on_piles.fill(-1);
     for (card, pile) in obs.traits() {
@@ -1094,9 +1130,16 @@ impl<'a> Decoded<'a> {
         self.counted(&field::DISCARD_SHOWN)
     }
 
-    pub fn answered(&self) -> Option<Choice> {
-        let v = field::ANSWERED.at(self.row);
-        (v >= 0).then(|| Choice::from_index(v as u16).expect("an action index"))
+    pub fn answered(&self) -> [u8; EFFECT_MODES] {
+        let mut times = field::ANSWERED.of(self.row).iter().map(|&n| n as u8);
+        [(); EFFECT_MODES].map(|()| times.next().expect("a mode"))
+    }
+
+    /// The cards of the plays owed, the next to come first: the first `OWED_PLAYS` of them.
+    pub fn owed_order(&self) -> Vec<CardId> {
+        let at = field::OWED_AT.of(self.row);
+        let of = |i: usize| at.iter().position(|&bits| bits >> i & 1 != 0);
+        (0..OWED_PLAYS).map_while(of).map(|j| card(field::CARD.of(self.row)[j] as usize)).collect()
     }
 
     pub fn deck_shown(&self, p: Player) -> u16 {
@@ -1180,8 +1223,11 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     };
     same_counts("picked", d.picked(), obs.picked().collect());
     same_counts("plays_owed", d.plays_owed(), obs.plays_owed().collect());
+    let order = obs.plays_owed().flat_map(|(c, n)| std::iter::repeat_n(c, n.into())).take(OWED_PLAYS);
+    let order: Vec<CardId> = order.collect();
     same_counts("hand_shown", d.hand_shown(), obs.hand_shown().collect());
     same_counts("discard_shown", d.discard_shown(), obs.discard_shown().collect());
+    check(&|| format!("owed_order {:?} against {order:?}", d.owed_order()), d.owed_order() == order);
     check(&|| format!("answered {:?} against {:?}", d.answered(), obs.answered()), d.answered() == obs.answered());
     for p in [P0, P1] {
         check(&|| format!("deck_shown of {p:?}"), d.deck_shown(p) == obs.deck_shown(p));
@@ -1744,25 +1790,67 @@ mod tests {
         assert_eq!(two.s.observe(P1).picked().count(), 0);
     }
 
-    /// Sentry asks for the fate of its second card after "discard" and after "keep" with the same
-    /// cards in the same places: the row holds the first answer, and holds none before it.
-    #[test]
-    fn a_row_holds_the_answer_sentry_already_has() {
-        let mut g = Game::new(&["Sentry"]);
-        g.arrange(P0, &[id::SENTRY], &[id::GOLD, id::COPPER, id::ESTATE], &[], &[]);
+    /// The decision of P0 after `play`, a card of the hand `hand` with the deck `deck`, and `answers`.
+    fn asked(hand: &[CardId], deck: &[CardId], answers: &[Choice]) -> Game {
+        let mut g = Game::new(&["Throne Room", "Sentry", "Scrap"]);
+        g.arrange(P0, hand, deck, &[], &[]);
         g.action_phase();
-        g.play(id::SENTRY);
-        let answered = |s: &State| s.observe(P0).answered();
-        assert_eq!(answered(&g.s), None);
-        let [discard, keep] = [1, 2].map(|m| {
-            let mut after = g;
-            after.step(Choice::Mode(m));
-            assert_eq!(answered(&after.s), Some(Choice::Mode(m)));
-            assert_eq!(after.s.observe(P1).answered(), None, "the other player's view holds no answer");
-            after
+        g.play(hand[0]);
+        answers.iter().for_each(|&c| g.step(c));
+        g
+    }
+
+    /// Sentry asks for the fate of its second card after each fate of the first: the row counts the
+    /// modes chosen in the effect, none before the first, and the other player's row holds none.
+    #[test]
+    fn a_row_holds_the_modes_chosen_in_the_effect_that_asks() {
+        let sentry = |modes: &[u8]| {
+            let modes: Vec<Choice> = modes.iter().map(|&m| Choice::Mode(m)).collect();
+            asked(&[id::SENTRY], &[id::COPPER; 3], &modes)
+        };
+        let of = |g: &Game, p: Player| field::ANSWERED.of(&row_of(&g.s, &Kinds::of(&g.s.observe(p)), p).1).to_vec();
+        let first = sentry(&[]);
+        assert_eq!(of(&first, P0), [0; EFFECT_MODES]);
+        let after = [0, 1, 2].map(|m| sentry(&[m]));
+        for (m, g) in after.iter().enumerate() {
+            let mut want = [0; EFFECT_MODES];
+            want[m] = 1;
+            assert_eq!(of(g, P0), want);
+            assert_eq!(of(g, P1), [0; EFFECT_MODES], "the other player is not told");
+        }
+        for [a, b] in [[&first, &after[1]], [&first, &after[2]], [&after[1], &after[2]]] {
+            assert_eq!(fields_apart(&a.s, &b.s), ["answered"]);
+        }
+    }
+
+    /// A mode chosen twice counts twice: Sentry, both cards kept, asks which goes on top.
+    #[test]
+    fn a_row_counts_a_mode_chosen_twice() {
+        let g = asked(&[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[Choice::Mode(2); 2]);
+        assert_eq!(g.s.decision().map(|d| d.kind.asker), Some(Asker::Card(id::SENTRY)));
+        assert_eq!(g.s.observe(P0).answered(), [0, 0, 2, 0, 0, 0]);
+    }
+
+    /// Scrap's third pick after a card or an Action, then a coin: the choices left are the same.
+    #[test]
+    fn a_row_holds_the_benefits_already_picked() {
+        let [card, action] = [0, 1].map(|m| {
+            let picks = [Choice::Card(id::SILVER), Choice::Mode(m), Choice::Mode(3)];
+            asked(&[id::SCRAP, id::SILVER, id::ESTATE], &[id::COPPER], &picks)
         });
-        assert_eq!(fields_apart(&g.s, &discard.s), ["answered"]);
-        assert_eq!(fields_apart(&discard.s, &keep.s), ["answered"]);
+        assert_eq!(card.s.observe(P0).answered(), [1, 0, 0, 1, 0, 0]);
+        assert_eq!(fields_apart(&card.s, &action.s), ["answered"]);
+    }
+
+    /// A Throne Room's second play of Sentry is an effect of its own: it starts with no mode chosen.
+    #[test]
+    fn a_second_play_starts_with_no_mode_chosen() {
+        let answers = [Choice::Card(id::SENTRY), Choice::Mode(1), Choice::Mode(0)];
+        let mut g = asked(&[id::THRONE_ROOM, id::SENTRY], &[id::COPPER; 6], &answers);
+        assert_eq!(g.s.decision().map(|d| (d.kind.asker, d.kind.step)), Some((Asker::Card(id::SENTRY), 0)));
+        assert_eq!(g.s.observe(P0).answered(), [0; EFFECT_MODES]);
+        g.step(Choice::Mode(2));
+        assert_eq!(g.s.observe(P0).answered(), [0, 0, 1, 0, 0, 0]);
     }
 
     /// A Throne Room that plays Vassal, whose top card is Cellar, and a Vassal whose top card is a
@@ -1782,10 +1870,84 @@ mod tests {
         let cellar = start(id::VASSAL, id::THRONE_ROOM, [id::VASSAL, id::THRONE_ROOM, id::CELLAR]);
         assert_eq!(numbers(&vassal.s, field::PLAYS_OWED), [(id::VASSAL, 1)]);
         assert_eq!(numbers(&cellar.s, field::PLAYS_OWED), [(id::CELLAR, 1)]);
-        assert_eq!(fields_apart(&vassal.s, &cellar.s), ["plays_owed"]);
+        assert_eq!(fields_apart(&vassal.s, &cellar.s), ["plays_owed", "owed_at"]);
         let mut second = cellar;
         second.step(Choice::Stop);
         assert_eq!(numbers(&second.s, field::PLAYS_OWED), [], "the last play owes none");
+    }
+
+    /// The most coins P0 can have from here to the end of the Action phase, the Coppers held counted.
+    fn most_coins(g: &Game) -> u16 {
+        let view = g.s.observe(P0);
+        if view.phase() != Phase::Action {
+            return view.coins() + u16::from(view.known(Zone::Hand(P0), id::COPPER));
+        }
+        let after = |c: &Choice| {
+            let mut next = *g;
+            next.step(*c);
+            most_coins(&next)
+        };
+        let legal = g.legal();
+        let tried = if g.s.decision().is_some_and(|d| d.actor == P1) { &legal[..1] } else { &legal[..] };
+        tried.iter().map(after).max().expect("a choice")
+    }
+
+    /// Three Throne Rooms, Vassal and Artisan in two orders: after Artisan either Vassal or a Throne
+    /// Room comes next, and the other after it. The same cards lie in the same places with the same
+    /// plays, and the card Artisan does better to put back is Smithy in one and Militia in the other.
+    #[test]
+    fn a_row_holds_the_order_of_the_plays_owed() {
+        let (room, vassal, artisan) = (id::THRONE_ROOM, id::VASSAL, id::ARTISAN);
+        let after = |order: [CardId; 5]| {
+            let mut g = Game::new(&["Throne Room", "Vassal", "Artisan", "Smithy", "Militia"]);
+            let deck = [&[room][..], &[id::COPPER; 12]].concat();
+            g.arrange(P0, &[room, room, vassal, artisan, id::SMITHY], &deck, &[], &[]);
+            g.arrange(P1, &[id::ESTATE; 5], &[], &[], &[]);
+            g.action_phase();
+            // Artisan's first play gains a Copper and puts it back, its second gains a Militia.
+            order.into_iter().chain([id::COPPER, id::COPPER, id::MILITIA]).for_each(|c| g.play(c));
+            g
+        };
+        let vassal_last = after([room, vassal, room, room, artisan]);
+        let vassal_next = after([room, room, vassal, room, artisan]);
+        let order = |g: &Game| Decoded::new(&row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1).owed_order();
+        assert_eq!(order(&vassal_last), [room, vassal]);
+        assert_eq!(order(&vassal_next), [vassal, room]);
+        assert_eq!(fields_apart(&vassal_last.s, &vassal_next.s), ["owed_at"]);
+        let put_back = |g: &Game| {
+            [id::SMITHY, id::MILITIA].map(|c| {
+                let mut g = *g;
+                g.play(c);
+                most_coins(&g)
+            })
+        };
+        assert_eq!([put_back(&vassal_last), put_back(&vassal_next)], [[11, 9], [11, 12]]);
+    }
+
+    /// King's Court plays a Throne Room three times, which plays Smithy twice, and the other way round:
+    /// each play still owed has its place.
+    #[test]
+    fn a_row_holds_the_order_of_nested_replays() {
+        let (court, room, sentry) = (id::KINGS_COURT, id::THRONE_ROOM, id::SENTRY);
+        let start = |cards: [CardId; 2]| {
+            let mut g = Game::new(&["King's Court", "Throne Room", "Sentry"]);
+            g.arrange(P0, &[court, room, sentry, sentry], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            cards.into_iter().chain([sentry]).for_each(|c| g.play(c));
+            g
+        };
+        let mut g = start([court, room]);
+        let owed = |g: &Game| {
+            let row = row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1;
+            (Decoded::new(&row).owed_order(), numbers(&g.s, field::OWED_AT))
+        };
+        let (order, bits) = owed(&g);
+        assert_eq!(order, [sentry, room, room]);
+        assert_eq!(bits.iter().find(|b| b.0 == room), Some(&(room, 0b110)));
+        g.step(Choice::Mode(1));
+        g.step(Choice::Mode(1));
+        assert_eq!(owed(&g).0, [room, room], "Sentry's last play under this Throne Room");
+        assert_eq!(owed(&start([room, court])).0, [sentry, sentry, court]);
     }
 
     /// Two games with the same cards in the same places: in one the other player saw the card on top of
@@ -1883,7 +2045,7 @@ mod tests {
         assert_eq!(difference(&view, &row), None);
         let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
         let turn = |f: Field| (f.name, f.offset, row[f.offset] + 1);
-        let changes: [(&str, usize, i16); 35] = [
+        let changes: [(&str, usize, i16); 36] = [
             ("viewer", field::VIEWER.offset, 1 - row[field::VIEWER.offset]),
             ("actor", field::ACTOR.offset, 1 - row[field::ACTOR.offset]),
             ("step", field::STEP.offset, row[field::STEP.offset] + 1),
@@ -1923,6 +2085,7 @@ mod tests {
             turn(field::PICKED),
             turn(field::ANSWERED),
             turn(field::PLAYS_OWED),
+            turn(field::OWED_AT),
             turn(field::HAND_SHOWN),
             turn(field::DISCARD_SHOWN),
             ("deck_shown", field::DECK_SHOWN.offset, row[field::DECK_SHOWN.offset] ^ 1),

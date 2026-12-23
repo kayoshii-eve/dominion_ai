@@ -7,6 +7,8 @@
 //! (design document, B6). The files stay at `src/<module>.rs`; `lib.rs` re-exports each module
 //! at the crate root, so paths read `crate::turn::Step` everywhere.
 
+#[path = "answers.rs"]
+pub(crate) mod answers;
 #[path = "batch.rs"]
 pub(crate) mod batch;
 #[path = "card.rs"]

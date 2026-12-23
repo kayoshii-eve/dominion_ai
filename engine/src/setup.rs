@@ -1,6 +1,7 @@
 //! Kingdoms and the first state. The boundary where card names from outside become `CardId`s
 //! and every check that needs the whole kingdom runs once.
 
+use crate::answers::Answers;
 use crate::card::{Companion, Live, TraitRule};
 use crate::cards::Impl;
 use crate::chance::{Chance, FateDeck, Rng};
@@ -1792,6 +1793,7 @@ impl Kingdom {
             extra: ExtraTurns::default(),
             pending: Pending::default(),
             stack: Inline::default(),
+            answers: Answers::default(),
             landscapes,
             fate,
             tokens: [Tokens { coffers, ..Tokens::default() }; 2],

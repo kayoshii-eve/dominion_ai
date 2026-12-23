@@ -395,6 +395,7 @@ impl Steps {
             "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
         );
         self.flush_planned(&mut s.stack);
+        s.answers.settle(s.stack.as_slice());
         for e in self.groups.drain(..) {
             s.pending.add_group(e);
         }
@@ -498,9 +499,6 @@ pub(crate) trait Hidden {
     /// face up), but its index and generation are the engine's bookkeeping: the observation
     /// rewrites each handle to the records' canonical form (`Zones::canonical_records`).
     fn record(&mut self, _r: &mut PlayRef) {}
-    /// An answer the player already gave inside this effect, which the frame holds until the
-    /// effect acts on it. For `Observation::answered`; it hides nothing.
-    fn answered(&mut self, _a: Choice) {}
 }
 
 /// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field
@@ -830,7 +828,8 @@ impl Paused for Frame {
     }
 
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
-        if self.asking(s).is_some_and(|a| c.is_token_move(a.kind)) {
+        let asking = self.asking(s);
+        if asking.is_some_and(|a| c.is_token_move(a.kind)) {
             let mut legal = Legal::EMPTY;
             self.legal(s, &mut legal);
             if !legal.contains(c) {
@@ -845,7 +844,14 @@ impl Paused for Frame {
         }
         match self {
             Frame::Engine(f) => f.answer(s, steps, c),
-            Frame::Card(f) => f.answer(s, steps, c),
+            Frame::Card(f) => {
+                let done = f.answer(s, steps, c)?;
+                if let (Some(a), Choice::Mode(mode)) = (asking, c) {
+                    let by = s.actor(a.subject);
+                    s.answers.note(s.stack.as_slice(), f.card_id(), by, mode);
+                }
+                Ok(done)
+            }
         }
     }
 
