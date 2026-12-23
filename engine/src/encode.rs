@@ -477,7 +477,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 10] = [
+const NO_FIELD: [(CardId, &str); 11] = [
     (id::ISLAND, "encoding version 5 has no field for the Island mats"),
     (id::HAVEN, "encoding version 5 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 5 has no field for cards that wait set aside"),
@@ -486,6 +486,7 @@ const NO_FIELD: [(CardId, &str); 10] = [
     (id::NATIVE_VILLAGE, "encoding version 5 has no field for the Native Village mats"),
     (id::HIGHWAY, "encoding version 5 has no field for the turn's cost reduction"),
     (id::BRIDGE, "encoding version 5 has no field for the turn's cost reduction"),
+    (id::FOOL, "encoding version 5 has no field for the States"),
     (id::HAGGLER, "encoding version 5 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 5 has no field for the effects that act on each gain of the turn"),
 ];
@@ -494,8 +495,10 @@ const NO_FIELD: [(CardId, &str); 10] = [
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
-/// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
-/// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
+/// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons. Bard, Idol and Pixie
+/// are accepted: the cards The River's Gift still owes them are in no row, as no waiting effect is,
+/// and the row names no Boon of theirs to tell it by. Werewolf, Skulk, Cursed Village and Fool are
+/// refused: no field holds the States, nor which Hexes are left. So are
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway and Bridge are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. Haggler and
@@ -529,10 +532,8 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         });
     }
     if obs.has_hexes() {
-        return Err(SetupError::NotEncoded {
-            card: id::WEREWOLF,
-            why: "encoding version 5 has no field for the States",
-        });
+        let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
+        return Err(SetupError::NotEncoded { card, why: "encoding version 5 has no field for the States" });
     }
     let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
     if let Some(&(card, why)) = no_field {

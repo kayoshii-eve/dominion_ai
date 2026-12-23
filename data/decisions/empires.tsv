@@ -1,0 +1,81 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Advance	1	player	own	buy	one	hand	0	1		may trash an Action	Action cards that could be gained		Empires2021 p11	
+Advance	2	player	own	buy	pile	supply	1	1		only if trashed: Action costing up to 6 (no potion or debt)	what was trashed and what that triggered		Empires2021 p11	
+Annex	1	player	own	buy	set	discard	0	5		cards that stay in the discard pile; the rest are shuffled into the deck	contents of discard and deck; a shuffle happens even with none moved		Empires2021 p11; user, probable, 2026-12-23: no order among the cards left in the discard pile	
+Aqueduct	1				none								Empires2021 p12	
+Archive	1	player	own	play	one	set-aside	1	1		one of the cards set aside by this Archive	the cards still to come; draws this turn		Empires2021 p7	
+Archive	2	player	own	next-turn	one	set-aside	1	1		each Archive keeps its own set	other start-of-turn effects waiting		Empires2021 p7	
+Arena	1	player	own	start-of-buy	one	hand	0	1		may discard an Action for 2 VP; again each time the Buy phase starts again (Villa)	whether the Action can still be played; VP left		Empires2021 p12	
+Bandit Fort	1				none								Empires2021 p12	
+Banquet	1	player	own	buy	pile	supply	1	1		non-Victory card costing up to 5 (no potion or debt)	the 2 Coppers were gained first		Empires2021 p11	
+Basilica	1	player	own	gain	none					versus other effects of the same gain	coins unspent; Debt	between the gain and the check of 2 coins left: spend Coffers to reach 2; do not repay Debt until after the check	errata 2022; user, 2026-12-23 (Q-0181)	
+Baths	1				none								Empires2021 p12	
+Battlefield	1				none								Empires2021 p12	
+Bustling Village	1	player	own	play	may	discard	0	1		reveal a Settlers from the discard pile into hand	discard contents are looked through		Empires2021 p7	
+Capital	1	player	own	cleanup	amount	coins	0	X		how much of the Debt to repay right after taking it (also later in the turn: repayment is free on own turn)	unspent coins and Coffers are lost or kept after this	after taking 6 Debt on discard: repay with coins left (they vanish at end of turn)	Empires2021 p7; errata 2025-02; user, 2026-12-24: coins left from the turn may pay it then	
+Catapult	1	player	own	play	one	hand	1	1		forced if hand not empty	cost and type decide the attack; on-trash effects		Empires2021 p8	
+Catapult	2	other	others	play	set	hand	0	X	yes	only if a Treasure was trashed: discard down to 3	whether a Curse is also gained; top of discard is public		Empires2021 p8	
+Chariot Race	1				none								Empires2021 p8; errata 2025-02	
+Charm	1	player	own	play	mode	modes	1	1		+1 Buy and +2 coins, or a bonus on the next gain this turn	buys and gains still to come		Empires2021 p7; errata 2022	
+Charm	2	player	own	gain	pile	supply	0	1		on the next gain: may gain a differently named card of the same cost	which card was gained; other Charms waiting		Empires2021 p7; errata 2022	
+City Quarter	1				none								Empires2021 p8	
+Colonnade	1				none								Empires2021 p13; errata 2022	
+Conquest	1				none								Empires2021 p11	
+Crown	1	player	own	play	play	hand	0	1		Action phase: an Action, twice	actions and cards left; what stays in play		Empires2021 p8	
+Crown	2	player	own	play	play	hand	0	1		Buy phase: a Treasure, twice	Treasures still to play; no more after buying		Empires2021 p8	
+Crumbling Castle	1				none								Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
+Defiled Shrine	1				none								errata 2022	
+Delve	1				none								Empires2021 p11	
+Dominate	1				none								Empires2021 p11	
+Donate	1	player	own	start-of-turn	set	all own cards	0	all		first thing of the next turn: deck and discard go to hand, trash any number, shuffle the rest, draw 5	the whole deck; the hand drawn after is random		errata 2022	
+Emporium	1				none								Empires2021 p9	
+Encampment	1	player	own	play	may	hand	0	1		reveal a Gold or Plunder, else set aside to return at Clean-up	cards just drawn; pile order		Empires2021 p9	
+Enchantress	1				none								Empires2021 p8	
+Engineer	1	player	own	play	pile	supply	1	1		cost up to 4, no potion or debt	a second gain may follow		Empires2021 p8	
+Engineer	2	player	own	play	may	in-play	0	1		trash this for a second gain	what was gained first		Empires2021 p8	
+Engineer	3	player	own	play	pile	supply	1	1		only if trashed: cost up to 4	first gain and on-trash effects		Empires2021 p8	
+Farmers' Market	1				none								Empires2021 p9	
+Fortune	1				none							between +1 Buy and the doubling of coins: spend Coffers first (they are doubled too); repay Debt only after	Empires2021 p9; user, 2026-12-23 (Q-0181)	
+Forum	1	player	own	play	set	hand	2	2		discard 2 after drawing	top of discard is public		Empires2021 p9	
+Fountain	1				none								Empires2021 p13	
+Gladiator	1	player	own	play	one	hand	1	1		reveal one card; forced if hand not empty	what the left player is likely to hold; Gladiators left in Supply		Empires2021 p9	
+Gladiator	2	other	others	play	may	hand	0	1		reveal a copy of the revealed card	the revealed card; a reveal denies 1 coin and the trash		Empires2021 p9	
+Grand Castle	1				none								Empires2021 p7	
+Groundskeeper	1				none								Empires2021 p9; errata 2022	
+Haunted Castle	1	other	others	gain	set	hand	2	2	yes	with 5 or more cards: put 2 on the deck (gain on the owner's turn only)	next draws; a Gold is gained by the owner		Empires2021 p7	
+Humble Castle	1				none								Empires2021 p7	
+Keep	1				none								Empires2021 p13	
+King's Castle	1				none								Empires2021 p7	
+Labyrinth	1				none								Empires2021 p13	
+Legionary	1	player	own	play	may	hand	0	1		reveal a Gold to attack	attack reactions are answered first		Empires2021 p9	
+Legionary	2	other	others	play	set	hand	0	X		discard down to 2, then draw 1	top of discard is public; one draw follows		Empires2021 p9	
+Mountain Pass	1	each	any	gain	number	numbers	0	40		bid Debt once or pass; higher than the current high bid; left neighbour first, first Province gainer last	current high bid and bidder; own place in the order; score so far		Empires2021 p13; errata 2022	
+Museum	1				none								Empires2021 p13	
+Obelisk	1				none								Empires2021 p13	
+Opulent Castle	1	player	own	play	set	hand	0	all		discard Victory cards, revealed, +2 coins each	top of discard is public; next shuffle		Empires2021 p7; errata 2021	
+Orchard	1				none								Empires2021 p13	
+Overlord	1	player	own	play	play	supply	1	1		top card of a pile; Action, not Command, not Duration, costs up to 5	current costs; the card stays on its pile		Empires2021 p9; errata 2025-02	
+Palace	1				none								Empires2021 p13	
+Patrician	1				none								Empires2021 p9	
+Plunder	1				none								Empires2021 p9	
+Ritual	1	player	own	buy	one	hand	1	1		only if the Curse was gained; forced if hand not empty	VP equals its coin cost; on-trash effects		Empires2021 p11; errata 2025-02	
+Rocks	1				none								Empires2021 p10; errata 2021	
+Royal Blacksmith	1				none								Empires2021 p10	
+Sacrifice	1	player	own	play	one	hand	1	1		forced if hand not empty	types decide the bonus; on-trash effects first		Empires2021 p10	
+Salt the Earth	1	player	own	buy	pile	supply	1	1		a Victory card on top of a Supply pile	on-trash effects work for the buyer; game end by empty piles		Empires2021 p11	
+Settlers	1	player	own	play	may	discard	0	1		reveal a Copper from the discard pile into hand	discard contents are looked through		Empires2021 p10	
+Small Castle	1	player	own	play	one	this card and hand Castles	1	1		trash this or a Castle from hand, then gain the top Castle	which Castle is on top; own Castle count; on-trash effects		Empires2021 p7	
+Sprawling Castle	1	player	any	gain	mode	modes	1	1		a Duchy or 3 Estates	piles left; game end		Empires2021 p7	
+Tax	1	player	own	buy	pile	supply	1	1		add 2 Debt to any Supply pile	Debt already on piles; what each player wants to buy		Empires2021 p11; errata 2022	
+Tax	2	player	own	gain	none					taking the pile's Debt (gain in own Buy phase) versus other effects of the gain	coins left; Debt blocks further buys	after the Debt is taken: repay at once or first resolve effects that read unspent coins (Basilica)	errata 2022	
+Temple	1	player	own	play	set	hand	1	3		differently named cards; forced to trash at least 1 if hand not empty	on-trash effects; VP left on the pile for a later gain		Empires2021 p10	
+Tomb	1				none								Empires2021 p13	
+Tower	1				none								Empires2021 p14	
+Triumph	1				none								Empires2021 p11	
+Triumphal Arch	1				none								Empires2021 p14	
+Villa	1				none								Empires2021 p10	
+Wall	1				none								Empires2021 p14	
+Wedding	1				none								Empires2021 p12	
+Wild Hunt	1	player	own	play	mode	modes	1	1		+3 cards and add 1 VP to the pile, or gain an Estate and take the pile's VP	VP on the pile; Estates left		Empires2021 p10	
+Windfall	1				none								Empires2021 p12	
+Wolf Den	1				none								Empires2021 p14	

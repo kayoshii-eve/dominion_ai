@@ -90,9 +90,9 @@ impl VillageRecord {
                 self.souks += cards.iter().filter(|&&c| c == id::SOUK).count() as u32;
             }
         }
-        // A turn that ends the game keeps its number after its Clean-up.
-        let same_turn = s.turn.number == before.turn.number && s.turn.phase != Phase::Cleanup;
-        if same_turn && s.status().over().is_none() && !c.is_token_move(d.kind) {
+        // A step can stop in the Clean-up of its own turn, with the counters reset.
+        let same_turn = super::turn_goes_on(before, s) && s.turn.phase != Phase::Cleanup;
+        if same_turn && !c.is_token_move(d.kind) {
             if let Some(wrong) = counters(before, s, d, c, log) {
                 return Some(wrong);
             }
@@ -114,7 +114,7 @@ impl VillageRecord {
             return Some(format!("{souks} Souks gained trashed {trashed} cards"));
         }
         let two_more = self.two_more.take();
-        let at = if s.turn.number == before.turn.number { s } else { before };
+        let at = if super::turn_goes_on(before, s) { s } else { before };
         let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
             let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));

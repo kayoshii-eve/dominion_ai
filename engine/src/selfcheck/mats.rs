@@ -63,8 +63,9 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 40] = [
+const TRASH_ONE: [(CardId, u8); 41] = [
     (id::FARMLAND, 0),
+    (id::GOAT, 0),
     (id::DUCAT, 0),
     (id::ENHANCE, 0),
     (id::REMODEL, 0),
@@ -303,7 +304,7 @@ impl MatRecord {
             }
         }
         let undrawn = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
-        let short = puts < modes(0) && s.turn.number == before.turn.number && undrawn > 0;
+        let short = puts < modes(0) && super::turn_goes_on(before, s) && undrawn > 0;
         if puts > modes(0) || puts != public(Verb::TopToVillage) || short {
             return Some(format!("{p:?} put {puts} cards on the Native Village mat for {} choices", modes(0)));
         }
