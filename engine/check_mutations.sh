@@ -1196,7 +1196,7 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
 expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "edit src/selfcheck.rs 's/drawn\.append\(&mut top\);/{}/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
 expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \

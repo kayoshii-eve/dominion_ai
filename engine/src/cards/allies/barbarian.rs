@@ -107,6 +107,15 @@ mod tests {
         assert_eq!(g.count(Loc::Discard(P1), id::SILVER), 1);
     }
 
+    /// Three coins are enough: a Silver gives a cheaper Treasure.
+    #[test]
+    fn a_card_costing_three() {
+        let mut g = played(&[id::SILVER]);
+        g.play(id::BARBARIAN);
+        g.step(card(id::COPPER));
+        assert_eq!((g.count(Loc::Discard(P1), id::COPPER), g.count(Loc::Discard(P1), id::CURSE)), (1, 0));
+    }
+
     /// A card of two types shares either: Nobles gives an Estate or a Village.
     #[test]
     fn any_shared_type_counts() {
