@@ -1281,12 +1281,17 @@ impl Kingdom {
     /// trigger over the first window again. A card one of them gains fires its own trigger over
     /// that (`gain_bound`). 0 when nothing listens to trashes.
     fn trash_bound(&self, table: &[Runs], r: &Runs) -> usize {
+        self.trash_bound_over(table, r, self.trash_windows(self.mouse_plays()))
+    }
+
+    /// `trash_bound`, with at most `windows` windows for one trash.
+    fn trash_bound_over(&self, table: &[Runs], r: &Runs, windows: usize) -> usize {
         let (fires, window) = self.trash_fires(table);
         if fires == 0 || r.trashes == 0 {
             return 0;
         }
         let again = self.sewers_bound(table);
-        (r.trashes.min(self.trash_windows()) - 1) * window + fires + self.gain_bound(table).max(again)
+        (r.trashes.min(windows) - 1) * window + fires + self.gain_bound(table).max(again)
     }
 
     /// The frames of the deepest trigger over one trash window with those of the listeners that act
@@ -1346,13 +1351,18 @@ impl Kingdom {
     /// The most frames the windows of one trash take, whatever it holds: one for each copy of a
     /// card whose own trigger acts on it, one for each other kind (`EngineFrame::WindowEach`), and
     /// the window that is open.
-    fn trash_windows(&self) -> usize {
+    ///
+    /// `beside_chain`: the bound counts every Action copy in a chain of plays too (`ACTION_LEVELS`
+    /// each). A copy is in the chain or in the trashed hand, never both, and its levels are no
+    /// fewer than the frames of one window, so an Action pile takes one window as any kind does.
+    fn trash_windows(&self, beside_chain: bool) -> usize {
         let own = |c: CardId| {
             let imp = Impl::of(c);
             let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
             all.any(|t| t.when == When::Trash && t.live == Live::Moved)
         };
-        let frames = |&c: &CardId| if own(c) { kingdom_pile_size(c) as usize } else { 1 };
+        let in_chain = |c| beside_chain && info(c).types.has(Types::ACTION) && self.piles.as_slice().contains(&c);
+        let frames = |&c: &CardId| if own(c) && !in_chain(c) { kingdom_pile_size(c) as usize } else { 1 };
         self.kinds().iter().map(frames).sum::<usize>() + 1
     }
 
@@ -1531,8 +1541,10 @@ impl Kingdom {
             zones.set_aside_for_game(m);
         }
         let mut landscapes = Landscapes::NONE;
-        for &l in self.landscapes.as_slice() {
+        for (i, &l) in self.landscapes.as_slice().iter().enumerate() {
             landscapes.ids.push(l);
+            let heard = Impl::of(l).is_some_and(|imp| imp.trigger(0).is_some());
+            landscapes.triggers |= u8::from(heard) << i;
         }
         landscapes.mouse = mouse;
         landscapes.obelisk = obelisk.and_then(slot);
@@ -1666,7 +1678,9 @@ impl Kingdom {
         });
         let actions = piles.map(|&c| kingdom_pile_size(c)).chain(beside).map(usize::from).sum::<usize>();
         let trashes = actions + if self.has_inheritance() { ESTATES } else { 0 };
-        1 + self.trash_bound(table, &row(id::SEA_TRADE, 0, 0, 0).trashes(trashes))
+        // No chain is counted here, so every copy has its window.
+        let sea_trade = row(id::SEA_TRADE, 0, 0, 0).trashes(trashes);
+        1 + self.trash_bound_over(table, &sea_trade, self.trash_windows(false))
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -2760,7 +2774,7 @@ mod tests {
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
-        widest.sort_by_key(|&c| (!listeners.contains(&c), std::cmp::Reverse(accepted(&[c]).trash_windows())));
+        widest.sort_by_key(|&c| (!listeners.contains(&c), std::cmp::Reverse(accepted(&[c]).trash_windows(false))));
         let by_width = widest;
         let widest = accepted(&by_width[..PILES]);
         let outside_piles = 10 + 2;
@@ -2862,6 +2876,28 @@ mod tests {
         let with = with(false).max(with(true));
         println!("worst for frames with Vassal under the Way, Inheritance and Reckless: {with} of {STACK_CAP}");
         assert!(with <= STACK_CAP, "{with} frames pass STACK_CAP {STACK_CAP}");
+
+        // The kingdom with the largest bound that a local search over the piles found
+        // (docs/design/kernel-extensions.md gives the number).
+        let found = [
+            "Haggler",
+            "Rats",
+            "Count",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Highway",
+            "Ducat",
+            "Port",
+            "Hunting Grounds",
+        ];
+        let k = Kingdom::from_names(&found, &["Tomb", "Sewers", "Way of the Mouse", "Inheritance"]).expect("runs");
+        let k = k.with_mouse("Vassal").expect("a card the Way takes");
+        let reckless = found.iter().filter_map(|p| k.with_trait("Reckless", p).ok().map(|k| (k.stack_bound(), *p)));
+        let (need, pile) = reckless.max().expect("an Action pile");
+        println!("the largest kingdom found, Reckless on {pile}: {need} of {STACK_CAP}");
+        assert!(need <= with, "the ceiling holds it");
     }
 
     /// The listeners that act on each gain: their frames over a gain window add up, an own trigger's
