@@ -170,6 +170,9 @@ impl<const N: usize> Mask<'_, N> {
                 }
             }
         }
+        for e in self.s.pending.groups() {
+            self.places.record(&e.host);
+        }
     }
 }
 
@@ -235,6 +238,9 @@ fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_,
         if let Some(f) = &mut e.frame {
             f.hidden(&mut moved);
         }
+    }
+    for e in masked.pending.groups_mut() {
+        moved.record(&mut e.host);
     }
 }
 
