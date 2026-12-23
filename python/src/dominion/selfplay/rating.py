@@ -176,22 +176,24 @@ def after_takeoff(elo: np.ndarray, uniform_low: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Forecast:
-    """Where the mean rating of the next size's runs at checkpoints ``points`` is to be, by the smaller sizes."""
+    """Where the mean rating of the next size's runs at checkpoint ``point`` is to be, by the smaller sizes."""
 
     level: Interval
-    points: tuple[int, ...]
+    point: int | None
 
 
 @dataclass(frozen=True)
 class Judgement:
-    """``verdict`` is of ``play``, ``compute``, ``recent`` and the forecast; the others help to read why. Slopes
-    are in Elo per tenfold. ``recent`` is ``play`` over the last three checkpoints alone, of the runs that
-    have all three: a method that grew early and has stopped still has a steep ``play``. ``late`` is the size
-    slope at the last amount of play less the one at a quarter of it: above 0, the large sizes have not had
-    their play yet. ``largest`` is what the forecast was of. ``left_out`` are the runs, by size and seed, that
-    never took off."""
+    """``why`` has one reason for each condition of "holds" that is not met, and is empty when it holds.
+    Slopes are in Elo per tenfold. ``play``, ``compute``, ``recent`` and the forecast decide; ``size`` and
+    ``late`` help to read why. ``recent`` is ``play`` over the last three checkpoints alone, of the runs
+    that have all three: a method that grew early and has stopped still has a steep ``play``. ``late`` is
+    the size slope at the last amount of play less the one at a quarter of it: above 0, the large sizes
+    have not had their play yet. ``largest`` is what the forecast was of. ``left_out`` are the runs, by
+    size and seed, that never took off."""
 
     verdict: Verdict
+    why: tuple[str, ...]
     play: Interval
     size: Interval
     compute: Interval
@@ -202,48 +204,66 @@ class Judgement:
 
 
 def forecast(smaller: Ladder, weights: float, seeds: int) -> Forecast:
-    """For ``seeds`` runs of a size of ``weights``, to be written down before they start."""
+    """For ``seeds`` runs of a size of ``weights``, to be written down before they start. It is of the last
+    checkpoint that every run of ``smaller`` has: a large size may start behind and still end on the line."""
     x, level, points = _levels(smaller)
+    point = points[-1] if points else None
     if len(x) < 3 or np.ptp(x) == 0:
-        return Forecast(UNKNOWN, points)
+        return Forecast(UNKNOWN, point)
+    level = level[:, -1]
     to = np.log10(weights) - x.mean()
     slope, sd = _line(x, level)
     spread = (x - x.mean()) @ (x - x.mean())
     error = sd * (1 / seeds + 1 / len(x) + to * to / spread) ** 0.5
-    return Forecast(_student(level.mean() + slope * to, error, len(x) - 2), points)
+    return Forecast(_student(level.mean() + slope * to, error, len(x) - 2), point)
 
 
 def judge(ladder: Ladder, forecast: Forecast | None = None, plateau: int | None = None) -> Judgement:
-    """The verdict of section 8.4. ``forecast`` is of the ladder's largest size, by the others; without it
-    no method holds. ``plateau`` is the checkpoint from which the smallest size is flat because it is too
-    small, shown by copying a stronger network into it: those points leave the play slopes. A ``recent`` that
-    is flat or unknown, or a run that never took off at a size other than the smallest, keeps the verdict
-    from "holds"."""
-    gone = ~np.isfinite(ladder.elo).any(2)
+    """The verdict of section 8.4. "flat" is said of a play or compute slope that lies under ``FLOOR``, and
+    of nothing else. "holds" needs every condition that ``why`` names. ``forecast`` is of the ladder's
+    largest size, by the others. ``plateau`` is the checkpoint from which the smallest size is flat because
+    it is too small, shown by copying a stronger network into it: those points leave the play slopes."""
+    has = np.isfinite(ladder.elo)
+    gone = ~has.any(2)
     elo = ladder.elo.copy()
     if plateau is not None:
         elo[0, :, plateau:] = np.nan
     doublings = np.log10(ladder.decisions)
     play, recent = _play_slope(doublings, elo), _play_slope(doublings[-3:], elo[:, :, -3:], least=3)
     compute = _compute_slope(ladder)
-    largest = float(ladder.elo[-1][:, forecast.points].mean()) if forecast and forecast.points else float("nan")
-    slopes = {says(play), says(compute)}
-    if "flat" in slopes or (forecast and largest < forecast.level.low):
-        verdict: Verdict = "flat"
-    elif (
-        slopes == {"holds"}
-        and np.isfinite(recent.mean)
-        and says(recent) != "flat"
-        and forecast
-        and largest >= forecast.level.low > -np.inf
-        and not gone[1:].any()
-    ):
-        verdict = "holds"
-    else:
-        verdict = "cannot tell"
+    point = forecast.point if forecast else None
+    largest = float("nan") if point is None else float(ladder.elo[-1][:, point].mean())
+    flat_sizes = [s for s, runs in enumerate(ladder.elo) if _play_slope(doublings, runs).mean < FLOOR]
+
+    why = []
+    if says(play) != "holds":
+        why.append("the play slope is not shown over the floor")
+    if says(compute) != "holds":
+        why.append("the compute slope is not shown over the floor")
+    if np.isnan(recent.mean):
+        why.append("the recent slope is unknown")
+    elif recent.mean < FLOOR:
+        why.append("the recent slope is under the floor")
+    if forecast is None or forecast.level.low == -np.inf:
+        why.append("there is no forecast")
+    elif np.isnan(largest):
+        why.append("the largest size is not rated where the forecast is")
+    elif largest < forecast.level.low:
+        why.append("the largest size is under its forecast")
+    if gone[1:].any():
+        why.append("a run of a size other than the smallest never took off")
+    if (np.logical_or.accumulate(has, axis=2) & ~has).any():
+        why.append("a run lacks a rating after its takeoff")
+    if any(flat_sizes):  # an index above 0
+        why.append("a size other than the smallest is flat")
+    elif flat_sizes and plateau is None:
+        why.append("the smallest size is flat and no plateau is shown")
+
+    verdict: Verdict = "flat" if "flat" in (says(play), says(compute)) else "cannot tell" if why else "holds"
     x, level, _ = _levels(ladder)
+    size = _slope_over_runs(x, level.mean(1)) if len(x) else UNKNOWN
     left_out = tuple((int(s), int(r)) for s, r in np.argwhere(gone))
-    return Judgement(verdict, play, _slope_over_runs(x, level), compute, recent, _late(ladder), largest, left_out)
+    return Judgement(verdict, tuple(why), play, size, compute, recent, _late(ladder), largest, left_out)
 
 
 def _play_slope(x: np.ndarray, elo: np.ndarray, least: int = 2) -> Interval:
@@ -258,13 +278,13 @@ def _play_slope(x: np.ndarray, elo: np.ndarray, least: int = 2) -> Interval:
 
 
 def _levels(ladder: Ladder) -> tuple[np.ndarray, np.ndarray, tuple[int, ...]]:
-    """Each run's log10 weights and mean rating over the checkpoints that every run has, and those checkpoints."""
+    """Each run's log10 weights and ratings at the checkpoints that every run has, and those checkpoints."""
     has = np.isfinite(ladder.elo)
     s, r = np.nonzero(has.any(2))
     points = np.flatnonzero(has[s, r].all(0)) if len(s) else np.zeros(0, int)
     if not len(points):
-        return np.zeros(0), np.zeros(0), ()
-    return np.log10(ladder.weights)[s], ladder.elo[s, r][:, points].mean(1), tuple(points.tolist())
+        return np.zeros(0), np.zeros((0, 0)), ()
+    return np.log10(ladder.weights)[s], ladder.elo[s, r][:, points], tuple(points.tolist())
 
 
 def _late(ladder: Ladder) -> Interval:

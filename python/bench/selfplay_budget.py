@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from collections import Counter
 
 import numpy as np
 
@@ -173,7 +174,10 @@ def ladder(args: argparse.Namespace) -> None:
     ``rating.forecast`` and ``rating.judge``. ``--noise`` is the spread between seeds of one size in Elo,
     and half of it between the checkpoints of one run (both assumed, not measured). The planted slope is that
     of the size and of the play; the slope over compute follows from both and from what a size costs.
-    ``--play-slope`` plants another slope of the play, and ``--stop-after`` ends its growth after so many doublings."""
+    ``--play-slope`` plants another slope of the play, and ``--stop-after`` ends its growth after so many doublings.
+    ``--behind`` puts the largest size that many Elo under its line, checkpoint by checkpoint, and ``--low-seed``
+    one of its runs at every checkpoint. After the verdicts come the reasons against "holds": the share of
+    ladders that had each, and in brackets the share it alone kept from "holds"."""
     rng = np.random.default_rng(args.seed)
     names = args.sizes.split(",")
     weights, decisions = np.array([MOVING[z] for z in names], float), DECISIONS[args.way]
@@ -184,11 +188,14 @@ def ladder(args: argparse.Namespace) -> None:
           f"{args.games} games each, seed spread {args.noise} Elo")  # fmt: skip
     for truth in args.slopes:
         grown = np.minimum(y, y[args.stop_after]) * (truth if args.play_slope is None else args.play_slope)
-        plan = np.broadcast_to(truth * x[:, None, None] + grown, shape)
+        plan = np.broadcast_to(truth * x[:, None, None] + grown, shape).copy()
+        plan[-1] -= np.array(args.behind, float)
+        plan[-1, 0] -= args.low_seed
         exact = rating.judge(rating.Ladder(weights, decisions, seconds, plan))
         planted = {k: getattr(exact, k).mean for k in ("size", "play", "recent", "compute")}
         said = {k: dict.fromkeys(("holds", "flat", "cannot tell"), 0) for k in (*planted, "verdict")}
         error, halves, means, covered = [], [], [], []
+        reasons, alone = Counter(), Counter()
         for _ in range(args.trials):
             true = plan + args.noise * rng.normal(size=(*shape[:2], 1)) + args.noise / 2 * rng.normal(size=shape)
             r = simulated(true.ravel(), args.games, rng, args.rough)
@@ -197,6 +204,9 @@ def ladder(args: argparse.Namespace) -> None:
             runs = rating.Ladder(weights, decisions, seconds, r.reshape(shape))
             found = rating.judge(runs, rating.forecast(runs.lower(), weights[-1], args.seeds))
             said["verdict"][found.verdict] += 1
+            reasons.update(found.why)
+            if len(found.why) == 1:
+                alone.update(found.why)
             fits = {k: getattr(found, k) for k in planted}
             for k, fit in fits.items():
                 said[k][rating.says(fit)] += 1
@@ -207,7 +217,9 @@ def ladder(args: argparse.Namespace) -> None:
         for k, mean, half, cover in zip(planted, np.mean(means, 0), np.median(halves, 0), np.mean(covered, 0)):
             words = ", ".join(f"{w} {v / args.trials:.2f}" for w, v in said[k].items())
             print(f"  {k}: planted {planted[k]:.0f}, mean found {mean:.0f}, half-width {half:.0f}, covers {cover:.2f}; {words}")
-        print("  verdict: " + ", ".join(f"{w} {v / args.trials:.2f}" for w, v in said["verdict"].items()))
+        print("  verdict: " + ", ".join(f"{w} {v / args.trials:.3f}" for w, v in said["verdict"].items()))
+        for reason, count in reasons.most_common():
+            print(f"  {reason}: {count / args.trials:.3f} (alone {alone[reason] / args.trials:.3f})")
 
 
 def coverage(args: argparse.Namespace) -> None:
@@ -434,6 +446,8 @@ def main() -> None:
     parser.add_argument("--slopes", type=float, nargs="+", default=(0, 50, 100, 200))
     parser.add_argument("--play-slope", type=float)
     parser.add_argument("--stop-after", type=int, choices=range(1, 5), default=4)
+    parser.add_argument("--behind", type=float, nargs=5, default=(0,) * 5, help="Elo, by checkpoint")
+    parser.add_argument("--low-seed", type=float, default=0, help="Elo")
     parser.add_argument("--way", choices=("A", "B"), default="A")
     parser.add_argument("--trials", type=int, default=200)
     parser.add_argument("--seconds", type=float, default=10)

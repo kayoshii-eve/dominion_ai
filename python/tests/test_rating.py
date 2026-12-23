@@ -40,6 +40,14 @@ def test_known_ratings_come_back_within_their_intervals():
     assert np.abs(np.mean(off, 0)).max() < 8
 
 
+def test_two_kingdoms_that_disagree_widen_the_interval_by_student_of_one_freedom():
+    table = rating.Results([rating.ANCHOR, "a"], "new_sets")
+    table.add("a", rating.ANCHOR, report([0.8, 0.4], games=10000))
+    got = rating.rate(table)
+    # The mean rate 0.6 has a variance of 0.04 between the kingdoms; a logit divides it by (0.6 * 0.4) ** 2.
+    assert got.high[1] - got.elo[1] == pytest.approx(student(1) * 0.2 / 0.24 * rating.ELO, rel=0.01)
+
+
 def test_three_wins_in_four_are_191_elo():
     table = rating.Results([rating.ANCHOR, "a"], "new_sets")
     table.add("a", rating.ANCHOR, report([0.75] * 100, games=400))
@@ -148,16 +156,75 @@ def test_the_compute_slope_is_of_the_best_size_at_each_amount():
     assert rating.judge(worst_first).compute.mean == pytest.approx(150)
 
 
-def test_a_largest_size_below_its_forecast_is_flat_and_without_a_forecast_nothing_holds():
+UNDER = "the largest size is under its forecast"
+HOLE = "a run lacks a rating after its takeoff"
+BIG_FLAT = "a size other than the smallest is flat"
+
+
+def test_a_largest_size_below_its_forecast_cannot_tell_and_without_a_forecast_nothing_holds():
     rng = np.random.default_rng(6)
     runs = ladder(150, 150, noise=5, rng=rng)
-    assert judged(runs).verdict == "holds"
-    assert rating.judge(runs).verdict == "cannot tell"
+    assert judged(runs).verdict == "holds" and judged(runs).why == ()
+    assert rating.judge(runs).why == ("there is no forecast",)
     runs.elo[-1] -= 100
     low = judged(runs)
-    assert low.verdict == "flat" and rating.says(low.play) == rating.says(low.compute) == "holds"
+    assert (low.verdict, low.why) == ("cannot tell", (UNDER,))
     runs.elo[-1] += 300
     assert judged(runs).verdict == "holds", "above the forecast is no fault"
+
+
+def test_flat_is_said_of_a_slope_under_the_floor_and_of_nothing_else():
+    flat = judged(ladder(0, 0, noise=5, rng=np.random.default_rng(6)))
+    assert flat.verdict == "flat" and "the play slope is not shown over the floor" in flat.why
+
+
+def test_the_forecast_is_compared_at_the_last_checkpoint_so_a_size_that_starts_behind_passes():
+    runs = ladder(100, 100, noise=2, rng=np.random.default_rng(11))
+    runs.elo[-1] -= np.array([250, 150, 75, 25, 0])
+    got = judged(runs)
+    assert got.verdict == "holds" and got.largest == pytest.approx(runs.elo[-1, :, -1].mean())
+
+
+def test_the_forecast_of_a_run_holds_a_new_run_as_often_as_it_says():
+    rng, inside = np.random.default_rng(12), []
+    for _ in range(600):
+        runs = ladder(100, 100, noise=40, rng=rng)
+        level = rating.forecast(runs.lower(), WEIGHTS[-1], seeds=1).level
+        inside.append(level.low <= runs.elo[-1, 0, -1] <= level.high)
+    assert 0.92 <= np.mean(inside) <= 0.98
+
+
+def test_a_run_that_lacks_a_rating_after_its_takeoff_does_not_hold():
+    for lost in ((slice(1, None), slice(None), 4), (3, 0, slice(2, None)), (0, 1, 2)):
+        runs = ladder(150, 150, noise=1, rng=np.random.default_rng(13))
+        runs.elo[lost] = np.nan
+        assert HOLE in judged(runs).why, lost
+    runs = ladder(150, 150, noise=1, rng=np.random.default_rng(13))
+    runs.elo[:, :, :2] = np.nan
+    assert judged(runs).verdict == "holds", "before the takeoff nothing is missing"
+
+
+def test_the_recent_slope_must_reach_the_floor_and_an_interval_that_reaches_it_is_not_enough():
+    runs = ladder(150, 400)
+    step = np.log10(2)
+    runs.elo[:, :, 3:] = runs.elo[:, :, 2:3] + np.array([-70, 30, 130])[:, None] * step * np.arange(1, 3)
+    got = judged(runs)
+    assert got.recent.mean == pytest.approx(30) and got.recent.high > rating.FLOOR
+    assert got.why == ("the recent slope is under the floor",) and got.verdict == "cannot tell"
+
+
+@pytest.mark.parametrize("sizes, plateau, why", [
+    ([0], None, ("the smallest size is flat and no plateau is shown",)),
+    ([0], 1, ()),
+    ([0, 1], 1, (BIG_FLAT,)),
+    ([3], 1, (BIG_FLAT,)),
+])  # fmt: skip
+def test_only_the_smallest_size_may_be_flat_and_only_with_its_plateau_shown(sizes, plateau, why):
+    runs = ladder(200, 200)
+    runs.elo[sizes] = runs.elo[sizes, :, 0:1]
+    # The forecast is of the line, so that a flat size says nothing of the largest one.
+    got = rating.judge(runs, rating.Forecast(rating.Interval(0, 0, 0), 4), plateau)
+    assert got.why == why
 
 
 def test_a_run_that_never_took_off_is_named_and_only_the_smallest_size_may_have_one():
@@ -177,11 +244,33 @@ def test_points_before_takeoff_are_left_out_and_later_dips_are_not():
     np.testing.assert_array_equal(kept, [[False, False, True, True, True], [False] * 5])
 
 
-def test_a_plateau_of_the_smallest_size_leaves_the_play_slope():
+def test_a_plateau_takes_the_points_of_the_smallest_size_alone_out_of_the_play_slope():
     runs = ladder(100, 100)
     runs.elo[0, :, 2:] = runs.elo[0, :, 2:3]
-    assert rating.judge(runs).play.mean < 95
-    assert rating.judge(runs, plateau=3).play.mean == pytest.approx(100)
+    runs.elo[1:, :, 3:] += 200 * np.log10(DECISIONS / DECISIONS[2])[3:]
+    assert rating.judge(runs, plateau=3).play.mean == pytest.approx(rating.judge(rating.Ladder(
+        WEIGHTS[1:], DECISIONS, SECONDS[1:], runs.elo[1:])).play.mean * 0.8 + 100 * 0.2)  # fmt: skip
+
+
+def test_the_late_slope_is_read_against_a_quarter_of_the_play():
+    runs, x = ladder(100, 100), np.log10(WEIGHTS / WEIGHTS[0])
+    runs.elo[:, :, -2:] += 40 * x[:, None, None]  # owed since before the last doubling
+    assert rating.judge(runs).late.mean == pytest.approx(40)
+
+
+def test_the_compute_interval_of_one_size_is_that_of_its_seeds_slopes():
+    runs = ladder(0, 100)
+    elo = runs.elo[:1] + np.array([-30, 0, 30])[:, None] * np.log10(DECISIONS / DECISIONS[0])
+    got = rating.judge(rating.Ladder(WEIGHTS[:1], DECISIONS, SECONDS[:1], elo))
+    for slope in (got.compute, got.play):
+        assert (slope.mean, slope.low) == pytest.approx((100, 100 - student(2) * 30 / 3**0.5))
+
+
+def test_the_size_interval_has_the_freedom_of_a_fitted_line():
+    elo = np.broadcast_to(np.array([0, 60, 0]) + 100 * np.log10(WEIGHTS[:3] / WEIGHTS[0]), (5, 1, 3)).T
+    got = rating.judge(rating.Ladder(WEIGHTS[:3], DECISIONS, SECONDS[:3], elo)).size
+    off = np.log10(4)
+    assert got.high - got.mean == pytest.approx(student(1) * (60**2 * 2 / 3 / (2 * off**2)) ** 0.5)
 
 
 def test_growth_that_stopped_shows_in_the_recent_slope_and_growth_owed_in_the_late_one():

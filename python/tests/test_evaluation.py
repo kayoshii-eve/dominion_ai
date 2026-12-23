@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from dominion import ACTIONS, STOP, VecEnv, layout
+from dominion import ACTIONS, STOP, VecEnv, card_number, layout
 from dominion.bots import GREENING, FixedBot, OwnAtMost, Rule, View, with_terminal
 from dominion.policies import PLAY_ALL, choice_of
 from dominion.selfplay import kingdoms
@@ -94,6 +94,23 @@ def test_a_game_at_the_turn_cap_goes_to_the_player_ahead_on_points():
     assert (ahead.rate, ahead.capped) == (1.0, 4)
     assert versus(nothing, one_estate, SETS[:2], 1, 6).rate == 0
     assert ahead.low < 1, "four wins do not say that it always wins"
+
+
+def test_a_row_whose_game_is_over_is_not_read_again(monkeypatch):
+    # A finished row plays on by the first legal action, which buys nothing, so its next game ends only
+    # at the engine's limit of 1000 turns. With a Chapel the players here pass to a raised turn cap, one
+    # Copper at a time: those rows are still open when the others reach that limit.
+    monkeypatch.setattr("dominion.selfplay.evaluation.TURN_CAP", 900)
+
+    def dawdles(bot):
+        idle, slow = Ranked(choice_of("Copper"), PLAY_ALL, STOP), card_number("Chapel")
+        return lambda obs, mask: np.where((layout.get(obs, "card") == slow).any(1), idle(obs, mask), bot(obs, mask))
+
+    fast = [k for k in WITH_SMITHY if "Chapel" not in k][:2]
+    slow = [k for k in SETS if "Chapel" in k][:1]
+    one, other = dawdles(SMITHY), dawdles(MONEY)
+    alone, together = versus(one, other, fast, 4, 9), versus(one, other, fast + slow, 4, 9)
+    assert together.rates == (*alone.rates, 0.5) and together.capped == 8
 
 
 class Noted:
