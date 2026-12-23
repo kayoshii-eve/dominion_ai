@@ -266,6 +266,12 @@ impl TokenRecord {
         }
     }
 
+    /// A test's own start: `p` holds `n` Coffers.
+    #[cfg(test)]
+    pub(super) fn hold(&mut self, p: Player, n: i64) {
+        self.coffers[p.index()] = n;
+    }
+
     /// Whether a game of `s` can hold a token, and so needs the log's moves.
     pub(super) fn reads_moves(s: &State) -> bool {
         [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE].into_iter().any(|c| s.slot_of(c).is_some())

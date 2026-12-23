@@ -5448,7 +5448,7 @@ impl Game {
             }
         }
         let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
-        if let (Some(r), false) = (&mut self.allies, c == Choice::PAY_DEBT) {
+        if let (Some(r), false) = (&mut self.allies, c.is_token_move(d.kind)) {
             r.see(d, c);
         }
         self.overlords.see(s, d, c, call);
@@ -8833,9 +8833,10 @@ mod tests {
         assert_eq!(choices_under_the_records(g, &script).0, None);
     }
 
-    /// Every card of the later lists, played with a Coffers to spend and with each set of the two
-    /// one-less tokens: the records agree when the first question of the card is met by the
-    /// Coffers and when it is not, on the first answer and on the last. Each of the Ways plays a
+    /// Every card of the later lists, played with Coffers to spend and with each set of the two
+    /// one-less tokens, with no pile empty and with one: the records agree when a Coffers is spent
+    /// before the answer to each question of a card and when none is, on the first answer and on
+    /// the last. Each of the Ways plays a
     /// Festival, which draws nothing of its own.
     #[test]
     fn the_later_records_allow_for_the_spent_tokens() {
@@ -8844,11 +8845,13 @@ mod tests {
         let play = |g: Game, first: &[Choice], spends: bool, last: bool| {
             let most = usize::MAX;
             let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+            game.tokens.hold(P0, 9);
             let (mut g, mut steps, mut first) = (g, Steps::measuring(), first.iter().copied().peekable());
+            let mut spent = false;
             while game.failure.is_none() && g.s.turn.number < 2 {
                 let (d, legal) = (g.s.decision().expect("a decision"), g.legal());
                 let moves: Vec<Choice> = legal.iter().copied().filter(|c| !c.is_token_move(d.kind)).collect();
-                let spend = spends && first.peek().is_none() && legal.contains(&Choice::SPEND_COFFERS);
+                let spend = spends && !spent && first.peek().is_none() && legal.contains(&Choice::SPEND_COFFERS);
                 let c = match first.next_if(|c| legal.contains(c)) {
                     Some(c) => c,
                     None if matches!(d.kind.asker, Asker::Card(_)) && spend => Choice::SPEND_COFFERS,
@@ -8856,6 +8859,7 @@ mod tests {
                     None if last => moves[moves.len() - 1],
                     None => moves[0],
                 };
+                spent = c == Choice::SPEND_COFFERS;
                 game.step(&mut g.s, c, &mut g.rng, &mut steps);
             }
             assert_eq!(first.next(), None, "played: {:?}", game.failure);
@@ -8871,17 +8875,19 @@ mod tests {
             } else {
                 (vec!["Baker", "Village", "Smithy", name], vec![])
             };
-            for (marks, spends, last) in [0, Tokens::MINUS_COIN, Tokens::MINUS_CARD, both]
-                .into_iter()
-                .flat_map(|m| [(m, false, false), (m, false, true), (m, true, false), (m, true, true)])
-            {
+            for n in 0..32 {
+                let marks = [0, Tokens::MINUS_COIN, Tokens::MINUS_CARD, both][n / 8];
+                let (spends, last, drained) = (n & 1 != 0, n & 2 != 0, n & 4 != 0);
                 let mut g = Game::of(Kingdom::from_names(&piles, &lands).expect("a kingdom"), Rules::default(), 17);
                 let own = if event || types.has(Types::WAY) { id::FESTIVAL } else { c };
                 let more = if event { id::GOLD } else { id::SILVER };
                 let hand = [own, more, id::GOLD, id::GOLD, id::ESTATE];
+                if drained {
+                    g.drain(id::BAKER, 10);
+                }
                 g.arrange(P0, &hand, &[id::SMITHY, id::COPPER, id::SILVER, id::ESTATE], &[id::COPPER; 6], &[id::GOLD]);
                 g.arrange(P1, &[id::CURSE, id::ESTATE], &[id::DUCHY; 7], &[], &[]);
-                g.set_tokens(P0, 1, 0, marks);
+                g.set_tokens(P0, 9, 0, marks);
                 g.set_tokens(P1, 1, 0, 0);
                 g.action_phase();
                 let first = if event {
@@ -8893,7 +8899,7 @@ mod tests {
                 } else {
                     vec![Choice::Stop, card(own)]
                 };
-                assert_eq!(play(g, &first, spends, last), None, "{name}, tokens {marks}, {spends}, {last}");
+                assert_eq!(play(g, &first, spends, last), None, "{name}, tokens {marks}, {spends}, {last}, {drained}");
             }
         }
     }
