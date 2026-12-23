@@ -56,6 +56,16 @@ mod tests {
         assert_eq!(g.landmark_vp(), [6, 0]);
     }
 
+    /// Of a pile of two kinds the cards of both count, though the pile goes by the first alone.
+    #[test]
+    fn both_kinds_of_a_split_pile_count() {
+        let mut g = Game::of(kingdom(&["Settlers", "Gardens"]), Rules::default(), 17);
+        assert_eq!(chosen(&g), Some(id::SETTLERS));
+        g.arrange(P0, &[id::SETTLERS], &[id::BUSTLING_VILLAGE], &[], &[id::BUSTLING_VILLAGE]);
+        g.arrange(P1, &[id::BUSTLING_VILLAGE], &[id::COPPER], &[], &[]);
+        assert_eq!(g.landmark_vp(), [6, 2]);
+    }
+
     /// A row of encoding version 5 has no field for the pile.
     #[test]
     fn the_encoding_refuses_obelisk_for_its_pile() {

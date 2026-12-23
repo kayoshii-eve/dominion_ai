@@ -1,7 +1,7 @@
 //! Kingdoms and the first state. The boundary where card names from outside become `CardId`s
 //! and every check that needs the whole kingdom runs once.
 
-use crate::card::{Companion, Live};
+use crate::card::{Companion, Live, TraitRule};
 use crate::cards::Impl;
 use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
@@ -15,6 +15,8 @@ use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
 const PILES: usize = 11;
+/// Kinds in the kingdom piles: more than the three piles of several kinds and eight others hold (20).
+const KINGDOM_KINDS: usize = 32;
 
 /// Events, Landmarks, Ways and Traits in one game.
 pub(crate) const LANDSCAPES: usize = 6;
@@ -22,7 +24,10 @@ pub(crate) const LANDSCAPES: usize = 6;
 /// What a game is played with. Built from names by `Kingdom::from_names`, or by a `KingdomRule`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Kingdom {
+    /// Written by `add_pile` and, in tests, `set_pile`, which keep `kinds` with it.
     pub(crate) piles: Inline<CardId, PILES>,
+    /// The kinds of the piles, pile by pile and from the top down: setup asks for them many times.
+    kinds: Inline<CardId, KINGDOM_KINDS>,
     pub(crate) landscapes: Inline<CardId, LANDSCAPES>,
     pub(crate) colony: bool,
     pub(crate) shelters: bool,
@@ -965,6 +970,7 @@ fn lies_and_plays(c: CardId) -> bool {
 impl Kingdom {
     pub(in crate::kernel) const EMPTY: Kingdom = Kingdom {
         piles: Inline::filled(CardId(0)),
+        kinds: Inline::filled(CardId(0)),
         landscapes: Inline::filled(CardId(0)),
         colony: false,
         shelters: false,
@@ -982,7 +988,7 @@ impl Kingdom {
             if info(c).class != Class::Kingdom || heading(c) != c {
                 return Err(SetupError::NotAKingdomPile(c));
             }
-            push_once(&mut k.piles, c, "kingdom piles", piles.len())?;
+            k.add_pile(c, piles.len())?;
         }
         for &name in landscapes {
             let c = parse(name)?;
@@ -1046,21 +1052,41 @@ impl Kingdom {
         self.piles.as_slice().contains(&c) && (t.has(Types::ACTION) || t.has(Types::TREASURE))
     }
 
+    /// Adds the pile that `c` names, one of `named`.
+    fn add_pile(&mut self, c: CardId, named: usize) -> Result<(), SetupError> {
+        push_once(&mut self.piles, c, "kingdom piles", named)?;
+        kinds_in_pile(&c).iter().for_each(|&k| self.kinds.push(k));
+        Ok(())
+    }
+
+    /// Test setup: the pile that `c` names takes the place of pile `i`, past the checks.
+    #[cfg(test)]
+    fn set_pile(&mut self, i: usize, c: CardId) {
+        self.piles.as_mut_slice()[i] = c;
+        self.kinds = Inline::filled(CardId(0));
+        self.piles.as_slice().iter().flat_map(kinds_in_pile).for_each(|&k| self.kinds.push(k));
+    }
+
     /// The kinds of the kingdom piles, pile by pile and from the top down.
     fn kingdom_kinds(&self) -> impl Iterator<Item = CardId> + '_ {
-        self.piles.as_slice().iter().flat_map(kinds_in_pile).copied()
+        self.kinds.as_slice().iter().copied()
     }
 
     /// Whether a kingdom pile holds copies of `c`.
     fn has(&self, c: CardId) -> bool {
-        self.kingdom_kinds().any(|k| k == c)
+        self.kinds.as_slice().contains(&c)
+    }
+
+    /// The kinds of the piles with a Trait whose rule passes `f`.
+    fn kinds_with(&self, f: fn(TraitRule) -> bool) -> impl Iterator<Item = CardId> + '_ {
+        let has = move |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(f);
+        let on = self.traits.as_slice().iter().filter(move |&&(t, _)| has(t));
+        on.flat_map(|(_, pile)| kinds_in_pile(pile)).copied()
     }
 
     /// The kinds whose plays follow their instructions twice: those of the pile with Reckless.
     fn follows_twice(&self) -> impl Iterator<Item = CardId> + '_ {
-        let twice = |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.follow > 1);
-        let on = self.traits.as_slice().iter().filter(move |&&(t, _)| twice(t));
-        on.flat_map(|(_, pile)| kinds_in_pile(pile)).copied()
+        self.kinds_with(|r| r.follow > 1)
     }
 
     /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
@@ -1543,6 +1569,9 @@ impl Kingdom {
             let index = self.landscapes.as_slice().iter().position(|&l| l == t);
             let (pile, index) = slot(pile).zip(index).expect("`check` found the pile and `with_trait` added the Trait");
             landscapes.traits.push((pile, index as u8));
+            if Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.return_from_play) {
+                zones.returns_from_play(pile);
+            }
         }
         for p in [Player::P0, Player::P1] {
             for _ in 0..FIRST_HAND {
@@ -1733,12 +1762,15 @@ impl Kingdom {
     ///
     /// A play that follows its instructions twice (Reckless) pins the record it pins once: what
     /// the first time played is done when the second starts. A copy returned to its pile has no
-    /// record, so no more copies than the pile's are in play.
+    /// record, so no more copies than the pile's are in play. Of a pile of several kinds that takes
+    /// its cards back from play, each card in play keeps its record for its place in the order.
     fn pinned_bound_in(&self, table: &[Runs]) -> usize {
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let chain = self.mouse.is_some_and(plays);
         let estates = if self.has_inheritance() && (chain || self.heir_plays(&plays)) { ESTATES } else { 0 };
-        let pins = |c: CardId, r: &Runs| r.pins.max((chain && info(c).types.has(Types::ACTION)) as usize);
+        let placed = |c: CardId| column_pile(c).is_some() && self.kinds_with(|r| r.return_from_play).any(|k| k == c);
+        let pins =
+            |c: CardId, r: &Runs| r.pins.max(((chain && info(c).types.has(Types::ACTION)) || placed(c)) as usize);
         let pins: usize = self
             .pile_kinds()
             .iter()
@@ -1986,7 +2018,7 @@ mod tests {
             assert_eq!(got, Err(SetupError::NotRunYet(c)), "{}", c.name());
             refused += 1;
             let mut k = Kingdom::EMPTY;
-            k.piles.push(c);
+            k.add_pile(c, 1).expect("room");
             assert!(k.start(Rules::default(), &mut Rng::new(0)).is_err(), "start checks too: {}", c.name());
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
@@ -2707,7 +2739,7 @@ mod tests {
     /// A kingdom of `piles`, unchecked: its cards need not run.
     fn kingdom_of(piles: &[CardId]) -> Kingdom {
         let mut k = Kingdom::EMPTY;
-        piles.iter().for_each(|&c| k.piles.push(c));
+        piles.iter().for_each(|&c| k.add_pile(c, piles.len()).expect("room"));
         k
     }
 
@@ -3100,7 +3132,7 @@ mod tests {
             for (tomb, pooka) in [(true, false), (false, true), (true, true)] {
                 let mut k = base;
                 if pooka {
-                    k.piles.as_mut_slice()[free] = id::POOKA;
+                    k.set_pile(free, id::POOKA);
                 }
                 if tomb {
                     k.landscapes.push(id::TOMB);
@@ -3143,7 +3175,7 @@ mod tests {
             assert_eq!(k.capacity(), Ok(()));
             let free =
                 (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(p, _)| p != k.piles.as_slice()[i]));
-            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::DRUID;
+            k.set_pile(free.expect("two Traits, ten piles"), id::DRUID);
             assert_eq!(k.capacity(), Ok(()), "{k:?}");
             worst = worst.max(k.stack_bound());
         }
@@ -3174,7 +3206,7 @@ mod tests {
                 let pile = k.piles.as_slice()[i];
                 pile != id::DRUID && k.traits.as_slice().iter().all(|&(p, _)| p != pile)
             });
-            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::WEREWOLF;
+            k.set_pile(free.expect("two Traits, ten piles"), id::WEREWOLF);
             match k.capacity() {
                 Ok(()) => worst = worst.max(k.stack_bound()),
                 Err(e) => {
@@ -3406,7 +3438,7 @@ mod tests {
             let free = (0..base.piles.len()).find(|i| !taken(i)).expect("two Traits, ten piles");
             for (n, name) in crate::selfcheck::TRIGGERS.iter().enumerate() {
                 let mut k = base;
-                k.piles.as_mut_slice()[free] = CardId::by_name(name).expect("a card");
+                k.set_pile(free, CardId::by_name(name).expect("a card"));
                 match k.capacity() {
                     Ok(()) => worst = worst.max(k.stack_bound()),
                     Err(_) => refused[n] += 1,
@@ -3452,7 +3484,7 @@ mod tests {
                         .collect();
                     let missing = three.into_iter().filter(|c| !k.piles.as_slice().contains(c)).collect::<Vec<_>>();
                     for (i, c) in plain.into_iter().zip(missing) {
-                        k.piles.as_mut_slice()[i] = c;
+                        k.set_pile(i, c);
                     }
                 }
                 match k.capacity() {
@@ -3492,7 +3524,7 @@ mod tests {
             } else {
                 let free =
                     (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]));
-                k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::KINGS_COURT;
+                k.set_pile(free.expect("two Traits, ten piles"), id::KINGS_COURT);
             }
             match k.capacity() {
                 Ok(()) => worst = worst.max(k.stack_bound()),

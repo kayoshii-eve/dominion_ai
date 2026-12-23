@@ -281,8 +281,8 @@ fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
 
 /// The checks of one state as `viewer` sees it: the observation accounts for every card, the
 /// determinized state holds the same cards (census) and breaks no zone invariant, each drawn
-/// field of its frames is a card of its declared types in its owner's hand, its observation is
-/// the one it came from, and at the viewer's own decision it offers the real legal choices, as
+/// field of its frames is a card of its declared types in its owner's hand, the cards that go back
+/// to a pile of several kinds were played in the real order, its observation is the one it came from, and at the viewer's own decision it offers the real legal choices, as
 /// does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     round_trip_with(s, viewer, totals, rng, |obs, rng| obs.determinize(rng))
@@ -312,6 +312,9 @@ fn round_trip_with(
         return Err(format!("P{} determinized: {e}", viewer.index()));
     }
     drawn_fields_are_cards_in_hand(&det).map_err(|e| format!("P{} determinized: {e}", viewer.index()))?;
+    if !det.zones.play_order().eq(s.zones.play_order()) {
+        return Err(format!("P{} determinized: the order of play differs", viewer.index()));
+    }
     if det.observe(viewer) != obs {
         return Err(format!("P{} determinized: its observation differs from the one it came from", viewer.index()));
     }
@@ -550,6 +553,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
     public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
@@ -1490,9 +1494,16 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let cards = arrived(&before, s, Loc::Supply);
-                    if cards.total() > 0 {
+                    let in_order: Vec<Slot> = (before.zones.columns().zip(s.zones.columns()))
+                        .flat_map(|(was, now)| now[was.len()..].to_vec())
+                        .collect();
+                    if in_order.is_empty() && cards.total() > 0 {
                         shown.push(Shown { verb: RETURN, player, cards, moved: 0, at: None });
                     }
+                    shown.extend(in_order.into_iter().map(|k| {
+                        let cards = Counts::default().with(k, 1);
+                        Shown { verb: RETURN, player, cards, moved: 0, at: None }
+                    }));
                     shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0, at: None });
                 }
                 _ => top.proceed(s, &mut steps, chance),
@@ -1668,7 +1679,8 @@ const INHERIT: &str = "set aside under the Estate token";
 const CLEANUP: &str = "clean-up";
 
 /// Cards a player's Clean-up returned from play to their Supply pile
-/// (`view::Verb::ReturnFromPlay`), read from the pile's count.
+/// (`view::Verb::ReturnFromPlay`), read from the pile's count: of a pile of several kinds one card
+/// at a time, in the order they lie.
 const RETURN: &str = "return from play";
 
 /// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
@@ -3046,6 +3058,27 @@ mod tests {
             assert_eq!(round_trip(&g.s, viewer, &totals, &mut Rng::new(3)), Ok(viewer == P0));
             let err = round_trip_with(&g.s, viewer, &totals, &mut Rng::new(3), wrong).expect_err("a wrong drawn field");
             assert!(err.contains("a drawn card of the frame stack"), "P{}: {err}", viewer.index());
+        }
+    }
+
+    /// A sampled world in which the cards of the Reckless pile were played in another order.
+    #[test]
+    fn the_round_trip_fails_a_sample_with_another_order_of_play() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let world = |plays: [CardId; 2]| {
+            let mut g = Game::traits(&["Settlers"], &[], &[("Reckless", "Settlers")]);
+            g.arrange(P0, &plays, &[id::SILVER; 12], &[], &[]);
+            g.action_phase();
+            plays.iter().for_each(|&c| g.play(c));
+            g.s
+        };
+        let [s, other] = [[id::SETTLERS, id::BUSTLING_VILLAGE], [id::BUSTLING_VILLAGE, id::SETTLERS]].map(world);
+        for viewer in [P0, P1] {
+            let totals = s.zones.census();
+            assert_eq!(round_trip(&s, viewer, &totals, &mut Rng::new(3)), Ok(viewer == P0));
+            let wrong = |_: &Observation, rng: &mut Rng| other.observe(viewer).determinize(rng);
+            let err = round_trip_with(&s, viewer, &totals, &mut Rng::new(3), wrong).expect_err("another order");
+            assert!(err.contains("the order of play"), "P{}: {err}", viewer.index());
         }
     }
 

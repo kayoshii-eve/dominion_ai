@@ -6398,6 +6398,21 @@ mod tests {
     /// trash and send cards back: the order of each pile and the tokens of its cards, after every
     /// step, by the record of the moves.
     #[test]
+    fn selfcheck_runs_clean_with_reckless_on_the_columns() {
+        // Few piles, so that Reckless often lies on one of the two and many of their cards are
+        // played in a turn, some sent back by the Way with others played before and after.
+        const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let cfg = Config { games: 300, seed: 65, agent, turn_cap: 200, pool: &PILES };
+            for eager in [false, true] {
+                let r = run_with(&cfg, Checks { eager, ..CHECKS }, par::threads());
+                assert_eq!(r.failures(), 0, "{r}");
+                assert!(r.traits.returned > 0, "{r}");
+            }
+        }
+    }
+
+    #[test]
     fn selfcheck_runs_clean_with_the_columns() {
         const PILES: [&str; 11] = [
             "Settlers",
@@ -8820,6 +8835,23 @@ mod tests {
         }
         assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
         (game.trash_differs(&g.s), next_turn)
+    }
+
+    /// Both kinds of the Reckless pile in play in one turn, which random games seldom reach as the
+    /// Settlers go back on top each turn: the record compares the order in which they go back, also
+    /// when the first card has left play and the last has taken its record.
+    #[test]
+    fn the_columns_record_follows_the_order_of_play() {
+        use kit::*;
+        let (s, b, way) = (id::SETTLERS, id::BUSTLING_VILLAGE, card(id::WAY_OF_THE_HORSE));
+        for (plays, sent) in [(&[s, b][..], None), (&[b, s], None), (&[s, b, s], Some(0)), (&[b, s, b, b], Some(2))] {
+            let k = Kingdom::from_names(&["Settlers"], &["Way of the Horse"]).expect("a kingdom");
+            let mut g = Game::of(k.with_trait("Reckless", "Settlers").expect("an Action pile"), Rules::default(), 17);
+            g.arrange(P0, plays, &[id::SILVER; 14], &[], &[]);
+            let answer = |i| if Some(i) == sent { way } else { Choice::Stop };
+            let script: Vec<Choice> = plays.iter().enumerate().flat_map(|(i, &c)| [card(c), answer(i)]).collect();
+            assert_eq!(choices_under_the_records(g, &script).0, None);
+        }
     }
 
     /// A Paddock or a Groom played by Toil after a Collection: the window of a Horse, or of the

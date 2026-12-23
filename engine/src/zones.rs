@@ -656,6 +656,21 @@ pub(crate) struct InPlay {
     eager: bool,
     /// Cards in play that need no identity any more, per owner (F4).
     settled: [Counts; Player::COUNT],
+    /// The first and last kind of the pile of several kinds whose cards go back to it from play
+    /// (Reckless). `None` in a game without.
+    ordered: Option<(Slot, Slot)>,
+    /// The records of that pile's cards, first played first: the order they go back in. A record's
+    /// index is not that order, because a play takes the lowest free one. Only these cards need a
+    /// place and a pile has at most 16, so the list is smaller than a number in each record.
+    order: Inline<u8, COLUMN_CAP>,
+}
+
+const _: () = assert!(IN_PLAY_CAP <= 1 << 8, "`InPlay::order` holds an index in a byte");
+
+impl InPlay {
+    fn keeps_order(&self, k: Slot) -> bool {
+        self.ordered.is_some_and(|(first, last)| first <= k && k <= last)
+    }
 }
 
 /// A set-aside card with identity: Way of the Mouse's card, Inheritance's card.
@@ -1133,6 +1148,8 @@ impl Zones {
                 #[cfg(test)]
                 eager: false,
                 settled: [Counts::default(); Player::COUNT],
+                ordered: None,
+                order: Inline::default(),
             },
             kept_aside: Inline::default(),
             waiting: Inline::default(),
@@ -1401,6 +1418,9 @@ impl Zones {
         self.play.cards[ix] = Played { gen, owner, card, ..Played::EMPTY };
         self.play.live.insert(ix);
         self.play.busy.insert(ix);
+        if self.play.keeps_order(card) {
+            self.play.order.push(ix as u8);
+        }
         if let Some(j) = chance.journal() {
             j.played(owner, kinds.id_of(card));
         }
@@ -1636,6 +1656,30 @@ impl Zones {
         let order = PileOrder::Column(self.supply.columns.len() as u8);
         self.supply.columns.push(column);
         self.supply.piles.push(Pile { order, in_supply: true, tokens: [0; 2] });
+    }
+
+    /// Setup: the cards of the pile that `pile` names go back to it from play (Reckless). Of a pile
+    /// of several kinds the order of play is kept from now on.
+    pub(in crate::kernel) fn returns_from_play(&mut self, pile: Slot) {
+        self.play.ordered = self.supply.column_of(pile).map(|c| (c.first, c.last));
+    }
+
+    /// The cards in play that go back to a pile of several kinds, with their owners, first played
+    /// first: a card played again keeps its first place.
+    pub(crate) fn play_order(&self) -> impl Iterator<Item = (Player, Slot)> + '_ {
+        self.play.order.as_slice().iter().map(|&ix| &self.play.cards[usize::from(ix)]).map(|c| (c.owner, c.card))
+    }
+
+    /// The first played of those that `p`'s Clean-up takes out of play.
+    pub(in crate::kernel) fn first_to_return(&self, p: Player, hosts: HostSet) -> Option<Slot> {
+        let leaving = self.leaving(p, hosts);
+        let first = self.play.order.as_slice().iter().find(|&&ix| leaving.contains(usize::from(ix)))?;
+        Some(self.play.cards[usize::from(*first)].card)
+    }
+
+    /// The first kind of each pile of several kinds, which names it, whatever is left of the pile.
+    pub(crate) fn column_names(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.supply.columns.as_slice().iter().map(|c| c.first)
     }
 
     /// The kind that names the pile of `k`: `k` itself, or in a pile of several kinds the one on
@@ -2272,8 +2316,20 @@ impl Zones {
         self.play.live.minus(self.staying(hosts)).iter().filter(|&ix| self.play.cards[ix].owner == p).collect()
     }
 
-    /// A settled card hosts nothing, so it leaves play as a record that does not stay does.
+    /// The cards of kind `card` that do not stay go back to their pile: all of them, or of a pile
+    /// of several kinds the first played alone, as a card of another kind may come between two. A
+    /// settled card hosts nothing, so it leaves play as a record that does not stay does.
     fn return_from_play(&mut self, p: Player, hosts: HostSet, card: Slot) -> Done {
+        if self.play.keeps_order(card) {
+            let leaving = self.leaving(p, hosts);
+            let mut order = self.play.order.as_slice().iter().map(|&ix| usize::from(ix));
+            let Some(ix) = order.find(|&ix| leaving.contains(ix) && self.play.cards[ix].card == card) else {
+                return NONE;
+            };
+            self.release(ix);
+            self.supply.put(card);
+            return did(1, Some(card));
+        }
         let settled = &mut self.play.settled[p.index()];
         let mut n = settled.get(card);
         *settled = settled.with(card, 0);
@@ -2390,8 +2446,8 @@ impl Zones {
     /// pending effects in the order they hold them), and of nothing else. A free index holds
     /// `Played::EMPTY`, whose generation is 0, not what was there before (a count of earlier
     /// plays, which no player may see). The live records come first, generation 0, in an order
-    /// read from what they are: owner, card, unaffected players, whether busy, the places that
-    /// hold them, and the records they point to and that point to them by `by` and `kept`,
+    /// read from what they are: its place in the order of play where that order is kept
+    /// (`InPlay::order`), owner, card, unaffected players, whether busy, the places that hold them, and the records they point to and that point to them by `by` and `kept`,
     /// refined until no record is told apart from another any more (colour refinement). The
     /// index a play takes is the lowest free one, so it depends on which records were in play
     /// and left before; this order does not. Records left in a tie are told apart by nothing
@@ -2422,7 +2478,9 @@ impl Zones {
         for ix in p.live.iter() {
             let c = p.cards[ix];
             let (owner, card) = (c.owner.index() as u64, c.card.index() as u64);
-            what[n] = owner << 24 | card << 16 | u64::from(c.unaffected) << 8 | u64::from(p.busy.contains(ix));
+            let place = p.order.as_slice().iter().position(|&r| usize::from(r) == ix).map_or(0, |i| i as u64 + 1);
+            what[n] =
+                place << 32 | owner << 24 | card << 16 | u64::from(c.unaffected) << 8 | u64::from(p.busy.contains(ix));
             (live[n], old[n], at[n]) = (ix as u16, c, places[n]);
             linked |= c.by != NO || c.kept != NO;
             n += 1;
@@ -2463,6 +2521,9 @@ impl Zones {
         }
         self.play.live = now_live;
         self.play.busy = busy;
+        for r in self.play.order.as_mut_slice() {
+            *r = moved.index(u16::from(*r)).expect("a card leaves the order with its record") as u8;
+        }
         moved
     }
 
@@ -2472,6 +2533,9 @@ impl Zones {
         self.play.cards[ix] = Played { gen, ..Played::EMPTY };
         self.play.live.remove(ix);
         self.play.busy.remove(ix);
+        if let Some(i) = self.play.order.as_slice().iter().position(|&r| usize::from(r) == ix) {
+            self.play.order.remove(i);
+        }
         for i in self.play.live.iter() {
             let c = &mut self.play.cards[i];
             if c.by == ix as u16 {
@@ -2488,8 +2552,10 @@ impl Zones {
     /// may yet stay with a host (that play can register a later effect). A card that played a
     /// card that is neither busy nor a host, or was played by one, needs no identity: only
     /// `staying` reads what `keep` records, and a repeat is part of the played card's own busy play.
+    /// A record with a place in the order of play keeps it (`InPlay::order`).
     fn pinned(&self, pending_hosts: HostSet) -> HostSet {
-        self.staying(pending_hosts).union(self.staying(self.play.busy))
+        let placed = self.play.order.as_slice().iter().map(|&ix| usize::from(ix)).collect();
+        self.staying(pending_hosts).union(self.staying(self.play.busy)).union(placed)
     }
 
     /// A live record that can lose its identity (not `pinned`), the lowest slot first.

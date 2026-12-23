@@ -54,8 +54,9 @@ mod tests {
     /// Debt being no coins, and stays on the deck otherwise. Both players have seen it.
     #[test]
     fn a_card_of_five_coins_goes_to_the_hand() {
-        for (top, taken) in [(id::GOLD, true), (id::DUCHY, true), (id::SILVER, false), (id::CITY_QUARTER, false)] {
-            let g = played(&[id::COPPER, top, id::COPPER], &["Patrician", "City Quarter"]);
+        let four = (id::SMITHY, false);
+        for (top, taken) in [(id::GOLD, true), (id::DUCHY, true), four, (id::SILVER, false), (id::CITY_QUARTER, false)] {
+            let g = played(&[id::COPPER, top, id::COPPER], &["Patrician", "City Quarter", "Smithy"]);
             assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (1, 1 + u16::from(taken)), "{}", top.name());
             let at = if taken { Loc::Hand(P0) } else { Loc::Deck(P0) };
             assert_eq!(g.seen(P1, at, top), 1);

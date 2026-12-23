@@ -156,10 +156,11 @@ mod tests {
         assert_eq!(g.coins(), 1);
     }
 
-    /// A Trait goes on an Action or Treasure pile, and the Castles' pile is neither; no Castle is a
-    /// card the Mouse, an Estate or a Band of Misfits can take.
+    /// A Trait goes on an Action or Treasure pile, and the Castles' pile is neither; no Castle can be
+    /// the Mouse's card. Small Castle is an Action and no Command, so only its cost of 5 keeps it from
+    /// a Band of Misfits and from Inheritance, which takes it once a Highway is in play.
     #[test]
-    fn no_trait_mouse_or_inheritance_takes_a_castle() {
+    fn no_trait_nor_mouse_takes_a_castle_and_its_cost_keeps_it_from_inheritance() {
         use crate::setup::Kingdom;
         let traits = Kingdom::from_names(&["Humble Castle"], &["Reckless"])
             .and_then(|k| k.with_trait("Reckless", "Humble Castle"));
@@ -176,11 +177,21 @@ mod tests {
         g.action_phase();
         g.play(id::BAND_OF_MISFITS);
         assert!(!g.legal().contains(&card(id::SMALL_CASTLE)), "it costs as much");
-        let mut g = Game::of(k, Rules::default(), 17);
-        g.drain(id::HUMBLE_CASTLE, 1);
-        g.drain(id::CRUMBLING_CASTLE, 1);
-        g.buy_phase(P0, &[id::GOLD; 3]);
-        g.step(card(id::INHERITANCE));
-        assert!(!g.legal().contains(&card(id::SMALL_CASTLE)), "a Victory card");
+        for highway in [false, true] {
+            let k = Kingdom::from_names(&["Humble Castle", "Highway"], &["Inheritance"]).expect("a kingdom");
+            let mut g = Game::of(k, Rules::default(), 17);
+            g.drain(id::HUMBLE_CASTLE, 1);
+            g.drain(id::CRUMBLING_CASTLE, 1);
+            g.arrange(P0, &[id::HIGHWAY, id::GOLD, id::GOLD, id::GOLD], &[id::GOLD; 5], &[], &[]);
+            g.action_phase();
+            if highway {
+                g.play(id::HIGHWAY);
+            }
+            g.until(P0, Phase::Treasure);
+            (0..3).for_each(|_| g.play(id::GOLD));
+            g.until(P0, Phase::Buy);
+            g.step(card(id::INHERITANCE));
+            assert_eq!(g.legal().contains(&card(id::SMALL_CASTLE)), highway, "4 coins or less");
+        }
     }
 }

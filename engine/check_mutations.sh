@@ -2689,6 +2689,26 @@ expect crumbling_castle_token_given_twice "test result: FAILED" \
 expect opulent_castle_shows_one_of_the_discarded "test result: FAILED" \
   "edit src/cards/empires/opulent_castle.rs 's/discard_selected_shown\(sel\)/discard_selected(sel)/'" \
   "cards::empires::opulent_castle::"
+# The order in which the cards of a Reckless pile of two kinds go back: by the records' indices, lost
+# in the observation, lost where a record settles. Then a card that costs 4, a Silver, one kind.
+expect columns_go_back_by_the_records_and_not_the_plays "test result: FAILED" \
+  "edit src/zones.rs 's/self\.play\.order\.push\(ix as u8\);/\$& self.play.order.as_mut_slice().sort_unstable();/'" \
+  "the_columns_record_follows_the_order_of_play"
+expect order_of_play_lost_in_the_observation "test result: FAILED" \
+  "edit src/zones.rs 's/map_or\(0, \|i\| i as u64 \+ 1\)/map_or(0, |_| 1)/; s/(leaves the order with its record\"\) as u8;\n\s*\})/\$1 self.play.order.as_mut_slice().sort_unstable();/'" \
+  "the_order_of_play_is_observed_only_where_it_decides"
+expect placed_card_settles "test result: FAILED" \
+  "edit src/zones.rs 's/\.union\(placed\)/.union({ let _: HostSet = placed; HostSet::EMPTY })/'" \
+  "selfcheck_runs_clean_with_reckless_on_the_columns"
+expect patrician_takes_a_card_of_four "test result: FAILED" \
+  "edit src/cards/empires/patrician.rs 's/coins >= 5/coins >= 4/'" \
+  "cards::empires::patrician::"
+expect settlers_takes_a_silver "test result: FAILED" \
+  "edit src/cards/empires/settlers.rs 's/s\.id\(card\) == id::COPPER/[id::COPPER, id::SILVER].contains(\&s.id(card))/'" \
+  "without_a_copper_nothing_is_asked"
+expect obelisk_counts_one_kind_of_a_split_pile "test result: FAILED" \
+  "edit src/state.rs 's/self\.zones\.kinds_of_pile\(pile\)\.map/self.zones.kinds_of_pile(pile).filter(|\&k| k == pile).map/'" \
+  "both_kinds_of_a_split_pile_count"
 
 if [[ $list == yes ]]; then
   exit 0

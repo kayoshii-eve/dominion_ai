@@ -99,10 +99,10 @@ mod tests {
         assert_eq!((g.top_of_discard(P0), g.size(Loc::Discard(P0))), (Some(id::GOLD), 1));
     }
 
-    /// With no Copper in the pile, or no pile, nothing is asked.
+    /// With no Copper in the pile, or no pile, nothing is asked: no other Treasure will do.
     #[test]
     fn without_a_copper_nothing_is_asked() {
-        for discard in [&[id::GOLD][..], &[]] {
+        for discard in [&[id::SILVER, id::GOLD][..], &[]] {
             let mut g = ready(&[id::SETTLERS, id::SETTLERS], discard);
             g.play(id::SETTLERS);
             assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Turn(Phase::Action), 0)), 1));
@@ -248,7 +248,7 @@ mod tests {
     }
 
     /// DomPlunder p.4: a Trait is on the pile, so both its cards have it. Cheap lowers both costs;
-    /// Reckless follows both twice and sends both back, the Village first.
+    /// Reckless follows both twice and sends both back.
     #[test]
     fn a_trait_is_on_both_cards_of_the_pile() {
         let g = Game::traits(&["Settlers"], &[], &[("Cheap", "Settlers")]);
@@ -265,6 +265,105 @@ mod tests {
         g.next_turn();
         assert_eq!(pile(&g), [&[id::SETTLERS][..], &[id::BUSTLING_VILLAGE; 5]].concat());
         assert_eq!(g.count(Loc::Discard(P0), id::SETTLERS), 0);
+    }
+
+    const S: CardId = id::SETTLERS;
+    const B: CardId = id::BUSTLING_VILLAGE;
+
+    /// A game with Reckless on the pile, a hand of `hand`, and every other Settlers gone, so that
+    /// Bustling Villages are left on the pile.
+    fn reckless(piles: &[&str], way: &[&str], hand: &[CardId], deck: &[CardId]) -> Game {
+        let k = Kingdom::from_names(piles, way).expect("a kingdom");
+        let k = if way.contains(&"Way of the Mouse") { k.with_mouse("Vassal").expect("its card") } else { k };
+        let mut g = Game::of(k.with_trait("Reckless", "Settlers").expect("an Action pile"), Rules::default(), 17);
+        g.arrange(P0, hand, &[deck, &[id::SILVER; 12]].concat(), &[], &[]);
+        g.drain(S, g.count(Loc::Supply, S));
+        g.action_phase();
+        g
+    }
+
+    /// The top `n` cards of the pile after the turn's Clean-up.
+    fn back(mut g: Game, n: usize) -> Vec<CardId> {
+        g.next_turn();
+        assert_eq!([S, B].map(|c| g.count(Loc::Discard(P0), c)), [0, 0]);
+        pile(&g)[..n].to_vec()
+    }
+
+    /// Q-0420: the cards go back in the order of play, so that the last played lies on top.
+    #[test]
+    fn reckless_cards_go_back_in_the_order_of_play() {
+        for plays in [&[S, B][..], &[B, S], &[B, S, B], &[S, B, S], &[S, S, B, B, S]] {
+            let mut g = reckless(&["Settlers"], &[], plays, &[]);
+            plays.iter().for_each(|&c| g.play(c));
+            let last_on_top: Vec<CardId> = plays.iter().rev().copied().collect();
+            assert_eq!(back(g, plays.len()), last_on_top);
+        }
+    }
+
+    /// The order is that of the plays also when a card left play in between: the second play of
+    /// the Vassal is a Way of the Horse, and the Settlers played next takes the Vassal's record,
+    /// which lies before that of the Village played by the Vassal's first play.
+    #[test]
+    fn a_card_that_left_play_does_not_change_the_order_of_the_rest() {
+        let way = card(id::WAY_OF_THE_HORSE);
+        let piles = ["Settlers", "Throne Room", "Vassal"];
+        let mut g = reckless(&piles, &["Way of the Horse"], &[id::THRONE_ROOM, id::VASSAL, S], &[B]);
+        g.play(id::THRONE_ROOM);
+        for c in [Choice::Stop, card(id::VASSAL), Choice::Stop, card(B), Choice::Stop, way] {
+            g.step(c);
+        }
+        assert_eq!(g.count(Loc::InPlay(P0), id::VASSAL), 0, "back on its pile");
+        g.play(S);
+        g.step(Choice::Stop);
+        assert_eq!(back(g, 2), [S, B]);
+
+        // Of two Settlers around a Village, the last is sent back: the first keeps its place.
+        let mut g = reckless(&["Settlers"], &["Way of the Horse"], &[S, B, S], &[]);
+        for (c, answer) in [(S, Choice::Stop), (B, Choice::Stop), (S, way)] {
+            g.play(c);
+            g.step(answer);
+        }
+        assert_eq!(back(g, 3), [B, S, S]);
+    }
+
+    /// A card played again keeps the place of its first play (a reading, Q-0420): Throne Room's
+    /// first play of the Settlers is a Way of the Mouse, whose Vassal plays the Village, and the
+    /// Settlers played again after it still goes back first.
+    #[test]
+    fn a_card_played_again_goes_back_by_its_first_play() {
+        let piles = ["Settlers", "Throne Room"];
+        let mut g = reckless(&piles, &["Way of the Mouse"], &[id::THRONE_ROOM, S], &[B]);
+        g.play(id::THRONE_ROOM);
+        for c in [Choice::Stop, card(S), card(id::WAY_OF_THE_MOUSE), card(B), Choice::Stop, Choice::Stop] {
+            g.step(c);
+        }
+        assert_eq!((g.count(Loc::InPlay(P0), S), g.count(Loc::InPlay(P0), B)), (1, 1));
+        assert_eq!(back(g, 2), [B, S]);
+    }
+
+    /// The order of play decides how the pile will lie, so with Reckless on the pile two worlds
+    /// that differ in it look different, and a world sampled from either plays on as it does.
+    /// Without Reckless nothing depends on it, and the two look the same.
+    #[test]
+    fn the_order_of_play_is_observed_only_where_it_decides() {
+        let world = |plays: [CardId; 2], on: &[(&str, &str)]| {
+            let mut g = Game::traits(&["Settlers"], &[], on);
+            g.arrange(P0, &plays, &[id::SILVER; 12], &[], &[]);
+            g.action_phase();
+            plays.iter().for_each(|&c| g.play(c));
+            g
+        };
+        for viewer in [P0, P1] {
+            let plain = [[S, B], [B, S]].map(|o| world(o, &[]).s.observe(viewer));
+            assert_eq!(plain[0], plain[1]);
+            let worlds = [[S, B], [B, S]].map(|o| world(o, &[("Reckless", "Settlers")]));
+            assert_ne!(worlds[0].s.observe(viewer), worlds[1].s.observe(viewer));
+            for g in worlds {
+                let mut sampled = g;
+                sampled.s = g.s.observe(viewer).determinize(&mut crate::Rng::new(3));
+                assert_eq!(back(sampled, 2), back(g, 2));
+            }
+        }
     }
 
     /// Inheritance takes the card on top and no other; the Estates go on playing it when the pile's
@@ -360,8 +459,17 @@ mod tests {
             Err(SetupError::NotAKingdomPile(id::BUSTLING_VILLAGE))
         );
         let g = Game::new(&["Settlers"]);
-        let refused = crate::encode::check_setup(&g.s.observe(P0));
-        assert!(matches!(refused, Err(SetupError::NotEncoded { card: id::SETTLERS, .. })), "{refused:?}");
+        // By that name also when another card lies on top, or none.
+        let refused = |g: &Game| {
+            let refused = crate::encode::check_setup(&g.s.observe(P0));
+            assert!(matches!(refused, Err(SetupError::NotEncoded { card: id::SETTLERS, .. })), "{refused:?}");
+        };
+        let mut g = g;
+        refused(&g);
+        for c in [id::SETTLERS, id::BUSTLING_VILLAGE] {
+            g.drain(c, 5);
+            refused(&g);
+        }
     }
 
     /// A Village sent back over a Settlers lies apart from the other Villages: the one on top is

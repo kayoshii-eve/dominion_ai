@@ -1945,9 +1945,12 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
         if s.traits_of(pile).any(|t| t.return_from_play) {
-            // Of a pile of several kinds the ones that lay lower return first, so that the pile
-            // lies as it did at setup. Assumption (Q-0420).
-            for k in s.zones.kinds_of_pile(pile) {
+            if s.zones.column(pile).is_none() {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            }
+            // Of a pile of several kinds one at a time in the order of play, so that the last
+            // played lies on top. Nobody is asked (Q-0420).
+            while let Some(k) = s.zones.first_to_return(p, hosts) {
                 steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, k), chance).moved);
             }
         }

@@ -63,6 +63,9 @@ pub(super) fn crumbling_silvers(log: &[Entry]) -> u8 {
 pub(super) struct ColumnRecord {
     /// The piles of the game, each from the bottom up, with the card that names it.
     piles: Vec<(CardId, Vec<CardId>)>,
+    /// Each player's cards of these piles in play, first played first, from the plays of the log. A
+    /// card played again keeps its place.
+    played: [Vec<CardId>; Player::COUNT],
     /// Salt the Earth was bought and has not trashed: the next card trashed is the Supply's.
     salted: bool,
     /// The gainer of a Grand Castle whose hand is still to be shown.
@@ -91,6 +94,9 @@ impl ColumnRecord {
             let column = s.slot_of(*heading).and_then(|k| s.zones.column(k));
             *pile = column.unwrap_or_default().iter().map(|&k| s.id(k)).collect();
         }
+        for (p, k) in s.zones.play_order() {
+            self.played[p.index()].push(s.id(k));
+        }
     }
 
     fn pile(&mut self, c: CardId) -> Option<&mut Vec<CardId>> {
@@ -104,6 +110,28 @@ impl ColumnRecord {
             return None;
         }
         Some(format!("{} left its pile from under {:?}", c.name(), pile.last().map(|t| t.name())))
+    }
+
+    /// A card of `p` goes back from play as `c`: the pile gets the first played, whatever the
+    /// engine's log says went.
+    fn returned(&mut self, p: Player, c: CardId) -> Option<String> {
+        self.pile(c)?;
+        let played = &mut self.played[p.index()];
+        let Some(i) = played.iter().position(|&k| heading(k) == heading(c)) else {
+            return Some(format!("{} went back to its pile and was not in play", c.name()));
+        };
+        let first = played.remove(i);
+        self.pile(c)?.push(first);
+        (first != c).then(|| format!("{} went back to its pile before {}, played first", c.name(), first.name()))
+    }
+
+    /// A card of `p` left play by its own effect or a Way's. That is the play in progress, so of
+    /// equal cards the last played: no card of these piles plays another.
+    fn left_play(&mut self, p: Player, c: CardId) {
+        let played = &mut self.played[p.index()];
+        if let Some(i) = played.iter().rposition(|&k| k == c) {
+            played.remove(i);
+        }
     }
 
     /// What is wrong with the offer of a purchase: a card that lies under another.
@@ -136,6 +164,9 @@ impl ColumnRecord {
                     for (n, t) in in_play.iter_mut().zip(counted) {
                         n[player.index()] += is(*card, t);
                     }
+                    if self.pile(*card).is_some() {
+                        self.played[player.index()].push(*card);
+                    }
                 }
                 Entry::Bought { event: id::SALT_THE_EARTH, .. } => self.salted = true,
                 Entry::Moved { player, verb, cards, .. } => {
@@ -151,13 +182,22 @@ impl ColumnRecord {
                                 wrong = wrong.or(self.take(c));
                             }
                         }
-                        Verb::LeavePlay | Verb::ReturnFromPlay => {
+                        Verb::LeavePlay => {
                             for &c in cards {
+                                self.left_play(*player, c);
                                 if let Some(pile) = self.pile(c) {
                                     pile.push(c);
                                 }
                             }
                         }
+                        Verb::TrashThis => cards.iter().for_each(|&c| self.left_play(*player, c)),
+                        Verb::ReturnFromPlay => {
+                            for &c in cards {
+                                wrong = wrong.or(self.returned(*player, c));
+                            }
+                        }
+                        // The cards of these piles never stay: none is a Duration or plays one.
+                        Verb::Cleanup => self.played[p].clear(),
                         _ => {}
                     }
                     if matches!(verb, Verb::LeavePlay | Verb::TrashThis) {
@@ -216,6 +256,10 @@ mod tests {
         Entry::Moved { player: P0, verb, count: 1, cards: vec![c], top: Some(c) }
     }
 
+    fn entered(card: CardId) -> Entry {
+        Entry::Played { player: P0, card, how: Play::Entered }
+    }
+
     /// Settlers over Bustling Village, and the Castles.
     fn piles() -> Game {
         Game::new(&["Settlers", "Humble Castle"])
@@ -259,13 +303,33 @@ mod tests {
             }
             g
         };
-        let log = [moved(Verb::Gain, id::SETTLERS), moved(Verb::ReturnFromPlay, id::SETTLERS)];
+        let log = [moved(Verb::Gain, id::SETTLERS), entered(id::SETTLERS), moved(Verb::ReturnFromPlay, id::SETTLERS)];
         assert_eq!(says(&back(&[id::SETTLERS]), &log), "");
         assert!(says(&back(&[id::BUSTLING_VILLAGE]), &log).contains("from the bottom up"), "another order");
         assert!(says(&back(&[id::SETTLERS]), &log[..1]).contains("from the bottom up"), "back unsaid");
         let mut none = piles();
         none.drain(id::SETTLERS, 1);
         assert!(says(&none, &log).contains("from the bottom up"), "not back");
+    }
+
+    /// The cards go back in the order of the plays, whatever order the engine's log gives; one that a
+    /// Way sent back is not among them, and of equal cards it is the last played.
+    #[test]
+    fn the_returns_follow_the_plays_and_not_the_log_of_the_returns() {
+        const S: CardId = id::SETTLERS;
+        const B: CardId = id::BUSTLING_VILLAGE;
+        let says = |plays: &[CardId], sent: Option<CardId>, back: &[CardId]| {
+            let g = piles();
+            let mut r = ColumnRecord::of(&g.s).expect("two such piles");
+            let log = plays.iter().map(|&c| entered(c)).chain(sent.map(|c| moved(Verb::LeavePlay, c)));
+            let log: Vec<Entry> = log.chain(back.iter().map(|&c| moved(Verb::ReturnFromPlay, c))).collect();
+            r.differs(&g.s, &g.s, &log).unwrap_or_default().contains("went back")
+        };
+        assert!(!says(&[S, B, S], None, &[S, B, S]));
+        assert!(says(&[S, B], None, &[B, S]), "the other order");
+        assert!(says(&[S, B, B], None, &[S, S]), "a card that was not played");
+        assert!(!says(&[S, B, S], Some(S), &[S, B]));
+        assert!(says(&[S, B, S], Some(S), &[B, S]), "the last Settlers was sent back");
     }
 
     /// The offer of a purchase holds no card that lies under another.
