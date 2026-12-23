@@ -5686,7 +5686,7 @@ impl Game {
             self.prosperity.see(d, c, named);
             self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
             self.counts.see(s, c);
-            self.menagerie.see(s, s.turn.kind, d, c, named, &self.beside);
+            self.menagerie.see(s, s.turn.kind, d, c, named);
             if let Some((owner, card)) = self.moving.see(s, d, c, named) {
                 self.menagerie.sent_back(s, card);
                 self.traits.sent_back(s, card);
@@ -5838,7 +5838,7 @@ impl Game {
                 asks.push(a.plays);
             }
             self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
-            self.menagerie.see(s, a.turn, a.decision, a.choice, a.card, &self.beside);
+            self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
             self.moving.answered(a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
             if let Some(r) = &mut self.empires {
@@ -8062,7 +8062,8 @@ mod tests {
         let groom = k(&["Highway", "Groom", "Cursed Village", "Nomads"], &[]);
         let hand = [id::HIGHWAY, id::GROOM];
         let wanted = [id::HIGHWAY, id::GROOM, village];
-        run("Groom and Nomads", held(groom, &hand, &[id::NOMADS], id::WAR), &wanted);
+        // Highway draws the card above the one War finds.
+        run("Groom and Nomads", held(groom, &hand, &[estate, id::NOMADS], id::WAR), &wanted);
         let goat = k(&["Pixie", "Nomads"], &[]);
         let hand = [id::GOAT, id::NOMADS, estate];
         run("Nomads that a Goat trashes", held(goat, &hand, &[], id::WAR), &[id::GOAT, id::NOMADS]);

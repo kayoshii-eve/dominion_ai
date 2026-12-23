@@ -99,21 +99,13 @@ impl MenagerieRecord {
     }
 
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
-    pub(super) fn see(
-        &mut self,
-        s: &State,
-        turn: TurnKind,
-        d: Decision,
-        c: Choice,
-        named: Option<(Types, Cost)>,
-        beside: &super::Beside,
-    ) {
+    pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         self.events.see(s, d, c, named);
         // What a card gained by a Groom goes on to gain: the pick of Border Village or of a
         // trashed Catacombs takes from the Silver pile too.
         let further = [(id::BORDER_VILLAGE, 0), (id::CATACOMBS, 1)];
         if let (Asker::Card(by), Choice::Card(id::SILVER)) = (d.kind.asker, c) {
-            self.further_silvers += u8::from(further.contains(&(by, d.kind.step)) && !beside.brings(by));
+            self.further_silvers += u8::from(further.contains(&(by, d.kind.step)));
         }
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.

@@ -146,11 +146,6 @@ impl Beside {
         }
     }
 
-    /// Whether a move of `by` is read here: its trigger came of a Boon's or a Hex's trash.
-    pub(super) fn brings(&self, by: CardId) -> bool {
-        self.open.iter().any(|o| o.by == by)
-    }
-
     /// Reads the step from `before` to `s`, of whose acts `log` the last `of_latest` belong to the
     /// turn in progress in `s`. The log without the moves read here, when there was one, and how many
     /// of its entries came before that turn began; or what is wrong.
