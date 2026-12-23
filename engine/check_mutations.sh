@@ -1430,7 +1430,7 @@ expect a_play_that_does_not_last_registers_after_a_decision "test result: FAILED
   "edit src/cards/menagerie/barge.rs 's/let lasts = h\.lasts\(\);/let lasts = true;/'" \
   "cards::menagerie::barge::"
 expect a_trashed_card_waiting_under_a_window_is_left_in_place "test result: FAILED" \
-  "edit src/turn.rs 's/Step::Trash \{ \.\. \} \| Step::TrashFromDeck/Step::TrashFromDeck/'" \
+  "edit src/turn.rs 's/Step::Trash \{ \.\. \}\s*\| Step::TrashFromDeck/Step::TrashFromDeck/'" \
   "a_decision_over_the_trashed_card_is_observed"
 
 # Werewolf (m1-werewolf): a Hex for each player, not one for all; Deluded returned as the Buy phase
@@ -1950,7 +1950,7 @@ expect own_trigger_twice_for_one_move "test result: FAILED" \
   "edit src/turn.rs 's/m\.own &= j != top;/m.own \&= true;/'" \
   "gained_to_the_hand_it_acts_once each_rats_trashed_draws_one_card"
 expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
-  "edit src/turn.rs 's/open\(s, steps, window_each\(when, player, card, left > 0\)\)/open(s, steps, window_each(when, player, card, false))/'" \
+  "edit src/turn.rs 's/own: true, more: left > 0, by \}/own: true, more: false, by }/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
