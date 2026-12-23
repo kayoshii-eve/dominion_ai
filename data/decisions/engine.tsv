@@ -316,6 +316,7 @@ Duration	1	window:StartOfTurn
 Clean-up	1	window:CleanupStart		not built: only the start of Clean-up has a window, the discard from play has none
 Clean-up	2	-		not built: the discard from play has no window
 Clean-up	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Clean-up	4	-		not built: the discard from play has no window
 End of turn	1	window:TurnEnd		
 Between turns	1	-		cannot matter: only Outpost and Possession give turns, and their order is fixed
 Possessed turn	1	turn:ActionPhase,turn:Treasures,turn:Buys,turn:NightPhase		
