@@ -1,9 +1,11 @@
 """The Dark Ages cards through ``Game``, in kingdoms named here: a policy buys them and plays what
 it holds until every card has been played and every one that asks has asked."""
 
+import numpy as np
+
 import dominion as dm
 from dominion import layout
-from dominion.policies import PLAY_ALL, Uniform, choice_of
+from dominion.policies import PAY_DEBT, PLAY_ALL, Uniform, choice_of
 
 CARDS = [
     "Altar",
@@ -60,3 +62,23 @@ def test_the_dark_ages_cards_from_python():
                 break
     assert set(CARDS) <= played, sorted(set(CARDS) - played)
     assert asked >= ASKS, sorted(ASKS - asked)
+
+
+def test_poor_house_lets_its_player_pay_debt_before_the_coins_go():
+    """With Debt from an Overlord the card asks once more, to go on or to pay."""
+    poor_house, overlord = "Poor House", "Overlord"
+    wanted = [choice_of(poor_house), choice_of(overlord), PLAY_ALL]
+    place = (CARD, dm.card_number(poor_house), 1)
+    for seed in range(60):
+        g = dm.Game([poor_house, overlord, *FILL, "Cellar", "Moat", "Festival", "Laboratory"], seed)
+        policy = Uniform(seed)
+        for _ in range(3000):
+            if g.over:
+                break
+            mask = g.legal_mask()
+            if g.decision[2:] == place:
+                assert set(np.flatnonzero(mask)) == {PAY_DEBT, dm.STOP}
+                g.step(PAY_DEBT)
+                return
+            g.step(next((c for c in wanted if mask[c]), int(policy(None, mask[None])[0])))
+    raise AssertionError("no game asked")
