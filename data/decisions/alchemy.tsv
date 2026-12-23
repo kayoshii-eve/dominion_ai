@@ -1,0 +1,16 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Alchemist	1	player	own	cleanup	may	in-play	0	1		onto deck when discarded from play while a Potion is in play; per copy	the next hand; what else goes on the deck		Alchemy rulebook 2021 p4 (face and note)	
+Apothecary	1	player	own	play	order	revealed	0	4	yes	cards other than Copper and Potion go back (those two are taken, forced)	draws still to come		Alchemy rulebook 2021 p4 (face and note)	
+Apprentice	1	player	own	play	one	hand	1	1		any card to trash; draws by its current cost, 2 more for Potion	deck size; coin cost of each option now; trash triggers		Alchemy rulebook 2021 p4 (face and note)	
+Familiar	1				none								Alchemy rulebook 2021 p4-7 (face and note)	
+Golem	1	player	own	play	order	revealed	0	all	yes	the other revealed cards are discarded	top of discard is public; discard triggers		Alchemy rulebook 2021 p4 (face and note)	
+Golem	2	player	own	play	play	set-aside	1	1	yes	which of the two found Actions to play first; both must be played	what each does; Actions, hand, draws to come; after the first, the second is still waiting		Alchemy rulebook 2021 p5 (face and note)	
+Herbalist	1	player	own	cleanup	one	in-play	0	1		a Treasure in play to put on the deck; once per Herbalist discarded	the next hand; other effects at this discard		Alchemy rulebook 2021 p5 (face and note)	
+Philosopher's Stone	1				none						value read from deck plus discard at play time: the play order of Treasures and draws is the frame decision		Alchemy rulebook 2021 p5 (face and note)	
+Possession	1				none								Alchemy rulebook 2021 p6 (face and note)	
+Potion	1				none								basic card: no choice on it; its face was not opened	
+Scrying Pool	1	player	own	play	mode	modes	1	1		own top card: discard or put back	the card seen; draws that follow immediately; deck size		Alchemy rulebook 2021 p7 (face and note)	
+Scrying Pool	2	player	own	play	mode	modes	1	1		the other player's top card: discard or put back	the card seen; the other player's deck		Alchemy rulebook 2021 p7 (face and note)	
+Transmute	1	player	own	play	one	hand	1	1		any card to trash; each type gives its gain	types of each option; Duchy, Gold, Transmute piles; trash triggers		Alchemy rulebook 2021 p7 (face and note)	
+University	1	player	own	play	pile	supply	0	1		an Action costing up to $5, not a Potion cost; may decline	current costs		Alchemy rulebook 2021 p7 (face and note)	
+Vineyard	1				none								Alchemy rulebook 2021 p4-7 (face and note)	
