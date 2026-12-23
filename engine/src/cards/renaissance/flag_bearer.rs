@@ -78,8 +78,8 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 5, "P0 has it no more");
     }
 
-    /// Trashed, it gives the Flag to its trasher: from P0's hand to P0, and the victim's to the
-    /// victim on the other player's turn.
+    /// Trashed, it gives the Flag to its trasher: from P0's hand to P0, and one the other player
+    /// trashes on P0's turn to that player.
     #[test]
     fn a_trashed_one_gives_its_trasher_the_flag() {
         let mut g = Game::new(&["Flag Bearer", "Remodel"]);
@@ -90,11 +90,15 @@ mod tests {
         g.step(card(id::DUCHY));
         assert_eq!(holder(&g), Some(P0));
 
-        let mut g = Game::new(&["Flag Bearer", "Swindler"]);
-        g.arrange(P0, &[id::SWINDLER], &[id::COPPER; 12], &[], &[]);
-        g.arrange(P1, &[id::COPPER; 5], &[&[id::FLAG_BEARER][..], &[id::COPPER; 8]].concat(), &[], &[]);
+        // Bishop lets the other player trash and gain nothing: a Swindler would have them gain a
+        // Flag Bearer, and take the Flag by that.
+        let mut g = Game::new(&["Flag Bearer", "Bishop"]);
+        g.arrange(P0, &[id::BISHOP, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::FLAG_BEARER, id::COPPER], &[id::COPPER; 12], &[], &[]);
         g.action_phase();
-        g.play(id::SWINDLER);
+        g.play(id::BISHOP);
+        assert_eq!(holder(&g), None);
+        g.step(card(id::FLAG_BEARER));
         assert_eq!((g.turn().0, holder(&g)), (P0, Some(P1)));
     }
 
@@ -144,9 +148,9 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 7);
     }
 
-    /// In a possessed turn the possessor gains the Flag Bearer and so takes the Flag, too late for
-    /// no one: the possessed player's Clean-up draws five. One the possessed player trashes gives
-    /// the Flag to them (Q-0203), and that Clean-up draws six.
+    /// In a possessed turn the possessor gains the Flag Bearer and so takes the Flag: the possessed
+    /// player's Clean-up draws five. One the possessed player trashes gives the Flag to them
+    /// (Q-0203), and that Clean-up draws six.
     #[test]
     fn in_a_possessed_turn_the_gainer_or_the_trasher_takes_it() {
         let mut g = possessed(&["Flag Bearer"], &[id::SILVER, id::SILVER], &[id::COPPER; 12]);

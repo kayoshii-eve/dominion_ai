@@ -492,8 +492,8 @@ mod tests {
         assert!(said(kept).contains("holds the Flag"), "{}", said(kept));
     }
 
-    /// Sewers not offered to its owner, offered to nobody's surprise twice for one card, and a trash
-    /// by it that did not happen, was of another card, or happened twice.
+    /// Sewers not offered to its owner or offered twice for one card, and a trash by it that did not
+    /// happen, was of another card, or happened twice.
     #[test]
     fn the_owned_record_reports_a_sewers_not_heard_or_heard_twice() {
         let mut g = projects(&["Moneylender"], &["Sewers"]);
