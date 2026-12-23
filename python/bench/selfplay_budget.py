@@ -4,6 +4,7 @@
     uv run python bench/selfplay_budget.py pairs
     uv run python bench/selfplay_budget.py sizes
     uv run python bench/selfplay_budget.py ladder --sizes xxs,xs,s,m,l --seeds 3 --games 1000
+    uv run python bench/selfplay_budget.py coverage --games 1000
     uv run python bench/selfplay_budget.py engine
     uv run --group learn python bench/selfplay_budget.py speed --size s --device mps --seconds 2
     uv run python bench/selfplay_budget.py cost
@@ -23,7 +24,7 @@ import dominion
 from dominion import layout
 from dominion.bots import BigMoneyGreening, BigSmithy
 from dominion.policies import Uniform
-from dominion.selfplay import kingdoms
+from dominion.selfplay import evaluation, kingdoms, rating
 from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, PLAYER_NUMBERS, tokenize
 
 CAPS = (40, 60, 80, 100, 150, 200, 300)
@@ -154,79 +155,88 @@ def pairs(args: argparse.Namespace) -> None:
 
 
 MOVING = {"xxs": 63_877, "xs": 240_389, "s": 931_333, "m": 4_454_661, "l": 15_298_565}  # from ``sizes``
-PLAY = np.log10([1, 2, 4, 8, 16])
-FLOOR = 50.0  # Elo per tenfold: below this a slope counts as flat
-STUDENT = {6: 2.447, 7: 2.365, 8: 2.306, 10: 2.228, 11: 2.201, 13: 2.160, 14: 2.145, 15: 2.131, 18: 2.101, 19: 2.093, 23: 2.069, 24: 2.064}
+DECISIONS = {"A": 4e6 * 2.0 ** np.arange(5), "B": 4e5 * 2.0 ** np.arange(5)}
 
 
-def ratings(won: np.ndarray, played: np.ndarray) -> np.ndarray:
-    """Bradley-Terry ratings in Elo, mean 0, from ``won[i, j]`` of ``played[i, j]`` games; a prior of
-    one tied game, shared among all opponents, keeps an unbeaten player finite."""
-    n = len(won)
-    won, played = won + 0.5 / n, played + 1.0 / n
-    np.fill_diagonal(won, 0)
-    np.fill_diagonal(played, 0)
-    r = np.zeros(n)
-    for _ in range(50):
-        p = 1 / (1 + np.exp(r[None] - r[:, None]))
-        weight = played * p * (1 - p)
-        hessian = np.diag(weight.sum(1)) - weight + 1 / n
-        step = np.linalg.solve(hessian, (won - played * p).sum(1))
-        r += np.clip(step, -2, 2)
-        if np.abs(step).max() < 1e-6:
-            break
-    return r * 400 / np.log(10)
-
-
-def verdict(mean: float, half: float) -> str:
-    return "holds" if mean - half > FLOOR else "flat" if mean + half < FLOOR else "open"
+def simulated(true: np.ndarray, games: float, rng: np.random.Generator, rough: float = 0) -> np.ndarray:
+    """Ratings from about ``games`` simulated games a player of true ratings ``true``, matched by
+    ``rating.matchups`` on ratings known to within ``rough``."""
+    meet = np.triu(rating.matchups(true + rough * rng.normal(size=len(true))))
+    played = np.rint(meet * games / 16).astype(int)
+    won = rng.binomial(played, rating.expected(true / rating.ELO))
+    return rating.bradley_terry(won + (played - won).T, played + played.T)[0] * rating.ELO
 
 
 def ladder(args: argparse.Namespace) -> None:
     """What the ladder can tell, by simulation: runs of the sizes ``--sizes`` and ``--seeds`` seeds, each read at
-    five amounts of play a factor 2 apart, rated by ``--games`` games a checkpoint, half
-    against its four nearest and half against four spread over the whole range: with the nearest
-    alone the ratings form a chain whose ends are hardly tied together. ``--noise`` is the spread between seeds of one
-    size in Elo, and half of it between the checkpoints of one run (both assumed, not measured)."""
+    five amounts of play a factor 2 apart, rated by ``--games`` games a checkpoint and put through
+    ``rating.forecast`` and ``rating.judge``. ``--noise`` is the spread between seeds of one size in Elo,
+    and half of it between the checkpoints of one run (both assumed, not measured). The planted slope is that
+    of the size and of the play; the slope over compute follows from both and from what a size costs."""
     rng = np.random.default_rng(args.seed)
-    size = np.repeat(np.log10([MOVING[z] for z in args.sizes.split(",")]), args.seeds)
-    runs = len(size)
-    x = size - size.mean()
-    y = PLAY - PLAY.mean()
-    print(f"sizes {args.sizes}: {runs} runs, {runs * len(PLAY)} checkpoints, {args.games} games each, seed spread {args.noise} Elo")
-    for truth in (0, 50, 100, 200):
-        said = {k: {"holds": 0, "flat": 0, "open": 0} for k in ("size", "play")}
-        error, halves = [], []
+    names = args.sizes.split(",")
+    weights, decisions = np.array([MOVING[z] for z in names], float), DECISIONS[args.way]
+    seconds = np.array([decision_us(args.way, z, args.simulations) for z in names])[:, None] * decisions / 1e6
+    x, y = np.log10(weights / np.exp(np.log(weights).mean())), np.log10(decisions / decisions[2])
+    shape = (len(names), args.seeds, len(decisions))
+    print(f"way {args.way}, sizes {args.sizes}: {shape[0] * shape[1]} runs, {np.prod(shape)} checkpoints, "
+          f"{args.games} games each, seed spread {args.noise} Elo")  # fmt: skip
+    for truth in args.slopes:
+        plan = np.broadcast_to(truth * x[:, None, None] + truth * y, shape)
+        planted = {"size": truth, "play": truth, "compute": rating.judge(rating.Ladder(weights, decisions, seconds, plan)).compute.mean}
+        said = {k: dict.fromkeys(("holds", "flat", "cannot tell"), 0) for k in (*planted, "verdict")}
+        error, halves, means, covered = [], [], [], []
         for _ in range(args.trials):
-            run = truth * x + args.noise * rng.normal(size=runs)
-            true = (run[:, None] + truth * y + args.noise / 2 * rng.normal(size=(runs, len(PLAY)))).ravel()
-            near = np.abs(true[:, None] - true[None]) + 1e9 * np.eye(len(true))
-            played = np.zeros((len(true), len(true)))
-            each = args.games / 8
-            spread = np.argsort(true)[np.linspace(0, len(true) - 1, 4).astype(int)]
-            for i, order in enumerate(np.argsort(near, 1)[:, :4]):
-                for j in (*order, *spread[spread != i]):
-                    played[i, j] += each / 2
-                    played[j, i] += each / 2
-            p = 1 / (1 + 10 ** ((true[None] - true[:, None]) / 400))
-            upper = np.triu(rng.binomial(np.rint(played).astype(int), p))
-            played = np.triu(np.rint(played))
-            r = ratings(upper + (played - upper).T, played + played.T)
-            error.append((r - true - (r - true).mean()).std())
-            by_run = r.reshape(runs, -1)
-            level = by_run.mean(1)
-            slope = (level @ x) / (x @ x)
-            rest = level - level.mean() - slope * x
-            half = STUDENT[runs - 2] * (rest @ rest / (runs - 2) / (x @ x)) ** 0.5
-            said["size"][verdict(slope, half)] += 1
-            slopes = by_run @ y / (y @ y)
-            half_play = STUDENT[runs - 1] * slopes.std(ddof=1) / runs**0.5
-            said["play"][verdict(slopes.mean(), half_play)] += 1
-            halves.append((half, half_play))
-        half, half_play = np.median(halves, 0)
-        words = "; ".join(f"{k} " + " ".join(f"{w} {v / args.trials:.2f}" for w, v in said[k].items()) for k in said)
-        print(f"true slope {truth}: rating error sd {np.mean(error):.1f}; half-width size {half:.0f}, "
-              f"play {half_play:.0f}; {words}")  # fmt: skip
+            true = plan + args.noise * rng.normal(size=(*shape[:2], 1)) + args.noise / 2 * rng.normal(size=shape)
+            r = simulated(true.ravel(), args.games, rng, args.rough)
+            off = r - true.ravel()
+            error.append((off - off.mean()).std())
+            runs = rating.Ladder(weights, decisions, seconds, r.reshape(shape))
+            found = rating.judge(runs, rating.forecast(runs.lower(), weights[-1], args.seeds))
+            said["verdict"][found.verdict] += 1
+            fits = {k: getattr(found, k) for k in planted}
+            for k, fit in fits.items():
+                said[k][rating.says(fit)] += 1
+            means.append([f.mean for f in fits.values()])
+            halves.append([(f.high - f.low) / 2 for f in fits.values()])
+            covered.append([f.low <= planted[k] <= f.high for k, f in fits.items()])
+        print(f"true slope {truth:g}: rating error sd {np.mean(error):.1f}")
+        for k, mean, half, cover in zip(planted, np.mean(means, 0), np.median(halves, 0), np.mean(covered, 0)):
+            words = ", ".join(f"{w} {v / args.trials:.2f}" for w, v in said[k].items())
+            print(f"  {k}: planted {planted[k]:.0f}, mean found {mean:.0f}, half-width {half:.0f}, covers {cover:.2f}; {words}")
+        print("  verdict: " + ", ".join(f"{w} {v / args.trials:.2f}" for w, v in said["verdict"].items()))
+
+
+def coverage(args: argparse.Namespace) -> None:
+    """How often the interval of ``rating.rate`` holds the truth: 20 players between -300 and 500 Elo and
+    the anchor, each kingdom moving each player by its own ``--kingdom-spread`` Elo. The truth is the rating
+    over 20,000 such kingdoms, which that spread pulls together."""
+    rng = np.random.default_rng(args.seed)
+    true = np.append(np.linspace(-300, 500, 20), 0.0)
+    names = (*(f"p{i}" for i in range(20)), rating.ANCHOR)
+    for spread in (0.0, args.kingdom_spread):
+
+        def chances(count: int) -> np.ndarray:
+            r = (true + spread * rng.normal(size=(count, len(true)))) / rating.ELO
+            return 1 / (1 + np.exp(r[:, None] - r[:, :, None]))
+
+        meet = rating.matchups(true)
+        many = np.mean([chances(1000) for _ in range(20)], (0, 1))
+        target = rating.bradley_terry(many * meet * 1e6, meet * 1e6)[0] * rating.ELO
+        hits, halves = [], []
+        for _ in range(args.trials):
+            table, p = rating.Results(names, "new_sets"), chances(100)
+            for i, j in np.argwhere(np.triu(meet)):
+                pairs = max(1, round(meet[i, j] * args.games / 32))
+                at = rng.choice(100, min(pairs, 100), replace=False)
+                won = rng.binomial(2, p[at, i, j]) / 2
+                names_ = tuple(table.kingdoms[k] for k in at)
+                table.add(names[i], names[j], evaluation.Report(len(at), won.mean(), 0, 1, 0, None, names_, tuple(won)))
+            got = rating.rate(table)
+            hits.append(((got.low <= target - target[-1]) & (target - target[-1] <= got.high))[:-1])
+            halves.append((got.high - got.low)[:-1] / 2)
+        print(f"{args.games} games a player, kingdom spread {spread:g} Elo: half-width {np.median(halves):.0f}, "
+              f"covers {np.mean(hits):.3f} of {np.size(hits)}")  # fmt: skip
 
 
 def engine(args: argparse.Namespace) -> None:
@@ -334,16 +344,21 @@ LEARN = {"xxs": 81_586, "xs": 63_226, "s": 23_096, "m": 7_913, "l": 2_319}  # ro
 TREE_THREADS = 8  # assumed, of a tree in Rust
 
 
+RUST_TREE_US = (DEAL_US + (DEPTH + 1) * ENGINE_US) / TREE_THREADS
+
+
+def decision_us(way: str, size: str, simulations: int, tree: float = RUST_TREE_US) -> float:
+    """Microseconds a decision of way A or B, estimated by adding the measured parts one after another."""
+    leaf = 1e6 / ANSWER[size] + TOKENS_US
+    return ENGINE_US + 2e6 / LEARN[size] + (leaf if way == "A" else simulations * (leaf + tree))
+
+
 def cost(args: argparse.Namespace) -> None:
-    """Hours of each way on this machine, estimated by adding the measured parts one after another."""
-    rust = (DEAL_US + (DEPTH + 1) * ENGINE_US) / TREE_THREADS
-    print(f"tree a simulation: Python {PYTHON_TREE_US:.1f} us, Rust estimated {rust:.1f} us")
+    """Hours of each way on this machine."""
+    print(f"tree a simulation: Python {PYTHON_TREE_US:.1f} us, Rust estimated {RUST_TREE_US:.1f} us")
     for way in ("A", "B", "B, tree in Python"):
         for size in ANSWER:
-            learn = 2e6 / LEARN[size]
-            leaf = 1e6 / ANSWER[size] + TOKENS_US
-            tree = PYTHON_TREE_US if "Python" in way else rust
-            us = ENGINE_US + learn + (leaf if way == "A" else args.simulations * (leaf + tree))
+            us = decision_us(way[0], size, args.simulations, PYTHON_TREE_US if "Python" in way else RUST_TREE_US)
             hours = " ".join(f"{d}M {us * d / 3600:.2f} h" for d in (10, 64, 100, 1000))
             print(f"{way}, {size}: {us:.0f} us a decision, {hours}")
 
@@ -403,7 +418,7 @@ def search(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("ends", "pairs", "ladder", "sizes", "engine", "speed", "cost", "search"))
+    parser.add_argument("what", choices=("ends", "pairs", "ladder", "coverage", "sizes", "engine", "speed", "cost", "search"))
     parser.add_argument("--player", choices=("uniform", "untrained", "money", "smithy"), default="uniform")
     parser.add_argument("--games", type=int, default=512)
     parser.add_argument("--kingdoms", type=int, default=64)
@@ -411,13 +426,17 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--sizes", default="xxs,xs,s,m,l")
     parser.add_argument("--noise", type=float, default=40)
+    parser.add_argument("--rough", type=float, default=0, help="error in Elo of the ratings that ladder matches players by")
+    parser.add_argument("--kingdom-spread", type=float, default=100)
+    parser.add_argument("--slopes", type=float, nargs="+", default=(0, 50, 100, 200))
+    parser.add_argument("--way", choices=("A", "B"), default="A")
     parser.add_argument("--trials", type=int, default=200)
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--simulations", type=int, default=32)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--size", default="xs")
     args = parser.parse_args()
-    {"ends": ends, "pairs": pairs, "ladder": ladder, "sizes": sizes, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
+    {"ends": ends, "pairs": pairs, "ladder": ladder, "coverage": coverage, "sizes": sizes, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
 
 
 if __name__ == "__main__":
