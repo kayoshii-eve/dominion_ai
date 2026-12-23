@@ -133,7 +133,7 @@ def test_a_batch_scores_a_game_cut_at_the_limit_as_a_handle_that_played_it_does(
             assert limited == batch.ended_limit[i]
             assert (tuple(batch.score[i]), tuple(batch.outcome[i])) == (score, outcome)
             assert sum(score) == points_out(batch, i)
-            assert np.sign(score[0] - score[1]) == outcome[0] == -outcome[1], "15 turns each, or no tie"
+            assert np.sign(score[0] - score[1]) == outcome[0] == -outcome[1], "the points decide"
             cut += limited
     tally = dm.play(dm.VecEnv(n, 1, kingdom=KINGDOM, turn_limit=limit), a, b, 40)
     assert tally.scored + tally.limited == 40 and sum(tally.wins) + tally.ties == tally.scored

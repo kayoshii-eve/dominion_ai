@@ -137,6 +137,7 @@ def test_a_place_that_is_refused_changes_nothing():
         ([0, 0], [fresh, fresh], [1, 2], ValueError, "row 0: named twice"),
         ([0, 1], [fresh], [1, 2], ValueError, "2 rows, 1 games and 2 seeds"),
         ([0.5], [fresh], [1], TypeError, "integers"),
+        ([0], [fresh], [2**64], ValueError, r"above 2\*\*64 - 1"),
         ([[0]], [fresh], [1], ValueError, "one dimension"),
         ([0], [over], [1], dm.GameOverError, "turn limit 1"),
         ([0], [late], [1], ValueError, "past the turn limit"),
@@ -147,4 +148,5 @@ def test_a_place_that_is_refused_changes_nothing():
         assert [a.tobytes() for a in batch.arrays()] == before, text
     assert env.place([], [], [], batch) is batch
     assert [a.tobytes() for a in batch.arrays()] == before
+    env.place([0, 1], [fresh, fresh], [5, 2**64 - 1], batch)  # NumPy alone makes floats of these
     env.step(batch.mask.argmax(axis=1), out=batch)

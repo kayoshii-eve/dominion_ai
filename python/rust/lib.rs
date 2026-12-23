@@ -183,9 +183,6 @@ fn named_kingdom(
 /// The kingdoms of a list, each ten kingdom cards by name, checked as a named kingdom is. A refusal
 /// says which entry it is about.
 fn listed_kingdoms(lists: &[Vec<String>], rules: Rules, seed: u64) -> PyResult<ListedKingdoms> {
-    if lists.is_empty() {
-        return Err(PyValueError::new_err("kingdoms: the list is empty"));
-    }
     let one = |names: &Vec<String>| {
         let k = kingdom(names, &[], None, &[])?;
         set_up(k, rules, &mut Rng::new(seed))?;
@@ -195,7 +192,8 @@ fn listed_kingdoms(lists: &[Vec<String>], rules: Rules, seed: u64) -> PyResult<L
         one(names)
             .map_err(|e: PyErr| Python::attach(|py| PyValueError::new_err(format!("kingdoms[{i}]: {}", e.value(py)))))
     };
-    lists.iter().enumerate().map(named).collect::<PyResult<_>>().map(ListedKingdoms)
+    let list = lists.iter().enumerate().map(named).collect::<PyResult<_>>()?;
+    ListedKingdoms::new(list).ok_or_else(|| PyValueError::new_err("kingdoms: the list is empty"))
 }
 
 /// What a set-up failure says. A failed `reset` starts no game and leaves the games that ran, so

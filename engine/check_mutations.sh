@@ -669,9 +669,12 @@ expect ended_game_without_its_final_supply "test result: FAILED" \
 expect ended_game_without_its_final_trash "test result: FAILED" \
   "edit src/batch.rs 's/\*trash = i16::from\(view\.known\(Zone::Trash, c\)\);/let _ = trash;/'" \
   "a_done_row_gives_the_trash_of_the_ended_game a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game"
-expect cut_game_counts_the_turn_that_began "test result: FAILED" \
-  "edit src/batch.rs 's/if s\.turn\.kind == TurnKind::Normal \{/if false {/'" \
-  "a_cut_game_is_won_lost_or_tied_on_the_points_at_the_cut_and_the_turns_played"
+expect cut_game_tie_broken_by_turns "test result: FAILED" \
+  "edit src/batch.rs 's/Ordering::Equal => None,/Ordering::Equal => score(state).winner,/'" \
+  "a_cut_game_is_decided_by_its_points_wherever_the_cut_falls a_cut_game_is_won_lost_or_tied_on_the_points_at_the_cut"
+expect placed_row_keeps_its_old_seat "test result: FAILED" \
+  "edit src/batch.rs 's/let seat_a = game_seeds\(self\.seed, game\)\.seat_a;/let seat_a = self.rows[p.row].seat_a;/'" \
+  "a_placed_game_plays_on_from_its_deal_and_leaves_every_other_row_alone"
 expect cut_game_without_its_points "test result: FAILED" \
   "edit src/batch.rs 's/After::Limit => \(cut_result\(&row\.state\), true\)/After::Limit => (GameResult { vp: [0; 2], ..cut_result(\&row.state) }, true)/'" \
   "a_limited_done_row_of_the_batch_check_carries_the_points_at_the_cut"

@@ -21,10 +21,9 @@ class Batch:
 
     A game whose turn number passed the environment's ``turn_limit`` ends there: its row is
     ``done`` with ``ended_limit`` true. Its ``score`` is the engine's own score of the position it
-    was cut at, and its ``outcome`` says who led on those points. On equal points the player with
-    fewer turns leads, as at the end of a game; the turn that began past the limit is not counted,
-    so equal points at an even limit tie unless there were extra turns. The rules did not end that
-    game: a caller for whom the points at the cut are not a result selects ``done & ~ended_limit``.
+    was cut at. The rules did not end that game, so those points alone decide its ``outcome``:
+    level points are a tie at every limit, whoever has had fewer turns. A caller for whom the points
+    at the cut are not a result selects ``done & ~ended_limit``.
 
     The last position of a game is never returned. Its final Supply, which both players see, is
     in ``ended_card`` and ``ended_supply`` of the row, by the card slots of the game that ended,
@@ -125,14 +124,22 @@ def _actions(actions: object, n: int) -> np.ndarray:
 
 
 def _naturals(values: object, what: str) -> np.ndarray:
-    """A private ``uint64`` copy of a one-dimensional array of integers from 0 on."""
+    """A private ``uint64`` copy of a one-dimensional array of integers from 0 to 2**64 - 1."""
     a = np.array(values)
-    if a.dtype.kind not in "iu" and a.size:
+    exact = a.dtype.kind in "iu"
+    if not exact and not isinstance(values, np.ndarray):
+        # NumPy makes floats of a list with integers on both sides of 2**63: read them as given.
+        given = np.array(values, dtype=object)
+        if all(type(v) is int or isinstance(v, np.integer) for v in given.flat):
+            a, exact = given, True
+    if a.size and not exact:
         raise TypeError(f"{what} must be integers, got {a.dtype}")
     if a.ndim != 1:
         raise ValueError(f"{what} has shape {a.shape}, needs one dimension")
     if a.size and a.min() < 0:
         raise ValueError(f"{what} holds {int(a.min())}, below 0")
+    if a.size and a.max() > 2**64 - 1:
+        raise ValueError(f"{what} holds {int(a.max())}, above 2**64 - 1")
     return np.ascontiguousarray(a, dtype=np.uint64)
 
 
