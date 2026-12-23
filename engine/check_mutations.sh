@@ -1071,6 +1071,61 @@ expect owl_shows_its_draw "test result: FAILED" \
 expect setup_allows_two_ways "test result: FAILED" \
   "edit src/setup.rs 's/\(ways\.next\(\), ways\.next\(\)\)/(ways.next(), None::<CardId>)/'" \
   "cards::menagerie::way_of_the_rat::"
+# The seven plain Ways of pool 62, and the records of a card one sends back.
+expect way_otter_draws_one "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_otter.rs 's/draw\(me\.owner\(\), 2\)/draw(me.owner(), 1)/'" \
+  "cards::menagerie::way_of_the_otter::"
+expect way_otter_draws_three "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_otter.rs 's/draw\(me\.owner\(\), 2\)/draw(me.owner(), 3)/'" \
+  "cards::menagerie::way_of_the_otter::"
+expect way_pig_gives_no_action "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_pig.rs 's/p\.add_actions\(1\);//'" \
+  "cards::menagerie::way_of_the_pig::"
+expect way_pig_draws_two "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_pig.rs 's/draw\(me\.owner\(\), 1\)/draw(me.owner(), 2)/'" \
+  "cards::menagerie::way_of_the_pig::"
+expect way_monkey_gives_no_buy "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_monkey.rs 's/p\.add_buys\(1\);//'" \
+  "cards::menagerie::way_of_the_monkey::"
+expect way_monkey_gives_two_coins "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_monkey.rs 's/add_coins\(1\)/add_coins(2)/'" \
+  "cards::menagerie::way_of_the_monkey::"
+expect way_mule_gives_no_action "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_mule.rs 's/p\.add_actions\(1\);//'" \
+  "cards::menagerie::way_of_the_mule::"
+expect way_mule_gives_no_coin "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_mule.rs 's/p\.add_coins\(1\);//'" \
+  "cards::menagerie::way_of_the_mule::"
+expect way_goat_trashes_nothing "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_goat.rs 's/h\.plan\(\)\.trash\([^;]*;/let _ = (h, card);/'" \
+  "cards::menagerie::way_of_the_goat::"
+expect way_goat_asks_from_the_supply "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_goat.rs 's/Among::hand\(self\.owner\)/Among::supply()/'" \
+  "cards::menagerie::way_of_the_goat::"
+expect way_horse_draws_one "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_horse.rs 's/draw\(me\.owner\(\), 2\)/draw(me.owner(), 1)/'" \
+  "cards::menagerie::way_of_the_horse::"
+expect way_horse_stays_in_play "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_horse.rs 's/p\.to_pile\(me\);//'" \
+  "cards::menagerie::way_of_the_horse::"
+expect way_butterfly_gains_two_more "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_butterfly.rs 's/plus\(1\)/plus(2)/'" \
+  "cards::menagerie::way_of_the_butterfly::"
+expect way_butterfly_keeps_the_card "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_butterfly.rs 's/p\.to_pile\(self\.me\);//'" \
+  "cards::menagerie::way_of_the_butterfly::"
+expect way_sends_back_a_card_with_no_pile "test result: FAILED" \
+  "edit src/turn.rs 's/to == Loc::Supply && !s\.can_return\(me\) => none/false => none/'" \
+  "cards::menagerie::way_of_the_horse::"
+expect setup_allows_a_duration_to_be_sent_back "test result: FAILED" \
+  "edit src/setup.rs 's/if lasting && REPEATS/if false \&\& lasting \&\& REPEATS/'" \
+  "cards::menagerie::way_of_the_horse::"
+expect island_record_counts_a_sent_back_island "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/of == \(p, id::ISLAND\)/false/'" \
+  "the_records_follow_a_card_a_way_sends_back"
+expect reckless_record_forgets_a_sent_back_card "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let gone = gone \+ self\.sent;/let gone = gone;/'" \
+  "the_records_follow_a_card_a_way_sends_back"
 # Alchemy (m2-alchemy-a): one or two mistakes a card, and the self-check's records of the Stone's
 # coins and of the Potions made blind.
 expect familiar_curse_to_the_hand "test result: FAILED" \

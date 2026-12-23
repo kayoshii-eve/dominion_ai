@@ -114,8 +114,9 @@ enum Run {
 #[derive(Clone, Debug, Default)]
 pub(super) struct MatRecord {
     pub(super) counts: Mats,
-    /// Islands a Way sent from play back to their pile in the step: they left play, not for the mat.
-    sent: [u8; Player::COUNT],
+    /// The cards a Way sent from play back to their pile in the step: they left play under the
+    /// same verb as an Island does for its mat.
+    sent: Vec<(Player, CardId)>,
     island: [Cards; Player::COUNT],
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
@@ -150,7 +151,7 @@ impl MatRecord {
 
     /// A Way sent a card of `p` of kind `card` from play back to its pile.
     pub(super) fn sent_back(&mut self, s: &State, p: Player, card: Slot) {
-        self.sent[p.index()] += u8::from(s.id(card) == id::ISLAND);
+        self.sent.push((p, s.id(card)));
     }
 
     /// `play`: the play whose instructions asked `d`.
@@ -193,9 +194,9 @@ impl MatRecord {
             left_play(e).is_some_and(|c| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c))
         };
         // Those a Way sent back are the trait record's to count.
-        let sent = std::mem::take(&mut self.sent).iter().map(|&n| u64::from(n)).sum::<u64>();
-        let sent = if reckless == Some(id::ISLAND) { sent } else { 0 };
-        self.reckless_gone += logs[0].iter().filter(gone).count() as u64 - sent;
+        let sent = std::mem::take(&mut self.sent);
+        let sent = sent.iter().filter(|&&(_, c)| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c));
+        self.reckless_gone += (logs[0].iter().filter(gone).count() - sent.count()) as u64;
         let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
         let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         self.maps(before, &logs[0], maps, resolved, trashes)
@@ -243,7 +244,7 @@ impl MatRecord {
             self.counts.put += 1;
         }
         let left = logs[at].iter().filter(|e| player_of(e) == Some(p) && left_play(e) == Some(id::ISLAND));
-        for _ in left.skip(usize::from(self.sent[at])) {
+        for _ in left.skip(self.sent.iter().filter(|&&of| of == (p, id::ISLAND)).count()) {
             add(&mut self.island[at], id::ISLAND, 1);
             self.counts.islands += 1;
         }

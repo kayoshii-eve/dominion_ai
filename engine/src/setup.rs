@@ -2804,6 +2804,42 @@ mod tests {
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
+    /// The bounds with each Way of pool 62, and how many kingdoms of pool 58 setup refuses with
+    /// it: only the two that send the card back are ever refused.
+    #[test]
+    fn plain_way_bounds_and_the_kingdoms_setup_refuses() {
+        use crate::selfcheck::{LISTENER_POOL, WAYS_B};
+        for way in WAYS_B {
+            let k = Kingdom::from_names(&["Village"], &[way]).expect("runs");
+            println!("Village with {way}: {:?}", (k.stack_bound(), k.pending_bound(), k.pinned_bound()));
+        }
+        let mut rng = Rng::new(62);
+        let (mut drawn, mut refused, mut worst) = (0u32, [0u32; 7], (0, 0, 0));
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &LISTENER_POOL);
+            if k.ways().next().is_some() {
+                continue;
+            }
+            drawn += 1;
+            for (i, way) in WAYS_B.into_iter().enumerate() {
+                match k.clone().with_landscape(way).and_then(|k| k.capacity().map(|()| k)) {
+                    Ok(k) => {
+                        worst = (
+                            worst.0.max(k.stack_bound()),
+                            worst.1.max(k.pending_bound()),
+                            worst.2.max(k.pinned_bound()),
+                        )
+                    }
+                    Err(e) => {
+                        assert!(["Way of the Butterfly", "Way of the Horse"].contains(&way), "{way}: {e:?}");
+                        refused[i] += 1;
+                    }
+                }
+            }
+        }
+        println!("{drawn} kingdoms of pool 58 with no Way: refused {refused:?} of {WAYS_B:?}; worst {worst:?}");
+    }
+
     /// What the nine cards with a trigger of their own add to the bounds of a kingdom that trashes
     /// four cards at once: the frames of the deepest trigger (Squire's or Catacombs' question, and
     /// over the gain the trigger of a gained Lost City or Port) over the four windows. And the count

@@ -449,7 +449,7 @@ const PLAIN_WAYS: [&str; 13] = joined(&WAYS_A, &WAYS_B);
 const WAYS_A: [&str; 6] =
     ["Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep", "Way of the Squirrel"];
 
-const WAYS_B: [&str; 7] = [
+pub(crate) const WAYS_B: [&str; 7] = [
     "Way of the Butterfly",
     "Way of the Goat",
     "Way of the Horse",
@@ -7079,16 +7079,20 @@ mod tests {
     #[test]
     fn the_records_follow_a_card_a_way_sends_back() {
         use kit::*;
-        let cases: [(&str, CardId, &[(&str, &str)]); 2] =
-            [("Island", id::ISLAND, &[]), ("Smithy", id::SMITHY, &[("Reckless", "Smithy")])];
+        let cases: [(&str, CardId, &[(&str, &str)]); 3] = [
+            ("Island", id::ISLAND, &[]),
+            ("Island", id::ISLAND, &[("Reckless", "Island")]),
+            ("Treasure Map", id::TREASURE_MAP, &[("Reckless", "Treasure Map")]),
+        ];
         for (pile, sent, on) in cases {
             for way in [id::WAY_OF_THE_HORSE, id::WAY_OF_THE_BUTTERFLY] {
                 let mut g = Game::traits(&[pile], &[way.name()], on);
                 g.arrange(P0, &[sent, id::ESTATE], &[id::COPPER; 20], &[], &[]);
                 let mut script = vec![card(sent), card(way)];
                 script.extend((way == id::WAY_OF_THE_BUTTERFLY).then_some(Choice::Mode(0)));
-                let (found, _) = choices_under_the_records(g, &script);
-                assert_eq!(found, None, "{pile} by {}", way.name());
+                g.action_phase();
+                let (game, _) = checked_owing(g, OwedRecord::default(), &script, 1);
+                assert_eq!(game.failure, None, "{pile} {on:?} by {}", way.name());
             }
         }
     }

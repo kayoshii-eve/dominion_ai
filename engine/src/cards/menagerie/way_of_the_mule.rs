@@ -17,3 +17,19 @@ fn way(h: Hook<'_, WayOfTheMule>, _me: Me) {
 }
 
 frames!(WayOfTheMule => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    /// The Action and the coin, and none of the card's three cards.
+    #[test]
+    fn gives_an_action_and_a_coin() {
+        let mut g = Game::traits(&["Smithy"], &["Way of the Mule"], &[]);
+        g.arrange(P0, &[id::SMITHY], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.play(id::SMITHY);
+        g.step(Choice::Card(id::WAY_OF_THE_MULE));
+        assert_eq!((g.actions(), g.coins(), g.size(Loc::Hand(P0))), (1, 1, 0));
+    }
+}
