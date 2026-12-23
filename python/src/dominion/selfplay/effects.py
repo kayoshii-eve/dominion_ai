@@ -2,7 +2,7 @@
 
 ``rows(numbers)`` gives the rows of card numbers and raises ``KeyError`` for a card that has
 none. A flag is 1 or 0; 0 in a number column means the card does nothing of that sort. "Others"
-are the other players. The columns, all 32 in use (none is left as reserve):
+are the other players. The columns, all in use:
 
     cost_coins       coins in the cost
     cost_potions     Potions in the cost
@@ -30,6 +30,7 @@ are the other players. The columns, all 32 in use (none is left as reserve):
     hand_out         1 its owner discards any number and draws as many; -1 some card must leave
                      the hand other than to the trash
     look_top         most cards from the top of its owner's deck it shows, to discard or use
+    trash_top        most of those cards it trashes, always by its owner's choice
     look_discard     flag: its owner looks through the discard pile and may put a card on the deck
     plays            times it plays another card
     opp_hand_to      hand size the others must discard down to
@@ -38,8 +39,8 @@ are the other players. The columns, all 32 in use (none is left as reserve):
     opp_deck_trash   most cards each of the others loses to the trash from the deck
     opp_draw         cards each of the others draws
 
-Costs and types are read from ``data/cards``, points from the engine's card files. The effects
-are written here, and ``tests/test_effects.py`` plays them against the engine.
+Costs and types are read from ``data/cards``. Points and effects are written here, and
+``tests/test_effects.py`` holds them against the engine's scores and plays.
 
 A later set's card needs new columns, so a wider input: a Duration's later turns, the Night
 phase, on-buy and on-gain effects, a Reserve card's call from the Tavern mat, and tokens
@@ -48,7 +49,6 @@ phase, on-buy and on-gain effects, a Reserve card's call from the Tavern mat, an
 
 from __future__ import annotations
 
-import re
 import tomllib
 from pathlib import Path
 
@@ -63,7 +63,7 @@ COLUMNS = (
     "cards", "actions", "buys", "coins", "coins_later", "draw_to",
     "trash_hand", "trash_optional",
     "gain_cost", "gain_relative", "gain_treasure", "gain_to",
-    "hand_out", "look_top", "look_discard", "plays",
+    "hand_out", "look_top", "trash_top", "look_discard", "plays",
     "opp_hand_to", "opp_curse", "opp_topdeck", "opp_deck_trash", "opp_draw",
 )  # fmt: skip
 WIDTH = len(COLUMNS)
@@ -76,15 +76,6 @@ def _data(name: str) -> dict:
         return tomllib.load(f)
 
 
-def _points(name: str) -> dict[str, int]:
-    """The points columns, from the card's score function in the engine."""
-    source = (_ROOT / "engine" / "src" / "cards" / "dominion" / f"{name.lower().replace(' ', '_')}.rs").read_text()
-    if "const SCORE:" not in source:
-        return {}
-    fixed = re.search(r"fn score\(_s: &State, _p: Player\) -> i16 \{\s*(-?\d+)\s*\}", source)
-    return {"points": int(fixed[1])} if fixed else {"points_by_deck": 1}
-
-
 _SILVER = _data("Silver")["cost"]["coins"]
 _GOLD = _data("Gold")["cost"]["coins"]
 
@@ -92,10 +83,10 @@ _EFFECTS: dict[str, dict[str, int]] = {
     "Copper": dict(coins=1),
     "Silver": dict(coins=2),
     "Gold": dict(coins=3),
-    "Estate": {},
-    "Duchy": {},
-    "Province": {},
-    "Curse": {},
+    "Estate": dict(points=1),
+    "Duchy": dict(points=3),
+    "Province": dict(points=6),
+    "Curse": dict(points=-1),
     "Artisan": dict(gain_cost=5, gain_to=1, hand_out=-1),
     "Bandit": dict(gain_cost=_GOLD, gain_treasure=1, opp_deck_trash=1),
     "Bureaucrat": dict(gain_cost=_SILVER, gain_treasure=1, gain_to=-1, opp_topdeck=1),
@@ -103,7 +94,7 @@ _EFFECTS: dict[str, dict[str, int]] = {
     "Chapel": dict(trash_hand=4, trash_optional=1),
     "Council Room": dict(cards=4, buys=1, opp_draw=1),
     "Festival": dict(actions=2, buys=1, coins=2),
-    "Gardens": {},
+    "Gardens": dict(points_by_deck=1),
     "Harbinger": dict(cards=1, actions=1, look_discard=1),
     "Laboratory": dict(cards=2, actions=1),
     "Library": dict(draw_to=7),
@@ -115,7 +106,7 @@ _EFFECTS: dict[str, dict[str, int]] = {
     "Moneylender": dict(trash_hand=1, trash_optional=1, coins_later=3),
     "Poacher": dict(cards=1, actions=1, coins=1, hand_out=-1),
     "Remodel": dict(trash_hand=1, gain_cost=2, gain_relative=1),
-    "Sentry": dict(cards=1, actions=1, look_top=2),
+    "Sentry": dict(cards=1, actions=1, look_top=2, trash_top=2),
     "Smithy": dict(cards=3),
     "Throne Room": dict(plays=2),
     "Vassal": dict(coins=2, look_top=1, plays=1),
@@ -133,7 +124,6 @@ def _row(name: str, effects: dict[str, int]) -> np.ndarray:
         "cost_potions": int(cost.get("potion", False)),
         "cost_debt": cost.get("debt", 0),
         **{t.lower(): 1 for t in data["types"]},
-        **_points(name),
         **effects,
     }
     unknown = values.keys() - set(COLUMNS)

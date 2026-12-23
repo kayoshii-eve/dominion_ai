@@ -97,7 +97,7 @@ def play(game: dm.Game, card: str, me: int, random: Random, seen: dict) -> None:
         assert later == 0, card
 
     enough = before.of("deck", me) + before.of("discard", me) >= 7
-    seen[card, "trash_hand"].add(len(trashed) if card != "Sentry" else 0)
+    seen[card, "trash_top" if card == "Sentry" else "trash_hand"].add(len(trashed))
     for name, to, where, paid in gained:
         if to == them:
             seen[card, "opp_curse"].add(sum(g[1] == them for g in gained))
@@ -185,7 +185,8 @@ def test_every_playable_card_was_played(measured):
 def test_the_largest_number_seen_is_the_row(measured):
     seen, _ = measured
     wanted = {
-        "trash_hand": [n for n in PLAYABLE if n != "Throne Room"],
+        "trash_hand": [n for n in PLAYABLE if n not in ("Throne Room", "Sentry")],
+        "trash_top": ["Sentry"],
         "gain_cost": [n for n in BASE if ROW[n]["gain_cost"]],
         "coins_later": ["Merchant", "Moneylender"],
         "cards": [n for n in PLAYABLE if n not in ("Throne Room", "Library", "Cellar")],
@@ -203,6 +204,11 @@ def test_the_largest_number_seen_is_the_row(measured):
         assert cards
         for card in cards:
             assert max(seen[card, column]) == ROW[card][column], (card, column, seen[card, column])
+
+
+def test_only_the_cards_measured_for_a_column_have_a_number_there():
+    for column, card in (("trash_top", "Sentry"), ("look_discard", "Harbinger"), ("draw_to", "Library")):
+        assert [n for n in effects.NAMES if ROW[n][column]] == [card]
 
 
 def test_flags_and_destinations_are_the_engines(measured):
@@ -248,7 +254,7 @@ def test_points_are_what_the_engine_scores(measured):
 
 def test_no_two_cards_share_a_row():
     table = effects.rows([dm.card_number(n) for n in effects.NAMES])
-    assert table.shape == (33, effects.WIDTH) == (33, 32) and table.dtype == np.float32
+    assert table.shape == (33, effects.WIDTH) and table.dtype == np.float32
     assert len(np.unique(table, axis=0)) == 33
 
 
