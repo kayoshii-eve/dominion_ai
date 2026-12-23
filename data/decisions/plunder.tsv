@@ -1,0 +1,108 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Abundance	1	player	any	other: none	none								Plunder rulebook p.4	
+Amphora	1	player	own	play	mode	modes	1	1		+1 Buy +3 Coins now or at the next turn start; asked at each play			Plunder rulebook p.9	
+Avoid	1	player	own	shuffle	set	other: cards being shuffled	0	X	yes	up to 3 per purchase, left in the discard pile, at the next shuffle this turn	draws still to come; which effect caused the shuffle		Plunder rulebook p.10	
+Buried Treasure	1	player	any	other: none	none								Plunder rulebook p.4	
+Bury	1	player	own	buy	one	discard	1	1		card to the bottom of the deck			Plunder rulebook p.10	
+Cabin Boy	1	player	own	next-turn	mode	modes	1	1		+2 Coins, or trash this to gain a Duration card	other start-of-turn effects waiting; whether this is still in play		Plunder rulebook p.4	
+Cabin Boy	2	player	own	next-turn	pile	supply	1	1		any Duration card, if this was trashed			Plunder rulebook p.4	
+Cage	1	player	own	play	set	hand	0	4		cards set aside face down, returned after a Victory gain	cards still in hand that can be played this turn		Plunder rulebook p.4	
+Cheap	1	player	any	other: none	none								Plunder rulebook p.7	
+Crew	1	player	any	other: none	none								Plunder rulebook p.4	
+Crucible	1	player	own	play	one	hand	1	1		card to trash for Coins equal to its coin cost			Plunder rulebook p.4	
+Cursed	1	player	any	other: none	none								Plunder rulebook p.7	
+Cutthroat	1	other	others	play	set	hand	X	X	yes	discard down to 3			Plunder rulebook p.4	
+Deliver	1	player	any	other: none	none								Plunder rulebook p.10	
+Doubloons	1	player	any	other: none	none								Plunder rulebook p.9	
+Endless Chalice	1	player	any	other: none	none								Plunder rulebook p.9	
+Enlarge	1	player	own	play	one	hand	1	1		card to trash			Plunder rulebook p.4	
+Enlarge	2	player	own	play	pile	supply	1	1		costing up to 2 more	trashed card's cost; on-trash effects first		Plunder rulebook p.4	
+Enlarge	3	player	own	next-turn	one	hand	1	1		card to trash	other start-of-turn effects waiting		Plunder rulebook p.4	
+Enlarge	4	player	own	next-turn	pile	supply	1	1		costing up to 2 more	trashed card's cost		Plunder rulebook p.4	
+Fated	1	player	any	shuffle	set	other: cards being shuffled	0	X	yes	Fated cards to reveal and keep out of the shuffle	draws still to come; which effect caused the shuffle		Plunder rulebook p.8	
+Fated	2	player	any	shuffle	where	other: top or bottom of the deck	1	1	yes	for each chosen card, top or bottom	cards still left in the deck		Plunder rulebook p.8	
+Fawning	1	player	any	other: none	none								Plunder rulebook p.8	
+Figurehead	1	player	any	other: none	none								Plunder rulebook p.9	
+Figurine	1	player	own	play	one	hand	0	1		discard an Action card for +1 Buy +1 Coin	the two cards just drawn; unused Actions		Plunder rulebook p.4	
+First Mate	1	player	own	play	play	hand	0	X	yes	Action cards all of one name, one at a time, then draw to 6	the name fixed by the first; draws during them; which First Mate is resolving		Plunder rulebook p.4	
+Flagship	1	player	any	other: none	none								Plunder rulebook p.4; Plunder rulebook p.5	
+Foray	1	player	own	buy	set	hand	3	3	yes	3 cards revealed and discarded (all if fewer); 3 different names give a Loot			Plunder rulebook p.10	
+Fortune Hunter	1	player	own	play	play	looked-at	0	1		a Treasure among the top 3	the other two, which return afterwards		Plunder rulebook p.5	
+Fortune Hunter	2	player	own	play	order	looked-at	all	all	yes	order of the rest on top of the deck, after the Treasure has resolved	draws still to come this turn		Plunder rulebook p.5	
+Friendly	1	player	own	cleanup	one	hand	0	1		discard a Friendly card to gain one, once a turn	other start-of-Clean-up effects		Plunder rulebook p.8	
+Frigate	1	other	any	play	set	hand	X	X	yes	down to 4, after each Action they have fully resolved until the attacker's next turn	phase and what remains to play		Plunder rulebook p.5	
+Gondola	1	player	own	play	mode	modes	1	1		+2 Coins now or at the next turn start; asked at each play	Buys and Debt now; next turn		Plunder rulebook p.5	
+Gondola	2	player	any	gain	play	hand	0	1		an Action card	whose turn and phase it is; other on-gain effects waiting		Plunder rulebook p.5	
+Grotto	1	player	own	play	set	hand	0	4		set aside face down, swapped for new cards next turn	Actions left		Plunder rulebook p.5	
+Grotto	2	player	own	next-turn	order	other: set aside	all	all	yes	order in which the set-aside cards are discarded, before drawing as many	deck size: they may be shuffled back		Plunder rulebook p.5	
+Hammer	1	player	own	play	pile	supply	1	1		costing up to 4			Plunder rulebook p.9	
+Harbor Village	1	player	any	other: none	none								Plunder rulebook p.5	
+Hasty	1	player	own	next-turn	order	other: set aside	all	all	yes	order of playing the cards set aside by gaining them	other start-of-turn effects		Plunder rulebook p.8	
+Inherited	1	each	any	set-up	one	other: starting cards	1	1		starting card replaced by a card of the pile; players choose in turn order	opening hand and the other choices; the engine may fix this		Plunder rulebook p.8	
+Insignia	1	player	own	gain	may	other: the gained card	0	1		put it on the deck; asked at each gain this turn	draws still to come; other on-gain effects		Plunder rulebook p.9	
+Inspiring	1	player	own	play	play	hand	0	1		after an Inspiring card resolved: an Action with no copy in play	cards in play; does not use an Action		Plunder rulebook p.8	
+Invasion	1	player	own	buy	play	hand	0	1		an Attack card, first			Plunder rulebook p.10	
+Invasion	2	player	own	buy	pile	supply	1	1		an Action card onto the deck, after the Duchy	what the Attack did		Plunder rulebook p.10	
+Jewelled Egg	1	player	any	other: none	none								Plunder rulebook p.5	
+Jewels	1	player	any	other: none	none								Plunder rulebook p.9	
+Journey	1	player	own	end-of-turn	turn-order	other: pending extra turns	1	1		two extra turns waiting of which only one may be taken (no third turn in a row): which one happens	whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play		Plunder rulebook p.11; extra-turn errata 2023	
+King's Cache	1	player	own	play	play	hand	0	1		a Treasure, played 3 times			Plunder rulebook p.5	
+Landing Party	1	player	any	other: none	none								Plunder rulebook p.5	
+Launch	1	player	any	other: none	none								Plunder rulebook p.11	
+Longship	1	player	any	other: none	none								Plunder rulebook p.5	
+Looting	1	player	any	other: none	none								Plunder rulebook p.11	
+Maelstrom	1	player	own	buy	set	hand	3	3		trash 3 cards	that the other player then trashes one of theirs		Plunder rulebook p.11	
+Maelstrom	2	other	others	buy	one	hand	1	1		with 5 or more cards: trash 1	what the buyer trashed		Plunder rulebook p.11	
+Mapmaker	1	player	any	play	set	looked-at	2	2		2 of the top 4 into hand	whose turn and phase it is		Plunder rulebook p.6	
+Mapmaker	2	player	any	play	order	looked-at	all	all	yes	order in which the other 2 are discarded			Plunder rulebook p.6	
+Mapmaker	3	each	any	attack-reaction	react	hand	0	1		on any Victory card gain: play this from hand; again with another copy	whose gain; draws still to come; turn player decides first		Plunder rulebook p.6	
+Maroon	1	player	own	play	one	hand	1	1		card to trash for 2 Cards per type			Plunder rulebook p.6	
+Mining Road	1	player	own	gain	may	other: the gained Treasure	0	1		play the gained Treasure, once a turn per Mining Road played	later Treasure gains this turn; whether it is still where it went		Plunder rulebook p.6	
+Mirror	1	player	any	other: none	none								Plunder rulebook p.11	
+Nearby	1	player	any	other: none	none								Plunder rulebook p.8	
+Orb	1	player	own	play	mode	modes	1	1		play an Action or Treasure from the discard pile, or +1 Buy +3 Coins	the whole discard pile, looked through first		Plunder rulebook p.9	
+Orb	2	player	own	play	play	discard	1	1		the Action or Treasure			Plunder rulebook p.9	
+Patient	1	player	own	cleanup	set	hand	0	X		any number of Patient cards, played at the next turn start			Plunder rulebook p.8	
+Patient	2	player	own	next-turn	order	other: set aside	all	all	yes	order of playing them	other start-of-turn effects		Plunder rulebook p.8	
+Pendant	1	player	any	other: none	none								Plunder rulebook p.6	
+Peril	1	player	own	buy	one	hand	0	1		Action card to trash for a Loot			Plunder rulebook p.11	
+Pickaxe	1	player	own	play	one	hand	1	1		card to trash; cost 3 or more gives a Loot to hand			Plunder rulebook p.6	
+Pilgrim	1	player	own	play	one	hand	1	1		card to put on the deck	the 4 just drawn; draws still to come		Plunder rulebook p.6	
+Pious	1	player	any	gain	one	hand	0	1		card to trash on gaining a Pious card	whose turn		Plunder rulebook p.8	
+Prepare	1	player	own	next-turn	play	other: set aside	all	all	yes	all set-aside Actions and Treasures, in a chosen order	draws and choices made while playing earlier ones; other start-of-turn effects		Plunder rulebook p.11	
+Prepare	2	player	own	next-turn	order	other: set aside	all	all	yes	order of discarding the rest			Plunder rulebook p.11	
+Prize Goat	1	player	own	play	one	hand	0	1		card to trash			Plunder rulebook p.9	
+Prosper	1	player	own	buy	pile	supply	0	X	yes	Treasures of different names, one gain at a time, after the Loot; may stop	names already taken; what each gain did		Plunder rulebook p.11	
+Puzzle Box	1	player	own	play	one	hand	0	1		set aside face down, to hand after the next draw			Plunder rulebook p.9	
+Quartermaster	1	player	own	start-of-turn	mode	modes	1	1		gain a card onto this, or take one from it	cards on it; other start-of-turn effects; asked twice if played twice		Plunder rulebook p.6	
+Quartermaster	2	player	own	start-of-turn	pile	supply	1	1		costing up to 4, set aside on this			Plunder rulebook p.6	
+Quartermaster	3	player	own	start-of-turn	one	other: set aside on this	1	1		card to take into hand			Plunder rulebook p.6	
+Reckless	1	player	any	play	none							between the first and the second following of one play, with no question of its own: return Debt or spend a token before an instruction that reads Debt or Coins is followed again (Change: pay off the Debt just taken to get the other branch)	Plunder rulebook p.8; Reckless wiki page	
+Rich	1	player	any	other: none	none								Plunder rulebook p.8	
+Rope	1	player	own	next-turn	one	hand	0	1		trash a card, after drawing 1	the card drawn; other start-of-turn effects		Plunder rulebook p.6	
+Rush	1	player	own	gain	none							between gaining the Action and the forced play of it: return Debt before a card that reads Debt is played (Change gained by Craftsman after returning to the Action phase)	Plunder rulebook p.11	
+Sack of Loot	1	player	any	other: none	none								Plunder rulebook p.6	
+Scrounge	1	player	own	buy	mode	modes	1	1		trash a card from hand, or gain an Estate from the trash then a card costing up to 5	whether the trash holds an Estate		Plunder rulebook p.11	
+Scrounge	2	player	own	buy	one	hand	1	1		card to trash			Plunder rulebook p.11	
+Scrounge	3	player	own	buy	pile	supply	1	1		costing up to 5, only if the Estate was gained	on-gain effects of the Estate first		Plunder rulebook p.11	
+Search	1	player	any	other: none	none								Plunder rulebook p.6	
+Secluded Shrine	1	player	any	gain	set	hand	0	2		trash up to 2, at the next Treasure gain	whose turn; which Treasure		Plunder rulebook p.6	
+Sextant	1	player	own	play	set	looked-at	0	5	yes	discard any number of the top 5			Plunder rulebook p.10	
+Sextant	2	player	own	play	order	looked-at	all	all	yes	order of the rest on top of the deck	draws still to come		Plunder rulebook p.10	
+Shaman	1	player	own	play	one	hand	0	1		card to trash	that it can be gained back by either player		Plunder rulebook p.6	
+Shaman	2	each	own	start-of-turn	one	trash	1	1		in any game using it: card costing up to 6 gained from the trash by the turn player	other start-of-turn effects waiting; applies to every player each turn		Plunder rulebook p.6; Plunder rulebook p.7	
+Shield	1	other	others	attack-reaction	react	hand	0	1		reveal to be unaffected, before the Attack does anything; each Attack play	which Attack; other reactions in hand		Plunder rulebook p.10	
+Shy	1	player	own	start-of-turn	one	hand	0	1		discard a Shy card for +2 Cards, once a turn	other start-of-turn effects		Plunder rulebook p.9	
+Silver Mine	1	player	own	play	pile	supply	1	1		Treasure costing less than this, to hand			Plunder rulebook p.7	
+Siren	1	player	any	gain	one	hand	0	1		trash an Action card, or the gained Siren is trashed	whether the Siren is still where it went (other on-gain effects first)		Plunder rulebook p.7	
+Spell Scroll	1	player	own	play	pile	supply	1	1		cheaper than this, after trashing it	phase; Actions left		Plunder rulebook p.10	
+Spell Scroll	2	player	own	play	may	other: the gained card	0	1		play it if Action or Treasure	where it is; phase		Plunder rulebook p.10	
+Staff	1	player	own	play	play	hand	0	1		an Action card	phase: Buy		Plunder rulebook p.10	
+Stowaway	1	each	any	attack-reaction	react	hand	0	1		on any Duration card gain: play this from hand	whose gain and turn		Plunder rulebook p.7	
+Swamp Shacks	1	player	any	other: none	none								Plunder rulebook p.7	
+Sword	1	other	others	play	set	hand	X	X	yes	down to 4			Plunder rulebook p.10	
+Taskmaster	1	player	any	other: none	none								Plunder rulebook p.7	
+Tireless	1	player	any	other: none	none								Plunder rulebook p.9	
+Tools	1	player	own	play	pile	supply	1	1		a copy of a card either player has in play, gained			Plunder rulebook p.7	
+Trickster	1	player	own	cleanup	set	in-play	0	X	yes	one Treasure per Trickster play set aside as it is discarded, back in hand after drawing	next hand is drawn first; other moves waiting for the same card		Plunder rulebook p.7	
+Wealthy Village	1	player	any	other: none	none								Plunder rulebook p.7	
