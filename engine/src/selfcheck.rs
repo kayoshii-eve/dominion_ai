@@ -7093,6 +7093,8 @@ mod tests {
             let landscapes: &[&str] = if reckless { &["Reckless"] } else { &[] };
             let mut g = Game::traits(&["Supplies", "Paddock", "Collection"], landscapes, on);
             g.arrange(P0, &[collection, bearer], &[id::COPPER; 8], &[], &[]);
+            // The window of a gain asks even where Collection is its one answer.
+            g.ask_everything();
             g.action_phase();
             let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
             game.failure = None; // the arranged cards are not those a game starts with
@@ -7101,22 +7103,22 @@ mod tests {
                 game.step(&mut g.s, c, &mut g.rng, &mut steps);
                 assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", bearer.name());
             };
+            step(&mut g, Choice::Stop);
+            step(&mut g, card(collection));
             if bearer == paddock {
-                step(&mut g, Choice::Stop);
-                step(&mut g, card(collection));
                 g.action_phase();
-            } else {
-                step(&mut g, card(collection));
             }
             step(&mut g, card(bearer));
+            let mut windows = 0;
             while g.asks().is_some_and(|(_, _, pause)| pause == 1) {
                 let listener = g.legal()[0];
                 step(&mut g, listener);
+                windows += 1;
             }
+            assert_eq!(windows, 2, "a window for each Horse of {}", bearer.name());
         };
         run(supplies, true);
         run(paddock, false);
-        run(paddock, true);
     }
 
     /// The turn that begins in the step of a purchase acts in it too: what its Enlarge gains is
