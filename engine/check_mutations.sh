@@ -1759,7 +1759,7 @@ expect count_record_counts_over_a_card_under_it "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \
   "a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left"
 expect owed_record_keeps_a_market_square_in_hand "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(hand - 1, left \+ 1\)/(hand, left)/'" \
+  "edit src/selfcheck.rs 's/(Took\(id::MARKET_SQUARE\) => \(hand, left\) = )\(hand - 1, left \+ 1\)/\$1(hand, left)/'" \
   "a_trash_after_a_guide_changes_the_new_hand"
 expect owed_record_misses_the_rats_card_after_a_guide "test result: FAILED" \
   "edit src/selfcheck.rs 's/let n = left\.min\(1\);/let n = 0;/'" \
@@ -2220,8 +2220,8 @@ expect lost_in_the_woods_gives_no_boon "test result: FAILED" \
   "edit src/cards/nocturne/lost_in_the_woods.rs 's/p\.receive_boon\(self\.owner\);\n//'" \
   "a_card_for_a_boon_once_at_the_start_of_the_turn"
 # What comes beside a counted card (selfcheck/beside.rs), each part of it left out: a gained Skulk's
-# Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn; a Hex that
-# has ended still taking the next gain, or taking a gain another card asked for, a card its trash
+# Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn; a Hex
+# taking a gain another card asked for, a card its trash
 # sets off, a Market Square's answer to it, a Boon's second Port asking for a third; War's count over a
 # Swindler's trash, a Shepherd's over a First Mate, a Tragic Hero's hand after a Market Square, an
 # Event's gains over the next turn; a card known on a deck under the one put back in sight, and
@@ -2237,9 +2237,6 @@ expect beside_without_the_river_s_gift "test result: FAILED" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_the_moves_at_a_turn_s_start "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(hand \+ f\.hand, left \+ f\.left\)/{ let _ = f; (hand, left) }/'" \
-  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
-expect beside_keeps_a_hex_that_ended "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/ \|\| waits\(o\.by\)/ || waits(o.by) || true/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_takes_the_gain_of_another_card "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/answers\.is_none_or\(\|by\| by == o\.by\)/true || answers.is_none_or(|by| by == o.by)/'" \

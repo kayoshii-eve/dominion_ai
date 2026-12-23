@@ -188,11 +188,6 @@ impl Beside {
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
             self.close(s, !ended && s.result.is_none())?;
-        } else {
-            // A Boon or Hex with more to do waits on the stack.
-            let waits = |by| s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == by));
-            let fate = |c: CardId| info(c).types.has(Types::BOON) || info(c).types.has(Types::HEX);
-            self.open.retain(|o| !fate(o.by) || waits(o.by));
         }
         // The Action comes once the card picked has resolved.
         let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));

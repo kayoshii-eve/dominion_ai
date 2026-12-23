@@ -7042,11 +7042,14 @@ mod tests {
             let mut called =
                 fated(k(&["Transmogrify", "Cursed Village", "Laboratory"], &[]), &[transmogrify], &[], &[hex]);
             called.arrange(kit::P0, &[transmogrify], &[&[laboratory][..], &[copper; 12]].concat(), &[], &[]);
+            called.arrange(kit::P1, &[], &[id::SILVER; 8], &[], &[]);
             run(hex.name(), called, &[transmogrify, transmogrify, laboratory, id::CURSED_VILLAGE], 4);
         }
         // The Fool's three Boons, of which the Lost in the Woods brings one again.
         let (seas, winds, skys) = (id::THE_SEAS_GIFT, id::THE_WINDS_GIFT, id::THE_SKYS_GIFT);
-        for boons in [[seas, winds, skys], [seas, winds, id::THE_FIELDS_GIFT], [skys, seas, id::THE_FLAMES_GIFT]] {
+        for boons in
+            [[seas, winds, skys], [seas, id::THE_FLAMES_GIFT, id::THE_FIELDS_GIFT], [skys, winds, id::THE_FLAMES_GIFT]]
+        {
             let mut fool = fated(k(&["Fool", "Fishing Village"], &[]), &[], &boons, &[]);
             // The Duchy is in the next hand, also when the Boons draw three.
             let deck = [&[copper; 3][..], &[id::DUCHY], &[copper; 8]].concat();
@@ -7055,10 +7058,11 @@ mod tests {
             fool.action_phase();
             run("a Boon of Lost in the Woods", fool, &[id::FISHING_VILLAGE, id::FOOL, id::DUCHY], 4);
         }
-        let mut swindler =
-            fated(k(&["Swindler", "Cursed Village", "Laboratory"], &[]), &[id::SWINDLER], &[], &[id::WAR]);
-        swindler.arrange(kit::P1, &[copper; 5], &[id::LABORATORY, id::SILVER, copper], &[], &[]);
-        run("War beside a Swindler", swindler, &[id::SWINDLER, id::CURSED_VILLAGE], 1);
+        // No other card costs five, so the Swindler's trash and War's come in one step.
+        let mut swindler = fated(k(&["Swindler", "Cursed Village"], &[]), &[id::SWINDLER], &[], &[id::WAR]);
+        swindler.arrange(kit::P1, &[copper; 5], &[id::DUCHY, id::SILVER, copper], &[], &[]);
+        swindler.drain(id::DUCHY, swindler.count(Loc::Supply, id::DUCHY));
+        run("War beside a Swindler", swindler, &[id::SWINDLER], 1);
         let hand = [id::FIRST_MATE, id::SHEPHERD, estate];
         let mate = fated(k(&["First Mate", "Shepherd"], &[]), &hand, &[], &[]);
         run("a Shepherd under a First Mate", mate, &hand, 1);
