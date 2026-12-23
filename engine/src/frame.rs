@@ -12,7 +12,7 @@ use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
 use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
-    EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
+    EngineFrame, MayAct, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
@@ -570,6 +570,7 @@ impl Holds for EngineFrame {
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
             | EngineFrame::WhichFirst(WhichFirst { group: _ })
+            | EngineFrame::MayAct(MayAct { card: _, act: _ })
             | EngineFrame::Marks(_)
             | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
@@ -1026,7 +1027,8 @@ impl State {
     }
 }
 
-/// Builds `DecisionKind` for a card pause at `step` in its card's frame list.
+/// Builds `DecisionKind` for a card pause at `step` in its card's frame list, or right after it
+/// (`turn::MayAct`).
 pub(crate) fn card_kind(card: CardId, step: u8) -> DecisionKind {
     DecisionKind { asker: Asker::Card(card), step }
 }
