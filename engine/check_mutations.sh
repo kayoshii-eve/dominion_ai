@@ -1328,6 +1328,9 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
 expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/drawn\.append\(&mut top\)/{}/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_record_drops_a_taken_card_with_the_shown_ones "test result: FAILED" \
+  "edit src/selfcheck.rs 's/(Verb::Draw if top\.len\(\) > 1 => )top\.clear\(\),/\$1(top, drawn, taken) = (Vec::new(), Vec::new(), Vec::new()),/'" \
+  "a_card_taken_stays_followed_when_a_card_of_several_shown_is_drawn"
 expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"

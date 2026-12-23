@@ -870,7 +870,7 @@ impl DruidRecord {
                         }
                         Verb::RevealInPlace => top.clone_from(cards),
                         // Of several, the log does not say which lay on top.
-                        Verb::Draw if top.len() > 1 => (top, drawn, taken) = (Vec::new(), Vec::new(), Vec::new()),
+                        Verb::Draw if top.len() > 1 => top.clear(),
                         Verb::Draw => drawn.append(&mut top),
                         Verb::TopToHand => {
                             for c in cards {
@@ -6464,6 +6464,27 @@ mod tests {
             g.s.zones.own[P0.index()].hand_seen = Counts::default();
             assert!(!record.shown_stays_known(&g.s, &log), "{first:?}: forgotten in the hand");
         }
+    }
+
+    /// Throne Room on Seer: the first play takes a Village and leaves two Golds, and the second
+    /// play draws one of them. Which one the log does not say, so the Golds are no longer
+    /// followed; the Village taken still is.
+    #[test]
+    fn a_card_taken_stays_followed_when_a_card_of_several_shown_is_drawn() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Druid", "Seer", "Throne Room", "Village"]);
+        let top = [id::COPPER, id::VILLAGE, id::GOLD, id::GOLD, id::CURSE, id::DUCHY, id::CURSE];
+        g.arrange(P0, &[id::THRONE_ROOM, id::SEER], &top, &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(card(id::SEER), &mut watched, &mut Steps::new()).expect("a legal play");
+        let log = watched.journal.in_order_seen_by(P0);
+        assert_eq!(g.seen(P1, Loc::Hand(P0), id::VILLAGE), 1);
+        assert!(record.shown_stays_known(&g.s, &log));
+        g.s.zones.own[P0.index()].hand_seen = Counts::default();
+        assert!(!record.shown_stays_known(&g.s, &log), "forgotten in the hand");
     }
 
     /// Cards of one name that Wandering Minstrel shows lie on top in any order: they are
