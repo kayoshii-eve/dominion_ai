@@ -100,7 +100,7 @@ fn record_and_replay(kingdom: Kingdom, seed: u64) -> (State, usize) {
 /// deciding player's observation alone. Agent A answers the rows of its seat (`seat_a`), agent
 /// B the others; both pick uniformly from the mask here. Returns games ended and A's wins.
 /// `(games ended by the rules, games ended at the turn limit, games agent A won)`: a game cut off
-/// at the limit has no result, so it is in neither of the other counts.
+/// at the limit was not ended by the rules, so it is in neither of the other counts.
 fn batched(n: usize, calls: usize, seed: u64) -> (usize, usize, usize) {
     let mut env =
         VecEnv::new(n, seed, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");

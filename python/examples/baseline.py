@@ -5,7 +5,7 @@
 Each pair plays ``--games`` games on each fixed kingdom; the games alternate who goes first, so
 each bot goes first in half of them. Pair ``k`` of the kingdom list uses env seed ``seed + k``
 (bot seeds are env seed + 1000 and + 2000), so a run is reproducible. A game cut by the turn limit
-has no result: it is counted in its own column and left out of every rate and of the mean turns.
+was not ended by the rules: it is counted in its own column and left out of every rate and of the mean turns.
 Turns are turn numbers of the engine (each player's turn counts one), so a game of 20 turns each
 is 40 turns.
 """

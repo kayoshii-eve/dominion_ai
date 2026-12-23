@@ -66,8 +66,8 @@ def act(batch: Batch, policy_a: Policy, policy_b: Policy, *, with_ids: bool = Fa
 @dataclass
 class Tally:
     """Results of complete games for agents A and B. A game ended at the turn limit counts in
-    ``games``, ``first`` and ``limited``, and in no win, tie or points: it has no result, and its
-    zeros in ``Batch.score`` and ``Batch.outcome`` are not a tie. ``wins``, ``ties``,
+    ``games``, ``first`` and ``limited``, and in no win, tie or points: the rules did not end it, and
+    this tally does not take the points at the cut for a result. ``wins``, ``ties``,
     ``points``, ``scored_first``, ``wins_first`` and the rates of ``table`` are over the
     ``scored`` games only; ``first`` counts every game."""
 
@@ -134,7 +134,7 @@ def play(env: VecEnv, policy_a: Policy, policy_b: Policy, games: int, patience: 
     """Starts the environment's games again (``env.reset``), plays until ``games`` games have
     ended, and tallies the first ``games`` in the order they ended (by call, then by row). Every
     game ends: a game in which neither agent ever buys ends when its turn number passes the
-    environment's ``turn_limit`` and counts in ``Tally.limited`` with no result. Raises
+    environment's ``turn_limit`` and counts in ``Tally.limited``. Raises
     ``RuntimeError`` when ``patience`` calls pass with no game ending, which a turn limit too
     large for ``patience`` allows."""
     tally = Tally()

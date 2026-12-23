@@ -677,16 +677,34 @@ expect game_at_the_decision_cap_counted_as_limited "test result: FAILED" \
   "a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails"
 expect ended_game_without_its_final_supply "test result: FAILED" \
   "edit src/batch.rs 's/write_ended_supply\(&row\.state, &row\.kinds, out, i\);/clear_ended_supply(out, i);/; s/fn write_ended_supply/#[allow(dead_code)]\nfn write_ended_supply/'" \
-  "a_limited_done_row_of_the_batch_check_carries_no_result"
+  "a_limited_done_row_of_the_batch_check_carries_the_points_at_the_cut"
 expect ended_game_without_its_final_trash "test result: FAILED" \
   "edit src/batch.rs 's/\*trash = i16::from\(view\.known\(Zone::Trash, c\)\);/let _ = trash;/'" \
   "a_done_row_gives_the_trash_of_the_ended_game a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game"
-expect limited_game_counted_as_a_win "test result: FAILED" \
-  "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
-  "a_limited_done_row_of_the_batch_check_carries_no_result"
+expect cut_game_tie_broken_by_turns "test result: FAILED" \
+  "edit src/batch.rs 's/Ordering::Equal => None,/Ordering::Equal => score(state).winner,/'" \
+  "a_cut_game_is_decided_by_its_points_wherever_the_cut_falls a_cut_game_is_won_lost_or_tied_on_the_points_at_the_cut"
+expect placed_row_keeps_its_old_seat "test result: FAILED" \
+  "edit src/batch.rs 's/let seat_a = game_seeds\(self\.seed, game\)\.seat_a;/let seat_a = self.rows[p.row].seat_a;/'" \
+  "a_placed_game_plays_on_from_its_deal_and_leaves_every_other_row_alone"
+expect cut_game_without_its_points "test result: FAILED" \
+  "edit src/batch.rs 's/After::Limit => \(cut_result\(&row\.state\), true\)/After::Limit => (GameResult { vp: [0; 2], ..cut_result(\&row.state) }, true)/'" \
+  "a_limited_done_row_of_the_batch_check_carries_the_points_at_the_cut"
+expect last_kingdom_of_a_list_never_drawn "test result: FAILED" \
+  "edit src/batch.rs 's/rng\.below\(self\.0\.len\(\) as u32\)/rng.below(self.0.len() as u32 - 1)/'" \
+  "a_listed_kingdom_is_drawn_for_every_game_and_no_other"
+expect kingdom_list_ignored "test result: FAILED" \
+  "edit src/batch.rs 's/Ok\(self\.0\[rng\.below\(self\.0\.len\(\) as u32\) as usize\]\)/random_kingdoms().generate(rng)/'" \
+  "a_listed_kingdom_is_drawn_for_every_game_and_no_other"
+expect placed_position_keeps_its_hidden_cards "test result: FAILED" \
+  "edit src/batch.rs 's/let state = p\.state\.observe\(actor\)\.determinize\(&mut chance\);/let state = *p.state;/; s/let mut chance = Rng::new\(p\.seed\);/let chance = Rng::new(p.seed);/; s/let actor = p\.state\.decision\(\)\.expect\(\"checked above\"\)\.actor;//'" \
+  "a_placed_position_shows_its_source_s_row_and_deals_only_what_its_player_cannot_know"
+expect placed_position_dealt_from_the_other_player_s_view "test result: FAILED" \
+  "edit src/batch.rs 's/p\.state\.observe\(actor\)\.determinize/p.state.observe(actor.other()).determinize/'" \
+  "a_placed_position_shows_its_source_s_row_and_deals_only_what_its_player_cannot_know"
 expect row_past_the_turn_limit_not_cut "test result: FAILED" \
   "edit src/batch.rs 's/w\.turn <= self\.turn_limit/w.turn <= self.turn_limit + 5/'" \
-  "a_limited_done_row_of_the_batch_check_carries_no_result"
+  "a_limited_done_row_of_the_batch_check_carries_the_points_at_the_cut"
 expect game_that_goes_on_past_its_end_passes_the_lossless_check "test result: FAILED" \
   "edit src/turn.rs 's/s\.empty_supply_piles\(\) >= 3/s.empty_supply_piles() >= 4/'" \
   "a_row_gives_back_every_reader_it_carries_in_possessed_turns"
