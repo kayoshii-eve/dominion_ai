@@ -128,6 +128,8 @@ struct Runs {
     /// windows of the moves it makes.
     on_trash: usize,
     on_gain: usize,
+    /// Its gain trigger can gain, itself or through what it trashes, a card with a gain trigger.
+    chains: bool,
 }
 
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
@@ -147,6 +149,7 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
         under: 0,
         on_trash: 0,
         on_gain: 0,
+        chains: false,
     }
 }
 
@@ -165,6 +168,10 @@ impl Runs {
 
     const fn on_gain(self, on_gain: usize) -> Runs {
         Runs { on_gain, ..self }
+    }
+
+    const fn chains(self) -> Runs {
+        Runs { chains: true, ..self }
     }
 
     const fn pins(self, pins: usize) -> Runs {
@@ -186,7 +193,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 297] = [
+const RUNS: [Runs; 304] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -558,6 +565,18 @@ const RUNS: [Runs; 297] = [
     row(id::CARTOGRAPHER, 5, 3, 0),
     // Draw, Action, the reduction.
     row(id::HIGHWAY, 3, 0, 0),
+    row(id::BRIDGE, 3, 0, 0),
+    // Answer: the trash, then Deliver and the trash window: 3.
+    row(id::MINING_VILLAGE, 3, 3, 0).trashes(1),
+    row(id::NOMADS, 2, 0, 0).on_gain(1).on_trash(1),
+    // Trigger: the ask, then the gain.
+    row(id::BORDER_VILLAGE, 2, 0, 0).on_gain(1).chains(),
+    // Trigger: the trash window under the second ask.
+    row(id::FARMLAND, 0, 0, 0).trashes(1).on_gain(2).chains(),
+    // Play: the pick under the draw's shuffle window. Trigger: the look, the ask, and the ask again.
+    row(id::INN, 3, 0, 0).on_gain(2),
+    // Trigger: the pick, then the trash windows.
+    row(id::SOUK, 4, 0, 0).trashes(2).on_gain(2).chains(),
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
@@ -1149,8 +1168,8 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway takes a coin off each time it is played, so it puts no limit on the reach.
-        let highway = self.piles.as_slice().contains(&id::HIGHWAY);
+        // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
+        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|c| self.piles.as_slice().contains(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -1267,7 +1286,25 @@ impl Kingdom {
     fn gain_bound(&self, table: &[Runs]) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
-        let own = rows().filter(|r| !acts_each_time(r.card)).map(|r| r.on_gain).max().unwrap_or(0);
+        // The own triggers that can open a window inside their own are one inside another, each
+        // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
+        // cards), and what one trashes has its trigger over the trash window.
+        let singles = || rows().filter(|r| !acts_each_time(r.card));
+        let leaf = singles().filter(|r| !r.chains).map(|r| r.on_gain).max().unwrap_or(0);
+        let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
+        let chained: usize = singles()
+            .filter(|r| r.chains)
+            .map(|r| {
+                // With Cheap a Souk costs less than a Catacombs, so each Souk a trashed Catacombs
+                // gains opens its window inside the last one.
+                let again = r.card == id::SOUK
+                    && kinds.contains(&id::CATACOMBS)
+                    && self.traits.as_slice().contains(&(id::CHEAP, id::SOUK));
+                let levels = if again { kingdom_pile_size(id::SOUK) as usize } else { 1 };
+                levels * (r.on_gain + if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 })
+            })
+            .sum();
+        let own = chained + leaf;
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         each + if each > 0 { 2 * own } else { own }
     }
@@ -1921,7 +1958,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 256, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 263, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2416,6 +2453,12 @@ mod tests {
             "Develop plan",
             "Develop cont",
             "Cartographer cont",
+            "Mining Village trashes",
+            "Mining Village plan",
+            "Mining Village cont",
+            "Nomads plan",
+            "Border Village plan",
+            "Farmland trashes",
             "Haggler plan",
             "Harem plan",
             "Mill cont",
@@ -2847,7 +2890,8 @@ mod tests {
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
         // Setup refuses none of 20,000 kingdoms of pool 58, nor of all the cards it accepts.
-        for (n, pool) in [(58, &crate::selfcheck::LISTENER_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+        let pools = [(58, &crate::selfcheck::LISTENER_POOL[..]), (63, &crate::selfcheck::VILLAGE_POOL)];
+        for (n, pool) in pools.into_iter().chain([(0, &crate::selfcheck::EVERY_CARD[..])]) {
             let (mut rng, mut worst, mut heard) = (Rng::new(n), (0, 0, 0), 0);
             for _ in 0..20_000 {
                 let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
@@ -3474,6 +3518,15 @@ mod tests {
         for (stack, bound) in [swindler, replace, locusts, horn, soothsayer, barbarian] {
             assert_eq!(stack, bound);
         }
+        // Mining Village's trash is a mode, which `reached` cannot say. Its `PLAY` sets the bound;
+        // the trash reaches the two frames of a play, `cont` and the second time's `Playing`.
+        let k = twice(&["Mining Village"]);
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::MINING_VILLAGE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::MINING_VILLAGE));
+        g.step(crate::decision::Choice::Mode(1));
+        assert_eq!(g.max.stack, 2 + 3 + 1);
     }
 
     /// Sentinel's two trashes open their windows over its `Arrange` and the look that holds the

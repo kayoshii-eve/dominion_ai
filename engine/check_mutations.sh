@@ -1215,6 +1215,55 @@ expect turn_counts_blind_to_ways "test result: FAILED" \
 expect highway_lowers_nothing "test result: FAILED" \
   "edit src/cards/hinterlands/highway.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
   "cards::hinterlands::highway::"
+# The cards of pool 63.
+expect bridge_lowers_nothing "test result: FAILED" \
+  "edit src/cards/intrigue/bridge.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
+  "cards::intrigue::bridge::"
+expect mining_village_offered_after_its_trash "test result: FAILED" \
+  "edit src/cards/intrigue/mining_village.rs 's/a == Fate::Keep \|\| s\.still_in_play\(self\.me\)/true/'" \
+  "cards::intrigue::mining_village::"
+expect nomads_pays_no_trash "test result: FAILED" \
+  "edit src/cards/hinterlands/nomads.rs 's/Trigger \{ when: When::Trash, live: Live::Moved, optional: false, fire: paid \},//'" \
+  "cards::hinterlands::nomads::"
+expect nomads_pays_the_turn_of_another "test result: FAILED" \
+  "edit src/cards/hinterlands/nomads.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
+  "cards::hinterlands::nomads::"
+expect nomads_leaves_the_token_out_of_turn "test result: FAILED" \
+  "edit src/cards/hinterlands/nomads.rs 's/h\.plan\(\)\.coins_out_of_turn\(f\.player\);//'" \
+  "cards::hinterlands::nomads::"
+expect border_village_gains_at_its_own_cost "test result: FAILED" \
+  "edit src/cards/hinterlands/border_village.rs 's/\.lt\(s\.cost_of\(self\.border\)\)/.le(s.cost_of(self.border))/'" \
+  "cards::hinterlands::border_village::"
+expect farmland_gains_a_farmland "test result: FAILED" \
+  "edit src/cards/hinterlands/farmland.rs 's/ && s\.id\(card\) != id::FARMLAND//'" \
+  "cards::hinterlands::farmland::"
+expect inn_shuffles_any_card "test result: FAILED" \
+  "edit src/cards/hinterlands/inn.rs 's/a\.is_none_or\(\|card\| s\.types_of\(card\)\.has\(Types::ACTION\)\)/true/'" \
+  "cards::hinterlands::inn::"
+expect inn_leaves_the_deck_as_it_was "test result: FAILED" \
+  "edit src/cards/hinterlands/inn.rs 's/p\.shuffle_aside_into_deck\(self\.owner\);//'" \
+  "cards::hinterlands::inn::"
+expect inn_shows_the_discard_pile_to_both "test result: FAILED" \
+  "edit src/cards/hinterlands/inn.rs 's/p\.look_discard\(f\.player\);/p.reveal_discard(f.player);/'" \
+  "cards::hinterlands::inn::tests::the_rest_of_the_discard_pile_is_the_owner_s_to_know"
+expect stack_bound_counts_one_cheap_souk "test result: FAILED" \
+  "edit src/setup.rs 's/kingdom_pile_size\(id::SOUK\) as usize \} else/1 } else/'" \
+  "a_cheap_souk_and_catacombs_stay_within_the_stack_bound"
+expect souk_record_blind_to_the_loss_after_the_payments "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/_ if goes_on => loses_alone\(before\)\.then\(Cost::default\),//'" \
+  "a_souk_s_coins_are_counted_at_the_play_and_after_the_payments"
+expect souk_keeps_its_coins "test result: FAILED" \
+  "edit src/cards/hinterlands/souk.rs 's/p\.lose_coins\(held\);//'" \
+  "cards::hinterlands::souk::"
+expect souk_trashes_one "test result: FAILED" \
+  "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
+  "cards::hinterlands::souk::"
+expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/\{ s \} else \{ before \};/{ s } else { s };/'" \
+  "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
+expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 9\] = \[/const MOVES_ITSELF: [CardId; 10] = [\n    id::MINING_VILLAGE,/'" \
+  "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
   "cards::alchemy::apprentice::"
@@ -2571,6 +2620,9 @@ expect token_record_misses_a_card_that_draws_one "test result: FAILED" \
 expect token_record_reads_an_older_clean_up "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/ \|\| s\.turn\.phase == Phase::Cleanup;/;/'" \
   "a_clean_up_that_discards_nothing_and_stops_reads_the_card_token"
+expect token_record_misses_a_turn_passed_in_the_step "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/filter\(\|&p\| passed \|\| p == s\.turn\.player\)/filter(|&p| p == s.turn.player)/'" \
+  "a_coin_at_the_start_of_a_turn_passed_in_the_step_takes_the_token"
 expect listener_record_counts_no_market_square "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
   "selfcheck::tests::the_listener_record_reports_each_difference"
@@ -2736,7 +2788,7 @@ expect the_window_at_a_turn_s_end_taken_for_the_turn "test result: FAILED" \
   "edit src/selfcheck.rs 's/ && !s\.stack\.as_slice\(\)\.iter\(\)\.any\(at_end\)$/ \&\& { let _ = at_end; true }/m'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_hex_after_demand_s_gain_not_seen "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/most == 0 \|\| hexed \|\|/most == 0 || hexed \&\& false ||/'" \
+  "edit src/selfcheck/events.rs 's/\|\| hexed\n/|| (hexed \&\& false)\n/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_market_square_after_a_hex_counted_for_the_purchase "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares -= 1;/self.squares -= 0;/'" \
