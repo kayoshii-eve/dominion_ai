@@ -129,6 +129,8 @@ pub(crate) struct Auto {
     /// The types and the cost the card the choice names had when it was asked (`State::named`): the
     /// state after the step may be in the next turn.
     pub card: Option<(Types, Cost)>,
+    /// The plays of its turn before it.
+    pub plays: u16,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -926,7 +928,8 @@ impl State {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
                                 let card = self.named(only);
-                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card });
+                                let plays = self.turn.played.total();
+                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card, plays });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");

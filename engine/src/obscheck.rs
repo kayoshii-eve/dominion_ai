@@ -1227,10 +1227,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
 /// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Dominion-Adventures-Rules p.13, Empires
-/// rulebook p.8 as later changed, `docs/rules/cards/intrigue.md`). Written from the rules, not read
+/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 8] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 11] = [
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),
@@ -1239,6 +1239,9 @@ const REVEALS_IN_PLACE: [(CardId, u8); 8] = [
     (id::IRONMONGER, 1),
     (id::WANDERING_MINSTREL, 3),
     (id::WISHING_WELL, 1),
+    (id::ADVISOR, 3),
+    (id::CARNIVAL, 4),
+    (id::HUNTING_PARTY, 1),
 ];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that

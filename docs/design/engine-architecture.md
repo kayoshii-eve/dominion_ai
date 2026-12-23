@@ -677,6 +677,10 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 | Throne Room `Choose`、Sentry `FateOf` と `Order`、各 Attack の `EachOther` | `me`、`attacker`（使った札） | 全員 | p.9（場の札は公開）。型 `Me` が `Public` |
 | Sentry `FateOf` | `first`（1 枚目の運命。1 枚目を尋ねている間は無い） | 全員 | 2 枚目を尋ねる時、札はまだ動いていないので、1 枚目の運命が札より先に見える（下の「検査がまだ読まないこと」）。2 枚目の答えの後に、廃棄と捨てるは公開で動く（p.8）。型 `Fate` が `Public` |
 | Militia `DiscardDown` | `excess`（手札 − 3） | 全員 | p.9（手札の枚数は公開）。型 `u8` |
+| Remake `GainExactly` | `cost`（廃棄した札のコスト + 1） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
+| Horn of Plenty `Choose` | `cap`（使った時の場の名前の数） | 全員 | p.9（場の札は公開）。`cards` |
+| Jester `Who` | `card`（山札から表向きに捨てた札） | 全員 | `Move::DiscardFromDeck` は公開。`cards` |
+| Advisor `DiscardOne` | `shown`（見せた枚数） | 全員 | 見せる札は両者に表向き（CornucopiaGuilds-2024 p.4）。型 `u8` |
 | 基本セットのほかの止まる構造体 | `owner`、`victim` だけ | 全員 | プレイヤー |
 | Upgrade `GainExactly`、Swindler `Swap` | `cost`（廃棄した札のコスト。Upgrade は +1） | 全員 | 廃棄は公開（IN p.6）。`cards` |
 | Replace `GainUpTo` | `cap`（廃棄した札のコスト + 2） | 全員 | 同上。`cards` |
@@ -1529,7 +1533,9 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 独立の記録（`OwedRecord`）: Duration が持ち主の次のターンの始めにする効果を、公開のログの使用から、起きた順に数える。指示をたどるたびに1つで、Reckless の山は2つ。すぐ後に Way の脇の札を使った使用は Way で使ったので数えない。Tactician は、使用のすぐ次の行いが手札を捨てることの時だけ数える。場にない Throne Room（選択から分かる）がした2回目は数えず（Q-0020）、Royal Carriage の使い直しは数える。Rope と Enlarge が次のターンの始めに廃棄する枚数は、その札を名指す答えから数える。場の Throne Room か King's Cache が使った Duration に効果が残る間は、使った側の札も場にあることをターンの始めに確かめる（Tactician は除く）。
 - 比べる時: エンジンは、ターンが始まるたびに、待っている効果の表と場の札を写す（`Steps::take_started`）。1手の中で過ぎたターンも、同じプレイヤーが続けてするターンも、全部を記録と比べ、効果を残す札が場にあることを確かめる。ターンの始めの窓が閉じた時に、Action、Buy、コイン（窓の中で払った Debt を足す）、手札の枚数を、記録にある効果が与える値と比べる（`Steps::take_opened`、効果の値は `OWING`）。
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
-- 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（自己検査の `Game::step` の `records` と `OwedRecord::reads_moves`）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
+- 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（自己検査の `Game::step` の `moves`）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
+- 自己検査のプール 54（`CORNUCOPIA_POOL`）: プール 42 と、Fairgrounds、Shop、Menagerie、Hamlet、Hunting Party、Horn of Plenty、Carnival、Remake、Advisor、Jester、Soothsayer。42 までのプールの対局は変わらない。
+- 名前を比べる札の記録（`NameRecord`、`selfcheck/names.rs`）: Horn of Plenty、Shop、Remake の獲得の決定に並ぶ札を、区画の枚数と今のコスト（`State::cost_of`）から数え直して比べる。そのため、今のコストそのものの誤りは、この記録には見えない。Menagerie が引いた枚数、Carnival と Hunting Party が手札に取った札と残した札、Soothsayer の Curse の獲得と引きの数は、公開のログから読む。Way のある王国ではログを読まない（Way の選択が使用と指示の間に入る）。First Mate の使用の中や、First Mate を使った一手では、Menagerie の枚数を比べない（First Mate 自身の引きと公開のログで見分けられない）。Fairgrounds の点は終わりに数え直し、Horn of Plenty が自分を廃棄する選択は `TrashRecord` が数える。記録がないもの: Advisor、Hamlet、Jester の全部、Shop のコイン、Remake の2回目があること、Soothsayer の Gold、Carnival が見せる枚数、Hunting Party がめくるのをやめる所。これらはカードのテストだけが確かめる。
 - 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。番号のあるプールが一緒に持たない札の組が同じ対局に入るのは、このプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
 - 自己検査のプール 52（`INTRIGUE_POOL`）: プール 40 と 41 の札と、Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier。40 と 41 までのプールの対局は変わらない。

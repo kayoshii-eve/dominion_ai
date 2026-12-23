@@ -582,6 +582,12 @@ impl<'a, C> Plan<'a, C> {
         self.look(p, Step::RevealInPlace { player: p, n })
     }
 
+    /// `reveal_in_place` once more under the look this card already holds, after it put back or
+    /// took what it saw (a reveal-until keeps one look, not one for each card shown).
+    pub(crate) fn reveal_in_place_again(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::RevealInPlace { player: p, n })
+    }
+
     /// The top card of `p`'s deck to `p`'s hand, shown to both (Will-o'-Wisp, after
     /// `reveal_in_place`).
     pub(crate) fn top_to_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
@@ -1408,6 +1414,8 @@ mod tests {
             Impl::FirstMate,
             Impl::KingsCache,
             Impl::KingsCourt,
+            Impl::Estate,
+            Impl::Shop,
         ];
         for i in declared {
             assert!(i.plays_cards(), "{i:?} declares PlaysCards");

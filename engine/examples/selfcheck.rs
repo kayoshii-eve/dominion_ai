@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     let n = arg(4, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
         panic!(
-            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse), 35 (and Inheritance), 36 (and the Traits), 37 (and Tomb and Pooka), 38 (37 and Druid), 39 (38 and Werewolf), 40 (37 and Seaside cards), 41 (38 and Alchemy cards), 42 (40 and the cards with a mat or set aside), 43 (38 and Dark Ages cards), 44 (42 and the cards with a trigger of their own), 45 (40 and Empires cards), 46 (40 and Adventures cards), 47 (40 and Menagerie cards), 48 (41, the Seaside cards of 40 and the plain Ways), 49 (40 and Plunder cards), 51 (those of 40, 41 and Hinterlands cards), 52 (40, 41 and Intrigue cards), 53 (41, 42 and Prosperity cards) or 0 (every card setup accepts), not {n}",
+            "a pool of 26, of 29 to {} cards, 34 (with Way of the Mouse), 35 (and Inheritance), 36 (and the Traits), 37 (and Tomb and Pooka), 38 (37 and Druid), 39 (38 and Werewolf), 40 (37 and Seaside cards), 41 (38 and Alchemy cards), 42 (40 and the cards with a mat or set aside), 43 (38 and Dark Ages cards), 44 (42 and the cards with a trigger of their own), 45 (40 and Empires cards), 46 (40 and Adventures cards), 47 (40 and Menagerie cards), 48 (41, the Seaside cards of 40 and the plain Ways), 49 (40 and Plunder cards), 51 (those of 40, 41 and Hinterlands cards), 52 (40, 41 and Intrigue cards), 53 (41, 42 and Prosperity cards), 54 (42 and Cornucopia and Guilds cards) or 0 (every card setup accepts), not {n}",
             KINGDOM_CARDS.len()
         )
     });

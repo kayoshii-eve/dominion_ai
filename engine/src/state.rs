@@ -216,6 +216,18 @@ impl State {
         marked.fold(0, |sum: u8, (k, n)| sum.saturating_add(self.cost_of(k).coins.saturating_mul(n)))
     }
 
+    /// Different names among the cards in `at`: one kind, one name (Horn of Plenty).
+    pub(crate) fn names(&self, at: Loc) -> u8 {
+        let mut n = 0;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |_| n += 1);
+        n
+    }
+
+    /// Different names among all of `p`'s cards, those `owned` counts (Fairgrounds).
+    pub(crate) fn owned_names(&self, p: Player) -> u16 {
+        self.zones.owned(p).iter().count() as u16
+    }
+
     /// The `i`-th card from the top of `p`'s deck when `p` knows it (after a look or a reveal).
     pub(crate) fn known_top(&self, p: Player, i: u8) -> Option<Slot> {
         self.zones.known_top(p, i)

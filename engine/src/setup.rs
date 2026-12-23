@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 211] = [
+const RUNS: [Runs; 222] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -598,6 +598,30 @@ const RUNS: [Runs; 211] = [
     row(id::FORGE, 1, 2, 0).trashes(HAND),
     // As Throne Room.
     row(id::KINGS_COURT, 1, 1, 0).pins(1),
+    // Cornucopia and Guilds.
+    row(id::FAIRGROUNDS, 0, 0, 0),
+    // The draw, the coin, the ask; the answer is the play, the nested play's own level.
+    row(id::SHOP, 3, 1, 0).pins(1),
+    // The Action, the reveal, the draw.
+    row(id::MENAGERIE, 3, 0, 0),
+    // The draw, the Action, the two asks; the first answer's discard, then its window and the
+    // Action over the second ask.
+    row(id::HAMLET, 4, 3, 0),
+    // The draw, the Action, the reveal, the reveal of the top and `Shown`; then the move to the
+    // group and the next reveal with `Shown`, or the shuffle window over the reveal again.
+    row(id::HUNTING_PARTY, 6, 5, 0),
+    // A Treasure: the ask; the answer's gain's window over `Deliver` over `Gained`, then the trash.
+    row(id::HORN_OF_PLENTY, 1, 3, 0).trashes(1),
+    // The reveal, `Shown`, the look's end; then `put_back` and four moves over the group's discard.
+    row(id::CARNIVAL, 3, 7, 0),
+    // The two asks; an answer's trash and its window over the gain ask and the second ask.
+    row(id::REMAKE, 2, 3, 0).trashes(1),
+    // The Action, the reveal, `Shown`, the look's end; the pick's discard and two moves over it.
+    row(id::ADVISOR, 4, 4, 0),
+    // The coins, the attack; the discard, its window and `Flipped`, or the shuffle window.
+    row(id::JESTER, 2, 3, 0),
+    // The Gold, the attack; victim: the gain's window over `Deliver` over `Cursed`.
+    row(id::SOOTHSAYER, 2, 3, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1540,7 +1564,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 174, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 185, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1996,6 +2020,17 @@ mod tests {
             "Forge plan",
             "King's Court plan",
             "King's Court cont",
+            "Shop cont",
+            "Hamlet cont",
+            "Hunting Party cont",
+            "Horn of Plenty plan",
+            "Carnival plan",
+            "Remake plan",
+            "Advisor cont",
+            "Jester plan",
+            "Jester cont",
+            "Soothsayer plan",
+            "Soothsayer cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -2673,6 +2708,8 @@ mod tests {
             if hand[0] == id::WEREWOLF {
                 g.set_hexes(&[id::LOCUSTS]);
                 g.until(P0, Phase::Night);
+            } else if hand[0] == id::HORN_OF_PLENTY {
+                g.until(P0, Phase::Treasure);
             } else {
                 g.action_phase();
             }
@@ -2689,8 +2726,15 @@ mod tests {
         let (hand, script) = ([id::REPLACE, id::ESTATE], [id::REPLACE, id::PORT]);
         let replace = reached(twice(&["Replace", "Port"]), &hand, id::COPPER, &script);
         let locusts = reached(twice(&["Werewolf", "Squire"]), &[id::WEREWOLF], id::SQUIRE, &[id::WEREWOLF]);
-        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}");
-        for (stack, bound) in [swindler, replace, locusts] {
+        let hand = [id::HORN_OF_PLENTY, id::COPPER, id::SILVER, id::GOLD];
+        let script = [id::COPPER, id::SILVER, id::GOLD, id::HORN_OF_PLENTY, id::PORT];
+        let horn = reached(twice(&["Horn of Plenty", "Port"]), &hand, id::COPPER, &script);
+        let soothsayer = reached(twice(&["Soothsayer"]), &[id::SOOTHSAYER], id::COPPER, &[id::SOOTHSAYER]);
+        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}");
+        // The bound of a Treasure holds the `PlayAll` below it, and "play all" never plays a Horn of
+        // Plenty, which asks a question.
+        let horn = (horn.0 + 1, horn.1);
+        for (stack, bound) in [swindler, replace, locusts, horn, soothsayer] {
             assert_eq!(stack, bound);
         }
     }
