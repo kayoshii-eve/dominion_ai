@@ -332,3 +332,24 @@ impl Beside {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::Impl;
+    use crate::turn::When;
+
+    /// A card with a trigger at a trash is in `TRASHED`, or listed here as one `Beside` need not
+    /// read.
+    #[test]
+    fn every_trigger_at_a_trash_is_read_or_known() {
+        // Market Square is read at the window it is chosen in (`see`); Tomb moves no card.
+        let known = [id::MARKET_SQUARE, id::TOMB];
+        for c in (0..crate::CARD_COUNT as u16).map(CardId) {
+            let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
+            if Impl::of(c).is_some_and(at_a_trash) {
+                assert!(TRASHED.iter().any(|t| t.0 == c) != known.contains(&c), "{}", c.name());
+            }
+        }
+    }
+}

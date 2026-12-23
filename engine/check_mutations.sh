@@ -2609,6 +2609,18 @@ expect a_card_gained_to_the_hand_taken_for_the_deck_s "test result: FAILED" \
   "edit src/selfcheck.rs 's/\.filter\(\|&c\| !to_hand\(c\)\)/.filter(\|\&c\| !to_hand(c) \|\| true)/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"
 
+expect a_trigger_at_a_trash_beside_does_not_read "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/\(id::SQUIRE, moves/(id::COPPER, moves/'" \
+  "every_trigger_at_a_trash_is_read_or_known"
+
+expect lost_in_the_woods_offered_twice "test result: FAILED" \
+  "edit src/turn.rs 's/again\.used_landscapes \|= STAYING_STATE/again.used_landscapes |= 0/'" \
+  "lost_in_the_woods"
+
+expect a_pixie_s_boon_not_kept "test result: FAILED" \
+  "edit src/cards/nocturne/pixie.rs 's/self\.boon, gone\)/self.boon, false)/'" \
+  "cards::nocturne::pixie"
+
 expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
   "edit src/selfcheck.rs 's/placed\.iter\(\)\.rev\(\)\.nth\(usize::from\(i\)\) != Some\(&c\),/placed.iter().rev().nth(usize::from(i)).is_some_and(\|\&x\| x != c),/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"
