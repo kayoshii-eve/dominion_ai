@@ -804,7 +804,7 @@ expect tomb_only_on_the_trasher_s_turn "test result: FAILED" \
   "edit src/turn.rs 's/(Counter::VpTokens\(p, n\) => \{)/\$1 let n = if p == s.turn.player { n } else { 0 };/'" \
   "the_victim_of_a_bandit_takes_the_token"
 expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
-  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/min\(self\.trash_windows\(\)\)/min(1)/'" \
@@ -910,7 +910,7 @@ expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
   "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
   "the_card_on_the_mat_is_hidden_from_the_other_player"
 expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
-  "edit src/turn.rs 's/if e\.player == p && e\.when == self\.when && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { p };\n            if e.player == p && e.when == self.when && e.frame.is_some_and/'" \
+  "edit src/turn.rs 's/if owes && e\.stands_in\(self\) && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN) { s.turn.controller } else { self.player };\n            if owes \&\& e.player == p \&\& e.when == self.when \&\& e.frame.is_some_and/'" \
   "cards::seaside::haven::"
 expect haven_card_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
@@ -1131,7 +1131,7 @@ expect transmute_gives_one_gain_only "test result: FAILED" \
   "edit src/cards/alchemy/transmute.rs 's/gains\.into_iter\(\)\.flatten\(\)/gains.into_iter().flatten().take(1)/'" \
   "cards::alchemy::transmute::"
 expect transmute_planned_gain_unreached "test result: FAILED" \
-  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _, own: _ } => {}/Step::Gain { player: _, card: _, to: _, own: _ } => { v.unreached(\"a planned step\") }/'" \
+  "edit src/frame.rs 's/Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}/Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => { v.unreached(\"a planned step\") }/'" \
   "cards::alchemy::transmute::"
 expect stone_counts_the_discard_pile_only "test result: FAILED" \
   "edit src/cards/alchemy/philosopher_s_stone.rs 's/s\.size\(Loc::Deck\(owner\)\) \+ //'" \
@@ -1702,7 +1702,7 @@ expect magpie_gains_nothing_for_a_victory_card "test result: FAILED" \
   "edit src/cards/adventures/magpie.rs 's/ \|\| types\.has\(Types::VICTORY\)//'" \
   "cards::adventures::magpie::"
 expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
-  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
+  "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _, bought: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
   "cards::adventures::trade::"
 expect record_keeps_a_guide_that_left_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 8\]/MOVES_ITSELF: [CardId; 7]/'" \
@@ -1941,7 +1941,7 @@ expect king_s_court_declined_shows_the_hand "test result: FAILED" \
   "edit src/cards/prosperity/king_s_court.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.me.owner()); return };/'" \
   "cards::prosperity::king_s_court::"
 expect one_window_a_kind_of_a_large_set "test result: FAILED" \
-  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "each_card_of_a_large_set_has_its_window"
 expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/if own\(c\) \{ kingdom_pile_size\(c\) as usize \} else \{ 1 \}/if own(c) { 1 } else { 1 }/'" \

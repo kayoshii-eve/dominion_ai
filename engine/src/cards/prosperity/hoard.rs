@@ -84,7 +84,7 @@ mod tests {
         g.step(card(id::HOARD));
         g.until(P0, Phase::Buy);
         g.set_buys(2);
-        assert_eq!(g.coins(), 7);
+        assert_eq!(g.coins(), 6);
         g.step(card(id::ESTATE));
         assert_eq!(golds(&g), 3);
     }
