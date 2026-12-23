@@ -1986,6 +1986,13 @@ expect treasure_map_record_deaf_to_sewers "test result: FAILED" \
 expect maps_own_copy_read_as_sewers_twice "test result: FAILED" \
   "edit src/selfcheck/owned.rs 's/ \&\& cards\.first\(\) != Some\(\&id::TREASURE_MAP\)//'" \
   "a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it"
+# The Key's coin at its holder's start of turn, in the two records that count coins there.
+expect key_s_coin_not_owed "test result: FAILED" \
+  "edit src/selfcheck.rs 's/holder\(crate::ids::Artifact::Key\) == Some\(next\)/holder(crate::ids::Artifact::Key) == Some(next) \&\& false/'" \
+  "the_key_s_coin_takes_the_coin_token"
+expect key_s_coin_leaves_the_coin_token "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/ \|\| s\.holder\(Artifact::Key\) == Some\(p\)//'" \
+  "the_key_s_coin_takes_the_coin_token"
 # A window left open below that only a hidden card explains: a reading of every open window
 # would excuse it.
 expect window_left_open_below_excused "test result: FAILED" \

@@ -13,7 +13,7 @@
 //! `next_hand`, which take the two tokens off.
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::ids::{id, CardId, Player};
+use crate::ids::{id, Artifact, CardId, Player};
 use crate::state::{Heir, State};
 use crate::turn::{Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
@@ -414,7 +414,7 @@ impl TokenRecord {
     }
 
     /// After `read`: what the Durations gave at a start of turn in the step, by what `owed` holds of
-    /// them or by a play in the step itself.
+    /// them or by a play in the step itself; and the Key its holder has a coin of.
     pub(super) fn starts(&mut self, before: &State, s: &State, log: &[Entry], owed: &OwedRecord) {
         if s.turn.number == before.turn.number && before.turn.phase != Phase::Start {
             return;
@@ -425,7 +425,7 @@ impl TokenRecord {
         if DRAWS_ONE_LATER.iter().any(gives) {
             self.card[p.index()].may_go();
         }
-        if GIVES_COINS_LATER.iter().any(gives) {
+        if GIVES_COINS_LATER.iter().any(gives) || s.holder(Artifact::Key) == Some(p) {
             self.coin[p.index()].may_go();
         }
     }
@@ -683,13 +683,13 @@ mod tests {
     #[test]
     fn every_card_that_gives_coins_or_draws_one_is_listed() {
         // The basic Treasures, Merchant with its Silver, the Ways at their choice, the Boons when
-        // received, Desperation when bought.
+        // received, Desperation when bought, the Key at its holder's start of turn (`starts`).
         let coins = [
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
             &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
             &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
-            &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION],
+            &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when

@@ -2145,6 +2145,9 @@ impl OwedRecord {
         self.kept.retain(|k| k.player != next);
         self.latest_kept = None;
         owed.extend(self.projects[next.index()].iter().map(|&c| (c, 1)));
+        if s.holder(crate::ids::Artifact::Key) == Some(next) {
+            self.acts.push((t.number, Act::Coin));
+        }
         self.due.insert(t.number, (owed, t.has));
         None
     }
@@ -7573,6 +7576,18 @@ mod tests {
             assert_eq!(game.failure, None, "{script:?}");
             assert_eq!(game.mats.expect("a map in the kingdom").counts.golds, golds, "{script:?}");
         }
+    }
+
+    /// The Key's coin takes a -1 coin token as its holder's turn starts, with no card played.
+    #[test]
+    fn the_key_s_coin_takes_the_coin_token() {
+        use kit::P1;
+        let mut g = kit::Game::new(&["Relic"]);
+        g.give(P1, crate::ids::Artifact::Key);
+        g.set_tokens(P1, 0, 0, crate::state::Tokens::MINUS_COIN);
+        g.action_phase();
+        let (game, _) = checked(g, &[], 3);
+        assert_eq!(game.failure, None);
     }
 
     /// The only card in hand is trashed without a decision, and the turn ends in the same step.
