@@ -1878,14 +1878,14 @@ expect a_chosen_hoard_effect_gains_nothing "after buying" \
   "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
   "selfcheck_runs_clean_with_the_listeners"
 expect a_chosen_hoard_effect_gains_twice "after buying" \
-  "edit src/cards/prosperity/hoard.rs 's/(h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);)/\$1 \$1/'" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let mut p = h.plan(); p.gain(f.player, gold, GainTo::Discard); p.gain(f.player, gold, GainTo::Discard);/'" \
   "selfcheck_runs_clean_with_the_listeners"
 expect haggler_s_card_goes_to_the_hand "not onto the discard pile" \
   "edit src/cards/hinterlands/haggler.rs 's/card, GainTo::Discard\);/card, GainTo::Hand);/'" \
   "selfcheck_runs_clean_with_the_listeners"
 expect lost_city_waits_after_any_game_with_a_listener "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.made != \[0; 3\] \|\| log/true || log/'" \
-  "the_trigger_record_reports_each_difference"
+  "the_listener_record_reports_each_difference"
 expect a_listening_row_without_its_column "Haggler: no on_gain" \
   "edit src/setup.rs 's/(row\(id::HAGGLER[^\n]*?)\.on_gain\(\d+\)/\$1/'" \
   "each_listening_row_has_the_column_of_its_window"

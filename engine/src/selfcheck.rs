@@ -5812,6 +5812,9 @@ mod tests {
         for wrong in [&[haggler][..], &[collection], &[haggler, collection, collection], &[]] {
             assert!(says(&both, wrong, &[id::COPPER]).contains("owed"), "{wrong:?}");
         }
+        let r = ListenerRecord::of(&s).expect("a game with the cards");
+        assert!(!r.made_in(&s, &[gain(P0, id::VILLAGE)]), "no effect made");
+        assert!(r.made_in(&s, &both));
         let after = [gain(P0, id::VILLAGE), played(id::COLLECTION)];
         assert_eq!(says(&after, &[], &[]), "");
         assert!(says(&after, &[collection], &[]).contains("owed"));
