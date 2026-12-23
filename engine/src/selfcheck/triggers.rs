@@ -324,5 +324,6 @@ fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Opt
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
     // The window of the first gain can ask before the next.
     let due = if brought > 0 && super::window_open(s, When::Gain) { due.min(brought) } else { due };
-    (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
+    (!left || brought < due || brought > n)
+        .then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
 }
