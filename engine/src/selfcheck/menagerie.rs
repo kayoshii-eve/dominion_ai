@@ -217,7 +217,7 @@ impl MenagerieRecord {
         }
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
-        if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
+        if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) && !open(When::Discard) {
             if let Some(due) = self.new_hand.take() {
                 let p = before.turn.player;
                 let has = s.size(Loc::Hand(p));

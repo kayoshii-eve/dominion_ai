@@ -1515,6 +1515,12 @@ fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[E
     (!possessed && known).then(|| "the other player knows the card put on top".to_string())
 }
 
+/// Whether a window of what happens `when` is open: what the effect it stopped does next is still
+/// to come.
+fn window_open(s: &State, when: When) -> bool {
+    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
+}
+
 /// Forager's coins counted a second way, at the answer that trashes for it: one for each kind
 /// that is a Treasure as printed and is in the trash or goes there with this answer (a possessed
 /// player's card goes aside instead). Only with `auto_single` off, where a step holds one play's
@@ -1564,6 +1570,10 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
         )
     };
     let alone = before.stack.as_slice().iter().all(quiet);
+    // `MovedRecord` counts the coins once the cards discarded have asked.
+    if window_open(s, When::Discard) {
+        return None;
+    }
     if before.rules.auto_single || !alone || c.is_token_move(d.kind) || s.turn.number != before.turn.number {
         return None;
     }
@@ -1654,7 +1664,7 @@ impl TrashRecord {
                 first
             }
             Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
-            Choice::Mode(m) => (by, d.kind.step, m) == (id::SENTRY, 0, 0),
+            Choice::Mode(m) => [(id::SENTRY, 0, 0), (id::WATCHTOWER, 0, 0)].contains(&(by, d.kind.step, m)),
             _ => false,
         };
         if !trashes {
@@ -1778,7 +1788,7 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 14] = [
+const OWING: [(CardId, [i64; 5]); 15] = [
     (id::CARAVAN, [0, 0, 0, 1, 0]),
     (id::FISHING_VILLAGE, [1, 0, 1, 0, 0]),
     (id::MERCHANT_SHIP, [0, 0, 2, 0, 0]),
@@ -1795,6 +1805,7 @@ const OWING: [(CardId, [i64; 5]); 14] = [
     (id::DUNGEON, [0, 0, 0, 2, 2]),
     // Its effect is a choice, counted as the window takes it (`OwedRecord::see`).
     (id::AMULET, [0, 0, 0, 0, 0]),
+    (id::DEN_OF_SIN, [0, 0, 0, 2, 0]),
 ];
 
 /// A Duration a Throne Room or King's Cache in play picked: it stays with the card it played
@@ -2214,6 +2225,9 @@ struct AdventureRecord {
     silver: Option<(u64, u64)>,
     /// Silvers a Catacombs that Trade trashed gained, out of the same pile.
     catacombs: u64,
+    /// Treasure Troves played whose gains a window may still stop, and the piles they gain from as
+    /// they were.
+    trove: Option<(u64, [(CardId, u64); 2])>,
 }
 
 impl AdventureRecord {
@@ -2279,7 +2293,15 @@ impl AdventureRecord {
         if let Some(&n) = plays.get(&id::TREASURE_TROVE) {
             // On the Reckless pile a play follows the card twice.
             let n = n * (1 + u64::from(reckless_pile(s) == Some(id::TREASURE_TROVE)));
-            wrong = gains(id::GOLD, n).or_else(|| gains(id::COPPER, n));
+            self.trove = Some((n, [id::GOLD, id::COPPER].map(|c| (c, supply(before, c)))));
+        }
+        // The window of one of its gains can ask before the next.
+        if let Some((n, piles)) = self.trove.filter(|_| !window_open(s, When::Gain)) {
+            self.trove = None;
+            wrong = piles.into_iter().find_map(|(card, had)| {
+                let has = supply(s, card);
+                (had - n.min(had) != has).then(|| format!("{} Supply went from {had} to {has}, {n} gains", card.name()))
+            });
         }
         let asks_trade = s.decision().is_some_and(|next| next.kind.asker == Asker::Card(id::TRADE));
         if d.kind.asker == Asker::Card(id::TRADE) && !asks_trade {
@@ -2564,8 +2586,10 @@ struct Due {
 /// (`TrashRecord::differs`). The counts of a turn and the cards drawn are compared after a step
 /// in which nothing else acts: the play of one of `EMPIRES_PLAYS` from the hand in a game without
 /// a Way, Sacrifice's trash, or an Event's purchase.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct EmpiresRecord {
+    /// An Event whose gains go on while the window of one asks: those made, and those by its text.
+    gaining: Option<(CardId, Vec<CardId>, Vec<CardId>)>,
     counts: Empires,
     tokens: [i64; Player::COUNT],
     /// The card of the latest play in the log.
@@ -2826,7 +2850,17 @@ impl EmpiresRecord {
                 }
             }
         }
-        if event == Some(id::BANQUET) && !others {
+        // The window of one gain can ask before the next: the Event's gains are judged together.
+        let (event_made, gained, gains) = match self.gaining.take() {
+            Some((of, made, gains)) => (Some(of), [made, gained].concat(), gains),
+            None => (event, gained, gains),
+        };
+        if let Some(of) = event_made.filter(|_| !others && window_open(s, When::Gain)) {
+            if !gained.starts_with(&gains) && !gains.starts_with(&gained) {
+                return Some(format!("{of:?} gained {gained:?}, {gains:?} by its text"));
+            }
+            self.gaining = Some((of, gained, gains));
+        } else if event_made == Some(id::BANQUET) && !others {
             let extra = gained.strip_prefix(gains.as_slice());
             let fits = extra.is_some_and(|x| match x {
                 [] => !owes(id::BANQUET),
@@ -2836,11 +2870,11 @@ impl EmpiresRecord {
             if !fits {
                 return Some(format!("Banquet gained {gained:?}, {gains:?} and one card by its text"));
             }
-        } else if event.is_some() && !others && gained != gains {
+        } else if event_made.is_some() && !others && gained != gains {
             return Some(format!("{c:?} gained {gained:?}, {gains:?} by its text"));
         }
         let picking = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 2;
-        if !s.decision().is_some_and(picking) {
+        if !s.decision().is_some_and(picking) && !window_open(s, When::Discard) {
             if let Some(c) = self.attack.take() {
                 self.counts.attacks += 1;
                 if (c.discarded, c.drawn) != (c.due, c.draws) {
@@ -3155,9 +3189,10 @@ impl WayRecord {
 
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
         // The gain of Way of the Rat goes on while a window of the gained card (Port's) asks.
-        let gaining = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
+        // So does the discard of Way of the Mole while a card discarded asks.
+        let asks = window_open(s, When::Gain) || window_open(s, When::Discard);
         if let Some(due) = self.due {
-            if d.kind.asker != Asker::Card(due.way) && !s.stack.as_slice().iter().any(gaining) {
+            if d.kind.asker != Asker::Card(due.way) && !asks {
                 self.due = None;
                 let has = WayRecord::now(s, due.player, self.copy);
                 let mut drawn_up = due.has;
@@ -5080,7 +5115,7 @@ fn potion_money(before: &State, s: &State, d: Decision, c: Choice) -> Option<Str
 fn recount(s: &State) -> [i16; Player::COUNT] {
     let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
-        c if c == id::ISLAND => 2,
+        c if c == id::ISLAND || c == id::TUNNEL => 2,
         c if c == id::DUCHY => 3,
         c if c == id::PROVINCE => 6,
         c if c == id::CURSE => -1,
@@ -5627,7 +5662,7 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.moved) {
             let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
-            self.failure = r.differs(&before, s, &logs).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, d, &logs).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {

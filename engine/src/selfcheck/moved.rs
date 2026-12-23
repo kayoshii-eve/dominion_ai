@@ -7,7 +7,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Phase, TurnKind};
+use crate::turn::{About, EngineFrame, Phase, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -59,6 +59,9 @@ pub(super) struct MovedRecord {
     /// discard pile was shuffled, which loses those still to be asked about.
     unasked: [i64; Player::COUNT],
     shuffled: [bool; Player::COUNT],
+    /// The turn, and its coins by the count of the cards Vault or Storeroom discarded, once the
+    /// windows of those cards have asked.
+    coins: Option<(u16, u16)>,
 }
 
 fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
@@ -104,7 +107,13 @@ impl MovedRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose acts each player's log holds.
-    pub(super) fn differs(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        logs: &[Vec<Entry>; Player::COUNT],
+    ) -> Option<String> {
         let answered = self.answered(before, s, logs);
         for p in [Player::P0, Player::P1] {
             let log = &logs[p.index()];
@@ -116,6 +125,10 @@ impl MovedRecord {
         }
         if answered.is_some() {
             return answered;
+        }
+        let paid = self.paid(before, s, d, &logs[before.turn.player.index()]);
+        if paid.is_some() {
+            return paid;
         }
         let over = s.turn.number != before.turn.number || s.status().over().is_some();
         let quiet = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
@@ -182,6 +195,27 @@ impl MovedRecord {
         }
         if (moves, shows) != due {
             return wrong("cards moved on or shown without an answer");
+        }
+        None
+    }
+
+    /// A coin for each card discarded comes after the windows of the discard.
+    fn paid(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+        let (open, p) = (super::window_open(s, When::Discard), before.turn.player);
+        if let Some((turn, want)) = self.coins.filter(|_| !open) {
+            self.coins = None;
+            let has = s.turn.coins;
+            return (turn == s.turn.number && has != want)
+                .then(|| format!("{has} coins after the windows of a discard, {want} by its count"));
+        }
+        let counts =
+            matches!((d.kind.asker, d.kind.step), (Asker::Card(id::VAULT), 0) | (Asker::Card(id::STOREROOM), 1));
+        if open && counts && d.subject == p {
+            let count = log.iter().find_map(|e| match *e {
+                Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p => Some(count),
+                _ => None,
+            });
+            self.coins = count.map(|n| (before.turn.number, before.turn.coins + super::coins_due(before, n)));
         }
         None
     }

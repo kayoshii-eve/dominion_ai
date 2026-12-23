@@ -6,7 +6,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Frame, Measure};
 use crate::ids::{id, CardId, Player, Types};
 use crate::state::State;
-use crate::turn::{About, EngineFrame};
+use crate::turn::{About, EngineFrame, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -133,7 +133,7 @@ impl TriggerRecord {
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
         if let Some(e) =
-            self.last.and_then(|(i, p)| reacted(before, log, i, p).or_else(|| offered_again(before, s, i, p)))
+            self.last.and_then(|(i, p)| reacted(before, s, log, i, p).or_else(|| offered_again(before, s, i, p)))
         {
             return Some(e);
         }
@@ -304,7 +304,7 @@ fn offered_again(before: &State, s: &State, i: usize, p: Player) -> Option<Strin
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
 /// at once as many of the cards it brings as the pile has.
-fn reacted(before: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
+fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
     let (reaction, brings, n) = REACTIONS[i];
     let of =
         |e: &Entry, v: Verb, c: CardId| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [c]);
@@ -314,5 +314,7 @@ fn reacted(before: &State, log: &[Entry], i: usize, p: Player) -> Option<String>
         .is_some_and(|e| of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p));
     let brought = rest.take_while(|e| of(e, Verb::Gain, brings)).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
+    // The window of the first gain can ask before the next.
+    let due = if brought > 0 && super::window_open(s, When::Gain) { due.min(brought) } else { due };
     (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
 }
