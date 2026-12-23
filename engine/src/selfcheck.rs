@@ -3429,7 +3429,7 @@ impl Game {
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
             see_trash_to_gain(a.decision, a.choice, &mut self.trashed_potion);
-            self.prosperity.see(s, a.decision, a.choice);
+            self.prosperity.see(&before, a.decision, a.choice);
             if let Some(r) = &mut self.druid {
                 r.see(None, &self.trashes, a.decision, a.choice);
             }
@@ -4834,6 +4834,30 @@ mod tests {
             game.failure = e.map(|e| (Failure::Invariant, e));
         }
         (game, waiting)
+    }
+
+    /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
+    /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
+    /// can pay Debt, so its step never ends the turn.)
+    #[test]
+    fn a_highway_of_the_ended_turn_still_lowers_what_the_prosperity_record_reads() {
+        use crate::selfcheck::kit::*;
+        let (e, c) = (id::ESTATE, id::COPPER);
+        let run = |hand: &[CardId], deck: &[CardId], script: &[CardId]| {
+            let mut g = Game::new(&["Expand", "Forge", "Highway", "Monument", "Village"]);
+            g.arrange(P0, &[&[id::HIGHWAY], hand].concat(), deck, &[], &[]);
+            g.arrange(P1, &[], &[c; 8], &[], &[]);
+            g.action_phase();
+            g.set_debt(P0, 1);
+            let script: Vec<_> = [&[id::HIGHWAY], script].concat().into_iter().map(card).collect();
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure, None, "{hand:?}");
+        };
+        // A Copper for a card up to three coins; two Estates of one coin each for a card of two; a
+        // Gold and an Estate, five and one, for the Forge, now six, that alone costs their sum.
+        run(&[id::EXPAND], &[c; 8], &[id::EXPAND, id::MONUMENT]);
+        run(&[id::FORGE, e], &[e, c, c], &[id::FORGE, e, e, id::SILVER]);
+        run(&[id::FORGE, id::GOLD], &[e, c, c], &[id::FORGE, id::GOLD, e]);
     }
 
     /// A Vault that discards nothing is done with: with no Debt and with some, under which the

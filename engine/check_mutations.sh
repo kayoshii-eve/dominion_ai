@@ -1601,6 +1601,9 @@ expect one_window_a_kind_of_a_large_set "test result: FAILED" \
 expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
   "edit src/setup.rs 's/r\.trashes - 1 \+ alone/r.trashes - 1/'" \
   "prosperity_bounds_and_the_kingdoms_setup_refuses"
+expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/cost\(before, c\)/cost(s, c)/g'" \
+  "a_highway_of_the_ended_turn_still_lowers_what_the_prosperity_record_reads"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
   "the_rabble_record_reports_a_wrong_discard"

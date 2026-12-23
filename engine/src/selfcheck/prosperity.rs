@@ -78,6 +78,8 @@ fn printed(s: &State, at: Loc, t: Types) -> u16 {
     s.kinds.slots().filter(|&k| info(s.id(k)).types.has(t)).map(|k| u16::from(s.count(at, k))).sum()
 }
 
+/// The cost of `c` in `s`. The record asks for the state before a step: after it the next turn may
+/// run, where a Highway no longer lowers a cost.
 fn cost(s: &State, c: CardId) -> Cost {
     s.slot_of(c).map_or_else(Cost::default, |k| s.cost_of(k))
 }
@@ -92,7 +94,8 @@ impl ProsperityRecord {
         [id::EXPAND, id::FORGE, id::ANVIL, id::VAULT, id::RABBLE].into_iter().any(|c| s.slot_of(c).is_some())
     }
 
-    /// A choice: the card Bishop trashed gives a token for each two coins of its cost.
+    /// A choice made in `s`, or by the engine in the step from `s`: the card Bishop trashed gives a
+    /// token for each two coins of its cost.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.heirs[d.subject.index()] = true;
@@ -137,7 +140,7 @@ impl ProsperityRecord {
             self.vault = false;
         }
         wrong
-            .or_else(|| self.gain_missing(s))
+            .or_else(|| self.gain_missing(before, s))
             .or_else(|| bank(before, s, d, c))
             .or_else(|| plain_plays(before, s, d, c, log))
     }
@@ -181,18 +184,18 @@ impl ProsperityRecord {
         }
         match (self.gain, verb) {
             (Gain::Waits(by), Verb::Trash) if by == id::EXPAND => {
-                let cap = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
+                let cap = cards.first().map_or_else(Cost::default, |&c| cost(before, c));
                 self.gain = Gain::UpTo(cap.plus(3));
             }
             (Gain::Waits(by), Verb::Discard) if by == id::ANVIL => self.gain = Gain::UpTo(Cost::coins(4)),
             (Gain::Exactly(sum), Verb::TrashTogether) => {
-                let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(s, c).coins));
+                let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(before, c).coins));
                 self.gain = Gain::Exactly(trashed);
             }
             (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) if cards.first() == self.chosen.as_ref() => {
                 self.chosen = None;
                 let allowed = std::mem::take(&mut self.gain);
-                let got = cards.first().map_or_else(Cost::default, |&c| cost(s, c));
+                let got = cards.first().map_or_else(Cost::default, |&c| cost(before, c));
                 let fits = match allowed {
                     Gain::UpTo(cap) => got.le(cap),
                     Gain::Exactly(n) => got == Cost::coins(n),
@@ -228,12 +231,12 @@ impl ProsperityRecord {
 
     /// A gain is required while a pile has a card that fits.
     /// Read once the turn's own decision is back, when every play of it has resolved.
-    fn gain_missing(&mut self, s: &State) -> Option<String> {
+    fn gain_missing(&mut self, before: &State, s: &State) -> Option<String> {
         if !s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0) {
             return None;
         }
         let Gain::Exactly(n) = std::mem::take(&mut self.gain) else { return None };
-        let fits = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && s.cost_of(k) == Cost::coins(n);
+        let fits = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && before.cost_of(k) == Cost::coins(n);
         let pile = s.kinds.slots().find(|&k| fits(k))?;
         Some(format!("Forge gained nothing with {} in the Supply", s.id(pile).name()))
     }
