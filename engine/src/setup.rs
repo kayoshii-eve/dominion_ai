@@ -1180,10 +1180,10 @@ impl Kingdom {
             let why = "not with Inheritance: the card under the token is offered no Way";
             return Err(SetupError::Way { card: id::WAY_OF_THE_RAT, why });
         }
-        // Sent back to its pile, a Duration card loses what its earlier plays set up (Menagerie
-        // rulebook 2025 p.2). The pending table merges the plays of different cards into one
-        // entry and cannot take one card's part back, so only a card that plays it again is
-        // refused.
+        // Sent back to its pile, a Duration card loses what its earlier plays set up, and a card
+        // that played one again loses what it added (Menagerie rulebook 2025 p.2). The pending
+        // table merges plays into one entry: it would need its registrations per Duration card
+        // and per card that repeated it. So only a card that plays one again is refused.
         let has = |c: &CardId| self.piles.as_slice().contains(c);
         let lasting = self.piles.as_slice().iter().any(|&c| {
             let t = info(c).types;
