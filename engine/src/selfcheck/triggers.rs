@@ -10,6 +10,8 @@ use crate::turn::{About, EngineFrame};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
+use super::listeners::listens;
+
 /// The cards with a trigger of their own, written out here apart from the cards: those that act
 /// when trashed, with the pause each asks at and its position (Rats draws), and those that act
 /// when gained.
@@ -71,8 +73,9 @@ pub(super) struct TriggerRecord {
     second_port: [bool; Player::COUNT],
     /// The Ports in the pile, by the moves of the step in progress.
     ports_left: u8,
-    /// A Lost City was gained: this player draws next.
-    city: Option<Player>,
+    /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
+    /// for the effects the gainer may put before it (`listens`): then it comes in the same windows.
+    city: [u64; Player::COUNT],
     /// The reaction the step in progress began with, and the one the step before did.
     reaction: Option<(usize, Player)>,
     last: Option<(usize, Player)>,
@@ -132,9 +135,11 @@ impl TriggerRecord {
         for e in log {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
             if *verb != Verb::Shuffle {
-                if let Some(p) = self.city.take() {
-                    if (*player, *verb) != (p, Verb::Draw) && has_cards(before, p) && has_cards(s, p) {
-                        return Some(format!("{p:?} drew nothing for a Lost City: {log:?}"));
+                if *verb == Verb::Draw && self.city[player.index()] > 0 {
+                    self.city[player.index()] -= 1;
+                } else if !listens(s) {
+                    if let Some(e) = self.city_owes(before, s, log) {
+                        return Some(e);
                     }
                 }
             }
@@ -150,6 +155,12 @@ impl TriggerRecord {
             s.decision().is_none_or(|d| matches!(d.kind, k if k.step == 0 && matches!(k.asker, Asker::Turn(_))));
         if !quiet {
             return None;
+        }
+        // Without a listener the draw may still come as the next step's first move.
+        if listens(s) {
+            if let Some(e) = self.city_owes(before, s, log) {
+                return Some(e);
+            }
         }
         if fired.own_fired != self.due {
             return Some(format!("own triggers fired {:?}, by the moves {:?}", fired.own_fired, self.due));
@@ -170,6 +181,15 @@ impl TriggerRecord {
             *left = [0; Player::COUNT];
         }
         None
+    }
+
+    /// A draw a Lost City owes a player with cards to draw. Nothing is owed after it.
+    fn city_owes(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        let owed = std::mem::take(&mut self.city);
+        let p = [Player::P0, Player::P1]
+            .into_iter()
+            .find(|p| owed[p.index()] > 0 && has_cards(before, *p) && has_cards(s, *p))?;
+        Some(format!("{p:?} drew nothing for a Lost City: {log:?}"))
     }
 
     fn trashed(&mut self, before: &State, p: Player, cards: &[CardId]) {
@@ -195,7 +215,7 @@ impl TriggerRecord {
             }
             self.second_port[p.index()] = self.ports_left > 0;
         } else {
-            self.city = Some(p.other());
+            self.city[p.other().index()] += 1;
         }
         self.counts.gained[i] += 1;
         self.due[1][p.index()] += 1;

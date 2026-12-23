@@ -579,6 +579,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
             let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
             (w.when, w.player, waiting)
         }),
+        // Which of the waiting effects is asked about: they are named one after another aloud.
+        Some(Frame::Engine(EngineFrame::WhichFirst(w))) => {
+            decision.map(|_| (When::StartOfTurn, w.group.owner(), w.group.number().into()))
+        }
         _ => None,
     };
     Visible {

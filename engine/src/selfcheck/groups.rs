@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use crate::decision::Asker;
-use crate::frame::{Frame, Started};
+use crate::frame::Started;
 use crate::ids::{id, CardId, Player};
-use crate::state::{Life, State};
+use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
@@ -106,12 +106,8 @@ impl GroupRecord {
             *owed.entry(g.card).or_insert(0) += 1;
         }
         let mut held = BTreeMap::new();
-        for e in t.pending.entries() {
-            if let (true, Some(Frame::Card(f))) = (e.player == p && e.policy.life == Life::NextStart, e.frame) {
-                if CARDS.contains(&f.card_id()) {
-                    *held.entry(f.card_id()).or_insert(0) += i32::from(e.count);
-                }
-            }
+        for e in t.pending.groups().iter().filter(|e| e.group.owner() == p && !e.done) {
+            *held.entry(s.id(e.card)).or_insert(0) += 1;
         }
         if held != owed {
             return Some(format!("{p:?} started a turn with {held:?} to come, {owed:?} owed by its groups"));

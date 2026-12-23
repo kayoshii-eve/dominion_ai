@@ -9,10 +9,10 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Cost, Player, Slot, Types};
-use crate::state::{Inline, Life, Pending, Policy, State, STACK_CAP};
+use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
-    Treasures, TurnKind, When, Window,
+    Treasures, TurnKind, When, WhichFirst, Window,
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
@@ -62,8 +62,8 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
-    /// The later effect now running comes back at its player's next turn (`again_next_turn`).
-    again: bool,
+    /// The effects of set-aside groups registered since the last flush (`Plan::keep_group`).
+    groups: Vec<GroupEffect>,
     /// Whether what the running play sets up for a later turn stands (`lasts`).
     lasts: bool,
     /// With `measure`: the turns started since the last `take_started`, for the self-check's
@@ -217,7 +217,7 @@ impl Steps {
             measure: None,
             auto: Vec::new(),
             lasts: true,
-            again: false,
+            groups: Vec::new(),
             started: Vec::new(),
             opened: Vec::new(),
             hits: Vec::new(),
@@ -345,14 +345,6 @@ impl Steps {
         self.lasts
     }
 
-    pub(crate) fn again(&mut self) {
-        self.again = true;
-    }
-
-    pub(in crate::kernel) fn take_again(&mut self) -> bool {
-        core::mem::take(&mut self.again)
-    }
-
     pub(crate) fn set_lasts(&mut self, lasts: bool) {
         self.lasts = lasts;
     }
@@ -364,6 +356,11 @@ impl Steps {
         for d in self.deferred.drain_in_order().filter(|d| d.policy.life != Life::NextStart).collect::<Vec<_>>() {
             self.deferred.push(d);
         }
+        debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
+    }
+
+    pub(crate) fn defer_group(&mut self, e: GroupEffect) {
+        self.groups.push(e);
     }
 
     pub(crate) fn defer(
@@ -390,6 +387,9 @@ impl Steps {
             "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
         );
         self.flush_planned(&mut s.stack);
+        for e in self.groups.drain(..) {
+            s.pending.add_group(e);
+        }
         if self.deferred.len() > 0 {
             for d in self.deferred.drain_in_order() {
                 s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
@@ -558,6 +558,7 @@ impl Holds for EngineFrame {
             | EngineFrame::CleanupDiscard
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
+            | EngineFrame::WhichFirst(WhichFirst { group: _ })
             | EngineFrame::Marks(_)
             | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
@@ -590,7 +591,11 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 // The card a gain or trash moved: public.
                 Source::Moved(_) => {}
-                Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
+                Source::Landscape(_)
+                | Source::State(_)
+                | Source::Pending(_)
+                | Source::Group(_)
+                | Source::PossessedTrash => {}
             },
             EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
                 if card.is_some() && !*shown {

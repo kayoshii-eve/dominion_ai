@@ -12,11 +12,11 @@ use crate::card::{AttackId, Autoplay, Fired, Hook, Live, Me, PlayId, PlaysCards,
 use crate::cards::Impl;
 use crate::chance::Chance;
 use crate::decision::{
-    answer, legal_of, Among, Answer, Asker, Choice, Decide, DecisionKind, GameResult, Illegal, Legal, Place,
+    answer, legal_of, modes, Among, Answer, Asker, Choice, Decide, DecisionKind, GameResult, Illegal, Legal, Place,
 };
 use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
-use crate::state::{Heir, Inline, Life, Marks, State, Uses};
+use crate::state::{Heir, Inline, Marks, State, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
 
@@ -79,6 +79,8 @@ pub(crate) enum Source {
     Landscape(u8),
     /// A State a player holds (Deluded, Envious).
     State(StateCard),
+    /// The effect of a play that keeps a set-aside group, shown as its card.
+    Group(Group),
     /// A pending effect, by its index in `State::pending`. Shown in a decision as the card that
     /// registered it, which may be a kind, a Boon, a landscape or a State (B2).
     Pending(u8),
@@ -679,6 +681,7 @@ pub(crate) enum EngineFrame {
         lasts: bool,
     },
     ChooseWay(ChooseWay),
+    WhichFirst(WhichFirst),
     /// After `me` resolved: the `ActionResolved` window, then the next play of a `times` play.
     Resolved {
         me: Me,
@@ -1020,8 +1023,9 @@ impl Decide<Engine> for NightPhase {
 /// that only keeps a card in play is never a candidate.
 ///
 /// Picking a Tavern card calls it first (`fire`); picking a pending effect resolves one copy, which
-/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Uses::EachTime`). `Fired` is built here, at the moment of firing, and passed to the trigger
-/// directly: it is never stored in a frame.
+/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Uses::EachTime`).
+/// `Fired` is built here, at the moment of firing, and passed to the trigger directly: it is never
+/// stored in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Window {
     pub(crate) when: When,
@@ -1066,15 +1070,72 @@ impl Decide<Engine> for Window {
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::Moved(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
+            Source::Moved(_) | Source::State(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
         }
+        let next = match src {
+            Source::Group(group) if self.order_matters(h.state(), group) => {
+                EngineFrame::WhichFirst(WhichFirst { group })
+            }
+            _ => EngineFrame::Fire(src),
+        };
         let mut p = h.plan();
-        p.engine(EngineFrame::Fire(src));
+        p.engine(next);
         p.engine(EngineFrame::Window(again));
     }
 }
 
+/// Which of one card's set-aside groups comes first, asked right after a window's answer named
+/// the card (`Window::order_matters`). It asks about one group after another, and the last goes
+/// unasked, so no number of them needs more than two modes. The window is the frame below.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct WhichFirst {
+    pub(crate) group: Group,
+}
+
+modes! {
+    pub(crate) enum First { This, Another }
+}
+
+impl Decide<Engine> for WhichFirst {
+    type Answer = First;
+
+    fn subject(&self) -> Player {
+        self.group.owner()
+    }
+
+    fn among(&self, _s: &State) {}
+
+    fn resume(self, h: Hook<'_, Engine>, a: First) {
+        let another = |g| h.state().pending.another(g);
+        let next = match a {
+            First::This => EngineFrame::Fire(Source::Group(self.group)),
+            First::Another => {
+                let group = another(self.group).expect("asked only while another group of the card waits");
+                match another(group) {
+                    Some(_) => EngineFrame::WhichFirst(WhichFirst { group }),
+                    None => EngineFrame::Fire(Source::Group(group)),
+                }
+            }
+        };
+        h.plan().engine(next);
+    }
+}
+
 impl Window {
+    /// Whether the player who has just named the card of group `g` is asked which of its groups
+    /// comes first (`WhichFirst`). Only while something else waits here too: with nothing to run
+    /// between them, the groups of one card come to the same end in any order, and no player
+    /// learns anything on the way. Which effects wait is public, so asking tells nothing.
+    fn order_matters(&self, s: &State, g: Group) -> bool {
+        if s.pending.another(g).is_none() {
+            return false;
+        }
+        let card = s.source_id(Source::Group(g));
+        let mut other = false;
+        self.sources(s, &mut |src, _| other |= s.source_id(src) != card);
+        other
+    }
+
     pub(in crate::kernel) fn new(when: When, player: Player, about: About) -> Window {
         Window { when, player, about, used: [0; 8], used_landscapes: 0 }
     }
@@ -1219,6 +1280,11 @@ impl Window {
                 f(src, false);
             }
         }
+        if self.when == When::StartOfTurn {
+            for e in s.pending.groups_waiting(p) {
+                f(Source::Group(e.group), false);
+            }
+        }
         if self.when == When::TurnEnd && waiting.get() && s.zones.size(Loc::PossessedTrash(p)) > 0 {
             f(Source::PossessedTrash, false);
         }
@@ -1246,9 +1312,12 @@ impl Window {
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
-            Source::Card(_) | Source::Moved(_) | Source::Landscape(_) | Source::State(_) | Source::PossessedTrash => {
-                self.player
-            }
+            Source::Group(_)
+            | Source::Card(_)
+            | Source::Moved(_)
+            | Source::Landscape(_)
+            | Source::State(_)
+            | Source::PossessedTrash => self.player,
         };
         Fired { player, source, attack, play, moved, bought, me }
     }
@@ -1364,7 +1433,7 @@ impl Decide<Engine> for ChooseWay {
 }
 
 /// The `DecisionKind` of a turn-structure decision: the phase, then 0 for the phase's own
-/// decision, 1 for a window, 2 for the Way choice.
+/// decision, 1 for a window, 2 for the Way choice, 3 for which of one card's effects comes first.
 fn turn_kind(phase: Phase, step: u8) -> DecisionKind {
     DecisionKind { asker: Asker::Turn(phase), step }
 }
@@ -1378,6 +1447,7 @@ impl Paused for EngineFrame {
             EngineFrame::Night(d) => (d.player, turn_kind(Phase::Night, 0)),
             EngineFrame::Window(w) => (w.player, turn_kind(s.turn.phase, 1)),
             EngineFrame::ChooseWay(c) => (c.me.owner(), turn_kind(s.turn.phase, 2)),
+            EngineFrame::WhichFirst(w) => (w.group.owner(), turn_kind(s.turn.phase, 3)),
             _ => return None,
         };
         Some(Asking { subject, kind })
@@ -1391,6 +1461,7 @@ impl Paused for EngineFrame {
             EngineFrame::Night(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::Window(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::ChooseWay(d) => legal_of::<Engine, _>(d, s, out),
+            EngineFrame::WhichFirst(d) => legal_of::<Engine, _>(d, s, out),
             _ => {}
         }
     }
@@ -1404,6 +1475,7 @@ impl Paused for EngineFrame {
             EngineFrame::Night(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::Window(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::ChooseWay(d) => answer::<Engine, _>(d, h, c),
+            EngineFrame::WhichFirst(d) => answer::<Engine, _>(d, h, c),
             _ => Err(Illegal::NotOffered(c)),
         }
         .map(|()| Answered::Done)
@@ -1518,7 +1590,8 @@ impl Paused for EngineFrame {
             | EngineFrame::Buys(_)
             | EngineFrame::Night(_)
             | EngineFrame::Window(_)
-            | EngineFrame::ChooseWay(_) => unreachable!("a decision frame is answered, not run"),
+            | EngineFrame::ChooseWay(_)
+            | EngineFrame::WhichFirst(_) => unreachable!("a decision frame is answered, not run"),
         }
     }
 }
@@ -1562,8 +1635,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
         }
         Source::Pending(i) => {
             let i = i as usize;
-            let e = s.pending.entries()[i];
-            let frame = match e.policy.uses {
+            let frame = match s.pending.entries()[i].policy.uses {
                 Uses::Once => s.pending.take_one(i).frame,
                 Uses::EachTime => {
                     let (place, below) = (s.pending.place(i), s.stack.len() - 2);
@@ -1571,15 +1643,18 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                         unreachable!("a window lists an EachTime listener only from the marks below it")
                     };
                     m.take(place);
-                    e.frame
+                    s.pending.entries()[i].frame
                 }
             };
             if let Some(f) = frame {
                 f.deliver(&*s, steps, Delivery::Fired(fired));
-                if steps.take_again() {
-                    s.pending.again(e);
-                }
             }
+        }
+        Source::Group(g) => {
+            let card = s.pending.group(g).expect("a group source the window listed has its effect").card;
+            s.pending.run_group(g);
+            let ran = s.behavior(card).group(&*s, steps, g);
+            debug_assert!(ran, "a card that keeps a group has a `GROUP` hook");
         }
         Source::Landscape(l) => {
             let (imp, i, _) = w.table_trigger(s, l).expect("a landscape source the window listed has its trigger");
@@ -1651,6 +1726,7 @@ fn listens(s: &State, when: When) -> bool {
         || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
         || StateCard::ALL.into_iter().filter(|&st| held(st)).filter_map(|st| Impl::of(st.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
+        || when == When::StartOfTurn && !s.pending.groups().is_empty()
 }
 
 /// Turn-structure 1 and 2: the next turn, its counters, the player's hold-only entries used
@@ -1801,8 +1877,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 /// over once no Province is left in the Supply or a third Supply pile has run out; the check
 /// waits for the turn to finish (Dominion2nd p.4, p.6).
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
-    s.pending.rearm();
-    s.pending.retain(|e| e.policy.life == Life::NextStart);
+    s.pending.end_turn();
     let p = s.turn.player;
     if s.turn.kind == TurnKind::Possessed {
         return_possessed_trash(s, p, chance);
@@ -2260,7 +2335,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::VillageToHand { player } => apply(s, player, Move::VillageToHand, chance),
         Step::SetAsideDown { player, card, to } => apply(s, player, Move::SetAsideDown(card, to), chance),
-        Step::Return { card, group } => apply(s, group.owner(), Move::Return(card, group), chance),
+        Step::Return { card, group } => {
+            let o = apply(s, group.owner(), Move::Return(card, group), chance);
+            if s.zones.size(Loc::Waiting(group)) == 0 {
+                s.pending.release(group);
+            }
+            o
+        }
         Step::TopToWaiting { player, group } => {
             if shuffle_first(s, steps, chance, player, 1, st) {
                 return None;
@@ -2273,7 +2354,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.zones.clear_selected(player);
             o
         }
-        Step::ReturnGroup { group } => apply(s, group.owner(), Move::ReturnGroup(group), chance),
+        Step::ReturnGroup { group } => {
+            s.pending.release(group);
+            apply(s, group.owner(), Move::ReturnGroup(group), chance)
+        }
         Step::StrandGroup { group } => apply(s, group.owner(), Move::StrandGroup(group), chance),
         Step::Inherit { player, card } => {
             let o = match card {
@@ -3930,5 +4014,57 @@ mod looking {
     #[should_panic(expected = "a look inside a look")]
     fn a_look_inside_a_look_is_not_built() {
         inside(&mut looking(&[id::GOLD; 3], &[]), Step::Look { player: P0, n: 1 });
+    }
+}
+
+/// What the listeners that act each time owe an event (`EngineFrame::Marks`), where the frames
+/// show it and no accepted card's answer does.
+#[cfg(test)]
+mod marks_tests {
+    use super::{own_trigger, About, EngineFrame, Moved, Step, When, Window};
+    use crate::frame::Frame;
+    use crate::selfcheck::kit::*;
+
+    /// The windows on the stack, top first, with the marks below each: the card the window is
+    /// about, and the copies of the first listener that have not acted on it.
+    fn owed(g: &Game) -> Vec<(CardId, u8)> {
+        let stack = g.s.stack.as_slice();
+        let of = |pair: &[Frame]| match pair {
+            [Frame::Engine(EngineFrame::Marks(m)), Frame::Engine(EngineFrame::Window(Window { about: About::Moved(Moved { card, .. }), .. }))] => {
+                Some((g.s.id(*card), m.left(0)))
+            }
+            _ => None,
+        };
+        stack.windows(2).rev().filter_map(of).collect()
+    }
+
+    /// Two copies wait for each card of a hand trashed at once. When the own trigger of a card in a
+    /// window below is picked, that window comes on top with its own marks and the one it was
+    /// picked in keeps the rest of its own.
+    #[test]
+    fn the_marks_stay_with_their_window() {
+        const PILES: [&str; 4] = ["Collection", "Squire", "Hunting Grounds", "Militia"];
+        let mut made = Game::new(&PILES);
+        made.arrange(P0, &[id::COLLECTION], &[], &[], &[]);
+        made.action_phase();
+        made.until(P0, Phase::Treasure);
+        made.step(card(id::COLLECTION));
+        let mut g = Game::new(&PILES);
+        g.ask_everything();
+        g.arrange(P0, &[id::SQUIRE, id::HUNTING_GROUNDS], &[], &[], &[]);
+        g.action_phase();
+        g.listen(&made, id::COLLECTION, When::Trash);
+        g.listen(&made, id::COLLECTION, When::Trash);
+        g.run_steps(&[Step::TrashHand { player: P0 }]);
+        let [(top, 2), (below, 2)] = owed(&g)[..] else { panic!("{:?}", owed(&g)) };
+        assert!([top, below].iter().all(|&c| own_trigger(&g.s, g.slot(c), When::Trash).is_some()));
+        g.step(card(id::COLLECTION));
+        assert_eq!(owed(&g), [(top, 1), (below, 2)]);
+        g.step(card(below));
+        while !matches!(g.asks(), Some((_, Asker::Turn(_), _))) {
+            let c = g.legal()[0];
+            g.step(c);
+        }
+        assert_eq!(owed(&g), [(below, 2), (top, 1)]);
     }
 }

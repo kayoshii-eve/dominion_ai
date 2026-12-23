@@ -408,6 +408,11 @@ pub(crate) struct PlayRef {
 }
 
 impl PlayRef {
+    /// What an unused entry of a table holds.
+    pub(in crate::kernel) const UNUSED: PlayRef = PlayRef { ix: [0; 2], gen: 0 };
+}
+
+impl PlayRef {
     pub(crate) fn ix(self) -> usize {
         u16::from_le_bytes(self.ix) as usize
     }
@@ -608,8 +613,13 @@ impl Group {
         Group(n << 1 | p.0)
     }
 
+    /// Public: which effects wait is.
+    pub(crate) fn number(self) -> u8 {
+        self.0 >> 1
+    }
+
     pub(crate) fn is_haven(self) -> bool {
-        self.0 >> 1 == Self::HAVEN
+        self.number() == Self::HAVEN
     }
 
     pub(crate) fn owner(self) -> Player {
@@ -650,7 +660,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 256;
+pub(crate) const WAITING_CAP: usize = 340;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {

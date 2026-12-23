@@ -5,6 +5,7 @@ pub(crate) struct Archive;
 impl Behavior for Archive {
     const ID: CardId = id::ARCHIVE;
     const PLAY: Option<PlayFn<Self>> = Some(play);
+    const GROUP: Option<GroupFn<Self>> = Some(next_turn);
 }
 
 /// The three cards come one at a time, so a reshuffle in the middle leaves the ones already set
@@ -39,7 +40,7 @@ impl Then<Archive> for First {
         p.ask(Take { group: self.group });
         if held > 1 {
             if self.lasts {
-                p.at_next_turn(self.me, NextTurn { group: self.group });
+                p.keep_group(self.me, self.group);
             } else {
                 p.strand_group(self.group);
             }
@@ -47,20 +48,8 @@ impl Then<Archive> for First {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct NextTurn {
-    group: Group,
-}
-
-impl Later<Archive> for NextTurn {
-    fn resume(self, h: Hook<'_, Archive>, _f: Fired) {
-        let more = h.state().size(Loc::Waiting(self.group)) > 1;
-        let mut p = h.plan();
-        if more {
-            p.again_next_turn();
-        }
-        p.ask(Take { group: self.group });
-    }
+fn next_turn(h: Hook<'_, Archive>, group: Group) {
+    h.plan().ask(Take { group });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,19 +75,18 @@ impl Decide<Archive> for Take {
 
 frames!(Archive => enum Frame {
     then First(First),
-    later NextTurn(NextTurn),
     ask Take(Take),
 });
 holds!(First { me, lasts, group });
-holds!(NextTurn { group });
 holds!(Take { group });
 
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
 
     const PILES: [&str; 5] = ["Archive", "Throne Room", "Royal Carriage", "Village", "Band of Misfits"];
-    const TAKE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::ARCHIVE), 2));
+    const TAKE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::ARCHIVE), 1));
     const SIX: [CardId; 6] = [id::GOLD, id::SILVER, id::DUCHY, id::ESTATE, id::PROVINCE, id::CURSE];
 
     fn ready(hand: &[CardId], top: &[CardId]) -> Game {
@@ -218,6 +206,79 @@ mod tests {
         }
     }
 
+    /// Two groups that come back at one start of a turn are two effects (W1). With something else
+    /// to do between them their owner says which goes first, here the second play's, sees what the
+    /// Caravan draws, and picks from the other.
+    #[test]
+    fn the_owner_chooses_which_group_gives_its_card_first() {
+        const FIRST: Option<(Player, Asker, u8)> = Some((P0, Asker::Turn(Phase::Start), 3));
+        let start = || {
+            let mut g = Game::new(&["Archive", "Throne Room", "Caravan"]);
+            let top = [&SIX[..], &[id::COPPER; 6]].concat();
+            g.arrange(P0, &[id::THRONE_ROOM, id::ARCHIVE, id::CARAVAN], &top, &[], &[]);
+            g.action_phase();
+            for c in [id::THRONE_ROOM, id::ARCHIVE, id::GOLD, id::ESTATE, id::CARAVAN] {
+                g.play(c);
+            }
+            to_p0(&mut g);
+            g.play(id::ARCHIVE);
+            assert_eq!((g.asks(), g.legal()), (FIRST, vec![Choice::Mode(0), Choice::Mode(1)]));
+            g
+        };
+        let (first, second) = (sorted(&[id::SILVER, id::DUCHY]), sorted(&[id::PROVINCE, id::CURSE]));
+        let mut g = start();
+        g.step(Choice::Mode(1));
+        assert_eq!((g.asks(), offered(&g)), (TAKE, second.clone()));
+        g.play(id::CURSE);
+        let hand = g.s.size(Loc::Hand(P0));
+        g.play(id::CARAVAN);
+        assert_eq!(g.s.size(Loc::Hand(P0)), hand + 1);
+        assert_eq!((g.asks(), offered(&g)), (TAKE, first.clone()));
+        let mut g = start();
+        g.step(Choice::Mode(0));
+        assert_eq!((g.asks(), offered(&g)), (TAKE, first));
+    }
+
+    /// The question goes over the groups one by one, and the last goes unasked.
+    #[test]
+    fn the_last_of_three_groups_goes_unasked() {
+        for (answers, left) in [(&[1, 1][..], 2), (&[1, 0][..], 1), (&[0][..], 0)] {
+            let mut g = Game::new(&["Archive", "Caravan", "Village"]);
+            let top = [id::GOLD, id::SILVER, id::DUCHY].repeat(3);
+            let hand = [id::ARCHIVE, id::ARCHIVE, id::ARCHIVE, id::CARAVAN];
+            g.arrange(P0, &hand, &[&top[..], &[id::COPPER; 6]].concat(), &[], &[]);
+            g.action_phase();
+            for taken in [id::GOLD, id::SILVER, id::DUCHY] {
+                g.play(id::ARCHIVE);
+                g.play(taken);
+            }
+            g.play(id::CARAVAN);
+            let groups = g.groups(P0);
+            to_p0(&mut g);
+            g.play(id::ARCHIVE);
+            for &a in answers {
+                g.step(Choice::Mode(a));
+            }
+            assert_eq!((g.asks(), offered(&g)), (TAKE, groups[left].clone()), "{answers:?}");
+        }
+    }
+
+    /// Which effects wait is public, so the question is no news to the other player, and which
+    /// group is asked about shows how many cards it holds and no more.
+    #[test]
+    fn the_question_of_the_order_tells_the_other_player_nothing() {
+        let w = worlds(&["Archive", "Caravan", "Village"], id::ESTATE, id::DUCHY, |g, x, y| {
+            let top = [&[id::GOLD, id::SILVER, x, id::GOLD, id::SILVER, y][..], &[id::COPPER; 12]].concat();
+            g.arrange(P0, &[id::ARCHIVE, id::ARCHIVE, id::CARAVAN], &top, &[], &[]);
+            g.action_phase();
+            for c in [id::ARCHIVE, id::GOLD, id::ARCHIVE, id::GOLD, id::CARAVAN] {
+                g.play(c);
+            }
+        });
+        let asked = alike(P1, w, 2, playing(&[id::SILVER, id::ARCHIVE]));
+        assert!(asked.contains(&Asker::Turn(Phase::Start)));
+    }
+
     /// Reckless follows the instructions twice, so one play has two groups.
     #[test]
     fn a_reckless_archive_keeps_two_groups() {
@@ -252,13 +313,53 @@ mod tests {
         g.refused(card(id::ARCHIVE));
     }
 
+    /// Nor does Overlord, an Estate under Inheritance, or Way of the Mouse.
+    #[test]
+    fn overlord_inheritance_and_the_mouse_cannot_play_a_card_that_keeps_a_group() {
+        let mut g = Game::new(&["Archive", "Gear", "Overlord", "Village"]);
+        g.arrange(P0, &[id::OVERLORD], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::OVERLORD);
+        g.refused(card(id::ARCHIVE));
+        g.refused(card(id::GEAR));
+        let k = Kingdom::from_names(&["Archive", "Gear", "Village"], &["Inheritance"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::GOLD, id::GOLD, id::COPPER], &[id::COPPER; 5], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P0, Phase::Buy);
+        g.step(card(id::INHERITANCE));
+        // Village is the one card it may set aside, so nothing is asked.
+        assert_eq!(g.s.inherited(P0), crate::state::Heir::Bought(Some(g.slot(id::VILLAGE))));
+        let mouse = Kingdom::from_names(&["Village"], &["Way of the Mouse"]).expect("a kingdom");
+        assert!(mouse.with_mouse("Gear").is_err());
+    }
+
+    /// The Archive leaves play while its group waits: the group gives its cards all the same, and
+    /// nothing is left in play for it.
+    #[test]
+    fn the_group_gives_its_cards_when_the_archive_has_left_play() {
+        let mut g = ready(&[id::ARCHIVE], &[id::GOLD, id::DUCHY, id::ESTATE]);
+        g.play(id::ARCHIVE);
+        g.play(id::GOLD);
+        g.group_host_leaves(Loc::Trash);
+        for (taken, left) in [(id::DUCHY, 1), (id::ESTATE, 0)] {
+            to_p0(&mut g);
+            if g.asks() == TAKE {
+                g.play(taken);
+            }
+            assert_eq!((g.count(Loc::Hand(P0), taken), g.pending()), (1, left));
+            assert_eq!(g.count(Loc::InPlay(P0), id::ARCHIVE), 0);
+        }
+    }
+
     /// In a possessed turn the possessor picks, and sees the cards of the group; in the possessed
     /// player's own turn that player picks.
     #[test]
     fn a_possessed_player_s_archive_is_picked_by_the_possessor() {
         let mut g = possessed(&PILES, &[id::ARCHIVE], &[&SIX[..3], &[id::COPPER; 12]].concat());
         g.play(id::ARCHIVE);
-        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::ARCHIVE), 2)), Some(P0)));
+        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::ARCHIVE), 1)), Some(P0)));
         g.play(id::GOLD);
         let at = Loc::Hand(P1);
         assert_eq!((g.groups(P1), g.seen(P0, at, id::GOLD)), (vec![sorted(&[id::SILVER, id::DUCHY])], 1));
@@ -266,7 +367,7 @@ mod tests {
         while g.turn().0 != P1 {
             g.next_turn();
         }
-        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::ARCHIVE), 2))));
+        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::ARCHIVE), 1))));
     }
 
     /// The cards that wait when the game ends are their owner's.
@@ -295,23 +396,29 @@ mod tests {
         alike(P1, w, 2, playing(&[id::GOLD, id::SILVER]));
     }
 
-    /// Which card was taken is its owner's to know, at once and in a later turn.
+    /// Which card was taken is its owner's to know, at once and in a later turn. (The one taken
+    /// first is the same in both worlds: it has been discarded by then, face up.)
     #[test]
     fn the_card_taken_is_hidden_from_the_other_player() {
-        let mut w = [(); 2].map(|()| {
+        let told_apart = |w: &[Game; 2]| [P0, P1].map(|p| w[0].s.observe(p) != w[1].s.observe(p));
+        let start = || {
             let mut g = ready(&[id::ARCHIVE], &[id::GOLD, id::SILVER, id::DUCHY]);
             g.play(id::ARCHIVE);
             g
+        };
+        let at_once = [id::GOLD, id::SILVER].map(|taken| {
+            let mut g = start();
+            g.play(taken);
+            g
         });
-        let told_apart = |w: &[Game; 2]| [P0, P1].map(|p| w[0].s.observe(p) != w[1].s.observe(p));
-        for (g, taken) in w.iter_mut().zip([id::GOLD, id::SILVER]) {
+        assert_eq!(told_apart(&at_once), [true, false]);
+        let later = [id::SILVER, id::DUCHY].map(|taken| {
+            let mut g = start();
+            g.play(id::GOLD);
+            to_p0(&mut g);
             g.play(taken);
-        }
-        assert_eq!(told_apart(&w), [true, false]);
-        for (g, taken) in w.iter_mut().zip([id::SILVER, id::GOLD]) {
-            to_p0(g);
-            g.play(taken);
-        }
-        assert!(!told_apart(&w)[1]);
+            g
+        });
+        assert_eq!(told_apart(&later), [true, false]);
     }
 }

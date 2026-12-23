@@ -5,6 +5,7 @@ pub(crate) struct Gear;
 impl Behavior for Gear {
     const ID: CardId = id::GEAR;
     const PLAY: Option<PlayFn<Self>> = Some(play);
+    const GROUP: Option<GroupFn<Self>> = Some(next_turn);
 }
 
 fn play(h: Hook<'_, Gear>, me: Me) {
@@ -39,7 +40,7 @@ impl Selects<Gear> for SetAside {
         let spent = p.set_aside_selected(group, sel);
         if any {
             if self.lasts {
-                p.at_next_turn(self.me, NextTurn { group });
+                p.keep_group(self.me, group);
             } else {
                 p.strand_group(group);
             }
@@ -48,23 +49,14 @@ impl Selects<Gear> for SetAside {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct NextTurn {
-    group: Group,
-}
-
-impl Later<Gear> for NextTurn {
-    fn resume(self, h: Hook<'_, Gear>, _f: Fired) {
-        h.plan().return_group(self.group);
-    }
+fn next_turn(h: Hook<'_, Gear>, group: Group) {
+    h.plan().return_group(group);
 }
 
 frames!(Gear => enum Frame {
     pick SetAside(SetAside),
-    later NextTurn(NextTurn),
 });
 holds!(SetAside { me, lasts });
-holds!(NextTurn { group });
 
 #[cfg(test)]
 mod tests {
@@ -213,6 +205,50 @@ mod tests {
             g.next_turn();
         }
         assert_eq!((g.turn().1, g.count(Loc::Hand(P1), id::GOLD), g.seen(P0, Loc::Hand(P1), id::GOLD)), (TurnKind::Normal, 1, 1));
+    }
+
+    /// The cards that wait when the game ends are their owner's.
+    #[test]
+    fn cards_that_wait_when_the_game_ends_count() {
+        let mut g = ready(&[id::GEAR, id::DUCHY, id::PROVINCE], &[]);
+        g.play(id::GEAR);
+        g.play(id::DUCHY);
+        g.play(id::PROVINCE);
+        g.drain(id::PROVINCE, g.count(Loc::Supply, id::PROVINCE));
+        g.next_turn();
+        assert!(g.s.decision().is_none(), "the Province pile is empty");
+        assert_eq!((g.groups(P0).len(), g.vp()[0]), (1, 3 + 6));
+    }
+
+    /// Two Gears and an Amulet: with the Amulet between them the owner says whose cards come
+    /// first, and the other's come after it.
+    #[test]
+    fn the_owner_chooses_which_gear_returns_first() {
+        for (answer, trashed) in [(0, id::ESTATE), (1, id::DUCHY)] {
+            let mut g = Game::new(&["Gear", "Amulet", "Village"]);
+            let hand = [id::VILLAGE, id::VILLAGE, id::GEAR, id::GEAR, id::AMULET, id::ESTATE, id::DUCHY];
+            g.arrange(P0, &hand, &[id::COPPER; 16], &[], &[]);
+            g.action_phase();
+            g.play(id::VILLAGE);
+            g.play(id::VILLAGE);
+            for aside in [id::ESTATE, id::DUCHY] {
+                g.play(id::GEAR);
+                g.play(aside);
+                g.close(id::GEAR);
+            }
+            g.play(id::AMULET);
+            g.step(Choice::Mode(0));
+            to_p0(&mut g);
+            g.play(id::GEAR);
+            g.step(Choice::Mode(answer));
+            assert_eq!([id::ESTATE, id::DUCHY].map(|c| g.count(Loc::Hand(P0), c) == 1), [answer == 0, answer == 1]);
+            let before = g.count(Loc::Trash, trashed);
+            g.play(id::AMULET);
+            g.step(Choice::Mode(1));
+            g.play(trashed);
+            let gone = g.count(Loc::Trash, trashed) - before;
+            assert_eq!((gone, g.groups(P0).len()), (1, 0), "the other Gear returned alone");
+        }
     }
 
     /// The other player sees how many cards wait and not which.

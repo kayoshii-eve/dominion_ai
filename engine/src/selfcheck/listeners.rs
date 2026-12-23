@@ -1,0 +1,185 @@
+//! The self-check's record of the effects that act each time their player gains a card
+//! (`Plan::each_time`), kept apart from the engine's table and marks: the plays that made one are
+//! read from the public log, the gains they answer too, and each answer from the choices. When the
+//! windows of a gain have closed, each effect made before it has acted on it once.
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::ids::{id, info, CardId, Cost, Player, Types};
+use crate::state::State;
+use crate::turn::Phase;
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+use super::reckless_pile;
+
+/// The cards that listen, and the gains each hears, written out here apart from the cards: by the
+/// types of the card gained and whether its player bought it (`docs/rules/cards/prosperity.md`,
+/// `docs/rules/cards/hinterlands.md`).
+const HEARD: [(CardId, fn(Types, bool) -> bool); 3] = [
+    (id::HAGGLER, |_, bought| bought),
+    (id::HOARD, |types, bought| bought && types.has(Types::VICTORY)),
+    (id::COLLECTION, |types, _| types.has(Types::ACTION)),
+];
+const HAGGLER: usize = 0;
+
+/// Games with a card that listens, and how often each acted, in the order of `HEARD`. Printed only
+/// when a game had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Listeners {
+    pub games: u64,
+    pub acts: [u64; 3],
+    /// Gains on which more than one of them acted.
+    pub together: u64,
+    /// The most of them that acted on one gain.
+    pub most: u64,
+}
+
+impl Listeners {
+    pub(super) fn absorb(&mut self, later: &Listeners) {
+        let Listeners { games, acts, together, most } = *later;
+        self.games += games;
+        self.acts.iter_mut().zip(acts).for_each(|(n, x)| *n += x);
+        self.together += together;
+        self.most = self.most.max(most);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ListenerRecord {
+    pub(super) counts: Listeners,
+    /// The victory tokens Collection owes each player.
+    pub(super) tokens: [i64; Player::COUNT],
+    /// The effects the turn's player has made this turn, and the ones the latest play made, which a
+    /// Way used instead of its instructions takes back.
+    made: [u64; 3],
+    latest: Option<(usize, u64)>,
+    /// What the gains since the last settling ask for, and how often each acted.
+    owed: [u64; 3],
+    acted: [u64; 3],
+    /// The card bought, until its gain shows; and the one Haggler's effects answer.
+    paid: Option<CardId>,
+    bought: Option<CardId>,
+    /// Cards Haggler's effects let their player pick.
+    picked: u64,
+    /// The first pick that was no cheaper card, or a Victory card.
+    wrong: Option<String>,
+}
+
+/// The game has one of the cards, so an effect can act in a gain window before the gained card's own.
+pub(super) fn listens(s: &State) -> bool {
+    HEARD.iter().any(|h| s.slot_of(h.0).is_some())
+}
+
+impl ListenerRecord {
+    /// The record at the start of a game with one of the cards; `None` in a game without.
+    pub(super) fn of(s: &State) -> Option<ListenerRecord> {
+        listens(s)
+            .then(|| ListenerRecord { counts: Listeners { games: 1, ..Default::default() }, ..Default::default() })
+    }
+
+    /// A choice, the run loop's own too, with the types and the cost of the card it names as they
+    /// were when it was asked, and those of the card bought. `s`: the state before the step.
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        let Choice::Card(card) = c else { return };
+        match (d.kind.asker, d.kind.step) {
+            (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
+            (Asker::Turn(_), 1) => {
+                if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
+                    self.acted[i] += 1;
+                }
+            }
+            (Asker::Turn(_), 2) => {
+                if let Some((i, n)) = self.latest.take() {
+                    self.made[i] -= n;
+                }
+            }
+            (Asker::Card(id::HAGGLER), _) => {
+                self.picked += 1;
+                let limit = self.bought.or(self.paid).and_then(|b| s.slot_of(b)).map(|k| s.cost_of(k));
+                let fits = |(types, cost): (Types, Cost)| {
+                    !types.has(Types::VICTORY) && limit.is_some_and(|limit| cost.lt(limit))
+                };
+                if !named.is_some_and(fits) && self.wrong.is_none() {
+                    self.wrong = Some(format!("Haggler gave {} for {:?}", card.name(), self.bought.or(self.paid)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`, whose acts are `log`.
+    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        let player = before.turn.player;
+        for e in log {
+            match e {
+                Entry::Played { player: p, card, .. } => {
+                    self.latest = None;
+                    if let Some(i) = HEARD.iter().position(|h| h.0 == *card).filter(|_| *p == player) {
+                        let n = 1 + u64::from(reckless_pile(before) == Some(*card));
+                        self.made[i] += n;
+                        self.latest = Some((i, n));
+                    }
+                }
+                Entry::Moved { player: p, verb: Verb::Gain, cards, .. } => {
+                    for card in cards {
+                        let bought = self.paid == Some(*card);
+                        if bought {
+                            self.paid = None;
+                        }
+                        // What the possessor gains in the turn is not its player's gain.
+                        if *p == player {
+                            self.gained(before, *card, bought);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(wrong) = self.wrong.take() {
+            return Some(wrong);
+        }
+        let over = s.turn.number != before.turn.number || s.status().over().is_some();
+        let settled = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        if !settled && !over {
+            return None;
+        }
+        let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
+        let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
+        self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
+        if over {
+            (self.made, self.latest) = ([0; 3], None);
+        }
+        if owed != acted {
+            let names = HEARD.map(|h| h.0.name());
+            return Some(format!("{names:?} acted {acted:?} times on the turn's gains, {owed:?} owed"));
+        }
+        // An effect of Haggler's that let nothing be picked found no cheaper card.
+        let cheaper = |b: CardId| {
+            let limit = s.slot_of(b).map(|k| s.cost_of(k)).unwrap_or_default();
+            let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0);
+            kinds.any(|k| s.cost_of(k).lt(limit) && !s.types_of(k).has(Types::VICTORY))
+        };
+        (!over && picked != acted[HAGGLER] && bought.is_some_and(cheaper))
+            .then(|| format!("{} effects of Haggler for {bought:?} gave {picked} cards", acted[HAGGLER]))
+    }
+
+    /// The turn's player gained `card`: each effect made so far that hears it owes one act.
+    fn gained(&mut self, s: &State, card: CardId, bought: bool) {
+        let types = s.slot_of(card).map_or(info(card).types, |k| s.types_of(k));
+        if bought {
+            self.bought = Some(card);
+        }
+        let mut acts = 0;
+        for (i, (listener, hears)) in HEARD.into_iter().enumerate() {
+            if hears(types, bought) {
+                self.owed[i] += self.made[i];
+                acts += self.made[i];
+                if listener == id::COLLECTION {
+                    self.tokens[s.turn.player.index()] += self.made[i] as i64;
+                }
+            }
+        }
+        self.counts.together += u64::from(acts > 1);
+        self.counts.most = self.counts.most.max(acts);
+    }
+}

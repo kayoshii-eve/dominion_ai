@@ -38,12 +38,13 @@ use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
-use crate::state::{Policy, State};
+use crate::state::{GroupEffect, Policy, State};
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
 pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
+pub(crate) type GroupFn<C> = for<'a> fn(Hook<'a, C>, Group);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
@@ -62,6 +63,9 @@ pub(crate) trait Behavior: Sized + 'static {
     const PLAY: Option<PlayFn<Self>> = None;
     /// Treasure: whether "play all Treasures" may play it (the user's decision, 2026-12-16).
     const AUTOPLAY: Autoplay = Autoplay::Unset;
+    /// A card whose play keeps a group of set-aside cards (`Plan::keep_group`): what it does at
+    /// the start of each of the owner's next turns, while the group holds a card.
+    const GROUP: Option<GroupFn<Self>> = None;
     /// Event, Project: what buying it does.
     const BUY: Option<BuyFn<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
@@ -805,9 +809,16 @@ impl<'a, C> Plan<'a, C> {
     // --- A play's own group of set-aside cards (Archive, Gear, Crypt). --------------------
     //
     // A play takes `State::free_group` when it has a card to set aside, moves cards there at
-    // once, and registers `at_next_turn` with a later struct that holds the group. The effect
-    // lasts while the group holds a card: register nothing for an empty group. A play whose
-    // effects are lost (`Hook::lasts`) uses `strand` or `strand_group` instead.
+    // once, and calls `keep_group`: the card's `GROUP` hook then runs at the start of each of the
+    // owner's turns, and the card stays in play, while the group holds a card. Nothing says when
+    // it ends: `return_group` in the hook ends it at the next turn (Gear), a pick of one card each
+    // time makes it last (Archive, Crypt). Keep nothing for an empty group. A play whose effects
+    // are lost (`Hook::lasts`) uses `strand_group` instead.
+
+    /// `me`'s play keeps `group`, which holds a card.
+    pub(crate) fn keep_group(&mut self, me: Me, group: Group) {
+        self.steps.defer_group(GroupEffect { group, card: me.card, host: me.host, done: true });
+    }
 
     /// The top card of the group owner's deck, face down into `group` (Archive).
     pub(crate) fn set_aside_top(&mut self, group: Group) -> Did<'_, 'a, C> {
@@ -927,13 +938,6 @@ impl<'a, C> Plan<'a, C> {
     /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
         self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
-    }
-
-    /// In the `resume` of a start-of-turn effect registered with `at_next_turn`: it comes back
-    /// at its owner's next turn after this one, and its cards stay in play until then. Call it
-    /// while the effect has something left (Archive, Crypt).
-    pub(crate) fn again_next_turn(&mut self) {
-        self.steps.again();
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
@@ -1066,8 +1070,8 @@ pub(crate) trait EachTime {}
 /// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
-///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait implemented for this card, with
-///   `DecisionKind` = (card id, position in this list);
+///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait
+///   implemented for this card, with `DecisionKind` = (card id, position in this list);
 /// - for each `later` struct, a check that it is zero-sized (B4).
 macro_rules! frames {
     ($card:ident => enum $F:ident { $( $how:ident $V:ident($T:ty) ),* $(,)? }) => {
@@ -1192,8 +1196,8 @@ macro_rules! frames {
 
     (@size later $T:ty) => {
         const _: () = assert!(
-            ::core::mem::size_of::<$T>() <= 1,
-            "a `later` frame carries at most one byte of its own (a set-aside group); it takes its player from `Fired::player`"
+            ::core::mem::size_of::<$T>() == 0,
+            "a `later` frame carries nothing of its own; it takes its player from `Fired::player`"
         );
     };
     (@size each $T:ty) => {
@@ -1299,6 +1303,16 @@ macro_rules! registry {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::PLAY {
                         Some(f) => { f($crate::card::Hook::new(s, steps), me); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
+            /// Runs the kind's `GROUP` hook for `group`. `false` when it has none.
+            pub(crate) fn group(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, group: $crate::zones::Group) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::GROUP {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), group); true }
                         None => false,
                     } ),*
                 }
@@ -1470,7 +1484,7 @@ pub(crate) use holds;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlayId,
+        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
         PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};

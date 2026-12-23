@@ -5,6 +5,7 @@ pub(crate) struct Crypt;
 impl Behavior for Crypt {
     const ID: CardId = id::CRYPT;
     const PLAY: Option<PlayFn<Self>> = Some(play);
+    const GROUP: Option<GroupFn<Self>> = Some(next_turn);
 }
 
 fn play(h: Hook<'_, Crypt>, me: Me) {
@@ -39,27 +40,15 @@ impl Selects<Crypt> for Hide {
         let mut p = h.plan();
         let spent = p.set_aside_selected(group, sel);
         if any {
-            p.at_next_turn(self.me, NextTurn { group });
+            p.keep_group(self.me, group);
         }
         spent
     }
 }
 
 /// One card to hand at the start of each of its owner's turns while any is left.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct NextTurn {
-    group: Group,
-}
-
-impl Later<Crypt> for NextTurn {
-    fn resume(self, h: Hook<'_, Crypt>, _f: Fired) {
-        let more = h.state().size(Loc::Waiting(self.group)) > 1;
-        let mut p = h.plan();
-        if more {
-            p.again_next_turn();
-        }
-        p.ask(Take { group: self.group });
-    }
+fn next_turn(h: Hook<'_, Crypt>, group: Group) {
+    h.plan().ask(Take { group });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,11 +74,9 @@ impl Decide<Crypt> for Take {
 
 frames!(Crypt => enum Frame {
     pick Hide(Hide),
-    later NextTurn(NextTurn),
     ask Take(Take),
 });
 holds!(Hide { me });
-holds!(NextTurn { group });
 holds!(Take { group });
 
 #[cfg(test)]
@@ -98,7 +85,7 @@ mod tests {
 
     const PILES: [&str; 3] = ["Crypt", "Astrolabe", "Village"];
     const HIDE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CRYPT), 0));
-    const TAKE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CRYPT), 2));
+    const TAKE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CRYPT), 1));
 
     /// P0 has played every Treasure of `hand` and is at its Night decision.
     fn night(hand: &[CardId]) -> Game {
@@ -182,6 +169,27 @@ mod tests {
         assert_eq!((g.groups(P0).len(), g.pending()), (0, 0));
     }
 
+    /// A King's Cache that plays an Astrolabe stays with it, and is no Duration itself: a Crypt
+    /// may take it, and the Astrolabe's half comes three times all the same.
+    #[test]
+    fn it_takes_a_king_s_cache_that_stays_with_a_duration() {
+        let mut g = Game::new(&["Crypt", "Astrolabe", "King's Cache"]);
+        g.arrange(P0, &[id::CRYPT, id::KINGS_CACHE, id::ASTROLABE], &[id::COPPER; 16], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::KINGS_CACHE);
+        g.play(id::ASTROLABE);
+        g.until(P0, Phase::Night);
+        g.play(id::CRYPT);
+        g.play(id::KINGS_CACHE);
+        assert_eq!(g.groups(P0), vec![vec![id::KINGS_CACHE]]);
+        to_p0(&mut g);
+        g.play(id::CRYPT);
+        assert_eq!((g.coins(), g.count(Loc::Hand(P0), id::KINGS_CACHE), g.pending()), (3, 1, 0));
+        assert_eq!([id::CRYPT, id::ASTROLABE].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
+        g.next_turn();
+        assert_eq!([id::CRYPT, id::ASTROLABE].map(|c| g.count(Loc::InPlay(P0), c)), [0, 0]);
+    }
+
     /// Which Treasures went under is public, and which comes back is not: the worlds take
     /// different cards.
     #[test]
@@ -212,7 +220,7 @@ mod tests {
         g.play(id::SILVER);
         // The pick ends with no kind left, and with it the possessed turn.
         g.play(id::GOLD);
-        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::CRYPT), 2))));
+        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::CRYPT), 1))));
     }
 
     #[test]
