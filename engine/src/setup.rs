@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 245] = [
+const RUNS: [Runs; 256] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -659,6 +659,31 @@ const RUNS: [Runs; 245] = [
     row(id::COURIER, 4, 1, 0).pins(1),
     // The coins, the attack; victim: the trash, which may shuffle, over its continuation.
     row(id::BARBARIAN, 2, 3, 0).trashes(1),
+    // Renaissance and Rising Sun. The draw, the Actions, the ask; the answer's trash over the
+    // Curse's gain.
+    row(id::HIDEOUT, 3, 2, 0).trashes(1),
+    // The pick, the draw; the pick's discard runs alone.
+    row(id::SCHOLAR, 2, 1, 0),
+    // The draw, the Action, the end of the look, the reveal, `Take`: 5. Then `Take` again over the
+    // end of the look, below the move of a card to the hand: 3.
+    row(id::SEER, 5, 3, 0),
+    // The draw, the attack; victim: the ask below the Curse's gain and its window.
+    row(id::OLD_WITCH, 2, 2, 0).trashes(1),
+    // One effect.
+    row(id::ARISTOCRAT, 1, 0, 0),
+    // The Action, the draw.
+    row(id::ARTIST, 2, 0, 0),
+    // A Treasure: the Buy, the coins.
+    row(id::RICE, 2, 0, 0),
+    // The Action, the ask; the answer's trash, then its window over the two draws.
+    row(id::RICE_BROKER, 2, 3, 0).trashes(1),
+    // Events: no `PLAY` hook. Bought, the hook writes over the Buy decision. Amass: the ask,
+    // whose gain's window is within a purchase's.
+    row(id::AMASS, 0, 0, 0),
+    // Three asks: two wait while the first one's gain has its window.
+    row(id::GATHER, 0, 2, 0),
+    // The draw and the pick. Its trash of many cards is `Kingdom::sea_trade_bound`.
+    row(id::SEA_TRADE, 0, 0, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1374,7 +1399,28 @@ impl Kingdom {
             }
             Some(_) => card_players(piles, table, &plays) + 1,
         };
-        deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays) + self.under_levels(table)
+        let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
+        let chain = chain + self.under_levels(table);
+        chain.max(self.sea_trade_bound(table))
+    }
+
+    /// Sea Trade trashes as many cards as there are Actions in play, each with its own window
+    /// when something listens: every Action card of the kingdom, those of a pile beside the Supply
+    /// (Will-o'-Wisp) included, and every Estate under Inheritance, under the Buy decision. No play
+    /// is in progress below it.
+    fn sea_trade_bound(&self, table: &[Runs]) -> usize {
+        if !self.landscapes.as_slice().contains(&id::SEA_TRADE) {
+            return 0;
+        }
+        let is_action = |c: CardId| info(c).types.has(Types::ACTION);
+        let piles = self.piles.as_slice().iter().filter(|&&c| is_action(c));
+        let beside = self.companions().filter_map(|c| match c {
+            Companion::Pile(c) if is_action(c) => Some(beside_size(c)),
+            _ => None,
+        });
+        let actions = piles.map(|&c| kingdom_pile_size(c)).chain(beside).map(usize::from).sum::<usize>();
+        let trashes = actions + if self.has_inheritance() { ESTATES } else { 0 };
+        1 + self.trash_bound(table, &row(id::SEA_TRADE, 0, 0, 0).trashes(trashes))
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -1641,7 +1687,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 208, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 219, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1727,6 +1773,9 @@ mod tests {
                 id::SALT_THE_EARTH,
                 id::ADVANCE,
                 id::BANQUET,
+                id::AMASS,
+                id::GATHER,
+                id::SEA_TRADE,
             ];
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
@@ -2149,6 +2198,18 @@ mod tests {
             "Carpenter cont",
             "Courier cont",
             "Barbarian plan",
+            "Hideout trashes",
+            "Hideout cont",
+            "Scholar plan",
+            "Scholar cont",
+            "Seer cont",
+            "Old Witch trashes",
+            "Old Witch plan",
+            "Old Witch cont",
+            "Aristocrat plan",
+            "Artist plan",
+            "Rice Broker plan",
+            "Gather cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -2558,6 +2619,29 @@ mod tests {
             worst = worst.max(d.stack_bound());
         }
         println!("pool 35 kingdoms with the Event: {drawn}, none refused; worst stack bound {worst}");
+    }
+
+    /// Pool 56's kingdoms with every Event of the pool they have room for.
+    #[test]
+    fn no_kingdom_of_pool_56_is_refused_for_an_event() {
+        let mut rng = Rng::new(56);
+        let (mut refused, mut full, mut worst) = (0, 0, 0);
+        for _ in 0..20_000 {
+            let mut d = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::RENAISSANCE_RISING_POOL);
+            for event in ["Amass", "Gather", "Sea Trade"] {
+                let id = CardId::by_name(event).expect("an Event");
+                if !d.landscapes.as_slice().contains(&id) {
+                    match d.clone().with_landscape(event) {
+                        Ok(with) => d = with,
+                        Err(_) => full += 1,
+                    }
+                }
+            }
+            refused += u32::from(d.capacity().is_err());
+            worst = worst.max(d.stack_bound());
+        }
+        println!("pool 56: {refused} of 20000 refused, {full} Events with no room; worst stack bound {worst}");
+        assert_eq!(refused, 0);
     }
 
     /// Reckless's bounds: one more frame for each level of a chain that can be a play of its

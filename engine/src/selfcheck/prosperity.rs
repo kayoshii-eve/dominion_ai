@@ -5,7 +5,6 @@
 //! (`docs/rules/cards/prosperity.md`).
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;

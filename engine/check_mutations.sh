@@ -2021,6 +2021,57 @@ expect barbarian_gives_a_dearer_card "test result: FAILED" \
 expect barbarian_curses_for_three "test result: FAILED" \
   "edit src/cards/allies/barbarian.rs 's/Cost::coins\(3\)/Cost::coins(4)/'" \
   "cards::allies::barbarian::"
+expect hideout_curses_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "cards::renaissance::hideout::"
+expect scholar_draws_six "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "cards::renaissance::scholar::"
+expect seer_takes_a_five_cost "test result: FAILED" \
+  "edit src/cards/renaissance/seer.rs 's/\(2\.\.=4\)\.contains/(2..=5).contains/'" \
+  "cards::renaissance::seer::"
+expect a_shown_card_reaches_the_hand_unknown "test result: FAILED" \
+  "edit src/zones.rs 's/Some\(i\) => (self\.from_deck\(p, i, Loc::Hand\(p\), l, pick\)),/Some(i) => { let d = \$1; self.own[p.index()].hand_seen.forget(card); d }/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_shown_card_leaves_from_the_top "test result: FAILED" \
+  "edit src/zones.rs 's/kinds\?\.iter\(\)\.position\(\|&k\| k == card\)/kinds?.contains(&card).then_some(0)/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_card_is_taken_openly_from_among_hidden_ones "test result: FAILED" \
+  "edit src/zones.rs 's/top\.map\(\|c\| c\.card\(\)\.filter\(\|&\(_, seen\)\| seen == Seen::BOTH\)/top.map(|c| c.card()/'" \
+  "zones::tests::row_shown_to_hand"
+expect a_card_shown_twice_in_place_counts_twice "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.verb == IN_PLACE && e\.at == Some\(ix\) && e\.cards == x\.cards/false/'" \
+  "obscheck::tests::a_card_two_plays"
+expect another_card_shown_there_hides_the_first "test result: FAILED" \
+  "edit src/obscheck.rs 's/ && e\.cards == x\.cards =>/ =>/'" \
+  "obscheck::tests::a_card_revealed_on_the_deck"
+expect a_tally_reads_a_turn_that_ended "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/s\.turn\.number != before\.turn\.number \|\| //'" \
+  "a_turn_that_ends_in_the_step_of_a_judged_card"
+expect old_witch_trashes_any_non_copper "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
+  "cards::renaissance::old_witch::"
+expect aristocrat_forgets_the_fifth "test result: FAILED" \
+  "edit src/cards/rising_sun/aristocrat.rs 's/1 \| 5 =>/1 =>/'" \
+  "cards::rising_sun::aristocrat::"
+expect artist_counts_every_name "test result: FAILED" \
+  "edit src/cards/rising_sun/artist.rs 's/s\.count\(at, k\) == 1/s.count(at, k) > 0/'" \
+  "cards::rising_sun::artist::"
+expect rice_counts_one_card_s_types "test result: FAILED" \
+  "edit src/cards/rising_sun/rice.rs 's/types\.get\(\) \| s\.types_of\(k\)\.0/s.types_of(k).0/'" \
+  "cards::rising_sun::rice::"
+expect rice_broker_draws_four_for_an_action "test result: FAILED" \
+  "edit src/cards/rising_sun/rice_broker.rs 's/p\.draw\(self\.owner, 5\)/p.draw(self.owner, 4)/'" \
+  "cards::rising_sun::rice_broker::"
+expect amass_stops_at_four "test result: FAILED" \
+  "edit src/cards/rising_sun/amass.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \
+  "cards::rising_sun::amass::"
+expect gather_gains_the_dearest_first "test result: FAILED" \
+  "edit src/cards/rising_sun/gather.rs 's/for coins in 3\.\.=5/for coins in (3..=5).rev()/'" \
+  "cards::rising_sun::gather::"
+expect sea_trade_trashes_one_more "test result: FAILED" \
+  "edit src/cards/rising_sun/sea_trade.rs 's/max: self\.n \}/max: self.n + 1 }/'" \
+  "cards::rising_sun::sea_trade::"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\),/(id::CHARIOT_RACE, 0),/'" \
@@ -2264,6 +2315,17 @@ expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
   "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
   "selfcheck_runs_clean_with_the_scoring_landmarks"
 
+# The record of Hideout, Scholar and Old Witch against a Scholar that draws six, an Old Witch with no
+# Curse, a Hideout that curses for a Treasure.
+expect followed_record_fails_a_short_scholar "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/p\.gain\(victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
 if [[ $list == yes ]]; then
   exit 0
 fi
