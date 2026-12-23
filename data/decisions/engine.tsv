@@ -71,7 +71,7 @@ Hunting Grounds	1	step:Choose
 Ironmonger	1	step:Keep		
 Junk Dealer	1	step:TrashOne		
 Market Square	1	window:Trash		
-Poor House	1	-	-	not built: the engine has no place for an answer between the coins and the loss
+Poor House	1	turn:MayAct	turn:MayAct	
 Rats	1	step:TrashOne		
 Sage	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Scavenger	1	step:Deck		

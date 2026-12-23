@@ -58,9 +58,6 @@ KINDS = {
     "turn-order", "where", "none",
 }
 REASONS = re.compile(r"(not built|cannot matter): .|recorded: Q-\d{4} .")
-# Accepted cards whose gap waits for the engine. A unit that builds a card builds its gap, or says why
-# the gap cannot matter; it does not add a name here.
-OPEN_GAPS = {"Poor House"}
 # How a card's code opens `turn:MayAct`, the place between two instructions.
 MAY_ACT = re.compile(r"\bmay_act\(|\blose_coins\(")
 TOGETHER_COLUMNS = "moment card turn matters source doubt".split()
@@ -293,7 +290,7 @@ def engine_problems(
             out.append(f"{line['at']}: {key[0]}: the card's code opens no turn:MayAct")
         if line["gap"] == "-" and opens:
             out.append(f"{line['at']}: {key[0]}: the card's code opens turn:MayAct and `gap` does not say so")
-        if line["gap"] == "-" and line["why"].startswith("not built") and key[0] in built and key[0] not in OPEN_GAPS:
+        if line["gap"] == "-" and line["why"].startswith("not built") and key[0] in built:
             out.append(f"{line['at']}: {key[0]} is accepted by the engine and its gap is not built")
     for card, moment in sorted(silent):
         out.append(f"{card} is accepted by the engine and does nothing at {moment}, where together.tsv lists it")

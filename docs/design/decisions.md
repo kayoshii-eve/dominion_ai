@@ -19,7 +19,7 @@
 
 目録には、817 の札と規則に 841 の決定がある。選ぶことのない札は 265 行である。`together.tsv` は 382 行ある。
 
-Coffers は、負債と同じく、札の指示の途中でも使える（Q-0181）。だから `gap` は、Coffers で結果が変わる所でも本物である。検査は、`gap` を持つ札を「まだ作っていない」という理由では通さない。例外は Poor House だけで、名前を検査のコードに書いてある。
+Coffers は、負債と同じく、札の指示の途中でも使える（Q-0181）。だから `gap` は、Coffers で結果が変わる所でも本物である。検査は、`gap` を持つ札を「まだ作っていない」という理由では通さない。
 
 検査は、札を受け入れたのに目録の行や `gap` に答えがない時に落ちる。目録にない問いをコードが持つ時も落ちる。
 
@@ -29,13 +29,12 @@ Coffers は、負債と同じく、札の指示の途中でも使える（Q-0181
 
 | 札 | 足りないもの | 一番小さい例 |
 |---|---|---|
-| Poor House | +4 コインと、財宝の枚数だけ減る指示の間に、負債を返す場所 | 負債 4、手札に財宝が4枚。先に返せば負債もコインも 0 になる。返せないと負債 4 が残る |
 | Inheritance の Estate | 脇の札を使う時に、Way を尋ねること（Q-0128） | 脇の札が Militia。規則では相手が Moat を見せた後に Way を選べる。エンジンでは Estate を使う時に決める |
 | Crypt | 同じ名前の財宝が2枚ある時に、どちらを置くか（Q-0351） | King's Cache が2枚場にあり、片方だけが Astrolabe を使って場に残る |
 
 次の仕組みは、受け入れた札では困らないが、残りの札に要る。
 
-- 指示と指示の間で手を挟む場所。`gap` を持つ行は 20 個ある（Storyteller、Wine Merchant、Capital City、Huge Turnip、Poor House、Basilica、Capital、Fortune、Tax、Souk、Snowy Village、Reckless、Rush、Black Market、Swashbuckler、Change、Continue、Coffers、Debt）。どれも、決定のない所で負債を返すか、Coffers を使うか、Coffers を待たせる。同じ効果の中で、何かの後にコイン、Coffers、負債を読む札がこの形である。手札の枚数、場の札、購入の数は、いつでも使える手では変わらないので当たらない。Swashbuckler、Snowy Village、Huge Turnip では、間で手を挟んでも得をしない。`docs/rules/cards/` の全部の札をこの決まりで探し、一覧の外の札は見つからなかった。負債を返す手と Coffers を使う手は、今は別の決定に並ぶ時だけ出る。決定がなければ出ない。
+- 指示と指示の間で手を挟む場所。`gap` を持つ行は 20 個ある（Storyteller、Wine Merchant、Capital City、Huge Turnip、Poor House、Basilica、Capital、Fortune、Tax、Souk、Snowy Village、Reckless、Rush、Black Market、Swashbuckler、Change、Continue、Coffers、Debt）。どれも、決定のない所で負債を返すか、Coffers を使うか、Coffers を待たせる。同じ効果の中で、何かの後にコイン、Coffers、負債を読む札がこの形である。手札の枚数、場の札、購入の数は、いつでも使える手では変わらないので当たらない。Swashbuckler、Snowy Village、Huge Turnip では、間で手を挟んでも得をしない。`docs/rules/cards/` の全部の札をこの決まりで探し、一覧の外の札は見つからなかった。エンジンは、札が `Plan::may_act` で場所を開いた時に、指示の間で負債を返すかを尋ねる（`turn:MayAct`）。受け入れた札では Poor House が使う。ほかの決定に並ぶ時は、場所を開かなくても出る。
 - 場から捨てる時の窓。Clean-up の窓は始めだけにある。Alchemist、Herbalist、Treasury、Traveller に要る。相手のターンに使った札は、そのターンの Clean-up で捨てるので、手番でない持ち主にも要る（`rules.tsv` の Clean-up の4行目）。
 - Buy フェイズの終わりの窓。Pageant、Exploration、Merchant Guild、Wine Merchant に要る。
 - 札を公開した時の窓（Patron）、余分に払う購入、2人が同時に選ぶ決定（Masquerade）。
