@@ -136,7 +136,7 @@ impl ProsperityRecord {
             match *e {
                 Entry::Played { player, card, how } => self.played(before, player, card, how),
                 Entry::Moved { player, verb, count, ref cards, .. } => {
-                    let paid = c == Choice::PAY_DEBT;
+                    let paid = c == Choice::PAY_DEBT || c == Choice::SPEND_COFFERS;
                     wrong = wrong.or_else(|| self.moved(before, s, paid, player, verb, count, cards));
                 }
                 _ => {}
@@ -221,7 +221,7 @@ impl ProsperityRecord {
             _ => {}
         }
         // The counters are the turn's: a step that passed to a later turn says nothing of them.
-        // A step that paid Debt also spent a coin.
+        // A step that paid Debt or spent a Coffers also changed the coins.
         let same_turn = s.turn.number == before.turn.number && !paid;
         if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;

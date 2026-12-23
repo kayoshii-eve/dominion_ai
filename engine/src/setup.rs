@@ -7,7 +7,7 @@ use crate::chance::{Chance, Rng};
 use crate::frame::Frame;
 use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
-    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
+    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
 use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 222] = [
+const RUNS: [Runs; 225] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -622,6 +622,12 @@ const RUNS: [Runs; 222] = [
     row(id::JESTER, 2, 3, 0),
     // The Gold, the attack; victim: the gain's window over `Deliver` over `Cursed`.
     row(id::SOOTHSAYER, 2, 3, 0),
+    // Tokens and payment. The draw, the Action, the Coffers.
+    row(id::BAKER, 3, 0, 0),
+    // The victim's part and its token.
+    row(id::RELIC, 2, 1, 0),
+    // Gained: the ask, or its trash and that trash's window.
+    row(id::DUCAT, 2, 0, 0).trashes(1).on_gain(2),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1224,6 +1230,9 @@ impl Kingdom {
                 zones.apply(&kinds, p, p, Move::Draw, chance);
             }
         }
+        // With Baker in the game each player starts with one Coffers, once whatever the number of
+        // Bakers (CornucopiaGuilds-2024 p.4).
+        let coffers = u16::from(self.piles.as_slice().contains(&id::BAKER));
         let mut s = State {
             kinds,
             zones,
@@ -1233,7 +1242,7 @@ impl Kingdom {
             stack: Inline::default(),
             landscapes,
             fate,
-            tokens: Default::default(),
+            tokens: [Tokens { coffers, ..Tokens::default() }; 2],
             rules,
             result: None,
         };

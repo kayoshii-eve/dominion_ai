@@ -2063,6 +2063,21 @@ expect jester_gives_mine_away "test result: FAILED" \
 expect soothsayer_draws_without_a_curse "test result: FAILED" \
   "edit src/cards/guilds/soothsayer.rs 's/did\.moved > 0/true/'" \
   "cards::guilds::soothsayer::"
+expect baker_gives_no_coffers "test result: FAILED" \
+  "edit src/cards/guilds/baker.rs 's/p\.add_coffers\(me\.owner\(\), 1\);//'" \
+  "cards::guilds::baker::"
+expect spent_coffers_gives_no_coin "test result: FAILED" \
+  "edit src/turn.rs 's/gain_coins\(s, 1\);//'" \
+  "cards::guilds::baker::"
+expect relic_gives_the_token_to_its_player "test result: FAILED" \
+  "edit src/cards/adventures/relic.rs 's/give_minus_card\(victim\)/give_minus_card(victim.other())/'" \
+  "cards::adventures::relic::"
+expect minus_card_token_takes_no_card "test result: FAILED" \
+  "edit src/turn.rs 's/let left = lose_minus_card\(s, player, left, up_to\);/lose_minus_card(s, player, left, up_to);/'" \
+  "cards::adventures::relic::"
+expect ducat_trashes_any_card "test result: FAILED" \
+  "edit src/cards/renaissance/ducat.rs 's/s\.id\(c\) == id::COPPER/true/'" \
+  "cards::renaissance::ducat::"
 expect names_record_forgets_the_trashed_cost "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/self\.trashed = cost;/let _ = cost;/'" \
   "selfcheck::names::"

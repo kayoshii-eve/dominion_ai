@@ -104,7 +104,7 @@ impl After<Vassal> for Flipped {
 
 公開する面は小さい。`Kingdom::start`、`State::{status, decision, legal, step, observe}`、`Observation::{determinize, legal, decision, size, known, deck_position, unknown, unreached}`、`Chance`、`replay`、`VecEnv`。フレームのスタック、区画の配置、誰が何を見たか、ターンの構造、窓、乱数を使う時点は、どれも外から見えない（`pub(crate)` 以下）。
 
-行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。最後のモード 7 は Debt の返済（`Choice::PAY_DEBT`）に取ってあり、どの決定でも同じ意味である（下の「Overlord と Debt の単位」）。そのため、カードとフェイズの決定が使えるモードは 8 つのうち 7 つで、`modes!` の定数の検査が 8 つ目を拒む。
+行動空間は `Choice::Card(CardId) | Mode(u8) | Stop` で、`Choice::index` は 0 から 791 である。モードが 0 から 7、Stop が 8、カード番号 `c` が `9 + c` になる（A1）。モードと Stop を先に置いたので、`ids.txt` にカードを足しても、どの番号も動かない。カードの数は 783 で、合計は 792 である。テストは最後のカード（番号 782）が 791 になることも確かめるので、番号の付け替えはそこでも落ちる。カード番号は `data/cards/ids.txt` の行で決まり、追記しかできない（F3）。決定の種類 `DecisionKind` は、尋ねたカードの番号と、そのカードの `frames!` の中の位置で、どちらも手で番号を振らない。モード 7 は Debt の返済（`Choice::PAY_DEBT`）、モード 6 は Coffers を使う手（`Choice::SPEND_COFFERS`）に取ってあり、どの決定でも同じ意味である（下の「Overlord と Debt の単位」「使うトークンと支払い」）。そのため、カードとフェイズの決定が使えるモードは 8 つのうち 6 つで、`modes!` の定数の検査が 7 つ目を拒む。モード 5 は、Action フェイズの決定では Villagers を使う手（`Choice::SPEND_VILLAGER`）で、6 つのモードを持つカード（Scrap）の決定ではカードの答えである。
 
 ## 統合の決定
 
@@ -987,7 +987,7 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 | Possession のターンの、操られた人の決定（操る人が答える） | 操られた人（手番のプレイヤー） | 出る。返すのは操られた人の Debt で、使うのはそのターンのコインである |
 | 自身の合法手がない決定（選べる山のない Overlord の選択など） | だれでも | 出ない。決定にならずに効果が終わる（返す手だけの決定を作らない） |
 
-- 数え方: 返す手は、その決定の合法手の最後に1つだけ足す。カードとフェイズの決定自身のモードは 0 から 6 で（`modes!` の検査。財宝の決定の「全部出す」はモード 0）、モード 7 を使わない。テスト `the_last_mode_means_paying_off_debt_at_every_decision_kind`（`selfcheck.rs`）が、両方の手の対局で返る全部の決定（29 の種類）を、そのままの状態と手番のプレイヤーに Debt 1 とコイン 1 以上を与えた状態で歩き、返す手が `offers_debt` の通りにちょうど1回出ることを確かめる。決定自身の答えがモード 7 を使えば、2回出るか、出ないはずの所で出て落ちる。
+- 数え方: 返す手は、その決定の合法手の最後に1つだけ足す。カードとフェイズの決定自身のモードは 0 から 5 で（`modes!` の検査。財宝の決定の「全部出す」はモード 0）、モード 6 と 7 を使わない。テスト `the_last_mode_means_paying_off_debt_at_every_decision_kind`（`selfcheck.rs`）が、両方の手の対局で返る全部の決定（29 の種類）を、そのままの状態と手番のプレイヤーに Debt 1 とコイン 1 以上を与えた状態で歩き、返す手が `offers_debt` の通りにちょうど1回出ることを確かめる。決定自身の答えがモード 7 を使えば、2回出るか、出ないはずの所で出て落ちる。
 - 採らなかった形: (1) `BuyAnswer::PayDebt` のように、決定の答えの型ごとに返す手を足す。Q-0021 の答え B では全部の決定が要るので、全部の答えの型とカードに同じ枝が要る。(2) 返す手に新しい番号を足す（行動空間 793）。行動空間の形が変わる。今の番号 0（`PAY_DEBT_MODE`）は、財宝の決定の「全部出す」（モード 0）と Sentry の「廃棄する」（モード 0）とぶつかる。統括の判断で、モード 7 を取り置いた。
 - `Rules::auto_single` と A1: 返す手が出る決定は合法手が2つ以上なので、実行のループは自分で答えず、呼び出し側に返す。決定自身の答えが1つしかなくても返す。返した後で Debt かコインが 0 になり、決定自身の答えが1つだけになれば、ループはそれを自分で答える。A1 の決まり（ターンの最初の決定を返す）は変わらない。返す手は決定を増やすだけで、どのターンにも Action フェイズの決定がある性質は変わらないので、`step` は2ターン以内に戻る。
 - 買うこと: コストの Debt の部分は、そのターンの操る人（`Turn::controller`、ふだんは手番のプレイヤー）の Debt になる。コインと Potion の部分は今までどおり払う。手番のプレイヤーが Debt を持つ間、購入の決定は札も Event も出さない（Stop と返す手だけ）。Debt を持ったままターンを終えてよい。
@@ -1700,3 +1700,16 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 - 自己検査のプール 53（`PROSPERITY_POOL`）: プール 42 と 41 の札の全部と、この 12 枚。52 までのプールの対局は変わらない。
 - 独立の記録（`ProsperityRecord`、`selfcheck/prosperity.rs`）: Monument と Bishop の勝利点トークンを選択とログから数える（比べるのは `TrashRecord`）。Bank のコインを場の財宝の印刷された種別から、Monument、Worker's Village、City、Magnate のカウンターと手札の枚数を、札の宣言と別に書いた値から比べる。Expand、Anvil、Forge の獲得のコストと、Vault のコインと、Rabble が公開させた札のうち捨てた札を、ログの札から比べる。
+
+## 使うトークンと支払い
+
+持ち物は `Tokens` にある。`coffers` と `villagers` は `u16` の数で、-1 Card、-1 コイン、旅トークンは `marks` の1ビットずつである。どれも公開で、観測はそのまま持つ。Possession のターンも、持ち主は変わらない。
+
+- 増やす、置く、裏返す: `Counter` の手順。カードの動詞は `add_coffers`、`add_villagers`、`remove_coffers`（コインを得ずに取り除く）、`give_minus_card`、`give_minus_coin`、`flip_journey`（`card.rs`）。読むのは `State::coffers`、`villagers`、`has_minus_card`、`has_minus_coin`、`journey_face_down`。
+- 使う手: `Frame::legal` が、決定自身の合法手の後に、Villagers（Action フェイズの決定だけ）、Coffers（`turn::offers_coffers`）、Debt の順で足す。`Choice::is_token_move(kind)` が、決定を進めずに状態を変える手かを言う。自己検査の記録は、この関数でこれらの手を飛ばすか数える。
+- コインを得る所は `turn::gain_coins` の1つで、-1 コインのトークンはそこが読む。
+- -1 Card のトークンは `Step::Draw` が読む。シャッフルを求める前に外すので、窓の下で手順がもう一度動いても2度は効かない。何枚かになるまで引くカードは `Plan::draw_up` を使う（Library、Jack of All Trades、First Mate、Way of the Owl）。
+- Baker のある対局は、準備で各プレイヤーが Coffers 1 を持つ（`setup.rs`）。
+- 合法手の上限: 種類 63、ランドスケープ 6、モード 8、Stop の 78 で、`Legal::MAX`（128）は変わらない。
+- 独立の記録（`selfcheck/tokens.rs` の `TokenRecord`）: 使う手と公開のログから、各プレイヤーの Coffers と Villagers（得た数から使った数を引く）と、-1 Card のトークン（Relic の後に置かれ、引いたら外れ、ターンの終わりの次の手札が1枚少ない）を数え、1手ごとに状態と比べる。今のカードは Villagers と -1 コインのトークンを与えないので、この2つは kit のテストだけが確かめる。
+

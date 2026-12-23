@@ -534,12 +534,14 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// `p` gets `n` Villagers ("+n Villagers"). Spending them is the engine's.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn add_villagers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::Villagers(p, n)))
     }
 
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
     /// `State::coffers`.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn remove_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::RemoveCoffers(p, n)))
     }
@@ -551,12 +553,14 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// `p` gets their -1 coin token (Ball, Bridge Troll). The next coins take it off.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn give_minus_coin(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::MinusCoin(p)))
     }
 
     /// Turns `p`'s Journey token over (Ranger, Giant, Pilgrimage). Plan a `then` after it and read
     /// `State::journey_face_down` there for the face it shows.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn flip_journey(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::FlipJourney(p)))
     }

@@ -340,6 +340,7 @@ impl State {
         self.tokens[p.index()].marks & Tokens::MINUS_COIN != 0
     }
 
+    #[allow(dead_code, reason = "a read for the card units that wait for the tokens")]
     pub(crate) fn journey_face_down(&self, p: Player) -> bool {
         self.tokens[p.index()].marks & Tokens::JOURNEY_DOWN != 0
     }

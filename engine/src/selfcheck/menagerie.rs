@@ -232,9 +232,11 @@ impl MenagerieRecord {
         let spent =
             u8::from(matches!((d.kind.asker, d.kind.step, c), (Asker::Turn(Phase::Action), 0, Choice::Card(_))));
         let silvers = |s: &State| s.slot_of(id::SILVER).map_or(0, |k| s.count(Loc::Supply, k));
-        // Paying off Debt takes a coin, and the step can run on to what was being asked.
+        // A token move changes a counter, and the step can run on to what was being asked.
         let paid = u16::from(c == Choice::PAY_DEBT);
-        let has = (s.turn.actions + spent, s.turn.buys, s.turn.coins + paid, silvers(s));
+        let coffers = u16::from(c == Choice::SPEND_COFFERS);
+        let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
+        let has = (s.turn.actions + spent - villager, s.turn.buys, s.turn.coins + paid - coffers, silvers(s));
         let due = (
             before.turn.actions + gives.actions,
             before.turn.buys + gives.buys,

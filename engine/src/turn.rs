@@ -310,13 +310,17 @@ pub(crate) enum Counter {
     VpTokens(Player, i8),
     /// Coffers and Villagers a player gets; in a possessed turn too they stay with that player.
     Coffers(Player, u8),
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
     Villagers(Player, u8),
     /// Coffers removed without the coin (Butcher), never under 0.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
     RemoveCoffers(Player, u8),
     /// The -1 Card and -1 coin tokens put on a player; one already there stays one.
     MinusCard(Player),
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
     MinusCoin(Player),
     /// The Journey token turns over.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
     FlipJourney(Player),
 }
 

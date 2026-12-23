@@ -11,8 +11,8 @@ use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Sel
 use crate::ids::{CardId, Cost, Player, Slot, Types};
 use crate::state::{Inline, Pending, State, STACK_CAP};
 use crate::turn::{
-    offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
-    Treasures, TurnKind, When, Window,
+    offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
+    EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, Window,
 };
 use crate::zones::{Counts, Loc, PlayRef};
 
@@ -83,6 +83,9 @@ pub(crate) struct Counters {
     pub buys: i64,
     pub coins: i64,
     pub debt: i64,
+    pub coffers: i64,
+    pub villagers: i64,
+    pub minus_card: bool,
     pub hand: i64,
     /// Deck and discard pile together: what the player can draw.
     pub to_draw: i64,
@@ -98,6 +101,9 @@ impl Counters {
             buys: t.buys.into(),
             coins: t.coins.into(),
             debt: s.tokens[p.index()].debt.into(),
+            coffers: s.tokens[p.index()].coffers.into(),
+            villagers: s.tokens[p.index()].villagers.into(),
+            minus_card: s.has_minus_card(p),
             hand: size(Loc::Hand(p)),
             to_draw: size(Loc::Deck(p)) + size(Loc::Discard(p)),
             tavern: size(Loc::Tavern(p)),
