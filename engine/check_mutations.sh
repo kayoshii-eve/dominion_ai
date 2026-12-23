@@ -2667,6 +2667,26 @@ expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" 
 expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
   "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
   "hideout_scholar_and_old_witch_are_followed"
+# Unit T: where a moved card goes.
+expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
+  "edit src/cards/prosperity/watchtower.rs 's/Where::Trash => TakeTo::Trash,/Where::Trash => TakeTo::DeckTop,/'" \
+  "cards::prosperity::watchtower::"
+expect watchtower_offered_once_the_card_has_left "test result: FAILED" \
+  "edit src/cards/prosperity/watchtower.rs 's/Some\(\|_, f\| f\.lies\);/Some(\|_, _\| true);/'" \
+  "cards::prosperity::watchtower::"
+expect den_of_sin_gained_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/nocturne/den_of_sin.rs 's/const GAINED_TO: GainTo = GainTo::Hand;/const GAINED_TO: GainTo = GainTo::Discard;/'" \
+  "cards::nocturne::den_of_sin::"
+expect tunnel_shown_for_no_gold "test result: FAILED" \
+  "edit src/cards/hinterlands/tunnel.rs 's/p\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
+  "cards::hinterlands::tunnel::"
+expect a_window_keeps_sight_of_a_card_that_left "test result: FAILED" \
+  "edit src/turn.rs 's/\n    lose_sight\(s, owner, m\);//'" \
+  "cards::prosperity::watchtower::"
+expect a_discard_s_waiting_card_left_unseen "test result: FAILED" \
+  "edit src/turn.rs 's/\n            \| Step::DiscardFromDeck \{ \.\. \}//'" \
+  "a_vassal_waits_over_the_window"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
