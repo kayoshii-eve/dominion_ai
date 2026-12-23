@@ -71,6 +71,9 @@ impl GroupRecord {
             }
         }
         for t in started {
+            // The turn before has passed, and its start-of-turn window with it, though no step may
+            // have ended between the two (a turn in which nothing is asked).
+            self.give_back();
             let wrong = self.started(s, t);
             if wrong.is_some() {
                 return wrong;
@@ -83,12 +86,17 @@ impl GroupRecord {
         if (asker.is_some() && s.turn.phase == Phase::Start) || asker == Some(Asker::Card(id::ARCHIVE)) {
             return None;
         }
+        self.give_back();
+        [Player::P0, Player::P1].into_iter().find_map(|p| self.zones_differ(s, p))
+    }
+
+    /// The start-of-turn windows that were open have closed: each group has given what it gives.
+    fn give_back(&mut self) {
         for p in std::mem::take(&mut self.starting) {
             for g in &mut self.groups[p.index()] {
                 g.taken += if g.card == id::GEAR { g.left() } else { g.left().min(1) };
             }
         }
-        [Player::P0, Player::P1].into_iter().find_map(|p| self.zones_differ(s, p))
     }
 
     /// Reads one act. The first of them that sets aside what its card may not: more than three cards
@@ -185,5 +193,52 @@ impl GroupRecord {
                 s.size(Loc::Hand(p))
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::Counters;
+    use crate::selfcheck::kit::*;
+
+    /// A turn in which nothing is asked passes within the step that begins it: the next step that
+    /// ends does so in the start-of-turn window of the turn after. The first turn's Gear has given
+    /// its cards back by then, and one that has not is reported.
+    #[test]
+    fn a_turn_that_passes_within_a_step_has_given_its_cards_back() {
+        let mut g = Game::new(&["Gear"]);
+        g.arrange(P0, &[id::GEAR, id::ESTATE, id::CURSE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::GEAR);
+        for c in [id::ESTATE, id::CURSE] {
+            g.play(c);
+        }
+        g.close(id::GEAR);
+        g.next_turn();
+        let waits = g.s;
+        g.next_turn();
+        assert_eq!((waits.pending.groups().len(), g.s.pending.groups().len()), (1, 0));
+        let turn = |player, of: &State| Started {
+            player,
+            pending: of.pending,
+            in_play: [Player::P0, Player::P1].map(|p| of.zones.in_play(p)),
+            number: of.turn.number,
+            has: Counters::of(of),
+        };
+        let mut asks = g.s;
+        asks.turn.phase = Phase::Start;
+        assert!(asks.decision().is_some(), "the step ends in a start-of-turn window");
+        for (later, says) in [(&g.s, None), (&waits, Some("started a turn with"))] {
+            let mut r = GroupRecord::of(&waits).expect("a game with Gear");
+            let log = [
+                Entry::Played { player: P0, card: id::GEAR, how: Play::Entered },
+                Entry::Moved { player: P0, verb: Verb::GroupAside, count: 2, cards: Vec::new(), top: None },
+            ];
+            assert_eq!(r.differs(&asks, &log, &[turn(P0, &waits)]), None);
+            let found = r.differs(&asks, &[], &[turn(P0, later)]);
+            assert_eq!(found.is_some(), says.is_some(), "{found:?}");
+            assert!(found.is_none_or(|e| says.is_some_and(|w| e.contains(w))));
+        }
     }
 }

@@ -2254,6 +2254,9 @@ expect wall_from_the_fifteenth_card "test result: FAILED" \
 expect wolf_den_counts_pairs "test result: FAILED" \
   "edit src/cards/empires/wolf_den.rs 's/n == 1/n <= 2/'" \
   "cards::empires::wolf_den::"
+expect group_record_gives_back_when_the_next_turn_starts "test result: FAILED" \
+  "edit src/selfcheck/groups.rs 's/^            self\.give_back\(\);\n//m'" \
+  "selfcheck::groups::"
 expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
   "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
   "selfcheck_runs_clean_with_the_scoring_landmarks"

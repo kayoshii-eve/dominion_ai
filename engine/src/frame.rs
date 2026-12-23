@@ -92,7 +92,7 @@ pub(crate) struct Counters {
 }
 
 impl Counters {
-    fn of(s: &State) -> Counters {
+    pub(crate) fn of(s: &State) -> Counters {
         let (t, p) = (&s.turn, s.turn.player);
         let size = |loc| i64::from(s.size(loc));
         Counters {
