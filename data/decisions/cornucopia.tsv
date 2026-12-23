@@ -6,7 +6,8 @@ Courser	1	player	own	play	mode	modes	2	2	no	two different of four; resolved in l
 Demesne	1				none								Cornucopia & Guilds rulebook 2024 p4-9 (face and note)	
 Fairgrounds	1				none								Cornucopia & Guilds rulebook 2024 p4-9 (face and note)	
 Farmhands	1	player	any	gain	one	hand	0	1		an Action or Treasure to set aside face up; it must be played next turn	next turn plans; where this gain happens (any turn)		Cornucopia & Guilds rulebook 2024 p4 (face and note)	
-Farmhands	2	player	own	start-of-turn	turn-order	effects due together	1	1	yes	playing the set-aside card among other start-of-turn effects	other effects due; hand		Cornucopia & Guilds rulebook 2024 p4 (face and note)	
+Farmhands	2	player	any	gain	turn-order	effects due together	1	1	yes	setting aside among other effects on this gain (a card drawn first can be set aside)	other effects on the gain		Cornucopia & Guilds rulebook 2024 p4 (face and note)	
+Farmhands	3	player	own	start-of-turn	turn-order	effects due together	1	1	yes	playing the set-aside card among other start-of-turn effects	other effects due; hand		Cornucopia & Guilds rulebook 2024 p4 (face and note)	
 Ferryman	1	player	own	play	one	hand	1	1		discard one card after drawing 2	Actions left; top of discard is public; discard triggers		Cornucopia & Guilds rulebook 2024 p5 (face and note)	
 Ferryman	2	player	any	gain	turn-order	effects due together	1	1	yes	gaining the set-aside pile card among other effects on this gain	other effects on the gain; which card is on that pile		Cornucopia & Guilds rulebook 2024 p5 (face and note)	the pile itself is a set-up choice made at random, not by a player
 Hamlet	1	player	own	play	one	hand	0	1		may discard one card for +1 Action	Actions needed; the +1 Buy discard follows		Cornucopia & Guilds rulebook 2024 p5 (face and note)	

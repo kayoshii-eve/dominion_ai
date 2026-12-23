@@ -11,7 +11,7 @@ Herbalist	2	player	own	cleanup	turn-order	effects due together	1	1	yes	order amo
 Philosopher's Stone	1				none						value read from deck plus discard at play time: the play order of Treasures and draws is the frame decision		Alchemy rulebook 2021 p5 (face and note)	
 Possession	1	player	any	between-turns	turn-order	effects due together	1	1	yes	only when several extra turns wait	which extra turns wait		Alchemy rulebook 2021 p6 (face and note)	Outpost goes first; order with extra turns of other sets follows the 2023 errata; the decisions of the possessed turn are the possessor's and belong to every card row
 Possession	2	player	others	end-of-turn	turn-order	effects due together	1	1	yes	return of the set-aside trashed cards among other end-of-turn effects (chooser is the possessor)	other effects due at end of that turn		Alchemy rulebook 2021 p6 (face and note)	rulebook gives the timing; the free order comes from the Japanese wiki via docs/rules/turn-structure.md step 11
-Potion	1				none								Alchemy rulebook 2021 p4-7 (face and note)	
+Potion	1				none								basic card: no choice on it; its face was not opened	
 Scrying Pool	1	player	own	play	mode	modes	1	1		own top card: discard or put back	the card seen; draws that follow immediately; deck size		Alchemy rulebook 2021 p7 (face and note)	
 Scrying Pool	2	player	own	play	mode	modes	1	1		the other player's top card: discard or put back	the card seen; the other player's deck		Alchemy rulebook 2021 p7 (face and note)	
 Transmute	1	player	own	play	one	hand	1	1		any card to trash; each type gives its gain	types of each option; Duchy, Gold, Transmute piles; trash triggers		Alchemy rulebook 2021 p7 (face and note)	

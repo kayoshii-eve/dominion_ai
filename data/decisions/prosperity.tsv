@@ -9,7 +9,7 @@ City	1				none								Prosperity rulebook 2022 p4-7 (face and note)
 Clerk	1	other	others	play	one	hand	1	1		with 5 or more cards: one card onto own deck	that Clerk is resolving; own next turn		Prosperity rulebook 2022 p4 (face and note)	
 Clerk	2	player	own	start-of-turn	react	hand	0	1		may play Clerk from hand, no Action used; repeatable per copy	other start-of-turn effects due; the other player's hand size		Prosperity rulebook 2022 p4 (face and note)	
 Collection	1				none								Prosperity rulebook 2022 p4-7 (face and note)	
-Colony	1				none								Prosperity rulebook 2022 p4-7 (face and note)	
+Colony	1				none								basic card: no choice on it; its face was not opened	
 Crystal Ball	1	player	own	play	mode	modes	1	1		trash, discard, play (Action or Treasure only) or leave on top	the card seen; phase (no extra Action plays in Buy); coins so far; draws to come		Prosperity rulebook 2022 p4 (face and note)	
 Expand	1	player	own	play	one	hand	1	1		any card to trash	what each allows to gain; trash triggers		Prosperity rulebook 2022 p5 (face and note)	
 Expand	2	player	own	play	pile	supply	1	1		cost up to $3 more than the trashed card	the trashed card		Prosperity rulebook 2022 p5 (face and note)	
@@ -25,7 +25,7 @@ Mint	1	player	own	play	one	hand	0	1		reveal a Treasure to gain a copy; may decli
 Mint	2	player	own	gain	turn-order	effects due together	1	1	yes	trashing the Treasures in play among other effects on this gain	other effects on the gain; trash triggers of those Treasures		Prosperity rulebook 2022 p6 (face and note)	
 Monument	1				none								Prosperity rulebook 2022 p4-7 (face and note)	
 Peddler	1				none						cost in the Buy phase falls with Actions in play		Prosperity rulebook 2022 p6 (face and note)	
-Platinum	1				none								Prosperity rulebook 2022 p4-7 (face and note)	
+Platinum	1				none								basic card: no choice on it; its face was not opened	
 Quarry	1				none								Prosperity rulebook 2022 p4-7 (face and note)	
 Rabble	1	other	others	play	order	revealed	0	3	yes	Actions and Treasures are discarded (the order of discarding)	top of discard is public; discard triggers		Prosperity rulebook 2022 p6 (face and note)	
 Rabble	2	other	others	play	order	revealed	0	3	yes	the rest goes back on the deck in any order	own next draws		Prosperity rulebook 2022 p6 (face and note)	
