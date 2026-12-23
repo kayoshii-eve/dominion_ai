@@ -2349,7 +2349,7 @@ expect listener_record_counts_no_market_square "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
   "selfcheck::tests::the_listener_record_reports_each_difference"
 expect ball_is_listed_and_never_drawn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\"Banquet\", \"Ball\"\];/\"Banquet\", \"Banquet\"];/'" \
+  "edit src/selfcheck.rs 's/(&MENAGERIE_EVENTS,\n\s*\),\n\s*&\[)\"Ball\"\]/\${1}\"Delve\"]/'" \
   "selfcheck::tests::the_token_pool_draws_ball"
 expect observation_shows_no_minus_card_token "test result: FAILED" \
   "edit src/observe.rs 's/self\.masked\.has_minus_card\(p\)/false/'" \
