@@ -333,7 +333,7 @@ expect card_runs_a_hook_through_the_registry "error[E0624]" \
 expect reaction_pins_the_attacker "error[E0308]" \
   "edit src/cards/dominion/moat.rs 's/p.unaffected\(f.player, attack\);/p.at_next_turn(attack, Hold);/; s/frames!\(Moat => enum Frame \{\}\);/#[derive(Clone, Copy, PartialEq, Eq, Debug)]\npub(crate) struct Hold;\n\nimpl Later<Moat> for Hold {\n    fn resume(self, h: Hook<'\"'\"'_, Moat>, f: Fired) {}\n}\n\nframes!(Moat => enum Frame { later Hold(Hold) });/'"
 expect after_without_a_step "error[E0599]" \
-  "edit src/cards/dominion/library.rs 's/p.draw\(self.owner, 1\).after\(Drew \{ owner: self.owner \}\);/p.after(Drew { owner: self.owner });/'"
+  "edit src/cards/dominion/library.rs 's/p.draw_up\(self.owner, 1\).after\(Drew \{ owner: self.owner \}\);/p.after(Drew { owner: self.owner });/'"
 expect unsafe_in_a_card "usage of an \`unsafe\` block" \
   "edit src/cards/dominion/village.rs 's/let mut p = h.plan\(\);/let _ = unsafe { core::mem::zeroed::<u8>() };\n    let mut p = h.plan();/'"
 expect plays_without_declaring "error[E0599]" \
@@ -395,7 +395,7 @@ expect debt_does_not_refuse_buys "test result: FAILED" \
   "edit src/turn.rs 's/if t.buys == 0 \|\| tokens.debt > 0 \{/if t.buys == 0 {/'" \
   no_card_is_bought_while_in_debt
 expect payment_ends_the_decision "test result: FAILED" \
-  "edit src/frame.rs 's/pay_off_debt\(s\);\n            return Ok\(Answered::Stays\);/pay_off_debt(s);\n            return Ok(Answered::Done);/'" \
+  "edit src/frame.rs 's/(_ => pay_off_debt\(s\),\n            \}\n            return Ok\(Answered::)Stays/\$1Done/'" \
   debt_is_paid_at
 expect payment_offered_with_no_other_answer "test result: FAILED" \
   "edit src/frame.rs 's/if !out.is_empty\(\) \&\& self.asking/if self.asking/'" \
@@ -1708,7 +1708,7 @@ expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
   "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _, bought: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
   "cards::adventures::trade::"
 expect record_keeps_a_guide_that_left_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 8\]/MOVES_ITSELF: [CardId; 7]/'" \
+  "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 9\]/MOVES_ITSELF: [CardId; 8]/'" \
   "a_play_of_a_card_that_put_itself_on_the_mat"
 expect trade_gains_one_silver "test result: FAILED" \
   "edit src/cards/adventures/trade.rs 's/0\.\.trashed \{/0..trashed.min(1) {/'" \
