@@ -1,7 +1,8 @@
 //! What comes in a step beside the card another record counts: the moves and counters of the Boons
-//! and Hexes received, what a card they trash does and the Market Square
-//! that answers it, the Gold a gained Skulk brings,
-//! and Conclave's Action. The records that
+//! and Hexes received, the trash of a gained card by a Watchtower, what a card either trashes does,
+//! the Gold a Market Square, a Tunnel or a gained Skulk brings, and Conclave's Action. Each of them
+//! can come in a window that opens between two gains of another card, so they are read here once,
+//! whatever opened the window, and no record allows for one of them by itself. The records that
 //! count a hand, the counters of the turn, trashes or gains take it from here, each step once, and
 //! read the public log without these moves (`docs/rules/cards/nocturne.md`).
 
@@ -60,7 +61,14 @@ const MOVES: [(CardId, &[Moves]); 14] = [
     (id::WAR, &[moves(Verb::Trash, 1, 0, -1)]),
 ];
 
-/// The moves a card makes when a Boon or Hex trashes it (`docs/rules/cards/dark_ages.md`).
+/// The moves of an effect that a choice in a window starts: a Watchtower's trash, whose card no
+/// record has counted as kept, and the Reactions that bring a Gold.
+const WATCHTOWER: &[Moves] = &[moves(Verb::Trash, 1, 0, 0)];
+const MARKET_SQUARE: &[Moves] =
+    &[Moves { card: Some(id::MARKET_SQUARE), ..moves(Verb::Discard, 1, -1, 1) }, gain(id::GOLD)];
+const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
+
+/// The moves a card makes when a Boon, a Hex or a Watchtower trashes it (`docs/rules/cards/dark_ages.md`).
 const TRASHED: [(CardId, Moves); 4] = [
     (id::RATS, Moves { required: false, ..draw(1) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
@@ -80,8 +88,8 @@ pub(super) struct Added {
     pub(super) token: bool,
 }
 
-/// A Boon or Hex received, or a card gained that brings another, with the moves it has still to
-/// make.
+/// A Boon or Hex received, an effect a choice in a window started, or a card trashed or gained that
+/// brings another, with the moves it has still to make.
 #[derive(Clone, Debug)]
 struct Open {
     by: CardId,
@@ -111,8 +119,6 @@ pub(super) struct Beside {
     next_rivers: Option<[u16; Player::COUNT]>,
     /// The card that asked for the choice of the step.
     asked: Option<CardId>,
-    /// The latest card trashed was so by a Boon or Hex: a Market Square can answer it.
-    fate_trashed: bool,
     /// Conclave's Actions to come: where each waits on the stack.
     conclaves: Vec<usize>,
     /// How many of them waited on the stack before the step, and wait on it after it.
@@ -127,15 +133,19 @@ impl Beside {
         if c.is_token_move(d.kind) {
             return;
         }
+        // A Watchtower's answer gains nothing: the gains of the step are what waited under its window.
         self.asked = match d.kind.asker {
-            Asker::Card(by) => Some(by),
-            Asker::Turn(_) => None,
+            Asker::Card(by) if by != id::WATCHTOWER => Some(by),
+            _ => None,
         };
-        let window = matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 1;
-        if window && self.fate_trashed && c == Choice::Card(id::MARKET_SQUARE) {
-            let shown = Moves { card: Some(id::MARKET_SQUARE), ..moves(Verb::Discard, 1, -1, 1) };
-            let to_come = vec![shown, gain(id::GOLD)];
-            self.open.push(Open { by: id::MARKET_SQUARE, player: d.subject, to_come, place: None });
+        let started = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 1, Choice::Card(id::MARKET_SQUARE)) => Some((id::MARKET_SQUARE, MARKET_SQUARE)),
+            (Asker::Turn(_), 1, Choice::Card(id::TUNNEL)) => Some((id::TUNNEL, TUNNEL)),
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => Some((id::WATCHTOWER, WATCHTOWER)),
+            _ => None,
+        };
+        if let Some((by, to_come)) = started {
+            self.open.push(Open { by, player: d.subject, to_come: to_come.to_vec(), place: None });
         }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
@@ -180,14 +190,10 @@ impl Beside {
                 }
                 Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
                     self.close(s, false)?;
-                    self.fate_trashed = false;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
-                    let trashes = matches!(verb, Verb::Trash | Verb::TrashFromDeck);
-                    self.fate_trashed &= !trashes;
                     if self.takes(before, *player, *verb, *count, cards) {
                         taken.push(i);
-                        self.fate_trashed |= trashes;
                     }
                 }
                 _ => {}

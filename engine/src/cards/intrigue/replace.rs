@@ -75,11 +75,9 @@ impl After<Replace> for Gained {
     fn resume(self, h: Hook<'_, Replace>, did: Outcome) {
         let Some(card) = did.card.filter(|_| did.moved > 0) else { return };
         let owner = self.me.owner();
-        let s = h.state();
-        let types = s.types_of(card);
-        let lies = s.count(Loc::Discard(owner), card) > 0;
+        let types = h.state().types_of(card);
         let mut p = h.plan();
-        if lies && (types.has(Types::ACTION) || types.has(Types::TREASURE)) {
+        if did.lies() && (types.has(Types::ACTION) || types.has(Types::TREASURE)) {
             p.discard_to_deck_shown(owner, card, 1);
         }
         if types.has(Types::VICTORY) {
@@ -182,5 +180,24 @@ mod tests {
         }
         let g = trashed(id::UNIVERSITY);
         assert!(g.legal().contains(&card(id::FAMILIAR)) && g.legal().contains(&card(id::SILVER)));
+    }
+
+    /// A Watchtower that moved the gained card leaves nothing for Replace to move: an older copy in
+    /// the discard pile stays.
+    #[test]
+    fn a_watchtower_that_moves_the_gained_card_leaves_the_older_copy() {
+        for (mode, at) in [(0, Loc::Trash), (1, Loc::Deck(P0))] {
+            let mut g = Game::new(&["Replace", "Watchtower"]);
+            let hand = [id::REPLACE, id::ESTATE, id::WATCHTOWER];
+            g.arrange(P0, &hand, &[id::COPPER; 5], &[], &[id::SILVER]);
+            g.action_phase();
+            g.play(id::REPLACE);
+            g.step(card(id::ESTATE));
+            g.step(card(id::SILVER));
+            let before = g.count(at, id::SILVER);
+            g.step(card(id::WATCHTOWER));
+            g.step(Choice::Mode(mode));
+            assert_eq!((g.count(at, id::SILVER), g.count(Loc::Discard(P0), id::SILVER)), (before + 1, 1), "{at:?}");
+        }
     }
 }

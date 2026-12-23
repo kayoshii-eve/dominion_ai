@@ -616,7 +616,7 @@ impl Holds for EngineFrame {
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _ }, shown } => {
                 if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }

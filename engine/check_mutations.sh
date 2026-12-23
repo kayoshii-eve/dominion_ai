@@ -1011,7 +1011,7 @@ expect vagrant_leaves_victory_cards "test result: FAILED" \
   "edit src/cards/dark_ages/vagrant.rs 's/Types::VICTORY\]/Types::TREASURE]/'" \
   "cards::dark_ages::vagrant::"
 expect wandering_minstrel_shows_the_order_put_back "test result: FAILED" \
-  "edit src/cards/dark_ages/wandering_minstrel.rs 's/self\.owner, card, self\.at, self\.n\)/self.owner, card, self.at, self.at + 1)/'" \
+  "edit src/cards/dark_ages/wandering_minstrel.rs 's/owner, card, at, shown\)/owner, card, at, at + 1)/'" \
   "cards::dark_ages::wandering_minstrel::"
 expect owed_record_blind_to_the_counts "test result: FAILED" \
   "edit src/selfcheck.rs 's/if held != owed \{/if held.len() > 9 && owed.len() > 9 {/'" \
@@ -1195,7 +1195,7 @@ expect wheelwright_gains_any_type "test result: FAILED" \
   "edit src/cards/hinterlands/wheelwright.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && //'" \
   "cards::hinterlands::wheelwright::"
 expect witchs_hut_curses_for_one_action "test result: FAILED" \
-  "edit src/cards/hinterlands/witch_s_hut.rs 's/self\.action && h/h/'" \
+  "edit src/cards/hinterlands/witch_s_hut.rs 's/Types::ACTION\) == 2/Types::ACTION) >= 1/'" \
   "cards::hinterlands::witch_s_hut::"
 expect jack_fills_to_four "test result: FAILED" \
   "edit src/cards/hinterlands/jack_of_all_trades.rs 's/5u16\.saturating_sub/4u16.saturating_sub/'" \
@@ -2571,9 +2571,6 @@ expect token_record_misses_a_card_that_draws_one "test result: FAILED" \
 expect token_record_reads_an_older_clean_up "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/ \|\| s\.turn\.phase == Phase::Cleanup;/;/'" \
   "a_clean_up_that_discards_nothing_and_stops_reads_the_card_token"
-expect listener_record_counts_no_market_square "test result: FAILED" \
-  "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
-  "selfcheck::tests::the_listener_record_reports_each_difference"
 expect ball_is_listed_and_never_drawn "test result: FAILED" \
   "edit src/selfcheck.rs 's/\"Sea Trade\",\n        \"Ball\",/\"Sea Trade\",\n        \"Delve\",/'" \
   "selfcheck::tests::the_token_pool_draws_ball"
@@ -2706,8 +2703,17 @@ expect beside_without_a_trashed_card_s_moves "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/TRASHED\.iter\(\)\.filter/TRASHED[..0].iter().filter/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_the_market_square "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/if window && self\.fate_trashed/if false \&\& window \&\& self.fate_trashed/'" \
+  "edit src/selfcheck/beside.rs 's/=> Some\(\(id::MARKET_SQUARE, MARKET_SQUARE\)\)/=> None/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_the_tunnel "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> Some\(\(id::TUNNEL, TUNNEL\)\)/=> None/'" \
+  "what_a_window_between_two_gains_brings_is_not_the_effect_s"
+expect beside_without_the_watchtower "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> Some\(\(id::WATCHTOWER, WATCHTOWER\)\)/=> None/'" \
+  "what_a_window_between_two_gains_brings_is_not_the_effect_s"
+expect a_gain_after_a_watchtower_s_answer_taken_for_its_own "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ if by != id::WATCHTOWER => / => /'" \
+  "what_a_window_between_two_gains_brings_is_not_the_effect_s"
 expect beside_asks_for_a_third_port "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ if by\.is_some\(\) && !second_port / if by.is_some() \&\& (true || second_port) /'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
@@ -2738,9 +2744,6 @@ expect the_window_at_a_turn_s_end_taken_for_the_turn "test result: FAILED" \
 expect a_hex_after_demand_s_gain_not_seen "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/most == 0 \|\| hexed \|\|/most == 0 || hexed \&\& false ||/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
-expect a_market_square_after_a_hex_counted_for_the_purchase "test result: FAILED" \
-  "edit src/selfcheck/listeners.rs 's/self\.squares -= 1;/self.squares -= 0;/'" \
-  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 
 # A Hunting Lodge followed twice: its second Actions not counted, or not to come.
 expect a_menagerie_from_the_discard_pile_counted_as_a_draw "test result: FAILED" \
@@ -2763,6 +2766,13 @@ expect a_cursed_village_that_stopped_at_five_passed "test result: FAILED" \
 expect the_next_hand_counted_as_shepherd_s_draws "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/\| Entry::Moved \{ verb: Verb::Cleanup, \.\. \}\)/)/'" \
   "shepherd_s_draws_end_where_the_clean_up_begins"
+
+expect shepherd_s_draws_read_before_the_windows_of_its_discards "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/if whens\.into_iter\(\)/if false \&\& whens.into_iter()/'" \
+  "shepherd_s_draws_come_after_the_windows_of_its_discards"
+expect shepherd_draws_no_card_that_a_window_brought "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/there \+ moved\(Verb::Gain\)/there/'" \
+  "shepherd_s_draws_come_after_the_windows_of_its_discards"
 
 expect a_card_shepherd_drew_too_many_passed "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/let right = drawn == want \|\| drawn > want \&\& /let right = drawn >= want \|\| /'" \
@@ -2890,11 +2900,32 @@ expect tunnel_shown_for_no_gold "test result: FAILED" \
   "edit src/cards/hinterlands/tunnel.rs 's/p\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
   "cards::hinterlands::tunnel::"
 expect a_window_keeps_sight_of_a_card_that_left "test result: FAILED" \
-  "edit src/turn.rs 's/\n    lose_sight\(s, owner, m\);//'" \
+  "edit src/turn.rs 's/ \|\| lies\(s, card, by\)\.is_none\(\) \{/ {/; s/\n    set_by\(s, i, By::gone\);//'" \
   "cards::prosperity::watchtower::"
+expect a_window_keeps_sight_of_a_card_that_was_played "test result: FAILED" \
+  "edit src/turn.rs 's/moving\(s, None, \|s\| (s\.zones\.enter_play\(.*?, chance\))\)/\$1/'" \
+  "a_card_played_from_where_it_was_gained"
+expect replace_moves_an_older_copy "test result: FAILED" \
+  "edit src/cards/intrigue/replace.rs 's/did\.lies\(\) \&\&/did.moved > 0 \&\&/'" \
+  "cards::intrigue::replace::"
+expect wandering_minstrel_still_looks_as_it_discards "test result: FAILED" \
+  "edit src/cards/dark_ages/wandering_minstrel.rs 's/\n        p\.put_back\(owner\);//'" \
+  "cards::dark_ages::wandering_minstrel::"
+expect a_watchtower_due_and_not_offered_record "and is not asked for the Watchtower held" \
+  "edit src/cards/prosperity/watchtower.rs 's/Some\(\|_, f\| f\.lies\);/Some(\|_, _\| false);/'" \
+  "selfcheck_runs_clean_with_moved_cards"
+expect a_watchtower_offered_for_a_card_gone_record "which has gone" \
+  "edit src/cards/prosperity/watchtower.rs 's/Some\(\|_, f\| f\.lies\);/Some(\|_, _\| true);/'" \
+  "a_watchtower_is_not_offered_for_a_card_shuffled_away"
+expect a_market_square_that_brings_two_golds "test result: FAILED" \
+  "edit src/cards/dark_ages/market_square.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let mut p = h.plan(); for _ in 0..2 { p.gain(f.player, gold, GainTo::Discard); }/'" \
+  "selfcheck_runs_clean_with_moved_cards"
 expect a_discard_s_waiting_card_left_unseen "test result: FAILED" \
   "edit src/turn.rs 's/\n            \| Step::DiscardFromDeck \{ \.\. \}//'" \
   "a_vassal_waits_over_the_window"
+expect trigger_record_passes_a_second_gold "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/let more = brought > due/let more = false/'" \
+  "the_trigger_record_reports_each_difference"
 expect second_market_square_never_offered_record "holds another Market Square and is not offered it" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
   "a_second_market_square_is_due"
@@ -2904,6 +2935,12 @@ expect second_market_square_not_offered_over_a_gain_window "holds another Market
 expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
   "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \
   "a_chain_of_market_squares"
+expect waiting_tunnels_left_unmarked_in_the_random_check "the observations differ where the viewer reads no difference" \
+  "edit src/turn.rs 's/by\.put\(Spot::Discard\)\.unseen\(\)/by.put(Spot::Discard)/g'" \
+  "discard_worlds_leak_nothing"
+expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation tells nothing apart" \
+  "edit src/turn.rs 's/by\.put\(Spot::Discard\)\.unseen\(\)/by.put(Spot::Discard)/g'" \
+  "the_number_of_tunnels_waiting"
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"

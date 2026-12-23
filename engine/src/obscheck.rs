@@ -577,9 +577,16 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let event = match s.stack.last() {
         Some(Frame::Engine(EngineFrame::Window(w))) => decision.map(|d| {
             // The other player saw only the top one of cards discarded together, so how many more
-            // of them will ask is not shown.
+            // of them will ask is not shown. Read from the pile and not from the engine's mark on the
+            // window: while a copy there is one the viewer has not seen, this may be it.
             let discards = w.when == When::Discard;
-            let unseen = |g: &Window| discards && matches!(g.about, About::Moved(m) if m.by.is_unseen());
+            let unseen = |g: &Window| match g.about {
+                About::Moved(m) if discards && m.by.player() != viewer => {
+                    let pile = &s.zones.own[m.by.player().index()];
+                    pile.discard.get(m.card) > pile.discard_seen.get(m.card)
+                }
+                _ => false,
+            };
             let waiting = if d.actor == viewer { 0 } else { w.group(s).filter(|g| !unseen(g)).count() };
             (w.when, w.player, waiting)
         }),
@@ -2463,44 +2470,22 @@ fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorl
     for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x7e70_2e00);
         let target = targets[(i / 4) as usize % targets.len()];
-        let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != target && n != "Throne Room").collect();
-        let n = 8.min(names.len());
-        for j in 0..n {
-            let k = j + agent.below((names.len() - j) as u32) as usize;
-            names.swap(j, k);
-        }
-        names.truncate(n);
-        names.push("Throne Room");
-        if target != "Throne Room" {
-            names.push(target);
+        let mut names = eight_beside(&["Throne Room", target], pool, &mut agent);
+        if target == "Throne Room" {
+            names.pop();
         }
         let kingdom = with_ways(&mut agent, &names, pool, &ways);
         let rules = Rules { auto_single: i % 3 == 0 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
         let mut chance = Capped::new(agent.next_u64(), cap(400));
         let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
-        let acts = |s: &State| {
-            let action = |d: Decision| d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
-            s.turn.actions > 0 && s.decision().is_some_and(action)
-        };
-        let (mut left, mut depth) = (agent.below(160), 0);
-        while let Some(d) = real.decision() {
-            if (left == 0 && acts(&real)) || real.turn.number > 400 {
-                break;
-            }
-            left = left.saturating_sub(1);
-            let c = choose(pick, d, &real.legal(), &mut agent);
-            real.step(c, &mut chance).expect("a legal choice");
-            depth += 1;
-        }
-        let Some(d) = real.decision().filter(|_| acts(&real)) else { continue };
+        let (d, depth) = to_an_action(&mut real, pick, &mut agent, &mut chance);
+        let Some(d) = d else { continue };
         let script: Vec<Choice> =
             [id::THRONE_ROOM, CardId::by_name(target).expect("a card")].map(Choice::Card).to_vec();
         let gained = script.iter().all(|&c| {
             let Choice::Card(card) = c else { return false };
-            let Some(k) = real.slot_of(card) else { return false };
-            let gain = Move::Gain(k, GainTo::Hand);
-            real.zones.apply(&real.kinds, d.subject, d.actor, gain, &mut chance).moved == 1
+            gained_to_hand(&mut real, d.subject, d.actor, card, &mut chance)
         });
         if !gained {
             continue;
@@ -2523,6 +2508,96 @@ fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorl
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, r);
+    }
+}
+
+/// `must` after eight others of `pool`, or as many as it has.
+fn eight_beside<'a>(must: &[&'a str], pool: &[&'a str], rng: &mut Rng) -> Vec<&'a str> {
+    let mut names: Vec<&str> = pool.iter().copied().filter(|n| !must.contains(n)).collect();
+    let n = 8.min(names.len());
+    for j in 0..n {
+        let k = j + rng.below((names.len() - j) as u32) as usize;
+        names.swap(j, k);
+    }
+    names.truncate(n);
+    names.extend(must);
+    names
+}
+
+/// Plays on to a decision drawn at random (up to 159 decisions in) and from there to the next Action
+/// decision with an Action left, which it returns with the number of decisions taken.
+fn to_an_action(s: &mut State, pick: Agent, agent: &mut Rng, chance: &mut Capped) -> (Option<Decision>, u64) {
+    let acts = |s: &State| {
+        let action = |d: Decision| d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
+        s.turn.actions > 0 && s.decision().is_some_and(action)
+    };
+    let (mut left, mut depth) = (agent.below(160), 0);
+    while let Some(d) = s.decision() {
+        if (left == 0 && acts(s)) || s.turn.number > 400 {
+            break;
+        }
+        left = left.saturating_sub(1);
+        let c = choose(pick, d, &s.legal(), agent);
+        s.step(c, chance).expect("a legal choice");
+        depth += 1;
+    }
+    (s.decision().filter(|_| acts(s)), depth)
+}
+
+/// `p`, whose turn `ctl` plays, gains `card` into the hand, in public. False when none is left.
+fn gained_to_hand(s: &mut State, p: Player, ctl: Player, card: CardId, chance: &mut Capped) -> bool {
+    let Some(k) = s.slot_of(card) else { return false };
+    s.zones.apply(&s.kinds, p, ctl, Move::Gain(k, GainTo::Hand), chance).moved == 1
+}
+
+/// `pairs` pairs of worlds in which the other player discards several cards at once, some of which
+/// act when discarded. The viewer sees one of the cards and that a question is asked, and may not
+/// learn how many more will ask: the pairs above reach two such worlds under one top card about once
+/// in ten thousand, even in kingdoms of cards that discard. The kingdom holds Militia, one card of
+/// the pool with an effect of its own when discarded, and eight others. The game is played as for
+/// `throne_worlds`; the player to act gains a Militia and is the viewer, and the other player gains
+/// three of the cards, whose places both worlds then deal at random with the rest of that player's
+/// hidden cards. Both worlds play Militia first and go on as in `two_worlds`, with its checks.
+pub fn discard_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+    worlds(Worlds::Discard, par::threads(), pairs, seed, pool)
+}
+
+fn discard_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    let (cards, ways) = split_pool(pool);
+    let pool = &cards[..];
+    let acts = |n: &&str| CardId::by_name(n).is_some_and(|c| crate::setup::has_own_trigger(c, When::Discard));
+    let targets: Vec<&str> = pool.iter().copied().filter(acts).collect();
+    if targets.is_empty() || !pool.contains(&"Militia") {
+        return;
+    }
+    for i in range {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xd15c_a4d0);
+        let target = targets[i as usize % targets.len()];
+        let names = eight_beside(&["Militia", target], pool, &mut agent);
+        let kingdom = with_ways(&mut agent, &names, pool, &ways);
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let (d, depth) = to_an_action(&mut real, pick, &mut agent, &mut chance);
+        let Some(viewer) = d.filter(|d| d.actor == d.subject).map(|d| d.actor) else { continue };
+        let other = viewer.other();
+        let card = CardId::by_name(target).expect("a card");
+        let three = (0..3).all(|_| gained_to_hand(&mut real, other, other, card, &mut chance));
+        if !three || !gained_to_hand(&mut real, viewer, viewer, id::MILITIA, &mut chance) {
+            continue;
+        }
+        r.pairs += 1;
+        r.depth += depth;
+        let obs = real.observe(viewer);
+        let [a, b] = [(); 2].map(|()| obs.determinize(&mut Rng::new(agent.next_u64())));
+        if a.observe(viewer) != obs || b.observe(viewer) != obs {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a sample observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        let script = vec![Choice::Card(id::MILITIA)];
         step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, r);
     }
 }
@@ -2604,6 +2679,7 @@ enum Worlds {
     Hand,
     Possessed,
     Throne,
+    Discard,
 }
 
 impl Worlds {
@@ -2614,6 +2690,7 @@ impl Worlds {
             Worlds::Hand => "hand_worlds",
             Worlds::Possessed => "possessed_worlds",
             Worlds::Throne => "throne_worlds",
+            Worlds::Discard => "discard_worlds",
         }
     }
 
@@ -2624,6 +2701,7 @@ impl Worlds {
             Worlds::Hand => hand_worlds_in(range, seed, pool, r),
             Worlds::Possessed => possessed_worlds_in(range, seed, pool, r),
             Worlds::Throne => throne_worlds_in(range, seed, pool, r),
+            Worlds::Discard => discard_worlds_in(range, seed, pool, r),
         }
     }
 }
@@ -2730,6 +2808,16 @@ mod tests {
             }
         }
         assert!(throne_worlds(10, 1, &["Village", "Smithy"]).pairs == 0, "no Throne Room in the pool");
+    }
+
+    /// Tunnels among cards discarded together: the viewer learns that one asks, and not how many.
+    #[test]
+    fn discard_worlds_leak_nothing() {
+        let r = discard_worlds(300, 0xd15c, &crate::selfcheck::MOVED_POOL);
+        println!("{r}");
+        assert!(r.clean(), "{:?}", r.first_failure);
+        assert!(r.pairs > 200, "{r}");
+        assert!(discard_worlds(10, 1, &KINGDOM_CARDS).pairs == 0, "no card of the pool acts when discarded");
     }
 
     /// Pairs around a possessed turn: the same checks, with every compared step equal, and
@@ -3099,7 +3187,7 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k), ..Outcome::default() }, shown: false },
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -3123,8 +3211,8 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None, ..Outcome::default() }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k), ..Outcome::default() }, shown: true },
             window(When::Gain, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
@@ -3918,11 +4006,11 @@ mod tests {
     #[test]
     fn the_number_of_tunnels_waiting_to_be_shown_is_not_read() {
         use crate::selfcheck::kit::{Game, P0, P1};
-        let [a, b] = [id::COPPER, id::TUNNEL].map(|x| {
+        let [a, b] = [(id::COPPER, id::TUNNEL), (id::TUNNEL, id::COPPER)].map(|(x, below)| {
             let mut g = Game::new(&["Militia", "Tunnel"]);
             g.ask_everything();
             g.arrange(P0, &[id::MILITIA], &[id::COPPER; 5], &[], &[]);
-            g.arrange(P1, &[id::TUNNEL, x, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::TUNNEL, x, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER, below], &[], &[]);
             g.action_phase();
             g.play(id::MILITIA);
             // Picks go in the order of the kinds, the Coppers first.
@@ -3932,8 +4020,10 @@ mod tests {
             g.s
         });
         assert_ne!(a.stack.as_slice().len(), b.stack.as_slice().len(), "a window for each Tunnel");
-        let [x, y] = [a, b].map(|s| visible(&s, P0).event);
-        assert_eq!([x, y], [Some((When::Discard, P1, 0)); 2]);
+        let [x, y] = [a, b].map(|s| visible(&s, P0));
+        assert_eq!([x.event, y.event], [Some((When::Discard, P1, 0)); 2]);
+        assert_eq!(x, y, "P0 may tell nothing apart");
+        assert!(a.observe(P0) == b.observe(P0), "and the observation tells nothing apart");
     }
 
     /// Pair 1208 of `two_worlds` in `obscheck 500 5 3000 1 1000 44` (pool 44), reduced: P1 trashes two

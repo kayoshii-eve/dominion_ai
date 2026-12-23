@@ -163,7 +163,7 @@ pub(crate) enum TakeTo {
 /// player bought the card, where the move put it while it still lies there, and whether the other
 /// player saw it. In a possessed turn the possessor gains what the possessed player buys, and has
 /// not bought it. One byte: with two more a `Window` would grow every frame.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct By(u8);
 
 impl By {
@@ -172,7 +172,7 @@ impl By {
     /// The lowest bit of the place: 0, or one more than its index in `Spot::ALL`.
     const PLACE: u32 = 3;
 
-    pub(in crate::kernel) fn effect(player: Player) -> By {
+    pub(in crate::kernel) const fn effect(player: Player) -> By {
         By(player.0)
     }
 
@@ -235,6 +235,17 @@ impl By {
 pub(crate) struct Outcome {
     pub(crate) moved: u8,
     pub(crate) card: Option<Slot>,
+    /// Of a move that opened a window for its one card: where it put the card, while it lies there.
+    pub(crate) by: By,
+}
+
+impl Outcome {
+    /// The card still lies where the step put it, so the continuation can take it from there. Not
+    /// once an effect of the window moved it, though a copy of its kind lies there: a continuation
+    /// that moves the card it gained asks this, and not whether the kind is there.
+    pub(crate) fn lies(self) -> bool {
+        self.by.place().is_some()
+    }
 }
 
 /// Flags of the turn in progress (B5). Read by card code through `State::turn_has`.
@@ -1346,7 +1357,7 @@ impl Window {
     /// discarded one, which shows or plays itself from the discard pile.
     fn own_trigger(&self, s: &State) -> Option<(Slot, usize, TriggerSpec)> {
         let About::Moved(m @ Moved { card, own: true, .. }) = self.about else { return None };
-        if self.when == When::Discard && lies(s, m).is_none() {
+        if self.when == When::Discard && lies(s, m.card, m.by).is_none() {
             return None;
         }
         own_trigger(s, card, self.when).map(|(i, t)| (card, i, t))
@@ -1492,7 +1503,7 @@ impl Window {
             About::Nothing | About::Moved(_) => (None, None),
         };
         let (moved, bought, lies) = match self.about {
-            About::Moved(m) => (Some(m.card), m.by.bought(), lies(s, m).is_some()),
+            About::Moved(m) => (Some(m.card), m.by.bought(), lies(s, m.card, m.by).is_some()),
             About::Nothing | About::Play(_) | About::InPlace(_) => (None, false, false),
         };
         let player = match source {
@@ -1532,18 +1543,18 @@ fn window_each(when: When, player: Player, card: Slot, more: bool) -> Window {
     Window::new(when, player, About::Moved(Moved { card, own: true, more, by }))
 }
 
-/// Where `m`'s card still lies as its move put it, for a move that takes it from there. A card is
+/// Where `card` still lies as its move put it (`by`), for a move that takes it from there. A card is
 /// known by its kind: a copy in the hand, the discard pile or the trash stands for it, so a card
 /// that others cover in the discard pile is found there, and one covered on the deck is not.
-fn lies(s: &State, m: Moved) -> Option<Loc> {
-    let (p, place) = (m.by.player(), m.by.place()?);
+fn lies(s: &State, card: Slot, by: By) -> Option<Loc> {
+    let (p, place) = (by.player(), by.place()?);
     let there = match place {
-        Spot::Discard => s.count(Loc::Discard(p), m.card) > 0,
+        Spot::Discard => s.count(Loc::Discard(p), card) > 0,
         Spot::DeckTop => {
             let under = u8::try_from(apart(s, p, false)).ok()?;
-            s.known_top(p, under) == Some(m.card)
+            s.known_top(p, under) == Some(card)
         }
-        Spot::Hand | Spot::Trash | Spot::PossessedTrash => s.count(place.loc(p), m.card) > 0,
+        Spot::Hand | Spot::Trash | Spot::PossessedTrash => s.count(place.loc(p), card) > 0,
     };
     there.then(|| place.loc(p))
 }
@@ -1556,7 +1567,7 @@ fn moved_card(s: &State) -> Option<(usize, Moved, Loc)> {
         _ => None,
     })?;
     let About::Moved(m) = w.about else { return None };
-    lies(s, m).map(|at| (i, m, at))
+    lies(s, m.card, m.by).map(|at| (i, m, at))
 }
 
 /// The player and the card of `moved_card`: what a step that takes it moves (`obscheck.rs`).
@@ -1570,21 +1581,43 @@ fn set_by(s: &mut State, i: usize, by: impl FnOnce(By) -> By) {
     }
 }
 
-/// After `owner`'s move `m`: the windows whose card no longer lies where its move put it lose sight
-/// of it for good, so that a later copy of its kind there is not taken for it. A shuffled discard
-/// pile is a new one.
-fn lose_sight(s: &mut State, owner: Player, m: Move) {
+/// The card of the window at `i` is taken: no other effect of the window finds it, and the
+/// continuation of the step that moved it, whose `Deliver` waits right below the window and its
+/// marks, does not either.
+fn taken(s: &mut State, i: usize) {
+    set_by(s, i, By::gone);
+    let below = s.stack.as_mut_slice()[..i].iter_mut().rev();
+    let mut next = below.skip_while(|f| matches!(f, Frame::Engine(EngineFrame::Marks(_))));
+    if let Some(Frame::Engine(EngineFrame::Deliver { outcome, .. })) = next.next() {
+        outcome.by = outcome.by.gone();
+    }
+}
+
+/// Every move of a card by the run loop is an `mv` here. After it the windows and the outcomes
+/// whose card no longer lies where its move put it lose sight of it for good, so that a later copy
+/// of its kind there is not taken for it. The discard pile of `shuffled` is a new one.
+fn moving<R>(s: &mut State, shuffled: Option<Player>, mv: impl FnOnce(&mut State) -> R) -> R {
+    let r = mv(s);
     for i in 0..s.stack.len() {
-        let Frame::Engine(EngineFrame::Window(Window { about: About::Moved(moved), .. })) = s.stack.as_slice()[i]
-        else {
-            continue;
+        let (card, by) = match s.stack.as_slice()[i] {
+            Frame::Engine(EngineFrame::Window(Window { about: About::Moved(m), .. })) => (m.card, m.by),
+            Frame::Engine(EngineFrame::Deliver { outcome: Outcome { card: Some(card), by, .. }, .. }) => (card, by),
+            _ => continue,
         };
-        let Some(place) = moved.by.place() else { continue };
-        let shuffled = matches!(m, Move::Shuffle) && place == Spot::Discard && moved.by.player() == owner;
-        if shuffled || lies(s, moved).is_none() {
-            set_by(s, i, By::gone);
+        let Some(place) = by.place() else { continue };
+        if place == Spot::Discard && shuffled == Some(by.player()) || lies(s, card, by).is_none() {
+            match &mut s.stack.as_mut_slice()[i] {
+                Frame::Engine(EngineFrame::Deliver { outcome, .. }) => outcome.by = by.gone(),
+                _ => set_by(s, i, By::gone),
+            }
         }
     }
+    r
+}
+
+/// A card of `owner` enters play with a record of its own (`Zones::enter_play`).
+fn enter_play(s: &mut State, owner: Player, card: Slot, from: Loc, chance: &mut dyn Chance) -> Option<PlayRef> {
+    moving(s, None, |s| s.zones.enter_play(&s.kinds, owner, card, from, s.pending.hosts(), chance))
 }
 
 /// Plans the window of a card that moved, with what the `EachTime` listeners owe it.
@@ -1979,7 +2012,7 @@ fn take_own(s: &mut State, card: Slot) -> Window {
 /// settle into counts like any card in play. `None`, and nothing moved, when no record is free,
 /// which the pinned bound rules out.
 fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Option<Me> {
-    let host = s.zones.enter_play(&s.kinds, owner, card, Loc::Tavern(owner), s.pending.hosts(), chance)?;
+    let host = enter_play(s, owner, card, Loc::Tavern(owner), chance)?;
     s.zones.set_busy(host, false);
     Some(Me::new(owner, host, This::InPlay(host), card))
 }
@@ -2329,15 +2362,16 @@ fn set_looked(s: &mut State, p: Player, count: impl FnOnce(u8) -> u8) {
 
 fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
     let ctl = controller(s, owner);
-    let o = match apart(s, owner, m.names_the_top()) {
-        0 => s.zones.apply(&s.kinds, owner, ctl, m, chance),
-        n => s.zones.beneath(owner, n, |z| z.apply(&s.kinds, owner, ctl, m, chance)),
-    };
-    if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
-        set_looked(s, owner, |n| n.saturating_sub(o.moved));
-    }
-    lose_sight(s, owner, m);
-    o
+    moving(s, matches!(m, Move::Shuffle).then_some(owner), |s| {
+        let o = match apart(s, owner, m.names_the_top()) {
+            0 => s.zones.apply(&s.kinds, owner, ctl, m, chance),
+            n => s.zones.beneath(owner, n, |z| z.apply(&s.kinds, owner, ctl, m, chance)),
+        };
+        if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
+            set_looked(s, owner, |n| n.saturating_sub(o.moved));
+        }
+        o
+    })
 }
 
 /// D1: a verb that needs `n` cards from a deck holding fewer shuffles first, when the discard
@@ -2426,6 +2460,7 @@ fn moved_with_window_of(
     let o = apply(s, p, m, chance);
     if let (1.., Some(card)) = (o.moved, o.card) {
         open(s, steps, Window::new(w, p, About::Moved(Moved { card, own, more: false, by })));
+        return Outcome { by, ..o };
     }
     o
 }
@@ -2535,7 +2570,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 if d.moved == 0 {
                     break;
                 }
-                o = Outcome { moved: o.moved.saturating_add(1), card: d.card };
+                o = Outcome { moved: o.moved.saturating_add(1), ..d };
             }
             o
         }
@@ -2563,7 +2598,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 if r.moved == 0 {
                     break;
                 }
-                o = Outcome { moved: o.moved.saturating_add(1), card: r.card };
+                o = Outcome { moved: o.moved.saturating_add(1), ..r };
             }
             o
         }
@@ -2617,13 +2652,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 _ => apply(s, p, Move::TakeMoved(m.card, from, to), chance),
             };
             if o.moved > 0 {
-                set_by(s, i, By::gone);
+                taken(s, i);
             }
             o
         }
         Step::PlayMoved => {
             let Some((i, m, from)) = moved_card(s) else { return Some(none) };
-            set_by(s, i, By::gone);
+            taken(s, i);
             let (owner, card) = (m.by.player(), m.card);
             return run_step(
                 Step::Play { owner, card, from, by: None, times: 1, repeats_last: true },
@@ -2731,8 +2766,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::ShuffleAsideIntoDeck { player } => apply(s, player, Move::ShuffleAsideIntoDeck, chance),
         Step::DeckToDiscard { player } => apply(s, player, Move::DeckToDiscard, chance),
         Step::Play { owner, card, from, by, times, repeats_last } => {
-            let hosts = s.pending.hosts();
-            let Some(host) = s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance) else {
+            let Some(host) = enter_play(s, owner, card, from, chance) else {
                 // No free in-play record, which a pinned bound too small would cause: nothing is
                 // played, and a "play all" waiting below stops instead of picking the same card
                 // again forever.
@@ -2746,7 +2780,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             let me = Me::new(owner, host, This::InPlay(host), card);
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
-            Outcome { moved: 1, card: Some(card) }
+            Outcome { moved: 1, card: Some(card), ..none }
         }
         Step::MoveThis { me, to } => match me.this {
             This::InPlay(r) if to == Loc::Trash => {
@@ -4049,7 +4083,10 @@ mod rules {
         let silver = g.slot(id::SILVER);
         let gain = Step::Gain { player: P1, card: silver, to: GainTo::Hand, own: true, bought: false };
         let own = run_step(gain, &mut g.s, &mut Steps::new(), &mut g.rng);
-        assert_eq!((own, g.s.count(Loc::Hand(P1), silver)), (Some(Outcome { moved: 1, card: Some(silver) }), 1));
+        assert_eq!(
+            (own, g.s.count(Loc::Hand(P1), silver)),
+            (Some(Outcome { moved: 1, card: Some(silver), by: By::gain(P1, false).put(Spot::Hand) }), 1)
+        );
         g.s.turn.kind = TurnKind::Possessed;
         (g.s.turn.player, g.s.turn.controller) = (P1, P0);
         let possessed = run_step(gain, &mut g.s, &mut Steps::new(), &mut g.rng);

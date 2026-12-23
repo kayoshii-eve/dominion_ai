@@ -998,7 +998,7 @@ pub(crate) struct Done {
 impl Done {
     /// The `Outcome` the engine reads. Its `moved` saturates at 255.
     fn outcome(self) -> Outcome {
-        Outcome { moved: u8::try_from(self.moved).unwrap_or(u8::MAX), card: self.card }
+        Outcome { moved: u8::try_from(self.moved).unwrap_or(u8::MAX), card: self.card, ..Outcome::default() }
     }
 }
 
@@ -1009,7 +1009,7 @@ fn did(moved: u16, card: Option<Slot>) -> Done {
 }
 
 #[cfg(test)]
-const NOTHING: Outcome = Outcome { moved: 0, card: None };
+const NOTHING: Outcome = Outcome { moved: 0, card: None, by: crate::turn::By::effect(Player::P0) };
 
 #[cfg(test)]
 fn outcome(moved: u16, card: Option<Slot>) -> Outcome {

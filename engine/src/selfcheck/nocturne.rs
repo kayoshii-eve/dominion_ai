@@ -9,7 +9,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, StateCard, Types};
 use crate::state::State;
-use crate::turn::{EngineFrame, Phase};
+use crate::turn::{EngineFrame, Phase, When};
 use crate::view::Play;
 use crate::zones::Loc;
 
@@ -27,20 +27,37 @@ fn shop_again(s: &State) -> bool {
 }
 
 /// Shepherd's draws and what they should have been, when they differ: `owed` by its discards, as
-/// far as there were cards at the last of its choices, made in `before`. Its draws end where the
-/// Clean-up or another play begins in `log`. Without a new play only a Reckless Shop around it
+/// far as there were cards at the choice made in `before`: the last of its own, or with `waited` the
+/// last in the windows of its discards. Its draws end where the Clean-up or another play begins in
+/// `log`. Without a new play only a Reckless Shop around it
 /// adds one card, and a First Mate draws up to six.
-pub(super) fn wrong_draws(before: &State, s: &State, p: Player, owed: u32, log: &[Entry]) -> Option<(u32, u32)> {
+pub(super) fn wrong_draws(
+    before: &State,
+    s: &State,
+    p: Player,
+    owed: u32,
+    waited: bool,
+    log: &[Entry],
+) -> Option<(u32, u32)> {
     let after = |e: &&Entry| !matches!(e, Entry::Played { .. } | Entry::Moved { verb: Verb::Cleanup, .. });
-    let drawn: u32 = log
-        .iter()
-        .take_while(after)
-        .filter_map(|e| match e {
-            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => Some(u32::from(*count)),
-            _ => None,
-        })
-        .sum();
-    let there = u32::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p))) + owed / 2;
+    let moved = |v: Verb| -> u32 {
+        log.iter()
+            .take_while(after)
+            .filter_map(|e| match e {
+                Entry::Moved { player, verb, count, .. } if (*player, *verb) == (p, v) => Some(u32::from(*count)),
+                _ => None,
+            })
+            .sum()
+    };
+    let drawn = moved(Verb::Draw);
+    let there = u32::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
+    // The cards discarded can be drawn too. Once a window asked they are there, and what it brings is.
+    let there = if waited {
+        // A Market Square that answers goes there itself.
+        (there + moved(Verb::Gain) + moved(Verb::Discard)).saturating_sub(moved(Verb::Trash))
+    } else {
+        there + owed / 2
+    };
     let want = u32::from(cards_due(before, p, &[], owed as u16)).min(there);
     let cleaned = log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. }));
     let six = mate_left(before, s) && (cleaned || s.size(Loc::Hand(p)) == 6);
@@ -74,8 +91,9 @@ pub(super) struct NocturneRecord {
     discards: Option<Player>,
     /// Cards that left its player's hand since the Tragic Hero was trashed, for a Market Square.
     reacted: u16,
-    /// Cards Shepherd's discards owe in the step in progress.
-    shepherd: Option<(Player, u32)>,
+    /// Cards Shepherd's discards owe; and while a window of one asks (a Tunnel's), the windows of a
+    /// discard and of a gain that were open under it.
+    shepherd: Option<(Player, u32, Option<[usize; 2]>)>,
     wrong: Option<&'static str>,
     /// The Tragic Heroes and Pixies of a Reckless pile that trashed themselves.
     pub(super) reckless_gone: u64,
@@ -140,7 +158,7 @@ impl NocturneRecord {
             (Asker::Card(id::SHEPHERD), _, _) => {
                 if let Some(s) = s {
                     let n = u32::from(s.selected_count(p)) + u32::from(c != Choice::Stop);
-                    self.shepherd = Some((p, 2 * n));
+                    self.shepherd = Some((p, 2 * n, None));
                 }
             }
             _ => {}
@@ -247,10 +265,14 @@ impl NocturneRecord {
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
         }
-        if let Some((p, owed)) = self.shepherd {
-            if s.selected_count(p) == 0 {
+        if let Some((p, owed, waited)) = self.shepherd {
+            let whens = [When::Discard, When::Gain];
+            let outer = waited.unwrap_or_else(|| whens.map(|w| super::outer_windows(before, s, w)));
+            if whens.into_iter().zip(outer).any(|(w, n)| super::asks_above(s, w, n)) {
+                self.shepherd = Some((p, owed, Some(outer)));
+            } else if s.selected_count(p) == 0 {
                 self.shepherd = None;
-                if let Some((drawn, want)) = wrong_draws(before, s, p, owed, log) {
+                if let Some((drawn, want)) = wrong_draws(before, s, p, owed, waited.is_some(), log) {
                     return Some(format!("Shepherd drew {drawn}, {want} owed by its discards"));
                 }
             }

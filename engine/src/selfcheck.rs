@@ -5798,7 +5798,7 @@ impl Game {
             Ok(rest) => (rest, None),
             Err(e) => (None, Some(e)),
         };
-        // The log without what a Boon, a Hex or a gained Skulk did, and how much of it came before
+        // The log without what `Beside` reads, and how much of it came before
         // the turn that began in the step, if one did.
         let began = s.turn.number != before.turn.number;
         let own = log.len() - if began { latest.len() } else { 0 };
@@ -6808,7 +6808,8 @@ mod tests {
 
     /// `MovedRecord` reports an effect that does not happen, one that happens twice, and one nobody
     /// chose: a Watchtower's trash and its card for the deck, a Tunnel's Gold and its question, a
-    /// Den of Sin's own place.
+    /// Den of Sin's own place. And a question that is due and does not come, or comes for a card
+    /// that has gone.
     #[test]
     fn the_moved_record_reports_each_difference() {
         use kit::{card, Game, P0, P1};
@@ -6817,7 +6818,9 @@ mod tests {
         g.arrange(P0, &[id::WORKSHOP, id::WATCHTOWER], &[id::COPPER; 6], &[], &[]);
         g.action_phase();
         g.play(id::WORKSHOP);
+        let picks = g.s;
         g.step(card(id::SILVER));
+        let asks = g.s;
         g.step(card(id::WATCHTOWER));
         let (s, d) = (g.s, g.s.decision().expect("Watchtower asks where"));
         let decked = {
@@ -6828,7 +6831,7 @@ mod tests {
         let gain = moved(Verb::Gain, id::SILVER);
         let says = |gained: &[Entry], mode, after: &State, log: &[Entry]| {
             let mut r = MovedRecord::of(&s).expect("a game with the cards");
-            assert_eq!(r.differs(&s, &s, d, &[gained.to_vec(), Vec::new()]), None);
+            r.gained[0].extend(gained.iter().map(|_| (id::SILVER, true)));
             r.see(&s, d, Choice::Mode(mode));
             r.differs(&s, after, d, &[log.to_vec(), Vec::new()]).unwrap_or_default()
         };
@@ -6846,7 +6849,30 @@ mod tests {
         let twice = says(gained, 1, &decked, &[deck.clone(), deck.clone()]);
         assert!(twice.contains("without an answer"), "{twice}");
         let mut r = MovedRecord::of(&s).expect("a game with the cards");
-        assert!(r.differs(&s, &s, d, &[vec![deck], Vec::new()]).expect("nobody chose").contains("without an answer"));
+        let e = r.differs(&s, &s, d, &[vec![deck.clone()], Vec::new()]);
+        assert!(e.expect("nobody chose").contains("without an answer"));
+
+        let after_gain = |after: &State, more: &[Entry]| {
+            let log = [std::slice::from_ref(&gain), more].concat();
+            let mut r = MovedRecord::of(&s).expect("a game with the cards");
+            r.differs(&picks, after, d, &[log, Vec::new()]).unwrap_or_default()
+        };
+        assert_eq!(after_gain(&asks, &[]), "");
+        assert!(after_gain(&decked, &[]).contains("not asked"), "the window did not open");
+        assert!(after_gain(&asks, &[gain.clone()]).contains("not asked"), "the first of two gains");
+        let mut r = MovedRecord::of(&s).expect("a game with the cards");
+        r.gained[0].push((id::SILVER, true));
+        r.see(&s, d, Choice::Mode(0));
+        let e = r.differs(&s, &asks, d, &[vec![trash], Vec::new()]);
+        assert!(e.expect("offered again").contains("which has gone"));
+
+        let shuffle = Entry::Moved { player: P0, verb: Verb::Shuffle, count: 1, cards: Vec::new(), top: None };
+        for (piled, gone) in [(true, true), (false, false)] {
+            let mut r = MovedRecord::of(&s).expect("a game with the cards");
+            r.gained[0].push((id::SILVER, piled));
+            let e = r.differs(&asks, &asks, d, &[vec![shuffle.clone()], Vec::new()]).unwrap_or_default();
+            assert_eq!(e.contains("which has gone"), gone, "{e}");
+        }
 
         let mut g = Game::new(&["Militia", "Tunnel"]);
         g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
@@ -6861,7 +6887,9 @@ mod tests {
         let of = |verb, c| Entry::Moved { player: P1, verb, count: 1, cards: vec![c], top: None };
         let says = |discarded: &[Entry], asked: bool, c, log: &[Entry]| {
             let mut r = MovedRecord::of(&before).expect("a game with the cards");
-            assert_eq!(r.differs(&before, &s, d, &[Vec::new(), discarded.to_vec()]), None);
+            if let Some(e) = r.differs(&before, &s, d, &[Vec::new(), discarded.to_vec()]) {
+                return e;
+            }
             if asked {
                 r.see(&s, d, c);
             }
@@ -6878,7 +6906,9 @@ mod tests {
         assert!(says(&one, true, yes, &[show.clone(), gold.clone(), gold.clone()]).contains("no Gold"));
         assert!(says(&one, true, Choice::Stop, &[show, gold]).contains("without an answer"));
         assert!(says(&one, false, yes, &[]).contains("less the questions"), "never asked");
-        assert!(says(&[], true, Choice::Stop, &[]).contains("less the questions"), "asked for no Tunnel");
+        assert!(says(&[], true, Choice::Stop, &[]).contains("not in the discard pile"), "asked for no Tunnel");
+        let shuffled = [one[0].clone(), of(Verb::Shuffle, id::TUNNEL)];
+        assert!(says(&shuffled, true, Choice::Stop, &[]).contains("not in the discard pile"), "shuffled away");
         assert!(says(&[one[0].clone(), one[0].clone()], true, Choice::Stop, &[]).contains("less the questions"));
     }
 
@@ -6994,23 +7024,6 @@ mod tests {
             assert!(golds(wrong).contains("after buying Duchy"), "{wrong:?}: {}", golds(wrong));
         }
         assert!(golds(&[moved(P0, id::GOLD, None)]).contains("not onto the discard pile"));
-        // A Ducat gained trashes a Copper, and a Market Square of its buyer's answers with a Gold.
-        let mut g = Game::new(&["Hoard", "Ducat", "Market Square"]);
-        g.buy_phase(P0, &[id::GOLD]);
-        let s = g.s;
-        let answered = |squares: &[(Player, CardId)], log: &[Entry]| {
-            let mut r = ListenerRecord::of(&s).expect("a game with Hoard");
-            r.see(&s, buy, card(id::DUCAT), s.named(card(id::DUCAT)));
-            for &(subject, c) in squares {
-                r.see(&s, Decision { subject, ..window }, card(c), s.named(card(c)));
-            }
-            r.differs(&s, &s, log, log).unwrap_or_default()
-        };
-        let log = [gain(P0, id::DUCAT), gain(P0, id::GOLD)];
-        assert_eq!(answered(&[(P0, id::MARKET_SQUARE)], &log), "");
-        for wrong in [&[][..], &[(P1, id::MARKET_SQUARE)], &[(P0, id::MARKET_SQUARE); 2]] {
-            assert!(answered(wrong, &log).contains("Gold gained 1 times after buying Ducat"), "{wrong:?}");
-        }
     }
 
     /// The trigger record reports what differs from the moves of the log and the choices: a
@@ -7075,7 +7088,9 @@ mod tests {
         };
         let (out, gold) = (moved(P1, Verb::Discard, id::MARKET_SQUARE), moved(P1, Verb::Gain, id::GOLD));
         assert_eq!(answers(id::MARKET_SQUARE, &[out.clone(), gold.clone()]), "");
-        assert!(answers(id::MARKET_SQUARE, &[gold]).contains("answered with Market Square"));
+        assert!(answers(id::MARKET_SQUARE, &[gold.clone()]).contains("answered with Market Square"));
+        let twice = [out.clone(), gold.clone(), gold.clone()];
+        assert!(answers(id::MARKET_SQUARE, &twice).contains("1 cards due"));
         assert!(answers(id::MARKET_SQUARE, &[out]).contains("1 cards due"));
         let log = [moved(P0, Verb::Discard, id::MARKET_SQUARE), moved(P0, Verb::Gain, id::GOLD)];
         let mut held = g;
@@ -8033,16 +8048,22 @@ mod tests {
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {
+        let wanted: Vec<Choice> = wanted.iter().map(|&c| kit::card(c)).collect();
+        said_choosing(g, &wanted, turns)
+    }
+
+    /// `said`, where a choice of `wanted` can be a mode too.
+    fn said_choosing(g: kit::Game, wanted: &[Choice], turns: u16) -> Option<String> {
         let (mut ahead, mut left, mut choices) = (g, wanted.iter().peekable(), Vec::new());
         while ahead.s.result.is_none() && ahead.s.turn.number < g.s.turn.number + turns {
             let legal = ahead.legal();
-            let next = left.next_if(|&&c| legal.contains(&kit::card(c))).map(|&c| kit::card(c));
+            let next = left.next_if(|&c| legal.contains(c)).copied();
             let others = [Choice::Mode(0), Choice::Stop, legal[0]];
             let c = next.or_else(|| others.into_iter().find(|c| legal.contains(c))).expect("a legal choice");
             choices.push(c);
             ahead.step(c);
         }
-        assert_eq!(left.next(), None, "{wanted:?}: every card is offered");
+        assert_eq!(left.next(), None, "{wanted:?}: every choice is offered");
         let (game, _) = checked(g, &choices, turns);
         game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s))
     }
@@ -8213,6 +8234,49 @@ mod tests {
         run("a Market Square at a Tragic Hero's trash", hero, &[id::TRAGIC_HERO, id::MARKET_SQUARE, id::SILVER], 1);
     }
 
+    /// What happens in a window between two gains of one effect is in no count of that effect: a
+    /// Watchtower's trash, what the trashed card gains, a Market Square's Gold for it, a Tunnel's.
+    #[test]
+    fn what_a_window_between_two_gains_brings_is_not_the_effect_s() {
+        let k = |piles: &[&str], more: &[&str]| Kingdom::from_names(piles, more).expect("cards the loop runs");
+        let (gold, copper, tower, square) = (id::GOLD, id::COPPER, id::WATCHTOWER, id::MARKET_SQUARE);
+        let piles = ["Watchtower", "Market Square", "Squire", "Militia", "Catacombs", "Hunting Grounds"];
+        let hand = [gold, gold, gold, gold, gold, tower, square];
+        let run = |events: &[&str], wanted: &[CardId]| {
+            let mut g = fated(k(&piles, events), &hand, &[], &[]);
+            g.set_buys(3);
+            assert_eq!(said(g, wanted, 1), None, "{events:?} {wanted:?}");
+        };
+        run(&["Banquet"], &[id::BANQUET, tower, square]);
+        run(&["Banquet"], &[id::BANQUET, tower, square, tower, id::CATACOMBS, tower, id::SQUIRE]);
+        run(&["Banquet"], &[id::BANQUET, id::SQUIRE, tower, square, id::MILITIA]);
+        for event in ["Alliance", "Wedding", "Dominate", "Delve"] {
+            run(&[event], &[CardId::by_name(event).expect("an Event"), tower, square, tower]);
+        }
+        run(&["Advance"], &[id::HUNTING_GROUNDS, tower, square]);
+        // The three Estates of a Hunting Grounds bought and trashed, with a window between them: the
+        // Watchtower's answer to one is not the choice of the next.
+        let [tower_, estates, trash] = [kit::card(tower), Choice::Mode(1), Choice::Mode(0)];
+        let bought = [kit::card(id::HUNTING_GROUNDS), tower_, trash, estates];
+        for answers in [&[tower_, trash][..], &[tower_, estates], &[tower_, trash, tower_, trash, tower_, trash]] {
+            // A kingdom with a card that hears gains has the record of what a purchase brings.
+            let g = fated(k(&[&piles[..], &["Hoard"]].concat(), &[]), &hand, &[], &[]);
+            assert_eq!(said_choosing(g, &[&bought[..], answers].concat(), 1), None, "{answers:?}");
+        }
+
+        let haggler = k(&["Haggler", "Watchtower", "Market Square", "Catacombs", "Squire", "Militia"], &[]);
+        let g = fated(haggler, &[id::HAGGLER, gold, gold, tower, square], &[], &[]);
+        assert_eq!(said(g, &[id::HAGGLER, id::CATACOMBS, tower, square, id::SQUIRE, tower, id::MILITIA], 1), None);
+        // Poverty discards the Tunnel in the window of the Cursed Village bought.
+        let haggler = k(&["Haggler", "Cursed Village", "Tunnel"], &[]);
+        let hand = [id::HAGGLER, gold, gold, id::TUNNEL, id::TUNNEL, copper];
+        let mut g = fated(haggler, &hand, &[], &[id::POVERTY]);
+        g.arrange(kit::P0, &[&hand[..], &[id::ESTATE; 3]].concat(), &[copper; 12], &[], &[]);
+        let tunnel = id::TUNNEL;
+        // The second is the one card left to pick with the first; then each asks.
+        assert_eq!(said(g, &[id::HAGGLER, id::CURSED_VILLAGE, tunnel, tunnel, tunnel], 1), None);
+    }
+
     /// A Reckless Shop plays the Tragic Hero from a hand that its three cards bring to seven, and
     /// draws the eighth in its second time: the Hero gained nothing, rightly.
     #[test]
@@ -8288,9 +8352,40 @@ mod tests {
             let log = |count| {
                 [Entry::Moved { player: kit::P0, verb: Verb::Draw, count, cards: Default::default(), top: None }]
             };
-            let said = |count| nocturne::wrong_draws(&g.s, &g.s, kit::P0, 2, &log(count));
+            let said = |count| nocturne::wrong_draws(&g.s, &g.s, kit::P0, 2, false, &log(count));
             assert_eq!((said(2), said(2 + more)), (None, None), "{}", around.name());
             assert!(said(3 + more).is_some(), "{}", around.name());
+        }
+    }
+
+    /// The Hex of a Cursed Village shuffles it away before its gainer answers with a Watchtower: that
+    /// card is offered no more.
+    #[test]
+    fn a_watchtower_is_not_offered_for_a_card_shuffled_away() {
+        let k = Kingdom::from_names(&["Cursed Village", "Watchtower"], &[]).expect("cards the loop runs");
+        let hand = [id::GOLD, id::GOLD, id::WATCHTOWER];
+        let mut g = fated(k, &hand, &[], &[id::FAMINE]);
+        g.arrange(kit::P0, &hand, &[], &[], &[]);
+        assert_eq!(said(g, &[id::CURSED_VILLAGE, id::CURSED_VILLAGE], 1), None);
+    }
+
+    /// The windows of what Shepherd discards come before its draws, which are read once these have
+    /// closed: with cards to spare, and with no card there but those discarded and what the windows
+    /// brought.
+    #[test]
+    fn shepherd_s_draws_come_after_the_windows_of_its_discards() {
+        let k = Kingdom::from_names(&["Shepherd", "Tunnel", "Watchtower", "Market Square"], &[]);
+        let k = k.expect("cards the loop runs");
+        let (tunnel, tower, square) = (id::TUNNEL, id::WATCHTOWER, id::MARKET_SQUARE);
+        let answers: [&[CardId]; 3] = [&[], &[tunnel], &[tunnel, tower, square]];
+        for (deck, answers) in [12, 1].into_iter().flat_map(|n| answers.map(|a| (n, a))) {
+            // With no Watchtower to ask about it, the Gold comes in the step of the draws.
+            let held = if answers.contains(&tower) { tower } else { id::COPPER };
+            let hand = [id::SHEPHERD, tunnel, id::ESTATE, held, square];
+            let mut g = fated(k.clone(), &hand, &[], &[]);
+            g.arrange(kit::P0, &hand, &vec![id::COPPER; deck], &[], &[]);
+            let wanted = [&[id::SHEPHERD, id::ESTATE, tunnel], answers].concat();
+            assert_eq!(said(g, &wanted, 1), None, "{deck} cards in the deck, {answers:?}");
         }
     }
 

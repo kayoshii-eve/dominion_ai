@@ -1,7 +1,7 @@
 //! A card and two Actions, then the deck's top three are shown: the Actions go back in an order
-//! their owner chooses, the others are discarded (Dominion-Rules-DarkAges p.10). The cards are
-//! public and their order is not (Q-0072): when two kinds go back, `place_known` makes the other
-//! player forget which position holds which.
+//! their owner chooses, then the others are discarded together (Dominion-Rules-DarkAges p.10). The
+//! cards are public and their order is not (Q-0072): when two kinds go back, `place_known` makes
+//! the other player forget which position holds which.
 
 use crate::card::prelude::*;
 
@@ -19,11 +19,14 @@ fn play(h: Hook<'_, WanderingMinstrel>, me: Me) {
     p.reveal_in_place(me.owner(), 3).after(Shown { owner: me.owner() });
 }
 
-/// Whether the known cards at positions `from..to`, less one of kind `less`, are of two kinds or
-/// more.
+fn is_action(s: &State, owner: Player, i: u8) -> bool {
+    s.known_top(owner, i).is_some_and(|c| s.types_of(c).has(Types::ACTION))
+}
+
+/// Whether the Actions at positions `from..to`, less one of kind `less`, are of two kinds or more.
 fn mixed(s: &State, owner: Player, from: u8, to: u8, mut less: Option<Slot>) -> bool {
     let mut first = None;
-    for i in from..to {
+    for i in (from..to).filter(|&i| is_action(s, owner, i)) {
         let card = s.known_top(owner, i);
         if card == less {
             less = None;
@@ -43,31 +46,23 @@ pub(crate) struct Shown {
 
 impl After<WanderingMinstrel> for Shown {
     fn resume(self, h: Hook<'_, WanderingMinstrel>, did: Outcome) {
-        let owner = self.owner;
-        let (s, shown) = (h.state(), did.moved.min(3) as u8);
-        let goes = |&i: &u8| s.known_top(owner, i).is_some_and(|c| !s.types_of(c).has(Types::ACTION));
-        let others = (0..shown).filter(goes).fold(0, |bits, i| bits | 1 << i);
-        // The Actions as they lie once the others are gone.
-        let mut kept = (0..shown).filter(|i| !goes(i)).map(|i| s.known_top(owner, i));
-        let first = kept.next();
-        let two_kinds = kept.clone().any(|c| Some(c) != first);
-        let n = first.map_or(0, |_| 1 + kept.count() as u8);
+        let (owner, shown) = (self.owner, did.moved.min(3));
+        let choice = mixed(h.state(), owner, 0, shown, None);
         let mut p = h.plan();
-        if others != 0 {
-            p.discard_from_top(owner, others);
-        }
-        if two_kinds {
-            p.ask(Place { owner, at: 0, n });
+        if choice {
+            p.ask(Place { owner, at: 0, shown });
+        } else {
+            p.then(Others { owner, shown });
         }
     }
 }
 
-/// Which of the cards not yet placed goes at position `at` of the `n` going back.
+/// Which of the Actions not yet placed goes at position `at` of the `shown` cards.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Place {
     owner: Player,
     at: u8,
-    n: u8,
+    shown: u8,
 }
 
 impl Decide<WanderingMinstrel> for Place {
@@ -82,15 +77,39 @@ impl Decide<WanderingMinstrel> for Place {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        (self.at..self.n).any(|i| s.known_top(self.owner, i) == Some(card))
+        (self.at..self.shown).any(|i| is_action(s, self.owner, i) && s.known_top(self.owner, i) == Some(card))
     }
 
     fn resume(self, h: Hook<'_, WanderingMinstrel>, card: Slot) {
-        let again = self.at + 2 < self.n && mixed(h.state(), self.owner, self.at, self.n, Some(card));
+        let Place { owner, at, shown } = self;
+        let again = mixed(h.state(), owner, at, shown, Some(card));
         let mut p = h.plan();
-        p.place_known(self.owner, card, self.at, self.n);
+        p.place_known(owner, card, at, shown);
         if again {
-            p.ask(Place { at: self.at + 1, ..self });
+            p.ask(Place { at: at + 1, ..self });
+        } else {
+            p.then(Others { owner, shown });
+        }
+    }
+}
+
+/// The Actions are back in their order; the others of the `shown` cards are discarded. What one of
+/// them does when discarded finds the Actions on the deck and no card looked at any more.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Others {
+    owner: Player,
+    shown: u8,
+}
+
+impl Then<WanderingMinstrel> for Others {
+    fn resume(self, h: Hook<'_, WanderingMinstrel>) {
+        let Others { owner, shown } = self;
+        let s = h.state();
+        let others = (0..shown).filter(|&i| !is_action(s, owner, i)).fold(0, |bits, i| bits | 1 << i);
+        let mut p = h.plan();
+        p.put_back(owner);
+        if others != 0 {
+            p.discard_from_top(owner, others);
         }
     }
 }
@@ -98,9 +117,11 @@ impl Decide<WanderingMinstrel> for Place {
 frames!(WanderingMinstrel => enum Frame {
     after Shown(Shown),
     ask Place(Place),
+    then Others(Others),
 });
 holds!(Shown { owner });
-holds!(Place { owner, at, n });
+holds!(Place { owner, at, shown });
+holds!(Others { owner, shown });
 
 #[cfg(test)]
 mod tests {
@@ -212,5 +233,29 @@ mod tests {
             })
             .collect();
         assert_eq!(tops, [Some(id::CURSE), Some(id::ESTATE)].into());
+    }
+
+    /// The Actions are back before a card discarded is reacted to: the Gold a Watchtower puts on
+    /// the deck lies on top of them, in whichever order they went.
+    #[test]
+    fn the_actions_are_back_before_a_discarded_card_is_reacted_to() {
+        for first in [None, Some(id::VILLAGE), Some(id::SMITHY)] {
+            let mut g = Game::new(&["Wandering Minstrel", "Tunnel", "Watchtower", "Village", "Smithy"]);
+            let other = if first.is_some() { id::SMITHY } else { id::VILLAGE };
+            let top = [id::COPPER, id::VILLAGE, id::TUNNEL, other, id::COPPER];
+            g.arrange(P0, &[id::WANDERING_MINSTREL, id::WATCHTOWER], &top, &[], &[]);
+            g.action_phase();
+            g.play(id::WANDERING_MINSTREL);
+            if let Some(first) = first {
+                assert_eq!(offered(&g.legal()), [Some("Village"), Some("Smithy")]);
+                assert_eq!(g.size(Loc::Discard(P0)), 0, "nothing is discarded yet");
+                g.step(card(first));
+            }
+            g.step(card(id::TUNNEL));
+            g.step(card(id::WATCHTOWER));
+            g.step(Choice::Mode(1));
+            let last = if first == Some(id::SMITHY) { id::VILLAGE } else { other };
+            assert_eq!(deck(&g, 3), [id::GOLD, first.unwrap_or(id::VILLAGE), last]);
+        }
     }
 }

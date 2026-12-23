@@ -48,21 +48,16 @@ impl Then<Hunter> for Next {
         if let Some(at) = (at..3).find(|&at| cards.iter().any(|&c| fits(s, owner, &taken, at, c))) {
             return h.plan().ask(Take { owner, at, taken });
         }
-        let mut rest = cards;
-        for card in taken.iter().flatten() {
-            if let Some(i) = rest.iter().position(|c| c == card) {
-                rest.remove(i);
-            }
-        }
-        let kept = usize::from(looked) - rest.len();
-        // One card at a time, so the deepest ends on top, where a discard of several at once lets
-        // chance pick (Q-0009): that move would make the other player forget what was revealed.
+        // The rest go together once the cards taken are in the hand, so what one of them does when
+        // discarded finds those there.
         let mut p = h.plan();
-        for (gone, card) in (0..).zip(rest) {
-            p.discard(owner, card, Loc::DeckTop(owner, looked - gone));
+        let mut left = looked;
+        for card in taken.into_iter().flatten() {
+            p.shown_to_hand(owner, card, left);
+            left -= 1;
         }
-        for _ in 0..kept {
-            p.top_to_hand(owner);
+        if left > 0 {
+            p.discard_from_top(owner, (1 << left) - 1);
         }
     }
 }
@@ -194,5 +189,28 @@ mod tests {
             g.action_phase();
         });
         alike(P1, w, 1, playing(&[id::HUNTER]));
+    }
+
+    /// The cards taken are in the hand, and all the others discarded, before a Tunnel among them is
+    /// reacted to: the Watchtower taken answers the Gold.
+    #[test]
+    fn the_cards_taken_are_in_the_hand_before_a_discarded_card_is_reacted_to() {
+        let mut g = Game::new(&["Hunter", "Tunnel", "Watchtower"]);
+        g.arrange(P0, &[id::HUNTER], &[id::WATCHTOWER, id::TUNNEL, id::TUNNEL, id::COPPER], &[], &[]);
+        g.action_phase();
+        g.play(id::HUNTER);
+        assert_eq!((g.count(Loc::Hand(P0), id::WATCHTOWER), g.count(Loc::Hand(P0), id::TUNNEL)), (1, 1));
+        assert_eq!(g.count(Loc::Discard(P0), id::TUNNEL), 1);
+        g.step(card(id::TUNNEL));
+        g.step(card(id::WATCHTOWER));
+        g.step(Choice::Mode(1));
+        assert_eq!(g.s.known_top(P0, 0).map(|k| g.s.id(k)), Some(id::GOLD));
+
+        // Two Curses and a Tunnel: all three lie in the discard pile when it asks.
+        let mut g = Game::new(&["Hunter", "Tunnel"]);
+        g.arrange(P0, &[id::HUNTER], &[id::TUNNEL, id::TUNNEL, id::CURSE, id::COPPER], &[], &[]);
+        g.action_phase();
+        g.play(id::HUNTER);
+        assert_eq!((g.size(Loc::Discard(P0)), offered(&g.legal())), (2, vec![None, Some("Tunnel")]));
     }
 }

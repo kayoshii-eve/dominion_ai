@@ -134,7 +134,7 @@ struct Runs {
 const HAND: usize = usize::MAX;
 
 /// Whether `c` has a trigger that acts when `c` itself is moved at `when`.
-fn has_own_trigger(c: CardId, when: When) -> bool {
+pub(crate) fn has_own_trigger(c: CardId, when: When) -> bool {
     let imp = Impl::of(c);
     let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
     all.any(|t| t.when == when && t.live == Live::Moved)
@@ -1312,12 +1312,24 @@ impl Kingdom {
         self.kinds().iter().map(frames).sum::<usize>() + 1
     }
 
-    /// The frames the windows of a moved card add. Watchtower trashes the card in its gain window,
-    /// so a trash window opens over that, and what gains when a card is trashed opens the next gain
-    /// window: once for each such kind, and once for each Market Square, which is spent. A level is
-    /// the two windows with their marks, Watchtower's frames and the trigger's. Cards with a
-    /// trigger of their own when discarded wait one window a copy where several are discarded at
-    /// once, over which the one that acts writes its frames and gains.
+    /// The frames the windows of a moved card add, one inside another. Watchtower trashes the card in
+    /// its gain window, so a trash window opens over that, and what gains when a card is trashed
+    /// opens the next gain window. A level is the two windows with their marks, Watchtower's frames
+    /// and the trigger's.
+    ///
+    /// How many levels: a kind that gains when trashed gains a cheaper card (Catacombs), an Attack
+    /// (Squire) or a plain Victory card (Hunting Grounds), so each kind is there once. A Market Square
+    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed, and what
+    /// hears those draws and discards nothing (`nothing_that_hears_a_gold_draws_or_discards`): the
+    /// copies spent stay in the discard pile. For the same reason the windows of the Tunnels
+    /// discarded at once, one a copy, are there once, below the Golds of the one that acts.
+    ///
+    /// A Hex starts the kinds again, by a card it trashes from the deck, and of its cards only
+    /// Locusts and War trash. Each Cursed Village gained inside the windows receives one: at most
+    /// those two at the end of the Hexes left and again at the start of the new pile, `HEXED` in all.
+    /// Between two of them there is room for one kind that gains the next Cursed Village
+    /// (Catacombs: Squire's Attack and Hunting Grounds' Victory cards are none), and one more before
+    /// the first.
     fn moved_bound(&self, table: &[Runs]) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
@@ -1329,6 +1341,12 @@ impl Kingdom {
             let deepest = gaining().map(|r| r.on_trash).max().unwrap_or(0);
             let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
             add += levels * (4 + tower + deepest);
+        }
+        let hexing = rows().filter(|r| r.card == id::CURSED_VILLAGE).map(|r| r.on_gain).max();
+        let trashed = rows().map(|r| r.on_trash).max().unwrap_or(0);
+        if let Some(hex) = hexing.filter(|_| trashed > 0) {
+            const HEXED: usize = 4;
+            add += (HEXED + 1) * (4 + hex + trashed);
         }
         let waiting = kinds.iter().filter(|&&c| has_own_trigger(c, When::Discard));
         let shown: usize = waiting.map(|&c| kingdom_pile_size(c) as usize).sum();
@@ -3326,6 +3344,34 @@ mod tests {
                 most = (most.0.max(k.pending_bound()), most.1.max(k.groups_bound()), most.2.max(k.waiting_bound()));
             }
             println!("20,000 kingdoms of pool {n}: none refused; worst (pending, groups, waiting) {most:?}");
+        }
+    }
+
+    /// What `moved_bound` rests on: of the cards that hear a card of another kind gained, trashed or
+    /// discarded, none draws or discards for a Gold but the Market Square, which discards itself. A
+    /// card that comes later and does lets a Market Square return to the hand inside the windows
+    /// its first copies opened, and has to be counted there before it is added here.
+    #[test]
+    fn nothing_that_hears_a_gold_draws_or_discards() {
+        // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
+        // card, Collection an Action.
+        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION];
+        let moves = [When::Gain, When::Trash, When::Discard];
+        let hears = |c: CardId| {
+            let others = |imp: Impl| {
+                (0..).map_while(|i| imp.trigger(i)).any(|t| moves.contains(&t.when) && t.live != Live::Moved)
+            };
+            Impl::of(c).is_some_and(others) || acts_each_time(c)
+        };
+        let sorted = |cards: Vec<CardId>| {
+            let mut names: Vec<&str> = cards.into_iter().map(CardId::name).collect();
+            names.sort_unstable();
+            names
+        };
+        let found = (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| hears(c)).collect();
+        assert_eq!(sorted(found), sorted(known.to_vec()));
+        for when in moves {
+            assert!(!has_own_trigger(id::GOLD, when));
         }
     }
 

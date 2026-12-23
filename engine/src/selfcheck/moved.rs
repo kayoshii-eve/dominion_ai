@@ -1,7 +1,9 @@
 //! The self-check's record of the cards an effect moves on just after they were gained or discarded,
 //! kept apart from the engine's windows and its mark of where a card lies: the gains, the discards
-//! and the moves are read from each player's log, the answers from the choices. Each answer moves
-//! its one card once, no card moves without one, and each Tunnel discarded is asked about once.
+//! and the moves are read from each player's log, the answers from the choices. Each gain of a player
+//! who holds a Watchtower is asked about at once, and none once an answer has moved its card. Each
+//! answer moves its one card once, no card moves without one, and each Tunnel discarded is asked
+//! about once while it lies in the discard pile.
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -53,12 +55,12 @@ enum Answer {
 pub(super) struct MovedRecord {
     pub(super) counts: MovedOn,
     answer: Option<Answer>,
-    /// The cards each player gained since the turn last asked, less those an answer moved.
-    gained: [Vec<CardId>; Player::COUNT],
-    /// Tunnels each player discarded since then, less the questions about one; and whether the
-    /// discard pile was shuffled, which loses those still to be asked about.
+    /// The cards each player gained since the turn last asked, less those an answer moved and those
+    /// that a shuffle took from the discard pile; and whether each was gained onto that pile.
+    pub(super) gained: [Vec<(CardId, bool)>; Player::COUNT],
+    /// Tunnels each player discarded since then, less the questions about one and those shuffled into
+    /// the deck, which are lost.
     unasked: [i64; Player::COUNT],
-    shuffled: [bool; Player::COUNT],
     /// The turn, and its coins by the count of the cards Vault or Storeroom discarded, once the
     /// windows of those cards have asked; last, the discard windows open under them.
     coins: Option<(u16, u16, usize)>,
@@ -66,6 +68,17 @@ pub(super) struct MovedRecord {
 
 fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
     matches!(e, Some(Entry::Moved { player, verb, cards, .. }) if (*player, *verb) == (p, v) && cards[..] == [c])
+}
+
+/// The card the nearest window is about.
+fn about(s: &State) -> Option<CardId> {
+    s.stack.as_slice().iter().rev().find_map(|f| match f {
+        Frame::Engine(EngineFrame::Window(w)) => match w.about {
+            About::Moved(m) => Some(s.id(m.card)),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 fn count(log: &[Entry], v: Verb) -> usize {
@@ -87,12 +100,7 @@ impl MovedRecord {
         let p = d.subject;
         match (d.kind.asker, d.kind.step, c) {
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(to)) => {
-                let about = s.stack.as_slice().iter().rev().find_map(|f| match f {
-                    Frame::Engine(EngineFrame::Window(w)) => Some(w.about),
-                    _ => None,
-                });
-                let Some(About::Moved(m)) = about else { return };
-                let card = s.id(m.card);
+                let Some(card) = about(s) else { return };
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
             (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
@@ -126,6 +134,10 @@ impl MovedRecord {
         if answered.is_some() {
             return answered;
         }
+        let offer = self.offered(before, s, logs);
+        if offer.is_some() {
+            return offer;
+        }
         let paid = self.paid(before, s, d, &logs[before.turn.player.index()]);
         if paid.is_some() {
             return paid;
@@ -137,12 +149,45 @@ impl MovedRecord {
         }
         self.gained.iter_mut().for_each(Vec::clear);
         let unasked = std::mem::take(&mut self.unasked);
-        let shuffled = std::mem::take(&mut self.shuffled);
-        unasked
-            .iter()
-            .zip(shuffled)
-            .any(|(&n, lost)| n < 0 || n > 0 && !lost)
-            .then(|| format!("Tunnels discarded less the questions about them: {unasked:?}"))
+        (unasked != [0; Player::COUNT]).then(|| format!("Tunnels discarded less the questions about them: {unasked:?}"))
+    }
+
+    /// The decision that follows the step offers what is due and nothing else.
+    fn offered(&self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
+        let asked = s.decision().filter(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)));
+        let offers =
+            |p: Player, c: CardId| asked.is_some_and(|d| d.subject == p && s.legal().contains(Choice::Card(c)));
+        for p in [Player::P0, Player::P1] {
+            // Held before the step, until an act of the player's own log moves one.
+            let mut held = before.slot_of(id::WATCHTOWER).is_some_and(|k| before.count(Loc::Hand(p), k) > 0);
+            let log = &logs[p.index()];
+            for (i, e) in log.iter().enumerate() {
+                match e {
+                    Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
+                        // Nothing comes before the question.
+                        if held && !(i + 1 == log.len() && offers(p, id::WATCHTOWER)) {
+                            return Some(format!(
+                                "{p:?} gained {cards:?} and is not asked for the Watchtower held: {log:?}"
+                            ));
+                        }
+                    }
+                    Entry::Moved { player, verb, cards, .. } if *player == p => {
+                        held &= *verb != Verb::Cleanup && !cards.contains(&id::WATCHTOWER);
+                    }
+                    Entry::Played { player, card, .. } if *player == p => held &= *card != id::WATCHTOWER,
+                    _ => {}
+                }
+            }
+        }
+        let p = asked?.subject;
+        if offers(p, id::WATCHTOWER) {
+            let card = about(s);
+            if !card.is_some_and(|c| self.gained[p.index()].iter().any(|g| g.0 == c)) {
+                return Some(format!("{p:?} is offered a Watchtower for {card:?}, which has gone"));
+            }
+        }
+        (offers(p, id::TUNNEL) && self.unasked[p.index()] <= 0)
+            .then(|| format!("{p:?} is offered a Tunnel that is not in the discard pile"))
     }
 
     /// The answer the step began with moves its card, and nothing else does.
@@ -236,7 +281,7 @@ impl MovedRecord {
 
     fn take(&mut self, p: Player, c: CardId) -> bool {
         let gained = &mut self.gained[p.index()];
-        gained.iter().position(|&k| k == c).map(|i| gained.swap_remove(i)).is_some()
+        gained.iter().position(|g| g.0 == c).map(|i| gained.swap_remove(i)).is_some()
     }
 
     fn read(&mut self, before: &State, p: Player, log: &[Entry]) {
@@ -244,7 +289,7 @@ impl MovedRecord {
         let t = &before.turn;
         let mut ending = t.phase == Phase::Cleanup;
         for e in log {
-            let Entry::Moved { player, verb, cards, .. } = e else { continue };
+            let Entry::Moved { player, verb, cards, top, .. } = e else { continue };
             if *player != p {
                 continue;
             }
@@ -253,9 +298,12 @@ impl MovedRecord {
                 Verb::Cleanup => ending = true,
                 Verb::Gain | Verb::GainFromTrash => {
                     self.counts.dens += cards.iter().filter(|&&c| c == id::DEN_OF_SIN).count() as u64;
-                    self.gained[p.index()].extend(cards);
+                    self.gained[p.index()].extend(cards.iter().map(|&c| (c, top.is_some())));
                 }
-                Verb::Shuffle => self.shuffled[p.index()] |= self.unasked[p.index()] > 0,
+                Verb::Shuffle => {
+                    self.unasked[p.index()] = 0;
+                    self.gained[p.index()].retain(|&(_, piled)| !piled);
+                }
                 Verb::Discard | Verb::DiscardFromDeck | Verb::DiscardTogether | Verb::DiscardAside if !back => {
                     self.unasked[p.index()] += cards.iter().filter(|&&c| c == id::TUNNEL).count() as i64;
                 }

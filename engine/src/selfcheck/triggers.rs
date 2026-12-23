@@ -6,7 +6,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Frame, Measure};
 use crate::ids::{id, CardId, Player, Types};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, When};
+use crate::turn::{About, EngineFrame, Step, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -321,7 +321,7 @@ fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
 }
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
-/// at once as many of the cards it brings as the pile has.
+/// at once as many of the cards it brings as the pile has, and no more unless another gain waited.
 fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
     let (reaction, brings, n) = REACTIONS[i];
     let of =
@@ -330,9 +330,30 @@ fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Opt
     let left = rest
         .next()
         .is_some_and(|e| of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p));
-    let brought = rest.take_while(|e| of(e, Verb::Gain, brings)).count();
+    // What a possessed player would gain goes to the possessor.
+    let gainer = if p == before.turn.player { before.turn.controller } else { p };
+    let its = |e: &&Entry| of(e, Verb::Gain, brings) && matches!(e, Entry::Moved { player, .. } if *player == gainer);
+    let brought = rest.take_while(its).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
     // The window of the first gain can ask before the next.
     let due = if brought > 0 && super::opened(before, s, When::Gain) { due.min(brought) } else { due };
-    (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
+    // One more of the same card can come in the step, where the run loop asks nothing: by what a card
+    // below the window does next (Swindler's gain, Upgrade's when one card has the cost), by a gain
+    // planned before it opened, by a play still to come, or by the last effect left in a gain window
+    // below (Hoard's, Skulk's).
+    let hoard = before.slot_of(id::HOARD).is_some_and(|k| before.count(Loc::InPlay(before.turn.player), k) > 0);
+    let waits = |f: &Frame| match f {
+        Frame::Card(_) => true,
+        Frame::Engine(EngineFrame::Step(Step::Gain { .. }) | EngineFrame::Playing { .. }) => true,
+        Frame::Engine(EngineFrame::Resolved { plays_left, .. } | EngineFrame::NextPlay { plays_left, .. }) => {
+            *plays_left > 0
+        }
+        Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain => {
+            hoard || matches!(w.about, About::Moved(m) if before.id(m.card) == id::SKULK)
+        }
+        _ => false,
+    };
+    let more = brought > due && !before.stack.as_slice().iter().any(waits);
+    (!left || brought < due || more)
+        .then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
 }

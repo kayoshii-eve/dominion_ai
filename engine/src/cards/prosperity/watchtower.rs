@@ -290,6 +290,29 @@ mod tests {
         assert!(usize::from(g.max.stack) <= bound, "{} frames over {bound}", g.max.stack);
     }
 
+    /// A card gained to the hand and played from there has left the place, like any other: its window
+    /// offers nothing though another copy comes to the hand, by a gain or by a draw of the card itself.
+    #[test]
+    fn a_card_played_from_where_it_was_gained_is_out_of_reach() {
+        for (c, again) in [(id::SILVER, true), (id::LABORATORY, false)] {
+            let mut g = Game::new(&["Watchtower", "Laboratory"]);
+            g.arrange(P0, &[id::WATCHTOWER], &[id::LABORATORY, id::COPPER, id::COPPER], &[], &[]);
+            g.action_phase();
+            let card = g.slot(c);
+            let gain = Step::Gain { player: P0, card, to: GainTo::Hand, own: true, bought: false };
+            g.run_steps(&[gain]);
+            assert!(g.legal().contains(&TOWER));
+            let from = Loc::Hand(P0);
+            g.run_steps(&[Step::Play { owner: P0, card, from, by: None, times: 1, repeats_last: true }]);
+            if again {
+                g.run_steps(&[gain]);
+                g.step(Choice::Stop);
+            }
+            assert_eq!((g.count(from, c), g.count(Loc::InPlay(P0), c)), (1, 1), "{c:?}");
+            assert_eq!(g.asks(), Some((P0, WINDOW, 0)), "{c:?}: no window asks");
+        }
+    }
+
     /// The verbs for the cards to come: into the hand, played, set aside, and a gain from the trash.
     #[test]
     fn the_card_goes_to_the_hand_or_into_play() {
