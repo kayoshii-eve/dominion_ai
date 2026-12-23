@@ -49,9 +49,9 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,926 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 506 バイトある。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 22,534 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 24 KiB（24,576 バイト）である。上限は、`m2-state-size` の単位がフレームを小さくした後に下げる。
 
-フレームの積みの上限は `STACK_CAP` = 512 である。今の受け入れる札には、これで足りない王国があり、準備はそれを拒む。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
+フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
 | 王国の要 | `stack_bound` | Sewers なし（main） |
 |---|---|---|
@@ -59,7 +59,7 @@
 | Souk と Bridge | 568 | 510 |
 | 上の形に Cheap の Souk | 776 | 616 |
 
-Cheap の Souk の王国は、Sewers がなくても 512 を超える。テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。テストは上の3つの王国を持ち、568 と 776 で落ちる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。上限を 776 にすると、フレームは 264 増え、`State` は 4,224 バイト増えて `print_sizes` の上限を超える（計算値）。
+テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。そのためテストは上の3つの王国も持ち、どれも上限に収まることを確かめる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
@@ -79,7 +79,7 @@ Cheap の Souk の王国は、Sewers がなくても 512 を超える。テス�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。残りの合計は +804 で、`State` は約 18,050 バイトになる（計算）。`print_sizes` の上限に収まる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。残りの合計は +804 で、`State` は約 23,340 バイトになる（計算）。`print_sizes` の上限に収まる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 

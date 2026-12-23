@@ -794,7 +794,7 @@ expect returned_card_also_in_the_discard_pile "test result: FAILED" \
   "edit src/zones.rs 's/(for _ in 0\.\.n \{\s*self\.supply\.put\(card\);\s*\})/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
   "row_return_from_play selfcheck_runs_clean_with_the_traits"
 expect a_staying_card_returned "test result: FAILED" \
-  "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, k\)/Move::ReturnFromPlay(Default::default(), k)/'" \
+  "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, pile\)/Move::ReturnFromPlay(Default::default(), pile)/'" \
   "caravan_draws_twice_now_and_twice_next_turn_then_returns"
 expect cheap_lowers_every_pile "test result: FAILED" \
   "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == self\.pile_of\(s\)\)/filter(move |\&\&(pile, _)| pile == self.pile_of(s) || true)/'" \
