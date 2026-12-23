@@ -2117,15 +2117,28 @@ impl CountRecord {
         // purchase is offered in Debt), whose draw replaces the hand.
         let cleaned = s.turn.phase == Phase::Cleanup;
         let turned = s.turn.number != before.turn.number || cleaned;
-        if c == Choice::PAY_DEBT || turned || s.stack.as_slice().iter().any(waiting) {
+        // A count is of one card's effect. A card under this one that has something left to do
+        // (a Reckless's second time, a Throne Room's next play, a First Mate's draw) does it in
+        // the same step.
+        let by = asked.map(|(by, _)| by);
+        let done = |f: &Frame| match f {
+            Frame::Card(f) => Some(f.card_id()) == by,
+            Frame::Engine(f) => matches!(
+                f,
+                EngineFrame::ActionPhase(_)
+                    | EngineFrame::Treasures(_)
+                    | EngineFrame::Resolved { plays_left: 0, .. }
+                    | EngineFrame::NextPlay { plays_left: 0, .. }
+            ),
+        };
+        let all_done = before.stack.as_slice().iter().all(done);
+        if c == Choice::PAY_DEBT || turned || !all_done || s.stack.as_slice().iter().any(waiting) {
             return None;
         }
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
         let coins = i64::from(s.turn.coins) - i64::from(before.turn.coins);
         let buys = i64::from(s.turn.buys) - i64::from(before.turn.buys);
         let left = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
-        // A First Mate that draws up to six in the same step changes the hand too.
-        let mate = before.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
         let wrong =
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
@@ -2136,7 +2149,7 @@ impl CountRecord {
                 let given = i64::from(card.is_some());
                 return wrong("Figurine's coins", coins, given).or_else(|| wrong("Figurine's Buys", buys, given));
             }
-            (Some((id::MAROON, 0)), Some((_, k))) if !mate => {
+            (Some((id::MAROON, 0)), Some((_, k))) => {
                 // A trashed Rats draws its trasher a card first (`cards/dark_ages.md`).
                 let rats = i64::from(before.id(k) == id::RATS);
                 let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
@@ -2168,7 +2181,7 @@ impl CountRecord {
                 wrong("Pendant's coins", coins, plays * twice(id::PENDANT) * names)
             }
             // With a Way the step may end at its choice, before the effect.
-            Some(id::SWAMP_SHACKS) if !mate && !s.has_way() => {
+            Some(id::SWAMP_SHACKS) if !s.has_way() => {
                 let from_action = d.kind.asker == Asker::Turn(Phase::Action);
                 if !from_action && !matches!(asked, Some((id::THRONE_ROOM | id::KINGS_COURT, 0))) {
                     return None;
@@ -6753,6 +6766,30 @@ mod tests {
             let mut g = kit::Game::of(k, Rules { auto_single }, 17);
             g.arrange(kit::P0, &[id::MAROON, id::RATS, id::COPPER], &[id::COPPER; 10], &[], &[]);
             assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::RATS)]).0, None, "{auto_single}");
+        }
+    }
+
+    /// Reckless follows Shop a second time after the card it played, and draws in the step of
+    /// that card's own last answer: no count of the card alone is made there.
+    #[test]
+    fn a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left() {
+        let k = Kingdom::from_names(&["Shop", "Maroon", "First Mate", "Throne Room", "Swamp Shacks", "Village"], &[]);
+        let k = k.and_then(|k| k.with_trait("Reckless", "Shop")).expect("the kit");
+        for (hand, script) in [
+            ([id::SHOP, id::MAROON, id::ESTATE], [Some(id::SHOP), Some(id::MAROON), Some(id::ESTATE)]),
+            ([id::SHOP, id::FIRST_MATE, id::VILLAGE], [Some(id::SHOP), Some(id::FIRST_MATE), None]),
+            ([id::SHOP, id::THRONE_ROOM, id::SWAMP_SHACKS], [Some(id::SHOP), Some(id::THRONE_ROOM), None]),
+        ] {
+            let mut g = kit::Game::of(k.clone(), Rules::default(), 17);
+            let mut hand = hand.to_vec();
+            // A second Action beside Swamp Shacks, so that Throne Room asks.
+            let mut script = script.to_vec();
+            if hand.contains(&id::SWAMP_SHACKS) {
+                hand.push(id::VILLAGE);
+                script[2] = Some(id::SWAMP_SHACKS);
+            }
+            g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+            under_the_records(g, &script);
         }
     }
 

@@ -1755,6 +1755,9 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect count_record_counts_over_a_card_under_it "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \
+  "a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left"
 expect owed_record_keeps_a_market_square_in_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(hand - 1, left \+ 1\)/(hand, left)/'" \
   "a_trash_after_a_guide_changes_the_new_hand"
