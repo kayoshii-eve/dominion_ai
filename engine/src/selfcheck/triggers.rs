@@ -186,6 +186,11 @@ impl TriggerRecord {
     }
 
     fn gained(&mut self, p: Player, c: CardId) {
+        // Skulk's Gold and Cursed Village's Hex: `OwedRecord` and `HexRecord` judge what they do.
+        if matches!(c, id::SKULK | id::CURSED_VILLAGE) {
+            self.due[1][p.index()] += 1;
+            return;
+        }
         let Some(i) = GAINED.iter().position(|&g| g == c) else { return };
         if c == id::PORT {
             self.ports_left -= 1;
