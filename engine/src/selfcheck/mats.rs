@@ -358,6 +358,8 @@ impl MatRecord {
         let mut run = self.run;
         let mut square = false;
         let mut war = None;
+        // Sewers acts in the windows between a map's two trashes and its Golds.
+        let sewers = [Player::P0, Player::P1].iter().any(|&p| before.owns_project(p, id::SEWERS));
         for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
@@ -373,7 +375,11 @@ impl MatRecord {
                 pile -= 1;
                 continue;
             }
+            // What another card's choice trashes there is not the map's copy, a map included, and
+            // neither is what that trash does.
+            let window = sewers && e.is_some() && !gold && ((verb, card) != (Some(Verb::Trash), map) || chosen > 0);
             run = match run {
+                Run::This | Run::Both { golds: 0 } if window => run,
                 Run::This | Run::Copy if gold => return Some(format!("Golds after one Treasure Map: {log:?}")),
                 Run::Both { golds } if gold => Run::Both { golds: golds + 1 },
                 Run::Both { golds } if golds > 4 || golds < 4 && pile > 0 => {

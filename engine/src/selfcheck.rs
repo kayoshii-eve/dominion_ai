@@ -7532,6 +7532,29 @@ mod tests {
         checked_owing(g, OwedRecord::default(), choices, turns)
     }
 
+    /// Sewers acts in the windows between a Treasure Map's two trashes and its Golds. What it
+    /// trashes there is not the map's copy, a Treasure Map included.
+    #[test]
+    fn a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it() {
+        use kit::P0;
+        let (map, copper, estate, sewers) = (id::TREASURE_MAP, id::COPPER, id::ESTATE, id::SEWERS);
+        for (hand, script, golds) in [
+            (&[map, map, copper, estate][..], &[map, sewers, copper, sewers][..], 4),
+            (&[map, map, copper], &[map, sewers, map], 0),
+            (&[map, map], &[map, sewers], 0),
+        ] {
+            let k = Kingdom::from_names(&["Treasure Map"], &["Sewers"]).expect("cards the loop runs");
+            let mut g = kit::Game::of(k, Rules::default(), 17);
+            g.own(P0, sewers);
+            g.arrange(P0, hand, &[copper; 6], &[], &[]);
+            g.action_phase();
+            let script: Vec<Choice> = script.iter().map(|&c| Choice::Card(c)).collect();
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure, None, "{script:?}");
+            assert_eq!(game.mats.expect("a map in the kingdom").counts.golds, golds, "{script:?}");
+        }
+    }
+
     /// The only card in hand is trashed without a decision, and the turn ends in the same step.
     #[test]
     fn a_ritual_after_a_highway_owes_the_lowered_cost() {

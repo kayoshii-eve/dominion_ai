@@ -265,11 +265,13 @@ impl OwnedRecord {
         }
         if let (Asker::Card(id::SEWERS), Choice::Card(card)) = (d.kind.asker, c) {
             let first = log.first().and_then(trashed);
-            // Another trash right after it answers something else, a question with one answer.
+            // Another trash right after it answers something else, a question with one answer, or
+            // is a Treasure Map's copy, which leaves the hand without a question.
             let again = self.answers == 1
-                && log.get(1).is_some_and(
-                    |e| matches!(e, Entry::Moved { player, verb: Verb::Trash, .. } if *player == d.subject),
-                );
+                && log.get(1).is_some_and(|e| {
+                    matches!(e, Entry::Moved { player, verb: Verb::Trash, cards, .. }
+                        if *player == d.subject && cards.first() != Some(&id::TREASURE_MAP))
+                });
             if first != Some((d.subject, 1, &[card][..])) || again {
                 return Some(format!("Sewers was to trash one {}: {log:?}", card.name()));
             }

@@ -1967,6 +1967,13 @@ expect waiting_windows_excused_at_the_viewer_s_own_decision "test result: FAILED
 expect card_of_a_window_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/theirs\.then_some\(\(w\.about, w\.used_landscapes\)\)/theirs.then_some((About::Nothing, 0))/'" \
   "the_card_a_window_asks_about_is_read_at_the_other_player_s_decision"
+# Sewers between a Treasure Map's two trashes: the two records that read that step.
+expect treasure_map_record_deaf_to_sewers "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/let window = sewers \&\&/let window = sewers \&\& false \&\&/'" \
+  "a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it"
+expect maps_own_copy_read_as_sewers_twice "test result: FAILED" \
+  "edit src/selfcheck/owned.rs 's/ \&\& cards\.first\(\) != Some\(\&id::TREASURE_MAP\)//'" \
+  "a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it"
 # A window left open below that only a hidden card explains: a reading of every open window
 # would excuse it.
 expect window_left_open_below_excused "test result: FAILED" \
