@@ -2113,7 +2113,7 @@ impl OwedRecord {
         let trashed = TRASHING.iter().any(|&(by, step)| (Asker::Card(by), step) == (d.kind.asker, d.kind.step));
         let gains = match (d.kind.asker, d.kind.step) {
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE | id::TRANSMOGRIFY), 1) => own,
-            (Asker::Card(id::BORDER_VILLAGE), 0) | (Asker::Card(id::FARMLAND), 1) => mine,
+            (Asker::Card(id::BORDER_VILLAGE), 0) | (Asker::Card(id::FARMLAND | id::COBBLER), 1) => mine,
             _ => false,
         };
         if c == Choice::Card(id::NOMADS) && (gains || trashed && (mine || !own)) {
@@ -2337,7 +2337,7 @@ impl OwedRecord {
         let given = |of: fn(&Added) -> i64| fates.iter().map(of).sum::<i64>();
         let (villagers, coffers) = (at.villagers - now.villagers, at.coffers - now.coffers);
         // The -1 coin token takes one of the first coins, a Coffers' or a Boon's too.
-        let coins = coins + given(|f| f.coins);
+        let coins = coins + given(|f| f.coins + f.nomads);
         let coins = coins - i64::from(at.minus_coin && coins + coffers > 0);
         let has = [now.actions - villagers, now.buys, now.coins + at.debt - now.debt - coffers];
         let due = [1 + actions + given(|f| f.actions), 1 + buys + given(|f| f.buys), coins];
@@ -8115,6 +8115,35 @@ mod tests {
             let (game, _) = checked(g, &choices, 1);
             assert_eq!(game.failure.map(|f| f.1), None, "Conclave's Mining Village, mode {mode}");
         }
+    }
+
+    /// Nomads gained or trashed at a turn's start: by Cobbler's gain, by The Earth's Gift that Lost
+    /// in the Woods brings, and from the deck by War, whose Hex came of Transmogrify's gain.
+    #[test]
+    fn nomads_at_a_turn_s_start_are_in_its_coins() {
+        let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("cards the loop runs");
+        let (copper, nomads) = (id::COPPER, id::NOMADS);
+        let quiet = |mut g: kit::Game, hand: &[CardId], top: &[CardId]| {
+            g.arrange(kit::P0, hand, &[top, &[copper; 8][..]].concat(), &[], &[]);
+            g.arrange(kit::P1, &[], &[id::SILVER; 8], &[], &[]);
+            g.action_phase();
+            g
+        };
+        let cobbler = quiet(fated(k(&["Cobbler", "Nomads"]), &[], &[], &[]), &[id::COBBLER], &[]);
+        assert_eq!(said(cobbler, &[id::COBBLER, nomads], 3), None, "Cobbler");
+        let boons = [id::THE_EARTHS_GIFT];
+        // A Silver to the Woods, a Gold to the Gift: neither can be bought before that turn.
+        let (silver, gold) = (id::SILVER, id::GOLD);
+        let mut woods = quiet(fated(k(&["Fool", "Nomads"]), &[], &boons, &[]), &[], &[silver, gold]);
+        woods.hold(kit::P0, StateCard::LostInTheWoods);
+        let wanted = [id::LOST_IN_THE_WOODS, silver, gold, nomads];
+        assert_eq!(said(woods, &wanted, 3), None, "The Earth's Gift");
+        let (transmogrify, laboratory) = (id::TRANSMOGRIFY, id::LABORATORY);
+        let war = fated(k(&["Transmogrify", "Cursed Village", "Laboratory", "Nomads"]), &[], &[], &[id::WAR]);
+        let top = [laboratory, copper, copper, copper, copper, nomads];
+        let war = quiet(war, &[transmogrify], &top);
+        let wanted = [transmogrify, transmogrify, laboratory, id::CURSED_VILLAGE];
+        assert_eq!(said(war, &wanted, 3), None, "War");
     }
 
     /// Cursed Village draws to six and no further, and the one card of a Reckless Shop's second

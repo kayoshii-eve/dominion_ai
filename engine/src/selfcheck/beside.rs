@@ -78,6 +78,9 @@ pub(super) struct Added {
     pub(super) left: i64,
     /// The -1 Card token took a card of the gift's draw.
     pub(super) token: bool,
+    /// Coins of a Nomads the gift gained or trashed. `coins` leaves them out: most records read
+    /// Nomads' from `villages::gave`.
+    pub(super) nomads: i64,
 }
 
 /// A Boon or Hex received, or a card gained that brings another, with the moves it has still to
@@ -250,6 +253,7 @@ impl Beside {
             a.hand += more.hand;
             a.left += more.left;
             a.token |= more.token;
+            a.nomads += more.nomads;
         };
         to(&mut self.added[player.index()]);
         if let Some(i) = place {
@@ -294,7 +298,11 @@ impl Beside {
             let (by, n) = (o.by, i64::from(count));
             // What the possessor gains is no card of the receiver's.
             let place = o.place.filter(|_| o.player == player);
-            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, ..Added::default() });
+            let nomads = matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashFromDeck)
+                && cards.contains(&id::NOMADS)
+                && player == before.turn.player;
+            let nomads = 2 * i64::from(nomads);
+            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, nomads, ..Added::default() });
             if verb == Verb::Gain {
                 self.gained.extend_from_slice(cards);
             } else if matches!(by, id::LOCUSTS | id::WAR) {
