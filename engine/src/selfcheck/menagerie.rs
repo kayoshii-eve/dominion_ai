@@ -380,9 +380,13 @@ impl MovingWays {
             Some(Owes::Trash) => !asks(id::WAY_OF_THE_GOAT, 0),
             Some(Owes::Offer) => !asks(id::WAY_OF_THE_BUTTERFLY, 0),
             Some(Owes::Gain(cost)) if !asks(id::WAY_OF_THE_BUTTERFLY, 1) => {
-                self.owes = None;
-                let at_cost = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && s.cost_of(k) == cost;
-                s.kinds.slots().any(at_cost)
+                // Read before the step, which can end the turn and with it a Highway's discount.
+                let at_cost = |k| before.in_supply(k) && before.count(Loc::Supply, k) > 0 && before.cost_of(k) == cost;
+                let found = before.kinds.slots().any(at_cost);
+                if !found {
+                    self.owes = None;
+                }
+                found
             }
             _ => false,
         };

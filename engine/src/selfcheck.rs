@@ -7419,6 +7419,23 @@ mod tests {
         run(&[id::FORGE, id::GOLD], &[e, c, c], &[id::FORGE, id::GOLD, e]);
     }
 
+    /// Way of the Butterfly sends back the turn's last Action with a Highway in play, 1 Debt and
+    /// no coins: nothing costs one more and the turn ends in the step, after which a Gold would.
+    #[test]
+    fn a_highway_of_the_ended_turn_still_lowers_what_a_butterfly_owes() {
+        for card in [id::ARTISAN, id::NOBLES] {
+            let piles = ["Artisan", "Highway", "Nobles"];
+            let mut g = kit::Game::traits(&piles, &["Way of the Butterfly"], &[]);
+            g.arrange(kit::P0, &[id::HIGHWAY, card], &[id::ESTATE; 8], &[], &[]);
+            g.set_debt(kit::P0, 1);
+            let pile = g.count(Loc::Supply, card);
+            let script = [Choice::Card(id::HIGHWAY), Choice::Card(card), Choice::Card(id::WAY_OF_THE_BUTTERFLY)];
+            let script = [&script[..], &[Choice::Mode(0)]].concat();
+            let (found, next_turn) = choices_under_the_records(g, &script);
+            assert_eq!((found, next_turn.count(Loc::Supply, card)), (None, pile + 1), "{}", card.name());
+        }
+    }
+
     /// A Vault that discards nothing is done with: with no Debt and with some, under which the
     /// rest of its turn is answered by the engine, the two cards Tide Pools makes the other
     /// player discard at the next turn's start are not read as Vault's.
