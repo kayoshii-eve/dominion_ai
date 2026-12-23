@@ -9994,7 +9994,10 @@ mod tests {
         }
         let mut steps = Steps::measuring();
         let (mut script, mut next_turn) = (script.iter().peekable(), g);
+        let mut choices = 0;
         while game.failure.is_none() && g.s.turn.number < end {
+            choices += 1;
+            assert!(choices <= 1_000, "turn {end} is not reached: an effect is offered without end");
             let legal = g.legal();
             let c = script.next_if(|&c| legal.contains(c)).copied();
             let c = c.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
