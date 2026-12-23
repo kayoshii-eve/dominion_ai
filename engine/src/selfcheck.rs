@@ -24,10 +24,10 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
-#[path = "selfcheck/groups.rs"]
-mod groups;
 #[path = "selfcheck/alone.rs"]
 mod alone;
+#[path = "selfcheck/groups.rs"]
+mod groups;
 #[path = "selfcheck/landmarks.rs"]
 mod landmarks;
 #[path = "selfcheck/listeners.rs"]
@@ -41,8 +41,8 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
-use groups::GroupRecord;
 pub use alone::game_alone;
+use groups::GroupRecord;
 pub use landmarks::Landmarks;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
