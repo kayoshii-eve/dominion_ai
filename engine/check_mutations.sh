@@ -1284,7 +1284,7 @@ expect courtier_one_choice "test result: FAILED" \
 # the deck for a shown card drawn since, or blind to the other player forgetting that card in the
 # hand; a receipt of one of Druid's Boons left out of the public log.
 expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
-  "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = druid { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
+  "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = held { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
   "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
 expect river_s_gift_before_the_next_hand "test result: FAILED" \
   "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
@@ -1332,7 +1332,7 @@ expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
 expect druid_receipt_left_out_of_the_log "test result: FAILED" \
-  "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| druid.is_none()) \$2/'" \
+  "edit src/turn.rs 's/(if let Some\(j\) = chance\.journal\(\)) (\{\n                j\.received)/\$1.filter(|_| held.is_none()) \$2/'" \
   "selfcheck_runs_clean_with_druid"
 # Menagerie, pool 47.
 expect horse_stays_in_play "test result: FAILED" \

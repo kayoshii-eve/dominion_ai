@@ -553,8 +553,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// 40 and four more Seaside cards (42, `MAT_POOL`), those of 38 and the Dark Ages cards (43, `DARK_AGES_POOL`), those of 42 and nine more (44,
 /// `TRIGGER_POOL`), those of 40 and the Empires cards (45, `EMPIRES_POOL`), Adventures cards (46,
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
-/// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), those of 52 and the Nocturne cards (50,
-/// `NOCTURNE_POOL`), the Hinterlands cards
+/// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), those of 52
+/// and the Nocturne cards (50, `NOCTURNE_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
 /// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
 /// `CORNUCOPIA_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), or those of
@@ -2022,8 +2022,9 @@ impl OwedRecord {
     /// `OWING` says, as far as there are cards, and Haven's returns one card; a call of Ratcatcher
     /// or of Transmogrify trashes one, and Transmogrify gains one to hand; a call of Guide
     /// discards the hand and draws five (`docs/rules/cards/adventures.md`); a trashed Rats draws one,
-    /// and a Market Square that answers a trash leaves the hand. A gained Cursed Village brings a Hex and
-    /// Lost in the Woods a Boon for a card: `fates`, what each added, in their order. Every effect owed is taken once.
+    /// and a Market Square that answers a trash leaves the hand. A gained Cursed Village brings a
+    /// Hex and Lost in the Woods a Boon for a card: `fates`, what each added, in their order.
+    /// Every effect owed is taken once.
     fn opened(&mut self, number: u16, now: &Counters, fates: &[Added]) -> Option<String> {
         let Some((owed, at)) = self.due.remove(&number) else {
             return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
