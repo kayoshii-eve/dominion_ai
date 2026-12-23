@@ -56,12 +56,12 @@
 - First Game: Silver 6.9、Gold 5.3、Province 4、Moat 0.33。8 つの種が同じ値である。
 - Silver & Gold: Gold 4.6、Silver 4.0、Province 4、Laboratory 2.75。7 つの種が同じ値で、種 4 だけ Gold 4.54、Laboratory 2.69 と少し違う。
 
-種が違っても違う打ち方は見つからない。First Game は 8 本の全部が同じお金の打ち方で 16.34 ターン、Silver & Gold は 7 本が 15.78、1 本が 15.68 ターンである。Silver & Gold の固定の規則は Estate と Copper を廃棄するが、学習者は Chapel を買わない。
+約 310 万決定では、最も確率の高い合法手を打つ限り、種が違っても違う打ち方は見つからない（確率どおりに打った場合と長く回した場合は[お金の打ち方より先を探す](exploration.md)）。First Game は 8 本の全部が同じお金の打ち方で 16.34 ターン、Silver & Gold は 7 本が 15.78、1 本が 15.68 ターンである。Silver & Gold の固定の規則は Estate と Copper を廃棄するが、学習者は Chapel を買わない。
 
 ## 分かっていないこと
 
 - `--own-output` が早く 1 つの打ち方に固まる理由は測っていない。
-- `--own-output` にエントロピー加算を強めた組み合わせは測っていない。`--entropy 0.03` の既定の網は、届いた 3 つの種が 15.23 から 15.42 だった。
+- `--own-output` にエントロピー加算を一定に強めた組み合わせは測っていない。0.03 から 0.003 へ下げる組み合わせは、約 310 万決定の最も確率の高い手では基準と同じだった（[exploration.md](exploration.md)）。
 - 既定の設定は Silver & Gold で回していない。
 - 目標 5 と他の王国では測っていない。
 
