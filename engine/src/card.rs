@@ -39,7 +39,7 @@ use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
-use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
+use crate::turn::{Act, Counter, Drawing, EngineFrame, Flag, GainTo, MayAct, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
@@ -517,8 +517,26 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Coins(n)))
     }
 
-    /// Coins taken away, never under 0 (Poor House).
-    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
+    /// The turn's player may act here, before what the card plans next: asked only while `act` is
+    /// possible. A card plans it where an act of that kind changes what its next instruction does, and
+    /// reads the state after it in a `then`. Any number of places in one card ask one decision kind.
+    pub(crate) fn may_act(&mut self, act: Act)
+    where
+        C: Behavior,
+    {
+        self.engine(EngineFrame::MayAct(MayAct { card: C::ID, act }));
+    }
+
+    /// Coins taken away, never under 0 (Poor House). Debt may be paid first, with the coins that
+    /// are there: this verb is the only way to take coins, so no card leaves the place out. Both
+    /// players can count `n`.
+    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C>
+    where
+        C: Behavior,
+    {
+        if n > 0 {
+            self.may_act(Act::PayDebt);
+        }
         self.step(Step::Counter(Counter::LoseCoins(n)))
     }
 
@@ -1165,6 +1183,8 @@ macro_rules! frames {
         )*
 
         impl $F {
+            pub(crate) const FRAMES: u8 = 0 $( + $crate::card::frames!(@one $how) )*;
+
             /// The `later` structs in this list: the distinct later effects one player can
             /// register through this card, which setup's pending bound sums.
             pub(crate) const LATER_FRAMES: usize = 0 $( + $crate::card::frames!(@is_later $how) )*;
@@ -1259,6 +1279,7 @@ macro_rules! frames {
         }
     };
 
+    (@one $how:ident) => { 1 };
     (@is_after after) => { true };
     (@is_after $how:ident) => { false };
     (@is_later later) => { 1 };
@@ -1479,6 +1500,11 @@ macro_rules! registry {
 
             pub(crate) fn companions(self) -> &'static [$crate::card::Companion] {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COMPANIONS ),* }
+            }
+
+            /// The structs in the card's `frames!` list.
+            pub(crate) fn frames(self) -> u8 {
+                match self { $( Impl::$Name => $($seg)::+ :: Frame::FRAMES ),* }
             }
 
             /// The `later` structs in the card's `frames!` list.

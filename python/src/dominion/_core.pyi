@@ -11,6 +11,7 @@ DECK: int
 LEGAL_MAX: int
 DEFAULT_TURN_LIMIT: int
 MAX_TURN_LIMIT: int
+FIRST_PLACED_GAME: int
 
 class IllegalActionError(ValueError):
     """An action the decision does not offer, or an integer outside the action space."""
@@ -29,6 +30,7 @@ class NativeVecEnv:
         landscapes: list[str] = ...,
         mouse: str | None = None,
         traits: dict[str, str] | None = None,
+        kingdoms: list[list[str]] | None = None,
     ) -> None: ...
     @property
     def n(self) -> int: ...
@@ -69,6 +71,27 @@ class NativeVecEnv:
         ended_supply: npt.NDArray[np.int16],
         ended_trash: npt.NDArray[np.int16],
     ) -> None: ...
+    def place(
+        self,
+        rows: npt.NDArray[np.uint64],
+        games: list[Game],
+        seeds: npt.NDArray[np.uint64],
+        obs: npt.NDArray[np.int16],
+        mask: npt.NDArray[np.bool_],
+        seat: npt.NDArray[np.uint8],
+        seat_a: npt.NDArray[np.uint8],
+        game: npt.NDArray[np.uint64],
+        done: npt.NDArray[np.bool_],
+        score: npt.NDArray[np.int16],
+        outcome: npt.NDArray[np.int8],
+        ended_game: npt.NDArray[np.uint64],
+        ended_seat_a: npt.NDArray[np.uint8],
+        ended_limit: npt.NDArray[np.bool_],
+        ended_card: npt.NDArray[np.int16],
+        ended_supply: npt.NDArray[np.int16],
+        ended_trash: npt.NDArray[np.int16],
+    ) -> None:
+        """Puts a deal of each game's position into its row; dominion.VecEnv.place says how."""
     def sample_game(self, i: int, seed: int) -> Game:
         """A game dealt from what row i's deciding player knows: where a search starts."""
     def debug_true_game(self, i: int, seed: int) -> Game:
@@ -105,9 +128,8 @@ class Game:
     @property
     def result(self) -> tuple[tuple[int, int], tuple[int, int], int, bool] | None:
         """((score by seat), (outcome by seat), turns, ended_limit) once the game has ended, else
-        None. When ended_limit is true the game was cut off at the turn limit: its zeros in score
-        and outcome mean no result, not a tie and not zero points, and turns is the turn number
-        past the limit. Never sum, average or compare those zeros as a result."""
+        None. When ended_limit is true the game was cut off at the turn limit: score is the points
+        as they stood there, outcome who led on them, and turns the turn number past the limit."""
     def observe(self, viewer: int) -> tuple[npt.NDArray[np.int16], npt.NDArray[np.bool_]]: ...
     def legal_mask(self) -> npt.NDArray[np.bool_]: ...
     def step(self, action: int) -> None:
