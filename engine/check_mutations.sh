@@ -1400,7 +1400,7 @@ expect horse_stays_in_play "test result: FAILED" \
   "edit src/cards/menagerie/horse.rs 's/p\.to_pile\(me\);//'" \
   "cards::menagerie::horse::"
 expect a_returned_horse_played_again_takes_another "test result: FAILED" \
-  "edit src/zones.rs 's/let Some\(ix\) = self\.live\(r\) else \{ return NONE \};(\s+if !self\.has_room\(to\))/let Some(ix) = self.live(r).or_else(|| self.play.live.iter().find(|_| to == Loc::Supply)) else { return NONE };\$1/'" \
+  "edit src/zones.rs 's/let Some\(ix\) = self\.live\(r\) else \{ return NONE \};(\s+if !self\.has_room\(to\))/let Some(ix) = self.live(r).or_else(|| self.play.live.iter().find(|_| to == Loc::Supply)) else { return NONE };\$1/' && edit src/turn.rs 's/if to == Loc::Supply && !s\.can_return\(me\) => none/if false => none/'" \
   "cards::menagerie::horse::tests::a_second_play_returns_no_other_horse_in_play"
 expect supplies_horse_to_the_discard_pile "test result: FAILED" \
   "edit src/cards/menagerie/supplies.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
