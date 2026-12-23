@@ -94,7 +94,10 @@ mod tests {
             let mut g = ready();
             assert_eq!(g.known(P1, Loc::Hand(P0)), 4, "the hand was shown");
             for n in 0..paid {
-                assert_eq!((g.asks(), g.coins(), g.debt(P0)), (Some((P0, Asker::Card(id::POOR_HOUSE), 1)), 4 - n, 2 - n as u8));
+                assert_eq!(
+                    (g.asks(), g.coins(), g.debt(P0)),
+                    (Some((P0, Asker::Card(id::POOR_HOUSE), 1)), 4 - n, 2 - n as u8)
+                );
                 assert_eq!(g.legal(), [Choice::Stop, Choice::PAY_DEBT]);
                 g.step(Choice::PAY_DEBT);
             }
@@ -121,7 +124,11 @@ mod tests {
             g.set_debt(P1, other);
             g.set_tokens(P0, 1, 1, 0);
             g.play(id::POOR_HOUSE);
-            assert_eq!(g.asks().map(|a| a.1) == Some(Asker::Card(id::POOR_HOUSE)), asked, "{mine} {other} {treasure:?}");
+            assert_eq!(
+                g.asks().map(|a| a.1) == Some(Asker::Card(id::POOR_HOUSE)),
+                asked,
+                "{mine} {other} {treasure:?}"
+            );
             if asked {
                 assert_eq!(g.legal(), [Choice::Stop, Choice::SPEND_COFFERS, Choice::PAY_DEBT]);
             }
