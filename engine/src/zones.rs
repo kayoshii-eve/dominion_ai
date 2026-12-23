@@ -408,6 +408,11 @@ pub(crate) struct PlayRef {
 }
 
 impl PlayRef {
+    /// What an unused entry of a table holds.
+    pub(in crate::kernel) const UNUSED: PlayRef = PlayRef { ix: [0; 2], gen: 0 };
+}
+
+impl PlayRef {
     pub(crate) fn ix(self) -> usize {
         u16::from_le_bytes(self.ix) as usize
     }
@@ -603,6 +608,20 @@ impl Group {
         Group(Self::HAVEN << 1 | p.0)
     }
 
+    /// The group of number `n` of `p`; 0 is Haven's.
+    const fn numbered(p: Player, n: u8) -> Group {
+        Group(n << 1 | p.0)
+    }
+
+    /// Public: which effects wait is.
+    pub(crate) fn number(self) -> u8 {
+        self.0 >> 1
+    }
+
+    pub(crate) fn is_haven(self) -> bool {
+        self.number() == Self::HAVEN
+    }
+
     pub(crate) fn owner(self) -> Player {
         if self.0 & 1 == 0 {
             Player::P0
@@ -641,7 +660,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 80;
+pub(crate) const WAITING_CAP: usize = 342;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
@@ -831,6 +850,15 @@ pub(crate) enum Move {
     SetAsideDown(Slot, Loc),
     /// From that group back to hand. Owner; a player who had seen the card knows it returned.
     Return(Slot, Group),
+    /// Deck top to a waiting effect's group, face down. Owner.
+    TopToWaiting(Group),
+    /// The selected cards of `from`, the player's hand or cards in play, to a group, face down.
+    /// Owner from hand; which cards left play is public.
+    SelectedToWaiting(Loc, HostSet, Group),
+    /// Every card of a group to hand. Owner: the other player's marks go with the cards.
+    ReturnGroup(Group),
+    /// Every card of a group to those no effect brings back. Owner, as `ReturnGroup`.
+    StrandGroup(Group),
     /// Looking at a face-down mat (`Own::face_down`), and at one card of a group: the player who controls a
     /// turn of their owner, whom the owner's right to look serves (`turn::look_face_down`). Owner.
     LookMat(Loc),
@@ -857,6 +885,7 @@ impl Move {
 
     pub(crate) fn vis(self) -> Vis {
         match self {
+            Move::SelectedToWaiting(Loc::InPlay(_), ..) => Vis::Public,
             Move::Draw
             | Move::Look(_)
             | Move::LookDiscard
@@ -867,6 +896,10 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::TopToWaiting(_)
+            | Move::SelectedToWaiting(..)
+            | Move::ReturnGroup(_)
+            | Move::StrandGroup(_)
             | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
@@ -1169,11 +1202,22 @@ impl Zones {
             Move::SetAsideDown(card, to) => self.mv(Loc::Hand(p), card, to, l, pick),
             Move::Return(card, group) => {
                 let at = Loc::Waiting(group);
-                if !l.by(p.other()) && self.size(at) > 1 && self.count(at, card) > 0 {
+                // When every card there is of this kind and seen, the one that leaves is known.
+                let told = self.waiting_in(group).all(|(k, seen)| k == card && seen.by(p.other()));
+                if !l.by(p.other()) && !told && self.count(at, card) > 0 {
                     self.forget_waiting(group, p.other());
                 }
                 self.mv(at, card, Loc::Hand(p), l, pick)
             }
+            Move::TopToWaiting(group) => self.from_deck(p, 0, Loc::Waiting(group), l, pick),
+            Move::SelectedToWaiting(from, hosts, group) => {
+                if let Loc::InPlay(_) = from {
+                    self.settle_leaving(p, hosts);
+                }
+                self.many(p, from, Loc::Waiting(group), l, pick)
+            }
+            Move::ReturnGroup(group) => self.empty_group(group, Loc::Hand(p), l, pick),
+            Move::StrandGroup(group) => self.empty_group(group, Loc::Stranded(p), l, pick),
             Move::LookMat(at) => {
                 let (mat, seen) = self.own[p.index()].face_down(at);
                 if l.by(p.other()) {
@@ -1855,6 +1899,38 @@ impl Zones {
         did(1, Some(card))
     }
 
+    /// `*self = *from`, writing of the waiting cards only the items live in one of the two.
+    pub(in crate::kernel) fn copy_live(&mut self, from: &Zones) {
+        let Zones { own, supply, trash, play, kept_aside, waiting } = from;
+        self.own = *own;
+        self.supply = *supply;
+        self.trash = *trash;
+        self.play = *play;
+        self.kept_aside = *kept_aside;
+        self.waiting.copy_live(waiting);
+    }
+
+    /// The lowest number, from 1, of a group of `p` that holds no card. A play's effect waits
+    /// only while its group holds one, so no pending effect names a number this returns.
+    pub(in crate::kernel) fn free_group(&self, p: Player) -> Group {
+        let held = |g| self.waiting.as_slice().iter().any(|w| w.group == g);
+        let free = (1..=i8::MAX as u8).map(|n| Group::numbered(p, n)).find(|&g| !held(g));
+        free.expect("WAITING_CAP is below the number of groups")
+    }
+
+    /// Every card of group `g` to `to`, a place of its owner's.
+    fn empty_group(&mut self, g: Group, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
+        let mut done = 0;
+        loop {
+            let Some(card) = self.waiting_in(g).next().map(|(card, _)| card) else { break };
+            if self.mv(Loc::Waiting(g), card, to, l, pick).moved == 0 {
+                break;
+            }
+            done += 1;
+        }
+        did(done, None)
+    }
+
     /// The deck position `i` from the top, fixed if unknown, to `to`. For a card that nobody is
     /// looking at: its position is public, so whoever had seen it knows the card that left. A card
     /// looked at leaves by its kind from `Loc::DeckTop`, whose places are not public (`take`).
@@ -2274,6 +2350,21 @@ impl Zones {
     /// A live record that can lose its identity (not `pinned`), the lowest slot first.
     fn settleable(&self, pending_hosts: HostSet) -> Option<usize> {
         self.play.live.minus(self.pinned(pending_hosts)).first()
+    }
+
+    /// Of several copies of a selected card in play, one that nothing keeps there is taken first
+    /// (Q-0351): settles that many of `p`'s records that would leave at Clean-up, and `take`
+    /// takes a settled card before a record.
+    fn settle_leaving(&mut self, p: Player, hosts: HostSet) {
+        let leaving = self.leaving(p, hosts).minus(self.play.busy);
+        let selected = self.own[p.index()].selected;
+        for (card, n) in selected.iter() {
+            let wanted = n.saturating_sub(self.play.settled[p.index()].get(card));
+            let copies: HostSet = leaving.iter().filter(|&ix| self.play.cards[ix].card == card).collect();
+            for ix in copies.iter().take(wanted as usize) {
+                self.settle(ix);
+            }
+        }
     }
 
     /// The record's card stays in play as a count, without identity.
@@ -3926,7 +4017,11 @@ mod tests {
         Return,
         LookMat,
         LookWaiting,
-        ToTavern
+        ToTavern,
+        TopToWaiting,
+        SelectedToWaiting,
+        ReturnGroup,
+        StrandGroup
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -4138,6 +4233,25 @@ mod tests {
                     }
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
+                "TopToWaiting" if deck > 0 => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => {
+                    let from = if self.below(2) == 0 { Loc::Hand(p) } else { Loc::InPlay(p) };
+                    for _ in 0..1 + self.below(3) {
+                        if let Some(k) = self.one_of(&self.present(from)) {
+                            self.fx.z.select(from, k);
+                        }
+                    }
+                    if self.fx.z.selected(p).total() == 0 {
+                        return false;
+                    }
+                    Move::SelectedToWaiting(from, HostSet::default(), Group::haven(p))
+                }
+                "ReturnGroup" if self.fx.z.size(Loc::Waiting(Group::haven(p))) > 0 => {
+                    Move::ReturnGroup(Group::haven(p))
+                }
+                "StrandGroup" if self.fx.z.size(Loc::Waiting(Group::haven(p))) > 0 => {
+                    Move::StrandGroup(Group::haven(p))
+                }
                 "Cleanup" => {
                     let hosts = self.random_hosts();
                     if self.fx.z.size(Loc::Hand(p)) == 0 && self.leaving_kinds(p, hosts).is_empty() {
@@ -4239,6 +4353,10 @@ mod tests {
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
                 "Shuffle" if z.size(Loc::Discard(p)) == 0 => Move::Shuffle,
+                "TopToWaiting" if deck == 0 => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(Loc::Hand(p), HostSet::default(), Group::haven(p)),
+                "ReturnGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::ReturnGroup(Group::haven(p)),
+                "StrandGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::StrandGroup(Group::haven(p)),
                 "Gain" => {
                     Move::Gain(any(self, Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)])
                 }
@@ -4543,6 +4661,10 @@ mod tests {
                 "Return" => Move::Return(card, Group::haven(p)),
                 "LookMat" => Move::LookMat(Loc::VillageMat(p)),
                 "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
+                "TopToWaiting" => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(at, HostSet::default(), Group::haven(p)),
+                "ReturnGroup" => Move::ReturnGroup(Group::haven(p)),
+                "StrandGroup" => Move::StrandGroup(Group::haven(p)),
                 "enter_play" => return None,
                 _ => unreachable!("no move for {verb}"),
             })
@@ -4658,7 +4780,11 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 35] = [
+    const TWO_WORLD_VERBS: [&str; 39] = [
+        "TopToWaiting",
+        "SelectAside",
+        "ReturnGroup",
+        "StrandGroup",
         "Draw",
         "Look",
         "Reveal",
@@ -4816,6 +4942,17 @@ mod tests {
                 "TopToVillage" => Move::TopToVillage,
                 "VillageToHand" => Move::VillageToHand,
                 "SetAsideDown" => Move::SetAsideDown(self.one_in(hand)?, Loc::Waiting(Group::haven(P0))),
+                "TopToWaiting" => Move::TopToWaiting(Group::haven(P0)),
+                "SelectAside" => {
+                    let total = self.fx.z.size(hand);
+                    if total == 0 {
+                        return None;
+                    }
+                    self.select_some(hand, 1 + u16::from(n) % total.min(2));
+                    Move::SelectedToWaiting(hand, HostSet::default(), Group::haven(P0))
+                }
+                "ReturnGroup" => Move::ReturnGroup(Group::haven(P0)),
+                "StrandGroup" => Move::StrandGroup(Group::haven(P0)),
                 "Strand" => Move::SetAsideDown(self.one_in(hand)?, Loc::Stranded(P0)),
                 "Return" => Move::Return(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
                 _ => return None,

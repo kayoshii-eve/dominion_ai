@@ -579,6 +579,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
             let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
             (w.when, w.player, waiting)
         }),
+        // Which of the waiting effects is asked about: they are named one after another aloud.
+        Some(Frame::Engine(EngineFrame::WhichFirst(w))) => {
+            decision.map(|_| (When::StartOfTurn, w.group.owner(), w.group.number().into()))
+        }
         _ => None,
     };
     Visible {
@@ -1128,7 +1132,13 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAsideDown { player, to, .. } if possessed(player) => {
             (DOWN_POSSESSED, player, arrived(before, after, to))
         }
-        Step::Return { group, .. } if possessed(group.owner()) => {
+        Step::TopToWaiting { player, group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::SetAsideSelected { from: Loc::Hand(player), group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::Return { group, .. } | Step::ReturnGroup { group } if possessed(group.owner()) => {
             let player = group.owner();
             (CAME_BACK, player, arrived(before, after, Loc::Hand(player)))
         }
@@ -1617,16 +1627,17 @@ const CAME_BACK: &str = "back from the cards set aside";
 /// What the possessor of a turn of `p` sees of `p`'s face-down cards when the turn starts.
 fn looked_face_down(s: &State, p: Player) -> impl Iterator<Item = Shown> {
     let stay = all(s, Loc::Stranded(p)).iter().fold(all(s, Loc::VillageMat(p)), |c, (k, n)| c.with(k, c.get(k) + n));
-    [(LOOKED, stay), (LOOKED_WAITING, all(s, Loc::Waiting(Group::haven(p))))]
-        .into_iter()
-        .filter(|(_, cards)| cards.total() > 0)
-        .flat_map(move |(verb, cards)| {
+    let waiting = s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p);
+    let waiting = waiting.filter_map(|w| w.card.card()).fold(Counts::default(), |c, (k, _)| c.with(k, c.get(k) + 1));
+    [(LOOKED, stay), (LOOKED_WAITING, waiting)].into_iter().filter(|(_, cards)| cards.total() > 0).flat_map(
+        move |(verb, cards)| {
             let each: Vec<Counts> = match verb {
                 LOOKED_WAITING => cards.iter().map(|(k, n)| Counts::default().with(k, n)).collect(),
                 _ => vec![cards],
             };
             each.into_iter().map(move |cards| Shown { verb, player: p, cards, moved: 0, at: None })
-        })
+        },
+    )
 }
 
 /// The marker `step_seen` puts where a card left a deck for a mat, face down, with the position it
