@@ -330,13 +330,13 @@ impl TokenRecord {
                     Verb::Draw if count > 0 => {
                         // With nothing in hand or play Clean-up moves no card before its draw.
                         if player == turn && !cleaned && ended {
-                            self.at_cleanup = self.card[t];
+                            self.begin_cleanup(before, turn);
                             cleaned = true;
                         }
                         self.card[player.index()] = Lies::No;
                     }
                     Verb::Cleanup => {
-                        self.at_cleanup = self.card[player.index()];
+                        self.begin_cleanup(before, player);
                         cleaned = true;
                     }
                     Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
@@ -367,6 +367,15 @@ impl TokenRecord {
             if to_draw(before, p) == 0 || to_draw(s, p) == 0 {
                 self.card[p.index()].may_go();
             }
+        }
+    }
+
+    /// Clean-up of `p` began in the step from `before`: the token as it lay then. With no card
+    /// to draw, an earlier draw of the step may have taken it and shown nothing.
+    fn begin_cleanup(&mut self, before: &State, p: Player) {
+        self.at_cleanup = self.card[p.index()];
+        if to_draw(before, p) == 0 {
+            self.at_cleanup.may_go();
         }
     }
 
@@ -633,6 +642,20 @@ mod tests {
         let play = Choice::Card;
         let picks = [play(id::ROYAL_CARRIAGE), play(id::SALVAGER), play(id::RATS), Choice::SPEND_COFFERS];
         assert_eq!(says(g, &picks, |_| {}), "");
+    }
+
+    /// Smithy draws from an empty deck and discard pile, which takes the token, and with nothing
+    /// to buy the turn ends in that step: the next hand is all five cards.
+    #[test]
+    fn an_empty_draw_that_ends_the_turn_takes_the_card_token_before_clean_up() {
+        let mut g = Game::new(&["Baker", "Smithy"]);
+        g.arrange(P0, &[id::SMITHY, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE], &[], &[], &[]);
+        g.set_tokens(P0, 0, 0, CARD);
+        g.set_tokens(P1, 0, 0, 0);
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        g.until(P0, Phase::Action);
+        assert_eq!(says(g, &[Choice::Card(id::SMITHY)], |_| {}), "");
     }
 
     /// The next hand is one card short under the token, and the token is gone after it.
