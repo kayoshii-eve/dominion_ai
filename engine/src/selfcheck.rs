@@ -11030,6 +11030,32 @@ pub(crate) mod kit {
             watched.journal.seen_by(viewer)
         }
 
+        /// Test setup: each of `players` gains a `c` in turn, as one effect that reaches them all
+        /// would have them.
+        pub(crate) fn gain_in_turn<R: crate::chance::Chance>(
+            &mut self,
+            c: CardId,
+            players: &[Player],
+            chance: &mut R,
+        ) -> Steps {
+            let card = self.slot(c);
+            for &player in players.iter().rev() {
+                let gain = crate::turn::Step::Gain { player, card, to: GainTo::Discard, own: true, bought: false };
+                self.s.stack.push(Frame::Engine(EngineFrame::Step(gain)));
+            }
+            let mut steps = Steps::measuring();
+            self.s.run_with(chance, &mut steps);
+            steps
+        }
+
+        /// The log `viewer` gets of the step that answers with `c`, on a copy of the game.
+        pub(crate) fn log_of_choice(&self, c: Choice, viewer: Player) -> Vec<crate::view::Entry> {
+            let mut s = self.s;
+            let mut watched = crate::view::Watched { inner: self.rng, journal: Default::default() };
+            s.step_with(c, &mut watched, &mut Steps::measuring()).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
+            watched.journal.seen_by(viewer)
+        }
+
         pub(crate) fn step(&mut self, c: Choice) {
             let mut steps = Steps::measuring();
             self.s.step_with(c, &mut self.rng, &mut steps).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));

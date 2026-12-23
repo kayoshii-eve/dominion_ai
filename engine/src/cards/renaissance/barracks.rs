@@ -22,6 +22,7 @@ frames!(Barracks => enum Frame {});
 mod tests {
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
+    use crate::view::Entry;
 
     const PROJECTS: [&str; 3] = ["Barracks", "Fair", "Sewers"];
 
@@ -166,6 +167,45 @@ mod tests {
                 assert_ne!(g.asks().map(|a| a.2), Some(1), "the window has closed");
                 assert_eq!((g.actions(), g.buys(), g.size(Loc::Hand(P0))), (2, 2, 6), "{i} {j}");
             }
+        }
+    }
+
+    /// The purchase is in both players' logs, and the cube in both players' observations. P1 does
+    /// not tell a Gold from a Silver P0 keeps, before the purchase or after it, and does tell a
+    /// cube from none and one player's from the other's.
+    #[test]
+    fn each_player_sees_the_purchase_and_the_cube() {
+        let [mut a, mut b] = [(id::DUCHY, id::PROVINCE), (id::PROVINCE, id::DUCHY)].map(|(x, y)| {
+            let mut g = game(&["Village"], Rules::default());
+            g.arrange(P0, &[id::GOLD, id::GOLD, x], &[&[y][..], &[id::COPPER; 8]].concat(), &[], &[]);
+            g.action_phase();
+            g.until(P0, Phase::Treasure);
+            g.step(Choice::Mode(0));
+            g.until(P0, Phase::Buy);
+            // A second Buy: the Clean-up, which shows the hand, does not follow the purchase.
+            g.set_buys(2);
+            g
+        });
+        let mut c = game(&["Village"], Rules::default());
+        c.buy_phase(P0, &[id::GOLD, id::GOLD]);
+        assert!(a.s.observe(P1) == b.s.observe(P1) && a.s.observe(P0) != b.s.observe(P0));
+        for p in [P0, P1] {
+            let mut own = c;
+            own.own(p, id::FAIR);
+            for viewer in [P0, P1] {
+                assert!(own.s.observe(viewer) != c.s.observe(viewer), "{viewer:?} and {p:?}'s cube");
+                assert_eq!(own.s.observe(viewer).projects(p).collect::<Vec<_>>(), [id::FAIR]);
+            }
+        }
+        let bought = Entry::Bought { player: P0, event: id::BARRACKS };
+        for viewer in [P0, P1] {
+            assert!(c.log_of_choice(card(id::BARRACKS), viewer).contains(&bought), "{viewer:?}");
+        }
+        a.step(card(id::BARRACKS));
+        b.step(card(id::BARRACKS));
+        assert!(a.s.observe(P1) == b.s.observe(P1));
+        for viewer in [P0, P1] {
+            assert_eq!(a.s.observe(viewer).projects(P0).collect::<Vec<_>>(), [id::BARRACKS]);
         }
     }
 }

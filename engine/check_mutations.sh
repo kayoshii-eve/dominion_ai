@@ -2667,6 +2667,36 @@ expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" 
 expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
   "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
   "hideout_scholar_and_old_witch_are_followed"
+expect owned_record_fails_a_project_that_does_not_act "test result: FAILED" \
+  "edit src/turn.rs 's/live == Live::Table \|\| live == Live::Owned && s\.owns\(self\.player, l\)/live == Live::Table/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_for_both_players "test result: FAILED" \
+  "edit src/turn.rs 's/live == Live::Owned && s\.owns\(self\.player, l\)/live == Live::Owned/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_that_acts_twice "test result: FAILED" \
+  "edit src/cards/renaissance/fair.rs 's/add_buys\(1\)/add_buys(2)/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_bought_twice "test result: FAILED" \
+  "edit src/state.rs 's/self\.projects >> l & 1 == 0 && //'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes a_player_buys_each_project_once_and_two_in_all"
+expect owned_record_fails_a_flag_that_draws_nothing "test result: FAILED" \
+  "edit src/turn.rs 's/ \+ u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)//'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_flag_that_draws_two "test result: FAILED" \
+  "edit src/turn.rs 's/u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)/2 * u8::from(s.holder(Artifact::Flag) == Some(p))/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_flag_left_with_its_first_holder "test result: FAILED" \
+  "edit src/turn.rs 's/if holder\.replace\(player\) != Some\(player\)/if holder.is_none() \&\& holder.replace(player) != Some(player)/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_sewers_that_trashes_nothing "test result: FAILED" \
+  "edit src/cards/renaissance/sewers.rs 's/h\.plan\(\)\.trash_unheard\(self\.owner, card, Loc::Hand\(self\.owner\), sewers\);/let _ = (card, sewers);/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_sewers_that_hears_itself "test result: FAILED" \
+  "edit src/cards/renaissance/sewers.rs 's/Loc::Hand\(self\.owner\), sewers\)/Loc::Hand(self.owner), sewers.filter(|_| false))/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect trash_gainer_said_to_gain_nothing "test result: FAILED" \
+  "edit src/setup.rs 's/\(id::CATACOMBS, Some\(\|_\| true\)\)/(id::CATACOMBS, None)/'" \
+  "every_card_that_hears_a_trash_says_what_it_gains"
 if [[ $list == yes ]]; then
   exit 0
 fi

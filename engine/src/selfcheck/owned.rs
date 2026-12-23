@@ -3,8 +3,8 @@
 //! the choices, never from the engine's windows, its marks or the cards' own frames.
 //!
 //! - A Project is bought once by each player, two in all, and its cube lies where the log says.
-//! - The Flag goes to whoever last gained or trashed a Flag Bearer, and its holder's next hand is
-//!   one card larger.
+//! - Each player who gains or trashes a Flag Bearer takes up its trigger, the Flag stays with whoever
+//!   took it up last (Q-0431), and its holder's next hand is one card larger.
 //! - A turn that starts with nothing else to act starts with one Action, one Buy, and what the
 //!   Projects of its player add.
 //! - Sewers may trash one card for each card its owner trashes otherwise, is asked each time the
@@ -78,8 +78,10 @@ pub(super) struct OwnedRecord {
     pub(super) counts: Owned,
     cubes: [Vec<CardId>; Player::COUNT],
     flag: Option<Player>,
-    /// Who gained or trashed a Flag Bearer since the last main decision, in order.
+    /// Who gained or trashed a Flag Bearer since the last main decision, and who took up its
+    /// trigger, in the order the triggers resolved.
     movers: Vec<Player>,
+    takers: Vec<Player>,
     /// Cards each player trashed while owning Sewers, less the ones Sewers trashed; the times it was
     /// taken up in a window; and the cards it was asked for.
     heard: [u64; Player::COUNT],
@@ -144,6 +146,7 @@ impl OwnedRecord {
         self.answers += u32::from(matches!(d.kind.asker, Asker::Card(_)));
         match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(id::SEWERS)) => self.taken[p] += 1,
+            (Asker::Turn(_), 1, Choice::Card(id::FLAG_BEARER)) => self.takers.push(d.subject),
             (Asker::Card(id::SEWERS), _, Choice::Card(_)) => {
                 self.asked[p] += 1;
                 self.now[p] += 1;
@@ -222,12 +225,18 @@ impl OwnedRecord {
         if !main_decision(s) {
             return None;
         }
-        let movers = std::mem::take(&mut self.movers);
-        let &last = movers.last()?;
-        // Two players' in one another: the outer window may close last.
-        let due = |p: Player| if movers.iter().all(|&m| m == last) { p == last } else { movers.contains(&p) };
-        (!self.flag.is_some_and(due))
-            .then(|| format!("{:?} holds the Flag after Flag Bearers gained or trashed by {movers:?}", self.flag))
+        let (movers, takers) = (std::mem::take(&mut self.movers), std::mem::take(&mut self.takers));
+        if movers.is_empty() && takers.is_empty() {
+            return None;
+        }
+        let each = movers.iter().all(|m| takers.contains(m)) && takers.iter().all(|t| movers.contains(t));
+        let last = takers.last().is_some_and(|&t| self.flag == Some(t));
+        (!each || !last).then(|| {
+            format!(
+                "{:?} holds the Flag: Flag Bearers gained or trashed by {movers:?}, taken up by {takers:?}",
+                self.flag
+            )
+        })
     }
 
     fn sewers_differ(&mut self, step: &Step<'_>) -> Option<String> {
@@ -453,6 +462,34 @@ mod tests {
         finds("Barracks", g, &[Choice::Stop], &spoils);
         g.own(P1, id::FAIR);
         finds("both", g, &[Choice::Stop, card(id::FAIR)], &spoils);
+    }
+
+    /// Both players gain a Flag Bearer one after the other within one effect: the Flag ends with
+    /// the second (Q-0431), and the record reports it left with the first.
+    #[test]
+    fn the_owned_record_reports_the_flag_left_with_an_earlier_taker() {
+        let mut g = Game::new(&["Flag Bearer"]);
+        g.buy_phase(P0, &[id::COPPER]);
+        let d = g.s.decision().expect("the Buy decision");
+        let said = |spoil: Spoil| {
+            let mut r = OwnedRecord::of(&g.s).expect("watched");
+            let mut at = g;
+            let mut watched = Watched { inner: at.rng, journal: Journal::default() };
+            let mut steps = at.gain_in_turn(id::FLAG_BEARER, &[P0, P1], &mut watched);
+            steps.take_auto().iter().for_each(|a| r.see(a.decision, a.choice));
+            let mut log = watched.journal.in_order_seen_by(P0);
+            spoil(&mut at, &mut log);
+            let own = log.len();
+            let step = Step { before: &g.s, s: &at.s, d, c: Choice::Stop, log: &log, own, token: Lies::No, gifts: 0 };
+            r.differs(&step).unwrap_or_default()
+        };
+        assert_eq!(said(NOTHING), "");
+        let kept: Spoil = |g, log| {
+            g.give(P0, Artifact::Flag);
+            let second = log.iter().rposition(|e| matches!(e, Entry::Took { .. })).expect("taken twice");
+            log.remove(second);
+        };
+        assert!(said(kept).contains("holds the Flag"), "{}", said(kept));
     }
 
     /// Sewers not offered to its owner, offered to nobody's surprise twice for one card, and a trash

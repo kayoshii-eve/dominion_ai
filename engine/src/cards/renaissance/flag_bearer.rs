@@ -29,6 +29,7 @@ frames!(FlagBearer => enum Frame {});
 mod tests {
     use super::Artifact;
     use crate::selfcheck::kit::*;
+    use crate::view::{Journal, Watched};
     use crate::setup::Kingdom;
     use crate::state::Tokens;
     use crate::turn::Step;
@@ -171,5 +172,100 @@ mod tests {
         let g = Game::new(&["Flag Bearer"]);
         assert!(g.s.slot_of(id::FLAG).is_none());
         assert!(Kingdom::from_names(&["Flag"], &[]).is_err());
+    }
+
+    /// One effect that has both players gain one, the player of the turn first: the Flag ends with
+    /// the other (Q-0431), and the log shows it change hands twice.
+    #[test]
+    fn gained_by_both_in_turn_the_second_keeps_the_flag() {
+        for order in [[P0, P1], [P1, P0]] {
+            let mut g = buying(&[]);
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.gain_in_turn(id::FLAG_BEARER, &order, &mut watched);
+            assert_eq!(holder(&g), Some(order[1]));
+            let log = watched.journal.seen_by(P0);
+            let took = |player| Entry::Took { player, artifact: Artifact::Flag };
+            let takes: Vec<&Entry> = log.iter().filter(|e| matches!(e, Entry::Took { .. })).collect();
+            assert_eq!(takes, [&took(order[0]), &took(order[1])]);
+        }
+    }
+
+    /// What the holder is stands in both players' observations; nothing else of the two games
+    /// differs.
+    #[test]
+    fn each_player_sees_who_holds_the_flag() {
+        let [mut a, b] = worlds(&["Flag Bearer"], id::GOLD, id::SILVER, |g, x, y| {
+            g.arrange(P0, &[x], &[&[y][..], &[id::COPPER; 8]].concat(), &[], &[]);
+        });
+        for viewer in [P0, P1] {
+            assert_eq!(a.s.observe(viewer) == b.s.observe(viewer), viewer == P1);
+        }
+        let nobody = a.s.observe(P1);
+        for holder in [P0, P1] {
+            a.give(holder, Artifact::Flag);
+            for viewer in [P0, P1] {
+                assert_eq!(a.s.observe(viewer).holder(Artifact::Flag), Some(holder));
+            }
+            assert!(a.s.observe(P1) != nobody, "{holder:?}");
+        }
+    }
+
+    /// Played by a card that plays it, from hand or where it lies, or through the Way, it is never
+    /// gained or trashed: nobody takes the Flag. A card under the Estate token gives the Estate its
+    /// play and not its other abilities.
+    #[test]
+    fn however_it_is_played_it_gives_no_flag() {
+        let plain = |other: &str| Kingdom::from_names(&["Flag Bearer", other], &[]).expect("runs");
+        let reckless = Kingdom::from_names(&["Flag Bearer"], &["Reckless"])
+            .and_then(|k| k.with_trait("Reckless", "Flag Bearer"))
+            .expect("runs");
+        let heir = Kingdom::from_names(&["Flag Bearer"], &["Inheritance"]).expect("runs");
+        let mouse = Kingdom::from_names(&["Flag Bearer"], &["Way of the Mouse"])
+            .and_then(|k| k.with_mouse("Village"))
+            .expect("a card the Way takes");
+        let ways: [(&str, Kingdom, CardId, Vec<CardId>, u16); 6] = [
+            ("Reckless", reckless, id::FLAG_BEARER, vec![], 4),
+            ("Royal Carriage", plain("Royal Carriage"), id::FLAG_BEARER, vec![id::ROYAL_CARRIAGE], 4),
+            ("Band of Misfits", plain("Band of Misfits"), id::BAND_OF_MISFITS, vec![id::FLAG_BEARER], 2),
+            ("Overlord", plain("Overlord"), id::OVERLORD, vec![id::FLAG_BEARER], 2),
+            ("Inheritance", heir, id::ESTATE, vec![], 2),
+            ("Way of the Mouse", mouse, id::FLAG_BEARER, vec![id::WAY_OF_THE_MOUSE], 0),
+        ];
+        for (name, kingdom, play, then, coins) in ways {
+            let mut g = Game::of(kingdom, Rules::default(), 17);
+            g.arrange(P0, &[play], &[id::COPPER; 12], &[], &[]);
+            if name == "Inheritance" {
+                g.set_heir(P0, id::FLAG_BEARER);
+            }
+            if name == "Royal Carriage" {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            g.action_phase();
+            assert!(g.legal().contains(&card(play)), "{name}: {:?} {:?}", g.asks(), g.legal());
+            g.play(play);
+            // With one card to choose the run loop has taken it.
+            for c in then {
+                if g.legal().contains(&card(c)) {
+                    g.step(card(c));
+                }
+            }
+            assert_eq!((g.coins(), holder(&g)), (coins, None), "{name}");
+        }
+        let k = Kingdom::from_names(&["Flag Bearer"], &["Way of the Mouse"]).expect("runs");
+        assert!(k.with_mouse("Flag Bearer").is_err(), "four coins are more than the Way takes");
+    }
+
+    /// Trashed as an Estate under the token it gives nothing: the card set aside is not trashed.
+    #[test]
+    fn a_trashed_estate_with_it_under_the_token_gives_no_flag() {
+        let k = Kingdom::from_names(&["Flag Bearer", "Chapel"], &["Inheritance"]).expect("runs");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.set_heir(P0, id::FLAG_BEARER);
+        g.action_phase();
+        let trashed = g.count(Loc::Trash, id::ESTATE);
+        g.play(id::CHAPEL);
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Trash, id::ESTATE) - trashed, holder(&g)), (1, None));
     }
 }
