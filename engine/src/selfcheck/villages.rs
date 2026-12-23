@@ -28,6 +28,9 @@ pub(super) struct VillageRecord {
     /// Border Villages gained and picks made for them, since the last settling.
     gained: u32,
     picked: u32,
+    /// Souks gained and cards their player picked to trash, since then too.
+    souks: u32,
+    trashed: u32,
     /// The cost Farmland's pick must have, from the trash until the pick.
     two_more: Option<Cost>,
     wrong: Option<String>,
@@ -54,6 +57,10 @@ impl VillageRecord {
             }
             (id::FARMLAND, 1) => self.two_more.take() == Some(cost) && card != id::FARMLAND,
             (id::INN, 1) => types.has(Types::ACTION),
+            (id::SOUK, 0) => {
+                self.trashed += 1;
+                true
+            }
             _ => true,
         };
         if !fits && self.wrong.is_none() {
@@ -80,6 +87,7 @@ impl VillageRecord {
         for e in log {
             if let Entry::Moved { verb: Verb::Gain, cards, .. } = e {
                 self.gained += cards.iter().filter(|&&c| c == id::BORDER_VILLAGE).count() as u32;
+                self.souks += cards.iter().filter(|&&c| c == id::SOUK).count() as u32;
             }
         }
         // A turn that ends the game keeps its number after its Clean-up.
@@ -89,7 +97,7 @@ impl VillageRecord {
                 return Some(wrong);
             }
         }
-        inn_shuffles(s, d, c, log).or_else(|| self.required(before, s))
+        inn_discards(before, d, log).or_else(|| inn_shuffles(s, d, c, log)).or_else(|| self.required(before, s))
     }
 
     /// Both picks are required while a card fits. Read once the turn's own decision is back. A step
@@ -101,6 +109,10 @@ impl VillageRecord {
             return None;
         }
         let (gained, picked) = (std::mem::take(&mut self.gained), std::mem::take(&mut self.picked));
+        let (souks, trashed) = (std::mem::take(&mut self.souks), std::mem::take(&mut self.trashed));
+        if trashed > 2 * souks {
+            return Some(format!("{souks} Souks gained trashed {trashed} cards"));
+        }
         let two_more = self.two_more.take();
         let at = if s.turn.number == before.turn.number { s } else { before };
         let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
@@ -117,6 +129,21 @@ impl VillageRecord {
         let cost = two_more?;
         pile(&|c, card| c == cost && card != id::FARMLAND).then(|| format!("Farmland gained nothing for {cost:?}"))
     }
+}
+
+/// Inn's play discards two cards, or the whole hand when it holds fewer, once the last is picked.
+fn inn_discards(before: &State, d: Decision, log: &[Entry]) -> Option<String> {
+    if (d.kind.asker, d.kind.step) != (Asker::Card(id::INN), 0) {
+        return None;
+    }
+    let left = log.iter().find_map(|e| match e {
+        Entry::Moved { player, verb: Verb::Discard | Verb::DiscardTogether, count, .. } if *player == d.subject => {
+            Some(*count)
+        }
+        _ => None,
+    })?;
+    let due = before.size(Loc::Hand(d.subject)).min(2);
+    (left != due).then(|| format!("Inn discarded {left} cards, {due} due"))
 }
 
 /// Inn's answer after its gain: the Action picked goes onto the deck, shown, and the stop shuffles.
