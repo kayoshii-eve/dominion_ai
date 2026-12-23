@@ -32,10 +32,8 @@ from torch import nn
 
 import dominion
 from dominion import FIRST_CARD
-from dominion.selfplay import effects, kingdoms, net
-from dominion.selfplay.tokens import (
-    CARD_NUMBERS, GLOBALS, NO_CARD, PLAYER_NUMBERS, TURN_NUMBERS, Tokens,
-)
+from dominion.selfplay import kingdoms, net
+from dominion.selfplay.tokens import CARD_NUMBERS, NO_CARD, SCENE_NUMBERS, Tokens
 
 CARDS = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
 ACTIONS = 16
@@ -61,7 +59,7 @@ class Encoder(nn.Module):
     def __init__(self, config: net.NetConfig, blocks: nn.ModuleList):
         super().__init__()
         layer = nn.TransformerEncoderLayer(
-            config.width, config.heads, config.feed, dropout=0.0, activation="gelu", batch_first=True, norm_first=True
+            config.width, net.HEADS, 4 * config.width, dropout=0.0, activation="gelu", batch_first=True, norm_first=True
         )
         self.encoder = nn.TransformerEncoder(layer, config.layers, enable_nested_tensor=False)
         with torch.no_grad():
@@ -77,13 +75,13 @@ class NoMask(net.Block):
     """Ours with no ``attn_mask``: the same function only where every token is present."""
 
     def forward(self, x: torch.Tensor, seen: torch.Tensor) -> torch.Tensor:
-        q, k, v = self.project(self.norm(x)).unflatten(-1, (3, self.heads, -1)).permute(2, 0, 3, 1, 4)
+        q, k, v = self.project(self.norm(x)).unflatten(-1, (3, net.HEADS, -1)).permute(2, 0, 3, 1, 4)
         x = x + self.out(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(2))
         return x + self.feed(x)
 
 
 def block_params(b: net.Block) -> list[torch.Tensor]:
-    modules = (b.project, b.out, b.norm, b.feed[0], b.feed[1][0], b.feed[1][2])
+    modules = (b.project, b.out, b.norm, b.feed[0], b.feed[1], b.feed[3])
     return [p for m in modules for p in (m.weight, m.bias)]
 
 
@@ -103,36 +101,32 @@ def body_params(model: net.EntityTransformer) -> list[torch.Tensor]:
 def batch(rows: int, tokens: int) -> Tokens:
     """Random tokens. At 21 every token is present; at 40 a row has 21 to 40 of them."""
     g = torch.Generator().manual_seed(rows * 100 + tokens)
-    k = tokens - GLOBALS
+    k = tokens - 1  # the card rows; the scene row is the other token
 
     def rand(high: int, size: tuple) -> torch.Tensor:
         return torch.randint(high, size, generator=g)
 
-    kinds = torch.full((rows,), k) if tokens == 21 else 17 + rand(k - 16, (rows,))
+    kinds = torch.full((rows,), k) if tokens == 21 else 20 + rand(k - 19, (rows,))
     kinds[0] = k
     present = torch.arange(k)[None] < kinds[:, None]
     card = torch.where(present, torch.from_numpy(CARDS)[rand(len(CARDS), (rows, k))], NO_CARD)
     numbers = 0.3 * torch.rand(rows, k, len(CARD_NUMBERS), generator=g) * present[:, :, None]
     legal = torch.arange(ACTIONS)[None] < 2 + rand(ACTIONS - 1, (rows, 1))
     action = torch.where(legal, rand(FIRST_CARD + len(CARDS), (rows, ACTIONS)), -1)
-    target = (torch.rand(rows, ACTIONS, generator=g) * (GLOBALS + kinds[:, None])).long()
-    return Tokens(
-        card, numbers, present,
-        torch.rand(rows, 2, len(PLAYER_NUMBERS), generator=g),
-        torch.rand(rows, len(TURN_NUMBERS), generator=g),
-        rand(3, (rows,)), card[:, 0].clone(), rand(4, (rows,)), action, target,
-    )  # fmt: skip
+    read = (torch.rand(rows, ACTIONS, generator=g) * (FIRST_CARD + kinds[:, None])).long()
+    scene = torch.rand(rows, len(SCENE_NUMBERS), generator=g)
+    return Tokens(card, numbers, scene, rand(3, (rows,)), rand(4, (rows,)), rand(4, (rows,)), action, read)
 
 
 class Variant:
     def __init__(self, name: str, size: str, device: str, training: bool):
         torch.manual_seed(0)
         config = net.SIZES[size]
-        model = net.EntityTransformer(config, CARDS, effects.rows(CARDS))
+        model = net.EntityTransformer(config)
         with torch.no_grad():
-            # Untrained heads are near 0; larger ones let a wrong body show in the outputs.
-            for last in (model.score[-1], model.outcome[-1]):
-                nn.init.normal_(last.weight, std=0.5)
+            # Untrained readouts are 0; others let a wrong body show in the outputs.
+            for readout in (model.card_score, model.mode_scores, model.win):
+                nn.init.normal_(readout.weight, std=0.5)
         if name == "encoder":
             model.blocks = nn.ModuleList([Encoder(config, model.blocks)])
         elif name == "no_mask":
@@ -144,7 +138,7 @@ class Variant:
             model.norm = nn.RMSNorm(config.width)
         elif name in ("relu", "silu"):
             for b in model.blocks:
-                b.feed[1][1] = nn.ReLU() if name == "relu" else nn.SiLU()
+                b.feed[2] = nn.ReLU() if name == "relu" else nn.SiLU()
         self.name, self.device, self.training = name, device, training
         self.model = model.to(device).train(training)
         self.dtype = torch.float16 if name in ("f16", "fused_f16") else torch.bfloat16 if name == "bf16" else None
@@ -166,17 +160,17 @@ class Variant:
             yield
 
     def forward(self, data: Tokens) -> list[torch.Tensor]:
-        """The policy's log-probabilities (0 past the last action), result logits and margin."""
+        """The policy's log-probabilities (0 past the last action) and the logit of the chance to win."""
         with torch.no_grad(), self.context():
             out = self.run(Tokens(*(t.to(self.device) for t in data)))
-        return [out.policy.float().cpu().nan_to_num(neginf=0), out.result.float().cpu(), out.margin.float().cpu()]
+        return [out.policy.float().cpu().nan_to_num(neginf=0), out.win.float().cpu()]
 
     def step(self, data: Tokens) -> float:
         self.optimizer.zero_grad()
         with self.context():
             t = Tokens(*(x.to(self.device) for x in data))
             out = self.run(t)
-            loss = -out.policy[:, 0].mean() + F.cross_entropy(out.result, t.step % 3) + (out.margin - 1).square().mean()
+            loss = -out.policy[:, 0].mean() + F.binary_cross_entropy_with_logits(out.win, (t.step % 2).float())
         loss.backward()
         self.apply()
         return loss.detach().cpu().item()
@@ -248,7 +242,7 @@ def check(device: str) -> None:
     """Every variant against ours from the same weights: the outputs of one batch, the gradient of one
     backward pass, and how far the weights moved in three steps. ``ours`` again is the floor."""
     print(f"check on {device}, 64 rows, 40 tokens with padding (no_mask: 21 tokens, all present)")
-    print("| size | variant | policy | result | margin | loss | gradient, relative | 3-step update, relative |")
+    print("| size | variant | policy | win | loss | gradient, relative | 3-step update, relative |")
     for size in ("xs", "m"):
         for tokens, names in ((40, ("ours", *SETS["same"], *SETS["other"][4:])), (21, ("ours", "ours", "no_mask"))):
             data = batch(64, tokens)
@@ -308,9 +302,9 @@ def profile(device: str, warmup: int, repeats: int) -> None:
     """The parts of one step of ours, each timed alone (forward and backward) at the step's shapes."""
     for size, tokens in (("xs", 21), ("m", 40)):
         config = net.SIZES[size]
-        width, heads, rows = config.width, config.heads, 1024
+        width, heads, rows = config.width, net.HEADS, 1024
         data = batch(rows, tokens)
-        seen = F.pad(data.present, (GLOBALS, 0), value=True).to(device)
+        seen = F.pad(data.card != NO_CARD, (1, 0), value=True).to(device)
         x = torch.randn(rows, tokens, width, device=device)
         whole = Variant("ours", size, device, True)
         outside = Variant("ours", size, device, True)
@@ -335,7 +329,7 @@ def profile(device: str, warmup: int, repeats: int) -> None:
         def feed() -> None:
             y = x.clone().requires_grad_()
             for b in blocks:
-                y = y + b.feed[1](y)
+                y = y + b.feed[1:](y)
             backward(y)
 
         def norms() -> None:
