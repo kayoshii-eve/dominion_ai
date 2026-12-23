@@ -959,7 +959,9 @@ impl Kingdom {
     /// Most cards that wait set aside at once, both players' together. Haven holds one card a
     /// play and Gear two. An Archive holds two once it has taken the first of its three, and one
     /// play at a time holds the third. Crypt can hold every Treasure of the game that is no
-    /// Duration. No more wait than the game has cards.
+    /// Duration. No more wait than the game has cards. `WAITING_CAP` is the most a search over the
+    /// kingdoms found (`a_search_finds_no_kingdom_past_the_waiting_cap`), not a proof; setup
+    /// refuses a kingdom that would need more.
     pub(crate) fn waiting_bound(&self) -> usize {
         const PER_PLAY: [(CardId, usize); 3] = [(id::HAVEN, 1), (id::GEAR, 2), (id::ARCHIVE, 2)];
         let has = |c: CardId| self.piles.as_slice().contains(&c);
@@ -2847,18 +2849,19 @@ mod tests {
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", r)).expect("runs")
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
-        // The most cards: the largest piles, a Potion cost, the Horses and the Wisps beside them.
+        // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps and
+        // the Cursed Gold beside them.
         let piles = [
             "King's Court",
-            "Royal Carriage",
-            "Gear",
+            "Supplies",
             "Archive",
             "Crypt",
-            "Rats",
-            "Port",
-            "Supplies",
+            "Gear",
             "Druid",
-            "Familiar",
+            "Rats",
+            "Pooka",
+            "Port",
+            "Philosopher's Stone",
         ];
         let most =
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
@@ -2873,6 +2876,51 @@ mod tests {
             }
             println!("20,000 kingdoms of pool {n}: none refused; worst (pending, groups, waiting) {most:?}");
         }
+    }
+
+    /// A climb from the kingdoms of the five cards that set the most aside, one pile or the Trait
+    /// changed at a time, over every card there is.
+    #[test]
+    fn a_search_finds_no_kingdom_past_the_waiting_cap() {
+        let names: Vec<&str> = crate::selfcheck::EVERY_CARD
+            .into_iter()
+            .filter(|n| CardId::by_name(n).is_some_and(|c| info(c).class != Class::Landscape))
+            .collect();
+        let value = |piles: &[&str], reckless: &str| {
+            let k = Kingdom::from_names(piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", reckless));
+            k.map_or((0, 0), |k| (k.waiting_bound(), k.cards()))
+        };
+        let mut rng = Rng::new(77);
+        let mut found = 0;
+        for _ in 0..2 {
+            let mut piles = vec!["King's Court", "Royal Carriage", "Gear", "Archive", "Crypt"];
+            while piles.len() < 10 {
+                let c = names[rng.below(names.len() as u32) as usize];
+                if !piles.contains(&c) {
+                    piles.push(c);
+                }
+            }
+            let (mut best, mut reckless) = (value(&piles, "Gear"), "Gear");
+            loop {
+                let before = best;
+                for (i, &c) in (0..10).flat_map(|i| names.iter().map(move |c| (i, c))) {
+                    if piles.contains(&c) {
+                        continue;
+                    }
+                    let old = std::mem::replace(&mut piles[i], c);
+                    match ["Gear", "Archive"].map(|r| (value(&piles, r), r)).into_iter().max() {
+                        Some((v, r)) if v > best => (best, reckless) = (v, r),
+                        _ => piles[i] = old,
+                    }
+                }
+                if best == before {
+                    break;
+                }
+            }
+            println!("a climb ends at {} waiting cards: {piles:?}, Reckless on {reckless}", best.0);
+            found = found.max(best.0);
+        }
+        assert_eq!(found, WAITING_CAP);
     }
 
     /// What the nine cards with a trigger of their own add to the bounds of a kingdom that trashes

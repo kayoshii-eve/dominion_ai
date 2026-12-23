@@ -121,7 +121,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - 追放のマットは表向きなので、`Loc::Exile(Player)` の `Counts` で持つ。獲得の窓で、同じ種類を全部捨ててよい、という本人の選択を1つの源（`Source::Exile`）にする。
 - 1回の使用に付く脇の札は、`Group` の空いている番号を使う（Archive、Gear、Crypt で作った。Cage、Grotto も同じ）。効果は聞き手（`Listener`）でなく `GroupEffect` で、`Plan::keep_group` が残し、札の `GROUP` フックがターンの始めごとに動く。形と理由は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」にある。
 - 「ターンの終わりに手札へ」（Deliver、Trickster、Cage、Save）は作っていない。`GroupEffect` は時期を持たず、ターンの始めにだけ動く。時期の1バイトと、`When::TurnEnd` の窓に群を出す行を足す後の単位の仕事である。
-- `WAITING_CAP` は対局の札の数の最大 340 で、これを超える王国はない。
+- `WAITING_CAP` は 342 である。王国を変えながら探して見つかった最大で、証明ではない。これを超える王国は準備が断る。
 - 問い: Q-0114。Delay の札が表向きかは出典で決まっていない（[menagerie.md](../rules/cards/menagerie.md)）。
 - 検査: 裏向きの束は、今の Haven の決まりで足りる。Crypt と Research は枚数が公開で、中身は持ち主だけが知る。
 

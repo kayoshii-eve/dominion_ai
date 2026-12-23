@@ -1889,6 +1889,9 @@ expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
 expect a_group_s_acts_name_one_card "test result: FAILED" \
   "edit src/view.rs 's/Move::SelectedToWaiting\(\.\.\) => less\(kinds, &before\.selected, &after\.selected\),//'" \
   "the_acts_of_a_group_name_each_of_its_cards"
+expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
+  "edit src/zones.rs 's/WAITING_CAP: usize = 342;/WAITING_CAP: usize = 340;/'" \
+  "group_bounds_and_the_worst_kingdom"
 expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
   "a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group"
