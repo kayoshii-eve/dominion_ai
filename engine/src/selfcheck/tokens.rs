@@ -22,7 +22,8 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 40] = [
+const DRAWS_ONE: [CardId; 41] = [
+    id::PIXIE,
     id::ARTIFICER,
     id::BAKER,
     id::BAZAAR,
@@ -90,7 +91,13 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 64] = [
+const GIVES_COINS: [CardId; 71] = [
+    id::BARD,
+    id::CONCLAVE,
+    id::GOAT,
+    id::IDOL,
+    id::LUCKY_COIN,
+    id::PASTURE,
     id::AMULET,
     id::ANVIL,
     id::ARISTOCRAT,
@@ -154,12 +161,13 @@ const GIVES_COINS: [CardId; 64] = [
     id::SWINDLER,
     id::TOWN,
     id::TREASURE_TROVE,
+    id::VASSAL,
     id::VAULT,
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
 const DRAWS_ONE_LATER: [CardId; 2] = [id::CARAVAN, id::ROPE];
-const GIVES_COINS_LATER: [CardId; 4] = [id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP];
+const GIVES_COINS_LATER: [CardId; 5] = [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -318,7 +326,8 @@ impl TokenRecord {
         // The cards Catacombs took from those looked at show as drawn, and are not.
         let takes = (d.kind.asker, d.kind.step, c) == (Asker::Card(id::CATACOMBS), 0, Choice::Mode(0));
         let mut taken = if takes { u16::from(before.looked(d.subject)) } else { 0 };
-        let ended = !same_turn || s.result.is_some();
+        // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).
+        let ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
         let mut cleaned = before.turn.phase == Phase::Cleanup;
         // A card called from the Tavern mat shows as played, and does not follow its instructions.
         let mut called = match (d.kind.asker, d.kind.step, c) {
@@ -378,6 +387,7 @@ impl TokenRecord {
                     self.coin[player.index()] = Lies::No;
                 }
                 Entry::Bought { player, event: id::BALL } => self.coin[player.index()] = Lies::Yes,
+                Entry::Bought { player, event: id::DESPERATION } => self.coin[player.index()].may_go(),
                 // With one Action in play its draw is of one card.
                 Entry::Bought { player, event: id::SEA_TRADE } => self.card[player.index()].may_go(),
                 _ => {}
@@ -524,8 +534,9 @@ impl TokenRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cards::Impl;
     use crate::frame::Steps;
-    use crate::selfcheck::kit::{Game, P0, P1};
+    use crate::selfcheck::kit::{Game, Rules, P0, P1};
     use crate::selfcheck::Watched;
     use crate::state::Tokens;
     use crate::view::Journal;
@@ -653,6 +664,65 @@ mod tests {
         assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
     }
 
+    /// The same of a Vassal played as Way of the Mouse, whose two coins the log does not show. The
+    /// token of the player who got none is still judged.
+    #[test]
+    fn a_vassal_played_as_the_turn_ends_takes_the_coin_token() {
+        let mut g = Game::mouse(&["Baker", "Werewolf"], "Vassal", Rules::default(), 17);
+        g.arrange(P0, &[id::WEREWOLF], &[id::COPPER; 12], &[], &[]);
+        g.set_tokens(P0, 0, 0, COIN);
+        g.set_tokens(P1, 0, 0, COIN);
+        g.until(P0, Phase::Night);
+        let picks = [Choice::Card(id::WEREWOLF), Choice::Card(id::WAY_OF_THE_MOUSE)];
+        assert_eq!(says(g, &picks, |_| {}), "");
+        assert!(says(g, &picks, |g| marks(g, P1, 0)).contains("holds"));
+    }
+
+    /// Every card whose file adds coins, or draws one card or a number it works out, is in the
+    /// lists above, or here with what else tells the record of it.
+    #[test]
+    fn every_card_that_gives_coins_or_draws_one_is_listed() {
+        // The basic Treasures, Merchant with its Silver, the Ways at their choice, the Boons when
+        // received, Desperation when bought.
+        let coins = [
+            &GIVES_COINS[..],
+            &GIVES_COINS_LATER,
+            &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
+            &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
+            &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION],
+        ]
+        .concat();
+        // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
+        // received, The River's Gift after a next hand that took the token; the last three draw
+        // two or more, or none.
+        let draws = [
+            &DRAWS_ONE[..],
+            &MAY_DRAW_ONE,
+            &OTHER_DRAWS_ONE,
+            &DRAWS_ONE_LATER,
+            &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD],
+        ]
+        .concat();
+        let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");
+        let dirs: Vec<_> = sets.map(|d| d.expect("an entry").path()).filter(|d| d.is_dir()).collect();
+        for c in (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| Impl::of(c).is_some()) {
+            let words = c.name().split(|x: char| !x.is_ascii_alphanumeric()).filter(|w| !w.is_empty());
+            let file = words.collect::<Vec<_>>().join("_").to_ascii_lowercase() + ".rs";
+            let path = dirs.iter().map(|d| d.join(&file)).find(|f| f.exists());
+            let text = std::fs::read_to_string(path.expect(&file)).expect("the card's file");
+            let code = text.split("#[cfg(test)]").next().expect("a first part");
+            assert!(!code.contains("add_coins(") || coins.contains(&c), "{} gives coins", c.name());
+            let one = |call: &str| {
+                let n = call.split(')').next().and_then(|args| args.rsplit(", ").next());
+                !n.is_some_and(|n| n.parse::<u8>().is_ok_and(|n| n > 1))
+            };
+            // An owner given by a call of its own leaves its number after that call's bracket.
+            let calls = code.replace("()", "");
+            assert!(!calls.split(".draw(").skip(1).any(one) || draws.contains(&c), "{} draws one", c.name());
+        }
+    }
+
     /// Salvager trashes a Rats that draws nothing: its trigger is asked only because of the
     /// Coffers, so spending one lets Salvager's coins come in the same step, which logs nothing,
     /// and the next question is Royal Carriage's window, the same decision again.
@@ -680,6 +750,34 @@ mod tests {
         g.drain(id::CURSE, 10);
         g.until(P0, Phase::Action);
         assert_eq!(says(g, &[Choice::Card(id::SMITHY)], |_| {}), "");
+    }
+
+    /// A Pixie trashed for The River's Gift leaves nothing in hand or play, so the Clean-up shows no
+    /// card before its draw, and the step stops in it, at the Gift. The token as it lay then is read.
+    #[test]
+    fn a_clean_up_that_discards_nothing_and_stops_reads_the_card_token() {
+        for (mark, hand, at_cleanup) in [(CARD, 4, Lies::Yes), (0, 5, Lies::No)] {
+            let mut g = Game::new(&["Pixie", "Relic"]);
+            g.arrange(P0, &[id::PIXIE], &[id::COPPER; 12], &[], &[]);
+            g.set_boons(&[id::THE_RIVERS_GIFT], &[]);
+            // Pixie's own draw takes this one.
+            g.set_tokens(P0, 0, 0, CARD);
+            g.action_phase();
+            g.step(Choice::Card(id::PIXIE));
+            g.step(Choice::Card(id::THE_RIVERS_GIFT));
+            g.set_tokens(P0, 0, 0, mark);
+            g.until(P0, Phase::Buy);
+            // The Gift's draw is a question of its own.
+            g.ask_everything();
+            let at_first = if mark == 0 { Lies::Yes } else { Lies::No };
+            let mut r = TokenRecord { at_cleanup: at_first, ..TokenRecord::of(&g.s) };
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            g.s.step_with(Choice::Stop, &mut watched, &mut Steps::measuring()).expect("legal");
+            let log = watched.journal.in_order_seen_by(P0);
+            r.read(&before, &g.s, d, Choice::Stop, &log, &mut TrashRecord::default());
+            assert_eq!((g.size(Loc::Hand(P0)), g.s.turn.phase, r.at_cleanup), (hand, Phase::Cleanup, at_cleanup));
+        }
     }
 
     /// The next hand is one card short under the token, and the token is gone after it.

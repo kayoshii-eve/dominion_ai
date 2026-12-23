@@ -1,0 +1,63 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Alley	1	player	own	play	one	hand	1	1		discard a card	the card just drawn		Rising Sun rulebook p.5	
+Alley	2	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck as if in hand, wherever an Action is played; with several copies, which position	both players know the positions of Shadow cards; what is left on top		Rising Sun rulebook p.4; Rising Sun rulebook p.5	
+Amass	1	player	own	buy	pile	supply	1	1		no Action in play: an Action costing up to 5			Rising Sun rulebook p.9	
+Approaching Army	1				none								Rising Sun rulebook p.7	
+Aristocrat	1				none								Rising Sun rulebook p.5	
+Artist	1				none								Rising Sun rulebook p.5	
+Asceticism	1	player	own	buy	amount	amount	0	X		extra Coins paid, one trash each	hand size; Coins left; Coffers may be spent to pay; no Treasures can be played now		Rising Sun rulebook p.9	
+Asceticism	2	player	own	buy	set	hand	X	X		as many cards as Coins paid			Rising Sun rulebook p.9	
+Biding Time	1				none								Rising Sun rulebook p.7	
+Bureaucracy	1				none								Rising Sun rulebook p.7	
+Change	1	player	own	play	one	hand	1	1		only without Debt: card to trash	coin cost of the card; Debt to take	before the Debt check of each play (the first, and again between two plays by Daimyo, Practice, Flagship or a Throne Room, with no question between): pay off Debt to take this branch instead of +3 Coins	Rising Sun rulebook p.5	
+Change	2	player	own	play	pile	supply	1	1		costing more coins than the trashed card, taking the difference as Debt	trashed card's cost		Rising Sun rulebook p.5	
+Continue	1	player	own	buy	pile	supply	1	1		non-Attack Action costing up to 4; it is then played in the Action phase; once a turn	hand, coins and effects so far this turn; 8 Debt taken	between the gain and the forced play: return Debt (the 8 just taken included) before a card that reads it is played (Change); spend Coffers to afford it	Rising Sun rulebook p.9	
+Craftsman	1	player	own	play	pile	supply	1	1		costing up to 5, after taking 2 Debt			Rising Sun rulebook p.5	
+Credit	1	player	own	buy	pile	supply	1	1		Action or Treasure costing up to 8, taking its cost as Debt	Debt that will result		Rising Sun rulebook p.10	
+Daimyo	1				none								Rising Sun rulebook p.5	
+Divine Wind	1				none								Rising Sun rulebook p.8	
+Enlightenment	1	player	own	play	play	hand	0	1		a Treasure may be played in the Action phase (and by cards that play an Action), giving +1 Card +1 Action instead of its text	Actions left; keeping the Treasure for the Buy phase		Rising Sun rulebook p.8	
+Fishmonger	1	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	positions known to both		Rising Sun rulebook p.4; Rising Sun rulebook p.5	
+Flourishing Trade	1	player	own	buy	may	amount	0	1		use an unused Action play as a Buy	Actions and Buys left; effects that count unused Actions		Rising Sun rulebook p.8	
+Foresight	1	player	own	buy	order	revealed	all	all	yes	order in which the other revealed cards are discarded			Rising Sun rulebook p.10	
+Gather	1	player	own	buy	pile	supply	1	1		costing exactly 3			Rising Sun rulebook p.10	
+Gather	2	player	own	buy	pile	supply	1	1		costing exactly 4	what was gained first		Rising Sun rulebook p.10	
+Gather	3	player	own	buy	pile	supply	1	1		costing exactly 5	what was gained before		Rising Sun rulebook p.10	
+Gold Mine	1	player	own	play	may	modes	0	1		gain a Gold and take 4 Debt	Debt and coins now: it blocks buying until paid		Rising Sun rulebook p.5	
+Good Harvest	1				none								Rising Sun rulebook p.8	
+Great Leader	1				none								Rising Sun rulebook p.8	
+Growth	1	player	any	gain	pile	supply	1	1		a card cheaper than the gained Treasure, mandatory	whose turn; other on-gain effects; a chain of further gains		Rising Sun rulebook p.9	
+Harsh Winter	1				none								Rising Sun rulebook p.9	
+Imperial Envoy	1				none								Rising Sun rulebook p.5	
+Kind Emperor	1	player	own	start-of-turn	pile	supply	1	1		any Action card, to hand, mandatory	other start-of-turn effects		Rising Sun rulebook p.9	
+Kind Emperor	2	player	own	play	pile	supply	1	1		on removing the last Sun: an Action to hand, in the middle of the Omen	the rest of the Omen still to resolve		Rising Sun rulebook p.9	
+Kintsugi	1	player	own	buy	one	hand	1	1		card to trash	whether a Gold was gained earlier this game		Rising Sun rulebook p.10	
+Kintsugi	2	player	own	buy	pile	supply	1	1		if a Gold was ever gained: costing up to 2 more than the trashed card	trashed card's cost		Rising Sun rulebook p.10	
+Kitsune	1	player	own	play	mode	modes	2	2		two different of: +2 Actions, +2 Coins, others gain a Curse, gain a Silver; done in printed order	the Sun already taken; whether a Prophecy is now active		Rising Sun rulebook p.6	
+Litter	1				none								Rising Sun rulebook p.6	
+Mountain Shrine	1	player	own	play	one	hand	0	1		card to trash	whether the trash already holds an Action (then +2 Cards anyway)		Rising Sun rulebook p.6	
+Ninja	1	other	others	play	set	hand	X	X		discard down to 3			Rising Sun rulebook p.6	
+Ninja	2	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	positions known to both		Rising Sun rulebook p.4; Rising Sun rulebook p.6	
+Panic	1				none								Rising Sun rulebook p.9	
+Poet	1				none								Rising Sun rulebook p.6	
+Practice	1	player	own	buy	play	hand	0	1		an Action card, played twice	Buy phase: Actions and Treasures gained now may be unusable		Rising Sun rulebook p.10	
+Progress	1				none								Rising Sun rulebook p.9	
+Rapid Expansion	1	player	own	next-turn	order	other: set aside	all	all	yes	order of playing the set-aside cards among each other and other start-of-turn effects	hand and draws		Rising Sun rulebook p.9	
+Receive Tribute	1	player	own	buy	pile	supply	0	3	yes	if 3 or more cards were gained this turn: up to 3 Actions with different names, none with a copy in play, one at a time	names taken; cards in play		Rising Sun rulebook p.10	
+Rice Broker	1	player	own	play	one	hand	1	1		card to trash: Treasure draws 2, Action draws 5			Rising Sun rulebook p.6	
+Rice	1				none								Rising Sun rulebook p.6	
+River Shrine	1	player	own	play	set	hand	0	2		trash up to 2			Rising Sun rulebook p.6	
+River Shrine	2	player	own	cleanup	pile	supply	1	1		costing up to 4, if nothing was gained in any Buy phase this turn	draws of the next hand come after; other start-of-Clean-up effects		Rising Sun rulebook p.6	
+Riverboat	1				none								Rising Sun rulebook p.6	
+Ronin	1	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	hand size: playing it from the deck keeps the hand		Rising Sun rulebook p.4; Rising Sun rulebook p.6	
+Root Cellar	1				none								Rising Sun rulebook p.6	
+Rustic Village	1	player	own	play	set	hand	0	2		discard 2 for +1 Card (with 1 card: it may be discarded, no draw)	the card just drawn		Rising Sun rulebook p.7	
+Samurai	1	other	others	play	set	hand	X	X		discard down to 3			Rising Sun rulebook p.7	
+Sea Trade	1	player	own	buy	set	hand	0	X		trash up to as many as the Actions in play, after drawing that many	cards just drawn; no more Treasures this Buy phase		Rising Sun rulebook p.10	
+Sickness	1	player	own	start-of-turn	mode	modes	1	1		gain a Curse onto the deck, or discard 3; either may be chosen even if it cannot be done fully	draws still to come at this turn start; other start-of-turn effects		Rising Sun rulebook p.9	
+Sickness	2	player	own	start-of-turn	set	hand	3	3		the discards (all if fewer)			Rising Sun rulebook p.9	
+Snake Witch	1	player	own	play	may	in-play	0	1		hand has no duplicate names: reveal it and return this to its pile for Curses	hand after the draw; showing the hand; whether this is still in play		Rising Sun rulebook p.7	
+Tanuki	1	player	own	play	one	hand	1	1		card to trash			Rising Sun rulebook p.7	
+Tanuki	2	player	own	play	pile	supply	1	1		costing up to 2 more than the trashed card	trashed card's cost, Debt included		Rising Sun rulebook p.7	
+Tanuki	3	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	positions known to both		Rising Sun rulebook p.4; Rising Sun rulebook p.7	
+Tea House	1				none								Rising Sun rulebook p.7	

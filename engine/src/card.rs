@@ -39,7 +39,7 @@ use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
-use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TakeTo, TurnKind, When};
+use crate::turn::{Act, Counter, Drawing, EngineFrame, Flag, GainTo, MayAct, Source, Step, TakeTo, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
@@ -524,8 +524,26 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Coins(n)))
     }
 
-    /// Coins taken away, never under 0 (Poor House).
-    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
+    /// The turn's player may act here, before what the card plans next: asked only while `act` is
+    /// possible. A card plans it where an act of that kind changes what its next instruction does, and
+    /// reads the state after it in a `then`. Any number of places in one card ask one decision kind.
+    pub(crate) fn may_act(&mut self, act: Act)
+    where
+        C: Behavior,
+    {
+        self.engine(EngineFrame::MayAct(MayAct { card: C::ID, act }));
+    }
+
+    /// Coins taken away, never under 0 (Poor House). Debt may be paid first, with the coins that
+    /// are there: this verb is the only way to take coins, so no card leaves the place out. Both
+    /// players can count `n`.
+    pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C>
+    where
+        C: Behavior,
+    {
+        if n > 0 {
+            self.may_act(Act::PayDebt);
+        }
         self.step(Step::Counter(Counter::LoseCoins(n)))
     }
 
@@ -840,6 +858,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DeckToDiscard { player: p })
     }
 
+    /// `discard_selected` with every card shown to both players (Shepherd).
+    pub(crate) fn discard_shown(&mut self, sel: Selection) -> Spent {
+        self.step(Step::DiscardShown { from: sel.from });
+        Spent(())
+    }
+
     pub(crate) fn discard_selected(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::DiscardSelected { from });
@@ -959,7 +983,34 @@ impl<'a, C> Plan<'a, C> {
 
     /// Druid: receives one of its set-aside Boons, which stays set aside.
     pub(crate) fn receive_druid_boon(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveBoon { player: p, druid: Some(boon) })
+        self.step(Step::ReceiveBoon { player: p, held: Some(boon) })
+    }
+
+    /// `p` receives the next Boon.
+    pub(crate) fn receive_boon(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveBoon { player: p, held: None })
+    }
+
+    /// Turns over the next Boon and holds it for this card, in neither pile (`State::turned_boon`).
+    /// Every one turned over is spent by `spend_boon`.
+    pub(crate) fn turn_boon(&mut self) -> Did<'_, 'a, C> {
+        self.step(Step::TurnBoon)
+    }
+
+    /// `p` receives a Boon this card turned over, which the card still holds.
+    pub(crate) fn receive_turned(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveBoon { player: p, held: Some(boon) })
+    }
+
+    /// The card lets go of a Boon it turned over: to the discard pile, or, `received` by `p` and
+    /// of the kind kept, in front of `p` until Clean-up.
+    pub(crate) fn spend_boon(&mut self, p: Player, boon: Boon, received: bool) -> Did<'_, 'a, C> {
+        self.step(Step::SpendBoon { player: p, boon, received })
+    }
+
+    /// `p` receives the next Hex.
+    pub(crate) fn receive_hex(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveHex { player: p, hex: None })
     }
 
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
@@ -1190,6 +1241,8 @@ macro_rules! frames {
         )*
 
         impl $F {
+            pub(crate) const FRAMES: u8 = 0 $( + $crate::card::frames!(@one $how) )*;
+
             /// The `later` structs in this list: the distinct later effects one player can
             /// register through this card, which setup's pending bound sums.
             pub(crate) const LATER_FRAMES: usize = 0 $( + $crate::card::frames!(@is_later $how) )*;
@@ -1284,6 +1337,7 @@ macro_rules! frames {
         }
     };
 
+    (@one $how:ident) => { 1 };
     (@is_after after) => { true };
     (@is_after $how:ident) => { false };
     (@is_later later) => { 1 };
@@ -1510,6 +1564,11 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COMPANIONS ),* }
             }
 
+            /// The structs in the card's `frames!` list.
+            pub(crate) fn frames(self) -> u8 {
+                match self { $( Impl::$Name => $($seg)::+ :: Frame::FRAMES ),* }
+            }
+
             /// The `later` structs in the card's `frames!` list.
             pub(crate) fn later_frames(self) -> usize {
                 match self { $( Impl::$Name => $($seg)::+ :: Frame::LATER_FRAMES ),* }
@@ -1595,7 +1654,7 @@ pub(crate) mod prelude {
         frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
         PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
-    pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
+    pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TakeTo, TurnKind, When};

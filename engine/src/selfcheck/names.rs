@@ -203,8 +203,9 @@ fn menagerie(
     want += 3 * follows.saturating_sub(shown);
     want += asks.iter().filter(|&n| (own..=last).contains(n)).count() as u16;
     want = super::cards_due(before, p, &log[..first], want);
-    // Vassal's Menagerie was in the discard pile as the step began.
-    let taken = u16::from(d.kind.asker == Asker::Card(id::VASSAL));
+    // One played from the discard pile was in it as the step began.
+    let from_discard = [id::VASSAL, id::COURIER, id::MARCH, id::GAMBLE].map(Asker::Card);
+    let taken = u16::from(from_discard.contains(&d.kind.asker));
     let left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) - taken;
     (drawn > want && !drew_up || drawn < want && earlier + drawn < left)
         .then(|| format!("Menagerie drew {drawn} cards, not {want}"))

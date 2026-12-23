@@ -1,4 +1,4 @@
-"""What each card does, as ``WIDTH`` numbers a network reads in place of a bare card number.
+"""What each card does, as ``WIDTH`` numbers. The network does not read them (``selfplay.net``).
 
 ``rows(numbers)`` gives the rows of card numbers and raises ``KeyError`` for a card that has
 none. A flag is 1 or 0; 0 in a number column means the card does nothing of that sort. "Others"

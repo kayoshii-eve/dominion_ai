@@ -14,8 +14,8 @@ use crate::chance::Chance;
 use crate::decision::{
     answer, legal_of, modes, Among, Answer, Asker, Choice, Decide, DecisionKind, GameResult, Illegal, Legal, Place,
 };
-use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
-use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
+use crate::frame::{card_kind, Answered, Asking, Delivery, Frame, Paused, Steps};
+use crate::ids::{id, info, Boon, CardId, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
@@ -621,6 +621,10 @@ pub(crate) enum Step {
     DiscardSelected {
         from: Loc,
     },
+    /// The selected cards to the discard pile, each shown; the windows open after all have moved.
+    DiscardShown {
+        from: Loc,
+    },
     TrashSelected {
         from: Loc,
     },
@@ -721,12 +725,21 @@ pub(crate) enum Step {
     },
     SetFlag(Flag),
     CleanupDraw(u8),
-    /// `player` receives a Boon: one of Druid's three, which stays set aside for Druid whatever
-    /// its kind (Dominion-Nocturne-Rules p.6), or, with none named, the next Boon of the deck.
+    /// `player` receives a Boon: one named, which stays where it is, one of Druid's three
+    /// (Dominion-Nocturne-Rules p.6) or one a card turned over and holds, or, with none named, the
+    /// next Boon of the deck.
     /// Panics on a Boon kept until Clean-up when it is not `player`'s turn: not built.
     ReceiveBoon {
         player: Player,
-        druid: Option<Boon>,
+        held: Option<Boon>,
+    },
+    /// The next Boon of the deck, turned over and held by the card being played.
+    TurnBoon,
+    /// A held Boon to the discard pile, or, `received` and of the kind kept, to `player`.
+    SpendBoon {
+        player: Player,
+        boon: Boon,
+        received: bool,
     },
     /// A Boon from the deck, resolved, goes to the Boon discard pile. While it resolves it is in
     /// no pile, so a shuffle then leaves it out.
@@ -802,6 +815,7 @@ pub(crate) enum EngineFrame {
     },
     ChooseWay(ChooseWay),
     WhichFirst(WhichFirst),
+    MayAct(MayAct),
     /// After `me` resolved: the `ActionResolved` window, then the next play of a `times` play.
     Resolved {
         me: Me,
@@ -1132,6 +1146,11 @@ impl Decide<Engine> for NightPhase {
     }
 }
 
+/// The bit of `Window::used_landscapes`, above every landscape's, for Lost in the Woods, the one
+/// State that stays with its holder once its trigger has run.
+const STAYING_STATE: u8 = 1 << 7;
+const _: () = assert!(crate::setup::LANDSCAPES <= 7);
+
 /// A trigger window. Candidates are recomputed from the state each time the window is on top,
 /// so the window stores no list that could go stale. The player picks which source resolves
 /// next, even when some are mandatory (Dominion2nd p.9); same-kind sources are one choice.
@@ -1160,7 +1179,7 @@ pub(crate) struct Window {
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`). A bit set
     /// cannot overflow.
     pub(crate) used: [u8; 8],
-    /// Landscape sources already used, a bit per landscape index.
+    /// Landscape sources already used, a bit per landscape index, and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
 
@@ -1191,7 +1210,8 @@ impl Decide<Engine> for Window {
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::Moved(_) | Source::State(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
+            Source::State(StateCard::LostInTheWoods) => again.used_landscapes |= STAYING_STATE,
+            Source::State(_) | Source::Moved(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
         }
         let next = match src {
             Source::Group(group) if self.order_matters(h.state(), group) => {
@@ -1215,6 +1235,43 @@ pub(crate) struct WhichFirst {
 
 modes! {
     pub(crate) enum First { This, Another }
+}
+
+/// A place inside a card's instructions where the turn's player may do what is allowed at any time,
+/// before the next instruction reads or changes what that would change (Q-0021: Debt is paid
+/// between a card's coins and their loss). Stop, "go on", is its own answer, and it has that answer
+/// only while the act the card names is possible: otherwise it is not asked, and after an act it
+/// comes back while another is possible. Every token move allowed then is offered beside Stop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct MayAct {
+    /// The card whose instructions these are, which is the asker.
+    pub(crate) card: CardId,
+    pub(crate) act: Act,
+}
+
+/// The act that changes what a card's next instruction does, named by the card (`Plan::may_act`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Act {
+    /// Paying Debt with the coins that are there. A loss of coins names it: a coin from a Coffers is
+    /// worth no more before the loss than after it, and a Villagers gives no coin.
+    PayDebt,
+    /// Paying Debt, also with the coin of a Coffers: for a card that reads whether Debt is held.
+    #[allow(dead_code, reason = "for the card units that wait for it (Change)")]
+    PayDebtFromCoffers,
+    /// Spending a Coffers: for a card that reads or offers to pay coins.
+    #[allow(dead_code, reason = "for the card units that wait for it (Black Market)")]
+    SpendCoffers,
+}
+
+impl Act {
+    fn possible(self, s: &State) -> bool {
+        let p = s.turn.player;
+        match self {
+            Act::PayDebt => offers_debt(s, p),
+            Act::PayDebtFromCoffers => offers_debt(s, p) || (s.tokens[p.index()].debt > 0 && offers_coffers(s, p)),
+            Act::SpendCoffers => offers_coffers(s, p),
+        }
+    }
 }
 
 impl Decide<Engine> for WhichFirst {
@@ -1386,7 +1443,10 @@ impl Window {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        for st in StateCard::ALL.into_iter().filter(|&st| s.holds_state(p, st)) {
+        let used = self.used_landscapes & STAYING_STATE != 0;
+        for st in
+            StateCard::ALL.into_iter().filter(|&st| s.holds_state(p, st) && !(used && st == StateCard::LostInTheWoods))
+        {
             if let Some((_, _, t)) = self.held_trigger(st) {
                 f(Source::State(st), t.optional);
             }
@@ -1629,6 +1689,11 @@ impl Paused for EngineFrame {
             EngineFrame::Window(w) => (w.player, turn_kind(s.turn.phase, 1)),
             EngineFrame::ChooseWay(c) => (c.me.owner(), turn_kind(s.turn.phase, 2)),
             EngineFrame::WhichFirst(w) => (w.group.owner(), turn_kind(s.turn.phase, 3)),
+            // The decision after those of the card's own frame list.
+            EngineFrame::MayAct(d) => {
+                let own = Impl::of(d.card).expect("a card file planned it").frames();
+                (s.turn.player, card_kind(d.card, own))
+            }
             _ => return None,
         };
         Some(Asking { subject, kind })
@@ -1643,6 +1708,7 @@ impl Paused for EngineFrame {
             EngineFrame::Window(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::ChooseWay(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::WhichFirst(d) => legal_of::<Engine, _>(d, s, out),
+            EngineFrame::MayAct(d) if d.act.possible(s) => out.push(Choice::Stop),
             _ => {}
         }
     }
@@ -1657,6 +1723,7 @@ impl Paused for EngineFrame {
             EngineFrame::Window(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::ChooseWay(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::WhichFirst(d) => answer::<Engine, _>(d, h, c),
+            EngineFrame::MayAct(_) if c == Choice::Stop => Ok(()),
             _ => Err(Illegal::NotOffered(c)),
         }
         .map(|()| Answered::Done)
@@ -1772,7 +1839,8 @@ impl Paused for EngineFrame {
             | EngineFrame::Night(_)
             | EngineFrame::Window(_)
             | EngineFrame::ChooseWay(_)
-            | EngineFrame::WhichFirst(_) => unreachable!("a decision frame is answered, not run"),
+            | EngineFrame::WhichFirst(_)
+            | EngineFrame::MayAct(_) => unreachable!("a decision frame is answered, not run"),
         }
     }
 }
@@ -2409,6 +2477,7 @@ impl Step {
             | Step::DiscardTop { .. }
             | Step::DiscardFromTop { .. }
             | Step::DiscardSelected { .. }
+            | Step::DiscardShown { .. }
             | Step::DiscardAside { .. } => true,
             Step::MoveThis { to, .. } => *to == Loc::Trash,
             _ => false,
@@ -2787,8 +2856,38 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
             none
         }
-        Step::ReceiveBoon { player, druid } => {
-            let Some(boon) = druid.or_else(|| next_boon(s, chance)) else { return Some(none) };
+        Step::TurnBoon => {
+            if let Some(boon) = next_boon(s, chance) {
+                s.fate.turned |= boon.bit();
+            }
+            none
+        }
+        Step::SpendBoon { player, boon, received } => {
+            s.fate.turned &= !boon.bit();
+            if received && Impl::of(boon.id()).is_some_and(Impl::keep_until_cleanup) {
+                s.tokens[player.index()].kept_boons |= boon.bit();
+            } else {
+                s.fate.boons_discard |= boon.bit();
+            }
+            none
+        }
+        Step::DiscardShown { from } => {
+            let Some(p) = from.owner() else { return Some(none) };
+            let picked = *s.zones.selected(p);
+            s.zones.clear_selected(p);
+            let mut moved = none;
+            for k in s.kinds.slots() {
+                for _ in 0..picked.get(k) {
+                    moved.moved += apply(s, p, Move::Discard(k, from), chance).moved;
+                }
+            }
+            if moved.moved > 0 {
+                open_each(s, steps, p, When::Discard, By::effect(p).put(Spot::Discard), &picked);
+            }
+            moved
+        }
+        Step::ReceiveBoon { player, held } => {
+            let Some(boon) = held.or_else(|| next_boon(s, chance)) else { return Some(none) };
             let imp = Impl::of(boon.id()).expect("every Boon has a card file");
             // The Boons kept until Clean-up are also the ones that give Actions, Buys or coins, or
             // draw at the end of the turn, and those steps act on the turn in progress.
@@ -2801,7 +2900,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 j.received(player, boon.id());
             }
             imp.receive(&*s, steps, player);
-            if druid.is_none() {
+            if held.is_none() {
                 if imp.keep_until_cleanup() {
                     s.tokens[player.index()].kept_boons |= boon.bit();
                 } else {
@@ -2928,6 +3027,38 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
+    /// A place to act inside a card asks while the act its card names is possible, and no more: what
+    /// the turn's player holds decides, never what the other player holds. Each act is offered beside
+    /// Stop whichever is named.
+    #[test]
+    fn the_named_act_decides_whether_the_place_asks() {
+        use super::{Act, EngineFrame, MayAct};
+        use crate::frame::{Frame, Paused};
+        use crate::selfcheck::kit::*;
+        let (stop, pay, spend) = (Choice::Stop, Choice::PAY_DEBT, Choice::SPEND_COFFERS);
+        for (coins, coffers, debt, any, asks) in [
+            (0, 0, 1, vec![], [false, false, false]),
+            (1, 0, 0, vec![], [false, false, false]),
+            (1, 0, 1, vec![stop, pay], [true, true, false]),
+            (0, 1, 1, vec![stop, spend], [false, true, true]),
+            (1, 1, 0, vec![stop, spend], [false, false, true]),
+            (1, 1, 1, vec![stop, spend, pay], [true, true, true]),
+        ] {
+            let mut g = Game::new(&["Poor House"]);
+            g.add_coins(coins);
+            g.set_debt(P0, debt);
+            g.set_tokens(P0, coffers, 1, 0);
+            g.set_debt(P1, 1);
+            g.set_tokens(P1, 1, 1, 0);
+            for (act, asks) in [Act::PayDebt, Act::PayDebtFromCoffers, Act::SpendCoffers].into_iter().zip(asks) {
+                let mut legal = crate::decision::Legal::EMPTY;
+                Frame::Engine(EngineFrame::MayAct(MayAct { card: id::POOR_HOUSE, act })).legal(&g.s, &mut legal);
+                let want = if asks { &any[..] } else { &[] };
+                assert_eq!(legal.as_slice(), want, "{act:?}: {coins} coins, {coffers} Coffers, {debt} Debt");
+            }
+        }
+    }
+
     /// No coin and no card to draw leave the two one-less tokens where they lie.
     #[test]
     fn no_coin_and_a_draw_of_none_keep_the_tokens() {
@@ -4245,15 +4376,15 @@ mod play_in_place {
     }
 }
 
-/// The Boon deck's way of receiving a Boon, which no card setup accepts uses yet: the step is run
-/// as a hook would plan it.
+/// The Boon deck's way of receiving a Boon, the step run here by itself, as a card's hook plans
+/// it.
 #[cfg(test)]
 mod boon_tests {
     use super::Step;
     use crate::selfcheck::kit::*;
     use crate::view::{Entry, Watched};
 
-    const NEXT: Step = Step::ReceiveBoon { player: P0, druid: None };
+    const NEXT: Step = Step::ReceiveBoon { player: P0, held: None };
 
     /// Twelve Boons: Druid's three, `deck`, `discard`, and the rest kept in front of P1.
     fn game(deck: &[CardId], discard: &[CardId]) -> Game {
@@ -4320,7 +4451,7 @@ mod boon_tests {
     /// progress stop the engine by name; another Boon is followed by its receiver.
     #[test]
     fn a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn() {
-        const THEIRS: Step = Step::ReceiveBoon { player: P1, druid: None };
+        const THEIRS: Step = Step::ReceiveBoon { player: P1, held: None };
         for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
             let mut g = game(&[boon], &[]);
             let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.run_steps(&[THEIRS])));

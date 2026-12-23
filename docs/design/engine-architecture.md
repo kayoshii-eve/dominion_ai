@@ -346,7 +346,7 @@ Archive、Gear、Crypt がこの形で動く。後のカードが足すのは次
 
 観測が失う知識が1つある。群の札を見ていて、戻りは見ない相手は、戻った1枚がその群のどれかだと知っているが、観測は「どれか」を持てないので、印を下げて忘れる。
 
-この4つの形は `State` の 1,314 バイトを占める（欄の大きさからの計算）。Island マットが 126、Native Village マットと戻す効果を失った札が相手の知る分を含めて 252 ずつ、待つ札の列が 342 枚で 684 である。使用ごとの群の効果の表は、これと別に `Pending` の 722 バイトを使う。
+この4つの形は `State` の 1,314 バイトを占める（欄の大きさからの計算）。Island マットが 126、Native Village マットと戻す効果を失った札が相手の知る分を含めて 252 ずつ、待つ札の列が 344 枚で 688 である。使用ごとの群の効果の表は、これと別に `Pending` の 722 バイトを使う。
 
 **符号化の版 5 にない欄。** `encode::check_setup` は、Island、Haven、Archive、Gear、Crypt、Native Village のある対局と、Way の脇の札が Native Village の対局を、カードの名前で拒む。次の版に要るのは次の欄である。
 
@@ -1012,6 +1012,7 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 | 手番のプレイヤーのカードの決定（Workshop の獲得、Overlord と Band of Misfits の選択、Throne Room の選択など） | 手番のプレイヤー | 出る（同じ条件） |
 | 相手のプレイヤーの決定（Militia で捨てる、Moat を見せる、Bureaucrat で置く） | 相手 | 出ない。相手のターンでないので、相手の Debt も手番のプレイヤーの Debt も返せない |
 | Possession のターンの、操られた人の決定（操る人が答える） | 操られた人（手番のプレイヤー） | 出る。返すのは操られた人の Debt で、使うのはそのターンのコインである |
+| カードがコインを減らす直前の決定（Poor House、`MayAct`） | 手番のプレイヤー | 出る。返す手が出る時にだけ尋ねる |
 | 自身の合法手がない決定（選べる山のない Overlord の選択など） | だれでも | 出ない。決定にならずに効果が終わる（返す手だけの決定を作らない） |
 
 - 数え方: 返す手は、その決定の合法手の最後に1つだけ足す。カードとフェイズの決定自身のモードは 0 から 5 で（`modes!` の検査。財宝の決定の「全部出す」はモード 0）、モード 6 と 7 を使わない。テスト `the_last_mode_means_paying_off_debt_at_every_decision_kind`（`selfcheck.rs`）が、両方の手の対局で返る全部の決定（29 の種類）を、そのままの状態と手番のプレイヤーに Debt 1 とコイン 1 以上を与えた状態で歩き、返す手が `offers_debt` の通りにちょうど1回出ることを確かめる。決定自身の答えがモード 7 を使えば、2回出るか、出ないはずの所で出て落ちる。
@@ -1020,7 +1021,18 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 - 買うこと: コストの Debt の部分は、そのターンの操る人（`Turn::controller`、ふだんは手番のプレイヤー）の Debt になる。コインと Potion の部分は今までどおり払う。手番のプレイヤーが Debt を持つ間、購入の決定は札も Event も出さない（Stop と返す手だけ）。Debt を持ったままターンを終えてよい。
 - Possession: 支配ターンに得たトークンのうち、Debt だけを操る人が得る（Possession のページ、Dominion-Empires-Rules p.4 の Possession の注）。支配ターンに操られた人が持つ Debt は手番のプレイヤーの Debt なので購入を止め、そのターンのコインで返せる（Possession のページの戦略の節が、支配ターンに Debt を抱えていると返さない限り買えないと書く。返すのが誰の決定かを直接書いた文はないので、この部分は読みである。下の「読み」）。操る人自身の Debt は、自分のターンでないので返せない。テスト `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`。
 - Possession の読み（買った後）: 支配ターンに買った札の Debt は操る人が受け取るので、操られた人は（前から Debt を持たなければ）Debt を持たないままで、そのターンにもう一度買える。購入を止めるのは手番のプレイヤー（操られた人）の Debt である（`BuyAnswer`、`turn.rs` の `s.tokens[t.player]`）。直接書いた出典はないので読みである。テスト `in_a_possessed_turn_the_possessed_player_buys_again_after_buying_debt`。
-- 返す機会のない所: 返す手は、決定自身の答えがある決定の時にしか出ない。1枚のカードがコインを与え、間に決定を挟まずに同じカードの後の指示でそれを減らす形（2026-12-17 のユーザーの回答の例の形）には、この設計は返す機会を作らない。受け入れた札にこの形のものはない。この形の最初の札を受け入れる単位は、2つの指示の間に自身の答え（たとえば「続ける」）を持つ決定を置き、`offers_debt` がそこで返す手を足せるようにしなければならない。返す手だけの決定は作らない（何も選ばない効果を決定にしない）ので、その決定はただでは生まれない。Q-0021 のこの読みは [open-questions.md](../rules/open-questions.md) に回答と分けて書いた。
+- 1枚のカードの2つの指示の間: コインを与えた後に減らすカードでは、減らす前に返せなければならない（Q-0021 の回答の例）。コインを減らす動詞は `Plan::lose_coins` だけで、これが減らす手順の直前に決定 `MayAct` を置く。動詞に含めたので、カードがこの決定を忘れて減らすことはできない。
+  - 自身の答えは Stop（続ける）1つで、カードが名指した行い（`turn::Act`）ができる間だけある。できなければ、合法手のない決定として、尋ねずに終わる。行うと同じ決定に戻り、まだできればもう一度尋ねる。
+  - `lose_coins` が名指すのは、あるコインで Debt を返すこと（`Act::PayDebt`）である。減らす数が 0 なら置かない。
+  - ほかの札は `Plan::may_act` で自分で置く。名指せる行いは、ほかに、Coffers のコインも使って Debt を返すこと（`Act::PayDebtFromCoffers`。Debt があるかを読む札のため）と、Coffers を使うこと（`Act::SpendCoffers`。コインを読む札のため）がある。使う札はまだない。
+  - 指示を2回たどる使用（Reckless）と2回の使用（Throne Room）では、カードの指示の中にあるこの決定が、そのたびに尋ねられる。たどる間や使用の間に別の決定は置かない。受け入れた札に、始めに Debt、コイン、Coffers、Villagers を読むものがないからである。Poor House も、1回目に残ったコインは2回目の決定までそのまま残る。始めに読む札は、読む前に自分で `may_act` を置く。
+  - 決定の種類は、減らすカードの `Asker::Card` で、番号はそのカードの `frames!` の数（自身の決定の次）である。Poor House は 1。符号化の行には、ほかの決定と同じ `asker` と `step` で入り、欄は増えない。
+  - 主は手番のプレイヤーである。減るのはそのターンのコインだからで、支配ターンなら操る人が答える。
+  - Coffers と Villagers のためには尋ねない。Coffers を減らす前に使っても、減らした後に使うより手元のコインが多くなることはない（減った後の数は 0 で止まるだけである）。Villagers はコインを与えない。
+- 同じ形のほかの読み: 決定の答えと別にいつでもできることは Debt の返済、Coffers、Villagers の3つで、変わるのは Debt、コイン、Coffers、Villagers、Action の数と、-1 コインのトークンだけである。受け入れた札で、指示の途中にこれらを読むか減らすものは `lose_coins` を使う Poor House だけである。次の数は、2つの指示の間に手番のプレイヤーが変えられない。
+  - 手札の枚数や中身を数える札（Library、Jack of All Trades、Minion、Marquis、First Mate、Way of the Mole、Way of the Owl、Tactician、Poor House の財宝の数など）。
+  - 場の札、廃棄置き場、使った数を数える札（Bank、Forager、Stampede、Crossroads、Merchant など）。
+  - Buy の数とコストの減り。Buy を使うのは購入の決定だけで、Villagers を使うのは Action フェイズの決定だけである。
 
 ### Overlord と、消した「なる」形
 
@@ -1293,7 +1305,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | Inheritance の Estate の使用の鎖 | 準備で拒否 | Inheritance のある王国では、`stack_bound` が、脇の札になりうる札（王国の Command でも Duration でもない 4 コイン以下の Action）か Way の札が札を使う時は Estate 14 枚（山 8 と初期の 3 ずつ）の1枚ごとに3段、そうでなければ2段を足し、`pinned_bound` は前の場合に 14 を足す（`Kingdom::heir_levels`）。11 山の最も深い王国で 67 が 109、Way に Vassal を置くと 289 で、どちらも `STACK_CAP` に収まる（下の「Inheritance の単位」）。 |
 | 使用ごとの脇の群 `GROUPS_CAP` | 120 | 準備の `groups_bound` が、Archive、Gear、Crypt のある王国で導く。1つの使用が1つの群を残す。場の札 10 枚は、手札から1回、Throne Room で2回、King's Court で3回使われ、Royal Carriage 10 枚が1回ずつ使い直し、Reckless は1種類の回数を2倍にする。Crypt は Action でないので1回である。最も悪い王国は King's Court、Royal Carriage、Gear、Archive、Crypt に Gear か Archive の Reckless で、10 × 3 × 2 + 10 × 3 + 10 + 10 × 2 = 120。Band of Misfits、Overlord、Inheritance、Way of the Mouse は Duration を使えない。この上限で断る王国はない（テスト `group_bounds_and_the_worst_kingdom`）。 |
-| 待つ効果の脇の札 `WAITING_CAP` | 342 | 準備の `waiting_bound` が導く。1回の使用が一度に待たせる札は、Haven が 1、Gear が 2、Archive が 2（使っている間の1組だけ 3）で、使用の数は上の行と同じに数える。Crypt は対局の Duration でない財宝の全部を待たせうる。和は対局の札の数で止める。見つかっている最も多い王国は King's Court、Gear（Reckless）、Archive、Crypt、Rats、Port、Pooka（Cursed Gold）、Supplies（Horse の山）、Druid（Will-o'-Wisp の山）、Philosopher's Stone（Potion の山）の 342 枚である。342 は探索（テスト `a_search_finds_no_kingdom_past_the_waiting_cap`）が見つけた最大で、証明ではない。これを超える王国は準備が断る。満杯の列への移動は何もしない。 |
+| 待つ効果の脇の札 `WAITING_CAP` | 344 | 準備の `waiting_bound` が導く。1回の使用が一度に待たせる札は、Haven が 1、Gear が 2、Archive が 2（使っている間の1組だけ 3）で、使用の数は上の行と同じに数える。Crypt は対局の Duration でない財宝の全部を待たせうる。和は対局の札の数で止める。見つかっている最も多い王国は King's Court、Gear（Reckless）、Archive、Crypt、Rats、Port、Pooka（Cursed Gold）、Supplies（Horse の山）、Pixie（Goat と Will-o'-Wisp の山）、Possession（Potion の山）の 344 枚である。344 は探索（テスト `a_search_finds_no_kingdom_past_the_waiting_cap`）が見つけた最大で、証明ではない。これを超える王国は準備が断る。満杯の列への移動は何もしない。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |
 | `PlayRef::gen`、`InPlay::next_seq` | `u8` で巡回 | panic しない。1つの記録が 256 回使い回されると、古い参照が一致しうる。後の作業。 |
@@ -1444,7 +1456,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 | `State` | 17,316 |
 | `Observation` | 17,452 |
 | `Frame`（最大のフレーム、`FRAME_MAX` は 16） | 15 |
-| `Zones`（`WAITING_CAP` = 342 枚） | 7,186 |
+| `Zones`（`WAITING_CAP` = 344 枚） | 7,190 |
 | `Own`（1人分） | 1,912 |
 | `InPlay`（場の記録 `IN_PLAY_CAP` = 256 件） | 2,240 |
 | `Pending`（`PENDING_CAP` = 24 項目、`GROUPS_CAP` = 120 項目） | 2,020 |
@@ -1565,6 +1577,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 記録が言えないこと: 手札の枚数は、どの順で効果を動かしても札が足りる時だけ比べる（捨てる枚数と呼んだ Ratcatcher の数だけ始めの手札があり、引く枚数だけ山札と捨て札がある）。どの札を引いて捨てたかは比べない。`Resolving` が言えない呼び出しの札はエンジンのログから読むので、その呼び出しでエンジンが別の札を使い直しても分からない。
 - 札を動かす行いのログは持ち主の区画の写しを作るので遅い。読む記録のある対局（自己検査の `Game::step` の `moves`）だけで作り、ほかの対局は使用だけのログ（`Journal::of_plays`）を作る。
 - 自己検査のプール 54（`CORNUCOPIA_POOL`）: プール 42 と、Fairgrounds、Shop、Menagerie、Hamlet、Hunting Party、Horn of Plenty、Carnival、Remake、Advisor、Jester、Soothsayer。42 までのプールの対局は変わらない。
+- 自己検査のプール 50（`NOCTURNE_POOL`）: プール 52 と、Bard、Tragic Hero、Conclave、Cobbler、Raider、Skulk、Cursed Village、Idol、Shepherd、Pixie、Fool の王国札 11 種（Heirloom の Pasture、Goat、Lucky Coin と State の Lost in the Woods はこれらが持ち込む）。52 までのプールの対局は変わらない。
+- 数える札のわきで起きたことの記録（`Beside`、`selfcheck/beside.rs`）: 受けた Boon と Hex が動かした札と増やした Action、Buy、コイン、獲得した Skulk の Gold、Boon と Hex が獲得した Port の 2 枚目、Conclave の Action を、公開のログから 1 手に 1 回だけ読む。手札、コイン、Action、廃棄、獲得を数える他の記録は、その分を足した数か、その分を除いたログで比べる。札ごとに比べるのをやめる例外は置かない。ターンの始めの記録（`OwedRecord::opened`）は、Cursed Village の獲得と Lost in the Woods の捨て札の数だけ Boon と Hex を受けたことも求める。必ず起きる動きが起きないまま他の札に移れば、そこで失敗にする。
 - 名前を比べる札の記録（`NameRecord`、`selfcheck/names.rs`）: Horn of Plenty、Shop、Remake の獲得の決定に並ぶ札を、区画の枚数と今のコスト（`State::cost_of`）から数え直して比べる。そのため、今のコストそのものの誤りは、この記録には見えない。Menagerie が引いた枚数、Carnival と Hunting Party が手札に取った札と残した札、Soothsayer の Curse の獲得と引きの数は、公開のログから読む。Way のある王国ではログを読まない（Way の選択が使用と指示の間に入る）。First Mate が6枚まで引いた一手では、Menagerie が引きすぎたかを比べない（First Mate 自身の引きと公開のログで見分けられない）。引き足りないかは比べる。Fairgrounds の点は終わりに数え直し、Horn of Plenty が自分を廃棄する選択は `TrashRecord` が数える。記録がないもの: Advisor、Hamlet、Jester の全部、Shop のコイン、Remake の2回目があること、Soothsayer の Gold、Carnival が見せる枚数、Hunting Party がめくるのをやめる所。これらはカードのテストだけが確かめる。
 - 自己検査のプール 58（`LISTENER_POOL`）: プール 52（Intrigue）と、動いた札自身のトリガーの 9 枚（プール 44 の足した分）と、Haggler、Collection、Hoard。
 - 自己検査のプール 61（`MENAGERIE_EVENTS_POOL`）: プール 52（Intrigue）と、Menagerie の Event の Ride、Stampede、Bargain、Alliance、Toil、Demand、Gamble、Desperation、March、Enhance、Populate。自己検査は、各購入が獲得する札、残る購入とコイン、Populate が取る山、Enhance のコストの上限、Desperation が1ターンに1回であることを、Event のフレームを読まずに数える（`selfcheck/events.rs`）。
@@ -1633,7 +1647,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 ### 確かめ
 
 - 自己検査のプール 39（`WEREWOLF_POOL`）: プール 38 と Werewolf。約半分の王国で山の1つを Werewolf に替える。Werewolf を持つプールだけが引くので、38 までのプールの対局は変わらない。
-- 独立の記録（`HexRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。Night に使った Werewolf の指示1回に Hex が1枚で、守られていなければ相手がそれを受けること。まだ出ていない Hex が山にあること。各プレイヤーの State が、受けた Hex の言うとおりであること。Deluded と Envious が持ち主の Buy フェイズの始めに返り、そのターンの印だけが立つこと。Debt で買えるものがない時は、1手が State を返したターンを終えて次のターンで止まるので、返った行いがどのターンのものかは、`Journal` が持つターンの始めの印で分ける（`Journal::latest_turn_seen_by`。札を1枚も動かさない Clean-up は行いを残さないので、境目に使えない）。Deluded を返したターンに Action を買わず、Night に財宝も購入もないこと。終わった対局の点から、Miserable が 2 点、Twice Miserable が 4 点を引くこと。Haunting で戻した札を相手が知らず、Famine の後の山札の位置を誰も知らないこと。使用と使用の間に、脇に置いたままの札がないこと。
+- 独立の記録（`HexRecord`）: 選んだ答えと公開のログから数え、1手ごとに状態と比べる。Night に使った Werewolf の指示1回に Hex が1枚で、守られていなければ相手がそれを受けること。まだ出ていない Hex が山にあること。各プレイヤーの State が、受けた Hex の言うとおりであること。Deluded と Envious が持ち主の Buy フェイズの始めに返り、そのターンの印だけが立つこと。Debt で買えるものがない時は、1手が State を返したターンを終えて次のターンで止まるので、返った行いがどのターンのものかは、`Journal` が持つターンの始めの印で分ける（`Journal::latest_turn_seen_by`。札を1枚も動かさない Clean-up は行いを残さないので、境目に使えない）。Deluded を返したターンに Action を買わず、Night に財宝も購入もないこと。終わった対局の点から、Miserable が 2 点、Twice Miserable が 4 点を引くこと。Haunting で戻した札を相手が知らず、Famine の後の山札の位置を誰も知らないこと。Replace や Develop が Cursed Village を山札の上に獲得した時は、Hex の後に見えるまま置かれた札だけは、置かれた所にあると知られてよい。使用と使用の間に、脇に置いたままの札がないこと。
 - Locusts と War が廃棄した札は、答えが名指さないので、ログから数えて Tomb のトークンの記録（`TrashRecord`）に足す。
 - 観測の確かめ（`obscheck`）は、めくった Hex を見えた出来事として読む。Famine が混ぜて戻した札は、ほかのシャッフルした札と同じく忘れてよい（「知っていることと忘れること」）。
 
@@ -1674,7 +1688,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage、Scavenger、Storeroom、Vagrant、Wandering Minstrel。カーネルに足したのは小さいものだけである。
 
-- コインを減らす手順（`Counter::LoseCoins`、0 で止まる。Poor House）。
+- コインを減らす手順（`Counter::LoseCoins`、0 で止まる。Poor House）。払える Debt がある時は、減らす前に返すかを尋ねる（`MayAct`、「Overlord と Debt の単位」）。
 - ある区画の札の種類をたどる読み（`State::each_kind`。Forager、Poor House）。
 - 手札全部の一度の廃棄（`Plan::trash_hand`。Count）。全部の札が動いてから、1つ目の廃棄の窓が開く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。廃棄した Rats が引いた札は手札に残り、手札と一緒に廃棄した Market Square は反応できない。
   - 窓の積み方: 手札の枚数には、使える上限がない。そこで、自身のトリガーを持たない札の窓は、種類ごとに1つのフレーム `EngineFrame::WindowEach` にまとめる。このフレームは、窓を1つ開き、残りの枚数を持ってその下で待つ。自身のトリガーを持つ札（Rats など）の窓は1枚ずつ積み、上に置く。どの廃棄でも同じ形で積む。
@@ -1693,7 +1707,7 @@ Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage�
 
 Shelters はこの単位にない。これらの札の対局も初期デッキは Estate である。使うかどうかは王国を作る側が決めて渡す設定（`Kingdom::shelters`）で、エンジンは確率を持たない（[cards/dark_ages.md](../rules/cards/dark_ages.md) の「Shelters と初期デッキ」）。準備は今、この設定のある王国を拒む。
 
-確かめは自己検査のプール 43（`DARK_AGES_POOL`、プール 38 とこの 12 枚）。`TrashRecord` は Count の手札の廃棄を、選んだ時の手札の枚数として数える。Wandering Minstrel の戻す順は、ほかの並べ戻しと同じ `PlaceKnown` が決める。戻す札が2種類以上なら、相手は、その位置にどの札があるかを忘れる。卓の相手は、並びを知らなくても、どの札が戻ったかを知っている（Q-0072）。観測は位置ごとに札を持つので、「この2枚が上の2つのどちらか」を表せず、エンジンの相手の知る情報は本来より少ない。戻す札が1種類なら順が1つなので、尋ねず、忘れない。`dark_ages_differs` は、その順を選んだ手の後に相手が上の札を知らないことと、公開した札が山札に混ざって戻らないこと（その手で受けた Famine を除く）を比べる。Forager のコインは、札と別の読みで廃棄置き場の財宝の種類を数え直して比べる（`forager_differs`）。比べるのは `auto_single` を切った対局で、手札が2枚以上あり、ほかの使用が下で待っていない時だけである。`counted_coins_differ` は、`auto_single` を切った対局で、Storeroom の2回目の捨てで増えたコインを公開のログの捨てた枚数と比べ、Poor House の後のコインを、ログが見せた手札の Treasure の枚数から数え直して比べる。比べるのは、ほかの使用が下で待っていない時だけである。
+確かめは自己検査のプール 43（`DARK_AGES_POOL`、プール 38 とこの 12 枚）。`TrashRecord` は Count の手札の廃棄を、選んだ時の手札の枚数として数える。Wandering Minstrel の戻す順は、ほかの並べ戻しと同じ `PlaceKnown` が決める。戻す札が2種類以上なら、相手は、その位置にどの札があるかを忘れる。卓の相手は、並びを知らなくても、どの札が戻ったかを知っている（Q-0072）。観測は位置ごとに札を持つので、「この2枚が上の2つのどちらか」を表せず、エンジンの相手の知る情報は本来より少ない。戻す札が1種類なら順が1つなので、尋ねず、忘れない。`dark_ages_differs` は、その順を選んだ手の後に相手が上の札を知らないことと、公開した札が山札に混ざって戻らないこと（その手で受けた Famine を除く）を比べる。Forager のコインは、札と別の読みで廃棄置き場の財宝の種類を数え直して比べる（`forager_differs`）。比べるのは `auto_single` を切った対局で、手札が2枚以上あり、ほかの使用が下で待っていない時だけである。`counted_coins_differ` は、`auto_single` を切った対局で、Storeroom の2回目の捨てで増えたコインを公開のログの捨てた枚数と比べ、Poor House の後のコインを、ログが見せた手札の Treasure の枚数から数え直して比べる。Debt があって減る前に尋ねたら、使った手では 4 コインだけが増え、「続ける」の手で手札の Treasure の枚数だけ減ることを比べる。尋ねるはずの時に尋ねなければ落ちる。比べるのは、ほかの使用が下で待っていない時だけである。
 
 ## 符号化の行の単位
 

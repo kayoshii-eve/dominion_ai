@@ -158,7 +158,7 @@ impl MenagerieRecord {
                 self.pile = self.pile.map(|p| p + 1);
             }
             id::SUPPLIES => self.take_horses(passes),
-            id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2,
+            id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2 * passes,
             id::PADDOCK => {
                 let empty = super::empty_piles(before) as u8;
                 for _ in 0..passes {
@@ -181,6 +181,7 @@ impl MenagerieRecord {
         c: Choice,
         log: &[Entry],
         way_waits: bool,
+        beside: &super::Beside,
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
         // time; only a Way can have kept it, and then each play asks for the Way and the question
@@ -228,10 +229,10 @@ impl MenagerieRecord {
                 };
                 let earlier = of(Verb::DiscardTogether).or(of(Verb::Draw)).unwrap_or(log.len());
                 let due = due.min(super::cards_due(before, p, &log[..earlier], 5));
-                if s.turn.number == before.turn.number
+                if super::turn_goes_on(before, s)
                     && !more_from_outside(before)
                     && !mate_waits(before)
-                    && has != due
+                    && i64::from(has) != i64::from(due) + beside.added[before.turn.player.index()].hand
                 {
                     self.wrong = Some("the hand after a Hunting Lodge's new hand");
                 }
@@ -279,19 +280,24 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
-        self.owing = is != Gives::default();
+        // Conclave's Action is `Beside`'s, which counts it when it comes: not as one to come.
+        let (waited, waits) = beside.waiting;
+        self.owing = is != Gives { actions: waits, ..Gives::default() };
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
-            s.turn.actions + spent + is.actions,
+            s.turn.actions + spent + is.actions - waits,
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
             silvers(s).saturating_sub(is.silvers),
         );
+        let more = beside.added[before.turn.player.index()];
+        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
         let due = (
-            before.turn.actions + was.actions + gives.actions + called + villager,
-            before.turn.buys + gives.buys,
-            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers),
-            silvers(before).saturating_sub(was.silvers + gives.silvers),
+            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                - beside.landed,
+            before.turn.buys + gives.buys + more.buys as u8,
+            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16),
+            silvers(before).saturating_sub(was.silvers + gives.silvers + given),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
@@ -375,8 +381,7 @@ impl MovingWays {
     pub(super) fn stepped(&mut self, before: &State, s: &State) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let asks = |way, step| next == Some((Asker::Card(way), step));
-        // A game that ends in the step cleans up without starting another turn.
-        let same_turn = s.turn.number == before.turn.number && s.result.is_none();
+        let same_turn = super::turn_goes_on(before, s);
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
@@ -452,8 +457,9 @@ fn horses_to_come(s: &State) -> u8 {
     s.stack.as_slice().iter().map(to_come).sum()
 }
 
-/// The Actions, coins and Silver gains that are planned, or a Paddock has still to follow. The
-/// record counts them with the play or the pick, and a gain's window can ask before they happen.
+/// The Actions, coins and Silver gains that are planned, or a Paddock or Hunting Lodge has still to
+/// follow. The record counts them with the play or the pick, and a gain's window or the Lodge's own
+/// question can ask before they happen.
 fn counters_to_come(s: &State) -> Gives {
     let silver = s.slot_of(id::SILVER);
     let empty = super::empty_piles(s) as u8;
@@ -468,6 +474,9 @@ fn counters_to_come(s: &State) -> Gives {
             Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::PADDOCK => {
                 to_come.actions += follow * empty;
                 to_come.coins += 2 * u16::from(follow);
+            }
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::HUNTING_LODGE => {
+                to_come.actions += 2 * follow;
             }
             _ => {}
         }

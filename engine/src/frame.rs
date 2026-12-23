@@ -8,11 +8,11 @@ use crate::card::{Fired, Me, This};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
-use crate::ids::{CardId, Cost, Player, Slot, Types};
+use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
 use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
-    EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
+    EngineFrame, MayAct, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
@@ -524,6 +524,9 @@ impl Public for Group {}
 
 impl Public for bool {}
 
+/// A Boon is turned over face up.
+impl Public for Boon {}
+
 impl<T: Public> Public for Option<T> {
     fn records(&mut self, v: &mut dyn Hidden) {
         if let Some(x) = self {
@@ -575,6 +578,7 @@ impl Holds for EngineFrame {
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
             | EngineFrame::WhichFirst(WhichFirst { group: _ })
+            | EngineFrame::MayAct(MayAct { card: _, act: _ })
             | EngineFrame::Marks(_)
             | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
@@ -649,7 +653,10 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::SetFlag(_)
         | Step::CleanupDraw(_)
-        | Step::ReceiveBoon { player: _, druid: _ }
+        | Step::ReceiveBoon { player: _, held: _ }
+        | Step::TurnBoon
+        | Step::SpendBoon { player: _, boon: _, received: _ }
+        | Step::DiscardShown { from: _ }
         | Step::DiscardBoon(_)
         | Step::TopToVillage { player: _ }
         | Step::VillageToHand { player: _ }
@@ -1029,7 +1036,8 @@ impl State {
     }
 }
 
-/// Builds `DecisionKind` for a card pause at `step` in its card's frame list.
+/// Builds `DecisionKind` for a card pause at `step` in its card's frame list, or right after it
+/// (`turn::MayAct`).
 pub(crate) fn card_kind(card: CardId, step: u8) -> DecisionKind {
     DecisionKind { asker: Asker::Card(card), step }
 }

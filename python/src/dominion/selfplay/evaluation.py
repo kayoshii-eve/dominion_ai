@@ -17,7 +17,7 @@ from dominion import Game, VecEnv, card_number, layout
 from dominion.policies import choice_of
 from dominion.selfplay.collect import TURN_CAP, Player, Roots
 from dominion.selfplay.kingdoms import BASE, Kingdom
-from dominion.selfplay.tokens import PLAYER_NUMBERS, tokenize
+from dominion.selfplay.tokens import SCENE_NUMBERS, tokenize
 
 Policy = Callable[[np.ndarray, np.ndarray], np.ndarray]
 """``(obs, mask) -> actions``, as the fixed bots of ``dominion.bots`` answer."""
@@ -100,7 +100,7 @@ class _Tables:
 def _answer(rival: Rival, obs: np.ndarray, mask: np.ndarray, rows: np.ndarray, roots: Roots) -> np.ndarray:
     if not hasattr(rival, "answer"):
         return rival(obs, mask)
-    tokens = tokenize(obs, mask, TURN_CAP)
+    tokens = tokenize(obs, mask)
     likeliest = np.where(tokens.action >= 0, rival.answer(tokens, rows, roots).policy, -np.inf).argmax(1)
     return tokens.action[np.arange(len(obs)), likeliest]
 
@@ -113,8 +113,8 @@ def _play(player: Rival, other: Rival, tables: _Tables) -> tuple[np.ndarray, int
         obs, mask, mine = tables.column("obs"), tables.column("mask"), tables.column("seat") == tables.mine
         cut = np.flatnonzero(open_ & (layout.get(obs, "turn_number") > TURN_CAP))
         if len(cut):
-            points = tokenize(obs[cut], mask[cut], TURN_CAP).player_numbers[:, :, PLAYER_NUMBERS.index("points")]
-            ahead = np.sign(points[:, 0] - points[:, 1])
+            scene = tokenize(obs[cut], mask[cut]).scene_numbers
+            ahead = np.sign(scene[:, SCENE_NUMBERS.index("my_points")] - scene[:, SCENE_NUMBERS.index("other_points")])
             share[cut] = (np.where(mine[cut], ahead, -ahead) + 1) / 2
             capped += len(cut)
             open_[cut] = False
