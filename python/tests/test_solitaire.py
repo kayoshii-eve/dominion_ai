@@ -384,7 +384,7 @@ def test_the_last_province_gained_in_the_idle_seats_turn_stops_the_run(monkeypat
 
 def test_a_kind_outside_the_supply_is_no_empty_pile():
     with_pooka = ("Pooka", "Cellar", "Market", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop")
-    cursed_gold = dm.card_number("Cursed Gold")
+    heirlooms = [dm.card_number(c) for c in ("Cursed Gold", "Goat", "Pasture")]
     for kingdom in (with_pooka, None):  # None: games of 17 and more kinds follow each other in a row
         env, learner, empties = Watched(32, 10001, kingdom=kingdom, turn_limit=200), BigMoneyGreening(10001), Counter()
         driver = solitaire.Driver(env)
@@ -392,8 +392,8 @@ def test_a_kind_outside_the_supply_is_no_empty_pile():
             ended = driver.step(learner(driver.obs, driver.mask) if len(driver.rows) else np.zeros(0, np.int64))
             for row, e in zip(np.flatnonzero(env.batch.done), ended, strict=True):
                 cards, left = env.batch.ended_card[row], env.batch.ended_supply[row]
-                assert kingdom is None or cursed_gold in cards
-                empty = int(((cards >= 0) & (cards != cursed_gold) & (left == 0)).sum())
+                assert kingdom is None or heirlooms[0] in cards
+                empty = int(((cards >= 0) & ~np.isin(cards, heirlooms) & (left == 0)).sum())
                 assert e.limited or (e.piles is not None) == (empty >= 3)
                 empties[min(empty, 3)] += not e.limited
         assert empties[2] > 0 and empties[3] > 0
