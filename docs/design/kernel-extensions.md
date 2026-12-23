@@ -58,7 +58,7 @@
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
 | K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +8 | 過払いの決定 1 段 |
-| Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束 | +126 | 束の番号を持つ聞き手が、同じ値にまとまらない |
+| Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,242（実測） | 使用ごとに束の効果が1項目（6 バイト）、最も悪い王国で 120 |
 | M 順のある山 | 山ごとの表向きの順 134、隠れた山の一番上 3 | +137 | なし |
 | B 山とランドスケープのトークン | 山は今の `Pile::tokens`。人ごとの 6 つのトークンの場所、ランドスケープごとの数 | +18 | 使用の前の足し 1 段 |
 | X 準備で加わる山、返却、交換 | `Companion` に種類を足す。準備の選択 | +4 | 種類が増える（上限 63） |
@@ -119,9 +119,9 @@ L 以外のバイトは、欄の大きさの和である（計算）。合計は
 ### Z 脇の札と追放
 
 - 追放のマットは表向きなので、`Loc::Exile(Player)` の `Counts` で持つ。獲得の窓で、同じ種類を全部捨ててよい、という本人の選択を1つの源（`Source::Exile`）にする。
-- 1回の使用に付く脇の札は、今の `Group` に空いている番号を使う（Archive、Gear、Cage、Grotto、Crypt）。番号は聞き手が持つ。`later` のフレームが大きさ 0 であるという今の条件は、束の番号か種類の1バイトまで許す形に変え、`pending_bound` がその値の数だけ項目を数える。
-- 「ターンの終わりに手札へ」（Deliver、Trickster、Cage、Save）は `When::TurnEnd` の聞き手である。
-- `WAITING_CAP` 60 は、1枚の使用が置く枚数の上限から数え直す。
+- 1回の使用に付く脇の札は、`Group` の空いている番号を使う（Archive、Gear、Crypt で作った。Cage、Grotto も同じ）。効果は聞き手（`Listener`）でなく `GroupEffect` で、`Plan::keep_group` が残し、札の `GROUP` フックがターンの始めごとに動く。形と理由は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」にある。
+- 「ターンの終わりに手札へ」（Deliver、Trickster、Cage、Save）は作っていない。`GroupEffect` は時期を持たず、ターンの始めにだけ動く。時期の1バイトと、`When::TurnEnd` の窓に群を出す行を足す後の単位の仕事である。
+- `WAITING_CAP` は対局の札の数の最大 340 で、これを超える王国はない。
 - 問い: Q-0114。Delay の札が表向きかは出典で決まっていない（[menagerie.md](../rules/cards/menagerie.md)）。
 - 検査: 裏向きの束は、今の Haven の決まりで足りる。Crypt と Research は枚数が公開で、中身は持ち主だけが知る。
 

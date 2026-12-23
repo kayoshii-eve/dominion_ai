@@ -220,7 +220,10 @@ mod tests {
         g.play(id::SILVER);
         // The pick ends with no kind left, and with it the possessed turn.
         g.play(id::GOLD);
-        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::CRYPT), 1))));
+        assert_eq!(
+            (g.turn().1, g.actor(), g.asks()),
+            (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::CRYPT), 1)))
+        );
     }
 
     #[test]

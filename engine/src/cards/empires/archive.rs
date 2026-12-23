@@ -335,21 +335,26 @@ mod tests {
         assert!(mouse.with_mouse("Gear").is_err());
     }
 
-    /// The Archive leaves play while its group waits: the group gives its cards all the same, and
-    /// nothing is left in play for it.
+    /// An Archive that has left play when a turn ends gives no more cards (the February 2025
+    /// errata): its group stays aside, and is its owner's at the end. In the turn it leaves, a
+    /// card already due has come.
     #[test]
-    fn the_group_gives_its_cards_when_the_archive_has_left_play() {
-        let mut g = ready(&[id::ARCHIVE], &[id::GOLD, id::DUCHY, id::ESTATE]);
-        g.play(id::ARCHIVE);
-        g.play(id::GOLD);
-        g.group_host_leaves(Loc::Trash);
-        for (taken, left) in [(id::DUCHY, 1), (id::ESTATE, 0)] {
-            to_p0(&mut g);
-            if g.asks() == TAKE {
-                g.play(taken);
+    fn the_group_of_an_archive_that_left_play_stays_aside() {
+        for later in [false, true] {
+            let mut g = ready(&[id::ARCHIVE], &[id::GOLD, id::DUCHY, id::ESTATE]);
+            let owned = g.s.owned(P0);
+            g.play(id::ARCHIVE);
+            g.play(id::GOLD);
+            if later {
+                to_p0(&mut g);
+                g.play(id::DUCHY);
             }
-            assert_eq!((g.count(Loc::Hand(P0), taken), g.pending()), (1, left));
-            assert_eq!(g.count(Loc::InPlay(P0), id::ARCHIVE), 0);
+            g.group_host_leaves(Loc::Trash);
+            assert_eq!(g.pending(), 1, "until the turn ends");
+            g.next_turn();
+            let aside = [id::DUCHY, id::ESTATE].map(|c| g.count(Loc::Stranded(P0), c));
+            assert_eq!((aside, g.pending(), g.groups(P0).len()), ([u8::from(!later), 1], 0, 0));
+            assert_eq!(g.s.owned(P0), owned - 1, "all but the Archive in the trash");
         }
     }
 
@@ -367,7 +372,10 @@ mod tests {
         while g.turn().0 != P1 {
             g.next_turn();
         }
-        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::ARCHIVE), 1))));
+        assert_eq!(
+            (g.turn().1, g.actor(), g.asks()),
+            (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::ARCHIVE), 1)))
+        );
     }
 
     /// The cards that wait when the game ends are their owner's.

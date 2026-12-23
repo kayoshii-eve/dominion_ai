@@ -35,6 +35,9 @@ struct Gives {
 pub(super) struct MenagerieRecord {
     /// Horses in the pile; `None` in a game without it.
     pile: Option<u8>,
+    /// Horses counted out of `pile` that plays gain one after another: while a gain's window asks,
+    /// the later ones may still be in the pile.
+    coming: u8,
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
@@ -139,12 +142,16 @@ impl MenagerieRecord {
             id::HORSE if goes_back => {
                 self.pile = self.pile.map(|p| p + 1);
             }
-            id::SUPPLIES => self.take_horses(passes),
+            id::SUPPLIES => {
+                self.take_horses(passes);
+                self.coming += passes;
+            }
             id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2,
             id::PADDOCK => {
                 let empty = super::empty_piles(before) as u8;
                 for _ in 0..passes {
                     self.take_horses(2);
+                    self.coming += 2;
                     let g = self.gives.get_or_insert_default();
                     g.actions += empty;
                     g.coins += 2;
@@ -194,6 +201,7 @@ impl MenagerieRecord {
         }
         if !open(When::Gain) {
             self.groomed();
+            self.coming = 0;
         }
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
@@ -220,7 +228,8 @@ impl MenagerieRecord {
             return Some(format!("Scrap picks to go by the record: {:?}, asked: {picking}", self.scrap));
         }
         let held = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
-        if !way_waits && held != self.pile {
+        let waits = held.zip(self.pile).is_some_and(|(held, due)| (due..=due + self.coming).contains(&held));
+        if !way_waits && held != self.pile && !waits {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let gives = self.gives.take()?;

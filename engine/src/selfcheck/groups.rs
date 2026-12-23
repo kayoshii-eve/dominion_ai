@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::decision::Asker;
 use crate::frame::Started;
-use crate::ids::{id, CardId, Player};
+use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Verb};
@@ -30,12 +30,24 @@ impl Group {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Latest {
+    card: CardId,
+    /// The group it set aside last.
+    group: Option<usize>,
+    /// An Archive's group from its first card aside to the first one back. A play that follows the
+    /// instructions twice (Reckless) has two; Gear and Crypt fill each with one act.
+    open: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct GroupRecord {
     groups: [Vec<Group>; Player::COUNT],
-    /// The latest play of each player when it is of one of the cards, and its group once it has
-    /// one.
-    play: [Option<(CardId, Option<usize>)>; Player::COUNT],
+    /// The latest play of each player when it is of one of the cards.
+    play: [Option<Latest>; Player::COUNT],
+    reckless: Option<CardId>,
+    /// Cards of the Reckless pile that a Crypt took from play: they do not go back to the pile.
+    pub(super) reckless_gone: u64,
     /// Turns that have started and whose start-of-turn window has not closed.
     starting: Vec<Player>,
 }
@@ -43,14 +55,17 @@ pub(super) struct GroupRecord {
 impl GroupRecord {
     /// The record at the start of a game with one of the cards; `None` in a game without.
     pub(super) fn of(s: &State) -> Option<GroupRecord> {
-        CARDS.iter().any(|&c| s.slot_of(c).is_some()).then(GroupRecord::default)
+        let record = || GroupRecord { reckless: super::reckless_pile(s), ..GroupRecord::default() };
+        CARDS.iter().any(|&c| s.slot_of(c).is_some()).then(record)
     }
 
     /// The first difference after a step to `s`: `log` its acts in order, `started` the turns
     /// that started in it.
     pub(super) fn differs(&mut self, s: &State, log: &[Entry], started: &[Started]) -> Option<String> {
         for e in log {
-            self.read(e);
+            if let Some(wrong) = self.read(e) {
+                return Some(wrong);
+            }
         }
         for t in started {
             let wrong = self.started(s, t);
@@ -73,28 +88,58 @@ impl GroupRecord {
         [Player::P0, Player::P1].into_iter().find_map(|p| self.zones_differ(s, p))
     }
 
-    fn read(&mut self, e: &Entry) {
+    /// Reads one act. The first of them that sets aside what its card may not: more than three cards
+    /// (Archive) or two (Gear), or a card in play that is no Treasure or is a Duration (Crypt).
+    fn read(&mut self, e: &Entry) -> Option<String> {
         match *e {
             Entry::Played { player, card, .. } => {
-                self.play[player.index()] = CARDS.contains(&card).then_some((card, None));
+                let latest = Latest { card, group: None, open: false };
+                self.play[player.index()] = CARDS.contains(&card).then_some(latest);
             }
-            Entry::Moved { player, verb: Verb::GroupAside | Verb::SetAsidePlayed, count, .. } if count > 0 => {
+            Entry::Moved { player, verb: Verb::GroupAside | Verb::SetAsidePlayed, count, ref cards, .. }
+                if count > 0 =>
+            {
                 let groups = &mut self.groups[player.index()];
-                let Some((card, group)) = &mut self.play[player.index()] else { return };
-                let i = *group.get_or_insert_with(|| {
-                    groups.push(Group { card: *card, placed: 0, taken: u16::from(*card == id::ARCHIVE) });
-                    groups.len() - 1
-                });
+                let play = self.play[player.index()].as_mut()?;
+                let archive = play.card == id::ARCHIVE;
+                let i = match play.group.filter(|_| play.open) {
+                    Some(i) => i,
+                    None => {
+                        groups.push(Group { card: play.card, placed: 0, taken: u16::from(archive) });
+                        groups.len() - 1
+                    }
+                };
+                (play.group, play.open) = (Some(i), archive);
                 groups[i].placed += count;
+                let name = play.card.name();
+                let most =
+                    [(id::ARCHIVE, 3), (id::GEAR, 2)].iter().find(|m| m.0 == play.card).map_or(u16::MAX, |m| m.1);
+                if groups[i].placed > most {
+                    return Some(format!("a play of {name} set aside {} cards", groups[i].placed));
+                }
+                let types = |c: &CardId| info(*c).types;
+                let wrong = |c: &&CardId| !types(c).has(Types::TREASURE) || types(c).has(Types::DURATION);
+                if play.card == id::CRYPT {
+                    self.reckless_gone += cards.iter().filter(|&&c| Some(c) == self.reckless).count() as u64;
+                }
+                if let Some(c) = cards.iter().find(wrong).filter(|_| play.card == id::CRYPT) {
+                    return Some(format!("a Crypt took {} from play", c.name()));
+                }
+            }
+            Entry::Moved { player, verb: Verb::GroupReturn, .. } => {
+                if let Some(play) = &mut self.play[player.index()] {
+                    play.open = false;
+                }
             }
             // The play has lost its later effect: its group stays aside for good.
             Entry::Moved { player, verb: Verb::Stranded, .. } => {
-                if let Some((_, Some(i))) = self.play[player.index()] {
+                if let Some(Latest { group: Some(i), .. }) = self.play[player.index()] {
                     self.groups[player.index()][i].taken = self.groups[player.index()][i].placed;
                 }
             }
             _ => {}
         }
+        None
     }
 
     /// At the start of a turn the table holds one effect for each group of its player that holds

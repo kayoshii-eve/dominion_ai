@@ -250,6 +250,9 @@ impl After<Vassal> for Flipped {
 | `village_to_hand` | Native Village マット全部を手札 | 持ち主。枚数は公開。相手の印は札と一緒に動く |
 | `set_aside_down` | 手札から、待つ効果の裏向きの群（`Loc::Waiting`） | 持ち主 |
 | `return_to_hand` | その群から手札 | 持ち主。どの効果の札が戻ったかは公開なので、群が1枚だけなら、見たことのある相手にはその札が戻ったと分かる。2枚以上なら、どれが戻ったかを知るのは、持ち主と、戻りを見る相手（持ち主のターンを操る人）である。戻りを見ない相手の印は、種類ごとに1つ下げる（`Zones::forget_waiting`） |
+| `set_aside_top`、`set_aside_selected` | 山札の上の1枚（Archive）、選んだ手札（Gear）か場の札（Crypt）から、その使用の裏向きの群 | 持ち主。場の札から置く時は、どの札が場を離れたかが公開なので公開 |
+| `return_group` | その群の全部を手札（Gear） | 持ち主。枚数は公開。相手の印は札と一緒に動く |
+| `strand_group` | その群の全部を、戻す効果を失った札の区画 | 持ち主。枚数は公開 |
 | `LookMat`、`LookWaiting` | Native Village マットと裏向きの群（動かさない） | 持ち主。Possession のターンの始めに、操る人に見せる（`turn::look_face_down`、Q-0062） |
 
 見た印の決まり。
@@ -319,7 +322,10 @@ impl After<Vassal> for Flipped {
 2. **待つ効果が脇に置いた札。** `Zones::waiting` の1つの列に、両プレイヤーの札を並べる。1枚は 2 バイトで、群（`Group`: 持ち主と、効果の番号）と、札と誰が見たか（山札の位置と同じ `Cell`）を持つ。どの効果が待っているかは公開なので、群も公開である。表向きに置く札は「両方が見た」札になる。
    - 列はいつも値の順に並べる。同じ札の集まりが、置いた順によらず同じ値になる。観測は、相手の見ていない札を隠してから並べ直す。
    - 次のターンのフレームは大きさ 0 のままで、札を持たない。Haven の札は全部で1つの群に入り、保留効果は数を持つ1項目にまとまる。解決のたびに、群のどの札を手札に戻すかを持ち主が選ぶ。別々の Haven の順を選べる決まりと同じ結果になる。
-   - 1回の使用の札をまとめて扱う効果（下の表）は、空いている番号の群を使用ごとに1つ取り、その番号（公開）を保留効果が持つ。
+   - 1回の使用の札をまとめて扱う効果（下の表）は、空いている番号の群を使用ごとに1つ取り（`State::free_group`）、`Plan::keep_group` で残す。効果は `Pending::groups` の1項目（`GroupEffect`、6 バイト: 群、札の種類、場の記録、このターンに済んだか）で、群に札がある間、持ち主のターンの始めごとに札の `GROUP` フックを1回呼ぶ。群が空になった時に項目が消え、札はそのターンの Clean-up で場を離れる。何ターン続くかはどこにも書かない。フックが全部を戻せば次のターンで終わり（Gear）、1枚ずつ戻せば札の数だけ続く（Archive、Crypt）。
+   - この項目を `Listener` にしないのは、まとまらないからである。項目は使用ごとに別で、`Listener` は1項目 54 バイト（うち 32 は場の記録の集合）なので、下の最も悪い王国の 120 項目で 6,480 バイトになる。`GroupEffect` なら 720 バイトである。
+   - 2つの群が同じターンの始めに戻る時は、持ち主が順を選ぶ（turn-structure.md の W1）。窓の答えは札の名前なので、同じ札の群がほかにも待っていれば、続けてどの群からかを尋ねる（`WhichFirst`、決定の種類は Start/3）。群を1つずつ「これから」か「別の群」で尋ね、最後の1つは尋ねない。窓に待つのが同じ札の群だけの時は尋ねない。間に入るものがなく、どの順でも同じ状態で終わり、途中で誰も新しいことを知らないからである。
+   - ターンの終わりに、群を残した札が場になければ、群は戻す効果を失った札の区画に移る（2025 年 2 月の Duration の規則）。準備が受け入れる札に、そうする札はまだない。
 3. **「この札」が、使用が置いた所にまだあれば動かす。** `Step::MoveThis { me, to }` の1つにした。`This::InPlay(r)` の記録だけを動かし、離れた札、Supply の札、脇の札では何もせず、`moved: 0` を返す。続きはその数で、動いたかどうかを知る。先は酒場マット、Island マット、Horse の山（`Loc::Supply`）、廃棄置き場（廃棄の窓を開く）である。
 4. **戻す効果を失った脇の札。** 場にない Throne Room の2回目のように次のターンの効果が失われても、脇に置く指示は実行される（Q-0066）。この札は、プレイヤーごとに1つの区画 `Own::stranded`（相手が知っている分は `stranded_seen`、`Loc::Stranded`）に置く。戻す効果がないので、どの使用の札かは区別しない。脇に札を置く後のカード（Gear、Church、Crypt、Research、Archive、Cargo Ship など）も、戻す効果を失った札は全部この区画に入れる。持ち主が見られ（Possession の操る人も見る）、対局の終わりまで残って点に数える。費用は `State` が 252 バイト増えることと、`step` の命令数が多くて 2.7% 増え、`observe` が約 5% 遅くなることである（この区画のある頭とない頭を、共有の機械で比べた目安の値）。
 
@@ -330,25 +336,21 @@ impl After<Vassal> for Flipped {
 | 「この札」 | 自分を廃棄する、マットに置く、山に戻す札 |
 | 戻す効果を失った札 | Gear、Church、Crypt、Research、Archive、Cargo Ship |
 
-2枚を紙の上で当てた。Archive は、山札の上の3枚を裏向きに置き、ターンの始めごとに1枚を手札に入れる。3枚は1つの番号の群で、フレームは群が空になるまで残る。足すものは、番号を持つ保留効果と、山札から群への移動である。Church は、手札の3枚までを裏向きに置き、次のターンに全部を手札に戻し、手札の1枚を廃棄してよい。足すものは、番号を持つ保留効果と、群を一度に戻す移動である。どちらも `waiting` の形は変わらない。
+Archive、Gear、Crypt がこの形で動く。後のカードが足すのは次のものである。
 
-一般なのは、札の置き場と、戻る札の印の決まりである。今の動きは Haven の分だけなので、後のカードは次のものを足す。
-
-- 群の番号を持つ保留効果。
-- 山札、場、獲得から群への移動と、手札の何枚かを一度に群へ置く移動。
-- 表向きに置く形、群を一度に戻す移動、群の札を使うこと。
-- 群から、戻す効果を失った札の区画への移動。
-- Haven の群だけを名指ししている上限（`WAITING_CAP`、`Kingdom::waiting_bound`）と確かめの一覧に、その群を足すこと。
+- 表向きに置く形、獲得した札を群へ置く移動、群の札を使うこと。
+- ターンの始めのほかで戻す効果（Save、Cage の「ターンの終わりに手札へ」）。`GroupEffect` に時期を1バイト足す。
+- 上限（`Kingdom::groups_bound`、`Kingdom::waiting_bound`）の表に、1回の使用が置く枚数の行を足すこと。
 
 観測が失う知識が1つある。群の札を見ていて、戻りは見ない相手は、戻った1枚がその群のどれかだと知っているが、観測は「どれか」を持てないので、印を下げて忘れる。
 
 この4つの形で `State` は 750 バイト増えた。内訳は、Island マットが 126、Native Village マットと戻す効果を失った札が相手の知る分を含めて 252 ずつ、待つ効果の群が 120 である。
 
-**符号化の版 4 にない欄。** `encode::check_setup` は、Island、Haven、Native Village のある対局と、Way の脇の札が Native Village の対局を、カードの名前で拒む。次の版に要るのは次の欄である。
+**符号化の版 4 にない欄。** `encode::check_setup` は、Island、Haven、Archive、Gear、Crypt、Native Village のある対局と、Way の脇の札が Native Village の対局を、カードの名前で拒む。次の版に要るのは次の欄である。
 
 - 両プレイヤーの Island マットの札の数（公開）。
 - 両プレイヤーの Native Village マットの枚数。見る人のマット（操る人には操られる人のマットも）の中身と、相手のマットのうち見る人が知っている札。
-- 待つ効果の群ごと（持ち主と効果の番号）の枚数。見る人が持ち主なら中身、相手なら見る人が知っている札。
+- 待つ効果の群ごと（持ち主と効果の番号）の枚数と、群を残した札、このターンに済んだか。見る人が持ち主なら中身、相手なら見る人が知っている札。
 - 両プレイヤーの戻す効果を失った札の枚数と、同じく中身か知っている札。
 
 Treasure Map は行の区画の間で札を動かすだけなので、版 4 で通る。
@@ -1229,7 +1231,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 ### 容量を上げ直す時と、それを見つけるテスト
 
 「X になったら見直す」の X は、どれもテストが見つける。
-- カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は、超えた定数（`IN_PLAY_CAP` か `STACK_CAP`）を上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 16 KiB）もその時に直す。
+- カードの単位が `RUNS` に行を足し、ある合法の王国が記録かフレームの上限を超える: テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が CI で落ちる。直し方は、超えた定数（`IN_PLAY_CAP` か `STACK_CAP`）を上げること、または Duration を数で持つことである。大きさの予算（`lib.rs` の `print_sizes` の 18 KiB）もその時に直す。
 - 上限の式が変わる（1段のフレームが増える、`pins` が 1 を超える種類、もっと深い種類）: 同じテストが、式を通した最悪の王国で落ちる。今日の札（Royal Carriage を含む）と次の単位の形の行（Duration、`pins` 1）の 11 山の王国は、テスト `every_kingdom_of_today_s_cards_and_the_next_units_rows_fits` が比べる（記録 111、フレーム 76）。
 - データが変わる（新しい拡張、枚数の訂正）: CI の `ci/checks/10-cards.sh` が `capacity.py --check` を動かし、`setup.rs` の `WORST` と `BEYOND`（天井を数えるテスト `the_ceiling_of_the_conservative_rule_is_what_capacity_py_reports` が使う表）がデータから数えた値と違えば失敗する。フレームの天井は `STACK_CAP` と比べる。記録の天井は `IN_PLAY_CAP` と比べない（256 では必ず天井が上になるため）。
 - 1局の札の総数が `DECK_CAP` を超える王国: 準備が拒む（`SetupError::Capacity`）。`DECK_CAP` は全部の拡張の上限 771 より大きい（上の節）。符号化の行は 832 枚までで、`encode::check_setup` が超える対局を拒む（下の「符号化の行の単位」）。
@@ -1265,7 +1267,8 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 場の記録 `IN_PLAY_CAP` | 256 | 準備の `pinned_bound` は、使用中の1枚の 1 に、種類ごとの `pins`（`RUNS` の列）と山の枚数の積を足す。記録が区別を要るのは、使用中、別の札として振る舞う、保留効果のホスト、ホストか使用中の札を直接使った札のどれかの間だけで（`Zones::pinned`、下の「場の記録の容量」の節）、固定された記録はどれも1枚の札なので、`pins` は 0 か 1。Caravan と Outpost はホストである間、Throne Room、Vassal、Band of Misfits は使用中か、ホストを使って残る間、自分だけを固定する（1）。使用中の記録は入れ子の使用の1本の鎖で、`pins` が 0 の札は札を使わないので、鎖にはその一番内側の1枚だけが入り、最初の 1 に入る。受け入れる札の 11 山で最も大きい王国は 111（`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`）。札を使う札と Duration の形の行（`pins` 1）を足した 11 山の王国はどれも 111 以下（`every_kingdom_of_today_s_cards_and_the_next_units_rows_fits`）。上限では、もう区別の要らない記録を数に落とす。落とせる記録がなければ、`enter_play` は何もせず `None` を返す（テスト `enter_play_settles_a_record_or_refuses_when_every_record_is_pinned`、`a_player_and_its_card_settle_once_neither_is_busy_or_a_host`）。準備の上限は `IN_PLAY_CAP` 以下なので、固定された記録は入る札を除いて `IN_PLAY_CAP` − 1 以下で、記録が全部生きていても、どれかを数に落とせる。決定から使う Action はいつも場に出る（テスト `an_action_played_from_the_decision_always_finds_an_in_play_record`）。256 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 471 の下で、今の札の最悪の王国の 111 の上である。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。 |
 | 長く脇に置く記録 | 4 | ルールから。Mouse の札 1 と Inheritance（1人1回）2。満杯なら `Move::Inherit` は何もしない（テスト `inherit_refuses_when_the_kept_aside_records_are_full`）。 |
 | Inheritance の Estate の使用の鎖 | 準備で拒否 | Inheritance のある王国では、`stack_bound` が、脇の札になりうる札（王国の Command でも Duration でもない 4 コイン以下の Action）か Way の札が札を使う時は Estate 14 枚（山 8 と初期の 3 ずつ）の1枚ごとに3段、そうでなければ2段を足し、`pinned_bound` は前の場合に 14 を足す（`Kingdom::heir_levels`）。11 山の最も深い王国で 67 が 109、Way に Vassal を置くと 289 で、どちらも `STACK_CAP` に収まる（下の「Inheritance の単位」）。 |
-| 待つ効果の脇の札 `WAITING_CAP` | 80 | 準備の `waiting_bound` が、Haven のある王国で導く。1枚の Haven が一度に待たせる札は、使用1回に1枚である。場の Haven 10 枚は、手札から1回、Throne Room で2回、King's Court で3回使われ、Royal Carriage 10 枚が1回ずつ使い直し、Reckless はその全部を2倍にするので、(10 × 3 + 10) × 2 = 80。Band of Misfits、Overlord、Inheritance、Way of the Mouse は Duration を使えない。満杯の列への移動は何もしない。 |
+| 使用ごとの脇の群 `GROUPS_CAP` | 120 | 準備の `groups_bound` が、Archive、Gear、Crypt のある王国で導く。1つの使用が1つの群を残す。場の札 10 枚は、手札から1回、Throne Room で2回、King's Court で3回使われ、Royal Carriage 10 枚が1回ずつ使い直し、Reckless は1種類の回数を2倍にする。Crypt は Action でないので1回である。最も悪い王国は King's Court、Royal Carriage、Gear、Archive、Crypt に Gear か Archive の Reckless で、10 × 3 × 2 + 10 × 3 + 10 + 10 × 2 = 120。Band of Misfits、Overlord、Inheritance、Way of the Mouse は Duration を使えない。この上限で断る王国はない（テスト `group_bounds_and_the_worst_kingdom`）。 |
+| 待つ効果の脇の札 `WAITING_CAP` | 340 | 準備の `waiting_bound` が導く。1回の使用が一度に待たせる札は、Haven が 1、Gear が 2、Archive が 2（使っている間の1組だけ 3）で、使用の数は上の行と同じに数える。Crypt は対局の Duration でない財宝の全部を待たせうる。和は対局の札の数で止める。最も多い王国は King's Court、Royal Carriage、Gear、Archive、Crypt、Rats、Port、Supplies（Horse の山）、Druid（Will-o'-Wisp の山）、Familiar（Potion の山）で、対局の札の数 340 になる。この上限で断る王国はない。満杯の列への移動は何もしない。 |
 | 表向きの脇の群 | 数で持つ | 溢れない。1人に同時に開く群は1つという仮定（M1 の Library、Bandit、War、Famine）。 |
 | このターンの使用の数 `Turn::played` | 255 で止まる | 読む側は「初めての使用か」だけを見るので、止まっても答えは変わらない。 |
 | `PlayRef::gen`、`InPlay::next_seq` | `u8` で巡回 | panic しない。1つの記録が 256 回使い回されると、古い参照が一致しうる。後の作業。 |
@@ -1703,3 +1706,10 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 - 自己検査のプール 53（`PROSPERITY_POOL`）: プール 42 と 41 の札の全部と、この 12 枚。52 までのプールの対局は変わらない。
 - 独立の記録（`ProsperityRecord`、`selfcheck/prosperity.rs`）: Monument と Bishop の勝利点トークンを選択とログから数える（比べるのは `TrashRecord`）。Bank のコインを場の財宝の印刷された種別から、Monument、Worker's Village、City、Magnate のカウンターと手札の枚数を、札の宣言と別に書いた値から比べる。Expand、Anvil、Forge の獲得のコストと、Vault のコインと、Rabble が公開させた札のうち捨てた札を、ログの札から比べる。
+
+## 使用ごとの脇の群の単位
+
+動かすのは Archive、Gear、Crypt である。形は「マット、待つ効果の脇の札、「この札」」の 2、上限は容量の表にある。
+
+- 自己検査のプール 60（`GROUP_POOL`）: プール 52 の札とこの3枚。
+- 独立の記録（`GroupRecord`、`selfcheck/groups.rs`）: 公開のログから、使用ごとに置いた枚数を数え、Archive は使った時に1枚、ターンの始めごとに Archive と Crypt は1枚、Gear は全部を返すと数えて、区画の群ごとの枚数、ターンの始めに待つ効果の数、その札が場にあることと比べる。置いた枚数の上限（Archive 3、Gear 2）と、Crypt が置いた札の種別も見る。ターンの始めに手札が何枚増えたかは `OwedRecord` が比べる。

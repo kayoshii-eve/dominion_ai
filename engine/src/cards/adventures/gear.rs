@@ -129,7 +129,13 @@ mod tests {
             } else {
                 hand.push(by);
             }
-            g.arrange(P0, &hand, &[&[id::GOLD, id::SILVER, id::PROVINCE, id::CURSE][..], &[id::COPPER; 12]].concat(), &[], &[]);
+            g.arrange(
+                P0,
+                &hand,
+                &[&[id::GOLD, id::SILVER, id::PROVINCE, id::CURSE][..], &[id::COPPER; 12]].concat(),
+                &[],
+                &[],
+            );
             g.action_phase();
             if by == id::THRONE_ROOM {
                 g.play(by);
@@ -204,7 +210,10 @@ mod tests {
         while g.turn().0 != P1 {
             g.next_turn();
         }
-        assert_eq!((g.turn().1, g.count(Loc::Hand(P1), id::GOLD), g.seen(P0, Loc::Hand(P1), id::GOLD)), (TurnKind::Normal, 1, 1));
+        assert_eq!(
+            (g.turn().1, g.count(Loc::Hand(P1), id::GOLD), g.seen(P0, Loc::Hand(P1), id::GOLD)),
+            (TurnKind::Normal, 1, 1)
+        );
     }
 
     /// The cards that wait when the game ends are their owner's.

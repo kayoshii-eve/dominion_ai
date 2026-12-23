@@ -1859,6 +1859,27 @@ expect only_the_last_window_of_a_kind_has_marks "test result: FAILED" \
 expect every_gain_counts_as_bought "test result: FAILED" \
   "edit src/turn.rs 's/By::gain\(player, bought\)/By::gain(player, true)/'" \
   "cards::prosperity::hoard::"
+expect gear_s_cards_never_return "test result: FAILED" \
+  "edit src/cards/adventures/gear.rs 's/return_group\(group\)/strand_group(group)/'" \
+  "cards::adventures::gear::"
+expect archive_sets_aside_two "test result: FAILED" \
+  "edit src/cards/empires/archive.rs 's/for _ in 0\.\.3 /for _ in 0..2 /'" \
+  "cards::empires::archive::"
+expect crypt_takes_a_duration "test result: FAILED" \
+  "edit src/cards/nocturne/crypt.rs 's/ && !types\.has\(Types::DURATION\)//'" \
+  "cards::nocturne::crypt::"
+expect a_group_gives_twice_in_a_turn "test result: FAILED" \
+  "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
+  "cards::empires::archive::one_card_comes_at_once"
+expect the_order_of_two_groups_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
+  "the_owner_chooses_which_group_gives_its_card_first"
+expect a_group_outlives_its_duration "test result: FAILED" \
+  "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
+  "the_group_of_an_archive_that_left_play_stays_aside"
+expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
+  "edit src/zones.rs 's/\n            \| Move::TopToWaiting\(_\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::TopToWaiting(_) => Vis::Public,/'" \
+  "the_cards_of_the_group_are_hidden_from_the_other_player"
 expect haggler_gains_a_victory_card "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
   "cards::hinterlands::haggler::"

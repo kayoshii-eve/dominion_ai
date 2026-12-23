@@ -1877,6 +1877,13 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 /// over once no Province is left in the Supply or a third Supply pile has run out; the check
 /// waits for the turn to finish (Dominion2nd p.4, p.6).
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
+    // A Duration that is not in play as the turn ends has lost what it had to come (the February
+    // 2025 errata), so nothing brings its group back.
+    let gone = |s: &State| s.pending.groups().iter().find(|e| s.zones.find(e.host).is_none()).map(|e| e.group);
+    while let Some(group) = gone(s) {
+        s.pending.release(group);
+        apply(s, group.owner(), Move::StrandGroup(group), chance);
+    }
     s.pending.end_turn();
     let p = s.turn.player;
     if s.turn.kind == TurnKind::Possessed {
