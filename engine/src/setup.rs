@@ -1573,7 +1573,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 185, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 188, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2040,6 +2040,9 @@ mod tests {
             "Jester cont",
             "Soothsayer plan",
             "Soothsayer cont",
+            "Relic plan",
+            "Relic cont",
+            "Ducat trashes",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
