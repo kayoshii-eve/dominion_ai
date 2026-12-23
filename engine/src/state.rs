@@ -6,7 +6,7 @@ use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When, Window};
-use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
+use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
@@ -24,11 +24,16 @@ pub(crate) const STACK_CAP: usize = 512;
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
 pub(crate) const PENDING_CAP: usize = 24;
 
+/// Most plays whose set-aside groups wait at once, both players' together
+/// (`Kingdom::groups_bound`): the most any kingdom needs, so setup refuses none for it.
+pub(crate) const GROUPS_CAP: usize = 120;
+
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 
 /// One game. `Copy`, so `let b = a;` is the whole-state clone and it is a `memcpy`. A caller that
 /// copies many states into the same place (a search) writes `b.clone_from(&a)`: the same value,
-/// without the frames of the stack that neither state uses, half of the bytes.
+/// without the frames of the stack, the waiting cards and the group effects that neither state
+/// uses, more than half of the bytes.
 ///
 /// No field owns heap memory, enforced by the derive: a `Vec` or `Box` field is not `Copy`.
 /// No field holds a random generator or a deck order: every random outcome is pulled from the
@@ -64,10 +69,10 @@ impl Clone for State {
     fn clone_from(&mut self, from: &State) {
         let State { kinds, zones, turn, extra, pending, stack, landscapes, fate, tokens, rules, result } = from;
         self.kinds = *kinds;
-        self.zones = *zones;
+        self.zones.copy_live(zones);
         self.turn = *turn;
         self.extra = *extra;
-        self.pending = *pending;
+        self.pending.copy_live(pending);
         self.stack.copy_live(stack);
         self.landscapes = *landscapes;
         self.fate = *fate;
@@ -190,6 +195,11 @@ impl State {
     /// Calls `f` once for each kind with a card in `at` (Forager, Poor House).
     pub(crate) fn each_kind(&self, at: Loc, f: &mut dyn FnMut(Slot)) {
         self.zones.kinds_in(at, Slot::FIRST, f);
+    }
+
+    /// The group a play of `p`'s card takes for what it sets aside: one that holds no card.
+    pub(crate) fn free_group(&self, p: Player) -> Group {
+        self.zones.free_group(p)
     }
 
     pub(crate) fn size(&self, at: Loc) -> u16 {
@@ -339,6 +349,7 @@ impl State {
         match src {
             Source::Card(c) | Source::Moved(c) => self.id(c),
             Source::Pending(i) => self.pending.card_id(i),
+            Source::Group(g) => self.id(self.pending.group(g).expect("a group whose effect waits").card),
             Source::Landscape(i) => self.landscape_id(i),
             Source::State(st) => st.card(),
             Source::PossessedTrash => id::POSSESSION,
@@ -637,10 +648,90 @@ impl Marks {
 /// one entry: their hosts are united and the count goes up. They run in the same window and
 /// release their hosts at the same Clean-up, so nothing is lost by merging (B4). In a window an
 /// entry is named by its index (`Source::Pending`), shown as the card that registered it.
+/// The effects that give set-aside groups back are apart (`GroupEffect`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct Pending(Inline<Listener, PENDING_CAP>);
+pub(crate) struct Pending {
+    listeners: Inline<Listener, PENDING_CAP>,
+    groups: Inline<GroupEffect, GROUPS_CAP>,
+}
+
+/// The effect of a play that set a group of cards aside: at the start of each turn of the group's
+/// owner it runs the card's `GROUP` hook, and it lasts while the group holds a card
+/// (`Pending::release`). Two of them never merge, so it is no `Listener`, which takes nine times
+/// the bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct GroupEffect {
+    pub(crate) group: Group,
+    pub(crate) card: Slot,
+    /// Stays in play while the group holds a card.
+    pub(crate) host: PlayRef,
+    /// Has run, or was set up, in the turn in progress: it waits for a later one.
+    pub(crate) done: bool,
+}
+
+/// The value of an unused entry of `Pending::groups`.
+impl Default for GroupEffect {
+    fn default() -> GroupEffect {
+        GroupEffect { group: Group::haven(Player::P0), card: Slot::FIRST, host: PlayRef::UNUSED, done: false }
+    }
+}
 
 impl Pending {
+    pub(in crate::kernel) fn add_group(&mut self, e: GroupEffect) {
+        assert!(
+            !self.groups.is_full(),
+            "set-aside groups would pass GROUPS_CAP: the groups_bound row of the capacity table is wrong"
+        );
+        debug_assert!(self.group(e.group).is_none(), "{:?} is taken", e.group);
+        self.groups.push(e);
+    }
+
+    pub(crate) fn groups(&self) -> &[GroupEffect] {
+        self.groups.as_slice()
+    }
+
+    /// The effects of the groups, as `entries_mut`.
+    pub(in crate::kernel) fn groups_mut(&mut self) -> &mut [GroupEffect] {
+        self.groups.as_mut_slice()
+    }
+
+    pub(crate) fn group(&self, g: Group) -> Option<&GroupEffect> {
+        self.groups().iter().find(|e| e.group == g)
+    }
+
+    /// The effect of group `g` runs now, and not again before a later turn.
+    pub(in crate::kernel) fn run_group(&mut self, g: Group) {
+        for e in self.groups_mut().iter_mut().filter(|e| e.group == g) {
+            e.done = true;
+        }
+    }
+
+    /// Group `g` holds no card any more: its effect is over, and its number is free.
+    pub(in crate::kernel) fn release(&mut self, g: Group) {
+        self.groups.retain(|e| e.group != g);
+    }
+
+    /// The effects of groups of `p` that wait in the start-of-turn window.
+    pub(in crate::kernel) fn groups_waiting(&self, p: Player) -> impl Iterator<Item = &GroupEffect> {
+        self.groups().iter().filter(move |e| e.group.owner() == p && !e.done)
+    }
+
+    /// The next group after `g`, in the order they were set aside, whose effect waits and is of
+    /// the same card: a window's answer, which names the card, does not tell the two apart.
+    pub(in crate::kernel) fn another(&self, g: Group) -> Option<Group> {
+        let mut from = self.groups_waiting(g.owner()).skip_while(|e| e.group != g);
+        let card = from.next()?.card;
+        from.find(|e| e.card == card).map(|e| e.group)
+    }
+
+    /// The turn is over: its entries go, and every group's effect waits for a turn's start.
+    pub(in crate::kernel) fn end_turn(&mut self) {
+        self.retain(|e| e.policy.life == Life::NextStart);
+        for e in self.groups_mut() {
+            e.done = false;
+        }
+    }
+
     /// Merges into the entry with equal (player, timing, policy, frame), or adds one. Setup's
     /// `pending_bound` keeps the table from filling; a full table here means that bound is wrong.
     pub(crate) fn add(
@@ -653,26 +744,34 @@ impl Pending {
     ) {
         let hosts = HostSet::of(host);
         let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
-        if let Some(e) = self.0.as_mut_slice().iter_mut().find(|e| same(e)) {
+        if let Some(e) = self.listeners.as_mut_slice().iter_mut().find(|e| same(e)) {
             e.hosts = e.hosts.union(hosts);
             e.count = e.count.saturating_add(1);
             return;
         }
         assert!(
-            !self.0.is_full(),
+            !self.listeners.is_full(),
             "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
         );
-        self.0.push(Listener { player, when, policy, count: 1, hosts, frame });
+        self.listeners.push(Listener { player, when, policy, count: 1, hosts, frame });
+    }
+
+    /// `*self = *from`, writing of the groups only the items live in one of the two.
+    fn copy_live(&mut self, from: &Pending) {
+        let Pending { listeners, groups } = from;
+        self.listeners = *listeners;
+        self.groups.copy_live(groups);
     }
 
     /// Every in-play card a pending effect keeps in play.
     pub(crate) fn hosts(&self) -> HostSet {
-        self.0.as_slice().iter().fold(HostSet::EMPTY, |b, e| b.union(e.hosts))
+        let hosts = self.entries().iter().fold(HostSet::EMPTY, |b, e| b.union(e.hosts));
+        self.groups().iter().fold(hosts, |b, e| b.union(HostSet::of(Some(e.host))))
     }
 
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
     pub(crate) fn card_id(&self, i: u8) -> CardId {
-        match self.0.as_slice()[i as usize].frame {
+        match self.listeners.as_slice()[i as usize].frame {
             Some(Frame::Card(c)) => c.card_id(),
             Some(Frame::Engine(_)) | None => unreachable!("a window names only entries with a card's frame"),
         }
@@ -695,32 +794,33 @@ impl Pending {
     }
 
     pub(crate) fn entries(&self) -> &[Listener] {
-        self.0.as_slice()
+        self.listeners.as_slice()
     }
 
     /// The entries, to be rewritten in an observation's copy of the state (`State::observe`).
     pub(in crate::kernel) fn entries_mut(&mut self) -> &mut [Listener] {
-        self.0.as_mut_slice()
+        self.listeners.as_mut_slice()
     }
 
+    /// The effects that wait: distinct entries, and one for each group.
     pub(crate) fn len(&self) -> usize {
-        self.0.len()
+        self.listeners.len() + self.groups.len()
     }
 
     /// One copy of the `Once` entry `i` resolves: the count drops, and the entry goes at zero.
     pub(in crate::kernel) fn take_one(&mut self, i: usize) -> Listener {
-        let e = self.0.as_mut_slice()[i];
+        let e = self.listeners.as_mut_slice()[i];
         if e.count > 1 {
-            self.0.as_mut_slice()[i].count -= 1;
+            self.listeners.as_mut_slice()[i].count -= 1;
         } else {
-            self.0.remove(i);
+            self.listeners.remove(i);
         }
         e
     }
 
     /// Drops the entries `keep` refuses, keeping the order of the rest.
     pub(in crate::kernel) fn retain(&mut self, keep: impl Fn(&Listener) -> bool) {
-        self.0.retain(keep);
+        self.listeners.retain(keep);
     }
 }
 

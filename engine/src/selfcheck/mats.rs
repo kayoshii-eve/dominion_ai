@@ -127,6 +127,12 @@ pub(super) struct MatRecord {
     /// itself picked a Haven, and the effects after the first play's are lost (Q-0020); two cards a
     /// play when Reckless.
     may_strand: [i32; Player::COUNT],
+    /// Cards of Havens that no effect returned after the last step.
+    lying: [i32; Player::COUNT],
+    /// The cards the latest play set aside as a group (Archive, Gear, Crypt) and still holds.
+    group: [Cards; Player::COUNT],
+    /// The cards of groups that no effect returns: they lie beside those of Havens.
+    lost: [Cards; Player::COUNT],
     /// How far the Treasure Map play in progress has got: a decision may come between its two
     /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
     run: Run,
@@ -257,6 +263,20 @@ impl MatRecord {
                     self.counts.hidden += cards.len() as u64;
                     cards.iter().for_each(|&c| add(&mut self.village[at], c, 1));
                 }
+                Entry::Played { player, .. } if *player == p => self.group[at].clear(),
+                Entry::Moved { player, verb: Verb::GroupAside | Verb::SetAsidePlayed, cards, .. } if *player == p => {
+                    cards.iter().for_each(|&c| add(&mut self.group[at], c, 1));
+                }
+                Entry::Moved { player, verb: Verb::GroupReturn, cards, .. } if *player == p => {
+                    for &c in cards.iter().filter(|&c| self.group[at].contains_key(c)).collect::<Vec<_>>() {
+                        add(&mut self.group[at], c, -1);
+                    }
+                }
+                Entry::Moved { player, verb: Verb::Stranded, .. } if *player == p => {
+                    for (c, n) in std::mem::take(&mut self.group[at]) {
+                        add(&mut self.lost[at], c, n);
+                    }
+                }
                 Entry::Moved { player, verb: Verb::VillageToHand, cards, .. } if *player == p => {
                     self.counts.taken += cards.len() as u64;
                     cards.iter().for_each(|&c| add(&mut self.village[at], c, -1));
@@ -277,10 +297,11 @@ impl MatRecord {
             ("Native Village mat", &self.village[at], Loc::VillageMat(p)),
             ("Havens", &self.haven[at], Loc::Waiting(Group::haven(p))),
         ] {
-            let stranded = |k| if name == "Havens" { i32::from(s.count(Loc::Stranded(p), k)) } else { 0 };
+            let lost = |k| self.lost[at].get(&s.id(k)).copied().unwrap_or(0);
+            let stranded = |k| if name == "Havens" { i32::from(s.count(Loc::Stranded(p), k)) - lost(k) } else { 0 };
             let there: Cards = (s.kinds.slots())
                 .map(|k| (s.id(k), i32::from(s.count(zone, k)) + stranded(k)))
-                .filter(|&(_, n)| n > 0)
+                .filter(|&(_, n)| n != 0)
                 .collect();
             if there != *held {
                 return Some(format!("{p:?}'s {name} hold {there:?}, {held:?} by the choices and the log"));
@@ -295,8 +316,9 @@ impl MatRecord {
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));
         let held: i32 = self.haven[at].values().sum();
         let stranded = held - to_come - i32::from(asked);
-        let lying = i32::from(s.size(Loc::Stranded(p)));
-        self.counts.stranded += (lying - i32::from(before.size(Loc::Stranded(p)))) as u64;
+        let lying = i32::from(s.size(Loc::Stranded(p))) - self.lost[at].values().sum::<i32>();
+        self.counts.stranded += (lying - self.lying[at]) as u64;
+        self.lying[at] = lying;
         (stranded != lying || stranded > self.may_strand[at]).then(|| {
             format!("{p:?}'s Havens hold {held} cards, {to_come} effects return one, and {lying} lie with none")
         })

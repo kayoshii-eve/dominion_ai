@@ -80,6 +80,16 @@ pub enum Verb {
     /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
     ToTavern,
+    /// Cards from the hand or the deck top into a play's own face-down group (Archive, Gear).
+    /// Haven's cards are `SetAsideDown`.
+    GroupAside,
+    /// Cards of a play's own group back to hand.
+    GroupReturn,
+    /// Cards in play set aside face down under a waiting effect; which left play is public
+    /// (Crypt).
+    SetAsidePlayed,
+    /// Every card of a waiting effect's group, to those none brings back.
+    Stranded,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -139,7 +149,12 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TopToVillage => (Verb::TopToVillage, Count),
         Move::VillageToHand => (Verb::VillageToHand, Count),
         Move::SetAsideDown(..) => (Verb::SetAsideDown, Count),
-        Move::Return(..) => (Verb::Return, Count),
+        Move::Return(_, g) if g.is_haven() => (Verb::Return, Count),
+        Move::Return(..) | Move::ReturnGroup(_) => (Verb::GroupReturn, Count),
+        Move::TopToWaiting(_) => (Verb::GroupAside, Count),
+        Move::SelectedToWaiting(Loc::InPlay(_), ..) => (Verb::SetAsidePlayed, All),
+        Move::SelectedToWaiting(..) => (Verb::GroupAside, Count),
+        Move::StrandGroup(_) => (Verb::Stranded, Count),
         Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
@@ -320,6 +335,9 @@ impl Journal {
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
             Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
             Move::LookMat(_) => less(kinds, &before.stranded, &none),
+            Move::SelectedToWaiting(..) => less(kinds, &before.selected, &after.selected),
+            Move::ReturnGroup(_) => less(kinds, &after.hand, &before.hand),
+            Move::StrandGroup(_) => less(kinds, &after.stranded, &before.stranded),
             Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
         };
@@ -505,6 +523,10 @@ fn rank(verb: Verb) -> u8 {
         Verb::TrashThis => 36,
         Verb::ToTavern => 37,
         Verb::AsideToHand => 38,
+        Verb::SetAsidePlayed => 39,
+        Verb::Stranded => 40,
+        Verb::GroupAside => 41,
+        Verb::GroupReturn => 42,
     }
 }
 
@@ -727,11 +749,11 @@ mod tests {
     use crate::selfcheck::{choose, random_kingdom, Agent, Capped};
     use crate::setup::Kingdom;
     use crate::state::{HostSet, Rules};
-    use crate::turn::GainTo;
+    use crate::turn::{GainTo, Step};
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 43;
+    const MOVES: usize = 47;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -780,7 +802,11 @@ mod tests {
             Move::DiscardFromTop(_) => 39,
             Move::AsideToDeck(_, false) => 40,
             Move::AsideToDeck(_, true) => 41,
-            Move::ShownToHand(..) => 42,
+            Move::TopToWaiting(_) => 42,
+            Move::SelectedToWaiting(..) => 43,
+            Move::ReturnGroup(_) => 44,
+            Move::StrandGroup(_) => 45,
+            Move::ShownToHand(..) => 46,
         }
     }
 
@@ -847,6 +873,10 @@ mod tests {
             Move::VillageToHand,
             Move::SetAsideDown(k, L::Waiting(Group::haven(P0))),
             Move::Return(k, Group::haven(P0)),
+            Move::TopToWaiting(Group::haven(P0)),
+            Move::SelectedToWaiting(L::InPlay(P0), Default::default(), Group::haven(P0)),
+            Move::ReturnGroup(Group::haven(P0)),
+            Move::StrandGroup(Group::haven(P0)),
             Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
             Move::AsideToHand(k),
@@ -1159,6 +1189,44 @@ mod tests {
                 chance.journal.seen_by(viewer)
             })
             .collect()
+    }
+
+    /// Its owner's log names all of them; the other player's names those that left play.
+    #[test]
+    fn the_acts_of_a_group_name_each_of_its_cards() {
+        let mut g = Game::new(&["Gear", "Crypt"]);
+        let group = g.s.free_group(P0);
+        let cards = vec![id::GOLD, id::SILVER];
+        for (from, back, verb) in [
+            (L::Hand(P0), Step::ReturnGroup { group }, Verb::GroupReturn),
+            (L::InPlay(P0), Step::StrandGroup { group }, Verb::Stranded),
+        ] {
+            g.arrange(P0, &[id::SILVER, id::GOLD], &[id::COPPER; 8], &[], &[]);
+            let public = from == L::InPlay(P0);
+            if public {
+                g.arrange(P0, &[], &[id::COPPER; 8], &[], &[]);
+                for &c in &cards {
+                    g.to_play(P0, c);
+                }
+            }
+            for &c in &cards {
+                let k = g.slot(c);
+                let own = &mut g.s.zones.own[P0.index()];
+                own.selected = own.selected.with(k, 1);
+            }
+            let named = |g: &Game, st: Step, viewer: Player| match g.log_of(st, viewer).as_slice() {
+                [Entry::Moved { verb, count, cards, .. }] => (*verb, *count, cards.clone()),
+                other => panic!("{other:?}"),
+            };
+            let aside = Step::SetAsideSelected { from, group };
+            let (put, shown) = if public { (Verb::SetAsidePlayed, cards.clone()) } else { (Verb::GroupAside, vec![]) };
+            assert_eq!(named(&g, aside, P0), (put, 2, cards.clone()));
+            assert_eq!(named(&g, aside, P1), (put, 2, shown));
+            g.run_steps(&[aside]);
+            assert_eq!(named(&g, back, P0), (verb, 2, cards.clone()));
+            assert_eq!(named(&g, back, P1), (verb, 2, vec![]));
+            g.run_steps(&[back]);
+        }
     }
 
     /// Sage under Throne Room passes over an Estate and a Curse, both in the first play or one in

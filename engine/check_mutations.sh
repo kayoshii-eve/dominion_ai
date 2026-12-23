@@ -919,7 +919,7 @@ expect returned_card_of_a_group_told_to_who_had_seen_it "test result: FAILED" \
   "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);//'" \
   "which_of_two_seen_cards_returned_first_is_its_owner_s_to_know"
 expect possessor_s_own_pick_forgets_the_others "test result: FAILED" \
-  "edit src/zones.rs 's/!l\.by\(p\.other\(\)\) && self\.size\(at\) > 1/self.size(at) > 1/'" \
+  "edit src/zones.rs 's/!l\.by\(p\.other\(\)\) && !told/!told/'" \
   "a_possessor_who_picks_the_return_keeps_knowing_the_others"
 expect possessor_does_not_look_at_stranded_cards "test result: FAILED" \
   "edit src/turn.rs 's/apply\(s, p, Move::LookMat\(Loc::Stranded\(p\)\), chance\);//'" \
@@ -1001,7 +1001,7 @@ expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
   "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
-  "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
+  "edit src/selfcheck.rs 's/\[id::TACTICIAN, id::HAVEN\]\.iter/[id::HAVEN].iter/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
   "edit src/selfcheck.rs 's/if card != id::TACTICIAN \&\& card != id::BARGE \{/if card != id::TACTICIAN \&\& card != id::BARGE \&\& false {/'" \
@@ -1019,7 +1019,7 @@ expect way_record_reads_the_hand_after_clean_up "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.turn\.phase == Phase::Cleanup \{\n                    \(has\[2\]/false {\n                    (has[2]/'" \
   "the_way_record_reads_no_hand_after_clean_up"
 expect started_turn_not_compared "test result: FAILED" \
-  "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
+  "edit src/selfcheck.rs 's/turns\.iter\(\)\.find_map/turns.iter().skip(1).find_map/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
 expect only_the_last_started_turn_kept "test result: FAILED" \
   "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
@@ -1758,6 +1758,9 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect count_record_counts_the_pool_as_the_step_began "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\.min\(could\);/.min(left);/'" \
+  "a_maroon_can_draw_the_card_its_trashed_card_gained"
 expect count_record_counts_over_a_card_under_it "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \
   "a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left"
@@ -1971,6 +1974,54 @@ expect only_the_last_window_of_a_kind_has_marks "test result: FAILED" \
 expect every_gain_counts_as_bought "test result: FAILED" \
   "edit src/turn.rs 's/By::gain\(player, bought\)/By::gain(player, true)/'" \
   "cards::prosperity::hoard::"
+expect gear_s_cards_never_return "test result: FAILED" \
+  "edit src/cards/adventures/gear.rs 's/return_group\(group\)/strand_group(group)/'" \
+  "cards::adventures::gear::"
+expect archive_sets_aside_two "test result: FAILED" \
+  "edit src/cards/empires/archive.rs 's/for _ in 0\.\.3 /for _ in 0..2 /'" \
+  "cards::empires::archive::"
+expect crypt_takes_a_duration "test result: FAILED" \
+  "edit src/cards/nocturne/crypt.rs 's/ && !types\.has\(Types::DURATION\)//'" \
+  "cards::nocturne::crypt::"
+expect crypt_takes_a_kept_copy_first "test result: FAILED" \
+  "edit src/zones.rs 's/self\.settle_leaving\(p, hosts\);/let _ = (hosts, Self::settle_leaving);/'" \
+  "of_two_copies_it_takes_first_the_one_nothing_keeps"
+expect the_known_card_back_from_one_kind_is_forgotten "test result: FAILED" \
+  "edit src/zones.rs 's/let told = self\.waiting_in\(group\)\.all\(/let told = false \&\& self.waiting_in(group).all(/'" \
+  "of_one_seen_kind_the_card_that_comes_back_stays_known"
+expect a_group_gives_twice_in_a_turn "test result: FAILED" \
+  "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
+  "one_card_comes_at_once_and_one_at_each_of_the_next_two_turns"
+expect the_order_of_two_groups_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
+  "the_owner_chooses_which_group_gives_its_card_first"
+expect the_order_of_equal_groups_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).map_or(true, \|o\| s.zones.waiting.as_slice().iter().filter(\|w\| w.group == o).map(\|w\| w.card).eq(s.zones.waiting.as_slice().iter().filter(\|w\| w.group == g).map(\|w\| w.card))) {/'" \
+  "the_order_is_asked_of_equal_groups_as_of_different_ones"
+expect a_numbered_group_keeps_the_marks_of_a_hidden_leaver "test result: FAILED" \
+  "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);/if group == Group::haven(p) { self.forget_waiting(group, p.other()); }/'" \
+  "which_card_came_back_is_hidden_from_the_other_player"
+expect a_copy_keeps_the_target_s_waiting_cards "test result: FAILED" \
+  "edit src/zones.rs 's/self\.waiting\.copy_live\(waiting\);/let _ = waiting;/'" \
+  "a_copy_over_longer_and_shorter_tables_is_equal"
+expect a_copy_keeps_the_target_s_groups "test result: FAILED" \
+  "edit src/state.rs 's/self\.groups\.copy_live\(groups\);/let _ = groups;/'" \
+  "a_copy_over_longer_and_shorter_tables_is_equal"
+expect a_group_outlives_its_duration "test result: FAILED" \
+  "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
+  "the_group_of_an_archive_that_left_play_stays_aside"
+expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
+  "edit src/zones.rs 's/\n            \| Move::TopToWaiting\(_\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::TopToWaiting(_) => Vis::Public,/'" \
+  "the_cards_of_the_group_are_hidden_from_the_other_player"
+expect a_group_s_acts_name_one_card "test result: FAILED" \
+  "edit src/view.rs 's/Move::SelectedToWaiting\(\.\.\) => less\(kinds, &before\.selected, &after\.selected\),//'" \
+  "the_acts_of_a_group_name_each_of_its_cards"
+expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
+  "edit src/zones.rs 's/WAITING_CAP: usize = 342;/WAITING_CAP: usize = 340;/'" \
+  "group_bounds_and_the_worst_kingdom"
+expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
+  "a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group"
 expect haggler_gains_a_victory_card "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
   "cards::hinterlands::haggler::"
@@ -2079,6 +2130,9 @@ expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
 expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect prosperity_record_counts_over_a_card_under_it "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/let twice = around \|\| /let twice = /'" \
+  "a_monument_is_not_counted_while_a_reckless_shop_has_its_second_time_left"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if false \&\& mate_left(before, s) {/'" \
   "a_first_mate_that_draws_up_is_not_a_wrong_count"
@@ -2417,6 +2471,9 @@ expect wall_from_the_fifteenth_card "test result: FAILED" \
 expect wolf_den_counts_pairs "test result: FAILED" \
   "edit src/cards/empires/wolf_den.rs 's/n == 1/n <= 2/'" \
   "cards::empires::wolf_den::"
+expect group_record_gives_back_when_the_next_turn_starts "test result: FAILED" \
+  "edit src/selfcheck/groups.rs 's/^            self\.give_back\(\);\n//m'" \
+  "selfcheck::groups::"
 expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
   "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
   "selfcheck_runs_clean_with_the_scoring_landmarks"

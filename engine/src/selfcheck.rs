@@ -22,12 +22,14 @@ use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Life, Rules, State};
 use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
-use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
+use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
 #[path = "selfcheck/allies.rs"]
 mod allies;
 #[path = "selfcheck/alone.rs"]
 mod alone;
+#[path = "selfcheck/groups.rs"]
+mod groups;
 #[path = "selfcheck/landmarks.rs"]
 mod landmarks;
 #[path = "selfcheck/listeners.rs"]
@@ -45,6 +47,7 @@ mod triggers;
 
 use allies::AlliesRecord;
 pub use alone::game_alone;
+use groups::GroupRecord;
 pub use landmarks::Landmarks;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
@@ -362,11 +365,13 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 230] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+pub const EVERY_CARD: [&str; 233] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
 
-const EVERY_CARD_BUT_EVENTS: [&str; 219] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
+const EVERY_CARD_BUT_EVENTS: [&str; 222] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
 
-const WITHOUT_RENAISSANCE: [&str; 208] = joined(
+const WITHOUT_RENAISSANCE: [&str; 211] = joined(&WITHOUT_GROUPS, &SET_ASIDE_GROUPS);
+
+const WITHOUT_GROUPS: [&str; 208] = joined(
     &joined::<197>(
         &joined::<188>(
             &joined::<185>(
@@ -391,6 +396,11 @@ pub const ALLIES_POOL: [&str; 86] = joined(&INTRIGUE_POOL, &ALLIES);
 
 const ALLIES: [&str; 9] =
     ["Town", "Innkeeper", "Marquis", "Hunter", "Sentinel", "Modify", "Carpenter", "Courier", "Barbarian"];
+
+const SET_ASIDE_GROUPS: [&str; 3] = ["Archive", "Gear", "Crypt"];
+
+/// `INTRIGUE_POOL` and the three cards whose plays set aside a group of their own: pool 60.
+pub const GROUP_POOL: [&str; 80] = joined(&INTRIGUE_POOL, &SET_ASIDE_GROUPS);
 
 const BATCH_ONE: [&str; 108] = joined(
     &joined::<99>(
@@ -603,10 +613,12 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), those of 52 and the Allies cards (55,
-/// `ALLIES_POOL`), those of 52 and the Menagerie Events (61,
-/// `MENAGERIE_EVENTS_POOL`), those of 52 and the Renaissance and Rising Sun cards (56,
-/// `RENAISSANCE_RISING_POOL`), or those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
+/// `CORNUCOPIA_POOL`), those of 52 and the nine Allies cards (55, `ALLIES_POOL`), those of 52 and
+/// the Renaissance and Rising Sun cards (56, `RENAISSANCE_RISING_POOL`), those of 52 and the
+/// scoring Landmarks (57, `LANDMARK_POOL`), those of 52, the nine of 44 and the cards that act on
+/// each gain (58, `LISTENER_POOL`), those of 52 and Archive, Gear and Crypt (60, `GROUP_POOL`), or
+/// those of 52 and the Menagerie Events (61, `MENAGERIE_EVENTS_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -636,9 +648,10 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
         55 => Some(&ALLIES_POOL),
+        56 => Some(&RENAISSANCE_RISING_POOL),
         57 => Some(&LANDMARK_POOL),
         58 => Some(&LISTENER_POOL),
-        56 => Some(&RENAISSANCE_RISING_POOL),
+        60 => Some(&GROUP_POOL),
         61 => Some(&MENAGERIE_EVENTS_POOL),
         _ => None,
     }
@@ -1768,6 +1781,33 @@ struct OwedRecord {
     /// the turn it was asked in: an answer the run loop gives itself is seen before the start of
     /// its turn is read, and one step can hold the choices of two turns.
     acts: Vec<(u16, Act)>,
+    returns: GroupReturns,
+}
+
+/// The cards the groups of Archive, Gear and Crypt gave back in the start-of-turn windows not yet
+/// compared, one number for each effect in the order of the log. An Archive's first card, which
+/// its play gives, is none of them. How many a group ought to give is `GroupRecord`'s to compare.
+#[derive(Clone, Debug, Default)]
+struct GroupReturns {
+    counts: std::collections::VecDeque<i64>,
+    /// The latest play was of an Archive, and it has set cards aside whose first is to come.
+    archive: bool,
+    first: bool,
+}
+
+impl GroupReturns {
+    fn read(&mut self, e: &Entry) {
+        match *e {
+            Entry::Played { card, .. } => (self.archive, self.first) = (card == id::ARCHIVE, false),
+            Entry::Moved { verb: Verb::GroupAside, count, .. } => self.first |= self.archive && count > 0,
+            Entry::Moved { verb: Verb::GroupReturn, count, .. } => {
+                if !std::mem::take(&mut self.first) {
+                    self.counts.push_back(i64::from(count));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// What one choice of a start-of-turn window does.
@@ -1787,9 +1827,9 @@ enum Act {
 
 impl OwedRecord {
     /// Whether the record of a game of `s` reads moves as well as plays: Tactician's discard and
-    /// the cards Haven sets aside.
+    /// the cards Haven and the cards of a group set aside.
     fn reads_moves(s: &State) -> bool {
-        s.slot_of(id::TACTICIAN).is_some() || s.slot_of(id::HAVEN).is_some()
+        [id::TACTICIAN, id::HAVEN].iter().chain(&groups::CARDS).any(|&c| s.slot_of(c).is_some())
     }
 
     /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's, King's
@@ -1897,6 +1937,7 @@ impl OwedRecord {
     /// and Barge's at each pick of the next turn (`see`).
     fn read(&mut self, s: &State, mut call: bool, log: &[Entry]) {
         for e in log {
+            self.returns.read(e);
             match *e {
                 Entry::Played { player, card, how } => {
                     if how == Play::Aside {
@@ -1968,6 +2009,8 @@ impl OwedRecord {
                 *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
             }
         }
+        // `GroupRecord` compares these, which owe by the cards their groups hold.
+        held.retain(|c, _| !groups::CARDS.contains(c));
         if held != owed {
             return Some(format!("{next:?} started a turn with {held:?} to come, {owed:?} owed by its plays"));
         }
@@ -2048,6 +2091,12 @@ impl OwedRecord {
                 }
                 Act::Took(id::RATCATCHER | id::TRANSMOGRIFY) | Act::Trash => hand -= hand.min(1),
                 Act::Took(id::HAVEN) => hand += 1,
+                Act::Took(card) if groups::CARDS.contains(&card) => {
+                    let Some(n) = self.returns.counts.pop_front() else {
+                        return Some(format!("turn {number}: a group of {} gave nothing back", card.name()));
+                    };
+                    hand += n;
+                }
                 Act::Took(id::MARKET_SQUARE) => (hand, left) = (hand - 1, left + 1),
                 Act::Drew => {
                     let n = left.min(1);
@@ -2298,8 +2347,12 @@ impl CountRecord {
             (Some((id::MAROON, 0)), Some((_, k))) => {
                 // A trashed Rats draws its trasher a card first (`cards/dark_ages.md`).
                 let rats = i64::from(before.id(k) == id::RATS);
-                let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
-                return wrong("the hand after Maroon", held(s), held(before) - 1 + drawn);
+                // What its draws could take: what they took and what deck and discard pile still
+                // hold. A card gained before them (a trashed Squire's Attack) is among these.
+                let kept = held(before) - 1;
+                let could = held(s) - kept + i64::from(s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)));
+                let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(could);
+                return wrong("the hand after Maroon", held(s), kept + drawn);
             }
             _ => {}
         }
@@ -4567,9 +4620,9 @@ pub fn turn_number(s: &State) -> u16 {
 ///   the records does not depend on either.
 /// Every other field is kept, VP tokens among them (the score reads them).
 pub fn without_counters(s: &State) -> State {
-    use crate::frame::Holds;
+    use crate::frame::{Hidden, Holds};
     struct Moved<'a>(crate::zones::Relabel<'a>);
-    impl crate::frame::Hidden for Moved<'_> {
+    impl Hidden for Moved<'_> {
         fn drawn(&mut self, _: Player, _: Types, _: &mut crate::ids::Slot) {}
         fn unreached(&mut self, _: &'static str) {}
         fn record(&mut self, r: &mut crate::zones::PlayRef) {
@@ -4593,6 +4646,9 @@ pub fn without_counters(s: &State) -> State {
         if let Some(f) = &mut e.frame {
             f.hidden(&mut moved);
         }
+    }
+    for e in c.pending.groups_mut() {
+        moved.record(&mut e.host);
     }
     c
 }
@@ -4896,16 +4952,11 @@ fn cards_of(s: &State, p: Player) -> Counts {
     for k in s.kinds.slots() {
         let n: u8 = zones
             .iter()
-            .chain(&[
-                Loc::PossessedTrash(p),
-                Loc::IslandMat(p),
-                Loc::VillageMat(p),
-                Loc::Waiting(Group::haven(p)),
-                Loc::Stranded(p),
-            ])
+            .chain(&[Loc::PossessedTrash(p), Loc::IslandMat(p), Loc::VillageMat(p), Loc::Stranded(p)])
             .map(|&at| s.count(at, k))
             .sum();
-        c = c.with(k, n);
+        let waits = |w: &&crate::zones::Waiting| w.group.owner() == p && w.card.card().is_some_and(|(c, _)| c == k);
+        c = c.with(k, n + s.zones.waiting.as_slice().iter().filter(waits).count() as u8);
     }
     if let Heir::Bought(Some(k)) = s.inherited(p) {
         c = c.with(k, c.get(k) + 1);
@@ -4941,6 +4992,7 @@ struct Game {
     hexes: Option<HexRecord>,
     way_gifts: WayRecord,
     mats: Option<MatRecord>,
+    groups: Option<GroupRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
     allies: Option<AlliesRecord>,
@@ -5120,6 +5172,7 @@ impl Game {
             debts: DebtRecord::of(s),
             hexes: HexRecord::of(s),
             mats: MatRecord::of(s),
+            groups: GroupRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
             allies: AlliesRecord::of(s),
@@ -5208,6 +5261,7 @@ impl Game {
             || self.hexes.is_some()
             || self.empires.is_some()
             || self.mats.is_some()
+            || self.groups.is_some()
             || self.triggers.is_some()
             || self.listeners.is_some()
             || self.allies.is_some();
@@ -5285,7 +5339,9 @@ impl Game {
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
         let tallied = self.tallies.differs(judged, &before, s, d, c, &log);
-        let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
+        let turns = steps.take_started();
+        let owed = turns.iter().find_map(|t| self.owed.started(s, t));
+        let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         if s.decision().is_some_and(names::shop_asks) && s.turn.number == before.turn.number {
             asks.push(s.turn.played.total());
@@ -5387,7 +5443,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
     let mut agent = Rng::new(agent_seed);
     let kingdom = random_kingdom_of(&mut agent, cfg.pool);
     let rules = Rules { auto_single: g % 2 == 0 };
-    let bounds = (kingdom.stack_bound(), kingdom.pending_bound(), kingdom.pinned_bound());
+    let bounds = (kingdom.stack_bound(), kingdom.waiting_effects_bound(), kingdom.pinned_bound());
     let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
     #[cfg(test)]
     if checks.eager {
@@ -5417,7 +5473,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&s);
+        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
+            + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
+            + game.trashes.reckless_horns(&s);
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
@@ -5802,7 +5860,7 @@ mod tests {
     fn fixture() -> (State, Counts, Bounds) {
         let k = Kingdom::from_names(&["Village"], &[]).expect("runs");
         let s = k.start(Rules::default(), &mut Capped::test(3)).expect("setup");
-        (s, s.zones.census(), (k.stack_bound(), k.pending_bound(), k.pinned_bound()))
+        (s, s.zones.census(), (k.stack_bound(), k.waiting_effects_bound(), k.pinned_bound()))
     }
 
     fn slot(s: &State, c: CardId) -> Slot {
@@ -5983,6 +6041,42 @@ mod tests {
             let (game, _) = checked(g, &script, 1);
             assert_eq!(game.failure, None, "{}", card.name());
         }
+    }
+
+    /// A Collection's window opens at each gain of a turn, so a Reckless Supplies asks after its
+    /// first Horse, with the second still in the pile.
+    #[test]
+    fn a_horse_still_to_come_is_in_the_pile() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::traits(&["Supplies", "Collection"], &["Reckless"], &[("Reckless", "Supplies")]);
+        let hand = [id::COLLECTION, id::SUPPLIES, id::COPPER];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        g.ask_everything();
+        g.action_phase();
+        let (game, _) = checked(g, &[Choice::Stop, card(id::COLLECTION), card(id::SUPPLIES)], 3);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// A Throne Room under an Estate is not in play, so the Gear it plays again loses what the
+    /// second play set aside, while the Gear stays in play for the first (Q-0020). Island is there for the record of
+    /// the mats, which reads the cards no effect returns.
+    #[test]
+    fn a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group() {
+        use crate::selfcheck::kit::{self, card, id, Loc, P0};
+        let mut g = kit::Game::traits(&["Throne Room", "Gear", "Island"], &["Inheritance"], &[]);
+        let throne = g.slot(id::THRONE_ROOM);
+        g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(throne) }]);
+        let hand = [id::ESTATE, id::GEAR, id::SILVER, id::SILVER, id::GOLD, id::GOLD];
+        g.arrange(P0, &hand, &[id::COPPER; 14], &[], &[]);
+        g.action_phase();
+        let script = [id::ESTATE, id::GEAR, id::SILVER, id::SILVER, id::GOLD, id::GOLD].map(card);
+        let mut game = Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None;
+        for c in script {
+            game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+            assert_eq!(game.failure.take().map(|f| f.1), None, "{c:?}");
+        }
+        assert_eq!((g.size(Loc::InPlay(P0)), g.s.pending.groups().len(), g.size(Loc::Stranded(P0))), (2, 1, 2));
     }
 
     /// Throne Room plays an Estate that is a Reckless Shop, and the Menagerie it plays is read up to
@@ -7232,7 +7326,9 @@ mod tests {
         }
         game.measure = steps.measured().unwrap_or_default();
         if game.failure.is_none() {
-            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&g.s);
+            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
+                + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
+                + game.trashes.reckless_horns(&g.s);
             let e = game.traits.differs(&g.s, &game.measure, &game.plays, gone);
             game.failure = e.map(|e| (Failure::Invariant, e));
         }
@@ -7334,6 +7430,31 @@ mod tests {
         }
     }
 
+    /// No other record of this kingdom reads the step's moves, so none are logged: the draw of
+    /// the last cards is counted from the states alone.
+    #[test]
+    fn a_maroon_that_draws_the_last_cards_is_counted_without_the_moves() {
+        let k = Kingdom::from_names(&["Maroon"], &[]).expect("the kit");
+        let mut g = kit::Game::of(k, Rules { auto_single: true }, 17);
+        g.arrange(kit::P0, &[id::MAROON, id::ESTATE, id::DUCHY], &[id::COPPER; 2], &[], &[]);
+        assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::ESTATE)]).0, None);
+    }
+
+    /// Maroon trashes a Squire with one card in deck and discard pile together: the Attack the
+    /// Squire gains is there to be drawn too, so two cards are.
+    #[test]
+    fn a_maroon_can_draw_the_card_its_trashed_card_gained() {
+        for auto_single in [true, false] {
+            let k = Kingdom::from_names(&["Maroon", "Squire", "Militia"], &[]).expect("the kit");
+            let mut g = kit::Game::of(k, Rules { auto_single }, 17);
+            g.arrange(kit::P0, &[id::MAROON, id::SQUIRE, id::ESTATE], &[id::COPPER], &[], &[]);
+            // The one Attack pile is an answer the run loop gives where it answers such.
+            let mut script = vec![Some(id::MAROON), Some(id::SQUIRE)];
+            script.extend((!auto_single).then_some(Some(id::MILITIA)));
+            assert_eq!(under_the_records(g, &script).0, None, "{auto_single}");
+        }
+    }
+
     /// Reckless follows Shop a second time after the card it played, and draws in the step of
     /// that card's own last answer: no count of the card alone is made there.
     #[test]
@@ -7356,6 +7477,19 @@ mod tests {
             g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
             under_the_records(g, &script);
         }
+    }
+
+    /// The same around a Throne Room that plays a Monument twice: the Shop's second pass gives a
+    /// coin and draws a card in the step of that pick.
+    #[test]
+    fn a_monument_is_not_counted_while_a_reckless_shop_has_its_second_time_left() {
+        let k = Kingdom::from_names(&["Shop", "Monument", "Throne Room", "Village"], &["Reckless"]);
+        let k = k.and_then(|k| k.with_trait("Reckless", "Shop")).expect("the kit");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        let hand = [id::SHOP, id::THRONE_ROOM, id::MONUMENT, id::VILLAGE];
+        g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+        let script = [Some(id::SHOP), Some(id::THRONE_ROOM), Some(id::MONUMENT)];
+        assert_eq!(under_the_records(g, &script).0, None);
     }
 
     /// A Groom gains a Port, whose own gain is asked for when no single choice is answered for the
@@ -10215,6 +10349,13 @@ pub(crate) mod kit {
             self.mv(p, Move::RevealInPlace(n));
         }
 
+        /// Test setup: the card in play whose play set aside the first group goes to `to`. No card
+        /// that setup accepts takes such a card out of play.
+        pub(crate) fn group_host_leaves(&mut self, to: Loc) {
+            let e = self.s.pending.groups()[0];
+            assert_eq!(self.mv(e.group.owner(), Move::LeavePlay(e.host, to)).moved, 1);
+        }
+
         /// Test setup: `n` cards of `c` leave the Supply for the trash.
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);
@@ -10310,7 +10451,7 @@ pub(crate) mod kit {
         /// The kingdom's bounds: stack, pending entries, pinned records.
         pub(crate) fn bounds(&self, piles: &[&str]) -> (usize, usize, usize) {
             let k = Kingdom::from_names(piles, &[]).expect("cards the loop runs");
-            (k.stack_bound(), k.pending_bound(), k.pinned_bound())
+            (k.stack_bound(), k.waiting_effects_bound(), k.pinned_bound())
         }
 
         pub(crate) fn play(&mut self, c: CardId) {
@@ -10319,6 +10460,21 @@ pub(crate) mod kit {
 
         pub(crate) fn legal(&self) -> Vec<Choice> {
             self.s.legal().as_slice().to_vec()
+        }
+
+        /// The cards `p`'s waiting effects hold, one sorted list for each group.
+        pub(crate) fn groups(&self, p: Player) -> Vec<Vec<CardId>> {
+            let mut by = std::collections::BTreeMap::<Group, Vec<CardId>>::new();
+            for w in self.s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p) {
+                let (k, _) = w.card.card().expect("a card that waits");
+                by.entry(w.group).or_default().push(self.s.id(k));
+            }
+            by.into_values()
+                .map(|mut cards| {
+                    cards.sort_unstable();
+                    cards
+                })
+                .collect()
         }
 
         /// Who decides now, and which pause asks: the card (or phase) and the pause's position.
@@ -10712,6 +10868,7 @@ pub(crate) mod kit {
             let Some(d) = a.s.decision() else { return asked };
             let turn = a.s.turn.number;
             let same = a.s.observe(viewer) == b.s.observe(viewer);
+
             assert!(same, "{viewer:?} told the worlds apart at decision {n}, turn {turn}: {d:?}");
             asked.push(d.kind.asker);
             if n > 0 && d.actor == viewer && turn > after {

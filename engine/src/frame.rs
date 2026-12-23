@@ -9,12 +9,12 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{CardId, Cost, Player, Slot, Types};
-use crate::state::{Inline, Life, Pending, Policy, State, STACK_CAP};
+use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
-    Treasures, TurnKind, When, Window,
+    Treasures, TurnKind, When, WhichFirst, Window,
 };
-use crate::zones::{Counts, Loc, PlayRef};
+use crate::zones::{Counts, Group, Loc, PlayRef};
 
 /// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
 /// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
@@ -62,6 +62,8 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
+    /// The effects of set-aside groups registered since the last flush (`Plan::keep_group`).
+    groups: Vec<GroupEffect>,
     /// Whether what the running play sets up for a later turn stands (`lasts`).
     lasts: bool,
     /// With `measure`: the turns started since the last `take_started`, for the self-check's
@@ -90,7 +92,7 @@ pub(crate) struct Counters {
 }
 
 impl Counters {
-    fn of(s: &State) -> Counters {
+    pub(crate) fn of(s: &State) -> Counters {
         let (t, p) = (&s.turn, s.turn.player);
         let size = |loc| i64::from(s.size(loc));
         Counters {
@@ -215,6 +217,7 @@ impl Steps {
             measure: None,
             auto: Vec::new(),
             lasts: true,
+            groups: Vec::new(),
             started: Vec::new(),
             opened: Vec::new(),
             hits: Vec::new(),
@@ -353,6 +356,11 @@ impl Steps {
         for d in self.deferred.drain_in_order().filter(|d| d.policy.life != Life::NextStart).collect::<Vec<_>>() {
             self.deferred.push(d);
         }
+        debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
+    }
+
+    pub(crate) fn defer_group(&mut self, e: GroupEffect) {
+        self.groups.push(e);
     }
 
     pub(crate) fn defer(
@@ -379,6 +387,9 @@ impl Steps {
             "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
         );
         self.flush_planned(&mut s.stack);
+        for e in self.groups.drain(..) {
+            s.pending.add_group(e);
+        }
         if self.deferred.len() > 0 {
             for d in self.deferred.drain_in_order() {
                 s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
@@ -492,6 +503,9 @@ impl Public for Player {}
 
 impl Public for u8 {}
 
+/// Which effects wait is public, so the group a card lies in is too.
+impl Public for Group {}
+
 impl Public for bool {}
 
 impl<T: Public> Public for Option<T> {
@@ -544,6 +558,7 @@ impl Holds for EngineFrame {
             | EngineFrame::CleanupDiscard
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
+            | EngineFrame::WhichFirst(WhichFirst { group: _ })
             | EngineFrame::Marks(_)
             | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
@@ -576,7 +591,11 @@ impl Holds for EngineFrame {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 // The card a gain or trash moved: public.
                 Source::Moved(_) => {}
-                Source::Landscape(_) | Source::State(_) | Source::Pending(_) | Source::PossessedTrash => {}
+                Source::Landscape(_)
+                | Source::State(_)
+                | Source::Pending(_)
+                | Source::Group(_)
+                | Source::PossessedTrash => {}
             },
             EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
                 if card.is_some() && !*shown {
@@ -622,7 +641,11 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
-        | Step::ReturnState { player: _, state: _ } => {}
+        | Step::ReturnState { player: _, state: _ }
+        | Step::TopToWaiting { player: _, group: _ }
+        | Step::SetAsideSelected { from: _, group: _ }
+        | Step::ReturnGroup { group: _ }
+        | Step::StrandGroup { group: _ } => {}
         Step::Replay { target, by } => {
             if let Some(t) = target {
                 v.record(t);

@@ -38,12 +38,13 @@ use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
-use crate::state::{Policy, State};
+use crate::state::{GroupEffect, Policy, State};
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
 pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
+pub(crate) type GroupFn<C> = for<'a> fn(Hook<'a, C>, Group);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
@@ -62,6 +63,9 @@ pub(crate) trait Behavior: Sized + 'static {
     const PLAY: Option<PlayFn<Self>> = None;
     /// Treasure: whether "play all Treasures" may play it (the user's decision, 2026-12-16).
     const AUTOPLAY: Autoplay = Autoplay::Unset;
+    /// A card whose play keeps a group of set-aside cards (`Plan::keep_group`): what it does at
+    /// the start of each of the owner's next turns, while the group holds a card.
+    const GROUP: Option<GroupFn<Self>> = None;
     /// Event, Project: what buying it does.
     const BUY: Option<BuyFn<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
@@ -811,6 +815,42 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Return { card, group })
     }
 
+    // --- A play's own group of set-aside cards (Archive, Gear, Crypt). --------------------
+    //
+    // A play takes `State::free_group` when it has a card to set aside, moves cards there at
+    // once, and calls `keep_group`: the card's `GROUP` hook then runs at the start of each of the
+    // owner's turns, and the card stays in play, while the group holds a card. Nothing says when
+    // it ends: `return_group` in the hook ends it at the next turn (Gear), a pick of one card each
+    // time makes it last (Archive, Crypt). Keep nothing for an empty group. A play whose effects
+    // are lost (`Hook::lasts`) uses `strand_group` instead.
+
+    /// `me`'s play keeps `group`, which holds a card.
+    pub(crate) fn keep_group(&mut self, me: Me, group: Group) {
+        self.steps.defer_group(GroupEffect { group, card: me.card, host: me.host, done: true });
+    }
+
+    /// The top card of the group owner's deck, face down into `group` (Archive).
+    pub(crate) fn set_aside_top(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::TopToWaiting { player: group.owner(), group })
+    }
+
+    /// The picked cards, of the group owner's hand (Gear) or cards in play (Crypt), face down
+    /// into `group`.
+    pub(crate) fn set_aside_selected(&mut self, group: Group, sel: Selection) -> Spent {
+        self.step(Step::SetAsideSelected { from: sel.from, group });
+        Spent::of(sel)
+    }
+
+    /// Every card of `group` to its owner's hand (Gear).
+    pub(crate) fn return_group(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::ReturnGroup { group })
+    }
+
+    /// Every card of `group` stays set aside to the end of the game.
+    pub(crate) fn strand_group(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::StrandGroup { group })
+    }
+
     /// Moves this card, the one `me` played, from play back to its pile (Horse), as `to_tavern`.
     pub(crate) fn to_pile(&mut self, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::MoveThis { me, to: Loc::Supply })
@@ -1282,6 +1322,16 @@ macro_rules! registry {
                 }
             }
 
+            /// Runs the kind's `GROUP` hook for `group`. `false` when it has none.
+            pub(crate) fn group(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, group: $crate::zones::Group) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::GROUP {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), group); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
             /// Runs the kind's `WAY` hook in place of the played card's instructions.
             pub(crate) fn way(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, me: $crate::card::Me) -> bool {
                 match self {
@@ -1452,7 +1502,7 @@ pub(crate) use holds;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, Hook, Live, Me, PlayFn, PlayId,
+        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
         PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
