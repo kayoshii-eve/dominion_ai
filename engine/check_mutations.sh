@@ -1684,6 +1684,9 @@ expect count_record_blind_to_counts "test result: FAILED" \
 expect count_record_allows_every_gain "test result: FAILED" \
   "edit src/selfcheck.rs 's/if !ok \{/if !ok \&\& false {/'" \
   "the_count_record_reports"
+expect owed_record_deaf_to_the_possessor_s_lost_city "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if kind == TurnKind::Possessed => Act::Drew/if false \&\& kind == TurnKind::Possessed => Act::Drew/'" \
+  "a_lost_city_gained_as_a_possessed_turn_starts_draws_for_its_player"
 expect owed_record_blind_to_the_kept_host "test result: FAILED" \
   "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
   "the_owed_record_reports_a_host_gone_from_play"
@@ -1920,6 +1923,9 @@ expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
 expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if mate_waits\(before\) \{/if false \&\& mate_waits(before) {/'" \
+  "a_first_mate_that_draws_up_is_not_a_wrong_count"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
   "the_rabble_record_reports_a_wrong_discard"
@@ -2073,7 +2079,7 @@ expect names_record_reads_no_log "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, asks\)/None/'" \
+  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, drew_up\)\)/None/'" \
   "selfcheck::names::"
 expect names_record_counts_a_later_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(own..=last + 9).contains(n)/'" \
@@ -2082,8 +2088,8 @@ expect names_record_counts_an_earlier_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(0..=last).contains(n)/'" \
   "selfcheck::names::"
 expect names_record_reads_first_mate_s_draw "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/card: id::FIRST_MATE, \.\./card: id::ESTATE, ../; s/== id::FIRST_MATE/== id::ESTATE/'" \
-  "the_records_agree_where_the_cards_of_two_units_meet"
+  "edit src/selfcheck/names.rs 's/drawn > want && !drew_up/drawn > want/'" \
+  "a_first_mate_s_draw_is_not_the_menagerie_s"
 expect horn_of_plenty_played_by_king_s_cache_trashed_before "test result: FAILED" \
   "edit src/selfcheck.rs 's/Asker::Card\(by\) => plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
   "the_records_agree_where_the_cards_of_two_units_meet"
