@@ -8050,6 +8050,20 @@ mod tests {
         }
     }
 
+    /// A Coffers spent under the -1 coin token with no coins gives none. The gained Port's window
+    /// is asked only because of the Coffers, so spending it lets Groom's Action come in that step,
+    /// which the Menagerie record compares.
+    #[test]
+    fn the_menagerie_record_counts_a_spent_coffers_that_gives_no_coin() {
+        use kit::*;
+        let mut g = Game::new(&["Groom", "Port", "Baker"]);
+        g.arrange(P0, &[id::GROOM, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        g.set_tokens(P0, 1, 0, crate::state::Tokens::MINUS_COIN);
+        g.set_tokens(P1, 1, 0, 0);
+        let script = [card(id::GROOM), card(id::PORT), Choice::SPEND_COFFERS];
+        assert_eq!(choices_under_the_records(g, &script).0, None);
+    }
+
     /// The step that calls a Coin of the Realm between a Throne Room's two plays runs the second
     /// Paddock too, and a Reckless Scrap can trash two Provinces in the step of its play.
     #[test]
