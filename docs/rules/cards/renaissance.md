@@ -132,7 +132,7 @@
 ### 手札や山札を動かす札
 
 - **Border Guard**（コスト 2、Action、p.5）: +1 アクション。山札の上から2枚を公開し、1枚を選んで手札に加え、残りを捨てる。2枚とも Action なら、Lantern か Horn を取る。
-  - Lantern を持つ間は、3枚を公開して1枚を手札に加え、残り2枚を捨てる。Artifact は3枚とも Action の時の Horn だけで、取るかは任意である（p.5）。
+  - Lantern を持つ間は、3枚を公開して1枚を手札に加え、残り2枚を捨てる。Artifact は3枚とも Action の時の Horn だけで、取るかは任意である。何も取らなくてよい（p.5、ユーザーの回答、2026-12-23）。
   - Lantern を持たない人は、Horn を持っていても、Lantern と Horn のどちらを取るか選ぶ（Horn を選べば何も変わらない）。
   - 公開が2枚（Lantern があれば3枚）に足りなければ、どの Artifact も取れない。p.5 は Artifact を取らないことだけを書く。公開できた札があれば1枚を手札に加え、何もなければ何もしないと読む。
   - Artifact は取ったターンから働く（p.5）。Lantern は、Border Guard を使う人の能力なので、Command で使った Border Guard にも働く（2019 年の変更のページ）。
