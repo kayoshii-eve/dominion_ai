@@ -224,7 +224,7 @@ def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
     before the first call and twice in the middle of games, and goes through bytes."""
 
     def made():
-        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=12)
+        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=8)
 
     whole, parts = made(), made()
     for calls in (0, 2, 1, 3):

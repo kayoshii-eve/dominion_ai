@@ -214,6 +214,7 @@ def main() -> None:
     p.add_argument("--decisions", type=float, default=4e6)
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
+    p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -223,7 +224,7 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    run = Run(Config(args.size, args.seed, kingdom, args.rows), args.device)
+    run = Run(Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace)), args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 
 
