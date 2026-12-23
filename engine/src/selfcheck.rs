@@ -1047,8 +1047,9 @@ const TRASHING: [(CardId, u8); 23] = [
 /// shown into the open group goes back into the deck, except by a Famine that its holder received
 /// in the step: Sage discards what it passes over. And once Wandering Minstrel's player has put a
 /// card in its place, the other player knows no card on top of that deck (Q-0072; a possessor sees
-/// what its player sees), unless the step went on to show cards again.
-fn dark_ages_differs(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+/// what its player sees), unless the step went on to show cards again or ended the turn: the draw
+/// for the next hand brings up a card further down, which both may know.
+fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
     let mut famines = [0u32; Player::COUNT];
     for e in log {
         match *e {
@@ -1064,7 +1065,7 @@ fn dark_ages_differs(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option
     }
     let shown = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::RevealInPlace, .. });
     let placed = d.kind.asker == Asker::Card(id::WANDERING_MINSTREL) && matches!(c, Choice::Card(_));
-    if !placed || log.iter().any(shown) {
+    if !placed || s.turn.number != before.turn.number || log.iter().any(shown) {
         return None;
     }
     let possessed = s.turn.kind == TurnKind::Possessed && d.subject == s.turn.player;
@@ -3588,7 +3589,7 @@ impl Game {
         }
         if self.failure.is_none() {
             let dark = forager_differs(&before, s, d, c)
-                .or_else(|| dark_ages_differs(s, d, c, &log))
+                .or_else(|| dark_ages_differs(&before, s, d, c, &log))
                 .or_else(|| counted_coins_differ(&before, s, d, c, &log));
             self.failure = dark.map(|e| (Failure::Invariant, e));
         }
@@ -5225,6 +5226,31 @@ mod tests {
             s.turn.potions = wrong;
             assert!(potion_money(&before, &s, d, card(choice)).is_some(), "{}", choice.name());
         }
+    }
+
+    /// Wandering Minstrel's last card placed ends the turn, and the hand drawn at Clean-up brings an
+    /// Armory's gain, which both players saw, to the top of the deck.
+    #[test]
+    fn the_placed_card_is_looked_for_in_its_own_turn_only() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::new(&["Armory", "Wandering Minstrel", "Village", "Smithy", "Overlord"]);
+        g.arrange(P0, &[[id::ARMORY; 8].as_slice(), &[id::WANDERING_MINSTREL]].concat(), &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.set_actions(20);
+        g.action_phase();
+        g.set_debt(P0, 5);
+        for c in [id::SILVER, id::SILVER, id::SILVER, id::SILVER, id::ESTATE, id::SMITHY, id::VILLAGE, id::ESTATE] {
+            g.play(id::ARMORY);
+            g.step(card(c));
+        }
+        g.play(id::WANDERING_MINSTREL);
+        let (before, c) = (g.s, card(id::VILLAGE));
+        let d = before.decision().expect("Minstrel asks for the order");
+        let mut watched = Watched { inner: g.rng, journal: Default::default() };
+        g.s.step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
+        assert_ne!(g.s.turn.number, before.turn.number, "the step ended the turn");
+        assert!(matches!(g.s.observe(P1).deck_position(P0, 0), Some(Position::Known(_))));
+        assert_eq!(dark_ages_differs(&before, &g.s, d, c, &watched.journal.seen_by(P0)), None);
     }
 
     /// Storeroom's four cards discarded for coins, and a Poor House over a hand with one Treasure:

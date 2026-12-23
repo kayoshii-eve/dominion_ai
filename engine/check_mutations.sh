@@ -1077,6 +1077,9 @@ expect one_act_s_cards_listed_in_slot_order "test result: FAILED" \
 expect card_taken_from_the_open_group_read_as_gone "test result: FAILED" \
   "edit src/obscheck.rs 's/ \\| \"reveal into the hand\"\)\n(\s+)&& gone/)\n\$1&& gone/'" \
   "a_card_taken_from_the_open_group_to_the_hand_is_shown_there"
+expect placed_card_looked_for_in_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| s\.turn\.number != before\.turn\.number \|\| log\.iter\(\)\.any\(shown\)/ || log.iter().any(shown)/'" \
+  "the_placed_card_is_looked_for_in_its_own_turn_only"
 expect counted_coins_record_blind_to_the_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(got != want\)\.then\(\|\| format!\(\"\{got\} coins, and the log/(got > want + 9).then(|| format!(\"{got} coins, and the log/'" \
   "the_counted_coins_record_reports_a_wrong_count"
