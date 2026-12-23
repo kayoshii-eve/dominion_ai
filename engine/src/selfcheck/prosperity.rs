@@ -5,14 +5,13 @@
 //! (`docs/rules/cards/prosperity.md`).
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{mate_left, ran_on, reckless_pile};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -34,9 +33,10 @@ pub(super) struct ProsperityRecord {
     latest: Option<Player>,
     latest_tokens: i64,
     gain: Gain,
-    /// The card last answered to the card's own gain. A card a trash trigger gains in between
+    /// The cards answered to the cards' own gains and not gained yet: the run loop can answer
+    /// several in one step (a Forge under King's Court). A card a trash trigger gains in between
     /// (Hunting Grounds, Squire, Catacombs) is not held to the cost.
-    chosen: Option<CardId>,
+    chosen: Vec<CardId>,
     /// The latest play of the log was a Vault whose discard has not been seen.
     vault: bool,
     /// The turn `gain`, `vault` and `rabble` belong to: none of them outlives it.
@@ -111,7 +111,7 @@ impl ProsperityRecord {
         }
         if let (Asker::Card(id::EXPAND | id::ANVIL | id::FORGE), 1, Choice::Card(card)) = (d.kind.asker, d.kind.step, c)
         {
-            self.chosen = Some(card);
+            self.chosen.push(card);
         }
         if let (Asker::Card(id::BISHOP), 0, Some((_, cost))) = (d.kind.asker, d.kind.step, named) {
             self.tokens[d.subject.index()] += i64::from(cost.coins / 2);
@@ -208,8 +208,12 @@ impl ProsperityRecord {
                 let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(before, c).coins));
                 self.gain = Gain::Exactly(trashed);
             }
-            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) if cards.first() == self.chosen.as_ref() => {
-                self.chosen = None;
+            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain)
+                if cards.first().is_some_and(|c| self.chosen.contains(c)) =>
+            {
+                if let Some(i) = self.chosen.iter().position(|c| cards.first() == Some(c)) {
+                    self.chosen.remove(i);
+                }
                 let allowed = std::mem::take(&mut self.gain);
                 let got = cards.first().map_or_else(Cost::default, |&c| cost(before, c));
                 let fits = match allowed {
@@ -251,6 +255,8 @@ impl ProsperityRecord {
         if !s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0) {
             return None;
         }
+        // Every play has resolved: a pick that gained nothing matches no later gain.
+        self.chosen.clear();
         let Gain::Exactly(n) = std::mem::take(&mut self.gain) else { return None };
         let fits = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && before.cost_of(k) == Cost::coins(n);
         let pile = s.kinds.slots().find(|&k| fits(k))?;
@@ -279,8 +285,8 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
-    let other_turn = s.turn.number != before.turn.number;
-    if !(direct || repeated) || !counted || other_turn || before.has_way() || reckless_pile(before) == Some(card) {
+    let judged = (direct || repeated) && counted && !ran_on(before, s, card);
+    if !judged || reckless_pile(before) == Some(card) || before.has_way() {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));
@@ -311,12 +317,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     ];
     // A First Mate under the card that picked this one can end in the step too, and leaves the
     // stack: it draws up to six from what is left.
-    let mates = |s: &State| {
-        let mate = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE);
-        s.stack.as_slice().iter().filter(mate).count()
-    };
-    let drew_up = mates(s) < mates(before);
-    let six = if drew_up { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
+    let six = if mate_left(before, s) { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
     let got = [s.turn.actions.into(), s.turn.buys.into(), s.turn.coins.into(), i64::from(s.size(Loc::Hand(p)))];
     (got != want && got != [want[0], want[1], want[2], six])
         .then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))

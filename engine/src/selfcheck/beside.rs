@@ -111,6 +111,8 @@ pub(super) struct Beside {
     fate_trashed: bool,
     /// Conclave's Actions to come: where each waits on the stack.
     conclaves: Vec<usize>,
+    /// How many of them waited on the stack before the step, and wait on it after it.
+    pub(super) waiting: (u8, u8),
 }
 
 impl Beside {
@@ -135,15 +137,15 @@ impl Beside {
     }
 
     /// Reads the step from `before` to `s`, of whose acts `log` the last `of_latest` belong to the
-    /// turn in progress in `s`. The log without the moves read here, when there was one; or what is
-    /// wrong.
+    /// turn in progress in `s`. The log without the moves read here, when there was one, and how many
+    /// of its entries came before that turn began; or what is wrong.
     pub(super) fn read(
         &mut self,
         before: &State,
         s: &State,
         log: &[Entry],
         of_latest: usize,
-    ) -> Result<Option<Vec<Entry>>, String> {
+    ) -> Result<Option<(Vec<Entry>, usize)>, String> {
         (self.added, self.trashed) = Default::default();
         self.gained.clear();
         if let Some(rivers) = self.next_rivers.take() {
@@ -192,11 +194,14 @@ impl Beside {
         // The Action comes once the card picked has resolved.
         let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));
         let waited = self.conclaves.len();
+        let had = self.conclaves.iter().filter(|&&at| before.stack.as_slice().get(at) == Some(&action)).count();
         self.conclaves.retain(|&at| s.stack.as_slice().get(at) == Some(&action));
+        self.waiting = (had as u8, self.conclaves.len() as u8);
         self.added[before.turn.player.index()].actions += (waited - self.conclaves.len()) as i64;
         let mut at = 0..;
-        let rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
-        Ok((!taken.is_empty()).then(rest))
+        let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
+        let own = begins - taken.iter().filter(|&&i| i < begins).count();
+        Ok((!taken.is_empty()).then(|| (rest(), own)))
     }
 
     fn begin_turn(&mut self) {

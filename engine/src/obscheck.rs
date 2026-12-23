@@ -579,6 +579,10 @@ fn visible(s: &State, viewer: Player) -> Visible {
             let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
             (w.when, w.player, waiting)
         }),
+        // Which of the waiting effects is asked about: they are named one after another aloud.
+        Some(Frame::Engine(EngineFrame::WhichFirst(w))) => {
+            decision.map(|_| (When::StartOfTurn, w.group.owner(), w.group.number().into()))
+        }
         _ => None,
     };
     Visible {
@@ -956,6 +960,11 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
                 (TAKEN | TAKEN_OPENLY | TAKEN_TO_MAT, Place::Deck(ix)) if e.at.is_some_and(|at| at < ix) => {
                     Place::Deck(ix - 1)
                 }
+                // The same card shown again where it lies: the later act tells all that this one did.
+                // Another card there means that something moved unseen, and both stay to be read.
+                (IN_PLACE, Place::Deck(ix)) if x.verb == IN_PLACE && e.at == Some(ix) && e.cards == x.cards => {
+                    Place::Nowhere
+                }
                 (CAME_BACK, Place::Waiting) if e.cards.iter().all(|(k, _)| x.cards.get(k) > 0) => Place::Hand,
                 // One card of the kind on top was all the top proved, and it may be the one that
                 // left.
@@ -1128,7 +1137,13 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAsideDown { player, to, .. } if possessed(player) => {
             (DOWN_POSSESSED, player, arrived(before, after, to))
         }
-        Step::Return { group, .. } if possessed(group.owner()) => {
+        Step::TopToWaiting { player, group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::SetAsideSelected { from: Loc::Hand(player), group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::Return { group, .. } | Step::ReturnGroup { group } if possessed(group.owner()) => {
             let player = group.owner();
             (CAME_BACK, player, arrived(before, after, Loc::Hand(player)))
         }
@@ -1141,7 +1156,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
-        Step::TopToHand { player } | Step::AsideToHand { player, .. } => {
+        Step::TopToHand { player } | Step::ShownToHand { player, .. } | Step::AsideToHand { player, .. } => {
             ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
@@ -1244,10 +1259,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
 /// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Dominion-Adventures-Rules p.13, Empires
-/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`). Written from the rules, not read
+/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 11] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 13] = [
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),
@@ -1259,6 +1274,8 @@ const REVEALS_IN_PLACE: [(CardId, u8); 11] = [
     (id::ADVISOR, 3),
     (id::CARNIVAL, 4),
     (id::HUNTING_PARTY, 1),
+    (id::HUNTER, 3),
+    (id::SEER, 3),
 ];
 
 /// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
@@ -1634,16 +1651,17 @@ const CAME_BACK: &str = "back from the cards set aside";
 /// What the possessor of a turn of `p` sees of `p`'s face-down cards when the turn starts.
 fn looked_face_down(s: &State, p: Player) -> impl Iterator<Item = Shown> {
     let stay = all(s, Loc::Stranded(p)).iter().fold(all(s, Loc::VillageMat(p)), |c, (k, n)| c.with(k, c.get(k) + n));
-    [(LOOKED, stay), (LOOKED_WAITING, all(s, Loc::Waiting(Group::haven(p))))]
-        .into_iter()
-        .filter(|(_, cards)| cards.total() > 0)
-        .flat_map(move |(verb, cards)| {
+    let waiting = s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p);
+    let waiting = waiting.filter_map(|w| w.card.card()).fold(Counts::default(), |c, (k, _)| c.with(k, c.get(k) + 1));
+    [(LOOKED, stay), (LOOKED_WAITING, waiting)].into_iter().filter(|(_, cards)| cards.total() > 0).flat_map(
+        move |(verb, cards)| {
             let each: Vec<Counts> = match verb {
                 LOOKED_WAITING => cards.iter().map(|(k, n)| Counts::default().with(k, n)).collect(),
                 _ => vec![cards],
             };
             each.into_iter().map(move |cards| Shown { verb, player: p, cards, moved: 0, at: None })
-        })
+        },
+    )
 }
 
 /// The marker `step_seen` puts where a card left a deck for a mat, face down, with the position it
@@ -1958,14 +1976,15 @@ struct Answer {
     plays_of: Option<Player>,
 }
 
-/// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, or the
-/// card Vassal turned up.
+/// The card a choice plays: an Action or a Treasure by name, a card Throne Room plays, the card
+/// Vassal turned up, or the card Courier plays from the discard pile.
 fn played(d: &Decision, c: Choice) -> Option<CardId> {
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure), 0, Choice::Card(card)) => Some(card),
         (Asker::Card(by), 0, Choice::Card(card)) if by == id::THRONE_ROOM => Some(card),
         (Asker::Card(by), 1, Choice::Card(card)) if by == id::VASSAL => Some(card),
         (Asker::Card(by), step, Choice::Card(card)) if crate::selfcheck::plays_picked(by, step).is_some() => Some(card),
+        (Asker::Card(by), 0, Choice::Card(card)) if by == id::COURIER => Some(card),
         _ => None,
     }
 }
@@ -4894,6 +4913,35 @@ mod tests {
         assert_eq!(places(&[shown(x, 2), taken(P1, 2)])[0], Place::Hand, "the card itself was drawn");
         let openly = Shown { verb: TAKEN_OPENLY, ..taken(P1, 2) };
         assert_eq!(places(&[shown(x, 2), openly])[0], Place::Nowhere, "the act that took it shows it");
+        assert_eq!(places(&[shown(x, 2), shown(x, 2)]), [Place::Nowhere, Place::Deck(2)], "one card shown twice");
+        assert_eq!(places(&[shown(x, 2), shown(y, 2)]), [Place::Deck(2); 2], "a card that came there unseen");
+    }
+
+    /// Throne Room on Seer, pair 9353 of `obscheck 3000 5 12000 20262216 1000 56`: the two plays show
+    /// the same cards split in two ways, one Copper by both plays in world A and by one in B. P0 knows
+    /// the same of both worlds in the end. A mark that the second showing lost fails the pair.
+    #[test]
+    fn a_card_two_plays_show_where_it_lies_is_one_card() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (c, e, s) = (id::COPPER, id::ESTATE, id::SILVER);
+        let worlds = [[c, e, c, c, s, c], [c, c, s, e, c, c]].map(|top| {
+            let mut g = Game::new(&["Seer", "Throne Room", "Village"]);
+            g.arrange(P0, &[c], &[c; 5], &[], &[]);
+            g.next_turn();
+            g.arrange(P1, &[id::THRONE_ROOM, id::SEER, id::VILLAGE], &top, &[], &[]);
+            g.action_phase();
+            g.s
+        });
+        let ([a, b], reads) = stepped(worlds, P0, &[card(id::THRONE_ROOM), card(id::SEER)], 5);
+        assert_eq!(a, b, "the worlds end in one state");
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Forgotten { famine: false })));
+
+        let mut lost = a;
+        let deck = &mut lost.zones.own[P1.index()].deck;
+        let top = deck.len as usize - 1;
+        let (copper, _) = deck.cells[top].card().expect("a known card");
+        deck.cells[top] = Cell::known(copper, Seen::only(P1));
+        assert!(verdict(&lost, &b, P0, &reads).is_err(), "the second showing left no mark");
     }
 
     /// The card Sage takes leaves the open group for the hand in sight of both players, so the group

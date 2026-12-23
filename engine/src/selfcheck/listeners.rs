@@ -66,6 +66,9 @@ pub(super) struct ListenerRecord {
     /// The turn's player's gains since the last settling, each with whether the card went onto
     /// their discard pile.
     gains: Vec<(CardId, bool)>,
+    /// The cards that went back to their pile after the purchase's gain (a Reckless card at
+    /// Clean-up): not there to be gained when it was made.
+    returned: Vec<CardId>,
     /// The first pick that was no cheaper card, or a Victory card.
     wrong: Option<String>,
 }
@@ -148,6 +151,9 @@ impl ListenerRecord {
                         }
                     }
                 }
+                Entry::Moved { verb: Verb::ReturnFromPlay, cards, .. } if self.bought.is_some() => {
+                    self.returned.extend(cards);
+                }
                 _ => {}
             }
         }
@@ -169,7 +175,7 @@ impl ListenerRecord {
         }
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
-        let gains = std::mem::take(&mut self.gains);
+        let (gains, returned) = (std::mem::take(&mut self.gains), std::mem::take(&mut self.returned));
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);
@@ -188,7 +194,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &picked, acted[HOARD], &gains))
+        bought.and_then(|b| gains_differ(s, b, &picked, acted[HOARD], &gains, &returned))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -217,7 +223,14 @@ impl ListenerRecord {
 /// its pile has them, all onto the discard pile. No card run here moves a gain elsewhere or makes
 /// another on a purchase (Tomb acts on a trash, Lost City draws): a unit that adds one adds it
 /// here.
-fn gains_differ(s: &State, bought: CardId, picks: &[CardId], golds: u64, gains: &[(CardId, bool)]) -> Option<String> {
+fn gains_differ(
+    s: &State,
+    bought: CardId,
+    picks: &[CardId],
+    golds: u64,
+    gains: &[(CardId, bool)],
+    returned: &[CardId],
+) -> Option<String> {
     let mut due: Vec<CardId> = picks.to_vec();
     due.push(bought);
     due.extend((0..golds).map(|_| id::GOLD));
@@ -229,7 +242,8 @@ fn gains_differ(s: &State, bought: CardId, picks: &[CardId], golds: u64, gains: 
     due.iter().chain(gains.iter().map(|g| &g.0)).find_map(|&c| {
         let want = due.iter().filter(|&&d| d == c).count();
         let got = gains.iter().filter(|g| g.0 == c).count();
-        let left = s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        let back = returned.iter().filter(|&&r| r == c).count();
+        let left = s.slot_of(c).is_some_and(|k| usize::from(s.count(Loc::Supply, k)) > back);
         (got > want || got < want && left)
             .then(|| format!("{} gained {got} times after buying {}, {want} due", c.name(), bought.name()))
     })

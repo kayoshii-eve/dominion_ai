@@ -252,6 +252,13 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
     };
     let at = moves.windows(2).position(drawn)?;
     let p = moves[at].0;
+    // With nothing below the cards looked at, the Rats draws nothing, and a Draw after it is the
+    // looking card's: Reckless follows it again in the same step, after they are back on top.
+    let nothing_below = before.size(Loc::Deck(p)) == u16::from(before.looked(p)) && before.size(Loc::Discard(p)) == 0;
+    let again = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Playing { .. }));
+    if nothing_below && before.stack.as_slice().iter().any(again) {
+        return None;
+    }
     let known = |s: &State, n: u8| {
         let mut cards: Vec<_> = (0..n).filter_map(|i| s.known_top(p, i).map(|k| s.id(k))).collect();
         cards.sort_unstable();

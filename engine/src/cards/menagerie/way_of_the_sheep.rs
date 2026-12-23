@@ -50,14 +50,20 @@ mod tests {
     }
 }
 
-/// Every plain Way under each card or rule that plays another: the Smithy, or the Estate, gives
-/// what the Way gives and none of its own, each time it is played.
+/// Every plain Way that leaves the played card where it is, under each card or rule that plays
+/// another: the Smithy, or the Estate, gives what the Way gives and none of its own, each time it
+/// is played. Way of the Horse and Way of the Butterfly move the card, and have their own tests.
 #[cfg(test)]
 mod every_way {
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
 
-    const WAYS: [CardId; 6] = [
+    const WAYS: [CardId; 11] = [
+        id::WAY_OF_THE_OTTER,
+        id::WAY_OF_THE_PIG,
+        id::WAY_OF_THE_MONKEY,
+        id::WAY_OF_THE_MULE,
+        id::WAY_OF_THE_GOAT,
         id::WAY_OF_THE_MOLE,
         id::WAY_OF_THE_OWL,
         id::WAY_OF_THE_OX,
@@ -85,12 +91,17 @@ mod every_way {
         }
     }
 
-    /// Holding `HAND` with no Action and no coin left, `p` used `way` `times` times: what it has
+    /// Holding `HAND` with no Action and no coin left and one Buy, `p` used `way` `times` times: what it has
     /// now, and at its next hand for the Squirrel. `gains`: whose discard pile the Rat's copies
     /// of `of` reach.
     fn gave(mut g: Game, way: CardId, times: u8, p: Player, gains: Player, of: CardId) {
-        let (mut actions, mut coins, mut hand) = (0, 0, 3);
+        let (mut actions, mut coins, mut buys, mut hand) = (0, 0, 1, 3);
         match way {
+            id::WAY_OF_THE_OTTER => hand = 3 + 2 * u16::from(times),
+            id::WAY_OF_THE_PIG => (actions, hand) = (times, 3 + u16::from(times)),
+            id::WAY_OF_THE_MONKEY => (coins, buys) = (u16::from(times), 1 + times),
+            id::WAY_OF_THE_MULE => (actions, coins) = (times, u16::from(times)),
+            id::WAY_OF_THE_GOAT => hand = 3 - u16::from(times),
             id::WAY_OF_THE_MOLE => actions = times,
             id::WAY_OF_THE_OWL => hand = 6,
             id::WAY_OF_THE_OX => actions = 2 * times,
@@ -102,7 +113,8 @@ mod every_way {
             _ => {}
         }
         let name = way.name();
-        assert_eq!((g.actions(), g.coins(), g.size(Loc::Hand(p))), (actions, coins, hand), "{name}");
+        let has = (g.actions(), g.coins(), g.buys(), g.size(Loc::Hand(p)));
+        assert_eq!(has, (actions, coins, buys, hand), "{name}");
         if way == id::WAY_OF_THE_SQUIRREL {
             g.next_turn();
             assert_eq!(g.size(Loc::Hand(p)), 5 + 2 * u16::from(times), "{name}");
@@ -197,7 +209,8 @@ mod every_way {
                     }
                     let name = format!("{} on {} {times} times", way.name(), of.name());
                     let stayed = (g.count(Loc::InPlay(P0), of), g.count(Loc::Supply, id::HORSE), g.size(Loc::Trash));
-                    assert_eq!(stayed, (1, horses, trashed), "{name}");
+                    let by_goat = if way == id::WAY_OF_THE_GOAT { u16::from(times) } else { 0 };
+                    assert_eq!(stayed, (1, horses, trashed + by_goat), "{name}");
                     assert_eq!(g.played(of), times, "{name}");
                     let mut later = g;
                     later.next_turn();

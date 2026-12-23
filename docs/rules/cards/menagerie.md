@@ -1,6 +1,6 @@
 # Menagerie のカード（王国の30種、Horse、Event 20種、Way 20種）
 
-Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge と、Way of the Mole、Mouse、Owl、Ox、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
+Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge、Event の Ride、Stampede、Bargain、Alliance、Toil、Demand、Gamble、Desperation、March、Enhance、Populate と、Way of the Butterfly、Goat、Horse、Mole、Monkey、Mouse、Mule、Otter、Owl、Ox、Pig、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
 
 手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。エラッタの後の 2025 年の版（`sources/rulebooks/text/Menagerie_(expansion)~Rulebook~English~2025.txt`、以下 ME25）も手元にあり、ページの並びは同じである。規則の違いは、場を離れた Duration が後の効果を失うこと（p.2）、Cavalry で Action フェイズに戻る時に「Buy フェイズの終わり」の能力が働くこと（p.7）、Way of the Mouse の脇の札が Duration でないこと（p.14）で、どれもこの文書の規則と合う。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
 
@@ -80,7 +80,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - Duration を Throne Room などで2回使い、後の使用の Way が札を場から動かすと、札はターンの終わりに場にないので、前の使用が後に残した効果も失う（E25表。灯台のページは、Throne Room の2回目を Way of the Horse にした例を挙げる）。
 - 対局で Way を選んだことと、どの Way かは両方が知る。
 
-エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。
+エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage）がある時の Way of the Horse と Way of the Butterfly も拒む（[seaside.md](seaside.md) の「場を離れた Duration」）。
 
 ## Way of the Mouse
 
@@ -137,7 +137,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - **Commerce**（コスト 5、Event、ME p.11）: このターンに獲得した札の名前の種類を数え、その数だけ Gold を獲得する。数えるのは Gold の獲得を始める前で、Gold 自体を前に獲得していれば数に入る。山が空になれば残りは獲得できない。Possession のターンはターンの持ち主の獲得がないので 0 枚と読む。
 - **Delay**（コスト 0、Event、ME p.11）: 手札の Action を1枚脇に置いてもよい。置いたら、次の自分のターンの始めに必ず使う（アクションを使わない）。ほかの開始時の効果との順は持ち主が選ぶ。使う時に Way を選べる。Duration なら、その時に場に出て、その後の扱いをする。脇の札は表向きで、両方が知る（D2 p.8、Q-0122）。
 - **Demand**（コスト 5、Event、ME p.11）: Horse と、4 コインまでの札を1枚、どちらも山札の上に獲得する。先に Horse で、次の札がその上に載る。片方の山が空でも、もう片方は行う。4 コインまでのどの札にするかは持ち主が選ぶ。
-- **Desperation**（コスト 0、Event、ME p.11）: 1ターンに1回: Curse を獲得してもよい。獲得したら +1 購入と +2 コイン。Curse の山が空なら得ない。1ターンに1回の Event は、同じターンに2回は買えない（ME p.11、AD p.16 の Alms の項）。獲得しなかった回も購入は使う。
+- **Desperation**（コスト 0、Event、ME p.11）: 1ターンに1回: Curse を獲得してもよい。獲得したら +1 購入と +2 コイン。Curse の山が空なら得ない。1ターンに1回の Event は、同じターンに2回は買えない（ME p.11、AD p.16 の Alms の項）。獲得しなかった回も購入は使う。Possession のターンは Curse が操る人の獲得になり、操られる人は得ていないので、+1 購入と +2 コインはない（読み、Q-0380）。
 - **Enclave**（コスト 8、Event、ME p.11）: Gold を獲得し、Supply の Duchy を1枚 Exile する（Duchy は山から直接マットに置く。獲得ではない）。山が空なら、その部分は何もしない。
 - **Enhance**（コスト 3、Event、ME p.12）: 手札の勝利点でない札を1枚廃棄してもよい。廃棄したら、それより 2 コインまで高い札を必ず獲得する。廃棄の時の能力（Tomb）が働く。
 - **Gamble**（コスト 2、Event、ME p.12）: E25表の版に従う。+1 購入。山札の一番上の札を捨て札にする。それが Action か Treasure なら、捨て札から使ってもよい（アクションを使わない）。使わなければ捨て札に残る。捨てるので Village Green の反応が使える。先に反応で使うと、札は捨て札にないので Gamble からは使えない（DA p.4 の、期待する場所にない札は動かせないという決まり）。山札がなければ切り直し、何もなければ何もしない。財宝なら、Event を買った後でもこの指示で使える。手札の財宝は足して出せない。
@@ -156,9 +156,9 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 
 どれも上の「Way の一般の規則」に従う。以下の Way は ME の札の画像か解説で内容を確かめた。
 
-- **Way of the Butterfly**（コストなし、Way、ME p.13）: この札を山に戻してもよい。戻せたら、戻した札よりちょうど 1 コイン高い札を Supply から獲得する（種類は問わない。候補が複数なら選び、なければ獲得しない）。Horse のような Supply の外の札も自分の山に戻る。山のない札（Necropolis）と、場にない札は戻せず、獲得もない。Throne Room の2回目は戻せない。戻した山は空でなくなることがある。
+- **Way of the Butterfly**（コストなし、Way、ME p.13）: この札を山に戻してもよい。戻せたら、戻した札よりちょうど 1 コイン高い札を Supply から獲得する（種類は問わない。候補が複数なら選び、なければ獲得しない）。コストは獲得する時の値で比べる（Q-0390）。Potion と Debt の分は同じでなければならない。Horse のような Supply の外の札も自分の山に戻る。山のない札（Necropolis）と、場にない札は戻せず、獲得もない。置いたまま使った札と Throne Room の戻った後の2回目は、場にない札である。戻した山は空でなくなることがある。
 - **Way of the Chameleon**（コストなし、Way、ME p.13）: 札の指示に従うが、このターンに得る +Cards はコインに、+コインは引きに置き換える。「手札が何枚になるまで引く」のような引き方は変えない。次のターンに得るものは変わらない。札が使う別の札には及ばない（その札にも Way を使えば別）。指示を置き換えないので、札の指示に従ったことになる（R23詳細）。
-- **Way of the Horse**（コストなし、Way、ME p.13）: 2 枚引き、+1 アクション、この札を山に戻す。Supply の外の札も自分の山に戻る。山のない札は戻らず、引きは得る。2回使う時の2回目は戻せない。戻った札は場にない。
+- **Way of the Horse**（コストなし、Way、ME p.13）: 2 枚引き、+1 アクション、この札を山に戻す。Supply の外の札も自分の山に戻る。山のない札、場にない札（置いたまま使った札、戻った後の2回目）は戻らず、引きとアクションは得る。戻った札は場にない。
 - **Way of the Mole**（コストなし、Way、ME p.13）: +1 アクション。手札を全部捨てて 3 枚引く。手札がなくても引く。一度に捨てるので枚数と一番上の1枚を公開する（Q-0009）。Village Green は反応できる。
 - **Way of the Mouse**（コストなし、Way、ME p.14）: 上の「Way of the Mouse」の節にある。
 - **Way of the Owl**（コストなし、Way、ME p.14）: 手札が 6 枚になるまで引く。6 枚以上なら引かない。山札と捨て札が尽きれば止まる。
@@ -172,13 +172,16 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - **Way of the Sheep**（コストなし、Way、ME p.3）: +2 コイン。
 - **Way of the Ox**（コストなし、Way、ME p.6）: +2 アクション（手番の例での説明）。
 
-次の8つは、手元の出典に札の文面も画像もない。2025 年の版のルールブックにも、効果の文も札の画像もない（名前が推奨セットに出るだけである）。エンジンはこの8つを持たず、対局の準備で拒む。Frog と Monkey はほかの wiki のページで効果の一部が確かめられ、Goat は札の分類だけが分かる。「未確認の読み」は記憶からの読みで、**出典はない**。実装の前に札のページを取る（Q-0120）。
+次の5つは、日本語のドミニオン wiki の移動動物園（拡張）のページの一覧（2026-12-18 に保存した版）に従う。ルールブックには効果の文も札の画像もない（Q-0120）。
 
-- **Way of the Camel**（コストなし、Way、ME p.16）: 未確認の読み: Supply の Gold を1枚 Exile する。
-- **Way of the Frog**（コストなし、Way、ME p.15）: この札を場から捨てる時に、山札の上に置く（無謀なのページ、隠遁者のページ）。場から捨てる時の能力が要る。未確認の読み: +1 アクションと、置くのがそのターンの捨てに限ること。
-- **Way of the Goat**（コストなし、Way、ME p.15）: デッキを圧縮・変換する札の一覧にある（プーカのページ）。一覧は追放する札も含むので、廃棄かどうかは決まらない。未確認の読み: 手札を1枚廃棄する。
-- **Way of the Monkey**（コストなし、Way、ME p.15）: +購入がある（ドルイドのページの、購入を増やす札の一覧）。未確認の読み: 購入の数が 1 であることと、+1 コイン。
-- **Way of the Mule**（コストなし、Way、ME p.15）: 未確認の読み: +1 アクション、+1 コイン。
-- **Way of the Otter**（コストなし、Way、ME p.15）: 未確認の読み: 2 枚引く。
-- **Way of the Pig**（コストなし、Way、ME p.16）: 未確認の読み: 1 枚引き、+1 アクション。
-- **Way of the Worm**（コストなし、Way、ME p.15）: 未確認の読み: Supply の Estate を1枚 Exile する。
+- **Way of the Goat**（コストなし、Way、ME p.15）: 手札を1枚廃棄する。廃棄するのは手札の札で、Way に使った札ではない。手札があれば必須である。廃棄した時の能力は働く。
+- **Way of the Monkey**（コストなし、Way、ME p.15）: +1 購入、+1 コイン。
+- **Way of the Mule**（コストなし、Way、ME p.15）: +1 アクション、+1 コイン。
+- **Way of the Otter**（コストなし、Way、ME p.15）: 2 枚引く。
+- **Way of the Pig**（コストなし、Way、ME p.16）: 1 枚引き、+1 アクション。
+
+同じ一覧は次の3つの効果も載せる。エンジンはこの3つを持たず、対局の準備で拒む。
+
+- **Way of the Camel**（コストなし、Way、ME p.16）: Supply の Gold を1枚 Exile する。
+- **Way of the Frog**（コストなし、Way、ME p.15）: +1 アクション。この札を場から捨てる時に、山札の上に置く。場から捨てる時の能力が要る。
+- **Way of the Worm**（コストなし、Way、ME p.15）: Supply の Estate を1枚 Exile する。
