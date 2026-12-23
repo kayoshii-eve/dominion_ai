@@ -655,6 +655,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
+        // Every player was shown the card where it lies.
+        Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
         | Step::Trash { player: _, card: _, from: _ }

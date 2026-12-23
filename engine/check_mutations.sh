@@ -1389,6 +1389,9 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
 expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/drawn\.append\(&mut top\)/{}/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
+expect druid_record_drops_a_taken_card_with_the_shown_ones "test result: FAILED" \
+  "edit src/selfcheck.rs 's/(Verb::Draw if top\.len\(\) > 1 => )top\.clear\(\),/\$1(top, drawn, taken) = (Vec::new(), Vec::new(), Vec::new()),/'" \
+  "a_card_taken_stays_followed_when_a_card_of_several_shown_is_drawn"
 expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
@@ -1816,6 +1819,9 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect count_record_counts_the_pool_as_the_step_began "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\.min\(could\);/.min(left);/'" \
+  "a_maroon_can_draw_the_card_its_trashed_card_gained"
 expect count_record_counts_over_a_card_under_it "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \
   "a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left"
@@ -2185,11 +2191,23 @@ expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
 expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect prosperity_record_counts_over_a_card_under_it "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/ \&\& !ran_on\(before, s, card\)//'" \
+  "a_monument_is_not_counted_while_a_reckless_shop_has_its_second_time_left"
+expect allies_record_counts_a_town_with_what_follows "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/ \&\& !ran_on\(before, s, id::TOWN\)//'" \
+  "a_town_and_an_innkeeper_are_counted_alone"
+expect allies_record_counts_an_innkeeper_with_what_follows "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/ \&\& !ran_on\(before, s, card\)//'" \
+  "a_town_and_an_innkeeper_are_counted_alone"
+expect hex_record_refuses_a_treasure_a_card_plays_at_night "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \&\& !called \&\& !by_a_card/ \&\& !called/'" \
+  "a_courier_plays_a_treasure_at_night"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
-  "edit src/selfcheck/prosperity.rs 's/if drew_up \{/if false \&\& drew_up {/'" \
+  "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if false \&\& mate_left(before, s) {/'" \
   "a_first_mate_that_draws_up_is_not_a_wrong_count"
 expect prosperity_record_allows_six_without_a_first_mate_leaving "test result: FAILED" \
-  "edit src/selfcheck/prosperity.rs 's/if drew_up \{/if true {/'" \
+  "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if true {/'" \
   "six_cards_are_allowed_only_when_a_first_mate_left"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
@@ -2200,6 +2218,90 @@ expect vault_record_outlives_the_vault "test result: FAILED" \
 expect prosperity_record_blind_to_bank "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
   "the_prosperity_records_report_a_wrong_count"
+expect allies_record_deaf_to_first_mate "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/let drew_up = mate_left\(before, s\)/let drew_up = false/'" \
+  "a_first_mate_s_draw_is_not_the_innkeeper_s"
+expect town_gives_one_action "test result: FAILED" \
+  "edit src/cards/allies/town.rs 's/p\.add_actions\(2\)/p.add_actions(1)/'" \
+  "cards::allies::town::"
+expect innkeeper_discards_two_after_three "test result: FAILED" \
+  "edit src/cards/allies/innkeeper.rs 's/n: 3 \}/n: 2 }/'" \
+  "cards::allies::innkeeper::"
+expect marquis_cuts_to_nine "test result: FAILED" \
+  "edit src/cards/allies/marquis.rs 's/saturating_sub\(10\)/saturating_sub(9)/'" \
+  "cards::allies::marquis::"
+expect hunter_takes_no_victory "test result: FAILED" \
+  "edit src/cards/allies/hunter.rs 's/\(at\.\.3\)\.find/(at..2).find/'" \
+  "cards::allies::hunter::"
+expect sentinel_trashes_one "test result: FAILED" \
+  "edit src/cards/allies/sentinel.rs 's/looked\.min\(2\)/looked.min(1)/'" \
+  "cards::allies::sentinel::"
+expect modify_gains_three_more "test result: FAILED" \
+  "edit src/cards/allies/modify.rs 's/\.plus\(2\)/.plus(3)/'" \
+  "cards::allies::modify::"
+expect carpenter_never_trashes "test result: FAILED" \
+  "edit src/cards/allies/carpenter.rs 's/if empty == 0 \{/if empty < 9 {/'" \
+  "cards::allies::carpenter::"
+expect courier_offers_any_card "test result: FAILED" \
+  "edit src/cards/allies/courier.rs 's/a\.is_none_or\(\|c\| s\.types_of\(c\)\.has\(Types::ACTION\.with\(Types::TREASURE\)\)\)/true/'" \
+  "cards::allies::courier::"
+expect barbarian_gives_a_dearer_card "test result: FAILED" \
+  "edit src/cards/allies/barbarian.rs 's/\.lt\(s\.cost_of\(self\.trashed\)\)/.le(s.cost_of(self.trashed))/'" \
+  "cards::allies::barbarian::"
+expect barbarian_curses_for_three "test result: FAILED" \
+  "edit src/cards/allies/barbarian.rs 's/Cost::coins\(3\)/Cost::coins(4)/'" \
+  "cards::allies::barbarian::"
+expect hideout_curses_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "cards::renaissance::hideout::"
+expect scholar_draws_six "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "cards::renaissance::scholar::"
+expect seer_takes_a_five_cost "test result: FAILED" \
+  "edit src/cards/renaissance/seer.rs 's/\(2\.\.=4\)\.contains/(2..=5).contains/'" \
+  "cards::renaissance::seer::"
+expect a_shown_card_reaches_the_hand_unknown "test result: FAILED" \
+  "edit src/zones.rs 's/Some\(i\) => (self\.from_deck\(p, i, Loc::Hand\(p\), l, pick\)),/Some(i) => { let d = \$1; self.own[p.index()].hand_seen.forget(card); d }/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_shown_card_leaves_from_the_top "test result: FAILED" \
+  "edit src/zones.rs 's/kinds\?\.iter\(\)\.position\(\|&k\| k == card\)/kinds?.contains(&card).then_some(0)/'" \
+  "zones::tests::row_shown_to_hand cards::renaissance::seer::"
+expect a_card_is_taken_openly_from_among_hidden_ones "test result: FAILED" \
+  "edit src/zones.rs 's/top\.map\(\|c\| c\.card\(\)\.filter\(\|&\(_, seen\)\| seen == Seen::BOTH\)/top.map(|c| c.card()/'" \
+  "zones::tests::row_shown_to_hand"
+expect a_card_shown_twice_in_place_counts_twice "test result: FAILED" \
+  "edit src/obscheck.rs 's/x\.verb == IN_PLACE && e\.at == Some\(ix\) && e\.cards == x\.cards/false/'" \
+  "obscheck::tests::a_card_two_plays"
+expect another_card_shown_there_hides_the_first "test result: FAILED" \
+  "edit src/obscheck.rs 's/ && e\.cards == x\.cards =>/ =>/'" \
+  "obscheck::tests::a_card_revealed_on_the_deck"
+expect a_tally_reads_a_turn_that_ended "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/s\.turn\.number != before\.turn\.number \|\| //'" \
+  "a_turn_that_ends_in_the_step_of_a_judged_card"
+expect old_witch_trashes_any_non_copper "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
+  "cards::renaissance::old_witch::"
+expect aristocrat_forgets_the_fifth "test result: FAILED" \
+  "edit src/cards/rising_sun/aristocrat.rs 's/1 \| 5 =>/1 =>/'" \
+  "cards::rising_sun::aristocrat::"
+expect artist_counts_every_name "test result: FAILED" \
+  "edit src/cards/rising_sun/artist.rs 's/s\.count\(at, k\) == 1/s.count(at, k) > 0/'" \
+  "cards::rising_sun::artist::"
+expect rice_counts_one_card_s_types "test result: FAILED" \
+  "edit src/cards/rising_sun/rice.rs 's/types\.get\(\) \| s\.types_of\(k\)\.0/s.types_of(k).0/'" \
+  "cards::rising_sun::rice::"
+expect rice_broker_draws_four_for_an_action "test result: FAILED" \
+  "edit src/cards/rising_sun/rice_broker.rs 's/p\.draw\(self\.owner, 5\)/p.draw(self.owner, 4)/'" \
+  "cards::rising_sun::rice_broker::"
+expect amass_stops_at_four "test result: FAILED" \
+  "edit src/cards/rising_sun/amass.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \
+  "cards::rising_sun::amass::"
+expect gather_gains_the_dearest_first "test result: FAILED" \
+  "edit src/cards/rising_sun/gather.rs 's/for coins in 3\.\.=5/for coins in (3..=5).rev()/'" \
+  "cards::rising_sun::gather::"
+expect sea_trade_trashes_one_more "test result: FAILED" \
+  "edit src/cards/rising_sun/sea_trade.rs 's/max: self\.n \}/max: self.n + 1 }/'" \
+  "cards::rising_sun::sea_trade::"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\),/(id::CHARIOT_RACE, 0),/'" \
@@ -2446,6 +2548,20 @@ expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
   "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
   "selfcheck_runs_clean_with_the_scoring_landmarks"
 
+# Sea Trade's bound without the Will-o'-Wisps; the record of Hideout, Scholar and Old Witch against a
+# Scholar that draws six, an Old Witch with no Curse, a Hideout that curses for a Treasure.
+expect sea_trade_bound_without_wisps "test result: FAILED" \
+  "edit src/setup.rs 's/\.chain\(beside\)/.chain(beside.take(0))/'" \
+  "the_stack_bound_holds_the_will_o_wisps"
+expect followed_record_fails_a_short_scholar "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/p\.gain\(victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
 if [[ $list == yes ]]; then
   exit 0
 fi

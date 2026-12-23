@@ -379,6 +379,12 @@ pub(crate) enum Step {
     TopToHand {
         player: Player,
     },
+    /// One card of kind `card` among the top `n`, which a reveal showed everybody, to hand.
+    ShownToHand {
+        player: Player,
+        card: Slot,
+        n: u8,
+    },
     /// Shows the whole discard pile.
     RevealDiscard {
         player: Player,
@@ -2179,6 +2185,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 return None;
             }
             apply(s, player, Move::TopToHand, chance)
+        }
+        Step::ShownToHand { player, card, n } => {
+            let o = apply(s, player, Move::ShownToHand(card, n), chance);
+            assert_eq!(o.moved, 1, "a card taken from among cards of which not all were shown, or not one of them");
+            o
         }
         Step::DiscardFromDeck { player, i } => {
             if shuffle_first(s, steps, chance, player, i as u16 + 1, st) {
