@@ -19,7 +19,7 @@ use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
 use crate::state::{Heir, Rules, State};
-use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind, When};
+use crate::turn::{EngineFrame, GainTo, Phase, Step, TakeTo, TurnKind, When};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Deck, Group, Loc, Move, Seen, DECK_CAP};
 
@@ -1173,6 +1173,24 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             }
             ("gain", player, c)
         }
+        Step::GainFromTrash { player, .. } => ("gain", player, arrived(after, before, Loc::Trash)),
+        Step::TakeMoved { to: TakeTo::Trash } => {
+            let (player, _) = crate::turn::takes(before)?;
+            ("trash", player, trashed(player))
+        }
+        Step::TakeMoved { .. } => {
+            let (player, card) = crate::turn::takes(before)?;
+            let went = before.zones != after.zones;
+            (MOVED_ON, player, if went { one(card) } else { Counts::default() })
+        }
+        Step::PlayMoved => {
+            let (player, card) = crate::turn::takes(before)?;
+            (PLAY, player, one(card))
+        }
+        Step::RevealMoved => {
+            let (player, card) = crate::turn::takes(before)?;
+            ("reveal", player, one(card))
+        }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
         Step::TrashTop { player, .. } | Step::TrashHand { player } => ("trash", player, trashed(player)),
@@ -1557,6 +1575,8 @@ const PLAY: &str = "play";
 /// A card in play played again (`view::Play::Again`): Throne Room's later plays, Royal
 /// Carriage's replay.
 const PLAY_AGAIN: &str = "play again";
+/// The card just gained or discarded, moved on in sight of both.
+const MOVED_ON: &str = "take the moved card";
 
 /// A Supply card played and left there (`view::Play::Supply`): Band of Misfits, Overlord.
 const PLAY_SUPPLY: &str = "play from the Supply";

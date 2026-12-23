@@ -186,7 +186,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 282] = [
+const RUNS: [Runs; 285] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -525,6 +525,8 @@ const RUNS: [Runs; 282] = [
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
+    // Shown: `RevealMoved` and `Gain`, with the window of the Gold.
+    row(id::TUNNEL, 0, 0, 2),
     // Intrigue. A Treasure: the coins.
     row(id::HAREM, 1, 0, 0),
     row(id::DUKE, 0, 0, 0),
@@ -615,6 +617,9 @@ const RUNS: [Runs; 282] = [
     row(id::COLLECTION, 2, 0, 0).on_gain(2),
     // The coins. Over the window of the card bought: as Haggler, with a Gold.
     row(id::HOARD, 1, 0, 0).on_gain(3),
+    // Shown: `Reveal` and the question; then the window of a trash.
+    row(id::WATCHTOWER, 1, 0, 0).on_gain(2),
+    row(id::DEN_OF_SIN, 0, 0, 0).starts(2).pins(1),
     // The ask; the answer's trash, then its window under the gain ask.
     row(id::EXPAND, 1, 2, 0).trashes(1),
     // The coin, the token, the two asks. An answer's trash over the tokens: 2.

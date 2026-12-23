@@ -119,14 +119,58 @@ pub(crate) struct Moved {
     pub(crate) by: By,
 }
 
-/// Whom a move happened to (the player who gained, trashed or discarded the card), and whether
-/// that player bought the card. In a possessed turn the possessor gains what the possessed player
-/// buys, and has not bought it. One byte: with two more a `Window` would grow every frame.
+/// Where a move put the card its window is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Spot {
+    Discard,
+    Hand,
+    DeckTop,
+    Trash,
+    /// The trash of a possessed player's own turn (`Loc::PossessedTrash`).
+    PossessedTrash,
+}
+
+impl Spot {
+    const ALL: [Spot; 5] = [Spot::Discard, Spot::Hand, Spot::DeckTop, Spot::Trash, Spot::PossessedTrash];
+
+    /// The place, for a move that takes the card from it. The card of a discard pile's window is
+    /// the one on top until something covers it (`Loc::DiscardTop`).
+    fn loc(self, p: Player) -> Loc {
+        match self {
+            Spot::Discard => Loc::DiscardTop(p),
+            Spot::Hand => Loc::Hand(p),
+            Spot::DeckTop => Loc::Deck(p),
+            Spot::Trash => Loc::Trash,
+            Spot::PossessedTrash => Loc::PossessedTrash(p),
+        }
+    }
+}
+
+/// Where a step takes the card its window is about (`Step::TakeMoved`): a place of the player the
+/// move happened to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TakeTo {
+    DeckTop,
+    #[allow(dead_code, reason = "no card uses it yet")]
+    Hand,
+    Trash,
+    /// Among the cards of a waiting effect, face up.
+    #[allow(dead_code, reason = "no card uses it yet")]
+    Aside(Group),
+}
+
+/// Whom a move happened to (the player who gained, trashed or discarded the card), whether that
+/// player bought the card, where the move put it while it still lies there, and whether the other
+/// player saw it. In a possessed turn the possessor gains what the possessed player buys, and has
+/// not bought it. One byte: with two more a `Window` would grow every frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct By(u8);
 
 impl By {
     const BOUGHT: u8 = 2;
+    const HIDDEN: u8 = 4;
+    /// The lowest bit of the place: 0, or one more than its index in `Spot::ALL`.
+    const PLACE: u32 = 3;
 
     pub(in crate::kernel) fn effect(player: Player) -> By {
         By(player.0)
@@ -142,6 +186,32 @@ impl By {
 
     pub(in crate::kernel) fn bought(self) -> bool {
         self.0 & By::BOUGHT != 0
+    }
+
+    pub(in crate::kernel) fn put(self, place: Spot) -> By {
+        By(self.gone().0 | (place as u8 + 1) << By::PLACE)
+    }
+
+    /// The card has left the place, or was lost sight of there: no effect of the window can move it.
+    fn gone(self) -> By {
+        By(self.0 & ((1 << By::PLACE) - 1))
+    }
+
+    fn place(self) -> Option<Spot> {
+        Spot::ALL.get((self.0 >> By::PLACE).wrapping_sub(1) as usize).copied()
+    }
+
+    /// One of several cards discarded at once: the other player saw how many, and the top one.
+    pub(in crate::kernel) fn unseen(self) -> By {
+        By(self.0 | By::HIDDEN)
+    }
+
+    pub(in crate::kernel) fn is_unseen(self) -> bool {
+        self.0 & By::HIDDEN != 0
+    }
+
+    fn shown(self) -> By {
+        By(self.0 & !By::HIDDEN)
     }
 }
 
@@ -313,10 +383,12 @@ impl ExtraTurns {
     }
 }
 
-/// Where a gain puts the card. The gain procedure may override it: a possessed player's gains
-/// go to the possessor's discard pile whatever the destination (F7).
+/// Where a gain puts the card. In a possessed turn the possessor gains the card to its own place
+/// whatever the effect names (F7).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum GainTo {
+    /// No place named: the card's own place (`Behavior::GAINED_TO`), the discard pile unless the
+    /// card says another.
     Discard,
     Hand,
     DeckTop,
@@ -427,6 +499,19 @@ pub(crate) enum Step {
         /// `player` bought the card (`Moved::by`).
         bought: bool,
     },
+    GainFromTrash {
+        player: Player,
+        card: Slot,
+        to: GainTo,
+    },
+    /// The card the nearest window below is about, from where its move put it. Each does nothing
+    /// once the card has left that place.
+    TakeMoved {
+        to: TakeTo,
+    },
+    PlayMoved,
+    /// Shows that card, one of several discarded at once.
+    RevealMoved,
     Trash {
         player: Player,
         card: Slot,
@@ -1195,9 +1280,13 @@ impl Window {
     }
 
     /// The own trigger of the card this window is about, while it may act. It is found by the
-    /// card's kind alone: the card may have moved on (`docs/rules/turn-structure.md` W9).
+    /// card's kind alone: the card may have moved on (`docs/rules/turn-structure.md` W9), save a
+    /// discarded one, which shows or plays itself from the discard pile.
     fn own_trigger(&self, s: &State) -> Option<(Slot, usize, TriggerSpec)> {
-        let About::Moved(Moved { card, own: true, .. }) = self.about else { return None };
+        let About::Moved(m @ Moved { card, own: true, .. }) = self.about else { return None };
+        if self.when == When::Discard && lies(s, m).is_none() {
+            return None;
+        }
         own_trigger(s, card, self.when).map(|(i, t)| (card, i, t))
     }
 
@@ -1337,9 +1426,9 @@ impl Window {
             About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, host: None })),
             About::Nothing | About::Moved(_) => (None, None),
         };
-        let (moved, bought) = match self.about {
-            About::Moved(m) => (Some(m.card), m.by.bought()),
-            About::Nothing | About::Play(_) | About::InPlace(_) => (None, false),
+        let (moved, bought, lies) = match self.about {
+            About::Moved(m) => (Some(m.card), m.by.bought(), lies(s, m).is_some()),
+            About::Nothing | About::Play(_) | About::InPlace(_) => (None, false, false),
         };
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
@@ -1350,7 +1439,7 @@ impl Window {
             | Source::State(_)
             | Source::PossessedTrash => self.player,
         };
-        Fired { player, source, attack, play, moved, bought, me }
+        Fired { player, source, attack, play, moved, bought, lies, me }
     }
 
     /// The play an `ActionResolved` window is about, once its card has left play and `host` names
@@ -1372,9 +1461,65 @@ fn window(when: When, player: Player, about: About) -> EngineFrame {
     EngineFrame::Window(Window::new(when, player, about))
 }
 
-/// The window of a card of an `EngineFrame::WindowEach`.
+/// The window of a card of an `EngineFrame::WindowEach`, which a trash opens.
 fn window_each(when: When, player: Player, card: Slot, more: bool) -> Window {
-    Window::new(when, player, About::Moved(Moved { card, own: true, more, by: By::effect(player) }))
+    let by = By::effect(player).put(Spot::Trash);
+    Window::new(when, player, About::Moved(Moved { card, own: true, more, by }))
+}
+
+/// Where `m`'s card still lies as its move put it, for a move that takes it from there. A card is
+/// known by its kind: a copy in the hand, the discard pile or the trash stands for it, so a card
+/// that others cover in the discard pile is found there, and one covered on the deck is not.
+fn lies(s: &State, m: Moved) -> Option<Loc> {
+    let (p, place) = (m.by.player(), m.by.place()?);
+    let there = match place {
+        Spot::Discard => s.count(Loc::Discard(p), m.card) > 0,
+        Spot::DeckTop => {
+            let under = u8::try_from(apart(s, p, false)).ok()?;
+            s.known_top(p, under) == Some(m.card)
+        }
+        Spot::Hand | Spot::Trash | Spot::PossessedTrash => s.count(place.loc(p), m.card) > 0,
+    };
+    there.then(|| place.loc(p))
+}
+
+/// The card the nearest window is about, with that window's index in the stack, while it lies where
+/// its move put it.
+fn moved_card(s: &State) -> Option<(usize, Moved, Loc)> {
+    let (i, w) = s.stack.as_slice().iter().enumerate().rev().find_map(|(i, f)| match f {
+        Frame::Engine(EngineFrame::Window(w)) => Some((i, w)),
+        _ => None,
+    })?;
+    let About::Moved(m) = w.about else { return None };
+    lies(s, m).map(|at| (i, m, at))
+}
+
+/// The player and the card of `moved_card`: what a step that takes it moves (`obscheck.rs`).
+pub(crate) fn takes(s: &State) -> Option<(Player, Slot)> {
+    moved_card(s).map(|(_, m, _)| (m.by.player(), m.card))
+}
+
+fn set_by(s: &mut State, i: usize, by: impl FnOnce(By) -> By) {
+    if let Frame::Engine(EngineFrame::Window(Window { about: About::Moved(m), .. })) = &mut s.stack.as_mut_slice()[i] {
+        m.by = by(m.by);
+    }
+}
+
+/// After `owner`'s move `m`: the windows whose card no longer lies where its move put it lose sight
+/// of it for good, so that a later copy of its kind there is not taken for it. A shuffled discard
+/// pile is a new one.
+fn lose_sight(s: &mut State, owner: Player, m: Move) {
+    for i in 0..s.stack.len() {
+        let Frame::Engine(EngineFrame::Window(Window { about: About::Moved(moved), .. })) = s.stack.as_slice()[i]
+        else {
+            continue;
+        };
+        let Some(place) = moved.by.place() else { continue };
+        let shuffled = matches!(m, Move::Shuffle) && place == Spot::Discard && moved.by.player() == owner;
+        if shuffled || lies(s, moved).is_none() {
+            set_by(s, i, By::gone);
+        }
+    }
 }
 
 /// Plans the window of a card that moved, with what the `EachTime` listeners owe it.
@@ -1387,7 +1532,7 @@ fn open(s: &State, steps: &mut Steps, w: Window) {
 
 /// The trigger of `card` that acts when `card` itself is moved at `when` (`Live::Moved`), with
 /// its index.
-fn own_trigger(s: &State, card: Slot, when: When) -> Option<(usize, TriggerSpec)> {
+pub(crate) fn own_trigger(s: &State, card: Slot, when: When) -> Option<(usize, TriggerSpec)> {
     let imp = s.behavior(card);
     (0..).map_while(|i| imp.trigger(i).map(|t| (i, t))).find(|(_, t)| t.when == when && t.live == Live::Moved)
 }
@@ -1696,6 +1841,26 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             imp.fire(i, &*s, steps, fired);
         }
         Source::PossessedTrash => return_possessed_trash(s, w.player, chance),
+    }
+}
+
+/// Of the windows about cards `p` discarded together, for a viewer who did not see them: only the
+/// first stays, whose question that viewer sees asked. How many more wait is `p`'s to know.
+pub(crate) fn hide_waiting_discards(stack: &mut crate::state::Stack, p: Player) {
+    let of_a_move = |f: &Frame| match f {
+        Frame::Engine(EngineFrame::Window(Window { when: When::Discard, about: About::Moved(m), .. })) => Some(*m),
+        _ => None,
+    };
+    let mut i = stack.len();
+    while i > 1 {
+        i -= 1;
+        let Some(top) = of_a_move(&stack.as_slice()[i]).filter(|m| m.more && m.by.player() == p) else { continue };
+        let Some(next) = of_a_move(&stack.as_slice()[i - 1]).filter(|m| m.by.is_unseen()) else { continue };
+        let more = Moved { more: next.more, ..top };
+        if let Frame::Engine(EngineFrame::Window(w)) = &mut stack.as_mut_slice()[i] {
+            w.about = About::Moved(more);
+        }
+        stack.remove(i - 1);
     }
 }
 
@@ -2098,6 +2263,7 @@ fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outc
     if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
         set_looked(s, owner, |n| n.saturating_sub(o.moved));
     }
+    lose_sight(s, owner, m);
     o
 }
 
@@ -2128,11 +2294,53 @@ fn moved_with_window(
     m: Move,
     w: When,
 ) -> Outcome {
-    moved_with_window_of(s, steps, chance, p, m, (w, true, By::effect(p)))
+    // `zones::trash_for`: a possessed player's own cards.
+    let theirs = match m {
+        Move::Trash(_, from) => from.owner() == Some(p),
+        _ => true,
+    };
+    let place = match w {
+        When::Trash if theirs && controller(s, p) != p => Spot::PossessedTrash,
+        When::Trash => Spot::Trash,
+        _ => Spot::Discard,
+    };
+    moved_with_window_of(s, steps, chance, p, m, (w, true, By::effect(p).put(place)))
 }
 
-/// `moved_with_window`, where `w` says also whether the card's own trigger may act, and whether the
-/// card was bought.
+/// A gain of `card` to `to` by `player`, whose own trigger acts on it if `own`; `gain` is its move.
+/// F7: what a possessed player would gain, the possessor gains, at the card's own gain place and not
+/// the one the effect names (Dominion-Alchemy-Rules p.5, the Japanese Dominion wiki's page for
+/// Possession). The Gain window is the possessor's. The effect that asked learns that its player
+/// gained nothing.
+fn gain(
+    s: &mut State,
+    steps: &mut Steps,
+    chance: &mut dyn Chance,
+    (player, card, to): (Player, Slot, GainTo),
+    gain: impl Fn(Slot, GainTo) -> Move,
+    (own, bought): (bool, bool),
+) -> Outcome {
+    let possessed = s.turn.kind == TurnKind::Possessed && player == s.turn.player;
+    let (gainer, by) = match possessed {
+        true => (s.turn.controller, By::effect(s.turn.controller)),
+        false => (player, By::gain(player, bought)),
+    };
+    let to = if possessed || to == GainTo::Discard { s.behavior(card).gained_to() } else { to };
+    let place = match to {
+        GainTo::Discard => Spot::Discard,
+        GainTo::Hand => Spot::Hand,
+        GainTo::DeckTop => Spot::DeckTop,
+    };
+    let o = moved_with_window_of(s, steps, chance, gainer, gain(card, to), (When::Gain, own, by.put(place)));
+    if possessed {
+        Outcome::default()
+    } else {
+        o
+    }
+}
+
+/// `moved_with_window`, where `w` says also whether the card's own trigger may act, whether the
+/// card was bought and where it goes.
 fn moved_with_window_of(
     s: &mut State,
     steps: &mut Steps,
@@ -2151,19 +2359,26 @@ fn moved_with_window_of(
 
 /// The windows of the cards `picked` that one move took: every card moves first, then each has its
 /// own (Dominion-Rules-DarkAges p.3, p.6). Those of cards with an own trigger come first, so that a
-/// Reaction one of them draws can still answer the others.
-fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, picked: &Counts) {
+/// Reaction one of them draws can still answer the others. Of a discard they are the only ones:
+/// nothing else listens to one, and a frame for each kind would tell the other player how many
+/// kinds went. `by` says where they went and whether the other player saw them.
+fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, by: By, picked: &Counts) {
     if !listens(s, when) {
         return;
     }
-    let mut left = picked.total();
-    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, when).is_some()) {
+    let own = |k: Slot| own_trigger(s, k, when).is_some();
+    let mut left: u16 =
+        picked.iter().filter(|&(k, _)| own(k) || when != When::Discard).map(|(_, n)| u16::from(n)).sum();
+    for (card, n) in picked.iter().filter(|&(k, _)| own(k)) {
         for _ in 0..n {
             left -= 1;
-            open(s, steps, window_each(when, player, card, left > 0));
+            open(s, steps, Window::new(when, player, About::Moved(Moved { card, own: true, more: left > 0, by })));
         }
     }
-    for (card, n) in picked.iter().filter(|&(k, _)| own_trigger(s, k, when).is_none()) {
+    if left == 0 {
+        return;
+    }
+    for (card, n) in picked.iter().filter(|&(k, _)| !own(k)) {
         left -= u16::from(n);
         steps.push(Frame::Engine(EngineFrame::WindowEach { when, player, card, n, more: left > 0 }));
         if let Some(m) = s.pending.marks(&window_each(when, player, card, left > 0)) {
@@ -2173,10 +2388,16 @@ fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, picked: &
 }
 
 impl Step {
-    /// Whether the step moves one card face up, in sight of both players: a trash or a gain.
+    /// Whether the step moves or shows one card in sight of both players: a trash, a gain, or a
+    /// move of the card a window is about.
     fn shows_its_card(&self) -> bool {
         match self {
-            Step::Trash { .. } | Step::TrashFromDeck { .. } | Step::Gain { .. } => true,
+            Step::Trash { .. }
+            | Step::TrashFromDeck { .. }
+            | Step::Gain { .. }
+            | Step::GainFromTrash { .. }
+            | Step::TakeMoved { .. }
+            | Step::RevealMoved => true,
             Step::MoveThis { to, .. } => *to == Loc::Trash,
             _ => false,
         }
@@ -2293,22 +2514,47 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealDiscard { player } => apply(s, player, Move::RevealDiscard, chance),
         Step::LookDiscard { player } => apply(s, player, Move::LookDiscard, chance),
         Step::Gain { player, card, to, own, bought } => {
-            // F7: what a possessed player would gain, the possessor gains, at the card's own gain
-            // place and not the one the effect names (Dominion-Alchemy-Rules p.5, the Japanese
-            // Dominion wiki's page for Possession). Every card setup accepts is gained to the
-            // discard pile; a card with its own place (Nomad Camp, Den of Sin) needs it here. The
-            // Gain window is the possessor's. The effect that asked learns that its player gained
-            // nothing.
-            let possessed = s.turn.kind == TurnKind::Possessed && player == s.turn.player;
-            if possessed {
-                let possessor = s.turn.controller;
-                let gain = Move::Gain(card, GainTo::Discard);
-                moved_with_window_of(s, steps, chance, possessor, gain, (When::Gain, own, By::effect(possessor)));
-                none
-            } else {
-                let by = By::gain(player, bought);
-                moved_with_window_of(s, steps, chance, player, Move::Gain(card, to), (When::Gain, own, by))
+            gain(s, steps, chance, (player, card, to), Move::Gain, (own, bought))
+        }
+        Step::GainFromTrash { player, card, to } => {
+            gain(s, steps, chance, (player, card, to), Move::GainFromTrash, (true, false))
+        }
+        Step::TakeMoved { to } => {
+            let Some((i, m, from)) = moved_card(s) else { return Some(none) };
+            let p = m.by.player();
+            let to = match to {
+                TakeTo::DeckTop => Loc::Deck(p),
+                TakeTo::Hand => Loc::Hand(p),
+                TakeTo::Trash => Loc::Trash,
+                TakeTo::Aside(group) => Loc::Waiting(group),
+            };
+            if to == from || to == Loc::Trash && matches!(from, Loc::PossessedTrash(_)) {
+                return Some(none);
             }
+            let o = match to {
+                Loc::Trash => moved_with_window(s, steps, chance, p, Move::Trash(m.card, from), When::Trash),
+                _ => apply(s, p, Move::TakeMoved(m.card, from, to), chance),
+            };
+            if o.moved > 0 {
+                set_by(s, i, By::gone);
+            }
+            o
+        }
+        Step::PlayMoved => {
+            let Some((i, m, from)) = moved_card(s) else { return Some(none) };
+            set_by(s, i, By::gone);
+            let (owner, card) = (m.by.player(), m.card);
+            return run_step(
+                Step::Play { owner, card, from, by: None, times: 1, repeats_last: true },
+                s,
+                steps,
+                chance,
+            );
+        }
+        Step::RevealMoved => {
+            let Some((i, m, _)) = moved_card(s) else { return Some(none) };
+            set_by(s, i, By::shown);
+            apply(s, m.by.player(), Move::RevealDiscarded(m.card), chance)
         }
         Step::Trash { player, card, from } => {
             moved_with_window(s, steps, chance, player, Move::Trash(card, from), When::Trash)
@@ -2351,7 +2597,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             let o = apply(s, player, Move::DiscardFromTop(positions), chance);
             if o.moved > 0 {
-                open_each(s, steps, player, When::Discard, &picked);
+                open_each(s, steps, player, When::Discard, By::effect(player).put(Spot::Discard), &picked);
             }
             o
         }
@@ -2375,21 +2621,31 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };
             let picked = *s.zones.selected(p);
-            let (m, w) = match st {
-                Step::DiscardSelected { .. } => (Move::DiscardMany(from), When::Discard),
-                _ => (Move::TrashMany(from), When::Trash),
+            let by = By::effect(p);
+            let (m, w, by) = match st {
+                Step::DiscardSelected { .. } => {
+                    (Move::DiscardMany(from), When::Discard, by.put(Spot::Discard).unseen())
+                }
+                _ if controller(s, p) != p => (Move::TrashMany(from), When::Trash, by.put(Spot::PossessedTrash)),
+                _ => (Move::TrashMany(from), When::Trash, by.put(Spot::Trash)),
             };
             let o = apply(s, p, m, chance);
             s.zones.clear_selected(p);
             if o.moved > 0 {
-                open_each(s, steps, p, w, &picked);
+                open_each(s, steps, p, w, by, &picked);
             }
             o
         }
         Step::DiscardAside { player, only } => {
             let has = |k: Slot| only.is_none_or(|[a, b]| s.types_of(k).has(Types(1 << a | 1 << b)));
             let mask = s.kinds.slots().filter(|&k| has(k)).fold(0u64, |m, k| m | 1 << k.index());
-            apply(s, player, Move::DiscardAside(mask), chance)
+            let at = Loc::Aside(player);
+            let picked = s.kinds.slots().filter(|&k| has(k)).fold(Counts::default(), |c, k| c.with(k, s.count(at, k)));
+            let o = apply(s, player, Move::DiscardAside(mask), chance);
+            if o.moved > 0 {
+                open_each(s, steps, player, When::Discard, By::effect(player).put(Spot::Discard), &picked);
+            }
+            o
         }
         Step::ShuffleAsideIntoDeck { player } => apply(s, player, Move::ShuffleAsideIntoDeck, chance),
         Step::DeckToDiscard { player } => apply(s, player, Move::DeckToDiscard, chance),

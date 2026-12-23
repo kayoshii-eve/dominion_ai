@@ -40,7 +40,7 @@ use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
 use crate::ids::{CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State};
-use crate::turn::{Flag, Phase, TurnKind};
+use crate::turn::{Flag, Phase, TurnKind, When};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
@@ -142,6 +142,12 @@ impl<const N: usize> Hidden for Mask<'_, N> {
         }
     }
 
+    fn discarded(&mut self, owner: Player, _when: When, card: &mut Slot) {
+        if !sees_as(self.s, self.viewer, owner) {
+            *card = HIDDEN;
+        }
+    }
+
     fn unreached(&mut self, _what: &'static str) {
         self.unreached = self.unreached.saturating_add(1);
     }
@@ -157,6 +163,9 @@ impl<const N: usize> Mask<'_, N> {
     /// zero-sized, so none holds a card. Reads the places that hold each record on the way:
     /// masking changes no handle.
     fn frames(&mut self, masked: &mut State) {
+        for p in [Player::P0, Player::P1].into_iter().filter(|&p| !sees_as(self.s, self.viewer, p)) {
+            crate::turn::hide_waiting_discards(&mut masked.stack, p);
+        }
         for f in masked.stack.as_mut_slice() {
             f.hidden(self);
         }
@@ -443,6 +452,35 @@ impl Hidden for Fill<'_, '_, '_> {
     fn unreached(&mut self, _what: &'static str) {}
 }
 
+/// Gives each window about a card of a discard whose cards the viewer did not see one of the cards
+/// dealt to that discard pile whose own trigger the window offers. A deal without one leaves the
+/// window no choice, and `Observation::determinize` deals again.
+struct Discarded<'a, 'c> {
+    s: &'a State,
+    viewer: Player,
+    deal: &'a mut Dealer<'c>,
+}
+
+impl Hidden for Discarded<'_, '_> {
+    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
+
+    fn discarded(&mut self, owner: Player, when: When, card: &mut Slot) {
+        if sees_as(self.s, self.viewer, owner) {
+            return;
+        }
+        let there = self.s.zones.own[owner.index()].discard;
+        let mut acting = Counts::default();
+        for (k, n) in there.iter().filter(|&(k, _)| crate::turn::own_trigger(self.s, k, when).is_some()) {
+            acting = acting.with(k, n);
+        }
+        if acting.total() > 0 {
+            *card = self.deal.one(self.s, owner, &mut acting);
+        }
+    }
+
+    fn unreached(&mut self, _what: &'static str) {}
+}
+
 impl Observation {
     pub fn viewer(&self) -> Player {
         self.viewer
@@ -516,6 +554,11 @@ impl Observation {
         s.zones.waiting.as_mut_slice().sort_unstable();
         deal.positions(&mut s, o, v, &mut left);
         s.zones.own[o.index()].deck.pool = left;
+        let mut stack = s.stack;
+        for f in stack.as_mut_slice() {
+            f.hidden(&mut Discarded { s: &s, viewer: v, deal: &mut deal });
+        }
+        s.stack = stack;
         s
     }
 

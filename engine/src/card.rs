@@ -39,7 +39,7 @@ use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
-use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
+use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TakeTo, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
@@ -72,6 +72,9 @@ pub(crate) trait Behavior: Sized + 'static {
     const ONCE_PER_GAME: bool = false;
     /// Event: can be bought once in each turn (Desperation).
     const ONCE_PER_TURN: bool = false;
+    /// Where the card is gained when the effect that gains it names no place, a purchase too (Den of
+    /// Sin). In a possessed turn the possessor gains it there.
+    const GAINED_TO: GainTo = GainTo::Discard;
     /// Way: what using it instead of a card's instructions does. Receives the play's `Me`.
     const WAY: Option<PlayFn<Self>> = None;
     /// Trait: how it changes the cards of its pile.
@@ -246,6 +249,10 @@ pub(crate) struct Fired {
     pub(crate) moved: Option<Slot>,
     /// `Gain`: the player who gained the card bought it (Haggler, Hoard).
     pub(crate) bought: bool,
+    /// The moved card still lies where the move put it, so an effect of this window can take it
+    /// (`Plan::take_moved`). What moves it wants this (`Behavior::WANTS`): the second of two such
+    /// effects finds it gone.
+    pub(crate) lies: bool,
     /// The called card in play, for a Reserve card the engine called from the Tavern mat: its
     /// own record, not a play (calling is not playing).
     pub(crate) me: Option<Me>,
@@ -681,6 +688,37 @@ impl<'a, C> Plan<'a, C> {
     /// else that acts on a gain does.
     pub(crate) fn gain_plain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
         self.step(Step::Gain { player: p, card, to, own: false, bought: false })
+    }
+
+    /// `p` gains `card` from the trash, a gain like any other (Lurker, Graverobber). Nothing when no
+    /// copy is there.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
+    pub(crate) fn gain_from_trash(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::GainFromTrash { player: p, card, to })
+    }
+
+    // --- The card a window is about: just gained, trashed or discarded. --------------------
+    //
+    // For a hook that a window runs (a trigger, a pending effect), and for the answer to a question
+    // it asked. The engine finds the card, and nothing happens once it has left the place its move
+    // put it: `Fired::lies` says so beforehand. Whose card it is, the engine knows too: the
+    // possessor's in a possessed turn. Both players see the card and where it goes.
+
+    /// Puts it on top of its player's deck, or into the hand, the trash (its trash window opens) or
+    /// a waiting effect's group.
+    pub(crate) fn take_moved(&mut self, to: TakeTo) -> Did<'_, 'a, C> {
+        self.step(Step::TakeMoved { to })
+    }
+
+    /// Its player plays it from there. The card must be one that can be played.
+    #[allow(dead_code, reason = "made by a verb no card uses yet")]
+    pub(crate) fn play_moved(&mut self) -> Did<'_, 'a, C> {
+        self.step(Step::PlayMoved)
+    }
+
+    /// Shows it, in the discard pile (Tunnel). `play_moved` shows it by itself.
+    pub(crate) fn reveal_moved(&mut self) -> Did<'_, 'a, C> {
+        self.step(Step::RevealMoved)
     }
 
     pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
@@ -1449,6 +1487,10 @@ macro_rules! registry {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ONCE_PER_TURN ),* }
             }
 
+            pub(crate) fn gained_to(self) -> $crate::turn::GainTo {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::GAINED_TO ),* }
+            }
+
             pub(crate) fn trait_rule(self) -> Option<$crate::card::TraitRule> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRAIT ),* }
             }
@@ -1556,7 +1598,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
     pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
-    pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};
+    pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TakeTo, TurnKind, When};
     pub(crate) use crate::zones::{Group, Loc};
 }
 

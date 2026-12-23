@@ -772,6 +772,13 @@ pub(crate) enum Move {
     LookDiscard,
     /// Supply to discard pile, hand or deck top. Public.
     Gain(Slot, GainTo),
+    /// Trash to where the gain puts it. Public.
+    GainFromTrash(Slot, GainTo),
+    /// The card a move has just put at the first place, which everybody saw, to the second. Public.
+    TakeMoved(Slot, Loc, Loc),
+    /// A card in the discard pile, one of several that went there at once, becomes seen by both; it
+    /// stays. Public. One call marks at most one copy, as `Reveal`.
+    RevealDiscarded(Slot),
     /// Any zone to the trash. Public. In a possessed turn (`controller` is not `owner`), the
     /// owner's cards go to `Loc::PossessedTrash` instead (Dominion-Alchemy-Rules p.5); so for
     /// every verb that trashes.
@@ -916,6 +923,9 @@ impl Move {
             | Move::ShownToHand(..)
             | Move::RevealDiscard
             | Move::Gain(..)
+            | Move::GainFromTrash(..)
+            | Move::TakeMoved(..)
+            | Move::RevealDiscarded(_)
             | Move::Trash(..)
             | Move::Discard(..)
             | Move::RevealTopdeck(_)
@@ -1142,13 +1152,25 @@ impl Zones {
                 }
                 did(o.discard.total(), None)
             }
-            Move::Gain(card, to) => {
+            Move::Gain(card, to) | Move::GainFromTrash(card, to) => {
                 let to = match to {
                     GainTo::Discard => Loc::Discard(p),
                     GainTo::Hand => Loc::Hand(p),
                     GainTo::DeckTop => Loc::Deck(p),
                 };
-                self.mv(Loc::Supply, card, to, l, pick)
+                let from = if matches!(m, Move::Gain(..)) { Loc::Supply } else { Loc::Trash };
+                self.mv(from, card, to, l, pick)
+            }
+            Move::TakeMoved(card, from, to) => self.mv(from, card, to, l, pick),
+            Move::RevealDiscarded(card) => {
+                let o = &mut self.own[p.index()];
+                if o.discard.get(card) == 0 {
+                    return NONE;
+                }
+                if o.discard_seen.get(card) == 0 {
+                    o.discard_seen.add(card);
+                }
+                did(1, Some(card))
             }
             Move::Trash(card, from) => self.mv(from, card, trash_for(p, controller, from.owner()), l, pick),
             Move::Discard(card, from) => self.mv(from, card, Loc::Discard(p), l, pick),
@@ -4061,7 +4083,10 @@ mod tests {
         TopToWaiting,
         SelectedToWaiting,
         ReturnGroup,
-        StrandGroup
+        StrandGroup,
+        GainFromTrash,
+        TakeMoved,
+        RevealDiscarded
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -4215,6 +4240,20 @@ mod tests {
                         Move::DiscardToDeckShown(k, 1 + self.below(3) as u8)
                     }
                 }
+                "GainFromTrash" => match self.one_of(&self.present(Loc::Trash)) {
+                    Some(k) => Move::GainFromTrash(k, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)]),
+                    None => return false,
+                },
+                "TakeMoved" => {
+                    let from = [Loc::DiscardTop(p), Loc::Hand(p), Loc::Trash][self.below(3)];
+                    let to = [Loc::Deck(p), Loc::Hand(p), Loc::Waiting(Group::haven(p))][self.below(3)];
+                    let Some(k) = self.one_of(&self.present(from)) else { return false };
+                    Move::TakeMoved(k, from, to)
+                }
+                "RevealDiscarded" => match self.one_of(&self.present(Loc::Discard(p))) {
+                    Some(k) => Move::RevealDiscarded(k),
+                    None => return false,
+                },
                 "AsideToHand" => match self.one_of(&self.present(Loc::Aside(p))) {
                     Some(k) => Move::AsideToHand(k),
                     None => return false,
@@ -4411,6 +4450,9 @@ mod tests {
                     Move::Gain(any(self, Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)])
                 }
                 "Inherit" => Move::Inherit(any(self, Loc::Supply)?),
+                "GainFromTrash" => Move::GainFromTrash(any(self, Loc::Trash)?, GainTo::Hand),
+                "TakeMoved" => Move::TakeMoved(any(self, Loc::Discard(p))?, Loc::DiscardTop(p), Loc::Deck(p)),
+                "RevealDiscarded" => Move::RevealDiscarded(any(self, Loc::Discard(p))?),
                 "Trash" | "Discard" => {
                     let from = self.zone(p);
                     let k = any(self, from)?;
@@ -4685,6 +4727,9 @@ mod tests {
                 "RevealDiscard" => Move::RevealDiscard,
                 "LookDiscard" => Move::LookDiscard,
                 "Gain" => Move::Gain(card, to),
+                "GainFromTrash" => Move::GainFromTrash(card, to),
+                "TakeMoved" => Move::TakeMoved(card, at, Loc::Deck(p)),
+                "RevealDiscarded" => Move::RevealDiscarded(card),
                 "Trash" => Move::Trash(card, at),
                 "Discard" => Move::Discard(card, at),
                 "Topdeck" => Move::Topdeck(card),
@@ -4837,7 +4882,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 40] = [
+    const TWO_WORLD_VERBS: [&str; 42] = [
         "TopToWaiting",
         "SelectAside",
         "ReturnGroup",
@@ -4878,11 +4923,15 @@ mod tests {
         "Return",
         "Strand",
         "ToTavern",
+        "TakeMoved",
+        "RevealDiscarded",
     ];
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 17] = [
+    const SHOWS_ITS_CARD: [&str; 19] = [
+        "TakeMoved",
+        "RevealDiscarded",
         "Reveal",
         "RevealTop",
         "RevealInPlace",
@@ -4962,6 +5011,11 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(self.one_in(hand)?),
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?, 1),
+                "TakeMoved" => {
+                    let from = [hand, Loc::DiscardTop(P0)][at % 2];
+                    Move::TakeMoved(self.one_in(from)?, from, Loc::Deck(P0))
+                }
+                "RevealDiscarded" => Move::RevealDiscarded(self.one_in(Loc::Discard(P0))?),
                 "SetAside" => Move::SetAside(self.one_in(hand)?),
                 "ToTavern" => Move::ToTavern(self.one_in(hand)?),
                 "AsideToHand" => Move::AsideToHand(self.one_in(Loc::Aside(P0))?),

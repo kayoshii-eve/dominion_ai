@@ -63,8 +63,9 @@ impl Triggers {
 #[derive(Clone, Debug, Default)]
 pub(super) struct TriggerRecord {
     pub(super) counts: Triggers,
-    /// Triggers due by the log: when trashed, when gained, by the player each acts for.
-    due: [[u64; Player::COUNT]; 2],
+    /// Triggers due by the log: when trashed, when gained, and when discarded those that were shown,
+    /// by the player each acts for.
+    due: [[u64; Player::COUNT]; 3],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
     unasked: [[i64; Player::COUNT]; 4],
     /// The next Port the player gains is a second one.
@@ -85,7 +86,7 @@ impl TriggerRecord {
     pub(super) fn of(s: &State) -> Option<TriggerRecord> {
         let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
         cards
-            .chain([id::COIN_OF_THE_REALM])
+            .chain([id::COIN_OF_THE_REALM, id::TUNNEL])
             .any(|c| s.slot_of(c).is_some())
             .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
     }
@@ -154,6 +155,7 @@ impl TriggerRecord {
                 Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis => {
                     self.trashed(before, *player, cards);
                 }
+                Verb::RevealDiscarded => self.due[2][player.index()] += 1,
                 Verb::Gain => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
                     self.gained(*player, c, city.into());

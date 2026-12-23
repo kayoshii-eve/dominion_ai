@@ -6502,7 +6502,7 @@ mod tests {
         g.action_phase();
         let s = g.s;
         let moved = |player, verb, c| Entry::Moved { player, verb, count: 1, cards: vec![c], top: None };
-        let fired = |own_fired| Measure { own_fired, ..Measure::default() };
+        let fired = |[t, g]: [[u64; 2]; 2]| Measure { own_fired: [t, g, [0; 2]], ..Measure::default() };
         let says = |log: &[Entry], own| {
             let mut r = TriggerRecord::of(&s).expect("a game with the cards");
             r.differs(&s, &s, log, &fired(own), false).unwrap_or_default()
