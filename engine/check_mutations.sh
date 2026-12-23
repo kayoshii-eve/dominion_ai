@@ -1845,10 +1845,10 @@ expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
 
 # Listeners for the turn (m2-k-l1): the marks of an event, the purchase, and the three cards.
 expect each_listener_acts_twice "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 2 * e.count as u8;/'" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 2 * e.count as u8;/'" \
   "cards::prosperity::hoard::"
 expect equal_listeners_act_as_one "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 1;/'" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 1;/'" \
   "cards::prosperity::collection::"
 expect marks_shared_by_the_windows_of_one_move "test result: FAILED" \
   "edit src/turn.rs 's/stack\.swap\(i - 1, top - 1\);//'" \
@@ -1874,6 +1874,21 @@ expect collection_hears_victory_cards "test result: FAILED" \
 expect listener_record_owes_one_act_a_card "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.owed\[i\] \+= self\.made\[i\];/self.owed[i] += self.made[i].min(1);/'" \
   "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_nothing "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);/let _ = gold;/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect a_chosen_hoard_effect_gains_twice "after buying" \
+  "edit src/cards/prosperity/hoard.rs 's/(h\.plan\(\)\.gain\(f\.player, gold, GainTo::Discard\);)/\$1 \$1/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect haggler_s_card_goes_to_the_hand "not onto the discard pile" \
+  "edit src/cards/hinterlands/haggler.rs 's/card, GainTo::Discard\);/card, GainTo::Hand);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+expect lost_city_waits_after_any_game_with_a_listener "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.made != \[0; 3\] \|\| log/true || log/'" \
+  "the_trigger_record_reports_each_difference"
+expect a_listening_row_without_its_column "Haggler: no on_gain" \
+  "edit src/setup.rs 's/(row\(id::HAGGLER[^\n]*?)\.on_gain\(\d+\)/\$1/'" \
+  "each_listening_row_has_the_column_of_its_window"
 
 # Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
 # self-check's recount.
