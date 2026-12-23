@@ -1,6 +1,6 @@
 # Cornucopia と Guilds の札（第2版、全32種）
 
-2人戦の対局に入る札を全部扱う。王国の札 26 種（Cornucopia 13 種、Guilds 13 種）と、Joust が配る Reward 6 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。エンジンが動かすのは Advisor、Carnival、Fairgrounds、Hamlet、Horn of Plenty、Hunting Party、Jester、Menagerie、Remake、Shop、Soothsayer の 11 種である。コストと種別は `data/cards/cornucopia/` と `data/cards/guilds/` による。コストの後の「+」は過払いができる印、「*」は購入できない印である。
+2人戦の対局に入る札を全部扱う。王国の札 26 種（Cornucopia 13 種、Guilds 13 種）と、Joust が配る Reward 6 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。エンジンが動かすのは Advisor、Baker、Carnival、Fairgrounds、Hamlet、Horn of Plenty、Hunting Party、Jester、Menagerie、Remake、Shop、Soothsayer の 12 種である。コストと種別は `data/cards/cornucopia/` と `data/cards/guilds/` による。コストの後の「+」は過払いができる印、「*」は購入できない印である。
 
 出典は `CornucopiaGuilds-2024`（`sources/rulebooks/` の、この2拡張の 2024 年の版の英語ルールブック）で、「p.N」はその PDF の N ページ目である。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。ルールブックにない規則の変更は、ユーザーが提供したか統括が取得した日本語のドミニオン wiki の 2022 年版エラッタのページ（2026-05-06 の版。以下「2022 年のエラッタのページ」）による。ほかに、同じ wiki の 2019 年と 2021 年の変更のページ、Possession のページ（2026-11-14 の版。以下「Possession のページ」）、人狼と寄付のページを使う所で引く。どれもリポジトリには入れない。カードの文面は写さず、私たちの言葉で書いた。出典で決まらない読みは「読み」と書き、[未決の質問](../open-questions.md) にしたものは ID を添える。
 

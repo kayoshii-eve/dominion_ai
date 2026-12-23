@@ -60,7 +60,7 @@ def bullets(path: Path, heading: str) -> list[str]:
     return [line for line in section.splitlines() if line.startswith("- ")]
 
 
-def test_the_list_of_what_version_4_does_not_carry_is_the_readmes():
+def test_the_list_of_what_version_5_does_not_carry_is_the_readmes():
     """The README and the design document name the same seven groups, each by the same engine
     types: a group added to one and not the other fails here."""
     readme = bullets(README, "### What encoding version 5 does not carry")

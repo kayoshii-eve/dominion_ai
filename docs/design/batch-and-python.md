@@ -383,7 +383,7 @@ Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数>
 
 ## 版 5 が持たないもの
 
-README の「What encoding version 4 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_4_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
+README の「What encoding version 5 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_5_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
 - ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印と、Highway がこのターンにコストを下げた幅（`cheaper`）。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
 - トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room、King's Court、King's Cache）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す王国カードでは、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe、Barge、Rope、Longship、Enlarge、Dungeon、Amulet が待っている項目を作る。Way of the Squirrel も、ターンの終わりの引きを待つ項目を作る。
