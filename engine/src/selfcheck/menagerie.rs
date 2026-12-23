@@ -10,7 +10,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::{Heir, State};
-use crate::turn::{EngineFrame, Phase, TurnKind, When};
+use crate::turn::{EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play};
 use crate::zones::Loc;
 
@@ -220,7 +220,10 @@ impl MenagerieRecord {
             return Some(format!("Scrap picks to go by the record: {:?}, asked: {picking}", self.scrap));
         }
         let held = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
-        if !way_waits && held != self.pile {
+        // Supplies and Paddock are counted once for all they gain, and a gain's window can ask
+        // before the later Horses leave.
+        let to_come = horses_to_come(s);
+        if !way_waits && held.map(|n| n.saturating_sub(to_come)) != self.pile {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let gives = self.gives.take()?;
@@ -264,4 +267,20 @@ fn more_from_outside(s: &State) -> bool {
         }
         _ => false,
     })
+}
+
+/// The Horses the record has counted that are still in the pile: one for each time Supplies is
+/// still to follow its instructions, two for Paddock, and each Horse gain the engine has planned.
+fn horses_to_come(s: &State) -> u8 {
+    let horse = s.slot_of(id::HORSE);
+    let to_come = |f: &Frame| match f {
+        Frame::Engine(EngineFrame::Playing { me, follow, .. }) => match s.id(me.card()) {
+            id::SUPPLIES => *follow,
+            id::PADDOCK => 2 * follow,
+            _ => 0,
+        },
+        Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => u8::from(Some(*card) == horse),
+        _ => 0,
+    };
+    s.stack.as_slice().iter().map(to_come).sum()
 }

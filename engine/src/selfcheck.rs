@@ -6929,6 +6929,44 @@ mod tests {
         assert_eq!(game.plays.get(&id::PADDOCK), Some(&1));
     }
 
+    /// Supplies on the Reckless pile and Paddock are counted once for all the Horses they gain,
+    /// and a gain's window (Collection's) asks while later ones are still in the pile. No card run
+    /// here returns to the Action phase, so the test does, for a Paddock under a Collection.
+    #[test]
+    fn horses_still_to_gain_are_left_out_while_a_window_asks() {
+        use crate::selfcheck::kit::*;
+        let (supplies, paddock, collection) = (id::SUPPLIES, id::PADDOCK, id::COLLECTION);
+        let run = |card_: CardId, reckless: bool| {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", card_.name())] } else { &[] };
+            let landscapes: &[&str] = if reckless { &["Reckless"] } else { &[] };
+            let mut g = Game::traits(&["Supplies", "Paddock", "Collection"], landscapes, on);
+            g.arrange(P0, &[collection, card_], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+            game.failure = None; // the arranged cards are not those a game starts with
+            let mut steps = Steps::measuring();
+            let mut step = |g: &mut Game, c: Choice| {
+                game.step(&mut g.s, c, &mut g.rng, &mut steps);
+                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", card_.name());
+            };
+            if card_ == paddock {
+                step(&mut g, Choice::Stop);
+                step(&mut g, card(collection));
+                g.action_phase();
+            } else {
+                step(&mut g, card(collection));
+            }
+            step(&mut g, card(card_));
+            while g.asks().is_some_and(|(_, _, pause)| pause == 1) {
+                let listener = g.legal()[0];
+                step(&mut g, listener);
+            }
+        };
+        run(supplies, true);
+        run(paddock, false);
+        run(paddock, true);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)

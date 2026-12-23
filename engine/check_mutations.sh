@@ -1771,6 +1771,12 @@ expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED
 expect report_tells_two_games_of_one_failure_apart "test result: FAILED" \
   "edit src/selfcheck.rs 's/words\(a\) == words\(b\)/a == b/'" \
   "a_report_names_the_first_game_of_each_distinct_failure"
+expect horse_record_leaves_no_later_pass_of_supplies "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/id::SUPPLIES => \*follow,/id::SUPPLIES => 0,/'" \
+  "horses_still_to_gain_are_left_out_while_a_window_asks"
+expect horse_record_leaves_no_planned_gain "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/u8::from\(Some\(\*card\) == horse\)/u8::from(Some(*card) != horse)/'" \
+  "horses_still_to_gain_are_left_out_while_a_window_asks"
 
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
