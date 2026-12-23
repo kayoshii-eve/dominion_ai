@@ -40,7 +40,7 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
   - Corsair: 次のターンの1枚も、相手の財宝の廃棄もなくなる（コルセアのページ）。
   - Blockade: 脇の札は脇に置かれたままになり、手札に戻らない。相手は Curse を獲得しなくなる。脇の札は持ち主の札として終了時に数える（封鎖のページ）。
   - Caravan と、ほかの Duration の次のターンの効果も失う。Outpost の追加ターンも失うと読む（一般の決まりの当てはめで、Outpost を名指しする出典はない）。
-- エンジンが今動かす札には、場の Caravan や Outpost を動かすものがない。場から札を動かすのは、自分を酒場マットに置く Ratcatcher と Royal Carriage だけである。エンジンは、札が場を離れても登録済みの保留効果を消さないので（`engine/src/zones.rs` の `release`。コードを読んだだけで実行していない）、場の札を動かすカードや Way を加える時は、この決まりを実装する。
+- エンジンは、札が場を離れても登録済みの保留効果を消さない（`engine/src/zones.rs` の `release`）。場の Duration を動かせるのは Way of the Horse と Way of the Butterfly だけで、消し残しは、札を使い直す札が同じ Duration を2回使い、片方を自分の指示で、もう片方をこの Way で使った時に起きる。そこでエンジンは、王国に Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage）があると、この2つの Way を準備で拒む（`setup.rs`）。拒否を外すには、保留効果の項目が札ごとの登録の数を持つ必要がある（[kernel-extensions.md](../../design/kernel-extensions.md) の `times`）。場の札を動かすほかのカードを加える時は、この決まりを実装する。
 
 ### 次のターンの始めの効果
 
