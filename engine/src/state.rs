@@ -32,7 +32,8 @@ pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 
 /// One game. `Copy`, so `let b = a;` is the whole-state clone and it is a `memcpy`. A caller that
 /// copies many states into the same place (a search) writes `b.clone_from(&a)`: the same value,
-/// without the frames of the stack that neither state uses, half of the bytes.
+/// without the frames of the stack, the waiting cards and the group effects that neither state
+/// uses, more than half of the bytes.
 ///
 /// No field owns heap memory, enforced by the derive: a `Vec` or `Box` field is not `Copy`.
 /// No field holds a random generator or a deck order: every random outcome is pulled from the
@@ -68,10 +69,10 @@ impl Clone for State {
     fn clone_from(&mut self, from: &State) {
         let State { kinds, zones, turn, extra, pending, stack, landscapes, fate, tokens, rules, result } = from;
         self.kinds = *kinds;
-        self.zones = *zones;
+        self.zones.copy_live(zones);
         self.turn = *turn;
         self.extra = *extra;
-        self.pending = *pending;
+        self.pending.copy_live(pending);
         self.stack.copy_live(stack);
         self.landscapes = *landscapes;
         self.fate = *fate;
@@ -753,6 +754,13 @@ impl Pending {
             "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
         );
         self.listeners.push(Listener { player, when, policy, count: 1, hosts, frame });
+    }
+
+    /// `*self = *from`, writing of the groups only the items live in one of the two.
+    fn copy_live(&mut self, from: &Pending) {
+        let Pending { listeners, groups } = from;
+        self.listeners = *listeners;
+        self.groups.copy_live(groups);
     }
 
     /// Every in-play card a pending effect keeps in play.

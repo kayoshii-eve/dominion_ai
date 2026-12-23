@@ -1892,6 +1892,12 @@ expect the_order_of_equal_groups_unasked "test result: FAILED" \
 expect a_numbered_group_keeps_the_marks_of_a_hidden_leaver "test result: FAILED" \
   "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);/if group == Group::haven(p) { self.forget_waiting(group, p.other()); }/'" \
   "which_card_came_back_is_hidden_from_the_other_player"
+expect a_copy_keeps_the_target_s_waiting_cards "test result: FAILED" \
+  "edit src/zones.rs 's/self\.waiting\.copy_live\(waiting\);/let _ = waiting;/'" \
+  "a_copy_over_longer_and_shorter_tables_is_equal"
+expect a_copy_keeps_the_target_s_groups "test result: FAILED" \
+  "edit src/state.rs 's/self\.groups\.copy_live\(groups\);/let _ = groups;/'" \
+  "a_copy_over_longer_and_shorter_tables_is_equal"
 expect a_group_outlives_its_duration "test result: FAILED" \
   "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
   "the_group_of_an_archive_that_left_play_stays_aside"

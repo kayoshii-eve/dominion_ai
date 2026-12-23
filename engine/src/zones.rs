@@ -1880,6 +1880,17 @@ impl Zones {
         did(1, Some(card))
     }
 
+    /// `*self = *from`, writing of the waiting cards only the items live in one of the two.
+    pub(in crate::kernel) fn copy_live(&mut self, from: &Zones) {
+        let Zones { own, supply, trash, play, kept_aside, waiting } = from;
+        self.own = *own;
+        self.supply = *supply;
+        self.trash = *trash;
+        self.play = *play;
+        self.kept_aside = *kept_aside;
+        self.waiting.copy_live(waiting);
+    }
+
     /// The lowest number, from 1, of a group of `p` that holds no card. A play's effect waits
     /// only while its group holds one, so no pending effect names a number this returns.
     pub(in crate::kernel) fn free_group(&self, p: Player) -> Group {

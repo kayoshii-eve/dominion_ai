@@ -298,4 +298,20 @@ mod tests {
         });
         alike(P1, worlds, 3, playing(&[id::CARAVAN]));
     }
+
+    /// `State::clone_from` writes only the live items of the two set-aside tables: the target
+    /// equals the source whether it held more of them or fewer.
+    #[test]
+    fn a_copy_over_longer_and_shorter_tables_is_equal() {
+        let empty = ready(&[id::GEAR, id::ESTATE], &[]);
+        let mut full = ready(&[id::GEAR, id::ESTATE], &[]);
+        full.play(id::GEAR);
+        full.play(id::ESTATE);
+        full.close(id::GEAR);
+        for (from, over) in [(&empty, &full), (&full, &empty)] {
+            let mut s = over.s;
+            s.clone_from(&from.s);
+            assert!(s == from.s);
+        }
+    }
 }
