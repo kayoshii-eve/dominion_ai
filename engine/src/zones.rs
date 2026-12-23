@@ -854,7 +854,7 @@ pub(crate) enum Move {
     TopToWaiting(Group),
     /// The selected cards of `from`, the player's hand or cards in play, to a group, face down.
     /// Owner from hand; which cards left play is public.
-    SelectedToWaiting(Loc, Group),
+    SelectedToWaiting(Loc, HostSet, Group),
     /// Every card of a group to hand. Owner: the other player's marks go with the cards.
     ReturnGroup(Group),
     /// Every card of a group to those no effect brings back. Owner, as `ReturnGroup`.
@@ -885,7 +885,7 @@ impl Move {
 
     pub(crate) fn vis(self) -> Vis {
         match self {
-            Move::SelectedToWaiting(Loc::InPlay(_), _) => Vis::Public,
+            Move::SelectedToWaiting(Loc::InPlay(_), ..) => Vis::Public,
             Move::Draw
             | Move::Look(_)
             | Move::LookDiscard
@@ -1208,7 +1208,12 @@ impl Zones {
                 self.mv(at, card, Loc::Hand(p), l, pick)
             }
             Move::TopToWaiting(group) => self.from_deck(p, 0, Loc::Waiting(group), l, pick),
-            Move::SelectedToWaiting(from, group) => self.many(p, from, Loc::Waiting(group), l, pick),
+            Move::SelectedToWaiting(from, hosts, group) => {
+                if let Loc::InPlay(_) = from {
+                    self.settle_leaving(p, hosts);
+                }
+                self.many(p, from, Loc::Waiting(group), l, pick)
+            }
             Move::ReturnGroup(group) => self.empty_group(group, Loc::Hand(p), l, pick),
             Move::StrandGroup(group) => self.empty_group(group, Loc::Stranded(p), l, pick),
             Move::LookMat(at) => {
@@ -2313,6 +2318,21 @@ impl Zones {
     /// A live record that can lose its identity (not `pinned`), the lowest slot first.
     fn settleable(&self, pending_hosts: HostSet) -> Option<usize> {
         self.play.live.minus(self.pinned(pending_hosts)).first()
+    }
+
+    /// Of several copies of a selected card in play, one that nothing keeps there is taken first
+    /// (Q-0351): settles that many of `p`'s records that would leave at Clean-up, and `take`
+    /// takes a settled card before a record.
+    fn settle_leaving(&mut self, p: Player, hosts: HostSet) {
+        let leaving = self.leaving(p, hosts).minus(self.play.busy);
+        let selected = self.own[p.index()].selected;
+        for (card, n) in selected.iter() {
+            let wanted = n.saturating_sub(self.play.settled[p.index()].get(card));
+            let copies: HostSet = leaving.iter().filter(|&ix| self.play.cards[ix].card == card).collect();
+            for ix in copies.iter().take(wanted as usize) {
+                self.settle(ix);
+            }
+        }
     }
 
     /// The record's card stays in play as a count, without identity.
@@ -4192,7 +4212,7 @@ mod tests {
                     if self.fx.z.selected(p).total() == 0 {
                         return false;
                     }
-                    Move::SelectedToWaiting(from, Group::haven(p))
+                    Move::SelectedToWaiting(from, HostSet::default(), Group::haven(p))
                 }
                 "ReturnGroup" if self.fx.z.size(Loc::Waiting(Group::haven(p))) > 0 => {
                     Move::ReturnGroup(Group::haven(p))
@@ -4302,7 +4322,7 @@ mod tests {
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
                 "Shuffle" if z.size(Loc::Discard(p)) == 0 => Move::Shuffle,
                 "TopToWaiting" if deck == 0 => Move::TopToWaiting(Group::haven(p)),
-                "SelectedToWaiting" => Move::SelectedToWaiting(Loc::Hand(p), Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(Loc::Hand(p), HostSet::default(), Group::haven(p)),
                 "ReturnGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::ReturnGroup(Group::haven(p)),
                 "StrandGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::StrandGroup(Group::haven(p)),
                 "Gain" => {
@@ -4610,7 +4630,7 @@ mod tests {
                 "LookMat" => Move::LookMat(Loc::VillageMat(p)),
                 "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
                 "TopToWaiting" => Move::TopToWaiting(Group::haven(p)),
-                "SelectedToWaiting" => Move::SelectedToWaiting(at, Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(at, HostSet::default(), Group::haven(p)),
                 "ReturnGroup" => Move::ReturnGroup(Group::haven(p)),
                 "StrandGroup" => Move::StrandGroup(Group::haven(p)),
                 "enter_play" => return None,
@@ -4897,7 +4917,7 @@ mod tests {
                         return None;
                     }
                     self.select_some(hand, 1 + u16::from(n) % total.min(2));
-                    Move::SelectedToWaiting(hand, Group::haven(P0))
+                    Move::SelectedToWaiting(hand, HostSet::default(), Group::haven(P0))
                 }
                 "ReturnGroup" => Move::ReturnGroup(Group::haven(P0)),
                 "StrandGroup" => Move::StrandGroup(Group::haven(P0)),

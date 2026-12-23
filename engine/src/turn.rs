@@ -2362,7 +2362,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::SetAsideSelected { from, group } => {
             let player = group.owner();
-            let o = apply(s, player, Move::SelectedToWaiting(from, group), chance);
+            let hosts = s.pending.hosts();
+            let o = apply(s, player, Move::SelectedToWaiting(from, hosts, group), chance);
             s.zones.clear_selected(player);
             o
         }

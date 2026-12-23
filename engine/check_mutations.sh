@@ -1874,6 +1874,9 @@ expect archive_sets_aside_two "test result: FAILED" \
 expect crypt_takes_a_duration "test result: FAILED" \
   "edit src/cards/nocturne/crypt.rs 's/ && !types\.has\(Types::DURATION\)//'" \
   "cards::nocturne::crypt::"
+expect crypt_takes_a_kept_copy_first "test result: FAILED" \
+  "edit src/zones.rs 's/self\.settle_leaving\(p, hosts\);/let _ = (hosts, Self::settle_leaving);/'" \
+  "of_two_copies_it_takes_first_the_one_nothing_keeps"
 expect a_group_gives_twice_in_a_turn "test result: FAILED" \
   "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
   "one_card_comes_at_once_and_one_at_each_of_the_next_two_turns"

@@ -190,6 +190,28 @@ mod tests {
         assert_eq!([id::CRYPT, id::ASTROLABE].map(|c| g.count(Loc::InPlay(P0), c)), [0, 0]);
     }
 
+    /// Q-0351: of two King's Caches, the one that played the Astrolabe stays with it, and the
+    /// Crypt takes the other, whichever was played first.
+    #[test]
+    fn of_two_copies_it_takes_first_the_one_nothing_keeps() {
+        for treasures in [[id::ASTROLABE, id::GOLD], [id::GOLD, id::ASTROLABE]] {
+            let mut g = Game::new(&["Crypt", "Astrolabe", "King's Cache"]);
+            let hand = [id::CRYPT, id::KINGS_CACHE, id::KINGS_CACHE, id::ASTROLABE, id::GOLD];
+            g.arrange(P0, &hand, &[id::COPPER; 16], &[], &[]);
+            g.until(P0, Phase::Treasure);
+            for t in treasures {
+                g.play(id::KINGS_CACHE);
+                g.play(t);
+            }
+            g.until(P0, Phase::Night);
+            g.play(id::CRYPT);
+            g.play(id::KINGS_CACHE);
+            g.close(id::CRYPT);
+            g.next_turn();
+            assert_eq!(g.count(Loc::InPlay(P0), id::KINGS_CACHE), 1, "{treasures:?}");
+        }
+    }
+
     /// Which Treasures went under is public, and which comes back is not: the worlds take
     /// different cards.
     #[test]
