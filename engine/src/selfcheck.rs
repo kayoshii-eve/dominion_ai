@@ -6487,6 +6487,131 @@ mod tests {
         assert!(!record.shown_stays_known(&g.s, &log), "forgotten in the hand");
     }
 
+    /// The cards of two of the lists joined here, met for the first time: each pair played by hand,
+    /// with the self-check's records over the same play.
+    fn paired(g: kit::Game, script: &[Choice]) -> kit::Game {
+        let (game, _) = checked(g, script, 1);
+        assert_eq!(game.failure, None);
+        let mut played = g;
+        script.iter().for_each(|&c| played.step(c));
+        played
+    }
+
+    #[test]
+    fn barbarian_and_modify_with_what_answers_a_trash() {
+        use kit::{Game, P0, P1};
+        let piles = ["Barbarian", "Modify", "Rats", "Squire", "Village", "Militia"];
+        let start = |hand: &[CardId], victim: &[CardId]| {
+            let k = Kingdom::from_names(&piles, &["Tomb"]).expect("cards the loop runs");
+            let mut g = Game::of(k, Rules::default(), 17);
+            g.arrange(P0, hand, &[id::COPPER; 6], &[], &[]);
+            g.arrange(P1, &[id::ESTATE; 3], victim, &[], &[]);
+            g.action_phase();
+            g
+        };
+        // The victim trashes Rats: its owner draws and takes Tomb's token, in the order chosen, then
+        // gains a cheaper Action. Under three coins, Squire brings an Attack and a Curse.
+        let script = [id::BARBARIAN, id::RATS, id::VILLAGE].map(Choice::Card);
+        let g = paired(start(&[id::BARBARIAN], &[id::RATS, id::COPPER, id::COPPER]), &script);
+        assert_eq!((g.vp_tokens(), g.size(Loc::Hand(P1))), ([0, 1], 4));
+        assert_eq!(g.count(Loc::Discard(P1), id::VILLAGE), 1);
+        let script = [id::BARBARIAN, id::SQUIRE, id::MILITIA].map(Choice::Card);
+        let g = paired(start(&[id::BARBARIAN], &[id::SQUIRE, id::COPPER]), &script);
+        assert_eq!(g.vp_tokens(), [0, 1]);
+        let gained = [id::MILITIA, id::CURSE].map(|c| g.count(Loc::Discard(P1), c));
+        assert_eq!(gained, [1, 1]);
+        // Modify trashes the same two from the hand, then takes its card and Action.
+        let cards = [id::MODIFY, id::RATS, id::RATS].map(Choice::Card);
+        let script = [&cards[..], &[Choice::Mode(0)]].concat();
+        let g = paired(start(&[id::MODIFY, id::RATS, id::ESTATE], &[id::COPPER]), &script);
+        assert_eq!((g.vp_tokens(), g.size(Loc::Hand(P0)), g.actions()), ([1, 0], 3, 1));
+        let cards = [id::MODIFY, id::SQUIRE, id::SQUIRE, id::MILITIA].map(Choice::Card);
+        let script = [&cards[..], &[Choice::Mode(0)]].concat();
+        let g = paired(start(&[id::MODIFY, id::SQUIRE, id::ESTATE], &[id::COPPER]), &script);
+        assert_eq!((g.vp_tokens(), g.count(Loc::Discard(P0), id::MILITIA)), ([1, 0], 1));
+    }
+
+    /// Reckless has Courier follow its instructions twice: two coins, two cards discarded from the
+    /// deck and two plays from the pile. A Reckless card that Courier plays is followed twice too.
+    #[test]
+    fn courier_with_reckless() {
+        use kit::{Game, P0};
+        let start = |on: &str| {
+            let mut g = Game::traits(&["Courier", "Village", "Smithy"], &["Reckless"], &[("Reckless", on)]);
+            g.arrange(P0, &[id::COURIER], &[id::COPPER; 8], &[], &[id::VILLAGE, id::SMITHY]);
+            g.action_phase();
+            g
+        };
+        let script = [id::COURIER, id::VILLAGE, id::SMITHY].map(Choice::Card);
+        let g = paired(start("Courier"), &script);
+        assert_eq!((g.coins(), g.actions()), (2, 2));
+        assert_eq!([id::VILLAGE, id::SMITHY].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
+        let g = paired(start("Smithy"), &[id::COURIER, id::SMITHY].map(Choice::Card));
+        assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (1, 6));
+    }
+
+    /// A Lost City bought with Town's Buy draws for the other player, and an Innkeeper's draw and
+    /// discard follow a Lost City.
+    #[test]
+    fn town_and_innkeeper_with_lost_city() {
+        use kit::{card, Game, P0, P1};
+        let mut g = Game::new(&["Town", "Innkeeper", "Lost City"]);
+        g.arrange(P0, &[id::TOWN], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[id::ESTATE; 2], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        let script = [Choice::Card(id::TOWN), Choice::Mode(1)];
+        let mut after = paired(g, &script);
+        assert_eq!((after.coins(), after.buys()), (2, 2));
+        after.add_coins(3);
+        after.until(P0, Phase::Buy);
+        after.step(card(id::LOST_CITY));
+        assert_eq!(after.size(Loc::Hand(P1)), 3);
+        let mut g = Game::new(&["Town", "Innkeeper", "Lost City"]);
+        g.arrange(P0, &[id::LOST_CITY, id::INNKEEPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let script = [Choice::Card(id::LOST_CITY), Choice::Card(id::INNKEEPER), Choice::Mode(2)];
+        // The six Coppers discarded are the only choice.
+        let g = paired(g, &script);
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (1, 2));
+    }
+
+    /// Modify's gain and Barbarian's are no purchases: with a Haggler and a Hoard in play (the
+    /// Hoard played by Courier), neither brings a card with it.
+    #[test]
+    fn gains_that_are_no_purchase_wake_no_haggler_or_hoard() {
+        use kit::{Game, P0, P1};
+        let piles = ["Modify", "Barbarian", "Courier", "Haggler", "Hoard", "Village"];
+        let mut g = Game::new(&piles);
+        // Four Villages: three give the Actions, the fourth is Modify's card to trash.
+        let hand = [&[id::VILLAGE; 4][..], &[id::HAGGLER, id::COURIER, id::MODIFY, id::BARBARIAN]].concat();
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[id::HOARD]);
+        g.arrange(P1, &[id::ESTATE; 3], &[id::HAGGLER, id::COPPER], &[], &[]);
+        g.action_phase();
+        let before = [id::VILLAGE, id::VILLAGE, id::VILLAGE, id::HAGGLER, id::COURIER, id::HOARD];
+        let modify = [id::MODIFY, id::VILLAGE].map(Choice::Card);
+        let gains = [Choice::Mode(1), Choice::Card(id::DUCHY)];
+        // The victim trashes a Haggler and takes a cheaper Action.
+        let barbarian = [id::BARBARIAN, id::VILLAGE].map(Choice::Card);
+        let script = [&before.map(Choice::Card)[..], &modify, &gains, &barbarian].concat();
+        let g = paired(g, &script);
+        assert_eq!([id::DUCHY, id::GOLD].map(|c| g.count(Loc::Discard(P0), c)), [1, 0]);
+        assert_eq!(g.count(Loc::InPlay(P0), id::HOARD), 1);
+        assert_eq!(g.count(Loc::Discard(P1), id::VILLAGE), 1);
+    }
+
+    /// First Mate plays both Hunters, then draws up to six.
+    #[test]
+    fn hunter_with_first_mate() {
+        use kit::{Game, P0};
+        let mut g = Game::new(&["Hunter", "First Mate", "Village"]);
+        let top = [id::VILLAGE, id::COPPER, id::ESTATE, id::VILLAGE, id::COPPER, id::ESTATE, id::COPPER, id::COPPER];
+        g.arrange(P0, &[id::FIRST_MATE, id::HUNTER, id::HUNTER], &top, &[], &[]);
+        g.action_phase();
+        let script = [id::FIRST_MATE, id::HUNTER, id::HUNTER].map(Choice::Card);
+        let g = paired(g, &script);
+        assert_eq!((g.count(Loc::InPlay(P0), id::HUNTER), g.size(Loc::Hand(P0)), g.actions()), (2, 6, 2));
+    }
+
     /// Cards of one name that Wandering Minstrel shows lie on top in any order: they are
     /// followed, and a player who does not know them there is reported. Of two names, they are
     /// not followed.
