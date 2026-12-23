@@ -51,7 +51,7 @@ pub(super) struct AlliesRecord {
 
 /// Reckless is on the pile of `card`, so one play follows its instructions twice.
 fn reckless(s: &State, card: CardId) -> bool {
-    let on = |&(k, i): &(Slot, u8)| s.id(k) == card && s.landscape_id(i) == id::RECKLESS;
+    let on = |&(k, i): &(Slot, u8)| s.id(k) == super::columns::heading(card) && s.landscape_id(i) == id::RECKLESS;
     s.landscapes.traits.as_slice().iter().any(on)
 }
 
@@ -59,13 +59,8 @@ fn reckless(s: &State, card: CardId) -> bool {
 fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
     let pile =
         |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k);
-    s.kinds.slots().filter(|&k| pile(k) && s.count(Loc::Supply, k) > 0 && fits(k)).map(|k| s.id(k)).collect()
-}
-
-fn empty_piles(s: &State) -> usize {
-    let pile =
-        |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k);
-    s.kinds.slots().filter(|&k| pile(k) && s.count(Loc::Supply, k) == 0).count()
+    let had = |k: Slot| s.count(Loc::Supply, k) > 0 && s.zones.column(k).is_none_or(|c| c.last() == Some(&k));
+    s.kinds.slots().filter(|&k| pile(k) && had(k) && fits(k)).map(|k| s.id(k)).collect()
 }
 
 fn cards_left(s: &State, p: Player) -> u16 {
@@ -109,13 +104,13 @@ impl AlliesRecord {
             (id::MODIFY, 2) | (id::CARPENTER, 1) => {
                 let cap = match self.trashed {
                     // With no pile empty it trashes nothing: a card named here is an earlier one's.
-                    _ if by == id::CARPENTER && empty_piles(s) == 0 => Cost::coins(4),
+                    _ if by == id::CARPENTER && super::empty_piles(s) == 0 => Cost::coins(4),
                     Some(card) => cost(card).plus(2),
                     None => return Some(format!("{} asks for a gain with nothing trashed", by.name())),
                 };
                 piles(s, |k| s.cost_of(k).le(cap))
             }
-            (id::CARPENTER, 0) if empty_piles(s) == 0 => {
+            (id::CARPENTER, 0) if super::empty_piles(s) == 0 => {
                 return Some("Carpenter trashes with no pile empty".to_string())
             }
             (id::BARBARIAN, 2) => {

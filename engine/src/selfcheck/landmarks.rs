@@ -2,10 +2,11 @@
 //! It reads the cards as `cards_of` counts them, zone by zone, and the Supply's counts: nothing
 //! the engine's scoring reads them through.
 
+use super::columns::{heading, heading_slot, left_in_pile};
 use super::{cards_of, LANDMARKS};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
-use crate::zones::{Counts, Loc};
+use crate::zones::Counts;
 use std::fmt;
 
 /// The Landmarks this record counts, `super::LANDMARKS`, in the order the report names them.
@@ -38,11 +39,11 @@ fn one(s: &State, landmark: CardId, mine: &Counts, theirs: &Counts) -> i16 {
             sum(&|k, n| 5 * i16::from(types(k).has(Types::TREASURE) && n >= i16::from(theirs.get(k))))
         }
         c if c == id::MUSEUM => sum(&|_, _| 2),
-        c if c == id::OBELISK => sum(&|k, n| 2 * n * i16::from(s.landscapes.obelisk == Some(k))),
+        c if c == id::OBELISK => sum(&|k, n| 2 * n * i16::from(s.landscapes.obelisk == Some(heading_slot(s, k)))),
         c if c == id::ORCHARD => sum(&|k, n| 4 * i16::from(types(k).has(Types::ACTION) && n >= 3)),
         c if c == id::PALACE => 3 * of(id::COPPER).min(of(id::SILVER)).min(of(id::GOLD)),
         c if c == id::TOWER => sum(&|k, n| {
-            let gone = has_supply_pile(s, k) && s.count(Loc::Supply, k) == 0;
+            let gone = has_supply_pile(s, k) && left_in_pile(s, heading(s.id(k))) == 0;
             n * i16::from(gone && !types(k).has(Types::VICTORY))
         }),
         c if c == id::TRIUMPHAL_ARCH => {
@@ -60,7 +61,8 @@ fn one(s: &State, landmark: CardId, mine: &Counts, theirs: &Counts) -> i16 {
 /// Obelisk's pile is an Action pile of the Supply, and is there when the game has Obelisk and
 /// such a pile (Dominion-Empires-Rules p.13).
 pub(super) fn obelisk_violation(s: &State) -> Option<String> {
-    let action_pile = |k: Slot| has_supply_pile(s, k) && info(s.id(k)).types.has(Types::ACTION);
+    let names_it = |k: Slot| heading_slot(s, k) == k;
+    let action_pile = |k: Slot| has_supply_pile(s, k) && names_it(k) && info(s.id(k)).types.has(Types::ACTION);
     let wanted = s.landscapes.ids.as_slice().contains(&id::OBELISK) && s.kinds.slots().any(action_pile);
     let right = match s.landscapes.obelisk {
         Some(k) => wanted && action_pile(k),

@@ -16,6 +16,11 @@ use crate::zones::Loc;
 const TRASHED: [(CardId, Option<u8>); 4] =
     [(id::RATS, None), (id::SQUIRE, Some(1)), (id::HUNTING_GROUNDS, Some(0)), (id::CATACOMBS, Some(1))];
 const GAINED: [CardId; 2] = [id::LOST_CITY, id::PORT];
+/// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
+/// fires once a move is compared here.
+const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
+const GAINED_APART: [CardId; 6] =
+    [id::DUCAT, id::EMPORIUM, id::CRUMBLING_CASTLE, id::HAUNTED_CASTLE, id::SPRAWLING_CASTLE, id::GRAND_CASTLE];
 
 /// The Reactions that leave the hand, and what each brings its player.
 const REACTIONS: [(CardId, CardId, usize); 2] = [(id::MARKET_SQUARE, id::GOLD, 1), (id::BEGGAR, id::SILVER, 2)];
@@ -203,6 +208,8 @@ impl TriggerRecord {
     }
 
     fn trashed(&mut self, before: &State, p: Player, cards: &[CardId]) {
+        let apart = cards.iter().filter(|c| TRASHED_APART.contains(c)).count();
+        self.due[0][p.index()] += apart as u64;
         let mut acting = 0;
         for i in cards.iter().filter_map(|&c| TRASHED.iter().position(|t| t.0 == c)) {
             acting += 1;
@@ -217,8 +224,8 @@ impl TriggerRecord {
 
     /// `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, city: u64) {
-        // Ducat acts when gained too; the report counts the nine cards only.
-        if c == id::DUCAT {
+        // The report counts the nine cards only.
+        if GAINED_APART.contains(&c) {
             self.due[1][p.index()] += 1;
             return;
         }

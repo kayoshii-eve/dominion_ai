@@ -1249,7 +1249,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 /// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 13] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
+    (id::PATRICIAN, 1),
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),

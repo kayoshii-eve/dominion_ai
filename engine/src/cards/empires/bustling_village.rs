@@ -50,3 +50,24 @@ frames!(BustlingVillage => enum Frame {
     ask Find(Find),
 });
 holds!(Find { owner });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    /// Empires p.7: a card, three Actions, and a Settlers of the discard pile to the hand, shown; no
+    /// other card can be taken.
+    #[test]
+    fn a_settlers_comes_back_from_the_discard_pile() {
+        let mut g = Game::new(&["Settlers"]);
+        let discard = [id::SETTLERS, id::BUSTLING_VILLAGE, id::COPPER];
+        g.arrange(P0, &[id::BUSTLING_VILLAGE], &[id::ESTATE; 3], &[], &discard);
+        g.action_phase();
+        g.play(id::BUSTLING_VILLAGE);
+        assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (3, 1));
+        g.accepted(&[Choice::Stop, card(id::SETTLERS)]);
+        g.step(card(id::SETTLERS));
+        assert_eq!((g.count(Loc::Hand(P0), id::SETTLERS), g.seen(P1, Loc::Hand(P0), id::SETTLERS)), (1, 1));
+        assert_eq!(g.top_of_discard(P0), Some(id::COPPER));
+    }
+}

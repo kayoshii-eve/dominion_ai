@@ -357,6 +357,17 @@ impl State {
         crate::setup::pile_types(self.id(self.pile_of(k)))
     }
 
+    /// The player whose turn it is; of a possessed turn, the possessed player.
+    pub(crate) fn turn_player(&self) -> Player {
+        self.turn.player
+    }
+
+    /// Whether "this" is still in play as this play left it (Small Castle). Never for a card
+    /// played where it lies.
+    pub(crate) fn this_in_play(&self, me: Me) -> bool {
+        matches!(me.this, This::InPlay(r) if self.zones.find(r).is_some())
+    }
+
     /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
     /// that has a pile.
     pub(crate) fn can_return(&self, me: Me) -> bool {

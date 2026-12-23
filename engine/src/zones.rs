@@ -1268,7 +1268,7 @@ impl Zones {
             Move::Cleanup(hosts) => self.cleanup(p, hosts, l, pick),
             Move::ReturnFromPlay(hosts, card) => self.return_from_play(p, hosts, card),
             Move::Inherit(card) => {
-                if self.kept_aside.is_full() || !self.supply.counts.remove(card) {
+                if self.kept_aside.is_full() || !self.supply.take(card) {
                     return NONE;
                 }
                 // Not full, checked above.
@@ -1803,7 +1803,7 @@ impl Zones {
     /// only the census counts.
     #[cfg(test)]
     pub(in crate::kernel) fn keep_aside_unowned(&mut self, card: Slot) {
-        assert!(self.supply.counts.remove(card), "a card of the Supply");
+        assert!(self.supply.take(card), "a card of the Supply");
         self.kept_aside.push(Aside { card, owner: None, seen: Seen::BOTH });
     }
 
@@ -2277,7 +2277,9 @@ impl Zones {
             self.release(ix);
             n += 1;
         }
-        self.supply.counts = self.supply.counts.with(card, self.supply.counts.get(card) + n);
+        for _ in 0..n {
+            self.supply.put(card);
+        }
         did(n as u16, (n > 0).then_some(card))
     }
 
@@ -4663,7 +4665,7 @@ mod tests {
             let totals = w.fx.z.census();
             assert_eq!(totals.total(), 305);
             let mut done = 0;
-            while done < 150 {
+            while done < 160 {
                 // One verb twice as often: it needs a card of its kind leaving play.
                 let v = match w.below(VERBS.len() + 1) {
                     n if n == VERBS.len() => VERBS.iter().position(|&v| v == "ReturnFromPlay").expect("listed"),
