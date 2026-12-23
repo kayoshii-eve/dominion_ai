@@ -871,6 +871,7 @@ impl Move {
 
     pub(crate) fn vis(self) -> Vis {
         match self {
+            Move::SelectedToWaiting(Loc::InPlay(_), _) => Vis::Public,
             Move::Draw
             | Move::Look(_)
             | Move::LookDiscard
@@ -882,7 +883,7 @@ impl Move {
             | Move::SetAsideDown(..)
             | Move::Return(..)
             | Move::TopToWaiting(_)
-            | Move::SelectedToWaiting(Loc::Hand(_), _)
+            | Move::SelectedToWaiting(..)
             | Move::ReturnGroup(_)
             | Move::StrandGroup(_)
             | Move::AsideToDeck(_, false)
@@ -913,8 +914,7 @@ impl Move {
             | Move::LeavePlay(..)
             | Move::ReturnFromPlay(..)
             | Move::Inherit(_)
-            | Move::ToMat(..)
-            | Move::SelectedToWaiting(..) => Vis::Public,
+            | Move::ToMat(..) => Vis::Public,
         }
     }
 }
@@ -3938,7 +3938,11 @@ mod tests {
         Return,
         LookMat,
         LookWaiting,
-        ToTavern
+        ToTavern,
+        TopToWaiting,
+        SelectedToWaiting,
+        ReturnGroup,
+        StrandGroup
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -4150,6 +4154,25 @@ mod tests {
                     }
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
+                "TopToWaiting" if deck > 0 => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => {
+                    let from = if self.below(2) == 0 { Loc::Hand(p) } else { Loc::InPlay(p) };
+                    for _ in 0..1 + self.below(3) {
+                        if let Some(k) = self.one_of(&self.present(from)) {
+                            self.fx.z.select(from, k);
+                        }
+                    }
+                    if self.fx.z.selected(p).total() == 0 {
+                        return false;
+                    }
+                    Move::SelectedToWaiting(from, Group::haven(p))
+                }
+                "ReturnGroup" if self.fx.z.size(Loc::Waiting(Group::haven(p))) > 0 => {
+                    Move::ReturnGroup(Group::haven(p))
+                }
+                "StrandGroup" if self.fx.z.size(Loc::Waiting(Group::haven(p))) > 0 => {
+                    Move::StrandGroup(Group::haven(p))
+                }
                 "Cleanup" => {
                     let hosts = self.random_hosts();
                     if self.fx.z.size(Loc::Hand(p)) == 0 && self.leaving_kinds(p, hosts).is_empty() {
@@ -4251,6 +4274,10 @@ mod tests {
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
                 "Shuffle" if z.size(Loc::Discard(p)) == 0 => Move::Shuffle,
+                "TopToWaiting" if deck == 0 => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(Loc::Hand(p), Group::haven(p)),
+                "ReturnGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::ReturnGroup(Group::haven(p)),
+                "StrandGroup" if z.size(Loc::Waiting(Group::haven(p))) == 0 => Move::StrandGroup(Group::haven(p)),
                 "Gain" => {
                     Move::Gain(any(self, Loc::Supply)?, [GainTo::Discard, GainTo::Hand, GainTo::DeckTop][self.below(3)])
                 }
@@ -4555,6 +4582,10 @@ mod tests {
                 "Return" => Move::Return(card, Group::haven(p)),
                 "LookMat" => Move::LookMat(Loc::VillageMat(p)),
                 "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
+                "TopToWaiting" => Move::TopToWaiting(Group::haven(p)),
+                "SelectedToWaiting" => Move::SelectedToWaiting(at, Group::haven(p)),
+                "ReturnGroup" => Move::ReturnGroup(Group::haven(p)),
+                "StrandGroup" => Move::StrandGroup(Group::haven(p)),
                 "enter_play" => return None,
                 _ => unreachable!("no move for {verb}"),
             })
@@ -4670,7 +4701,11 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 35] = [
+    const TWO_WORLD_VERBS: [&str; 39] = [
+        "TopToWaiting",
+        "SelectAside",
+        "ReturnGroup",
+        "StrandGroup",
         "Draw",
         "Look",
         "Reveal",
@@ -4828,6 +4863,17 @@ mod tests {
                 "TopToVillage" => Move::TopToVillage,
                 "VillageToHand" => Move::VillageToHand,
                 "SetAsideDown" => Move::SetAsideDown(self.one_in(hand)?, Loc::Waiting(Group::haven(P0))),
+                "TopToWaiting" => Move::TopToWaiting(Group::haven(P0)),
+                "SelectAside" => {
+                    let total = self.fx.z.size(hand);
+                    if total == 0 {
+                        return None;
+                    }
+                    self.select_some(hand, 1 + u16::from(n) % total.min(2));
+                    Move::SelectedToWaiting(hand, Group::haven(P0))
+                }
+                "ReturnGroup" => Move::ReturnGroup(Group::haven(P0)),
+                "StrandGroup" => Move::StrandGroup(Group::haven(P0)),
                 "Strand" => Move::SetAsideDown(self.one_in(hand)?, Loc::Stranded(P0)),
                 "Return" => Move::Return(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
                 _ => return None,

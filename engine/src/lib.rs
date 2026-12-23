@@ -69,7 +69,7 @@ mod sizes {
         println!("Deck {}", size_of::<crate::zones::Deck>());
         println!("InPlay {}", size_of::<crate::zones::InPlay>());
         println!("Played {}", size_of::<crate::zones::Played>());
-        println!("PendingEffect {}", size_of::<crate::state::PendingEffect>());
+        println!("Listener {}", size_of::<crate::state::Listener>());
         println!("Pending {}", size_of::<crate::state::Pending>());
         println!("Stack {}", size_of::<crate::state::Stack>());
         println!("KindTable {}", size_of::<crate::state::KindTable>());
