@@ -67,9 +67,6 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--minibatch", type=int, default=d.minibatch)
     p.add_argument("--lr", type=float, default=d.lr)
     p.add_argument("--entropy", type=float, default=d.entropy)
-    p.add_argument("--entropy-end", type=float, help="the entropy weight falls from --entropy to this over --decisions")
-    p.add_argument("--random-openings", type=float, default=0.0, help="share of training games whose first turns' buys and trashes are drawn uniformly")
-    p.add_argument("--opening-turns", type=int, default=d.opening_turns, help="such a game's number of random turns is drawn from 1 to this")
     p.add_argument("--own-output", action="store_true", help="the policy's card vectors are its own, 0 at first: for training from scratch")
     p.add_argument("--lam", type=float, default=d.lam, help="the lambda of the advantage estimate")
     p.add_argument("--value-scale", type=float, default=d.value_scale)
@@ -102,10 +99,6 @@ def configuration(args: argparse.Namespace) -> Config:
         lr=args.lr,
         entropy=args.entropy,
         net=NetConfig(own_output=args.own_output),
-        entropy_end=0.0 if args.entropy_end is None else args.entropy_end,
-        entropy_decisions=0 if args.entropy_end is None else args.decisions,
-        random_openings=args.random_openings,
-        opening_turns=args.opening_turns,
         lam=args.lam,
         value_scale=args.value_scale,
         province_bonus=args.province_bonus,
@@ -132,7 +125,6 @@ def resume(path: Path, trainer: Trainer) -> None:
     # A checkpoint older than a setting was trained with that setting's default.
     defaults = json.loads(json.dumps(dataclasses.asdict(Config(kingdom=(), goal=2, seed=1))))
     added = ("money_potential", "action_bonus", "action_bonus_decisions", "init_from")
-    added += ("entropy_end", "entropy_decisions", "random_openings", "opening_turns")
     saved = {**{name: defaults[name] for name in added}, **json.loads(data["config"])}
     saved["net"] = {**defaults["net"], **saved["net"]}
     if differ := {name: (saved.get(name), given[name]) for name in given if saved.get(name) != given[name]}:
