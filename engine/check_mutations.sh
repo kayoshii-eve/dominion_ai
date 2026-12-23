@@ -175,6 +175,21 @@ build() {
   return "$status"
 }
 
+# Fails each of the given lines that has a test filter matching no test of the unchanged crate, which
+# is at the worker's path and built: cargo passes a run of no tests, so the line would check nothing.
+filters_match() {
+  local i filter listed
+  listed=$(cd "$tree" && bounded cargo test --color never --quiet --locked --lib -- --list 2>/dev/null |
+    sed -n 's/: test$//p') || return 0
+  for i in "$@"; do
+    # shellcheck disable=SC2086 # the filters are separate words
+    for filter in ${filters[$i]}; do
+      grep -qF -- "$filter" <<<"$listed" ||
+        echo "FAIL ${names[$i]}: its test filter $filter matches no test" >"$work/${names[$i]}.result"
+    done
+  done
+}
+
 # Builds the unchanged crate, which is at the worker's path, as the worker's lines do, and runs the
 # tests the filters in $2 name. A line whose pattern that prints too, or whose kind of build fails
 # on the unchanged crate, cannot tell its mutation from the clean crate and fails. $1 says when, for
@@ -195,6 +210,7 @@ clean_pass() {
       build "" || status=$?
     else
       build "$test_filters" || status=$?
+      ((status != 0)) || [[ $when != before* ]] || filters_match "${lines[@]}"
     fi
     for i in "${lines[@]}"; do
       name=${names[$i]} pattern=${patterns[$i]}
@@ -643,7 +659,7 @@ expect ended_game_without_its_final_supply "test result: FAILED" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
 expect ended_game_without_its_final_trash "test result: FAILED" \
   "edit src/batch.rs 's/\*trash = i16::from\(view\.known\(Zone::Trash, c\)\);/let _ = trash;/'" \
-  "a_done_row_gives_the_trash_of_the_ended_game a_done_row_counts_a_card_trashed_by_the_last_step"
+  "a_done_row_gives_the_trash_of_the_ended_game a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game"
 expect limited_game_counted_as_a_win "test result: FAILED" \
   "edit src/batch.rs 's/result\.map_or\(\[0; 2\], \|r\| outcome\(&r\)\)/result.map_or([1, -1], |r| outcome(&r))/'" \
   "a_limited_done_row_of_the_batch_check_carries_no_result"
@@ -991,7 +1007,7 @@ expect owed_record_owes_for_a_plain_way "test result: FAILED" \
   "edit src/selfcheck.rs 's/if way != id::WAY_OF_THE_MOUSE \{\n                self\.used_a_way\(\);/if way != id::WAY_OF_THE_MOUSE \&\& false {\n                self.used_a_way();/'" \
   "a_throne_room_is_not_kept_for_a_duration_played_by_a_plain_way"
 expect way_record_reads_the_hand_after_clean_up "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let redrawn = s\.turn\.phase == Phase::Cleanup;/let redrawn = false;/'" \
+  "edit src/selfcheck.rs 's/s\.turn\.phase == Phase::Cleanup \{\n                    \(has\[2\]/false {\n                    (has[2]/'" \
   "the_way_record_reads_no_hand_after_clean_up"
 expect started_turn_not_compared "test result: FAILED" \
   "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
@@ -1814,6 +1830,10 @@ expect second_port_brings_a_third "test result: FAILED" \
 expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "edit src/cards/adventures/coin_of_the_realm.rs 's/add_actions\(2\)/add_actions(1)/'" \
   "called_after_an_action_in_play_it_gives_two_actions"
+expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
+  "edit src/selfcheck.rs 's/self\.next_pick\(c\);/let _ = Self::next_pick;/'" \
+  "a_carriage_called_on_a_first_mate_replays_it_and_not_a_card_it_played_earlier"
+
 # Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
 # self-check's recount.
 expect workers_village_without_its_buy "test result: FAILED" \
