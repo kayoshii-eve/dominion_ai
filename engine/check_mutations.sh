@@ -2695,6 +2695,9 @@ expect second_market_square_not_offered_over_a_gain_window "holds another Market
 expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
   "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \
   "a_chain_of_market_squares"
+expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
+  "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
+  "the_number_of_tunnels_waiting"
 
 if [[ $list == yes ]]; then
   exit 0

@@ -19,7 +19,7 @@ use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
 use crate::state::{Heir, Rules, State};
-use crate::turn::{EngineFrame, GainTo, Phase, Step, TakeTo, TurnKind, When};
+use crate::turn::{About, EngineFrame, GainTo, Phase, Step, TakeTo, TurnKind, When, Window};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Deck, Group, Loc, Move, Seen, DECK_CAP};
 
@@ -576,7 +576,11 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let decision = s.decision();
     let event = match s.stack.last() {
         Some(Frame::Engine(EngineFrame::Window(w))) => decision.map(|d| {
-            let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
+            // The other player saw only the top one of cards discarded together, so how many more
+            // of them will ask is not shown.
+            let discards = w.when == When::Discard;
+            let unseen = |g: &Window| discards && matches!(g.about, About::Moved(m) if m.by.is_unseen());
+            let waiting = if d.actor == viewer { 0 } else { w.group(s).filter(|g| !unseen(g)).count() };
             (w.when, w.player, waiting)
         }),
         // Which of the waiting effects is asked about: they are named one after another aloud.
@@ -3889,6 +3893,30 @@ mod tests {
         let [x, y] = [a, b].map(|g| visible(&g.s, P0));
         assert_eq!([x.event, y.event], [Some((When::Trash, P1, 0)), Some((When::StartOfTurn, P1, 0))]);
         assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+    }
+
+    /// Pair 8779 of `hand_worlds` in `obscheck 3000 5 12000 7640204 1000 64`, reduced: P1
+    /// discards one Tunnel or two. P0 saw how many cards went and the top one, not how many of
+    /// them will ask.
+    #[test]
+    fn the_number_of_tunnels_waiting_to_be_shown_is_not_read() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let [a, b] = [id::COPPER, id::TUNNEL].map(|x| {
+            let mut g = Game::new(&["Militia", "Tunnel"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::MILITIA], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::TUNNEL, x, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
+            g.play(id::MILITIA);
+            // Picks go in the order of the kinds, the Coppers first.
+            for c in [x, id::TUNNEL] {
+                g.step(Choice::Card(c));
+            }
+            g.s
+        });
+        assert_ne!(a.stack.as_slice().len(), b.stack.as_slice().len(), "a window for each Tunnel");
+        let [x, y] = [a, b].map(|s| visible(&s, P0).event);
+        assert_eq!([x, y], [Some((When::Discard, P1, 0)); 2]);
     }
 
     /// Pair 1208 of `two_worlds` in `obscheck 500 5 3000 1 1000 44` (pool 44), reduced: P1 trashes two
