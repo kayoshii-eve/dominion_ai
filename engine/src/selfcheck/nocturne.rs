@@ -108,6 +108,8 @@ impl NocturneRecord {
                         }
                         _ => (0, 0),
                     };
+                    // Another play before the next check may draw: the two hands are then not read.
+                    (self.village, self.hero) = (None, None);
                     self.turned[0] += turned;
                     self.received[0] += received;
                     self.last = [turned, received];
