@@ -9,7 +9,7 @@ search chose.
 ``play`` writes ``log.npz`` (every searched decision) and ``result.json`` into ``--out``. The same
 command goes on from the log of a run that stopped, whether ``--minutes`` or a kill stopped it.
 ``--form none`` is the base player alone. ``report`` prints runs side by side, each beside the
-first, game by game. ``show`` prints searched decisions that had a given card among the choices.
+first of its kingdom, seed and goal, game by game. ``show`` prints searched decisions that had a given card among the choices.
 ``learn`` fits the checkpoint's network to the decisions of runs: cross-entropy against the
 search's choices and the value head against the returns of those games, and writes
 ``checkpoint.pt``, which ``play`` and ``train_solitaire.py --init-from`` read.
@@ -81,7 +81,13 @@ def arguments() -> argparse.Namespace:
 def load(path: Path) -> tuple[Config, PolicyValueNet]:
     data = torch.load(path, weights_only=True)
     saved = json.loads(data["config"])
-    config = Config(**{**saved, "kingdom": tuple(saved["kingdom"]), "net": NetConfig(**saved["net"])})
+    # A run's settings that this version of the learner does not have do not change what its
+    # network computes, its value's unit or its bonus, which is all that is read here.
+    known = {f.name for f in dataclasses.fields(Config)}
+    config = Config(
+        **{k: v for k, v in saved.items() if k in known}
+        | {"kingdom": tuple(saved["kingdom"]), "net": NetConfig(**saved["net"])}
+    )
     model = PolicyValueNet(config.net)
     model.load_state_dict(data["model"])
     return config, model
@@ -182,7 +188,7 @@ def run_play(args: argparse.Namespace) -> None:
 
 
 def report(args: argparse.Namespace) -> None:
-    first = None
+    references: dict[tuple[str, int, int], np.ndarray] = {}
     for run in args.runs:
         r = json.loads((run / "result.json").read_text())
         turns = np.array(r["turns"], float)
@@ -190,11 +196,12 @@ def report(args: argparse.Namespace) -> None:
             f"{run.name:24} {r['kingdom']:13} {r['player']:14} {r['form']:4} games {r['games']} "
             f"seed {r['seed']} mean {r['mean']:.2f} se {r['stderr']:.2f}"
         )
-        if first is None:
-            first = turns
-        elif len(first) == len(turns):
-            d = turns - first
-            line += f" minus first {d.mean():+.2f} (paired se {d.std(ddof=1) / np.sqrt(len(d)):.2f})"
+        # Game k of a kingdom, seed and goal deals the same shuffles in every run.
+        first = references.setdefault((r["kingdom"], r["seed"], r["goal"]), turns)
+        if first is not turns:
+            n = min(len(first), len(turns))
+            d = turns[:n] - first[:n]
+            line += f" minus first {d.mean():+.2f} (paired se {d.std(ddof=1) / np.sqrt(n):.2f}, {n} games)"
         playouts = r["playouts"] / max(r["decisions"], 1)
         kingdom = {k: v for k, v in r["buys"].items() if k in SETS[r["kingdom"]]}
         print(f"{line} | playouts a decision {playouts:.0f}, s a game {r['seconds_a_game']:.2f} | buys {kingdom}")
