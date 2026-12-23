@@ -2,6 +2,7 @@
 //! a choice leaves the turn and the hand with, which cards a decision may offer, and what Hunter
 //! takes, Sentinel trashes and Barbarian gives (`docs/rules/cards/allies.md`).
 
+use super::mate_left;
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, Types};
 use crate::state::State;
@@ -232,7 +233,8 @@ impl AlliesRecord {
             if !busy {
                 self.hand = None;
                 let got = s.size(Loc::Hand(q));
-                if got != want && s.turn.number == before.turn.number {
+                let drew_up = mate_left(before, s) && got > want && (got == 6 || got < 6 && cards_left(s, q) == 0);
+                if got != want && !drew_up && s.turn.number == before.turn.number {
                     return Some(format!("{} left {got} cards in hand, not {want}", card.name()));
                 }
             }

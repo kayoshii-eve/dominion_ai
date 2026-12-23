@@ -3021,6 +3021,16 @@ pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     }
 }
 
+/// Whether a First Mate left the stack in the step from `before` to `s`: it draws up to six then,
+/// whatever card was played above it.
+pub(crate) fn mate_left(before: &State, s: &State) -> bool {
+    let mates = |s: &State| {
+        let mate = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE);
+        s.stack.as_slice().iter().filter(mate).count()
+    };
+    mates(s) < mates(before)
+}
+
 /// The cards whose hook plays a Supply card where it lies, once in each of their plays (Band of
 /// Misfits, Dominion-Rules-DarkAges p.5; Overlord, Q-0007): their pick starts one play of the
 /// picked card, which has no record of its own.
@@ -5791,6 +5801,24 @@ mod tests {
         g.action_phase();
         let (game, _) = checked(g, &[id::FIRST_MATE, id::MENAGERIE].map(Choice::Card), 1);
         assert_eq!(game.failure, None);
+    }
+
+    /// First Mate has no second copy to play, so it draws up to six in the step that ends the card:
+    /// the cards it draws are not the Innkeeper's or the Marquis's.
+    #[test]
+    fn a_first_mate_s_draw_is_not_the_innkeeper_s() {
+        for card in [id::INNKEEPER, id::MARQUIS] {
+            let mut g = kit::Game::new(&["First Mate", "Innkeeper", "Marquis"]);
+            let hand = [id::FIRST_MATE, card, id::COPPER, id::COPPER];
+            g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            let mut script = vec![Choice::Card(id::FIRST_MATE), Choice::Card(card)];
+            if card == id::INNKEEPER {
+                script.push(Choice::Mode(0));
+            }
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure, None, "{}", card.name());
+        }
     }
 
     /// Throne Room plays an Estate that is a Reckless Shop, and the Menagerie it plays is read up to

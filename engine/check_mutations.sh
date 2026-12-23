@@ -1988,6 +1988,9 @@ expect vault_record_outlives_the_vault "test result: FAILED" \
 expect prosperity_record_blind_to_bank "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
   "the_prosperity_records_report_a_wrong_count"
+expect allies_record_deaf_to_first_mate "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/let drew_up = mate_left\(before, s\)/let drew_up = false/'" \
+  "a_first_mate_s_draw_is_not_the_innkeeper_s"
 expect town_gives_one_action "test result: FAILED" \
   "edit src/cards/allies/town.rs 's/p\.add_actions\(2\)/p.add_actions(1)/'" \
   "cards::allies::town::"

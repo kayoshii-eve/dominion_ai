@@ -12,7 +12,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{mate_left, reckless_pile};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -311,12 +311,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     ];
     // A First Mate under the card that picked this one can end in the step too, and leaves the
     // stack: it draws up to six from what is left.
-    let mates = |s: &State| {
-        let mate = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE);
-        s.stack.as_slice().iter().filter(mate).count()
-    };
-    let drew_up = mates(s) < mates(before);
-    let six = if drew_up { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
+    let six = if mate_left(before, s) { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
     let got = [s.turn.actions.into(), s.turn.buys.into(), s.turn.coins.into(), i64::from(s.size(Loc::Hand(p)))];
     (got != want && got != [want[0], want[1], want[2], six])
         .then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))
