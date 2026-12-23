@@ -374,7 +374,7 @@ Watchtower、Tunnel、Den of Sin のある対局も `check_setup` が拒む。�
 
 山札の上の札を見る、または表にするカードの途中でほかの効果が働く時、見ている札には届かない（turn-structure.md の W10、Q-0141）。カードごとでなく、手順の側の1つの仕組みで行う。
 
-- `Plan::look_top` か `Plan::reveal_in_place` を書いたフックは、書いた全部のフレームの下に `EngineFrame::Looked { player, n }` を積む。`n` は、見た札のうち、まだ山札の上にある枚数である。見る手順が入れ、その札を動かす手順が減らし、カードが終わるとフレームが消えて 0 になる。札を戻して終わるカードは、閉じる手順を書かない。札を戻した後に、同じ文の中で引く、公開する、または山札の上に獲得するカードは、その前に `Plan::put_back` を書く（今は Catacombs と Ironmonger）。書き忘れると、後の手順は戻した札を飛ばしてその下に働き、翻訳も準備も検査もそれを知らせない。`State` もフレームも大きくならない。
+- `Plan::look_top` か `Plan::reveal_in_place` を書いたフックは、書いた全部のフレームの下に `EngineFrame::Looked { player, n }` を積む。`n` は、見た札のうち、まだ山札の上にある枚数である。見る手順が入れ、その札を動かす手順が減らし、カードが終わるとフレームが消えて 0 になる。札を戻して終わるカードは、閉じる手順を書かない。札を戻した後に、同じ文の中で引く、公開する、または山札の上に獲得するカードは、その前に `Plan::put_back` を書く（今は Catacombs と Ironmonger）。見た札の一部を戻し、残りを捨てるカードも、捨てる前に書く（Wandering Minstrel）。捨てた札の窓で山札の上に置かれた札が、戻した札の上に来るからである。書き忘れると、後の手順は戻した札を飛ばしてその下に働き、翻訳も準備も検査もそれを知らせない。`State` もフレームも大きくならない。
 - 山札に触れる移動は、どれも `turn::apply` を通る。`apart` が、積みの中の `Looked` から離れて置く枚数を数え、`Zones::beneath` がその札を外して移動を行い、上に戻す。引く、見る、めくる、マットに置く、山札に置く、シャッフルする移動が全部同じ所を通る。シャッフルが要るかも、下の枚数で決める（`shuffle_first`）。
 - 上から何枚目かで札を名指す移動（`Move::names_the_top`）は、解決しているカード自身が見ている札を動かす。ほかのカードがカードの途中で働くのは窓からだけなので、一番近い窓より上のフレームが、解決しているカードのものである（`own_look`）。
 - 見ている途中に、同じ山札をもう一度見るカードは、作っていない。下の札を見ることはできるが、カードが読む位置（`State::known_top`、`Loc::DeckTop`）が外のカードの札を含むからである。`Step::Look` が止まって知らせる。
@@ -385,17 +385,17 @@ Watchtower、Tunnel、Den of Sin のある対局も `check_setup` が拒む。�
 |---|---|---|---|
 | Sentry | 山札の上（`Looked`） | 廃棄で働く札、Tomb、Market Square、捨てた Tunnel、それらが獲得した札の窓 | 従う |
 | Sentinel | 同じ | Sentry と同じ | 従う |
-| Hunter | 同じ | 捨てた Tunnel と、それが獲得した Gold の窓 | 従う |
+| Hunter | 同じ | 捨てた Tunnel と、それが獲得した Gold の窓。取った札が手札に移り、残りが一度に捨てられた後で開く | 従う |
 | Lookout | 同じ | 同じ | 従う |
-| Catacombs | 同じ | なし。選ぶとすぐ全部が動く | 従う |
+| Catacombs | 同じ | 捨てた Tunnel と、それが獲得した Gold の窓。3枚が一度に捨てられた後、引く前に開く | 従う |
 | Sea Chart、Will-o'-Wisp | 同じ | なし。引いた後にめくり、すぐ動く | 従う |
 | The Sun's Gift | 同じ | 捨てた Tunnel と、それが獲得した Gold の窓 | 従う |
-| Bandit | 脇（表向き） | 廃棄で働くもの（Tomb、Market Square） | 従う。山札から離れている |
+| Bandit | 脇（表向き） | 廃棄で働くもの（Tomb、Market Square）、捨てた Tunnel と、それが獲得した Gold の窓 | 従う。山札から離れている |
 | Sage | 脇（表向き） | 捨てた Tunnel と、それが獲得した Gold の窓 | 従う |
-| Ironmonger | 山札の上（`Looked`） | なし。捨てるか戻すかの後、引く前に閉じる（`put_back`） | 従う |
-| Vagrant、Wandering Minstrel | 同じ | Wandering Minstrel が捨てた Tunnel と、それが獲得した Gold の窓 | 従う |
-| War | 脇（表向き） | 廃棄で働く札（コスト 3 か 4 の Rats など）、Tomb、Market Square | 従う。山札から離れている |
-| Famine | 脇（表向き） | 捨てた Tunnel と、それが獲得した Gold の窓 | 従う |
+| Ironmonger | 山札の上（`Looked`） | 捨てた Tunnel と、それが獲得した Gold の窓。見た札はもう山札の上にない。戻した時は、引く前に閉じる（`put_back`） | 従う |
+| Vagrant、Wandering Minstrel | 同じ | Wandering Minstrel が捨てた Tunnel と、それが獲得した Gold の窓。Action を決めた順に戻し、閉じた（`put_back`）後で開く | 従う |
+| War | 脇（表向き） | 廃棄で働く札（コスト 3 か 4 の Rats など）、Tomb、Market Square、捨てた Tunnel と、それが獲得した Gold の窓 | 従う。山札から離れている |
+| Famine | 脇（表向き） | なし。捨てるのは Action だけで、捨てた時に働く Action は今のカードにない | 従う |
 | Library | 引いた札は手札、飛ばした札は脇 | なし。シャッフルで働くものは、今のカードにない | 従う |
 
 Vassal は、捨てた後の捨て札の札を使うので、見ている札を持たない。Harbinger が見るのは捨て札である。Artisan が置くのは手札の札である。Bad Omens は山札を見ずに捨て札にする。Locusts は一番上の札を見ずに廃棄する。Hunting Lodge と Fortune Hunter は、準備が受け入れない。
@@ -420,13 +420,18 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 
 獲得、廃棄、捨ての窓の効果が、その窓の札をさらに動かすための仕組みである。規則は turn-structure.md の W11。
 
-- **場所の印。** `Moved::by` の1バイトが、窓のプレイヤー、購入かどうか、相手が札を見たか、移動が札を置いた所（`Spot`: 捨て札、手札、山札の上、廃棄置き場、操られた人の廃棄の脇）を持つ。札がそこを離れると、移動のたびに呼ぶ `lose_sight` が下にある窓の印を消し、後から同じ種類の札がそこに来ても戻らない。捨て札のシャッフルでも消える。`State` は 17,318 バイトで、この仕組みで増えない。
+- **場所の印。** `Moved::by` の1バイトが、窓のプレイヤー、購入かどうか、相手が札を見たか、移動が札を置いた所（`Spot`: 捨て札、手札、山札の上、廃棄置き場、操られた人の廃棄の脇）を持つ。札がそこを離れると窓の印を消し、後から同じ種類の札がそこに来ても戻らない。捨て札のシャッフルでも消える。印を消すのは `moving` で、ループの移動は `Step::Play` と、酒場マットから呼ぶ札が場に入る移動も含めて、全部その中で行う。
+- **効果が自分で動かした札。** 窓を開く1枚の移動の `Outcome` も同じ印を持ち、窓の下で待つ `Deliver` の中で同じ所が消す。獲得した札をさらに動かす続き（Replace）は、その種類の札が捨て札にあるかではなく、`Outcome::lies` を読む。獲得した札の種別やコストを読むだけの続きは、札が離れた後でも同じに読む。
+- **札が動く順。** カードの文が何枚かを捨てる時は、1つの手順で一度に捨てる（`discard_shown`、`discard_from_top`、`discard_aside`、`discard_selected`）。文がその前に別の札を動かす時は、それを先に計画する。窓は手順の間に開くので、1枚ずつ捨てると、まだ捨てていない札が残った所で Tunnel が尋ね、順を入れ替えると、手札に入るはずの Watchtower がまだない所で尋ねる。
+- **大きさ。** `State` は 17,836 バイトで（`print_sizes`）、この仕組みで増えない。
 - **手順と動詞。** `Step::TakeMoved`（`take_moved`: 山札の上、手札、廃棄置き場、待つ効果の群へ。廃棄は廃棄の窓を開く）、`PlayMoved`（`play_moved`）、`RevealMoved`（`reveal_moved`）、`GainFromTrash`（`gain_from_trash`）。札が動かせるかは `Fired::lies` が前もって答える。札自身の獲得先は `Behavior::GAINED_TO`（Den of Sin の手札）。`play_moved`、`gain_from_trash`、`take_moved` の手札と群への行き先は、まだ使うカードがなく、テストの中だけの振る舞いが確かめる。
-- **上限。** `Kingdom::moved_bound` が、Watchtower が窓の中で廃棄して次の廃棄と獲得の窓が開く段と、一度に捨てた札の窓が待つ段を、積みの上限に足す。王国 20,000 の最大は、積み、待つ効果の群、1種の `each` の順に、プール 58 で 280、16、6、プール 64 で 339、16、6、プール 0（全部の札）で 313、12、6 で、`STACK_CAP` は 512 である。拒む王国はない。
-- **速さ。** この仕組みの前（b1931bb）と後（84a5ddf）の命令数（`/usr/bin/time -l`、新しい札のない対局）は、`speed play` のプール 26 で +0.51%、プール 58 で +0.76%、`speed state` のプール 58 で +0.12% である。
-- **自己検査。** プール 64（`MOVED_POOL`）はプール 58 と Groom、Watchtower、Den of Sin、Tunnel である。独立の記録（`MovedRecord`、`selfcheck/moved.rs`）は、公開のログと答えから、答え1つが札を1度だけ動かすこと、答えなしに札が動かないこと、捨てた Tunnel が1度だけ尋ねられることを確かめる。
+- **上限。** `Kingdom::moved_bound` が、Watchtower が窓の中で廃棄して次の廃棄と獲得の窓が開く段と、一度に捨てた札の窓が待つ段と、窓の中で獲得した Cursed Village の Hex（Locusts と War）が次の廃棄を起こす段を、積みの上限に足す。Market Square は1枚につき1段で足りる。働いた後の段は Gold の獲得と廃棄だけで、それを聞いて札を引くか捨てる札がなく、使った Market Square が窓の中で手札に戻ることはないからである（テスト `nothing_that_hears_a_gold_draws_or_discards` が、聞く札が増えると落ちる）。王国 20,000 の最大は、積み、待つ効果の群、1種の `each` の順に、プール 58 で 280、16、6、プール 64 で 339、16、6、プール 0 で 332、12、4 で、`STACK_CAP` は 512 である。拒む王国はない。
+- **速さ。** この仕組みのない main（9c333a1）と比べた命令数（`/usr/bin/time -l`、新しい札のない対局）は、`speed play` のプール 26 で +0.58%、プール 46 で +0.74%、プール 58 で +0.92%、`speed state` のプール 58 で +0.12% である。
+- **自己検査。** プール 64（`MOVED_POOL`）はプール 58 と Groom、Watchtower、Den of Sin、Tunnel である。独立の記録（`MovedRecord`、`selfcheck/moved.rs`）は、公開のログと答えから、答え1つが札を1度だけ動かすこと、答えなしに札が動かないことを確かめる。Watchtower を手札に持つ人の獲得は、必ずその直後に Watchtower を尋ね、答えが動かした札については尋ねない。捨てた Tunnel は1度だけ尋ね、シャッフルで山札に入った Tunnel は尋ねない。捨て札に獲得し、シャッフルで山札に入った札についても、Watchtower を尋ねない。
+- **窓の中の出来事を数えない記録。** 1つの効果の獲得の間に開く窓では、Watchtower の廃棄、廃棄された札の能力（Squire、Hunting Grounds、Catacombs、Rats）、Market Square と Tunnel と Skulk の Gold、Boon と Hex の移動が起こりうる。どれも `Beside`（`selfcheck/beside.rs`）が1か所で読み、公開のログから外す。購入と Event の獲得を数える記録（`ListenerRecord`、`EmpiresRecord`、`ProsperityRecord`、`MenagerieRecord`）は、外した後のログを読むので、組み合わせごとの許しを持たない。
 - **窓を待つ記録。** 窓の中の決定が終わってから数える記録は、数える効果が開いた窓だけを待つ（`selfcheck.rs` の `outer_windows` と `asks_above`）。効果の下で前から開いている窓は待たない。たとえば、購入した札を Watchtower が廃棄すると、その札の獲得の窓は、廃棄の窓の下で開いたままになり、廃棄の窓は2枚目の Market Square を出さなければならない。2枚目の Market Square を確かめる記録は、答えた時より高い積みがある間だけ待つ。手札の最後の1枚を内側の出来事に使った時は、外の出来事には求めない。
-- **記録の限界。** Market Square と Beggar の答えの記録は、得る札が足りない時に落ちる。多すぎる時は落ちない。
+- **記録の限界。** Market Square と Beggar の答えの記録は、得る札が足りない時も多すぎる時も落ちる。ただし、窓の下でカードの続き（Swindler や Upgrade の獲得など）か、別の獲得の手順か、残りの使用か、Hoard か Skulk の Gold が待っている時は、多すぎる1枚を見逃す。
+- **二つの世界の検査。** 相手が待つ Tunnel の窓の数を知りうるかは、エンジンの印（`By::is_unseen`）ではなく、捨て札の山から読む（`obscheck.rs` の `visible`）。その種類の札のうち、見ていない1枚が山にある間は、待つ窓があると知りえない。違う枚数の Tunnel を同じ一番上の札の下に捨てた2つの世界は、ほかの検査ではほとんど出ない（印を付け忘れたエンジンを、プール 64 の `obscheck 3000 5 12000` は見つけなかった）。`discard_worlds` は、相手に Tunnel を3枚獲得させてから Militia を使わせて、その世界を作る。同じ誤りを、プール 64 の14組目で見つける（テスト `discard_worlds_leak_nothing`）。
 
 ## 受け入れた交換条件
 
@@ -614,7 +619,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 
 ### 確かめたこと
 
-- 漏れがないこと: `obscheck.rs` の二つの世界の検査の 5 つ（`two_worlds`、`sampled_worlds`、`hand_worlds`、`possessed_worlds`、`throne_worlds`）は、1 手進めるごとに、その手で見る側のログに足す項目を両方の世界で作り、観測が等しい手では項目も等しいことを確かめる。比べた数は各行の終わりの `logs_compared` である。
+- 漏れがないこと: `obscheck.rs` の二つの世界の検査の 6 つ（`two_worlds`、`sampled_worlds`、`hand_worlds`、`possessed_worlds`、`throne_worlds`、`discard_worlds`）は、1 手進めるごとに、その手で見る側のログに足す項目を両方の世界で作り、観測が等しい手では項目も等しいことを確かめる。比べた数は各行の終わりの `logs_compared` である。
 - 作った 4 組（`view.rs` のテスト）: 反応を出さなかった答え（Moat を持つ世界と持たない世界、Witch）、Library で残した札（Village と Estate）、一番上より下の捨て札（Militia で Silver か Gold を捨てる）、山札に置いた札（Artisan で Silver か Gold を置く）。どの組も、見る側の次の決定で観測とログが等しく、隠した札を見せる植えた誤りの下ではログが違う。
 - 失うものがないこと: 見る側自身の札の項目は、全部の札を知る人が見る項目と等しく、見る側の選択は全部、順に入る（`the_log_a_player_sees_holds_each_act_of_its_own_in_full`）。相手の選択は Wishing Well の名前のほかにないので、見る側のログだけから対局を再生することはできない。そこで、自分の行いが欠けないことを確かめる形にした。
 - 見る側が見た捨て札の一番上は、2つの場合を除いてログに残る。捨て札の一番上の札を使った時（Vassal）に出る新しい一番上は、観測と見た印には届くが、ログには使った札だけが残る。もう1つは、Courier が一番上の種類の最後の1枚を捨て札から使った時で、同じようにログには使った札だけが残る。1 手ごとにも、手をまたいでまとめた対局全体でも、起きた順の行い（`in_order_seen_by`）と比べる（`the_log_keeps_every_top_the_viewer_saw`）。
@@ -1703,7 +1708,7 @@ Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage�
 - Hunting Party と Farming Village は、この形のまま書ける。
 - Rebuild は、見つけた札を脇の群（`Loc::Aside`）から廃棄し、残りを捨てる。
 - Golem は、見つけた2枚の Action を、使う前に脇の群から別の場所へ動かす必要がある。脇の群は1人に1つで、1枚目の Action が Sage なら、その `discard_aside` が2枚目も捨てるからである。
-- `discard_aside` は捨て札の窓を開かない。捨てた時に働く札を受け入れる単位が足す。
+- `discard_aside` は、群の全部が捨て札に移った後で、捨てた時に働く札の窓を1枚ずつ開く。
 
 Shelters はこの単位にない。これらの札の対局も初期デッキは Estate である。使うかどうかは王国を作る側が決めて渡す設定（`Kingdom::shelters`）で、エンジンは確率を持たない（[cards/dark_ages.md](../rules/cards/dark_ages.md) の「Shelters と初期デッキ」）。準備は今、この設定のある王国を拒む。
 

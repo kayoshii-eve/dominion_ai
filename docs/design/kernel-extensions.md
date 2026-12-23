@@ -86,7 +86,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### T 動いた札の行き先
 
-作った。形は [engine-architecture.md](engine-architecture.md) の「動いた札の行き先」、規則は [turn-structure.md](../rules/turn-structure.md) の W11 にある。後のカードの単位は、`card.rs` の動詞（`take_moved`、`play_moved`、`reveal_moved`、`gain_from_trash`、`GAINED_TO`、`Fired::lies`）を使う。
+作った。形は [engine-architecture.md](engine-architecture.md) の「動いた札の行き先」、規則は [turn-structure.md](../rules/turn-structure.md) の W11 にある。後のカードの単位は、`card.rs` の動詞（`take_moved`、`play_moved`、`reveal_moved`、`gain_from_trash`、`GAINED_TO`、`Fired::lies`）を使う。効果が自分で獲得した札をさらに動かす時は、`Outcome::lies` を読む（Replace。Continue、Summon も同じ形）。
 
 - 捨ての窓は `Live::Moved` を `When::Discard` でも使う（Tunnel。Trail、Weaver も同じ形）。まとめて捨てる手順は、聞くものがある時だけ1枚ずつの窓を開く。
 - 決める人は獲得した人（Possession では操る人）。行き先は公開で、山札の上に置いた札は両者が知る。
@@ -96,7 +96,6 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 - 符号化の欄: 窓が尋ねている札（どの札か）と、その札がまだ動いた先にあるか。これがないので、`check_setup` は Watchtower、Tunnel、Den of Sin のある対局を拒む。欄を足す単位が、版を上げる。
 - Trait の「この山の札を獲得した時」: `TraitRule` に trigger がない。
-- `Outcome` に、効果自身の獲得が札を置いた所がない（Continue、Summon が読む）。
 
 ### C 値段と種別の計算
 
