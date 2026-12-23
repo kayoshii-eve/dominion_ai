@@ -11126,6 +11126,16 @@ pub(crate) mod kit {
 
         /// Runs `steps` in order at the decision in progress, as a hook would plan them, up to
         /// the next decision: for a step no running card plans yet (Famine's `DiscardAside`).
+        /// Runs what `hook` plans through the verbs of `card.rs`, as a hook of card `C` would: for a
+        /// verb no card uses yet.
+        pub(crate) fn run_plan<C>(&mut self, hook: impl FnOnce(crate::card::Plan<'_, C>)) {
+            let mut measured = Steps::measuring();
+            hook(crate::card::Hook::new(&self.s, &mut measured).plan());
+            measured.flush(&mut self.s);
+            self.s.run_with(&mut self.rng, &mut measured);
+            self.keep(&measured);
+        }
+
         pub(crate) fn run_steps(&mut self, steps: &[crate::turn::Step]) {
             for &st in steps.iter().rev() {
                 self.s.stack.push(Frame::Engine(EngineFrame::Step(st)));

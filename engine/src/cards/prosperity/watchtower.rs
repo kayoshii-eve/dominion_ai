@@ -66,6 +66,7 @@ holds!(Send { owner });
 
 #[cfg(test)]
 mod tests {
+    use super::Watchtower;
     use crate::selfcheck::kit::*;
     use crate::turn::{GainTo, Step, TakeTo};
 
@@ -177,16 +178,22 @@ mod tests {
         let mut g = gained(&[id::WATCHTOWER], id::SILVER);
         let coins = g.coins();
         let mut hand = g;
-        hand.run_steps(&[Step::TakeMoved { to: TakeTo::Hand }]);
+        hand.run_plan::<Watchtower>(|mut p| {
+            p.take_moved(TakeTo::Hand);
+        });
         assert_eq!((hand.count(Loc::Hand(P0), id::SILVER), hand.size(Loc::Discard(P0))), (1, 0));
         assert_eq!(hand.seen(P1, Loc::Hand(P0), id::SILVER), 1, "in sight of both");
-        g.run_steps(&[Step::PlayMoved]);
+        g.run_plan::<Watchtower>(|mut p| {
+            p.play_moved();
+        });
         assert_eq!((g.count(Loc::InPlay(P0), id::SILVER), g.coins()), (1, coins + 2));
         assert_eq!((g.size(Loc::Discard(P0)), g.played(id::SILVER)), (0, 1));
 
         let mut g = gained(&[id::WATCHTOWER], id::SILVER);
         let group = g.s.free_group(P0);
-        g.run_steps(&[Step::TakeMoved { to: TakeTo::Aside(group) }]);
+        g.run_plan::<Watchtower>(|mut p| {
+            p.take_moved(TakeTo::Aside(group));
+        });
         assert_eq!((g.count(Loc::Waiting(group), id::SILVER), g.size(Loc::Discard(P0))), (1, 0));
         assert_eq!(g.seen(P1, Loc::Waiting(group), id::SILVER), 1, "face up");
     }
@@ -200,7 +207,9 @@ mod tests {
         g.drain(id::PORT, 2);
         let port = g.slot(id::PORT);
         let left = g.count(Loc::Supply, id::PORT);
-        g.run_steps(&[Step::GainFromTrash { player: P0, card: port, to: GainTo::Hand }]);
+        g.run_plan::<Watchtower>(|mut p| {
+            p.gain_from_trash(P0, port, GainTo::Hand);
+        });
         assert_eq!((g.count(Loc::Trash, id::PORT), g.count(Loc::Hand(P0), id::PORT)), (1, 1));
         assert_eq!(offered(&g.legal()), vec![Some("Port"), Some("Watchtower")]);
         g.step(card(id::PORT));
@@ -208,7 +217,9 @@ mod tests {
         for c in [id::GOLD, id::WITCH] {
             let k = g.slot(c);
             let mut none = g;
-            none.run_steps(&[Step::GainFromTrash { player: P0, card: k, to: GainTo::Hand }]);
+            none.run_plan::<Watchtower>(|mut p| {
+                p.gain_from_trash(P0, k, GainTo::Hand);
+            });
             assert_eq!(none.count(Loc::Hand(P0), c), 0, "none there");
         }
     }
