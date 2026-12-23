@@ -148,8 +148,8 @@ def test_absent_slots_have_no_influence(rows):
 def test_features_agree_with_the_row(rows):
     obs, mask = rows
     seen = {name: set(layout.get(obs, name).tolist()) for name in ("phase", "asker_kind", "viewer", "subject")}
-    # No card the engine runs asks in the Night or Clean-up phase.
-    assert {layout.PHASES[p] for p in seen["phase"]} == {"start", "action", "treasure", "buy"}
+    # No card the engine runs asks in the Clean-up phase.
+    assert {layout.PHASES[p] for p in seen["phase"]} == {"start", "action", "treasure", "buy", "night"}
     assert seen["asker_kind"] == {0, 1} and seen["viewer"] == {0, 1}
     assert (layout.get(obs, "subject") != layout.get(obs, "viewer")).any(), "a possessed turn"
 

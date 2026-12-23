@@ -217,8 +217,9 @@ impl TriggerRecord {
 
     /// `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, city: u64) {
-        // Ducat acts when gained too; the report counts the nine cards only.
-        if c == id::DUCAT {
+        // Ducat acts when gained too; the report counts the nine cards only. Skulk's Gold and Cursed
+        // Village's Hex: `OwedRecord` and `HexRecord` judge what they do.
+        if matches!(c, id::DUCAT | id::SKULK | id::CURSED_VILLAGE) {
             self.due[1][p.index()] += 1;
             return;
         }

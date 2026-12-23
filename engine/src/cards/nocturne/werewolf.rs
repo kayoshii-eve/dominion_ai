@@ -133,8 +133,8 @@ mod tests {
         assert_eq!(turned, 1, "the second Hex comes from the pile shuffled");
     }
 
-    /// The Hex step for one receiver, which no accepted card uses yet: the next Hex, followed by
-    /// that player alone, then discarded; public in both logs.
+    /// The Hex step for one receiver, run by itself: the next Hex, followed by that player alone,
+    /// then discarded; public in both logs.
     #[test]
     fn one_player_receives_the_next_hex_and_it_is_discarded() {
         const NEXT: Step = Step::ReceiveHex { player: P0, hex: None };
