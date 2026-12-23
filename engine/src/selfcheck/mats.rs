@@ -8,7 +8,7 @@ use super::TrashRecord;
 use crate::card::{Me, This};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, CardId, Player};
+use crate::ids::{id, CardId, Player, Slot};
 use crate::state::{Life, State};
 use crate::turn::TurnKind;
 use crate::view::{Entry, Verb};
@@ -63,7 +63,7 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 33] = [
+const TRASH_ONE: [(CardId, u8); 39] = [
     (id::FARMLAND, 0),
     (id::ENHANCE, 0),
     (id::REMODEL, 0),
@@ -97,6 +97,12 @@ const TRASH_ONE: [(CardId, u8); 33] = [
     (id::BISHOP, 0),
     (id::BISHOP, 1),
     (id::REMAKE, 0),
+    (id::MODIFY, 0),
+    (id::CARPENTER, 0),
+    (id::HIDEOUT, 0),
+    (id::OLD_WITCH, 0),
+    (id::RICE_BROKER, 0),
+    (id::WAY_OF_THE_GOAT, 0),
 ];
 
 /// Where a run of a Treasure Map's acts stands in the log.
@@ -115,6 +121,9 @@ enum Run {
 #[derive(Clone, Debug, Default)]
 pub(super) struct MatRecord {
     pub(super) counts: Mats,
+    /// The cards a Way sent from play back to their pile in the step: they left play under the
+    /// same verb as an Island does for its mat.
+    sent: Vec<(Player, CardId)>,
     island: [Cards; Player::COUNT],
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
@@ -151,6 +160,11 @@ impl MatRecord {
     pub(super) fn of(s: &State) -> Option<MatRecord> {
         let has = [id::ISLAND, id::NATIVE_VILLAGE, id::HAVEN, id::TREASURE_MAP].iter().any(|&c| s.slot_of(c).is_some());
         has.then(|| MatRecord { counts: Mats { games: 1, ..Mats::default() }, ..MatRecord::default() })
+    }
+
+    /// A Way sent a card of `p` of kind `card` from play back to its pile.
+    pub(super) fn sent_back(&mut self, s: &State, p: Player, card: Slot) {
+        self.sent.push((p, s.id(card)));
     }
 
     /// `play`: the play whose instructions asked `d`.
@@ -192,7 +206,10 @@ impl MatRecord {
         let gone = |e: &&Entry| {
             left_play(e).is_some_and(|c| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c))
         };
-        self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
+        // Those a Way sent back are the trait record's to count.
+        let sent = std::mem::take(&mut self.sent);
+        let sent = sent.iter().filter(|&&(_, c)| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c));
+        self.reckless_gone += (logs[0].iter().filter(gone).count() - sent.count()) as u64;
         let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
         let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         self.maps(before, &logs[0], maps, resolved, trashes)
@@ -239,7 +256,8 @@ impl MatRecord {
             add(&mut self.island[at], c, 1);
             self.counts.put += 1;
         }
-        for _ in logs[at].iter().filter(|e| player_of(e) == Some(p) && left_play(e) == Some(id::ISLAND)) {
+        let left = logs[at].iter().filter(|e| player_of(e) == Some(p) && left_play(e) == Some(id::ISLAND));
+        for _ in left.skip(self.sent.iter().filter(|&&of| of == (p, id::ISLAND)).count()) {
             add(&mut self.island[at], id::ISLAND, 1);
             self.counts.islands += 1;
         }
@@ -428,14 +446,23 @@ mod tests {
 
     /// A decision that trashes one card from a hand stands in both lists. Left out of
     /// `TRASH_ONE` are those of `TRASHING` that cannot trash a Treasure Map by itself from a
-    /// hand: Bandit's and Lookout's looked-at cards, the sets of Chapel, Steward and Trading Post,
+    /// hand: Bandit's, Lookout's and Sentinel's looked-at cards, the sets of Chapel, Steward, Trading Post and Sea Trade,
     /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure, and Salt the Earth's card of the Supply.
     #[test]
     fn the_two_lists_of_trashing_decisions_agree() {
-        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST];
+        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE];
         let apart = [
             &sets[..],
-            &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA, id::SALT_THE_EARTH, id::FORGE],
+            &[
+                id::BANDIT,
+                id::LOOKOUT,
+                id::SENTINEL,
+                id::MINE,
+                id::MONEYLENDER,
+                id::POOKA,
+                id::SALT_THE_EARTH,
+                id::FORGE,
+            ],
         ]
         .concat();
         for t in super::super::TRASHING {

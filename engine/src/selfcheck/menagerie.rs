@@ -9,7 +9,7 @@ use super::events::{self, EventRecord};
 use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Counter, EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play};
@@ -67,6 +67,13 @@ impl MenagerieRecord {
 
     fn take_horses(&mut self, n: u8) {
         self.pile = self.pile.map(|p| p.saturating_sub(n));
+    }
+
+    /// A Way sent a card of kind `card` from play back to its pile.
+    pub(super) fn sent_back(&mut self, s: &State, card: Slot) {
+        if s.id(card) == id::HORSE {
+            self.pile = self.pile.map(|p| p + 1);
+        }
     }
 
     fn benefits(&mut self, set: u8) {
@@ -277,6 +284,116 @@ impl MenagerieRecord {
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
+    }
+}
+
+/// What Way of the Goat and Way of the Butterfly owe, apart from the cards: the ask that follows
+/// the choice, the card that leaves play for its pile and, after a return, a gain at exactly one
+/// coin more. The cards of Way of the Butterfly are the ones the records hear of from here.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct MovingWays {
+    /// The card Way of the Butterfly would send back, while its offer is open.
+    offered: Option<Slot>,
+    owes: Option<Owes>,
+    /// The kind sent back in the step, with its cards in the Supply and in play before it.
+    back: Option<(Player, Slot, u8, u8)>,
+    wrong: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Owes {
+    /// Way of the Goat's card of a hand that has one.
+    Trash,
+    Offer,
+    Gain(Cost),
+}
+
+impl MovingWays {
+    /// One answer of an agent, in the state it was given in; the card a Way sends back at it, and
+    /// whose it is.
+    pub(super) fn see(
+        &mut self,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        named: Option<(Types, Cost)>,
+    ) -> Option<(Player, Slot)> {
+        self.back = None;
+        let back = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 2, Choice::Card(id::WAY_OF_THE_HORSE)) => super::in_play_at_the_way(s),
+            (Asker::Turn(_), 2, Choice::Card(id::WAY_OF_THE_GOAT)) => {
+                self.owes = (s.size(Loc::Hand(d.subject)) > 0).then_some(Owes::Trash);
+                None
+            }
+            (Asker::Turn(_), 2, Choice::Card(id::WAY_OF_THE_BUTTERFLY)) => {
+                self.offered = super::in_play_at_the_way(s);
+                self.owes = self.offered.map(|_| Owes::Offer);
+                None
+            }
+            (Asker::Card(id::WAY_OF_THE_BUTTERFLY), 0, Choice::Mode(0) | Choice::Stop) => {
+                let back = self.offered.take().filter(|_| c != Choice::Stop);
+                self.owes = back.map(|k| Owes::Gain(s.cost_of(k).plus(1)));
+                back
+            }
+            _ => {
+                self.answered(d, c, named);
+                None
+            }
+        };
+        self.back = back.map(|k| {
+            let p = s.deciding_play().map_or(d.subject, |me| me.owner());
+            (p, k, s.count(Loc::Supply, k), s.count(Loc::InPlay(p), k))
+        });
+        self.back.map(|(p, k, ..)| (p, k))
+    }
+
+    /// An answer to what one of the two Ways asked, the run loop's own too.
+    pub(super) fn answered(&mut self, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(id::WAY_OF_THE_GOAT), 0, Choice::Card(_)) => self.owes = None,
+            (Asker::Card(id::WAY_OF_THE_BUTTERFLY), 1, Choice::Card(_)) => {
+                if self.owes.take() != named.map(|(_, cost)| Owes::Gain(cost)) {
+                    self.wrong = Some("Way of the Butterfly gained a card that does not cost one more");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`.
+    pub(super) fn stepped(&mut self, before: &State, s: &State) -> Option<String> {
+        let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
+        let asks = |way, step| next == Some((Asker::Card(way), step));
+        // A game that ends in the step cleans up without starting another turn.
+        let same_turn = s.turn.number == before.turn.number && s.result.is_none();
+        if let Some((p, card, pile, played)) = self.back.take() {
+            // With no gain made yet, the pile holds the card: what a gain brings can take another.
+            let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
+            if unmoved && same_turn && s.count(Loc::Supply, card) != pile + 1 {
+                return Some("a card a Way sent back is not in its pile".to_string());
+            }
+            if same_turn && s.count(Loc::InPlay(p), card) + 1 != played {
+                return Some("a card a Way sent back is still in play".to_string());
+            }
+        }
+        let missing = match self.owes {
+            Some(Owes::Trash) => !asks(id::WAY_OF_THE_GOAT, 0),
+            Some(Owes::Offer) => !asks(id::WAY_OF_THE_BUTTERFLY, 0),
+            Some(Owes::Gain(cost)) if !asks(id::WAY_OF_THE_BUTTERFLY, 1) => {
+                // Read before the step, which can end the turn and with it a Highway's discount.
+                let at_cost = |k| before.in_supply(k) && before.count(Loc::Supply, k) > 0 && before.cost_of(k) == cost;
+                let found = before.kinds.slots().any(at_cost);
+                if !found {
+                    self.owes = None;
+                }
+                found
+            }
+            _ => false,
+        };
+        if missing {
+            return Some(format!("a Way left {:?} unasked", self.owes));
+        }
+        self.wrong.map(str::to_string)
     }
 }
 

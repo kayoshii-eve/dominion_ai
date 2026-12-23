@@ -1,6 +1,6 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
-use crate::card::TraitRule;
+use crate::card::{Me, This, TraitRule};
 use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
@@ -345,6 +345,13 @@ impl State {
     /// Whether `k` is the kind of a Supply pile, not one beside it.
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
         self.zones.in_supply(k)
+    }
+
+    /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
+    /// that has a pile.
+    pub(crate) fn can_return(&self, me: Me) -> bool {
+        let This::InPlay(r) = me.this else { return false };
+        self.zones.find(r).is_some_and(|rec| self.zones.has_pile(rec.card()))
     }
 
     /// Whether one of the game's landscapes is a Way: then each Action play asks the Way choice.
