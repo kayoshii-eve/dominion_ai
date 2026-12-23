@@ -245,6 +245,26 @@ mod tests {
         assert_eq!(g.legal(), vec![card(id::DUCHY), card(id::HIGHWAY), card(id::MARKET)]);
     }
 
+    #[test]
+    fn a_card_with_no_pile_is_not_offered() {
+        let mut g = game(&PILES, &[id::SMITHY]);
+        g.unpile(id::SMITHY);
+        by_way(&mut g, id::SMITHY);
+        assert!(g.past_actions(), "{:?}", g.asks());
+        assert_eq!((g.count(Loc::InPlay(P0), id::SMITHY), g.size(Loc::Discard(P0))), (1, 0));
+    }
+
+    /// A Cheap Market costs four, as the Smithy does, though it is printed at five.
+    #[test]
+    fn a_cheap_pile_is_compared_at_its_lowered_cost() {
+        let mut g = Game::traits(&PILES, &["Way of the Butterfly"], &[("Cheap", "Market")]);
+        g.arrange(P0, &[id::SMITHY], &DECK, &[], &[]);
+        g.action_phase();
+        by_way(&mut g, id::SMITHY);
+        g.step(RETURN);
+        assert_eq!(g.legal(), [id::DUCHY, id::ROYAL_CARRIAGE, id::BAND_OF_MISFITS].map(card));
+    }
+
     /// The return and the gain are public and say nothing of the hand.
     #[test]
     fn the_other_player_learns_nothing_of_the_hand() {
