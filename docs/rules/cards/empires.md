@@ -13,7 +13,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
-エンジンは Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
+エンジンは得点だけを持つ Landmark（Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den）と、Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。そうした数は EM21 の札の画像を高い解像度で読み、項にページを添えた。
 
 ## 共通の決まり
@@ -487,6 +487,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 - 準備: Action の山を1つ無作為に選ぶ。全員に見える。
 - 終了時、その山の札 1 枚につき 2 点。分割された山なら両方の札を数える（EM p.13）。
+- Action の山がない王国では、どの山も選ばず、点はない（読み）。
 
 ### Orchard（Landmark、EM p.14）
 
@@ -566,3 +567,15 @@ Tomb は `engine/src/cards/empires/tomb.rs` にある。
 | Reckless の2回と、山へ戻ること | `a_reckless_card_trashes_twice_and_its_return_is_no_trash` |
 | Way の脇の札の廃棄 | `the_way_s_chapel_gives_the_tokens_of_its_cards` |
 | トークンは公開。Tomb がなければ得ない | `the_tokens_are_public_and_only_tomb_gives_them` |
+
+得点だけの Landmark は、札ごとのファイル（`engine/src/cards/empires/`）にある。
+
+| 規則 | テスト |
+|---|---|
+| 持ち札はどこにあっても数える（手札、山札、捨て札、場、マット、脇） | `every_zone_counts`、`a_card_that_waits_under_possession_counts` |
+| 得点は 0 より下になり、高い方が勝ち、同点はターンの少ない方が勝つ | `the_result_holds_negative_scores_and_the_tie_rule` |
+| Keep の同数は両者が得る。持たない Treasure は数えない | `five_points_for_each_treasure_a_player_has_most_of` |
+| Triumphal Arch の 1 位の同数と、種別が2つの札 | `three_points_for_each_copy_of_the_second_action`、`cards_with_two_types_are_actions` |
+| Tower は空の Supply の山の札だけ。勝利点の山と Heirloom は数えない | `a_point_for_each_card_of_an_empty_pile`、`victory_piles_never_count`、`an_heirloom_has_no_supply_pile` |
+| Obelisk の山は Action の山から無作為に選び、全員に見える | `an_action_pile_is_chosen_at_random_and_is_public`、`without_an_action_pile_nothing_is_chosen` |
+| Inheritance の Estate は Action に数えず、脇の札は数える | `under_inheritance_the_estates_are_no_actions_and_the_card_set_aside_counts` |

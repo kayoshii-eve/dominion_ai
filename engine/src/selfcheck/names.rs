@@ -92,7 +92,8 @@ impl NameRecord {
                     let wrong = match *card {
                         id::MENAGERIE if !counted => {
                             counted = true;
-                            menagerie(before, d, *player, log, i, (asks, drew_up))
+                            let six = drew_up && s.size(Loc::Hand(*player)) <= 6;
+                            menagerie(before, d, *player, log, i, (asks, six))
                         }
                         id::CARNIVAL => carnival(*player, &log[i + 1..]),
                         id::HUNTING_PARTY => hunting_party(*player, &log[i + 1..]),
@@ -155,8 +156,8 @@ pub(super) fn shop_asks(d: Decision) -> bool {
 /// nothing), and each question a Shop asked from that play on, up to the play of another card, came
 /// after one card more: a Reckless Shop follows again after the card it played, with no entry of
 /// its own. Short only when the deck and the discard pile had run out, before whatever the step did
-/// next. More only when First Mate drew up in the step (`drew_up`): no entry tells its draw from
-/// Menagerie's.
+/// next. More only when First Mate drew up in the step and the hand holds six cards at most
+/// (`drew_up`): no entry tells its draw from Menagerie's, and it draws up to six.
 fn menagerie(
     before: &State,
     d: Decision,
@@ -291,6 +292,24 @@ mod tests {
         // A Shop's question before the Menagerie is not its own either.
         let log = [&[play(id::SHOP), moved(Verb::Draw, &[])], &log[..3]].concat();
         assert_eq!(menagerie(&g.s, d, P0, &log, 2, (&[1], false)), None);
+    }
+
+    /// A First Mate draws up to six: with more cards in hand the draws are Menagerie's alone.
+    #[test]
+    fn a_draw_up_hides_the_menagerie_s_count_only_up_to_six_cards() {
+        let mut g = Game::new(&["Menagerie"]);
+        for (held, silent) in [(6, true), (7, false)] {
+            g.arrange(P0, &vec![id::COPPER; held], &[id::GOLD; 4], &[], &[]);
+            let d = g.s.decision().expect("a decision");
+            let moved =
+                |verb, cards: &[CardId]| Entry::Moved { player: P0, verb, count: 1, cards: cards.to_vec(), top: None };
+            let play = Entry::Played { player: P0, card: id::MENAGERIE, how: crate::view::Play::Entered };
+            // One card for a hand with a name twice: two were drawn.
+            let shown = moved(Verb::RevealHand, &[id::COPPER, id::COPPER]);
+            let log = [play, shown, moved(Verb::Draw, &[]), moved(Verb::Draw, &[])];
+            let mut record = NameRecord { drew_up: true, ..NameRecord::default() };
+            assert_eq!(record.differs(&g.s, &g.s, d, &log, &[]).is_none(), silent, "{held}");
+        }
     }
 
     /// The record reports each difference: a decision that offers what the names and costs do not
