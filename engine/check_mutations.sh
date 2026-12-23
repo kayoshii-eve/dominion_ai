@@ -2601,11 +2601,19 @@ expect a_card_shepherd_drew_too_many_passed "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/let right = drawn == want \|\| drawn > want \&\& /let right = drawn >= want \|\| /'" \
   "only_a_shop_or_a_first_mate_adds_to_shepherd_s_draws"
 
+expect two_placed_cards_in_reverse_passed "test result: FAILED" \
+  "edit src/selfcheck.rs 's/placed\.iter\(\)\.rev\(\)\.nth\(usize::from\(i\)\) != Some\(&c\),/!placed.contains(&c) \|\| usize::from(i) >= placed.len(),/'" \
+  "a_card_put_on_the_deck_after_a_hex_hides_no_other"
+
+expect a_card_gained_to_the_hand_taken_for_the_deck_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\.filter\(\|&c\| !to_hand\(c\)\)/.filter(\|\&c\| !to_hand(c) \|\| true)/'" \
+  "a_card_put_on_the_deck_after_a_hex_hides_no_other"
+
 expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
-  "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n < top \&\& of_placed.is_none()/'" \
+  "edit src/selfcheck.rs 's/placed\.iter\(\)\.rev\(\)\.nth\(usize::from\(i\)\) != Some\(&c\),/placed.iter().rev().nth(usize::from(i)).is_some_and(\|\&x\| x != c),/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"
 expect another_card_in_the_place_of_the_one_put_back_passed "test result: FAILED" \
-  "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n >= top || of_placed.is_none() \&\& false/'" \
+  "edit src/selfcheck.rs 's/placed\.iter\(\)\.rev\(\)\.nth\(usize::from\(i\)\) != Some\(&c\),/usize::from(i) >= placed.len(),/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"
 expect famine_without_the_shuffle_under_a_card_put_back "test result: FAILED" \
   "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \

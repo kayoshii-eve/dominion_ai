@@ -1416,26 +1416,26 @@ impl HexRecord {
         if s.result.is_none() && flags != want {
             return Some(format!("the turn's rules are {flags:?} with {:?} returned in it", self.returned));
         }
-        HexRecord::hides(s, log, haunted).filter(|_| same_turn)
+        HexRecord::hides(before, s, log, haunted).filter(|_| same_turn)
     }
 
     /// What nobody, or only the owner, may know once a Hex is done: the card put back for Haunting
     /// (the owner's alone; `haunted` put one back in this step), and the deck that Famine shuffled
     /// (Dominion-Nocturne-Rules p.10). Read while no other Hex came after it in the step.
-    fn hides(s: &State, log: &[Entry], haunted: Option<Player>) -> Option<String> {
+    fn hides(before: &State, s: &State, log: &[Entry], haunted: Option<Player>) -> Option<String> {
         let last = log.iter().rfind(|e| matches!(e, Entry::Fate { .. } | Entry::Received { .. }));
         if let (Some(p), None) = (haunted, last) {
             let back = |e: &Entry| matches!(*e, Entry::Moved { player, verb: Verb::Topdeck, .. } if player == p);
             let after = log.iter().rposition(back).map_or(&[][..], |i| &log[i + 1..]);
-            let placed = HexRecord::placed(p, after);
-            if HexRecord::knows_more(s, p.other(), p, placed.len() + 1, placed) {
+            let placed = HexRecord::placed(before, s, p, after);
+            if HexRecord::knows_more(s, p.other(), p, placed.len() + 1, &placed) {
                 return Some("the card put back for Haunting is known to the other player".to_string());
             }
         }
         if let Some(&Entry::Received { player: p, fate: id::FAMINE }) = last {
             let since = log.iter().rposition(|e| matches!(e, Entry::Received { .. })).unwrap_or(0);
-            let placed = HexRecord::placed(p, &log[since..]);
-            let known = |v| HexRecord::knows_more(s, v, p, usize::MAX, placed.clone());
+            let placed = HexRecord::placed(before, s, p, &log[since..]);
+            let known = |v| HexRecord::knows_more(s, v, p, usize::MAX, &placed);
             if known(p) || known(p.other()) {
                 return Some("a card's place in the deck Famine shuffled is known".to_string());
             }
@@ -1443,18 +1443,24 @@ impl HexRecord {
         None
     }
 
-    /// The cards that `log` puts onto the deck of `p` in sight and leaves there, the top one last:
-    /// a Cursed Village gained by a card with more to do (Replace, Develop) brings its Hex first.
-    fn placed(p: Player, log: &[Entry]) -> Vec<CardId> {
+    /// The cards that `log`, of the step from `before` to `s`, puts onto the deck of `p` in sight
+    /// and leaves there, the top one last: a Cursed Village gained by a card with more to do
+    /// (Replace, Develop) brings its Hex first.
+    fn placed(before: &State, s: &State, p: Player, log: &[Entry]) -> Vec<CardId> {
+        let in_hand = |s: &State, c| s.slot_of(c).map_or(0, |k| s.count(Loc::Hand(p), k));
+        let drawn = |e: &Entry| matches!(e, Entry::Moved { player, verb: Verb::Draw, .. } if *player == p);
         let mut placed = Vec::new();
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             match e {
                 Entry::Moved { player, verb: Verb::DiscardToDeckShown, cards, .. } if *player == p => {
                     placed.extend_from_slice(cards);
                 }
-                // A gain that shows no discard pile went elsewhere, or a later one covered it.
+                // A gain that shows no discard pile went to the deck or the hand, or a later one
+                // covered it. The log does not say which: with no draw after it, a hand that holds
+                // more of the card than before took it.
                 Entry::Moved { player, verb: Verb::Gain, cards, top: None, .. } if *player == p => {
-                    placed.extend_from_slice(cards);
+                    let to_hand = |c| !log[i..].iter().any(&drawn) && in_hand(s, c) > in_hand(before, c);
+                    placed.extend(cards.iter().copied().filter(|&c| !to_hand(c)));
                 }
                 Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => {
                     placed.truncate(placed.len().saturating_sub(usize::from(*count)));
@@ -1465,15 +1471,12 @@ impl HexRecord {
         placed
     }
 
-    /// Whether `viewer` knows, among the top `most` cards of the deck of `p`, one that is not of
-    /// `placed` or lies below as many cards as those.
-    fn knows_more(s: &State, viewer: Player, p: Player, most: usize, mut placed: Vec<CardId>) -> bool {
-        let (obs, top) = (s.observe(viewer), placed.len());
-        (0..s.size(Loc::Deck(p))).take(most).enumerate().any(|(n, i)| match obs.deck_position(p, i) {
-            Some(Position::Known(c)) => {
-                let of_placed = placed.iter().position(|&x| x == c).map(|j| placed.swap_remove(j));
-                n >= top || of_placed.is_none()
-            }
+    /// Whether `viewer` knows, among the top `most` cards of the deck of `p`, one that is not the
+    /// card of `placed` at that place.
+    fn knows_more(s: &State, viewer: Player, p: Player, most: usize, placed: &[CardId]) -> bool {
+        let obs = s.observe(viewer);
+        (0..s.size(Loc::Deck(p))).take(most).any(|i| match obs.deck_position(p, i) {
+            Some(Position::Known(c)) => placed.iter().rev().nth(usize::from(i)) != Some(&c),
             _ => false,
         })
     }
@@ -7777,11 +7780,24 @@ mod tests {
         let act =
             |verb, cards: &[CardId]| Entry::Moved { player: P0, verb, count: 1, cards: cards.to_vec(), top: None };
         let famine = [Entry::Received { player: P0, fate: id::FAMINE }, act(Verb::DiscardToDeckShown, &[village])];
-        let says = |s: &State, log: &[Entry], haunted| HexRecord::hides(s, log, haunted).unwrap_or_default();
+        let says = |s: &State, log: &[Entry], haunted| HexRecord::hides(s, s, log, haunted).unwrap_or_default();
         assert_eq!(says(&top(&[village]), &famine, None), "");
         assert!(says(&top(&[village, other]), &famine, None).contains("Famine shuffled"), "one below it");
         assert!(says(&top(&[other]), &famine, None).contains("Famine shuffled"), "another in its place");
         assert!(says(&top(&[other, village]), &famine, None).contains("Famine shuffled"), "the wrong order");
+        // Two cards placed: the first lies under the second.
+        let both = [famine[0].clone(), famine[1].clone(), act(Verb::Gain, &[other])];
+        assert_eq!(says(&top(&[other, village]), &both, None), "");
+        assert!(says(&top(&[village, other]), &both, None).contains("Famine shuffled"), "placed in reverse");
+        // A card gained to the hand is none of the deck's.
+        let gained = [famine[0].clone(), act(Verb::Gain, &[village])];
+        let before = top(&[village]);
+        let mut held = kit::Game::new(&["Replace", "Cursed Village", "Village"]);
+        held.arrange(P0, &[village], &[], &[id::COPPER; 3], &[]);
+        held.onto_deck(P0, village);
+        let hides = |s| HexRecord::hides(&before, s, &gained, None).unwrap_or_default();
+        assert_eq!(hides(&before), "", "gained to the deck");
+        assert!(hides(&held.s).contains("Famine shuffled"), "gained to the hand");
         let haunting = [act(Verb::Topdeck, &[]), act(Verb::DiscardToDeckShown, &[village])];
         assert_eq!(says(&top(&[village]), &haunting, Some(P0)), "");
         assert!(says(&top(&[village, other]), &haunting, Some(P0)).contains("Haunting"));
