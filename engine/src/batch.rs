@@ -1782,10 +1782,13 @@ mod tests {
         let want = [
             "Bishop",
             "Chariot Race",
+            "Collection",
             "Dominate",
             "Druid",
+            "Haggler",
             "Haven",
             "Highway",
+            "Hoard",
             "Island",
             "Monument",
             "Native Village",

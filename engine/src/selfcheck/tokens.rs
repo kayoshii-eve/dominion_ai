@@ -1,9 +1,10 @@
 //! The tokens a player spends or draws through, counted from the choices and the public log,
 //! apart from the engine's counters: the Coffers and Villagers each player holds are those
 //! given less those spent, a spent one is a coin or an Action, and the -1 Card token lies where
-//! Relic put it until its player draws, and takes one card of the next hand
-//! (`docs/rules/cards/renaissance.md`, `adventures.md`). No card here gives Villagers or a -1
-//! coin token, so a game never holds either: the kit tests cover those.
+//! Relic put it until its player draws, and takes one card of the next hand. The -1 coin token
+//! lies where Ball put it until its player gets coins: a Coffers or a basic Treasure takes it, a
+//! purchase does not, and no other player's step does (`docs/rules/cards/renaissance.md`,
+//! `adventures.md`).
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, Player};
@@ -12,7 +13,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{has_landscape, reckless_pile};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct TokenRecord {
@@ -20,10 +21,13 @@ pub(super) struct TokenRecord {
     villagers: [i64; Player::COUNT],
     /// Who holds the -1 Card token.
     card: [bool; Player::COUNT],
+    /// Who holds the -1 coin token.
+    coin: [bool; Player::COUNT],
     /// A Relic was played at this player, who has not got its token yet.
     attacked: Option<Player>,
-    /// The Coffers the latest play of the log gave, which a Way used instead takes back.
-    latest: Option<(Player, i64)>,
+    /// The Coffers and Villagers the latest play of the log gave, which a Way used instead takes
+    /// back.
+    latest: Option<(Player, i64, i64)>,
 }
 
 fn held(s: &State, at: [Loc; 2]) -> u16 {
@@ -38,7 +42,8 @@ impl TokenRecord {
 
     /// Whether a game of `s` can hold a token, and so needs the log's moves.
     pub(super) fn reads_moves(s: &State) -> bool {
-        [id::BAKER, id::DUCAT, id::RELIC].into_iter().any(|c| s.slot_of(c).is_some())
+        [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE].into_iter().any(|c| s.slot_of(c).is_some())
+            || has_landscape(s, id::BALL)
     }
 
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s`.
@@ -53,7 +58,7 @@ impl TokenRecord {
         let turn = before.turn.player;
         let t = turn.index();
         if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
-            let less = u16::from(before.has_minus_coin(turn));
+            let less = u16::from(self.coin[t] && c == Choice::SPEND_COFFERS);
             let (coins, actions) = (before.turn.coins, before.turn.actions);
             let (got, want) = if c == Choice::SPEND_COFFERS {
                 self.coffers[t] -= 1;
@@ -74,6 +79,11 @@ impl TokenRecord {
         if c == Choice::Card(id::MOAT) && self.attacked == Some(d.subject) {
             self.attacked = None;
         }
+        let buys = d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0;
+        let mut coins_got = c == Choice::SPEND_COFFERS;
+        if buys && c == Choice::Card(id::BALL) {
+            self.coin[t] = true;
+        }
         let mut drew = [false; Player::COUNT];
         for e in log {
             match *e {
@@ -83,10 +93,17 @@ impl TokenRecord {
                     }
                     self.latest = None;
                     let follows = 1 + i64::from(reckless_pile(s) == Some(card));
-                    if card == id::BAKER || card == id::DUCAT {
-                        self.coffers[player.index()] += follows;
-                        self.latest = Some((player, follows));
+                    let (coffers, villagers) = match card {
+                        id::BAKER | id::DUCAT => (follows, 0),
+                        id::ACTING_TROUPE => (0, 4 * follows),
+                        _ => (0, 0),
+                    };
+                    if (coffers, villagers) != (0, 0) {
+                        self.coffers[player.index()] += coffers;
+                        self.villagers[player.index()] += villagers;
+                        self.latest = Some((player, coffers, villagers));
                     }
+                    coins_got |= player == turn && [id::COPPER, id::SILVER, id::GOLD].contains(&card);
                     if card == id::RELIC {
                         self.attacked = Some(player.other());
                     }
@@ -123,20 +140,26 @@ impl TokenRecord {
                 self.attacked = None;
             }
         }
+        // Coins also come from cards and waiting effects this record does not count: the token
+        // may go at any other step of its holder's turn but a purchase.
+        if coins_got || (!buys && !s.has_minus_coin(turn)) {
+            self.coin[t] = false;
+        }
         for p in [Player::P0, Player::P1] {
             let i = p.index();
-            let has = (i64::from(s.coffers(p)), i64::from(s.villagers(p)), s.has_minus_card(p));
-            let want = (self.coffers[i], self.villagers[i], self.card[i]);
+            let has = (i64::from(s.coffers(p)), i64::from(s.villagers(p)), s.has_minus_card(p), s.has_minus_coin(p));
+            let want = (self.coffers[i], self.villagers[i], self.card[i], self.coin[i]);
             if has != want {
-                return Some(format!("{p:?} holds {has:?} Coffers, Villagers and -1 Card token, {want:?} due"));
+                return Some(format!("{p:?} holds {has:?} Coffers, Villagers, -1 Card and -1 coin, {want:?} due"));
             }
         }
         None
     }
 
     fn take_back(&mut self) {
-        if let Some((p, n)) = self.latest.take() {
-            self.coffers[p.index()] -= n;
+        if let Some((p, coffers, villagers)) = self.latest.take() {
+            self.coffers[p.index()] -= coffers;
+            self.villagers[p.index()] -= villagers;
         }
     }
 }
