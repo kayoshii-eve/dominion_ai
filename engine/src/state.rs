@@ -306,6 +306,11 @@ impl State {
         self.zones.empty_supply_piles()
     }
 
+    /// The card `me`'s instructions call "this" is still in play, where the play put it.
+    pub(crate) fn still_in_play(&self, me: crate::card::Me) -> bool {
+        matches!(me.this, crate::card::This::InPlay(r) if self.zones.find(r).is_some())
+    }
+
     pub(crate) fn phase(&self) -> Phase {
         self.turn.phase
     }

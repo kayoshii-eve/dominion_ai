@@ -346,6 +346,9 @@ pub(crate) enum Counter {
     /// The -1 Card and -1 coin tokens put on a player; one already there stays one.
     MinusCard(Player),
     MinusCoin(Player),
+    /// The player got coins out of their own turn: there is nothing to spend, and the -1 coin token
+    /// goes (Dominion-Adventures-Rules p.11).
+    NoMinusCoin(Player),
     /// The Journey token turns over.
     #[allow(dead_code, reason = "made by a verb no card uses yet")]
     FlipJourney(Player),
@@ -2331,6 +2334,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 }
                 Counter::MinusCard(p) => s.tokens[p.index()].marks |= Tokens::MINUS_CARD,
                 Counter::MinusCoin(p) => s.tokens[p.index()].marks |= Tokens::MINUS_COIN,
+                Counter::NoMinusCoin(p) => s.tokens[p.index()].marks &= !Tokens::MINUS_COIN,
                 Counter::FlipJourney(p) => s.tokens[p.index()].marks ^= Tokens::JOURNEY_DOWN,
             }
             none
