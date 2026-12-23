@@ -37,7 +37,7 @@ Grotto	1	player	own	play	set	hand	0	4		set aside face down, swapped for new card
 Grotto	2	player	own	next-turn	order	other: set aside	all	all	yes	order in which the set-aside cards are discarded, before drawing as many	deck size: they may be shuffled back		Plunder rulebook p.5	
 Hammer	1	player	own	play	pile	supply	1	1		costing up to 4			Plunder rulebook p.9	
 Harbor Village	1	player	any	other: none	none								Plunder rulebook p.5	
-Hasty	1	player	any	other: none	none								Plunder rulebook p.8	
+Hasty	1	player	own	next-turn	order	other: set aside	all	all	yes	order of playing the cards set aside by gaining them	other start-of-turn effects		Plunder rulebook p.8	
 Inherited	1	each	any	set-up	one	other: starting cards	1	1		starting card replaced by a card of the pile; players choose in turn order	opening hand and the other choices; the engine may fix this		Plunder rulebook p.8	
 Insignia	1	player	own	gain	may	other: the gained card	0	1		put it on the deck; asked at each gain this turn	draws still to come; other on-gain effects		Plunder rulebook p.9	
 Inspiring	1	player	own	play	play	hand	0	1		after an Inspiring card resolved: an Action with no copy in play	cards in play; does not use an Action		Plunder rulebook p.8	
@@ -45,7 +45,7 @@ Invasion	1	player	own	buy	play	hand	0	1		an Attack card, first			Plunder ruleboo
 Invasion	2	player	own	buy	pile	supply	1	1		an Action card onto the deck, after the Duchy	what the Attack did		Plunder rulebook p.10	
 Jewelled Egg	1	player	any	other: none	none								Plunder rulebook p.5	
 Jewels	1	player	any	other: none	none								Plunder rulebook p.9	
-Journey	1	player	any	other: none	none								Plunder rulebook p.11; extra-turn errata 2023	
+Journey	1	player	own	end-of-turn	turn-order	other: pending extra turns	1	1		two extra turns waiting of which only one may be taken (no third turn in a row): which one happens	whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play		Plunder rulebook p.11; extra-turn errata 2023	
 King's Cache	1	player	own	play	play	hand	0	1		a Treasure, played 3 times			Plunder rulebook p.5	
 Landing Party	1	player	any	other: none	none								Plunder rulebook p.5	
 Launch	1	player	any	other: none	none								Plunder rulebook p.11	
@@ -80,7 +80,7 @@ Quartermaster	3	player	own	start-of-turn	one	other: set aside on this	1	1		card 
 Reckless	1	player	any	play	none							between the first and the second following of one play, with no question of its own: return Debt or spend a token before an instruction that reads Debt or Coins is followed again (Change: pay off the Debt just taken to get the other branch)	Plunder rulebook p.8; Reckless wiki page	
 Rich	1	player	any	other: none	none								Plunder rulebook p.8	
 Rope	1	player	own	next-turn	one	hand	0	1		trash a card, after drawing 1	the card drawn; other start-of-turn effects		Plunder rulebook p.6	
-Rush	1	player	any	other: none	none								Plunder rulebook p.11	
+Rush	1	player	own	gain	none							between gaining the Action and the forced play of it: return Debt before a card that reads Debt is played (Change gained by Craftsman after returning to the Action phase)	Plunder rulebook p.11	
 Sack of Loot	1	player	any	other: none	none								Plunder rulebook p.6	
 Scrounge	1	player	own	buy	mode	modes	1	1		trash a card from hand, or gain an Estate from the trash then a card costing up to 5	whether the trash holds an Estate		Plunder rulebook p.11	
 Scrounge	2	player	own	buy	one	hand	1	1		card to trash			Plunder rulebook p.11	

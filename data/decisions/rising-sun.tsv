@@ -9,9 +9,9 @@ Asceticism	1	player	own	buy	amount	amount	0	X		extra Coins paid, one trash each	
 Asceticism	2	player	own	buy	set	hand	X	X		as many cards as Coins paid			Rising Sun rulebook p.9	
 Biding Time	1	player	any	other: none	none								Rising Sun rulebook p.7	
 Bureaucracy	1	player	any	other: none	none								Rising Sun rulebook p.7	
-Change	1	player	own	play	one	hand	1	1		only without Debt: card to trash	coin cost of the card; Debt to take	before the Debt check of each play (the first, and again between two plays by Daimyo, Practice or a Throne Room, with no question between): pay off Debt to take this branch instead of +3 Coins	Rising Sun rulebook p.5	
+Change	1	player	own	play	one	hand	1	1		only without Debt: card to trash	coin cost of the card; Debt to take	before the Debt check of each play (the first, and again between two plays by Daimyo, Practice, Flagship or a Throne Room, with no question between): pay off Debt to take this branch instead of +3 Coins	Rising Sun rulebook p.5	
 Change	2	player	own	play	pile	supply	1	1		costing more coins than the trashed card, taking the difference as Debt	trashed card's cost		Rising Sun rulebook p.5	
-Continue	1	player	own	buy	pile	supply	1	1		non-Attack Action costing up to 4; it is then played in the Action phase; once a turn	hand, coins and effects so far this turn; 8 Debt taken		Rising Sun rulebook p.9	
+Continue	1	player	own	buy	pile	supply	1	1		non-Attack Action costing up to 4; it is then played in the Action phase; once a turn	hand, coins and effects so far this turn; 8 Debt taken	between the gain and the forced play: return Debt (the 8 just taken included) before a card that reads it is played (Change); spend Coffers to afford it	Rising Sun rulebook p.9	
 Craftsman	1	player	own	play	pile	supply	1	1		costing up to 5, after taking 2 Debt			Rising Sun rulebook p.5	
 Credit	1	player	own	buy	pile	supply	1	1		Action or Treasure costing up to 8, taking its cost as Debt	Debt that will result		Rising Sun rulebook p.10	
 Daimyo	1	player	any	other: none	none								Rising Sun rulebook p.5	
@@ -19,7 +19,7 @@ Divine Wind	1	player	any	other: none	none								Rising Sun rulebook p.8
 Enlightenment	1	player	own	play	play	hand	0	1		a Treasure may be played in the Action phase (and by cards that play an Action), giving +1 Card +1 Action instead of its text	Actions left; keeping the Treasure for the Buy phase		Rising Sun rulebook p.8	
 Fishmonger	1	player	own	play	play	other: Shadow cards in the deck	0	1		may be played from the deck; which position	positions known to both		Rising Sun rulebook p.4; Rising Sun rulebook p.5	
 Flourishing Trade	1	player	own	buy	may	amount	0	1		use an unused Action play as a Buy	Actions and Buys left; effects that count unused Actions		Rising Sun rulebook p.8	
-Foresight	1	player	any	other: none	none								Rising Sun rulebook p.10	
+Foresight	1	player	own	buy	order	revealed	all	all	yes	order in which the other revealed cards are discarded			Rising Sun rulebook p.10	
 Gather	1	player	own	buy	pile	supply	1	1		costing exactly 3			Rising Sun rulebook p.10	
 Gather	2	player	own	buy	pile	supply	1	1		costing exactly 4	what was gained first		Rising Sun rulebook p.10	
 Gather	3	player	own	buy	pile	supply	1	1		costing exactly 5	what was gained before		Rising Sun rulebook p.10	

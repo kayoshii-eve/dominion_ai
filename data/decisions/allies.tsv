@@ -59,6 +59,7 @@ Importer	1	player	own	next-turn	pile	supply	1	1		costing up to 5	other start-of-
 Innkeeper	1	player	own	play	mode	modes	1	1		+1 Card; +3 Cards then discard 3; +5 Cards then discard 6	deck size and a possible shuffle		Allies rulebook p.5	
 Innkeeper	2	player	own	play	set	hand	X	X	yes	discard 3 or 6, after the draw	which mode; order sets the top of the discard pile		Allies rulebook p.5	
 Island Folk	1	player	own	end-of-turn	may	modes	0	1		spend 5 Favors for an extra turn, never a third in a row	the hand for that turn is already drawn; extra turns already queued		Allies rulebook p.10; extra-turn errata 2023	
+Island Folk	2	player	own	end-of-turn	turn-order	other: pending extra turns	1	1		two extra turns waiting of which only one may be taken (no third turn in a row): which one happens	whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play		Allies rulebook p.10; extra-turn errata 2023	
 League of Bankers	1	player	any	other: none	none								Allies rulebook p.10	
 League of Shopkeepers	1	player	any	other: none	none								Allies rulebook p.10	
 Lich	1	player	any	trash	one	other: trash	1	1		after Lich leaves the trash for the discard pile: gain a card from the trash costing less than it	current costs; other on-trash effects waiting		Allies rulebook p.7	
@@ -105,7 +106,7 @@ Town Crier	2	player	own	play	may	piles	0	1		rotate the Townsfolk, after the chos
 Town	1	player	own	play	mode	modes	1	1		+1 Card +2 Actions, or +1 Buy +2 Coins			Allies rulebook p.6	
 Trappers' Lodge	1	player	any	gain	may	discard	0	1		spend 1 Favor to put the gained card on the deck	deck contents and size; other on-gain effects waiting		Allies rulebook p.11	
 Underling	1	player	any	other: none	none								Allies rulebook p.6	
-Voyage	1	player	any	other: none	none								Allies rulebook p.8; extra-turn errata 2023	
+Voyage	1	player	own	end-of-turn	turn-order	other: pending extra turns	1	1		two extra turns waiting of which only one may be taken (no third turn in a row): which one happens	whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play		Allies rulebook p.8; extra-turn errata 2023	
 Warlord	1	player	any	other: none	none								Allies rulebook p.9	
 Woodworkers' Guild	1	player	own	start-of-buy	one	hand	0	1		spend 1 Favor to trash an Action card	Favors held		Allies rulebook p.11	
 Woodworkers' Guild	2	player	own	start-of-buy	pile	supply	1	1		an Action of any cost, if one was trashed	what was trashed; on-trash effects first		Allies rulebook p.11	
