@@ -2702,11 +2702,20 @@ expect an_idol_played_again_counted_as_another "test result: FAILED" \
 expect a_first_mate_s_second_time_not_to_come "test result: FAILED" \
   "edit src/selfcheck.rs 's/if mate\(me\) => \*follow,/if mate(me) => 0 * *follow,/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect the_window_at_a_turn_s_end_taken_for_the_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !s\.stack\.as_slice\(\)\.iter\(\)\.any\(at_end\)$/ \&\& { let _ = at_end; true }/m'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_hex_after_demand_s_gain_not_seen "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/most == 0 \|\| hexed \|\|/most == 0 || hexed \&\& false ||/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_market_square_after_a_hex_counted_for_the_purchase "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares -= 1;/self.squares -= 0;/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 
 # A Hunting Lodge followed twice: its second Actions not counted, or not to come.
+expect a_menagerie_from_the_discard_pile_counted_as_a_draw "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/id::COURIER, id::MARCH, id::GAMBLE\]/id::COURIER]/'" \
+  "a_menagerie_played_from_the_discard_pile_is_no_card_to_draw"
 expect the_lodge_record_counts_one_time "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/actions \+= 2 \* passes/actions += 2/'" \
   "a_hunting_lodge_s_second_time_is_counted"

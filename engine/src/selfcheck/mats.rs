@@ -303,7 +303,7 @@ impl MatRecord {
             }
         }
         let undrawn = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
-        let short = puts < modes(0) && s.turn.number == before.turn.number && undrawn > 0;
+        let short = puts < modes(0) && super::turn_goes_on(before, s) && undrawn > 0;
         if puts > modes(0) || puts != public(Verb::TopToVillage) || short {
             return Some(format!("{p:?} put {puts} cards on the Native Village mat for {} choices", modes(0)));
         }

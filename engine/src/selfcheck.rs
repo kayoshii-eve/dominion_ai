@@ -1370,7 +1370,7 @@ impl HexRecord {
             return Some(wrong.to_string());
         }
         let turns = s.turn.number.wrapping_sub(before.turn.number);
-        let same_turn = turns == 0 && s.result.is_none();
+        let same_turn = turn_goes_on(before, s);
         if turns > 0 {
             self.returned = None;
             self.late = [false; 2];
@@ -1626,7 +1626,7 @@ fn dark_ages_differs(before: &State, s: &State, d: Decision, c: Choice, log: &[E
     }
     let shown = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::RevealInPlace, .. });
     let placed = d.kind.asker == Asker::Card(id::WANDERING_MINSTREL) && matches!(c, Choice::Card(_));
-    if !placed || s.turn.number != before.turn.number || log.iter().any(shown) {
+    if !placed || !turn_goes_on(before, s) || log.iter().any(shown) {
         return None;
     }
     let possessed = s.turn.kind == TurnKind::Possessed && d.subject == s.turn.player;
@@ -3502,11 +3502,19 @@ pub(crate) fn mate_left(before: &State, s: &State) -> bool {
     to_finish(s) < to_finish(before)
 }
 
-/// Whether more than the play of `card` can have run in the step from `before` to `s`: the turn or
-/// the game ended (a turn that ends the game keeps its number after its Clean-up), or a card
-/// around the play had still to follow its instructions again (Reckless) or to be played again.
+/// Whether the turn of `before` goes on in `s` with its cards where the plays left them. A turn
+/// keeps its number after its Clean-up when it ends the game, and while the window at its end asks:
+/// hand, play, and the top of the deck are then those of the next turn.
+pub(crate) fn turn_goes_on(before: &State, s: &State) -> bool {
+    let at_end = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::TurnEnd);
+    s.turn.number == before.turn.number && s.result.is_none() && !s.stack.as_slice().iter().any(at_end)
+}
+
+/// Whether more than the play of `card` can have run in the step from `before` to `s`: the turn
+/// ended, or a card around the play had still to follow its instructions again (Reckless) or to be
+/// played again.
 pub(crate) fn ran_on(before: &State, s: &State, card: CardId) -> bool {
-    s.turn.number != before.turn.number || s.status().over().is_some() || goes_on_around(before, card)
+    !turn_goes_on(before, s) || goes_on_around(before, card)
 }
 
 /// Whether a card around the play of `card` has still to follow its instructions again (Reckless)
@@ -6446,6 +6454,16 @@ mod tests {
         assert_eq!(game.failure, None);
     }
 
+    /// March plays the only Menagerie out of the discard pile, and two cards are left to draw.
+    #[test]
+    fn a_menagerie_played_from_the_discard_pile_is_no_card_to_draw() {
+        let k = Kingdom::from_names(&["Menagerie"], &["March"]).expect("cards the loop runs");
+        let mut g = fated(k, &[], &[], &[]);
+        g.arrange(kit::P0, &[id::GOLD], &[id::COPPER; 2], &[], &[id::MENAGERIE]);
+        g.action_phase();
+        assert_eq!(said(g, &[id::MARCH, id::MENAGERIE], 1), None);
+    }
+
     /// First Mate has no second copy to play, so it draws up to six in the step that ends the card:
     /// the cards it draws are not the Innkeeper's or the Marquis's.
     #[test]
@@ -7781,11 +7799,17 @@ mod tests {
         rat.arrange(kit::P0, &hand, &[id::MARKET_SQUARE; 3], &[], &[]);
         let wanted = [id::CURSED_VILLAGE, id::WAY_OF_THE_RAT, gold, id::MARKET_SQUARE];
         run("a Market Square that answers Locusts", rat, &wanted, 1);
-        // The Gold is not one that the purchase brings.
+        // The Gold is not one that the purchase brings. The run loop answers for Tomb after it.
         let hand = [gold, gold, id::MARKET_SQUARE];
-        let mut war = fated(k(&["Hoard", "Cursed Village", "Market Square"], &[]), &hand, &[], &[id::WAR]);
+        let mut war = fated(k(&["Hoard", "Cursed Village", "Market Square"], &["Tomb"]), &hand, &[], &[id::WAR]);
         war.arrange(kit::P0, &hand, &[id::MARKET_SQUARE; 3], &[], &[]);
         run("a Market Square that answers War", war, &[id::CURSED_VILLAGE, id::MARKET_SQUARE], 1);
+        // A Hex moves the top of the deck after Demand put the Village there.
+        for hex in [id::LOCUSTS, id::GREED] {
+            let demand = k(&["Cursed Village"], &["Demand", "Cheap"]).with_trait("Cheap", "Cursed Village");
+            let demand = fated(demand.expect("a pile that takes the Trait"), &[gold, gold], &[], &[hex]);
+            run("a Village that Demand gains", demand, &[id::DEMAND, id::CURSED_VILLAGE], 1);
+        }
         let banquet = fated(k(&["Cursed Village"], &["Banquet"]), &[gold], &[], &[id::GREED]);
         run("a Banquet's pick", banquet, &[id::BANQUET, id::CURSED_VILLAGE], 1);
         let ox = k(&["Conclave", "Village"], &["Way of the Ox"]);
@@ -7795,6 +7819,12 @@ mod tests {
         run("Conclave's Action after a Scrap", scrap, &[id::CONCLAVE, id::SCRAP, estate], 1);
         let squirrel = k(&["Bard", "Village"], &["Way of the Squirrel"]);
         let squirrel = fated(squirrel, &[id::VILLAGE, id::BARD, id::VILLAGE], &[id::THE_RIVERS_GIFT], &[]);
+        // The turn's end asks which draws first, once the next hand has taken Stampede's Horses.
+        let stampede = k(&["Bard", "Village"], &["Way of the Squirrel", "Stampede"]);
+        let hand = [id::VILLAGE, id::BARD, id::VILLAGE, gold, gold];
+        let stampede = fated(stampede, &hand, &[id::THE_RIVERS_GIFT], &[]);
+        let wanted = [id::VILLAGE, id::BARD, id::VILLAGE, id::WAY_OF_THE_SQUIRREL, id::STAMPEDE];
+        run("Stampede before The River's Gift", stampede, &wanted, 2);
         run("The River's Gift", squirrel, &[id::VILLAGE, id::BARD, id::VILLAGE, id::WAY_OF_THE_SQUIRREL], 2);
         let port = fated(k(&["Bard", "Port"], &[]), &[id::BARD, copper], &[id::THE_EARTHS_GIFT], &[]);
         run("a Port of The Earth's Gift", port, &[id::BARD, copper, id::PORT], 1);

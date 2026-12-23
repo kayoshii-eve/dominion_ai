@@ -96,8 +96,9 @@ impl ListenerRecord {
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
-                self.square = card == id::MARKET_SQUARE && d.subject == s.turn.player;
-                self.squares += u64::from(self.square);
+                let square = card == id::MARKET_SQUARE && d.subject == s.turn.player;
+                self.square |= square;
+                self.squares += u64::from(square);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
                 }

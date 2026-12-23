@@ -229,7 +229,7 @@ impl MenagerieRecord {
                 };
                 let earlier = of(Verb::DiscardTogether).or(of(Verb::Draw)).unwrap_or(log.len());
                 let due = due.min(super::cards_due(before, p, &log[..earlier], 5));
-                if s.turn.number == before.turn.number
+                if super::turn_goes_on(before, s)
                     && !more_from_outside(before)
                     && !mate_waits(before)
                     && i64::from(has) != i64::from(due) + beside.added[before.turn.player.index()].hand
@@ -381,8 +381,7 @@ impl MovingWays {
     pub(super) fn stepped(&mut self, before: &State, s: &State) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let asks = |way, step| next == Some((Asker::Card(way), step));
-        // A game that ends in the step cleans up without starting another turn.
-        let same_turn = s.turn.number == before.turn.number && s.result.is_none();
+        let same_turn = super::turn_goes_on(before, s);
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
