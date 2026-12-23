@@ -393,6 +393,11 @@ impl State {
         }
     }
 
+    /// The first Boon a card turned over and still holds.
+    pub(crate) fn turned_boon(&self) -> Option<crate::ids::Boon> {
+        (0..12).find(|i| self.fate.turned >> i & 1 != 0).map(crate::ids::Boon)
+    }
+
     pub(crate) fn coffers(&self, p: Player) -> u16 {
         self.tokens[p.index()].coffers
     }
@@ -954,6 +959,8 @@ pub(crate) struct FateDecks {
     pub(crate) boons_discard: u16,
     pub(crate) hexes: u16,
     pub(crate) hexes_discard: u16,
+    /// Boons a card turned over and still holds (Pixie, Fool): in neither pile.
+    pub(crate) turned: u16,
     /// Druid's three Boons, dealt face up at setup and out of the Boon deck for the game.
     pub(crate) druid: Option<[crate::ids::Boon; 3]>,
 }

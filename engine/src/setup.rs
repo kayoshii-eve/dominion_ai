@@ -191,7 +191,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 300] = [
+const RUNS: [Runs; 315] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -338,6 +338,42 @@ const RUNS: [Runs; 300] = [
     // At Night the Hex step (1), whose frames are the receipt over the discard of the Hex; the
     // Hex's own row counts from there (`stack_bound_of`).
     row(id::WEREWOLF, 1, 0, 0),
+    // Nocturne. `cont` of a card that receives a Boon counts what lies below the Boon's own
+    // frames (the Boon's discard, or the card's later steps) with the deepest Boon's 3; its
+    // `trashes` is The Flame's Gift's.
+    // Bard: the coins and the receipt.
+    row(id::BARD, 2, 4, 0).trashes(1),
+    // The draw, the Buy and the count; the trash and the ask, or the answer's gain and window.
+    row(id::TRAGIC_HERO, 3, 2, 0).trashes(1),
+    // The coins and the ask; the answer's play keeps the Action below it.
+    row(id::CONCLAVE, 2, 2, 0).under(1).pins(1),
+    // A registration. Next turn: the ask; its answer's gain and window.
+    row(id::COBBLER, 0, 0, 0).starts(2).pins(1),
+    // Victim: the ask or the hand reveal, or the discard and its window. Next turn: the coins.
+    row(id::RAIDER, 1, 1, 0).starts(1).pins(1),
+    // The Buy and the Hex step. Gained: the Gold and its window.
+    row(id::SKULK, 2, 0, 0).on_gain(2),
+    // The Actions and the draw. Gained: the receipt, which becomes the discard of the Hex under
+    // the deepest Hex's 3 frames and the window of the trash they make.
+    row(id::CURSED_VILLAGE, 2, 0, 0).on_gain(5).trashes(1),
+    // A Treasure: the coins and the receipt, or the attack's Curse and its window.
+    row(id::IDOL, 2, 4, 0).trashes(1),
+    // The Action and the pick; its cards' windows over the draw.
+    row(id::SHEPHERD, 2, 2, 0),
+    // The draw, the Action, the Boon turned and the ask. The trash, its window and `Trashed`; or
+    // two receipts and the spending, a Boon's 3 frames over the last two.
+    row(id::PIXIE, 4, 5, 0).trashes(1),
+    // Two State steps, three Boons turned and the ask. A Boon's 3 frames over its spending and
+    // the next ask.
+    row(id::FOOL, 6, 5, 0).trashes(1),
+    // The coin and the ask; the answer's trash.
+    row(id::GOAT, 2, 1, 0).trashes(1),
+    // The coin and the gain, then its window.
+    row(id::LUCKY_COIN, 2, 0, 0),
+    row(id::PASTURE, 1, 0, 0),
+    // The State: at the start of a turn the discard and the receipt, a Boon's 3 frames over the
+    // discard of the Boon, and the windows of its moves.
+    row(id::LOST_IN_THE_WOODS, 0, 0, 0).starts(6).trashes(1),
     // The Hexes. `plan`: the frames its `RECEIVE` hook writes, over the discard of the Hex.
     // `Coppers`: two moves, or one over the reveal of the pile.
     row(id::BAD_OMENS, 2, 2, 0),
@@ -1366,6 +1402,9 @@ impl Kingdom {
             cards.extend([StateCard::Deluded, StateCard::Miserable].map(StateCard::card));
         }
         cards.extend(self.companions().filter(|c| c.kind().is_none()).map(Companion::card));
+        if self.piles.as_slice().iter().chain(&self.mouse).any(|&c| c == id::FOOL) {
+            cards.push(StateCard::LostInTheWoods.card());
+        }
         cards
     }
 
@@ -2074,6 +2113,7 @@ mod tests {
             id::GAMBLE,
             id::MARCH,
             id::COURIER,
+            id::CONCLAVE,
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
         ];
@@ -2140,7 +2180,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 252, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 263, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2240,7 +2280,7 @@ mod tests {
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
             }
-            let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
+            let states = [StateCard::Deluded, StateCard::Miserable, StateCard::LostInTheWoods].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
             let owned = [Types::PROJECT, Types::ARTIFACT].into_iter().any(|t| info(r.card).types.has(t));
@@ -2255,6 +2295,9 @@ mod tests {
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::ESTATE => vec!["Village"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::GOAT => vec!["Pixie"],
+                _ if r.card == id::LUCKY_COIN => vec!["Fool"],
+                _ if r.card == id::PASTURE => vec!["Shepherd"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
                 _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
@@ -2277,6 +2320,10 @@ mod tests {
             s.zones.bring_up(k);
             s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
             let host = s.zones.enter_play(&s.kinds, P0, k, Loc::Hand(P0), s.pending.hosts(), &mut rng).expect("room");
+            if r.card == id::FOOL {
+                // The most it writes: the State comes back from the other player first.
+                s.tokens[1].states = StateCard::LostInTheWoods.bit();
+            }
             let mut steps = Steps::new();
             if r.card == id::ESTATE {
                 // Its play plays a card only under Inheritance: here a Village under P0's token.
@@ -2317,6 +2364,9 @@ mod tests {
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::GOAT => vec!["Pixie"],
+                _ if r.card == id::LUCKY_COIN => vec!["Fool"],
+                _ if r.card == id::PASTURE => vec!["Shepherd"],
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
                 _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
@@ -2458,6 +2508,38 @@ mod tests {
             "The Wind's Gift plan",
             "The Wind's Gift cont",
             "Werewolf plan",
+            "Bard trashes",
+            "Bard plan",
+            "Bard cont",
+            "Tragic Hero trashes",
+            "Tragic Hero cont",
+            "Conclave plan",
+            "Conclave cont",
+            "Cobbler starts",
+            "Raider plan",
+            "Raider cont",
+            "Raider starts",
+            "Skulk plan",
+            "Cursed Village trashes",
+            "Cursed Village plan",
+            "Idol trashes",
+            "Idol plan",
+            "Idol cont",
+            "Shepherd plan",
+            "Shepherd cont",
+            "Pixie trashes",
+            "Pixie plan",
+            "Pixie cont",
+            "Fool trashes",
+            "Fool plan",
+            "Fool cont",
+            "Goat trashes",
+            "Goat plan",
+            "Goat cont",
+            "Lucky Coin plan",
+            "Pasture plan",
+            "Lost in the Woods trashes",
+            "Lost in the Woods starts",
             "Bad Omens plan",
             "Bad Omens cont",
             "Delusion plan",
@@ -3393,6 +3475,19 @@ mod tests {
         assert_eq!(refused, 0, "{why:?}");
     }
 
+    /// Setup accepts every kingdom the self-check draws from pool 50.
+    #[test]
+    fn no_drawn_kingdom_of_pool_50_passes_a_capacity() {
+        let mut rng = Rng::new(50);
+        let mut worst = 0;
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::NOCTURNE_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            worst = worst.max(k.stack_bound());
+        }
+        println!("20,000 kingdoms of pool 50: none refused; worst stack bound {worst}");
+    }
+
     /// Setup accepts every kingdom the self-check draws from pool 45.
     #[test]
     fn no_drawn_kingdom_of_pool_45_passes_a_capacity() {
@@ -3568,20 +3663,10 @@ mod tests {
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", r)).expect("runs")
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
-        // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps and
-        // the Cursed Gold beside them.
-        let piles = [
-            "King's Court",
-            "Supplies",
-            "Archive",
-            "Crypt",
-            "Gear",
-            "Druid",
-            "Rats",
-            "Pooka",
-            "Port",
-            "Philosopher's Stone",
-        ];
+        // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps,
+        // the Goats and the Cursed Gold beside them.
+        let piles =
+            ["King's Court", "Supplies", "Archive", "Crypt", "Gear", "Pixie", "Rats", "Pooka", "Port", "Possession"];
         let most =
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
         println!("the most cards that wait set aside: {} in {:?}", most.waiting_bound(), piles);
@@ -3806,8 +3891,12 @@ mod tests {
         let script = [id::COPPER, id::SILVER, id::GOLD, id::HORN_OF_PLENTY, id::PORT];
         let horn = reached(twice(&["Horn of Plenty", "Port"]), &hand, id::COPPER, &script);
         let soothsayer = reached(twice(&["Soothsayer"]), &[id::SOOTHSAYER], id::COPPER, &[id::SOOTHSAYER]);
+        // Pixie waits for its own trash, which Market Square answers, then receives twice.
+        let k = Kingdom::from_names(&["Pixie", "Market Square"], &[]).expect("runs");
+        let pixie = reached(k, &[id::PIXIE, id::MARKET_SQUARE], id::COPPER, &[id::PIXIE]);
         let barbarian = reached(twice(&["Barbarian", "Squire"]), &[id::BARBARIAN], id::SQUIRE, &[id::BARBARIAN]);
-        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}, Barbarian {barbarian:?}");
+        println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}, Barbarian {barbarian:?}, Pixie {pixie:?}");
+        assert!(pixie.0 <= pixie.1, "{pixie:?}");
         // Small Castle, whose pile takes no Trait, trashes a Castle of the hand that gains a Silver. The
         // bound allows the deepest trigger of the kingdom in that window: Sprawling Castle's, which
         // comes with a gain only, so the trash stays below it.

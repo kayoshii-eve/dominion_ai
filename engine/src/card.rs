@@ -854,7 +854,7 @@ impl<'a, C> Plan<'a, C> {
         Spent::of(sel)
     }
 
-    /// `discard_selected` for cards that all are shown (Opulent Castle).
+    /// `discard_selected` with every card shown to both players (Shepherd, Opulent Castle).
     pub(crate) fn discard_selected_shown(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::DiscardShown { from });
@@ -974,7 +974,34 @@ impl<'a, C> Plan<'a, C> {
 
     /// Druid: receives one of its set-aside Boons, which stays set aside.
     pub(crate) fn receive_druid_boon(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
-        self.step(Step::ReceiveBoon { player: p, druid: Some(boon) })
+        self.step(Step::ReceiveBoon { player: p, held: Some(boon) })
+    }
+
+    /// `p` receives the next Boon.
+    pub(crate) fn receive_boon(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveBoon { player: p, held: None })
+    }
+
+    /// Turns over the next Boon and holds it for this card, in neither pile (`State::turned_boon`).
+    /// Every one turned over is spent by `spend_boon`.
+    pub(crate) fn turn_boon(&mut self) -> Did<'_, 'a, C> {
+        self.step(Step::TurnBoon)
+    }
+
+    /// `p` receives a Boon this card turned over, which the card still holds.
+    pub(crate) fn receive_turned(&mut self, p: Player, boon: Boon) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveBoon { player: p, held: Some(boon) })
+    }
+
+    /// The card lets go of a Boon it turned over: to the discard pile, or, `received` by `p` and
+    /// of the kind kept, in front of `p` until Clean-up.
+    pub(crate) fn spend_boon(&mut self, p: Player, boon: Boon, received: bool) -> Did<'_, 'a, C> {
+        self.step(Step::SpendBoon { player: p, boon, received })
+    }
+
+    /// `p` receives the next Hex.
+    pub(crate) fn receive_hex(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ReceiveHex { player: p, hex: None })
     }
 
     /// Turns over the next Hex; every other player not made unaffected by `attack` follows that
@@ -1622,7 +1649,7 @@ pub(crate) mod prelude {
         frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
         PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
-    pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then};
+    pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TurnKind, When};

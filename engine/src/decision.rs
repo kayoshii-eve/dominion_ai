@@ -390,6 +390,52 @@ impl Answer for Boon {
     }
 }
 
+/// A Boon a card turned over and holds (`FateDecks::turned`): its card number is the choice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Turned(pub(crate) Boon);
+
+impl Answer for Turned {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(Turned)) {
+        (0..12).filter(|i| s.fate.turned >> i & 1 != 0).for_each(|i| f(Turned(Boon(i))));
+    }
+
+    fn choice(self, _s: &State) -> Choice {
+        Choice::Card(self.0.id())
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<Turned> {
+        let mut found = None;
+        Self::each((), s, &mut |t| {
+            if Choice::Card(t.0.id()) == c {
+                found = Some(t);
+            }
+        });
+        found
+    }
+}
+
+impl Answer for Option<Turned> {
+    type Among = ();
+
+    fn each(_: (), s: &State, f: &mut dyn FnMut(Option<Turned>)) {
+        f(None);
+        Turned::each((), s, &mut |t| f(Some(t)));
+    }
+
+    fn choice(self, s: &State) -> Choice {
+        self.map_or(Choice::Stop, |t| t.choice(s))
+    }
+
+    fn parse(_: (), s: &State, c: Choice) -> Option<Option<Turned>> {
+        match c {
+            Choice::Stop => Some(None),
+            other => Turned::parse((), s, other).map(Some),
+        }
+    }
+}
+
 /// A trigger window's pick: the source of the next effect, or Stop when every waiting effect
 /// is optional. A source is named by its card number, whether it is a card in a zone, a
 /// landscape, a State, or a pending effect (B2). Sources that share a card number are one

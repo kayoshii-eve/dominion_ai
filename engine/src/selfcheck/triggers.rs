@@ -19,8 +19,10 @@ const GAINED: [CardId; 2] = [id::LOST_CITY, id::PORT];
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
 /// fires once a move is compared here.
 const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
-const GAINED_APART: [CardId; 7] = [
+const GAINED_APART: [CardId; 9] = [
     id::DUCAT,
+    id::SKULK,
+    id::CURSED_VILLAGE,
     id::FLAG_BEARER,
     id::EMPORIUM,
     id::CRUMBLING_CASTLE,
@@ -233,7 +235,8 @@ impl TriggerRecord {
 
     /// `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, city: u64) {
-        // The report counts the nine cards only.
+        // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
+        // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
         if GAINED_APART.contains(&c) {
             self.due[1][p.index()] += 1;
             return;
