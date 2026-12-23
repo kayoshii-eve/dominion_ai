@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 247] = [
+const RUNS: [Runs; 250] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -506,6 +506,10 @@ const RUNS: [Runs; 247] = [
     row(id::CARTOGRAPHER, 5, 3, 0),
     // Draw, Action, the reduction.
     row(id::HIGHWAY, 3, 0, 0),
+    row(id::BRIDGE, 3, 0, 0),
+    // Answer: the trash, then Deliver and the trash window: 3.
+    row(id::MINING_VILLAGE, 3, 3, 0).trashes(1),
+    row(id::NOMADS, 2, 0, 0).on_gain(1).on_trash(1),
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
@@ -970,8 +974,8 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway takes a coin off each time it is played, so it puts no limit on the reach.
-        let highway = self.piles.as_slice().contains(&id::HIGHWAY);
+        // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
+        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|c| self.piles.as_slice().contains(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -2944,6 +2948,15 @@ mod tests {
         for (stack, bound) in [swindler, replace, locusts, horn, soothsayer] {
             assert_eq!(stack, bound);
         }
+        // Mining Village's trash is a mode, which `reached` cannot say. Its `PLAY` sets the bound;
+        // the trash reaches the two frames of a play, `cont` and the second time's `Playing`.
+        let k = twice(&["Mining Village"]);
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::MINING_VILLAGE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::MINING_VILLAGE));
+        g.step(crate::decision::Choice::Mode(1));
+        assert_eq!(g.max.stack, 2 + 3 + 1);
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

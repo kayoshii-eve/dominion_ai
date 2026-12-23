@@ -1555,23 +1555,26 @@ impl TrashRecord {
 }
 
 /// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
-/// the engine's counters: the Highways played, which the turn's cost reduction must equal when
+/// the engine's counters: the Highways and Bridges played, which the turn's cost reduction must equal when
 /// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
 /// played, of which only the first gives three Actions
 /// (`docs/rules/cards/hinterlands.md`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TurnCounts {
-    highways: u8,
+    /// Plays of Highway and of Bridge.
+    cuts: u8,
     crossroads: u8,
-    /// The latest play of the log was a Highway, which a Way may replace.
-    highway_last: bool,
+    /// The latest play of the log, if it was one of those two, which a Way may replace.
+    cut_last: Option<CardId>,
 }
 
 impl TurnCounts {
-    /// A Highway played by a Way lowers no cost: its instructions do not run.
+    /// A Highway or a Bridge played by a Way lowers no cost: its instructions do not run.
     fn see(&mut self, s: &State, c: Choice) {
-        if c != Choice::Stop && chooses_way(s).is_some() && self.highway_last {
-            self.highways -= 1 + u8::from(reckless_pile(s) == Some(id::HIGHWAY));
+        if c != Choice::Stop && chooses_way(s).is_some() {
+            if let Some(card) = self.cut_last {
+                self.cuts -= 1 + u8::from(reckless_pile(s) == Some(card));
+            }
         }
     }
 
@@ -1579,9 +1582,9 @@ impl TurnCounts {
         let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
         for e in log {
             let Entry::Played { card, .. } = *e else { continue };
-            self.highway_last = card == id::HIGHWAY;
-            if card == id::HIGHWAY {
-                self.highways += times(card);
+            self.cut_last = (card == id::HIGHWAY || card == id::BRIDGE).then_some(card);
+            if let Some(card) = self.cut_last {
+                self.cuts += times(card);
             }
             if card == id::CROSSROADS {
                 self.crossroads += 1;
@@ -1616,9 +1619,9 @@ impl TurnCounts {
         if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) || chooses_way(s).is_some() {
             return None;
         }
-        let (has, want) = (s.turn.cheaper, self.highways);
+        let (has, want) = (s.turn.cheaper, self.cuts);
         if has != want {
-            return Some(format!("costs lowered by {has}, {want} Highways played"));
+            return Some(format!("costs lowered by {has}, {want} plays of Highway and Bridge"));
         }
         let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
         s.kinds.slots().find_map(|k| {
@@ -3093,7 +3096,8 @@ fn may_end_unasked(c: CardId) -> bool {
 /// The cards whose own instructions move them out of play: a play of one is followed by no
 /// window, unless it used the Way and the card stayed. Another copy may stay in play that way,
 /// so the public zones alone do not say which play's card left.
-const MOVES_ITSELF: [CardId; 8] = [
+const MOVES_ITSELF: [CardId; 9] = [
+    id::MINING_VILLAGE,
     id::ROYAL_CARRIAGE,
     id::RATCATCHER,
     id::GUIDE,
