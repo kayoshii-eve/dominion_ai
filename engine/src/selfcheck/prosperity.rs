@@ -11,7 +11,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{menagerie::mate_waits, reckless_pile};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -301,20 +301,25 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
         _ => [0, 0, 0, i64::from(printed(before, Loc::Hand(p), Types::TREASURE))],
     };
     let used = i64::from(direct);
+    let hand = size(Loc::Hand(p)) - 1 + drawn.min(to_draw);
     let want = [
         i64::from(before.turn.actions) - used + actions,
         i64::from(before.turn.buys) + buys,
         i64::from(before.turn.coins) + coins,
-        size(Loc::Hand(p)) - 1 + drawn.min(to_draw),
+        hand,
     ];
+    // A First Mate under the card that picked this one can end in the step too: it draws up to
+    // six from what is left.
+    let six = if mate_waits(before) { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
     let got = [s.turn.actions.into(), s.turn.buys.into(), s.turn.coins.into(), i64::from(s.size(Loc::Hand(p)))];
-    (got != want).then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))
+    (got != want && got != [want[0], want[1], want[2], six])
+        .then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{Game, P0, P1};
+    use crate::selfcheck::kit::{card, Game, P0, P1};
 
     /// A wrong coin of Bank and a wrong counter of a card that asks nothing are each reported,
     /// and the engine's own step is not.
@@ -338,6 +343,28 @@ mod tests {
         let mut wrong = g.s;
         wrong.turn.coins += 1;
         assert!(bank(&before, &wrong, d, c).is_some_and(|m| m.contains("Bank gave")));
+    }
+
+    /// First Mate plays a King's Court on a Worker's Village and draws up to six in the same step:
+    /// the hand may hold what the three plays draw, or six cards, and nothing between them.
+    #[test]
+    fn a_first_mate_that_draws_up_is_not_a_wrong_count() {
+        let mut g = Game::new(&["First Mate", "King's Court", "Worker's Village"]);
+        let hand = [id::FIRST_MATE, id::KINGS_COURT, id::WORKERS_VILLAGE, id::ESTATE];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::FIRST_MATE);
+        g.step(card(id::KINGS_COURT));
+        let (before, d, c) = (g.s, g.s.decision().expect("King's Court's pick"), Choice::Card(id::WORKERS_VILLAGE));
+        g.step(card(id::WORKERS_VILLAGE));
+        assert_eq!(g.size(Loc::Hand(P0)), 6);
+        let played = |how| Entry::Played { player: P0, card: id::WORKERS_VILLAGE, how };
+        let log = [played(Play::Entered), played(Play::Again), played(Play::Again)];
+        assert_eq!(plain_plays(&before, &g.s, d, c, &log), None);
+        // Two plays draw two: with First Mate's four the hand is the same, but not the Actions.
+        assert!(plain_plays(&before, &g.s, d, c, &log[..2]).is_some());
+        g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 7], &[], &[]);
+        assert!(plain_plays(&before, &g.s, d, c, &log).is_some_and(|m| m.contains("Worker's Village")));
     }
 
     /// An Action or Treasure Rabble's victim keeps is reported, as is another card discarded.
