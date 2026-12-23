@@ -1487,6 +1487,25 @@ impl Zones {
         c
     }
 
+    /// Test setup: the kind `k` is left with no pile, as a card that never had one (Necropolis).
+    #[cfg(test)]
+    pub(crate) fn remove_pile(&mut self, k: Slot) {
+        let mut kept = Inline::default();
+        for &p in self.supply.piles.as_slice().iter().filter(|p| !matches!(p.order, PileOrder::Uniform(u) if u == k)) {
+            kept.push(p);
+        }
+        self.supply.piles = kept;
+    }
+
+    /// Whether some pile, of the Supply or beside it, is where a card of kind `k` goes back to.
+    pub(crate) fn has_pile(&self, k: Slot) -> bool {
+        self.supply.piles.as_slice().iter().any(|p| match p.order {
+            PileOrder::Uniform(u) => u == k,
+            PileOrder::Runs(ks) => ks.as_slice().contains(&k),
+            PileOrder::Shuffled { .. } => false,
+        })
+    }
+
     /// Whether a pile of the Supply holds kind `k`: only those can be bought (Dominion2nd p.5).
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
         self.supply.piles.as_slice().iter().any(|p| {

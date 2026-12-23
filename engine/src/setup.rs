@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 225] = [
+const RUNS: [Runs; 232] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -265,6 +265,16 @@ const RUNS: [Runs; 225] = [
     row(id::WAY_OF_THE_MOLE, 3, 2, 0),
     row(id::WAY_OF_THE_OWL, 1, 0, 0),
     row(id::WAY_OF_THE_OX, 1, 0, 0),
+    // Otter, Pig, Monkey, Mule: the steps alone. Horse: the draw, the Action, the move.
+    row(id::WAY_OF_THE_OTTER, 1, 0, 0),
+    row(id::WAY_OF_THE_PIG, 2, 0, 0),
+    row(id::WAY_OF_THE_MONKEY, 2, 0, 0),
+    row(id::WAY_OF_THE_MULE, 2, 0, 0),
+    row(id::WAY_OF_THE_HORSE, 3, 0, 0),
+    // The ask; its answer is the trash, then its window.
+    row(id::WAY_OF_THE_GOAT, 1, 2, 0).trashes(1),
+    // The offer; its answer is the move, then the gain's ask; that answer the gain and its window.
+    row(id::WAY_OF_THE_BUTTERFLY, 1, 2, 0),
     // The ask; its answer is the discard, then the gain and its window.
     row(id::WAY_OF_THE_RAT, 1, 2, 0),
     row(id::WAY_OF_THE_SHEEP, 1, 0, 0),
@@ -745,6 +755,10 @@ fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
 }
 
+/// The cards that play a card again while it is in play. Every other card of `Impl::plays_cards`
+/// plays each card it plays once, or a Treasure (King's Cache).
+const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
+
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
 /// up a Throne Room), and no card is twice in one chain: Throne Room plays from hand and Vassal
@@ -1122,6 +1136,19 @@ impl Kingdom {
         if self.has_inheritance() && self.ways().any(|w| w == id::WAY_OF_THE_RAT) {
             let why = "not with Inheritance: the card under the token is offered no Way";
             return Err(SetupError::Way { card: id::WAY_OF_THE_RAT, why });
+        }
+        // Sent back to its pile, a Duration card loses what its earlier plays set up (Menagerie
+        // rulebook 2025 p.2). The pending table merges the plays of different cards into one
+        // entry and cannot take one card's part back, so only a card that plays it again is
+        // refused.
+        let has = |c: &CardId| self.piles.as_slice().contains(c);
+        let lasting = self.piles.as_slice().iter().any(|&c| info(c).types.has(Types::DURATION));
+        let sends_back = |w: &CardId| [id::WAY_OF_THE_HORSE, id::WAY_OF_THE_BUTTERFLY].contains(w);
+        if lasting && REPEATS.iter().any(has) {
+            if let Some(card) = self.ways().find(sends_back) {
+                let why = "not with a Duration card and a card that plays one again: its effects would stay";
+                return Err(SetupError::Way { card, why });
+            }
         }
         match (self.has_mouse_way(), self.mouse) {
             (false, Some(c)) => Err(SetupError::Mouse { card: Some(c), why: "named without the Way" }),
@@ -1560,6 +1587,27 @@ mod tests {
         assert_eq!(kingdom_pile_size(id::VILLAGE), 10);
     }
 
+    /// A new card that plays cards is sorted before Way of the Horse and Way of the Butterfly can
+    /// trust `REPEATS`.
+    #[test]
+    fn every_card_that_plays_cards_is_known_to_repeat_or_not() {
+        let once = [
+            id::BAND_OF_MISFITS,
+            id::OVERLORD,
+            id::FIRST_MATE,
+            id::KINGS_CACHE,
+            id::SHOP,
+            id::VASSAL,
+            id::ESTATE,
+            id::WAY_OF_THE_MOUSE,
+        ];
+        for c in (0..crate::CARD_COUNT as u16).map(CardId) {
+            if Impl::of(c).is_some_and(Impl::plays_cards) {
+                assert!(super::REPEATS.contains(&c) != once.contains(&c), "{}", c.name());
+            }
+        }
+    }
+
     /// Every card with a card file is accepted when the loop runs it and refused by name when it
     /// does not, so no game reaches a body that waits for later work: a kingdom card as a pile, a
     /// landscape as a landscape. The other card files (Boons, Hexes, States, Potion, Heirlooms,
@@ -1596,7 +1644,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 188, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 195, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1853,6 +1901,16 @@ mod tests {
             "Way of the Mole cont",
             "Way of the Owl plan",
             "Way of the Ox plan",
+            "Way of the Otter plan",
+            "Way of the Pig plan",
+            "Way of the Monkey plan",
+            "Way of the Mule plan",
+            "Way of the Horse plan",
+            "Way of the Goat trashes",
+            "Way of the Goat plan",
+            "Way of the Goat cont",
+            "Way of the Butterfly plan",
+            "Way of the Butterfly cont",
             "Way of the Rat plan",
             "Way of the Rat cont",
             "Way of the Sheep plan",

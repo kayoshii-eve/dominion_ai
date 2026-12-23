@@ -316,11 +316,11 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 188] = joined(
-    &joined::<185>(
-        &joined::<174>(
-            &joined::<162>(
-                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+pub const EVERY_CARD: [&str; 195] = joined(
+    &joined::<192>(
+        &joined::<181>(
+            &joined::<169>(
+                &joined::<157>(&joined::<144>(&joined::<126>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
                 &DARK_AGES,
             ),
             &PROSPERITY,
@@ -330,8 +330,8 @@ pub const EVERY_CARD: [&str; 188] = joined(
     &LISTENING,
 );
 
-const BATCH_ONE: [&str; 108] = joined(
-    &joined::<99>(
+const BATCH_ONE: [&str; 115] = joined(
+    &joined::<106>(
         &joined::<93>(&joined::<83>(&joined::<70>(&BEFORE_M2, &MENAGERIE_A), &PLUNDER), &ADVENTURES_A),
         &PLAIN_WAYS,
     ),
@@ -433,13 +433,29 @@ pub const MAT_POOL: [&str; 56] = joined(&SEASIDE_POOL, &MATS);
 
 /// The cards of pool 41 and the thirteen Seaside cards, and the six Ways that are no kind of card:
 /// pool 48. About half its kingdoms without Way of the Mouse have one of the six (`with_ways`).
-pub const WAYS_POOL: [&str; 65] = joined(&BEFORE_WAYS, &PLAIN_WAYS);
+pub const WAYS_POOL: [&str; 65] = joined(&BEFORE_WAYS, &WAYS_A);
 
 const BEFORE_WAYS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
 
-/// The Ways that play no card.
-const PLAIN_WAYS: [&str; 6] =
+/// The Ways that play no card: those of pool 48 and those of pool 62.
+const PLAIN_WAYS: [&str; 13] = joined(&WAYS_A, &WAYS_B);
+
+const WAYS_A: [&str; 6] =
     ["Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep", "Way of the Squirrel"];
+
+const WAYS_B: [&str; 7] = [
+    "Way of the Butterfly",
+    "Way of the Goat",
+    "Way of the Horse",
+    "Way of the Monkey",
+    "Way of the Mule",
+    "Way of the Otter",
+    "Way of the Pig",
+];
+
+/// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
+/// the Butterfly beside a Duration card that can be played again, so those kingdoms have no Way.
+pub const WAYS_B_POOL: [&str; 96] = joined(&LISTENER_POOL, &WAYS_B);
 /// The cards of Cornucopia and Guilds that needed nothing new of the kernel.
 const CORNUCOPIA: [&str; 11] = [
     "Fairgrounds",
@@ -504,7 +520,7 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), those of 58 and seven more plain Ways (62, `WAYS_B_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -534,6 +550,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
         58 => Some(&LISTENER_POOL),
+        62 => Some(&WAYS_B_POOL),
         _ => None,
     }
 }
@@ -700,10 +717,20 @@ struct DruidRecord {
     drawn: [u8; Player::COUNT],
     /// The possessed player's cards trashed before the turn in progress (`TrashRecord`).
     possessed: u64,
+    /// Will-o'-Wisps a Way sent back to their pile, the Swamp's Gifts counted before the step, and
+    /// the Wisps those have to have given: a Gift from an empty pile gives none.
+    sent: u64,
+    gifts: u64,
+    due: u64,
     wrong: Option<&'static str>,
 }
 
 impl DruidRecord {
+    /// A Way sent a card of kind `card` from play back to its pile.
+    fn sent_back(&mut self, s: &State, card: crate::ids::Slot) {
+        self.sent += u64::from(s.id(card) == id::WILL_O_WISP);
+    }
+
     /// The record at the start of a game with Druid; `None` in a game without it.
     fn of(s: &State) -> Option<DruidRecord> {
         let three = s.fate.druid?.map(|b| b.id());
@@ -716,6 +743,9 @@ impl DruidRecord {
             squirrels: 0,
             drawn: [0; 2],
             possessed: 0,
+            sent: 0,
+            gifts: 0,
+            due: 0,
             wrong: None,
         })
     }
@@ -826,6 +856,9 @@ impl DruidRecord {
         };
         self.counts.wisps += log.iter().map(gained).sum::<usize>() as u64;
         let left = s.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(s.count(Loc::Supply, k)));
+        let had = before.slot_of(id::WILL_O_WISP).map_or(0, |k| u64::from(before.count(Loc::Supply, k)));
+        self.due += (swamp - self.gifts).min(had);
+        self.gifts = swamp;
         let chosen = self.chosen.take();
         let received = log.iter().filter_map(|e| match *e {
             Entry::Received { player, fate } if info(fate).types.has(Types::BOON) => Some((player, fate)),
@@ -848,7 +881,7 @@ impl DruidRecord {
             || BOONS.iter().enumerate().any(|(i, b)| s.fate.boons >> i & 1 == 1 && self.three.contains(b))
         {
             Some(format!("the nine Boons Druid does not have left their deck: {:?}", s.fate))
-        } else if (self.counts.wisps, left) != (swamp.min(12), 12 - swamp.min(12)) {
+        } else if (self.counts.wisps, left) != (self.due, 12 + self.sent - self.due) {
             Some(format!("{} Will-o'-Wisps gained and {left} left, for {swamp} Swamp's Gifts", self.counts.wisps))
         } else if !self.shown_stays_known(s, log) {
             Some("a card shown on top of a deck and left there is not known to the other player".to_string())
@@ -1210,7 +1243,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1252,6 +1285,7 @@ const TRASHING: [(CardId, u8); 41] = [
     (id::BISHOP, 0),
     (id::BISHOP, 1),
     (id::FORGE, 0),
+    (id::WAY_OF_THE_GOAT, 0),
 ];
 
 /// Two things the Dark Ages cards must leave true, read from the observation and the log. No card
@@ -2652,9 +2686,16 @@ struct TraitRecord {
     reckless_ways: u64,
     /// Reckless cards put into play from a hand or a discard pile.
     entered: u64,
+    /// Reckless cards a Way sent from play back to their pile.
+    sent: u64,
 }
 
 impl TraitRecord {
+    /// A Way sent a card of kind `card` from play back to its pile.
+    fn sent_back(&mut self, s: &State, card: crate::ids::Slot) {
+        self.sent += u64::from(Some(s.id(card)) == reckless_pile(s));
+    }
+
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
         let reckless = reckless_pile(s);
         match (d.kind.asker, d.kind.step, c) {
@@ -2697,6 +2738,7 @@ impl TraitRecord {
             let zones = [Player::P0, Player::P1].into_iter().flat_map(|p| [Loc::Tavern(p), Loc::InPlay(p)]);
             zones.map(|at| u64::from(s.count(at, k))).sum()
         });
+        let gone = gone + self.sent;
         (m.returned + left + gone != self.entered).then(|| {
             format!(
                 "{} cards returned from play to their pile, {left} on a mat or in play and {gone} gone by themselves, of \
@@ -2745,7 +2787,7 @@ pub struct Ways {
     pub in_place: u64,
     pub possessed: u64,
     /// Of the chosen, the plays by each plain Way, in `PLAIN_WAYS` order: no play of another card.
-    pub plain: [u64; 6],
+    pub plain: [u64; 13],
 }
 
 impl Ways {
@@ -2782,6 +2824,13 @@ impl Ways {
         self.in_place += in_place;
         self.possessed += possessed;
     }
+}
+
+/// The card the Way choice in progress would send back to its pile: the played card while in play.
+fn in_play_at_the_way(s: &State) -> Option<crate::ids::Slot> {
+    let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return None };
+    let This::InPlay(r) = w.me.this else { return None };
+    s.zones.find(r).map(|rec| rec.card())
 }
 
 /// What a plain Way gives, counted from the choice and the state before it, apart from the
@@ -2857,7 +2906,8 @@ impl WayRecord {
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => {
                 let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return };
                 let p = w.me.owner();
-                self.copy = chooses_way(s).filter(|_| way == id::WAY_OF_THE_RAT);
+                let back = in_play_at_the_way(s).filter(|_| way == id::WAY_OF_THE_HORSE);
+                self.copy = chooses_way(s).filter(|_| way == id::WAY_OF_THE_RAT).or(back);
                 let [actions, coins, hand, pile, buys] = WayRecord::now(s, p, self.copy);
                 let drawable = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
                 if way == id::WAY_OF_THE_MOLE {
@@ -2868,6 +2918,17 @@ impl WayRecord {
                     due(way, p, [actions + 2, coins, hand, pile, buys]);
                 } else if way == id::WAY_OF_THE_SHEEP {
                     due(way, p, [actions, coins + 2, hand, pile, buys]);
+                } else if way == id::WAY_OF_THE_OTTER {
+                    due(way, p, [actions, coins, hand + drawable.min(2), pile, buys]);
+                } else if way == id::WAY_OF_THE_PIG {
+                    due(way, p, [actions + 1, coins, hand + drawable.min(1), pile, buys]);
+                } else if way == id::WAY_OF_THE_MONKEY {
+                    due(way, p, [actions, coins + 1, hand, pile, buys + 1]);
+                } else if way == id::WAY_OF_THE_MULE {
+                    due(way, p, [actions + 1, coins + 1, hand, pile, buys]);
+                } else if way == id::WAY_OF_THE_HORSE {
+                    let returned = u16::from(back.is_some());
+                    due(way, p, [actions + 1, coins, hand + drawable.min(2), pile + returned, buys]);
                 } else if way == id::WAY_OF_THE_SQUIRREL {
                     self.squirrels += 1;
                     due(way, p, [actions, coins, hand, pile, buys]);
@@ -3317,6 +3378,18 @@ impl Resolving {
                 self.mat += carriage;
             }
         }
+    }
+
+    /// The card of the play that just answered went back to its pile: no window of it shows.
+    fn left(&mut self) {
+        if self.lost {
+            return;
+        }
+        let Some(mut i) = self.open.len().checked_sub(1) else { return };
+        if self.open[i].replay && i > 0 {
+            i -= 1;
+        }
+        (self.open[i].shows, self.open[i].moves) = (false, false);
     }
 
     /// First Mate's pick of its next card, or its Stop, by the topmost play that named one. A
@@ -3883,7 +3956,8 @@ impl fmt::Display for Report {
                 w.games, w.offered, w.chosen, w.durations, w.in_place, w.possessed
             )?;
             if w.plain.iter().any(|&n| n > 0) {
-                let each: Vec<String> = PLAIN_WAYS.iter().zip(w.plain).map(|(name, n)| format!("{name}={n}")).collect();
+                let each = PLAIN_WAYS.iter().zip(w.plain).filter(|&(_, n)| n > 0);
+                let each: Vec<String> = each.map(|(name, n)| format!("{name}={n}")).collect();
                 writeln!(f, "plain ways {}", each.join(", "))?;
             }
         }
@@ -4119,9 +4193,12 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     };
     let plain: Vec<&str> = ways.iter().copied().filter(|w| PLAIN_WAYS.contains(w)).collect();
     if !plain.is_empty() && !k.has_mouse_way() && rng.below(2) == 1 {
-        let with = k.with_landscape(plain[rng.below(plain.len() as u32) as usize]).expect("a Way the run loop runs");
-        if with.capacity().is_ok() {
-            k = with;
+        // Refused: Way of the Horse or Way of the Butterfly beside a Duration card that can be
+        // played again.
+        if let Ok(with) = k.clone().with_landscape(plain[rng.below(plain.len() as u32) as usize]) {
+            if with.capacity().is_ok() {
+                k = with;
+            }
         }
     }
     if ways.contains(&"Inheritance") && rng.below(2) == 1 {
@@ -4682,6 +4759,7 @@ struct Game {
     prosperity: ProsperityRecord,
     owed: OwedRecord,
     menagerie: menagerie::MenagerieRecord,
+    moving: menagerie::MovingWays,
     counted: CountRecord,
     adventures: AdventureRecord,
     names: NameRecord,
@@ -4857,6 +4935,7 @@ impl Game {
             owed: OwedRecord::default(),
             way_gifts: WayRecord::default(),
             menagerie: menagerie::MenagerieRecord::of(s),
+            moving: menagerie::MovingWays::default(),
             counted: CountRecord::default(),
             adventures: AdventureRecord::default(),
             names: NameRecord::default(),
@@ -4911,6 +4990,14 @@ impl Game {
             self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
+            if let Some(card) = self.moving.see(s, d, c, named) {
+                self.menagerie.sent_back(s, card);
+                self.traits.sent_back(s, card);
+                if let Some(r) = &mut self.druid {
+                    r.sent_back(s, card);
+                }
+                self.resolving.left();
+            }
             self.counted.see(d, c, named);
             (self.counted.again, self.counted.mate_stopped) = (Vec::new(), false);
             self.counted.gaining = self.counted.enlarged;
@@ -5000,6 +5087,7 @@ impl Game {
             }
             self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
+            self.moving.answered(a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
             if let Some(r) = &mut self.empires {
                 r.see(a.decision, a.card);
@@ -5061,6 +5149,9 @@ impl Game {
         }
         if self.failure.is_none() {
             self.failure = self.way_gifts.differs(&before, s, rivers).map(|e| (Failure::Invariant, e));
+        }
+        if let Some(wrong) = self.moving.stepped(&before, s) {
+            self.failure = self.failure.take().or(Some((Failure::Invariant, wrong)));
         }
         let counted = self.menagerie.stepped(&before, s, d, c, &log, chooses_way(s).is_some());
         self.failure = self.failure.take().or_else(|| counted.map(|e| (Failure::Invariant, e)));
@@ -7920,7 +8011,15 @@ mod tests {
             let w = CardId::by_name(way).expect("a Way");
             let piles = [name, "Throne Room"];
             let piles = if throned { &piles[..] } else { &piles[..1] };
-            let k = Kingdom::from_names(piles, &[way]).expect("a kingdom with the Way");
+            let k = match Kingdom::from_names(piles, &[way]) {
+                // Refused beside a Duration card that a Throne Room can play again.
+                Err(crate::setup::SetupError::Way { .. })
+                    if throned && ["Way of the Butterfly", "Way of the Horse"].contains(&way) =>
+                {
+                    continue
+                }
+                k => k.expect("a kingdom with the Way"),
+            };
             let mut g = Game::of(k, Rules { auto_single: false }, 17);
             let hand = [if throned { id::THRONE_ROOM } else { id::ESTATE }, c, id::ESTATE, id::SILVER];
             g.arrange(P0, &hand, &[id::COPPER; 20], &[], &[]);
@@ -9342,6 +9441,12 @@ pub(crate) mod kit {
         /// Test setup: the top `n` positions of `p`'s deck become known to both players.
         pub(crate) fn show_top(&mut self, p: Player, n: u8) {
             self.mv(p, Move::RevealInPlace(n));
+        }
+
+        /// Test setup: `c` is left with no pile, as a card that never had one.
+        pub(crate) fn unpile(&mut self, c: CardId) {
+            let k = self.slot(c);
+            self.s.zones.remove_pile(k);
         }
 
         /// Test setup: `n` cards of `c` leave the Supply for the trash.
