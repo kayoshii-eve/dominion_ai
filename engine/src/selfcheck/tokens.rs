@@ -270,7 +270,9 @@ impl TokenRecord {
         let same_turn = s.turn.number == before.turn.number;
         if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
             // A token move can leave one other choice, or none: the step then goes on (A1).
-            self.spent(before, s, c, log.is_empty() && s.decision() == Some(d) && same_turn);
+            // Where the step went on, a later question can be the same decision again.
+            let stayed = s.decision() == Some(d) && s.stack.len() == before.stack.len();
+            self.spent(before, s, c, log.is_empty() && stayed && same_turn);
         }
         if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {
             if way != id::WAY_OF_THE_MOUSE {
@@ -616,6 +618,21 @@ mod tests {
         let picks = [Choice::Card(id::WEREWOLF), Choice::Card(id::WAY_OF_THE_SHEEP)];
         assert_eq!(says(g, &picks, |_| {}), "");
         assert!(says(g, &picks, |g| marks(g, P0, COIN)).contains("holds"));
+    }
+
+    /// Salvager trashes a Rats that draws nothing: its trigger is asked only because of the
+    /// Coffers, so spending one lets Salvager's coins come in the same step, which logs nothing,
+    /// and the next question is Royal Carriage's window, the same decision again.
+    #[test]
+    fn a_coffers_spent_where_the_step_goes_on_is_not_compared_alone() {
+        let mut g = Game::new(&["Baker", "Salvager", "Royal Carriage", "Rats"]);
+        g.arrange(P0, &[id::ROYAL_CARRIAGE, id::SALVAGER, id::RATS], &[], &[], &[]);
+        g.set_tokens(P0, 1, 0, 0);
+        g.set_tokens(P1, 0, 0, 0);
+        g.until(P0, Phase::Action);
+        let play = Choice::Card;
+        let picks = [play(id::ROYAL_CARRIAGE), play(id::SALVAGER), play(id::RATS), Choice::SPEND_COFFERS];
+        assert_eq!(says(g, &picks, |_| {}), "");
     }
 
     /// The next hand is one card short under the token, and the token is gone after it.
