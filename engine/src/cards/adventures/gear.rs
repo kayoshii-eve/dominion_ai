@@ -272,4 +272,30 @@ mod tests {
         });
         alike(P1, w, 2, playing(&[id::COPPER]));
     }
+
+    /// Whether the order of two Gears' groups is asked tells nothing of what they hold, which the
+    /// other player does not see: two Estates in one world, an Estate and a Duchy in the other.
+    #[test]
+    fn the_order_is_asked_of_equal_groups_as_of_different_ones() {
+        let worlds = [id::ESTATE, id::DUCHY].map(|second| {
+            let mut g = Game::new(&["Gear", "Caravan", "Village"]);
+            let hand =
+                [id::VILLAGE, id::VILLAGE, id::GEAR, id::GEAR, id::CARAVAN, id::ESTATE, id::ESTATE, id::DUCHY];
+            g.arrange(P0, &hand, &[id::COPPER; 24], &[], &[]);
+            g.action_phase();
+            g.play(id::VILLAGE);
+            g.play(id::VILLAGE);
+            for card in [id::ESTATE, second] {
+                g.play(id::GEAR);
+                g.play(card);
+                g.close(id::GEAR);
+            }
+            g.play(id::CARAVAN);
+            to_p0(&mut g);
+            g.play(id::GEAR);
+            assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Start), 3)), "{second:?}");
+            g
+        });
+        alike(P1, worlds, 3, playing(&[id::CARAVAN]));
+    }
 }

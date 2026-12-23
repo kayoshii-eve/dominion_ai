@@ -1886,6 +1886,12 @@ expect a_group_gives_twice_in_a_turn "test result: FAILED" \
 expect the_order_of_two_groups_unasked "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
   "the_owner_chooses_which_group_gives_its_card_first"
+expect the_order_of_equal_groups_unasked "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).map_or(true, \|o\| s.zones.waiting.as_slice().iter().filter(\|w\| w.group == o).map(\|w\| w.card).eq(s.zones.waiting.as_slice().iter().filter(\|w\| w.group == g).map(\|w\| w.card))) {/'" \
+  "the_order_is_asked_of_equal_groups_as_of_different_ones"
+expect a_numbered_group_keeps_the_marks_of_a_hidden_leaver "test result: FAILED" \
+  "edit src/zones.rs 's/self\.forget_waiting\(group, p\.other\(\)\);/if group == Group::haven(p) { self.forget_waiting(group, p.other()); }/'" \
+  "which_card_came_back_is_hidden_from_the_other_player"
 expect a_group_outlives_its_duration "test result: FAILED" \
   "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
   "the_group_of_an_archive_that_left_play_stays_aside"
