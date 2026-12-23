@@ -2686,6 +2686,12 @@ expect a_window_keeps_sight_of_a_card_that_left "test result: FAILED" \
 expect a_discard_s_waiting_card_left_unseen "test result: FAILED" \
   "edit src/turn.rs 's/\n            \| Step::DiscardFromDeck \{ \.\. \}//'" \
   "a_vassal_waits_over_the_window"
+expect second_market_square_never_offered_record "holds another Market Square and is not offered it" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "a_second_market_square_is_due"
+expect second_market_square_not_offered_over_a_gain_window "holds another Market Square and is not offered it" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "a_second_market_square_is_due"
 
 if [[ $list == yes ]]; then
   exit 0

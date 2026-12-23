@@ -6842,7 +6842,7 @@ mod tests {
     #[test]
     fn a_second_market_square_is_due_over_an_open_gain_window() {
         use kit::*;
-        for second in [true, false] {
+        for second in [false, true] {
             let mut g = Game::new(&["Watchtower", "Market Square"]);
             g.arrange(P0, &[id::WATCHTOWER, id::MARKET_SQUARE, id::MARKET_SQUARE], &[id::COPPER; 6], &[], &[]);
             g.action_phase();
