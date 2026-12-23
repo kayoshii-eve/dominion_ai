@@ -2215,6 +2215,9 @@ expect followed_record_counts_the_draw_of_a_first_mate "test result: FAILED" \
 expect allies_record_takes_a_spent_coffers_for_an_answer "test result: FAILED" \
   "edit src/selfcheck/allies.rs 's/!c\.is_token_move\(d\.kind\)/c != Choice::PAY_DEBT/'" \
   "the_later_records_allow_for_the_spent_tokens"
+expect allies_record_forgets_the_trash_at_a_spent_coffers "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(&mut self\.allies, c\.is_token_move\(d\.kind\)\)/(\&mut self.allies, c == Choice::PAY_DEBT)/'" \
+  "the_later_records_allow_for_the_spent_tokens"
 expect sea_trade_record_counts_a_spent_coffers_as_a_pick "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/matches!\(c, Choice::Card\(_\)\)/c != Choice::Stop/'" \
   "the_later_records_allow_for_the_spent_tokens"
