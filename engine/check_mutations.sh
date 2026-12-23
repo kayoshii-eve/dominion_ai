@@ -2073,7 +2073,7 @@ expect names_record_reads_no_log "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, asks\)/None/'" \
+  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, drew_up\)\)/None/'" \
   "selfcheck::names::"
 expect names_record_counts_a_later_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(own..=last + 9).contains(n)/'" \
