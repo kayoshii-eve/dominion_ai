@@ -1,0 +1,57 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Academy	1				none								Renaissance rulebook 2021 p.8	
+Acting Troupe	1				none								Renaissance rulebook 2021 p.5	
+Barracks	1				none								Renaissance rulebook 2021 p.8	
+Border Guard	1	player	own	play	one	revealed cards	1	1		into the hand; 2 revealed, 3 with Lantern	whether both or all three are Actions (artifact follows)		Renaissance rulebook 2021 p.5	
+Border Guard	2	player	own	play	order	revealed cards to discard	0	all	yes	only with Lantern are there two	draws to come		Renaissance rulebook 2021 p.5; errata 2022	
+Border Guard	3	player	own	play	mode	Lantern or Horn	0	1		only if all revealed are Actions; without the Lantern one of the two must be taken, with it the Horn or none	which artifacts are held; taking one removes it from the other player		user, 2026-12-23; Renaissance rulebook 2021 p.5	
+Canal	1				none								Renaissance rulebook 2021 p.8	
+Capitalism	1	player	own	buy	play	Actions with a coin bonus in hand, as Treasures in the Buy phase, or stop	0	1	yes	uses no Action play	which Treasures are still to play; anything already bought stops playing		Renaissance rulebook 2021 p.8	
+Cargo Ship	1	player	own	gain	may	set the gained card aside for next turn	0	1		once per play of Cargo Ship; any gain this turn	later gains still possible; where the card was gained to		Renaissance rulebook 2021 p.5	
+Cathedral	1	player	own	start-of-turn	one	hand	1	1		mandatory trash	effects still waiting		Renaissance rulebook 2021 p.8	
+Citadel	1				none								Renaissance rulebook 2021 p.8	
+City Gate	1	player	own	start-of-turn	one	hand	1	1		onto the deck, after drawing 1	the card just drawn; other start-of-turn draws to come		Renaissance rulebook 2021 p.8	
+Crop Rotation	1	player	own	start-of-turn	one	Victory cards in hand	0	1		discard for +2 Cards	deck and discard size		Renaissance rulebook 2021 p.8	
+Ducat	1	player	any	gain	one	Coppers in hand	0	1		optional trash	hand		Renaissance rulebook 2021 p.5	
+Experiment	1				none								Renaissance rulebook 2021 p.5	
+Exploration	1				none								Renaissance rulebook 2021 p.8; errata 2022	
+Fair	1				none								Renaissance rulebook 2021 p.8	
+Flag	1				none								Renaissance rulebook 2021 p.5	
+Flag Bearer	1				none								Renaissance rulebook 2021 p.5	
+Fleet	1				none								Renaissance rulebook 2021 p.9	
+Guildhall	1				none								Renaissance rulebook 2021 p.9	
+Hideout	1	player	own	play	one	hand	1	1		mandatory trash; a Victory card brings a Curse	Curse stock; on-trash effects		Renaissance rulebook 2021 p.5	
+Horn	1	player	own	cleanup	may	put a Border Guard being discarded from play onto the deck	0	1		once per turn	draws to come at this Clean-up; other Border Guards in play		Renaissance rulebook 2021 p.5	
+Improve	1	player	own	cleanup	one	Actions in play that would be discarded this turn	0	1		not a Duration that stays; may be Improve itself	cards in play; cost reductions of this turn		Renaissance rulebook 2021 p.5	
+Improve	2	player	own	cleanup	pile	supply	1	1		costs exactly 1 more than the trashed card; only if trashed	which card was trashed; on-trash effects done		Renaissance rulebook 2021 p.5	
+Innovation	1	player	own	gain	may	play the gained Action	0	1		once per turn; any Action gain, also in Buy and Night	whether later gains of the turn are likely; phase; what stops being usable after		Renaissance rulebook 2021 p.9; errata 2022	
+Inventor	1	player	own	play	pile	supply	1	1		costs up to 4; the reduction starts after the gain	reductions already in force		Renaissance rulebook 2021 p.6	
+Key	1				none								Renaissance rulebook 2021 p.7	
+Lackeys	1				none								Renaissance rulebook 2021 p.6	
+Lantern	1				none								Renaissance rulebook 2021 p.5	
+Mountain Village	1	player	own	play	one	discard pile	1	1		mandatory if any; else draw 1	the whole discard pile; draws to come		Renaissance rulebook 2021 p.6	
+Old Witch	1	other	others	play	may	trash a Curse from hand	0	1		after gaining the new Curse	hand; only if affected by the attack		Renaissance rulebook 2021 p.6	
+Pageant	1	player	own	end-of-buy	may	pay 1 coin for 1 Coffers	0	1		once per end of Buy phase, again if the turn has a second Buy phase; needs an unspent coin	coins left; Debt held; a further Buy phase this turn		Renaissance rulebook 2021 p.9; open-questions Q-0200	
+Patron	1				none								Renaissance rulebook 2021 p.6	
+Piazza	1				none								Renaissance rulebook 2021 p.9	
+Priest	1	player	own	play	one	hand	1	1		mandatory trash	later trashes this turn each give coins		Renaissance rulebook 2021 p.6	
+Recruiter	1	player	own	play	one	hand after drawing 2	1	1		mandatory trash; Villagers per coin of cost	cost as modified this turn		Renaissance rulebook 2021 p.6	
+Research	1	player	own	play	one	hand	1	1		mandatory trash; one card set aside per coin of cost	deck and discard size; cost as modified		Renaissance rulebook 2021 p.6	
+Road Network	1				none								Renaissance rulebook 2021 p.9	
+Scepter	1	player	own	buy	play	which Treasure to play next, or stop	0	1	yes	a replayed Action can draw, trash or discard	Treasures still in hand; Actions played this turn		Renaissance rulebook 2021 p.7	
+Scepter	2	player	own	play	mode	+2 coins, or replay an Action	1	1		replay needs an Action played this turn still in play	coins needed; which Actions were played this turn		Renaissance rulebook 2021 p.7; errata 2024	
+Scepter	3	player	own	play	one	non-Command Actions played this turn and still in play	1	1		only in the replay mode; no Duration from an earlier turn	what each would do now; Buy phase so no further Actions		Renaissance rulebook 2021 p.7; errata 2024	
+Scholar	1	player	own	play	order	hand being discarded	0	all	yes	the whole hand; 7 draws follow	the reshuffle may include these		Renaissance rulebook 2021 p.7	
+Sculptor	1	player	own	play	pile	supply	1	1		costs up to 4; to hand; a Treasure gives a Villager	hand; phase		Renaissance rulebook 2021 p.7	
+Seer	1	player	own	play	order	revealed cards put back	0	all	yes	after those costing 2 to 4 go to hand	what was taken; draws to come		Renaissance rulebook 2021 p.7	
+Sewers	1	player	any	trash	one	hand	0	1		only for trashes not made by Sewers itself	what is being resolved and whether it still needs the hand; on-trash effects		Renaissance rulebook 2021 p.9	
+Silk Merchant	1				none								Renaissance rulebook 2021 p.7	
+Silos	1	player	own	start-of-turn	set	Coppers in hand	0	all		discard and draw as many	deck and discard size		Renaissance rulebook 2021 p.9	
+Sinister Plot	1	player	own	start-of-turn	mode	add a token, or remove all own tokens to draw that many	1	1		two modes	tokens held; deck size		Renaissance rulebook 2021 p.9	
+Spices	1				none								Renaissance rulebook 2021 p.7	
+Star Chart	1	player	any	shuffle	one	cards being shuffled	0	1		goes on top; the whole set may be looked at	how many draws are still to come and why; cards left in the deck; what is being resolved		Renaissance rulebook 2021 p.9	
+Swashbuckler	1				none							between gaining the Coffers token and the check for 4: spending a token there avoids taking the Treasure Chest	Renaissance rulebook 2021 p.7; open-questions Q-0181	the same result is reached by spending before the play
+Treasure Chest	1				none								Renaissance rulebook 2021 p.7	
+Treasurer	1	player	own	play	mode	trash a Treasure from hand, gain a Treasure from the trash, or take the Key	1	1		a mode may be chosen even if it does nothing	trash contents; hand; who holds the Key		Renaissance rulebook 2021 p.7	
+Treasurer	2	player	own	play	one	Treasures in hand, or Treasures in the trash	1	1		hand for trashing, trash for gaining to hand	which mode; on-gain effects of the card		Renaissance rulebook 2021 p.7	
+Villain	1	other	others	play	one	hand cards costing 2 or more	1	1		only with 5+ cards in hand; else reveal hand	cost reductions of the attacker's turn		Renaissance rulebook 2021 p.7	
