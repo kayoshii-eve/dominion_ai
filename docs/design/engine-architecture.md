@@ -406,6 +406,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 - 自己検査: `engine/src/selfcheck.rs` が、王国ごとに対局を最後まで進める。毎手、`census` が準備の数と等しいこと、区画の不変条件（`Zones::violation`）、フレームの積みが準備の上限以内であること、保留効果の数、選択が残っていないこと、合法手のない決定がないことを確かめる。1手の間にターンが変わらなければ、手から数えた使用の数を、エンジンのこのターンの使用の数（`Turn::played`）と比べる。終わった対局では、エンジンの得点を札から数え直した値と比べる。エージェントは、一様な乱数（`Uniform`）と、払える中で最も高い札を買う（`Greedy`）の2つである。偶数番の対局は `Rules::auto_single` を有効に、奇数番は無効にする。打ち切りのターン数は自己検査の値で、エンジンの決まりではない。CI は `cd engine && cargo run --quiet --release --locked --example selfcheck -- 2000 200 1 1000` を動かす（`ci/checks/32-engine-games.sh`）。
 - 再生: 自己検査は、全部の対局について、シードと記録した手から再生した最後の状態が元と等しいことと、途中の決定点で写した状態を別の手で最後まで進めても元の状態が変わらないことを確かめる（出力の行 `replay games=… replays_equal=… copies_independent=…`）。
 - 準備の上限（容量の表の3行）: `stack_bound` は `setup.rs` の `stack_bound_of` が、ループの積むフレームから種類ごとに導く。`plan` は、テスト `each_hook_writes_the_frames_setup_counts` がフックを実際に動かして数え、上限が最も深い種類に従うことはテスト `the_stack_bound_follows_the_deepest_kind` が守る。自己検査は、測った最大が上限を超えれば失敗にする。値と測った最大は容量の表にある。
+- Sea Trade は場の Action の数まで手札をまとめて廃棄する。廃棄を聞くもの（Tomb など）があれば、その数だけの窓が同時に立つ。`Kingdom::sea_trade_bound` は、王国の Action の札の全部（Inheritance があれば Estate も）を場に置いた場合の窓の数を、購入の決定の上に数え、使用の鎖の上限と大きい方をとる。
 - ルールのテスト（`turn.rs` の `rules` と `setup.rs` のテスト。ルールブックのページをコメントに書いた）: 初期の山札と手札、2人戦の山の大きさ、Province の山が空になったターンの終わりでの終了、Supply の山が3つ空なら終わり2つなら続くこと、得点と同点の決まり、1ターンの Action、Buy、コインの数、Clean-up の捨てと引き、まとめて出すモードが自動で出してよい財宝だけを出すこと。
 - 決定のテスト: Action、財宝、購入の決定について、窓は候補がなければ決定にならない。それぞれで、合法手の一覧、拒まれる手が状態を変えないこと、各合法手が受け入れられることを確かめた（テスト `the_action_decision`、`the_treasure_decision`、`the_buy_decision`）。`auto_single` を無効にすると1つしか手のない決定が返ることも、`the_action_decision` が確かめる。
 - 受け入れるカードが通らない道: 集合を選ぶ決定（`pick_legal`、`apply_pick`）と、`after` への結果の受け渡し（`Deliver`）とカード自身の決定は、準備の確認を通さずに作った対局で、Cellar と Vassal を使って確かめた（テスト `a_set_pick_runs_one_kind_per_decision_in_non_decreasing_order`、`an_after_frame_receives_the_outcome_of_the_step_above_it`）。カードの振る舞いのテストではなく、ループのテストである。追加ターンの列 `ExtraTurns::end_turn` は、獲得したターンを全部残すか、捨てたと数えることを、並びを変えて確かめる（テスト `end_turn_keeps_every_turn_earned_or_counts_it_dropped`、`a_full_queue_counts_the_turn_dropped`）。
@@ -1481,6 +1482,8 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Wishing Well の名前の選択肢は、その対局にある全部の札（`Among::kinds`）である。名指した名前は両方のプレイヤーのログに残る（`view::said_aloud`）。観測の行には入らない。
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
 - `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
+- 自己検査のプール 56（`RENAISSANCE_RISING_POOL`）: プール 52 の札と、Hideout、Scholar、Seer、Old Witch、Aristocrat、Artist、Rice、Rice Broker の 8 種と、Event の Amass、Gather、Sea Trade。Event は王国を選んだ後にそれぞれ 2 分の 1 で足し、ランドスケープの欄（6）と容量に空きがある時だけ置く。52 までのプールの対局は変わらない。
+- 独立の記録（`Tallies`、`selfcheck/tallies.rs`）: Aristocrat、Artist、Rice は場の札の名前、枚数、種別から、Rice Broker は廃棄した札の種別から、Sea Trade は場の Action の数から、手札、Action、Buy、コインを数え、すぐ次の決定で比べる。Way のある対局と、途中で別の問いを挟む使用は比べない。
 
 ## Druid と Boon の単位
 

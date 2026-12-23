@@ -263,7 +263,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `mouse_played` が別の欄なのは、Way の脇の札が王国の山を持たず、種類の欄に入らないからである。
 - `pile_trait` が山ごとに1つの数で足りるのは、準備が1つの山に2つの Trait を付けることを拒むからである。
 - 行に入れないターンの値は、A1 の印（`returned`、`return_first`）だけである。エンジンが次の決定を返すかを決める帳簿で、卓の事実ではない。
-- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless、Tomb の 5 つで、Tomb のほかはどれも持てる。
+- `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。今の準備が受け入れるのは Way of the Mouse、Inheritance、Trait の Cheap と Reckless、Tomb、Event の Amass、Gather、Sea Trade の 8 つで、Tomb のほかはどれも持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
 - `check_setup` はランドスケープ（Way、Event、Trait）を拒まない。ただし Tomb のある対局は、勝利点トークンの列がないので拒む（`SetupError::NotEncoded`）。Druid のある対局は3つの Boon の列、Werewolf のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Island、Haven、Native Village（Way の脇の札を含む）と、コストの下げ幅の列がない Highway である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 320 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
