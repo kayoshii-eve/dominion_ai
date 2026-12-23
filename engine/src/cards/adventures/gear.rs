@@ -279,8 +279,7 @@ mod tests {
     fn the_order_is_asked_of_equal_groups_as_of_different_ones() {
         let worlds = [id::ESTATE, id::DUCHY].map(|second| {
             let mut g = Game::new(&["Gear", "Caravan", "Village"]);
-            let hand =
-                [id::VILLAGE, id::VILLAGE, id::GEAR, id::GEAR, id::CARAVAN, id::ESTATE, id::ESTATE, id::DUCHY];
+            let hand = [id::VILLAGE, id::VILLAGE, id::GEAR, id::GEAR, id::CARAVAN, id::ESTATE, id::ESTATE, id::DUCHY];
             g.arrange(P0, &hand, &[id::COPPER; 24], &[], &[]);
             g.action_phase();
             g.play(id::VILLAGE);
