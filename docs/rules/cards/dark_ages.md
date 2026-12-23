@@ -89,7 +89,7 @@ DA より後の変更と、DA で決まらない点は、日本語のドミニ�
 - 持ち主だけが知る: 手札、見ただけの札、山札の上に置いた順。
 - 手札や見ている札から何枚かを一度に捨てる時（Catacombs、Count、Storeroom、Survivors、Urchin、Mercenary、Sir Michael）、相手が知るのは枚数と捨て札の一番上の 1 枚だけである（[dominion.md](dominion.md)、Q-0009）。1 枚だけなら公開で捨てる。公開してから捨てる札は、公開した時に両方が知る。
 - Possession のターンは、操る人が操られた人の見るものを見て、決める（[alchemy.md](alchemy.md)）。
-- 捨て札を調べる効果（Hermit、Scavenger）は、持ち主（Possession なら操る人も）が捨て札の中身を知る。山札に戻す札を取った後の捨て札の一番上は、エンジンの今の扱い（Q-0004）に合わせる。
+- 捨て札を調べる効果（Hermit、Scavenger）は、持ち主（Possession なら操る人も）が捨て札の中身を知る。札を取った後の捨て札の一番上は、Q-0004 のとおり、取った札が一番上の種類の最後の1枚でなければ変わらない。
 
 ### Possession と Outpost
 

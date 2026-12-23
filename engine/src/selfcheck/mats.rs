@@ -63,7 +63,8 @@ const RETURN: u8 = 2;
 
 /// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 13] = [
+const TRASH_ONE: [CardId; 17] = [
+    id::RATS,
     id::REMODEL,
     id::SALVAGER,
     id::RATCATCHER,
@@ -75,11 +76,12 @@ const TRASH_ONE: [CardId; 13] = [
     id::JACK_OF_ALL_TRADES,
     id::UPGRADE,
     id::REPLACE,
+    id::SACRIFICE,
+    id::RITUAL,
+    id::ADVANCE,
     id::MODIFY,
     id::CARPENTER,
 ];
-/// Rats' answer does so too, at its second pause.
-const RATS_TRASH: (Asker, u8) = (Asker::Card(id::RATS), 1);
 
 /// Where a run of a Treasure Map's acts stands in the log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -136,9 +138,8 @@ impl MatRecord {
         }
         // Jack of All Trades' trash is its third pause; the others trash at their first.
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && ((d.kind.asker, d.kind.step) == RATS_TRASH
-                || matches!(d.kind.asker, Asker::Card(by)
-                    if TRASH_ONE.contains(&by) && d.kind.step == if by == id::JACK_OF_ALL_TRADES { 2 } else { 0 }));
+            && matches!(d.kind.asker, Asker::Card(by)
+                if TRASH_ONE.contains(&by) && super::TRASHING.contains(&(by, d.kind.step)));
         if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
