@@ -1920,6 +1920,9 @@ expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
 expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if mate_waits\(before\) \{/if false \&\& mate_waits(before) {/'" \
+  "a_first_mate_that_draws_up_is_not_a_wrong_count"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
   "the_rabble_record_reports_a_wrong_discard"
