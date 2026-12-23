@@ -464,7 +464,7 @@ const RUNS: [Runs; 160] = [
     // The Action, the reveal and the frame that ends it, the check; the check's three moves.
     row(id::HUNTER, 4, 3, 0),
     // The look and the frame that ends it, the pick. Pick: the bulk trash over `Arrange`.
-    row(id::SENTINEL, 3, 2, 0).trashes(2),
+    row(id::SENTINEL, 3, 3, 0).trashes(2),
     // The ask; the answer's trash over the choice; the draw, which may shuffle, and the Action.
     row(id::MODIFY, 1, 3, 0).trashes(1),
     // The Action and the gain's ask, or the trash's ask; its answer's trash over the gain's.
@@ -1713,9 +1713,7 @@ mod tests {
             "Innkeeper plan",
             "Innkeeper cont",
             "Hunter cont",
-            "Sentinel trashes",
             "Sentinel plan",
-            "Sentinel cont",
             "Modify plan",
             "Carpenter trashes",
             "Carpenter plan",
@@ -2324,6 +2322,39 @@ mod tests {
         println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Barbarian {barbarian:?}");
         for (stack, bound) in [swindler, replace, locusts, barbarian] {
             assert_eq!(stack, bound);
+        }
+    }
+
+    /// Sentinel's two trashes open their windows over its `Arrange` and the look that holds the
+    /// other cards off the deck: three frames, as its `cont` says. Each card that acts when it is
+    /// trashed, two of them among the five looked at, reaches the bound and does not pass it, with
+    /// Reckless on Sentinel or without.
+    #[test]
+    fn a_trash_of_two_looked_at_cards_counts_the_look() {
+        use crate::selfcheck::kit::{card, Choice, Game};
+        for other in [id::CATACOMBS, id::SQUIRE, id::HUNTING_GROUNDS, id::MARKET_SQUARE] {
+            for traits in [&[][..], &["Reckless"]] {
+                let mut k = Kingdom::from_names(&["Sentinel", other.name()], traits).expect("runs");
+                if !traits.is_empty() {
+                    k = k.with_trait("Reckless", "Sentinel").expect("an Action pile");
+                }
+                // Market Square answers from the hand; the others are trashed themselves.
+                let in_hand = other == id::MARKET_SQUARE;
+                let (held, top) = if in_hand { (other, id::ESTATE) } else { (id::COPPER, other) };
+                let mut g = Game::of(k, Rules::default(), 17);
+                g.arrange(P0, &[id::SENTINEL, held], &[top; 6], &[], &[]);
+                g.action_phase();
+                g.play(id::SENTINEL);
+                for _ in 0..60 {
+                    if matches!(g.asks(), Some((_, Asker::Turn(_), 0)) | None) {
+                        break;
+                    }
+                    let legal = g.legal();
+                    let c: Choice = if legal.contains(&card(top)) { card(top) } else { legal[legal.len() - 1] };
+                    g.step(c);
+                }
+                assert_eq!(g.max.stack, k.stack_bound(), "{} {traits:?}", other.name());
+            }
         }
     }
 
