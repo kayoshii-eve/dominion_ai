@@ -1603,7 +1603,7 @@ enum Act {
     Took(CardId),
     Coin,
     Trash,
-    /// A trashed Rats draws a card.
+    /// A trashed Rats draws a card, as does a Lost City the possessor gains.
     Drew,
     /// Cards gained to the discard pile, as Amulet's Silver.
     ToDiscard(i64),
@@ -1622,7 +1622,7 @@ impl OwedRecord {
     /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
-    fn see(&mut self, s: &State, number: u16, play: Option<Me>, d: Decision, c: Choice) {
+    fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
         if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) =
             (d.kind.asker, d.kind.step, c)
         {
@@ -1670,6 +1670,8 @@ impl OwedRecord {
                 Heir::Bought(Some(k)) => Act::Took(s.id(k)),
                 _ => Act::Took(id::ESTATE),
             },
+            // Gained in the window by the possessor: the player of the turn draws.
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::LOST_CITY)) if kind == TurnKind::Possessed => Act::Drew,
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
@@ -4875,7 +4877,7 @@ impl Game {
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.names.see(d, named);
             self.prosperity.see(d, c, named);
-            self.owed.see(s, s.turn.number, s.deciding_play(), d, c);
+            self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
             self.counted.see(d, c, named);
@@ -4958,7 +4960,7 @@ impl Game {
             if names::shop_asks(a.decision) && a.number == before.turn.number {
                 asks.push(a.plays);
             }
-            self.owed.see(s, a.number, a.play, a.decision, a.choice);
+            self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
             if let Some(r) = &mut self.empires {
@@ -6500,6 +6502,25 @@ mod tests {
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure, None);
         assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
+    }
+
+    /// Transmogrify, called at the start of a possessed turn, gains a Lost City: it is the
+    /// possessor's, so the player of the turn draws a card before the window closes.
+    #[test]
+    fn a_lost_city_gained_as_a_possessed_turn_starts_draws_for_its_player() {
+        use kit::{P0, P1};
+        let mut g = kit::Game::new(&["Transmogrify", "Possession", "Lost City", "Smithy"]);
+        g.next_turn();
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
+        g.arrange(P1, &[id::TRANSMOGRIFY], &[id::SMITHY, id::COPPER, id::COPPER], &[id::COPPER; 6], &[]);
+        g.action_phase();
+        let called = [id::TRANSMOGRIFY, id::SMITHY, id::LOST_CITY].map(Choice::Card);
+        let first = [Choice::Card(id::TRANSMOGRIFY), Choice::Stop, Choice::Card(id::POSSESSION), Choice::Stop];
+        let script = [&first[..], &called].concat();
+        let (game, _) = checked(g, &script, 3);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.owed.acts, [], "every choice of the window was read");
+        assert!(game.end.is_none());
     }
 
     /// Two Highways make a Copper and an Estate cost alike, and the race between them, the turn's

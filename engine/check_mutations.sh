@@ -1684,6 +1684,9 @@ expect count_record_blind_to_counts "test result: FAILED" \
 expect count_record_allows_every_gain "test result: FAILED" \
   "edit src/selfcheck.rs 's/if !ok \{/if !ok \&\& false {/'" \
   "the_count_record_reports"
+expect owed_record_deaf_to_the_possessor_s_lost_city "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if kind == TurnKind::Possessed => Act::Drew/if false \&\& kind == TurnKind::Possessed => Act::Drew/'" \
+  "a_lost_city_gained_as_a_possessed_turn_starts_draws_for_its_player"
 expect owed_record_blind_to_the_kept_host "test result: FAILED" \
   "edit src/selfcheck.rs 's/< hosts\.len\(\) \{/> hosts.len() + 99 {/'" \
   "the_owed_record_reports_a_host_gone_from_play"
