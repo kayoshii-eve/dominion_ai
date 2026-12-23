@@ -27,8 +27,8 @@ Colonnade	1				none								Empires2021 p13; errata 2022
 Conquest	1				none								Empires2021 p11	
 Crown	1	player	own	play	play	hand	0	1		Action phase: an Action, twice	actions and cards left; what stays in play		Empires2021 p8	
 Crown	2	player	own	play	play	hand	0	1		Buy phase: a Treasure, twice	Treasures still to play; no more after buying		Empires2021 p8	
-Crumbling Castle	1	player	any	gain	turn-order	effects due together	1	all	yes	VP and Silver versus other effects of the gain	draw then gain or gain then draw		Empires2021 p7	
-Crumbling Castle	2	player	any	trash	turn-order	effects due together	1	all	yes	VP and Silver versus other on-trash effects and reactions	draw then gain or gain then draw		Empires2021 p7	
+Crumbling Castle	1	player	any	gain	turn-order	effects due together	1	all	yes	VP and Silver versus other effects of the gain	draw then gain or gain then draw		Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
+Crumbling Castle	2	player	any	trash	turn-order	effects due together	1	all	yes	VP and Silver versus other on-trash effects and reactions	draw then gain or gain then draw		Empires2021 p5, p11; docs/rules/cards/empires.md, Crumbling Castle	
 Defiled Shrine	1				none								errata 2022	
 Delve	1				none								Empires2021 p11	
 Dominate	1				none								Empires2021 p11	
