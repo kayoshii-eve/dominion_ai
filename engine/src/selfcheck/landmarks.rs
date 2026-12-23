@@ -2,26 +2,16 @@
 //! It reads the cards as `cards_of` counts them, zone by zone, and the Supply's counts: nothing
 //! the engine's scoring reads them through.
 
-use super::cards_of;
+use super::{cards_of, LANDMARKS};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
 use crate::zones::{Counts, Loc};
 use std::fmt;
 
-/// The Landmarks this record counts, in the order the report names them.
-pub(super) const LANDMARKS: [CardId; 11] = [
-    id::BANDIT_FORT,
-    id::FOUNTAIN,
-    id::KEEP,
-    id::MUSEUM,
-    id::OBELISK,
-    id::ORCHARD,
-    id::PALACE,
-    id::TOWER,
-    id::TRIUMPHAL_ARCH,
-    id::WALL,
-    id::WOLF_DEN,
-];
+/// The Landmarks this record counts, `super::LANDMARKS`, in the order the report names them.
+fn landmarks() -> impl Iterator<Item = CardId> {
+    LANDMARKS.iter().map(|n| CardId::by_name(n).expect("a card of `data/cards`"))
+}
 
 /// Whether kind `k` has a pile of the Supply: a Kingdom or basic card, Way of the Mouse's card
 /// apart. No split pile and no Ruins run yet.
@@ -32,8 +22,8 @@ fn has_supply_pile(s: &State, k: Slot) -> bool {
 /// The points the game's Landmarks give `p` (Dominion-Empires-Rules pp.12-14).
 pub(super) fn points(s: &State, p: Player) -> i16 {
     let (mine, theirs) = (cards_of(s, p), cards_of(s, p.other()));
-    let landmarks = s.landscapes.ids.as_slice().iter();
-    landmarks.map(|&l| one(s, l, &mine, &theirs)).sum()
+    let in_game = s.landscapes.ids.as_slice().iter();
+    in_game.map(|&l| one(s, l, &mine, &theirs)).sum()
 }
 
 fn one(s: &State, landmark: CardId, mine: &Counts, theirs: &Counts) -> i16 {
@@ -84,15 +74,15 @@ pub(super) fn obelisk_violation(s: &State) -> Option<String> {
 /// players it gave or took points. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Landmarks {
-    pub games: [u64; 11],
-    pub scored: [u64; 11],
+    pub games: [u64; LANDMARKS.len()],
+    pub scored: [u64; LANDMARKS.len()],
 }
 
 impl Landmarks {
     /// What the game that ended in `s` adds.
     pub(super) fn of(s: &State) -> Landmarks {
         let mut l = Landmarks::default();
-        for (i, c) in LANDMARKS.into_iter().enumerate() {
+        for (i, c) in landmarks().enumerate() {
             if !s.landscapes.ids.as_slice().contains(&c) {
                 continue;
             }
@@ -113,14 +103,14 @@ impl Landmarks {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.games == [0; 11]
+        self.games == [0; LANDMARKS.len()]
     }
 }
 
 impl fmt::Display for Landmarks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("landmarks games/players_scored")?;
-        for (i, c) in LANDMARKS.into_iter().enumerate() {
+        for (i, c) in landmarks().enumerate() {
             write!(f, " {}={}/{}", c.name().replace(' ', "_"), self.games[i], self.scored[i])?;
         }
         Ok(())

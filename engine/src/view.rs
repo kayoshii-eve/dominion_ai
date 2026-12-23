@@ -20,7 +20,7 @@
 //!   without its act (`Entry::Covered`). A known card moved up the deck shows nothing
 //!   (`PlaceKnown`): the move is a choice of order made in secret.
 //! - Each card played, and how (`Play`): put into play, played again while in play, or played
-//!   from the Supply and left there. And each Boon or Hex.
+//!   from the Supply and left there. And each Boon or Hex, and the pile Obelisk drew.
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::{Asker, Choice};
@@ -230,7 +230,7 @@ pub enum Entry {
     Covered { player: Player, tops: Vec<CardId> },
     /// A card of `player` played, and how.
     Played { player: Player, card: CardId, how: Play },
-    /// A Boon or Hex turned over: its pile and its index there.
+    /// A Boon or Hex turned over, or Obelisk's pile drawn at setup: its deck and its index there.
     Fate { deck: FateDeck, index: u8 },
     /// An Event `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },

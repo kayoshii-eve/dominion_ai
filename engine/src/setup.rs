@@ -1653,10 +1653,9 @@ mod tests {
                 id::BANQUET,
             ];
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
-            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS, id::TOMB];
-            let scores =
-                Impl::of(r.card).is_some_and(|i| info(r.card).class == Class::Landscape && i.score().is_some());
-            if others.iter().chain(&states).chain(&events).any(|&c| c == r.card) || scores {
+            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
+            let landmark = info(r.card).types.has(Types::LANDMARK);
+            if landmark || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark or a State: triggers or a score only.
                 continue;

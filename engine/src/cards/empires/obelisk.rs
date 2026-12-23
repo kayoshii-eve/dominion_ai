@@ -1,5 +1,6 @@
-//! A Landmark. At game end, 2 points for each card a player has from the pile chosen at setup, one of the Action
-//! Supply piles (Dominion-Empires-Rules p.13). The pile is a kind: no split pile runs yet.
+//! A Landmark. At game end, 2 points for each card a player has from the pile chosen at setup,
+//! one of the Action Supply piles (Dominion-Empires-Rules p.13). The pile is a kind: no split
+//! pile runs yet.
 
 use crate::card::prelude::*;
 
@@ -19,7 +20,6 @@ frames!(Obelisk => enum Frame {});
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
-
     use crate::setup::{Kingdom, SetupError};
 
     fn kingdom(piles: &[&str]) -> Kingdom {

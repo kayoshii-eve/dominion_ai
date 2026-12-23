@@ -1290,7 +1290,7 @@ expect river_s_gift_before_the_next_hand "test result: FAILED" \
   "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
   "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
 expect empty_wisp_pile_ends_the_game "test result: FAILED" \
-  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.filter\(empty\)/.filter(empty)/'" \
+  "edit src/zones.rs 's/p\.in_supply \&\& self\.emptied\(p\)/self.emptied(p)/'" \
   "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
 expect wisps_offered_as_a_supply_card "test result: FAILED" \
   "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \

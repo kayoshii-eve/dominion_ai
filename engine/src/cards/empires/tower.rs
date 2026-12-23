@@ -1,5 +1,5 @@
-//! A Landmark. At game end, a point for each card a player has from an empty Supply pile, Victory cards apart
-//! (Dominion-Empires-Rules p.14).
+//! A Landmark. At game end, a point for each card a player has from an empty Supply pile, Victory
+//! cards apart (Dominion-Empires-Rules p.14).
 
 use crate::card::prelude::*;
 

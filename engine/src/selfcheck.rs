@@ -515,8 +515,8 @@ pub const LANDMARK_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &LANDMARKS);
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52 and the
-/// scoring Landmarks (57, `LANDMARK_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`),
+/// those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -4084,8 +4084,9 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// capacity is left out in the same way. Then, when `ways` holds Tomb, the Landmark with one chance
 /// in two, left out in the same way; then the Event Trade in the same way. Last, when `ways` holds Events of `EVENTS`, some of them: a
 /// number from none to all that the kingdom has room for, each number equally likely, and that
-/// many different ones. After all of that, when `ways` holds Landmarks of `LANDMARKS`, some of them:
-/// none to as many as leave the kingdom two Landmarks, Tomb counted, each number equally likely.
+/// many different ones. After all of that, when `ways` holds Landmarks of `LANDMARKS`, some of
+/// them: none to as many as leave the kingdom two Landmarks, Tomb counted, each number equally
+/// likely.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
