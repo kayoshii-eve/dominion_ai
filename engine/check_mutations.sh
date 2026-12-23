@@ -400,6 +400,18 @@ expect payment_ends_the_decision "test result: FAILED" \
 expect payment_offered_with_no_other_answer "test result: FAILED" \
   "edit src/frame.rs 's/if out\.is_empty\(\) \{/if false {/'" \
   with_no_pile_allowed_overlord_asks_nothing_even_in_debt
+expect coins_go_with_no_place_to_pay "test result: FAILED" \
+  "edit src/card.rs 's/if n > 0 (\{\n            self\.may_act)/if n > 99 \$1/'" \
+  "cards::dark_ages::poor_house::"
+expect the_place_to_pay_is_asked_with_nothing_to_pay "test result: FAILED" \
+  "edit src/turn.rs 's/EngineFrame::MayAct\(d\) if d\.act\.possible\(s\) =>/EngineFrame::MayAct(_) =>/'" \
+  "cards::dark_ages::poor_house::"
+expect a_coffers_gives_no_place_to_a_card_that_reads_debt "test result: FAILED" \
+  "edit src/turn.rs 's/ \|\| \(s\.tokens\[p\.index\(\)\]\.debt > 0 \&\& offers_coffers\(s, p\)\)//'" \
+  the_named_act_decides_whether_the_place_asks
+expect the_place_to_pay_shares_a_card_s_own_step "test result: FAILED" \
+  "edit src/turn.rs 's/card_kind\(d\.card, own\)/card_kind(d.card, own - 1)/'" \
+  "cards::dark_ages::poor_house::"
 expect bought_debt_to_the_possessed_player "test result: FAILED" \
   "edit src/turn.rs 's/s.tokens\[t.controller.index\(\)\]/s.tokens[t.player.index()]/'" \
   in_a_possessed_turn_the_possessor

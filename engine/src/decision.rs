@@ -106,7 +106,8 @@ pub struct Decision {
 }
 
 /// Which pause asked. Stable: built from the asker's `CardId` and the pause's position in the
-/// asker's frame list, both derived, never hand-numbered.
+/// asker's frame list, both derived, never hand-numbered. The place to act between two of a card's
+/// instructions (`turn::MayAct`) comes after the list.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct DecisionKind {
     pub asker: Asker,
