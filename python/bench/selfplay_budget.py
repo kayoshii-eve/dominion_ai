@@ -388,11 +388,13 @@ class Node:
 
 
 def search(args: argparse.Namespace) -> None:
-    """A tree in Python over real positions with uniform priors and values of 0: what the tree costs
-    when the network costs nothing. A node is the acting player's own row."""
+    """A tree in Python over real positions with values of 0: what the tree costs when the network
+    costs nothing, and how far it sees. A node is the acting player's own row. Its priors are even, or
+    ``--sharp`` of them on the act of BigMoneyGreening, as a trained network's are on its own."""
     names = drawn(16, args.seed)
     policy, rng = Uniform(args.seed), np.random.default_rng(args.seed)
-    simulations = depths = reached = roots = nodes = 0
+    bot = BigMoneyGreening(args.seed)
+    simulations = depths = reached = roots = nodes = shuffled = answered = seen_shuffle = seen_answer = 0
     spent = 0.0
     begin = time.perf_counter()
     while time.perf_counter() - begin < args.seconds:
@@ -405,13 +407,23 @@ def search(args: argparse.Namespace) -> None:
         for s in range(args.simulations):
             game = env.sample_game(0, s)
             path = []
+            root, deck, cards, turn = None, None, None, 0
             while not game.over:
                 actor = game.decision[0]
                 obs, mask = game.observe(actor)
+                own = obs if root in (None, actor) else game.observe(root)[0]
+                if root is None:
+                    root, deck = actor, layout.ZONES.index(f"deck{actor}")
+                    first_turn, own_turn = int(layout.get(obs, "turn_number")), int(layout.get(obs, "turn_player")) == actor
+                turn, now = int(layout.get(obs, "turn_number")), int(layout.get(own, "size")[deck])
+                cards = [*(cards or []), now]
                 key = obs.tobytes()
                 node = tree.get(key)
                 if node is None:
-                    tree[key] = Node(actor, np.flatnonzero(mask))
+                    tree[key] = node = Node(actor, np.flatnonzero(mask))
+                    if args.sharp:
+                        node.prior *= 1 - args.sharp
+                        node.prior[node.actions == bot(obs[None], mask[None])[0]] += args.sharp
                     break
                 q = np.divide(node.total, node.visits, out=np.zeros_like(node.total), where=node.visits > 0)
                 i = int(np.argmax(q + 1.25 * node.prior * np.sqrt(node.visits.sum() + 1) / (1 + node.visits)))
@@ -420,6 +432,11 @@ def search(args: argparse.Namespace) -> None:
             for node, i in path:
                 node.visits[i] += 1
             depths += len(path)
+            over = game.over or turn >= first_turn + (2 if own_turn else 3)
+            again = any(b > a for a, b in zip(cards, cards[1:]))
+            shuffled, answered = shuffled + again, answered + over
+            any_shuffle, any_answer = (again, over) if s == 0 else (any_shuffle or again, any_answer or over)
+        seen_shuffle, seen_answer = seen_shuffle + any_shuffle, seen_answer + any_answer
         spent += time.perf_counter() - a
         first = tree[b.obs[0].tobytes()]
         reached += (first.visits > 0).sum() / len(first.actions)
@@ -428,7 +445,8 @@ def search(args: argparse.Namespace) -> None:
         roots += 1
     print(f"{roots} roots, {args.simulations} simulations each: {1e6 * spent / simulations:.1f} us a simulation, "
           f"mean depth {depths / simulations:.2f}, nodes a root {nodes / roots:.1f}, "
-          f"root actions tried {reached / roots:.2f}")  # fmt: skip
+          f"root actions tried {reached / roots:.2f}; past the own next shuffle {shuffled / simulations:.3f} of the simulations, "
+          f"in {seen_shuffle / roots:.2f} of the roots; past the other player's next turn {answered / simulations:.3f}, in {seen_answer / roots:.2f}")  # fmt: skip
 
 
 def main() -> None:
@@ -452,6 +470,7 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=200)
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--simulations", type=int, default=32)
+    parser.add_argument("--sharp", type=float, default=0.0, help="share of a prior on one act, for search")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--size", default="xs")
     args = parser.parse_args()
