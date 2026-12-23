@@ -1,6 +1,6 @@
 # Menagerie のカード（王国の30種、Horse、Event 20種、Way 20種）
 
-Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge と、Way of the Mole、Mouse、Owl、Ox、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
+Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge、Event の Ride、Stampede、Bargain、Alliance、Toil、Demand、Gamble、Desperation、March、Enhance、Populate と、Way of the Mole、Mouse、Owl、Ox、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
 
 手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。エラッタの後の 2025 年の版（`sources/rulebooks/text/Menagerie_(expansion)~Rulebook~English~2025.txt`、以下 ME25）も手元にあり、ページの並びは同じである。規則の違いは、場を離れた Duration が後の効果を失うこと（p.2）、Cavalry で Action フェイズに戻る時に「Buy フェイズの終わり」の能力が働くこと（p.7）、Way of the Mouse の脇の札が Duration でないこと（p.14）で、どれもこの文書の規則と合う。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
 
@@ -137,7 +137,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - **Commerce**（コスト 5、Event、ME p.11）: このターンに獲得した札の名前の種類を数え、その数だけ Gold を獲得する。数えるのは Gold の獲得を始める前で、Gold 自体を前に獲得していれば数に入る。山が空になれば残りは獲得できない。Possession のターンはターンの持ち主の獲得がないので 0 枚と読む。
 - **Delay**（コスト 0、Event、ME p.11）: 手札の Action を1枚脇に置いてもよい。置いたら、次の自分のターンの始めに必ず使う（アクションを使わない）。ほかの開始時の効果との順は持ち主が選ぶ。使う時に Way を選べる。Duration なら、その時に場に出て、その後の扱いをする。脇の札は表向きで、両方が知る（D2 p.8、Q-0122）。
 - **Demand**（コスト 5、Event、ME p.11）: Horse と、4 コインまでの札を1枚、どちらも山札の上に獲得する。先に Horse で、次の札がその上に載る。片方の山が空でも、もう片方は行う。4 コインまでのどの札にするかは持ち主が選ぶ。
-- **Desperation**（コスト 0、Event、ME p.11）: 1ターンに1回: Curse を獲得してもよい。獲得したら +1 購入と +2 コイン。Curse の山が空なら得ない。1ターンに1回の Event は、同じターンに2回は買えない（ME p.11、AD p.16 の Alms の項）。獲得しなかった回も購入は使う。
+- **Desperation**（コスト 0、Event、ME p.11）: 1ターンに1回: Curse を獲得してもよい。獲得したら +1 購入と +2 コイン。Curse の山が空なら得ない。1ターンに1回の Event は、同じターンに2回は買えない（ME p.11、AD p.16 の Alms の項）。獲得しなかった回も購入は使う。Possession のターンは Curse が操る人の獲得になり、操られる人は得ていないので、+1 購入と +2 コインはない（読み、Q-0380）。
 - **Enclave**（コスト 8、Event、ME p.11）: Gold を獲得し、Supply の Duchy を1枚 Exile する（Duchy は山から直接マットに置く。獲得ではない）。山が空なら、その部分は何もしない。
 - **Enhance**（コスト 3、Event、ME p.12）: 手札の勝利点でない札を1枚廃棄してもよい。廃棄したら、それより 2 コインまで高い札を必ず獲得する。廃棄の時の能力（Tomb）が働く。
 - **Gamble**（コスト 2、Event、ME p.12）: E25表の版に従う。+1 購入。山札の一番上の札を捨て札にする。それが Action か Treasure なら、捨て札から使ってもよい（アクションを使わない）。使わなければ捨て札に残る。捨てるので Village Green の反応が使える。先に反応で使うと、札は捨て札にないので Gamble からは使えない（DA p.4 の、期待する場所にない札は動かせないという決まり）。山札がなければ切り直し、何もなければ何もしない。財宝なら、Event を買った後でもこの指示で使える。手札の財宝は足して出せない。

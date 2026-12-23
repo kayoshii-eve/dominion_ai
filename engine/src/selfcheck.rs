@@ -26,6 +26,8 @@ use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
 #[path = "selfcheck/groups.rs"]
 mod groups;
+#[path = "selfcheck/alone.rs"]
+mod alone;
 #[path = "selfcheck/landmarks.rs"]
 mod landmarks;
 #[path = "selfcheck/listeners.rs"]
@@ -40,6 +42,7 @@ mod prosperity;
 mod triggers;
 
 use groups::GroupRecord;
+pub use alone::game_alone;
 pub use landmarks::Landmarks;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
@@ -50,6 +53,8 @@ use prosperity::ProsperityRecord;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
+#[path = "selfcheck/events.rs"]
+mod events;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
@@ -273,8 +278,28 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 8] =
-    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
+const EVENTS: [&str; 19] = joined(
+    &["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"],
+    &MENAGERIE_EVENTS,
+);
+
+/// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
+/// 61.
+pub const MENAGERIE_EVENTS_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &MENAGERIE_EVENTS);
+
+const MENAGERIE_EVENTS: [&str; 11] = [
+    "Ride",
+    "Stampede",
+    "Bargain",
+    "Alliance",
+    "Toil",
+    "Demand",
+    "Gamble",
+    "Desperation",
+    "March",
+    "Enhance",
+    "Populate",
+];
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
@@ -322,7 +347,9 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 202] = joined(
+pub const EVERY_CARD: [&str; 213] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+
+const EVERY_CARD_BUT_EVENTS: [&str; 202] = joined(
     &joined::<199>(
         &joined::<196>(
             &joined::<185>(
@@ -542,8 +569,9 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
 /// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
 /// `CORNUCOPIA_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), those of 52,
-/// the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), or those of 52 and
-/// Archive, Gear and Crypt (60, `GROUP_POOL`). Each draws, seed for seed, the kingdoms the
+/// the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`), those of 52 and
+/// Archive, Gear and Crypt (60, `GROUP_POOL`), or those of 52 and the Menagerie Events (61,
+/// `MENAGERIE_EVENTS_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -575,6 +603,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         57 => Some(&LANDMARK_POOL),
         58 => Some(&LISTENER_POOL),
         60 => Some(&GROUP_POOL),
+        61 => Some(&MENAGERIE_EVENTS_POOL),
         _ => None,
     }
 }
@@ -618,6 +647,23 @@ pub struct Maxima {
     pub extra_turn_queue: usize,
 }
 
+/// The most distinct failures a report names.
+const DISTINCT: usize = 20;
+
+#[derive(Clone, Debug)]
+pub struct Distinct {
+    pub game: u64,
+    pub message: String,
+}
+
+impl Distinct {
+    /// Whether `a` and `b` are one failure: the same message once every number is left out.
+    fn alike(a: &str, b: &str) -> bool {
+        let words = |m: &str| m.replace(|c: char| c.is_ascii_digit(), "");
+        words(a) == words(b)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub agent: Option<Agent>,
@@ -634,6 +680,8 @@ pub struct Report {
     pub census_failures: u64,
     pub invariant_failures: u64,
     pub first_failure: Option<String>,
+    /// Each distinct failure once, in the order of the first game with it.
+    pub distinct: Vec<Distinct>,
     /// Plays per card, counted from the choices that play cards.
     pub plays: BTreeMap<CardId, u64>,
     /// Steps per decision kind: the asker (a phase or a card) and the pause's position.
@@ -1207,8 +1255,17 @@ impl HexRecord {
     /// The cards Locusts and War trashed in the step from `before`, which no choice names: read
     /// from the log. When one Hex alone came in the step, and its receiver did not move a card in
     /// it before, it is what the receiver's deck and discard pile say.
-    fn trashes(&mut self, before: &State, d: Decision, log: &[Entry]) -> Result<Option<(Player, u64)>, String> {
+    /// `own`: as in `EmpiresRecord::differs`; the turn the Hex did not come in trashes by itself.
+    fn trashes(
+        &mut self,
+        before: &State,
+        d: Decision,
+        log: &[Entry],
+        own: usize,
+    ) -> Result<Option<(Player, u64)>, String> {
         let hexes = |e: &&Entry| matches!(e, Entry::Received { fate, .. } if info(*fate).types.has(Types::HEX));
+        let (ended, begun) = log.split_at(own);
+        let log = if ended.iter().any(|e| hexes(&e)) { ended } else { begun };
         let received: Vec<&Entry> = log.iter().filter(hexes).collect();
         let trashing = received.iter().find_map(|e| match **e {
             Entry::Received { player, fate: fate @ (id::LOCUSTS | id::WAR) } => Some((player, fate)),
@@ -1254,7 +1311,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
+    (id::ENHANCE, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1566,7 +1624,8 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {
+        // A Way choice asked in the Buy phase comes before the play's instructions.
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) || chooses_way(s).is_some() {
             return None;
         }
         let (has, want) = (s.turn.cheaper, self.highways);
@@ -2430,7 +2489,16 @@ impl EmpiresRecord {
 
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` by the
     /// public acts `log`.
-    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    /// `own`: how many entries of `log` came before the turn that began in the step, if one did.
+    fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+        own: usize,
+    ) -> Option<String> {
         let chosen = match c {
             Choice::Card(card) => Some(card),
             _ => None,
@@ -2475,7 +2543,7 @@ impl EmpiresRecord {
         let (mut drawn, mut coppers, mut discarded) = (0, None, 0i64);
         let (mut gained, mut gains) = (Vec::new(), Vec::new());
         let mut buyer = None;
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             if let (Some(cut), Entry::Moved { player, verb, count, .. }) = (&mut self.attack, e) {
                 if let Some(wrong) = cut.see(*player, *verb, *count) {
                     return Some(wrong);
@@ -2522,7 +2590,9 @@ impl EmpiresRecord {
                         }
                     }
                     (Verb::Gain, _) => {
-                        gained.extend_from_slice(cards);
+                        if i < own {
+                            gained.extend_from_slice(cards);
+                        }
                         if cards.contains(&id::PROVINCE) && buyer == Some((*player, id::DOMINATE)) {
                             self.tokens[player.index()] += 9;
                         }
@@ -3049,6 +3119,8 @@ pub struct Reserve {
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
         (id::FIRST_MATE, 0 | 1) | (id::SHOP, 0) => Some(1),
+        // Events: Toil from the hand, March from the discard pile, Gamble the card just put there.
+        (id::TOIL | id::MARCH, 0) | (id::GAMBLE, 1) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         _ => None,
     }
@@ -3290,6 +3362,14 @@ impl Resolving {
                 _ => None,
             };
         };
+        // An Event has no record: the card it plays is a play of its own, as from the turn's
+        // decision.
+        if info(by).types.has(Types::EVENT) {
+            if let (Some(_), Choice::Card(card)) = (plays_picked(by, d.kind.step), c) {
+                self.fresh_play(card, 1);
+            }
+            return None;
+        }
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
             (b, 0) if b == id::KINGS_COURT => 3,
@@ -3826,6 +3906,7 @@ impl Report {
             census_failures,
             invariant_failures,
             first_failure,
+            distinct,
             plays,
             kinds,
             wins,
@@ -3860,6 +3941,7 @@ impl Report {
         if self.first_failure.is_none() {
             self.first_failure = first_failure;
         }
+        distinct.into_iter().for_each(|d| self.keep_distinct(d));
         for (c, n) in plays {
             *self.plays.entry(c).or_default() += n;
         }
@@ -3892,6 +3974,18 @@ impl Report {
         self.triggers.absorb(&triggers);
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
+    }
+
+    /// Records game `game`'s failure; games come here in their order.
+    fn failed(&mut self, game: u64, message: String) {
+        self.first_failure.get_or_insert_with(|| format!("game {game}: {message}"));
+        self.keep_distinct(Distinct { game, message });
+    }
+
+    fn keep_distinct(&mut self, new: Distinct) {
+        if self.distinct.len() < DISTINCT && !self.distinct.iter().any(|d| Distinct::alike(&d.message, &new.message)) {
+            self.distinct.push(new);
+        }
     }
 
     pub fn failures(&self) -> u64 {
@@ -4110,6 +4204,9 @@ impl fmt::Display for Report {
         )?;
         if let Some(e) = &self.first_failure {
             write!(f, "\nfirst_failure {e}")?;
+        }
+        for d in &self.distinct {
+            write!(f, "\nfailure game {}: {}", d.game, d.message)?;
         }
         Ok(())
     }
@@ -5068,6 +5165,7 @@ impl Game {
             || OwedRecord::reads_moves(s)
             || NameRecord::reads_moves(s)
             || ProsperityRecord::reads_moves(s)
+            || events::reads_moves(s)
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -5159,8 +5257,12 @@ impl Game {
         if self.failure.is_none() {
             self.failure = debt.map(|e| (Failure::Invariant, e));
         }
+        // `own`: how many entries of `log` came before the turn that began in the step, if one did.
+        let began = s.turn.number != before.turn.number;
+        let next = if began { watched.journal.latest_turn_seen_by(Player::P0).len() } else { 0 };
+        let own = log.len() - next;
         if let Some(r) = &mut self.hexes {
-            let wrong = match r.trashes(&before, d, &log) {
+            let wrong = match r.trashes(&before, d, &log, own) {
                 Ok(trashed) => {
                     trashed.into_iter().for_each(|(p, n)| self.trashes.by[p.index()] += n);
                     r.differs(&before, s, &log, &watched.journal.latest_turn_seen_by(Player::P0))
@@ -5189,7 +5291,7 @@ impl Game {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
         if let Some(r) = &mut self.empires {
-            let wrong = r.differs(&before, s, d, c, &log);
+            let wrong = r.differs(&before, s, d, c, &log, own);
             if self.failure.is_none() && c != Choice::PAY_DEBT {
                 self.failure = wrong.map(|e| (Failure::Invariant, e));
             }
@@ -5217,7 +5319,9 @@ impl Game {
     }
 }
 
-fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
+/// Plays game `g` of `cfg`'s run; `watch` sees each state, the choice about to be taken in it
+/// and the generator, before the step.
+fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, Choice, &Capped)) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
@@ -5238,6 +5342,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             break;
         }
         let c = choose(cfg.agent, d, &s.legal(), &mut agent);
+        watch(&s, c, &chance);
         game.step(&mut s, c, &mut chance, &mut steps);
     }
     #[cfg(test)]
@@ -5295,13 +5400,13 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
     for g in range {
         r.games += 1;
-        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks))) {
+        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks, &mut |_, _, _| {}))) {
             Ok(game) => game,
             Err(e) => {
                 r.panics += 1;
                 let msg =
                     e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|m| m.to_string()));
-                r.first_failure.get_or_insert_with(|| format!("game {g}: panic {}", msg.unwrap_or_default()));
+                r.failed(g, format!("panic {}", msg.unwrap_or_default()));
                 continue;
             }
         };
@@ -5313,7 +5418,7 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 Failure::Census => r.census_failures += 1,
                 Failure::Invariant => r.invariant_failures += 1,
             }
-            r.first_failure.get_or_insert_with(|| format!("game {g}: {e}"));
+            r.failed(g, e);
         }
         let reserve_played = game.plays.iter().any(|(&c, &n)| n > 0 && on_the_mat(c));
         r.reserve.absorb(&game.reserve, reserve_played);
@@ -5584,7 +5689,7 @@ mod tests {
         g.play(id::LEGIONARY);
         let d = g.s.decision().expect("the ask for the Gold");
         let mut record = EmpiresRecord::of(&g.s).expect("Legionary is in the kingdom");
-        let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[]);
+        let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[], 0);
         assert!(silent.is_some_and(|w| w.contains("showed no Gold")));
         let victim = Player::P1;
         let mut cut = Cut { victim, due: 3, discarded: 0, draws: 1, drawn: 0 };
@@ -6448,7 +6553,7 @@ mod tests {
                 par::map(&ranges, par::threads(), |range| {
                     range
                         .map(|g| {
-                            let game = play_one(&cfg, g, checks);
+                            let game = play_one(&cfg, g, checks, &mut |_, _, _| {});
                             (game.digest, game.failure.map(|(_, e)| format!("game {g}: {e}")), game.measure.records)
                         })
                         .collect::<Vec<_>>()
@@ -6900,7 +7005,7 @@ mod tests {
             let mut record = EmpiresRecord::of(&before).expect("Sacrifice is in the kingdom");
             let rats = before.slot_of(id::RATS).expect("a card of the game");
             record.see(d, Some((before.types_of(rats), before.cost_of(rats))));
-            record.differs(&before, s, d, c, &log)
+            record.differs(&before, s, d, c, &log, log.len())
         };
         assert_eq!(differs(&g.s), None);
         let mut wrong = g.s;
@@ -7104,6 +7209,164 @@ mod tests {
         let (game, _) = checked(g, &choices, 2);
         assert_eq!(game.failure.map(|f| f.1), None);
         assert_eq!(game.plays.get(&id::PADDOCK), Some(&1));
+    }
+
+    /// Supplies on the Reckless pile and Paddock are counted once for all the Horses they gain,
+    /// and a gain's window (Collection's) asks while later ones are still in the pile. No card run
+    /// here returns to the Action phase, so the test does, for a Paddock under a Collection.
+    #[test]
+    fn horses_still_to_gain_are_left_out_while_a_window_asks() {
+        use crate::selfcheck::kit::*;
+        let (supplies, paddock, collection) = (id::SUPPLIES, id::PADDOCK, id::COLLECTION);
+        let run = |bearer: CardId, reckless: bool| {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", bearer.name())] } else { &[] };
+            let landscapes: &[&str] = if reckless { &["Reckless"] } else { &[] };
+            let mut g = Game::traits(&["Supplies", "Paddock", "Collection"], landscapes, on);
+            g.arrange(P0, &[collection, bearer], &[id::COPPER; 8], &[], &[]);
+            // The window of a gain asks even where Collection is its one answer.
+            g.ask_everything();
+            g.action_phase();
+            let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+            game.failure = None; // the arranged cards are not those a game starts with
+            let mut steps = Steps::measuring();
+            let mut step = |g: &mut Game, c: Choice| {
+                game.step(&mut g.s, c, &mut g.rng, &mut steps);
+                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", bearer.name());
+            };
+            step(&mut g, Choice::Stop);
+            step(&mut g, card(collection));
+            if bearer == paddock {
+                g.action_phase();
+            }
+            step(&mut g, card(bearer));
+            let mut windows = 0;
+            while g.asks().is_some_and(|(_, _, pause)| pause == 1) {
+                let listener = g.legal()[0];
+                step(&mut g, listener);
+                windows += 1;
+            }
+            assert_eq!(windows, 2, "a window for each Horse of {}", bearer.name());
+        };
+        run(supplies, true);
+        run(paddock, false);
+    }
+
+    /// The turn that begins in the step of a purchase acts in it too: what its Enlarge gains is
+    /// not the Event's, here an Advance that found no Action to trash.
+    #[test]
+    fn a_gain_of_the_next_turn_is_not_the_events() {
+        use crate::selfcheck::kit::*;
+        let c = id::COPPER;
+        let mut g = Game::traits(&["Enlarge"], &["Advance"], &[]);
+        g.arrange(P0, &[id::ENLARGE, c], &[c; 8], &[], &[]);
+        g.arrange(P1, &[], &[c; 8], &[], &[]);
+        g.action_phase();
+        // Copper is the one card Enlarge can gain for a Copper, so it gains without asking.
+        g.drain(id::CURSE, 10);
+        g.drain(id::ESTATE, 8);
+        let (game, _) = checked(g, &[card(id::ENLARGE), Choice::Stop, card(id::ADVANCE)], 2);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// The last Port of its pile is bought, so no second one comes, and the Reckless Port in play
+    /// goes back to the pile as the turn ends in the same step.
+    #[test]
+    fn a_port_back_in_the_pile_after_the_purchase_was_not_there_to_gain() {
+        use crate::selfcheck::kit::*;
+        let (port, s, c) = (id::PORT, id::SILVER, id::COPPER);
+        let mut g = Game::traits(&["Port", "Haggler"], &["Reckless"], &[("Reckless", "Port")]);
+        g.arrange(P0, &[port, s, s], &[c; 8], &[], &[]);
+        g.action_phase();
+        g.drain(port, 10);
+        let script = [card(port), card(s), card(s), Choice::Stop, card(port)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// With nothing below the two Rats it looks at, the one a Sentry trashes draws nothing. A
+    /// Reckless Sentry then follows again and draws the one it kept, in the same step.
+    #[test]
+    fn a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed() {
+        use crate::selfcheck::kit::*;
+        let r = id::RATS;
+        let mut g = Game::traits(&["Sentry", "Rats"], &["Reckless"], &[("Reckless", "Sentry")]);
+        g.arrange(P0, &[id::SENTRY], &[id::SILVER, r, r], &[], &[]);
+        g.action_phase();
+        let script = [card(id::SENTRY), Choice::Mode(0), Choice::Mode(2)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// The turn that begins in the step of a Locusts trashes too: the card its Enlarge trashes is
+    /// not the Hex's.
+    #[test]
+    fn a_trash_of_the_next_turn_is_not_the_hexes() {
+        use crate::selfcheck::kit::*;
+        let c = id::COPPER;
+        let mut g = Game::new(&["Enlarge", "Werewolf"]);
+        g.set_hexes(&[id::LOCUSTS]);
+        g.arrange(P0, &[id::ENLARGE, c], &[c; 8], &[], &[]);
+        g.arrange(P1, &[id::WEREWOLF], &[c; 8], &[], &[]);
+        g.action_phase();
+        let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None; // the arranged cards are not those a game starts with
+        game.hexes.as_mut().expect("a Werewolf").left = 1 << crate::ids::Hex::of(id::LOCUSTS).0;
+        let mut steps = Steps::measuring();
+        let (stop, wolf) = (Choice::Stop, card(id::WEREWOLF));
+        for c in [card(id::ENLARGE), card(c), stop, stop, stop, wolf] {
+            game.step(&mut g.s, c, &mut g.rng, &mut steps);
+            assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{c:?}");
+        }
+        assert_eq!(game.hexes.expect("a Werewolf").counts.trashed, 1);
+    }
+
+    /// A Worker's Village played as the game's last card: the turn ends the game in the same
+    /// step and keeps its number, so the counters and the hand are not the play's any more.
+    #[test]
+    fn a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it() {
+        use crate::selfcheck::kit::*;
+        let village = id::WORKERS_VILLAGE;
+        let mut g = Game::new(&["Worker's Village"]);
+        g.arrange(P0, &[village], &[id::PROVINCE], &[id::COPPER; 5], &[]);
+        g.action_phase();
+        g.drain(id::PROVINCE, 7);
+        // With Debt and no coins nothing is left to ask.
+        g.set_debt(P0, 1);
+        let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None; // the arranged cards are not those a game starts with
+        game.step(&mut g.s, card(village), &mut g.rng, &mut Steps::measuring());
+        assert!(g.s.status().over().is_some(), "{:?}", g.asks());
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// A Coin of the Realm is called between a Throne Room's two plays of a Hunting Lodge: the
+    /// step that calls it runs the second play too, and both give their Actions.
+    #[test]
+    fn a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions() {
+        use crate::selfcheck::kit::*;
+        let (throne, lodge, coin) = (id::THRONE_ROOM, id::HUNTING_LODGE, id::COIN_OF_THE_REALM);
+        let mut g = Game::new(&["Throne Room", "Hunting Lodge", "Coin of the Realm"]);
+        g.arrange(P0, &[throne, lodge], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, coin);
+        g.action_phase();
+        let script = [card(throne), card(lodge), Choice::Stop, card(coin)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// With the Curses gone a Forge that trashed cards of no cost gains a Copper unasked, so
+    /// under King's Court all three picks are answered in the step of the last card trashed.
+    #[test]
+    fn each_unasked_pick_of_a_forge_under_kings_court_is_matched_with_its_gain() {
+        use crate::selfcheck::kit::*;
+        let (court, forge, c) = (id::KINGS_COURT, id::FORGE, id::COPPER);
+        let mut g = Game::new(&["King's Court", "Forge"]);
+        g.arrange(P0, &[court, forge, c, c, c], &[c; 8], &[], &[]);
+        g.action_phase();
+        g.drain(id::CURSE, 10);
+        let script = [card(court), card(forge), card(c), card(c), card(c)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
     }
 
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
@@ -7733,6 +7996,111 @@ mod tests {
         }
         assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
         (game.trash_differs(&g.s), next_turn)
+    }
+
+    /// A Paddock or a Groom played by Toil after a Collection: the window of a Horse, or of the
+    /// card gained, asks while Horses, Actions or a Reckless Paddock's second coins are still to
+    /// come. Village is empty, so a Paddock owes an Action.
+    #[test]
+    fn the_menagerie_record_counts_what_a_gain_window_holds_back() {
+        use kit::*;
+        let (paddock, groom) = (id::PADDOCK, id::GROOM);
+        let cases = [
+            (paddock, false, vec![]),
+            (paddock, true, vec![]),
+            (groom, false, vec![id::VILLAGE]),
+            (groom, false, vec![id::MILL]),
+        ];
+        for (played, reckless, gains) in cases {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", "Paddock")] } else { &[] };
+            let landscapes: &[&str] = if reckless { &["Toil", "Reckless"] } else { &["Toil"] };
+            let mut g = Game::traits(&["Paddock", "Groom", "Village", "Mill", "Collection"], landscapes, on);
+            g.ask_everything();
+            g.drain(id::VILLAGE, if gains == [id::VILLAGE] { 0 } else { 10 });
+            g.arrange(P0, &[id::GOLD, id::COLLECTION, played], &[id::COPPER; 8], &[], &[]);
+            let script = [vec![id::GOLD, id::COLLECTION, id::TOIL, played], gains].concat();
+            let script: Vec<Choice> = script.into_iter().map(card).collect();
+            choices_under_the_records(g, &script);
+        }
+    }
+
+    /// The step that calls a Coin of the Realm between a Throne Room's two plays runs the second
+    /// Paddock too, and a Reckless Scrap can trash two Provinces in the step of its play.
+    #[test]
+    fn the_menagerie_record_counts_two_effects_of_one_step() {
+        use kit::*;
+        let mut g = Game::new(&["Throne Room", "Paddock", "Coin of the Realm"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::PADDOCK], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::COIN_OF_THE_REALM);
+        choices_under_the_records(g, &[id::THRONE_ROOM, id::PADDOCK, id::COIN_OF_THE_REALM].map(card));
+        let mut g = Game::traits(&["Scrap"], &["Reckless"], &[("Reckless", "Scrap")]);
+        // The card benefit draws the second Province, so neither trash is asked.
+        g.arrange(P0, &[id::SCRAP, id::PROVINCE], &[id::PROVINCE], &[], &[]);
+        choices_under_the_records(g, &[card(id::SCRAP)]);
+    }
+
+    /// Toil plays a Highway in the Buy phase, where the Way of the Ox is asked before the Highway's
+    /// instructions: the costs are lowered only once the Way is refused.
+    #[test]
+    fn the_highway_record_waits_for_a_way_asked_in_the_buy_phase() {
+        use kit::*;
+        for way in [card(id::WAY_OF_THE_OX), Choice::Stop] {
+            let mut g = Game::traits(&["Highway"], &["Toil", "Way of the Ox"], &[]);
+            g.arrange(P0, &[id::GOLD, id::HIGHWAY], &[id::COPPER; 8], &[], &[]);
+            // The Action phase is stopped first: the Highway stays in hand for Toil.
+            let script = [Choice::Stop, card(id::GOLD), card(id::TOIL), card(id::HIGHWAY), way];
+            choices_under_the_records(g, &script);
+        }
+    }
+
+    /// Desperation is bought once a turn, and the turn Outpost gives is another one.
+    #[test]
+    fn desperation_is_on_offer_again_in_an_outpost_turn() {
+        use kit::*;
+        let mut g = Game::traits(&["Outpost"], &["Desperation"], &[]);
+        g.arrange(P0, &[id::OUTPOST], &[id::COPPER; 8], &[], &[]);
+        let buy = [id::DESPERATION, id::CURSE];
+        let script = [vec![id::OUTPOST], buy.to_vec(), buy.to_vec()].concat();
+        let script: Vec<Choice> = script.into_iter().map(card).collect();
+        choices_under_the_records(g, &script);
+    }
+
+    /// Each Menagerie Event bought under the records: they find nothing, and the Horses and Curses
+    /// that left the Supply are those its text gains.
+    #[test]
+    fn the_records_agree_with_each_menagerie_event() {
+        use kit::*;
+        let gold = |n: usize| vec![id::GOLD; n];
+        for (event, more, script, horses) in [
+            (id::RIDE, vec![], vec![], 1),
+            (id::STAMPEDE, vec![], vec![], 5),
+            (id::BARGAIN, vec![], vec![id::SILVER], 1),
+            // The Port's own gain is asked for before the other player's Horse.
+            (id::BARGAIN, vec![], vec![id::PORT], 1),
+            (id::ALLIANCE, vec![], vec![], 0),
+            (id::TOIL, vec![id::SMITHY], vec![id::SMITHY], 0),
+            (id::DEMAND, vec![], vec![id::SILVER], 1),
+            (id::GAMBLE, vec![], vec![id::VILLAGE], 0),
+            (id::DESPERATION, vec![], vec![id::CURSE], 0),
+            (id::MARCH, vec![], vec![id::SMITHY], 0),
+            (id::ENHANCE, vec![id::COPPER], vec![id::COPPER, id::MOAT], 0),
+            // The last pile is the only answer left, taken without a decision.
+            (id::POPULATE, vec![], vec![id::SMITHY, id::VILLAGE], 0),
+        ] {
+            let golds = usize::from(crate::ids::info(event).cost.map_or(0, |c| c.coins)).div_ceil(3);
+            let third = if script.contains(&id::PORT) { "Port" } else { "Moat" };
+            let mut g = Game::traits(&["Smithy", "Village", third], &[event.name()], &[]);
+            let hand = [gold(golds), more].concat();
+            g.arrange(P0, &hand, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER], &[], &[id::SMITHY]);
+            // With no Action in hand the game starts in the Buy phase.
+            let stop = hand.contains(&id::SMITHY).then_some(Choice::Stop);
+            let chosen = [gold(golds), vec![event], script].concat().into_iter().map(card);
+            let script: Vec<Choice> = stop.into_iter().chain(chosen).collect();
+            let had = g.s.slot_of(id::HORSE).map_or(0, |k| g.s.count(Loc::Supply, k));
+            let (found, next_turn) = choices_under_the_records(g, &script);
+            let left = next_turn.s.slot_of(id::HORSE).map_or(0, |k| next_turn.s.count(Loc::Supply, k));
+            assert_eq!((found, had - left), (None, horses), "{}", event.name());
+        }
     }
 
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and
@@ -8441,6 +8809,32 @@ mod tests {
         assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted end")), "{r}");
         assert_eq!(run_with(&cfg, CHECKS, 3).failures(), 0);
+    }
+
+    /// A report names the first game of each distinct failure, whatever the numbers and card ids
+    /// in its message, at most twenty, across the parts its threads played.
+    #[test]
+    fn a_report_names_the_first_game_of_each_distinct_failure() {
+        let part = |games: &[(u64, &str)]| {
+            let mut r = Report::default();
+            games.iter().for_each(|&(g, message)| r.failed(g, message.to_string()));
+            r
+        };
+        let mut r = part(&[(3, "CardId(7) gained 1 times"), (4, "Port left"), (5, "CardId(12) gained 2 times")]);
+        r.absorb(part(&[(9, "Port left"), (10, "Forge gained nothing")]));
+        let text = r.to_string();
+        let named: Vec<&str> = text.lines().filter(|l| l.contains("failure game")).collect();
+        assert_eq!(
+            named,
+            [
+                "first_failure game 3: CardId(7) gained 1 times",
+                "failure game 3: CardId(7) gained 1 times",
+                "failure game 4: Port left",
+                "failure game 10: Forge gained nothing",
+            ]
+        );
+        (1..30).for_each(|n| r.failed(10 + n, "x".repeat(n as usize)));
+        assert_eq!(r.distinct.len(), 20);
     }
 
     /// Fails some games and not others: of the 23 games of the test below, 11 fail with more than

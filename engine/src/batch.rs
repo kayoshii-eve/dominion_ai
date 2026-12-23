@@ -1785,6 +1785,7 @@ mod tests {
             "Chariot Race",
             "Collection",
             "Crypt",
+            "Desperation",
             "Dominate",
             "Druid",
             "Gear",

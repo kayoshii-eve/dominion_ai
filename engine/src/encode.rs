@@ -475,12 +475,12 @@ const NO_FIELD: [(CardId, &str); 9] = [
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
 /// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
-/// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's
-/// card: no field holds the cards on the players' mats, nor those that wait set aside. Highway is
-/// refused: no field holds how much the costs are lowered. Obelisk is refused: no field holds the
-/// pile it chose. Haggler and Hoard are refused, and Collection by its tokens: no field holds how
-/// many effects of theirs act on a gain of the turn. Pooka is no refusal: its Heirloom is a kind of
-/// the row (`card`), placed
+/// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
+/// cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
+/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. Haggler and
+/// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
+/// on a gain of the turn. Desperation is refused: no field says
+/// it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -499,6 +499,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
             why: "encoding version 4 has no field for Druid's Boons",
+        });
+    }
+    if obs.landscapes().contains(&id::DESPERATION) {
+        return Err(SetupError::NotEncoded {
+            card: id::DESPERATION,
+            why: "encoding version 4 has no field for the Events bought this turn",
         });
     }
     if obs.has_hexes() {

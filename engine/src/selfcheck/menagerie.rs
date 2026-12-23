@@ -5,12 +5,13 @@
 //! the turn's Actions, Buys and coins and takes from the Silver pile. What a Barge owes is
 //! `OwedRecord`'s.
 
+use super::events::{self, EventRecord};
 use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::{Heir, State};
-use crate::turn::{EngineFrame, Phase, TurnKind, When};
+use crate::turn::{Counter, EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play};
 use crate::zones::Loc;
 
@@ -23,7 +24,7 @@ const HORSE: u8 = 1 << 5;
 const ALL_SIX: u8 = 6;
 
 /// What one step's effects add, when one of the four cards had one in it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Gives {
     actions: u8,
     buys: u8,
@@ -35,22 +36,26 @@ struct Gives {
 pub(super) struct MenagerieRecord {
     /// Horses in the pile; `None` in a game without it.
     pile: Option<u8>,
-    /// Horses counted out of `pile` that plays gain one after another: while a gain's window asks,
-    /// the later ones may still be in the pile.
-    coming: u8,
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
-    /// A Scrap of a card of six coins or more gives all six once the trash's window has closed.
-    all_six: bool,
-    /// What a Groom owes for the types of the card it gained, once the gain's window (Port's) has
-    /// closed: the turn's part and whether a Horse is among it.
+    /// The Scrap trashes of cards of six coins or more that still give all six, once the trash's
+    /// window has closed. A Reckless Scrap can make two in one step.
+    all_six: u8,
+    /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
+    /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
+    events: EventRecord,
+    /// The Actions of the Coins of the Realm called in this step.
+    called: u8,
+    /// Something counted was still to come when the last step stopped: the next one is compared
+    /// too, though it may give nothing new.
+    owing: bool,
     wrong: Option<&'static str>,
 }
 
@@ -86,9 +91,12 @@ impl MenagerieRecord {
 
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        self.events.see(s, d, c, named);
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
+            // Called between two plays of one card, the second runs in the step of the call.
+            (Asker::Turn(_), 1, Choice::Card(id::COIN_OF_THE_REALM)) => self.called += 2,
             (Asker::Card(id::SCRAP), 0, Choice::Card(_)) => {
                 if self.scrap.is_some() {
                     self.wrong = Some("a Scrap trashed again with picks of the last still to go");
@@ -96,7 +104,7 @@ impl MenagerieRecord {
                 self.gives.get_or_insert_default();
                 match named.map_or(0, |(_, cost)| cost.coins) {
                     0 => {}
-                    n if n >= ALL_SIX => self.all_six = true,
+                    n if n >= ALL_SIX => self.all_six += 1,
                     n => self.scrap = Some((0, n)),
                 }
             }
@@ -142,16 +150,12 @@ impl MenagerieRecord {
             id::HORSE if goes_back => {
                 self.pile = self.pile.map(|p| p + 1);
             }
-            id::SUPPLIES => {
-                self.take_horses(passes);
-                self.coming += passes;
-            }
+            id::SUPPLIES => self.take_horses(passes),
             id::HUNTING_LODGE => self.gives.get_or_insert_default().actions += 2,
             id::PADDOCK => {
                 let empty = super::empty_piles(before) as u8;
                 for _ in 0..passes {
                     self.take_horses(2);
-                    self.coming += 2;
                     let g = self.gives.get_or_insert_default();
                     g.actions += empty;
                     g.coins += 2;
@@ -196,12 +200,13 @@ impl MenagerieRecord {
         let open = |when: When| {
             s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
         };
-        if !open(When::Trash) && std::mem::take(&mut self.all_six) {
-            self.benefits((1 << ALL_SIX) - 1);
+        if !open(When::Trash) {
+            for _ in 0..std::mem::take(&mut self.all_six) {
+                self.benefits((1 << ALL_SIX) - 1);
+            }
         }
-        if !open(When::Gain) {
+        if !groom_waits(s) {
             self.groomed();
-            self.coming = 0;
         }
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
@@ -220,6 +225,12 @@ impl MenagerieRecord {
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
         }
+        let step = events::Step { before, s, d, c, log };
+        let (horses, wrong) = self.events.stepped(step, self.pile);
+        self.take_horses(horses);
+        if wrong.is_some() {
+            return wrong;
+        }
         // A trash window can ask between the trash and the first pick, so picks may still be to
         // go at a window's decision, never at a phase's own or after the turn.
         let picking = next == Some((Asker::Card(id::SCRAP), 2));
@@ -228,11 +239,18 @@ impl MenagerieRecord {
             return Some(format!("Scrap picks to go by the record: {:?}, asked: {picking}", self.scrap));
         }
         let held = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
-        let waits = held.zip(self.pile).is_some_and(|(held, due)| (due..=due + self.coming).contains(&held));
-        if !way_waits && held != self.pile && !waits {
+        // Supplies and Paddock are counted once for all they gain, and a gain's window can ask
+        // before the later Horses leave.
+        let to_come = horses_to_come(s);
+        if !way_waits && held.map(|n| n.saturating_sub(to_come)) != self.pile {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
-        let gives = self.gives.take()?;
+        let called = std::mem::take(&mut self.called);
+        let gives = self.gives.take();
+        if !std::mem::take(&mut self.owing) && gives.is_none() {
+            return None;
+        }
+        let gives = gives.unwrap_or_default();
         // A step that ran into the next turn has reset the counters, and the rest of a card
         // around this one can add to them after it (Vassal's second pass).
         if s.turn.number != before.turn.number || more_from_outside(before) {
@@ -243,12 +261,19 @@ impl MenagerieRecord {
         let silvers = |s: &State| s.slot_of(id::SILVER).map_or(0, |k| s.count(Loc::Supply, k));
         // Paying off Debt takes a coin, and the step can run on to what was being asked.
         let paid = u16::from(c == Choice::PAY_DEBT);
-        let has = (s.turn.actions + spent, s.turn.buys, s.turn.coins + paid, silvers(s));
+        let (was, is) = (counters_to_come(before), counters_to_come(s));
+        self.owing = is != Gives::default();
+        let has = (
+            s.turn.actions + spent + is.actions,
+            s.turn.buys,
+            s.turn.coins + paid + is.coins,
+            silvers(s).saturating_sub(is.silvers),
+        );
         let due = (
-            before.turn.actions + gives.actions,
+            before.turn.actions + was.actions + gives.actions + called,
             before.turn.buys + gives.buys,
-            before.turn.coins + gives.coins,
-            silvers(before).saturating_sub(gives.silvers),
+            before.turn.coins + was.coins + gives.coins,
+            silvers(before).saturating_sub(was.silvers + gives.silvers),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
@@ -273,4 +298,51 @@ fn more_from_outside(s: &State) -> bool {
         }
         _ => false,
     })
+}
+
+/// Whether a Groom has still to give what the card it gained brings: it has a frame on the stack
+/// besides the one that asks for a card now.
+fn groom_waits(s: &State) -> bool {
+    let asking = usize::from(s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::GROOM)));
+    let groom = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::GROOM);
+    s.stack.as_slice().iter().filter(groom).count() > asking
+}
+
+/// The Horses the record has counted that are still in the pile: one for each time Supplies is
+/// still to follow its instructions, two for Paddock, and each Horse gain the engine has planned.
+fn horses_to_come(s: &State) -> u8 {
+    let horse = s.slot_of(id::HORSE);
+    let to_come = |f: &Frame| match f {
+        Frame::Engine(EngineFrame::Playing { me, follow, .. }) => match s.id(me.card()) {
+            id::SUPPLIES => *follow,
+            id::PADDOCK => 2 * follow,
+            _ => 0,
+        },
+        Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => u8::from(Some(*card) == horse),
+        _ => 0,
+    };
+    s.stack.as_slice().iter().map(to_come).sum()
+}
+
+/// The Actions, coins and Silver gains that are planned, or a Paddock has still to follow. The
+/// record counts them with the play or the pick, and a gain's window can ask before they happen.
+fn counters_to_come(s: &State) -> Gives {
+    let silver = s.slot_of(id::SILVER);
+    let empty = super::empty_piles(s) as u8;
+    let mut to_come = Gives::default();
+    for f in s.stack.as_slice() {
+        match *f {
+            Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(n)))) => to_come.actions += n,
+            Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Coins(n)))) => to_come.coins += u16::from(n),
+            Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => {
+                to_come.silvers += u8::from(Some(card) == silver)
+            }
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == id::PADDOCK => {
+                to_come.actions += follow * empty;
+                to_come.coins += 2 * u16::from(follow);
+            }
+            _ => {}
+        }
+    }
+    to_come
 }
