@@ -328,7 +328,9 @@ def main() -> int:
         return 1
     todo = [(name, ps) for name, ps in needs() if name not in done]
     running = [name for name in RUNNING if name not in done]
-    print(f"cards {len(all_cards)} = built {len(done)} + running {len(running)} + to build {len(todo)}")
+    elsewhere = len(all_cards) - len(done) - len(running) - len(todo)
+    other = f" + built on a branch not asked for {elsewhere}" if elsewhere else ""
+    print(f"cards {len(all_cards)} = built {len(done)} + running {len(running)} + to build {len(todo)}{other}")
     for ref, n in Counter(done.values()).items():
         print(f"  built, first seen on {ref}: {n}")
     if args.check:
