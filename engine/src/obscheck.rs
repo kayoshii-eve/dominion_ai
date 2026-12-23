@@ -3063,7 +3063,7 @@ mod tests {
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
-            EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
+            EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p), unheard: None }),
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),

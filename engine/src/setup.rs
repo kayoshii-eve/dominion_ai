@@ -186,7 +186,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 282] = [
+const RUNS: [Runs; 288] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -729,6 +729,16 @@ const RUNS: [Runs; 282] = [
     row(id::RELIC, 2, 1, 0),
     // Gained: the ask, or its trash and that trash's window.
     row(id::DUCAT, 2, 0, 0).trashes(1).on_gain(2),
+    // Its own trigger takes the Flag: the step alone. The Flag is a number the Clean-up draw reads.
+    row(id::FLAG_BEARER, 1, 0, 0).on_gain(1).on_trash(1),
+    row(id::FLAG, 0, 0, 0),
+    // Artifacts and Projects have no play. At the start of a turn: the Action, the Buy, the coin.
+    row(id::KEY, 0, 0, 0).starts(1),
+    row(id::BARRACKS, 0, 0, 0).starts(1),
+    row(id::FAIR, 0, 0, 0).starts(1),
+    // The ask, or the window of the card it trashes, in which other triggers fire again
+    // (`Kingdom::sewers_bound`).
+    row(id::SEWERS, 0, 0, 0).trashes(1).on_trash(1),
     // The Villagers, then the trash: it runs last, so its window is within a running step's two.
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
@@ -1074,6 +1084,7 @@ impl Kingdom {
         let beside = self.companions().map(|c| match c {
             Companion::Pile(c) => beside_size(c) as usize,
             Companion::Heirloom(_) => Player::COUNT,
+            Companion::Artifact(_) => 0,
         });
         let piles = self.pile_kinds().into_iter().map(|c| pile_size(c) as usize);
         piles.sum::<usize>() + beside.sum::<usize>() + Player::COUNT * STARTING_ESTATE as usize
@@ -1199,7 +1210,7 @@ impl Kingdom {
     }
 
     /// The cards of the game that are no kind: with a Fate card the twelve Boons, with a Doom card
-    /// the twelve Hexes and the two States they give.
+    /// the twelve Hexes and the two States they give, and the Artifacts the kingdom's cards give.
     fn not_kinds(&self) -> Vec<CardId> {
         let mut cards = Vec::new();
         if self.has_boons() {
@@ -1209,6 +1220,7 @@ impl Kingdom {
             cards.extend(HEXES);
             cards.extend([StateCard::Deluded, StateCard::Miserable].map(StateCard::card));
         }
+        cards.extend(self.companions().filter(|c| c.kind().is_none()).map(Companion::card));
         cards
     }
 
@@ -1341,7 +1353,7 @@ impl Kingdom {
     fn kinds(&self) -> Vec<CardId> {
         let mut kinds = self.pile_kinds();
         kinds.extend(self.mouse);
-        kinds.extend(self.companions().map(Companion::card));
+        kinds.extend(self.companions().filter_map(Companion::kind));
         kinds
     }
 
@@ -1395,6 +1407,7 @@ impl Kingdom {
                     coppers -= 1;
                 }
                 Companion::Pile(c) => supply = supply.with(slot_of(c), beside_size(c)),
+                Companion::Artifact(_) => {}
             }
         }
         deck = deck.with(slot_of(id::COPPER), coppers);
@@ -1527,7 +1540,8 @@ impl Kingdom {
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let gain = self.gain_bound(table);
-        let starts = rows().filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
+        let landscapes = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
+        let starts = rows().chain(landscapes).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
         // A Boon is received under the play of a Fate card, a Hex under that of a Doom card, which
         // may be the one followed twice.
         let twice = |r: &Runs| {

@@ -24,7 +24,7 @@
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::{Asker, Choice};
-use crate::ids::{id, CardId, Player, StateCard};
+use crate::ids::{id, Artifact, CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
@@ -208,6 +208,10 @@ enum Act {
         state: StateCard,
         taken: bool,
     },
+    Took {
+        player: Player,
+        artifact: Artifact,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -247,13 +251,16 @@ pub enum Entry {
     Played { player: Player, card: CardId, how: Play },
     /// A Boon or Hex turned over, or Obelisk's pile drawn at setup: its deck and its index there.
     Fate { deck: FateDeck, index: u8 },
-    /// An Event `player` bought. Public; nothing is gained.
+    /// An Event or a Project `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
     /// A Boon or Hex `player` received, whether one of Druid's three Boons or one turned over just
     /// before (`Fate`). Public.
     Received { player: Player, fate: CardId },
     /// `player` took a side of a State (`taken`), or returned it. Public.
     State { player: Player, state: StateCard, taken: bool },
+    /// `player` took an Artifact they did not hold, from the other player when they held it.
+    /// Public.
+    Took { player: Player, artifact: Artifact },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -371,7 +378,7 @@ impl Journal {
         self.acts.push(Act::Played { player: owner, card, how: Play::Entered });
     }
 
-    /// An Event `player` bought (`turn::buy_event`).
+    /// An Event or a Project `player` bought (`turn::buy_landscape`).
     pub(crate) fn bought(&mut self, player: Player, event: CardId) {
         self.acts.push(Act::Bought { player, event });
     }
@@ -384,6 +391,11 @@ impl Journal {
     /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
     pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
         self.acts.push(Act::State { player, state, taken });
+    }
+
+    /// An Artifact changed hands (`Step::TakeArtifact`).
+    pub(crate) fn took(&mut self, player: Player, artifact: Artifact) {
+        self.acts.push(Act::Took { player, artifact });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -550,7 +562,8 @@ fn sort_moved(entries: &mut [Entry]) {
         | Entry::Fate { .. }
         | Entry::Bought { .. }
         | Entry::Received { .. }
-        | Entry::State { .. } => (false, 0, 0),
+        | Entry::State { .. }
+        | Entry::Took { .. } => (false, 0, 0),
     });
 }
 
@@ -607,6 +620,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Bought { player, event } => Entry::Bought { player, event },
         &Act::Received { player, fate } => Entry::Received { player, fate },
         &Act::State { player, state, taken } => Entry::State { player, state, taken },
+        &Act::Took { player, artifact } => Entry::Took { player, artifact },
     })
 }
 

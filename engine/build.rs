@@ -167,7 +167,7 @@ fn required_hooks(types: &[String]) -> Vec<(&'static str, &'static str)> {
     if has("Reaction") || (has("Reserve") && !has("Victory")) {
         out.push(("!TRIGGERS.is_empty()", "TRIGGERS"));
     }
-    if has("Event") || has("Project") {
+    if has("Event") {
         out.push(("BUY.is_some()", "BUY"));
     }
     if has("Way") {

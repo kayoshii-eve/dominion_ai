@@ -577,7 +577,7 @@ impl Holds for EngineFrame {
             | EngineFrame::Playing { me, follow: _, lasts: _ }
             | EngineFrame::Resolved { me, plays_left: _, repeats_last: _ }
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
-            // A bought card or Event is public (Dominion2nd p.5).
+            // A bought card, Event or Project is public (Dominion2nd p.5).
             EngineFrame::Pay(_) | EngineFrame::Event { player: _, index: _ } => {}
             // `used` marks the hand sources that resolved and stay in hand; the only one setup
             // accepts, Moat, shows itself as it resolves. A window about a moved card follows a gain, a trash or
@@ -600,7 +600,7 @@ impl Holds for EngineFrame {
                 // The card a gain or trash moved: public.
                 Source::Moved(_) => {}
                 Source::Landscape(_)
-                | Source::State(_)
+                | Source::Held(_)
                 | Source::Pending(_)
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
@@ -650,6 +650,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ }
+        | Step::TakeArtifact { player: _, artifact: _ }
         | Step::TopToWaiting { player: _, group: _ }
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
@@ -667,7 +668,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
-        | Step::Trash { player: _, card: _, from: _ }
+        | Step::Trash { player: _, card: _, from: _, unheard: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }

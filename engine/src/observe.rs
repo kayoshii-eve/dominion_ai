@@ -38,7 +38,7 @@
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
 use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, StateCard, Types, HEXES};
+use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State};
 use crate::turn::{Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
@@ -720,6 +720,17 @@ impl Observation {
     /// The States `p` holds, by the side that is up: public to both players.
     pub fn states(&self, p: Player) -> impl Iterator<Item = StateCard> + '_ {
         StateCard::ALL.into_iter().filter(move |&st| self.masked.holds_state(p, st))
+    }
+
+    /// Who holds an Artifact: public to both players.
+    pub fn holder(&self, a: Artifact) -> Option<Player> {
+        self.masked.holder(a)
+    }
+
+    /// The Projects `p` has a cube on: public to both players.
+    pub fn projects(&self, p: Player) -> impl Iterator<Item = CardId> + '_ {
+        let ids = self.landscapes().iter().enumerate();
+        ids.filter(move |&(i, _)| self.masked.owns(p, i as u8)).map(|(_, &c)| c)
     }
 
     /// Whether the game has the Hexes, and with them the States (a Doom card is in it).

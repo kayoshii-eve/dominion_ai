@@ -41,7 +41,7 @@ pub use batch::{
 };
 pub use chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 pub use decision::{Asker, Choice, Decision, DecisionKind, GameResult, Illegal, Legal, Status};
-pub use ids::{CardId, Cost, Player, StateCard, Types, CARD_COUNT};
+pub use ids::{Artifact, CardId, Cost, Player, StateCard, Types, CARD_COUNT};
 pub use log::{replay, Event, GameLog, Mismatch, Recorder, Script};
 pub use observe::{Observation, Position, Zone};
 pub use setup::{Kingdom, KingdomRule, RatedKingdom, SetupError, UniformKingdom};
