@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,334 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 1,098 バイトある。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,904 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 528 バイトある。
 
 フレームの積みの上限は `STACK_CAP` = 512 である。局所探索で見つけた最も大きい王国（Haggler、Rats、Count、Catacombs、Band of Misfits、Overlord、First Mate、Highway、Ducat、Port、Hunting Grounds と、Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、First Mate の Reckless）の `stack_bound` は 448 で、全部の項の最大を足した天井は 449 である（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。Priest と同じ形の廃棄の聞き手（1フレーム、開いた窓ごとの Marks）を Haggler の行に持たせた表で同じ探索をすると 490 で、余りは 22 である（使い捨ての探索で測った）。探索は局所なので、もっと大きい王国はあり得る。自己検査が届いた深さは、プール 66 と 0 の Uniform と Greedy の 20,000 局ずつ（シード 138101）で最大 13 だった（一時の計測を足して測った）。
 
@@ -141,9 +141,9 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### M 順のある山
 
-- `PileOrder::Runs` を、下から上への種類の列に置き換える。1つの山は 16 枚までである。戻した札は一番上に載るので、同じ種類が離れて並ぶことがあり、種類ごとの枚数では持てない。順は公開である。
+- 単位 M1 のコードがある。分割された山と Castle の山は下から上への種類の列（`PileOrder::Column`、1つの山は 16 枚まで）で、戻した札は一番上に載るので、同じ種類が離れて並ぶことがある。順は公開である。形は [engine-architecture.md](engine-architecture.md) の「順のある山」にある。Settlers、Bustling Village、Patrician、Emporium、8種の Castle が動く。Catapult/Rocks と Sauna/Avanto は、同じ表に行を足す形で後の単位が作る。
 - Knights、Ruins、Loot（単位 M2）は `PileOrder::Shuffled` で、見えている一番上だけを持ち、次の札は、めくる時に `Chance` が残りの枚数から選ぶ（山札の不明な位置と同じ）。Loot は一番上も見えない。
-- 値段と種別を読む「山」は、今の一番上の札である。空の山の数え方、`in_supply`、Trait の付く山は、種類でなく山を引数に取る形に変える。
+- 値段と種別を読む「山」は、今の一番上の札である。空の山は、列が空の山である。Trait は、始めに一番上にある種類の名前で山に付く。
 - 種類の数: 452 の王国の山から 10 を選ぶ王国 1,000,000 個で、山と一緒に入る札を足した種類は最も多くて 48 だった（使い捨てのスクリプトの実測。Loot を使う Event は足していない）。基本の札と Shelter、Platinum、Horse などの 14 を足しても 63 に収まる。Black Market と、わざと選んだ王国は `TooManyKinds` で拒む。
 - 問い: Q-0080、Q-0217。
 - 検査: `Chance` がめくる札は、観測のサンプリングが残りから引き直す。二つの世界は、隠れた山の中身を変えた組を足す。

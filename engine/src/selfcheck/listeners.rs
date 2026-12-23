@@ -66,6 +66,8 @@ pub(super) struct ListenerRecord {
     bought: Option<CardId>,
     /// Cards Haggler's effects let their player pick.
     picked: Vec<CardId>,
+    /// Cards the Castle bought brings when gained (Dominion-Empires-Rules p.5, p.7).
+    castle: Vec<CardId>,
     /// The turn's player's gains since the last settling, each with whether the card went onto
     /// their discard pile.
     gains: Vec<(CardId, bool)>,
@@ -91,6 +93,11 @@ impl ListenerRecord {
     /// A choice, the run loop's own too, with the types and the cost of the card it names as they
     /// were when it was asked, and those of the card bought. `s`: the state before the step.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        match (d.kind.asker, c) {
+            (Asker::Card(id::SPRAWLING_CASTLE), Choice::Mode(0)) => self.castle.push(id::DUCHY),
+            (Asker::Card(id::SPRAWLING_CASTLE), Choice::Mode(_)) => self.castle.extend([id::ESTATE; 3]),
+            _ => {}
+        }
         let Choice::Card(card) = c else { return };
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => self.paid = Some(card),
@@ -170,6 +177,7 @@ impl ListenerRecord {
         }
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
+        let brought = [&picked[..], &std::mem::take(&mut self.castle)].concat();
         let (gains, returned) = (std::mem::take(&mut self.gains), std::mem::take(&mut self.returned));
         let golds = acted[HOARD] + std::mem::take(&mut self.squares);
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
@@ -190,7 +198,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &picked, golds, &gains, &returned))
+        bought.and_then(|b| gains_differ(s, b, &brought, golds, &gains, &returned))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -198,6 +206,11 @@ impl ListenerRecord {
         let types = s.slot_of(card).map_or(info(card).types, |k| s.types_of(k));
         if bought {
             self.bought = Some(card);
+            match card {
+                id::CRUMBLING_CASTLE => self.castle.push(id::SILVER),
+                id::HAUNTED_CASTLE => self.castle.push(id::GOLD),
+                _ => {}
+            }
         }
         let mut acts = 0;
         for (i, (listener, hears)) in HEARD.into_iter().enumerate() {
@@ -215,19 +228,19 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's, a Gold for each effect of Hoard's and each Market Square discarded (`golds`), and a
+/// Haggler's and those a Castle brings (`brought`), a Gold for each effect of Hoard's and each Market Square discarded (`golds`), and a
 /// second Port with each Port, each as far as its pile has them, all onto the discard pile. No card
 /// run here moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City
 /// draws): a unit that adds one adds it here.
 fn gains_differ(
     s: &State,
     bought: CardId,
-    picks: &[CardId],
+    brought: &[CardId],
     golds: u64,
     gains: &[(CardId, bool)],
     returned: &[CardId],
 ) -> Option<String> {
-    let mut due: Vec<CardId> = picks.to_vec();
+    let mut due: Vec<CardId> = brought.to_vec();
     due.push(bought);
     due.extend((0..golds).map(|_| id::GOLD));
     let ports = due.iter().filter(|&&c| c == id::PORT).count();

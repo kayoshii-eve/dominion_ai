@@ -2,7 +2,6 @@
 //! (`docs/rules/cards/menagerie.md`, Populate). A pile's printed types say what pile it is.
 
 use crate::card::prelude::*;
-use crate::ids::info;
 
 pub(crate) struct Populate;
 
@@ -15,7 +14,7 @@ fn buy(h: Hook<'_, Populate>, buyer: Player) {
     h.plan().ask(Next { buyer, done: [0; 8] });
 }
 
-/// The next pile to gain from. `done` marks, by slot, the piles gained from already; an empty
+/// The next pile to gain from. `done` marks, by the slot that names the pile, the piles gained from already; an empty
 /// pile offers nothing. Each gain is over before the next pick, so the frames do not grow with
 /// the count of piles.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,13 +35,14 @@ impl Decide<Populate> for Next {
     }
 
     fn allows(&self, s: &State, card: Slot) -> bool {
-        let i = card.index();
-        s.in_supply(card) && info(s.id(card)).types.has(Types::ACTION) && self.done[i / 8] >> (i % 8) & 1 == 0
+        let i = s.pile_of(card).index();
+        s.in_supply(card) && s.pile_types(card).has(Types::ACTION) && self.done[i / 8] >> (i % 8) & 1 == 0
     }
 
     fn resume(self, h: Hook<'_, Populate>, card: Slot) {
         let mut done = self.done;
-        done[card.index() / 8] |= 1 << (card.index() % 8);
+        let i = h.state().pile_of(card).index();
+        done[i / 8] |= 1 << (i % 8);
         let mut p = h.plan();
         p.gain(self.buyer, card, GainTo::Discard);
         p.ask(Next { done, ..self });

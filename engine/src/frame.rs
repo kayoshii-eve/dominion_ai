@@ -637,6 +637,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
+        | Step::DiscardShown { from: _ }
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
         | Step::DeckToDiscard { player: _ }
@@ -675,6 +676,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealTopdeck { player: _, card: _ }
         | Step::DiscardToDeck { player: _, card: _ }
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
+        | Step::DiscardToHand { player: _, card: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::HandToTavern { player: _, card: _ }
         | Step::AsideToHand { player: _, card: _ }
@@ -1430,7 +1432,7 @@ mod paths {
     fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Capped) {
         let mut k = Kingdom::EMPTY;
         for &c in cards {
-            k.piles.push(c);
+            k.add_pile(c, cards.len()).expect("room");
         }
         let mut rng = Capped::test(21);
         let mut s = k.build(Rules::default(), &mut rng).expect("built");

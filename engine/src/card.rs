@@ -753,6 +753,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DiscardToDeckShown { player: p, card, n })
     }
 
+    /// A card of `p`'s discard pile, chosen after `look_discard`, to `p`'s hand, revealed
+    /// (Settlers, Bustling Village). Both players know it there.
+    pub(crate) fn discard_to_hand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToHand { player: p, card })
+    }
+
     /// Hand to the open set-aside group, face up.
     pub(crate) fn set_aside(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::SetAside { player: p, card })
@@ -845,6 +851,13 @@ impl<'a, C> Plan<'a, C> {
     pub(crate) fn discard_selected(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::DiscardSelected { from });
+        Spent::of(sel)
+    }
+
+    /// `discard_selected` for cards that all are shown (Opulent Castle).
+    pub(crate) fn discard_selected_shown(&mut self, sel: Selection) -> Spent {
+        let from = sel.from;
+        self.step(Step::DiscardShown { from });
         Spent::of(sel)
     }
 

@@ -461,6 +461,11 @@ pub(crate) enum Step {
         card: Slot,
         n: u8,
     },
+    /// A card of the discard pile to hand, revealed (Settlers).
+    DiscardToHand {
+        player: Player,
+        card: Slot,
+    },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
         player: Player,
@@ -534,6 +539,10 @@ pub(crate) enum Step {
         from: Loc,
     },
     TrashSelected {
+        from: Loc,
+    },
+    /// As `DiscardSelected`, every card shown.
+    DiscardShown {
         from: Loc,
     },
     /// The open set-aside group, or its cards that have either type whose bit index is in
@@ -2014,7 +2023,14 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
         if s.traits_of(pile).any(|t| t.return_from_play) {
-            steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            if s.zones.column(pile).is_none() {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            }
+            // Of a pile of several kinds one at a time in the order of play, so that the last
+            // played lies on top. Nobody is asked (Q-0420).
+            while let Some(k) = s.zones.first_to_return(p, hosts) {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, k), chance).moved);
+            }
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
@@ -2409,6 +2425,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
+        Step::DiscardToHand { player, card } => apply(s, player, Move::DiscardToHand(card), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),
@@ -2456,6 +2473,22 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::SwapLooked { player } => {
             s.zones.swap_top(player);
             none
+        }
+        // Each goes by the move of one card, which is public; the windows open after all have gone.
+        Step::DiscardShown { from } => {
+            let Some(p) = from.owner() else { return Some(none) };
+            let picked = *s.zones.selected(p);
+            let mut o = none;
+            for (k, n) in picked.iter() {
+                for _ in 0..n {
+                    o.moved += apply(s, p, Move::Discard(k, from), chance).moved;
+                }
+            }
+            s.zones.clear_selected(p);
+            if o.moved > 0 {
+                open_each(s, steps, p, When::Discard, &picked);
+            }
+            o
         }
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };
@@ -3604,7 +3637,7 @@ mod rules {
         {
             let mut k = Kingdom::EMPTY;
             for &c in piles {
-                k.piles.push(c);
+                k.add_pile(c, piles.len()).expect("room");
             }
             let mut rng = Capped::test(8);
             let s = k.build(Rules { auto_single: false }, &mut rng).expect("built");

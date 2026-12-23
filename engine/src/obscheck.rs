@@ -281,8 +281,8 @@ fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
 
 /// The checks of one state as `viewer` sees it: the observation accounts for every card, the
 /// determinized state holds the same cards (census) and breaks no zone invariant, each drawn
-/// field of its frames is a card of its declared types in its owner's hand, its observation is
-/// the one it came from, and at the viewer's own decision it offers the real legal choices, as
+/// field of its frames is a card of its declared types in its owner's hand, the cards that go back
+/// to a pile of several kinds were played in the real order, its observation is the one it came from, and at the viewer's own decision it offers the real legal choices, as
 /// does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     round_trip_with(s, viewer, totals, rng, |obs, rng| obs.determinize(rng))
@@ -312,6 +312,9 @@ fn round_trip_with(
         return Err(format!("P{} determinized: {e}", viewer.index()));
     }
     drawn_fields_are_cards_in_hand(&det).map_err(|e| format!("P{} determinized: {e}", viewer.index()))?;
+    if !det.zones.play_order().eq(s.zones.play_order()) {
+        return Err(format!("P{} determinized: the order of play differs", viewer.index()));
+    }
     if det.observe(viewer) != obs {
         return Err(format!("P{} determinized: its observation differs from the one it came from", viewer.index()));
     }
@@ -556,6 +559,8 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
+    public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
@@ -1164,7 +1169,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
-        Step::TopToHand { player } | Step::ShownToHand { player, .. } | Step::AsideToHand { player, .. } => {
+        Step::TopToHand { player }
+        | Step::ShownToHand { player, .. }
+        | Step::AsideToHand { player, .. }
+        | Step::DiscardToHand { player, .. } => {
             ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
@@ -1201,7 +1209,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Discard { player, .. }
         | Step::DiscardFromDeck { player, .. }
         | Step::DiscardFromTop { player, .. }
-        | Step::DiscardAside { player, .. } => {
+        | Step::DiscardAside { player, .. }
+        | Step::DiscardShown { from: Loc::Hand(player) } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::DeckToDiscard { player } => {
@@ -1253,7 +1262,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 /// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 13] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
+    (id::PATRICIAN, 1),
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),
@@ -1492,9 +1502,16 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let cards = arrived(&before, s, Loc::Supply);
-                    if cards.total() > 0 {
+                    let in_order: Vec<Slot> = (before.zones.columns().zip(s.zones.columns()))
+                        .flat_map(|(was, now)| now[was.len()..].to_vec())
+                        .collect();
+                    if in_order.is_empty() && cards.total() > 0 {
                         shown.push(Shown { verb: RETURN, player, cards, moved: 0, at: None });
                     }
+                    shown.extend(in_order.into_iter().map(|k| {
+                        let cards = Counts::default().with(k, 1);
+                        Shown { verb: RETURN, player, cards, moved: 0, at: None }
+                    }));
                     shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0, at: None });
                 }
                 _ => top.proceed(s, &mut steps, chance),
@@ -1670,7 +1687,8 @@ const INHERIT: &str = "set aside under the Estate token";
 const CLEANUP: &str = "clean-up";
 
 /// Cards a player's Clean-up returned from play to their Supply pile
-/// (`view::Verb::ReturnFromPlay`), read from the pile's count.
+/// (`view::Verb::ReturnFromPlay`), read from the pile's count: of a pile of several kinds one card
+/// at a time, in the order they lie.
 const RETURN: &str = "return from play";
 
 /// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
@@ -2772,6 +2790,15 @@ mod tests {
         assert!(other >= r.pairs, "most pairs compare an Action of the other player: {other}\n{r}");
     }
 
+    /// Few piles, so that both kinds of a Reckless pile are often in play at once: a sampled world
+    /// keeps the order they were played in.
+    #[test]
+    fn obscheck_runs_clean_with_reckless_on_the_columns() {
+        const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        let r = run(&Config { games: 150, seed: 65, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+    }
+
     /// A short run of the observation check in a debug build. The CI check runs the release
     /// example over more games.
     #[test]
@@ -3051,6 +3078,27 @@ mod tests {
         }
     }
 
+    /// A sampled world in which the cards of the Reckless pile were played in another order.
+    #[test]
+    fn the_round_trip_fails_a_sample_with_another_order_of_play() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let world = |plays: [CardId; 2]| {
+            let mut g = Game::traits(&["Settlers"], &[], &[("Reckless", "Settlers")]);
+            g.arrange(P0, &plays, &[id::SILVER; 12], &[], &[]);
+            g.action_phase();
+            plays.iter().for_each(|&c| g.play(c));
+            g.s
+        };
+        let [s, other] = [[id::SETTLERS, id::BUSTLING_VILLAGE], [id::BUSTLING_VILLAGE, id::SETTLERS]].map(world);
+        for viewer in [P0, P1] {
+            let totals = s.zones.census();
+            assert_eq!(round_trip(&s, viewer, &totals, &mut Rng::new(3)), Ok(viewer == P0));
+            let wrong = |_: &Observation, rng: &mut Rng| other.observe(viewer).determinize(rng);
+            let err = round_trip_with(&s, viewer, &totals, &mut Rng::new(3), wrong).expect_err("another order");
+            assert!(err.contains("the order of play"), "P{}: {err}", viewer.index());
+        }
+    }
+
     /// Frames that no game of the cards setup accepts holds at a decision, put below one by hand:
     /// each field declared as unreached is counted by the observation, and the round trip fails
     /// on it. A frame with no such field counts nothing.
@@ -3077,6 +3125,7 @@ mod tests {
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
+            EngineFrame::Step(Step::DiscardToHand { player: p, card: k }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::HandToTavern { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),

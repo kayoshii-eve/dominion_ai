@@ -3,6 +3,7 @@
 //! the piles Populate takes from, Enhance's cost limit, and Desperation's one purchase a turn.
 //! The Horses in their pile are `MenagerieRecord`'s, which this record tells what to take.
 
+use super::columns::{heading, heading_slot, left_in_pile};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
@@ -60,7 +61,7 @@ impl EventRecord {
         let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
         match (by, d.kind.step) {
             (id::POPULATE, 0) => {
-                let bit = s.slot_of(card).map_or(0, |k| 1u64 << k.index());
+                let bit = s.slot_of(card).map_or(0, |k| 1u64 << heading_slot(s, k).index());
                 if self.picked & bit != 0 {
                     self.wrong = Some("Populate took from one pile twice");
                 }
@@ -126,9 +127,10 @@ impl EventRecord {
                     let action = |k: &Slot| {
                         before.in_supply(*k)
                             && before.count(Loc::Supply, *k) > 0
-                            && info(before.id(*k)).types.has(Types::ACTION)
+                            && info(heading(before.id(*k))).types.has(Types::ACTION)
                     };
-                    self.piles = Some(before.kinds.slots().filter(action).fold(0, |m, k| m | 1 << k.index()));
+                    let piles = before.kinds.slots().filter(action).map(|k| heading_slot(before, k));
+                    self.piles = Some(piles.fold(0, |m, k| m | 1 << k.index()));
                 }
                 id::DESPERATION => {
                     if self.desperate.replace(before.turn.number) == Some(before.turn.number) {
@@ -210,7 +212,7 @@ impl EventRecord {
             let piles = self.piles.take().unwrap_or(0);
             let picked = std::mem::take(&mut self.picked);
             let skipped = |k: Slot| piles >> k.index() & 1 != 0 && picked >> k.index() & 1 == 0;
-            if picked & !piles != 0 || before.kinds.slots().any(|k| skipped(k) && s.count(Loc::Supply, k) > 0) {
+            if picked & !piles != 0 || before.kinds.slots().any(|k| skipped(k) && left_in_pile(s, s.id(k)) > 0) {
                 wrong = Some(format!("Populate took from {picked:#b}, the Action piles were {piles:#b}"));
             }
         }

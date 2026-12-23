@@ -153,10 +153,10 @@ impl State {
         self.landscapes.traits.items[i].0 = to;
     }
 
-    /// The rules of the Traits on pile `s`, for a card of kind `s` wherever it is and whoever has
+    /// The rules of the Traits on the pile of `s`, for a card of kind `s` wherever it is and whoever has
     /// it, also when the pile is empty (DomPlunder p.4).
     pub(crate) fn traits_of(&self, s: Slot) -> impl Iterator<Item = TraitRule> + '_ {
-        let on = self.landscapes.traits.as_slice().iter().filter(move |&&(pile, _)| pile == s);
+        let on = self.landscapes.traits.as_slice().iter().filter(move |&&(pile, _)| pile == self.pile_of(s));
         on.filter_map(|&(_, i)| Impl::of(self.landscape_id(i)).and_then(Impl::trait_rule))
     }
 
@@ -266,6 +266,11 @@ impl State {
         u16::from(self.zones.owned(p).get(k))
     }
 
+    /// `owned`'s cards from the pile that `pile` names, of every kind it holds (Obelisk).
+    pub(crate) fn owned_of_pile(&self, p: Player, pile: Slot) -> u16 {
+        self.zones.kinds_of_pile(pile).map(|k| self.owned_of(p, k)).sum()
+    }
+
     /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
     /// (Vineyard: an Estate under Inheritance is no Action at the end of the game).
     pub(crate) fn owned_printed(&self, p: Player, t: Types) -> u16 {
@@ -333,9 +338,34 @@ impl State {
         self.tokens[p.index()].inherited
     }
 
-    /// Whether `k` is the kind of a Supply pile, not one beside it.
+    /// Whether `k` can be had from the Supply, while a copy is left: the kind of a Supply pile, not
+    /// one beside it, and of a pile of several kinds only the card on top now. Every choice of a
+    /// card or a pile of the Supply asks this.
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
         self.zones.in_supply(k)
+    }
+
+    /// The kind that names the pile of `k`, for what belongs to the whole pile (a Trait, Obelisk's
+    /// choice, a pile gained from already): of a split pile the card on top as the game starts.
+    pub(crate) fn pile_of(&self, k: Slot) -> Slot {
+        self.zones.pile_of(k)
+    }
+
+    /// The printed types of the pile of `k` itself, not of its card on top now: those of the
+    /// pile's heading card (Dominion-Empires-Rules p.5).
+    pub(crate) fn pile_types(&self, k: Slot) -> Types {
+        crate::setup::pile_types(self.id(self.pile_of(k)))
+    }
+
+    /// The player whose turn it is; of a possessed turn, the possessed player.
+    pub(crate) fn turn_player(&self) -> Player {
+        self.turn.player
+    }
+
+    /// Whether "this" is still in play as this play left it (Small Castle). Never for a card
+    /// played where it lies.
+    pub(crate) fn this_in_play(&self, me: Me) -> bool {
+        matches!(me.this, This::InPlay(r) if self.zones.find(r).is_some())
     }
 
     /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
@@ -1035,6 +1065,15 @@ impl<T: Copy, const N: usize> Inline<T, N> {
 
     pub(crate) fn last(&self) -> Option<&T> {
         self.as_slice().last()
+    }
+
+    /// `pop` for item types without a `Default`: the freed item becomes `fill` again, the value
+    /// the list was `filled` with.
+    pub(crate) fn pop_filled(&mut self, fill: T) -> Option<T> {
+        let x = *self.last()?;
+        self.len -= 1;
+        self.items[self.len()] = fill;
+        Some(x)
     }
 }
 
