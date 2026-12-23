@@ -23,7 +23,7 @@ Merchant	1				none						a later first Silver gives a coin: the play order of Tre
 Militia	1	other	others	play	set	hand	X	X	yes	discard down to 3 cards	that Militia is resolving; top of discard is public; discard triggers		Base rulebook 2021 p13 (face and note)	
 Mine	1	player	own	play	one	hand	0	1		a Treasure to trash; may decline	coins needed this turn; what can be gained		Base rulebook 2021 p13 (face and note)	
 Mine	2	player	own	play	pile	supply	1	1		a Treasure costing up to $3 more than the trashed one; gained to hand	the trashed card; a gained Treasure can be played this turn		Base rulebook 2021 p13 (face and note)	
-Moat	1	other	any	attack-reaction	react	hand	0	1		reveal to be unaffected; once per Attack played	which Attack is being played; other reactions already used		Base rulebook 2021 p13 (face and note)	
+Moat	1	player	any	attack-reaction	react	hand	0	1		reveal to be unaffected; once per Attack played	which Attack is being played; other reactions already used		Base rulebook 2021 p13 (face and note)	
 Moneylender	1	player	own	play	may	hand	0	1		trash a Copper for +$3	coins and Buys this turn; deck composition		Base rulebook 2021 p13 (face and note)	
 Poacher	1	player	own	play	set	hand	X	X	yes	one card per empty Supply pile; chosen after the draw	number of empty piles; top of discard is public; discard triggers		Base rulebook 2021 p13 (face and note)	
 Province	1				none								Base rulebook 2021 p12-14 (face and note)	
