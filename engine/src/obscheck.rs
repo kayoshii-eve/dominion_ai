@@ -1208,7 +1208,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
 /// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Empires rulebook p.8 as later changed,
-/// `docs/rules/cards/intrigue.md`). Written from the rules, not read from the card files: a card that
+/// `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read from the card files: a card that
 /// shows what it should only look at, or shows more, does so in the steps and in the log alike, and
 /// this list is what tells it from a card that may.
 const REVEALS_IN_PLACE: [(CardId, u8); 5] =

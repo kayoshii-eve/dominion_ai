@@ -106,4 +106,10 @@ mod tests {
         discards(&mut g);
         assert_eq!((g.buys(), g.size(Loc::Hand(P0)), g.size(Loc::Discard(P0))), (3, 10, 2));
     }
+
+    /// The card drawn is its player's alone.
+    #[test]
+    fn the_card_drawn_is_hidden() {
+        alike(P1, drawing(&["Marquis", "Throne Room"], id::MARQUIS, 1), 0, playing(&[id::MARQUIS]));
+    }
 }

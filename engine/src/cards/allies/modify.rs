@@ -212,4 +212,10 @@ mod tests {
         g.step(card(id::SILVER));
         assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.size(Loc::Discard(P1))), (1, 0));
     }
+
+    /// The card drawn is its player's alone.
+    #[test]
+    fn the_card_drawn_is_hidden() {
+        alike(P1, drawing(&PILES, id::MODIFY, 1), 0, playing(&[id::MODIFY]));
+    }
 }

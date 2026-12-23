@@ -245,4 +245,26 @@ mod tests {
             });
         }
     }
+
+    /// The other player saw the five top cards: after any order of the four kept, the one they
+    /// started in too, those marks are gone.
+    #[test]
+    fn the_other_player_s_marks_go_whatever_the_order() {
+        let top = [id::COPPER, id::ESTATE, id::CURSE, id::SILVER, id::GOLD, id::DUCHY];
+        for order in [[id::COPPER, id::ESTATE, id::CURSE, id::SILVER], [id::GOLD, id::SILVER, id::CURSE, id::ESTATE]] {
+            let mut g = Game::new(&PILES);
+            g.arrange(P0, &[id::SENTINEL], &top, &[], &[]);
+            g.show_top(P0, 5);
+            g.action_phase();
+            g.play(id::SENTINEL);
+            g.step(Choice::Stop);
+            for c in order {
+                g.step(card(c));
+            }
+            let seen = g.s.observe(P1);
+            for i in 0..5 {
+                assert!(!matches!(seen.deck_position(P0, i), Some(crate::observe::Position::Known(_))), "{i}");
+            }
+        }
+    }
 }

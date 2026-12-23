@@ -54,13 +54,17 @@ impl Then<Hunter> for Next {
                 rest.remove(i);
             }
         }
-        let kept = usize::from(looked) - rest.len();
+        // The cards taken go on top and to the hand; the rest are then the top ones, discarded at
+        // once, so chance picks the one that ends on top (Q-0009).
         let mut p = h.plan();
-        for (gone, card) in (0..).zip(rest) {
-            p.discard(owner, card, Loc::DeckTop(owner, looked - gone));
+        for (at, &card) in (0..).zip(taken.iter().flatten()) {
+            p.place_known(owner, card, at, looked);
         }
-        for _ in 0..kept {
+        for _ in taken.iter().flatten() {
             p.top_to_hand(owner);
+        }
+        if !rest.is_empty() {
+            p.discard_top(owner, rest.len() as u8);
         }
     }
 }
@@ -182,6 +186,25 @@ mod tests {
         g.play(id::OVERLORD);
         g.step(card(id::HUNTER));
         assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (1, 1));
+    }
+
+    /// The two left are discarded at once: chance picks the one on top, whatever their order on
+    /// the deck.
+    #[test]
+    fn chance_picks_the_top_of_the_rest() {
+        for top in [[id::CURSE, id::COPPER, id::GOLD], [id::COPPER, id::CURSE, id::GOLD]] {
+            let mut tops = std::collections::BTreeSet::new();
+            for seed in 0..40 {
+                let mut g = Game::with(&PILES, Rules::default(), seed);
+                g.arrange(P0, &[id::HUNTER], &top, &[], &[]);
+                g.action_phase();
+                g.play(id::HUNTER);
+                takes(&mut g, &[id::GOLD]);
+                assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Discard(P0))), (1, 2));
+                tops.insert(g.top_of_discard(P0).expect("two discarded").name());
+            }
+            assert_eq!(tops.len(), 2, "{tops:?}");
+        }
     }
 
     /// The other player sees the cards revealed, wherever they were taken from.

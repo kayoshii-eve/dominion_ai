@@ -289,7 +289,7 @@ const INTRIGUE: [&str; 18] = [
 /// Every card setup accepts: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Only this pool holds the cards of two of these together: Werewolf, the Seaside,
-/// Alchemy, Hinterlands, Intrigue and Empires cards, `TRIGGERS` and `MATS`, save where a numbered
+/// Alchemy, Hinterlands, Intrigue, Empires and Allies cards, `TRIGGERS` and `MATS`, save where a numbered
 /// pool says otherwise.
 pub const EVERY_CARD: [&str; 124] = joined(&joined::<115>(&WITHOUT_EMPIRES, &EMPIRES), &ALLIES);
 

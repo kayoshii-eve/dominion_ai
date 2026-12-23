@@ -286,7 +286,8 @@ impl After<Vassal> for Flipped {
 | `DiscardToDeck` | Harbinger、The Moon's Gift | 種類を選ぶ。持ち主だけが見る |
 | `DiscardToDeckShown` | Bad Omens（Copper を2枚まで一度に） | 種類を選ぶ。公開 |
 | `enter_play` で `Loc::DiscardTop` から | Vassal（今捨てた札を使う） | 一番上の札そのもの。公開 |
-| `enter_play`、`Trash`、`Discard` で `Loc::Discard` から | 今はない | 種類を選ぶ。公開 |
+| `enter_play` で `Loc::Discard` から | Courier（山から1枚を使う） | 種類を選ぶ。公開 |
+| `Trash`、`Discard` で `Loc::Discard` から | 今はない | 種類を選ぶ。公開 |
 | `TrashMany` で `Loc::Discard` から | 今はない | 種類を選ぶ。全部を一度に。公開 |
 | `Shuffle` | 山札が足りない時 | 全部が離れるので、一番上はなくなる |
 
@@ -593,7 +594,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 - 漏れがないこと: `obscheck.rs` の二つの世界の検査の 5 つ（`two_worlds`、`sampled_worlds`、`hand_worlds`、`possessed_worlds`、`throne_worlds`）は、1 手進めるごとに、その手で見る側のログに足す項目を両方の世界で作り、観測が等しい手では項目も等しいことを確かめる。比べた数は各行の終わりの `logs_compared` である。
 - 作った 4 組（`view.rs` のテスト）: 反応を出さなかった答え（Moat を持つ世界と持たない世界、Witch）、Library で残した札（Village と Estate）、一番上より下の捨て札（Militia で Silver か Gold を捨てる）、山札に置いた札（Artisan で Silver か Gold を置く）。どの組も、見る側の次の決定で観測とログが等しく、隠した札を見せる植えた誤りの下ではログが違う。
 - 失うものがないこと: 見る側自身の札の項目は、全部の札を知る人が見る項目と等しく、見る側の選択は全部、順に入る（`the_log_a_player_sees_holds_each_act_of_its_own_in_full`）。相手の選択は Wishing Well の名前のほかにないので、見る側のログだけから対局を再生することはできない。そこで、自分の行いが欠けないことを確かめる形にした。
-- 見る側が見た捨て札の一番上は、1つの場合を除いてログに残る。捨て札の一番上の札を使った時（Vassal）に出る新しい一番上は、観測と見た印には届くが、ログには使った札だけが残る。1 手ごとにも、手をまたいでまとめた対局全体でも、起きた順の行い（`in_order_seen_by`）と比べる（`the_log_keeps_every_top_the_viewer_saw`）。
+- 見る側が見た捨て札の一番上は、2つの場合を除いてログに残る。捨て札の一番上の札を使った時（Vassal）に出る新しい一番上は、観測と見た印には届くが、ログには使った札だけが残る。もう1つは、Courier が一番上の種類の最後の1枚を捨て札から使った時で、同じようにログには使った札だけが残る。1 手ごとにも、手をまたいでまとめた対局全体でも、起きた順の行い（`in_order_seen_by`）と比べる（`the_log_keeps_every_top_the_viewer_saw`）。
 - 再生から作ったログが、対局を進めながら作ったログと等しい。引いた札の 3 つに 1 つを抜いた `GameLog` からも同じログになる（`the_log_a_player_sees_is_derived_from_the_game_log_exactly`）。
 
 ### ログが持たないもの
@@ -843,10 +844,10 @@ Caravan、Outpost、Possession と、Possession が要る Potion を動かした
 - 保留効果: Caravan の `later` が1つ加わる。場に残すだけの項目は、どのカードが登録しても同じ値なので、プレイヤーごとに1項目で、`RUNS` の `holds`（Outpost）のある王国ではプレイヤーの数を足す。
 - 固定される場の記録: 種類ごとの `pins` と山の枚数の積の和に、使用中の1枚の 1 を足す式に決め直した（容量の表の場の記録の行に導き方）。Throne Room は 2、Vassal は 1、Caravan と Outpost は 1。この式で、Throne Room、Vassal、Caravan、Outpost のある王国は 51 である。
 - `RUNS` の各値が上限を決めるか: テスト `each_runs_value_sets_a_bound_or_is_slack` は、表の写しで1つの値を1つ下げ、その行のカードだけの王国（基本のカードは基本の山だけ、Potion は Possession の王国、Cursed Gold は Pooka の王国、Will-o'-Wisp と Boon は Druid の王国、Hex と State は Werewolf の王国。廃棄する札には Tomb を足す）で3つの上限が変わるかを見る。積みの上限は種類ごとの項の最大と札を使う種類の段の和で、種類を足すと競う項が増え、王国全体の `fires` と `starts` が上がって窓の項も上がるだけなので、自分のカードだけの王国で上限を決めない値は、どの王国でも決めない。保留効果と固定の上限は和なので、その列はカードのある王国でいつも決める。`cargo test --locked --lib each_runs_value -- --nocapture` が出した、上限を決める値と王国は次のとおりである。
-  - 積み: Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4（{Bandit} か {Chapel} と Tomb で 7）、Transmute と Treasure Map の `cont` 4 と `trashes` 1（7）、Council Room、Festival、Outpost、Ratcatcher、Bazaar、Warehouse、Familiar、Haven の `plan` 3（6）、Famine の `plan` 3（{Werewolf} で 7）、Astrolabe、Philosopher's Stone の `plan` 2（6）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Lookout の `plan` 4（7）、Sentry、Sea Chart、Will-o'-Wisp の `plan` 5（8）、Wharf、Sea Witch の `starts` 3（6）、Tactician の `starts` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Beggar の `fires` 3（8）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。廃棄で働く `on_trash` は、Chapel のある王国で、Tomb、Squire、Catacombs の 1（7）、Rats の 2（8）、Hunting Grounds の 3（9）。獲得で働く `on_gain` は、Port の 1（6）、Lost City の 2（7）。
+  - 積み: Sentinel の `cont` 3 と `trashes` 2（{Sentinel} で 7）、Modify の `cont` 3 と `trashes` 1（{Modify} で 6）、Bandit の `cont` 4 と `trashes` 1、Chapel の `cont` 1 と `trashes` 4（{Bandit} か {Chapel} と Tomb で 7）、Transmute と Treasure Map の `cont` 4 と `trashes` 1（7）、Council Room、Festival、Outpost、Ratcatcher、Bazaar、Warehouse、Familiar、Haven の `plan` 3（6）、Famine の `plan` 3（{Werewolf} で 7）、Astrolabe、Philosopher's Stone の `plan` 2（6）、Cursed Gold の `plan` 2（{Pooka} で 6）、Harbinger、Market、Poacher、Lookout の `plan` 4（7）、Sentry、Sea Chart、Will-o'-Wisp の `plan` 5（8）、Wharf、Sea Witch の `starts` 3（6）、Tactician の `starts` 4（7）、Merchant の `fires` 1（6）、Moat の `fires` 2（7）、Beggar の `fires` 3（8）、Vassal の `plan` 3 と Royal Carriage の `fires` 1（16）、Band of Misfits、Overlord の `in_place`（25）。廃棄で働く `on_trash` は、Chapel のある王国で、Tomb、Squire、Catacombs の 1（7）、Rats の 2（8）、Hunting Grounds の 3（9）。獲得で働く `on_gain` は、Port の 1（6）、Lost City の 2（7）。
   - 保留効果: Outpost の `holds`（{Outpost} で 2）。
   - 固定: Band of Misfits、Caravan、Outpost、Overlord、Royal Carriage、Throne Room、Vassal、Fishing Village、Merchant Ship、Wharf、Sea Witch、Astrolabe、Tactician、Tide Pools、Haven の `pins` 1（11）。
-  - 残る 146 の値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この 146 の名前の一覧を固定している。
+  - 残る値は、どの王国でも上限を決めない。多くは、どの王国にもある財宝の使用の 5、または自分の使用の窓の項より小さい。Militia と Throne Room の `cont` 1、Caravan の `starts` 2、Library の `cont` 3、Potion と Possession の `plan` 1 もここに入る。テストは、この名前の一覧を固定している。
 - 決定から使う Action が場の記録を見つけられない道: 準備は固定の上限が `IN_PLAY_CAP`（256）を超える王国を拒むので、256 の記録が全部生きていても、固定された記録は入る札を除いて 255 以下で、どれかを数に落とせる。届かないことを、上限の式と、256 の記録が全部生きている対局で Village が場に出るテスト（`an_action_played_from_the_decision_always_finds_an_in_play_record`）で示した。コードは変えていない。
 
 ### 決めたこと

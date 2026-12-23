@@ -114,4 +114,10 @@ mod tests {
             assert_eq!((g.buys(), g.coins()), (2, 2), "{}", host.name());
         }
     }
+
+    /// The card drawn is its player's alone.
+    #[test]
+    fn the_card_drawn_is_hidden() {
+        alike(P1, drawing(&PILES, id::TOWN, 1), 0, playing(&[id::TOWN]));
+    }
 }

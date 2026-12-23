@@ -136,12 +136,14 @@ mod tests {
     fn in_a_possessed_turn() {
         let mut g = Game::new(&["Courier", "Possession", "Village"]);
         g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 8], &[], &[]);
-        g.arrange(P1, &[id::COURIER], &[id::VILLAGE, id::GOLD], &[], &[]);
+        g.arrange(P1, &[id::COURIER], &[id::VILLAGE, id::GOLD], &[], &[id::SILVER, id::ESTATE]);
+        g.hide_discard(P1);
         g.action_phase();
         g.play(id::POSSESSION);
         g.next_turn();
         g.play(id::COURIER);
-        assert_eq!(g.actor(), Some(P0));
+        // The possessor looks through the pile with the player: all three cards of it.
+        assert_eq!((g.actor(), g.known(P0, Loc::Discard(P1))), (Some(P0), 3));
         g.step(card(id::VILLAGE));
         assert_eq!(g.count(Loc::InPlay(P1), id::VILLAGE), 1);
     }
@@ -155,5 +157,23 @@ mod tests {
             g.action_phase();
         });
         alike(P1, w, 1, playing(&[id::COURIER]));
+    }
+
+    /// The other player knows only the top of the pile: the card under it stays unknown, whether
+    /// Courier plays a card from the pile or none.
+    #[test]
+    fn a_card_of_the_pile_never_shown_stays_hidden() {
+        for pick in [None, Some(id::VILLAGE)] {
+            let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+                g.arrange(P0, &[id::COURIER, y], &[id::COPPER, id::ESTATE], &[], &[id::VILLAGE, x, id::ESTATE]);
+                g.hide_discard(P0);
+                g.action_phase();
+            });
+            let mut play = playing(&[id::COURIER]);
+            alike(P1, w, 0, |g| match g.asks() {
+                Some((_, Asker::Card(id::COURIER), _)) => pick.map_or(Choice::Stop, card),
+                _ => play(g),
+            });
+        }
     }
 }
