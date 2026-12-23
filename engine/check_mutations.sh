@@ -2785,7 +2785,7 @@ expect the_window_at_a_turn_s_end_taken_for_the_turn "test result: FAILED" \
   "edit src/selfcheck.rs 's/ && !s\.stack\.as_slice\(\)\.iter\(\)\.any\(at_end\)$/ \&\& { let _ = at_end; true }/m'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_hex_after_demand_s_gain_not_seen "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/most == 0 \|\| hexed \|\|/most == 0 || hexed \&\& false ||/'" \
+  "edit src/selfcheck/events.rs 's/\|\| hexed\n/|| (hexed \&\& false)\n/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_market_square_after_a_hex_counted_for_the_purchase "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares -= 1;/self.squares -= 0;/'" \
