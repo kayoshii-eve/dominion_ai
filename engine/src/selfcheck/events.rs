@@ -202,14 +202,11 @@ impl EventRecord {
             // Farmland do, and Souk trashes cards whose triggers may.
             let brings = [id::BORDER_VILLAGE, id::FARMLAND, id::SOUK].contains(&card);
             let own = gained.iter().filter(|&&g| g == (gainer, card)).count();
-            let counted = own >= usize::from(most.min(1))
-                && own <= usize::from(most)
-                && (brings || own == gained.len());
+            let counted =
+                own >= usize::from(most.min(1)) && own <= usize::from(most) && (brings || own == gained.len());
             // A gained Inn shuffles itself into the deck: all that is left to see is that it did
             // not go to the discard pile.
-            let inn = |e: &Entry| {
-                matches!(e, Entry::Moved { verb: Verb::Gain, cards, top: None, .. } if cards.contains(&id::INN))
-            };
+            let inn = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Gain, cards, top: None, .. } if cards.contains(&id::INN));
             let on_top = possessed
                 || most == 0
                 || s.known_top(buyer, 0) == before.slot_of(card)

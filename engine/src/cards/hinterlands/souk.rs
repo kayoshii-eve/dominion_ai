@@ -138,6 +138,27 @@ mod tests {
         assert!(g.max.stack > 16 && g.max.stack <= bound, "{} frames, bound {bound}", g.max.stack);
     }
 
+    /// Debt is paid with the seven coins before the hand takes its part (Q-0021).
+    #[test]
+    fn debt_is_paid_between_the_coins_given_and_the_coins_lost() {
+        for (paid, left) in [(3, 0), (1, 1)] {
+            let mut g = Game::new(&["Souk"]);
+            g.arrange(P0, &[&[id::SOUK][..], &[id::ESTATE; 5]].concat(), &[], &[], &[]);
+            g.action_phase();
+            g.set_debt(P0, 3);
+            g.play(id::SOUK);
+            assert_eq!((g.coins(), g.asks()), (7, Some((P0, Asker::Card(id::SOUK), 1))));
+            for _ in 0..paid {
+                g.step(Choice::PAY_DEBT);
+            }
+            // With the Debt paid off nothing is left to ask.
+            if paid < 3 {
+                g.step(Choice::Stop);
+            }
+            assert_eq!((g.coins(), g.debt(P0)), (left, 3 - paid));
+        }
+    }
+
     /// The possessor gains it, so the cards trashed are of the possessor's hand.
     #[test]
     fn a_possessor_trashes_from_their_own_hand() {

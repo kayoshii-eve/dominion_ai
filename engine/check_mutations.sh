@@ -1231,6 +1231,9 @@ expect inn_shows_the_discard_pile_to_both "test result: FAILED" \
 expect stack_bound_counts_one_cheap_souk "test result: FAILED" \
   "edit src/setup.rs 's/kingdom_pile_size\(id::SOUK\) as usize \} else/1 } else/'" \
   "a_cheap_souk_and_catacombs_stay_within_the_stack_bound"
+expect souk_record_blind_to_the_loss_after_the_payments "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/_ if goes_on => loses_alone\(before\)\.then\(Cost::default\),//'" \
+  "a_souk_s_coins_are_counted_at_the_play_and_after_the_payments"
 expect souk_keeps_its_coins "test result: FAILED" \
   "edit src/cards/hinterlands/souk.rs 's/p\.lose_coins\(held\);//'" \
   "cards::hinterlands::souk::"

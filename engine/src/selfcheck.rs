@@ -7587,7 +7587,9 @@ mod tests {
             (
                 "Demand gains an Inn, which shuffles itself away",
                 kit::Game::of(
-                    Kingdom::from_names(&["Inn"], &["Demand"]).and_then(|k| k.with_trait("Cheap", "Inn")).expect("runs"),
+                    Kingdom::from_names(&["Inn"], &["Demand"])
+                        .and_then(|k| k.with_trait("Cheap", "Inn"))
+                        .expect("runs"),
                     Rules { auto_single: true },
                     17,
                 ),

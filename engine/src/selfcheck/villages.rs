@@ -271,6 +271,27 @@ fn run_in(before: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Vec<(
     Some(run)
 }
 
+/// Souk's place to pay Debt before its coins go: the decision after its one own pick (Q-0021).
+fn pays_before_loss(d: Decision) -> bool {
+    (d.kind.asker, d.kind.step) == (Asker::Card(id::SOUK), 1)
+}
+
+/// Whether the step that goes on from Souk's place loses the coins and does nothing more: no play
+/// lies under it that would run in the same step.
+fn loses_alone(before: &State) -> bool {
+    let quiet = |f: &Frame| match f {
+        Frame::Card(c) => c.card_id() == id::SOUK,
+        Frame::Engine(f) => matches!(
+            f,
+            EngineFrame::ActionPhase(_)
+                | EngineFrame::Resolved { plays_left: 0, .. }
+                | EngineFrame::MayAct(_)
+                | EngineFrame::Step(Step::Counter(_))
+        ),
+    };
+    reckless_pile(before) != Some(id::SOUK) && before.stack.as_slice().iter().all(quiet)
+}
+
 /// Actions, Buys, coins and draws of a step whose every play is of a card in `play_gives`, and the
 /// coins of a purchase, of an answer to a card in `COINLESS` or Mining Village, and of a window.
 fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
@@ -282,7 +303,9 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     };
     let declines = matches!(d.kind.asker, Asker::Turn(_)) && (d.kind.step, c) == (2, Choice::Stop);
     let plays = own && d.kind.asker == Asker::Turn(Phase::Action) && c != Choice::Stop || declines || host.is_some();
+    let goes_on = pays_before_loss(d) && c == Choice::Stop;
     let paid = match (d.kind.asker, c) {
+        _ if goes_on => loses_alone(before).then(Cost::default),
         (Asker::Turn(Phase::Buy), Choice::Card(card)) if own && !info(card).types.has(Types::EVENT) => {
             before.slot_of(card).map(|k| before.cost_of(k))
         }
@@ -307,6 +330,9 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let mut held = i64::from(before.size(Loc::Hand(p)));
     let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
     let ([mut actions, mut buys], mut draws) = ([0i64; 2], 0);
+    if goes_on {
+        coins = (coins - held).max(0);
+    }
     // The -1 coin token takes a coin of the first ones.
     let mut token = before.has_minus_coin(p);
     let mut earn = |n: u16| i64::from(n) - i64::from(n > 0 && std::mem::take(&mut token));
@@ -317,15 +343,23 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
         // left open, and for an Inn, one pass or two may have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
         let unsaid = card == id::INN || card == id::MINING_VILLAGE && !asking;
+        // A Souk's loss waits while its player has Debt to pay with the coins it gave.
+        let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {
             return None;
         }
-        for _ in 0..1 + u8::from(again && !asking) {
+        for _ in 0..1 + u8::from(again && !asking && !waits) {
             let [a, b, gives, drawn] = play_gives(card)?;
             (actions, buys, draws) = (actions + i64::from(a), buys + i64::from(b), draws + drawn);
             coins += earn(gives);
             if card == id::SOUK {
-                coins = (coins - held).max(0);
+                let owes = s.tokens[p.index()].debt > 0 && held > 0;
+                if waits != owes {
+                    return Some(format!("Souk took {held} coins, Debt to pay {owes}, asked first {waits}"));
+                }
+                if !waits {
+                    coins = (coins - held).max(0);
+                }
             }
         }
     }
@@ -359,6 +393,26 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
 mod tests {
     use super::*;
     use crate::selfcheck::kit::{card, Game, P0};
+
+    /// With Debt the loss waits: the record counts the seven alone at the play, the payments, and
+    /// the loss at the step that goes on.
+    #[test]
+    fn a_souk_s_coins_are_counted_at_the_play_and_after_the_payments() {
+        let mut g = Game::new(&["Souk"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::SOUK, id::ESTATE, id::ESTATE], &[], &[], &[]);
+        g.action_phase();
+        g.set_debt(P0, 3);
+        for c in [card(id::SOUK), Choice::PAY_DEBT, Choice::Stop] {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let log = g.logged(c);
+            assert_eq!(counters(&before, &g.s, d, c, &log), None, "{c:?}");
+            let mut wrong = g.s;
+            wrong.turn.coins += 1;
+            assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
+        }
+        assert_eq!(g.coins(), 4);
+    }
 
     /// A wrong coin of each kind of step is reported, and the engine's own step is not.
     #[test]

@@ -540,7 +540,7 @@ const RUNS: [Runs; 289] = [
     // Play: the pick under the draw's shuffle window. Trigger: the look, the ask, and the ask again.
     row(id::INN, 3, 0, 0).on_gain(2),
     // Trigger: the pick, then the trash windows.
-    row(id::SOUK, 3, 0, 0).trashes(2).on_gain(2).chains(),
+    row(id::SOUK, 4, 0, 0).trashes(2).on_gain(2).chains(),
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
