@@ -363,4 +363,46 @@ mod tests {
         let refused = crate::encode::check_setup(&g.s.observe(P0));
         assert!(matches!(refused, Err(SetupError::NotEncoded { card: id::SETTLERS, .. })), "{refused:?}");
     }
+
+    /// A Village sent back over a Settlers lies apart from the other Villages: the one on top is
+    /// had first, then the Settlers, then the rest.
+    #[test]
+    fn two_villages_with_a_settlers_between_are_had_one_at_a_time() {
+        let k = Kingdom::from_names(&["Settlers", "Workshop"], &["Way of the Horse"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::SETTLERS, id::BUSTLING_VILLAGE], &[id::COPPER; 9], &[], &[]);
+        g.drain(id::SETTLERS, 4);
+        g.action_phase();
+        for c in [id::SETTLERS, id::BUSTLING_VILLAGE] {
+            g.play(c);
+            g.step(card(id::WAY_OF_THE_HORSE));
+        }
+        g.buy_phase(P0, &[id::GOLD; 4]);
+        g.set_buys(3);
+        for top in [id::BUSTLING_VILLAGE, id::SETTLERS, id::BUSTLING_VILLAGE] {
+            assert_eq!(pile(&g)[0], top);
+            g.step(card(top));
+        }
+        assert_eq!(pile(&g), [id::BUSTLING_VILLAGE; 3]);
+    }
+
+    /// Two empty piles and this one half gone go on; its last card ends the game.
+    #[test]
+    fn the_last_card_of_the_pile_is_the_third_empty_pile() {
+        for left in [1, 0] {
+            let mut g = ready(&[], &[]);
+            g.drain(id::ESTATE, g.count(Loc::Supply, id::ESTATE));
+            g.drain(id::DUCHY, g.count(Loc::Supply, id::DUCHY));
+            g.drain(id::SETTLERS, 5);
+            g.drain(id::BUSTLING_VILLAGE, 4);
+            g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            if left == 0 {
+                g.step(card(id::BUSTLING_VILLAGE));
+            }
+            while g.asks().is_some() && g.turn().0 == P0 {
+                g.step(Choice::Stop);
+            }
+            assert_eq!(g.asks().is_none(), left == 0);
+        }
+    }
 }

@@ -72,4 +72,48 @@ mod tests {
         g.step(card(id::DUCHY));
         assert_eq!((g.coins(), g.size(Loc::Hand(P0)), g.known(P1, Loc::Discard(P0))), (4, 1, 2));
     }
+
+    /// Throne Room chooses and discards twice, and Royal Carriage has it done again.
+    #[test]
+    fn under_throne_room_and_royal_carriage_it_chooses_twice() {
+        let mut g = Game::new(&["Humble Castle", "Throne Room", "Royal Carriage"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::OPULENT_CASTLE, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::THRONE_ROOM);
+        g.step(card(id::OPULENT_CASTLE));
+        g.step(card(id::ESTATE));
+        g.step(Choice::Stop);
+        g.step(card(id::DUCHY));
+        assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (4, 0));
+
+        let mut g = Game::new(&["Humble Castle", "Royal Carriage"]);
+        g.arrange(P0, &[id::OPULENT_CASTLE, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.action_phase();
+        g.play(id::OPULENT_CASTLE);
+        g.step(card(id::ESTATE));
+        g.step(Choice::Stop);
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.step(card(id::DUCHY));
+        assert_eq!((g.coins(), g.size(Loc::Hand(P0))), (4, 0));
+    }
+
+    /// The other player reads the same of two worlds that differ in the cards kept.
+    #[test]
+    fn the_other_player_learns_only_the_cards_discarded() {
+        let world = |kept: CardId, deck: CardId| {
+            let mut g = Game::new(&["Humble Castle", "Village"]);
+            g.arrange(P0, &[id::OPULENT_CASTLE, id::ESTATE, kept], &[deck, id::COPPER], &[], &[]);
+            g.action_phase();
+            g.play(id::OPULENT_CASTLE);
+            g
+        };
+        let (a, b) = (world(id::COPPER, id::SILVER), world(id::SILVER, id::COPPER));
+        assert_eq!(a.s.observe(P1), b.s.observe(P1));
+        let after = |mut g: Game| {
+            g.step(card(id::ESTATE));
+            g
+        };
+        assert_eq!(after(a).s.observe(P1), after(b).s.observe(P1));
+    }
 }

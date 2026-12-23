@@ -67,4 +67,19 @@ mod tests {
         let g = played(&[id::GOLD], &["Patrician"]);
         assert_eq!((g.actions(), g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0))), (1, 1, 0));
     }
+
+    /// Both players see the card revealed and nothing under it.
+    #[test]
+    fn nothing_under_the_revealed_card_is_learned() {
+        let world = |second: CardId, third: CardId| {
+            let mut g = Game::new(&["Patrician"]);
+            g.arrange(P0, &[id::PATRICIAN], &[id::COPPER, id::SILVER, second, third], &[], &[]);
+            g.action_phase();
+            g.play(id::PATRICIAN);
+            g
+        };
+        let (a, b) = (world(id::GOLD, id::DUCHY), world(id::DUCHY, id::GOLD));
+        assert_eq!(a.s.observe(P1), b.s.observe(P1));
+        assert_ne!(a.s.observe(P0), b.s.observe(P0), "their owner put them there");
+    }
 }

@@ -199,4 +199,40 @@ mod tests {
         g.step(card(id::SMALL_CASTLE));
         assert_eq!((g.count(Loc::Trash, id::OVERLORD), g.count(Loc::Supply, id::SMALL_CASTLE)), (0, 1));
     }
+
+    /// A first play that trashes another Castle keeps this one in play, and Royal Carriage's play
+    /// of it can trash it.
+    #[test]
+    fn royal_carriage_s_play_finds_the_castle_the_first_play_kept() {
+        let mut g = Game::new(&["Humble Castle", "Royal Carriage"]);
+        g.arrange(P0, &[id::SMALL_CASTLE, id::OPULENT_CASTLE], &[], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.action_phase();
+        g.play(id::SMALL_CASTLE);
+        g.step(HAND);
+        // With no other Castle left in hand the second play asks nothing: this one goes.
+        g.step(card(id::ROYAL_CARRIAGE));
+        let trashed = [id::OPULENT_CASTLE, id::SMALL_CASTLE].map(|c| g.count(Loc::Trash, c));
+        assert_eq!((trashed, g.count(Loc::Discard(P0), id::CRUMBLING_CASTLE)), ([1, 1], 1));
+    }
+
+    /// The other player reads the same of two worlds that differ in the cards of the hand that are
+    /// not trashed.
+    #[test]
+    fn the_other_player_learns_only_the_card_trashed() {
+        let world = |kept: CardId, deck: CardId| {
+            let mut g = Game::new(&["Humble Castle", "Village"]);
+            g.arrange(P0, &[id::SMALL_CASTLE, id::OPULENT_CASTLE, kept], &[deck, id::COPPER], &[], &[]);
+            g.action_phase();
+            g.play(id::SMALL_CASTLE);
+            g
+        };
+        let (a, b) = (world(id::COPPER, id::SILVER), world(id::SILVER, id::COPPER));
+        assert_eq!(a.s.observe(P1), b.s.observe(P1));
+        let after = |mut g: Game| {
+            g.step(HAND);
+            g
+        };
+        assert_eq!(after(a).s.observe(P1), after(b).s.observe(P1));
+    }
 }
