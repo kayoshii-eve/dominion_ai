@@ -1506,7 +1506,8 @@ mod tests {
     use crate::decision::Asker;
     use crate::frame::Steps;
     use crate::ids::Slot;
-    use crate::turn::Phase;
+    use crate::state::Uses;
+    use crate::turn::{Phase, When};
     use crate::zones::Loc;
 
     const P0: Player = Player::P0;
@@ -1627,6 +1628,32 @@ mod tests {
         piles.sort();
         want.sort();
         assert_eq!(piles, want);
+    }
+
+    /// A row whose card registers an `each_time` listener for gains or trashes has `on_gain` or
+    /// `on_trash`: `stack_bound_of` reads them. The card is played with a Copper beside it and
+    /// each question takes its first answer; one that registers elsewhere extends this test.
+    #[test]
+    fn each_listening_row_has_the_column_of_its_window() {
+        use crate::selfcheck::kit::{card, Game};
+        for r in RUNS.iter().filter(|r| Impl::of(r.card).is_some_and(|i| i.each_frames() > 0)) {
+            let name = r.card.name();
+            let mut g = Game::new(&[name]);
+            g.arrange(P0, &[r.card, id::COPPER], &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
+            if !info(r.card).types.has(Types::ACTION) {
+                g.until(P0, Phase::Treasure);
+            }
+            g.step(card(r.card));
+            while g.asks().is_some_and(|(_, by, step)| !matches!(by, Asker::Turn(_)) || step != 0) {
+                g.step(g.legal()[0]);
+            }
+            let listeners: Vec<_> =
+                g.s.pending.entries().iter().filter(|e| e.policy.uses == Uses::EachTime).map(|e| e.when).collect();
+            assert!(!listeners.is_empty(), "{name}: its play registered no listener");
+            assert!(!listeners.contains(&When::Gain) || r.on_gain > 0, "{name}: no on_gain");
+            assert!(!listeners.contains(&When::Trash) || r.on_trash > 0, "{name}: no on_trash");
+        }
     }
 
     /// The `plan` column of `RUNS`, which the stack bound reads, is the number of frames each

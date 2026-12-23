@@ -270,8 +270,8 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 8] =
-    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
+const EVENTS: [&str; 9] =
+    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet", "Ball"];
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
@@ -1634,7 +1634,7 @@ enum Act {
     Took(CardId),
     Coin,
     Trash,
-    /// A trashed Rats draws a card.
+    /// A trashed Rats draws a card, as does a Lost City the possessor gains.
     Drew,
     /// Cards gained to the discard pile, as Amulet's Silver.
     ToDiscard(i64),
@@ -1659,7 +1659,7 @@ impl OwedRecord {
     /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
-    fn see(&mut self, s: &State, number: u16, play: Option<Me>, d: Decision, c: Choice) {
+    fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
         if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) =
             (d.kind.asker, d.kind.step, c)
         {
@@ -1707,6 +1707,8 @@ impl OwedRecord {
                 Heir::Bought(Some(k)) => Act::Took(s.id(k)),
                 _ => Act::Took(id::ESTATE),
             },
+            // Gained in the window by the possessor: the player of the turn draws.
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::LOST_CITY)) if kind == TurnKind::Possessed => Act::Drew,
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
@@ -4958,7 +4960,7 @@ impl Game {
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.names.see(d, named);
             self.prosperity.see(d, c, named);
-            self.owed.see(s, s.turn.number, s.deciding_play(), d, c);
+            self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
             self.counted.see(d, c, named);
@@ -5055,7 +5057,7 @@ impl Game {
             if names::shop_asks(a.decision) && a.number == before.turn.number {
                 asks.push(a.plays);
             }
-            self.owed.see(s, a.number, a.play, a.decision, a.choice);
+            self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
             if let Some(r) = &mut self.empires {
@@ -5139,7 +5141,8 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
-            self.failure = r.differs(&before, s, &log, &fired).map(|e| (Failure::Invariant, e));
+            let listened = self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
+            self.failure = r.differs(&before, s, &log, &fired, listened).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
@@ -5857,7 +5860,8 @@ mod tests {
         let window = asked(Asker::Turn(Phase::Buy), 1);
         let (haggler, collection) = (card(id::HAGGLER), card(id::COLLECTION));
         let played = |c| Entry::Played { player: P0, card: c, how: Play::Entered };
-        let gain = |player, c| Entry::Moved { player, verb: Verb::Gain, count: 1, cards: vec![c], top: None };
+        let moved = |player, c, top| Entry::Moved { player, verb: Verb::Gain, count: 1, cards: vec![c], top };
+        let gain = |player, c| moved(player, c, Some(c));
         // P0 buys a Village after `log`; then the windows are answered with `acts`, and Haggler's
         // effects with `picks`.
         let says = |log: &[Entry], acts: &[Choice], picks: &[CardId]| {
@@ -5869,19 +5873,48 @@ mod tests {
             }
             r.differs(&s, &s, log).unwrap_or_default()
         };
-        let both = [played(id::HAGGLER), played(id::COLLECTION), gain(P0, id::VILLAGE)];
+        let buys = [played(id::HAGGLER), played(id::COLLECTION), gain(P0, id::VILLAGE)];
+        let both = [&buys[..], &[gain(P0, id::COPPER)]].concat();
         assert_eq!(says(&both, &[haggler, collection], &[id::COPPER]), "");
         for wrong in [&[haggler][..], &[collection], &[haggler, collection, collection], &[]] {
             assert!(says(&both, wrong, &[id::COPPER]).contains("owed"), "{wrong:?}");
         }
+        let r = ListenerRecord::of(&s).expect("a game with the cards");
+        assert!(!r.made_in(&s, &[gain(P0, id::VILLAGE)]), "no effect made");
+        assert!(r.made_in(&s, &both));
         let after = [gain(P0, id::VILLAGE), played(id::COLLECTION)];
         assert_eq!(says(&after, &[], &[]), "");
         assert!(says(&after, &[collection], &[]).contains("owed"));
         let possessor = [played(id::HAGGLER), played(id::COLLECTION), gain(P1, id::VILLAGE)];
         assert_eq!(says(&possessor, &[], &[]), "");
-        assert!(says(&both, &[haggler, collection], &[]).contains("gave 0 cards"));
+        assert!(says(&buys, &[haggler, collection], &[]).contains("gave 0 cards"));
         assert!(says(&both, &[haggler, collection], &[id::ESTATE]).contains("Haggler gave Estate"));
         assert!(says(&both, &[haggler, collection], &[id::SILVER]).contains("Haggler gave Silver"));
+        // Haggler's card: not gained, twice, to the hand.
+        let picks = |more: &[Entry]| says(&[&buys[..], more].concat(), &[haggler, collection], &[id::COPPER]);
+        let copper = gain(P0, id::COPPER);
+        for wrong in [&[][..], &[copper.clone(), copper], &[gain(P1, id::COPPER)]] {
+            assert!(picks(wrong).contains("Copper gained"), "{wrong:?}");
+        }
+        assert!(picks(&[moved(P0, id::COPPER, None)]).contains("not onto the discard pile"));
+        // Hoard's Gold, after a Duchy: none, two, a Silver, to the other player, onto the deck.
+        let mut g = Game::new(&["Hoard", "Village"]);
+        g.buy_phase(P0, &[id::GOLD]);
+        let s = g.s;
+        let (hoard, duchy) = (card(id::HOARD), card(id::DUCHY));
+        let golds = |more: &[Entry]| {
+            let mut r = ListenerRecord::of(&s).expect("a game with Hoard");
+            r.see(&s, buy, duchy, s.named(duchy));
+            r.see(&s, window, hoard, s.named(hoard));
+            let log = [&[played(id::HOARD), gain(P0, id::DUCHY)][..], more].concat();
+            r.differs(&s, &s, &log).unwrap_or_default()
+        };
+        let gold = gain(P0, id::GOLD);
+        assert_eq!(golds(std::slice::from_ref(&gold)), "");
+        for wrong in [&[][..], &[gold.clone(), gold], &[gain(P0, id::SILVER)], &[gain(P1, id::GOLD)]] {
+            assert!(golds(wrong).contains("after buying Duchy"), "{wrong:?}: {}", golds(wrong));
+        }
+        assert!(golds(&[moved(P0, id::GOLD, None)]).contains("not onto the discard pile"));
     }
 
     /// The trigger record reports what differs from the moves of the log and the choices: a
@@ -5899,7 +5932,7 @@ mod tests {
         let fired = |own_fired| Measure { own_fired, ..Measure::default() };
         let says = |log: &[Entry], own| {
             let mut r = TriggerRecord::of(&s).expect("a game with the cards");
-            r.differs(&s, &s, log, &fired(own)).unwrap_or_default()
+            r.differs(&s, &s, log, &fired(own), false).unwrap_or_default()
         };
         assert!(TriggerRecord::of(&Game::new(&["Village"]).s).is_none());
         let rats = [moved(P1, Verb::Trash, id::RATS)];
@@ -5917,7 +5950,8 @@ mod tests {
         assert_eq!(says(&[city.clone(), moved(P1, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]), "");
         let nobody = says(&[city, moved(P0, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]);
         assert!(nobody.contains("drew nothing for a Lost City"), "{nobody}");
-        // The gainer may put a Haggler's effect before the draw, which comes all the same.
+        // The gainer may put a Haggler's effect before the draw, which comes all the same; with no
+        // effect made this turn the draw is the next move.
         let mut haggling = Game::new(&["Lost City", "Haggler"]);
         haggling.arrange(P0, &[id::HAGGLER], &[id::COPPER; 6], &[], &[]);
         haggling.action_phase();
@@ -5926,8 +5960,11 @@ mod tests {
         for (more, says) in [(Some(moved(P1, Verb::Draw, id::COPPER)), ""), (None, "drew nothing for a Lost City")] {
             let log: Vec<Entry> = [gains.clone(), silver.clone()].into_iter().chain(more).collect();
             let mut r = TriggerRecord::of(&hs).expect("a game with the cards");
-            let e = r.differs(&hs, &hs, &log, &fired([[0, 0], [1, 0]])).unwrap_or_default();
+            let e = r.differs(&hs, &hs, &log, &fired([[0, 0], [1, 0]]), true).unwrap_or_default();
             assert!(if says.is_empty() { e.is_empty() } else { e.contains(says) }, "{e}");
+            let mut r = TriggerRecord::of(&hs).expect("a game with the cards");
+            let e = r.differs(&hs, &hs, &log, &fired([[0, 0], [1, 0]]), false).unwrap_or_default();
+            assert!(e.contains("drew nothing for a Lost City"), "{e}");
         }
 
         let window = Decision {
@@ -5938,7 +5975,7 @@ mod tests {
         let answers = |c, log: &[Entry]| {
             let mut r = TriggerRecord::of(&s).expect("a game with the cards");
             r.see(Some(&s), window, card(c));
-            r.differs(&s, &s, log, &Measure::default()).unwrap_or_default()
+            r.differs(&s, &s, log, &Measure::default(), false).unwrap_or_default()
         };
         let (out, gold) = (moved(P1, Verb::Discard, id::MARKET_SQUARE), moved(P1, Verb::Gain, id::GOLD));
         assert_eq!(answers(id::MARKET_SQUARE, &[out.clone(), gold.clone()]), "");
@@ -5949,7 +5986,7 @@ mod tests {
         held.arrange(P0, &[id::MARKET_SQUARE; 2], &[id::COPPER; 6], &[], &[]);
         let mut r = TriggerRecord::of(&s).expect("a game with the cards");
         r.see(Some(&s), Decision { actor: P0, subject: P0, ..window }, card(id::MARKET_SQUARE));
-        let e = r.differs(&held.s, &s, &log, &Measure::default()).unwrap_or_default();
+        let e = r.differs(&held.s, &s, &log, &Measure::default(), false).unwrap_or_default();
         assert!(e.contains("holds another Market Square"), "{e}");
         let (out, silver) = (moved(P1, Verb::Discard, id::BEGGAR), moved(P1, Verb::Gain, id::SILVER));
         assert_eq!(answers(id::BEGGAR, &[out.clone(), silver.clone(), silver.clone()]), "");
@@ -5966,7 +6003,7 @@ mod tests {
             let mut log = vec![moved(P0, Verb::TrashFromDeck, id::RATS), moved(P0, Verb::Draw, id::COPPER)];
             log.extend(more.map(|c| moved(P0, Verb::DiscardFromDeck, c)));
             let mut r = TriggerRecord::of(&look.s).expect("a game with the cards");
-            r.differs(&look.s, s, &log, &fired([[1, 0], [0, 0]])).unwrap_or_default()
+            r.differs(&look.s, s, &log, &fired([[1, 0], [0, 0]]), false).unwrap_or_default()
         };
         assert_eq!(after(&taken.s, Some(id::GOLD)), "");
         // A second Lookout within the step looks at three Rats: the cards looked at before are others.
@@ -5974,7 +6011,7 @@ mod tests {
         again.push(Entry::Moved { player: P0, verb: Verb::Look, count: 3, cards: vec![id::RATS; 3], top: None });
         again.extend([Verb::TrashFromDeck, Verb::Draw, Verb::DiscardFromDeck].map(|v| moved(P0, v, id::RATS)));
         let mut r = TriggerRecord::of(&look.s).expect("a game with the cards");
-        assert_eq!(r.differs(&look.s, &taken.s, &again, &fired([[1, 0], [0, 0]])), None);
+        assert_eq!(r.differs(&look.s, &taken.s, &again, &fired([[1, 0], [0, 0]]), false), None);
         for (more, s) in [(Some(id::COPPER), &taken.s), (None, &taken.s)] {
             assert!(after(s, more).contains("which lie apart"), "{more:?}: {}", after(s, more));
         }
@@ -6681,6 +6718,25 @@ mod tests {
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure, None);
         assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
+    }
+
+    /// Transmogrify, called at the start of a possessed turn, gains a Lost City: it is the
+    /// possessor's, so the player of the turn draws a card before the window closes.
+    #[test]
+    fn a_lost_city_gained_as_a_possessed_turn_starts_draws_for_its_player() {
+        use kit::{P0, P1};
+        let mut g = kit::Game::new(&["Transmogrify", "Possession", "Lost City", "Smithy"]);
+        g.next_turn();
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 5], &[], &[]);
+        g.arrange(P1, &[id::TRANSMOGRIFY], &[id::SMITHY, id::COPPER, id::COPPER], &[id::COPPER; 6], &[]);
+        g.action_phase();
+        let called = [id::TRANSMOGRIFY, id::SMITHY, id::LOST_CITY].map(Choice::Card);
+        let first = [Choice::Card(id::TRANSMOGRIFY), Choice::Stop, Choice::Card(id::POSSESSION), Choice::Stop];
+        let script = [&first[..], &called].concat();
+        let (game, _) = checked(g, &script, 3);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.owed.acts, [], "every choice of the window was read");
+        assert!(game.end.is_none());
     }
 
     /// Two Highways make a Copper and an Estate cost alike, and the race between them, the turn's
@@ -9359,6 +9415,10 @@ pub(crate) mod kit {
         }
 
         /// Test setup, not a game move: the turn in progress has `n` Buys.
+        pub(crate) fn add_coins(&mut self, n: u16) {
+            self.s.turn.coins += n;
+        }
+
         pub(crate) fn set_buys(&mut self, n: u8) {
             self.s.turn.buys = n;
         }
@@ -9586,6 +9646,13 @@ pub(crate) mod kit {
             let mut all = from.s.pending.entries().iter().enumerate();
             let (_, e) = all.find(|&(i, _)| from.s.pending.card_id(i as u8) == c).expect("an entry of the card");
             self.s.pending.add(e.player, when, e.policy, None, e.frame);
+        }
+
+        /// Test setup: an entry for one event alone with the frame `c` has registered in `from`.
+        pub(crate) fn listen_once(&mut self, from: &Game, c: CardId, when: crate::turn::When) {
+            let mut all = from.s.pending.entries().iter().enumerate();
+            let (_, e) = all.find(|&(i, _)| from.s.pending.card_id(i as u8) == c).expect("an entry of the card");
+            self.s.pending.add(e.player, when, crate::state::Policy::THIS_TURN, None, e.frame);
         }
 
         /// Entries in the pending table.

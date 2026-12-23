@@ -613,7 +613,9 @@ pub(crate) const EACH_TIME_CAP: usize = 14;
 /// entry's place among the `EachTime` entries of the table. Taken when the event happens and
 /// kept in the frame right below its window: a listener registered later is not in it, and a
 /// gain inside the window has its own. `EachTime` entries leave the table only at the end of the
-/// turn, when no window is open, so a place names the same entry while a window is.
+/// turn, when no window is open, so a place names the same entry while a window is. A byte holds
+/// 255 copies: an event that would owe a listener more panics, and no accepted kingdom is known
+/// to get there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Marks([u8; EACH_TIME_CAP]);
 
@@ -681,7 +683,7 @@ impl Pending {
         let mut marks = Marks::NONE;
         let each = self.entries().iter().filter(|e| e.policy.uses == Uses::EachTime);
         for (place, e) in each.enumerate().filter(|(_, e)| e.stands_in(w)) {
-            marks.0[place] = u8::try_from(e.count).unwrap_or(u8::MAX);
+            marks.0[place] = u8::try_from(e.count).expect("more copies of a listener than `Marks` holds");
         }
         (marks != Marks::NONE).then_some(marks)
     }

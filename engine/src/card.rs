@@ -963,8 +963,13 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// For the rest of this turn, run `t` for `owner` after every `Gain`, `Trash` or `Discard` of
-    /// `owner`'s that `t.wants`, once for each time this was called before the event (Haggler,
-    /// Collection). No card is kept in play, and one that leaves play loses nothing. `t` is
+    /// `owner`'s that `t.wants`, once for each registration made before the event (Haggler,
+    /// Collection). A hook's registrations enter the table before its planned steps run, so
+    /// `p.trash(..); p.each_time(..)` in one hook hears that very trash: a card that hears only
+    /// later events registers in a `then` written after the step. Two discards open no window and
+    /// are not heard: cards discarded from set aside (`Step::DiscardAside`) and those of Clean-up.
+    /// The row in `RUNS` needs `on_gain` or `on_trash`. No card is kept in play, and one that
+    /// leaves play loses nothing. `t` is
     /// mandatory; an effect the player may decline asks in its own hook. List `t` as `each` in
     /// `frames!`. `Fired::moved` is the card, and `Fired::bought` whether `owner` bought it.
     pub(crate) fn each_time<L>(&mut self, owner: Player, when: When, t: L)

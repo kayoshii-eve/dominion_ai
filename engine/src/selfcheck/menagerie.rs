@@ -258,7 +258,7 @@ impl MenagerieRecord {
 
 /// Whether a First Mate is still asking for copies: it draws up to six in the step that leaves it
 /// none to offer, which can be the step of a Hunting Lodge's new hand.
-fn mate_waits(s: &State) -> bool {
+pub(super) fn mate_waits(s: &State) -> bool {
     s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE))
 }
 

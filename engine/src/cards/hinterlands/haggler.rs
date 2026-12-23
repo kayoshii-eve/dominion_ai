@@ -347,6 +347,135 @@ mod tests {
         assert_eq!([id::GOLD, id::COPPER, id::CURSE].map(|c| g.count(Loc::Discard(P0), c)), [0, 0, 0]);
     }
 
+    /// P0 at the Buy decision after `actions` and `treasures`, with `buys` Buys and `coins` more
+    /// coins.
+    fn ready(mut g: Game, actions: &[CardId], treasures: &[CardId], buys: u8, coins: u16) -> Game {
+        g.arrange(P0, &[actions, treasures].concat(), &[id::COPPER; 4], &[], &[]);
+        g.action_phase();
+        g.set_actions(9);
+        for &a in actions {
+            g.play(a);
+        }
+        for &t in treasures {
+            g.until(P0, Phase::Treasure);
+            g.step(card(t));
+        }
+        g.until(P0, Phase::Buy);
+        g.set_buys(buys);
+        g.add_coins(coins);
+        g
+    }
+
+    fn names(g: &Game) -> Vec<&'static str> {
+        let mut names: Vec<_> = offered(&g.legal()).into_iter().flatten().collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// Cheaper than a card of 8 Debt is less Debt and no more coins: Copper and Curse alone.
+    #[test]
+    fn a_debt_card_brings_a_card_of_no_coins() {
+        let g = Game::new(&["Haggler", "City Quarter", "Village", "Royal Blacksmith"]);
+        let mut g = ready(g, &[id::HAGGLER], &[], 2, 0);
+        g.step(card(id::CITY_QUARTER));
+        g.step(card(id::HAGGLER));
+        assert_eq!((g.asks(), names(&g), g.debt(P0)), (PICK, vec!["Copper", "Curse"], 8));
+    }
+
+    /// Cheaper than a Familiar: the same coins without the Potion, and fewer coins with one. The
+    /// Vineyard is a Victory card.
+    #[test]
+    fn a_potion_card_brings_one_with_or_without_a_potion() {
+        let g = Game::new(&["Haggler", "Familiar", "University", "Transmute", "Vineyard", "Village", "Smithy"]);
+        let mut g = ready(g, &[id::HAGGLER], &[id::POTION], 1, 1);
+        g.step(card(id::FAMILIAR));
+        assert_eq!(names(&g), ["Copper", "Curse", "Silver", "Transmute", "University", "Village"]);
+    }
+
+    /// Both costs are those of the moment: under two Highways nothing is cheaper than an Estate.
+    #[test]
+    fn under_highways_the_costs_of_now_count() {
+        let g = Game::new(&["Haggler", "Highway", "Village", "Smithy", "Port"]);
+        let mut g = ready(g, &[id::HAGGLER, id::HIGHWAY, id::HIGHWAY], &[], 2, 9);
+        g.step(card(id::ESTATE));
+        assert_eq!(g.asks(), Some((P0, WINDOW, 0)));
+        g.step(card(id::DUCHY));
+        assert_eq!((g.asks(), names(&g)), (PICK, vec!["Copper", "Curse", "Port", "Silver", "Smithy", "Village"]));
+    }
+
+    /// An Estate bought under Inheritance is an Action and a Victory card: Hoard, Collection and
+    /// Haggler each act on it, and Haggler gives no Estate.
+    #[test]
+    fn an_inherited_estate_is_heard_by_all_three() {
+        let mut g = Game::traits(&["Haggler", "Hoard", "Collection", "Village"], &["Inheritance"], &[]);
+        g.set_heir(P0, id::VILLAGE);
+        let mut g = ready(g, &[id::HAGGLER], &[id::HOARD, id::COLLECTION], 1, 0);
+        let golds = g.count(Loc::Supply, id::GOLD);
+        g.step(card(id::ESTATE));
+        assert_eq!(names(&g), ["Collection", "Haggler", "Hoard"]);
+        g.step(card(id::HAGGLER));
+        assert_eq!(names(&g), ["Copper", "Curse"]);
+        g.step(card(id::COPPER));
+        g.step(card(id::HOARD));
+        assert_eq!((g.vp_tokens()[0], golds - g.count(Loc::Supply, id::GOLD)), (1, 1));
+    }
+
+    /// The purchase that ends the game brings its cards all the same.
+    #[test]
+    fn on_the_last_province_they_act_and_the_game_ends() {
+        let mut g = Game::new(&["Haggler", "Hoard", "Village"]);
+        g.drain(id::PROVINCE, 7);
+        let mut g = ready(g, &[id::HAGGLER], &[id::HOARD], 1, 9);
+        let golds = g.count(Loc::Supply, id::GOLD);
+        g.step(card(id::PROVINCE));
+        g.step(card(id::HAGGLER));
+        g.step(card(id::GOLD));
+        assert_eq!(golds - g.count(Loc::Supply, id::GOLD), 2);
+        assert!(g.s.status().over().is_some());
+    }
+
+    /// A Lost City Haggler gains draws for the other player in its own window; the bought card's
+    /// window goes on after it.
+    #[test]
+    fn a_trigger_of_the_card_it_gains_acts_inside_the_window() {
+        let g = Game::new(&["Haggler", "Hoard", "Lost City", "Collection"]);
+        let mut g = ready(g, &[id::HAGGLER], &[id::HOARD, id::COLLECTION], 1, 9);
+        let (hand, golds) = (g.size(Loc::Hand(P1)), g.count(Loc::Supply, id::GOLD));
+        g.step(card(id::PROVINCE));
+        g.step(card(id::HAGGLER));
+        g.step(card(id::LOST_CITY));
+        assert_eq!(names(&g), ["Collection", "Lost City"]);
+        g.step(card(id::COLLECTION));
+        assert_eq!(g.size(Loc::Hand(P1)), hand + 1);
+        assert_eq!((golds - g.count(Loc::Supply, id::GOLD), g.vp_tokens()[0]), (1, 1));
+    }
+
+    /// A Port brings a Port and Haggler's card may be a Village: in every order of the windows
+    /// each Collection acts once on each Action gained.
+    #[test]
+    fn gains_inside_gains_end_the_same_in_every_order() {
+        let g = Game::new(&["Haggler", "Collection", "Port", "Lost City", "Village"]);
+        let mut g = ready(g, &[id::HAGGLER], &[id::COLLECTION, id::COLLECTION], 1, 9);
+        g.ask_everything();
+        g.step(card(id::PORT));
+        let (mut open, mut ends) = (vec![g], 0);
+        while let Some(g) = open.pop() {
+            if g.turn().0 == P1 || g.asks().is_some_and(|(_, by, n)| (by, n) == (WINDOW, 0)) {
+                let village = g.count(Loc::Supply, id::VILLAGE) == 9;
+                assert_eq!(12 - g.count(Loc::Supply, id::PORT), 2);
+                assert_eq!(g.vp_tokens()[0], 4 + 2 * i16::from(village));
+                ends += 1;
+                continue;
+            }
+            for c in g.legal() {
+                let mut n = g;
+                n.step(c);
+                open.push(n);
+            }
+        }
+        assert!(ends > 20, "{ends}");
+    }
+
     /// With nothing but Victory cards and dearer cards left the effect gains nothing.
     #[test]
     fn with_no_cheaper_card_left_it_gains_nothing() {

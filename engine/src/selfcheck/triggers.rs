@@ -10,8 +10,6 @@ use crate::turn::{About, EngineFrame};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::listeners::listens;
-
 /// The cards with a trigger of their own, written out here apart from the cards: those that act
 /// when trashed, with the pause each asks at and its position (Rats draws), and those that act
 /// when gained.
@@ -74,7 +72,8 @@ pub(super) struct TriggerRecord {
     /// The Ports in the pile, by the moves of the step in progress.
     ports_left: u8,
     /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
-    /// for the effects the gainer may put before it (`listens`): then it comes in the same windows.
+    /// for the effects the gainer may put before it: in a turn in which one was made, it comes in
+    /// the same windows.
     city: [u64; Player::COUNT],
     /// The reaction the step in progress began with, and the one the step before did.
     reaction: Option<(usize, Player)>,
@@ -119,8 +118,16 @@ impl TriggerRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`. `fired`:
-    /// the engine's measurements of the game so far.
-    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], fired: &Measure) -> Option<String> {
+    /// the engine's measurements of the game so far. `listened`: an effect that acts in gain
+    /// windows has been made this turn (`ListenerRecord::made_in`).
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        log: &[Entry],
+        fired: &Measure,
+        listened: bool,
+    ) -> Option<String> {
         // A Reckless Port goes back to its pile, so the count starts anew at each step.
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
@@ -137,7 +144,7 @@ impl TriggerRecord {
             if *verb != Verb::Shuffle {
                 if *verb == Verb::Draw && self.city[player.index()] > 0 {
                     self.city[player.index()] -= 1;
-                } else if !listens(s) {
+                } else if !listened {
                     if let Some(e) = self.city_owes(before, s, log) {
                         return Some(e);
                     }
@@ -160,7 +167,7 @@ impl TriggerRecord {
             return None;
         }
         // Without a listener the draw may still come as the next step's first move.
-        if listens(s) {
+        if listened {
             if let Some(e) = self.city_owes(before, s, log) {
                 return Some(e);
             }
