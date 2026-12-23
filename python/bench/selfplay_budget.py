@@ -155,7 +155,7 @@ def pairs(args: argparse.Namespace) -> None:
           f"sd of the win rate between kingdoms {max(between, 0) ** 0.5:.3f}")  # fmt: skip
 
 
-MOVING = {"xxs": 63_877, "xs": 240_389, "s": 931_333, "m": 4_454_661, "l": 15_298_565}  # from ``sizes``
+MOVING = {"xxs": 55_274, "xs": 208_842, "s": 810_890, "m": 3_984_394, "l": 14_249_098}  # from ``sizes``
 DECISIONS = {"A": 4e6 * 2.0 ** np.arange(5), "B": 4e5 * 2.0 ** np.arange(5)}
 
 
@@ -352,10 +352,11 @@ def speed(args: argparse.Namespace) -> None:
         print(line, flush=True)
 
 
-# Microseconds, from ``engine``, ``search`` and ``speed --device mps`` (M4 Max, 2026-12-23, shared).
-ENGINE_US, TOKENS_US, DEAL_US, DEPTH, PYTHON_TREE_US = 4.42, 3.91, 2.20, 1.84, 33.8
-ANSWER = {"xxs": 177_131, "xs": 122_431, "s": 85_878, "m": 24_305, "l": 6_551}  # rows a second, the best batch up to 1,024
-LEARN = {"xxs": 81_586, "xs": 63_226, "s": 23_096, "m": 7_913, "l": 2_319}  # rows a second, batch of 1,024
+# Microseconds, from ``engine``, ``search`` and ``speed --device mps`` (M4 Max, shared; the tokens and the
+# network 2026-12-24, the rest 2026-12-23).
+ENGINE_US, TOKENS_US, DEAL_US, DEPTH, PYTHON_TREE_US = 4.42, 3.53, 2.20, 1.84, 33.8
+ANSWER = {"xxs": 143_856, "xs": 146_649, "s": 141_287, "m": 38_250, "l": 15_363}  # rows a second, the best batch up to 1,024
+LEARN = {"xxs": 114_344, "xs": 93_924, "s": 39_058, "m": 11_752, "l": 2_912}  # rows a second, batch of 1,024
 TREE_THREADS = 8  # assumed, of a tree in Rust
 
 
