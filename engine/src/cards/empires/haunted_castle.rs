@@ -111,6 +111,22 @@ mod tests {
         assert_eq!([id::GOLD, id::SILVER].map(|c| g.seen(P0, Loc::Deck(P1), c)), [0, 0]);
     }
 
+    /// The gainer reads the same whichever two cards went back and in whichever order.
+    #[test]
+    fn the_gainer_does_not_learn_which_cards_went_back() {
+        let put_back = |cards: [CardId; 2]| {
+            let mut g = bought(&[id::MOAT, id::GOLD, id::SILVER, id::COPPER, id::COPPER]);
+            cards.into_iter().for_each(|c| g.step(card(c)));
+            g.s
+        };
+        let first = put_back([id::SILVER, id::GOLD]);
+        for other in [[id::GOLD, id::SILVER], [id::COPPER, id::MOAT]] {
+            let other = put_back(other);
+            assert_eq!(first.observe(P0), other.observe(P0));
+            assert_ne!(first.observe(P1), other.observe(P1));
+        }
+    }
+
     #[test]
     fn a_hand_of_four_keeps_its_cards() {
         let g = bought(&[id::COPPER; 4]);
