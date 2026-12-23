@@ -641,7 +641,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 60;
+pub(crate) const WAITING_CAP: usize = 80;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
@@ -772,9 +772,19 @@ pub(crate) enum Move {
     DiscardToDeckShown(Slot, u8),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
+    /// Hand to the Tavern mat (Miser's Copper). Public.
+    ToTavern(Slot),
+    /// A card of the open set-aside group to hand. Public.
+    AsideToHand(Slot),
+    /// The open set-aside group to deck top (Rabble). Owner; public when `true`, where the
+    /// cards left leave no order to hide.
+    AsideToDeck(Slot, bool),
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
+    /// The top positions whose bit is set (bit `i` is the `i`-th from the top), which both players
+    /// have seen, to the discard pile at once. Public; the top is drawn by `Chance`.
+    DiscardFromTop(u8),
     /// The owner fixes top position `at` of the cards put back at positions `at` to `end`, `end` not
     /// included: the nearest of them that the owner has seen and that is of the kind moves up to
     /// `at`. Owner: which card it was is hidden, so the other player forgets what each of those
@@ -836,6 +846,7 @@ impl Move {
         matches!(
             self,
             Move::DiscardFromDeck(_)
+                | Move::DiscardFromTop(_)
                 | Move::TrashFromDeck(_)
                 | Move::TopToHand
                 | Move::ShownToHand(..)
@@ -859,6 +870,7 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
@@ -876,7 +888,11 @@ impl Move {
             | Move::RevealTopdeck(_)
             | Move::DiscardToDeckShown(..)
             | Move::SetAside(_)
+            | Move::ToTavern(_)
+            | Move::AsideToHand(_)
+            | Move::AsideToDeck(_, true)
             | Move::DiscardFromDeck(_)
+            | Move::DiscardFromTop(_)
             | Move::TrashFromDeck(_)
             | Move::TrashMany(_)
             | Move::DiscardAside(_)
@@ -1107,8 +1123,20 @@ impl Zones {
             Move::DiscardToDeck(card) => self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick),
             Move::DiscardToDeckShown(card, n) => self.discard_to_deck_shown(p, card, n, pick),
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
+            Move::ToTavern(card) => self.mv(Loc::Hand(p), card, Loc::Tavern(p), l, pick),
+            Move::AsideToHand(card) => self.mv(Loc::Aside(p), card, Loc::Hand(p), l, pick),
+            // The group is face up, so `take` says both know the card; its new place is known
+            // to `l` alone.
+            Move::AsideToDeck(card, _) => {
+                if !self.has_room(Loc::Deck(p)) || self.take(Loc::Aside(p), card, l).is_none() {
+                    return NONE;
+                }
+                self.put(Loc::Deck(p), card, l);
+                did(1, Some(card))
+            }
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
+            Move::DiscardFromTop(positions) => self.discard_from_top(p, positions, l, pick),
             Move::PlaceKnown(card, at, end) => self.place_known(p, card, at as usize, end as usize, l),
             Move::DiscardMany(from) => self.many(p, from, Loc::Discard(p), l, pick),
             Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
@@ -1926,12 +1954,30 @@ impl Zones {
         for (card, n) in o.aside.iter().filter(|&(s, _)| mask >> s.index() & 1 != 0) {
             moving = moving.with(card, n);
         }
-        let Some(top) = pick.top(p, &moving) else { return NONE };
         for (card, n) in moving.iter() {
             o.aside = o.aside.with(card, o.aside.get(card) - n);
         }
-        o.discard.add_all(&moving);
-        o.discard_seen.add_all(&moving);
+        self.discard_shown(p, &moving, pick)
+    }
+
+    fn discard_from_top(&mut self, p: Player, positions: u8, l: Seen, pick: &mut Picker<'_>) -> Done {
+        let deck = &mut self.own[p.index()].deck;
+        let mut moving = Counts::default();
+        for i in (0..u8::BITS as usize).rev().filter(|i| positions >> i & 1 != 0) {
+            let Some(ix) = deck.at(i) else { continue };
+            let Some((card, _)) = deck.fix(ix, l, pick, p) else { continue };
+            deck.remove(ix);
+            moving.add(card);
+        }
+        self.discard_shown(p, &moving, pick)
+    }
+
+    /// Cards both players see, taken from where they lay, arrive in the discard pile at once.
+    fn discard_shown(&mut self, p: Player, moving: &Counts, pick: &mut Picker<'_>) -> Done {
+        let Some(top) = pick.top(p, moving) else { return NONE };
+        let o = &mut self.own[p.index()];
+        o.discard.add_all(moving);
+        o.discard_seen.add_all(moving);
         o.show_top(top);
         did(moving.total(), Some(top))
     }
@@ -2746,6 +2792,35 @@ mod tests {
         let mut fx = Fx::new();
         fx.deck(P0, &[], &[(GOLD, owner_only()), (SILVER, Seen::BOTH)]);
         assert_eq!(fx.apply(P0, Move::ShownToHand(s(SILVER), 2)), NOTHING, "the place would tell of the Gold");
+    }
+
+    /// Row `aside_to_hand`: a card of the open group to hand, public.
+    #[test]
+    fn row_aside_to_hand() {
+        let mut fx = Fx::new();
+        fx.om(P0).aside = counts(&[(COPPER, 2), (GOLD, 1)]);
+        assert_eq!(fx.apply(P0, Move::AsideToHand(s(GOLD))), outcome(1, Some(s(GOLD))));
+        assert_eq!((fx.o(P0).hand, fx.o(P0).hand_seen), (counts(&[(GOLD, 1)]), counts(&[(GOLD, 1)])));
+        assert_eq!(fx.o(P0).aside, counts(&[(COPPER, 2)]));
+        assert_eq!(fx.apply(P0, Move::AsideToHand(s(GOLD))), NOTHING);
+    }
+
+    /// Row `discard_from_top`: the positions named, at once and public; the others keep their
+    /// places and marks, and either card discarded can end on top.
+    #[test]
+    fn row_discard_from_top() {
+        let tops: std::collections::BTreeSet<_> = (0..32)
+            .map(|seed| {
+                let mut fx = Fx::new();
+                fx.rng = Rng::new(seed);
+                fx.deck(P0, &[(ESTATE, 1)], &[(SILVER, Seen::BOTH), (GOLD, Seen::BOTH), (COPPER, Seen::BOTH)]);
+                assert_eq!(fx.apply(P0, Move::DiscardFromTop(0b101)).moved, 2);
+                assert_eq!(fx.o(P0).discard_seen, counts(&[(COPPER, 1), (SILVER, 1)]));
+                assert_eq!((fx.cell(P0, 0), fx.o(P0).deck.len()), (Some((s(GOLD), Seen::BOTH)), 2));
+                fx.o(P0).discard_top
+            })
+            .collect();
+        assert_eq!(tops, [COPPER, SILVER].map(|k| Some(s(k))).into());
     }
 
     /// Row `reveal_discard`: every card in the discard pile becomes seen by both.
@@ -3836,7 +3911,10 @@ mod tests {
         DiscardToDeck,
         DiscardToDeckShown,
         SetAside,
+        AsideToHand,
+        AsideToDeck,
         DiscardFromDeck,
+        DiscardFromTop,
         TrashFromDeck,
         PlaceKnown,
         DiscardMany,
@@ -3855,7 +3933,8 @@ mod tests {
         SetAsideDown,
         Return,
         LookMat,
-        LookWaiting
+        LookWaiting,
+        ToTavern
     );
 
     /// A random game in progress: the zones, the engine's chance source, the walk's own
@@ -3990,13 +4069,14 @@ mod tests {
                         Move::Discard(k, from)
                     }
                 }
-                "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" => {
+                "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" | "ToTavern" => {
                     let Some(k) = self.one_of(&self.present(Loc::Hand(p))) else { return false };
                     match VERBS[v] {
                         "ToMat" => Move::ToMat(k, Loc::IslandMat(p)),
                         "SetAsideDown" => Move::SetAsideDown(k, Loc::Waiting(Group::haven(p))),
                         "Topdeck" => Move::Topdeck(k),
                         "RevealTopdeck" => Move::RevealTopdeck(k),
+                        "ToTavern" => Move::ToTavern(k),
                         _ => Move::SetAside(k),
                     }
                 }
@@ -4007,6 +4087,15 @@ mod tests {
                     } else {
                         Move::DiscardToDeckShown(k, 1 + self.below(3) as u8)
                     }
+                }
+                "AsideToHand" => match self.one_of(&self.present(Loc::Aside(p))) {
+                    Some(k) => Move::AsideToHand(k),
+                    None => return false,
+                },
+                "DiscardFromTop" if deck > 2 => Move::DiscardFromTop(1 + self.below(7) as u8),
+                "AsideToDeck" => {
+                    let Some(k) = self.one_of(&self.present(Loc::Aside(p))) else { return false };
+                    Move::AsideToDeck(k, self.below(2) == 0)
                 }
                 "DiscardFromDeck" if deck > 0 => Move::DiscardFromDeck(self.below(deck.min(4)) as u8),
                 "TrashFromDeck" if deck > 0 => Move::TrashFromDeck(self.below(deck.min(4)) as u8),
@@ -4153,13 +4242,17 @@ mod tests {
                 "Topdeck" => Move::Topdeck(any(self, Loc::Hand(p))?),
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
+                "AsideToHand" => Move::AsideToHand(any(self, Loc::Aside(p))?),
+                "DiscardFromTop" if deck == 0 => Move::DiscardFromTop(1 + self.below(7) as u8),
                 "ToMat" => Move::ToMat(any(self, Loc::Hand(p))?, Loc::IslandMat(p)),
+                "AsideToDeck" => Move::AsideToDeck(any(self, Loc::Aside(p))?, false),
                 "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Loc::Waiting(Group::haven(p))),
                 "TopToVillage" if deck == 0 => Move::TopToVillage,
                 "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
                 "LookMat" if z.size(Loc::VillageMat(p)) == 0 => Move::LookMat(Loc::VillageMat(p)),
                 "Return" => Move::Return(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "LookWaiting" => Move::LookWaiting(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
+                "ToTavern" => Move::ToTavern(any(self, Loc::Hand(p))?),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
                 "RevealDiscard" if z.size(Loc::Discard(p)) == 0 => Move::RevealDiscard,
                 "LookDiscard" if z.size(Loc::Discard(p)) == 0 => Move::LookDiscard,
@@ -4416,12 +4509,14 @@ mod tests {
         fn any_move(&mut self, verb: &str, p: Player) -> Option<Move> {
             let at = self.loc();
             let card = match verb {
-                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" => {
+                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" | "ToTavern" => {
                     self.near(Loc::Hand(p))
                 }
                 "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
+                "AsideToDeck" => self.near(Loc::Aside(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
+                "AsideToHand" => self.near(Loc::Aside(p)),
                 "Trash" | "Discard" => self.near(at),
                 "ReturnFromPlay" => self.near(Loc::InPlay(p)),
                 _ => self.kind(),
@@ -4447,6 +4542,10 @@ mod tests {
                 "DiscardToDeck" => Move::DiscardToDeck(card),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(card, n),
                 "SetAside" => Move::SetAside(card),
+                "ToTavern" => Move::ToTavern(card),
+                "AsideToHand" => Move::AsideToHand(card),
+                "DiscardFromTop" => Move::DiscardFromTop(self.below(16) as u8),
+                "AsideToDeck" => Move::AsideToDeck(card, n % 2 == 0),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
                 "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8, self.below(6) as u8),
@@ -4584,7 +4683,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 33] = [
+    const TWO_WORLD_VERBS: [&str; 36] = [
         "Draw",
         "Look",
         "Reveal",
@@ -4602,6 +4701,8 @@ mod tests {
         "DiscardToDeck",
         "DiscardToDeckShown",
         "SetAside",
+        "AsideToHand",
+        "DiscardFromTop",
         "DiscardFromDeck",
         "TrashFromDeck",
         "PlaceKnown",
@@ -4618,11 +4719,12 @@ mod tests {
         "SetAsideDown",
         "Return",
         "Strand",
+        "ToTavern",
     ];
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 14] = [
+    const SHOWS_ITS_CARD: [&str; 17] = [
         "Reveal",
         "RevealTop",
         "RevealInPlace",
@@ -4634,9 +4736,12 @@ mod tests {
         "RevealTopdeck",
         "DiscardToDeckShown",
         "SetAside",
+        "AsideToHand",
+        "DiscardFromTop",
         "DiscardFromDeck",
         "TrashFromDeck",
         "ToMat",
+        "ToTavern",
     ];
 
     /// One of two games with the same public history and different hidden cards.
@@ -4700,6 +4805,9 @@ mod tests {
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?, 1),
                 "SetAside" => Move::SetAside(self.one_in(hand)?),
+                "ToTavern" => Move::ToTavern(self.one_in(hand)?),
+                "AsideToHand" => Move::AsideToHand(self.one_in(Loc::Aside(P0))?),
+                "DiscardFromTop" => Move::DiscardFromTop(1 + (at % 7) as u8),
                 "DiscardFromDeck" => Move::DiscardFromDeck(from_deck),
                 "TrashFromDeck" => Move::TrashFromDeck(from_deck),
                 "PlaceKnown" => {
@@ -4755,7 +4863,11 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 28] = [
+        const WEIGHTED: [&str; 32] = [
+            "DiscardToDeckShown",
+            "AsideToHand",
+            "AsideToHand",
+            "DiscardFromTop",
             "Draw",
             "Draw",
             "Look",
@@ -4812,9 +4924,14 @@ mod tests {
                     ended += 1;
                     break;
                 };
+                let before = [&a, &b].map(|w| w.fx.o(P0).discard);
                 let (oa, ob) = (a.fx.apply(P0, ma), b.fx.apply(P0, mb));
                 let (pa, pb) = (a.fx.o(P0), b.fx.o(P0));
+                // The cards of a `DiscardFromTop`, which are all shown.
+                let came = |now: &Counts, was: &Counts| now.0.iter().zip(was.0).map(|(n, w)| n - w).collect::<Vec<_>>();
+                let several = matches!(ma, Move::DiscardFromTop(_));
                 let told_apart = oa.moved != ob.moved
+                    || (several && came(&pa.discard, &before[0]) != came(&pb.discard, &before[1]))
                     || (shows && oa.card != ob.card)
                     || (ma == Move::RevealHand && pa.hand != pb.hand)
                     || (ma == Move::RevealDiscard && pa.discard != pb.discard)
@@ -4845,6 +4962,8 @@ mod tests {
         );
         for (name, n) in TWO_WORLD_VERBS.iter().zip(per_verb) {
             println!("  {name}: {n}");
+        }
+        for (name, n) in TWO_WORLD_VERBS.iter().zip(per_verb) {
             assert!(n >= 300, "{name} compared {n} times");
         }
         assert!(compared > 20_000, "only {compared} comparable moves");

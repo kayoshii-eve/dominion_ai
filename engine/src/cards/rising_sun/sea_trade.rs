@@ -13,7 +13,7 @@ impl Behavior for SeaTrade {
 /// The Actions are counted at the purchase; fewer cards drawn than that still allows as many
 /// to be trashed.
 fn buy(h: Hook<'_, SeaTrade>, buyer: Player) {
-    let n = h.state().count_of_type(Loc::InPlay(buyer), Types::ACTION);
+    let n = h.state().count_of(Loc::InPlay(buyer), Types::ACTION);
     let mut p = h.plan();
     if n > 0 {
         p.draw(buyer, n);

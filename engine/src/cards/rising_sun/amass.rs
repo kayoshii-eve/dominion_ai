@@ -11,7 +11,7 @@ impl Behavior for Amass {
 }
 
 fn buy(h: Hook<'_, Amass>, buyer: Player) {
-    let actions = h.state().count_of_type(Loc::InPlay(buyer), Types::ACTION);
+    let actions = h.state().count_of(Loc::InPlay(buyer), Types::ACTION);
     let mut p = h.plan();
     if actions == 0 {
         p.ask(GainAction { buyer });

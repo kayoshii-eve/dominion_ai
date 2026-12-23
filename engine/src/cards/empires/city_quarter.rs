@@ -17,7 +17,7 @@ fn play(h: Hook<'_, CityQuarter>, me: Me) {
     let mut p = h.plan();
     p.add_actions(2);
     p.reveal_hand(owner);
-    p.draw(owner, actions.min(u16::from(u8::MAX)) as u8);
+    p.draw(owner, actions);
 }
 
 frames!(CityQuarter => enum Frame {});

@@ -1780,12 +1780,17 @@ mod tests {
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
         let want = [
+            "Bishop",
             "Chariot Race",
+            "Collection",
             "Dominate",
             "Druid",
+            "Haggler",
             "Haven",
             "Highway",
+            "Hoard",
             "Island",
+            "Monument",
             "Native Village",
             "Ritual",
             "Sacrifice",
@@ -1811,8 +1816,9 @@ mod tests {
     #[test]
     fn a_done_row_gives_the_trash_of_the_ended_game() {
         let n = 8;
-        let mut env =
-            VecEnv::new(n, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
+        // Chapel trashes, whatever cards setup accepts.
+        let kingdom = Box::new(FixedKingdom(Kingdom::from_names(&["Chapel"], &[]).expect("a kingdom")));
+        let mut env = VecEnv::new(n, SEED, Rules::default(), kingdom, DEFAULT_TURN_LIMIT).expect("n > 0");
         let mut a = check::Arrays::new(n);
         env.reset(&mut a.buffers()).unwrap();
         let (mut rng, mut ended, mut trashed) = (Rng::new(SEED), 0, 0);
@@ -1839,30 +1845,29 @@ mod tests {
         assert!(trashed > 0, "no ended game had a card in the trash");
     }
 
-    /// A card trashed by the step that ends the game counts too: P0's last card goes to the trash for
-    /// a Chapel, no card without a cost is left to buy, and the Provinces are gone.
+    /// Three piles are empty, Copper and Curse among them, so nothing is left to ask after
+    /// Chapel trashes the last card in hand, and that step ends the game.
     #[test]
-    fn a_done_row_counts_a_card_trashed_by_the_last_step() {
-        use crate::selfcheck::kit::{card, Game, Loc, P0};
-        let mut env =
-            VecEnv::new(1, SEED, Rules::default(), Box::new(random_kingdoms()), DEFAULT_TURN_LIMIT).expect("n > 0");
-        let mut a = check::Arrays::new(1);
-        env.reset(&mut a.buffers()).unwrap();
+    fn a_done_row_has_the_card_trashed_by_the_step_that_ended_the_game() {
+        use crate::selfcheck::kit::{card, id, Game, P0};
         let mut g = Game::new(&["Chapel"]);
-        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::COPPER; 5], &[], &[]);
-        for c in [id::COPPER, id::CURSE, id::PROVINCE] {
-            g.drain(c, g.count(Loc::Supply, c));
-        }
+        g.drain(id::COPPER, 46);
+        g.drain(id::CURSE, 10);
+        g.drain(id::DUCHY, 8);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE], &[id::ESTATE; 5], &[], &[]);
         g.action_phase();
         g.play(id::CHAPEL);
-        let kinds = Kinds::of(&g.s.observe(P0));
-        let estate = kinds.as_slice().iter().position(|&c| c == id::ESTATE).expect("a kind of every game");
-        let before = i16::from(g.s.observe(P0).known(Zone::Trash, id::ESTATE));
-        let offered = Offered::of(&g.s.legal());
-        let row = &mut env.rows[0];
-        (row.state, row.kinds, row.offered) = (g.s, kinds, offered);
-        env.step(&[u16::from(card(id::ESTATE).index())], &mut a.buffers()).unwrap();
-        assert_eq!((a.done[0], a.ended_trash[estate]), (true, before + 1));
+        let kingdom = Box::new(FixedKingdom(Kingdom::from_names(&["Chapel"], &[]).expect("a kingdom")));
+        let mut env = VecEnv::new(1, SEED, Rules::default(), kingdom, DEFAULT_TURN_LIMIT).expect("n > 0");
+        let mut a = check::Arrays::new(1);
+        env.reset(&mut a.buffers()).unwrap();
+        env.rows[0].state = g.s;
+        env.rows[0].offered = Offered::of(&g.s.legal());
+        let slot = env.rows[0].kinds.as_slice().iter().position(|&c| c == id::ESTATE).expect("the Estate pile");
+        let earlier = g.s.observe(Player::P0).known(Zone::Trash, id::ESTATE);
+        env.step(&[card(id::ESTATE).index() as u16], &mut a.buffers()).unwrap();
+        assert_eq!(env.ended().len(), 1, "the game is over");
+        assert_eq!(a.ended_trash[slot], i16::from(earlier) + 1);
     }
 
     /// Rows of games cut at the turn limit carry the mark and no result, so none is a win, a loss
@@ -2139,13 +2144,13 @@ mod tests {
         }
     }
 
-    /// `VecEnv::reset` refuses a game of more than the 320 cards a row can encode, with the
-    /// capacity error naming the game, and accepts one of 320. No game of the engine's cards is
-    /// that large (`setup::test_only`), and this kingdom's holds 286, so the test adds Coppers to
-    /// the Copper pile: 34 make 320, 35 make 321.
+    /// `VecEnv::reset` refuses a game of more than the 832 cards a row can encode, with the
+    /// capacity error naming the game, and accepts one of 832. No game of the engine's cards is
+    /// that large (`setup::test_only`), and this kingdom's holds 286, so the test adds 546 cards,
+    /// and then 547, to its piles.
     #[test]
-    fn reset_refuses_a_game_of_more_than_320_cards_with_the_capacity_error() {
-        use crate::setup::{test_only::ExtraCopper, Kingdom, SetupError};
+    fn reset_refuses_a_game_of_more_cards_than_a_row_holds_with_the_capacity_error() {
+        use crate::setup::{test_only::ExtraCards, Kingdom, SetupError};
         let piles = [
             "Possession",
             "Village",
@@ -2163,15 +2168,15 @@ mod tests {
         let mut e =
             VecEnv::new(2, SEED, Rules::default(), Box::new(Fixed(kingdom)), DEFAULT_TURN_LIMIT).expect("n > 0");
         {
-            let _copper = ExtraCopper::add(34);
-            assert_eq!(e.reset(&mut a.buffers()), Ok(()), "320 cards");
+            let _more = ExtraCards::add(546);
+            assert_eq!(e.reset(&mut a.buffers()), Ok(()), "832 cards");
         }
-        let _copper = ExtraCopper::add(35);
-        let what = "cards in the game that a row of encoding version 3 can encode";
+        let _more = ExtraCards::add(547);
+        let what = "cards in the game that a row of encoding version 4 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
-            Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 321, max: 320 } }),
-            "321 cards"
+            Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 833, max: 832 } }),
+            "833 cards"
         );
     }
 

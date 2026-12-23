@@ -56,7 +56,7 @@ def rows(g: dm.Game):
 
 
 def test_the_encoding_names_the_landscape_fields():
-    assert dm.ENCODING_VERSION == 3
+    assert dm.ENCODING_VERSION == 4
     names = list(layout.FIELDS)
     for name in ("debt", "landscapes", "mouse", "inherited_bought", "inherited_card"):
         assert name in names
@@ -67,7 +67,7 @@ def test_the_encoding_names_the_landscape_fields():
     assert layout.ZONES[-2:] == ["possessed_trash0", "possessed_trash1"]
     assert sum(f.length for f in layout.FIELDS.values()) == dm.OBS_LEN
     first = rows(build(1))[0]
-    assert first.shape == (dm.OBS_LEN,) and field(first, "version") == 3
+    assert first.shape == (dm.OBS_LEN,) and field(first, "version") == 4
 
 
 def test_a_game_with_overlord_the_way_and_the_event_runs_to_its_end_from_python():
@@ -80,7 +80,7 @@ def test_a_game_with_overlord_the_way_and_the_event_runs_to_its_end_from_python(
                 break
             actor = g.decision[0]
             obs, mask = g.observe(actor)
-            assert obs.shape == (dm.OBS_LEN,) and field(obs, "version") == 3
+            assert obs.shape == (dm.OBS_LEN,) and field(obs, "version") == 4
             assert list(field(obs, "landscapes")) == sorted(dm.card_number(c) for c in (WAY, EVENT)) + [-1] * 4
             assert field(obs, "mouse") == dm.card_number(MOUSE)
             debts += int(field(obs, "debt").any())
@@ -152,7 +152,7 @@ def test_the_batch_environment_names_landscapes_and_steps_them():
     done = 0
     for _ in range(600):
         assert batch.obs.shape == (8, dm.OBS_LEN)
-        assert (field(batch.obs, "version") == 3).all()
+        assert (field(batch.obs, "version") == 4).all()
         assert (field(batch.obs, "mouse") == dm.card_number(MOUSE)).all()
         assert (field(batch.obs, "landscapes")[:, 0] == dm.card_number(EVENT)).all()
         batch = env.step(policy(batch.obs, batch.mask))
@@ -183,3 +183,22 @@ def test_no_setup_message_states_a_maximum_of_zero():
     for landscapes, mouse in (([WAY], MOUSE), ([EVENT], None), ([WAY, EVENT], MOUSE)):
         dm.VecEnv(2, 1, KINGDOM, landscapes=landscapes, mouse=mouse).reset()
         dm.Game(KINGDOM, 1, landscapes=landscapes, mouse=mouse)
+
+
+def test_each_plain_way_is_offered_and_its_game_runs_to_the_end_from_python():
+    ways = ("Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep",
+            "Way of the Squirrel")
+    for way in ways:
+        g = dm.Game(KINGDOM, 7, landscapes=[way], auto_single=False)
+        policy = Uniform(7)
+        used = 0
+        for _ in range(20000):
+            if g.over:
+                break
+            actor = g.decision[0]
+            kind, asker, step = g.decision[2:]
+            _, mask = g.observe(actor)
+            choice = int(policy(None, mask[None])[0])
+            used += int(kind == 0 and step == WAY_CHOICE_STEP and choice != dm.STOP)
+            g.step(choice)
+        assert used > 0, way

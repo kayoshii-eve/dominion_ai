@@ -8,8 +8,8 @@ use crate::card::{Fired, Me, This};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
-use crate::ids::{CardId, Player, Slot, Types};
-use crate::state::{Inline, Pending, State, STACK_CAP};
+use crate::ids::{CardId, Cost, Player, Slot, Types};
+use crate::state::{Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
     Treasures, TurnKind, When, Window,
@@ -122,10 +122,15 @@ pub(crate) struct Auto {
     pub decision: Decision,
     pub choice: Choice,
     pub turn: TurnKind,
+    /// The number of the turn it was asked in: one step can end a turn and start the next.
+    pub number: u16,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
-    /// The types and the cost of the card the choice names.
-    pub card: Option<(Types, crate::Cost)>,
+    /// The types and the cost the card the choice names had when it was asked (`State::named`): the
+    /// state after the step may be in the next turn.
+    pub card: Option<(Types, Cost)>,
+    /// The plays of its turn before it.
+    pub plays: u16,
 }
 
 /// Highest values seen at a flush: the frame stack, pending entries, live and pinned in-play
@@ -197,7 +202,7 @@ struct Deferred {
     owner: Player,
     host: Option<PlayRef>,
     when: When,
-    next_turn: bool,
+    policy: Policy,
     /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
     frame: Option<Frame>,
 }
@@ -345,7 +350,7 @@ impl Steps {
     /// repeated by a card that is not in play loses them at the end of the turn (the supplied
     /// page on the February 2025 errata). Entries for this turn stay; they expire with it.
     pub(crate) fn drop_lasting(&mut self) {
-        for d in self.deferred.drain_in_order().filter(|d| !d.next_turn).collect::<Vec<_>>() {
+        for d in self.deferred.drain_in_order().filter(|d| d.policy.life != Life::NextStart).collect::<Vec<_>>() {
             self.deferred.push(d);
         }
     }
@@ -355,10 +360,10 @@ impl Steps {
         owner: Player,
         host: Option<PlayRef>,
         when: When,
-        next_turn: bool,
+        policy: Policy,
         frame: Option<CardFrame>,
     ) {
-        self.deferred.push(Deferred { owner, host, when, next_turn, frame: frame.map(Frame::Card) });
+        self.deferred.push(Deferred { owner, host, when, policy, frame: frame.map(Frame::Card) });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -376,7 +381,7 @@ impl Steps {
         self.flush_planned(&mut s.stack);
         if self.deferred.len() > 0 {
             for d in self.deferred.drain_in_order() {
-                s.pending.add(d.owner, d.when, d.next_turn, d.host, d.frame);
+                s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
             }
         }
         if let Some(m) = &mut self.measure {
@@ -539,6 +544,7 @@ impl Holds for EngineFrame {
             | EngineFrame::CleanupDiscard
             | EngineFrame::SetPhase(_)
             | EngineFrame::PlayAll(_)
+            | EngineFrame::Marks(_)
             | EngineFrame::Looked { player: _, n: _ }
             | EngineFrame::ActionPhase(ActionPhase { player: _ })
             | EngineFrame::Treasures(Treasures { player: _ })
@@ -561,6 +567,11 @@ impl Holds for EngineFrame {
                 // A card played where it lies is a Supply pile's top card, which every player sees.
                 About::Moved(_) | About::InPlace(_) | About::Nothing => {}
             },
+            EngineFrame::WindowEach { when, player: _, card: _, n: _, more: _ } => {
+                if *when == When::Discard {
+                    v.unreached("the card of a discard window")
+                }
+            }
             EngineFrame::Fire(source) => match source {
                 Source::Card(_) => v.unreached("a fired source's card"),
                 // The card a gain or trash moved: public.
@@ -592,6 +603,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TrashFromDeck { player: _, i: _ }
         | Step::DiscardTop { player: _, n: _ }
         | Step::TrashTop { player: _, n: _ }
+        | Step::DiscardFromTop { player: _, positions: _ }
+        | Step::TrashHand { player: _ }
         | Step::PutBack { player: _ }
         | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
@@ -618,7 +631,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         }
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
-        Step::Gain { player: _, card: _, to: _, own: _ } => {}
+        Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
         // Every player was shown the card where it lies.
         Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),
@@ -630,6 +643,9 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardToDeck { player: _, card: _ }
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
         | Step::SetAside { player: _, card: _ }
+        | Step::HandToTavern { player: _, card: _ }
+        | Step::AsideToHand { player: _, card: _ }
+        | Step::AsideToDeck { player: _, card: _, shown: _ }
         | Step::PlaceKnown { player: _, card: _, at: _, end: _ }
         | Step::ToMat { player: _, card: _, mat: _ }
         | Step::SetAsideDown { player: _, card: _, to: _ }
@@ -913,12 +929,10 @@ impl State {
                         if steps.measure.is_some() {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
-                                let (turn, play) = (self.turn.kind, self.deciding_play());
-                                let card = match only {
-                                    Choice::Card(c) => self.slot_of(c).map(|k| (self.types_of(k), self.cost_of(k))),
-                                    _ => None,
-                                };
-                                steps.auto.push(Auto { decision: d, choice: only, turn, play, card });
+                                let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
+                                let card = self.named(only);
+                                let plays = self.turn.played.total();
+                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card, plays });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
@@ -1444,8 +1458,8 @@ mod paths {
     fn deferred_effects_enter_the_table_in_registration_order() {
         let (mut s, _) = game(&[], &[]);
         let mut steps = Steps::new();
-        steps.defer(Player::P1, None, When::StartOfTurn, true, None);
-        steps.defer(P0, None, When::StartOfTurn, true, None);
+        steps.defer(Player::P1, None, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer(P0, None, When::StartOfTurn, Policy::NEXT_START, None);
         steps.flush(&mut s);
         let players: Vec<Player> = s.pending.entries().iter().map(|e| e.player).collect();
         assert_eq!(players, [Player::P1, P0]);

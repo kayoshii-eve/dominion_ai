@@ -1,6 +1,6 @@
 # Dark Ages のカード（2人戦で使う全種）
 
-Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Band of Misfits、Beggar、Catacombs、Hunting Grounds、Market Square、Rats、Squire の 7 種で（テストは `engine/src/cards/dark_ages/<名前>.rs` にある）、ほかの項は実装の拠り所になる。
+Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Altar、Armory、Band of Misfits、Beggar、Catacombs、Count、Forager、Hunting Grounds、Ironmonger、Junk Dealer、Market Square、Poor House、Rats、Sage、Scavenger、Squire、Storeroom、Vagrant、Wandering Minstrel で（テストは `engine/src/cards/dark_ages/<名前>.rs` にある）、ほかの項は実装の拠り所になる。
 
 ## 出典
 
@@ -395,7 +395,7 @@ Band of Misfits は 2019 年と 2025 年 2 月のエラッタで変わった。D
 ### Wandering Minstrel（コスト 4、Action、DA p.10）
 
 - 1 枚引き、Action +2。次に山札の上の 3 枚を公開し（足りなければシャッフルし、それでも足りなければある分）、Action を好きな順で山札の上に戻し、残りを捨てる。
-- 公開した札は両方が見る。戻す順は持ち主が決め、順を相手に知らせるかは Apothecary と同じ扱いにする（Q-0072）。
+- 公開した札は両方が見る。戻す順は持ち主が決め、持ち主だけが知る（Q-0072）。捨てる札は一度に捨て、どれが一番上になるかは捨て方の決まりに従う（Q-0009）。
 
 
 ## Knights（10種）

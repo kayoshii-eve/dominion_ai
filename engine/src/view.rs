@@ -49,6 +49,8 @@ pub enum Verb {
     DiscardToDeck,
     DiscardToDeckShown,
     SetAside,
+    /// A card of the open set-aside group to hand (Sage).
+    AsideToHand,
     DiscardFromDeck,
     TrashFromDeck,
     PlaceKnown,
@@ -77,6 +79,7 @@ pub enum Verb {
     /// The controller of a possessed turn looks at the possessed player's face-down cards: the
     /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
+    ToTavern,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -114,7 +117,11 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
         Move::SetAside(_) => (Verb::SetAside, All),
-        Move::DiscardFromDeck(_) => (Verb::DiscardFromDeck, All),
+        Move::ToTavern(_) => (Verb::ToTavern, All),
+        Move::AsideToHand(_) => (Verb::AsideToHand, All),
+        Move::DiscardFromDeck(_) | Move::DiscardFromTop(_) => (Verb::DiscardFromDeck, All),
+        Move::AsideToDeck(_, false) => (Verb::Topdeck, Count),
+        Move::AsideToDeck(_, true) => (Verb::RevealTopdeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
         Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
         Move::DiscardMany(_) => (Verb::DiscardTogether, Count),
@@ -246,7 +253,8 @@ pub struct Journal {
     plays_only: bool,
 }
 
-/// The multiset `a` less `b`, as card ids, in slot order.
+/// The multiset `a` less `b`, as card ids, sorted, as `merge` leaves the cards of two acts: one act
+/// that moves several cards and two acts that share them list the same.
 fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
     let mut out = Vec::new();
     for (k, n) in a.iter() {
@@ -254,6 +262,7 @@ fn less(kinds: &KindTable, a: &Counts, b: &Counts) -> Vec<CardId> {
             out.push(kinds.id_of(k));
         }
     }
+    out.sort();
     out
 }
 
@@ -296,9 +305,11 @@ impl Journal {
             }
             Move::RevealHand => less(kinds, &after.hand, &none),
             Move::RevealDiscard | Move::LookDiscard => less(kinds, &after.discard, &none),
-            Move::DiscardMany(_) | Move::Cleanup(_) | Move::DiscardAside(_) | Move::DeckToDiscard => {
-                less(kinds, &after.discard, &before.discard)
-            }
+            Move::DiscardMany(_)
+            | Move::Cleanup(_)
+            | Move::DiscardAside(_)
+            | Move::DiscardFromTop(_)
+            | Move::DeckToDiscard => less(kinds, &after.discard, &before.discard),
             Move::TrashMany(_) => {
                 let mut c = less(kinds, trash_after, trash_before);
                 c.extend(less(kinds, &after.possessed_trash, &before.possessed_trash));
@@ -492,6 +503,8 @@ fn rank(verb: Verb) -> u8 {
         Verb::Return => 34,
         Verb::LookFaceDown => 35,
         Verb::TrashThis => 36,
+        Verb::ToTavern => 37,
+        Verb::AsideToHand => 38,
     }
 }
 
@@ -718,7 +731,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 38;
+    const MOVES: usize = 43;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -762,7 +775,12 @@ mod tests {
             Move::Return(..) => 34,
             Move::LookMat(_) => 35,
             Move::LookWaiting(..) => 36,
-            Move::ShownToHand(..) => 37,
+            Move::ToTavern(_) => 37,
+            Move::AsideToHand(_) => 38,
+            Move::DiscardFromTop(_) => 39,
+            Move::AsideToDeck(_, false) => 40,
+            Move::AsideToDeck(_, true) => 41,
+            Move::ShownToHand(..) => 42,
         }
     }
 
@@ -808,6 +826,9 @@ mod tests {
             Move::DiscardToDeck(k),
             Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
+            Move::ToTavern(k),
+            Move::AsideToDeck(k, false),
+            Move::AsideToDeck(k, true),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
             Move::PlaceKnown(k, 0, 2),
@@ -828,6 +849,8 @@ mod tests {
             Move::Return(k, Group::haven(P0)),
             Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
+            Move::AsideToHand(k),
+            Move::DiscardFromTop(1),
             Move::ShownToHand(k, 2),
         ];
         let mut seen = [false; MOVES];
@@ -1136,6 +1159,29 @@ mod tests {
                 chance.journal.seen_by(viewer)
             })
             .collect()
+    }
+
+    /// Sage under Throne Room passes over an Estate and a Curse, both in the first play or one in
+    /// each: the log lists the cards discarded the same.
+    #[test]
+    fn one_act_lists_its_cards_as_two_acts_do() {
+        use crate::frame::Steps;
+        let [one, two] = [[id::ESTATE, id::CURSE, id::SILVER, id::GOLD], [id::ESTATE, id::SILVER, id::CURSE, id::GOLD]]
+            .map(|top| {
+                let mut g = Game::new(&["Sage", "Throne Room"]);
+                g.arrange(P0, &[id::THRONE_ROOM, id::SAGE], &top, &[], &[]);
+                g.action_phase();
+                g.play(id::THRONE_ROOM);
+                let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+                g.s.step_with(card(id::SAGE), &mut watched, &mut Steps::measuring()).expect("legal");
+                let log = watched.journal.seen_by(P1);
+                let discarded = log.into_iter().find_map(|e| match e {
+                    Entry::Moved { verb: Verb::DiscardAside, cards, .. } => Some(cards),
+                    _ => None,
+                });
+                discarded.expect("two cards passed over")
+            });
+        assert_eq!((one.len(), &one), (2, &two));
     }
 
     /// The three steps of the order rule (`sort_moved`): Throne Room on Village, Throne Room on

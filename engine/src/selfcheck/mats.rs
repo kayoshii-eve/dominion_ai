@@ -9,7 +9,7 @@ use crate::card::{Me, This};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
-use crate::state::State;
+use crate::state::{Life, State};
 use crate::turn::TurnKind;
 use crate::view::{Entry, Verb};
 use crate::zones::{Group, Loc};
@@ -61,27 +61,43 @@ const MAT: Asker = Asker::Card(id::NATIVE_VILLAGE);
 const HOLD: Asker = Asker::Card(id::HAVEN);
 const RETURN: u8 = 2;
 
-/// The cards whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
-/// Treasure Map's copy is trashed.
-const TRASH_ONE: [CardId; 18] = [
-    id::RATS,
-    id::REMODEL,
-    id::SALVAGER,
-    id::RATCATCHER,
-    id::APPRENTICE,
-    id::TRANSMUTE,
-    id::THE_FLAMES_GIFT,
-    id::SPICE_MERCHANT,
-    id::DEVELOP,
-    id::JACK_OF_ALL_TRADES,
-    id::UPGRADE,
-    id::REPLACE,
-    id::SACRIFICE,
-    id::RITUAL,
-    id::ADVANCE,
-    id::HIDEOUT,
-    id::OLD_WITCH,
-    id::RICE_BROKER,
+/// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
+/// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
+const TRASH_ONE: [(CardId, u8); 34] = [
+    (id::REMODEL, 0),
+    (id::SALVAGER, 0),
+    (id::RATCATCHER, 0),
+    (id::APPRENTICE, 0),
+    (id::TRANSMUTE, 0),
+    (id::THE_FLAMES_GIFT, 0),
+    (id::SCRAP, 0),
+    (id::MAROON, 0),
+    (id::CRUCIBLE, 0),
+    (id::ROPE, 1),
+    (id::ENLARGE, 0),
+    (id::ENLARGE, 3),
+    (id::TRADE, 0),
+    (id::AMULET, 2),
+    (id::TRANSMOGRIFY, 0),
+    (id::RATS, 1),
+    (id::SPICE_MERCHANT, 0),
+    (id::DEVELOP, 0),
+    (id::JACK_OF_ALL_TRADES, 2),
+    (id::UPGRADE, 0),
+    (id::REPLACE, 0),
+    (id::SACRIFICE, 0),
+    (id::RITUAL, 1),
+    (id::ADVANCE, 0),
+    (id::ALTAR, 0),
+    (id::FORAGER, 0),
+    (id::JUNK_DEALER, 0),
+    (id::EXPAND, 0),
+    (id::BISHOP, 0),
+    (id::BISHOP, 1),
+    (id::REMAKE, 0),
+    (id::HIDEOUT, 0),
+    (id::OLD_WITCH, 0),
+    (id::RICE_BROKER, 0),
 ];
 
 /// Where a run of a Treasure Map's acts stands in the log.
@@ -104,8 +120,9 @@ pub(super) struct MatRecord {
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
     haven: [Cards; Player::COUNT],
-    /// The most of them that may have none: a Throne Room that is not in play itself picked a
-    /// Haven, and the second play's effect is lost (Q-0020); two cards when Reckless.
+    /// The most of them that may have none: a Throne Room or King's Court that is not in play
+    /// itself picked a Haven, and the effects after the first play's are lost (Q-0020); two cards a
+    /// play when Reckless.
     may_strand: [i32; Player::COUNT],
     /// How far the Treasure Map play in progress has got: a decision may come between its two
     /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
@@ -134,13 +151,16 @@ impl MatRecord {
     /// `play`: the play whose instructions asked `d`.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
         let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
-        if in_place && d.kind.asker == Asker::Card(id::THRONE_ROOM) && c == Choice::Card(id::HAVEN) {
-            self.may_strand[d.subject.index()] += 2;
+        let again = match d.kind.asker {
+            Asker::Card(id::THRONE_ROOM) => 1,
+            Asker::Card(id::KINGS_COURT) => 2,
+            _ => 0,
+        };
+        if in_place && c == Choice::Card(id::HAVEN) {
+            self.may_strand[d.subject.index()] += 2 * again;
         }
-        // Jack of All Trades' trash is its third pause; the others trash at their first.
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
-            && matches!(d.kind.asker, Asker::Card(by)
-                if TRASH_ONE.contains(&by) && super::TRASHING.contains(&(by, d.kind.step)));
+            && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&(by, d.kind.step)));
         if [PUT, MAT, HOLD].contains(&d.kind.asker) || trashes_a_map {
             self.chosen.push((d.kind.asker, d.kind.step, d.subject, c));
         }
@@ -263,8 +283,10 @@ impl MatRecord {
                 return Some(format!("{p:?}'s {name} hold {there:?}, {held:?} by the choices and the log"));
             }
         }
-        let waits = |e: &&crate::state::PendingEffect| {
-            e.player == p && e.next_turn && matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN)
+        let waits = |e: &&crate::state::Listener| {
+            e.player == p
+                && e.policy.life == Life::NextStart
+                && matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN)
         };
         let to_come: i32 = s.pending.entries().iter().filter(waits).map(|e| i32::from(e.count)).sum();
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));
@@ -376,5 +398,27 @@ fn left_play(e: &Entry) -> Option<CardId> {
     match e {
         Entry::Moved { verb: Verb::LeavePlay | Verb::TrashThis, cards, .. } => cards.first().copied(),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A decision that trashes one card from a hand stands in both lists. Left out of
+    /// `TRASH_ONE` are those of `TRASHING` that cannot trash a Treasure Map by itself from a
+    /// hand: Bandit's and Lookout's looked-at cards, the sets of Chapel, Steward, Trading Post and Sea Trade,
+    /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure, and Salt the Earth's card of the Supply.
+    #[test]
+    fn the_two_lists_of_trashing_decisions_agree() {
+        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE];
+        let apart = [
+            &sets[..],
+            &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA, id::SALT_THE_EARTH, id::FORGE],
+        ]
+        .concat();
+        for t in super::super::TRASHING {
+            assert_eq!(TRASH_ONE.contains(&t), !apart.contains(&t.0), "{} step {}", t.0.name(), t.1);
+        }
     }
 }

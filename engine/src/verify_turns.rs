@@ -27,7 +27,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Frame, Paused, Steps};
 use crate::ids::{id, info, CardId, Player, Slot, Types};
 use crate::setup::Kingdom;
-use crate::state::{Rules, State};
+use crate::state::{Life, Rules, State};
 use crate::turn::{ActionPhase, EngineFrame, GainTo, Phase, TurnKind, When};
 use crate::zones::{Loc, Move};
 
@@ -576,8 +576,7 @@ impl Run {
 
     /// Copies of `p`'s draws at the start of its next turn still waiting (Caravan).
     fn start_draws_waiting(&self, p: Player) -> u16 {
-        let waiting =
-            |e: &&crate::state::PendingEffect| e.player == p && e.when == When::StartOfTurn && e.frame.is_some();
+        let waiting = |e: &&crate::state::Listener| e.player == p && e.when == When::StartOfTurn && e.frame.is_some();
         self.s.pending.entries().iter().filter(waiting).map(|e| e.count).sum()
     }
 
@@ -1235,7 +1234,9 @@ fn node_key(n: &Node, cfg: &Config) -> Key {
             .pending
             .entries()
             .iter()
-            .map(|e| [e.player.0 as i32, e.next_turn as i32, e.frame.is_some() as i32, e.count as i32])
+            .map(|e| {
+                [e.player.0 as i32, (e.policy.life == Life::NextStart) as i32, e.frame.is_some() as i32, e.count as i32]
+            })
             .collect();
         pending.sort();
         pending.dedup();
