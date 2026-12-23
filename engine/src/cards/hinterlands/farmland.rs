@@ -146,4 +146,18 @@ mod tests {
         let asked = g.asks().map(|a| (a.0, a.1));
         assert_ne!(asked, Some((P1, Asker::Card(id::FARMLAND))), "the gain is the possessor's");
     }
+
+    /// The one card two dearer is out: the Gold is trashed all the same.
+    #[test]
+    fn with_the_fitting_pile_empty_the_card_is_still_trashed() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::GOLD], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Buy);
+        g.drain(id::PROVINCE, g.count(Loc::Supply, id::PROVINCE));
+        g.add_coins(6);
+        g.set_buys(2);
+        g.step(card(id::FARMLAND));
+        assert_eq!((g.count(Loc::Trash, id::GOLD), g.size(Loc::Discard(P0))), (1, 1));
+    }
 }

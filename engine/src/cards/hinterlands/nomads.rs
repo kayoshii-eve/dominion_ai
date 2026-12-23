@@ -93,4 +93,27 @@ mod tests {
         g.step(card(id::NOMADS));
         assert_eq!((g.coins(), g.count(Loc::Discard(P0), id::NOMADS)), (0, 1));
     }
+
+    /// The possessed player trashes in their own turn, so the coins are the turn's.
+    #[test]
+    fn trashed_in_a_possessed_turn_it_pays_that_turn() {
+        let mut g = possessed(&PILES, &[id::CHAPEL, id::NOMADS], &[id::COPPER; 8]);
+        g.play(id::CHAPEL);
+        g.step(card(id::NOMADS));
+        g.close(id::CHAPEL);
+        assert_eq!(g.coins(), 2);
+    }
+
+    /// Two trashed at once pay each.
+    #[test]
+    fn two_trashed_together_pay_four() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::CHAPEL, id::NOMADS, id::NOMADS], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.play(id::CHAPEL);
+        g.step(card(id::NOMADS));
+        g.step(card(id::NOMADS));
+        g.close(id::CHAPEL);
+        assert_eq!((g.coins(), g.count(Loc::Trash, id::NOMADS)), (4, 2));
+    }
 }

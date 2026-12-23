@@ -127,4 +127,31 @@ mod tests {
     fn the_card_drawn_is_hidden_from_the_other_player() {
         alike(P1, drawing(&PILES, id::BORDER_VILLAGE, 1), 1, playing(&[id::BORDER_VILLAGE]));
     }
+
+    /// With every pile of cheaper cards empty the gain asks nothing and the empty piles end the game:
+    /// the discard pile holds it and the Copper played.
+    #[test]
+    fn with_no_cheaper_card_it_gains_alone() {
+        let mut g = buying(6);
+        for c in [id::COPPER, id::SILVER, id::ESTATE, id::DUCHY, id::CURSE] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        for c in [id::HIGHWAY, id::NOMADS, id::LOST_CITY, id::PORT] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        g.step(card(id::BORDER_VILLAGE));
+        let discard = [id::BORDER_VILLAGE, id::COPPER].map(|c| g.count(Loc::Discard(P0), c));
+        assert_eq!((discard, g.asks()), ([1, 1], None));
+    }
+
+    #[test]
+    fn it_draws_through_a_shuffle_and_with_nothing_to_draw() {
+        for (discard, drawn) in [(&[id::SILVER][..], 1), (&[], 0)] {
+            let mut g = Game::new(&PILES);
+            g.arrange(P0, &[id::BORDER_VILLAGE, id::LOST_CITY], &[], &[], discard);
+            g.action_phase();
+            g.play(id::BORDER_VILLAGE);
+            assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (1 + drawn, 2));
+        }
+    }
 }

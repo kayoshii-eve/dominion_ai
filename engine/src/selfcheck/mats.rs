@@ -450,7 +450,7 @@ mod tests {
     /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure, and Salt the Earth's card of the Supply.
     #[test]
     fn the_two_lists_of_trashing_decisions_agree() {
-        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE];
+        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE, id::SOUK];
         let apart = [
             &sets[..],
             &[

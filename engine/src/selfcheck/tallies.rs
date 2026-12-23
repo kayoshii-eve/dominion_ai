@@ -182,7 +182,7 @@ impl Tallies {
     ) -> Option<String> {
         let followed = self.follow(before, s, d, c, log);
         let gained = self.may_gain(before, d, c, log);
-        let counted = self.counted(judged, before, s, d, c);
+        let counted = self.counted(judged, before, s, d, c, log);
         followed.or(gained).or(counted)
     }
 
@@ -368,7 +368,15 @@ impl Tallies {
         over.then(|| self.open.take()).flatten().and_then(|f| f.close(curses))
     }
 
-    fn counted(&mut self, judged: Option<Judged>, before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    fn counted(
+        &mut self,
+        judged: Option<Judged>,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+    ) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let trading = next == Some((Asker::Card(id::SEA_TRADE), 0));
         let played = match (d.kind.asker, c) {
@@ -445,7 +453,8 @@ impl Tallies {
             }
         }
         hand += draws.min(left);
-        let want = (hand, actions, buys, coins);
+        let gave = super::villages::gave(before, s, log);
+        let want = (hand, actions, buys, coins.saturating_add_signed(gave as i16));
         let has = counters(s, p);
         (has != want)
             .then(|| format!("{}: hand, Actions, Buys and coins {has:?}, {want:?} by the count", j.card.name()))

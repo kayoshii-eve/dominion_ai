@@ -182,4 +182,29 @@ mod tests {
         g.step(card(id::INN));
         assert_eq!(g.asks().map(|a| (a.0, a.1)), Some((P0, Asker::Card(id::INN))));
     }
+
+    /// One card in the deck, then the discard pile shuffled for the second.
+    #[test]
+    fn it_draws_its_second_card_through_a_shuffle() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::INN, id::ESTATE], &[id::GOLD], &[], &[id::SILVER; 3]);
+        g.action_phase();
+        g.play(id::INN);
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 2, 0));
+        assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 1]);
+    }
+
+    /// With no deck, the Inn alone becomes it.
+    #[test]
+    fn gained_with_an_empty_deck_it_makes_one() {
+        let mut g = Game::new(&PILES);
+        g.buy_phase(P0, &[id::COPPER]);
+        g.arrange(P0, &[], &[], &[], &[]);
+        g.add_coins(4);
+        g.set_buys(2);
+        g.step(card(id::INN));
+        g.step(card(id::INN));
+        g.close(id::INN);
+        assert_eq!((g.count(Loc::Deck(P0), id::INN), g.size(Loc::Discard(P0))), (1, 0));
+    }
 }

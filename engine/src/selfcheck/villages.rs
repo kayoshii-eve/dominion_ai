@@ -1,16 +1,23 @@
 //! The self-check's record of what the cards of pool 63 give and gain, written out here apart from
 //! the cards (`docs/rules/cards/hinterlands.md`, `docs/rules/cards/intrigue.md`): the counters
-//! after a play, the coins of Mining Village and Nomads, and which cards Border Village, Farmland
-//! and Inn may pick. Bridge's and Highway's cost cut is `TurnCounts`.
+//! and the draws after a play, the coins of Mining Village and Nomads (`gave`, which the other
+//! records that compare coins read too), which cards Border Village, Farmland and Inn may pick, and
+//! that Inn's picks go into a shuffled deck. Bridge's and Highway's cost cut is `TurnCounts`, the
+//! own triggers `TriggerRecord`, Farmland's points `recount`.
+//!
+//! Not judged: a step that ends its turn (the counters are the next turn's), a play in the same
+//! step as a card not named in `play_gives`, and the first pass of a Reckless Mining Village or Inn,
+//! whose second one may or may not follow in the step.
 
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{chooses_way, mate_left, ran_on, reckless_pile};
 
 /// Cards whose questions end in no coins but those of the card gained or trashed.
 const COINLESS: [CardId; 8] =
@@ -28,7 +35,8 @@ pub(super) struct VillageRecord {
 
 impl VillageRecord {
     pub(super) fn reads_moves(s: &State) -> bool {
-        [id::BORDER_VILLAGE, id::MINING_VILLAGE, id::NOMADS].iter().any(|&c| s.slot_of(c).is_some())
+        let cards = [id::BORDER_VILLAGE, id::BRIDGE, id::FARMLAND, id::INN, id::MINING_VILLAGE, id::NOMADS, id::SOUK];
+        cards.iter().any(|&c| s.slot_of(c).is_some())
     }
 
     /// A choice, the run loop's own too. `s`: the state before the step; `named`: the types and
@@ -63,6 +71,9 @@ impl VillageRecord {
         c: Choice,
         log: &[Entry],
     ) -> Option<String> {
+        if !Self::reads_moves(s) {
+            return None;
+        }
         if let Some(wrong) = self.wrong.take() {
             return Some(wrong);
         }
@@ -78,23 +89,27 @@ impl VillageRecord {
                 return Some(wrong);
             }
         }
-        self.required(s)
+        inn_shuffles(s, d, c, log).or_else(|| self.required(before, s))
     }
 
-    /// Both picks are required while a card fits. Read once the turn's own decision is back.
-    fn required(&mut self, s: &State) -> Option<String> {
+    /// Both picks are required while a card fits. Read once the turn's own decision is back. A step
+    /// that ended the turn took its cost cuts along, and can have put cards back on their piles:
+    /// the costs, and the piles that were empty, are then those before it.
+    fn required(&mut self, before: &State, s: &State) -> Option<String> {
         let settled = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         if !settled && s.status().over().is_none() {
             return None;
         }
         let (gained, picked) = (std::mem::take(&mut self.gained), std::mem::take(&mut self.picked));
         let two_more = self.two_more.take();
+        let at = if s.turn.number == before.turn.number { s } else { before };
         let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
-            let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0);
-            kinds.any(|k| fits(s.cost_of(k), s.id(k)))
+            let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
+            let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));
+            kinds.any(|k| fits(at.cost_of(k), s.id(k)))
         };
         if gained > picked {
-            let limit = s.slot_of(id::BORDER_VILLAGE).map(|k| s.cost_of(k))?;
+            let limit = s.slot_of(id::BORDER_VILLAGE).map(|k| at.cost_of(k))?;
             if pile(&|cost, _| cost.lt(limit)) {
                 return Some(format!("{gained} Border Villages gained gave {picked} cards"));
             }
@@ -104,75 +119,202 @@ impl VillageRecord {
     }
 }
 
-/// Actions, Buys and coins after a step of one of these cards: a play that asks nothing, the
-/// answer of Mining Village, or a gain or trash of Nomads in a step that gives no other coins.
-fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-    let coins = i64::from(before.turn.coins);
-    let got = i64::from(s.turn.coins);
-    if d.kind.asker == Asker::Card(id::MINING_VILLAGE) {
-        let trashed = log.iter().any(
-            |e| matches!(e, Entry::Moved { verb: Verb::TrashThis, cards, .. } if cards.contains(&id::MINING_VILLAGE)),
-        );
-        let want = coins + 2 * i64::from(trashed);
-        return (got != want).then(|| format!("{got} coins after Mining Village, {want} by the trash"));
-    }
-    let played = log.iter().any(|e| matches!(e, Entry::Played { .. }));
-    let nomads: usize = log
-        .iter()
-        .filter_map(|e| match e {
-            Entry::Moved { player, verb: Verb::Gain | Verb::Trash | Verb::TrashTogether, cards, .. }
-                if *player == before.turn.player =>
-            {
-                Some(cards.iter().filter(|&&c| c == id::NOMADS).count())
-            }
-            _ => None,
-        })
-        .sum();
-    let paid = match (d.kind.asker, c) {
-        (Asker::Turn(Phase::Buy), Choice::Card(card)) if !info(card).types.has(Types::EVENT) => {
-            before.slot_of(card).map(|k| i64::from(before.cost_of(k).coins))
-        }
-        (Asker::Card(by), _) if COINLESS.contains(&by) => Some(0),
-        _ => None,
-    };
-    if let Some(paid) = paid.filter(|_| nomads > 0 && !played) {
-        let want = coins - paid + 2 * nomads as i64;
-        return (got != want).then(|| format!("{got} coins after {nomads} Nomads gained or trashed, {want} due"));
-    }
-    plays(before, s, d, c, log)
-}
-
-fn plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-    let Choice::Card(card) = c else { return None };
-    let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
-    let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
-    let counted = [id::BRIDGE, id::NOMADS, id::SOUK].contains(&card);
-    if !(direct || repeated) || !counted || before.has_way() || reckless_pile(before) == Some(card) {
+/// Inn's answer after its gain: the Action picked goes onto the deck, shown, and the stop shuffles.
+fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    if (d.kind.asker, d.kind.step) != (Asker::Card(id::INN), 1) || c == Choice::PAY_DEBT {
         return None;
     }
-    let mut entries = log.iter().filter(|e| matches!(e, Entry::Played { .. })).peekable();
-    entries.peek()?;
-    let mut n = 0u8;
-    for e in entries {
-        if !matches!(e, Entry::Played { card: c, .. } if *c == card) {
+    // The shuffle takes in the cards its player has set aside.
+    if s.size(Loc::Aside(d.subject)) > 0 {
+        return Some("Inn asked with cards set aside".to_string());
+    }
+    let first = log.iter().find_map(|e| match e {
+        Entry::Moved { player, verb, cards, .. } if *player == d.subject => Some((*verb, cards.as_slice())),
+        _ => None,
+    });
+    let did = match (c, first) {
+        (Choice::Card(card), Some((Verb::DiscardToDeckShown, cards))) => cards == [card],
+        // The log has no entry for the shuffle: nobody knows a card of the deck, unless the step
+        // went on to move or show some.
+        (Choice::Stop, None) => (0..5).all(|i| s.known_top(d.subject, i).is_none()),
+        (Choice::Stop, Some(_)) => true,
+        _ => false,
+    };
+    (!did).then(|| format!("Inn: {c:?} answered and {first:?} followed"))
+}
+
+/// The coins the step from `before` to `s` owes the turn's player for Nomads gained or trashed and
+/// for a Mining Village its own offer trashed, wherever the step stopped: those of the cards that
+/// `log` shows moved, less what a window still holds back, and what one held back before.
+pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> i64 {
+    let moved: usize = log
+        .iter()
+        .map(|e| match e {
+            Entry::Moved { player, verb, cards, .. } if *player == before.turn.player => {
+                let pays = |c: CardId| match verb {
+                    Verb::Gain | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => c == id::NOMADS,
+                    Verb::TrashThis => c == id::NOMADS || c == id::MINING_VILLAGE,
+                    _ => false,
+                };
+                cards.iter().filter(|&&c| pays(c)).count()
+            }
+            _ => 0,
+        })
+        .sum();
+    2 * moved as i64 + held_back(before) - held_back(s)
+}
+
+/// The coins of `gave` whose card has moved and whose window still asks something first.
+fn held_back(s: &State) -> i64 {
+    let asking = s.decision().map(|d| d.kind.asker);
+    let stack = s.stack.as_slice();
+    let waits = |(i, f): (usize, &Frame)| match f {
+        Frame::Engine(EngineFrame::Window(w)) => match w.about {
+            About::Moved(m) => m.own && s.id(m.card) == id::NOMADS && m.by.player() == s.turn.player,
+            _ => false,
+        },
+        // Below another frame it is the one that waits for the trash.
+        Frame::Card(c) => {
+            c.card_id() == id::MINING_VILLAGE && !(i + 1 == stack.len() && asking == Some(Asker::Card(c.card_id())))
+        }
+        _ => false,
+    };
+    2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as i64
+}
+
+/// The Debt of both players.
+fn debt(s: &State) -> i64 {
+    s.tokens.iter().map(|t| i64::from(t.debt)).sum()
+}
+
+/// What one pass of a card's instructions gives before it asks anything: Actions, Buys, coins and
+/// cards drawn, by its text. `held`: the hand it counts. `None` for a card not written out here.
+fn play_gives(card: CardId, held: i64, coins: i64) -> Option<[i64; 4]> {
+    Some(match card {
+        id::BRIDGE => [0, 1, 1, 0],
+        id::NOMADS => [0, 1, 2, 0],
+        id::SOUK => [0, 1, (coins + 7 - held).max(0) - coins, 0],
+        id::MINING_VILLAGE | id::BORDER_VILLAGE => [2, 0, 0, 1],
+        id::INN => [2, 0, 0, 2],
+        id::THRONE_ROOM | id::KINGS_COURT => [0; 4],
+        id::ROYAL_CARRIAGE => [1, 0, 0, 0],
+        _ => return None,
+    })
+}
+
+/// Whether no card around the decision of `s` gives coins once it goes on, and a window that asks
+/// is one of a gain, a trash or a call.
+fn no_coins_around(s: &State, c: Choice) -> bool {
+    let coinless = |card: CardId| COINLESS.contains(&card) || card == id::MINING_VILLAGE;
+    s.stack.as_slice().iter().all(|f| match f {
+        Frame::Card(f) => coinless(f.card_id()),
+        Frame::Engine(EngineFrame::Playing { me, follow, .. }) => *follow == 0 || coinless(s.id(me.card())),
+        Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
+            *plays_left == 0 || coinless(s.id(me.card()))
+        }
+        Frame::Engine(EngineFrame::Window(w)) => {
+            matches!(w.when, When::Gain | When::Trash) || c == Choice::Card(id::ROYAL_CARRIAGE)
+        }
+        Frame::Engine(EngineFrame::Step(Step::Counter(_))) => false,
+        _ => true,
+    })
+}
+
+/// The cards whose instructions run in the step that answered `d` with `c`, each with whether it
+/// left the hand in the step. In a game with a Way an Action played waits for its Way choice, and
+/// runs in the step that declines the Way.
+fn run_in(before: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Vec<(CardId, bool)>> {
+    let mut run = Vec::new();
+    if (d.kind.step, c) == (2, Choice::Stop) && matches!(d.kind.asker, Asker::Turn(_)) {
+        run.push((before.id(chooses_way(before)?), false));
+    }
+    for e in log {
+        let Entry::Played { card, how, .. } = e else { continue };
+        // A call puts the Carriage into play and plays the other card again.
+        if (d.kind.step, c, *card) == (1, Choice::Card(id::ROYAL_CARRIAGE), id::ROYAL_CARRIAGE) {
+            continue;
+        }
+        if !before.has_way() {
+            run.push((*card, *how == crate::view::Play::Entered));
+        } else if !info(*card).types.has(Types::ACTION) {
             return None;
         }
-        n += 1;
     }
-    // The card left the hand before it counted it.
-    let held = i64::from(before.size(Loc::Hand(d.subject))) - 1;
-    let [mut coins, mut buys] = [i64::from(before.turn.coins), i64::from(before.turn.buys)];
-    for _ in 0..n {
-        buys += 1;
-        coins = match card {
-            x if x == id::BRIDGE => coins + 1,
-            x if x == id::NOMADS => coins + 2,
-            _ => (coins + 7 - held).max(0),
-        };
+    Some(run)
+}
+
+/// Actions, Buys, coins and draws of a step whose every play is of a card in `play_gives`, and the
+/// coins of a purchase, of an answer to a card in `COINLESS` or Mining Village, and of a window.
+fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    let p = before.turn.player;
+    let own = d.kind.step == 0 && matches!(d.kind.asker, Asker::Turn(_));
+    let host = match d.kind.asker {
+        Asker::Card(by) if [id::THRONE_ROOM, id::KINGS_COURT].contains(&by) => Some(by),
+        _ => None,
+    };
+    let declines = matches!(d.kind.asker, Asker::Turn(_)) && (d.kind.step, c) == (2, Choice::Stop);
+    let plays = own && d.kind.asker == Asker::Turn(Phase::Action) && c != Choice::Stop || declines || host.is_some();
+    let paid = match (d.kind.asker, c) {
+        (Asker::Turn(Phase::Buy), Choice::Card(card)) if own && !info(card).types.has(Types::EVENT) => {
+            before.slot_of(card).map(|k| before.cost_of(k))
+        }
+        (Asker::Card(by), _) if COINLESS.contains(&by) || by == id::MINING_VILLAGE => {
+            no_coins_around(before, c).then(Cost::default)
+        }
+        // Effects of a turn's start give coins of their own (`OwedRecord`).
+        (Asker::Turn(phase), _) if d.kind.step == 1 && phase != Phase::Start => {
+            no_coins_around(before, c).then(Cost::default)
+        }
+        _ if plays => Some(Cost::default()),
+        _ => None,
+    }?;
+    let run = run_in(before, d, c, log)?;
+    // A card around the play can go on in the step.
+    if host.is_some_and(|by| ran_on(before, s, by)) || declines && run.first().is_some_and(|r| ran_on(before, s, r.0)) {
+        return None;
     }
-    let want = [i64::from(before.turn.actions) - i64::from(direct), buys, coins];
-    let got = [s.turn.actions.into(), s.turn.buys.into(), i64::from(s.turn.coins)];
-    (got != want).then(|| format!("{}: Actions, Buys, coins {got:?}, {want:?} by the card", card.name()))
+    if plays && run.is_empty() && !before.has_way() {
+        return None;
+    }
+    let mut held = i64::from(before.size(Loc::Hand(p)));
+    let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
+    let [mut actions, mut buys, mut draws] = [0; 3];
+    for &(card, entered) in &run {
+        held -= i64::from(entered);
+        let again = reckless_pile(before) == Some(card);
+        let asks = [id::MINING_VILLAGE, id::INN].contains(&card);
+        if again && asks || draws > 0 && card == id::SOUK {
+            return None;
+        }
+        for _ in 0..1 + u8::from(again) {
+            let [a, b, gives, drawn] = play_gives(card, held, coins)?;
+            (actions, buys, coins, draws) = (actions + a, buys + b, coins + gives, draws + drawn);
+        }
+    }
+    // Debt is paid off a coin at a time, by the run loop where nothing else is legal.
+    let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
+    coins += gave(before, s, log) - paid_off;
+    let got = i64::from(s.turn.coins);
+    if got != coins {
+        return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
+    }
+    // A First Mate around the play draws once it is done.
+    if !plays || run.is_empty() || mate_left(before, s) {
+        return None;
+    }
+    let spent = i64::from(own);
+    let want = [i64::from(before.turn.actions) - spent + actions, i64::from(before.turn.buys) + buys];
+    let has = [i64::from(s.turn.actions), i64::from(s.turn.buys)];
+    let drawn: i64 = log
+        .iter()
+        .map(|e| match e {
+            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => i64::from(*count),
+            _ => 0,
+        })
+        .sum();
+    let can = i64::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
+    (has != want || drawn != draws.min(can))
+        .then(|| format!("{c:?} left {has:?} Actions and Buys and drew {drawn}, {want:?} and {draws} by {run:?}"))
 }
 
 #[cfg(test)]
@@ -190,6 +332,11 @@ mod tests {
             let mut wrong = g.s;
             wrong.turn.coins += 1;
             assert!(counters(&before, &wrong, d, c, &log).is_some(), "{c:?}");
+            if matches!(d.kind.asker, Asker::Turn(Phase::Action)) {
+                let mut wrong = g.s;
+                wrong.turn.buys += 1;
+                assert!(counters(&before, &wrong, d, c, &log).is_some(), "{c:?}");
+            }
         };
         for hand in [id::BRIDGE, id::NOMADS, id::SOUK] {
             let mut g = Game::new(&[hand.name()]);

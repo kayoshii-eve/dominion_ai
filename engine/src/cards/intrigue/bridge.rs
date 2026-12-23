@@ -75,4 +75,20 @@ mod tests {
         g.play(id::BRIDGE);
         assert_eq!((g.coins(), g.buys(), cost(&g, id::PROVINCE)), (1, 2, 7));
     }
+
+    /// Its coin pays one Debt of two, and with no coins left the turn ends in the step of the
+    /// payment: the next one, begun in that step, has the printed costs.
+    #[test]
+    fn a_turn_that_ends_in_its_step_takes_the_cut_along() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::BRIDGE], &[id::ESTATE; 8], &[], &[]);
+        g.action_phase();
+        g.set_debt(P0, 2);
+        let turn = g.turn().2;
+        g.play(id::BRIDGE);
+        assert_eq!((g.turn().2, cost(&g, id::PROVINCE)), (turn, 7));
+        g.step(Choice::PAY_DEBT);
+        assert!(g.turn().2 > turn, "the turn ends in the step");
+        assert_eq!((g.debt(P0), cost(&g, id::PROVINCE), g.coins()), (1, 8, 0));
+    }
 }

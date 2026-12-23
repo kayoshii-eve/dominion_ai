@@ -273,13 +273,13 @@ impl MenagerieRecord {
         let has = (
             s.turn.actions + spent + is.actions,
             s.turn.buys,
-            s.turn.coins + paid + is.coins,
+            i64::from(s.turn.coins + paid + is.coins),
             silvers(s).saturating_sub(is.silvers),
         );
         let due = (
             before.turn.actions + was.actions + gives.actions + called,
             before.turn.buys + gives.buys,
-            before.turn.coins + was.coins + gives.coins,
+            i64::from(before.turn.coins + was.coins + gives.coins) + super::villages::gave(before, s, log),
             silvers(before).saturating_sub(was.silvers + gives.silvers),
         );
         let player = s.turn.player;

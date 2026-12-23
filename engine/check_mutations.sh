@@ -1216,6 +1216,12 @@ expect souk_keeps_its_coins "test result: FAILED" \
 expect souk_trashes_one "test result: FAILED" \
   "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
   "cards::hinterlands::souk::"
+expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/\{ s \} else \{ before \};/{ s } else { s };/'" \
+  "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
+expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 8\] = \[/const MOVES_ITSELF: [CardId; 9] = [\n    id::MINING_VILLAGE,/'" \
+  "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
   "cards::alchemy::apprentice::"

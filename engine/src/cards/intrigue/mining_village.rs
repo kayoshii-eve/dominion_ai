@@ -120,4 +120,25 @@ mod tests {
     fn the_card_drawn_is_hidden_from_the_other_player() {
         alike(P1, drawing(&["Mining Village"], id::MINING_VILLAGE, 1), 1, playing(&[id::MINING_VILLAGE]));
     }
+
+    /// Under a Throne Room a copy kept the first time may be trashed the second time.
+    #[test]
+    fn under_a_throne_room_either_play_may_trash_it() {
+        for (answers, coins) in [([0, 0], 0), ([0, 1], 2)] {
+            let mut g = hosted(Host::Throne, id::MINING_VILLAGE, &[], &[]);
+            answers.iter().for_each(|&m| g.step(Choice::Mode(m)));
+            let trashed = g.count(Loc::Trash, id::MINING_VILLAGE);
+            assert_eq!((g.coins(), u16::from(trashed), g.actions()), (coins, coins / 2, 4), "{answers:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_card_to_draw_it_gives_the_rest() {
+        let mut g = Game::new(&["Mining Village"]);
+        g.arrange(P0, &[id::MINING_VILLAGE], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::MINING_VILLAGE);
+        g.step(Choice::Mode(1));
+        assert_eq!((g.size(Loc::Hand(P0)), g.coins()), (0, 2));
+    }
 }

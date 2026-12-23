@@ -104,4 +104,26 @@ mod tests {
         g.play(id::SOUK);
         assert_eq!(g.coins(), 6);
     }
+
+    /// With an empty hand the gain asks nothing.
+    #[test]
+    fn gained_with_an_empty_hand_it_trashes_nothing() {
+        let mut g = playing_with(&[]);
+        g.buy_phase(P0, &[id::COPPER]);
+        g.add_coins(4);
+        g.set_buys(2);
+        let trash = g.size(Loc::Trash);
+        g.step(card(id::SOUK));
+        assert_eq!((g.size(Loc::Trash), g.asks().map(|a| a.1)), (trash, Some(Asker::Turn(Phase::Buy))));
+    }
+
+    /// The possessor gains it, so the cards trashed are of the possessor's hand.
+    #[test]
+    fn a_possessor_trashes_from_their_own_hand() {
+        let mut g = possessed(&["Souk"], &[], &[id::COPPER; 8]);
+        g.buy_phase(P1, &[id::COPPER]);
+        g.add_coins(4);
+        g.step(card(id::SOUK));
+        assert_eq!(g.asks().map(|a| (a.0, a.1)), Some((P0, Asker::Card(id::SOUK))));
+    }
 }
