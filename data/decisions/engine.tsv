@@ -111,12 +111,18 @@ Advance	2	step:GainAction
 Archive	1	step:Take		
 Archive	2	step:Take		
 Banquet	1	step:Choose		
+Bustling Village	1	step:Find		
+Haunted Castle	1	step:PutBack		
 Legionary	1	step:ShowGold		
 Legionary	2	step:Discard		
+Opulent Castle	1	step:Discard		
 Overlord	1	step:Choose		
 Ritual	1	step:TrashOne		
 Sacrifice	1	step:TrashOne		
 Salt the Earth	1	step:Choose		
+Settlers	1	step:Find		
+Small Castle	1	step:Which,step:TrashOne		
+Sprawling Castle	1	step:Choose		
 Advisor	1	step:DiscardOne		
 Cartographer	1	step:DiscardLooked		
 Cartographer	2	step:Place		
@@ -327,3 +333,4 @@ Tavern mat	1	window:StartOfTurn,window:ActionResolved,window:Gain
 Naming a card	1	Wishing Well:Name		
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
+Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile
